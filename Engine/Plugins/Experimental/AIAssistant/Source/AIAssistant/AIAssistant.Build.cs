@@ -34,5 +34,15 @@ public class AIAssistant : ModuleRules
 				"Projects",
 			}
 		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"UnrealEd",
+				}
+			);
+		}
 	}
 }

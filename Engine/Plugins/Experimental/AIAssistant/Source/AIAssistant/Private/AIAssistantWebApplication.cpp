@@ -733,14 +733,23 @@ namespace UE::AIAssistant
 			ToolScope = ScopeResult.StealValue();
 		}
 
+		UE::ToolsetRegistry::FToolCallContext ToolCallContext;
+		ToolCallContext.ToolCallId = *ToolCallId;
+		if (ToolScope)
+		{
+			ToolCallContext.CaptureBuffer = ToolScope->GetCaptureBuffer();
+		}
+
 		TFuture<TValueOrError<FString, FString>> ToolFuture;
 		if (HostServices.ExecuteTool)
 		{
-			ToolFuture = HostServices.ExecuteTool(Name, ToolCall.ArgumentsRawJson);
+			ToolFuture = HostServices.ExecuteTool(
+				Name, ToolCall.ArgumentsRawJson, MoveTemp(ToolCallContext));
 		}
 		else
 		{
-			ToolFuture = ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson);
+			ToolFuture = ToolsetRegistry.ExecuteTool(
+				Name, ToolCall.ArgumentsRawJson, MoveTemp(ToolCallContext));
 		}
 
 		return FBackgroundableToolCall::Run(

@@ -11,8 +11,11 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtr.h"
 
 #include "AIAssistantConversationTypes.h"
+
+class UTransactor;
 
 namespace UE::AIAssistant
 {
@@ -112,6 +115,19 @@ public:
 	 */
 	virtual void Abort()
 	{
+	}
+
+	/**
+	 * Get the undo buffer this call's edits are being captured into.
+	 *
+	 * Must be called on the game thread.
+	 *
+	 * @return The call's buffer, or null when this backend is not capturing the
+	 *         call's edits, in which case the tool runs uncaptured.
+	 */
+	virtual TWeakObjectPtr<UTransactor> GetCaptureBuffer() const
+	{
+		return {};
 	}
 };
 

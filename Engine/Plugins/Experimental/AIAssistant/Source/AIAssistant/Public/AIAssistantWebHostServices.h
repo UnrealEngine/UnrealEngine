@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 
+#include "ToolsetRegistry/ToolCallContext.h"
+
 #include "AIAssistantAssetTypes.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
@@ -30,7 +32,7 @@ namespace UE::AIAssistant
 		TFunction<void()> PrepareSuccessfulToolCompletion;
 		TFunction<TOptional<TArray<FAssistantAssetRef>>(const FDragDropEvent&)> GetDroppedAssets;
 		TFunction<void(const FString&)> RevealAsset;
-		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&)> ExecuteTool;
+		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
 	};
 }

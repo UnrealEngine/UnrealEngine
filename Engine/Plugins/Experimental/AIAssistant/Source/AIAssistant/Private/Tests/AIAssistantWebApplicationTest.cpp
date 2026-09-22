@@ -15,7 +15,12 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+
+#if WITH_EDITOR
+#include "Editor/TransBuffer.h"
+#endif
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantMessageUtils.h"
@@ -1720,7 +1725,10 @@ namespace UE::AIAssistant
 		FString HostToolName;
 		FString HostArgumentsRawJson;
 		FWebHostServices HostServices;
-		HostServices.ExecuteTool = [&HostExecutionCount, &HostToolName, &HostArgumentsRawJson](const FString& Name, const FString& JsonInput)
+		HostServices.ExecuteTool = [&HostExecutionCount, &HostToolName, &HostArgumentsRawJson](
+			const FString& Name,
+			const FString& JsonInput,
+			UE::ToolsetRegistry::FToolCallContext Context)
 		{
 			++HostExecutionCount;
 			HostToolName = Name;
@@ -1810,8 +1818,15 @@ namespace UE::AIAssistant
 	class FFakeToolCallScope final : public IToolCallScope
 	{
 	public:
-		FFakeToolCallScope(int32& InCompleteCount, int32& InAbortCount)
-			: CompleteCount(InCompleteCount), AbortCount(InAbortCount)
+		FFakeToolCallScope(
+			int32& InCompleteCount,
+			int32& InAbortCount,
+			const TWeakObjectPtr<UTransactor>& InCaptureBuffer,
+			int32& InCaptureBufferQueryCount)
+			: CompleteCount(InCompleteCount)
+			, AbortCount(InAbortCount)
+			, CaptureBuffer(InCaptureBuffer)
+			, CaptureBufferQueryCount(InCaptureBufferQueryCount)
 		{
 		}
 
@@ -1825,9 +1840,17 @@ namespace UE::AIAssistant
 			++AbortCount;
 		}
 
+		virtual TWeakObjectPtr<UTransactor> GetCaptureBuffer() const override
+		{
+			++CaptureBufferQueryCount;
+			return CaptureBuffer;
+		}
+
 	private:
 		int32& CompleteCount;
 		int32& AbortCount;
+		TWeakObjectPtr<UTransactor> CaptureBuffer;
+		int32& CaptureBufferQueryCount;
 	};
 
 	// Staging backend that records the tool-call scope lifecycle.
@@ -1852,7 +1875,8 @@ namespace UE::AIAssistant
 				return MakeError(*BeginToolCallError);
 			}
 			return MakeValue(TUniquePtr<IToolCallScope>(
-				MakeUnique<FFakeToolCallScope>(CompleteCount, AbortCount)));
+				MakeUnique<FFakeToolCallScope>(
+					CompleteCount, AbortCount, CaptureBuffer, CaptureBufferQueryCount)));
 		}
 
 		virtual void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options) override
@@ -1878,12 +1902,192 @@ namespace UE::AIAssistant
 		int32 BeginCount = 0;
 		int32 CompleteCount = 0;
 		int32 AbortCount = 0;
+		// What this backend's scopes report as the buffer their call is captured into,
+		// and how many times they were asked for it.
+		TWeakObjectPtr<UTransactor> CaptureBuffer;
+		int32 CaptureBufferQueryCount = 0;
 		// Set to make BeginToolCall fail with this message instead of opening a scope.
 		TOptional<FString> BeginToolCallError;
 		FString LastToolCallName;
 		FString LastConversationId;
 		FOnUpdatePendingFileList OnUpdatePendingFileList;
 	};
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationToolCallContextSpec,
+		"AIAssistant.Assistant.WebApplication.ProcessToolCallContent.ToolCallContext",
+		AIAssistantTest::Flags)
+		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+		TSharedPtr<FFakeToolset> SandwichToolset;
+		TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolCallPromise;
+		TSharedPtr<FFakeStagingBackend> Backend;
+		TOptional<FSpyWebApplicationWithTracker> Tracker;
+		TSharedPtr<FSpyWebApplication> WebApplication;
+
+		// The context the host executor was handed. Written only when the application
+		// was built with one.
+		UE::ToolsetRegistry::FToolCallContext HostContext;
+
+#if WITH_EDITOR
+		// A real buffer for the fake scope to report, so an assertion on what reached
+		// the tool distinguishes a forwarded buffer from a dropped one. UTransactor is
+		// UnrealEd's, so this half of the coverage exists only in editor builds.
+		TStrongObjectPtr<UTransBuffer> CaptureBuffer;
+
+		// Give the backend's scopes a buffer to report.
+		UTransactor* OpenCaptureWindow();
+#endif
+
+		// Stand up the application with a staging backend, optionally routing dispatch
+		// through a host executor instead of the registry.
+		void BuildApplication(bool bWithHostExecutor);
+		void TearDownApplication();
+		void DispatchOneToolCall();
+
+		static constexpr const TCHAR* ToolCallName = TEXT("SpreadPeanutButter");
+		static constexpr const TCHAR* QualifiedToolName =
+			TEXT("Sandwich.SpreadPeanutButter");
+	END_DEFINE_SPEC(FAIAssistantWebApplicationToolCallContextSpec)
+
+#if WITH_EDITOR
+	UTransactor* FAIAssistantWebApplicationToolCallContextSpec::OpenCaptureWindow()
+	{
+		CaptureBuffer.Reset(NewObject<UTransBuffer>(GetTransientPackage()));
+		CaptureBuffer->Initialize(1 * 1024 * 1024);
+		Backend->CaptureBuffer = CaptureBuffer.Get();
+		return CaptureBuffer.Get();
+	}
+#endif
+
+	void FAIAssistantWebApplicationToolCallContextSpec::BuildApplication(
+		bool bWithHostExecutor)
+	{
+		TearDownApplication();
+
+		Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+		SandwichToolset = MakeShared<FFakeToolset>(TEXT("Sandwich"));
+		ToolCallPromise = SandwichToolset->AddFakeToolCall(ToolCallName);
+		Registry->RegisterToolset(SandwichToolset);
+
+		FWebHostServices HostServices;
+		if (bWithHostExecutor)
+		{
+			HostServices.ExecuteTool = [this](
+				const FString& Name,
+				const FString& JsonInput,
+				UE::ToolsetRegistry::FToolCallContext Context)
+			{
+				HostContext = MoveTemp(Context);
+				return MakeFulfilledPromise<TValueOrError<FString, FString>>(
+					MakeValue(FFakeToolset::SUCCESSFUL_RESULT)).GetFuture();
+			};
+		}
+
+		Tracker.Emplace(*this, FString(), MoveTemp(HostServices));
+		WebApplication = Tracker->WebApplication;
+		WebApplication->SetRegistry(Registry);
+		if (!TestTrue(TEXT("Initialized"), Tracker->EnsureInitialized()))
+		{
+			return;
+		}
+		WebApplication->bCallBaseAddUserMessageToConversation = false;
+
+		Backend = MakeShared<FFakeStagingBackend>();
+		FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, Backend);
+	}
+
+	void FAIAssistantWebApplicationToolCallContextSpec::TearDownApplication()
+	{
+		// The registry path leaves its call outstanding, and a TPromise checks when it
+		// is destroyed unfulfilled. A recorded result means it was already settled.
+		if (SandwichToolset && ToolCallPromise
+			&& !SandwichToolset->ToolResultsByName.Find(ToolCallName))
+		{
+			ToolCallPromise->EmplaceValue(MakeError(TEXT("canceled")));
+		}
+		ToolCallPromise.Reset();
+		Backend.Reset();
+		WebApplication.Reset();
+		Tracker.Reset();
+		Registry.Reset();
+		SandwichToolset.Reset();
+#if WITH_EDITOR
+		CaptureBuffer.Reset();
+#endif
+	}
+
+	void FAIAssistantWebApplicationToolCallContextSpec::DispatchOneToolCall()
+	{
+		WebApplication->ProcessToolCallContent(
+			MakeToolCallContent(QualifiedToolName, TEXT("{}"), MakeTuple(1, 1)),
+			TEXT("conv-1"));
+	}
+
+	void FAIAssistantWebApplicationToolCallContextSpec::Define()
+	{
+		AfterEach([this]
+		{
+			TearDownApplication();
+		});
+
+		It(TEXT("passes the call's context to the host executor"), [this]
+		{
+			BuildApplication(true);
+			// No backend, so no window is open and there is nothing to capture into.
+			// The tool runs uncaptured rather than aimed at a buffer nothing is going
+			// to commit.
+			FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, nullptr);
+
+			DispatchOneToolCall();
+
+			TestEqual(
+				TEXT("The context names the call being executed"),
+				HostContext.ToolCallId,
+				MakeToolCallId(1, 1));
+			TestFalse(
+				TEXT("No capture buffer without a staging backend"),
+				HostContext.CaptureBuffer.IsValid());
+		});
+
+#if WITH_EDITOR
+		It(TEXT("hands the host executor the buffer the staging scope opened"), [this]
+		{
+			BuildApplication(true);
+			const UTransactor* const OpenedBuffer = OpenCaptureWindow();
+
+			DispatchOneToolCall();
+
+			if (TestTrue(
+				TEXT("The host executor was handed a buffer"),
+				HostContext.CaptureBuffer.IsValid()))
+			{
+				TestTrue(
+					TEXT("It is the buffer the scope opened"),
+					HostContext.CaptureBuffer.Get() == OpenedBuffer);
+			}
+		});
+
+		It(TEXT("hands the registry the buffer the staging scope opened"), [this]
+		{
+			BuildApplication(false);
+			const UTransactor* const OpenedBuffer = OpenCaptureWindow();
+
+			DispatchOneToolCall();
+
+			const UE::ToolsetRegistry::FToolCallContext& ToolContext =
+				SandwichToolset->LastToolCallContext;
+			if (TestTrue(
+				TEXT("The tool was handed a buffer"), ToolContext.CaptureBuffer.IsValid()))
+			{
+				TestTrue(
+					TEXT("It is the buffer the scope opened"),
+					ToolContext.CaptureBuffer.Get() == OpenedBuffer);
+			}
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+#endif
+	}
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationStagingScopeSpec,
@@ -2006,6 +2210,29 @@ namespace UE::AIAssistant
 
 			(void)TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
 			(void)TestEqual(TEXT("AbortCount"), Backend->AbortCount, 0);
+		});
+
+		It(TEXT("puts the staging scope's capture buffer on the tool call's context"), [this]
+		{
+			// The scope is the only thing that knows whether a window opened for this
+			// call, so the dispatch has to ask it. UTransactor lives in the editor
+			// module, so the fake reports a null buffer and the query is what pins the
+			// wiring here; the agent-undo spec covers a real buffer's identity.
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+
+			TestEqual(TEXT("AskedTheScopeOnce"), Backend->CaptureBufferQueryCount, 1);
+			TestEqual(
+				TEXT("ContextNamesTheCall"),
+				SandwichToolset->LastToolCallContext.ToolCallId,
+				MakeToolCallId(1, 1));
+			TestTrue(
+				TEXT("ContextCarriesWhatTheScopeReported"),
+				SandwichToolset->LastToolCallContext.CaptureBuffer == Backend->CaptureBuffer);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 		});
 
 		It(TEXT("aborts the scope when the tool fails"), [this]
