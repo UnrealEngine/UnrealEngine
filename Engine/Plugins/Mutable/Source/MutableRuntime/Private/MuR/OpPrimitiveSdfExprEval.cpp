@@ -132,7 +132,7 @@ namespace UE::Mutable::Private
 				float DominantComponentLenSqY = FMath::Square(AbsAxisY.GetMax());
 				float DominantComponentLenSqZ = FMath::Square(AbsAxisZ.GetMax());
 
-				constexpr float AlignmetThreshold = 1.0f - 1.e-6;
+				constexpr float AlignmetThreshold = 1.0f - 1.e-6f;
 				const bool bAxisAligned = 
 						(DominantComponentLenSqX >= FVector3f::DotProduct(AbsAxisX, AbsAxisX) * AlignmetThreshold) &
 						(DominantComponentLenSqY >= FVector3f::DotProduct(AbsAxisY, AbsAxisY) * AlignmetThreshold) &
