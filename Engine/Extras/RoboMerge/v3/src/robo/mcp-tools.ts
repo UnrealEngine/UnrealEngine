@@ -249,12 +249,13 @@ GOVERNANCE: set_last_cl is particularly dangerous as it can cause changelists to
 	},
 	{
 		name: 'execute_backout',
-		description: 'Back out a changelist. This submits a revert through RoboMerge\'s Perforce connection and changes the depot. Run verify_backout first and read its warnings. Backout may be disabled for the stream by bot or node policy, in which case this fails with the reason.',
+		description: 'Back out a changelist. This submits a revert through RoboMerge\'s Perforce connection and changes the depot. You MUST run verify_backout first and read its warnings. A blocking warning cannot be overridden and this will refuse. A non-blocking warning must be acknowledged: decide whether it is acceptable, then repeat the request passing those warning kinds in acknowledge. If you do not, this refuses and tells you which kinds are outstanding. Backout may also be refused because you are not permitted or because bot or node policy disables it; the refusal does not say which.',
 		inputSchema: {
 			type: 'object',
 			properties: {
 				cl: clArg,
-				serverId: {type: 'string', description: 'Optional: Perforce server ID the CL lives on.'}
+				serverId: {type: 'string', description: 'Optional: Perforce server ID the CL lives on.'},
+				acknowledge: {type: 'string', description: 'Comma-separated warning kinds from verify_backout that you have read and accept, e.g. "not-original,version-file". Required when verify_backout reported non-blocking warnings. Only acknowledge a kind you have actually considered.'}
 			},
 			required: ['cl'],
 			additionalProperties: false

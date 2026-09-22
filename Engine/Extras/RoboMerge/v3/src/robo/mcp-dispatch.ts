@@ -211,7 +211,7 @@ export async function dispatchTool(
 
 		case 'execute_backout':
 			return await ctx.sendMessage('executeBackout',
-				[withArgs(baseQuery(ctx), args, ['cl', 'serverId'])])
+				[withArgs(baseQuery(ctx), args, ['cl', 'serverId', 'acknowledge'])])
 
 		case 'verify_stomp':
 			return await nodeOperation('verifystomp', args, ctx, ['cl', 'target'])

@@ -13,6 +13,15 @@ const streams: Stream[] = [
 
 const FILENAME = 'backout-target.txt'
 
+// A bent response is the raw node stream; its typings declare no text().
+async function readBody(response: unknown): Promise<string> {
+	const chunks: Buffer[] = []
+	for await (const chunk of response as AsyncIterable<Buffer>) {
+		chunks.push(chunk)
+	}
+	return Buffer.concat(chunks).toString()
+}
+
 function buildBranches(test: FunctionalTest): RobomergeBranchSpec[] {
 	const main = test.fullBranchName('Main')
 	const dev = test.fullBranchName('Dev')
@@ -163,16 +172,16 @@ export class BackoutRedirectToOriginal extends FunctionalTest {
 }
 
 // ============================================================================
-// Disabled node: a node with enableBackout:false refuses backout. Verify reports
-// a 'disabled' block, execute is rejected, and the content is left untouched.
+// Disabled node: a node with enableBackout:false refuses backout with the generic
+// refusal, execute is rejected, and the content is left untouched.
 // ============================================================================
 
 export class BackoutDisabledNode extends FunctionalTest {
 
 	private mainClient!: P4Client
 	private targetCl: number = 0
-	private verifyResult: any = null
 	private executeStatus: number = 0
+	private executeMessage: string = ''
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
@@ -188,9 +197,9 @@ export class BackoutDisabledNode extends FunctionalTest {
 		this.targetCl = await P4Util.editFileAndSubmit(this.mainClient, FILENAME, 'v2')
 		await this.waitForRobomergeIdle()
 
-		this.verifyResult = await this.verifyBackoutRequest(this.targetCl)
 		const exec = await this.performBackoutRequest(this.targetCl)
 		this.executeStatus = exec.statusCode
+		this.executeMessage = await readBody(exec.body)
 
 		await this.waitForRobomergeIdle()
 	}
@@ -202,14 +211,13 @@ export class BackoutDisabledNode extends FunctionalTest {
 	}
 
 	async verify() {
-		// Verify surfaces a 'disabled' block...
-		const warnings = (this.verifyResult && this.verifyResult.data && this.verifyResult.data.warnings) || []
-		if (!warnings.some((w: any) => w.kind === 'disabled')) {
-			throw new Error(`Expected a 'disabled' block from verify, got ${JSON.stringify(warnings)}`)
-		}
-		// ...execute is refused...
+		// Execute is refused, with the same message as any other refusal so it does not
+		// say which bot or node disabled backout...
 		if (this.executeStatus !== 400) {
 			throw new Error(`Expected execute to be refused (400), got ${this.executeStatus}`)
+		}
+		if (this.executeMessage !== 'You are not permitted to back out this changelist.') {
+			throw new Error(`Expected the generic refusal, got '${this.executeMessage}'`)
 		}
 		// ...and no backout CL landed: Main's head is still the original edit.
 		const mainChanges = await this.getClient('Main').changes(1)
@@ -344,6 +352,74 @@ export class BackoutEdgeServerCheckout extends FunctionalTest {
 		const warnings = data.warnings || []
 		if (!warnings.some((w: any) => w.kind === 'opened-elsewhere')) {
 			throw new Error(`Expected an 'opened-elsewhere' warning for the edge-server checkout, got ${JSON.stringify(warnings)}`)
+		}
+	}
+}
+
+// ============================================================================
+// Warning acknowledgement: a non-interactive caller must name back the
+// non-blocking warnings before execute will run. The confirmation page shows
+// them to a person; an API or MCP caller sees nothing unless it asks.
+// ============================================================================
+
+export class BackoutRequiresAcknowledgement extends FunctionalTest {
+
+	private mainClient!: P4Client
+	private devClient!: P4Client
+	private devCl: number = 0
+	private refused: any = null
+	private acknowledged: any = null
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams)
+
+		this.mainClient = this.getClient('Main')
+		this.devClient = this.getClient('Dev')
+
+		await P4Util.addFileAndSubmit(this.mainClient, FILENAME, 'v1')
+		await this.p4.populate(this.getStreamPath('Dev'), 'Branch from Main')
+		await this.devClient.sync()
+	}
+
+	async run() {
+		await P4Util.editFileAndSubmit(this.mainClient, FILENAME, 'v2')
+		await this.waitForRobomergeIdle()
+
+		// The copy on Dev carries #ROBOMERGE-SOURCE, so verify reports a non-blocking
+		// 'not-original' warning. Nothing blocks, so acknowledgement is the only thing
+		// between the caller and a submitted revert.
+		const devChanges = await this.devClient.changes(1)
+		this.devCl = devChanges[0].change
+
+		this.refused = await this.performBackoutRequest(this.devCl)
+		this.acknowledged = await this.performBackoutRequest(this.devCl, undefined, 'not-original')
+	}
+
+	getBranches(): RobomergeBranchSpec[] {
+		return buildBranches(this)
+	}
+
+	async verify() {
+		if (this.refused.statusCode !== 400) {
+			throw new Error(`Expected 400 for an unacknowledged backout, got ${this.refused.statusCode}`)
+		}
+		// Any 400 would pass the check above; make sure it was the acknowledgement one.
+		const refusedMessage = await readBody(this.refused.body)
+		if (!refusedMessage.includes('not acknowledged') || !refusedMessage.includes('not-original')) {
+			throw new Error(`Expected an unacknowledged not-original refusal, got '${refusedMessage}'`)
+		}
+		if (this.acknowledged.statusCode !== 200) {
+			throw new Error(`Expected 200 once acknowledged, got ${this.acknowledged.statusCode}`)
+		}
+
+		// The acknowledged call must actually have backed the change out, or this test
+		// would pass on status codes alone.
+		await this.checkDescriptionContainsEdit('Dev', ['[Backout]'])
+		await this.devClient.sync()
+		const content = await P4Util.readFile(this.devClient, FILENAME)
+		if (content !== 'v1') {
+			throw new Error(`Expected Dev/${FILENAME} reverted to 'v1', got '${content}'`)
 		}
 	}
 }
