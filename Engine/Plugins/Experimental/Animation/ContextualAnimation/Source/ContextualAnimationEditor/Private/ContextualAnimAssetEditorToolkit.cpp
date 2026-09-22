@@ -269,12 +269,17 @@ TSharedRef<SWidget> FContextualAnimAssetEditorToolkit::BuildAnimSetMenu()
 			FUIAction(FExecuteAction::CreateLambda([this]() {
 				ShowNewAnimSetDialog();
 			})));
-		MenuBuilder.AddMenuEntry(
-			FText::FromString("Add Empty AnimSet to Active Section"),
-			FText::GetEmpty(),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([this]() {AddAnimSetToActiveSection();
-			})));
+
+		const UContextualAnimSceneAsset* SceneAsset = GetSceneAsset();
+		if (SceneAsset && SceneAsset->GetSection(ViewModel->GetActiveSection()) != nullptr)
+		{
+			MenuBuilder.AddMenuEntry(
+				FText::FromString("Add Empty AnimSet to Active Section"),
+				FText::GetEmpty(),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([this]() {AddAnimSetToActiveSection();
+				})));
+		}
 	}
 
 	MenuBuilder.EndSection();
@@ -321,7 +326,9 @@ void FContextualAnimAssetEditorToolkit::AddAnimSetToActiveSection()
 	}
 	
 	const int32 ActiveSectionIdx = ViewModel->GetActiveSection();
-	Params.SectionName = SceneAsset->GetSection(ActiveSectionIdx)->GetName();
+	const FContextualAnimSceneSection* ActiveSection = SceneAsset->GetSection(ActiveSectionIdx);
+	checkf(ActiveSection, TEXT("AddAnimSetToActiveSection: no valid active section (idx %d)"), ActiveSectionIdx);
+	Params.SectionName = ActiveSection->GetName();
 	ViewModel->AddNewAnimSet(Params);
 }
 
