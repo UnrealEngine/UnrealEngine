@@ -37,7 +37,7 @@ const PhaseHeader: React.FC<{ group: PhaseStatusGroup, onClick: () => void }> = 
             </Stack>
 });
 
-const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelectorContext, onClick: (phaseKey: string, meta?: MetadataItem) => void }> = memo(observer(({ group, context, onClick }) => {
+const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelectorContext, handler: TestDataHandler, onClick: (phaseKey: string, meta?: MetadataItem) => void }> = memo(observer(({ group, context, handler, onClick }) => {
     const [errorsCaught, setErrorsCaught] = useState<Map<string, number> | undefined>(undefined);
 
     useEffect(() => {
@@ -73,7 +73,7 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                                 onClick={() => onClick(group.phase.key, m)}
                                 >                                    
                                     { !!knownIssue &&
-                                        <KnownTestIssueHoverCard issue={knownIssue} triggerStyle={{ height: 30, width: metaWidth, top: -4, left: -4 }} />
+                                        <KnownTestIssueHoverCard issue={knownIssue} streamId={handler.stream} triggerStyle={{ height: 30, width: metaWidth, top: -4, left: -4 }} />
                                     }
                                     { !!status && <FontIcon style={{ fontSize: 12 * (iconSizeFactor + 1), color: iconColor }} iconName="Square" /> }
                                     { !!status && !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', bottom: 25, left: 0 }} iconName="StatusCircleOuter" /> }
@@ -554,8 +554,8 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
         return <PhaseHeader group={item} onClick={() => { onPhaseSelected(item.phase.key); }} />
     }, [metaSelectorContext]);
     const onMetaStatusRender = useCallback((item: PhaseStatusGroup) => {
-        return <PhaseStatusWidget group={item} context={metaSelectorContext} onClick={onPhaseSelected} />
-    }, [metaSelectorContext]);
+        return <PhaseStatusWidget group={item} context={metaSelectorContext} handler={handler} onClick={onPhaseSelected} />
+    }, [metaSelectorContext, handler]);
     const onHistoryRender = useCallback((item: PhaseStatusGroup) => {
         return !!testStatus? <PhaseHistoryWidget group={item} context={metaSelectorContext} handler={handler} /> : null;
     }, [metaSelectorContext, handler, testStatus]);

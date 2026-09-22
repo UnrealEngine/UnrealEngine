@@ -2,8 +2,8 @@
 
 import { action, makeObservable, observable, when } from "mobx";
 import { TestNameRef, TestPhaseRef, TestDataVersionRegistrar, defaultQueryWeeks, MetadataRef } from "./testData";
-import { TestPhaseOutcome, createTestIssueExternalIssue, CreateTestIssueExternalIssueRequest } from "./api";
-import { CreateExternalIssueResponse } from "horde/backend/Api";
+import { TestPhaseOutcome, createTestIssueExternalIssue, CreateTestIssueExternalIssueRequest, getTestIssueExternalIssues } from "./api";
+import { CreateExternalIssueResponse, GetExternalIssueResponse } from "horde/backend/Api";
 import dashboard from "horde/backend/Dashboard";
 
 type TestIssueId = string;
@@ -232,7 +232,8 @@ export type TestIssueType = TestIssue | TestIssueProxy;
 export const isTestIssueProxy = (item: TestIssueType): item is TestIssueProxy => !!(item as TestIssueProxy).version;
 const getTestIssueStatus = (item: TestIssueType): string => {
     if (!!item.externalIssueKey) {
-        return dashboard.externalIssueService?.name ?? "Tracked";
+        const externalIssue = testIssueHandler.getExternalIssue(item.externalIssueKey);
+        return externalIssue?.resolutionName ?? externalIssue?.statusName ?? dashboard.externalIssueService?.name ?? "Tracked";
     }
     if (item.jobIssueIds && item.jobIssueIds.length > 0) {
         return 'Open';
@@ -370,6 +371,29 @@ class TestIssueHandler implements ITestIssueData {
 
     async createExternalIssue(request: CreateTestIssueExternalIssueRequest): Promise<CreateExternalIssueResponse> {
         return await createTestIssueExternalIssue(request);
+    }
+
+    getExternalIssue(key?: string): GetExternalIssueResponse | undefined {
+        return !key? undefined : this._externalIssues.get(key);
+    }
+
+    // fetch once per key and cache for the session; failed keys are un-claimed so a later refresh can retry them
+    async queryExternalIssues(streamId: string, keys: string[]) {
+        const toFetch = Array.from(new Set(keys)).filter(key => !this._fetchedExternalIssueKeys.has(key));
+        if (!toFetch.length) {
+            return;
+        }
+
+        toFetch.forEach(key => this._fetchedExternalIssueKeys.add(key));
+
+        try {
+            const results = await getTestIssueExternalIssues(streamId, toFetch);
+            results.forEach(result => this._externalIssues.set(result.key, result));
+            this.setExternalIssuesUpdated();
+        } catch (reason) {
+            toFetch.forEach(key => this._fetchedExternalIssueKeys.delete(key));
+            console.error(`Failed to query external issue state: ${reason}`);
+        }
     }
 
     async queryLatestOutcomes(streamIds: string[], phases: TestPhaseRef[]) {
@@ -564,6 +588,18 @@ class TestIssueHandler implements ITestIssueData {
         if (this.queryPhaseOutcomesLoading) { }
     }
 
+    @observable
+    externalIssuesUpdated: number = 0;
+
+    @action
+    private setExternalIssuesUpdated() {
+        this.externalIssuesUpdated++;
+    }
+
+    subscribeToExternalIssuesUpdate() {
+        if (this.externalIssuesUpdated) { }
+    }
+
     testIssuesByTestId: MapSet<TestIssueId> = new MapSet();
     testIssuesByPhaseId: MapSet<TestIssueId> = new MapSet();
     testIssues: Map<TestIssueId, TestIssueProxy> = new Map();
@@ -571,6 +607,8 @@ class TestIssueHandler implements ITestIssueData {
     private _fetchedTests: Set<TestNameRef> = new Set();
     private _fetchedPhases: Set<TestPhaseRef> = new Set();
     private _fetchedPhaseOutcomes: Map<PhaseId, TestPhaseOutcomeChain[]> = new Map();
+    private _externalIssues: Map<string, GetExternalIssueResponse> = new Map();
+    private _fetchedExternalIssueKeys: Set<string> = new Set();
 
 }
 

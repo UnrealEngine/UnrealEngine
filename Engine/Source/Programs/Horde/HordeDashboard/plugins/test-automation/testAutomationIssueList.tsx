@@ -610,11 +610,12 @@ export const TestIssueStatus: React.FC<{ issue: TestIssueType, statusContext?: T
     const phaseCount = useMemo(() => statusContext?.getPhaseCount(issue), [issue, issue.updated, statusContext, statusContext?.updated]);
 
     issue.subscribeUpdated();
+    testIssueHandler.subscribeToExternalIssuesUpdate();
 
     const issueDays = useMemo(() => issue.isProxy? Math.floor((Date.now() - issue.startDate.getTime()) / (1000 * 60 * 60 * 24)) : 0, [issue]);
 
     return <Stack style={{ padding: '2px 8px', borderRadius: 3, backgroundColor: issueBadgeBackground(issue, phaseCount), cursor: 'default', position: 'relative' }} horizontal horizontalAlign="center" verticalAlign="center">
-                <Text style={{overflow: 'hidden', whiteSpace: 'nowrap', color: 'white', fontSize: 11}}>{issue.status}</Text>
+                <Text style={{overflow: 'hidden', whiteSpace: 'nowrap', color: 'white', fontSize: 11}} title={issue.status}>{issue.status}</Text>
                 {!!issueDays &&
                     <Text style={{ fontSize: 8, position: 'absolute', color: 'white', userSelect: "none", top: -1, left: 1 }} title={`${issueDays} days since ack`}>{issueDays > maxDays? `${maxDays}+` : issueDays}</Text>
                 }
@@ -645,17 +646,25 @@ export const TestIssueSummarySimple: React.FC<{ issue: TestIssueType }> = observ
             </Stack>
 });
 
+const KnownTestIssueStatusCard: React.FC<{ issue: TestIssueType, streamId?: string }> = observer(({ issue, streamId }) => {
+    useEffect(() => {
+        if (!issue.externalIssueKey || !streamId || !dashboard.externalIssueService) return;
+        testIssueHandler.queryExternalIssues(streamId, [issue.externalIssueKey])
+            .catch(reason => console.error(`Failed to query external issue state: ${reason}`));
+    }, [issue, streamId]);
+
+    return <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal verticalAlign="center">
+                <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={issue}/></Stack>
+                <TestIssueDisplayNameSimple issue={issue}/>
+                <TestIssueSummarySimple issue={issue}/>
+            </Stack>;
+});
+
 // hover trigger overlaid on a known-issue status indicator, showing the matched issue's status/name/summary
-export const KnownTestIssueHoverCard: React.FC<{ issue: TestIssueType, directionalHint?: DirectionalHint, triggerStyle?: React.CSSProperties }> = ({ issue, directionalHint, triggerStyle }) => {
+export const KnownTestIssueHoverCard: React.FC<{ issue: TestIssueType, streamId?: string, directionalHint?: DirectionalHint, triggerStyle?: React.CSSProperties }> = ({ issue, streamId, directionalHint, triggerStyle }) => {
     return <HoverCard
                 plainCardProps={{
-                    onRenderPlainCard: (data: TestIssueType) =>
-                        <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal verticalAlign="center">
-                            <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={data}/></Stack>
-                            <TestIssueDisplayNameSimple issue={data}/>
-                            <TestIssueSummarySimple issue={data}/>
-                        </Stack>,
-                    renderData: issue,
+                    onRenderPlainCard: () => <KnownTestIssueStatusCard issue={issue} streamId={streamId}/>,
                     directionalHint: directionalHint ?? DirectionalHint.topLeftEdge,
                     calloutProps: { isBeakVisible: false }
                 }}
@@ -1543,7 +1552,7 @@ export const getColumns = (status: TestIssueContext, onSelect?: (issues: TestIss
             key: 'status',
             name: 'Status',
             minWidth: 60,
-            maxWidth: 60,
+            maxWidth: 90,
             isResizable: false,
             isSorted: false,
             onRender: (issue: TestIssueType) => <Stack style={{paddingTop: 1}}><TestIssueStatus issue={issue} statusContext={status}/></Stack>

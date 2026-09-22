@@ -185,7 +185,7 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                 }
                 <Stack grow={0} style={{marginTop: 5, paddingBottom: 3, borderBottom: `1px solid ${theme.palette.neutralLight}`}} horizontal tokens={{childrenGap: 10}} verticalAlign="center">
                     <Stack horizontal tokens={{childrenGap: 4}}>
-                        <Stack style={{width: 60}}>
+                        <Stack style={{minWidth: 60}}>
                             <TestIssueStatus issue={issue} statusContext={statusContext}/>
                         </Stack>
                         <CommandBar styles={{ root: { height: 19, padding: 0, backgroundColor: "unset" } }}

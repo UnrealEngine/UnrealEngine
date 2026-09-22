@@ -142,7 +142,7 @@ const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, tog
                     </Stack>
                     <Stack horizontal verticalAlign="center">
                         <Stack style={{ paddingLeft: 5, paddingRight: 4, position: 'relative' }}>
-                            { !!knownIssue && <KnownTestIssueHoverCard issue={knownIssue} triggerStyle={{ height: 20, width: 20, top: -4, left: 1 }} /> }
+                            { !!knownIssue && <KnownTestIssueHoverCard issue={knownIssue} streamId={phase.streamId} triggerStyle={{ height: 20, width: 20, top: -4, left: 1 }} /> }
                             <FontIcon style={{ fontSize: 12, color: color }} iconName="Square" />
                             { !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', bottom: -4, left: 5 }} iconName="StatusCircleOuter" /> }
                         </Stack>

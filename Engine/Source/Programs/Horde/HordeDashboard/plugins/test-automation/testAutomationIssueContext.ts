@@ -382,6 +382,15 @@ export class TestIssueContext extends PollBase {
     setKnownIssues(issues: TestIssueProxy[]) {
         this._knownIssues = issues;
         this.updateUnAcknowledgeIssues();
+        this.queryExternalIssueStates();
+    }
+
+    private queryExternalIssueStates() {
+        if (!dashboard.externalIssueService || !this.stream) return;
+        const keys = Array.from(new Set(this._knownIssues?.map(issue => issue.externalIssueKey).filter((key): key is string => !!key) ?? []));
+        if (!keys.length) return;
+        testIssueHandler.queryExternalIssues(this.stream, keys)
+            .catch(reason => console.error(`Failed to query external issue states: ${reason}`));
     }
 
     // pass onClash to adopt an issue somebody else already acknowledged instead of posting a duplicate

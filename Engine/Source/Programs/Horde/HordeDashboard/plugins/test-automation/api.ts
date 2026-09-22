@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import backend from "horde/backend";
-import { AuditLogEntry, AuditLogQuery, CreateExternalIssueResponse, GetUserResponse } from "horde/backend/Api";
+import { AuditLogEntry, AuditLogQuery, CreateExternalIssueResponse, GetExternalIssueResponse, GetUserResponse } from "horde/backend/Api";
 
 /// A test data response
 export type GetTestDataResponse = {
@@ -943,6 +943,10 @@ export async function createTestIssueExternalIssue(request: CreateTestIssueExter
             reject(reason);
         });
     });
+}
+
+export async function getTestIssueExternalIssues(streamId: string, keys: string[]): Promise<GetExternalIssueResponse[]> {
+    return backend.getExternalIssues(streamId, keys);
 }
 
 export async function getTestIssueLogHistory(testIssueId: string, minTime?: string, maxTime?: string, index?: number, count?: number): Promise<AuditLogEntry[]> {
