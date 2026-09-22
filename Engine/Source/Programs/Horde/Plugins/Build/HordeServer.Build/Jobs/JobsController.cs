@@ -13,6 +13,7 @@ using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using EpicGames.Horde.Utilities;
+using EpicGames.Perforce;
 using HordeServer.Auditing;
 using HordeServer.Acls;
 using HordeServer.Agents;
@@ -318,6 +319,19 @@ namespace HordeServer.Jobs
 			// Create the job
 			IJob job = await _jobService.CreateJobAsync(null, streamConfig, templateRefId, template.Hash, graph, name, commitId, codeCommitId, options, cancellationToken);
 			await UpdateNotificationsAsync(job.Id, new UpdateNotificationsRequest { Slack = true }, cancellationToken);
+
+			// Record what the shelf contained when it was preflighted, so tooling can compare it against a
+			// user's current shelf and tell them to re-run. Only Perforce preflights produce a fingerprint,
+			// so the null check below is also what keeps this off the hash based VCS path. Stored as job
+			// metadata (never rendered, unlike a report) using the same Key=Value convention as
+			// "ReportStepMessage=" elsewhere in this file. UpdateMetadataAsync catches its own errors, so
+			// this doesn't need to be wrapped. Metadata is append-only with no upsert-by-key, so writing
+			// the fingerprint twice (e.g. on a retried request) leaves both entries.
+			if (shelfInfo?.ShelfFingerprint != null)
+			{
+				string payload = ShelfFingerprint.FormatPayload(shelfInfo.ShelfFingerprint.Value, shelfInfo.ShelfFingerprintFileCount);
+				await _jobService.UpdateMetadataAsync(job.Id, jobMetadata: new List<string> { $"ShelfFingerprint={payload}" }, cancellationToken: cancellationToken);
+			}
 
 			if (options.ParentJobId != null && options.ParentJobStepId != null)
 			{

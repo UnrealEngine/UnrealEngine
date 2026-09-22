@@ -182,9 +182,62 @@ namespace HordeServer.Tests.Stubs.Services
 			return Task.FromResult(results);
 		}
 
+		/// <summary>
+		/// Canned results for <see cref="CheckShelfAsync"/>, keyed by changelist number. Populate these via
+		/// <see cref="AddShelf"/> to exercise preflight paths.
+		/// </summary>
+		public Dictionary<int, (CheckShelfResult, ShelfInfo?)> Shelves { get; } = new Dictionary<int, (CheckShelfResult, ShelfInfo?)>();
+
+		/// <summary>
+		/// Registers a shelved change whose files hash to a fingerprint, mirroring what the real service does
+		/// with the digests already present in a 'p4 describe -s -S' response.
+		/// </summary>
+		public ShelfInfo AddShelf(int changeNumber, IEnumerable<ShelfFingerprintFile> files, string description = "Shelved change")
+		{
+			ShelfInfo shelfInfo = new ShelfInfo(description, new List<CommitTag>());
+
+			ulong fingerprint;
+			int fileCount;
+			if (ShelfFingerprint.TryCompute(files, out fingerprint, out fileCount))
+			{
+				shelfInfo.ShelfFingerprint = fingerprint;
+				shelfInfo.ShelfFingerprintFileCount = fileCount;
+			}
+
+			Shelves[changeNumber] = (CheckShelfResult.Ok, shelfInfo);
+			return shelfInfo;
+		}
+
+		/// <summary>
+		/// Registers a shelved change that validates but yields no fingerprint, as happens when a non-deleted
+		/// file has no digest.
+		/// </summary>
+		public ShelfInfo AddShelfWithoutFingerprint(int changeNumber, string description = "Shelved change")
+		{
+			ShelfInfo shelfInfo = new ShelfInfo(description, new List<CommitTag>());
+			Shelves[changeNumber] = (CheckShelfResult.Ok, shelfInfo);
+			return shelfInfo;
+		}
+
+		/// <summary>
+		/// Registers a shelved change that fails validation
+		/// </summary>
+		public void AddShelfFailure(int changeNumber, CheckShelfResult result)
+		{
+			Shelves[changeNumber] = (result, null);
+		}
+
 		public Task<(CheckShelfResult, ShelfInfo?)> CheckShelfAsync(StreamConfig stream, int changeNumber, CancellationToken cancellationToken)
 		{
-			throw new NotImplementedException();
+			_ = stream;
+			_ = cancellationToken;
+
+			(CheckShelfResult, ShelfInfo?) result;
+			if (Shelves.TryGetValue(changeNumber, out result))
+			{
+				return Task.FromResult(result);
+			}
+			throw new NotImplementedException($"PerforceServiceStub has no shelf registered for change {changeNumber}");
 		}
 
 		public Task<List<ICommit>> GetChangeDetailsAsync(StreamConfig stream, IReadOnlyList<int> changeNumbers, CancellationToken cancellationToken)

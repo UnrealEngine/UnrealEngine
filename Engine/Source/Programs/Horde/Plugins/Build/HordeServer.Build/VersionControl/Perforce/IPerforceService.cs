@@ -56,6 +56,19 @@ namespace HordeServer.VersionControl.Perforce
 		public List<CommitTag> Tags { get; set; }
 
 		/// <summary>
+		/// Order independent content fingerprint of the shelved files, or null if one could not be computed.
+		/// Null and zero are distinct: zero is the legitimate fingerprint of an empty file list, since deletes
+		/// still contribute their path hash to the fingerprint, so the fingerprint has to be nullable for
+		/// callers to tell "not computed" from "computed as zero".
+		/// </summary>
+		public ulong? ShelfFingerprint { get; set; }
+
+		/// <summary>
+		/// Number of files that contributed to <see cref="ShelfFingerprint"/>, including deletes
+		/// </summary>
+		public int ShelfFingerprintFileCount { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public ShelfInfo(string description, List<CommitTag> tags)

@@ -893,7 +893,33 @@ namespace HordeServer.VersionControl.Perforce
 					}
 				}
 
-				return (CheckShelfResult.Ok, new ShelfInfo(change.Description, tags));
+				ShelfInfo shelfInfo = new ShelfInfo(change.Description, tags);
+
+				// Fingerprint the shelved content so tooling can tell that a user's shelf has drifted since the
+				// preflight was submitted. The digests are already present in the describe response above, so
+				// this costs no extra Perforce round trips. Best effort: a shelf we cannot fingerprint in full
+				// simply gets no fingerprint, rather than a partial one that would compare as unchanged.
+				try
+				{
+					ulong fingerprint;
+					int fingerprintFileCount;
+					if (ShelfFingerprint.TryCompute(change.Files, out fingerprint, out fingerprintFileCount))
+					{
+						shelfInfo.ShelfFingerprint = fingerprint;
+						shelfInfo.ShelfFingerprintFileCount = fingerprintFileCount;
+						span.SetAttribute("shelfFingerprint", ShelfFingerprint.Format(fingerprint));
+					}
+					else
+					{
+						_logger.LogInformation("Unable to fingerprint shelved change {Change}; one or more non-deleted files had no digest", changeNumber);
+					}
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					_logger.LogWarning(ex, "Error computing shelf fingerprint for change {Change}", changeNumber);
+				}
+
+				return (CheckShelfResult.Ok, shelfInfo);
 			}
 		}
 
