@@ -120,6 +120,10 @@ export class IPC {
 			: {statusCode: 400, message: 'Missing caller identity'}
 	}
 
+	private static tagsForOperation(query: Query): Set<string> | undefined {
+		return query.tags !== undefined ? IPC.tagsFromQuery(query) : Session.getCachedTags(query.who)
+	}
+
 	private async getBranches(query?: Query) {
 		const noIdentity = IPC.requireIdentity(query)
 		if (noIdentity) {
@@ -631,12 +635,21 @@ export class IPC {
 		}
 
 		let branch = map.getBranch(nodeName)
-		if (!branch) {
-			return {statusCode: 404, message: 'Could not find node ' + nodeName}
+
+		// Bot before node, so a node name cannot be probed for existence inside a bot the
+		// caller cannot see
+		const tags = IPC.tagsForOperation(query)
+		if (tags) {
+			const visible = branch
+				? Status.includeBranch(branch.visibility, tags, this.ipcLogger)
+				: map.branches.some(b => Status.includeBranch(b.visibility, tags, this.ipcLogger))
+			if (!visible) {
+				return {statusCode: 404, message: 'Could not find bot ' + botname}
+			}
 		}
 
-		if (!Status.includeBranch(branch.visibility, IPC.tagsFromQuery(query), this.ipcLogger)) {
-			return {statusCode: 404, message: 'Could not find bot ' + botname}
+		if (!branch) {
+			return {statusCode: 404, message: 'Could not find node ' + nodeName}
 		}
 
 		if (!branch.isMonitored) {

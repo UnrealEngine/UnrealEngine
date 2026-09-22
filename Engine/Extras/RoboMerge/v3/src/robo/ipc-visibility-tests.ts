@@ -8,7 +8,9 @@
 // apply it.
 
 import { ContextualLogger } from '../common/logger'
-import { IPC } from './ipc'
+import { IPC, OperationReturnType } from './ipc'
+import { Session } from './session'
+import { dispatchSlackInteractivePayload } from './slack-actions'
 import { Status } from './status'
 
 const colors = require('colors')
@@ -75,16 +77,25 @@ function overIPC(result: any) {
 // refused operation can be told apart from one that was allowed through and
 // happened to fail.
 const pausedNodes: string[] = []
+const acknowledgedNodes: string[] = []
 
 function fakeOpBranch(botname: string, name: string, visibility: string | string[]) {
 	const ipcControls = {
 		pause: (_info: any) => { pausedNodes.push(`${botname}:${name}`) },
 		unpause: () => {},
+		acknowledge: (_who: string, _cl: number) => {
+			acknowledgedNodes.push(`${botname}:${name}`)
+			return {success: true, message: 'OK'}
+		},
 		isAvailable: true
 	}
 	const bot: any = {
 		isRunning: true,
 		pause: (_msg: string, _who: string) => { pausedNodes.push(`${botname}:${name}`) },
+		acknowledge: (_who: string, _cl: number) => {
+			acknowledgedNodes.push(`${botname}:${name}`)
+			return {success: true, message: 'OK'}
+		},
 		getIPCControls: () => ipcControls,
 		getImmediateEdge: (_edge: string) => ({getIPCControls: () => ipcControls})
 	}
@@ -298,6 +309,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(!pauseHidden.message.includes('node'),
 		'the refusal must not mention the node, which would confirm the bot resolved')
 
+	// Probing a node name inside a bot the caller cannot see must not answer
+	// 'Could not find node', which would confirm the bot itself resolved.
+	const probeHidden = await opIpc.handle({name: 'doNodeOp',
+		args: ['HIDDEN', 'NoSuchNode', 'pause', {...queryFor('fte'), msg: 'stop'}]})
+	assert(probeHidden.message === 'Could not find bot HIDDEN',
+		`probing a node inside a hidden bot must answer as an absent bot, saw "${probeHidden.message}"`)
+
+	// A visible bot still says which half of the name was wrong.
+	const probeVisible = await opIpc.handle({name: 'doNodeOp',
+		args: ['RESTRICTED', 'NoSuchNode', 'pause', {...queryFor('fte'), msg: 'stop'}]})
+	assert(probeVisible.message === 'Could not find node NoSuchNode',
+		`a caller who can see the bot gets the useful error, saw "${probeVisible.message}"`)
+
 	testName = 'permitted node operations still reach the bot'
 	const pausePermitted = await opIpc.handle({name: 'doNodeOp',
 		args: ['RESTRICTED', 'Main', 'pause', {...queryFor('fte'), msg: 'stop'}]})
@@ -308,6 +332,59 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const edgeHidden = await opIpc.handle({name: 'doEdgeOp',
 		args: ['HIDDEN', 'Main', 'Dev', 'pause', {...queryFor('fte'), msg: 'stop'}]})
 	assert(edgeHidden.statusCode === 404, `an edge op on a hidden bot returned ${edgeHidden.statusCode}`)
+
+	// Slack has no session and so sends 'who' with no tags. Filtering on the tags
+	// in the query alone refuses every interactive Slack button on a branch with
+	// the default ['fte'] visibility, so the tags are resolved from the cache the
+	// approver filter already populates.
+	testName = 'a Slack operation is filtered by cached tags, not refused outright'
+	Session.cacheUserTags('slack.fte', new Set(['fte']))
+	Session.cacheUserTags('slack.notfte', new Set(['wex']))
+
+	const slackPermitted = await opIpc.handle({name: 'doNodeOp',
+		args: ['RESTRICTED', 'Main', 'pause', {who: 'slack.fte', msg: 'stop'}]})
+	assert(slackPermitted.statusCode !== 404,
+		`a cached fte must keep its Slack buttons, saw ${slackPermitted.statusCode} ${slackPermitted.message}`)
+
+	const slackRefused = await opIpc.handle({name: 'doNodeOp',
+		args: ['RESTRICTED', 'Main', 'pause', {who: 'slack.notfte', msg: 'stop'}]})
+	assert(slackRefused.statusCode === 404,
+		`cached tags that do not grant the branch are refused, saw ${slackRefused.statusCode}`)
+
+	const slackUncached = await opIpc.handle({name: 'doNodeOp',
+		args: ['RESTRICTED', 'Main', 'pause', {who: 'slack.unknown', msg: 'stop'}]})
+	assert(slackUncached.statusCode !== 404,
+		'a user with no cached tags is not denied for never having loaded the web page')
+
+	// The assertion above tests the query shape Slack happens to send today. This one
+	// drives a real block_actions payload through the Slack dispatcher into IPC.handle,
+	// so the next authorization rule added to doOperation cannot pass review while
+	// silently breaking every button in the conflict notifications.
+	testName = 'a Slack block_actions payload reaches the bot end to end'
+	const slackCalls: OperationReturnType[] = []
+	const slackContext: any = {
+		sendMessage: async (msg: string, args?: any[]) => {
+			const result = await opIpc.handle({name: msg, args})
+			slackCalls.push(result)
+			return result
+		},
+		botToken: undefined,
+		slackDomain: 'test',
+		logger
+	}
+	await dispatchSlackInteractivePayload({
+		type: 'block_actions',
+		user: {id: 'U123', name: 'slack.fte'},
+		actions: [{
+			action_id: 'acknowledge',
+			value: JSON.stringify({bot: 'RESTRICTED', branch: 'Main', cl: 12345})
+		}]
+	} as any, slackContext)
+	assert(slackCalls.length === 1, `the payload reached IPC once, saw ${slackCalls.length} call(s)`)
+	assert(slackCalls.length === 1 && slackCalls[0].statusCode === 200,
+		`a Slack acknowledge must succeed, saw ${slackCalls.length && slackCalls[0].statusCode} ` +
+		`${slackCalls.length && slackCalls[0].message}`)
+	assert(acknowledgedNodes.includes('RESTRICTED:Main'), 'and the acknowledge reaches the bot')
 
 	// The persisted state is keyed by node, so it is filtered per node rather than
 	// refused wholesale: a caller may legitimately see some of a bot's nodes.
