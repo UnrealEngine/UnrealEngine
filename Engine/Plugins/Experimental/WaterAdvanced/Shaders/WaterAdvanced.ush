@@ -264,6 +264,18 @@ void Compute2Phases(const float PulseLength, const float Time,
 	CycleCount = float2(floor(Time / PulseLength), floor((Time + HalfPulseLength) / PulseLength));
 }
 
+// MF_TextureAdvection hands us the advected texture's own sampler, because a Custom node's
+// Texture2D input always generates a dedicated one. Advection runs once per advected texture, and
+// the mobile single-layer-water base pass spends 6 of its 16 sampler slots before the material
+// gets any, so these dedicated slots are what pushes that shader over the limit. Every advected
+// texture tiles and is read with a plain bilinear fetch, so the shared wrap sampler is equivalent
+// here and costs no slot of its own. GetMaterialSharedSampler falls back to the passed-in sampler
+// where independent samplers are unsupported (see MaterialTemplate.ush).
+SamplerState GetAdvectionSampler(SamplerState TexSampler)
+{
+	return GetMaterialSharedSampler(TexSampler, View.MaterialTextureBilinearWrapedSampler);
+}
+
 // Velocity arrives as a unit direction plus a separate magnitude, so a zero magnitude can't
 // destroy the heading - re-deriving it with length() used to drop the flow alignment wherever
 // the bracketed magnitude hit zero. With bracketing on, Mags are either ~0 (dry cells, which
@@ -287,7 +299,7 @@ float4 AdvectionNoInterpolation(float2 UV, float2 VelocityDir, float VelocityMag
 	// scale uv
 	const float2 uv = AdvectedUV * AdvectedTextureScale;	
 	
-	return Tex.SampleLevel(TexSampler, uv, TexMipLevel);
+	return Tex.SampleLevel(GetAdvectionSampler(TexSampler), uv, TexMipLevel);
 }
 
 float4 AdvectionInterpolation2(float2 UV, float2 VelocityDir, float VelocityMag, float t0, float t1, float lerpV,
@@ -319,8 +331,8 @@ float4 AdvectionInterpolation2(float2 UV, float2 VelocityDir, float VelocityMag,
 	const float2 uv1 = AdvectedUV1 * AdvectedTextureScale;
 
 	// sample the texture for the two phases
-	const float4 TextureSample0 = Tex.SampleLevel(TexSampler, uv0, TexMipLevel.x);
-	const float4 TextureSample1 = Tex.SampleLevel(TexSampler, uv1, TexMipLevel.y);
+	const float4 TextureSample0 = Tex.SampleLevel(GetAdvectionSampler(TexSampler), uv0, TexMipLevel.x);
+	const float4 TextureSample1 = Tex.SampleLevel(GetAdvectionSampler(TexSampler), uv1, TexMipLevel.y);
 
 	// lerp according to phases
 	return lerp(TextureSample0, TextureSample1, lerpV);	
@@ -360,9 +372,9 @@ float4 AdvectionInterpolation3(float2 UV, float2 VelocityDir, float VelocityMag,
 	const float2 uv2 = AdvectedUV2 * AdvectedTextureScale;
 		
 	// sample texture for each phase
-	const float4 TextureSample0 = Tex.SampleLevel(TexSampler, uv0, TexMipLevel.x);
-	const float4 TextureSample1 = Tex.SampleLevel(TexSampler, uv1, TexMipLevel.y);
-	const float4 TextureSample2 = Tex.SampleLevel(TexSampler, uv2, TexMipLevel.z);
+	const float4 TextureSample0 = Tex.SampleLevel(GetAdvectionSampler(TexSampler), uv0, TexMipLevel.x);
+	const float4 TextureSample1 = Tex.SampleLevel(GetAdvectionSampler(TexSampler), uv1, TexMipLevel.y);
+	const float4 TextureSample2 = Tex.SampleLevel(GetAdvectionSampler(TexSampler), uv2, TexMipLevel.z);
 	
 	// blend according to phase
 	return TextureSample0 * lerp0 + TextureSample1 * lerp1 + TextureSample2 * lerp2;
