@@ -9,6 +9,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/Base64.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -24,6 +25,7 @@
 #if WITH_EDITOR
 #include "IAssetTools.h"
 #include "PropertyPermissionList.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #endif
 
@@ -137,6 +139,8 @@ void FFileSystemToolsetSpec::Define()
 		Registry->RegisterToolset(FileSystemToolset);
 		const TValueOrError<FString, FString> Result = Registry->ExecuteTool(TEXT("FileSystemToolset.FileSystemToolset.ReadTextFile"), TEXT(R"json({"Path":""})json")).Get();
 		TestTrue(TEXT("Tool call failed"), Result.HasError());
+		const TValueOrError<FString, FString> ResolveResult = Registry->ExecuteTool(TEXT("FileSystemToolset.FileSystemToolset.ResolvePath"), TEXT(R"json({"Path":""})json")).Get();
+		TestTrue(TEXT("ResolvePath call failed"), ResolveResult.HasError());
 	});
 
 	It("Lists directory entries.", [this]()
@@ -198,6 +202,7 @@ void FFileSystemToolsetSpec::Define()
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadTextFile), EToolAccessMode::Read);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadImageFile), EToolAccessMode::Read);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ListDirectory), EToolAccessMode::Read);
+		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ResolvePath), EToolAccessMode::Read);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, WriteTextFile), EToolAccessMode::Write);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, DownloadUrl), EToolAccessMode::Write);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, EditTextByAnchor), EToolAccessMode::Write);
@@ -435,7 +440,76 @@ void FFileSystemToolsetSpec::Define()
 		TestEqual(TEXT("Workspace file contents"), UE::FileSystemToolset::Tests::ReadTextFileContents(*this, FPaths::Combine(TemporaryDirectory, TEXT("Relative.txt"))), FString(TEXT("workspace text")));
 	});
 
+	It("Returns absolute native paths for relative paths.", [this]()
+	{
+		UE::FileSystemToolset::FScopedWorkingDirectory WorkingDirectory(TemporaryDirectory);
+		TestTrue(TEXT("Relative path resolves"), FPaths::IsSamePath(UFileSystemToolset::ResolvePath(TEXT("Example.txt")), FPaths::Combine(TemporaryDirectory, TEXT("Example.txt"))));
+	});
+
+	It("Resolves unmounted plugin paths from the plugin directory.", [this]()
+	{
+		const FString PluginName = TEXT("FileSystemToolsetDiscoveryTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString PluginDirectory = FPaths::Combine(TemporaryDirectory, TEXT("Plugins"), PluginName);
+		const FString PluginDescriptor = FPaths::Combine(PluginDirectory, PluginName + TEXT(".uplugin"));
+		TestTrue(TEXT("Plugin directory created"), IFileManager::Get().MakeDirectory(*PluginDirectory, true));
+		TestTrue(TEXT("Plugin descriptor written"), FFileHelper::SaveStringToFile(TEXT("{\"FileVersion\":3,\"Version\":1,\"VersionName\":\"1.0\",\"FriendlyName\":\"Test\",\"Description\":\"Test\",\"Category\":\"Test\",\"CanContainContent\":false,\"Modules\":[]}"), *PluginDescriptor));
+
+		IPluginManager& PluginManager = IPluginManager::Get();
+		FText FailReason;
+		if (!TestTrue(TEXT("Plugin registered"), PluginManager.AddToPluginsList(PluginDescriptor, &FailReason)))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT
+		{
+			PluginManager.RemoveFromPluginsList(PluginDescriptor);
+		};
+
+		const TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(PluginName);
+		if (!TestTrue(TEXT("Plugin discovered"), Plugin.IsValid()))
+		{
+			return;
+		}
+		TestFalse(TEXT("Plugin is not mounted"), Plugin->IsMounted());
+
+		const FString VirtualRoot = TEXT("/") + PluginName + TEXT("/");
+		TestTrue(TEXT("Plugin root resolves"), FPaths::IsSamePath(UFileSystemToolset::ResolvePath(VirtualRoot), PluginDirectory));
+		TestTrue(TEXT("Plugin descriptor resolves"), FPaths::IsSamePath(UFileSystemToolset::ResolvePath(VirtualRoot + PluginName + TEXT(".uplugin")), PluginDescriptor));
+		const FFileSystemDirectoryListResult DirectoryList = UE::FileSystemToolset::Tests::ListDirectory(*this, VirtualRoot);
+		TestTrue(TEXT("Plugin descriptor is listed"), DirectoryList.Entries.ContainsByPredicate([&PluginName](const FFileSystemEntry& Entry) { return Entry.Name == PluginName + TEXT(".uplugin"); }));
+		TestTrue(TEXT("Escaping plugin path is rejected"), UFileSystemToolset::ResolvePath(VirtualRoot + TEXT("../Outside")).IsEmpty());
+	});
+
 #if WITH_EDITOR
+	It("Resolves Content Browser virtual paths to the same native path as internal paths.", [this]()
+	{
+		UContentBrowserSettings* Settings = GetMutableDefault<UContentBrowserSettings>();
+		const bool bSavedShowAllFolder = Settings->bShowAllFolder;
+		Settings->bShowAllFolder = true;
+		ON_SCOPE_EXIT
+		{
+			Settings->bShowAllFolder = bSavedShowAllFolder;
+		};
+
+		const TArray<FString> Roots = UToolsetLibrary::GetAssetContentRoots();
+		if (!TestFalse(TEXT("Asset roots found"), Roots.IsEmpty()))
+		{
+			return;
+		}
+		const FString InternalPath = Roots[0];
+		const FString VirtualPath = UToolsetLibrary::ConvertToVirtualPath(InternalPath);
+		if (!TestTrue(TEXT("Content Browser path uses /All"), VirtualPath.StartsWith(TEXT("/All/"))))
+		{
+			return;
+		}
+		const FString InternalNativePath = UFileSystemToolset::ResolvePath(InternalPath);
+		if (!TestFalse(TEXT("Internal path resolves"), InternalNativePath.IsEmpty()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Content Browser and internal paths resolve to the same native path"), FPaths::IsSamePath(UFileSystemToolset::ResolvePath(VirtualPath), InternalNativePath));
+	});
+
 	It("Filters hidden virtual children before pagination without restricting native paths.", [this]()
 	{
 		const FString MountDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::AutomationTransientDir(), FGuid::NewGuid().ToString())) + TEXT("/");
@@ -452,6 +526,7 @@ void FFileSystemToolsetSpec::Define()
 			FPackageName::UnRegisterMountPoint(MountPoint, MountDirectory);
 			IFileManager::Get().DeleteDirectory(*MountDirectory, false, true);
 		};
+		TestTrue(TEXT("ResolvePath returns the mounted native path"), FPaths::IsSamePath(UFileSystemToolset::ResolvePath(MountPoint / TEXT("BVisible")), MountDirectory / TEXT("BVisible")));
 		const FFileSystemDirectoryListResult Visible = UE::FileSystemToolset::Tests::ListDirectory(*this, MountPoint, 1, 1);
 		if (TestEqual(TEXT("One visible entry"), Visible.Entries.Num(), 1))
 		{

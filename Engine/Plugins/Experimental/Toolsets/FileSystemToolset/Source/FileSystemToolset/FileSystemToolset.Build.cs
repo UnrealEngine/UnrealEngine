@@ -24,6 +24,7 @@ public class FileSystemToolset : ModuleRules
 			new string[]
 			{
 				"DevHttp",
+				"Projects",
 				"SourceControl",
 				"Sockets",
 			}

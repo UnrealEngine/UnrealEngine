@@ -6,10 +6,12 @@
 
 #include "Async/Async.h"
 #include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/Base64.h"
 #include "Misc/Guid.h"
 #include "Misc/MountPoint.h"
 #include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
 #include "Serialization/Archive.h"
@@ -125,6 +127,39 @@ namespace UE::FileSystemToolset::Private
 			}
 			return true;
 		}
+
+		if (NormalizedPath.StartsWith(TEXT("/")))
+		{
+			const FStringView PluginPath = FStringView(NormalizedPath).RightChop(1);
+			FStringView PluginName;
+			FStringView RelativePath;
+			FPathViews::SplitFirstComponent(PluginPath, PluginName, RelativePath);
+			const TSharedPtr<IPlugin> Plugin = PluginName.IsEmpty() ? nullptr : IPluginManager::Get().FindPlugin(PluginName);
+			if (Plugin)
+			{
+				const FString PluginDirectory = FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir());
+				const FString PluginFullPath = RelativePath.IsEmpty() ? PluginDirectory : FPaths::ConvertRelativePathToFull(PluginDirectory, FString(RelativePath));
+				if (!FPaths::IsSamePath(PluginFullPath, PluginDirectory) && !FPaths::IsUnderDirectory(PluginFullPath, PluginDirectory))
+				{
+					RaiseFileSystemError(FString::Printf(TEXT("Plugin path '%s' escapes its plugin directory."), *Path));
+					return false;
+				}
+				if (!Plugin->IsMounted())
+				{
+					if (ContainsSymbolicLinkOrJunction(PluginDirectory, PluginFullPath))
+					{
+						RaiseFileSystemError(FString::Printf(TEXT("Plugin path '%s' contains a symbolic link or junction."), *Path));
+						return false;
+					}
+					OutFullPath = PluginFullPath;
+					return true;
+				}
+			}
+		}
+
+#if WITH_EDITOR
+		NormalizedPath = UToolsetLibrary::ResolveAssetPath(NormalizedPath);
+#endif
 
 		const TRefCountPtr<UE::PackageName::IMountPoint> MountPoint = NormalizedPath.StartsWith(TEXT("/")) ? FPackageName::FindMountPointByChildLongPackageName(NormalizedPath) : nullptr;
 		if (MountPoint && MountPoint->IsMounted())
@@ -400,6 +435,7 @@ TArray<FName> UFileSystemToolset::GetToolsToHide_Implementation(const TScriptInt
 
 	// Native paths bypass asset permissions, including for read-only tools.
 	return {
+		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ResolvePath),
 		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadTextFile),
 		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadImageFile),
 		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ListDirectory),
@@ -410,6 +446,16 @@ TArray<FName> UFileSystemToolset::GetToolsToHide_Implementation(const TScriptInt
 		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, DeleteFile),
 		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, CreateDirectory)
 	};
+}
+
+FString UFileSystemToolset::ResolvePath(const FString& Path)
+{
+	FString FullPath;
+	if (!UE::FileSystemToolset::Private::TryResolvePath(Path, false, FullPath))
+	{
+		return {};
+	}
+	return FullPath;
 }
 
 UToolCallAsyncResultImage* UFileSystemToolset::ReadImageFile(const FString& Path)

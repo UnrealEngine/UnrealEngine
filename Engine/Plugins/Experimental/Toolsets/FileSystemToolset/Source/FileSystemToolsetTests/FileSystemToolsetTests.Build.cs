@@ -19,6 +19,7 @@ public class FileSystemToolsetTests : ModuleRules
 				"DevHttp",
 				"Engine",
 				"FileSystemToolset",
+				"Projects",
 				"Sockets",
 				"ToolsetCore",
 				"ToolsetRegistry",
