@@ -91,7 +91,7 @@ namespace UE::UAF
 		FUAFMirrorAnimOp MirrorAnimOp;
 		
 		// Instanced node data
-		const FUAFMirrorNodeDesc* Data = nullptr;
+		const FUAFMirrorNodeDesc& Data;
 
 		FUAFAnimNodeTimelineState TimelineState;
 		

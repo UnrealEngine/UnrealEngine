@@ -25,21 +25,21 @@ namespace UE::UAF
 
 	FUAFMirrorNode::FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData, const FUAFAnimNodePtr& Child)
 		: FUAFModifierAnimNode(Context)
-		, Data(&InData)
+		, Data(InData)
 	{
 		InitializeAs<FUAFMirrorNode>(Context);
 		InitializeModifier(Context, InData, Child);
 
-		if (Data->MirrorDataTable)
+		if (Data.MirrorDataTable)
 		{
 			// Setup
-			MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(Context.GetVariablesOwner()));
-			MirrorAnimOp.SetMirrorDataTable(Data->MirrorDataTable);
+			MirrorAnimOp.SetShouldMirror(Data.bShouldMirror.GetValue(Context.GetVariablesOwner()));
+			MirrorAnimOp.SetMirrorDataTable(Data.MirrorDataTable);
 
 			// Filtering / Channels
-			MirrorAnimOp.SetShouldMirrorBones(Data->bShouldMirrorBones);
-			MirrorAnimOp.SetShouldMirrorAttributes(Data->bShouldMirrorAttributes);
-			MirrorAnimOp.SetShouldMirrorCurves(Data->bShouldMirrorCurves);
+			MirrorAnimOp.SetShouldMirrorBones(Data.bShouldMirrorBones);
+			MirrorAnimOp.SetShouldMirrorAttributes(Data.bShouldMirrorAttributes);
+			MirrorAnimOp.SetShouldMirrorCurves(Data.bShouldMirrorCurves);
 
 			MirrorAnimOp.SetDebugOwner(this);
 
@@ -50,7 +50,7 @@ namespace UE::UAF
 	void* FUAFMirrorNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		// only return this for IUAFAnimNodeTimeline, if we are mirroring phase, and our child implements that interface
-		if (Data->bShouldMirrorPhase && Id == IUAFAnimNodeTimeline::InterfaceId)
+		if (Data.bShouldMirrorPhase && Id == IUAFAnimNodeTimeline::InterfaceId)
 		{
 			if (FUAFAnimNode* Child = GetChild())
 			{
@@ -95,7 +95,7 @@ namespace UE::UAF
 				}
 				else
 				{
-					FUAFAnimNodeTimelineInitParams MirroredInitParams = { EUAFAnimNodeTimelineInitType::Phase, InitParams.Offset + Data->MirroredPhaseOffset };
+					FUAFAnimNodeTimelineInitParams MirroredInitParams = { EUAFAnimNodeTimelineInitType::Phase, InitParams.Offset + Data.MirroredPhaseOffset };
 					ChildTimeline->SetTimelineInitParams(MirroredInitParams);
 				}
 			}			
@@ -108,18 +108,18 @@ namespace UE::UAF
 		SCOPED_NAMED_EVENT(AnimNode_Mirror_Update, FColor::Cyan);
 
 		// Channel filters are non-bindable.
-		MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(Context.GetVariablesOwner()));
-		MirrorAnimOp.SetMirrorDataTable(Data->MirrorDataTable);
+		MirrorAnimOp.SetShouldMirror(Data.bShouldMirror.GetValue(Context.GetVariablesOwner()));
+		MirrorAnimOp.SetMirrorDataTable(Data.MirrorDataTable);
 		
 		
-		if (Data->bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
+		if (Data.bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
 		{
 			float TargetPhase;
 			if (Context.GetTargetPhase(TargetPhase))
 			{
 				RestoreTargetPhase = TargetPhase;
 				Context.ClearTargetPhase();
-				Context.SetTargetPhase(TargetPhase + Data->MirroredPhaseOffset);
+				Context.SetTargetPhase(TargetPhase + Data.MirroredPhaseOffset);
 				bSetTargetPhase = true;
 			}
 		}
@@ -140,11 +140,11 @@ namespace UE::UAF
 			{
 				ChildTimeline->GetTimelineState(TimelineState);
 				
-				if (Data->bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
+				if (Data.bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
 				{
 					if (TimelineState.CurrentPhase.IsValid())
 					{
-						float OffsetPhase = TimelineState.CurrentPhase.GetValue() - Data->MirroredPhaseOffset;
+						float OffsetPhase = TimelineState.CurrentPhase.GetValue() - Data.MirroredPhaseOffset;
 						
 						if (OffsetPhase < 0.0f)
 						{
@@ -169,9 +169,9 @@ namespace UE::UAF
 	{
 		static const FString Name = TEXT("Mirror Node");
 		
-		if (Data->MirrorDataTable)
+		if (Data.MirrorDataTable)
 		{
-			return FString::Printf(TEXT("Mirror with %s"), *Data->MirrorDataTable->GetName());
+			return FString::Printf(TEXT("Mirror with %s"), *Data.MirrorDataTable->GetName());
 		}
 		else
 		{

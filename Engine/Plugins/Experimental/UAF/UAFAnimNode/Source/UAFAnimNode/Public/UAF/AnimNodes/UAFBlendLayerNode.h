@@ -42,7 +42,7 @@ namespace UE::UAF
 	// BlendLayer Instance
 	struct FUAFBlendLayerNode : public FUAFAnimNode
 	{
-		UE_API explicit FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeDesc> InData);
+		UE_API explicit FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendLayerNodeDesc& InData);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
@@ -58,7 +58,7 @@ namespace UE::UAF
 		static constexpr int32 BaseChildIndex = 0;
 		static constexpr int32 LayerChildIndex = 1;
 
-		const FUAFBlendLayerNodeDesc* Data = nullptr;
+		const FUAFBlendLayerNodeDesc& Data;
 		
 		FUAFBlendTwoPerValueAnimOp AnimOp;
 	};

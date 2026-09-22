@@ -16,7 +16,7 @@ namespace UE::UAF
 
 	FUAFMakeDynamicAdditiveNode::FUAFMakeDynamicAdditiveNode(FUAFAnimGraphUpdateContext& Context, const FUAFMakeDynamicAdditiveNodeDesc& InData)
 		: FUAFAnimNode(Context)
-		, Data(&InData)
+		, Data(InData)
 	{
 		InitializeAs<FUAFMakeDynamicAdditiveNode>(Context);
 
@@ -25,14 +25,14 @@ namespace UE::UAF
 		FUAFAnimNodePtr BaseChild;
 		FUAFAnimNodePtr SourceChild;
 
-		if (Data->BaseNode.IsValid())
+		if (Data.BaseNode.IsValid())
 		{
-			BaseChild = Data->BaseNode.Get()->CreateInstance(Context);
+			BaseChild = Data.BaseNode.Get()->CreateInstance(Context);
 		}
 
-		if (Data->SourceNode.IsValid())
+		if (Data.SourceNode.IsValid())
 		{
-			SourceChild = Data->SourceNode.Get()->CreateInstance(Context);
+			SourceChild = Data.SourceNode.Get()->CreateInstance(Context);
 		}
 
 		if (BaseChild && SourceChild)
@@ -40,7 +40,7 @@ namespace UE::UAF
 			AddChild(BaseChild);
 			AddChild(SourceChild);
 
-			MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(Data->bMeshSpaceAdditive);
+			MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(Data.bMeshSpaceAdditive);
 			SetPostAnimOp(&MakeDynamicAdditiveAnimOp);
 		}
 		else

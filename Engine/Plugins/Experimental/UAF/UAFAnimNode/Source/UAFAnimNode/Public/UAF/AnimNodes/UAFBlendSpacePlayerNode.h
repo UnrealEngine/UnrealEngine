@@ -126,7 +126,7 @@ namespace UE::UAF
 			FUAFAnimNodePtr RootNode;
 		};
 
-		const FUAFBlendSpacePlayerNodeDesc* Data = nullptr;
+		const FUAFBlendSpacePlayerNodeDesc& Data;
 
 		// Cached value of the blend space we are playing
 		TObjectPtr<const UBlendSpace> BlendSpace;

@@ -13,7 +13,7 @@ namespace UE::UAF
 {
 	FUAFBlendSpacePlayerNode::FUAFBlendSpacePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendSpacePlayerNodeDesc& InData)
 		: FUAFAnimNode(Context)
-		, Data(&InData)
+		, Data(InData)
 	{
 		InitializeAs<FUAFBlendSpacePlayerNode>(Context);
 
@@ -97,7 +97,7 @@ namespace UE::UAF
 
 		const float DeltaTime = Context.GetDeltaTime();
 
-		FVector BlendParameters(Data->XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), Data->YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
+		FVector BlendParameters(Data.XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), Data.YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
 
 		const FVector FilteredBlendParams = BlendSpace->FilterInput(&BlendFilter, BlendParameters, DeltaTime);
 

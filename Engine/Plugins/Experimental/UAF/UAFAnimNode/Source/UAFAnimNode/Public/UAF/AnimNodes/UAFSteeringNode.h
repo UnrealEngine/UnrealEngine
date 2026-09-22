@@ -70,7 +70,7 @@ public:
 #endif
 
 protected:
-	const FUAFSteeringNodeDesc* Data;
+	const FUAFSteeringNodeDesc& Data;
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	TUAFAnimNodeInterfaceCache<IUAFRootMotionProvider> CachedRootMotionProviderInterface;

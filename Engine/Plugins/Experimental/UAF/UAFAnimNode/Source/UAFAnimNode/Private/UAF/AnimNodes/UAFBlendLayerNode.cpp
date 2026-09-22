@@ -6,21 +6,21 @@ namespace UE::UAF
 {
 	FUAFAnimNodePtr FUAFBlendLayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
-		return MakeAnimNode<FUAFBlendLayerNode>(Context, this);
+		return MakeAnimNode<FUAFBlendLayerNode>(Context, *this);
 	}
 
-	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeDesc> InData)
+	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendLayerNodeDesc& InData)
 		: FUAFAnimNode(Context)
 		, Data(InData)
 	{
 		InitializeAs<FUAFBlendLayerNode>(Context);
 		
-		FUAFAnimNodePtr BaseChild = Data->BaseNode.IsValid()
-			? Data->BaseNode.Get()->CreateInstance(Context)
+		FUAFAnimNodePtr BaseChild = Data.BaseNode.IsValid()
+			? Data.BaseNode.Get()->CreateInstance(Context)
 			: nullptr;
 
-		FUAFAnimNodePtr LayerChild = Data->LayerNode.IsValid()
-			? Data->LayerNode.Get()->CreateInstance(Context)
+		FUAFAnimNodePtr LayerChild = Data.LayerNode.IsValid()
+			? Data.LayerNode.Get()->CreateInstance(Context)
 			: nullptr;
 		
 		AddChild(BaseChild);
@@ -29,14 +29,14 @@ namespace UE::UAF
 		SetPostAnimOp(&AnimOp);
 
 		// Currently Blend option is not bindable. (There's no reason it has to be this way.)
-		AnimOp.SetBlendOption(Data->BlendOption);
+		AnimOp.SetBlendOption(Data.BlendOption);
 	}
 	
 	void FUAFBlendLayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		const float LayerNodeWeight = Data->LayerNodeWeight.GetValue(Context.GetVariablesOwner());
+		const float LayerNodeWeight = Data.LayerNodeWeight.GetValue(Context.GetVariablesOwner());
 	
-		UUAFBlendMask* BlendMask = Data->BlendMask.GetValue<UUAFBlendMask>(Context.GetVariablesOwner());
+		UUAFBlendMask* BlendMask = Data.BlendMask.GetValue<UUAFBlendMask>(Context.GetVariablesOwner());
 		AnimOp.SetBlendMask(BlendMask);
 
 		AnimOp.SetLinearWeightB(LayerNodeWeight);

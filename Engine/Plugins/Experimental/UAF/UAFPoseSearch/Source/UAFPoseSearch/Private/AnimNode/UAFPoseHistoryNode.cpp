@@ -228,7 +228,7 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 	
 FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
-	, Data(&InData)
+	, Data(InData)
 {
 	InitializeAs<FUAFPoseHistoryNode>(Context);
 	InitializeModifier(Context, InData);
@@ -257,19 +257,19 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(AnimNode_Update_PoseHistory, FColor::Blue);
 
-	if (Data->Trajectory.IsValid())
+	if (Data.Trajectory.IsValid())
 	{
 		FTransformTrajectory TransformTrajectory;
 		// probably need a way to get a pointer to trajectory to avoid array copies
-		Context.GetVariablesOwner()->GetVariable(Data->Trajectory, TransformTrajectory);
+		Context.GetVariablesOwner()->GetVariable(Data.Trajectory, TransformTrajectory);
 		PoseHistory->SetTrajectory(TransformTrajectory);
 	}
 
-	if (Data->PoseHistory.IsValid())
+	if (Data.PoseHistory.IsValid())
 	{
 		FPoseHistoryReference Reference;
 		Reference.PoseHistory = PoseHistory;
-		Context.GetVariablesOwner()->SetVariable(Data->PoseHistory, Reference);
+		Context.GetVariablesOwner()->SetVariable(Data.PoseHistory, Reference);
 	}
 
 	PostAnimOp.DeltaTime = Context.GetDeltaTime();

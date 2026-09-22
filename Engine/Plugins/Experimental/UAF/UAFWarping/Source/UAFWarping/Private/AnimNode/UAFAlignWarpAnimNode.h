@@ -108,7 +108,7 @@ struct FUAFAlignWarpAnimNode
 
 private:
 	FUAFAlignWarpPostAnimOp PostAnimOp;
-	const FUAFAlignWarpAnimNodeDesc* Data = nullptr;
+	const FUAFAlignWarpAnimNodeDesc& Data;
 
 	// Persistent request registration (module component reached via the node component cache).
 	FUAFPoseAttributeRequestOwner RequestOwner;

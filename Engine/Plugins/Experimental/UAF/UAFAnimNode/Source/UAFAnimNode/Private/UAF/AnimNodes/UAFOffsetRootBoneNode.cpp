@@ -12,7 +12,7 @@ FUAFAnimNodePtr FUAFOffsetRootBoneNodeDesc::CreateInstance(FUAFAnimGraphUpdateCo
 
 FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeDesc& InData)
 	: FUAFModifierAnimNode(Context)
-	, Data(&InData)
+	, Data(InData)
 {
 	InitializeAs<FUAFOffsetRootBoneNode>(Context);
 	InitializeModifier(Context, InData);
@@ -47,16 +47,16 @@ void FUAFOffsetRootBoneNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	// Resolve bindable values
 	FUAFAssetInstance* VarOwner = Context.GetVariablesOwner();
-	OffsetRootBoneAnimOp.Alpha = Data->Alpha.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.MeshComponentTransformWorld = Data->MeshComponentTransformWorld.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.TranslationMode = Data->TranslationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
-	OffsetRootBoneAnimOp.RotationMode = Data->RotationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
-	OffsetRootBoneAnimOp.TranslationSmoothingTime = Data->TranslationSmoothingTime.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.RotationSmoothingTime = Data->RotationSmoothingTime.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.MaxTranslationError = Data->MaxTranslationError.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.MaxRotationErrorDegrees = Data->MaxRotationErrorDegrees.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.bOnGround = Data->bOnGround.GetValue(VarOwner);
-	OffsetRootBoneAnimOp.AnimatedGroundNormal = Data->AnimatedGroundNormal.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.Alpha = Data.Alpha.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.MeshComponentTransformWorld = Data.MeshComponentTransformWorld.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.TranslationMode = Data.TranslationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
+	OffsetRootBoneAnimOp.RotationMode = Data.RotationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
+	OffsetRootBoneAnimOp.TranslationSmoothingTime = Data.TranslationSmoothingTime.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.RotationSmoothingTime = Data.RotationSmoothingTime.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.MaxTranslationError = Data.MaxTranslationError.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.MaxRotationErrorDegrees = Data.MaxRotationErrorDegrees.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.bOnGround = Data.bOnGround.GetValue(VarOwner);
+	OffsetRootBoneAnimOp.AnimatedGroundNormal = Data.AnimatedGroundNormal.GetValue(VarOwner);
 	
 	FUAFAnimNode::PreUpdate(Context);
 }

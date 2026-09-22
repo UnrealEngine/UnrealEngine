@@ -90,7 +90,7 @@ namespace UE::UAF
 		// Writes the search result to the optional output variable(s) (FMotionMatchingTrait::PublishResults)
 		void PublishResults(FUAFAnimGraphUpdateContext& Context) const;
 
-		const FMotionMatchingNodeDesc* Data = nullptr;
+		const FMotionMatchingNodeDesc& Data;
 
 		// Persistent motion matching state (FMotionMatchingTrait::FInstanceData::MotionMatchingState)
 		FMotionMatchingState MotionMatchingState;

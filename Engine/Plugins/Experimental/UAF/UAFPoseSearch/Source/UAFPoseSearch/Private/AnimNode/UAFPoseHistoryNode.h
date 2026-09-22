@@ -71,7 +71,7 @@ private:
 	FUAFHistoryCollectorPreAnimOp PreAnimOp;
 	FUAFHistoryCollectorPostAnimOp PostAnimOp;
 
-	const FUAFPoseHistoryNodeDesc* Data = nullptr;
+	const FUAFPoseHistoryNodeDesc& Data;
 };
 
 
