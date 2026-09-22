@@ -42,7 +42,7 @@ static FDelegateHandle AnimDetailsSelectionChangedDelegateHandle;
 static FDelegateHandle AnimDetailsSettingChangedDelegateHandle;
 static FDelegateHandle AdditionalSelectedModelsDelegateHandle;
 
-/** @return true when any anim layer claims the section */
+/** @return True when any anim layer claims the section */
 static bool IsSectionInAnimLayers(const UAnimLayers& InAnimLayers, const UMovieSceneSection& InSection)
 {
 	for (const UAnimLayer* const AnimLayer : InAnimLayers.AnimLayers)
@@ -53,6 +53,34 @@ static bool IsSectionInAnimLayers(const UAnimLayers& InAnimLayers, const UMovieS
 		}
 
 		if (AnimLayer->HasSection(InSection))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/** @return True when any anim layer is selected in the anim layers list */
+static bool HasAnimLayerSelection(const UAnimLayers& InAnimLayers)
+{
+	for (const UAnimLayer* const AnimLayer : InAnimLayers.AnimLayers)
+	{
+		if (AnimLayer && AnimLayer->GetSelectedInList())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/** @return true when an anim layer selected in the list claims the section */
+static bool IsSectionInSelectedAnimLayers(const UAnimLayers& InAnimLayers, const UMovieSceneSection& InSection)
+{
+	for (const UAnimLayer* const AnimLayer : InAnimLayers.AnimLayers)
+	{
+		if (AnimLayer && AnimLayer->GetSelectedInList() && AnimLayer->HasSection(InSection))
 		{
 			return true;
 		}
@@ -127,13 +155,31 @@ bool IsSectionOwnedChannel(UMovieSceneSection& InChannelSection, const FMovieSce
 	return !ControlRigSection->GetChannelMetaData(InChannel);
 }
 
-/** @return true when the channel's keys land on its own section, or when no anim layer claims that section */
+/**
+ * @return true when no anim layer claims the channel's section, when an anim layer selected in the list owns
+ * it, or, without a list selection, when the channel's keys land on its own section
+ */
 static bool ShouldChannelPassSectionToKeyFilter(const UAnimLayers& InAnimLayers, const Sequencer::FChannelModel& InChannelModel)
 {
 	UMovieSceneSection* const ChannelSection = InChannelModel.GetSection();
 	if (!ChannelSection)
 	{
 		return false;
+	}
+
+	// A section no anim layer claims is left alone, whatever its blend type. That covers multi section
+	// tracks outside the anim layer system, whose extra sections would otherwise be hidden.
+	if (!IsSectionInAnimLayers(InAnimLayers, *ChannelSection))
+	{
+		return true;
+	}
+
+	// A list selection scopes the display to the selected layers, so a claimed section only shows its keys
+	// when a selected layer owns it. A freshly created empty layer is selected and owns nothing, so the
+	// timeline goes empty instead of keeping the base layer keys on screen.
+	if (HasAnimLayerSelection(InAnimLayers))
+	{
+		return IsSectionInSelectedAnimLayers(InAnimLayers, *ChannelSection);
 	}
 
 	const FMovieSceneChannel* const Channel = InChannelModel.GetChannel();
@@ -144,14 +190,7 @@ static bool ShouldChannelPassSectionToKeyFilter(const UAnimLayers& InAnimLayers,
 		return true;
 	}
 
-	if (ResolveSectionToKey(*ChannelSection, Channel) == ChannelSection)
-	{
-		return true;
-	}
-
-	// A section no anim layer claims is left alone, whatever its blend type. That covers multi section
-	// tracks outside the anim layer system, whose extra sections would otherwise be hidden.
-	return !IsSectionInAnimLayers(InAnimLayers, *ChannelSection);
+	return ResolveSectionToKey(*ChannelSection, Channel) == ChannelSection;
 }
 
 /**
