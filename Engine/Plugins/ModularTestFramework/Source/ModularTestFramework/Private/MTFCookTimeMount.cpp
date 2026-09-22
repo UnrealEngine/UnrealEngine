@@ -98,8 +98,9 @@ namespace UE::MTF
 			return;
 		}
 
-		// A DLC/companion or FastCook run only cooks that plugin's own content; the GFP mount observer already covers its dependencies there.
-		if (IsRunningDLCCookCommandlet() || FParse::Param(FCommandLine::Get(), TEXT("FastCook")))
+		// A single-plugin DLC cook or FastCook run only cooks that plugin's own content; the GFP mount observer
+		// already covers its dependencies there. A broader DLC cook (no -DlcPluginOnly) still needs this sweep.
+		if ((IsRunningDLCCookCommandlet() && FParse::Param(FCommandLine::Get(), TEXT("DlcPluginOnly"))) || FParse::Param(FCommandLine::Get(), TEXT("FastCook")))
 		{
 			UE_LOGF(LogModularTest, Verbose, "%ls Skipping cook-time mount; this is a narrow (DLC or FastCook) cook.", CookMountLogPrefix);
 			return;
