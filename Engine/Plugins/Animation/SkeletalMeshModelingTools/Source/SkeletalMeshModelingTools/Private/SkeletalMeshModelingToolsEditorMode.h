@@ -40,6 +40,7 @@ class USkeletonModifier;
 class UGeometrySelectionManager;
 class UModelingSelectionInteraction;
 class UInteractiveCommand;
+class UPersonaEditorModeManagerContext;
 class USkeletalMesh;
 
 namespace UE
@@ -113,6 +114,7 @@ public:
 	TSharedPtr<FUICommandInfo> FindCommandForTool(const FString& ToolIdentifier) const;
 
 	virtual bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 X, int32 Y) override;
+	virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	// virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	// virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
@@ -250,6 +252,8 @@ private:
 	EToolManagerToolSwitchMode ToolSwitchModeToRestoreOnExit;
 
 	static ISkeletalMeshEditingInterface* GetSkeletonInterface(UInteractiveTool* InTool);
+
+	UPersonaEditorModeManagerContext* GetPersonaModeManagerContext() const;
 
 	UDebugSkelMeshComponent* GetSkelMeshComponent() const;
 	void ToggleSkeletalMeshBoneManipulation(bool bEnable);

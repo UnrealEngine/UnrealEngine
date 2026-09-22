@@ -6,9 +6,9 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "SEditorViewport.h"
 #include "Slate/SceneViewport.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Framework/Application/SlateUser.h"
 #include "Selection.h"
+#include "WidgetFocusUtils.h"
+#include "Widgets/SViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IPersonaEditorModeManager)
 
@@ -29,12 +29,42 @@ void UPersonaEditorModeManagerContext::GetOnScreenDebugInfo(TArray<FText>& OutDe
 	return ModeManager->GetOnScreenDebugInfo(OutDebugText);
 }
 
-void UPersonaEditorModeManagerContext::SetFocusInViewport()
+void UPersonaEditorModeManagerContext::EnablePendingFocusInViewport(const bool bInEnable)
+{
+	if (!PendingViewportFocus)
+	{
+		if (!bInEnable)
+		{
+			return;
+		}
+		PendingViewportFocus = MakeShared<FPendingWidgetFocus>(FPendingWidgetFocus::MakeNoTextEdit());
+	}
+
+	PendingViewportFocus->Enable(bInEnable);
+}
+
+void UPersonaEditorModeManagerContext::SetPendingFocusInViewport() const
+{
+	if (PendingViewportFocus)
+	{
+		PendingViewportFocus->SetPendingFocusIfNeeded(GetViewportFocusWidget());
+	}
+}
+
+void UPersonaEditorModeManagerContext::ResetPendingFocusInViewport() const
+{
+	if (PendingViewportFocus)
+	{
+		PendingViewportFocus->ResetPendingFocus();
+	}
+}
+
+TSharedPtr<SWidget> UPersonaEditorModeManagerContext::GetViewportFocusWidget() const
 {
 	const IPersonaEditorModeManager* PersonaEditorModeManager = GetPersonaEditorModeManager();
 	if (!PersonaEditorModeManager)
 	{
-		return;
+		return nullptr;
 	}
 
 	const FEditorViewportClient* ViewportClient = PersonaEditorModeManager->GetHoveredViewportClient();
@@ -44,21 +74,24 @@ void UPersonaEditorModeManagerContext::SetFocusInViewport()
 	}
 	if (!ViewportClient)
 	{
-		return;
+		return nullptr;
 	}
 
-	const TWeakPtr<SViewport> ViewportWidget = ViewportClient->GetEditorViewportWidget()->GetSceneViewport()->GetViewportWidget();
-	if (!ViewportWidget.IsValid())
+	const TSharedPtr<SEditorViewport> EditorViewport = ViewportClient->GetEditorViewportWidget();
+	if (!EditorViewport)
 	{
-		return;
+		return nullptr;
 	}
-	
-	// set focus back to viewport so that hotkeys are immediately detected
-	TSharedPtr<SWidget> ViewportContents = ViewportWidget.Pin()->GetContent();
-	FSlateApplication::Get().ForEachUser([&ViewportContents](FSlateUser& User) 
+
+	const TSharedPtr<FSceneViewport> SceneViewport = EditorViewport->GetSceneViewport();
+	if (!SceneViewport)
 	{
-		User.SetFocus(ViewportContents.ToSharedRef());
-	});
+		return nullptr;
+	}
+
+	const TWeakPtr<SViewport>& WeakViewportWidget = SceneViewport->GetViewportWidget();
+	const TSharedPtr<SViewport> ViewportWidget = WeakViewportWidget.IsValid() ? WeakViewportWidget.Pin() : nullptr;
+	return ViewportWidget ? ViewportWidget->GetContent() : nullptr;
 }
 
 IPersonaEditorModeManager::IPersonaEditorModeManager()

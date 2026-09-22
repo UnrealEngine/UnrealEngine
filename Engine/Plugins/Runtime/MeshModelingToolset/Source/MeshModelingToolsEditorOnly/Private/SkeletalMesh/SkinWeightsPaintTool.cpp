@@ -2549,9 +2549,6 @@ void USkinWeightsPaintTool::Setup()
 	PreviewProfileToRestore = PreviewProfileController.GetActiveProfile();
 	PreviewProfileController.SetActiveProfile(UDefaultEditorProfiles::EditingProfileName.ToString());
 
-	// set focus to viewport so brush hotkey works
-	SetFocusInViewport();
-	
 	// inform user of tool keys
 	// TODO talk with UX team about viewport overlay to show hotkeys
 	GetToolManager()->DisplayMessage(
@@ -3010,7 +3007,6 @@ void USkinWeightsPaintToolProperties::SetComponentSelectionMode(const EComponent
 	ComponentSelectionMode = InComponentMode;
 	
 	WeightTool->UpdateSelectorState();
-	WeightTool->SetFocusInViewport();
 }
 
 void USkinWeightsPaintToolProperties::SetFalloffMode(EWeightBrushFalloffMode InFalloffMode)
@@ -3019,7 +3015,6 @@ void USkinWeightsPaintToolProperties::SetFalloffMode(EWeightBrushFalloffMode InF
 	SaveConfig();
 
 	WeightTool->UpdateBrushIndicators();
-	WeightTool->SetFocusInViewport();
 }
 
 void USkinWeightsPaintToolProperties::SetSharedRadius(const float InRadius)
@@ -3045,7 +3040,6 @@ void USkinWeightsPaintToolProperties::SetColorMode(EWeightColorMode InColorMode)
 {
 	ColorMode = InColorMode;
 	WeightTool->SetDisplayVertexColors(ColorMode!=EWeightColorMode::FullMaterial);
-	WeightTool->SetFocusInViewport();
 }
 
 void USkinWeightsPaintToolProperties::SetBrushMode(EWeightEditOperation InBrushMode)
@@ -3061,7 +3055,6 @@ void USkinWeightsPaintToolProperties::SetBrushMode(EWeightEditOperation InBrushM
 	BrushFalloffAmount = GetBrushConfig().Falloff;
 
 	WeightTool->UpdateBrushIndicators();
-	WeightTool->SetFocusInViewport();
 }
 
 void FIsolateSelectionChange::Apply(UObject* Object)
@@ -3817,14 +3810,6 @@ bool USkinWeightsPaintTool::IsBoneWeighted(const FName BoneName) const
 bool USkinWeightsPaintTool::HasSelectedBone() const
 {
 	return !SelectedBoneIndices.IsEmpty();
-}
-
-void USkinWeightsPaintTool::SetFocusInViewport() const
-{
-	if (PersonaModeManagerContext.IsValid())
-	{
-		PersonaModeManagerContext->SetFocusInViewport();	
-	}
 }
 
 void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
@@ -5330,8 +5315,6 @@ void USkinWeightsPaintTool::ToggleEditingMode()
 	UpdateSelectorState();
 
 	ToggleBoneManipulation( WeightToolProperties->EditingMode == EWeightEditMode::Bones);
-
-	SetFocusInViewport();
 }
 
 void USkinWeightsPaintTool::UpdateSelectorState() const
@@ -5791,13 +5774,6 @@ void USkinWeightsPaintTool::OnPropertyModified(UObject* ModifiedObject, FPropert
 
 		// let the mesh transfer system react to properties being set
 		TransferManager->OnPropertyModified(WeightToolProperties, ModifiedProperty);
-	
-		// Avoid setting focus when property is changing, it may cause actions like 
-		// changing brush radius using B + Drag to freeze editor during drag. 
-		// Note that in SkeletalMeshEditor, viewport focus is handled automatically at the mode level in 
-		// USkeletalMeshModelingToolsEditorMode::MouseEnter 
-		
-		// SetFocusInViewport();
 	}
 }
 

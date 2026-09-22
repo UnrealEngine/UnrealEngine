@@ -343,6 +343,14 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	
 	}
 
+	// Tools here are hotkey driven (brush size, edit mode, ...), so let the viewport pick up the
+	// keyboard focus on hover rather than requiring a click after every details panel interaction.
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		constexpr bool bEnablePendingFocus = true;
+		PersonaModeManagerContext->EnablePendingFocusInViewport(bEnablePendingFocus);
+	}
+
 #if ENABLE_STYLUS_SUPPORT
 	StylusStateTracker = MakeUnique<FStylusStateTracker>();
 #endif
@@ -822,7 +830,13 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
 		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().RemoveAll(this);
 	}
-	
+
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		constexpr bool bDisablePendingFocus = false;
+		PersonaModeManagerContext->EnablePendingFocusInViewport(bDisablePendingFocus);
+	}
+
 	RemoveSkeletalMeshEditorViewportToolbarExtensions();
 
 
@@ -1685,18 +1699,32 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 
 bool USkeletalMeshModelingToolsEditorMode::MouseEnter(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/, int32 /*X*/, int32 /*Y*/)
 {
-	// Don't steal focus while a popup menu is open — moving the cursor between menu items can briefly
-	// cross into the viewport and would dismiss the menu otherwise.
+	// Leave no pending focus while a popup menu is open: the cursor can cross the viewport on its way
+	// between menu items, and the next key press would then dismiss the menu instead of reaching it.
 	if (FSlateApplication::Get().AnyMenusVisible())
 	{
 		return false;
 	}
 
-	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>())
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
 	{
-		PersonaModeManagerContext->SetFocusInViewport();
+		PersonaModeManagerContext->SetPendingFocusInViewport();
 	}
 	return false;
+}
+
+bool USkeletalMeshModelingToolsEditorMode::MouseLeave(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/)
+{
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		PersonaModeManagerContext->ResetPendingFocusInViewport();
+	}
+	return false;
+}
+
+UPersonaEditorModeManagerContext* USkeletalMeshModelingToolsEditorMode::GetPersonaModeManagerContext() const
+{
+	return GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>();
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,

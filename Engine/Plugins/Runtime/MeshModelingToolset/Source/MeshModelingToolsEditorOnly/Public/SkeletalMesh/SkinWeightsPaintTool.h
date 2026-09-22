@@ -916,8 +916,6 @@ public:
 
 	// toggle the display of weights on the preview mesh (if false, uses the normal skeletal mesh material)
 	UE_API void SetDisplayVertexColors(bool bShowVertexColors=true);
-	// set focus back to viewport so that hotkeys are immediately detected while hovering
-	UE_API void SetFocusInViewport() const;
 
 	// get the target manager (cached from Setup)
 	UToolTargetManager* GetTargetManager() const { return TargetManager.Get(); };
