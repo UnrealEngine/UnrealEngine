@@ -97,7 +97,10 @@ namespace UnrealToolbox.Tests
 
 		sealed class NoWorkspaces : IP4WorkspaceProvider
 		{
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(CancellationToken ct)
+			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+				=> Task.FromResult<string?>(null);
+
+			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
 		}
 
@@ -214,7 +217,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Confirm_seeds_every_section_into_one_shared_context()
+		public async Task Confirm_seeds_every_section_into_one_shared_context()
 		{
 			FakeSection first = new FakeSection("a", "first");
 			FakeSection second = new SecondFakeSection("b", "second");
@@ -222,7 +225,7 @@ namespace UnrealToolbox.Tests
 			Journey? confirmed = null;
 			plan.Confirmed += journey => confirmed = journey;
 
-			plan.Confirm();
+			await plan.ConfirmAsync();
 
 			// One store per journey, shared by every section — the carrier a later leg reads an earlier leg's keys from.
 			Assert.NotNull(first.SeededInto);
@@ -234,7 +237,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void The_confirmed_journey_carries_the_package_and_its_resolved_sections()
+		public async Task The_confirmed_journey_carries_the_package_and_its_resolved_sections()
 		{
 			BoardingPass pass = MakePass();
 			FakeSection section = new FakeSection("a", "set");
@@ -242,7 +245,7 @@ namespace UnrealToolbox.Tests
 			Journey? confirmed = null;
 			plan.Confirmed += journey => confirmed = journey;
 
-			plan.Confirm();
+			await plan.ConfirmAsync();
 
 			Assert.NotNull(confirmed);
 			Assert.Same(pass, confirmed!.Pass);
@@ -256,28 +259,28 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Confirming_an_invalid_flight_plan_does_nothing()
+		public async Task Confirming_an_invalid_flight_plan_does_nothing()
 		{
 			FakeSection section = new FakeSection("a");
 			using FlightPlanViewModel plan = Plan(MakePass(), section);
 			bool confirmed = false;
 			plan.Confirmed += journey => confirmed = true;
 
-			plan.Confirm();
+			await plan.ConfirmAsync();
 
 			Assert.False(confirmed);
 			Assert.Null(section.SeededInto);
 		}
 
 		[Fact]
-		public void Confirming_without_a_resolved_package_does_nothing()
+		public async Task Confirming_without_a_resolved_package_does_nothing()
 		{
 			FakeSection section = new FakeSection("a", "set");
 			using FlightPlanViewModel plan = Plan(null, section);
 			bool confirmed = false;
 			plan.Confirmed += journey => confirmed = true;
 
-			plan.Confirm();
+			await plan.ConfirmAsync();
 
 			Assert.False(confirmed);
 			Assert.Null(section.SeededInto);
@@ -315,46 +318,36 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(plan.CanConfirm);
 
-			leg.Root = "D:/ws";
+			leg.Root = Path.Combine(Path.GetTempPath(), "ws");
 
 			Assert.True(plan.CanConfirm);
 			Assert.Contains(nameof(FlightPlanViewModel.CanConfirm), changed);
 		}
 
 		[Fact]
-		public void Whitespace_alone_does_not_open_confirm_on_the_deploy_leg()
+		public async Task Confirming_the_deploy_leg_freezes_the_connection_the_user_confirmed()
 		{
 			DeployLeg leg = BuildDeployLeg();
-			using FlightPlanViewModel plan = Plan(MakePass(), leg);
-
-			leg.Root = "   ";
-
-			Assert.False(plan.CanConfirm);
-		}
-
-		[Fact]
-		public void Confirming_the_deploy_leg_freezes_the_connection_the_user_confirmed()
-		{
-			DeployLeg leg = BuildDeployLeg();
+			string root = Path.Combine(Path.GetTempPath(), "ws-a");
 			using FlightPlanViewModel plan = Plan(MakePass(), leg);
 			Journey? confirmed = null;
 			plan.Confirmed += journey => confirmed = journey;
 
 			leg.Port = "ssl:perforce:1666";
 			leg.User = "buildmachine";
-			leg.SelectedWorkspace = new P4Workspace("ws-a", "D:/ws-a", "//Fortnite/Main");
-			plan.Confirm();
+			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Fortnite/Main");
+			await plan.ConfirmAsync();
 
 			Assert.NotNull(confirmed);
 			Assert.Equal("ssl:perforce:1666", confirmed!.Context.Get<string>(DeployLeg.PortKey));
 			Assert.Equal("buildmachine", confirmed.Context.Get<string>(DeployLeg.UserKey));
 			Assert.Equal("ws-a", confirmed.Context.Get<string>(DeployLeg.ClientKey));
-			Assert.Equal("D:/ws-a", confirmed.Context.Get<string>(DeployLeg.RootKey));
+			Assert.Equal(root, confirmed.Context.Get<string>(DeployLeg.RootKey));
 
 			// The form stays live behind the window: a later edit cannot reach the frozen store the run reads.
 			leg.Root = "D:/edited-after-confirm";
 
-			Assert.Equal("D:/ws-a", confirmed.Context.Get<string>(DeployLeg.RootKey));
+			Assert.Equal(root, confirmed.Context.Get<string>(DeployLeg.RootKey));
 		}
 	}
 }

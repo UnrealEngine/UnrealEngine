@@ -192,7 +192,11 @@ namespace UnrealToolbox.Tests
 
 		public StaticP4WorkspaceProvider(params P4Workspace[] workspaces) => _workspaces = workspaces;
 
-		public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(CancellationToken ct) => Task.FromResult(_workspaces);
+		public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+				=> Task.FromResult<string?>(null);
+
+
+		public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct) => Task.FromResult(_workspaces);
 	}
 
 	/// <summary>Coordinator fake whose catalog yields a fixed set of entries; every other surface mirrors the inert

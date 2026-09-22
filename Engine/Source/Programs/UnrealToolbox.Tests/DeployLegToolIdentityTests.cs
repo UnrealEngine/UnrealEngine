@@ -30,7 +30,10 @@ namespace UnrealToolbox.Tests
 
 		sealed class EmptyP4WorkspaceProvider : IP4WorkspaceProvider
 		{
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(CancellationToken ct)
+			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+				=> Task.FromResult<string?>(null);
+
+			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
 		}
 

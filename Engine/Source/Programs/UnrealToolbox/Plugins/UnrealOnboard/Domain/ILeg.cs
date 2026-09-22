@@ -33,6 +33,12 @@ interface ILeg : INotifyPropertyChanged
 	/// </summary>
 	bool IsValid { get; }
 
+	/// <summary>Whether a property notification invalidates an in-progress confirmation.</summary>
+	bool IsInputProperty(string? propertyName) => true;
+
+	/// <summary>Checks external prerequisites before a journey is created.</summary>
+	Task<bool> ValidateAsync(CancellationToken ct) => Task.FromResult(IsValid);
+
 	/// <summary>
 	/// Writes this leg's confirmed form input into the journey's shared <paramref name="context"/> under this leg
 	/// type's own keys. Called once, at flight-plan confirm, so a run uses what the user confirmed rather than whatever

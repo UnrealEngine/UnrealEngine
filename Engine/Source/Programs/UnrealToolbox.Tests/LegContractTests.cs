@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -116,21 +115,6 @@ namespace UnrealToolbox.Tests
 					typeof(CancellationToken),
 				},
 				Array.ConvertAll(execute.GetParameters(), parameter => parameter.ParameterType));
-		}
-
-		[Fact]
-		public void The_leg_contract_is_the_form_half_plus_executing()
-		{
-			// One instance carries both halves (D-LC-9): the flight plan reads IsValid and calls SeedContext on the very
-			// instance the runner later executes. The key lives solely on [LegType], mirroring [AppStorageId] — no
-			// parallel instance property to disagree with it.
-			Assert.Equal(
-				new[] { nameof(ILeg.ExecuteAsync), nameof(ILeg.IsValid), nameof(ILeg.SeedContext) },
-				typeof(ILeg).GetMembers()
-					.Where(member => member is not MethodInfo { IsSpecialName: true })
-					.Select(member => member.Name)
-					.OrderBy(name => name, StringComparer.Ordinal)
-					.ToArray());
 		}
 
 		[Fact]

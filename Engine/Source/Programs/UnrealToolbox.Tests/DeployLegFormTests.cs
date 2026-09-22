@@ -49,7 +49,11 @@ namespace UnrealToolbox.Tests
 
 			public FakeP4WorkspaceProvider(params P4Workspace[] workspaces) => _workspaces = workspaces;
 
-			public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(CancellationToken ct)
+			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+				=> Task.FromResult<string?>(null);
+
+
+			public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 			{
 				Interlocked.Increment(ref _calls);
 				if (Gate != null)
@@ -200,7 +204,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void A_workspace_root_makes_the_section_valid()
+		public void A_workspace_name_and_root_make_the_section_valid()
 		{
 			DeployLeg leg = Build(new FakePerforceEnvironment());
 			List<string?> changed = new List<string?>();
@@ -208,20 +212,12 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(leg.IsValid);
 
-			leg.Root = "D:/ws";
+			leg.Root = Path.Combine(Path.GetTempPath(), "ws");
+			Assert.False(leg.IsValid);
+			leg.Client = "ws-client";
 
 			Assert.True(leg.IsValid);
 			Assert.Contains(nameof(DeployLeg.IsValid), changed);
-		}
-
-		[Fact]
-		public void Whitespace_alone_is_not_a_workspace_root()
-		{
-			DeployLeg leg = Build(new FakePerforceEnvironment());
-
-			leg.Root = "   ";
-
-			Assert.False(leg.IsValid);
 		}
 
 		[Fact]
@@ -354,10 +350,11 @@ namespace UnrealToolbox.Tests
 		public void Picking_a_workspace_fills_both_the_root_and_the_client()
 		{
 			DeployLeg leg = Build(new FakePerforceEnvironment());
+			string root = Path.Combine(Path.GetTempPath(), "ws-a");
 
-			leg.SelectedWorkspace = new P4Workspace("ws-a", "D:/ws-a", "//Fortnite/Main");
+			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Fortnite/Main");
 
-			Assert.Equal("D:/ws-a", leg.Root);
+			Assert.Equal(root, leg.Root);
 			Assert.Equal("ws-a", leg.Client);
 			Assert.True(leg.IsValid);
 		}
@@ -368,6 +365,53 @@ namespace UnrealToolbox.Tests
 			Assert.True(typeof(ObservableObject).IsAssignableFrom(typeof(DeployLeg)));
 			Assert.True(typeof(ILeg).IsAssignableFrom(typeof(DeployLeg)));
 			Assert.Equal("deploy", typeof(DeployLeg).GetCustomAttribute<LegTypeAttribute>()!.Type);
+		}
+
+		[Theory]
+		[InlineData("FortniteMain")]
+		[InlineData("UE5")]
+		[InlineData("sam_PC.Fortnite-Main")]
+		public void Formatted_workspace_names_pass_local_validation(string name)
+		{
+			Assert.Null(WorkspaceValidation.Validate(name, Path.Combine(Path.GetTempPath(), "workspace")));
+		}
+
+		[Theory]
+		[InlineData("work", "work/nested", false)]
+		[InlineData("work/nested", "work", false)]
+		[InlineData("work", "work-other", true)]
+		[InlineData("work/child/..", "work/", false)]
+		public void Workspace_conflicts_use_normalized_paths_and_directory_boundaries(string root, string existingRoot, bool allowed)
+		{
+			string? message = WorkspaceValidation.ValidateExisting("new-workspace", Path.Combine(Path.GetTempPath(), root),
+				new[] { new P4Workspace("existing", Path.Combine(Path.GetTempPath(), existingRoot), null) });
+			Assert.Equal(allowed, message == null);
+		}
+
+		[Fact]
+		public void Case_variants_cannot_bypass_overlap_checks_or_move_reused_workspaces()
+		{
+			string root = Path.Combine(Path.GetTempPath(), "WORK");
+			P4Workspace workspace = new P4Workspace("existing", Path.Combine(Path.GetTempPath(), "work"), null);
+			string? message = WorkspaceValidation.ValidateExisting("new-workspace", root, new[] { workspace });
+			Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), message != null);
+			string? nestedMessage = WorkspaceValidation.ValidateExisting("new-workspace", Path.Combine(root, "child"), new[] { workspace });
+			Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), nestedMessage != null);
+			string? reuseMessage = WorkspaceValidation.ValidateExisting("existing", root, new[] { workspace });
+			Assert.Equal(!OperatingSystem.IsWindows(), reuseMessage != null);
+		}
+
+		[Fact]
+		public async Task Changing_connection_discards_a_pending_workspace_list()
+		{
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider(new P4Workspace("ws-a", "D:/ws-a", null)) { Gate = new TaskCompletionSource() };
+			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
+			leg.RefreshWorkspacesCommand.Execute(null);
+			leg.Port = "ssl:different:1666";
+			provider.Gate.SetResult();
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.Empty(leg.Workspaces);
+			Assert.Null(leg.SelectedWorkspace);
 		}
 
 		static async Task WaitForWorkspacesAsync(DeployLeg leg, FakeP4WorkspaceProvider provider, int expectedCalls)

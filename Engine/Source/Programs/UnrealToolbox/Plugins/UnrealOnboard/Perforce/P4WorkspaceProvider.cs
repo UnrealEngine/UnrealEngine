@@ -6,27 +6,37 @@ using Microsoft.Extensions.Logging;
 namespace UnrealToolbox.Plugins.UnrealOnboard;
 
 /// <summary>
-/// Enumerates the Perforce client workspaces on this machine for the ambient P4 user, via
-/// <c>EpicGames.Perforce</c> against the user's environment (a documented exception to the host-boundary rule,
-/// D-PF-1; no plugin-held credentials). Best-effort: any failure (no server, not signed in, no env) yields an
-/// empty list rather than throwing into the UI.
+/// Enumerates the Perforce client workspaces on this machine for the entered P4 user, via
+/// <c>EpicGames.Perforce</c> using the user's existing credentials (documented host-boundary exception D-PF-1,
+/// no plugin-held credentials). Workspace listing is best-effort and returns an empty list on failure.
+/// Validation reports failures to the caller.
 /// </summary>
 sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 {
 	readonly ILogger<P4WorkspaceProvider> _logger;
+	readonly Func<string?, string?, Task<IPerforceConnection>> _createConnection;
 
-	public P4WorkspaceProvider(ILogger<P4WorkspaceProvider> logger) => _logger = logger;
+	public P4WorkspaceProvider(ILogger<P4WorkspaceProvider> logger)
+		: this(logger, (port, user) => PerforceConnection.CreateAsync(port, user, logger))
+	{
+	}
 
-	public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(CancellationToken ct)
+	internal P4WorkspaceProvider(ILogger<P4WorkspaceProvider> logger, Func<string?, string?, Task<IPerforceConnection>> createConnection)
+	{
+		_logger = logger;
+		_createConnection = createConnection;
+	}
+
+	public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 	{
 		ct.ThrowIfCancellationRequested();
 		try
 		{
-			using IPerforceConnection connection = await PerforceConnection.CreateAsync(_logger);
+			using IPerforceConnection connection = await _createConnection(port, user);
 			InfoRecord info = await connection.GetInfoAsync(InfoOptions.ShortOutput, ct);
-			string? user = info.UserName ?? connection.Settings.UserName;
+			string? effectiveUser = info.UserName ?? connection.Settings.UserName;
 
-			PerforceResponseList<ClientsRecord> response = await connection.TryGetClientsAsync(ClientsOptions.None, user, ct);
+			PerforceResponseList<ClientsRecord> response = await connection.TryGetClientsAsync(ClientsOptions.None, effectiveUser, ct);
 			if (!response.Succeeded)
 			{
 				_logger.LogInformation("Could not list Perforce workspaces: {Error}", response.FirstError);
@@ -50,4 +60,35 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 			return Array.Empty<P4Workspace>();
 		}
 	}
+
+	public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+		// Native connection creation cannot be cancelled. The core retains ownership until it can dispose the connection.
+		=> ValidateWorkspaceCoreAsync(port, user, client, root, ct).WaitAsync(ct);
+
+	async Task<string?> ValidateWorkspaceCoreAsync(string? port, string? user, string client, string root, CancellationToken ct)
+	{
+		try
+		{
+			ct.ThrowIfCancellationRequested();
+			using IPerforceConnection connection = await _createConnection(port, user);
+			ct.ThrowIfCancellationRequested();
+			InfoRecord info = await connection.GetInfoAsync(InfoOptions.ShortOutput, ct);
+			string? effectiveUser = info.UserName ?? connection.Settings.UserName;
+			List<ClientsRecord> clients = await connection.GetClientsAsync(ClientsOptions.All, effectiveUser, ct);
+			return WorkspaceValidation.ValidateExisting(client, root, clients.Where(workspace => IsLocal(workspace, info.ClientHost))
+				.Select(workspace => new P4Workspace(workspace.Name, workspace.Root, workspace.Stream)).ToArray());
+		}
+		catch (OperationCanceledException)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogInformation(ex, "Unable to check the local Perforce workspaces.");
+			return "Could not verify the workspace. Check the Perforce server, user and sign-in, then try Launch again.";
+		}
+	}
+
+	static bool IsLocal(ClientsRecord workspace, string? host)
+		=> string.IsNullOrEmpty(workspace.Host) || string.Equals(workspace.Host, host, StringComparison.OrdinalIgnoreCase);
 }

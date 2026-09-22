@@ -103,10 +103,11 @@
       <Border Grid.Row="3" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}"/>
 
       <!-- Footer actions -->
+      <TextBlock Grid.Row="4" Text="Checking workspace…" IsVisible="{Binding IsValidating}" Margin="16 12" VerticalAlignment="Center"/>
       <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto" Margin="16 12">
         <Button Grid.Column="1" x:Name="CancelButton" Content="Cancel" Command="{Binding Cancel}"
                 Background="Transparent" BorderThickness="0" Margin="0 0 8 0"/>
-        <Button Grid.Column="2" x:Name="LaunchButton" Command="{Binding Confirm}" IsEnabled="{Binding CanConfirm}" Classes="accent">
+        <Button Grid.Column="2" x:Name="LaunchButton" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" Classes="accent">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <ui:FASymbolIcon Symbol="Send" FontSize="14"/>
             <TextBlock Text="Launch"/>

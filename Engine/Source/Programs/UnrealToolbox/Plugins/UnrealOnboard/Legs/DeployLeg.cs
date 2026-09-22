@@ -55,6 +55,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	readonly IProcessRunner _processRunner;
 	readonly ILogger<DeployLeg> _logger;
 	bool _workspacesRequested;
+	bool _refreshingWorkspaceList;
 
 	// Unset = null (genuinely undefined until provided, or seeded from the ambient P4 environment); the field
 	// hint lives in the view's placeholder, not the data.
@@ -65,10 +66,13 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	string? _user;
 
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(IsValid))]
+	[NotifyPropertyChangedFor(nameof(ValidationMessage))]
 	string? _client;
 
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(IsValid))]
+	[NotifyPropertyChangedFor(nameof(ValidationMessage))]
 	string? _root;
 
 	/// <summary>
@@ -141,7 +145,82 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		=> _logger.LogWarning(ex, "Unable to open the workspace root folder picker.");
 
 	/// <summary>Whether the section holds enough to run — gates the flight plan's Confirm.</summary>
-	public bool IsValid => !string.IsNullOrWhiteSpace(Root);
+	public bool IsValid => WorkspaceValidation.Validate(Client, Root) == null && SelectedWorkspaceMatches;
+
+	public bool IsInputProperty(string? propertyName) => string.IsNullOrEmpty(propertyName)
+		|| propertyName is nameof(Port) or nameof(User) or nameof(Client) or nameof(Root) or nameof(ToolId) or nameof(PinnedDeploymentId);
+
+	string? _serverValidationMessage;
+	bool SelectedWorkspaceMatches => SelectedWorkspace == null
+		|| (string.Equals(Client, SelectedWorkspace.Name, StringComparison.Ordinal)
+			&& WorkspaceValidation.SamePath(Root, SelectedWorkspace.Root));
+
+	public string? ValidationMessage => WorkspaceValidation.Validate(Client, Root)
+		?? (!SelectedWorkspaceMatches ? "The selected workspace must keep its existing name and root. Select another workspace or clear the selection to create a new one." : _serverValidationMessage);
+
+	partial void OnClientChanged(string? value) => ClearValidation();
+	partial void OnRootChanged(string? value) => ClearValidation();
+	partial void OnPortChanged(string? value) => InvalidateWorkspaces();
+	partial void OnUserChanged(string? value) => InvalidateWorkspaces();
+
+	void InvalidateWorkspaces()
+	{
+		_workspacesRequested = false;
+		SelectedWorkspace = null;
+		Workspaces.Clear();
+		OnPropertyChanged(nameof(HasWorkspaces));
+		OnPropertyChanged(nameof(ShowNoWorkspaces));
+		ClearValidation();
+	}
+
+	void ClearValidation()
+	{
+		_serverValidationMessage = null;
+		OnPropertyChanged(nameof(ValidationMessage));
+	}
+
+	public async Task<bool> ValidateAsync(CancellationToken ct)
+	{
+		if (!IsValid)
+		{
+			return false;
+		}
+		string? port = Port;
+		string? user = User;
+		string client = Client!;
+		string root = Root!;
+		string? message;
+		try
+		{
+			bool isFile = await Task.Run(() => File.Exists(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))), ct).WaitAsync(ct);
+			message = isFile ? "Choose a folder, not an existing file."
+				: await _workspaceProvider.ValidateWorkspaceAsync(port, user, client, root, ct);
+		}
+		catch (OperationCanceledException)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogInformation(ex, "Unable to validate the Onboard workspace.");
+			message = "Could not verify the workspace. Check the Perforce server, user and sign-in, then try Launch again.";
+		}
+		if (Port != port || User != user || Client != client || Root != root)
+		{
+			return false;
+		}
+		if (message != null)
+		{
+			_serverValidationMessage = message;
+			OnPropertyChanged(nameof(ValidationMessage));
+			return false;
+		}
+		ClearValidation();
+		return true;
+	}
+
+	[RelayCommand]
+	void ClearWorkspaceSelection() => SelectedWorkspace = null;
 
 	/// <summary>
 	/// Writes the confirmed Perforce connection into the flight plan's shared store, under this leg type's own keys
@@ -261,7 +340,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	// Enumerate Perforce workspaces lazily — only when the Workspace picker is first shown, not on every open.
 	partial void OnWorkspaceTabIndexChanged(int value)
 	{
-		if (value == 1 && !_workspacesRequested)
+		if (value == 1 && !_workspacesRequested && !IsLoadingWorkspaces)
 		{
 			_workspacesRequested = true;
 			_ = LoadWorkspacesAsync();
@@ -288,24 +367,46 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	// Picking a workspace fills both the root and the client name (the client *is* that workspace).
 	partial void OnSelectedWorkspaceChanged(P4Workspace? value)
 	{
+		if (_refreshingWorkspaceList)
+		{
+			return;
+		}
 		if (value != null)
 		{
 			Root = value.Root;
 			Client = value.Name;
 		}
+		ClearValidation();
+		OnPropertyChanged(nameof(IsValid));
 	}
 
 	async Task LoadWorkspacesAsync()
 	{
+		string? port = Port;
+		string? user = User;
 		long started = Environment.TickCount64;
 		IsLoadingWorkspaces = true;
 		try
 		{
-			IReadOnlyList<P4Workspace> workspaces = await _workspaceProvider.GetWorkspacesAsync(CancellationToken.None);
-			Workspaces.Clear();
-			foreach (P4Workspace workspace in workspaces)
+			IReadOnlyList<P4Workspace> workspaces = await _workspaceProvider.GetWorkspacesAsync(port, user, CancellationToken.None);
+			if (Port != port || User != user)
 			{
-				Workspaces.Add(workspace);
+				return;
+			}
+			P4Workspace? selected = SelectedWorkspace;
+			_refreshingWorkspaceList = true;
+			try
+			{
+				Workspaces.Clear();
+				foreach (P4Workspace workspace in workspaces)
+				{
+					Workspaces.Add(workspace);
+				}
+				SelectedWorkspace = selected;
+			}
+			finally
+			{
+				_refreshingWorkspaceList = false;
 			}
 			OnPropertyChanged(nameof(HasWorkspaces));
 			OnPropertyChanged(nameof(ShowNoWorkspaces));

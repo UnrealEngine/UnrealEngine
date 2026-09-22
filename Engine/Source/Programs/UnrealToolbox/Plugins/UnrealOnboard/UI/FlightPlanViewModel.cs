@@ -2,6 +2,7 @@
 
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace UnrealToolbox.Plugins.UnrealOnboard;
 
@@ -19,6 +20,13 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	readonly IUnrealOnboardCoordinator _coordinator;
 	readonly BoardingPassParameters _parameters;
 	bool _closed;
+	bool _disposed;
+	int _inputRevision;
+	readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(CanConfirm))]
+	bool _isValidating;
 
 	public string Identifier { get; }
 
@@ -33,7 +41,7 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	public bool HasParameters => Parameters.Count > 0;
 
 	/// <summary>Confirm is allowed once every section holds enough to run.</summary>
-	public bool CanConfirm => !_closed && Package != null && Legs.Count > 0
+	public bool CanConfirm => !_closed && !IsValidating && Package != null && Legs.Count > 0
 		&& Legs.All(leg => leg.Instance.IsValid) && Parameters.All(parameter => parameter.IsValid);
 
 	/// <summary>Raised when the user confirms — carries the queued journey so the host opens its window (D-A-14).</summary>
@@ -63,21 +71,60 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 
 	// Re-evaluate whether Confirm is allowed on any change a section raises, over listening for IsValid's name alone:
 	// any of a section's fields can move its validity, and the notification itself is the only part ILeg enforces.
-	void OnLegChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(CanConfirm));
+	void OnLegChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (sender is ILeg leg && leg.IsInputProperty(e.PropertyName))
+		{
+			_inputRevision++;
+		}
+		OnPropertyChanged(nameof(CanConfirm));
+	}
 
 	void OnParameterChanged(object? sender, PropertyChangedEventArgs e)
 	{
 		if (e.PropertyName == nameof(BoardingPassParameterViewModel.Value))
 		{
+			_inputRevision++;
 			OnPropertyChanged(nameof(CanConfirm));
 		}
 	}
 
 	// Confirm builds the journey from the form, queues it on the coordinator, and hands it back so the host opens
 	// its window (D-A-14). Guarded on CanConfirm/Package so an invalid or unresolved plan cannot run.
-	public void Confirm()
+	[RelayCommand]
+	public async Task ConfirmAsync()
 	{
 		if (!CanConfirm || Package == null)
+		{
+			return;
+		}
+
+		IsValidating = true;
+		int revision = _inputRevision;
+		CancellationToken ct = _lifetime.Token;
+		try
+		{
+			foreach (ResolvedLeg leg in Legs)
+			{
+				if (!await leg.Instance.ValidateAsync(ct))
+				{
+					return;
+				}
+			}
+		}
+		catch (OperationCanceledException) when (_closed)
+		{
+			return;
+		}
+		finally
+		{
+			IsValidating = false;
+			if (_closed)
+			{
+				_lifetime.Dispose();
+			}
+		}
+		if (!CanConfirm || revision != _inputRevision)
 		{
 			return;
 		}
@@ -111,7 +158,20 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 
 	public void Dispose()
 	{
+		if (_disposed)
+		{
+			return;
+		}
+		_disposed = true;
 		_closed = true;
+		if (!_lifetime.IsCancellationRequested)
+		{
+			_lifetime.Cancel();
+		}
+		if (!IsValidating)
+		{
+			_lifetime.Dispose();
+		}
 		foreach (BoardingPassParameterViewModel parameter in Parameters)
 		{
 			parameter.PropertyChanged -= OnParameterChanged;

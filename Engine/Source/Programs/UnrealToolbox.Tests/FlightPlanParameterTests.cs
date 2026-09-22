@@ -14,6 +14,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using FluentAvalonia.Styling;
@@ -73,10 +74,10 @@ namespace UnrealToolbox.Tests
 			Input(plan, "--email").Text = "reviewed@example.test";
 			Assert.True(plan.CanConfirm);
 
-			plan.Confirm();
+			await plan.ConfirmAsync();
 			Journey journey = Assert.Single(coordinator.Enqueued);
 			Input(plan, "--label").Text = "Later edit";
-			plan.Confirm();
+			await plan.ConfirmAsync();
 			Assert.Single(coordinator.Enqueued);
 			Assert.False(plan.CanConfirm);
 
@@ -97,12 +98,12 @@ namespace UnrealToolbox.Tests
 		[InlineData("--email", "not-an-email", "Enter a valid email address.")]
 		[InlineData("--jobs", "not-a-number", "Enter a finite number.")]
 		[InlineData("--jobs", "NaN", "Enter a finite number.")]
-		public void Invalid_input_has_a_validation_message_and_never_enqueues_a_journey(string argument, string value, string expectedMessage)
+		public async Task Invalid_input_has_a_validation_message_and_never_enqueues_a_journey(string argument, string value, string expectedMessage)
 		{
 			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out RecordingRunner runner);
 			Input(plan, argument).Text = value;
 
-			plan.Confirm();
+			await plan.ConfirmAsync();
 
 			Assert.False(plan.CanConfirm);
 			Assert.Equal(expectedMessage, Input(plan, argument).Error);
@@ -112,14 +113,14 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Optional_combo_and_number_defaults_can_be_cleared()
+		public async Task Optional_combo_and_number_defaults_can_be_cleared()
 		{
 			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out _);
 			BoardingPassParameterViewModel flavor = Input(plan, "--flavor");
 			flavor.SelectedChoice = flavor.Choices.Single(choice => choice.Value == null && choice.IsEnabled);
 			Input(plan, "--jobs").Text = "";
 
-			plan.Confirm();
+			await plan.ConfirmAsync();
 
 			Journey journey = Assert.Single(coordinator.Enqueued);
 			BoardingPass pass = Assert.IsType<BoardingPass>(journey.Pass);
@@ -129,7 +130,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Number_editing_uses_the_current_culture_and_serializes_invariantly()
+		public async Task Number_editing_uses_the_current_culture_and_serializes_invariantly()
 		{
 			CultureInfo previous = CultureInfo.CurrentCulture;
 			try
@@ -138,7 +139,7 @@ namespace UnrealToolbox.Tests
 				using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out _);
 				Assert.Equal("1,5", Input(plan, "--jobs").Text);
 				Input(plan, "--jobs").Text = "2,75";
-				plan.Confirm();
+				await plan.ConfirmAsync();
 				Journey journey = Assert.Single(coordinator.Enqueued);
 				Assert.Contains("--jobs=2.75", Assert.IsType<BoardingPass>(journey.Pass).Parameters.BuildArguments(journey.Context));
 			}
@@ -167,7 +168,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Unknown_identity_defaults_stay_editable_and_use_shared_validation()
+		public async Task Unknown_identity_defaults_stay_editable_and_use_shared_validation()
 		{
 			BoardingPass pass = Parse("""{"version":"v0.02","parameters":{"--email":{"type":"email","label":"Email","default":"$(oidctoken:useremail)"}}}""");
 			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out _, pass);
@@ -175,7 +176,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("$(oidctoken:useremail)", input.Text);
 			Assert.False(plan.CanConfirm);
 			input.Text = "entered@example.test";
-			plan.Confirm();
+			await plan.ConfirmAsync();
 			Journey journey = Assert.Single(coordinator.Enqueued);
 			Assert.Contains("--email=entered@example.test", pass.Parameters.BuildArguments(journey.Context));
 		}
@@ -194,7 +195,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Cancellation_prevents_launch_and_a_second_session_starts_from_defaults()
+		public async Task Cancellation_prevents_launch_and_a_second_session_starts_from_defaults()
 		{
 			BoardingPass pass = Parse(Ticket);
 			using FlightPlanViewModel first = MakePlan(out RecordingCoordinator coordinator, out _, out _, pass);
@@ -202,7 +203,7 @@ namespace UnrealToolbox.Tests
 			bool closed = false;
 			first.CloseRequested += () => closed = true;
 			first.Cancel();
-			first.Confirm();
+			await first.ConfirmAsync();
 			Assert.True(closed);
 			Assert.Empty(coordinator.Enqueued);
 			using FlightPlanViewModel second = MakePlan(out _, out _, out _, pass);
@@ -224,7 +225,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void The_rendered_form_binds_inputs_and_keeps_launch_outside_the_scroll_area()
+		public async Task The_rendered_form_binds_inputs_and_keeps_launch_outside_the_scroll_area()
 		{
 			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out _);
 			FlightPlanView view = new FlightPlanView { DataContext = plan };
@@ -264,7 +265,7 @@ namespace UnrealToolbox.Tests
 				Assert.NotNull(launch.Command);
 				Assert.True(launch.Command.CanExecute(null));
 				Assert.True(launch.IsEffectivelyEnabled);
-				launch.Command.Execute(null);
+				await Assert.IsAssignableFrom<IAsyncRelayCommand>(launch.Command).ExecuteAsync(null);
 				Journey journey = Assert.Single(coordinator.Enqueued);
 				IReadOnlyList<string> args = Assert.IsType<BoardingPass>(journey.Pass).Parameters.BuildArguments(journey.Context);
 				Assert.Contains("--email=edited@example.test", args);
@@ -349,16 +350,17 @@ namespace UnrealToolbox.Tests
 
 		static BoardingPass Parse(string json) => Assert.IsType<BoardingPass>(new BoardingPassParser().TryParsePackage("fixture", json));
 
-		FlightPlanViewModel MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out RecordingRunner runner, BoardingPass? pass = null)
+		FlightPlanViewModel MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out RecordingRunner runner, BoardingPass? pass = null, IP4WorkspaceProvider? workspaces = null)
 		{
 			coordinator = new RecordingCoordinator();
 			runner = new RecordingRunner();
-			leg = new DeployLeg(new EmptyWorkspaces(),
+			leg = new DeployLeg(workspaces ?? new EmptyWorkspaces(),
 				new JsonConfig<UnrealOnboardSettings>(FileReference.Combine(_directory, "unused-settings.json")),
 				new EmptyEnvironment(), new FakeToolService(_directory), runner, NullLogger<DeployLeg>.Instance)
 			{
 				Root = _directory.FullName,
 				User = "fixture-user",
+				Client = "fixture-client",
 			};
 			return new FlightPlanViewModel(coordinator, "fixture", pass ?? Parse(Ticket),
 				new[] { new ResolvedLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), leg) });
@@ -377,6 +379,254 @@ namespace UnrealToolbox.Tests
 			return window;
 		}
 
+		[Theory]
+		[InlineData("")]
+		[InlineData("____________")]
+		[InlineData("two words")]
+		public async Task Invalid_workspace_names_do_not_create_a_journey(string name)
+		{
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			leg.Client = name;
+			await plan.ConfirmAsync();
+			Assert.False(plan.CanConfirm);
+			Assert.NotNull(leg.ValidationMessage);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Theory]
+		[InlineData("   ")]
+		[InlineData("D:/")]
+		[InlineData("D:relative")]
+		[InlineData("relative/folder")]
+		[InlineData("D:/invalid?folder")]
+		[InlineData(@"\\?\D:\workspace")]
+		[InlineData(@"\\.\D:\workspace")]
+		public async Task Invalid_workspace_paths_do_not_create_a_journey(string root)
+		{
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			leg.Root = root;
+			await plan.ConfirmAsync();
+			Assert.False(plan.CanConfirm);
+			Assert.NotNull(leg.ValidationMessage);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task An_existing_file_is_rejected_before_querying_Perforce_or_creating_a_journey(bool trailingSeparator)
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			string file = Path.Combine(_directory.FullName, "existing-file");
+			await File.WriteAllTextAsync(file, "fixture");
+			leg.Root = trailingSeparator ? file + Path.DirectorySeparatorChar : file;
+			await plan.ConfirmAsync();
+			Assert.Contains("not an existing file", leg.ValidationMessage);
+			Assert.Equal(0, provider.Calls);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Theory]
+		[InlineData("NUL/child", true)]
+		[InlineData("con.txt", true)]
+		[InlineData("conin$/child", true)]
+		[InlineData("CONOUT$", true)]
+		[InlineData("COM1/child", true)]
+		[InlineData("COM1 .txt", true)]
+		[InlineData("LPT9.log", true)]
+		[InlineData("COM\u00b9/child", true)]
+		[InlineData("console/child", false)]
+		[InlineData("COM10", false)]
+		public async Task Device_name_restrictions_apply_only_on_Windows_before_journey_creation(string path, bool reserved)
+		{
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			leg.Root = Path.Combine(_directory.FullName, path);
+			await plan.ConfirmAsync();
+			bool rejected = reserved && OperatingSystem.IsWindows();
+			Assert.Equal(rejected ? 0 : 1, coordinator.Enqueued.Count);
+			Assert.Equal(rejected, leg.ValidationMessage != null);
+		}
+
+		[Fact]
+		public async Task Overlapping_roots_are_rejected_before_journey_creation()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Workspaces = new[] { new P4Workspace("existing", _directory.FullName, null) } };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			leg.Root = Path.Combine(_directory.FullName, "child");
+			await plan.ConfirmAsync();
+			Assert.Contains("overlaps workspace 'existing'", leg.ValidationMessage);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Moving_a_reused_workspace_is_rejected_even_after_clearing_the_picker()
+		{
+			P4Workspace workspace = new P4Workspace("existing", _directory.FullName, null);
+			CheckedWorkspaces provider = new CheckedWorkspaces { Workspaces = new[] { workspace } };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			leg.SelectedWorkspace = workspace;
+			leg.WorkspaceTabIndex = 0;
+			leg.Root = Path.Combine(_directory.FullName, "relocated");
+			Assert.False(plan.CanConfirm);
+			await plan.ConfirmAsync();
+			Assert.Empty(coordinator.Enqueued);
+			leg.ClearWorkspaceSelectionCommand.Execute(null);
+			await plan.ConfirmAsync();
+			Assert.Contains("different root", leg.ValidationMessage);
+			Assert.Empty(coordinator.Enqueued);
+			leg.SelectedWorkspace = workspace;
+			await plan.ConfirmAsync();
+			Assert.Single(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Perforce_unavailability_keeps_the_form_open_and_allows_retry()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Unavailable = true };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			await plan.ConfirmAsync();
+			Assert.Contains("Could not verify", leg.ValidationMessage);
+			Assert.Empty(coordinator.Enqueued);
+			Assert.True(plan.CanConfirm);
+			provider.Unavailable = false;
+			await plan.ConfirmAsync();
+			Assert.Single(coordinator.Enqueued);
+			Assert.Null(leg.ValidationMessage);
+		}
+
+		[Fact]
+		public async Task Validation_uses_the_entered_connection_and_blocks_duplicate_launches()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Gate = new TaskCompletionSource() };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			leg.Port = "ssl:chosen:1666";
+			leg.User = "chosen-user";
+			Task confirming = plan.ConfirmAsync();
+			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(plan.IsValidating);
+			Assert.False(plan.CanConfirm);
+			Assert.Empty(coordinator.Enqueued);
+			Assert.Equal((leg.Port, leg.User, leg.Client, leg.Root), provider.Request);
+			await plan.ConfirmAsync();
+			Assert.Equal(1, provider.Calls);
+			provider.Gate.SetResult();
+			await confirming;
+			Assert.Single(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Workspace_refresh_does_not_discard_a_launch_with_unchanged_inputs()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces
+			{
+				Gate = new TaskCompletionSource(),
+				ListGate = new TaskCompletionSource()
+			};
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			TaskCompletionSource refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			leg.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(DeployLeg.CanRefreshWorkspaces) && leg.CanRefreshWorkspaces)
+				{
+					refreshed.TrySetResult();
+				}
+			};
+			leg.RefreshWorkspacesCommand.Execute(null);
+			Task confirming = plan.ConfirmAsync();
+			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(plan.IsValidating);
+			Assert.True(leg.IsLoadingWorkspaces);
+			provider.ListGate.SetResult();
+			await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			provider.Gate.SetResult();
+			await confirming;
+			Assert.Single(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Editing_then_restoring_workspace_input_still_requires_a_new_confirmation()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Gate = new TaskCompletionSource() };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			string? originalRoot = leg.Root;
+			Task confirming = plan.ConfirmAsync();
+			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			leg.Root = Path.Combine(_directory.FullName, "changed");
+			leg.Root = originalRoot;
+			provider.Gate.SetResult();
+			await confirming;
+			Assert.Empty(coordinator.Enqueued);
+			await plan.ConfirmAsync();
+			Assert.Single(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Editing_a_parameter_during_validation_requires_a_new_confirmation()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Gate = new TaskCompletionSource() };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out _, workspaces: provider);
+			Task confirming = plan.ConfirmAsync();
+			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Input(plan, "--label").Text = "Changed while checking";
+			provider.Gate.SetResult();
+			await confirming;
+			Assert.Empty(coordinator.Enqueued);
+			await plan.ConfirmAsync();
+			Journey journey = Assert.Single(coordinator.Enqueued);
+			Assert.Contains("--label=Changed while checking", Assert.IsType<BoardingPass>(journey.Pass).Parameters.BuildArguments(journey.Context));
+		}
+
+		[Fact]
+		public async Task Cancelling_ends_pending_validation_without_waiting_for_Perforce()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Gate = new TaskCompletionSource() };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out _, workspaces: provider);
+			Task confirming = plan.ConfirmAsync();
+			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(plan.IsValidating);
+			plan.Cancel();
+			await confirming.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Empty(coordinator.Enqueued);
+			Assert.False(plan.IsValidating);
+		}
+
+		sealed class CheckedWorkspaces : IP4WorkspaceProvider
+		{
+			public IReadOnlyList<P4Workspace> Workspaces { get; set; } = Array.Empty<P4Workspace>();
+			public TaskCompletionSource? Gate { get; set; }
+			public TaskCompletionSource? ListGate { get; set; }
+			public TaskCompletionSource ValidationStarted { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			public bool Unavailable { get; set; }
+			public int Calls { get; private set; }
+			public (string? Port, string? User, string Client, string Root) Request { get; private set; }
+
+			public async Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+			{
+				if (ListGate != null)
+				{
+					await ListGate.Task.WaitAsync(ct);
+				}
+				return Workspaces;
+			}
+
+			public async Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+			{
+				Calls++;
+				Request = (port, user, client, root);
+				ValidationStarted.TrySetResult();
+				if (Gate != null)
+				{
+					await Gate.Task.WaitAsync(ct);
+				}
+				if (Unavailable)
+				{
+					throw new IOException("Fixture connection unavailable.");
+				}
+				return WorkspaceValidation.ValidateExisting(client, root, Workspaces);
+			}
+		}
+
 		sealed class EmptyEnvironment : IPerforceEnvironment
 		{
 			public string? GetValue(string name) => null;
@@ -384,7 +634,10 @@ namespace UnrealToolbox.Tests
 
 		sealed class EmptyWorkspaces : IP4WorkspaceProvider
 		{
-			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(CancellationToken ct)
+			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+				=> Task.FromResult<string?>(null);
+
+			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
 		}
 
