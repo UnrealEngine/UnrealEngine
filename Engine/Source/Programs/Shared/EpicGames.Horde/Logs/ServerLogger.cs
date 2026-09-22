@@ -56,14 +56,14 @@ namespace EpicGames.Horde.Logs
 		/// <param name="logId">The log id to write to</param>
 		/// <param name="minimumLevel">Minimum level for output</param>
 		/// <param name="internalLogger">Logger for systemic messages</param>
-		/// <param name="flushInterval">Interval for time-based persistent flush (default 30s)</param>
+		/// <param name="flushInterval">Interval for time-based persistent flush (default 10 minutes)</param>
 		public ServerLogger(IHordeClient hordeClient, LogId logId, LogLevel minimumLevel, ILogger internalLogger, TimeSpan? flushInterval = null)
 		{
 			_hordeClient = hordeClient;
 			_logId = logId;
 			_minimumLevel = minimumLevel;
 			_internalLogger = internalLogger;
-			_flushInterval = flushInterval ?? TimeSpan.FromSeconds(30);
+			_flushInterval = flushInterval ?? TimeSpan.FromMinutes(10);
 			_builder = new LogBuilder(LogFormat.Json, internalLogger);
 			_store = _hordeClient.GetStorageNamespace(logId);
 			_writer = _store.CreateBlobWriter($"{logId}");
@@ -302,7 +302,7 @@ namespace EpicGames.Horde.Logs
 				// On success: _bufferLength is reset to 0 inside WriteOutputAsync, so the while
 				// condition becomes false and we fall through to await waitForData below.
 				// On failure: _bufferLength stays >0, _timeSinceFlush.Restart() fires in the
-				// finally block, so the next iteration waits a full 30 seconds.
+				// finally block, so the next iteration waits the full configured flush interval.
 			}
 
 			if (!await waitForData)
