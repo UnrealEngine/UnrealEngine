@@ -792,7 +792,7 @@ FHierarchicalStaticMeshSceneProxy::FHierarchicalStaticMeshSceneProxy(UHierarchic
 , ClusterTreePtr(InComponent->ClusterTreePtr.ToSharedRef())
 , ClusterTree(*InComponent->ClusterTreePtr)
 , UnbuiltBounds(InComponent->UnbuiltInstanceBoundsList)
-, FirstUnbuiltIndex(InComponent->NumBuiltInstances > 0 ? InComponent->NumBuiltInstances : InComponent->NumBuiltRenderInstances)
+, FirstUnbuiltIndex(InComponent->GetNumRenderInstances())
 , InstanceCountToRender(InComponent->InstanceCountToRender)
 , ViewRelevance(InComponent->GetViewRelevanceType())
 , bDitheredLODTransitions(InComponent->SupportsDitheredLODTransitions(GetScene().GetShaderPlatform()))
@@ -2620,7 +2620,7 @@ void UHierarchicalInstancedStaticMeshComponent::ApplyBuildTree(FClusterBuilder& 
 	check(BuiltInstanceData.IsValid());
 	check(BuiltInstanceData->GetNumInstances() == NumBuiltRenderInstances);
 
-	InstanceCountToRender = NumBuiltInstances;
+	InstanceCountToRender = NumBuiltRenderInstances;
 
 	check(InstanceReorderTable.Num() == PerInstanceSMData.Num());
 
