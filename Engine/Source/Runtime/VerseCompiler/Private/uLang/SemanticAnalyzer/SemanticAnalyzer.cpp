@@ -10277,6 +10277,21 @@ private:
                                 return;
                             }
 
+                            if (AttrClass == _Program->_finalClass
+                                && AttributeSource == EAttributeSource::Name
+                                && (AttributedExprType == CAttributable::EAttributableScope::Class
+                                    || AttributedExprType == CAttributable::EAttributableScope::AttributeClass)
+                                && VerseFN::UploadedAtFNVersion::RejectFinalOnClassName(_Context._Package->_UploadedAtFNVersion))
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String(
+                                        "Attribute %s should be used on the class macro name, like `c := class<%s> ...`. On the class's own name it has no effect.",
+                                        AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+
                             if (AttributedExprType == CAttributable::EAttributableScope::Function
                                 && AttrClass == _Program->_abstractClass)
                             {
