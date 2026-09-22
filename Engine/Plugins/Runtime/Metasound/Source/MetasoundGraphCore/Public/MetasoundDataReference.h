@@ -189,13 +189,20 @@ namespace Metasound
 
 		const FName& GetDataTypeName(const DataType* InOuter) const
 		{
-			return InOuter->GetDataTypeName();
+			if (!CachedDataTypeName.IsSet())
+			{
+				CachedDataTypeName.Emplace(InOuter->GetDataTypeName());
+			}
+			return *CachedDataTypeName;
 		}
 
 		const void* GetDataTypeId(const DataType* InOuter) const
 		{
 			return InOuter->GetDataTypeId();
 		}
+
+	private:
+		mutable TOptional<FName> CachedDataTypeName;
 	};
 
 	/** Template class for a parameter reference.
@@ -729,7 +736,9 @@ namespace Metasound
 		/** Assign a readable parameter ref from a writable parameter ref. */
 		TDataReadReference<DataType>& operator=(const TDataWriteReference<DataType>& Other)
 		{
+			// The policy caches the payload's type name, so it has to move with the payload.
 			TDataReference<DataType>::ObjectReference = Other.ObjectReference;
+			TDataReference<DataType>::ObjectReferencePolicy = Other.ObjectReferencePolicy;
 			return *this;
 		}
 

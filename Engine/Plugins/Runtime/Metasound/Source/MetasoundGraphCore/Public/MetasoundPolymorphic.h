@@ -4,6 +4,7 @@
 
 #include "MetasoundDataTypeGetTraits.h"
 #include "Concepts/DerivedFrom.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 namespace Metasound
 {
@@ -83,15 +84,27 @@ namespace Metasound
 		UE_EXPERIMENTAL(5.7, "Metasound Polymorphism is still under development")
 		METASOUNDGRAPHCORE_API void Register(const FPolyTypeInfo& Info);
 
+		/** Copies the entry out instead of lending a pointer into the map, which would outlive the
+		 *  lock that made reading it safe.
+		 */
 		UE_EXPERIMENTAL(5.7, "Metasound Polymorphism is still under development")
-		METASOUNDGRAPHCORE_API const FPolyTypeInfo* Find(const FName Type) const;
+		METASOUNDGRAPHCORE_API bool Find(const FName Type, FPolyTypeInfo& OutInfo) const;
+
+		/** True when InDataType is InPotentialBase or descends from it. The whole ancestor walk
+		 *  happens under one lock so a registration cannot land part way through it.
+		 */
+		UE_EXPERIMENTAL(5.7, "Metasound Polymorphism is still under development")
+		METASOUNDGRAPHCORE_API bool IsChildOf(const FName InDataType, const FName InPotentialBase) const;
 
 		UE_EXPERIMENTAL(5.7, "Metasound Polymorphism is still under development")
-		void Unregister(const FPolyTypeInfo& Info);
+		METASOUNDGRAPHCORE_API void Unregister(const FPolyTypeInfo& Info);
 
 		METASOUNDGRAPHCORE_API void GetAllRegisteredTypes(TArray<FPolyTypeInfo>& Out) const;
 
 	private:
+		// Registration is not confined to startup: activating a GameFeature plugin registers data
+		// types while graphs are already rendering on other threads.
+		mutable FTransactionallySafeRWLock Lock;
 		TMap<FName, FPolyTypeInfo> Map;
 	};
 

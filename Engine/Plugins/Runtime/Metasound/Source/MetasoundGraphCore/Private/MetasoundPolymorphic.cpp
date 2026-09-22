@@ -2,6 +2,8 @@
 
 #include "MetasoundPolymorphic.h"
 
+#include "Misc/ScopeRWLock.h"
+
 namespace Metasound
 {
 	FPolyRegistry& FPolyRegistry::Get()
@@ -12,35 +14,62 @@ namespace Metasound
 
 	void FPolyRegistry::Register(const FPolyTypeInfo& Info)
 	{
+		UE::TWriteScopeLock WriteLock(Lock);
 		Map.Add(Info.TypeName, Info);
 	}
 
 	void FPolyRegistry::Unregister(const FPolyTypeInfo& Info)
 	{
+		UE::TWriteScopeLock WriteLock(Lock);
 		Map.Remove(Info.TypeName);
 	}
 
-	const FPolyTypeInfo* FPolyRegistry::Find(const FName Type) const
+	bool FPolyRegistry::Find(const FName Type, FPolyTypeInfo& OutInfo) const
 	{
-		return Map.Find(Type);
+		UE::TReadScopeLock ReadLock(Lock);
+		if (const FPolyTypeInfo* Found = Map.Find(Type))
+		{
+			OutInfo = *Found;
+			return true;
+		}
+		return false;
 	}
 
 	void FPolyRegistry::GetAllRegisteredTypes(TArray<FPolyTypeInfo>& Out) const
 	{
+		UE::TReadScopeLock ReadLock(Lock);
 		Map.GenerateValueArray(Out);
 	}
 
-	bool IsChildOfByName(const FName InDataType, const FName InPotentialBase)
+	bool FPolyRegistry::IsChildOf(const FName InDataType, const FName InPotentialBase) const
 	{
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS	
-		const FPolyRegistry& Reg = FPolyRegistry::Get();
-		for (FName i = InDataType; i != NAME_None; )
+		if (InDataType == NAME_None)
+		{
+			return false;
+		}
+
+		// Binding a pin to its own type is the common case and needs no registry access at all.
+		if (InDataType == InPotentialBase)
+		{
+			return true;
+		}
+
+		UE::TReadScopeLock ReadLock(Lock);
+
+		// A chain cannot legitimately visit more types than are registered, so this doubles as a
+		// cycle guard. Spinning here would hold the read lock and starve every writer, and base
+		// names can come from data: see the Cat schemas loaded out of JSON.
+		//
+		// One more than the entry count: the base being looked for needs a comparison but not a
+		// map entry, and a hierarchy root's base is never registered.
+		int32 StepsRemaining = Map.Num() + 1;
+		for (FName i = InDataType; i != NAME_None && StepsRemaining-- > 0; )
 		{
 			if (i == InPotentialBase)
 			{
 				return true;
 			}
-			const FPolyTypeInfo* Info = Reg.Find(i);
+			const FPolyTypeInfo* Info = Map.Find(i);
 			if (!Info || !Info->bIsPolymorphic)
 			{
 				return false;
@@ -48,12 +77,18 @@ namespace Metasound
 			i = Info->BaseTypeName;
 		}
 		return false;
+	}
+
+	bool IsChildOfByName(const FName InDataType, const FName InPotentialBase)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		return FPolyRegistry::Get().IsChildOf(InDataType, InPotentialBase);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 
 	bool IsCastable(const FName InType, const FName InPotentialBase)
 	{
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS	
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		return IsChildOfByName(InType, InPotentialBase);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
