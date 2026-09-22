@@ -343,8 +343,6 @@ namespace PV::Export
 #if WITH_EDITOR
 	void FPVMeshBuffer::CopyToStaticMesh(const TObjectPtr<UStaticMesh> InStaticMesh, const int32 LODIndex, const bool bTransactional)
 	{
-		FlushRenderingCommands();
-
 		if (bTransactional)
 		{
 			InStaticMesh->SetFlags(RF_Transactional);
@@ -367,7 +365,10 @@ namespace PV::Export
 		Options.bCopyBones = false;
 		CopyToMeshDescription(MeshDescription, Options);
 
-		InStaticMesh->CommitMeshDescription(LODIndex);
+		UStaticMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUseHashAsGuid = true;
+		CommitParams.bMarkPackageDirty = bTransactional;
+		InStaticMesh->CommitMeshDescription(LODIndex, CommitParams);
 
 		InStaticMesh->GetStaticMaterials().Empty();
 		for (const FSoftObjectPath& Material : UniqueMaterials)
@@ -378,8 +379,6 @@ namespace PV::Export
 
 	void FPVMeshBuffer::CopyToSkeletalMesh(const TObjectPtr<USkeletalMesh> InSkeletalMesh, const int32 LODIndex, const bool bTransactional)
 	{
-		FlushRenderingCommands();
-
 		if (bTransactional)
 		{
 			InSkeletalMesh->SetFlags(RF_Transactional);
