@@ -6,6 +6,7 @@ import { runTests as backout_runTests } from './backout-tests';
 import { runTests as blockage_ops_runTests } from './blockage-ops-tests';
 import { runTests as gate_runTests } from './gate';
 import { runTests as integrationCollisionLog_runTests } from './integration-collision-log-tests';
+import { runTests as ipcVisibility_runTests } from './ipc-visibility-tests';
 import { runTests as graph_runTests } from './graph';
 import { runTests as nodeRename_runTests } from './node-rename-tests';
 import { runTests as notifications_runTests } from './notifications';
@@ -28,6 +29,7 @@ const tests = [
 	blockage_ops_runTests,
 	tweakables_runTests,
 	integrationCollisionLog_runTests,
+	ipcVisibility_runTests,
 	viewMapper_runTests,
 	sourceTags_runTests,
 	trackChange_runTests
