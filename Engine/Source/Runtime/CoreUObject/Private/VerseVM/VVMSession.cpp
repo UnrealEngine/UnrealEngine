@@ -60,7 +60,7 @@ void FSession::AddSessionMap(const FMapProperty* Property, UObject* Container)
 }
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-void FSession::AddSessionMap(FRunningContext Context, VRef& SessionMap)
+void FSession::AddSessionMap(VRef& SessionMap)
 {
 	UE::TUniqueLock Lock(CensusMutex);
 	SessionMapVRefs.Emplace(TWeakBarrier<VRef>(SessionMap));

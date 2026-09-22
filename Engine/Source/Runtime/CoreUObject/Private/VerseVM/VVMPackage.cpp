@@ -15,6 +15,8 @@
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProgram.h"
+#include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -62,6 +64,7 @@ void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(RootPath, TEXT("RootPath"));
 	Visitor.Visit(Definitions, TEXT("Definitions"));
 	Visitor.Visit(UsedImports, TEXT("UsedImports"));
+	Visitor.Visit(SessionMaps, TEXT("SessionMaps"));
 	Visitor.Visit(AssociatedUPackage, TEXT("AssociatedUPackage"));
 }
 
@@ -113,6 +116,26 @@ void VPackage::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 	// We need to serialize the imports and register used types so that the interpreter can look up
 	// the shapes of blueprint-generated classes at runtime.
 	Visitor.Visit(UsedImports, TEXT("UsedImports"));
+
+	// Serialize SessionMaps inline so the refs are available to be registered now.
+	int32 ScratchNumSessionMaps = SessionMaps ? SessionMaps->Num() : 0;
+	Visitor.Visit(ScratchNumSessionMaps, TEXT("NumSessionMaps"));
+	Visitor.VisitArray(TEXT("SessionMaps"), [this, Context, &Visitor, ScratchNumSessionMaps] {
+		for (int32 I = 0; I < ScratchNumSessionMaps; ++I)
+		{
+			VValue SessionMap;
+			if (!Visitor.IsLoading())
+			{
+				SessionMap = SessionMaps->GetValue(I);
+			}
+
+			Visitor.Visit(SessionMap, TEXT(""));
+			if (Visitor.IsLoading())
+			{
+				AddSessionMap(Context, SessionMap.StaticCast<VRef>());
+			}
+		}
+	});
 
 	if (Visitor.IsLoading())
 	{
@@ -171,6 +194,16 @@ void VPackage::NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWith
 		UsedImports.Set(Context, &VMutableArray::New(Context, 0, 8, EArrayType::VValue));
 	}
 	UsedImports->AddValue(Context, *TypeWithImport);
+}
+
+void VPackage::AddSessionMap(FAllocationContext Context, VRef& SessionMap)
+{
+	if (!SessionMaps)
+	{
+		SessionMaps.Set(Context, &VMutableArray::New(Context, 0, 8, EArrayType::VValue));
+	}
+	SessionMaps->AddValue(Context, SessionMap);
+	FSession::GetSession().AddSessionMap(SessionMap);
 }
 
 void VPackage::ResetUETypes()

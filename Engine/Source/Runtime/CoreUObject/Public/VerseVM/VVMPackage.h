@@ -60,6 +60,8 @@ struct AUTORTFM_DISABLE VPackage : VCell
 	template <typename FunctorType> // FunctorType is (VNamedType*) -> void
 	void ForEachUsedImport(FunctorType&& Functor);
 
+	void AddSessionMap(FAllocationContext Context, VRef& SessionMap);
+
 	COREUOBJECT_API UPackage* GetUPackage() const;
 	COREUOBJECT_API UPackage* GetOrCreateUPackage(FAllocationContext Context);
 	COREUOBJECT_API void AddRedirect(FCoreRedirect&& Redirect);
@@ -95,6 +97,8 @@ private:
 	// so that during incremental compilation we can populate the global maps with these
 	TSet<VTupleType*> WeakUsedTupleTypes;
 	TWriteBarrier<VMutableArray> UsedImports;
+
+	TWriteBarrier<VMutableArray> SessionMaps;
 
 	TWriteBarrier<VValue> AssociatedUPackage;
 	TArray<FCoreRedirect> Redirects;

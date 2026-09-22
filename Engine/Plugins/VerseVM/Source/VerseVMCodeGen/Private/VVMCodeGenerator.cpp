@@ -5411,7 +5411,7 @@ public:
 					// This runs in PackageCodeGenerator rather than ModuleCodeGenerator despite being a data definition,
 					// because NewClass depends on attributes which depend on this.
 					// MakeMessageInternal does require the effect token, but should not be able to cause cycles.
-					PackageCodeGenerator.CompileModuleData(*DataDefinition._DataMember, Outer);
+					PackageCodeGenerator.CompileModuleData(*DataDefinition._DataMember, Outer, Package);
 				}
 
 				TGuardValue<const uLang::CScope*> GuardCurrentGlobalInitializer(CurrentGlobalInitializer, Definition.DefinitionAsLogicalScopeNullable());
@@ -5832,7 +5832,7 @@ public:
 		}
 	}
 
-	void CompileModuleData(const uLang::CDefinition& Definition, CSymbolToResult* Outer)
+	void CompileModuleData(const uLang::CDefinition& Definition, CSymbolToResult* Outer, VPackage& Package)
 	{
 		const uLang::CDataDefinition& DataDefinition = static_cast<const uLang::CDataDefinition&>(Definition);
 		FLocation Location = GetLocation(DataDefinition);
@@ -5894,7 +5894,7 @@ public:
 				Emitter.Melt(Location, MeltedRight, AsValueOperand(WeakMap));
 				Emitter.RefSet(Location, Result, MeltedRight);
 
-				TArray<FValueOperand, TInlineAllocator<1>> Arguments = {Result};
+				TArray<FValueOperand, TInlineAllocator<2>> Arguments = {AsValueOperand(VValue(Package)), Result};
 				EmitMakeSessionVar(Emitter, Location, Arguments, Config.OutProgram.GetIntrinsics());
 			}
 			Emitter.Move(Location, Result, AsValueOperand(Outer->Lookup(&DataDefinition)));
@@ -6546,7 +6546,7 @@ public:
 
 					// Run global data initializers between their module's BeginModule/EndModule instructions.
 					TGuardValue<const uLang::CScope*> GuardCurrentGlobalInitializer(ModuleCodeGenerator.CurrentGlobalInitializer, Modules[Module]);
-					ModuleCodeGenerator.CompileModuleData(*Definition, &Environment);
+					ModuleCodeGenerator.CompileModuleData(*Definition, &Environment, Package);
 
 					FLocation Location = GetLocation(*Definition);
 					VUniqueString& Name = ToUniqueString(Config.Context, Definition->GetName());

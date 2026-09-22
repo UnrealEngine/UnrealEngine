@@ -13,10 +13,7 @@ class UObject;
 
 namespace Verse
 {
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-struct FRunningContext;
 struct VRef;
-#endif
 
 /// Tracks global weak_map(session, t) vars in a central location so they can be cleared between rounds.
 class AUTORTFM_DISABLE FSession
@@ -37,7 +34,7 @@ public:
 	COREUOBJECT_API void AddSessionMap(const FMapProperty*, UObject* Container);
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	COREUOBJECT_API void AddSessionMap(FRunningContext Context, VRef& SessionMap);
+	COREUOBJECT_API void AddSessionMap(VRef& SessionMap);
 	void ConductCensus() override;
 #endif
 
