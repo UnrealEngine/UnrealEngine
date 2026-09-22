@@ -304,8 +304,13 @@ FGenericPlatformMallocCrash::~FGenericPlatformMallocCrash()
 
 FGenericPlatformMallocCrash& FGenericPlatformMallocCrash::Get( FMalloc* MainMalloc /*= nullptr*/ )
 {
-	static FGenericPlatformMallocCrash CrashMalloc( MainMalloc );
-	return CrashMalloc;
+	// Construct in static storage and deliberately never destruct. A plain function-local static would register its
+	// destructor via atexit, which is unsafe here: the first allocation in the process can come from another module's
+	// static initializers (e.g. a merged-modules DLL initialized before this one), before this module's CRT atexit
+	// table exists. The crash pools must outlive normal shutdown anyway.
+	alignas(FGenericPlatformMallocCrash) static uint8 CrashMallocStorage[sizeof(FGenericPlatformMallocCrash)];
+	static FGenericPlatformMallocCrash* CrashMalloc = ::new (static_cast<void*>(CrashMallocStorage)) FGenericPlatformMallocCrash( MainMalloc );
+	return *CrashMalloc;
 }
 
 void FGenericPlatformMallocCrash::SetAsGMalloc()
