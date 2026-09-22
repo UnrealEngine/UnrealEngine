@@ -9,9 +9,9 @@ class USoundBase;
 
 namespace Audio
 {
-	using FSoundHandleID = uint32;
+	using FSoundHandleID UE_DEPRECATED(6.0, "Audio::FSoundHandleID was only used by the SoundHandle feature, which was never completed. See ISoundHandleSystem.") = uint32;
 
-	enum class EResult : uint8
+	enum class UE_DEPRECATED(6.0, "Audio::EResult was only used by the SoundHandle feature, which was never completed. See ISoundHandleSystem.") EResult : uint8
 	{
 		Success = 0,
 		Failure = 1,
@@ -19,10 +19,9 @@ namespace Audio
 	};
 }
 
-/**
- * This interface should be used with systems aiming to create Sound Handles: gameplay thread representations of sounds
- */
-class ISoundHandleSystem : public IModularFeature
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+class UE_DEPRECATED(6.0, "ISoundHandleSystem was never completed. Use UAudioComponent to play sounds.") ISoundHandleSystem : public IModularFeature
 {
 public:
 	/**	
@@ -78,4 +77,6 @@ public:
 		return RegisteredInterfaces;
 	}
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

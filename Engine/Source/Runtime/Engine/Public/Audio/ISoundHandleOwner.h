@@ -5,31 +5,15 @@
 #include "Audio.h"
 #include "Audio/ISoundHandleSystem.h"
 
-/**
- * An interface to be used for any classes that we want to respond to SoundHandle updates
- * TODO: Add a child of this that uses World?
- */
-class ISoundHandleOwner
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+class UE_DEPRECATED(6.0, "ISoundHandleSystem was never completed. Use UAudioComponent to play sounds from gameplay.") ISoundHandleOwner
 {
 public:
 	virtual ~ISoundHandleOwner() = default;
 	
 	Audio::EResult CreateSoundHandle(USoundBase* Sound, Audio::FSoundHandleID& OutSoundHandleID)
 	{
-		if(Sound)
-		{
-			for(ISoundHandleSystem* Interface : ISoundHandleSystem::GetRegisteredInterfaces())
-			{
-				OutSoundHandleID = Interface->CreateSoundHandle(Sound, this);
-				return Audio::EResult::Success;
-			}
-		}
-		else
-		{
-			UE_LOGF(LogAudio, Warning, "Couldn't create Sound Handle because we didn't pass through a valid sound!");
-		}
-		
-		UE_LOGF(LogAudio, Warning, "Couldn't create Sound Handle because we couldn't find any ISoundHandleSystems!");
 		return Audio::EResult::Failure;
 	}
 	
@@ -39,3 +23,5 @@ public:
 	 */
 	virtual void OnSoundHandleRemoved() {}
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
