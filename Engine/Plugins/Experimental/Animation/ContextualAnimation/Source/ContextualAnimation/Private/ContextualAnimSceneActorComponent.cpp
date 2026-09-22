@@ -50,6 +50,12 @@ namespace ContextualAnimSceneActorComponentCVars
 		TEXT("When enabled, the local player predicts contextual animation scene starts and transitions without waiting for server confirmation."),
 		ECVF_Default);
 
+	static bool bAllowClientAuthoritativeRPCs = true;
+	static FAutoConsoleVariableRef CVarAllowClientAuthoritativeRPCs(
+		TEXT("a.ContextualAnim.AllowClientAuthoritativeRPCs"), bAllowClientAuthoritativeRPCs,
+		TEXT("When true, clients may initiate contextual anim scenes/transitions via Server RPCs."),
+		ECVF_Default);
+
 	static bool bPredictionCatchUpPlayRate = true;
 	static FAutoConsoleVariableRef CVarPredictionCatchUpPlayRate(
 		TEXT("a.ContextualAnim.PredictionCatchUpPlayRate"), bPredictionCatchUpPlayRate,
@@ -979,6 +985,13 @@ void UContextualAnimSceneActorComponent::OnRep_LateJoinData()
 
 bool UContextualAnimSceneActorComponent::TransitionContextualAnimScene(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs && GetOwner()->GetLocalRole() == ROLE_AutonomousProxy)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::TransitionContextualAnimScene blocked: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return false;
+	}
+
 	if (const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
@@ -1170,6 +1183,13 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 
 bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs && GetOwner()->GetLocalRole() == ROLE_AutonomousProxy)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::TransitionSingleActor blocked: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return false;
+	}
+
 	if (FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
@@ -1419,6 +1439,13 @@ float UContextualAnimSceneActorComponent::FindIdealStartTime(const FContextualAn
 
 bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs && GetOwner()->GetLocalRole() == ROLE_AutonomousProxy)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::StartContextualAnimScene blocked: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return false;
+	}
+
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::StartContextualAnim Actor: %ls",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
 
@@ -1520,6 +1547,13 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 
 void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_Implementation(const FContextualAnimSceneBindings& InBindings)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene rejected: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
 	if (!ValidateClientBindingAnimations(InBindings, {}))
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene rejected: binding animations don't match the authoritative asset. Actor: %ls",
@@ -1533,6 +1567,13 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_Implemen
 
 void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction_Implementation(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float IdealStartTime, const TScriptInterface<IContextualAnimOverrideInterface>& OverrideProvider)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction rejected: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction Actor: %ls Bindings Id: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), InBindings.GetID());
 
@@ -1672,6 +1713,13 @@ void UContextualAnimSceneActorComponent::ClientRevertPredictedSingleActorTransit
 
 void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction_Implementation(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction rejected: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction Actor: %ls SectionName: %ls AnimSetIdx: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SectionName.ToString(), AnimSetIdx);
 
@@ -1741,6 +1789,13 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 
 void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction_Implementation(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction rejected: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction Actor: %ls SectionIdx: %d AnimSetIdx: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
 
@@ -1816,6 +1871,13 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 
 void UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene(bool bStopEveryone)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs && GetOwner()->GetLocalRole() == ROLE_AutonomousProxy)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene blocked: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
 	if (const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		const UAnimInstance* AnimInstance = Binding->GetAnimInstance();
@@ -1869,6 +1931,13 @@ void UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene(bool bStopE
 
 void UContextualAnimSceneActorComponent::ServerEarlyOutContextualAnimScene_Implementation(bool bStopEveryone)
 {
+	if (!ContextualAnimSceneActorComponentCVars::bAllowClientAuthoritativeRPCs)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerEarlyOutContextualAnimScene rejected: client-authoritative RPCs disabled. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
 	EarlyOutContextualAnimScene(bStopEveryone);
 }
 
