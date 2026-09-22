@@ -14,6 +14,7 @@ import {
 	PerforceContext, Workspace
 } from '../common/perforce'
 import * as p4util from '../common/p4util'
+import { findSourceTag, isSourceTagLine, originCL } from './source-tags'
 
 // --------------------------------------------------------------------------
 // Pure helpers (unit-tested in backout-tests.ts)
@@ -39,11 +40,6 @@ export interface BackoutWarning {
 
 // Files that drive asset versioning; backing these out is flagged (warning).
 const VERSION_FILE_REGEX = /(\/|Object|Custom)Versions?\.(h|inl)$/i
-
-// Tags that mark a CL as not having originated on this stream (an integration
-// or cherry-pick). Backing such a CL out where it landed is unsafe; the tool
-// recommends backing out the original instead.
-const NON_ORIGINAL_TAGS = ['#ROBOMERGE-SOURCE', '#ushell-cherrypick', '#p4v-cherrypick']
 
 // Split a list of file arguments so a single p4 invocation never overflows the
 // command line. Chunking by character length (not file count) is required
@@ -96,9 +92,10 @@ export function generateBackoutDescription(
 		targetCl: number, originalDescription: string, author: string, requester: string): string {
 
 	// Strip tags we do not want to carry into the backout CL.
-	const tagsToRemove = ['#lockdown', '#Synced-CL', '#ROBOMERGE-OWNER', '#ROBOMERGE-AUTHOR', '#ROBOMERGE-SOURCE']
+	const tagsToRemove = ['#lockdown', '#Synced-CL', '#ROBOMERGE-OWNER', '#ROBOMERGE-AUTHOR']
 	const cleaned = (originalDescription || '').split('\n')
-		.filter(line => !tagsToRemove.some(tag => line.trim().toLowerCase().startsWith(tag.toLowerCase())))
+		.filter(line => !tagsToRemove.some(tag => line.trim().toLowerCase().startsWith(tag.toLowerCase()))
+			&& !isSourceTagLine(line))
 		.join('\n')
 		.trimEnd()
 
@@ -138,8 +135,9 @@ export function classifyBackoutSafety(
 		})
 	}
 
-	// Not the original submit: warn + (caller offers redirect).
-	const matchedTag = NON_ORIGINAL_TAGS.find(tag => desc.toLowerCase().includes(tag.toLowerCase()))
+	// Not the original submit (an integration or a cherry-pick): warn + (caller offers
+	// redirect). Backing such a CL out where it landed is unsafe.
+	const matchedTag = findSourceTag(desc)
 	if (matchedTag) {
 		warnings.push({
 			kind: 'not-original',
@@ -263,7 +261,7 @@ export function partitionForConvertToEdit(opened: OpenedFileRecord[]): ConvertTo
 }
 
 // --------------------------------------------------------------------------
-// Origin resolution (same-server #ROBOMERGE-SOURCE / Merge-CL chain)
+// Origin resolution (same-server source-tag chain, see source-tags.ts)
 // --------------------------------------------------------------------------
 
 export interface OriginalSubmitResult {
@@ -271,9 +269,6 @@ export interface OriginalSubmitResult {
 	isOriginal: boolean  // true if the input CL was already the original submit
 	chain: number[]      // CLs walked from input down to the original (inclusive)
 }
-
-const SOURCE_LINE_REGEX = /#ROBOMERGE-SOURCE:[^\n]*?CL (\d+)/i
-const MERGE_CL_REGEX = /Merge-CL: (\d+)/i
 
 // Walk the upstream source chain to find the original submit. Same-server only;
 // a chain that crosses a server boundary stops at the boundary and reports the
@@ -294,12 +289,9 @@ export async function resolveOriginalSubmit(
 			logger.warn(sanitizeError(`Backout: failed to describe CL ${current} during origin walk: ${err}`))
 			break
 		}
-		const text = desc.description || ''
-		const sourceMatch = text.match(SOURCE_LINE_REGEX) || text.match(MERGE_CL_REGEX)
-		if (!sourceMatch) {
-			break
-		}
-		const parent = parseInt(sourceMatch[1], 10)
+		// Only a merge that propagates onward counts here: the point of the walk is to find a
+		// CL whose backout also removes the change from where the user is looking.
+		const parent = originCL(desc.description || '')
 		if (!parent || chain.includes(parent)) {
 			break
 		}
