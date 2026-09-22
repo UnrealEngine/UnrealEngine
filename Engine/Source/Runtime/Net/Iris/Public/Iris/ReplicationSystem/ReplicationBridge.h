@@ -322,10 +322,16 @@ private:
 	void InternalRequestAsyncStopReplication(UE::Net::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags Flags);
 
 	/**
-	 * Called from ReplicationSystem when a streaming container is about to unload.
-	 * Will remove the group associated with the container and remove destruction infos.
+	 * Called on both server and client when a streaming container is about to unload.
+	 * Clients detach instances loaded from the container; the server removes the container's group and destruction infos.
 	 */
 	void NotifyStreamingContainerUnload(const UObject* Container);
+
+	/** Client only: stop replicating tracked root objects loaded from the unloading container so they can be garbage collected with it. */
+	void DetachRemoteInstancesInUnloadingContainer(const UObject* Container);
+
+	/** Client only: track root object instances loaded from a container package so container unload can detach them. */
+	void TrackContainerInstance(FNetRefHandle Handle, UE::Net::FInternalNetRefIndex InternalObjectIndex, const UObject* Instance);
 
 	void RemoveFromAllGroups(UE::Net::FInternalNetRefIndex InternalObjectIndex);
 
@@ -368,6 +374,9 @@ private:
 	UE::Net::Private::FNetObjectGroups* Groups;
 
 	TMap<FObjectKey, UE::Net::FNetObjectGroupHandle> ContainerGroups;
+
+	/** Client only: root object instances loaded from a container package, keyed by package, so container unload can detach them cheaply. Cleaned up only on container unload; stale handles are safe no-ops. */
+	TMap<FObjectKey, TSet<FNetRefHandle>> TrackedInstancesPerContainerPackage;
 
 	/** Tracks if we are in the middle of processing incoming data */
 	bool bInReceiveUpdate = false;

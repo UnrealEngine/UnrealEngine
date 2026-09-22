@@ -51,6 +51,20 @@ static FAutoConsoleVariableRef CVarEnableFlushReliableRPCOnDestroy(
 	TEXT("When true EEndReplicationFlags::Flush flag will be appended in EndReplication if we have pending unprocessed attachments/RPC:s when destroying a replicated object.")
 );
 
+static bool bDetachRemoteInstancesOnStreamingContainerUnload = true;
+static FAutoConsoleVariableRef CVarDetachRemoteInstancesOnStreamingContainerUnload(
+	TEXT("net.Iris.DetachRemoteInstancesOnStreamingContainerUnload"),
+	bDetachRemoteInstancesOnStreamingContainerUnload,
+	TEXT("When true, clients detach replicated instances loaded from an unloading streaming container so they can be garbage collected with it.")
+);
+
+// Key by the outermost object's package: ignores external package assignments (OFPA, cooked streaming cells) so instances and their unloading container resolve to the same key.
+static FObjectKey GetContainerPackageKey(const UObject* Object)
+{
+	const UObject* OutermostObject = Object->GetOutermostObject();
+	return FObjectKey(OutermostObject ? OutermostObject->GetPackage() : Object->GetPackage());
+}
+
 /**
  * ReplicationBridge Implementation
  */
@@ -245,6 +259,11 @@ void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefH
 
 	NetRefHandleManager->AttachInstanceProtocol(InternalReplicationIndex, InstanceProtocol, Instance);
 	UE_LOG_REPLICATIONBRIDGE(Verbose, "InternalAttachInstanceToNetHandle Attached: %ls (0x%p) %ls to (InternalIndex: %u)", *Instance->GetName(), Instance, *RefHandle.ToString(), InternalReplicationIndex);
+
+	if (bDetachRemoteInstancesOnStreamingContainerUnload && !ReplicationSystem->IsServer())
+	{
+		TrackContainerInstance(RefHandle, InternalReplicationIndex, Instance);
+	}
 
 	// Bind instance protocol to dirty state tracking
 	if (bBindInstanceProtocol)
@@ -491,7 +510,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 
 		if (ObjectData.bPendingEndReplication)
 		{
-			UE_LOG_REPLICATIONBRIDGE(Verbose, "Ignoring EndReplication called on object already PendingEndReplication %ls.", *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
+			UE_LOG_REPLICATIONBRIDGE(Verbose, "Ignoring StopReplicatingNetRefHandle called on object already PendingEndReplication %ls.", *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
 			return;
 		}
 
@@ -578,9 +597,27 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			return;
 		}
 
-		if (InternalReplicationIndex != InvalidInternalNetRefIndex && EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::SkipPendingEndReplicationValidation))
+		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex);
+		if (ObjectData.bPendingEndReplication)
 		{
-			NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
+			UE_LOG_REPLICATIONBRIDGE(Verbose, "Ignoring StopReplicatingNetRefHandle called on object already PendingEndReplication %ls.", *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
+			return;
+		}
+
+		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::SkipPendingEndReplicationValidation))
+		{
+			ObjectData.bPendingEndReplication = 1U;
+		}
+		
+		// Detach all subobject instances along with their root.
+		for (const FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetSubObjects(InternalReplicationIndex))
+		{
+			// Propagate from owner.
+			if (ObjectData.bPendingEndReplication)
+			{
+				NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex).bPendingEndReplication = 1U;
+			}
+			InternalDetachInstanceFromNetRefHandle(SubObjectInternalIndex);
 		}
 		// If we get a call to end replication on the client, we need to detach the instance as it might be garbage collected
 		InternalDetachInstanceFromNetRefHandle(InternalReplicationIndex);
@@ -1014,6 +1051,8 @@ void UReplicationBridge::ClearNetPushIdOnFragments(const TArrayView<const UE::Ne
 
 void UReplicationBridge::NotifyStreamingContainerUnload(const UObject* Container)
 {
+	DetachRemoteInstancesInUnloadingContainer(Container);
+
 	// Destroy group associated with container
 	UE::Net::FNetObjectGroupHandle ContainerGroupHandle;
 	if (ContainerGroups.RemoveAndCopyValue(FObjectKey(Container), ContainerGroupHandle))
@@ -1021,6 +1060,45 @@ void UReplicationBridge::NotifyStreamingContainerUnload(const UObject* Container
 		RemoveDestructionInfosForGroup(ContainerGroupHandle);
 		ReplicationSystem->DestroyGroup(ContainerGroupHandle);
 	}
+}
+
+void UReplicationBridge::DetachRemoteInstancesInUnloadingContainer(const UObject* Container)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	if (ReplicationSystem->IsServer() || !bDetachRemoteInstancesOnStreamingContainerUnload)
+	{
+		return;
+	}
+
+	TSet<FNetRefHandle> TrackedInstances;
+	if (!TrackedInstancesPerContainerPackage.RemoveAndCopyValue(GetContainerPackageKey(Container), TrackedInstances))
+	{
+		return;
+	}
+
+	for (const FNetRefHandle& Handle : TrackedInstances)
+	{
+		StopReplicatingNetRefHandle(Handle, EEndReplicationFlags::SkipPendingEndReplicationValidation);
+	}
+}
+
+void UReplicationBridge::TrackContainerInstance(FNetRefHandle Handle, UE::Net::FInternalNetRefIndex InternalObjectIndex, const UObject* Instance)
+{
+	// SubObjects are detached along with their root.
+	if (!NetRefHandleManager->IsRootObject(InternalObjectIndex))
+	{
+		return;
+	}
+
+	// Only instances loaded as part of a container package can be destroyed by the container unloading.
+	if (!Instance->HasAnyFlags(RF_WasLoaded))
+	{
+		return;
+	}
+
+	TrackedInstancesPerContainerPackage.FindOrAdd(GetContainerPackageKey(Instance)).Add(Handle);
 }
 
 UE::Net::FNetObjectGroupHandle UReplicationBridge::CreateContainerGroup(const UObject* Container, FName PackageName)
@@ -1097,6 +1175,9 @@ void UReplicationBridge::PreSeamlessTravelGarbageCollect()
 		ReplicationSystem->DestroyGroup(ContainerAndGroup.Value);
 	}
 	ContainerGroups.Empty();
+
+	// We will always run prune in this case so just empty the TrackedInstancesPerContainerPackage map.
+	TrackedInstancesPerContainerPackage.Empty();
 
 	OnPreSeamlessTravelGarbageCollect();
 }

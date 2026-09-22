@@ -1391,7 +1391,20 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 				goto ErrorHandling;
 			}
 
-			RootObjectOfSubObject = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectInternalIndex).RefHandle;
+			// Validate the root.
+			const FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectInternalIndex);
+			if (RootObjectData.bPendingEndReplication)
+			{
+				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Unable to create handle for subobject %ls due to root %ls PendingEndReplication.", *IncompleteHandle.ToString(), *RootObjectData.RefHandle.ToString());
+
+				// Mark error, but do not mark the bitstream as overflown as we want to handle this error.
+				Context.SetError(GNetError_BrokenNetHandle, false);
+
+				bHasErrors = true;
+				goto ErrorHandling;
+			}
+
+			RootObjectOfSubObject = RootObjectData.RefHandle;
 		}
 
 		const bool bIsDeltaCompressed = Reader.ReadBool();

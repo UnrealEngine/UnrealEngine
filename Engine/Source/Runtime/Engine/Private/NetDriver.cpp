@@ -4664,11 +4664,6 @@ void UNetDriver::NotifyStreamingLevelUnload(ULevel* Level)
 			}
 		}
 
-		if (ReplicationSystem)
-		{
-			ReplicationSystem->NotifyStreamingLevelUnload(Level);
-		}
-		
 		TArray<FNetworkGUID> RemovedGUIDs;
 		for (auto It = DestroyedStartupOrDormantActors.CreateIterator(); It; ++It)
 		{
@@ -4686,7 +4681,13 @@ void UNetDriver::NotifyStreamingLevelUnload(ULevel* Level)
 		}
 
 		RemoveDestroyedGuidsByLevel(Level, RemovedGUIDs);
-	}	
+	}
+
+	// Notified on both server and client so the client bridge can detach instances loaded from the unloading level.
+	if (ReplicationSystem)
+	{
+		ReplicationSystem->NotifyStreamingLevelUnload(Level);
+	}
 
 	if (Level->LevelScriptActor)
 	{

@@ -2017,8 +2017,8 @@ void UObjectReplicationBridge::PruneStaleObjects()
 				const FReplicationProtocol* Protocol = ObjectData.Protocol;
 				const FNetDebugName* DebugName = Protocol ? Protocol->DebugName : nullptr;
 
-				// Only log warning if pruned object is not marked as async stopping.
-				UE_CLOGF(!ObjectData.bIsAsyncStopping, LogIris, Warning, "UObjectReplicationBridge::PruneStaleObjects ObjectInstance replicated as: %ls of Type named:%ls has been destroyed without notifying the ReplicationSystem %u", *ObjectData.RefHandle.ToString(), ToCStr(DebugName), ObjectData.RefHandle.GetReplicationSystemId());						
+				// Only log if pruned object is not marked as async stopping.
+				UE_CLOGF(!ObjectData.bIsAsyncStopping, LogIris, Verbose, "UObjectReplicationBridge::PruneStaleObjects ObjectInstance replicated as: %ls of Type named:%ls has been destroyed without notifying the ReplicationSystem %u", *ObjectData.RefHandle.ToString(), ToCStr(DebugName), ObjectData.RefHandle.GetReplicationSystemId());						
 
 				// If instance protocol is bound, we detach and destroy instance protocol without touching the instance
 				if (EnumHasAnyFlags(ObjectData.InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
