@@ -56,6 +56,38 @@ interface GatherOptions {
     inSourceChain?: boolean
 }
 
+export function getStreamFromPath(path: string) {
+    const match = path.match(/\/\/[^\/]*\/[^\/]*/)
+    return (match ? match[0] : null)
+}
+
+// getStreamFromPath only ever returns two path components, which is wrong for deeper stream
+// depots and for nodes defined by rootPath. Ask the node instead: mergeRoot is the prefix a
+// merge maps by for a plain stream pair and for transfer(). It is still wrong for a
+// branchspec edge, and for a cross-depot pair where p4 integrates rootPath to rootPath.
+export function nodeMergeRoot(node?: Node) {
+    return node && node.mergeRoot.startsWith('//') ? node.mergeRoot : null
+}
+
+export function isUnderPrefix(path: string, prefix: string) {
+    return path.toLowerCase().startsWith(prefix.toLowerCase() + '/')
+}
+
+export function mapPathToRoot(path: string, prefix: string, targetRoot: string) {
+    return isUnderPrefix(path, prefix) ? targetRoot + path.slice(prefix.length) : null
+}
+
+export function isSameRootIntegration(record: {toFile: string, fromFile: string}, root: string | null) {
+    return root && isUnderPrefix(record.toFile, root)
+        ? isUnderPrefix(record.fromFile, root)
+        : sameTwoComponentStream(record.fromFile, record.toFile)
+}
+
+function sameTwoComponentStream(a: string, b: string) {
+    const sa = getStreamFromPath(a), sb = getStreamFromPath(b)
+    return !!sa && !!sb && sa.toLowerCase() === sb.toLowerCase()
+}
+
 function isBotVisibleToUser(botName: string, graph: Graph, userTags: Set<string>, logger: ContextualLogger) {
     const bg = graph.branchGraphAliases.get(botName.toUpperCase())
     return bg ? Status.includeBranch(bg.config.visibility, userTags, logger) : false
@@ -120,11 +152,6 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         return false
     }
 
-    const getStreamFromPath = (path: string) => {
-        const match = path.match(/\/\/[^\/]*\/[^\/]*/)
-        return (match ? match[0] : null)
-    }
-
     const getNode = (desc: DescribeResult) => {
         if (desc.path) {
             const stream = getStreamFromPath(desc.path)
@@ -132,7 +159,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                 try {
                     return graph.findNodeForStream(stream, desc.path)
                 }
-                catch {						
+                catch {
                 }
             }
         }
@@ -266,11 +293,12 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     // inbound merge into this CL, fstat the source side to discover the parent
                     // CL and record it as the source. Side effect: on success, mutates the
                     // enclosing `opts.parentCL` and pushes to `sourceChain`.
+                    const clPrefix = nodeMergeRoot(clNode)
                     const evaluateEntry = async (entry: typeof desc.entries[0], records: IntegratedRecord[]) => {
                         const matches = records.filter(x => x.how.includes('from')
                                 && x.toFile == entry.depotFile
                                 && x.endToRev == `#${entry.rev}`
-                                && getStreamFromPath(x.toFile) != getStreamFromPath(x.fromFile))
+                                && !isSameRootIntegration(x, clPrefix))
                         if (matches.length === 0) return false
                         const fstat = await p4.fstat(null, `${matches[0].fromFile}${matches[0].endFromRev}`)
                         opts = { ...opts, parentCL: {cl: fstat[0].headChange, serverId: p4.serverID } }
@@ -345,9 +373,12 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         const sourceCL = sourceChain[i]
         const parentCL = sourceChain[i+1]
         if (await gatherCLInfo(sourceCL, {parentCL, lastCL, inSourceChain: true})) {
-            if (i == 0) {
-                let initialChange = changes.get(initialCL)!
-                // Fix up the initial changes merge method and source now that we know it is not the initial submit
+            // Fix up the initial changes merge method and source now that we know it is not
+            // the initial submit. gatherCLInfo only records a change with a node, in the
+            // source chain, or robomerge-authored, so an unattributed manual merge is absent
+            // and has nothing to fix up.
+            const initialChange = i == 0 ? changes.get(initialCL) : undefined
+            if (initialChange) {
                 initialChange.mergeMethod = getMergeMethod(initialChange.desc.description, initialCL, {parentCL: sourceCL})
                 initialChange.sourceCL = sourceCL
             }
@@ -435,6 +466,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
 
         const p4 = PerforceContext.getServerContext(logger, clToConsider.serverId)
 
+        const srcPrefix = nodeMergeRoot(changeToConsider.node)
         const integratedByFile = new Map<string, IntegratedRecord[]>()
         const batchIntegratedFor = async (entries: DescribeEntry[]) => {
             const filteredEntries = entries.filter(e => e.action != 'move/delete')
@@ -467,10 +499,13 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                 const externalQueries = [] as Promise<{idx: number, ext: Node, changes: Awaited<ReturnType<typeof p4.changes>>}>[]
                 for (let i=externalServerTargets.length-1; i>=0; i--) {
                     const externalTarget = externalServerTargets[i]
-                    if (externalTarget.stream.startsWith('//')) {
+                    // Distinct nodes can share a merge root, so identity is not enough to keep
+                    // this off the change's own files (see the same-server dedup below).
+                    const targetRoot = nodeMergeRoot(externalTarget)
+                    const targetPath = targetRoot && srcPrefix && targetRoot !== srcPrefix
+                        ? mapPathToRoot(entry.depotFile, srcPrefix, targetRoot) : null
+                    if (targetPath) {
                         const externalP4 = PerforceContext.getServerContext(logger, externalTarget.serverID)
-                        const streamName = getStreamFromPath(changeToConsider.node!.stream)
-                        const targetPath = entry.depotFile.replace(streamName || changeToConsider.node!.stream, externalTarget.stream)
                         externalQueries.push(externalP4.changes(targetPath).then(changes => ({idx: i, ext: externalTarget, changes})))
                     }
                 }
@@ -495,8 +530,8 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
 
                 if (runIntegrated && integrated.length > 0) {
                     for (let integ of integrated) {
-                        if (getStreamFromPath(integ.fromFile) === getStreamFromPath(integ.toFile)) {
-                            continue  // same-stream integration — backout/revert, not a forward merge
+                        if (isSameRootIntegration(integ, srcPrefix)) {
+                            continue
                         }
                         const startToRev = integ.startToRev == "#none" ? 0 : parseInt(integ.startToRev.slice(1))
                         const endToRev = parseInt(integ.endToRev.slice(1))
@@ -544,13 +579,19 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             const targetQueries = [] as Promise<{idx: number, cls: Awaited<ReturnType<typeof p4.changes>>}>[]
             for (let i = sameServerTargets.length - 1; i >= 0; i--) {
                 const target = sameServerTargets[i]
-                if (!target.stream.startsWith('//')) continue
+                const targetRoot = nodeMergeRoot(target)
+                // Equal roots would map every path to itself and search the change's own
+                // stream, where a later backout or follow-up mentioning the CL reads as a
+                // destination. Distinct nodes can share a root, so identity is not enough.
+                if (!targetRoot || !srcPrefix || targetRoot === srcPrefix) continue
 
                 const targetPaths: string[] = []
                 for (const entry of entries) {
-                    const srcStream = getStreamFromPath(entry.depotFile)
-                    if (srcStream && srcStream !== target.stream) {
-                        targetPaths.push(entry.depotFile.replace(srcStream, target.stream))
+                    // Entries outside the change's own root (a change spanning streams) can't
+                    // be mapped, so leave them out rather than search them as-is.
+                    const targetPath = mapPathToRoot(entry.depotFile, srcPrefix, targetRoot)
+                    if (targetPath) {
+                        targetPaths.push(targetPath)
                     }
                 }
                 if (targetPaths.length === 0) continue
@@ -597,7 +638,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             const swarmLink = p4.swarmURL ? `${p4.swarmURL}/changes/${clToConsider.cl}` : undefined
             const reconsiderInfo = changeToConsider.node ? buildReconsiderInfo(changeToConsider.node, graph, userTags, botFilter, logger) : undefined
             const backoutReason = changeToConsider.node?.stream
-                ? backoutDisabledReason(robo.graphBots.values(), changeToConsider.node.stream)
+                ? backoutDisabledReason(robo.graphBots.values(), changeToConsider.node.mergeRoot)
                 : null
             data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl, ...(reconsiderInfo && {reconsiderInfo}), ...(backoutReason && {backoutDisabledReason: backoutReason})}
         }
