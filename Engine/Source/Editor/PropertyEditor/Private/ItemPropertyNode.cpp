@@ -171,7 +171,16 @@ void FItemPropertyNode::InitBeforeNodeFlags()
 	{
 		if (Verse::CVarUseDynamicSubobjectInstancing->GetBool())
 		{
-			const UClass* OwnerClass = ObjectProperty->GetOwnerClass();
+			// A property declared inside a struct doesn't have an owner class
+			// However, dynamic subobject instancing is decided by the class of the object that owns the value (see: UStruct::InstanceSubobjectTemplates, IsDynamicInstanced)
+			// Resolve the nearest object node before falling back to the declared owner.
+			const FObjectPropertyNode* ParentObjectNode = FindObjectItemParent();
+			const UClass* OwnerClass = ParentObjectNode ? ParentObjectNode->GetObjectBaseClass() : nullptr;
+			if (!OwnerClass)
+			{
+				OwnerClass = ObjectProperty->GetOwnerClass();
+			}
+
 			if (OwnerClass && OwnerClass->ShouldUseDynamicSubobjectInstancing())
 			{
 				SetNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing, true);
