@@ -53,6 +53,7 @@ struct FUAFComponentVariableAccessTests;
 
 struct FUAFNotifyHandlerPipelineTests;
 struct FUAFImmediateNotifyTests;
+struct FUAFAnimNodeEvalCQTests;
 
 namespace UE::UAF
 {
@@ -81,6 +82,7 @@ private:
 	friend UE::UAF::Tests::FUAFComponentVariableAccessTests;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
+	friend struct ::FUAFAnimNodeEvalCQTests;
 	friend UEntitySkeletonModifierStackImpl;
 	friend UMeshEntityComponentImpl_Skinned;
 
