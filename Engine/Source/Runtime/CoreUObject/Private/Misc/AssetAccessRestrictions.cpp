@@ -2,5 +2,4 @@
 
 #include "Misc/AssetAccessRestrictions.h"
 
-
-TDelegate<bool(FStringView)> UE::AssetAccessRestrictions::IsPathAllowedToReferenceEpicInternalAssets;
+TDelegate<bool(FName /*MountPoint*/)> UE::AssetAccessRestrictions::IsMountPointAllowedToReferenceEpicInternalAssets;
