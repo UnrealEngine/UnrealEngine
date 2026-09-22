@@ -485,6 +485,15 @@ FStructProperty* FPropertyEditorModule::RegisterStructProperty(const UStruct* St
 		StructProperty = new FStructProperty(StructOnScopePropertyOwner, *MakeUniqueObjectName(StructOnScopePropertyOwner, UField::StaticClass(), InnerStruct->GetFName()).ToString());
 		StructProperty->Struct = InnerStruct;
 		StructProperty->SetElementSize(StructClass->GetStructureSize());
+		static const FName DisplayNameMetaDataKey = "DisplayName";
+		if (InnerStruct->HasMetaData(DisplayNameMetaDataKey))
+		{
+			FString DisplayName = InnerStruct->GetMetaData(DisplayNameMetaDataKey);
+			if (DisplayName.IsEmpty() == false)
+			{
+				StructProperty->SetMetaData(DisplayNameMetaDataKey, MoveTemp(DisplayName));
+			}
+		}
 		StructOnScopePropertyOwner->AddCppProperty(StructProperty);
 
 		RegisteredStructToProxyMap.Add(StructName, StructProperty);
