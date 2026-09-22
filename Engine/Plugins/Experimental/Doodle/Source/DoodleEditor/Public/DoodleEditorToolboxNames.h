@@ -4,33 +4,37 @@
 
 #include "UObject/NameTypes.h"
 
+#define UE_API DOODLEEDITOR_API
+
 namespace UE::Doodle
 {
 
 /** Name of the toolbox toolbar (UToolMenu) */
-inline static const FLazyName ToolboxName("DoodleToolbox");
+UE_API extern const FLazyName ToolboxName;
 
 /** Name of the tools section in the toolbox */
-inline static const FLazyName ToolsSectionName("Tools");
+UE_API extern const FLazyName ToolsSectionName;
 
 /** Name of the style section in the toolbox */
-inline static const FLazyName StyleSectionName("Style");
+UE_API extern const FLazyName StyleSectionName;
 
 /** Name of the misc section in the toolbox */
-inline static const FLazyName MiscSectionName("Misc");
+UE_API extern const FLazyName MiscSectionName;
 
 /** Name of the exit section in the toolbox */
-inline static const FLazyName ExitSectionName("Exit");
+UE_API extern const FLazyName ExitSectionName;
 
 /** Tool subsections */
-inline static const FLazyName FreeDrawToolsSectionName("FreeDrawTools");
-inline static const FLazyName FreeDrawSettingsSectionName("FreeDrawSettings");
-inline static const FLazyName LineDrawToolsSectionName("LineDrawTools");
-inline static const FLazyName LineDrawSettingsSectionName("LineDrawSettings");
-inline static const FLazyName ShapeDrawToolsSectionName("ShapeDrawTools");
-inline static const FLazyName ShapeDrawSettingsSectionName("ShapeDrawSettings");
+UE_API extern const FLazyName FreeDrawToolsSectionName;
+UE_API extern const FLazyName FreeDrawSettingsSectionName;
+UE_API extern const FLazyName LineDrawToolsSectionName;
+UE_API extern const FLazyName LineDrawSettingsSectionName;
+UE_API extern const FLazyName ShapeDrawToolsSectionName;
+UE_API extern const FLazyName ShapeDrawSettingsSectionName;
 
 /** Brush Style subsections */
-inline static const FLazyName BrushSizesSectionName("BrushSizes");
+UE_API extern const FLazyName BrushSizesSectionName;
 
 } // UE::Doodle
+
+#undef UE_API
