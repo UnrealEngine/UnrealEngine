@@ -2,6 +2,7 @@
 
 #include "ShadowSceneRenderer.h"
 #include "ShadowScene.h"
+#include "LogRenderer.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
@@ -654,8 +655,9 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 	// Directional lights allocated first
 	for (const FDirectionalLightShadowFrameSetup& FrameSetup : DirectionalLights)
 	{
-		for (const auto& ClipmapInfo : FrameSetup.ClipmapInfos)
+		for (int32 TypeId = 0; TypeId < EVirtualShadowTypeId::Max; ++TypeId)
 		{
+			const FDirectionalLightShadowFrameSetup::FClipmapInfo& ClipmapInfo = FrameSetup.ClipmapInfos[TypeId];
 			if (!ClipmapInfo.Clipmap.IsValid())
 			{
 				continue;
@@ -664,6 +666,19 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 			const TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& CacheEntry = ClipmapInfo.Clipmap->GetCacheEntry();
 			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateDirectional(CacheEntry->ShadowMapEntries.Num());
 			CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
+
+			if (NextVirtualShadowMapId == INDEX_NONE) // VSM ID allocation failed
+			{
+				check(ClipmapInfo.ProjectedShadowInfo);				
+				ClipmapInfo.ProjectedShadowInfo->bShouldRenderVSM = false;
+				
+				if (TypeId == EVirtualShadowTypeId::Regular)
+				{
+					CommonSetups[FrameSetup.LightId].bHasVirtualShadowMap = false;
+				}
+				// The cache entry itself is evicted from CacheManager.CacheEntries in
+				// UpdateUnreferencedCacheEntries called below so it never persists with an invalid id.
+			}
 		}
 	}
 
@@ -673,6 +688,18 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 		const TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& CacheEntry = FrameSetup.PerLightCacheEntry;
 		const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateLocal(CacheEntry->IsDistantLight(), CacheEntry->ShadowMapEntries.Num());
 		CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
+
+		if (NextVirtualShadowMapId == INDEX_NONE) // VSM ID allocation failed
+		{
+			check(FrameSetup.ProjectedShadowInfo);
+			FrameSetup.ProjectedShadowInfo->bShouldRenderVSM = false;
+			
+			check(FrameSetup.LightSceneInfo);
+			CommonSetups[FrameSetup.LightSceneInfo->Id].bHasVirtualShadowMap = false;
+			
+			// The cache entry itself is evicted from CacheManager.CacheEntries in
+			// UpdateUnreferencedCacheEntries called below so it never persists with an invalid id.
+		}
 	}
 
 	// Then add any unreferenced lights that we still may keep around their cached pages at the end, and allocate VSM IDs for everything

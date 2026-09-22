@@ -1167,7 +1167,7 @@ int32 FVirtualShadowMapArray::AllocateShadowMapSlots(bool bSinglePageShadowMap, 
 	int32 VirtualShadowMapId = INDEX_NONE;
 	if (bSinglePageShadowMap)
 	{
-		if (ensure((NumSinglePageShadowMaps + Count) <= VSM_MAX_SINGLE_PAGE_SHADOW_MAPS))
+		if ((NumSinglePageShadowMaps + Count) <= VSM_MAX_SINGLE_PAGE_SHADOW_MAPS)
 		{
 			VirtualShadowMapId = NumSinglePageShadowMaps;
 			NumSinglePageShadowMaps += Count;
@@ -1175,9 +1175,25 @@ int32 FVirtualShadowMapArray::AllocateShadowMapSlots(bool bSinglePageShadowMap, 
 	}
 	else
 	{
-		// Full shadow maps come after single page shadow maps
-		VirtualShadowMapId = NumShadowMapSlots;
-		NumShadowMapSlots += Count;
+		if ((NumShadowMapSlots - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + Count) <= (int)FVirtualShadowMap::GetMaxNumFullShadowMaps())
+		{
+			// Full shadow maps come after single page shadow maps
+			VirtualShadowMapId = NumShadowMapSlots;
+			NumShadowMapSlots += Count;
+		}
+	}
+
+	if (VirtualShadowMapId == INDEX_NONE)
+	{
+		static bool bLoggedOverflow = false;
+		if (!bLoggedOverflow)
+		{
+			bLoggedOverflow = true;
+			UE_LOGF(LogRenderer, Warning,
+				"Ran out of virtual shadow map slots (single-page limit=%d, full-map limit=%d). "
+				"Some lights will render without shadows. Reduce the number of shadow-casting lights.",
+				int32(VSM_MAX_SINGLE_PAGE_SHADOW_MAPS), int32(FVirtualShadowMap::GetMaxNumFullShadowMaps()));
+		}
 	}
 	return VirtualShadowMapId;
 }
@@ -1187,23 +1203,35 @@ int32 FVirtualShadowMapArray::AllocateDirectional(int32 Count)
 	check(IsEnabled());
 	check(NumUnreferencedShadowMaps == 0);
 	check(NumLocalShadowMaps == 0);
-	NumDirectionalShadowMaps += Count;
-	return AllocateShadowMapSlots(false, Count);
+	int32 Id = AllocateShadowMapSlots(false, Count);
+	if (Id != INDEX_NONE)
+	{
+		NumDirectionalShadowMaps += Count;
+	}
+	return Id;
 }
 
 int32 FVirtualShadowMapArray::AllocateLocal(bool bSinglePageShadowMap, int32 Count)
 {
 	check(IsEnabled());
 	check(NumUnreferencedShadowMaps == 0);
-	NumLocalShadowMaps += Count;
-	return AllocateShadowMapSlots(bSinglePageShadowMap, Count);
+	int32 Id = AllocateShadowMapSlots(bSinglePageShadowMap, Count);
+	if (Id != INDEX_NONE)
+	{
+		NumLocalShadowMaps += Count;
+	}
+	return Id;
 }
 
 int32 FVirtualShadowMapArray::AllocateUnreferenced(bool bSinglePageShadowMap, int32 Count)
 {
 	check(IsEnabled());
-	NumUnreferencedShadowMaps += Count;
-	return AllocateShadowMapSlots(bSinglePageShadowMap, Count);
+	int32 Id = AllocateShadowMapSlots(bSinglePageShadowMap, Count);
+	if (Id != INDEX_NONE)
+	{
+		NumUnreferencedShadowMaps += Count;
+	}
+	return Id;
 }
 
 FVirtualShadowMapArray::~FVirtualShadowMapArray()
@@ -1296,6 +1324,23 @@ uint32 FVirtualShadowMap::GetNumSinglePageReservedEntries()
 		NumReservedEntries <<= 1u;
 	}
 	return NumReservedEntries;
+}
+
+FUintVector2 FVirtualShadowMap::GetMaxNumPageTablesEntriesXY()
+{
+	const uint32 MaxPageTableStride = 2u; // ReceiverMask is the largest pagetable that we need to fit.
+	const uint32 NumPageTablesEntriesPerRow = FMath::DivideAndRoundDown(GetMax2DTextureDimension() / MaxPageTableStride, VSM_PAGE_TABLE_TEX2D_SIZE_X);
+	const uint32 NumPageTablesEntriesPerColumn = FMath::DivideAndRoundDown(GetMax2DTextureDimension() / MaxPageTableStride, VSM_PAGE_TABLE_TEX2D_SIZE_Y);
+	return FUintVector2{ NumPageTablesEntriesPerRow, NumPageTablesEntriesPerColumn };
+}
+
+uint32 FVirtualShadowMap::GetMaxNumFullShadowMaps()
+{
+	// The primary hard limit is the page table size, though there are likely other constraints too.
+	const FUintVector2 MaxNumPageTablesEntries = GetMaxNumPageTablesEntriesXY();
+	const uint32 MaxNumShadowMaps = MaxNumPageTablesEntries.X * MaxNumPageTablesEntries.Y;
+	const uint32 MaxNumFullShadowMaps = MaxNumShadowMaps - GetNumSinglePageReservedEntries();
+	return MaxNumFullShadowMaps;
 }
 
 void FVirtualShadowMapArray::SetShaderDefines(FShaderCompilerEnvironment& OutEnvironment)
@@ -2912,8 +2957,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 	const uint32 NumSinglePageReservedSlots = FVirtualShadowMap::GetNumSinglePageReservedEntries();
 	const int32 NumEntriesRequired = GetNumFullShadowMaps() + (int32)NumSinglePageReservedSlots;
 
-	// Note: we use the max GetMax2DTextureDimension() / 2 to allow for the 2x page mask table to fit.
-	const uint32 NumPageTablesEntriesPerRow = FMath::DivideAndRoundDown(GetMax2DTextureDimension() / 2u, VSM_PAGE_TABLE_TEX2D_SIZE_X);
+	const uint32 NumPageTablesEntriesPerRow = FVirtualShadowMap::GetMaxNumPageTablesEntriesXY().X;
 	check(FMath::IsPowerOfTwo(NumPageTablesEntriesPerRow));
 	
 	// The single-page region's reserved slots must all fit within a single page-table slot row.
