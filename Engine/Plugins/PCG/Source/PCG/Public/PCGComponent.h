@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "PCGComponentBase.h"
 #include "PCGComponentExecutionState.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
@@ -109,7 +110,7 @@ namespace PCGTestsCommon
 }
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
-class UPCGComponent : public UActorComponent, public IPCGGraphExecutionSource
+class UPCGComponent : public UPCGComponentBase
 {
 	UE_API UPCGComponent(const FObjectInitializer& InObjectInitializer);
 
