@@ -47,10 +47,16 @@ namespace verse
 
 	private:
 
+		// Apply the IsDynamicInternal state to this part's actual bodies,
+		// making them dynamic or kinematic.
+		void ApplyIsDynamicToBodies();
+
 		UPROPERTY()
 		TObjectPtr<verse::mesh_part> Owner;
 
-		bool bPendingDynamicRep = false;
+		// On server: set to true the first time a value is manually set with SetDynamicImpl
+		// On client: Set to true the first time a replicated value is received
+		bool bIsDynamic_ValueSet = false;
 
 		// Internal replicated data
 		verse::TPtr<bool> IsDynamicInternal;

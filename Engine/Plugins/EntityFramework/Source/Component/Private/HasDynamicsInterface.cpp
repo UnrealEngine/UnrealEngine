@@ -31,15 +31,26 @@ namespace verse
 			UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(MeshComponent, this);
 		}
 
-		if (bPendingDynamicRep)
+		// A value arrived from replication before we were initialized,
+		// OR was manually set by a verse user. Apply the value we received
+		if (bIsDynamic_ValueSet)
 		{
-			bPendingDynamicRep = false;
-			OnRep_IsDynamicInternal();
+			ApplyIsDynamicToBodies();
 		}
 	}
 
 	void has_dynamics_impl::OnBeginSimulationInternal()
 	{
+		// A replicated value always wins on clients.
+		// A manually set value always wins on servers.
+		if (bIsDynamic_ValueSet)
+		{
+			ApplyIsDynamicToBodies();
+			return;
+		}
+
+		// Nothing has written to the value yet, so initialize internal state to whatever the
+		// bodies were authored with.
 		IsDynamicInternal.Set(GetDynamicImpl(), this);
 	}
 
@@ -76,11 +87,16 @@ namespace verse
 
 	void has_dynamics_impl::SetDynamicImpl(bool In)
 	{
-		// Set the replicated value for is dynamic - this should trigger the onrep on both server and client if this was called
-		// in the server context.
+#if WITH_SERVER_CODE
+		// We're on the server, if we've manually set the value we should know to take
+		// this value when initializing.
+		bIsDynamic_ValueSet = true;
+#endif
+	
+		// Set the replicated value for is dynamic
 		IsDynamicInternal.Set(In, this);
 
-		OnRep_IsDynamicInternal();
+		ApplyIsDynamicToBodies();
 
 		if (IsValid(Owner) == false)
 		{
@@ -113,9 +129,18 @@ namespace verse
 
 	void has_dynamics_impl::OnRep_IsDynamicInternal()
 	{
+#if WITH_CLIENT_CODE
+		// Only the replication system reaches this, so reaching it at all means the server's value is
+		// now authoritative for us.
+		bIsDynamic_ValueSet = true;
+		ApplyIsDynamicToBodies();
+#endif
+	}
+
+	void has_dynamics_impl::ApplyIsDynamicToBodies()
+	{
 		if (IsValid(Owner) == false)
 		{
-			bPendingDynamicRep = true;
 			return;
 		}
 
