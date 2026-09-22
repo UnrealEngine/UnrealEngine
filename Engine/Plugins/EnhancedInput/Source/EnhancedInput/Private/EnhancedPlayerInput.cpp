@@ -1594,8 +1594,9 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			{
 				const FInputActionValue ReleasedValue = ApplyModifiers(ActionData.Modifiers, FInputActionValue(ActionData.Value.GetValueType(), FVector::ZeroVector), NonDilatedDeltaTime);
 				TriggerState = ActionData.TriggerStateTracker.EvaluateTriggers(this, ActionData.Triggers, ReleasedValue, NonDilatedDeltaTime);
-				// The key ended this tick released, so the reported action value should reflect that too.
-				ActionData.Value = FInputActionValue(ActionData.Value.GetValueType(), FVector::ZeroVector);
+				// Deliberately leave ActionData.Value holding the pressed value: the Started and Triggered
+				// delegates fired for this pulse must still observe it (e.g. the sign of a mouse wheel notch).
+				// The synthesized Completed delegate is handed the released value by the dispatch loop instead.
 			}
 
 			// However, if the game is paused invalidate trigger unless the action allows it.
@@ -1814,17 +1815,29 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 					// events and then determine which state they are in, because it will skip the "Started" flag.
 					// By "artificially" setting the trigger event on the action data here we will "force" the
 					// event to match up to that of the delegate that we are firing.
+					FInputActionValue ExecutedValue = ActionData->GetValue();
 					if (ActionData->TriggerEventInternal == ETriggerEventInternal::StartedAndTriggered ||
 						ActionData->TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted)
 					{
 						const ETriggerEvent OriginalEvent = ActionData->TriggerEvent;
+						const FInputActionValue OriginalValue = ActionData->Value;
 						ActionData->TriggerEvent = Delegate->GetTriggerEvent();
+
+						// The Completed synthesized for a same-tick full pulse describes the key having come back
+						// up, so it reports the released value. The pressed value is kept on the instance for the
+						// Started and Triggered delegates of the same pulse, which fire before this one.
+						if (ActionData->TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted && ActionData->TriggerEvent == ETriggerEvent::Completed)
+						{
+							ActionData->Value = FInputActionValue(OriginalValue.GetValueType(), FVector::ZeroVector);
+						}
+						ExecutedValue = ActionData->GetValue();
 
 						Delegate->Execute(*ActionData);
 
 						OnActionEventDelegateExecuted(InputComponent, *Delegate, *ActionData);
 
 						ActionData->TriggerEvent = OriginalEvent;
+						ActionData->Value = OriginalValue;
 					}
 					else
 					{
@@ -1840,7 +1853,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 							.InputComponent = InputComponent,
 							.ListeningObject = Delegate->GetUObject(),
 							.ActionName = GetPathNameSafe(ActionData->GetSourceAction()),
-							.InputValue = ActionData->GetValue().Get<FVector>(),
+							.InputValue = ExecutedValue.Get<FVector>(),
 						});
 #endif
 				}

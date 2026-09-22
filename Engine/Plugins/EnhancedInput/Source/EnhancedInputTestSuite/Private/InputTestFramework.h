@@ -4,6 +4,7 @@
 
 #include "EnhancedInputSubsystemInterface.h"
 #include "GameFramework/PlayerController.h"
+#include "InputMappingContext.h"
 #include "PlayerMappableKeySettings.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "InputTestFramework.generated.h"
@@ -158,6 +159,22 @@ public:
 	{
 		PlayerMappableKeySettings = NewObject<UPlayerMappableKeySettings>(this, TEXT("TestMappingSettings"));
 		PlayerMappableKeySettings->Name = MappingName;
+	}
+};
+
+// A subclass of UInputMappingContext that opts out of input mode filtering. Projects that enable
+// bEnableInputModeFiltering with a default query (e.g. one requiring an InputMode.Game tag) would otherwise
+// silently drop every mapping these tests add, since the mocked subsystem never enters that mode and the
+// tests here exercise triggers, modifiers and value handling rather than input modes.
+UCLASS(hidedropdown, NotBlueprintable, NotBlueprintType)
+class UTestInputMappingContext : public UInputMappingContext
+{
+	GENERATED_BODY()
+public:
+
+	UTestInputMappingContext()
+	{
+		InputModeFilterOptions = EMappingContextInputModeFilterOptions::DoNotFilter;
 	}
 };
 

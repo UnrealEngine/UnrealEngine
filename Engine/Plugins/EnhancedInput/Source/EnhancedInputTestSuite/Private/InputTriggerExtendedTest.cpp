@@ -3,6 +3,7 @@
 #include "HAL/IConsoleManager.h"
 #include "InputTestFramework.h"
 #include "Misc/AutomationTest.h"
+#include "InputModifiers.h"
 #include "InputTriggers.h"
 
 // Extended trigger integration tests: Pulse, Hold (OneShot), HoldAndRelease, Tap, and ChordBlocker.
@@ -481,6 +482,11 @@ bool FInputIntegrationTriggerTapSameTickPulseTest::RunTest(const FString& Parame
 	AND(TestTrue(TEXT("Tap: Started fires before Triggered"), FInputTestHelper::GetStartedOrder(Data, TestAction) < FInputTestHelper::GetTriggeredOrder(Data, TestAction)));
 	AND(TestTrue(TEXT("Tap: Triggered fires before Completed"), FInputTestHelper::GetTriggeredOrder(Data, TestAction) < FInputTestHelper::GetCompletedOrder(Data, TestAction)));
 
+	// Triggered must carry the pressed value even though the key has already come back up this tick;
+	// only the synthesized Completed reports the released value.
+	AND(TestTrue(TEXT("Tap: Triggered reports the pressed (true) value"), FInputTestHelper::GetTriggered<bool>(Data, TestAction)));
+	AND(TestFalse(TEXT("Tap: Completed reports the released (false) value"), FInputTestHelper::GetCompleted<bool>(Data, TestAction)));
+
 	// The pulse must not leave any dangling state: a further tick with no input should not fire anything else.
 	WHEN(InputIsTicked(Data, FrameTime));
 	THEN(FInputTestHelper::TestNoTrigger(Data, TestAction));
@@ -697,12 +703,63 @@ bool FInputIntegrationNoTriggerSameTickPulseTest::RunTest(const FString& Paramet
 	AND(TestTrue(TEXT("No trigger: Started fires before Triggered"), FInputTestHelper::GetStartedOrder(Data, TestAction) < FInputTestHelper::GetTriggeredOrder(Data, TestAction)));
 	AND(TestTrue(TEXT("No trigger: Triggered fires before Completed"), FInputTestHelper::GetTriggeredOrder(Data, TestAction) < FInputTestHelper::GetCompletedOrder(Data, TestAction)));
 
-	// The reported value at Completed time must reflect the key's true released state, not the
-	// synthesized "still pressed" value used to detect the pulse.
+	// Triggered must report the pressed value, while Completed must reflect the key's true released state
+	// rather than the synthesized "still pressed" value used to detect the pulse.
+	AND(TestTrue(TEXT("No trigger: Triggered reports the pressed (true) value"), FInputTestHelper::GetTriggered<bool>(Data, TestAction)));
 	AND(TestFalse(TEXT("No trigger: Completed reports the released (false) value, not the synthesized press"), FInputTestHelper::GetCompleted<bool>(Data, TestAction)));
 
 	WHEN(InputIsTicked(Data, FrameTime));
 	THEN(FInputTestHelper::TestNoTrigger(Data, TestAction));
+
+	return true;
+}
+
+// ============================================================
+// Mapping-level Pressed trigger with a modifier - same-tick press+release pulse value
+// ============================================================
+//
+// Mirrors a mouse wheel notch bound to an Axis1D action: the OS delivers press and release in the same
+// frame, the Pressed trigger and a Negate modifier live on the key mapping (not the action), and the
+// bound code reads the sign of the Triggered value to pick a direction. The action-level trigger array is
+// empty, so the same-tick re-evaluation cannot change the trigger state; the only thing it may not do is
+// strip the value out from under the Triggered delegate, which would hand the listener a zero it cannot
+// act on. Completed must still report the released (zero) value.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputIntegrationMappingPressedSameTickPulseValueTest, "Input.Integration.Triggers.MappingPressedSameTickPulseValue", BasicTriggerExtTestFlags)
+
+bool FInputIntegrationMappingPressedSameTickPulseValueTest::RunTest(const FString& Parameters)
+{
+	const float FrameTime = 1.f / 60.f;
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Axis1D));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+	AND(ATriggerIsAppliedToAnActionMapping(Data, NewObject<UInputTriggerPressed>(), TestContext, TestAction, TestKey));
+	AND(AModifierIsAppliedToAnActionMapping(Data, NewObject<UInputModifierNegate>(), TestContext, TestAction, TestKey));
+
+	// Press and release the key with no tick in between, simulating both events landing in the same frame.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(AKeyIsReleased(Data, TestKey));
+	AND(InputIsTicked(Data, FrameTime));
+
+	THEN(TestTrue(TEXT("Mapping Pressed: Started fires on a same-tick pulse"), FInputTestHelper::TestStarted(Data, TestAction)));
+	AND(TestTrue(TEXT("Mapping Pressed: Triggered fires on a same-tick pulse"), FInputTestHelper::TestTriggered(Data, TestAction)));
+	AND(TestTrue(TEXT("Mapping Pressed: Completed fires on a same-tick pulse"), FInputTestHelper::TestCompleted(Data, TestAction)));
+
+	AND(TestEqual(TEXT("Mapping Pressed: Triggered reports the modified pressed value, not zero"), FInputTestHelper::GetTriggered<float>(Data, TestAction), -1.f));
+	AND(TestEqual(TEXT("Mapping Pressed: Completed reports the released (zero) value"), FInputTestHelper::GetCompleted<float>(Data, TestAction), 0.f));
+
+	// Keeping the pressed value on the instance for the pulse tick must not leave it stale: the delayed
+	// release edge on the following tick resets the action value, so polling code sees the key as released.
+	WHEN(InputIsTicked(Data, FrameTime));
+	THEN(FInputTestHelper::TestNoTrigger(Data, TestAction));
+	AND(TestEqual(TEXT("Mapping Pressed: the action value polled on the following tick is zero"), Data.PlayerInput->GetActionValue(FInputTestHelper::FindAction(Data, TestAction)).Get<float>(), 0.f));
 
 	return true;
 }

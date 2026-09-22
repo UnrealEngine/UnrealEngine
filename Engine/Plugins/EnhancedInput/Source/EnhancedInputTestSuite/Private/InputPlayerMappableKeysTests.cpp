@@ -585,7 +585,7 @@ namespace
 		// IMC_B maps the SAME action to the SAME key, but overrides the Player Mappable Key settings. It is
 		// created but not applied yet, so IMC_A's live mapping still exists when IMC_B is added and therefore
 		// lands in the "old mappings" set that RebuildControlMappings tries to reuse.
-		UInputMappingContext* MappingContextB = NewObject<UInputMappingContext>(Data.Player, ContextB);
+		UInputMappingContext* MappingContextB = NewObject<UTestInputMappingContext>(Data.Player, ContextB);
 		Data.InputContext.Emplace(ContextB, MappingContextB);
 
 		UPlayerMappableKeySettings* OverrideSettings = NewObject<UPlayerMappableKeySettings>(MappingContextB, TEXT("OverrideSettings"));

@@ -107,7 +107,7 @@ UControllablePlayer& AControllablePlayer(UWorld* World)
 
 UInputMappingContext* AnInputContextIsAppliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority)
 {
-	UInputMappingContext* Context = PlayerData.InputContext.Emplace(ContextName, NewObject<UInputMappingContext>(PlayerData.Player, ContextName));
+	UInputMappingContext* Context = PlayerData.InputContext.Emplace(ContextName, NewObject<UTestInputMappingContext>(PlayerData.Player, ContextName));
 	PlayerData.Subsystem->AddMappingContext(Context, WithPriority);
 	return Context;
 }
