@@ -50,11 +50,11 @@ namespace UE::Editor::DataStorage
 		{
 			const bool bSelected = PinnedViewer->IsCellSelected(FCellKey{ Item.RowHandle, ColumnName });
 		
-			RowHandle WidgetRowHandle = InvalidRowHandle;
-			auto WidgetRowSetupDelegate = [this, ColumnName, &WidgetRowHandle](ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
+			RowHandle CreatedWidgetRowHandle = InvalidRowHandle;
+			auto WidgetRowSetupDelegate = [this, ColumnName, &CreatedWidgetRowHandle](ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
 			{
 				SetupWidgetColumns(InStorage, InUIRowHandle);
-				WidgetRowHandle = InUIRowHandle;
+				CreatedWidgetRowHandle = InUIRowHandle;
 				
 				// Rebind so it gets attached to the cell rather than the entire row
 				InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn{
@@ -86,7 +86,7 @@ namespace UE::Editor::DataStorage
 			CellInformation.Add(ColumnName, 
 			{
 				.bSelected = bSelected,
-				.WidgetRow = WidgetRowHandle,
+				.WidgetRow = CreatedWidgetRowHandle,
 				.CellBorder = Border
 			});
 			return Border;
