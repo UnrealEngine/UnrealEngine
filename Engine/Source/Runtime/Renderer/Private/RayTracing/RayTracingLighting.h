@@ -27,8 +27,3 @@ void BindLightFunctionShadersPathTracing(
 	const class FViewInfo& View);
 
 #endif
-
-// Helper routines, useful when building a light grid
-FBox3f GetPointLightBounds(const FVector3f& Center, float Radius);
-FBox3f GetSpotLightBounds(const FVector3f& Center, const FVector3f& Normal, float Radius, float CosOuter);
-FBox3f GetRectLightBounds(const FVector3f& Center, const FVector3f& Normal, const FVector3f& Tangent, float HalfWidth, float HalfHeight, float Radius, float BarnCos, float BarnLen);

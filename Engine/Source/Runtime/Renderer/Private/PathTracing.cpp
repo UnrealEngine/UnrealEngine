@@ -165,9 +165,8 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("WorldTangent") 			, PATH_TRACER_DEBUG_VIZ_WORLD_TANGENT 			);
 		REGISTER_VIZ_TYPE(TEXT("Anisotropy") 	    	, PATH_TRACER_DEBUG_VIZ_ANISOTROPY 				);
 		REGISTER_VIZ_TYPE(TEXT("LightGridCount") 	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT		);
-		REGISTER_VIZ_TYPE(TEXT("LightGridAxis") 	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS			);
+		REGISTER_VIZ_TYPE(TEXT("LightGridClipmap")      , PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_CLIPMAP		);
         REGISTER_VIZ_TYPE(TEXT("LightGridListHash")	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH    );
-        REGISTER_VIZ_TYPE(TEXT("LightGridSingular")     , PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR     );
 		REGISTER_VIZ_TYPE(TEXT("DecalGridCount")	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("DecalGridAxis") 	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			);
         REGISTER_VIZ_TYPE(TEXT("DecalGridListHash")     , PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH    );
@@ -590,23 +589,30 @@ TAutoConsoleVariable<bool> CVarPathTracingProgressDisplay(
 );
 
 TAutoConsoleVariable<int32> CVarPathTracingLightGridResolution(
-	TEXT("r.PathTracing.LightGridResolution"),
-	256,
-	TEXT("Controls the resolution of the 2D light grid used to cull irrelevant lights from lighting calculations."),
+	TEXT("r.PathTracing.LightGrid.Resolution"),
+	32,
+	TEXT("Controls the resolution of the 3D light grid used to cull irrelevant lights from lighting calculations."),
 	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<int32> CVarPathTracingLightGridMaxCount(
-	TEXT("r.PathTracing.LightGridMaxCount"),
+	TEXT("r.PathTracing.LightGrid.MaxCount"),
 	128,
-	TEXT("Controls the maximum number of lights per cell in the 2D light grid. The minimum of this value and the number of lights in the scene is used."),
+	TEXT("Controls the maximum number of lights per cell in the 3D light grid. The minimum of this value and the number of lights in the scene is used."),
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarPathTracingLightGridAxis(
-	TEXT("r.PathTracing.LightGridAxis"),
-	-1,
-	TEXT("Choose the coordinate axis along which to project the light grid (default = -1, automatic)"),
+TAutoConsoleVariable<int32> CVarPathTracingLightGridNumClipmaps(
+	TEXT("r.PathTracing.LightGrid.NumClipmaps"),
+	8,
+	TEXT("Controls the number of clipmaps used for the 3D light grid. Each level covers twice the size as the previous level."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarPathTracingLightGridExtents(
+	TEXT("r.PathTracing.LightGrid.Extents"),
+	1600.0f,
+	TEXT("Controls the size in scene units of the first level of the clipmap."),
 	ECVF_RenderThreadSafe
 );
 
@@ -841,8 +847,6 @@ struct FPathTracingConfig
 	FPathTracingData PathTracingData;
 	FIntRect ViewRect;
 	int LightShowFlags;
-	int LightGridResolution;
-	int LightGridMaxCount;
 	bool VisibleLights;
 	bool UseMISCompensation;
 	bool LockedSamplingPattern;
@@ -884,8 +888,6 @@ struct FPathTracingConfig
 			PathTracingData.CameraProjectionHalfFOV != Other.PathTracingData.CameraProjectionHalfFOV ||
 			ViewRect != Other.ViewRect ||
 			LightShowFlags != Other.LightShowFlags ||
-			LightGridResolution != Other.LightGridResolution ||
-			LightGridMaxCount != Other.LightGridMaxCount ||
 			VisibleLights != Other.VisibleLights ||
 			UseMISCompensation != Other.UseMISCompensation ||
 			LockedSamplingPattern != Other.LockedSamplingPattern ||
@@ -1292,13 +1294,12 @@ IMPLEMENT_SHADER_TYPE(, FPathTracingSkylightMISCompensationCS, TEXT("/Engine/Pri
 // this struct holds a light grid for both building or rendering
 BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingLightGrid, RENDERER_API)
 	SHADER_PARAMETER(uint32, SceneInfiniteLightCount)
-	SHADER_PARAMETER(FVector3f, SceneLightsTranslatedBoundMin)
-	SHADER_PARAMETER(FVector3f, SceneLightsTranslatedBoundMax)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, LightGrid)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, LightGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LightGridData)
 	SHADER_PARAMETER(unsigned, LightGridResolution)
 	SHADER_PARAMETER(unsigned, LightGridMaxCount)
-	SHADER_PARAMETER(int, LightGridAxis)
+	SHADER_PARAMETER(unsigned, LightGridNumClipmaps)
+	SHADER_PARAMETER(float   , LightGridExtents)
 END_SHADER_PARAMETER_STRUCT()
 
 class FPathTracingBuildLightGridCS : public FGlobalShader
@@ -1316,15 +1317,16 @@ class FPathTracingBuildLightGridCS : public FGlobalShader
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_X"), FComputeShaderUtils::kGolden2DGroupSize);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Y"), FComputeShaderUtils::kGolden2DGroupSize);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_X"), 4);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Y"), 4);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Z"), 4);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPathTracingLight>, SceneLights)
 		SHADER_PARAMETER(uint32, SceneLightCount)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingLightGrid, LightGridParameters)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightGrid)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWLightGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLightGridData)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -3416,12 +3418,33 @@ bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo
 	return true;
 }
 
+static EPixelFormat PixelFormatFromMaximumValue(uint32 MaxValue)
+{
+	if (MaxValue <= MAX_uint8)
+	{
+		return EPixelFormat::PF_R8_UINT;
+	}
+	if (MaxValue <= MAX_uint16)
+	{
+		return EPixelFormat::PF_R16_UINT;
+	}
+	return EPixelFormat::PF_R32_UINT;
+}
+
+static size_t PixelFormatElementSize(EPixelFormat PixelFormat)
+{
+	switch (PixelFormat)
+	{
+		case EPixelFormat::PF_R8_UINT: return sizeof(uint8);
+		case EPixelFormat::PF_R16_UINT: return sizeof(uint16);
+		case EPixelFormat::PF_R32_UINT: return sizeof(uint32);
+	}
+	return 0;
+}
+
 RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FPathTracingLightGrid* LightGridParameters, const FPathTracingLight* Lights, uint32 NumLights, uint32 NumInfiniteLights, FRDGBufferSRV* LightsSRV)
 {
-	const float Inf = std::numeric_limits<float>::infinity();
 	LightGridParameters->SceneInfiniteLightCount = NumInfiniteLights;
-	LightGridParameters->SceneLightsTranslatedBoundMin = FVector3f(+Inf, +Inf, +Inf);
-	LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f(-Inf, -Inf, -Inf);
 	LightGridParameters->LightGrid = nullptr;
 	LightGridParameters->LightGridData = nullptr;
 
@@ -3429,61 +3452,26 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, EShaderPlatform Sh
 	// if we have some finite lights -- build a light grid
 	if (NumFiniteLights > 0)
 	{
-		// get bounding box of all finite lights
-		const FPathTracingLight* FiniteLights = Lights + NumInfiniteLights;
-		for (int Index = 0; Index < NumFiniteLights; Index++)
-		{
-			const FPathTracingLight& Light = FiniteLights[Index];
-			FBox3f Box;
-
-			const float Radius = 1.0f / Light.Attenuation;
-			const FVector3f Center = Light.TranslatedWorldPosition;
-			const FVector3f Normal = Light.Normal;
-			switch (Light.Flags & PATHTRACER_FLAG_TYPE_MASK)
-			{
-				case PATHTRACING_LIGHT_POINT:
-				{
-					Box = GetPointLightBounds(Center, Radius);
-					break;
-				}
-				case PATHTRACING_LIGHT_SPOT:
-				{
-					Box = GetSpotLightBounds(Center, Normal, Radius, Light.Shaping.X);
-					break;
-				}
-				case PATHTRACING_LIGHT_RECT:
-				{
-					Box = GetRectLightBounds(Center, Normal, Light.Tangent, Light.Dimensions.X * 0.5f, Light.Dimensions.Y * 0.5f, Radius, Light.Shaping.X, Light.Shaping.Y);
-					break;
-				}
-				default:
-				{
-					// non-finite lights should not appear in this case
-					checkNoEntry();
-					break;
-				}
-			}
-			LightGridParameters->SceneLightsTranslatedBoundMin = FVector3f::Min(LightGridParameters->SceneLightsTranslatedBoundMin, Box.Min);
-			LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f::Max(LightGridParameters->SceneLightsTranslatedBoundMax, Box.Max);
-		}
-
-		const uint32 Resolution = FMath::Clamp(CVarPathTracingLightGridResolution.GetValueOnRenderThread(), 1, 2048);
+		const uint32 Resolution = FMath::DivideAndRoundUp(FMath::Clamp(CVarPathTracingLightGridResolution.GetValueOnRenderThread(), 1, 64), 4) * 4;
 		const uint32 MaxCount = FMath::Clamp(
 			CVarPathTracingLightGridMaxCount.GetValueOnRenderThread(),
 			1,
-			FMath::Min(NumFiniteLights, RAY_TRACING_LIGHT_COUNT_MAXIMUM)
+			FMath::Min(NumFiniteLights, int(RAY_TRACING_LIGHT_COUNT_MAXIMUM - NumInfiniteLights))
 		);
+		const int NumClipmaps = FMath::Clamp(CVarPathTracingLightGridNumClipmaps.GetValueOnRenderThread(), 1, 32); // clamp to some reasonable range
+
 		LightGridParameters->LightGridResolution = Resolution;
 		LightGridParameters->LightGridMaxCount = MaxCount;
+		LightGridParameters->LightGridExtents = FMath::Clamp(CVarPathTracingLightGridExtents.GetValueOnRenderThread(), 16.0f, 16384.0f);
+		LightGridParameters->LightGridNumClipmaps = NumClipmaps;
 
-		LightGridParameters->LightGridAxis = CVarPathTracingLightGridAxis.GetValueOnRenderThread();
 		FPathTracingBuildLightGridCS::FParameters* LightGridPassParameters = GraphBuilder.AllocParameters< FPathTracingBuildLightGridCS::FParameters>();
 
-		FRDGTextureDesc LightGridDesc = FRDGTextureDesc::Create2DArray(
-			FIntPoint(Resolution, Resolution),
-			PF_R32_UINT,
+		FRDGTextureDesc LightGridDesc = FRDGTextureDesc::Create3D(
+			FIntVector(Resolution, Resolution, Resolution * NumClipmaps),
+			PixelFormatFromMaximumValue(MaxCount),
 			FClearValueBinding::None,
-			TexCreate_ShaderResource | TexCreate_UAV, 3);
+			TexCreate_ShaderResource | TexCreate_UAV);
 
 		// jhoerner TODO 9/30/2022: Hack to work around MGPU resource transition architectural bug in RDG.  Mask PathTracer.LightGrid texture
 		// to only be present on current GPU.  The bug is that RDG batches transitions, but the execution of batched transitions uses the
@@ -3496,19 +3484,10 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, EShaderPlatform Sh
 		FRDGTexture* LightGridTexture = GraphBuilder.CreateTexture(LightGridDesc, TEXT("PathTracer.LightGrid"), ERDGTextureFlags::None);
 		LightGridPassParameters->RWLightGrid = GraphBuilder.CreateUAV(LightGridTexture);
 
-		EPixelFormat LightGridDataFormat = PF_R32_UINT;
-		size_t LightGridDataNumBytes = sizeof(uint32);
-		if (NumLights <= (MAX_uint8 + 1))
-		{
-			LightGridDataFormat = PF_R8_UINT;
-			LightGridDataNumBytes = sizeof(uint8);
-		}
-		else if (NumLights <= (MAX_uint16 + 1))
-		{
-			LightGridDataFormat = PF_R16_UINT;
-			LightGridDataNumBytes = sizeof(uint16);
-		}
-		FRDGBufferDesc LightGridDataDesc = FRDGBufferDesc::CreateBufferDesc(LightGridDataNumBytes, 3 * MaxCount * Resolution * Resolution);
+		// Range of stored light indices is [NumInfiniteLights, NumLights-1]
+		EPixelFormat LightGridDataFormat = PixelFormatFromMaximumValue(NumLights - 1);
+		size_t LightGridDataNumBytes = PixelFormatElementSize(LightGridDataFormat);
+		FRDGBufferDesc LightGridDataDesc = FRDGBufferDesc::CreateBufferDesc(LightGridDataNumBytes, MaxCount * LightGridDesc.Extent.X * LightGridDesc.Extent.Y * LightGridDesc.Depth);
 		FRDGBuffer* LightGridData = GraphBuilder.CreateBuffer(LightGridDataDesc, TEXT("PathTracer.LightGridData"));
 		LightGridPassParameters->RWLightGridData = GraphBuilder.CreateUAV(LightGridData, LightGridDataFormat);
 		LightGridPassParameters->LightGridParameters = *LightGridParameters;
@@ -3516,26 +3495,26 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, EShaderPlatform Sh
 		LightGridPassParameters->SceneLightCount = NumLights;
 
 		TShaderMapRef<FPathTracingBuildLightGridCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
+		FIntVector DispatchSize(LightGridDesc.Extent.X, LightGridDesc.Extent.Y, LightGridDesc.Depth);
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("Light Grid Create (%u lights)", NumFiniteLights),
+			RDG_EVENT_NAME("Light Grid Create (%u lights) (Dispatch=%dx%dx%d)", NumFiniteLights, DispatchSize.X, DispatchSize.Y, DispatchSize.Z),
 			ComputeShader,
 			LightGridPassParameters,
-			FComputeShaderUtils::GetGroupCount(FIntVector(Resolution, Resolution, 3), FIntVector(FComputeShaderUtils::kGolden2DGroupSize, FComputeShaderUtils::kGolden2DGroupSize, 1)));
+			FComputeShaderUtils::GetGroupCount(DispatchSize, 4));
 
 		// hookup to the actual rendering pass
 		LightGridParameters->LightGrid = LightGridTexture;
 		LightGridParameters->LightGridData = GraphBuilder.CreateSRV(LightGridData, LightGridDataFormat);
-
-
 	}
 	else
 	{
 		// light grid is not needed - just hookup dummy data
 		LightGridParameters->LightGridResolution = 0;
 		LightGridParameters->LightGridMaxCount = 0;
-		LightGridParameters->LightGridAxis = 0;
-		LightGridParameters->LightGrid = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);
+		LightGridParameters->LightGridNumClipmaps = 0;
+		LightGridParameters->LightGridExtents = 0;
+		LightGridParameters->LightGrid = GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder);
 		FRDGBufferDesc LightGridDataDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1);
 		FRDGBuffer* LightGridData = GraphBuilder.CreateBuffer(LightGridDataDesc, TEXT("PathTracer.LightGridData"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LightGridData, PF_R32_UINT), 0);
@@ -4383,9 +4362,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	Config.UseMISCompensation = Config.PathTracingData.MISMode == 2 && CVarPathTracingMISCompensation.GetValueOnRenderThread() != 0;
 
 	Config.ViewRect = View.ViewRect;
-
-	Config.LightGridResolution = FMath::RoundUpToPowerOfTwo(CVarPathTracingLightGridResolution.GetValueOnRenderThread());
-	Config.LightGridMaxCount = FMath::Clamp(CVarPathTracingLightGridMaxCount.GetValueOnRenderThread(), 1, RAY_TRACING_LIGHT_COUNT_MAXIMUM);
 
 	Config.PathTracingData.MaxSamples = MaxSPP;
 

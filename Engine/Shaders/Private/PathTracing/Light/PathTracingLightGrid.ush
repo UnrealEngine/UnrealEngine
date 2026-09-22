@@ -13,18 +13,16 @@
 
 // extra shader parameters that must be defined when using the light grid
 uint SceneInfiniteLightCount;
-float3 SceneLightsTranslatedBoundMin;
-float3 SceneLightsTranslatedBoundMax;
-Texture2DArray<uint> LightGrid;
+Texture3D<uint> LightGrid;
 Buffer<uint> LightGridData;
 uint LightGridResolution;
 uint LightGridMaxCount;
-uint LightGridAxis;
+uint LightGridNumClipmaps;
+float LightGridExtents;
 #endif
 
 struct FLightLoopCount {
 	uint NumLights;
-	uint NumMISLights;
 #if USE_PATH_TRACING_LIGHT_GRID
 	uint LightGridOffset;
 #endif
@@ -36,40 +34,18 @@ FLightLoopCount LightGridLookup(float3 TranslatedWorldPos)
 {
 	FLightLoopCount Result;
 	Result.NumLights = SceneInfiniteLightCount;
-	Result.NumMISLights = SceneInfiniteLightCount;
 	Result.LightGridOffset = ~0u;
-
-	if (all(SceneLightsTranslatedBoundMin <= TranslatedWorldPos) && all(TranslatedWorldPos <= SceneLightsTranslatedBoundMax))
+	const float3 Distance3 = abs(TranslatedWorldPos);
+	const float Distance = max3(Distance3.x, Distance3.y, Distance3.z);
+	const uint ClipmapIndex = Distance <= LightGridExtents ? 0u : uint(ceil(log2(Distance / LightGridExtents)));
+	if (ClipmapIndex < LightGridNumClipmaps)
 	{
-		float3 P = TranslatedWorldPos - SceneLightsTranslatedBoundMin;
-		float3 D = SceneLightsTranslatedBoundMax - SceneLightsTranslatedBoundMin;
-		const int2 UVx = clamp(int2(floor(LightGridResolution * P.yz / D.yz)), 0, (int)LightGridResolution - 1);
-		const int2 UVy = clamp(int2(floor(LightGridResolution * P.xz / D.xz)), 0, (int)LightGridResolution - 1);
-		const int2 UVz = clamp(int2(floor(LightGridResolution * P.xy / D.xy)), 0, (int)LightGridResolution - 1);
+		const float ClipmapExtent = LightGridExtents * float(1u << ClipmapIndex);
+		const int3 CellCoordinate = clamp(int3(floor(LightGridResolution * (TranslatedWorldPos + ClipmapExtent) / (2.0 * ClipmapExtent))), 0, LightGridResolution - 1);
+		const uint LightGridN = LightGrid.Load(int4(CellCoordinate.xy, CellCoordinate.z + LightGridResolution * ClipmapIndex, 0));
+		Result.LightGridOffset = LightGridMaxCount * (CellCoordinate.x + LightGridResolution * (CellCoordinate.y + LightGridResolution * (CellCoordinate.z + LightGridResolution * ClipmapIndex)));
 
-		uint LightGridNx = LightGrid.Load(int4(UVx, 0, 0));
-		uint LightGridNy = LightGrid.Load(int4(UVy, 1, 0));
-		uint LightGridNz = LightGrid.Load(int4(UVz, 2, 0));
-		uint LightGridN = LightGridNx;
-		uint LightGridOffset = LightGridMaxCount * (0 + 3 * (UVx.x + UVx.y * LightGridResolution));
-		if ((LightGridAxis >= 3 && (LightGridNy & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 1)
-		{
-			LightGridN = LightGridNy;
-			LightGridOffset = LightGridMaxCount * (1 + 3 * (UVy.x + UVy.y * LightGridResolution));
-		}
-		if ((LightGridAxis >= 3 && (LightGridNz & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 2)
-		{
-			LightGridN = LightGridNz;
-			LightGridOffset = LightGridMaxCount * (2 + 3 * (UVz.x + UVz.y * LightGridResolution));
-		}
-
-		Result.LightGridOffset = LightGridOffset;
-		Result.NumLights += LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK;
-		if ((LightGridN & PATHTRACER_LIGHT_GRID_SINGULAR_MASK) == 0)
-		{
-			// at least some area lights, enable MIS for this cell
-			Result.NumMISLights = Result.NumLights;
-		}
+		Result.NumLights += LightGridN;
 	}
 	return Result;
 }
@@ -97,30 +73,11 @@ float3 LightGridVisualize(FLightLoopCount LoopCount, int DebugMode, uint MaxCoun
                 }
 				return HUEtoRGB((H & 0xFFFFFF) * 5.96046447754e-08);
 			}
-			case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR:
+			case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_CLIPMAP:
 			{
-				// color by presence of singular lights
-				if (LoopCount.NumLights == SceneInfiniteLightCount)
-				{
-					return EmptyColor;
-				}
-				else if (LoopCount.NumLights == LoopCount.NumMISLights)
-				{
-					return float3(0.2, 0.2, 1); // blue - some area lights
-				}
-				else
-				{
-					return float3(0.2, 1, 0.2); // green - only point lights
-				}
-			}
-			case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS:
-			{
-				// color by chosen axis
-				int Axis = (LoopCount.LightGridOffset / LightGridMaxCount) % 3;
-				if (Axis == 0) return float3(0.9, 0.2, 0.2);
-				if (Axis == 1) return float3(0.2, 0.9, 0.2);
-				if (Axis == 2) return float3(0.2, 0.2, 0.9);
-				return float3(0.8, 0.2, 0.8);
+				// each division rounds down
+				uint ClipmapIndex = LoopCount.LightGridOffset / LightGridMaxCount / LightGridResolution / LightGridResolution / LightGridResolution;
+				return HUEtoRGB((StrongIntegerHash(ClipmapIndex) & 0xFFFFFF) * 5.96046447754e-08);
 			}
 			default: 
 			{
@@ -159,7 +116,7 @@ FLightLoopCount LightGridLookup(float3 TranslatedWorldPos)
 {
 	uint NumLights = min(SceneLightCount, RAY_TRACING_LIGHT_COUNT_MAXIMUM);
 	FLightLoopCount Result;
-	Result.NumLights = Result.NumMISLights = NumLights;
+	Result.NumLights = NumLights;
 	return Result;
 }
 

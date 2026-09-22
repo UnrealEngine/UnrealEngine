@@ -1433,7 +1433,6 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	{
 		// if we are using the volume segment for local lights, exclude them from the light loop below
 		LightLoopCount.NumLights = SceneInfiniteLightCount;
-		LightLoopCount.NumMISLights = SceneInfiniteLightCount;
 	}
 
 	// Choose a random number for both Light sampling and BxDF sampling
@@ -1650,7 +1649,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		// of shadow ray specific logic for transparent shadows or various per light tricks like shadow casting
 		const bool bUseMIS = MISMode == 2 && LightPickingCdfSum > 0;
 		float PreviousCdfValue = 0.0;
-		for (uint Index = 0, Num = LightLoopCount.NumMISLights; Index < Num; ++Index)
+		for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
 		{
 			const uint LightId = GetLightId(Index, LightLoopCount);
 			const float CdfValue = LightPickingCdf[Index];

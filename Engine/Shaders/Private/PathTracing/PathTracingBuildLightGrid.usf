@@ -11,13 +11,12 @@
 #include "Light/PathTracingLightCommon.ush"
 
 uint SceneInfiniteLightCount;
-float3 SceneLightsTranslatedBoundMin;
-float3 SceneLightsTranslatedBoundMax;
-RWTexture2DArray<uint> RWLightGrid;
+RWTexture3D<uint> RWLightGrid;
 RWBuffer<uint> RWLightGridData;
 uint LightGridResolution;
 uint LightGridMaxCount;
-uint LightGridAxis;
+uint LightGridNumClipmaps;
+float LightGridExtents;
 
 #define RECT_TEST 2 // 0: half-space only
                     // 1: barndoors (planes only)
@@ -26,97 +25,94 @@ uint LightGridAxis;
 #define CONE_TEST 1 // 0: test against cone AABB
 					// 1: accurate cone/aabb test
 
-[numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, 1)]
+[numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
 void PathTracingBuildLightGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	if (any(DispatchThreadId.xy >= LightGridResolution) || DispatchThreadId.z >= 3)
+	if (any(DispatchThreadId.xy >= LightGridResolution))
+	{
+		return;
+	}
+	const uint ClipmapIndex = DispatchThreadId.z / LightGridResolution;
+	if (ClipmapIndex >= LightGridNumClipmaps)
 	{
 		return;
 	}
 	// figure out dimension of the 3d grid and the current ID to be filled
-	uint3 VoxelId = 0, VoxelRes = 1;
-	int Axis = DispatchThreadId.z;
-	if (LightGridAxis != Axis && LightGridAxis < 3)
-	{
-		RWLightGrid[DispatchThreadId] = 0;
-		return;
-	}
-	switch (Axis)
-	{
-		case 0: VoxelId.yz = DispatchThreadId.xy; VoxelRes.yz = LightGridResolution; break;
-		case 1: VoxelId.xz = DispatchThreadId.xy; VoxelRes.xz = LightGridResolution; break;
-		case 2: VoxelId.xy = DispatchThreadId.xy; VoxelRes.xy = LightGridResolution; break;
-	}
+	const uint3 CellCoord = uint3(DispatchThreadId.xy, DispatchThreadId.z - ClipmapIndex * LightGridResolution);
+
+	const float ClipmapExtent = LightGridExtents * float(1u << ClipmapIndex);
 	// get bounding box of current voxel
-	float3 Lo = lerp(SceneLightsTranslatedBoundMin, SceneLightsTranslatedBoundMax, float3(VoxelId + 0) / float3(VoxelRes));
-	float3 Hi = lerp(SceneLightsTranslatedBoundMin, SceneLightsTranslatedBoundMax, float3(VoxelId + 1) / float3(VoxelRes));
+	const float3 Lo = lerp(-ClipmapExtent, ClipmapExtent, (CellCoord + 0.0) / LightGridResolution);
+	const float3 Hi = lerp(-ClipmapExtent, ClipmapExtent, (CellCoord + 1.0) / LightGridResolution);
 
+	const uint CellIndex = CellCoord.x + LightGridResolution * (CellCoord.y + LightGridResolution * (CellCoord.z + LightGridResolution * ClipmapIndex));
+	const uint Offset = LightGridMaxCount * CellIndex;
 	uint NumVisible = 0;
-	uint MaxVisible = min(LightGridMaxCount, RAY_TRACING_LIGHT_COUNT_MAXIMUM - SceneInfiniteLightCount);
-	uint Offset = LightGridMaxCount * (Axis + 3 * (DispatchThreadId.x + LightGridResolution * DispatchThreadId.y));
-	bool AllSingular = true;
-	for (uint LightIndex = SceneInfiniteLightCount; LightIndex < SceneLightCount; LightIndex++)
+
+
+	// check if the current cell is covered by the clipmap above it (or we are on level 0)
+	int ClipLo = LightGridResolution / 4;
+	int ClipHi = 3 * LightGridResolution / 4;
+	if (ClipmapIndex == 0 || any(CellCoord < ClipLo) || any(CellCoord >= ClipHi))
 	{
-		uint LightType = SceneLights[LightIndex].Flags & PATHTRACER_FLAG_TYPE_MASK;
-		float3 Center = GetTranslatedPosition(LightIndex);
-		float Radius = 1.0 / GetAttenuation(LightIndex);
-		float3 Normal = GetNormal(LightIndex);
-
-		if (!AABBOverlapsSphere(Lo, Hi, Center, Radius))
+		for (uint LightIndex = SceneInfiniteLightCount; LightIndex < SceneLightCount; LightIndex++)
 		{
-			// bounds don't overlap there sphere of influence
-			continue;
-		}
+			uint LightType = SceneLights[LightIndex].Flags & PATHTRACER_FLAG_TYPE_MASK;
+			float3 Center = GetTranslatedPosition(LightIndex);
+			float Radius = 1.0 / GetAttenuation(LightIndex);
+			float3 Normal = GetNormal(LightIndex);
 
-		// reject against normal
-		if (LightType != PATHTRACING_LIGHT_POINT)
-		{
-			if (IsBoxBehindPlane(Lo, Hi, Normal, Center))
+			if (!AABBOverlapsSphere(Lo, Hi, Center, Radius))
 			{
+				// bounds don't overlap there sphere of influence
 				continue;
 			}
-		}
-#if RECT_TEST > 0
-		if (LightType == PATHTRACING_LIGHT_RECT)
-		{
-			// check barndoors
-			const float BarnCos = GetRectLightBarnCosAngle(LightIndex);
-			if (BarnCos > 0.035)
-			{
-				const float BarnLen = GetRectLightBarnLength(LightIndex);
-				const float HalfWidth = GetWidth(LightIndex) * 0.5;
-				const float HalfHeight = GetHeight(LightIndex) * 0.5;
 
-				if (!AABBOverlapsRectLightFrustum(Lo, Hi, Center, Normal, GetdPdv(LightIndex), HalfWidth, HalfHeight, Radius, BarnCos, BarnLen, RECT_TEST == 2))
+			// reject against normal
+			if (LightType != PATHTRACING_LIGHT_POINT)
+			{
+				if (IsBoxBehindPlane(Lo, Hi, Normal, Center))
 				{
 					continue;
 				}
 			}
-		}
-#endif
-		if (LightType == PATHTRACING_LIGHT_SPOT)
-		{
-			const float CosOuter = GetCosConeAngles(LightIndex).x;
-			if (!AABBOverlapsCurvedCone(Lo, Hi, Center, Normal, CosOuter, Radius, CONE_TEST == 0))
+	#if RECT_TEST > 0
+			if (LightType == PATHTRACING_LIGHT_RECT)
 			{
-				continue;
-			}
-		}
+				// check barndoors
+				const float BarnCos = GetRectLightBarnCosAngle(LightIndex);
+				if (BarnCos > 0.035)
+				{
+					const float BarnLen = GetRectLightBarnLength(LightIndex);
+					const float HalfWidth = GetWidth(LightIndex) * 0.5;
+					const float HalfHeight = GetHeight(LightIndex) * 0.5;
 
-		{
-			AllSingular = AllSingular && all(SceneLights[LightIndex].Dimensions == 0);
-			RWLightGridData[Offset + NumVisible] = LightIndex;
-			NumVisible++;
-			// TODO: handle overflow better?
-			if (NumVisible >= MaxVisible)
+					if (!AABBOverlapsRectLightFrustum(Lo, Hi, Center, Normal, GetdPdv(LightIndex), HalfWidth, HalfHeight, Radius, BarnCos, BarnLen, RECT_TEST == 2))
+					{
+						continue;
+					}
+				}
+			}
+	#endif
+			if (LightType == PATHTRACING_LIGHT_SPOT)
 			{
-				break;
+				const float CosOuter = GetCosConeAngles(LightIndex).x;
+				if (!AABBOverlapsCurvedCone(Lo, Hi, Center, Normal, CosOuter, Radius, CONE_TEST == 0))
+				{
+					continue;
+				}
+			}
+
+			{
+				RWLightGridData[Offset + NumVisible] = LightIndex;
+				NumVisible++;
+				// TODO: handle overflow better?
+				if (NumVisible >= LightGridMaxCount)
+				{
+					break;
+				}
 			}
 		}
-	}
-	if (AllSingular)
-	{
-		NumVisible |= PATHTRACER_LIGHT_GRID_SINGULAR_MASK;
 	}
 	RWLightGrid[DispatchThreadId] = NumVisible;
 }

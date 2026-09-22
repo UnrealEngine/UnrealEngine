@@ -16,15 +16,15 @@
 #include "RayTracingTypes.h"
 #include "RayTracingPayloadType.h"
 
+// this struct holds a light grid for both building or rendering
 BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingLightGrid, RENDERER_API)
 	SHADER_PARAMETER(uint32, SceneInfiniteLightCount)
-	SHADER_PARAMETER(FVector3f, SceneLightsTranslatedBoundMin)
-	SHADER_PARAMETER(FVector3f, SceneLightsTranslatedBoundMax)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, LightGrid)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, LightGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LightGridData)
 	SHADER_PARAMETER(unsigned, LightGridResolution)
 	SHADER_PARAMETER(unsigned, LightGridMaxCount)
-	SHADER_PARAMETER(unsigned, LightGridAxis)
+	SHADER_PARAMETER(unsigned, LightGridNumClipmaps)
+	SHADER_PARAMETER(float   , LightGridExtents)
 END_SHADER_PARAMETER_STRUCT()
 
 class FLightmapRayTracingMeshProcessor : public FRayTracingMeshProcessor

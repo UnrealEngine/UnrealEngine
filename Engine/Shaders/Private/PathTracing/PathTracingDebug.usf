@@ -1046,7 +1046,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
         #if LIGHT_SELECTION_METHOD == 1
     float PreviousCdfValue = 0.0;
         #endif
-    for (uint Index = 0, Num = LightLoopCount.NumMISLights; Index < Num; ++Index)
+    for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
     {
         const uint LightId = GetLightId(Index, LightLoopCount);
         #if LIGHT_SELECTION_METHOD == 1
@@ -1391,9 +1391,8 @@ bool DebugModeRequiresFakeShading()
         (1ull << PATH_TRACER_DEBUG_VIZ_LIGHTING_CHANNEL_MASK   ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_WORLD_POSITION          ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT        ) |
-        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS         ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_CLIPMAP      ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH    ) |
-        (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR     ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT        ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS		   ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH    ) |
@@ -1414,6 +1413,19 @@ bool DebugModeRequiresFakeShading()
 
     return ((1ull << DebugMode) & FakeShadingBitMask) != 0;
 }
+
+#define CHECK_GRID_LOOKUP_BORDER(LookupFunc, ReferenceCount, GridOffset)                    \
+	const int2 NeighborOffsets[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };   \
+	bool bBorder = false;                                                                   \
+	UNROLL                                                                                  \
+	for (uint NeighborIndex = 0; NeighborIndex < 4; ++NeighborIndex)                        \
+	{                                                                                       \
+		const float2 ViewportUV = (int2(LaunchIndex) + NeighborOffsets[NeighborIndex] + 0.5f) * View.BufferSizeAndInvSize.zw;                     \
+		const FRayDesc CameraRay = CreateCameraRay(ViewportUV, CameraProjectionType, CameraProjectionHalfFOV);                                    \
+		float HitT = dot(TranslatedWorldPos - CameraRay.Origin, HitPayload.WorldGeoNormal) / dot(CameraRay.Direction, HitPayload.WorldGeoNormal); \
+		bBorder = bBorder || (LookupFunc(CameraRay.Origin + HitT * CameraRay.Direction).GridOffset != ReferenceCount.GridOffset);                 \
+	}
+
 
 FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 {
@@ -1601,12 +1613,16 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 				}
 				case PATH_TRACER_DEBUG_VIZ_WORLD_TANGENT: 				Color = PackedPayload.UnpackWorldTangent() * 0.5 + 0.5; break;
 				case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT:
-				case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS:
+				case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_CLIPMAP:
                 case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH:
-                case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR:
 				{
                     FLightLoopCount LightLoopCount = LightGridLookup(TranslatedWorldPos);
 					Color = LightGridVisualize(LightLoopCount, DebugMode, VisualizeMaxCount);
+					CHECK_GRID_LOOKUP_BORDER(LightGridLookup, LightLoopCount, LightGridOffset)
+					if (bBorder)
+					{
+						Color *= 0.125f;
+					}
 					break;
 				}
 				case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT:
@@ -1615,6 +1631,11 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 				{
 					FDecalLoopCount DecalLoopCount = DecalGridLookup(TranslatedWorldPos);
 					Color = PackedPayload.IsDecalReceiver() ? DecalGridVisualize(DecalLoopCount, DebugMode, VisualizeMaxCount) : 0.18;
+					CHECK_GRID_LOOKUP_BORDER(DecalGridLookup, DecalLoopCount, DecalGridOffset)
+					if (bBorder)
+					{
+						Color *= 0.125f;
+					}
 					break;
 				}
 				case PATH_TRACER_DEBUG_VIZ_HITKIND:
