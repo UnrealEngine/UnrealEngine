@@ -2,7 +2,7 @@
 
 #include "VehicleSuspensionComponent.h"
 
-#include "VehicleFramework.vehicle_suspension_component.gen.ipp"
+#include "Vehicles.vehicle_suspension_component.gen.ipp"
 
 namespace verse
 {

@@ -2,8 +2,8 @@
 
 #include "VehicleWheelComponent.h"
 
-#include "VehicleFramework.wheel_position.gen.ipp"
-#include "VehicleFramework.vehicle_wheel_component.gen.ipp"
+#include "Vehicles.wheel_position.gen.ipp"
+#include "Vehicles.vehicle_wheel_component.gen.ipp"
 
 namespace verse
 {

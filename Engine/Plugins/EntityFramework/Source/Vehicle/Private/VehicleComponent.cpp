@@ -17,7 +17,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "MeshEntityComponent.h"
 
-#include "VehicleFramework.vehicle_component.gen.ipp"
+#include "Vehicles.vehicle_component.gen.ipp"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVehicleComponent, Log, All);
 

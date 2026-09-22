@@ -5,7 +5,7 @@
 #include "Component.h"
 #include "Templates/SubclassOf.h"
 
-#include "VehicleFramework.vehicle_component.gen.h"
+#include "Vehicles.vehicle_component.gen.h"
 
 #define UE_API VEHICLE_API
 

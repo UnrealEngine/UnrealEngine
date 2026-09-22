@@ -6,7 +6,7 @@ public class Vehicle : ModuleRules
 {
 	public Vehicle(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/Verse.org/VehicleFramework", VerseScope.PublicAPI);
+		SetupVerse("/UnrealEngine.com/Vehicles", VerseScope.PublicAPI);
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]

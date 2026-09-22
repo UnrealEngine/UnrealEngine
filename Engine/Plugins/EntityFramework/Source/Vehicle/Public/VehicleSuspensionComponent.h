@@ -4,7 +4,7 @@
 
 #include "Component.h"
 
-#include "VehicleFramework.vehicle_suspension_component.gen.h"
+#include "Vehicles.vehicle_suspension_component.gen.h"
 
 namespace verse
 {

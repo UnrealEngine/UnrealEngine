@@ -4,8 +4,8 @@
 
 #include "Component.h"
 
-#include "VehicleFramework.wheel_position.gen.h"
-#include "VehicleFramework.vehicle_wheel_component.gen.h"
+#include "Vehicles.wheel_position.gen.h"
+#include "Vehicles.vehicle_wheel_component.gen.h"
 
 namespace verse
 {

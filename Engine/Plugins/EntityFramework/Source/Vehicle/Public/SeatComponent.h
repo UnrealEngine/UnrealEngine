@@ -6,7 +6,7 @@
 #include "VerseEvent.h"
 #include "VersePointer.h"
 
-#include "VehicleFramework.seat_component.gen.h"
+#include "Vehicles.seat_component.gen.h"
 
 #define UE_API VEHICLE_API
 

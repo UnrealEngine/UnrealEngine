@@ -2,7 +2,7 @@
 
 #include "SeatComponent.h"
 
-#include "VehicleFramework.seat_component.gen.ipp"
+#include "Vehicles.seat_component.gen.ipp"
 
 namespace verse
 {
