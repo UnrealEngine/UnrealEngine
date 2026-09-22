@@ -3,27 +3,19 @@
 #include "/Engine/Public/Platform.ush"
 #include "DynamicMeshSelectableOverlayCommon.ush"
 #include "DynamicMeshSelectableOcclusion.ush"
+#include "DynamicMeshSelectableLineOverlayAttributes.ush"
 
 float LineWidthPixels;
 uint bDrawSelected;
-uint MaxVertexID;
-uint NumSelectablesPerLine;
-uint bRequireAllSelectablesPerLine;
 float4 SoftSelectedColor;
-
-Buffer<uint> SelectablesPerLine;
-Buffer<uint> VertexIDPairPerLine;
-StructuredBuffer<float> SoftWeightPerVertexID;
-
-static const uint LineSelectedFlag = 1u;
-static const uint LineHoveredFlag = 2u;
 
 struct FLineOverlayVertexShaderInput
 {
 	uint InstancedQuadVertexIndex : SV_VertexID;
-	uint LineIndex : SV_InstanceID;
 	float3 LineStartPosition : ATTRIBUTE0;
 	float3 LineEndPosition : ATTRIBUTE1;
+	uint LineSelectionFlags : ATTRIBUTE2;
+	float2 LineStartAndEndSoftWeight : ATTRIBUTE3;
 };
 
 struct FLineOverlayInterpolants
@@ -38,46 +30,41 @@ struct FLineOverlayInterpolants
 	nointerpolation float2 LineStartAndEndSoftWeight : TEXCOORD6;
 };
 
-float GetLineHalfPlaneCoverage(float SignedDistancePixels, float2 ProjectedPixelSize)
+float GetLineHalfPlaneCoverage(float InSignedDistancePixels, float2 InProjectedPixelSize)
 {
-	const float MaximumPixelWidth = max(max(ProjectedPixelSize.x, ProjectedPixelSize.y), 1e-5f);
-	const float MinimumPixelWidth = min(ProjectedPixelSize.x, ProjectedPixelSize.y);
-	const float DistancePixels = abs(SignedDistancePixels);
+	const float MaximumPixelWidth = max(max(InProjectedPixelSize.x, InProjectedPixelSize.y), 1e-5f);
+	const float MinimumPixelWidth = min(InProjectedPixelSize.x, InProjectedPixelSize.y);
+	const float DistancePixels = abs(InSignedDistancePixels);
 	if (DistancePixels <= (MaximumPixelWidth - MinimumPixelWidth) * 0.5f)
 	{
-		return saturate(0.5f + SignedDistancePixels / MaximumPixelWidth);
+		return saturate(0.5f + InSignedDistancePixels / MaximumPixelWidth);
 	}
 
 	const float CornerDistancePixels = max((MaximumPixelWidth + MinimumPixelWidth) * 0.5f - DistancePixels, 0.0f);
 	const float CornerCoverage = CornerDistancePixels * CornerDistancePixels
 		/ (2.0f * MaximumPixelWidth * max(MinimumPixelWidth, 1e-5f));
-	return SignedDistancePixels < 0.0f ? CornerCoverage : 1.0f - CornerCoverage;
+	return InSignedDistancePixels < 0.0f ? CornerCoverage : 1.0f - CornerCoverage;
 }
 
-float LoadSoftWeight(uint VertexID)
+float4 GetNotSelectedColor(float InSoftWeight)
 {
-	return VertexID < MaxVertexID ? SoftWeightPerVertexID[VertexID] : 0.0f;
-}
-
-float4 GetNotSelectedColor(float SoftWeight)
-{
-	if (SoftWeight <= 0.0f)
+	if (InSoftWeight <= 0.0f)
 	{
 		return UnselectedColor;
 	}
 
 	const float4 ZeroWeightColor = float4(0.0f, 0.0f, 0.0f, SoftSelectedColor.a);
-	return SoftWeight < 0.5f
-		? lerp(ZeroWeightColor, SoftSelectedColor, SoftWeight * 2.0f)
-		: lerp(SoftSelectedColor, SelectedColor, saturate(SoftWeight * 2.0f - 1.0f));
+	return InSoftWeight < 0.5f
+		? lerp(ZeroWeightColor, SoftSelectedColor, InSoftWeight * 2.0f)
+		: lerp(SoftSelectedColor, SelectedColor, saturate(InSoftWeight * 2.0f - 1.0f));
 }
 
 bool ClipLineToNearPlane(
-	inout float4 Start, inout float4 End, inout float3 StartLocal, inout float3 EndLocal,
-	inout float2 StartAndEndSoftWeight)
+	inout float4 InOutStart, inout float4 InOutEnd, inout float3 InOutStartLocal, inout float3 InOutEndLocal,
+	inout float2 InOutStartAndEndSoftWeight)
 {
-	const float StartDistance = Start.w - Start.z;
-	const float EndDistance = End.w - End.z;
+	const float StartDistance = InOutStart.w - InOutStart.z;
+	const float EndDistance = InOutEnd.w - InOutEnd.z;
 	if (StartDistance < 0.0f && EndDistance < 0.0f)
 	{
 		return false;
@@ -86,29 +73,29 @@ bool ClipLineToNearPlane(
 	if (StartDistance < 0.0f || EndDistance < 0.0f)
 	{
 		const float IntersectionParameter = StartDistance / (StartDistance - EndDistance);
-		const float4 Intersection = lerp(Start, End, IntersectionParameter);
-		const float3 IntersectionLocal = lerp(StartLocal, EndLocal, IntersectionParameter);
-		const float IntersectionSoftWeight = lerp(StartAndEndSoftWeight.x, StartAndEndSoftWeight.y, IntersectionParameter);
+		const float4 Intersection = lerp(InOutStart, InOutEnd, IntersectionParameter);
+		const float3 IntersectionLocal = lerp(InOutStartLocal, InOutEndLocal, IntersectionParameter);
+		const float IntersectionSoftWeight = lerp(InOutStartAndEndSoftWeight.x, InOutStartAndEndSoftWeight.y, IntersectionParameter);
 		if (StartDistance < 0.0f)
 		{
-			Start = Intersection;
-			StartLocal = IntersectionLocal;
-			StartAndEndSoftWeight.x = IntersectionSoftWeight;
+			InOutStart = Intersection;
+			InOutStartLocal = IntersectionLocal;
+			InOutStartAndEndSoftWeight.x = IntersectionSoftWeight;
 		}
 		else
 		{
-			End = Intersection;
-			EndLocal = IntersectionLocal;
-			StartAndEndSoftWeight.y = IntersectionSoftWeight;
+			InOutEnd = Intersection;
+			InOutEndLocal = IntersectionLocal;
+			InOutStartAndEndSoftWeight.y = IntersectionSoftWeight;
 		}
 	}
 
 	return true;
 }
 
-bool IsLineFragmentVisible(float2 LinePixelPosition, float3 LineLocalPosition)
+bool IsLineFragmentVisible(float2 InLinePixelPosition, float3 InLineLocalPosition)
 {
-	const float2 PixelPosition = LinePixelPosition * ViewSize / UnscaledViewSize - SceneDepthJitterPixels;
+	const float2 PixelPosition = InLinePixelPosition * ViewSize / UnscaledViewSize - SceneDepthJitterPixels;
 	const int2 SamplePosition = int2(floor(PixelPosition));
 	if (any(SamplePosition < 0) || any(SamplePosition >= int2(ViewSize)))
 	{
@@ -121,40 +108,13 @@ bool IsLineFragmentVisible(float2 LinePixelPosition, float3 LineLocalPosition)
 		return true;
 	}
 
-	return !IsOccludedByTriangle(TriangleIndex, LineLocalPosition, PixelPosition);
-}
-
-uint GetLineSelectionFlags(uint LineIndex)
-{
-	if (NumSelectablesPerLine == 0u)
-	{
-		return 0u;
-	}
-
-	bool bAnySelected = false;
-	bool bAllSelected = true;
-	bool bAnyHovered = false;
-	bool bAllHovered = true;
-	for (uint SelectableSlot = 0u; SelectableSlot < NumSelectablesPerLine; ++SelectableSlot)
-	{
-		const uint SelectableIndex = SelectablesPerLine[LineIndex * NumSelectablesPerLine + SelectableSlot];
-		const bool bSelected = IsBitSet(SelectionMask, SelectableIndex);
-		const bool bHovered = IsBitSet(HoverMask, SelectableIndex);
-		bAnySelected = bAnySelected || bSelected;
-		bAllSelected = bAllSelected && bSelected;
-		bAnyHovered = bAnyHovered || bHovered;
-		bAllHovered = bAllHovered && bHovered;
-	}
-
-	const bool bLineSelected = bRequireAllSelectablesPerLine != 0u ? bAllSelected : bAnySelected;
-	const bool bLineHovered = bRequireAllSelectablesPerLine != 0u ? bAllHovered : bAnyHovered;
-	return (bLineSelected ? LineSelectedFlag : 0u) | (bLineHovered ? LineHoveredFlag : 0u);
+	return !IsOccludedByTriangle(TriangleIndex, InLineLocalPosition, PixelPosition);
 }
 
 void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolants Out)
 {
 	Out = (FLineOverlayInterpolants)0;
-	Out.LineSelectionFlags = GetLineSelectionFlags(In.LineIndex);
+	Out.LineSelectionFlags = In.LineSelectionFlags;
 
 	if ((Out.LineSelectionFlags != 0u) != (bDrawSelected != 0u))
 	{
@@ -166,10 +126,7 @@ void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolant
 	float4 EndClip = mul(float4(In.LineEndPosition, 1.0f), LocalToClip);
 	float3 StartLocal = In.LineStartPosition;
 	float3 EndLocal = In.LineEndPosition;
-	const uint LineVertexBase = In.LineIndex * 2u;
-	float2 StartAndEndSoftWeight = float2(
-		LoadSoftWeight(VertexIDPairPerLine[LineVertexBase]),
-		LoadSoftWeight(VertexIDPairPerLine[LineVertexBase + 1u]));
+	float2 StartAndEndSoftWeight = In.LineStartAndEndSoftWeight;
 	if (!ClipLineToNearPlane(StartClip, EndClip, StartLocal, EndLocal, StartAndEndSoftWeight))
 	{
 		Out.Position = CulledClipPosition;

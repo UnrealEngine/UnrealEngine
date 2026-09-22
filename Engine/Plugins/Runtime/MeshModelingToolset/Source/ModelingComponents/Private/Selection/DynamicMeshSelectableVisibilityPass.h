@@ -18,11 +18,10 @@ struct FDynamicMeshSelectableVisibilityInputs
 };
 
 void AddDynamicMeshSelectableVertexVisibilityPass(
-	FRDGBuilder& GraphBuilder,
-	const FDynamicMeshSelectableVisibilityInputs& Inputs,
-	const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer,
-	FRDGBufferRef VertexPositionPerPoint,
-	FRDGBufferRef SelectableVertexPerPoint,
-	FRDGBufferRef OutputBuffer);
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectableVisibilityInputs& InVisibilityInputs,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+	FRDGBufferRef InVertexPositionPerPoint,
+	FRDGBufferRef OutVisibleSelectableMask);
 
 }

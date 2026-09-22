@@ -46,9 +46,9 @@ struct FDynamicMeshSelectionVisibilityBuffer
 };
 
 FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityPass(
-	FRDGBuilder& GraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& Inputs, FRDGBufferRef TrianglePositions);
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InTrianglePositions);
 
 FDynamicMeshSelectableOcclusionParameters GetDynamicMeshSelectableOcclusionParameters(
-	FRDGBuilder& GraphBuilder, const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer);
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer);
 
 }

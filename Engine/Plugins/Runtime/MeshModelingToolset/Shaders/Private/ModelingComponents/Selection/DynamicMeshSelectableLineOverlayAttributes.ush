@@ -1,0 +1,6 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+static const uint LineSelectedFlag = 1u;
+static const uint LineHoveredFlag = 2u;

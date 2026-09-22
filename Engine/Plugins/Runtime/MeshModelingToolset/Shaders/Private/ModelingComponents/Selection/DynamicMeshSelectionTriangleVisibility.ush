@@ -6,17 +6,17 @@ static const uint TriangleIndexMask = 0x7FFFFFFFu;
 static const uint BackFaceFlag = 0x80000000u;
 static const uint NoTriangle = TriangleIndexMask;
 
-uint UnpackTriangleIndex(uint Packed)
+uint UnpackTriangleIndex(uint InPacked)
 {
-	return Packed & TriangleIndexMask;
+	return InPacked & TriangleIndexMask;
 }
 
-bool IsTriangleBackFacing(uint Packed)
+bool IsTriangleBackFacing(uint InPacked)
 {
-	return (Packed & BackFaceFlag) != 0u;
+	return (InPacked & BackFaceFlag) != 0u;
 }
 
-float2 ClipToViewPixelPosition(float4 ClipPosition, float2 ViewSize)
+float2 ClipToViewPixelPosition(float4 InClipPosition, float2 InViewSize)
 {
-	return (ClipPosition.xy / ClipPosition.w * float2(0.5f, -0.5f) + 0.5f) * ViewSize;
+	return (InClipPosition.xy / InClipPosition.w * float2(0.5f, -0.5f) + 0.5f) * InViewSize;
 }

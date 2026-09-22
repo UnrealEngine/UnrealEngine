@@ -25,26 +25,26 @@ class UDynamicMeshSelectionVisualizerV2 : public UObject, public IGeometrySelect
 	GENERATED_BODY()
 
 public:
-	virtual void SetEnabled(bool bEnabledIn) override;
-	virtual void SetInActiveTransformation(bool bInActiveTransformationIn) override;
-	virtual void MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags Flags) override;
-	virtual void SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& Style) override;
+	virtual void SetEnabled(bool bInEnabled) override;
+	virtual void SetInActiveTransformation(bool bInInActiveTransformation) override;
+	virtual void MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags InFlags) override;
+	virtual void SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& InStyle) override;
 
-	void Initialize(UWorld* World);
+	void Initialize(UWorld* InWorld);
 	void Shutdown();
 
 	void HandleSelectablesChanged(
-		const FDynamicMeshChangeInfo& ChangeInfo, UE::Geometry::FDynamicMeshSelectables& Selectables);
+		const FDynamicMeshChangeInfo& InChangeInfo, UE::Geometry::FDynamicMeshSelectables& InOutSelectables);
 
 	bool IsSelectionDirty() const;
 	bool IsHoverDirty() const;
 
-	void SetLocalToWorld(const FTransform& LocalToWorld);
+	void SetLocalToWorld(const FTransform& InLocalToWorld);
 	void SetSelection(
-		const UE::Geometry::FGeometrySelection& Selection, UE::Geometry::FDynamicMeshSelectables& Selectables);
+		const UE::Geometry::FGeometrySelection& InSelection, UE::Geometry::FDynamicMeshSelectables& InOutSelectables);
 	void SetHover(
-		const UE::Geometry::FGeometrySelection& HoverPreview, const UE::Geometry::FGeometrySelection& CurrentSelection,
-		UE::Geometry::FDynamicMeshSelectables& Selectables);
+		const UE::Geometry::FGeometrySelection& InHoverPreview, const UE::Geometry::FGeometrySelection& InCurrentSelection,
+		UE::Geometry::FDynamicMeshSelectables& InOutSelectables);
 
 private:
 	bool IsPresented() const
@@ -53,8 +53,8 @@ private:
 	}
 
 	void SetSelectable(
-		const UE::Geometry::FDynamicMeshSelectables::FSelectionMode& Mode,
-		UE::Geometry::FDynamicMeshSelectables& Selectables);
+		const UE::Geometry::FDynamicMeshSelectables::FSelectionMode& InMode,
+		UE::Geometry::FDynamicMeshSelectables& InOutSelectables);
 
 	TSharedPtr<UE::Geometry::FDynamicMeshSelectionSceneViewExtension, ESPMode::ThreadSafe> ViewExtension;
 	TOptional<UE::Geometry::FDynamicMeshSelectables::FSelectionMode> CurrentSelectionMode;

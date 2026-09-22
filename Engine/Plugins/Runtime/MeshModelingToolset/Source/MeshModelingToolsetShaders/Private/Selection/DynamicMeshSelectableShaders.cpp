@@ -8,9 +8,9 @@
 
 namespace MeshModelingToolsetShadersLocals
 {
-	static bool ShouldCompileSelectableShader(const FGlobalShaderPermutationParameters& Parameters)
+	static bool ShouldCompileSelectableShader(const FGlobalShaderPermutationParameters& InParameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::ES3_1);
+		return IsFeatureLevelSupported(InParameters.Platform, ERHIFeatureLevel::ES3_1);
 	}
 }
 
@@ -28,6 +28,11 @@ IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectablePointOverlayPS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectablePointOverlay.usf",
 	"PointOverlayPS", SF_Pixel);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableDeriveLineOverlayAttributesCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableDeriveLineOverlayAttributes.usf",
+	"DeriveLineOverlayAttributesCS", SF_Compute);
 
 IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectableLineOverlayVS,
@@ -55,69 +60,94 @@ IMPLEMENT_GLOBAL_SHADER(
 	"SelectableOverlayComposePS", SF_Pixel);
 
 bool FDynamicMeshSelectableDeriveRenderablePositionsCS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 void FDynamicMeshSelectableDeriveRenderablePositionsCS::ModifyCompilationEnvironment(
-	const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 {
-	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
 
 	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
 }
 
 bool FDynamicMeshSelectablePointOverlayVS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 bool FDynamicMeshSelectablePointOverlayPS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectableDeriveLineOverlayAttributesCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableDeriveLineOverlayAttributesCS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
 }
 
 bool FDynamicMeshSelectableLineOverlayVS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 bool FDynamicMeshSelectableLineOverlayPS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 bool FDynamicMeshSelectableTriangleOverlayVS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 bool FDynamicMeshSelectableTriangleOverlayPS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 bool FDynamicMeshSelectableOverlayComposePS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
-FRHIVertexDeclaration* GetDynamicMeshSelectableOverlayVertexDeclaration(uint32 NumVerticesPerInstance)
+FRHIVertexDeclaration* GetDynamicMeshSelectablePointOverlayVertexDeclaration()
 {
-	const uint16 Stride = (uint16)(sizeof(FVector3f) * NumVerticesPerInstance);
+	constexpr bool bUseInstanceIndex = true;
 	FVertexDeclarationElementList Elements;
-	for (uint32 VertexIndex = 0; VertexIndex < NumVerticesPerInstance; ++VertexIndex)
-	{
-		Elements.Add(FVertexElement(0, (uint8)(sizeof(FVector3f) * VertexIndex), VET_Float3, (uint8)VertexIndex, Stride, true));
-	}
+	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, (uint16)sizeof(FVector3f), bUseInstanceIndex));
+
+	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+}
+
+FRHIVertexDeclaration* GetDynamicMeshSelectableLineOverlayVertexDeclaration()
+{
+	const uint16 PositionStride = (uint16)(sizeof(FVector3f) * FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine);
+	const uint16 AttributeStride = (uint16)(sizeof(uint32) * FDynamicMeshSelectableDeriveLineOverlayAttributesCS::NumUintsPerLine);
+	constexpr bool bUseInstanceIndex = true;
+	FVertexDeclarationElementList Elements;
+	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, PositionStride, bUseInstanceIndex));
+	Elements.Add(FVertexElement(0, (uint8)sizeof(FVector3f), VET_Float3, 1, PositionStride, bUseInstanceIndex));
+	Elements.Add(FVertexElement(1, 0, VET_UInt, 2, AttributeStride, bUseInstanceIndex));
+	Elements.Add(FVertexElement(1, (uint8)sizeof(uint32), VET_Float2, 3, AttributeStride, bUseInstanceIndex));
 
 	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 }
@@ -138,35 +168,36 @@ IMPLEMENT_GLOBAL_SHADER(
 	"SelectableVertexVisibilityCS", SF_Compute);
 
 bool FDynamicMeshSelectionTriangleVisibilityVS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 bool FDynamicMeshSelectionTriangleVisibilityPS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 bool FDynamicMeshSelectableVertexVisibilityCS::ShouldCompilePermutation(
-	const FGlobalShaderPermutationParameters& Parameters)
+	const FGlobalShaderPermutationParameters& InParameters)
 {
-	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(Parameters);
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 void FDynamicMeshSelectableVertexVisibilityCS::ModifyCompilationEnvironment(
-	const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 {
-	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
 
 	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
 }
 
 FRHIVertexDeclaration* GetDynamicMeshSelectionTriangleVertexDeclaration()
 {
+	constexpr bool bUseInstanceIndex = false;
 	FVertexDeclarationElementList Elements;
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, (uint16)sizeof(FVector3f), false));
+	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, (uint16)sizeof(FVector3f), bUseInstanceIndex));
 
 	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 }

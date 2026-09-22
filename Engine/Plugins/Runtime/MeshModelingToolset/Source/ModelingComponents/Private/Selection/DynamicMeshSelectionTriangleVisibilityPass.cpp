@@ -35,53 +35,53 @@ END_SHADER_PARAMETER_STRUCT()
 using namespace DynamicMeshSelectionTriangleVisibilityPassLocals;
 
 FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityPass(
-	FRDGBuilder& GraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& Inputs, FRDGBufferRef TrianglePositions)
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InTrianglePositions)
 {
 	FDynamicMeshSelectionVisibilityBuffer Result;
-	if (Inputs.PixelSpace.IsValid() == false)
+	if (InVisibilityInputs.PixelSpace.IsValid() == false)
 	{
 		return Result;
 	}
 
-	if (TrianglePositions == nullptr)
+	if (InTrianglePositions == nullptr)
 	{
 		return Result;
 	}
 
-	check(TrianglePositions->GetSize() % (3u * sizeof(FVector3f)) == 0);
+	check(InTrianglePositions->GetSize() % (3u * sizeof(FVector3f)) == 0);
 
-	Result.TrianglePositions = TrianglePositions;
-	Result.LocalToClip = Inputs.LocalToClip;
-	Result.LocalViewOrigin = Inputs.LocalViewOrigin;
-	Result.LocalViewDirection = Inputs.LocalViewDirection;
-	Result.bPerspective = Inputs.bPerspective;
-	Result.PixelSpace = Inputs.PixelSpace;
+	Result.TrianglePositions = InTrianglePositions;
+	Result.LocalToClip = InVisibilityInputs.LocalToClip;
+	Result.LocalViewOrigin = InVisibilityInputs.LocalViewOrigin;
+	Result.LocalViewDirection = InVisibilityInputs.LocalViewDirection;
+	Result.bPerspective = InVisibilityInputs.bPerspective;
+	Result.PixelSpace = InVisibilityInputs.PixelSpace;
 
-	const FIntPoint TargetSize = Inputs.PixelSpace.ViewRect.Size();
-	Result.TriangleIndex = GraphBuilder.CreateTexture(
+	const FIntPoint TargetSize = InVisibilityInputs.PixelSpace.ViewRect.Size();
+	Result.TriangleIndex = InOutGraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
 			TargetSize, PF_R32_UINT, FClearValueBinding::Black,
 			TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("DynamicMeshSelection.TriangleIndex"));
 
-	Result.Depth = GraphBuilder.CreateTexture(
+	Result.Depth = InOutGraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
 			TargetSize, PF_DepthStencil, FClearValueBinding::DepthFar,
 			TexCreate_DepthStencilTargetable | TexCreate_ShaderResource),
 		TEXT("DynamicMeshSelection.SurfaceDepth"));
 
-	Result.DepthGradient = GraphBuilder.CreateTexture(
+	Result.DepthGradient = InOutGraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
 			TargetSize, PF_G32R32F, FClearValueBinding::Black,
 			TexCreate_RenderTargetable | TexCreate_ShaderResource),
 		TEXT("DynamicMeshSelection.SurfaceDepthGradient"));
 
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Result.TriangleIndex), NoTriangle);
+	AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(Result.TriangleIndex), NoTriangle);
 
-	FTriangleVisibilityPassParameters* Parameters = GraphBuilder.AllocParameters<FTriangleVisibilityPassParameters>();
-	Parameters->VertexShader.LocalToClip = Inputs.LocalToClip;
-	Parameters->PixelShader.FrontFaceSign = Inputs.LocalToWorld.RotDeterminant() < 0.0 ? -1.0f : 1.0f;
-	Parameters->TrianglePositions = TrianglePositions;
+	FTriangleVisibilityPassParameters* Parameters = InOutGraphBuilder.AllocParameters<FTriangleVisibilityPassParameters>();
+	Parameters->VertexShader.LocalToClip = InVisibilityInputs.LocalToClip;
+	Parameters->PixelShader.FrontFaceSign = InVisibilityInputs.LocalToWorld.RotDeterminant() < 0.0 ? -1.0f : 1.0f;
+	Parameters->TrianglePositions = InTrianglePositions;
 
 	Parameters->RenderTargets[0] = FRenderTargetBinding(Result.TriangleIndex, ERenderTargetLoadAction::ELoad);
 	Parameters->RenderTargets[1] = FRenderTargetBinding(Result.DepthGradient, ERenderTargetLoadAction::EClear);
@@ -92,56 +92,57 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 	TShaderMapRef<FDynamicMeshSelectionTriangleVisibilityVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	TShaderMapRef<FDynamicMeshSelectionTriangleVisibilityPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
-	const uint32 NumTriangles = (uint32)(TrianglePositions->GetSize() / (3u * sizeof(FVector3f)));
+	const uint32 NumTriangles = (uint32)(InTrianglePositions->GetSize() / (3u * sizeof(FVector3f)));
 
-	GraphBuilder.AddPass(
+	InOutGraphBuilder.AddPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.TriangleVisibility"),
 		Parameters,
 		ERDGPassFlags::Raster,
-		[Parameters, VertexShader, PixelShader, TrianglePositions, NumTriangles, TargetSize](FRHICommandList& CommandList)
+		[Parameters, VertexShader, PixelShader, InTrianglePositions, NumTriangles, TargetSize](FRHICommandList& InOutCommandList)
 		{
-			CommandList.SetViewport(0.0f, 0.0f, 0.0f, (float)TargetSize.X, (float)TargetSize.Y, 1.0f);
+			InOutCommandList.SetViewport(0.0f, 0.0f, 0.0f, (float)TargetSize.X, (float)TargetSize.Y, 1.0f);
 
 			FGraphicsPipelineStateInitializer PipelineState;
-			CommandList.ApplyCachedRenderTargets(PipelineState);
+			InOutCommandList.ApplyCachedRenderTargets(PipelineState);
 
 			PipelineState.PrimitiveType = PT_TriangleList;
 			PipelineState.BlendState = TStaticBlendState<>::GetRHI();
 			PipelineState.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-			PipelineState.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+			constexpr bool bEnableDepthWrite = true;
+			PipelineState.DepthStencilState = TStaticDepthStencilState<bEnableDepthWrite, CF_DepthNearOrEqual>::GetRHI();
 
 			PipelineState.BoundShaderState.VertexDeclarationRHI = GetDynamicMeshSelectionTriangleVertexDeclaration();
 			PipelineState.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 			PipelineState.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 
-			SetGraphicsPipelineState(CommandList, PipelineState, 0);
+			SetGraphicsPipelineState(InOutCommandList, PipelineState, 0);
 
-			SetShaderParameters(CommandList, VertexShader, VertexShader.GetVertexShader(), Parameters->VertexShader);
-			SetShaderParameters(CommandList, PixelShader, PixelShader.GetPixelShader(), Parameters->PixelShader);
+			SetShaderParameters(InOutCommandList, VertexShader, VertexShader.GetVertexShader(), Parameters->VertexShader);
+			SetShaderParameters(InOutCommandList, PixelShader, PixelShader.GetPixelShader(), Parameters->PixelShader);
 
-			CommandList.SetStreamSource(0, TrianglePositions->GetRHI(), 0);
-			CommandList.DrawPrimitive(0, NumTriangles, 1);
+			InOutCommandList.SetStreamSource(0, InTrianglePositions->GetRHI(), 0);
+			InOutCommandList.DrawPrimitive(0, NumTriangles, 1);
 		});
 
 	return Result;
 }
 
 FDynamicMeshSelectableOcclusionParameters GetDynamicMeshSelectableOcclusionParameters(
-	FRDGBuilder& GraphBuilder, const FDynamicMeshSelectionVisibilityBuffer& VisibilityBuffer)
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer)
 {
-	check(VisibilityBuffer.IsValid());
+	check(InVisibilityBuffer.IsValid());
 
-	const FIntPoint TargetSize = VisibilityBuffer.PixelSpace.ViewRect.Size();
+	const FIntPoint TargetSize = InVisibilityBuffer.PixelSpace.ViewRect.Size();
 
 	FDynamicMeshSelectableOcclusionParameters Parameters;
-	Parameters.LocalToClip = VisibilityBuffer.LocalToClip;
+	Parameters.LocalToClip = InVisibilityBuffer.LocalToClip;
 	Parameters.ViewSize = FVector2f((float)TargetSize.X, (float)TargetSize.Y);
-	Parameters.bPerspective = VisibilityBuffer.bPerspective ? 1u : 0u;
-	Parameters.LocalViewOrigin = VisibilityBuffer.LocalViewOrigin;
-	Parameters.LocalViewDirection = VisibilityBuffer.LocalViewDirection;
+	Parameters.bPerspective = InVisibilityBuffer.bPerspective ? 1u : 0u;
+	Parameters.LocalViewOrigin = InVisibilityBuffer.LocalViewOrigin;
+	Parameters.LocalViewDirection = InVisibilityBuffer.LocalViewDirection;
 	Parameters.RelativeCoplanarTolerance = RelativeCoplanarTolerance;
 	Parameters.ProjectedTriangleTolerancePixels = ProjectedTriangleTolerancePixels;
-	Parameters.TrianglePositions = GraphBuilder.CreateSRV(VisibilityBuffer.TrianglePositions, PF_R32_FLOAT);
+	Parameters.TrianglePositions = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.TrianglePositions, PF_R32_FLOAT);
 	return Parameters;
 }
 

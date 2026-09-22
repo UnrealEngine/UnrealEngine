@@ -31,15 +31,15 @@ namespace UE::Geometry
 namespace DynamicMeshSelectionSceneViewExtensionLocals
 {
 
-static FRDGBufferRef RegisterEyeAdaptation(FRDGBuilder& GraphBuilder, const FSceneView& View)
+static FRDGBufferRef RegisterEyeAdaptation(FRDGBuilder& InOutGraphBuilder, const FSceneView& InView)
 {
-	if (UE::SceneViewRenderStateAccess::HasValidEyeAdaptationBuffer(View))
+	if (UE::SceneViewRenderStateAccess::HasValidEyeAdaptationBuffer(InView))
 	{
-		return GraphBuilder.RegisterExternalBuffer(
-			UE::SceneViewRenderStateAccess::GetEyeAdaptationBuffer(View), ERDGBufferFlags::MultiFrame);
+		return InOutGraphBuilder.RegisterExternalBuffer(
+			UE::SceneViewRenderStateAccess::GetEyeAdaptationBuffer(InView), ERDGBufferFlags::MultiFrame);
 	}
 
-	return GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f), FVector4f::One());
+	return GSystemTextures.GetDefaultStructuredBuffer(InOutGraphBuilder, sizeof(FVector4f), FVector4f::One());
 }
 
 } // namespace DynamicMeshSelectionSceneViewExtensionLocals
@@ -47,32 +47,32 @@ static FRDGBufferRef RegisterEyeAdaptation(FRDGBuilder& GraphBuilder, const FSce
 using namespace DynamicMeshSelectionSceneViewExtensionLocals;
 
 FDynamicMeshSelectionSceneViewExtension::FDynamicMeshSelectionSceneViewExtension(
-	const FAutoRegister& AutoRegister, UWorld* InWorld)
-	: FWorldSceneViewExtension(AutoRegister, InWorld)
+	const FAutoRegister& InAutoRegister, UWorld* InWorld)
+	: FWorldSceneViewExtension(InAutoRegister, InWorld)
 {
 }
 
-void FDynamicMeshSelectionSceneViewExtension::SetVisible(bool bVisible)
+void FDynamicMeshSelectionSceneViewExtension::SetVisible(bool bInVisible)
 {
-	DisplayState.bVisible = bVisible;
+	DisplayState.bVisible = bInVisible;
 	bDisplayDirty = true;
 }
 
-void FDynamicMeshSelectionSceneViewExtension::SetStyle(const FGeometrySelectionVisualizerStyle& Style)
+void FDynamicMeshSelectionSceneViewExtension::SetStyle(const FGeometrySelectionVisualizerStyle& InStyle)
 {
-	DisplayState.Style = Style;
+	DisplayState.Style = InStyle;
 	bDisplayDirty = true;
 }
 
-void FDynamicMeshSelectionSceneViewExtension::SetLocalToWorld(const FTransform& LocalToWorld)
+void FDynamicMeshSelectionSceneViewExtension::SetLocalToWorld(const FTransform& InLocalToWorld)
 {
-	DisplayState.LocalToWorld = LocalToWorld;
+	DisplayState.LocalToWorld = InLocalToWorld;
 	bDisplayDirty = true;
 }
 
-void FDynamicMeshSelectionSceneViewExtension::SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData)
+void FDynamicMeshSelectionSceneViewExtension::SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData)
 {
-	DisplayState.ModeRenderData = MoveTemp(ModeRenderData);
+	DisplayState.ModeRenderData = MoveTemp(InModeRenderData);
 	DisplayState.SelectionMask.Reset();
 	DisplayState.HoverMask.Reset();
 	DisplayState.SoftWeights.Reset();
@@ -80,21 +80,21 @@ void FDynamicMeshSelectionSceneViewExtension::SetSelectable(FDynamicMeshSelectab
 }
 
 void FDynamicMeshSelectionSceneViewExtension::SetSelection(
-	FDynamicMeshSelectableBitMaskGPUPtr Mask, FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights)
+	FDynamicMeshSelectableBitMaskGPUPtr InMask, FDynamicMeshSelectableSoftWeightsGPUPtr InSoftWeights)
 {
-	DisplayState.SelectionMask = MoveTemp(Mask);
-	DisplayState.SoftWeights = MoveTemp(SoftWeights);
+	DisplayState.SelectionMask = MoveTemp(InMask);
+	DisplayState.SoftWeights = MoveTemp(InSoftWeights);
 	bDisplayDirty = true;
 }
 
-void FDynamicMeshSelectionSceneViewExtension::SetHover(FDynamicMeshSelectableBitMaskGPUPtr Mask)
+void FDynamicMeshSelectionSceneViewExtension::SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask)
 {
-	DisplayState.HoverMask = MoveTemp(Mask);
+	DisplayState.HoverMask = MoveTemp(InMask);
 	bDisplayDirty = true;
 }
 
 void FDynamicMeshSelectionSceneViewExtension::PostCreateSceneRenderer(
-	const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer)
+	const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer)
 {
 	if (bDisplayDirty == false)
 	{
@@ -111,28 +111,28 @@ void FDynamicMeshSelectionSceneViewExtension::PostCreateSceneRenderer(
 }
 
 void FDynamicMeshSelectionSceneViewExtension::PrePostProcessPass_RenderThread(
-	FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs)
+	FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FPostProcessingInputs& InPostProcessInputs)
 {
-	if (Inputs.SceneTextures == nullptr)
+	if (InPostProcessInputs.SceneTextures == nullptr)
 	{
 		return;
 	}
 
 	RenderOverlay_RenderThread(
-		GraphBuilder, View, Inputs.SceneTextures->GetContents()->SceneColorTexture,
-		Inputs.SceneTextures->GetContents()->SceneDepthTexture);
+		InOutGraphBuilder, InView, InPostProcessInputs.SceneTextures->GetContents()->SceneColorTexture,
+		InPostProcessInputs.SceneTextures->GetContents()->SceneDepthTexture);
 }
 
 void FDynamicMeshSelectionSceneViewExtension::PrePostProcessPassMobile_RenderThread(
-	FRDGBuilder& GraphBuilder, const FSceneView& View, const FMobilePostProcessingInputs& Inputs)
+	FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FMobilePostProcessingInputs& InPostProcessInputs)
 {
-	if (Inputs.SceneTextures == nullptr)
+	if (InPostProcessInputs.SceneTextures == nullptr)
 	{
 		return;
 	}
 
-	const FMobileSceneTextureUniformParameters& SceneTextures = *Inputs.SceneTextures->GetContents();
-	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+	const FMobileSceneTextureUniformParameters& SceneTextures = *InPostProcessInputs.SceneTextures->GetContents();
+	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(InOutGraphBuilder);
 	FRDGTextureRef SceneDepth = SceneTextures.SceneDepthTexture;
 	if (SceneDepth == SystemTextures.DepthDummy)
 	{
@@ -141,23 +141,23 @@ void FDynamicMeshSelectionSceneViewExtension::PrePostProcessPassMobile_RenderThr
 			: nullptr;
 	}
 
-	RenderOverlay_RenderThread(GraphBuilder, View, SceneTextures.SceneColorTexture, SceneDepth);
+	RenderOverlay_RenderThread(InOutGraphBuilder, InView, SceneTextures.SceneColorTexture, SceneDepth);
 }
 
 void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
-	FRDGBuilder& GraphBuilder,
-	const FSceneView& View,
-	FRDGTextureRef SceneColor,
-	FRDGTextureRef SceneDepth)
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	FRDGTextureRef InOutSceneColor,
+	FRDGTextureRef InSceneDepth)
 {
-	if (DisplayState_RenderThread.CanRenderOverlay_RenderThread() == false || SceneColor == nullptr || SceneDepth == nullptr)
+	if (DisplayState_RenderThread.CanRenderOverlay_RenderThread() == false || InOutSceneColor == nullptr || InSceneDepth == nullptr)
 	{
 		return;
 	}
 
 	FDynamicMeshSelectionPixelSpace PixelSpace;
-	PixelSpace.ViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
-	PixelSpace.UnscaledViewRect = View.UnscaledViewRect;
+	PixelSpace.ViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(InView);
+	PixelSpace.UnscaledViewRect = InView.UnscaledViewRect;
 	if (PixelSpace.IsValid() == false)
 	{
 		return;
@@ -165,18 +165,18 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 
 	const FMatrix LocalToWorld = DisplayState_RenderThread.LocalToWorld.ToMatrixWithScale();
 	const FMatrix LocalToTranslatedWorld =
-		LocalToWorld * FTranslationMatrix(View.ViewMatrices.GetPreViewTranslation());
+		LocalToWorld * FTranslationMatrix(InView.ViewMatrices.GetPreViewTranslation());
 	const FMatrix TranslatedWorldToClipWithoutJitter =
-		View.ViewMatrices.GetTranslatedViewMatrix() * View.ViewMatrices.GetViewToClipNoAA();
+		InView.ViewMatrices.GetTranslatedViewMatrix() * InView.ViewMatrices.GetViewToClipNoAA();
 
 	FDynamicMeshSelectionTriangleVisibilityInputs VisibilityInputs;
 	VisibilityInputs.LocalToWorld = LocalToWorld;
 	VisibilityInputs.LocalToClip = FMatrix44f(LocalToTranslatedWorld * TranslatedWorldToClipWithoutJitter);
 	VisibilityInputs.LocalViewOrigin =
-		FVector3f(LocalToWorld.InverseTransformPosition(View.ViewMatrices.GetViewOrigin()));
+		FVector3f(LocalToWorld.InverseTransformPosition(InView.ViewMatrices.GetViewOrigin()));
 	VisibilityInputs.LocalViewDirection =
-		FVector3f(LocalToWorld.InverseTransformVector(View.GetViewDirection()).GetSafeNormal());
-	VisibilityInputs.bPerspective = View.IsPerspectiveProjection();
+		FVector3f(LocalToWorld.InverseTransformVector(InView.GetViewDirection()).GetSafeNormal());
+	VisibilityInputs.bPerspective = InView.IsPerspectiveProjection();
 	VisibilityInputs.PixelSpace = PixelSpace;
 
 	const FDynamicMeshSelectableModeData::FRenderData& ModeRenderData = *DisplayState_RenderThread.ModeRenderData;
@@ -189,7 +189,7 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 	OverlayInputs.Style = DisplayState_RenderThread.Style;
 
 	OverlayInputs.VisibilityBuffer = AddDynamicMeshSelectionTriangleVisibilityPass(
-		GraphBuilder, VisibilityInputs, GraphBuilder.RegisterExternalBuffer(ModeRenderData.TrianglePositions));
+		InOutGraphBuilder, VisibilityInputs, InOutGraphBuilder.RegisterExternalBuffer(ModeRenderData.TrianglePositions));
 	if (OverlayInputs.VisibilityBuffer.IsValid() == false)
 	{
 		return;
@@ -202,49 +202,49 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 		SelectableInputs.RegionRect = FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size());
 		SelectableInputs.RegionRect.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels() * 0.5f));
 
-		OverlayInputs.VisibleSelectableMask = GraphBuilder.CreateBuffer(
+		OverlayInputs.VisibleSelectableMask = InOutGraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(ModeRenderData.NumSelectables, 32))),
 			TEXT("DynamicMeshSelection.VisibleSelectableMask"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(OverlayInputs.VisibleSelectableMask), 0u);
+		AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(OverlayInputs.VisibleSelectableMask), 0u);
 
 		ModeRenderData.AddSelectableVisibilityPassesFunc(
-			GraphBuilder, SelectableInputs, OverlayInputs.VisibilityBuffer, OverlayInputs.VisibleSelectableMask);
+			InOutGraphBuilder, SelectableInputs, OverlayInputs.VisibilityBuffer, OverlayInputs.VisibleSelectableMask);
 	}
 
-	OverlayInputs.SceneDepth = SceneDepth;
+	OverlayInputs.SceneDepth = InSceneDepth;
 
 	const FDynamicMeshSelectableOverlayLayers OverlayLayers =
-		ModeRenderData.AddOverlayPassesFunc(GraphBuilder, View, OverlayInputs);
+		ModeRenderData.AddOverlayPassesFunc(InOutGraphBuilder, InView, OverlayInputs);
 	if (OverlayLayers.IsEmpty())
 	{
 		return;
 	}
 
 	FDynamicMeshSelectableOverlayComposePS::FParameters* ComposeParameters =
-		GraphBuilder.AllocParameters<FDynamicMeshSelectableOverlayComposePS::FParameters>();
-	ComposeParameters->View = View.ViewUniformBuffer;
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableOverlayComposePS::FParameters>();
+	ComposeParameters->View = InView.ViewUniformBuffer;
 	const int32 OverlayLayerCount = OverlayLayers.Num();
 	check(OverlayLayerCount <= ComposeParameters->OverlayLayers.Num());
 	for (int32 OverlayLayerIndex = 0; OverlayLayerIndex < OverlayLayerCount; ++OverlayLayerIndex)
 	{
 		ComposeParameters->OverlayLayers[OverlayLayerIndex] = OverlayLayers[OverlayLayerIndex];
 	}
-	ComposeParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(RegisterEyeAdaptation(GraphBuilder, View));
+	ComposeParameters->EyeAdaptationBuffer = InOutGraphBuilder.CreateSRV(RegisterEyeAdaptation(InOutGraphBuilder, InView));
 
-	ComposeParameters->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
+	ComposeParameters->RenderTargets[0] = FRenderTargetBinding(InOutSceneColor, ERenderTargetLoadAction::ELoad);
 
 	FDynamicMeshSelectableOverlayComposePS::FPermutationDomain ComposePermutationVector;
 	ComposePermutationVector.Set<FDynamicMeshSelectableOverlayLayerCount>(OverlayLayerCount);
 	TShaderMapRef<FDynamicMeshSelectableOverlayComposePS> ComposePixelShader(
-		GetGlobalShaderMap(View.GetShaderPlatform()), ComposePermutationVector);
+		GetGlobalShaderMap(InView.GetShaderPlatform()), ComposePermutationVector);
 
 	FPixelShaderUtils::AddFullscreenPass(
-		GraphBuilder,
-		GetGlobalShaderMap(View.GetShaderPlatform()),
+		InOutGraphBuilder,
+		GetGlobalShaderMap(InView.GetShaderPlatform()),
 		RDG_EVENT_NAME("DynamicMeshSelection.Compose"),
 		ComposePixelShader,
 		ComposeParameters,
-		FIntRect(FIntPoint::ZeroValue, SceneColor->Desc.Extent),
+		FIntRect(FIntPoint::ZeroValue, InOutSceneColor->Desc.Extent),
 		TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha,
 			BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI());
 }

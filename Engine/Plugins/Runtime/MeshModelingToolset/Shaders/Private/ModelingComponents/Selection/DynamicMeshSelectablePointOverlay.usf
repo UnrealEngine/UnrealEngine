@@ -7,7 +7,6 @@ float MaxPointSizePixels;
 float UnselectedPointSizePixels;
 float SelectedPointSizePixels;
 
-Buffer<uint> SelectableVertexPerPoint;
 StructuredBuffer<uint> VisibleSelectableMask;
 
 struct FPointOverlayVertexShaderInput
@@ -24,19 +23,19 @@ struct FPointOverlayInterpolants
 	float2 InstancedQuadLocalPosition : TEXCOORD1;
 };
 
-float GetPointFragmentCoverage(float2 InstancedQuadLocalPosition, float PointSizePixels)
+float GetPointFragmentCoverage(float2 InInstancedQuadLocalPosition, float InPointSizePixels)
 {
 	const float InstancedQuadHalfSizePixels = MaxPointSizePixels * 0.5f;
-	const float PointRadiusPixels = PointSizePixels * 0.5f;
+	const float PointRadiusPixels = InPointSizePixels * 0.5f;
 
-	return dot(InstancedQuadLocalPosition, InstancedQuadLocalPosition)
+	return dot(InInstancedQuadLocalPosition, InInstancedQuadLocalPosition)
 		* InstancedQuadHalfSizePixels * InstancedQuadHalfSizePixels <= PointRadiusPixels * PointRadiusPixels ? 1.0f : 0.0f;
 }
 
 void PointOverlayVS(FPointOverlayVertexShaderInput In, out FPointOverlayInterpolants Out)
 {
 	Out = (FPointOverlayInterpolants)0;
-	Out.SelectableIndex = SelectableVertexPerPoint[In.PointIndex];
+	Out.SelectableIndex = In.PointIndex;
 
 	const bool bMinusX = (In.InstancedQuadVertexIndex & 2u) != 0u;
 	const bool bPlusY = (In.InstancedQuadVertexIndex & 1u) != 0u;

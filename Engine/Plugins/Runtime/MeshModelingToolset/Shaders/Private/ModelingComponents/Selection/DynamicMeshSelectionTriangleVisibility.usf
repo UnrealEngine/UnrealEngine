@@ -20,11 +20,11 @@ void TriangleVisibilityVS(
 void TriangleVisibilityPS(
 	in nointerpolation uint InTriangleIndex : TEXCOORD0,
 	in float4 InPosition : SV_POSITION,
-	in bool bIsFrontFace : SV_IsFrontFace,
+	in bool bInIsFrontFace : SV_IsFrontFace,
 	out uint OutTriangleIndex : SV_Target0,
 	out float2 OutDepthGradient : SV_Target1)
 {
-	const bool bFrontFacing = FrontFaceSign >= 0.0f ? bIsFrontFace : !bIsFrontFace;
+	const bool bFrontFacing = FrontFaceSign >= 0.0f ? bInIsFrontFace : !bInIsFrontFace;
 	OutTriangleIndex = InTriangleIndex | (bFrontFacing ? 0u : BackFaceFlag);
 	OutDepthGradient = float2(ddx(InPosition.z), ddy(InPosition.z));
 }

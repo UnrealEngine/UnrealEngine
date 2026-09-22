@@ -14,22 +14,22 @@ namespace UE::Geometry
 class FDynamicMeshSelectionSceneViewExtension : public FWorldSceneViewExtension
 {
 public:
-	FDynamicMeshSelectionSceneViewExtension(const FAutoRegister& AutoRegister, UWorld* InWorld);
+	FDynamicMeshSelectionSceneViewExtension(const FAutoRegister& InAutoRegister, UWorld* InWorld);
 
-	void SetVisible(bool bVisible);
-	void SetStyle(const FGeometrySelectionVisualizerStyle& Style);
-	void SetLocalToWorld(const FTransform& LocalToWorld);
-	void SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData);
-	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr Mask, FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights);
-	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr Mask);
+	void SetVisible(bool bInVisible);
+	void SetStyle(const FGeometrySelectionVisualizerStyle& InStyle);
+	void SetLocalToWorld(const FTransform& InLocalToWorld);
+	void SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData);
+	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr InMask, FDynamicMeshSelectableSoftWeightsGPUPtr InSoftWeights);
+	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask);
 
-	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) override;
+	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer) override;
 
 	virtual void PrePostProcessPass_RenderThread(
-		FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs) override;
+		FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FPostProcessingInputs& InPostProcessInputs) override;
 
 	virtual void PrePostProcessPassMobile_RenderThread(
-		FRDGBuilder& GraphBuilder, const FSceneView& View, const FMobilePostProcessingInputs& Inputs) override;
+		FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FMobilePostProcessingInputs& InPostProcessInputs) override;
 
 private:
 	struct FDisplayState
@@ -51,10 +51,10 @@ private:
 	};
 
 	void RenderOverlay_RenderThread(
-		FRDGBuilder& GraphBuilder,
-		const FSceneView& View,
-		FRDGTextureRef SceneColor,
-		FRDGTextureRef SceneDepth);
+		FRDGBuilder& InOutGraphBuilder,
+		const FSceneView& InView,
+		FRDGTextureRef InOutSceneColor,
+		FRDGTextureRef InSceneDepth);
 
 	FDisplayState DisplayState;
 	bool bDisplayDirty = false;

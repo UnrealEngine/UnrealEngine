@@ -19,14 +19,14 @@ constexpr EGeometrySelectionVisualizerDirtyFlags SelectionServedFlags =
 
 using namespace DynamicMeshSelectionVisualizerV2Locals;
 
-void UDynamicMeshSelectionVisualizerV2::Initialize(UWorld* World)
+void UDynamicMeshSelectionVisualizerV2::Initialize(UWorld* InWorld)
 {
-	if (World == nullptr || ViewExtension.IsValid())
+	if (InWorld == nullptr || ViewExtension.IsValid())
 	{
 		return;
 	}
 
-	ViewExtension = FSceneViewExtensions::NewExtension<FDynamicMeshSelectionSceneViewExtension>(World);
+	ViewExtension = FSceneViewExtensions::NewExtension<FDynamicMeshSelectionSceneViewExtension>(InWorld);
 	ViewExtension->SetVisible(IsPresented());
 }
 
@@ -37,14 +37,14 @@ void UDynamicMeshSelectionVisualizerV2::Shutdown()
 	DirtyFlags = EGeometrySelectionVisualizerDirtyFlags::None;
 }
 
-void UDynamicMeshSelectionVisualizerV2::SetEnabled(bool bEnabledIn)
+void UDynamicMeshSelectionVisualizerV2::SetEnabled(bool bInEnabled)
 {
-	if (bEnabled == bEnabledIn)
+	if (bEnabled == bInEnabled)
 	{
 		return;
 	}
 
-	bEnabled = bEnabledIn;
+	bEnabled = bInEnabled;
 
 	if (ViewExtension.IsValid())
 	{
@@ -52,19 +52,19 @@ void UDynamicMeshSelectionVisualizerV2::SetEnabled(bool bEnabledIn)
 	}
 }
 
-void UDynamicMeshSelectionVisualizerV2::SetInActiveTransformation(bool bInActiveTransformationIn)
+void UDynamicMeshSelectionVisualizerV2::SetInActiveTransformation(bool bInInActiveTransformation)
 {
 }
 
-void UDynamicMeshSelectionVisualizerV2::MarkDirty(EGeometrySelectionVisualizerDirtyFlags Flags)
+void UDynamicMeshSelectionVisualizerV2::MarkDirty(EGeometrySelectionVisualizerDirtyFlags InFlags)
 {
-	EnumAddFlags(DirtyFlags, Flags);
+	EnumAddFlags(DirtyFlags, InFlags);
 }
 
-void UDynamicMeshSelectionVisualizerV2::SetStyle(const FGeometrySelectionVisualizerStyle& StyleIn)
+void UDynamicMeshSelectionVisualizerV2::SetStyle(const FGeometrySelectionVisualizerStyle& InStyle)
 {
 	// Force the alpha to be 1.0 for this visualizer, can relax this in the future if needed
-	FGeometrySelectionVisualizerStyle Style = StyleIn;
+	FGeometrySelectionVisualizerStyle Style = InStyle;
 	Style.Unselected.A = 1.0f;
 	Style.Selected.A = 1.0f;
 	Style.HoverOverSelected.A = 1.0f;
@@ -78,16 +78,16 @@ void UDynamicMeshSelectionVisualizerV2::SetStyle(const FGeometrySelectionVisuali
 }
 
 void UDynamicMeshSelectionVisualizerV2::HandleSelectablesChanged(
-	const FDynamicMeshChangeInfo& ChangeInfo, FDynamicMeshSelectables& Selectables)
+	const FDynamicMeshChangeInfo& InChangeInfo, FDynamicMeshSelectables& InOutSelectables)
 {
-	if (IsDeformationOnlyChange(ChangeInfo))
+	if (IsDeformationOnlyChange(InChangeInfo))
 	{
 		return;
 	}
 
 	if (CurrentSelectionMode.IsSet())
 	{
-		SetSelectable(CurrentSelectionMode.GetValue(), Selectables);
+		SetSelectable(CurrentSelectionMode.GetValue(), InOutSelectables);
 	}
 }
 
@@ -101,24 +101,24 @@ bool UDynamicMeshSelectionVisualizerV2::IsHoverDirty() const
 	return IsPresented() && EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);
 }
 
-void UDynamicMeshSelectionVisualizerV2::SetLocalToWorld(const FTransform& LocalToWorld)
+void UDynamicMeshSelectionVisualizerV2::SetLocalToWorld(const FTransform& InLocalToWorld)
 {
 	if (ViewExtension.IsValid())
 	{
-		ViewExtension->SetLocalToWorld(LocalToWorld);
+		ViewExtension->SetLocalToWorld(InLocalToWorld);
 	}
 }
 
 void UDynamicMeshSelectionVisualizerV2::SetSelection(
-	const FGeometrySelection& Selection, FDynamicMeshSelectables& Selectables)
+	const FGeometrySelection& InSelection, FDynamicMeshSelectables& InOutSelectables)
 {
-	const FDynamicMeshSelectables::FSelectionMode SelectionMode(Selection);
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(InSelection);
 	CurrentSelectionMode = SelectionMode;
 
 	const bool bSelectableChanged = EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Selectable);
 	if (bSelectableChanged)
 	{
-		SetSelectable(SelectionMode, Selectables);
+		SetSelectable(SelectionMode, InOutSelectables);
 	}
 
 	const bool bSelectionChanged = bSelectableChanged || EnumHasAnyFlags(DirtyFlags,
@@ -129,10 +129,10 @@ void UDynamicMeshSelectionVisualizerV2::SetSelection(
 		FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
 		if (FDynamicMeshSelectables::IsModeSupported(SelectionMode))
 		{
-			SelectionMask = Selectables.MakeMask(Selection);
-			if (Selection.SoftSelectedVertices.IsEmpty() == false)
+			SelectionMask = InOutSelectables.MakeMask(InSelection);
+			if (InSelection.SoftSelectedVertices.IsEmpty() == false)
 			{
-				SoftWeights = Selectables.MakeSoftWeights(Selection);
+				SoftWeights = InOutSelectables.MakeSoftWeights(InSelection);
 			}
 		}
 
@@ -143,26 +143,26 @@ void UDynamicMeshSelectionVisualizerV2::SetSelection(
 }
 
 void UDynamicMeshSelectionVisualizerV2::SetHover(
-	const FGeometrySelection& HoverPreview, const FGeometrySelection& CurrentSelection,
-	FDynamicMeshSelectables& Selectables)
+	const FGeometrySelection& InHoverPreview, const FGeometrySelection& InCurrentSelection,
+	FDynamicMeshSelectables& InOutSelectables)
 {
 	if (ViewExtension.IsValid())
 	{
-		const FDynamicMeshSelectables::FSelectionMode SelectionMode(CurrentSelection);
+		const FDynamicMeshSelectables::FSelectionMode SelectionMode(InCurrentSelection);
 		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
 		if (FDynamicMeshSelectables::IsModeSupported(SelectionMode))
 		{
-			const bool bHoverMatchesMode = HoverPreview.IsEmpty() == false
-				&& FDynamicMeshSelectables::FSelectionMode(HoverPreview) == SelectionMode;
+			const bool bHoverMatchesMode = InHoverPreview.IsEmpty() == false
+				&& FDynamicMeshSelectables::FSelectionMode(InHoverPreview) == SelectionMode;
 			if (bHoverMatchesMode)
 			{
-				HoverMask = Selectables.MakeMask(HoverPreview);
+				HoverMask = InOutSelectables.MakeMask(InHoverPreview);
 			}
 			else
 			{
 				FGeometrySelection EmptyHover;
 				EmptyHover.InitializeTypes(SelectionMode.ElementType, SelectionMode.TopologyType);
-				HoverMask = Selectables.MakeMask(EmptyHover);
+				HoverMask = InOutSelectables.MakeMask(EmptyHover);
 			}
 		}
 
@@ -173,7 +173,7 @@ void UDynamicMeshSelectionVisualizerV2::SetHover(
 }
 
 void UDynamicMeshSelectionVisualizerV2::SetSelectable(
-	const FDynamicMeshSelectables::FSelectionMode& Mode, FDynamicMeshSelectables& Selectables)
+	const FDynamicMeshSelectables::FSelectionMode& InMode, FDynamicMeshSelectables& InOutSelectables)
 {
 	if (ViewExtension.IsValid() == false)
 	{
@@ -181,9 +181,9 @@ void UDynamicMeshSelectionVisualizerV2::SetSelectable(
 	}
 
 	FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
-	if (FDynamicMeshSelectables::IsModeSupported(Mode))
+	if (FDynamicMeshSelectables::IsModeSupported(InMode))
 	{
-		ModeRenderData = Selectables.GetOrBuildModeData(Mode).RenderData;
+		ModeRenderData = InOutSelectables.GetOrBuildModeData(InMode).RenderData;
 	}
 
 	ViewExtension->SetSelectable(MoveTemp(ModeRenderData));

@@ -12,17 +12,17 @@ Texture2D<float4> OverlayLayers_0;
 Texture2D<float4> OverlayLayers_1;
 #endif
 
-float4 CompositeOver(float4 TopPremultipliedColor, float4 BottomPremultipliedColor)
+float4 CompositeOver(float4 InTopPremultipliedColor, float4 InBottomPremultipliedColor)
 {
-	return TopPremultipliedColor + BottomPremultipliedColor * (1.0f - TopPremultipliedColor.a);
+	return InTopPremultipliedColor + InBottomPremultipliedColor * (1.0f - InTopPremultipliedColor.a);
 }
 
-void SelectableOverlayComposePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+void SelectableOverlayComposePS(float4 InSvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
 	const float2 ViewRectMin = float2(View.ViewRectMinAndSize.xy);
 	const float2 ViewSize = float2(View.ViewRectMinAndSize.zw);
 
-	const float2 ViewPixelPosition = SvPosition.xy - ViewRectMin;
+	const float2 ViewPixelPosition = InSvPosition.xy - ViewRectMin;
 	if (any(ViewPixelPosition < 0.0f) || any(ViewPixelPosition >= ViewSize))
 	{
 		discard;

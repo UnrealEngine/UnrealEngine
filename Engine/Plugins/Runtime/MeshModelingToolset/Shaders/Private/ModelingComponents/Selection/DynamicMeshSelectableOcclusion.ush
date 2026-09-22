@@ -13,50 +13,50 @@ float Occlusion_RelativeCoplanarTolerance;
 float Occlusion_ProjectedTriangleTolerancePixels;
 Buffer<float> Occlusion_TrianglePositions;
 
-float3 LoadTrianglePosition(uint TriangleCorner)
+float3 LoadTrianglePosition(uint InTriangleCorner)
 {
-	const uint Offset = TriangleCorner * 3u;
+	const uint Offset = InTriangleCorner * 3u;
 	return float3(Occlusion_TrianglePositions[Offset], Occlusion_TrianglePositions[Offset + 1u], Occlusion_TrianglePositions[Offset + 2u]);
 }
 
-bool TryProjectToViewPixelPosition(float3 Position, out float2 OutPixelPosition)
+bool TryProjectToViewPixelPosition(float3 InPosition, out float2 OutPixelPosition)
 {
-	const float4 Clip = mul(float4(Position, 1.0f), Occlusion_LocalToClip);
+	const float4 Clip = mul(float4(InPosition, 1.0f), Occlusion_LocalToClip);
 	const bool bInFront = Clip.w > 1e-6f;
 	OutPixelPosition = bInFront ? ClipToViewPixelPosition(Clip, Occlusion_ViewSize) : float2(0.0f, 0.0f);
 	return bInFront;
 }
 
-float DistanceToSegment(float2 P, float2 Start, float2 End)
+float DistanceToSegment(float2 InPoint, float2 InStart, float2 InEnd)
 {
-	const float2 Segment = End - Start;
+	const float2 Segment = InEnd - InStart;
 	const float LengthSquared = dot(Segment, Segment);
-	const float Parameter = LengthSquared > 0.0f ? saturate(dot(P - Start, Segment) / LengthSquared) : 0.0f;
-	return length(P - (Start + Parameter * Segment));
+	const float Parameter = LengthSquared > 0.0f ? saturate(dot(InPoint - InStart, Segment) / LengthSquared) : 0.0f;
+	return length(InPoint - (InStart + Parameter * Segment));
 }
 
-float EdgeSide(float2 P, float2 Start, float2 End)
+float EdgeSide(float2 InPoint, float2 InStart, float2 InEnd)
 {
-	return (End.x - Start.x) * (P.y - Start.y) - (End.y - Start.y) * (P.x - Start.x);
+	return (InEnd.x - InStart.x) * (InPoint.y - InStart.y) - (InEnd.y - InStart.y) * (InPoint.x - InStart.x);
 }
 
-bool IsInsideProjectedTriangle(float2 P, float2 A, float2 B, float2 C, float TolerancePixels)
+bool IsInsideProjectedTriangle(float2 InPoint, float2 InA, float2 InB, float2 InC, float InTolerancePixels)
 {
-	const float SideAB = EdgeSide(P, A, B);
-	const float SideBC = EdgeSide(P, B, C);
-	const float SideCA = EdgeSide(P, C, A);
+	const float SideAB = EdgeSide(InPoint, InA, InB);
+	const float SideBC = EdgeSide(InPoint, InB, InC);
+	const float SideCA = EdgeSide(InPoint, InC, InA);
 	if ((SideAB >= 0.0f && SideBC >= 0.0f && SideCA >= 0.0f) || (SideAB <= 0.0f && SideBC <= 0.0f && SideCA <= 0.0f))
 	{
 		return true;
 	}
 
-	const float Distance = min(min(DistanceToSegment(P, A, B), DistanceToSegment(P, B, C)), DistanceToSegment(P, C, A));
-	return Distance <= TolerancePixels;
+	const float Distance = min(min(DistanceToSegment(InPoint, InA, InB), DistanceToSegment(InPoint, InB, InC)), DistanceToSegment(InPoint, InC, InA));
+	return Distance <= InTolerancePixels;
 }
 
-bool IsOccludedByTriangle(uint TriangleIndex, float3 Position, float2 PixelPosition)
+bool IsOccludedByTriangle(uint InTriangleIndex, float3 InPosition, float2 InPixelPosition)
 {
-	const uint TriangleCorner = TriangleIndex * 3u;
+	const uint TriangleCorner = InTriangleIndex * 3u;
 	const float3 A = LoadTrianglePosition(TriangleCorner);
 	const float3 B = LoadTrianglePosition(TriangleCorner + 1u);
 	const float3 C = LoadTrianglePosition(TriangleCorner + 2u);
@@ -71,13 +71,13 @@ bool IsOccludedByTriangle(uint TriangleIndex, float3 Position, float2 PixelPosit
 
 	const float3 UnitNormal = Normal / NormalLength;
 	const float MaxEdgeLength = max(max(length(EdgeAB), length(EdgeAC)), length(C - B));
-	const float SignedPlaneDistance = dot(UnitNormal, Position - A);
+	const float SignedPlaneDistance = dot(UnitNormal, InPosition - A);
 	if (abs(SignedPlaneDistance) <= Occlusion_RelativeCoplanarTolerance * MaxEdgeLength)
 	{
 		return false;
 	}
 
-	const float3 ToView = Occlusion_bPerspective != 0u ? Occlusion_LocalViewOrigin - Position : -Occlusion_LocalViewDirection;
+	const float3 ToView = Occlusion_bPerspective != 0u ? Occlusion_LocalViewOrigin - InPosition : -Occlusion_LocalViewDirection;
 	const float NormalDotToView = dot(UnitNormal, ToView);
 	if (NormalDotToView == 0.0f)
 	{
@@ -101,5 +101,5 @@ bool IsOccludedByTriangle(uint TriangleIndex, float3 Position, float2 PixelPosit
 		return true;
 	}
 
-	return IsInsideProjectedTriangle(PixelPosition, PixelA, PixelB, PixelC, Occlusion_ProjectedTriangleTolerancePixels);
+	return IsInsideProjectedTriangle(InPixelPosition, PixelA, PixelB, PixelC, Occlusion_ProjectedTriangleTolerancePixels);
 }

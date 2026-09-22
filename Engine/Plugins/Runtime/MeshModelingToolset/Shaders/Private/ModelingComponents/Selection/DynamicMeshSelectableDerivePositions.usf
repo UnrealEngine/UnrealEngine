@@ -10,9 +10,9 @@ RWBuffer<float> OutRenderablePositions;
 uint NumRenderableVertices;
 
 [numthreads(THREAD_GROUP_SIZE, 1, 1)]
-void DeriveRenderablePositionsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void DeriveRenderablePositionsCS(uint3 InDispatchThreadId : SV_DispatchThreadID)
 {
-	const uint RenderableVertexIndex = DispatchThreadId.x;
+	const uint RenderableVertexIndex = InDispatchThreadId.x;
 	if (RenderableVertexIndex >= NumRenderableVertices)
 	{
 		return;

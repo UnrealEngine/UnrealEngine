@@ -37,30 +37,31 @@ enum class EDynamicMeshSelectableLineSelectionRule : uint8
 float GetDynamicMeshSelectableMaxPointSizePixels();
 
 void AddDynamicMeshSelectablePointOverlayPass(
-	FRDGBuilder& GraphBuilder,
-	const FSceneView& View,
-	const FDynamicMeshSelectableOverlayInputs& Inputs,
-	FRDGTextureRef OverlayLayer,
-	FRDGBufferRef VertexPositionPerPoint,
-	FRDGBufferRef SelectableVertexPerPoint);
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
+	FRDGTextureRef InOutOverlayLayer,
+	FRDGBufferRef InVertexPositionPerPoint);
 
 void AddDynamicMeshSelectableLineOverlayPass(
-	FRDGBuilder& GraphBuilder,
-	const FSceneView& View,
-	const FDynamicMeshSelectableOverlayInputs& Inputs,
-	FRDGTextureRef OverlayLayer,
-	FRDGBufferRef VertexPositionPairPerLine,
-	FRDGBufferRef VertexIDPairPerLine,
-	FRDGBufferRef SelectablesPerLine,
-	uint32 NumSelectablesPerLine,
-	EDynamicMeshSelectableLineSelectionRule SelectionRule);
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
+	FRDGTextureRef InOutOverlayLayer,
+	FRDGBufferRef InVertexPositionPairPerLine,
+	FRDGBufferRef InVertexIDPairPerLine,
+	bool bInSelectableIndexIsLineIndex,
+	FRDGBufferRef InSelectablesPerLine,
+	uint32 InNumSelectablesPerLine,
+	EDynamicMeshSelectableLineSelectionRule InSelectionRule);
 
 void AddDynamicMeshSelectableTriangleOverlayPass(
-	FRDGBuilder& GraphBuilder,
-	const FSceneView& View,
-	const FDynamicMeshSelectableOverlayInputs& Inputs,
-	FRDGTextureRef OverlayLayer,
-	FRDGBufferRef VertexPositionsPerTriangleCorner,
-	FRDGBufferRef SelectableFacePerTriangle);
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
+	FRDGTextureRef InOutOverlayLayer,
+	FRDGBufferRef InVertexPositionsPerTriangleCorner,
+	bool bInSelectableFaceIndexIsTriangleIndex,
+	FRDGBufferRef InSelectableFacePerTriangle);
 
 }
