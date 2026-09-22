@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHI.h"
+#include "RenderUtils.h"
 
 #if RHI_RAYTRACING
 
@@ -174,6 +175,7 @@ void RenderRayTracingBarycentricsRGS(FRDGBuilder& GraphBuilder, const FScene& Sc
 	auto ClosestHitShader = View.ShaderMap->GetShader<FRayTracingBarycentricsCHS>();
 
 	FRayTracingPipelineStateInitializer Initializer;
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(View.GetShaderPlatform());
 	if (ShaderBindingLayout)

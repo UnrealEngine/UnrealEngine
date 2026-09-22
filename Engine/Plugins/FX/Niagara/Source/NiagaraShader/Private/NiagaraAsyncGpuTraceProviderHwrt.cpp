@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraAsyncGpuTraceProviderHwrt.h"
+#include "RenderUtils.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 
 #include "SceneView.h"
@@ -256,6 +257,7 @@ static FRayTracingPipelineState* CreateNiagaraRayTracingPipelineState(
 {
 	FRayTracingPipelineStateInitializer Initializer;
 	Initializer.MaxPayloadSizeInBytes = sizeof(FVFXTracePayload);
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	FRHIRayTracingShader* RayGenShaderTable[] = { RayGenShader };
 	Initializer.SetRayGenShaderTable(RayGenShaderTable);

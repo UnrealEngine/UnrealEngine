@@ -4019,6 +4019,7 @@ void PreparePathTracingRTPSO()
 				Initializer.SetMissShaderTable(MissShaderTable);
 				Initializer.SetHitGroupTable(HitGroupTable);
 				Initializer.MaxPayloadSizeInBytes = RayGenShaderTable[0]->RayTracingPayloadSize;
+				Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 				const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(GMaxRHIShaderPlatform);
 				if (ShaderBindingLayout)

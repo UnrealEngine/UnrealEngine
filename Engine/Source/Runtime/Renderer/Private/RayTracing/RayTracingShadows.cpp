@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RayTracingShadows.h"
+#include "RenderUtils.h"
 #include "DeferredShadingRenderer.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "ScenePrivate.h"
@@ -563,6 +564,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 						FRayTracingPipelineStateInitializer Initializer;
 
 						Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+						Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 						
 						const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
 						if (ShaderBindingLayout)

@@ -5,6 +5,7 @@
 #if RHI_RAYTRACING
 
 #include "PipelineStateCache.h"
+#include "RenderUtils.h"
 #include "ShaderParameterStruct.h"
 #include "RayTracingDefinitions.h"
 
@@ -29,6 +30,7 @@ FBasicRayTracingPipeline GetBasicRayTracingPipeline(FRHICommandList& RHICmdList,
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	FRayTracingPipelineStateInitializer PipelineInitializer;
+	PipelineInitializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	auto OcclusionRGS = ShaderMap->GetShader<FBasicOcclusionMainRGS>();
 	auto IntersectionRGS = ShaderMap->GetShader<FBasicIntersectionMainRGS>();
