@@ -229,7 +229,10 @@ namespace
 	{
 		int32 Count = 0;
 #define SHOWFLAG_ALWAYS_ACCESSIBLE(Name, Group, ...) Count += ((Group) == SFG_Visualize ? 1 : 0);
+#define SHOWFLAG_FIXED_IN_SHIPPING(FixedInShipping, Name, Group, ...) Count += ((Group) == SFG_Visualize ? 1 : 0);
 #include "ShowFlagsValues.inl"
+#undef SHOWFLAG_FIXED_IN_SHIPPING
+#undef SHOWFLAG_ALWAYS_ACCESSIBLE
 		return Count;
 	}();
 
@@ -1214,7 +1217,7 @@ TArray<FColor> USceneCaptureToolset::CaptureModePixels(
 		return {};
 	}
 
-	if (!IsUsableWorld(World) || !World->Scene)
+	if (!World || !IsUsableWorld(World) || !World->Scene)
 	{
 		RaiseCaptureError(TEXT("Capture: the given world is not a live renderable Editor, PIE, or Game world. Use a world from ListWorlds."));
 		return {};
@@ -1556,7 +1559,7 @@ FSceneCaptureResult USceneCaptureToolset::CaptureGameViewport(UWorld* World)
 	FSceneCaptureResult Result;
 
 	const int64 RequestFrame = static_cast<int64>(GFrameCounter);
-	const double WorldTime = IsUsableWorld(World) ? World->GetTimeSeconds() : 0.0;
+	const double WorldTime = World && IsUsableWorld(World) ? World->GetTimeSeconds() : 0.0;
 	FIntPoint Size;
 	TArray<FString> Warnings;
 	const TArray<FColor> Pixels = CaptureGameViewportPixels(World, Size, Warnings);
