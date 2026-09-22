@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NessBindInstancedStruct.h"
 #include "NessUObjectRuntime.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "Templates/Casts.h"
@@ -76,31 +77,100 @@ bool FInstancedStructBinding::Diff(const FInstancedStruct& A, const FInstancedSt
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FInstancedStructContainerBinding::FInstancedStructContainerBinding(TPropertySpecifier<1>& Spec)
-	: IItemRangeBinding(FRuntimeIds::IndexTypename(ToAnsiView(RangeBindName)))
-	, MemberIds{ GUE.Members.Items }
+FInstancedStructContainerItemBinding::FInstancedStructContainerItemBinding(TPropertySpecifier<1>& Spec)
+	: MemberIds{ GUE.Names.NameMember("ScriptMemory") }
 {
-	Spec.Members[0] = DefaultRangeOf(FMemberSpec(GUE.Structs.InstancedStruct));
+	Spec.Members[0] = SpecDynamicStruct;
+}
+
+void FInstancedStructContainerItemBinding::Save(FMemberBuilder& Dst, const FInstancedStructContainerItem& Src, const FInstancedStructContainerItem* Default, const FSaveContext& Ctx) const
+{
+	if (!Src.ScriptStruct)
+	{
+		return;
+	}
+
+	const FBindId BindId = GUE.DynamicIds.GetStruct(Src.ScriptStruct);
+	Dst.AddStruct(MemberIds[0], BindId, SaveStructDelta(Src.Memory, FBaseline(nullptr), BindId, Ctx));
+}
+
+void FInstancedStructContainerItemBinding::Load(FInstancedStructContainerItem& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	if (!Dst.ScriptStruct)
+	{
+		return;
+	}
+
+	// The container binding laid this item out from the type range before loading payloads
+	check(Dst.Memory);
+	LoadSoleStruct(Dst.Memory, Src);
+}
+
+bool FInstancedStructContainerItemBinding::Diff(const FInstancedStructContainerItem& A, const FInstancedStructContainerItem& B, const FBindContext& Ctx)
+{
+	if (A.ScriptStruct != B.ScriptStruct)
+	{
+		return true;
+	}
+	else if (!A.ScriptStruct)
+	{
+		return false;
+	}
+
+	return DiffStructs(A.Memory, B.Memory, GUE.DynamicIds.GetStruct(A.ScriptStruct), Ctx);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FInstancedStructContainerBinding::FInstancedStructContainerBinding(TPropertySpecifier<2>& Spec)
+	: IItemRangeBinding(FRuntimeIds::IndexTypename(ToAnsiView(RangeBindName)))
+	, MemberIds{ GUE.Members.Type, GUE.Members.Items }
+	, TypeSerializer(Spec, FDualStructId(GUE.Structs.InstancedStructTypeHandle))
+{
+	Spec.Members[0] = TypeSerializer.SpecMember();
+	Spec.Members[1] = DefaultRangeOf(FMemberSpec(GUE.Structs.InstancedStructContainerItem));
 }
 
 void FInstancedStructContainerBinding::Save(FMemberBuilder& Dst, const FInstancedStructContainer& Src, const FInstancedStructContainer* Default, const FSaveContext& Ctx) const
 {
-	const FRangeBinding RangeBinding(*this, RangeSizeOf(SizeType{}));
-	const FMemberBindType InnermostType(DefaultStructBindType);
-	FRangeMemberBinding RangeMember = { &InnermostType, &RangeBinding, 1, FInnerId(FDeclId(GUE.Structs.InstancedStruct)), 0 };
-	Dst.AddRange(MemberIds[0], { CreateRangeSchema(Ctx.Scratch, RangeMember), SaveRange(&Src, RangeMember, Ctx) });
+	FItemTypes Types;
+	Types.Reserve(Src.Num());
+	for (int32 Index = 0; Index < Src.Num(); ++Index)
+	{
+		Types.Emplace(Src[Index].GetScriptStruct());
+	}
+
+	Dst.Add(MemberIds[0], TypeSerializer.SaveMember(Types, Ctx));
+
+	const FRangeBinding ItemRangeBinding(*this, RangeSizeOf(SizeType{}));
+	const FMemberBindType ItemInnermost(DefaultStructBindType);
+	FRangeMemberBinding ItemMember = { &ItemInnermost, &ItemRangeBinding, 1, FInnerId(GUE.Structs.InstancedStructContainerItem), 0 };
+	Dst.AddRange(MemberIds[1], { CreateRangeSchema(Ctx.Scratch, ItemMember), SaveRange(&Src, ItemMember, Ctx) });
 }
 
 void FInstancedStructContainerBinding::Load(FInstancedStructContainer& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
-	const FRangeBinding RangeBinding(*this, RangeSizeOf(SizeType{}));
 	FMemberLoader Loader(Src);
-	LoadRange(&Dst, Loader.GrabRange(), MakeArrayView(&RangeBinding, 1));
+
+	FItemTypes Types;
+	TypeSerializer.LoadMember(Types, Loader);
+
+	// Default-construct every item in one pass so payloads can load in place.
+	TArray<FConstStructView> Items;
+	Items.Reserve(Types.Num());
+	for (const TObjectPtr<const UScriptStruct>& ItemType : Types)
+	{
+		Items.Emplace(ItemType.Get(), nullptr);
+	}
+	Dst = Items; // Allocates and default-constructs all items
+
+	const FRangeBinding ItemRangeBinding(*this, RangeSizeOf(SizeType{}));
+	LoadRange(&Dst, Loader.GrabRange(), MakeArrayView(&ItemRangeBinding, 1));
 }
 
 bool FInstancedStructContainerBinding::Diff(const FInstancedStructContainer& A, const FInstancedStructContainer& B, const FBindContext& Ctx) const
 {
-	return DiffRanges(&A, &B, *static_cast<const IItemRangeBinding*>(this), FBindId(GUE.Structs.InstancedStruct), Ctx);
+	return DiffRanges(&A, &B, *static_cast<const IItemRangeBinding*>(this), FBindId(GUE.Structs.InstancedStructContainerItem), Ctx);
 }
 
 void FInstancedStructContainerBinding::ReadItems(FSaveRangeContext& Ctx) const
@@ -109,25 +179,25 @@ void FInstancedStructContainerBinding::ReadItems(FSaveRangeContext& Ctx) const
 	const int32 CurrentIndex = static_cast<int32>(Ctx.Request.NumRead);
 
 	constexpr uint64 ScratchSize = sizeof(FSaveRangeContext::Scratch);
-	constexpr uint64 MaxSliceSize = ScratchSize / sizeof(FInstancedStruct);
+	constexpr uint64 MaxSliceSize = ScratchSize / sizeof(FInstancedStructContainerItem);
 	static_assert(MaxSliceSize > 0);
-	static_assert(alignof(FInstancedStruct) <= alignof(decltype(FSaveRangeContext::Scratch)));
+	static_assert(alignof(FInstancedStructContainerItem) <= alignof(decltype(FSaveRangeContext::Scratch)));
 
-	FInstancedStruct* ScratchViews = reinterpret_cast<FInstancedStruct*>(Ctx.Scratch);
+	FInstancedStructContainerItem* ScratchItems = reinterpret_cast<FInstancedStructContainerItem*>(Ctx.Scratch);
 
 	if (Ctx.Request.IsFirstCall())
 	{
 		Ctx.Items.NumTotal = Container.Num();
-		Ctx.Items.Stride = sizeof(FInstancedStruct);
+		Ctx.Items.Stride = sizeof(FInstancedStructContainerItem);
 	}
 
 	const uint64 SliceSize = FMath::Min(MaxSliceSize, Ctx.Items.NumTotal - Ctx.Request.NumRead);
 	for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
 	{
-		// Todo: Leak
-		new (ScratchViews + ItemIndex) FInstancedStruct(Container[static_cast<int32>(CurrentIndex + ItemIndex)]);
+		const FConstStructView Item = Container[static_cast<int32>(CurrentIndex + ItemIndex)];
+		ScratchItems[ItemIndex] = { Item.GetScriptStruct(), const_cast<uint8*>(Item.GetMemory()) };
 	}
-	Ctx.Items.Slice = { ScratchViews, SliceSize };
+	Ctx.Items.Slice = { ScratchItems, SliceSize };
 }
 
 void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
@@ -135,52 +205,32 @@ void FInstancedStructContainerBinding::MakeItems(FLoadRangeContext& Ctx) const
 	FInstancedStructContainer& Container = Ctx.Request.GetRange<FInstancedStructContainer>();
 
 	constexpr uint64 ScratchSize = sizeof(FLoadRangeContext::Scratch);
-	constexpr uint64 MaxSliceSize = ScratchSize / sizeof(FInstancedStruct);
+	constexpr uint64 MaxSliceSize = ScratchSize / sizeof(FInstancedStructContainerItem);
 	static_assert(MaxSliceSize > 0);
-	static_assert(alignof(FInstancedStruct) <= alignof(decltype(FLoadRangeContext::Scratch)));
+	static_assert(alignof(FInstancedStructContainerItem) <= alignof(decltype(FLoadRangeContext::Scratch)));
 
-	FInstancedStruct* ScratchItems = reinterpret_cast<FInstancedStruct*>(Ctx.Scratch);
+	FInstancedStructContainerItem* ScratchItems = reinterpret_cast<FInstancedStructContainerItem*>(Ctx.Scratch);
 
-	const uint64 SliceSize = FMath::Min(MaxSliceSize, Ctx.Request.NumTotal());
+	const int32 CurrentIndex = static_cast<int32>(Ctx.Request.GetIndex());
+	check(Ctx.Request.NumTotal() == static_cast<uint64>(Container.Num()));
+
+	// Load() laid the container out from the type range, so items point at memory ready to receive values
+	const uint64 NumRemaining = static_cast<uint64>(Container.Num()) - static_cast<uint64>(CurrentIndex);
+	const uint64 SliceSize = FMath::Min3(MaxSliceSize, Ctx.Request.NumMore(), NumRemaining);
+
+	for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
+	{
+		const ::FStructView Item = Container[static_cast<int32>(CurrentIndex + ItemIndex)];
+		ScratchItems[ItemIndex] = { Item.GetScriptStruct(), Item.GetMemory() };
+	}
 
 	if (Ctx.Request.IsFirstCall())
 	{
-		Container.Empty();
-
-		if (Ctx.Request.NumTotal() == 0)
-		{
-			return;
-		}
-
-		for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
-		{
-			new (ScratchItems + ItemIndex) FInstancedStruct();
-		}
-
 		Ctx.Items.Set(ScratchItems, SliceSize);
-		Ctx.Items.RequestFinalCall();
 	}
 	else
 	{
-		TArrayView<FInstancedStruct> LoadedItems = Ctx.Items.Get<FInstancedStruct>();
-		Container.Append(MakeConstArrayView(LoadedItems));
-
-		if (Ctx.Request.IsFinalCall())
-		{
-			for (uint64 ItemIndex = 0; ItemIndex < SliceSize; ++ItemIndex)
-			{
-				ScratchItems[ItemIndex].~FInstancedStruct(); //-V530 explicit destructor call, not a discarded temporary
-			}
-		}
-		else
-		{
-			check(LoadedItems.Num());
-			for (FInstancedStruct& Item : LoadedItems)
-			{
-				Item.Reset();
-			}
-			Ctx.Items.UpdateNum(FMath::Min(MaxSliceSize, Ctx.Request.NumMore()));
-		}
+		Ctx.Items.UpdateNum(SliceSize);
 	}
 }
 

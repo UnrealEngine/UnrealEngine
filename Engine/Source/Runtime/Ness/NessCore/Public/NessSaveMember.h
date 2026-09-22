@@ -118,10 +118,11 @@ union FMemberBindTypeInitializer
 
 // TMemberSerializer helper
 template<typename T, typename RangeBinding>
-struct TRangeSerializer
+class TRangeSerializer
 {
 	static_assert(IntFitsIn<uint16>(CountRangeBindings<RangeBinding>()), "Range nesting depth exceeds the uint16 NumRanges field in TRangeSerializer");
 
+public:
 	static constexpr EMemberKind	Kind = EMemberKind::Range;
 	static constexpr bool			bLeafRange = std::is_base_of_v<ILeafRangeBinding, RangeBinding>;
 	static constexpr uint16			NumRanges = static_cast<uint16>(CountRangeBindings<RangeBinding>());
@@ -133,20 +134,12 @@ struct TRangeSerializer
 	FMemberBindTypeInitializer		BindTypes[NumTypes];
 	FMemberType						Types[NumTypes];
 
+	using InnermostType = typename TInnermostType<RangeBinding, NumRanges>::Type;
+
 	template<class Ids>
 	TRangeSerializer(TCustomInit<Ids>& Init, TConstArrayView<FMemberId> Names)
-	: Bindings(GetRangeBindings<RangeBinding, Ids, NumRanges>().GetData())
+	: TRangeSerializer(Init)
 	{
-		for (uint16 Idx = 0; Idx < NumRanges; ++Idx)
-		{
-			ESizeType MaxSize = Bindings[Idx].GetSizeType();
-			Types[Idx] = FMemberType(MaxSize);
-			BindTypes[Idx].Value = FMemberBindType(MaxSize);
-		}
-
-		using InnermostType = typename TInnermostType<RangeBinding, NumRanges>::Type;
-		Types[NumRanges] = ReflectInnermostType<InnermostType>();
-		
 		FMemberSpec Spec;
 		BindTypes[NumRanges].Value = BindInnermostType<InnermostType, Ids>(/* out */ InnermostId, /* out */ Spec);
 		InnermostSpecId = InnermostId;
@@ -158,6 +151,32 @@ struct TRangeSerializer
 			Init.RegisterInnerStruct(Both, Names);
 		}
 	}
+
+	template<class Ids>
+	TRangeSerializer(TCustomInit<Ids>& Init, FDualStructId InnermostStruct)
+	: TRangeSerializer(Init)
+	{
+		BindTypes[NumRanges].Value = DefaultStructBindType;
+		InnermostId = FInnerId(InnermostStruct);
+		InnermostSpecId = FInnerId(InnermostStruct);
+	}
+
+private:
+	template<class Ids>
+	explicit TRangeSerializer(TInit<Ids>)
+		: Bindings(GetRangeBindings<RangeBinding, Ids, NumRanges>().GetData())
+	{
+		for (uint16 Idx = 0; Idx < NumRanges; ++Idx)
+		{
+			ESizeType MaxSize = Bindings[Idx].GetSizeType();
+			Types[Idx] = FMemberType(MaxSize);
+			BindTypes[Idx].Value = FMemberBindType(MaxSize);
+		}
+
+		Types[NumRanges] = ReflectInnermostType<InnermostType>();
+	}
+
+public:
 
 	FMemberSpec SpecMember() const
 	{

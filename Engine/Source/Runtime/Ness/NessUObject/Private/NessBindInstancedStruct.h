@@ -1,0 +1,72 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "NessUObjectRuntime.h"
+
+class UScriptStruct;
+struct FInstancedStruct;
+struct FInstancedStructContainer;
+
+namespace UE::Ness
+{
+
+struct FInstancedStructBinding : ICustomBinding
+{
+	using Type = FInstancedStruct;
+	const FMemberId MemberIds[2];
+
+	FInstancedStructBinding(TPropertySpecifier<2>& Spec);
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
+};
+
+struct FInstancedStructContainerBinding : ICustomBinding, IItemRangeBinding
+{
+	using Type = FInstancedStructContainer;
+	// Item types are saved as a range of InstancedStructTypeHandle
+	using FItemTypes = TArray<TObjectPtr<const UScriptStruct>>;
+
+	const FMemberId						MemberIds[2];
+	const TMemberSerializer<FItemTypes>	TypeSerializer;
+
+	using SizeType = int32;
+	inline static constexpr std::string_view RangeBindName = "InstancedStructContainer";
+
+	FInstancedStructContainerBinding(TPropertySpecifier<2>& Spec);
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	bool			Diff(const Type& A, const Type& B, const FBindContext& Ctx) const;
+
+	virtual void	ReadItems(FSaveRangeContext& Ctx) const override;
+	virtual void	MakeItems(FLoadRangeContext& Ctx) const override;
+};
+
+struct FInstancedStructContainerItem
+{
+	const UScriptStruct*	ScriptStruct;
+	uint8*					Memory;
+};
+
+struct FInstancedStructContainerItemBinding : ICustomBinding
+{
+	struct FCustomTypename { inline static constexpr std::string_view DeclName = "InstancedStructContainerItem"; };
+	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
+
+	using Type = FInstancedStructContainerItem;
+	const FMemberId MemberIds[1];
+
+	FInstancedStructContainerItemBinding(TPropertySpecifier<1>& Spec);
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool		Diff(const Type& A, const Type& B, const FBindContext& Ctx);
+};
+
+template<> struct TCustomBind<FInstancedStruct> { using Type = FInstancedStructBinding; };
+template<> struct TCustomBind<FInstancedStructContainer> { using Type = FInstancedStructContainerBinding; };
+
+} // namespace UE::Ness

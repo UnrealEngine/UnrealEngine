@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NessBindInstancedStruct.h"
 #include "NessFTextBindings.h"
 #include "NessRoundtripTest.h"
 #include "NessUObjectBindingsInternal.h"
@@ -400,6 +401,7 @@ struct FNessBindingScope
 	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate{GUE.Structs.Delegate};
 	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct{GUE.Structs.InstancedStruct};
 	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer{GUE.Structs.InstancedStructContainer};
+	TScopedStructBinding<FInstancedStructContainerItem, FDefaultRuntime, FInstancedStructContainerItemBinding> InstancedStructContainerItem{GUE.Structs.InstancedStructContainerItem};
 	TScopedStructBinding<FPropertyBagContainerTypes, FDefaultRuntime> PropertyBagContainerTypes{GUE.Structs.PropertyBagContainerTypes};
 	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GUE.Structs.PropertyBagMeta};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate

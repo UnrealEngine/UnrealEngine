@@ -17,8 +17,6 @@
 #define UE_API NESSUOBJECT_API
 
 struct FFieldPath;
-struct FInstancedStruct;
-struct FInstancedStructContainer;
 struct FPropertyBagPropertyDesc;
 
 namespace UE::Ness
@@ -164,6 +162,7 @@ struct FCommonStructIds
 	FDualStructId				InstancedStructTypeHandle;
 	FDualStructId				InstancedStruct;
 	FDualStructId				InstancedStructContainer;
+	FDualStructId				InstancedStructContainerItem;
 	FDualStructId				InstancedPropertyBag;
 };
 
@@ -434,40 +433,6 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
-//////////////////////////////////////////////////////////////////////////
-
-struct FInstancedStructBinding : ICustomBinding
-{
-	using Type = FInstancedStruct;
-	const FMemberId MemberIds[2];
-
-	FInstancedStructBinding(TPropertySpecifier<2>& Spec);
-
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
-};
-
-//////////////////////////////////////////////////////////////////////////
-
-struct FInstancedStructContainerBinding : ICustomBinding, IItemRangeBinding
-{
-	using Type = FInstancedStructContainer;
-	const FMemberId			MemberIds[1];
-
-	using SizeType = int32;
-	inline static constexpr std::string_view RangeBindName = "InstancedStructContainer";
-
-	FInstancedStructContainerBinding(TPropertySpecifier<1>& Spec);
-
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	bool			Diff(const Type& A, const Type& B, const FBindContext& Ctx) const;
-
-	virtual void	ReadItems(FSaveRangeContext& Ctx) const override;
-	virtual void	MakeItems(FLoadRangeContext& Ctx) const override;
-};
-
 } // namespace UE::Ness
 
 namespace UE::Ness
@@ -491,8 +456,6 @@ template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<TObjectPtr<UObje
 template<> struct TCustomBind<FFieldPath> { using Type = FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = FMulticastInlineDelegateBinding; };
-template<> struct TCustomBind<FInstancedStruct> { using Type = FInstancedStructBinding; };
-template<> struct TCustomBind<FInstancedStructContainer> { using Type = FInstancedStructContainerBinding; };
 
 // Temporary way to tie certain Core types to /Script/CoreUObject scope
 template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FName>>()					{ return GUE.Scopes.CoreUObject; }
