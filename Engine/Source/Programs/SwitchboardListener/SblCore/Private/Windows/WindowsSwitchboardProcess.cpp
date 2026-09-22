@@ -158,7 +158,7 @@ FWindowsSwitchboardProcess::FCreateProcResult FWindowsSwitchboardProcess::Create
 
 	if (!CreateProcess(
 			NULL,
-			CommandLine.GetCharArray().GetData(),
+			const_cast<TCHAR*>(*CommandLine),
 			nullptr,
 			nullptr,
 			bInheritHandles,

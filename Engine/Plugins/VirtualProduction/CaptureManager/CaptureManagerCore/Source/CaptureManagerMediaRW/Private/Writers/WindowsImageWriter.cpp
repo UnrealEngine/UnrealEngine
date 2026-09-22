@@ -363,7 +363,7 @@ TOptional<FText> FWindowsImageWriter::Append(UE::CaptureManager::FMediaTextureSa
 	{
 		FString PropertyName = TEXT("BitmapTransform");
 		PROPBAG2 Options = { 0 };
-		Options.pstrName = PropertyName.GetCharArray().GetData();
+		Options.pstrName = const_cast<TCHAR*>(*PropertyName);
 		VARIANT Variant;
 		VariantInit(&Variant);
 		Variant.vt = VT_UI1;

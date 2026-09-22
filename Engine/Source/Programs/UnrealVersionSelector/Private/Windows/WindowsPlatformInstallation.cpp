@@ -232,7 +232,7 @@ bool FWindowsPlatformInstallation::LaunchEditor(const FString &RootDirName, cons
 	StartupInfo.cb = sizeof(StartupInfo);
 
 	PROCESS_INFORMATION ProcessInfo;
-	if(!CreateProcess(NULL, CommandLine.GetCharArray().GetData(), NULL, NULL, FALSE, 0, NULL, NULL, &StartupInfo, &ProcessInfo))
+	if(!CreateProcess(NULL, const_cast<TCHAR*>(*CommandLine), NULL, NULL, FALSE, 0, NULL, NULL, &StartupInfo, &ProcessInfo))
 	{
 		return false;
 	}

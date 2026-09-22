@@ -539,16 +539,16 @@ static void LaunchWebURL( const FString& URLParams, FString* Error )
 {
 	UE_LOGF(LogWindows, Log, "LaunchURL %ls", *URLParams);
 
-	FString BrowserOpenCommand;
-	BrowserOpenCommand.GetCharArray().SetNumUninitialized(MAX_PATH);
+	TArray<TCHAR> BrowserOpenCommandData;
+	BrowserOpenCommandData.SetNum(MAX_PATH);
 
 	// Look up the shell open command for the http protocol
 	bool bRetry = true;
 	for (;;)
 	{
 		// Query the command
-		DWORD Size = BrowserOpenCommand.GetCharArray().Num();
-		HRESULT hResult = AssocQueryString(ASSOCF_NOTRUNCATE | ASSOCF_IS_PROTOCOL, ASSOCSTR_COMMAND, TEXT("http"), TEXT("open"), BrowserOpenCommand.GetCharArray().GetData(), &Size);
+		DWORD Size = BrowserOpenCommandData.Num();
+		const HRESULT hResult = AssocQueryString(ASSOCF_NOTRUNCATE | ASSOCF_IS_PROTOCOL, ASSOCSTR_COMMAND, TEXT("http"), TEXT("open"), BrowserOpenCommandData.GetData(), &Size);
 
 		// Retry once if the buffer isn't big enough
 		if (hResult == E_POINTER || hResult == S_FALSE || hResult == HRESULT_FROM_WIN32(ERROR_MORE_DATA))
@@ -556,7 +556,7 @@ static void LaunchWebURL( const FString& URLParams, FString* Error )
 			if (bRetry && Size <= (DWORD)MIN_int32)
 			{
 				bRetry = false;
-				BrowserOpenCommand.GetCharArray().SetNum((int32)Size);
+				BrowserOpenCommandData.SetNum((int32)Size);
 				continue;
 			}
 		}
@@ -568,15 +568,17 @@ static void LaunchWebURL( const FString& URLParams, FString* Error )
 		}
 
 		// Resize the string to the right size
-		BrowserOpenCommand.GetCharArray().SetNum((int32)Size);
+		BrowserOpenCommandData.SetNum((int32)Size);
 		break;
 	}
 
 	// If we have successfully looked up the correct shell command, then we can create a new process using that command
 	// we do this instead of shell execute due to security concerns.  By starting the browser directly we avoid most issues.
-	if (!BrowserOpenCommand.IsEmpty())
+	if (!BrowserOpenCommandData.IsEmpty())
 	{
 		FString ExePath, ExeArgs;
+
+		FStringView BrowserOpenCommand(BrowserOpenCommandData.GetData(), BrowserOpenCommandData.Num());
 
 		// If everything has gone to plan, the shell command should be something like this:
 		// "C:\Program Files (x86)\Mozilla Firefox\firefox.exe" -osint -url "%1"
@@ -587,7 +589,7 @@ static void LaunchWebURL( const FString& URLParams, FString* Error )
 		const int32 FirstQuote = BrowserOpenCommand.Find(TEXT("\""));
 		if (FirstQuote != INDEX_NONE)
 		{
-			const int32 SecondQuote = BrowserOpenCommand.Find(TEXT("\""), ESearchCase::IgnoreCase, ESearchDir::FromStart, FirstQuote + 1);
+			const int32 SecondQuote = BrowserOpenCommand.Find(TEXT("\""), FirstQuote + 1, ESearchCase::IgnoreCase);
 			if (SecondQuote != INDEX_NONE)
 			{
 				ExePath = BrowserOpenCommand.Mid(FirstQuote + 1, (SecondQuote - 1) - FirstQuote);
@@ -870,7 +872,7 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 	};
 	PROCESS_INFORMATION ProcessInformation;
 
-	if (!CreateProcess(nullptr, CommandLine.GetCharArray().GetData(), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInformation))
+	if (!CreateProcess(nullptr, const_cast<TCHAR*>(*CommandLine), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInformation))
 	{
 		HandleError();
 		return {};
@@ -1352,7 +1354,7 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 	}
 
 	PROCESS_INFORMATION ProcInfo;
-	if (CreateProcess(NULL, CommandLine.GetCharArray().GetData(), NULL, NULL, TRUE, CreateFlags, NULL, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcInfo))
+	if (CreateProcess(NULL, const_cast<TCHAR*>(*CommandLine), NULL, NULL, TRUE, CreateFlags, NULL, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcInfo))
 	{
 		if (bShouldEndWithParentProcess && GhJob)
 		{
@@ -2049,7 +2051,7 @@ bool FWindowsPlatformProcess::ResolveNetworkPath( FString InUNCPath, FString& Ou
 			::NET_API_STATUS res;
 
 			// Call the NetShareGetInfo function, specifying level 2
-			if ( ( res = NetShareGetInfo( NULL, ShareName.GetCharArray().GetData(), 2, (LPBYTE*)&BufPtr ) ) == ERROR_SUCCESS )
+			if ( ( res = NetShareGetInfo( NULL, const_cast<TCHAR*>(*ShareName), 2, (LPBYTE*)&BufPtr ) ) == ERROR_SUCCESS )
 			{
 				// Construct the local path
 				OutPath = FString( BufPtr->shi2_path ) + InUNCPath.Mid( ComputerNameLen + 1 + ShareNameLen );
