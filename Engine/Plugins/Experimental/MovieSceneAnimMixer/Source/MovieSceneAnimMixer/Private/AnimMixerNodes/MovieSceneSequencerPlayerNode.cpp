@@ -55,7 +55,7 @@ void FMovieSceneSequencerPlayerNode::PreUpdate(UE::UAF::FUAFAnimGraphUpdateConte
 	// Set the sampling position outright rather than advancing by a delta, because the sequence owns
 	// the time. The delta record still carries the previous position, so notifies resolve normally.
 	DecompressAnimOp.SetSampleState(Desc.CurrentTime, Desc.DeltaTimeRecord);
-	DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), IsBlendingOut());
+	DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), Context.IsBlendingOut());
 	DecompressAnimOp.SetExtractNotifies(Desc.bFireNotifies);
 	DecompressAnimOp.SetSuppressForceRootLock(Desc.bSuppressForceRootLock);
 
