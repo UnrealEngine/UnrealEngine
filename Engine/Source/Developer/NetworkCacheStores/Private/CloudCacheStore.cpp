@@ -2642,6 +2642,7 @@ void FCloudCacheStore::SetAccessTokenAndUnlock(TDynamicUniqueLock<FRecursiveMute
 			Tasks::FTimedTaskEvent& Delay = RefreshAccessTokenDelay.Emplace(TEXT("CloudDDCRefreshAccessTokenDelay"),
 				FMonotonicTimeSpan::FromSeconds(RefreshDelay - RefreshGracePeriod));
 
+			FRequestBarrier Barrier(RefreshAccessTokenOwner);
 			RefreshAccessTokenOwner.LaunchTask(TEXT("CloudDDCRefreshAccessToken"), [this, TokenSerial]
 			{
 				if (!bRefreshAccessTokenShutdown.load(std::memory_order_relaxed) && Access.GetSerial() == TokenSerial)
