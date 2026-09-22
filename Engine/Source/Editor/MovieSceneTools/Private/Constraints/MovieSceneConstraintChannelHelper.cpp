@@ -107,6 +107,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 	ChildLocals.SetNum(NumFrames + 1);
 	ChildGlobals.SetNum(NumFrames + 1);
 	SpaceGlobals.SetNum(NumFrames + 1);
+	OldParentGlobals.SetNum(NumFrames + 1);
 
 	// avoid transacting when evaluating sequencer
 	TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
@@ -167,11 +168,16 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 		}
 		else
 		{
-			// store child transforms        	
+			// store child transforms
 			ChildLocal = Handle->GetLocalTransform();
 			Handle->PreEvaluate();
 			ChildGlobal = Handle->GetGlobalTransform();
 		}
+
+		// Per-frame OLD parent-to-world (pre-switch); bKeepCurrent early frames use the current-time parent to match the forced ChildGlobal.
+		OldParentGlobals[Index] = (InEvalParams.bKeepCurrent && Index < 2)
+			? CurrentLocal.Inverse() * CurrentGlobal
+			: Handle->GetLocalTransform().Inverse() * Handle->GetGlobalTransform();
 
 		const UTickableTransformConstraint* LastConstraint = GetLastActiveConstraint();
 
@@ -383,7 +389,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 			// Tangent compensation: capture the OLD parent-to-world (the child's parent space
 			// before baking) from the still-constrained state, before ChildLocal is recomposed
 			// below into the post-bake space.
-			OldParentGlobals[Index] = ChildGlobal * Handle->GetLocalTransform().Inverse();
+			OldParentGlobals[Index] = Handle->GetLocalTransform().Inverse() * ChildGlobal;
 
 			// store constraint/parent space global transform
 			if (const UTickableTransformConstraint* LastConstraint = GetLastActiveConstraint())
@@ -395,6 +401,11 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 				{
 					ChildLocal = *Relative;
 				}
+			}
+			else
+			{
+				// No other active constraint here: not reparented -> new parent = old so tangent compensation no-ops (avoids the identity-sentinel ambiguity).
+				SpaceGlobal = OldParentGlobals[Index];
 			}
 		}
 

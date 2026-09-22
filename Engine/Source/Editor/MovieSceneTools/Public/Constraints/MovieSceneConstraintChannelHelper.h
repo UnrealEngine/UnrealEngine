@@ -49,9 +49,8 @@ public:
 	TArray<FTransform> ChildLocals;
 	TArray<FTransform> ChildGlobals;
 	TArray<FTransform> SpaceGlobals;
-	// Per-frame OLD parent-to-world (child's parent space before baking), populated by
-	// ComputeLocalTransformsForBaking. Used by FConstraintBaker::Bake to route User/Break
-	// tangents through old -> world -> new parent space.
+	// Per-frame OLD parent-to-world (child's parent space before the switch), populated by
+	// ComputeLocalTransforms and ComputeLocalTransformsForBaking; used to route tangents old->world->new parent.
 	TArray<FTransform> OldParentGlobals;
 
 	UE_API FCompensationEvaluator(UTickableTransformConstraint* InConstraint);
