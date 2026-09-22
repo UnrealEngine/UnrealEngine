@@ -558,6 +558,14 @@ void FRHIRayTracingScene::SetReferencedResources(TConstArrayView<FRHIRayTracingG
 	{
 		ReferencedBuffers.Add(ReferencedBuffer);
 	}
+
+#if ENABLE_RHI_VALIDATION
+	bContainsOpacityMicromaps = InReferencedGeometries.ContainsByPredicate(
+		[](const FRHIRayTracingGeometry* ReferencedGeometry)
+		{
+			return ReferencedGeometry != nullptr && !ReferencedGeometry->GetInitializer().SegmentsOpacityMicromaps.IsEmpty();
+		});
+#endif
 }
 
 uint32 FRayTracingPipelineStateInitializer::GetMaxLocalBindingDataSize() const
