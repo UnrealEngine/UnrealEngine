@@ -365,7 +365,7 @@ FModelInstanceCoreML::ESetInputTensorShapesStatus FModelInstanceCoreML::SetInput
 	InputTensorShapes = InInputShapes;
 
 	// Setup output shapes only if all model symbolic output shapes are concretes, otherwise it will be set during inference.
-	for (NNE::FTensorDesc SymbolicTensorDesc : OutputTensorDescs)
+	for (NNE::FTensorDesc SymbolicTensorDesc : GetOutputTensorDescs())
 	{
 		if (SymbolicTensorDesc.GetShape().IsConcrete())
 		{
@@ -408,14 +408,14 @@ FModelInstanceCoreML::ERunSyncStatus FModelInstanceCoreML::RunSync(TConstArrayVi
 	
 	NSMutableDictionary<NSString*, MLFeatureValue*>* InputFeatureValueByNames = [NSMutableDictionary dictionaryWithCapacity:InInputBindings.Num()];
 	
-	for(int i = 0; i < InputTensorDescs.Num(); ++i)
+	for (int32 i = 0; i < InputTensorDescs.Num(); ++i)
 	{
 		if (!InInputBindings[i].Data)
 		{
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Input binding of %ls is null.", *InputTensorDescs[i].GetName());
 			return ERunSyncStatus::Fail;
 		}
-		uint64 MinBufferSize = InputTensorShapes[i].Volume() * NNE::GetTensorDataTypeSizeInBytes(InputTensorDescs[i].GetDataType());
+		const uint64 MinBufferSize = InputTensorShapes[i].Volume() * NNE::GetTensorDataTypeSizeInBytes(InputTensorDescs[i].GetDataType());
 		if (InInputBindings[i].SizeInBytes < MinBufferSize)
 		{
 			UE_LOGF(LogNNERuntimeCoreML, Error, 
@@ -430,7 +430,7 @@ FModelInstanceCoreML::ERunSyncStatus FModelInstanceCoreML::RunSync(TConstArrayVi
 			InInputBindings[i].Data, 
 			ErrorCreatingInput
 		);
-		if (ErrorCreatingInput != nil)
+		if (InputMultiArray == nil)
 		{
 			FString Error = [ErrorCreatingInput localizedDescription];
 			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to create input tensor '%ls' with error: %ls", *InputTensorDescs[i].GetName(), *Error);
@@ -442,30 +442,62 @@ FModelInstanceCoreML::ERunSyncStatus FModelInstanceCoreML::RunSync(TConstArrayVi
 	
 	CoreMLInputWrapper* InputFeatureProvider = [[[CoreMLInputWrapper alloc] init] autorelease];
 	InputFeatureProvider.featureByNames = InputFeatureValueByNames;
+
+	// Set PredictionOptions.outputBackings if possible to allow for zero copy outputs
+	MLPredictionOptions* PredictionOptions = [[[MLPredictionOptions alloc] init] autorelease];
+	NSMutableDictionary<NSString*, id>* OutputBackingsByNames = [NSMutableDictionary dictionaryWithCapacity:InOutputBindings.Num()];
+	if (!InOutputBindings.IsEmpty() && OutputTensorShapes.Num() == InOutputBindings.Num())
+	{
+		check(OutputTensorShapes.Num() == OutputTensorDescs.Num());
+		for (int32 i = 0; i < InOutputBindings.Num(); i++)
+		{
+			const uint64 MinBufferSize = OutputTensorShapes[i].Volume() * NNE::GetTensorDataTypeSizeInBytes(OutputTensorDescs[i].GetDataType());
+			if (!InOutputBindings[i].Data || InOutputBindings[i].SizeInBytes < MinBufferSize)
+			{
+				continue;
+			}
+			NSError* ErrorCreatingOutput = nil;
+			MLMultiArray* OutputMultiArray = Detail::CreateMLMultiArray(
+				OutputTensorShapes[i],
+				OutputTensorDescs[i].GetDataType(),
+				InOutputBindings[i].Data,
+				ErrorCreatingOutput
+			);
+			if (OutputMultiArray == nil)
+			{
+				FString Error = [ErrorCreatingOutput localizedDescription];
+				UE_LOGF(LogNNERuntimeCoreML, Display, "Failed to create output tensor '%ls' with error: %ls. Falling back to copying the result", *OutputTensorDescs[i].GetName(), *Error);
+				continue;
+			}
+			NSString* TensorName = [NSString stringWithFString:OutputTensorDescs[i].GetName()];
+			MLFeatureDescription* FeatureDescription = CoreMLModelInstance.modelDescription.outputDescriptionsByName[TensorName];
+			if ([FeatureDescription isAllowedValue:[MLFeatureValue featureValueWithMultiArray:OutputMultiArray]])
+			{
+				[OutputBackingsByNames setObject:OutputMultiArray forKey:TensorName];
+			}
+		}
+		if (@available(macOS 11, iOS 16, *))
+		{
+			[PredictionOptions setOutputBackings:OutputBackingsByNames];
+		}
+	}
 	
 	// Running inference
 	NSError* ErrorRunningInference = nil;
-	MLPredictionOptions* PredictionOptions = [[[MLPredictionOptions alloc] init] autorelease];
-	
 	id<MLFeatureProvider> OutFeatureProvider = [CoreMLModelInstance predictionFromFeatures:InputFeatureProvider options:PredictionOptions error:&ErrorRunningInference];
-	
-	if (ErrorRunningInference != nil)
+	if (OutFeatureProvider == nil)
 	{
 		FString Error = [ErrorRunningInference localizedDescription];
 		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to run inference (%ls)", *Error);
 		return ERunSyncStatus::Fail;
 	}
-	if (!OutFeatureProvider) 
-	{
-		UE_LOGF(LogNNERuntimeCoreML, Error, "No output feature provider was returned");
-		return ERunSyncStatus::Fail;
-	}
 	
 	OutputTensorShapes.Reset();
-	for(int i = 0; i < OutputTensorDescs.Num(); ++i)
+	for (int32 i = 0; i < OutputTensorDescs.Num(); ++i)
 	{
 		NSString* FeatureName = [NSString stringWithFString:OutputTensorDescs[i].GetName()];
 		MLMultiArray* OutputMultiArray = [OutFeatureProvider featureValueForName:FeatureName].multiArrayValue;
+		const bool bCopyNeeded = [OutputBackingsByNames objectForKey:FeatureName] != OutputMultiArray;
 		
 		// Capture the shapes and data type of the output feature
 		const TArray<uint32, TInlineAllocator<NNE::FTensorShape::MaxRank>> ShapeData = Detail::GetShapeDataFromNSArray<uint32>(OutputMultiArray.shape);
@@ -490,7 +522,7 @@ FModelInstanceCoreML::ERunSyncStatus FModelInstanceCoreML::RunSync(TConstArrayVi
 		}
 		
 		// Copy the memory buffers of the output features to user provided bindings
-		if (!InOutputBindings.IsEmpty() && InOutputBindings[i].Data)
+		if (!InOutputBindings.IsEmpty() && InOutputBindings[i].Data && bCopyNeeded)
 		{
 			const int32 ElementSize = NNE::GetTensorDataTypeSizeInBytes(DataType);
 			
