@@ -40,8 +40,16 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 {
 	using namespace UE::Interchange::USD;
 
+	// SkeletonPrim must be the Skeleton prim we're traversing, and is deliberately not fetched from the skeleton query
+	// that produced AnimQuery: For an instance proxy USD resolves the skeleton *definition* on the prototype, so
+	// UsdSkelSkeletonQuery::GetSkeleton() would hand us the prototype prim (e.g. "/__Prototype_1/Model/Skel"), which is
+	// the same for every instance. We need the instance proxy prim instead, because that is what the scene nodes we must
+	// pair up with are keyed on: the bone nodes, the cached FTraversalInfo, and the skeleton scene node itself. Using the
+	// prototype would collapse every instance onto a single track node, and would leave the payload keys pointing at
+	// prims we never cached anything for.
 	const UInterchangeSkeletalAnimationTrackNode* AddSkeletalAnimationNode(
-		const UE::FUsdSkelSkeletonQuery& SkeletonQuery,
+		const UE::FUsdPrim& SkeletonPrim,
+		const UE::FUsdSkelAnimQuery& AnimQuery,
 		const TMap<FString, TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
 		UInterchangeBoneNode& RootJointSceneNode,
 		FTraversalInfo& Info,
@@ -55,8 +63,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			return nullptr;
 		}
 
-		UE::FUsdSkelAnimQuery AnimQuery = SkeletonQuery.GetAnimQuery();
-		if (!AnimQuery)
+		if (!SkeletonPrim || !AnimQuery)
 		{
 			return nullptr;
 		}
@@ -67,16 +74,10 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			return nullptr;
 		}
 
-		UE::FUsdPrim SkeletonPrim = SkeletonQuery.GetSkeleton();
-		if (!SkeletonPrim)
-		{
-			return nullptr;
-		}
-
 		UE::FUsdStage Stage = SkeletonPrim.GetStage();
 
 		const FString SkelAnimationName = SkelAnimationPrim.GetName().ToString();
-		const FString SkeletonPrimPath = SkeletonPrim.GetPrimPath().GetString(); // TODO: This won't work with skeletal instancing
+		const FString SkeletonPrimPath = SkeletonPrim.GetPrimPath().GetString();
 		const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonPrimPath);
 		const FString SkelAnimNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
 		UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = GetExistingNode<UInterchangeSkeletalAnimationTrackNode>(*NodeContainer, SkelAnimNodeUid);
@@ -450,7 +451,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 
 		// Handle SkelAnimation prims, if we have any bound for this Skeleton
 		const UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = AddSkeletalAnimationNode(
-			SkelQuery,
+			Prim,
+			SkelQuery.GetAnimQuery(),
 			UsdBoneToUidAndUsdBoneIndex,
 			*RootBoneSceneNode,
 			Info,
@@ -483,10 +485,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// - https://github.com/usd-wg/assets/blob/main/test_assets/USDZ/CesiumMan/CesiumMan.usdz
 		// - https://openusd.org/release/api/_usd_skel__o_m.html
 		// - https://github.com/PixarAnimationStudios/OpenUSD/issues/3532
-		if (UE::FUsdPrim SkeletonPrim = SkelQuery.GetSkeleton())
-		{
-			Info.BoundSkeletonPrimPath = MakeShared<FString>(SkeletonPrim.GetPrimPath().GetString());
-		}
+		Info.BoundSkeletonPrimPath = MakeShared<FString>(SkeletonPrimPath);
 
 		{
 			// Cache the skeleton global transform, because if we need to bake our skeletal mesh later then we'll need to use this
@@ -929,7 +928,20 @@ namespace UE::Interchange::USD
 			{
 				const TArray<const UE::Interchange::FAnimationPayloadQuery*>& Queries = BatchedBakedQueryPair.Value;
 				TArray<UE::Interchange::FAnimationPayloadData> Result;
-				GetJointAnimationCurvePayloadData(Queries, UsdContext, Result);
+				if (!GetJointAnimationCurvePayloadData(Queries, UsdContext, Result))
+				{
+					// Returning nothing here means Interchange ensures and then bakes an empty animation instead, so let
+					// the user know why their joints didn't animate rather than leaving them with just the ensure
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"FailedToBakeJointTransforms",
+							"Failed to retrieve baked joint transforms for animation payload '{0}'. The joints bound to that skeleton will not be animated."
+						),
+						FText::FromString(Queries.IsEmpty() ? BatchedBakedQueryPair.Key : Queries[0]->PayloadKey.UniqueId)
+					));
+					continue;
+				}
+
 				BakeAnimationPayloads.Add(Result);
 			}
 
@@ -943,8 +955,17 @@ namespace UE::Interchange::USD
 		// Import normal curves
 		if (CurveQueryIndexes.Num() > 0)
 		{
-			auto GetAnimPayloadLambda = [this, &PayloadQueries, &CurveAnimationPayloads, &UsdContext](int32 PayloadIndex)
+			// Note that CurveIndex indexes CurveQueryIndexes and CurveAnimationPayloads (which are parallel arrays), and
+			// never PayloadQueries directly: those two run out of step as soon as a single call mixes baked queries in
+			// with the curve ones, and writing a result at a PayloadQueries index would then land on the wrong slot, or
+			// past the end of CurveAnimationPayloads entirely
+			auto GetAnimPayloadLambda = [this, &PayloadQueries, &CurveQueryIndexes, &CurveAnimationPayloads, &UsdContext](int32 CurveIndex)
 			{
+				if (!CurveQueryIndexes.IsValidIndex(CurveIndex))
+				{
+					return;
+				}
+				const int32 PayloadIndex = CurveQueryIndexes[CurveIndex];
 				if (!PayloadQueries.IsValidIndex(PayloadIndex))
 				{
 					return;
@@ -957,7 +978,7 @@ namespace UE::Interchange::USD
 					FAnimationPayloadData AnimationPayLoadData{PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey};
 					if (GetMorphTargetAnimationCurvePayloadData(PayloadQuery.PayloadKey.UniqueId, UsdContext, AnimationPayLoadData))
 					{
-						CurveAnimationPayloads[PayloadIndex].Emplace(AnimationPayLoadData);
+						CurveAnimationPayloads[CurveIndex].Emplace(AnimationPayLoadData);
 					}
 				}
 			};
@@ -968,20 +989,16 @@ namespace UE::Interchange::USD
 			const int32 BatchSize = 10;
 			if (CurvePayloadCount > BatchSize)
 			{
-				const int32 NumBatches = (CurvePayloadCount / BatchSize) + 1;
+				const int32 NumBatches = FMath::DivideAndRoundUp(CurvePayloadCount, BatchSize);
 				ParallelFor(
 					NumBatches,
-					[&CurveQueryIndexes, &GetAnimPayloadLambda](int32 BatchIndex)
+					[&GetAnimPayloadLambda](int32 BatchIndex)
 					{
-						int32 PayloadIndexOffset = BatchIndex * BatchSize;
-						for (int32 PayloadIndex = PayloadIndexOffset; PayloadIndex < PayloadIndexOffset + BatchSize; ++PayloadIndex)
+						const int32 CurveIndexOffset = BatchIndex * BatchSize;
+						for (int32 CurveIndex = CurveIndexOffset; CurveIndex < CurveIndexOffset + BatchSize; ++CurveIndex)
 						{
-							// The last batch can be incomplete
-							if (!CurveQueryIndexes.IsValidIndex(PayloadIndex))
-							{
-								break;
-							}
-							GetAnimPayloadLambda(CurveQueryIndexes[PayloadIndex]);
+							// The last batch can be incomplete, which the lambda's bounds check handles
+							GetAnimPayloadLambda(CurveIndex);
 						}
 					},
 					EParallelForFlags::BackgroundPriority	 // ParallelFor
@@ -989,13 +1006,9 @@ namespace UE::Interchange::USD
 			}
 			else
 			{
-				for (int32 PayloadIndex = 0; PayloadIndex < CurvePayloadCount; ++PayloadIndex)
+				for (int32 CurveIndex = 0; CurveIndex < CurvePayloadCount; ++CurveIndex)
 				{
-					int32 PayloadQueriesIndex = CurveQueryIndexes[PayloadIndex];
-					if (PayloadQueries.IsValidIndex(PayloadQueriesIndex))
-					{
-						GetAnimPayloadLambda(PayloadQueriesIndex);
-					}
+					GetAnimPayloadLambda(CurveIndex);
 				}
 			}
 
