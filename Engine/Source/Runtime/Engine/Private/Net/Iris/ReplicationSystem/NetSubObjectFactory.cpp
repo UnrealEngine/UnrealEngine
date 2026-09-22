@@ -187,7 +187,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	// For dynamic objects we have to spawn them
 
 	const FNetDynamicSubObjectCreationHeader* SubObjectHeader = static_cast<const FNetDynamicSubObjectCreationHeader*>(Header);
-		
+
 	UObject* RootObject = Bridge->GetReplicatedObject(Context.RootObjectOfSubObject);
 
 	// Find the archetype of the subobject
@@ -206,7 +206,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 
 		return InstantiateResult;
 	}
-			
+
 	// Find the proper Outer
 	UObject* OuterObject = nullptr;
 	if (SubObjectHeader->bOuterIsTransientLevel)
@@ -216,7 +216,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	else if (SubObjectHeader->bOuterIsRootObject)
 	{
 		OuterObject = RootObject;
-	}				
+	}
 	else
 	{
 		OuterObject = Bridge->ResolveObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext);
@@ -228,6 +228,22 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 
 			UE_CLOGF(bWarnWhenOuterIsReplaced, LogIris, Warning, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Failed to find Outer %ls for dynamic subobject %ls (template: %ls). Original outer will be replaced with %ls instead.", *Bridge->DescribeObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext), *Context.Handle.ToString(), *GetNameSafe(Template), *GetNameSafe(RootObject));
 		}
+	}
+
+	if (!OuterObject)
+	{
+		FInstantiateResult InstantiateResult;
+		if (UE_LOG_ACTIVE(LogIris, Error))
+		{
+			const FString RootObjectStr = Bridge->PrintObjectFromNetRefHandle(Context.RootObjectOfSubObject);
+			const FString OuterReferenceStr = Bridge->DescribeObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext);
+			UE_LOGF(LogIris, Error, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Unable to resolve outer or root for dynamic subobject %ls. RootObject: %ls, OuterReference: %ls, Template: %ls", *Context.Handle.ToString(), *RootObjectStr, *OuterReferenceStr, *GetNameSafe(Template));
+			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic subobject root or outer not found. RootObject: %s, OuterReference: %s"), *RootObjectStr, *OuterReferenceStr);
+		}
+
+		ensure(OuterObject);
+
+		return InstantiateResult;
 	}
 
 	// Instantiate the SubObject
@@ -252,7 +268,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 
 	// Created objects may be destroyed.
 	Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
-			
+
 	return Result;
 }
 
