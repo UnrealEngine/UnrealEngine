@@ -130,7 +130,13 @@ namespace UE::ToolsetRegistry
 					continue;
 				}
 				const FString Id = Enum->GetAuthoredNameStringByIndex(Index);
-				const FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
+				FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
+#if !WITH_EDITOR && WITH_METADATA
+				if (Enum->HasMetaData(TEXT("DisplayName"), Index))
+				{
+					Display = Enum->GetMetaData(TEXT("DisplayName"), Index);
+				}
+#endif
 				if (Display == Id || Display == FName::NameToDisplayString(Id, false))
 				{
 					continue;
@@ -352,7 +358,14 @@ namespace UE::ToolsetRegistry
 			const int32 Num = Enum->NumEnums();
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
-				if (Input.Equals(Enum->GetDisplayNameTextByIndex(Index).ToString(), ESearchCase::IgnoreCase))
+				FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
+#if !WITH_EDITOR && WITH_METADATA
+				if (Enum->HasMetaData(TEXT("DisplayName"), Index))
+				{
+					Display = Enum->GetMetaData(TEXT("DisplayName"), Index);
+				}
+#endif
+				if (Input.Equals(Display, ESearchCase::IgnoreCase))
 				{
 					return Index;
 				}
