@@ -543,6 +543,7 @@ bool FTextureRenderTargetResource::IsSupportedFormat( EPixelFormat Format )
 	case PF_FloatRGBA: // for exporting materials to .obj/.mtl
 	case PF_FloatR11G11B10: //Pixel inspector for Reading HDR Color
 	case PF_A2B10G10R10: //Pixel inspector for normal buffer
+	case PF_A2R10G10B10: // match 10-bit backbuffers
 	case PF_DepthStencil: //Pixel inspector for depth and stencil buffer
 	case PF_G16:// for heightmaps
 		return true;

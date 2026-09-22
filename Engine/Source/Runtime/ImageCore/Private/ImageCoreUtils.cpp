@@ -263,6 +263,7 @@ IMAGECORE_API ERawImageFormat::Type FImageCoreUtils::GetRawImageFormatForPixelFo
 
 	case PF_G16R16:
 	case PF_A2B10G10R10          :
+	case PF_A2R10G10B10          :
 	case PF_A16B16G16R16         :
 	case PF_R16_UINT             :
 	case PF_R16_SINT             :
