@@ -1425,6 +1425,106 @@ TEST_CASE("Shaders::ShaderPreprocessor::VariadicMacroExpansion", "[EditorContext
 	CHECK(ResultContains(Result, "\"%d %d\""));
 }
 
+TEST_CASE("Shaders::ShaderPreprocessor::VariadicMacroExpansionWithEmptyVarArgs", "[EditorContext][EngineFilter]")
+{
+	{
+		// empty __VA_ARGS__ behind a named argument
+		FShaderSource Source(ANSITEXTVIEW(
+			"#define F(a, ...) a __VA_ARGS__\n"
+			"F(42)\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		// the named argument expands; the absent __VA_ARGS__ contributes nothing
+		CHECK(NormalizedContains(Normalized, "42"));
+	}
+	{
+		// the classic printf-style logging macro (clang extension automatically suppresses leading ',')
+		// called with 0,1,2,3 variadic arguments
+		FShaderSource Source(ANSITEXTVIEW(
+			"#define LOG(fmt, ...) printf(fmt, __VA_ARGS__)\n"
+			"LOG(\"zero\")\n"
+			"LOG(\"one: %d\", 1)\n"
+			"LOG(\"two: %d %d\", 2, 3)\n"
+			"LOG(\"three: %d %d %d\", 4, 5, 6)\n"
+		));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "printf( \"zero\" )")); // no trailing ','
+		CHECK(NormalizedContains(Normalized, "printf( \"one: %d\" , 1 )"));
+		CHECK(NormalizedContains(Normalized, "printf( \"two: %d %d\" , 2, 3 )"));
+		CHECK(NormalizedContains(Normalized, "printf( \"three: %d %d %d\" , 4, 5, 6 )"));
+	}
+
+	{
+		// the classic printf-style logging macro (with gcc/msvc extension to suppress leading ',')
+		// called with 0,1,2,3 variadic arguments
+		FShaderSource Source(ANSITEXTVIEW(
+			"#define LOG(fmt, ...) printf(fmt, ## __VA_ARGS__)\n"
+			"LOG(\"zero\")\n"
+			"LOG(\"one: %d\", 1)\n"
+			"LOG(\"two: %d %d\", 2, 3)\n"
+			"LOG(\"three: %d %d %d\", 4, 5, 6)\n"
+		));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "printf( \"zero\" )")); // no trailing ','
+		CHECK(NormalizedContains(Normalized, "printf( \"one: %d\" ,1 )"));
+		CHECK(NormalizedContains(Normalized, "printf( \"two: %d %d\" ,2, 3 )"));
+		CHECK(NormalizedContains(Normalized, "printf( \"three: %d %d %d\" ,4, 5, 6 )"));
+	}
+
+	{
+		// actual pasting between argument and variadic macro
+		// called with 0,1,2,3 variadic arguments
+		FShaderSource Source(ANSITEXTVIEW(
+			"#define VAL 42\n"
+			"#define F(a, ...) a##__VA_ARGS__\n"
+			"int a = F(0);\n"
+			"int b = F(1, 2);\n"
+			"int c = F(3, 4, 5);\n"
+			"int d = F(6, 7, 8, 9);\n"
+			"int e = F(1, VAL);\n"
+			"int f = F(1, VAL, VAL);\n"
+		));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "int a = 0 ;"));
+		CHECK(NormalizedContains(Normalized, "int b = 12;"));
+		CHECK(NormalizedContains(Normalized, "int c = 34, 5;"));
+		CHECK(NormalizedContains(Normalized, "int d = 67, 8, 9;"));
+		CHECK(NormalizedContains(Normalized, "int e = 1VAL;"));
+		CHECK(NormalizedContains(Normalized, "int f = 1VAL, 42;"));
+	}
+
+
+	{
+		// In this case, __VA_ARGS__ should not eat the preceeding ','
+		FShaderSource Source(ANSITEXTVIEW(
+			"#define F(a, ...) f(a, g(__VA_ARGS__))\n"
+			"F(0)\n"
+			"F(1, 2)\n"
+			"F(3, 4, 5)\n"
+			"F(6, 7, 8, 9)\n"
+		));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "f( 0 , g( ))"));
+		CHECK(NormalizedContains(Normalized, "f( 1 , g( 2 ))"));
+		CHECK(NormalizedContains(Normalized, "f( 3 , g( 4, 5 ))"));
+		CHECK(NormalizedContains(Normalized, "f( 6 , g( 7, 8, 9 ))"));
+	}
+}
+
 // #pragma pack is the only directive whose text is macro-expanded and then re-parsed.
 TEST_CASE("Shaders::ShaderPreprocessor::MacroExpandedDirective", "[EditorContext][EngineFilter]")
 {

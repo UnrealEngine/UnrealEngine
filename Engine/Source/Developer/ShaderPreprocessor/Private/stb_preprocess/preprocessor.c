@@ -91,7 +91,7 @@ typedef struct
 	uint32 text_length;
 	int16 argument_index;
 	uint8 stringify_argument;
-	uint8 eliminate_comma_before_empty_arg;	 // gcc extension using ## to fix up __VA_ARGS__
+	uint8 eliminate_comma_before_empty_arg;	 // clang extension - empty __VA_ARGS__ eliminates preceeding ','
 	uint8 concat_argument;
 } expansion_part;
 
@@ -2729,7 +2729,15 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			e.argument_index = (int16)found_parameter;
 			e.stringify_argument = (uint8)stringify;
 			e.concat_argument = (uint8)token_paste_after_text;
-			e.eliminate_comma_before_empty_arg = 0;
+			// Mark the part that substitutes the variadic __VA_ARGS__ argument (its argument index is the
+			// count of named parameters, one past the last named one). When a variadic macro is invoked with
+			// no trailing arguments, a NULL entry is pushed for this argument; the use-site checks this flag
+			// to recognise the absent argument.
+			e.eliminate_comma_before_empty_arg = (uint8)(m->is_variadic && found_parameter == m->num_parameters && !stringify);
+			// also allow '##' prefix against __VA_ARGS__ to work (gcc/msvc extension)
+			// (only when string is not empty, so concatenation still works)
+			if (e.eliminate_comma_before_empty_arg)
+				e.concat_argument = start == end;
 			e.text = arena_alloc_padded_string(&c->macro_arena, start, end - start);
 			e.text_length = (uint32)(end - start + 2);
 
@@ -3739,11 +3747,14 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 				if (arguments[an] == NULL)
 				{
-					// find the generated comma and set it to whitespace
-					char* t = tmp + arrlen(tmp);
-					while (*--t != ',')
-						;
-					*t = ' ';
+					char* st = tmp + off;
+					char* et = st + md->expansion[i].text_length - 1;
+					// find the generated comma if there is one behind whitespace
+					while (st < et && *et != ',' && char_is_nonnewline_whitespace(*et))
+						--et;
+					// remove comma if one was found
+					if (*et == ',')
+						*et = ' ';
 				}
 			}
 
@@ -3780,7 +3791,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					}
 				}
 			}
-			else
+			else if (arguments[an] != NULL)
 			{
 				struct macro_definition* ffm = 0;
 				acs.src = arguments[an];
