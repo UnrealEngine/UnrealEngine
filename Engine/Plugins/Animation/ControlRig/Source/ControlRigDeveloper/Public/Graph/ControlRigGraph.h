@@ -102,9 +102,8 @@ private:
 					{
 						if(const FRigElementKey* SourceKey = InControlRig->GetElementKeyRedirector().FindReverse(Element->GetKey()))
 						{
-							Tag = FRigVMStringTag(Element->GetKey().Name, Color);
-							Names.Emplace(SourceKey->Name.ToString(), Tag);
-							continue;
+							Names.Emplace(SourceKey->Name.ToString(), FRigVMStringTag(Element->GetKey().Name, Color));
+							Tag = FRigVMStringTag(SourceKey->Name, Color);
 						}
 
 						// look up the resolved name
