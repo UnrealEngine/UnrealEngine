@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commands/ASDToolCommands.h"
-#include "CompilerContext.h"        
+#include "CompilerContext.h"
 
+#include "CompileProtocol.h"
+#include "ASDFiles/PSDBFile.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -12,8 +14,8 @@
 #include "HAL/PlatformMemory.h"
 
 #include "Setup/ASDCompileJobList.h"
-#include "ASDFiles/SODBFile.h"      
-#include "SODBSharedRegion.h"       
+#include "ASDFiles/SODBFile.h"
+#include "SODBSharedRegion.h"
 
 namespace ASDTool
 {
@@ -21,10 +23,9 @@ namespace ASDTool
 // compileworker -- spawned-child in-process compile leaf. Compiles a batch of PSOs and writes a
 // PSDB to -OutputPath. Two input transports, picked by which flag is present:
 //   * shared region (-SharedSODBName / -SharedSODBSize): local PerProcess fan-out. N workers share
-//        one region and claim PSO indices atomically; progress + per-PSO failures go through the
-//        shared counters (the coordinator polls and writes the .fail file).
-//   * SODB file (-SODBPath): remote UBA worker. Compiles its whole shipped SODB; per-PSO failures
-//        are written to <OutputPath>.fail so the dispatcher can map them back to global indices.
+//        one region and claim PSO indices atomically; shared counters are progress only.
+//   * SODB file (-SODBPath): remote UBA worker. Optional -SelectionPath JSON selects full GroupKeys.
+// Both transports write authoritative per-key non-success outcomes to <OutputPath>.report.json.
 // Identity (-Name/-ExeFilename/-Engine) + target (-Plugin/-AdapterFamily/-ABI) come via flags.
 // Silent on success; a fatal setup error writes a <OutputPath>.err sentinel and exits non-zero.
 // Not user-facing; only invoked by the local (CompileLocal) and UBA (CompileUBA) dispatchers.
@@ -51,15 +52,16 @@ public:
 		}
 
 		Out.SourceIndex = Index;
+		CurrentKey = SharedView.GetGroupKey(Index);
 
 		const uint8* KeyPtr  = nullptr;
 		uint32       KeySize = 0;
 		if (!SharedView.BuildStreamForCompile(Index, StreamScratch, InputElementsScratch,
 				KeyPtr, KeySize, Out.Version))
 		{
-			// Malformed entry -- signal through empty StreamDesc; RunCompileLoop treats this
-			// as E_INVALIDARG so the failure appears in the tally and .fail file.
-			Out.GroupKey  = {};
+			// Preserve the key even when stream reconstruction fails.
+			Out.GroupKey.pKey = CurrentKey.GetData();
+			Out.GroupKey.KeySize = CurrentKey.Num();
 			Out.StreamDesc = D3D12_PIPELINE_STATE_STREAM_DESC{};
 			return true;
 		}
@@ -71,7 +73,13 @@ public:
 		return true;
 	}
 
+	TConstArrayView<uint8> GetCurrentKey() const
+	{
+		return CurrentKey;
+	}
+
 private:
+	TConstArrayView<uint8> CurrentKey;
 	FSODBSharedView&                 SharedView;
 	TArray<uint8>                    StreamScratch;
 	TArray<D3D12_INPUT_ELEMENT_DESC> InputElementsScratch;
@@ -95,8 +103,11 @@ struct FCompileWorkerArgs
 	FString SharedSODBName;
 	uint64  SharedSODBSize = 0;
 
-	// File transport (remote UBA).
+	// Omitted selection means all entries; explicit empty selection means no work.
 	FString SODBPath;
+	FString SelectionPath;
+	FString RequestId;
+	FString BatchId;
 };
 
 static bool ParseCompileWorkerArgs(FCompileWorkerArgs& OutArgs)
@@ -123,6 +134,17 @@ static bool ParseCompileWorkerArgs(FCompileWorkerArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-AdapterFamily="),  OutArgs.AdapterFamily);
 	FParse::Value(CmdLine, TEXT("-SharedSODBName="), OutArgs.SharedSODBName);
 	FParse::Value(CmdLine, TEXT("-SODBPath="),       OutArgs.SODBPath);
+	FParse::Value(CmdLine, TEXT("-SelectionPath="), OutArgs.SelectionPath);
+	FParse::Value(CmdLine, TEXT("-RequestId="), OutArgs.RequestId);
+	FParse::Value(CmdLine, TEXT("-BatchId="), OutArgs.BatchId);
+	if (OutArgs.RequestId.IsEmpty())
+	{
+		OutArgs.RequestId = OutArgs.OutputPath;
+	}
+	if (OutArgs.BatchId.IsEmpty())
+	{
+		OutArgs.BatchId = OutArgs.OutputPath;
+	}
 
 	FString AbiStr;
 	if (FParse::Value(CmdLine, TEXT("-ABI="), AbiStr))
@@ -147,6 +169,11 @@ static bool ParseCompileWorkerArgs(FCompileWorkerArgs& OutArgs)
 	{
 		UE_LOGF(LogASDTool, Error,
 			"compileworker requires exactly one of -SharedSODBName=<guid> (+ -SharedSODBSize) or -SODBPath=<path>");
+		return false;
+	}
+	if (bShared && !OutArgs.SelectionPath.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "compileworker shared mode does not accept -SelectionPath");
 		return false;
 	}
 	if (bShared && OutArgs.SharedSODBSize == 0)
@@ -174,142 +201,211 @@ static void MakeJobAndAppDesc(const FCompileWorkerArgs& Args,
 	OutAppDesc.EngineVersion = Args.EngineVersion;
 }
 
-// Write a <OutputPath>.err sentinel so the dispatcher can surface a fatal setup error after the
-// child exits non-zero. Best-effort -- silent on filesystem failures.
-static void WriteErrSentinel(const FString& OutputPath, const FString& Msg)
+// Reports are authoritative; .err remains a human-readable diagnostic for older hosts.
+static void SetFatal(FCompileReport& Report, const TCHAR* Stage, const FString& Error)
 {
-	UE_LOGF(LogASDTool, Error, "%ls", *Msg);
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutputPath), true);
-	FFileHelper::SaveStringToFile(Msg, *(OutputPath + TEXT(".err")));
+	Report.bFatal = true;
+	Report.FatalStage = Stage;
+	Report.Error = Error;
 }
 
-//--------------------------------------------------------------------------------------------------
-// Shared-region transport (local PerProcess) -- map the named region, claim PSO indices atomically,
-// report progress/failures through the shared counters.
-//--------------------------------------------------------------------------------------------------
-static int32 RunSharedMode(const FCompileWorkerArgs& Args,
-	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc)
+static bool ResolveWorkerSelection(const FCompileWorkerArgs& Args,
+	const TArray<FSODBEntry>& Entries, TArray<int32>& OutIndices, FString& OutError)
+{
+	FCompileRequest Request;
+	if (!Args.SelectionPath.IsEmpty())
+	{
+		FString Json;
+		if (!FFileHelper::LoadFileToString(Json, *Args.SelectionPath))
+		{
+			OutError = FString::Printf(TEXT("Failed to read selection: %s"), *Args.SelectionPath);
+			return false;
+		}
+		if (!ParseCompileRequest(Json, Request, OutError))
+		{
+			return false;
+		}
+		if (Request.RequestId != Args.RequestId || Request.BatchId != Args.BatchId)
+		{
+			OutError = TEXT("Selection request/batch identity does not match worker arguments");
+			return false;
+		}
+	}
+	return ResolveCompileSelection(Entries, Args.SelectionPath.IsEmpty() ? nullptr : &Request, OutIndices, OutError);
+}
+
+static void RunSharedMode(const FCompileWorkerArgs& Args,
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc, FCompileReport& Report)
 {
 	FPlatformMemory::FSharedMemoryRegion* Region = FPlatformMemory::MapNamedSharedMemoryRegion(
-		Args.SharedSODBName, /*bCreate=*/false,
+		Args.SharedSODBName, false,
 		FPlatformMemory::ESharedMemoryAccess::Read | FPlatformMemory::ESharedMemoryAccess::Write,
 		(SIZE_T)Args.SharedSODBSize);
 	if (!Region)
 	{
-		WriteErrSentinel(Args.OutputPath, FString::Printf(
-			TEXT("Failed to map shared SODB region '%s' (%llu bytes)."),
-			*Args.SharedSODBName, (unsigned long long)Args.SharedSODBSize));
-		return 1;
+		SetFatal(Report, TEXT("shared_input"), TEXT("Failed to map shared SODB region"));
+		return;
 	}
-	ON_SCOPE_EXIT { FPlatformMemory::UnmapNamedSharedMemoryRegion(Region); };
-
+	ON_SCOPE_EXIT
+	{
+		FPlatformMemory::UnmapNamedSharedMemoryRegion(Region);
+	};
 	FSODBSharedView SharedView;
 	if (!SharedView.Open(Region->GetAddress(), Region->GetSize()))
 	{
-		WriteErrSentinel(Args.OutputPath, TEXT("Failed to open shared SODB view (header validation failed)."));
-		return 1;
+		SetFatal(Report, TEXT("shared_input"), TEXT("Shared SODB header validation failed"));
+		return;
 	}
-
 	FSharedViewItemSource Source(SharedView);
-	FString CompileError;
+	FString Error;
 	RunCompileLoop(Source, Job, AppDesc, Args.OutputPath,
-		[&SharedView](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
+		[&Report, &Source, &SharedView](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
 		{
+			++Report.NumRequested;
+			Report.AddOutcome(Source.GetCurrentKey(), (int32)Hr, Outcome);
 			if (Outcome == ECompileOutcome::Succeeded)
 			{
 				SharedView.IncrementCompiled();
 			}
 			else if (Outcome == ECompileOutcome::SkippedUnsupported)
 			{
-				// Counted only. Recording these would let a large skip wave evict real
-				// failures from the bounded shared record buffer.
 				SharedView.IncrementSkippedUnsupported();
 			}
 			else
 			{
 				SharedView.IncrementFailed();
-				SharedView.RecordFailure((uint32)SourceIndex, (int32)Hr);
 			}
-		},
-		/*bDebug=*/false, CompileError);
-
-	if (!CompileError.IsEmpty())
+		}, false, Error);
+	if (!Error.IsEmpty())
 	{
-		WriteErrSentinel(Args.OutputPath, FString::Printf(TEXT("Worker compiler setup failed: %ls"), *CompileError));
-		return 1;
+		SetFatal(Report, TEXT("compiler_setup"), Error);
 	}
-	return 0;
 }
 
-//--------------------------------------------------------------------------------------------------
-// File transport (remote UBA) -- read the shipped SODB, compile every entry, write per-PSO failures
-// to <OutputPath>.fail (SODB-local indices; the dispatcher maps them back to global).
-//--------------------------------------------------------------------------------------------------
-static int32 RunFileMode(const FCompileWorkerArgs& Args,
-	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc)
+static void RunFileMode(const FCompileWorkerArgs& Args,
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc, FCompileReport& Report)
 {
-	TArray<FSODBEntry> SODBEntries;
-	if (!ReadSODBEntries(Args.SODBPath, SODBEntries) || SODBEntries.IsEmpty())
+	TArray<FSODBEntry> Entries;
+	if (!ReadSODBEntries(Args.SODBPath, Entries))
 	{
-		WriteErrSentinel(Args.OutputPath, FString::Printf(
-			TEXT("Failed to read SODB or no entries: %ls"), *Args.SODBPath));
-		return 1;
+		SetFatal(Report, TEXT("sodb_input"), FString::Printf(TEXT("Failed to read SODB: %s"), *Args.SODBPath));
+		return;
 	}
-
 	TArray<int32> Indices;
-	Indices.Reserve(SODBEntries.Num());
-	for (int32 i = 0; i < SODBEntries.Num(); ++i)
+	FString Error;
+	if (!ResolveWorkerSelection(Args, Entries, Indices, Error))
 	{
-		Indices.Add(i);
+		SetFatal(Report, TEXT("selection"), Error);
+		return;
 	}
-
-	FString FailContent;
-	FArrayItemSource Source(SODBEntries, Indices);
-	FString CompileError;
+	Report.NumRequested = Indices.Num();
+	if (Indices.IsEmpty())
+	{
+		return;
+	}
+	FArrayItemSource Source(Entries, Indices);
 	RunCompileLoop(Source, Job, AppDesc, Args.OutputPath,
-		[&FailContent](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
+		[&Report, &Entries](int32 Index, HRESULT Hr, ECompileOutcome Outcome)
 		{
-			if (Outcome != ECompileOutcome::Succeeded)
-			{
-				FailContent += FString::Printf(
-					TEXT("index=%d hresult=0x%08X reason=%ls\n"),
-					SourceIndex, (int32)Hr, CompileOutcomeToString(Outcome));
-			}
-		},
-		/*bDebug=*/false, CompileError);
-
-	if (!CompileError.IsEmpty())
+			Report.AddOutcome(Entries[Index].Key, (int32)Hr, Outcome);
+		}, false, Error);
+	if (!Error.IsEmpty())
 	{
-		WriteErrSentinel(Args.OutputPath, FString::Printf(TEXT("Worker compiler setup failed: %ls"), *CompileError));
-		return 1;
+		SetFatal(Report, TEXT("compiler_setup"), Error);
 	}
+}
 
-	if (!FailContent.IsEmpty())
+// A worker that compiled no successful entries may not have produced a file at all.
+// Materialize a real empty schema, never a zero-byte placeholder, before finalization.
+static bool EnsureEmptyWorkerPSDB(const FCompileWorkerArgs& Args,
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc, FString& OutError)
+{
+	// Some compiler targets leave only a SQLite header when every PSO is unsupported.
+	// With no successful compiles, replacing an incomplete schema cannot discard a success.
+	FPSDBMetadata ExistingMeta;
+	if (FPaths::FileExists(Args.OutputPath) && ReadPSDBMetadata(Args.OutputPath, ExistingMeta))
 	{
-		const FString FailPath = Args.OutputPath + TEXT(".fail");
-		if (!FFileHelper::SaveStringToFile(FailContent, *FailPath))
-		{
-			UE_LOGF(LogASDTool, Error, "CompileWorker: failed to write fail file '%ls' -- per-PSO failure data lost", *FailPath);
-		}
+		return true;
 	}
-	return 0;
+	FPSDBMetadata Meta;
+	Meta.ExeFilename = AppDesc.ExeFilename;
+	Meta.AppName = AppDesc.AppName;
+	Meta.EngineName = AppDesc.EngineName;
+	Meta.AppVersion = AppDesc.AppVersion;
+	Meta.EngineVersion = AppDesc.EngineVersion;
+	Meta.Abi = Job.ABI;
+	Meta.Family = Job.AdapterFamily;
+	if (!QueryApplicationProfileVersion(Job, AppDesc, Meta.AppProfileVersion, OutError))
+	{
+		return false;
+	}
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Args.OutputPath), true);
+	if (!WritePSDBEntries(Args.OutputPath, EPSDBBackend::Sql, Meta, {}))
+	{
+		OutError = TEXT("Failed to create empty worker PSDB");
+		return false;
+	}
+	return true;
 }
 
 int32 CompileWorker()
 {
 	FCompileWorkerArgs Args;
-	if (!ParseCompileWorkerArgs(Args))
+	const bool bArgsValid = ParseCompileWorkerArgs(Args);
+	FCompileReport Report;
+	Report.RequestId = Args.RequestId;
+	Report.BatchId = Args.BatchId;
+	if (!bArgsValid)
+	{
+		SetFatal(Report, TEXT("arguments"), TEXT("Invalid compileworker arguments"));
+	}
+	else
+	{
+		ASDCore::FASDCompileJobItem Job;
+		ASDCore::FApplicationDesc AppDesc;
+		MakeJobAndAppDesc(Args, Job, AppDesc);
+		if (Args.SharedSODBName.IsEmpty())
+		{
+			RunFileMode(Args, Job, AppDesc, Report);
+		}
+		else
+		{
+			RunSharedMode(Args, Job, AppDesc, Report);
+		}
+		// RunCompileLoop has shut down the compiler and unloaded its DLL before this boundary.
+		FString Error;
+		if (!Report.bFatal && Report.NumSucceeded == 0 && !EnsureEmptyWorkerPSDB(Args, Job, AppDesc, Error))
+		{
+			SetFatal(Report, TEXT("empty_psdb"), Error);
+		}
+		if (!Report.bFatal && !FinalizeCompiledPSDB(Args.OutputPath, Error))
+		{
+			SetFatal(Report, TEXT("finalization"), Error);
+		}
+		// UBA captures primary outputs in TArray<uint8> before invoking its validator.
+		// Remove an oversized temporary shard even on a fatal path to avoid controller overflow.
+		if (Args.SharedSODBName.IsEmpty() && IFileManager::Get().FileSize(*Args.OutputPath) >= MAX_int32)
+		{
+			IFileManager::Get().Delete(*Args.OutputPath, false, true);
+			SetFatal(Report, TEXT("capture_size"), TEXT("Worker PSDB shard exceeds the <2GiB UBA transport limit"));
+		}
+	}
+	if (Args.OutputPath.IsEmpty())
 	{
 		return 1;
 	}
-
-	ASDCore::FASDCompileJobItem Job;
-	ASDCore::FApplicationDesc   AppDesc;
-	MakeJobAndAppDesc(Args, Job, AppDesc);
-
-	return Args.SharedSODBName.IsEmpty()
-		? RunFileMode(Args, Job, AppDesc)
-		: RunSharedMode(Args, Job, AppDesc);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Args.OutputPath), true);
+	if (Report.bFatal)
+	{
+		UE_LOGF(LogASDTool, Error, "compileworker %ls: %ls", *Report.FatalStage, *Report.Error);
+		FFileHelper::SaveStringToFile(Report.Error, *(Args.OutputPath + TEXT(".err")));
+	}
+	if (!WriteCompileReport(Args.OutputPath + TEXT(".report.json"), Report))
+	{
+		UE_LOGF(LogASDTool, Error, "compileworker failed to write report for %ls", *Args.OutputPath);
+		return 1;
+	}
+	return Report.bFatal ? 1 : 0;
 }
 
 } // namespace ASDTool

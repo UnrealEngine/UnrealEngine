@@ -6,15 +6,123 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "IO/IoHash.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineVersion.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/Archive.h"
+#include "Windows/WindowsHWrapper.h"
 
 namespace ASDCore
 {
+
+static bool ReplaceFileAtomically(const FString& FilePath, TArrayView64<const uint8> Bytes)
+{
+	if (FilePath.IsEmpty())
+	{
+		UE_LOGF(LogASDCore, Error, "Cannot write an artifact to an empty path");
+		return false;
+	}
+
+	const FString LogicalPath = FPaths::ConvertRelativePathToFull(FilePath);
+	if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(LogicalPath), /*Tree=*/true))
+	{
+		UE_LOGF(LogASDCore, Error, "Failed to create artifact directory: %ls", *FilePath);
+		return false;
+	}
+	// Resolve sandbox/platform write mapping once before using native replacement.
+	FString TargetPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*LogicalPath);
+	FPaths::NormalizeFilename(TargetPath);
+	FPaths::CollapseRelativeDirectories(TargetPath);
+	TargetPath.ReplaceInline(TEXT("/"), TEXT("\\"));
+	// Extended paths support long artifact names, including UNC destinations.
+	if (!TargetPath.StartsWith(TEXT("\\\\?\\")))
+	{
+		TargetPath = TargetPath.StartsWith(TEXT("\\\\"))
+			? TEXT("\\\\?\\UNC\\") + TargetPath.Mid(2)
+			: TEXT("\\\\?\\") + TargetPath;
+	}
+	const FString TempPath = TargetPath + TEXT(".compress.tmp");
+
+	// Native IO keeps the temp and destination in the same physical namespace.
+	// CREATE_ALWAYS and MoveFileEx reject read-only files; never clear attributes.
+	HANDLE Handle = ::CreateFileW(*TempPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (Handle == INVALID_HANDLE_VALUE)
+	{
+		UE_LOGF(LogASDCore, Error, "Failed to open artifact temp file: %ls (error=%u)", *TempPath, uint32(::GetLastError()));
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (Handle != INVALID_HANDLE_VALUE)
+		{
+			::CloseHandle(Handle);
+		}
+		::DeleteFileW(*TempPath);
+	};
+
+	int64 Offset = 0;
+	while (Offset < Bytes.Num())
+	{
+		const DWORD ChunkSize = static_cast<DWORD>(FMath::Min<int64>(Bytes.Num() - Offset, 1024 * 1024));
+		DWORD BytesWritten = 0;
+		if (!::WriteFile(Handle, Bytes.GetData() + Offset, ChunkSize, &BytesWritten, nullptr) || BytesWritten == 0)
+		{
+			UE_LOGF(LogASDCore, Error, "Failed to write artifact temp file: %ls (error=%u)", *TempPath, uint32(::GetLastError()));
+			return false;
+		}
+		Offset += BytesWritten;
+	}
+	// Detect delayed write errors before replacing the original artifact.
+	if (!::FlushFileBuffers(Handle))
+	{
+		UE_LOGF(LogASDCore, Error, "Failed to flush artifact temp file: %ls (error=%u)", *TempPath, uint32(::GetLastError()));
+		return false;
+	}
+	const bool bClosed = ::CloseHandle(Handle) != 0;
+	Handle = INVALID_HANDLE_VALUE;
+	if (!bClosed)
+	{
+		UE_LOGF(LogASDCore, Error, "Failed to close artifact temp file: %ls (error=%u)", *TempPath, uint32(::GetLastError()));
+		return false;
+	}
+
+	// A sibling rename is same-volume. Never allow a copy fallback or delete the old
+	// destination first. Namespace replacement is atomic, not a power-loss guarantee.
+	//
+	// Scanners and indexers open published artifacts behind our back, so a transient sharing
+	// violation is expected rather than exceptional. Retry only those: any other error is a
+	// real failure and must surface on the first attempt.
+	constexpr int32 MaxReplaceAttempts = 5;
+	constexpr float ReplaceRetryDelaySeconds = 0.2f;
+	uint32 LastError = ERROR_SUCCESS;
+	for (int32 Attempt = 0; Attempt < MaxReplaceAttempts; ++Attempt)
+	{
+		if (::MoveFileExW(*TempPath, *TargetPath, MOVEFILE_REPLACE_EXISTING))
+		{
+			return true;
+		}
+		LastError = uint32(::GetLastError());
+		if (LastError != ERROR_SHARING_VIOLATION && LastError != ERROR_ACCESS_DENIED)
+		{
+			break;
+		}
+		if (Attempt + 1 < MaxReplaceAttempts)
+		{
+			FPlatformProcess::Sleep(ReplaceRetryDelaySeconds);
+		}
+	}
+	UE_LOGF(LogASDCore, Error, "Failed to atomically replace artifact: %ls (error=%u)", *FilePath, LastError);
+	return false;
+}
+
+bool WriteBufferToFileAtomically(TArrayView64<const uint8> Bytes, const FString& FilePath)
+{
+	return ReplaceFileAtomically(FilePath, Bytes);
+}
 
 bool HashFileContents(const FString& FilePath, FIoHash& OutHash, int64& OutSize)
 {

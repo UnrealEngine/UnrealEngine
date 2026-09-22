@@ -157,11 +157,26 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 		OutArgs.AppDesc.AppName.IsEmpty() || OutArgs.AppDesc.ExeFilename.IsEmpty())
 	{
 		PrintGenerateSODBUsage();
-		if (OutArgs.OutputDir.IsEmpty())        { UE_LOGF(LogASDTool, Error, "No output directory specified."); }
-		if (OutArgs.ShaderCodeDir.IsEmpty())    { UE_LOGF(LogASDTool, Error, "No shader code directory specified."); }
-		if (!bHasCollectionSource)              { UE_LOGF(LogASDTool, Error, "Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)"); }
-		if (OutArgs.AppDesc.AppName.IsEmpty())          { UE_LOGF(LogASDTool, Error, "Missing -Name"); }
-		if (OutArgs.AppDesc.ExeFilename.IsEmpty())      { UE_LOGF(LogASDTool, Error, "Missing -ExeFilename"); }
+		if (OutArgs.OutputDir.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "No output directory specified.");
+		}
+		if (OutArgs.ShaderCodeDir.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "No shader code directory specified.");
+		}
+		if (!bHasCollectionSource)
+		{
+			UE_LOGF(LogASDTool, Error, "Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)");
+		}
+		if (OutArgs.AppDesc.AppName.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "Missing -Name");
+		}
+		if (OutArgs.AppDesc.ExeFilename.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "Missing -ExeFilename");
+		}
 		return false;
 	}
 
@@ -297,11 +312,17 @@ static int32 SetupGroups(
 				{
 					if (bIsGlobal)
 					{
-						if (!bFilterGlobals) continue;
+						if (!bFilterGlobals)
+						{
+							continue;
+						}
 					}
 					else
 					{
-						if (!ShaderTypeFilter.Contains(Entry.ShaderType.ToString())) continue;
+						if (!ShaderTypeFilter.Contains(Entry.ShaderType.ToString()))
+						{
+							continue;
+						}
 					}
 				}
 
@@ -496,7 +517,10 @@ static int32 CollectComputePSOs(
 
 		// Verify DXBC container magic
 		uint32 DXBCMagic = 0;
-		if (Cached.DXBCData.Num() >= 4) { FMemory::Memcpy(&DXBCMagic, Cached.DXBCData.GetData(), sizeof(uint32)); }
+		if (Cached.DXBCData.Num() >= 4)
+		{
+			FMemory::Memcpy(&DXBCMagic, Cached.DXBCData.GetData(), sizeof(uint32));
+		}
 		constexpr uint32 DXBCFourCC = 'CBXD'; // 'DXBC' reversed; MSVC 4-char literal = 0x43425844 (Windows-only code)
 		if (Cached.DXBCData.Num() < 4 || DXBCMagic != DXBCFourCC)
 		{
@@ -731,9 +755,18 @@ static int32 CollectPipelineFileCachePSOs(
 				{
 					++TotalGraphicsProcessed;
 					const int32 Result = ProcessGraphicsPSO(PSO, ShaderCache, Group);
-					if (Result > 0)      { ++GraphicsWritten; }
-					else if (Result < 0) { ++GraphicsFailed; }
-					else                 { ++GraphicsDuplicates; }
+					if (Result > 0)
+					{
+						++GraphicsWritten;
+					}
+					else if (Result < 0)
+					{
+						++GraphicsFailed;
+					}
+					else
+					{
+						++GraphicsDuplicates;
+					}
 					break;
 				}
 
@@ -866,7 +899,7 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 //--------------------------------------------------------------------------------------------------
 // WriteSODBFiles
 // Opens one ISODBFile writer per group and writes all FSODBEntry instances. Compresses each
-// group's .sodb in place via Kraken-Optimal2 unless -NoCompress was passed. 
+// group's .sodb in place via Kraken-Optimal2 unless -NoCompress was passed.
 // Default: direct SQLite write (FSqlSODBFile) -- correct and faster.
 // -D3D12Write: D3D12 API path (FD3D12SODBFile) -- produces corrupt SQL state for graphics PSOs.
 //--------------------------------------------------------------------------------------------------
@@ -923,9 +956,11 @@ static int32 WriteSODBFiles(
 
 		Writer->SetApplicationDesc(AppDesc);
 
-		if (!Writer->WriteEntries(Group.CollectedEntries))
+		if (!Writer->WriteEntries(Group.CollectedEntries) || !Writer->FinalizeWrite())
 		{
-			UE_LOGF(LogASDTool, Warning, "Some entries failed to write for group '%ls'.", *Group.Name);
+			UE_LOGF(LogASDTool, Error, "Failed to write SODB group '%ls'.", *Group.Name);
+			Writer->Close();
+			return 3;
 		}
 
 		Writer->Close();
@@ -942,7 +977,11 @@ static int32 WriteSODBFiles(
 		const int64 MinChunkSize = (int64)Args.CompressChunkSizeMB << 20;
 		for (const FString& SODBPath : WrittenPaths)
 		{
-			if (!ASDCore::CompressFileInPlace(SODBPath, ASDCore::SODBCompressedMagic, MinChunkSize))
+			if (!ASDCore::CompressFileInPlace(
+				SODBPath,
+				ASDCore::SODBCompressedMagic,
+				MinChunkSize,
+				ASDCore::ECompressRecipe::Optimal2Parallel))
 			{
 				UE_LOGF(LogASDTool, Error, "Failed to compress SODB: %ls", *SODBPath);
 				return 4;
@@ -1026,7 +1065,7 @@ static void PrintStats(
 //   Step 1:  Prepare output directory (clean stale .sodb files if -Clean, then create)
 //   Step 2:  Set up SODB groups (SHK-based named groups, or single "default" group)
 //   Step 3:  Pre-load shader bytecode cache (all SM6 archives -> FShaderCacheMap)
-//   Step 4a: Collect compute PSOs from shader cache (if -ShkDir or -AllCompute)
+//   Step 4a: Collect compute PSOs from shader cache (if -AllCompute)
 //   Step 4b: Collect PSOs from pipeline cache files (if -BundleDir: graphics + compute)
 //   Step 5:  Validate collected PSOs via D3D12 debug device (if -ValidatePSOs)
 //   Step 6:  Write SODB files (one per group, batch write of all collected entries)

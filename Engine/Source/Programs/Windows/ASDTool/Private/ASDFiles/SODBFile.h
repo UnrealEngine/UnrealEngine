@@ -132,7 +132,9 @@ private:
 enum class ESODBOpenMode : uint8
 {
 	Read,
-	Write
+	Write,
+	// Open an existing SODB for insert. Does not delete the file or recreate the schema.
+	WriteExisting
 };
 
 //--------------------------------------------------------------------------------------------------
@@ -156,7 +158,14 @@ public:
 	/** Read all entries from the SODB. */
 	virtual bool ReadEntries(TArray<FSODBEntry>& OutEntries) = 0;
 
-	/** Close/finalize the database. */
+	/** Commit pending writes and report failure before Close. D3D12 commits in WriteEntries. */
+	virtual bool FinalizeWrite()
+	{
+		return true;
+	}
+
+	/** Release the database without committing. Call FinalizeWrite and check its result first.
+	 *  Unfinalized SQL writes roll back on normal close/destruction, not after a process crash. */
 	virtual void Close() = 0;
 
 	/** Get timing stats in seconds. */
@@ -173,7 +182,10 @@ public:
 	~FD3D12SODBFile();
 
 	/** Set the factory to use. Must be called before Open(). */
-	void SetFactory(FSODBFactory* InFactory) { Factory = InFactory; }
+	void SetFactory(FSODBFactory* InFactory)
+	{
+		Factory = InFactory;
+	}
 
 	virtual bool Open(const FString& Path, ESODBOpenMode Mode) override;
 	virtual void SetApplicationDesc(const D3D12_APPLICATION_DESC& AppDesc) override;
@@ -193,13 +205,30 @@ private:
 // Helpers
 //--------------------------------------------------------------------------------------------------
 
+// Full 0..N-1 UBA batch split written once per unique SODBPath and shared across adapter jobs.
+// Batches[i] contains the global SODB indices in batch_i.sodb.
+// The owner must keep the split and its files alive until all consuming tasks complete.
+struct FSharedSODBSplit
+{
+	FString Dir;
+	TArray<TArray<int32>> Batches;
+};
+
+// Write the full 0..N-1 split under ParentDir. The caller owns cleanup after all consumers drain.
+bool WriteSharedSODBSplit(
+	const FString& ParentDir,
+	const TArray<FSODBEntry>& SODBEntries,
+	int32 BatchSize,
+	FSharedSODBSplit& OutSplit);
+
 /** Read PSO entries from an SODB via direct SQLite. Compressed SODBs are decompressed in
  *  place first; idempotent across re-runs. */
 bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries);
 
-/** Write a subset of SODB entries (by index) to a new or existing SODB file.
- *  Uses SQLite directly. Opens the file, writes the selected entries, and closes. */
-bool WriteSODBEntries(const FString& Path, const TArray<FSODBEntry>& Entries, TConstArrayView<int32> Indices, bool bCompressed = false);
+/** Write a subset of SODB entries (by index) to an SODB file.
+ *  Uses SQLite directly. Opens the file, writes the selected entries, and closes.
+ *  OpenMode Write (default) recreates the file. WriteExisting inserts into a copied template. */
+bool WriteSODBEntries(const FString& Path, const TArray<FSODBEntry>& Entries, TConstArrayView<int32> Indices, bool bCompressed = false, ESODBOpenMode OpenMode = ESODBOpenMode::Write);
 
 /** Verify that every shader subobject in Entry.StreamData has pShaderBytecode pointing into
  *  the matching Entry.StageDXBC[stage] buffer. Compiled out in shipping (DO_CHECK).

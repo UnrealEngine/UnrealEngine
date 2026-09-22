@@ -14,6 +14,9 @@ public class ASDToolTarget : TargetRules
 		EnablePlugins.Add("UbaController");
 
 		bBuildDeveloperTools = false;
+		// Programs default bEnableTrace off. Without this, UE_TRACE_ENABLED=0 and
+		// -trace / -tracehost / Insights auto-connect are compiled out.
+		bEnableTrace = true;
 
 		bool bDebugOrDevelopment = Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development;
 		bBuildWithEditorOnlyData = Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) && bDebugOrDevelopment;
@@ -36,7 +39,7 @@ public class ASDToolTarget : TargetRules
 		WindowsPlatform.bMergeIdenticalCOMDATs = true;
 		WindowsPlatform.bStripUnreferencedSymbols = true;
 
-		// SQLite needs system malloc (not UE custom allocator) for standalone tools
+		// Keep SQLite's native Win32 VFS; FMemory allocation is configured at runtime.
 		bCompileCustomSQLitePlatform = false;
 		GlobalDefinitions.Add("SQLITE_OS_OTHER=0");
 		GlobalDefinitions.Add("SQLITE_OS_WIN=1");

@@ -9,6 +9,34 @@
 namespace ASDTool
 {
 
+FString SanitizeCompileTempComponent(const FString& Component)
+{
+	FString Sanitized = Component;
+	static constexpr TCHAR InvalidCharacters[] = TEXT("<>:\"/\\|?*");
+	for (TCHAR& Character : Sanitized)
+	{
+		if (Character < 32 || FCString::Strchr(InvalidCharacters, Character) != nullptr)
+		{
+			Character = TEXT('_');
+		}
+	}
+	Sanitized.TrimStartAndEndInline();
+	while (Sanitized.EndsWith(TEXT(".")) || Sanitized.EndsWith(TEXT(" ")))
+	{
+		Sanitized.LeftChopInline(1);
+	}
+	return Sanitized.IsEmpty() ? TEXT("Unknown") : Sanitized;
+}
+
+FString MakeCompileJobTempDirectory(const FString& TempRoot, const FString& AdapterFamily, uint64 ABI, int32 JobIndex, const TCHAR* BackendName)
+{
+	return TempRoot
+		/ SanitizeCompileTempComponent(AdapterFamily)
+		/ FString::Printf(TEXT("abi_%llu"), (unsigned long long)ABI)
+		/ FString::Printf(TEXT("job_%d"), JobIndex)
+		/ BackendName;
+}
+
 //--------------------------------------------------------------------------------------------------
 // Process execution
 //--------------------------------------------------------------------------------------------------

@@ -3,15 +3,14 @@
 #include "ASDCompression.h"
 
 #include "ASDCoreLog.h"
+#include "ASDUtils.h"
 
 #include "Compression/OodleDataCompression.h"
 #include "GenericPlatform/GenericPlatformFile.h"
-#include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 
 namespace ASDCore
 {
@@ -102,32 +101,56 @@ static FString FormatMagic(uint32 Magic)
 	return FString(Chars);
 }
 
-static bool CompressBufferImpl(
-	TArrayView<const uint8> UncompressedBytes,
+bool CompressBuffer(
+	TArrayView64<const uint8> UncompressedBytes,
 	uint32                  Magic,
 	int64                   MinChunkSize,
-	const TCHAR*            DiagnosticName,
+	ECompressRecipe          Recipe,
 	TArray64<uint8>&        OutCompressedFile)
 {
-	const int64 UncompressedSize     = UncompressedBytes.Num();
+	OutCompressedFile.Reset();
+	const int64 UncompressedSize = UncompressedBytes.Num();
+	if (UncompressedSize <= 0 || UncompressedSize > MAX_UNCOMPRESSED_SIZE)
+	{
+		UE_LOGF(LogASDCore, Error, "Invalid uncompressed memory buffer size (%lld); supported range is 1 byte through 4 GiB", UncompressedSize);
+		return false;
+	}
 	const int64 CompressedBufferSize = FOodleDataCompression::CompressedBufferSizeNeeded(UncompressedSize);
+	if (CompressedBufferSize <= 0 || CompressedBufferSize > MAX_int64 - int64(sizeof(FCompressedHeader)))
+	{
+		UE_LOGF(LogASDCore, Error, "Invalid Oodle compression allocation size (%lld)", CompressedBufferSize);
+		return false;
+	}
 
 	TArray64<uint8> CompressedData;
 	CompressedData.SetNumUninitialized(CompressedBufferSize);
 
 	const double CompressStart = FPlatformTime::Seconds();
-	const int64 CompressedSize = FOodleDataCompression::CompressParallel(
-		CompressedData.GetData(), CompressedBufferSize,
-		UncompressedBytes.GetData(), UncompressedSize,
-		FOodleDataCompression::ECompressor::Kraken,
-		FOodleDataCompression::ECompressionLevel::Optimal2,
-		false,             // CompressIndependentChunks=false: keep cross-chunk dictionary for best ratio
-		MinChunkSize
-	);
+	const bool bOptimal2Parallel = Recipe == ECompressRecipe::Optimal2Parallel;
+	const FOodleDataCompression::ECompressionLevel Level = bOptimal2Parallel
+		? FOodleDataCompression::ECompressionLevel::Optimal2
+		: FOodleDataCompression::ECompressionLevel::Normal;
+	const TCHAR* RecipeName = bOptimal2Parallel ? TEXT("Optimal2Parallel") : TEXT("NormalSingleThreaded");
 
-	if (CompressedSize <= 0)
+	int64 CompressedSize = 0;
+	if (bOptimal2Parallel)
 	{
-		UE_LOGF(LogASDCore, Error, "Kraken compression failed for: %ls", DiagnosticName);
+		CompressedSize = FOodleDataCompression::CompressParallel(
+			CompressedData.GetData(), CompressedBufferSize,
+			UncompressedBytes.GetData(), UncompressedSize,
+			FOodleDataCompression::ECompressor::Kraken, Level, false, MinChunkSize);
+	}
+	else
+	{
+		CompressedSize = FOodleDataCompression::Compress(
+			CompressedData.GetData(), CompressedBufferSize,
+			UncompressedBytes.GetData(), UncompressedSize,
+			FOodleDataCompression::ECompressor::Kraken, Level);
+	}
+
+	if (CompressedSize <= 0 || CompressedSize > CompressedBufferSize)
+	{
+		UE_LOGF(LogASDCore, Error, "Kraken compression failed for: memory buffer");
 		return false;
 	}
 
@@ -144,25 +167,28 @@ static bool CompressBufferImpl(
 	const double CompressSeconds = FPlatformTime::Seconds() - CompressStart;
 	const double Ratio           = (double)UncompressedSize / (double)CompressedSize;
 	const double EncodeMBps      = (UncompressedSize / (1024.0 * 1024.0)) / FMath::Max(CompressSeconds, 0.001);
-	UE_LOGF(LogASDCore, Display, "  Compressed: %ls (%.1f MB -> %.1f MB, %.1f:1, %.1fs, %.1f MB/s, chunk=%lld MB)",
-		DiagnosticName,
+	UE_LOGF(LogASDCore, Display,
+		"  Compressed memory buffer (%.1f MB -> %.1f MB, %.1f:1, %.1fs, %.1f MB/s, recipe=%ls, level=%ls, mode=%ls, chunk=%lld MB)",
 		UncompressedSize / (1024.0 * 1024.0),
-		CompressedSize   / (1024.0 * 1024.0),
+		CompressedSize / (1024.0 * 1024.0),
 		Ratio, CompressSeconds, EncodeMBps,
-		(long long)(MinChunkSize >> 20));
+		RecipeName,
+		bOptimal2Parallel ? TEXT("Optimal2") : TEXT("Normal"),
+		bOptimal2Parallel ? TEXT("parallel") : TEXT("plain"),
+		bOptimal2Parallel ? (long long)(MinChunkSize >> 20) : 0LL);
 
 	return true;
 }
 
-static bool DecompressBufferImpl(
-	TArrayView<const uint8> CompressedFile,
+bool DecompressBuffer(
+	TArrayView64<const uint8> CompressedFile,
 	uint32                  ExpectedMagic,
-	const TCHAR*            DiagnosticName,
 	TArray64<uint8>&        OutBytes)
 {
-	if (CompressedFile.Num() < (int64)sizeof(FCompressedHeader))
+	OutBytes.Reset();
+	if (CompressedFile.Num() < int64(sizeof(FCompressedHeader)))
 	{
-		UE_LOGF(LogASDCore, Error, "Compressed file too small: %ls", DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Compressed memory buffer is too small");
 		return false;
 	}
 
@@ -171,14 +197,14 @@ static bool DecompressBufferImpl(
 
 	if (Header.Magic != ExpectedMagic)
 	{
-		UE_LOGF(LogASDCore, Error, "Invalid compressed file magic in: %ls", DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Invalid compressed memory buffer magic");
 		return false;
 	}
 
 	if (Header.Version != ASDCompressedVersion)
 	{
-		UE_LOGF(LogASDCore, Error, "Unsupported compressed file version %u (expected %u) in: %ls",
-			Header.Version, ASDCompressedVersion, DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Unsupported compressed memory buffer version %u (expected %u)",
+			Header.Version, ASDCompressedVersion);
 		return false;
 	}
 
@@ -189,13 +215,13 @@ static bool DecompressBufferImpl(
 	// Subtraction form to avoid signed overflow in the equivalent addition.
 	if (CompressedSize <= 0 || CompressedSize > CompressedFile.Num() - int64(sizeof(FCompressedHeader)))
 	{
-		UE_LOGF(LogASDCore, Error, "Invalid compressed size in: %ls", DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Invalid compressed size in memory buffer");
 		return false;
 	}
 
 	if (UncompressedSize <= 0 || UncompressedSize > MAX_UNCOMPRESSED_SIZE)
 	{
-		UE_LOGF(LogASDCore, Error, "Invalid uncompressed size (%lld) in: %ls", UncompressedSize, DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Invalid uncompressed memory buffer size (%lld); supported range is 1 byte through 4 GiB", UncompressedSize);
 		return false;
 	}
 
@@ -205,55 +231,22 @@ static bool DecompressBufferImpl(
 		OutBytes.GetData(), UncompressedSize,
 		CompressedData, CompressedSize))
 	{
-		UE_LOGF(LogASDCore, Error, "Kraken decompression failed for: %ls", DiagnosticName);
+		UE_LOGF(LogASDCore, Error, "Kraken decompression failed for memory buffer");
 		return false;
 	}
 
-	UE_LOGF(LogASDCore, Display, "  Decompressed: %ls (%.1f MB -> %.1f MB)",
-		DiagnosticName,
+	UE_LOGF(LogASDCore, Display, "  Decompressed memory buffer (%.1f MB -> %.1f MB)",
 		CompressedSize   / (1024.0 * 1024.0),
 		UncompressedSize / (1024.0 * 1024.0));
 
 	return true;
 }
 
-/** Write Bytes to a sibling .compress.tmp then atomically replace FilePath. Original intact on
- *  in-process failure; see the Move() comment below for the crash-vs-power-loss caveats.
- *  Suffix is shared contract with GenerateSODB's -Clean cleanup -- keep them in sync. */
-static bool ReplaceFileAtomically(const FString& FilePath, TArrayView<const uint8> Bytes, const TCHAR* DiagnosticName)
-{
-	const FString TempPath = FilePath + TEXT(".compress.tmp");
-	if (!FFileHelper::SaveArrayToFile(MakeArrayView(Bytes.GetData(), Bytes.Num()), *TempPath))
-	{
-		UE_LOGF(LogASDCore, Error, "Failed to write temp file for in-place replacement: %ls (target: %ls)", *TempPath, DiagnosticName);
-		IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true);
-		return false;
-	}
-
-	// IFileManager::Move on Windows = MoveFileEx with MOVEFILE_REPLACE_EXISTING. Atomic
-	// replacement under normal operation when src and dst are on the same volume; NOT
-	// crash-safe across power loss (no MOVEFILE_WRITE_THROUGH, no fsync). Build artifacts
-	// are reproducible, so a torn rename means we re-run the step -- acceptable.
-	//
-	// EvenIfReadOnly=false is intentional. SODB/PSDB outputs live under Saved/ASD/ and
-	// are never RO-marked by Perforce or by the build flows that consume them (Horde
-	// agent workspaces, UBA, Wine). If a Move ever fails because the target is RO,
-	// that means we're writing into a directory we shouldn't be -- surface the failure
-	// rather than mask it by force-replacing.
-	if (!IFileManager::Get().Move(*FilePath, *TempPath, /*Replace=*/true, /*EvenIfReadOnly=*/false, /*Attributes=*/false, /*bDoNotRetryOrError=*/false))
-	{
-		UE_LOGF(LogASDCore, Error, "Failed to atomically replace file with temp: %ls (target: %ls)", *TempPath, DiagnosticName);
-		IFileManager::Get().Delete(*TempPath, /*RequireExists=*/false, /*EvenReadOnly=*/false, /*Quiet=*/true);
-		return false;
-	}
-	return true;
-}
-
-//--------------------------------------------------------------------------------------------------
-// Public API
-//--------------------------------------------------------------------------------------------------
-
-bool CompressFileInPlace(const FString& FilePath, uint32 Magic, int64 MinChunkSize)
+bool CompressFileInPlace(
+	const FString& FilePath,
+	uint32 Magic,
+	int64 MinChunkSize,
+	ECompressRecipe Recipe)
 {
 	TArray64<uint8> UncompressedData;
 	if (!FFileHelper::LoadFileToArray(UncompressedData, *FilePath))
@@ -262,15 +255,13 @@ bool CompressFileInPlace(const FString& FilePath, uint32 Magic, int64 MinChunkSi
 		return false;
 	}
 
-	const FString DiagnosticName = FPaths::GetCleanFilename(FilePath);
-
 	TArray64<uint8> OutputData;
-	if (!CompressBufferImpl(UncompressedData, Magic, MinChunkSize, *DiagnosticName, OutputData))
+	if (!CompressBuffer(UncompressedData, Magic, MinChunkSize, Recipe, OutputData))
 	{
 		return false;
 	}
 
-	return ReplaceFileAtomically(FilePath, MakeArrayView(OutputData.GetData(), OutputData.Num()), *DiagnosticName);
+	return WriteBufferToFileAtomically(OutputData, FilePath);
 }
 
 bool DecompressFileInPlace(const FString& FilePath, uint32 ExpectedMagic)
@@ -305,15 +296,13 @@ bool DecompressFileInPlace(const FString& FilePath, uint32 ExpectedMagic)
 		return false;
 	}
 
-	const FString DiagnosticName = FPaths::GetCleanFilename(FilePath);
-
 	TArray64<uint8> UncompressedData;
-	if (!DecompressBufferImpl(FileData, ExpectedMagic, *DiagnosticName, UncompressedData))
+	if (!DecompressBuffer(FileData, ExpectedMagic, UncompressedData))
 	{
 		return false;
 	}
 
-	return ReplaceFileAtomically(FilePath, MakeArrayView(UncompressedData.GetData(), UncompressedData.Num()), *DiagnosticName);
+	return WriteBufferToFileAtomically(UncompressedData, FilePath);
 }
 
 } // namespace ASDCore

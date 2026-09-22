@@ -145,7 +145,13 @@ public:
 	/** Bind to an already-mapped region. Validates header magic + version. Returns false on bad data. */
 	bool Open(void* MappedBase, uint64 MappedSize);
 
-	int32 Num() const { return Header ? (int32)Header->NumEntries : 0; }
+	int32 Num() const
+	{
+		return Header ? (int32)Header->NumEntries : 0;
+	}
+
+	/** Stable identity remains available when stream reconstruction fails. */
+	TConstArrayView<uint8> GetGroupKey(int32 Index) const;
 
 	/**
 	 * Build a D3D12 pipeline state stream for entry [Index] into OutScratch (graphics:

@@ -1,519 +1,384 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-#include "CompilePipeline.h" 
-#include "Commands/ASDToolCommands.h"   
-
+#include "CompilePipeline.h"
+#include "CompileProtocol.h"
+#include "Commands/ASDToolCommands.h"
 #include "Setup/ASDCompileJobList.h"
-
-// UBA controller interface.
+#include "Utils/ASDToolUtil.h"
 #include "DistributedBuildControllerInterface.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
-
-// ASDTool helpers.
-#include "Utils/ASDToolUtil.h"
-
-// File-system helpers.
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
-#include "Misc/ScopeExit.h"
-
+#include "Misc/ScopeLock.h"
 #include "Async/Future.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Tasks/Task.h"
+#include <atomic>
 
 namespace ASDTool
 {
-
-// ================================================================================================
-// AcquireUbaController -- load and initialize the supported UBA controller.
-// ================================================================================================
-
 IDistributedBuildController* AcquireUbaController(FString& OutError)
 {
-	// DesktopPlatform must be loaded before Horde login (FHordeHttpClient::Login uses
-	// FDesktopPlatformModule::TryGet, which returns null unless the module is already loaded).
 	FModuleManager::Get().LoadModule(TEXT("DesktopPlatform"));
-
 	if (!FModuleManager::Get().LoadModule(FName(TEXT("UbaController"))))
 	{
 		OutError = TEXT("failed to load UbaController module");
 		return nullptr;
 	}
-
-	TArray<IDistributedBuildController*> Controllers =
-		IModularFeatures::Get().GetModularFeatureImplementations<IDistributedBuildController>(
-			IDistributedBuildController::GetModularFeatureType());
-
-	for (IDistributedBuildController* C : Controllers)
+	TArray<IDistributedBuildController*> Controllers = IModularFeatures::Get().GetModularFeatureImplementations<IDistributedBuildController>(IDistributedBuildController::GetModularFeatureType());
+	for (IDistributedBuildController* Controller : Controllers)
 	{
-		if (C && C->IsSupported())
+		if (Controller && Controller->IsSupported())
 		{
-			C->InitializeController();
-			UE_LOGF(LogASDTool, Display, "UBA: using controller '%ls'", *C->GetName());
-			return C;
+			// Order matters: SupportsVirtualFiles() reports the state of the dispatcher thread
+			// that InitializeController() creates, so querying first would always answer false.
+			// A controller rejected here stays initialized -- IDistributedBuildController has no
+			// teardown entry point, and re-initializing one trips an ensure. Module shutdown
+			// owns the lifetime.
+			Controller->InitializeController();
+			if (!Controller->SupportsVirtualFiles())
+			{
+				continue;
+			}
+			UE_LOGF(LogASDTool, Display, "UBA: using controller '%ls'", *Controller->GetName());
+			return Controller;
 		}
 	}
-
-	OutError = TEXT("no supported IDistributedBuildController found");
+	OutError = TEXT("no supported virtual-file IDistributedBuildController found");
 	return nullptr;
 }
 
-// ================================================================================================
-// SplitBatches -- split indices into chunks of at most BatchSize.
-// ================================================================================================
-
-static TArray<TArray<int32>> SplitBatches(TArray<int32> Indices, int32 BatchSize)
+static bool IsSqliteOutput(TConstArrayView<uint8> Data)
 {
-	TArray<TArray<int32>> Batches;
-	const int32 NumTotal = Indices.Num();
-	if (NumTotal == 0)
-	{
-		return Batches;
-	}
-
-	const int32 NumBatches = FMath::DivideAndRoundUp(NumTotal, BatchSize);
-	Batches.Reserve(NumBatches);
-
-	int32 Start = 0;
-	for (int32 i = 0; i < NumBatches; ++i)
-	{
-		const int32 End = FMath::Min(Start + BatchSize, NumTotal);
-		TArray<int32>& Batch = Batches.Emplace_GetRef();
-		Batch.Append(Indices.GetData() + Start, End - Start);
-		Start = End;
-	}
-	return Batches;
+	static const uint8 Magic[16] = {'S','Q','L','i','t','e',' ','f','o','r','m','a','t',' ','3',0};
+	return Data.Num() >= UE_ARRAY_COUNT(Magic) && FMemory::Memcmp(Data.GetData(), Magic, sizeof(Magic)) == 0;
 }
 
-// ================================================================================================
-// MakeUniqueTempDir -- create a unique shared directory next to the output.
-// ================================================================================================
-
-static FString MakeUniqueTempDir(const FString& JobOutputPath)
+static bool FileLooksLikeSqlite(const FString& Path)
 {
-	return FPaths::GetPath(JobOutputPath)
-		/ FString::Printf(TEXT(".uba_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Path));
+	uint8 Header[16];
+	if (!Reader || Reader->TotalSize() < sizeof(Header) || Reader->TotalSize() > MAX_int32)
+	{
+		return false;
+	}
+	Reader->Serialize(Header, sizeof(Header));
+	return !Reader->IsError() && IsSqliteOutput(MakeArrayView(Header));
 }
 
-// ================================================================================================
-// BuildCompileArgs -- build the command line for the selected worker backend.
-// ================================================================================================
-
-static FString BuildCompileArgs(ECompileBackend Backend, const FString& TempSODBPath, const FString& TempPSDBPath, const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc)
+// Slots are allocated before enqueue and never moved. Each callback writes exactly one slot.
+struct FUbaBatch
 {
-	if (Backend == ECompileBackend::InProcess)
-	{
-		return FString::Printf(
-			TEXT("compileworker -SODBPath=\"%s\" -OutputPath=\"%s\" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu"),
-			*TempSODBPath, *TempPSDBPath, *Job.PluginDLL,
-			*Job.AdapterFamily, (unsigned long long)Job.ABI,
-			*AppDesc.AppName, *AppDesc.ExeFilename, (unsigned long long)AppDesc.AppVersion,
-			*AppDesc.EngineName, (unsigned long long)AppDesc.EngineVersion);
-	}
-	else
-	{
-		return FString::Printf(
-			TEXT("compile \"%s\" \"%s\" --plugin \"%s\" --adapter-family \"%s\" --abi %llu --name \"%s\" --exe-filename \"%s\" --app-version %llu --engine \"%s\" --engine-version %llu"),
-			*TempSODBPath, *TempPSDBPath, *Job.PluginDLL,
-			*Job.AdapterFamily, (unsigned long long)Job.ABI,
-			*AppDesc.AppName, *AppDesc.ExeFilename, (unsigned long long)AppDesc.AppVersion,
-			*AppDesc.EngineName, (unsigned long long)AppDesc.EngineVersion);
-	}
-}
+	int32 BatchIndex = INDEX_NONE;
+	FString RequestId;
+	FString BatchId;
+	FString OutputPath;
+	TArray<FString> ExpectedKeys;
+	FTaskCommandData Command;
+	FDistributedBuildTaskResult Result{0, false, {}};
+	// -1 means the controller never invoked our validator; fail closed in that case.
+	std::atomic<int32> ValidationStatus{-1};
+	UE::Tasks::FTaskEvent Complete{TEXT("ASD UBA batch complete")};
 
-// ================================================================================================
-// FindWorkerExePath -- resolve the worker executable for the selected backend.
-// ================================================================================================
-
-static FString FindWorkerExePath(ECompileBackend Backend)
+	~FUbaBatch()
+	{
+		Complete.Trigger();
+	}
+};
+struct FUbaDispatchState
 {
-	if (Backend == ECompileBackend::InProcess)
-	{
-		return FString(FPlatformProcess::ExecutablePath());
-	}
-
-	return FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.exe"));
-}
-
-// ================================================================================================
-// RemapAndAppendFailures -- remap batch-local fail-file indices to global SODB indices.
-// ================================================================================================
-struct FRemappedFailureCounts
-{
-	int32 NumFailed = 0;
-	int32 NumSkippedUnsupported = 0;
+	FString TempDir;
+	FString OutputPath;
+	FString RequestId;
+	FString Error;
+	int32 NumRequested = 0;
+	bool bShardsInMemory = true;
+	TArray<TUniquePtr<FUbaBatch>> Batches;
+	UE::Tasks::FTaskEvent SubmittedAndComplete{TEXT("ASD UBA submission sealed and drained")};
 };
 
-static FRemappedFailureCounts RemapAndAppendFailures(const FString& BatchFailPath, const TArray<int32>& GlobalIndices, FString& OutGlobalFail)
+static FString BuildCompileArgs(const FString& SODBPath, const FUbaBatch& Batch,
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& Common, bool bSubset)
 {
-	FString Contents;
-	if (!FFileHelper::LoadFileToString(Contents, *BatchFailPath))
+	FString Args = FString::Printf(
+		TEXT("compileworker -traceautostart=0 -SODBPath=\"%s\" -OutputPath=\"%s\" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu -RequestId=\"%s\" -BatchId=\"%s\""),
+		*SODBPath, *Batch.OutputPath, *Job.PluginDLL, *Job.AdapterFamily, Job.ABI,
+		*Common.AppName, *Common.ExeFilename, Common.AppVersion, *Common.EngineName, Common.EngineVersion,
+		*Batch.RequestId, *Batch.BatchId);
+	if (bSubset)
 	{
-		return {};
+		Args += FString::Printf(TEXT(" -SelectionPath=\"%s\""), *Batch.Command.InputFileName);
 	}
+	return Args;
+}
 
-	FRemappedFailureCounts Counts;
-	TArray<FString> Lines;
-	Contents.ParseIntoArrayLines(Lines);
-	for (const FString& Line : Lines)
+static bool PrepareBatches(FUbaDispatchState& State, const TArray<FSODBEntry>& Entries,
+	TConstArrayView<int32> Indices, const FSharedSODBSplit& Split,
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& Common)
+{
+	TArray<int32> ValidatedIndices;
+	if (!ResolveCompileSelection(Entries, nullptr, ValidatedIndices, State.Error))
 	{
-		const FString Trimmed = Line.TrimStartAndEnd();
-		if (Trimmed.IsEmpty() || Trimmed.StartsWith(TEXT("#")))
+		return false;
+	}
+	TSet<int32> Requested;
+	for (int32 Index : Indices)
+	{
+		if (!Entries.IsValidIndex(Index) || Requested.Contains(Index))
 		{
-			continue;
+			State.Error = TEXT("Invalid or duplicate compile index");
+			return false;
 		}
-		const int32 ReasonOffset = Trimmed.Find(TEXT("reason="));
-		FString Reason;
-		if (ReasonOffset != INDEX_NONE)
+		Requested.Add(Index);
+	}
+	TSet<int32> Coverage;
+	for (const TArray<int32>& Batch : Split.Batches)
+	{
+		for (int32 Index : Batch)
 		{
-			Reason = Trimmed.Mid(ReasonOffset + 7);
-			const int32 ReasonEnd = Reason.Find(TEXT(" "));
-			if (ReasonEnd != INDEX_NONE)
+			if (!Entries.IsValidIndex(Index) || Coverage.Contains(Index))
 			{
-				Reason.LeftInline(ReasonEnd, EAllowShrinking::No);
+				State.Error = TEXT("Shared SODB split has invalid or duplicate membership");
+				return false;
+			}
+			Coverage.Add(Index);
+		}
+	}
+	if (Split.Dir.IsEmpty() || Coverage.Num() != Entries.Num())
+	{
+		State.Error = TEXT("UBA requires a complete shared SODB split");
+		return false;
+	}
+	for (int32 BatchIndex = 0; BatchIndex < Split.Batches.Num(); ++BatchIndex)
+	{
+		const TArray<int32>& Members = Split.Batches[BatchIndex];
+		TArray<FString> ExpectedKeys;
+		for (int32 Index : Members)
+		{
+			if (Requested.Contains(Index))
+			{
+				ExpectedKeys.Add(GroupKeyToString(Entries[Index].Key));
 			}
 		}
-		const bool bSkippedUnsupported = Reason == TEXT("unsupported");
-		const int32 Eq = Trimmed.Find(TEXT("index="));
-		if (Eq == INDEX_NONE)
+		if (ExpectedKeys.IsEmpty())
 		{
 			continue;
 		}
-		// Split "index=<local>" from the trailing " hresult=0x..." remainder.
-		FString Rest = Trimmed.RightChop(Eq + 6);   // +6 = len("index=")
-		FString LocalStr  = Rest;
-		FString HResultPart;
-		const int32 Sp = Rest.Find(TEXT(" "));
-		if (Sp != INDEX_NONE)
+		TUniquePtr<FUbaBatch> Batch = MakeUnique<FUbaBatch>();
+		Batch->ExpectedKeys = MoveTemp(ExpectedKeys);
+		Batch->BatchIndex = BatchIndex;
+		Batch->RequestId = State.RequestId;
+		Batch->BatchId = FString::FromInt(BatchIndex);
+		Batch->OutputPath = State.TempDir / FString::Printf(TEXT("batch_%d.psdb"), BatchIndex);
+		FTaskCommandData& Command = Batch->Command;
+		Command.Command = FPlatformProcess::ExecutablePath();
+		Command.WorkingDirectory = FPaths::GetPath(Command.Command);
+		Command.DispatcherPID = FPlatformProcess::GetCurrentProcessId();
+		Command.OutputFileName = Batch->OutputPath;
+		Command.AdditionalOutputFolders.Add(State.TempDir);
+		// Never register the shared SODB as a task's primary virtual input.
+		Command.InputFileName = State.TempDir / FString::Printf(TEXT("batch_%d.request.json"), BatchIndex);
+		const bool bSubset = Batch->ExpectedKeys.Num() != Members.Num();
+		if (bSubset)
 		{
-			LocalStr    = Rest.Left(Sp);
-			HResultPart = Rest.RightChop(Sp);       // includes leading space
-		}
-		// Require a complete decimal index before converting it; malformed text must not map to
-		// an unrelated batch entry through Atoi's prefix parsing.
-		if (LocalStr.IsEmpty())
-		{
-			UE_LOGF(LogASDTool, Warning, "  [UBA] Skipping malformed fail-file entry (empty index): '%ls'", *Trimmed);
-			continue;
-		}
-		bool bValidIndex = true;
-		for (TCHAR Character : LocalStr)
-		{
-			if (Character < TEXT('0') || Character > TEXT('9'))
+			FCompileRequest Request{Batch->RequestId, Batch->BatchId, Batch->ExpectedKeys};
+			if (!SerializeCompileRequest(Request, Command.InputFileData, State.Error))
 			{
-				bValidIndex = false;
-				break;
+				return false;
 			}
-		}
-		if (!bValidIndex)
-		{
-			UE_LOGF(LogASDTool, Warning, "  [UBA] Skipping malformed fail-file entry (unparseable index): '%ls'", *Trimmed);
-			continue;
-		}
-		const int32 Local = FCString::Atoi(*LocalStr);
-		if (!GlobalIndices.IsValidIndex(Local))
-		{
-			continue;
-		}
-		if (bSkippedUnsupported)
-		{
-			++Counts.NumSkippedUnsupported;
 		}
 		else
 		{
-			++Counts.NumFailed;
-			OutGlobalFail += FString::Printf(TEXT("index=%d%s\n"), GlobalIndices[Local], *HResultPart);
+			// Full batch: no selection option; the unique dummy input remains virtual.
+			Command.InputFileData.Add(0);
 		}
-	}
-	return Counts;
-}
-
-// Per-batch state tracked during UBA dispatch. This struct is an implementation detail --
-// it needs the full FDistributedBuildTaskResult definition which lives in the UBA headers.
-struct FUbaBatch
-{
-	FString TempSODBPath;
-	FString TempPSDBPath;
-	TFuture<FDistributedBuildTaskResult> UbaFuture;
-};
-
-// ================================================================================================
-// DispatchUbaBatches  --  Phase 1: write a temp SODB per batch and enqueue a UBA task for each.
-// Fills OutBatchesData (one FUbaBatch per batch). Returns false if a temp SODB write fails.
-// ================================================================================================
-static bool DispatchUbaBatches(
-	IDistributedBuildController&        Controller,
-	const TArray<FSODBEntry>&           SODBEntries,
-	const TArray<TArray<int32>>&        Batches,
-	const FString&                      TempDir,
-	const FString&                      WorkerExe,
-	ECompileBackend                     Backend,
-	const ASDCore::FASDCompileJobItem&  Job,
-	const ASDCore::FApplicationDesc&    Common,
-	bool                                bUseVirtualFiles,
-	TArray<FUbaBatch>&                  OutBatchesData)
-{
-	const int32 NumBatches = Batches.Num();
-	OutBatchesData.Reserve(NumBatches);
-
-	for (int32 i = 0; i < NumBatches; ++i)
-	{
-		const FString TempSODB = TempDir / FString::Printf(TEXT("batch_%d.sodb"), i);
-		const FString TempPSDB = TempDir / FString::Printf(TEXT("batch_%d.psdb"), i);
-
-		// Materialize the batch's entries into an SODB the compiler can consume.
-		if (!WriteSODBEntries(TempSODB, SODBEntries, Batches[i]))
+		const FString SODBPath = Split.Dir / FString::Printf(TEXT("batch_%d.sodb"), BatchIndex);
+		if (!FPaths::FileExists(SODBPath))
 		{
-			UE_LOGF(LogASDTool, Error, "  [UBA] Batch %d/%d: failed to write temp SODB %ls",
-				i + 1, NumBatches, *TempSODB);
-
-			// Earlier batches may already be running. Settle every future before the caller's
-			// scope guard removes TempDir, otherwise agents can continue using deleted files.
-			for (FUbaBatch& EnqueuedBatch : OutBatchesData)
-			{
-				EnqueuedBatch.UbaFuture.Get();
-			}
+			State.Error = FString::Printf(TEXT("Missing shared batch SODB: %s"), *SODBPath);
 			return false;
 		}
-
-		// Build the UBA task descriptor.
-		FTaskCommandData TaskData;
-		TaskData.Command           = WorkerExe;
-		TaskData.WorkingDirectory  = FPaths::GetPath(WorkerExe);
-		TaskData.ExtraCommandArgs  = BuildCompileArgs(Backend, TempSODB, TempPSDB, Job, Common);
-		TaskData.Description       = FString::Printf(TEXT("ASD UBA %ls batch %d/%d"),
-			*Job.AdapterFamily, i + 1, NumBatches);
-		TaskData.DispatcherPID     = FPlatformProcess::GetCurrentProcessId();
-		TaskData.AdditionalOutputFolders.Add(TempDir);
-
-		// Virtual files: ship SODB bytes as InputFileData so the agent reads from memory.
-		// Non-virtual: agent reads the real file path (must be accessible).
-		TaskData.InputFileName  = TempSODB;
-		TaskData.OutputFileName = TempPSDB;
-		if (bUseVirtualFiles)
+		Command.ExtraCommandArgs = BuildCompileArgs(SODBPath, *Batch, Job, Common, bSubset);
+		Command.Description = FString::Printf(TEXT("ASD UBA %s batch %d"), *Job.AdapterFamily, BatchIndex);
+		FUbaBatch* StableBatch = Batch.Get();
+		Command.OutputValidator = [StableBatch](const FOutputDataValidationContext& Context)
 		{
-			TArray<uint8> SodbBytes;
-			if (FFileHelper::LoadFileToArray(SodbBytes, *TempSODB))
-			{
-				TaskData.InputFileData = MoveTemp(SodbBytes);
-			}
-			else
-			{
-				UE_LOGF(LogASDTool, Warning,
-					"  [UBA] Batch %d/%d: failed to load temp SODB for virtual file transport; "
-					"falling back to real file path (must be agent-accessible).",
-					i + 1, NumBatches);
-			}
-		}
-
-		// Provide a custom output validator so HandleUbaJobFinished can validate PSDB
-		// format instead
-		TaskData.OutputValidator = [](const FOutputDataValidationContext& Context) -> bool
-		{
-			// Uncompressed PSDB: SQLite header magic (16 bytes at offset 0).
-			// "SQLite format 3\0"
-			auto IsSqliteOutput = [](TArrayView<const uint8> Data) -> bool
-			{
-				static const uint8 SqliteMagic[16] = {'S','Q','L','i','t','e',' ','f','o','r','m','a','t',' ','3',0};
-				return Data.Num() >= 16 &&
-					FMemory::Memcmp(Data.GetData(), SqliteMagic, 16) == 0;
-			};
-
-			if (!Context.OutputData.IsEmpty())
-			{
-				return IsSqliteOutput(Context.OutputData);
-			}
-
-			if (Context.ExitCode == 0)
-			{
-				TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*Context.OutputFileName));
-				uint8 Header[16];
-				if (FileReader && FileReader->TotalSize() >= UE_ARRAY_COUNT(Header))
-				{
-					FileReader->Serialize(Header, sizeof(Header));
-					if (!FileReader->IsError())
-					{
-						return IsSqliteOutput(MakeArrayView(Header, UE_ARRAY_COUNT(Header)));
-					}
-				}
-			}
-
-			return false;
+			// The controller masks some exit statuses; test the real status before disk fallback.
+			const bool bValid = Context.ExitCode == 0
+				&& (Context.OutputData.IsEmpty() ? FileLooksLikeSqlite(Context.OutputFileName) : IsSqliteOutput(Context.OutputData));
+			StableBatch->ValidationStatus.store(bValid ? 1 : 0, std::memory_order_release);
+			return bValid;
 		};
-
-		FUbaBatch& Batch = OutBatchesData.Emplace_GetRef();
-		Batch.TempSODBPath = TempSODB;
-		Batch.TempPSDBPath = TempPSDB;
-		Batch.UbaFuture    = Controller.EnqueueTask(TaskData);
+		State.Batches.Add(MoveTemp(Batch));
 	}
 	return true;
 }
 
-// ================================================================================================
-// CollectUbaResults  --  Phase 2: wait for every task, read back each PSDB shard, and aggregate
-// per-PSO failures (remapped batch-local -> global) into the job-level <OutputPath>.fail.
-// ================================================================================================
-static FCompileDispatchResult CollectUbaResults(
-	TArray<FUbaBatch>&                  BatchesData,
-	const TArray<TArray<int32>>&        Batches,
-	const ASDCore::FASDCompileJobItem&  Job,
-	uint64                              ExpectedProfileVersion)
+static void MarkFatal(FCompileDispatchResult& Result, const FString& Stage, const FString& Error)
 {
+	MarkCompileReportFatal(Result.Report, Stage, Error);
+	UE_LOGF(LogASDTool, Error, "UBA %ls: %ls", *Stage, *Error);
+}
+
+static FCompileDispatchResult CollectUbaResults(FUbaDispatchState& State)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CompileUBA_Collect);
 	FCompileDispatchResult Result;
-	const int32 NumBatches = BatchesData.Num();
-	TArray<FPSDBEntry> CombinedResult;
-	FString GlobalFailContent;          // aggregated per-PSO failures, global SODB indices
-	int32 NumSucceeded = 0;
-
-	for (int32 i = 0; i < NumBatches; ++i)
+	Result.UbaTempDir = State.TempDir;
+	Result.Report.RequestId = State.RequestId;
+	Result.Report.BatchId = TEXT("job");
+	Result.Report.NumRequested = State.NumRequested;
+	if (!State.Error.IsEmpty())
 	{
-		FUbaBatch& B = BatchesData[i];
-		FDistributedBuildTaskResult TaskResult = B.UbaFuture.Get();
-		const bool bTaskOk = TaskResult.bCompleted && TaskResult.ReturnCode == 0;
-
-		if (!bTaskOk)
+		MarkFatal(Result, TEXT("dispatch"), State.Error);
+	}
+	for (TUniquePtr<FUbaBatch>& BatchPtr : State.Batches)
+	{
+		FUbaBatch& Batch = *BatchPtr;
+		FCompileReport Report;
+		FString Error;
+		if (!ReadCompileReport(Batch.OutputPath + TEXT(".report.json"), Report, Error)
+			|| !ValidateCompileReportData(Report, Batch.RequestId, Batch.BatchId, Batch.ExpectedKeys, Error))
 		{
-			UE_LOGF(LogASDTool, Warning, "  [UBA] Batch %d/%d FAILED (exit=%d completed=%d) -- logging %d PSO(s) as failed",
-				i + 1, NumBatches, TaskResult.ReturnCode, TaskResult.bCompleted ? 1 : 0, Batches[i].Num());
-			Result.NumFailed += Batches[i].Num();
-			// The worker only exits non-zero on setup failure, so a failed task is an
-			// infrastructure error, not a per-PSO compile failure.
-			Result.bDispatchFailed = true;
-			// Record every PSO in the failed batch so they appear in the .fail file rather
-			// than silently vanishing from the output. Use E_FAIL as a synthetic HRESULT.
-			for (int32 GlobalIdx : Batches[i])
-			{
-				GlobalFailContent += FString::Printf(TEXT("index=%d hresult=0x%08X\n"), GlobalIdx, (uint32)E_FAIL);
-			}
+			MarkFatal(Result, TEXT("report"), Error);
 			continue;
 		}
-
-		// When using virtual files (ShouldWriteToDisk=false), the output data arrives
-		// via TaskResult.OutputData rather than being written to disk by the agent.
-		// Materialize it so ReadPSDBEntries can find it at the expected path. 
-		// It reads sql directly from file path
-		if (TaskResult.OutputData.Num() > 0)
+		// Retain trustworthy observed outcomes even if finalization or a late process exit failed.
+		Result.Report.NumFailed += Report.NumFailed;
+		Result.Report.NumSkippedUnsupported += Report.NumSkippedUnsupported;
+		Result.Report.Outcomes.Append(MoveTemp(Report.Outcomes));
+		if (Report.bFatal)
 		{
-			FFileHelper::SaveArrayToFile(TaskResult.OutputData, *B.TempPSDBPath);
+			MarkFatal(Result, Report.FatalStage, Report.Error);
+			continue;
 		}
-
-		// Read the compiled PSDB shard written by the agent.
-		TArray<FPSDBEntry> BatchEntries;
-		FPSDBMetadata ShardMeta;
-		const bool bReadOk = ReadPSDBEntries(B.TempPSDBPath, EPSDBBackend::Sql, ShardMeta, BatchEntries);
-		const bool bShardProfileOk = bReadOk &&
-			(ShardMeta.AppProfileVersion == ExpectedProfileVersion);
-		if (bShardProfileOk)
+		if (!Batch.Result.bCompleted || Batch.Result.ReturnCode != 0
+			|| Batch.ValidationStatus.load(std::memory_order_acquire) != 1)
 		{
-			CombinedResult.Append(MoveTemp(BatchEntries));
-			++NumSucceeded;
+			MarkFatal(Result, TEXT("dispatch"), FString::Printf(TEXT("Batch %d did not complete successfully"), Batch.BatchIndex));
+			continue;
+		}
+		if (Report.NumSucceeded == 0)
+		{
+			continue;
+		}
+		if (State.bShardsInMemory)
+		{
+			if (IsSqliteOutput(Batch.Result.OutputData))
+			{
+				Result.ShardPSDBBytes.Add(MoveTemp(Batch.Result.OutputData));
+			}
+			else
+			{
+				TArray<uint8> Bytes;
+				if (!FileLooksLikeSqlite(Batch.OutputPath) || !FFileHelper::LoadFileToArray(Bytes, *Batch.OutputPath) || !IsSqliteOutput(Bytes))
+				{
+					MarkFatal(Result, TEXT("capture"), TEXT("Missing or invalid finalized PSDB shard"));
+					continue;
+				}
+				Result.ShardPSDBBytes.Add(MoveTemp(Bytes));
+			}
 		}
 		else
 		{
-			if (bReadOk && !bShardProfileOk)
+			if (!Batch.Result.OutputData.IsEmpty()
+				&& (!IsSqliteOutput(Batch.Result.OutputData) || !FFileHelper::SaveArrayToFile(Batch.Result.OutputData, *Batch.OutputPath)))
 			{
-				ReportProfileVersionMismatch(ShardMeta.AppProfileVersion, ExpectedProfileVersion, B.TempPSDBPath);
+				MarkFatal(Result, TEXT("capture"), TEXT("Could not save finalized PSDB shard"));
+				continue;
 			}
-			// The shard is unusable; count the whole batch once and do not parse its fail file.
-			UE_LOGF(LogASDTool, Warning, "  [UBA] Batch %d/%d: failed to read PSDB result %ls",
-				i + 1, NumBatches, *B.TempPSDBPath);
-			Result.NumFailed += Batches[i].Num();
-			Result.bDispatchFailed = true;
-			for (int32 GlobalIdx : Batches[i])
+			if (!FileLooksLikeSqlite(Batch.OutputPath))
 			{
-				GlobalFailContent += FString::Printf(TEXT("index=%d hresult=0x%08X\n"), GlobalIdx, (uint32)E_FAIL);
+				MarkFatal(Result, TEXT("capture"), TEXT("Missing or invalid finalized PSDB shard"));
+				continue;
 			}
-			continue;
+			Result.ShardPSDBPaths.Add(Batch.OutputPath);
 		}
-
-		// Per-PSO failures the worker recorded, remapped from batch-local to global SODB indices.
-		const FRemappedFailureCounts Counts = RemapAndAppendFailures(
-			B.TempPSDBPath + TEXT(".fail"), Batches[i], GlobalFailContent);
-		Result.NumFailed += Counts.NumFailed;
-		Result.NumSkippedUnsupported += Counts.NumSkippedUnsupported;
+		Result.Report.NumSucceeded += Report.NumSucceeded;
 	}
-
-	if (!GlobalFailContent.IsEmpty())
+	if (Result.Report.bFatal)
 	{
-		const FString JobFailPath = Job.OutputPath + TEXT(".fail");
-		FFileHelper::SaveStringToFile(GlobalFailContent, *JobFailPath);
-		UE_LOGF(LogASDTool, Warning, "  [UBA] per-PSO compile failure(s) logged in %ls", *JobFailPath);
+		Result.ShardPSDBBytes.Reset();
+		Result.ShardPSDBPaths.Reset();
 	}
-
-	UE_LOGF(LogASDTool, Display,
-		"  [UBA] %d PSO(s) compiled for %ls (ABI %llu) -- %d batch(es) OK, %d skipped unsupported, %d fatal PSO failures",
-		CombinedResult.Num(), *Job.AdapterFamily, Job.ABI, NumSucceeded, Result.NumSkippedUnsupported, Result.NumFailed);
-
-	Result.Entries = MoveTemp(CombinedResult);
+	if (!WriteCompileReport(State.OutputPath + TEXT(".report.json"), Result.Report))
+	{
+		MarkFatal(Result, TEXT("report"), TEXT("Could not write required aggregate compile report"));
+	}
+	UE_LOGF(LogASDTool, Display, "  [UBA] %d batches: %d compiled, %d unsupported, %d failed; fatal=%d",
+		State.Batches.Num(), Result.Report.NumSucceeded, Result.Report.NumSkippedUnsupported, Result.Report.NumFailed, Result.Report.bFatal);
 	return Result;
 }
 
-FCompileDispatchResult CompileUBA(
-	IDistributedBuildController& Controller,
-	const TArray<FSODBEntry>& SODBEntries,
-	TConstArrayView<int32> IndicesToCompileView,
-	const ASDCore::FASDCompileJobItem& Job,
-	const ASDCore::FApplicationDesc& Common,
-	uint64 ExpectedProfileVersion,
-	ECompileBackend Backend,
-	int32 BatchSize)
+UE::Tasks::TTask<FCompileDispatchResult> CompileUBA(IDistributedBuildController& Controller,
+	const TArray<FSODBEntry>& SODBEntries, TConstArrayView<int32> IndicesToCompile,
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& Common,
+	const FUbaCompileOptions& Options, const FSharedSODBSplit& SharedSplit)
 {
-	FCompileDispatchResult Result;
-	BatchSize = FMath::Max(1, BatchSize);
-	TArray<int32> IndicesToCompile(IndicesToCompileView);
-
-	// Fast path: nothing to compile.
-	if (IndicesToCompile.IsEmpty())
+	// Dispatch only: batch preparation, request serialization and enqueue. The compile itself runs
+	// remotely and is accounted for under CompileUBA_Collect, which waits on the batch results.
+	TRACE_CPUPROFILER_EVENT_SCOPE(CompileUBA_Submit);
+	TSharedRef<FUbaDispatchState, ESPMode::ThreadSafe> State = MakeShared<FUbaDispatchState, ESPMode::ThreadSafe>();
+	State->RequestId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	State->OutputPath = Job.OutputPath;
+	State->NumRequested = IndicesToCompile.Num();
+	State->bShardsInMemory = Options.bShardsInMemory;
+	// Transient shards stay under the run-owned Temp root and the per-job backend leaf.
+	State->TempDir = ASDTool::MakeCompileJobTempDirectory(Options.TempRoot, Job.AdapterFamily, Job.ABI, Options.JobIndex, TEXT("uba"));
+	if (!Controller.SupportsVirtualFiles())
 	{
-		UE_LOGF(LogASDTool, Display, "  [UBA] No misses to compile for %ls (ABI %llu)",
-			*Job.AdapterFamily, Job.ABI);
-		return {};
+		State->Error = TEXT("UBA compilation requires virtual file support");
 	}
-
-	const FString WorkerExe = FindWorkerExePath(Backend);
-	if (WorkerExe.IsEmpty())
+	else if (!IFileManager::Get().MakeDirectory(*State->TempDir, true))
 	{
-		UE_LOGF(LogASDTool, Error, "  [UBA] Worker executable not found for backend '%ls' -- cannot dispatch.",
-			ASDTool::CompileBackendToString(Backend));
-		Result.bDispatchFailed = true;
-		return Result;
+		State->Error = TEXT("Could not create UBA temporary directory");
 	}
-
-	// Split misses into batches.
-	TArray<TArray<int32>> Batches = SplitBatches(MoveTemp(IndicesToCompile), BatchSize);
-	const int32 NumBatches = Batches.Num();
-
-	UE_LOGF(LogASDTool, Display, "  [UBA] Compiling for %ls (ABI %llu) across %d batch(es) of up to %d PSOs each",
-		*Job.AdapterFamily, Job.ABI, NumBatches, BatchSize);
-
-	// Temp directories are created next to the job output path (shared -- agents can write there).
-	const FString TempDir = MakeUniqueTempDir(Job.OutputPath);
-	const bool bUseVirtualFiles = Controller.SupportsVirtualFiles();
-	if (!IFileManager::Get().MakeDirectory(*TempDir, /*Tree=*/true))
+	else if (!IndicesToCompile.IsEmpty())
 	{
-		UE_LOGF(LogASDTool, Error, "  [UBA] Failed to create temp directory %ls", *TempDir);
-		Result.bDispatchFailed = true;
-		return Result;
+		PrepareBatches(*State, SODBEntries, IndicesToCompile, SharedSplit, Job, Common);
 	}
-	ON_SCOPE_EXIT
+	// Register dependencies before any Then; callbacks may execute inline and invalidate Future.
+	for (const TUniquePtr<FUbaBatch>& Batch : State->Batches)
 	{
-		IFileManager::Get().DeleteDirectory(*TempDir, /*RequireExists=*/false, /*Tree=*/true);
-	};
-
-	// Phase 1: write a temp SODB per batch and enqueue a UBA task for each.
-	TArray<FUbaBatch> BatchesData;
-	if (!DispatchUbaBatches(Controller, SODBEntries, Batches, TempDir, WorkerExe,
-		Backend, Job, Common, bUseVirtualFiles, BatchesData))
-	{
-		Result.bDispatchFailed = true;
-		return Result;
+		State->SubmittedAndComplete.AddPrerequisites(UE::Tasks::Prerequisites(Batch->Complete));
 	}
-
-	// Phase 2: wait for every task, read back shards, aggregate per-PSO failures.
-	return CollectUbaResults(BatchesData, Batches, Job, ExpectedProfileVersion);
+	UE::Tasks::TTask<FCompileDispatchResult> Completion = UE::Tasks::Launch(TEXT("ASD collect UBA results"),
+		[State]() { return CollectUbaResults(*State); }, UE::Tasks::Prerequisites(State->SubmittedAndComplete));
+	bool bEnqueueFailed = !State->Error.IsEmpty();
+	for (int32 Index = 0; Index < State->Batches.Num(); ++Index)
+	{
+		FUbaBatch& Batch = *State->Batches[Index];
+		if (bEnqueueFailed)
+		{
+			Batch.Complete.Trigger();
+			continue;
+		}
+		TFuture<FDistributedBuildTaskResult> Future;
+		{
+			static FCriticalSection EnqueueLock; // UbaController pending queue is SPSC.
+			FScopeLock Lock(&EnqueueLock);
+			Future = Controller.EnqueueTask(Batch.Command);
+		}
+		if (!Future.IsValid())
+		{
+			State->Error = TEXT("UBA rejected a batch enqueue");
+			bEnqueueFailed = true;
+			Batch.Complete.Trigger();
+			continue;
+		}
+		Future.Then([State, Index](TFuture<FDistributedBuildTaskResult> Ready)
+		{
+			// Only move the already-ready result and signal; no IO/merge on controller thread.
+			FUbaBatch& Completed = *State->Batches[Index];
+			Completed.Result = Ready.Consume();
+			Completed.Complete.Trigger();
+		});
+	}
+	State->SubmittedAndComplete.Trigger();
+	return Completion;
 }
-
-
 } // namespace ASDTool

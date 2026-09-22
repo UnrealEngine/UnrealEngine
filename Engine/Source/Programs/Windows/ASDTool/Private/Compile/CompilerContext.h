@@ -28,7 +28,7 @@ struct FCompileItem
 	D3D12_COMPILER_CACHE_GROUP_KEY   GroupKey   = {};
 	D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = {};
 	uint32 Version   = 0;
-	int32  SourceIndex = INDEX_NONE; // for failure reporting / .fail files
+	int32  SourceIndex = INDEX_NONE; // for failure reporting
 };
 
 /** Abstract source of PSOs for the compile loop. The generic in-memory FArrayItemSource lives here;
@@ -102,16 +102,15 @@ struct FCompileLoopStats
  *       (Job.PluginDLL, Job.AdapterFamily, Job.ABI), writing compiled PSOs to OutputPSDBPath.
  *    3. (bDebug) Initialize the D3D12 debug layer and run each stream through it.
  *    4. Consume items from Source and call CompilePipelineState for each.
- *    5. Shut the session down (finalizes OutputPSDBPath on disk).
+ *    5. Shut the compiler session down. The caller owns PSDB finalization/capture.
  *
  *  OnResult is invoked per PSO for caller-specific side effects (e.g. shared counter
  *  updates in worker mode). It receives the raw HRESULT plus the classified outcome, because
  *  the HRESULT alone cannot distinguish an unsupported shader from a malformed stream.
  *  The returned FCompileLoopStats provides aggregate tallies.
  *
- *  On a fatal setup failure (compiler DLL missing or session init failed), OutError is
- *  set, the loop is not run, and {0, 0} is returned. Callers surface OutError in whatever
- *  way fits their context (in-process log, or cross-process .err sentinel for workers). */
+ *  On setup failure, OutError is set and zeroed statistics are returned without running the loop.
+ *  No file finalization is performed here; call FinalizeCompiledPSDB before capture. */
 FCompileLoopStats RunCompileLoop(
 	ICompileItemSource&                           Source,
 	const ASDCore::FASDCompileJobItem&            Job,

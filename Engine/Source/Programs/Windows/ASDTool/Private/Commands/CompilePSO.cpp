@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Commands/ASDToolCommands.h"   
+#include "Commands/ASDToolCommands.h"
 
-#include "Compile/CompilerContext.h"    
-#include "Setup/ASDCompileJobList.h"  
-#include "ASDFiles/SODBFile.h"          
+#include "Compile/CompileProtocol.h"
+#include "Compile/CompilerContext.h"
+#include "Setup/ASDCompileJobList.h"
+#include "ASDFiles/SODBFile.h"
+#include "Utils/ASDToolUtil.h"
 
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -22,7 +24,7 @@ namespace ASDTool
 // set of PSOs in-process (optionally through the D3D12 debug layer), and reports each PSO's HRESULT.
 //
 // This is NOT a production path -- the pipeline (compilepsdbs) does real compiles via the worker.
-// compilepso exists to attach a debugger to a single PSO (or a .fail batch) and see why it fails.
+// compilepso exists to attach a debugger to a single PSO (or a report batch) and see why it fails.
 // The compiled PSDB is written to a throwaway temp file and discarded.
 //
 // Usage: ASDTool compilepso -JobListFile=<path> -JobIndex=<n> [-PSOIndex=<n>] [-FailFile=<path>] [-Debug]
@@ -47,7 +49,7 @@ static void PrintCompilePSOUsage()
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Selection (default: compile every entry in the SODB):");
 	UE_LOGF(LogASDTool, Display, "    -PSOIndex=<n>             Compile a single entry from the job's SODB");
-	UE_LOGF(LogASDTool, Display, "    -FailFile=<path>          Compile every entry listed in a .fail file");
+	UE_LOGF(LogASDTool, Display, "    -FailFile=<path>          Reproduce non-success GroupKeys from a .report.json");
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Optional flags:");
 	UE_LOGF(LogASDTool, Display, "    -Debug                    Also run FPSODebugCompiler (D3D12 debug layer) on each entry");
@@ -65,8 +67,17 @@ static bool ParseCompilePSOArgs(FCompilePSOArgs& OutArgs)
 	// which would silently compile index 0 instead of failing on a malformed value.
 	auto ParseIndex = [](const FString& Str, int32& OutVal) -> bool
 	{
-		if (Str.IsEmpty()) { return false; }
-		for (TCHAR Ch : Str) { if (!FChar::IsDigit(Ch)) { return false; } }
+		if (Str.IsEmpty())
+		{
+			return false;
+		}
+		for (TCHAR Ch : Str)
+		{
+			if (!FChar::IsDigit(Ch))
+			{
+				return false;
+			}
+		}
 		OutVal = FCString::Atoi(*Str);
 		return true;
 	};
@@ -97,9 +108,7 @@ static bool ParseCompilePSOArgs(FCompilePSOArgs& OutArgs)
 		PrintCompilePSOUsage();
 		return false;
 	}
-	const bool bHavePSOIndex = (OutArgs.PSOIndex != INDEX_NONE);
-	const bool bHaveFailFile = !OutArgs.FailFile.IsEmpty();
-	if (bHavePSOIndex && bHaveFailFile)
+	if (OutArgs.PSOIndex != INDEX_NONE && !OutArgs.FailFile.IsEmpty())
 	{
 		UE_LOGF(LogASDTool, Error, "compilepso: -PSOIndex and -FailFile are mutually exclusive.");
 		PrintCompilePSOUsage();
@@ -108,61 +117,32 @@ static bool ParseCompilePSOArgs(FCompilePSOArgs& OutArgs)
 	return true;
 }
 
-/** Parse fail-file indices. Optional trailing fields, such as reason=, are ignored. */
-static bool ParseFailFile(const FString& Path, TArray<int32>& OutIndices)
+/** Resolve non-success report keys against the current SODB. */
+static bool ParseFailFile(const FString& Path, const TArray<FSODBEntry>& Entries, TArray<int32>& OutIndices)
 {
-	FString Contents;
-	if (!FFileHelper::LoadFileToString(Contents, *Path))
+	FCompileReport Report;
+	FString Error;
+	if (!ReadCompileReport(Path, Report, Error))
 	{
-		UE_LOGF(LogASDTool, Error, "Failed to read fail file: %ls", *Path);
+		UE_LOGF(LogASDTool, Error, "Invalid compile report: %ls", *Error);
 		return false;
 	}
 
-	TArray<FString> Lines;
-	Contents.ParseIntoArrayLines(Lines);
-	for (const FString& Line : Lines)
+	FCompileRequest Selection;
+	Selection.RequestId = Report.RequestId;
+	Selection.BatchId = Report.BatchId;
+	for (const FCompileOutcomeRecord& Outcome : Report.Outcomes)
 	{
-		const FString Trimmed = Line.TrimStartAndEnd();
-		if (Trimmed.IsEmpty() || Trimmed.StartsWith(TEXT("#")))
-		{
-			continue;
-		}
-		const int32 Eq = Trimmed.Find(TEXT("index="));
-		if (Eq == INDEX_NONE)
-		{
-			UE_LOGF(LogASDTool, Warning, "Skipping unparseable fail-file line: '%ls'", *Trimmed);
-			continue;
-		}
-		constexpr int32 IndexPrefixLen = 6; // len("index=")
-		FString Tail  = Trimmed.RightChop(Eq + IndexPrefixLen);
-		const int32 Sp = Tail.Find(TEXT(" "));
-		if (Sp != INDEX_NONE)
-		{
-			Tail = Tail.Left(Sp);
-		}
-		if (Tail.IsEmpty())
-		{
-			UE_LOGF(LogASDTool, Warning, "Skipping fail-file line with an empty index: '%ls'", *Trimmed);
-			continue;
-		}
-		bool bValidIndex = true;
-		for (TCHAR Character : Tail)
-		{
-			if (Character < TEXT('0') || Character > TEXT('9'))
-			{
-				bValidIndex = false;
-				break;
-			}
-		}
-		if (!bValidIndex)
-		{
-			UE_LOGF(LogASDTool, Warning, "Skipping fail-file line with an invalid index: '%ls'", *Trimmed);
-			continue;
-		}
-		OutIndices.Add(FCString::Atoi(*Tail));
+		Selection.GroupKeys.Add(Outcome.GroupKey);
+	}
+	if (!ResolveCompileSelection(Entries, &Selection, OutIndices, Error))
+	{
+		UE_LOGF(LogASDTool, Error, "Cannot resolve compile report keys: %ls", *Error);
+		return false;
 	}
 	return true;
 }
+
 
 int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 {
@@ -215,9 +195,9 @@ int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 	}
 	else if (!Args.FailFile.IsEmpty())
 	{
-		if (!ParseFailFile(Args.FailFile, Indices) || Indices.IsEmpty())
+		if (!ParseFailFile(Args.FailFile, SODBEntries, Indices) || Indices.IsEmpty())
 		{
-			UE_LOGF(LogASDTool, Error, "Fail file empty or unreadable: %ls", *Args.FailFile);
+			UE_LOGF(LogASDTool, Error, "Compile report is empty or unreadable: %ls", *Args.FailFile);
 			return 1;
 		}
 		UE_LOGF(LogASDTool, Display, "compilepso: %d entries from %ls", Indices.Num(), *Args.FailFile);
@@ -225,7 +205,10 @@ int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 	else
 	{
 		Indices.Reserve(SODBEntries.Num());
-		for (int32 i = 0; i < SODBEntries.Num(); ++i) { Indices.Add(i); }
+		for (int32 Index = 0; Index < SODBEntries.Num(); ++Index)
+		{
+			Indices.Add(Index);
+		}
 		UE_LOGF(LogASDTool, Display, "compilepso: compiling all %d SODB entries in-process%ls",
 			Indices.Num(), Args.bDebug ? TEXT(" (with D3D12 debug layer)") : TEXT(""));
 	}
@@ -242,8 +225,9 @@ int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 
 	// Compile in-process via the kernel, writing to a throwaway temp PSDB we discard. The per-PSO
 	// HRESULTs (the whole point of this tool) come through the OnResult callback.
-	const FString TempDir = FPaths::GetPath(Job.OutputPath)
-		/ FString::Printf(TEXT(".compilepso_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	const FString TempRoot = FPaths::GetPath(Job.OutputPath) / ASDTool::CompileTempDirectoryName;
+	const FString TempDir = ASDTool::MakeCompileJobTempDirectory(TempRoot, Job.AdapterFamily, Job.ABI, Args.JobIndex, TEXT("compilepso"));
+	IFileManager::Get().MakeDirectory(*TempDir, /*Tree=*/true);
 	const FString TempPSDB = TempDir / TEXT("repro.psdb");
 	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*TempDir, /*RequireExists=*/false, /*Tree=*/true); };
 

@@ -6,13 +6,17 @@
 #include "Utils/ASDToolUtil.h"
 #include "Utils/ASDSqlUtils.h"
 
+#include "Async/ParallelFor.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/SecureHash.h"
+
+#include <atomic>
 
 namespace ASDTool
 {
@@ -94,13 +98,26 @@ void CheckEntryStreamPointers(const FSODBEntry& Entry)
 		};
 		switch (Type)
 		{
-			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS: Verify(SF_Vertex);        break;
-			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS: Verify(SF_Pixel);         break;
-			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS: Verify(SF_Geometry);      break;
-			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS: Verify(SF_Mesh);          break;
-			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS: Verify(SF_Amplification); break;
-			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS: Verify(SF_Compute);       break;
-			default: break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS:
+				Verify(SF_Vertex);
+				break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS:
+				Verify(SF_Pixel);
+				break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS:
+				Verify(SF_Geometry);
+				break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS:
+				Verify(SF_Mesh);
+				break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS:
+				Verify(SF_Amplification);
+				break;
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS:
+				Verify(SF_Compute);
+				break;
+			default:
+				break;
 		}
 		return true;
 	});
@@ -215,9 +232,8 @@ ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& OutputPat
 	ID3D12StateObjectDatabase* Database = nullptr;
 
 #if ASD_HAS_SODB_V2
-	// SODBs are always generated from scratch, so a rollback journal has almost nothing to record:
-	// every page is new and rollback is just a truncate. The API default behaves like WAL, which
-	// writes the whole payload twice and measured ~2x
+	// Fresh SODBs have little rollback data. DELETE mode avoids writing new pages
+	// to a WAL and then copying them into the main file during checkpoint.
 	TRefCountPtr<ID3D12StateObjectDatabaseFactory1> Factory1;
 	if (SUCCEEDED(Factory->QueryInterface(IID_PPV_ARGS(Factory1.GetInitReference()))) && Factory1)
 	{
@@ -846,28 +862,135 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 	return true;
 }
 
-bool WriteSODBEntries(const FString& Path, const TArray<FSODBEntry>& Entries, TConstArrayView<int32> Indices, bool bCompressed)
+bool WriteSODBEntries(const FString& Path, const TArray<FSODBEntry>& Entries, TConstArrayView<int32> Indices, bool bCompressed, ESODBOpenMode OpenMode)
 {
-	FSqlSODBFile SqlFile;
-	if (!SqlFile.Open(Path, ESODBOpenMode::Write))
-	{
-		UE_LOGF(LogASDTool, Error, "WriteSODBEntries: Failed to open '%ls' for writing", *Path);
-		return false;
-	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(WriteSODBEntries);
 
 	TArray<FSODBEntry> Selected;
 	Selected.Reserve(Indices.Num());
 	for (int32 Idx : Indices)
 	{
-		if (Entries.IsValidIndex(Idx))
+		if (!Entries.IsValidIndex(Idx))
 		{
-			Selected.Add(Entries[Idx]);
+			UE_LOGF(LogASDTool, Error, "WriteSODBEntries: Invalid entry index %d", Idx);
+			return false;
 		}
+		Selected.Add(Entries[Idx]);
 	}
 
-	const bool bOk = SqlFile.WriteEntries(Selected);
+	FSqlSODBFile SqlFile;
+	if (!SqlFile.Open(Path, OpenMode))
+	{
+		UE_LOGF(LogASDTool, Error, "WriteSODBEntries: Failed to open '%ls' for writing", *Path);
+		return false;
+	}
+
+	const bool bWriteSucceeded = SqlFile.WriteEntries(Selected) && SqlFile.FinalizeWrite();
 	SqlFile.Close();
-	return bOk;
+	return bWriteSucceeded;
+}
+
+// ================================================================================================
+// SplitBatches -- split indices into chunks of at most BatchSize.
+// ================================================================================================
+
+static TArray<TArray<int32>> SplitBatches(TArray<int32> Indices, int32 BatchSize)
+{
+	TArray<TArray<int32>> Batches;
+	const int32 NumTotal = Indices.Num();
+	if (NumTotal == 0)
+	{
+		return Batches;
+	}
+
+	const int32 NumBatches = FMath::DivideAndRoundUp(NumTotal, BatchSize);
+	Batches.Reserve(NumBatches);
+
+	int32 Start = 0;
+	for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
+	{
+		const int32 End = FMath::Min(Start + BatchSize, NumTotal);
+		TArray<int32>& Batch = Batches.Emplace_GetRef();
+		Batch.Append(Indices.GetData() + Start, End - Start);
+		Start = End;
+	}
+	return Batches;
+}
+
+bool WriteSharedSODBSplit(
+	const FString& ParentDir,
+	const TArray<FSODBEntry>& SODBEntries,
+	int32 BatchSize,
+	FSharedSODBSplit& OutSplit)
+{
+	OutSplit = FSharedSODBSplit();
+	if (SODBEntries.IsEmpty())
+	{
+		return true;
+	}
+
+	BatchSize = FMath::Max(1, BatchSize);
+
+	TArray<int32> AllIndices;
+	AllIndices.Reserve(SODBEntries.Num());
+	for (int32 Index = 0; Index < SODBEntries.Num(); ++Index)
+	{
+		AllIndices.Add(Index);
+	}
+
+	OutSplit.Batches = SplitBatches(MoveTemp(AllIndices), BatchSize);
+	const int32 NumBatches = OutSplit.Batches.Num();
+
+	OutSplit.Dir = ParentDir
+		/ FString::Printf(TEXT("sodb_split_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	if (!IFileManager::Get().MakeDirectory(*OutSplit.Dir, /*Tree=*/true))
+	{
+		UE_LOGF(LogASDTool, Error, "  [UBA] Failed to create shared SODB split dir %ls", *OutSplit.Dir);
+		OutSplit = FSharedSODBSplit();
+		return false;
+	}
+
+	std::atomic<int32> NumWriteFailed{0};
+	const double SplitStart = FPlatformTime::Seconds();
+
+	// Reuse the identical schema for every batch. Finalize the empty template before copying it.
+	const FString TemplatePath = OutSplit.Dir / TEXT("_schema.sodb");
+	TArray<int32> EmptyIndices;
+	if (!WriteSODBEntries(TemplatePath, SODBEntries, EmptyIndices))
+	{
+		UE_LOGF(LogASDTool, Error, "  [UBA] Failed to write shared SODB schema template %ls", *TemplatePath);
+		IFileManager::Get().DeleteDirectory(*OutSplit.Dir, /*RequireExists=*/false, /*Tree=*/true);
+		OutSplit = FSharedSODBSplit();
+		return false;
+	}
+
+	ParallelFor(NumBatches, [&](int32 BatchIndex)
+	{
+		const FString BatchPath = OutSplit.Dir / FString::Printf(TEXT("batch_%d.sodb"), BatchIndex);
+		if (IFileManager::Get().Copy(*BatchPath, *TemplatePath, /*bReplace=*/true, /*bEvenIfReadOnly=*/true) != COPY_OK)
+		{
+			UE_LOGF(LogASDTool, Error, "  [UBA] Failed to copy SODB schema template to %ls", *BatchPath);
+			NumWriteFailed.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
+		if (!WriteSODBEntries(BatchPath, SODBEntries, OutSplit.Batches[BatchIndex], /*bCompressed=*/false, ESODBOpenMode::WriteExisting))
+		{
+			UE_LOGF(LogASDTool, Error, "  [UBA] Failed to write shared batch SODB %ls", *BatchPath);
+			NumWriteFailed.fetch_add(1, std::memory_order_relaxed);
+		}
+	});
+	IFileManager::Get().Delete(*TemplatePath);
+
+	if (NumWriteFailed.load(std::memory_order_relaxed) > 0)
+	{
+		IFileManager::Get().DeleteDirectory(*OutSplit.Dir, /*RequireExists=*/false, /*Tree=*/true);
+		OutSplit = FSharedSODBSplit();
+		return false;
+	}
+
+	UE_LOGF(LogASDTool, Display, "  [UBA] Shared SODB split: %d batch(es) of up to %d PSOs in %.2fs -> %ls",
+		NumBatches, BatchSize, FPlatformTime::Seconds() - SplitStart, *OutSplit.Dir);
+	return true;
 }
 
 } // namespace ASDTool

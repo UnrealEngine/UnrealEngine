@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commands/ASDToolCommands.h"
+#include "Utils/ASDToolUtil.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
@@ -26,9 +27,11 @@ namespace ASDTool
 //          [-MaxConcurrentUploads=<n>]   default: 16
 // ================================================================================================
 
-// S3 rejects a single PUT above 5 GiB; this tool does not implement multipart upload. PSDBs are
-// far smaller than this, so exceeding it means something upstream went wrong.
-static constexpr uint64 MaxSingleUploadSize = 5ull * 1024 * 1024 * 1024;
+// S3 rejects a single PUT above 5 GiB and this tool does not implement multipart upload, but the
+// stored artifact is buffered in a 32-bit TArray first, so MAX_int32 is the binding limit. PSDBs
+// are far smaller than this, so exceeding it means something upstream went wrong. Raising the cap
+// requires a 64-bit upload buffer and the matching S3 client work; both are out of scope here.
+static constexpr uint64 MaxSingleUploadSize = uint64(MAX_int32);
 
 // Matches the IAS uploader's default concurrency (FUploadSettings::MaxConcurrentUploads).
 static constexpr int32 DefaultMaxConcurrentUploads = 16;
@@ -183,6 +186,42 @@ static bool BuildUploadPlan(const FUploadPSDBsArgs& Args, FUploadPlan& OutPlan)
 
 	TArray<FString> PSDBFiles;
 	FileManager.FindFilesRecursive(PSDBFiles, *Args.InputDir, TEXT("*.psdb"), true, false);
+
+	// Compile scratch lives in a Temp directory beside each job output, and a failed run
+	// deliberately preserves it for diagnosis. Those shards are not publishable artifacts, so
+	// the sweep must skip them rather than upload a partial PSDB as if it were final.
+	//
+	// The match is against the InputDir-relative path, never the absolute one: a publish root may
+	// itself sit below a directory named Temp (build agents and workspace roots commonly do), and
+	// testing the full path there would silently discard every artifact.
+	const FString TempSegment = FString(ASDTool::CompileTempDirectoryName) + TEXT("/");
+	const FString NestedTempSegment = TEXT("/") + TempSegment;
+	int32 NumTransientSkipped = 0;
+	PSDBFiles.RemoveAll([&](const FString& PSDBPath)
+	{
+		FString RelativePath = PSDBPath;
+		RelativePath.ReplaceInline(TEXT("\\"), TEXT("/"));
+		FString RootPath = Args.InputDir;
+		RootPath.ReplaceInline(TEXT("\\"), TEXT("/"));
+		if (!RelativePath.RemoveFromStart(RootPath))
+		{
+			// Outside InputDir: leave it for MakeUploadItem to reject with a specific error.
+			return false;
+		}
+		RelativePath.RemoveFromStart(TEXT("/"));
+		if (!RelativePath.StartsWith(TempSegment) && !RelativePath.Contains(NestedTempSegment))
+		{
+			return false;
+		}
+		UE_LOGF(LogASDTool, Display, "uploadpsdbs: skipping transient compile shard '%ls'", *PSDBPath);
+		++NumTransientSkipped;
+		return true;
+	});
+	if (NumTransientSkipped > 0)
+	{
+		UE_LOGF(LogASDTool, Display, "uploadpsdbs: skipped %d transient compile shard(s)", NumTransientSkipped);
+	}
+
 	if (PSDBFiles.IsEmpty())
 	{
 		UE_LOGF(LogASDTool, Error, "uploadpsdbs: no PSDB files found in input directory: %ls", *Args.InputDir);

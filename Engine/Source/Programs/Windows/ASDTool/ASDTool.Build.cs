@@ -17,6 +17,7 @@ public class ASDTool : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"Json",
 			"ApplicationCore",
 			"Projects",
 			"ShaderCompilerCommon",

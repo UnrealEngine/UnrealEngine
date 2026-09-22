@@ -140,11 +140,11 @@ bool FSODBSharedRegionWriter::SerializeSubset(
 		return Offset;
 	};
 
-	for (int32 i = 0; i < Indices.Num(); ++i)
+	for (int32 Index = 0; Index < Indices.Num(); ++Index)
 	{
-		const int32      Idx   = Indices[i];
+		const int32      Idx   = Indices[Index];
 		const FSODBEntry& Entry = Entries[Idx];
-		FSODBSharedDesc&  Desc  = Descs[i];
+		FSODBSharedDesc&  Desc  = Descs[Index];
 
 		Desc.Version     = Entry.Version;
 		Desc.bIsGraphics = Entry.bIsGraphics ? 1 : 0;
@@ -173,15 +173,15 @@ bool FSODBSharedRegionWriter::SerializeSubset(
 				check(BlobCursor + ElemBytes <= DestSize);
 				Desc.InputElementOffset = (uint32)BlobCursor;
 				FSODBSharedInputElement* Out = reinterpret_cast<FSODBSharedInputElement*>(Base + BlobCursor);
-				for (int32 e = 0; e < NumElems; ++e)
+				for (int32 ElemIndex = 0; ElemIndex < NumElems; ++ElemIndex)
 				{
-					const D3D12_INPUT_ELEMENT_DESC& In = Entry.InputElements[e];
-					Out[e].SemanticIndex        = In.SemanticIndex;
-					Out[e].Format               = (uint32)In.Format;
-					Out[e].InputSlot            = In.InputSlot;
-					Out[e].AlignedByteOffset    = In.AlignedByteOffset;
-					Out[e].InputSlotClass       = (uint32)In.InputSlotClass;
-					Out[e].InstanceDataStepRate = In.InstanceDataStepRate;
+					const D3D12_INPUT_ELEMENT_DESC& In = Entry.InputElements[ElemIndex];
+					Out[ElemIndex].SemanticIndex        = In.SemanticIndex;
+					Out[ElemIndex].Format               = (uint32)In.Format;
+					Out[ElemIndex].InputSlot            = In.InputSlot;
+					Out[ElemIndex].AlignedByteOffset    = In.AlignedByteOffset;
+					Out[ElemIndex].InputSlotClass       = (uint32)In.InputSlotClass;
+					Out[ElemIndex].InstanceDataStepRate = In.InstanceDataStepRate;
 				}
 				BlobCursor += ElemBytes;
 			}
@@ -227,11 +227,34 @@ bool FSODBSharedView::Open(void* MappedBase, uint64 MappedSize)
 		return false;
 	}
 
+	if (HeaderCandidate->NumEntries > MAX_int32
+		|| HeaderCandidate->DescTableOffset > HeaderCandidate->TotalSize
+		|| static_cast<uint64>(HeaderCandidate->NumEntries) * sizeof(FSODBSharedDesc) > HeaderCandidate->TotalSize - HeaderCandidate->DescTableOffset)
+	{
+		UE_LOGF(LogASDTool, Error, "FSODBSharedView::Open: descriptor table is outside the shared region.");
+		return false;
+	}
+
 	Base   = static_cast<uint8*>(MappedBase);
 	Size   = MappedSize;
 	Header = HeaderCandidate;
 	Descs  = reinterpret_cast<const FSODBSharedDesc*>(Base + Header->DescTableOffset);
 	return true;
+}
+
+TConstArrayView<uint8> FSODBSharedView::GetGroupKey(int32 Index) const
+{
+	if (!Header || Index < 0 || static_cast<uint32>(Index) >= Header->NumEntries)
+	{
+		return {};
+	}
+	const FSODBSharedDesc& Desc = Descs[Index];
+	if (Desc.KeySize == 0 || Desc.KeySize > MAX_int32
+		|| Desc.KeyOffset > Header->TotalSize || Desc.KeySize > Header->TotalSize - Desc.KeyOffset)
+	{
+		return {};
+	}
+	return MakeArrayView(Base + Desc.KeyOffset, static_cast<int32>(Desc.KeySize));
 }
 
 int32 FSODBSharedView::ClaimNextIndex()
@@ -249,49 +272,70 @@ int32 FSODBSharedView::ClaimNextIndex()
 
 void FSODBSharedView::IncrementCompiled()
 {
-	if (!Header) { return; }
+	if (!Header)
+	{
+		return;
+	}
 	std::atomic_ref<uint32> Counter(Header->CompiledCount);
 	Counter.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FSODBSharedView::IncrementSkippedUnsupported()
 {
-	if (!Header) { return; }
+	if (!Header)
+	{
+		return;
+	}
 	std::atomic_ref<uint32> Counter(Header->SkippedUnsupportedCount);
 	Counter.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FSODBSharedView::IncrementFailed()
 {
-	if (!Header) { return; }
+	if (!Header)
+	{
+		return;
+	}
 	std::atomic_ref<uint32> Counter(Header->FailedCount);
 	Counter.fetch_add(1, std::memory_order_relaxed);
 }
 
 uint32 FSODBSharedView::GetCompiledCount() const
 {
-	if (!Header) { return 0; }
+	if (!Header)
+	{
+		return 0;
+	}
 	std::atomic_ref<uint32> Counter(Header->CompiledCount);
 	return Counter.load(std::memory_order_relaxed);
 }
 
 uint32 FSODBSharedView::GetSkippedUnsupportedCount() const
 {
-	if (!Header) { return 0; }
+	if (!Header)
+	{
+		return 0;
+	}
 	std::atomic_ref<uint32> Counter(Header->SkippedUnsupportedCount);
 	return Counter.load(std::memory_order_relaxed);
 }
 
 uint32 FSODBSharedView::GetFailedCount() const
 {
-	if (!Header) { return 0; }
+	if (!Header)
+	{
+		return 0;
+	}
 	std::atomic_ref<uint32> Counter(Header->FailedCount);
 	return Counter.load(std::memory_order_relaxed);
 }
 
 void FSODBSharedView::RecordFailure(uint32 PSOIndex, int32 HResult)
 {
-	if (!Header) { return; }
+	if (!Header)
+	{
+		return;
+	}
 	std::atomic_ref<uint32> SlotsClaimed(Header->FailureSlotsClaimed);
 	const uint32 Slot = SlotsClaimed.fetch_add(1, std::memory_order_relaxed);
 	if (Slot < SODB_MAX_FAILURE_RECORDS)
@@ -312,7 +356,10 @@ void FSODBSharedView::RecordFailure(uint32 PSOIndex, int32 HResult)
 uint32 FSODBSharedView::GetFailureRecords(TArray<FSODBSharedFailureRecord>& OutRecords) const
 {
 	OutRecords.Reset();
-	if (!Header) { return 0; }
+	if (!Header)
+	{
+		return 0;
+	}
 	std::atomic_ref<uint32> SlotsClaimed(Header->FailureSlotsClaimed);
 	const uint32 Claimed   = SlotsClaimed.load(std::memory_order_relaxed);
 	const uint32 NumStored = FMath::Min(Claimed, (uint32)SODB_MAX_FAILURE_RECORDS);
@@ -382,13 +429,13 @@ bool FSODBSharedView::BuildStreamForCompile(
 	const FD3D12GraphicsPSOState* StatePtr = reinterpret_cast<const FD3D12GraphicsPSOState*>(Base + Desc.GraphicsStateOffset);
 
 	TArrayView<const uint8> StageViews[SF_NumGraphicsFrequencies];
-	for (int32 s = 0; s < SF_NumGraphicsFrequencies; ++s)
+	for (int32 Stage = 0; Stage < SF_NumGraphicsFrequencies; ++Stage)
 	{
-		const uint32 Sz  = Desc.StageDXBCSize[s];
-		const uint32 Off = Desc.StageDXBCOffset[s];
+		const uint32 Sz  = Desc.StageDXBCSize[Stage];
+		const uint32 Off = Desc.StageDXBCOffset[Stage];
 		if (Sz > 0 && Off > 0)
 		{
-			StageViews[s] = TArrayView<const uint8>(Base + Off, (int32)Sz);
+			StageViews[Stage] = TArrayView<const uint8>(Base + Off, (int32)Sz);
 		}
 	}
 
@@ -409,15 +456,15 @@ bool FSODBSharedView::BuildStreamForCompile(
 			reinterpret_cast<const FSODBSharedInputElement*>(Base + Desc.InputElementOffset);
 
 		OutInputElements.SetNum((int32)Desc.NumInputElements);
-		for (uint32 e = 0; e < Desc.NumInputElements; ++e)
+		for (uint32 ElemIndex = 0; ElemIndex < Desc.NumInputElements; ++ElemIndex)
 		{
-			OutInputElements[e].SemanticName         = kAssumedInputSemanticName;
-			OutInputElements[e].SemanticIndex        = SrcElems[e].SemanticIndex;
-			OutInputElements[e].Format               = (DXGI_FORMAT)SrcElems[e].Format;
-			OutInputElements[e].InputSlot            = SrcElems[e].InputSlot;
-			OutInputElements[e].AlignedByteOffset    = SrcElems[e].AlignedByteOffset;
-			OutInputElements[e].InputSlotClass       = (D3D12_INPUT_CLASSIFICATION)SrcElems[e].InputSlotClass;
-			OutInputElements[e].InstanceDataStepRate = SrcElems[e].InstanceDataStepRate;
+			OutInputElements[ElemIndex].SemanticName         = kAssumedInputSemanticName;
+			OutInputElements[ElemIndex].SemanticIndex        = SrcElems[ElemIndex].SemanticIndex;
+			OutInputElements[ElemIndex].Format               = (DXGI_FORMAT)SrcElems[ElemIndex].Format;
+			OutInputElements[ElemIndex].InputSlot            = SrcElems[ElemIndex].InputSlot;
+			OutInputElements[ElemIndex].AlignedByteOffset    = SrcElems[ElemIndex].AlignedByteOffset;
+			OutInputElements[ElemIndex].InputSlotClass       = (D3D12_INPUT_CLASSIFICATION)SrcElems[ElemIndex].InputSlotClass;
+			OutInputElements[ElemIndex].InstanceDataStepRate = SrcElems[ElemIndex].InstanceDataStepRate;
 		}
 
 		CD3DX12_PIPELINE_STATE_STREAM_INPUT_LAYOUT Sub;

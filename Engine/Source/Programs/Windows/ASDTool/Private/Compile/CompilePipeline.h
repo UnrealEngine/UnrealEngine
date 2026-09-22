@@ -5,6 +5,9 @@
 #include "CoreMinimal.h"
 #include "ASDFiles/SODBFile.h"
 #include "ASDFiles/PSDBFile.h"
+#include "ASDCompression.h"
+#include "Compile/CompileProtocol.h"
+#include "Tasks/Task.h"
 
 class IDistributedBuildController;
 namespace ASDCore
@@ -17,11 +20,12 @@ namespace ASDCore
 namespace ASDTool
 {
 
-// What actually compiles each batch of PSOs. Applies to both local and UBA dispatch.
+// Local compiler selection. UBA supports only the in-process compile worker.
 enum class ECompileBackend : uint8
 {
 	InProcess,   // our in-process compile worker (RunCompileLoop, loads the IHV plugin)
-	Exe          // the external D3D12StateObjectCompiler.exe
+	// Compatibility-testing backend only; not used for production compilation. It requires exact output membership.
+	Exe          // external D3D12StateObjectCompiler.exe; incomplete output is fatal, never PART
 };
 
 // Where the compile workers run.
@@ -41,33 +45,48 @@ struct FCompilePSDBPipelineConfig
 	ECompileBackend CompileBackend = ECompileBackend::InProcess;
 	EDispatchMode   DispatchMode   = EDispatchMode::UBA;
 
+	// Optional injected controller. When set for UBA, ASDTool initializes it unless the caller marks it pre-initialized.
+	// Set bUbaControllerAlreadyInitialized when the injector owns initialization; there is no interface state query.
 	IDistributedBuildController* UbaController = nullptr;
+	bool bUbaControllerAlreadyInitialized = false;
 	int32          UbaBatchSize = 256;
 
 	bool  bCompress = true;
+	bool  bUBAShardsInMemory = true;
+	ASDCore::ECompressRecipe CompressRecipe = ASDCore::ECompressRecipe::NormalSingleThreaded;
 	int32 CompressChunkSizeMB = 0;
 	bool  bUseDDCCache = false;
 	bool  bWriteEmptyPSDB = false;
 	FString ManifestPath;
+	FString OutputDir;
 	FString SourceBuild;
+	FString TempRoot;
 
-	int32 MaxInFlight = 0;
 	bool  bSequential = false;
 	bool  bDebug      = false;
+	// Serialize merge and compression separately. This does not bound queued result memory.
+	bool  bSerialMergeAndCompression = false;
+	// Allow concurrent disk writes instead of using the serial WritePipe.
+	bool  bParallelDiskWrite = false;
 };
 
 /** Result of one job's compile dispatch.
- *  Counts are per-PSO. The Exe backend does not report per-PSO outcomes. */
+ *  Counts are per-PSO. The Exe compatibility-testing backend does not report per-PSO outcomes;
+ *  incomplete output is intentionally fatal rather than publishable as PART. */
 struct FCompileDispatchResult
 {
+	// Authoritative counts and fatal status; fatal jobs must not publish even DDC-only output.
+	FCompileReport Report;
 	TArray<FPSDBEntry> Entries;
-	int32              NumSkippedUnsupported = 0;
-	int32              NumFailed             = 0;
 
-	/** A fatal compile or dispatch infrastructure error occurred. The job must not publish a
-	 *  PSDB assembled only from DDC hits. */
-	bool               bDispatchFailed       = false;
+	// Exactly one representation may contain results: Entries, ShardPSDBPaths, or ShardPSDBBytes.
+	// Host deletes UbaTempDir after all jobs drain.
+	FString            UbaTempDir;
+	TArray<FString>    ShardPSDBPaths;
+	TArray<TArray<uint8>> ShardPSDBBytes;
 };
+
+void MarkCompileReportFatal(FCompileReport& Report, const FString& Stage, const FString& Error);
 
 int32 RunCompilePSDBPipeline(
 	const ASDCore::FASDCompileJobList& JobList,
@@ -79,22 +98,35 @@ IDistributedBuildController* AcquireUbaController(FString& OutError);
 void ReportProfileVersionMismatch(uint64 ShardVersion, uint64 ExpectedVersion, const FString& ShardPath);
 bool HasProfileVersionMismatch();
 
+struct FCompileOptions
+{
+	uint64 ExpectedProfileVersion = 0;
+	ECompileBackend Backend = ECompileBackend::InProcess;
+	FString TempRoot;
+	int32 JobIndex = INDEX_NONE;
+};
+
+struct FUbaCompileOptions
+{
+	bool bShardsInMemory = true;
+	FString TempRoot;
+	int32 JobIndex = INDEX_NONE;
+};
+
 FCompileDispatchResult CompileLocal(
 	const TArray<FSODBEntry>&              SODBEntries,
 	TConstArrayView<int32>                 IndicesToCompile,
 	const ASDCore::FASDCompileJobItem&     Job,
 	const ASDCore::FApplicationDesc&       Common,
-	uint64                                 ExpectedProfileVersion,
-	ECompileBackend                        Backend);
+	const FCompileOptions&                 Options);
 
-FCompileDispatchResult CompileUBA(
+UE::Tasks::TTask<FCompileDispatchResult> CompileUBA(
 	IDistributedBuildController&           Controller,
 	const TArray<FSODBEntry>&              SODBEntries,
 	TConstArrayView<int32>                 IndicesToCompile,
 	const ASDCore::FASDCompileJobItem&     Job,
 	const ASDCore::FApplicationDesc&       Common,
-	uint64                                 ExpectedProfileVersion,
-	ECompileBackend                        Backend,
-	int32                                  BatchSize);
+	const FUbaCompileOptions&              Options,
+	const FSharedSODBSplit&                SharedSplit);
 
 } // namespace ASDTool

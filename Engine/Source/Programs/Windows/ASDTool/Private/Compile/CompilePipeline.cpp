@@ -10,8 +10,11 @@
 #include "DDCCacheKey.h"
 #include "ASDFiles/PSDBFile.h"
 #include "ASDFiles/SODBFile.h"
+#include "Utils/ASDToolUtil.h"
 #include "ASDCompression.h"
 #include "ASDPSDBManifest.h"
+#include "ASDUtils.h"
+#include "DistributedBuildControllerInterface.h"
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
@@ -21,6 +24,10 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#include "HAL/CriticalSection.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 // DDC headers for the cache phases.
 #include "DerivedDataCache.h"
@@ -35,6 +42,17 @@ namespace ASDTool
 {
 
 static std::atomic<bool> GProfileVersionMismatch = false;
+
+void MarkCompileReportFatal(FCompileReport& Report, const FString& Stage, const FString& Error)
+{
+	Report.bFatal = true;
+	Report.FatalStage = Stage;
+	if (!Report.Error.IsEmpty())
+	{
+		Report.Error += TEXT("; ");
+	}
+	Report.Error += Error;
+}
 
 void ReportProfileVersionMismatch(uint64 ShardVersion, uint64 ExpectedVersion, const FString& ShardPath)
 {
@@ -63,15 +81,31 @@ using ASDCore::FApplicationDesc;
 
 bool ParseCompileBackend(const FString& Text, ECompileBackend& OutBackend)
 {
-	if (Text.Equals(TEXT("InProcess"), ESearchCase::IgnoreCase)) { OutBackend = ECompileBackend::InProcess; return true; }
-	if (Text.Equals(TEXT("Exe"), ESearchCase::IgnoreCase))       { OutBackend = ECompileBackend::Exe;       return true; }
+	if (Text.Equals(TEXT("InProcess"), ESearchCase::IgnoreCase))
+	{
+		OutBackend = ECompileBackend::InProcess;
+		return true;
+	}
+	if (Text.Equals(TEXT("Exe"), ESearchCase::IgnoreCase))
+	{
+		OutBackend = ECompileBackend::Exe;
+		return true;
+	}
 	return false;
 }
 
 bool ParseDispatchMode(const FString& Text, EDispatchMode& OutMode)
 {
-	if (Text.Equals(TEXT("Local"), ESearchCase::IgnoreCase)) { OutMode = EDispatchMode::Local; return true; }
-	if (Text.Equals(TEXT("UBA"), ESearchCase::IgnoreCase))   { OutMode = EDispatchMode::UBA;   return true; }
+	if (Text.Equals(TEXT("Local"), ESearchCase::IgnoreCase))
+	{
+		OutMode = EDispatchMode::Local;
+		return true;
+	}
+	if (Text.Equals(TEXT("UBA"), ESearchCase::IgnoreCase))
+	{
+		OutMode = EDispatchMode::UBA;
+		return true;
+	}
 	return false;
 }
 
@@ -96,26 +130,21 @@ const TCHAR* DispatchModeToString(EDispatchMode Mode)
 }
 
 // ================================================================================================
-// Pipeline state types + cross-job pipelining overview (UE::Tasks).
+// Cross-job pipeline (UE::Tasks).
 //
-// Per job:
-//   Plan (main thread, serial)
-//     -> FetchTask (DDC Get; a private waiter thread polls FRequestOwner::Poll() with a
-//          5-minute deadline, then triggers the finalizer -- no task worker blocked)
-//     -> CompileTask (dispatcher-owned; contract: returns promptly, completes when done)
-//     -> MergeTask on the merge pipe, Prerequisites(fetch, compile):
-//          decode-shortfall warning, DDC puts, merge cached+compiled, write PSDB.
-//          Pure processing -- no task kicking inside.
-//     -> CompressTask, Prerequisites(merge): Kraken compression can only run once the
-//          PSDB file exists. The node's body launches the Kraken dispatcher and waits it
-//          via FTaskEvent (no AddNested). Nop when compression is disabled or write failed.
-// Drain: wait compress nodes (transitively waits merges) -> PutOwner.Wait().
+// Phase A starts overlapping DDC existence queries. Each job dispatches its miss compile
+// when its query completes. Bulk hit downloads wait until all existence queries finish
+// so they do not compete for the same DDC HTTP connections.
+// Phase B: fetch hits alongside compilation -> merge and serialize -> compress -> write.
+// DDC waiters poll on dedicated threads; UBA signals task dependencies from completion callbacks.
+// Merge waits for fetch and compile, and submits DDC puts without waiting for them.
+// Drain waits through WriteTask, then waits for DDC puts before publishing the manifest.
 // ================================================================================================
 
-/** Output of PlanCompileJob: everything the orchestrator needs after DDC phases 0+1. */
+/** Per-job cache keys and compile indices, populated during planning and existence checks. */
 struct FCompilePlan
 {
-	// Hit-only cache keys, ready to feed into FetchCachedEntriesFromDDC.
+	// Hit-only cache keys for LaunchFetch.
 	TArray<UE::DerivedData::FCacheKey>              CachedKeys;
 	// 8-byte SODB key -> cache key for the misses. Lets us recover the cache key for any
 	// compiled entry by looking up its GroupKey prefix when building DDC puts.
@@ -128,35 +157,68 @@ struct FCompilePlan
 	bool  bCacheEnabled = false;
 };
 
+/** Updated by potentially concurrent DDC callbacks; read after PutOwner.Wait(). */
+struct FDDCPutStats
+{
+	std::atomic<int32> Requested{0};
+	std::atomic<int32> Succeeded{0};
+	std::atomic<int32> Failed{0}; // Includes canceled requests.
+	std::atomic<int32> Skipped{0}; // Compiled entries rejected before Put (mismatched arrays or unmappable GroupKey); equals NumUnmapped.
+};
+
 /** All state for one in-flight job. Heap-allocated; its address must stay stable for the task
  *  and DDC-callback captures. */
 struct FJobState
 {
 	const FASDCompileJobItem* Job = nullptr;
+	int32 JobIndex = INDEX_NONE;
 
 	// Shared SODB entries. This strong ref pins the (path-keyed, shared across jobs) array while
 	// the job is in flight; released at the end of the merge task.
 	TSharedPtr<const TArray<FSODBEntry>> SODBEntries;
 
+	// Full 0..N-1 UBA split for this SODBPath, shared across adapter jobs. Null when not UBA.
+	const FSharedSODBSplit* SharedSplit = nullptr;
+
 	FCompilePlan  Plan;
 	FPSDBMetadata Metadata;
+	TArray64<uint8> SerializedPSDB;
+	TArray64<uint8> CompressedPSDB;
+	FString UbaTempDir;
 
-	// DDC fetch of the hits (see LaunchFetch) and the dispatcher-owned compile. Symmetric:
-	// both complete with their entries; the merge task GetResult()s both.
+	// Merge consumes the decoded cache hits and compile result after both tasks complete.
 	UE::Tasks::TTask<TArray<FPSDBEntry>> FetchTask;
 	UE::Tasks::TTask<FCompileDispatchResult> CompileTask;
 
-	// Graph nodes -- both built up front in SubmitJob. CompressTask nops when compression is
-	// disabled or the write failed; its body issues the dispatcher call (dependent dispatch)
-	// and nests the result capture.
+	// Phase A exists: ExistsTask completes when hits/misses are split and CompileTask launched.
+	// The FRequestOwner lives on the waiter thread (same shape as LaunchFetch), not here.
+	UE::Tasks::FTask ExistsTask;
+	TArray<UE::DerivedData::FCacheKey> ExistsKeys;
+	TArray<uint8> ExistsIsHit;
+	double ExistsQueryStart = 0.0;
+	double ExistsKeySeconds = 0.0;
+	bool bExistsCacheMissing = false;
+
+	// Timestamp task launched when compile is dispatched (after exists). CompileSeconds is
+	// dispatch -> compile complete, not inflated by DDC exists. Merge prerequisites this + FetchTimed.
+	UE::Tasks::FTask CompileTimed;
+
+	// Completion is stable before scheduling starts, even while downstream tasks are created.
+	UE::Tasks::FTaskEvent Complete{ UE_SOURCE_LOCATION };
+
+	// Graph nodes built in ScheduleJobFinalization (Phase B).
 	UE::Tasks::FTask MergeTask;
 	UE::Tasks::FTask CompressTask;
+	UE::Tasks::FTask WriteTask;
 
 	// Results / stats for the end-of-run summary.
+	FDDCPutStats PutStats;
+	bool   bProfileOk   = false;
 	bool   bPlanOk      = false;
+	bool   bSerializeOk = false;
+	bool   bCompressOk  = false;
 	bool   bWriteOk     = false;
-	bool   bCompressOk  = true;
-	bool   bPartial     = false; // bWriteOk but NumWritten < NumTotalPSOs (some PSOs silently dropped)
+	bool   bPartial     = false; // Serialized output is missing entries beyond unsupported skips.
 	bool   bIdentityOk  = false;
 	FIoHash SODBId;
 	FIoHash PSDBId;
@@ -164,29 +226,29 @@ struct FJobState
 	FIoHash ArtifactId;
 	int64   ArtifactSize = 0;
 	int32  NumCompiled  = 0;
-	int32  NumSkippedUnsupported = 0;
-	int32  NumFailed = 0;
-	bool   bDispatchFailed = false;
+	FCompileReport Report;
+	bool   bValidateCompileReport = true;
 	int32  NumDecoded   = 0;
 	int32  NumWritten   = 0;
-	double SubmitTime     = 0.0;
-	double FetchSeconds   = 0.0;   // submit -> fetch complete (wall)
-	double CompileSeconds = 0.0;   // submit -> compile complete (wall, includes dispatcher queue time)
-	double MergeSeconds   = 0.0;
+	double SubmitTime     = 0.0;   // compile dispatch origin (after exists)
+	double FetchSeconds   = 0.0;   // LaunchFetch kick -> fetch complete (wall)
+	double CompileSeconds = 0.0;   // dispatch -> compile complete (wall, includes dispatcher queue time)
+	double MergeSeconds    = 0.0;  // in-memory SQLite serialize
+	double CompressSeconds = 0.0;  // Kraken only; 0 when -NoCompress
+	double WriteSeconds    = 0.0;  // disk write + hash of the published file
 };
 
 // ================================================================================================
 // Step 0 -- Read every SODB up front (shared, immutable snapshots).
 // ================================================================================================
 
-/** Read every unique SODB referenced by the job list, once, up front. Jobs share the resulting
- *  immutable snapshots. All SODBs stay resident for the whole run (decided 2026-06-10: clearer
- *  than a lazy weak-ptr cache; the MaxInFlight window still bounds fetch/compile result memory).
- *  A path that fails to read maps to null and its jobs fail at plan time. */
+/** Read each unique SODB once. Jobs share immutable snapshots held for the whole run.
+ *  A failed read maps to null and its jobs fail at plan time. */
 static TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> ReadAllSODBs(
 	const FASDCompileJobList& JobList,
 	TMap<FString, FIoHash>& OutSODBIds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ReadAllSODBs);
 	TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> Cache;
 	for (const FASDCompileJobItem& Job : JobList.Jobs)
 	{
@@ -229,6 +291,7 @@ static void ComputeCacheKeysParallel(
 	const FIoHash&                       GlobalInputHash,
 	TArray<UE::DerivedData::FCacheKey>&  OutKeys)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeCacheKeysParallel);
 	OutKeys.SetNum(SODBEntries.Num());
 	ParallelFor(SODBEntries.Num(), [&](int32 i)
 	{
@@ -236,73 +299,92 @@ static void ComputeCacheKeysParallel(
 	});
 }
 
-/** Existence check via Query|SkipData. OutIsHit is parallel to Keys; OutNumHits = popcount. */
-static bool ExistenceCheck(
-	TConstArrayView<UE::DerivedData::FCacheKey> Keys,
-	TArray<bool>&                               OutIsHit,
-	int32&                                      OutNumHits)
+/** Query key existence without downloading data. A dedicated waiter polls completion and
+ *  requests cancellation after five minutes, then drains callbacks before signaling completion.
+ *  Unresolved keys become misses; a missing cache falls back to a full compile. */
+static void KickExistenceCheck(FJobState& S, UE::Tasks::FTaskEvent ExistsDone)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_ExistsKick);
 	using namespace UE::DerivedData;
 
-	OutIsHit.Init(false, Keys.Num());
-	OutNumHits = 0;
+	S.ExistsIsHit.SetNumZeroed(S.ExistsKeys.Num());
+	S.Plan.NumHits = 0;
+	S.bExistsCacheMissing = false;
 
-	if (Keys.IsEmpty())
+	if (S.ExistsKeys.IsEmpty())
 	{
-		return true;
+		ExistsDone.Trigger();
+		return;
 	}
 
 	ICache* Cache = TryGetCache();
 	if (!Cache)
 	{
 		UE_LOGF(LogASDTool, Warning, "DDC: cache not available, skipping cache lookups");
-		return false;
+		S.bExistsCacheMissing = true;
+		ExistsDone.Trigger();
+		return;
 	}
 
 	static const UE::FSharedString RequestName(TEXTVIEW("ASDPSDB.Exists"));
 
 	TArray<FCacheGetRequest> Requests;
-	Requests.Reserve(Keys.Num());
-	for (int32 i = 0; i < Keys.Num(); ++i)
+	Requests.Reserve(S.ExistsKeys.Num());
+	for (int32 i = 0; i < S.ExistsKeys.Num(); ++i)
 	{
 		FCacheGetRequest R;
 		R.Name     = RequestName;
-		R.Key      = Keys[i];
+		R.Key      = S.ExistsKeys[i];
 		R.Policy   = FCacheRecordPolicy(ECachePolicy::Query | ECachePolicy::SkipData | ECachePolicy::SkipMeta);
 		R.UserData = (uint64)i;
 		Requests.Add(MoveTemp(R));
 	}
 
-	// EPriority::Blocking: we Wait() right after, so let DDC do work on this thread instead
-	// of always offloading to workers.
-	FRequestOwner Owner(EPriority::Blocking);
-	FThreadSafeCounter Hits(0);
-
-	Cache->Get(Requests, Owner, [&OutIsHit, &Hits](FCacheGetResponse&& Response)
+	TUniquePtr<FRequestOwner> Owner = MakeUnique<FRequestOwner>(EPriority::Normal);
+	Cache->Get(Requests, *Owner, [&S](FCacheGetResponse&& Response)
 	{
 		const int32 i = (int32)Response.UserData;
 		if (Response.Status == EStatus::Ok)
 		{
-			OutIsHit[i] = true;
-			Hits.Increment();
+			S.ExistsIsHit[i] = 1;
 		}
 	});
 
-	Owner.Wait();
-	OutNumHits = Hits.GetValue();
-	return true;
+	// Signal completion only after callbacks finish. Unresolved keys remain misses.
+	constexpr double ExistsTimeoutSec = 5.0 * 60.0;
+	const int32 NumKeys = Requests.Num();
+	Async(EAsyncExecution::Thread, [Owner = MoveTemp(Owner), ExistsDone, ExistsTimeoutSec, NumKeys]() mutable
+	{
+		ON_SCOPE_EXIT { ExistsDone.Trigger(); };
+		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_ExistsWait);
+		const double Deadline = FPlatformTime::Seconds() + ExistsTimeoutSec;
+		while (!Owner->Poll() && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::Sleep(0.1f);
+		}
+		if (!Owner->Poll())
+		{
+			UE_LOGF(LogASDTool, Error,
+				"DDC exists timed out after %.0f s -- cancelling, treating unresolved keys as misses (%d key(s))",
+				ExistsTimeoutSec, NumKeys);
+			Owner->Cancel();
+			Owner->Wait();
+		}
+	});
 }
 
-/** Run DDC phases 0 (key compute) + 1 (existence check) on the shared SODB entries; split into
- *  hit keys and miss indices. The entries themselves are never copied or moved -- the array is
- *  an immutable snapshot shared across every job that compiles the same SODB. */
+/** Compute keys for the later existence query, or mark every entry as a miss without DDC.
+ *  The shared SODB entries remain immutable. */
 static bool PlanCompileJob(
 	const FASDCompileJobItem&   Job,
 	const TArray<FSODBEntry>&   SODBEntries,
 	bool                        bUseDDCCache,
 	uint64                      AppProfileVersion,
-	FCompilePlan&               OutPlan)
+	FCompilePlan&               OutPlan,
+	TArray<UE::DerivedData::FCacheKey>& OutExistsKeys,
+	double&                     OutKeySeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PlanCompileJob);
 	if (SODBEntries.IsEmpty())
 	{
 		UE_LOGF(LogASDTool, Error, "  No SODB entries available for: %ls", *Job.SODBName);
@@ -315,9 +397,7 @@ static bool PlanCompileJob(
 	// DDC caching is opt-in via Config.bUseDDCCache (compile-time knob, not part of the job list).
 	if (bUseDDCCache)
 	{
-		// GetCache() loads the DerivedDataCache module on first call and returns a non-null
-		// reference, so the existence of the cache is implied by reaching this branch.
-		UE::DerivedData::GetCache();
+		// The host initializes the cache module before any asynchronous planning.
 		OutPlan.bCacheEnabled = true;
 	}
 
@@ -345,53 +425,66 @@ static bool PlanCompileJob(
 	}
 
 	const double CachePhase0Start = FPlatformTime::Seconds();
-	TArray<UE::DerivedData::FCacheKey> AllKeys;       // parallel to SODBEntries
-	ComputeCacheKeysParallel(SODBEntries, GlobalInputHash, AllKeys);
-	const double CachePhase0Sec = FPlatformTime::Seconds() - CachePhase0Start;
+	ComputeCacheKeysParallel(SODBEntries, GlobalInputHash, OutExistsKeys);
+	OutKeySeconds = FPlatformTime::Seconds() - CachePhase0Start;
+	return true;
+}
 
-	const double CachePhase1Start = FPlatformTime::Seconds();
-	TArray<bool> IsHit;
-	if (!ExistenceCheck(AllKeys, IsHit, OutPlan.NumHits))
+/** After exists callbacks: split hits/misses into CachedKeys / IndicesToCompile. */
+static void FinishExistenceCheck(
+	FJobState& S,
+	double KeySeconds,
+	double QuerySeconds)
+{
+	FCompilePlan& Plan = S.Plan;
+	const TArray<FSODBEntry>& SODBEntries = *S.SODBEntries;
+
+	if (S.bExistsCacheMissing)
 	{
-		// Cache unavailable: degrade to a full compile AND drop bCacheEnabled so the merge does
-		// not build puts against a dead cache. ExistenceCheck already logged the warning.
-		OutPlan.bCacheEnabled = false;
-		OutPlan.NumHits       = 0;
-		OutPlan.IndicesToCompile.Reserve(SODBEntries.Num());
+		Plan.bCacheEnabled = false;
+		Plan.NumHits = 0;
+		Plan.NumMisses = SODBEntries.Num();
+		Plan.CachedKeys.Empty();
+		Plan.IndicesToCompile.Reserve(SODBEntries.Num());
 		for (int32 i = 0; i < SODBEntries.Num(); ++i)
 		{
-			OutPlan.IndicesToCompile.Add(i);
+			Plan.IndicesToCompile.Add(i);
 		}
-		return true;
+		UE_LOGF(LogASDTool, Display,
+			"  DDC: cache unavailable -- compiling all %d PSO(s)", SODBEntries.Num());
+		return;
 	}
-	const double CachePhase1Sec = FPlatformTime::Seconds() - CachePhase1Start;
 
-	OutPlan.NumMisses = SODBEntries.Num() - OutPlan.NumHits;
+	Plan.NumHits = 0;
+	for (uint8 b : S.ExistsIsHit)
+	{
+		Plan.NumHits += b ? 1 : 0;
+	}
+	Plan.NumMisses = SODBEntries.Num() - Plan.NumHits;
 	UE_LOGF(LogASDTool, Display,
 		"  DDC: %d / %d cache hits (%.1f%%) -- keys %.2fs, query %.2fs",
-		OutPlan.NumHits, SODBEntries.Num(),
-		SODBEntries.Num() > 0 ? (100.0 * OutPlan.NumHits / SODBEntries.Num()) : 0.0,
-		CachePhase0Sec, CachePhase1Sec);
+		Plan.NumHits, SODBEntries.Num(),
+		SODBEntries.Num() > 0 ? (100.0 * Plan.NumHits / SODBEntries.Num()) : 0.0,
+		KeySeconds, QuerySeconds);
 
-	// Build the hit-only key list for the fetch, and the miss index list while capturing each
-	// miss's cache key for the Phase 3 puts.
-	OutPlan.CachedKeys.Reserve(OutPlan.NumHits);
-	OutPlan.IndicesToCompile.Reserve(OutPlan.NumMisses);
-	OutPlan.MissSodbKeyToCacheKey.Reserve(OutPlan.NumMisses);
+	TArray<UE::DerivedData::FCacheKey> AllKeys = MoveTemp(S.ExistsKeys);
+	Plan.CachedKeys.Reset();
+	Plan.CachedKeys.Reserve(Plan.NumHits);
+	Plan.IndicesToCompile.Reserve(Plan.NumMisses);
+	Plan.MissSodbKeyToCacheKey.Reserve(Plan.NumMisses);
 	for (int32 i = 0; i < SODBEntries.Num(); ++i)
 	{
-		if (IsHit[i])
+		if (S.ExistsIsHit[i])
 		{
-			OutPlan.CachedKeys.Add(AllKeys[i]);
+			Plan.CachedKeys.Add(AllKeys[i]);
 		}
 		else
 		{
-			OutPlan.MissSodbKeyToCacheKey.Add(SODBEntries[i].Key, AllKeys[i]);
-			OutPlan.IndicesToCompile.Add(i);
+			Plan.MissSodbKeyToCacheKey.Add(SODBEntries[i].Key, AllKeys[i]);
+			Plan.IndicesToCompile.Add(i);
 		}
 	}
-
-	return true;
+	S.ExistsIsHit.Empty();
 }
 
 /** Build the FPSDBMetadata once from Common/Job. */
@@ -414,16 +507,15 @@ static FPSDBMetadata BuildJobMetadata(
 // Step 2a -- DDC fetch of the cache hits.
 // ================================================================================================
 
-/** Kick the batched DDC Get for the plan's hits. Returns a task that completes with the decoded
- *  entries once every response has arrived. Aggregate completion is observed by a private waiter
- *  thread parked in FRequestOwner::Wait() -- the DDC API's only all-requests-done signal -- so
- *  no task worker is ever blocked; the finalizer task just moves the payload out. Same shape as
- *  CompileLocal: blocking wait on its own thread, task facing the graph. */
+/** Fetch and decode the plan's cache hits. A dedicated thread polls the request owner,
+ *  requests cancellation after five minutes, and drains callbacks before completing the task.
+ *  Failed downloads or decodes are omitted from the result. */
 static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan)
 {
 	using namespace UE::DerivedData;
 	using namespace UE::Tasks;
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_FetchKick);
 	ICache* Cache = Plan.CachedKeys.IsEmpty() ? nullptr : TryGetCache();
 	if (!Cache)
 	{
@@ -455,7 +547,6 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 		if (Response.Status != EStatus::Ok)
 		{
 			// TOCTOU: a confirmed hit may be evicted before Get completes, leaving the PSDB short.
-			// DEFERRED: recovery needs failed SODB indices and a supplementary compile before merge.
 			UE_LOGF(LogASDTool, Warning, "DDC: Get failed for a confirmed hit (TOCTOU eviction); entry will be absent from this PSDB");
 			return;
 		}
@@ -467,19 +558,16 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 		}
 	});
 
-	// The waiter thread owns the request owner: Wait() returns only after every callback has
-	// completed, so destroying the owner when the lambda ends is safe. ON_SCOPE_EXIT guarantees
-	// the trigger on every path -- an untriggered event would deadlock the final drain.
-	// Timeout: cancel after 5 minutes to match the compile path's hard cap. A hung DDC backend
-	// would otherwise park this thread forever and prevent MergeTask from ever running.
+	// Keep the request owner alive until callbacks finish, then signal the finalizer.
+	// Cancellation drains outstanding requests; the deadline is not a hard time bound.
 	FTaskEvent FetchDone{ UE_SOURCE_LOCATION };
 	constexpr double FetchTimeoutSec = 5.0 * 60.0;
 	Async(EAsyncExecution::Thread, [Owner = MoveTemp(Owner), FetchDone, FetchTimeoutSec]() mutable
 	{
 		ON_SCOPE_EXIT { FetchDone.Trigger(); };
+		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_FetchWait);
 		// Poll() returns true once all requests have completed and their callbacks have run,
 		// so State->Decoded is fully populated when we return from here on the Poll() path.
-		// FRequestOwner API: Poll(), Cancel(), Wait(). No IsCanceled() method.
 		const double Deadline = FPlatformTime::Seconds() + FetchTimeoutSec;
 		while (!Owner->Poll() && FPlatformTime::Seconds() < Deadline)
 		{
@@ -510,7 +598,8 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 static void BuildPutsFromCompiledEntries(
 	const TArray<FPSDBEntry>&                               CompiledEntries,
 	const TMap<TArray<uint8>, UE::DerivedData::FCacheKey>&  MissSodbKeyToCacheKey,
-	TArray<UE::DerivedData::FCachePutRequest>&              OutPutRequests)
+	TArray<UE::DerivedData::FCachePutRequest>&              OutPutRequests,
+	FDDCPutStats&                                           PutStats)
 {
 	int32         NumMapped             = 0;
 	int32         NumUnmapped           = 0;
@@ -561,6 +650,7 @@ static void BuildPutsFromCompiledEntries(
 		else
 		{
 			++NumUnmapped;
+			PutStats.Skipped.fetch_add(1, std::memory_order_relaxed);
 			if (NumUnmapped == 1)
 			{
 				FirstUnmappedNumBytes = Pso.GroupKey.Num();
@@ -591,7 +681,9 @@ static void BuildPutsFromCompiledEntries(
 static void DispatchDDCPuts(
 	UE::DerivedData::ICache&                    Cache,
 	TArray<UE::DerivedData::FCachePutRequest>&  PutRequests,
-	UE::DerivedData::FRequestOwner&             PutOwner)
+	UE::DerivedData::FRequestOwner&             PutOwner,
+	FCriticalSection&                           PutLock,
+	FDDCPutStats&                               PutStats)
 {
 	if (PutRequests.IsEmpty())
 	{
@@ -599,40 +691,196 @@ static void DispatchDDCPuts(
 	}
 
 	UE_LOGF(LogASDTool, Display, "  DDC: dispatching Put for %d compiled PSO(s)", PutRequests.Num());
+	FScopeLock Lock(&PutLock);
 	UE::DerivedData::FRequestBarrier Barrier(PutOwner);
-	Cache.Put(PutRequests, PutOwner);
+	// Count before Put: callbacks may run inline. Job state stays alive through PutOwner.Wait().
+	PutStats.Requested.fetch_add(PutRequests.Num(), std::memory_order_relaxed);
+	Cache.Put(PutRequests, PutOwner, [&PutStats](UE::DerivedData::FCachePutResponse&& Response)
+	{
+		if (Response.Status == UE::DerivedData::EStatus::Ok)
+		{
+			PutStats.Succeeded.fetch_add(1, std::memory_order_relaxed);
+		}
+		else
+		{
+			PutStats.Failed.fetch_add(1, std::memory_order_relaxed);
+		}
+	});
 }
 
 // ================================================================================================
-// Merge task body (Step 3 + write + compress tail). Runs on the merge pipe -- serialized across
-// jobs, so PutOwner/barrier access stays single-threaded and multi-GB PSDB writes never run in
-// parallel against the same disk. Both prerequisites (fetch event, compile task) have completed
-// when this runs.
+// Merge task body. Fetch and compile have completed; decode shards and serialize the PSDB.
 // ================================================================================================
-static void MergeAndWriteJob(
+static bool ValidateShardMetadata(const FPSDBMetadata& Actual, const FPSDBMetadata& Expected, const FString& Source)
+{
+	if (Actual.AppProfileVersion != Expected.AppProfileVersion)
+	{
+		ReportProfileVersionMismatch(Actual.AppProfileVersion, Expected.AppProfileVersion, Source);
+		return false;
+	}
+	if (Actual.AppName != Expected.AppName || Actual.ExeFilename != Expected.ExeFilename
+		|| Actual.EngineName != Expected.EngineName || Actual.AppVersion != Expected.AppVersion
+		|| Actual.EngineVersion != Expected.EngineVersion || Actual.Abi != Expected.Abi || Actual.Family != Expected.Family)
+	{
+		UE_LOGF(LogASDTool, Error, "PSDB shard identity does not match the compile job: %ls", *Source);
+		return false;
+	}
+	return true;
+}
+
+static bool ValidateCompiledEntries(
+	const FJobState& S,
+	const FCompileReport& Report,
+	const TArray<FPSDBEntry>& Entries,
+	FString& OutError)
+{
+	TArray<FString> RequestedKeys;
+	TSet<FString> RemainingKeys;
+	for (int32 Index : S.Plan.IndicesToCompile)
+	{
+		const FString Key = GroupKeyToString((*S.SODBEntries)[Index].Key);
+		if (RemainingKeys.Contains(Key))
+		{
+			OutError = TEXT("Duplicate requested GroupKey");
+			return false;
+		}
+		RemainingKeys.Add(Key);
+		RequestedKeys.Add(Key);
+	}
+	if (S.bValidateCompileReport && !RequestedKeys.IsEmpty())
+	{
+		// Dispatchers validate transport IDs; the host validates the aggregate key accounting.
+		if (Report.bFatal || !ValidateCompileReport(Report, Report.RequestId, Report.BatchId, RequestedKeys, OutError))
+		{
+			if (OutError.IsEmpty())
+			{
+				OutError = Report.FatalStage + TEXT(": ") + Report.Error;
+			}
+			return false;
+		}
+		for (const FCompileOutcomeRecord& Outcome : Report.Outcomes)
+		{
+			if (RemainingKeys.Remove(Outcome.GroupKey) != 1)
+			{
+				OutError = TEXT("Duplicate or unrequested outcome GroupKey");
+				return false;
+			}
+		}
+		if (Entries.Num() != Report.NumSucceeded)
+		{
+			OutError = TEXT("Compiled entry count disagrees with report successes");
+			return false;
+		}
+	}
+	for (const FPSDBEntry& Entry : Entries)
+	{
+		if (RemainingKeys.Remove(GroupKeyToString(Entry.GroupKey)) != 1)
+		{
+			OutError = TEXT("Duplicate, failed, or unrequested compiled GroupKey");
+			return false;
+		}
+	}
+	if (!RemainingKeys.IsEmpty())
+	{
+		OutError = TEXT("Requested GroupKeys are missing from compiled entries and outcomes");
+		return false;
+	}
+	return true;
+}
+
+static void MergeAndSerializeJob(
 	FJobState&                       S,
-	UE::DerivedData::FRequestOwner&  PutOwner)
+	UE::DerivedData::FRequestOwner&  PutOwner,
+	FCriticalSection&                PutLock)
 {
 	using namespace UE::DerivedData;
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(MergeAndSerializeJob);
 	const double MergeStart = FPlatformTime::Seconds();
 	const FASDCompileJobItem& Job = *S.Job;
 
 	TArray<FPSDBEntry> CachedEntries = MoveTemp(S.FetchTask.GetResult());
 	FCompileDispatchResult CompileResult = MoveTemp(S.CompileTask.GetResult());
+	S.UbaTempDir = MoveTemp(CompileResult.UbaTempDir);
+
+	const int32 NumRepresentations = int32(!CompileResult.Entries.IsEmpty())
+		+ int32(!CompileResult.ShardPSDBBytes.IsEmpty()) + int32(!CompileResult.ShardPSDBPaths.IsEmpty());
+	checkf(NumRepresentations <= 1, TEXT("Compile dispatch must return only one result representation"));
+
 	TArray<FPSDBEntry> CompiledEntries = MoveTemp(CompileResult.Entries);
-	S.NumSkippedUnsupported = CompileResult.NumSkippedUnsupported;
-	S.NumFailed = CompileResult.NumFailed;
-	S.bDispatchFailed = CompileResult.bDispatchFailed;
+	if (!CompileResult.ShardPSDBBytes.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MergeReadMemoryShards);
+		for (TArray<uint8>& ShardBytes : CompileResult.ShardPSDBBytes)
+		{
+			TArray<FPSDBEntry> ShardEntries;
+			FPSDBMetadata ShardMeta;
+			const bool bReadOk = ReadPSDBEntriesFromMemory(ShardBytes, ShardMeta, ShardEntries);
+			if (!bReadOk)
+			{
+				UE_LOGF(LogASDTool, Error, "  [Merge] Failed to read in-memory PSDB shard (%d bytes)", ShardBytes.Num());
+			}
+			ShardBytes.Empty();
+			if (!bReadOk)
+			{
+				MarkCompileReportFatal(CompileResult.Report, TEXT("merge"), TEXT("Shard decoding, metadata, or result validation failed"));
+				continue;
+			}
+			if (!ValidateShardMetadata(ShardMeta, S.Metadata, TEXT("in-memory shard")))
+			{
+				MarkCompileReportFatal(CompileResult.Report, TEXT("merge"), TEXT("Shard decoding, metadata, or result validation failed"));
+				continue;
+			}
+			CompiledEntries.Append(MoveTemp(ShardEntries));
+		}
+	}
+	else if (!CompileResult.ShardPSDBPaths.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MergeReadShards);
+		for (const FString& ShardPath : CompileResult.ShardPSDBPaths)
+		{
+			TArray<FPSDBEntry> ShardEntries;
+			FPSDBMetadata ShardMeta;
+			if (!ReadPSDBEntries(ShardPath, EPSDBBackend::Sql, ShardMeta, ShardEntries))
+			{
+				UE_LOGF(LogASDTool, Warning, "  [Merge] Failed to read PSDB shard %ls", *ShardPath);
+				MarkCompileReportFatal(CompileResult.Report, TEXT("merge"), TEXT("Shard decoding, metadata, or result validation failed"));
+				continue;
+			}
+			if (!ValidateShardMetadata(ShardMeta, S.Metadata, ShardPath))
+			{
+				MarkCompileReportFatal(CompileResult.Report, TEXT("merge"), TEXT("Shard decoding, metadata, or result validation failed"));
+				continue;
+			}
+			CompiledEntries.Append(MoveTemp(ShardEntries));
+		}
+	}
+
+	FString ValidationError;
+	if (!CompileResult.Report.bFatal && !ValidateCompiledEntries(S, CompileResult.Report, CompiledEntries, ValidationError))
+	{
+		UE_LOGF(LogASDTool, Error, "  [Merge] Compiled result validation failed for %ls: %ls", *Job.OutputPath, *ValidationError);
+		MarkCompileReportFatal(CompileResult.Report, TEXT("merge"), TEXT("Shard decoding, metadata, or result validation failed"));
+	}
+	if (CompileResult.Report.bFatal)
+	{
+		// Never cache or serialize untrusted results, even if some shards decoded successfully.
+		CompiledEntries.Empty();
+	}
+
+	S.Report = MoveTemp(CompileResult.Report);
+	if (S.Report.bFatal && !WriteCompileReport(Job.OutputPath + TEXT(".report.json"), S.Report))
+	{
+		UE_LOGF(LogASDTool, Error, "Failed to persist fatal merge report: %ls", *Job.OutputPath);
+	}
 	S.NumDecoded  = CachedEntries.Num();
 	S.NumCompiled = CompiledEntries.Num();
 
 	if (S.NumDecoded < S.Plan.NumHits)
 	{
-		// Decode-shortfall = best-effort + loud warning. If the cache format version bumped, ALL
-		// hits should fail decode and self-heal next run; a real decode bug stays visible.
+		// TODO: Retain failed fetch/decode keys and dispatch recovery compilation before merge.
 		UE_LOGF(LogASDTool, Warning,
-			"  DDC: %d / %d hit record(s) failed to decode -- will be recompiled on next run",
+			"  DDC: %d / %d hit record(s) were not fetched or decoded -- entries are absent from this PSDB",
 			S.Plan.NumHits - S.NumDecoded, S.Plan.NumHits);
 	}
 
@@ -642,55 +890,64 @@ static void MergeAndWriteJob(
 		if (ICache* Cache = TryGetCache())
 		{
 			TArray<FCachePutRequest> PutRequests;
-			BuildPutsFromCompiledEntries(CompiledEntries, S.Plan.MissSodbKeyToCacheKey, PutRequests);
-			DispatchDDCPuts(*Cache, PutRequests, PutOwner);
+			BuildPutsFromCompiledEntries(CompiledEntries, S.Plan.MissSodbKeyToCacheKey, PutRequests, S.PutStats);
+			DispatchDDCPuts(*Cache, PutRequests, PutOwner, PutLock, S.PutStats);
 		}
 	}
 
-	// Step 3 (merge) + write: single write path. All-cached (IndicesToCompile empty) lands here too.
+	// Serialize cached and compiled entries together, including all-cached jobs.
 	TArray<FPSDBEntry> AllEntries = MoveTemp(CachedEntries);
 	AllEntries.Append(MoveTemp(CompiledEntries));
 
-	if (AllEntries.IsEmpty())
+	if (S.Report.bFatal)
+	{
+		UE_LOGF(LogASDTool, Error, "  Refusing to serialize a PSDB after fatal dispatch failure: %ls", *Job.OutputPath);
+	}
+	else if (AllEntries.IsEmpty())
 	{
 		// An all-skipped job with no DDC hits still fails deliberately; no output PSDB is useful.
 		UE_LOGF(LogASDTool, Error, "  No PSO entries to write for: %ls", *Job.OutputPath);
 	}
-	else if (!WritePSDBEntries(Job.OutputPath, EPSDBBackend::Sql, S.Metadata, AllEntries))
-	{
-		UE_LOGF(LogASDTool, Error, "  WritePSDBEntries failed: %ls", *Job.OutputPath);
-	}
 	else
 	{
-		S.bWriteOk   = true;
-		S.NumWritten = AllEntries.Num();
-		S.bIdentityOk = ASDCore::HashFileContents(Job.OutputPath, S.PSDBId, S.PSDBSize);
-		if (!S.bIdentityOk)
+		if (!WritePSDBEntriesToMemory(S.Metadata, AllEntries, S.SerializedPSDB))
 		{
-			UE_LOGF(LogASDTool, Error, "  Failed to hash uncompressed PSDB: %ls", *Job.OutputPath);
+			UE_LOGF(LogASDTool, Error, "  Failed to serialize PSDB in memory: %ls", *Job.OutputPath);
 		}
-		const int32 NumExpectedWritten = S.Plan.NumTotalPSOs - S.NumSkippedUnsupported;
-		if (S.NumWritten < NumExpectedWritten)
+		else
 		{
-			S.bPartial = true;
-			UE_LOGF(LogASDTool, Warning,
-				"  PSDB is PARTIAL: wrote %d / %d expected PSO(s) (%d skipped unsupported, %d fatal failures) -- "
-				"some entries were lost (DDC eviction, compile failure, or timeout). See above warnings for details.",
-				S.NumWritten, NumExpectedWritten, S.NumSkippedUnsupported, S.NumFailed);
+			TRACE_CPUPROFILER_EVENT_SCOPE(HashBuffer);
+
+			S.PSDBId = FIoHash::HashBuffer(S.SerializedPSDB.GetData(), S.SerializedPSDB.Num());
+			S.PSDBSize = S.SerializedPSDB.Num();
+			S.bIdentityOk = !S.PSDBId.IsZero();
+			S.bSerializeOk = S.bIdentityOk;
+			S.NumWritten = AllEntries.Num();
+			if (!S.bIdentityOk)
+			{
+				UE_LOGF(LogASDTool, Error, "  Failed to hash serialized PSDB: %ls", *Job.OutputPath);
+			}
+			const int32 NumExpectedWritten = S.Plan.NumTotalPSOs - S.Report.NumSkippedUnsupported;
+			if (S.NumWritten < NumExpectedWritten)
+			{
+				S.bPartial = true;
+				UE_LOGF(LogASDTool, Warning,
+						"  PSDB is PARTIAL: wrote %d / %d expected PSO(s) (%d skipped unsupported, %d fatal failures) -- "
+						"some entries were lost (DDC eviction, compile failure, or timeout). See above warnings for details.",
+						S.NumWritten, NumExpectedWritten, S.Report.NumSkippedUnsupported, S.Report.NumFailed);
+			}
+			else if (S.Report.NumSkippedUnsupported > 0)
+			{
+				UE_LOGF(LogASDTool, Display,
+						"  PSDB omitted %d PSO(s) classified as unsupported by the compiler target.",
+						S.Report.NumSkippedUnsupported);
+			}
+			UE_LOGF(LogASDTool, Display, "  PSDB serialized: %d PSO(s) -> %ls",
+					AllEntries.Num(), *Job.OutputPath);
 		}
-		else if (S.NumSkippedUnsupported > 0)
-		{
-			UE_LOGF(LogASDTool, Display,
-				"  PSDB omitted %d PSO(s) classified as unsupported by the compiler target.",
-				S.NumSkippedUnsupported);
-		}
-		UE_LOGF(LogASDTool, Display, "  PSDB write done: %d PSO(s) -> %ls",
-			AllEntries.Num(), *Job.OutputPath);
 	}
 
-	// Release this job's ref on the shared SODB + plan scratch. (The up-front cache in
-	// CompilePSDBs keeps each SODB resident for the whole run; this is ref hygiene, not the
-	// release point.)
+	// Release job-local scratch. The shared input cache still retains the SODB for the run.
 	S.SODBEntries.Reset();
 	S.Plan.CachedKeys.Empty();
 	S.Plan.IndicesToCompile.Empty();
@@ -700,11 +957,8 @@ static void MergeAndWriteJob(
 }
 
 // ================================================================================================
-// DispatchCompileJob  --  kicks compile work on a dedicated thread, returns a task the pipeline
-// wires into its graph. Branches on Config.DispatchMode internally -- local calls CompileLocal,
-// UBA calls CompileUBA via UbaController. ON_SCOPE_EXIT guarantees completion on every path
-// (exceptions, early returns), satisfying the always-complete contract the old IASDDispatcher
-// required of its implementations.
+// UBA returns an asynchronous completion task directly. Local compilation runs in a launched
+// task and may wait for its local child processes. Merge consumes only completed results.
 // ================================================================================================
 
 static UE::Tasks::TTask<FCompileDispatchResult> DispatchCompileJob(
@@ -713,190 +967,382 @@ static UE::Tasks::TTask<FCompileDispatchResult> DispatchCompileJob(
 	TArray<int32> IndicesToCompile,
 	const ASDCore::FASDCompileJobItem& Job,
 	const ASDCore::FApplicationDesc& AppDesc,
-	uint64 ExpectedProfileVersion)
+	uint64 ExpectedProfileVersion,
+	int32 JobIndex,
+	const FSharedSODBSplit* SharedSplit)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DispatchCompileJob);
 	using namespace UE::Tasks;
-	TSharedRef<FCompileDispatchResult, ESPMode::ThreadSafe> Result =
-		MakeShared<FCompileDispatchResult, ESPMode::ThreadSafe>();
-	FTaskEvent Done{ UE_SOURCE_LOCATION };
 
 	if (Config.DispatchMode == EDispatchMode::UBA)
 	{
-		IDistributedBuildController* Controller = Config.UbaController;
-		// Controller reference is safe: the controller outlives the entire pipeline run.
-		Async(EAsyncExecution::Thread,
-			  [Controller, Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, ExpectedProfileVersion, Backend = Config.CompileBackend, BatchSize = Config.UbaBatchSize]() mutable
-			{
-				ON_SCOPE_EXIT { Done.Trigger(); };
-				*Result = CompileUBA(
-					*Controller, *SODBEntries, IndicesToCompile, Job, AppDesc,
-					ExpectedProfileVersion, Backend, BatchSize);
-			});
+		check(Config.UbaController && SharedSplit);
+		FUbaCompileOptions Options;
+		Options.bShardsInMemory = Config.bUBAShardsInMemory;
+		Options.TempRoot = Config.TempRoot;
+		Options.JobIndex = JobIndex;
+		// CompileUBA owns its asynchronous dispatch state; no task worker waits for UBA.
+		return CompileUBA(*Config.UbaController, *SODBEntries, IndicesToCompile, Job, AppDesc, Options, *SharedSplit);
 	}
 	else
 	{
-		ECompileBackend Backend = Config.CompileBackend;
-		Async(EAsyncExecution::Thread,
-			  [Result, Done, SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, ExpectedProfileVersion, Backend]() mutable
+		FCompileOptions Options;
+		Options.ExpectedProfileVersion = ExpectedProfileVersion;
+		Options.Backend = Config.CompileBackend;
+		Options.TempRoot = Config.TempRoot;
+		Options.JobIndex = JobIndex;
+		return Launch(UE_SOURCE_LOCATION,
+			[SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, Options]() mutable
 			{
-				ON_SCOPE_EXIT { Done.Trigger(); };
-				*Result = CompileLocal(
-					*SODBEntries, IndicesToCompile, Job, AppDesc,
-					ExpectedProfileVersion, Backend);
+				TRACE_CPUPROFILER_EVENT_SCOPE(CompileLocal);
+				return CompileLocal(*SODBEntries, IndicesToCompile, Job, AppDesc, Options);
 			});
 	}
-
-	return Launch(UE_SOURCE_LOCATION, [Result] { return MoveTemp(*Result); }, Done);
 }
 
 // ================================================================================================
-// Submit one job: plan on the calling thread, then build the job's full task tree
-// (fetch || compile -> merge -> compress). All task kicking happens HERE -- the task bodies are
-// pure processing. Returns false if planning failed (no tasks launched; reported in the summary).
+// Phase A -- profile + DDC exists + miss compile. No LaunchFetch: blob downloads share Cloud DDC's
+// 8 HTTP connections with exists, so fetching during later exists is what made query time grow.
+// Miss compiles do not use that pool; dispatch them here so they overlap remaining exists.
+// Returns false if planning failed (no compile launched; reported in the summary).
 // ================================================================================================
-static bool SubmitJob(
+static bool PlanAndDispatchJob(
 	FJobState&                       S,
-	const FApplicationDesc&      AppDesc,
-	const FCompilePSDBPipelineConfig&Config,
-	UE::Tasks::FPipe&                MergePipe,
-	UE::DerivedData::FRequestOwner&  PutOwner)
+	const FApplicationDesc&          AppDesc,
+	const FCompilePSDBPipelineConfig& Config)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PlanAndDispatchJob);
 	using namespace UE::Tasks;
 
 	const FASDCompileJobItem& Job = *S.Job;
 
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Job.OutputPath), true);
 
-	// Resolve the profile before planning. Query failure must fail the job; a successful zero is valid.
-	uint64  ResolvedProfileVersion = 0;
-	FString ProfileVersionError;
-	if (!QueryApplicationProfileVersion(Job, AppDesc, ResolvedProfileVersion, ProfileVersionError))
+	S.Report.RequestId = Job.OutputPath;
+	S.Report.BatchId = Job.OutputPath;
+	S.Report.NumRequested = S.SODBEntries.IsValid() ? S.SODBEntries->Num() : 0;
+	auto FailPlan = [&S, &Job](const FString& Error)
 	{
-		UE_LOGF(LogASDTool, Error,
-			"  Application profile version query FAILED for %ls / ABI %llu: %ls -- failing the job "
-			"rather than stamping zero into a PSDB the runtime would reject.",
-			*Job.AdapterFamily, Job.ABI, *ProfileVersionError);
-		S.SODBEntries.Reset();
+		MarkCompileReportFatal(S.Report, TEXT("planning"), Error);
+		if (!WriteCompileReport(Job.OutputPath + TEXT(".report.json"), S.Report))
+		{
+			UE_LOGF(LogASDTool, Error, "Failed to write fatal planning report: %ls", *Job.OutputPath);
+		}
 		return false;
+	};
+
+	// Profile/plugin and cache-module initialization happened on the host thread.
+	if (!S.bProfileOk)
+	{
+		return FailPlan(TEXT("Application profile query failed"));
 	}
+	const uint64 ResolvedProfileVersion = S.Metadata.AppProfileVersion;
 
-	UE_LOGF(LogASDTool, Display,
-		"  Application profile version: %llu for %ls / ABI %llu",
-		(unsigned long long)ResolvedProfileVersion, *Job.AdapterFamily, Job.ABI);
-
-	// Step 1 (sync): compute keys + existence check on the pre-read shared SODB.
-	if (!S.SODBEntries.IsValid() || !PlanCompileJob(Job, *S.SODBEntries, Config.bUseDDCCache, ResolvedProfileVersion, S.Plan))
+	// Step 1: keys + kick exists (no Wait). Compile dispatch is a continuation of ExistsDone.
+	if (!S.SODBEntries.IsValid() || !PlanCompileJob(Job, *S.SODBEntries, Config.bUseDDCCache, ResolvedProfileVersion, S.Plan, S.ExistsKeys, S.ExistsKeySeconds))
 	{
 		S.SODBEntries.Reset();
-		return false;
+		return FailPlan(TEXT("SODB read or compile planning failed"));
 	}
+	S.bValidateCompileReport = Config.CompileBackend == ECompileBackend::InProcess;
 	S.bPlanOk    = true;
 	S.Metadata   = BuildJobMetadata(AppDesc, Job);
 	S.Metadata.AppProfileVersion = ResolvedProfileVersion;
 
-	S.SubmitTime = FPlatformTime::Seconds();
-
-	// Steps 2a + 2b run concurrently: the DDC fetch and the dispatcher compile.
-	S.FetchTask = LaunchFetch(S.Plan);
-
-	S.CompileTask = S.Plan.IndicesToCompile.IsEmpty()
-		? MakeCompletedTask<FCompileDispatchResult>()
-		: DispatchCompileJob(Config, S.SODBEntries.ToSharedRef(), S.Plan.IndicesToCompile, Job, AppDesc, S.Metadata.AppProfileVersion);
-
-	// Tiny timestamp tasks record per-stage wall durations the moment each input completes.
-	// They are the merge prerequisites (chained on fetch/compile), so the merge -- and the
-	// final summary -- reads settled values.
-	FTask FetchTimed = Launch(UE_SOURCE_LOCATION,
-		[&S] { S.FetchSeconds = FPlatformTime::Seconds() - S.SubmitTime; },
-		Prerequisites(S.FetchTask));
-	FTask CompileTimed = Launch(UE_SOURCE_LOCATION,
-		[&S] { S.CompileSeconds = FPlatformTime::Seconds() - S.SubmitTime; },
-		Prerequisites(S.CompileTask));
-
-	// Step 3 + write, serialized on the merge pipe.
-	S.MergeTask = MergePipe.Launch(UE_SOURCE_LOCATION,
-		[&S, &PutOwner] { MergeAndWriteJob(S, PutOwner); },
-		Prerequisites(FetchTimed, CompileTimed));
-
-	// Step 4: compress node -- built up front like the rest of the tree, gated on the merge.
-	// Compression runs via Kraken directly (always local, even under UBA dispatch -- the
-	// uncompressed PSDB is on this machine's temp directory). Nops when compression is
-	// disabled or the write failed.
-	S.CompressTask = Launch(UE_SOURCE_LOCATION, [&S, &Config]
+	FTaskEvent ExistsDone{ UE_SOURCE_LOCATION };
+	if (!S.Plan.bCacheEnabled)
 	{
-		if (!S.bWriteOk)
+		ExistsDone.Trigger();
+	}
+	else
+	{
+		S.ExistsQueryStart = FPlatformTime::Seconds();
+		KickExistenceCheck(S, ExistsDone);
+	}
+
+	S.ExistsTask = Launch(UE_SOURCE_LOCATION,
+		[&S, &Config, AppDesc, ExistsDone]
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FinishExistsAndDispatch);
+		const double QuerySeconds = S.Plan.bCacheEnabled
+			? (FPlatformTime::Seconds() - S.ExistsQueryStart)
+			: 0.0;
+		if (S.Plan.bCacheEnabled)
 		{
-			return;
+			FinishExistenceCheck(S, S.ExistsKeySeconds, QuerySeconds);
 		}
 
-		if (Config.bCompress)
+		S.SubmitTime = FPlatformTime::Seconds();
+		if (S.Plan.IndicesToCompile.IsEmpty())
 		{
-			const int64 ChunkSize = (Config.CompressChunkSizeMB > 0)
-				? (int64)Config.CompressChunkSizeMB * 1024 * 1024
-				: (int64)ASDCore::DefaultCompressChunkSizeMB * 1024 * 1024;
-			S.bCompressOk = ASDCore::CompressFileInPlace(
-				S.Job->OutputPath, ASDCore::PSDBCompressedMagic, ChunkSize);
-			if (!S.bCompressOk)
+			FCompileDispatchResult Result;
+			Result.Report.RequestId = S.Job->OutputPath;
+			Result.Report.BatchId = S.Job->OutputPath;
+			if (!WriteCompileReport(S.Job->OutputPath + TEXT(".report.json"), Result.Report))
 			{
-				UE_LOGF(LogASDTool, Warning,
-					"  Compression failed for %ls (left uncompressed)", *S.Job->OutputPath);
+				MarkCompileReportFatal(Result.Report, TEXT("report"), TEXT("Failed to write all-cached compile report"));
+				UE_LOGF(LogASDTool, Error, "Failed to write all-cached compile report: %ls", *S.Job->OutputPath);
 			}
+			S.CompileTask = MakeCompletedTask<FCompileDispatchResult>(MoveTemp(Result));
+		}
+		else
+		{
+			S.CompileTask = DispatchCompileJob(Config, S.SODBEntries.ToSharedRef(), S.Plan.IndicesToCompile, *S.Job, AppDesc, S.Metadata.AppProfileVersion, S.JobIndex, S.SharedSplit);
 		}
 
-		if (S.bCompressOk)
-		{
-			S.bCompressOk = ASDCore::HashFileContents(S.Job->OutputPath, S.ArtifactId, S.ArtifactSize);
-			if (!S.bCompressOk)
-			{
-				UE_LOGF(LogASDTool, Error, "  Failed to hash published PSDB: %ls", *S.Job->OutputPath);
-			}
-		}
-	}, Prerequisites(S.MergeTask));
+		S.CompileTimed = Launch(UE_SOURCE_LOCATION,
+			[&S] { S.CompileSeconds = FPlatformTime::Seconds() - S.SubmitTime; },
+			Prerequisites(S.CompileTask));
+	}, Prerequisites(ExistsDone));
 
 	return true;
 }
 
 // ================================================================================================
+// Phase B -- fetch -> merge -> compress -> write. Call after all existence queries finish
+// (or after this job's query in sequential mode). Merge also waits for compilation.
+// Miss-only jobs receive an empty completed FetchTask.
+// ================================================================================================
+static void ScheduleJobFinalization(
+	FJobState&                       S,
+	const FCompilePSDBPipelineConfig& Config,
+	UE::Tasks::FPipe&                MergePipe,
+	UE::Tasks::FPipe&                CompressPipe,
+	UE::Tasks::FPipe&                WritePipe,
+	UE::DerivedData::FRequestOwner&  PutOwner,
+	FCriticalSection&                PutLock)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ScheduleJobFinalization);
+	using namespace UE::Tasks;
+
+	check(S.CompileTask.IsValid() && S.CompileTimed.IsValid());
+
+	S.FetchTask = LaunchFetch(S.Plan);
+
+	const double FetchStart = FPlatformTime::Seconds();
+	FTask FetchTimed = Launch(UE_SOURCE_LOCATION,
+		[&S, FetchStart] { S.FetchSeconds = FPlatformTime::Seconds() - FetchStart; },
+		Prerequisites(S.FetchTask));
+
+	if (Config.bSerialMergeAndCompression)
+	{
+		S.MergeTask = MergePipe.Launch(UE_SOURCE_LOCATION,
+			[&S, &PutOwner, &PutLock] { MergeAndSerializeJob(S, PutOwner, PutLock); },
+			Prerequisites(FetchTimed, S.CompileTimed));
+	}
+	else
+	{
+		S.MergeTask = Launch(UE_SOURCE_LOCATION,
+			[&S, &PutOwner, &PutLock] { MergeAndSerializeJob(S, PutOwner, PutLock); },
+			Prerequisites(FetchTimed, S.CompileTimed));
+	}
+
+	// Compression and disk writing use separate stages so disk contention can be limited
+	// independently of CPU work.
+	auto CompressBody = [&S, &Config]
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CompressPSDB);
+		if (!S.bSerializeOk)
+		{
+			return;
+		}
+		if (!Config.bCompress)
+		{
+			S.bCompressOk = true;
+			return;
+		}
+
+		const double CompressStart = FPlatformTime::Seconds();
+		const int64 ChunkSize = (Config.CompressChunkSizeMB > 0)
+			? (int64)Config.CompressChunkSizeMB * 1024 * 1024
+			: (int64)ASDCore::DefaultCompressChunkSizeMB * 1024 * 1024;
+		if (!ASDCore::CompressBuffer(S.SerializedPSDB, ASDCore::PSDBCompressedMagic, ChunkSize, Config.CompressRecipe, S.CompressedPSDB))
+		{
+			UE_LOGF(LogASDTool, Error, "  Compression failed for %ls", *S.Job->OutputPath);
+			S.bCompressOk = false;
+			S.SerializedPSDB.Empty();
+			return;
+		}
+		S.bCompressOk = true;
+		S.CompressSeconds = FPlatformTime::Seconds() - CompressStart;
+		S.SerializedPSDB.Empty();
+	};
+	if (Config.bSerialMergeAndCompression)
+	{
+		S.CompressTask = CompressPipe.Launch(UE_SOURCE_LOCATION, MoveTemp(CompressBody), Prerequisites(S.MergeTask));
+	}
+	else
+	{
+		S.CompressTask = Launch(UE_SOURCE_LOCATION, MoveTemp(CompressBody), Prerequisites(S.MergeTask));
+	}
+
+	auto WriteBody = [&S, &Config]
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PublishPSDB);
+		if (!S.bSerializeOk || !S.bCompressOk)
+		{
+			S.SerializedPSDB.Empty();
+			S.CompressedPSDB.Empty();
+			return;
+		}
+
+		TConstArrayView64<uint8> OutputBytes = Config.bCompress
+			? TConstArrayView64<uint8>(S.CompressedPSDB.GetData(), S.CompressedPSDB.Num())
+			: TConstArrayView64<uint8>(S.SerializedPSDB.GetData(), S.SerializedPSDB.Num());
+
+		const double WriteStart = FPlatformTime::Seconds();
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(WritePSDBFile);
+			S.bWriteOk = ASDCore::WriteBufferToFileAtomically(OutputBytes, S.Job->OutputPath);
+		}
+		if (!S.bWriteOk)
+		{
+			UE_LOGF(LogASDTool, Error, "  Failed to write PSDB artifact: %ls", *S.Job->OutputPath);
+			S.SerializedPSDB.Empty();
+			S.CompressedPSDB.Empty();
+			S.WriteSeconds = FPlatformTime::Seconds() - WriteStart;
+			return;
+		}
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(HashPSDBFile);
+			S.bWriteOk = ASDCore::HashFileContents(S.Job->OutputPath, S.ArtifactId, S.ArtifactSize);
+		}
+		S.WriteSeconds = FPlatformTime::Seconds() - WriteStart;
+		if (!S.bWriteOk)
+		{
+			UE_LOGF(LogASDTool, Error, "  Failed to hash published PSDB: %ls", *S.Job->OutputPath);
+		}
+		S.SerializedPSDB.Empty();
+		S.CompressedPSDB.Empty();
+	};
+	if (Config.bParallelDiskWrite)
+	{
+		S.WriteTask = Launch(UE_SOURCE_LOCATION, MoveTemp(WriteBody), Prerequisites(S.CompressTask));
+	}
+	else
+	{
+		S.WriteTask = WritePipe.Launch(UE_SOURCE_LOCATION, MoveTemp(WriteBody), Prerequisites(S.CompressTask));
+	}
+
+	S.Complete.AddPrerequisites(S.WriteTask);
+	S.Complete.Trigger();
+}
+
+// ================================================================================================
 // End-of-run summary table. Returns the number of failed jobs (the run's exit status).
 // ================================================================================================
+// PART outputs remain publishable; fatal dispatch failures never are.
+static bool IsJobPublishable(const FJobState& S)
+{
+	return S.bPlanOk && !S.Report.bFatal && S.bSerializeOk && S.bCompressOk && S.bWriteOk && S.bIdentityOk;
+}
+
 static int32 LogRunSummary(
 	const TArray<TUniquePtr<FJobState>>& States,
 	int32                                NumEmptyPSDBFailures,
+	bool                                 bDDCEnabled,
 	double                               PutWaitSeconds,
 	double                               RunSeconds)
 {
 	int32 NumOk      = 0;
 	int32 NumPartial = 0;
 	int32 NumFailed  = 0;
+	int64 TotalPutRequested = 0;
+	int64 TotalPutSucceeded = 0;
+	int64 TotalPutFailed = 0;
+	int64 TotalPutSkipped = 0;
+	struct FDdcSummaryRow
+	{
+		int32 JobIndex = INDEX_NONE;
+		int32 Requested = 0;
+		int32 Succeeded = 0;
+		int32 Failed = 0;
+		int32 Skipped = 0;
+		bool bCacheEnabled = false;
+	};
+	TArray<FDdcSummaryRow> DdcRows;
+	DdcRows.Reserve(States.Num());
 
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "=== CompilePSDBs Summary ===");
 	UE_LOGF(LogASDTool, Display,
-		"  %-4ls %-28ls %-14ls %-20ls %7ls %7ls %9ls %9ls %8ls %6ls %9ls %9ls %8ls",
+		"  %-4ls %-28ls %-14ls %-20ls %7ls %7ls %9ls %9ls %8ls %6ls %8ls %8ls %7ls %8ls %7ls",
 		TEXT("Job"), TEXT("Family"), TEXT("ABI"), TEXT("SODB"),
 		TEXT("PSOs"), TEXT("Hits"), TEXT("Compiled"), TEXT("Skipped"), TEXT("Written"),
-		TEXT("OK"), TEXT("Fetch"), TEXT("Compile"), TEXT("Merge"));
+		TEXT("OK"), TEXT("Fetch"), TEXT("Compile"), TEXT("Merge"), TEXT("Compress"), TEXT("Write"));
 	for (int32 i = 0; i < States.Num(); ++i)
 	{
 		const FJobState& S = *States[i];
-		const bool bJobOk = S.bPlanOk && !S.bDispatchFailed && S.bWriteOk && S.bCompressOk && S.bIdentityOk;
-		if (!bJobOk)         { ++NumFailed;  }
-		else if (S.bPartial) { ++NumPartial; }
-		else                 { ++NumOk;      }
+		const bool bJobOk = IsJobPublishable(S);
+		if (!bJobOk)
+		{
+			++NumFailed;
+		}
+		else if (S.bPartial)
+		{
+			++NumPartial;
+		}
+		else
+		{
+			++NumOk;
+		}
 		const TCHAR* Status = !bJobOk ? TEXT("FAIL") : S.bPartial ? TEXT("PART") : TEXT("OK");
 		UE_LOGF(LogASDTool, Display,
-			"  %-4d %-28ls %-14llu %-20ls %7d %7d %9d %9d %8d %6ls %8.1fs %8.1fs %7.1fs",
+			"  %-4d %-28ls %-14llu %-20ls %7d %7d %9d %9d %8d %6ls %7.1fs %7.1fs %6.1fs %7.1fs %6.1fs",
 			i, *S.Job->AdapterFamily, S.Job->ABI, *S.Job->SODBName,
-			S.Plan.NumTotalPSOs, S.Plan.NumHits, S.NumCompiled, S.NumSkippedUnsupported, S.NumWritten,
+			S.Plan.NumTotalPSOs, S.Plan.NumHits, S.NumCompiled, S.Report.NumSkippedUnsupported, S.NumWritten,
 			Status,
-			S.FetchSeconds, S.CompileSeconds, S.MergeSeconds);
+			S.FetchSeconds, S.CompileSeconds, S.MergeSeconds, S.CompressSeconds, S.WriteSeconds);
+
+		FDdcSummaryRow& DdcRow = DdcRows.AddDefaulted_GetRef();
+		DdcRow.JobIndex = i;
+		DdcRow.Requested = S.PutStats.Requested.load(std::memory_order_relaxed);
+		DdcRow.Succeeded = S.PutStats.Succeeded.load(std::memory_order_relaxed);
+		DdcRow.Failed = S.PutStats.Failed.load(std::memory_order_relaxed);
+		// PutOwner.Wait() has drained all callbacks before these relaxed atomic loads.
+		DdcRow.Skipped = S.PutStats.Skipped.load(std::memory_order_relaxed);
+		DdcRow.bCacheEnabled = S.Plan.bCacheEnabled;
+		TotalPutRequested += DdcRow.Requested;
+		TotalPutSucceeded += DdcRow.Succeeded;
+		TotalPutFailed += DdcRow.Failed;
+		TotalPutSkipped += DdcRow.Skipped;
+	}
+
+	if (!bDDCEnabled)
+	{
+		UE_LOGF(LogASDTool, Display, "  DDC.Put: disabled");
+	}
+	else if (TotalPutRequested == 0 && TotalPutSucceeded == 0 && TotalPutFailed == 0 && TotalPutSkipped == 0)
+	{
+		UE_LOGF(LogASDTool, Display, "  DDC.Put: enabled, no puts or skips");
+	}
+	else
+	{
+		UE_LOGF(LogASDTool, Display, "=== DDC.Put Summary ===");
+		for (const FDdcSummaryRow& DdcRow : DdcRows)
+		{
+			UE_LOGF(LogASDTool, Display,
+				"  DDC.Put job %d: requested=%d, succeeded=%d, failed=%d (includes canceled), skipped=%d%ls",
+				DdcRow.JobIndex, DdcRow.Requested, DdcRow.Succeeded, DdcRow.Failed, DdcRow.Skipped,
+				DdcRow.bCacheEnabled ? TEXT("") : TEXT(" (disabled for this job)"));
+		}
+		UE_LOGF(LogASDTool, Display,
+			"  DDC.Put total: requested=%lld, succeeded=%lld, failed=%lld (includes canceled), skipped=%lld",
+			static_cast<long long>(TotalPutRequested), static_cast<long long>(TotalPutSucceeded),
+			static_cast<long long>(TotalPutFailed), static_cast<long long>(TotalPutSkipped));
+		if (TotalPutFailed > 0)
+		{
+			UE_LOGF(LogASDTool, Warning, "  DDC.Put: %lld request(s) failed; failures are nonfatal",
+				static_cast<long long>(TotalPutFailed));
+		}
 	}
 	if (NumEmptyPSDBFailures > 0)
 	{
 		UE_LOGF(LogASDTool, Display,
 			"  empty.psdb: %d (AdapterFamily, ABI) pair(s) failed to produce one", NumEmptyPSDBFailures);
 	}
-	if (PutWaitSeconds > 0.05)
+	if (bDDCEnabled && (TotalPutRequested > 0 || TotalPutSucceeded > 0 || TotalPutFailed > 0 || TotalPutSkipped > 0) && PutWaitSeconds > 0.05)
 	{
 		UE_LOGF(LogASDTool, Display,
 			"  DDC.Put: drained in %.2fs (overlapped with the pipeline)", PutWaitSeconds);
@@ -999,7 +1445,7 @@ static int32 WriteEmptyPSDBs(
 	{
 		const FJobState& S = *State;
 		// Match the manifest gate, including fatal dispatch failures.
-		if (S.bDispatchFailed || !S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
+		if (!IsJobPublishable(S))
 		{
 			continue;
 		}
@@ -1041,104 +1487,367 @@ static int32 WriteEmptyPSDBs(
 // Public API -- Host-side PSDB compilation pipeline.
 // ================================================================================================
 
+static bool MakeManifestPathRelative(FString& Path, const FString& ManifestPath)
+{
+	if (!FPaths::MakePathRelativeTo(Path, *ManifestPath))
+	{
+		UE_LOGF(LogASDTool, Error, "Could not make PSDB path '%ls' relative to manifest '%ls'", *Path, *ManifestPath);
+		return false;
+	}
+	Path.ReplaceInline(TEXT("\\"), TEXT("/"));
+	return true;
+}
+
+static bool WritePipelineManifest(
+	const FASDCompileJobList& JobList,
+	const FCompilePSDBPipelineConfig& Config,
+	const TArray<TUniquePtr<FJobState>>& States,
+	TArray<ASDCore::FASDPSDBManifestEntry>& EmptyEntries)
+{
+	ASDCore::FASDPSDBManifest Manifest;
+	Manifest.SourceBuild = Config.SourceBuild;
+	Manifest.Identity = JobList.AppDesc;
+	bool bManifestSODBIdSet = false;
+	for (const TUniquePtr<FJobState>& State : States)
+	{
+		const FJobState& S = *State;
+		if (!IsJobPublishable(S))
+		{
+			continue;
+		}
+		if (S.SODBId.IsZero())
+		{
+			UE_LOGF(LogASDTool, Error, "PSDB manifest entry has no valid SODB ID: %ls", *S.Job->OutputPath);
+			return false;
+		}
+		ASDCore::FASDPSDBManifestEntry& Entry = Manifest.Files.AddDefaulted_GetRef();
+		Entry.AdapterFamily = S.Job->AdapterFamily;
+		Entry.ABI = S.Job->ABI;
+		// The base is the manifest FILE path: MakePathRelativeTo strips its last component.
+		Entry.Path = S.Job->OutputPath;
+		if (!MakeManifestPathRelative(Entry.Path, Config.ManifestPath))
+		{
+			return false;
+		}
+		Entry.ArtifactSize = S.ArtifactSize;
+		Entry.ArtifactId = S.ArtifactId;
+		Entry.PSDBSize = S.PSDBSize;
+		Entry.PSDBId = S.PSDBId;
+		if (!bManifestSODBIdSet)
+		{
+			Manifest.SODBId = S.SODBId;
+			bManifestSODBIdSet = true;
+		}
+		else if (Manifest.SODBId != S.SODBId)
+		{
+			UE_LOGF(LogASDTool, Error, "PSDB manifest contains multiple source SODB IDs");
+			return false;
+		}
+	}
+	for (ASDCore::FASDPSDBManifestEntry& EmptyEntry : EmptyEntries)
+	{
+		if (!MakeManifestPathRelative(EmptyEntry.Path, Config.ManifestPath))
+		{
+			return false;
+		}
+		Manifest.Files.Add(MoveTemp(EmptyEntry));
+	}
+	if (Manifest.Files.IsEmpty() || !bManifestSODBIdSet)
+	{
+		UE_LOGF(LogASDTool, Error, "No PSDBs available to publish; not writing manifest: %ls", *Config.ManifestPath);
+		return false;
+	}
+	FString Error;
+	if (!ASDCore::WriteASDPSDBManifest(Config.ManifestPath, Manifest, Error))
+	{
+		UE_LOGF(LogASDTool, Error, "Failed to write PSDB manifest: %ls", *Error);
+		return false;
+	}
+	UE_LOGF(LogASDTool, Display, "Wrote PSDB manifest with %d file(s): %ls", Manifest.Files.Num(), *Config.ManifestPath);
+	return true;
+}
+
+static void CleanupHostTemps(
+	TMap<FString, FSharedSODBSplit>& SharedSplits,
+	TArray<TUniquePtr<FJobState>>& States)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CleanupHostTemps);
+	for (TPair<FString, FSharedSODBSplit>& Pair : SharedSplits)
+	{
+		if (!Pair.Value.Dir.IsEmpty())
+		{
+			IFileManager::Get().DeleteDirectory(*Pair.Value.Dir, /*RequireExists=*/false, /*Tree=*/true);
+			Pair.Value.Dir.Empty();
+		}
+	}
+	for (TUniquePtr<FJobState>& S : States)
+	{
+		if (S.IsValid() && !S->UbaTempDir.IsEmpty())
+		{
+			IFileManager::Get().DeleteDirectory(*S->UbaTempDir, /*RequireExists=*/false, /*Tree=*/true);
+			S->UbaTempDir.Empty();
+		}
+	}
+}
+
+static bool PrepareSharedSODBInputs(
+	const FASDCompileJobList& JobList,
+	const FCompilePSDBPipelineConfig& Config,
+	TMap<FString, FSharedSODBSplit>& SharedSplits,
+	TArray<TUniquePtr<FJobState>>& States)
+{
+	if (Config.bUseDDCCache)
+	{
+		UE::DerivedData::GetCache();
+	}
+	TMap<FString, FIoHash> SODBIds;
+	TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> SODBCache = ReadAllSODBs(JobList, SODBIds);
+
+	const int32 NumJobs = JobList.Jobs.Num();
+	States.Reserve(NumJobs);
+	if (Config.DispatchMode == EDispatchMode::UBA && NumJobs > 0)
+	{
+		const FString SplitParent = Config.TempRoot / TEXT("SODB_Shards");
+		for (const TPair<FString, TSharedPtr<const TArray<FSODBEntry>>>& Pair : SODBCache)
+		{
+			if (!Pair.Value.IsValid() || Pair.Value->IsEmpty())
+			{
+				continue;
+			}
+			FSharedSODBSplit Split;
+			if (!WriteSharedSODBSplit(SplitParent, *Pair.Value, Config.UbaBatchSize, Split))
+			{
+				UE_LOGF(LogASDTool, Error, "CompilePSDBs: failed to write shared SODB split for %ls", *Pair.Key);
+				return false;
+			}
+			SharedSplits.Add(Pair.Key, MoveTemp(Split));
+		}
+	}
+
+	for (int32 i = 0; i < NumJobs; ++i)
+	{
+		States.Add(MakeUnique<FJobState>());
+	}
+
+	// Prepare stable job state before any asynchronous planning or dispatch.
+	for (int32 JobIndex = 0; JobIndex < NumJobs; ++JobIndex)
+	{
+		const FASDCompileJobItem& Job = JobList.Jobs[JobIndex];
+		FJobState& S = *States[JobIndex];
+		S.Job = &Job;
+		S.JobIndex = JobIndex;
+		S.Metadata = BuildJobMetadata(JobList.AppDesc, Job);
+		FString ProfileError;
+		S.bProfileOk = QueryApplicationProfileVersion(Job, JobList.AppDesc, S.Metadata.AppProfileVersion, ProfileError);
+		if (!S.bProfileOk)
+		{
+			UE_LOGF(LogASDTool, Error, "Application profile query failed for %ls / ABI %llu: %ls", *Job.AdapterFamily, Job.ABI, *ProfileError);
+		}
+		S.SODBEntries = SODBCache.FindRef(Job.SODBPath);
+		S.SharedSplit = SharedSplits.Find(Job.SODBPath);
+		if (const FIoHash* SODBId = SODBIds.Find(Job.SODBPath))
+		{
+			S.SODBId = *SODBId;
+		}
+	}
+
+	return true;
+}
+
+static UE::Tasks::FTaskEvent ScheduleCompileJobs(
+	const FASDCompileJobList& JobList,
+	const FCompilePSDBPipelineConfig& Config,
+	TArray<TUniquePtr<FJobState>>& States,
+	UE::Tasks::FPipe& MergePipe,
+	UE::Tasks::FPipe& CompressPipe,
+	UE::Tasks::FPipe& WritePipe,
+	UE::DerivedData::FRequestOwner& PutOwner,
+	FCriticalSection& PutLock)
+{
+	using namespace UE::Tasks;
+	FTaskEvent JobsComplete{ UE_SOURCE_LOCATION };
+	for (const TUniquePtr<FJobState>& S : States)
+	{
+		JobsComplete.AddPrerequisites(S->Complete);
+	}
+
+	auto Finalize = [&Config, &MergePipe, &CompressPipe, &WritePipe, &PutOwner, &PutLock](FJobState& S)
+	{
+		ScheduleJobFinalization(S, Config, MergePipe, CompressPipe, WritePipe, PutOwner, PutLock);
+	};
+
+	if (Config.bSequential)
+	{
+		// Chain whole jobs, including failed plans, without blocking task workers.
+		FTask Previous = MakeCompletedTask<void>();
+		for (const TUniquePtr<FJobState>& State : States)
+		{
+			FJobState& S = *State;
+			FTask PlanTask = Launch(UE_SOURCE_LOCATION, [&S, &JobList, &Config, Finalize]
+			{
+				if (!PlanAndDispatchJob(S, JobList.AppDesc, Config))
+				{
+					S.Complete.Trigger();
+					return;
+				}
+				AddNested(Launch(UE_SOURCE_LOCATION, [&S, Finalize] { Finalize(S); }, S.ExistsTask));
+			}, Previous);
+			JobsComplete.AddPrerequisites(PlanTask);
+			Previous = Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(PlanTask, S.Complete));
+		}
+		JobsComplete.AddPrerequisites(Previous);
+	}
+	else
+	{
+		// Compile misses as each query completes, but do not download hits until all queries
+		// finish: both phases share the bounded DDC HTTP connection pool.
+		FTaskEvent AllExistsComplete{ UE_SOURCE_LOCATION };
+		for (const TUniquePtr<FJobState>& State : States)
+		{
+			FJobState& S = *State;
+			if (PlanAndDispatchJob(S, JobList.AppDesc, Config))
+			{
+				AllExistsComplete.AddPrerequisites(S.ExistsTask);
+			}
+			else
+			{
+				S.Complete.Trigger();
+			}
+		}
+		AllExistsComplete.Trigger();
+		FTask ScheduleTask = Launch(UE_SOURCE_LOCATION, [&States, Finalize]
+		{
+			UE_LOGF(LogASDTool, Display, "CompilePSDBs: all exists done; kicking DDC fetch/merge/compress");
+			for (const TUniquePtr<FJobState>& S : States)
+			{
+				if (S->bPlanOk)
+				{
+					Finalize(*S);
+				}
+			}
+		}, AllExistsComplete);
+		JobsComplete.AddPrerequisites(ScheduleTask);
+	}
+
+	JobsComplete.Trigger();
+	return JobsComplete;
+}
+
+/** Requires caller-prepared clean output directories; the manifest describes only this run.
+ *  Incremental output reuse belongs in future job planning, not implicit directory reuse here. */
 int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipelineConfig Config)
 {
 	GProfileVersionMismatch.store(false, std::memory_order_relaxed);
 	using namespace UE::DerivedData;
 	using namespace UE::Tasks;
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(RunCompilePSDBPipeline);
+
+	if (Config.TempRoot.IsEmpty())
+	{
+		const FString OutputRoot = Config.OutputDir.IsEmpty() ? FPaths::GetPath(Config.ManifestPath) : Config.OutputDir;
+		if (OutputRoot.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "CompilePSDBs: cannot derive a temporary root without an output or manifest path");
+			return 1;
+		}
+		Config.TempRoot = FPaths::ConvertRelativePathToFull(OutputRoot / ASDTool::CompileTempDirectoryName);
+	}
+	UE_LOGF(LogASDTool, Display, "CompilePSDBs: preparing temporary root: %ls", *Config.TempRoot);
+	if (!IFileManager::Get().DeleteDirectory(*Config.TempRoot, /*RequireExists=*/false, /*Tree=*/true)
+		|| !IFileManager::Get().MakeDirectory(*Config.TempRoot, /*Tree=*/true))
+	{
+		UE_LOGF(LogASDTool, Error, "CompilePSDBs: failed to prepare temporary root: %ls", *Config.TempRoot);
+		return 1;
+	}
+
+	if (Config.DispatchMode == EDispatchMode::UBA && Config.CompileBackend != ECompileBackend::InProcess)
+	{
+		UE_LOGF(LogASDTool, Error, "CompilePSDBs: UBA requires -CompileBackend=InProcess; Exe is local-only");
+		return 1;
+	}
+	if (Config.DispatchMode == EDispatchMode::UBA && Config.UbaBatchSize <= 0)
+	{
+		UE_LOGF(LogASDTool, Error, "CompilePSDBs: -UBABatchSize must be positive");
+		return 1;
+	}
+
 	// UBA dispatch acquires its distributed-build controller here (unless the caller already
 	// supplied one). All UBA/Horde plumbing lives behind AcquireUbaController (CompileUBA.cpp);
 	// the command layer only sets DispatchMode = UBA.
-	if (Config.DispatchMode == EDispatchMode::UBA && Config.UbaController == nullptr)
+	if (Config.DispatchMode == EDispatchMode::UBA)
 	{
-		FString UbaError;
-		Config.UbaController = AcquireUbaController(UbaError);
-		if (!Config.UbaController)
+		if (Config.UbaController == nullptr)
 		{
-			UE_LOGF(LogASDTool, Error, "CompilePSDBs -UBA: %ls", *UbaError);
-			return 1;
+			FString UbaError;
+			Config.UbaController = AcquireUbaController(UbaError);
+			if (!Config.UbaController)
+			{
+				UE_LOGF(LogASDTool, Error, "CompilePSDBs -UBA: %ls", *UbaError);
+				return 1;
+			}
 		}
+		else if (!Config.bUbaControllerAlreadyInitialized)
+		{
+			Config.UbaController->InitializeController();
+		}
+	}
+
+	if (Config.DispatchMode == EDispatchMode::UBA && !Config.UbaController->SupportsVirtualFiles())
+	{
+		UE_LOGF(LogASDTool, Error, "CompilePSDBs: UBA controller must support virtual files for compile request and report transport");
+		return 1;
 	}
 
 	const double RunStart    = FPlatformTime::Seconds();
 	const int32  NumJobs     = JobList.Jobs.Num();
-	const int32  MaxInFlight = Config.bSequential
-		? 1
-		: ((Config.MaxInFlight > 0) ? Config.MaxInFlight : MAX_int32);
-
 	if (!ValidateCompileJobPaths(JobList, Config.bWriteEmptyPSDB))
 	{
 		return 1;
 	}
 
 	UE_LOGF(LogASDTool, Display,
-		"CompilePSDBs: %d job(s), dispatch=%ls, compress=%d, max-in-flight=%ls%ls",
+		"CompilePSDBs: %d job(s), dispatch=%ls, compress=%d, recipe=%ls, mode=%ls, chunk=%d MB, serial-merge-and-compression=%d, parallel-disk-write=%d%ls",
 		NumJobs, DispatchModeToString(Config.DispatchMode), Config.bCompress ? 1 : 0,
-		(MaxInFlight == MAX_int32) ? TEXT("unbounded") : *FString::Printf(TEXT("%d"), MaxInFlight),
+		Config.CompressRecipe == ASDCore::ECompressRecipe::Optimal2Parallel ? TEXT("Optimal2") : TEXT("Normal"),
+		Config.CompressRecipe == ASDCore::ECompressRecipe::Optimal2Parallel ? TEXT("parallel") : TEXT("plain"),
+		Config.CompressRecipe == ASDCore::ECompressRecipe::Optimal2Parallel
+			? (Config.CompressChunkSizeMB > 0 ? Config.CompressChunkSizeMB : ASDCore::DefaultCompressChunkSizeMB)
+			: 0,
+		Config.bSerialMergeAndCompression ? 1 : 0,
+		Config.bParallelDiskWrite ? 1 : 0,
 		Config.bSequential ? TEXT(" (sequential)") : TEXT(""));
 
 	// PutOwner outlives all merge tasks and is drained after the pipeline.
 	FRequestOwner PutOwner(EPriority::Normal);
+	FCriticalSection PutLock;
 
-	// Serializes merge+write+put across jobs (see MergeAndWriteJob).
+	// SerialMergeAndCompression limits merge and compression concurrency separately, not queued buffers.
+	// Writes are serial unless ParallelDiskWrite is enabled.
 	FPipe MergePipe{ TEXT("ASDPSDBMerge") };
+	FPipe CompressPipe{ TEXT("ASDPSDBCompress") };
+	FPipe WritePipe{ TEXT("ASDPSDBWrite") };
 
-	TMap<FString, FIoHash> SODBIds;
-	TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> SODBCache = ReadAllSODBs(JobList, SODBIds);
-
+	TMap<FString, FSharedSODBSplit> SharedSplits;
 	TArray<TUniquePtr<FJobState>> States;
-	States.Reserve(NumJobs);
-	for (int32 i = 0; i < NumJobs; ++i)
+	bool bSetupComplete = false;
+	ON_SCOPE_EXIT
 	{
-		States.Add(MakeUnique<FJobState>());
+		if (!bSetupComplete)
+		{
+			CleanupHostTemps(SharedSplits, States);
+		}
+	};
+	if (!PrepareSharedSODBInputs(JobList, Config, SharedSplits, States))
+	{
+		return 1;
 	}
+	bSetupComplete = true;
 
-	// The main thread plans and submits; work runs on the task graph.
-	TArray<int32> InFlight;   // submitted jobs whose merge has not yet been waited on
-	for (int32 JobIndex = 0; JobIndex < NumJobs; ++JobIndex)
+	FTaskEvent JobsComplete = ScheduleCompileJobs(JobList, Config, States, MergePipe, CompressPipe, WritePipe, PutOwner, PutLock);
 	{
-		const FASDCompileJobItem& Job = JobList.Jobs[JobIndex];
-		FJobState& S  = *States[JobIndex];
-		S.Job         = &Job;
-		S.SODBEntries = SODBCache.FindRef(Job.SODBPath);
-		if (const FIoHash* SODBId = SODBIds.Find(Job.SODBPath))
-		{
-			S.SODBId = *SODBId;
-		}
-
-		// Bound in-flight memory by waiting for the oldest merge.
-		while (InFlight.Num() >= MaxInFlight)
-		{
-			States[InFlight[0]]->MergeTask.Wait();
-			InFlight.RemoveAt(0);
-		}
-
-		UE_LOGF(LogASDTool, Display, "=== Job %d/%d: %ls | ABI %llu | %ls ===",
-			JobIndex + 1, NumJobs, *Job.AdapterFamily, Job.ABI, *Job.SODBName);
-
-		if (!SubmitJob(S, JobList.AppDesc, Config, MergePipe, PutOwner))
-		{
-			continue;   // plan failed; reported in the summary
-		}
-		InFlight.Add(JobIndex);
-
-		if (Config.bSequential)
-		{
-			// Strict serial debug mode: the full chain completes before the next job submits.
-			S.CompressTask.Wait();
-			InFlight.Reset();
-		}
-	}
-
-	// Drain: wait the latest valid task node per job (CompressTask transitively waits merge
-	// and compile, but if SubmitJob returned early after a partial launch, CompressTask may
-	// not exist -- fall back to MergeTask then CompileTask to avoid dangling &S references).
-	for (TUniquePtr<FJobState>& S : States)
-	{
-		if      (S->CompressTask.IsValid()) S->CompressTask.Wait();
-		else if (S->MergeTask.IsValid())    S->MergeTask.Wait();
-		else if (S->CompileTask.IsValid())  S->CompileTask.Wait();
+		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForCompileJobs);
+		JobsComplete.Wait();
 	}
 
 	const double PutWaitStart = FPlatformTime::Seconds();
@@ -1147,111 +1856,27 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	int32 NumEmptyPSDBFailures = 0;
 	TArray<ASDCore::FASDPSDBManifestEntry> EmptyEntries;
 
-	if (HasProfileVersionMismatch())
+	const bool bProfileMismatch = HasProfileVersionMismatch();
+	int32 NumManifestFailures = bProfileMismatch ? 1 : 0;
+	if (bProfileMismatch)
 	{
-		// Merge tasks may have written PSDB files; withhold the manifest and fail the run.
 		UE_LOGF(LogASDTool, Error,
 			"Application profile version mismatch detected during compilation; not publishing the PSDB manifest.");
-		return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
 	}
 
-	// After the mismatch gate: a run that cannot publish must not leave a fresh empty.psdb behind.
-	if (Config.bWriteEmptyPSDB)
+	// A run that cannot publish must not leave a fresh empty.psdb behind.
+	if (!bProfileMismatch && Config.bWriteEmptyPSDB)
 	{
 		NumEmptyPSDBFailures = WriteEmptyPSDBs(States, EmptyEntries);
 	}
 
-	// Write a manifest only when requested.
-	if (!JobList.Jobs.IsEmpty() && !Config.ManifestPath.IsEmpty())
+	if (!bProfileMismatch && !JobList.Jobs.IsEmpty() && !Config.ManifestPath.IsEmpty())
 	{
-		const FString ManifestPath = Config.ManifestPath;
-		ASDCore::FASDPSDBManifest Manifest;
-		Manifest.SourceBuild = Config.SourceBuild;
-		Manifest.Identity = JobList.AppDesc;
-		bool bManifestSODBIdSet = false;
-
-		for (const TUniquePtr<FJobState>& State : States)
-		{
-			const FJobState& S = *State;
-			if (S.bDispatchFailed || !S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
-			{
-				continue;
-			}
-			if (S.SODBId.IsZero())
-			{
-				UE_LOGF(LogASDTool, Error, "PSDB manifest entry has no valid SODB ID: %ls", *S.Job->OutputPath);
-				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
-			}
-
-			ASDCore::FASDPSDBManifestEntry& Entry = Manifest.Files.AddDefaulted_GetRef();
-			Entry.AdapterFamily = S.Job->AdapterFamily;
-			Entry.ABI = S.Job->ABI;
-			// Store paths relative to the manifest so the client can resolve them from its URL.
-			// MakePathRelativeTo strips the last component of its second argument, so it must be
-			// given the manifest FILE path; passing the directory would make paths relative to
-			// the manifest directory's parent.
-			FString RelativePath = S.Job->OutputPath;
-			if (!FPaths::MakePathRelativeTo(RelativePath, *ManifestPath))
-			{
-				UE_LOGF(LogASDTool, Error,
-					"Could not make PSDB path '%ls' relative to manifest file '%ls'",
-					*S.Job->OutputPath, *ManifestPath);
-				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
-			}
-			Entry.Path = RelativePath;
-			Entry.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
-			Entry.ArtifactSize = S.ArtifactSize;
-			Entry.ArtifactId = S.ArtifactId;
-			Entry.PSDBSize = S.PSDBSize;
-			Entry.PSDBId = S.PSDBId;
-			if (!bManifestSODBIdSet)
-			{
-				Manifest.SODBId = S.SODBId;
-				bManifestSODBIdSet = true;
-			}
-			else if (Manifest.SODBId != S.SODBId)
-			{
-				UE_LOGF(LogASDTool, Error, "PSDB manifest contains multiple source SODB IDs");
-				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
-			}
-		}
-
-		for (ASDCore::FASDPSDBManifestEntry& EmptyEntry : EmptyEntries)
-		{
-			FString EmptyRelativePath = EmptyEntry.Path;
-			if (!FPaths::MakePathRelativeTo(EmptyRelativePath, *ManifestPath))
-			{
-				UE_LOGF(LogASDTool, Error,
-					"Could not make empty PSDB path '%ls' relative to manifest file '%ls'",
-					*EmptyEntry.Path, *ManifestPath);
-				return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
-			}
-			EmptyEntry.Path = EmptyRelativePath;
-			EmptyEntry.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
-			Manifest.Files.Add(MoveTemp(EmptyEntry));
-		}
-
-		// A manifest with no entries carries a zero SODBId and is rejected by the client parser, so
-		// publishing one would advertise an artifact set that cannot be consumed.
-		if (Manifest.Files.IsEmpty() || !bManifestSODBIdSet)
-		{
-			UE_LOGF(LogASDTool, Error, "No PSDBs available to publish; not writing manifest: %ls", *ManifestPath);
-			return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
-		}
-
-		FString ManifestError;
-		if (!ASDCore::WriteASDPSDBManifest(ManifestPath, Manifest, ManifestError))
-		{
-			UE_LOGF(LogASDTool, Error, "Failed to write PSDB manifest: %ls", *ManifestError);
-			return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
-		}
-		else
-		{
-			UE_LOGF(LogASDTool, Display, "Wrote PSDB manifest with %d file(s): %ls", Manifest.Files.Num(), *ManifestPath);
-		}
+		NumManifestFailures = WritePipelineManifest(JobList, Config, States, EmptyEntries) ? 0 : 1;
 	}
 
-	return LogRunSummary(States, NumEmptyPSDBFailures, PutWaitSeconds, FPlatformTime::Seconds() - RunStart);
+	CleanupHostTemps(SharedSplits, States);
+	return LogRunSummary(States, NumEmptyPSDBFailures, Config.bUseDDCCache, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + NumManifestFailures;
 }
 
 } // namespace ASDTool

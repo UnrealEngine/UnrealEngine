@@ -73,7 +73,8 @@ struct FPSDBD3D12Config
 };
 
 /** Write metadata + all entries to Path. Overwrites any existing file. Returns true on success.
- *  For Backend=D3D12, D3D12Config must be non-null. */
+ *  ValueKeys, Values, and Types must have equal counts in every entry; malformed input
+ *  returns false before touching Path. For Backend=D3D12, D3D12Config must be non-null. */
 bool WritePSDBEntries(
 	const FString&                  Path,
 	EPSDBBackend                    Backend,
@@ -81,14 +82,35 @@ bool WritePSDBEntries(
 	TConstArrayView<FPSDBEntry>     Entries,
 	const FPSDBD3D12Config*         D3D12Config = nullptr);
 
-/** Read metadata + all entries from Path (read-only open). Returns true on success.
- *  Backend=D3D12 is not supported and will return false with a logged warning -- pass
- *  Backend=Sql for read operations. D3D12Config is unused for reads. */
+/** Read entries and available metadata from Path with a read-only SQL connection.
+ *  Incomplete metadata is warning-only; entry read failures return false.
+ *  Backend=D3D12 is not supported; use Backend=Sql for reads. */
 bool ReadPSDBEntries(
 	const FString&        Path,
 	EPSDBBackend          Backend,
 	FPSDBMetadata&        OutMeta,
 	TArray<FPSDBEntry>&   OutEntries);
+
+/** Serialize SQL PSDB metadata and entries to an owned SQLite database image.
+ *  ValueKeys, Values, and Types must have equal counts in every entry. Output is cleared
+ *  before validation. Images above SQLite's allocation limit are rejected. */
+bool WritePSDBEntriesToMemory(
+	const FPSDBMetadata&            Meta,
+	TConstArrayView<FPSDBEntry>     Entries,
+	TArray64<uint8>&                OutPSDBBytes);
+
+/** Read a standalone rollback-mode SQLite image owned by the caller. WAL images are rejected.
+ *  Bytes are borrowed read-only and must remain alive and unchanged until this call returns.
+ *  Returned entries own their data; no reference to the input image escapes. */
+bool ReadPSDBEntriesFromMemory(
+	TConstArrayView64<uint8>        PSDBBytes,
+	FPSDBMetadata&                  OutMeta,
+	TArray<FPSDBEntry>&             OutEntries);
+
+/** Finalize and validate a compiled PSDB for standalone capture. Mutates its journal mode.
+ *  The compiler must be closed and callers must serialize access to Path. Missing or malformed
+ *  output fails; a schema-valid PSDB with zero entries succeeds. OutError describes failure. */
+bool FinalizeCompiledPSDB(const FString& Path, FString& OutError);
 
 /** Read PSDB metadata only. Returns false on read or schema failure; OutMeta may contain
  *  partially-read fields when the function returns false. */

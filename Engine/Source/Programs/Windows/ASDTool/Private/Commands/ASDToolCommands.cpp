@@ -16,6 +16,7 @@
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace ASDTool
 {	
@@ -99,14 +100,16 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 // Usage (build mode): ASDTool compilepsdbs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
-//          [-DDCCache] [-CompressChunkSize=<MB>] [-NoCompress] [-WriteEmptyPSDB]
+//          [-DDCCache] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress] [-WriteEmptyPSDB]
 // Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
 // Shared: [-WriteEmptyPSDB]
-// Shared: [-CompileBackend=InProcess|Exe] [-MaxInFlight=<n>] [-Sequential]
-//         [-NoCompress] [-UBA] [-UBABatchSize=<n>] [-ManifestPath=<path>] [-SourceBuild=<id>]
+// Shared: [-CompileBackend=InProcess|Exe] [-Sequential] [-SerialMergeAndCompression]
+//         [-ParallelDiskWrite] [-NoCompress] [-UBA] [-UBABatchSize=<n>]
+//         [-ManifestPath=<path>] [-SourceBuild=<id>]
 // ================================================================================================
 int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(CompilePSDBs_Command);
 	const TCHAR* CmdLine = FCommandLine::Get();
 
 	// Resolve the job list: either read from JSON or build from discovery args.
@@ -147,8 +150,31 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 
 	// Compile-time config knobs (parsed here, not in job list)
 	Config.bCompress = !FParse::Param(CmdLine, TEXT("NoCompress"));
+	if (FParse::Param(CmdLine, TEXT("CompressLegacy")))
+	{
+		Config.CompressRecipe = ASDCore::ECompressRecipe::Optimal2Parallel;
+	}
+	FString CompressLevel;
+	if (FParse::Value(CmdLine, TEXT("-CompressLevel="), CompressLevel))
+	{
+		if (CompressLevel.Equals(TEXT("Normal"), ESearchCase::IgnoreCase))
+		{
+			Config.CompressRecipe = ASDCore::ECompressRecipe::NormalSingleThreaded;
+		}
+		else if (CompressLevel.Equals(TEXT("Optimal2"), ESearchCase::IgnoreCase))
+		{
+			Config.CompressRecipe = ASDCore::ECompressRecipe::Optimal2Parallel;
+		}
+		else
+		{
+			UE_LOGF(LogASDTool, Error, "Unknown -CompressLevel=%ls. Expected Normal or Optimal2.", *CompressLevel);
+			return 1;
+		}
+	}
 	Config.bSequential = FParse::Param(CmdLine, TEXT("Sequential"));
-	FParse::Value(CmdLine, TEXT("-MaxInFlight="), Config.MaxInFlight);
+	Config.bSerialMergeAndCompression = FParse::Param(CmdLine, TEXT("SerialMergeAndCompression"));
+	Config.bParallelDiskWrite = FParse::Param(CmdLine, TEXT("ParallelDiskWrite"));
+	Config.bUBAShardsInMemory = !FParse::Param(CmdLine, TEXT("NoUBAShardsInMemory"));
 
 	FString ChunkSizeStr;
 	if (FParse::Value(CmdLine, TEXT("-CompressChunkSize="), ChunkSizeStr))
@@ -158,10 +184,15 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 	Config.bUseDDCCache = FParse::Param(CmdLine, TEXT("DDCCache"));
 	Config.bWriteEmptyPSDB = FParse::Param(CmdLine, TEXT("WriteEmptyPSDB"));
 	FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath);
+	FParse::Value(CmdLine, TEXT("-OutputDir="), Config.OutputDir);
 	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
 	if (Config.ManifestPath.IsEmpty() && !JobList.Jobs.IsEmpty())
 	{
 		Config.ManifestPath = FPaths::GetPath(FPaths::GetPath(FPaths::GetPath(JobList.Jobs[0].OutputPath))) / TEXT("manifest.json");
+	}
+	if (Config.OutputDir.IsEmpty() && !Config.ManifestPath.IsEmpty())
+	{
+		Config.OutputDir = FPaths::GetPath(Config.ManifestPath);
 	}
 	if (Config.SourceBuild.IsEmpty())
 	{
@@ -175,8 +206,7 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		FParse::Value(CmdLine, TEXT("-UBABatchSize="), Config.UbaBatchSize);
 	}
 
-	// Compile backend: what compiles each batch (in-process worker or the external exe). Applies to
-	// both local and UBA dispatch. Defaults to InProcess (see FCompilePSDBPipelineConfig).
+	// Local compiler selection. UBA requires the in-process worker.
 	FString BackendStr;
 	if (FParse::Value(CmdLine, TEXT("-CompileBackend="), BackendStr))
 	{

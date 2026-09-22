@@ -8,6 +8,11 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Math/NumericLimits.h"
+#include "Serialization/Archive.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 
@@ -47,6 +52,50 @@ inline constexpr int32 kPsdbSqliteUserVersion   = 5;
 // ================================================================================================
 // SQL backend
 // ================================================================================================
+
+static bool ValidatePSDBEntryShapes(TConstArrayView<FPSDBEntry> Entries)
+{
+	for (int32 Index = 0; Index < Entries.Num(); ++Index)
+	{
+		const FPSDBEntry& Entry = Entries[Index];
+		if (Entry.ValueKeys.Num() != Entry.Values.Num() || Entry.ValueKeys.Num() != Entry.Types.Num())
+		{
+			UE_LOGF(LogASDTool, Error,
+				"WritePSDBEntries: entry %d has mismatched ValueKeys (%d), Values (%d), and Types (%d)",
+				Index, Entry.ValueKeys.Num(), Entry.Values.Num(), Entry.Types.Num());
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool PreparePSDBOutputPath(const FString& Path)
+{
+	const FString Directory = FPaths::GetPath(Path);
+	if (!Directory.IsEmpty() && !IFileManager::Get().MakeDirectory(*Directory, /*Tree=*/true))
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries: cannot create output directory: %ls", *Directory);
+		return false;
+	}
+	if (FPaths::FileExists(Path) && !IFileManager::Get().Delete(*Path))
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries: cannot delete existing output: %ls", *Path);
+		return false;
+	}
+	// A journal left behind by an earlier database at this path is treated as a hot journal the
+	// next time SQLite opens the file, so the siblings have to go with the file they belong to.
+	const TCHAR* JournalSuffixes[] = { TEXT("-journal"), TEXT("-wal"), TEXT("-shm") };
+	for (const TCHAR* Suffix : JournalSuffixes)
+	{
+		const FString SiblingPath = Path + Suffix;
+		if (FPaths::FileExists(SiblingPath) && !IFileManager::Get().Delete(*SiblingPath))
+		{
+			UE_LOGF(LogASDTool, Error, "WritePSDBEntries: cannot delete stale journal: %ls", *SiblingPath);
+			return false;
+		}
+	}
+	return true;
+}
 
 static bool WritePSDBMetadataRowsSql(sqlite3* DB, const FPSDBMetadata& Meta)
 {
@@ -104,64 +153,40 @@ static bool WritePSDBMetadataRowsSql(sqlite3* DB, const FPSDBMetadata& Meta)
 	return true;
 }
 
-static bool WritePSDBEntriesSql(
-	const FString&              Path,
+static bool WritePSDBEntriesToDb(
+	sqlite3*                    DB,
 	const FPSDBMetadata&        Meta,
 	TConstArrayView<FPSDBEntry> Entries)
 {
-	// Fresh-file write: delete any existing PSDB so a previous schema can't haunt this one.
-	if (FPaths::FileExists(Path))
-	{
-		IFileManager::Get().Delete(*Path);
-	}
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), /*Tree=*/true);
-
-	// ASDTool doesn't load SQLiteCore -- each sqlite3_open site self-bootstraps. Idempotent.
-	sqlite3_initialize();
-
-	sqlite3* DB = nullptr;
-	if (sqlite3_open(TCHAR_TO_UTF8(*Path), &DB) != SQLITE_OK || !DB)
-	{
-		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): sqlite3_open failed for write: %ls", *Path);
-		if (DB) { sqlite3_close(DB); }
-		return false;
-	}
-	ON_SCOPE_EXIT { sqlite3_close(DB); };
-
-	// Match the IHV compiler -- async commits, no fsync per insert.
-	SqlExec(DB, "PRAGMA synchronous = OFF");
 	// Note: PRAGMA foreign_keys = ON is intentionally omitted. The schema declares
 	// ON DELETE CASCADE on vals/groups, but ASDTool only writes to this file; the D3D12
 	// runtime reads it after registration and owns any eviction/deletion. Cascades are
 	// never triggered in our write path, so enforcing them adds overhead with no benefit.
 
-	// D3D12 runtime PSDB-recognition handshake. Both must be set or the runtime refuses the
-	// file (silently rejects it as "not a PSDB").
-	SqlExec(DB, TCHAR_TO_UTF8(*FString::Printf(TEXT("PRAGMA user_version = %d"),   kPsdbSqliteUserVersion)));
-	SqlExec(DB, TCHAR_TO_UTF8(*FString::Printf(TEXT("PRAGMA application_id = %d"), kPsdbSqliteApplicationId)));
-
-	if (!SqlExec(DB, kPsdbSchemaSql))
-	{
-		return false;
-	}
-
-	if (!WritePSDBMetadataRowsSql(DB, Meta))
-	{
-		return false;
-	}
-
-	const double T0 = FPlatformTime::Seconds();
-
-	// Per-PSO inserts in one transaction. INSERT OR IGNORE dedups the unique-indexed tables
-	// (keys, groupkeys, vals); the groups table has no unique index, so callers must pass
-	// distinct PSOs (DDC hits + worker shards are disjoint upstream). rowid is then looked up
-	// by content key. ~7.5x faster than the IHV API write path on the testbed.
+	// Keep the schema, runtime handshake, metadata, and entries in one transaction.
 	if (!SqlExec(DB, "BEGIN TRANSACTION"))
 	{
-		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): BEGIN TRANSACTION failed for %ls", *Path);
+		return false;
+	}
+	bool bCommitted = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bCommitted && !sqlite3_get_autocommit(DB) && !SqlExec(DB, "ROLLBACK"))
+		{
+			UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): ROLLBACK failed");
+		}
+	};
+
+	// Both header pragmas are required for D3D12 to recognize the file as a PSDB.
+	if (!SqlExec(DB, TCHAR_TO_UTF8(*FString::Printf(TEXT("PRAGMA user_version = %d"), kPsdbSqliteUserVersion))) ||
+		!SqlExec(DB, TCHAR_TO_UTF8(*FString::Printf(TEXT("PRAGMA application_id = %d"), kPsdbSqliteApplicationId))) ||
+		!SqlExec(DB, kPsdbSchemaSql) || !WritePSDBMetadataRowsSql(DB, Meta))
+	{
 		return false;
 	}
 
+	// INSERT OR IGNORE deduplicates keys, groupkeys, and vals. The groups table has no
+	// unique index, so callers still supply distinct PSOs (DDC hits and worker shards).
 	sqlite3_stmt* StmtInsKey = nullptr;
 	sqlite3_stmt* StmtInsVal = nullptr;
 	sqlite3_stmt* StmtInsGK  = nullptr;
@@ -230,12 +255,18 @@ static bool WritePSDBEntriesSql(
 				sqlite3_reset(StmtSelKey);
 				sqlite3_bind_blob(StmtSelKey, 1, Pso.ValueKeys[v].GetData(), Pso.ValueKeys[v].Num(), SQLITE_STATIC);
 				int64 KeyId = 0;
-				const int32 SelectResult = sqlite3_step(StmtSelKey);
+				int32 SelectResult = sqlite3_step(StmtSelKey);
 				if (SelectResult == SQLITE_ROW)
 				{
 					KeyId = sqlite3_column_int64(StmtSelKey, 0);
+					SelectResult = sqlite3_step(StmtSelKey);
 				}
 				else
+				{
+					bOk = false;
+				}
+				sqlite3_reset(StmtSelKey);
+				if (!bOk || SelectResult != SQLITE_DONE)
 				{
 					UE_LOGF(LogASDTool, Error,
 						"WritePSDBEntries: SELECT after INSERT failed (rc=%d): %hs",
@@ -244,7 +275,7 @@ static bool WritePSDBEntriesSql(
 				}
 				ValueKeyIds.Add(KeyId);
 
-				if (v < Pso.Values.Num() && v < Pso.Types.Num())
+				if (bOk)
 				{
 					sqlite3_reset(StmtInsVal);
 					sqlite3_bind_int64(StmtInsVal, 1, KeyId);
@@ -271,12 +302,18 @@ static bool WritePSDBEntriesSql(
 			sqlite3_reset(StmtSelGK);
 			sqlite3_bind_blob(StmtSelGK, 1, Pso.GroupKey.GetData(), Pso.GroupKey.Num(), SQLITE_STATIC);
 			int64 GroupKeyId = 0;
-			const int32 SelectResult = sqlite3_step(StmtSelGK);
+			int32 SelectResult = sqlite3_step(StmtSelGK);
 			if (SelectResult == SQLITE_ROW)
 			{
 				GroupKeyId = sqlite3_column_int64(StmtSelGK, 0);
+				SelectResult = sqlite3_step(StmtSelGK);
 			}
 			else
+			{
+				bOk = false;
+			}
+			sqlite3_reset(StmtSelGK);
+			if (!bOk || SelectResult != SQLITE_DONE)
 			{
 				UE_LOGF(LogASDTool, Error,
 					"WritePSDBEntries: SELECT after INSERT on groupkeys failed (rc=%d): %hs",
@@ -305,18 +342,214 @@ static bool WritePSDBEntriesSql(
 	sqlite3_finalize(StmtSelKey);
 	sqlite3_finalize(StmtSelGK);
 
-	// COMMIT/ROLLBACK is best-effort, but a failed COMMIT means the inserts did not persist
-	// despite bOk -- surface it and fail so the caller doesn't trust an empty/partial PSDB.
-	if (!SqlExec(DB, bOk ? "COMMIT" : "ROLLBACK") && bOk)
+	if (!bOk || !SqlExec(DB, "COMMIT"))
 	{
-		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): COMMIT failed for %ls", *Path);
-		bOk = false;
+		return false;
 	}
+	bCommitted = true;
+	return true;
+}
 
+static bool WritePSDBEntriesSql(
+	const FString&              Path,
+	const FPSDBMetadata&        Meta,
+	TConstArrayView<FPSDBEntry> Entries)
+{
+	if (!TryInitializeSqlite())
+	{
+		return false;
+	}
+	if (!PreparePSDBOutputPath(Path))
+	{
+		return false;
+	}
+	sqlite3* DB = nullptr;
+	if (sqlite3_open(TCHAR_TO_UTF8(*Path), &DB) != SQLITE_OK || !DB)
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): sqlite3_open failed for write: %ls", *Path);
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
+		return false;
+	}
+	ON_SCOPE_EXIT { sqlite3_close(DB); };
+
+	if (!SqlExec(DB, "PRAGMA synchronous = OFF"))
+	{
+		return false;
+	}
+	const double T0 = FPlatformTime::Seconds();
+	if (!WritePSDBEntriesToDb(DB, Meta, Entries))
+	{
+		return false;
+	}
+	if (sqlite3_close(DB) != SQLITE_OK)
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntries(Sql): cannot close output database: %hs", sqlite3_errmsg(DB));
+		return false;
+	}
+	DB = nullptr;
 	const double Elapsed = FPlatformTime::Seconds() - T0;
 	UE_LOGF(LogASDTool, Display, "WritePSDBEntries(Sql): wrote %d PSO(s) in %.2fs to %ls",
 		Entries.Num(), Elapsed, *FPaths::GetCleanFilename(Path));
-	return bOk;
+	return true;
+}
+
+static bool GetPSDBImageSize(sqlite3* DB, int64& OutSize)
+{
+	sqlite3_stmt* Stmt = nullptr;
+	if (!SqlPrepare(DB, "SELECT page_count, page_size FROM pragma_page_count, pragma_page_size", &Stmt))
+	{
+		return false;
+	}
+	const int32 StepResult = sqlite3_step(Stmt);
+	const int64 PageCount = StepResult == SQLITE_ROW ? sqlite3_column_int64(Stmt, 0) : 0;
+	const int64 PageSize = StepResult == SQLITE_ROW ? sqlite3_column_int64(Stmt, 1) : 0;
+	const int32 EndResult = StepResult == SQLITE_ROW ? sqlite3_step(Stmt) : StepResult;
+	sqlite3_finalize(Stmt);
+	if (EndResult != SQLITE_DONE || PageCount <= 0 ||
+		PageSize <= 0 || PageCount > TNumericLimits<int64>::Max() / PageSize)
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntriesToMemory: cannot determine SQLite image size");
+		return false;
+	}
+	OutSize = PageCount * PageSize;
+	if (static_cast<uint64>(OutSize) > TNumericLimits<SIZE_T>::Max())
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntriesToMemory: SQLite image exceeds addressable memory");
+		return false;
+	}
+	return true;
+}
+
+bool WritePSDBEntriesToMemory(
+	const FPSDBMetadata&            Meta,
+	TConstArrayView<FPSDBEntry>     Entries,
+	TArray64<uint8>&                OutPSDBBytes)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(WritePSDBEntriesToMemory);
+
+	OutPSDBBytes.Reset();
+	if (!ValidatePSDBEntryShapes(Entries))
+	{
+		return false;
+	}
+	if (!TryInitializeSqlite())
+	{
+		return false;
+	}
+	sqlite3* DB = nullptr;
+	if (sqlite3_open(":memory:", &DB) != SQLITE_OK || !DB)
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntriesToMemory: sqlite3_open failed");
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
+		return false;
+	}
+	ON_SCOPE_EXIT { sqlite3_close(DB); };
+
+	if (!SqlExec(DB, "PRAGMA journal_mode = DELETE") ||
+		!WritePSDBEntriesToDb(DB, Meta, Entries))
+	{
+		return false;
+	}
+
+	int64 ImageSize = 0;
+	if (!GetPSDBImageSize(DB, ImageSize))
+	{
+		return false;
+	}
+	// Bundled sqlite3.inl caps sqlite3_malloc64 (and allocating serialize) below 2 GiB, and
+	// ordinary :memory: databases cannot provide a SQLITE_SERIALIZE_NOCOPY buffer. Producing a
+	// larger image needs a backup into a private on-disk database; that capability is tracked
+	// separately, so reject here rather than truncate.
+	constexpr int64 MaxSqliteAllocationSize = 2147483391;
+	if (ImageSize > MaxSqliteAllocationSize)
+	{
+		UE_LOGF(LogASDTool, Error,
+			"WritePSDBEntriesToMemory: %lld-byte image exceeds the %lld-byte SQLite allocation limit",
+			ImageSize, MaxSqliteAllocationSize);
+		return false;
+	}
+
+	sqlite3_int64 Size = 0;
+	unsigned char* Serialized = sqlite3_serialize(DB, "main", &Size, 0);
+	ON_SCOPE_EXIT { sqlite3_free(Serialized); };
+	if (!Serialized || Size != ImageSize)
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntriesToMemory: sqlite3_serialize failed or returned an unexpected image size");
+		return false;
+	}
+	OutPSDBBytes.SetNumUninitialized(Size);
+	FMemory::Memcpy(OutPSDBBytes.GetData(), Serialized, static_cast<SIZE_T>(Size));
+	if (sqlite3_close(DB) != SQLITE_OK)
+	{
+		OutPSDBBytes.Reset();
+		return false;
+	}
+	DB = nullptr;
+	return true;
+}
+
+static bool CheckpointPSDBJournal(sqlite3* DB, FString& OutError)
+{
+	int LogFrames = -1;
+	int CheckpointedFrames = -1;
+	const int32 Result = sqlite3_wal_checkpoint_v2(DB, "main", SQLITE_CHECKPOINT_TRUNCATE, &LogFrames, &CheckpointedFrames);
+	if (Result != SQLITE_OK || LogFrames != CheckpointedFrames || LogFrames > 0)
+	{
+		OutError = FString::Printf(TEXT("WAL checkpoint incomplete (rc=%d, log=%d, checkpointed=%d): %hs"),
+			Result, LogFrames, CheckpointedFrames, sqlite3_errmsg(DB));
+		return false;
+	}
+
+	sqlite3_stmt* Stmt = nullptr;
+	if (!SqlPrepare(DB, "PRAGMA journal_mode = DELETE", &Stmt))
+	{
+		OutError = FString::Printf(TEXT("Cannot change journal mode: %hs"), sqlite3_errmsg(DB));
+		return false;
+	}
+	ON_SCOPE_EXIT { sqlite3_finalize(Stmt); };
+	const int32 StepResult = sqlite3_step(Stmt);
+	const unsigned char* Mode = StepResult == SQLITE_ROW ? sqlite3_column_text(Stmt, 0) : nullptr;
+	if (!Mode || FCStringAnsi::Stricmp(reinterpret_cast<const char*>(Mode), "delete") != 0 ||
+		sqlite3_step(Stmt) != SQLITE_DONE)
+	{
+		OutError = TEXT("PSDB did not switch to DELETE journal mode; close all compiler connections before finalizing");
+		return false;
+	}
+	return true;
+}
+
+// Only inspect the header and image dimensions, not every B-tree page. SQLite validates
+// schema and accessed pages below; this boundary does not perform a full integrity scan.
+static bool ValidateStandalonePSDBHeader(TConstArrayView64<uint8> Header, int64 ImageSize, FString& OutError)
+{
+	if (Header.Num() < 100 || FMemory::Memcmp(Header.GetData(), "SQLite format 3\0", 16) != 0)
+	{
+		OutError = TEXT("Missing or invalid SQLite header");
+		return false;
+	}
+	if (Header[18] != 1 || Header[19] != 1)
+	{
+		OutError = TEXT("PSDB is not a standalone rollback-mode image; WAL images must be finalized by the producer");
+		return false;
+	}
+	const int64 EncodedPageSize = (int64(Header[16]) << 8) | Header[17];
+	const int64 PageSize = EncodedPageSize == 1 ? 65536 : EncodedPageSize;
+	const uint32 PageCount = (uint32(Header[28]) << 24) | (uint32(Header[29]) << 16) |
+		(uint32(Header[30]) << 8) | Header[31];
+	if (PageSize < 512 || PageSize > 65536 || (PageSize & (PageSize - 1)) != 0 ||
+		ImageSize < PageSize || ImageSize % PageSize != 0 ||
+		(PageCount != 0 && int64(PageCount) != ImageSize / PageSize))
+	{
+		OutError = TEXT("Invalid or truncated SQLite image dimensions");
+		return false;
+	}
+	return true;
 }
 
 static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
@@ -338,7 +571,10 @@ static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
 				OutMeta.Abi             = (uint64)sqlite3_column_int64(Stmt, 0);
 				OutMeta.CompilerVersion = (uint64)sqlite3_column_int64(Stmt, 1);
 				const unsigned char* Fam = sqlite3_column_text(Stmt, 2);
-				if (Fam) { OutMeta.Family = UTF8_TO_TCHAR((const char*)Fam); }
+				if (Fam)
+				{
+					OutMeta.Family = UTF8_TO_TCHAR((const char*)Fam);
+				}
 			}
 			else if (StepResult != SQLITE_DONE)
 			{
@@ -363,9 +599,18 @@ static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
 				const unsigned char* Exe    = sqlite3_column_text(Stmt, 0);
 				const unsigned char* App    = sqlite3_column_text(Stmt, 1);
 				const unsigned char* Engine = sqlite3_column_text(Stmt, 2);
-				if (Exe)    { OutMeta.ExeFilename = UTF8_TO_TCHAR((const char*)Exe); }
-				if (App)    { OutMeta.AppName    = UTF8_TO_TCHAR((const char*)App); }
-				if (Engine) { OutMeta.EngineName = UTF8_TO_TCHAR((const char*)Engine); }
+				if (Exe)
+				{
+					OutMeta.ExeFilename = UTF8_TO_TCHAR((const char*)Exe);
+				}
+				if (App)
+				{
+					OutMeta.AppName = UTF8_TO_TCHAR((const char*)App);
+				}
+				if (Engine)
+				{
+					OutMeta.EngineName = UTF8_TO_TCHAR((const char*)Engine);
+				}
 				OutMeta.AppVersion        = (uint64)sqlite3_column_int64(Stmt, 3);
 				OutMeta.EngineVersion     = (uint64)sqlite3_column_int64(Stmt, 4);
 				OutMeta.AppProfileVersion = (uint64)sqlite3_column_int64(Stmt, 5);
@@ -384,29 +629,119 @@ static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
 	return bReadOk && bGotCompilerRow && bGotAppRow;
 }
 
-static bool ReadPSDBEntriesSql(
-	const FString&        Path,
+bool FinalizeCompiledPSDB(const FString& Path, FString& OutError)
+{
+	OutError.Reset();
+	if (Path.IsEmpty() || IFileManager::Get().FileSize(*Path) <= 0)
+	{
+		OutError = FString::Printf(TEXT("Missing or empty compiled PSDB: %s"), *Path);
+		return false;
+	}
+
+	if (!TryInitializeSqlite())
+	{
+		OutError = TEXT("Cannot initialize SQLite to finalize compiled PSDB");
+		return false;
+	}
+	sqlite3* DB = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
+	};
+	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK || !DB)
+	{
+		OutError = FString::Printf(TEXT("Cannot open compiled PSDB for finalization: %s"), *Path);
+		return false;
+	}
+
+	// Read first so SQLite opens any existing WAL before checkpointing. Metadata and
+	// bounded table probes validate the artifact without scanning all shader blobs.
+	FPSDBMetadata Metadata;
+	if (!ReadPSDBMetadataRowsSql(DB, Metadata))
+	{
+		OutError = FString::Printf(TEXT("Invalid PSDB metadata in %s: %hs"), *Path, sqlite3_errmsg(DB));
+		return false;
+	}
+	const char* Queries[] =
+	{
+		"SELECT keyid, key, version FROM groupkeys LIMIT 1",
+		"SELECT groupkeyid, valuekeyid FROM groups LIMIT 1",
+		"SELECT keyid, key, last_accessed FROM keys LIMIT 1",
+		"SELECT keyid, type, length(value) FROM vals LIMIT 1"
+	};
+	for (const char* Query : Queries)
+	{
+		sqlite3_stmt* Stmt = nullptr;
+		if (!SqlPrepare(DB, Query, &Stmt))
+		{
+			OutError = FString::Printf(TEXT("Invalid PSDB schema in %s: %hs"), *Path, sqlite3_errmsg(DB));
+			return false;
+		}
+		const int32 Result = sqlite3_step(Stmt);
+		sqlite3_finalize(Stmt);
+		if (Result != SQLITE_ROW && Result != SQLITE_DONE)
+		{
+			OutError = FString::Printf(TEXT("Unreadable PSDB table in %s (rc=%d): %hs"), *Path, Result, sqlite3_errmsg(DB));
+			return false;
+		}
+	}
+	if (!CheckpointPSDBJournal(DB, OutError))
+	{
+		OutError = FString::Printf(TEXT("%s: %s"), *Path, *OutError);
+		return false;
+	}
+	const int32 CloseResult = sqlite3_close(DB);
+	if (CloseResult != SQLITE_OK)
+	{
+		OutError = FString::Printf(TEXT("Cannot close finalized PSDB %s (rc=%d)"), *Path, CloseResult);
+		return false;
+	}
+	DB = nullptr;
+
+	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Path));
+	if (!Reader || Reader->TotalSize() < 100)
+	{
+		OutError = FString::Printf(TEXT("Missing or truncated finalized PSDB: %s"), *Path);
+		return false;
+	}
+	const int64 ImageSize = Reader->TotalSize();
+	uint8 Header[100];
+	Reader->Serialize(Header, sizeof(Header));
+	const bool bClosed = Reader->Close();
+	if (!bClosed || Reader->IsError())
+	{
+		OutError = FString::Printf(TEXT("Cannot read finalized PSDB header: %s"), *Path);
+		return false;
+	}
+	if (!ValidateStandalonePSDBHeader(Header, ImageSize, OutError))
+	{
+		OutError = FString::Printf(TEXT("Invalid finalized PSDB %s: %s"), *Path, *OutError);
+		return false;
+	}
+	if (IFileManager::Get().FileSize(*(Path + TEXT("-wal"))) > 0 ||
+		IFileManager::Get().FileSize(*(Path + TEXT("-journal"))) > 0)
+	{
+		OutError = FString::Printf(TEXT("Finalized PSDB still has journal data: %s"), *Path);
+		return false;
+	}
+	return true;
+}
+
+static bool ReadPSDBEntriesFromDb(
+	sqlite3*              DB,
 	FPSDBMetadata&        OutMeta,
 	TArray<FPSDBEntry>&   OutEntries)
 {
 	OutEntries.Reset();
 
-	sqlite3_initialize();
-
-	sqlite3* DB = nullptr;
-	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
-	{
-		UE_LOGF(LogASDTool, Error, "ReadPSDBEntries(Sql): sqlite3_open_v2 (RO) failed: %ls", *Path);
-		if (DB) { sqlite3_close(DB); }
-		return false;
-	}
-	ON_SCOPE_EXIT { sqlite3_close(DB); };
-
 	if (!ReadPSDBMetadataRowsSql(DB, OutMeta))
 	{
 		// Non-fatal: entries are still read below. Shard merges treat job metadata as canonical,
 		// but a missing compiler_id/app_id row is worth surfacing.
-		UE_LOGF(LogASDTool, Warning, "ReadPSDBEntries(Sql): incomplete metadata in %ls", *Path);
+		UE_LOGF(LogASDTool, Warning, "ReadPSDBEntries(Sql): incomplete metadata");
 	}
 
 	const double T0 = FPlatformTime::Seconds();
@@ -476,15 +811,93 @@ static bool ReadPSDBEntriesSql(
 	if (StepResult != SQLITE_DONE)
 	{
 		UE_LOGF(LogASDTool, Error,
-			"ReadPSDBEntries(Sql): sqlite3_step failed for %ls (rc=%d)", *Path, StepResult);
+			"ReadPSDBEntries(Sql): sqlite3_step failed (rc=%d)", StepResult);
 		OutEntries.Reset();
 		return false;
 	}
 
 	const double Elapsed = FPlatformTime::Seconds() - T0;
-	UE_LOGF(LogASDTool, Verbose, "ReadPSDBEntries(Sql): read %d PSO(s) in %.2fs from %ls",
-		OutEntries.Num(), Elapsed, *FPaths::GetCleanFilename(Path));
+	UE_LOGF(LogASDTool, Verbose, "ReadPSDBEntries(Sql): read %d PSO(s) in %.2fs",
+		OutEntries.Num(), Elapsed);
 	return true;
+}
+
+static bool ReadPSDBEntriesSql(
+	const FString&        Path,
+	FPSDBMetadata&        OutMeta,
+	TArray<FPSDBEntry>&   OutEntries)
+{
+	OutEntries.Reset();
+	if (!TryInitializeSqlite())
+	{
+		return false;
+	}
+
+	sqlite3* DB = nullptr;
+	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
+	{
+		UE_LOGF(LogASDTool, Error, "ReadPSDBEntries(Sql): sqlite3_open_v2 (RO) failed: %ls", *Path);
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
+		return false;
+	}
+	ON_SCOPE_EXIT { sqlite3_close(DB); };
+	return ReadPSDBEntriesFromDb(DB, OutMeta, OutEntries);
+}
+
+bool ReadPSDBEntriesFromMemory(
+	TConstArrayView64<uint8>        PSDBBytes,
+	FPSDBMetadata&                  OutMeta,
+	TArray<FPSDBEntry>&             OutEntries)
+{
+	OutEntries.Reset();
+	FString HeaderError;
+	if (!ValidateStandalonePSDBHeader(PSDBBytes, PSDBBytes.Num(), HeaderError))
+	{
+		UE_LOGF(LogASDTool, Error, "ReadPSDBEntriesFromMemory: %ls", *HeaderError);
+		return false;
+	}
+
+	if (!TryInitializeSqlite())
+	{
+		return false;
+	}
+	sqlite3* DB = nullptr;
+	if (sqlite3_open(":memory:", &DB) != SQLITE_OK || !DB)
+	{
+		UE_LOGF(LogASDTool, Error, "ReadPSDBEntriesFromMemory: sqlite3_open failed");
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
+		return false;
+	}
+
+	// Borrow the caller's image to avoid SQLite's below-2-GiB allocation limit.
+	// READONLY forbids mutation despite the API's mutable pointer type. No FREEONCLOSE
+	// or RESIZEABLE: the caller owns the bytes until this synchronous call closes DB,
+	// and ReadPSDBEntriesFromDb copies every returned row into owned entry storage.
+	const int64 Size = PSDBBytes.Num();
+	const int32 Result = sqlite3_deserialize(
+		DB,
+		"main",
+		const_cast<uint8*>(PSDBBytes.GetData()),
+		Size,
+		Size,
+		SQLITE_DESERIALIZE_READONLY);
+	if (Result != SQLITE_OK)
+	{
+		UE_LOGF(LogASDTool, Error,
+			"ReadPSDBEntriesFromMemory: sqlite3_deserialize failed (rc=%d): %hs",
+			Result, sqlite3_errmsg(DB));
+		sqlite3_close(DB);
+		return false;
+	}
+
+	ON_SCOPE_EXIT { sqlite3_close(DB); };
+	return ReadPSDBEntriesFromDb(DB, OutMeta, OutEntries);
 }
 
 // ================================================================================================
@@ -505,11 +918,10 @@ static bool WritePSDBEntriesD3D12(
 {
 	// Fresh file -- the IHV API creates the PSDB on first Store*. AppDesc validation only
 	// fires when re-opening an existing file.
-	if (FPaths::FileExists(Path))
+	if (!PreparePSDBOutputPath(Path))
 	{
-		IFileManager::Get().Delete(*Path);
+		return false;
 	}
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), /*Tree=*/true);
 
 	HMODULE Module = LoadLibrary(*Cfg.CompilerDllPath);
 	if (!Module)
@@ -583,7 +995,7 @@ static bool WritePSDBEntriesD3D12(
 	{
 		// Value keys go in verbatim -- the API does not rehash on Store (verified by
 		// VerifyCacheAPI roundtrip).
-		for (int32 v = 0; v < Pso.Values.Num() && v < Pso.ValueKeys.Num() && v < Pso.Types.Num(); ++v)
+		for (int32 v = 0; v < Pso.ValueKeys.Num(); ++v)
 		{
 			D3D12_COMPILER_CACHE_VALUE_KEY VK = {};
 			VK.pKey    = Pso.ValueKeys[v].GetData();
@@ -624,6 +1036,10 @@ static bool WritePSDBEntriesD3D12(
 		}
 	}
 
+	if (!bAllStored)
+	{
+		return false;
+	}
 	const double Elapsed = FPlatformTime::Seconds() - T0;
 	UE_LOGF(LogASDTool, Display, "WritePSDBEntries(D3D12): wrote %d PSO(s) in %.2fs to %ls",
 		Entries.Num(), Elapsed, *FPaths::GetCleanFilename(Path));
@@ -641,6 +1057,11 @@ bool WritePSDBEntries(
 	TConstArrayView<FPSDBEntry>   Entries,
 	const FPSDBD3D12Config*       D3D12Config)
 {
+	// Reject malformed parallel arrays before either backend can touch the output.
+	if (!ValidatePSDBEntryShapes(Entries))
+	{
+		return false;
+	}
 	switch (Backend)
 	{
 	case EPSDBBackend::Sql:
@@ -686,13 +1107,19 @@ bool ReadPSDBEntries(
 
 bool ReadPSDBMetadata(const FString& Path, FPSDBMetadata& OutMeta)
 {
-	sqlite3_initialize();
+	if (!TryInitializeSqlite())
+	{
+		return false;
+	}
 
 	sqlite3* DB = nullptr;
 	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
 	{
 		UE_LOGF(LogASDTool, Error, "ReadPSDBMetadata: sqlite3_open_v2 (RO) failed: %ls", *Path);
-		if (DB) { sqlite3_close(DB); }
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
 		return false;
 	}
 	ON_SCOPE_EXIT { sqlite3_close(DB); };

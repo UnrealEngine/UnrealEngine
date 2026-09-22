@@ -6,6 +6,10 @@
 
 namespace ASDTool
 {
+inline constexpr TCHAR CompileTempDirectoryName[] = TEXT("Temp");
+
+FString SanitizeCompileTempComponent(const FString& Component);
+FString MakeCompileJobTempDirectory(const FString& TempRoot, const FString& AdapterFamily, uint64 ABI, int32 JobIndex, const TCHAR* BackendName);
 
 //--------------------------------------------------------------------------------------------------
 // Process execution

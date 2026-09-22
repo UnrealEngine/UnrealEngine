@@ -2,17 +2,17 @@
 
 #include "CompilerContext.h"
 
-#include "Commands/ASDToolCommands.h"   
-#include "Utils/ASDToolUtil.h"          
-#include "ASDFiles/SODBFile.h"          
-#include "Setup/ASDCompileJobList.h"    
+#include "Commands/ASDToolCommands.h"
+#include "Utils/ASDToolUtil.h"
+#include "ASDFiles/SODBFile.h"
+#include "Setup/ASDCompileJobList.h"
 
-#include "HAL/FileManager.h"            
-#include "Misc/Paths.h"                 
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
 
 namespace ASDTool
 {
-	
+
 struct FCompilerFactoryHandle
 {
 	HMODULE Module = nullptr;
@@ -73,7 +73,10 @@ class FCompilerContext
 {
 public:
 	FCompilerContext() = default;
-	~FCompilerContext() { Shutdown(); }
+	~FCompilerContext()
+	{
+		Shutdown();
+	}
 
 	FCompilerContext(const FCompilerContext&)            = delete;
 	FCompilerContext& operator=(const FCompilerContext&) = delete;
@@ -93,7 +96,10 @@ public:
 	/** Release in reverse order. Idempotent; safe to call multiple times. */
 	void Shutdown();
 
-	bool IsValid() const { return Compiler != nullptr; }
+	bool IsValid() const
+	{
+		return Compiler != nullptr;
+	}
 
 	// Public for the hot loop -- callers pass Compiler->CompilePipelineState() directly.
 	ID3D12Compiler* Compiler = nullptr;
@@ -255,9 +261,21 @@ bool FCompilerContext::CreateSession(
 
 void FCompilerContext::Shutdown()
 {
-	if (Compiler) { Compiler->Release(); Compiler = nullptr; }
-	if (Session)  { Session->Release();  Session  = nullptr; }
-	if (Factory)  { Factory->Release();  Factory  = nullptr; }
+	if (Compiler)
+	{
+		Compiler->Release();
+		Compiler = nullptr;
+	}
+	if (Session)
+	{
+		Session->Release();
+		Session = nullptr;
+	}
+	if (Factory)
+	{
+		Factory->Release();
+		Factory = nullptr;
+	}
 	if (CompilerModule)
 	{
 		FreeLibrary(CompilerModule);
@@ -501,7 +519,7 @@ FCompileLoopStats RunCompileLoop(
 		}
 	}
 
-	// Close the session so the PSDB is finalized on disk before the caller reads it back.
+	// The orchestration caller finalizes the database after all compiler handles close.
 	Ctx.Shutdown();
 
 	return Stats;

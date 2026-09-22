@@ -28,6 +28,7 @@ public:
 	virtual void SetApplicationDesc(const D3D12_APPLICATION_DESC& AppDesc) override;
 	virtual bool WriteEntries(const TArray<FSODBEntry>& Entries) override;
 	virtual bool ReadEntries(TArray<FSODBEntry>& OutEntries) override;
+	virtual bool FinalizeWrite() override;
 	virtual void Close() override;
 	virtual double GetWriteTimeSeconds() const override;
 
@@ -40,6 +41,8 @@ private:
 	FString CachedExeFilename;
 	FString CachedAppName;
 	FString CachedEngineName;
+	bool bWriteFailed = false;
+	bool bWriteFinalized = false;
 
 	// Compute + shared statements
 	sqlite3_stmt* StmtRootSig           = nullptr;
@@ -60,6 +63,8 @@ private:
 
 	void Cleanup();
 	bool CreateSchema();
+	bool PrepareWriteStatements();
+	bool BeginWrite(const FString& Path, bool bCreateSchema);
 
 	// Helper: insert all graphics state sub-table rows and return their FK keys.
 	// Private member so it can access all statement members directly.
@@ -72,14 +77,18 @@ private:
 		uint8 InputLayoutKey[16]   = {};
 		bool  bHasInputLayout      = false;
 	};
-	FGraphicsStateKeys InsertGraphicsState(
+	bool InsertGraphicsState(
 		const FD3D12GraphicsPSOState& State,
-		const TArray<D3D12_INPUT_ELEMENT_DESC>& InputElements);
+		const TArray<D3D12_INPUT_ELEMENT_DESC>& InputElements, FGraphicsStateKeys& OutKeys);
 };
 
 //--------------------------------------------------------------------------------------------------
 // Shared SQLite helpers 
 //--------------------------------------------------------------------------------------------------
+
+/** Attempt to disable memory statistics and configure FMemory allocation before initializing SQLite once.
+ *  Retains the native Win32 VFS. Returns the cached initialization result, including failure. */
+bool TryInitializeSqlite();
 
 /** Run a one-shot SQL statement. Returns true on SQLITE_OK; logs error + frees errmsg on failure. */
 bool SqlExec(sqlite3* DB, const char* SQL);
