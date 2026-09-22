@@ -91,6 +91,20 @@ bool FDebuggerRecordingControls::IsRecordingLocalSession() const
 	return false;
 }
 
+bool FDebuggerRecordingControls::IsRecordingSession(const FGuid& InSessionId) const
+{
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
+	{
+		if (const TSharedPtr<FSessionInfo> SessionInfo = RemoteSessionManager->GetSessionInfo(InSessionId).Pin())
+		{
+			return SessionInfo->IsRecording(DebuggerGuid);
+		}
+	}
+
+	return false;
+}
+
 TSharedPtr<TraceBasedDebuggers::FSessionInfo> FDebuggerRecordingControls::GetLocalSessionInfo() const
 {
 	using namespace UE::TraceBasedDebuggers;

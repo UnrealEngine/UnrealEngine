@@ -633,7 +633,20 @@ void FRewindDebugger::OpenTrace()
 
 bool FRewindDebugger::CanClearAnalysis() const
 {
+	if (IsRecordingSelectedAnalysisSession())
+	{
+		return false;
+	}
+
 	return GetAnalysisSession() != nullptr || RecordingDuration.Get() > 0.f;
+}
+
+bool FRewindDebugger::IsRecordingSelectedAnalysisSession() const
+{
+	return RecordingControls
+		&& SelectedDescriptor.IsValid()
+		&& SelectedDescriptor.RemoteSessionID.IsValid()
+		&& RecordingControls->IsRecordingSession(SelectedDescriptor.RemoteSessionID);
 }
 
 void FRewindDebugger::ClearAnalysis()
