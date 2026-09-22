@@ -436,7 +436,11 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				}
 			}
 		}
-		if (failures != null) { throw new AggregateException("One or more DataStore logs failed their final flush", failures); }
+
+		if (failures != null)
+		{
+			throw new AggregateException("One or more DataStore logs failed their final flush", failures);
+		}
 	}
 
 	public override async Task<bool> OnPollAsync(DataStoreTableLogServicePollingState state, CancellationToken cancellationToken)

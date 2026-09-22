@@ -199,6 +199,205 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 		}
 	}
 
+	/// <summary>Starts bounded I/O without invoking a consumer. The prepared read must be disposed before this reader.</summary>
+	internal PreparedPayloadRead PreparePayloadRead(CancellationToken cancellationToken, MemoryPool<byte>? pool = null)
+		=> new PreparedPayloadRead(this, fs, bufferSize, segmentId, cancellationToken, pool ?? MemoryPool<byte>.Shared);
+
+	/// <summary>
+	/// Owns at most two read buffers and one lazily rented split-record buffer. Prefetch owns only the first buffer.
+	/// Delivery is synchronous, in replay order, and never exposes memory to a concurrently running producer.
+	/// </summary>
+	internal sealed class PreparedPayloadRead : IAsyncDisposable
+	{
+		private readonly DataStoreObjectStreamReader _reader;
+		private readonly FileStream _stream;
+		private readonly int _bufferSize;
+		private readonly DataStoreSegmentId _segment;
+		private readonly MemoryPool<byte> _pool;
+		private readonly CancellationTokenSource _cancellation;
+		private readonly Task<int> _initialRead;
+		private IMemoryOwner<byte>? _first;
+		private IMemoryOwner<byte>? _second;
+		private IMemoryOwner<byte>? _scratch;
+		private Task<int>? _pendingRead;
+		private bool _small;
+		private bool _consumed;
+		private int _saved;
+		private bool _continuedTail;
+
+		internal PreparedPayloadRead(DataStoreObjectStreamReader reader, FileStream stream, int bufferSize,
+			DataStoreSegmentId segment, CancellationToken cancellationToken, MemoryPool<byte> pool)
+		{
+			_reader = reader;
+			_stream = stream;
+			_bufferSize = Math.Max(EntryHeaderSize, bufferSize);
+			_segment = segment;
+			_pool = pool;
+			_cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			_initialRead = PrepareAsync();
+		}
+
+		private async Task<int> PrepareAsync()
+		{
+			CancellationToken token = _cancellation.Token;
+			token.ThrowIfCancellationRequested();
+			long start = _stream.Position;
+			long remaining = _stream.Length - start;
+			if (remaining >= 0 && remaining <= _bufferSize)
+			{
+				int length = (int)remaining;
+				_first = _pool.Rent(Math.Max(1, length));
+				int read = await _stream.ReadAtLeastAsync(_first.Memory[..length], length, throwOnEndOfStream: false, token);
+				if (read == length && await _stream.ReadAsync(_first.Memory[..1], token) == 0)
+				{
+					// Probe before delivering anything, so a changing length can fall back without duplicate entries.
+					CbObjectStreamHeader.ValidateHeader(_first.Memory.Span[..length]);
+					_small = true;
+					return length;
+				}
+				_stream.Position = start;
+				_first.Dispose();
+				_first = null;
+			}
+
+			_first = _pool.Rent(_bufferSize);
+			int headerBytes = await _stream.ReadAtLeastAsync(_first.Memory[..CbObjectStreamHeader.HeaderSize],
+				CbObjectStreamHeader.HeaderSize, throwOnEndOfStream: false, token);
+			CbObjectStreamHeader.ValidateHeader(_first.Memory.Span[..headerBytes]);
+			return await _stream.ReadAsync(_first.Memory[.._bufferSize], token);
+		}
+
+		internal async Task ReplayAsync(DataStorePayloadSink sink)
+		{
+			if (_consumed)
+			{
+				throw new InvalidOperationException("A prepared segment can only be replayed once.");
+			}
+			_consumed = true;
+			int length = await _initialRead;
+			CancellationToken token = _cancellation.Token;
+			token.ThrowIfCancellationRequested();
+			if (_small)
+			{
+				Consume(_first!.Memory.Span.Slice(CbObjectStreamHeader.HeaderSize, length - CbObjectStreamHeader.HeaderSize), sink, saveTail: false);
+				token.ThrowIfCancellationRequested();
+				return;
+			}
+
+			_second = _pool.Rent(_bufferSize);
+			Memory<byte> current = _first!.Memory[.._bufferSize];
+			Memory<byte> next = _second.Memory[.._bufferSize];
+			try
+			{
+				while (length != 0)
+				{
+					// This read may outlive a failing sink; the finally must observe it before disposal returns memory.
+					_pendingRead = _stream.ReadAsync(next, token).AsTask();
+					Consume(current.Span[..length], sink, saveTail: true);
+					length = await _pendingRead;
+					_pendingRead = null;
+					(current, next) = (next, current);
+				}
+				token.ThrowIfCancellationRequested();
+				if (_saved != 0 && _continuedTail)
+				{
+					// Owned replay reports an incomplete record assembled across reads as corruption. A tail
+					// starting in the final buffer remains ignored, preserving its existing EOF behavior.
+					throw new InvalidStreamException("Incomplete datastore record spanning read buffers.");
+				}
+			}
+			finally
+			{
+				if (_pendingRead != null)
+				{
+					await _cancellation.CancelAsync();
+					await ObserveAsync(_pendingRead);
+					_pendingRead = null;
+				}
+			}
+			// An incomplete tail confined to the final buffer does not produce an entry.
+		}
+
+		private void Consume(ReadOnlySpan<byte> bytes, DataStorePayloadSink sink, bool saveTail)
+		{
+			CancellationToken token = _cancellation.Token;
+			while (!bytes.IsEmpty)
+			{
+				token.ThrowIfCancellationRequested();
+				if (_saved != 0)
+				{
+					_continuedTail = true;
+					Span<byte> scratch = _scratch!.Memory.Span[.._bufferSize];
+					int required = EntryHeaderSize;
+					if (_saved >= EntryHeaderSize)
+					{
+						required += _reader.ValidatePayloadLength(BinaryPrimitives.ReadInt32LittleEndian(scratch.Slice(DataStorePartitionKey.Length, sizeof(int))));
+					}
+					if (_saved == _bufferSize && required > _saved)
+					{
+						throw new InvalidStreamException("Record exceeds the bounded datastore read buffer.");
+					}
+					int take = Math.Min(bytes.Length, Math.Min(required - _saved, _bufferSize - _saved));
+					bytes[..take].CopyTo(scratch[_saved..]);
+					_saved += take;
+					bytes = bytes[take..];
+					if (_saved < EntryHeaderSize)
+					{
+						continue;
+					}
+					int payloadLength = _reader.ValidatePayloadLength(BinaryPrimitives.ReadInt32LittleEndian(scratch.Slice(DataStorePartitionKey.Length, sizeof(int))));
+					if (_saved < EntryHeaderSize + payloadLength)
+					{
+						continue;
+					}
+					Deliver(scratch[.._saved], payloadLength, sink);
+					_saved = 0;
+					continue;
+				}
+
+				if (bytes.Length >= EntryHeaderSize)
+				{
+					int payloadLength = _reader.ValidatePayloadLength(BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(DataStorePartitionKey.Length, sizeof(int))));
+					if (payloadLength <= bytes.Length - EntryHeaderSize)
+					{
+						Deliver(bytes, payloadLength, sink);
+						bytes = bytes[(EntryHeaderSize + payloadLength)..];
+						continue;
+					}
+				}
+				if (saveTail)
+				{
+					_scratch ??= _pool.Rent(_bufferSize);
+					bytes.CopyTo(_scratch.Memory.Span);
+					_saved = bytes.Length;
+					_continuedTail = false;
+				}
+				return;
+			}
+		}
+
+		private void Deliver(ReadOnlySpan<byte> entry, int length, DataStorePayloadSink sink)
+		{
+			DataStorePartitionKey key = new DataStorePartitionKey(entry[..DataStorePartitionKey.Length]);
+			// No parser catch surrounds this call: consumer failures keep their original type and identity.
+			sink.Invoke(_segment, key, entry.Slice(EntryHeaderSize, length));
+		}
+
+		public async ValueTask DisposeAsync()
+		{
+			await _cancellation.CancelAsync();
+			await ObserveAsync(_initialRead);
+			if (_pendingRead != null)
+			{
+				await ObserveAsync(_pendingRead);
+			}
+			_scratch?.Dispose();
+			_second?.Dispose();
+			_first?.Dispose();
+			_cancellation.Dispose();
+		}
+	}
+
 	/// <summary>Rejects negative and overflowing lengths before either parser slices a payload.</summary>
 	private int ValidatePayloadLength(int length)
 	{

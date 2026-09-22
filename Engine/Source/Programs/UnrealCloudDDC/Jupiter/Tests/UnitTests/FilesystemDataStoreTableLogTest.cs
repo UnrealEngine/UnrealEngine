@@ -413,6 +413,74 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(good, entries[0].Segment);
 		}
 
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task BorrowedReplayMatchesOwnedAcrossSegmentsAndResumeAsync(bool readAhead)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog(segmentReadAhead: readAhead);
+			DataStoreSegmentId first = await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)));
+			DataStoreSegmentId corrupt = await WriteSegmentAsync(log, (MakeKey(2), MakePayload(2)));
+			CorruptSegmentHeader(log, corrupt);
+			(DataStorePartitionKey Key, byte[] Payload)[] large = new (DataStorePartitionKey, byte[])[3000];
+			for (int index = 0; index < large.Length; index++)
+			{
+				large[index] = (MakeKey(index % 17), MakePayload(index));
+			}
+			await WriteSegmentAsync(log, large);
+			await WriteSegmentAsync(log, (MakeKey(1), Array.Empty<byte>()), (MakeKey(3), MakePayload(6)));
+			foreach (DataStoreSegmentId? start in new DataStoreSegmentId?[] { null, first, corrupt, DataStoreSegmentId.Zero })
+			{
+				List<DataStoreSegmentId> expectedSkips = new List<DataStoreSegmentId>();
+				List<DataStoreSegmentId> skips = new List<DataStoreSegmentId>();
+				List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> expected = await ReadEntriesAsync(log, start, (segment, _) => expectedSkips.Add(segment));
+				List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> actual = new List<(DataStoreSegmentId, DataStorePartitionKey, byte[])>();
+				await log.ReplayPayloadsAsync(new DataStorePayloadSink((DataStoreSegmentId segment, DataStorePartitionKey key, ReadOnlySpan<byte> payload) => actual.Add((segment, key, payload.ToArray()))), start, (segment, _) => skips.Add(segment));
+				CollectionAssert.AreEqual(expectedSkips, skips);
+				Assert.AreEqual(expected.Count, actual.Count);
+				for (int index = 0; index < expected.Count; index++)
+				{
+					Assert.AreEqual(expected[index].Segment, actual[index].Segment);
+					Assert.AreEqual(expected[index].Key, actual[index].Key);
+					CollectionAssert.AreEqual(expected[index].Payload, actual[index].Payload);
+				}
+			}
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task BorrowedSinkErrorsAreNeverSkippedAndReplayCanRetryAsync(bool readAhead)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog(segmentReadAhead: readAhead);
+			await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)), (MakeKey(2), MakePayload(2)));
+			await WriteSegmentAsync(log, (MakeKey(3), MakePayload(3)));
+			foreach (Exception failure in new Exception[] { new InvalidStreamException("sink"), new EndOfStreamException("sink"), new ArgumentOutOfRangeException("sink") })
+			{
+				int delivered = 0;
+				int skips = 0;
+				Exception? caught = null;
+				try
+				{
+					await log.ReplayPayloadsAsync(new DataStorePayloadSink((DataStoreSegmentId segment, DataStorePartitionKey key, ReadOnlySpan<byte> payload) =>
+					{
+						delivered++;
+						throw failure;
+					}), onSegmentSkipped: (_, _) => skips++);
+				}
+				catch (Exception exception)
+				{
+					caught = exception;
+				}
+				Assert.AreSame(failure, caught);
+				Assert.AreEqual(1, delivered);
+				Assert.AreEqual(0, skips);
+			}
+			int count = 0;
+			await log.ReplayPayloadsAsync(new DataStorePayloadSink((DataStoreSegmentId _, DataStorePartitionKey key, ReadOnlySpan<byte> payload) => count++));
+			Assert.AreEqual(3, count);
+		}
+
 		private static string SegmentPath(FilesystemDataStoreTableLog log, DataStoreSegmentId segmentId)
 		{
 			string path = Path.Combine(log.GetStateDirectory().FullName, segmentId + ".bulk");

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
 
-public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
+public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSource, IDisposable
 {
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly IOptionsMonitor<GCSettings> _gcSettings;
@@ -111,52 +111,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 	public async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		DirectoryInfo di = GetStateDirectory();
-
-		if (!di.Exists)
-		{
-			yield break;
-		}
-
-		Dictionary<DataStoreSegmentId, string> knownGenerations = new Dictionary<DataStoreSegmentId, string>();
-			
-		foreach (string fullpath in Directory.EnumerateFiles(di.FullName,"*.bulk"))
-		{
-			string filename = Path.GetFileName(fullpath);
-			string s = filename.Substring(0, filename.Length - 5);
-			DataStoreSegmentId segmentId = DataStoreSegmentId.Parse(s);
-
-			knownGenerations[segmentId] = fullpath;
-		}
-
-		// Replay the segments oldest first.
-		// Segment ids are only an approximation of write order: the timestamp they carry has second granularity and ties
-		// are broken by a per-process serial, so two segments written by different pods within the same second can sort
-		// either way round. That is inherent to the id and unchanged by this ordering - what this does guarantee is that
-		// a segment written a second or more after another is applied after it, which is the case that decides which
-		// value for a key survives in practice.
-		List<DataStoreSegmentId> orderedSegments = new List<DataStoreSegmentId>(knownGenerations.Keys);
-		orderedSegments.Sort();
-
+		(Dictionary<DataStoreSegmentId, string> knownGenerations, List<DataStoreSegmentId> orderedSegments, int startIndex) = GetReplaySegments(startSegment);
 		// Read once for the whole replay rather than per segment, so every segment of one replay is read the same way
 		// even if the setting is changed underneath it.
 		int entryBatchSize = _settings.CurrentValue.SegmentReadEntryBatchSize;
-
-		int startIndex = 0;
-		if (startSegment != null)
-		{
-			startIndex = orderedSegments.IndexOf(startSegment.Value);
-			if (startIndex == -1)
-			{
-				// The segment we last read is gone - most likely garbage collected, as GC removes the oldest segments
-				// first. We have no way to tell which entries have already been applied, so replay everything rather
-				// than yielding nothing at all.
-				_logger.LogInformation("Start segment {StartSegment} no longer exists for table {Type} {Keyspace} {Prefix}, replaying all {SegmentCount} segments instead", startSegment.Value, _type, _keyspaceId, _prefix, orderedSegments.Count);
-				startIndex = 0;
-			}
-
-			// note that the start segment itself is replayed again, applying an entry twice is idempotent
-		}
 
 		bool readAhead = _settings.CurrentValue.SegmentReadAheadEnabled;
 
@@ -238,6 +196,145 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			if (pending != null)
 			{
 				await pending.DisposeAsync();
+			}
+		}
+	}
+
+	private (Dictionary<DataStoreSegmentId, string> Paths, List<DataStoreSegmentId> Segments, int StartIndex) GetReplaySegments(DataStoreSegmentId? startSegment)
+	{
+		DirectoryInfo di = GetStateDirectory();
+
+		if (!di.Exists)
+		{
+			return (new Dictionary<DataStoreSegmentId, string>(), new List<DataStoreSegmentId>(), 0);
+		}
+
+		Dictionary<DataStoreSegmentId, string> knownGenerations = new Dictionary<DataStoreSegmentId, string>();
+			
+		foreach (string fullpath in Directory.EnumerateFiles(di.FullName,"*.bulk"))
+		{
+			string filename = Path.GetFileName(fullpath);
+			string s = filename.Substring(0, filename.Length - 5);
+			DataStoreSegmentId segmentId = DataStoreSegmentId.Parse(s);
+
+			knownGenerations[segmentId] = fullpath;
+		}
+
+		// Replay the segments oldest first.
+		// Segment ids are only an approximation of write order: the timestamp they carry has second granularity and ties
+		// are broken by a per-process serial, so two segments written by different pods within the same second can sort
+		// either way round. That is inherent to the id and unchanged by this ordering - what this does guarantee is that
+		// a segment written a second or more after another is applied after it, which is the case that decides which
+		// value for a key survives in practice.
+		List<DataStoreSegmentId> orderedSegments = new List<DataStoreSegmentId>(knownGenerations.Keys);
+		orderedSegments.Sort();
+
+		int startIndex = 0;
+		if (startSegment != null)
+		{
+			startIndex = orderedSegments.IndexOf(startSegment.Value);
+			if (startIndex == -1)
+			{
+				// The segment we last read is gone - most likely garbage collected, as GC removes the oldest segments
+				// first. We have no way to tell which entries have already been applied, so replay everything rather
+				// than yielding nothing at all.
+				_logger.LogInformation("Start segment {StartSegment} no longer exists for table {Type} {Keyspace} {Prefix}, replaying all {SegmentCount} segments instead", startSegment.Value, _type, _keyspaceId, _prefix, orderedSegments.Count);
+				startIndex = 0;
+			}
+
+			// note that the start segment itself is replayed again, applying an entry twice is idempotent
+		}
+
+		return (knownGenerations, orderedSegments, startIndex);
+	}
+
+	Task IDataStoreHydrationSource.ReplayPayloadsAsync(DataStorePayloadSink sink, DataStoreSegmentId? startSegment,
+		Action<DataStoreSegmentId, Exception>? onSegmentSkipped, CancellationToken cancellationToken)
+		=> ReplayPayloadsAsync(sink, startSegment, onSegmentSkipped, cancellationToken);
+
+	/// <summary>Replays borrowed payloads in order. Prefetch performs I/O only, never consumer calls.</summary>
+	internal async Task ReplayPayloadsAsync(DataStorePayloadSink sink, DataStoreSegmentId? startSegment = null,
+		Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		(Dictionary<DataStoreSegmentId, string> paths, List<DataStoreSegmentId> segments, int startIndex) = GetReplaySegments(startSegment);
+		bool readAhead = _settings.CurrentValue.SegmentReadAheadEnabled;
+		PendingPayloadSegment? pending = null;
+		try
+		{
+			for (int index = startIndex; index < segments.Count; index++)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				DataStoreSegmentId segmentId = segments[index];
+				await using PendingPayloadSegment segment = pending ?? OpenPayloadSegment(segmentId, paths[segmentId], cancellationToken);
+				pending = null;
+				if (readAhead && index + 1 < segments.Count)
+				{
+					DataStoreSegmentId next = segments[index + 1];
+					pending = OpenPayloadSegment(next, paths[next], cancellationToken);
+				}
+				if (segment.Prepared == null)
+				{
+					continue;
+				}
+				try
+				{
+					await segment.Prepared.ReplayAsync(sink);
+				}
+				catch (Exception exception) when ((exception is InvalidStreamException or EndOfStreamException)
+					&& !ReferenceEquals(exception, sink.Failure))
+				{
+					_logger.LogWarning(exception, "Skipping unreadable segment {Segment} of table {Type} {Keyspace} {Prefix}. The entries it held are lost from the replay", segmentId, _type, _keyspaceId, _prefix);
+					onSegmentSkipped?.Invoke(segmentId, exception);
+				}
+			}
+			cancellationToken.ThrowIfCancellationRequested();
+		}
+		finally
+		{
+			if (pending != null)
+			{
+				await pending.DisposeAsync();
+			}
+		}
+	}
+
+	private PendingPayloadSegment OpenPayloadSegment(DataStoreSegmentId segmentId, string path, CancellationToken cancellationToken)
+	{
+		FileStream stream;
+		try
+		{
+#pragma warning disable CA2000 // Ownership passes to the pending segment through the reader.
+			stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+#pragma warning restore CA2000
+		}
+		catch (IOException)
+		{
+			return new PendingPayloadSegment(null, null);
+		}
+		DataStoreObjectStreamReader reader = new DataStoreObjectStreamReader(stream, MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId);
+		return new PendingPayloadSegment(reader, reader.PreparePayloadRead(cancellationToken));
+	}
+
+	private sealed class PendingPayloadSegment(DataStoreObjectStreamReader? reader, DataStoreObjectStreamReader.PreparedPayloadRead? prepared) : IAsyncDisposable
+	{
+		public DataStoreObjectStreamReader.PreparedPayloadRead? Prepared { get; } = prepared;
+
+		public async ValueTask DisposeAsync()
+		{
+			try
+			{
+				if (Prepared != null)
+				{
+					await Prepared.DisposeAsync();
+				}
+			}
+			finally
+			{
+				if (reader != null)
+				{
+					await reader.DisposeAsync();
+				}
 			}
 		}
 	}

@@ -1120,6 +1120,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		int segmentsRead = 0;
 		int segmentsSkipped = 0;
 		DataStoreSegmentId? countedSegment = null;
+		DataStorePayloadSink? payloadSink = null;
 
 		try
 		{
@@ -1204,7 +1205,31 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				// than assuming empty also keeps a bulk load, which rejects a non-empty store, from being able to wedge
 				// a partition that can then never hydrate again.
 				_store.Clear();
-				long residentBytes = await _store.BulkLoadAsync(ReadLogAsync());
+				long residentBytes;
+				if (_store is CompactPartitionStore compact && _tableLog is IDataStoreHydrationSource source)
+				{
+					residentBytes = await compact.BulkLoadPayloadsAsync(async append =>
+					{
+						payloadSink = new DataStorePayloadSink((DataStoreSegmentId segmentId, DataStorePartitionKey key, ReadOnlySpan<byte> payload) =>
+						{
+							cancellationToken.ThrowIfCancellationRequested();
+							entriesRead++;
+							payloadBytes += payload.Length;
+							if (countedSegment == null || !countedSegment.Value.Equals(segmentId))
+							{
+								segmentsRead++;
+								countedSegment = segmentId;
+							}
+							lastSegmentRead = segmentId;
+							append(key, payload, segmentId.AsTimeOffset().DateTime.Ticks, true);
+						});
+						await source.ReplayPayloadsAsync(payloadSink, startSegment, (_, _) => segmentsSkipped++, cancellationToken);
+					});
+				}
+				else
+				{
+					residentBytes = await _store.BulkLoadAsync(ReadLogAsync());
+				}
 
 				// Point the size accounting at the loaded total in one step rather than tracking it per entry.
 				long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, residentBytes);
@@ -1227,7 +1252,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			_isHydrated = true;
 		}
-		catch (InvalidStreamException e)
+		catch (InvalidStreamException e) when (!ReferenceEquals(e, payloadSink?.Failure))
 		{
 			// The replay isolates bad segments, so reaching here means the load stopped part way through and what is
 			// resident is only what it managed to apply - flag that rather than serving it as if it were complete.

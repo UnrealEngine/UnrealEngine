@@ -17,7 +17,7 @@ using StackExchange.Redis;
 
 namespace Jupiter.Implementation;
 
-public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
+public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSource, IDisposable
 {
 	private readonly FilesystemDataStoreTableLog _filesystemTableLog;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
@@ -314,6 +314,10 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 	{
 		return _filesystemTableLog.GetEntriesAsync(startSegment, onSegmentSkipped, cancellationToken);
 	}
+
+	Task IDataStoreHydrationSource.ReplayPayloadsAsync(DataStorePayloadSink sink, DataStoreSegmentId? startSegment,
+		Action<DataStoreSegmentId, Exception>? onSegmentSkipped, CancellationToken cancellationToken)
+		=> _filesystemTableLog.ReplayPayloadsAsync(sink, startSegment, onSegmentSkipped, cancellationToken);
 
 	public Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{

@@ -414,7 +414,23 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		{
 			builder.Add(key, value);
 		}
-		Snapshot built = builder.Finish(_payloadChunkShift);
+		return PublishBulkLoad(builder.Finish(_payloadChunkShift));
+	}
+
+	/// <summary>Copies synchronous borrowed payloads into private storage and publishes only after replay succeeds.</summary>
+	internal async Task<long> BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay)
+	{
+		if (!IsEmpty)
+		{
+			throw new InvalidOperationException("Bulk loading a partition store that already holds records would lose those records.");
+		}
+		using PackedBuilder builder = new PackedBuilder(Math.Min(_payloadChunkShift, 20));
+		await replay(builder.AddPayload);
+		return PublishBulkLoad(builder.Finish(_payloadChunkShift));
+	}
+
+	private long PublishBulkLoad(Snapshot built)
+	{
 		lock (_mergeLock)
 		{
 			_snapshot = built;
@@ -441,8 +457,11 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		public PackedBuilder(int chunkShift) => _payloads = new PayloadBuffer(chunkShift);
 
 		public void Add(DataStorePartitionKey key, DataStorePartitionValue value)
+			=> AddPayload(key, value.IsDeleted() ? ReadOnlySpan<byte>.Empty : value.GetFirstRow(), value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
+
+		public void AddPayload(DataStorePartitionKey key, ReadOnlySpan<byte> payload, long ticks, bool finalized)
 		{
-			if (value.IsDeleted())
+			if (payload.IsEmpty)
 			{
 				if (_resolved!.Remove(key, out PackedEntry old))
 				{
@@ -460,7 +479,6 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				return;
 			}
 
-			byte[] payload = value.GetFirstRow();
 			ref PackedEntry entry = ref CollectionsMarshal.GetValueRefOrAddDefault(_resolved!, key, out bool exists);
 			long offset;
 			if (exists && entry.Length == payload.Length)
@@ -477,7 +495,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			}
 			_payloads.Write(offset, payload);
 			// Enumeration order wins even if this entry has an older timestamp.
-			entry = new PackedEntry(offset, value.LastLogWriteTimeUtc.Ticks, payload.Length, value.IsFinalized);
+			entry = new PackedEntry(offset, ticks, payload.Length, finalized);
 		}
 
 		public Snapshot Finish(int chunkShift)
