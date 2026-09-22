@@ -96,7 +96,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 			// the excluded event was dropped rather than merely delayed.
 			string body = await PostAsync(new[] { "Test.Dropped" }, new DroppedTelemetry(), new KeptTelemetry());
 
-			StringAssert.Contains(body, "kept-marker");
+			StringAssert.Contains(body, "kept-marker", StringComparison.Ordinal);
 			Assert.IsFalse(body.Contains("dropped-marker", StringComparison.Ordinal), $"Excluded event was forwarded: {body}");
 		}
 
@@ -105,7 +105,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 		{
 			string body = await PostAsync(new[] { "test.dropped" }, new DroppedTelemetry(), new KeptTelemetry());
 
-			StringAssert.Contains(body, "kept-marker");
+			StringAssert.Contains(body, "kept-marker", StringComparison.Ordinal);
 			Assert.IsFalse(body.Contains("dropped-marker", StringComparison.Ordinal), $"Excluded event was forwarded: {body}");
 		}
 
@@ -114,8 +114,8 @@ namespace HordeServer.Analytics.Tests.Telemetry
 		{
 			string body = await PostAsync(new[] { "Test.Dropped" }, new UnnamedTelemetry(), new KeptTelemetry());
 
-			StringAssert.Contains(body, "unnamed-marker");
-			StringAssert.Contains(body, "kept-marker");
+			StringAssert.Contains(body, "unnamed-marker", StringComparison.Ordinal);
+			StringAssert.Contains(body, "kept-marker", StringComparison.Ordinal);
 		}
 
 		[TestMethod]
@@ -123,8 +123,8 @@ namespace HordeServer.Analytics.Tests.Telemetry
 		{
 			string body = await PostAsync(Array.Empty<string>(), new DroppedTelemetry(), new KeptTelemetry());
 
-			StringAssert.Contains(body, "dropped-marker");
-			StringAssert.Contains(body, "kept-marker");
+			StringAssert.Contains(body, "dropped-marker", StringComparison.Ordinal);
+			StringAssert.Contains(body, "kept-marker", StringComparison.Ordinal);
 		}
 
 		#endregion -- Exclude --
@@ -167,10 +167,12 @@ namespace HordeServer.Analytics.Tests.Telemetry
 		static (HttpListener Listener, Uri Url) StartListener()
 		{
 			// Bind port 0 to have the OS pick a free port, then hand it to the listener once released.
-			TcpListener probe = new TcpListener(IPAddress.Loopback, 0);
-			probe.Start();
-			int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-			probe.Stop();
+			int port;
+			using (TcpListener probe = new TcpListener(IPAddress.Loopback, 0))
+			{
+				probe.Start();
+				port = ((IPEndPoint)probe.LocalEndpoint).Port;
+			}
 
 			HttpListener listener = new HttpListener();
 			listener.Prefixes.Add($"http://127.0.0.1:{port}/");
