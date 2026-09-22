@@ -97,6 +97,12 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 			RayRadiance += SampleSky(Ray.Direction);
 		}
 
+		if (SampleHeightFog != 0)
+		{
+			const float4 HeightFogInscatteringAndTransmittance = GetFogOnRay(Ray.Origin, Ray.Direction, RayResult.HitT, RayResult.bHit);
+			RayRadiance = RayRadiance * HeightFogInscatteringAndTransmittance.a + HeightFogInscatteringAndTransmittance.rgb;
+		}
+
 		IndirectLighting += RayRadiance / NumSamples;
 
 		#if DEBUG_MODE

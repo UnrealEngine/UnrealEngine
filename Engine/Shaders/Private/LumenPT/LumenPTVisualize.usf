@@ -95,9 +95,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTVisualizeHardwareRayTracing)
 			FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
 			InvokeHitObject(TLAS, RayResult, Payload);
 
+			float3 Lighting = SampleSky(Ray.Direction) * View.PreExposure;
+
 			if (Payload.IsHit())
 			{
-				OutputColor = float3(0, 0, 0);
+				Lighting = float3(0, 0, 0);
 
 				bool bValidRayHit = Payload.IsFrontFace() || Payload.IsTwoSided();
 				float3 HitGeometryWorldNormal = Payload.IsFrontFace() ? Payload.GetGeometryNormal() : -Payload.GetGeometryNormal();
@@ -106,12 +108,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTVisualizeHardwareRayTracing)
 				if (bValidRayHit)
 				{
 					// Emissive
-					OutputColor = Payload.GetRadiance() * View.PreExposure;
+					Lighting = Payload.GetRadiance() * View.PreExposure;
 
 					const FMegaLightsMaterial HitMaterial = GetMegaLightsMaterialFromPayload(Payload);
 
 					// Direct lighting (already in View.PreExposure space)
-					OutputColor += SampleDirectLighting(
+					Lighting += SampleDirectLighting(
 						TLAS,
 						HitGroupData,
 						RayTracingSceneMetadata,
@@ -122,10 +124,15 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTVisualizeHardwareRayTracing)
 						HitGeometryWorldNormal,
 						HitMaterial,
 						RandSequence);
-
-					OutputColor = VisualizeTonemap(OutputColor);
 				}
 			}
+
+			if (SampleHeightFog != 0)
+			{
+				Lighting = GetFogOnLuminance(Lighting, Ray.Origin, Ray.Direction, RayResult.HitT, RayResult.bHit);
+			}
+
+			OutputColor = VisualizeTonemap(Lighting);
 		}
 		else
 		{
