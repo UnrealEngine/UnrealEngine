@@ -23,10 +23,15 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
 #include "LevelEditor.h"
 #include "EditorModeManager.h"
+#include "Editor.h"
+#include "FileHelpers.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "Misc/Paths.h"
 #include "StreamingComponent.h"
 
 #define LOCTEXT_NAMESPACE "EntityContextMenu"
@@ -355,6 +360,158 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 	),
 	EUserInterfaceActionType::Button,
 	TEXT("EntityContextMenu_SaveAsPrefab"));
+
+	if (!UE::SceneGraph::AreEntityProxyActorsEnabled())
+	{
+		EntitySection.AddMenuEntry(
+		"SaveSelectedEntities",
+		LOCTEXT("SaveSelectedEntities_Title", "Save Selected Entities"),
+		LOCTEXT("SaveSelectedEntities_Tooltip", "Save the external packages of the selected entities."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save"),
+		FUIAction(
+			FExecuteAction::CreateLambda([SelectedEntities]()
+			{
+				TSet<UPackage*> PackagesToSave;
+				for (TNotNull<verse::entity*> Entity : SelectedEntities)
+				{
+					if (UPackage* EntityPackage = Entity->GetExternalPackage())
+					{
+						PackagesToSave.Add(EntityPackage);
+					}
+				}
+
+				if (PackagesToSave.Num())
+				{
+					FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
+					SaveParams.bCheckDirty = false;
+					SaveParams.bPromptToSave = false;
+					SaveParams.bIsExplicitSave = true;
+
+					FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave.Array(), SaveParams);
+				}
+			}),
+			FCanExecuteAction::CreateLambda([SelectedEntities]
+			{
+				for (TNotNull<verse::entity*> Entity : SelectedEntities)
+				{
+					if (Entity->GetExternalPackage())
+					{
+						return true;
+					}
+				}
+				return false;
+			}),
+			FIsActionChecked(),
+			FIsActionButtonVisible()
+		),
+		EUserInterfaceActionType::Button,
+		TEXT("EntityContextMenu_SaveSelectedEntities"));
+
+		EntitySection.AddMenuEntry(
+		"CopyEntityFilePath",
+		LOCTEXT("CopyEntityFilePath_Title", "Copy Selected Entities File Path"),
+		LOCTEXT("CopyEntityFilePath_Tooltip", "Copy the file path of the packages the selected entities are saved in to the clipboard."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+		FUIAction(
+			FExecuteAction::CreateLambda([SelectedEntities]()
+			{
+				TStringBuilder<1024> Result;
+				for (TNotNull<verse::entity*> Entity : SelectedEntities)
+				{
+					const UPackage* Package = Entity->GetPackage();
+					if (!Package)
+					{
+						continue;
+					}
+
+					if (Result.Len() != 0)
+					{
+						Result.Append(LINE_TERMINATOR);
+					}
+
+					if (SelectedEntities.Num() > 1)
+					{
+						Result.Append(Entity->GetName());
+						Result.Append(TEXT(": "));
+					}
+
+					FString LocalFullPath = FPaths::ConvertRelativePathToFull(Package->GetLoadedPath().GetLocalFullPath());
+					FPaths::MakePlatformFilename(LocalFullPath);
+					Result.Append(LocalFullPath);
+				}
+
+				if (Result.Len())
+				{
+					FPlatformApplicationMisc::ClipboardCopy(*Result);
+				}
+			})
+		),
+		EUserInterfaceActionType::Button,
+		TEXT("EntityContextMenu_CopyEntityFilePath"));
+
+		EntitySection.AddMenuEntry(
+		"CopyEntityObjectPath",
+		LOCTEXT("CopyEntityObjectPath_Title", "Copy Selected Entities Object Path"),
+		LOCTEXT("CopyEntityObjectPath_Tooltip", "Copy the object path of the selected entities to the clipboard."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+		FUIAction(
+			FExecuteAction::CreateLambda([SelectedEntities]()
+			{
+				TStringBuilder<1024> Result;
+				for (TNotNull<verse::entity*> Entity : SelectedEntities)
+				{
+					if (Result.Len() != 0)
+					{
+						Result.Append(LINE_TERMINATOR);
+					}
+					Result.Append(Entity->GetPathName());
+				}
+
+				if (Result.Len())
+				{
+					FPlatformApplicationMisc::ClipboardCopy(*Result);
+				}
+			})
+		),
+		EUserInterfaceActionType::Button,
+		TEXT("EntityContextMenu_CopyEntityObjectPath"));
+
+		EntitySection.AddMenuEntry(
+		"OpenEntityInReferenceViewer",
+		LOCTEXT("OpenEntityInReferenceViewer_Title", "Open Entity in Reference Viewer..."),
+		LOCTEXT("OpenEntityInReferenceViewer_Tooltip", "Launches the reference viewer showing the references of the selected entity's package."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.ReferenceViewer"),
+		FUIAction(
+			FExecuteAction::CreateLambda([SelectedEntities]()
+			{
+				if (UPackage* Package = SelectedEntities[0]->GetPackage())
+				{
+					FAssetIdentifier AssetIdentifier(Package->GetFName());
+					FEditorDelegates::OnOpenReferenceViewer.Broadcast({ AssetIdentifier }, FReferenceViewerParams());
+				}
+			}),
+			FCanExecuteAction::CreateLambda([SelectedEntities]
+			{
+				TSet<FName> PackageNames;
+				for (TNotNull<verse::entity*> Entity : SelectedEntities)
+				{
+					if (UPackage* Package = Entity->GetPackage())
+					{
+						PackageNames.Add(Package->GetFName());
+						if (PackageNames.Num() > 1)
+						{
+							return false;
+						}
+					}
+				}
+				return PackageNames.Num() == 1;
+			}),
+			FIsActionChecked(),
+			FIsActionButtonVisible()
+		),
+		EUserInterfaceActionType::Button,
+		TEXT("EntityContextMenu_OpenEntityInReferenceViewer"));
+	}
 
 	FillEntityContextMenu(EntitySection, SelectedEntities[0]);
 	
