@@ -1231,6 +1231,11 @@ namespace UE::Interchange::USD
 					UInterchangeMaterialInstanceNode* TwoSidedNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
 					UInterchangeBaseNode::CopyStorage(InstanceNode, TwoSidedNode);
 					NodeContainer.SetupNode(TwoSidedNode, TwoSidedUid, TwoSidedNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
+					// CopyStorage brought over the one-sided node's asset name attribute, which GetAssetName() prefers
+					// over the display label. Without this both materials claim the same package name
+					TwoSidedNode->SetAssetName(TwoSidedNodeName);
+
 					TwoSidedNode->SetCustomParent(TwoSidedParent.ToString());
 					return TwoSidedNode;
 				}
@@ -1273,6 +1278,113 @@ namespace UE::Interchange::USD
 		return nullptr;
 	}
 
+	FString ComputeMaterialSlotName(const UsdUtils::FUsdPrimMaterialSlot& Slot, UInterchangeUsdContext& UsdContext)
+	{
+		using namespace USDSchemaHandlerUtils::Private;
+
+		FString SlotName = Slot.MaterialSource;
+		if (Slot.AssignmentType == UsdUtils::EPrimAssignmentType::MaterialPrim)
+		{
+			if (UE::FUsdPrim MaterialPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath{*Slot.MaterialSource}))
+			{
+				// Strip the override marker, if any: this name is baked into the shared mesh asset, and it's what component
+				// overrides are matched back to it by, so one instance's override must not leak into it
+				SlotName = UsdUtils::RemoveMaterialInstanceHash(UsdContext.MakeAssetNodeUid(MaterialPrim, MaterialPrefix));
+			}
+		}
+		return SlotName;
+	}
+
+	TArray<FString> ComputeUniqueSlotNames(const UsdUtils::FUsdPrimMaterialAssignmentInfo& MaterialAssignments, UInterchangeUsdContext& UsdContext)
+	{
+		TArray<FString> SlotNames;
+		SlotNames.Reserve(MaterialAssignments.Slots.Num());
+
+		TSet<FString> UsedSlotNames;
+		UsedSlotNames.Reserve(MaterialAssignments.Slots.Num());
+
+		for (const UsdUtils::FUsdPrimMaterialSlot& Slot : MaterialAssignments.Slots)
+		{
+			const FString UniqueName = UsdUnreal::ObjectUtils::GetUniqueName(ComputeMaterialSlotName(Slot, UsdContext), UsedSlotNames);
+			SlotNames.Add(UniqueName);
+			UsedSlotNames.Add(UniqueName);
+		}
+
+		return SlotNames;
+	}
+
+	// Translates the material bound to a single mesh section, creating its material/texture nodes on demand.
+	// Returns the UID of the bound material node (empty when nothing binds). Pass the node being authored as OwningNode
+	// (or null) to also register any primvar-baking attributes the material needs. The section's slot name is computed
+	// separately; see ComputeMaterialSlotName / ComputeUniqueSlotNames.
+	FString TranslateMaterialSlot(
+		const UsdUtils::FUsdPrimMaterialSlot& Slot,
+		UInterchangeBaseNode* OwningNode,
+		FHandlerAccumulatedInfo& AccumulatedInfo,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		using namespace USDSchemaHandlerUtils::Private;
+
+		FString MaterialUid;
+
+		switch (Slot.AssignmentType)
+		{
+			case UsdUtils::EPrimAssignmentType::DisplayColor:
+			{
+				// MaterialSource here is e.g. "!DisplayColor_0_1". We use the parent material content path directly as
+				// the MaterialUid: the factory resolution code falls back to treating it as a content path when it fails
+				// to find a node with this UID.
+				using namespace UsdUnreal::MaterialUtils;
+				if (TOptional<FDisplayColorMaterial> ParsedMat = FDisplayColorMaterial::FromString(Slot.MaterialSource))
+				{
+					if (const FSoftObjectPath* Path = GetReferenceMaterialPath(ParsedMat.GetValue()))
+					{
+						MaterialUid = Path->GetAssetPathString();
+					}
+				}
+				break;
+			}
+			case UsdUtils::EPrimAssignmentType::MaterialPrim:
+			{
+				// MaterialSource here is the material prim path.
+				UE::FUsdPrim MaterialPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath{*Slot.MaterialSource});
+				if (UInterchangeBaseNode* MaterialNode = TranslateMaterialNode(MaterialPrim, UsdContext, AccumulatedInfo))
+				{
+					MaterialUid = MaterialNode->GetUniqueID();
+
+					if (Slot.bMeshIsDoubleSided)
+					{
+						if (UInterchangeBaseNode* TwoSidedMaterial = GetOrCreateTwoSidedMaterial(MaterialNode, *UsdContext.GetNodeContainer()))
+						{
+							AccumulatedInfo.PrimAssetNodes.Add(TwoSidedMaterial);
+							MaterialUid = TwoSidedMaterial->GetUniqueID();
+						}
+					}
+				}
+
+				if (TArray<FUsdMaterialXShaderGraph::FGeomProp>* FoundGeomProps = UsdContext.MaterialUidToGeomProps.Find(MaterialUid))
+				{
+					AddPrimvarBakingAttributes(OwningNode, MaterialUid, *UsdContext.GetNodeContainer(), *FoundGeomProps);
+				}
+				break;
+			}
+			case UsdUtils::EPrimAssignmentType::UnrealMaterial:
+			{
+				// MaterialSource here is the content path, e.g. "/Game/MyFolder/Red.Red".
+				MaterialUid = AddUnrealMaterialReferenceNodeIfNeeded(Slot.MaterialSource, *UsdContext.GetNodeContainer(), AccumulatedInfo);
+				break;
+			}
+			default:
+			{
+				ensure(false);
+				break;
+			}
+		}
+
+		return MaterialUid;
+	}
+
 	template<typename MeshOrSceneNodeType>
 	void SetSlotMaterialDependencies(
 		MeshOrSceneNodeType* MeshOrSceneNode,
@@ -1281,107 +1393,67 @@ namespace UE::Interchange::USD
 		UInterchangeUsdContext& UsdContext
 	)
 	{
-		using namespace USDSchemaHandlerUtils::Private;
+		const TArray<FString> UniqueSlotNames = ComputeUniqueSlotNames(MaterialAssignments, UsdContext);
 
-		TSet<FString> UsedSlotNames;
-
-		for (const UsdUtils::FUsdPrimMaterialSlot& Slot : MaterialAssignments.Slots)
+		for (int32 SlotIndex = 0; SlotIndex < MaterialAssignments.Slots.Num(); ++SlotIndex)
 		{
-			// We do this because Interchange will, in some scenarios, merge material slots with identical slot names.
-			// By using the source (which is the displaycolor desc / material prim path / unreal material content path)
-			// we do end up with a goofy looking super long material slot names, but it will have Interchange only combine
-			// slots if they really are pointing at the exact same thing
-			FString SlotName = Slot.MaterialSource;
+			FString MaterialUid = TranslateMaterialSlot(MaterialAssignments.Slots[SlotIndex], MeshOrSceneNode, AccumulatedInfo, UsdContext);
 
-			// Get the Uid of the material instance that we'll end up assigning to this slot
-			FString MaterialUid;
-			switch (Slot.AssignmentType)
+			constexpr bool bIsAssetNode = std::is_base_of_v<UInterchangeMeshNode, MeshOrSceneNodeType>;
+			if (bIsAssetNode)
 			{
-				case UsdUtils::EPrimAssignmentType::DisplayColor:
-				{
-					// MaterialSource here is e.g. "!DisplayColor_0_1"
-					// We use the parent material content path directly as the "MaterialUid" here instead
-					// of creating a material instance node. The factory resolution code will fall back to
-					// treating it as a content path when it fails to find a node with this UID
-					using namespace UsdUnreal::MaterialUtils;
-					TOptional<FDisplayColorMaterial> ParsedMat = FDisplayColorMaterial::FromString(Slot.MaterialSource);
-					if (ParsedMat)
-					{
-						if (const FSoftObjectPath* Path = GetReferenceMaterialPath(ParsedMat.GetValue()))
-						{
-							MaterialUid = Path->GetAssetPathString();
-						}
-					}
-					break;
-				}
-				case UsdUtils::EPrimAssignmentType::MaterialPrim:
-				{
-					// MaterialSource here is the material prim path
-					UE::FUsdPrim MaterialPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath{*Slot.MaterialSource});
-
-					// Go through a prototype in case this material is inside an instance proxy, as this needs to match up with
-					// the polygon group name we're going to add to our mesh description.
-					UE::FUsdPrim MaterialPrototypePrim = UsdUtils::GetPrototypePrim(MaterialPrim);
-					if (MaterialPrototypePrim != MaterialPrim)
-					{
-						SlotName = MaterialPrototypePrim.GetPrimPath().GetString();
-					}
-
-					if (UInterchangeBaseNode* MaterialNode = TranslateMaterialNode(MaterialPrim, UsdContext, AccumulatedInfo))
-					{
-						// TODO: Revamp material slot name handling
-						//
-						// The main priority is to make sure the slot name we set on the mesh node slot dependency matches what we end up
-						// putting on the mesh description slot names when producing payload data (from FixMaterialSlotNames()).
-						// 
-						// When we're talking about instancing, we still need to make sure both use the same slot name, but now with Pregen 
-						// handling instancing deduplication (and turning off InstancingAwareTranslation) we have no choice
-						// but to "wash" the slot name through Pregen's as well. Otherwise, we may end up with broken slot dependencies for mesh 
-						// instances, as pregen will deduplicate the mesh and materials themselves, but the slot name on the node's slot 
-						// dependency may point at one of the instances, and the slot name on the mesh description may point at another... 
-						SlotName = UsdContext.MakeAssetNodeUid(MaterialPrim, MaterialPrefix);
-						
-						MaterialUid = MaterialNode->GetUniqueID();
-
-						if (Slot.bMeshIsDoubleSided)
-						{
-							if (UInterchangeBaseNode* TwoSidedMaterial = GetOrCreateTwoSidedMaterial(MaterialNode, *UsdContext.GetNodeContainer()))
-							{
-								AccumulatedInfo.PrimAssetNodes.Add(TwoSidedMaterial);
-								MaterialUid = TwoSidedMaterial->GetUniqueID();
-							}
-						}
-					}
-
-					if (TArray<FUsdMaterialXShaderGraph::FGeomProp>* FoundGeomProps = UsdContext.MaterialUidToGeomProps.Find(MaterialUid))
-					{
-						AddPrimvarBakingAttributes(MeshOrSceneNode, MaterialUid, *UsdContext.GetNodeContainer(), *FoundGeomProps);
-					}
-					break;
-				}
-				case UsdUtils::EPrimAssignmentType::UnrealMaterial:
-				{
-					// MaterialSource here is the content path, e.g. "/Game/MyFolder/Red.Red"
-					MaterialUid = AddUnrealMaterialReferenceNodeIfNeeded(Slot.MaterialSource, *UsdContext.GetNodeContainer(), AccumulatedInfo);
-					break;
-				}
-				default:
-				{
-					ensure(false);
-					break;
-				}
+				// We only assign "base" (as in, non-override) materials directly to the meshes themselves.
+				// All scene overrides (with the instance hash suffixes) are assigned directly to components
+				MaterialUid = UsdUtils::RemoveMaterialInstanceHash(MaterialUid);
 			}
 
-			// It's possible to have multiple mesh sections with the same material bindings within a mesh node so make sure the
-			// slot names are unique to keep them separate
-			FString UniqueSlotName = UsdUnreal::ObjectUtils::GetUniqueName(SlotName, UsedSlotNames);
-			UsedSlotNames.Add(UniqueSlotName);
-
-			MeshOrSceneNode->SetSlotMaterialDependencyUid(UniqueSlotName, *MaterialUid);
+			MeshOrSceneNode->SetSlotMaterialDependencyUid(UniqueSlotNames[SlotIndex], *MaterialUid);
 		}
 	}
 	template void SetSlotMaterialDependencies(UInterchangeMeshNode*, const UsdUtils::FUsdPrimMaterialAssignmentInfo&, FHandlerAccumulatedInfo&, UInterchangeUsdContext&);
 	template void SetSlotMaterialDependencies(UInterchangeSceneNode*, const UsdUtils::FUsdPrimMaterialAssignmentInfo&, FHandlerAccumulatedInfo&, UInterchangeUsdContext&);
+
+	void SetSceneNodeMaterialOverrides(
+		UInterchangeSceneNode* SceneNode,
+		UInterchangeMeshNode* AssetNode,
+		const UsdUtils::FUsdPrimMaterialAssignmentInfo& OwnerAssignments,
+		const UsdUtils::FUsdPrimMaterialAssignmentInfo& InstanceAssignments,
+		FHandlerAccumulatedInfo& AccumulatedInfo,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		if (!SceneNode || !AssetNode)
+		{
+			return;
+		}
+		
+		TMap<FString, FString> MeshSlotNamesToMaterialUids;
+		AssetNode->GetSlotMaterialDependencies(MeshSlotNamesToMaterialUids);
+
+		// Keyed by the owner's slot names, as those are the ones the mesh's sections carry
+		const TArray<FString> OwnerSlotNames = ComputeUniqueSlotNames(OwnerAssignments, UsdContext);
+
+		const int32 NumSlots = FMath::Min(OwnerAssignments.Slots.Num(), InstanceAssignments.Slots.Num());
+		for (int32 SlotIndex = 0; SlotIndex < NumSlots; ++SlotIndex)
+		{
+			// The material the shared mesh holds for this section, under the slot name the mesh keys it by
+			const FString& UniqueSlotName = OwnerSlotNames[SlotIndex];
+
+			const FString* MeshMaterialUid = MeshSlotNamesToMaterialUids.Find(UniqueSlotName);
+			if (!MeshMaterialUid)
+			{
+				continue;
+			}
+
+			// What this prim actually binds for the same section
+			const FString InstanceMaterialUid = TranslateMaterialSlot(InstanceAssignments.Slots[SlotIndex], SceneNode, AccumulatedInfo, UsdContext);
+
+			if (!InstanceMaterialUid.IsEmpty() && !InstanceMaterialUid.Equals(*MeshMaterialUid, ESearchCase::CaseSensitive))
+			{
+				SceneNode->SetSlotMaterialDependencyUid(UniqueSlotName, *InstanceMaterialUid);
+			}
+		}
+	}
 
 	void FixMaterialSlotNames(
 		FMeshDescription& MeshDescription,
@@ -1389,8 +1461,7 @@ namespace UE::Interchange::USD
 		UInterchangeUsdContext& UsdContext
 	)
 	{
-		UE::FUsdStage Stage = UsdContext.GetUsdStage();
-		if (!Stage)
+		if (!UsdContext.GetUsdStage())
 		{
 			return;
 		}
@@ -1404,20 +1475,7 @@ namespace UE::Interchange::USD
 
 			if (MeshAssingmentSlots.IsValidIndex(MaterialIndex))
 			{
-				FString SlotName = MeshAssingmentSlots[MaterialIndex].MaterialSource;
-				
-				// The USDCore mesh conversion functions should have put the material prim path as the slot name for
-				// slots meant to be connected to the materials produced from prims (as opposed to e.g. displayColor
-				// or UnrealMaterials)
-				if (UE::FSdfPath::IsValidPathString(*SlotName))
-				{
-					if (UE::FUsdPrim MaterialPrim = Stage.GetPrimAtPath(UE::FSdfPath{*SlotName}))
-					{
-						// See the huge comment inside the MaterialPrim case in SetSlotMaterialDependencies()
-						SlotName = UsdContext.MakeAssetNodeUid(MaterialPrim, MaterialPrefix);
-					}
-				}
-
+				const FString SlotName = ComputeMaterialSlotName(MeshAssingmentSlots[MaterialIndex], UsdContext);
 				StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex] = *SlotName;
 			}
 		}

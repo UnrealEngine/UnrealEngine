@@ -272,6 +272,25 @@ namespace UE::Interchange::USD
 	);
 
 	/**
+	 * Authors per-instance material overrides as component overrides on SceneNode, by comparing what this prim binds
+	 * against what the (shared) mesh asset node holds, section by section.
+	 *
+	 * May invoke new translations when resolving this prim's material bindings.
+	 *
+	 * @param OwnerAssignments - Assignments of the prim that authored AssetNode, which named the mesh's slots. Pass
+	 *                           InstanceAssignments itself when SceneNode's prim is that same prim
+	 * @param InstanceAssignments - Assignments of the prim SceneNode represents
+	 */
+	UE_API void SetSceneNodeMaterialOverrides(
+		UInterchangeSceneNode* SceneNode,
+		UInterchangeMeshNode* AssetNode,
+		const UsdUtils::FUsdPrimMaterialAssignmentInfo& OwnerAssignments,
+		const UsdUtils::FUsdPrimMaterialAssignmentInfo& InstanceAssignments,
+		FHandlerAccumulatedInfo& AccumulatedInfo,
+		UInterchangeUsdContext& UsdContext
+	);
+
+	/**
 	 * Fixup material slot names to match the material that is assigned. For Interchange it is better to have the material
 	 * slot names match what is assigned into them, as it will use those names to "merge identical slots" depending on the
 	 * import options.

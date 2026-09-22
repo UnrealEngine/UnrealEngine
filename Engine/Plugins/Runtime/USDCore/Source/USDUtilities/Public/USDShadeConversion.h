@@ -230,6 +230,27 @@ namespace UsdUtils
 	USDUTILITIES_API TOptional<FString> GetUnrealSurfaceOutput(const pxr::UsdPrim& MaterialPrim);
 
 	/**
+	 * Appends an instance hash to a material identifier (a node UID or asset name) as a "_mi<hash>" marker, which
+	 * gives a material that carries scene-authored opinions its own identity so it doesn't collide with the base
+	 * material it would otherwise be identical to. A no-op when InstanceHash is empty.
+	 * E.g. ("MaterialA", "4511f9d07755") -> "MaterialA_mi4511f9d07755"
+	 */
+	USDUTILITIES_API FString AppendMaterialInstanceHash(const FString& BaseIdentifier, const FString& InstanceHash);
+
+	/**
+	 * Returns the hash carried by an identifier's "_mi<hash>" marker, or an empty string if it has no valid marker.
+	 * E.g. "MaterialA_mi4511f9d07755_TwoSided" -> "4511f9d07755"
+	 */
+	USDUTILITIES_API FString ExtractMaterialInstanceHash(const FString& Identifier);
+
+	/**
+	 * Splices the "_mi<hash>" marker out of an identifier, keeping anything around it; returns it unchanged if it has
+	 * no valid marker.
+	 * E.g. "MaterialA_mi4511f9d07755_TwoSided" -> "MaterialA_TwoSided"
+	 */
+	USDUTILITIES_API FString RemoveMaterialInstanceHash(const FString& Identifier);
+
+	/**
 	 * Sets which UE material asset the 'unreal' render context surface output of MaterialPrim is pointing at (creating the surface output
 	 * on-demand if needed)
 	 *

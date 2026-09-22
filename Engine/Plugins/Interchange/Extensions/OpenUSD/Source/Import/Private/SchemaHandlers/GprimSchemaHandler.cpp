@@ -328,10 +328,11 @@ namespace UE::GeomGprimSchemaHandler::Private
 				UsdContext.CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext
 			);
 
-			if (Info.bInsideLODVariant)
-			{
-				UsdContext.CachedMaterialAssignments.Add(PrimPath, PrototypeAssignments);
-			}
+			// Cache this owner prim's material assignments: if this mesh asset is later reused by another prim (a USD
+			// native instance/proxy, or a pregen-deduplicated reference), that prim correlates its own bindings against
+			// these to author per-component overrides (see SetSceneNodeMaterialOverrides). The LOD payload path also
+			// reads it back (see GetMeshPayloadData), as an inactive LOD variant may fail to resolve its own bindings.
+			UsdContext.CachedMaterialAssignments.Add(PrimPath, PrototypeAssignments);
 
 			// Move these into the asset node because the USD Pipeline will compare these with the assigned material's
 			// parameter-to-primvar mapping in order to make sure the mesh is using a primvar-compatible material.
@@ -728,43 +729,69 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
-		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
-		ConvertMeshNode(Prim, bAllowSkinning, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
+		// The other schema handlers blindly always write their prim's attributes onto the asset node they found/made. 
+		// For us to handle material overrides properly, we unfortunately cannot do that on this schema handler. 
+		// This is because our material override handling involves comparing the assignments on the asset node against the 
+		// assignments on the prim/scene node (whenever we have multiple prims reusing the same asset node). If we always 
+		// ran ConvertMeshNode from all "instance" prims with the same asset node, we'd be repeatedly overwriting the 
+		// material assignments on the asset node anyway and wouldn't be able to track overrides properly.
+		//
+		// Furthermore, we can't just always call ConvertMeshNode anyway and special case the material assignments in there, 
+		// as the payload key we provide in there must match whatever slot dependencies we assign to the node as well for 
+		// Interchange to assign materials correctly (and the mesh attributes must match the payload key...), meaning we 
+		// really need to gate the entire ConvertMeshNode here to ensure it only ever adds mesh attributes from a *single* 
+		// mesh prim onto a mesh node. Our material overrides then will be assigned to the component (scene node).
+		//
+		// If for whatever reason we had different *mesh data* on these different prims then it would be an actual mistake
+		// to convert it onto the same asset node anyway, but that should never happen: We only reuse asset nodes for
+		// multiple prims in case of USD instancing (where overriding attribute opinions are not allowed) and in Pregen,
+		// where non-custom attribute opinions would have produced a different target anyway!
+		const FString CurrentPrimPath = Prim.GetPrimPath().GetString();
+		const FString OwnerPrimPath = UE::Interchange::USD::GetPrimPath(*AssetNode);
+		const bool bReusingAnotherPrimsAssetNode = !OwnerPrimPath.IsEmpty() && OwnerPrimPath != CurrentPrimPath;
+		if (!bReusingAnotherPrimsAssetNode)
+		{
+			UE::Interchange::USD::SetPrimPath(*AssetNode, CurrentPrimPath);
+
+			ConvertMeshNode(Prim, bAllowSkinning, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
+		}
 
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 		{
-			// Set component material overrides
-			//
-			// For now we only need material overrides in case of USD instanceables.
-			//
-			// TODO: While the USD translator and pipeline's side of this should be working, material overrides don't quite work just yet,
-			// as ActorHelper::ApplySlotMaterialDependencies (the thing responsible for setting material overrides on the actor components)
-			// will try to set these overrides according to slot name, while we always just place the (mesh's) material path itself as the
-			// slot name... We need some different mechanism for setting slot name (maybe a translator/pipeline setting to just use the
-			// GeomSubset prim name, or the slot index?) that can also work for setting material overrides. Also, see FixMaterialSlotNames()
-			if (Prim.IsInstance() || Prim.IsInstanceProxy())
-			{
-				// This is in charge of picking up on collection-based material assignments, as we'll use the instance proxy prim here
-				//
-				// See the large comment on the other call to GetPrimMaterialAssignments, from within FGprimSchemaHandler::OnTranslate()
-				const double TimeCode = UsdUtils::GetDefaultTimeCode();
-				const bool bProvideMaterialIndices = false;
-				const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
-				UsdUtils::FUsdPrimMaterialAssignmentInfo InstanceAssignments = UsdUtils::GetPrimMaterialAssignments(
-					Prim,
-					TimeCode,
-					bProvideMaterialIndices,
-					RenderContext,
-					UsdContext.CachedMeshConversionOptions.MaterialPurpose,
-					UsdContext.CachedMeshConversionOptions.bForceCheckUnrealMaterialAttribute,
-					UsdContext.CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext
-				);
+			// This is in charge of picking up on collection-based material assignments, as we'll use the instance proxy prim here.
+			const double TimeCode = UsdUtils::GetDefaultTimeCode();
+			const bool bProvideMaterialIndices = false;
+			const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
+			UsdUtils::FUsdPrimMaterialAssignmentInfo InstanceAssignments = UsdUtils::GetPrimMaterialAssignments(
+				Prim,
+				TimeCode,
+				bProvideMaterialIndices,
+				RenderContext,
+				UsdContext.CachedMeshConversionOptions.MaterialPurpose,
+				UsdContext.CachedMeshConversionOptions.bForceCheckUnrealMaterialAttribute,
+				UsdContext.CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext
+			);
 
-				SetSlotMaterialDependencies(SceneNode, InstanceAssignments, AccumulatedInfo, UsdContext);
+			// The prim that authored the mesh node needs this too: the mesh node only ever holds base materials, so if
+			// this prim resolves to an override variant we still have to make up the difference on its component.
+			if (bReusingAnotherPrimsAssetNode)
+			{
+				if (const UsdUtils::FUsdPrimMaterialAssignmentInfo* OwnerAssignments = UsdContext.CachedMaterialAssignments.Find(OwnerPrimPath))
+				{
+					SetSceneNodeMaterialOverrides(SceneNode, AssetNode, *OwnerAssignments, InstanceAssignments, AccumulatedInfo, UsdContext);
+				}
 			}
-			
+			else
+			{
+				// Like above: Given how Pregen collects material overrides / material instances, it's possible all we
+				// have for this mesh node are these "material overrides" and the actual mesh assignment is empty.
+				// Because of this, we need to always assign our mesh node's material bindings to the scene node too just
+				// in case. This won't really amount to anything if they perfectly match the mesh node anyway
+				SetSceneNodeMaterialOverrides(SceneNode, AssetNode, InstanceAssignments, InstanceAssignments, AccumulatedInfo, UsdContext);
+			}
+
 			SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, AssetNode, TraversalInfo);
 		}
 

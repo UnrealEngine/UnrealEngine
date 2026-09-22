@@ -3459,6 +3459,89 @@ void UsdUtils::AuthorUnrealCollectionBasedMaterialBinding(
 	}
 }
 
+namespace UE::USDShadeConversion::Private
+{
+	// A material instance hash is folded into an identifier as "<base>_mi<hash>", where <hash> is exactly
+	// MaterialInstanceHashHexLength lowercase-hex digits. The fixed length keeps the marker detectable even when
+	// other suffixes (e.g. "_TwoSided") are appended after it: we look for "_mi" followed by that many hex digits.
+	static const TCHAR* MaterialInstanceMarker = TEXT("_mi");
+	static constexpr int32 MaterialInstanceMarkerLength = 3;	   // length of "_mi"
+	static constexpr int32 MaterialInstanceHashHexLength = 12;	   // matches the "%012llx" (48-bit) format below
+
+	static bool IsHexSequence(const FString& Identifier, int32 Start, int32 Count)
+	{
+		if (Start < 0 || Start + Count > Identifier.Len())
+		{
+			return false;
+		}
+		for (int32 Index = Start; Index < Start + Count; ++Index)
+		{
+			const TCHAR Char = Identifier[Index];
+			const bool bIsHex = (Char >= TEXT('0') && Char <= TEXT('9')) || (Char >= TEXT('a') && Char <= TEXT('f'));
+			if (!bIsHex)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Returns the index at which a valid "_mi<hash>" marker begins, or INDEX_NONE. Scans from the end so a marker is
+	// still found under trailing suffixes; a candidate is accepted only when exactly MaterialInstanceHashHexLength
+	// hex digits follow the "_mi" token.
+	static int32 FindMaterialInstanceMarker(const FString& Identifier)
+	{
+		int32 SearchFrom = Identifier.Len();
+		while (SearchFrom > 0)
+		{
+			const int32 Index = Identifier.Find(MaterialInstanceMarker, ESearchCase::CaseSensitive, ESearchDir::FromEnd, SearchFrom);
+			if (Index == INDEX_NONE)
+			{
+				return INDEX_NONE;
+			}
+			if (IsHexSequence(Identifier, Index + MaterialInstanceMarkerLength, MaterialInstanceHashHexLength))
+			{
+				return Index;
+			}
+			SearchFrom = Index;
+		}
+		return INDEX_NONE;
+	}
+}
+
+FString UsdUtils::AppendMaterialInstanceHash(const FString& BaseIdentifier, const FString& InstanceHash)
+{
+	using namespace UE::USDShadeConversion::Private;
+	if (InstanceHash.IsEmpty())
+	{
+		return BaseIdentifier;
+	}
+	return BaseIdentifier + MaterialInstanceMarker + InstanceHash;
+}
+
+FString UsdUtils::ExtractMaterialInstanceHash(const FString& Identifier)
+{
+	using namespace UE::USDShadeConversion::Private;
+	const int32 MarkerIndex = FindMaterialInstanceMarker(Identifier);
+	if (MarkerIndex == INDEX_NONE)
+	{
+		return {};
+	}
+	return Identifier.Mid(MarkerIndex + MaterialInstanceMarkerLength, MaterialInstanceHashHexLength);
+}
+
+FString UsdUtils::RemoveMaterialInstanceHash(const FString& Identifier)
+{
+	using namespace UE::USDShadeConversion::Private;
+	const int32 MarkerIndex = FindMaterialInstanceMarker(Identifier);
+	if (MarkerIndex == INDEX_NONE)
+	{
+		return Identifier;
+	}
+	// Splice out just the "_mi<hash>" marker, keeping anything before and after it (e.g. a trailing "_TwoSided").
+	return Identifier.Left(MarkerIndex) + Identifier.Mid(MarkerIndex + MaterialInstanceMarkerLength + MaterialInstanceHashHexLength);
+}
+
 TOptional<FString> UsdUtils::GetUnrealSurfaceOutput(const pxr::UsdPrim& MaterialPrim)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdUtils::GetUnrealSurfaceOutput);
