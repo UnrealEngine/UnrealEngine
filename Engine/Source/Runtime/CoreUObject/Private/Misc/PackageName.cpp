@@ -4393,12 +4393,36 @@ bool FPackageNameTests::RunTest(const FString& Parameters)
 			}
 		};
 
-		TestTryGetMountPointForPath(FPaths::ProjectContentDir(), true, TEXT("/Game"), FPaths::ProjectContentDir(),
-			TEXT(""), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
+		if (FApp::HasProjectName())
+		{
+			// The root of the project content directory is the /Game mount point, with an empty relative path
+			TestTryGetMountPointForPath(FPaths::ProjectContentDir(), true, TEXT("/Game"), FPaths::ProjectContentDir(),
+				TEXT(""), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
+
+			// A file under the project content directory keeps its filename as the relative path
+			TestTryGetMountPointForPath(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("File.uasset")), true, TEXT("/Game"), FPaths::ProjectContentDir(),
+				TEXT("File.uasset"), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
+		}
+		else
+		{
+			// If there is no valid project then FPaths::ProjectContentDir returns the engine content directory and
+			// /Engine and /Game are mounted to the same disk location. During lokup /Engine will be returned first
+			// as it is mounted first.
+
+			// Without a project the project content directory is the engine content directory, so it resolves to /Engine
+			TestTryGetMountPointForPath(FPaths::ProjectContentDir(), true, TEXT("/Engine"), FPaths::EngineContentDir(),
+				TEXT(""), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
+
+			// A file under that directory also resolves to /Engine, keeping its filename as the relative path
+			TestTryGetMountPointForPath(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("File.uasset")), true, TEXT("/Engine"), FPaths::EngineContentDir(),
+				TEXT("File.uasset"), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
+		}
+
+		// The /Game package name root resolves to its own mount point, regardless of whether a project is loaded
 		TestTryGetMountPointForPath(TEXT("/Game"), true, TEXT("/Game"), FPaths::ProjectContentDir(),
 			TEXT(""), FPackageName::EFlexNameType::PackageName, FPackageName::EErrorCode::PackageNameUnknown);
-		TestTryGetMountPointForPath(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("File.uasset")), true, TEXT("/Game"), FPaths::ProjectContentDir(),
-			TEXT("File.uasset"), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
+
+		// An object path under /Game is reported as an ObjectPath, with the object path text as the relative path
 		TestTryGetMountPointForPath(FPaths::Combine(TEXT("/Game"), TEXT("LeafName.ObjectName")), true, TEXT("/Game"), FPaths::ProjectContentDir(),
 			TEXT("LeafName.ObjectName"), FPackageName::EFlexNameType::ObjectPath, FPackageName::EErrorCode::PackageNameUnknown);
 
