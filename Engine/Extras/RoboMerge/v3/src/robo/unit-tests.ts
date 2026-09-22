@@ -9,6 +9,7 @@ import { runTests as integrationCollisionLog_runTests } from './integration-coll
 import { runTests as graph_runTests } from './graph';
 import { runTests as nodeRename_runTests } from './node-rename-tests';
 import { runTests as notifications_runTests } from './notifications';
+import { runTests as sourceTags_runTests } from './source-tags-tests';
 import { runTests as targets_runTests } from './targets';
 import { runTests as trackChange_runTests } from './trackchange-tests';
 import { runTests as tweakables_runTests } from './tweakables-tests';
@@ -28,6 +29,7 @@ const tests = [
 	tweakables_runTests,
 	integrationCollisionLog_runTests,
 	viewMapper_runTests,
+	sourceTags_runTests,
 	trackChange_runTests
 ]
 

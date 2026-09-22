@@ -14,6 +14,8 @@ import {
 	partitionForConvertToEdit, resolveOriginalSubmit, toClientWarnings, verifyBackout
 } from './backout'
 import { backoutDisabledReason } from './backout-policy'
+import { RoboArgs } from './roboargs'
+import { DEFAULT_SOURCE_TAGS, resetSourceTags } from './source-tags'
 
 const colors = require('colors')
 colors.enable()
@@ -45,6 +47,14 @@ export async function runTests(parentLogger: ContextualLogger) {
 		++assertions
 	}
 
+	// Backout follows whatever tags are configured, so give it the sourceTags arg default.
+	const savedArgs = RoboArgs.args
+	RoboArgs.Init({
+		vault: '/nonexistent-vault-for-tests',
+		sourceTags: JSON.stringify(DEFAULT_SOURCE_TAGS)
+	})
+	resetSourceTags()
+
 	// ---------------- generateBackoutDescription ----------------
 
 	;(() => {
@@ -71,6 +81,17 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(!desc.includes('#Synced-CL'), 'did not strip #Synced-CL', [desc])
 		// the only ROBOMERGE-SOURCE should be gone (owner line is ROBOMERGE-OWNER)
 		assert(!desc.includes('#ROBOMERGE-SOURCE'), 'did not strip carried #ROBOMERGE-SOURCE', [desc])
+		assert(desc.includes('work') && desc.includes('more'), 'dropped real description lines', [desc])
+	})()
+
+	;(() => {
+		testName = 'generateBackoutDescription: strips every configured source tag'
+		// Left in, they name the backed-out change's source as the backout's own source.
+		const desc = generateBackoutDescription(
+			1, 'work\nMerge-CL: 40\n#p4v-cherrypick 41\n#ushell-cherrypick of 42 by bob\nmore', 'alice', 'bob')
+		assert(!desc.includes('Merge-CL:'), 'did not strip carried Merge-CL', [desc])
+		assert(!desc.includes('#p4v-cherrypick'), 'did not strip carried #p4v-cherrypick', [desc])
+		assert(!desc.includes('#ushell-cherrypick'), 'did not strip carried #ushell-cherrypick', [desc])
 		assert(desc.includes('work') && desc.includes('more'), 'dropped real description lines', [desc])
 	})()
 
@@ -105,6 +126,15 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const w = classifyBackoutSafety(makeDescribe({ description: 'merge\n#ROBOMERGE-SOURCE: CL 12' }), new Map())
 		const warn = w.find(x => x.kind === 'not-original')
 		assert(!!warn && warn.severity === 'warning', 'not-original not a warning', [JSON.stringify(w)])
+	})()
+
+	;(() => {
+		testName = 'classifyBackoutSafety: a configured tag also marks a change as not original'
+		for (const line of ['Merge-CL: 40', '#p4v-cherrypick 40', '#ushell-cherrypick of 40 by bob']) {
+			const w = classifyBackoutSafety(makeDescribe({ description: `work\n${line}` }), new Map())
+			const warn = w.find(x => x.kind === 'not-original')
+			assert(!!warn && warn.severity === 'warning', `${line} not flagged as not-original`, [JSON.stringify(w)])
+		}
 	})()
 
 	;(() => {
@@ -250,6 +280,51 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(r.originalCl === 40 && !r.isOriginal, 'did not follow Merge-CL', [JSON.stringify(r)])
 	}
 
+	{
+		testName = 'resolveOriginalSubmit: a tag has to start its own line'
+		const p4 = stubP4({ 50: 'fixed the thing (see Merge-CL: 40)', 40: 'origin' })
+		const r = await resolveOriginalSubmit(p4, 50, logger)
+		assert(r.originalCl === 50 && r.isOriginal, 'followed a mid-line mention', [JSON.stringify(r)])
+	}
+
+	{
+		testName = 'resolveOriginalSubmit: an indented tag line still counts'
+		const p4 = stubP4({ 50: 'manual\n\tMerge-CL:40\n', 40: 'origin' })
+		const r = await resolveOriginalSubmit(p4, 50, logger)
+		assert(r.originalCl === 40 && !r.isOriginal, 'did not follow an indented tag', [JSON.stringify(r)])
+	}
+
+	{
+		testName = 'resolveOriginalSubmit: a bare number is not a source'
+		// A backout names the CL it reverses; that is not where the backout came from.
+		const p4 = stubP4({ 50: 'Back out 40\n#jira none', 40: 'origin' })
+		const r = await resolveOriginalSubmit(p4, 50, logger)
+		assert(r.originalCl === 50 && r.isOriginal, 'treated a backed-out CL as the source', [JSON.stringify(r)])
+	}
+
+	{
+		testName = 'resolveOriginalSubmit: does not redirect a cherry-pick to its origin'
+		// The page turns a non-original result into "back out the original instead", which only
+		// holds when the merge propagates. Nothing propagates a cherry-pick, so backing out its
+		// origin would leave the change on this stream.
+		for (const line of ['#p4v-cherrypick 40', '#ushell-cherrypick of 40 by user123']) {
+			const p4 = stubP4({ 50: `work\n${line}`, 40: 'origin' })
+			const r = await resolveOriginalSubmit(p4, 50, logger)
+			assert(r.originalCl === 50 && r.isOriginal, `redirected a cherry-pick (${line})`, [JSON.stringify(r)])
+		}
+	}
+
+	{
+		testName = 'resolveOriginalSubmit: a carried cherry-pick does not divert the walk'
+		// A cherry-picked change that robomerge merged onward carries both tags.
+		const p4 = stubP4({
+			50: 'work\n#p4v-cherrypick 99\n#ROBOMERGE-SOURCE: CL 40 in //D/A/...',
+			40: 'origin'
+		})
+		const r = await resolveOriginalSubmit(p4, 50, logger)
+		assert(r.originalCl === 40 && !r.isOriginal, 'followed the carried cherry-pick', [JSON.stringify(r)])
+	}
+
 	// ---------------- opened(): cross-server (-x) for edge checkouts ----------------
 
 	{
@@ -330,6 +405,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(result.warnings.some(w => w.kind === 'opened-elsewhere'),
 			'expected an opened-elsewhere warning', [JSON.stringify(result.warnings)])
 	}
+
+	if (savedArgs) {
+		RoboArgs.Init(savedArgs)
+	}
+	resetSourceTags()
 
 	if (fails === 0) {
 		logger.info(`Backout unit tests passed (${assertions} assertions)`)

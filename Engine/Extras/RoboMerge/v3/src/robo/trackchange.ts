@@ -6,6 +6,7 @@ import { Graph, Node } from './graph';
 import { NodeBotInterface } from './bot-interfaces';
 import { RoboMerge } from './robo';
 import { backoutDisabledReason } from './backout-policy';
+import { isMergeOf, sourceChainCLs } from './source-tags';
 import { Status } from './status';
 
 const RobomergeMethodStrings = ['initialSubmit','merge_with_conflict','automerge','transfer'] as const;
@@ -267,24 +268,17 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             const clNode = getNode(desc)
             let initialSubmit = false
             if (!opts?.parentCL) {
-                //TODO: abstract this in to a description parser per stream/branch/server
-                const sourceMatch = desc.description.match(/#ROBOMERGE-SOURCE: (?<RMSource>.*)\n|Merge-CL: (?<MergeCL>\d*)\n/)
-                if (sourceMatch?.groups!.RMSource) {
-                    const newSources: TrackedCL[] = Array.from(sourceMatch.groups.RMSource.matchAll(/CL (\d+)/g)).map(m => {return {cl: parseInt(m[1])}}).reverse()
+                // A source tag names the original first and each later hop after it, so
+                // reverse to walk back nearest-first.
+                const taggedSources = sourceChainCLs(desc.description).reverse()
+                if (taggedSources.length > 0) {
+                    const newSources: TrackedCL[] = taggedSources.map(sourceCl => { return {cl: sourceCl} })
                     // TODO: this only solves the first step, if the server transfer is 2nd or further back then this will still fail to properly identify it
                     if (clNode) {
                         newSources[0].serverId = determineSourceServer(clNode)
                     }
                     sourceChain.push(...newSources)
                     opts = { ...opts, parentCL: newSources[0] }
-                }
-                else if (sourceMatch?.groups!.MergeCL) {
-                    const parentCL = {
-                        cl: parseInt(sourceMatch.groups.MergeCL),
-                        serverId: clNode ? determineSourceServer(clNode) : undefined
-                    }
-                    opts = { ...opts, parentCL}
-                    sourceChain.push(parentCL)
                 }
                 else {
                     const isPopulate = desc.description.includes("Populate")
@@ -518,7 +512,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                 externalResults.sort((a, b) => b.idx - a.idx)
                 for (const {idx, ext, changes: extChanges} of externalResults) {
                     for (let change of extChanges) {
-                        if (change.desc.includes(clToConsider.cl.toString())) {
+                        if (isMergeOf(change.desc, clToConsider.cl)) {
                             const newChangeToConsider = {cl: change.change, serverId: ext.serverID}
                             changeToConsider.destCLs.push(newChangeToConsider)
                             await gatherCLInfo(newChangeToConsider, {parentCL: clToConsider})
@@ -602,14 +596,13 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             const targetResults = await Promise.all(targetQueries)
             // Process in descending idx so splice indices stay valid.
             targetResults.sort((a, b) => b.idx - a.idx)
-            const sourceCLStr = clToConsider.cl.toString()
             for (const {idx, cls} of targetResults) {
                 // p4 changes returns one record per (CL, path); dedup by CL number.
                 const seen = new Set<number>()
                 for (const targetCL of cls) {
                     if (seen.has(targetCL.change)) continue
                     seen.add(targetCL.change)
-                    if (targetCL.desc.includes(sourceCLStr)) {
+                    if (isMergeOf(targetCL.desc, clToConsider.cl)) {
                         const newCL = {cl: targetCL.change, serverId: clToConsider.serverId}
                         if (!changeToConsider.destCLs.some(cl => compareTrackedCL(cl, newCL))) {
                             changeToConsider.destCLs.push(newCL)
@@ -654,4 +647,4 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
     }
 
     return {success: true, data}
-}
+}

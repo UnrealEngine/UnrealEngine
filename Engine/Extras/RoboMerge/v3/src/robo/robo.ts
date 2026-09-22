@@ -20,6 +20,7 @@ import { GraphBot } from './graphbot';
 import { IPC, Message } from './ipc';
 import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
+import { DEFAULT_SOURCE_TAGS } from './source-tags';
 import { RoboServer } from './roboserver';
 import { SlackSocket } from './slack-socket';
 import { notificationsInit, postToRobomergeAlerts } from './notifications'
@@ -73,6 +74,16 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		match: /^-bs_root=(.*)$/,
 		env: 'ROBO_BRANCHSPECS_ROOT_PATH',
 		dflt: '//GamePlugins/Main/Programs/RoboMerge/data'
+	},
+
+	// Merge tags robomerge follows but does not write, as JSON (see SourceTagDefinition in
+	// source-tags.ts for the fields). Setting this replaces DEFAULT_SOURCE_TAGS; robomerge's
+	// own #ROBOMERGE-SOURCE is built in and always followed. Pass '[]' to follow only that --
+	// an empty value reads as unset and keeps the defaults.
+	sourceTags: {
+		match: /^-sourceTags=(.*)$/,
+		env: 'ROBO_SOURCE_TAGS',
+		dflt: JSON.stringify(DEFAULT_SOURCE_TAGS)
 	},
 
 	branchSpecsWorkspace: {

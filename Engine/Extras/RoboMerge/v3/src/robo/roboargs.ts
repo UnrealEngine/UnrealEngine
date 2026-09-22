@@ -86,6 +86,12 @@ export class RoboArgs {
 		return this.effective('slowMergeNoRetrySeconds', this._args.slowMergeNoRetrySeconds)
 	}
 
+	// Extra merge tags, as JSON. Tolerates being read before Init: the source-tag table is
+	// built on first use, which for a unit test is before any args exist.
+	static get sourceTags(): string {
+		return this._args ? this._args.sourceTags || '' : ''
+	}
+
 	static get slackAlertChannel() {
 		return this._args.slackAlertChannel
 	}
