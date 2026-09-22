@@ -1028,8 +1028,15 @@ export class BotNotifications implements BotEventHandler {
 			}
 			messageTargets.push("Robomerge")
 
+			let nagText = `${messageTargets.join(' ')} blocked for more than ${timeDesc}`
+			if (evt.retryDisabledReason) {
+				// No retry timer on this blockage, so nothing happens until someone asks
+				nagText += `\nRoboMerge will not retry this merge on its own (${evt.retryDisabledReason}).`
+					+ ` Once the conflict is resolved, hit Retry on the RoboMerge page.`
+			}
+
 			const nagMessage: SlackMessage = {
-				text: `${messageTargets.join(' ')} blocked for more than ${timeDesc}`,
+				text: nagText,
 				style: SlackMessageStyles.DANGER,
 				channel: this.slackChannel,
 				mrkdwn: true

@@ -3255,13 +3255,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						conflict.lastNagTime = new Date(now)
 						naggedSomeone = true
 						const triager = getNagProperty("triager")
+						const blockedEdge = conflict.targetBranchName ? this.getImmediateEdge(conflict.targetBranchName) : null
 						this.eventTriggers.nagBlockage({
 							sourceBranch: this.branch,
 							conflict,
 							triager,
 							triagerEmail: triager && this.findEmail(triager),
 							ownerEmail: this.findEmail(conflict.owner),
-							acknowledgerEmail: conflict.acknowledger ? this.findEmail(conflict.acknowledger) : undefined
+							acknowledgerEmail: conflict.acknowledger ? this.findEmail(conflict.acknowledger) : undefined,
+							retryDisabledReason: blockedEdge?.pauseState.blockagePauseInfo?.retryDisabledReason
 						})
 					}
 				}

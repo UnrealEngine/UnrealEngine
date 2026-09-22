@@ -22,6 +22,7 @@ function makeArgs(): Args {
 		stompVerifyBatchSize: 1000,
 		maxReconsiderFiles: 50000,
 		exclusiveLockOpenedsToRun: 100,
+		slowMergeNoRetrySeconds: 600,
 		stompBackoutRestoreGloballyDisabled: false,
 	}
 }

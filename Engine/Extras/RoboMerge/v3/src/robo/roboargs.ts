@@ -80,6 +80,12 @@ export class RoboArgs {
 		return this.effective('maxReconsiderFiles', this._args.maxReconsiderFiles)
 	}
 
+	// A failed merge that took at least this long blocks with no retry timer, so the
+	// bot never spends that time again without a human asking for it. 0 disables.
+	static get slowMergeNoRetrySeconds() {
+		return this.effective('slowMergeNoRetrySeconds', this._args.slowMergeNoRetrySeconds)
+	}
+
 	static get slackAlertChannel() {
 		return this._args.slackAlertChannel
 	}

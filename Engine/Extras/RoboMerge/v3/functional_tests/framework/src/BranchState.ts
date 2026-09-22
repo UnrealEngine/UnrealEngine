@@ -48,6 +48,18 @@ export class EdgeState {
 		return msg ? String(msg) : null
 	}
 
+	// Set only when the blockage deliberately has no retry timer (e.g. the merge was slow
+	// enough that retrying it would hold up the bot); describes why.
+	getRetryDisabledReason(): string | null {
+		const blockage = this.rawEdgeData.blockage
+		return (blockage && blockage.retryDisabledReason) || null
+	}
+
+	// True when the blockage carries an automatic retry time
+	willRetry(): boolean {
+		return !!(this.rawEdgeData.blockage && this.rawEdgeData.blockage.endsAt)
+	}
+
 	getLastCL() {
 		return this.rawEdgeData.last_cl
 	}

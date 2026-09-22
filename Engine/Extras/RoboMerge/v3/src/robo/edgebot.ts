@@ -298,6 +298,48 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return results
 	}
 
+	private describeDuration(seconds: number) {
+		return seconds < 60 ? `${Math.round(seconds)}s` : `${Math.round(seconds / 60)}m`
+	}
+
+	private slowMergeNoRetryThreshold(): number {
+		const levels = [
+			this.options.slowMergeNoRetrySeconds,
+			this.sourceBranch.config.slowMergeNoRetrySeconds,
+			this.sourceBranch.parent.config.slowMergeNoRetrySeconds
+		]
+		for (const value of levels) {
+			if (value !== undefined && value !== null) {
+				return Number(value)
+			}
+		}
+		return Number(RoboArgs.slowMergeNoRetrySeconds)
+	}
+
+	private blockAfterFailedMerge(failure: Failure, pending: PendingChange, pauseDurationSeconds: number) {
+		const threshold = this.slowMergeNoRetryThreshold()
+		const elapsedSeconds = this.currentIntegrationStartTimestamp > 0
+			? (Date.now() - this.currentIntegrationStartTimestamp) / 1000
+			: 0
+
+		if (!Number.isFinite(threshold) || threshold <= 0 || elapsedSeconds < threshold) {
+			this.block(this.createEdgeBlockageInfo(failure, pending), pauseDurationSeconds)
+			return
+		}
+
+		const note = `RoboMerge will not retry this merge on its own. Once the conflict is resolved, hit Retry on the RoboMerge page.`
+		failure.description = `${note}\n\n${failure.description}`
+		if (failure.details) {
+			failure.details = `${note}\n\n${failure.details}`
+		}
+
+		const reason = `merge took ${this.describeDuration(elapsedSeconds)} before failing`
+		const blockageInfo = this.createEdgeBlockageInfo(failure, pending)
+		blockageInfo.retryDisabledReason = reason
+		this.edgeBotLogger.info(`Blocking ${this.fullName} with no retry: ${reason} (threshold ${threshold}s)`)
+		this.block(blockageInfo)
+	}
+
 	/** Handle any failures after a successful integration, e.g. conflicts or submit errors */
 	private async handlePostIntegrationFailure(failure: Failure, pending: PendingChange) {
 		const logMessage = `Post-integration failure while integrating CL ${pending.change.cl} to ${this.branch.name}`
@@ -325,7 +367,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		// pause this bot for a while or until manually unpaused
-		this.block(this.createEdgeBlockageInfo(failure, pending), pauseDurationSeconds)
+		this.blockAfterFailedMerge(failure, pending, pauseDurationSeconds)
 	}
 
 	performMerge(info: ChangeInfo, target: MergeAction, additionalDescription: string): Promise<EdgeIntegrationDetails> {
@@ -819,8 +861,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			
 			if (!pending.change.userRequest) {
 				// Pause Edge
-				const pauseInfo = this.createEdgeBlockageInfo(failure, pending)
-				this.block(pauseInfo, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+				this.blockAfterFailedMerge(failure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
 			}
 
 			// Send to source node to facilitate notification handling
@@ -913,7 +954,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					const filterFailure: Failure = { kind: 'Blocked',
 						description: submitFilter.message || 'Change does not include all source files' }
 					if (!info.userRequest) {
-						this.block(this.createEdgeBlockageInfo(filterFailure, pending), FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+						this.blockAfterFailedMerge(filterFailure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
 					}
 					await this.sourceNode.handleMergeFailure(filterFailure, pending)
 					return new EdgeIntegrationDetails('error', `${filterFailure.kind}: ${filterFailure.description}`)
@@ -928,7 +969,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					pending.newCl = -1
 					const assetFailure: Failure = {kind: 'Disallowed files', description: 'Changelist contains assets which are not allowed on this route'}
 					if (!info.userRequest) {
-						this.block(this.createEdgeBlockageInfo(assetFailure, pending), FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+						this.blockAfterFailedMerge(assetFailure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
 					}
 					await this.sourceNode.handleMergeFailure(assetFailure, pending)
 					return new EdgeIntegrationDetails('error', `${assetFailure.kind}: ${assetFailure.description}`)
@@ -966,8 +1007,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			if (!pending.change.userRequest) {
 				// Pause Edge
-				const pauseInfo = this.createEdgeBlockageInfo(failure, pending)
-				this.block(pauseInfo, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+				this.blockAfterFailedMerge(failure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
 			}
 
 			// Send to source node to facilitate notification handling
@@ -1318,7 +1358,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			else {
 				// Pre-reverted path still needs to pause the edge so the
 				// failure isn't silently swallowed.
-				this.block(this.createEdgeBlockageInfo(failure, pending), FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+				this.blockAfterFailedMerge(failure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
 			}
 			await this.sourceNode.handleMergeFailure(failure, pending, true)
 		}
