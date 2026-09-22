@@ -27,6 +27,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectBaseUtility.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Cooker/CookDependencyContext.h"
@@ -475,7 +476,20 @@ void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject
 
 	InOutDataProviders.SetNumZeroed(DataInterfaces.Num());
 
-	if (ensure(Bindings.IsValidIndex(InBindingIndex)) && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex])))
+	const bool bValidIndex = ensure(Bindings.IsValidIndex(InBindingIndex));
+	const bool bValidBinding = bValidIndex && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex]));
+
+	if (bValidIndex && !bValidBinding)
+	{
+		// Reported apart from the index ensure because the two used to share one condition,
+		// which left a class mismatch returning zero-filled providers with no log and no assert.
+		ensureMsgf(false,
+			TEXT("ComputeGraph '%s' binding %d expects '%s' but was given '%s'. no data providers will be created."),
+			*GetName(), InBindingIndex,
+			*GetNameSafe(Bindings[InBindingIndex].Get()), *GetNameSafe(InBindingObject->GetClass()));
+	}
+
+	if (bValidBinding)
 	{
 		for (int32 DataInterfaceIndex = 0; DataInterfaceIndex < DataInterfaces.Num(); ++DataInterfaceIndex)
 		{
@@ -522,7 +536,20 @@ void UComputeGraph::InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UOb
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UComputeGraph::InitializeDataProviders);
 
-	if (ensure(Bindings.IsValidIndex(InBindingIndex)) && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex])))
+	const bool bValidIndex = ensure(Bindings.IsValidIndex(InBindingIndex));
+	const bool bValidBinding = bValidIndex && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex]));
+
+	if (bValidIndex && !bValidBinding)
+	{
+		// Reported apart from the index ensure because the two used to share one condition,
+		// which left a class mismatch skipping initialization with no log and no assert.
+		ensureMsgf(false,
+			TEXT("ComputeGraph '%s' binding %d expects '%s' but was given '%s'; no data providers will be initialized."),
+			*GetName(), InBindingIndex,
+			*GetNameSafe(Bindings[InBindingIndex].Get()), *GetNameSafe(InBindingObject->GetClass()));
+	}
+
+	if (bValidBinding)
 	{
 		for (int32 DataInterfaceIndex = 0; DataInterfaceIndex < DataInterfaces.Num(); ++DataInterfaceIndex)
 		{
