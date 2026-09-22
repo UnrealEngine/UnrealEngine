@@ -23,20 +23,57 @@ TEST_CASE("Mover::Workflow::CreateAndDestroyTestObject", "[Mover][Workflow]")
 	// ── Transform round-trip ──
 	const FVector TestLocation(100.0f, 200.0f, 300.0f);
 	TestObj->SetLocation(TestLocation);
-	CHECK(MoverObj->GetMoverLocation() == TestLocation);
+	CHECK(MoverObj->GetLocation() == TestLocation);
 
 	const FRotator TestRotation(10.0f, 20.0f, 30.0f);
 	TestObj->SetRotation(TestRotation);
-	CHECK(MoverObj->GetMoverRotation() == TestRotation);
-	CHECK(MoverObj->GetMoverQuat() == TestRotation.Quaternion());
+	CHECK(MoverObj->GetRotation() == TestRotation);
+	CHECK(MoverObj->GetQuat() == TestRotation.Quaternion());
 
 	const FVector TestVelocity(500.0f, 0.0f, 100.0f);
 	TestObj->SetVelocity(TestVelocity);
-	CHECK(MoverObj->GetMoverVelocity() == TestVelocity);
+	CHECK(MoverObj->GetVelocity() == TestVelocity);
+
+	const FVector TestAngularVelocityDegrees(0.0f, 90.0f, 0.0f);
+	TestObj->SetAngularVelocity(TestAngularVelocityDegrees);
+	CHECK(MoverObj->GetAngularVelocity() == TestAngularVelocityDegrees);
 
 	// Mark for destruction
 	TestObj->MarkAsGarbage();
 	SUCCEED("MoverTestObject created, interface verified, and destroyed successfully");
+}
+
+TEST_CASE("Mover::Workflow::DispatchesMovementModeChangedEvent", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	// The first tick activates the configured starting mode.
+	Liaison->Tick(0.1f);
+	TestObj->ReceivedPreviousModeNames.Empty();
+	TestObj->ReceivedNewModeNames.Empty();
+
+	// Advancing without a queued mode change must not emit a spurious event.
+	Liaison->Tick(0.1f);
+	CHECK(TestObj->ReceivedPreviousModeNames.IsEmpty());
+	CHECK(TestObj->ReceivedNewModeNames.IsEmpty());
+
+	FModeChangeParams ModeChange;
+	ModeChange.DesiredModeName = TurnClockwiseModeName;
+	TestObj->QueueModeChange(ModeChange);
+	Liaison->Tick(0.1f);
+
+	REQUIRE(TestObj->ReceivedPreviousModeNames.Num() == 1);
+	REQUIRE(TestObj->ReceivedNewModeNames.Num() == 1);
+	CHECK(TestObj->ReceivedPreviousModeNames[0] == MoveForwardModeName);
+	CHECK(TestObj->ReceivedNewModeNames[0] == TurnClockwiseModeName);
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
 }
 
 TEST_CASE("Mover::Workflow::MoveForwardTick", "[Mover][Workflow]")
@@ -151,7 +188,7 @@ TEST_CASE("Mover::Workflow::MoveForwardThenTurn", "[Mover][Workflow]")
 	// ── Phase 2: Queue transition to TurnClockwise ──
 	FModeChangeParams ModeChange;
 	ModeChange.DesiredModeName = TurnClockwiseModeName;
-	TestObj->QueueNextMode(ModeChange);
+	TestObj->QueueModeChange(ModeChange);
 
 	TestObj->WantsToMovePct = 0.0f;
 	TestObj->WantsToTurnPct = 0.0f;
@@ -229,8 +266,8 @@ TEST_CASE("Mover::Workflow::MovementModifierPreMovementParams", "[Mover][Workflo
 	TSharedPtr<FTestLegacyModifier> LegacyModifier = MakeShared<FTestLegacyModifier>();
 	TSharedPtr<FTestModifierCallLog> ContextCallLog = ContextAwareModifier->CallLog;
 	TSharedPtr<FTestModifierCallLog> LegacyCallLog = LegacyModifier->CallLog;
-	TestObj->QueueMovementModifier(FQueueModifierParams(ContextAwareModifier));
-	TestObj->QueueMovementModifier(FQueueModifierParams(LegacyModifier));
+	TestObj->QueueModifier(FQueueModifierParams(ContextAwareModifier));
+	TestObj->QueueModifier(FQueueModifierParams(LegacyModifier));
 
 	constexpr float DeltaTime = 0.1f;
 	constexpr float StepMilliseconds = DeltaTime * 1000.0f;
@@ -277,14 +314,14 @@ TEST_CASE("Mover::Workflow::MovementModifierCancellation", "[Mover][Workflow]")
 
 	TSharedPtr<FTestContextAwareModifier> QueuedModifier = MakeShared<FTestContextAwareModifier>();
 	TSharedPtr<FTestModifierCallLog> QueuedCallLog = QueuedModifier->CallLog;
-	const FMovementModifierHandle QueuedHandle = TestObj->QueueMovementModifier(FQueueModifierParams(QueuedModifier));
+	const FMovementModifierHandle QueuedHandle = TestObj->QueueModifier(FQueueModifierParams(QueuedModifier));
 	REQUIRE(QueuedHandle.IsValid());
 
 	// Cancellation before the next tick removes the modifier from the queue, so it must never enter its
 	// lifecycle at all: FlushModifierArrays activates queued modifiers directly, so assert that no activation
 	// or deactivation occurred rather than relying on the movement callbacks alone.
-	TestObj->CancelModifierFromHandle(QueuedHandle);
-	TestObj->CancelModifierFromHandle(FMovementModifierHandle());
+	TestObj->CancelModifier(QueuedHandle);
+	TestObj->CancelModifier(FMovementModifierHandle());
 	Liaison->Tick(0.1f);
 	CHECK(QueuedCallLog->ActivationCallCount == 0);
 	CHECK(QueuedCallLog->DeactivationCallCount == 0);
@@ -293,7 +330,7 @@ TEST_CASE("Mover::Workflow::MovementModifierCancellation", "[Mover][Workflow]")
 
 	TSharedPtr<FTestLegacyModifier> ActiveModifier = MakeShared<FTestLegacyModifier>();
 	TSharedPtr<FTestModifierCallLog> ActiveCallLog = ActiveModifier->CallLog;
-	const FMovementModifierHandle ActiveHandle = TestObj->QueueMovementModifier(FQueueModifierParams(ActiveModifier));
+	const FMovementModifierHandle ActiveHandle = TestObj->QueueModifier(FQueueModifierParams(ActiveModifier));
 	REQUIRE(ActiveHandle.IsValid());
 
 	Liaison->Tick(0.1f);
@@ -302,7 +339,7 @@ TEST_CASE("Mover::Workflow::MovementModifierCancellation", "[Mover][Workflow]")
 
 	// Cancellation of an active modifier stops future movement callbacks during the tick. The modifier remains in the
 	// active list until it can be removed during a subsequent tick.
-	TestObj->CancelModifierFromHandle(ActiveHandle);
+	TestObj->CancelModifier(ActiveHandle);
 	Liaison->Tick(0.1f);
 	Liaison->Tick(0.1f);
 	CHECK(ActiveCallLog->PreMovementCallCount == 1);
@@ -310,7 +347,7 @@ TEST_CASE("Mover::Workflow::MovementModifierCancellation", "[Mover][Workflow]")
 
 	TSharedPtr<FTestContextAwareModifier> SubsequentModifier = MakeShared<FTestContextAwareModifier>();
 	TSharedPtr<FTestModifierCallLog> SubsequentCallLog = SubsequentModifier->CallLog;
-	TestObj->QueueMovementModifier(FQueueModifierParams(SubsequentModifier));
+	TestObj->QueueModifier(FQueueModifierParams(SubsequentModifier));
 	Liaison->Tick(0.1f);
 	CHECK(SubsequentCallLog->ActivationCallCount == 1);
 	CHECK(SubsequentCallLog->PreMovementCallCount == 1);
@@ -354,7 +391,7 @@ TEST_CASE("Mover::Workflow::TurnClockwiseWhilePitched", "[Mover][Workflow]")
 	// input is still zero, so no rotation should accumulate yet.
 	FModeChangeParams ModeChange;
 	ModeChange.DesiredModeName = TurnClockwiseModeName;
-	TestObj->QueueNextMode(ModeChange);
+	TestObj->QueueModeChange(ModeChange);
 
 	Liaison->Tick(DeltaTime);
 	REQUIRE(TestObj->LastSyncState.MovementMode == TurnClockwiseModeName);

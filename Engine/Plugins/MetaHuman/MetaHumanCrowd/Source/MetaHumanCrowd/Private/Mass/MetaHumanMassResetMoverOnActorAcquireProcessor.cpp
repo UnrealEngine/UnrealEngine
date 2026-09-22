@@ -88,7 +88,7 @@ void UMetaHumanMassResetMoverOnActorAcquireProcessor::Execute(FMassEntityManager
 			ResetEffect->VelocityToApply = EntityVelocity;
 			ResetEffect->bAdditiveVelocity = false;
 			ResetEffect->ForceMovementMode = MoverComp->GetSyncState().MovementMode;
-			MoverComp->QueueInstantMovementEffect(ResetEffect);
+			MoverComp->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(ResetEffect));
 		}
 	});
 }

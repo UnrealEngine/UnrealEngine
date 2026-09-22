@@ -14,6 +14,7 @@
 #include "MovementModifier.h"
 #include "Backends/MoverBackendLiaison.h"
 #include "GameFramework/MovementInterface.h"
+#include "MoverObjectInterface.h"
 #include "DefaultMovementSet/MoverMontageSimulationTypes.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Templates/SharedPointer.h"
@@ -86,7 +87,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnBasedMovementApplied, cons
  * 
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, meta = (BlueprintSpawnableComponent))
-class UMoverComponent : public UActorComponent, public IMovementInterface
+class UMoverComponent : public UActorComponent, public IMovementInterface, public IMoverObjectInterface
 {
 	GENERATED_BODY()
 
@@ -302,8 +303,10 @@ public:
 	MOVER_API void K2_QueueLayeredMove(UPARAM(DisplayName="Layered Move") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueLayeredMove);
 
-	// Queue a layered move to start during the next simulation frame
+	UE_DEPRECATED(6.0, "Use the overload taking FQueueLayeredMoveParams instead.")
 	MOVER_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
+	// Queue a layered move to start during the next simulation frame
+	MOVER_API virtual void QueueLayeredMove(const FQueueLayeredMoveParams& Params) override;
 
 	/**
   	 * Advance Usage. This will only become relevant to Mover in general when Layered Moves are automatically networked (pending, only Chaos Mover networks them by default)
@@ -340,14 +343,19 @@ public:
 	MOVER_API FMovementModifierHandle K2_QueueMovementModifier(UPARAM(DisplayName="Movement Modifier") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueMovementModifier);
 
-	// Queue a Movement Modifier to start during the next simulation frame.
+	UE_DEPRECATED(6.0, "Use QueueModifier(const FQueueModifierParams&) instead.")
 	MOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
+	// Queue a Movement Modifier to start during the next simulation frame.
+	MOVER_API virtual FMovementModifierHandle QueueModifier(const FQueueModifierParams& Params) override;
 
-	/**
-	 * Cancel any active or queued Modifiers with the handle passed in.
-	 */
-	UFUNCTION(BlueprintCallable, Category = Mover)
+	UFUNCTION(BlueprintCallable, Category = Mover, meta = (DeprecatedFunction, DeprecationMessage = "Use CancelModifier instead."))
+	UE_DEPRECATED(6.0, "Use CancelModifier instead.")
 	MOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
+
+	// Cancel any active or queued Modifiers with the handle passed in
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Cancel Modifier")
+	MOVER_API void K2_CancelModifier(FMovementModifierHandle ModifierHandle);
+	MOVER_API virtual void CancelModifier(FMovementModifierHandle ModifierHandle) override;
 
 	/**
 	 * Cancel any active or queued movement features (layered moves, modifiers, etc.) that have a matching gameplay tag. Does not affect the active movement mode.
@@ -379,11 +387,13 @@ public:
 	MOVER_API void K2_ScheduleInstantMovementEffect(UPARAM(DisplayName="Instant Movement Effect") const int32& EffectAsRawData);
 	DECLARE_FUNCTION(execK2_ScheduleInstantMovementEffect);
 
+	UE_DEPRECATED(6.0, "Use the overload taking FQueueInstantMovementEffectParams instead.")
+	MOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
 	/**
 	 *  Queue a Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
 	 *  @param InstantMovementEffect			The effect to queue, which must be a FInstantMovementEffect sub - type.
 	 */ 
-	MOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect);
+	MOVER_API virtual void QueueInstantMovementEffect(const FQueueInstantMovementEffectParams& Params) override;
 	/** 
 	 * Advance Usage. This will only become relevant to Mover in general when Instant Movement Effects are automatically networked (pending, only Chaos Mover networks them by default)
 	 * Queue a scheduled Instant Movement Effect to take place after delay (tunable in the NetworkPhysicsSettingsComponent)
@@ -404,6 +414,11 @@ public:
 	// Queue a movement mode change to occur during the next simulation frame. If bShouldReenter is true, then a mode change will occur even if already in that mode.
 	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName="Queue Next Movement Mode")
 	MOVER_API void QueueNextMode(FName DesiredModeName, bool bShouldReenter=false);
+
+	// Queue a movement mode change to occur during the next simulation frame. If bShouldReenter is true, then a mode change will occur even if already in that mode.	
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Queue Mode Change")
+	MOVER_API void K2_QueueModeChange(const FModeChangeParams& Params);
+	MOVER_API virtual void QueueModeChange(const FModeChangeParams& Params) override;
 
 	// Add a movement mode to available movement modes. Returns true if the movement mode was added successfully. Returns the mode that was made.
 	UFUNCTION(BlueprintCallable, Category = Mover, meta=(DeterminesOutputType="MovementMode"))
@@ -516,6 +531,14 @@ public:	// Queries
 	// Get the current velocity (units per second, worldspace)
 	UFUNCTION(BlueprintPure, Category = Mover)
 	MOVER_API virtual FVector GetVelocity() const override;
+
+	MOVER_API virtual FVector  GetLocation() const override;
+	MOVER_API virtual FQuat    GetQuat() const override;
+	MOVER_API virtual FRotator GetRotation() const override;
+
+	/** Returns world-space angular velocity as a rotation vector in degrees per second. */
+	UFUNCTION(BlueprintPure, Category = Mover, DisplayName = "Get Angular Velocity in Degrees")
+	MOVER_API virtual FVector GetAngularVelocity() const override;
 
 	// Get the intended movement direction in worldspace with magnitude (range 0-1)
 	UFUNCTION(BlueprintPure, Category = Mover)
@@ -774,7 +797,7 @@ public:
 	// Author input and state based on the current location of the actor. Typically used at initialization time.
 	MOVER_API virtual void GetDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const;
 
-	MOVER_API void SetSimulation(UMoverSimulation& Simulation);		// Temporary support function. Will be removed once simulations are used consistently.
+	MOVER_API virtual void SetSimulation(UMoverSimulation& Simulation) override;		// Temporary support function. Will be removed once simulations are used consistently.
 
 	/** Handle a blocking impact.*/
 	UFUNCTION(BlueprintCallable, Category = Mover)
@@ -955,7 +978,10 @@ public:
 	MOVER_API void SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData);
 
 	// Dispatch a simulation event. It will be processed immediately.
-	MOVER_API void DispatchSimulationEvent(const FMoverSimulationEventData& EventData);
+	MOVER_API virtual void DispatchSimulationEvent(const FMoverSimulationEventData& EventData) override;
+
+	// State is ingested through FinalizeFrame / SetSimulationOutput, not this interface callback.
+	virtual void OnStateUpdated(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override { }
 
 protected:
 	MOVER_API virtual void DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData);

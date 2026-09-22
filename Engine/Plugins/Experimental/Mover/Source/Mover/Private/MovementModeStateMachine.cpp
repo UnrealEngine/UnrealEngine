@@ -7,6 +7,7 @@
 #include "MoverLog.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverComponent.h"
+#include "MoverObjectInterface.h"
 #include "MoverSimulation.h"
 #include "MoverSimulationTypes.h"
 #include "MoveLibrary/MovementMixer.h"
@@ -1144,21 +1145,20 @@ bool UMovementModeStateMachine::UpdateWorkingStateFromSyncState(FMoverSyncState&
 void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents)
 {
 	FMoverSimContext SimContext = GetSimContext();
-	UMoverComponent* MoverComp = Cast<UMoverComponent>(SimContext.SimulationOwner);
-	
 	for (TSharedPtr<FMoverSimulationEventData> Event : InEvents)
 	{
 		if (const FMoverSimulationEventData* EventData = Event.Get())
 		{
 			ProcessSimulationEvent(*EventData);
 
-			if (MoverComp)
+			if (IMoverObjectInterface* MoverObject = Cast<IMoverObjectInterface>(SimContext.SimulationOwner))
 			{
 #if !UE_BUILD_SHIPPING
-				ensureMsgf(IsInGameThread(), TEXT("Dispatching an event to the mover component from outside the game thread, this is not thread safe"));
+				ensureMsgf(IsInGameThread(), TEXT("Dispatching an event to the mover object from outside the game thread, this is not thread safe"));
 #endif
-				MoverComp->DispatchSimulationEvent(*EventData);
+				MoverObject->DispatchSimulationEvent(*EventData);
 			}
+
 		}
 	}
 }

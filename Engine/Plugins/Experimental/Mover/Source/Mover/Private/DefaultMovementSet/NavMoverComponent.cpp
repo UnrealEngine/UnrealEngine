@@ -88,7 +88,7 @@ void UNavMoverComponent::StopMovementImmediately()
 	if (MoverComponent.IsValid())
 	{
 		TSharedPtr<FApplyVelocityEffect> VelocityEffect = MakeShared<FApplyVelocityEffect>();
-		MoverComponent->QueueInstantMovementEffect(VelocityEffect);
+		MoverComponent->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(VelocityEffect));
 	}
 	
 	CachedNavMoveInputIntent = FVector::ZeroVector;

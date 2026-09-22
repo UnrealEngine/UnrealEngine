@@ -129,7 +129,7 @@ bool UCharacterMoverComponent::Jump()
 		TSharedPtr<FJumpImpulseEffect> JumpMove = MakeShared<FJumpImpulseEffect>();
 		JumpMove->UpwardsSpeed = CommonSettings->JumpUpwardsSpeed;
 		
-		QueueInstantMovementEffect(JumpMove);
+		QueueInstantMovementEffect(FQueueInstantMovementEffectParams(JumpMove));
 
 		return true;
 	}
@@ -186,7 +186,7 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 		{	
 			if (StanceModifier && StanceModifier->CanExpand(this))
 			{
-				CancelModifierFromHandle(StanceModifier->GetHandle());
+				CancelModifier(StanceModifier->GetHandle());
 				StanceModifierHandle.Invalidate();
 
 				StanceModifier = nullptr;
@@ -195,7 +195,7 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 		else if (!bIsCrouching && bWantsToCrouch && CanCrouch())
 		{
 			TSharedPtr<FStanceModifier> NewStanceModifier = MakeShared<FStanceModifier>();
-			StanceModifierHandle = QueueMovementModifier(NewStanceModifier);
+			StanceModifierHandle = QueueModifier(FQueueModifierParams(NewStanceModifier));
 
 			StanceModifier = NewStanceModifier.Get();
 		}

@@ -15,6 +15,7 @@ struct FModeChangeParams;
 struct FQueueModifierParams;
 struct FQueueInstantMovementEffectParams;
 struct FQueueLayeredMoveParams;
+struct FMoverSimulationEventData;
 
 class UMoverSimulation;
 
@@ -22,10 +23,6 @@ class UMoverSimulation;
  * MoverObjectInterface: abstraction over the object that Mover operates on.
  * Both Actor-based (UMoverComponent) and Entity-based (verse::component) Mover
  * objects implement this interface, allowing core systems to work with either model.
- *
- * NOTE: This interface deliberately avoids methods that would collide with
- * UActorComponent's existing API (e.g. GetNetMode, GetOwnerRole). Networking
- * role access is handled model-side, not through this abstraction.
  */
 UINTERFACE(MinimalAPI)
 class UMoverObjectInterface : public UInterface
@@ -38,27 +35,35 @@ class IMoverObjectInterface
 	GENERATED_BODY()
 
 public:
-	// ── Transform ───────────────────────────────────────────
-	virtual FVector GetMoverLocation() const { return FVector::ZeroVector; }
-	virtual FRotator GetMoverRotation() const { return FRotator::ZeroRotator; }
-	virtual FQuat GetMoverQuat() const { return GetMoverRotation().Quaternion(); }
-	virtual FVector GetMoverVelocity() const { return FVector::ZeroVector; }
-	virtual FVector GetMoverAngularVelocity() const { return FVector::ZeroVector; }
+	// ── Spatial state queries ───────────────────────────────────
 
-	// ── Simulation ──────────────────────────────────────────
-	virtual void SetMoverSimulation(UMoverSimulation& InSimulation) { }
+	virtual FVector  GetLocation() const { return FVector::ZeroVector; }
+	virtual FQuat    GetQuat() const { return FQuat::Identity; }
+	virtual FRotator GetRotation() const { return GetQuat().Rotator(); }
+	virtual FVector  GetVelocity() const { return FVector::ZeroVector; }
+	/** World-space angular velocity in degrees per second as a rotation vector: the direction is the rotation axis and the magnitude is the rate. */
+	virtual FVector  GetAngularVelocity() const { return FVector::ZeroVector; }
+
+
+	// ── Lifecycle ──────────────────────────────────────────
+	virtual void SetSimulation(UMoverSimulation& InSimulation) { }
 
 	/** Called by the simulation/system when a new sync state and aux state are produced. */
 	virtual void OnStateUpdated(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) { }
 
+	/** Called by the simulation/system when a simulation event is ready for object-side dispatch. */
+	virtual void DispatchSimulationEvent(const FMoverSimulationEventData& EventData) { }
+
+	// ── Movement Changes ──────────────────────────────────────
+
 	/** Queue a movement mode change. The mode will switch at the next simulation tick boundary. */
-	virtual void QueueNextMode(const FModeChangeParams& ModeChangeParams) { }
+	virtual void QueueModeChange(const FModeChangeParams& ModeChangeParams) { }
 
 	/** Queue a movement modifier to activate on the next simulation tick. Returns a handle that can be used to reference it. */
-	virtual FMovementModifierHandle QueueMovementModifier(const FQueueModifierParams& QueueModifierParams) { return FMovementModifierHandle(MODIFIER_INVALID_HANDLE); }
+	virtual FMovementModifierHandle QueueModifier(const FQueueModifierParams& QueueModifierParams) { return FMovementModifierHandle(MODIFIER_INVALID_HANDLE); }
 
 	/** Cancel an active or queued movement modifier. If active, it will deactivate at the next opportunity. */
-	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) { }
+	virtual void CancelModifier(FMovementModifierHandle ModifierHandle) { }
 
 	/** Queue an instant movement effect for the next simulation tick. */
 	virtual void QueueInstantMovementEffect(const FQueueInstantMovementEffectParams& Params) {}

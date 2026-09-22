@@ -35,9 +35,9 @@ void UMoverTestBackendLiaison::Initialize(IMoverObjectInterface* InMoverObject)
 	UMoverTestObjectSimulation::FInitParams Params;
 	Params.World = TestObj->GetWorld();
 	Params.SimulationOwner = TestObj;
-	Params.InitialLocation = TestObj->GetMoverLocation();
-	Params.InitialRotation = TestObj->GetMoverRotation();
-	Params.InitialVelocity = TestObj->GetMoverVelocity();
+	Params.InitialLocation = TestObj->GetLocation();
+	Params.InitialRotation = TestObj->GetRotation();
+	Params.InitialVelocity = TestObj->GetVelocity();
 	Params.ModesToRegister = TestObj->MovementModes;
 	Params.StartingMovementMode = MoveForwardModeName;
 	Simulation->Init(Params);
@@ -47,7 +47,7 @@ void UMoverTestBackendLiaison::Initialize(IMoverObjectInterface* InMoverObject)
 	Simulation->InitializeSimulationState(CurrentSyncState, CurrentAuxState);
 
 	// Give the mover object a reference to the simulation
-	MoverObjectInterface->SetMoverSimulation(*Simulation);
+	MoverObjectInterface->SetSimulation(*Simulation);
 }
 
 
@@ -70,9 +70,9 @@ void UMoverTestBackendLiaison::Tick(float InDeltaTime)
 
 	FMoverDefaultSyncState& DefaultSync = SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	DefaultSync.SetTransforms_WorldSpace(
-		MoverObjectInterface->GetMoverLocation(),
-		MoverObjectInterface->GetMoverRotation(),
-		MoverObjectInterface->GetMoverVelocity(),
+		MoverObjectInterface->GetLocation(),
+		MoverObjectInterface->GetRotation(),
+		MoverObjectInterface->GetVelocity(),
 		FVector::ZeroVector);
 
 	// Build tick start data.
@@ -93,6 +93,14 @@ void UMoverTestBackendLiaison::Tick(float InDeltaTime)
 
 	// Run the simulation tick.
 	Simulation->DoSimulationTick(CurrentTimeStep, StartData, EndData);
+
+	for (const TSharedPtr<FMoverSimulationEventData>& Event : Simulation->ConsumeEvents())
+	{
+		if (const FMoverSimulationEventData* EventData = Event.Get())
+		{
+			MoverObjectInterface->DispatchSimulationEvent(*EventData);
+		}
+	}
 
 	CurrentSyncState = EndData.SyncState;
 	CurrentAuxState = EndData.AuxState;

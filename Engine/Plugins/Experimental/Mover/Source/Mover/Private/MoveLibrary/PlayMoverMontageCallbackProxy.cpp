@@ -88,7 +88,7 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 					ConsumerMove->MontageState.CurrentPosition = StartingMontagePosition;
 					ConsumerMove->MixMode = MixMode;
 
-					InMoverComponent->QueueLayeredMove(ConsumerMove);
+					InMoverComponent->QueueLayeredMove(FQueueLayeredMoveParams(ConsumerMove));
 
 				}
 				else
@@ -131,7 +131,7 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 					AnimRootMotionMove->DurationMs = (RemainingUnscaledMontageSeconds / FMath::Abs(PlayRate)) * (1.0 / MontageToPlay->RateScale) * 1000.f;
 					AnimRootMotionMove->MixMode = MixMode;
 
-					InMoverComponent->QueueLayeredMove(AnimRootMotionMove);
+					InMoverComponent->QueueLayeredMove(FQueueLayeredMoveParams(AnimRootMotionMove));
 				}
 			}
 		}

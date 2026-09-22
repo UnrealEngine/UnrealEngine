@@ -24,13 +24,13 @@ public:
 	virtual void BeginDestroy() override;
 
 	// ── begin IMoverObjectInterface ───────────────────────────────
-	virtual FVector GetMoverLocation() const override { return Location; }
-	virtual FRotator GetMoverRotation() const override { return Rotation; }
-	virtual FQuat GetMoverQuat() const override { return Rotation.Quaternion(); }
-	virtual FVector GetMoverVelocity() const override { return Velocity; }
-	virtual FVector GetMoverAngularVelocity() const override { return AngularVelocity; }
+	virtual FVector GetLocation() const override { return Location; }
+	virtual FRotator GetRotation() const override { return Rotation; }
+	virtual FQuat GetQuat() const override { return Rotation.Quaternion(); }
+	virtual FVector GetVelocity() const override { return Velocity; }
+	virtual FVector GetAngularVelocity() const override { return AngularVelocity; }
 
-	virtual void SetMoverSimulation(UMoverSimulation& InSimulation) override { MoverSimulationPtr = &InSimulation; }
+	virtual void SetSimulation(UMoverSimulation& InSimulation) override { MoverSimulationPtr = &InSimulation; }
 
 	virtual void OnStateUpdated(const FMoverSyncState& InSyncState, const FMoverAuxStateContext& InAuxState) override
 	{
@@ -38,7 +38,16 @@ public:
 		LastAuxState = InAuxState;
 	}
 
-	virtual void QueueNextMode(const FModeChangeParams& InModeChangeParams) override
+	virtual void DispatchSimulationEvent(const FMoverSimulationEventData& EventData) override
+	{
+		if (const FMovementModeChangedEventData* ModeChangedEvent = EventData.CastTo<FMovementModeChangedEventData>())
+		{
+			ReceivedPreviousModeNames.Add(ModeChangedEvent->PreviousModeName);
+			ReceivedNewModeNames.Add(ModeChangedEvent->NewModeName);
+		}
+	}
+
+	virtual void QueueModeChange(const FModeChangeParams& InModeChangeParams) override
 	{
 		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
 		{
@@ -46,7 +55,7 @@ public:
 		}
 	}
 
-	virtual FMovementModifierHandle QueueMovementModifier(const FQueueModifierParams& QueueModifierParams) override
+	virtual FMovementModifierHandle QueueModifier(const FQueueModifierParams& QueueModifierParams) override
 	{
 		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
 		{
@@ -56,7 +65,7 @@ public:
 		return FMovementModifierHandle(MODIFIER_INVALID_HANDLE);
 	}
 
-	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) override
+	virtual void CancelModifier(FMovementModifierHandle ModifierHandle) override
 	{
 		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
 		{
@@ -102,6 +111,7 @@ public:
 	void SetLocation(const FVector& InLocation) { Location = InLocation; }
 	void SetRotation(const FRotator& InRotation) { Rotation = InRotation; }
 	void SetVelocity(const FVector& InVelocity) { Velocity = InVelocity; }
+	void SetAngularVelocity(const FVector& InAngularVelocityDegrees) { AngularVelocity = InAngularVelocityDegrees; }
 
 	/** Registered movement modes for this test object */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = "Mover|Test", meta = (FullyExpand = true))
@@ -115,8 +125,12 @@ public:
 	UPROPERTY(Transient)
 	FMoverAuxStateContext LastAuxState;
 
+	/** Movement-mode change events dispatched by the simulation. */
+	TArray<FName> ReceivedPreviousModeNames;
+	TArray<FName> ReceivedNewModeNames;
+
 private:
-	/** Weak back-pointer to the simulation, set via SetMoverSimulation. */
+	/** Weak back-pointer to the simulation, set via SetSimulation. */
 	TWeakObjectPtr<UMoverSimulation> MoverSimulationPtr;
 
 	FVector Location = FVector::ZeroVector;

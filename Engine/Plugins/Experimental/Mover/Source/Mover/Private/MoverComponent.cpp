@@ -1720,7 +1720,7 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueLayeredMove)
 		FLayeredMoveBase* MoveAsBasePtr = reinterpret_cast<FLayeredMoveBase*>(MovePtr);
 		FLayeredMoveBase* ClonedMove = MoveAsBasePtr->Clone();
 
-		P_THIS->QueueLayeredMove(TSharedPtr<FLayeredMoveBase>(ClonedMove));
+		P_THIS->QueueLayeredMove(FQueueLayeredMoveParams(TSharedPtr<FLayeredMoveBase>(ClonedMove)));
 	}
 
 	P_NATIVE_END;
@@ -1742,22 +1742,27 @@ void UMoverComponent::ScheduleLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMo
 	}
 }
 
-void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
+void UMoverComponent::QueueLayeredMove(const FQueueLayeredMoveParams& Params)
 {
 	// Temporarily disabled for standalone async support
-	//ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase>) should only be called from the game thread. Inspect code for incorrect calls."));
+	//ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueLayeredMove should only be called from the game thread. Inspect code for incorrect calls."));
 
 	FMoverTimeStep TimeStep;
 	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueLayeredMove was unexpectedly called with a null backend liaison component. The move will be ignored.")))
 	{
-		if (ensure(LayeredMove.IsValid()))
+		if (ensure(Params.Move.IsValid()))
 		{
 			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 			// TimeStep.StepMs is not used by UE::Mover::ScheduleMove so we don't set it here
-			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMoveForNextFrame(BackendLiaisonComp, TimeStep, LayeredMove));
+			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMoveForNextFrame(BackendLiaisonComp, TimeStep, Params.Move));
 		}
 	}
+}
+
+void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
+{
+	QueueLayeredMove(FQueueLayeredMoveParams(LayeredMove));
 }
 
 void UMoverComponent::QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove)
@@ -1800,29 +1805,44 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueMovementModifier)
 		FMovementModifierBase* MoveAsBasePtr = reinterpret_cast<FMovementModifierBase*>(MovePtr);
 		FMovementModifierBase* ClonedMove = MoveAsBasePtr->Clone();
 
-		FMovementModifierHandle ModifierID = P_THIS->QueueMovementModifier(TSharedPtr<FMovementModifierBase>(ClonedMove));
+		FMovementModifierHandle ModifierID = P_THIS->QueueModifier(FQueueModifierParams(TSharedPtr<FMovementModifierBase>(ClonedMove)));
 		*static_cast<FMovementModifierHandle*>(RESULT_PARAM) = ModifierID;
 	}
 
 	P_NATIVE_END;
 }
 
-FMovementModifierHandle UMoverComponent::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
+FMovementModifierHandle UMoverComponent::QueueModifier(const FQueueModifierParams& Params)
 {
 	if (Simulation)
 	{
-		return Simulation->QueueMovementModifier(Modifier);
+		return Simulation->QueueMovementModifier(Params.Modifier);
 	}
 
 	return FMovementModifierHandle(MODIFIER_INVALID_HANDLE);
 }
 
-void UMoverComponent::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
+FMovementModifierHandle UMoverComponent::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
+{
+	return QueueModifier(FQueueModifierParams(Modifier));
+}
+
+void UMoverComponent::CancelModifier(FMovementModifierHandle ModifierHandle)
 {
 	if (Simulation)
 	{
 		Simulation->CancelModifierFromHandle(ModifierHandle);
 	}
+}
+
+void UMoverComponent::K2_CancelModifier(FMovementModifierHandle ModifierHandle)
+{
+	CancelModifier(ModifierHandle);
+}
+
+void UMoverComponent::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
+{
+	CancelModifier(ModifierHandle);
 }
 
 void UMoverComponent::CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
@@ -1868,7 +1888,7 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueInstantMovementEffect)
 		FInstantMovementEffect* EffectAsBasePtr = reinterpret_cast<FInstantMovementEffect*>(EffectPtr);
 		FInstantMovementEffect* ClonedMove = EffectAsBasePtr->Clone();
 
-		P_THIS->QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>(ClonedMove));
+		P_THIS->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(TSharedPtr<FInstantMovementEffect>(ClonedMove)));
 	}
 
 	P_NATIVE_END;
@@ -1929,20 +1949,25 @@ void UMoverComponent::QueueInstantMovementEffect_Internal(const FMoverTimeStep& 
 	}
 }
 
-void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+void UMoverComponent::QueueInstantMovementEffect(const FQueueInstantMovementEffectParams& Params)
 {
-	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>) should only be called from the game thread. Inspect code for incorrect calls."));
+	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueInstantMovementEffect should only be called from the game thread. Inspect code for incorrect calls."));
 	FMoverTimeStep TimeStep;
 	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
 	{
-		if (ensure(InstantMovementEffect.IsValid()))
+		if (ensure(Params.Effect.IsValid()))
 		{
 			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledEffect so we don't set it here
-			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffectForNextFrame(BackendLiaisonComp, TimeStep, InstantMovementEffect));
+			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffectForNextFrame(BackendLiaisonComp, TimeStep, Params.Effect));
 		}
 	}
+}
+
+void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+{
+	QueueInstantMovementEffect(FQueueInstantMovementEffectParams(InstantMovementEffect));
 }
 
 void UMoverComponent::QueueScheduledInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
@@ -2036,9 +2061,21 @@ const FLayeredMoveBase* UMoverComponent::FindActiveLayeredMoveByType(const UScri
 	return CachedSyncState.LayeredMoves.FindActiveMove(LayeredMoveStructType);
 }
 
+void UMoverComponent::K2_QueueModeChange(const FModeChangeParams& Params)
+{
+	QueueModeChange(Params);
+}
+
+void UMoverComponent::QueueModeChange(const FModeChangeParams& Params)
+{
+	// DoQueueNextMode remains the terminal virtual hook, so subclass overrides still run
+	// regardless of which public entry point was used.
+	DoQueueNextMode(Params.DesiredModeName, Params.bShouldReenter);
+}
+
 void UMoverComponent::QueueNextMode(FName DesiredModeName, bool bShouldReenter)
 {
-	DoQueueNextMode(DesiredModeName, bShouldReenter);
+	QueueModeChange({ DesiredModeName, bShouldReenter });
 }
 
 void UMoverComponent::DoQueueNextMode(FName DesiredModeName, bool bShouldReenter)
@@ -2261,6 +2298,26 @@ void UMoverComponent::SetPrimaryVisualComponent(USceneComponent* SceneComponent)
 		PrimaryVisualComponent = nullptr;
 		BaseVisualComponentTransform = FTransform::Identity;
 	}
+}
+
+FVector UMoverComponent::GetLocation() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetLocation_WorldSpace() : FVector::ZeroVector;
+}
+
+FQuat UMoverComponent::GetQuat() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetOrientation_WorldSpace().Quaternion() : FQuat::Identity;
+}
+
+FRotator UMoverComponent::GetRotation() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetOrientation_WorldSpace() : FRotator::ZeroRotator;
+}
+
+FVector UMoverComponent::GetAngularVelocity() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetAngularVelocityDegrees_WorldSpace() : FVector::ZeroVector;
 }
 
 FVector UMoverComponent::GetVelocity() const

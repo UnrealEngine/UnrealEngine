@@ -237,7 +237,7 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	// Adjust location of capsule as setting it's size left it floating
 	TSharedPtr<FTeleportEffect> TeleportEffect = MakeShared<FTeleportEffect>();
 	TeleportEffect->TargetLocation = MoverComp->GetUpdatedComponentTransform().GetLocation() + (CapsuleOffset);
-	MoverComp->QueueInstantMovementEffect(TeleportEffect);
+	MoverComp->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(TeleportEffect));
 	
 	// Add offset to visual component as the base location has changed
 	FTransform MoverVisualComponentOffset = MoverComp->GetBaseVisualComponentTransform();

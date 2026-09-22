@@ -110,7 +110,7 @@ namespace UE::ChaosMover
 					static FName EffectName("TeleportLocalOnlyInstantMovementEffect");
 					EffectPtr->OptionalName = EffectName;
 					EffectPtr->AsyncFunction = TeleportLambda;
-					MoverComponent->QueueInstantMovementEffect(EffectPtr);
+					MoverComponent->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(EffectPtr));
 				}));
 	}
 
