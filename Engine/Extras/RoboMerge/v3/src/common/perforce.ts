@@ -2050,11 +2050,15 @@ export class PerforceContext {
 					throw reason
 				}
 	
-				let [err, output] = reason
-				if (output.includes('no such user')) {
-					return null
+				let [, output] = reason
+				// Best-effort lookup (only used to fetch an email for DMs). Any P4
+				// failure -- no such user, or a restricted account denied 'p4 users'
+				// entirely -- degrades to null rather than crashing the bot. Warn
+				// on anything other than the routine no-such-user case.
+				if (!output.includes('no such user')) {
+					this.logger.warn(sanitizeError(`Cannot look up P4 user '${username}': ${output.trim()}`))
 				}
-				throw err
+				return null
 			}
 		}
 		return null
@@ -2078,12 +2082,20 @@ export class PerforceContext {
 		const CACHE_MS = 10 * 60 * 1000
 		let cache = PerforceContext.usersByEmailCache.get(this.serverID)
 		if (!cache || (Date.now() - cache.at) > CACHE_MS) {
-			const rows = await this.execAndParse(null, ['users', '-a'], {quiet: true})
 			const map = new Map<string, string>()
-			for (const row of rows) {
-				if (row.Email && row.User) {
-					map.set((row.Email as string).toLowerCase(), row.User as string)
+			try {
+				const rows = await this.execAndParse(null, ['users', '-a'], {quiet: true})
+				for (const row of rows) {
+					if (row.Email && row.User) {
+						map.set((row.Email as string).toLowerCase(), row.User as string)
+					}
 				}
+			}
+			catch (reason) {
+				// Best-effort. A restricted account may be denied 'p4 users'. Cache
+				// an empty map so we degrade to "no match" rather than crash the bot.
+				const output = isExecP4Error(reason) ? reason[1] : `${reason}`
+				this.logger.warn(sanitizeError(`Cannot map email to P4 user (users -a failed): ${output.trim()}`))
 			}
 			cache = { at: Date.now(), map }
 			PerforceContext.usersByEmailCache.set(this.serverID, cache)
