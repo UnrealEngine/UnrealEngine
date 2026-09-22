@@ -678,6 +678,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				RawProjectPath: ProjectPath,
 				DedicatedServer: bIsServer,
 				Client: LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient || LaunchType == ProcessLaunchType.BotClient,
+				NoClient: bIsServer, // Without this, -cook makes ProjectParams go looking for a TargetType.Game target; some projects have no such target.
 				ServerCookedTargets: (bIsServer && !String.IsNullOrEmpty(ServerTarget)) ? new ParamList<string>(ServerTarget) : null,
 				ClientCookedTargets: (!bIsServer && !String.IsNullOrEmpty(ClientTarget)) ? new ParamList<string>(ClientTarget) : null
 			);
