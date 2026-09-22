@@ -3876,7 +3876,7 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 					InOutRotator = FRotator(Quat);
 				}
 			};
-			
+
 			// no keys, update defaults
 			if (KeyTimes.IsEmpty())
 			{
@@ -3885,15 +3885,19 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 				const TOptional<float>& OptYaw = FloatChannels[ZIndex]->GetDefault();
 				if (OptRoll || OptPitch || OptYaw)
 				{
+					// Re-baking rewrites channel defaults, so mark the section for undo (callers may invoke this directly).
+					Modify();
 					FRotator Rotator(OptPitch ? *OptPitch : 0.f, OptYaw ? *OptYaw : 0.f, OptRoll ? *OptRoll : 0.f);
 					UpdateRotator(Rotator);
-					
+
 					FloatChannels[XIndex]->SetDefault(Rotator.Roll);
 					FloatChannels[YIndex]->SetDefault(Rotator.Pitch);
 					FloatChannels[ZIndex]->SetDefault(Rotator.Yaw);
 				}
 				return;
 			}
+			// Re-baking rewrites channel keys, so mark the section for undo (callers may invoke this directly).
+			Modify();
 			FRotator Rotator(0.0f, 0.0f, 0.0f);
 			const FFrameNumber StartFrame = KeyTimes[0];
 			const FFrameNumber EndFrame = KeyTimes[KeyTimes.Num() - 1];
@@ -3904,9 +3908,9 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 				FloatChannels[YIndex]->Evaluate(Frame, Pitch);
 				FloatChannels[ZIndex]->Evaluate(Frame, Yaw);
 				Rotator = FRotator(Pitch, Yaw, Roll);
-				
+
 				UpdateRotator(Rotator);
-				
+
 				//this will reuse tangent like we want and only add if new
 				AddKeyToChannel(FloatChannels[XIndex], Frame, Rotator.Roll, Interpolation);
 				AddKeyToChannel(FloatChannels[YIndex], Frame, Rotator.Pitch, Interpolation);
