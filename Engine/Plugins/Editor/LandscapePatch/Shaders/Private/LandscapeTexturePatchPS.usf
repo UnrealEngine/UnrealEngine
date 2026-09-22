@@ -7,8 +7,8 @@
 
 #if defined (__INTELLISENSE__)
 // Uncomment the appropriate define for enabling syntax highlighting with HLSL Tools for Visual Studio : 
+//#define DIFF_TEXTURES 1
 //#define APPLY_HEIGHT_PATCH 1
-//#define OFFSET_HEIGHT_PATCH 1
 //#define SIMPLE_TEXTURE_COPY 1
 //#define CONVERT_TO_NATIVE_LANDSCAPE_PATCH 1
 //#define CONVERT_BACK_FROM_NATIVE_LANDSCAPE_PATCH 1
@@ -16,6 +16,18 @@
 //#define REINITIALIZE_PATCH 1
 #endif // defined (__INTELLISENSE__)
 
+
+#if DIFF_TEXTURES
+Texture2D<float4> InTexture0;
+Texture2D<float4> InTexture1;
+
+void DiffTextures(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	float4 Sample0 = InTexture0.Load(int3(SVPos.xy, 0));
+	float4 Sample1 = InTexture1.Load(int3(SVPos.xy, 0));
+	OutColor = float4(abs(Sample1 - Sample0));
+}
+#endif // DIFF_TEXTURES
 
 #if APPLY_HEIGHT_PATCH || APPLY_WEIGHT_PATCH
 
@@ -29,8 +41,8 @@ float GetFalloffAlpha(float FalloffWorldMargin, float2 PatchWorldDimensions, flo
 	// else it extends past the center. If it does extend past the center, we'll decrease the max alpha in the center
 	// (imagine shaving off a cube with progressively flatter slopes- once you get past the center of the top, you get
 	// a progressively shorter pyramid). Maybe we shouldn't even bother dealing with this case, but it's easy enough to do.
-	float ClampedFalloffMargin = clamp(FalloffWorldMargin, 0, min(PatchWorldDimensions.x, PatchWorldDimensions.y) / 2);
-	float bFalloffAlpha = FalloffWorldMargin > 0 ? ClampedFalloffMargin / FalloffWorldMargin : 1;
+	float ClampedFalloffMargin = clamp(FalloffWorldMargin, 0, min(PatchWorldDimensions.x, PatchWorldDimensions.y) / 2.0);
+	float FalloffAlpha = FalloffWorldMargin > 0 ? ClampedFalloffMargin / FalloffWorldMargin : 1.0;
 	
 	// Alpha T is a parameter that we'll pass through a cos^2 function to get the alpha (to have it be smoother). It should be 
 	// 0 at the places where there is no falloff (ie alpha is 1), and go to 1 at places where falloff is complete (and falloff is 0)
@@ -74,7 +86,7 @@ float GetFalloffAlpha(float FalloffWorldMargin, float2 PatchWorldDimensions, flo
 	}
 	
 	float Alpha = cos(AlphaT * HALF_PI);
-	Alpha = Alpha * Alpha * bFalloffAlpha;
+	Alpha = Alpha * Alpha * FalloffAlpha;
 	
 	return Alpha;
 }
@@ -104,7 +116,6 @@ float GetAlphaFactor(uint InAlphaMode, uint InAlphaTextureChannel, float4 InPatc
 	{
 		case ALPHA_PATCH_NONE:
 			return 1;
-		case ALPHA_PATCH_INTERNAL_TEXTURE:
 		case ALPHA_PATCH_RENDER_TARGET:
 		case ALPHA_PATCH_TEXTURE_ASSET:
 			return GetChannelFromSample(InAlphaTextureChannel, InAlphaTextureSampledValue);
@@ -146,7 +157,6 @@ uint InAlphaTextureChannel;
 float4x4 InHeightmapAlphaToPatchUVTransform;
 // Assigned edit layer's heightmap/weightmap alpha
 float InEditLayerHeightmapAlpha;
-float InEditLayerWeightmapAlpha;
 
 uint ConvertPatchBlendModeToHeightAlphaFlags()
 {
@@ -201,18 +211,6 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 }
 #endif // APPLY_HEIGHT_PATCH
 
-#if OFFSET_HEIGHT_PATCH
-Texture2D<float4> InHeightmap;
-float InHeightOffset;
-
-void ApplyOffsetToHeightmap(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Target0)
-{
-	float4 StoredVector = InHeightmap.Load(int3(SVPos.xy, 0));
-	float StoredHeight = UnpackHeight(StoredVector.xy);
-	OutColor = float4(PackHeight(StoredHeight + InHeightOffset), StoredVector.z, StoredVector.w);
-}
-#endif // OFFSET_HEIGHT_PATCH
-
 #if CONVERT_TO_NATIVE_LANDSCAPE_PATCH
 Texture2D<float4> InHeightmap;
 float InZeroInEncoding;
@@ -247,7 +245,6 @@ void ConvertBackFromNativeLandscapePatch(in float4 SVPos : SV_POSITION, out floa
 #endif // CONVERT_BACK_FROM_NATIVE_LANDSCAPE_PATCH
 
 #if APPLY_WEIGHT_PATCH
-Texture2D<float4> InSourceWeightmap;
 Texture2D<float4> InWeightPatch;
 SamplerState InWeightPatchSampler;
 // Weightmap to PatchUV transform. Default patch behavior that samples the texture relative to the patch's bounds
@@ -328,6 +325,11 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float4 
 Texture2D<float4> InSource;
 SamplerState InSourceSampler;
 float4x4 InPatchToSource;
+// Same values as the corresponding ApplyLandscapeTextureHeightPatch parameters : this shader performs the exact inverse
+float InHeightOffset;
+float InHeightScale;
+float InZeroInEncoding;
+uint InFlags;
 
 void ReinitializePatch(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Target0)
 {
@@ -340,9 +342,21 @@ void ReinitializePatch(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_T
 	OutColor = InSource.Sample(InSourceSampler, SourceUVCoordinates);
 
 #if HEIGHT_PATCH
-	// Unpacking and repacking is an easy way to make sure that we interpolate 
-	// between the two bytes of height correctly.
-	OutColor = float4(PackHeight(UnpackHeight(OutColor.xy)), 0, 1);
+	// Exact inverse of ApplyLandscapeTextureHeightPatch, which computes
+	//  LANDSCAPE_MID_VALUE + InHeightScale * (StoredHeight - InZeroInEncoding) + InHeightOffset
+	float StoredHeight = UnpackHeight(OutColor.xy);
+	float OutputHeight = InHeightScale 
+		? (StoredHeight - InHeightOffset - LANDSCAPE_MID_VALUE) / InHeightScale + InZeroInEncoding
+		: InZeroInEncoding;
+	bool bOutputPackedHeight = InFlags & OUTPUT_PACKED_HEIGHT;
+	if (bOutputPackedHeight)
+	{
+		OutColor = float4(PackHeight(OutputHeight), 0, 1);
+	}
+	else
+	{
+		OutColor = float4(OutputHeight, 0, 0, 1);
+	}
 #endif
 }
 

@@ -13,6 +13,25 @@ struct FLandscapeHeightPatchConvertToNativeParams;
 namespace UE::Landscape
 {
 
+	class FDiffLandscapePatchPS : public FGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FDiffLandscapePatchPS);
+		SHADER_USE_PARAMETER_STRUCT(FDiffLandscapePatchPS, FGlobalShader);
+
+	public:
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InTexture0)
+			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InTexture1)
+			RENDER_TARGET_BINDING_SLOTS() // Holds our output
+		END_SHADER_PARAMETER_STRUCT()
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+		static void AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters);
+	};
+
+
 	/**
 	 * Shader that applies a texture-based height patch to a landscape heightmap.
 	 */
@@ -87,28 +106,6 @@ namespace UE::Landscape
 	class FApplyLandscapeTextureHeightPatchPSParameters : public FApplyLandscapeTextureHeightPatchPS::FParameters {};
 
 	ENUM_CLASS_FLAGS(FApplyLandscapeTextureHeightPatchPS::EFlags);
-
-	/**
-	 * Simple shader that just offsets each height value in a height patch by a constant.
-	 */
-	class FOffsetHeightmapPS : public FGlobalShader
-	{
-		DECLARE_GLOBAL_SHADER(FOffsetHeightmapPS);
-		SHADER_USE_PARAMETER_STRUCT(FOffsetHeightmapPS, FGlobalShader);
-
-	public:
-
-		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InHeightmap)
-			SHADER_PARAMETER(float, InHeightOffset)
-			RENDER_TARGET_BINDING_SLOTS() // Holds our output
-		END_SHADER_PARAMETER_STRUCT()
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-
-		static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters);
-	};
 
 	/**
 	 * Shader that converts a texture stored in some other encoding (where height is in the R channel) to the
@@ -221,7 +218,7 @@ namespace UE::Landscape
 		static void AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds);
 	};
 
-	// We need an alias for FApplyLandscapeTextureWeightPatchPSParameters::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
+	// We need an alias for FApplyLandscapeTextureWeightPatchPS::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
 	class FApplyLandscapeTextureWeightPatchPSParameters : public FApplyLandscapeTextureWeightPatchPS::FParameters {};
 
 	ENUM_CLASS_FLAGS(FApplyLandscapeTextureWeightPatchPS::EFlags);
@@ -233,6 +230,15 @@ namespace UE::Landscape
 
 	public:
 
+		// Flags that get packed into a bitfield because we're not allowed to use bool shader parameters:
+		enum class EFlags : uint8
+		{
+			None = 0,
+
+			// Converts the capture height to the native landscape height packed format
+			OutputPackedHeight = 1 << 1
+		};
+
 		class FHeightPatch : SHADER_PERMUTATION_BOOL("HEIGHT_PATCH");
 		using FPermutationDomain = TShaderPermutationDomain<FHeightPatch>;
 
@@ -240,6 +246,11 @@ namespace UE::Landscape
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InSource)
 			SHADER_PARAMETER_SAMPLER(SamplerState, InSourceSampler)
 			SHADER_PARAMETER(FMatrix44f, InPatchToSource)
+			// Same values as the corresponding FApplyLandscapeTextureHeightPatchPS parameters : this shader performs the exact inverse
+			SHADER_PARAMETER(float, InHeightScale)
+			SHADER_PARAMETER(float, InHeightOffset)
+			SHADER_PARAMETER(float, InZeroInEncoding)
+			SHADER_PARAMETER(uint32, InFlags)
 
 			RENDER_TARGET_BINDING_SLOTS() // Holds our output
 		END_SHADER_PARAMETER_STRUCT()
@@ -249,6 +260,8 @@ namespace UE::Landscape
 
 		static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, bool bHeightPatch);
 	};
+
+	ENUM_CLASS_FLAGS(FReinitializeLandscapePatchPS::EFlags);
 
 	/**
 	 * Simple shader for copying textures of potentially different resolutions.

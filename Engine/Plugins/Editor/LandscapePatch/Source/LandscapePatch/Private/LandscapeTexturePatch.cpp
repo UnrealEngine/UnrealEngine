@@ -31,11 +31,16 @@
 
 #define LOCTEXT_NAMESPACE "LandscapeTexturePatch"
 
+namespace LandscapeTextureBackedRenderTargetLocals
+{
+extern FAutoConsoleVariable CVarSuppressLegacyHeightFormatWarning;
+}
+
 namespace LandscapeTexturePatchLocals
 {
 #if WITH_EDITOR
 	template <typename TextureBackedRTType>
-	void TransitionSourceMode(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode,
+void TransitionSourceMode(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode, bool bAlwaysMarkDirty, const FLinearColor& InternalTextureClearColor,
 		TObjectPtr<UTexture>& OutTextureAsset, TObjectPtr<TextureBackedRTType>& OutInternalData, ELandscapeTexturePatchTextureChannel& OutTextureChannel,
 		TUniqueFunction<TextureBackedRTType* ()> InternalDataBuilder)
 	{
@@ -45,7 +50,9 @@ namespace LandscapeTexturePatchLocals
 			OutTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
 		}
 
-		if (NewMode == ELandscapeTexturePatchSourceMode::None)
+	switch (NewMode)
+	{
+		case ELandscapeTexturePatchSourceMode::None:
 		{
 			OutTextureAsset = nullptr;
 			OutInternalData = nullptr;
@@ -53,28 +60,27 @@ namespace LandscapeTexturePatchLocals
 			// Reset the color channel
 			OutTextureChannel = ELandscapeTexturePatchTextureChannel::None;
 		}
-		else if (NewMode == ELandscapeTexturePatchSourceMode::TextureAsset)
+		break;
+		case ELandscapeTexturePatchSourceMode::TextureAsset:
 		{
 			OutInternalData = nullptr;
 		}
-		else // new mode is internal texture or render target
+		break;
+		case ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget:
 		{
-			bool bWillUseTextureOnly = (NewMode == ELandscapeTexturePatchSourceMode::InternalTexture);
 			bool bNeedToCopyTextureAsset = (OldMode == ELandscapeTexturePatchSourceMode::TextureAsset
 				&& IsValid(OutTextureAsset) && OutTextureAsset->GetResource());
 
 			if (!OutInternalData)
 			{
 				OutInternalData = InternalDataBuilder();
-				OutInternalData->SetUseInternalTextureOnly(bWillUseTextureOnly && !bNeedToCopyTextureAsset);
-				OutInternalData->Initialize();
+				OutInternalData->Initialize(InternalTextureClearColor);
 			}
 			else
 			{
-				OutInternalData->Modify();
+				OutInternalData->Modify(bAlwaysMarkDirty);
 			}
 
-			OutInternalData->SetUseInternalTextureOnly(bWillUseTextureOnly && !bNeedToCopyTextureAsset);
 			if (bNeedToCopyTextureAsset)
 			{
 				// Copy the currently set texture asset to our render target
@@ -88,12 +94,12 @@ namespace LandscapeTexturePatchLocals
 					});
 			}
 
-			// Note that the duplicate SetUseInternalTextureOnly calls (in cases where we don't need to copy the texture asset)
-			// are fine because they don't do anything.
-			OutInternalData->SetUseInternalTextureOnly(bWillUseTextureOnly);
-
 			OutTextureAsset = nullptr;
 		}
+		break;
+		default:
+			checkNoEntry();
+	}
 	}
 
 	// TODO: The way we currently do initialization is a bit of a hack in that we actually request to do
@@ -103,7 +109,7 @@ namespace LandscapeTexturePatchLocals
 	//  to render the relevant part of the landscape directly to the patch. We should do this at some point,
 	//  but it is not high priority because reinitialization does not currently seem to be commonly used.
 	// @param PatchToHeightmapUVs This is expected to be a usual math matrix by this point, not Unreal's transposed one
-	void DoReinitializationOverlapCheck(FMatrix44f& PatchToHeightmapUVs, int32 PatchTextureSizeX, int32 PatchTextureSizeY)
+void DoReinitializationOverlapCheck(const FMatrix44f& PatchToHeightmapUVs, int32 PatchTextureSizeX, int32 PatchTextureSizeY)
 	{
 		auto IsInsideHeightmap = [&PatchToHeightmapUVs](int32 X, int32 Y)->bool
 		{
@@ -132,9 +138,6 @@ namespace LandscapeTexturePatchLocals
 		case ELandscapeTexturePatchAlphaSourceMode::None:
 			break;
 		case ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel:
-			break;
-		case ELandscapeTexturePatchAlphaSourceMode::InternalTexture:
-			PatchAlphaUObject = InAlphaSettings.GetAlphaInternalTexture(InOuter);
 			break;
 		case ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget:
 			PatchAlphaUObject = InAlphaSettings.GetAlphaRenderTarget(InOuter);
@@ -182,8 +185,11 @@ namespace LandscapeTexturePatchLocals
 		case ELandscapeTexturePatchAlphaSourceMode::None:
 		case ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel:
 			return ELandscapeTexturePatchSourceMode::None;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Note : keep on returning the old deprecated value here since AlphaModeToSourceMode can be called as part of the data deprecation process :
 		case ELandscapeTexturePatchAlphaSourceMode::InternalTexture:
 			return ELandscapeTexturePatchSourceMode::InternalTexture;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget:
 			return ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget;
 		case ELandscapeTexturePatchAlphaSourceMode::TextureAsset:
@@ -193,7 +199,7 @@ namespace LandscapeTexturePatchLocals
 		}
 		return ELandscapeTexturePatchSourceMode::None;
 	}
-}
+} // namespace LandscapeTexturePatchLocals
 
 FMatrix44d FLandscapeTexturePatchTextureTransform::GetTransformAsMatrix(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const
 {
@@ -271,8 +277,7 @@ UTexture2D* FLandscapeTexturePatchAlphaSettings::GetAlphaInternalTexture(UObject
 	}
 
 	// Allocate data if needed (see comment in GetHeightRenderTarget)
-	if (AlphaSourceMode == ELandscapeTexturePatchAlphaSourceMode::InternalTexture
-		|| AlphaSourceMode == ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget)
+	if (AlphaSourceMode == ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget)
 	{
 		if (!InternalAlphaData || !InternalAlphaData->GetInternalTexture())
 		{
@@ -286,9 +291,18 @@ UTexture2D* FLandscapeTexturePatchAlphaSettings::GetAlphaInternalTexture(UObject
 	return nullptr;
 }
 
-void FLandscapeTexturePatchAlphaSettings::SetAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InNewSourceMode, UObject* InOuter, bool bAlwaysMarkDirty/*=true*/)
+void FLandscapeTexturePatchAlphaSettings::SetAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InNewSourceMode, UObject* InOuter, bool bAlwaysMarkDirty)
 {
 #if WITH_EDITOR
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Handle deprecated mode so that InternalTexture doesn't ever percolate through
+	if (InNewSourceMode == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
+	{
+		InNewSourceMode = ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	using namespace LandscapeTexturePatchLocals;
 	if (InNewSourceMode == AlphaSourceMode)
 	{
@@ -317,7 +331,8 @@ void FLandscapeTexturePatchAlphaSettings::SetAlphaSourceMode(ELandscapeTexturePa
 		ELandscapeTexturePatchSourceMode OldMode = AlphaModeToSourceMode(AlphaSourceMode);
 		ELandscapeTexturePatchSourceMode NewMode = AlphaModeToSourceMode(InNewSourceMode);
 
-		TransitionSourceMode<ULandscapeWeightTextureBackedRenderTarget>(OldMode, NewMode, AlphaTextureAsset, InternalAlphaData, AlphaTextureChannel, [&Resolution, this, InOuter]()
+		TransitionSourceMode<ULandscapeWeightTextureBackedRenderTarget>(OldMode, NewMode, bAlwaysMarkDirty, /*InternalTextureClearColor = */FLinearColor::White, AlphaTextureAsset, InternalAlphaData, AlphaTextureChannel,
+			[&Resolution, this, InOuter]()
 		{
 			check(InOuter);
 			ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(InOuter);
@@ -328,7 +343,7 @@ void FLandscapeTexturePatchAlphaSettings::SetAlphaSourceMode(ELandscapeTexturePa
 				InternalDataToReturn->SetFlags(RF_Transactional);
 			}
 			InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
-			// Alpha texture only uses a single color channel and will use RTF_R8/TSF_G8 formats for internal texture/render targets
+				// Alpha texture only uses a single color channel and will use RTF_R8/TSF_G8 formats for render targets
 			InternalDataToReturn->SetUseAlphaChannel(false);
 			return InternalDataToReturn;
 		});
@@ -471,7 +486,6 @@ bool ULandscapeTexturePatch::RenderLayer(UE::Landscape::EditLayers::FRenderParam
 		{
 			checkf(RDGBuilderRecorder.IsRecording(), TEXT("We should be using ERenderFlags::RenderMode_Recorded in the typical case"));
 			ApplyToWeightmap(&RenderParams, RDGBuilderRecorder, FoundWeightPatch,
-				TextureArray->GetResource(),
 				TargetLayerIndexInGroup,
 				RenderParams.RenderAreaSectionRect.Size(), 
 				GetHeightmapToWorld(RenderParams.RenderAreaWorldTransform), 
@@ -517,9 +531,6 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 	{
 	case ELandscapeTexturePatchSourceMode::None:
 		return InCombinedResult;
-	case ELandscapeTexturePatchSourceMode::InternalTexture:
-		PatchUObject = GetHeightInternalTexture();
-		break;
 	case ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget:
 		PatchUObject = GetHeightRenderTarget(/*bMarkDirty = */ false);
 		break;
@@ -562,8 +573,6 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 		return InCombinedResult;
 	}
 
-	FTextureResource* OutputResource = InCombinedResult->GetResource();
-	FString OutputResourceName = OutputResource->GetResourceName().ToString();
 		check(RenderParams != nullptr);
 		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
 		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
@@ -575,8 +584,8 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 			WriteRT->Clear(RDGBuilderRecorder);
 			check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
 		}
-		OutputResource = WriteRT->GetRenderTarget()->GetResource();
-		OutputResourceName = WriteRT->GetDebugName();
+	FTextureResource* OutputResource = WriteRT->GetRenderTarget()->GetResource();
+	FString OutputResourceName = WriteRT->GetDebugName();
 
 	auto RDGCommand =
 		[ OutputResource
@@ -626,8 +635,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 }
 
 void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, ULandscapeWeightPatchTextureInfo* PatchInfo,
-	FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
-	const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld, bool& bHasRenderedSomething, ERHIAccess OutputAccess)
+	int32 LandscapeTextureSliceIndex, const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld, bool& bHasRenderedSomething, ERHIAccess OutputAccess)
 {
 	using namespace UE::Landscape;
 
@@ -642,11 +650,8 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 	{
 	case ELandscapeTexturePatchSourceMode::None:
 		return;
-	case ELandscapeTexturePatchSourceMode::InternalTexture:
-		PatchUObject = GetWeightPatchInternalTexture(PatchInfo);
-		break;
 	case ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget:
-		PatchUObject = GetWeightPatchRenderTarget(PatchInfo);
+		PatchUObject = GetWeightPatchRenderTarget(PatchInfo, /*bMarkDirty = */false);
 		break;
 	case ELandscapeTexturePatchSourceMode::TextureAsset:
 		if (IsValid(PatchInfo->TextureAsset) && PatchInfo->TextureAsset->VirtualTextureStreaming != 0)
@@ -690,8 +695,6 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 		return;
 	}
 
-	FTextureResource* OutputResource = InMergedLandscapeTextureResource;
-	FString OutputResourceName = OutputResource->GetResourceName().ToString();
 		check(RenderParams != nullptr);
 		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
 		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
@@ -703,8 +706,8 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 			WriteRT->Clear(RDGBuilderRecorder);
 			check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
 		}
-		OutputResource = WriteRT->GetRenderTarget()->GetResource();
-		OutputResourceName = WriteRT->GetDebugName();
+	FTextureResource* OutputResource = WriteRT->GetRenderTarget()->GetResource();
+	FString OutputResourceName = WriteRT->GetDebugName();
 
 	auto RDGCommand =
 		[ OutputResource
@@ -750,7 +753,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 		};
 
 	// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { InMergedLandscapeTextureResource, (OutputAccess == ERHIAccess::None) ? ERHIAccess::RTV : OutputAccess} });
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { OutputResource, (OutputAccess == ERHIAccess::None) ? ERHIAccess::RTV : OutputAccess} });
 	
 	bHasRenderedSomething = true;
 }
@@ -842,7 +845,45 @@ void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHe
 	}
 
 	FVector3d ComponentScale = PatchToWorldOut.GetScale3D();
-	FalloffWorldMarginOut = Falloff / FMath::Min(ComponentScale.X, ComponentScale.Y);
+	double ComponentScaleMin = FMath::Min(ComponentScale.X, ComponentScale.Y);
+	FalloffWorldMarginOut = (ComponentScaleMin != 0.0) ? Falloff / ComponentScaleMin : 0.0;
+}
+
+ULandscapeTexturePatch::FHeightEncodingParams ULandscapeTexturePatch::GetHeightEncodingParams(const FTransform& LandscapeHeightmapToWorldIn) const
+{
+	FHeightEncodingParams Params;
+
+	const bool bNativeEncoding = (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight);
+
+	double LandscapeHeightScale = Landscape.IsLoaded() ? Landscape->GetTransform().GetScale3D().Z : 1.0;
+	LandscapeHeightScale = (LandscapeHeightScale == 0.0) ? 1.0 : LandscapeHeightScale;
+
+	// To get height scale in heightmap coordinates, we have to undo the scaling that happens to map the 16bit int to [-256, 256), and undo
+	// the landscape actor scale.
+	Params.HeightScale = bNativeEncoding ? 1.0 : (LANDSCAPE_INV_ZSCALE * HeightEncodingSettings.WorldSpaceEncodingScale / LandscapeHeightScale);
+	if (bApplyComponentZScale)
+	{
+		Params.HeightScale *= GetPatchToWorldTransform().GetScale3D().Z;
+	}
+
+	Params.ZeroInEncoding = bNativeEncoding ? LandscapeDataAccess::MidValue : HeightEncodingSettings.ZeroInEncoding;
+
+	switch (ZeroHeightMeaning)
+	{
+	case ELandscapeTextureHeightPatchZeroHeightMeaning::LandscapeZ:
+		Params.ZeroHeightInHeightmapCoords = LandscapeDataAccess::MidValue;
+		break;
+	case ELandscapeTextureHeightPatchZeroHeightMeaning::PatchZ:
+		Params.ZeroHeightInHeightmapCoords = LandscapeHeightmapToWorldIn.InverseTransformPosition(GetPatchToWorldTransform().GetTranslation()).Z;
+		break;
+	case ELandscapeTextureHeightPatchZeroHeightMeaning::WorldZero:
+		Params.ZeroHeightInHeightmapCoords = LandscapeHeightmapToWorldIn.InverseTransformPosition(FVector::ZeroVector).Z;
+		break;
+	default:
+		checkNoEntry();
+	}
+
+	return Params;
 }
 
 void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
@@ -857,44 +898,12 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InHeightmapToPatchUV, ParamsOut.InHeightmapToPatchUVTransform, ParamsOut.InHeightmapAlphaToPatchUVTransform, 
 		DestinationBoundsOut, ParamsOut.InEdgeUVDeadBorder, ParamsOut.InFalloffWorldMargin);
 
-	FVector3d ComponentScale = PatchToWorld.GetScale3D();
-	double LandscapeHeightScale = Landscape.IsLoaded() ? Landscape->GetTransform().GetScale3D().Z : 1;
-	LandscapeHeightScale = LandscapeHeightScale == 0 ? 1 : LandscapeHeightScale;
+	const FHeightEncodingParams HeightEncodingParams = GetHeightEncodingParams(LandscapeHeightmapToWorldIn);
+	const bool bNativeEncoding = (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight);
 
-	bool bNativeEncoding = HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture
-		|| HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight;
-
-	// To get height scale in heightmap coordinates, we have to undo the scaling that happens to map the 16bit int to [-256, 256), and undo
-	// the landscape actor scale.
-	ParamsOut.InHeightScale = bNativeEncoding ? 1
-		: LANDSCAPE_INV_ZSCALE * HeightEncodingSettings.WorldSpaceEncodingScale / LandscapeHeightScale;
-	if (bApplyComponentZScale)
-	{
-		ParamsOut.InHeightScale *= ComponentScale.Z;
-	}
-
-	ParamsOut.InZeroInEncoding = bNativeEncoding ? LandscapeDataAccess::MidValue : HeightEncodingSettings.ZeroInEncoding;
-
-	ParamsOut.InHeightOffset = 0;
-	switch (ZeroHeightMeaning)
-	{
-	case ELandscapeTextureHeightPatchZeroHeightMeaning::LandscapeZ:
-		break; // no offset necessary
-	case ELandscapeTextureHeightPatchZeroHeightMeaning::PatchZ:
-	{
-		FVector3d PatchOriginInHeightmapCoords = LandscapeHeightmapToWorldIn.InverseTransformPosition(PatchToWorld.GetTranslation());
-		ParamsOut.InHeightOffset = PatchOriginInHeightmapCoords.Z - LandscapeDataAccess::MidValue;
-		break;
-	}
-	case ELandscapeTextureHeightPatchZeroHeightMeaning::WorldZero:
-	{
-		FVector3d WorldOriginInHeightmapCoords = LandscapeHeightmapToWorldIn.InverseTransformPosition(FVector::ZeroVector);
-		ParamsOut.InHeightOffset = WorldOriginInHeightmapCoords.Z - LandscapeDataAccess::MidValue;
-		break;
-	}
-	default:
-		checkNoEntry();
-	}
+	ParamsOut.InHeightScale = HeightEncodingParams.HeightScale;
+	ParamsOut.InZeroInEncoding = HeightEncodingParams.ZeroInEncoding;
+	ParamsOut.InHeightOffset = HeightEncodingParams.ZeroHeightInHeightmapCoords - LandscapeDataAccess::MidValue;
 
 	ParamsOut.InBlendMode = static_cast<uint32>(BlendMode);
 
@@ -908,12 +917,12 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 	Flags |= bNativeEncoding ?
 		EShaderFlags::InputIsPackedHeight : EShaderFlags::None;
 
-	ParamsOut.InFlags = static_cast<uint8>(Flags);
+	ParamsOut.InFlags = static_cast<uint32>(Flags);
 	check(!bNativeEncoding || HeightTextureChannel == ELandscapeTexturePatchTextureChannel::None);
-	ParamsOut.InTextureChannel = static_cast<uint8>(HeightTextureChannel);
+	ParamsOut.InTextureChannel = static_cast<uint32>(HeightTextureChannel);
 
-	ParamsOut.InAlphaMode = static_cast<uint8>(HeightAlphaSettings.GetAlphaSourceMode());
-	ParamsOut.InAlphaTextureChannel = static_cast<uint8>(HeightAlphaSettings.AlphaTextureChannel);
+	ParamsOut.InAlphaMode = static_cast<uint32>(HeightAlphaSettings.GetAlphaSourceMode());
+	ParamsOut.InAlphaTextureChannel = static_cast<uint32>(HeightAlphaSettings.AlphaTextureChannel);
 
 	const ULandscapePatchEditLayer* PatchEditLayer = GetBoundEditLayer();
 	check(PatchEditLayer != nullptr);
@@ -945,44 +954,15 @@ void ULandscapeTexturePatch::GetWeightShaderParams(
 	Flags |= (FalloffMode == ELandscapeTexturePatchFalloffMode::RoundedRectangle) ?
 		EShaderFlags::RectangularFalloff : EShaderFlags::None;
 
-	ParamsOut.InFlags = static_cast<uint8>(Flags);
-	ParamsOut.InTextureChannel = static_cast<uint8>(WeightPatchInfo->WeightPatchTextureChannel);
+	ParamsOut.InFlags = static_cast<uint32>(Flags);
+	ParamsOut.InTextureChannel = static_cast<uint32>(WeightPatchInfo->WeightPatchTextureChannel);
 
-	ParamsOut.InAlphaMode = static_cast<uint8>(GetWeightPatchAlphaSourceMode(WeightPatchInfo->WeightmapLayerName));
-	ParamsOut.InAlphaTextureChannel = static_cast<uint8>(GetWeightPatchAlphaTextureChannel(WeightPatchInfo->WeightmapLayerName));
+	ParamsOut.InAlphaMode = static_cast<uint32>(GetWeightPatchAlphaSourceMode(WeightPatchInfo->WeightmapLayerName));
+	ParamsOut.InAlphaTextureChannel = static_cast<uint32>(GetWeightPatchAlphaTextureChannel(WeightPatchInfo->WeightmapLayerName));
 
 	const ULandscapePatchEditLayer* PatchEditLayer = GetBoundEditLayer();
 	check(PatchEditLayer != nullptr);
 	ParamsOut.InEditLayerWeightmapAlpha = PatchEditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Weightmap);
-}
-
-// This function determines how our internal height render targets get converted to the format that gets
-// serialized. In a perfect world, this largely shouldn't matter as long as we don't lose data in the conversion
-// back and forth. In practice, it matters for transitioning the SourceMode between ELandscapeTexturePatchSourceMode::InternalTexture 
-// and ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget, and it matters for reinitializing the patch
-// from the current landscape. In the former, it matters because the transition is easy if the backing format
-// is the same as the equivalent texture. In the latter, it matters because the reinitialization is easy if
-// the backing format is the same as the applied landscape values. Currently we end up making the former easy, i.e.
-// we serialize render targets to their equivalent native texture representation, and don't bake in the offset.
-// This means that we need to do a bit more work when reinitializing to account for the offset.
-// It should also be noted that there are some truncation/rounding implications to the choices made here that
-// only matter if the user is messing around with the conversion parameters and hoping not to lose data... But
-// there's a limited amount that we can protect the user in that case anyway.
-FLandscapeHeightPatchConvertToNativeParams ULandscapeTexturePatch::GetHeightConvertToNativeParams() const
-{
-	// When doing conversions, we bake into a height in the same way that we do when applying the patch.
-
-	FLandscapeHeightPatchConvertToNativeParams ConversionParams;
-	ConversionParams.ZeroInEncoding = HeightEncodingSettings.ZeroInEncoding;
-
-	double LandscapeHeightScale = Landscape.IsLoaded() ? Landscape->GetTransform().GetScale3D().Z : 1;
-	LandscapeHeightScale = LandscapeHeightScale == 0 ? 1 : LandscapeHeightScale;
-	ConversionParams.HeightScale = HeightEncodingSettings.WorldSpaceEncodingScale * LANDSCAPE_INV_ZSCALE / LandscapeHeightScale;
-
-	// See above discussion about why we don't currently bake in height offset.
-	ConversionParams.HeightOffset = 0;
-
-	return ConversionParams;
 }
 
 #endif // WITH_EDITOR
@@ -1087,7 +1067,7 @@ void ULandscapeTexturePatch::RequestReinitializeWeights()
 
 			if (FoundPatches.IsEmpty())
 			{
-				CreateWeightPatch(WeightmapLayerName, ELandscapeTexturePatchSourceMode::InternalTexture, ELandscapeTexturePatchAlphaSourceMode::None);
+				CreateWeightPatch(WeightmapLayerName, ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget, ELandscapeTexturePatchAlphaSourceMode::None);
 				WeightPatches.Last()->bReinitializeOnNextRender = true;
 				WeightPatches.Last()->bEditVisibilityLayer = bIsVisibilityLayer;
 			}
@@ -1119,17 +1099,15 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 		return;
 	}
 
+	Modify();
+
 	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::None)
 	{
-		SetHeightSourceMode(ELandscapeTexturePatchSourceMode::InternalTexture);
+		SetHeightSourceMode(ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget);
 	}
 	else if (IsValid(HeightInternalData))
 	{
-		if (HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture && IsValid(HeightInternalData->GetInternalTexture()))
-		{
-			HeightInternalData->GetInternalTexture()->Modify();
-		}
-		else if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget && IsValid(HeightInternalData->GetRenderTarget()))
+		if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget && IsValid(HeightInternalData->GetRenderTarget()))
 		{
 			HeightInternalData->GetRenderTarget()->Modify();
 		}
@@ -1144,45 +1122,39 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 	SetBlendMode(ELandscapeTexturePatchBlendMode::AlphaBlend);
 	ResetHeightRenderTargetFormat();
 
-	// The way we're going to do it is that we'll copy the packed values directly to a temporary render target, offset 
-	// them if needed (to undo whatever offsetting will happen during application), and store the result directly in the
-	// backing internal texture. Then we'll update the actual associated render target from the internal texture (if needed) so
-	// that unpacking and height format conversion happens the same way as everywhere else.
-
-	// We do need to make sure that the scale conversion for the backing texture matches what will be used when applying it.
-	UpdateHeightConvertToNativeParamsIfNeeded();
-
-	UTextureRenderTarget2D* TemporaryNativeHeightCopy = NewObject<UTextureRenderTarget2D>(this);
-	TemporaryNativeHeightCopy->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
-	TemporaryNativeHeightCopy->InitAutoFormat(ResolutionX, ResolutionY);
-	TemporaryNativeHeightCopy->UpdateResourceImmediate(true);
-	
-	// If ZeroHeightMeaning is not landscape Z, then we're going to be applying an offset to our data when
-	// applying it to landscape, which means we'll need to apply the inverse offset when initializing here
-	// so that we get the same landscape back.
-	double OffsetToApply = 0;
-	if (ZeroHeightMeaning != ELandscapeTextureHeightPatchZeroHeightMeaning::LandscapeZ)
-	{
-		double ZeroHeight = 0;
-		if (ZeroHeightMeaning == ELandscapeTextureHeightPatchZeroHeightMeaning::PatchZ)
+	const FHeightEncodingParams HeightEncodingParams = GetHeightEncodingParams(LandscapeHeightmapToWorld);
+	const bool bNativeEncoding = (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight);
+	if (!bNativeEncoding)
 		{
-			ZeroHeight = LandscapeHeightmapToWorld.InverseTransformPosition(GetComponentTransform().GetTranslation()).Z;
+		HeightTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
 		}
-		else if (ZeroHeightMeaning == ELandscapeTextureHeightPatchZeroHeightMeaning::WorldZero)
+
+	UTextureRenderTarget2D* RenderTarget = HeightInternalData->GetRenderTarget();
+	if (!ensure(IsValid(RenderTarget)))
 		{
-			ZeroHeight = LandscapeHeightmapToWorld.InverseTransformPosition(FVector::ZeroVector).Z;
-		}
-		OffsetToApply = LandscapeDataAccess::MidValue - ZeroHeight;
+		return;
 	}
 
-	FMatrix44f PatchToSource = GetPatchToHeightmapUVs(LandscapeHeightmapToWorld, TemporaryNativeHeightCopy->SizeX, TemporaryNativeHeightCopy->SizeY, InCombinedResult->SizeX, InCombinedResult->SizeY);
+	// This counts as a re-render of HeightInternalData so we can now consider the deprecation done : 
+	HeightInternalData->SetWasBuiltFromLandscapeNativeFormat(false);
+
+	// Note : the bound edit layer's heightmap alpha also scales the height at apply time, but it is deliberately not undone
+	//  here : with an alpha of 0 the inversion is not even defined, so reinitialization only round-trips exactly at alpha 1.
+
+	FMatrix44f PatchToSource = GetPatchToHeightmapUVs(LandscapeHeightmapToWorld, RenderTarget->SizeX, RenderTarget->SizeY, InCombinedResult->SizeX, InCombinedResult->SizeY);
 
 	// TODO: see comment in function
-	DoReinitializationOverlapCheck(PatchToSource, TemporaryNativeHeightCopy->SizeX, TemporaryNativeHeightCopy->SizeY);
+	DoReinitializationOverlapCheck(PatchToSource, RenderTarget->SizeX, RenderTarget->SizeY);
 
 	ENQUEUE_RENDER_COMMAND(LandscapeTexturePatchReinitializeHeight)(
-		[Source = InCombinedResult->GetResource(), Destination = TemporaryNativeHeightCopy->GetResource(),
-		PatchToSource, OffsetToApply](FRHICommandListImmediate& RHICmdList)
+		[ Source = InCombinedResult->GetResource()
+		, Destination = RenderTarget->GetResource()
+		, PatchToSource
+		, bNativeEncoding
+		, HeightScale = HeightEncodingParams.HeightScale
+		, HeightOffset = HeightEncodingParams.ZeroHeightInHeightmapCoords - LandscapeDataAccess::MidValue
+		, ZeroInEncoding = HeightEncodingParams.ZeroInEncoding]
+		(FRHICommandListImmediate& RHICmdList)
 	{
 		using namespace UE::Landscape;
 
@@ -1193,57 +1165,25 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 		FRDGTextureRef HeightmapSource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Source->GetTexture2DRHI(), TEXT("ReinitializationSource")));
 		FRDGTextureSRVRef SourceSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(HeightmapSource, 0));
 		HeightmapResampleParams->InSource = SourceSRV;
-		HeightmapResampleParams->InSourceSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
+		HeightmapResampleParams->InSourceSampler = TStaticSamplerState<SF_Point, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 		HeightmapResampleParams->InPatchToSource = PatchToSource;
+		HeightmapResampleParams->InHeightScale = HeightScale;
+		HeightmapResampleParams->InHeightOffset = HeightOffset;
+		HeightmapResampleParams->InZeroInEncoding = ZeroInEncoding;
+
+		FReinitializeLandscapePatchPS::EFlags Flags = FReinitializeLandscapePatchPS::EFlags::None;
+		if (bNativeEncoding)
+		{
+			Flags |= FReinitializeLandscapePatchPS::EFlags::OutputPackedHeight;
+		}
+		HeightmapResampleParams->InFlags = static_cast<uint32>(Flags);
 
 		FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Destination->GetTexture2DRHI(), TEXT("ReinitializationDestination")));
-
-		if (OffsetToApply != 0)
-		{
-			FRDGTextureRef TemporaryDestination = GraphBuilder.CreateTexture(DestinationTexture->Desc, TEXT("LandscapeTextureHeightPatchInputCopy"));
-			HeightmapResampleParams->RenderTargets[0] = FRenderTargetBinding(TemporaryDestination, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0);
-
-			FReinitializeLandscapePatchPS::AddToRenderGraph(GraphBuilder, HeightmapResampleParams, /*bHeightPatch*/ true);
-
-			FOffsetHeightmapPS::FParameters* OffsetParams = GraphBuilder.AllocParameters<FOffsetHeightmapPS::FParameters>();
-
-			FRDGTextureSRVRef InputSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(TemporaryDestination, 0));
-			OffsetParams->InHeightmap = InputSRV;
-			OffsetParams->InHeightOffset = OffsetToApply;
-			OffsetParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0);
-
-			FOffsetHeightmapPS::AddToRenderGraph(GraphBuilder, OffsetParams);
-		}
-		else
-		{
 			HeightmapResampleParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0);
 			FReinitializeLandscapePatchPS::AddToRenderGraph(GraphBuilder, HeightmapResampleParams, /*bHeightPatch*/ true);
-		}
 
 		GraphBuilder.Execute();
 	});
-
-	// The Modify() calls currently don't really help because we don't transact inside Render_Native. Maybe someday
-	// we'll add that ability (though it sounds messy).
-	UTexture2D* InternalTexture = HeightInternalData->GetInternalTexture();
-	InternalTexture->Modify();
-	FText ErrorMessage;
-	if (TemporaryNativeHeightCopy->UpdateTexture(InternalTexture, CTF_Default, /*InAlphaOverride = */nullptr, /*InTextureChangingDelegate =*/ [](UTexture*) {}, &ErrorMessage))
-	{
-		check(InternalTexture->Source.GetFormat() == ETextureSourceFormat::TSF_BGRA8);
-		InternalTexture->UpdateResource();
-	}
-	else
-	{
-		UE_LOGF(LogLandscapePatch, Error, "Couldn't copy heightmap render target to internal texture: %ls", *ErrorMessage.ToString());
-	}
-	InternalTexture->UpdateResource();
-
-	if (IsValid(HeightInternalData->GetRenderTarget()))
-	{
-		HeightInternalData->GetRenderTarget()->Modify();
-		HeightInternalData->CopyBackFromInternalTexture();
-	}
 
 	// Request a new landscape update to take into account the changes applied to the texture right away
 	//  Defer it till next frame (ExecuteOnGameThread) since requesting an update while updating won't do anything
@@ -1268,27 +1208,28 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 		return;
 	}
 
+	Modify();
+	PatchInfo->Modify();
+
 	if (PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::None)
 	{
-		PatchInfo->SetSourceMode(ELandscapeTexturePatchSourceMode::InternalTexture);
+		PatchInfo->SetSourceMode(ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget);
 	}
 	else if (IsValid(PatchInfo->InternalData))
 	{
-		if (PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture && IsValid(PatchInfo->InternalData->GetInternalTexture()))
-		{
-			PatchInfo->InternalData->GetInternalTexture()->Modify();
-		}
-		else if (PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget && IsValid(PatchInfo->InternalData->GetRenderTarget()))
+		if (PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget && IsValid(PatchInfo->InternalData->GetRenderTarget()))
 		{
 			PatchInfo->InternalData->GetRenderTarget()->Modify();
 		}
 	}
 
+	PatchInfo->SetWeightPatchTextureChannel(ELandscapeTexturePatchTextureChannel::Red, /*bAlwaysMarkDiry =*/true);
+
 	// Clear the default/shared weight patch alpha
 	WeightPatchesAlphaSettings.SetAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::None, this, /*bAlwaysMarkDiry =*/true);
 
 	// Clear the alpha overrides
-	PatchInfo->SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::None, /*bInOverrideAlpha =*/false);
+	PatchInfo->SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::None, /*bInOverrideAlpha =*/false, /*bAlwaysMarkDiry =*/true);
 	
 	if (!ensure(PatchInfo->InternalData))
 	{
@@ -1302,8 +1243,6 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 		PatchInfo->OverrideBlendMode = ELandscapeTexturePatchBlendMode::AlphaBlend;
 	}
 
-	// We're going to copy directly to the associated render target. Make sure there is one for us to copy to.
-	PatchInfo->InternalData->SetUseInternalTextureOnly(false, false);
 	UTextureRenderTarget2D* RenderTarget = PatchInfo->InternalData->GetRenderTarget();
 	if (!ensure(IsValid(RenderTarget)))
 	{
@@ -1349,8 +1288,6 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 
 		GraphBuilder.Execute();
 	});
-
-	PatchInfo->InternalData->SetUseInternalTextureOnly(PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture, true);
 
 	// Request a new landscape update to take into account the changes applied to the texture right away
 	//  Defer it till next frame (ExecuteOnGameThread) since requesting an update while updating won't do anything
@@ -1429,39 +1366,24 @@ void ULandscapeTexturePatch::GetRenderDependencies(TSet<UObject*>& OutDependenci
 {
 	Super::GetRenderDependencies(OutDependencies);
 
-	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture
-		&& HeightInternalData && HeightInternalData->GetInternalTexture())
-	{
-		OutDependencies.Add(HeightInternalData->GetInternalTexture());
-	}
-	else if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureAsset 
-		&& HeightTextureAsset)
+	if ((HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureAsset)
+		&& (HeightTextureAsset != nullptr))
 	{
 		OutDependencies.Add(HeightTextureAsset);
 	}
 
 	// Heightmap alpha texture
-	if (HeightAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::TextureAsset)
+	if ((HeightAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::TextureAsset)
+		&& (HeightAlphaSettings.AlphaTextureAsset != nullptr))
 	{
 		OutDependencies.Add(HeightAlphaSettings.AlphaTextureAsset);
 	}
-	else if (HeightAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::InternalTexture
-		&& HeightAlphaSettings.InternalAlphaData && HeightAlphaSettings.InternalAlphaData->GetInternalTexture())
-	{
-		OutDependencies.Add(HeightAlphaSettings.InternalAlphaData->GetInternalTexture());
-	}
 
 	// Weightmap alpha texture (Default alpha for all weight patches) 
-	if (WeightPatchesAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::TextureAsset)
+	if ((WeightPatchesAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::TextureAsset)
+		&& (WeightPatchesAlphaSettings.AlphaTextureAsset != nullptr))
 	{
 		OutDependencies.Add(WeightPatchesAlphaSettings.AlphaTextureAsset);
-	}
-	else if (WeightPatchesAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
-	{
-		if (WeightPatchesAlphaSettings.InternalAlphaData && WeightPatchesAlphaSettings.InternalAlphaData->GetInternalTexture())
-		{
-			OutDependencies.Add(WeightPatchesAlphaSettings.InternalAlphaData->GetInternalTexture());
-		}
 	}
 
 	// Individual weight patch data
@@ -1469,13 +1391,8 @@ void ULandscapeTexturePatch::GetRenderDependencies(TSet<UObject*>& OutDependenci
 		{ 
 			if (IsValid(InWeightPatch))
 			{
-				if (InWeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture
-					&& InWeightPatch->InternalData && InWeightPatch->InternalData->GetInternalTexture())
-				{
-					OutDependencies.Add(InWeightPatch->InternalData->GetInternalTexture());
-				}
-				else if (InWeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset
-					&& InWeightPatch->TextureAsset)
+				if ((InWeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset)
+					&& (InWeightPatch->TextureAsset != nullptr))
 				{
 					OutDependencies.Add(InWeightPatch->TextureAsset);
 				}
@@ -1484,16 +1401,10 @@ void ULandscapeTexturePatch::GetRenderDependencies(TSet<UObject*>& OutDependenci
 				if (InWeightPatch->bOverrideWeightAlphaSettings)
 				{
 					const FLandscapeTexturePatchAlphaSettings& PatchAlphaSettings = InWeightPatch->WeightPatchAlphaSettings;
-					if (PatchAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::TextureAsset)
+					if ((PatchAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::TextureAsset)
+						&& (PatchAlphaSettings.AlphaTextureAsset != nullptr))
 					{
 						OutDependencies.Add(PatchAlphaSettings.AlphaTextureAsset);
-					}
-					else if (PatchAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
-					{
-						if (PatchAlphaSettings.InternalAlphaData && PatchAlphaSettings.InternalAlphaData->GetInternalTexture())
-						{
-							OutDependencies.Add(PatchAlphaSettings.InternalAlphaData->GetInternalTexture());
-						}
 					}
 				}
 			}
@@ -1612,6 +1523,42 @@ void ULandscapeTexturePatch::CheckForErrors()
 					{
 						MarkPackageDirty();
 					})));
+	}
+
+	// Warn if the texture-backed render target hasn't been upgraded to the new lossless backing texture format :
+	if (int32 SuppressLegacyHeightFormatWarningValue = LandscapeTextureBackedRenderTargetLocals::CVarSuppressLegacyHeightFormatWarning->GetInt();
+		SuppressLegacyHeightFormatWarningValue < 2)
+	{
+		if (!IsTemplate()
+			&& (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
+			&& IsValid(HeightInternalData)
+			&& HeightInternalData->WasBuiltFromLandscapeNativeFormat())
+		{
+			FFormatNamedArguments Arguments;
+			Arguments.Add(TEXT("Package"), FText::FromString(*GetNameSafe(GetPackage())));
+			Arguments.Add(TEXT("Actor"), FText::FromString(*GetNameSafe(this)));
+		
+			EMessageSeverity::Type MessageSeverity = (SuppressLegacyHeightFormatWarningValue == 0) ? EMessageSeverity::Warning : EMessageSeverity::Info;
+
+			TSharedRef<FTokenizedMessage> Message = 
+			FMessageLog("MapCheck").Message(MessageSeverity)
+				->AddToken(FUObjectToken::Create(this))
+				->AddToken(FTextToken::Create(LOCTEXT("PatchTextureBackedRenderTargetUsesLegacyFormat_Body", "Patch was saved with a backing texture that still uses the "
+					"legacy height data format : this can lead to indeterminism issues because the legacy format was lossy in terms of precision. Please trigger a new render of the patch's render "
+					"target and re-save the patch (recommended) or ")))
+				->AddToken(FActionToken::Create(LOCTEXT("PatchTextureBackedRenderTargetUsesLegacyFormat_SuppressDeterminismWarningForPatch", "suppress warning for this patch (not recommended)"), FText(),
+					FOnActionTokenExecuted::CreateWeakLambda(this, [this]()
+						{
+							if (IsValid(HeightInternalData))
+							{
+								MarkPackageDirty();
+								HeightInternalData->SetWasBuiltFromLandscapeNativeFormat(false);
+							}
+						}), /*bInSingleUse = */true))
+				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("PatchTextureBackedRenderTargetUsesLegacyFormat_Details", ". (Package: {Package}, Actor: {Actor})."), Arguments)))
+				->AddToken(FTextToken::Create(LOCTEXT("PatchTextureBackedRenderTargetUsesLegacyFormat_SuppressDeterminismWarningWithCVar", 
+					"You can also silence this warning globally using the CVar LandscapePatch.TextureBackedRenderTarget.SuppressLegacyHeightFormatWarning.")));
+		}
 	}
 }
 
@@ -1818,9 +1765,64 @@ bool ULandscapeTexturePatch::GetInitResolutionFromLandscape(float ResolutionMult
 }
 
 #if WITH_EDITOR
+void ULandscapeTexturePatch::DeprecateInternalTextureMode()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Deprecate the various cases of InternalTexture source mode for height patching : 
+	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+	{
+		// For heightmaps, InternalTexture mode assumed NativePackedHeight encoding so we could be tempted to switch to NativePackedHeight here. However, at the same time we deprecated InternalTexture mode, 
+		//  we also converted HeightInternalData's internal texture format from native to a non-native RT in ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture with proper conversion params so 
+		//  in practice we don't need to switch to NativePackedHeight here
+		SetHeightSourceMode(ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget, /*bAlwaysMarkDirty =*/false);
+	}
+
+	if (HeightAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
+	{
+		SetHeightAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget, /*bAlwaysMarkDirty = */ false);
+	}
+
+	// Deprecate the various cases of InternalTexture source mode for weight patches :
+	if (WeightPatchesAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
+	{
+		SetWeightPatchAlphaSourceMode(/*InWeightmapLayerName = */NAME_None, ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget, /*bInOverrideAlpha =*/false, /*bAlwaysMarkDirty = */ false);
+	}
+
+	for (TObjectPtr<ULandscapeWeightPatchTextureInfo> WeightPatch : WeightPatches)
+	{
+		if (WeightPatch != nullptr)
+		{
+			if (WeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+			{
+				WeightPatch->SetSourceMode(ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget, /*bAlwaysMarkDirty =*/false);
+			}
+
+			if (WeightPatch->WeightPatchAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
+			{
+				WeightPatch->SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget, WeightPatch->bOverrideWeightAlphaSettings, /*bAlwaysMarkDirty = */ false);
+			}
+		}
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 void ULandscapeTexturePatch::PostLoad()
 {
 	Super::PostLoad();
+
+	// Run texture-backed render targets run PostLoad first, so that their inner data gets deprecated before we make any conversion decision (because of our own deprecation code): 
+	if (IsValid(HeightInternalData))
+	{
+		HeightInternalData->ConditionalPostLoad();
+	}
+	if (IsValid(HeightAlphaSettings.InternalAlphaData))
+	{
+		HeightAlphaSettings.InternalAlphaData->ConditionalPostLoad();
+	}
+	if (IsValid(WeightPatchesAlphaSettings.InternalAlphaData))
+	{
+		WeightPatchesAlphaSettings.InternalAlphaData->ConditionalPostLoad();
+	}
 
 	// Handle weight/height patch alpha channel and blend mode deprecation
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::LandscapeTexturePatchAlphaOverride)
@@ -1828,8 +1830,8 @@ void ULandscapeTexturePatch::PostLoad()
 		// Weight patches used the height blend mode as the default fallback. Copy the legacy height fallback to the weight patches default blend mode
 		WeightPatchesBlendMode = BlendMode;
 	
-		// Reset the height texture channel if the user is using native encoding/internal texture
-		if (HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture || HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
+		// Reset the height texture channel if the user is using native encoding
+		if (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
 		{
 			HeightTextureChannel = ELandscapeTexturePatchTextureChannel::None;
 		}
@@ -1850,13 +1852,20 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (WeightPatch && WeightPatch->bUseAlphaChannel_DEPRECATED)
 			{
 				// Set the override alpha source mode
-				WeightPatch->SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel,
-					/*bInOverrideAlpha =*/true,
-					/*bAlwaysMarkDirty = */ false);
+				WeightPatch->SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel, /*bInOverrideAlpha =*/true, /*bAlwaysMarkDirty = */ false);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}
+
+	DeprecateInternalTextureMode();
+}
+
+void ULandscapeTexturePatch::PostEditImport()
+{
+	Super::PostEditImport();
+
+	DeprecateInternalTextureMode();
 }
 
 void ULandscapeTexturePatch::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -1869,9 +1878,7 @@ void ULandscapeTexturePatch::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		{
 			// When changing source mode in the detail panel to a render target, we need to know the format to use, particularly 
 			// whether we need an alpha channel
-			if ((DetailPanelHeightSourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget
-					// This also affects an internal texture if we're copying from a texture asset, because we copy through render target
-					|| DetailPanelHeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+			if ((DetailPanelHeightSourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
 				// However we don't want to touch the format if we started with a render target source mode, because that would clear
 				// the render target before we can copy it to an internal texture (if that's what we're switching to).
 				&& HeightSourceMode != ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
@@ -1912,11 +1919,6 @@ void ULandscapeTexturePatch::PostEditChangeProperty(FPropertyChangedEvent& Prope
 			{
 				SetHeightAlphaSourceMode(HeightAlphaSettings.DetailPanelAlphaSourceMode);
 			}
-		}
-		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FLandscapeTexturePatchEncodingSettings, ZeroInEncoding)
-			|| PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FLandscapeTexturePatchEncodingSettings, WorldSpaceEncodingScale))
-		{
-			UpdateHeightConvertToNativeParamsIfNeeded();
 		}
 	}
 
@@ -1990,6 +1992,47 @@ void ULandscapeWeightPatchTextureInfo::PreDuplicate(FObjectDuplicationParameters
 		}
 	}
 }
+
+void ULandscapeWeightPatchTextureInfo::DeprecateInternalTextureMode()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Handle InternalTexture source mode deprecation : 
+	if (SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+	{
+		SetSourceMode(ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget, /*bAlwaysMarkDirty = */ false);
+	}
+
+	if (WeightPatchAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
+	{
+		SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget, bOverrideWeightAlphaSettings, /*bAlwaysMarkDirty = */ false);
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void ULandscapeWeightPatchTextureInfo::PostLoad()
+{
+	Super::PostLoad();
+
+	// Run texture-backed render targets run PostLoad first, so that their inner data gets deprecated before we make any conversion decision (because of our own deprecation code): 
+	if (IsValid(InternalData))
+	{
+		// Make sure that render backed render targets get post-loaded first
+		InternalData->ConditionalPostLoad();
+	}
+	if (IsValid(WeightPatchAlphaSettings.InternalAlphaData))
+	{
+		WeightPatchAlphaSettings.InternalAlphaData->ConditionalPostLoad();
+	}
+
+	DeprecateInternalTextureMode();
+}
+
+void ULandscapeWeightPatchTextureInfo::PostEditImport()
+{
+	Super::PostEditImport();
+
+	DeprecateInternalTextureMode();
+}
 #endif // WITH_EDITOR
 
 void ULandscapeTexturePatch::Serialize(FArchive& Ar)
@@ -1998,19 +2041,27 @@ void ULandscapeTexturePatch::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 }
 
-void ULandscapeWeightPatchTextureInfo::SetSourceMode(ELandscapeTexturePatchSourceMode NewMode)
+void ULandscapeWeightPatchTextureInfo::SetSourceMode(ELandscapeTexturePatchSourceMode NewMode, bool bAlwaysMarkDirty)
 {
 #if WITH_EDITOR
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Handle deprecated mode so that InternalTexture doesn't ever percolate through
+	if (NewMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+	{
+		NewMode = ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (SourceMode == NewMode)
 	{
 		return;
 	}
-	Modify();
+	Modify(bAlwaysMarkDirty);
 
 	if (!IsTemplate())
 	{
-		TransitionSourceModeInternal(SourceMode, NewMode);
+		TransitionSourceModeInternal(SourceMode, NewMode, bAlwaysMarkDirty);
 	}
 	// In a template, it is not safe to try to allocate a texture, etc. All we do is clear out the
 	// texture asset pointer if it is not needed, to avoid referencing assets unnecessarily.
@@ -2024,9 +2075,18 @@ void ULandscapeWeightPatchTextureInfo::SetSourceMode(ELandscapeTexturePatchSourc
 #endif // WITH_EDITOR
 }
 
-void ULandscapeWeightPatchTextureInfo::SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InSourceMode, bool bInOverrideAlpha, bool bAlwaysMarkDirty/*=true*/)
+void ULandscapeWeightPatchTextureInfo::SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InSourceMode, bool bInOverrideAlpha, bool bAlwaysMarkDirty)
 {
 #if WITH_EDITOR
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Handle deprecated mode so that InternalTexture doesn't ever percolate through
+	if (InSourceMode == ELandscapeTexturePatchAlphaSourceMode::InternalTexture)
+	{
+		InSourceMode = ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// Early return if override and source do not change
 	if (bOverrideWeightAlphaSettings == bInOverrideAlpha && WeightPatchAlphaSettings.GetAlphaSourceMode() == InSourceMode)
 	{
@@ -2039,11 +2099,11 @@ void ULandscapeWeightPatchTextureInfo::SetWeightPatchAlphaSourceMode(ELandscapeT
 	// When bInOverrideAlpha is false, the weightmap layer will fallback to the shared weightmap alpha. Reset the override source mode to clear internal data
 	if (bOverrideWeightAlphaSettings)
 	{
-		WeightPatchAlphaSettings.SetAlphaSourceMode(InSourceMode, this);
+		WeightPatchAlphaSettings.SetAlphaSourceMode(InSourceMode, this, bAlwaysMarkDirty);
 	}
 	else
 	{
-		WeightPatchAlphaSettings.SetAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::None, this);
+		WeightPatchAlphaSettings.SetAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode::None, this, bAlwaysMarkDirty);
 	}
 
 	// Weightmap alpha channel is only utilized when SourceTextureChannel (weightmap's alpha) is selected. All other alpha modes generate a second alpha specific texture
@@ -2107,7 +2167,7 @@ void ULandscapeWeightPatchTextureInfo::SetWeightPatchAlphaTextureTransform(const
 }
 
 #if WITH_EDITOR
-void ULandscapeWeightPatchTextureInfo::TransitionSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode)
+void ULandscapeWeightPatchTextureInfo::TransitionSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode, bool bAlwaysMarkDirty)
 {
 	using namespace LandscapeTexturePatchLocals;
 
@@ -2117,7 +2177,8 @@ void ULandscapeWeightPatchTextureInfo::TransitionSourceModeInternal(ELandscapeTe
 		Resolution = OwningPatch->GetResolution();
 	}
 
-	TransitionSourceMode<ULandscapeWeightTextureBackedRenderTarget>(SourceMode, NewMode, TextureAsset, InternalData, WeightPatchTextureChannel, [&Resolution, this]()
+	TransitionSourceMode<ULandscapeWeightTextureBackedRenderTarget>(SourceMode, NewMode, bAlwaysMarkDirty, /*InternalTextureClearColor = */FLinearColor::Black, TextureAsset, InternalData, WeightPatchTextureChannel,
+		[&Resolution, this]()
 	{
 		ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(this);
 		// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
@@ -2127,25 +2188,35 @@ void ULandscapeWeightPatchTextureInfo::TransitionSourceModeInternal(ELandscapeTe
 			InternalDataToReturn->SetFlags(RF_Transactional);
 		}
 		InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
+			InternalDataToReturn->SetUseAlphaChannel(WeightPatchAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel);
 		return InternalDataToReturn;
 	});
 }
 #endif
 
-void ULandscapeTexturePatch::SetHeightSourceMode(ELandscapeTexturePatchSourceMode NewMode)
+void ULandscapeTexturePatch::SetHeightSourceMode(ELandscapeTexturePatchSourceMode NewMode, bool bAlwaysMarkDirty)
 {
 #if WITH_EDITOR
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Handle deprecated mode so that InternalTexture doesn't ever percolate through
+	if (NewMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+	{
+		NewMode = ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	using namespace LandscapeTexturePatchLocals;
 
 	if (HeightSourceMode == NewMode)
 	{
 		return;
 	}
-	Modify();
+	Modify(bAlwaysMarkDirty);
 
 	if (!IsTemplate())
 	{
-		TransitionHeightSourceModeInternal(HeightSourceMode, NewMode);
+		TransitionHeightSourceModeInternal(HeightSourceMode, NewMode, bAlwaysMarkDirty);
 	}
 	// In a template, it is not safe to try to allocate a texture, etc. All we do is clear out the
 	// texture asset pointer if it is not needed, to avoid referencing assets unnecessarily.
@@ -2180,8 +2251,8 @@ void ULandscapeTexturePatch::SetHeightTextureChannel(ELandscapeTexturePatchTextu
 		return;
 	}
 
-	// When the height uses internal texture / native packed height we limit the user to RG texture color channels
-	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture || HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
+	// When the height uses native packed height we limit the user to RG texture color channels
+	if (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
 	{
 		Modify(bAlwaysMarkDirty);
 		HeightTextureChannel = ELandscapeTexturePatchTextureChannel::None;
@@ -2227,11 +2298,17 @@ void ULandscapeTexturePatch::SetHeightAlphaTextureChannel(ELandscapeTexturePatch
 }
 
 #if WITH_EDITOR
-void ULandscapeTexturePatch::TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode)
+void ULandscapeTexturePatch::TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode, bool bAlwaysMarkDirty)
 {
 	using namespace LandscapeTexturePatchLocals;
 
-	TransitionSourceMode<ULandscapeHeightTextureBackedRenderTarget>(HeightSourceMode, NewMode, HeightTextureAsset, HeightInternalData, HeightTextureChannel, [this]()
+	const bool bUsesNativeHeightEncoding = (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight);
+	
+	const FLinearColor InternalTextureClearColor = bUsesNativeHeightEncoding 
+			? LandscapeDataAccess::PackHeight(LandscapeDataAccess::MidValue).ReinterpretAsLinear() 
+			: FLinearColor::Black;
+	TransitionSourceMode<ULandscapeHeightTextureBackedRenderTarget>(HeightSourceMode, NewMode, bAlwaysMarkDirty, InternalTextureClearColor, HeightTextureAsset, HeightInternalData, HeightTextureChannel,
+		[this]()
 	{
 		ULandscapeHeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeHeightTextureBackedRenderTarget>(this);
 		// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
@@ -2242,13 +2319,12 @@ void ULandscapeTexturePatch::TransitionHeightSourceModeInternal(ELandscapeTextur
 		}
 		InternalDataToReturn->SetResolution(ResolutionX, ResolutionY);
 		InternalDataToReturn->SetFormat(HeightRenderTargetFormat);
-		InternalDataToReturn->ConversionParams = GetHeightConvertToNativeParams();
 
 		return InternalDataToReturn;
 	});
 
-	// When the Height Patch data uses InternalTexture mode/Native encoding we explicitly use the RG texture color channels
-	if (NewMode == ELandscapeTexturePatchSourceMode::InternalTexture || HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
+	// When the Height Patch data uses Native encoding we explicitly use the RG texture color channels
+	if (bUsesNativeHeightEncoding)
 	{
 		HeightTextureChannel = ELandscapeTexturePatchTextureChannel::None;
 	}
@@ -2281,6 +2357,8 @@ void ULandscapeTexturePatch::SetHeightTextureAsset(UTexture* TextureIn)
 		UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::SetHeightTextureAsset: Invalid texture. Virtual textures are not supported.");
 		return;
 	}
+
+	Modify();
 	HeightTextureAsset = TextureIn;
 }
 
@@ -2296,6 +2374,13 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::GetHeightRenderTarget(bool bMark
 	if (bMarkDirty)
 	{
 		MarkPackageDirty();
+
+		// When marking dirty, that's because we suppose that the render target will be written to. This is our only chance to indicate that the render target has been re-rendered
+		//  and is therefore not dependent on the legacy format anymore
+		if (HeightInternalData)
+		{
+			HeightInternalData->SetWasBuiltFromLandscapeNativeFormat(false);
+		}
 	}
 
 	// In templates (i.e. in blueprint editor), it's not safe to create textures, so if we are an instantiation
@@ -2311,7 +2396,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::GetHeightRenderTarget(bool bMark
 	{
 		if (!HeightInternalData || !HeightInternalData->GetRenderTarget())
 		{
-			TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode::None, HeightSourceMode);
+			TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode::None, HeightSourceMode, bMarkDirty);
 		}
 
 		return ensure(HeightInternalData) ? HeightInternalData->GetRenderTarget() : nullptr;
@@ -2321,6 +2406,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::GetHeightRenderTarget(bool bMark
 	return nullptr;
 }
 
+// Deprecated
 UTexture2D* ULandscapeTexturePatch::GetHeightInternalTexture()
 {
 #if WITH_EDITOR
@@ -2331,8 +2417,7 @@ UTexture2D* ULandscapeTexturePatch::GetHeightInternalTexture()
 	}
 
 	// Allocate data if needed (see comment in GetHeightRenderTarget)
-	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget
-		|| HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
 	{
 		if (!HeightInternalData || !HeightInternalData->GetInternalTexture())
 		{
@@ -2346,15 +2431,7 @@ UTexture2D* ULandscapeTexturePatch::GetHeightInternalTexture()
 	return nullptr;
 }
 
-UTextureRenderTarget2D* ULandscapeTexturePatch::GetHeightAlphaRenderTarget()
-{
-#if WITH_EDITOR
-	return HeightAlphaSettings.GetAlphaRenderTarget(this);
-#else
-	return nullptr;
-#endif // WITH_EDITOR
-}
-
+// Deprecated
 UTexture2D* ULandscapeTexturePatch::GetHeightAlphaInternalTexture()
 {
 #if WITH_EDITOR
@@ -2364,29 +2441,26 @@ UTexture2D* ULandscapeTexturePatch::GetHeightAlphaInternalTexture()
 #endif // WITH_EDITOR
 }
 
-void ULandscapeTexturePatch::UpdateHeightConvertToNativeParamsIfNeeded()
+void ULandscapeTexturePatch::SetHeightEncodingMode(ELandscapeTextureHeightPatchEncoding EncodingMode)
 {
 #if WITH_EDITOR
-	if (HeightInternalData)
+	if (HeightEncoding != EncodingMode)
 	{
-		FLandscapeHeightPatchConvertToNativeParams ConversionParams = GetHeightConvertToNativeParams();
-		if (ConversionParams.HeightScale == 0)
+		Modify();
+		HeightEncoding = EncodingMode;
+
+		// When the height uses native packed height we limit the user to RG texture color channels
+		if (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
 		{
-			// If the scale is 0, then storing in the texture would lose the data we have,
-			// so keep whatever the previous storage encoding was if nonzero, otherwise set to 1.
-			ConversionParams.HeightScale = HeightInternalData->ConversionParams.HeightScale != 0 ? HeightInternalData->ConversionParams.HeightScale
-				: 1;
+			HeightTextureChannel = ELandscapeTexturePatchTextureChannel::None;
 		}
-		
-		if (ConversionParams.ZeroInEncoding != HeightInternalData->ConversionParams.ZeroInEncoding
-			|| ConversionParams.HeightScale != HeightInternalData->ConversionParams.HeightScale
-			|| ConversionParams.HeightOffset != HeightInternalData->ConversionParams.HeightOffset)
+		// Any other mode than NativePackedHeight should use a texture channel so pick R as the default
+		else if (HeightTextureChannel == ELandscapeTexturePatchTextureChannel::None)
 		{
-			HeightInternalData->Modify();
-			HeightInternalData->ConversionParams = ConversionParams;
+			HeightTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
 		}
 	}
-#endif
+#endif // WITH_EDITOR
 }
 
 void ULandscapeTexturePatch::ResetHeightEncodingMode(ELandscapeTextureHeightPatchEncoding EncodingMode)
@@ -2405,8 +2479,6 @@ void ULandscapeTexturePatch::ResetHeightEncodingMode(ELandscapeTextureHeightPatc
 		HeightEncodingSettings.WorldSpaceEncodingScale = 1;
 	}
 	ResetHeightRenderTargetFormat();
-
-	UpdateHeightConvertToNativeParamsIfNeeded();
 #endif
 }
 
@@ -2423,10 +2495,15 @@ void ULandscapeTexturePatch::ResetHeightRenderTargetFormat()
 
 	SetHeightRenderTargetFormat(NewFormat);
 
-	// When the height uses internal texture / native packed height we limit the user to RG texture color channels
-	if (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight || HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture)
+	// When the height uses native packed height we limit the user to RG texture color channels
+	if (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
 	{
 		HeightTextureChannel = ELandscapeTexturePatchTextureChannel::None;
+	}
+	// Any other mode than NativePackedHeight should use a texture channel so pick R as the default
+	else if (HeightTextureChannel == ELandscapeTexturePatchTextureChannel::None)
+	{
+		HeightTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
 	}
 }
 #endif
@@ -2435,8 +2512,6 @@ void ULandscapeTexturePatch::SetHeightEncodingSettings(const FLandscapeTexturePa
 {
 	Modify();
 	HeightEncodingSettings = Settings;
-
-	UpdateHeightConvertToNativeParamsIfNeeded();
 }
 
 void ULandscapeTexturePatch::SetHeightRenderTargetFormat(ETextureRenderTargetFormat Format)
@@ -2463,8 +2538,6 @@ void ULandscapeTexturePatch::AddWeightPatch(const FName& WeightmapLayerName, ELa
 void ULandscapeTexturePatch::CreateWeightPatch(const FName& InWeightmapLayerName, ELandscapeTexturePatchSourceMode InSourceMode, ELandscapeTexturePatchAlphaSourceMode InAlphaSourceMode)
 {
 #if WITH_EDITOR
-	using namespace LandscapeTexturePatchLocals;
-
 	// Try to modify an existing entry instead if possible
 	for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
 	{
@@ -2499,28 +2572,15 @@ void ULandscapeTexturePatch::CreateWeightPatch(const FName& InWeightmapLayerName
 	ULandscapeWeightPatchTextureInfo* NewWeightPatch = NewObject<ULandscapeWeightPatchTextureInfo>(this, NAME_None, NewObjectFlags);
 
 	NewWeightPatch->WeightmapLayerName = InWeightmapLayerName;
-	NewWeightPatch->SourceMode = InSourceMode;
-	NewWeightPatch->DetailPanelSourceMode = InSourceMode;
 
+	// Set the alpha source mode before the source mode, so that the internal data gets created with the proper alpha channel usage :
 	if (InAlphaSourceMode != ELandscapeTexturePatchAlphaSourceMode::None)
 	{
 		NewWeightPatch->SetWeightPatchAlphaSourceMode(InAlphaSourceMode, /*bInOverrideAlpha =*/true);
 	}
+	NewWeightPatch->SetSourceMode(InSourceMode);
 
-	if (NewWeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture
-		|| NewWeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
-	{
-		NewWeightPatch->InternalData = NewObject<ULandscapeWeightTextureBackedRenderTarget>(NewWeightPatch);
-		// Only set the transactional flag on that new sub-object if the weight patch is (it can happen that is is made temporarily non-transactional in which case, we don't want
-		//  one of its sub-objects to become transactional) : 
-		if (NewWeightPatch->GetFlags() & RF_Transactional)
-		{
-			NewWeightPatch->InternalData->SetFlags(RF_Transactional);
-		}
-		NewWeightPatch->InternalData->SetResolution(ResolutionX, ResolutionY);
-		NewWeightPatch->InternalData->SetUseAlphaChannel(InAlphaSourceMode == ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel);
-		NewWeightPatch->InternalData->Initialize();
-	}
+	Modify();
 	WeightPatches.Add(NewWeightPatch);
 #endif // WITH_EDITOR
 }
@@ -2590,7 +2650,7 @@ void ULandscapeTexturePatch::SetWeightPatchAlphaSourceMode(const FName& InWeight
 	// Set the default weightmap alpha source mode for all weightmap patches
 	if (InWeightmapLayerName.IsNone())
 	{
-		WeightPatchesAlphaSettings.SetAlphaSourceMode(InNewSourceMode, this);
+		WeightPatchesAlphaSettings.SetAlphaSourceMode(InNewSourceMode, this, bAlwaysMarkDirty);
 		return;
 	}
 
@@ -2636,7 +2696,8 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::GetWeightPatchAlphaRenderTarget(
 		// returns the default (shared) weight patch render target or the specific override weight patch render target
 		return GetWeightPatchAlphaRenderTarget(WeightPatch, bMarkDirty);
 	}
-	return nullptr;
+
+	return WeightPatchesAlphaSettings.GetAlphaRenderTarget(this, bMarkDirty);
 }
 
 void ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset(const FName& InWeightmapLayerName, UTexture* InTexture, bool bInOverrideAlpha, bool bAlwaysMarkDirty)
@@ -2837,17 +2898,12 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::GetWeightPatchRenderTarget(const
 
 	if (TObjectPtr<ULandscapeWeightPatchTextureInfo> WeightPatch = GetWeightPatch(InWeightmapLayerName, ANSI_TO_TCHAR(__FUNCTION__)))
 	{
-		if (bMarkDirty)
-		{
-			MarkPackageDirty();
-		}
-
-		return GetWeightPatchRenderTarget(WeightPatch);
+		return GetWeightPatchRenderTarget(WeightPatch, bMarkDirty);
 	}
 	return nullptr;
 }
 
-UTextureRenderTarget2D* ULandscapeTexturePatch::GetWeightPatchRenderTarget(ULandscapeWeightPatchTextureInfo* WeightPatch)
+UTextureRenderTarget2D* ULandscapeTexturePatch::GetWeightPatchRenderTarget(ULandscapeWeightPatchTextureInfo* WeightPatch, bool bMarkDirty)
 {
 #if WITH_EDITOR
 	if (IsTemplate() || !IsValid(WeightPatch))
@@ -2855,12 +2911,17 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::GetWeightPatchRenderTarget(ULand
 		return nullptr;
 	}
 
+	if (bMarkDirty)
+	{
+		MarkPackageDirty();
+	}
+
 	// Allocate data if needed (see comment in GetHeightRenderTarget)
 	if (WeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
 	{
 		if (!WeightPatch->InternalData || !WeightPatch->InternalData->GetRenderTarget())
 		{
-			WeightPatch->TransitionSourceModeInternal(ELandscapeTexturePatchSourceMode::None, WeightPatch->SourceMode);
+			WeightPatch->TransitionSourceModeInternal(ELandscapeTexturePatchSourceMode::None, WeightPatch->SourceMode, bMarkDirty);
 		}
 
 		return ensure(WeightPatch->InternalData) ? WeightPatch->InternalData->GetRenderTarget() : nullptr;
@@ -2930,6 +2991,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::GetWeightPatchAlphaRenderTarget(
 	}
 }
 
+// Deprecated
 UTexture2D* ULandscapeTexturePatch::GetWeightPatchAlphaInternalTexture(ULandscapeWeightPatchTextureInfo* WeightPatch, bool bMarkDirty)
 {
 	if (IsTemplate() || !IsValid(WeightPatch))
@@ -2947,6 +3009,7 @@ UTexture2D* ULandscapeTexturePatch::GetWeightPatchAlphaInternalTexture(ULandscap
 	}
 }
 
+// Deprecated
 UTexture2D* ULandscapeTexturePatch::GetWeightPatchInternalTexture(ULandscapeWeightPatchTextureInfo* WeightPatch)
 {
 #if WITH_EDITOR
@@ -2956,8 +3019,7 @@ UTexture2D* ULandscapeTexturePatch::GetWeightPatchInternalTexture(ULandscapeWeig
 	}
 
 	// Allocate data if needed (see comment in GetHeightRenderTarget)
-	if (WeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture 
-		|| WeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
+	if (WeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget)
 	{
 		if (!WeightPatch->InternalData || !WeightPatch->InternalData->GetInternalTexture())
 		{
@@ -2981,6 +3043,7 @@ void ULandscapeTexturePatch::SetWeightPatchTextureAsset(const FName& InWeightmap
 
 	if (TObjectPtr<ULandscapeWeightPatchTextureInfo> WeightPatch = GetWeightPatch(InWeightmapLayerName, ANSI_TO_TCHAR(__FUNCTION__)))
 	{
+		WeightPatch->Modify();
 		WeightPatch->TextureAsset = TextureIn;
 		return;
 	}
@@ -2993,6 +3056,7 @@ void ULandscapeTexturePatch::SetWeightPatchBlendModeOverride(const FName& InWeig
 {
 	if (TObjectPtr<ULandscapeWeightPatchTextureInfo> WeightPatch = GetWeightPatch(InWeightmapLayerName, ANSI_TO_TCHAR(__FUNCTION__)))
 	{
+		WeightPatch->Modify();
 		WeightPatch->OverrideBlendMode = BlendModeIn;
 		WeightPatch->bOverrideBlendMode = true;
 	}
@@ -3002,6 +3066,7 @@ void ULandscapeTexturePatch::ClearWeightPatchBlendModeOverride(const FName& InWe
 {
 	if (TObjectPtr<ULandscapeWeightPatchTextureInfo> WeightPatch = GetWeightPatch(InWeightmapLayerName, ANSI_TO_TCHAR(__FUNCTION__)))
 	{
+		WeightPatch->Modify();
 		WeightPatch->bOverrideBlendMode = false;
 	}
 }
@@ -3010,6 +3075,7 @@ void ULandscapeTexturePatch::SetEditVisibilityLayer(const FName& InWeightmapLaye
 {
 	if (TObjectPtr<ULandscapeWeightPatchTextureInfo> WeightPatch = GetWeightPatch(InWeightmapLayerName, ANSI_TO_TCHAR(__FUNCTION__)))
 	{
+		WeightPatch->Modify();
 		WeightPatch->bEditVisibilityLayer = bEditVisibilityLayer;
 	}
 }

@@ -37,12 +37,13 @@ public class LandscapePatch : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ImageCore",
 				"RenderCore",
 				"RHI",
 				"Projects", // IPluginManager
 			}
 			);
-
+			
 			if (Target.Type != TargetType.Server)
 			{
 				PrivateDependencyModuleNames.Add("Renderer");

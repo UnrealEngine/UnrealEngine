@@ -14,9 +14,6 @@ class UTextureRenderTarget2D;
 /**
  * A combination of a render target and UTexture2D that allows render target to be saved across save/load/etc
  * by copying the data back and forth from the internal texture.
- * 
- * After an Initialize() call, the internal texture will always be present, and the render target will be
- * present depending on how SetUseInternalTextureOnly is called (by default, present). 
  */
 UCLASS(Abstract)
 class ULandscapeTextureBackedRenderTargetBase : public UObject
@@ -28,17 +25,20 @@ public:
 	virtual UTextureRenderTarget2D* GetRenderTarget() { return RenderTarget; }
 	virtual UTexture2D* GetInternalTexture() { return InternalTexture; }
 
-	/**
-	 * 
-	 */
+	UE_DEPRECATED(5.9, "Internal Texture Only mode is deprecated. Use a UTexture2D instead")
 	virtual void SetUseInternalTextureOnly(bool bUseInternalTextureOnlyIn, bool bCopyExisting = true);
 
 	virtual void SetResolution(int32 SizeXIn, int32 SizeYIn);
 
-	virtual void Initialize();
 
-	virtual void CopyToInternalTexture() PURE_VIRTUAL(ULandscapeTextureBackedRenderTargetBase::CopyToInternalTexture);
-	virtual void CopyBackFromInternalTexture() PURE_VIRTUAL(ULandscapeTextureBackedRenderTargetBase::CopyBackFromInternalTexture);
+	/**
+	 * Initializes the render target and the internal backing texture
+	 * @param InClearColor color that the render target will be cleared to
+	 */
+	virtual void Initialize(const FLinearColor& InClearColor = FLinearColor::Black);
+
+	virtual bool CopyToInternalTexture();
+	virtual bool CopyBackFromInternalTexture();
 
 #if WITH_EDITOR
 	// UObject
@@ -61,10 +61,13 @@ protected:
 	virtual ETextureSourceFormat GetInternalTextureFormat() PURE_VIRTUAL(ULandscapeTextureBackedRenderTargetBase::GetInternalTextureFormat, return ETextureSourceFormat::TSF_G8;);
 	virtual ETextureRenderTargetFormat GetRenderTargetFormat() PURE_VIRTUAL(ULandscapeTextureBackedRenderTargetBase::GetRenderTargetFormat, return ETextureRenderTargetFormat::RTF_R8;);
 
-	void ReinitializeRenderTarget(bool bClear);
+	FString GetPrettyOwnerNameForDebug() const;
+	void ReinitializeRenderTarget(bool bClear, const FLinearColor& InClearColor = FLinearColor::Black);
 
 #if WITH_EDITOR
+	bool ValidateRenderTargetFormat();
 	UTexture2D* CreateInternalTexture();
+	virtual void OnInternalTextureReinitialized() {}
 #endif // WITH_EDITOR
 
 public:
@@ -80,6 +83,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = DebugData)
 	int32 SizeY = 32;
 
+	UE_DEPRECATED(5.9, "Internal Texture Only mode has been deprecated, it was synonimous with certain unneeded assumptions wrt heightmaps that led to precision issues. Use a UTexture2D instead")
 	UPROPERTY()
 	bool bUseInternalTextureOnly = false;
 
@@ -96,12 +100,8 @@ class ULandscapeWeightTextureBackedRenderTarget : public ULandscapeTextureBacked
 	GENERATED_BODY()
 
 public:
-
 	virtual void SetUseAlphaChannel(bool bUseAlphaChannelIn);
 
-	virtual void Initialize() override;
-	virtual void CopyToInternalTexture() override;
-	virtual void CopyBackFromInternalTexture() override;
 protected:
 	virtual ETextureSourceFormat GetInternalTextureFormat() override;
 	virtual ETextureRenderTargetFormat GetRenderTargetFormat() override;
@@ -116,20 +116,48 @@ class ULandscapeHeightTextureBackedRenderTarget : public ULandscapeTextureBacked
 	GENERATED_BODY()
 
 public:
+	//~ Begin UObject Interface
+	virtual void PostLoad() override;
+	//~ End UObject Interface
 
 	virtual void SetFormat(ETextureRenderTargetFormat FormatToUse);
+	virtual bool CopyToInternalTexture() override;
+	virtual bool CopyBackFromInternalTexture() override;
 
-	virtual void Initialize() override;
-	virtual void CopyToInternalTexture() override;
-	virtual void CopyBackFromInternalTexture() override;
+	void SetWasBuiltFromLandscapeNativeFormat(bool bInWasBuiltFromLandscapeNativeFormat);
+	bool WasBuiltFromLandscapeNativeFormat() const
+	{ 
+		return bWasBuiltFromLandscapeNativeFormat;
+	}
 
+	UE_DEPRECATED(5.9, "ConversionParams was only ever useful for converting from landscape native height format back and forth to other formats, but now that all RT types can be converted losslessly, this is not neede anymore, except for the (one-time) data conversion from the old format to the new")
 	UPROPERTY()
-	FLandscapeHeightPatchConvertToNativeParams ConversionParams;
+	FLandscapeHeightPatchConvertToNativeParams ConversionParams_DEPRECATED;
 
 protected:
-	virtual ETextureSourceFormat GetInternalTextureFormat() override { return ETextureSourceFormat::TSF_BGRA8; }
+	virtual ETextureSourceFormat GetInternalTextureFormat() override;
 	virtual ETextureRenderTargetFormat GetRenderTargetFormat() override { return RenderTargetFormat; }
+
+#if WITH_EDITOR
+	virtual void OnInternalTextureReinitialized() override;
+#endif // WITH_EDITOR
 
 	UPROPERTY()
 	TEnumAsByte<ETextureRenderTargetFormat> RenderTargetFormat = ETextureRenderTargetFormat::RTF_R32f;
+
+	// For deprecation purposes : if we load from a previous format, height textures were stored in the landscape native format (custom 16 bits format 
+	//  on RG channels for height) and we therefore have to perform a one-time conversion when copying back from internal texture
+	//  The property is an unset TOptional that gets set on PostLoad, such that : 
+	//  - For a new ULandscapeHeightTextureBackedRenderTarget, it's unset until CopyToInternalTexture() is called 
+	//  - For an existing ULandscapeHeightTextureBackedRenderTarget that gets loaded but has not been converted to the new format, it's unset until PostLoad(), then gets set to true
+	//  - For an existing ULandscapeHeightTextureBackedRenderTarget that gets loaded but has been converted already, it already has a false value in PostLoad (and forever), 
+	//  because CopyToInternalTexture() must have been called before serializing
+	//  Note: the same could have been achieved with a serialization version bump
+	UPROPERTY()
+	TOptional<bool> TextureRequiresConversionFromLandscapeNativeFormatOptional;
+
+	// Indicates the render target was built from a backing texture that was still using legacy landscape native format : these being subject to precision issues, the only
+	//  solution is for the user to trigger a new render of the render target, so this property allows to track this
+	UPROPERTY()
+	bool bWasBuiltFromLandscapeNativeFormat = false;
 };

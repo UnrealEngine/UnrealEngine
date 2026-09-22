@@ -3,6 +3,7 @@
 #include "LandscapeTextureBackedRenderTarget.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "ImageCoreUtils.h"
 #include "LandscapeDataAccess.h"
 #include "LandscapePatchUtil.h" // CopyTextureOnRenderThread
 #include "LandscapePatchLogging.h" 
@@ -12,33 +13,25 @@
 #include "RenderingThread.h"
 #include "TextureResource.h"
 #include "UObject/ObjectSaveContext.h"
+#include "RenderCaptureInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureBackedRenderTarget)
 
 namespace LandscapeTextureBackedRenderTargetLocals
 {
 #if WITH_EDITOR
-	// Copied from CameraCalibrationUtilsPrivate.cpp
-	void ClearTexture(UTexture2D* Texture, FColor ClearColor)
-	{
-		if (Texture)
-		{
-			// We need to wait for the platform data to be ready (if the texture was just created, it likely won't) :
-			FTextureCompilingManager::Get().FinishCompilation({ Texture });
-			if (ensure((Texture->GetPlatformData()->SizeX == Texture->GetSizeX()) && (Texture->GetPlatformData()->SizeY == Texture->GetSizeY())))
-			{
-			    TArray<FColor> Pixels;
-			    Pixels.Init(ClearColor, Texture->GetSizeX() * Texture->GetSizeY());
-    
-			    void* TextureData = Texture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
-    
-			    FMemory::Memcpy(TextureData, Pixels.GetData(), Pixels.Num() * sizeof(FColor));
-    
-			    Texture->GetPlatformData()->Mips[0].BulkData.Unlock();
-			    Texture->UpdateResource();
-			}
-		}
-	}
+	FAutoConsoleVariable CVarDiffOnCopyToInternalTexture(
+		TEXT("LandscapePatch.TextureBackedRenderTarget.PerformDiff"),
+		false,
+		TEXT("For debug purposes : performs a pixel-to-pixel diff when copying from RT to internal texture in order to validate whether the operation is lossless (some formats are not, but the user is warned about it)"));
+
+	FAutoConsoleVariable CVarSuppressLegacyHeightFormatWarning(
+		TEXT("LandscapePatch.TextureBackedRenderTarget.SuppressLegacyHeightFormatWarning"),
+		0,
+		TEXT("Hides warnings informing the user of potential indeterminism issues due to the usage of the legacy height format for backing textures.\n"
+			" 0: Show warnings\n"
+			" 1: Demote warnings to logs\n"
+			" 2: Hide warnings"));
 #endif // WITH_EDITOR
 }
 
@@ -47,10 +40,7 @@ void ULandscapeTextureBackedRenderTargetBase::PreSave(FObjectPreSaveContext Save
 {
 	Super::PreSave(SaveContext);
 
-	if (!bUseInternalTextureOnly)
-	{
-		CopyToInternalTexture();
-	}
+	CopyToInternalTexture();
 }
 
 // This gets called not just when loading, but also after duplication.
@@ -67,7 +57,7 @@ void ULandscapeTextureBackedRenderTargetBase::PostLoad()
 		}
 	}
 
-	if (!bUseInternalTextureOnly && IsValid(InternalTexture))
+	if (IsValid(InternalTexture))
 	{
 		InternalTexture->ConditionalPostLoad();
 
@@ -87,10 +77,7 @@ void ULandscapeTextureBackedRenderTargetBase::PreDuplicate(FObjectDuplicationPar
 {
 	Super::PreDuplicate(DupParams);
 
-	if (!bUseInternalTextureOnly)
-	{
-		CopyToInternalTexture();
-	}
+	CopyToInternalTexture();
 }
 
 // Called when serializing to text for copy/paste
@@ -98,10 +85,7 @@ void ULandscapeTextureBackedRenderTargetBase::ExportCustomProperties(FOutputDevi
 {
 	Super::ExportCustomProperties(Out, Indent);
 
-	if (!bUseInternalTextureOnly)
-	{
-		CopyToInternalTexture();
-	}
+	CopyToInternalTexture();
 }
 
 // Called after pasting
@@ -109,7 +93,7 @@ void ULandscapeTextureBackedRenderTargetBase::PostEditImport()
 {
 	Super::PostEditImport();
 
-	if (!bUseInternalTextureOnly && IsValid(InternalTexture))
+	if (IsValid(InternalTexture))
 	{
 		ReinitializeRenderTarget(/*bClear*/ false);
 
@@ -121,7 +105,7 @@ void ULandscapeTextureBackedRenderTargetBase::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	if (!bUseInternalTextureOnly && IsValid(InternalTexture))
+	if (IsValid(InternalTexture))
 	{
 		ReinitializeRenderTarget(/*bClear*/ false);
 
@@ -163,42 +147,9 @@ void ULandscapeTextureBackedRenderTargetBase::SetTemporarilyNonTransactional(boo
 
 #endif // WITH_EDITOR
 
+// Deprecated
 void ULandscapeTextureBackedRenderTargetBase::SetUseInternalTextureOnly(bool bUseInternalTextureOnlyIn, bool bCopyExisting)
 {
-#if WITH_EDITOR
-	if (bUseInternalTextureOnly == bUseInternalTextureOnlyIn)
-	{
-		return;
-	}
-
-	Modify();
-	bUseInternalTextureOnly = bUseInternalTextureOnlyIn;
-
-	if (bUseInternalTextureOnly)
-	{
-		// We're no longer using the render target, so copy it to internal texture
-		if (IsValid(RenderTarget) && bCopyExisting)
-		{
-			Modify();
-			CopyToInternalTexture();
-		}
-		RenderTarget = nullptr;
-	}
-	else
-	{
-		// We're back to using the render target, so initialize it from internal texture.
-
-		if (IsValid(InternalTexture)) // if initialized
-		{
-			ReinitializeRenderTarget(/*bClear*/ !bCopyExisting);
-
-			if (bCopyExisting)
-			{
-				CopyBackFromInternalTexture();
-			}
-		}
-	}
-#endif // WITH_EDITOR
 }
 
 void ULandscapeTextureBackedRenderTargetBase::SetResolution(int32 SizeXIn, int32 SizeYIn)
@@ -210,24 +161,31 @@ void ULandscapeTextureBackedRenderTargetBase::SetResolution(int32 SizeXIn, int32
 	}
 
 	Modify();
+
 	SizeX = SizeXIn;
 	SizeY = SizeYIn;
+
 	if (IsValid(RenderTarget))
 	{
 		RenderTarget->Modify();
 		RenderTarget->InitAutoFormat(SizeX, SizeY);
 		RenderTarget->UpdateResourceImmediate();
 	}
+
 	if (IsValid(InternalTexture))
 	{
 		InternalTexture->Modify();
-		InternalTexture->Source.Init(SizeX, SizeY, 1, 1, GetInternalTextureFormat());
+		const ETextureSourceFormat TextureFormat = GetInternalTextureFormat();
+		check(TextureFormat != TSF_Invalid);
+		InternalTexture->Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
 		InternalTexture->UpdateResource();
+		
+		OnInternalTextureReinitialized();
 	}
 #endif // WITH_EDITOR
 }
 
-void ULandscapeTextureBackedRenderTargetBase::Initialize()
+void ULandscapeTextureBackedRenderTargetBase::Initialize(const FLinearColor& InClearColor)
 {
 #if WITH_EDITOR
 	using namespace LandscapeTextureBackedRenderTargetLocals;
@@ -237,21 +195,16 @@ void ULandscapeTextureBackedRenderTargetBase::Initialize()
 		InternalTexture = CreateInternalTexture();
 	}
 
-	InternalTexture->Source.Init(SizeX, SizeY, 1, 1, GetInternalTextureFormat());
+	const ETextureSourceFormat TextureFormat = GetInternalTextureFormat();
+	check(TextureFormat != TSF_Invalid);
+	InternalTexture->Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
 	InternalTexture->UpdateResource();
 
-	if (bUseInternalTextureOnly)
-	{
-		RenderTarget = nullptr;
-	}
-	else
-	{
-		ReinitializeRenderTarget(/*bClear*/ true);
-	}
+	OnInternalTextureReinitialized();
+
+	ReinitializeRenderTarget(/*bClear*/ true, InClearColor);
 #endif // WITH_EDITOR
 }
-
-
 
 void ULandscapeWeightTextureBackedRenderTarget::SetUseAlphaChannel(bool bUseAlphaChannelIn)
 {
@@ -277,8 +230,12 @@ void ULandscapeWeightTextureBackedRenderTarget::SetUseAlphaChannel(bool bUseAlph
 	if (IsValid(InternalTexture))
 	{
 		InternalTexture->Modify();
-		InternalTexture->Source.Init(SizeX, SizeY, 1, 1, GetInternalTextureFormat());
+		const ETextureSourceFormat TextureFormat = GetInternalTextureFormat();
+		check(TextureFormat != TSF_Invalid); // The texture format is always known for weightmaps
+		InternalTexture->Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
 		InternalTexture->UpdateResource();
+
+		OnInternalTextureReinitialized();
 	}
 #endif // WITH_EDITOR
 }
@@ -293,82 +250,26 @@ ETextureSourceFormat ULandscapeWeightTextureBackedRenderTarget::GetInternalTextu
 	return bUseAlphaChannel ? ETextureSourceFormat::TSF_BGRA8 : ETextureSourceFormat::TSF_G8;
 }
 
-void ULandscapeWeightTextureBackedRenderTarget::Initialize()
-{
-#if WITH_EDITOR
-	using namespace LandscapeTextureBackedRenderTargetLocals;
-
-	Super::Initialize();
-
-	if (bUseInternalTextureOnly && ensure(InternalTexture))
-	{
-		ClearTexture(InternalTexture, FColor::White);
-	}
-#endif // WITH_EDITOR
-}
-
-void ULandscapeWeightTextureBackedRenderTarget::CopyToInternalTexture()
+bool ULandscapeTextureBackedRenderTargetBase::CopyBackFromInternalTexture()
 {
 #if WITH_EDITOR
 	using namespace LandscapeTextureBackedRenderTargetLocals;
 
 	if (!IsCopyingBackAndForthAllowed())
 	{
-		return;
-	}
-
-	if (!ensure(IsValid(RenderTarget)))
-	{
-		return;
-	}
-
-	if (!(ensure(IsValid(InternalTexture)) && InternalTexture->GetResource()))
-	{
-		Modify();
-		InternalTexture = CreateInternalTexture();
-		// The sizing and format doesn't matter because the UpdateTexture call below will deal with it.
-	}
-	else
-	{
-		// CopyToInternalTexture currently gets called in many non-dirty cases because we do not yet have a way to
-		// detect a true change to the render target. So, we set bAlwaysMarkDirty here to false to avoid spuriously
-		// marking the package dirty, since the internal texture may not be changing.
-		InternalTexture->Modify(false);
-	}
-
-	FText ErrorMessage;
-	if (RenderTarget->UpdateTexture(InternalTexture, CTF_Default, /*InAlphaOverride = */nullptr, /*InTextureChangingDelegate =*/ [](UTexture*){}, &ErrorMessage))
-	{
-		check(InternalTexture->Source.GetFormat() == GetInternalTextureFormat());
-		InternalTexture->UpdateResource();
-	}
-	else
-	{
-		UE_LOGF(LogLandscapePatch, Error, "Couldn't copy render target to internal texture: %ls", *ErrorMessage.ToString());
-	}
-#endif // WITH_EDITOR
-}
-
-void ULandscapeWeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
-{
-#if WITH_EDITOR
-	using namespace LandscapeTextureBackedRenderTargetLocals;
-
-	if (!IsCopyingBackAndForthAllowed())
-	{
-		return;
+		return false;
 	}
 
 	if (!ensure(IsValid(InternalTexture)))
 	{
-		return;
+		return false;
 	}
 	InternalTexture->UpdateResource();
 	FTextureCompilingManager::Get().FinishCompilation({ InternalTexture });
 
 	if (!InternalTexture->GetResource())
 	{
-		return;
+		return false;
 	}
 
 	bool bCreatedNewRenderTarget = false;
@@ -394,11 +295,15 @@ void ULandscapeWeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 		}
 		RenderTarget->RenderTargetFormat = GetRenderTargetFormat();
 		RenderTarget->InitAutoFormat(InternalTexture->GetResource()->GetSizeX(), InternalTexture->GetResource()->GetSizeY());
-		RenderTarget->UpdateResourceImmediate(false);
+		RenderTarget->UpdateResourceImmediate(/*bClearRenderTarget = */false);
 	}
 
 	FTextureResource* Source = InternalTexture->GetResource();
 	FTextureResource* Destination = RenderTarget->GetResource();
+	if (!ensure(Source && Destination))
+	{
+		return false;
+	}
 
 	ENQUEUE_RENDER_COMMAND(LandscapeTextureHeightPatchRTToTexture)(
 		[Source, Destination](FRHICommandListImmediate& RHICmdList)
@@ -406,8 +311,33 @@ void ULandscapeWeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 			UE::Landscape::PatchUtil::CopyTextureOnRenderThread(RHICmdList, *Source, *Destination);
 		});
 #endif // WITH_EDITOR
+
+	return true;
 }
 
+
+void ULandscapeHeightTextureBackedRenderTarget::PostLoad()
+{
+#if WITH_EDITOR
+	if (!IsTemplate())
+	{
+		// If not set, that's because we are loading old data that hasn't been converted yet
+		if (!TextureRequiresConversionFromLandscapeNativeFormatOptional.IsSet())
+		{
+			//  If the render target's format was RTF_RGBA8, it was already read/saved as-is in the previous version 
+			//  of CopyBackFromInternalTexture/CopyToInternalTexture, in which case we don't need a conversion step when reading this data
+			//  If it's any other format, it needs (a one-time) conversion in CopyBackFromInternalTexture : 
+			bool bDoesInnerTextureRequireConversionFromLandscapeNativeFormat = (RenderTargetFormat != RTF_RGBA8);
+		
+			TextureRequiresConversionFromLandscapeNativeFormatOptional = bDoesInnerTextureRequireConversionFromLandscapeNativeFormat;
+			// Indicate this format might contain precision issues : we expect this to be reset by the user when he's about to re-render to the render target :
+			bWasBuiltFromLandscapeNativeFormat = bDoesInnerTextureRequireConversionFromLandscapeNativeFormat;
+		}
+	}
+#endif // WITH_EDITOR
+
+	Super::PostLoad();
+}
 
 void ULandscapeHeightTextureBackedRenderTarget::SetFormat(ETextureRenderTargetFormat FormatToUse)
 {
@@ -416,6 +346,7 @@ void ULandscapeHeightTextureBackedRenderTarget::SetFormat(ETextureRenderTargetFo
 	{
 		return;
 	}
+
 	Modify();
 	RenderTargetFormat = FormatToUse;
 
@@ -428,37 +359,26 @@ void ULandscapeHeightTextureBackedRenderTarget::SetFormat(ETextureRenderTargetFo
 		RenderTarget->InitAutoFormat(SizeX, SizeY);
 		RenderTarget->UpdateResourceImmediate();
 	}
+
+	// Changing the render target format is a hard reset : no need to worry about height format conversion anymore :
+	TextureRequiresConversionFromLandscapeNativeFormatOptional = false;
+	bWasBuiltFromLandscapeNativeFormat = false;
 #endif // WITH_EDITOR
 }
 
-void ULandscapeHeightTextureBackedRenderTarget::Initialize()
-{
-#if WITH_EDITOR
-	using namespace LandscapeTextureBackedRenderTargetLocals;
-	Super::Initialize();
-
-	const FColor LandscapeNativeMidHeightColor = LandscapeDataAccess::PackHeight(LandscapeDataAccess::MidValue);
-
-	if (bUseInternalTextureOnly && ensure(InternalTexture))
-	{
-		ClearTexture(InternalTexture, LandscapeNativeMidHeightColor);
-	}
-#endif // WITH_EDITOR
-}
-
-void ULandscapeHeightTextureBackedRenderTarget::CopyToInternalTexture()
+bool ULandscapeTextureBackedRenderTargetBase::CopyToInternalTexture()
 {
 #if WITH_EDITOR
 	using namespace LandscapeTextureBackedRenderTargetLocals;
 
 	if (!IsCopyingBackAndForthAllowed())
 	{
-		return;
+		return false;
 	}
 
 	if (!ensure(IsValid(RenderTarget)))
 	{
-		return;
+		return false;
 	}
 
 	if (!(ensure(IsValid(InternalTexture)) && InternalTexture->GetResource()))
@@ -474,65 +394,123 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyToInternalTexture()
 		InternalTexture->Modify(false);
 	}
 
-	UTextureRenderTarget2D* NativeEncodingRenderTarget = RenderTarget;
+	// Warn the user in case an invalid render target format is used 
+	ValidateRenderTargetFormat();
 
-	// If the format doesn't match the format that we use generally for our internal texture, save the patch in our native
-	// height format, applying whatever scale/offset is relevant. The stored texture thus ends up being the native equivalent
-	// (with scale 1 and offset 0). This is easier than trying to support various kinds of RT-to-texture conversions.
-	if (NativeEncodingRenderTarget->RenderTargetFormat != ETextureRenderTargetFormat::RTF_RGBA8)
-	{
-		// We need a temporary render target to write the converted result, then we'll copy that to the texture.
-		NativeEncodingRenderTarget = NewObject<UTextureRenderTarget2D>(this);
-		NativeEncodingRenderTarget->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
-		NativeEncodingRenderTarget->InitAutoFormat(RenderTarget->SizeX, RenderTarget->SizeY);
-		NativeEncodingRenderTarget->UpdateResourceImmediate(false);
-
-		FTextureResource* Source = RenderTarget->GetResource();
-		FTextureResource* Destination = NativeEncodingRenderTarget->GetResource();
-
-		ENQUEUE_RENDER_COMMAND(LandscapeTextureHeightPatchRTToTexture)(
-			[this, Source, Destination](FRHICommandListImmediate& RHICmdList)
-			{
-				using namespace UE::Landscape;
-
-				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("LandscapeTextureHeightPatchConvertToNative"));
-
-				FRDGTextureRef SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Source->GetTexture2DRHI(), TEXT("ConversionSource")));
-				FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Destination->GetTexture2DRHI(), TEXT("ConversionDestination")));
-
-				FConvertToNativeLandscapePatchPS::AddToRenderGraph(GraphBuilder, SourceTexture, DestinationTexture, ConversionParams);
-
-				GraphBuilder.Execute();
-			});
-	}
+	const ETextureSourceFormat TextureFormat = GetInternalTextureFormat();
+	check(TextureFormat != TSF_Invalid); // With a valid render target, we should always have a valid texture format, since, for UTexture2D <-> UTextureRenderTarget2D, all formats are convertible
 
 	// This call does a flush for us, so the render target should be updated.
 	FText ErrorMessage;
-	if (NativeEncodingRenderTarget->UpdateTexture(InternalTexture, CTF_Default, /*InAlphaOverride = */nullptr, /*InTextureChangingDelegate =*/ [](UTexture*) {}, &ErrorMessage))
+	if (RenderTarget->UpdateTexture(InternalTexture, CTF_Default, /*InAlphaOverride = */nullptr, /*InTextureChangingDelegate =*/ [](UTexture*) {}, &ErrorMessage))
 	{
-		check(InternalTexture->Source.GetFormat() == GetInternalTextureFormat());
+		check(InternalTexture->Source.GetFormat() == TextureFormat); // If the internal texture was not of the proper format before, it should definitely be now
 		InternalTexture->UpdateResource();
 	}
 	else
 	{
-		UE_LOGF(LogLandscapePatch, Error, "Couldn't copy render target to internal texture: %ls", *ErrorMessage.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "%ls : couldn't copy render target to internal texture: %ls",
+			*GetPrettyOwnerNameForDebug(), *ErrorMessage.ToString());
+		return false;
+	}
+
+	// For validation purposes only, perform a diff between the generated image and the render target. Outputs a black pixel when the conversion is lossless and the value of the absolute difference otherwise. 
+	//  A render capture tool (e.g. RenderDoc) is needed for this to work 
+	if (CVarDiffOnCopyToInternalTexture->GetBool())
+	{
+		// Create a single, debug, persistent, RT for all of our diffs (this is only useful for the duration of the render capture underneath, so we don't need more than one and we don't need to bother releasing it
+		static UTextureRenderTarget2D* DiffRT = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("DebugDiffRenderTarget"), RF_Standalone);
+		DiffRT->RenderTargetFormat = RenderTarget->RenderTargetFormat;
+		DiffRT->InitAutoFormat(RenderTarget->SizeX, RenderTarget->SizeY);
+		DiffRT->UpdateResourceImmediate(/*bClearRenderTarget = */false);
+
+		// Wait for the texture to be fully built, to make sure the comparison is sound
+		InternalTexture->BlockOnAnyAsyncBuild();
+		InternalTexture->WaitForStreaming();
+
+		// For now, the resulting render target will simply be analyzed via a render capture tool so simply capture the whole diff operation via a FScopedCapture :
+		RenderCaptureInterface::FScopedCapture Capture(true, TEXT("DiffTextures"));
+		FTextureResource* Resource0 = RenderTarget->GetResource();
+		FTextureResource* Resource1 = InternalTexture->GetResource();
+		FTextureResource* DiffRTResource = DiffRT->GetResource();
+
+		ENQUEUE_RENDER_COMMAND(LandscapeTextureHeightPatchRTToTexture)(
+			[Resource0, Resource1, DiffRTResource](FRHICommandListImmediate& RHICmdList)
+			{
+				using namespace UE::Landscape;
+
+				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("DiffTextures"));
+
+				FRDGTextureRef Texture0 = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Resource0->GetTexture2DRHI(), TEXT("Texture0")));
+				FRDGTextureRef Texture1 = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Resource1->GetTexture2DRHI(), TEXT("Texture1")));
+
+				FDiffLandscapePatchPS::FParameters* ShaderParams = GraphBuilder.AllocParameters<FDiffLandscapePatchPS::FParameters>();
+				ShaderParams->InTexture0 = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Texture0, 0));
+				ShaderParams->InTexture1 = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Texture1, 0));
+				TRefCountPtr<IPooledRenderTarget> DiffRenderTarget = CreateRenderTarget(DiffRTResource->GetTexture2DRHI(), TEXT("DiffRT"));
+				FRDGTextureRef DiffTexture = GraphBuilder.RegisterExternalTexture(DiffRenderTarget);
+				ShaderParams->RenderTargets[0] = FRenderTargetBinding(DiffTexture, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0);
+
+				FDiffLandscapePatchPS::AddToRenderGraph(RDG_EVENT_NAME("DiffTextures"), GraphBuilder, ShaderParams);
+
+				GraphBuilder.Execute();
+			});
 	}
 #endif // WITH_EDITOR
+
+	return true;
 }
 
-void ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
+bool ULandscapeHeightTextureBackedRenderTarget::CopyToInternalTexture()
+{
+	bool bSuccess = Super::CopyToInternalTexture();
+	if (bSuccess)
+	{
+		// Indicate this texture has been successfully converted from the legacy landscape native format and can now be serialized as-is, since we don't rely on the landscape native format anymore
+		if (TextureRequiresConversionFromLandscapeNativeFormatOptional.Get(/*Default = */true))
+		{
+			Modify();
+			TextureRequiresConversionFromLandscapeNativeFormatOptional = false;
+		}
+	}
+
+	return bSuccess;
+}
+
+ETextureSourceFormat ULandscapeHeightTextureBackedRenderTarget::GetInternalTextureFormat()
+{
+	// Mimic what UTextureRenderTarget2D::CanConvertToTexture does (this will be validated when performing the UpdateTexture call anyway), to go from ETextureRenderTargetFormat to ETextureSourceFormat
+	EPixelFormat PixelFormat = GetPixelFormatFromRenderTargetFormat(RenderTargetFormat);
+	// All supported render target formats should have a valid pixel format
+	check(PixelFormat != PF_Unknown);
+	ERawImageFormat::Type RawFormat = FImageCoreUtils::GetRawImageFormatForPixelFormat(PixelFormat);
+	check(RawFormat != ERawImageFormat::Invalid);
+	ETextureSourceFormat TextureFormat = FImageCoreUtils::ConvertToTextureSourceFormat(RawFormat);
+	// And all render target formats should be convertible to textures 
+	check(TextureFormat != TSF_Invalid);
+	return TextureFormat;
+}
+
+bool ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 {
 #if WITH_EDITOR
 	using namespace LandscapeTextureBackedRenderTargetLocals;
 
+	// Easy case : the texture format is not using the legacy format, just straight copy the result from the texture to the render target
+	if (!TextureRequiresConversionFromLandscapeNativeFormatOptional.Get(/*Default = */false))
+	{
+		return Super::CopyBackFromInternalTexture();
+	}
+
+	// Then perform the previous code path, that re-interprets the texture data from its inner (legacy) native landscape format :
 	if (!IsCopyingBackAndForthAllowed())
 	{
-		return;
+		return false;
 	}
 
 	if (!ensure(IsValid(InternalTexture)))
 	{
-		return;
+		return false;
 	}
 
 	InternalTexture->UpdateResource();
@@ -540,7 +518,7 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 
 	if (!InternalTexture->GetResource())
 	{
-		return;
+		return false;
 	}
 
 	bool bCreatedNewRenderTarget = false;
@@ -566,20 +544,36 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 		}
 		RenderTarget->RenderTargetFormat = GetRenderTargetFormat();
 		RenderTarget->InitAutoFormat(InternalTexture->GetResource()->GetSizeX(), InternalTexture->GetResource()->GetSizeY());
+		RenderTarget->UpdateResourceImmediate(/*bClearRenderTarget = */false);
 	}
 
 	FTextureResource* Source = InternalTexture->GetResource();
 	FTextureResource* Destination = RenderTarget->GetResource();
 	if (!ensure(Source && Destination))
 	{
-		return;
+		return false;
 	}
 
 	// If we're in a different format, we need to "un-bake" the height from the texture.
 	if (RenderTarget->RenderTargetFormat != ETextureRenderTargetFormat::RTF_RGBA8)
 	{
+		// Legacy format case : start by warning the user to request an update of the render target and a re-save
+		FString WarningMessage = FString::Printf(TEXT("%ls : legacy data format found in internal texture for height texture-backed render target : this can lead to indeterminism issues because the legacy format "
+			"was lossy in terms of precision. Please trigger a new render of the render target and re-save (CVar LandscapePatch.TextureBackedRenderTarget.SuppressLegacyHeightFormatWarning can also be used to suppress "
+			"this warning, however the inderminism issue might remain until the render target is re-rendered)."),
+			*GetPrettyOwnerNameForDebug());
+		if (CVarSuppressLegacyHeightFormatWarning->GetInt() == 0)
+		{
+			UE_LOGF(LogLandscapePatch, Warning, "%ls", *WarningMessage);
+		}
+		else if (CVarSuppressLegacyHeightFormatWarning->GetInt() == 1)
+		{
+			UE_LOGF(LogLandscapePatch, Log, "%ls", *WarningMessage);
+		}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ENQUEUE_RENDER_COMMAND(LandscapeTextureHeightPatchRTToTexture)(
-			[this, Source, Destination](FRHICommandListImmediate& RHICmdList)
+			[ConversionParamsCopy = ConversionParams_DEPRECATED, Source, Destination](FRHICommandListImmediate& RHICmdList)
 			{
 				using namespace UE::Landscape;
 
@@ -588,10 +582,11 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 				FRDGTextureRef SourceTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Source->GetTexture2DRHI(), TEXT("ConversionSource")));
 				FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Destination->GetTexture2DRHI(), TEXT("ConversionDestination")));
 
-				FConvertBackFromNativeLandscapePatchPS::AddToRenderGraph(GraphBuilder, SourceTexture, DestinationTexture, ConversionParams);
+				FConvertBackFromNativeLandscapePatchPS::AddToRenderGraph(GraphBuilder, SourceTexture, DestinationTexture, ConversionParamsCopy);
 
 				GraphBuilder.Execute();
 			});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -603,6 +598,17 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 			});
 	}
 #endif // WITH_EDITOR
+
+	return true;
+}
+
+void ULandscapeHeightTextureBackedRenderTarget::SetWasBuiltFromLandscapeNativeFormat(bool bInWasBuiltFromLandscapeNativeFormat)
+{
+	if (bInWasBuiltFromLandscapeNativeFormat != bWasBuiltFromLandscapeNativeFormat)
+	{
+		Modify();
+		bWasBuiltFromLandscapeNativeFormat = bInWasBuiltFromLandscapeNativeFormat;
+	}
 }
 
 bool ULandscapeTextureBackedRenderTargetBase::IsCopyingBackAndForthAllowed()
@@ -615,7 +621,29 @@ bool ULandscapeTextureBackedRenderTargetBase::IsCopyingBackAndForthAllowed()
 		&& FApp::CanEverRender();
 }
 
-void ULandscapeTextureBackedRenderTargetBase::ReinitializeRenderTarget(bool bClear)
+FString ULandscapeTextureBackedRenderTargetBase::GetPrettyOwnerNameForDebug() const
+{
+	FString ActorName;
+	if (const AActor* Actor = GetTypedOuter<AActor>())
+	{
+		ActorName = Actor->GetActorNameOrLabel();
+	}
+
+	FString OuterName;
+	if (const UObject* Outermost = GetOuter())
+	{
+		OuterName = Outermost->GetFullName();
+	}
+
+	if (!ActorName.IsEmpty())
+	{
+		return FString::Printf(TEXT("%ls (actor : %ls)"), *OuterName, *ActorName);
+	}
+
+	return OuterName;
+}
+
+void ULandscapeTextureBackedRenderTargetBase::ReinitializeRenderTarget(bool bClear, const FLinearColor& InClearColor)
 {
 	if (!IsValid(RenderTarget))
 	{
@@ -633,10 +661,40 @@ void ULandscapeTextureBackedRenderTargetBase::ReinitializeRenderTarget(bool bCle
 	}
 	RenderTarget->RenderTargetFormat = GetRenderTargetFormat();
 	RenderTarget->InitAutoFormat(SizeX, SizeY);
+	if (bClear)
+	{
+		RenderTarget->ClearColor = InClearColor;
+	}
 	RenderTarget->UpdateResourceImmediate(bClear);
 }
 
 #if WITH_EDITOR
+
+bool ULandscapeTextureBackedRenderTargetBase::ValidateRenderTargetFormat()
+{
+	using namespace LandscapeTextureBackedRenderTargetLocals;
+	if (!IsValid(RenderTarget))
+	{
+		return true;
+	}
+
+	// Warn against invalid RT formats
+	if (RenderTarget->RenderTargetFormat == RTF_RGBA8_SRGB)
+	{
+		UE_LOGF(LogLandscapePatch, Warning, "%ls : the chosen Render Target format (RTF_RGBA8_SRGB) is not recommended (introduces gamma correction at render-time), prefer RTF_RGBA8",
+			*GetPrettyOwnerNameForDebug());
+		return false;
+	}
+	else if (RenderTarget->RenderTargetFormat == RTF_RGB10A2)
+	{
+		UE_LOGF(LogLandscapePatch, Warning, "%ls : the chosen Render Target format (RTF_RGB10A2) is lossy when it comes to conversion to/from texture and will introduce non-determinism, prefer RTF_RGBA8 or 16-bits formats",
+			*GetPrettyOwnerNameForDebug());
+		return false;
+	}
+
+	return true;
+}
+
 UTexture2D* ULandscapeTextureBackedRenderTargetBase::CreateInternalTexture()
 {
 	UTexture2D* Texture = NewObject<UTexture2D>(this);
@@ -649,13 +707,20 @@ UTexture2D* ULandscapeTextureBackedRenderTargetBase::CreateInternalTexture()
 	Texture->MipGenSettings = TMGS_NoMipmaps;
 	Texture->AddressX = TA_Clamp;
 	Texture->AddressY = TA_Clamp;
-	// TODO: How do we allow lossless compression, instead of disallowing compression entirely? Just setting 
-	// LossyCompressionAmount to ETextureLossyCompressionAmount::TLCA_None is not sufficient.
+	// Don't use block compression :
 	Texture->CompressionNone = true;
 	// If we don't do this, then each newly created empty texture created will request the DDC to re-compile it,
 	// which is problematic if the texture is being recreated over and over in a construction script.
 	Texture->Source.UseHashAsGuid();
 
 	return Texture;
+}
+
+void ULandscapeHeightTextureBackedRenderTarget::OnInternalTextureReinitialized()
+{
+	Super::OnInternalTextureReinitialized();
+
+	// The internal texture has been reinitialized, so there's nothing to read from it anymore when running CopyBackFromInternalTexture : 
+	TextureRequiresConversionFromLandscapeNativeFormatOptional = false;
 }
 #endif // WITH_EDITOR
