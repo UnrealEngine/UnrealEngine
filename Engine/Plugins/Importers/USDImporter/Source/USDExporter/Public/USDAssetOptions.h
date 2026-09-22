@@ -8,6 +8,7 @@
 
 #include "USDAssetOptions.generated.h"
 
+class UMaterialInterface;
 struct FAnalyticsEventAttribute;
 
 USTRUCT(BlueprintType)
@@ -31,9 +32,48 @@ struct FUsdMaterialBakingOptions
 		MP_SubsurfaceColor,
 		MP_AmbientOcclusion};
 
+	/**
+	 * When this is true we will pick the baked texture size for each material separately, based on the largest of the
+	 * textures that the material uses. This overrides DefaultTextureSize as well as any per-property CustomSize.
+	 *
+	 * The picked size is rounded up to the next power of two and then clamped to the Min and Max Automatic Texture Size
+	 * values. Note that materials that don't use any textures at all (e.g. fully procedural materials) will always end up
+	 * with the Max Automatic Texture Size, as we have nothing to go by for those.
+	 */
+	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Material baking options")
+	bool bAutomaticTextureSize = false;
+
 	/** Size of the baked texture for all properties that don't have a CustomSize set */
-	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Material baking options", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(
+		EditAnywhere,
+		config,
+		BlueprintReadWrite,
+		Category = "Material baking options",
+		meta = (ClampMin = "1", UIMin = "1", EditCondition = "!bAutomaticTextureSize")
+	)
 	FIntPoint DefaultTextureSize = FIntPoint{128, 128};
+
+	/** Smallest baked texture size that can be picked when bAutomaticTextureSize is enabled */
+	UPROPERTY(
+		EditAnywhere,
+		config,
+		BlueprintReadWrite,
+		AdvancedDisplay,
+		Category = "Material baking options",
+		meta = (ClampMin = "1", UIMin = "1", EditCondition = "bAutomaticTextureSize")
+	)
+	FIntPoint MinAutomaticTextureSize = FIntPoint{64, 64};
+
+	/** Largest baked texture size that can be picked when bAutomaticTextureSize is enabled */
+	UPROPERTY(
+		EditAnywhere,
+		config,
+		BlueprintReadWrite,
+		AdvancedDisplay,
+		Category = "Material baking options",
+		meta = (ClampMin = "1", UIMin = "1", EditCondition = "bAutomaticTextureSize")
+	)
+	FIntPoint MaxAutomaticTextureSize = FIntPoint{4096, 4096};
 
 	/** When this is true and a baked texture contains a single flat color we will write out that color value directly on the USD layer and skip
 	 * generating a texture */
@@ -111,6 +151,28 @@ struct FUsdMeshAssetOptions
 
 namespace UsdUtils
 {
+	/**
+	 * Returns the baked texture size to use for Material when bAutomaticTextureSize is enabled: The largest of the sizes
+	 * of the textures that Material uses, rounded up to the next power of two and clamped to [MinSize, MaxSize].
+	 *
+	 * Materials that don't use any textures will end up with MaxSize.
+	 */
+	USDEXPORTER_API FIntPoint GetAutomaticTextureSize(
+		const UMaterialInterface& Material,
+		const FIntPoint& MinSize,
+		const FIntPoint& MaxSize
+	);
+
+	/**
+	 * Returns a copy of Options where the automatic texture size (if enabled) has been resolved for Material: The picked
+	 * size ends up on DefaultTextureSize, the per-property CustomSize overrides are disabled and bAutomaticTextureSize is
+	 * cleared. Returns an unmodified copy of Options if bAutomaticTextureSize is disabled.
+	 */
+	USDEXPORTER_API FUsdMaterialBakingOptions ResolveMaterialBakingOptions(
+		const UMaterialInterface& Material,
+		const FUsdMaterialBakingOptions& Options
+	);
+
 	USDEXPORTER_API void AddAnalyticsAttributes(const FUsdMaterialBakingOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes);
 
 	USDEXPORTER_API void AddAnalyticsAttributes(const FUsdMeshAssetOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes);

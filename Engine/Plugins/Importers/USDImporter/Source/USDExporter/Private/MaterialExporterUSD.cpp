@@ -175,6 +175,9 @@ namespace UE::MaterialExporterUSD::Private
 		}
 	}
 
+	// Note that this expects options that have already been through UsdUtils::ResolveMaterialBakingOptions, so that
+	// DefaultTextureSize holds the size we'll actually bake with. That way we also re-export whenever an automatically
+	// picked size changes (e.g. after the material's textures are reimported at a different resolution)
 	void HashOptions(const FUsdMaterialBakingOptions& Options, FSHA1& VersionHash)
 	{
 		VersionHash.Update(reinterpret_cast<const uint8*>(&Options.DefaultTextureSize), sizeof(Options.DefaultTextureSize));
@@ -271,10 +274,14 @@ bool UMaterialExporterUsd::ExportMaterial(
 {
 #if USE_USD_SDK
 
+	// Pick the texture size for this particular material if we're supposed to do that automatically. Note that we must do
+	// this before hashing, as the picked size is part of what identifies the exported material
+	const FUsdMaterialBakingOptions ResolvedOptions = UsdUtils::ResolveMaterialBakingOptions(Material, Options);
+
 	FSHAHash Hash;
 	FSHA1 SHA1;
 	UE::MaterialExporterUSD::Private::HashMaterial(Material, SHA1);
-	UE::MaterialExporterUSD::Private::HashOptions(Options, SHA1);
+	UE::MaterialExporterUSD::Private::HashOptions(ResolvedOptions, SHA1);
 	SHA1.Final();
 	SHA1.GetHash(&Hash.Hash[0]);
 	FString MaterialHashString = Hash.ToString();
@@ -355,11 +362,11 @@ bool UMaterialExporterUsd::ExportMaterial(
 
 	UnrealToUsd::ConvertMaterialToBakedSurface(
 		Material,
-		Options.Properties,
-		Options.DefaultTextureSize,
-		Options.TexturesDir,
+		ResolvedOptions.Properties,
+		ResolvedOptions.DefaultTextureSize,
+		ResolvedOptions.TexturesDir,
 		RootPrim,
-		Options.bConstantColorAsSingleValue
+		ResolvedOptions.bConstantColorAsSingleValue
 	);
 
 	if (MetadataOptions.bExportAssetInfo)
