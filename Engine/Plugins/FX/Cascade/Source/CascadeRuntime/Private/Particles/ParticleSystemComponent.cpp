@@ -1028,6 +1028,14 @@ void UParticleSystemComponent::CreateRenderState_Concurrent(FRegisterComponentCo
 	bJustRegistered = true;
 }
 
+void UParticleSystemComponent::PrecachePSOs()
+{
+	// Cascade has no CollectPSOPrecacheData. Super would Reset the component request
+	// latch and record an empty set, then CreateSceneProxy would CheckPSO against
+	// a request that was never submitted (or would wipe an in-flight asset wait).
+	PrecacheAssetPSOs(Template);
+}
+
 
 
 void UParticleSystemComponent::SendRenderTransform_Concurrent()

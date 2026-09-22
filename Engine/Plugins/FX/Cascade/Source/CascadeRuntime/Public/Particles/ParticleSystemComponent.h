@@ -1294,6 +1294,7 @@ public:
 	CASCADERUNTIME_API virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
 	CASCADERUNTIME_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	CASCADERUNTIME_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	CASCADERUNTIME_API virtual void PrecachePSOs() override;
 	CASCADERUNTIME_API virtual void GetUsedMaterials( TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false ) const override;
 	CASCADERUNTIME_API virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
 	CASCADERUNTIME_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;

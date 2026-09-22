@@ -541,7 +541,7 @@ FPrimitiveSceneProxy* UParticleSystemComponent::CreateSceneProxy()
 			PrecacheAssetPSOs(Template);
 		}
 
-		if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		if (PSOPrecacheComponentData.IsPSOPrecacheCalled() && CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 		{
 			UE_LOGF(LogParticles, Verbose, "Skipping CreateSceneProxy for UParticleSystemComponent %ls (UParticleSystem PSOs are still compiling)", *GetFullName());
 			return nullptr;
