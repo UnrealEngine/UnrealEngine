@@ -339,9 +339,7 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 	HeaderRow
 		.NameContent()
 		[
-			SNew(STextBlock)
-			.Text(PropertyHandle->GetPropertyDisplayName())
-			.Font(IDetailLayoutBuilder::GetDetailFont())
+			PropertyHandle->CreatePropertyNameWidget()
 		]
 		.ValueContent()
 		[
