@@ -7,6 +7,8 @@
 #include "Components/BillboardComponent.h"
 #include "LevelSequenceBurnIn.h"
 #include "DefaultLevelSequenceInstanceData.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
+#include "Evaluation/MovieSceneEvaluationState.h"
 #include "Engine/ActorChannel.h"
 #include "Engine/LevelStreaming.h"
 #include "Logging/MessageLog.h"
@@ -447,6 +449,26 @@ void ALevelSequenceActor::RefreshBurnIn()
 	}
 }
 
+static void InvalidateCachedBinding(ULevelSequencePlayer* Player, const FMovieSceneObjectBindingID& Binding)
+{
+	if (!Player)
+	{
+		return;
+	}
+
+	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = Player->FindSharedPlaybackState();
+	if (!SharedPlaybackState)
+	{
+		return;
+	}
+
+	if (FMovieSceneEvaluationState* EvaluationState = Player->GetEvaluationState())
+	{
+		const FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, SharedPlaybackState.ToSharedRef());
+		EvaluationState->Invalidate(Binding.GetGuid(), SequenceID);
+	}
+}
+
 void ALevelSequenceActor::SetBinding(FMovieSceneObjectBindingID Binding, const TArray<AActor*>& Actors, bool bAllowBindingsFromAsset)
 {
 	if (!Binding.IsValid())
@@ -458,11 +480,7 @@ void ALevelSequenceActor::SetBinding(FMovieSceneObjectBindingID Binding, const T
 	else
 	{
 		BindingOverrides->SetBinding(Binding, TArray<UObject*>(Actors), bAllowBindingsFromAsset);
-		if (GetSequencePlayer())
-		{
-			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
-		}
+		InvalidateCachedBinding(GetSequencePlayer(), Binding);
 	}
 }
 
@@ -496,11 +514,7 @@ void ALevelSequenceActor::AddBinding(FMovieSceneObjectBindingID Binding, AActor*
 	else
 	{
 		BindingOverrides->AddBinding(Binding, Actor, bAllowBindingsFromAsset);
-		if (GetSequencePlayer())
-		{
-			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
-		}
+		InvalidateCachedBinding(GetSequencePlayer(), Binding);
 	}
 }
 
@@ -534,11 +548,7 @@ void ALevelSequenceActor::RemoveBinding(FMovieSceneObjectBindingID Binding, AAct
 	else
 	{
 		BindingOverrides->RemoveBinding(Binding, Actor);
-		if (GetSequencePlayer())
-		{
-			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
-		}
+		InvalidateCachedBinding(GetSequencePlayer(), Binding);
 	}
 }
 
@@ -572,20 +582,24 @@ void ALevelSequenceActor::ResetBinding(FMovieSceneObjectBindingID Binding)
 	else
 	{
 		BindingOverrides->ResetBinding(Binding);
-		if (GetSequencePlayer())
-		{
-			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
-		}
+		InvalidateCachedBinding(GetSequencePlayer(), Binding);
 	}
 }
 
 void ALevelSequenceActor::ResetBindings()
 {
 	BindingOverrides->ResetBindings();
-	if (GetSequencePlayer())
+
+	if (ULevelSequencePlayer* Player = GetSequencePlayer())
 	{
-		GetSequencePlayer()->GetEvaluationState()->ClearObjectCaches(*GetSequencePlayer());
+		TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = Player->FindSharedPlaybackState();
+		if (SharedPlaybackState)
+		{
+			if (FMovieSceneEvaluationState* EvaluationState = Player->GetEvaluationState())
+			{
+				EvaluationState->ClearObjectCaches(SharedPlaybackState.ToSharedRef());
+			}
+		}
 	}
 }
 
