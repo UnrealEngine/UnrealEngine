@@ -15,6 +15,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/VerseValueProperty.h"
 
+#include "VVMInterpreterProfiler.h"
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
@@ -81,6 +82,25 @@
 
 #if !defined(PLATFORM_COMPILER_IWYU)
 static_assert(UE_AUTORTFM, "New VM depends on AutoRTFM.");
+#endif
+
+#if WITH_VERSE_VM_SELF_PROFILER
+#define VVM_PROFILE_OP_DISPATCH()                                                                             \
+	do                                                                                                        \
+	{                                                                                                         \
+		if (State.PC != &StopInterpreterSentry && State.PC != &ThrowRuntimeErrorSentry)                       \
+		{                                                                                                     \
+			VVM_PROFILE_DISPATCH(                                                                             \
+				*State.Frame->Procedure, State.PC->Opcode, State.Frame->Procedure->BytecodeOffset(State.PC)); \
+		}                                                                                                     \
+	}                                                                                                         \
+	while (false)
+#define VVM_PROFILE_OP_IC_MISS(Category) \
+	VVM_PROFILE_IC_MISS(                 \
+		*State.Frame->Procedure, Op.Opcode, State.Frame->Procedure->BytecodeOffset(State.PC), Category)
+#else
+#define VVM_PROFILE_OP_DISPATCH()
+#define VVM_PROFILE_OP_IC_MISS(...)
 #endif
 
 namespace Verse
@@ -2563,6 +2583,8 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		if (VProcedure* Procedure = Function.Procedure.Get().DynamicCast<VProcedure>())
 		{
+			VVM_PROFILE_VERSE_CALL();
+
 			if (NextPC)
 			{
 				VFrame& NewFrame = MakeFrameForCallee(
@@ -2637,6 +2659,8 @@ class AUTORTFM_DISABLE FInterpreter
 			[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
 
 		VValue OpEffectToken = IncomingEffectToken;
+
+		VVM_PROFILE_NATIVE_CALL(*NativeProcedure);
 
 		// We do not REQUIRE_CONCRETE(IncomingEffectToken) here- the native function glue does that only when necessary.
 		FNativeCallResult Result = Context.PushNativeFrame(
@@ -3348,6 +3372,8 @@ class AUTORTFM_DISABLE FInterpreter
 				DEF(Op.Dest, NewObject);
 				return {FOpResult::Return};
 			}
+
+			VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::Changed);
 		}
 
 		VValue NewObject;
@@ -3395,6 +3421,11 @@ class AUTORTFM_DISABLE FInterpreter
 			NewObject = Class.NewVObjectOfEmergentType(Context, EmergentType);
 			if constexpr (!std::is_same_v<OpType, FNewObjectSuspensionCaptures> && !std::is_same_v<OpType, FNewObjectICClassSuspensionCaptures>)
 			{
+				if constexpr (std::is_same_v<OpType, FOpNewObject>)
+				{
+					VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
+				}
+
 				Op.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(&EmergentType);
 				Op.CachedClass = &Class;
 				StoreStoreFence();
@@ -3451,6 +3482,8 @@ class AUTORTFM_DISABLE FInterpreter
 					return {FOpResult::Return};
 				}
 			}
+
+			VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::Changed);
 		}
 
 		VValue Self = ObjectOperand;
@@ -3510,6 +3543,8 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				if (CacheCase)
 				{
+					VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
+
 					Op.EmergentTypeOffset = CacheCase.EmergentTypeOffset;
 					EOpcode NewOpcode;
 					switch (CacheCase.Kind)
@@ -4200,6 +4235,8 @@ class AUTORTFM_DISABLE FInterpreter
 					}
 					return FOpResult{FOpResult::Return};
 				}
+
+				VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::Changed);
 			}
 
 			if constexpr (std::is_same_v<OpType, FOpCreateFieldICNativeStruct> || std::is_same_v<OpType, FOpCreateFieldICUObject>)
@@ -4220,6 +4257,8 @@ class AUTORTFM_DISABLE FInterpreter
 					}
 					return FOpResult{FOpResult::Return};
 				}
+
+				VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::Changed);
 			}
 
 			VUniqueString& FieldName = *Op.Name.Get();
@@ -4278,6 +4317,12 @@ class AUTORTFM_DISABLE FInterpreter
 					case FCreateFieldCacheCase::EKind::Invalid:
 						return FOpResult{FOpResult::Return};
 				}
+
+				if constexpr (std::is_same_v<OpType, FOpCreateField>)
+				{
+					VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
+				}
+
 				Op.SourceEmergentTypeOffset = InEmergentType;
 				Op.FieldIndex = CacheCase.FieldIndex;
 				Op.NextEmergentTypeOffset = CacheCase.NextEmergentTypeOffset;
@@ -5084,6 +5129,7 @@ class AUTORTFM_DISABLE FInterpreter
 	template <bool bPrintTrace>                                                                          \
 	V_PRESERVE_NONE V_NOSTACKPROT FOpResult::EKind Name##InternalDispatcher(uint32 HasOutermostPCBounds) \
 	{                                                                                                    \
+		VVM_PROFILE_OP_DISPATCH();                                                                       \
 		if constexpr (bPrintTrace)                                                                       \
 		{                                                                                                \
 			BeginTrace();                                                                                \
@@ -5852,7 +5898,6 @@ class AUTORTFM_DISABLE FInterpreter
 		TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
 		TArrayView<TWriteBarrier<VUniqueString>> NamedArguments = GetOperands(Op.NamedArguments);
 		TArrayView<FValueOperand> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
-
 		VValue IncomingEffectToken = EffectToken.Get(Context);
 
 		if (VFunction* Function = Callee.DynamicCast<VFunction>())
@@ -6067,6 +6112,8 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 
 			VBytecodeSuspension& BytecodeSuspension = CurrentSuspension->StaticCast<VBytecodeSuspension>();
+			VVM_PROFILE_SUSPENSION_DISPATCH(
+				*BytecodeSuspension.Procedure, BytecodeSuspension.Opcode, BytecodeSuspension.BytecodeOffset);
 
 			switch (BytecodeSuspension.Opcode)
 			{
@@ -6377,6 +6424,8 @@ public:
 
 	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true)
 	{
+		VVM_PROFILE_ENTRY_SCOPE();
+
 		if (VNativeProcedure* NativeProcedure = Function.Procedure.Get().DynamicCast<VNativeProcedure>())
 		{
 			// TODO(SOL-9810): Consider avoiding this extra VFunction::Args.
@@ -6387,10 +6436,12 @@ public:
 				[&](uint32 Arg) { return GetOperand(IncomingArguments[Arg]); },
 				[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
 
+			VVM_PROFILE_NATIVE_CALL(*NativeProcedure);
 			return NativeProcedure->Thunk(Context, Self, Args);
 		}
 
 		VProcedure& Procedure = Function.Procedure.Get().StaticCast<VProcedure>();
+		VVM_PROFILE_VERSE_CALL();
 
 		VRestValue ReturnSlot(0);
 
@@ -6446,6 +6497,8 @@ public:
 
 	static FOpResult Spawn(FRunningContext Context, VFunction& Function, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
 	{
+		VVM_PROFILE_ENTRY_SCOPE();
+
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 
@@ -6459,6 +6512,8 @@ public:
 		FOpResult::EKind Result = FOpResult::Return;
 		if (VProcedure* Procedure = Function.Procedure.Get().DynamicCast<VProcedure>())
 		{
+			VVM_PROFILE_VERSE_CALL();
+
 			VFrame& Frame = MakeFrameForCallee(
 				Context, CallerSpec.PC, CallerSpec.Frame, CallerSpec.ReturnSlot, *Procedure, Function.Self.Get(), Function.ParentScope.Get(),
 				Arguments.Num(), NamedArgs,
@@ -6499,6 +6554,7 @@ public:
 				[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
 				[&](uint32 Param, VValue Value) { new (Args.GetData() + Param) VValue(Value); });
 
+			VVM_PROFILE_NATIVE_CALL(*NativeCallee);
 			Context.PushNativeFrame(
 				NativeFrame->FailureContext,
 				Task,
@@ -6526,6 +6582,8 @@ public:
 
 	static FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task, FOp* AwaitPC = nullptr)
 	{
+		VVM_PROFILE_ENTRY_SCOPE();
+
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 
@@ -6594,6 +6652,8 @@ public:
 
 	static FOpResult::EKind Unwind(FRunningContext Context, VTask& Task)
 	{
+		VVM_PROFILE_ENTRY_SCOPE();
+
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
 

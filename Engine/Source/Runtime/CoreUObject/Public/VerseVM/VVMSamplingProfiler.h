@@ -55,6 +55,7 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	COREUOBJECT_API FSamplingProfiler();
 
 	COREUOBJECT_API void Start();
+	COREUOBJECT_API void StopAndWaitForExit();
 	void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }
 
 	/**

@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMSamplingProfiler.h"
+#include "VVMInterpreterProfiler.h"
 
 #include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
@@ -67,6 +68,15 @@ public:
 
 UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(VerseChannel, FVerseChannel,
 	"Verse sampling profiler", false);
+
+AUTORTFM_DISABLE static bool IsVerseTraceEnabled()
+{
+#if UE_TRACE_MINIMAL_ENABLED
+	return UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(VerseChannel);
+#else
+	return false;
+#endif
+}
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, DeclareString)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
@@ -242,11 +252,25 @@ void FSamplingProfiler::Start()
 		Thread =
 			TUniquePtr<FRunnableThread>(FForkProcessHelper::CreateForkableThread(
 				this, TEXT("Verse VM Sampling Profiler (Sampling)")));
+	}
+
+	if (IsVerseTraceEnabled() && !Processor.Thread)
+	{
 		Processor.Start(this);
 	}
 
 	// Wakes a thread that was parked by Pause().
 	WaitEvent.Notify();
+}
+
+void FSamplingProfiler::StopAndWaitForExit()
+{
+	Stop();
+	if (Thread)
+	{
+		Thread->WaitForCompletion();
+		Thread.Reset();
+	}
 }
 
 uint32 FSamplingProfiler::Run()
@@ -281,6 +305,12 @@ uint32 FSamplingProfiler::Run()
 			}
 
 			FPlatformProcess::Sleep(1.0f / 1000.0f);
+
+			VVM_PROFILE_SAMPLE();
+			if (!IsVerseTraceEnabled())
+			{
+				continue;
+			}
 
 			TArray<FContextImpl*> Snapshot;
 			{
@@ -337,6 +367,11 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame,
 		// Top-level task wrap-up: State.Frame is GlobalEmptyFrame and the only
 		// native frame is the EnterVM root with Callee=null, which would produce an
 		// empty callstack. Drop the sample.
+		return;
+	}
+
+	if (!IsVerseTraceEnabled())
+	{
 		return;
 	}
 
