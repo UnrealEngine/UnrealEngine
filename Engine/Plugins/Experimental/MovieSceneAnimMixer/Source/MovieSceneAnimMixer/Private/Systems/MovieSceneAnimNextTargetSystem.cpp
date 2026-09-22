@@ -497,7 +497,11 @@ UE::MovieScene::EAnimMixerBackend UMovieSceneAnimNextTargetSystem::ResolveBacken
 
 	// Keyed by the module rather than the actor, so the report only has to be waited for once per
 	// asset. An actor with no module yet is left out of that, or every such actor would share a key.
-	const UUAFSystem* Module = AnimNextComponent ? FAnimMixerUtils::GetUAFModule(AnimNextComponent) : nullptr;
+	const UUAFSystem* Module = nullptr;
+	if (AnimNextComponent)
+	{
+		Module = FAnimMixerUtils::GetUAFModule(AnimNextComponent);
+	}
 	const FObjectKey ModuleKey(Module);
 
 	FAnimMixerBackendFacts Facts;
