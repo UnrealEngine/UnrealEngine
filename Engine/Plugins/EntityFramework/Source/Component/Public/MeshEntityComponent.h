@@ -104,7 +104,7 @@ namespace verse {
 		UE_API TNonNullPtr<rigid_body> GetRigidBody();
 
 		/** Gets an asset pointer from the Mesh assets, could be null, static mesh or skinned asset */
-		UE_API UObject* GetUEAsset() const;
+		UE_API virtual UObject* GetUEAsset() const;
 
 		/** Verse material setters and getters */
 		UE_API void SetMaterial(const TObjectPtr<verse::material>& InMaterial, int32 Index);
