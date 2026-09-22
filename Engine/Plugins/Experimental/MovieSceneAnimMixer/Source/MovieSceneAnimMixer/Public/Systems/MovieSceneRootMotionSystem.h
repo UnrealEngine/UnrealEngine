@@ -136,6 +136,22 @@ public:
 	// editor offset gizmo can place its drawn root the way the runtime renders it.
 	MOVIESCENEANIMMIXER_API FTransform ConvertWorldSpaceRootToComponentSpace(const FTransform& InWorldSpaceRoot) const;
 
+	// Blends a root transform Sequencer wants into the root motion delta an upstream graph is
+	// producing, weighted towards Sequencer by InWeight. Both are in component space, and the
+	// result replaces InOutRootMotionDelta so pose history and locomotion follow Sequencer while
+	// it has authority and hand back as it blends out.
+	MOVIESCENEANIMMIXER_API void BlendIntoRootMotionDelta(
+		const FTransform& InRootTransform,
+		float InWeight,
+		FTransform& InOutRootMotionDelta) const;
+
+	// Sends a component-space root transform to its authored destination, moving the target
+	// component unless the destination keeps the motion on the attribute. Records the offset
+	// relative to the actor either way, which the transform track editor subtracts during auto-key.
+	MOVIESCENEANIMMIXER_API void ApplyRootTransformToTarget(
+		const FTransform& InRootTransform,
+		EMovieSceneRootMotionDestination InDestination);
+
 public:
 
 	TWeakObjectPtr<USceneComponent> OriginalBoundObject;
@@ -226,7 +242,7 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	 *  so the matched bone aligns with the underlying pose at the match time. */
 	FTransform BoneMatchTransform;
 	/** Bitmask specifying the conversions to perform */
-	ESpaceConversions Conversions;
+	ESpaceConversions Conversions = ESpaceConversions::None;
 	/** When set (bake only), the pre-conversion animation-space root is written here */
 	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
 	/** When set (bake only), the accumulated/initial-root transform the offset is applied

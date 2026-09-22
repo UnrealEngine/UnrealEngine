@@ -13,6 +13,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Animation/AnimNotifyQueue.h"
+#include "AnimMixerComponentTypes.h"
 #include "MovieSceneAnimMixerNotifyTypes.h"
 #include "MovieSceneAnimMixerSystem.generated.h"
 
@@ -70,6 +71,8 @@ struct FMovieSceneAnimMixerEntry
 
 	TWeakPtr<FMovieSceneAnimMixer> WeakMixer;
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
+	/** This entry's contribution as an anim node description. Set instead of EvalTask on the AnimOp path. */
+	UE::MovieScene::FAnimMixerNodeDescPtr NodeDesc;
 	/** Shared pointer to the root motion for this entry if it came from a FMovieSceneRootMotionSettings on a mixer
 	 * @note: Only to be used for lifetime management to keep FMovieSceneAnimMixer::WeakRootMotion alive!
 	 *        This may be null even if the result of the mix still has root motion */
@@ -121,6 +124,23 @@ struct FMovieSceneAnimMixerEntry
 		return Priority < RHS.Priority;
 	}
 };
+
+#if WITH_DEV_AUTOMATION_TESTS
+namespace UE::MovieScene
+{
+	/**
+	 * Runs the mixer's blend policy over a hand-built mixer and returns what each backend made of it.
+	 *
+	 * Both outputs come from a single pass of the same policy, so a difference between them is a
+	 * difference between the backends rather than between two descriptions of the arrangement.
+	 */
+	MOVIESCENEANIMMIXER_API bool BuildMixerOutputsForTest(
+		const FMovieSceneAnimMixer& Mixer,
+		TSharedPtr<UE::UAF::FEvaluationProgram>& OutProgram,
+		FAnimMixerNodeDescPtr& OutNodeTree,
+		const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* LayerBlendTaskMap = nullptr);
+}
+#endif
 
 // Key into the mixer map- one mixer per bound object per animation target
 
@@ -179,6 +199,44 @@ struct FMovieSceneAnimMixer
 	}
 };
 
+
+/**
+ * Closes a weighted average, turning the summed root back into a rotation.
+ *
+ * The generic normalize step only reaches bones, and the root transform is carried on an attribute,
+ * so without this the root keeps the length the summing gave it and scales the character by it.
+ */
+USTRUCT()
+struct FMovieSceneNormalizeRotationsWithRootMotionTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneNormalizeRotationsWithRootMotionTask)
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+};
+
+/**
+ * Starts a weighted average, keeping the root transform's weight.
+ *
+ * The generic attribute code normalises a rotation after scaling it, and a normalised quaternion has
+ * had its weight taken back out. The root transform is therefore scaled here and left unnormalised
+ * until the whole average has been summed, which is what makes an even blend land evenly.
+ */
+USTRUCT()
+struct FMovieSceneBlendOverwriteAbsoluteTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneBlendOverwriteAbsoluteTask)
+
+	static FMovieSceneBlendOverwriteAbsoluteTask Make(float ScaleFactor);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	UPROPERTY()
+	float ScaleFactor = 0.0f;
+};
 
 /*
  * Sequencer weighted average addition blend task
@@ -245,10 +303,13 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusData
 {
 	TSharedPtr<UE::UAF::FEvaluationProgram> Program;
 
+	// The same pose as an anim node tree, for readers running on the anim node backend.
+	UE::MovieScene::FAnimMixerNodeDescPtr NodeDesc;
+
 	// True if the bus-target mixer has entries with root motion settings.
 	bool bHasRootMotion = false;
 
-	bool IsValid() const { return Program.IsValid(); }
+	bool IsValid() const { return Program.IsValid() || NodeDesc.IsValid(); }
 };
 
 // Takes in evaluation tasks with optional pose weight, masks, priority and a given animation target.
@@ -297,7 +358,8 @@ public:
 	// Store a pose result into the named bus for the given bound object
 	MOVIESCENEANIMMIXER_API void StoreBusData(FObjectKey BoundObject, FName BusName, TSharedPtr<FMovieSceneAnimBusData> Data);
 
-	// Read a stored bus pose for the given bound object and bus name (returns null if not written this frame)
+	// Read a stored bus pose for the given bound object and bus name (returns null if not written this frame).
+	// Game thread only.
 	MOVIESCENEANIMMIXER_API TSharedPtr<FMovieSceneAnimBusData> ReadBusData(FObjectKey BoundObject, FName BusName) const;
 
 	// Clear all bus storage (called at the start of each evaluation frame)
@@ -326,8 +388,9 @@ private:
 	// Map of animation mixers
 	TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>> Mixers;
 
-	// Bus storage: per-object, per-bus-name pose data written by bus-target mixers
-	// and read by bus sections. Cleared at the start of each evaluation frame.
+	// Bus storage: per-object, per-bus-name pose data written by bus-target mixers and read by the
+	// mixers consuming them as they build. Cleared at the start of each evaluation frame. Game thread
+	// only: a reader running on another thread is handed what it needs when its tree or program is built.
 	TMap<FMovieSceneAnimBusStorageKey, TSharedPtr<FMovieSceneAnimBusData>> BusStorage;
 
 	TMap<FObjectKey, FBusTopologyCache> BusTopologyByObject;

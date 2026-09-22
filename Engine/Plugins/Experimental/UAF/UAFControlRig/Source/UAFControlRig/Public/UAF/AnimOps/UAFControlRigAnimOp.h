@@ -75,12 +75,19 @@ namespace UE::UAF
 
 		UE_API FUAFControlRigAnimOp();
 
-		// Initializes the control rig
+		/**
+		 * Initializes the control rig.
+		 *
+		 * Pass false for bInitializeControlRig when the ControlRig instance belongs to the caller and
+		 * has already been initialized. Initializing runs the rig's construction event and returns its
+		 * controls to their defaults, discarding any values the owner has pushed in.
+		 */
 		UE_API void Initialize(
 			FControlRigAssetStrongReference ControlRigReference,
 			UControlRig* ControlRig,
 			const FUAFControlRigSettings& Settings,
-			const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings = nullptr);
+			const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings = nullptr,
+			bool bInitializeControlRig = true);
 
 		// Resets the initial uninitialized state
 		UE_API void Reset();
@@ -101,7 +108,7 @@ namespace UE::UAF
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
 #if UE_ENABLE_DEBUG_DRAWING
-		void SetComponentTransform(const FTransform& InComponentTransform);
+		UE_API void SetComponentTransform(const FTransform& InComponentTransform);
 #endif
 
 	private:

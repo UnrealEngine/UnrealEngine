@@ -6,6 +6,9 @@
 #include "Decorations/MovieSceneScalingAnchors.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "AnimMixerComponentTypes.h"
+#include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneSequencerPlayerNode.h"
+#include "AnimMixerOps/MovieSceneAnimMixerRootMotionOps.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
@@ -90,6 +93,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			AnimMixerComponents->Priority,
 			AnimMixerComponents->Target,
 			AnimMixerComponents->Task,
+			AnimMixerComponents->NodeDesc,
 			AnimMixerComponents->MixerEntry,
 			AnimMixerComponents->MirrorTable
 		});
@@ -264,7 +268,8 @@ struct FGatherMixableSkeletalAnimations
 		TRead<FMovieSceneSkeletalAnimationComponentData> SkeletalAnimations,
 		TReadOptional<FFrameTime> OptionalEvalTimes,
 		TWriteOptional<FMovieSceneRootMotionSettings> OptionalRootMotionSettings,
-		TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask) const
+		TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask,
+		TWrite<FAnimMixerNodeDescPtr> NodeDesc) const
 	{
 		// Gather all the skeletal animations currently active in all sequences.
 		// We map these animations to their bound object, which means we might blend animations from different sequences
@@ -422,10 +427,47 @@ struct FGatherMixableSkeletalAnimations
 			}
 			TSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask> AnimTask = StaticCastSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask>(EvalTask[Index]);
 			AnimTask->AnimationData = AnimData;
+
+			BuildNodeDesc(AnimData, NodeDesc[Index]);
 		}
 	}
 
 private:
+
+	// Publishes the same sampling the evaluation task describes as a node description, which is what
+	// the anim op backend consumes. Both are written every evaluation; the mixer picks one.
+	static void BuildNodeDesc(const FMixedAnimSkeletalAnimationData& AnimData, FAnimMixerNodeDescPtr& OutNodeDesc)
+	{
+		FMovieSceneSequencerPlayerNodeDesc* PlayerDesc = nullptr;
+
+		if (AnimData.RootMotionOverride.IsSet())
+		{
+			FMovieSceneApplyRootMotionOverrideOpDesc& OverrideDesc =
+				DescReconcile::GetOrCreateSectionDesc<FMovieSceneApplyRootMotionOverrideOpDesc>(OutNodeDesc);
+
+			OverrideDesc.RootMotion = AnimData.RootMotionOverride->RootMotion;
+			OverrideDesc.ChildBoneIndex = AnimData.RootMotionOverride->ChildBoneIndex;
+			OverrideDesc.bBlendFirstChildOfRoot = AnimData.RootMotionOverride->bBlendFirstChildOfRoot;
+
+			PlayerDesc = &DescReconcile::GetOrCreateDesc<FMovieSceneSequencerPlayerNodeDesc>(OverrideDesc.Input);
+		}
+		else
+		{
+			PlayerDesc = &DescReconcile::GetOrCreateSectionDesc<FMovieSceneSequencerPlayerNodeDesc>(OutNodeDesc);
+		}
+
+		PlayerDesc->Sequence = AnimData.AnimSequence.Get();
+		PlayerDesc->CurrentTime = AnimData.ToPosition;
+		PlayerDesc->DeltaTimeRecord.Set(AnimData.FromPosition, AnimData.ToPosition - AnimData.FromPosition);
+		PlayerDesc->bIsLooping = false;
+
+		// The mixer harvests this section's notifies itself and dispatches them with the section's
+		// resolved weight, so letting the sampling op emit them as well would fire each one twice.
+		PlayerDesc->bFireNotifies = false;
+
+		PlayerDesc->bSuppressForceRootLock = AnimData.bSuppressForceRootLock;
+		PlayerDesc->bExtractRootMotion = AnimData.RootMotionOverride.IsSet();
+	}
 
 	static bool ShouldUsePreviewPlayback(EMovieScenePlayerStatus::Type PlayerStatus, UObject& RuntimeObject)
 	{
@@ -446,8 +488,10 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 	if (const UAnimSequence* AnimSequencePtr = AnimationData.AnimSequence.Get())
 	{
 		const bool bIsAdditive = AnimSequencePtr->IsValidAdditive();
+		// Set takes the previous position and the elapsed time, so the second argument is the distance
+		// covered rather than where the sample ended up.
 		FDeltaTimeRecord DeltaTime;
-		DeltaTime.Set(AnimationData.FromPosition, AnimationData.ToPosition);
+		DeltaTime.Set(AnimationData.FromPosition, AnimationData.ToPosition - AnimationData.FromPosition);
 
 		const bool bExtractRootMotion = AnimationData.RootMotionOverride.IsSet();
 		FAnimExtractContext ExtractionContext(AnimationData.ToPosition, bExtractRootMotion, DeltaTime, false);
@@ -491,8 +535,7 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 					// Blend-first-child-of-root: the pre-computed transform targets a
 					// child bone, not the root. Apply the override to the child bone.
 					// The root bone's animated value is extracted separately as root
-					// motion so SwapRootBone still works (the old code path applied
-					// SwapRootBone independently after setting the child bone).
+					// motion so SwapRootBone still works.
 					const int32 ChildPoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(AnimationData.RootMotionOverride->ChildBoneIndex);
 					if (ChildPoseIndex != INDEX_NONE)
 					{
@@ -500,7 +543,7 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 					}
 
 					// Extract the root bone's animated value as root motion and zero
-					// it, mirroring what SwapRootBone did in the old code path.
+					// it, which is the swap SwapRootBone performs.
 					const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
 					if (RootIndex != INDEX_NONE)
 					{
@@ -559,6 +602,7 @@ UMovieSceneMixedSkeletalAnimationSystem::UMovieSceneMixedSkeletalAnimationSystem
 		DefineComponentProducer(GetClass(), TrackComponents->Tags.AnimMixerPoseProducer);
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneRestorePreAnimatedStateSystem::StaticClass());
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Task);
+		DefineComponentProducer(GetClass(), AnimMixerComponents->NodeDesc);
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Target);
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Priority);
 
@@ -625,6 +669,7 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::Movi
 		.ReadOptional(BuiltInComponents->EvalTime)
 		.WriteOptional(AnimMixerComponents->RootMotionSettings)
 		.Write(AnimMixerComponents->Task)
+		.Write(AnimMixerComponents->NodeDesc)
 		.FilterAll( { TrackComponents->Tags.AnimMixerPoseProducer })
 		.FilterNone({ BuiltInComponents->Tags.Ignored})
 		.Schedule_PerAllocation<FGatherMixableSkeletalAnimations>(&Linker->EntityManager, TaskScheduler,

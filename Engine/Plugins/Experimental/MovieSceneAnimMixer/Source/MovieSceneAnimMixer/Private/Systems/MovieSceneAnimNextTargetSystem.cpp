@@ -1,6 +1,11 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Systems/MovieSceneAnimNextTargetSystem.h"
+
+#include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneMixerInjectionSiteNode.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Module/ModuleTaskContext.h"
 
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
@@ -48,6 +53,10 @@
 namespace UE::MovieScene
 {
 
+	/** Hands a site an empty tree. Defined with the publisher it forwards to, further down. */
+	static void ClearPublishedMixerTreeForSite(
+		UUAFComponent* AnimNextComponent, const FAnimNextVariableReference& Site);
+
 	/** Pre-animated state for skeletal animations */
 	struct FPreAnimatedAnimNextState
 	{
@@ -79,6 +88,18 @@ namespace UE::MovieScene
 			{
 				if (InOutCachedValue.System)
 				{
+					// Clear the site before dropping the target. A published tree outlives the entity
+					// that published it, and OnUnlink only walks CurrentTargets, so removing the entry
+					// first leaves nothing that could clear it later.
+					for (const FMovieSceneAnimNextTargetData& TargetData : InOutCachedValue.System->CurrentTargets)
+					{
+						if (TargetData.InjectionRequestHandle == InOutCachedValue.InjectionHandle
+							&& TargetData.bHasPublishedTree)
+						{
+							ClearPublishedMixerTreeForSite(TargetData.AnimNextComponent.Get(), TargetData.PublishedSite);
+						}
+					}
+
 					InOutCachedValue.System->CurrentTargets.RemoveAll([&InOutCachedValue](const FMovieSceneAnimNextTargetData& TargetData) { return TargetData.InjectionRequestHandle == InOutCachedValue.InjectionHandle;});
 				}
 				UE::UAF::FInjectionUtils::Uninject(InOutCachedValue.InjectionHandle);
@@ -221,12 +242,76 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PreAnimatedSkelMeshCompStorage = InLinker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedSkelMeshComponentStorage>();
 		}
 
+		/**
+		 * Hands a node tree to the module's injection component for an authored site to pick up.
+		 *
+		 * Queued rather than written directly, because module instance components belong to the module's
+		 * own update and there is no instance to reach from here until it runs.
+		 *
+		 * The tree is reconciled into the one the site already hosts inside that task rather than on the
+		 * game thread, because the module's tick may be running on a worker at the same time and the
+		 * site's nodes are reading the hosted descriptions while it does. Inside the task, the graph is
+		 * not updating.
+		 */
+		static void PublishMixerTree(
+			UUAFComponent* AnimNextComponent,
+			const FAnimNextVariableReference& Site,
+			const FAnimMixerNodeDescPtr& NodeDesc,
+			TSharedPtr<FThreadSafeBool> SiteNodeReported = nullptr)
+		{
+			if (!AnimNextComponent)
+			{
+				return;
+			}
+
+
+			AnimNextComponent->QueueTask(NAME_None,
+				[Site, NodeDesc, SiteNodeReported](const UE::UAF::FModuleTaskContext& InContext)
+				{
+					if (FAnimNextModuleInstance* ModuleInstance = InContext.GetModuleInstance())
+					{
+
+						FMovieSceneMixerInjectionComponent& Injection =
+							static_cast<FMovieSceneMixerInjectionComponent&>(
+								ModuleInstance->GetOrAddComponent(FMovieSceneMixerInjectionComponent::StaticStruct()));
+
+						// Looked up by exact name rather than through FindMixerTree, whose fallback to the
+						// unnamed site would have a named publication rewrite the unnamed tree.
+						const FAnimMixerNodeDescPtr* Hosted = Injection.PendingBySite.Find(Site.GetName());
+						const bool bReconciled = Hosted != nullptr && ReconcileMixerTree(*Hosted, NodeDesc);
+						if (!bReconciled)
+						{
+							Injection.SetMixerTree(Site, NodeDesc);
+						}
+
+						// Whether this graph has a site that would read what was just published, which is
+						// the one thing that cannot be asked from the game thread: the component only
+						// exists inside the update. A target naming no site is read by whichever site the
+						// module authored, matching the fallback in FindMixerTree.
+						if (SiteNodeReported)
+						{
+							const bool bHasConsumingSite = Site.GetName().IsNone()
+								? !Injection.LiveSites.IsEmpty()
+								: Injection.LiveSites.Contains(Site.GetName());
+
+							*SiteNodeReported = bHasConsumingSite;
+						}
+
+						// The sites report again during the update that follows, so a site behind a
+						// branch that has closed since drops out rather than being remembered forever.
+						Injection.LiveSites.Reset();
+						Injection.DefaultSite = NAME_None;
+					}
+				});
+		}
+
 		void ForEachEntity
 		(
 			FMovieSceneEntityID EntityID,
 			FObjectComponent ObjectComponent,
 			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
-			TSharedPtr<FAnimNextEvaluationTask> MixerTask
+			TSharedPtr<FAnimNextEvaluationTask> MixerTask,
+			FAnimMixerNodeDescPtr MixerNodeDesc
 		) const
 		{
 			// Invalid or incompatible target, return.
@@ -288,12 +373,43 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// If not currently injected, inject
 				FMovieSceneAnimNextTargetData* TargetData = System->CurrentTargets.FindByPredicate([AnimNextComponent, InjectionSite](const FMovieSceneAnimNextTargetData& Data) { return Data.AnimNextComponent == AnimNextComponent && Data.InjectionSite.DesiredSite == InjectionSite.DesiredSite;});
 
-				if (!TargetData)
+				const bool bIsNewTarget = (TargetData == nullptr);
+				if (bIsNewTarget)
 				{
 					TargetData = &System->CurrentTargets.AddDefaulted_GetRef();
 					TargetData->AnimNextComponent = AnimNextComponent;
 					TargetData->InjectionSite = InjectionSite;
-					TargetData->Modifier = MakeShared<FMovieSceneAnimMixerEvaluationModifier>(MixerTask);
+					TargetData->bSiteNodeReported = MakeShared<FThreadSafeBool>(false);
+				}
+				else if (bModuleReplaced)
+				{
+					// The report came from the graph that has just been swapped out, and the replacement
+					// may declare no site at all.
+					*TargetData->bSiteNodeReported = false;
+				}
+
+				TargetData->ResolvedBackend = System->ResolveBackend(*TargetData);
+
+				// The modifier appends the mixer's program after the module has evaluated, so it would
+				// land on top of whatever the site node produced. Only one of the two forms may reach
+				// the pose, so the tree is only published once the backend has settled on it. A site
+				// reports itself whether or not a tree is published, which is what lets the backend
+				// settle without the tree being consumed in the meantime.
+				const bool bPublishTree = TargetData->ResolvedBackend == EAnimMixerBackend::Nodes;
+				TSharedPtr<FAnimNextEvaluationTask> TaskToInject = bPublishTree ? nullptr : MixerTask;
+				const FAnimMixerNodeDescPtr TreeToPublish = bPublishTree ? MixerNodeDesc : FAnimMixerNodeDescPtr();
+
+				// The node backend grafts its tree onto a site authored in the module's graph instead of
+				// appending a task, so the description goes to the module rather than to the modifier.
+				PublishMixerTree(
+					AnimNextComponent, InjectionSite.DesiredSite, TreeToPublish, TargetData->bSiteNodeReported);
+
+				TargetData->PublishedSite = InjectionSite.DesiredSite;
+
+				if (bIsNewTarget)
+				{
+					TargetData->bHasPublishedTree = MixerNodeDesc.IsValid();
+					TargetData->Modifier = MakeShared<FMovieSceneAnimMixerEvaluationModifier>(TaskToInject);
 
 					// Inject
 					TargetData->InjectionRequestHandle = UE::UAF::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSite);
@@ -324,15 +440,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						AnimNextComponent->SetActive(true);
 					}
 				}
-				else if(TargetData->Modifier.IsValid())
+				else
 				{
-					// Update Task
-					TargetData->Modifier->TaskToInject = MixerTask;
+					TargetData->bHasPublishedTree |= MixerNodeDesc.IsValid();
+
+					if (TargetData->Modifier.IsValid())
+					{
+						TargetData->Modifier->TaskToInject = TaskToInject;
+					}
 				}
 			}
 
 		}
 	};
+
+	static void ClearPublishedMixerTreeForSite(
+		UUAFComponent* AnimNextComponent, const FAnimNextVariableReference& Site)
+	{
+		FEvaluateAnimNextTasks::PublishMixerTree(AnimNextComponent, Site, nullptr);
+	}
 
 } // namespace UE::MovieScene
 
@@ -361,6 +487,35 @@ void FMovieSceneAnimNextInjectionTarget::PostSerialize(const FArchive& Ar)
 	}
 }
 #endif
+
+UE::MovieScene::EAnimMixerBackend UMovieSceneAnimNextTargetSystem::ResolveBackend(
+	const FMovieSceneAnimNextTargetData& TargetData)
+{
+	using namespace UE::MovieScene;
+
+	UUAFComponent* AnimNextComponent = TargetData.AnimNextComponent.Get();
+
+	// Keyed by the module rather than the actor, so the report only has to be waited for once per
+	// asset. An actor with no module yet is left out of that, or every such actor would share a key.
+	const UUAFSystem* Module = AnimNextComponent ? FAnimMixerUtils::GetUAFModule(AnimNextComponent) : nullptr;
+	const FObjectKey ModuleKey(Module);
+
+	FAnimMixerBackendFacts Facts;
+	Facts.bHasModule = (Module != nullptr);
+	Facts.bSiteReported = TargetData.bSiteNodeReported && *TargetData.bSiteNodeReported;
+	if (Module)
+	{
+		const TWeakObjectPtr<const UUAFSystem>* Remembered = NodeAuthoredModules.Find(ModuleKey);
+		Facts.bModuleIsNodeAuthored = Remembered && Remembered->Get() == Module;
+
+		if (Facts.bSiteReported)
+		{
+			NodeAuthoredModules.Add(ModuleKey, Module);
+		}
+	}
+
+	return ResolveAnimMixerBackend(ShouldUseAnimOpMixer(), Facts);
+}
 
 UMovieSceneAnimNextTargetSystem::UMovieSceneAnimNextTargetSystem(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
@@ -407,6 +562,14 @@ void UMovieSceneAnimNextTargetSystem::OnUnlink()
 		{
 			UE::UAF::FInjectionUtils::Uninject(TargetData.InjectionRequestHandle);
 		}
+
+		// A published tree outlives the entity that published it, so the site is cleared here rather
+		// than left holding a description nothing updates any more.
+		if (TargetData.bHasPublishedTree)
+		{
+			UE::MovieScene::FEvaluateAnimNextTasks::PublishMixerTree(
+				TargetData.AnimNextComponent.Get(), TargetData.PublishedSite, nullptr);
+		}
 	}
 
 	CurrentTargets.Empty();
@@ -428,6 +591,7 @@ void UMovieSceneAnimNextTargetSystem::OnSchedulePersistentTasks(UE::MovieScene::
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->MixerTask)
+		.Read(AnimMixerComponents->MixerNodeDesc)
 		.SetParams(Params)
 		.Schedule_PerEntity<FEvaluateAnimNextTasks>(&Linker->EntityManager, TaskScheduler,
 			Linker, this);

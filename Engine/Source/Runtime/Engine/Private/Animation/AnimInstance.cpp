@@ -816,10 +816,11 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 		{
 			FAnimSubsystemUpdateContext Context(InContext, this, DeltaSeconds);
 			InContext.Subsystem.OnPreUpdate_GameThread(Context);
+			InContext.SubsystemInstance.OnPreUpdate_GameThread(Context);
 			return EAnimSubsystemEnumeration::Continue;
 		});
 	}
-	
+
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NativeUpdateAnimation);
 		CSV_SCOPED_TIMING_STAT(Animation, NativeUpdate);

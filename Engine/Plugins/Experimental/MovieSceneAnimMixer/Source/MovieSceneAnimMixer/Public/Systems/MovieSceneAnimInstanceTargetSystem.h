@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimMixerStandaloneEvaluation.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneAnimMixerNotifyTypes.h"
@@ -46,9 +47,25 @@ class USequencerMixedAnimInstance : public UAnimInstance, public ISequencerAnima
 	USequencerMixedAnimInstance(const FObjectInitializer& ObjectInitializer);
 
 public:
+	/**
+	 * These record what the mixer produced this frame. The proxy takes delivery in its game-thread
+	 * PreUpdate, before any worker touches it, so writing here never waits for an evaluation in flight.
+	 */
 	MOVIESCENEANIMMIXER_API void SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask);
 
+	MOVIESCENEANIMMIXER_API void SetMixerNodeDesc(const UE::MovieScene::FAnimMixerNodeDescPtr& InNodeDesc);
+
 	MOVIESCENEANIMMIXER_API void StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches);
+
+private:
+	friend struct FSequencerMixedAnimInstanceProxy;
+
+	// Game thread only, until the proxy takes them.
+	TSharedPtr<FAnimNextEvaluationTask> PendingMixerTask;
+	UE::MovieScene::FAnimMixerNodeDescPtr PendingMixerNodeDesc;
+	TArray<FSequencerMixerPendingNotifyBatch> PendingNotifyBatches;
+	bool bHasPendingMixerData = false;
+	bool bHasPendingNotifyBatches = false;
 
 protected:
 	// UAnimInstance interface
@@ -93,6 +110,7 @@ public:
 	MOVIESCENEANIMMIXER_API virtual bool Evaluate(FPoseContext& Output) override;
 	MOVIESCENEANIMMIXER_API virtual void CacheBones() override;
 	MOVIESCENEANIMMIXER_API virtual void UpdateAnimationNode(const FAnimationUpdateContext& InContext) override;
+	MOVIESCENEANIMMIXER_API virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
 	MOVIESCENEANIMMIXER_API virtual void PreEvaluateAnimation(UAnimInstance* InAnimInstance) override;
 
 	/** Anim Instance Source info - created externally and used here */
@@ -100,6 +118,10 @@ public:
 	UAnimInstance* GetSourceAnimInstance() const { return CurrentSourceAnimInstance; }
 
 	void SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask);
+
+	/** Supplies the mixer's anim node tree, which takes precedence over the evaluation task when set. */
+	void SetMixerNodeDesc(const UE::MovieScene::FAnimMixerNodeDescPtr& InNodeDesc);
+
 	void LinkSourcePose(UAnimInstance* InInputInstance, FAnimInstanceProxy* InInputProxy);
 	void UnlinkSourcePose();
 
@@ -116,6 +138,12 @@ protected:
 
 	// Pointer to the task passed from the mixer.
 	TSharedPtr<FAnimNextEvaluationTask> MixerTask;
+
+	// The mixer's anim node tree, used in place of MixerTask when the mixer publishes one.
+	UE::MovieScene::FAnimMixerNodeDescPtr MixerNodeDesc;
+
+	// Holds the node instances between frames so their accumulated state survives.
+	UE::MovieScene::FAnimMixerStandaloneEvaluator NodeEvaluator;
 
 	// One batch per active section's PendingNotifies, with that section's effective blend weight.
 	TArray<FSequencerMixerPendingNotifyBatch> PendingNotifyBatches;

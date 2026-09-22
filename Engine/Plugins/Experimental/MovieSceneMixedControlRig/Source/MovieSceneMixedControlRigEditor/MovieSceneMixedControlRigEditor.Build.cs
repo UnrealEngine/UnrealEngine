@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"LevelSequence",
 					"MovieScene",
 					"MovieSceneAnimMixer",
+					"MovieSceneAnimMixerEditor",
 					"MovieSceneTools",
 					"MovieSceneTracks",
 					"Sequencer",

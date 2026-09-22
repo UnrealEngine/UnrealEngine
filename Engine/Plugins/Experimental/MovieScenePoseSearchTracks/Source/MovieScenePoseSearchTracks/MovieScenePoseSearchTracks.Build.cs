@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneTracks",
 					"MovieSceneAnimMixer",
 					"UAF",
+					"UAFAnimNode",
 					"UAFPoseSearch",
 					"UAFAnimGraph",
 					"AnimGraphRuntime",

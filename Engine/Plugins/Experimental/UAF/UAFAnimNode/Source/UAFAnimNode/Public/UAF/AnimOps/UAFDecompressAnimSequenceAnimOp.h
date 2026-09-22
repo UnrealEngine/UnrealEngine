@@ -46,7 +46,7 @@ namespace UE::UAF
 		void SetCurrentTime(float Time);
 		
 		// Sets current time, previous time and the delta time record without ticking
-		void SetSampleState(float InCurrentTime, const FDeltaTimeRecord& InDeltaTimeRecord);
+		UE_API void SetSampleState(float InCurrentTime, const FDeltaTimeRecord& InDeltaTimeRecord);
 
 		// Returns the current time being sampled
 		float GetCurrentTime() const;
@@ -68,6 +68,10 @@ namespace UE::UAF
 
 		// Sets whether this op emits the sequence's notifies during the notify pass
 		void SetExtractNotifies(bool bInExtractNotifies);
+
+		// Leaves the root bone animated even when the sequence has Force Root Lock enabled. Set this
+		// only when the caller takes over root bone handling and pins the root itself.
+		void SetSuppressForceRootLock(bool bInSuppressForceRootLock);
 
 		// Sets the pose-attribute requests view to fulfill during value evaluation. Bound by the
 		// owning node during its update; lifetime externally managed (valid through the frame).
@@ -117,6 +121,10 @@ namespace UE::UAF
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		bool bExtractNotifies = true;
 
+		// Whether to leave the root bone animated despite the sequence's Force Root Lock setting.
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		bool bSuppressForceRootLock = false;
+
 		// Total blend weight captured from the update context. For notify filtering.
 		float CapturedNotifyWeight = 1.0f;
 
@@ -139,6 +147,11 @@ namespace UE::UAF
 	inline void FUAFDecompressAnimSequenceAnimOp::SetExtractNotifies(bool bInExtractNotifies)
 	{
 		bExtractNotifies = bInExtractNotifies;
+	}
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetSuppressForceRootLock(bool bInSuppressForceRootLock)
+	{
+		bSuppressForceRootLock = bInSuppressForceRootLock;
 	}
 
 	inline void FUAFDecompressAnimSequenceAnimOp::SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView)

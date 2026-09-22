@@ -336,7 +336,8 @@ namespace Private
 		const FAnimExtractContext& ExtractionContext,
 		const USkeleton* TargetSkeleton,
 		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
-		bool bForceUseRawData)
+		bool bForceUseRawData,
+		bool bSuppressForceRootLock)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_AnimSeq_GetBonePose);
 		CSV_SCOPED_TIMING_STAT(Animation, AnimSeq_GetBonePose);
@@ -389,7 +390,7 @@ namespace Private
 		const FRootMotionReset RootMotionReset(
 			AnimSequence->bEnableRootMotion,
 			AnimSequence->RootMotionRootLock,
-			AnimSequence->bForceRootLock,
+			!bSuppressForceRootLock && AnimSequence->bForceRootLock,
 			AnimSequence->ExtractRootTrackTransform(FAnimExtractContext(0.0), /*&RequiredBones*/nullptr),
 			bTreatAnimAsAdditive);
 
@@ -508,6 +509,18 @@ void FDecompressionTools::GetAnimationPose(
 
 void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const USkeleton* TargetSkeleton, FValueBundle& OutCollection, bool bForceUseRawData)
 {
+	constexpr bool bSuppressForceRootLock = false;
+	GetAnimationPose(AnimSequence, ExtractionContext, TargetSkeleton, OutCollection, bForceUseRawData, bSuppressForceRootLock);
+}
+
+void FDecompressionTools::GetAnimationPose(
+	const UAnimSequence* AnimSequence,
+	const FAnimExtractContext& ExtractionContext,
+	const USkeleton* TargetSkeleton,
+	FValueBundle& OutCollection,
+	bool bForceUseRawData,
+	bool bSuppressForceRootLock)
+{
 	using namespace UE::UAF;
 
 	const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
@@ -543,7 +556,7 @@ void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, co
 	}
 	else
 	{
-		Private::GetBoneTransforms(AnimSequence, ExtractionContext, TargetSkeleton, *BoneTransforms, bForceUseRawData);
+		Private::GetBoneTransforms(AnimSequence, ExtractionContext, TargetSkeleton, *BoneTransforms, bForceUseRawData, bSuppressForceRootLock);
 	}
 
 	// Check that all bone atoms coming from animation are normalized

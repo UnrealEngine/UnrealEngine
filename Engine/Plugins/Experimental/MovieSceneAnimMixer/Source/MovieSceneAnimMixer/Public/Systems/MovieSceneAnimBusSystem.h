@@ -9,10 +9,11 @@
 #include "MovieSceneAnimBusSystem.generated.h"
 
 class UMovieSceneAnimMixerSystem;
+struct FMovieSceneAnimBusData;
 
-// Evaluation task that reads a stored pose from a named bus and pushes it
-// onto the VM's keyframe stack. Used by UMovieSceneAnimBusSection to inject
-// poses written by bus-target mixers into a consuming mixer's program.
+// Evaluation task that pushes the pose a named bus holds onto the VM's keyframe stack. Used by
+// UMovieSceneAnimBusSection to inject poses written by bus-target mixers into a consuming mixer's
+// program.
 USTRUCT()
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusReadTask : public FAnimNextEvaluationTask
 {
@@ -30,6 +31,12 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusReadTask : public FAnimNextEval
 	FObjectKey BoundObjectKey;
 
 	TWeakObjectPtr<UMovieSceneAnimMixerSystem> MixerSystem;
+
+	/**
+	 * What the bus held when the program this task belongs to was built. Filled in by the mixer as it
+	 * copies the task into the program, so executing never reads the mixer system from a worker.
+	 */
+	TSharedPtr<FMovieSceneAnimBusData> BusData;
 };
 
 // System that creates/updates FMovieSceneAnimBusReadTask instances on entities

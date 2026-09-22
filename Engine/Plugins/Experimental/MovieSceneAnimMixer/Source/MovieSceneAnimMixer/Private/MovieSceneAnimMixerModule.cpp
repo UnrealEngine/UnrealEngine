@@ -35,6 +35,39 @@ namespace UE::MovieScene
 	ECVF_Default
 	);
 
+	static bool GUseAnimOpMixer = false;
+	static FAutoConsoleVariableRef CVarUseAnimOpMixer(
+	TEXT("Sequencer.AnimMixer.UseAnimOps"),
+	GUseAnimOpMixer,
+	TEXT("(Default: false) Consume the mixer's result as a UAF anim node tree instead of as an evaluation program. ")
+	TEXT("A UAF actor set up for the old injection has no site to read a tree from and keeps its program either way."),
+	ECVF_Default
+	);
+
+	bool ShouldUseAnimOpMixer()
+	{
+		return GUseAnimOpMixer;
+	}
+
+	EAnimMixerBackend ResolveAnimMixerBackend(bool bUseAnimOps, const FAnimMixerBackendFacts& Facts)
+	{
+		if (!bUseAnimOps)
+		{
+			return EAnimMixerBackend::Tasks;
+		}
+
+		if (!Facts.bHasModule)
+		{
+			return EAnimMixerBackend::Tasks;
+		}
+
+		// A report from this actor arrives an update late, so a module some actor has already reported
+		// from is taken at its word rather than driven by a program for a frame first.
+		return (Facts.bSiteReported || Facts.bModuleIsNodeAuthored)
+			? EAnimMixerBackend::Nodes
+			: EAnimMixerBackend::Tasks;
+	}
+
 void FMovieSceneAnimMixerModule::StartupModule()
 {
 #if WITH_UNREAL_DEVELOPER_TOOLS

@@ -4,9 +4,12 @@
 
 #include "CoreTypes.h"
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerStandaloneEvaluation.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
+#include "UObject/ObjectKey.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesRuntime.h"
+#include "DataRegistryTypes.h"
 #include "LODPose.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneMixerBakeTargetSystem.generated.h"
@@ -56,6 +59,9 @@ public:
 		UE::Anim::FHeapAttributeContainer Attributes;
 		FTransform RootMotionTransform = FTransform::Identity;
 
+		// Keeps the reference pose Pose points at alive. See FBakeResult::RefPoseHandle.
+		UE::UAF::FDataHandle RefPoseHandle;
+
 		bool IsValid() const { return Pose.IsValid(); }
 	};
 
@@ -65,7 +71,23 @@ public:
 	// When true, the system captures results instead of being a no-op
 	bool bBakeActive = false;
 
+	// Time between bake samples, so stateful nodes advance the way they would during playback.
+	float BakeDeltaTime = 0.0f;
+
+	/**
+	 * Returns the evaluator that runs the anim node tree for a given mesh.
+	 *
+	 * One per mesh and kept for the length of the bake, so that stepping frame by frame accumulates
+	 * node state the same way playback would.
+	 */
+	MOVIESCENEANIMMIXER_API UE::MovieScene::FAnimMixerStandaloneEvaluator& GetNodeEvaluator(FObjectKey MeshKey);
+
+	/** Drops the node trees held for the bake that just finished. */
+	MOVIESCENEANIMMIXER_API void ResetNodeEvaluators();
+
 private:
 
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
+
+	TMap<FObjectKey, TSharedPtr<UE::MovieScene::FAnimMixerStandaloneEvaluator>> NodeEvaluators;
 };

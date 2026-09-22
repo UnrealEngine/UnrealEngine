@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneAnimMixer",
 					"Sequencer",
 					"SequencerScripting",
+					"UAF",
 					"UnrealEd",
 				}
 			);

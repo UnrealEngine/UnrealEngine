@@ -528,73 +528,82 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		FTransform RootMotionDelta;
 		if (RootMotionProvider->ExtractRootMotion((*Keyframe)->Attributes, RootMotionDelta))
 		{
-			const FTransform ActorHeadingTransform = RootMotionData->ActorTransform;
-
-			TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
-			if (InverseMeshToActorRotation.IsSet())
-			{
-				// Rotate the translation of the root motion delta to compensate for component rotation
-				RootMotionDelta.SetTranslation(InverseMeshToActorRotation.GetValue() * RootMotionDelta.GetTranslation());
-			}
-
-			// Blend the root motion delta with Sequencer's desired delta based on its weight
-			const FTransform LocomotionDelta  = RootMotionDelta;
-			const FTransform DesiredRootDelta = RootTransform * ActorHeadingTransform.Inverse();
-
-			FTransform BlendResult(FMath::Lerp(RootMotionDelta.GetTranslation(), DesiredRootDelta.GetTranslation(), TransformWeight));
-			BlendResult.SetRotation(FQuat::Slerp(RootMotionDelta.GetRotation(), DesiredRootDelta.GetRotation(), TransformWeight));
-
-			// Assign the final result in component space
-			RootMotionDelta = BlendResult;
-			if (InverseMeshToActorRotation.IsSet())
-			{
-				// Unrotate the translation of the root motion delta to compensate for component rotation
-				RootMotionDelta.SetTranslation(InverseMeshToActorRotation->Inverse() * RootMotionDelta.GetTranslation());
-			}
-
-#if ENABLE_VISUAL_LOG
-			if (FVisualLogger::IsRecording())
-			{
-				static const TCHAR* LogName = TEXT("MovieSceneRootMotion");
-				USceneComponent* Component = RootMotionData->OriginalBoundObject.Get();
-
-				auto DrawMarker = [Component](const FTransform& Transform, const FColor& Color, auto&&... Args)
-				{
-					FVector Dir(50.f, 0.f, 0.f);
-
-					UE_VLOG_CIRCLE(Component, LogName, Display, Transform.GetLocation(), FVector::UpVector, 10.f, Color, Args...);
-					UE_VLOG_ARROW(Component, LogName, Display, Transform.GetLocation(), Transform.GetLocation() + Transform.GetRotation()*Dir, Color, TEXT(""));
-				};
-
-				DrawMarker(ActorHeadingTransform,                   FColorList::Black, TEXT("Actor"));
-				DrawMarker(RootTransform,                           FColorList::Blue,  TEXT("Sequencer (%.2f%%"),      TransformWeight *100.f);
-				DrawMarker(LocomotionDelta * ActorHeadingTransform, FColorList::Red,   TEXT("Locomotion %.2f%%"), (1.f-TransformWeight)*100.f);
-				DrawMarker(BlendResult     * ActorHeadingTransform, FColorList::Green, TEXT("Result"));
-			}
-#endif
-
+			RootMotionData->BlendIntoRootMotionDelta(RootTransform, TransformWeight, RootMotionDelta);
 			RootMotionProvider->OverrideRootMotion(RootMotionDelta, (*Keyframe)->Attributes);
 		}
 	}
 
-	// Store the root motion offset so the transform track editor can subtract it during auto-key
-	RootMotionData->AppliedRootMotionOffset = RootTransform * RootMotionData->ActorTransform.Inverse();
+	RootMotionData->ApplyRootTransformToTarget(RootTransform, FinalDestination);
+}
 
-	if (FinalDestination != EMovieSceneRootMotionDestination::Attribute)
+void FMovieSceneMixerRootMotionComponentData::BlendIntoRootMotionDelta(
+	const FTransform& InRootTransform,
+	float InWeight,
+	FTransform& InOutRootMotionDelta) const
+{
+	const FTransform ActorHeadingTransform = ActorTransform;
+
+	TOptional<FQuat> InverseRotation = GetInverseMeshToActorRotation();
+	if (InverseRotation.IsSet())
 	{
-		TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion = RootMotionData;
-
-		auto ApplyRootMotion = [RootTransform, WeakTarget = RootMotionData->Target]
-		{
-			SCOPED_NAMED_EVENT(UAF_StoreRootTransformTask_ApplyRootMotion, FColor::Orange);
-			USceneComponent* TargetComponent = WeakTarget.Get();
-			if (TargetComponent && !GActorMovementTracker.IsActive())
-			{
-				TargetComponent->SetRelativeLocationAndRotation(RootTransform.GetLocation(), RootTransform.GetRotation().Rotator());
-			}
-		};
-		FAnimNextModuleInstance::RunTaskOnGameThread(MoveTemp(ApplyRootMotion));
+		InOutRootMotionDelta.SetTranslation(InverseRotation.GetValue() * InOutRootMotionDelta.GetTranslation());
 	}
+
+	const FTransform LocomotionDelta  = InOutRootMotionDelta;
+	const FTransform DesiredRootDelta = InRootTransform * ActorHeadingTransform.Inverse();
+
+	FTransform BlendResult(FMath::Lerp(InOutRootMotionDelta.GetTranslation(), DesiredRootDelta.GetTranslation(), InWeight));
+	BlendResult.SetRotation(FQuat::Slerp(InOutRootMotionDelta.GetRotation(), DesiredRootDelta.GetRotation(), InWeight));
+
+	InOutRootMotionDelta = BlendResult;
+	if (InverseRotation.IsSet())
+	{
+		InOutRootMotionDelta.SetTranslation(InverseRotation->Inverse() * InOutRootMotionDelta.GetTranslation());
+	}
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		static const TCHAR* LogName = TEXT("MovieSceneRootMotion");
+		USceneComponent* Component = OriginalBoundObject.Get();
+
+		auto DrawMarker = [Component](const FTransform& Transform, const FColor& Color, auto&&... Args)
+		{
+			FVector Dir(50.f, 0.f, 0.f);
+
+			UE_VLOG_CIRCLE(Component, LogName, Display, Transform.GetLocation(), FVector::UpVector, 10.f, Color, Args...);
+			UE_VLOG_ARROW(Component, LogName, Display, Transform.GetLocation(), Transform.GetLocation() + Transform.GetRotation()*Dir, Color, TEXT(""));
+		};
+
+		DrawMarker(ActorHeadingTransform,                   FColorList::Black, TEXT("Actor"));
+		DrawMarker(InRootTransform,                         FColorList::Blue,  TEXT("Sequencer (%.2f%%"),      InWeight *100.f);
+		DrawMarker(LocomotionDelta * ActorHeadingTransform, FColorList::Red,   TEXT("Locomotion %.2f%%"), (1.f-InWeight)*100.f);
+		DrawMarker(BlendResult     * ActorHeadingTransform, FColorList::Green, TEXT("Result"));
+	}
+#endif
+}
+
+void FMovieSceneMixerRootMotionComponentData::ApplyRootTransformToTarget(
+	const FTransform& InRootTransform,
+	EMovieSceneRootMotionDestination InDestination)
+{
+	AppliedRootMotionOffset = InRootTransform * ActorTransform.Inverse();
+
+	if (InDestination == EMovieSceneRootMotionDestination::Attribute)
+	{
+		return;
+	}
+
+	auto ApplyRootMotion = [InRootTransform, WeakTarget = Target]
+	{
+		SCOPED_NAMED_EVENT(UAF_StoreRootTransformTask_ApplyRootMotion, FColor::Orange);
+		USceneComponent* TargetComponent = WeakTarget.Get();
+		if (TargetComponent && !UE::MovieScene::GActorMovementTracker.IsActive())
+		{
+			TargetComponent->SetRelativeLocationAndRotation(InRootTransform.GetLocation(), InRootTransform.GetRotation().Rotator());
+		}
+	};
+	FAnimNextModuleInstance::RunTaskOnGameThread(MoveTemp(ApplyRootMotion));
 }
 
 FAnimNextSetRootTransformAttributeTask FAnimNextSetRootTransformAttributeTask::Make(const FTransform& InTransform)

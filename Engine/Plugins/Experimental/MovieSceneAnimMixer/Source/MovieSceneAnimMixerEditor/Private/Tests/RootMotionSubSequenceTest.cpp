@@ -40,6 +40,7 @@
 #include "PreviewScene.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "Tests/AnimMixerSequenceParityFixture.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Variants/MovieScenePlayRateCurve.h"
 
@@ -58,37 +59,6 @@ namespace UE::MovieScene::Tests
 
 static constexpr EAutomationTestFlags GRootMotionSubSequenceTestFlags =
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
-
-/**
- * Hand-authored sequences evaluate as a reference pose while the sequencer backed data model is
- * registered, because only a real import sets up its control rig track. Suspending it makes them
- * fall back to the direct track model, whose keys evaluate and compress.
- */
-struct FScopedLegacyAnimDataModel
-{
-	TArray<UE::Anim::DataModel::IAnimationDataModels*> SuspendedFeatures;
-
-	FScopedLegacyAnimDataModel()
-	{
-		IModularFeatures& Features = IModularFeatures::Get();
-		const FName FeatureName = UE::Anim::DataModel::IAnimationDataModels::GetModularFeatureName();
-		SuspendedFeatures = Features.GetModularFeatureImplementations<UE::Anim::DataModel::IAnimationDataModels>(FeatureName);
-		for (UE::Anim::DataModel::IAnimationDataModels* Feature : SuspendedFeatures)
-		{
-			Features.UnregisterModularFeature(FeatureName, Feature);
-		}
-	}
-
-	~FScopedLegacyAnimDataModel()
-	{
-		IModularFeatures& Features = IModularFeatures::Get();
-		const FName FeatureName = UE::Anim::DataModel::IAnimationDataModels::GetModularFeatureName();
-		for (UE::Anim::DataModel::IAnimationDataModels* Feature : SuspendedFeatures)
-		{
-			Features.RegisterModularFeature(FeatureName, Feature);
-		}
-	}
-};
 
 /**
  * Builds an animation whose root bone travels a fixed distance along X and ends where it started

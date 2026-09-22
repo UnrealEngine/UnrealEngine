@@ -93,14 +93,43 @@ void USequencerMixedAnimInstance::SetSourceAnimInstance(UAnimInstance* SourceAni
 	}
 }
 
+void USequencerMixedAnimInstance::SetMixerNodeDesc(const UE::MovieScene::FAnimMixerNodeDescPtr& InNodeDesc)
+{
+	PendingMixerNodeDesc = InNodeDesc;
+	bHasPendingMixerData = true;
+}
+
 void USequencerMixedAnimInstance::SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask)
 {
-	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().SetMixerTask(InEvalTask);
+	PendingMixerTask = MoveTemp(InEvalTask);
+	bHasPendingMixerData = true;
 }
 
 void USequencerMixedAnimInstance::StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches)
 {
-	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().StagePendingNotifyBatches(MoveTemp(InBatches));
+	PendingNotifyBatches = MoveTemp(InBatches);
+	bHasPendingNotifyBatches = true;
+}
+
+void FSequencerMixedAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
+{
+	Super::PreUpdate(InAnimInstance, DeltaSeconds);
+
+	if (USequencerMixedAnimInstance* SequencerInstance = Cast<USequencerMixedAnimInstance>(InAnimInstance))
+	{
+		if (SequencerInstance->bHasPendingMixerData)
+		{
+			SequencerInstance->bHasPendingMixerData = false;
+			SetMixerTask(SequencerInstance->PendingMixerTask);
+			SetMixerNodeDesc(SequencerInstance->PendingMixerNodeDesc);
+		}
+
+		if (SequencerInstance->bHasPendingNotifyBatches)
+		{
+			SequencerInstance->bHasPendingNotifyBatches = false;
+			StagePendingNotifyBatches(MoveTemp(SequencerInstance->PendingNotifyBatches));
+		}
+	}
 }
 
 void FSequencerMixedAnimInstanceProxy::Initialize(UAnimInstance* InAnimInstance)
@@ -179,6 +208,17 @@ bool FSequencerMixedAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	else
 	{
 		Output.ResetToRefPose();
+	}
+
+	// Run the node tree instead of the evaluation program when the mixer published one, handing it
+	// the pose evaluated so far as the base to layer over.
+	if (MixerNodeDesc.IsValid())
+	{
+		if (EvaluateMixerOverPoseContext(
+			NodeEvaluator, MixerNodeDesc, SkeletalMeshComponent, LODLevel, GetDeltaSeconds(), Output))
+		{
+			return true;
+		}
 	}
 
 	if (MixerTask)
@@ -301,6 +341,23 @@ void FSequencerMixedAnimInstanceProxy::SetMixerTask(TSharedPtr<FAnimNextEvaluati
 	MixerTask = InEvalTask;
 }
 
+void FSequencerMixedAnimInstanceProxy::SetMixerNodeDesc(const UE::MovieScene::FAnimMixerNodeDescPtr& InNodeDesc)
+{
+	if (MixerNodeDesc == InNodeDesc)
+	{
+		return;
+	}
+
+	MixerNodeDesc = InNodeDesc;
+
+	// Release the node instances. Nothing is left to run, and keeping them holds animation state
+	// the mixer no longer produces.
+	if (!MixerNodeDesc.IsValid())
+	{
+		NodeEvaluator.Reset();
+	}
+}
+
 void FSequencerMixedAnimInstanceProxy::StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches)
 {
 	PendingNotifyBatches = MoveTemp(InBatches);
@@ -350,6 +407,7 @@ namespace UE::MovieScene
 			if (USequencerMixedAnimInstance* SequencerInstance = Cast<USequencerMixedAnimInstance>(Component->GetAnimInstance()))
 			{
 				SequencerInstance->SetMixerTask(nullptr);
+				SequencerInstance->SetMixerNodeDesc(nullptr);
 			}
 
 			FAnimCustomInstanceHelper::UnbindFromSkeletalMeshComponent<USequencerMixedAnimInstance>(Component);
@@ -454,7 +512,8 @@ namespace UE::MovieScene
 			FMovieSceneEntityID EntityID,
 			FObjectComponent MeshComponent,
 			TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
-			const TSharedPtr<FAnimNextEvaluationTask>& MixerTask
+			const TSharedPtr<FAnimNextEvaluationTask>& MixerTask,
+			const UE::MovieScene::FAnimMixerNodeDescPtr& MixerNodeDesc
 		) const
 		{
 			// Invalid or incompatible target, return.
@@ -501,6 +560,7 @@ namespace UE::MovieScene
 			if (SequencerInstance)
 			{
 				SequencerInstance->SetMixerTask(MixerTask);
+				SequencerInstance->SetMixerNodeDesc(MixerNodeDesc);
 
 				SequencerInstance->StagePendingNotifyBatches(
 					UMovieSceneAnimMixerSystem::ConsumeMixerNotifyBatches(Linker, SkeletalMeshComponent, Target));
@@ -611,6 +671,7 @@ void UMovieSceneAnimInstanceTargetSystem::OnSchedulePersistentTasks(UE::MovieSce
 		.Read(AnimMixerComponents->MeshComponent)
 		.Write(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->MixerTask)
+		.Read(AnimMixerComponents->MixerNodeDesc)
 		.SetParams(Params)
 		.Schedule_PerEntity<FEvaluateAndApplyAnimationTasks>(&Linker->EntityManager, TaskScheduler,
 			Linker, this);
