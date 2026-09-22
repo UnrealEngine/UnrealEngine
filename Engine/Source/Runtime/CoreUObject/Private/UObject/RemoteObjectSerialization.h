@@ -158,6 +158,11 @@ namespace UE::RemoteObject::Serialization
 	*/
 	UObject* FindMigrationRootForSerialization(UObject* Object);
 
+	/**
+	 * Finds the immutable archetype of an object
+	*/
+	UObject* FindArchetype(const UObject* InObj);
+
 } // namespace UE::RemoveObject::Serialization
 
 

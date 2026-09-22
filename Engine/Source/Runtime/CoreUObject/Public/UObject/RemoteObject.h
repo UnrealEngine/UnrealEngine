@@ -28,27 +28,39 @@ namespace UE::RemoteObject
 namespace UE::RemoteObject::Handle
 {
 	/**
-	* Structure that holds a pointer to a native class or to a pathname of a class on disk (Blueprint etc)
+	* Structure that holds a pointer to a native object (which is assumed to be always in memory) or to a pathname of an object in a package on disk (Blueprint etc)
 	*/
-	struct FRemoteObjectClass
+	struct FRemoteObjectStubRef
 	{
-		UPTRINT PathNameOrClass = 0;
+		UPTRINT PathNameOrObject = 0;
 
-		FRemoteObjectClass() = default;
-		COREUOBJECT_API explicit FRemoteObjectClass(UClass* InClass);
+		FRemoteObjectStubRef() = default;
+		COREUOBJECT_API explicit FRemoteObjectStubRef(UObject* InObject);
 
 		bool IsNative() const
 		{
-			return !(PathNameOrClass & 1);
+			return !(PathNameOrObject & 1);
 		}
 
 		bool IsValid() const
 		{
-			return !!PathNameOrClass;
+			return !!PathNameOrObject;
 		}
 		
+		COREUOBJECT_API UObject* GetObject() const;
+
+		template <typename T UE_REQUIRES(std::is_base_of_v<UObject, T>)>
+		UE_REWRITE T* Get() const
+		{
+			return Cast<T>(GetObject());
+		}
+
+		UE_DEPRECATED(6.0, "FRemoteObjectStubRef::GetClass has been replaced, use Get<UClass>() instead.")
 		COREUOBJECT_API UClass* GetClass() const;
 	};
+
+	UE_DEPRECATED(6.0, "FRemoteObjectClass has been renamed, use FRemoteObjectStubRef instead.")
+	typedef FRemoteObjectStubRef FRemoteObjectClass;
 
 	// Structure that holds basic information about an object that has been migrated (from or to the local server)
 	// This is what FObjectPtr that references a remote object actually points to after the remote object's memory has been claimed by GC or before the remote object has been resolved.
@@ -57,7 +69,8 @@ namespace UE::RemoteObject::Handle
 		FRemoteObjectId Id;
 		FRemoteObjectId OuterId;
 		FName Name;
-		FRemoteObjectClass Class;
+		FRemoteObjectStubRef Class;
+		FRemoteObjectStubRef Archetype;
 		TRefCountPtr<FTransactionalMigrationData> MigratedData;
 		bool bWasGarbage = false;
 		bool bExternalCluster = false;

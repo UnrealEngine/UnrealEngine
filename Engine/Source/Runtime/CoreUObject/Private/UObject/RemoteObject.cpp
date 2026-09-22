@@ -122,7 +122,7 @@ class FRemoteObjectMaps
 	mutable FTransactionallySafeCriticalSection ObjectMapCritical;
 	// Maps remote object id to to a stub. Note that at the moment stubs are only destroyed on exit (this is required by FRemoteObjectHandlePrivate)
 	FRemoteObjectStubMap RemoteObjects;
-	// Maps remote object id to to a pathname. Note that at the moment these pathnames are only destroyed on exit (this is required by FRemoteObjectClass)
+	// Maps remote object id to to a pathname. Note that at the moment these pathnames are only destroyed on exit (this is required by FRemoteObjectStubRef)
 	TMap<FRemoteObjectId, FRemoteObjectPathName*> AssetPaths;
 
 public:
@@ -191,7 +191,11 @@ public:
 		// The class of an object never changes so we only need to set it once
 		if (!Stub->Class.IsValid())
 		{
-			Stub->Class = FRemoteObjectClass(Object->GetClass());
+			Stub->Class = FRemoteObjectStubRef(Object->GetClass());
+		}
+		if (!Stub->Archetype.IsValid())
+		{
+			Stub->Archetype = FRemoteObjectStubRef(UE::RemoteObject::Serialization::FindArchetype(Object));
 		}
 
 		return Stub;
@@ -587,14 +591,14 @@ void SetTransactionallyPostMigratingObjects(bool bIsPostMigrating)
 namespace UE::RemoteObject::Handle
 {
 
-FRemoteObjectClass::FRemoteObjectClass(UClass* InClass)
+FRemoteObjectStubRef::FRemoteObjectStubRef(UObject* InObject)
 {
-	checkf(InClass, TEXT("FRemoteClassStub requires a valid class"));
+	checkf(InObject, TEXT("FRemoteClassStub requires a valid object"));
 	
-	if (InClass->IsNative())
+	if (InObject->IsNative())
 	{
-		// Native classes are never GC'd so we can just store a raw pointer to a class object
-		PathNameOrClass = UPTRINT(InClass);
+		// Native objects are never GC'd so we can just store a raw pointer to an object
+		PathNameOrObject = UPTRINT(InObject);
 	}
 	else
 	{
@@ -603,22 +607,27 @@ FRemoteObjectClass::FRemoteObjectClass(UClass* InClass)
 		// We could cache the class object here for faster access but it wouldn't remove the requirement of storing its pathname (because the class may get GC'd and we want to be able to load it)
 		// An alternative to this approach would be to store the class object's remote id but that would require one more lookup (id -> pathname)
 		// It's also important to keep this structure small so that FRemoteObjectStub is also small because stubs are never destroyed atm
-		PathNameOrClass = UPTRINT(UE::RemoteObject::Private::ObjectMaps->StoreAssetPath(InClass)) | 1;
+		PathNameOrObject = UPTRINT(UE::RemoteObject::Private::ObjectMaps->StoreAssetPath(InObject)) | 1;
 	}
 }
 
-UClass* FRemoteObjectClass::GetClass() const
+UObject* FRemoteObjectStubRef::GetObject() const
 {
 	if (IsNative())
 	{
-		return reinterpret_cast<UClass*>(PathNameOrClass);
+		return reinterpret_cast<UObject*>(PathNameOrObject);
 	}
 	else
 	{
-		const FRemoteObjectPathName* PathName = reinterpret_cast<const FRemoteObjectPathName*>(PathNameOrClass & ~UPTRINT(1));
+		const FRemoteObjectPathName* PathName = reinterpret_cast<const FRemoteObjectPathName*>(PathNameOrObject & ~UPTRINT(1));
 		// Resolve() will first attempt to find the class in memory and if it doesn't exist, load it.
-		return Cast<UClass>(PathName->Resolve());
+		return PathName->Resolve();
 	}
+}
+
+UClass* FRemoteObjectStubRef::GetClass() const
+{
+	return Get<UClass>();
 }
 
 void ForEachRemoteObjectStub(TFunctionRef<bool(FRemoteObjectStub*)> Operation)
@@ -636,7 +645,7 @@ FRemoteObjectStub::FRemoteObjectStub(UObject* Object)
 	if (Object)
 	{
 		Id = Object->GetRemoteId();
-		Class = FRemoteObjectClass(Object->GetClass());
+		Class = FRemoteObjectStubRef(Object->GetClass());
 		bWasGarbage = !IsValid(Object);
 		if (UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
 		{
@@ -1005,7 +1014,7 @@ UClass* GetClass(FRemoteObjectId ObjectId, ERemoteObjectGetClassBehavior GetClas
 	{
 		if (Stub->Class.IsValid())
 		{
-			return Stub->Class.GetClass();
+			return CastChecked<UClass>(Stub->Class.GetObject());
 		}
 		else if (GetClassBehavior == ERemoteObjectGetClassBehavior::ReturnNullIfNeverLocal)
 		{

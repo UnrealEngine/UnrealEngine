@@ -85,6 +85,7 @@ FArchive& operator<<(FArchive& Ar, FPackedRemoteObjectHeader& Header)
 	Ar << Header.IdIndex;
 	Ar << Header.OuterIdIndex;
 	Ar << Header.ClassIndex;
+	Ar << Header.ArchetypeIndex;
 
 	return Ar;
 }
@@ -548,6 +549,9 @@ static void CreatePackedObjectHeaders(FRemoteObjectWriterContext& Context, FRemo
 		PackedHeader.IdIndex = Header.RemoteId;
 		PackedHeader.OuterIdIndex = Context.TableGenerator.AddRemoteIdToIdMap(Header.Outer.GetRemoteId());
 		PackedHeader.ClassIndex = Context.TableGenerator.AddPathNameToNameMap(Header.Class);
+		checkf(!Header.Archetype.GetRemoteId().CanBeMigrated(), TEXT("Migrated object's archetype can only be an asset that is present on all servers (%s's archetype is %s)"),
+			*OutObjectData.GetRemoteObjectId(Header.RemoteId).ToString(ERemoteIdToStringVerbosity::PathName), *Header.Archetype.GetRemoteId().ToString(ERemoteIdToStringVerbosity::PathName));
+		PackedHeader.ArchetypeIndex = Context.TableGenerator.AddPathNameToNameMap(Header.Archetype);
 	}
 }
 
@@ -712,7 +716,7 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 	Ar << Header.RemoteId;
 	// Header.Class is intentionally NOT serialized. It duplicates FPackedRemoteObjectHeader::ClassIndex
 	Ar << Header.Outer;
-	Ar << Header.Archetype;
+	// Header.Archetype is intentionally NOT serialized. It duplicates FPackedRemoteObjectHeader::ArchetypeIndex
 	Ar << Header.InternalFlags;
 
 	return Ar;
@@ -1402,15 +1406,23 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 		FRemoteObjectReaderScope Scope(Ar, TEXT("ObjectHeaders"));
 		Ar << ObjectHeaders;
 	}
-	// Class is omitted from the wire because the same info lives in ObjectData.SerializedObjectHeaders[i].ClassIndex.
-	// Populate it now from the resolved path-name table so the rest of the pipeline can use Header.Class directly.
+	// Class and Archetype are omitted from the wire because the same info lives in ObjectData.SerializedObjectHeaders[i].ClassIndex and ArchetypeIndex.
+	// Populate them now from the resolved path-name table so the rest of the pipeline can use Header.Class and Archetype directly.
 	checkf(ObjectHeaders.Num() == ObjectData.SerializedObjectHeaders.Num(),
 		TEXT("Header count mismatch between deserialized headers (%d) and packed headers (%d)"),
 		ObjectHeaders.Num(), ObjectData.SerializedObjectHeaders.Num());
 	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
 	{
+		FRemoteObjectHeader& Header = ObjectHeaders[HeaderIndex];
 		const FNameIndexType ClassPathNameIndex = ObjectData.SerializedObjectHeaders[HeaderIndex].ClassIndex;
-		ObjectHeaders[HeaderIndex].Class = CastChecked<UClass>(Ar.GetResolvedPathNameObject(ClassPathNameIndex));
+		Header.Class = CastChecked<UClass>(Ar.GetResolvedPathNameObject(ClassPathNameIndex));
+
+		const FNameIndexType ArchetypePathNameIndex = ObjectData.SerializedObjectHeaders[HeaderIndex].ArchetypeIndex;
+		Header.Archetype = Ar.GetResolvedPathNameObject(ArchetypePathNameIndex);
+		checkf(Header.Archetype, TEXT("The receiving server %s could not resolve %s's archetype %s"),
+			*FRemoteServerId::GetLocalServerId().ToString(),
+			*ObjectData.GetRemoteObjectId(Header.RemoteId).ToString(ERemoteIdToStringVerbosity::Id),
+			*ObjectData.GetPathName(ArchetypePathNameIndex));
 	}
 
 	if (ObjectHeaders.Num())

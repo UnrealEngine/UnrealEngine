@@ -39,10 +39,15 @@ struct FPackedRemoteObjectHeader
 	FRemoteObjectTables::FNameIndexType IdIndex = FRemoteObjectTables::InvalidIndex;
 	FRemoteObjectTables::FNameIndexType OuterIdIndex = FRemoteObjectTables::InvalidIndex;
 	FRemoteObjectTables::FNameIndexType ClassIndex = FRemoteObjectTables::InvalidIndex;
+	FRemoteObjectTables::FNameIndexType ArchetypeIndex = FRemoteObjectTables::InvalidIndex;
 
 	bool Compare(const FPackedRemoteObjectHeader& InOtherHeader) const
 	{
-		return NameIndex == InOtherHeader.NameIndex && IdIndex == InOtherHeader.IdIndex && OuterIdIndex == InOtherHeader.OuterIdIndex && ClassIndex == InOtherHeader.ClassIndex;
+		return NameIndex == InOtherHeader.NameIndex &&
+			IdIndex == InOtherHeader.IdIndex &&
+			OuterIdIndex == InOtherHeader.OuterIdIndex &&
+			ClassIndex == InOtherHeader.ClassIndex &&
+			ArchetypeIndex == InOtherHeader.ArchetypeIndex;
 	}
 };
 
@@ -80,6 +85,7 @@ public:
 	inline FRemoteObjectId GetId() const;
 	inline FName GetName() const;
 	inline UClass* GetClass() const;
+	inline UObject* GetArchetype() const;
 	inline FRemoteObjectId operator*() const
 	{
 		return GetId();
@@ -216,6 +222,10 @@ inline FName FSerializedRemoteObjectIterator::GetName() const
 inline UClass* FSerializedRemoteObjectIterator::GetClass() const
 {
 	return Cast<UClass>(Data.Tables.ResolvePathName(Data.SerializedObjectHeaders[Index].ClassIndex));
+}
+inline UObject* FSerializedRemoteObjectIterator::GetArchetype() const
+{
+	return Data.Tables.ResolvePathName(Data.SerializedObjectHeaders[Index].ArchetypeIndex);
 }
 
 namespace UE::RemoteObject::Serialization::Network

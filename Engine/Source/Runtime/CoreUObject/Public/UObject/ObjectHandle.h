@@ -642,7 +642,7 @@ namespace UE::CoreUObject::Private
 		else
 		{
 			const UE::RemoteObject::Handle::FRemoteObjectStub* Stub = Handle.ToStub();
-			if (UClass* Class = Stub->Class.GetClass())
+			if (UClass* Class = (UClass*)Stub->Class.GetObject()) // C-style cast here as all UObject classes are only forward declared here
 			{
 				return Class;
 			}

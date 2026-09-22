@@ -1381,7 +1381,11 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 		}
 		if (!Stub->Class.IsValid())
 		{
-			Stub->Class = FRemoteObjectClass(It.GetClass());
+			Stub->Class = FRemoteObjectStubRef(It.GetClass());
+		}
+		if (!Stub->Archetype.IsValid())
+		{
+			Stub->Archetype = FRemoteObjectStubRef(It.GetArchetype());
 		}
 		if (UObject* Object = StaticFindObjectFastInternal(SerializedId))
 		{
