@@ -21,8 +21,8 @@
 // Engine owns this one: it also drives forced dither transitions during LOD selection in SceneManagement.cpp.
 static float GetDebugLODDitherSpeed()
 {
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("lod.DebugLODDitherSpeed"));
-	return CVar ? CVar->GetValueOnRenderThread() : -1.0f;
+	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("lod.DebugLODDitherSpeed"));
+	return CVar ? CVar->GetFloat() : -1.0f;
 }
 
 float FSceneViewState::GetTemporalLODTransition() const
