@@ -288,6 +288,8 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 			Writer->Serialize( const_cast<void*>( Section->pDataEntry ), Section->dataEntryCount );
 			if( Writer->Close() )
 			{
+				FGenericCrashContext::AddFile( *DumpPath.GetValue() );
+
 				UE_LOGF( LogIntelBreadcrumbs, Display, "\tIntel Breadcrumbs GPU [%ls] file written!", Section->pSectionInfo )
 			}
 			else
