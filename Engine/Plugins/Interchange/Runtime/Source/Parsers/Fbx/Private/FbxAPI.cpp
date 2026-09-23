@@ -7,6 +7,7 @@
 #include "FbxConvert.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
+#include "Ufbx/UfbxConvert.h"
 #include "FbxLight.h"
 #include "FbxMaterial.h"
 #include "FbxMesh.h"
@@ -75,11 +76,109 @@ namespace UE
 				return FbxHelper;
 			}
 
+			bool FFbxParser::HasNoOutOfBoundsEmbeddedFile(const FString& Filename) const
+			{
+				ufbx_load_opts LoadOpts = { 0 };
+				LoadOpts.load_external_files = false;
+				//Retains ufbx's generic raw node tree (ufbx_scene.dom_root), independent of whether a node
+				//is recognized as a typed element. Needed to see "Embedding"/"File" entries: they are not
+				//attached to any Video/Audio/Texture object or Properties70 block, so neither ufbx's normal
+				//scene model (texture_files/videos/audio_clips) nor the Autodesk SDK's own object-graph-based
+				//tools (FbxEmbeddedFileCallback, FbxEmbeddedFilesAccumulator) ever see them.
+				LoadOpts.retain_dom = true;
+
+				ufbx_error Error;
+				ufbx_scene* PreScanScene = ufbx_load_file(TCHAR_TO_UTF8(*Filename), &LoadOpts, &Error);
+				if (!PreScanScene)
+				{
+					//ufbx does not support every legacy FBX variant the Autodesk SDK does, so a parse failure
+					//here is inconclusive rather than a positive detection: let the Autodesk importer decide.
+					return true;
+				}
+
+				ON_SCOPE_EXIT
+				{
+					ufbx_free_scene(PreScanScene);
+				};
+
+				const FString SourceDirectory = FPaths::GetPath(Filename);
+				auto IsContained = [&SourceDirectory](const FString& RelativeFileName) -> bool
+				{
+					if (RelativeFileName.IsEmpty())
+					{
+						return true;
+					}
+					const FString ResolvedPath = FPaths::ConvertRelativePathToFull(SourceDirectory, RelativeFileName);
+					return FPaths::IsUnderDirectory(ResolvedPath, SourceDirectory);
+				};
+
+				//Deliberately not checking texture_files/videos/audio_clips here: for embedded content
+				//attached to a recognized object's property, the Autodesk SDK extracts using only the base
+				//filename, ignoring any directory portion of Filename/RelativeFilename. A legitimate FBX can
+				//and does record a RelativeFilename like "..\sourceimages\texture.jpg" (e.g. exported from a
+				//sibling folder) without that ever being used as an actual write path, so validating it here
+				//would reject real content without closing any real write-location risk. Only the standalone
+				//"Embedding" manifest below is ever joined and written using the full recorded path.
+				const ufbx_dom_node* DomRoot = PreScanScene->dom_root;
+				const ufbx_dom_node* EmbeddingNode = DomRoot ? ufbx_dom_find(DomRoot, "Embedding") : nullptr;
+				if (!EmbeddingNode && DomRoot)
+				{
+					if (const ufbx_dom_node* ObjectsNode = ufbx_dom_find(DomRoot, "Objects"))
+					{
+						EmbeddingNode = ufbx_dom_find(ObjectsNode, "Embedding");
+					}
+				}
+
+				if (EmbeddingNode)
+				{
+					for (const ufbx_dom_node* FileNode : EmbeddingNode->children)
+					{
+						if (Convert::ToUnrealString(FileNode->name) != TEXT("File"))
+						{
+							continue;
+						}
+
+						for (const ufbx_dom_node* FileChildNode : FileNode->children)
+						{
+							const FString FileChildName = Convert::ToUnrealString(FileChildNode->name);
+							if (FileChildName != TEXT("Filename") && FileChildName != TEXT("RelativeFilename"))
+							{
+								continue;
+							}
+
+							if (FileChildNode->values.count == 0 || FileChildNode->values.data[0].type != UFBX_DOM_VALUE_STRING)
+							{
+								continue;
+							}
+
+							const FString EmbeddedFileName = Convert::ToUnrealString(FileChildNode->values.data[0].value_str);
+							if (!IsContained(EmbeddedFileName))
+							{
+								return false;
+							}
+						}
+					}
+				}
+
+				return true;
+			}
+
 			bool FFbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer)
 			{
 				SourceFilename = Filename;
 				int32 SDKMajor, SDKMinor, SDKRevision;
-				
+
+				//The Autodesk FBX SDK's own embedded-file extraction cannot be reliably observed or
+				//intercepted from outside (FbxEmbeddedFileCallback is not routed to every embedding entry,
+				//and FbxEmbeddedFilesAccumulator only sees entries attached to a scene object's property), so
+				//independently pre-check every embedded filename with ufbx before handing the file to the SDK.
+				if (!HasNoOutOfBoundsEmbeddedFile(Filename))
+				{
+					UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+					Message->Text = FText::Format(LOCTEXT("EmbeddedFilePathTraversalRejected", "Potential malicious embedded files detected in '{0}'. Translation aborted."), FText::FromString(Filename));
+					return false;
+				}
+
 				//The first thing to do is to create the FBX Manager which is the object allocator for almost all the classes in the SDK
 				SDKManager = FbxManager::Create();
 				if (!SDKManager)
