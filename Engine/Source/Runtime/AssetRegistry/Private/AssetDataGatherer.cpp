@@ -5564,15 +5564,22 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 	int32 NumConsumed = 0;
 	TArray<FString> DirsToRemove;
 	TStringBuilder<256> PathBuilder;
-	for (const FString& Directory : GatherScope->RecursiveDirectories)
+	for (const FString& ScopeDirectory : GatherScope->RecursiveDirectories)
 	{
+		// Strip any trailing separator (e.g. mount roots like "/PluginName/") so child paths are not built as "/PluginName//Child"
+		FStringView Directory(ScopeDirectory);
+		while (Directory.Len() > 1 && Directory.EndsWith(TEXT('/')))
+		{
+			Directory.LeftChopInline(1);
+		}
+
 		if (FDirectoryResults* DirectoryResults = PackageResultsByDirectory.Find(Directory))
 		{
 			const int32 DirectoryResultsNum = DirectoryResults->Num();
 			NumResultsByDirectory -= DirectoryResultsNum;
 			NumConsumed += DirectoryResultsNum;
 			GatherDirectoryResults(*DirectoryResults);
-			DirsToRemove.Add(Directory);
+			DirsToRemove.Emplace(Directory);
 		}
 		TArray<FString> RelativeChildren;
 		if (PackageResultsByDirectory.TryGetChildren(Directory, RelativeChildren, EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent | EDirectoryTreeGetFlags::ImpliedChildren))
