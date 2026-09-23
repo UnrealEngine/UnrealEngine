@@ -170,6 +170,18 @@ namespace NiagaraSystemSimulationLocal
 		ECVF_Default
 	);
 
+	/** Newly spawned instances receive an additional update pass which is historically given a near zero delta time rather than the frame's. */
+	FNiagaraGlobalParameters MakeUpdateOnSpawnParameters(const FNiagaraGlobalParameters& InGlobalParameters)
+	{
+		FNiagaraGlobalParameters Parameters(InGlobalParameters);
+		if (GNiagaraSystemSimulationUpdateOnSpawn == 1)
+		{
+			Parameters.EngineDeltaTime = 0.0001f;
+			Parameters.EngineInvDeltaTime = 10000.0f;
+		}
+		return Parameters;
+	}
+
 #if NIAGARA_SYSTEMSIMULATION_DEBUGGING
 	static int GDebugKillAllOnSpawn = 0;
 	static FAutoConsoleVariableRef CVarDebugKillAllOnSpawn(
@@ -1136,6 +1148,17 @@ bool FNiagaraSystemSimulation::MultiTick_GameThread(int32 TicksToProcess, float 
 	return TickInfo.TickNumber != (TicksToProcess - 1);
 }
 
+float FNiagaraSystemSimulation::GetInstanceDeltaSeconds(const FNiagaraSystemInstance* Instance, float UnclampedDeltaSeconds) const
+{
+	// Solo instances have already had any dilation applied by their component tick
+	float InstanceDeltaSeconds = bIsSolo ? UnclampedDeltaSeconds : UnclampedDeltaSeconds * Instance->GetCustomTimeDilation();
+	if (MaxDeltaTime.IsSet() && !System->HasFixedTickDelta())
+	{
+		InstanceDeltaSeconds = FMath::Clamp(InstanceDeltaSeconds, 0.0f, MaxDeltaTime.GetValue());
+	}
+	return InstanceDeltaSeconds;
+}
+
 void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	TArray<FNiagaraSystemInstance*>& SystemInstances = GetSystemInstances(ENiagaraSystemInstanceState::Running);
@@ -1179,6 +1202,7 @@ void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, cons
 	check(GetSystemInstances(ENiagaraSystemInstanceState::Spawning).Num() == SpawningDataSet.GetCurrentDataChecked().GetNumInstances());
 	check(GetSystemInstances(ENiagaraSystemInstanceState::Paused).Num() == PausedDataSet.GetCurrentDataChecked().GetNumInstances());
 
+	const float UnclampedDeltaSeconds = DeltaSeconds;
 	if (MaxDeltaTime.IsSet() && !System->HasFixedTickDelta())
 	{
 		DeltaSeconds = FMath::Clamp(DeltaSeconds, 0.0f, MaxDeltaTime.GetValue());
@@ -1230,8 +1254,7 @@ void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, cons
 
 		PARTICLE_PERF_STAT_CYCLES_WITH_COUNT_GT(FParticlePerfStatsContext(GetInstancePerfStats(Instance)), TickGameThread, 1);
 
-		// Perform instance tick
-		Instance->Tick_GameThread(DeltaSeconds);
+		Instance->Tick_GameThread(GetInstanceDeltaSeconds(Instance, UnclampedDeltaSeconds));
 
 #if NIAGARA_SYSTEMSIMULATION_DEBUGGING
 		NiagaraSystemSimulationLocal::DebugKillInstanceOnTick(Instance);
@@ -1291,7 +1314,7 @@ void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, cons
 
 			// Execute instance tick
 			PARTICLE_PERF_STAT_CYCLES_WITH_COUNT_GT(FParticlePerfStatsContext(GetInstancePerfStats(Instance)), TickGameThread, 1);
-			Instance->Tick_GameThread(DeltaSeconds);
+			Instance->Tick_GameThread(GetInstanceDeltaSeconds(Instance, UnclampedDeltaSeconds));
 #if NIAGARA_SYSTEMSIMULATION_DEBUGGING
 			NiagaraSystemSimulationLocal::DebugKillInstanceOnTick(Instance);
 #endif
@@ -1434,13 +1457,14 @@ void FNiagaraSystemSimulation::Spawn_GameThread(float DeltaSeconds, bool bPostAc
 
 	bInSpawnPhase = true;
 
-	if (MaxDeltaTime.IsSet())
-	{
-		DeltaSeconds = FMath::Clamp(DeltaSeconds, 0.0f, MaxDeltaTime.GetValue());
-	}
 	if (System->HasFixedTickDelta())
 	{
 		DeltaSeconds = System->GetFixedTickDeltaTime();
+	}
+	const float UnclampedDeltaSeconds = DeltaSeconds;
+	if (MaxDeltaTime.IsSet() && !System->HasFixedTickDelta())
+	{
+		DeltaSeconds = FMath::Clamp(DeltaSeconds, 0.0f, MaxDeltaTime.GetValue());
 	}
 
 #if WITH_EDITOR
@@ -1472,7 +1496,7 @@ void FNiagaraSystemSimulation::Spawn_GameThread(float DeltaSeconds, bool bPostAc
 		}
 
 		// We are about to spawn execute game thread tick part
-		Instance->Tick_GameThread(DeltaSeconds);
+		Instance->Tick_GameThread(GetInstanceDeltaSeconds(Instance, UnclampedDeltaSeconds));
 #if NIAGARA_SYSTEMSIMULATION_DEBUGGING
 		NiagaraSystemSimulationLocal::DebugKillInstanceOnTick(Instance);
 #endif
@@ -1988,6 +2012,8 @@ void FNiagaraSystemSimulation::PrepareForSystemSimulate(FNiagaraSystemSimulation
 		return;
 	}
 
+	const int32 OrigNum = NumInstances - Context.SpawnNum;
+
 	//Begin filling the state of the instance parameter datasets.
 	SpawnInstanceParameterDataSet.BeginSimulate();
 	UpdateInstanceParameterDataSet.BeginSimulate();
@@ -2009,6 +2035,13 @@ void FNiagaraSystemSimulation::PrepareForSystemSimulate(FNiagaraSystemSimulation
 		}
 
 		FNiagaraConstantBufferToDataSetBinding::CopyToDataSets(Context.System->GetSystemCompiledData(), *Inst, SpawnInstanceParameterDataSet, UpdateInstanceParameterDataSet, SystemIndex);
+
+		//Update rows for spawning instances are only ever read by the update on spawn pass in UpdateSystemInstances, so give them that pass's globals.
+		if (SystemIndex >= OrigNum)
+		{
+			const FNiagaraGlobalParameters UpdateOnSpawnParameters = NiagaraSystemSimulationLocal::MakeUpdateOnSpawnParameters(Inst->GetGlobalParameters());
+			FNiagaraConstantBufferToDataSetBinding::CopyGlobalsToDataSet(Context.System->GetSystemCompiledData().UpdateInstanceGlobalBinding, UpdateOnSpawnParameters, UpdateInstanceParameterDataSet, SystemIndex);
+		}
 
 		//TODO: Find good way to check that we're not using any instance parameter data interfaces in the system scripts here.
 		//In that case we need to solo and will never get here.
@@ -2160,12 +2193,7 @@ void FNiagaraSystemSimulation::UpdateSystemInstances(FNiagaraSystemSimulationTic
 			UpdateExecContext->BindData(0, Context.DataSet, OrigNum, false);
 			UpdateExecContext->BindData(1, UpdateInstanceParameterDataSet, OrigNum, false);
 
-			FNiagaraGlobalParameters UpdateOnSpawnParameters(Context.Instances[0]->GetGlobalParameters());
-			if (GNiagaraSystemSimulationUpdateOnSpawn == 1)
-			{
-				UpdateOnSpawnParameters.EngineDeltaTime = 0.0001f;
-				UpdateOnSpawnParameters.EngineInvDeltaTime = 10000.0f;
-			}
+			const FNiagaraGlobalParameters UpdateOnSpawnParameters = NiagaraSystemSimulationLocal::MakeUpdateOnSpawnParameters(Context.Instances[0]->GetGlobalParameters());
 
 			FScriptExecutionConstantBufferTable UpdateConstantBufferTable;
 			BuildConstantBufferTable(UpdateOnSpawnParameters, UpdateExecContext, UpdateConstantBufferTable);
@@ -2518,6 +2546,11 @@ void FNiagaraConstantBufferToDataSetBinding::CopyToDataSets(
 		ApplyOffsets(CompiledData.SpawnInstanceEmitterBindings[EmitterIdx], EmitterParameters, SpawnDataSet, DataSestInstanceIndex);
 		ApplyOffsets(CompiledData.UpdateInstanceEmitterBindings[EmitterIdx], EmitterParameters, UpdateDataSet, DataSestInstanceIndex);
 	}
+}
+
+void FNiagaraConstantBufferToDataSetBinding::CopyGlobalsToDataSet(const FNiagaraParameterDataSetBindingCollection& Offsets, const FNiagaraGlobalParameters& GlobalParameters, FNiagaraDataSet& DataSet, int32 DataSetInstanceIndex)
+{
+	ApplyOffsets(Offsets, reinterpret_cast<const uint8*>(&GlobalParameters), DataSet, DataSetInstanceIndex);
 }
 
 void FNiagaraConstantBufferToDataSetBinding::ApplyOffsets(

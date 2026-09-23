@@ -615,6 +615,11 @@ bool FNiagaraParameterUtilities::IsPerInstanceEngineParameter(const FNiagaraVari
 		IsInNamespace(InVar, EmitterEngineNamespaceAlias);
 }
 
+bool FNiagaraParameterUtilities::IsPerInstanceDeltaTimeParameter(const FNiagaraVariable& InVar)
+{
+	return InVar.GetName() == SYS_PARAM_ENGINE_DELTA_TIME.GetName() || InVar.GetName() == SYS_PARAM_ENGINE_INV_DELTA_TIME.GetName();
+}
+
 bool FNiagaraParameterUtilities::IsUserParameter(const FNiagaraVariable& InVar)
 {
 	return IsInNamespace(InVar, PARAM_MAP_USER_STR);

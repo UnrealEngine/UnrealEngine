@@ -213,6 +213,9 @@ struct FNiagaraConstantBufferToDataSetBinding
 		FNiagaraDataSet& UpdateDataSet,
 		int32 DataSetInstanceIndex);
 
+	/** Overwrites just the global parameters for a single instance, used where a pass needs different globals to the ones the instance ticked with. */
+	static void CopyGlobalsToDataSet(const FNiagaraParameterDataSetBindingCollection& Offsets, const FNiagaraGlobalParameters& GlobalParameters, FNiagaraDataSet& DataSet, int32 DataSetInstanceIndex);
+
 protected:
 	static void ApplyOffsets(const FNiagaraParameterDataSetBindingCollection& Offsets, const uint8* SourceData, FNiagaraDataSet& DataSet, int32 DataSetInstanceIndex);
 };
@@ -347,6 +350,9 @@ protected:
 	void FlushTickBatch(FNiagaraSystemSimulationTickContext& Context, bool bIsLastInstance);
 
 	void Tick_GameThread_Internal(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
+
+	/** Get the delta seconds for this instance, depends on solo or not as solo has time dilation already applied */
+	float GetInstanceDeltaSeconds(const FNiagaraSystemInstance* Instance, float UnclampedDeltaSeconds) const;
 
 	TArray<FNiagaraSystemInstance*>& GetSystemInstances(ENiagaraSystemInstanceState State) { check(State != ENiagaraSystemInstanceState::None); return SystemInstancesPerState[int32(State)]; }
 

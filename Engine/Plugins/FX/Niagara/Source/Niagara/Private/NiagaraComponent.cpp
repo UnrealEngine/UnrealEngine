@@ -860,6 +860,7 @@ bool UNiagaraComponent::InitializeSystem()
 
 		SystemInstanceController = MakeShared<FNiagaraSystemInstanceController, ESPMode::ThreadSafe>();		
 		SystemInstanceController->Initialize(*World, *Asset, &OverrideParameters, this, TickBehavior, bPooled, RandomSeedOffset, RequiresSoloMode(), bOverrideWarmupSettings ? WarmupTickCount : -1, WarmupTickDelta);
+		SystemInstanceController->SetCustomTimeDilation(CustomTimeDilation);
 		SystemInstanceController->SetOnPostTick(FNiagaraSystemInstance::FOnPostTick::CreateUObject(this, &UNiagaraComponent::PostSystemTick_GameThread));
 		SystemInstanceController->SetOnComplete(FNiagaraSystemInstance::FOnComplete::CreateUObject(this, &UNiagaraComponent::OnSystemComplete));
 
@@ -4544,10 +4545,6 @@ ENiagaraSoloReason UNiagaraComponent::GetSoloReasons() const
 	{
 		SoloReasons |= ENiagaraSoloReason::SimCache;
 	}
-	if (!FMath::IsNearlyEqual(CustomTimeDilation, 1.0f))
-	{
-		SoloReasons |= ENiagaraSoloReason::CustomTimeDilation;
-	}
 	if (Asset && Asset->HasFixedTickDelta())
 	{
 		SoloReasons |= ENiagaraSoloReason::FixedTickDelta;
@@ -4734,7 +4731,10 @@ void UNiagaraComponent::SetCustomTimeDilation(float Dilation)
 	if ( !FMath::IsNearlyEqual(CustomTimeDilation, Dilation) )
 	{
 		CustomTimeDilation = Dilation;
-		UpdateInstanceSoloMode();
+		if (SystemInstanceController)
+		{
+			SystemInstanceController->SetCustomTimeDilation(CustomTimeDilation);
+		}
 	}
 }
 

@@ -14,8 +14,6 @@ enum class ENiagaraSoloReason : uint16
 	ForceSolo						= 1 << 0,
 	/** The component is playing back a sim cache. */
 	SimCache						= 1 << 1,
-	/** The component has a per instance time dilation applied. */
-	CustomTimeDilation				= 1 << 2,
 	/** The system asset requests a fixed tick delta. */
 	FixedTickDelta					= 1 << 3,
 	/** The component overrides one or more parameter collections. */

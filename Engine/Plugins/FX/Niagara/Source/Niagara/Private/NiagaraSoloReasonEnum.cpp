@@ -16,7 +16,6 @@ FString LexToString(ENiagaraSoloReason Reasons)
 	{
 		{ ENiagaraSoloReason::ForceSolo,					TEXT("ForceSolo") },
 		{ ENiagaraSoloReason::SimCache,						TEXT("SimCache") },
-		{ ENiagaraSoloReason::CustomTimeDilation,			TEXT("CustomTimeDilation") },
 		{ ENiagaraSoloReason::FixedTickDelta,				TEXT("FixedTickDelta") },
 		{ ENiagaraSoloReason::ParameterCollectionOverrides,	TEXT("ParameterCollectionOverrides") },
 		{ ENiagaraSoloReason::AwaitingActivation,			TEXT("AwaitingActivation") },

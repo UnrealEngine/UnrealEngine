@@ -452,6 +452,10 @@ public:
 	inline void SetLODDistance(float InLODDistance, float InMaxLODDistance, bool bOverride);
 	inline void ClearLODDistance();
 
+	/** Scales the delta time this instance simulates with, allowing instances of the same system to run at differing rates. Only applied when batched, solo instances are scaled by their component. */
+	void SetCustomTimeDilation(float InCustomTimeDilation) { CustomTimeDilation = InCustomTimeDilation; }
+	float GetCustomTimeDilation() const { return CustomTimeDilation; }
+
 	NIAGARA_API const FString& GetCrashReporterTag()const;
 
 #if WITH_EDITOR
@@ -608,6 +612,7 @@ private:
 	/** LODDistance driven by our component. */
 	float LODDistance;
 	float MaxLODDistance;
+	float CustomTimeDilation = 1.0f;
 
 	int32 WarmupTickCount = -1;
 	float WarmupTickDelta = 0;

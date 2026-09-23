@@ -183,6 +183,8 @@ namespace FNiagaraParameterUtilities
 	bool IsEngineParameter(const FNiagaraVariable& InVar);
 	/*** Is per instance engine parameter. */
 	bool IsPerInstanceEngineParameter(const FNiagaraVariable& InVar, const FString& EmitterAlias);
+	/** Engine delta time parameters, which vary per system instance once instances tick at differing rates or time dilations. */
+	bool IsPerInstanceDeltaTimeParameter(const FNiagaraVariable& InVar);
 	bool IsUserParameter(const FNiagaraVariable& InVar);
 	bool IsRapidIterationParameter(const FNiagaraVariable& InVar);
 	bool SplitRapidIterationParameterName(const FNiagaraVariable& InVar, ENiagaraScriptUsage InUsage, FString& EmitterName, FString& FunctionCallName, FString& InputName);
