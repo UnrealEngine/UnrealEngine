@@ -196,6 +196,8 @@ namespace UnrealBuildTool
 
 		public bool bEnableConstInitUObject => Inner.bEnableConstInitUObject;
 
+		public bool bWithGCBarrier => Inner.bWithGCBarrier;
+
 		public bool bCompileAgainstApplicationCore => Inner.bCompileAgainstApplicationCore;
 
 		public bool bEnableTrace => Inner.bEnableTrace;

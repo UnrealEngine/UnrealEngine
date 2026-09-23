@@ -1341,6 +1341,22 @@ namespace UnrealBuildTool
 		private bool bEnableConstInitUObjectPrivate;
 
 		/// <summary>
+		/// Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in
+		/// order to catch references that change while it is running. Off for everything but the editor unless a target
+		/// opts in, because the barriers sit in low level UObject code (FObjectPtr) that every target pays for.
+		/// bWithGCBarrier does not enable incremental reachability: gc.AllowIncrementalReachability still has to turn it on at runtime.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-GCBarrier")]
+		[CommandLine("-NoGCBarrier", Value = "false")]
+		public virtual bool bWithGCBarrier
+		{
+			get => bWithGCBarrierPrivate ?? Type == TargetType.Editor;
+			set => bWithGCBarrierPrivate = value;
+		}
+		private bool? bWithGCBarrierPrivate = null;
+
+		/// <summary>
 		/// Enabled for builds that need to initialize the ApplicationCore module. Command line utilities do not normally need this.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

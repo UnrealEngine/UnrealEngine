@@ -1359,7 +1359,7 @@ struct TStructOpsTypeTraits<FStateTreeStateLink> : public TStructOpsTypeTraitsBa
  * The type defined default values.
  * ex: struct { int32 A = 3; };
  * This is not appropriate for element types that require non-trivial copy constructor/assignment  or non-trivial move constructor/assignment.
- * ex: struct { TObjectPtr<UObject> A; }; // No. TObjectPtr has a non-trivial copy constructor when UE_OBJECT_PTR_GC_BARRIER is enabled.
+ * ex: struct { TObjectPtr<UObject> A; }; // No. TObjectPtr has a non-trivial copy constructor when UE_WITH_GC_BARRIER is enabled.
  */
 #define UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type) \
 template <> struct TIsPODType<Type> { enum { Value = true }; }; \

@@ -58,6 +58,15 @@ public class CoreUObject : ModuleRules
 			PublicDefinitions.Add("WITH_VERSE_COMPILER=0");
 		}
 
+		if (Target.bWithGCBarrier)
+		{
+			PublicDefinitions.Add("UE_WITH_GC_BARRIER=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("UE_WITH_GC_BARRIER=0");
+		}
+
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		if (Target.bBuildWithEditorOnlyData && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
