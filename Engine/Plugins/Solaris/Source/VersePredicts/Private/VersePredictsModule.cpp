@@ -2784,6 +2784,9 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 	FProperty* ArgProperty = CastFieldChecked<FProperty>(Function->ChildProperties);
 	char* const Buffer =
 		static_cast<char*>(FMemory_Alloca_Aligned(Function->ParmsSize, ArgProperty->GetMinAlignment()));
+	check(nullptr != Buffer); // although this can "never be null", this assert exists in order to
+	                          // satisfy the static analyzer that subsequent touches of this pointer
+	                          // don't invoke UB
 	FMemory::Memzero(Buffer, Function->ParmsSize);
 	_Verse_Private___::FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
 
