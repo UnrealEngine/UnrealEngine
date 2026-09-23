@@ -71,6 +71,7 @@ struct FCreateBrowserWindowSettings
 	TOptional<FString> ContentsToLoad;
 	TOptional<FString> UserAgentApplication;
 	TArray<FString> AltRetryDomains;
+	bool bUseCEF3RuntimeStyleAlloy = false;
 };
 
 /**

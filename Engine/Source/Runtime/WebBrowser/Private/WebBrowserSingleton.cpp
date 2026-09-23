@@ -665,8 +665,16 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			else
 			{
 				DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.left, WindowRect.top);
+				UE_LOGF(LogWebBrowser, Log, "DPIScale: %f", DPIScale);
 			}
 			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, { 0, 0, static_cast<int>((ClientRect.right - ClientRect.left) / DPIScale), static_cast<int>((ClientRect.bottom - ClientRect.top) / DPIScale) });
+
+			if (WindowSettings.bUseCEF3RuntimeStyleAlloy)
+			{
+				// UE's CEF integration is Alloy-only, since it's using CEFVersion 147. See CEF3.build.cs > bUseExperimentalVersion = true.
+				WindowInfo.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+				UE_LOGF(LogWebBrowser, Log, "CEF runtime_style: Alloy");
+			}
 		}
 		else
 #endif
