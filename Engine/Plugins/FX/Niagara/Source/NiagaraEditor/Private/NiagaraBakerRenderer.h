@@ -106,6 +106,8 @@ public:
 	FNiagaraBakerRenderer(UNiagaraSystem* NiagaraSystem);
 	virtual ~FNiagaraBakerRenderer() override;
 
+	FNiagaraBakerFeedbackContext RenderBaker();
+
 	void SetAbsoluteTime(float AbsoluteTime, bool bShouldTickComponent = true);
 
 	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource) const;
