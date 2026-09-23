@@ -61,13 +61,16 @@ namespace LowLevelTests.Coverage.Core
 		{
 			try
 			{
-				EpicGames.Core.FileReference ReceiptPath = TargetReceipt.GetDefaultPath(Unreal.RootDirectory, TargetName, Platform, Configuration, BuildArchitectures: null);
+				EpicGames.Core.FileReference ReceiptPath = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, TargetName, Platform, Configuration, BuildArchitectures: null);
 				if (!EpicGames.Core.FileReference.Exists(ReceiptPath))
 				{
+					Log.Info("No target receipt at {0} for {1}; compiler version unknown.", ReceiptPath, TargetName);
 					return null;
 				}
 
-				return TargetReceipt.Read(ReceiptPath).CompilerVersion;
+				EpicGames.Core.VersionNumber CompilerVersion = TargetReceipt.Read(ReceiptPath).CompilerVersion;
+				Log.Info("Read compiler version {0} from {1} for {2}.", CompilerVersion, ReceiptPath, TargetName);
+				return CompilerVersion;
 			}
 			catch (Exception Ex)
 			{
@@ -265,10 +268,10 @@ namespace LowLevelTests.Coverage.Core
 				string VersionMatchedTool = FindLLVMToolMatchingVersion(ToolName, ToolExtension, HostPlatformDir, ExpectedCompilerVersion);
 				if (!string.IsNullOrEmpty(VersionMatchedTool))
 				{
-					Log.Verbose("Found {0} matching the compiler version that built the target ({1}): {2}", ToolName, ExpectedCompilerVersion, VersionMatchedTool);
+					Log.Info("Found {0} matching the compiler version that built the target ({1}): {2}", ToolName, ExpectedCompilerVersion, VersionMatchedTool);
 					return VersionMatchedTool;
 				}
-				Log.Verbose("No LLVM toolchain matching compiler version {0} found for {1}; falling back to the best-available toolchain.", ExpectedCompilerVersion, ToolName);
+				Log.Info("No LLVM toolchain matching compiler version {0} found for {1}; falling back to the best-available toolchain.", ExpectedCompilerVersion, ToolName);
 			}
 
 			// Prefer the in-tree EpicClang toolchain that actually built the instrumented binaries.
