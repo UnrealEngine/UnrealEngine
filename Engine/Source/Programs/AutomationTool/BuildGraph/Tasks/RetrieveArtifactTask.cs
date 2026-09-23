@@ -11,12 +11,16 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Polly;
+using Polly.Retry;
 
 #nullable enable
 
@@ -64,7 +68,20 @@ namespace AutomationTool.Tasks
 		public string Keys { get; set; } = null!;
 
 		/// <summary>
-		/// Output directory for 
+		/// Semicolon-separated list of Horde template IDs. Determines what job to query artifacts for.
+		/// Grabs the most recent job across those templates in the commit range.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string? TemplateIds { get; set; }
+
+		/// <summary>
+		/// Whether or not to check preflight jobs for artifacts within the CL range.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool IncludePreflight { get; set; }
+
+		/// <summary>
+		/// Output directory for where the artifacts get put into.
 		/// </summary>
 		[TaskParameter]
 		public string? OutputDir { get; set; }
@@ -183,6 +200,34 @@ namespace AutomationTool.Tasks
 				}
 			}
 
+			IHordeClient hordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>();
+
+			List<TemplateId> templateIds = [.. (_parameters.TemplateIds ?? String.Empty)
+				.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+				.Select(x => new TemplateId(x))];
+
+			// If a job key is not specified, check any template IDs and find a matching job to retrieve artifacts.
+			GetJobResponse? baseJob = null;
+			if (templateIds.Count > 0 && !keys.Any(x => x.StartsWith("job:", StringComparison.OrdinalIgnoreCase)))
+			{
+				List<GetJobResponse> jobs = await hordeClient.CreateHttpClient().GetJobsAsync(
+					streamId,
+					templateIds,
+					new List<string> { "id", "change", "state", "templateId" },
+					minCommitId,
+					maxCommitId,
+					includePreflight: _parameters.IncludePreflight);
+
+				baseJob = jobs.FirstOrDefault(x => x.State != JobState.Waiting);
+				if (baseJob == null)
+				{
+					throw new AutomationException($"No job in template IDs '{String.Join(";", templateIds)}' found in '{streamId}' within range {minCommitId}-{maxCommitId}.");
+				}
+
+				Logger.LogInformation("Template ID '{Template}' resolved to job '{JobId}'.", baseJob.TemplateId, baseJob.Id);
+				keys.Add($"job:{baseJob.Id}");
+			}
+
 			DirectoryReference outputDir = ResolveDirectory(_parameters.OutputDir);
 
 			// Format the list of search parameters
@@ -215,7 +260,6 @@ namespace AutomationTool.Tasks
 			Logger.LogInformation("Locating artifact ({Arguments})", argumentsList);
 
 			// Find the new artifact
-			IHordeClient hordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>();
 			IArtifact? artifact;
 			if (_parameters.RequireContentBlock)
 			{
@@ -250,13 +294,22 @@ namespace AutomationTool.Tasks
 
 			if (artifact == null)
 			{
+				string message = "Unable to find any artifact matching given criteria.";
+
+				// If we pull a running job that doesn't have the artifacts available, add the job to the log.
+				if (baseJob != null)
+				{
+					Uri jobUrl = new Uri(hordeClient.ServerUrl, $"job/{baseJob.Id}");
+					message += $" Template ID '{baseJob.TemplateId}' resolved to job '{baseJob.Id}' (state {baseJob.State}): {jobUrl}";
+				}
+
 				if (_parameters.ErrorIfNotFound)
 				{
-					throw new AutomationException("Unable to find any artifact matching given criteria.");
+					throw new AutomationException(message);
 				}
 				else
 				{
-					Logger.LogInformation("Unable to find any artifact matching given criteria.");
+					Logger.LogInformation("{Message}", message);
 				}
 				return;
 			}
@@ -302,19 +355,12 @@ namespace AutomationTool.Tasks
 		static async Task<DirectoryNode> ReadContentWithRetryAsync(IArtifact artifact, ILogger logger, CancellationToken cancellationToken)
 		{
 			const int MaxAttempts = 5;
-			for (int attempt = 1; ; attempt++)
-			{
-				try
-				{
-					return await artifact.Content.ReadBlobAsync(cancellationToken);
-				}
-				catch (RefNameNotFoundException ex) when (attempt < MaxAttempts)
-				{
-					TimeSpan delay = TimeSpan.FromSeconds(attempt);
-					logger.LogInformation(ex, "Content ref '{RefName}' for artifact {ArtifactId} not found (attempt {Attempt}/{MaxAttempts}); retrying in {Delay:n0}s.", ex.Name, artifact.Id, attempt, MaxAttempts, delay.TotalSeconds);
-					await Task.Delay(delay, cancellationToken);
-				}
-			}
+			AsyncRetryPolicy retryPolicy = Policy
+				.Handle<RefNameNotFoundException>()
+				.WaitAndRetryAsync(MaxAttempts - 1, attempt => TimeSpan.FromSeconds(attempt), (ex, delay, attempt, context) =>
+					logger.LogInformation(ex, "Content ref '{RefName}' for artifact {ArtifactId} not found (attempt {Attempt}/{MaxAttempts}); retrying in {Delay:n0}s.", ((RefNameNotFoundException)ex).Name, artifact.Id, attempt, MaxAttempts, delay.TotalSeconds));
+
+			return await retryPolicy.ExecuteAsync(ct => artifact.Content.ReadBlobAsync(ct).AsTask(), cancellationToken);
 		}
 
 		/// <inheritdoc/>
