@@ -186,13 +186,12 @@ private:
 };
 
 /**
- * A widget which displays the "Add" menu for a condition group query, allowing the user to add content to the query (like an actor). The appearance
- * of the widget and behavior of the menu is largely delegated to the query itself.
+ * Displays the buttons available for a condition group query, including its standard Add menu and any query-specific buttons.
  */
-class SMovieGraphCollectionTreeAddQueryContentWidget final : public SCompoundWidget
+class SMovieGraphCollectionTreeQueryButtonsWidget final : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMovieGraphCollectionTreeAddQueryContentWidget) { }
+	SLATE_BEGIN_ARGS(SMovieGraphCollectionTreeQueryButtonsWidget) { }
 		SLATE_ATTRIBUTE(TWeakObjectPtr<UMovieGraphConditionGroupQueryBase>, WeakQuery)
 	SLATE_END_ARGS()
 

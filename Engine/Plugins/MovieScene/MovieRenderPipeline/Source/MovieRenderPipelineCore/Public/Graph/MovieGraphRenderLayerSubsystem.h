@@ -112,6 +112,9 @@ public:
 	 */
 	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets();
 
+	/** Gets the buttons to display in the query's toolbar (if any). */
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetButtons();
+
 	/**
 	 * Returns true if this query should expose an Add menu, or false if no Add menu is visible.
 	 *
@@ -334,6 +337,7 @@ public:
 
 #if WITH_EDITOR
 	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetButtons() override;
 #endif
 
 	MOVIERENDERPIPELINECORE_API virtual bool IsEditorOnly() const override;
@@ -354,6 +358,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category="General")
 	FString WildcardSearch;
+
+private:
+#if WITH_EDITOR
+	/** Adds the labels of the provided actors to the query. */
+	void AddActorNames(const TArray<AActor*>& InActors);
+#endif
 };
 
 /** Query type which filters actors by type. */
