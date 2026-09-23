@@ -166,7 +166,7 @@ bool FAudioVirtualLoop::Virtualize(const FActiveSound& InActiveSound, FAudioDevi
 	// Modulation data now so that Volume modulation can be used to determine if a sound is loud enough to realize.
 	// It's possible that the ActiveSound contains multiple WaveInstances.
 	// Because of this, we need to store one Modulation Destination for each WaveInstance.
-	TArray<TSet<TObjectPtr<USoundModulatorBase>>> ModulatorSets = ActiveSound->GetEffectiveVolumeModulators();
+	TArray<TSet<TObjectPtr<USoundModulatorBase>>> ModulatorSets = InActiveSound.GetEffectiveVolumeModulators();
 	for (int32 DestinationIndex = 0; DestinationIndex < ModulatorSets.Num(); ++DestinationIndex)
 	{
 		OutVirtualLoop.VolumeConcurrencyDestinations.Add(Audio::FModulationDestination());
