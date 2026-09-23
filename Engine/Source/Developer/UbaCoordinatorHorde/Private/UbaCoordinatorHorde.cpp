@@ -16,6 +16,7 @@
 #include "SocketSubsystem.h"
 #include "UbaCoordinator.h"
 #include "UbaHordeAgentManager.h"
+#include "UbaHordeConfig.h"
 
 #if PLATFORM_WINDOWS
 #define UBA_EXPORT __declspec(dllexport) 
@@ -183,7 +184,28 @@ extern "C"
 		FTextKey::TearDown(); // This is for clean shutdown with tsan
 		FHttpModule::Get().GetHttpManager().Shutdown();
 	}
-}
+
+	UBA_EXPORT bool UbaGetCoordinatorStatusLink(uba::Coordinator*, uba::tchar* outLink, uba::u32 outLinkCapacity)
+	{
+		FString Link = FUbaHordeConfig::Get().HordeServer;
+		if (Link.IsEmpty())
+			return false;
+		Link.RemoveFromEnd(TEXT("/"));
+		Link += TEXT("/agents");
+#if PLATFORM_WINDOWS
+		const uba::tchar* Mem = *Link;
+		uint64 ToCopy = Link.Len() + 1;
+#else
+		FTCHARToUTF8 Converter(Link);
+		const uba::tchar* Mem = Converter.Get();
+		uint64 ToCopy = Converter.Length() + 1;
+#endif
+		if (ToCopy > outLinkCapacity)
+			return false;
+		memcpy(outLink, Mem, ToCopy * sizeof(uba::tchar));
+		return true;
+	}
+	}
 
 #else
 

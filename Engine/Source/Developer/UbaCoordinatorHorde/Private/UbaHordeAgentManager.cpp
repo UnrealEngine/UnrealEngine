@@ -55,36 +55,52 @@ FUbaHordeAgentManager::~FUbaHordeAgentManager()
 {
 	Stop();
 
-	FScopeLock AgentsScopeLock(&AgentsLock);
-	for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
+	TArray<TUniquePtr<FHordeAgentWrapper>> AgentsToJoin;
+	{
+		FScopeLock AgentsScopeLock(&AgentsLock);
+		AgentsToJoin = MoveTemp(Agents);
+	}
+
+	for (TUniquePtr<FHordeAgentWrapper>& Wrapper : AgentsToJoin)
 	{
 		Wrapper->Thread.Join();
 		FGenericPlatformProcess::ReturnSynchEventToPool(Wrapper->ShouldExit);
 	}
+
+	// Agent callbacks can update the status while their threads are shutting down.
+	// Publish the terminal state after every agent has exited so the trace does not
+	// retain a stale "Running" or "Retrying" message after the build has finished.
+	UpdateStatus(TEXT("Stopped"));
 }
 
 void FUbaHordeAgentManager::Stop()
 {
 	bAskForAgents = false;
-	// The client exists for the manager's whole lifetime. Cancel before taking
-	// AgentsLock, since the update thread may hold it while joining a finishing agent.
-	HordeMetaClient->CancelRequests();
 
-	FScopeLock AgentsScopeLock(&AgentsLock);
-	for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
 	{
-		Wrapper->ShouldExit->Trigger();
+		FScopeLock AgentsScopeLock(&AgentsLock);
+		for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
+		{
+			Wrapper->ShouldExit->Trigger();
+		}
 	}
+
+	// Complete HTTP futures after publishing the exit signal so request threads that
+	// observe ShouldExit can unwind even if cancellation runs completion delegates.
+	HordeMetaClient->CancelRequests();
 
 	// Cancel each live agent so any in-progress Poll / ReadResponse / BeginCommunication
 	// returns immediately. Without this, agent threads can sit in Poll draining incoming
 	// messages while the destructor's sequential join waits on the slowest one.
-	for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
 	{
-		FScopeLock Lock(&Wrapper->AgentLock);
-		if (Wrapper->Agent)
+		FScopeLock AgentsScopeLock(&AgentsLock);
+		for (TUniquePtr<FHordeAgentWrapper>& Wrapper : Agents)
 		{
-			Wrapper->Agent->Cancel();
+			FScopeLock Lock(&Wrapper->AgentLock);
+			if (Wrapper->Agent)
+			{
+				Wrapper->Agent->Cancel();
+			}
 		}
 	}
 }
@@ -108,6 +124,8 @@ void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 		//UE_LOGF(LogUbaHorde, Display, "Requested new agent. Estimated core count: %u, Target core count: %u", EstimatedCoreCount.Load(), TargetCoreCount.Load());
 		RequestAgent();
 	}
+
+	UpdateStatus(nullptr);
 
 	FScopeLock AgentsScopeLock(&AgentsLock);
 	if (!bAskForAgents)
@@ -449,9 +467,15 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			return;
 		}
 
-		++AgentsRequesting;
-		ON_SCOPE_EXIT{ --AgentsRequesting; UpdateStatus(nullptr); };
-		UpdateStatus(nullptr);
+		bool bRequestInFlight = false;
+		ON_SCOPE_EXIT
+		{
+			if (bRequestInFlight)
+			{
+				--AgentsRequesting;
+				UpdateStatus(nullptr);
+			}
+		};
 
 		if (LastRequestFailTime == 0)
 		{
@@ -476,6 +500,10 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			UpdateStatus(nullptr);
 			return;
 		}
+
+		++AgentsRequesting;
+		bRequestInFlight = true;
+		UpdateStatus(nullptr);
 
 		// Initialize horde request with connection mode preference and encryption.
 		// Pool ID is superseded by cluster ID, but it still has to be provided if default cluster and direct mode is used.
@@ -528,6 +556,8 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			return;
 		}
 		FHordeRemoteMachineInfo MachineInfo = Future.Get().Value;
+		--AgentsRequesting;
+		bRequestInFlight = false;
 
 		// If the machine couldn't be assigned, just ignore this agent slot
 		if (MachineInfo.GetConnectionAddress().IsEmpty())
@@ -541,9 +571,17 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		LastRequestFailTime = 0;
 
 		++AgentsInProgress;
+		bool bAgentInProgress = true;
 		UpdateStatus(nullptr);
 
-		ON_SCOPE_EXIT{ --AgentsInProgress; UpdateStatus(nullptr); };
+		ON_SCOPE_EXIT
+		{
+			if (bAgentInProgress)
+			{
+				--AgentsInProgress;
+				UpdateStatus(nullptr);
+			}
+		};
 
 		ScopeLock.Unlock();
 
@@ -691,6 +729,8 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		EstimatedCoreCount += MachineCoreCount;
 		ActiveCoreCount += MachineCoreCount;
 		++AgentsActive;
+		--AgentsInProgress;
+		bAgentInProgress = false;
 
 		UpdateStatus(nullptr);
 	}
@@ -754,14 +794,19 @@ void FUbaHordeAgentManager::UpdateStatus(const TCHAR* Status)
 
 	FScopeLock Lock(&UpdateStatusLock);
 	bool HasFailTime = LastRequestFailTime != 0;
+	uint32 CurrentTargetCoreCount = TargetCoreCount;
+	uint32 CurrentEstimatedCoreCount = EstimatedCoreCount;
 
-	if (HasFailTime == UpdateHadFailTime && AgentsRequesting == UpdateStatusAgentsRequesting &&
+	if (HasFailTime == UpdateHadFailTime && CurrentTargetCoreCount == UpdateStatusTargetCoreCount &&
+		CurrentEstimatedCoreCount == UpdateStatusEstimatedCoreCount && AgentsRequesting == UpdateStatusAgentsRequesting &&
 		AgentsInProgress == UpdateStatusAgentsInProgress && AgentsActive == UpdateStatusAgentsActive && (!Status || UpdateStatusText == Status))
 	{
 		return;
 	}
 
 	UpdateHadFailTime = HasFailTime;
+	UpdateStatusTargetCoreCount = CurrentTargetCoreCount;
+	UpdateStatusEstimatedCoreCount = CurrentEstimatedCoreCount;
 	UpdateStatusAgentsRequesting = AgentsRequesting;
 	UpdateStatusAgentsInProgress = AgentsInProgress;
 	UpdateStatusAgentsActive = AgentsActive;
@@ -781,13 +826,28 @@ void FUbaHordeAgentManager::UpdateStatus(const TCHAR* Status)
 			Temp.Appendf(TEXT(". %u agents (%u cores)"), UpdateStatusAgentsActive, Acc);
 		}
 
-		if (UpdateHadFailTime)
+		if (UpdateStatusAgentsRequesting)
 		{
-			Temp.Appendf(TEXT(" - No agents available."));
+			if (UpdateHadFailTime)
+			{
+				Temp.Appendf(TEXT(" - Retrying Horde request for %u agents..."), UpdateStatusAgentsRequesting);
+			}
+			else
+			{
+				Temp.Appendf(TEXT(" - Querying Horde for %u agents..."), UpdateStatusAgentsRequesting);
+			}
 		}
-		else if (UpdateStatusAgentsRequesting)
+		else if (!AgentsInProgress && ActiveCoreCount >= UpdateStatusTargetCoreCount)
 		{
-			Temp.Appendf(TEXT(" - Requesting %u agents..."), UpdateStatusAgentsRequesting);
+			Temp.Append(TEXT(" - Satisfied."));
+		}
+		else if (!AgentsInProgress && GetAgentCount() >= FUbaHordeConfig::Get().HordeMaxWorkers)
+		{
+			Temp.Append(TEXT(" - Max worker limit reached."));
+		}
+		else if (!AgentsInProgress && UpdateHadFailTime)
+		{
+			Temp.Append(TEXT(" - No agents available. Retrying..."));
 		}
 
 		if (AgentsInProgress)

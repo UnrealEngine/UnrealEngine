@@ -86,6 +86,8 @@ private:
 
 	FCriticalSection UpdateStatusLock;
 	FString UpdateStatusText;
+	uint32 UpdateStatusTargetCoreCount = 0;
+	uint32 UpdateStatusEstimatedCoreCount = 0;
 	uint32 UpdateStatusAgentsInProgress = 0;
 	uint32 UpdateStatusAgentsActive = 0;
 	uint32 UpdateStatusAgentsRequesting = 0;
