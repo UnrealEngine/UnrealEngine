@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassRepresentationSubsystem.h"
+#include "AutoRTFM.h"
 #include "Engine/World.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "MassActorSubsystem.h"
@@ -499,7 +500,16 @@ void UMassRepresentationSubsystem::HandleVisualizerEndPlay(AActor* Actor, const 
 	// will persist and prevent Game Feature Plugin-owned assets from being garbage collected.
 	if (UMassVisualizationComponent* VisComp = GetVisualizationComponent())
 	{
-		VisComp->ClearAllVisualInstances();
+		// Both references to the component are dropped below, so nothing can read the cleared
+		// state before the transaction ends and an abort has no visible effect to undo. Clearing
+		// on commit keeps the ISMC teardown this performs out of the transaction.
+		AutoRTFM::OnCommit([WeakVisComp = TWeakObjectPtr(VisComp)]
+		{
+			if (UMassVisualizationComponent* VisCompToClear = WeakVisComp.Get())
+			{
+				VisCompToClear->ClearAllVisualInstances();
+			}
+		});
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
