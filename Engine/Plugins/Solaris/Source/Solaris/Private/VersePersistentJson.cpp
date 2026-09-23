@@ -59,7 +59,11 @@ static bool TryGetUtf8String(const FJsonValue& JsonValue, FUtf8String& StringVal
 			int32 Index;
 			if (FStringView(FieldKey).FindChar('$', Index))
 			{
-				check(JsonValues.Num() == 1);
+				if (JsonValues.Num() != 1)
+				{
+					// The padding marker should be the only field in the object.
+					return false;
+				}
 				return true;
 			}
 			uint8 ByteValue;
@@ -561,6 +565,11 @@ static bool StructFromPersistentJson(
 				{
 					return false;
 				}
+				if (I == String.end())
+				{
+					// The string is shorter than the tuple's field count.
+					return false;
+				}
 				void* FieldValue = FieldByteProperty->ContainerPtrToValuePtr<void>(Value);
 				FieldByteProperty->SetPropertyValue(FieldValue, *I);
 				++I;
@@ -578,6 +587,11 @@ static bool StructFromPersistentJson(
 				if (IsStructPaddingDummy(FieldProperty))
 				{
 					continue;
+				}
+				if (I == JsonArray->end())
+				{
+					// The array is shorter than the tuple's field count.
+					return false;
 				}
 				void* FieldValue = FieldProperty->ContainerPtrToValuePtr<void>(Value);
 				if (!FromPersistentJson(Context, **I, FieldProperty, FieldValue))

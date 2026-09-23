@@ -181,6 +181,45 @@ assert:
     X := Persistence.FromJson[Expected, pair_ref]
     Expected = Persistence.ToJson[X]
 
+# An under-length array must fail, not read past the end of the array.
+assert:
+    Malformed := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"pair_ref\",\"x_Contents\":[4]\}"
+    not Persistence.FromJson[Malformed, pair_ref]
+
+# The same under-length-array read is reachable when a persisted tuple field is widened (more fields added) after data was written with the narrower shape, regardless of what type fills the new field.
+old_widened_array_ref := class:
+    Contents:[]tuple(string, float, string)
+
+new_widened_array_ref := class:
+    Contents:[][]tuple(string, float, string)
+
+# BPVM-only: VerseVM's ArrayFromJson has no tuple-arity check of its own, so a widened nested-tuple shape like this silently builds a malformed-but-successful value that then faults uncontrolled downstream.
+bp_vm_only {
+assert:
+    OldJson := Persistence.ToJson[old_widened_array_ref{Contents := array{("a", 1.0, "b")}}]
+    not Persistence.FromJson[OldJson, new_widened_array_ref]
+}
+
+old_widened_tuple_ref := class:
+    Contents:tuple(logic, []int)
+
+new_widened_tuple_ref := class:
+    Contents:tuple(logic, []int, []int)
+
+assert:
+    OldJson := Persistence.ToJson[old_widened_tuple_ref{Contents := (true, array{1, 2})}]
+    not Persistence.FromJson[OldJson, new_widened_tuple_ref]
+
+old_nested_tuple_ref := class:
+    Contents:tuple(logic, tuple())
+
+new_nested_tuple_ref := class:
+    Contents:tuple(logic, tuple(), tuple())
+
+assert:
+    OldJson := Persistence.ToJson[old_nested_tuple_ref{Contents := (true, ())}]
+    not Persistence.FromJson[OldJson, new_nested_tuple_ref]
+
 # Char pair
 char_pair_ref := class:
     Contents:tuple(char, char)
@@ -195,6 +234,14 @@ assert:
     Expected := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"char_pair_ref\",\"x_Contents\":\"ab\"\}"
     X := Persistence.FromJson[Expected, char_pair_ref]
     Expected = Persistence.ToJson[X]
+
+# An under-length string must fail, not read past the end of the string.
+# BPVM-only: VerseVM reaches the same untagged, uncontrolled fault as the widened-array case above rather than deciding false.
+bp_vm_only {
+assert:
+    Malformed := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"char_pair_ref\",\"x_Contents\":\"a\"\}"
+    not Persistence.FromJson[Malformed, char_pair_ref]
+}
 
 # Logic
 logic_ref := class:
@@ -281,6 +328,11 @@ assert:
     New := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"string_ref\",\"x_Contents\":[]\}"
     X := Persistence.FromJson[Old, string_ref]
     New = Persistence.ToJson[X]
+
+# A malformed blob where the padding-dummy marker isn't the object's only field must fail, not assert.
+assert:
+    Malformed := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"string_ref\",\"___verse_0x32BCE81F_Contents\":\{\"c_$StructPaddingDummy\":0,\"i_extra\":1\}\}"
+    not Persistence.FromJson[Malformed, string_ref]
 
 assert:
     Old := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"string_ref\",\"___verse_0x32BCE81F_Contents\":\{\"___verse_0x18E3F084_Elem0\":97\}\}"
