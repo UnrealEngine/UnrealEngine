@@ -199,7 +199,9 @@ void FGridSampleGrassClumpBuffers::Create(FRHICommandListBase& RHICmdList, const
 	NormalBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FPackedNormal>(RHICmdList, DebugName, MakeConstArrayView(Geometry.Normals));
 	ColorBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FColor>(RHICmdList, DebugName, MakeConstArrayView(Geometry.Colors));
 	UVBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVector2DHalf>(RHICmdList, DebugName, MakeConstArrayView(Geometry.UVs));
-	IndexBuffer.IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray<uint16>(RHICmdList, DebugName, MakeConstArrayView(Geometry.Indices));
+	TArray<uint16> Indices = Geometry.Indices;
+	Indices.AddZeroed(3);
+	IndexBuffer.IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray<uint16>(RHICmdList, DebugName, MakeConstArrayView(Indices));
 	NumVertices = (uint32)Geometry.Positions.Num();
 	NumIndices = (uint32)Geometry.Indices.Num();
 }
@@ -682,6 +684,7 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 			FanIndices.Add(Triangle + 2);
 			FanIndices.Add(Triangle + 1);
 		}
+		FanIndices.AddZeroed(3);
 		ImpostorNormalBuffer.InitResource(RHICmdList);
 		ImpostorColorBuffer.InitResource(RHICmdList);
 		ImpostorIndexBuffer.InitResource(RHICmdList);
@@ -712,6 +715,7 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 		else
 		{
 			const FGridSampleGrassClumpBuffers& Buffers = ClumpBuffers[(int32)Bin.TypeIndex * GridSampleGrassMeshSlotsPerType + GetBinMeshSlot(Bin)];
+			check(Bin.StartIndex + Bin.IndexCount == Buffers.NumIndices);
 			Data.PositionComponent = FVertexStreamComponent(&Buffers.PositionBuffer, 0, sizeof(FVector3f), VET_Float3);
 			Data.NormalComponent = FVertexStreamComponent(&Buffers.NormalBuffer, 0, sizeof(FPackedNormal), VET_PackedNormal);
 			Data.ColorComponent = FVertexStreamComponent(&Buffers.ColorBuffer, 0, sizeof(FColor), VET_Color);
@@ -829,7 +833,7 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 		{
 			const FGridSampleGrassBinInfo& Bin = BinTable[BinIndex];
 			const bool bImpostorBin = Bin.bIsCard != 0u;
-			if (bImpostorBin && !bImpostorsReady)
+			if (Bin.Capacity == 0u || (bImpostorBin && !bImpostorsReady))
 			{
 				continue;
 			}
@@ -1316,7 +1320,16 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 	FRDGBufferRef IndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(NumBins * GridSampleGrassIndirectArgsDwords), TEXT("GridSampleGrass.IndirectArgs"));
 
 	FRDGBufferUAVRef BinCountsUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(BinCountsBuffer, PF_R32_UINT));
-	AddClearUAVPass(GraphBuilder, BinCountsUAV, 0u);
+	{
+		FGridSampleGrassInitCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassInitCS::FParameters>();
+		Parameters->BinTable = GraphBuilder.CreateSRV(BinTableBuffer);
+		Parameters->InstanceData = GraphBuilder.CreateUAV(InstanceBuffer);
+		Parameters->BinCounts = BinCountsUAV;
+		Parameters->IndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(IndirectArgsBuffer, PF_R32_UINT));
+		Parameters->NumBins = NumBins;
+		TShaderMapRef<FGridSampleGrassInitCS> Shader(GetGlobalShaderMap(Config.ShaderPlatform));
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.Init %u bins", NumBins), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount((int32)NumBins, (int32)FGridSampleGrassInitCS::ThreadGroupSize));
+	}
 
 	{
 		FGridSampleGrassExpandCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassExpandCS::FParameters>();
@@ -1634,6 +1647,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 } // namespace GridSampleGrassImpostor
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassSeedCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassGridmap.usf", "SeedMainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassDeformationCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassGridmap.usf", "DeformationMainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassInitCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassExpand.usf", "InitMainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassExpandCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassExpand.usf", "ExpandMainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassArgsCS, "/Plugin/GridSampleGrass/Private/GridSampleGrassExpand.usf", "ArgsMainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FGridSampleGrassDebugBlitVS, "/Plugin/GridSampleGrass/Private/GridSampleGrassDebug.usf", "DebugBlitMainVS", SF_Vertex);

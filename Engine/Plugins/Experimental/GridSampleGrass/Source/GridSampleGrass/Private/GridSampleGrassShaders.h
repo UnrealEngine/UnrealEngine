@@ -32,6 +32,30 @@ public:
 	static constexpr uint32 ThreadGroupSize = 8;
 };
 
+/** Initializes bin counts, instance records and indirect arguments. */
+class FGridSampleGrassInitCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassInitCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassInitCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassBinInfo>, BinTable)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, InstanceData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BinCounts)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, IndirectArgs)
+		SHADER_PARAMETER(uint32, NumBins)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+
+	static constexpr uint32 ThreadGroupSize = 64;
+};
+
 /** Expands gridmap cells into culled, binned, packed grass instance records. */
 class FGridSampleGrassExpandCS : public FGlobalShader
 {
@@ -87,7 +111,7 @@ public:
 	static constexpr uint32 ThreadGroupSize = 64;
 };
 
-/** Converts bin counts into DrawIndexedIndirect argument tuples. */
+/** Updates indirect arguments for occupied bins. */
 class FGridSampleGrassArgsCS : public FGlobalShader
 {
 public:

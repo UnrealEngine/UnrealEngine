@@ -72,6 +72,23 @@ uint PackUnorm16(float Value)
 	return (uint)round(saturate(Value) * 65535.0);
 }
 
+uint4 PackInstanceData(float2 PosNorm, half RotationNorm, half Scale, half HeightScale, half Tint, half2 Bend, half Shrink)
+{
+	// Record: x = position unorm16 x2, y = rotation, scale, height scale, tint unorm8 x4.
+	uint4 Record;
+	Record.x = PackUnorm16(PosNorm.x) | (PackUnorm16(PosNorm.y) << 16u);
+	Record.y = PackUnorm8(RotationNorm)
+		| (PackUnorm8(Scale) << 8u)
+		| (PackUnorm8(HeightScale) << 16u)
+		| (PackUnorm8(Tint) << 24u);
+	// z: bend x, bend y, unused, shrink.
+	Record.z = PackUnorm8(Bend.x * half(0.5) + half(0.5))
+		| (PackUnorm8(Bend.y * half(0.5) + half(0.5)) << 8u)
+		| (PackUnorm8(Shrink) << 24u);
+	Record.w = 0u;
+	return Record;
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 {
@@ -212,18 +229,7 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 		BendOut = half2(0.0, 0.0);
 	}
 
-	// Record: x = position unorm16 x2, y = rotation, scale, height scale, tint unorm8 x4.
-	uint4 Record;
-	Record.x = PackUnorm16(PosNorm.x) | (PackUnorm16(PosNorm.y) << 16u);
-	Record.y = PackUnorm8(RotationNorm)
-		| (PackUnorm8(saturate(half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 13u)) + ScaleBoost)) << 8u)
-		| (PackUnorm8(Seed.z) << 16u)
-		| (PackUnorm8(Seed.w) << 24u);
-	// z: bend x, bend y, unused, shrink.
-	Record.z = PackUnorm8(BendOut.x * half(0.5) + half(0.5))
-		| (PackUnorm8(BendOut.y * half(0.5) + half(0.5)) << 8u)
-		| (PackUnorm8(Shrink) << 24u);
-	Record.w = 0u;
+	const uint4 Record = PackInstanceData(PosNorm, RotationNorm, saturate(half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 13u)) + ScaleBoost), Seed.z, Seed.w, BendOut, Shrink);
 	uint WriteIndex;
 	InterlockedAdd(BinCounts[Bin], 1u, WriteIndex);
 	if (WriteIndex < BinTable[Bin].Capacity)
@@ -237,6 +243,31 @@ RWBuffer<uint> IndirectArgs;
 uint NumBins;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
+void InitMainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (ThreadId.x >= NumBins)
+	{
+		return;
+	}
+
+	BinCounts[ThreadId.x] = 0u;
+	const FGridSampleGrassBinInfo Bin = BinTable[ThreadId.x];
+	if (Bin.Capacity > 0u)
+	{
+		InstanceData.Store4(Bin.BaseInstance * 16u, PackInstanceData(float2(0.5, 0.5), 0.0, 0.5, 0.5, 0.5, half2(0.0, 0.0), 1.0));
+	}
+
+	const uint Base = ThreadId.x * 5u;
+	// Default to the appended degenerate triangle until expansion produces instances.
+	IndirectArgs[Base + 0u] = 3u;
+	IndirectArgs[Base + 1u] = 1u;
+	IndirectArgs[Base + 2u] = Bin.StartIndex + Bin.IndexCount;
+	// MUST stay zero: GLES reserves base instance; bin offsets live in the vertex stream offsets.
+	IndirectArgs[Base + 3u] = 0u;
+	IndirectArgs[Base + 4u] = 0u;
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void ArgsMainCS(uint3 ThreadId : SV_DispatchThreadID)
 {
 	if (ThreadId.x >= NumBins)
@@ -246,11 +277,13 @@ void ArgsMainCS(uint3 ThreadId : SV_DispatchThreadID)
 
 	const FGridSampleGrassBinInfo Bin = BinTable[ThreadId.x];
 	const uint Count = min(ArgsBinCounts[ThreadId.x], Bin.Capacity);
+	if (Count == 0u)
+	{
+		return;
+	}
+
 	const uint Base = ThreadId.x * 5u;
-	// MUST stay zero: GLES reserves base instance; bin offsets live in the vertex stream offsets.
 	IndirectArgs[Base + 0u] = Bin.IndexCount;
 	IndirectArgs[Base + 1u] = Count;
 	IndirectArgs[Base + 2u] = Bin.StartIndex;
-	IndirectArgs[Base + 3u] = 0u;
-	IndirectArgs[Base + 4u] = 0u;
 }
