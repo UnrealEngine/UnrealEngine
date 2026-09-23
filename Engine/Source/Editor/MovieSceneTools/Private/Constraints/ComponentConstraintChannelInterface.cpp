@@ -65,6 +65,10 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 	}
 	
 	const UTransformableComponentHandle* ComponentHandle = static_cast<UTransformableComponentHandle*>(InConstraint->ChildTRSHandle);
+	if (!ComponentHandle)
+	{
+		return false;
+	}
 
 	UMovieScene3DTransformSection* ConstraintSection = FindOrAddComponentSection(ComponentHandle, InSequencer, true);
 	UMovieScene3DTransformSection* TransformSection = FindOrAddComponentSection(ComponentHandle, InSequencer, false);
@@ -190,7 +194,7 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 			
 			// Tangent Compensation: capture the OLD parent world transform (fallback) before the Evaluator runs or the constraint activates.
 			FTransform OldParentToWorld = FTransform::Identity;
-			if (const USceneComponent* Component = ComponentHandle ? ComponentHandle->Component.Get() : nullptr)
+			if (const USceneComponent* Component = ComponentHandle->Component.Get())
 			{
 				OldParentToWorld = Component->GetRelativeTransform().Inverse() * Component->GetComponentTransform();
 			}
