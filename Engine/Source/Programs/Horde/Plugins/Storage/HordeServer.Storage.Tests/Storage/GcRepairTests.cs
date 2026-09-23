@@ -119,7 +119,7 @@ namespace HordeServer.Tests.Storage
 			{
 				BsonDocument[] reads = commands.Where(x => x.GetValue("find", "") == "Storage.Blobs").ToArray();
 				Assert.AreEqual(2, reads.Length);
-				Assert.IsTrue(commands.All(x => x.Contains("find") || x.Contains("isMaster") || x.Contains("hello")));
+				Assert.IsTrue(commands.All(x => x.Contains("find")));
 				Assert.IsFalse(commands.Any(x => x.ToJson().Contains("Storage.Refs", StringComparison.Ordinal)));
 				foreach (BsonDocument read in reads)
 				{
@@ -561,7 +561,13 @@ namespace HordeServer.Tests.Storage
 		StorageService CreateObservedStorageService(ConcurrentQueue<BsonDocument> commands)
 		{
 			MongoClientSettings settings = MongoService.GetClient().Settings.Clone();
-			settings.ClusterConfigurator = builder => builder.Subscribe<CommandStartedEvent>(x => commands.Enqueue(BsonSerializer.Deserialize<BsonDocument>(x.Command.ToBson())));
+			settings.ClusterConfigurator = builder => builder.Subscribe<CommandStartedEvent>(x =>
+			{
+				if (x.DatabaseNamespace.Equals(MongoService.Database.DatabaseNamespace))
+				{
+					commands.Enqueue(BsonSerializer.Deserialize<BsonDocument>(x.Command.ToBson()));
+				}
+			});
 			IMongoDatabase database = new MongoClient(settings).GetDatabase(MongoService.Database.DatabaseNamespace.DatabaseName);
 			Mock<IMongoService> mongo = new(MockBehavior.Strict);
 			mongo.SetupGet(x => x.Database).Returns(database);
