@@ -1139,11 +1139,13 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 		// First serialize the metallib to disk and then strip it
 		const FString& TempDir = FMetalCompilerToolchain::Get()->GetLocalTempDir();
 		const FString MetalLibFilePath = FPaths::CreateTempFilename(*TempDir, TEXT("MSCLibrary-"), *FMetalCompilerToolchain::MetalLibraryExtension);
-		
+		const FString StrippedMetalLibFilePath = FPaths::CreateTempFilename(*TempDir, TEXT("MSCLibraryStripped-"), *FMetalCompilerToolchain::MetalLibraryExtension);
+
 		ON_SCOPE_EXIT
 		{
-			// Clean up the .metallib file
+			// Clean up the .metallib files
 			IFileManager::Get().Delete(*MetalLibFilePath);
+			IFileManager::Get().Delete(*StrippedMetalLibFilePath);
 		};
 		
 		// Serialize it back to the OutputFile
@@ -1155,18 +1157,19 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 			return;
 		}
 		
-		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, MetalLibFilePath, false))
+		// Strip to a distinct path: overwriting in place a file this process wrote leaves UBA's cached file size stale
+		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, StrippedMetalLibFilePath, false))
 		{
 			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to strip a metallib '%s'!"), *MetalLibFilePath);
 			Output.bSucceeded = false;
 
 			return;
 		}
-		
+
 		// Serialize it back to the OutputFile
-		if (!FFileHelper::LoadFileToArray(InMetalBytecode.OutputFile, *MetalLibFilePath))
+		if (!FFileHelper::LoadFileToArray(InMetalBytecode.OutputFile, *StrippedMetalLibFilePath))
 		{
-			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to read a metallib '%s'!"), *MetalLibFilePath);
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to read a metallib '%s'!"), *StrippedMetalLibFilePath);
 			Output.bSucceeded = false;
 
 			return;
