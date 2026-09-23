@@ -1187,7 +1187,14 @@ namespace Jupiter.Tests.Unit
 			public int FreeSizes => Free.Count;
 			public int FreeSlots => Free.Values.Cast<Stack<long>>().Sum(slots => slots.Count);
 			public int FreeCapacity => Capacity(Free);
-			public int MapCapacity => Capacity(PrivateField(_builder, "_resolved"));
+			public int MapCapacity
+			{
+				get
+				{
+					object table = PrivateField(_builder, "_resolved");
+					return (int)table.GetType().GetProperty("Capacity")!.GetValue(table)!;
+				}
+			}
 			private static int Capacity(object dictionary) => (int)dictionary.GetType().GetMethod("EnsureCapacity")!.Invoke(dictionary, new object[] { 0 })!;
 			public void Add(int key, int length) => _builder.GetType().GetMethod("Add")!.Invoke(_builder, new object[] { MakeKey(key), new DataStorePartitionValue(new byte[length], true) });
 			public void Dispose() => ((IDisposable)_builder).Dispose();

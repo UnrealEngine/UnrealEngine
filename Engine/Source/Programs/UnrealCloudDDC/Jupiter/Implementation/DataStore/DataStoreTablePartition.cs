@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Buffers.Binary;
@@ -673,7 +673,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			// -1 only covers the short dehydration publication; clearing the detached store happens later.
 			if (active >= 0 && Interlocked.CompareExchange(ref _inFlightOperations, active + 1, active) == active)
 			{
-				if (touchIdle) { _lastOperationTimeUtc = DateTime.UtcNow; }
+				if (touchIdle)
+				{
+					_lastOperationTimeUtc = DateTime.UtcNow;
+				}
 				return new OperationScope(this);
 			}
 			wait.SpinOnce();
@@ -694,8 +697,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private bool TryFindAndQueueRefresh(DataStorePartitionKey key, Task<byte[]?>? recentValueTask, out DataStorePartitionValue value)
 	{
 		IPartitionRecordStore store = _store;
-		if (!store.TryGetValue(key, out value)) { return false; }
-		if (!NeedsReadRefresh(key, value)) { return true; }
+		if (!store.TryGetValue(key, out value))
+		{
+			return false;
+		}
+
+		if (!NeedsReadRefresh(key, value))
+		{
+			return true;
+		}
 		if (_pendingRefreshes.TryGetValue(key, out RefreshWork? existing) && existing.Generation == Volatile.Read(ref _refreshGeneration) && ReferenceEquals(store, _store))
 		{
 			// An existing job already protects this store's value. Keep coalesced reads off the publication lock.
@@ -747,14 +757,20 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			lock (partition._swapLock)
 			{
-				if (Generation == partition._refreshGeneration) { partition._refreshFailures[key] = Generation; }
+				if (Generation == partition._refreshGeneration)
+				{
+					partition._refreshFailures[key] = Generation;
+				}
 			}
 		}
 		public override string ToString() => $"{partition._type}/{partition._keyspaceId}/{partition._prefix}/{Convert.ToHexString(key.ToByteArray())}";
 
 		public void Dispose()
 		{
-			if (Interlocked.Exchange(ref _disposed, 1) != 0) { return; }
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
 			lock (partition._swapLock)
 			{
 				if (partition._pendingRefreshes.TryGetValue(key, out RefreshWork? current) && ReferenceEquals(this, current))
@@ -909,8 +925,14 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					lastSegment = segmentId;
 					// Keep deletion evidence for pending-read preservation: absence alone can also mean a
 					// newer tombstone, which must never be resurrected by our stale resident value.
-					if (b.Length == 0) { replayedDeletes.Add(key); }
-					else { replayedDeletes.Remove(key); }
+					if (b.Length == 0)
+					{
+						replayedDeletes.Add(key);
+					}
+					else
+					{
+						replayedDeletes.Remove(key);
+					}
 					yield return (key, new DataStorePartitionValue(b, isFinalized: true, segmentId.AsTimeOffset().DateTime));
 				}
 			}
@@ -1099,7 +1121,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				Volatile.Write(ref _inFlightOperations, 0);
 			}
 		}
-		if (previousTrackedBytes != 0) { s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags); }
+
+		if (previousTrackedBytes != 0)
+		{
+			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
+		}
 		previous.Clear();
 		return true;
 	}
@@ -1353,7 +1379,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		await EnsureHydrationAsync(cancellationToken, onRequestPath: pending == null && onRequestPath);
 		using IDisposable? mutation = _backgroundRefreshEnabled ? await _mutations.AcquireAsync(key, cancellationToken) : null;
 		cancellationToken.ThrowIfCancellationRequested();
-		if (pending != null && pending.Generation != Volatile.Read(ref _refreshGeneration)) { return; }
+		if (pending != null && pending.Generation != Volatile.Read(ref _refreshGeneration))
+		{
+			return;
+		}
 		if (!_store.TryGetValue(key, out DataStorePartitionValue value) || value.IsDeleted() || !value.IsFinalized)
 		{
 			return;
@@ -1361,20 +1390,32 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		byte[] payload = value.GetFirstRow();
 		// Preserve knowledge from the consistent read even if that Redis entry has since expired.
-		if (knownRecentValue != null && !ByteArrayComparer.Default.Equals(payload, knownRecentValue)) { return; }
+		if (knownRecentValue != null && !ByteArrayComparer.Default.Equals(payload, knownRecentValue))
+		{
+			return;
+		}
 		// Replay can observe a successful append while its callback is still failing. A retry must finish
 		// that callback even when replay has made the resident log timestamp look fresh.
 		bool unfinishedAttempt = pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(payload, pending.AttemptedPayload);
-		if (!ShouldRefresh(value.LastLogWriteTimeUtc) && !unfinishedAttempt && !HasFailedRefresh(key)) { return; }
+		if (!ShouldRefresh(value.LastLogWriteTimeUtc) && !unfinishedAttempt && !HasFailedRefresh(key))
+		{
+			return;
+		}
 		if (_backgroundRefreshEnabled && _tableLog.ReadRecentValueSupported)
 		{
 			// Avoid a known newer remote value (including a tombstone). This is not a distributed CAS: the
 			// existing cross-pod ordering model still applies to changes arriving after this check.
 			byte[]? recent = await _tableLog.ReadRecentValueAsync(key);
-			if (recent != null && !ByteArrayComparer.Default.Equals(payload, recent)) { return; }
+			if (recent != null && !ByteArrayComparer.Default.Equals(payload, recent))
+			{
+				return;
+			}
 		}
 
-		if (pending != null) { pending.AttemptedPayload = payload; }
+		if (pending != null)
+		{
+			pending.AttemptedPayload = payload;
+		}
 		async Task AppendAsync() => await InsertIntoLogAsync(key, payload, cancellationToken);
 		async Task NotifyAsync()
 		{

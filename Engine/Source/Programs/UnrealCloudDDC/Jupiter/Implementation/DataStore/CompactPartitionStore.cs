@@ -7,6 +7,9 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -394,7 +397,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 
 	/// <inheritdoc/>
 	/// <remarks>
-	/// Replays once into a metadata dictionary and a chunked payload arena, then constructs and publishes one
+	/// Replays once into a flat metadata table and a chunked payload arena, then constructs and publishes one
 	/// snapshot. Equal-size updates reuse their slots; deletes and resized values free slots for exact-size reuse.
 	/// Incoming arrays are copied, not retained. Variable sizes can strand arena space, so temporary memory follows
 	/// replay history rather than just live payload size. Final construction holds the arena and snapshot together;
@@ -448,10 +451,192 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 
 	private readonly record struct PackedEntry(long Offset, long Ticks, int Length, bool Finalized);
 
+	/// <summary>
+	/// Replay-only flat table with sixteen control bytes per probe group. Occupied controls contain a seven-bit
+	/// hash fingerprint; their high bit is clear, distinguishing them from empty slots and tombstones.
+	/// Payloads remain in the builder's arena, so growth moves only keys and metadata.
+	/// </summary>
+	private sealed class FlatReplayTable
+	{
+		private const byte Empty = 0x80;
+		private const byte Deleted = 0xfe;
+		private const int GroupWidth = 16;
+		private byte[] _control = Array.Empty<byte>();
+		private FlatSlot[] _slots = Array.Empty<FlatSlot>();
+		// Occupied slots include tombstones. Keeping this below capacity guarantees that probes reach an empty group.
+		private int _used;
+		private int _limit;
+		public int Count { get; private set; }
+
+		private struct FlatSlot
+		{
+			public DataStorePartitionKey Key;
+			public PackedEntry Value;
+		}
+
+		public int Capacity => _slots.Length;
+
+		private static int NextCapacity(int capacity)
+		{
+			if (capacity >= 1 << 30)
+			{
+				throw new InvalidOperationException("Too many records for a flat replay table.");
+			}
+			return capacity == 0 ? GroupWidth : checked(capacity * 2);
+		}
+
+		public ref PackedEntry GetValueRefOrAddDefault(DataStorePartitionKey key, out bool exists)
+		{
+			if (_slots.Length == 0)
+			{
+				Resize(GroupWidth);
+			}
+			uint hash = unchecked((uint)key.GetHashCode());
+			int index = Find(key, hash);
+			if (index >= 0)
+			{
+				exists = true;
+				return ref _slots[index].Value;
+			}
+			index = ~index;
+			if (Count >= _limit || (_used >= _limit && _control[index] == Empty))
+			{
+				// Rebuild at the same capacity when tombstones, rather than live keys, fill the table.
+				Resize(Count >= _limit ? NextCapacity(_slots.Length) : _slots.Length);
+				index = ~Find(key, hash);
+			}
+			exists = false;
+			if (_control[index] == Empty)
+			{
+				_used++;
+			}
+			_control[index] = (byte)(hash >> 25);
+			_slots[index].Key = key;
+			_slots[index].Value = default;
+			Count++;
+			return ref _slots[index].Value;
+		}
+
+		public bool Remove(DataStorePartitionKey key, out PackedEntry value)
+		{
+			int index = _slots.Length == 0 ? -1 : Find(key, unchecked((uint)key.GetHashCode()));
+			if (index < 0)
+			{
+				value = default;
+				return false;
+			}
+			value = _slots[index].Value;
+			_control[index] = Deleted;
+			_slots[index] = default;
+			Count--;
+			return true;
+		}
+
+		// Returns the matching slot, or the complement of the first reusable slot on the probe sequence.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private int Find(DataStorePartitionKey key, uint hash)
+		{
+			int mask = _slots.Length - 1;
+			int group = ((int)hash & mask) & -GroupWidth;
+			int step = 0;
+			int available = -1;
+			Vector128<byte> fingerprint = Vector128.Create((byte)(hash >> 25));
+			while (true)
+			{
+				Vector128<byte> control = Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(_control), (nuint)group);
+				uint matches = Vector128.ExtractMostSignificantBits(Vector128.Equals(control, fingerprint));
+				while (matches != 0)
+				{
+					int index = group + BitOperations.TrailingZeroCount(matches);
+					if (_slots[index].Key.Equals(key))
+					{
+						return index;
+					}
+					matches &= matches - 1;
+				}
+				uint unused = Vector128.ExtractMostSignificantBits(control);
+				if (unused != 0)
+				{
+					if (available < 0)
+					{
+						available = group + BitOperations.TrailingZeroCount(unused);
+					}
+					// A tombstone is reusable, but the search must continue until an empty group or the key.
+					if (Vector128.ExtractMostSignificantBits(Vector128.Equals(control, Vector128.Create(Empty))) != 0)
+					{
+						return ~available;
+					}
+				}
+				// Triangular probing visits every group because the number of groups is a power of two.
+				step += GroupWidth;
+				group = (group + step) & mask;
+			}
+		}
+
+		public void CopyTo(KeyValuePair<DataStorePartitionKey, PackedEntry>[] destination, int index)
+		{
+			ArgumentNullException.ThrowIfNull(destination);
+			if (index < 0 || index > destination.Length - Count)
+			{
+				throw new ArgumentOutOfRangeException(nameof(index));
+			}
+			for (int group = 0; group < _slots.Length; group += GroupWidth)
+			{
+				Vector128<byte> control = Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(_control), (nuint)group);
+				uint live = ~Vector128.ExtractMostSignificantBits(control) & 0xffff;
+				while (live != 0)
+				{
+					ref FlatSlot slot = ref _slots[group + BitOperations.TrailingZeroCount(live)];
+					destination[index++] = new KeyValuePair<DataStorePartitionKey, PackedEntry>(slot.Key, slot.Value);
+					live &= live - 1;
+				}
+			}
+		}
+
+		private void Resize(int capacity)
+		{
+			byte[] control = new byte[capacity];
+			Array.Fill(control, Empty);
+			FlatSlot[] slots = new FlatSlot[capacity];
+			for (int group = 0; group < _slots.Length; group += GroupWidth)
+			{
+				Vector128<byte> previous = Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(_control), (nuint)group);
+				uint live = ~Vector128.ExtractMostSignificantBits(previous) & 0xffff;
+				while (live != 0)
+				{
+					ref FlatSlot slot = ref _slots[group + BitOperations.TrailingZeroCount(live)];
+					uint hash = unchecked((uint)slot.Key.GetHashCode());
+					int target = ((int)hash & (capacity - 1)) & -GroupWidth;
+					int step = 0;
+					while (true)
+					{
+						Vector128<byte> current = Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(control), (nuint)target);
+						uint empty = Vector128.ExtractMostSignificantBits(current);
+						if (empty != 0)
+						{
+							int index = target + BitOperations.TrailingZeroCount(empty);
+							slots[index] = slot;
+							control[index] = (byte)(hash >> 25);
+							break;
+						}
+						step += GroupWidth;
+						target = (target + step) & (capacity - 1);
+					}
+					live &= live - 1;
+				}
+			}
+			_control = control;
+			_slots = slots;
+			// At most seven eighths of the slots may be occupied, including tombstones.
+			_limit = capacity - capacity / 8;
+			_used = Count;
+		}
+	}
+
 	/// <summary>Resolves replay order without keeping one managed payload array alive per key.</summary>
 	private sealed class PackedBuilder : IDisposable
 	{
-		private Dictionary<DataStorePartitionKey, PackedEntry>? _resolved = new Dictionary<DataStorePartitionKey, PackedEntry>();
+		private FlatReplayTable? _resolved = new FlatReplayTable();
 		private readonly PayloadBuffer _payloads;
 
 		public PackedBuilder(int chunkShift) => _payloads = new PayloadBuffer(chunkShift);
@@ -468,7 +653,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 					if (_resolved.Count == 0)
 					{
 						// Drop high-water capacities too. There are no surviving records to copy.
-						_resolved = new Dictionary<DataStorePartitionKey, PackedEntry>();
+						_resolved = new FlatReplayTable();
 						_payloads.Reset();
 					}
 					else
@@ -479,7 +664,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				return;
 			}
 
-			ref PackedEntry entry = ref CollectionsMarshal.GetValueRefOrAddDefault(_resolved!, key, out bool exists);
+			ref PackedEntry entry = ref _resolved!.GetValueRefOrAddDefault(key, out bool exists);
 			long offset;
 			if (exists && entry.Length == payload.Length)
 			{
@@ -501,7 +686,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		public Snapshot Finish(int chunkShift)
 		{
 			KeyValuePair<DataStorePartitionKey, PackedEntry>[] entries = new KeyValuePair<DataStorePartitionKey, PackedEntry>[_resolved!.Count];
-			((ICollection<KeyValuePair<DataStorePartitionKey, PackedEntry>>)_resolved).CopyTo(entries, 0);
+			_resolved.CopyTo(entries, 0);
 			_resolved = null;
 			_payloads.DiscardFreeList();
 			try
