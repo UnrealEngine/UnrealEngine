@@ -17,7 +17,7 @@ namespace ASDTool
 // Rules enforced during load:
 //   - Each axis is independently in Supported OR Excluded mode, never both. Both on the same
 //     axis is a validation error. Both omitted = no filter on that axis.
-//   - "Latest" in SupportedDriverVersions resolves to the newest driver folder per IHV.
+//   - "Latest" and "Latest:N" in SupportedDriverVersions resolve to the newest N unique driver folders per IHV; "Latest" is equivalent to "Latest:1". If fewer than N versions are available, all available versions are selected.
 //   - "LocalAdapter": true short-circuits other filters and reuses the -LocalAdapter behavior.
 //   - "Enabled": false means the profile compiles nothing; the caller exits cleanly.
 //--------------------------------------------------------------------------------------------------

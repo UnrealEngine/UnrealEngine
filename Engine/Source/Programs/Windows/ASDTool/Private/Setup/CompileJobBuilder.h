@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "ASDUtils.h"   // ASDCore::FApplicationDesc
-
-// Job-list types live in the ASDCore engine module.
-namespace ASDCore { struct FASDCompileJobList; }
+#include "ASDCompileJobList.h"
+#include "CompileDiscovery.h"
+#include "CompileProfile.h"
 
 namespace ASDTool
 {
@@ -43,6 +43,16 @@ struct FBuildCompileJobListParams
 bool BuildCompileJobList(
 	const FBuildCompileJobListParams& Params,
 	ASDCore::FASDCompileJobList& OutJobList,
+	FString& OutError);
+
+bool ApplyCompileProfile(
+	const FASDCompileProfile& Profile,
+	const TArray<FCompilerPlugin>& Plugins,
+	TArray<ASDCore::FASDCompileJobItem>& Jobs,
+	FString& OutError);
+
+bool DeduplicateCompileJobs(
+	TArray<ASDCore::FASDCompileJobItem>& Jobs,
 	FString& OutError);
 
 } // namespace ASDTool

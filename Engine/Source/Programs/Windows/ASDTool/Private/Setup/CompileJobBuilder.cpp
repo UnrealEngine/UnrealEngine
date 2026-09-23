@@ -136,7 +136,41 @@ static void BuildCompileJobsForFamily(
 	}
 }
 
-static const TCHAR* LatestToken = TEXT("Latest");
+static bool TryParseLatestDriverCount(const FString& Token, int32& OutCount)
+{
+	OutCount = 0;
+	if (Token.Equals(TEXT("Latest"), ESearchCase::IgnoreCase))
+	{
+		OutCount = 1;
+		return true;
+	}
+	if (!Token.StartsWith(TEXT("Latest"), ESearchCase::IgnoreCase))
+	{
+		return true;
+	}
+	if (!Token.StartsWith(TEXT("Latest:"), ESearchCase::IgnoreCase) || Token.Len() == 7)
+	{
+		return false;
+	}
+
+	int32 Count = 0;
+	for (int32 Index = 7; Index < Token.Len(); ++Index)
+	{
+		const TCHAR Character = Token[Index];
+		if (Character < TEXT('0') || Character > TEXT('9'))
+		{
+			return false;
+		}
+		const int32 Digit = Character - TEXT('0');
+		if (Count > (MAX_int32 - Digit) / 10)
+		{
+			return false;
+		}
+		Count = Count * 10 + Digit;
+	}
+	OutCount = Count;
+	return Count > 0;
+}
 
 /** Compare dot-separated numeric versions component-wise. Returns -1, 0, or 1. */
 static int32 CompareVersionStrings(const FString& A, const FString& B)
@@ -146,35 +180,42 @@ static int32 CompareVersionStrings(const FString& A, const FString& B)
 	A.ParseIntoArray(PartsA, TEXT("."));
 	B.ParseIntoArray(PartsB, TEXT("."));
 	const int32 Count = FMath::Max(PartsA.Num(), PartsB.Num());
-	for (int32 i = 0; i < Count; ++i)
+	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		const uint64 NA = (i < PartsA.Num()) ? FCString::Strtoui64(*PartsA[i], nullptr, 10) : 0;
-		const uint64 NB = (i < PartsB.Num()) ? FCString::Strtoui64(*PartsB[i], nullptr, 10) : 0;
-		if (NA < NB) return -1;
-		if (NA > NB) return  1;
+		const uint64 NA = (Index < PartsA.Num()) ? FCString::Strtoui64(*PartsA[Index], nullptr, 10) : 0;
+		const uint64 NB = (Index < PartsB.Num()) ? FCString::Strtoui64(*PartsB[Index], nullptr, 10) : 0;
+		if (NA < NB)
+		{
+			return -1;
+		}
+		if (NA > NB)
+		{
+			return 1;
+		}
 	}
 	return 0;
 }
 
-/** Resolve the "Latest" token to the newest CompilerVersion per IHV. */
-static TSet<FString> ResolveLatestDriverVersions(const TArray<FCompilerPlugin>& Plugins)
+/** Keep versions scoped to their IHV even if two vendors use the same version string. */
+static TMap<FString, TArray<FString>> ResolveLatestDriverVersions(const TArray<FCompilerPlugin>& Plugins, int32 Count)
 {
-	TMap<FString, FString> LatestPerIHV;
+	TMap<FString, TArray<FString>> LatestPerIHV;
 	for (const FCompilerPlugin& Plugin : Plugins)
 	{
-		FString* Existing = LatestPerIHV.Find(Plugin.IHVName);
-		if (Existing == nullptr || CompareVersionStrings(Plugin.CompilerVersion, *Existing) > 0)
-		{
-			LatestPerIHV.Add(Plugin.IHVName, Plugin.CompilerVersion);
-		}
+		LatestPerIHV.FindOrAdd(Plugin.IHVName).AddUnique(Plugin.CompilerVersion);
 	}
 
-	TSet<FString> Result;
-	for (const TPair<FString, FString>& Pair : LatestPerIHV)
+	for (TPair<FString, TArray<FString>>& Pair : LatestPerIHV)
 	{
-		Result.Add(Pair.Value);
+		Pair.Value.Sort([](const FString& A, const FString& B)
+		{
+			const int32 Comparison = CompareVersionStrings(A, B);
+			return Comparison != 0 ? Comparison > 0 : A.Compare(B) > 0;
+		});
+		Pair.Value.SetNum(FMath::Min(Count, Pair.Value.Num()));
+		UE_LOGF(LogASDTool, Display, "Latest:%d for %ls: %ls", Count, *Pair.Key, *FString::Join(Pair.Value, TEXT(", ")));
 	}
-	return Result;
+	return LatestPerIHV;
 }
 
 /** Log a warning for each adapter family in FilterNames that no discovered plugin provides. */
@@ -227,7 +268,7 @@ static void LogUnknownDriverVersions(
 }
 
 /** Apply the compile-profile family/driver filters to a pre-built job array (in place). */
-static bool ApplyCompileProfile(
+bool ApplyCompileProfile(
 	const FASDCompileProfile& Profile,
 	const TArray<FCompilerPlugin>& Plugins,
 	TArray<FASDCompileJobItem>& Jobs,
@@ -245,22 +286,30 @@ static bool ApplyCompileProfile(
 
 	// --- Driver version axis ---
 	TSet<FString> DriverFilter;
-	bool bDriverHasLatestToken = false;
+	int32 LatestCount = 0;
 	for (const FString& Entry : Profile.DriverVersionList)
 	{
-		if (Entry.Equals(LatestToken, ESearchCase::IgnoreCase))
+		int32 EntryCount = 0;
+		if (!TryParseLatestDriverCount(Entry, EntryCount))
 		{
-			bDriverHasLatestToken = true;
+			OutError = FString::Printf(
+				TEXT("Profile '%s': invalid driver selector '%s'. Use Latest or Latest:N with N from 1 to %d."),
+				*Profile.Name, *Entry, MAX_int32);
+			return false;
+		}
+		if (EntryCount > 0)
+		{
+			LatestCount = FMath::Max(LatestCount, EntryCount);
 		}
 		else
 		{
 			DriverFilter.Add(Entry);
 		}
 	}
-	if (bDriverHasLatestToken)
+	TMap<FString, TArray<FString>> LatestPerIHV;
+	if (LatestCount > 0)
 	{
-		TSet<FString> Latest = ResolveLatestDriverVersions(Plugins);
-		DriverFilter.Append(Latest.Array());
+		LatestPerIHV = ResolveLatestDriverVersions(Plugins, LatestCount);
 	}
 	if (Profile.DriverVersionMode != EASDAxisMode::NoFilter)
 	{
@@ -268,24 +317,39 @@ static bool ApplyCompileProfile(
 	}
 
 	// TODO: ABI-range-aware filtering.
-	Jobs.RemoveAll([&](const FASDCompileJobItem& Job)
+	Jobs.RemoveAll([&Profile, &FamilyFilter, &DriverFilter, &LatestPerIHV](const FASDCompileJobItem& Job)
 	{
 		if (Profile.AdapterFamilyMode == EASDAxisMode::Supported)
 		{
-			if (!FamilyFilter.Contains(Job.AdapterFamily)) return true;
+			if (!FamilyFilter.Contains(Job.AdapterFamily))
+			{
+				return true;
+			}
 		}
 		else if (Profile.AdapterFamilyMode == EASDAxisMode::Excluded)
 		{
-			if (FamilyFilter.Contains(Job.AdapterFamily))  return true;
+			if (FamilyFilter.Contains(Job.AdapterFamily))
+			{
+				return true;
+			}
 		}
 
+		const TArray<FString>* LatestVersions = LatestPerIHV.Find(Job.IHV);
+		const bool bMatchesDriver = DriverFilter.Contains(Job.CompilerVersion)
+			|| (LatestVersions != nullptr && LatestVersions->Contains(Job.CompilerVersion));
 		if (Profile.DriverVersionMode == EASDAxisMode::Supported)
 		{
-			if (!DriverFilter.Contains(Job.CompilerVersion)) return true;
+			if (!bMatchesDriver)
+			{
+				return true;
+			}
 		}
 		else if (Profile.DriverVersionMode == EASDAxisMode::Excluded)
 		{
-			if (DriverFilter.Contains(Job.CompilerVersion))  return true;
+			if (bMatchesDriver)
+			{
+				return true;
+			}
 		}
 
 		return false;
@@ -300,6 +364,96 @@ static bool ApplyCompileProfile(
 		return false;
 	}
 
+	return true;
+}
+
+bool DeduplicateCompileJobs(TArray<FASDCompileJobItem>& Jobs, FString& OutError)
+{
+	TMap<FString, TArray<int32>> GroupIndices;
+	for (int32 Index = 0; Index < Jobs.Num(); ++Index)
+	{
+		FString NormalizedOutputPath = FPaths::ConvertRelativePathToFull(Jobs[Index].OutputPath);
+		FPaths::NormalizeFilename(NormalizedOutputPath);
+		NormalizedOutputPath = NormalizedOutputPath.ToLower();
+		GroupIndices.FindOrAdd(NormalizedOutputPath).Add(Index);
+	}
+
+	TSet<int32> WinningIndexSet;
+	for (const TPair<FString, TArray<int32>>& Group : GroupIndices)
+	{
+		const TArray<int32>& Indices = Group.Value;
+		const FASDCompileJobItem& FirstJob = Jobs[Indices[0]];
+		FString NormalizedSODBPath = FPaths::ConvertRelativePathToFull(FirstJob.SODBPath);
+		FPaths::NormalizeFilename(NormalizedSODBPath);
+		NormalizedSODBPath = NormalizedSODBPath.ToLower();
+
+		for (int32 Index : Indices)
+		{
+			const FASDCompileJobItem& Job = Jobs[Index];
+			FString JobSODBPath = FPaths::ConvertRelativePathToFull(Job.SODBPath);
+			FPaths::NormalizeFilename(JobSODBPath);
+			JobSODBPath = JobSODBPath.ToLower();
+			if (Job.IHV != FirstJob.IHV || Job.AdapterFamily != FirstJob.AdapterFamily
+				|| Job.ABI != FirstJob.ABI || JobSODBPath != NormalizedSODBPath)
+			{
+				OutError = FString::Printf(
+					TEXT("Incompatible jobs share PSDB output path '%s': '%s'/%s/%llu/%s conflicts with '%s'/%s/%llu/%s."),
+					*FirstJob.OutputPath, *FirstJob.IHV, *FirstJob.AdapterFamily, FirstJob.ABI, *FirstJob.SODBPath,
+					*Job.IHV, *Job.AdapterFamily, Job.ABI, *Job.SODBPath);
+				return false;
+			}
+		}
+
+		int32 WinningIndex = Indices[0];
+		for (int32 Index : Indices)
+		{
+			const FASDCompileJobItem& Candidate = Jobs[Index];
+			const FASDCompileJobItem& Winner = Jobs[WinningIndex];
+			const int32 VersionComparison = CompareVersionStrings(Candidate.CompilerVersion, Winner.CompilerVersion);
+			if (VersionComparison > 0)
+			{
+				WinningIndex = Index;
+			}
+		}
+
+		const FString& WinningVersion = Jobs[WinningIndex].CompilerVersion;
+		const FString& WinningPlugin = Jobs[WinningIndex].PluginDLL;
+		for (int32 Index : Indices)
+		{
+			const FASDCompileJobItem& Candidate = Jobs[Index];
+			if (CompareVersionStrings(Candidate.CompilerVersion, WinningVersion) == 0
+				&& Candidate.PluginDLL != WinningPlugin)
+			{
+				OutError = FString::Printf(
+					TEXT("Ambiguous duplicate PSDB output '%s': maximum compiler version '%s' comes from plugins '%s' and '%s'."),
+					*FirstJob.OutputPath, *WinningVersion, *WinningPlugin, *Candidate.PluginDLL);
+				return false;
+			}
+		}
+
+		WinningIndexSet.Add(WinningIndex);
+		for (int32 Index : Indices)
+		{
+			if (Index != WinningIndex)
+			{
+				UE_LOGF(LogASDTool, Display,
+					"Dropping duplicate PSDB job for '%ls': compiler '%ls'/'%ls' replaced by '%ls'/'%ls'.",
+					*Jobs[Index].OutputPath, *Jobs[Index].CompilerVersion, *Jobs[Index].PluginDLL,
+					*WinningVersion, *WinningPlugin);
+			}
+		}
+	}
+
+	TArray<FASDCompileJobItem> DeduplicatedJobs;
+	DeduplicatedJobs.Reserve(WinningIndexSet.Num());
+	for (int32 Index = 0; Index < Jobs.Num(); ++Index)
+	{
+		if (WinningIndexSet.Contains(Index))
+		{
+			DeduplicatedJobs.Add(MoveTemp(Jobs[Index]));
+		}
+	}
+	Jobs = MoveTemp(DeduplicatedJobs);
 	return true;
 }
 
@@ -401,15 +555,23 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 		}
 	}
 
+	const int32 NumFilteredJobs = TotalCandidates - Jobs.Num();
+	const int32 JobsBeforeDeduplication = Jobs.Num();
+	if (!DeduplicateCompileJobs(Jobs, OutError))
+	{
+		return false;
+	}
+	const int32 NumDeduplicatedJobs = JobsBeforeDeduplication - Jobs.Num();
+
 	if (Jobs.IsEmpty())
 	{
 		OutError = TEXT("No compile jobs produced. Check filters against discovered plugins.");
 		return false;
 	}
 
-	const int32 NumSkipped = TotalCandidates - Jobs.Num();
-	UE_LOGF(LogASDTool, Display, "Compile jobs to run: %d  (skipped %d of %d candidates)",
-		Jobs.Num(), NumSkipped, TotalCandidates);
+	UE_LOGF(LogASDTool, Display,
+		"Compile jobs to run: %d  (filtered %d, deduplicated %d, of %d candidates)",
+		Jobs.Num(), NumFilteredJobs, NumDeduplicatedJobs, TotalCandidates);
 
 	// Application identity flows straight through from the caller (parsed once in ASDMain).
 	OutJobList.AppDesc = EffectiveSetup.AppDesc;
