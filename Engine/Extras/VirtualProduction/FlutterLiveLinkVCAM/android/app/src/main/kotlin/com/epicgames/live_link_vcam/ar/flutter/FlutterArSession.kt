@@ -3,14 +3,22 @@
 package com.epicgames.live_link_vcam.ar.flutter
 
 import ArFrame
+import ArSessionDiagnostics
+import ArSessionEvent
+import ArSessionOptions
+import ArThermalState
 import ArTrackingState
+import ArTrackingStateReason
+import ArWorldMappingStatus
 import FlutterArError
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.Display
 import android.view.OrientationEventListener
 import android.view.Surface
@@ -23,7 +31,9 @@ import com.google.ar.core.CameraConfigFilter
 import com.google.ar.core.Config
 import com.google.ar.core.Frame
 import com.google.ar.core.Session
+import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
+import com.google.ar.core.exceptions.CameraNotAvailableException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.EnumSet
@@ -38,6 +48,12 @@ private const val UPDATE_INTERVAL: Long = 16 // 62.5 FPS -- as close as we can g
 
 /** Constant used to identify EGL version. Not provided by the EGL10 API for some reason. */
 private const val EGL_VERSION: Int = 0x3098
+
+/** How much frame time passes between diagnostics snapshots sent to Flutter (in seconds). */
+private const val DIAGNOSTICS_INTERVAL: Double = 1.0
+
+/** Nanoseconds per second, used to convert ARCore's frame timestamps. */
+private const val NANOS_PER_SECOND: Double = 1_000_000_000.0
 
 /** A wrapped AR session that communicates events to the Flutter AR API. */
 class FlutterArSession(
@@ -55,6 +71,12 @@ class FlutterArSession(
 
     /** The last known tracking state. */
     private var trackingState: ArTrackingState = ArTrackingState.UNAVAILABLE
+
+    /** Why tracking is in its current state. */
+    private var trackingStateReason: ArTrackingStateReason = ArTrackingStateReason.NONE
+
+    /** Frame timestamp at which the last diagnostics snapshot was sent, or null if none has been sent yet. */
+    private var lastDiagnosticsTime: Double? = null
 
     /** The display whose orientation this should follow. */
     private val display: Display? =
@@ -97,10 +119,18 @@ class FlutterArSession(
         orientationListener.disable()
     }
 
-    /** Run the AR session. */
-    fun run() {
+    /**
+     * Run the AR session using the given [options].
+     * Returns a description of the configuration that was actually applied.
+     */
+    fun run(options: ArSessionOptions): String {
+        val description = applyOptions(options)
+
+        lastDiagnosticsTime = null
+
         if (bIsRunning) {
-            return
+            // Already running, but the reconfigure above still took effect.
+            return description
         }
 
         orientationListener.enable()
@@ -108,6 +138,34 @@ class FlutterArSession(
 
         session?.resume()
         updateAr()
+
+        return description
+    }
+
+    /**
+     * Reconfigure the ARCore session for the given [options].
+     * ARCore has no equivalent of iOS world tracking or video format selection, so those options are ignored.
+     * Returns a description of the configuration that was applied.
+     */
+    private fun applyOptions(options: ArSessionOptions): String {
+        val session = this.session ?: return "no session"
+
+        val config = session.config
+        config.focusMode = if (options.bAutoFocusEnabled) Config.FocusMode.AUTO else Config.FocusMode.FIXED
+        config.lightEstimationMode = if (options.bLightEstimationEnabled) {
+            Config.LightEstimationMode.AMBIENT_INTENSITY
+        } else {
+            Config.LightEstimationMode.DISABLED
+        }
+
+        session.configure(config)
+
+        val imageSize = session.cameraConfig.imageSize
+
+        return "ARCore resolution=${imageSize.width}x${imageSize.height}" +
+            " fps=${session.cameraConfig.fpsRange.upper}" +
+            " lightEstimation=${options.bLightEstimationEnabled}" +
+            " autoFocus=${options.bAutoFocusEnabled}"
     }
 
     /** Pause the AR session. */
@@ -292,7 +350,14 @@ class FlutterArSession(
             return
         }
 
-        val frame: Frame? = session?.update()
+        val frame: Frame? = try {
+            session?.update()
+        } catch (e: CameraNotAvailableException) {
+            bIsRunning = false
+            reportSessionEvent(ArSessionEvent.FAILED, e.localizedMessage)
+            return
+        }
+
         if (frame != null) {
             onFrame(frame)
         }
@@ -306,23 +371,32 @@ class FlutterArSession(
 
         val newTrackingState: ArTrackingState = when (camera.trackingState) {
             TrackingState.TRACKING -> ArTrackingState.NORMAL
+            TrackingState.PAUSED -> ArTrackingState.LIMITED
             else -> ArTrackingState.UNAVAILABLE
         }
 
-        // Send new tracking state to Flutter plugin (if it changed)
-        if (newTrackingState != trackingState) {
+        val newReason: ArTrackingStateReason = if (newTrackingState == ArTrackingState.NORMAL) {
+            ArTrackingStateReason.NONE
+        } else {
+            trackingStateReason(camera.trackingFailureReason)
+        }
+
+        // Send new tracking state to Flutter plugin (if the state or the reason for it changed)
+        if (newTrackingState != trackingState || newReason != trackingStateReason) {
             trackingState = newTrackingState
-            api.callFlutter { flutter ->
-                flutter.onTrackingStateChanged(this.id, trackingState) {}
+            trackingStateReason = newReason
+
+            api.callFlutterSuspend { flutter ->
+                flutter.onTrackingStateChanged(this.id, trackingState, trackingStateReason)
             }
         }
 
-        if (trackingState != ArTrackingState.NORMAL) {
-            // Tracking data is inaccurate when not in normal mode
-            return
-        }
+        val timestampSeconds: Double = frame.timestamp / NANOS_PER_SECOND
 
-        // Send frame data to Flutter plugin
+        reportDiagnosticsIfDue(frame, timestampSeconds)
+
+        // Frames are forwarded regardless of tracking state. Whether a degraded pose is worth sending to the
+        // engine is a decision for Flutter, and the diagnostics need every frame either way.
         val viewMatrix = FloatArray(16)
         camera.pose.toMatrix(viewMatrix, 0)
 
@@ -333,8 +407,84 @@ class FlutterArSession(
             viewMatrixBytes.putFloat(float)
         }
 
-        api.callFlutter { flutter ->
-            flutter.onFrame(this.id, ArFrame(viewMatrixBytes.array())) {}
+        api.callFlutterSuspend { flutter ->
+            flutter.onFrame(this.id, ArFrame(viewMatrixBytes.array(), timestampSeconds))
+        }
+    }
+
+    /** Map ARCore's reason for losing tracking onto the shared enum. */
+    private fun trackingStateReason(reason: TrackingFailureReason?): ArTrackingStateReason =
+        when (reason) {
+            TrackingFailureReason.NONE, null -> ArTrackingStateReason.INITIALIZING
+            TrackingFailureReason.BAD_STATE -> ArTrackingStateReason.BAD_STATE
+            TrackingFailureReason.INSUFFICIENT_LIGHT -> ArTrackingStateReason.INSUFFICIENT_LIGHT
+            TrackingFailureReason.EXCESSIVE_MOTION -> ArTrackingStateReason.EXCESSIVE_MOTION
+            TrackingFailureReason.INSUFFICIENT_FEATURES -> ArTrackingStateReason.INSUFFICIENT_FEATURES
+            TrackingFailureReason.CAMERA_UNAVAILABLE -> ArTrackingStateReason.CAMERA_UNAVAILABLE
+            else -> ArTrackingStateReason.NONE
+        }
+
+    /** Send a diagnostics snapshot for [frame] if enough frame time has passed since the last one. */
+    private fun reportDiagnosticsIfDue(frame: Frame, timestampSeconds: Double) {
+        val lastTime = lastDiagnosticsTime
+        if (lastTime != null && timestampSeconds - lastTime < DIAGNOSTICS_INTERVAL) {
+            return
+        }
+
+        lastDiagnosticsTime = timestampSeconds
+
+        val session = this.session ?: return
+
+        // Each point is four floats (x, y, z, confidence).
+        val featurePointCount: Long = frame.acquirePointCloud().use { pointCloud ->
+            pointCloud.points.remaining().toLong() / 4
+        }
+
+        val imageSize = session.cameraConfig.imageSize
+        val bHasLightEstimate = session.config.lightEstimationMode != Config.LightEstimationMode.DISABLED
+
+        val diagnostics = ArSessionDiagnostics(
+            featurePointCount = featurePointCount,
+            anchorCount = session.allAnchors.size.toLong(),
+            // ARCore doesn't expose a world map completeness equivalent.
+            worldMappingStatus = ArWorldMappingStatus.NOT_AVAILABLE,
+            thermalState = thermalState(),
+            imageWidth = imageSize.width.toLong(),
+            imageHeight = imageSize.height.toLong(),
+            configuredFramesPerSecond = session.cameraConfig.fpsRange.upper.toLong(),
+            ambientIntensity = if (bHasLightEstimate) frame.lightEstimate.pixelIntensity.toDouble() else null,
+            // ARCore's ambient intensity estimate doesn't include a colour temperature.
+            ambientColorTemperature = null,
+        )
+
+        api.callFlutterSuspend { flutter ->
+            flutter.onDiagnostics(this.id, diagnostics)
+        }
+    }
+
+    /** Tell Flutter that [event] occurred, optionally with a [detail] description. */
+    private fun reportSessionEvent(event: ArSessionEvent, detail: String? = null) {
+        api.callFlutterSuspend { flutter ->
+            flutter.onSessionEvent(this.id, event, detail)
+        }
+    }
+
+    /** Read the device's current thermal pressure, which is only available from API 29. */
+    private fun thermalState(): ArThermalState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return ArThermalState.UNKNOWN
+        }
+
+        val powerManager = getSystemService(context, PowerManager::class.java) ?: return ArThermalState.UNKNOWN
+
+        return when (powerManager.currentThermalStatus) {
+            PowerManager.THERMAL_STATUS_NONE -> ArThermalState.NOMINAL
+            PowerManager.THERMAL_STATUS_LIGHT, PowerManager.THERMAL_STATUS_MODERATE -> ArThermalState.FAIR
+            PowerManager.THERMAL_STATUS_SEVERE -> ArThermalState.SERIOUS
+            PowerManager.THERMAL_STATUS_CRITICAL,
+            PowerManager.THERMAL_STATUS_EMERGENCY,
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> ArThermalState.CRITICAL
+            else -> ArThermalState.UNKNOWN
         }
     }
 

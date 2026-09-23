@@ -10,7 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../localizations.dart';
 
-final _timeFormatter = DateFormat('HH:mm:ss.sss');
+final _timeFormatter = DateFormat('HH:mm:ss.SSS');
 final _fileDateFormatter = DateFormat('yyyy_MM_dd');
 final _friendlyDateFormatter = DateFormat('yyyy/MM/dd');
 

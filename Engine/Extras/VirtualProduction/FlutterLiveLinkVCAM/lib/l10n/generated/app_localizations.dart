@@ -250,6 +250,42 @@ abstract class AppLocalizations {
   /// **'AR Update Skip Chance (%)'**
   String get settingsDeveloperSkipArUpdateChance;
 
+  /// Label for settings menu item that controls whether transforms are sent while AR tracking is degraded
+  ///
+  /// In en, this message translates to:
+  /// **'Send Transforms While Tracking Limited'**
+  String get settingsDeveloperSendTransformsWhileLimitedLabel;
+
+  /// Label for settings menu item that selects world tracking instead of positional tracking
+  ///
+  /// In en, this message translates to:
+  /// **'Use World Tracking'**
+  String get settingsDeveloperUseWorldTrackingLabel;
+
+  /// Label for settings menu item that controls whether the tracking camera may auto focus
+  ///
+  /// In en, this message translates to:
+  /// **'Camera Auto Focus'**
+  String get settingsDeveloperArAutoFocusLabel;
+
+  /// Label for settings menu item that runs the tracking camera at its highest quality format
+  ///
+  /// In en, this message translates to:
+  /// **'High Quality Tracking Camera'**
+  String get settingsDeveloperHighQualityVideoFormatLabel;
+
+  /// Label for settings menu item that enables per-second AR tracking quality logging
+  ///
+  /// In en, this message translates to:
+  /// **'Log AR Diagnostics'**
+  String get settingsDeveloperLogArDiagnosticsLabel;
+
+  /// Label for settings menu item that enables logging every AR camera transform
+  ///
+  /// In en, this message translates to:
+  /// **'Log Every AR Frame'**
+  String get settingsDeveloperLogArFramesLabel;
+
   /// Label for the application log item in the settings menu
   ///
   /// In en, this message translates to:

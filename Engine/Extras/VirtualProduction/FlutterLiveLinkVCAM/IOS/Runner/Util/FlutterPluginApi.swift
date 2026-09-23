@@ -18,4 +18,13 @@ class FlutterPluginApi<T>: NSObject {
       call(self.flutter)
     }
   }
+
+  /// Call an async function on the Flutter API.
+  /// This will run on the main actor as required for any calls from platform to Flutter.
+  /// Errors are swallowed, as a failed event notification shouldn't interrupt the caller.
+  func callFlutterAsync(call: @escaping @MainActor (T) async throws -> Void) {
+    Task { @MainActor in
+      try? await call(self.flutter)
+    }
+  }
 }

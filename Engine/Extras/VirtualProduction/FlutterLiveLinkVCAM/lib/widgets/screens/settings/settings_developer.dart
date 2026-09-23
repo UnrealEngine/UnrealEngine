@@ -79,6 +79,37 @@ class SettingsDeveloper extends StatelessWidget {
                   );
                 },
               ),
+              const SettingsMenuDivider(),
+              _BoolSettingsMenuItem(
+                title: localizations.settingsDeveloperSendTransformsWhileLimitedLabel,
+                preference: settings.bSendTransformsWhileLimited,
+              ),
+              _BoolSettingsMenuItem(
+                title: localizations.settingsDeveloperUseWorldTrackingLabel,
+                preference: settings.bUseWorldTracking,
+              ),
+              PreferenceBuilder(
+                preference: settings.bUseWorldTracking,
+                builder: (context, bUseWorldTracking) => _BoolSettingsMenuItem(
+                  title: localizations.settingsDeveloperArAutoFocusLabel,
+                  preference: settings.bArAutoFocusEnabled,
+                  // ARPositionalTrackingConfiguration gives us no control over focus.
+                  bEnabled: bUseWorldTracking,
+                ),
+              ),
+              _BoolSettingsMenuItem(
+                title: localizations.settingsDeveloperHighQualityVideoFormatLabel,
+                preference: settings.bUseHighestQualityVideoFormat,
+              ),
+              const SettingsMenuDivider(),
+              _BoolSettingsMenuItem(
+                title: localizations.settingsDeveloperLogArDiagnosticsLabel,
+                preference: settings.bLogArDiagnostics,
+              ),
+              _BoolSettingsMenuItem(
+                title: localizations.settingsDeveloperLogArFramesLabel,
+                preference: settings.bLogArFrames,
+              ),
             ],
           ],
         ),
@@ -130,6 +161,42 @@ class SettingsDeveloper extends StatelessWidget {
     }
 
     preference.setValue(result!.value!);
+  }
+}
+
+/// A settings menu row that toggles a boolean [preference] with a switch.
+class _BoolSettingsMenuItem extends StatelessWidget {
+  const _BoolSettingsMenuItem({
+    required this.title,
+    required this.preference,
+    this.bEnabled = true,
+  });
+
+  /// The title to display for this item.
+  final String title;
+
+  /// The preference this row toggles.
+  final Preference<bool> preference;
+
+  /// Whether the row can be changed. A disabled row still shows its value.
+  final bool bEnabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return PreferenceBuilder(
+      preference: preference,
+      builder: (context, bValue) => Opacity(
+        opacity: bEnabled ? 1.0 : 0.4,
+        child: SettingsMenuItem(
+          title: title,
+          trailingIconPath: null,
+          trailing: IgnorePointer(
+            child: Switch(value: bValue, onChanged: (_) {}),
+          ),
+          onTap: bEnabled ? () => preference.setValue(!bValue) : null,
+        ),
+      ),
+    );
   }
 }
 

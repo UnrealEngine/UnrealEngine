@@ -16,6 +16,7 @@ import '../../ar/util/ar_extension.dart';
 import '../../webrtc/data/pixel_streaming_to_client_message.dart';
 import '../../webrtc/data/pixel_streaming_to_streamer_message.dart';
 import '../settings/vcam_settings.dart';
+import 'ar_diagnostics_logger.dart';
 import 'webrtc_client.dart';
 
 final _log = Logger('ArManager');
@@ -30,10 +31,16 @@ class UnrealArManager {
     _subscriptions.addAll([
       _arSession.frameEvent.listen(_onFrame),
       _arSession.stateChangedEvent.listen(_onTrackingStateChanged),
+      _arSession.diagnosticsEvent.listen(_diagnosticsLogger.onDiagnostics),
+      _arSession.sessionEvent.listen(_diagnosticsLogger.onSessionEvent),
       webRtc.listenToDataChannel(
         PixelStreamingToClientMessageKind.command,
         _onRemoteCommand,
       ),
+      // Changing how the native session is configured only takes effect on the next run, so restart it.
+      // skip(1) drops the current value that each preference emits on subscription.
+      for (final preference in appSettings.arConfigurationPreferences)
+        preference.skip(1).listen((_) => _restartForConfigurationChange()),
     ]);
 
     requestTransformControl();
@@ -50,6 +57,15 @@ class UnrealArManager {
 
   /// AR session used to get tracking data.
   final ArSession _arSession = ArSession();
+
+  /// Writes AR tracking quality information to the app log.
+  late final ArDiagnosticsLogger _diagnosticsLogger = ArDiagnosticsLogger(
+    bLogSummaries: appSettings.bLogArDiagnostics.getValue,
+    bLogFrames: appSettings.bLogArFrames.getValue,
+  );
+
+  /// Whether the session is currently meant to be running, as opposed to paused or not yet started.
+  bool _bIsRunning = false;
 
   /// List of subscriptions to cancel on dispose.
   final List<StreamSubscription> _subscriptions = [];
@@ -90,8 +106,34 @@ class UnrealArManager {
       }
     }
 
-    _arSession.run();
+    try {
+      _diagnosticsLogger.onSessionConfigured(await _arSession.run(_makeSessionOptions()));
+    } on PlatformException catch (e) {
+      _log.severe('Failed to run AR session: ${e.code}\nDetails: ${e.details}');
+      return false;
+    }
+
+    _bIsRunning = true;
     return true;
+  }
+
+  /// Build the options the native session should be configured with from the current settings.
+  ArSessionOptions _makeSessionOptions() => ArSessionOptions(
+        bUseWorldTracking: appSettings.bUseWorldTracking.getValue(),
+        bAutoFocusEnabled: appSettings.bArAutoFocusEnabled.getValue(),
+        bUseHighestQualityVideoFormat: appSettings.bUseHighestQualityVideoFormat.getValue(),
+        // Light estimation costs us nothing to leave off, so only pay for it when we're logging the result.
+        bLightEstimationEnabled: appSettings.bLogArDiagnostics.getValue(),
+      );
+
+  /// Re-run the session so that a changed configuration setting takes effect.
+  void _restartForConfigurationChange() {
+    if (!_bIsRunning) {
+      return;
+    }
+
+    _log.info('AR configuration setting changed, restarting session');
+    run();
   }
 
   /// Request control of the transform.
@@ -108,6 +150,8 @@ class UnrealArManager {
 
   /// Pause AR tracking.
   void pause() {
+    _bIsRunning = false;
+
     if (_arSession.bInitialized) {
       _arSession.pause();
     }
@@ -126,6 +170,13 @@ class UnrealArManager {
 
   /// Called when an AR frame is received.
   void _onFrame(ArFrame event) {
+    // Diagnostics record every frame, including ones we choose not to forward.
+    _diagnosticsLogger.onFrame(event);
+
+    if (!_shouldSendTransform()) {
+      return;
+    }
+
     if (!_hasTransformControl.value) {
       // Don't send transform updates if we don't have control
       return;
@@ -175,10 +226,28 @@ class UnrealArManager {
     );
   }
 
+  /// Whether the current tracking state allows forwarding transforms to the engine.
+  bool _shouldSendTransform() {
+    switch (_trackingState.value) {
+      case ArTrackingState.normal:
+        return true;
+
+      case ArTrackingState.limited:
+        // Limited tracking is still a real pose, just a less certain one. Off by default to preserve the
+        // long-standing behaviour of holding the last good transform; turning it on keeps the engine moving
+        // instead of freezing and then snapping when tracking recovers, which is worth comparing.
+        return appSettings.bSendTransformsWhileLimited.getValue();
+
+      case ArTrackingState.unavailable:
+        // There is no pose to send.
+        return false;
+    }
+  }
+
   /// Called when the AR tracking state changes.
-  void _onTrackingStateChanged(ArTrackingState state) {
-    _log.info('AR tracking state changed: $state');
-    _trackingState.value = state;
+  void _onTrackingStateChanged(ArTrackingStateChange change) {
+    _diagnosticsLogger.onTrackingStateChanged(change);
+    _trackingState.value = change.state;
   }
 
   /// Called when a command is received from the WebRTC streamer.

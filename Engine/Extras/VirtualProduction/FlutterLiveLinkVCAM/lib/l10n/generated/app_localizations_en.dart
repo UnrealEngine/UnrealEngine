@@ -96,6 +96,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsDeveloperSkipArUpdateChance => 'AR Update Skip Chance (%)';
 
   @override
+  String get settingsDeveloperSendTransformsWhileLimitedLabel =>
+      'Send Transforms While Tracking Limited';
+
+  @override
+  String get settingsDeveloperUseWorldTrackingLabel => 'Use World Tracking';
+
+  @override
+  String get settingsDeveloperArAutoFocusLabel => 'Camera Auto Focus';
+
+  @override
+  String get settingsDeveloperHighQualityVideoFormatLabel =>
+      'High Quality Tracking Camera';
+
+  @override
+  String get settingsDeveloperLogArDiagnosticsLabel => 'Log AR Diagnostics';
+
+  @override
+  String get settingsDeveloperLogArFramesLabel => 'Log Every AR Frame';
+
+  @override
   String get settingsDialogApplicationLogLabel => 'Application Log';
 
   @override

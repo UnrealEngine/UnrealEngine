@@ -8,7 +8,7 @@ import 'ar_api.g.dart';
 class ArSessionApi extends ArSessionFlutterApi {
   /// Private constructor.
   ArSessionApi._() : host = ArSessionHostApi() {
-    ArSessionFlutterApi.setup(this);
+    ArSessionFlutterApi.setUp(this);
   }
 
   /// Instance of the singleton API.
@@ -29,7 +29,17 @@ class ArSessionApi extends ArSessionFlutterApi {
   }
 
   @override
-  void onTrackingStateChanged(int sessionId, ArTrackingState state) {
-    manager.get(sessionId)?.onTrackingStateChanged(state);
+  void onTrackingStateChanged(int sessionId, ArTrackingState state, ArTrackingStateReason reason) {
+    manager.get(sessionId)?.onTrackingStateChanged(state, reason);
+  }
+
+  @override
+  void onDiagnostics(int sessionId, ArSessionDiagnostics diagnostics) {
+    manager.get(sessionId)?.onDiagnostics(diagnostics);
+  }
+
+  @override
+  void onSessionEvent(int sessionId, ArSessionEvent event, String? detail) {
+    manager.get(sessionId)?.onSessionEvent(event, detail);
   }
 }

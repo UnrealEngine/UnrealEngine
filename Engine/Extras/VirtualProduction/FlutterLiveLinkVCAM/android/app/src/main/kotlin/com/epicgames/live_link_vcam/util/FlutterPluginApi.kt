@@ -22,6 +22,13 @@ interface IFlutterPluginApi<T> {
     fun callFlutter(call: (T) -> Unit)
 
     /**
+     * Call a suspending function in the Flutter API.
+     * The call will be dispatched on the UI thread (as required).
+     * @param call A suspend function taking the Flutter API and calling into it as needed.
+     */
+    fun callFlutterSuspend(call: suspend (T) -> Unit)
+
+    /**
      * Launch a coroutine to perform some work, then call a callback with the result on the UI thread.
      * This helper function makes it easier to respond to messages from the Flutter API, which always have to call back
      * on the UI thread after performing some work.
@@ -52,6 +59,12 @@ class FlutterPluginApi<T>(
     override val uiCoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun callFlutter(call: (T) -> Unit) {
+        uiCoroutineScope.launch {
+            call(flutter)
+        }
+    }
+
+    override fun callFlutterSuspend(call: suspend (T) -> Unit) {
         uiCoroutineScope.launch {
             call(flutter)
         }

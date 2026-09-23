@@ -5,6 +5,7 @@ package com.epicgames.live_link_vcam.ar.api
 import ArAvailability
 import ArSessionFlutterApi
 import ArSessionHostApi
+import ArSessionOptions
 import android.content.Context
 import com.epicgames.live_link_vcam.ar.flutter.FlutterArSession
 import com.epicgames.live_link_vcam.ar.util.IArCoreActivity
@@ -44,47 +45,43 @@ class FlutterArSessionApi(
     }
 
     //region ArSessionHostApi
-    override fun initialize(callback: (Result<ArAvailability>) -> Unit) {
-        doWorkAndRespondOnUiThread(callback) work@{
-            // Request install
-            val installResult: Result<Unit> = suspendCoroutine { continuation ->
-                arCoreAvailabilityProvider.requestInstall { result ->
-                    continuation.resume(result)
-                }
+    override suspend fun initialize(): ArAvailability {
+        // Request install
+        val installResult: Result<Unit> = suspendCoroutine { continuation ->
+            arCoreAvailabilityProvider.requestInstall { result ->
+                continuation.resume(result)
             }
-
-            if (installResult.isFailure) {
-                // Bail out if install failed or was declined
-                return@work Result.success(
-                    when (installResult.exceptionOrNull()) {
-                        is UnavailableUserDeclinedInstallationException -> ArAvailability.NOTINSTALLED
-                        else -> ArAvailability.NOTSUPPORTED
-                    }
-                )
-            }
-
-            // Request camera permission
-            val permissionResult: Result<Unit> = suspendCoroutine { continuation ->
-                arCoreAvailabilityProvider.requestCameraPermission { result ->
-                    continuation.resume(result)
-                }
-            }
-
-            if (permissionResult.isFailure) {
-                // Bail out if permission wasn't granted
-                return@work Result.success(ArAvailability.CAMERANOTPERMITTED)
-            }
-
-            return@work Result.success(ArAvailability.AVAILABLE)
         }
+
+        if (installResult.isFailure) {
+            // Bail out if install failed or was declined
+            return when (installResult.exceptionOrNull()) {
+                is UnavailableUserDeclinedInstallationException -> ArAvailability.NOT_INSTALLED
+                else -> ArAvailability.NOT_SUPPORTED
+            }
+        }
+
+        // Request camera permission
+        val permissionResult: Result<Unit> = suspendCoroutine { continuation ->
+            arCoreAvailabilityProvider.requestCameraPermission { result ->
+                continuation.resume(result)
+            }
+        }
+
+        if (permissionResult.isFailure) {
+            // Bail out if permission wasn't granted
+            return ArAvailability.CAMERA_NOT_PERMITTED
+        }
+
+        return ArAvailability.AVAILABLE
     }
 
-    override fun create(callback: (Result<Long>) -> Unit) {
+    override suspend fun create(): Long = suspendCoroutine { continuation ->
         sessionManager.register(
             FlutterArSession(
                 api = this,
                 context = applicationContext,
-                initCallback = callback
+                initCallback = { result -> continuation.resumeWith(result) }
             )
         )
     }
@@ -93,9 +90,8 @@ class FlutterArSessionApi(
         sessionManager.unregister(sessionId)
     }
 
-    override fun run(sessionId: Long) {
-        sessionManager.getChecked(sessionId).run()
-    }
+    override suspend fun run(sessionId: Long, options: ArSessionOptions): String =
+        sessionManager.getChecked(sessionId).run(options)
 
     override fun pause(sessionId: Long) {
         sessionManager.getChecked(sessionId).pause()

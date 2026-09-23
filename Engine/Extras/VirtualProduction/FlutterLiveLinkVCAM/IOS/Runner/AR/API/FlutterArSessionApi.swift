@@ -28,28 +28,26 @@ class FlutterArSessionApi: FlutterPluginApi<ArSessionFlutterApi> {
 
 // MARK: Host API
 extension FlutterArSessionApi: ArSessionHostApi {
-  func initialize(completion: @escaping (Result<ArAvailability, Error>) -> Void) {
-    completion(Result.success(ARPositionalTrackingConfiguration.isSupported ? ArAvailability.available : ArAvailability.notSupported))
+  func initialize() async throws -> ArAvailability {
+    return ARPositionalTrackingConfiguration.isSupported ? ArAvailability.available : ArAvailability.notSupported
   }
-  
-  func create(completion: @escaping (Result<Int64, Error>) -> Void) {
-    let id: Int64 = sessionManager.register(newObject: FlutterArSession(
+
+  func create() async throws -> Int64 {
+    return sessionManager.register(newObject: FlutterArSession(
       api: self
     ))
-    
-    completion(Result.success(id))
   }
-  
+
   func dispose(sessionId: Int64) throws {
     sessionManager.unregister(id: sessionId)
   }
-  
-  func run(sessionId: Int64) throws {
-    sessionManager.getChecked(id: sessionId).run()
+
+  func run(sessionId: Int64, options: ArSessionOptions) async throws -> String {
+    return sessionManager.getChecked(id: sessionId).run(options: options)
   }
-  
+
   func pause(sessionId: Int64) throws {
     sessionManager.getChecked(id: sessionId).pause()
   }
-  
+
 }

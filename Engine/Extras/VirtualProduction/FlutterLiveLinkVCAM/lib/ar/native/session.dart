@@ -7,6 +7,34 @@ import '../../models/native/native_object_manager.dart';
 import '../api/ar_api.g.dart';
 import '../api/session_api.dart';
 
+/// A change in an AR session's camera tracking state, with the reason it changed.
+class ArTrackingStateChange {
+  const ArTrackingStateChange({required this.state, required this.reason});
+
+  /// The new tracking state.
+  final ArTrackingState state;
+
+  /// Why tracking is in that state. [ArTrackingStateReason.none] when tracking is working.
+  final ArTrackingStateReason reason;
+
+  @override
+  String toString() => reason == ArTrackingStateReason.none ? state.name : '${state.name} (${reason.name})';
+}
+
+/// A notable event in an AR session's lifetime, with any extra description the platform gave us.
+class ArSessionEventData {
+  const ArSessionEventData({required this.event, this.detail});
+
+  /// What happened.
+  final ArSessionEvent event;
+
+  /// Any extra platform-specific description, such as an error message.
+  final String? detail;
+
+  @override
+  String toString() => detail == null ? event.name : '${event.name}: $detail';
+}
+
 /// A session in the native AR framework.
 class ArSession extends NativeObject {
   ArSession({ArSessionApi? api}) : this.api = api ?? ArSessionApi.instance;
@@ -20,11 +48,23 @@ class ArSession extends NativeObject {
   /// The current tracking state of the session's camera.
   ArTrackingState get state => _state;
 
+  /// Why the session's camera tracking is in its current state.
+  ArTrackingStateReason _stateReason = ArTrackingStateReason.none;
+
+  /// Why the session's camera tracking is in its current state.
+  ArTrackingStateReason get stateReason => _stateReason;
+
   /// A stream that broadcasts whenever a frame is received.
   Stream<ArFrame> get frameEvent => _frameEvent.stream;
 
   /// A stream that broadcasts whenever the tracking state changes.
-  Stream<ArTrackingState> get stateChangedEvent => _stateChangedEvent.stream;
+  Stream<ArTrackingStateChange> get stateChangedEvent => _stateChangedEvent.stream;
+
+  /// A stream that broadcasts periodic snapshots of the native session's internal state.
+  Stream<ArSessionDiagnostics> get diagnosticsEvent => _diagnosticsEvent.stream;
+
+  /// A stream that broadcasts notable events in the session's lifetime.
+  Stream<ArSessionEventData> get sessionEvent => _sessionEvent.stream;
 
   @override
   NativeObjectManager<NativeObject> get manager => api.manager;
@@ -33,11 +73,18 @@ class ArSession extends NativeObject {
   final StreamController<ArFrame> _frameEvent = StreamController.broadcast();
 
   /// Stream controller for [stateChangedEvent].
-  final StreamController<ArTrackingState> _stateChangedEvent = StreamController.broadcast();
+  final StreamController<ArTrackingStateChange> _stateChangedEvent = StreamController.broadcast();
 
-  /// Run the AR session.
-  void run() {
-    api.host.run(id);
+  /// Stream controller for [diagnosticsEvent].
+  final StreamController<ArSessionDiagnostics> _diagnosticsEvent = StreamController.broadcast();
+
+  /// Stream controller for [sessionEvent].
+  final StreamController<ArSessionEventData> _sessionEvent = StreamController.broadcast();
+
+  /// Run the AR session with the given [options].
+  /// Returns a description of the configuration the native session actually applied.
+  Future<String> run(ArSessionOptions options) {
+    return api.host.run(id, options);
   }
 
   /// Pause the AR session.
@@ -51,9 +98,20 @@ class ArSession extends NativeObject {
   }
 
   /// Called when the camera tracking for this AR session changes.
-  void onTrackingStateChanged(ArTrackingState state) {
+  void onTrackingStateChanged(ArTrackingState state, ArTrackingStateReason reason) {
     _state = state;
-    _stateChangedEvent.add(state);
+    _stateReason = reason;
+    _stateChangedEvent.add(ArTrackingStateChange(state: state, reason: reason));
+  }
+
+  /// Called when the native session reports a snapshot of its internal state.
+  void onDiagnostics(ArSessionDiagnostics diagnostics) {
+    _diagnosticsEvent.add(diagnostics);
+  }
+
+  /// Called when a notable event occurs in the native session.
+  void onSessionEvent(ArSessionEvent event, String? detail) {
+    _sessionEvent.add(ArSessionEventData(event: event, detail: detail));
   }
 
   @override
