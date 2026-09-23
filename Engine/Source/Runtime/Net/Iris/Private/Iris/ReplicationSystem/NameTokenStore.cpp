@@ -6,7 +6,6 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetSerializationContext.h"
-#include "Hash/CityHash.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "UObject/CoreNet.h"
 
