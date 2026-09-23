@@ -36,6 +36,7 @@ namespace PV::FoliageAttributeNames
 	inline static const FName FoliageName = FName(TEXT("Name"));
 	inline static const FName FoliageMeshPath = FName(AttributeNames::FoliageMeshPathStr);
 	inline static const FName FoliageMeshTransient = FName(AttributeNames::FoliageMeshTransientStr);
+	inline static const FName FoliageMeshNumLODs = FName(AttributeNames::FoliageMeshNumLODsStr);
 	inline static const FName FoliageAttributeLight = FName(TEXT("Light"));
 	inline static const FName FoliageAttributeScale = FName(TEXT("Scale"));
 	inline static const FName FoliageAttributeTip = FName(TEXT("Tip"));

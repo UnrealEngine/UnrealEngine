@@ -142,10 +142,12 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR FoliageNameStr[] = TEXT("Name");
 	inline constexpr TCHAR FoliageMeshPathStr[] = TEXT("MeshPath");
 	inline constexpr TCHAR FoliageMeshTransientStr[] = TEXT("MeshTransient");
+	inline constexpr TCHAR FoliageMeshNumLODsStr[] = TEXT("MeshLODs");
 
 	inline static const FName FoliageName = FName(FoliageNameStr);
 	inline static const FName FoliageMeshPath = FName(FoliageMeshPathStr);
 	inline static const FName FoliageMeshTransient = FName(FoliageMeshTransientStr);
+	inline static const FName FoliageMeshNumLODs = FName(FoliageMeshNumLODsStr);
 
 	//Details Attributes
 	inline constexpr TCHAR LeafPhyllotaxyStr[] = TEXT("phyllotaxyLeaf");
