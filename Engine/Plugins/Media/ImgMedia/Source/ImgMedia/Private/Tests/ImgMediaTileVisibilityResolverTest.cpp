@@ -205,7 +205,7 @@ bool FMediaTileVisibilityRequestDimensionMismatchTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImgMediaTileVisibilityResolverTest,
-	"System.Plugins.ImgMedia.TileVisibility.Resolver",
+	"System.Plugins.ImgMedia.TileVisibility.Resolver.Basic",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FImgMediaTileVisibilityResolverTest::RunTest(const FString&)
 {
