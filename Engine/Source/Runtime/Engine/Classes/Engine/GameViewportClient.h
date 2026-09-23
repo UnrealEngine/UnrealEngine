@@ -696,15 +696,8 @@ public:
 	/** The show flags used by the viewport's players. */
 	FEngineShowFlags EngineShowFlags;
 
-	union
-	{
-		/** The platform-specific viewport which this viewport client is attached to. */
-		FSceneViewport* Viewport;
-
-		/** The platform-specific viewport frame which this viewport is contained by. */
-		UE_DEPRECATED(5.8, "ViewportFrame is deprecated. Use the Viewport member instead.")
-		FSceneViewport* ViewportFrame;
-	};
+	/** The platform-specific viewport which this viewport client is attached to. */
+	FSceneViewport* Viewport;
 
 	/**
 	 * Controls suppression of the blue transition text messages 
@@ -889,16 +882,6 @@ public:
 	 * @param WindowMode What window mode do we want to st the display to.
 	 */
 	ENGINE_API bool SetDisplayConfiguration( const FIntPoint* Dimensions, EWindowMode::Type WindowMode);
-
-	UE_DEPRECATED(5.4, "SetVirtualCursorWidget is deprecated, use SetSoftwareCursorWidget instead.")
-	ENGINE_API void SetVirtualCursorWidget(EMouseCursor::Type Cursor, class UObject* Widget);
-
-	/** Add a Widget to use for specified cursor type*/
-	UE_DEPRECATED(5.4, "AddSoftwareCursorFromSlateWidget is deprecated, use SetSoftwareCursorWidget instead.")
-	ENGINE_API void AddSoftwareCursorFromSlateWidget(EMouseCursor::Type InCursorType, TSharedPtr<SWidget> CursorWidgetPtr);
-
-	UE_DEPRECATED(5.4, "AddSoftwareCursor is deprecated, use SetSoftwareCursorWidget instead and pass the Created Widget instead of the UserWidget Class.")
-	ENGINE_API void AddSoftwareCursor(EMouseCursor::Type Cursor, const FSoftClassPath& CursorClass);
 
 	/** Add a Widget to use for specified cursor type*/
 	ENGINE_API void SetSoftwareCursorWidget(EMouseCursor::Type InCursorType, class UObject* Widget);
