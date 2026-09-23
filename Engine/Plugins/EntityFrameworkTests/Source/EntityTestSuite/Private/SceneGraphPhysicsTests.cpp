@@ -1197,6 +1197,22 @@ namespace FEntityTest
 						}
 					});
 
+				It("SetDynamicDoesntDropTransform_Instantiation", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamicDoesntDropTransform_Instantiation, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 8.0f);
+					});
+
+				It("SetDynamicDoesntDropTransform_Teleportation", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamicDoesntDropTransform_Teleportation, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 8.0f);
+					});
+
 				It("SetDynamicReplicates", [this](){
 					TestPropertyReplication<verse::has_dynamics>(
 						{ true, false },
@@ -1315,6 +1331,54 @@ namespace FEntityTest
 
 						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_CollisionEvents, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("SameFrameMoveVisibleToOverlapQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameMoveVisibleToOverlapQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("SameFrameMoveVisibleToSweepQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameMoveVisibleToSweepQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("StationaryListenerSeesSameFrameAddedMoverExit", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_StationaryListenerSeesSameFrameAddedMoverExit, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 6.0f);
+					});
+
+				It("MoverSeesOwnSameFrameAddedExit", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_MoverSeesOwnSameFrameAddedExit, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 6.0f);
+					});
+
+				It("StationaryListenerSeesPlacedMoverExit", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_StationaryListenerSeesPlacedMoverExit, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 6.0f);
+					});
+
+				It("LateListenerSeesPlacedMoverExit", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_LateListenerSeesPlacedMoverExit, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 6.0f);
 					});
 
 				// These three had no spec entry, so they had never run in automation despite being

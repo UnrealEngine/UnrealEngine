@@ -3434,47 +3434,60 @@ void FExecutionManager::RunLinkedGraph(FGraphLinkNode& LinkNode, float DT)
 {
 	// IsActive: a stale link whose target's pool slot was released (and possibly recycled) must
 	// never run whatever node occupies the slot now
-	FUpdateNodeBase* LinkedNode = LinkNode.LinkedContinuation.IsActive() ? LinkNode.LinkedContinuation.UpdateNode : nullptr;
-	if (!LinkedNode)
+	if (!LinkNode.LinkedContinuation.IsActive() || !LinkNode.LinkedContinuation.UpdateNode)
 	{
 		// Only reachable when the linked continuation was unregistered while this link stayed
 		// scheduled: a teardown-order bug
 		UE_LOGF(LogExecutionManager, Warning, "Graph link '%ls' skipped: its linked continuation is gone", *LinkNode.Name.ToString());
 		return;
 	}
-	if (LinkedNode->bPendingRemove || !LinkedNode->SubGraph || LinkedNode->SubGraph->bStaging)
+
+	RunStandAloneGraphInternal(*LinkNode.LinkedContinuation.UpdateNode, *LinkNode.Name.ToString(), DT);
+}
+
+void FExecutionManager::RunStandAloneGraph(const FUpdateConnector& StandAloneContinuation, float DT)
+{
+	checkf(StandAloneContinuation.UpdateNode, TEXT("Expecting a registered continuation connector"));
+	RunStandAloneGraphInternal(*StandAloneContinuation.UpdateNode, *StandAloneContinuation.UpdateNode->GetName(), DT);
+}
+
+// Runs the stand alone graph behind the continuation inline, with no deferred signal delivery and no signaled graph
+// flush: the graph run a link or an on-demand run performs must not touch the frame's pending signals (see Continue).
+void FExecutionManager::RunStandAloneGraphInternal(FUpdateNodeBase& ContinuationNode, const TCHAR* CallerName, float DT)
+{
+	if (ContinuationNode.bPendingRemove || !ContinuationNode.SubGraph || ContinuationNode.SubGraph->bStaging)
 	{
-		// Linked graph not built/materialised yet (or its continuation is mid-unregister), nothing
-		// to run; a staging graph has no UpdateNodeList and cannot take a suspension
+		// Graph not built/materialised yet (or its continuation is mid-unregister), nothing to run;
+		// a staging graph has no UpdateNodeList and cannot take a suspension
 		return;
 	}
 
-	checkf(LinkedNode->Type == FUpdateNodeBase::Continuation && ((FContinuationNode*)LinkedNode)->bStandAlone, TEXT("Graph links can only target stand alone continuations"));
+	checkf(ContinuationNode.Type == FUpdateNodeBase::Continuation && ((FContinuationNode&)ContinuationNode).bStandAlone, TEXT("'%s': only stand alone continuations can be run inline"), CallerName);
 
-	FExecutionSubGraph* LinkedGraph = LinkedNode->SubGraph;
-	checkf(!LinkedGraph->bIsRunning, TEXT("Graph link '%s' would re-enter a graph that is already running (self or cyclic link)"), *LinkNode.Name.ToString());
-	checkf(!LinkedGraph->bIsSignalable, TEXT("Not expecting a graph link into a signalable graph"));
+	FExecutionSubGraph* Graph = ContinuationNode.SubGraph;
+	checkf(!Graph->bIsRunning, TEXT("'%s' would re-enter a graph that is already running (self or cyclic link)"), CallerName);
+	checkf(!Graph->bIsSignalable, TEXT("Not expecting a stand alone graph to be signalable"));
 
 	// Enter the stand alone graph like Continue would
-	if (!LinkedGraph->SuspendedNode)
+	if (!Graph->SuspendedNode)
 	{
-		SetSuspendedNode(*LinkedGraph, LinkedNode);
+		SetSuspendedNode(*Graph, &ContinuationNode);
 	}
 
-	if (LinkedGraph->SuspendedNode == LinkedNode)
+	if (Graph->SuspendedNode == &ContinuationNode)
 	{
-		if (!RunGraph(*LinkedGraph, LinkedNode, DT))
+		if (!RunGraph(*Graph, &ContinuationNode, DT))
 		{
 			// Suspended mid-run on an inner continuation; the suspension survives for an explicit
-			// Continue but the hosting graph does not wait for it
-			UE_LOGF(LogExecutionManager, Log, "Graph link '%ls': the linked graph suspended mid-run and awaits an explicit Continue", *LinkNode.Name.ToString());
+			// Continue but the caller does not wait for it
+			UE_LOGF(LogExecutionManager, Log, "'%ls': the stand alone graph suspended mid-run and awaits an explicit Continue", CallerName);
 		}
 	}
 	else
 	{
 		// Suspended on another node (e.g. a second link into the same graph already fired this
-		// frame): the linked graph does not run through this link
-		UE_LOGF(LogExecutionManager, Log, "Graph link '%ls' skipped: the linked graph is suspended elsewhere", *LinkNode.Name.ToString());
+		// frame): the graph does not run through this call
+		UE_LOGF(LogExecutionManager, Log, "'%ls' skipped: the stand alone graph is suspended elsewhere", CallerName);
 	}
 }
 

@@ -26,6 +26,18 @@ bool IContinuableExecutionPhase::ContinuationIsEmpty()
 	return FExecutionManager::Get().ContinuationIsEmpty(GetBegin());
 }
 
+bool IStandAloneExecutionPhase::Run(float DT)
+{
+	FExecutionManager& ExecutionManager = FExecutionManager::Get();
+	if (!ExecutionManager.CanBeContinued(GetBegin()))
+	{
+		return false;
+	}
+
+	ExecutionManager.RunStandAloneGraph(GetBegin(), DT);
+	return true;
+}
+
 template <typename HeadType>
 TExecutionPhase<HeadType>* TExecutionPhase<HeadType>::Create(FName Name, const FExecutionPhaseDependencies& Dependencies) requires (!HeadType::bStandAlone)
 {

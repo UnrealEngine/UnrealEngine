@@ -54,7 +54,6 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	UE_API void ClearRenderTransformOverride();
 	const FUpdateConnector& GetRenderProxyUpdateConnector() const { return RenderProxyUpdate; }
 
-	UE_API virtual void UpdateMeshTransform(float DeltaTime) override;
 	UE_API virtual void RegisterRenderProxyUpdate();
 	UE_API virtual void UnregisterRenderProxyUpdate();
 	UE_API void SignalRenderProxyUpdate();

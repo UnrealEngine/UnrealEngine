@@ -3,9 +3,20 @@
 #include "ExecutionEngine.h"
 #include "Engine/World.h"
 #include "ExecutionPhase.h"
+#include "HAL/IConsoleManager.h"
 #include "VerseExecution.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ExecutionEngine)
+
+namespace
+{
+	bool bFlushPhysicsTransformsOnQuery = true;
+	FAutoConsoleVariableRef CVarFlushPhysicsTransformsOnQuery(
+		TEXT("SceneGraph.FlushPhysicsTransformsOnQuery"),
+		bFlushPhysicsTransformsOnQuery,
+		TEXT("If true, a physics query first pushes the frame's pending entity moves onto their bodies, so it sees them in the same frame. "
+			 "If false, queries see the poses pushed at the last PrePhysicsTransformUpdated window, as before the flush existed."));
+}
 
 FWorldExecutionPhase::FWorldExecutionPhase()
 {
@@ -89,7 +100,8 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	PrePhysics.Initialize(Level, TG_PrePhysics, TEXT("PrePhysicsPhase_") + WorldName, nullptr, TEXT("PrePhysicsGameplayPhase_") + WorldName);
 
 	// Window at the end of the PrePhysics tick, after the stand-alone TransformComputation graph ran:
-	// consumers of the finalized transforms (e.g. the rigid body push) run in its Main sub phase, right before the physics simulation.
+	// consumers of the finalized transforms run in its Main sub phase, right before the physics simulation;
+	// the rigid body push runs ahead of them from the Pre sub phase through PhysicsTransformUpdateLink.
 	FExecutionPhaseDependencies TransformUpdatedDeps;
 	TransformUpdatedDeps.RunAfterPhases.Add(PrePhysics.ExecutionPhase);
 	PrePhysicsTransformUpdated = FCompositeExecutionPhase::Create(FName(TEXT("PrePhysicsTransformUpdatedPhase_") + WorldName), TransformUpdatedDeps);
@@ -107,6 +119,12 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	TransformComputation = FStandAloneExecutionPhase::Create(FName(TEXT("TransformComputationPhase_") + WorldName));
 	TransformComputationPrePhysicsLink = PrePhysicsTransformUpdated->GetPrePhase().RegisterGraphLink(FName(TEXT("TransformComputationPrePhysicsLink_") + WorldName), TransformComputation->GetBegin());
 	TransformComputationEndFrameLink = EndFrame->GetPrePhase().RegisterGraphLink(FName(TEXT("TransformComputationEndFrameLink_") + WorldName), TransformComputation->GetBegin());
+
+	PhysicsTransformUpdate = FStandAloneExecutionPhase::Create(FName(TEXT("PhysicsTransformUpdatePhase_") + WorldName));
+	// Ordered after the TransformComputation link: two links in one sub phase are otherwise unordered
+	FUpdateDependencies PhysicsTransformUpdateLinkDeps;
+	PhysicsTransformUpdateLinkDeps.RunAfter.Add(TransformComputationPrePhysicsLink);
+	PhysicsTransformUpdateLink = PrePhysicsTransformUpdated->GetPrePhase().RegisterGraphLink(FName(TEXT("PhysicsTransformUpdateLink_") + WorldName), PhysicsTransformUpdate->GetBegin(), PhysicsTransformUpdateLinkDeps);
 
 	// @todo-ec: This is a system wide delegate but we register it 'per-world', update this once
 	// we settle on whether the world ticks are integrated in the same graph or not
@@ -163,9 +181,11 @@ void UWorldExecutionSubsystem::ReleasePhases(FExecutionManager& Manager)
 {
 	UnregisterEndFrameDelegate();
 
-	// Links first: they target the TransformComputation continuation and anchor into the other windows
+	// Links first, a dependent link before its anchor: they target the stand alone continuations and anchor into the other windows
+	Manager.Unregister(PhysicsTransformUpdateLink);
 	Manager.Unregister(TransformComputationPrePhysicsLink);
 	Manager.Unregister(TransformComputationEndFrameLink);
+	IExecutionPhase::Destroy(PhysicsTransformUpdate, &Manager);
 	IExecutionPhase::Destroy(TransformComputation, &Manager);
 	PrePhysics.Deinitialize(&Manager);
 	IExecutionPhase::Destroy(PrePhysicsTransformUpdated, &Manager);
@@ -204,6 +224,45 @@ IExecutionRegistrar& UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGl
 		return Phase->GetMainPhase();
 	}
 	return FExecutionManager::Get();
+}
+
+IExecutionRegistrar& UWorldExecutionSubsystem::GetPhysicsTransformUpdateOrGlobal(const UWorld* World)
+{
+	const UWorldExecutionSubsystem* Subsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	if (IExecutionRegistrar* Phase = Subsystem ? Subsystem->GetPhysicsTransformUpdate() : nullptr)
+	{
+		return *Phase;
+	}
+	return FExecutionManager::Get();
+}
+
+void UWorldExecutionSubsystem::FlushPhysicsTransforms(const UWorld* World)
+{
+	if (!bFlushPhysicsTransformsOnQuery)
+	{
+		return;
+	}
+
+	UWorldExecutionSubsystem* Subsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	if (Subsystem == nullptr)
+	{
+		return;
+	}
+
+	// TransformComputation first so the pushes read finalized hierarchy transforms. Run, not Continue: a query issued
+	// while a graph is executing must not deliver the frame's deferred signals early, or a node registered this frame
+	// would consume its signal before the next Execute observed the pre-signal state (e.g. an overlap detector would
+	// never see a body that was added and moved in the same frame at its spawn pose).
+	// A graph already running (the query came from one of its own nodes) is skipped: the query sees what was pushed so far.
+	const float DeltaSeconds = World->GetDeltaSeconds();
+	if (Subsystem->TransformComputation)
+	{
+		Subsystem->TransformComputation->Run(DeltaSeconds);
+	}
+	if (Subsystem->PhysicsTransformUpdate)
+	{
+		Subsystem->PhysicsTransformUpdate->Run(DeltaSeconds);
+	}
 }
 
 IExecutionRegistrar& UWorldExecutionSubsystem::GetTransformComputationOrGlobal(const UWorld* World)

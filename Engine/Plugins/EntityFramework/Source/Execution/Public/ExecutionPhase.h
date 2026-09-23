@@ -182,6 +182,19 @@ protected:
 */
 class IStandAloneExecutionPhase : public IContinuableExecutionPhase
 {
+public:
+
+	/**
+	* Defensively runs the phase graph inline, on demand, the way a graph link does when execution reaches it:
+	* runs it when it can be entered (see CanBeContinued), otherwise leaves it alone, e.g. when asked from one
+	* of the graph's own nodes. Unlike Continue, the frame's deferred signals are not delivered and no signaled
+	* graph is flushed, so a node registered this frame keeps its signal for the next Execute; see FExecutionManager::RunStandAloneGraph.
+	*
+	* @param DT delta time of the current frame
+	* @return true if the phase graph was run
+	*/
+	UE_API bool Run(float DT);
+
 protected:
 	virtual ~IStandAloneExecutionPhase() = default;
 };

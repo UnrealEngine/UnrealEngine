@@ -131,11 +131,12 @@ namespace verse {
 
 		/** Gets the UBodySetup from the mesh asset*/
 		UE_API virtual UBodySetup* GetBodySetup();
+
 		/**
-		 * This method will update this mesh transform
-		 * @param DeltaTime
+		 * Pushes the finalized entity transform onto the physics body.
+		 * Registered in the world's PhysicsTransformUpdate stand-alone graph so physics queries can run it on demand.
 		 */
-		UE_API virtual void UpdateMeshTransform(/*const*/ float DeltaTime);
+		UE_API void UpdatePhysicsTransform(float DeltaTime);
 
 		UE_API void Enable();
 		UE_API void Disable();
@@ -318,7 +319,7 @@ namespace verse {
 
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;
-		FUpdateConnector UpdateMeshTransformConnector;
+		FUpdateConnector UpdatePhysicsTransformConnector;
 
 		// Overlap events
 		TVal<TInterfaceInstance<verse::listenable>> EntityEnteredEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };

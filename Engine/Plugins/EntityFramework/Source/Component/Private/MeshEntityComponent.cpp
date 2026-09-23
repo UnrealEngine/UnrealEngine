@@ -230,12 +230,11 @@ namespace verse {
 	{
 		Super::OnAddedToSceneInternal();
 
-		// Anchored in the world's PrePhysicsTransformUpdated window, gated on the transform-changed connector's signal:
-		// the impl and rigid body receive the finalized entity transform right after the TransformComputation graph computed it, before the physics simulation.
-		// Signals raised later in the frame are consumed at the next frame's window.
+		// The rigid-body push, gated on the transform-changed connector's signal, runs in its own stand-alone graph
+		// so UWorldExecutionSubsystem::FlushPhysicsTransforms can run it on demand ahead of the PrePhysicsTransformUpdated window
 		FUpdateDependencies Deps;
 		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-		UpdateMeshTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
+		UpdatePhysicsTransformConnector = UWorldExecutionSubsystem::GetPhysicsTransformUpdateOrGlobal(GetWorld()).RegisterObject(this, &mesh_component::UpdatePhysicsTransform, Deps);
 
 		if (Impl)
 		{
@@ -260,9 +259,9 @@ namespace verse {
 
 	void mesh_component::OnRemovingFromSceneInternal()
 	{
-		if (UpdateMeshTransformConnector.IsConnected())
+		if (UpdatePhysicsTransformConnector.IsConnected())
 		{
-			FExecutionManager::Get().Unregister(UpdateMeshTransformConnector);
+			FExecutionManager::Get().Unregister(UpdatePhysicsTransformConnector);
 		}
 
 		if (IsValid(RigidBodyImpl))
@@ -601,15 +600,9 @@ namespace verse {
 		return nullptr;
 	}
 
-	void mesh_component::UpdateMeshTransform(float DeltaTime)
+	void mesh_component::UpdatePhysicsTransform(float DeltaTime)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::UpdateMeshTransform);
-
-		// Impls should prefer connecting directly to the transform component's transform-changed connector (as FMeshEntityComponentImpl does); this callback remains for simple impls.
-		if (Impl)
-		{
-			Impl->UpdateMeshTransform(DeltaTime);
-		}
+		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::UpdatePhysicsTransform);
 
 		if (IsValid(RigidBodyImpl))
 		{

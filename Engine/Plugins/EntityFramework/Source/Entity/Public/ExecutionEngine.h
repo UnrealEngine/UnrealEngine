@@ -98,6 +98,10 @@ public:
 	{
 		return PrePhysicsTransformUpdated;
 	}
+	IExecutionPhase* GetPhysicsTransformUpdate() const
+	{
+		return PhysicsTransformUpdate;
+	}
 	IExecutionPhase* GetStartPhysics() const
 	{
 		return StartPhysics.ExecutionPhase;
@@ -125,8 +129,20 @@ public:
 	 * Composite windows resolve to their Main sub phase.
 	 */
 	static UE_API IExecutionRegistrar& GetPrePhysicsTransformUpdatedOrGlobal(const UWorld* World);
+	static UE_API IExecutionRegistrar& GetPhysicsTransformUpdateOrGlobal(const UWorld* World);
 	static UE_API IExecutionRegistrar& GetTransformComputationOrGlobal(const UWorld* World);
 	static UE_API IExecutionRegistrar& GetEndFrameOrGlobal(const UWorld* World);
+
+	/**
+	 * Runs any pending transform propagation and physics-body transform pushes immediately,
+	 * so a physics query issued between a gameplay move and the end of the PrePhysics tick sees the moved bodies.
+	 * Signal-gated: a no-op when nothing changed since the last run.
+	 * Runs the graphs without delivering the frame's deferred signals, so a node registered this frame keeps its signal for the next Execute.
+	 * Transactional: inside a Verse transaction (server AutoRTFM builds) the flush runs closed, so a failing
+	 * context rolls its pushes back together with the moves that caused them.
+	 * SceneGraph.FlushPhysicsTransformsOnQuery=0 makes it a no-op, restoring the pre-flush query behavior.
+	 */
+	static UE_API void FlushPhysicsTransforms(const UWorld* World);
 
 protected:
 
@@ -155,6 +171,17 @@ protected:
 	 * Its Pre sub phase hosts the graphs that must run ahead of them.
 	 */
 	FCompositeExecutionPhase* PrePhysicsTransformUpdated = nullptr;
+	/**
+	 * Stand-alone graph pushing the finalized transforms onto physics bodies.
+	 * Linked into the PrePhysicsTransformUpdated Pre sub phase after TransformComputation,
+	 * and continued on demand by physics queries.
+	 */
+	FStandAloneExecutionPhase* PhysicsTransformUpdate = nullptr;
+	/**
+	 * Link running PhysicsTransformUpdate in the PrePhysicsTransformUpdated Pre sub phase.
+	 * Released before the TransformComputation link it is ordered after, the phase, and the window it anchors to.
+	 */
+	FUpdateConnector PhysicsTransformUpdateLink;
 	FWorldExecutionPhase StartPhysics;
 	FWorldExecutionPhase DuringPhysics;
 	FWorldExecutionPhase EndPhysics;

@@ -432,6 +432,66 @@ namespace FExecutionPhaseTest
 						ExecutionManager->Unregister(Link);
 						ExecutionManager->Unregister(Host);
 					});
+
+				It("RunKeepsDeferredSignalsForTheNextExecute", [this]()
+					{
+						// A node registered and signaled in the same frame keeps its signal until the next Execute delivers it
+						// at its step 2. A Run of a stand alone graph issued from a node running at step 1 (the way a physics
+						// query flushes the transform graphs) must not deliver that signal early the way Continue would.
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("RunPhase")));
+						FUpdateConnector& Source = TrackConnector(ExecutionManager->RegisterSyncNode(FName("RunSource"), /*bSignalable*/true, FUpdateDependencies()));
+						ExecutionManager->Execute();
+
+						uint32 GatedRuns = 0;
+						uint32 GatedRunsSeenByRunner = 0;
+						FUpdateDependencies GatedDeps;
+						GatedDeps.SignaledBy.Add(Source);
+						FUpdateConnector& Gated = TrackConnector(Phase->RegisterFunction([&GatedRuns](float DT)
+							{
+								GatedRuns++;
+							}, GatedDeps));
+						// A floating root node runs at step 1 of the next Execute, before the deferred signals are
+						// delivered at step 2; it runs the stand alone graph on demand and records what it saw
+						FUpdateConnector& Runner = TrackConnector(ExecutionManager->RegisterFunction([Phase, &GatedRuns, &GatedRunsSeenByRunner](float DT)
+							{
+								Phase->Run(DT);
+								GatedRunsSeenByRunner = GatedRuns;
+							}, FUpdateDependencies()));
+						// Signaled while the gated node is still unplaced: the signal is deferred to the next Execute
+						ExecutionManager->Signal(Source);
+
+						// Execute places both nodes at its top, runs the runner at step 1 (Run: gated node still unsignaled), then
+						// delivers the deferred signal at step 2; the stand alone graph itself is not run by Execute
+						ExecutionManager->Execute();
+						ENTITY_TEST_EQUAL("Run from a step 1 node must not deliver the deferred signal early", GatedRunsSeenByRunner, 0);
+						ENTITY_TEST_EQUAL("Execute does not run a stand alone graph on its own", GatedRuns, 0);
+
+						// The deferred signal was delivered at step 2: an explicit Continue now runs the gated node once
+						Phase->Continue(0.0f);
+						ENTITY_TEST_EQUAL("Continue after the delivery runs the gated node once", GatedRuns, 1);
+					});
+
+				It("RunFromInsideItsOwnGraphIsSkipped", [this]()
+					{
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("ReentrantRunPhase")));
+
+						// The node asks its own phase to run while the phase graph is running it
+						uint32 Runs = 0;
+						bool bInnerRunResult = true;
+						FUpdateConnector& Node = TrackConnector(Phase->RegisterFunction([Phase, &Runs, &bInnerRunResult](float DT)
+						{
+							Runs++;
+							bInnerRunResult = Phase->Run(DT);
+						}, FUpdateDependencies()));
+
+						// Place the node, then run the graph from outside
+						ExecutionManager->Execute();
+						const bool bOuterRunResult = Phase->Run(0.0f);
+
+						ENTITY_TEST_TRUE("Run from outside the graph runs it", bOuterRunResult);
+						ENTITY_TEST_FALSE("Run from one of the graph's own nodes is skipped", bInnerRunResult);
+						ENTITY_TEST_EQUAL("The node ran once", Runs, 1);
+					});
 			});
 
 		Describe("CompositePhases", [this]()

@@ -541,6 +541,18 @@ public:
 	UE_API bool Continue(const FUpdateConnector& FromConnector, float DT = 0.0f);
 
 	/**
+	 * Runs a stand alone graph inline from its continuation, and nothing else: unlike Continue, the frame's deferred
+	 * signals are not delivered and no signaled graph is flushed, so a node registered this frame keeps its signal
+	 * for the next Execute. This is what a graph link does when execution reaches it, made callable on demand.
+	 * A graph that is not built yet or is suspended elsewhere is left alone; re-entering a graph that is already
+	 * running, from one of its own nodes or through a cyclic link, is a programming error and asserts like Continue.
+	 *
+	 * @param StandAloneContinuation A stand alone phase's Begin (see RegisterContinuation)
+	 * @param DT delta time of the current frame
+	 */
+	UE_API void RunStandAloneGraph(const FUpdateConnector& StandAloneContinuation, float DT = 0.0f);
+
+	/**
 	 * Determines if the execution graph can be continued from a specific connector. A stand alone
 	 * continuation can be entered at any time in the frame once its graph is built, unless the graph
 	 * is suspended elsewhere or is already running (e.g. Continue called from inside its own nodes).
@@ -623,6 +635,7 @@ private:
 #endif
 	UE_API bool RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT);
 	UE_API void RunLinkedGraph(FGraphLinkNode& LinkNode, float DT);
+	UE_API void RunStandAloneGraphInternal(FUpdateNodeBase& ContinuationNode, const TCHAR* CallerName, float DT);
 	UE_API void Signal(TNotNull<FUpdateNodeBase*> UpdateNode);
 	void PropagateSignal(TNotNull<FUpdateNodeBase*> UpdateNode, uint64 EventSerial);
 	uint64 GetSignalSerial(const FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const;

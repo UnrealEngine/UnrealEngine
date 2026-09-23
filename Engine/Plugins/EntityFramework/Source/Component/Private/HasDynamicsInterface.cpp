@@ -107,10 +107,6 @@ namespace verse
 		{
 			// Notify the mesh_component of potential dynamicness change to allow ticking to start/stop.
 			MeshComponent->UpdateIsDynamic(In);
-			// UE-393176: Force this entity's transform updates to be pushed now instead of at the end of the frame
-			// 8/25/2026: Maxime Mercier is looking into a way to manually invoke flushing dirty transforms in FExecutionManager. 
-			// Once that's done, we may want to use whatever system is implemented. For now, this works: 
-			MeshComponent->UpdateMeshTransform(0.0);
 		}
 
 		// Gather the first frame of replicated movement. Otherwise, it'll be deferred one frame when physics_replication_component::Tick next runs

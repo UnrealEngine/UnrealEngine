@@ -70,6 +70,12 @@ TestPhysicsHook<epic_internal> := module:
         Test_SetDynamicDoesntDropTransform_Instantiation
         Test_SetDynamicDoesntDropTransform_Teleportation
         Test_CollisionEventsFreeFall
+        Test_SameFrameMoveVisibleToOverlapQuery
+        Test_SameFrameMoveVisibleToSweepQuery
+        Test_StationaryListenerSeesSameFrameAddedMoverExit
+        Test_MoverSeesOwnSameFrameAddedExit
+        Test_StationaryListenerSeesPlacedMoverExit
+        Test_LateListenerSeesPlacedMoverExit
         Test_FindOverlapHits_DynamicMeshPart_Single
         Test_FindOverlapHits_DynamicMeshParts_Multiple
         Test_FindOverlapHits_DynamicMeshPart_AfterRemoval
@@ -109,6 +115,12 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_SetDynamicDoesntDropTransform_Instantiation => "Test_SetDynamicDoesntDropTransform_Instantiation"
             physics_test.Test_SetDynamicDoesntDropTransform_Teleportation => "Test_SetDynamicDoesntDropTransform_Teleportation"
             physics_test.Test_CollisionEventsFreeFall => "Test_CollisionEventsFreeFall"
+            physics_test.Test_SameFrameMoveVisibleToOverlapQuery => "Test_SameFrameMoveVisibleToOverlapQuery"
+            physics_test.Test_SameFrameMoveVisibleToSweepQuery => "Test_SameFrameMoveVisibleToSweepQuery"
+            physics_test.Test_StationaryListenerSeesSameFrameAddedMoverExit => "Test_StationaryListenerSeesSameFrameAddedMoverExit"
+            physics_test.Test_MoverSeesOwnSameFrameAddedExit => "Test_MoverSeesOwnSameFrameAddedExit"
+            physics_test.Test_StationaryListenerSeesPlacedMoverExit => "Test_StationaryListenerSeesPlacedMoverExit"
+            physics_test.Test_LateListenerSeesPlacedMoverExit => "Test_LateListenerSeesPlacedMoverExit"
         if:
             String := Mapping[In]
         then:
@@ -426,6 +438,18 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_SetDynamicDoesntDropTransform_Teleportation()
                 physics_test.Test_CollisionEventsFreeFall =>
                     set Result = Test_CollisionEventsFreeFall()
+                physics_test.Test_SameFrameMoveVisibleToOverlapQuery =>
+                    set Result = Test_SameFrameMoveVisibleToOverlapQuery()
+                physics_test.Test_SameFrameMoveVisibleToSweepQuery =>
+                    set Result = Test_SameFrameMoveVisibleToSweepQuery()
+                physics_test.Test_StationaryListenerSeesSameFrameAddedMoverExit =>
+                    set Result = Test_StationaryListenerSeesSameFrameAddedMoverExit()
+                physics_test.Test_MoverSeesOwnSameFrameAddedExit =>
+                    set Result = Test_MoverSeesOwnSameFrameAddedExit()
+                physics_test.Test_StationaryListenerSeesPlacedMoverExit =>
+                    set Result = Test_StationaryListenerSeesPlacedMoverExit()
+                physics_test.Test_LateListenerSeesPlacedMoverExit =>
+                    set Result = Test_LateListenerSeesPlacedMoverExit()
                 physics_test.Test_FindOverlapHits_DynamicMeshPart_Single =>
                     set Result = Test_FindOverlapHits_DynamicMeshPart_Single()
                 physics_test.Test_FindOverlapHits_DynamicMeshParts_Multiple =>
@@ -737,6 +761,188 @@ TestPhysicsHook<epic_internal> := module:
                 if(DistToInitialPosition < DistToTeleportedPosition):
                     return Fail("SetDynamic wiped out the transform update applied during teleportation. Physics stomped this value with the prior translation (where it was before teleportation)")
                 return Succeed(?AdditionalInfo := "DistToOrigin: {DistToOrigin}, DistToInitialPosition: {DistToInitialPosition}, DistToTeleportedPosition: {DistToTeleportedPosition}")
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # Same-frame move visibility: a SetGlobalTransform must be visible to a physics query issued
+        # in the same frame, both when it moves a body into the query and when it moves it back out.
+        # The move-out check is the one a stale body pose fails.
+        # ----------------------------------------------------------------------
+
+        @experimental
+        Test_SameFrameMoveVisibleToOverlapQuery<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The Sphere asset has a 50 unit radius: centers 60 apart overlap, 500 apart do not
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                OverlapPos:vector3 = QueryPos + vector3{Left:=60.0}
+                AwayPos:vector3 = QueryPos + vector3{Left:=500.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                MovingMesh := Init_Sphere(Sim, AwayPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                MovingMesh.Body.SetGravityEnabled(false)
+                # Let the bodies register; node placement drains only at the start of a frame
+                Sleep(0.0)
+                var MovingHits:[]overlap_hit = array{}
+                set MovingHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = MovingMesh) {Hit}
+                if (MovingHits.Length > 0) then return Fail("Setup: the moving sphere overlaps the query sphere before being moved onto it")
+                # Move in, query in the same frame
+                MovingMesh.Entity.SetGlobalTransform(transform{Translation:=OverlapPos})
+                set MovingHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = MovingMesh) {Hit}
+                if (MovingHits.Length = 0) then return Fail("A sphere moved onto the query sphere is not overlapped in the same frame")
+                # Move out, query in the same frame: a stale body pose still reports the overlap
+                MovingMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                set MovingHits = for (Hit : QueryMesh.Entity.FindOverlapHits(), Hit.TargetComponent = MovingMesh) {Hit}
+                if (MovingHits.Length > 0) then return Fail("A sphere moved away from the query sphere is still overlapped in the same frame")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_SameFrameMoveVisibleToSweepQuery<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The sweep travels 400 up from the query sphere; a sphere 300 up sits on the path, one 500 left does not
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                OnPathPos:vector3 = QueryPos + vector3{Up:=300.0}
+                AwayPos:vector3 = QueryPos + vector3{Left:=500.0}
+                SweepDelta:vector3 = vector3{Up:=400.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                MovingMesh := Init_Sphere(Sim, AwayPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                MovingMesh.Body.SetGravityEnabled(false)
+                # Let the bodies register; node placement drains only at the start of a frame
+                Sleep(0.0)
+                var MovingHits:[]sweep_hit = array{}
+                set MovingHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = MovingMesh) {Hit}
+                if (MovingHits.Length > 0) then return Fail("Setup: the moving sphere is on the sweep path before being moved onto it")
+                # Move onto the path, sweep in the same frame
+                MovingMesh.Entity.SetGlobalTransform(transform{Translation:=OnPathPos})
+                set MovingHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = MovingMesh) {Hit}
+                if (MovingHits.Length = 0) then return Fail("A sphere moved onto the sweep path is not hit in the same frame")
+                # Move off the path, sweep in the same frame: a stale body pose is still hit
+                MovingMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                set MovingHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = MovingMesh) {Hit}
+                if (MovingHits.Length > 0) then return Fail("A sphere moved off the sweep path is still hit in the same frame")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # mesh_component EntityExitedEvent after a same-frame add + move
+        # Two specs that differ only in which sphere listens: the stationary one (the MeshComponentTestSuite
+        # TestMeshComponent_EntityExitedEvent shape) or the moved one (its TestSpawnedMeshComponent twin).
+        # ----------------------------------------------------------------------
+
+        @experimental
+        var EntityExitedCount<private>:int = 0
+
+        @experimental
+        Test_OnEntityExited<private>(ExitedEntity:entity):void =
+            set EntityExitedCount += 1
+
+        # Polls the exit counter for up to MaxSeconds, like the test framework's event handler mock Await; false on timeout
+        @experimental
+        AwaitEntityExited<private>(MaxSeconds:float)<suspends>:logic =
+            var Elapsed:float = 0.0
+            loop:
+                if (EntityExitedCount > 0):
+                    return true
+                if (Elapsed >= MaxSeconds):
+                    return false
+                Sleep(0.1)
+                set Elapsed += 0.1
+
+        @experimental
+        Test_StationaryListenerSeesSameFrameAddedMoverExit<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # A placed listener sphere; its body has been in the scene for a frame when the mover arrives
+                ListenerPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                AwayPos:vector3 = ListenerPos + vector3{Left:=500.0}
+                ListenerMesh := Init_Sphere(Sim, ListenerPos)
+                ListenerMesh.Body.SetGravityEnabled(false)
+                set EntityExitedCount = 0
+                set TestEventListeners += array{ ListenerMesh.EntityExitedEvent.Subscribe(Test_OnEntityExited) }
+                Sleep(0.0)
+                # Same frame: add a sphere on top of the listener, then move it away, no sleep in between
+                MoverMesh := Init_Sphere(Sim, ListenerPos)
+                MoverMesh.Body.SetGravityEnabled(false)
+                if (EntityExitedCount > 0) then return Fail("Setup: an exit fired before the mover was moved")
+                MoverMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                SawExit:logic = AwaitEntityExited(2.0)
+                if (not SawExit?) then return Fail("The stationary listener never saw the same-frame-added mover exit (count {EntityExitedCount})")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_MoverSeesOwnSameFrameAddedExit<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Same layout, but the moved sphere is the one listening
+                AnchorPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                AwayPos:vector3 = AnchorPos + vector3{Left:=500.0}
+                AnchorMesh := Init_Sphere(Sim, AnchorPos)
+                AnchorMesh.Body.SetGravityEnabled(false)
+                set EntityExitedCount = 0
+                Sleep(0.0)
+                MoverMesh := Init_Sphere(Sim, AnchorPos)
+                MoverMesh.Body.SetGravityEnabled(false)
+                set TestEventListeners += array{ MoverMesh.EntityExitedEvent.Subscribe(Test_OnEntityExited) }
+                if (EntityExitedCount > 0) then return Fail("Setup: an exit fired before the mover was moved")
+                MoverMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                SawExit:logic = AwaitEntityExited(2.0)
+                if (not SawExit?) then return Fail("The moved listener never saw its own exit (count {EntityExitedCount})")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # Isolation variant A: the mover is placed for a frame before it moves (rules placement latency in or out)
+        @experimental
+        Test_StationaryListenerSeesPlacedMoverExit<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                ListenerPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                AwayPos:vector3 = ListenerPos + vector3{Left:=500.0}
+                ListenerMesh := Init_Sphere(Sim, ListenerPos)
+                ListenerMesh.Body.SetGravityEnabled(false)
+                set EntityExitedCount = 0
+                set TestEventListeners += array{ ListenerMesh.EntityExitedEvent.Subscribe(Test_OnEntityExited) }
+                Sleep(0.0)
+                MoverMesh := Init_Sphere(Sim, ListenerPos)
+                MoverMesh.Body.SetGravityEnabled(false)
+                # Let the mover's body and push node place before moving it
+                Sleep(0.0)
+                if (EntityExitedCount > 0) then return Fail("Setup: an exit fired before the mover was moved")
+                MoverMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                SawExit:logic = AwaitEntityExited(2.0)
+                if (not SawExit?) then return Fail("The stationary listener never saw the placed mover exit (count {EntityExitedCount})")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # Isolation variant B: both bodies placed first, the listener subscribes afterwards (rules the subscribe-time seed in or out)
+        @experimental
+        Test_LateListenerSeesPlacedMoverExit<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                ListenerPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                AwayPos:vector3 = ListenerPos + vector3{Left:=500.0}
+                ListenerMesh := Init_Sphere(Sim, ListenerPos)
+                ListenerMesh.Body.SetGravityEnabled(false)
+                MoverMesh := Init_Sphere(Sim, ListenerPos)
+                MoverMesh.Body.SetGravityEnabled(false)
+                Sleep(0.0)
+                set EntityExitedCount = 0
+                set TestEventListeners += array{ ListenerMesh.EntityExitedEvent.Subscribe(Test_OnEntityExited) }
+                Sleep(0.0)
+                if (EntityExitedCount > 0) then return Fail("Setup: an exit fired before the mover was moved")
+                MoverMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                SawExit:logic = AwaitEntityExited(2.0)
+                if (not SawExit?) then return Fail("The late listener never saw the placed mover exit (count {EntityExitedCount})")
+                return Succeed()
             return Fail("Failed to find simulation entity")
 
         # ----------------------------------------------------------------------

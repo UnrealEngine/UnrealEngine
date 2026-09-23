@@ -133,11 +133,6 @@ UBodySetup* FMeshEntityComponentImpl_Mass::GetBodySetup() const
 	return nullptr;
 }
 
-void FMeshEntityComponentImpl_Mass::UpdateMeshTransform(float DeltaTime)
-{
-	// Nothing to push from here: the SceneGraph transform flush writes the Mass transform fragment, and the render backend's processors update their proxies from that fragment.
-}
-
 void FMeshEntityComponentImpl_Mass::SetParameterFromProperty(const FProperty* InProperty)
 {
 	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))

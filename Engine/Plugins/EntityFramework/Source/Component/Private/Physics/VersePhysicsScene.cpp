@@ -10,6 +10,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "ExecutionEngine.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -441,6 +442,9 @@ namespace verse
 			return;
 		}
 
+		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+
 		// Get the physics objects from the rigid body
 		TArray<Chaos::FPhysicsObjectHandle> PhysicsObjects = InRigidBody->GetAllPhysicsObjects();
 		FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(PhysicsObjects);
@@ -577,6 +581,9 @@ namespace verse
 			return;
 		}
 
+		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+
 		// TODO: we need to get the trace channel and responses per shape when supported
 		const ECollisionChannel TraceChannel = InRigidBody->GetCollisionChannel();
 		FCollisionQueryParams QueryParams;
@@ -697,6 +704,9 @@ namespace verse
 			return;
 		}
 
+		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();
 		FCollisionResponseParams QueryResponses = FCollisionResponseParams(ECR_Overlap);
@@ -744,6 +754,9 @@ namespace verse
 			return;
 		}
 
+		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();
 		FCollisionResponseParams QueryResponses = FCollisionResponseParams(ECR_Overlap);
@@ -790,6 +803,9 @@ namespace verse
 		{
 			return;
 		}
+
+		// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
 
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();

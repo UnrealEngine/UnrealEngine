@@ -447,11 +447,6 @@ void FMeshEntityComponentImpl::RecreateRenderState()
 	}
 }
 
-void FMeshEntityComponentImpl::UpdateMeshTransform(float DeltaTime)
-{
-	// Transform consumption is handled by UpdateRenderProxyTransform, connected directly to the transform-changed connector.
-}
-
 void FMeshEntityComponentImpl::UpdateRenderProxyTransform(float DeltaTime)
 {
 	// The transform-changed connector is live even while the impl is not added to the world (e.g. asset-less); mirrors the gate in SignalRenderProxyUpdate.
