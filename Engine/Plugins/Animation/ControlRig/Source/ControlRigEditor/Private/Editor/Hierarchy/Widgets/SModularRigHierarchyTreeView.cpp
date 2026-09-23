@@ -233,13 +233,14 @@ bool SModularRigHierarchyTreeView::AddElement(const FModularRigHierarchyTreeElem
 		bool bFilteredOutModuleClass = !bModuleClassColumnVisible;
 		bool bFilteredOutConnector = false;
 
-		const FString FilterTextString = FilterText.Get().ToString();
-		if(!FilterTextString.IsEmpty())
+		const FText FilterTextValue = FilterText.Get();
+		TextFilter.SetFilterText(FilterTextValue);
+		if(!FilterTextValue.IsEmpty())
 		{
 			FString KeyStringToSearch = ModulePath;
 			FRigHierarchyModulePath(KeyStringToSearch).Split(nullptr, &KeyStringToSearch);
 			
-			if(!KeyStringToSearch.Contains(FilterTextString, ESearchCase::IgnoreCase))
+			if(!TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(KeyStringToSearch)))
 			{
 				bFilteredOutConnector |= true;
 			}
@@ -248,7 +249,7 @@ bool SModularRigHierarchyTreeView::AddElement(const FModularRigHierarchyTreeElem
 			{
 				const FControlRigAssetSoftReference SoftModuleSource = ViewModel->GetModuleAssetReference(*ModulePath);
 				if (!SoftModuleSource.IsValid() &&
-					!SoftModuleSource.GetPathName().Contains(FilterTextString, ESearchCase::IgnoreCase))
+					!TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(SoftModuleSource.GetPathName())))
 				{
 					bFilteredOutModuleClass |= true;
 				}
@@ -276,9 +277,9 @@ bool SModularRigHierarchyTreeView::AddElement(const FModularRigHierarchyTreeElem
 						const FRigHierarchyModulePath Key(ModulePath, Connector.Name);
 						bool bShouldFilterByConnectorType = true;
 
-						if(!FilterTextString.IsEmpty())
+						if(!FilterTextValue.IsEmpty())
 						{
-							const bool bMatchesFilter = Connector.Name.Contains(FilterTextString, ESearchCase::IgnoreCase);
+							const bool bMatchesFilter = TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(Connector.Name));
 							if(bFilteredOutConnector)
 							{
 								if(!bMatchesFilter)
