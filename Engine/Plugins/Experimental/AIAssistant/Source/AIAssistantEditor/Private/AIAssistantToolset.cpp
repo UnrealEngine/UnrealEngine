@@ -6,8 +6,11 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/IConsoleManager.h"
 #include "IPythonScriptPlugin.h"
 #include "LevelEditor.h"
+#include "Math/Axis.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Modules/ModuleManager.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/ObjectPtr.h"
@@ -34,6 +37,28 @@ FAIAssistantContext UAIAssistantToolset::GetProjectContext()
 		TEXT("If you aren't sure what the user is referring to, try to see what they have selected."),
 		TEXT("Class refPath is the full soft class path e.g. /Script/Engine.Actor."),
 	});
+
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+	{
+		const IConsoleVariable* CVarEnableLUFSpatialConversion =
+			IConsoleManager::Get().FindConsoleVariable(TEXT("ToolsetRegistry.EnableLUFSpatialConversion"));
+		if (CVarEnableLUFSpatialConversion && CVarEnableLUFSpatialConversion->GetBool())
+		{
+			EngineTips.Add(TEXT(
+				"The editor is in LUF (Left-Up-Forward, the Verse/UEFN coordinate convention) mode. "
+				"Describe and expect positions and rotations in LUF terms, matching what the user "
+				"sees -- tool calls already handle the conversion to and from the engine's native "
+				"coordinates."));
+		}
+		else
+		{
+			EngineTips.Add(TEXT(
+				"The editor is displaying positions and rotations to the user in LUF (Left-Up-Forward, "
+				"the Verse/UEFN coordinate convention), but tool calls do not convert: they still take "
+				"and return the engine's native XYZ (Forward-Right-Up) coordinates directly, so "
+				"translate to/from LUF yourself when describing them to the user."));
+		}
+	}
 
 	CombinedContext.UnrealContext = FString::Join(EngineTips, TEXT("\n"));
 

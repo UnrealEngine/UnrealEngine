@@ -28,11 +28,13 @@
 #include "ToolsetRegistry/GuidConverter.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
+#include "ToolsetRegistry/RotatorConverter.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/VectorConverter.h"
 
 namespace UE::ToolsetRegistry::Internal
 {
@@ -138,6 +140,12 @@ namespace UE::ToolsetRegistry
 
 		TSharedPtr<FToolsetTransformConverter> TransformConverter = MakeShared<FToolsetTransformConverter>();
 		RegisterConverter(TransformConverter);
+
+		TSharedPtr<FToolsetVectorConverter> VectorConverter = MakeShared<FToolsetVectorConverter>();
+		RegisterConverter(VectorConverter);
+
+		TSharedPtr<FToolsetRotatorConverter> RotatorConverter = MakeShared<FToolsetRotatorConverter>();
+		RegisterConverter(RotatorConverter);
 
 		TSharedPtr<FToolsetGuidConverter> GuidConverter = MakeShared<FToolsetGuidConverter>();
 		RegisterConverter(GuidConverter);

@@ -11,6 +11,9 @@
 
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
+#include "HAL/IConsoleManager.h"
+#include "Math/Axis.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/Base64.h"
 #include "Misc/ScopeExit.h"
 #include "HttpServerModule.h"
@@ -972,6 +975,35 @@ bool FModelContextProtocolServer::ProcessInitializeJsonRpcCall(const FHttpServer
 	ToolsCapability.ListChanged = true;
 	InitializeResult.Capabilities.Tools = ToolsCapability;
 	InitializeResult.Capabilities.Resources = FModelContextProtocolResourcesCapability();
+
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+	{
+		const IConsoleVariable* CVarEnableLUFSpatialConversion =
+			IConsoleManager::Get().FindConsoleVariable(TEXT("ToolsetRegistry.EnableLUFSpatialConversion"));
+		const bool bLUFSpatialConversionEnabled =
+			CVarEnableLUFSpatialConversion && CVarEnableLUFSpatialConversion->GetBool();
+
+		// Append rather than overwrite: a future instructions source set above this point
+		// (e.g. a project-level MCP prompt) must not be clobbered by this addendum.
+		const FString LUFInstructions = bLUFSpatialConversionEnabled
+			? TEXT("This editor is in LUF (Left-Up-Forward, the Verse/UEFN coordinate convention) mode. "
+				"Describe and expect positions and rotations in LUF terms, matching what the user "
+				"sees -- tool calls already handle the conversion to and from the engine's native "
+				"coordinates.")
+			: TEXT("This editor is displaying positions and rotations to the user in LUF (Left-Up-Forward, "
+				"the Verse/UEFN coordinate convention), but tool calls do not convert: they still take "
+				"and return the engine's native XYZ (Forward-Right-Up) coordinates directly, so "
+				"translate to/from LUF yourself when describing them to the user.");
+		if (InitializeResult.Instructions.IsSet())
+		{
+			InitializeResult.Instructions.GetValue() += TEXT("\n\n") + LUFInstructions;
+		}
+		else
+		{
+			InitializeResult.Instructions = LUFInstructions;
+		}
+	}
+
 	UE::ModelContextProtocol::Private::CompleteWithResult(OnComplete, RequestId, InitializeResult, &Session->ID);
 	return true;
 }
