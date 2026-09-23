@@ -7070,26 +7070,41 @@ void UMaterialInstance::EndAllowCachingStaticParameterValues()
 }
 #endif // WITH_EDITOR
 
+// ExistingIndexByName is scratch owned by the caller so the whole chain walk shares one allocation.
 template<typename ParameterType>
-static void MergeParameterOverrides(TArray<ParameterType>& ParameterValues, const TArray<ParameterType>& SourceParameterValues)
+static void MergeParameterOverrides(TArray<ParameterType>& ParameterValues, const TArray<ParameterType>& SourceParameterValues, TMap<FName, int32>& ExistingIndexByName)
 {
+	if (SourceParameterValues.IsEmpty())
+	{
+		return;
+	}
+
+	// Index the destination by name so the merge is O(N + M). Instances overriding thousands of
+	// parameters otherwise make a single copy cost multiple frames.
+	ExistingIndexByName.Reset();
+	ExistingIndexByName.Reserve(ParameterValues.Num() + SourceParameterValues.Num());
+	for (int32 Index = 0; Index < ParameterValues.Num(); ++Index)
+	{
+		const FName ExistingName = ParameterValues[Index].ParameterInfo.Name;
+		if (!ExistingIndexByName.Contains(ExistingName))
+		{
+			ExistingIndexByName.Add(ExistingName, Index);
+		}
+	}
+
 	for (const ParameterType& SourceParameter : SourceParameterValues)
 	{
-		// If the parameter already exists, override it
-		bool bExisting = false;
-		for (ParameterType& ExistingParameter : ParameterValues)
-		{
-			if (ExistingParameter.ParameterInfo.Name == SourceParameter.ParameterInfo.Name)
-			{
-				ExistingParameter.ParameterValue = SourceParameter.ParameterValue;
-				bExisting = true;
-				break;
-			}
-		}
+		const FName SourceName = SourceParameter.ParameterInfo.Name;
 
-		// Instance has introduced a new parameter via static param set
-		if (!bExisting)
+		// If the parameter already exists, override it
+		if (const int32* ExistingIndex = ExistingIndexByName.Find(SourceName))
 		{
+			ParameterValues[*ExistingIndex].ParameterValue = SourceParameter.ParameterValue;
+		}
+		else
+		{
+			// Instance has introduced a new parameter via static param set
+			ExistingIndexByName.Add(SourceName, ParameterValues.Num());
 			ParameterValues.Add(SourceParameter);
 		}
 	}
@@ -7127,6 +7142,7 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 
 		// Walk chain from material base overriding discovered values. Worst case
 		// here is a long instance chain with every value overridden on every level
+		TMap<FName, int32> ExistingIndexByName;
 		for (int Index = Hierarchy.Num() - 1; Index >= 0; --Index)
 		{
 			UMaterialInterface* Interface = Hierarchy[Index];
@@ -7134,14 +7150,14 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 			// For instances override existing data
 			if (UMaterialInstance* AsInstance = Cast<UMaterialInstance>(Interface))
 			{
-				MergeParameterOverrides(ScalarParameterValues, AsInstance->ScalarParameterValues);
-				MergeParameterOverrides(VectorParameterValues, AsInstance->VectorParameterValues);
-				MergeParameterOverrides(DoubleVectorParameterValues, AsInstance->DoubleVectorParameterValues);
-				MergeParameterOverrides(TextureParameterValues, AsInstance->TextureParameterValues);
-				MergeParameterOverrides(RuntimeVirtualTextureParameterValues, AsInstance->RuntimeVirtualTextureParameterValues);
-				MergeParameterOverrides(SparseVolumeTextureParameterValues, AsInstance->SparseVolumeTextureParameterValues);
-				MergeParameterOverrides(ToonProfileParameterValues, AsInstance->ToonProfileParameterValues);
-				MergeParameterOverrides(ParameterCollectionParameterValues, AsInstance->ParameterCollectionParameterValues);
+				MergeParameterOverrides(ScalarParameterValues, AsInstance->ScalarParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(VectorParameterValues, AsInstance->VectorParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(DoubleVectorParameterValues, AsInstance->DoubleVectorParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(TextureParameterValues, AsInstance->TextureParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(RuntimeVirtualTextureParameterValues, AsInstance->RuntimeVirtualTextureParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(SparseVolumeTextureParameterValues, AsInstance->SparseVolumeTextureParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(ToonProfileParameterValues, AsInstance->ToonProfileParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(ParameterCollectionParameterValues, AsInstance->ParameterCollectionParameterValues, ExistingIndexByName);
 				// No fonts?
 			}
 			else if (UMaterial* AsMaterial = Cast<UMaterial>(Interface))
