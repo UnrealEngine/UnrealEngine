@@ -215,7 +215,7 @@ FString FOnlineAccountIdRegistryNull::ToString(const FAccountId& AccountId) cons
 
 FString FOnlineAccountIdRegistryNull::ToLogString(const FAccountId& AccountId) const
 {
-	return ToString(AccountId);
+	return TryRedactAccountId(AccountId);
 }
 
 TArray<uint8> FOnlineAccountIdRegistryNull::ToReplicationData(const FAccountId& AccountId) const

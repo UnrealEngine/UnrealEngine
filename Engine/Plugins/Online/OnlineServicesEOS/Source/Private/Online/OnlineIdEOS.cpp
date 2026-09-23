@@ -30,7 +30,20 @@ FString FOnlineAccountIdRegistryEOS::ToLogString(const FAccountId& AccountId) co
 	if (ValidateOnlineId(AccountId))
 	{
 		const FOnlineAccountIdDataEOS& IdData = GetAccountIdData(AccountId);
-		Result = FString::Printf(TEXT("EAS=[%s] EOS=[%s]"), *LexToString(IdData.EpicAccountId), *LexToString(IdData.ProductUserId));
+		FString EpicAccountIdString = LexToString(IdData.EpicAccountId);
+		FString ProductUserIdString = LexToString(IdData.ProductUserId);
+		if (ShouldRedactAccountId(AccountId))
+		{
+			if (EOS_EpicAccountId_IsValid(IdData.EpicAccountId))
+			{
+				EpicAccountIdString = RedactAccountIdString(EpicAccountIdString);
+			}
+			if (EOS_ProductUserId_IsValid(IdData.ProductUserId))
+			{
+				ProductUserIdString = RedactAccountIdString(ProductUserIdString);
+			}
+		}
+		Result = FString::Printf(TEXT("EAS=[%s] EOS=[%s]"), *EpicAccountIdString, *ProductUserIdString);
 	}
 	else
 	{

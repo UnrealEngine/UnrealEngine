@@ -381,7 +381,7 @@ FString FOnlineAccountIdRegistryXbl::ToString(const FAccountId& AccountId) const
 
 FString FOnlineAccountIdRegistryXbl::ToLogString(const FAccountId& AccountId) const
 {
-	return ToString(AccountId);
+	return TryRedactAccountId(AccountId);
 }
 
 TArray<uint8> FOnlineAccountIdRegistryXbl::ToReplicationData(const FAccountId& AccountId) const

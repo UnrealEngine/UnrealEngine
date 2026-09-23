@@ -203,6 +203,7 @@ public:
 namespace UE::Online {
 
 class FOnlineForeignAccountIdRegistry;
+class FLocalAccountIdRegistry;
 
 /** Tags used as template argument to TOnlineId to make it a compile error to assign between id's of different types */
 namespace OnlineIdHandleTags
@@ -352,7 +353,16 @@ COREONLINE_API FString ToLogString(const FSessionInviteId& Id);
 COREONLINE_API FString ToLogString(const FVerifiedAuthTicketId& Id);
 COREONLINE_API FString ToLogString(const FVerifiedAuthSessionId& Id);
 COREONLINE_API FString ToLogString(const FLoginContinuationId& Id);
-
+	
+/** True when this id must be truncated in logs: shipping game/client build, valid handle, not a local user */
+COREONLINE_API bool ShouldRedactAccountId(const FAccountId& Id);
+	
+/** Truncation formula, mirroring OSS_UNIQUEID_REDACT */
+COREONLINE_API FString RedactAccountIdString(FStringView IdStr);
+	
+/** Redact the account id given the current target */
+COREONLINE_API FString TryRedactAccountId(const FAccountId& Id);
+	
 template<typename IdType>
 inline uint32 GetTypeHash(const TOnlineId<IdType>& OnlineId)
 {
@@ -415,6 +425,10 @@ public:
 	COREONLINE_API TArray<uint8> ToReplicationData(const FAccountId& AccountId) const;
 	COREONLINE_API FAccountId ToAccountId(EOnlineServices Services, const TArray<uint8>& RepData) const;
 	COREONLINE_API FAccountId ToAccountId(EOnlineServices Services, const FString& StringData) const;
+
+	COREONLINE_API void RegisterLocalAccountId(const FAccountId& AccountId);
+	COREONLINE_API void UnregisterLocalAccountId(const FAccountId& AccountId);
+	COREONLINE_API bool IsLocalAccountId(const FAccountId& AccountId) const;
 
 	COREONLINE_API IOnlineAccountIdRegistry* GetAccountIdRegistry(EOnlineServices OnlineServices) const;
 
@@ -485,6 +499,7 @@ private:
 
 	TMap<EOnlineServices, FAccountIdRegistryAndPriority> AccountIdRegistries;
 	TUniquePtr<FOnlineForeignAccountIdRegistry> ForeignAccountIdRegistry;
+	TUniquePtr<FLocalAccountIdRegistry> LocalAccountIdRegistry;
 
 	TMap<EOnlineServices, FSessionIdRegistryAndPriority> SessionIdRegistries;
 

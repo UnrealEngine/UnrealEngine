@@ -61,6 +61,7 @@ void FAccountInfoRegistry::DoRegister(const TSharedRef<FAccountInfo>& AccountInf
 	if (ensure(AccountInfo->AccountId.IsValid()))
 	{
 		AuthDataByOnlineAccountIdHandle.Add(AccountInfo->AccountId, AccountInfo);
+		FOnlineIdRegistryRegistry::Get().RegisterLocalAccountId(AccountInfo->AccountId);
 	}
 }
 void FAccountInfoRegistry::DoUnregister(const TSharedRef<FAccountInfo>& AccountInfo)
@@ -73,6 +74,7 @@ void FAccountInfoRegistry::DoUnregister(const TSharedRef<FAccountInfo>& AccountI
 	if (ensure(AccountInfo->AccountId.IsValid()))
 	{
 		AuthDataByOnlineAccountIdHandle.Remove(AccountInfo->AccountId);
+		FOnlineIdRegistryRegistry::Get().UnregisterLocalAccountId(AccountInfo->AccountId);
 	}
 }
 

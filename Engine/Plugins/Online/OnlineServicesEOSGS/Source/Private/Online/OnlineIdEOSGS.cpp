@@ -54,7 +54,7 @@ FString FOnlineAccountIdRegistryEOSGS::ToString(const FAccountId& AccountId) con
 
 FString FOnlineAccountIdRegistryEOSGS::ToLogString(const FAccountId& AccountId) const
 {
-	return ToString(AccountId);
+	return TryRedactAccountId(AccountId);
 }
 
 TArray<uint8> FOnlineAccountIdRegistryEOSGS::ToReplicationData(const FAccountId& AccountId) const

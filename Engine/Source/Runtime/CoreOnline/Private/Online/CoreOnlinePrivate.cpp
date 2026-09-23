@@ -2,6 +2,8 @@
 
 #include "Online/CoreOnlinePrivate.h"
 
+#include "Misc/ScopeRWLock.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CoreOnlinePrivate)
 
 namespace UE::Online {
@@ -40,10 +42,15 @@ FString FOnlineForeignAccountIdRegistry::ToLogString(const FAccountId& AccountId
 			if (ensure(RepDataArray.IsValidIndex(HandleIndex)))
 			{
 				const TArray<uint8>& RepData = RepDataArray[HandleIndex];
-				Result = FString::Printf(TEXT("ForeignId=[Type=%d Handle=%d RepData=[%s]"),
+				FString RepDataString = FString::FromHexBlob(RepData.GetData(), RepData.Num());
+				if (ShouldRedactAccountId(AccountId))
+				{
+					RepDataString = RedactAccountIdString(RepDataString);
+				}
+				Result = FString::Printf(TEXT("ForeignId=[Type=%d] Handle=[%d] RepData=[%s]"),
 					EnumToUnderlyingType(HandleType),
 					HandleIndex,
-					*FString::FromHexBlob(RepData.GetData(), RepData.Num()));
+					*RepDataString);
 			}
 		}
 	}
@@ -87,6 +94,30 @@ FAccountId FOnlineForeignAccountIdRegistry::FromReplicationData(EOnlineServices 
 		}
 	}
 	return AccountId;
+}
+
+void FLocalAccountIdRegistry::RegisterLocalAccountId(const FAccountId& AccountId)
+{
+	TWriteScopeLock WriteLock(LocalAccountIdsLock);
+	++LocalAccountIdRefCounts.FindOrAdd(AccountId, 0);
+}
+
+void FLocalAccountIdRegistry::UnregisterLocalAccountId(const FAccountId& AccountId)
+{
+	TWriteScopeLock WriteLock(LocalAccountIdsLock);
+	if (int32* RefCount = LocalAccountIdRefCounts.Find(AccountId))
+	{
+		if (--(*RefCount) == 0)
+		{
+			LocalAccountIdRefCounts.Remove(AccountId);
+		}
+	}
+}
+
+bool FLocalAccountIdRegistry::IsLocalAccountId(const FAccountId& AccountId) const
+{
+	TReadScopeLock ReadLock(LocalAccountIdsLock);
+	return LocalAccountIdRefCounts.Contains(AccountId);
 }
 
 }

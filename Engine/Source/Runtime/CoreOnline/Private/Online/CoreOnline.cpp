@@ -258,6 +258,7 @@ FOnlineIdRegistryRegistry& FOnlineIdRegistryRegistry::Get()
 
 FOnlineIdRegistryRegistry::FOnlineIdRegistryRegistry()
 	: ForeignAccountIdRegistry(MakeUnique<FOnlineForeignAccountIdRegistry>())
+	, LocalAccountIdRegistry(MakeUnique<FLocalAccountIdRegistry>())
 {
 }
 
@@ -353,6 +354,21 @@ FAccountId FOnlineIdRegistryRegistry::ToAccountId(EOnlineServices Services, cons
 	}
 
 	return AccountId;
+}
+	
+void FOnlineIdRegistryRegistry::RegisterLocalAccountId(const FAccountId& AccountId)
+{
+	LocalAccountIdRegistry->RegisterLocalAccountId(AccountId);
+}
+
+void FOnlineIdRegistryRegistry::UnregisterLocalAccountId(const FAccountId& AccountId)
+{
+	LocalAccountIdRegistry->UnregisterLocalAccountId(AccountId);
+}
+
+bool FOnlineIdRegistryRegistry::IsLocalAccountId(const FAccountId& AccountId) const
+{
+	return LocalAccountIdRegistry->IsLocalAccountId(AccountId);
 }
 
 IOnlineAccountIdRegistry* FOnlineIdRegistryRegistry::GetAccountIdRegistry(EOnlineServices OnlineServices) const
@@ -489,6 +505,29 @@ IOnlineSessionInviteIdRegistry* FOnlineIdRegistryRegistry::GetSessionInviteIdReg
 		Registry = Found->Registry;
 	}
 	return Registry;
+}
+	
+bool ShouldRedactAccountId(const FAccountId& Id)
+{
+#if UE_GAME && UE_BUILD_SHIPPING
+	return Id.IsValid() && !FOnlineIdRegistryRegistry::Get().IsLocalAccountId(Id);
+#else
+	return false;
+#endif
+}
+	
+FString RedactAccountIdString(FStringView IdStr)
+{
+	if (IdStr.Len() > 10)
+	{
+		return FString::Printf(TEXT("%.*s...%.*s"), 5, IdStr.GetData(), 5, IdStr.GetData() + IdStr.Len()-5);
+	}
+	return FString(TEXT("<Redacted>"));
+}
+	
+FString TryRedactAccountId(const FAccountId& Id)
+{
+	return ShouldRedactAccountId(Id) ? RedactAccountIdString(ToString(Id)) : ToString(Id);
 }
 
 template<typename IdType>

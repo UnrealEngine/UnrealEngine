@@ -4,6 +4,7 @@
 
 #include "Online/CoreOnline.h"
 #include "UObject/ObjectMacros.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #include "CoreOnlinePrivate.generated.h"
 
@@ -42,6 +43,21 @@ private:
 		TArray<TArray<uint8>> RepDataArray;
 	};
 	TMap<EOnlineServices, FRepData> OnlineServicesToRepData;
+};
+
+/**
+ * Tracks FAccountIds belonging to local users, published by the Auth layer on login/logout.
+ */
+class FLocalAccountIdRegistry
+{
+public:
+	void RegisterLocalAccountId(const FAccountId& AccountId);
+	void UnregisterLocalAccountId(const FAccountId& AccountId);
+	bool IsLocalAccountId(const FAccountId& AccountId) const;
+
+private:
+	mutable FTransactionallySafeRWLock LocalAccountIdsLock;
+	TMap<FAccountId, int32>            LocalAccountIdRefCounts;
 };
 
 } // namespace UE::Online
