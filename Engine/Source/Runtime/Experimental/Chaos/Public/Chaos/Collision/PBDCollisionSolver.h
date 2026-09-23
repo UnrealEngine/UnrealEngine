@@ -34,6 +34,14 @@ namespace Chaos
 		class FPBDCollisionSolverManifoldPoint
 		{
 		public:
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			FPBDCollisionSolverManifoldPoint() = default;
+			FPBDCollisionSolverManifoldPoint(const FPBDCollisionSolverManifoldPoint&) = default;
+			FPBDCollisionSolverManifoldPoint(FPBDCollisionSolverManifoldPoint&&) = default;
+			FPBDCollisionSolverManifoldPoint& operator=(const FPBDCollisionSolverManifoldPoint&) = default;
+			FPBDCollisionSolverManifoldPoint& operator=(FPBDCollisionSolverManifoldPoint&&) = default;
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
+
 			// @todo(chaos): the contact point is only needed for SolveVelocityAverage - try to remove it
 			FSolverVec3 RelativeContactPoints[2];		// R (World-space) Contact point relative to each particle's center of mass
 
@@ -46,6 +54,10 @@ namespace Chaos
 			FSolverReal ContactDeltaTangentV;			// Initial separation along V
 
 			FSolverReal ContactTargetVelocityNormal;	// Normal velocity target
+
+			// Tangential velocity targets. Allows aiming for non-zero targets (p.Chaos.PBDCollisionSolver.FrictionExcludesExternalTorque).
+			UE_INTERNAL FSolverReal ContactTargetVelocityTangentU;
+			UE_INTERNAL FSolverReal ContactTargetVelocityTangentV;
 
 			FSolverVec3 ContactRxNormal0;				// R0xN
 			FSolverVec3 ContactRxNormal1;				// R1xN
@@ -218,6 +230,28 @@ namespace Chaos
 				const bool bDisableVelocitySolve = false,
 				const bool bDisableFriction = false, 
 				const bool bSplitImpulse = false);
+
+			/**
+			 * Set up a manifold point with included contact velocity tangent targets (except mass properties. @see UpdateMass()) (internal only)
+			*/
+			UE_INTERNAL void InitManifoldPoint(
+				const int32 PointIndex,
+				const FSolverReal Dt,
+				const FSolverVec3& InRelativeContactPosition0,
+				const FSolverVec3& InRelativeContactPosition1,
+				const FSolverVec3& InWorldContactNormal,
+				const FSolverVec3& InWorldContactTangentU,
+				const FSolverVec3& InWorldContactTangentV,
+				const FSolverReal InWorldContactDeltaNormal,
+				const FSolverReal InWorldContactDeltaTangentU,
+				const FSolverReal InWorldContactDeltaTangentV,
+				const FSolverReal InWorldContactVelocityTargetNormal,
+				const bool bDisablePositionSolve,
+				const bool bDisableVelocitySolve,
+				const bool bDisableFriction,
+				const bool bSplitImpulse,
+				const FSolverReal InWorldContactVelocityTargetTangentU,
+				const FSolverReal InWorldContactVelocityTargetTangentV);
 		
 			/**
 			 * Call once all manifold points have been initialized. Calculate mass properties etc.
@@ -951,8 +985,10 @@ namespace Chaos
 			const FConstraintSolverBody& Body1 = SolverBody1();
 
 			FSolverReal ContactVelN = -ManifoldPoint.ContactTargetVelocityNormal;
-			FSolverReal ContactVelU = FSolverReal(0);
-			FSolverReal ContactVelV = FSolverReal(0);
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			FSolverReal ContactVelU = -ManifoldPoint.ContactTargetVelocityTangentU;
+			FSolverReal ContactVelV = -ManifoldPoint.ContactTargetVelocityTangentV;
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 			// @todo(chaos): check for static or stationary kinematics?
 			ContactVelN += FSolverVec3::DotProduct(Body0.V() - Body1.V(), ManifoldPoint.ContactNormal);
@@ -1029,6 +1065,13 @@ namespace Chaos
 			ManifoldPoint.ContactDeltaTangentV = InWorldContactDeltaTangentV;
 			ManifoldPoint.ContactTargetVelocityNormal = InWorldContactVelocityTargetNormal;
 
+			// Reset the torque-exclusion targets to their disabled default. This pooled
+			// manifold-point slot may have previously been populated via the InitManifoldPoint overload below.
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			ManifoldPoint.ContactTargetVelocityTangentU = FSolverReal(0);
+			ManifoldPoint.ContactTargetVelocityTangentV = FSolverReal(0);
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
+
 			ManifoldPoint.ContactRxNormal0 = FSolverVec3::CrossProduct(InRelativeContactPosition0, InWorldContactNormal);
 			ManifoldPoint.ContactRxTangentU0 = FSolverVec3::CrossProduct(InRelativeContactPosition0, InWorldContactTangentU);
 			ManifoldPoint.ContactRxTangentV0 = FSolverVec3::CrossProduct(InRelativeContactPosition0, InWorldContactTangentV);
@@ -1050,6 +1093,40 @@ namespace Chaos
 			ManifoldPoint.Flags.bDisableVelocitySolve = bDisableVelocitySolve;
 			ManifoldPoint.Flags.bDisableFriction = bDisableFriction;
 			ManifoldPoint.Flags.bSplitImpulse = bSplitImpulse;
+		}
+
+		FORCEINLINE_DEBUGGABLE void FPBDCollisionSolver::InitManifoldPoint(
+			const int32 PointIndex,
+			const FSolverReal Dt,
+			const FSolverVec3& InRelativeContactPosition0,
+			const FSolverVec3& InRelativeContactPosition1,
+			const FSolverVec3& InWorldContactNormal,
+			const FSolverVec3& InWorldContactTangentU,
+			const FSolverVec3& InWorldContactTangentV,
+			const FSolverReal InWorldContactDeltaNormal,
+			const FSolverReal InWorldContactDeltaTangentU,
+			const FSolverReal InWorldContactDeltaTangentV,
+			const FSolverReal InWorldContactVelocityTargetNormal,
+			const bool bDisablePositionSolve,
+			const bool bDisableVelocitySolve,
+			const bool bDisableFriction,
+			const bool bSplitImpulse,
+			const FSolverReal InWorldContactVelocityTargetTangentU,
+			const FSolverReal InWorldContactVelocityTargetTangentV
+			)
+		{
+			InitManifoldPoint(PointIndex, Dt, InRelativeContactPosition0, InRelativeContactPosition1,
+				InWorldContactNormal, InWorldContactTangentU, InWorldContactTangentV,
+				InWorldContactDeltaNormal, InWorldContactDeltaTangentU, InWorldContactDeltaTangentV,
+				InWorldContactVelocityTargetNormal, bDisablePositionSolve, bDisableVelocitySolve,
+				bDisableFriction, bSplitImpulse);
+
+			FPBDCollisionSolverManifoldPoint& ManifoldPoint = State.ManifoldPoints[PointIndex];
+
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			ManifoldPoint.ContactTargetVelocityTangentU = InWorldContactVelocityTargetTangentU;
+			ManifoldPoint.ContactTargetVelocityTangentV = InWorldContactVelocityTargetTangentV;
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
 
 		FORCEINLINE_DEBUGGABLE void FPBDCollisionSolver::FinalizeManifold()
@@ -1232,4 +1309,3 @@ namespace Chaos
 
 	}	// namespace Private
 }	// namespace Chaos
-

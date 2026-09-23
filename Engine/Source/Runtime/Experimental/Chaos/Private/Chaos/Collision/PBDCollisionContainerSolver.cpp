@@ -69,6 +69,14 @@ namespace Chaos
 		bool bChaos_PBDCollisionSolver_PerBodyContactPoints = false;
 		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverPerBodyContactPoints(TEXT("p.Chaos.PBDCollisionSolver.PerBodyContactPoints"), bChaos_PBDCollisionSolver_PerBodyContactPoints, TEXT("Use each body's own shape contact point for solver lever arms instead of a shared mass-weighted average point."));
 
+		// Friction and torque are both included for velocity solve targets when integration has already happened. 
+		// In some configurations, it's desired to remove the torque contribution for friction which can improve stability.
+		bool bChaos_Collision_FrictionExcludesExternalTorque = false;
+		FAutoConsoleVariableRef CVarChaosCollisionFrictionExcludesExternalTorque(
+			TEXT("p.Chaos.PBDCollisionSolver.FrictionExcludesExternalTorque"),
+			bChaos_Collision_FrictionExcludesExternalTorque,
+			TEXT("Friction velocity error excludes the tangential velocity added by this step's external torque."));
+
 		// When true, the restitution target is computed against the contact velocity with this
 		// frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity.
 		// Default false preserves existing behavior.
@@ -295,6 +303,26 @@ namespace Chaos
 		// Adjust depth to account for target penetration from user
 		WorldContactDeltaNormal -= ManifoldPoint.TargetPhi;
 
+		// Removes external torque from the friction target. This assumes torque has already been integrated into angular velocity and removes its contribution for the target.
+		FRealSingle WorldContactTargetVelocityTangentU = FRealSingle(0);
+		FRealSingle WorldContactTargetVelocityTangentV = FRealSingle(0);
+		if (CVars::bChaos_Collision_FrictionExcludesExternalTorque)
+		{
+			const FGeometryParticleHandle* TorqueParticle0 = Constraint->GetParticle0();
+			const FGeometryParticleHandle* TorqueParticle1 = Constraint->GetParticle1();
+			const FPBDRigidParticleHandle* TorqueRigid0 = TorqueParticle0 ? TorqueParticle0->CastToRigidParticle() : nullptr;
+			const FPBDRigidParticleHandle* TorqueRigid1 = TorqueParticle1 ? TorqueParticle1->CastToRigidParticle() : nullptr;
+			const FVec3f TorqueDeltaW0 = TorqueRigid0 ? FVec3f(TorqueRigid0->AngularAcceleration() * FReal(Dt)) : FVec3f(0);
+			const FVec3f TorqueDeltaW1 = TorqueRigid1 ? FVec3f(TorqueRigid1->AngularAcceleration() * FReal(Dt)) : FVec3f(0);
+			if (!TorqueDeltaW0.IsNearlyZero() || !TorqueDeltaW1.IsNearlyZero())
+			{
+				const FVec3f TorqueContactVel = FVec3f::CrossProduct(TorqueDeltaW0, WorldRelativeContact0)
+					- FVec3f::CrossProduct(TorqueDeltaW1, WorldRelativeContact1);
+				WorldContactTargetVelocityTangentU = FVec3f::DotProduct(TorqueContactVel, WorldContactTangentU);
+				WorldContactTargetVelocityTangentV = FVec3f::DotProduct(TorqueContactVel, WorldContactTangentV);
+			}
+		}
+
 		Solver.InitManifoldPoint(
 			SolverPointIndex,
 			Dt,
@@ -310,7 +338,9 @@ namespace Chaos
 			ManifoldPoint.Flags.bDisablePositionSolve,
 			ManifoldPoint.Flags.bDisableVelocitySolve,
 			ManifoldPoint.Flags.bDisableFriction,
-			SolverSettings.bUseSplitImpulse
+			SolverSettings.bUseSplitImpulse,
+			WorldContactTargetVelocityTangentU,
+			WorldContactTargetVelocityTangentV
 			);
 	}
 
