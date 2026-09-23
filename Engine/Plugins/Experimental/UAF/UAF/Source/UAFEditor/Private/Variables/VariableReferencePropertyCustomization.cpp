@@ -141,6 +141,7 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 	// the picker offers only those.
 	const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty());
 	const bool bInputVariablesOnly = StructProperty != nullptr && StructProperty->Struct->IsChildOf(FUAFInputVariableReference::StaticStruct());
+	Args.SetExcludedScopesFromMetadata(PropertyHandle->GetMetaData("ExcludeScope"), bInputVariablesOnly);
 
 	if (bInputVariablesOnly)
 	{

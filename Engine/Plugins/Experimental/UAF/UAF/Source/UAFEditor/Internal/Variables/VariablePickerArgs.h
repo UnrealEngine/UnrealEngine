@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "Param/ParamType.h"
+#include "Variables/UAFVariableScope.h"
 
 struct FAnimNextVariableReference;
 struct FAnimNextSoftVariableReference;
@@ -66,6 +67,10 @@ struct FVariablePickerArgs
 	// A variable passes if its type is directly compatible with any entry, or (with struct expansion)
 	// if it contains a compatible leaf. bAllowStructExpansion is auto-enabled when this is set.
 	TArray<FAnimNextParamType> CompatibleTypes;
+	
+	// A list of variable scopes that should be filtered out.
+	// An empty list excludes nothing.
+	TArray<EUAFVariableScope> ExcludedScopes;
 
 	// Delegate called to determined context sensitivity
 	FOnIsContextSensitive OnIsContextSensitive;
@@ -89,6 +94,12 @@ struct FVariablePickerArgs
 	// If true, struct-type variables that contain at least one compatible sub-property
 	// appear in the list as expandable nodes.
 	bool bAllowStructExpansion = false;
+	
+	// ExcludeScope accepts any comma-separated combination of Input, Internal and Local.
+	// Input-reference types ignore this metadata; their inclusion filter requires Input.
+	void SetExcludedScopesFromMetadata(const FString& InExcludeScopeString, bool bInputVariableReference = false);
+	bool IsScopeAllowed(EAnimNextExportedVariableFlags InFlags) const;
+	bool RequiresScopeFlags() const;
 };
 
 }
