@@ -120,6 +120,7 @@ namespace AutomationScripts.Oplog
 		private const string StaticMeshClassPath = "/Script/Engine.StaticMesh";
 		private const string WidthTag = "Width";
 		private const string LodGroupTag = "LODGroup";
+		private const string QualityTag = "Quality";
 		private const string NaniteTag = "Nanite";
 		private const string LodIdxTag = "LodIdx";
 
@@ -481,6 +482,7 @@ namespace AutomationScripts.Oplog
 					}
 
 					bool hasTextureCriteria = filter.TextureDimensions != null
+						|| filter.TextureQuality != null
 						|| (filter.TextureLodGroups is { Count: > 0 });
 
 					// Whole-bulk: BulkData.All with no per-payload narrowing (texture criteria or bulkOptional) —
@@ -499,15 +501,17 @@ namespace AutomationScripts.Oplog
 					}
 
 					// Per-payload narrowing: index range (bulkData object form) AND/OR optional-bulk (.uptnl)
-					// AND/OR texture width AND/OR LOD group AND/OR nanite AND/OR mesh LOD index — criteria within the filter AND together.
+					// AND/OR texture width AND/OR quality level AND/OR LOD group AND/OR nanite AND/OR mesh LOD
+					// index — criteria within the filter AND together.
 					// A literal bulkData:false (or empty object) is NOT a range — it selects nothing.
 					bool bulkRange = filter.BulkData is not null && filter.BulkData.IsRange;
 					bool optionalCriteria = filter.BulkOptional;
 					bool widthCriteria = filter.TextureDimensions != null;
+					bool qualityCriteria = filter.TextureQuality != null;
 					bool lodCriteria = filter.TextureLodGroups is { Count: > 0 };
 					bool naniteCriteria = filter.Nanite;
 					bool meshLodCriteria = filter.MeshLod != null;
-					if (bulkRange || optionalCriteria || widthCriteria || lodCriteria || naniteCriteria || meshLodCriteria)
+					if (bulkRange || optionalCriteria || widthCriteria || qualityCriteria || lodCriteria || naniteCriteria || meshLodCriteria)
 					{
 						for (int idx = 0; idx < meta.BulkDataPayloadMetaData.Count; idx++)
 						{
@@ -521,6 +525,10 @@ namespace AutomationScripts.Oplog
 								continue;
 							}
 							if (widthCriteria && !WidthInRange(payload, filter.TextureDimensions!))
+							{
+								continue;
+							}
+							if (qualityCriteria && !QualityInRange(payload, filter.TextureQuality!))
 							{
 								continue;
 							}
@@ -654,7 +662,9 @@ namespace AutomationScripts.Oplog
 			{
 				return classes.ExpandClasses(filter.Classes, filter.Recursive);
 			}
-			bool textureImplied = filter.TextureDimensions != null || (filter.TextureLodGroups is { Count: > 0 });
+			bool textureImplied = filter.TextureDimensions != null
+				|| filter.TextureQuality != null
+				|| (filter.TextureLodGroups is { Count: > 0 });
 			if (textureImplied)
 			{
 				return classes.ExpandClasses(new[] { TextureClassPath }, includeSubclasses: true);
@@ -683,6 +693,19 @@ namespace AutomationScripts.Oplog
 			int min = dimensions.MinWidth ?? int.MinValue;
 			int max = dimensions.MaxWidth ?? int.MaxValue;
 			return width >= min && width <= max;
+		}
+
+		private static bool QualityInRange(BulkDataPayloadMetaData payload, TextureQuality quality)
+		{
+			if (!payload.Tags.TryGetValue(QualityTag, out string? qualityText) || !int.TryParse(qualityText, out int level))
+			{
+				return false;
+			}
+
+			int min = quality.MinQuality ?? int.MinValue;
+			int max = quality.MaxQuality ?? int.MaxValue;
+
+			return level >= min && level <= max;
 		}
 
 		private static bool LodGroupMatches(BulkDataPayloadMetaData payload, IReadOnlyList<string> lodGroups)

@@ -143,7 +143,7 @@ namespace AutomationScripts.Oplog
 						logger.LogWarning(
 							"Selector file '{Path}': policy '{Policy}' filter {Index} has no selection action "
 							+ "(needs one of bulkData:true, bulkData:{{minIndex/maxIndex}}, bulkOptional, textureDimensions, "
-							+ "textureLodGroup, nanite, meshLod, assetData); the filter is ignored.",
+							+ "textureQuality, textureLodGroup, nanite, meshLod, assetData); the filter is ignored.",
 							path, policy.Name, f);
 						continue;
 					}
@@ -154,6 +154,10 @@ namespace AutomationScripts.Oplog
 					if (filter.TextureDimensions is { MinWidth: int minW, MaxWidth: int maxW } && minW > maxW)
 					{
 						throw Error(path, $"policy {p} filter {f} textureDimensions minWidth {minW} > maxWidth {maxW}.");
+					}
+					if (filter.TextureQuality is { MinQuality: int minQ, MaxQuality: int maxQ } && minQ > maxQ)
+					{
+						throw Error(path, $"policy {p} filter {f} textureQuality minQuality {minQ} > maxQuality {maxQ}.");
 					}
 					if (filter.MeshLod is { MinLod: int minL, MaxLod: int maxL } && minL > maxL)
 					{
@@ -265,7 +269,7 @@ namespace AutomationScripts.Oplog
 
 	/// <summary>
 	/// Narrows a policy's selection to specific payloads; criteria within a filter are ANDed. A filter must
-	/// carry a selection action (bulkData / bulkOptional / textureDimensions / textureLodGroup / assetData) to do anything —
+	/// carry a selection action (bulkData / bulkOptional / textureDimensions / textureQuality / textureLodGroup / assetData) to do anything —
 	/// a filter with only a class gate, or with everything defaulted to false, is a no-op that validation
 	/// warns about and ignores.
 	/// </summary>
@@ -290,6 +294,9 @@ namespace AutomationScripts.Oplog
 
 		/// <summary>Inclusive texture width range; implies the Texture class.</summary>
 		public TextureDimensions? TextureDimensions { get; init; }
+
+		/// <summary>Inclusive texture quality level range; implies the Texture class.</summary>
+		public TextureQuality? TextureQuality { get; init; }
 
 		/// <summary>
 		/// Selects only the bulk payloads tagged as Nanite streaming data (metadata tag <c>Nanite</c> == "true").
@@ -318,6 +325,7 @@ namespace AutomationScripts.Oplog
 			(BulkData is { All: true })
 			|| (BulkData != null && BulkData.IsRange)
 			|| TextureDimensions != null
+			|| TextureQuality != null
 			|| (TextureLodGroups is { Count: > 0 })
 			|| BulkOptional
 			|| Nanite
@@ -398,6 +406,26 @@ namespace AutomationScripts.Oplog
 		/// Combine with <see cref="MinWidth"/> for a band (e.g. MinWidth 512 + MaxWidth 1024 = only 512 and 1024).
 		/// </summary>
 		public int? MaxWidth { get; init; }
+	}
+
+	/// <summary>
+	/// An inclusive texture quality level range matching against the <c>Quality</c> payload tag assigned at
+	/// cook time.
+	/// Only one bound is required, but both may be set if needed. Set both min and max to the same value to
+	/// select only a single quality level.
+	/// Should only be applied to payloads representing texture mips.
+	/// </summary>
+	public sealed class TextureQuality
+	{
+		/// <summary>
+		/// The texture mip must be at least this level of quality. Null = no minimum quality
+		/// </summary>
+		public int? MinQuality { get; init; }
+
+		/// <summary>
+		/// The texture mip can be of this quality but no higher. Null = no maximum quality.
+		/// </summary>
+		public int? MaxQuality { get; init; }
 	}
 
 	/// <summary>Inclusive static-mesh LOD-index band; either bound may be omitted (unbounded).</summary>
