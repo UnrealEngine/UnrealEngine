@@ -1366,8 +1366,9 @@ public:
 	}
 
 protected:
-	template <typename CallableType>
-	void ExecuteImpl(const TCHAR* DebugName, FOnlineAsyncExecutionPolicy ExecutionPolicy, CallableType&& Callable)
+	// The callable has been type-erased into TUniqueFunction so that this body exists once for the whole program rather
+	// than once per callable type - one per call site
+	void ExecuteImpl(const TCHAR* DebugName, FOnlineAsyncExecutionPolicy ExecutionPolicy, TUniqueFunction<void()>&& Callable)
 	{
 		switch (ExecutionPolicy.GetExecutionPolicy())
 		{
@@ -1383,11 +1384,13 @@ protected:
 			break;
 
 		case EOnlineAsyncExecutionPolicy::RunOnNextTick:
-			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([DebugName, LambdaCallable = Callable](float dt) mutable
+			// A delegate must be copyable, so a move-only callable cannot travel through
+			// FTickerDelegate; AddTicker's TUniqueFunction overload takes ownership of it instead.
+			FTSTicker::GetCoreTicker().AddTicker(DebugName, 0.0f, [DebugName, LambdaCallable = MoveTemp(Callable)](float dt) mutable
 				{
 					ExecuteOnGameThread(DebugName, MoveTemp(LambdaCallable));
 					return false;
-				}));
+				});
 			break;
 
 		case EOnlineAsyncExecutionPolicy::RunOnThreadPool:
@@ -1585,7 +1588,7 @@ public:
 	template <typename CallableType>
 	void Execute(FOnlineAsyncExecutionPolicy ExecutionPolicy, CallableType&& Callable)
 	{
-		ExecuteImpl(OpType::Name, ExecutionPolicy, Callable);
+		ExecuteImpl(OpType::Name, ExecutionPolicy, Forward<CallableType>(Callable));
 	}
 
 	TOnlineEvent<void(const TOnlineAsyncOp<OpType>&)> OnStart() { return OnStartEvent; }
