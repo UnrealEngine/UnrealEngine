@@ -404,8 +404,6 @@ static void decommit_impl(void* ptr, size_t size,
         pas_page_malloc_zero_fill(ptr, size);
     else
         PAS_SYSCALL(madvise(ptr, size, MADV_FREE_REUSABLE));
-#elif defined(MADV_FREE)
-    PAS_SYSCALL(madvise(ptr, size, MADV_FREE));
 #else
     PAS_SYSCALL(madvise(ptr, size, MADV_DONTNEED));
 #endif
