@@ -20,6 +20,10 @@ class UMetaSoundInspectionToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
+	//~ Begin UToolsetDefinition interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition interface
+
 	/**
 	 * The whole document in one call: interfaces, graph I/O with defaults, variables, nodes with
 	 * their pins and authored values, positions, and edges. The detailed read -- creating or

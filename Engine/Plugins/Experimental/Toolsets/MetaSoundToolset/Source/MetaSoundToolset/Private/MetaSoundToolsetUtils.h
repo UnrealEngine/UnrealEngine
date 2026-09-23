@@ -55,6 +55,12 @@ private:
 	TMap<FGuid, Library::FVariableNodeBinding> VariableById;
 };
 
+/**
+ * Whether the MetaSound editor permits preset workflows only. The editor's flag, not the permission
+ * provider's: a restricted host can still grant MetaSound authoring.
+ */
+bool IsRestrictedMode();
+
 /** Looks up a registered builder, or raises a tool error naming the creators and returns null. */
 UMetaSoundBuilderBase* FindBuilderOrRaise(const FString& BuilderName);
 

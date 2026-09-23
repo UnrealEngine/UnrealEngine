@@ -2,11 +2,34 @@
 
 #pragma once
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "MetaSoundToolsetTypes.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "MetaSoundAuthoringToolset.generated.h"
+
+/**
+ * Pending result of an asset search.
+ *
+ * Completes once the asset scan has settled and any asset whose registry tags are stale has
+ * loaded. Schema and payload both come from reflecting Value.
+ */
+UCLASS(MinimalAPI)
+class UMetaSoundToolsetAssetSearchAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(UE::MetaSoundToolset::FMetaSoundToolsetAssetSearchResult&& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+
+	// Named Value because the base resolves both schema and payload by that name.
+	UPROPERTY()
+	UE::MetaSoundToolset::FMetaSoundToolsetAssetSearchResult Value;
+};
 
 /**
  * Create MetaSound builders and edit their graphs.
@@ -29,6 +52,25 @@ public:
 	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition interface
 	
+	// ---------- Assets ----------
+
+	/**
+	 * MetaSound assets in content, ordered by path. Where preset authoring starts: each can parent a
+	 * preset, and a preset that is not read-only can be attached and retuned.
+	 *
+	 * Lists only what this editor lets the user see. A restricted editor also drops any asset a preset
+	 * would fail validation from: a preset's chain must end at a built-in MetaSound, not a project's own.
+	 * The preset creators and AttachBuilderToAsset refuse the same assets there.
+	 *
+	 * @param Pattern Whitespace-separated terms, each a case-insensitive substring of the asset path or
+	 *                of the path the Content Browser shows for it. Terms AND. Empty matches everything.
+	 * @param MaxResults How many to return. 0 or less returns everything from FirstResult on.
+	 * @param FirstResult How many to skip.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundAuthoringToolset")
+	static UMetaSoundToolsetAssetSearchAsyncResult* FindMetaSoundAssets(const FString& Pattern,
+		int32 MaxResults = 50, int32 FirstResult = 0);
+
 	// ---------- Builder lifecycle ----------
 
 	/**
@@ -52,6 +94,7 @@ public:
 	/**
 	 * Creates a Source preset over an existing MetaSoundSource.
 	 * The returned record's inputs are the whole overridable set; topology tools reject this builder.
+	 * A restricted editor refuses a parent FindMetaSoundAssets would not list.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
 	static UE::MetaSoundToolset::FMetaSoundToolsetDocument CreateSourcePresetBuilder(const FString& PresetName,

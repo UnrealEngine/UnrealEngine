@@ -226,6 +226,48 @@ struct FMetaSoundToolsetDataTypeInfo
 	EMetasoundFrontendLiteralType LiteralHint = EMetasoundFrontendLiteralType::None;
 };
 
+/** A MetaSound asset in content. */
+USTRUCT()
+struct FMetaSoundToolsetAssetInfo
+{
+	GENERATED_BODY()
+
+	/** The path the preset creators and AttachBuilderToAsset take. */
+	UPROPERTY()
+	FString AssetPath;
+
+	/** A MetaSoundPatch, parented by CreatePatchPresetBuilder. Otherwise a MetaSoundSource, parented by
+	 *  CreateSourcePresetBuilder. */
+	UPROPERTY()
+	bool bIsPatch = false;
+
+	UPROPERTY()
+	bool bIsPreset = false;
+
+	/** Cannot be edited in place. Make a preset of it instead. */
+	UPROPERTY()
+	bool bIsReadOnly = false;
+};
+
+/** One slice of an asset search, and how many assets the query matched in total. */
+USTRUCT()
+struct FMetaSoundToolsetAssetSearchResult
+{
+	GENERATED_BODY()
+
+	/** Matching assets before narrowing. More remain when FirstResult + Results is short of it. */
+	UPROPERTY()
+	int32 TotalMatches = 0;
+
+	/** Where this slice starts, clamped to TotalMatches when the request overshot the end. */
+	UPROPERTY()
+	int32 FirstResult = 0;
+
+	/** This slice, ordered by path. */
+	UPROPERTY()
+	TArray<FMetaSoundToolsetAssetInfo> Results;
+};
+
 // ---------- Inspection ----------
 
 /** Every input and output pin a node class declares. */

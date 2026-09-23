@@ -8,7 +8,9 @@
 #include "MetaSoundToolsetSubsystem.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundEditorModule.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -697,6 +699,14 @@ namespace UE::MetaSoundToolset
 			TEXT("builder is shared with the MetaSound editor and the switch would outlive this call."),
 			*BuilderName, *Library::GetPageName(BuildPageId).ToString(), *Page));
 		return false;
+	}
+
+	bool IsRestrictedMode()
+	{
+		const Metasound::Editor::IMetasoundEditorModule* EditorModule =
+			FModuleManager::GetModulePtr<Metasound::Editor::IMetasoundEditorModule>(
+				Metasound::Editor::IMetasoundEditorModule::ModuleName);
+		return EditorModule && EditorModule->IsRestrictedMode();
 	}
 
 	UMetaSoundBuilderBase* FindBuilderOrRaise(const FString& BuilderName)

@@ -14,6 +14,8 @@ public class MetaSoundToolset : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetRegistry",
+				"AssetTools",
 				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
@@ -24,6 +26,7 @@ public class MetaSoundToolset : ModuleRules
 				"MetasoundEngine",
 				"MetasoundFrontend",
 				"MetasoundGraphCore",
+				"Projects",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor",
 				"UnrealEd",

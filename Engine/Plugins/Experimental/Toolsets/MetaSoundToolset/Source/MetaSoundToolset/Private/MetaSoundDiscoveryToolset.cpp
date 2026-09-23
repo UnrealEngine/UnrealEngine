@@ -6,6 +6,7 @@
 #include "HAL/PlatformTime.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetaSoundToolsetLibrary.h"
+#include "MetaSoundToolsetUtils.h"
 #include "MetasoundEngineNodesNames.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
@@ -836,6 +837,12 @@ namespace UE::MetaSoundToolset::Private
 		TStrongObjectPtr<UMetaSoundToolsetNodeClassSearchAsyncResult> Result;
 		double StartTime;
 	};
+}
+
+bool UMetaSoundDiscoveryToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	// Every tool here serves placing nodes, which a restricted editor withholds.
+	return Super::IsToolsetHidden_Implementation(Provider) || UE::MetaSoundToolset::IsRestrictedMode();
 }
 
 UMetaSoundToolsetNodeClassSearchAsyncResult* UMetaSoundDiscoveryToolset::FindNodeClasses(

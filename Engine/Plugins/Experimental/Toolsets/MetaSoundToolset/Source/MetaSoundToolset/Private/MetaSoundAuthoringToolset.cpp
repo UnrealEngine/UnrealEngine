@@ -2,36 +2,37 @@
 
 #include "MetaSoundAuthoringToolset.h"
 
+#include "Algo/AllOf.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/Ticker.h"
 #include "Editor.h"
+#include "Engine/AssetManager.h"
 #include "Engine/Engine.h"
+#include "Engine/StreamableManager.h"
 #include "FileHelpers.h"
+#include "HAL/PlatformTime.h"
+#include "IAssetTools.h"
+#include "Interfaces/IPluginManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetaSoundToolsetLibrary.h"
 #include "MetaSoundToolsetSubsystem.h"
 #include "MetaSoundToolsetUtils.h"
 #include "Metasound.h"
+#include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDocumentInterface.h"
-#include "MetasoundEditorModule.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundSource.h"
+#include "MetasoundUObjectRegistry.h"
+#include "Misc/PathViews.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace UE::MetaSoundToolset::Private
 {
-	/** The MetaSoundEditor has its own "restricted mode" that we need to respect
-	  * When set, we do not allow authoring of graphs, only MetaSound Preset workflows
-	  */
-	static bool IsRestrictedMode()
-	{
-		const Metasound::Editor::IMetasoundEditorModule* EditorModule =
-			FModuleManager::GetModulePtr<Metasound::Editor::IMetasoundEditorModule>(
-				Metasound::Editor::IMetasoundEditorModule::ModuleName);
-		return EditorModule && EditorModule->IsRestrictedMode();
-	}
-
 	/** Whether a loaded MetaSound is a preset. False when its class info can't be trusted. */
 	static bool IsPresetAsset(UObject* Asset)
 	{
@@ -44,6 +45,364 @@ namespace UE::MetaSoundToolset::Private
 		const Metasound::Frontend::FMetaSoundAssetClassInfo ClassInfo(*DocInterface.GetInterface());
 		return ClassInfo.bIsValid && ClassInfo.DocInfo.bIsPreset;
 	}
+
+	/**
+	 * Whether a path ships with the editor, where /Game is the host game's content and user projects
+	 * mount as plugins.
+	 */
+	static bool IsBuiltInPath(const FString& Path)
+	{
+		static const TSet<FString> BuiltInMountPoints = { TEXT("Script"), TEXT("Engine"), TEXT("Game") };
+		const FStringView MountPoint = FPathViews::GetMountPointNameFromPath(Path);
+		const uint32 Hash = GetTypeHash(MountPoint);
+		return BuiltInMountPoints.ContainsByHash(Hash, MountPoint)
+			|| IPluginManager::Get().GetBuiltInPluginNames().ContainsByHash(Hash, MountPoint);
+	}
+
+	/** MetaSound assets in the registry, findable by the asset class id a preset's reference names. */
+	struct FMetaSoundAssetIndex
+	{
+		TArray<FAssetData> Assets;
+		TMap<FName, int32> ByClassId;
+	};
+
+	static FMetaSoundAssetIndex GatherMetaSoundAssets()
+	{
+		using Metasound::Frontend::FMetaSoundAssetClassInfo;
+
+		FARFilter Filter;
+		Filter.ClassPaths = {
+			UMetaSoundSource::StaticClass()->GetClassPathName(),
+			UMetaSoundPatch::StaticClass()->GetClassPathName()
+		};
+		Filter.bRecursiveClasses = true;
+
+		FMetaSoundAssetIndex Index;
+		IAssetRegistry::GetChecked().GetAssets(Filter, Index.Assets);
+		Index.ByClassId.Reserve(Index.Assets.Num());
+		for (int32 Position = 0; Position < Index.Assets.Num(); ++Position)
+		{
+			FMetasoundFrontendClassName ClassName;
+			if (FMetaSoundAssetClassInfo::TryGetAssetClassName(Index.Assets[Position], ClassName))
+			{
+				Index.ByClassId.Add(ClassName.Name, Position);
+			}
+		}
+		return Index;
+	}
+
+	enum class EPresetChainCheck : uint8
+	{
+		Allowed,
+		Denied,
+		/** The chain reached an unloaded asset its registry tags cannot settle. Load it and check again. */
+		NeedsLoad,
+	};
+
+	// Bounds the walk; the engine does not permit a cyclic chain.
+	static constexpr int32 MaxPresetChainDepth = 64;
+
+	/**
+	 * Whether a restricted editor's validation passes a preset made from this asset, or this asset if it
+	 * is a preset: its preset chain must end at a built-in MetaSound. The asset must also be visible, so
+	 * nothing is made from content the user cannot see.
+	 *
+	 * Loaded links are walked through their one hard asset reference, as validation does. Unloaded links
+	 * follow their registry tags through Index; anything the tags leave unsettled needs a load instead.
+	 */
+	static EPresetChainCheck CheckPresetChain(const FAssetData& AssetData, const FMetaSoundAssetIndex& Index,
+		FSoftObjectPath& OutToLoad)
+	{
+		if (!IAssetTools::Get().IsAssetVisible(AssetData))
+		{
+			return EPresetChainCheck::Denied;
+		}
+
+		FAssetData Link = AssetData;
+		for (int32 Depth = 0; Depth < MaxPresetChainDepth; ++Depth)
+		{
+			if (UObject* Loaded = Link.FastGetAsset())
+			{
+				if (!IsPresetAsset(Loaded))
+				{
+					return IsBuiltInPath(Link.PackageName.ToString())
+						? EPresetChainCheck::Allowed : EPresetChainCheck::Denied;
+				}
+
+				const FMetasoundAssetBase* MetaSound =
+					Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Loaded);
+				const TArray<FMetasoundAssetBase*> Referenced = MetaSound
+					? MetaSound->GetReferencedAssets() : TArray<FMetasoundAssetBase*>();
+				if (Referenced.Num() != 1 || !Referenced[0])
+				{
+					return EPresetChainCheck::Denied;
+				}
+				Link = FAssetData(Referenced[0]->GetOwningAsset());
+				continue;
+			}
+
+			// Tags drop references to classes the MetaSound asset manager had not registered when saved,
+			// so only a clean single reference is trusted.
+			const Metasound::Frontend::FMetaSoundAssetClassInfo ClassInfo(Link);
+			if (ClassInfo.bIsValid && !ClassInfo.DocInfo.bIsPreset)
+			{
+				return IsBuiltInPath(Link.PackageName.ToString())
+					? EPresetChainCheck::Allowed : EPresetChainCheck::Denied;
+			}
+
+			const TArray<FMetaSoundAssetKey>& Referenced = ClassInfo.DocInfo.ReferencedAssetKeys;
+			const int32* Next = ClassInfo.bIsValid && Referenced.Num() == 1
+				? Index.ByClassId.Find(Referenced[0].ClassName.Name) : nullptr;
+			if (!Next)
+			{
+				OutToLoad = Link.GetSoftObjectPath();
+				return EPresetChainCheck::NeedsLoad;
+			}
+			Link = Index.Assets[*Next];
+		}
+		return EPresetChainCheck::Denied;
+	}
+
+	/** CheckPresetChain for a loaded asset, loading any link it needs. For write tools, which load anyway. */
+	static bool PassesPresetChain(UObject* Asset)
+	{
+		// Empty: a loaded asset's chain is loaded with it, through its hard references.
+		const FMetaSoundAssetIndex NoIndex;
+		const FAssetData AssetData(Asset);
+		for (int32 Attempt = 0; Attempt < MaxPresetChainDepth; ++Attempt)
+		{
+			FSoftObjectPath ToLoad;
+			const EPresetChainCheck Check = CheckPresetChain(AssetData, NoIndex, ToLoad);
+			if (Check != EPresetChainCheck::NeedsLoad)
+			{
+				return Check == EPresetChainCheck::Allowed;
+			}
+			if (!ToLoad.TryLoad())
+			{
+				return false;
+			}
+		}
+		return false;
+	}
+
+	/** Refuses a preset parent a restricted editor's validation would fail. True when refused. */
+	static bool RefuseRestrictedParent(UObject* Parent, const FString& ParentPath)
+	{
+		if (!IsRestrictedMode() || PassesPresetChain(Parent))
+		{
+			return false;
+		}
+
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' cannot parent a preset in this editor. A preset must be made from a built-in ")
+			TEXT("MetaSound the user can see, or from a preset of one. Call FindMetaSoundAssets for the ")
+			TEXT("assets that qualify."),
+			*ParentPath));
+		return true;
+	}
+
+	struct FAssetSearchArgs
+	{
+		FString Pattern;
+		int32 MaxResults = 0;
+		int32 FirstResult = 0;
+	};
+
+	/** One pass of the search. Appends to OutToLoad what it could not settle without a load. */
+	static FMetaSoundToolsetAssetSearchResult RunAssetSearch(const FAssetSearchArgs& Args,
+		TSet<FSoftObjectPath>& OutToLoad)
+	{
+		TArray<FString> Terms;
+		Args.Pattern.ParseIntoArrayWS(Terms);
+
+		const FMetaSoundAssetIndex Index = GatherMetaSoundAssets();
+		const IAssetTools& AssetTools = IAssetTools::Get();
+		const bool bIsRestricted = IsRestrictedMode();
+
+		TArray<const FAssetData*> Matches;
+		for (const FAssetData& Asset : Index.Assets)
+		{
+			if (!AssetTools.IsAssetVisible(Asset))
+			{
+				continue;
+			}
+
+			const FString Path = Asset.GetSoftObjectPath().ToString();
+			const FString VirtualPath = Terms.IsEmpty() ? FString() : UToolsetLibrary::ConvertToVirtualPath(Path);
+			const bool bMatchesTerms = Algo::AllOf(Terms, [&Path, &VirtualPath](const FString& Term)
+			{
+				return Path.Contains(Term, ESearchCase::IgnoreCase)
+					|| VirtualPath.Contains(Term, ESearchCase::IgnoreCase);
+			});
+			if (!bMatchesTerms)
+			{
+				continue;
+			}
+
+			if (bIsRestricted)
+			{
+				FSoftObjectPath ToLoad;
+				const EPresetChainCheck Check = CheckPresetChain(Asset, Index, ToLoad);
+				if (Check == EPresetChainCheck::NeedsLoad)
+				{
+					OutToLoad.Add(MoveTemp(ToLoad));
+				}
+				if (Check != EPresetChainCheck::Allowed)
+				{
+					continue;
+				}
+			}
+			Matches.Add(&Asset);
+		}
+
+		Matches.Sort([](const FAssetData& A, const FAssetData& B)
+		{
+			return A.PackageName == B.PackageName
+				? A.AssetName.LexicalLess(B.AssetName)
+				: A.PackageName.LexicalLess(B.PackageName);
+		});
+
+		FMetaSoundToolsetAssetSearchResult SearchResult;
+		SearchResult.TotalMatches = Matches.Num();
+		SearchResult.FirstResult = FMath::Clamp(Args.FirstResult, 0, Matches.Num());
+
+		const int32 Remaining = Matches.Num() - SearchResult.FirstResult;
+		const int32 Count = Args.MaxResults > 0 ? FMath::Min(Args.MaxResults, Remaining) : Remaining;
+		SearchResult.Results.Reserve(Count);
+
+		for (int32 Position = SearchResult.FirstResult; Position < SearchResult.FirstResult + Count; ++Position)
+		{
+			const FAssetData& Asset = *Matches[Position];
+			const Metasound::Frontend::FMetaSoundAssetClassInfo ClassInfo(Asset);
+			if (!ClassInfo.bIsValid)
+			{
+				OutToLoad.Add(Asset.GetSoftObjectPath());
+			}
+
+			FMetaSoundToolsetAssetInfo& Info = SearchResult.Results.AddDefaulted_GetRef();
+			Info.AssetPath = Asset.GetSoftObjectPath().ToString();
+			Info.bIsPatch = Asset.IsInstanceOf(UMetaSoundPatch::StaticClass());
+			Info.bIsPreset = ClassInfo.bIsValid && ClassInfo.DocInfo.bIsPreset;
+			Info.bIsReadOnly = AssetTools.IsAssetReadOnly(Asset);
+		}
+		return SearchResult;
+	}
+
+	/**
+	 * Waits for the asset scan, then searches, loading what the tags cannot settle between passes.
+	 *
+	 * Both the scan and async loads advance only while the editor ticks, so the wait rides the ticker
+	 * rather than holding the game thread.
+	 */
+	class FAssetSearch : public TSharedFromThis<FAssetSearch>
+	{
+	public:
+		static constexpr double TimeoutSeconds = 10.0;
+
+		explicit FAssetSearch(FAssetSearchArgs&& InArgs)
+			: Args(MoveTemp(InArgs))
+			, Result(NewObject<UMetaSoundToolsetAssetSearchAsyncResult>())
+			, StartTime(FPlatformTime::Seconds())
+		{
+		}
+
+		static UMetaSoundToolsetAssetSearchAsyncResult* Start(FAssetSearchArgs&& Args)
+		{
+			return MakeShared<FAssetSearch>(MoveTemp(Args))->Begin().Get();
+		}
+
+	private:
+		TStrongObjectPtr<UMetaSoundToolsetAssetSearchAsyncResult> Begin()
+		{
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[This = AsShared().ToSharedPtr()](float) mutable -> bool
+				{
+					const bool bContinue = This->OnTick();
+					if (!bContinue)
+					{
+						This.Reset();
+					}
+					return bContinue;
+				}));
+			return Result;
+		}
+
+		/** True to keep waiting. */
+		bool OnTick()
+		{
+			// Completed even when cancelled: nothing else resolves the call.
+			if (Result->IsCanceled())
+			{
+				CancelLoads();
+				Result->SetError(TEXT("Canceled."));
+				return false;
+			}
+
+			if (FPlatformTime::Seconds() - StartTime > TimeoutSeconds)
+			{
+				CancelLoads();
+				Result->SetError(TEXT("Timed out waiting for the asset scan or for MetaSounds to load."));
+				return false;
+			}
+
+			if (IAssetRegistry::GetChecked().IsLoadingAssets())
+			{
+				return true;
+			}
+
+			for (const TSharedPtr<FStreamableHandle>& Handle : LoadHandles)
+			{
+				if (!Handle->HasLoadCompleted())
+				{
+					return true;
+				}
+			}
+
+			TSet<FSoftObjectPath> ToLoad;
+			FMetaSoundToolsetAssetSearchResult Value = RunAssetSearch(Args, ToLoad);
+
+			// A path that stays unsettled after its load is left out rather than retried.
+			TArray<FSoftObjectPath> NewLoads;
+			for (const FSoftObjectPath& Path : ToLoad)
+			{
+				bool bAlreadyRequested = false;
+				Requested.Add(Path, &bAlreadyRequested);
+				if (!bAlreadyRequested)
+				{
+					NewLoads.Add(Path);
+				}
+			}
+
+			if (!NewLoads.IsEmpty())
+			{
+				FStreamableManager& StreamableManager = UAssetManager::GetStreamableManager();
+				if (TSharedPtr<FStreamableHandle> Handle = StreamableManager.RequestAsyncLoad(MoveTemp(NewLoads)))
+				{
+					LoadHandles.Add(MoveTemp(Handle));
+				}
+				return true;
+			}
+
+			Result->SetValue(MoveTemp(Value));
+			return false;
+		}
+
+		void CancelLoads()
+		{
+			for (const TSharedPtr<FStreamableHandle>& Handle : LoadHandles)
+			{
+				Handle->CancelHandle();
+			}
+		}
+
+		FAssetSearchArgs Args;
+		TStrongObjectPtr<UMetaSoundToolsetAssetSearchAsyncResult> Result;
+		double StartTime;
+		TSet<FSoftObjectPath> Requested;
+
+		// Held until the search completes, so an asset loaded for one pass is still loaded for the next.
+		TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
+	};
 
 	/**
 	 * The records a batch reports for the nodes it created, read back off the finished graph.
@@ -124,7 +483,7 @@ TArray<FName> UMetaSoundAuthoringToolset::GetToolsToHide_Implementation(const TS
 {
 	TArray<FName> Hidden = Super::GetToolsToHide_Implementation(Provider);
 	
-	if (!UE::MetaSoundToolset::Private::IsRestrictedMode())
+	if (!UE::MetaSoundToolset::IsRestrictedMode())
 	{
 		return Hidden;
 	}
@@ -154,6 +513,18 @@ TArray<FName> UMetaSoundAuthoringToolset::GetToolsToHide_Implementation(const TS
 	});
 
 	return Hidden;
+}
+
+UMetaSoundToolsetAssetSearchAsyncResult* UMetaSoundAuthoringToolset::FindMetaSoundAssets(const FString& Pattern,
+	int32 MaxResults, int32 FirstResult)
+{
+	using namespace UE::MetaSoundToolset;
+
+	Private::FAssetSearchArgs Args;
+	Args.Pattern = Pattern;
+	Args.MaxResults = MaxResults;
+	Args.FirstResult = FirstResult;
+	return Private::FAssetSearch::Start(MoveTemp(Args));
 }
 
 UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::CreateSourceBuilder(
@@ -227,12 +598,17 @@ UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::Crea
 		return FMetaSoundToolsetDocument();
 	}
 
-	UMetaSoundSource* Parent = Cast<UMetaSoundSource>(
-		StaticLoadObject(UMetaSoundSource::StaticClass(), nullptr, *ReferencedSourcePath));
+	UMetaSoundSource* Parent = Cast<UMetaSoundSource>(StaticLoadObject(UMetaSoundSource::StaticClass(), nullptr,
+		*UToolsetLibrary::ResolveAssetPath(ReferencedSourcePath)));
 	if (!Parent)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is not a MetaSoundSource, or could not be loaded."), *ReferencedSourcePath));
+		return FMetaSoundToolsetDocument();
+	}
+
+	if (Private::RefuseRestrictedParent(Parent, ReferencedSourcePath))
+	{
 		return FMetaSoundToolsetDocument();
 	}
 
@@ -263,12 +639,17 @@ UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::Crea
 		return FMetaSoundToolsetDocument();
 	}
 
-	UMetaSoundPatch* Parent = Cast<UMetaSoundPatch>(
-		StaticLoadObject(UMetaSoundPatch::StaticClass(), nullptr, *ReferencedPatchPath));
+	UMetaSoundPatch* Parent = Cast<UMetaSoundPatch>(StaticLoadObject(UMetaSoundPatch::StaticClass(), nullptr,
+		*UToolsetLibrary::ResolveAssetPath(ReferencedPatchPath)));
 	if (!Parent)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is not a MetaSoundPatch, or could not be loaded."), *ReferencedPatchPath));
+		return FMetaSoundToolsetDocument();
+	}
+
+	if (Private::RefuseRestrictedParent(Parent, ReferencedPatchPath))
+	{
 		return FMetaSoundToolsetDocument();
 	}
 
@@ -301,7 +682,8 @@ UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::Atta
 		return FMetaSoundToolsetDocument();
 	}
 
-	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *AssetPath);
+	const FString ResolvedAssetPath = UToolsetLibrary::ResolveAssetPath(AssetPath);
+	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ResolvedAssetPath);
 	if (!Asset)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -318,16 +700,27 @@ UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::Atta
 		return FMetaSoundToolsetDocument();
 	}
 
-	// A restricted host opens presets only (MetasoundAssetDefinitions.cpp), and every inspection tool
-	// reaches its graph through an attached builder, so refuse here rather than hand back a builder
-	// over a graph the editor itself won't show.
-	if (Private::IsRestrictedMode() && !Private::IsPresetAsset(Asset))
+	// A restricted editor opens presets only, and its validation fails any preset whose chain ends in
+	// project content, so refuse a builder it could not show or save.
+	if (IsRestrictedMode())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("'%s' is not a preset. This editor permits preset MetaSounds only, so it cannot be ")
-			TEXT("attached as a builder."),
-			*AssetPath));
-		return FMetaSoundToolsetDocument();
+		if (!Private::IsPresetAsset(Asset))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("'%s' is not a preset. This editor permits preset MetaSounds only, so it cannot be ")
+				TEXT("attached as a builder."),
+				*AssetPath));
+			return FMetaSoundToolsetDocument();
+		}
+
+		if (!Private::PassesPresetChain(Asset))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("'%s' fails this editor's validation: its preset chain does not end at a built-in ")
+				TEXT("MetaSound, so it could not be saved. It cannot be attached as a builder."),
+				*AssetPath));
+			return FMetaSoundToolsetDocument();
+		}
 	}
 
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
@@ -371,7 +764,7 @@ UE::MetaSoundToolset::FMetaSoundToolsetDocument UMetaSoundAuthoringToolset::Atta
 
 	const FName Name(*BuilderName);
 	Private::RegisterBuilder(Name, Builder);
-	ToolsetSubsystem->RegisterAttachment(Name, AssetPath, Asset, Builder);
+	ToolsetSubsystem->RegisterAttachment(Name, ResolvedAssetPath, Asset, Builder);
 	return BuildGraphRecord(Builder, Name, PageId);
 }
 
@@ -403,7 +796,8 @@ FString UMetaSoundAuthoringToolset::BuildToAsset(const FString& BuilderName, con
 		return FString();
 	}
 
-	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
+	const FString ResolvedPackagePath = UToolsetLibrary::ResolveAssetPath(PackagePath);
+	if (!UToolsetLibrary::ValidateAssetPath(ResolvedPackagePath))
 	{
 		return FString();
 	}
@@ -418,7 +812,7 @@ FString UMetaSoundAuthoringToolset::BuildToAsset(const FString& BuilderName, con
 
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 	TScriptInterface<IMetaSoundDocumentInterface> Built = EditorSubsystem->BuildToAsset(
-		Builder, Author, AssetName, PackagePath, Result);
+		Builder, Author, AssetName, ResolvedPackagePath, Result);
 
 	if (Result != EMetaSoundBuilderResult::Succeeded || !Built.GetObject())
 	{

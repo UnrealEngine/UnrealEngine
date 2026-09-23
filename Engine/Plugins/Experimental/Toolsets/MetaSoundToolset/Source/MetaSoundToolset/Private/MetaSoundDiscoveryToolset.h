@@ -42,6 +42,10 @@ class UMetaSoundDiscoveryToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
+	//~ Begin UToolsetDefinition interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition interface
+
 	/**
 	 * Registered node classes, best match first, collapsed to one result per node.
 	 *

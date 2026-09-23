@@ -185,6 +185,13 @@ namespace UE::MetaSoundToolset::Private
 	}
 }
 
+bool UMetaSoundInspectionToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	// A preset's whole editable surface, its graph inputs and their defaults, already comes back from
+	// creating or attaching its builder.
+	return Super::IsToolsetHidden_Implementation(Provider) || UE::MetaSoundToolset::IsRestrictedMode();
+}
+
 UE::MetaSoundToolset::FMetaSoundToolsetDocumentDetails UMetaSoundInspectionToolset::DescribeGraph(
 	const FString& BuilderName, const FString& Page)
 {
