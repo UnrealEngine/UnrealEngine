@@ -6,6 +6,7 @@
 #include "Slate/SStormSyncFileDependencyWidgetRow.h"
 #include "SlateOptMacros.h"
 #include "StormSyncImportTypes.h"
+#include "SWarningOrErrorBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Workflow/SWizard.h"
@@ -154,6 +155,16 @@ void SStormSyncImportWizard::Construct(const FArguments& InArgs, const TArray<FS
 						)
 						.OnGenerateRow(this, &SStormSyncImportWizard::MakeFileDependencyWidget)
 					 ]
+				]
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.f, 8.f, 0.f, 0.f)
+				[
+					SNew(SWarningOrErrorBox)
+					.MessageStyle(EMessageStyle::Warning)
+					.Message(LOCTEXT("ImportUntrustedContentWarningMessage", "Only import packages from sources you trust.\n"
+						"Files listed above either add or overwrite assets in your project, "
+						"and opening imported assets can execute Blueprint or editor script code."))
 				]
 			]
 		]
