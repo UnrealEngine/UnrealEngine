@@ -409,6 +409,8 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 protected:
 	ERigVMMemoryType MemoryType = ERigVMMemoryType::Invalid;
 
+	mutable int32 CachedMemoryHash = 0;
+
 	TArray<FRigVMPropertyPathDescription> PropertyPathDescriptions;
 
 	// A cached list of all linked properties (created by RefreshLinkedProperties)
@@ -418,8 +420,6 @@ protected:
 	TArray<FRigVMPropertyPath> PropertyPaths;
 
 	// A list of decriptions for the property paths - used for serialization
-
-	mutable int32 CachedMemoryHash = 0;
 
 	static UE_API const TArray<const FProperty*> EmptyProperties;
 	static UE_API const TArray<FRigVMPropertyPath> EmptyPropertyPaths;

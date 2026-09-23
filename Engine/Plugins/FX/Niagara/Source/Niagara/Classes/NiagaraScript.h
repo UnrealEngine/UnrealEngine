@@ -879,6 +879,9 @@ private:
 
 public:
 
+	/** Flag used to guarantee that the RT isn't accessing the FNiagaraScriptResource before cleanup. */
+	FThreadSafeBool ReleasedByRT;
+
 	/** Contains all of the top-level values that are iterated on in the UI. These are usually "Module" variables in the graph. They don't necessarily have to be in the order that they are expected in the uniform table.*/
 	UPROPERTY()
 	FNiagaraParameterStore RapidIterationParameters;
@@ -1406,9 +1409,6 @@ public:
 #endif
 
 	static UNiagaraDataInterface* CopyDataInterface(UNiagaraDataInterface* Src, UObject* Owner);
-
-	/** Flag used to guarantee that the RT isn't accessing the FNiagaraScriptResource before cleanup. */
-	FThreadSafeBool ReleasedByRT;
 
 	private :
 

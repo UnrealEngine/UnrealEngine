@@ -288,6 +288,9 @@ private:
 	/** Raw name for this tag at current rank in the tree */
 	FName Tag;
 
+	/** Net Index of this node */
+	FGameplayTagNetIndex NetIndex;
+
 	/** This complete tag is at GameplayTags[0], with parents in ParentTags[] */
 	FGameplayTagContainer CompleteTagWithParents;
 
@@ -297,9 +300,6 @@ private:
 	/** Owner gameplay tag node, if any */
 	TSharedPtr<FGameplayTagNode> ParentNode;
 	
-	/** Net Index of this node */
-	FGameplayTagNetIndex NetIndex;
-
 #if WITH_EDITORONLY_DATA
 	/** Module or Package or config file this tag came from. If empty this is an implicitly added tag */
 	TArray<FName> SourceNames;

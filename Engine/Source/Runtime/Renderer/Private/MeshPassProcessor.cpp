@@ -1779,10 +1779,10 @@ static const FScene* ResolveSceneFromViewIfNull(const FScene* InScene, const FSc
 
 FMeshPassProcessor::FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 	: IPSOCollector(FPassProcessorManager::GetPSOCollectorIndex(GetFeatureLevelShadingPath(InFeatureLevel), InMeshPassType))
-	, MeshPassType(InMeshPassType)
 	, Scene(ResolveSceneFromViewIfNull(InScene, InViewIfDynamicMeshCommand))
 	, FeatureLevel(InFeatureLevel)
 	, ShaderPlatform(Scene ? Scene->GetShaderPlatform() : GetFeatureLevelShaderPlatform(InFeatureLevel))
+	, MeshPassType(InMeshPassType)
 	, ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand)
 	, DrawListContext(InDrawListContext)
 {
@@ -1790,10 +1790,10 @@ FMeshPassProcessor::FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FSc
 
 FMeshPassProcessor::FMeshPassProcessor(const TCHAR* InMeshPassName, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 	: IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), InMeshPassName))
-	, MeshPassType(EMeshPass::Num)
 	, Scene(ResolveSceneFromViewIfNull(InScene, InViewIfDynamicMeshCommand))
 	, FeatureLevel(InFeatureLevel)
 	, ShaderPlatform(Scene ? Scene->GetShaderPlatform() : GetFeatureLevelShaderPlatform(InFeatureLevel))
+	, MeshPassType(EMeshPass::Num)
 	, ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand)
 	, DrawListContext(InDrawListContext)
 {

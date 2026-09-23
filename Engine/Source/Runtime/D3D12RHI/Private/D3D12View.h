@@ -284,7 +284,6 @@ protected:
 	void UpdateBindlessSlot(FD3D12ContextArray const& Contexts);
 
 	FResourceInfo ResourceInfo;
-	FD3D12ViewSubset ViewSubset;
 
 	FD3D12OfflineDescriptor OfflineCpuHandle;
 
@@ -295,6 +294,7 @@ protected:
 	bool bFirstLinkedObject;
 #endif
 	ERHIDescriptorHeapType const HeapType;
+	FD3D12ViewSubset ViewSubset;
 };
 
 template <typename TParent, typename TDesc>

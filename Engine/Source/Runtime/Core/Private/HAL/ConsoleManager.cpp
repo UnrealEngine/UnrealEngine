@@ -355,13 +355,13 @@ protected: // -----------------------------------------
 #endif
 	//
 	EConsoleVariableFlags Flags;
+
+	/** True if this console variable has been used on the wrong thread and we have warned about it. */
+	mutable bool bWarnedAboutThreadSafety;
 	/** User function to call when the console variable is changed */
 	FConsoleVariableMulticastDelegate OnChangedCallback;
 	/** Store the handle to the delegate assigned via the legacy SetOnChangedCallback() so that the previous can be removed if called again. */
 	FDelegateHandle LegacyDelegateHandle;
-
-	/** True if this console variable has been used on the wrong thread and we have warned about it. */
-	mutable bool bWarnedAboutThreadSafety;
 
 	// @return 0:main thread, 1: render thread, later more
 	uint32 GetShadowIndex() const

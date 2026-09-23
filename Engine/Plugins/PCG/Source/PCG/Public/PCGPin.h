@@ -271,6 +271,11 @@ public:
 	UPROPERTY(meta=(PCGNoHash))
 	FName Label_DEPRECATED = NAME_None;
 
+private:
+	// Keep track if a pin had their properties changed while loading, so UpdatePins will try to break incompatible edges.
+	bool bPropertiesHaveChangedOnDeprecation = false;
+
+public:
 	UPROPERTY(BlueprintReadOnly, TextExportTransient, Category = Properties)
 	TArray<TObjectPtr<UPCGEdge>> Edges;
 
@@ -328,8 +333,6 @@ public:
 private:
 	friend UPCGNode;
 
-	// Keep track if a pin had their properties changed while loading, so UpdatePins will try to break incompatible edges.
-	bool bPropertiesHaveChangedOnDeprecation = false;
 };
 
 #if WITH_EDITOR

@@ -157,25 +157,25 @@ private:
 	/** Defines the mode use when updating the System age. */
 	ENiagaraAgeUpdateMode AgeUpdateMode;
 
+	/** Whether or not the component can render while seeking to the desired age. */
+	bool bCanRenderWhileSeeking;
+
+	bool bLockDesiredAgeDeltaTimeToSeekDelta;
+
+	/** Whether or not the component is currently seeking to the desired time. */
+	bool bIsSeeking;
+
 	/** The desired age of the System instance.  This is only relevant when using the DesiredAge age update mode. */
 	float DesiredAge;
 
 	/** The last desired age value that was handled by the tick function.  This is only relevant when using the DesiredAgeNoSeek age update mode. */
 	float LastHandledDesiredAge;
 
-	/** Whether or not the component can render while seeking to the desired age. */
-	bool bCanRenderWhileSeeking;
-
 	/** The delta time used when seeking to the desired age.  This is only relevant when using the DesiredAge age update mode. */
 	float SeekDelta;
 
-	bool bLockDesiredAgeDeltaTimeToSeekDelta;
-
 	/** The maximum amount of time in seconds to spend seeking to the desired age in a single frame. */
 	float MaxSimTime;
-
-	/** Whether or not the component is currently seeking to the desired time. */
-	bool bIsSeeking;
 
 	UPROPERTY()
 	uint32 bAutoDestroy : 1;

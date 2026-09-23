@@ -4371,7 +4371,6 @@ private:
 	TAsyncAtomic<int32>			RefCount = 1;
 	/** RefCount on the HeaderData information to avoid use-after-free from other threads */
 	TAsyncAtomic<int32>			HeaderRefCount = 1;
-	bool						bHasStartedImportingPackages = false;
 	int32						ProcessedExportBundlesCount = 0;
 	/** Current bundle entry index in the current export bundle */
 	int32						ExportBundleEntryIndex = 0;
@@ -4392,6 +4391,7 @@ private:
 	TAsyncAtomic<bool> ObjectsNowInPhase2 = false;
 	/** Protects against the same package being serialized from different threads. */
 	UE::FMutex                  SerializationMutex;
+	bool						bHasStartedImportingPackages = false;
 
 	struct FAllDependenciesState
 	{

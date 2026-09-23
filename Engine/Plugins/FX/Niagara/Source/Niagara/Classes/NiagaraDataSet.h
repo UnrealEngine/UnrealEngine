@@ -253,10 +253,10 @@ private:
 	uint32 NumSpawnedInstances;
 	/** ID acquire tag used in the last tick. */
 	uint32 IDAcquireTag;
+	RegisterTypeOffsetType RegisterTypeOffsets;
 
 	/** Table containing current base locations for all registers in this dataset. */
 	TArray<uint8*> RegisterTable;//TODO: Should make inline? Feels like a useful size to keep local would be too big.
-	RegisterTypeOffsetType RegisterTypeOffsets;
 };
 
 //////////////////////////////////////////////////////////////////////////

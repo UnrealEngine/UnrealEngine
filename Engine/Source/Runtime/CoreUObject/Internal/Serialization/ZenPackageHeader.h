@@ -12,10 +12,10 @@
 
 struct FZenPackageHeader
 {
-	uint32 ExportCount = 0; // Need to keep this count around after ExportMap is cleared
 	TOptional<FZenPackageVersioningInfo> VersioningInfo;
 	FNameMap NameMap;
 	FName PackageName;
+	uint32 ExportCount = 0; // Need to keep this count around after ExportMap is cleared
 
 	// Backed by IoBuffer
 	const FZenPackageSummary* PackageSummary = nullptr;

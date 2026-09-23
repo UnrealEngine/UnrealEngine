@@ -2337,9 +2337,11 @@ struct FCsvStatSeries
 
 	FCsvStatID StatID;
 	const EType SeriesType;
+	bool bDirty;
 	FString Name;
 
 	uint32 CurrentWriteFrameNumber;
+	int32 ColumnIndex;
 	union
 	{
 		int32   AsIntValue;
@@ -2349,11 +2351,7 @@ struct FCsvStatSeries
 
 	FCsvStreamWriter* Writer;
 
-	int32 ColumnIndex;
-
 	FCsvAggregateStatSeries* LinkedAggregateStatSeries;
-
-	bool bDirty;
 };
 
 
@@ -2465,11 +2463,11 @@ public:
 FCsvStatSeries::FCsvStatSeries(EType InSeriesType, const FCsvStatID& InStatID, FCsvStreamWriter* InWriter, FCsvStatRegister& StatRegister, const FString& ThreadName, FCsvAggregateStatSeries* InLinkedAggregateStatSeries)
 	: StatID(InStatID)
 	, SeriesType(InSeriesType)
-	, CurrentWriteFrameNumber(-1)
-	, Writer(InWriter)
-	, ColumnIndex(-1)
-	, LinkedAggregateStatSeries(InLinkedAggregateStatSeries)
 	, bDirty(false)
+	, CurrentWriteFrameNumber(-1)
+	, ColumnIndex(-1)
+	, Writer(InWriter)
+	, LinkedAggregateStatSeries(InLinkedAggregateStatSeries)
 {
 	CurrentValue.AsTimerCycles = 0;
 

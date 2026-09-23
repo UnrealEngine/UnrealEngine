@@ -2518,8 +2518,8 @@ UNiagaraDataInterfaceSkeletalMesh::UNiagaraDataInterfaceSkeletalMesh(FObjectInit
 	  , SoftSourceActor(nullptr)
 	  , SourceComponent(nullptr)
       , SkinningMode(ENDISkeletalMesh_SkinningMode::SkinOnTheFly)
-	  , WholeMeshLOD(INDEX_NONE)
 	  , ChangeId(0)
+	  , WholeMeshLOD(INDEX_NONE)
 {
 	FNiagaraTypeDefinition Def(UObject::StaticClass());
 	MeshUserParameter.Parameter.SetType(Def);

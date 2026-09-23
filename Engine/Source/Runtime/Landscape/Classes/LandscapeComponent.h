@@ -453,6 +453,7 @@ class ULandscapeComponent : public UPrimitiveComponent
 	/** Number of subsections in X or Y axis */
 	UPROPERTY()
 	int32 NumSubsections;
+	uint32 ChangeTag;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=LandscapeComponent)
 	TObjectPtr<UMaterialInterface> OverrideMaterial;
@@ -493,6 +494,7 @@ class ULandscapeComponent : public UPrimitiveComponent
 	/** U or V offset into the weightmap for the first subsection, in texture UV space */
 	UPROPERTY()
 	float WeightmapSubsectionOffset;
+	FLandscapeGroup* RegisteredLandscapeGroup;
 
 	/** UV offset to Heightmap data from component local coordinates */
 	UPROPERTY()
@@ -655,7 +657,6 @@ public:
 	  */
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TObjectPtr<ULandscapeHeightmapTextureEdgeFixup> RegisteredEdgeFixup;
-	FLandscapeGroup* RegisteredLandscapeGroup;
 
 #if WITH_EDITORONLY_DATA
 	/**	Legacy irrelevant lights */
@@ -747,7 +748,6 @@ public:
 		}
 	};
 	TArray<FExcludeBox> ActiveExcludedBoxes;
-	uint32 ChangeTag;
 
 #if WITH_EDITOR
 	/** Physical material update task */

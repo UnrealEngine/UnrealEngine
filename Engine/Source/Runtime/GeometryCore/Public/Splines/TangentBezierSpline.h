@@ -1249,11 +1249,11 @@ protected:
 
 	/* Tension parameter for auto-computed tangents [0,1] */
 	float Tension = 0.0f;
+	bool bStationaryEndpoint = false;
 
 	/* How tangents should be computed for each point */
 	TArray<ETangentMode> TangentModes;
 
-	bool bStationaryEndpoint = false;
 	
 	TStaticArray<ValueType, TPolyBezierSpline<ValueType>::Base::WindowSize> IntermediateWindow;
 

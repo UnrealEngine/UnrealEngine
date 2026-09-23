@@ -1583,6 +1583,8 @@ struct FUObjectCluster
 
 	/** Root object index */
 	int32 RootIndex;
+	/** Cluster needs dissolving, probably due to PendingKill reference */
+	bool bNeedsDissolving;
 	/** Objects that belong to this cluster */
 	TArray<int32> Objects;
 	/** Other clusters referenced by this cluster */
@@ -1595,9 +1597,6 @@ struct FUObjectCluster
 	/** All verse cells are considered mutable.  They will just be added directly to verse gc when the cluster is marked */
 	TArray<Verse::VCell*> MutableCells;
 #endif
-
-	/** Cluster needs dissolving, probably due to PendingKill reference */
-	bool bNeedsDissolving;
 };
 
 class FUObjectClusterContainer

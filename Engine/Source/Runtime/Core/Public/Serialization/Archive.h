@@ -834,6 +834,12 @@ protected:
 	/** Copies all of the members except CustomVersionContainer */
 	CORE_API void CopyTrivialFArchiveStatusMembers(const FArchiveState& ArchiveStatusToCopy);
 
+	/**
+	 * Indicates if the custom versions container is in a 'reset' state.  This will be used to defer the choice about how to
+	 * populate the container until it is needed, where the read/write state will be known.
+	 */
+	mutable bool bCustomVersionsAreReset;
+
 	/** Whether this archive is for loading data. */
 	uint8 ArIsLoading : 1;
 
@@ -1106,12 +1112,6 @@ protected:
 	/** See SetLocalizationNamespace */
 	CORE_API void SetBaseLocalizationNamespace(const FString& InLocalizationNamespace);
 #endif // USE_STABLE_LOCALIZATION_KEYS
-
-	/**
-	 * Indicates if the custom versions container is in a 'reset' state.  This will be used to defer the choice about how to
-	 * populate the container until it is needed, where the read/write state will be known.
-	 */
-	mutable bool bCustomVersionsAreReset;
 
 private:
 	/** Linked list to all proxies */

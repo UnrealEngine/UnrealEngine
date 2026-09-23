@@ -310,6 +310,7 @@ struct FCompareULandscapeComponentClosest
 
 ULandscapeComponent::ULandscapeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, ChangeTag(0)
 	, bNaniteActive(false)
 #if WITH_EDITORONLY_DATA
 	, LayerUpdateFlagPerMode(0)
@@ -320,7 +321,6 @@ ULandscapeComponent::ULandscapeComponent(const FObjectInitializer& ObjectInitial
 	, PhysicalMaterialHash(0)
 #endif
 	, GrassData(MakeShared<FLandscapeComponentGrassData>())
-	, ChangeTag(0)
 {
 	SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	SetGenerateOverlapEvents(false);

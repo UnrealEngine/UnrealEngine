@@ -166,12 +166,12 @@ struct FPrimitiveSceneInfoAdapter
 FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAdapter, FScene* InScene):
 	Proxy(InAdapter.SceneProxy),
 	PrimitiveComponentId(InAdapter.ComponentId),
+	GpuLodInstanceRadius(0),
 	DefaultDynamicHitProxy(NULL),
 	LastRenderTime(-FLT_MAX),
 	LightList(NULL),
 	Scene(InScene),
 	NumMobileDynamicLocalLights(0),
-	GpuLodInstanceRadius(0),
 	PersistentIndex(FPersistentPrimitiveIndex{ INDEX_NONE }),
 	PrimitiveComponentInterfaceForDebuggingOnly(InAdapter.PrimitiveComponentInterface),
 	SceneData(InAdapter.SceneData),	

@@ -966,6 +966,7 @@ protected:
 	/** The override value for bAllowCullingForLocalPlayers from the Effect Type. */
 	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (EditCondition = bOverrideAllowCullingForLocalPlayers))
 	uint32 bAllowCullingForLocalPlayersOverride : 1;
+	FNiagaraDataSetAccessor<ENiagaraExecutionState> SystemExecutionStateAccessor;
 
 	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (EditCondition="bOverrideScalabilitySettings", DisplayInScalabilityContext))
 	FNiagaraSystemScalabilityOverrides SystemScalabilityOverrides;
@@ -1120,6 +1121,11 @@ protected:
 
 	UPROPERTY()
 	ENiagaraEmitterImportance MaxEmitterImportance = ENiagaraEmitterImportance::Low;
+	uint32 bIsValidCached : 1;
+	uint32 bIsReadyToRunCached : 1;
+	uint32 bNeedsAsyncOptimize : 1;
+	uint32 bLwcEnabledSettingCached : 1;
+
 	
 	/** Array of emitter indices sorted by execution priority. The emitters will be ticked in this order. Please note that some indices may have the top bit set (kStartNewOverlapGroupBit)
 	* to indicate synchronization points in parallel execution, so mask it out before using the values as indices in the emitters array.
@@ -1134,13 +1140,7 @@ protected:
 	/** Precomputed emitter renderer draw order, since emitters & renderers are not dynamic we can do this. */
 	TArray<int32> RendererDrawOrder;
 
-	uint32 bIsValidCached : 1;
-	uint32 bIsReadyToRunCached : 1;
-	uint32 bNeedsAsyncOptimize : 1;
-	uint32 bLwcEnabledSettingCached : 1;
-
 	TOptional<float> MaxDeltaTime;
-	FNiagaraDataSetAccessor<ENiagaraExecutionState> SystemExecutionStateAccessor;
 	TArray<FNiagaraDataSetAccessor<ENiagaraExecutionState>> EmitterExecutionStateAccessors;
 	TArray<TArray<FNiagaraDataSetAccessor<FNiagaraSpawnInfo>>> EmitterSpawnInfoAccessors;
 

@@ -747,6 +747,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Mesh")
 	ENDISkeletalMesh_SkinningMode SkinningMode;
 
+	/** Cached change id off of the data interface.*/
+	uint32 ChangeId;
+
 	/** Sampling regions on the mesh from which to sample. Leave this empty to sample from the whole mesh. */
 	UPROPERTY(EditAnywhere, Category="Mesh")
 	TArray<FName> SamplingRegions;
@@ -790,9 +793,6 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, Category = "Performance")
 	bool bReadDeformedGeometry = true;
-
-	/** Cached change id off of the data interface.*/
-	uint32 ChangeId;
 
 	//~ UObject interface
 	NIAGARA_API virtual void PostInitProperties()override;

@@ -99,10 +99,10 @@ private:
 	// before `Self` is initialized.
 	TSharedPtr<FThreadImpl, ESPMode::ThreadSafe> Self;
 
-	TAtomic<bool> bIsInitialized{ false };
-
 	TUniqueFunction<void()> ThreadFunction;
 	TUniqueFunction<void()> SingleThreadTickFunction;
+	TAtomic<bool> bIsInitialized{ false };
+
 	TUniquePtr<FRunnableThread> RunnableThread;
 };
 

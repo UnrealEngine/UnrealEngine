@@ -212,6 +212,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	EOptimusNodePinStorageType StorageType_DEPRECATED = EOptimusNodePinStorageType::Value;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FName DisplayName;
 	
 	UPROPERTY()
 	FOptimusDataDomain DataDomain;
@@ -222,7 +223,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TArray<TObjectPtr<UOptimusNodePin>> SubPins;
 
-	FName DisplayName;
 };
 
 #undef UE_API

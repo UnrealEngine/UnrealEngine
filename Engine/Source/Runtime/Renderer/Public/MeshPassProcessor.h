@@ -2069,10 +2069,10 @@ class FMeshPassProcessor : public IPSOCollector
 {
 public:
 
-	EMeshPass::Type MeshPassType;
 	const FScene* RESTRICT Scene;
 	ERHIFeatureLevel::Type FeatureLevel;
 	EShaderPlatform ShaderPlatform;
+	EMeshPass::Type MeshPassType;
 	const FSceneView* ViewIfDynamicMeshCommand;
 	FMeshPassDrawListContext* DrawListContext;
 		

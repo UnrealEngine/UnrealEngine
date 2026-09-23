@@ -89,6 +89,11 @@ public:
 	UPROPERTY()
 	TEnumAsByte<enum EUserDefinedStructureStatus> Status;
 
+protected:
+	/** Bool to indicate we want to initialize a version of this struct without defaults, this is set while allocating the DefaultStructInstance itself */
+	bool bIgnoreStructDefaults;
+
+public:
 	/** Uniquely identifies this specific user struct */
 	UPROPERTY(AssetRegistrySearchable)
 	FGuid Guid;
@@ -101,8 +106,6 @@ protected:
 	/** Default instance of this struct with default values filled in, used to initialize structure */
 	FUserStructOnScopeIgnoreDefaults DefaultStructInstance;
 
-	/** Bool to indicate we want to initialize a version of this struct without defaults, this is set while allocating the DefaultStructInstance itself */
-	bool bIgnoreStructDefaults;
 
 public:
 #if WITH_EDITOR

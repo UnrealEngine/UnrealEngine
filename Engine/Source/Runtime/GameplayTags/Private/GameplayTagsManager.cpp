@@ -3124,8 +3124,8 @@ bool FRestrictedGameplayTagTableRow::operator!=(FRestrictedGameplayTagTableRow c
 
 FGameplayTagNode::FGameplayTagNode(FName InTag, FName InFullTag, TSharedPtr<FGameplayTagNode> InParentNode, bool InIsExplicitTag, bool InIsRestrictedTag, bool InAllowNonRestrictedChildren)
 	: Tag(InTag)
-	, ParentNode(InParentNode)
 	, NetIndex(INVALID_TAGNETINDEX)
+	, ParentNode(InParentNode)
 {
 	// Manually construct the tag container as we want to bypass the safety checks
 	CompleteTagWithParents.GameplayTags.Add(FGameplayTag(InFullTag));

@@ -581,6 +581,7 @@ private:
 	FNiagaraUserRedirectionParameterStore* OverrideParameters;
 	TWeakObjectPtr<USceneComponent> WeakAttachComponent;
 	TUniquePtr<INiagaraSceneComponentUtils> SceneComponentUtils;
+	FNiagaraSystemInstanceID ID;
 
 	/** The owner's transform, rebased onto LWCTile. See GetTileRelativeTransform. */
 	FTransform TileRelativeTransform;
@@ -618,7 +619,6 @@ private:
 	float WarmupTickDelta = 0;
 	
 	FName IDName;
-	FNiagaraSystemInstanceID ID;
 
 	//-TODO:Stateless:
 	//TArray<TSharedRef<FNiagaraEmitterInstanceImpl, ESPMode::ThreadSafe>> Emitters;
@@ -748,8 +748,6 @@ public:
 
 	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
-	bool bHasActiveGPUEmitters = false;
-
 	int32 GPUDataInterfaceInstanceDataSize = 0;
 	TArray<TPair<TWeakObjectPtr<UNiagaraDataInterface>, int32>> GPUDataInterfaces;
 
@@ -787,8 +785,6 @@ public:
 		}
 	};
 
-	FRandomStream	SystemState_RandomStream;
-
 	FInstanceParameters GatheredInstanceParameters;
 
 	void InitSystemState();
@@ -799,6 +795,10 @@ public:
 	float			SystemState_CurrentLoopDelay = 0.0f;
 	float			SystemState_CurrentLoopAgeStart = 0.0f;
 	float			SystemState_CurrentLoopAgeEnd = 0.0f;
+	FRandomStream	SystemState_RandomStream;
+
+	bool bHasActiveGPUEmitters = false;
+
 };
 
 inline void FNiagaraSystemInstance::SetLODDistance(float InLODDistance, float InMaxLODDistance, bool bOverride)

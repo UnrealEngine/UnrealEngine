@@ -780,6 +780,8 @@ private:
 	UPROPERTY()
 	bool bVersioningEnabled = false;
 
+	bool bFullyLoaded = false;
+
 	/** Contains all of the versioned emitter data. */
 	UPROPERTY()
 	TArray<FVersionedNiagaraEmitterData> VersionData;
@@ -1064,8 +1066,6 @@ private:
 	UPROPERTY()
 	TArray<FParameterDefinitionsSubscription> ParameterDefinitionsSubscriptions;
 #endif
-
-	bool bFullyLoaded = false;
 
 #if WITH_EDITOR
 	FOnPropertiesChanged OnPropertiesChangedDelegate;

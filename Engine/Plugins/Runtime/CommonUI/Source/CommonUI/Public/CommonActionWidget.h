@@ -118,6 +118,7 @@ protected:
 	TObjectPtr<class UInputAction> EnhancedInputAction;
 
 	FUIActionBindingHandle DisplayedBindingHandle;
+	bool bAlwaysHideOverride = false;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -161,7 +162,6 @@ protected:
 	UPROPERTY()
 	FSlateBrush Icon;
 
-	bool bAlwaysHideOverride = false;
 };
 
 #undef UE_API
