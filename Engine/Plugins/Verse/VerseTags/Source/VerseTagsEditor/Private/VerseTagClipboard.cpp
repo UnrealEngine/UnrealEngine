@@ -104,14 +104,14 @@ namespace VerseTagClipboardLocals
 		return Class && Class->IsChildOf<UClass>();
 	}
 
-	/** ParseTagTypes plus the limits a paste imposes: at least one tag type, and at most MaxTagTypes. */
-	static bool ParseTagTypesForPaste(const FString& Text, TArray<FVerseTagTypeInfo>& OutTagTypes, TArray<FString>& OutDroppedPaths, int32 MaxTagTypes)
+	/** ParseTagTypes plus what a paste needs: at least one tag type, and exactly one for a single-tag holder. */
+	static bool ParseTagTypesForPaste(const FString& Text, TArray<FVerseTagTypeInfo>& OutTagTypes, TArray<FString>& OutDroppedPaths, bool bSingleTag)
 	{
 		if (!Clipboard::ParseTagTypes(Text, OutTagTypes, &OutDroppedPaths) || OutTagTypes.IsEmpty())
 		{
 			return false;
 		}
-		return MaxTagTypes == INDEX_NONE || OutTagTypes.Num() <= MaxTagTypes;
+		return !bSingleTag || OutTagTypes.Num() == 1;
 	}
 
 	static FString ReadClipboardText()
@@ -213,23 +213,23 @@ namespace UE::VerseTagsEditorUIUtil::Clipboard
 		}
 	}
 
-	bool CanPasteTagTypes(int32 MaxTagTypes)
+	bool CanPasteTagTypes(bool bSingleTag)
 	{
 		TArray<FVerseTagTypeInfo> TagTypes;
 		TArray<FString> DroppedPaths;
-		return VerseTagClipboardLocals::ParseTagTypesForPaste(VerseTagClipboardLocals::ReadClipboardText(), TagTypes, DroppedPaths, MaxTagTypes);
+		return VerseTagClipboardLocals::ParseTagTypesForPaste(VerseTagClipboardLocals::ReadClipboardText(), TagTypes, DroppedPaths, bSingleTag);
 	}
 
-	bool PasteTagTypes(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, int32 MaxTagTypes)
+	bool PasteTagTypes(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, bool bSingleTag)
 	{
-		return PasteTagTypes(TagHolders, VerseTagClipboardLocals::ReadClipboardText(), MaxTagTypes);
+		return PasteTagTypesFromText(TagHolders, VerseTagClipboardLocals::ReadClipboardText(), bSingleTag);
 	}
 
-	bool PasteTagTypes(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, const FString& Text, int32 MaxTagTypes)
+	bool PasteTagTypesFromText(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, const FString& Text, bool bSingleTag)
 	{
 		TArray<FVerseTagTypeInfo> TagTypes;
 		TArray<FString> DroppedPaths;
-		if (!VerseTagClipboardLocals::ParseTagTypesForPaste(Text, TagTypes, DroppedPaths, MaxTagTypes))
+		if (!VerseTagClipboardLocals::ParseTagTypesForPaste(Text, TagTypes, DroppedPaths, bSingleTag))
 		{
 			return false;
 		}

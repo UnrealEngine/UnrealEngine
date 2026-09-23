@@ -288,12 +288,12 @@ void FVerseTagTypeInfoCustomization::CopyTags()
 
 void FVerseTagTypeInfoCustomization::PasteTags()
 {
-	UE::VerseTagsEditorUIUtil::Clipboard::PasteTagTypes(MakeTagHolders(StructPropertyHandle), /*MaxTagTypes*/ 1);
+	UE::VerseTagsEditorUIUtil::Clipboard::PasteTagTypes(MakeTagHolders(StructPropertyHandle), /*bSingleTag*/ true);
 }
 
 bool FVerseTagTypeInfoCustomization::CanPasteTags() const
 {
-	return StructPropertyHandle && !StructPropertyHandle->IsEditConst() && UE::VerseTagsEditorUIUtil::Clipboard::CanPasteTagTypes(/*MaxTagTypes*/ 1);
+	return StructPropertyHandle && !StructPropertyHandle->IsEditConst() && UE::VerseTagsEditorUIUtil::Clipboard::CanPasteTagTypes(/*bSingleTag*/ true);
 }
 
 FText FVerseTagTypeInfoCustomization::GetSelectedTagText() const

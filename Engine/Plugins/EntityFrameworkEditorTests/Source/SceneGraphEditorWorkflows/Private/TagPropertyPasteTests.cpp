@@ -209,7 +209,7 @@ namespace FTagPropertyPasteTests
 		}
 
 		/** Copy from SrcComp and Paste onto the target, with the copied text handed straight to the paste. */
-		void CopyPaste(const UScriptStruct* Struct, ETarget Target, int32 MaxTagTypes)
+		void CopyPaste(const UScriptStruct* Struct, ETarget Target, bool bSingleTag)
 		{
 			verse::component* Dst = DstFor(Target);
 			if (!SrcComp || !Dst)
@@ -229,7 +229,7 @@ namespace FTagPropertyPasteTests
 			const FString Text = ExportOf(SrcHolder);
 			TArray<FVerseTagTypeInfo> Parsed;
 			TestTrue(TEXT("Copied text names the tag type"), Clipboard::ParseTagTypes(Text, Parsed) && Parsed.Num() == 1);
-			TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypes({ DstHolder }, Text, MaxTagTypes));
+			TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypesFromText({ DstHolder }, Text, bSingleTag));
 
 			TestTrue(TEXT("Destination holds the pasted tag"), HasOnlyTag(DstHolder, TagClass));
 			TestEqual(TEXT("Paste created no tag instances under the destination"), TagInstancesOwnedBy(Dst).Num(), 0);
@@ -342,12 +342,12 @@ namespace FTagPropertyPasteTests
 
 		Describe("Context menu copy/paste", [this]()
 		{
-			It("tag_type_info onto a prefab archetype", [this]() { CopyPaste(FVerseTagTypeInfo::StaticStruct(), ETarget::PrefabArchetype, 1); });
-			It("tag_type_info onto a level component", [this]() { CopyPaste(FVerseTagTypeInfo::StaticStruct(), ETarget::PlainLevelComponent, 1); });
-			It("tag_type_info_container onto a prefab archetype", [this]() { CopyPaste(FVerseTagTypeInfoContainer::StaticStruct(), ETarget::PrefabArchetype, INDEX_NONE); });
-			It("tag_type_info_container onto a level component", [this]() { CopyPaste(FVerseTagTypeInfoContainer::StaticStruct(), ETarget::PlainLevelComponent, INDEX_NONE); });
-			It("tag_instance_container onto a prefab archetype", [this]() { CopyPaste(FVerseTagInstanceContainer::StaticStruct(), ETarget::PrefabArchetype, INDEX_NONE); });
-			It("tag_instance_container onto a level component", [this]() { CopyPaste(FVerseTagInstanceContainer::StaticStruct(), ETarget::PlainLevelComponent, INDEX_NONE); });
+			It("tag_type_info onto a prefab archetype", [this]() { CopyPaste(FVerseTagTypeInfo::StaticStruct(), ETarget::PrefabArchetype, /*bSingleTag*/ true); });
+			It("tag_type_info onto a level component", [this]() { CopyPaste(FVerseTagTypeInfo::StaticStruct(), ETarget::PlainLevelComponent, /*bSingleTag*/ true); });
+			It("tag_type_info_container onto a prefab archetype", [this]() { CopyPaste(FVerseTagTypeInfoContainer::StaticStruct(), ETarget::PrefabArchetype, /*bSingleTag*/ false); });
+			It("tag_type_info_container onto a level component", [this]() { CopyPaste(FVerseTagTypeInfoContainer::StaticStruct(), ETarget::PlainLevelComponent, /*bSingleTag*/ false); });
+			It("tag_instance_container onto a prefab archetype", [this]() { CopyPaste(FVerseTagInstanceContainer::StaticStruct(), ETarget::PrefabArchetype, /*bSingleTag*/ false); });
+			It("tag_instance_container onto a level component", [this]() { CopyPaste(FVerseTagInstanceContainer::StaticStruct(), ETarget::PlainLevelComponent, /*bSingleTag*/ false); });
 
 			It("pastes across tag property types", [this]()
 			{
@@ -363,7 +363,7 @@ namespace FTagPropertyPasteTests
 				}
 				SrcHolder->AddTag(FVerseTagTypeInfo(TagClass));
 
-				TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypes({ DstHolder }, ExportOf(SrcHolder)));
+				TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypesFromText({ DstHolder }, ExportOf(SrcHolder)));
 				TestTrue(TEXT("Destination holds the pasted tag"), HasOnlyTag(DstHolder, TagClass));
 			});
 
@@ -423,7 +423,7 @@ namespace FTagPropertyPasteTests
 				SrcHolder->AddTag(Ducati);
 				DstHolder->AddTag(Ducati);
 
-				TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypes({ DstHolder }, ExportOf(SrcHolder)));
+				TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypesFromText({ DstHolder }, ExportOf(SrcHolder)));
 				TestEqual(TEXT("Destination holds both tags"), NumTags(DstHolder), 2);
 				TestTrue(TEXT("Destination gained the missing tag"), DstHolder->ContainsTag(FVerseTagTypeInfo(TagClass)));
 				TestTrue(TEXT("Destination kept its own tag"), DstHolder->ContainsTag(Ducati));
@@ -446,7 +446,7 @@ namespace FTagPropertyPasteTests
 				const FString Text = ExportOf(EmptyHolder);
 				TArray<FVerseTagTypeInfo> Parsed;
 				TestTrue(TEXT("An empty tag list is tag text"), Clipboard::ParseTagTypes(Text, Parsed) && Parsed.IsEmpty());
-				TestFalse(TEXT("Paste is refused"), Clipboard::PasteTagTypes({ DstHolder }, Text));
+				TestFalse(TEXT("Paste is refused"), Clipboard::PasteTagTypesFromText({ DstHolder }, Text));
 				TestTrue(TEXT("Destination keeps its tag"), HasOnlyTag(DstHolder, TagClass));
 			});
 
@@ -463,7 +463,7 @@ namespace FTagPropertyPasteTests
 				}
 				const FString Text = Clipboard::ExportTagTypes({ FVerseTagTypeInfo(TagClass), FVerseTagTypeInfo(verse::verse_tags_test_tag_vehicle_bike_ducati::StaticClass()) });
 
-				TestFalse(TEXT("Paste onto a single tag is refused"), Clipboard::PasteTagTypes({ DstHolder }, Text, 1));
+				TestFalse(TEXT("Paste onto a single tag is refused"), Clipboard::PasteTagTypesFromText({ DstHolder }, Text, /*bSingleTag*/ true));
 				TestEqual(TEXT("Destination is untouched"), NumTags(DstHolder), 0);
 			});
 
@@ -482,7 +482,7 @@ namespace FTagPropertyPasteTests
 				TestTrue(TEXT("Fixture tag is abstract"), AbstractTagClass->HasAnyClassFlags(CLASS_Abstract));
 				const FString Text = FString::Printf(TEXT("(Tags=(\"%s\",\"%s\"))"), *AbstractTagClass->GetPathName(), *TagClass->GetPathName());
 
-				TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypes({ DstHolder }, Text));
+				TestTrue(TEXT("Paste applies"), Clipboard::PasteTagTypesFromText({ DstHolder }, Text));
 				TestTrue(TEXT("Only the instantiable tag was pasted"), HasOnlyTag(DstHolder, TagClass));
 			});
 
@@ -503,7 +503,7 @@ namespace FTagPropertyPasteTests
 				{
 					TArray<FVerseTagTypeInfo> Parsed;
 					TestTrue(TEXT("Envelope is tag text naming no tag type"), Clipboard::ParseTagTypes(Text, Parsed) && Parsed.IsEmpty());
-					TestFalse(TEXT("Paste is refused"), Clipboard::PasteTagTypes({ DstHolder }, Text));
+					TestFalse(TEXT("Paste is refused"), Clipboard::PasteTagTypesFromText({ DstHolder }, Text));
 					TestTrue(TEXT("Destination keeps its tag"), HasOnlyTag(DstHolder, TagClass));
 				}
 			});

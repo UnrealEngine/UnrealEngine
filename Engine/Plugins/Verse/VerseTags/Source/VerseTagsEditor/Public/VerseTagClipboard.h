@@ -29,18 +29,18 @@ namespace UE::VerseTagsEditorUIUtil
 		VERSETAGSEDITOR_API void CopyTagTypes(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders);
 
 		/**
-		 * True when the clipboard holds one exported tag property naming at least one tag type and at most MaxTagTypes,
-		 * INDEX_NONE for no limit. Holders that store a single tag pass 1.
+		 * True when the clipboard holds one exported tag property naming at least one tag type.
+		 * Holders that store a single tag pass bSingleTag, and then the clipboard has to name exactly one.
 		 */
-		VERSETAGSEDITOR_API bool CanPasteTagTypes(int32 MaxTagTypes = INDEX_NONE);
+		VERSETAGSEDITOR_API bool CanPasteTagTypes(bool bSingleTag = false);
 
 		/**
 		 * Adds the clipboard's tag types to every holder inside one transaction, keeping the tags already there.
-		 * Returns false, changing nothing, when CanPasteTagTypes(MaxTagTypes) is false.
+		 * Returns false, changing nothing, when CanPasteTagTypes(bSingleTag) is false.
 		 */
-		VERSETAGSEDITOR_API bool PasteTagTypes(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, int32 MaxTagTypes = INDEX_NONE);
+		VERSETAGSEDITOR_API bool PasteTagTypes(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, bool bSingleTag = false);
 
-		/** The clipboard paste applied to Text instead of the clipboard contents. */
-		VERSETAGSEDITOR_API bool PasteTagTypes(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, const FString& Text, int32 MaxTagTypes = INDEX_NONE);
+		/** PasteTagTypes applied to Text instead of the clipboard contents. */
+		VERSETAGSEDITOR_API bool PasteTagTypesFromText(TConstArrayView<TSharedPtr<IVerseTagHolder>> TagHolders, const FString& Text, bool bSingleTag = false);
 	}
 }
