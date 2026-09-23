@@ -1394,7 +1394,7 @@ bool DebugModeRequiresFakeShading()
         (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_CLIPMAP      ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH    ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT        ) |
-        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS		   ) |
+        (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_CLIPMAP	   ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH    ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT      ) |
         (1ull << PATH_TRACER_DEBUG_VIZ_HITKIND                 ) |
@@ -1626,7 +1626,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 					break;
 				}
 				case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT:
-				case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS:
+				case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_CLIPMAP:
                 case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH:
 				{
 					FDecalLoopCount DecalLoopCount = DecalGridLookup(TranslatedWorldPos);

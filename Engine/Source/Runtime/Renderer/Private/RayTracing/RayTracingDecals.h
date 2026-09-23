@@ -17,13 +17,12 @@ class FGlobalShaderMap;
 enum EBlendMode : int;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRayTracingDecals, RENDERER_API)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, Grid)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, Grid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, GridData)
-	SHADER_PARAMETER(FVector3f, TranslatedBoundMin)
-	SHADER_PARAMETER(FVector3f, TranslatedBoundMax)
 	SHADER_PARAMETER(uint32, GridResolution)
 	SHADER_PARAMETER(uint32, GridMaxCount)
-	SHADER_PARAMETER(uint32, GridAxis)
+	SHADER_PARAMETER(uint32, GridNumClipmaps)
+	SHADER_PARAMETER(float , GridExtents)
 	SHADER_PARAMETER(uint32, Count)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
