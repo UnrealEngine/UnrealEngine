@@ -4473,9 +4473,25 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 	FRigVMControllerCompileBracketScope CompileScope(this);
 
 	TArray<TGuardValue<bool>> EditGuards;
+	TArray<TGuardValue<FRigVMController_RequestLocalizeFunctionDelegate>> LocalizeFunctionGuards;
 	for (URigVMGraph* CreatedGraph : Factory.CreatedGraphs)
 	{
 		EditGuards.Emplace(CreatedGraph->bEditable, true);
+
+		// Nodes within an imported sub graph are added through the controller of that sub graph, not
+		// through this one - so hand our localization delegate down. Without it a function reference
+		// nested inside a pasted function has no way to get its function localized into the target
+		// library and gets dropped instead.
+		if(RequestLocalizeFunctionDelegate.IsBound())
+		{
+			if(URigVMController* ControllerForGraph = GetControllerForGraph(CreatedGraph))
+			{
+				if(ControllerForGraph != this)
+				{
+					LocalizeFunctionGuards.Emplace(ControllerForGraph->RequestLocalizeFunctionDelegate, RequestLocalizeFunctionDelegate);
+				}
+			}
+		}
 	}
 
 	TMap<URigVMGraph*, TArray<FName>> NodeNamesPerGraph;

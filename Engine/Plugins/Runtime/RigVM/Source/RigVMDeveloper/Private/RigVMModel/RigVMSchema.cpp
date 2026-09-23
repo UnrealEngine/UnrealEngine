@@ -385,6 +385,15 @@ bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* 
 			URigVMFunctionLibrary* TargetLibrary = Graph->GetDefaultFunctionLibrary();
 			URigVMLibraryNode* LocalizedFunctionDefinition = TargetLibrary->FindPreviouslyLocalizedFunction(FunctionDefinition.LibraryPointer);
 
+			// The localization meta data only covers functions this library localized itself. A function
+			// can also arrive here by other means - most notably copy / paste, where the user pastes a
+			// nested function and its parent one by one - so fall back to matching by name and signature
+			// before localizing (or dropping) the reference.
+			if(LocalizedFunctionDefinition == nullptr)
+			{
+				LocalizedFunctionDefinition = TargetLibrary->FindFunctionMatchingHeader(FunctionDefinition);
+			}
+
 			if((LocalizedFunctionDefinition == nullptr) && InController->RequestLocalizeFunctionDelegate.IsBound())
 			{
 				if(InController->RequestLocalizeFunctionDelegate.Execute(FunctionDefinition.LibraryPointer))

@@ -72,6 +72,15 @@ public:
 	// and use this method to avoid redundant localizations.
 	UE_API URigVMLibraryNode* FindPreviouslyLocalizedFunction(FRigVMGraphFunctionIdentifier InFunctionToLocalize);
 
+	// Returns a function of this library which carries the same name and argument signature as the
+	// provided header, or nullptr. Unlike FindPreviouslyLocalizedFunction this doesn't rely on the
+	// localization meta data, nor on the header's function being resolvable - so it also matches
+	// functions that got into this library by other means, such as copy / paste.
+	UE_API URigVMLibraryNode* FindFunctionMatchingHeader(const FRigVMGraphFunctionHeader& InHeader) const;
+
+	// Returns true if the provided function's arguments match the ones of the provided header.
+	static UE_API bool DoesFunctionMatchHeaderArguments(const URigVMLibraryNode* InFunction, const FRigVMGraphFunctionHeader& InHeader);
+
 	UE_API const FSoftObjectPath GetFunctionHostObjectPath() const;
 	URigVMFunctionLibrary_GetFunctionHostObjectPath GetFunctionHostObjectPathDelegate;
 
