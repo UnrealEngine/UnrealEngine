@@ -22,6 +22,7 @@
 #include "Iris/Serialization/NetSerializer.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
+#include "Hash/xxhash.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/Core/Trace/NetDebugName.h"
@@ -326,7 +327,7 @@ static void OutputDescriptorMemberHashToString(FNetSerializationContext Context,
 
 			// Calculate and print hash 
 			// Hash the serialized buffer
-			const uint64 MemberDefaultHash = CityHash64((const char*)HashBuffer, Writer.GetPosBytes());
+			const uint64 MemberDefaultHash = FXxHash64::HashBuffer(HashBuffer, Writer.GetPosBytes()).Hash;
 		
 			StringBuilder.Appendf(TEXT("%s Serializer: %s Hash: 0x%" UINT64_x_FMT "\n"), ToCStr(MemberDebugDescriptors[MemberIt].DebugName), ToCStr(MemberSerializerDescriptor.Serializer->Name), MemberDefaultHash);
 		}
@@ -1023,7 +1024,7 @@ static void BuildDescriptorMemberState(FNetSerializationContext Context, uint32*
 				}
 				Writer.CommitWrites();
 
-				Member.Hash = CityHash64((const char*)HashBuffer, Writer.GetPosBytes());
+				Member.Hash = FXxHash64::HashBuffer(HashBuffer, Writer.GetPosBytes()).Hash;
 			}
 		}
 	}

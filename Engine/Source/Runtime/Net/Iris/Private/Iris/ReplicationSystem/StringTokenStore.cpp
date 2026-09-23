@@ -6,7 +6,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetSerializationContext.h"
-#include "Hash/CityHash.h"
+#include "Hash/xxhash.h"
 
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #	define UE_NET_ENABLE_STRING_TOKEN_LOG 0
@@ -53,7 +53,7 @@ FNetTokenDataStore::FNetTokenStoreKey FStringTokenStore::GetOrCreatePersistentSt
 
 	// Hash name
 	const uint32 NameSize = Length * sizeof(TCHAR);
-	uint64 HashedName = CityHash64((const char*)Name, NameSize);
+	uint64 HashedName = FXxHash64::HashBuffer(Name, NameSize).Hash;
 	
 	if (const FNetTokenStoreKey* ExistingKey = HashToKey.Find(HashedName))
 	{

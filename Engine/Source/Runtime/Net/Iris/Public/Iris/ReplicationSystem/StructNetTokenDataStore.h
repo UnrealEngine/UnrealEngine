@@ -113,7 +113,7 @@ namespace UE::Net
 	 *		uint64 GetUniqueKey()
 	 *		{
 	 *			FString Combo = Left+Right;
-	 *			return CityHash64((const char*)Combo, Combo.Num()*sizeof(TCHAR));
+	 *			return FXxHash64::HashBuffer(*Combo, Combo.Len()*sizeof(TCHAR)).Hash;
 	 *		}
 	 *  };
 	 *

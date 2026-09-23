@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Hash/xxhash.h"
 #include "Templates/UnrealTemplate.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/Trace/NetDebugName.h"
@@ -145,7 +146,7 @@ const UE::Net::FReplicationStateDescriptor StateName::sReplicationStateDescripto
 	static_cast<uint16>(0U), /* RepIndexCount */ \
 	static_cast<uint16>(UE::Net::Private::GetMemberChangeMaskSize(sReplicationStateChangeMaskDescriptors)), /* ChangeMaskBitCount */ \
 	offsetof(StateName, ChangeMask), \
-	[](){return UE::Net::FReplicationStateIdentifier({ CityHash64(#StateName, strlen(#StateName))});}(), \
+	[](){return UE::Net::FReplicationStateIdentifier({ FXxHash64::HashBuffer(#StateName, sizeof(#StateName) - 1).Hash });}(), \
 	Construct##StateName, \
 	Destruct##StateName, \
 	static_cast<UE::Net::CreateAndRegisterReplicationFragmentFunc>(nullptr), \

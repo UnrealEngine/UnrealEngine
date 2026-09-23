@@ -23,7 +23,7 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializers.h"
 #include "HAL/ConsoleManager.h"
-#include "Hash/CityHash.h"
+#include "Hash/xxhash.h"
 #include "Logging/LogMacros.h"
 #include "Misc/App.h"
 #include "Misc/EnumClassFlags.h"
@@ -1010,7 +1010,7 @@ bool FPropertyReplicationStateDescriptorBuilder::CalculateDefaultStateChecksum(c
 	Writer.CommitWrites();
 
 	// Hash the serialized buffer
-	OutHashValue = CityHash64((const char*)TempBuffer.GetData(), Writer.GetPosBytes());
+	OutHashValue = FXxHash64::HashBuffer(TempBuffer.GetData(), Writer.GetPosBytes()).Hash;
 
 	return true;
 }
@@ -1989,17 +1989,18 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 		}
 
 		// Use the full pathname as part of the identifier to ensure that it is unique
-		uint64 Seed = 0;
+		FXxHash64Builder IdentifierBuilder;
 		const uint32 PathLen(BuildParams.PathName ? BuildParams.PathName->Len() : 0);
 		if (PathLen)
 		{
-			Seed = CityHash64((const char*)BuildParams.PathName->GetData(), PathLen * sizeof(FStringBuilderBase::ElementType));
+			IdentifierBuilder.Update(BuildParams.PathName->GetData(), PathLen * sizeof(FStringBuilderBase::ElementType));
 		}
 		FString UpperCaseNameForHash(StateName);
 		// Append MemberCount, FunctionCount and ChangeMaskBitcount to get some validation of the descriptor.
 		UpperCaseNameForHash.Appendf(TEXT("%u%u%u"), Descriptor->MemberCount, Descriptor->FunctionCount, Descriptor->ChangeMaskBitCount);
 		UpperCaseNameForHash.ToUpperInline();
-		Descriptor->DescriptorIdentifier.Value = CityHash64WithSeed(*UpperCaseNameForHash, UpperCaseNameForHash.NumBytesWithNull(), Seed);
+		IdentifierBuilder.Update(*UpperCaseNameForHash, UpperCaseNameForHash.NumBytesWithNull());
+		Descriptor->DescriptorIdentifier.Value = IdentifierBuilder.Finalize().Hash;
 
 		UE_LOG_DESCRIPTORBUILDER(Verbose, "Generated identifier(0x%" UINT64_x_FMT ") From %ls:%ls", Descriptor->DescriptorIdentifier.Value, *WriteToString<128>(PathLen ? BuildParams.PathName->ToView() : TEXTVIEW("")), *StateName);
 

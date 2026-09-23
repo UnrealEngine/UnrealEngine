@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Net/Core/Trace/NetDebugName.h"
-#include "Hash/CityHash.h"
+#include "Hash/xxhash.h"
 #include "Containers/Map.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -87,7 +87,7 @@ bool FPersistentNetDebugNames::CreatePersistentNetDebugName(const TCHAR* Name, u
 	const uint32 NameSize = Length * sizeof(TCHAR);
 
 	// Hash name
-	const uint64 HashedName = CityHash64((const char*)Name, NameSize);
+	const uint64 HashedName = FXxHash64::HashBuffer(Name, NameSize).Hash;
 	
 	FNetDebugName* PersistentName = nullptr;
 

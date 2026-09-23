@@ -7,7 +7,7 @@
 #include "Iris/Core/MemoryLayoutUtil.h"
 #include "Net/Core/NetBitArray.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
-#include "Hash/CityHash.h"
+#include "Hash/xxhash.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformString.h"
@@ -177,8 +177,9 @@ FReplicationProtocolIdentifier FReplicationProtocolManager::CalculateProtocolIde
 		IdBuffer.Add(Info.Descriptor->DescriptorIdentifier.DefaultStateHash);
 	}
 
-	FReplicationProtocolIdentifier ProtocolIdentifier;
-	ProtocolIdentifier = CityHash32(reinterpret_cast<const char*>(IdBuffer.GetData()), sizeof(uint64) * IdBuffer.Num());
+	const FXxHash64 IdHash = FXxHash64::HashBuffer(IdBuffer.GetData(), sizeof(uint64) * IdBuffer.Num());
+	// XXH3 avalanches every output bit, so truncating to the identifier width is as well distributed as the full hash.
+	const FReplicationProtocolIdentifier ProtocolIdentifier = static_cast<uint32>(IdHash.Hash);
 
 	return ProtocolIdentifier;
 }

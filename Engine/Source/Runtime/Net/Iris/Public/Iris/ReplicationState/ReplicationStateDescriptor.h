@@ -115,8 +115,8 @@ struct FReplicationStateMemberDebugDescriptor
 
 struct FReplicationStateIdentifier
 {
-	uint64 Value; // Currently this is a CityHash of the name of the state
-	uint64 DefaultStateHash; // Currently this is a CityHash of the serialized default state
+	uint64 Value; // Currently this is an XXHash of the name of the state
+	uint64 DefaultStateHash; // Currently this is an XXHash of the serialized default state
 
 	// We currently do not include the DefaultStateHash when comparing FReplicationStateIdentifier as we might make it optional
 	bool operator==(const FReplicationStateIdentifier& Other)const { return Value == Other.Value; }

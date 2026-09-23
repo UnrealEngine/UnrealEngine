@@ -7,7 +7,7 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/Reporters/NetTraceReporter.h"
-#include "Hash/CityHash.h"
+#include "Hash/xxhash.h"
 #include "HAL/IConsoleManager.h"
 #include "Trace/Trace.h"
 #include "UObject/NameTypes.h"
@@ -877,8 +877,8 @@ UE::Net::FNetDebugNameId FNetTrace::TraceName(const TCHAR* Name)
 	// Get Thread buffer
 	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 
-	// Hash the name using CityHash64
-	const uint64 HashedName = CityHash64((const char*)Name, FCString::Strlen(Name) * sizeof(TCHAR));
+	// Hash the name using XXHash
+	const uint64 HashedName = FXxHash64::HashBuffer(Name, FCString::Strlen(Name) * sizeof(TCHAR)).Hash;
 	if (const UE::Net::FNetDebugNameId* FoundNameId = LocalThreadBuffer.DynamicNameHashToNameIdMap.Find(HashedName))
 	{
 		return *FoundNameId;
