@@ -2212,6 +2212,108 @@ namespace UE::Editor::DataStorage::Tests
 		});
 
 		// ===================================================================
+		// Descendant walks on many-to-many relation types
+		// ===================================================================
+
+		Describe("Many-to-many descendant walks", [this]()
+		{
+			struct FDiamond
+			{
+				RelationTypeHandle Type;
+				RowHandle Root;
+				RowHandle Left;
+				RowHandle Right;
+				RowHandle Leaf;
+			};
+
+			// Leaf is reachable from Root through both Left and Right.
+			auto MakeDiamond = [this](const FName& Name) -> FDiamond
+			{
+				FDiamond Diamond;
+				Diamond.Type = RegisterSimpleRelation(Name);
+				Diamond.Root = CreateTestRow();
+				Diamond.Left = CreateTestRow();
+				Diamond.Right = CreateTestRow();
+				Diamond.Leaf = CreateTestRow();
+				TedsInterface->CreateRelation(Diamond.Type, Diamond.Left, Diamond.Root);
+				TedsInterface->CreateRelation(Diamond.Type, Diamond.Right, Diamond.Root);
+				TedsInterface->CreateRelation(Diamond.Type, Diamond.Leaf, Diamond.Left);
+				TedsInterface->CreateRelation(Diamond.Type, Diamond.Leaf, Diamond.Right);
+				return Diamond;
+			};
+
+			It("TraverseDescendants visits a shared descendant once in pre-order", [this, MakeDiamond]()
+			{
+				const FDiamond Diamond = MakeDiamond(TEXT("TestRel_DiamondPre"));
+
+				TArray<RowHandle> Visited;
+				TedsInterface->TraverseDescendants(Diamond.Type, Diamond.Root,
+					[&Visited](RowHandle Current, RowHandle, int32)
+					{
+						Visited.Add(Current);
+					}, ICoreProvider::ETraversalOrder::PreOrder);
+
+				TestEqual("Three unique descendants visited", Visited.Num(), 3);
+				TestTrue("Contains Left", Visited.Contains(Diamond.Left));
+				TestTrue("Contains Right", Visited.Contains(Diamond.Right));
+				TestTrue("Contains Leaf", Visited.Contains(Diamond.Leaf));
+			});
+
+			It("TraverseDescendants visits a shared descendant once in post-order, before both parents", [this, MakeDiamond]()
+			{
+				const FDiamond Diamond = MakeDiamond(TEXT("TestRel_DiamondPost"));
+
+				TArray<RowHandle> Visited;
+				TedsInterface->TraverseDescendants(Diamond.Type, Diamond.Root,
+					[&Visited](RowHandle Current, RowHandle, int32)
+					{
+						Visited.Add(Current);
+					}, ICoreProvider::ETraversalOrder::PostOrder);
+
+				TestEqual("Three unique descendants visited", Visited.Num(), 3);
+				TestEqual("Leaf visited first", Visited.IndexOfByKey(Diamond.Leaf), 0);
+				TestTrue("Contains Left", Visited.Contains(Diamond.Left));
+				TestTrue("Contains Right", Visited.Contains(Diamond.Right));
+			});
+
+			It("GetDescendants reports a shared descendant once", [this, MakeDiamond]()
+			{
+				const FDiamond Diamond = MakeDiamond(TEXT("TestRel_DiamondGet"));
+
+				TArray<RowHandle> Descendants;
+				TedsInterface->GetDescendants(Diamond.Type, Diamond.Root, Descendants);
+
+				TestEqual("Three unique descendants", Descendants.Num(), 3);
+				TestTrue("Contains Leaf", Descendants.Contains(Diamond.Leaf));
+			});
+
+			It("ComputeDescendantCount counts a shared descendant once", [this, MakeDiamond]()
+			{
+				const FDiamond Diamond = MakeDiamond(TEXT("TestRel_DiamondCount"));
+				TestEqual("Three unique descendants", TedsInterface->ComputeDescendantCount(Diamond.Type, Diamond.Root), 3);
+			});
+
+			It("TraverseDescendants on a cycle visits each row once and stops", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_Cycle"));
+				RowHandle A = CreateTestRow();
+				RowHandle B = CreateTestRow();
+				TedsInterface->CreateRelation(Type, B, A);
+				TedsInterface->CreateRelation(Type, A, B);
+
+				TArray<RowHandle> Visited;
+				TedsInterface->TraverseDescendants(Type, A,
+					[&Visited](RowHandle Current, RowHandle, int32)
+					{
+						Visited.Add(Current);
+					});
+
+				TestEqual("Only the other row is visited", Visited.Num(), 1);
+				TestTrue("Contains B", Visited.Contains(B));
+			});
+		});
+
+		// ===================================================================
 		// Invalid RelationTypeHandle robustness
 		// ===================================================================
 

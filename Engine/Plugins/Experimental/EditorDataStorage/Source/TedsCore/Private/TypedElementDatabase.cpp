@@ -1862,7 +1862,9 @@ void UEditorDataStorage::GetDescendants(
 		return;
 	}
 
-	Environment->GetHierarchicalRelationManager().GetDescendants(*this, Type, Ancestor, OutDescendants);
+	// A revisit is only a cycle on tree-shaped types; elsewhere it is a descendant shared between several objects.
+	const bool bAssertOnRevisit = Environment->GetRelationAdapter().HasExclusiveObject(Type);
+	Environment->GetHierarchicalRelationManager().GetDescendants(*this, Type, Ancestor, bAssertOnRevisit, OutDescendants);
 }
 
 void UEditorDataStorage::GetAncestors(
@@ -1891,7 +1893,9 @@ void UEditorDataStorage::TraverseDescendants(
 		return;
 	}
 
-	Environment->GetHierarchicalRelationManager().TraverseDescendants(*this, Type, StartRow, Callback, Order, MaxDepth);
+	// A revisit is only a cycle on tree-shaped types; elsewhere it is a descendant shared between several objects.
+	const bool bAssertOnRevisit = Environment->GetRelationAdapter().HasExclusiveObject(Type);
+	Environment->GetHierarchicalRelationManager().TraverseDescendants(*this, Type, StartRow, bAssertOnRevisit, Callback, Order, MaxDepth);
 }
 
 void UEditorDataStorage::ForEachRelationObject(

@@ -247,6 +247,15 @@ bool FTedsRelationAdapter::IsHierarchical(RelationTypeHandle Type) const
 	return RegisteredTypes[static_cast<int32>(Type)].TedsTraits.HierarchyMode != EHierarchyMode::Disabled;
 }
 
+bool FTedsRelationAdapter::HasExclusiveObject(RelationTypeHandle Type) const
+{
+	if (!IsValidRelationType(Type))
+	{
+		return false;
+	}
+	return RegisteredTypes[static_cast<int32>(Type)].TedsTraits.Object.bExclusive;
+}
+
 
 const UScriptStruct* FTedsRelationAdapter::GetRelationTag(RelationTypeHandle Type) const
 {
@@ -751,18 +760,19 @@ int32 FTedsHierarchicalRelationManager::GetHierarchyDepth(
 	return ReadDepth(Provider, Type, RelationRow);
 }
 
-int32 FTedsHierarchicalRelationManager::ComputeDescendantCount(
+int32 FTedsHierarchicalRelationManager::CountDescendants(
 	const ICoreProvider& Provider,
 	RelationTypeHandle Type,
-	RowHandle Row) const
+	RowHandle Row,
+	bool bAssertOnRevisit) const
 {
-
 	int32 Count = 0;
-	TraverseDescendants(Provider, Type, Row,
-		[&Count](RowHandle, RowHandle, int32)
-		{
-			++Count;
-		});
+	auto CountRow = [&Count](RowHandle, RowHandle, int32)
+	{
+		++Count;
+	};
+	ICoreProvider::FRelationTraversalCallback Callback(CountRow);
+	TraversePreOrder(Provider, Type, Row, TNumericLimits<int32>::Max(), bAssertOnRevisit, Callback);
 	return Count;
 }
 
@@ -770,23 +780,16 @@ void FTedsHierarchicalRelationManager::GetDescendants(
 	const ICoreProvider& Provider,
 	RelationTypeHandle Type,
 	RowHandle Row,
+	bool bAssertOnRevisit,
 	TArray<RowHandle>& OutDescendants) const
 {
-
 	OutDescendants.Reset();
-	GatherDescendants(Provider, Type, Row, OutDescendants);
-}
 
-void FTedsHierarchicalRelationManager::GatherDescendants(
-	const ICoreProvider& Provider,
-	RelationTypeHandle Type,
-	RowHandle Row,
-	TArray<RowHandle>& OutDescendants) const
-{
 	// Iterative DFS with FMemStack-backed allocations (freed in one shot when Mark destructs).
 	FMemMark Mark(FMemStack::Get());
 	TSet<RowHandle, DefaultKeyFuncs<RowHandle>, FMemStackSetAllocator> VisitedRows;
 	TArray<RowHandle, TMemStackAllocator<>> WorkStack;
+	VisitedRows.Add(Row);
 	Provider.ForEachRelationSubject(Type, Row, [&WorkStack](RowHandle DescendantRow) { WorkStack.Add(DescendantRow); });
 
 	while (!WorkStack.IsEmpty())
@@ -794,7 +797,7 @@ void FTedsHierarchicalRelationManager::GatherDescendants(
 		const RowHandle CurrentRow = WorkStack.Pop();
 		if (VisitedRows.Contains(CurrentRow))
 		{
-			ensureMsgf(false, TEXT("GatherDescendants: cycle detected in hierarchy"));
+			ensureMsgf(!bAssertOnRevisit, TEXT("GetDescendants: cycle detected in hierarchy"));
 			continue;
 		}
 		VisitedRows.Add(CurrentRow);
@@ -828,19 +831,18 @@ void FTedsHierarchicalRelationManager::TraverseDescendants(
 	const ICoreProvider& Provider,
 	RelationTypeHandle Type,
 	RowHandle Row,
+	bool bAssertOnRevisit,
 	ICoreProvider::FRelationTraversalCallback Callback,
 	ICoreProvider::ETraversalOrder Order,
 	int32 MaxDepth) const
 {
-
-
 	if (Order == ICoreProvider::ETraversalOrder::PreOrder)
 	{
-		TraversePreOrder(Provider, Type, Row, MaxDepth, Callback);
+		TraversePreOrder(Provider, Type, Row, MaxDepth, bAssertOnRevisit, Callback);
 	}
 	else
 	{
-		TraversePostOrder(Provider, Type, Row, MaxDepth, Callback);
+		TraversePostOrder(Provider, Type, Row, MaxDepth, bAssertOnRevisit, Callback);
 	}
 }
 
@@ -849,6 +851,7 @@ void FTedsHierarchicalRelationManager::TraversePreOrder(
 	RelationTypeHandle Type,
 	RowHandle StartRow,
 	int32 MaxDepth,
+	bool bAssertOnRevisit,
 	ICoreProvider::FRelationTraversalCallback& Callback) const
 {
 	struct FTraversalEntry
@@ -859,6 +862,7 @@ void FTedsHierarchicalRelationManager::TraversePreOrder(
 	};
 
 	TSet<RowHandle> VisitedRows;
+	VisitedRows.Add(StartRow);
 	TArray<FTraversalEntry, TInlineAllocator<64>> Stack;
 	Stack.Push({StartRow, InvalidRowHandle, 0});
 
@@ -870,7 +874,7 @@ void FTedsHierarchicalRelationManager::TraversePreOrder(
 		{
 			if (VisitedRows.Contains(Entry.Row))
 			{
-				ensureMsgf(false, TEXT("TraversePreOrder: cycle detected in hierarchy"));
+				ensureMsgf(!bAssertOnRevisit, TEXT("TraversePreOrder: cycle detected in hierarchy"));
 				continue;
 			}
 			VisitedRows.Add(Entry.Row);
@@ -892,6 +896,7 @@ void FTedsHierarchicalRelationManager::TraversePostOrder(
 	RelationTypeHandle Type,
 	RowHandle StartRow,
 	int32 MaxDepth,
+	bool bAssertOnRevisit,
 	ICoreProvider::FRelationTraversalCallback& Callback) const
 {
 	// Uses enter/exit markers: descendants are visited before their ancestor.
@@ -904,6 +909,7 @@ void FTedsHierarchicalRelationManager::TraversePostOrder(
 	};
 
 	TSet<RowHandle> VisitedRows;
+	VisitedRows.Add(StartRow);
 	TArray<FTraversalEntry, TInlineAllocator<64>> Stack;
 	Stack.Push({StartRow, InvalidRowHandle, 0, false});
 
@@ -924,7 +930,7 @@ void FTedsHierarchicalRelationManager::TraversePostOrder(
 		{
 			if (VisitedRows.Contains(Entry.Row))
 			{
-				ensureMsgf(false, TEXT("TraversePostOrder: cycle detected in hierarchy"));
+				ensureMsgf(!bAssertOnRevisit, TEXT("TraversePostOrder: cycle detected in hierarchy"));
 				continue;
 			}
 			VisitedRows.Add(Entry.Row);
@@ -980,7 +986,8 @@ void FTedsHierarchicalRelationManager::ProcessRebalancing(ICoreProvider& Provide
 
 		for (RowHandle RootRow : RootsToRebalance)
 		{
-			const int32 DescendantCount = ComputeDescendantCount(Provider, Type, RootRow);
+			// Interval encoding only exists for tree-shaped types, so a revisit here is a genuine cycle.
+			const int32 DescendantCount = CountDescendants(Provider, Type, RootRow, /*bAssertOnRevisit*/ true);
 			if (DescendantCount == 0)
 			{
 				continue;

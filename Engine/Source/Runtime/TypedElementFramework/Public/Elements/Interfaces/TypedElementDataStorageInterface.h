@@ -673,6 +673,7 @@ public:
 
 	/**
 	 * @section Hierarchical Relation Queries (requires HierarchyMode != EHierarchyMode::Disabled)
+	 * GetDescendants and TraverseDescendants only follow subject edges and work on any relation type.
 	 */
 
 	/**
@@ -711,7 +712,10 @@ public:
 	 */
 	virtual int32 GetHierarchyDepth(RelationTypeHandle Type, RowHandle Row) const = 0;
 
-	/** Gets all descendants of a row in the hierarchy. */
+	/**
+	 * Gets all descendants of a row by following subject edges. Works on any relation type.
+	 * A row reachable through several objects is reported once.
+	 */
 	virtual void GetDescendants(
 		RelationTypeHandle Type,
 		RowHandle Ancestor,
@@ -725,10 +729,14 @@ public:
 		RowHandle Descendant,
 		TArray<RowHandle>& OutAncestors) const = 0;
 
-	/** Callback for TraverseDescendants. Receives the current row, its object, and depth relative to StartRow. */
+	/** Callback for TraverseDescendants. Receives the current row, the object it was reached through, and depth relative to StartRow. */
 	using FRelationTraversalCallback = TFunctionRef<void(RowHandle Current, RowHandle Object, int32 Depth)>;
 
-	/** Traverses descendants of StartRow depth-first, calling Callback for each. */
+	/**
+	 * Traverses descendants of StartRow depth-first, calling Callback for each. Works on any relation type.
+	 * A row reachable through several objects is visited once, at the depth of the path that reached it first.
+	 * A revisit is only reported as a cycle when the Object role is exclusive.
+	 */
 	virtual void TraverseDescendants(
 		RelationTypeHandle Type,
 		RowHandle StartRow,
@@ -756,7 +764,7 @@ public:
 	virtual void TraverseAncestors(RelationTypeHandle Type, RowHandle Descendant,
 		TFunctionRef<bool(RowHandle Ancestor, int32 Depth)> Callback) const = 0;
 
-	/** Counts descendants by walking the subtree. Not cached. */
+	/** Counts unique descendants by walking the subject edges. Not cached. Works on any relation type. */
 	virtual int32 ComputeDescendantCount(RelationTypeHandle Type, RowHandle Ancestor) const = 0;
 
 	/** Returns true if Object has at least one Subject in this relation type. */

@@ -43,6 +43,8 @@ namespace UE::Editor::DataStorage
 		UE::Mass::FTypeHandle GetMassHandle(RelationTypeHandle TedsHandle) const;
 		FName GetTypeName(RelationTypeHandle Type) const;
 		bool IsHierarchical(RelationTypeHandle Type) const;
+		/** True when a Subject can only have a single Object, so the type is tree-shaped. */
+		bool HasExclusiveObject(RelationTypeHandle Type) const;
 		const UScriptStruct* GetRelationTag(RelationTypeHandle Type) const;
 		const UScriptStruct* GetSubjectChangedColumn(RelationTypeHandle Type) const;
 		const UScriptStruct* GetObjectChangedColumn(RelationTypeHandle Type) const;
@@ -113,17 +115,15 @@ namespace UE::Editor::DataStorage
 			RelationTypeHandle Type,
 			RowHandle Row) const;
 
-		/** Count descendants by walking the tree. Not cached. */
-		int32 ComputeDescendantCount(
-			const ICoreProvider& Provider,
-			RelationTypeHandle Type,
-			RowHandle Row) const;
-
-		/** Get all descendants of a row. */
+		/**
+		 * Get all unique descendants of a row by walking the subject edges.
+		 * Pass bAssertOnRevisit for tree-shaped types, where reaching a row twice can only mean a cycle.
+		 */
 		void GetDescendants(
 			const ICoreProvider& Provider,
 			RelationTypeHandle Type,
 			RowHandle Row,
+			bool bAssertOnRevisit,
 			TArray<RowHandle>& OutDescendants) const;
 
 		/** Get all ancestors of a row, ordered parent to root. */
@@ -133,11 +133,15 @@ namespace UE::Editor::DataStorage
 			RowHandle Row,
 			TArray<RowHandle>& OutAncestors) const;
 
-		/** Traverse all descendants depth-first. */
+		/**
+		 * Traverse all unique descendants depth-first by walking the subject edges.
+		 * Pass bAssertOnRevisit for tree-shaped types, where reaching a row twice can only mean a cycle.
+		 */
 		void TraverseDescendants(
 			const ICoreProvider& Provider,
 			RelationTypeHandle Type,
 			RowHandle Row,
+			bool bAssertOnRevisit,
 			ICoreProvider::FRelationTraversalCallback Callback,
 			ICoreProvider::ETraversalOrder Order = ICoreProvider::ETraversalOrder::PreOrder,
 			int32 MaxDepth = TNumericLimits<int32>::Max()) const;
@@ -161,11 +165,18 @@ namespace UE::Editor::DataStorage
 		FIntervalEncodedHierarchyMetadata* ReadIntervalMetadataMutable(ICoreProvider& Provider, RowHandle RelationRow) const;
 		FWalkOnlyHierarchyMetadata* ReadWalkOnlyMetadataMutable(ICoreProvider& Provider, RowHandle RelationRow) const;
 
+		int32 CountDescendants(
+			const ICoreProvider& Provider,
+			RelationTypeHandle Type,
+			RowHandle Row,
+			bool bAssertOnRevisit) const;
+
 		void TraversePreOrder(
 			const ICoreProvider& Provider,
 			RelationTypeHandle Type,
 			RowHandle StartRow,
 			int32 MaxDepth,
+			bool bAssertOnRevisit,
 			ICoreProvider::FRelationTraversalCallback& Callback) const;
 
 		void TraversePostOrder(
@@ -173,13 +184,8 @@ namespace UE::Editor::DataStorage
 			RelationTypeHandle Type,
 			RowHandle StartRow,
 			int32 MaxDepth,
+			bool bAssertOnRevisit,
 			ICoreProvider::FRelationTraversalCallback& Callback) const;
-
-		void GatherDescendants(
-			const ICoreProvider& Provider,
-			RelationTypeHandle Type,
-			RowHandle Row,
-			TArray<RowHandle>& OutDescendants) const;
 
 		/** Assign interval [Left, Right] values to all nodes in a subtree via DFS. Returns the next available interval. */
 		int64 AssignIntervals(

@@ -78,12 +78,18 @@ singular `GetRelationObject` / `GetRelationSubject` for exclusive roles, and
 `ForEachRelationObject` / `ForEachRelationSubject` to iterate without a `TArray`
 allocation.
 
-**Hierarchical, requires `HierarchyMode != Disabled`:** `IsDescendantOf`, `IsAncestorOf`,
-`GetHierarchyRoot`, `GetHierarchyDepth`, `GetDescendants`, `GetAncestors`,
-`TraverseDescendants` (DFS, pre- or post-order, depth-capped), `TraverseAncestors`
-(early-exit), and `ComputeDescendantCount`.
+**Descendant walks, any relation type:** `GetDescendants`, `TraverseDescendants` (DFS, pre- or
+post-order, depth-capped), and `ComputeDescendantCount`. They only follow Subject edges. On a
+many-to-many type a row reachable through several objects is visited once, at the depth of the
+path that reached it first; a revisit is only flagged as a cycle when the Object role is
+exclusive.
 
-`ComputeDescendantCount` is not cached; it walks the tree.
+**Hierarchical, requires `HierarchyMode != Disabled`:** `IsDescendantOf`, `IsAncestorOf`,
+`GetHierarchyRoot`, `GetHierarchyDepth`, `GetAncestors`, and `TraverseAncestors` (early-exit).
+Unlike the descendant walks, these follow a single Object edge per row, so on a many-to-many type
+they only see one of the paths upwards.
+
+`ComputeDescendantCount` is not cached; it walks the subtree.
 
 ## The Hierarchy API
 
