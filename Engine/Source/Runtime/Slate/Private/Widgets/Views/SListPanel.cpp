@@ -277,6 +277,15 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 		// With a fixed items-per-line count, ask for a full line so size-to-content parents do not shrink the row.
 		DesiredListPanelDimensions.LineAxis = FixedNumItemsPerLine > 0 ? ItemDimensions.LineAxis * FixedNumItemsPerLine : ItemDimensions.LineAxis;
 		DesiredListPanelDimensions.ScrollAxis = ItemDimensions.ScrollAxis;
+
+		// A fixed count makes the line count knowable before the first tick, when widgets generated
+		// on demand are measured while the Tick-cached PreferredNumLines is still stale.
+		const int32 NumDesiredItems = NumDesiredItemsAttribute.Get();
+		if (FixedNumItemsPerLine > 0 && NumDesiredItems > 0)
+		{
+			DesiredListPanelDimensions.ScrollAxis *= FMath::CeilToInt(NumDesiredItems / (float)FixedNumItemsPerLine);
+			return DesiredListPanelDimensions.ToVector2D();
+		}
 	}
 	else if (Children.Num() > 0)
 	{
