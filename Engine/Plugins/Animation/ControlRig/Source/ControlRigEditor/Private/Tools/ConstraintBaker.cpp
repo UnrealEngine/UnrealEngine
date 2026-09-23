@@ -494,7 +494,7 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 				UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneDoubleChannel>(
 					TangentSection, ChannelIndex + 3, /*RotationCacheStartIndex=*/3, FrameView, CacheView, OldParentToWorld, NewParentToWorld);
 			}
-			else if (NumControlChannels > 0)
+			else if (NumControlChannels > 0) //-V547 set in the nested ControlRig capture block above (reachable for control-rig control constraints); PVS can't track it across this function.
 			{
 				SetTangentsAtThisTime<FMovieSceneFloatChannel>(
 					ControlChannelIndex, NumControlChannels, TangentSection, SingleFrame[0], TangentsPerFrame[FrameIdx]);
