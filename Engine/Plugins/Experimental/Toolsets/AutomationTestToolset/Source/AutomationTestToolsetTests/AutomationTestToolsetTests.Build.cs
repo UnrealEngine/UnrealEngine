@@ -9,6 +9,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
 				"AutomationController",
+				"AsyncFunctionResult",
 				"AutomationTestToolset",
 				"Core",
 				"CoreUObject",

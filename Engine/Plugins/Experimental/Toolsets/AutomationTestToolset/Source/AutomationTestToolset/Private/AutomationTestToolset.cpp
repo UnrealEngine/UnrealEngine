@@ -44,6 +44,7 @@ static FAutoConsoleVariableRef CVarEnableAutomationTestToolset(
 void UAutomationTestToolset::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	bIsDeinitializing = false;
 
 	IAutomationControllerModule& ControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>("AutomationController");
 	AutomationController = ControllerModule.GetAutomationController();
@@ -58,6 +59,7 @@ void UAutomationTestToolset::Initialize(FSubsystemCollectionBase& Collection)
 
 void UAutomationTestToolset::Deinitialize()
 {
+	bIsDeinitializing = true;
 	FTSTicker::RemoveTicker(TickerHandle);
 
 	if (AutomationController.IsValid())
@@ -66,17 +68,16 @@ void UAutomationTestToolset::Deinitialize()
 		AutomationController->OnTestsRefreshed().Remove(TestsRefreshedHandle);
 	}
 
-	if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
+	TStrongObjectPtr<UAsyncFunctionResultBool> DiscoveryResult = MoveTemp(PendingDiscoveryResult);
+	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> RunResult = MoveTemp(PendingRunResult);
+	if (DiscoveryResult.IsValid() && !DiscoveryResult->bIsComplete)
 	{
-		PendingDiscoveryResult->SetError(TEXT("Subsystem shutting down"));
+		DiscoveryResult->SetError(TEXT("Subsystem shutting down"));
 	}
-	PendingDiscoveryResult.Reset();
-
-	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
+	if (RunResult.IsValid() && !RunResult->bIsComplete)
 	{
-		PendingRunResult->SetError(TEXT("Subsystem shutting down"));
+		RunResult->SetError(TEXT("Subsystem shutting down"));
 	}
-	PendingRunResult.Reset();
 
 	SetToolsetEnabled(false);
 	Super::Deinitialize();
@@ -122,6 +123,13 @@ UObject* UAutomationTestToolset::ResolveToolDispatchTarget() const
 // and yields any added or removed test methods.
 UAsyncFunctionResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
 {
+	if (bIsDeinitializing)
+	{
+		UAsyncFunctionResultBool* ErrorResult = NewObject<UAsyncFunctionResultBool>();
+		ErrorResult->SetError(TEXT("Subsystem shutting down"));
+		return ErrorResult;
+	}
+
 	if (!bForceRediscover && AutomationController.IsValid() && AutomationController->GetFilteredReports().Num() > 0)
 	{
 		UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
@@ -186,6 +194,13 @@ FAutomationTestListResult UAutomationTestToolset::ListTests(const FString& NameF
 
 UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTests(const TArray<FString>& TestNames)
 {
+	if (bIsDeinitializing)
+	{
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
+		ErrorResult->SetError(TEXT("Subsystem shutting down"));
+		return ErrorResult;
+	}
+
 	if (!AutomationController.IsValid())
 	{
 		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
@@ -216,6 +231,13 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTests(const TA
 
 UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(const FString& FilterExpression)
 {
+	if (bIsDeinitializing)
+	{
+		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
+		ErrorResult->SetError(TEXT("Subsystem shutting down"));
+		return ErrorResult;
+	}
+
 	if (!AutomationController.IsValid())
 	{
 		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
@@ -440,23 +462,42 @@ void UAutomationTestToolset::RequestWorkerDiscovery()
 	bWorkersRequested = false;
 }
 
+void UAutomationTestToolset::CompleteDiscovery(bool bSuccessful)
+{
+	bDiscoveryRequested = false;
+	TStrongObjectPtr<UAsyncFunctionResultBool> CompletedResult = MoveTemp(PendingDiscoveryResult);
+	if (CompletedResult.IsValid() && !CompletedResult->bIsComplete)
+	{
+		if (bSuccessful)
+		{
+			CompletedResult->SetValue(true);
+		}
+		else
+		{
+			CompletedResult->SetError(TEXT("Discovery timed out"));
+		}
+	}
+}
+
 void UAutomationTestToolset::SetPendingDiscoveryResult(UAsyncFunctionResultBool* InResult)
 {
-	if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
-	{
-		PendingDiscoveryResult->SetError(TEXT("Superseded by new discovery request"));
-	}
+	TStrongObjectPtr<UAsyncFunctionResultBool> SupersededResult = MoveTemp(PendingDiscoveryResult);
 	PendingDiscoveryResult = TStrongObjectPtr<UAsyncFunctionResultBool>(InResult);
+	if (SupersededResult.IsValid() && !SupersededResult->bIsComplete)
+	{
+		SupersededResult->SetError(TEXT("Superseded by new discovery request"));
+	}
 }
 
 void UAutomationTestToolset::SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames)
 {
-	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
-	{
-		PendingRunResult->SetError(TEXT("Superseded by new test run"));
-	}
+	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> SupersededResult = MoveTemp(PendingRunResult);
 	PendingRunResult = TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun>(InResult);
 	RunningTestNames = TSet<FString>(InTestNames);
+	if (SupersededResult.IsValid() && !SupersededResult->bIsComplete)
+	{
+		SupersededResult->SetError(TEXT("Superseded by new test run"));
+	}
 }
 
 void UAutomationTestToolset::EnableRunResultPolling()
@@ -483,12 +524,7 @@ bool UAutomationTestToolset::OnTick(float DeltaTime)
 
 		if (DiscoveryElapsedSeconds > DiscoveryTimeoutSeconds)
 		{
-			bDiscoveryRequested = false;
-			if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
-			{
-				PendingDiscoveryResult->SetError(TEXT("Discovery timed out"));
-				PendingDiscoveryResult.Reset();
-			}
+			CompleteDiscovery(false);
 		}
 		else if (SessionManager.IsValid())
 		{
@@ -543,17 +579,11 @@ void UAutomationTestToolset::HandleTestsRefreshed()
 
 	if (bDiscoveryRequested)
 	{
-		bDiscoveryRequested = false;
-
 		TSharedPtr<AutomationFilterCollection> Filters = MakeShared<AutomationFilterCollection>();
 		AutomationController->SetFilter(Filters);
 		AutomationController->SetVisibleTestsEnabled(true);
 
-		if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
-		{
-			PendingDiscoveryResult->SetValue(true);
-			PendingDiscoveryResult.Reset();
-		}
+		CompleteDiscovery(true);
 	}
 }
 
@@ -561,11 +591,13 @@ void UAutomationTestToolset::CompleteTestRun()
 {
 	bWaitingForResults = false;
 
-	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
+	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> CompletedResult = MoveTemp(PendingRunResult);
+	FAutomationTestRunResults RunResults;
+	const bool bShouldCompleteResult = CompletedResult.IsValid() && !CompletedResult->bIsComplete;
+	if (bShouldCompleteResult)
 	{
-		PendingRunResult->SetValue(BuildRunResults(AutomationController, RunningTestNames));
+		RunResults = BuildRunResults(AutomationController, RunningTestNames);
 	}
-	PendingRunResult.Reset();
 
 	// RunTestsByFilter narrows GetFilteredReports() via SetFilter. Widen it back
 	// to the post-discovery state (empty filter + all visible) so subsequent
@@ -577,6 +609,11 @@ void UAutomationTestToolset::CompleteTestRun()
 		AutomationController->SetVisibleTestsEnabled(true);
 	}
 	bRestoreFilterOnComplete = false;
+
+	if (bShouldCompleteResult)
+	{
+		CompletedResult->SetValue(RunResults);
+	}
 }
 
 void UAutomationTestToolset::CollectLeafReports(const TArray<TSharedPtr<IAutomationReport>>& Reports, TArray<TSharedPtr<IAutomationReport>>& OutLeaves)

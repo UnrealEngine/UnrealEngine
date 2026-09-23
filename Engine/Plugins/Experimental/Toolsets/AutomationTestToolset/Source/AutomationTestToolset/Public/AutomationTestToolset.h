@@ -14,6 +14,7 @@
 
 class FSubsystemCollectionBase;
 class ISessionManager;
+class UAutomationTestToolsetTestBridge;
 
 /** A single automation test's outcome within an FAutomationTestRunResults. */
 USTRUCT(BlueprintType)
@@ -234,18 +235,22 @@ public:
 
 private:
 
+	friend class UAutomationTestToolsetTestBridge;
+
 	static constexpr float DiscoveryTimeoutSeconds = 60.0f;
 
 	/** Load SessionServices and begin polling for the local session.
 	 * Once found, requests available automation workers. */
 	void RequestWorkerDiscovery();
 
+	AUTOMATIONTESTTOOLSET_API void CompleteDiscovery(bool bSuccessful);
+
 	/** Store a pending async result that will resolve when test discovery completes. */
 	void SetPendingDiscoveryResult(UAsyncFunctionResultBool* InResult);
 
 	/** Store a pending async result for the current test run.
 	 * Resolves with a run summary when tests finish. */
-	void SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames);
+	AUTOMATIONTESTTOOLSET_API void SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames);
 
 	/** Start polling for test completion. Call after RunTests() has started execution. */
 	void EnableRunResultPolling();
@@ -262,7 +267,7 @@ private:
 
 	void HandleTestsRefreshed();
 
-	void CompleteTestRun();
+	AUTOMATIONTESTTOOLSET_API void CompleteTestRun();
 
 	TSharedPtr<ISessionManager> SessionManager;
 
@@ -283,6 +288,8 @@ private:
 	float DiscoveryElapsedSeconds = 0.0f;
 
 	bool bToolsetRegistered = false;
+
+	bool bIsDeinitializing = false;
 
 	bool bControllerReady = false;
 

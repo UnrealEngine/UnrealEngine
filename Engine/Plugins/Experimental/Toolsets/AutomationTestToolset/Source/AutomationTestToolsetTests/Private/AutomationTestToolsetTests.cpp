@@ -4,11 +4,13 @@
 
 #include "AutomationState.h"
 #include "AutomationTestToolset.h"
+#include "AutomationTestToolsetTestBridge.h"
 #include "Editor.h"
 
 TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolset")
 {
 	UAutomationTestToolset* Toolset = nullptr;
+	TStrongObjectPtr<UAutomationTestToolsetTestBridge> CompletionListener;
 
 	// Cases below dereference Toolset unchecked: CQTest skips a test body when setup fails.
 	BEFORE_EACH()
@@ -40,6 +42,36 @@ TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolse
 			ASSERT_THAT(IsTrue(Second->bIsComplete));
 			ASSERT_THAT(IsTrue(Second->Error.IsEmpty()));
 		}
+	}
+
+	TEST_METHOD(DiscoverTests_ReentrantCallCompletes)
+	{
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UAsyncFunctionResultBool> FirstDiscoveryResult(Toolset->DiscoverTests(true));
+		FirstDiscoveryResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainDiscovery);
+
+		CompletionListener->CompleteDiscovery();
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedDiscoveryResult));
+
+		CompletionListener->CompleteDiscovery();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedDiscoveryResult->bIsComplete));
+	}
+
+	TEST_METHOD(DiscoverTests_ReentrantSupersedingCallCompletes)
+	{
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UAsyncFunctionResultBool> FirstDiscoveryResult(Toolset->DiscoverTests(true));
+		FirstDiscoveryResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainDiscovery);
+		TStrongObjectPtr<UAsyncFunctionResultBool> SupersedingDiscoveryResult(Toolset->DiscoverTests(true));
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedDiscoveryResult));
+		ASSERT_THAT(IsTrue(SupersedingDiscoveryResult->bIsComplete));
+
+		CompletionListener->CompleteDiscovery();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedDiscoveryResult->bIsComplete));
 	}
 
 	// --- ListTests ---
@@ -118,6 +150,37 @@ TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolse
 		ASSERT_THAT(IsNotNull(Result));
 		ASSERT_THAT(IsTrue(Result->bIsComplete));
 		ASSERT_THAT(IsTrue(!Result->Error.IsEmpty()));
+	}
+
+	TEST_METHOD(RunTests_ReentrantCompletionPreservesChainedRun)
+	{
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> FirstRunResult(CompletionListener->SetPendingTestRun());
+		FirstRunResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainTestRun);
+
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedRunResult));
+		ASSERT_THAT(IsTrue(CompletionListener->IsChainedRunStatePending()));
+
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedRunResult->bIsComplete));
+	}
+
+	TEST_METHOD(RunTests_ReentrantSupersedingCallCompletes)
+	{
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> FirstRunResult(CompletionListener->SetPendingTestRun());
+		FirstRunResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainTestRun);
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> SupersedingRunResult(CompletionListener->SetPendingTestRun());
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedRunResult));
+		ASSERT_THAT(IsTrue(SupersedingRunResult->bIsComplete));
+
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedRunResult->bIsComplete));
 	}
 
 };
