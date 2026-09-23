@@ -216,7 +216,7 @@ void FTrackModel::ForceUpdate()
 				SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface);
 				bNeedsLayout = true;
 			}
-			else
+			else if (SectionModel)
 			{
 				TViewModelPtr<IOutlinerExtension> Outliner = SectionModel->FindAncestorOfType<IOutlinerExtension>();
 				if (Outliner && (Outliner->IsExpanded() == false))
