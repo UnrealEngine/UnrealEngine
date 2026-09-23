@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISMBase.h"
 
 #include "FastGeoWeakElement.h"
@@ -32,10 +31,7 @@ public:
 	//~ End IPCGPrimitiveFactoryISMBase interface
 
 protected:
-	TArray<TObjectPtr<UObject>> CollectObjectReferences();
-
-protected:
-	TArray<FPCGPrimitiveInfo> PrimitiveInfos;
+	TArray<FPCGPrimitiveSpawnInfo> PrimitiveInfos;
 	FPCGPackedCustomData CustomPrimitiveData;
 
 	TArray<FWeakFastGeoComponent> Components;

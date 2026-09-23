@@ -73,7 +73,7 @@ public:
 	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
 
 protected:
-	/** Kernel-specific shader function prefix (e.g. "CountUniqueValues", "SMSpawnerAnalysis"). */
+	/** Kernel-specific shader function prefix (e.g. "CountUniqueValues", "MeshSpawnerAnalysis"). */
 	virtual const TCHAR* GetShaderFunctionPrefix() const { return TEXT("CountUniqueValues"); }
 
 protected:

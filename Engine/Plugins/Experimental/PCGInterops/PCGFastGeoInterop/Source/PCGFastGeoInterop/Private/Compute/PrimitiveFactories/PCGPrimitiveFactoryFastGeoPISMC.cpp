@@ -12,6 +12,7 @@
 #include "InstanceDataSceneProxy.h"
 #include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "Compute/PCGComputeCommon.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "Engine/World.h"
 
 bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
@@ -104,7 +105,7 @@ int32 FPCGPrimitiveFactoryFastGeoPISMC::GetNumInstancesTotal(int32 InPrimitiveIn
 
 void FPCGPrimitiveFactoryFastGeoPISMC::Initialize(FParameters&& InParameters)
 {
-	PrimitiveInfos = MoveTemp(InParameters.PrimitiveInfos);
+	PrimitiveInfos = MoveTemp(InParameters.PrimitiveSpawnInfos);
 	CustomPrimitiveData = MoveTemp(InParameters.CustomPrimitiveData);
 }
 
@@ -137,23 +138,25 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	const FBox ExecutionBounds = ExecutionSource->GetExecutionState().GetBounds();
 
 	MeshBounds.SetNumUninitialized(NumToCreate);
+	TArray<TObjectPtr<UObject>> ObjectReferences;
+	ObjectReferences.Reserve(NumToCreate * 4); // Heuristic
 
-	FFastGeoCreateRuntimeResult Result = UFastGeoContainer::CreateRuntime(World, *FString::Printf(TEXT("PCG_%s"), *DebugName), [this, NumToCreate, HitProxyTargetActor, &ExecutionBounds](FFastGeoComponentCluster& InCluster)
+	FFastGeoCreateRuntimeResult Result = UFastGeoContainer::CreateRuntime(World, *FString::Printf(TEXT("PCG_%s"), *DebugName), [this, NumToCreate, HitProxyTargetActor, &ExecutionBounds, &ObjectReferences](FFastGeoComponentCluster& InCluster)
 	{
 		for (int32 DescIndex = 0; DescIndex < NumToCreate; ++DescIndex)
 		{
-			FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos[DescIndex];
-			FPCGProceduralISMComponentDescriptor& Desc = PrimitiveInfo.Descriptor;
+			FPCGPrimitiveSpawnInfo& PrimitiveInfo = PrimitiveInfos[DescIndex];
 
 			TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
-			FBox BoundsOfAllCells(EForceInit::ForceInit);
 
-			PopulateHashes(PrimitiveInfo, ExecutionBounds, SpatialHashes, BoundsOfAllCells);
+			PopulateHashesAndTightenBounds(PrimitiveInfo, ExecutionBounds, SpatialHashes);
 
-			if (BoundsOfAllCells.IsValid)
-			{
-				Desc.WorldBounds = Desc.WorldBounds.Overlap(BoundsOfAllCells);
-			}
+			const FPCGStaticMeshDescriptorWrapper& Wrapper = PrimitiveInfo.DescriptorWrapper.Get<FPCGStaticMeshDescriptorWrapper>();
+			FPCGProceduralISMComponentDescriptor Desc;
+			Desc = Wrapper.Descriptor;
+			Desc.NumInstances = PrimitiveInfo.NumInstances;
+			Desc.NumCustomFloats = PrimitiveInfo.NumCustomFloats;
+			Desc.WorldBounds = PrimitiveInfo.WorldBounds;
 
 			FFastGeoProceduralISMComponent& FastGeoComponent = static_cast<FFastGeoProceduralISMComponent&>(InCluster.AddComponent(FFastGeoProceduralISMComponent::Type));
 			FastGeoComponent.InitializeFromComponentDescriptor(Desc);
@@ -163,10 +166,17 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 			FastGeoComponent.SetHitProxyTargetActor(HitProxyTargetActor);
 #endif
 			MeshBounds[DescIndex] = Desc.StaticMesh->GetBoundingBox();
+
+			ObjectReferences.Add(Desc.StaticMesh.Get());
+			if (Desc.OverlayMaterial)
+			{
+				ObjectReferences.Add(Desc.OverlayMaterial);
+			}
+			ObjectReferences.Append(Desc.OverrideMaterials);
 		}
 
 		ensure(InCluster.HasComponents());
-	}, /*bCollectReferences=*/false); // Disable the default reference collection path as it is currently too costly for runtime use. Instead manually collect references specific to the PISMC below.
+	}, /*bCollectReferences=*/false); // Disable the default reference collection path as it is currently too costly for runtime use. Instead manually collect references specific to the PISMC in the initialization callback.
 
 	if (!Result.Container)
 	{
@@ -184,12 +194,12 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	{
 		check(PrimitiveInfos.IsValidIndex(Index));
 		Components.Add(Result.Components[Index]);
-		InstanceCounts.Add(PrimitiveInfos[Index].Descriptor.NumInstances);
+		InstanceCounts.Add(PrimitiveInfos[Index].NumInstances);
 	}
 
 	UPCGManagedFastGeoContainer* ManagedPrimitives = FPCGContext::NewObject_AnyThread<UPCGManagedFastGeoContainer>(InContext, Cast<UObject>(ExecutionSource));
 	ManagedPrimitives->SetFastGeoContainer(Result.Container);
-	ManagedPrimitives->SetObjectReferences(CollectObjectReferences());
+	ManagedPrimitives->SetObjectReferences(MoveTemp(ObjectReferences));
 
 	FPCGManagedResourceContainerHelper ContainerHelper(ExecutionSource);
 	if (ensure(ContainerHelper.IsValid()))
@@ -205,24 +215,3 @@ FBox FPCGPrimitiveFactoryFastGeoPISMC::GetMeshBounds(int32 InPrimitiveIndex) con
 	return ensure(MeshBounds.IsValidIndex(InPrimitiveIndex)) ? MeshBounds[InPrimitiveIndex] : FBox();
 }
 
-TArray<TObjectPtr<UObject>> FPCGPrimitiveFactoryFastGeoPISMC::CollectObjectReferences()
-{
-	TArray<TObjectPtr<UObject>> ObjectReferences;
-	ObjectReferences.Reserve(PrimitiveInfos.Num() * 4); // Heuristic
-
-	for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
-	{
-		const FPCGProceduralISMComponentDescriptor& Descriptor = PrimitiveInfo.Descriptor;
-
-		ObjectReferences.Add(Descriptor.StaticMesh.Get());
-
-		if (Descriptor.OverlayMaterial)
-		{
-			ObjectReferences.Add(Descriptor.OverlayMaterial);
-		}
-
-		ObjectReferences.Append(Descriptor.OverrideMaterials);
-	}
-
-	return ObjectReferences;
-}

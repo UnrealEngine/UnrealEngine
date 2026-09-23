@@ -2,41 +2,10 @@
 
 #pragma once
 
-#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISMBase.h"
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryComponentBase.h"
 
-#include "UObject/WeakObjectPtr.h"
-
-class AActor;
-class UPrimitiveComponent;
-struct FPCGContext;
-struct FPCGProceduralISMComponentDescriptor;
-
-class FPCGPrimitiveFactoryPISMC : public IPCGPrimitiveFactoryISMBase
+class FPCGPrimitiveFactoryPISMC : public FPCGPrimitiveFactoryComponentBase
 {
-public:
-	//~ Begin IPCGRuntimePrimitiveFactory interface
-	virtual int32 GetNumPrimitives() const override { return Components.Num(); }
-	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const override;
-	virtual bool IsPrimitiveValid(int32 InPrimitiveIndex) const override { return Components.IsValidIndex(InPrimitiveIndex) && Components[InPrimitiveIndex].IsValid(); }
-	virtual int32 GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const override;
-	virtual int32 GetNumInstancesTotal(int32 InPrimitiveIndex) const override;
-	virtual bool IsRenderStateCreated() const override;
-	virtual bool IsAnyRenderStateDirty() const override;
-	//~ End IPCGRuntimePrimitiveFactory interface
-
-	//~ Begin IPCGPrimitiveFactoryISMBase interface
-	virtual void Initialize(FParameters&& InParameters) override;
-	virtual bool Create(FPCGContext* InContext) override;
-	virtual FBox GetMeshBounds(int32 InPrimitiveIndex) const override;
-	//~ End IPCGPrimitiveFactoryISMBase interface
-
 protected:
-	TArray<FPCGPrimitiveInfo> PrimitiveInfos;
-	FPCGPackedCustomData CustomPrimitiveData;
-	AActor* TargetActor = nullptr;
-
-	int32 NumPrimitivesProcessed = 0;
-
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> Components;
-	TArray<FBox> MeshBounds;
+	[[nodiscard]] virtual UPrimitiveComponent* CreateComponent(UPCGComponent* InSourceComponent, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds) override;
 };

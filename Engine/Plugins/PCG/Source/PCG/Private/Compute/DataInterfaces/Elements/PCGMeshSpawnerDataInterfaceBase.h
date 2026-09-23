@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
+#include "Compute/PCGDataDescription.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
 #include "PCGMeshSpawnerDataInterfaceBase.generated.h"
@@ -44,6 +45,13 @@ public:
 
 protected:
 	/**
+	 * Scans the input data descriptions for a named attribute of one of the accepted types and returns its id, or
+	 * INDEX_NONE when no input data carries it. bOutAnyPointsPresent distinguishes "not found" from "nothing to
+	 * search", which callers whose attribute is mandatory need in order to decide whether to report an error.
+	 */
+	int32 ResolveAttributeId(UPCGDataBinding* InBinding, FName InAttributeName, TConstArrayView<EPCGKernelAttributeType> InAcceptedTypes, bool& bOutAnyPointsPresent) const;
+
+	/**
 	 * Scans the input data descriptions for the selector attribute and writes the result to SelectorAttributeId.
 	 * Emits a validation error if the attribute was not found while input points are present, in which case
 	 * SelectorAttributeId remains INDEX_NONE.
@@ -66,6 +74,9 @@ public:
 	/** Mesh path string keys of each primitive. */
 	TArray<int32> PrimitiveStringKeys;
 
+	/** Animation sequences available to each primitive, which the kernel wraps the per-instance sequence index into. Zero for primitives that do not animate. */
+	TArray<uint32> PrimitiveAnimationSequenceCounts;
+
 	TArray<FBox> PrimitiveMeshBounds;
 
 	TArray<float> PrimitiveSelectionCDF;
@@ -75,6 +86,9 @@ public:
 
 	/** Output attribute Id for the output selected mesh. */
 	int32 SelectedMeshAttributeId = INDEX_NONE;
+
+	/** Attribute Id holding each instance's animation sequence index. INDEX_NONE when the spawner has no sequence attribute or it is absent from the input. */
+	int32 SequenceIndexAttributeId = INDEX_NONE;
 
 	int32 AnalysisDataIndex = INDEX_NONE;
 	int32 PrimitiveDataIndex = INDEX_NONE;
@@ -109,18 +123,24 @@ public:
 class FPCGMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGMeshSpawnerDataProviderProxy(
-		const TArray<FUintVector4>& InAttributeIdOffsetStrides,
-		int32 InSelectorAttributeId,
-		const TArray<int32>& InPrimitiveIds,
-		const TArray<int32>& InPrimitiveStringKeys,
-		TArray<float> InSelectionCDF,
-		int32 InSelectedMeshAttributeId,
-		const TArray<FBox>& InPrimitiveMeshBounds,
-		FIntVector InNumSubdivisions,
-		int32 InNumSubdivisionsTotal,
-		FVector3f InBoundsMin,
-		float InBucketExtent);
+	struct FParams
+	{
+		TArray<FUintVector4> AttributeIdOffsetStrides;
+		TArray<float> SelectionCDF;
+		int32 SelectorAttributeId = INDEX_NONE;
+		int32 SelectedMeshAttributeId = INDEX_NONE;
+		int32 SequenceIndexAttributeId = INDEX_NONE;
+		TArray<int32> PrimitiveIds;
+		TArray<int32> PrimitiveStringKeys;
+		TArray<uint32> PrimitiveAnimationSequenceCounts;
+		TArray<FBox> PrimitiveMeshBounds;
+		FIntVector NumCullingCells = FIntVector(1, 1, 1);
+		int32 NumCullingCellsTotal = 1;
+		FVector3f BoundsMin = FVector3f::ZeroVector;
+		float CullingCellExtent = 0.0f;
+	};
+
+	explicit FPCGMeshSpawnerDataProviderProxy(FParams&& InParams);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -135,6 +155,8 @@ protected:
 	TArray<float> SelectionCDF;
 
 	int32 SelectorAttributeId = INDEX_NONE;
+	int32 SelectedMeshAttributeId = INDEX_NONE;
+	int32 SequenceIndexAttributeId = INDEX_NONE;
 
 	TArray<int32> PrimitiveIds;
 	FRDGBufferSRVRef PrimitiveIdsBufferSRV = nullptr;
@@ -142,13 +164,14 @@ protected:
 	TArray<int32> PrimitiveStringKeys;
 	FRDGBufferSRVRef PrimitiveStringKeysBufferSRV = nullptr;
 
+	TArray<uint32> PrimitiveAnimationSequenceCounts;
+	FRDGBufferSRVRef PrimitiveAnimationSequenceCountsBufferSRV = nullptr;
+
 	TArray<FVector4f> PrimitiveMeshBoundsMin;
 	FRDGBufferSRVRef PrimitiveMeshBoundsMinBufferSRV = nullptr;
 
 	TArray<FVector4f> PrimitiveMeshBoundsMax;
 	FRDGBufferSRVRef PrimitiveMeshBoundsMaxBufferSRV = nullptr;
-
-	int32 SelectedMeshAttributeId = INDEX_NONE;
 
 	FIntVector NumCullingCells = FIntVector(1, 1, 1);
 	int32 NumCullingCellsTotal = 1;

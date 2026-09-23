@@ -4,12 +4,14 @@ uint {DataInterfaceName}_NumPrimitives;
 uint {DataInterfaceName}_NumInstancesAllPrimitives;
 uint {DataInterfaceName}_NumCustomFloatsPerInstance;
 uint {DataInterfaceName}_NumInstanceSlots;
+uint {DataInterfaceName}_WritesSkinningData;
 
 StructuredBuffer<uint2> {DataInterfaceName}_PrimitiveParameters; // Per instance slot: (NumInstancesAllocated, InstanceOffset)
 
 RWStructuredBuffer<uint4> {DataInterfaceName}_InstanceData;
 RWStructuredBuffer<uint> {DataInterfaceName}_InstanceCustomFloatData;
 RWStructuredBuffer<uint> {DataInterfaceName}_WriteCounters; // NumInstanceSlots per-slot counters, then NumPrimitives per-primitive totals
+RWStructuredBuffer<uint> {DataInterfaceName}_InstanceSkinningData; // One uint32 animation-slot value per instance
 
 uint InstanceData_GetNumPrimitives_{DataInterfaceName}()
 {
@@ -60,4 +62,13 @@ void InstanceData_WriteCustomFloat_{DataInterfaceName}(uint InInstanceIndex, uin
 void InstanceData_WriteCustomFloatRaw_{DataInterfaceName}(uint InInstanceIndex, uint InCustomFloatIndex, uint InValueAsUint)
 {
 	{DataInterfaceName}_InstanceCustomFloatData[{DataInterfaceName}_NumCustomFloatsPerInstance * InInstanceIndex + InCustomFloatIndex] = InValueAsUint;
+}
+
+// Per-instance skinning payload (the animation transform slot), consumed by the scene writer.
+void InstanceData_WriteSkinningData_{DataInterfaceName}(uint InInstanceIndex, uint InValue)
+{
+	if ({DataInterfaceName}_WritesSkinningData != 0)
+	{
+		{DataInterfaceName}_InstanceSkinningData[InInstanceIndex] = InValue;
+	}
 }

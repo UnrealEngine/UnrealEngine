@@ -3,30 +3,29 @@
 #pragma once
 
 #include "Compute/DataInterfaces/Elements/PCGMeshSpawnerDataInterfaceBase.h"
-#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryPISMC.h"
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISMBase.h"
 
-#include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 
 #include "PCGMeshSpawnerDataInterface.generated.h"
 
 struct FPCGContext;
 
-/** Data Interface to marshal Static Mesh Spawner settings to the GPU. */
+/** Data Interface to marshal mesh spawner settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
-class UPCGStaticMeshSpawnerDataInterface : public UPCGMeshSpawnerDataInterfaceBase
+class UPCGMeshSpawnerDataInterface : public UPCGMeshSpawnerDataInterfaceBase
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataInterface Interface
-	TCHAR const* GetClassName() const override { return TEXT("PCGStaticMeshSpawner"); }
+	TCHAR const* GetClassName() const override { return TEXT("PCGMeshSpawner"); }
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 };
 
 UCLASS()
-class UPCGStaticMeshSpawnerDataProvider : public UPCGMeshSpawnerDataProviderBase
+class UPCGMeshSpawnerDataProvider : public UPCGMeshSpawnerDataProviderBase
 {
 	GENERATED_BODY()
 
@@ -66,7 +65,7 @@ public:
 
 	int32 CullingCellMinMaxPositionDataIndex = INDEX_NONE;
 
-	TArray<FPCGPrimitiveInfo> PrimitiveInfos;
+	TArray<FPCGPrimitiveSpawnInfo> PrimitiveInfos;
 
 	FPCGPackedCustomData CustomPrimitiveData;
 };

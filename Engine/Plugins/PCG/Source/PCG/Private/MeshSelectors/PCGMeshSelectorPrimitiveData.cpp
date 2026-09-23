@@ -3,7 +3,7 @@
 #include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
 
 #include "PCGParamData.h"
-#include "Elements/PCGStaticMeshSpawner.h"
+#include "Elements/PCGMeshSpawnerSettingsBase.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
@@ -80,7 +80,7 @@ bool UPCGMeshSelectorPrimitiveData::SelectMeshInstances(
 	}
 
 	// Read the data table and create MeshInstanceList out of it
-	const TArray<FPCGTaggedData> PrimitiveTableInput = Context.InputData.GetInputsByPin(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+	const TArray<FPCGTaggedData> PrimitiveTableInput = Context.InputData.GetInputsByPin(PCGMeshSpawner::PrimitiveTablePinLabel);
 	if (PrimitiveTableInput.IsEmpty())
 	{
 		return true;
@@ -88,7 +88,7 @@ bool UPCGMeshSelectorPrimitiveData::SelectMeshInstances(
 
 	if (PrimitiveTableInput.Num() > 1)
 	{
-		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGStaticMeshSpawner::PrimitiveTablePinLabel, &Context);
+		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGMeshSpawner::PrimitiveTablePinLabel, &Context);
 	}
 
 	const UPCGParamData* PrimitiveTableData = Cast<const UPCGParamData>(PrimitiveTableInput[0].Data);

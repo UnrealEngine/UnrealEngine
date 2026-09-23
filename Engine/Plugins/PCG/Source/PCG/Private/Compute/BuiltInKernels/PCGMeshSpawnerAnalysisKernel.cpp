@@ -12,21 +12,21 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerAnalysisKernel)
 
 // GetNumCounterSlots caps slot counts against the largest stride; these are the strides it must cover.
-static_assert(PCGSMSpawnerAnalysisConstants::PositionStride <= PCGComputeConstants::MaxCounterSlotStride);
-static_assert(PCGSMSpawnerAnalysisConstants::HashedCounterStride <= PCGComputeConstants::MaxCounterSlotStride);
+static_assert(PCGMeshSpawnerAnalysisConstants::PositionStride <= PCGComputeConstants::MaxCounterSlotStride);
+static_assert(PCGMeshSpawnerAnalysisConstants::HashedCounterStride <= PCGComputeConstants::MaxCounterSlotStride);
 
-FPCGCullingCellStorage UPCGSMSpawnerAnalysisKernel::GetCullingCellStorage(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const
+FPCGCullingCellStorage UPCGMeshSpawnerAnalysisKernel::GetCullingCellStorage(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const
 {
 	return PCGComputeHelpers::GetOrComputeCullingCellStorage(InBinding, GetSettings(), GetCullingCellExtent(), GetNumValues(InBinding, InInputDesc));
 }
 
-int32 UPCGSMSpawnerAnalysisKernel::ComputeNumCountersRequired(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const
+int32 UPCGMeshSpawnerAnalysisKernel::ComputeNumCountersRequired(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const
 {
 	const int32 NumValues = Super::ComputeNumCountersRequired(InBinding, InInputDesc);
 	return GetCullingCellStorage(InBinding, InInputDesc).GetNumCounterSlots(NumValues);
 }
 
-TSharedPtr<const FPCGDataCollectionDesc> UPCGSMSpawnerAnalysisKernel::ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGMeshSpawnerAnalysisKernel::ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const
 {
 	check(InBinding);
 
@@ -54,30 +54,30 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGSMSpawnerAnalysisKernel::ComputeOut
 
 		if (bOutputRawBuffer)
 		{
-			OutDataDesc->GetDataDescriptionsMutable().Emplace(FPCGDataTypeInfoRawBuffer::AsId(), NumCounterSlots * PCGSMSpawnerAnalysisConstants::HashedCounterStride);
+			OutDataDesc->GetDataDescriptionsMutable().Emplace(FPCGDataTypeInfoRawBuffer::AsId(), NumCounterSlots * PCGMeshSpawnerAnalysisConstants::HashedCounterStride);
 		}
 		else
 		{
 			FPCGDataDesc& CountDataDesc = OutDataDesc->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Param, NumCounterSlots);
 			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
 			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
-			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGSMSpawnerAnalysisConstants::CellIdAttributeName, EPCGKernelAttributeType::Int), InBinding);
+			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGMeshSpawnerAnalysisConstants::CellIdAttributeName, EPCGKernelAttributeType::Int), InBinding);
 		}
 
 		return OutDataDesc;
 	}
 
-	if (InOutputPinLabel == PCGSMSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel)
+	if (InOutputPinLabel == PCGMeshSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel)
 	{
 		TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
 		// PositionStride uints per counter slot: MinX, MinY, MinZ, MaxX, MaxY, MaxZ. One placeholder slot when the selector attribute is absent (null counters output).
-		OutDataDesc->GetDataDescriptionsMutable().Emplace(FPCGDataTypeInfoRawBuffer::AsId(), PCGSMSpawnerAnalysisConstants::PositionStride * (NumValues > 0 ? NumCounterSlots : 1));
+		OutDataDesc->GetDataDescriptionsMutable().Emplace(FPCGDataTypeInfoRawBuffer::AsId(), PCGMeshSpawnerAnalysisConstants::PositionStride * (NumValues > 0 ? NumCounterSlots : 1));
 
 		return OutDataDesc;
 	}
 
-	if (InOutputPinLabel == PCGSMSpawnerAnalysisConstants::CellHashTablePinLabel)
+	if (InOutputPinLabel == PCGMeshSpawnerAnalysisConstants::CellHashTablePinLabel)
 	{
 		TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
@@ -90,42 +90,42 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGSMSpawnerAnalysisKernel::ComputeOut
 	return Super::ComputeOutputBindingDataDesc(InOutputPinLabel, InBinding);
 }
 
-void UPCGSMSpawnerAnalysisKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
+void UPCGMeshSpawnerAnalysisKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
 	Super::GetKernelAttributeKeys(OutKeys);
 
 	if (!bOutputRawBuffer)
 	{
-		OutKeys.AddUnique(FPCGKernelAttributeKey(PCGSMSpawnerAnalysisConstants::CellIdAttributeName, EPCGKernelAttributeType::Int));
+		OutKeys.AddUnique(FPCGKernelAttributeKey(PCGMeshSpawnerAnalysisConstants::CellIdAttributeName, EPCGKernelAttributeType::Int));
 	}
 }
 
-bool UPCGSMSpawnerAnalysisKernel::DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const
+bool UPCGMeshSpawnerAnalysisKernel::DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const
 {
 	return Super::DoesOutputPinRequireZeroInitialization(InOutputPinLabel)
-		|| InOutputPinLabel == PCGSMSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel
-		|| InOutputPinLabel == PCGSMSpawnerAnalysisConstants::CellHashTablePinLabel;
+		|| InOutputPinLabel == PCGMeshSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel
+		|| InOutputPinLabel == PCGMeshSpawnerAnalysisConstants::CellHashTablePinLabel;
 }
 
-void UPCGSMSpawnerAnalysisKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
+void UPCGMeshSpawnerAnalysisKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
 {
 	Super::GetOutputPins(OutPins);
 
 	// Per-culling-cell min/max bounds: one entry per (primitive, culling cell).
-	OutPins.Emplace(PCGSMSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel, FPCGDataTypeInfoRawBuffer::AsId());
+	OutPins.Emplace(PCGMeshSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel, FPCGDataTypeInfoRawBuffer::AsId());
 
 	// Occupied (value, cell) slots when cells are hashed; the spawner kernel looks up its write slot in it.
-	OutPins.Emplace(PCGSMSpawnerAnalysisConstants::CellHashTablePinLabel, FPCGDataTypeInfoRawBuffer::AsId());
+	OutPins.Emplace(PCGMeshSpawnerAnalysisConstants::CellHashTablePinLabel, FPCGDataTypeInfoRawBuffer::AsId());
 }
 
 #if WITH_EDITOR
-UPCGComputeDataInterface* UPCGSMSpawnerAnalysisKernel::CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const
+UPCGComputeDataInterface* UPCGMeshSpawnerAnalysisKernel::CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const
 {
 	check(InParams.Context);
 	check(InParams.PinProperties);
 	check(InParams.ObjectOuter);
 
-	if (InParams.PinProperties->Label == PCGSMSpawnerAnalysisConstants::CellHashTablePinLabel)
+	if (InParams.PinProperties->Label == PCGMeshSpawnerAnalysisConstants::CellHashTablePinLabel)
 	{
 		UPCGHashTableDataInterface* HashTableDI = InParams.Context->NewObject_AnyThread<UPCGHashTableDataInterface>(InParams.ObjectOuter);
 		HashTableDI->SetRequiresExport(InParams.bRequiresExport);
@@ -137,11 +137,11 @@ UPCGComputeDataInterface* UPCGSMSpawnerAnalysisKernel::CreateOutputPinDataInterf
 	return Super::CreateOutputPinDataInterface(InParams);
 }
 
-void UPCGSMSpawnerAnalysisKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
+void UPCGMeshSpawnerAnalysisKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
 {
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
-	TObjectPtr<UPCGSMSpawnerAnalysisDataInterface> KernelDI = InOutContext.NewObject_AnyThread<UPCGSMSpawnerAnalysisDataInterface>(InObjectOuter);
+	TObjectPtr<UPCGMeshSpawnerAnalysisDataInterface> KernelDI = InOutContext.NewObject_AnyThread<UPCGMeshSpawnerAnalysisDataInterface>(InObjectOuter);
 	KernelDI->SetProducerKernel(this);
 	KernelDI->SetAttributeToCountName(AttributeName);
 	KernelDI->SetEmitPerDataCounts(bEmitPerDataCounts);

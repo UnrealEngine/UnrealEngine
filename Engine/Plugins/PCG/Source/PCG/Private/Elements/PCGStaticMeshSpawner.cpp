@@ -6,13 +6,9 @@
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
 #include "Compute/PCGComputeCommon.h"
-#include "Compute/PCGKernelHelpers.h"
-#include "Compute/BuiltInKernels/PCGMeshSpawnerAnalysisKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
-#include "Elements/PCGMeshSpawnerKernel.h"
-#include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
@@ -112,89 +108,9 @@ namespace PCGStaticMeshSpawner
 		TEXT("pcg.ISM.AllowReuse"),
 		true,
 		TEXT("Controls whether ISMs can be reused and skipped when re-executing"));
-
-	static TAutoConsoleVariable<bool> CVarUseRawDataForAnalysis(
-		TEXT("pcg.RuntimeGeneration.ISM.UseRawDataForGPUAnalysis"),
-		true,
-		TEXT("Read back raw data in GPU primitive instancing path rather than constructing an attribute set, to save CPU time. Read-only, must be set from ini."),
-		ECVF_ReadOnly // Structural change, could flush graph compilation cache, but trickier to flush compute graph instance pool in UPCGGraph currently.
-	);
-
-	static int32 SanitizeCullGridSize(int32 In)
-	{
-		return FMath::RoundUpToPowerOfTwo(FMath::Max(In, 64));
-	}
 };
 
 #if WITH_EDITOR
-void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
-{
-	const FPCGMeshSelectorPrimitiveDataStruct* SelectorPrimitiveData = MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>();
-	const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>();
-
-	// Only the by-primitive-data selector supports the raw buffer optimization, for which the analysis data contains table indices.
-	// For by-attribute spawning the analysis data contains upstream string keys which we can't currently remap to the downstream graph string keys.
-	const bool bUseRawBuffer = SelectorPrimitiveData && PCGStaticMeshSpawner::CVarUseRawDataForAnalysis.GetValueOnAnyThread();
-
-	UPCGStaticMeshSpawnerKernel* SpawnerKernel = nullptr;
-
-	// Create spawner kernel.
-	{
-		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
-
-		// If spawning by-primitive-data, wire up the primitive data.
-		if (SelectorPrimitiveData)
-		{
-			CreateParams.NodeInputPinsToWire.Add(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
-		}
-
-		const bool bProduceOutputPoints = ShouldProduceOutputPoints(InOutContext, InNode);
-
-		if (!bProduceOutputPoints)
-		{
-			CreateParams.NodeOutputPinsToWire.Empty();
-		}
-
-		SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGStaticMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-		SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
-		SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
-		SpawnerKernel->SetTargetCullingGridSize(GetCullingCellSize());
-		SpawnerKernel->SetHasCellHashTable(SelectorPrimitiveData || SelectorByAttribute);
-	}
-
-	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
-	if (SelectorByAttribute || SelectorPrimitiveData)
-	{
-		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
-
-		// Don't wire count kernel to node output pin, wire manually to the spawner kernel below.
-		CreateParams.NodeOutputPinsToWire.Empty();
-
-		UPCGSMSpawnerAnalysisKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGSMSpawnerAnalysisKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-		CountKernel->SetAttributeName(SelectorByAttribute ? SelectorByAttribute->MeshAttribute.GetAttributeName() : SelectorPrimitiveData->PrimitiveIndexAttribute);
-		// We operate across all input data rather than spawning for each input data separately.
-		CountKernel->SetEmitPerDataCounts(false);
-		CountKernel->SetOutputRawBuffer(bUseRawBuffer);
-		CountKernel->SetCullingCellExtent(GetCullingCellSize());
-
-		if (SelectorPrimitiveData)
-		{
-			// The max number of unique primitives indices is the num elements in the input primitive data table.
-			CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::UniqueValueTable);
-			CountKernel->SetMeshAttributeName(SelectorPrimitiveData->MeshAttribute);
-			OutEdges.Emplace(FPCGPinReference(PCGStaticMeshSpawner::PrimitiveTablePinLabel), FPCGPinReference(CountKernel, PCGAttributeAnalysisKernelConstants::UniqueValueTablePinLabel));
-		}
-		else
-		{
-			CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
-		}
-
-		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel));
-		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGSMSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel));
-		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGSMSpawnerAnalysisConstants::CellHashTablePinLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::CellHashTablePinLabel));
-	}
-}
-
 FText UPCGStaticMeshSpawnerSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "Static Mesh Spawner");
@@ -214,11 +130,6 @@ void UPCGStaticMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 }
 
 #endif
-
-int32 UPCGStaticMeshSpawnerSettings::GetCullingCellSize() const
-{
-	return bSetupCullingCells ? PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize) : 0;
-}
 
 FPCGElementPtr UPCGStaticMeshSpawnerSettings::CreateElement() const
 {
@@ -333,11 +244,11 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 
 	// perform mesh selection
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-	TArray<FPCGTaggedData> PrimitiveTableInputs = Context->InputData.GetInputsByPin(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+	TArray<FPCGTaggedData> PrimitiveTableInputs = Context->InputData.GetInputsByPin(PCGMeshSpawner::PrimitiveTablePinLabel);
 
 	if (PrimitiveTableInputs.Num() > 1)
 	{
-		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGStaticMeshSpawner::PrimitiveTablePinLabel, Context);
+		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGMeshSpawner::PrimitiveTablePinLabel, Context);
 	}
 
 	const FPCGTaggedData* PrimitiveTableInput = !PrimitiveTableInputs.IsEmpty() ? &PrimitiveTableInputs[0] : nullptr;
@@ -947,11 +858,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
-void UPCGStaticMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) 
+TArray<FPCGSettingsOverridableParam> UPCGStaticMeshSpawnerSettings::GatherOverridableParams() const
 {
-	CullingCellSize = PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize);
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	TArray<FPCGSettingsOverridableParam> OverridableParams = Super::GatherOverridableParams();
+	OverridableParams.RemoveAll([](const FPCGSettingsOverridableParam& Param)
+	{
+		return !Param.PropertiesNames.IsEmpty() && Param.PropertiesNames[0] == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, SequenceIndexAttribute);
+	});
+	return OverridableParams;
 }
 
 bool UPCGStaticMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) const

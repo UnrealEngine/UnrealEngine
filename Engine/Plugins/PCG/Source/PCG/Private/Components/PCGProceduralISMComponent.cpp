@@ -21,6 +21,7 @@
 #include "Algo/Compare.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureStreamingTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProceduralISMComponent)
 
@@ -341,19 +342,16 @@ FBoxSphereBounds UPCGProceduralISMComponent::CalcBounds(const FTransform& BoundT
 #if WITH_EDITOR
 FBox UPCGProceduralISMComponent::GetStreamingBounds() const
 {
-	return FBox::BuildAABB(Bounds.Origin, Bounds.BoxExtent);
+	return Bounds.GetBox();
 }
 #endif
 
 bool UPCGProceduralISMComponent::GetMaterialStreamingData(int32 MaterialIndex, FPrimitiveMaterialInfo& MaterialData) const
 {
-	// Same thing as StaticMesh but we take the full bounds to cover the instances.
-	if (GetStaticMesh())
-	{
-		MaterialData.Material = GetMaterial(MaterialIndex);
-		MaterialData.UVChannelData = GetStaticMesh()->GetUVChannelData(MaterialIndex);
-		MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
-	}
+	Super::GetMaterialStreamingData(MaterialIndex, MaterialData);
+
+	// GPU instance transforms are unavailable for computing tighter per-material bounds.
+	MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
 	return MaterialData.IsValid();
 }
 
@@ -370,7 +368,6 @@ bool UPCGProceduralISMComponent::BuildTextureStreamingDataImpl(ETextureStreaming
 
 void UPCGProceduralISMComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
-	// Don't only look the instance count but also if the bound is valid, as derived classes might not set PerInstanceSMData.
 	if (GetNumInstances() > 0 || Bounds.SphereRadius > 0)
 	{
 		return Super::GetStreamingRenderAssetInfo(LevelContext, OutStreamingRenderAssets);

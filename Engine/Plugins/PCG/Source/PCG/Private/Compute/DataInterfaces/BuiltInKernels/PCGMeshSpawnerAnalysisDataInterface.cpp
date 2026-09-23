@@ -9,6 +9,8 @@
 #include "Compute/PCGDataDescription.h"
 #include "Compute/BuiltInKernels/PCGAttributeAnalysisKernelBase.h"
 #include "Compute/BuiltInKernels/PCGMeshSpawnerAnalysisKernel.h"
+#include "Elements/PCGMeshSpawnerSettingsBase.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 
 #include "GlobalRenderResources.h"
 #include "RenderGraphBuilder.h"
@@ -22,12 +24,12 @@
 #include "Algo/MaxElement.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "Engine/AssetManager.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerAnalysisDataInterface)
 
-void UPCGSMSpawnerAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+void UPCGMeshSpawnerAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	Super::GetSupportedInputs(OutFunctions);
 
@@ -68,7 +70,7 @@ void UPCGSMSpawnerAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFuncti
 		.AddParam(EShaderFundamentalType::Uint); // InAttributeValue (primitive table index)
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FPCGSMSpawnerAnalysisDataInterfaceParameters,)
+BEGIN_SHADER_PARAMETER_STRUCT(FPCGMeshSpawnerAnalysisDataInterfaceParameters,)
 	SHADER_PARAMETER(int32, AttributeToCountId)
 	SHADER_PARAMETER(int32, OutputValueAttributeId)
 	SHADER_PARAMETER(int32, OutputCountAttributeId)
@@ -82,12 +84,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGSMSpawnerAnalysisDataInterfaceParameters,)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, MeshBoundsMax)
 END_SHADER_PARAMETER_STRUCT()
 
-void UPCGSMSpawnerAnalysisDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
+void UPCGMeshSpawnerAnalysisDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
 {
-	InOutBuilder.AddNestedStruct<FPCGSMSpawnerAnalysisDataInterfaceParameters>(UID);
+	InOutBuilder.AddNestedStruct<FPCGMeshSpawnerAnalysisDataInterfaceParameters>(UID);
 }
 
-void UPCGSMSpawnerAnalysisDataInterface::GetShaderHash(FString& InOutKey) const
+void UPCGMeshSpawnerAnalysisDataInterface::GetShaderHash(FString& InOutKey) const
 {
 	Super::GetShaderHash(InOutKey);
 
@@ -95,7 +97,7 @@ void UPCGSMSpawnerAnalysisDataInterface::GetShaderHash(FString& InOutKey) const
 	GetShaderFileHashPlatformInvariant(TEXT("/Plugin/PCG/Private/PCGCullingCellHashKey.ush")).AppendString(InOutKey);
 }
 
-void UPCGSMSpawnerAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
+void UPCGMeshSpawnerAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
 	Super::GetHLSL(OutHLSL, InDataInterfaceName);
 
@@ -157,18 +159,18 @@ void UPCGSMSpawnerAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString const
 	), TemplateArgs);
 }
 
-UComputeDataProvider* UPCGSMSpawnerAnalysisDataInterface::CreateDataProvider() const
+UComputeDataProvider* UPCGMeshSpawnerAnalysisDataInterface::CreateDataProvider() const
 {
-	return NewObject<UPCGSMSpawnerAnalysisDataProvider>();
+	return NewObject<UPCGMeshSpawnerAnalysisDataProvider>();
 }
 
-void UPCGSMSpawnerAnalysisDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+void UPCGMeshSpawnerAnalysisDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSMSpawnerAnalysisDataProvider::Initialize);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSpawnerAnalysisDataProvider::Initialize);
 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
-	const UPCGSMSpawnerAnalysisDataInterface* DataInterface = CastChecked<UPCGSMSpawnerAnalysisDataInterface>(InDataInterface);
+	const UPCGMeshSpawnerAnalysisDataInterface* DataInterface = CastChecked<UPCGMeshSpawnerAnalysisDataInterface>(InDataInterface);
 
 	MeshAttributeName = DataInterface->GetMeshAttributeName();
 
@@ -180,9 +182,9 @@ void UPCGSMSpawnerAnalysisDataProvider::Initialize(const UComputeDataInterface* 
 	CullingCellExtent = static_cast<double>(DataInterface->GetBucketingCellExtent());
 }
 
-bool UPCGSMSpawnerAnalysisDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerAnalysisDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSMSpawnerAnalysisDataProvider::PerformPreExecuteReadbacks_GameThread);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSpawnerAnalysisDataProvider::PerformPreExecuteReadbacks_GameThread);
 	check(InBinding);
 
 	if (!Super::PerformPreExecuteReadbacks_GameThread(InBinding))
@@ -205,9 +207,9 @@ bool UPCGSMSpawnerAnalysisDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 	return UniqueValueTableDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(UniqueValueTableDataIndex);
 }
 
-bool UPCGSMSpawnerAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSMSpawnerAnalysisDataProvider::PrepareForExecute_GameThread);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSpawnerAnalysisDataProvider::PrepareForExecute_GameThread);
 	check(InBinding);
 
 	if (!Super::PrepareForExecute_GameThread(InBinding))
@@ -217,7 +219,7 @@ bool UPCGSMSpawnerAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	if (!bOutputRawBuffer && OutputCellIdAttributeId == INDEX_NONE)
 	{
-		OutputCellIdAttributeId = InBinding->GetAttributeId(PCGSMSpawnerAnalysisConstants::CellIdAttributeName, EPCGKernelAttributeType::Int);
+		OutputCellIdAttributeId = InBinding->GetAttributeId(PCGMeshSpawnerAnalysisConstants::CellIdAttributeName, EPCGKernelAttributeType::Int);
 		ensure(OutputCellIdAttributeId != INDEX_NONE);
 	}
 
@@ -319,15 +321,18 @@ bool UPCGSMSpawnerAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		const int32 NumMeshes = MeshPaths.Num();
 
-		// Build cache: one ResolveObject()/GetBounds() call per unique mesh path.
+		const UPCGMeshSpawnerSettingsBase* Settings = CastChecked<UPCGMeshSpawnerSettingsBase>(GetProducerKernel()->GetSettings());
+		TInstancedStruct<FPCGMeshDescriptorWrapperBase> BoundsWrapper(Settings->GetMeshDescriptorWrapperStruct());
+		FPCGMeshDescriptorWrapperBase& Descriptor = BoundsWrapper.GetMutable<FPCGMeshDescriptorWrapperBase>();
+
 		TMap<FSoftObjectPath, FBox> BoundsCache;
 		BoundsCache.Reserve(NumMeshes);
 		for (const FSoftObjectPath& Path : MeshPaths)
 		{
 			if (!Path.IsNull() && !BoundsCache.Contains(Path))
 			{
-				const UStaticMesh* Mesh = Cast<UStaticMesh>(Path.ResolveObject());
-				BoundsCache.Add(Path, Mesh ? Mesh->GetBounds().GetBox() : FBox(EForceInit::ForceInit));
+				Descriptor.SetMeshPath(Path);
+				BoundsCache.Add(Path, Descriptor.GetMeshBounds());
 			}
 		}
 
@@ -354,9 +359,9 @@ bool UPCGSMSpawnerAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	return true;
 }
 
-FComputeDataProviderRenderProxy* UPCGSMSpawnerAnalysisDataProvider::GetRenderProxy()
+FComputeDataProviderRenderProxy* UPCGMeshSpawnerAnalysisDataProvider::GetRenderProxy()
 {
-	FPCGSMSpawnerAnalysisProviderProxy::FSMSpawnerAnalysisData_RenderThread Data =
+	FPCGMeshSpawnerAnalysisProviderProxy::FMeshSpawnerAnalysisData_RenderThread Data =
 	{
 		.Common =
 		{
@@ -374,10 +379,10 @@ FComputeDataProviderRenderProxy* UPCGSMSpawnerAnalysisDataProvider::GetRenderPro
 		.MeshBoundsMax = MeshBoundsMax,
 	};
 
-	return new FPCGSMSpawnerAnalysisProviderProxy(MoveTemp(Data));
+	return new FPCGMeshSpawnerAnalysisProviderProxy(MoveTemp(Data));
 }
 
-void UPCGSMSpawnerAnalysisDataProvider::Reset()
+void UPCGMeshSpawnerAnalysisDataProvider::Reset()
 {
 	BoundsMin = FVector3f::ZeroVector;
 	BoundsExtent = FVector3f::ZeroVector;
@@ -396,12 +401,12 @@ void UPCGSMSpawnerAnalysisDataProvider::Reset()
 	Super::Reset();
 }
 
-bool FPCGSMSpawnerAnalysisProviderProxy::IsValid(FValidationData const& InValidationData) const
+bool FPCGMeshSpawnerAnalysisProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
 	return (InValidationData.ParameterStructSize == sizeof(FParameters));
 }
 
-void FPCGSMSpawnerAnalysisProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
+void FPCGMeshSpawnerAnalysisProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	MeshBoundsMin = MoveTemp(Data.MeshBoundsMin);
 	MeshBoundsMax = MoveTemp(Data.MeshBoundsMax);
@@ -409,7 +414,7 @@ void FPCGSMSpawnerAnalysisProviderProxy::AllocateResources(FRDGBuilder& GraphBui
 	if (!MeshBoundsMin.IsEmpty())
 	{
 		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(MeshBoundsMin.GetTypeSize(), MeshBoundsMin.Num());
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGSMSpawnerAnalysis_MeshBoundsMin"));
+		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGMeshSpawnerAnalysis_MeshBoundsMin"));
 		MeshBoundsMinBufferSRV = GraphBuilder.CreateSRV(Buffer);
 		GraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(MeshBoundsMin));
 	}
@@ -421,7 +426,7 @@ void FPCGSMSpawnerAnalysisProviderProxy::AllocateResources(FRDGBuilder& GraphBui
 	if (!MeshBoundsMax.IsEmpty())
 	{
 		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(MeshBoundsMax.GetTypeSize(), MeshBoundsMax.Num());
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGSMSpawnerAnalysis_MeshBoundsMax"));
+		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGMeshSpawnerAnalysis_MeshBoundsMax"));
 		MeshBoundsMaxBufferSRV = GraphBuilder.CreateSRV(Buffer);
 		GraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(MeshBoundsMax));
 	}
@@ -431,7 +436,7 @@ void FPCGSMSpawnerAnalysisProviderProxy::AllocateResources(FRDGBuilder& GraphBui
 	}
 }
 
-void FPCGSMSpawnerAnalysisProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
+void FPCGMeshSpawnerAnalysisProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)

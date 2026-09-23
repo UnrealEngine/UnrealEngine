@@ -13,48 +13,79 @@
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/Packing/PCGMeshSpawnerPacking.h"
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISKMC.h"
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryPISMC.h"
 #include "Elements/PCGMeshSpawnerKernel.h"
-#include "Elements/PCGStaticMeshSpawner.h"
+#include "Elements/PCGMeshSpawnerSettingsBase.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshDescriptorOverrides.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
 #include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
 #include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
-#include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "SceneDefinitions.h"
+#include "SkinnedMeshSceneProxyDesc.h"
+#include "Animation/TransformProviderData.h"
 #include "Engine/AssetManager.h"
+#include "Engine/SkinnedAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "EngineDefines.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInterface.h"
+#include "UObject/Class.h"
 #include "UObject/UObjectBaseUtility.h"
+#include "Materials/MaterialInterface.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #if UE_ENABLE_DEBUG_DRAWING
 #include "DrawDebugHelpers.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerDataInterface)
 
-#define LOCTEXT_NAMESPACE "PCGStaticMeshSpawnerDataInterface"
+#define LOCTEXT_NAMESPACE "PCGMeshSpawnerDataInterface"
 
-namespace PCGStaticMeshSpawnerDataInterface
+namespace PCGMeshSpawnerDataInterface
 {
-	static const FText CouldNotLoadStaticMeshFormat = LOCTEXT("CouldNotLoadStaticMesh", "Could not load static mesh from path '{0}'.");
+	static bool IsMeshReadyForSpawning(const FPCGMeshDescriptorWrapperBase& InWrapper)
+	{
+		const UObject* Mesh = InWrapper.GetMesh().Get();
+		if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh))
+		{
+			if (StaticMesh->IsCompiling())
+			{
+				return false;
+			}
+		}
+		else if (const USkinnedAsset* SkinnedAsset = Cast<USkinnedAsset>(Mesh))
+		{
+			if (SkinnedAsset->IsCompiling())
+			{
+				return false;
+			}
+		}
+		else
+		{
+			return false;
+		}
+
+		const UTransformProviderData* TransformProvider = InWrapper.GetTransformProvider().Get();
+		return !TransformProvider || !TransformProvider->IsCompiling();
+	}
+
+	static const FText CouldNotLoadMeshFormat = LOCTEXT("CouldNotLoadMesh", "Could not load mesh from path '{0}'.");
 	static const FText TooManyPrimitivesFormat = LOCTEXT("TooManyPrimitives", "Attempted to emit too many primitive components, terminated after creating '{0}'.");
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in mesh selector.");
 	static const FText NoTemplateDescriptorFormat = LOCTEXT("NoTemplateDescriptor", "The mesh selector has no template descriptor set.");
+	static const FText UnsupportedSkinnedMeshLODFormat = LOCTEXT("UnsupportedSkinnedMeshLOD", "Skinned mesh '{0}' cannot use GPU LOD selection because Nanite skinning is unavailable and its LODs have no unified bone map. Enable 'Optimize for Instancing' in the skeletal mesh build settings.");
 
 	/** One mesh a statically known selector can spawn, and its relative likelihood of being picked. */
 	struct FWeightedPrimitive
 	{
 		/** Descriptor the primitive is built from. */
-		const FPCGSoftISMComponentDescriptor* Descriptor = nullptr;
-
-		/** Mesh to spawn. */
-		TSoftObjectPtr<UStaticMesh> StaticMesh;
+		TInstancedStruct<FPCGMeshDescriptorWrapperBase> DescriptorWrapper;
 
 		/** Relative likelihood of the mesh being picked. */
 		int32 Weight = 1;
@@ -71,13 +102,8 @@ namespace PCGStaticMeshSpawnerDataInterface
 			{
 				// Entries that cannot spawn are kept so that they still take their share of the weight, as they do on the CPU.
 				FWeightedPrimitive& WeightedPrimitive = OutWeightedPrimitives.Emplace_GetRef();
+				WeightedPrimitive.DescriptorWrapper = Entry.Descriptor;
 				WeightedPrimitive.Weight = Entry.Weight;
-
-				if (const FPCGStaticMeshDescriptorWrapper* EntryWrapper = Entry.Descriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>())
-				{
-					WeightedPrimitive.Descriptor = &EntryWrapper->Descriptor;
-					WeightedPrimitive.StaticMesh = EntryWrapper->Descriptor.StaticMesh;
-				}
 			}
 
 			return true;
@@ -85,18 +111,17 @@ namespace PCGStaticMeshSpawnerDataInterface
 
 		if (const FPCGMeshSelectorSimpleStruct* SelectorSimple = InMeshSelector.GetPtr<FPCGMeshSelectorSimpleStruct>())
 		{
-			const FPCGStaticMeshDescriptorWrapper* TemplateWrapper = SelectorSimple->TemplateDescriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
-
 			OutWeightedPrimitives.Reserve(SelectorSimple->Meshes.Num());
 
+			// Every mesh spawns from the same template descriptor, differing only in which mesh it points at.
 			for (const FSoftObjectPath& MeshPath : SelectorSimple->Meshes)
 			{
 				FWeightedPrimitive& WeightedPrimitive = OutWeightedPrimitives.Emplace_GetRef();
-				WeightedPrimitive.StaticMesh = TSoftObjectPtr<UStaticMesh>(MeshPath);
+				WeightedPrimitive.DescriptorWrapper = SelectorSimple->TemplateDescriptor;
 
-				if (TemplateWrapper)
+				if (FPCGMeshDescriptorWrapperBase* Wrapper = WeightedPrimitive.DescriptorWrapper.GetMutablePtr<FPCGMeshDescriptorWrapperBase>())
 				{
-					WeightedPrimitive.Descriptor = &TemplateWrapper->Descriptor;
+					Wrapper->SetMeshPath(MeshPath);
 				}
 			}
 
@@ -119,16 +144,16 @@ namespace PCGStaticMeshSpawnerDataInterface
 #endif
 }
 
-UComputeDataProvider* UPCGStaticMeshSpawnerDataInterface::CreateDataProvider() const
+UComputeDataProvider* UPCGMeshSpawnerDataInterface::CreateDataProvider() const
 {
-	return NewObject<UPCGStaticMeshSpawnerDataProvider>();
+	return NewObject<UPCGMeshSpawnerDataProvider>();
 }
 
-void UPCGStaticMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+void UPCGMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
 {
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
-	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
+	const UPCGMeshSpawnerSettingsBase* Settings = CastChecked<UPCGMeshSpawnerSettingsBase>(GetProducerKernel()->GetSettings());
 	bSpawningByAttribute = !!Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>();
 	bSpawningByPrimitiveData = !!Settings->MeshSelector.GetPtr<FPCGMeshSelectorPrimitiveDataStruct>();
 
@@ -142,7 +167,7 @@ void UPCGStaticMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* 
 	BoundsMin = FVector3f(Binding->GetExecutionSource()->GetExecutionState().GetBounds().Min);
 }
 
-bool UPCGStaticMeshSpawnerDataProvider::ReadbackMeshSelectionData(UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerDataProvider::ReadbackMeshSelectionData(UPCGDataBinding* InBinding)
 {
 	if (!bSpawningByAttribute && !bSpawningByPrimitiveData)
 	{
@@ -152,13 +177,13 @@ bool UPCGStaticMeshSpawnerDataProvider::ReadbackMeshSelectionData(UPCGDataBindin
 
 	if (AnalysisDataIndex == INDEX_NONE)
 	{
-		AnalysisDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel) : INDEX_NONE;
+		AnalysisDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGMeshSpawnerKernelConstants::InstanceCountsPinLabel) : INDEX_NONE;
 	}
 
 	return AnalysisDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(AnalysisDataIndex);
 }
 
-bool UPCGStaticMeshSpawnerDataProvider::ReadbackPrimitiveData(UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerDataProvider::ReadbackPrimitiveData(UPCGDataBinding* InBinding)
 {
 	if (!bSpawningByPrimitiveData)
 	{
@@ -167,13 +192,13 @@ bool UPCGStaticMeshSpawnerDataProvider::ReadbackPrimitiveData(UPCGDataBinding* I
 
 	if (PrimitiveDataIndex == INDEX_NONE)
 	{
-		PrimitiveDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel) : INDEX_NONE;
+		PrimitiveDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGMeshSpawnerKernelConstants::PrimitiveTablePinLabel) : INDEX_NONE;
 	}
 
 	return PrimitiveDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(PrimitiveDataIndex);
 }
 
-bool UPCGStaticMeshSpawnerDataProvider::ReadbackCullingCellMinMaxPositionData(UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerDataProvider::ReadbackCullingCellMinMaxPositionData(UPCGDataBinding* InBinding)
 {
 	if (!bSpawningByAttribute && !bSpawningByPrimitiveData)
 	{
@@ -182,15 +207,15 @@ bool UPCGStaticMeshSpawnerDataProvider::ReadbackCullingCellMinMaxPositionData(UP
 
 	if (CullingCellMinMaxPositionDataIndex == INDEX_NONE)
 	{
-		CullingCellMinMaxPositionDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel) : INDEX_NONE;
+		CullingCellMinMaxPositionDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel) : INDEX_NONE;
 	}
 
 	return CullingCellMinMaxPositionDataIndex == INDEX_NONE || InBinding->ReadbackInputDataToCPU(CullingCellMinMaxPositionDataIndex);
 }
 
-bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread);
 	check(InBinding);
 
 	if (!Super::PerformPreExecuteReadbacks_GameThread(InBinding))
@@ -210,7 +235,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 	const UPCGData* AnalysisData = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(AnalysisDataIndex) ? InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data.Get() : nullptr;
 
 	// The analysis kernel can run in a separate compute graph element (separate binding), so derive the storage mode from shared inputs and the slot count from the data.
-	const UPCGStaticMeshSpawnerSettings* SpawnerSettings = GetProducerKernel() ? Cast<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings()) : nullptr;
+	const UPCGMeshSpawnerSettingsBase* SpawnerSettings = GetProducerKernel() ? Cast<UPCGMeshSpawnerSettingsBase>(GetProducerKernel()->GetSettings()) : nullptr;
 	const bool bHashedCells = SpawnerSettings && PCGComputeHelpers::ShouldUseHashedCullingCells(InBinding, SpawnerSettings->GetCullingCellSize());
 	int32 NumOccupiedHashSlots = 0;
 	int32 NumHashSlots = 0;
@@ -222,7 +247,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 		const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueAttributeName);
 		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName);
-		const FPCGMetadataAttributeBase* AnalysisCellIdAttributeBase = AnalysisMetadata->GetConstAttribute(PCGSMSpawnerAnalysisConstants::CellIdAttributeName);
+		const FPCGMetadataAttributeBase* AnalysisCellIdAttributeBase = AnalysisMetadata->GetConstAttribute(PCGMeshSpawnerAnalysisConstants::CellIdAttributeName);
 
 		const bool bCellIdValid = AnalysisCellIdAttributeBase && AnalysisCellIdAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id;
 
@@ -311,12 +336,12 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 		if (bHashedCells)
 		{
 			// Smaller than one triplet = the 2-uint null output emitted when the selector attribute is absent; parses as zero slots.
-			ensure(NumUints < PCGSMSpawnerAnalysisConstants::HashedCounterStride || (NumUints % PCGSMSpawnerAnalysisConstants::HashedCounterStride) == 0);
-			NumHashSlots = NumUints / PCGSMSpawnerAnalysisConstants::HashedCounterStride;
+			ensure(NumUints < PCGMeshSpawnerAnalysisConstants::HashedCounterStride || (NumUints % PCGMeshSpawnerAnalysisConstants::HashedCounterStride) == 0);
+			NumHashSlots = NumUints / PCGMeshSpawnerAnalysisConstants::HashedCounterStride;
 
 			for (int32 Slot = 0; Slot < NumHashSlots; ++Slot)
 			{
-				const uint32* SlotData = RawData + Slot * PCGSMSpawnerAnalysisConstants::HashedCounterStride;
+				const uint32* SlotData = RawData + Slot * PCGMeshSpawnerAnalysisConstants::HashedCounterStride;
 				const uint32 InstanceCount = SlotData[2];
 				if (InstanceCount == 0)
 				{
@@ -386,7 +411,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 		// Dense layout: (BufferPrimitiveIndex * NumCullingCellsTotal + CullingCellIndex) * PositionStride + channel, BufferPrimitiveIndex = AttributeValue in the shader.
 		// Hashed layout: StorageSlot * PositionStride + channel.
 		const TArray<uint32>& CullingCellData = CullingCellMinMaxPositionData->GetConstData();
-		const int32 Stride = PCGSMSpawnerAnalysisConstants::PositionStride;
+		const int32 Stride = PCGMeshSpawnerAnalysisConstants::PositionStride;
 
 		if (ensure(CullingCellData.Num() % Stride == 0) && NumCullingCellsTotal > 0 && Context && Context->ExecutionSource.IsValid())
 		{
@@ -495,7 +520,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 						PrimitiveIdToWorldBounds.Add(BufferPrimitiveIndex, PrimitiveBounds);
 
 #if UE_ENABLE_DEBUG_DRAWING
-						if (PCGStaticMeshSpawnerDataInterface::CVarCullingCellBoundsDebugDraw.GetValueOnGameThread())
+						if (PCGMeshSpawnerDataInterface::CVarCullingCellBoundsDebugDraw.GetValueOnGameThread())
 						{
 							UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
 							for (const FBox& CullingCellBox : CullingCellBounds)
@@ -518,17 +543,17 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 	return true;
 }
 
-void UPCGStaticMeshSpawnerDataProvider::ExpandPrimitiveBoundsByMeshBounds()
+void UPCGMeshSpawnerDataProvider::ExpandPrimitiveBoundsByMeshBounds()
 {
-	for (FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+	for (FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
 	{
-		const UStaticMesh* Mesh = Cast<UStaticMesh>(PrimitiveInfo.Descriptor.StaticMesh.Get());
-		if (!Mesh)
+		const FPCGMeshDescriptorWrapperBase* Wrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+		if (!Wrapper)
 		{
 			continue;
 		}
 
-		const FBox MeshLocalBounds = Mesh->GetBounds().GetBox();
+		const FBox MeshLocalBounds = Wrapper->GetMeshBounds();
 		if (!MeshLocalBounds.IsValid)
 		{
 			continue;
@@ -542,15 +567,15 @@ void UPCGStaticMeshSpawnerDataProvider::ExpandPrimitiveBoundsByMeshBounds()
 			FMath::Max(FMath::Abs(MeshLocalBounds.Min.Z), FMath::Abs(MeshLocalBounds.Max.Z)));
 
 		// Scale = 1.0: no per-instance scale data is available without a GPU readback pass.
-		PrimitiveInfo.Descriptor.WorldBounds = PrimitiveInfo.Descriptor.WorldBounds.ExpandBy(FarthestFromPivot.Size());
+		PrimitiveInfo.WorldBounds = PrimitiveInfo.WorldBounds.ExpandBy(FarthestFromPivot.Size());
 	}
 }
 
-bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSpawnerDataProvider::PrepareForExecute_GameThread);
 	check(InBinding);
-	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
+	const UPCGMeshSpawnerSettingsBase* Settings = CastChecked<UPCGMeshSpawnerSettingsBase>(GetProducerKernel()->GetSettings());
 
 	if (!Super::PrepareForExecute_GameThread(InBinding))
 	{
@@ -598,6 +623,17 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		}
 	}
 
+	// Optional: points without a sequence index simply render the first sequence, so a miss here is not an error.
+	if (SequenceIndexAttributeId == INDEX_NONE)
+	{
+		const UScriptStruct* DescriptorStruct = Settings->GetMeshDescriptorWrapperStruct();
+		if (DescriptorStruct && DescriptorStruct->IsChildOf(FPCGSkinnedMeshDescriptorWrapper::StaticStruct()))
+		{
+			bool bAnyPointsPresent = false;
+			SequenceIndexAttributeId = ResolveAttributeId(InBinding, Settings->SequenceIndexAttribute.GetAttributeName(), { EPCGKernelAttributeType::Int }, bAnyPointsPresent);
+		}
+	}
+
 	if (!bPrimitiveDescriptorsCreated)
 	{
 		CreatePrimitiveDescriptors(Context, InBinding);
@@ -605,11 +641,11 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		TArray<FSoftObjectPath> PathsToLoad;
 		PathsToLoad.Reserve(PrimitiveInfos.Num());
 
-		for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+		for (const FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
 		{
-			if (!PrimitiveInfo.Descriptor.StaticMesh.IsNull())
+			if (const FPCGMeshDescriptorWrapperBase* Wrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>())
 			{
-				PathsToLoad.Add(PrimitiveInfo.Descriptor.StaticMesh.ToSoftObjectPath());
+				Wrapper->GetAssetsToLoad(PathsToLoad);
 			}
 		}
 
@@ -629,24 +665,22 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	if (!bMeshAssetsLoaded)
 	{
-		for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+		if (LoadHandle && !LoadHandle->HasLoadCompleted())
 		{
-			if (PrimitiveInfo.Descriptor.StaticMesh.IsPending())
-			{
-				UE_LOGF(LogPCG, Verbose, "Waiting for '%ls' to load.", *PrimitiveInfo.Descriptor.StaticMesh.ToString());
-
-				return false;
-			}
+			return false;
 		}
 
 		bool bAnyInvalid = false;
 
-		// User could pass us any soft object path so verify static meshes were loaded.
-		for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+		// User could pass us any soft object path, so verify the assets loaded and are of the type this spawner expects.
+		for (const FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
 		{
-			if (!Cast<UStaticMesh>(PrimitiveInfo.Descriptor.StaticMesh.Get()))
+			const FPCGMeshDescriptorWrapperBase* Wrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+			const UObject* Mesh = Wrapper ? Wrapper->GetMesh().Get() : nullptr;
+			const UClass* MeshAssetClass = Wrapper ? Wrapper->GetMeshAssetClass() : nullptr;
+			if (!Mesh || !MeshAssetClass || !Mesh->IsA(MeshAssetClass))
 			{
-				UE_LOGF(LogPCG, Error, "Tried to use asset '%ls' as a static mesh.", *PrimitiveInfo.Descriptor.StaticMesh.ToString());
+				UE_LOGF(LogPCG, Error, "Tried to use asset '%ls' as a mesh.", Wrapper ? *Wrapper->GetMeshPath().ToString() : TEXT(""));
 				bAnyInvalid = true;
 			}
 		}
@@ -654,6 +688,25 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		if (bAnyInvalid)
 		{
 			PrimitiveInfos.Reset();
+		}
+
+		for (const FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
+		{
+			const FPCGMeshDescriptorWrapperBase* Wrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+			if (Wrapper && !PCGMeshSpawnerDataInterface::IsMeshReadyForSpawning(*Wrapper))
+			{
+				return false;
+			}
+		}
+
+		// Sequence counts depend on the transform provider's compiled data.
+		PrimitiveAnimationSequenceCounts.Reset(PrimitiveInfos.Num());
+		for (const FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
+		{
+			const FPCGMeshDescriptorWrapperBase* Wrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+			const UTransformProviderData* TransformProvider = Wrapper ? Wrapper->GetTransformProvider().Get() : nullptr;
+			const USkinnedAsset* SkinnedAsset = Wrapper ? Cast<USkinnedAsset>(Wrapper->GetMesh().Get()) : nullptr;
+			PrimitiveAnimationSequenceCounts.Add(TransformProvider && SkinnedAsset ? TransformProvider->GetUniqueAnimationCount(SkinnedAsset) : 0);
 		}
 
 		bMeshAssetsLoaded = true;
@@ -705,7 +758,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	return true;
 }
 
-void UPCGStaticMeshSpawnerDataProvider::Reset()
+void UPCGMeshSpawnerDataProvider::Reset()
 {
 	Super::Reset();
 
@@ -719,14 +772,14 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	CustomPrimitiveData.Reset();
 }
 
-void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding)
+void UPCGMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSpawnerDataProvider::CreatePrimitiveDescriptors);
 	check(InContext);
 
 	PrimitiveInfos.Empty();
 
-	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
+	const UPCGMeshSpawnerSettingsBase* Settings = CastChecked<UPCGMeshSpawnerSettingsBase>(GetProducerKernel()->GetSettings());
 
 	if (!ensure(Settings->GetMeshSelector()))
 	{
@@ -764,14 +817,13 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		ValidateAndComputeCustomFloatPacking(InContext, InputDataDesc, AttributeSelectors.GetValue());
 	}
 
-	TArray<PCGStaticMeshSpawnerDataInterface::FWeightedPrimitive> WeightedPrimitives;
+	TArray<PCGMeshSpawnerDataInterface::FWeightedPrimitive> WeightedPrimitives;
 
 	if (const FPCGMeshSelectorByAttributeStruct* SelectorByAttribute = Settings->MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
 	{
-		const FPCGStaticMeshDescriptorWrapper* TemplateWrapper = SelectorByAttribute->TemplateDescriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
-		if (!TemplateWrapper)
+		if (!SelectorByAttribute->TemplateDescriptor.GetPtr<FPCGMeshDescriptorWrapperBase>())
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGStaticMeshSpawnerDataInterface::NoTemplateDescriptorFormat);
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGMeshSpawnerDataInterface::NoTemplateDescriptorFormat);
 			return;
 		}
 
@@ -804,29 +856,24 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			if (PrimitiveInfos.Num() >= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)
 			{
 				PCG_KERNEL_VALIDATION_WARN(InContext, Settings,
-					FText::Format(PCGStaticMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
+					FText::Format(PCGMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
 
 				break;
 			}
 
-			FPCGProceduralISMComponentDescriptor Descriptor;
-			Descriptor = TemplateWrapper->Descriptor;
-			Descriptor.NumInstances = TotalInstanceCount;
-			Descriptor.NumCustomFloats = CustomFloatCount;
-			Descriptor.StaticMesh = FSoftObjectPath(MeshPathString);
-
-			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key);
-			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
-			// Sanity check instance count.
-			if (!ensure(Descriptor.NumInstances <= TotalInputPointCount))
-			{
-				Descriptor.NumInstances = TotalInputPointCount;
-			}
-
 			PrimitiveIds.Add(PrimitiveIdAndInstanceInfo.Key);
 
-			FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
-			PrimitiveInfo.Descriptor = MoveTemp(Descriptor);
+			FPCGPrimitiveSpawnInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
+			PrimitiveInfo.DescriptorWrapper = SelectorByAttribute->TemplateDescriptor;
+			PrimitiveInfo.DescriptorWrapper.GetMutable<FPCGMeshDescriptorWrapperBase>().SetMeshPath(FSoftObjectPath(MeshPathString));
+
+			// Sanity check instance count.
+			PrimitiveInfo.NumInstances = ensure(TotalInstanceCount <= static_cast<uint32>(TotalInputPointCount)) ? TotalInstanceCount : static_cast<uint32>(TotalInputPointCount);
+			PrimitiveInfo.NumCustomFloats = CustomFloatCount;
+
+			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key);
+			PrimitiveInfo.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
+
 			PrimitiveInfo.InstanceRanges = MoveTemp(PrimitiveIdAndInstanceInfo.Value);
 			PrimitiveInfo.CullingCellExtent = CullingCellExtent;
 			PrimitiveInfo.NumCullingCells = NumCullingCells;
@@ -849,10 +896,10 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			return;
 		}
 
-		const FPCGStaticMeshDescriptorWrapper* TemplateWrapper = SelectorPrimitiveData->TemplateDescriptor.GetPtr<FPCGStaticMeshDescriptorWrapper>();
+		const FPCGMeshDescriptorWrapperBase* TemplateWrapper = SelectorPrimitiveData->TemplateDescriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
 		if (!TemplateWrapper)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGStaticMeshSpawnerDataInterface::NoTemplateDescriptorFormat);
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGMeshSpawnerDataInterface::NoTemplateDescriptorFormat);
 			return;
 		}
 
@@ -879,12 +926,8 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		const FPCGMetadataAttribute<FString>* MeshAttributeString = bIsString ? static_cast<const FPCGMetadataAttribute<FString>*>(MeshAttributeBase) : nullptr;
 		const FPCGMetadataAttribute<FSoftObjectPath>* MeshAttributeSoftObjectPath = bIsSoftObjectPath ? static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(MeshAttributeBase) : nullptr;
 
-		FPCGProceduralISMComponentDescriptor Descriptor;
-		Descriptor = TemplateWrapper->Descriptor;
-		Descriptor.NumCustomFloats = CustomFloatCount;
-
-		FPCGObjectOverrides PropertyOverrides(&Descriptor);
-		PropertyOverrides.Initialize(SelectorPrimitiveData->PrimitiveOverrideAttributes, &Descriptor, PrimitiveData, InContext);
+		FPCGMeshDescriptorOverrides PropertyOverrides;
+		PropertyOverrides.Initialize(*TemplateWrapper, SelectorPrimitiveData->PrimitiveOverrideAttributes, PrimitiveData, InContext);
 
 		FPCGMeshMaterialOverrideHelper MaterialOverrideHelper;
 		MaterialOverrideHelper.Initialize(*InContext, /*bInByAttributeOverride=*/true, SelectorPrimitiveData->MaterialOverrideAttributes, PrimitiveMetadata);
@@ -911,7 +954,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				continue;
 			}
 
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptor);
+			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSpawnerDataProvider::CreatePrimitiveDescriptor);
 
 			const int32 PrimitiveId = PrimitiveIdAndInstanceInfo.Key;
 			if (PrimitiveId >= NumPrimitiveDataElements)
@@ -927,37 +970,34 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			if (PrimitiveInfos.Num() >= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)
 			{
 				PCG_KERNEL_VALIDATION_WARN(InContext, Settings,
-					FText::Format(PCGStaticMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
+					FText::Format(PCGMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
 
 				break;
 			}
 
-			Descriptor.NumInstances = TotalInstanceCount;
-			Descriptor.StaticMesh = MeshPath;
+			PrimitiveIds.Add(PrimitiveId);
 
-			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key);
-			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
-			PropertyOverrides.Apply(PrimitiveId);
+			FPCGPrimitiveSpawnInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
+			PrimitiveInfo.DescriptorWrapper = SelectorPrimitiveData->TemplateDescriptor;
+
+			FPCGMeshDescriptorWrapperBase& Wrapper = PrimitiveInfo.DescriptorWrapper.GetMutable<FPCGMeshDescriptorWrapperBase>();
+			Wrapper.SetMeshPath(MeshPath);
 
 			if (MaterialOverrideHelper.OverridesMaterials())
 			{
-				for (const TSoftObjectPtr<UMaterialInterface>& Material : MaterialOverrideHelper.GetMaterialOverrides(PrimitiveId))
-				{
-					// todo_pcg: Add async load.
-					Descriptor.OverrideMaterials.Add(Material.LoadSynchronous());
-				}
+				Wrapper.SetOverrideMaterials(MaterialOverrideHelper.GetMaterialOverrides(PrimitiveId));
 			}
+
+			// Applied last so the table's property overrides win over the mesh and material attributes above.
+			PropertyOverrides.Apply(Wrapper, PrimitiveId);
 
 			// Sanity check instance count.
-			if (!ensure(Descriptor.NumInstances <= TotalInputPointCount))
-			{
-				Descriptor.NumInstances = TotalInputPointCount;
-			}
+			PrimitiveInfo.NumInstances = ensure(TotalInstanceCount <= static_cast<uint32>(TotalInputPointCount)) ? TotalInstanceCount : static_cast<uint32>(TotalInputPointCount);
+			PrimitiveInfo.NumCustomFloats = CustomFloatCount;
 
-			PrimitiveIds.Add(PrimitiveId);
+			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key);
+			PrimitiveInfo.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
 
-			FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
-			PrimitiveInfo.Descriptor = MoveTemp(Descriptor);
 			PrimitiveInfo.InstanceRanges = PrimitiveIdAndInstanceInfo.Value;
 			PrimitiveInfo.CullingCellExtent = CullingCellExtent;
 			PrimitiveInfo.NumCullingCells = NumCullingCells;
@@ -974,18 +1014,18 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveInfos.Num());
 	}
-	else if (PCGStaticMeshSpawnerDataInterface::GatherWeightedPrimitives(Settings->MeshSelector, WeightedPrimitives))
+	else if (PCGMeshSpawnerDataInterface::GatherWeightedPrimitives(Settings->MeshSelector, WeightedPrimitives))
 	{
 		if (WeightedPrimitives.IsEmpty())
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGStaticMeshSpawnerDataInterface::NoMeshEntriesFormat);
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGMeshSpawnerDataInterface::NoMeshEntriesFormat);
 			return;
 		}
 
 		float CumulativeWeight = 0.0f;
 
 		float TotalWeight = 0.0f;
-		for (const PCGStaticMeshSpawnerDataInterface::FWeightedPrimitive& WeightedPrimitive : WeightedPrimitives)
+		for (const PCGMeshSpawnerDataInterface::FWeightedPrimitive& WeightedPrimitive : WeightedPrimitives)
 		{
 			TotalWeight += WeightedPrimitive.Weight;
 		}
@@ -999,11 +1039,12 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 		PrimitiveInfos.Reserve(WeightedPrimitives.Num());
 
-		for (const PCGStaticMeshSpawnerDataInterface::FWeightedPrimitive& WeightedPrimitive : WeightedPrimitives)
+		for (const PCGMeshSpawnerDataInterface::FWeightedPrimitive& WeightedPrimitive : WeightedPrimitives)
 		{
-			if (!WeightedPrimitive.Descriptor || WeightedPrimitive.StaticMesh.IsNull())
+			const FPCGMeshDescriptorWrapperBase* EntryWrapper = WeightedPrimitive.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+			if (!EntryWrapper || EntryWrapper->GetMeshPath().IsNull())
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(WeightedPrimitive.StaticMesh.ToString())));
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGMeshSpawnerDataInterface::CouldNotLoadMeshFormat, FText::FromString(EntryWrapper ? EntryWrapper->GetMeshPath().ToString() : FString())));
 				continue;
 			}
 
@@ -1017,7 +1058,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			if (PrimitiveInfos.Num() >= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)
 			{
 				PCG_KERNEL_VALIDATION_WARN(InContext, Settings,
-					FText::Format(PCGStaticMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
+					FText::Format(PCGMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
 
 				break;
 			}
@@ -1026,17 +1067,10 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			PrimitiveSelectionCDF.Add(CumulativeWeight);
 
 			// For weighted spawning, primitive ID is the string key value.
-			const int32 StringKeyValue = InBinding->GetStringTable().IndexOfByKey(WeightedPrimitive.StaticMesh.ToString());
+			const int32 StringKeyValue = InBinding->GetStringTable().IndexOfByKey(EntryWrapper->GetMeshPath().ToString());
 			PrimitiveIds.Add(StringKeyValue);
 			PrimitiveStringKeys.Add(StringKeyValue);
 
-			FPCGProceduralISMComponentDescriptor Descriptor;
-			Descriptor = *WeightedPrimitive.Descriptor;
-			Descriptor.NumCustomFloats = CustomFloatCount;
-			Descriptor.StaticMesh = WeightedPrimitive.StaticMesh;
-
-			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(StringKeyValue);
-			Descriptor.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
 			int32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
 
 			if (WeightedPrimitives.Num() > 1)
@@ -1054,11 +1088,15 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				InstanceCount += AdditionalAllocation;
 			}
 
-			Descriptor.NumInstances = FMath::Min(InstanceCount, TotalInputPointCount);
+			FPCGPrimitiveSpawnInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
+			PrimitiveInfo.DescriptorWrapper = WeightedPrimitive.DescriptorWrapper;
+			PrimitiveInfo.NumInstances = static_cast<uint32>(FMath::Min(InstanceCount, TotalInputPointCount));
+			PrimitiveInfo.NumCustomFloats = CustomFloatCount;
 
-			FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
-			PrimitiveInfo.Descriptor = MoveTemp(Descriptor);
-			PrimitiveInfo.InstanceRanges.Emplace(Descriptor.NumInstances);
+			const FBox* FoundWorldBounds = PrimitiveIdToWorldBounds.Find(StringKeyValue);
+			PrimitiveInfo.WorldBounds = FoundWorldBounds ? *FoundWorldBounds : InContext->ExecutionSource->GetExecutionState().GetBounds();
+
+			PrimitiveInfo.InstanceRanges.Emplace(PrimitiveInfo.NumInstances);
 			PrimitiveInfo.CullingCellExtent = CullingCellExtent;
 			PrimitiveInfo.NumCullingCells = NumCullingCells;
 		}
@@ -1078,7 +1116,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		Primitives.SlotInstanceParams.SetNumZeroed(CellHashTableSize);
 
 		uint32 CumulativeInstanceCount = 0;
-		for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+		for (const FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
 		{
 			for (const FPCGInstanceRange& Range : PrimitiveInfo.InstanceRanges)
 			{
@@ -1093,9 +1131,10 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	}
 
 #if !NO_LOGGING
-	for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+	for (const FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
 	{
-		UE_LOGF(LogPCG, Verbose, "Spawning %u instance(s) of '%ls'.", PrimitiveInfo.Descriptor.NumInstances, *PrimitiveInfo.Descriptor.StaticMesh.ToString());
+		const FPCGMeshDescriptorWrapperBase* Wrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+		UE_LOGF(LogPCG, Verbose, "Spawning %u instance(s) of '%ls'.", PrimitiveInfo.NumInstances, Wrapper ? *Wrapper->GetMeshPath().ToString() : TEXT(""));
 	}
 #endif
 
@@ -1103,7 +1142,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	//UE_LOGF(LogPCG, Log, "Input points %d, total instance count %d (+ %.2f%%)", TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
 }
 
-bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding)
+bool UPCGMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding)
 {
 	FPCGSpawnerPrimitives* Primitives = InBinding->FindMeshSpawnerPrimitives(GetProducerKernel());
 	if (!Primitives)
@@ -1111,7 +1150,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		return true;
 	}
 
-	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
+	const UPCGMeshSpawnerSettingsBase* Settings = CastChecked<UPCGMeshSpawnerSettingsBase>(GetProducerKernel()->GetSettings());
 
 	TSharedPtr<IPCGPrimitiveFactoryISMBase> Factory;
 
@@ -1124,28 +1163,56 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 			return true;
 		}
 
-		// Ensure SMs are compiled, required to prevent ensure when partially built SM is accessed later in FastGeo code.
-		for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+		// Ensure meshes are compiled, required to prevent ensure when a partially built mesh is accessed later in FastGeo code.
+		bool bAnySkinned = false;
+
+		for (const FPCGPrimitiveSpawnInfo& PrimitiveInfo : PrimitiveInfos)
 		{
-			if (ensure(PrimitiveInfo.Descriptor.StaticMesh.IsLoaded()) && PrimitiveInfo.Descriptor.StaticMesh->IsCompiling())
+			const FPCGMeshDescriptorWrapperBase* Wrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>();
+			if (ensure(Wrapper) && !PCGMeshSpawnerDataInterface::IsMeshReadyForSpawning(*Wrapper))
 			{
 				return false;
 			}
-		}
 
-		bool bCreateComponentless = false;
-
-		if (PCGStaticMeshSpawnerDataInterface::CVarCreatePrimitivesComponentless.GetValueOnGameThread() && PCGPrimitiveFactoryHelpers::GetFastGeoPrimitiveFactory())
-		{
-			if (UWorld* World = InContext->ExecutionSource.IsValid() ? InContext->ExecutionSource->GetExecutionState().GetWorld() : nullptr)
+			const FPCGSkinnedMeshDescriptorWrapper* SkinnedWrapper = PrimitiveInfo.DescriptorWrapper.GetPtr<FPCGSkinnedMeshDescriptorWrapper>();
+			bAnySkinned |= SkinnedWrapper != nullptr;
+			if (!SkinnedWrapper || SkinnedWrapper->Descriptor.bRenderStatic)
 			{
-				bCreateComponentless = true;
+				continue;
+			}
+
+			USkinnedAsset* SkinnedAsset = SkinnedWrapper->Descriptor.SkinnedAsset.Get();
+			const FSkeletalMeshRenderData* RenderData = SkinnedAsset->GetResourceForRendering();
+			if (!RenderData || RenderData->LODRenderData.Num() <= 1 || RenderData->HasUnifiedBoneMap())
+			{
+				continue;
+			}
+
+			const UWorld* World = InContext->ExecutionSource->GetExecutionState().GetWorld();
+			FSkinnedMeshSceneProxyDesc MeshDesc;
+			MeshDesc.SkinnedAsset = SkinnedAsset;
+			MeshDesc.Scene = World ? World->Scene : nullptr;
+			if (!MeshDesc.ShouldNaniteSkin())
+			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGMeshSpawnerDataInterface::UnsupportedSkinnedMeshLODFormat, FText::FromString(SkinnedAsset->GetPathName())));
+				return true;
 			}
 		}
+
+		// FastGeo has no skinned equivalent, so the componentless path stays static-only.
+		const bool bCreateComponentless = !bAnySkinned
+			&& PCGMeshSpawnerDataInterface::CVarCreatePrimitivesComponentless.GetValueOnGameThread()
+			&& PCGPrimitiveFactoryHelpers::GetFastGeoPrimitiveFactory()
+			&& InContext->ExecutionSource.IsValid()
+			&& InContext->ExecutionSource->GetExecutionState().GetWorld();
 
 		if (bCreateComponentless)
 		{
 			Factory = PCGPrimitiveFactoryHelpers::GetFastGeoPrimitiveFactory();
+		}
+		else if (bAnySkinned)
+		{
+			Factory = MakeShared<FPCGPrimitiveFactoryISKMC>();
 		}
 		else
 		{
@@ -1155,7 +1222,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		Primitives->PrimitiveFactory = Factory;
 
 		IPCGPrimitiveFactoryISMBase::FParameters Params;
-		Params.PrimitiveInfos = MoveTemp(PrimitiveInfos);
+		Params.PrimitiveSpawnInfos = MoveTemp(PrimitiveInfos);
 		Params.CustomPrimitiveData = MoveTemp(CustomPrimitiveData);
 		Params.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTypedExecutionTarget<AActor>();
 

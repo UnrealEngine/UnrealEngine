@@ -28,76 +28,86 @@
 void UPCGMeshSpawnerDataInterfaceBase::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetSelectorAttributeId"))
+		.SetName(TEXT("MeshSpawner_GetSelectorAttributeId"))
 		.AddReturnType(EShaderFundamentalType::Uint); // Attribute id to get mesh path string key from, or invalid if we should use CDF instead.
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumAttributes"))
+		.SetName(TEXT("MeshSpawner_GetNumAttributes"))
 		.AddReturnType(EShaderFundamentalType::Uint); // Num attributes
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumPrimitives"))
+		.SetName(TEXT("MeshSpawner_GetNumPrimitives"))
 		.AddReturnType(EShaderFundamentalType::Uint); // Num primitives
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_ShouldApplyBounds"))
+		.SetName(TEXT("MeshSpawner_ShouldApplyBounds"))
 		.AddReturnType(EShaderFundamentalType::Bool);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveMeshBoundsMin"))
+		.SetName(TEXT("MeshSpawner_GetPrimitiveMeshBoundsMin"))
 		.AddReturnType(EShaderFundamentalType::Float, 3) // Local bounds min
 		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveMeshBoundsMax"))
+		.SetName(TEXT("MeshSpawner_GetPrimitiveMeshBoundsMax"))
 		.AddReturnType(EShaderFundamentalType::Float, 3) // Local bounds max
 		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetAttributeIdOffsetStride"))
+		.SetName(TEXT("MeshSpawner_GetAttributeIdOffsetStride"))
 		.AddReturnType(EShaderFundamentalType::Uint, 4)
 		.AddParam(EShaderFundamentalType::Uint); // InAttributeIndex
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveStringKey"))
+		.SetName(TEXT("MeshSpawner_GetPrimitiveStringKey"))
 		.AddReturnType(EShaderFundamentalType::Int) // String key
 		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveIndexFromPrimitiveId"))
+		.SetName(TEXT("MeshSpawner_GetPrimitiveIndexFromPrimitiveId"))
 		.AddReturnType(EShaderFundamentalType::Uint) // Primitive index
 		.AddParam(EShaderFundamentalType::Int); // InPrimitiveId
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveSelectionCDF"))
+		.SetName(TEXT("MeshSpawner_GetPrimitiveSelectionCDF"))
 		.AddReturnType(EShaderFundamentalType::Float) // CDF value
 		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetSelectedMeshAttributeId"))
+		.SetName(TEXT("MeshSpawner_GetSelectedMeshAttributeId"))
 		.AddReturnType(EShaderFundamentalType::Uint); // Attribute id to output mesh path string key to
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumCullingCells"))
+		.SetName(TEXT("MeshSpawner_GetNumCullingCells"))
 		.AddReturnType(EShaderFundamentalType::Int, 3); // Number of culling cells that the primitive volume overlaps, per dimension
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumCullingCellsTotal"))
+		.SetName(TEXT("MeshSpawner_GetNumCullingCellsTotal"))
 		.AddReturnType(EShaderFundamentalType::Int); // Total number of culling cells that the primitive volume overlaps
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetBoundsMin"))
+		.SetName(TEXT("MeshSpawner_GetBoundsMin"))
 		.AddReturnType(EShaderFundamentalType::Float, 3);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetBucketExtent"))
+		.SetName(TEXT("MeshSpawner_GetBucketExtent"))
 		.AddReturnType(EShaderFundamentalType::Float);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("MeshSpawner_GetSequenceIndexAttributeId"))
+		.AddReturnType(EShaderFundamentalType::Int); // Attribute id holding each instance's animation sequence index, or invalid when instances do not animate.
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("MeshSpawner_GetPrimitiveAnimationSequenceCount"))
+		.AddReturnType(EShaderFundamentalType::Uint) // Animation sequences available to this primitive, zero when it does not animate.
+		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGMeshSpawnerDataInterfaceParameters,)
 	SHADER_PARAMETER_ARRAY(FUintVector4, AttributeIdOffsetStrides, [UPCGMeshSpawnerDataInterfaceBase::MAX_ATTRIBUTES])
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, PrimitiveIds)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, PrimitiveStringKeys)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, PrimitiveAnimationSequenceCounts)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, PrimitiveMeshBoundsMin)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, PrimitiveMeshBoundsMax)
 	SHADER_PARAMETER_SCALAR_ARRAY(float, SelectionCDF, [PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER])
@@ -105,6 +115,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGMeshSpawnerDataInterfaceParameters,)
 	SHADER_PARAMETER(uint32, NumPrimitives)
 	SHADER_PARAMETER(int32, SelectorAttributeId)
 	SHADER_PARAMETER(int32, SelectedMeshAttributeId)
+	SHADER_PARAMETER(int32, SequenceIndexAttributeId)
 	SHADER_PARAMETER(uint32, ApplyBounds)
 	SHADER_PARAMETER(FIntVector, NumCullingCells)
 	SHADER_PARAMETER(int32, NumCullingCellsTotal)
@@ -140,6 +151,7 @@ void UPCGMeshSpawnerDataInterfaceBase::GetHLSL(FString& OutHLSL, FString const& 
 		"uint {DataInterfaceName}_NumPrimitives;\n"
 		"uint {DataInterfaceName}_ApplyBounds;\n"
 		"int {DataInterfaceName}_SelectedMeshAttributeId;\n"
+		"int {DataInterfaceName}_SequenceIndexAttributeId;\n"
 		"uint4 {DataInterfaceName}_AttributeIdOffsetStrides[{MaxAttributes}];\n"
 		"int3 {DataInterfaceName}_NumCullingCells;\n"
 		"int {DataInterfaceName}_NumCullingCellsTotal;\n"
@@ -150,49 +162,50 @@ void UPCGMeshSpawnerDataInterfaceBase::GetHLSL(FString& OutHLSL, FString const& 
 		"StructuredBuffer<float4> {DataInterfaceName}_PrimitiveMeshBoundsMax;\n"
 		"StructuredBuffer<int> {DataInterfaceName}_PrimitiveIds;\n"
 		"StructuredBuffer<int> {DataInterfaceName}_PrimitiveStringKeys;\n"
+		"StructuredBuffer<uint> {DataInterfaceName}_PrimitiveAnimationSequenceCounts;\n"
 		"DECLARE_SCALAR_ARRAY(float, {DataInterfaceName}_SelectionCDF, {MaxPrimitives});\n"
 		"\n"
-		"int SMSpawner_GetSelectorAttributeId_{DataInterfaceName}()\n"
+		"int MeshSpawner_GetSelectorAttributeId_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_SelectorAttributeId;\n"
 		"}\n"
 		"\n"
-		"uint SMSpawner_GetNumAttributes_{DataInterfaceName}()\n"
+		"uint MeshSpawner_GetNumAttributes_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_NumAttributes;\n"
 		"}\n"
 		"\n"
-		"uint4 SMSpawner_GetAttributeIdOffsetStride_{DataInterfaceName}(uint InAttributeIndex)\n"
+		"uint4 MeshSpawner_GetAttributeIdOffsetStride_{DataInterfaceName}(uint InAttributeIndex)\n"
 		"{\n"
 		"	return {DataInterfaceName}_AttributeIdOffsetStrides[InAttributeIndex];\n"
 		"}\n"
 		"\n"
-		"uint SMSpawner_GetNumPrimitives_{DataInterfaceName}()\n"
+		"uint MeshSpawner_GetNumPrimitives_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_NumPrimitives;\n"
 		"}\n"
 		"\n"
-		"bool SMSpawner_ShouldApplyBounds_{DataInterfaceName}()\n"
+		"bool MeshSpawner_ShouldApplyBounds_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_ApplyBounds > 0;\n"
 		"}\n"
 		"\n"
-		"float3 SMSpawner_GetPrimitiveMeshBoundsMin_{DataInterfaceName}(uint InPrimitiveIndex)\n"
+		"float3 MeshSpawner_GetPrimitiveMeshBoundsMin_{DataInterfaceName}(uint InPrimitiveIndex)\n"
 		"{\n"
 		"	return {DataInterfaceName}_PrimitiveMeshBoundsMin[InPrimitiveIndex].xyz;\n"
 		"}\n"
 		"\n"
-		"float3 SMSpawner_GetPrimitiveMeshBoundsMax_{DataInterfaceName}(uint InPrimitiveIndex)\n"
+		"float3 MeshSpawner_GetPrimitiveMeshBoundsMax_{DataInterfaceName}(uint InPrimitiveIndex)\n"
 		"{\n"
 		"	return {DataInterfaceName}_PrimitiveMeshBoundsMax[InPrimitiveIndex].xyz;\n"
 		"}\n"
 		"\n"
-		"int SMSpawner_GetPrimitiveStringKey_{DataInterfaceName}(uint InPrimitiveIndex)\n"
+		"int MeshSpawner_GetPrimitiveStringKey_{DataInterfaceName}(uint InPrimitiveIndex)\n"
 		"{\n"
 		"	return {DataInterfaceName}_PrimitiveStringKeys[InPrimitiveIndex];\n"
 		"}\n"
 		"\n"
-		"uint SMSpawner_GetPrimitiveIndexFromPrimitiveId_{DataInterfaceName}(int InPrimitiveId)\n"
+		"uint MeshSpawner_GetPrimitiveIndexFromPrimitiveId_{DataInterfaceName}(int InPrimitiveId)\n"
 		"{\n"
 		"	for (uint Index = 0; Index < {DataInterfaceName}_NumPrimitives; ++Index)\n"
 		"	{\n"
@@ -205,42 +218,68 @@ void UPCGMeshSpawnerDataInterfaceBase::GetHLSL(FString& OutHLSL, FString const& 
 		"	return (uint)-1;\n"
 		"}\n"
 		"\n"
-		"float SMSpawner_GetPrimitiveSelectionCDF_{DataInterfaceName}(uint InPrimitiveIndex)\n"
+		"float MeshSpawner_GetPrimitiveSelectionCDF_{DataInterfaceName}(uint InPrimitiveIndex)\n"
 		"{\n"
 		"	return GET_SCALAR_ARRAY_ELEMENT({DataInterfaceName}_SelectionCDF, InPrimitiveIndex);\n"
 		"}\n"
 		"\n"
-		"int SMSpawner_GetSelectedMeshAttributeId_{DataInterfaceName}()\n"
+		"int MeshSpawner_GetSelectedMeshAttributeId_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_SelectedMeshAttributeId;\n"
 		"}\n"
 		"\n"
-		"int3 SMSpawner_GetNumCullingCells_{DataInterfaceName}()\n"
+		"int3 MeshSpawner_GetNumCullingCells_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_NumCullingCells;\n"
 		"}\n"
 		"\n"
-		"int SMSpawner_GetNumCullingCellsTotal_{DataInterfaceName}()\n"
+		"int MeshSpawner_GetNumCullingCellsTotal_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_NumCullingCellsTotal;\n"
 		"}\n"
 		"\n"
-		"float3 SMSpawner_GetBoundsMin_{DataInterfaceName}()\n"
+		"float3 MeshSpawner_GetBoundsMin_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_BoundsMin;\n"
 		"}\n"
 		"\n"
-		"float SMSpawner_GetBucketExtent_{DataInterfaceName}()\n"
+		"float MeshSpawner_GetBucketExtent_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_BucketExtent;\n"
+		"}\n"
+		"\n"
+		"int MeshSpawner_GetSequenceIndexAttributeId_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_SequenceIndexAttributeId;\n"
+		"}\n"
+		"\n"
+		"uint MeshSpawner_GetPrimitiveAnimationSequenceCount_{DataInterfaceName}(uint InPrimitiveIndex)\n"
+		"{\n"
+		"	return {DataInterfaceName}_PrimitiveAnimationSequenceCounts[InPrimitiveIndex];\n"
 		"}\n"
 	), TemplateArgs);
 }
 
 FComputeDataProviderRenderProxy* UPCGMeshSpawnerDataProviderBase::GetRenderProxy()
 {
-	return new FPCGMeshSpawnerDataProviderProxy(
-		AttributeIdOffsetStrides, SelectorAttributeId, PrimitiveIds, PrimitiveStringKeys, PrimitiveSelectionCDF, SelectedMeshAttributeId, PrimitiveMeshBounds, NumCullingCells, NumCullingCellsTotal, BoundsMin, CullingCellExtent);
+	FPCGMeshSpawnerDataProviderProxy::FParams Params =
+	{
+		.AttributeIdOffsetStrides = AttributeIdOffsetStrides,
+		.SelectionCDF = PrimitiveSelectionCDF,
+		.SelectorAttributeId = SelectorAttributeId,
+		.SelectedMeshAttributeId = SelectedMeshAttributeId,
+		.SequenceIndexAttributeId = SequenceIndexAttributeId,
+		.PrimitiveIds = PrimitiveIds,
+		.PrimitiveStringKeys = PrimitiveStringKeys,
+		.PrimitiveAnimationSequenceCounts = PrimitiveAnimationSequenceCounts,
+		.PrimitiveMeshBounds = PrimitiveMeshBounds,
+		.NumCullingCells = NumCullingCells,
+		.NumCullingCellsTotal = NumCullingCellsTotal,
+		.BoundsMin = BoundsMin,
+		.CullingCellExtent = CullingCellExtent,
+	};
+
+	return new FPCGMeshSpawnerDataProviderProxy(MoveTemp(Params));
 }
 
 void UPCGMeshSpawnerDataProviderBase::Reset()
@@ -250,10 +289,12 @@ void UPCGMeshSpawnerDataProviderBase::Reset()
 	AttributeIdOffsetStrides.Empty();
 	PrimitiveIds.Empty();
 	PrimitiveStringKeys.Empty();
+	PrimitiveAnimationSequenceCounts.Empty();
 	PrimitiveMeshBounds.Empty();
 	PrimitiveSelectionCDF.Empty();
 	SelectorAttributeId = INDEX_NONE;
 	SelectedMeshAttributeId = INDEX_NONE;
+	SequenceIndexAttributeId = INDEX_NONE;
 	AnalysisDataIndex = INDEX_NONE;
 	PrimitiveDataIndex = INDEX_NONE;
 	bPrimitiveDescriptorsCreated = false;
@@ -270,16 +311,16 @@ void UPCGMeshSpawnerDataProviderBase::Reset()
 	CellHashTableSize = 0;
 }
 
-void UPCGMeshSpawnerDataProviderBase::ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName, bool bAllowIntegerSelector)
+int32 UPCGMeshSpawnerDataProviderBase::ResolveAttributeId(UPCGDataBinding* InBinding, FName InAttributeName, TConstArrayView<EPCGKernelAttributeType> InAcceptedTypes, bool& bOutAnyPointsPresent) const
 {
+	bOutAnyPointsPresent = false;
+
 	const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 
 	if (!ensure(InputDataDesc))
 	{
-		return;
+		return INDEX_NONE;
 	}
-
-	bool bAnyPointsPresent = false;
 
 	for (const FPCGDataDesc& Desc : InputDataDesc->GetDataDescriptions())
 	{
@@ -288,23 +329,30 @@ void UPCGMeshSpawnerDataProviderBase::ResolveSelectorAttributeId(FPCGContext* In
 			continue;
 		}
 
-		bAnyPointsPresent = true;
+		bOutAnyPointsPresent = true;
 
 		for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.GetAttributeDescriptions())
 		{
-			if (AttributeDesc.GetAttributeKey().GetIdentifier().Name == InSelectorName
-				&& (AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey || (bAllowIntegerSelector && AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Int)))
+			if (AttributeDesc.GetAttributeKey().GetIdentifier().Name == InAttributeName && InAcceptedTypes.Contains(AttributeDesc.GetAttributeKey().GetType()))
 			{
-				SelectorAttributeId = AttributeDesc.GetAttributeId();
-				break;
+				return AttributeDesc.GetAttributeId();
 			}
 		}
-
-		if (SelectorAttributeId != INDEX_NONE)
-		{
-			break;
-		}
 	}
+
+	return INDEX_NONE;
+}
+
+void UPCGMeshSpawnerDataProviderBase::ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName, bool bAllowIntegerSelector)
+{
+	TArray<EPCGKernelAttributeType, TInlineAllocator<2>> AcceptedTypes = { EPCGKernelAttributeType::StringKey };
+	if (bAllowIntegerSelector)
+	{
+		AcceptedTypes.Add(EPCGKernelAttributeType::Int);
+	}
+
+	bool bAnyPointsPresent = false;
+	SelectorAttributeId = ResolveAttributeId(InBinding, InSelectorName, AcceptedTypes, bAnyPointsPresent);
 
 	if (SelectorAttributeId == INDEX_NONE && bAnyPointsPresent)
 	{
@@ -349,36 +397,27 @@ void UPCGMeshSpawnerDataProviderBase::ValidateAndComputeCustomFloatPacking(FPCGC
 	PCGMeshSpawnerPackingHelpers::ComputeCustomFloatPacking(InContext, Settings, InAttributeSelectors, InInputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
 }
 
-FPCGMeshSpawnerDataProviderProxy::FPCGMeshSpawnerDataProviderProxy(
-	const TArray<FUintVector4>& InAttributeIdOffsetStrides,
-	int32 InSelectorAttributeId,
-	const TArray<int32>& InPrimitiveIds,
-	const TArray<int32>& InPrimitiveStringKeys,
-	TArray<float> InSelectionCDF,
-	int32 InSelectedMeshAttributeId,
-	const TArray<FBox>& InPrimitiveMeshBounds,
-	FIntVector InNumSubdivisions,
-	int32 InNumSubdivisionsTotal,
-	FVector3f InBoundsMin,
-	float InBucketExtent)
-	: AttributeIdOffsetStrides(InAttributeIdOffsetStrides)
-	, SelectionCDF(InSelectionCDF)
-	, SelectorAttributeId(InSelectorAttributeId)
-	, PrimitiveIds(InPrimitiveIds)
-	, PrimitiveStringKeys(InPrimitiveStringKeys)
-	, SelectedMeshAttributeId(InSelectedMeshAttributeId)
-	, NumCullingCells(InNumSubdivisions)
-	, NumCullingCellsTotal(InNumSubdivisionsTotal)
-	, CullingCellExtent(InBucketExtent)
-	, BoundsMin(InBoundsMin)
+FPCGMeshSpawnerDataProviderProxy::FPCGMeshSpawnerDataProviderProxy(FParams&& InParams)
+	: AttributeIdOffsetStrides(MoveTemp(InParams.AttributeIdOffsetStrides))
+	, SelectionCDF(MoveTemp(InParams.SelectionCDF))
+	, SelectorAttributeId(InParams.SelectorAttributeId)
+	, SelectedMeshAttributeId(InParams.SelectedMeshAttributeId)
+	, SequenceIndexAttributeId(InParams.SequenceIndexAttributeId)
+	, PrimitiveIds(MoveTemp(InParams.PrimitiveIds))
+	, PrimitiveStringKeys(MoveTemp(InParams.PrimitiveStringKeys))
+	, PrimitiveAnimationSequenceCounts(MoveTemp(InParams.PrimitiveAnimationSequenceCounts))
+	, NumCullingCells(InParams.NumCullingCells)
+	, NumCullingCellsTotal(InParams.NumCullingCellsTotal)
+	, CullingCellExtent(InParams.CullingCellExtent)
+	, BoundsMin(InParams.BoundsMin)
 {
-	PrimitiveMeshBoundsMin.Reserve(InPrimitiveMeshBounds.Num());
-	PrimitiveMeshBoundsMax.Reserve(InPrimitiveMeshBounds.Num());
+	PrimitiveMeshBoundsMin.Reserve(InParams.PrimitiveMeshBounds.Num());
+	PrimitiveMeshBoundsMax.Reserve(InParams.PrimitiveMeshBounds.Num());
 
-	for (int Index = 0; Index < InPrimitiveMeshBounds.Num(); ++Index)
+	for (const FBox& MeshBounds : InParams.PrimitiveMeshBounds)
 	{
-		PrimitiveMeshBoundsMin.Add(FVector4f(InPrimitiveMeshBounds[Index].Min.X, InPrimitiveMeshBounds[Index].Min.Y, InPrimitiveMeshBounds[Index].Min.Z, /*Unused*/0.0f));
-		PrimitiveMeshBoundsMax.Add(FVector4f(InPrimitiveMeshBounds[Index].Max.X, InPrimitiveMeshBounds[Index].Max.Y, InPrimitiveMeshBounds[Index].Max.Z, /*Unused*/0.0f));
+		PrimitiveMeshBoundsMin.Add(FVector4f(MeshBounds.Min.X, MeshBounds.Min.Y, MeshBounds.Min.Z, /*Unused*/0.0f));
+		PrimitiveMeshBoundsMax.Add(FVector4f(MeshBounds.Max.X, MeshBounds.Max.Y, MeshBounds.Max.Z, /*Unused*/0.0f));
 	}
 }
 
@@ -417,6 +456,20 @@ void FPCGMeshSpawnerDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuild
 	else
 	{
 		PrimitiveStringKeysBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, PrimitiveStringKeys.GetTypeSize())));
+	}
+
+	if (!PrimitiveAnimationSequenceCounts.IsEmpty())
+	{
+		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(PrimitiveAnimationSequenceCounts.GetTypeSize(), PrimitiveAnimationSequenceCounts.Num());
+
+		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGMeshSpawner_PrimitiveAnimationSequenceCounts"));
+		PrimitiveAnimationSequenceCountsBufferSRV = GraphBuilder.CreateSRV(Buffer);
+
+		GraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(PrimitiveAnimationSequenceCounts));
+	}
+	else
+	{
+		PrimitiveAnimationSequenceCountsBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, PrimitiveAnimationSequenceCounts.GetTypeSize())));
 	}
 
 	if (!PrimitiveMeshBoundsMin.IsEmpty())
@@ -469,8 +522,11 @@ void FPCGMeshSpawnerDataProviderProxy::GatherDispatchData(FDispatchData const& I
 			Parameters.AttributeIdOffsetStrides[Index] = AttributeIdOffsetStrides[Index];
 		}
 
+		Parameters.SequenceIndexAttributeId = SequenceIndexAttributeId;
+
 		Parameters.PrimitiveIds = PrimitiveIdsBufferSRV;
 		Parameters.PrimitiveStringKeys = PrimitiveStringKeysBufferSRV;
+		Parameters.PrimitiveAnimationSequenceCounts = PrimitiveAnimationSequenceCountsBufferSRV;
 
 		for (int32 Index = 0; Index < SelectionCDF.Num(); ++Index)
 		{

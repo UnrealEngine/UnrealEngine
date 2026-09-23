@@ -19,6 +19,7 @@ uint InNumInstancesAllocatedInGPUScene;
 uint InInstanceOffset;
 StructuredBuffer<uint4> InInstanceData;
 StructuredBuffer<uint> InInstanceCustomFloatData;
+StructuredBuffer<uint> InInstanceSkinningData;
 StructuredBuffer<uint> InWriteCounters;
 uint InPrimitiveId;
 uint InCustomDataCount;
@@ -42,10 +43,22 @@ float FRand(inout uint InOutSeed)
 	return Result - 1.0f;
 }
 
-void CullInstance(uint InstanceId)
+// Writes the instance's animation transform slot into the GPU Scene payload. Primitives without a transform provider reserve no skinning entry.
+void WriteSkinningData(FInstancePayloadDataOffsets PayloadOffsets, uint Value)
+{
+	if (PayloadOffsets.SkinningData != INVALID_INSTANCE_PAYLOAD_OFFSET)
+	{
+		StoreInstancePayloadDataElementY(PayloadOffsets.SkinningData, 0u, asfloat(Value));
+	}
+}
+
+void CullInstance(uint InstanceId, uint LocalInstanceId)
 {
 	// This will minimally initialize the instance data such that it will be ignored and culled
 	WriteInstancePrimitiveIdAndFlags(InstanceId, InPrimitiveId, INSTANCE_SCENE_DATA_FLAG_HIDDEN);
+
+	// The spawner never wrote this instance, so leave no stale animation index behind in the payload.
+	WriteSkinningData(GetInstancePayloadDataOffsets(InPrimitiveId, InPayloadDataFlags, LocalInstanceId), 0u);
 }
 
 [numthreads(NUM_THREADS_PER_GROUP, 1, 1)]
@@ -69,7 +82,7 @@ void SceneWriter_CS(const uint3 GroupId : SV_GroupID, const uint GroupIndex : SV
 	// Cull any instances at tail end (assume all valid instances are written).
 	if (LocalInstanceId >= InstanceCount)
 	{
-		CullInstance(InstanceId);
+		CullInstance(InstanceId, LocalInstanceId);
 		return;
 	}
 	
@@ -95,6 +108,12 @@ void SceneWriter_CS(const uint3 GroupId : SV_GroupID, const uint GroupIndex : SV
 	);
 	
 	FInstancePayloadDataOffsets PayloadOffsets = GetInstancePayloadDataOffsets(InPrimitiveId, InPayloadDataFlags, LocalInstanceId);
+
+	// Keep the load inside the branch to avoid indexing the dummy source buffer when no skinning payload is present.
+	if (PayloadOffsets.SkinningData != INVALID_INSTANCE_PAYLOAD_OFFSET)
+	{
+		WriteSkinningData(PayloadOffsets, InInstanceSkinningData[InInstanceOffset + LocalInstanceId]);
+	}
 
 	const uint NumCustomFloat4s = (InCustomDataCount + 3) / 4;
 	for (uint Float4Index = 0; Float4Index < NumCustomFloat4s; ++Float4Index)

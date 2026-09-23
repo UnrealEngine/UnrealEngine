@@ -5,6 +5,7 @@
 #include "PCGSettings.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorStruct.h"
+#include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "StructUtils/InstancedStruct.h"
@@ -15,6 +16,11 @@ class AActor;
 class UPCGInstanceDataPackerBase;
 class UPCGNode;
 struct FPCGGPUCompilationContext;
+
+namespace PCGMeshSpawner
+{
+	static constexpr FLazyName PrimitiveTablePinLabel = "PrimitiveTable";
+}
 
 /** Shared base for mesh spawner settings. */
 UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
@@ -28,6 +34,7 @@ public:
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
 	PCG_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const override;
+	PCG_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 #endif // WITH_EDITOR
 	virtual bool UseSeed() const override { return true; }
 	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesActors; }
@@ -65,10 +72,13 @@ public:
 	PCG_API TArray<UClass*> GetAllowedMeshClasses() const;
 #endif // WITH_EDITOR
 
-protected:
+	/** Culling cell edge length in cm, or 0 when instances are not divided into cells. */
+	PCG_API int32 GetCullingCellSize() const;
+
 	/** The descriptor wrapper this spawner turns into components. */
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const PURE_VIRTUAL(UPCGMeshSpawnerSettingsBase::GetMeshDescriptorWrapperStruct, return nullptr;);
 
+protected:
 	PCG_API void PostLoadMeshSelector();
 	PCG_API virtual void RefreshMeshSelectorState();
 
@@ -87,6 +97,10 @@ public:
 	/** Defines the method of mesh selection per input data. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = MeshSelector, meta = (ExcludeBaseStruct, NoResetToDefault))
 	TInstancedStruct<FPCGMeshSelectorStructBase> MeshSelector;
+
+	/** Per-point attribute giving the animation sequence index for each instance. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Animation, meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
+	FPCGAttributePropertyInputSelector SequenceIndexAttribute = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>("SequenceIndex");
 
 	// @todo_pcg: Migrate instance packer to a struct instead of UObject.
 	/**
@@ -132,4 +146,12 @@ public:
 	/** Adds a warning to the node on repeated spawning with identical conditions (ie. same mesh descriptor at same spawn location, etc). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bWarnOnIdenticalSpawn = true;
+
+protected:
+	/** Experimental: Divide instances into cells to allow renderer to cull subranges of instances early on the CPU. */
+	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
+	bool bSetupCullingCells = false;
+
+	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU && bSetupCullingCells", EditConditionHides, ClampMin = "64", UIMin = "64", UIMax = "65536"))
+	int32 CullingCellSize = 2048;
 };

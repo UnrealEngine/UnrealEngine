@@ -5,13 +5,9 @@
 #include "PCGCustomVersion.h"
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
-#include "Compute/PCGKernelHelpers.h"
-#include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGSkinnedMeshSpawnerContext.h"
-#include "Elements/PCGSkinnedMeshSpawnerKernel.h"
-#include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
@@ -39,36 +35,6 @@
 #define LOCTEXT_NAMESPACE "PCGSkinnedMeshSpawnerElement"
 
 #if WITH_EDITOR
-void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
-{
-	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
-
-	const bool bProduceOutputPoints = ShouldProduceOutputPoints(InOutContext, InNode);
-
-	if (!bProduceOutputPoints)
-	{
-		CreateParams.NodeOutputPinsToWire.Empty();
-	}
-
-	UPCGSkinnedMeshSpawnerKernel* SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGSkinnedMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-	SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
-
-	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
-	if (const FPCGMeshSelectorByAttributeStruct* Selector = MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
-	{
-		// Don't wire count kernel to node output pin, wire manually to the spawner kernel below.
-		CreateParams.NodeOutputPinsToWire.Empty();
-
-		UPCGCountUniqueAttributeValuesKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGCountUniqueAttributeValuesKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-		CountKernel->SetAttributeName(Selector->MeshAttribute.GetName());
-		// We operate across all input data rather than spawning for each input data separately.
-		CountKernel->SetEmitPerDataCounts(false);
-		CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
-
-		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGSkinnedMeshSpawnerConstants::InstanceCountsPinLabel));
-	}
-}
-
 FText UPCGSkinnedMeshSpawnerSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "Instanced Skinned Mesh Spawner");

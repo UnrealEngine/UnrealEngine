@@ -6,9 +6,9 @@
 
 #include "PCGMeshSpawnerKernel.generated.h"
 
-class UPCGStaticMeshSpawnerSettings;
+class UPCGMeshSpawnerSettingsBase;
 
-namespace PCGStaticMeshSpawnerKernelConstants
+namespace PCGMeshSpawnerKernelConstants
 {
 	const FName InstanceCountsPinLabel = TEXT("InstanceCounts");
 	const FName PrimitiveTablePinLabel = TEXT("PrimitiveTable");
@@ -16,8 +16,9 @@ namespace PCGStaticMeshSpawnerKernelConstants
 	const FName CellHashTablePinLabel = TEXT("CellHashTable");
 }
 
+/** Spawn pass shared by the static and skinned mesh spawner nodes. */
 UCLASS()
-class UPCGStaticMeshSpawnerKernel : public UPCGComputeKernel
+class UPCGMeshSpawnerKernel : public UPCGComputeKernel
 {
 	GENERATED_BODY()
 
@@ -27,7 +28,7 @@ public:
 #if WITH_EDITOR
 	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/Elements/PCGMeshSpawner.usf"); }
 	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
-	virtual FString GetEntryPoint() const override { return TEXT("PCGStaticMeshSpawnerCS"); }
+	virtual FString GetEntryPoint() const override { return TEXT("PCGMeshSpawnerCS"); }
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	virtual bool UploadInputPinDataToGPU(FName InPinLabel) const override;

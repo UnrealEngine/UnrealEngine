@@ -17,6 +17,7 @@
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
+#include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
 #include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGAttributePropertySelector.h"
@@ -331,6 +332,74 @@ bool FPCGStaticMeshSpawnerGPUWeightedTest::RunTest(const FString& Parameters)
 }
 
 /**
+ * GPU test: simple mesh selection reproduces the CPU result.
+ *
+ *   CreatePoints[N] -> StaticMeshSpawner (Simple) -> Gather
+ *
+ * The Simple selector shares the weighted GPU path, entering it with one unit of weight per mesh, so the
+ * interesting property is that a uniform draw still lands on the same mesh per point as it does on the CPU.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGStaticMeshSpawnerGPUSimpleTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StaticMeshSpawner.Simple",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStaticMeshSpawnerGPUSimpleTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	const TArray<TStrongObjectPtr<UStaticMesh>> KeepMeshesResident = PreloadAndCompileMeshes({ CubePath, CylinderPath, PlanePath });
+
+	auto BuildSimple = [](UPCGGraph* Graph, int32 NumPoints, const TArray<FString>& Meshes) -> PCGGPUTestCommon::FParityBuildResult
+	{
+		TArray<FTransform> Transforms;
+		Transforms.Reserve(NumPoints);
+		for (int32 Index = 0; Index < NumPoints; ++Index)
+		{
+			Transforms.Emplace(FVector(Index * 50.0, 0.0, 0.0));
+		}
+
+		UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Graph, Transforms);
+
+		UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
+		UPCGNode* SpawnerNode = Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
+
+		// SetMeshSelector seeds TemplateDescriptor with the spawner's wrapper type, which the selector needs to spawn anything.
+		FPCGMeshSelectorSimpleStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorSimpleStruct>();
+		for (const FString& Mesh : Meshes)
+		{
+			Selector.Meshes.Add(FSoftObjectPath(Mesh));
+		}
+
+		SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
+		SpawnerSettings->bApplyMeshBoundsToPoints = false;
+		SpawnerSettings->bSynchronousLoad = true;
+
+		UPCGGatherSettings* GatherSettings = nullptr;
+		UPCGNode* GatherNode = Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+		Graph->AddEdge(PointsNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+		Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+		return { GatherNode, { SpawnerSettings } };
+	};
+
+	bool bPassed = true;
+
+	// Single mesh: every point selects that one mesh.
+	bPassed &= PCGGPUTestCommon::RunCPUGPUParityTest(this,
+		[&](UPCGGraph* Graph, UWorld* /*World*/) { return BuildSimple(Graph, 16, { CubePath }); },
+		CompareSelectedMeshParity);
+
+	// Three equally likely meshes: the GPU uniform selection must reproduce the CPU ground truth per-point.
+	bPassed &= PCGGPUTestCommon::RunCPUGPUParityTest(this,
+		[&](UPCGGraph* Graph, UWorld* /*World*/) { return BuildSimple(Graph, 100, { CubePath, CylinderPath, PlanePath }); },
+		CompareSelectedMeshParity);
+
+	return bPassed;
+}
+
+/**
  * GPU test: partial spawning - points with an empty mesh path select nothing.
  *
  *   2x (CreatePoints[1] -> AddAttribute MeshPath=Cube) + 2x (CreatePoints[1] -> AddAttribute MeshPath=empty)
@@ -461,7 +530,7 @@ bool FPCGStaticMeshSpawnerGPUPrimitiveDataTest::RunTest(const FString& Parameter
 	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
 	Runner.Graph->AddEdge(PointsMergeNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
-	Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+	Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGMeshSpawner::PrimitiveTablePinLabel);
 	Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
@@ -846,7 +915,7 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsPrimitiveDataTest::RunTest(const FStrin
 		UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
 		Runner.Graph->AddEdge(PointsMergeNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
-		Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+		Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGMeshSpawner::PrimitiveTablePinLabel);
 		Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
@@ -972,7 +1041,7 @@ static int32 RunHashTableOccupancyGraph(FPCGTestBaseClass* InTest, int32 InNumCe
 	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
 	Runner.Graph->AddEdge(AttrNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
-	Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+	Runner.Graph->AddEdge(ConvertNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGMeshSpawner::PrimitiveTablePinLabel);
 	Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;

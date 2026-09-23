@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Static mesh spawner kernel: the second of the spawner's two GPU passes (after PCGMeshSpawnerAnalysis.usf).
+// Mesh spawner kernel: the second of the spawner's two GPU passes (after PCGMeshSpawnerAnalysis.usf).
 // Selects a primitive either using a primitive cumulative distribution function (CDF) or by an attribute, writes
 // each instance's transform and packed custom floats into intermediate buffers, and passes through points to output.
 
@@ -29,8 +29,40 @@ bool IsUsingHashedCells()
 }
 #endif // PCG_HAS_CELL_HASH_TABLE
 
+// Resolves the per-instance animation index for skinned primitives. Returns the GPU Scene skinning payload value,
+// which is the transform slot pair index rather than the sequence index itself.
+uint GetInstanceSkinningData(uint InDataIndex, uint InElementIndex, uint InPrimitiveIndex)
+{
+	// Checked before touching the sequence count buffer, which is a single dummy element for spawners that cannot animate.
+	const int SequenceIndexAttributeId = MeshSpawner_GetSequenceIndexAttributeId();
+	if (SequenceIndexAttributeId == -1)
+	{
+		return 0u;
+	}
+
+	const uint SequenceCount = MeshSpawner_GetPrimitiveAnimationSequenceCount(InPrimitiveIndex);
+	if (SequenceCount == 0)
+	{
+		return 0u;
+	}
+
+	const int SequenceIndex = In_GetInt(InDataIndex, InElementIndex, (uint)SequenceIndexAttributeId);
+	if (SequenceIndex == -1)
+	{
+		// An unspecified animation resolves to the provider's first sequence.
+		return 0u;
+	}
+
+	// Artists can drive explicit indices with random or computed values without knowing the provider's sequence count.
+	const int Count = (int)SequenceCount;
+	const uint WrappedIndex = (uint)(((SequenceIndex % Count) + Count) % Count);
+
+	// Two transform slots per sequence (current and previous), matching every GetSkinningDataOffset implementation.
+	return WrappedIndex * 2u;
+}
+
 [numthreads(64, 1, 1)]
-void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+void PCGMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
 
@@ -67,18 +99,18 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 
 	if (NumPrimitives > 0)
 	{
-		const uint SelectorAttributeId = SMSpawner_GetSelectorAttributeId();
+		const uint SelectorAttributeId = MeshSpawner_GetSelectorAttributeId();
 
 		if (SelectorAttributeId != (uint)-1)
 		{
 			// Primitive ID is either the stringkey of the mesh path, or an index into a primitive data table.
 			PrimitiveId = In_GetInt(In_DataIndex, In_ElementIndex, SelectorAttributeId);
-			PrimitiveIndex = SMSpawner_GetPrimitiveIndexFromPrimitiveId(PrimitiveId);
+			PrimitiveIndex = MeshSpawner_GetPrimitiveIndexFromPrimitiveId(PrimitiveId);
 		}
 		else
 		{
 			// Randomly select a primitive by inverting the cumulative distribution function.
-			
+
 			// Exactly matches UPCGBlueprintHelpers::GetRandomStreamFromPoint - three seeds passed in to consecutive arguments of ComputeSeed
 			// (argument count & order matters).
 			const uint SeedPoint = In_GetSeed(In_DataIndex, In_ElementIndex);
@@ -90,21 +122,21 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 
 			for (PrimitiveIndex = 0; PrimitiveIndex < uint(NumPrimitives) - 1; ++PrimitiveIndex)
 			{
-				if (RandomDraw < SMSpawner_GetPrimitiveSelectionCDF(PrimitiveIndex))
+				if (RandomDraw < MeshSpawner_GetPrimitiveSelectionCDF(PrimitiveIndex))
 				{
 					break;
 				}
 			}
 		}
 
-		const int NumCullingCellsTotal = SMSpawner_GetNumCullingCellsTotal();
+		const int NumCullingCellsTotal = MeshSpawner_GetNumCullingCellsTotal();
 		if (NumCullingCellsTotal > 1 && PrimitiveIndex != (uint)-1)
 		{
 			const float3 Pos = In_GetPosition(In_DataIndex, In_ElementIndex);
-			const int3 CullingCellCoord = int3(floor(Pos / SMSpawner_GetBucketExtent()));
-			int3 LocalCullingCellCoord = CullingCellCoord - int3(floor(SMSpawner_GetBoundsMin() / SMSpawner_GetBucketExtent()));
+			const int3 CullingCellCoord = int3(floor(Pos / MeshSpawner_GetBucketExtent()));
+			int3 LocalCullingCellCoord = CullingCellCoord - int3(floor(MeshSpawner_GetBoundsMin() / MeshSpawner_GetBucketExtent()));
 
-			const int3 NumCullingCells = SMSpawner_GetNumCullingCells();
+			const int3 NumCullingCells = MeshSpawner_GetNumCullingCells();
 			LocalCullingCellCoord = clamp(LocalCullingCellCoord, 0, NumCullingCells - 1);
 
 #if PCG_HAS_CELL_HASH_TABLE
@@ -144,11 +176,14 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 		const float4x4 Transform = In_GetPointTransform(In_DataIndex, In_ElementIndex);
 		InstanceData_WriteInstanceLocalToWorld(InstanceIndex, transpose(Transform));
 
+		// No-op for primitives that do not animate, where the sequence count is zero.
+		InstanceData_WriteSkinningData(InstanceIndex, GetInstanceSkinningData(In_DataIndex, In_ElementIndex, PrimitiveIndex));
+
 		// Write instance custom float data.
-		const uint NumAttributes = SMSpawner_GetNumAttributes();
+		const uint NumAttributes = MeshSpawner_GetNumAttributes();
 		for (uint AttributeIndex = 0; AttributeIndex < NumAttributes; ++AttributeIndex)
 		{
-			const uint4 AttributeIdOffsetStride = SMSpawner_GetAttributeIdOffsetStride(AttributeIndex);
+			const uint4 AttributeIdOffsetStride = MeshSpawner_GetAttributeIdOffsetStride(AttributeIndex);
 			const uint AttributeId = AttributeIdOffsetStride[0];
 			const uint AttributeOffset = AttributeIdOffsetStride[1];
 			const uint AttributeStride = AttributeIdOffsetStride[2];
@@ -175,11 +210,11 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 	Out_SetDensity(Out_DataIndex, Out_ElementIndex, In_GetDensity(In_DataIndex, In_ElementIndex));
 	Out_SetSteepness(Out_DataIndex, Out_ElementIndex, In_GetSteepness(In_DataIndex, In_ElementIndex));
 
-	// Either apply SM bounds to points or pass bounds through.
-	if (PrimitiveIndex != (uint)-1 && SMSpawner_ShouldApplyBounds())
+	// Either apply mesh bounds to points or pass bounds through.
+	if (PrimitiveIndex != (uint)-1 && MeshSpawner_ShouldApplyBounds())
 	{
-		Out_SetBoundsMin(Out_DataIndex, Out_ElementIndex, SMSpawner_GetPrimitiveMeshBoundsMin(PrimitiveIndex));
-		Out_SetBoundsMax(Out_DataIndex, Out_ElementIndex, SMSpawner_GetPrimitiveMeshBoundsMax(PrimitiveIndex));
+		Out_SetBoundsMin(Out_DataIndex, Out_ElementIndex, MeshSpawner_GetPrimitiveMeshBoundsMin(PrimitiveIndex));
+		Out_SetBoundsMax(Out_DataIndex, Out_ElementIndex, MeshSpawner_GetPrimitiveMeshBoundsMax(PrimitiveIndex));
 	}
 	else
 	{
@@ -189,15 +224,15 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 
 	PCG_COPY_METADATA_ATTRIBUTES_TO_OUTPUT(Out, In, Out_DataIndex, Out_ElementIndex, In_DataIndex, In_ElementIndex);
 
-	if (SMSpawner_GetSelectedMeshAttributeId() != (uint)-1)
+	if (MeshSpawner_GetSelectedMeshAttributeId() != (uint)-1)
 	{
 		int OutputMeshStringKey = -1;
 		if (PrimitiveIndex != (uint)-1)
 		{
-			OutputMeshStringKey = SMSpawner_GetPrimitiveStringKey(PrimitiveIndex);
+			OutputMeshStringKey = MeshSpawner_GetPrimitiveStringKey(PrimitiveIndex);
 		}
 
-		Out_SetStringKey(Out_DataIndex, Out_ElementIndex, SMSpawner_GetSelectedMeshAttributeId(), OutputMeshStringKey);
+		Out_SetStringKey(Out_DataIndex, Out_ElementIndex, MeshSpawner_GetSelectedMeshAttributeId(), OutputMeshStringKey);
 	}
 #endif // PCG_PRODUCE_OUTPUT_POINTS
 }

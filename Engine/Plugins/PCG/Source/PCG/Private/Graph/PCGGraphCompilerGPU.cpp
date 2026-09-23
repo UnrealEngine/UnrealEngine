@@ -1641,9 +1641,9 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		TArray<FPCGPinPropertiesGPU> KernelOutputPinProperties;
 		KernelWithBindings.Kernel->GetOutputPins(KernelOutputPinProperties);
 
-		if (const UPCGStaticMeshSpawnerKernel* SMSpawnerKernel = Cast<UPCGStaticMeshSpawnerKernel>(KernelWithBindings.Kernel))
+		if (const UPCGMeshSpawnerKernel* MeshSpawnerKernel = Cast<UPCGMeshSpawnerKernel>(KernelWithBindings.Kernel))
 		{
-			InOutComputeGraph->StaticMeshSpawners.Add(SMSpawnerKernel);
+			InOutComputeGraph->MeshSpawners.Add(MeshSpawnerKernel);
 		}
 
 		// Populate static data labels. Cannot happen during BuildComputeGraphStaticData() because this relies on kernel index, which is not initialized at that time.

@@ -38,7 +38,19 @@ void FPCGInstanceRange::SetMinMaxInstanceScale(FVector2f InMinMaxInstanceScale)
 	}
 }
 
-void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const
+void IPCGPrimitiveFactoryISMBase::PopulateHashesAndTightenBounds(FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes) const
+{
+	FBox BoundsOfAllCells(EForceInit::ForceInit);
+
+	PopulateHashes(InOutPrimitiveInfo, InExecutionBounds, OutHashes, BoundsOfAllCells);
+
+	if (BoundsOfAllCells.IsValid)
+	{
+		InOutPrimitiveInfo.WorldBounds = InOutPrimitiveInfo.WorldBounds.Overlap(BoundsOfAllCells);
+	}
+}
+
+void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveSpawnInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const
 {
 	if (InPrimitiveInfo.InstanceRanges.IsEmpty() || InPrimitiveInfo.CullingCellExtent == 0.0)
 	{

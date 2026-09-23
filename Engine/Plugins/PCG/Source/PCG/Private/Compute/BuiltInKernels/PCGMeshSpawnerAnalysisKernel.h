@@ -6,7 +6,7 @@
 
 #include "PCGMeshSpawnerAnalysisKernel.generated.h"
 
-namespace PCGSMSpawnerAnalysisConstants
+namespace PCGMeshSpawnerAnalysisConstants
 {
 	const FName CullingCellMinMaxPositionsPinLabel = TEXT("CullingCellMinMaxPositions");
 
@@ -26,17 +26,17 @@ namespace PCGSMSpawnerAnalysisConstants
 struct FPCGCullingCellStorage;
 
 /**
-* Dedicated analysis kernel for the Static Mesh Spawner: counts unique attribute values like the generic analysis kernel,
+* Dedicated analysis kernel for the mesh spawners: counts unique attribute values like the generic analysis kernel,
 * plus produces a per-(primitive, culling cell) min/max position buffer used by the spawner's culling pipeline.
 */
 UCLASS()
-class UPCGSMSpawnerAnalysisKernel : public UPCGAttributeAnalysisKernelBase
+class UPCGMeshSpawnerAnalysisKernel : public UPCGAttributeAnalysisKernelBase
 {
 	GENERATED_BODY()
 
 public:
 	FName GetMeshAttributeName() const { return MeshAttributeName; }
-	/** Attribute name in the primitive table that holds the static mesh path. Only set when spawning by primitive data. */
+	/** Attribute name in the primitive table that holds the mesh path. Only set when spawning by primitive data. */
 	void SetMeshAttributeName(FName InMeshAttributeName) { MeshAttributeName = InMeshAttributeName; }
 
 	int32 GetCullingCellExtent() const { return CullingCellExtent; }
@@ -48,7 +48,7 @@ public:
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 #if WITH_EDITOR
 	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/BuiltInKernels/PCGMeshSpawnerAnalysis.usf"); }
-	virtual FString GetEntryPoint() const override { return TEXT("PCGSMSpawnerAnalysisCS"); }
+	virtual FString GetEntryPoint() const override { return TEXT("PCGMeshSpawnerAnalysisCS"); }
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const override;
 #endif
@@ -63,7 +63,7 @@ public:
 	FPCGCullingCellStorage GetCullingCellStorage(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const;
 
 protected:
-	/** Attribute name in the primitive table that holds the static mesh path. Only set when spawning by primitive data. */
+	/** Attribute name in the primitive table that holds the mesh path. Only set when spawning by primitive data. */
 	UPROPERTY()
 	FName MeshAttributeName;
 

@@ -39,6 +39,9 @@ public:
 	int32 GetCullingCellExtent() const { return CullingCellExtent; }
 	void SetCullingCellExtent(int32 InGridSize) { CullingCellExtent = InGridSize; }
 
+	bool GetWritesSkinningData() const { return bWritesSkinningData; }
+	void SetWritesSkinningData(bool bInWritesSkinningData) { bWritesSkinningData = bInWritesSkinningData; }
+
 protected:
 	UPROPERTY()
 	FName InputPinProvidingData = NAME_None;
@@ -46,6 +49,10 @@ protected:
 	/** Extent of culling cells in cm. */
 	UPROPERTY()
 	int32 CullingCellExtent = 0;
+
+	/** True when the producing spawner can drive a per-instance animation index. */
+	UPROPERTY()
+	bool bWritesSkinningData = false;
 
 private:
 	static TCHAR const* TemplateFilePath;
@@ -84,6 +91,9 @@ public:
 	/** Hashed cells only: per-slot (instance count, cumulative instance offset), built by the spawner data provider. */
 	TArray<FUintVector2> SlotInstanceParams;
 
+	/** Whether to allocate per-instance skinning values. */
+	bool bWritesSkinningData = false;
+
 	TWeakPtr<FPCGContextHandle> ContextHandle;
 };
 
@@ -98,6 +108,7 @@ public:
 		int32 NumCullingCellsTotal = 1;
 		int32 CellHashTableSize = 0;
 		TArray<FUintVector2> SlotInstanceParams;
+		bool bWritesSkinningData = false;
 		uint32 Seed = 42;
 		TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;
 		TWeakPtr<FPCGContextHandle> ContextHandle;
@@ -131,6 +142,10 @@ protected:
 	FRDGBufferRef WriteCounters = nullptr;
 	FRDGBufferUAVRef WriteCountersUAV = nullptr;
 
+	/** One animation transform slot per instance across all primitives, or a single dummy element when nothing animates. */
+	FRDGBufferRef InstanceSkinningData = nullptr;
+	FRDGBufferUAVRef InstanceSkinningDataUAV = nullptr;
+
 	FRDGBufferSRVRef PrimitiveParametersSRV = nullptr;
 
 	uint32 NumInstancesAllPrimitives = 0;
@@ -138,6 +153,7 @@ protected:
 	int32 NumCullingCellsTotal = 1;
 	int32 CellHashTableSize = 0;
 	TArray<FUintVector2> SlotInstanceParams;
+	bool bWritesSkinningData = false;
 
 	/** Total instance slots (dense: primitives x cells, hashed: hash table size). Computed in AllocateResources. */
 	uint32 NumInstanceSlots = 1;

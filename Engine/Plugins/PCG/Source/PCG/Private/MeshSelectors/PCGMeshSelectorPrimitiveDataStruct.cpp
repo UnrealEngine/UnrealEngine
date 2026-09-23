@@ -8,7 +8,6 @@
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
-#include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGMeshDescriptorOverrides.h"
@@ -38,7 +37,7 @@ void FPCGMeshSelectorPrimitiveDataStruct::SetDescriptorTypes(const UScriptStruct
 
 void FPCGMeshSelectorPrimitiveDataStruct::AddInputPins(TArray<FPCGPinProperties>& InOutPinProperties) const
 {
-	FPCGPinProperties& PinProperties = InOutPinProperties.Emplace_GetRef(PCGStaticMeshSpawner::PrimitiveTablePinLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/false);
+	FPCGPinProperties& PinProperties = InOutPinProperties.Emplace_GetRef(PCGMeshSpawner::PrimitiveTablePinLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/false);
 	PinProperties.SetRequiredPin();
 #if WITH_EDITOR
 	PinProperties.Tooltip = LOCTEXT("PrimitiveDataPinTooltip", "Table of attributes that drive primitive properties. The primitive index attribute on the input points index into rows of this table. This data is only used on the CPU; GPU data will be read back to CPU.");
@@ -78,16 +77,16 @@ bool FPCGMeshSelectorPrimitiveDataStruct::SelectMeshInstances(
 	}
 
 	// Read the data table and create MeshInstanceList out of it
-	const TArray<FPCGTaggedData> PrimitiveTableInput = Context.InputData.GetInputsByPin(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+	const TArray<FPCGTaggedData> PrimitiveTableInput = Context.InputData.GetInputsByPin(PCGMeshSpawner::PrimitiveTablePinLabel);
 	if (PrimitiveTableInput.IsEmpty())
 	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MissingPrimitiveTable", "No data on the '{0}' pin, so there are no primitives to spawn."), FText::FromName(PCGStaticMeshSpawner::PrimitiveTablePinLabel)));
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MissingPrimitiveTable", "No data on the '{0}' pin, so there are no primitives to spawn."), FText::FromName(PCGMeshSpawner::PrimitiveTablePinLabel)));
 		return true;
 	}
 
 	if (PrimitiveTableInput.Num() > 1)
 	{
-		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGStaticMeshSpawner::PrimitiveTablePinLabel, &Context);
+		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGMeshSpawner::PrimitiveTablePinLabel, &Context);
 	}
 
 	const UPCGParamData* PrimitiveTableData = Cast<const UPCGParamData>(PrimitiveTableInput[0].Data);

@@ -34,7 +34,6 @@ class UPCGSkinnedMeshSpawnerSettings : public UPCGMeshSpawnerSettingsBase
 public:
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
-	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SkinnedMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
@@ -63,10 +62,6 @@ protected:
 #endif // WITH_EDITOR
 
 public:
-	/** Per-point attribute giving the animation sequence index for each instance. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
-	FPCGAttributePropertyInputSelector SequenceIndexAttribute = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(TEXT("SequenceIndex"));
-
 	// Deprecated section
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

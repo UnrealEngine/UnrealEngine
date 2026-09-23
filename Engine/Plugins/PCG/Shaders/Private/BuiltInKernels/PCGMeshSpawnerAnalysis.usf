@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Dedicated analysis kernel for the Static Mesh Spawner: the first of the spawner's two GPU passes.
+// Dedicated analysis kernel for the mesh spawner: the first of the spawner's two GPU passes.
 // Counts how many instances land in each (mesh value, culling cell) bucket, and tracks per-bucket world bounds.
 // The results are read back to the CPU, which sizes the primitive components, builds per-cell instance ranges for
 // renderer culling, and computes the instance write offsets for the spawn pass (PCGMeshSpawner.usf).
@@ -52,7 +52,7 @@ float2 GetInstanceLODScaleRange(float4x4 InstanceLocalToWorld)
 void InitializeValueKey(uint InDataIndex, uint InValueKey, uint InCullingCellIndex)
 {
 #if PCG_OUTPUT_TO_RAW_BUFFER
-	const uint FirstElementIndex = (InValueKey * SMSpawnerAnalysis_GetNumCullingCellsTotal() + InCullingCellIndex) * 2u;
+	const uint FirstElementIndex = (InValueKey * MeshSpawnerAnalysis_GetNumCullingCellsTotal() + InCullingCellIndex) * 2u;
 	if (FirstElementIndex < Out_GetNumElements())
 	{
 		// We currently have an output element per possible string key value. This may be compacted in the future.
@@ -60,17 +60,17 @@ void InitializeValueKey(uint InDataIndex, uint InValueKey, uint InCullingCellInd
 	}
 #else
 	// Write value of attribute. We currently have an output element per possible string key value.
-	const uint ElementIndex = InValueKey * SMSpawnerAnalysis_GetNumCullingCellsTotal() + InCullingCellIndex;
- 	const int OutputValueAttributeId = SMSpawnerAnalysis_GetOutputValueAttributeId();
+	const uint ElementIndex = InValueKey * MeshSpawnerAnalysis_GetNumCullingCellsTotal() + InCullingCellIndex;
+ 	const int OutputValueAttributeId = MeshSpawnerAnalysis_GetOutputValueAttributeId();
  	Out_SetInt(InDataIndex, ElementIndex, OutputValueAttributeId, InValueKey);
 #endif
 }
 
 [numthreads(64, 1, 1)]
-void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+void PCGMeshSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
-	const int NumCullingCellsTotal = SMSpawnerAnalysis_GetNumCullingCellsTotal(); // Should always be greater than 0
+	const int NumCullingCellsTotal = MeshSpawnerAnalysis_GetNumCullingCellsTotal(); // Should always be greater than 0
 
 	// Pre-job - if this thread maps to any element in the output, initialize the value key. The dispatch thread count will be large enough to ensure
 	// all output elements are initialized. Hashed cells skip this: slots are keyed on first insertion and empty slots have zero counts.
@@ -102,7 +102,7 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			return;
 		}
 
-		const int AttributeToCountId = SMSpawnerAnalysis_GetAttributeToCountId();
+		const int AttributeToCountId = MeshSpawnerAnalysis_GetAttributeToCountId();
 
 		// Get the value of the attribute. Assumes int type currently (StringKeys are stored as ints).
 		const int AttributeValue = In_GetInt(In_DataIndex, In_ElementIndex, AttributeToCountId);
@@ -114,17 +114,17 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 		}
 
 		// If not outputting per-data counts, then all counters are aggregated on a single data.
-		const uint Out_DataIndex = SMSpawnerAnalysis_GetEmitPerDataCounts() ? In_DataIndex : 0;
+		const uint Out_DataIndex = MeshSpawnerAnalysis_GetEmitPerDataCounts() ? In_DataIndex : 0;
 
 		uint CullingCellIndex = 0;
 		int3 LocalCullingCellCoord = int3(0, 0, 0);
 		if (NumCullingCellsTotal > 1)
 		{
 			const float3 Pos = In_GetPosition(In_DataIndex, In_ElementIndex);
-			const int3 CullingCellCoord = int3(floor(Pos / SMSpawnerAnalysis_GetCullingCellExtent()));
-			LocalCullingCellCoord = CullingCellCoord - int3(floor(SMSpawnerAnalysis_GetBoundsMin() / SMSpawnerAnalysis_GetCullingCellExtent()));
+			const int3 CullingCellCoord = int3(floor(Pos / MeshSpawnerAnalysis_GetCullingCellExtent()));
+			LocalCullingCellCoord = CullingCellCoord - int3(floor(MeshSpawnerAnalysis_GetBoundsMin() / MeshSpawnerAnalysis_GetCullingCellExtent()));
 
-			const int3 NumCullingCells = SMSpawnerAnalysis_GetNumCullingCells();
+			const int3 NumCullingCells = MeshSpawnerAnalysis_GetNumCullingCells();
 			LocalCullingCellCoord = clamp(LocalCullingCellCoord, 0, NumCullingCells - 1);
 
 			CullingCellIndex = (NumCullingCells.y * NumCullingCells.x * LocalCullingCellCoord.z) + (NumCullingCells.x * LocalCullingCellCoord.y) + LocalCullingCellCoord.x;
@@ -153,8 +153,8 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			const float4 Rotation = In_GetRotation(In_DataIndex, In_ElementIndex);
 
 			// Get local mesh bounds. Zero when mesh is not yet loaded (first frame), which degrades to point-only tracking.
-			const float3 MeshLocalBoundsMin = SMSpawnerAnalysis_GetMeshBoundsMin(AttributeValue);
-			const float3 MeshLocalBoundsMax = SMSpawnerAnalysis_GetMeshBoundsMax(AttributeValue);
+			const float3 MeshLocalBoundsMin = MeshSpawnerAnalysis_GetMeshBoundsMin(AttributeValue);
+			const float3 MeshLocalBoundsMax = MeshSpawnerAnalysis_GetMeshBoundsMax(AttributeValue);
 
 			// Compute scale-aware local center and half-extent.
 			const float3 LocalCenter = (MeshLocalBoundsMin + MeshLocalBoundsMax) * 0.5;
@@ -177,8 +177,8 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			// The expansion allows mesh bounds that extend outside the generation domain to be represented,
 			// up to one half-extent in each direction. Anything beyond that is clamped.
 			// Positive IEEE 754 floats are monotonically ordered as uint32, so asuint() preserves ordering for AtomicMax.
-			const float3 DomainMin = SMSpawnerAnalysis_GetBoundsMin();
-			const float3 DomainExtent = SMSpawnerAnalysis_GetBoundsExtent();
+			const float3 DomainMin = MeshSpawnerAnalysis_GetBoundsMin();
+			const float3 DomainExtent = MeshSpawnerAnalysis_GetBoundsExtent();
 			const float DomainExpandProportion = 0.5f;
 			const float TotalDomainExpansion = 2.0f;
 			const float3 ExpandedMin = DomainMin - DomainExpandProportion * DomainExtent;
@@ -219,11 +219,11 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 #else
 			if (bFirstCellAdd)
 			{
-				Out_SetInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputValueAttributeId(), AttributeValue);
-				Out_SetInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputCellIdAttributeId(), (int)CullingCellIndex);
+				Out_SetInt(Out_DataIndex, CounterSlot, MeshSpawnerAnalysis_GetOutputValueAttributeId(), AttributeValue);
+				Out_SetInt(Out_DataIndex, CounterSlot, MeshSpawnerAnalysis_GetOutputCellIdAttributeId(), (int)CullingCellIndex);
 			}
 
-			Out_AtomicAddInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputCountAttributeId(), 1);
+			Out_AtomicAddInt(Out_DataIndex, CounterSlot, MeshSpawnerAnalysis_GetOutputCountAttributeId(), 1);
 #endif
 		}
 		else
@@ -233,7 +233,7 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			Out_AtomicAdd(CounterSlot * 2u + 1, 1u);
 #else
 			// Increment count of this attribute.
-			Out_AtomicAddInt(Out_DataIndex, CounterSlot, SMSpawnerAnalysis_GetOutputCountAttributeId(), 1);
+			Out_AtomicAddInt(Out_DataIndex, CounterSlot, MeshSpawnerAnalysis_GetOutputCountAttributeId(), 1);
 #endif
 		}
 	}

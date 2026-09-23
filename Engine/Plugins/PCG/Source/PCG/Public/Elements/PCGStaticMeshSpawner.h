@@ -18,12 +18,7 @@ class UPCGSpatialData;
 struct FPCGContext;
 class UStaticMesh;
 
-namespace PCGStaticMeshSpawner
-{
-	static constexpr FLazyName PrimitiveTablePinLabel = "PrimitiveTable";
-}
-
-UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), hidecategories = (Animation), meta = (PrioritizeCategories = "Settings"))
 class UPCGStaticMeshSpawnerSettings : public UPCGMeshSpawnerSettingsBase
 {
 	GENERATED_BODY()
@@ -31,13 +26,11 @@ class UPCGStaticMeshSpawnerSettings : public UPCGMeshSpawnerSettingsBase
 public:
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
-	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("StaticMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
 #endif // WITH_EDITOR
-
-	int32 GetCullingCellSize() const;
 
 protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
@@ -52,7 +45,6 @@ public:
 	// ~Begin UObject interface
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// ~End UObject interface
 
@@ -69,15 +61,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
 	bool bAllowMergeDifferentDataInSameInstancedComponents = true;
 
-protected:
-	/** Experimental: Divide instances into cells to allow renderer to cull subranges of instances early on the CPU. */
-	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
-	bool bSetupCullingCells = false;
-
-	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU && bSetupCullingCells", EditConditionHides, ClampMin = "64", UIMin = "64", UIMax = "65536"))
-	int32 CullingCellSize = 2048;
-
-public:
 	// Deprecated section
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

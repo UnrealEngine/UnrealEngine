@@ -2,44 +2,12 @@
 
 #pragma once
 
-#include "Compute/PCGComputeKernel.h"
+#include "CoreTypes.h"
 
-#include "PCGSkinnedMeshSpawnerKernel.generated.h"
+UE_DEPRECATED_HEADER(6.0, "Use Elements/PCGMeshSpawnerKernel.h instead of Elements/PCGSkinnedMeshSpawnerKernel.h")
 
-class UPCGSkinnedMeshSpawnerSettings;
+#include "Elements/PCGMeshSpawnerKernel.h"
 
-namespace PCGSkinnedMeshSpawnerConstants
-{
-	const FName InstanceCountsPinLabel = TEXT("InstanceCounts");
-}
+using UPCGSkinnedMeshSpawnerKernel UE_DEPRECATED(6.0, "Use UPCGMeshSpawnerKernel instead.") = UPCGMeshSpawnerKernel;
 
-UCLASS()
-class UPCGSkinnedMeshSpawnerKernel : public UPCGComputeKernel
-{
-	GENERATED_BODY()
-
-public:
-	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const override;
-	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
-#if WITH_EDITOR
-	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/Elements/PCGMeshSpawner.usf"); }
-	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
-	virtual FString GetEntryPoint() const override { return TEXT("PCGStaticMeshSpawnerCS"); }
-	void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
-	void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
-#endif
-
-	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
-	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
-
-	bool GetProduceOutputPoints() const { return bProduceOutputPoints; }
-	void SetProduceOutputPoints(bool bInProduceOutputPoints) { bProduceOutputPoints = bInProduceOutputPoints; }
-
-protected:
-#if WITH_EDITOR
-	virtual bool PerformStaticValidation() override;
-#endif
-
-	UPROPERTY()
-	bool bProduceOutputPoints = true;
-};
+namespace PCGSkinnedMeshSpawnerConstants = PCGMeshSpawnerKernelConstants;

@@ -6,18 +6,18 @@
 
 #include "PCGMeshSpawnerAnalysisDataInterface.generated.h"
 
-class FPCGSMSpawnerAnalysisDataInterfaceParameters;
+class FPCGMeshSpawnerAnalysisDataInterfaceParameters;
 struct FStreamableHandle;
 
 /** Data Interface to marshal SM Spawner Analysis kernel data to GPU. */
 UCLASS(ClassGroup = (Procedural))
-class UPCGSMSpawnerAnalysisDataInterface : public UPCGCountUniqueAttributeValuesDataInterface
+class UPCGMeshSpawnerAnalysisDataInterface : public UPCGCountUniqueAttributeValuesDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataInterface Interface
-	TCHAR const* GetClassName() const override { return TEXT("PCGSMSpawnerAnalysis"); }
+	TCHAR const* GetClassName() const override { return TEXT("PCGMeshSpawnerAnalysis"); }
 	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	void GetShaderHash(FString& InOutKey) const override;
@@ -29,23 +29,23 @@ public:
 	void SetBucketingCellExtent(int32 InGrid) { BucketingCellExtent = InGrid; }
 
 	FName GetMeshAttributeName() const { return MeshAttributeName; }
-	/** Attribute name in the primitive table that holds the static mesh path. Only set when spawning by primitive data. */
+	/** Attribute name in the primitive table that holds the mesh path. Only set when spawning by primitive data. */
 	void SetMeshAttributeName(FName InMeshAttributeName) { MeshAttributeName = InMeshAttributeName; }
 
 protected:
-	virtual const TCHAR* GetShaderFunctionPrefix() const override { return TEXT("SMSpawnerAnalysis"); }
+	virtual const TCHAR* GetShaderFunctionPrefix() const override { return TEXT("MeshSpawnerAnalysis"); }
 
 protected:
 	UPROPERTY()
 	int32 BucketingCellExtent = 0;
 
-	/** Attribute name in the primitive table that holds the static mesh path. Only set when spawning by primitive data. */
+	/** Attribute name in the primitive table that holds the mesh path. Only set when spawning by primitive data. */
 	UPROPERTY()
 	FName MeshAttributeName;
 };
 
 UCLASS()
-class UPCGSMSpawnerAnalysisDataProvider : public UPCGCountUniqueAttributeValuesDataProvider
+class UPCGMeshSpawnerAnalysisDataProvider : public UPCGCountUniqueAttributeValuesDataProvider
 {
 	GENERATED_BODY()
 
@@ -92,10 +92,10 @@ public:
 	bool bMeshBoundsLoaded = false;
 };
 
-class FPCGSMSpawnerAnalysisProviderProxy : public FComputeDataProviderRenderProxy
+class FPCGMeshSpawnerAnalysisProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	struct FSMSpawnerAnalysisData_RenderThread
+	struct FMeshSpawnerAnalysisData_RenderThread
 	{
 		FPCGAttributeAnalysisCommonDispatchData Common;
 		FVector3f BoundsMin = FVector3f::ZeroVector;
@@ -107,7 +107,7 @@ public:
 		TArray<FVector4f> MeshBoundsMax;
 	};
 
-	FPCGSMSpawnerAnalysisProviderProxy(FSMSpawnerAnalysisData_RenderThread InData)
+	FPCGMeshSpawnerAnalysisProviderProxy(FMeshSpawnerAnalysisData_RenderThread InData)
 		: Data(MoveTemp(InData))
 	{}
 
@@ -118,9 +118,9 @@ public:
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
-	using FParameters = FPCGSMSpawnerAnalysisDataInterfaceParameters;
+	using FParameters = FPCGMeshSpawnerAnalysisDataInterfaceParameters;
 
-	FSMSpawnerAnalysisData_RenderThread Data;
+	FMeshSpawnerAnalysisData_RenderThread Data;
 
 	TArray<FVector4f> MeshBoundsMin;
 	FRDGBufferSRVRef MeshBoundsMinBufferSRV = nullptr;

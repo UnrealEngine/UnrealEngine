@@ -6,8 +6,10 @@
 
 #include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 
 #include "InstanceDataSceneProxy.h"
+#include "StructUtils/InstancedStruct.h"
 
 class AActor;
 struct FPCGContext;
@@ -41,9 +43,21 @@ private:
 	FVector2f MinMaxInstanceScale = FVector2f(1.0f, 1.0f);
 };
 
-struct FPCGPrimitiveInfo
+/** Mesh settings and instance allocation for a primitive created by a GPU mesh spawner. */
+struct FPCGPrimitiveSpawnInfo
 {
-	FPCGProceduralISMComponentDescriptor Descriptor;
+	/** Mesh and component settings for this primitive. */
+	TInstancedStruct<FPCGMeshDescriptorWrapperBase> DescriptorWrapper;
+
+	/** Instances the renderer allocates for this primitive in the GPU scene. */
+	uint32 NumInstances = 0;
+
+	/** Custom data floats written per instance. */
+	uint32 NumCustomFloats = 0;
+
+	/** World-space bounds covering every instance of this primitive. */
+	FBox WorldBounds = FBox(ForceInit);
+
 	TArray<FPCGInstanceRange> InstanceRanges;
 	float CullingCellExtent = 0.0f;
 	FIntVector NumCullingCells = FIntVector::ZeroValue;
@@ -53,18 +67,42 @@ struct FPCGPrimitiveInfo
 	int32 CustomPrimitiveDataIndex = INDEX_NONE;
 };
 
+struct UE_DEPRECATED(6.0, "Use FPCGPrimitiveSpawnInfo instead.") FPCGPrimitiveInfo
+{
+	FPCGProceduralISMComponentDescriptor Descriptor;
+	TArray<FPCGInstanceRange> InstanceRanges;
+	float CullingCellExtent = 0.0f;
+	FIntVector NumCullingCells = FIntVector::ZeroValue;
+	TArray<FBox> CullingCellWorldBounds;
+	int32 CustomPrimitiveDataIndex = INDEX_NONE;
+};
+
 class IPCGPrimitiveFactoryISMBase : public IPCGRuntimePrimitiveFactory
 {
 public:
 	struct FParameters
 	{
-		TArray<FPCGPrimitiveInfo> PrimitiveInfos;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FParameters() = default;
+		~FParameters() = default;
+		FParameters(const FParameters&) = default;
+		FParameters(FParameters&&) = default;
+		FParameters& operator=(const FParameters&) = default;
+		FParameters& operator=(FParameters&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		TArray<FPCGPrimitiveSpawnInfo> PrimitiveSpawnInfos;
 
 		FPCGPackedCustomData CustomPrimitiveData;
 		
 		AActor* TargetActor = nullptr; // Optional, unless creating actor primitive components.
 
-		UE_DEPRECATED(5.8, "Use PrimitiveInfos instead")
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(6.0, "Use PrimitiveSpawnInfos instead.")
+		TArray<FPCGPrimitiveInfo> PrimitiveInfos;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		UE_DEPRECATED(5.8, "Use PrimitiveSpawnInfos instead.")
 		TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
 	};
 
@@ -74,7 +112,15 @@ public:
 
 protected:
 	/** Produces spatial hash info which is an implicit cell in space plus instance counts. Also updates primitive bounds to tightly wrap populated cells. */
-	PCG_API virtual void PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const;
+	PCG_API void PopulateHashes(const FPCGPrimitiveSpawnInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const;
+
+	/** PopulateHashes, then shrink the primitive's world bounds to the cells that actually received instances. */
+	PCG_API void PopulateHashesAndTightenBounds(FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes) const;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Use PopulateHashes with FPCGPrimitiveSpawnInfo instead.")
+	virtual void PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const {}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 namespace PCGPrimitiveFactoryHelpers

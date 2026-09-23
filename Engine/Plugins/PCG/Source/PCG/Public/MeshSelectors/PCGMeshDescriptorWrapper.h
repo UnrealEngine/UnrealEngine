@@ -12,6 +12,7 @@
 #include "PCGMeshDescriptorWrapper.generated.h"
 
 class UMaterialInterface;
+class UTransformProviderData;
 
 USTRUCT(meta = (Hidden))
 struct FPCGMeshDescriptorWrapperBase
@@ -19,6 +20,9 @@ struct FPCGMeshDescriptorWrapperBase
 	GENERATED_BODY()
 
 	virtual ~FPCGMeshDescriptorWrapperBase() = default;
+
+	/** Mesh asset referenced by this descriptor. */
+	virtual TSoftObjectPtr<UObject> GetMesh() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMesh, return {};);
 
 	virtual FSoftObjectPath GetMeshPath() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMeshPath, return FSoftObjectPath(););
 	virtual void SetMeshPath(const FSoftObjectPath& InMeshPath) PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::SetMeshPath, );
@@ -38,13 +42,20 @@ struct FPCGMeshDescriptorWrapperBase
 	/** Descriptor property the mesh attribute writes through. */
 	virtual FName GetMeshPropertyName() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMeshPropertyName, return NAME_None;);
 
-#if WITH_EDITOR
 	/** Asset class the mesh property accepts, or nullptr when it cannot be resolved. */
 	PCG_API UClass* GetMeshAssetClass() const;
-#endif // WITH_EDITOR
 
 	virtual const UScriptStruct* GetDescriptorStruct() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetDescriptorStruct, return nullptr;);
 	virtual void* GetMutableDescriptorPtr() PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMutableDescriptorPtr, return nullptr;);
+
+	/** Local bounds of the mesh asset after loading and compilation have completed. */
+	virtual FBox GetMeshBounds() const PURE_VIRTUAL(FPCGMeshDescriptorWrapperBase::GetMeshBounds, return FBox(ForceInit););
+
+	/** Every asset the descriptor resolves at spawn time. */
+	PCG_API virtual void GetAssetsToLoad(TArray<FSoftObjectPath>& OutPaths) const;
+
+	/** Transform provider referenced by this descriptor, or an empty pointer for mesh families that do not animate. */
+	virtual TSoftObjectPtr<UTransformProviderData> GetTransformProvider() const { return {}; }
 };
 
 template<>
@@ -68,6 +79,7 @@ struct FPCGStaticMeshDescriptorWrapper : public FPCGMeshDescriptorWrapperBase
 	{}
 
 	// ~Begin FPCGMeshDescriptorWrapperBase interface
+	PCG_API virtual TSoftObjectPtr<UObject> GetMesh() const override;
 	PCG_API virtual FSoftObjectPath GetMeshPath() const override;
 	PCG_API virtual void SetMeshPath(const FSoftObjectPath& InMeshPath) override;
 	PCG_API virtual const TArray<TSoftObjectPtr<UMaterialInterface>>& GetOverrideMaterials() const override;
@@ -79,6 +91,7 @@ struct FPCGStaticMeshDescriptorWrapper : public FPCGMeshDescriptorWrapperBase
 	virtual FName GetMeshPropertyName() const override { return GET_MEMBER_NAME_CHECKED(FPCGSoftISMComponentDescriptor, StaticMesh); }
 	virtual const UScriptStruct* GetDescriptorStruct() const override { return FPCGSoftISMComponentDescriptor::StaticStruct(); }
 	virtual void* GetMutableDescriptorPtr() override { return &Descriptor; }
+	PCG_API virtual FBox GetMeshBounds() const override;
 	// ~End FPCGMeshDescriptorWrapperBase interface
 
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -97,6 +110,7 @@ struct FPCGSkinnedMeshDescriptorWrapper : public FPCGMeshDescriptorWrapperBase
 	{}
 
 	// ~Begin FPCGMeshDescriptorWrapperBase interface
+	PCG_API virtual TSoftObjectPtr<UObject> GetMesh() const override;
 	PCG_API virtual FSoftObjectPath GetMeshPath() const override;
 	PCG_API virtual void SetMeshPath(const FSoftObjectPath& InMeshPath) override;
 	PCG_API virtual const TArray<TSoftObjectPtr<UMaterialInterface>>& GetOverrideMaterials() const override;
@@ -105,8 +119,12 @@ struct FPCGSkinnedMeshDescriptorWrapper : public FPCGMeshDescriptorWrapperBase
 	virtual FName GetMeshPropertyName() const override { return GET_MEMBER_NAME_CHECKED(FPCGSoftSkinnedMeshComponentDescriptor, SkinnedAsset); }
 	virtual const UScriptStruct* GetDescriptorStruct() const override { return FPCGSoftSkinnedMeshComponentDescriptor::StaticStruct(); }
 	virtual void* GetMutableDescriptorPtr() override { return &Descriptor; }
+	PCG_API virtual FBox GetMeshBounds() const override;
+	PCG_API virtual void GetAssetsToLoad(TArray<FSoftObjectPath>& OutPaths) const override;
+	PCG_API virtual TSoftObjectPtr<UTransformProviderData> GetTransformProvider() const override;
 	// ~End FPCGMeshDescriptorWrapperBase interface
 
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FPCGSoftSkinnedMeshComponentDescriptor Descriptor;
 };
+

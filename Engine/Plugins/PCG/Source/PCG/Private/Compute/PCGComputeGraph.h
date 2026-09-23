@@ -17,7 +17,7 @@ class UPCGComputeKernel;
 class UPCGDataBinding;
 class UPCGNode;
 class UPCGPin;
-class UPCGStaticMeshSpawnerKernel;
+class UPCGMeshSpawnerKernel;
 
 UCLASS()
 class UPCGComputeGraph : public UComputeGraph
@@ -96,9 +96,9 @@ public:
 	UPROPERTY()
 	TArray<TSoftObjectPtr<const UPCGNode>> KernelToNode;
 
-	/** List of settings for all nodes that spawn static meshes, so we can do required primitive & DI setup when compute graph element executes. */
+	/** List of settings for all nodes that spawn meshes, so we can do required primitive & DI setup when compute graph element executes. */
 	UPROPERTY()
-	TArray<TObjectPtr<const UPCGStaticMeshSpawnerKernel>> StaticMeshSpawners;
+	TArray<TObjectPtr<const UPCGMeshSpawnerKernel>> MeshSpawners;
 
 	UPROPERTY()
 	bool bLogDataDescriptions = false;

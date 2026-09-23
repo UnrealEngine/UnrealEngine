@@ -21,6 +21,7 @@ public:
 		SHADER_PARAMETER(uint32, InInstanceOffset)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector4>, InInstanceData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, InInstanceCustomFloatData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, InInstanceSkinningData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, InWriteCounters)
 		SHADER_PARAMETER(uint32, InPrimitiveId)
 		SHADER_PARAMETER(uint32, InCustomDataCount)

@@ -89,6 +89,11 @@ void UPCGInstanceDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefini
 		.AddParam(EShaderFundamentalType::Uint) // InInstanceIndex
 		.AddParam(EShaderFundamentalType::Uint) // InCustomFloatIndex
 		.AddParam(EShaderFundamentalType::Uint); // InValueAsUint
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("InstanceData_WriteSkinningData"))
+		.AddParam(EShaderFundamentalType::Uint) // InInstanceIndex
+		.AddParam(EShaderFundamentalType::Uint); // InValue
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGInstanceDataInterfaceParameters,)
@@ -96,10 +101,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGInstanceDataInterfaceParameters,)
 	SHADER_PARAMETER(uint32, NumInstancesAllPrimitives)
 	SHADER_PARAMETER(uint32, NumCustomFloatsPerInstance)
 	SHADER_PARAMETER(uint32, NumInstanceSlots)
+	SHADER_PARAMETER(uint32, WritesSkinningData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>, PrimitiveParameters)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUintVector4>, InstanceData)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, InstanceCustomFloatData)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, WriteCounters)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, InstanceSkinningData)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGInstanceDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -153,6 +160,8 @@ void UPCGInstanceDataProvider::Initialize(const UComputeDataInterface* InDataInt
 
 	const FIntVector NumCullingCells = CastChecked<UPCGDataBinding>(InBinding)->GetMaxNumCullingCells(InstanceDI->GetCullingCellExtent());
 	NumCullingCellsTotal = NumCullingCells.X * NumCullingCells.Y * NumCullingCells.Z;
+
+	bWritesSkinningData = InstanceDI->GetWritesSkinningData();
 }
 
 bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -238,6 +247,7 @@ FComputeDataProviderRenderProxy* UPCGInstanceDataProvider::GetRenderProxy()
 		.NumCullingCellsTotal = NumCullingCellsTotal,
 		.CellHashTableSize = CellHashTableSize,
 		.SlotInstanceParams = SlotInstanceParams,
+		.bWritesSkinningData = bWritesSkinningData,
 		.Seed = Settings ? static_cast<uint32>(Settings->GetSeed()) : 42,
 		.DataProvider = MakeWeakObjectPtr(this),
 		.ContextHandle = ContextHandle,
@@ -256,6 +266,7 @@ void UPCGInstanceDataProvider::Reset()
 	NumCullingCellsTotal = 1;
 	CellHashTableSize = 0;
 	SlotInstanceParams.Empty();
+	bWritesSkinningData = false;
 	bWroteInstances = false;
 	ContextHandle.Reset();
 }
@@ -267,6 +278,7 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(const FParams& InPa
 	, NumCullingCellsTotal(InParams.NumCullingCellsTotal)
 	, CellHashTableSize(InParams.CellHashTableSize)
 	, SlotInstanceParams(InParams.SlotInstanceParams)
+	, bWritesSkinningData(InParams.bWritesSkinningData)
 	, Seed(InParams.Seed)
 	, DataProvider(InParams.DataProvider)
 	, ContextHandle(InParams.ContextHandle)
@@ -318,6 +330,11 @@ void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder,
 	const uint32 CustomFloatsRequired = FMath::Max(1u, NumInstancesAllPrimitives * NumCustomFloatsPerInstance);
 	InstanceCustomFloatData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CustomFloatsRequired), TEXT("PCGInstanceCustomFloatDataBuffer"));
 	InstanceCustomFloatDataUAV = GraphBuilder.CreateUAV(InstanceCustomFloatData);
+
+	const uint32 SkinningElementsRequired = bWritesSkinningData ? FMath::Max(1u, NumInstancesAllPrimitives) : 1u;
+	InstanceSkinningData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), SkinningElementsRequired), TEXT("PCGInstanceSkinningDataBuffer"));
+	InstanceSkinningDataUAV = GraphBuilder.CreateUAV(InstanceSkinningData);
+	AddClearUAVPass(GraphBuilder, InstanceSkinningDataUAV, 0u);
 
 	const int32 NumPrimitives = PrimitiveFactory ? PrimitiveFactory->GetNumPrimitives() : 0;
 
@@ -378,8 +395,10 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 		Parameters.InstanceData = InstanceDataUAV;
 		Parameters.InstanceCustomFloatData = InstanceCustomFloatDataUAV;
 		Parameters.WriteCounters = WriteCountersUAV;
+		Parameters.InstanceSkinningData = InstanceSkinningDataUAV;
 		Parameters.PrimitiveParameters = PrimitiveParametersSRV;
 		Parameters.NumInstanceSlots = NumInstanceSlots;
+		Parameters.WritesSkinningData = bWritesSkinningData ? 1u : 0u;
 	}
 }
 
@@ -395,8 +414,9 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 	const TRefCountPtr<FRDGPooledBuffer> InstanceDataExported = Context.GraphBuilder.ConvertToExternalBuffer(InstanceData);
 	const TRefCountPtr<FRDGPooledBuffer> InstanceCustomFloatDataExported = Context.GraphBuilder.ConvertToExternalBuffer(InstanceCustomFloatData);
 	const TRefCountPtr<FRDGPooledBuffer> WriteCountersExported = Context.GraphBuilder.ConvertToExternalBuffer(WriteCounters);
-	
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), /*InDelay=*/0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, ContextHandle=ContextHandle, Seed=Seed, NumInstanceSlots=NumInstanceSlots](float)
+	const TRefCountPtr<FRDGPooledBuffer> InstanceSkinningDataExported = Context.GraphBuilder.ConvertToExternalBuffer(InstanceSkinningData);
+
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), /*InDelay=*/0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, InstanceSkinningDataExported, ContextHandle=ContextHandle, Seed=Seed, NumInstanceSlots=NumInstanceSlots](float)
 	{
 		UPCGInstanceDataProvider* DataProviderInner = DataProviderWeak.Get();
 		if (!DataProviderInner || DataProviderInner->GetGenerationCounter() != DataProviderGeneration)
@@ -469,7 +489,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 			FPrimitiveSceneDesc PrimitiveSceneDesc;
 			PrimitiveSceneDesc.SceneProxy = SceneProxy;
 
-			Scene->UpdatePrimitiveInstancesFromCompute(&PrimitiveSceneDesc, FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, Seed, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, NumInstanceSlots=NumInstanceSlots](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+			Scene->UpdatePrimitiveInstancesFromCompute(&PrimitiveSceneDesc, FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, Seed, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, InstanceSkinningDataExported, NumInstanceSlots=NumInstanceSlots](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 			{
 				RDG_EVENT_SCOPE(InGraphBuilder, "SceneComputeUpdateInterface->EnqueueUpdate");
 				check(Params.PersistentPrimitiveId != (uint32)INDEX_NONE);
@@ -481,6 +501,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 				FRDGBufferRef InstanceDataInner  = InGraphBuilder.RegisterExternalBuffer(InstanceDataExported);
 				FRDGBufferRef InstanceCustomFloatDataInner = InGraphBuilder.RegisterExternalBuffer(InstanceCustomFloatDataExported);
 				FRDGBufferRef WriteCountersInner = InGraphBuilder.RegisterExternalBuffer(WriteCountersExported);
+				FRDGBufferRef InstanceSkinningDataInner = InGraphBuilder.RegisterExternalBuffer(InstanceSkinningDataExported);
 
 				// Write instances
 				FPCGSceneWriterCS::FParameters* Parameters = InGraphBuilder.AllocParameters<FPCGSceneWriterCS::FParameters>();
@@ -489,6 +510,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 				Parameters->InInstanceOffset = CumulativeInstanceCount;
 				Parameters->InInstanceData = InGraphBuilder.CreateSRV(InstanceDataInner);
 				Parameters->InInstanceCustomFloatData = InGraphBuilder.CreateSRV(InstanceCustomFloatDataInner);
+				Parameters->InInstanceSkinningData = InGraphBuilder.CreateSRV(InstanceSkinningDataInner);
 				Parameters->InWriteCounters = InGraphBuilder.CreateSRV(WriteCountersInner);
 				Parameters->InPrimitiveId = Params.PersistentPrimitiveId;
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS

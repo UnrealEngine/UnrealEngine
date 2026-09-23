@@ -2,11 +2,12 @@
 
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 
+#include "Engine/SkinnedAsset.h"
+#include "Engine/StaticMesh.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshDescriptorWrapper)
 
-#if WITH_EDITOR
 UClass* FPCGMeshDescriptorWrapperBase::GetMeshAssetClass() const
 {
 	const UScriptStruct* DescriptorStruct = GetDescriptorStruct();
@@ -19,7 +20,28 @@ UClass* FPCGMeshDescriptorWrapperBase::GetMeshAssetClass() const
 
 	return nullptr;
 }
-#endif // WITH_EDITOR
+
+void FPCGMeshDescriptorWrapperBase::GetAssetsToLoad(TArray<FSoftObjectPath>& OutPaths) const
+{
+	const FSoftObjectPath MeshPath = GetMesh().ToSoftObjectPath();
+	if (!MeshPath.IsNull())
+	{
+		OutPaths.Add(MeshPath);
+	}
+
+	for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : GetOverrideMaterials())
+	{
+		if (!OverrideMaterial.IsNull())
+		{
+			OutPaths.Add(OverrideMaterial.ToSoftObjectPath());
+		}
+	}
+}
+
+TSoftObjectPtr<UObject> FPCGStaticMeshDescriptorWrapper::GetMesh() const
+{
+	return Descriptor.StaticMesh;
+}
 
 FSoftObjectPath FPCGStaticMeshDescriptorWrapper::GetMeshPath() const
 {
@@ -52,6 +74,17 @@ void FPCGStaticMeshDescriptorWrapper::SetReverseCulling(bool bInReverseCulling)
 	Descriptor.bReverseCulling = bInReverseCulling;
 }
 
+FBox FPCGStaticMeshDescriptorWrapper::GetMeshBounds() const
+{
+	const UStaticMesh* StaticMesh = Descriptor.StaticMesh.Get();
+	return StaticMesh ? StaticMesh->GetBoundingBox() : FBox(ForceInit);
+}
+
+TSoftObjectPtr<UObject> FPCGSkinnedMeshDescriptorWrapper::GetMesh() const
+{
+	return Descriptor.SkinnedAsset;
+}
+
 FSoftObjectPath FPCGSkinnedMeshDescriptorWrapper::GetMeshPath() const
 {
 	return Descriptor.SkinnedAsset.ToSoftObjectPath();
@@ -72,3 +105,25 @@ void FPCGSkinnedMeshDescriptorWrapper::SetOverrideMaterials(TConstArrayView<TSof
 	Descriptor.OverrideMaterials.Reset(InOverrideMaterials.Num());
 	Descriptor.OverrideMaterials.Append(InOverrideMaterials.GetData(), InOverrideMaterials.Num());
 }
+
+FBox FPCGSkinnedMeshDescriptorWrapper::GetMeshBounds() const
+{
+	const USkinnedAsset* SkinnedAsset = Descriptor.SkinnedAsset.Get();
+	return SkinnedAsset ? SkinnedAsset->GetBounds().GetBox() : FBox(ForceInit);
+}
+
+void FPCGSkinnedMeshDescriptorWrapper::GetAssetsToLoad(TArray<FSoftObjectPath>& OutPaths) const
+{
+	FPCGMeshDescriptorWrapperBase::GetAssetsToLoad(OutPaths);
+
+	if (!Descriptor.TransformProvider.IsNull())
+	{
+		OutPaths.Add(Descriptor.TransformProvider.ToSoftObjectPath());
+	}
+}
+
+TSoftObjectPtr<UTransformProviderData> FPCGSkinnedMeshDescriptorWrapper::GetTransformProvider() const
+{
+	return Descriptor.TransformProvider;
+}
+

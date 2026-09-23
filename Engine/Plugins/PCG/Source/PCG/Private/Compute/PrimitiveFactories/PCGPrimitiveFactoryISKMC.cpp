@@ -2,117 +2,45 @@
 
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISKMC.h"
 
-#include "PCGComponent.h"
-#include "PCGContext.h"
-#include "PCGManagedResource.h"
-#include "Components/InstancedSkinnedMeshComponent.h"
-#include "Compute/PCGComputeCommon.h"
-#include "Helpers/PCGActorHelpers.h"
+#include "Components/PCGProceduralISKMComponent.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
 
-#include "Components/PrimitiveComponent.h"
-#include "Engine/SkinnedAsset.h"
+#include "InstanceDataSceneProxy.h"
 
-FPrimitiveSceneProxy* FPCGPrimitiveFactoryISKMC::GetSceneProxy(int32 InPrimitiveIndex) const
+UPrimitiveComponent* FPCGPrimitiveFactoryISKMC::CreateComponent(UPCGComponent* InSourceComponent, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds)
 {
-	if (ensure(Components.IsValidIndex(InPrimitiveIndex)))
-	{
-		return Components[InPrimitiveIndex].IsValid() ? Components[InPrimitiveIndex]->GetSceneProxy() : nullptr;
-	}
-	else
+	const FPCGSkinnedMeshDescriptorWrapper* Wrapper = InOutPrimitiveInfo.DescriptorWrapper.GetPtr<FPCGSkinnedMeshDescriptorWrapper>();
+	if (!ensure(Wrapper))
 	{
 		return nullptr;
 	}
-}
 
-int32 FPCGPrimitiveFactoryISKMC::GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const
-{
-	return NumInstances.IsValidIndex(InPrimitiveIndex) ? NumInstances[InPrimitiveIndex] : 0;
-}
+	FPCGSoftSkinnedMeshComponentDescriptor Desc = Wrapper->Descriptor;
+	Desc.bIsInstanceDataGPUOnly = true;
+	Desc.NumInstancesGPUOnly = InOutPrimitiveInfo.NumInstances;
+	Desc.NumCustomDataFloatsGPUOnly = InOutPrimitiveInfo.NumCustomFloats;
+	Desc.PrimitiveBoundsOverride = InOutPrimitiveInfo.WorldBounds;
 
-int32 FPCGPrimitiveFactoryISKMC::GetNumInstancesTotal(int32 InPrimitiveIndex) const
-{
-	return NumInstances.IsValidIndex(InPrimitiveIndex) ? NumInstances[InPrimitiveIndex] : 0;
-}
+	// Not supported without CPU instance data.
+	Desc.bAffectDynamicIndirectLighting = false;
+	Desc.bAffectDistanceFieldLighting = false;
 
-bool FPCGPrimitiveFactoryISKMC::IsRenderStateCreated() const
-{
-	for (int32 Index = 0; Index < GetNumPrimitives(); ++Index)
+	OutMeshBounds = Wrapper->GetMeshBounds();
+
+	FPCGProceduralISKMCBuilderParameters Params =
 	{
-		if (!GetSceneProxy(Index))
-		{
-			return false;
-		}
+		.Descriptor = MoveTemp(Desc),
+		.CustomPrimitiveData = InOutPrimitiveInfo.CustomPrimitiveDataIndex >= 0 ? CustomPrimitiveData.GetViewForIndex(InOutPrimitiveInfo.CustomPrimitiveDataIndex) : TConstArrayView<float>(),
+	};
+
+	UPCGManagedProceduralISKMComponent* ManagedComponent = PCGManagedProceduralISKMComponent::GetOrCreateManagedProceduralISKMC(TargetActor, InSourceComponent, /*InSettingsUID=*/0, MoveTemp(Params));
+	if (ManagedComponent)
+	{
+		UPCGProceduralISKMComponent* ISKMC = ManagedComponent->GetComponent();
+		ISKMC->SetSpatialHashes(MoveTemp(InSpatialHashes));
+		return ISKMC;
 	}
 
-	return true;
-}
-
-bool FPCGPrimitiveFactoryISKMC::IsAnyRenderStateDirty() const
-{
-	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComp : Components)
-	{
-		const UPrimitiveComponent* Comp = WeakComp.Get();
-		if (Comp && Comp->IsRenderStateDirty())
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void FPCGPrimitiveFactoryISKMC::Initialize(FParameters&& InParameters)
-{
-	Descriptors = InParameters.Descriptors;
-	TargetActor = InParameters.TargetActor;
-}
-
-bool FPCGPrimitiveFactoryISKMC::Create(FPCGContext* InContext)
-{
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	check(SourceComponent);
-
-	FPCGSkinnedMeshComponentBuilderParams Params;
-	Params.NumCustomDataFloats = 0; // This is the num custom floats allocated in CPU memory.
-
-	// If the root actor we're binding to is movable, then the component should be movable by default
-	if (USceneComponent* SceneComponent = TargetActor->GetRootComponent())
-	{
-		Params.Descriptor.Mobility = SceneComponent->Mobility;
-	}
-
-	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
-
-	bool bAnyCreated = false;
-
-	while (NumPrimitivesProcessed < NumToCreate)
-	{
-		const FPCGSoftSkinnedMeshComponentDescriptor& Desc = Descriptors[NumPrimitivesProcessed];
-
-		Params.Descriptor = Desc;
-
-		// TODO - not sure this is a good managed resource object to use, could make procedural variant?
-		UPCGManagedISKMComponent* ManagedComponent = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, SourceComponent, Params, InContext);
-
-		if (ManagedComponent)
-		{
-			Components.Add(ManagedComponent->GetComponent());
-			NumInstances.Add(Desc.NumInstancesGPUOnly);
-			MeshBounds.Add(Desc.SkinnedAsset->GetBounds().GetBox());
-		}
-
-		++NumPrimitivesProcessed;
-
-		if (NumPrimitivesProcessed < NumToCreate && InContext->AsyncState.ShouldStop())
-		{
-			return false;
-		}
-	}
-
-	return NumPrimitivesProcessed == NumToCreate;
-}
-
-FBox FPCGPrimitiveFactoryISKMC::GetMeshBounds(int32 InPrimitiveIndex) const
-{
-	return ensure(MeshBounds.IsValidIndex(InPrimitiveIndex)) ? MeshBounds[InPrimitiveIndex] : FBox();
+	return nullptr;
 }
