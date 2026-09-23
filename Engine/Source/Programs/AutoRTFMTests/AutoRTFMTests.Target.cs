@@ -99,5 +99,7 @@ public class AutoRTFMTestsTarget : TargetRules
 
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;
+
+		bWithGCBarrier = true;
 	}
 }
