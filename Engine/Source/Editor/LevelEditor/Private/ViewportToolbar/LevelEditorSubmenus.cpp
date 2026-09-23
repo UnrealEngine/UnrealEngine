@@ -1827,10 +1827,12 @@ FToolMenuEntry CreateShowStatsSubmenu(bool bInAddToggleStatsCheckbox, TAttribute
 																	 TEXT("STATGROUP_RHI"),
 																	 TEXT("STATGROUP_SceneRendering") };
 
-							FToolMenuSection& CommonStatsSection =
-								InMenu->AddSection("CommonStats", LOCTEXT("CommonStatsLabel", "Common Stats"));
+							InMenu->AddSection("CommonStats", LOCTEXT("CommonStatsLabel", "Common Stats"));
 
 							FToolMenuSection& Section = InMenu->AddSection("Section");
+
+							// Re-resolve after the later add; AddSection can reallocate Sections and dangle the earlier ref.
+							FToolMenuSection& CommonStatsSection = InMenu->FindOrAddSection("CommonStats");
 
 							// Separate out stats into two list, those with and without submenus
 							TArray<FLevelViewportCommands::FShowMenuCommand> SingleStatCommands;
@@ -2771,10 +2773,13 @@ void CreateBookmarksMenu(UToolMenu* InMenu)
 	// Add a menu entry for each bookmark
 	const FLevelEditorViewportClient& ViewportClient = LevelViewport->GetLevelViewportClient();
 
-	FToolMenuSection& ManageBookmarksSection =
-		InMenu->FindOrAddSection("ManageBookmarks", LOCTEXT("ManageBookmarkSectionName", "Manage Bookmarks"));
+	InMenu->FindOrAddSection("ManageBookmarks", LOCTEXT("ManageBookmarkSectionName", "Manage Bookmarks"));
 
 	bool bFoundBookmarks = Private::AddJumpToBookmarkMenu(InMenu, &ViewportClient);
+
+	// Re-resolve after the helper: its FindOrAddSection("JumpToBookmark") can reallocate Sections and
+	// dangle a ref captured before the call.
+	FToolMenuSection& ManageBookmarksSection = InMenu->FindOrAddSection("ManageBookmarks");
 
 	// Manage Bookmarks Section
 	{

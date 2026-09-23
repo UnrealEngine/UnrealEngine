@@ -2260,10 +2260,6 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			}
 		}
 
-		FToolMenuSection& AdvancedSection = InMenu->AddSection("Advanced_CustomSection", LOCTEXT("AdvancedHeader", "Advanced"));
-		AdvancedSection.AddEntry(GetMeshEdgesMenuEntry(EditorViewport));
-		AdvancedSection.InsertPosition = FToolMenuInsert("ViewMode", EToolMenuInsertType::After);
-
 		// Optimization
 		{
 			struct Local
@@ -2685,6 +2681,12 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeGPUSkinCacheMode")
 			);
 		}
+
+		// Created after the ViewMode-section references above: AddSection reallocates the menu's
+		// Sections array and would dangle them. Display order is anchored by name via InsertPosition.
+		FToolMenuSection& AdvancedSection = InMenu->AddSection("Advanced_CustomSection", LOCTEXT("AdvancedHeader", "Advanced"));
+		AdvancedSection.AddEntry(GetMeshEdgesMenuEntry(EditorViewport));
+		AdvancedSection.InsertPosition = FToolMenuInsert("ViewMode", EToolMenuInsertType::After);
 	}
 	
 	// View Mode options
@@ -5186,6 +5188,10 @@ FToolMenuEntry CreateCameraSpeedMenu()
 					FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.CameraSpeed"))
 				);
 
+				// Set before any later AddEntry on InDynamicSection: AddSubMenu returned a reference into
+				// InDynamicSection.Blocks, and a subsequent add reallocates that array and dangles Entry.
+				Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;
+
 				if (UUnrealEdViewportToolbarContext* Context =
 						InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>())
 				{
@@ -5272,8 +5278,6 @@ FToolMenuEntry CreateCameraSpeedMenu()
 						InDynamicSection.AddEntry(ResetSpeedEntry);
 					}
 				}
-
-				Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;
 			}
 		)
 	);

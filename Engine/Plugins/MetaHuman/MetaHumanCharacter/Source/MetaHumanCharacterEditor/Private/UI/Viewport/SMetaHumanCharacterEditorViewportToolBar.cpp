@@ -1486,8 +1486,11 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& FaceDebugOptionsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_FaceDebug", LOCTEXT("FaceDebugSubmenuLabel", "Face"));
-	FToolMenuSection& BodyDebugOptionsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_BodyDebug", LOCTEXT("BodyDebugSubmenuLabel", "Body"));
+	InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_FaceDebug", LOCTEXT("FaceDebugSubmenuLabel", "Face"));
+	InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_BodyDebug", LOCTEXT("BodyDebugSubmenuLabel", "Body"));
+	// Re-resolve after both adds; the second FindOrAddSection can reallocate Sections and dangle the first ref.
+	FToolMenuSection& FaceDebugOptionsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_FaceDebug");
+	FToolMenuSection& BodyDebugOptionsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_BodyDebug");
 
 	FaceDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
 		NAME_None,

@@ -613,7 +613,8 @@ void FNewAssetContextMenu::CreateNewAssetMenus(UToolMenu* Menu, FName SectionNam
 
 	for (const FFactoryInfo& FactoryInfo : SubMenuData->Factories)
 	{
-		FToolMenuSection* SectionToUse = &Section;
+		// Re-resolve by name each iteration; a prior sub-section add can reallocate the menu's sections and dangle Section.
+		FToolMenuSection* SectionToUse = &Menu->FindOrAddSection(SectionName);
 
 		if (!FactoryInfo.SubSectionName.IsEmpty())
 		{

@@ -73,7 +73,7 @@ TSharedPtr<SWidget> SUVEditor3DViewport::BuildViewportToolbar()
 			FlyEntry.SetShowInToolbarTopLevel(true);
 			FlyEntry.Icon = FSlateIcon(FUVEditorStyle::Get().GetStyleSetName(), "UVEditor.FlyCamera");
 			FlyEntry.ToolBarData.LabelOverride = FText();
-			OrbitEntry.TutorialHighlightName = "FlyCamera";
+			FlyEntry.TutorialHighlightName = "FlyCamera";
 			
 			MovementSection.AddSeparator("FocusSeparator");
 			

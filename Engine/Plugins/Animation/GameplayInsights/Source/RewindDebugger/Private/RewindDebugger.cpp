@@ -1732,9 +1732,13 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 {
 	const FRewindDebugger* RewindDebugger = Instance();
 
-	FToolMenuSection& ServerWorldsSection = Menu->AddSection("Server Worlds", LOCTEXT("Server", "Server"));
-	FToolMenuSection& GameWorldsSection = Menu->AddSection("Game Worlds", LOCTEXT("Game Worlds", "Game Worlds"));
-	FToolMenuSection& OtherWorldsSection = Menu->AddSection("Other Worlds", LOCTEXT("Other Worlds", "Other Worlds"));
+	Menu->AddSection("Server Worlds", LOCTEXT("Server", "Server"));
+	Menu->AddSection("Game Worlds", LOCTEXT("Game Worlds", "Game Worlds"));
+	Menu->AddSection("Other Worlds", LOCTEXT("Other Worlds", "Other Worlds"));
+	// Re-resolve after all adds; later AddSection calls can reallocate Sections and dangle earlier refs.
+	FToolMenuSection& ServerWorldsSection = Menu->FindOrAddSection("Server Worlds");
+	FToolMenuSection& GameWorldsSection = Menu->FindOrAddSection("Game Worlds");
+	FToolMenuSection& OtherWorldsSection = Menu->FindOrAddSection("Other Worlds");
 
 	OtherWorldsSection.AddSubMenu("Other Worlds",
 		LOCTEXT("Other Worlds", "Other Worlds"),

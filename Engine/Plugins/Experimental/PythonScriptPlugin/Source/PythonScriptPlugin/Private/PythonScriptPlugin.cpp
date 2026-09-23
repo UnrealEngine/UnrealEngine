@@ -608,7 +608,8 @@ private:
 		}
 
 		FToolMenuSection& ClearSection = InMenu->AddSection("Clear");
-		Section.AddMenuEntry(
+		// Re-resolve "Files": the AddSection above can reallocate Sections and dangle the earlier ref.
+		InMenu->FindOrAddSection("Files").AddMenuEntry(
 			"ClearRecentPython",
 			LOCTEXT("ClearRecentPython", "Clear Recent Python Scripts"),
 			FText::GetEmpty(),

@@ -56,14 +56,22 @@ void MakeSpawnerToolMenuEntry(TSharedPtr<FTabManager> TabManager, FToolMenuSecti
 
 void PopulateTabSpawnerToolMenu_Helper(UToolMenu* InMenu, TSharedPtr<FTabManager> TabManager, TSharedRef<FWorkspaceItem> InMenuStructure, TSharedRef< TArray< TWeakPtr<FTabSpawnerEntry> > > AllSpawners, const int32 RecursionLevel, bool PutLabelOnSection)
 {
-	FToolMenuSection& Section = InMenu->FindOrAddSection(InMenuStructure->GetFName());
+	const FName SectionName = InMenuStructure->GetFName();
 	if (PutLabelOnSection)
 	{
-		Section.Label = InMenuStructure->GetDisplayName();
+		InMenu->FindOrAddSection(SectionName).Label = InMenuStructure->GetDisplayName();
+	}
+	else
+	{
+		InMenu->FindOrAddSection(SectionName);
 	}
 
 	for (const TSharedRef<FWorkspaceItem>& Child : InMenuStructure->GetChildItems())
 	{
+		// Re-resolve each iteration: the even-level recursion below adds a different section on the
+		// same menu, which can reallocate Sections and dangle a ref held across it.
+		FToolMenuSection& Section = InMenu->FindOrAddSection(SectionName);
+
 		// Leaf nodes have valid spawner entries.
 		const TSharedPtr<FTabSpawnerEntry> Spawner = Child->AsSpawnerEntry();
 		if (Spawner.IsValid())

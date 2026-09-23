@@ -477,23 +477,18 @@ namespace Metasound::Editor
 			const UAudioEditorSettings* EdSettings = GetDefault<UAudioEditorSettings>();
 			check(EdSettings);
 
-			auto GetSection = [&](FName SectionName) -> FToolMenuSection*
+			// Snapshot the incoming section names now: the FindOrAddSection below can reallocate the menu's
+			// Sections array and dangle the pointers held in OutSections, so gate on names, not pointers.
+			TArray<FName> IncomingSectionNames;
+			IncomingSectionNames.Reserve(OutSections.Num());
+			for (const FToolMenuSection* Section : OutSections)
 			{
-				auto MatchesName = [&SectionName](const FToolMenuSection* Section)
-				{
-					return Section->Name == SectionName;
-				};
-				if (FToolMenuSection** SectionPtr = OutSections.FindByPredicate(MatchesName))
-				{
-					check(*SectionPtr);
-					return *SectionPtr;
-				}
-
-				return nullptr;
+				IncomingSectionNames.Add(Section->Name);
+			}
+			auto HasIncomingSection = [&IncomingSectionNames](FName SectionName)
+			{
+				return IncomingSectionNames.Contains(SectionName);
 			};
-
-			FToolMenuSection* PlaybackSection = GetSection("Playback");
-			FToolMenuSection* SoundSection = GetSection("Sound");
 
 			UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(&ActionClass);
 			check(Menu);
@@ -505,6 +500,21 @@ namespace Metasound::Editor
 			const FName MetaSoundClassName = MetaSoundClass.GetFName();
 			FToolMenuSection& MetaSoundSection = Menu->FindOrAddSection(MetaSoundClassName);
 			MetaSoundSection.Label = MetaSoundClass.GetDisplayNameText();
+
+			// FindOrAddSection above may have reallocated the menu's Sections array; re-resolve the incoming
+			// pointers by name so callers iterating OutSections do not dereference a dangled one.
+			for (int32 Index = 0; Index < OutSections.Num(); ++Index)
+			{
+				if (FToolMenuSection* Resolved = Menu->FindSection(IncomingSectionNames[Index]))
+				{
+					OutSections[Index] = Resolved;
+				}
+			}
+
+			// Resolve after the add: FindOrAddSection can reallocate Sections, dangling any section
+			// pointer captured earlier (including the live pointers held in OutSections).
+			FToolMenuSection* PlaybackSection = HasIncomingSection("Playback") ? Menu->FindSection("Playback") : nullptr;
+			FToolMenuSection* SoundSection = HasIncomingSection("Sound") ? Menu->FindSection("Sound") : nullptr;
 
 			if (SoundSection)
 			{

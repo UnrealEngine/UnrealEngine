@@ -92,7 +92,7 @@ void FGeometryCollectionTreeItem::GenerateContextMenu(UToolMenu* Menu, SGeometry
 		}));
 
 	FToolMenuSection& AnchoredSection = Menu->AddSection("Anchored");
-	StateSection.AddSubMenu("FractureToolSetAnchoredMenu", NSLOCTEXT("Fracture", "FractureToolSetAnchoredMenu", "Anchored"), FText(),
+	AnchoredSection.AddSubMenu("FractureToolSetAnchoredMenu", NSLOCTEXT("Fracture", "FractureToolSetAnchoredMenu", "Anchored"), FText(),
 		FNewToolMenuDelegate::CreateLambda([&Outliner](UToolMenu* Menu)
 		{
 			FToolMenuSection& AnchoredSection = Menu->AddSection("Anchored");

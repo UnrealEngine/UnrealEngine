@@ -690,38 +690,28 @@ void FLevelEditorMenu::RegisterBuildMenu()
 				check(BuildTypeNames.Num() == BuildTypeLocalizedSubmenuNames.Num());
 
 				static FName ExternalBuildTypeSectionName("LevelEditorExternalBuildTypes");
-				FToolMenuSection* BuildTypeSection = nullptr;
-				FToolMenuSection* ExternalBuildTypeSection = nullptr;
-				
+
 				for (int32 Index = 0; Index < AllowedTypes; ++Index)
 				{
 					const FText& LocalizedSectionName = BuildTypeLocalizedSubmenuNames[Index];
-					// Create dedicated section if provided
+
+					// Resolve the target section by name immediately before use each iteration; caching a
+					// FToolMenuSection* across iterations dangles it when a later AddSection reallocates Sections.
+					FName SectionName;
+					FText SectionLabel;
 					if (!LocalizedSectionName.IsEmpty())
 					{
-						const FName SectionName(LocalizedSectionName.ToString()); 
-						BuildTypeSection = InMenu->FindSection(SectionName);
-						if (BuildTypeSection == nullptr)
-						{
-							BuildTypeSection = &InMenu->AddSection(SectionName, LocalizedSectionName);	
-						}
+						// Dedicated section, labelled with the provided submenu name
+						SectionName = FName(LocalizedSectionName.ToString());
+						SectionLabel = LocalizedSectionName;
 					}
-					// Otherwise create generic section for all external types if not already created
-					else if (ExternalBuildTypeSection == nullptr)
-					{
-						ExternalBuildTypeSection = InMenu->FindSection(ExternalBuildTypeSectionName);
-						if (ExternalBuildTypeSection == nullptr)
-						{
-							ExternalBuildTypeSection = &InMenu->AddSection(ExternalBuildTypeSectionName, LOCTEXT("ExternalBuildTypesHeading", "External Types")); 
-						}
-						BuildTypeSection = ExternalBuildTypeSection;
-					}
-					// Reused existing generic section
 					else
 					{
-						BuildTypeSection = ExternalBuildTypeSection;
+						// Generic section shared by all external types without a dedicated submenu name
+						SectionName = ExternalBuildTypeSectionName;
+						SectionLabel = LOCTEXT("ExternalBuildTypesHeading", "External Types");
 					}
-					
+
 					const TSharedPtr<FUICommandInfo>& CommandInfo = FLevelEditorCommands::Get().ExternalBuildTypeCommands[Index];
 
 					// Create tooltip from localized entry label if provided, use generic version otherwise
@@ -734,8 +724,7 @@ void FLevelEditorMenu::RegisterBuildMenu()
 						? FText::Format(LOCTEXT("ExternalBuildTypeLabel", "Build {0}"), FText::FromName(BuildTypeNames[Index]))
 						: BuildTypeLocalizedNames[Index];
 
-					check(BuildTypeSection != nullptr);
-					BuildTypeSection->AddMenuEntry(CommandInfo, Label, ToolTip).Name = BuildTypeNames[Index];
+					InMenu->FindOrAddSection(SectionName, SectionLabel).AddMenuEntry(CommandInfo, Label, ToolTip).Name = BuildTypeNames[Index];
 				}
 			}
 		}));

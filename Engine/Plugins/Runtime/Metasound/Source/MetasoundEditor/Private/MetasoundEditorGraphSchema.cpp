@@ -2148,6 +2148,8 @@ void UMetasoundEditorGraphSchema::GetContextMenuActions(class UToolMenu* Menu, c
 		Section.AddMenuEntry(FEditorCommands::Get().PromoteAllToCommonInputs);
 
 		FToolMenuSection& OrganizationSection = Menu->FindOrAddSection("MetasoundGraphNodeActionsOrganization", LOCTEXT("NodeActionsOrganizationMenuHeader", "Organization"));
+		// Re-resolve after the Organization add; FindOrAddSection can reallocate Sections and dangle the earlier ref.
+		FToolMenuSection& NodeActionsSection = Menu->FindOrAddSection("MetasoundGraphSchemaNodeActions");
 
 		// Only display update ability if node is of type external
 		// and node registry is reporting a major update is available.
@@ -2170,7 +2172,7 @@ void UMetasoundEditorGraphSchema::GetContextMenuActions(class UToolMenu* Menu, c
 			const bool bIsAssetClass = IMetaSoundAssetManager::GetChecked().IsAssetClass(Metadata);
 			if (bHasNewVersion || bIsAssetClass)
 			{
-				Section.AddMenuEntry(FEditorCommands::Get().UpdateNodeClass);
+				NodeActionsSection.AddMenuEntry(FEditorCommands::Get().UpdateNodeClass);
 			}
 
 			FMetasoundFrontendNodeStyle Style = Node ? Node->Style : FMetasoundFrontendNodeStyle();
