@@ -77,15 +77,6 @@ namespace AutomationScripts.Oplog
 				Task<byte[]> readTask = response.Content.ReadAsByteArrayAsync();
 				readTask.Wait();
 				byte[] raw = readTask.Result;
-
-				// Diagnostic (low-frequency; DownloadAttachment fires per non-package op, not per package):
-				// reports the served content type so we can tell whether this Zen instance returns the
-				// compressed-buffer form (the case the decompress handles) or already-decompressed CB.
-				bool looksCompressed = raw.Length >= sizeof(uint)
-					&& BinaryPrimitives.ReadUInt32BigEndian(raw) == CompressedBufferHeader.ExpectedMagic;
-				Log.Logger.LogWarning("DownloadAttachment: {Bytes} bytes from {Url}, compressed-buffer={Compressed}",
-					raw.Length, $"{BaseOplogURL}/{Hash.ToUtf8String()}", looksCompressed);
-
 				returnObj = DecodeAttachmentPayload(raw);
 			}
 			return returnObj;
