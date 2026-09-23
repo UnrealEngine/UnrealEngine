@@ -1,0 +1,86 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "NiagaraRibbonCommon.ush"
+
+#define FRibbonLink	float
+bool CompareRibbonLink(float Lhs, float Rhs) { return RibbonLinkOrderIsFloat != 0 ? (Lhs > Rhs) : (Lhs < Rhs); }
+
+// Visibility values are ordered, not boolean: culled particles sort after visible ones so the visible
+// set stays contiguous and reconnects across them, and RIBBON_SORT_VISIBILITY_PADDING sorts after both
+// so a sort block can be padded out to a power of two with entries that are guaranteed to land at the end.
+#define RIBBON_SORT_VISIBILITY_VISIBLE	0
+#define RIBBON_SORT_VISIBILITY_HIDDEN	1
+#define RIBBON_SORT_VISIBILITY_PADDING	2
+
+struct FRibbonSortKey
+{
+	int			Visibility;
+	FRibbonLink	LinkOrder;
+#if HAS_RIBBON_ID
+	FRibbonID	RibbonID;
+#endif
+};
+
+FRibbonSortKey GetRibbonSortKey(uint ParticleID)
+{
+	FRibbonSortKey Key;
+	Key.Visibility = IsRibbonParticleVisible(ParticleID) ? RIBBON_SORT_VISIBILITY_VISIBLE : RIBBON_SORT_VISIBILITY_HIDDEN;
+	Key.LinkOrder = GetRibbonLinkID(ParticleID);
+#if HAS_RIBBON_ID
+	Key.RibbonID = GetRibbonID(ParticleID);
+#endif
+	return Key;
+}
+
+FRibbonSortKey GetRibbonPaddingSortKey()
+{
+	FRibbonSortKey Key;
+	Key.Visibility = RIBBON_SORT_VISIBILITY_PADDING;
+	Key.LinkOrder = 0;
+#if HAS_RIBBON_ID
+	Key.RibbonID = InvalidRibbonID;
+#endif
+	return Key;
+}
+
+// Returns 1 when Lhs orders after Rhs, -1 when before, 0 when the two are indistinguishable.
+int CompareRibbonSortKeys(FRibbonSortKey Lhs, FRibbonSortKey Rhs)
+{
+	if (Lhs.Visibility != Rhs.Visibility)
+	{
+		return Lhs.Visibility > Rhs.Visibility ? 1 : -1;
+	}
+
+#if HAS_RIBBON_ID
+	const int RibbonIDComparisonResult = CompareRibbonIDs(Lhs.RibbonID, Rhs.RibbonID);
+	if (RibbonIDComparisonResult != 0)
+	{
+		return RibbonIDComparisonResult;
+	}
+#endif
+
+	if (CompareRibbonLink(Lhs.LinkOrder, Rhs.LinkOrder))
+	{
+		return 1;
+	}
+
+	return Lhs.LinkOrder == Rhs.LinkOrder ? 0 : -1;
+}
+
+// Ties break on raw particle order. The multi pass sort gets stability from its merge; the fused kernel's
+// bitonic network is unstable and needs this to land on the same ordering.
+int CompareRibbonSortKeysStable(FRibbonSortKey Lhs, uint LhsParticleID, FRibbonSortKey Rhs, uint RhsParticleID)
+{
+	const int Result = CompareRibbonSortKeys(Lhs, Rhs);
+	if (Result != 0)
+	{
+		return Result;
+	}
+	if (LhsParticleID == RhsParticleID)
+	{
+		return 0;
+	}
+	return LhsParticleID > RhsParticleID ? 1 : -1;
+}

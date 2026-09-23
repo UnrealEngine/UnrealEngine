@@ -2,6 +2,7 @@
 
 #include "/Engine/Private/Common.ush"
 #include "NiagaraRibbonCommon.ush"
+#include "NiagaraRibbonVertexGenCommon.ush"
 
 
 Buffer<uint> SortedIndices;
@@ -38,155 +39,39 @@ void VertexGenInitialize(uint3 DispatchThreadId : SV_DispatchThreadID)
 		OutputAccumulationBuffer[RawParticleID] = (FRibbonAccumulationValues)0;
 
 		const int ParticleID = SortedIndices[RawParticleID];
-		const bool bThisParticleVisible = IsRibbonParticleVisible(ParticleID);
-#if HAS_RIBBON_ID
-		const FRibbonID RibbonID = GetRibbonID(ParticleID);
-#endif
+		const int PrevParticleID = RawParticleID > 0 ? int(SortedIndices[RawParticleID - 1]) : INDEX_NONE;
+		const int NextParticleID = (RawParticleID + 1) < TotalNumParticles ? int(SortedIndices[RawParticleID + 1]) : INDEX_NONE;
 
-		// A culled particle produces no segments, so a segment only exists when both endpoints are visible.
-		// Combined with sorting hidden particles to the end this lets visible neighbours reconnect across culled ones.
-		bool bHasPrevParticle = bThisParticleVisible && RawParticleID > 0;
-		bool bHasNextParticle = bThisParticleVisible && (RawParticleID + 1) < TotalNumParticles;
-
-		int PrevParticleID = INDEX_NONE;
-		int NextParticleID = INDEX_NONE;
-
-		if (bHasPrevParticle)
-		{
-			PrevParticleID = SortedIndices[RawParticleID - 1];
-			bHasPrevParticle = IsRibbonParticleVisible(PrevParticleID);
-#if HAS_RIBBON_ID
-			FRibbonID PrevRibbonID = GetRibbonID(PrevParticleID);
-			bHasPrevParticle = bHasPrevParticle && AreRibbonIDsEqual(RibbonID, PrevRibbonID);
-#endif
-		}
-
-		if (bHasNextParticle)
-		{
-			NextParticleID = SortedIndices[RawParticleID + 1];
-			bHasNextParticle = IsRibbonParticleVisible(NextParticleID);
-#if HAS_RIBBON_ID
-			FRibbonID NextRibbonID = GetRibbonID(NextParticleID);
-			bHasNextParticle = bHasNextParticle && AreRibbonIDsEqual(RibbonID, NextRibbonID);
-#endif
-		}
-		
+		const FRibbonVertexGenInit Init = ComputeRibbonVertexGenInit(ParticleID, PrevParticleID, NextParticleID, CurveTension);
 
 #if HAS_RIBBON_ID
 		// We start a new ribbon index each time it breaks from the previous
-		const uint MultiRibbonCountIncr = bHasPrevParticle ? 0 : 1;
-		OutputMultiRibbonIndices[RawParticleID] = MultiRibbonCountIncr;
-		OutputAccumulationBuffer[RawParticleID].MultiRibbonCount =  MultiRibbonCountIncr;
+		OutputMultiRibbonIndices[RawParticleID] = Init.MultiRibbonCount;
+		OutputAccumulationBuffer[RawParticleID].MultiRibbonCount = Init.MultiRibbonCount;
 #endif
 
 		// Track the segment offset
-		OutputSegments[RawParticleID] = bHasNextParticle ? 1 : INDEX_NONE;
-		OutputAccumulationBuffer[RawParticleID].SegmentCount = bHasNextParticle ? 1 : 0;
+		OutputSegments[RawParticleID] = Init.bHasNextParticle ? 1 : INDEX_NONE;
+		OutputAccumulationBuffer[RawParticleID].SegmentCount = Init.SegmentCount;
 
-		float4 TangentAndDistance = float4(0,0,0,0);
-
-		BRANCH
-		if (bHasNextParticle && bHasPrevParticle)
+		if (RibbonWantsAutomaticTessellation())
 		{
-			const float3 ThisPosition = GetVec3(PositionDataOffset, ParticleID);
-			const float3 PreviousPosition = GetVec3(PositionDataOffset, PrevParticleID);
-			const float3 NextPosition = GetVec3(PositionDataOffset, NextParticleID);
-
-			float3 CurrToNextVec = NextPosition - ThisPosition;
-			float3 LastToCurrVec = ThisPosition - PreviousPosition;
-
-			const float CurrToNextSize = length(CurrToNextVec);
-			const float LastToCurrSize = length(LastToCurrVec);
-
-			if (CurrToNextSize > 0)
+			OutputAccumulationBuffer[RawParticleID].TessTotalLength = Init.TessTotalLength;
+			OutputAccumulationBuffer[RawParticleID].TessAvgSegmentLength = Init.TessAvgSegmentLength;
+			OutputAccumulationBuffer[RawParticleID].TessAvgSegmentAngle = Init.TessAvgSegmentAngle;
+			if (RibbonHasTwist())
 			{
-				CurrToNextVec *= 1.f / CurrToNextSize;
-			}
-			
-			if (LastToCurrSize > 0)
-			{
-				LastToCurrVec *= 1.f / LastToCurrSize;				
-			}
-
-			const float3 AverageNormal = normalize(LastToCurrVec + CurrToNextVec);
-			const float3 Tangent = (1.0f - CurveTension) * AverageNormal;
-
-			
-			if (CurrToNextSize + LastToCurrSize > 0)
-			{
-				TangentAndDistance = float4(Tangent, LastToCurrSize);
-			}
-			else
-			{
-				TangentAndDistance = float4(0,0,0,0);
-			}
-
-			if (RibbonWantsAutomaticTessellation())
-			{
-				// TotalLength
-				OutputAccumulationBuffer[RawParticleID].TessTotalLength = CurrToNextSize;
-				// AverageSegmentLength
-				OutputAccumulationBuffer[RawParticleID].TessAvgSegmentLength = CurrToNextSize * CurrToNextSize;
-				// AverageSegmentAngle
-				OutputAccumulationBuffer[RawParticleID].TessAvgSegmentAngle = CurrToNextSize * AcosFast(dot(LastToCurrVec, CurrToNextVec));
-
-				if (RibbonHasTwist())
-				{
-					const float LastTwist = SafeGetFloat(TwistDataOffset, PrevParticleID, 0);
-					const float ThisTwist = SafeGetFloat(TwistDataOffset, ParticleID, 0);
-
-					//const float LastWidth = SafeGetFloat(WidthDataOffset, PrevParticleID, 1);
-					const float ThisWidth = SafeGetFloat(WidthDataOffset, ParticleID, 1);
-					// AverageTwistAngle
-					OutputAccumulationBuffer[RawParticleID].TessTwistAvgAngle = CurrToNextSize * abs(ThisTwist - LastTwist);
-					// AverageWidth
-					OutputAccumulationBuffer[RawParticleID].TessTwistAvgWidth = CurrToNextSize * ThisWidth;
-				}
+				OutputAccumulationBuffer[RawParticleID].TessTwistAvgAngle = Init.TessTwistAvgAngle;
+				OutputAccumulationBuffer[RawParticleID].TessTwistAvgWidth = Init.TessTwistAvgWidth;
 			}
 		}
-		else if (bHasNextParticle)
-		{
-			// Special case to find the first particle of ribbon and set it up correctly
 
-			const float3 ThisPosition = GetVec3(PositionDataOffset, ParticleID);
-			const float3 NextPosition = GetVec3(PositionDataOffset, NextParticleID);
+		OutputTangentsAndDistances[RawParticleID * 4 + 0] = Init.TangentAndDistance.x;
+		OutputTangentsAndDistances[RawParticleID * 4 + 1] = Init.TangentAndDistance.y;
+		OutputTangentsAndDistances[RawParticleID * 4 + 2] = Init.TangentAndDistance.z;
 
-			float3 CurrToNextVec = NextPosition - ThisPosition;
-			const float CurrToNextSize = length(CurrToNextVec);
-
-			if (CurrToNextSize > 0)
-			{
-				CurrToNextVec *= 1.f / CurrToNextSize;
-			}
-			
-			TangentAndDistance = float4(CurrToNextVec, 0);
-		}
-		else if (bHasPrevParticle)
-		{
-			// Special case to find the first particle of ribbon and set it up correctly
-
-			const float3 ThisPosition = GetVec3(PositionDataOffset, ParticleID);
-			const float3 PreviousPosition = GetVec3(PositionDataOffset, PrevParticleID);
-
-			float3 LastToCurrVec = ThisPosition - PreviousPosition;
-
-			const float LastToCurrSize = length(LastToCurrVec);
-
-			if (LastToCurrSize > 0)
-			{
-				LastToCurrVec *= 1.f / LastToCurrSize;				
-			}
-			
-			TangentAndDistance = float4(LastToCurrVec, LastToCurrSize);			
-		}
-
-		
-		OutputTangentsAndDistances[RawParticleID * 4 + 0] = TangentAndDistance.x;
-		OutputTangentsAndDistances[RawParticleID * 4 + 1] = TangentAndDistance.y;
-		OutputTangentsAndDistances[RawParticleID * 4 + 2] = TangentAndDistance.z;
-			
 		// This is the distance up to this point, we'll prefix sum this in the next stage
-		OutputAccumulationBuffer[RawParticleID].RibbonDistance = TangentAndDistance.w;
+		OutputAccumulationBuffer[RawParticleID].RibbonDistance = Init.TangentAndDistance.w;
 	}
 }
 

@@ -170,6 +170,22 @@ static FAutoConsoleVariableRef CVarNiagaraRibbonShareGeneratedData(
 	ECVF_Default
 );
 
+static int32 GNiagaraRibbonGpuInitFusedMaxParticles = FNiagaraRibbonComputeCommon::VertexGenFusedMaxParticles;
+static FAutoConsoleVariableRef CVarNiagaraRibbonGpuInitFusedMaxParticles(
+	TEXT("Niagara.Ribbon.GpuInitFusedMaxParticles"),
+	GNiagaraRibbonGpuInitFusedMaxParticles,
+	TEXT("Particle count up to which GPU vertex gen runs as a single fused dispatch instead of the multi pass chain. 0 always uses the multi pass path."),
+	ECVF_Default
+);
+
+static int32 GNiagaraRibbonGpuInitFusedMaxScratchBytes = 64 * 1024;
+static FAutoConsoleVariableRef CVarNiagaraRibbonGpuInitFusedMaxScratchBytes(
+	TEXT("Niagara.Ribbon.GpuInitFusedMaxScratchBytes"),
+	GNiagaraRibbonGpuInitFusedMaxScratchBytes,
+	TEXT("Ceiling on the sort scratch allocated for fused GPU vertex gen. Renderers beyond the budget are split into further fused batches rather than dropped to the multi pass path, so this trades dispatch overlap for memory. At 0 only renderers small enough to need no scratch stay fused; use Niagara.Ribbon.GpuInitFusedMaxParticles 0 to disable the path outright."),
+	ECVF_Default
+);
+
 static TAutoConsoleVariable<int32> CVarRayTracingNiagaraRibbons(
 	TEXT("r.RayTracing.Geometry.NiagaraRibbons"),
 	1,
@@ -419,6 +435,10 @@ struct FNiagaraRibbonGPUInitParameters
 	const uint32					NumInstances = 0;
 	const uint32					GPUInstanceCountBufferOffset = 0;
 	TWeakPtr<FNiagaraRibbonRenderingFrameResources> RenderingResources;
+
+	bool							bUseFusedVertexGen = false;
+	int32							FusedBatchIndex = 0;
+	int32							FusedScratchOffset = 0;
 };
 
 class FNiagaraRibbonMeshCollectorResources : public FOneFrameResource
@@ -534,8 +554,17 @@ struct FNiagaraRibbonGPUInitComputeBuffers
 	FRWBuffer SortBuffer;
 	FRWBuffer TransientTessellationStats;
 	FRWBufferStructured TransientAccumulation[2];
-	
+	FRWBuffer FusedScratchSortBuffer;
+
 	FNiagaraRibbonGPUInitComputeBuffers() { }
+
+	void InitOrUpdateFusedScratchBuffer(FRHICommandListBase& RHICmdList, int32 NeededSize)
+	{
+		if (FusedScratchSortBuffer.NumBytes < NeededSize * sizeof(uint32))
+		{
+			FusedScratchSortBuffer.Initialize(RHICmdList, TEXT("NiagaraGPUInit-FusedSortScratch"), sizeof(uint32), NeededSize, EPixelFormat::PF_R32_UINT, ERHIAccess::UAVCompute);
+		}
+	}
 
 	void InitOrUpdateBuffers(FRHICommandListBase& RHICmdList, int32 NeededSize, bool bWantsMultiRibbon, bool bWantsTessellation, bool bWantsTessellationTwist)
 	{
@@ -2667,9 +2696,89 @@ FRibbonComputeUniformParameters FNiagaraRendererRibbons::SetupComputeVertexGenPa
 	return CommonParams;
 }
 
+static void SetupRibbonUVChannelParams(const FNiagaraRibbonUVSettings& Input, FNiagaraRibbonUVSettingsParams& Output)
+{
+	Output.Offset = FVector2f(Input.Offset);
+	Output.Scale = FVector2f(Input.Scale);
+	Output.TilingLength = Input.TilingLength;
+	Output.DistributionMode = static_cast<int32>(Input.DistributionMode);
+	Output.LeadingEdgeMode = static_cast<int32>(Input.LeadingEdgeMode);
+	Output.TrailingEdgeMode = static_cast<int32>(Input.TrailingEdgeMode);
+	Output.bEnablePerParticleUOverride = Input.bEnablePerParticleUOverride ? 1 : 0;
+	Output.bEnablePerParticleVRangeOverride = Input.bEnablePerParticleVRangeOverride ? 1 : 0;
+}
+
+bool FNiagaraRendererRibbons::CanUseFusedVertexGen(const FNiagaraRibbonGPUInitParameters& GpuInitParameters) const
+{
+	if (VertexBuffers.bJustCreatedCommandBuffer)
+	{
+		return false;
+	}
+
+	const uint32 ParticleLimit = FMath::Clamp<int32>(GNiagaraRibbonGpuInitFusedMaxParticles, 0, FNiagaraRibbonComputeCommon::VertexGenFusedMaxParticles);
+	return GpuInitParameters.NumInstances >= 2 && GpuInitParameters.NumInstances <= ParticleLimit;
+}
+
+void FNiagaraRendererRibbons::GatherFusedVertexGenTransitions(TArray<FRHITransitionInfo>& OutTransitions) const
+{
+	OutTransitions.Emplace(VertexBuffers.SortedIndicesBuffer.Buffer, ERHIAccess::SRVMask | ERHIAccess::VertexOrIndexBuffer, ERHIAccess::UAVCompute);
+	OutTransitions.Emplace(VertexBuffers.TangentsAndDistancesBuffer.Buffer, ERHIAccess::SRVMask, ERHIAccess::UAVCompute);
+	OutTransitions.Emplace(VertexBuffers.SegmentsBuffer.Buffer, ERHIAccess::SRVMask, ERHIAccess::UAVCompute);
+	OutTransitions.Emplace(VertexBuffers.RibbonLookupTableBuffer.Buffer, ERHIAccess::SRVMask, ERHIAccess::UAVCompute);
+	OutTransitions.Emplace(VertexBuffers.GPUComputeCommandBuffer.Buffer, ERHIAccess::SRVMask | ERHIAccess::IndirectArgs, ERHIAccess::UAVCompute);
+
+	if (VertexBuffers.MultiRibbonIndicesBuffer.UAV.IsValid())
+	{
+		OutTransitions.Emplace(VertexBuffers.MultiRibbonIndicesBuffer.Buffer, ERHIAccess::SRVMask, ERHIAccess::UAVCompute);
+	}
+}
+
+void FNiagaraRendererRibbons::InitializeVertexBuffersGPUFused(FRHICommandListImmediate& RHICmdList, FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, const FNiagaraRibbonGPUInitParameters& GpuInitParameters,
+	FNiagaraRibbonGPUInitComputeBuffers& TempBuffers, const TSharedPtr<FNiagaraRibbonRenderingFrameResources>& RenderingResources) const
+{
+	SCOPE_CYCLE_COUNTER(STAT_NiagaraRenderRibbonsGenVerticesGPU);
+
+	FNiagaraEmptyUAVPoolScopedAccess UAVPoolAccessScope(ComputeDispatchInterface->GetEmptyUAVPool());
+
+	const uint32 MaxNumRibbons = GenerationConfig.HasRibbonIDs() ? (GenerationConfig.GetMaxNumRibbons() > 0 ? GenerationConfig.GetMaxNumRibbons() : GpuInitParameters.NumInstances) : 1;
+
+	FNiagaraRibbonVertexGenFusedParameters Params;
+	FMemory::Memzero(Params);
+	Params.Common = SetupComputeVertexGenParams(ComputeDispatchInterface, RenderingResources, GpuInitParameters);
+	SetupRibbonUVChannelParams(UV0Settings, Params.UV0Settings);
+	SetupRibbonUVChannelParams(UV1Settings, Params.UV1Settings);
+	Params.SortedIndices = VertexBuffers.SortedIndicesBuffer.UAV;
+	Params.ScratchSortedIndices = TempBuffers.FusedScratchSortBuffer.UAV;
+	if (!Params.ScratchSortedIndices)
+	{
+		Params.ScratchSortedIndices = ComputeDispatchInterface->GetEmptyUAVFromPool(RHICmdList, EPixelFormat::PF_R32_UINT, ENiagaraEmptyUAVType::Buffer);
+	}
+	Params.ScratchSortedIndicesOffset = GpuInitParameters.FusedScratchOffset;
+	Params.TangentsAndDistances = VertexBuffers.TangentsAndDistancesBuffer.UAV;
+	Params.MultiRibbonIndices = VertexBuffers.MultiRibbonIndicesBuffer.UAV;
+	if (!Params.MultiRibbonIndices)
+	{
+		Params.MultiRibbonIndices = ComputeDispatchInterface->GetEmptyUAVFromPool(RHICmdList, VertexBuffers.MultiRibbonIndicesBuffer.PixelFormat, ENiagaraEmptyUAVType::Buffer);
+	}
+	Params.Segments = VertexBuffers.SegmentsBuffer.UAV;
+	Params.PackedPerRibbonData = VertexBuffers.RibbonLookupTableBuffer.UAV;
+	Params.OutputCommandBuffer = VertexBuffers.GPUComputeCommandBuffer.UAV;
+	Params.OutputCommandBufferIndex = 0;
+	Params.FinalizationThreadBlockSize = FNiagaraRibbonComputeCommon::VertexGenFinalizationThreadSize;
+	Params.MaxAllocatedRibbons = FMath::Clamp<uint32>(GpuInitParameters.NumInstances, 1, MaxNumRibbons);
+	Params.CurveTension = GenerationConfig.GetCurveTension();
+
+	FNiagaraRibbonVertexGenFusedCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FRibbonHasFullRibbonID>(GenerationConfig.HasFullRibbonIDs());
+	PermutationVector.Set<FRibbonHasRibbonID>(GenerationConfig.HasSimpleRibbonIDs());
+
+	TShaderMapRef<FNiagaraRibbonVertexGenFusedCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
+	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Params, FIntVector(1, 1, 1));
+}
+
 void FNiagaraRendererRibbons::InitializeVertexBuffersGPU(FRHICommandListImmediate& RHICmdList, FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, const FNiagaraRibbonGPUInitParameters& GpuInitParameters,
 	FNiagaraRibbonGPUInitComputeBuffers& TempBuffers, const TSharedPtr<FNiagaraRibbonRenderingFrameResources>& RenderingResources) const
-{	
+{
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraRenderRibbonsGenVerticesGPU);
 
 	FRibbonComputeUniformParameters CommonParams = SetupComputeVertexGenParams(ComputeDispatchInterface, RenderingResources, GpuInitParameters);
@@ -2962,21 +3071,9 @@ void FNiagaraRendererRibbons::InitializeVertexBuffersGPU(FRHICommandListImmediat
 			FinalizeParams.CommandBuffer = VertexBuffers.GPUComputeCommandBuffer.SRV;
 			FinalizeParams.CommandBufferOffset = CommandBufferOffset;
 		
-			constexpr auto AddUVChannelParams = [](const FNiagaraRibbonUVSettings& Input, FNiagaraRibbonUVSettingsParams& Output)
-			{
-				Output.Offset = FVector2f(Input.Offset);
-				Output.Scale = FVector2f(Input.Scale);
-				Output.TilingLength = Input.TilingLength;
-				Output.DistributionMode = static_cast<int32>(Input.DistributionMode);
-				Output.LeadingEdgeMode = static_cast<int32>(Input.LeadingEdgeMode);
-				Output.TrailingEdgeMode = static_cast<int32>(Input.TrailingEdgeMode);
-				Output.bEnablePerParticleUOverride = Input.bEnablePerParticleUOverride ? 1 : 0;
-				Output.bEnablePerParticleVRangeOverride = Input.bEnablePerParticleVRangeOverride ? 1 : 0;			
-			};
-	
-			AddUVChannelParams(UV0Settings, FinalizeParams.UV0Settings);
-			AddUVChannelParams(UV1Settings, FinalizeParams.UV1Settings);
-	
+			SetupRibbonUVChannelParams(UV0Settings, FinalizeParams.UV0Settings);
+			SetupRibbonUVChannelParams(UV1Settings, FinalizeParams.UV1Settings);
+
 			{
 				SCOPE_CYCLE_COUNTER(STAT_NiagaraRenderRibbonsGenVerticesMultiRibbonInitComputeGPU);
 			
@@ -3012,11 +3109,97 @@ void FNiagaraGpuRibbonsDataManager::GenerateAllGPUData(FRHICommandListImmediate&
 
 	FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = GetOwnerInterface();
 
+	// Slices must be disjoint for dispatches to overlap, so memory is bounded by batching, not by falling back.
+	const int32 MaxScratchElements = FMath::Max(GNiagaraRibbonGpuInitFusedMaxScratchBytes, 0) / int32(sizeof(uint32));
+	int32 CurrentBatchIndex = 0;
+	int32 BatchScratchElements = 0;
+	int32 ScratchHighWaterElements = 0;
+	bool bAnyFused = false;
+	for (FNiagaraRibbonGPUInitParameters& RendererToGen : RenderersToGenerate)
+	{
+		if (!RendererToGen.RenderingResources.IsValid() || !RendererToGen.Renderer->CanUseFusedVertexGen(RendererToGen))
+		{
+			continue;
+		}
+
+		const int32 ScratchElements = RendererToGen.NumInstances > FNiagaraRibbonComputeCommon::VertexGenFusedThreadSize
+			? int32(Align(RendererToGen.NumInstances, FNiagaraRibbonComputeCommon::VertexGenFusedThreadSize))
+			: 0;
+		if (ScratchElements > MaxScratchElements)
+		{
+			continue;
+		}
+
+		if (ScratchElements > 0 && BatchScratchElements + ScratchElements > MaxScratchElements)
+		{
+			++CurrentBatchIndex;
+			BatchScratchElements = 0;
+		}
+
+		RendererToGen.bUseFusedVertexGen = true;
+		RendererToGen.FusedBatchIndex = ScratchElements > 0 ? CurrentBatchIndex : 0;
+		RendererToGen.FusedScratchOffset = BatchScratchElements;
+		BatchScratchElements += ScratchElements;
+		ScratchHighWaterElements = FMath::Max(ScratchHighWaterElements, BatchScratchElements);
+		bAnyFused = true;
+	}
+
+	if (bAnyFused)
+	{
+		SCOPED_DRAW_EVENT(RHICmdList, NiagaraRenderRibbonsGenVerticesFusedGPU);
+
+		if (ScratchHighWaterElements > 0)
+		{
+			ComputeBuffers.InitOrUpdateFusedScratchBuffer(RHICmdList, ScratchHighWaterElements);
+		}
+
+		for (int32 BatchIndex = 0; BatchIndex <= CurrentBatchIndex; ++BatchIndex)
+		{
+			TArray<FRHITransitionInfo> Transitions;
+			for (const FNiagaraRibbonGPUInitParameters& RendererToGen : RenderersToGenerate)
+			{
+				if (RendererToGen.bUseFusedVertexGen && RendererToGen.FusedBatchIndex == BatchIndex)
+				{
+					RendererToGen.Renderer->GatherFusedVertexGenTransitions(Transitions);
+				}
+			}
+			if (Transitions.Num() == 0)
+			{
+				continue;
+			}
+
+			if (BatchIndex > 0)
+			{
+				Transitions.Emplace(ComputeBuffers.FusedScratchSortBuffer.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute);
+			}
+			RHICmdList.Transition(Transitions);
+
+			for (const FNiagaraRibbonGPUInitParameters& RendererToGen : RenderersToGenerate)
+			{
+				const TSharedPtr<FNiagaraRibbonRenderingFrameResources> RenderingResources = RendererToGen.RenderingResources.Pin();
+				if (RendererToGen.bUseFusedVertexGen && RendererToGen.FusedBatchIndex == BatchIndex && RenderingResources.IsValid())
+				{
+					RendererToGen.Renderer->InitializeVertexBuffersGPUFused(RHICmdList, ComputeDispatchInterface, RendererToGen, ComputeBuffers, RenderingResources);
+				}
+			}
+
+			if (BatchIndex > 0)
+			{
+				Transitions.Pop();
+			}
+			for (FRHITransitionInfo& Transition : Transitions)
+			{
+				Swap(Transition.AccessBefore, Transition.AccessAfter);
+			}
+			RHICmdList.Transition(Transitions);
+		}
+	}
+
 	// Handle all vertex gens first
 	for (const FNiagaraRibbonGPUInitParameters& RendererToGen : RenderersToGenerate)
 	{
 		const TSharedPtr<FNiagaraRibbonRenderingFrameResources> RenderingResources = RendererToGen.RenderingResources.Pin();
-		if (RenderingResources.IsValid())
+		if (RenderingResources.IsValid() && !RendererToGen.bUseFusedVertexGen)
 		{
 			ComputeBuffers.InitOrUpdateBuffers(
 				RHICmdList,

@@ -1,0 +1,149 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "NiagaraRibbonCommon.ush"
+
+struct FRibbonVertexGenInit
+{
+	// xyz tangent, w distance from the previous particle. The distance is a prefix sum seed.
+	float4	TangentAndDistance;
+	bool	bHasPrevParticle;
+	bool	bHasNextParticle;
+	// Prefix sum seeds. SegmentCount is 1 when this particle opens a segment, MultiRibbonCount is 1
+	// when it opens a ribbon.
+	uint	SegmentCount;
+	uint	MultiRibbonCount;
+	float	TessTotalLength;
+	float	TessAvgSegmentLength;
+	float	TessAvgSegmentAngle;
+	float	TessTwistAvgAngle;
+	float	TessTwistAvgWidth;
+};
+
+// A culled particle produces no segments, so a segment only exists when both endpoints are visible.
+// Combined with sorting hidden particles to the end this lets visible neighbours reconnect across culled ones.
+bool IsRibbonNeighbourConnected(int ParticleID, int NeighbourParticleID)
+{
+	if (NeighbourParticleID == INDEX_NONE || !IsRibbonParticleVisible(NeighbourParticleID))
+	{
+		return false;
+	}
+#if HAS_RIBBON_ID
+	return AreRibbonIDsEqual(GetRibbonID(ParticleID), GetRibbonID(NeighbourParticleID));
+#else
+	return true;
+#endif
+}
+
+// Head flag for the ribbon distance prefix sum. Unlike MultiRibbonCount this ignores visibility, matching
+// NiagaraRibbonAggregationStep.usf, which restarts the distance purely on a ribbon ID change.
+bool IsRibbonDistanceSegmentStart(int ParticleID, int PrevParticleID)
+{
+	if (PrevParticleID == INDEX_NONE)
+	{
+		return true;
+	}
+#if HAS_RIBBON_ID
+	return !AreRibbonIDsEqual(GetRibbonID(ParticleID), GetRibbonID(PrevParticleID));
+#else
+	return false;
+#endif
+}
+
+// PrevParticleID / NextParticleID are the sorted neighbours, or INDEX_NONE where there is none.
+FRibbonVertexGenInit ComputeRibbonVertexGenInit(int ParticleID, int PrevParticleID, int NextParticleID, float CurveTension)
+{
+	FRibbonVertexGenInit Result = (FRibbonVertexGenInit)0;
+
+	const bool bThisParticleVisible = IsRibbonParticleVisible(ParticleID);
+	const bool bHasPrevParticle = bThisParticleVisible && IsRibbonNeighbourConnected(ParticleID, PrevParticleID);
+	const bool bHasNextParticle = bThisParticleVisible && IsRibbonNeighbourConnected(ParticleID, NextParticleID);
+
+	Result.bHasPrevParticle = bHasPrevParticle;
+	Result.bHasNextParticle = bHasNextParticle;
+	Result.SegmentCount = bHasNextParticle ? 1 : 0;
+	Result.MultiRibbonCount = bHasPrevParticle ? 0 : 1;
+
+	BRANCH
+	if (bHasNextParticle && bHasPrevParticle)
+	{
+		const float3 ThisPosition = GetVec3(PositionDataOffset, ParticleID);
+		const float3 PreviousPosition = GetVec3(PositionDataOffset, PrevParticleID);
+		const float3 NextPosition = GetVec3(PositionDataOffset, NextParticleID);
+
+		float3 CurrToNextVec = NextPosition - ThisPosition;
+		float3 LastToCurrVec = ThisPosition - PreviousPosition;
+
+		const float CurrToNextSize = length(CurrToNextVec);
+		const float LastToCurrSize = length(LastToCurrVec);
+
+		if (CurrToNextSize > 0)
+		{
+			CurrToNextVec *= 1.f / CurrToNextSize;
+		}
+
+		if (LastToCurrSize > 0)
+		{
+			LastToCurrVec *= 1.f / LastToCurrSize;
+		}
+
+		const float3 AverageNormal = normalize(LastToCurrVec + CurrToNextVec);
+		const float3 Tangent = (1.0f - CurveTension) * AverageNormal;
+
+		if (CurrToNextSize + LastToCurrSize > 0)
+		{
+			Result.TangentAndDistance = float4(Tangent, LastToCurrSize);
+		}
+
+		if (RibbonWantsAutomaticTessellation())
+		{
+			Result.TessTotalLength = CurrToNextSize;
+			Result.TessAvgSegmentLength = CurrToNextSize * CurrToNextSize;
+			Result.TessAvgSegmentAngle = CurrToNextSize * AcosFast(dot(LastToCurrVec, CurrToNextVec));
+
+			if (RibbonHasTwist())
+			{
+				const float LastTwist = SafeGetFloat(TwistDataOffset, PrevParticleID, 0);
+				const float ThisTwist = SafeGetFloat(TwistDataOffset, ParticleID, 0);
+				const float ThisWidth = SafeGetFloat(WidthDataOffset, ParticleID, 1);
+
+				Result.TessTwistAvgAngle = CurrToNextSize * abs(ThisTwist - LastTwist);
+				Result.TessTwistAvgWidth = CurrToNextSize * ThisWidth;
+			}
+		}
+	}
+	else if (bHasNextParticle)
+	{
+		const float3 ThisPosition = GetVec3(PositionDataOffset, ParticleID);
+		const float3 NextPosition = GetVec3(PositionDataOffset, NextParticleID);
+
+		float3 CurrToNextVec = NextPosition - ThisPosition;
+		const float CurrToNextSize = length(CurrToNextVec);
+
+		if (CurrToNextSize > 0)
+		{
+			CurrToNextVec *= 1.f / CurrToNextSize;
+		}
+
+		Result.TangentAndDistance = float4(CurrToNextVec, 0);
+	}
+	else if (bHasPrevParticle)
+	{
+		const float3 ThisPosition = GetVec3(PositionDataOffset, ParticleID);
+		const float3 PreviousPosition = GetVec3(PositionDataOffset, PrevParticleID);
+
+		float3 LastToCurrVec = ThisPosition - PreviousPosition;
+		const float LastToCurrSize = length(LastToCurrVec);
+
+		if (LastToCurrSize > 0)
+		{
+			LastToCurrVec *= 1.f / LastToCurrSize;
+		}
+
+		Result.TangentAndDistance = float4(LastToCurrVec, LastToCurrSize);
+	}
+
+	return Result;
+}
+

@@ -1,0 +1,509 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "NiagaraRibbonCommon.ush"
+#include "NiagaraRibbonSortCommon.ush"
+#include "NiagaraRibbonVertexGenCommon.ush"
+
+#define RIBBON_FUSED_MAX_PARTICLES (THREADGROUP_SIZE * RIBBON_FUSED_ELEMENTS_PER_THREAD)
+
+// Anything read back after being written must be coherent: a group barrier orders the accesses but does not
+// stop a plain UAV read hitting a stale per SIMD cache line, and a group this wide spans more than one.
+RWCoherentBuffer(uint) SortedIndices;
+
+// Merge ping pong scratch, sub allocated per renderer so that renderers do not alias and can overlap.
+RWCoherentBuffer(uint) ScratchSortedIndices;
+uint ScratchSortedIndicesOffset;
+
+RWCoherentBuffer(float) TangentsAndDistances;
+#if HAS_RIBBON_ID
+RWCoherentBuffer(uint) MultiRibbonIndices;
+#endif
+RWBuffer<uint> Segments;
+RWCoherentBuffer(uint) PackedPerRibbonData;
+RWBuffer<uint> OutputCommandBuffer;
+
+int OutputCommandBufferIndex;
+int FinalizationThreadBlockSize;
+uint MaxAllocatedRibbons;
+float CurveTension;
+
+// Settings for UV Channel 0
+float2 UV0Settings_Offset;
+float2 UV0Settings_Scale;
+float UV0Settings_TilingLength;
+int UV0Settings_DistributionMode;
+int UV0Settings_LeadingEdgeMode;
+int UV0Settings_TrailingEdgeMode;
+int UV0Settings_bEnablePerParticleUOverride;
+int UV0Settings_bEnablePerParticleVRangeOverride;
+
+// Settings for UV Channel 1
+float2 UV1Settings_Offset;
+float2 UV1Settings_Scale;
+float UV1Settings_TilingLength;
+int UV1Settings_DistributionMode;
+int UV1Settings_LeadingEdgeMode;
+int UV1Settings_TrailingEdgeMode;
+int UV1Settings_bEnablePerParticleUOverride;
+int UV1Settings_bEnablePerParticleVRangeOverride;
+
+// Included after the buffers and settings above, which they read and write through.
+#include "NiagaraRibbonVertexGenOutput.ush"
+#include "NiagaraRibbonUVParams.ush"
+
+// Sized to the threadgroup rather than to the particle cap: the sort works a block at a time and the
+// scans only ever hold one partial sum per thread, so raising the cap costs no extra groupshared.
+groupshared uint			GSortParticleIDs[THREADGROUP_SIZE];
+groupshared FRibbonSortKey	GSortKeys[THREADGROUP_SIZE];
+groupshared float			GScanFloats[THREADGROUP_SIZE];
+groupshared uint			GScanUints[THREADGROUP_SIZE];
+groupshared uint			GScanFlags[THREADGROUP_SIZE];
+groupshared uint			GTotalNumSegments;
+groupshared uint			GTotalNumRibbons;
+
+uint LoadSortedIndex(uint bUseScratch, uint Index)
+{
+	return bUseScratch != 0 ? ScratchSortedIndices[ScratchSortedIndicesOffset + Index] : SortedIndices[Index];
+}
+
+void StoreSortedIndex(uint bUseScratch, uint Index, uint ParticleID)
+{
+	if (bUseScratch != 0)
+	{
+		ScratchSortedIndices[ScratchSortedIndicesOffset + Index] = ParticleID;
+	}
+	else
+	{
+		SortedIndices[Index] = ParticleID;
+	}
+}
+
+void BitonicSortBlock(uint GroupIndex)
+{
+	for (uint K = 2; K <= THREADGROUP_SIZE; K <<= 1)
+	{
+		for (uint J = K >> 1; J > 0; J >>= 1)
+		{
+			const uint PartnerIndex = GroupIndex ^ J;
+
+			bool bShouldSwap = false;
+			uint PartnerParticleID = 0;
+			FRibbonSortKey PartnerKey = (FRibbonSortKey)0;
+
+			if (PartnerIndex > GroupIndex)
+			{
+				const bool bAscending = (GroupIndex & K) == 0;
+				const int Comparison = CompareRibbonSortKeysStable(GSortKeys[GroupIndex], GSortParticleIDs[GroupIndex], GSortKeys[PartnerIndex], GSortParticleIDs[PartnerIndex]);
+				bShouldSwap = bAscending ? (Comparison > 0) : (Comparison < 0);
+
+				if (bShouldSwap)
+				{
+					PartnerParticleID = GSortParticleIDs[PartnerIndex];
+					PartnerKey = GSortKeys[PartnerIndex];
+				}
+			}
+
+			GroupMemoryBarrierWithGroupSync();
+
+			if (bShouldSwap)
+			{
+				GSortParticleIDs[PartnerIndex] = GSortParticleIDs[GroupIndex];
+				GSortKeys[PartnerIndex] = GSortKeys[GroupIndex];
+				GSortParticleIDs[GroupIndex] = PartnerParticleID;
+				GSortKeys[GroupIndex] = PartnerKey;
+			}
+
+			GroupMemoryBarrierWithGroupSync();
+		}
+	}
+}
+
+void MergeSortedBlocks(uint GroupIndex, uint TotalNumParticles, uint SourceBlockSize, uint bSourceIsScratch)
+{
+	const uint DestinationBlockSize = SourceBlockSize * 2;
+
+	for (uint Index = GroupIndex; Index < TotalNumParticles; Index += THREADGROUP_SIZE)
+	{
+		const uint DestinationBlockStart = (Index / DestinationBlockSize) * DestinationBlockSize;
+		const uint SourceBlockStart = (Index / SourceBlockSize) * SourceBlockSize;
+		const bool bIsInPrimaryBlock = Index < (DestinationBlockStart + SourceBlockSize);
+		const uint OtherSourceBlockStart = DestinationBlockStart + (bIsInPrimaryBlock ? SourceBlockSize : 0);
+		const uint IndexWithinSourceBlock = Index - SourceBlockStart;
+
+		const uint ParticleID = LoadSortedIndex(bSourceIsScratch, Index);
+		const FRibbonSortKey Key = GetRibbonSortKey(ParticleID);
+
+		// Find the number of entries in the partner block that precede this one, which added to our own
+		// offset gives the destination slot.
+		int SearchStart = 0;
+		int SearchStop = min(int(SourceBlockSize), max(int(TotalNumParticles) - int(OtherSourceBlockStart), 0));
+
+		while (SearchStart != SearchStop)
+		{
+			const int Mid = (SearchStart + SearchStop) / 2;
+			const uint OtherParticleID = LoadSortedIndex(bSourceIsScratch, OtherSourceBlockStart + Mid);
+			const int Comparison = CompareRibbonSortKeysStable(Key, ParticleID, GetRibbonSortKey(OtherParticleID), OtherParticleID);
+
+			if (Comparison > 0 || (!bIsInPrimaryBlock && Comparison == 0))
+			{
+				SearchStart = min(Mid + 1, SearchStop);
+			}
+			else
+			{
+				SearchStop = max(Mid, SearchStart);
+			}
+		}
+
+		StoreSortedIndex(bSourceIsScratch ^ 1, DestinationBlockStart + IndexWithinSourceBlock + uint(SearchStop), ParticleID);
+	}
+}
+
+uint ScanThreadTotalsUint(uint GroupIndex, uint ThreadTotal)
+{
+	GScanUints[GroupIndex] = ThreadTotal;
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint Stride = 1; Stride < THREADGROUP_SIZE; Stride <<= 1)
+	{
+		uint Addend = 0;
+		if (GroupIndex >= Stride)
+		{
+			Addend = GScanUints[GroupIndex - Stride];
+		}
+		GroupMemoryBarrierWithGroupSync();
+		if (GroupIndex >= Stride)
+		{
+			GScanUints[GroupIndex] += Addend;
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	// The trailing barrier is what makes back to back scans safe, otherwise the next one can overwrite a
+	// neighbour's slot while it is still being read here.
+	const uint Prefix = GroupIndex > 0 ? GScanUints[GroupIndex - 1] : 0;
+	GroupMemoryBarrierWithGroupSync();
+	return Prefix;
+}
+
+float ScanThreadTotalsSegmentedFloat(uint GroupIndex, float ThreadTotal, uint bThreadHasSegmentStart)
+{
+	GScanFloats[GroupIndex] = ThreadTotal;
+	GScanFlags[GroupIndex] = bThreadHasSegmentStart;
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint Stride = 1; Stride < THREADGROUP_SIZE; Stride <<= 1)
+	{
+		float Addend = 0.0f;
+		uint AddendFlag = 0;
+		if (GroupIndex >= Stride)
+		{
+			Addend = GScanFloats[GroupIndex - Stride];
+			AddendFlag = GScanFlags[GroupIndex - Stride];
+		}
+		GroupMemoryBarrierWithGroupSync();
+		if (GroupIndex >= Stride)
+		{
+			if (GScanFlags[GroupIndex] == 0)
+			{
+				GScanFloats[GroupIndex] += Addend;
+			}
+			GScanFlags[GroupIndex] |= AddendFlag;
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	const float Prefix = GroupIndex > 0 ? GScanFloats[GroupIndex - 1] : 0.0f;
+	GroupMemoryBarrierWithGroupSync();
+	return Prefix;
+}
+
+float SumAcrossGroup(uint GroupIndex, float Value)
+{
+	GScanFloats[GroupIndex] = Value;
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint Stride = THREADGROUP_SIZE / 2; Stride > 0; Stride >>= 1)
+	{
+		if (GroupIndex < Stride)
+		{
+			GScanFloats[GroupIndex] += GScanFloats[GroupIndex + Stride];
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	const float Total = GScanFloats[0];
+	GroupMemoryBarrierWithGroupSync();
+	return Total;
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void FusedRibbonVertexGen(uint InGroupIndex : SV_GroupIndex)
+{
+	const uint OutputCommandBufferOffset = uint(OutputCommandBufferIndex) * GetVertexGenOutputDataStride();
+
+	const uint TotalNumParticles = min(uint(GetTotalNumParticles()), uint(RIBBON_FUSED_MAX_PARTICLES));
+
+	if (TotalNumParticles < 2)
+	{
+		if (InGroupIndex == 0)
+		{
+			ClearRibbonVertexGenOutput(OutputCommandBufferOffset);
+		}
+		return;
+	}
+
+	const uint LastParticleIndex = TotalNumParticles - 1;
+
+	// Sort
+	{
+		const uint NumBlocks = (TotalNumParticles + uint(THREADGROUP_SIZE) - 1u) / uint(THREADGROUP_SIZE);
+		const uint NumMergePasses = CeilLog2(NumBlocks);
+
+		uint bDataInScratch = NumMergePasses & 1;
+
+		for (uint BlockStart = 0; BlockStart < TotalNumParticles; BlockStart += THREADGROUP_SIZE)
+		{
+			const uint Index = BlockStart + InGroupIndex;
+			const bool bIsValidEntry = Index < TotalNumParticles;
+
+			GSortParticleIDs[InGroupIndex] = bIsValidEntry ? Index : 0;
+			if (bIsValidEntry)
+			{
+				GSortKeys[InGroupIndex] = GetRibbonSortKey(Index);
+			}
+			else
+			{
+				GSortKeys[InGroupIndex] = GetRibbonPaddingSortKey();
+			}
+			GroupMemoryBarrierWithGroupSync();
+
+			BitonicSortBlock(InGroupIndex);
+
+			if (bIsValidEntry)
+			{
+				StoreSortedIndex(bDataInScratch, Index, GSortParticleIDs[InGroupIndex]);
+			}
+			GroupMemoryBarrierWithGroupSync();
+		}
+
+		for (uint Pass = 0; Pass < NumMergePasses; ++Pass)
+		{
+			DeviceMemoryBarrierWithGroupSync();
+			MergeSortedBlocks(InGroupIndex, TotalNumParticles, uint(THREADGROUP_SIZE) << Pass, bDataInScratch);
+			bDataInScratch ^= 1;
+		}
+	}
+
+	DeviceMemoryBarrierWithGroupSync();
+
+	// Per particle setup
+	const uint ElementsPerThread = DivideAndRoundUp(TotalNumParticles, uint(THREADGROUP_SIZE));
+	const uint ThreadFirstIndex = InGroupIndex * ElementsPerThread;
+
+	float RibbonDistances[RIBBON_FUSED_ELEMENTS_PER_THREAD];
+	uint SegmentCounts[RIBBON_FUSED_ELEMENTS_PER_THREAD];
+	uint MultiRibbonCounts[RIBBON_FUSED_ELEMENTS_PER_THREAD];
+	uint SegmentValidMask = 0;
+	uint DistanceSegmentStartMask = 0;
+
+	float TessTotalLength = 0.0f;
+	float TessAvgSegmentLength = 0.0f;
+	float TessAvgSegmentAngle = 0.0f;
+	float TessTwistAvgAngle = 0.0f;
+	float TessTwistAvgWidth = 0.0f;
+
+	UNROLL
+	for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+	{
+		RibbonDistances[ElementIndex] = 0.0f;
+		SegmentCounts[ElementIndex] = 0;
+		MultiRibbonCounts[ElementIndex] = 0;
+
+		const uint RawParticleID = ThreadFirstIndex + ElementIndex;
+		if (ElementIndex >= ElementsPerThread || RawParticleID >= TotalNumParticles)
+		{
+			continue;
+		}
+
+		const int ParticleID = int(SortedIndices[RawParticleID]);
+		const int PrevParticleID = RawParticleID > 0 ? int(SortedIndices[RawParticleID - 1]) : INDEX_NONE;
+		const int NextParticleID = RawParticleID < LastParticleIndex ? int(SortedIndices[RawParticleID + 1]) : INDEX_NONE;
+
+		const FRibbonVertexGenInit Init = ComputeRibbonVertexGenInit(ParticleID, PrevParticleID, NextParticleID, CurveTension);
+
+		TangentsAndDistances[RawParticleID * 4 + 0] = Init.TangentAndDistance.x;
+		TangentsAndDistances[RawParticleID * 4 + 1] = Init.TangentAndDistance.y;
+		TangentsAndDistances[RawParticleID * 4 + 2] = Init.TangentAndDistance.z;
+
+		RibbonDistances[ElementIndex] = Init.TangentAndDistance.w;
+		SegmentCounts[ElementIndex] = Init.SegmentCount;
+		MultiRibbonCounts[ElementIndex] = Init.MultiRibbonCount;
+		SegmentValidMask |= Init.bHasNextParticle ? (1u << ElementIndex) : 0u;
+		DistanceSegmentStartMask |= IsRibbonDistanceSegmentStart(ParticleID, PrevParticleID) ? (1u << ElementIndex) : 0u;
+
+		TessTotalLength += Init.TessTotalLength;
+		TessAvgSegmentLength += Init.TessAvgSegmentLength;
+		TessAvgSegmentAngle += Init.TessAvgSegmentAngle;
+		TessTwistAvgAngle += Init.TessTwistAvgAngle;
+		TessTwistAvgWidth += Init.TessTwistAvgWidth;
+	}
+
+	// Prefix scans
+	{
+		float RunningDistance = 0.0f;
+		UNROLL
+		for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+		{
+			if ((DistanceSegmentStartMask & (1u << ElementIndex)) != 0)
+			{
+				RunningDistance = 0.0f;
+			}
+			RunningDistance += RibbonDistances[ElementIndex];
+			RibbonDistances[ElementIndex] = RunningDistance;
+		}
+
+		const float ThreadPrefix = ScanThreadTotalsSegmentedFloat(InGroupIndex, RunningDistance, DistanceSegmentStartMask != 0 ? 1 : 0);
+
+		UNROLL
+		for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+		{
+			if ((DistanceSegmentStartMask & (1u << ElementIndex)) != 0)
+			{
+				break;
+			}
+			RibbonDistances[ElementIndex] += ThreadPrefix;
+		}
+	}
+
+	{
+		uint RunningSegments = 0;
+		UNROLL
+		for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+		{
+			RunningSegments += SegmentCounts[ElementIndex];
+			SegmentCounts[ElementIndex] = RunningSegments;
+		}
+
+		const uint ThreadPrefix = ScanThreadTotalsUint(InGroupIndex, RunningSegments);
+
+		UNROLL
+		for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+		{
+			SegmentCounts[ElementIndex] += ThreadPrefix;
+		}
+	}
+
+	{
+		uint RunningRibbons = 0;
+		UNROLL
+		for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+		{
+			RunningRibbons += MultiRibbonCounts[ElementIndex];
+			MultiRibbonCounts[ElementIndex] = RunningRibbons;
+		}
+
+		const uint ThreadPrefix = ScanThreadTotalsUint(InGroupIndex, RunningRibbons);
+
+		UNROLL
+		for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+		{
+			MultiRibbonCounts[ElementIndex] += ThreadPrefix;
+		}
+	}
+
+	// Tessellation stats are a whole emitter reduction, not a scan: only the final total is ever read.
+	FRibbonTessellationTotals TessellationTotals = (FRibbonTessellationTotals)0;
+	if (RibbonWantsAutomaticTessellation())
+	{
+		TessellationTotals.TotalSegmentLength = SumAcrossGroup(InGroupIndex, TessTotalLength);
+		TessellationTotals.AverageSegmentLength = SumAcrossGroup(InGroupIndex, TessAvgSegmentLength);
+		TessellationTotals.AverageSegmentAngle = SumAcrossGroup(InGroupIndex, TessAvgSegmentAngle);
+		if (RibbonHasTwist())
+		{
+			TessellationTotals.AverageTwistAngle = SumAcrossGroup(InGroupIndex, TessTwistAvgAngle);
+			TessellationTotals.AverageWidth = SumAcrossGroup(InGroupIndex, TessTwistAvgWidth);
+		}
+	}
+
+	// Apply
+	UNROLL
+	for (uint ElementIndex = 0; ElementIndex < RIBBON_FUSED_ELEMENTS_PER_THREAD; ++ElementIndex)
+	{
+		const uint RawParticleID = ThreadFirstIndex + ElementIndex;
+		if (ElementIndex >= ElementsPerThread || RawParticleID >= TotalNumParticles)
+		{
+			continue;
+		}
+
+		TangentsAndDistances[RawParticleID * 4 + 3] = RibbonDistances[ElementIndex];
+		Segments[RawParticleID] = (SegmentValidMask & (1u << ElementIndex)) != 0 ? SegmentCounts[ElementIndex] - 1 : uint(INDEX_NONE);
+#if HAS_RIBBON_ID
+		MultiRibbonIndices[RawParticleID] = MultiRibbonCounts[ElementIndex] - 1;
+#endif
+
+		if (RawParticleID == LastParticleIndex)
+		{
+			GTotalNumSegments = SegmentCounts[ElementIndex];
+			GTotalNumRibbons = MultiRibbonCounts[ElementIndex];
+		}
+	}
+
+	// Covers both the apply writes and the groupshared totals written above.
+	AllMemoryBarrierWithGroupSync();
+
+	// Per ribbon bounds
+#if HAS_RIBBON_ID
+	const uint TotalNumRibbons = min(GTotalNumRibbons, MaxAllocatedRibbons);
+
+	for (uint RawParticleID = InGroupIndex; RawParticleID < TotalNumParticles; RawParticleID += THREADGROUP_SIZE)
+	{
+		const uint CurrRibbonIndex = MultiRibbonIndices[RawParticleID];
+		if (CurrRibbonIndex >= TotalNumRibbons)
+		{
+			continue;
+		}
+
+		const uint PrevRibbonIndex = RawParticleID > 0 ? MultiRibbonIndices[RawParticleID - 1] : uint(INDEX_NONE);
+		const uint NextRibbonIndex = RawParticleID < LastParticleIndex ? MultiRibbonIndices[RawParticleID + 1] : uint(INDEX_NONE);
+
+		BRANCH
+		if (CurrRibbonIndex != PrevRibbonIndex)
+		{
+			PackedPerRibbonData[CurrRibbonIndex * PACKED_PER_RIBBON_DATA_STRIDE + PACKED_PER_RIBBON_STARTPARTICLEOFFSET] = RawParticleID;
+		}
+
+		BRANCH
+		if (CurrRibbonIndex != NextRibbonIndex)
+		{
+			PackedPerRibbonData[CurrRibbonIndex * PACKED_PER_RIBBON_DATA_STRIDE + PACKED_PER_RIBBON_ENDPARTICLEOFFSET] = RawParticleID;
+		}
+	}
+#else
+	const uint TotalNumRibbons = 1;
+
+	if (InGroupIndex == 0)
+	{
+		PackedPerRibbonData[PACKED_PER_RIBBON_STARTPARTICLEOFFSET] = 0;
+		PackedPerRibbonData[PACKED_PER_RIBBON_ENDPARTICLEOFFSET] = LastParticleIndex;
+	}
+#endif
+
+	if (InGroupIndex == 0)
+	{
+		const uint FinalizationIndirectThreadGroups = DivideAndRoundUp(TotalNumRibbons, uint(FinalizationThreadBlockSize));
+		WriteRibbonVertexGenOutput(OutputCommandBufferOffset, FinalizationIndirectThreadGroups, GTotalNumSegments, TotalNumRibbons, TessellationTotals);
+	}
+
+	DeviceMemoryBarrierWithGroupSync();
+
+	// UV params
+	for (uint RibbonIndex = InGroupIndex; RibbonIndex < TotalNumRibbons; RibbonIndex += THREADGROUP_SIZE)
+	{
+		const int PackedPerRibbonDataOffset = int(RibbonIndex) * PACKED_PER_RIBBON_DATA_STRIDE;
+		const int FirstParticleID = int(PackedPerRibbonData[PackedPerRibbonDataOffset + PACKED_PER_RIBBON_STARTPARTICLEOFFSET]);
+		const int LastParticleID = int(PackedPerRibbonData[PackedPerRibbonDataOffset + PACKED_PER_RIBBON_ENDPARTICLEOFFSET]);
+
+		WriteRibbonUVParams(PackedPerRibbonDataOffset, FirstParticleID, LastParticleID);
+	}
+}

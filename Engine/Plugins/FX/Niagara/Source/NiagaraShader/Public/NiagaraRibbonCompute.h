@@ -67,17 +67,28 @@ class FRibbonHasFullRibbonID : SHADER_PERMUTATION_BOOL("RIBBONID_IS_NIAGARAID");
 class FRibbonHasRibbonID : SHADER_PERMUTATION_BOOL("RIBBONID_IS_INT");
 
 struct FNiagaraRibbonComputeCommon
-{	
+{
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment, int32 ThreadGroupSize);
-	
+
+	template<typename TPermutationDomain>
+	static bool ShouldCompileRibbonIDPermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const TPermutationDomain PermutationVector(Parameters.PermutationId);
+		return !PermutationVector.template Get<FRibbonHasFullRibbonID>() || !PermutationVector.template Get<FRibbonHasRibbonID>();
+	}
+
 	static constexpr uint32 VertexGenReductionInitializationThreadSize = 64;
 	static constexpr uint32 VertexGenReductionPropagationThreadSize = 64;
 	static constexpr uint32 VertexGenReductionFinalizationThreadSize = 64;
 	static constexpr uint32 VertexGenFinalizationThreadSize = 64;
-	
+
 	static constexpr uint32 IndexGenThreadSize = 64;
 
 	static constexpr uint32 IndexGenOptimalLoopVertexLimit = 32;
+
+	static constexpr uint32 VertexGenFusedThreadSize = 512;
+	static constexpr uint32 VertexGenFusedElementsPerThread = 4;
+	static constexpr uint32 VertexGenFusedMaxParticles = VertexGenFusedThreadSize * VertexGenFusedElementsPerThread;
 };
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRibbonOrderSortParameters, NIAGARASHADER_API)
@@ -101,6 +112,11 @@ class FNiagaraRibbonSortPhase1CS : public FGlobalShader
 	using FParameters = FRibbonOrderSortParameters;
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
@@ -116,6 +132,11 @@ class FNiagaraRibbonSortPhase2CS : public FGlobalShader
 
 	using FParameters = FRibbonOrderSortParameters;
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
@@ -142,6 +163,11 @@ class FNiagaraRibbonVertexReductionInitializationCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonVertexReductionInitializationCS, FGlobalShader);
 	
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
 	using FParameters = FNiagaraRibbonVertexReductionParameters;
 	
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
@@ -167,6 +193,11 @@ class FNiagaraRibbonVertexReductionFinalizeCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonVertexReductionFinalizeCS, FGlobalShader);
 	
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
 	using FParameters = FNiagaraRibbonVertexReductionFinalizationParameters;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
@@ -201,6 +232,11 @@ class FNiagaraRibbonUVParamCalculationCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonUVParamCalculationCS, FGlobalShader);
 	
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
 	using FParameters = FNiagaraRibbonVertexFinalizationParameters;
 	
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
@@ -280,6 +316,11 @@ class FNiagaraRibbonCreateIndexBufferCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonCreateIndexBufferCS, FGlobalShader);
 	
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
 	using FParameters = FNiagaraRibbonGenerateIndices;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
@@ -299,6 +340,11 @@ class FNiagaraRibbonAggregationStepCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonAggregationStepCS, FGlobalShader);
 
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
 	using FParameters = FNiagaraRibbonAggregationStepParameters;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
@@ -320,7 +366,48 @@ class FNiagaraRibbonAggregationApplyCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonAggregationApplyCS, FGlobalShader);
 
 	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
+
 	using FParameters = FNiagaraRibbonAggregationApplyParameters;
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraRibbonVertexGenFusedParameters, NIAGARASHADER_API)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FRibbonComputeUniformParameters, Common)
+	SHADER_PARAMETER_STRUCT(FNiagaraRibbonUVSettingsParams, UV0Settings)
+	SHADER_PARAMETER_STRUCT(FNiagaraRibbonUVSettingsParams, UV1Settings)
+	SHADER_PARAMETER_UAV(RWBuffer<uint32>, SortedIndices)
+	SHADER_PARAMETER_UAV(RWBuffer<uint32>, ScratchSortedIndices)
+	SHADER_PARAMETER(uint32, ScratchSortedIndicesOffset)
+	SHADER_PARAMETER_UAV(RWBuffer<float>, TangentsAndDistances)
+	SHADER_PARAMETER_UAV(RWBuffer<uint32>, MultiRibbonIndices)
+	SHADER_PARAMETER_UAV(RWBuffer<uint32>, Segments)
+	SHADER_PARAMETER_UAV(RWBuffer<uint32>, PackedPerRibbonData)
+	SHADER_PARAMETER_UAV(RWBuffer<uint32>, OutputCommandBuffer)
+	SHADER_PARAMETER(int32, OutputCommandBufferIndex)
+	SHADER_PARAMETER(int32, FinalizationThreadBlockSize)
+	SHADER_PARAMETER(uint32, MaxAllocatedRibbons)
+	SHADER_PARAMETER(float, CurveTension)
+END_SHADER_PARAMETER_STRUCT()
+
+class FNiagaraRibbonVertexGenFusedCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FNiagaraRibbonVertexGenFusedCS, NIAGARASHADER_API);
+	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonVertexGenFusedCS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FNiagaraRibbonComputeCommon::ShouldCompileRibbonIDPermutation<FPermutationDomain>(Parameters);
+	}
+
+	using FParameters = FNiagaraRibbonVertexGenFusedParameters;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
