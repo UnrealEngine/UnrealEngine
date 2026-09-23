@@ -63,8 +63,8 @@ public:
 
 #if WITH_EDITOR
 protected:
-	UE_API virtual void OnPreEditChange() override;
-	UE_API virtual void OnPostEditChange() override;
+	UE_API virtual void OnPreEditChange(const FChangeInfo& Info = FChangeInfo()) override;
+	UE_API virtual void OnPostEditChange(const FChangeInfo& Info = FChangeInfo()) override;
 #endif // WITH_EDITOR
 
 public:

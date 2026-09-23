@@ -34,6 +34,7 @@
 #endif
 
 #if WITH_EDITOR
+#include "EditChangeInfoUtil.h"
 #include "EntityTedsRowDestroyStrategy.h"
 #include "VerseFieldAccessAnnotation.h"
 #include "VerseFields/VerseFieldsAPI.h"
@@ -1039,7 +1040,13 @@ void component::PreEditChange(FEditPropertyChain& PropertyChainAboutToChange)
 	{
 		if (entity* OwnerOuter = Cast<verse::entity>(GetOuter()))
 		{
-			OwnerOuter->OnPreEditChange();
+			entity::FChangeInfo Info;
+			EPropertyChangeType::Type ChangeType;
+			if (UE::Editor::EditChangeInfoUtil::GetChangeType(this, ChangeType))
+			{
+				Info.ChangeType = ChangeType;
+			}
+			OwnerOuter->OnPreEditChange(Info);
 		}
 	}
 }
@@ -1063,7 +1070,9 @@ void component::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	{
 		if (entity* OwnerOuter = Cast<verse::entity>(GetOuter()))
 		{
-			OwnerOuter->OnPostEditChange();
+			entity::FChangeInfo Info;
+			Info.ChangeType = PropertyChangedEvent.ChangeType;
+			OwnerOuter->OnPostEditChange(Info);
 		}
 	}
 }
