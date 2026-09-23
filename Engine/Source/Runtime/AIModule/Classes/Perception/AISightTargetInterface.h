@@ -9,7 +9,6 @@
 #include "AISightTargetInterface.generated.h"
 
 class AActor;
-class IAIPerceptionObserverInterface;
 
 UINTERFACE(MinimalAPI)
 class UAISightTargetInterface : public UInterface
@@ -23,12 +22,8 @@ struct FCanBeSeenFromContext
 	FAISightQueryID SightQueryID;
 	/** The location of the observer */
 	FVector ObserverLocation;
-	/** The actor to ignore when doing test. Null when the observer has no actor, use Observer instead. */
+	/** The actor to ignore when doing test */
 	const AActor* IgnoreActor = nullptr;
-	/** 
-	 * The observer the query runs for.
-	 */
-	const IAIPerceptionObserverInterface* Observer = nullptr;
 	/** If available, it is the previous visibility state */
 	const bool* bWasVisible = nullptr;
 };

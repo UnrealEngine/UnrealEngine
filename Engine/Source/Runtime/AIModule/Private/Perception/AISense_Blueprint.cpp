@@ -35,7 +35,7 @@ UAISense_Blueprint::UAISense_Blueprint(const FObjectInitializer& ObjectInitializ
 
 void UAISense_Blueprint::OnNewListenerImpl(const FPerceptionListener& NewListener)
 {
-	UAIPerceptionComponent* PercComp = Cast<UAIPerceptionComponent>(NewListener.Listener.GetObject());
+	UAIPerceptionComponent* PercComp = NewListener.Listener.Get();
 	if (PercComp)
 	{
 		ListenerContainer.AddUnique(PercComp);
@@ -47,7 +47,7 @@ void UAISense_Blueprint::OnNewListenerImpl(const FPerceptionListener& NewListene
 
 void UAISense_Blueprint::OnListenerUpdateImpl(const FPerceptionListener& UpdatedListener)
 {
-	UAIPerceptionComponent* PercComp = Cast<UAIPerceptionComponent>(UpdatedListener.Listener.GetObject());
+	UAIPerceptionComponent* PercComp = UpdatedListener.Listener.Get();
 	if (PercComp)
 	{
 		OnListenerUpdated(PercComp->GetOwner(), PercComp);
@@ -56,7 +56,7 @@ void UAISense_Blueprint::OnListenerUpdateImpl(const FPerceptionListener& Updated
 
 void UAISense_Blueprint::OnListenerRemovedImpl(const FPerceptionListener& UpdatedListener)
 {
-	UAIPerceptionComponent* PercComp = Cast<UAIPerceptionComponent>(UpdatedListener.Listener.GetObject());
+	UAIPerceptionComponent* PercComp = UpdatedListener.Listener.Get();
 	if (PercComp)
 	{
 		ListenerContainer.RemoveSingleSwap(PercComp);
