@@ -16,6 +16,7 @@
 #include "metal_irconverter_runtime.h"
 #endif
 
+#include "HDRHelper.h"
 #include "MetalDynamicRHI.h"
 #include "MetalRHICommandContextT.h"
 #include "MetalRHIPrivate.h"
@@ -27,7 +28,9 @@
 #include "RenderUtils.h"
 #if PLATFORM_IOS
 #include "IOS/IOSAppDelegate.h"
+#include "IOS/IOSWindow.h"
 #elif PLATFORM_MAC
+#include "Mac/CocoaThread.h"
 #include "Mac/MacApplication.h"
 #include "Mac/MacGPUDescriptor.h"
 #include "Mac/MacPlatformMiscEx.h"
@@ -1131,6 +1134,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		BindlessDescriptorManager->Init();
 	}
 #endif
+
+	// Start display discovery early so the first queries have a snapshot.
+	QueueDisplayInformationRefresh();
 }
 
 FMetalDynamicRHI::~FMetalDynamicRHI()
@@ -1419,6 +1425,129 @@ void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height 
 	UE_LOGF(LogMetal, Warning,  "RHIGetSupportedResolution unimplemented!");
 #endif
 }
+
+#if PLATFORM_MAC || (PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS)
+
+static void MetalRunOnMainThread(dispatch_block_t Block)
+{
+#if PLATFORM_MAC
+	MainThreadCall(Block, false);
+#else
+	if ([NSThread isMainThread])
+	{
+		Block();
+	}
+	else
+	{
+		dispatch_async(dispatch_get_main_queue(), Block);
+	}
+#endif
+}
+
+static void MetalSetDisplayInformation(FDisplayInformation& DisplayInformation, const FIntRect& DesktopCoordinates, bool bInternalPanel, bool bHDRSupported, double Headroom)
+{
+	const float MaximumLuminanceInNits = bHDRSupported ? UE_BT1886_WHITE_NITS * static_cast<float>(Headroom) : UE_BT1886_WHITE_NITS;
+	DisplayInformation.DesktopCoordinates = DesktopCoordinates;
+	DisplayInformation.bHDRSupported = bHDRSupported;
+	DisplayInformation.bInternalPanel = bInternalPanel;
+	DisplayInformation.MinimumLuminanceInNits = 0.f;
+	DisplayInformation.MaximumLuminanceInNits = MaximumLuminanceInNits;
+	DisplayInformation.MaximumFullFrameLuminanceInNits = MaximumLuminanceInNits;
+	DisplayInformation.LimitingColorSpace = bHDRSupported ? UE::Color::FColorSpace::GetP3D65() : UE::Color::FColorSpace::GetSRGB();
+}
+
+void FMetalDynamicRHI::RefreshDisplayInformation(FDisplayInformationCache& Cache)
+{
+	SCOPED_AUTORELEASE_POOL;
+
+	FDisplayInformationArray NewDisplayInformation;
+
+#if PLATFORM_MAC
+	FMacApplication::ForEachScreen([&Cache, &NewDisplayInformation](const FMacScreen& Screen)
+	{
+		const NSRect& Frame = Screen.FramePixels;
+		const FIntRect DesktopCoordinates(
+			FMath::TruncToInt(Frame.origin.x), FMath::TruncToInt(Frame.origin.y),
+			FMath::TruncToInt(Frame.origin.x + Frame.size.width), FMath::TruncToInt(Frame.origin.y + Frame.size.height));
+		const CGDirectDisplayID DisplayID = [[Screen.Screen.deviceDescription objectForKey:@"NSScreenNumber"] unsignedIntValue];
+		const bool bHDRSupported = Screen.Screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.;
+		const double Headroom = Screen.Screen.maximumExtendedDynamicRangeColorComponentValue;
+		MetalSetDisplayInformation(NewDisplayInformation.Emplace_GetRef(), DesktopCoordinates, CGDisplayIsBuiltin(DisplayID) != 0, bHDRSupported, Headroom);
+	});
+#else
+	if (UIScreen* Screen = [IOSAppDelegate GetDelegate].Window.screen)
+	{
+		bool bHDRSupported = false;
+		double CurrentHeadroom = 1.;
+		if (@available(iOS 16.0, *))
+		{
+			bHDRSupported = Screen.potentialEDRHeadroom > 1.;
+			CurrentHeadroom = Screen.currentEDRHeadroom;
+		}
+
+		const FPlatformRect ScreenRect = FIOSWindow::GetScreenRect();
+		MetalSetDisplayInformation(NewDisplayInformation.Emplace_GetRef(), FIntRect(ScreenRect.Left, ScreenRect.Top, ScreenRect.Right, ScreenRect.Bottom), true, bHDRSupported, CurrentHeadroom);
+	}
+#endif
+
+	// The screens are not up during early initialization; leave the snapshot invalid so the next query retries.
+	if (NewDisplayInformation.IsEmpty())
+	{
+		return;
+	}
+
+	FScopeLock Lock(&Cache.DisplayInformationCS);
+	Cache.DisplayInformation = MoveTemp(NewDisplayInformation);
+	Cache.bValid = true;
+}
+
+void FMetalDynamicRHI::QueueDisplayInformationRefresh()
+{
+	const TSharedRef<FDisplayInformationCache> Cache = DisplayInformationCache;
+	if (!Cache->bRefreshPending.exchange(true))
+	{
+		// Coalesce refreshes; callers can use the previous snapshot.
+		MetalRunOnMainThread(^{
+			FMetalDynamicRHI::RefreshDisplayInformation(*Cache);
+			Cache->bRefreshPending = false;
+		});
+	}
+}
+
+void FMetalDynamicRHI::RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation)
+{
+	const TSharedRef<FDisplayInformationCache> Cache = DisplayInformationCache;
+
+#if PLATFORM_MAC
+	// The Cocoa helpers service reciprocal calls while waiting, so the first query can refresh in place.
+	if (!Cache->bValid)
+	{
+		MainThreadCall(^{ FMetalDynamicRHI::RefreshDisplayInformation(*Cache); }, true);
+	}
+	else
+	{
+		QueueDisplayInformationRefresh();
+	}
+#else
+	// The main thread can be blocked on the game thread, so never wait for it; early queries report no display.
+	QueueDisplayInformationRefresh();
+#endif
+
+	FScopeLock Lock(&Cache->DisplayInformationCS);
+	OutDisplayInformation.Append(Cache->DisplayInformation);
+}
+
+#else
+
+void FMetalDynamicRHI::QueueDisplayInformationRefresh()
+{
+}
+
+void FMetalDynamicRHI::RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation)
+{
+}
+
+#endif
 
 bool FMetalDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
 {

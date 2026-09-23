@@ -272,6 +272,9 @@ public:
 
 	static UE_API void UpdateScreensArray();
 
+	/** Visits every screen. Main thread only, where the screens are also updated. */
+	static UE_API void ForEachScreen(TFunctionRef<void(const FMacScreen&)> Callback);
+
 	static UE_API FMacScreenRef FindScreenBySlatePosition(double X, double Y);
 
 	static UE_API FMacScreenRef FindScreenByCocoaPosition(double X, double Y);

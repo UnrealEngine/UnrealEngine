@@ -7,7 +7,9 @@
 #pragma once 
 
 #include "CoreMinimal.h"
+#include "HDRHelper.h"
 #include "IMetalDynamicRHI.h"
+#include <atomic>
 
 // Metal RHI public headers.
 #include "MetalThirdParty.h"
@@ -181,6 +183,7 @@ public:
 	virtual void RHIBlockUntilGPUIdle() final override;
 	virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) final override;
 	virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override;
+	virtual void RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation) final override;
 	virtual MTL::Device* RHIGetDevice() final override;
 	virtual void* METALRHI_API RHIGetNativeDevice() final override;
 	
@@ -302,6 +305,19 @@ private:
 
 	FCriticalSection ObjectsToDeleteCS;
 	TArray<FMetalDeferredDeleteObject> ObjectsToDelete;
+
+	// Capture screen properties on the main thread; protect cached reads with DisplayInformationCS.
+	struct FDisplayInformationCache
+	{
+		FCriticalSection DisplayInformationCS;
+		FDisplayInformationArray DisplayInformation;
+		std::atomic<bool> bValid { false };
+		std::atomic<bool> bRefreshPending { false };
+	};
+	// Queued refreshes hold their own reference and may run after the RHI is gone.
+	TSharedRef<FDisplayInformationCache> DisplayInformationCache = MakeShared<FDisplayInformationCache>();
+	static void RefreshDisplayInformation(FDisplayInformationCache& Cache);
+	void QueueDisplayInformationRefresh();
 
 #if METAL_USE_METAL_SHADER_CONVERTER
     struct IRCompiler* CompilerInstance;
