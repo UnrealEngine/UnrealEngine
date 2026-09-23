@@ -28,14 +28,13 @@ void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& 
 	}
 
 	const FBindId BindId = GUE.DynamicIds.GetStruct(StructRef);
-	if (Default && Default->GetScriptStruct() == StructRef)
-	{
-		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), FBaseline(Default->GetMemory()), BindId, Ctx));
-	}
-	else
-	{
-		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), FBaseline(nullptr), BindId, Ctx));
-	}
+
+	// todo: revisit for now mimic FInstancedStruct::Serialize as we need harvesting to match
+	const void* Baseline = Default && Default->GetScriptStruct() == StructRef
+		? Default->GetMemory()
+		: (Ctx.Defaults ? Ctx.Defaults->Find(BindId) : nullptr);
+
+	Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), FBaseline(Baseline), BindId, Ctx));
 }
 
 void FInstancedStructBinding::Load(FInstancedStruct& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -91,7 +90,11 @@ void FInstancedStructContainerItemBinding::Save(FMemberBuilder& Dst, const FInst
 	}
 
 	const FBindId BindId = GUE.DynamicIds.GetStruct(Src.ScriptStruct);
-	Dst.AddStruct(MemberIds[0], BindId, SaveStructDelta(Src.Memory, FBaseline(nullptr), BindId, Ctx));
+
+	// todo: revisit for now mimic FInstancedStructContainer::Serialize as we need harvesting to match
+	const void* Baseline = Ctx.Defaults ? Ctx.Defaults->Find(BindId) : nullptr;
+
+	Dst.AddStruct(MemberIds[0], BindId, SaveStructDelta(Src.Memory, FBaseline(Baseline), BindId, Ctx));
 }
 
 void FInstancedStructContainerItemBinding::Load(FInstancedStructContainerItem& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
