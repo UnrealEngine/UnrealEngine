@@ -178,10 +178,22 @@ FQuat Quat_FromRotator(float3 InRotator)
 // Return a quaternion aligning the Z axis with the Normal vector passed as argument
 FQuat Quat_FromNormal(float3 InNormal)
 {
-    // Setup tangent frame matrix
+    const float LengthSquared = dot(InNormal, InNormal);
+    if (!all(isfinite(InNormal)) || !isfinite(LengthSquared) || LengthSquared <= 1e-12f)
+    {
+        return float4(0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
+    const float3 Normal = InNormal * rsqrt(LengthSquared);
+
+    // Preserve the existing frame except near its singularity.
+    const float3 ReferenceAxis = abs(Normal.x) < 0.999f
+        ? float3(1.0f, 0.0f, 0.0f)
+        : float3(0.0f, 1.0f, 0.0f);
+
     float3x3 T;
-    T[2] = InNormal;
-    T[1] = normalize(cross(T[2], float3(1.0, 0.0, 0.0)));
+    T[2] = Normal;
+    T[1] = normalize(cross(Normal, ReferenceAxis));
     T[0] = cross(T[1], T[2]);
 
     return Quat_FromMatrix(T);
