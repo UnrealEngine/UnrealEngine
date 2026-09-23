@@ -110,11 +110,20 @@ namespace
 	{
 		FSceneCaptureWorldInfo Info;
 		Info.World = World;
+
+		if (!World)
+		{
+			return Info;
+		}
+
 		Info.WorldType = World->WorldType;
 		Info.MapPath = World->GetPackage()->GetName();
-		if (const FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
+		if (GEngine)
 		{
-			Info.PIEInstance = Context->PIEInstance;
+			if (const FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
+			{
+				Info.PIEInstance = Context->PIEInstance;
+			}
 		}
 		Info.bCanCapture = IsUsableWorld(World) && World->Scene && FApp::CanEverRender();
 		return Info;
@@ -224,14 +233,26 @@ namespace
 	static_assert(VMI_Max == 51,
 		"EViewModeIndex changed: review SceneCaptureToolset mode support, exclusions and availability gates.");
 
+	template<EShowFlagGroup Group>
+	struct TIsVisualizationShowFlagGroup
+	{
+		static constexpr int32 Value = 0;
+	};
+
+	template<>
+	struct TIsVisualizationShowFlagGroup<SFG_Visualize>
+	{
+		static constexpr int32 Value = 1;
+	};
+
 	// Count built-in definitions, not enabled flags: Shipping-fixed flags still belong to their group.
 	constexpr int32 BuiltInVisualizationFlagCount = []()
 	{
 		int32 Count = 0;
 #undef SHOWFLAG_ALWAYS_ACCESSIBLE
 #undef SHOWFLAG_FIXED_IN_SHIPPING
-#define SHOWFLAG_ALWAYS_ACCESSIBLE(Name, Group, ...) Count += ((Group) == SFG_Visualize ? 1 : 0);
-#define SHOWFLAG_FIXED_IN_SHIPPING(FixedInShipping, Name, Group, ...) Count += ((Group) == SFG_Visualize ? 1 : 0);
+#define SHOWFLAG_ALWAYS_ACCESSIBLE(Name, Group, ...) Count += TIsVisualizationShowFlagGroup<Group>::Value;
+#define SHOWFLAG_FIXED_IN_SHIPPING(FixedInShipping, Name, Group, ...) Count += TIsVisualizationShowFlagGroup<Group>::Value;
 #include "ShowFlagsValues.inl"
 #undef SHOWFLAG_FIXED_IN_SHIPPING
 #undef SHOWFLAG_ALWAYS_ACCESSIBLE
