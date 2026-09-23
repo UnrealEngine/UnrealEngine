@@ -44,17 +44,6 @@ public:
 
 	/** Returns the world's timer manager */
 	UE_API class FTimerManager& GetWorldTimerManager() const;
-
-#if WITH_EDITOR
-	/** Returns the actor class this component has to be owned by, for content validation */
-	virtual TSubclassOf<AActor> GetExpectedOwnerClass() const { return AActor::StaticClass(); }
-#endif
-
-protected:
-
-#if WITH_EDITOR
-	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
-#endif
 };
 
 /**

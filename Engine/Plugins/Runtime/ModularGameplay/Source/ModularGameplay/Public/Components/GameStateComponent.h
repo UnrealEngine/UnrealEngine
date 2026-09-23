@@ -61,13 +61,6 @@ public:
 
 	/** Called when gameplay has fully ended */
 	virtual void HandleMatchHasEnded() {}
-
-#if WITH_EDITOR
-	virtual TSubclassOf<AActor> GetExpectedOwnerClass() const override
-	{
-		return AGameStateBase::StaticClass();
-	}
-#endif
 };
 
 #undef UE_API
