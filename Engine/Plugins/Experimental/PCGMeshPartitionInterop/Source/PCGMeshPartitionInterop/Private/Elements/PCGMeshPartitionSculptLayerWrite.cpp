@@ -7,6 +7,7 @@
 #if WITH_EDITOR
 #include "DynamicMesh/MeshTransforms.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
+#include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
@@ -15,7 +16,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Modifiers/MeshPartitionProjectSculptLayersModifier.h"
 #include "PCGContext.h"
-#include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "Spatial/PointHashGrid3.h"
 #endif // WITH_EDITOR
 
@@ -461,16 +462,16 @@ bool FPCGSculptLayerWriteElement::ExecuteInternal(FPCGContext* InContext) const
 			ConstraintBounds = BoundingShape->GetBounds();
 		}
 	}
-	else if (UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get()))
+	else if (IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get())
 	{
-		InputBounds = SourceComponent->GetGridBounds();
+		InputBounds = ExecutionSource->GetExecutionState().GetBounds();
 
 		if (Settings->bConstrainToBounds && DestPositionsPtr)
 		{
 			// For constraints, we don't want to constrain any section from moving into adjacent sections, as long as it's
 			//  still inside the overall bounds.
-			UPCGComponent* OriginalComponent = SourceComponent ? SourceComponent->GetOriginalComponent() : nullptr;
-			AActor* Owner = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
+			IPCGGraphExecutionSource* OriginalSource = ExecutionSource->GetExecutionState().GetOriginalSource();
+			AActor* Owner = OriginalSource ? OriginalSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 			if (Owner)
 			{
 				ConstraintBounds = PCGHelpers::GetActorBounds(Owner);

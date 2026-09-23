@@ -3,7 +3,8 @@
 #include "Elements/PCGMeshPartitionPatchInstanceSpawner.h"
 
 #include "PCGModule.h"
-#include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGNode.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Helpers/PCGHelpers.h"
@@ -66,8 +67,7 @@ bool FPCGPatchInstanceSpawnerElement::PrepareDataInternal(FPCGContext* InContext
 	ContextType* Context = static_cast<ContextType*>(InContext);
 	check(Context != nullptr);
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	if (!SourceComponent)
+	if (!InContext->ExecutionSource.IsValid())
 	{
 		return true;
 	}
@@ -174,13 +174,12 @@ bool FPCGPatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InContext) co
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	if (!SourceComponent)
+	if (!InContext->ExecutionSource.IsValid())
 	{
 		return true;
 	}
 
-	return ExecuteSlice(Context, [SourceComponent](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
+	return ExecuteSlice(Context, [](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGPatchInstanceSpawnerElement::ExecuteSlice);
 

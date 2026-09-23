@@ -2,8 +2,9 @@
 
 #include "Compute/PCGComputeCommon.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGGraphExecutionInspection.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeGraph.h"
@@ -83,8 +84,8 @@ namespace PCGComputeHelpers
 		}
 
 		// 2D runtime grids have tall generation bounds so the dense (value, cell) grid explodes with the Z cell count; other sources stay dense.
-		const UPCGComponent* Component = Cast<UPCGComponent>(InBinding->GetExecutionSource());
-		const APCGPartitionActor* PartitionActor = Component ? Cast<APCGPartitionActor>(Component->GetOwner()) : nullptr;
+		const IPCGGraphExecutionSource* ExecutionSource = InBinding->GetExecutionSource();
+		const APCGPartitionActor* PartitionActor = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<APCGPartitionActor>() : nullptr;
 		return PartitionActor && PartitionActor->GetGridDescriptor().Is2DGrid();
 	}
 

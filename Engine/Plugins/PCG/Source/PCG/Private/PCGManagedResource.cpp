@@ -3,6 +3,7 @@
 #include "PCGManagedResource.h"
 
 #include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -477,12 +478,12 @@ void UPCGManagedComponentBase::PostEditImport()
 	Super::PostEditImport();
 
 	// Rehook components from the original to the locally duplicated components
-	UPCGComponent* OwningComponent = Cast<UPCGComponent>(GetOuter());
-	AActor* Actor = OwningComponent ? OwningComponent->GetOwner() : nullptr;
+	IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(GetOuter());
+	AActor* Actor = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 
 	if (!Actor)
 	{
-		// Somewhat irrelevant case, if we don't have an actor or a component, there's not a lot we can do.
+		// Imported components cannot be reattached without an actor target.
 		ForgetComponents();
 	}
 	else if(GetComponentsCount() > 0)
