@@ -531,6 +531,12 @@ public:
 	 */
 	CORE_API TSharedFuture<FString> EndCapture(FGraphEventRef EventToSignal = {});
 
+	/**
+	 * End Capture and write the file out without waiting a frame for the render thread to catch up.
+	 * Use only if absolutely required. Intended for callers that cannot pump another frame, where the alternative is truncating the capture.
+	 */
+	CORE_API void EndCaptureForceFlush();
+
 	/** Called at the end of the first frame after forking */
 	CORE_API void OnEndFramePostFork();
 
@@ -615,7 +621,7 @@ private:
 
 	void BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand);
 
-	bool TryEndCaptureInternal(const FCsvCaptureCommand& CurrentCommand);
+	bool TryEndCaptureInternal(const FCsvCaptureCommand& CurrentCommand, bool bForceEndCapture = false);
 
 	FString GetCategoryNameByIndex(int32 Index);
 	int32 GetCategoryCount();

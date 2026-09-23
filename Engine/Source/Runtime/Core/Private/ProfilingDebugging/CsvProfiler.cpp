@@ -122,6 +122,14 @@ TAutoConsoleVariable<int32> CVarCsvForceExit(
 	ECVF_Default
 );
 
+TAutoConsoleVariable<bool> CVarCsvFlushOnExit(
+	TEXT("csv.FlushOnExit"),
+	true,
+	TEXT("If enabled, flush and stop capture on engine exit. This prevents a truncated CSV being written out.\r\n")
+	TEXT("CSVs ended this way will have metadata CsvCaptureEndedByEngineExit=1"),
+	ECVF_Default
+);
+
 TAutoConsoleVariable<bool> CVarCsvBenchmark(
 	TEXT("csv.Benchmark"),
 #if UE_BUILD_SHIPPING
@@ -350,6 +358,9 @@ static bool GCsvProfilerIsCapturingRT = false; // Renderthread version of the ab
 static bool GCsvProfilerIsWritingFile = false;
 static FString GCsvFileName = FString();
 static bool GCsvExitOnCompletion = false;
+
+// Set on the game thread as the engine exits, read by the processing thread when it writes the file out
+static TSAN_ATOMIC(bool) GCsvCaptureEndedByEngineExit = false;
 
 static thread_local bool GCsvThreadLocalWaitsEnabled = false;
 
@@ -1106,6 +1117,17 @@ static void CsvProfilerBeginFrame()
 static void CsvProfilerEndFrame()
 {
 	FCsvProfiler::Get()->EndFrame();
+}
+
+static void CsvProfilerEnginePreExit()
+{
+	if (CVarCsvFlushOnExit.GetValueOnGameThread())
+	{
+		// Nothing is guaranteed to pump another frame from here, so a capture still running is
+		// either flushed now or abandoned unwritten.
+		GCsvCaptureEndedByEngineExit = true;
+		FCsvProfiler::Get()->EndCaptureForceFlush();
+	}
 }
 
 static void CsvProfilerBeginFrameRT()
@@ -3340,12 +3362,14 @@ public:
 			UpdateThreadPriorityIfNeeded();
 			const float TimeBetweenUpdatesMS = CVarCsvProcessingThreadTimeBetweenUpdates.GetValueOnAnyThread();
 
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 			// Pause the processing thread if requested by cvar or if the benchmark is running (since it can interfere with timings under extreme load)
 			if (CVarCsvPauseProcessingThread.GetValueOnAnyThread() || GCsvBenchmark.IsRunning())
 			{
 				FPlatformProcess::Sleep(5.0f / 1000.0f);
 				continue;
 			}
+#endif
 			double UpdateStartTime = FPlatformTime::Seconds();
 
 			FCsvProcessThreadDataStats Stats;
@@ -3369,8 +3393,12 @@ public:
 				UpdateStats.ProcessingStats = Stats;
 			}
 
-			float SleepTimeSeconds = FMath::Max(TimeBetweenUpdatesMS - ElapsedMs, 0.0f) / 1000.0f;
-			FPlatformProcess::Sleep(SleepTimeSeconds);
+			// Don't sleep if we're exiting. We want processing to finish as quickly as possible
+			if ( !GCsvCaptureEndedByEngineExit )
+			{
+				float SleepTimeSeconds = FMath::Max(TimeBetweenUpdatesMS - ElapsedMs, 0.0f) / 1000.0f;
+				FPlatformProcess::Sleep(SleepTimeSeconds);
+			}
 		}
 		
 		if (bHasGtStallLock)
@@ -3793,6 +3821,9 @@ FCsvProfiler::FCsvProfiler()
 	FCoreDelegates::OnEndFrameRT.AddStatic(CsvProfilerEndFrameRT);
 #endif
 
+	// Outside the frame timings block: a capture running at exit needs writing out however frames are driven.
+	FCoreDelegates::OnEnginePreExit.AddStatic(CsvProfilerEnginePreExit);
+
 	// add constant metadata
 	FString PlatformStr = FString::Printf(TEXT("%s"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()));
 	FString BuildConfigurationStr = LexToString(FApp::GetBuildConfiguration());
@@ -4128,12 +4159,14 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 	TRACE_CSV_PROFILER_BEGIN_CAPTURE(*Filename, RenderThreadId, RHIThreadId, GDefaultWaitStatName.StatName, GCsvStatCounts);
 	GCsvProfilerIsCapturing = true;
 
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 	// Run the Csv benchmark if enabled
 	if (CVarCsvBenchmark.GetValueOnGameThread() || FParse::Param(FCommandLine::Get(), TEXT("csvBench")))
 	{
 		// This runs on the frame before the CSV kicks off, so doesn't affect timings
 		GCsvBenchmark.Run(CVarCsvBenchmarkIterationCount.GetValueOnGameThread());
 	}
+#endif
 }
 
 
@@ -4254,20 +4287,57 @@ void FCsvProfiler::EndFrame()
 			CommandQueue.Dequeue(CurrentCommand);
 		}
 	}
+
+	// Some platforms tear the process down without running the engine's shutdown, so OnEnginePreExit
+	// cannot be relied on to be reached. Catch a requested exit here too, while frames still run.
+	if (IsEngineExitRequested())
+	{
+		CsvProfilerEnginePreExit();
+	}
 }
 
-bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentCommand)
+void FCsvProfiler::EndCaptureForceFlush()
+{
+	check(IsInGameThread());
+
+	if (!GCsvProfilerIsCapturing && !GCsvProfilerIsWritingFile && !IsEndCapturePending())
+	{
+		return;
+	}
+
+	if (GCsvProfilerIsCapturing && !IsEndCapturePending())
+	{
+		EndCapture();
+	}
+
+	FCsvCaptureCommand CurrentCommand;
+	if (CommandQueue.Peek(CurrentCommand) && CurrentCommand.CommandType == ECsvCommandType::Stop)
+	{
+		if (TryEndCaptureInternal(CurrentCommand, true))
+		{
+			CommandQueue.Dequeue(CurrentCommand);
+		}
+		else
+		{
+			UE_LOGF(LogCsvProfiler, Warning, "Capture could not be flushed. The CSV will be incomplete.");
+		}
+	}
+}
+
+bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentCommand, bool bForceEndCapture)
 {
 	if (GCsvProfilerIsCapturing || GCsvProfilerIsWritingFile)
 	{
 		// Delay end capture by a frame to allow RT stats to catch up
-		if (CurrentCommand.FrameRequested == GCsvProfilerFrameNumber)
+		if (CurrentCommand.FrameRequested == GCsvProfilerFrameNumber && !bForceEndCapture)
 		{
 			CaptureEndFrameCount = CaptureFrameNumber;
 			return false;
 		}
 
-		if (!GCsvProfilerIsCapturing && GCsvProfilerIsWritingFile && CVarCsvBlockOnCaptureEnd.GetValueOnGameThread() == 0)
+		const bool bBlockOnCaptureEnd = bForceEndCapture || CVarCsvBlockOnCaptureEnd.GetValueOnGameThread() == 1;
+
+		if (!GCsvProfilerIsCapturing && GCsvProfilerIsWritingFile && !bBlockOnCaptureEnd)
 		{
 			return false;
 		}
@@ -4294,7 +4364,7 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 		}
 		else
 		{
-			if (CVarCsvBlockOnCaptureEnd.GetValueOnGameThread() == 1)
+			if (bBlockOnCaptureEnd)
 			{
 				// Suspend the hang and hitch heartbeats, as this is a long running task.
 				FSlowHeartBeatScope SuspendHeartBeat;
@@ -4303,8 +4373,13 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 				// Block the game thread here whilst the result file is written out.
 				FileWriteBlockingEvent->Wait();
 			}
-			// Not done yet...
-			return false;
+
+			// TODO: arguably the !bForceEndCapture is unnecessary here. Just Checking GCsvProfilerIsWritingFile should be sufficient
+			if (!bForceEndCapture || GCsvProfilerIsWritingFile)
+			{
+				// Not done yet...
+				return false;
+			}
 		}
 	}
 
@@ -4331,7 +4406,7 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 		OutputFilename.Reset();
 
 		// Handle repeats
-		if (GCsvRepeatCount != 0 && GCsvRepeatFrameCount > 0)
+		if (GCsvRepeatCount != 0 && GCsvRepeatFrameCount > 0 && !IsEngineExitRequested())
 		{
 			if (GCsvRepeatCount > 0)
 			{
@@ -4347,7 +4422,7 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 		}
 	}
 
-	if (bCaptureEnded && (GCsvExitOnCompletion || FParse::Param(FCommandLine::Get(), TEXT("ExitAfterCsvProfiling"))))
+	if (bCaptureEnded && !IsEngineExitRequested() && (GCsvExitOnCompletion || FParse::Param(FCommandLine::Get(), TEXT("ExitAfterCsvProfiling"))))
 	{
 		bool bForceExit = !!CVarCsvForceExit.GetValueOnGameThread();
 		FPlatformMisc::RequestExit(bForceExit, TEXT("CsvProfiler.ExitAfterCsvProfiling"));
@@ -4605,6 +4680,8 @@ void FCsvProfiler::FinalizeCsvFile()
 	// Get the queued metadata for the next csv finalize
 	TMap<FString, FString> CurrentMetadata;
 	MetadataQueue.Dequeue(CurrentMetadata);
+
+	CurrentMetadata.Add(TEXT("CsvCaptureEndedByEngineExit"), GCsvCaptureEndedByEngineExit ? TEXT("1") : TEXT("0"));
 
 	CsvWriter->Finalize(CurrentMetadata);
 
