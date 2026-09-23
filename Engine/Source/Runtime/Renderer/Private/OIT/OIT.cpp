@@ -57,7 +57,7 @@ static TAutoConsoleVariable<int32> CVarOIT_SortedPixels_Enable_Project(
 
 static TAutoConsoleVariable<int32> CVarOIT_Method(
 	TEXT("r.OIT.Method"),
-	1,
+	0,
 	TEXT("Order independent transparency technique for translucency:\n")
 	TEXT(" 0: none (standard sorted translucency)\n")
 	TEXT(" 1: AVBOIT, adaptive voxel-based OIT (needs the r.AVBOIT.Support shader permutations, otherwise falls back to none)\n")
