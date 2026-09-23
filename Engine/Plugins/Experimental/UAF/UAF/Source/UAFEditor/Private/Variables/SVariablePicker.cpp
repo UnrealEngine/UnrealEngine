@@ -107,7 +107,7 @@ void SVariablePicker::RefreshEntries()
 	// When the filter requires the Input flag, registry data cached before
 	// VariableDeclarationExportsIncludeScope never carries it. Unloaded stale assets stay
 	// hidden until resaved - loading every stale asset here is too slow.
-	const bool bRequiresScopeFlags = EnumHasAnyFlags(FlagInclusionFilter, EAnimNextExportedVariableFlags::Input);
+	const bool bRequiresScopeFlags = EnumHasAnyFlags(FlagInclusionFilter, EAnimNextExportedVariableFlags::Input) || Args.RequiresScopeFlags();
 
 	// Add variables exposed on assets
 	TMap<FAssetData, FAnimNextAssetRegistryExports> Exports;
@@ -133,6 +133,11 @@ void SVariablePicker::RefreshEntries()
 				{
 					if (const FAnimNextVariableDeclarationData* VariableEntry = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
 					{
+						if (!Args.IsScopeAllowed(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags)))
+						{
+							continue;
+						}
+
 						const bool bHasInclusionFlags = EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), FlagInclusionFilter);
 						const bool bHasExclusionFlags = EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), FlagExclusionFilter);
 						

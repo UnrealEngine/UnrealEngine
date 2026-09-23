@@ -86,6 +86,7 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 	// Input-scope variables.
 	const UScriptStruct* PinStruct = GraphPinObj != nullptr ? Cast<UScriptStruct>(GraphPinObj->PinType.PinSubCategoryObject.Get()) : nullptr;
 	const bool bInputVariablesOnly = PinStruct != nullptr && PinStruct->IsChildOf(FUAFInputVariableReference::StaticStruct());
+	Args.SetExcludedScopesFromMetadata(Node->GetPinMetaData(GraphPinObj->GetFName(), "ExcludeScope"), bInputVariablesOnly);
 
 	if (bInputVariablesOnly)
 	{
