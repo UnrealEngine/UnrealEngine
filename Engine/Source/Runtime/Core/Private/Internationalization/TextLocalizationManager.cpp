@@ -322,21 +322,19 @@ TArray<TTuple<FName, FString>> GetRequestedAssetGroups(const ERequestedCultureOv
 		// Once the language has been overridden we stop parsing out new asset groups
 		if (InLanguageOverrideLevel <= InConfigOverrideLevel)
 		{
-			if (const FConfigSection* AssetGroupCulturesSection = GConfig->GetSection(TEXT("Internationalization.AssetGroupCultures"), false, InConfigFilename))
-			{
-				for (const auto& SectionEntryPair : *AssetGroupCulturesSection)
+			GConfig->ForEachValueInSection(TEXT("Internationalization.AssetGroupCultures"), InConfigFilename,
+				[&RequestedAssetGroups](FName GroupName, const TCHAR* CultureName)
 				{
-					const bool bAlreadyExists = RequestedAssetGroups.ContainsByPredicate([&](const TTuple<FName, FString>& InRequestedAssetGroup)
+					const bool bAlreadyExists = RequestedAssetGroups.ContainsByPredicate([&GroupName](const TTuple<FName, FString>& InRequestedAssetGroup)
 					{
-						return InRequestedAssetGroup.Key == SectionEntryPair.Key;
+						return InRequestedAssetGroup.Key == GroupName;
 					});
 
 					if (!bAlreadyExists)
 					{
-						RequestedAssetGroups.Add(MakeTuple(SectionEntryPair.Key, SectionEntryPair.Value.GetValue()));
+						RequestedAssetGroups.Add(MakeTuple(GroupName, FString(CultureName)));
 					}
-				}
-			}
+				});
 		}
 	};
 

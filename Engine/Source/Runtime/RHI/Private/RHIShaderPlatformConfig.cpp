@@ -28,52 +28,45 @@ void UE::RHIShaderPlatformConfig::GetConfigSectionNameForShaderPlatform(FStringB
 	OutSectionName.InsertAt(0, TEXT("ShaderPlatformConfig "));
 }
 
-const FConfigSection* UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform, FStringBuilderBase& OutSectionName)
+bool UE::RHIShaderPlatformConfig::ForEachValueInSectionForShaderPlatform(
+	FConfigCacheIni* Config,
+	EShaderPlatform ShaderPlatform,
+	FStringBuilderBase& OutSectionName,
+	TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor)
 {
 	GetConfigSectionNameForShaderPlatform(OutSectionName, ShaderPlatform);
 
-	return Config->GetSection(*OutSectionName, false, GEngineIni);
+	return Config->ForEachValueInSection(*OutSectionName, GEngineIni, Visitor);
 }
 
-const FConfigSection* UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(EShaderPlatform ShaderPlatform, FStringBuilderBase& OutSectionName)
+bool UE::RHIShaderPlatformConfig::ForEachValueInSectionForShaderPlatform(
+	EShaderPlatform ShaderPlatform,
+	FStringBuilderBase& OutSectionName,
+	TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor)
 {
 	const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform);
 	if (FConfigCacheIni* Config = UE::RHIShaderPlatformConfig::GetShaderFormatConfigCacheIni(ShaderFormat))
 	{
-		return GetConfigSectionForShaderPlatform(Config, ShaderPlatform, OutSectionName);
+		return ForEachValueInSectionForShaderPlatform(Config, ShaderPlatform, OutSectionName, Visitor);
 	}
 
-	return nullptr;
+	return false;
 }
 
-const FConfigSection* UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform)
+bool UE::RHIShaderPlatformConfig::GetConfigValueForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform, FStringView SettingName, FString& OutValue)
 {
 	TStringBuilder<64> SectionName;
-	return GetConfigSectionForShaderPlatform(Config, ShaderPlatform, SectionName);
+	GetConfigSectionNameForShaderPlatform(SectionName, ShaderPlatform);
+	return Config->GetString(*SectionName, *FString(SettingName), OutValue, GEngineIni);
 }
 
-const FConfigSection* UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(EShaderPlatform ShaderPlatform)
+bool UE::RHIShaderPlatformConfig::GetConfigValueForShaderPlatform(EShaderPlatform ShaderPlatform, FStringView SettingName, FString& OutValue)
 {
-	TStringBuilder<64> SectionName;
-	return GetConfigSectionForShaderPlatform(ShaderPlatform, SectionName);
-}
-
-const FConfigValue* UE::RHIShaderPlatformConfig::GetConfigValueForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform, FStringView SettingName)
-{
-	if (const FConfigSection* ConfigSection = GetConfigSectionForShaderPlatform(Config, ShaderPlatform))
+	const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform);
+	if (FConfigCacheIni* Config = UE::RHIShaderPlatformConfig::GetShaderFormatConfigCacheIni(ShaderFormat))
 	{
-		return ConfigSection->Find(FName(SettingName));
+		return GetConfigValueForShaderPlatform(Config, ShaderPlatform, SettingName, OutValue);
 	}
 
-	return nullptr;
-}
-
-const FConfigValue* UE::RHIShaderPlatformConfig::GetConfigValueForShaderPlatform(EShaderPlatform ShaderPlatform, FStringView SettingName)
-{
-	if (const FConfigSection* ConfigSection = GetConfigSectionForShaderPlatform(ShaderPlatform))
-	{
-		return ConfigSection->Find(FName(SettingName));
-	}
-
-	return nullptr;
+	return false;
 }

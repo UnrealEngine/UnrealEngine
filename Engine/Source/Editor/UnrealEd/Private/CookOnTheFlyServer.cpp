@@ -6463,18 +6463,13 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 	
 	GConfig->GetArray(TEXT("CookSettings"), TEXT("CookOnTheFlyConfigSettingDenyList"), ConfigSettingDenyList, GEditorIni);
 
-	const FConfigSection* CacheSettings = GConfig->GetSection(TEXT("CookPlatformDataCacheSettings"), false, GEditorIni);
-	if (CacheSettings)
-	{
-		for (const auto& CacheSetting : *CacheSettings)
+	GConfig->ForEachValueInSection(TEXT("CookPlatformDataCacheSettings"), GEditorIni,
+		[this](FName EntryName, const TCHAR* Value)
 		{
-
-			const FString& ReadString = CacheSetting.Value.GetValue();
-			int32 ReadValue = FCString::Atoi(*ReadString);
+			int32 ReadValue = FCString::Atoi(Value);
 			int32 Count = FMath::Max(2, ReadValue);
-			MaxAsyncCacheForType.Add(CacheSetting.Key, Count);
-		}
-	}
+			MaxAsyncCacheForType.Add(EntryName, Count);
+		});
 
 	bRandomizeCookOrder = FParse::Param(FCommandLine::Get(), TEXT("RANDOMPACKAGEORDER")) ||
 		(FParse::Param(FCommandLine::Get(), TEXT("DIFFONLY")) && !FParse::Param(FCommandLine::Get(), TEXT("DIFFNORANDCOOK")));

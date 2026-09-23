@@ -129,12 +129,17 @@ void FShaderPlatformConfig::FPlatformConfig::Initialize(EShaderPlatform InShader
 	SetDefaultValues();
 
 	TStringBuilder<64> SectionName;
-	if (const FConfigSection* Section = UE::RHIShaderPlatformConfig::GetConfigSectionForShaderPlatform(InShaderPlatform, SectionName))
+	FConfigSection Section;
+	if (UE::RHIShaderPlatformConfig::ForEachValueInSectionForShaderPlatform(InShaderPlatform, SectionName,
+			[&Section](FName Key, const TCHAR* Value)
+			{
+				Section.Add(Key, FConfigValue(Value));
+			}))
 	{
 		ConfigSectionName = SectionName;
 		bLoadedFromConfigFiles = true;
 
-		InitializeProperties(*Section);
+		InitializeProperties(Section);
 	}
 }
 

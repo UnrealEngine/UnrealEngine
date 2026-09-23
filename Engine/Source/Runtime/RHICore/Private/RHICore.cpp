@@ -111,9 +111,10 @@ ERHIBindlessConfiguration UE::RHICore::GetBindlessConfigurationOnStartup(EShader
 
 	ERHIBindlessConfiguration BindlessConfiguration = ERHIBindlessConfiguration::Disabled;
 
-	if (const FConfigValue* ConfigValue = UE::RHIShaderPlatformConfig::GetConfigValueForShaderPlatform(GConfig, Platform, TEXTVIEW("BindlessConfiguration")))
+	FString ConfigValue;
+	if (UE::RHIShaderPlatformConfig::GetConfigValueForShaderPlatform(GConfig, Platform, TEXTVIEW("BindlessConfiguration"), ConfigValue))
 	{
-		GetBindlessConfigurationFromString(ConfigValue->GetValue(), BindlessConfiguration);
+		GetBindlessConfigurationFromString(ConfigValue, BindlessConfiguration);
 	}
 
 	return BindlessConfiguration;

@@ -524,24 +524,19 @@ void FLauncherProfileManager::LoadDeviceGroups( )
 	{
 		for (int Pass = 0; Pass < 2; Pass++)
 		{
-			const FConfigSection* LoadedDeviceGroups = (Pass == 0)
-				? GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, GEngineIni)     // legacy location (differs per-project & per-program)
-				: GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, ConfigFileName) // new location (common)
-			;
+			const FString& IniFile = (Pass == 0)
+				? GEngineIni      // legacy location (differs per-project & per-program)
+				: ConfigFileName; // new location (common)
 
-			if (LoadedDeviceGroups != nullptr)
+			// parse the configuration file entries into device groups
+			TArray<FString> DeviceGroupValues;
+			GConfig->GetArray(TEXT("Launcher.DeviceGroups"), TEXT("DeviceGroup"), DeviceGroupValues, IniFile);
+			for (const FString& DeviceGroupValue : DeviceGroupValues)
 			{
-				// parse the configuration file entries into device groups
-				for (FConfigSection::TConstIterator It(*LoadedDeviceGroups); It; ++It)
+				ILauncherDeviceGroupPtr DeviceGroup = ParseDeviceGroup(DeviceGroupValue);
+				if (DeviceGroup.IsValid())
 				{
-					if (It.Key() == TEXT("DeviceGroup"))
-					{
-						ILauncherDeviceGroupPtr DeviceGroup = ParseDeviceGroup(It.Value().GetValue());
-						if (DeviceGroup.IsValid())
-						{
-							DeviceGroups.Add(DeviceGroup);
-						}
-					}
+					DeviceGroups.Add(DeviceGroup);
 				}
 			}
 		}

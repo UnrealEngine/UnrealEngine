@@ -164,27 +164,25 @@ const FRpcConfig& UExternalRpcRegistry::GetRpcConfig()
 	FString ConfigName;
 	for (const TCHAR* Cursor = FCommandLine::Get(); (Cursor != nullptr) && FParse::Value(Cursor, TEXT("-rpcconfig="), ConfigName, false, &Cursor); )
 	{
-		const FConfigSection* Section = GConfig->GetSection(*ConfigName, false, GEngineIni);
-		if (Section)
+		FString SelectorType;
+		// put all the entries into the mapping
+		if (GConfig->ForEachValueInSection(*ConfigName, GEngineIni,
+				[&SelectorType](FName EntryName, const TCHAR* EntryValue)
+				{
+					// look for a special selector key
+					if (EntryName == TEXT("__Selector"))
+					{
+						SelectorType = EntryValue;
+						return;
+					}
+
+					int Port = FCString::Atoi(EntryValue);
+					if (Port > 0)
+					{
+						Config.PortMapping.Add(EntryName.ToString(), Port);
+					}
+				}))
 		{
-			FString SelectorType;
-			// put all the entries into the mapping
-			for (const TPair<FName, FConfigValue>& Pair : *Section)
-			{
-				// look for a special selector key
-				if (Pair.Key == TEXT("__Selector"))
-				{
-					SelectorType = Pair.Value.GetValue();
-					continue;
-				}
-
-				int Port = FCString::Atoi(*Pair.Value.GetValue());
-				if (Port > 0)
-				{
-					Config.PortMapping.Add(Pair.Key.ToString(), Port);
-				}
-			}
-
 			// now look for the active port (or look for a default entry if none given)
 			FString ActiveName = "Default";
 

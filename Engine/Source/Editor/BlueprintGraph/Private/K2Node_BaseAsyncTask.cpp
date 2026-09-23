@@ -676,26 +676,25 @@ UK2Node::ERedirectType UK2Node_BaseAsyncTask::DoPinsMatchForReconstruction(const
 		if (!bAsyncTaskPinRedirectMapInitialized)
 		{
 			bAsyncTaskPinRedirectMapInitialized = true;
-			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("/Script/Engine.Engine"), false, GEngineIni);
-			for (FConfigSection::TConstIterator It(*PackageRedirects); It; ++It)
+			TArray<FString> PinRedirects;
+			GConfig->GetArray(TEXT("/Script/Engine.Engine"), TEXT("K2AsyncTaskPinRedirects"), PinRedirects, GEngineIni);
+
+			for (const FString& PinRedirect : PinRedirects)
 			{
-				if (It.Key() == TEXT("K2AsyncTaskPinRedirects"))
+				FString ProxyClassString;
+				FString OldPinString;
+				FString NewPinString;
+
+				FParse::Value(*PinRedirect, TEXT("ProxyClassName="), ProxyClassString);
+				FParse::Value(*PinRedirect, TEXT("OldPinName="), OldPinString);
+				FParse::Value(*PinRedirect, TEXT("NewPinName="), NewPinString);
+
+				UClass* RedirectProxyClass = UClass::TryFindTypeSlow<UClass>(ProxyClassString);
+				if (RedirectProxyClass)
 				{
-					FString ProxyClassString;
-					FString OldPinString;
-					FString NewPinString;
-
-					FParse::Value(*It.Value().GetValue(), TEXT("ProxyClassName="), ProxyClassString);
-					FParse::Value(*It.Value().GetValue(), TEXT("OldPinName="), OldPinString);
-					FParse::Value(*It.Value().GetValue(), TEXT("NewPinName="), NewPinString);
-
-					UClass* RedirectProxyClass = UClass::TryFindTypeSlow<UClass>(ProxyClassString);
-					if (RedirectProxyClass)
-					{
-						FAsyncTaskPinRedirectMapInfo& PinRedirectInfo = AsyncTaskPinRedirectMap.FindOrAdd(*OldPinString);
-						TArray<UClass*>& ProxyClassArray = PinRedirectInfo.OldPinToProxyClassMap.FindOrAdd(*NewPinString);
-						ProxyClassArray.AddUnique(RedirectProxyClass);
-					}
+					FAsyncTaskPinRedirectMapInfo& PinRedirectInfo = AsyncTaskPinRedirectMap.FindOrAdd(*OldPinString);
+					TArray<UClass*>& ProxyClassArray = PinRedirectInfo.OldPinToProxyClassMap.FindOrAdd(*NewPinString);
+					ProxyClassArray.AddUnique(RedirectProxyClass);
 				}
 			}
 		}

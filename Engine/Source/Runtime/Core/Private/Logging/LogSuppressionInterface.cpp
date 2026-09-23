@@ -505,14 +505,11 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		PendingAssociations.Empty();
 
 		// first we do the config values
-		const FConfigSection* RefTypes = GConfig->GetSection(TEXT("Core.Log"), false, GEngineIni);
-		if (RefTypes != NULL)
-		{
-			for( FConfigSectionMap::TConstIterator It(*RefTypes); It; ++It )
+		GConfig->ForEachValueInSection(TEXT("Core.Log"), GEngineIni,
+			[this](FName CategoryName, const TCHAR* LogLevelValue)
 			{
-				ProcessCmdString(It.Key().ToString() + TEXT(" ") + It.Value().GetValue(), true);
-			}
-		}
+				ProcessCmdString(CategoryName.ToString() + TEXT(" ") + LogLevelValue, true);
+			});
 #if !UE_BUILD_SHIPPING
 		// and the command line overrides the config values
 		FString CmdLine(FCommandLine::Get());

@@ -999,17 +999,17 @@ static int32 SnapshotCoreRedirectSections()
 	}
 	for(const FString& IniName : GConfig->GetFilenames())
 	{
-		const FConfigSection* Section = GConfig->GetSection(TEXT("CoreRedirects"), false, IniName);
-		if(!Section)
+		TMap<FString, TArray<FString>> Keys;
+		if(!GConfig->ForEachValueInSection(TEXT("CoreRedirects"), IniName,
+			[&Keys, &Total](FName Key, const TCHAR* Value)
+			{
+				Keys.FindOrAdd(Key.ToString()).Add(Value);
+				++Total;
+			}))
 		{
 			continue;
 		}
-		TMap<FString, TArray<FString>>& Keys = GSavedCoreRedirectSections.FindOrAdd(IniName);
-		for(FConfigSection::TConstIterator It(*Section); It; ++It)
-		{
-			Keys.FindOrAdd(It.Key().ToString()).Add(It.Value().GetValue());
-			++Total;
-		}
+		GSavedCoreRedirectSections.Add(IniName, MoveTemp(Keys));
 	}
 	return Total;
 }

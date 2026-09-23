@@ -3375,13 +3375,10 @@ void UEditorEngine::ParseMapSectionIni(const TCHAR* InCmdParams, TArray<FString>
 void UEditorEngine::LoadMapListFromIni(const FString& InSectionName, TArray<FString>& OutMapList)
 {
 	// 
-	const FConfigSection* MapListList = GConfig->GetSection(*InSectionName, false, GEditorIni);
-	if (MapListList)
-	{
-		for (FConfigSectionMap::TConstIterator It(*MapListList) ; It ; ++It)
+	GConfig->ForEachValueInSection(*InSectionName, GEditorIni,
+		[this, &InSectionName, &OutMapList](FName EntryType, const TCHAR* ValueString)
 		{
-			FName EntryType = It.Key();
-			const FString& EntryValue = It.Value().GetValue();
+			const FString EntryValue = ValueString;
 
 			if (EntryType == NAME_Map)
 			{
@@ -3396,10 +3393,9 @@ void UEditorEngine::LoadMapListFromIni(const FString& InSectionName, TArray<FStr
 			else
 			{
 				UE_LOGF(LogEditor, Warning, "Invalid entry in map ini list: %ls, %ls=%ls",
-					*InSectionName, *(EntryType.ToString()), *EntryValue);
+					*InSectionName, *EntryType.ToString(), *EntryValue);
 			}
-		}
-	}
+		});
 }
 
 void UEditorEngine::SyncBrowserToObjects( const TArray<UObject*>& InObjectsToSync, bool bFocusContentBrowser )

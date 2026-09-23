@@ -566,19 +566,16 @@ private:
 
 		GConfig->GetString(STR_ConfigSection, STR_ConfigDirectoryKey, LastDirectory, GEditorPerProjectIni);
 
-		const FConfigSection* Sec = GConfig->GetSection(STR_ConfigSection, false, GEditorPerProjectIni);
-		if (Sec)
+		TArray<FString> List;
+		GConfig->GetArray(STR_ConfigSection, *NAME_ConfigRecentsFilesyKey.ToString(), List, GEditorPerProjectIni);
+
+		int32 ListNum = FMath::Min(List.Num(), MaxNumberOfFiles);
+
+		RecentsFiles.Reserve(ListNum);
+		// GetArray returns file order, with most recent first, but we want to insert oldest first
+		for (int32 Index = 0; Index < ListNum; ++Index)
 		{
-			TArray<FConfigValue> List;
-			Sec->MultiFind(NAME_ConfigRecentsFilesyKey, List);
-
-			int32 ListNum = FMath::Min(List.Num(), MaxNumberOfFiles);
-
-			RecentsFiles.Reserve(ListNum);
-			for (int32 Index = 0; Index < ListNum; ++Index)
-			{
-				RecentsFiles.Add(List[Index].GetValue());
-			}
+			RecentsFiles.Add(List[ListNum - 1 - Index]);
 		}
 	}
 

@@ -2,12 +2,11 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 #include "RHIShaderPlatform.h"
 
 class FConfigCacheIni;
-class FConfigSection;
-struct FConfigValue;
 
 // Utility functions primarily for FShaderPlatformConfig, which is located in RenderCore.
 // These functions are in RHI/Internal to centralize the config naming logic.
@@ -17,12 +16,17 @@ namespace UE::RHIShaderPlatformConfig
 
 	RHI_API void GetConfigSectionNameForShaderPlatform(FStringBuilderBase& OutSectionName, EShaderPlatform ShaderPlatform);
 
-	RHI_API const FConfigSection* GetConfigSectionForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform, FStringBuilderBase& OutSectionName);
-	RHI_API const FConfigSection* GetConfigSectionForShaderPlatform(EShaderPlatform ShaderPlatform, FStringBuilderBase& OutSectionName);
+	RHI_API bool ForEachValueInSectionForShaderPlatform(
+		FConfigCacheIni* Config,
+		EShaderPlatform ShaderPlatform,
+		FStringBuilderBase& OutSectionName,
+		TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor);
 
-	RHI_API const FConfigSection* GetConfigSectionForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform);
-	RHI_API const FConfigSection* GetConfigSectionForShaderPlatform(EShaderPlatform ShaderPlatform);
+	RHI_API bool ForEachValueInSectionForShaderPlatform(
+		EShaderPlatform ShaderPlatform,
+		FStringBuilderBase& OutSectionName,
+		TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor);
 
-	RHI_API const FConfigValue* GetConfigValueForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform, FStringView SettingName);
-	RHI_API const FConfigValue* GetConfigValueForShaderPlatform(EShaderPlatform ShaderPlatform, FStringView SettingName);
+	RHI_API bool GetConfigValueForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform, FStringView SettingName, FString& OutValue);
+	RHI_API bool GetConfigValueForShaderPlatform(EShaderPlatform ShaderPlatform, FStringView SettingName, FString& OutValue);
 }
