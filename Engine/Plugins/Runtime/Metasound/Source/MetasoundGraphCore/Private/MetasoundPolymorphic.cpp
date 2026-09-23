@@ -15,6 +15,13 @@ namespace Metasound
 	void FPolyRegistry::Register(const FPolyTypeInfo& Info)
 	{
 		UE::TWriteScopeLock WriteLock(Lock);
+
+		// Walked without re-taking the lock we are already holding: the RW lock is not reentrant,
+		// so going through IsChildOf here would deadlock against ourselves.
+		checkf(!IsChildOfNoLock(Info.BaseTypeName, Info.TypeName),
+			TEXT("Polymorphic type '%s' would introduce a cycle: its base '%s' already derives from it."),
+			*Info.TypeName.ToString(), *Info.BaseTypeName.ToString());
+
 		Map.Add(Info.TypeName, Info);
 	}
 
@@ -55,7 +62,11 @@ namespace Metasound
 		}
 
 		UE::TReadScopeLock ReadLock(Lock);
+		return IsChildOfNoLock(InDataType, InPotentialBase);
+	}
 
+	bool FPolyRegistry::IsChildOfNoLock(const FName InDataType, const FName InPotentialBase) const
+	{
 		// A chain cannot legitimately visit more types than are registered, so this doubles as a
 		// cycle guard. Spinning here would hold the read lock and starve every writer, and base
 		// names can come from data: see the Cat schemas loaded out of JSON.

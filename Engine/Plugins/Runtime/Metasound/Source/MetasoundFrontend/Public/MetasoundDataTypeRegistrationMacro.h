@@ -232,10 +232,9 @@ namespace Metasound::Frontend
 				RegistryInfo.ProxyGeneratorClass = nullptr;
 			}
 
-			using Base = typename TPolymorphicTraits<TDataType>::BaseType;
 			RegistryInfo.bIsPolymorphic = TPolymorphicTraits<TDataType>::bIsPolymorphic;
 			RegistryInfo.bIsAbstract = TPolymorphicTraits<TDataType>::bIsAbstract;
-			RegistryInfo.ParentDataTypeName = GetMetasoundDataTypeName<Base>();
+			RegistryInfo.ParentDataTypeName = GetPolymorphicBaseDataTypeName<TDataType>();
 			return RegistryInfo;
 		}
 
@@ -481,10 +480,9 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 					using FPolyTraits = TPolymorphicTraits<TDataType>;
 					if constexpr (FPolyTraits::bIsPolymorphic)
 					{
-						using BaseType = FPolyTraits::BaseType;
 						this->PolymorphicInterface = MakeShared<FPolymorphicDataTypeBase>(
 							GetMetasoundDataTypeName<TDataType>(),
-							GetMetasoundDataTypeName<BaseType>(),
+							GetPolymorphicBaseDataTypeName<TDataType>(),
 							FPolyTraits::bIsAbstract);
 					}
 				}

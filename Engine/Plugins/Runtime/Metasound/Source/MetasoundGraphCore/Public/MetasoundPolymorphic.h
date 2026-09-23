@@ -102,11 +102,31 @@ namespace Metasound
 		METASOUNDGRAPHCORE_API void GetAllRegisteredTypes(TArray<FPolyTypeInfo>& Out) const;
 
 	private:
+		/** The ancestor walk itself, for callers that already hold the lock. Register needs this:
+		 *  the lock is not reentrant, so its cycle check cannot go back through IsChildOf.
+		 */
+		bool IsChildOfNoLock(const FName InDataType, const FName InPotentialBase) const;
+
 		// Registration is not confined to startup: activating a GameFeature plugin registers data
 		// types while graphs are already rendering on other threads.
 		mutable FTransactionallySafeRWLock Lock;
 		TMap<FName, FPolyTypeInfo> Map;
 	};
+
+	template <typename T>
+	FName GetPolymorphicBaseDataTypeName()
+	{
+		using Base = typename TPolymorphicTraits<T>::BaseType;
+		if constexpr (TPolymorphicTraits<T>::bIsPolymorphic && !std::is_void_v<Base>)
+		{
+			static_assert(!std::is_same_v<Base, T>, "Polymorphic BaseType must not equal T");
+			return GetMetasoundDataTypeName<Base>();
+		}
+		else
+		{
+			return NAME_None;
+		}
+	}
 
 	template <typename T>
 	struct TPolyRegistrar
@@ -118,17 +138,7 @@ namespace Metasound
 			Info.TypeName = ThisName;
 			Info.bIsPolymorphic = TPolymorphicTraits<T>::bIsPolymorphic;
 
-			if constexpr (TPolymorphicTraits<T>::bIsPolymorphic)
-			{
-				using Base = TPolymorphicTraits<T>::BaseType;
-				static const FName BaseName = GetMetasoundDataTypeName<Base>();
-				static_assert(!std::is_same_v<Base, T>, "Polymorphic BaseType must not equal T");
-				Info.BaseTypeName = BaseName;
-			}
-			else
-			{
-				Info.BaseTypeName = NAME_None;
-			}
+			Info.BaseTypeName = GetPolymorphicBaseDataTypeName<T>();
 			PRAGMA_DISABLE_INTERNAL_WARNINGS
 			FPolyRegistry::Get().Register(Info);
 			PRAGMA_ENABLE_INTERNAL_WARNINGS

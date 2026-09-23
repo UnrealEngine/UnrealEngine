@@ -1483,8 +1483,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		void FPolymorphicDataTypeBase::ResolveParent(const IDataTypeRegistry& InRegistry) const
 		{
-			static const FName VoidString = TEXT("void");
-			if (!ParentDataType.IsValid() && !ParentTypeName.IsNone() && ParentTypeName != VoidString)
+			if (!ParentDataType.IsValid() && !ParentTypeName.IsNone())
 			{
 				if (const IDataTypeRegistryEntry* Entry = InRegistry.FindDataTypeRegistryEntry(ParentTypeName))
 				{
