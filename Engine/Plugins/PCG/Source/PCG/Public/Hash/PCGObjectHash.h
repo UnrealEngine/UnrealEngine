@@ -97,7 +97,7 @@ public:
 	explicit FPCGObjectHash(FPCGObjectHashContext* InContext);
 	~FPCGObjectHash();
 
-	FHash GetHash(bool bVerbose = false) const;
+	PCG_API FHash GetHash(bool bVerbose = false) const;
 
 private:
 	FHash GetHashInternal(bool bVerbose, uint32 Level) const;
