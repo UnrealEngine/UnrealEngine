@@ -13,6 +13,10 @@
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Common/Containers/Array.h"
+#include "uLang/Common/Containers/Map.h"
+#include "uLang/Common/Containers/RangeView.h"
+
+#include "Containers/ArrayView.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -40,12 +44,28 @@ public:
 
     TArray<CClass*> _SuperInterfaces;
 
+    // Struct containing a class and the version the class is available at from the perspective of this enclosing class
+    struct SClassAtVersion
+    {
+        CClass* _Class;
+
+        // The lowest UploadedAtFNVersion where the class is visible.
+        // Computed as the maximum version along each unique inheritance chain then
+        // accumulated as a minimum across all paths for each unique type. This resolves
+        // diamond inheritance of super types that are exposed under different versions as
+        // the earliest version for each unique type.
+        uint64_t _AvailableAtVersion;
+    };
+
     // Analysis of a class's inheritance closure: the class itself, followed by every class and interface it transitively inherits
     // (through the superclass chain and super-interface edges).
     // If the inheritance was cyclic through the original CClass, _bCyclic=true and _OriginalAndInherited holds only the class itself.
     struct SInheritanceClosure
     {
-        TArray<CClass*> _OriginalAndInherited; // This CClass, followed by all transitively inherited classes and interfaces.
+        // This CClass first (version 0), then all transitively inherited classes and interfaces,
+        // sorted in ascending order by _AvailableAtVersion such that views into the inheritance chain at a given
+        // version are simply a slice of the array.
+        TArray<SClassAtVersion> _OriginalAndInherited;
         bool _bCyclic = false;                 // Whether a cycle back through the analyzed class was found while building the closure.
     };
 
@@ -97,6 +117,14 @@ public:
 
     CClass* _Negative{nullptr};
 
+    // Specific versions that this class's direct super-types are available for as defined by
+    // @available attributes on the super-type expression.
+    //
+    // Keyed on the super type's generalized class. Queries to this map are normlalized through
+    // the queried class's generalized type such that both both polarities are covered by one entry.
+    // Absent classes are assumed unconditionally available.
+    TMap<const CClass*, uint64_t> _SuperTypeAvailableAtVersions;
+
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     // Methods
 
@@ -141,6 +169,29 @@ public:
     // The interfaces this type satisfies -- the interface entries of the inheritance closure, i.e. this
     // type itself if it is an interface, plus every transitively inherited interface.
     UE_API TArray<CClass*> GetImplementedInterfaces() const;
+
+    // Retrieve an array of the unique set of super-types for this class at the specified version.
+    // Always returns this class plus any super-class and interface reachable through references to
+    // super-types that are available at UploadedAtFNVersion.
+    UE_API TArrayView<const SClassAtVersion> GetInheritanceClosureAtVersion(uint64_t UploadedAtFNVersion) const;
+
+    // Version-aware variant of GetImplementedInterfaces that returns only the interfaces retrieved from
+    // GetInheritanceClosureAtVersion.
+    UE_API TArray<CClass*> GetImplementedInterfaces(uint64_t UploadedAtFNVersion) const;
+
+    // Record that this class's reference to the direct super-type SuperType only exists for packages
+    // uploaded at Version or later.
+    UE_API void SetSuperTypeAvailableAtVersion(const CClass& SuperType, uint64_t Version);
+
+    // Retrieve the version at which the specified super-type becomes available (0 if it is always available).
+    // SuperType must be a direct super-type of this class.
+    UE_API uint64_t GetSuperTypeAvailableAtVersion(const CClass& SuperType) const;
+
+    // Check whether SuperType is visible as a direct super-type to this class at the given version.
+    UE_API bool IsSuperTypeAvailable(const CClass& SuperType, uint64_t UploadedAtFNVersion) const;
+
+    // Retrieve this class's super class if it is visible to the specified version, null otherwise.
+    UE_API CClass* GetAvailableSuperclass(uint64_t UploadedAtFNVersion) const;
 
     // Is this a class (rather than an interface or struct)?
     bool IsClass() const { return _ClassKind == EClassKind::Class; }

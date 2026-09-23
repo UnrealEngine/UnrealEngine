@@ -1621,8 +1621,8 @@ namespace {
     // if it is an interface). If an interface is in the result, none of its super-interfaces are.
     TInterfaceSet FindCommonInterfaces(const CClass& Lhs, const CClass& Rhs, const uint32_t UploadedAtFnVersion)
     {
-        TArray<CClass*> LhsInterfaces = Lhs.GetImplementedInterfaces();
-        TArray<CClass*> RhsInterfaces = Rhs.GetImplementedInterfaces();
+        TArray<CClass*> LhsInterfaces = Lhs.GetImplementedInterfaces(UploadedAtFnVersion);
+        TArray<CClass*> RhsInterfaces = Rhs.GetImplementedInterfaces(UploadedAtFnVersion);
         TInterfaceSet CommonInterfaces;
         for (const CClass* LhsInterface : LhsInterfaces)
         {
@@ -1797,8 +1797,9 @@ namespace {
             if (Class1.IsInterface())
             {
                 return MatchAncestorInterfaces(
-                    Class1._SuperInterfaces, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                    Class1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
                     Class2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
+                    UploadedAtFnVersion,
                     F);
             }
             else if (Class2.IsInterface())
@@ -1809,11 +1810,12 @@ namespace {
                 // multiple paths.
                 bool Matched = false;
                 TSet<const CClass*> Visited;
-                for (const CClass* I = &Class1; I; I = I->_Superclass)
+                for (const CClass* I = &Class1; I; I = I->GetAvailableSuperclass(UploadedAtFnVersion))
                 {
                     if (!MatchAncestorInterfaces(
-                        I->_SuperInterfaces, Type1Polarity, Arg1,
+                        *I, Type1Polarity, Arg1,
                         Class2, Type2Polarity, Arg2,
+                        UploadedAtFnVersion,
                         F, Matched, Visited))
                     {
                         return false;
@@ -1828,7 +1830,7 @@ namespace {
                     return false;
                 }
 
-                if (const CClass* Superclass = Class1._Superclass)
+                if (const CClass* Superclass = Class1.GetAvailableSuperclass(UploadedAtFnVersion))
                 {
                     return uLang::Invoke(
                         F,
@@ -1860,12 +1862,15 @@ namespace {
         }
         if (VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFields(UploadedAtFnVersion))
         {
+            // Since Class1 and Class2 share a generalized class here,
+            //     we only need to check the @available version for one of them
             if (Class1._Superclass && Class2._Superclass)
             {
-                if (!MatchClassClass(
-                    *Class1._Superclass, Type1Polarity, Arg1,
-                    *Class2._Superclass, Type2Polarity, Arg2,
-                    UploadedAtFnVersion, F))
+                if (Class1.IsSuperTypeAvailable(*Class1._Superclass, UploadedAtFnVersion)
+                    && !MatchClassClass(
+                        *Class1._Superclass, Type1Polarity, Arg1,
+                        *Class2._Superclass, Type2Polarity, Arg2,
+                        UploadedAtFnVersion, F))
                 {
                     return false;
                 }
@@ -1880,6 +1885,10 @@ namespace {
                 "Classes with the same definition should have the same number of super interfaces");
             for (int32_t SuperIndex = 0; SuperIndex != NumSuperInterfaces; ++SuperIndex)
             {
+                if (!Class1.IsSuperTypeAvailable(*Class1._SuperInterfaces[SuperIndex], UploadedAtFnVersion))
+                {
+                    continue;
+                }
                 if (!MatchClassClass(
                     *Class1._SuperInterfaces[SuperIndex], Type1Polarity, Arg1,
                     *Class2._SuperInterfaces[SuperIndex], Type2Polarity, Arg2,
@@ -1892,16 +1901,22 @@ namespace {
         return true;
     }
 
-    template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction, typename TVisited>
+    template <typename TArg1, typename TArg2, typename TFunction, typename TVisited>
     bool MatchAncestorInterfaces(
-        const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CClass& Class1, ETypePolarity Type1Polarity, TArg1&& Arg1,
         const CClass& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
+        const uint32_t UploadedAtFnVersion,
         TFunction F,
         bool& Matched,
         TVisited& Visited)
     {
-        for (const CClass* Interface1 : SuperInterfaces1)
+        for (const CClass* Interface1 : Class1._SuperInterfaces)
         {
+            // Skip references to interfaces that are hidden by an @available version
+            if (!Class1.IsSuperTypeAvailable(*Interface1, UploadedAtFnVersion))
+            {
+                continue;
+            }
             if (Visited.Contains(Interface1))
             {
                 continue;
@@ -1924,8 +1939,8 @@ namespace {
                 Matched = true;
             }
             else if (!MatchAncestorInterfaces(
-                Interface1->_SuperInterfaces, Type1Polarity, Arg1,
-                Interface2, Type2Polarity, Arg2, F, Matched, Visited))
+                *Interface1, Type1Polarity, Arg1,
+                Interface2, Type2Polarity, Arg2, UploadedAtFnVersion, F, Matched, Visited))
             {
                 // Recursive call's use of `F` failed.  Bail out.
                 return false;
@@ -1934,31 +1949,35 @@ namespace {
         return true;
     }
 
-    template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction>
+    template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchAncestorInterfaces(
-        const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CClass& Class1, ETypePolarity Type1Polarity, TArg1&& Arg1,
         const CClass& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
+        const uint32_t UploadedAtFnVersion,
         TFunction F, bool& Matched)
     {
         TSet<const CClass*> Visited;
         return MatchAncestorInterfaces(
-            SuperInterfaces1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Class1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
             Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
+            UploadedAtFnVersion,
             F,
             Matched,
             Visited);
     }
 
-    template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction>
+    template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchAncestorInterfaces(
-        const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CClass& Class1, ETypePolarity Type1Polarity, TArg1&& Arg1,
         const CClass& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
+        const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
         bool Matched = false;
         return MatchAncestorInterfaces(
-            SuperInterfaces1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Class1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
             Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
+            UploadedAtFnVersion,
             F,
             Matched) && Matched;
     }
@@ -3289,7 +3308,7 @@ TOptional<CTupleType::ElementArray> JoinElements(
 
 const CClass* JoinClasses(const CClass& Class1, const CClass& Class2, const uint32_t UploadedAtFnVersion)
 {
-    auto CollectHierarchy = [] (const CClass* Class) -> TArray<const CClass*>
+    auto CollectHierarchy = [UploadedAtFnVersion] (const CClass* Class) -> TArray<const CClass*>
     {
         TArray<const CClass*> Hierarchy;
         CVisitSet VisitSet;
@@ -3300,7 +3319,7 @@ const CClass* JoinClasses(const CClass& Class1, const CClass& Class2, const uint
                 return {};
             }
             Hierarchy.Push(Class);
-            Class = Class->_Superclass;
+            Class = Class->GetAvailableSuperclass(UploadedAtFnVersion);
         }
         return Hierarchy;
     };

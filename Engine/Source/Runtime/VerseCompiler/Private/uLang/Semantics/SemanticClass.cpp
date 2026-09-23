@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Common/Misc/MathUtils.h"
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/MemberOrigin.h"
@@ -10,6 +11,9 @@
 #include "uLang/Semantics/VisitSet.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/SourceProject/VerseVersion.h"
+
+#include "Algo/Find.h"
+
 
 namespace uLang
 {
@@ -100,8 +104,11 @@ bool CClass::IsSubtypeOf(const CClass& Type) const
 {
     // The inheritance closure is this class plus everything reachable through the superclass chain and
     // super-interface edges, so the reflexive subtype test is just membership.
-    return GetOrComputeInheritanceClosure()._OriginalAndInherited.Contains(&Type);
+    return GetOrComputeInheritanceClosure()._OriginalAndInherited.FindByPredicate(
+        [&Type](SClassAtVersion& In){ return In._Class == &Type; }) != nullptr;
 }
+
+using ::MoveTemp; // Hack to bring MoveTemp into uLang so it can be found by ADL for StableSortBy
 
 const CClass::SInheritanceClosure& CClass::GetOrComputeInheritanceClosure() const
 {
@@ -109,50 +116,71 @@ const CClass::SInheritanceClosure& CClass::GetOrComputeInheritanceClosure() cons
     // have initialized inheritance -- the closure is cached, so those super edges must be final or a
     // later change would invalidate it. Starts with this class, then walks the superclass chain and
     // super-interface edges; a cycle back to this class yields a cyclic closure holding only this class.
+    //
+    // An ancestor's _AvailableAtVersion is the lowest version that it is available in, gathered for each
+    // unique inheritance chain by taking the max of the @available versions that led to it. Where a super-type
+    // exists in the hierarchy multiple times, the lowest version it is available at persists in the closure
+    // since this is the version that semantically exposes it to the program.
     if (!_InheritanceClosure.IsSet())
     {
-        ULANG_ASSERT(_bInheritanceInitialized);
+        TArrayG<SClassAtVersion, TInlineElementAllocator<8>> Pending;
+        TArray<SClassAtVersion> Seen; // Moved into the closure on completion
+
+        auto VisitClass = [&Seen, &Pending](const CClass* Class, uint64_t AvailableAtVersion)
+        {
+            ULANG_ASSERT(Class->_bInheritanceInitialized);
+
+            if (Class->_Superclass)
+            {
+                const uint64_t AccumulatedVersion = CMath::Max(Class->GetSuperTypeAvailableAtVersion(*Class->_Superclass), AvailableAtVersion);
+                Pending.Add(SClassAtVersion{ Class->_Superclass, AccumulatedVersion });
+            }
+            for (CClass* SuperInterface : Class->_SuperInterfaces)
+            {
+                const uint64_t AccumulatedVersion = CMath::Max(Class->GetSuperTypeAvailableAtVersion(*SuperInterface), AvailableAtVersion);
+                Pending.Add(SClassAtVersion{ SuperInterface, AccumulatedVersion });
+            }
+        };
+
         // The closure stores non-const pointers and the cache is mutable, so dropping const here is safe.
-        SInheritanceClosure Closure;
-        Closure._OriginalAndInherited.Add(const_cast<CClass*>(this));
-        TArrayG<CClass*, TInlineElementAllocator<8>> Pending;
-        TArrayG<const CClass*, TInlineElementAllocator<8>> Seen;
-        Seen.Add(this);
-        if (_Superclass)
-        {
-            Pending.Add(_Superclass);
-        }
-        for (CClass* SuperInterface : _SuperInterfaces)
-        {
-            Pending.Add(SuperInterface);
-        }
+        CClass* This = const_cast<CClass*>(this);
+        Seen.Add(SClassAtVersion{ This, 0 });
+        VisitClass(This, 0);
+
+        bool bIsCyclic = false;
         while (Pending.Num())
         {
-            CClass* Current = Pending.Pop(false);
-            if (Current == this)
+            SClassAtVersion Current = Pending.Pop(false);
+            if (Current._Class == this)
             {
-                Closure._OriginalAndInherited.SetNum(1);
-                Closure._bCyclic = true;
+                Seen.SetNum(1);
+                bIsCyclic = true;
                 break;
             }
-            if (Seen.Contains(Current))
-            {
-                continue;
-            }
-            Seen.Add(Current);
 
-            ULANG_ASSERT(Current->_bInheritanceInitialized);
-            Closure._OriginalAndInherited.Add(Current);
-            if (Current->_Superclass)
+            // @todo: Really this should be SClassAtVersion* Existing = Algo::FindBy(Seen, Class, &SClassAtVersion::_Class)
+            SClassAtVersion* Existing = Seen.FindByPredicate([Current](SClassAtVersion& In){ return In._Class == Current._Class; });
+            if (Existing)
             {
-                Pending.Add(Current->_Superclass);
+                // If we've already seen this class at a version <= this one, we can just skip it all
+                if (Current._AvailableAtVersion >= Existing->_AvailableAtVersion)
+                {
+                    continue;
+                }
+
+                // Update the current min version and recurse back into the class under this new version
+                Existing->_AvailableAtVersion = Current._AvailableAtVersion;
             }
-            for (CClass* SuperInterface : Current->_SuperInterfaces)
+            else
             {
-                Pending.Add(SuperInterface);
+                Seen.Add(Current);
             }
+
+            VisitClass(Current._Class, Current._AvailableAtVersion);
         }
-        _InheritanceClosure.Emplace(Move(Closure));
+
+        Algo::StableSortBy(Seen, &SClassAtVersion::_AvailableAtVersion);
+        _InheritanceClosure.Emplace(SInheritanceClosure{ MoveTemp(Seen), bIsCyclic });
     }
     return _InheritanceClosure.GetValue();
 }
@@ -166,14 +194,73 @@ void CClass::SetInheritanceInitialized()
 TArray<CClass*> CClass::GetImplementedInterfaces() const
 {
     TArray<CClass*> Interfaces;
-    for (CClass* Member : GetOrComputeInheritanceClosure()._OriginalAndInherited)
+    for (const SClassAtVersion& Entry : GetOrComputeInheritanceClosure()._OriginalAndInherited)
     {
-        if (Member->IsInterface())
+        if (Entry._Class->IsInterface())
         {
-            Interfaces.Add(Member);
+            Interfaces.Add(Entry._Class);
         }
     }
     return Interfaces;
+}
+
+TArrayView<const CClass::SClassAtVersion> CClass::GetInheritanceClosureAtVersion(uint64_t UploadedAtFNVersion) const
+{
+    // Since the closure is sorted by version, we just return the head of the array up to (and including) the specified version
+    const TArray<SClassAtVersion>& Entries = GetOrComputeInheritanceClosure()._OriginalAndInherited;
+
+    TArrayView<const SClassAtVersion> EntriesView = MakeArrayView(Entries.GetData(), Entries.Num());
+    const int32 Num = Algo::UpperBoundBy(EntriesView, UploadedAtFNVersion, &SClassAtVersion::_AvailableAtVersion);
+    return EntriesView.Left(Num);
+}
+
+TArray<CClass*> CClass::GetImplementedInterfaces(uint64_t UploadedAtFNVersion) const
+{
+    TArray<CClass*> Interfaces;
+    for (const SClassAtVersion& Entry : GetInheritanceClosureAtVersion(UploadedAtFNVersion))
+    {
+        if (Entry._Class->IsInterface())
+        {
+            Interfaces.Add(Entry._Class);
+        }
+    }
+    return Interfaces;
+}
+
+void CClass::SetSuperTypeAvailableAtVersion(const CClass& SuperType, uint64_t Version)
+{
+    ULANG_ASSERTF(this == _Generalized, "SetSuperTypeAvailableAtVersion should only be called for generalized classes");
+    ULANG_ASSERTF(!_InheritanceClosure.IsSet(), "Attempting to assign an available attribute to a super-type after inheritance closure has been cached");
+
+    uint64_t& EntryVersion = _SuperTypeAvailableAtVersions.FindOrInsert(SuperType._Generalized, Version)._Value;
+
+    // Fallback - in the case of multiple @available attributes, keep the least restrictive version. This should not really happen in practice because
+    //    we only consider the first @available attribute on super-type expressions.
+    EntryVersion = CMath::Min(EntryVersion, Version);
+}
+
+uint64_t CClass::GetSuperTypeAvailableAtVersion(const CClass& SuperType) const
+{
+    if (_Generalized->_SuperTypeAvailableAtVersions.Num() == 0)
+    {
+        return 0;
+    }
+    const uint64_t* Version = _Generalized->_SuperTypeAvailableAtVersions.Find(SuperType._Generalized);
+    return Version ? *Version : 0;
+}
+
+bool CClass::IsSuperTypeAvailable(const CClass& SuperType, uint64_t UploadedAtFNVersion) const
+{
+    return GetSuperTypeAvailableAtVersion(SuperType) <= UploadedAtFNVersion;
+}
+
+CClass* CClass::GetAvailableSuperclass(uint64_t UploadedAtFNVersion) const
+{
+    if (_Superclass && GetSuperTypeAvailableAtVersion(*_Superclass) <= UploadedAtFNVersion)
+    {
+        return _Superclass;
+    }
+    return nullptr;
 }
 
 const CTypeType* CClass::GetTypeType() const
@@ -236,8 +323,9 @@ bool CClass::IsUnique() const
 
 bool CClass::HasOrInheritsVar() const
 {
-    for (CClass* OriginalOrInherited : GetOrComputeInheritanceClosure()._OriginalAndInherited)
+    for (const SClassAtVersion& Entry : GetOrComputeInheritanceClosure()._OriginalAndInherited)
     {
+        CClass* OriginalOrInherited = Entry._Class;
         // For interfaces, HasVar is only checked under a version flag.
         if (!OriginalOrInherited->IsInterface()
             || VerseFN::UploadedAtFNVersion::DisallowGlobalInstancesOfInterfaceVars(OriginalOrInherited->GetPackage()->_UploadedAtFNVersion))
@@ -427,6 +515,11 @@ SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrig
     // overriding definition be visited before the definition or override it overrides. The walk
     // ensures this by going most-derived first: self, then the superclass chain, then the
     // super-interfaces of each class in chain order, each super-interface expanded before the next.
+    //
+    // Super-types can be hidden if the package's version is below their @available version.
+    // In this case, all of their members are also hidden in order to prevent new code from introducing
+    // ambiguous symbol lookups
+    const uint64_t ContextVersion = ContextPackage ? ContextPackage->_UploadedAtFNVersion : ~uint64_t(0);
 
     SmallDefinitionArray Result;
 
@@ -445,7 +538,7 @@ SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrig
     }
 
     int32_t ChainCount = 1;  // `this` — counted regardless of Origin, for Phase 2.
-    for (const CClass* C = _Superclass; C && C->TryMarkVisited(VisitSet); C = C->_Superclass)
+    for (const CClass* C = GetAvailableSuperclass(ContextVersion); C && C->TryMarkVisited(VisitSet); C = C->GetAvailableSuperclass(ContextVersion))
     {
         Result.Append(C->FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitSet));
         ++ChainCount;
@@ -458,7 +551,10 @@ SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrig
     {
         for (const CClass* SuperInterface : C->_SuperInterfaces)
         {
-            Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
+            if (C->IsSuperTypeAvailable(*SuperInterface, ContextVersion))
+            {
+                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
+            }
         }
         C = C->_Superclass;
     }

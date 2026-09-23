@@ -1300,7 +1300,9 @@ public:
     // mismatch this checks for can only harm a consumer if the signature actually reaches that
     // consumer through a digest, so a definition that never ships in any digest produces no
     // observable mismatch and flagging it would be noise.
-    void DetectAvailableMismatch(const CDefinition& Dependee, const CDefinition& Dependency, const Vst::Node* GlitchNode)
+    // DependeeExpressionAvailableAtVersion specifies the available-at version of the expression that
+    // defines the dependency (such as a super-type expression).
+    void DetectAvailableMismatch(const CDefinition& Dependee, const CDefinition& Dependency, const Vst::Node* GlitchNode, uint64_t DependeeExpressionAvailableAtVersion = 0)
     {
         const CAstPackage* DependeePackage = Dependee._EnclosingScope.GetPackage();
         ULANG_ASSERTF(DependeePackage, "Definitions reaching this check are expected to live in a package.");
@@ -1312,18 +1314,13 @@ public:
         {
             return;
         }
-        const TOptional<uint64_t> DependencyAvailableAtVersion = GetCachedCombinedAvailableAttributeVersion(Dependency);
-        if (!DependencyAvailableAtVersion.IsSet())
+        const uint64_t DependeeVersion         = GetCachedCombinedAvailableAttributeVersion(Dependee).Get(0);
+        const uint64_t DependencyVersion       = GetCachedCombinedAvailableAttributeVersion(Dependency).Get(0);
+        const uint64_t CombinedDependeeVersion = CMath::Max(DependeeVersion, DependeeExpressionAvailableAtVersion);
+        if (CombinedDependeeVersion >= DependencyVersion)
         {
             return;
         }
-        const TOptional<uint64_t> DependeeAvailableAtVersion = GetCachedCombinedAvailableAttributeVersion(Dependee);
-        if (DependeeAvailableAtVersion.IsSet() && DependeeAvailableAtVersion.GetValue() >= DependencyAvailableAtVersion.GetValue())
-        {
-            return;
-        }
-        const uint64_t DependeeVersion = DependeeAvailableAtVersion.Get(0);
-        const uint64_t DependencyVersion = DependencyAvailableAtVersion.GetValue();
         AppendGlitch(
             GlitchNode,
             EDiagnostic::ErrSemantic_Inaccessible,
@@ -1336,22 +1333,21 @@ public:
                 DependencyVersion / 100, DependencyVersion % 100));
     }
 
-    //-------------------------------------------------------------------------------------------------
     // Apply DetectAvailableMismatch to the parents that the digest emitter will actually emit for
-    // this class or interface. Inheritance edges are part of the digest signature but are not
-    // reached by the type walk in DetectInaccessibleTypeDependencies (which visits the child's own
-    // type, not its parents'), so the per-edge check would otherwise never see them.
+    // this class or interface. References to super-types are part of the digest signature but are
+    // not reached by the type walk in DetectInaccessibleTypeDependencies (which visits the child's
+    // own type, not its parents'), so the per-super-type check would otherwise never see them.
     //
     // The digest emitter skips parents that are not visible in the consumer's digest scope and
     // walks up to the next accessible ancestor. This mirrors that traversal: when a direct parent
     // is not visible in the dependee's digest, we recurse into its parents instead so the check
     // runs against whatever the digest will actually reference.
     void DetectAvailableMismatchInInheritance(
-        const CDefinition& Dependee,
-        const CClass* Superclass,
-        const TArray<CClass*>& SuperInterfaces,
+        const CClass& Class,
         const Vst::Node* GlitchNode)
     {
+        const CDefinition& Dependee = *Class._Generalized;
+
         // Use the most-restrictive digest the dependee appears in: PublicAPI for Universal-scope
         // dependees, InternalAPI for EpicInternal-scope ones. That digest's filter is what the
         // emitter uses when deciding whether to walk past a parent.
@@ -1360,15 +1356,19 @@ public:
             : SDigestScope{.bEpicInternal = true};
 
         TSet<const CDefinition*> Visited;
-        if (Superclass)
+        if (Class._Superclass)
         {
-            CheckInheritedClassInDigest(Dependee, *Superclass, DigestScope, Visited, GlitchNode);
+            const uint64_t SuperAvailablAt = Class.GetSuperTypeAvailableAtVersion(*Class._Superclass);
+
+            CheckInheritedClassInDigest(Dependee, *Class._Superclass, SuperAvailablAt, DigestScope, Visited, GlitchNode);
         }
-        for (const CClass* SuperInterface : SuperInterfaces)
+        for (const CClass* SuperInterface : Class._SuperInterfaces)
         {
             if (SuperInterface)
             {
-                CheckInheritedClassInDigest(Dependee, *SuperInterface, DigestScope, Visited, GlitchNode);
+                const uint64_t SuperAvailablAt = Class.GetSuperTypeAvailableAtVersion(*SuperInterface);
+
+                CheckInheritedClassInDigest(Dependee, *SuperInterface, SuperAvailablAt, DigestScope, Visited, GlitchNode);
             }
         }
     }
@@ -1376,6 +1376,7 @@ public:
     void CheckInheritedClassInDigest(
         const CDefinition& Dependee,
         const CClass& Class,
+        uint64_t InheritedTypeAvailableAtVersion,
         SDigestScope DigestScope,
         TSet<const CDefinition*>& Visited,
         const Vst::Node* GlitchNode)
@@ -1389,19 +1390,27 @@ public:
         if (GetAccessibilityScope(*ClassDefinition).IsVisibleInDigest(DigestScope))
         {
             // The emitter writes this class into the digest, so this is what the consumer sees.
-            DetectAvailableMismatch(Dependee, *ClassDefinition, GlitchNode);
+            DetectAvailableMismatch(Dependee, *ClassDefinition, GlitchNode, InheritedTypeAvailableAtVersion);
             return;
         }
-        // Hidden from the digest. The emitter walks past it; we follow.
+        // The class itself is not visible so check its super class and interfaces,
+        //      accumulating their @available versions as we go using the max available version so that
+        //      the most restrictive version in the originating hierarchy is used for version checks.
         if (Class._Superclass)
         {
-            CheckInheritedClassInDigest(Dependee, *Class._Superclass, DigestScope, Visited, GlitchNode);
+            const uint64_t MaxSuperAvailableAt = CMath::Max(InheritedTypeAvailableAtVersion,
+                Class.GetSuperTypeAvailableAtVersion(*Class._Superclass));
+
+            CheckInheritedClassInDigest(Dependee, *Class._Superclass, MaxSuperAvailableAt, DigestScope, Visited, GlitchNode);
         }
         for (const CClass* SuperInterface : Class._SuperInterfaces)
         {
             if (SuperInterface)
             {
-                CheckInheritedClassInDigest(Dependee, *SuperInterface, DigestScope, Visited, GlitchNode);
+                const uint64_t MaxSuperAvailableAt = CMath::Max(InheritedTypeAvailableAtVersion,
+                    Class.GetSuperTypeAvailableAtVersion(*SuperInterface));
+
+                CheckInheritedClassInDigest(Dependee, *SuperInterface, MaxSuperAvailableAt, DigestScope, Visited, GlitchNode);
             }
         }
     }
@@ -5326,7 +5335,7 @@ private:
         }
     }
 
-    void AddSuperType(CClass& Class, const CTypeBase* NegativeSuperType, const CTypeBase* PositiveSuperType, const CAstNode& AstNode)
+    const CClass* AddSuperType(CClass& Class, const CTypeBase* NegativeSuperType, const CTypeBase* PositiveSuperType, const CAstNode& AstNode)
     {
         // Don't allow inheriting from an attribute class.
         const Vst::Node* VstNode = AstNode.GetMappedVstNode();
@@ -5376,7 +5385,10 @@ private:
         else
         {
             AppendGlitch(AstNode, FailedExpectationDiagnostic);
+            return nullptr;
         }
+
+        return SuperClass;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -5606,33 +5618,6 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    // Analyze super-type attributes and return whether they are valid or not
-    void AnalyzeSuperTypeAttributes(TSRef<CExpressionBase> SuperTypeAst, TArray<SAttribute>& SuperTypeAttributes)
-    {
-        if (!SuperTypeAst->HasAttributes())
-        {
-            return;
-        }
-
-        // Currently we only support a single @available attribute
-        if (SuperTypeAst->_Attributes.Num() == 1 && SuperTypeAst->HasAttributeClassHack(_Program->_availableClass, *_Program))
-        {
-            // Cache the attributes so they can be processed later
-            SuperTypeAttributes = Move(SuperTypeAst->_Attributes);
-            SuperTypeAst->_Attributes.Reset();
-        }
-        else
-        {
-            AppendGlitch(
-                *SuperTypeAst,
-                EDiagnostic::ErrSemantic_AttributeNotAllowed,
-                "Only a single `@available` attribute is allowed on a super type.");
-
-            SuperTypeAst->_Attributes.Reset();
-        }
-    }
-
-    //-------------------------------------------------------------------------------------------------
     // Process a class, interface, or struct class definition.
     void AnalyzeClass(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst, const SExprCtx& ExprCtx)
     {
@@ -5673,9 +5658,9 @@ private:
                 {
                     TSRef<CExpressionBase> SuperTypeAst = DefinitionAst->SuperTypes()[SuperTypeIndex];
 
-                    // Handle attributes for super type expressions.
-                    TArray<SAttribute> SuperTypeAttributes;
-                    AnalyzeSuperTypeAttributes(SuperTypeAst, SuperTypeAttributes);
+                    // Extract attributes for super type expressions immediately for analysis once the expression itself has been analyzed.
+                    TArray<SAttribute> SuperTypeAttributes = Move(SuperTypeAst->_Attributes);
+                    SuperTypeAst->_Attributes.Reset();
 
                     // Analyze the super type expression.
                     if (TSPtr<CExpressionBase> NewSuperTypeAst = AnalyzeExpressionAst(SuperTypeAst, ExprCtx.WithResultIsUsedAsType()))
@@ -5684,7 +5669,33 @@ private:
                         DefinitionAst->SetSuperType(TSRef<CExpressionBase>(SuperTypeAst), SuperTypeIndex);
                     }
 
-                    // Copy the valid attributes back on the new super type node after analysis.
+                    const CClass* SuperTypeClass = nullptr;
+
+                    // Interpret each super type clause child node as a type.
+                    STypeTypes SuperTypes = GetTypeTypes(*SuperTypeAst);
+                    if (SuperTypes._Tag == ETypeTypeTag::Type)
+                    {
+                        SuperTypeClass = AddSuperType(*Class, SuperTypes._NegativeType, SuperTypes._PositiveType, *SuperTypeAst);
+
+                        // Extract @available versions early since it mechanically changes the view of types
+                        if (SuperTypeClass)
+                        {
+                            for (const SAttribute& Attr : SuperTypeAttributes)
+                            {
+                                // Currently we only support a single @available attribute
+                                if (IsAttributeHack(Attr, _Program->_availableClass, *_Program))
+                                {
+                                    if (TOptional<uint64_t> Version = GetAvailableAttributeVersion(Attr, *_Program))
+                                    {
+                                        Class->SetSuperTypeAvailableAtVersion(*SuperTypeClass, Version.GetValue());
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Copy the valid attributes back on the new super type node after analysis
                     DeferredAnalyzeAttributes(Deferred_Attributes, Class->GetParentScope(), Move(SuperTypeAttributes),
                         [this, Kind, SuperTypeAst](TArray<SAttribute>& Attributes)
                         {
@@ -5699,13 +5710,6 @@ private:
                             SuperTypeAst->_Attributes = Move(Attributes);
                         }
                     );
-
-                    // Interpret each super type clause child node as a type.
-                    STypeTypes SuperTypes = GetTypeTypes(*SuperTypeAst);
-                    if (SuperTypes._Tag == ETypeTypeTag::Type)
-                    {
-                        AddSuperType(*Class, SuperTypes._NegativeType, SuperTypes._PositiveType, *SuperTypeAst);
-                    }
                 }
 
                 // The class's/interface's direct super edges are now fully analyzed; mark its
@@ -5767,11 +5771,7 @@ private:
             // has already run.
             EnqueueDeferredTask(Deferred_FinalValidation, [this, DefinitionAst, Class]()
             {
-                DetectAvailableMismatchInInheritance(
-                    *Class->_Generalized,
-                    Class->_Superclass,
-                    Class->_SuperInterfaces,
-                    DefinitionAst->GetMappedVstNode());
+                DetectAvailableMismatchInInheritance(*Class, DefinitionAst->GetMappedVstNode());
             });
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, Kind]
@@ -5952,8 +5952,9 @@ private:
                                     CUTF8String("Non-abstract class cannot declare abstract function `%s`.", Function->AsNameCString()));
                             }
                         }
-                        for (CClass* Ancestor : Class->GetOrComputeInheritanceClosure()._OriginalAndInherited)
+                        for (const CClass::SClassAtVersion& AncestorEntry : Class->GetInheritanceClosureAtVersion(Class->GetPackage()->_UploadedAtFNVersion))
                         {
+                            CClass* Ancestor = AncestorEntry._Class;
                             if (Ancestor == Class)
                             {
                                 continue;
