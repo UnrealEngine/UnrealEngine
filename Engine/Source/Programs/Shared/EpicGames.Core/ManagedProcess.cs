@@ -617,7 +617,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		static readonly int s_processorGroupCount = GetActiveProcessorGroupCount();
+		static readonly int s_processorGroupCount = OperatingSystem.IsWindows() ? GetActiveProcessorGroupCount() : 1;
 
 		/// <summary>
 		/// A counter used to decide which processor group the next process should be assigned to
