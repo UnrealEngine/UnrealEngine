@@ -15,6 +15,7 @@
 #include "Net/NetIDVariant.h"
 #include "Net/DataBunch.h"
 #include "Engine/ChildConnection.h"
+#include "EngineLogs.h"
 
 // Forward declarations
 enum class ENetPingControlMessage : uint8;
@@ -119,7 +120,13 @@ public:
 	static void Send(UNetConnection* Conn, ParamTypes&... Params)
 	{
 		static_assert(Index < FNetControlMessageInfo::MaxNames, "Control channel message must be a byte.");
-		checkSlow(!Conn->IsA(UChildConnection::StaticClass())); /** control channel messages can only be sent on the parent connection */
+
+		// UChildConnection has no control channel of its own, so a message addressed to one is dropped rather than sent.
+		// Control channel messages belong on the parent connection.
+		UE_CLOGF(Conn->GetUChildConnection() != nullptr, LogNet, Error,
+			"Dropping control channel message %ls sent on child connection %ls. Send it on the parent connection.",
+			FNetControlMessageInfo::GetName(Index), *Conn->GetName());
+
 		if (Conn->Channels[0] != nullptr && !Conn->Channels[0]->Closing)
 		{
 			FControlChannelOutBunch Bunch(Conn->Channels[0], false);
