@@ -107,7 +107,7 @@ const UObject* UUAFAnimTreeEdGraphNode::GetNodeAsset() const
 {
 	if (const UE::UAF::FUAFAnimNodeDesc* Desc = NodeData.GetPtr<UE::UAF::FUAFAnimNodeDesc>())
 	{
-		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = Desc->GetInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
+		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = UE::UAF::Cast<UE::UAF::IUAFAnimNodeDescHasAsset>(Desc))
 		{
 			return HasAsset->GetAsset();
 		}
@@ -120,7 +120,7 @@ FName UUAFAnimTreeEdGraphNode::GetAssetPropertyName() const
 {
 	if (const UE::UAF::FUAFAnimNodeDesc* Desc = NodeData.GetPtr<UE::UAF::FUAFAnimNodeDesc>())
 	{
-		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = Desc->GetInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
+		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = UE::UAF::Cast<UE::UAF::IUAFAnimNodeDescHasAsset>(Desc))
 		{
 			return HasAsset->GetAssetPropertyName();
 		}
@@ -133,7 +133,7 @@ bool UUAFAnimTreeEdGraphNode::IsAssetBacked() const
 {
 	if (const UE::UAF::FUAFAnimNodeDesc* Desc = NodeData.GetPtr<UE::UAF::FUAFAnimNodeDesc>())
 	{
-		return Desc->GetInterface<UE::UAF::IUAFAnimNodeDescHasAsset>() != nullptr;
+		return UE::UAF::Cast<UE::UAF::IUAFAnimNodeDescHasAsset>(Desc) != nullptr;
 	}
 
 	return false;

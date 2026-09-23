@@ -24,7 +24,7 @@ UObject* FAnimNodeResult::ChooseObject(FChooserEvaluationContext& Context) const
 			}
 		}
 
-		if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeDataPtr->GetInterface<const IUAFAnimNodeDescHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeDataPtr->FindInterface<const IUAFAnimNodeDescHasAsset>())
 		{
 			return HasAsset->GetAsset();
 		}
@@ -47,7 +47,7 @@ FAnimNodeResult::EIteratorStatus FAnimNodeResult::IterateObjects(FChooserEvaluat
 	}
 	if (NodeData.IsValid())
 	{
-		if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDescHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeData.Get()->FindInterface<IUAFAnimNodeDescHasAsset>())
 		{
 			return Callback.Execute(HasAsset->GetAsset());
 		}

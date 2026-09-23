@@ -75,7 +75,7 @@ struct FUAFProxyPlayerNodeDesc : public FUAFChooserPlayerBaseDesc
 	virtual FName GetAssetPropertyName() const override { return GET_MEMBER_NAME_CHECKED(FUAFProxyPlayerNodeDesc, ProxyAsset); }
 
 	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId InterfaceId) override;
+	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId InterfaceId, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
 };
 
 }

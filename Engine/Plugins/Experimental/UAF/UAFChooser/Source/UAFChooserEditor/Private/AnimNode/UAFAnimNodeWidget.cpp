@@ -32,7 +32,7 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 
 	if (AnimNodeData)
 	{
-		if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDescHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->FindInterface<IUAFAnimNodeDescHasAsset>())
 		{
 			Asset = HasAsset->GetAsset();
 		}
@@ -69,7 +69,7 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 			{
 				if (const FUAFAnimNodeDesc* AnimNodeData = AnimNodeResult->NodeData.Get().GetPtr())
 				{
-					if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->GetInterface<IUAFAnimNodeDescHasAsset>())
+					if (const IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeData->FindInterface<IUAFAnimNodeDescHasAsset>())
 					{
 						if (UObject* Asset = HasAsset->GetAsset())
 						{

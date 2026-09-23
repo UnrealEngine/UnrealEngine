@@ -14,7 +14,7 @@ FUAFAnimNodePtr FUAFAnimTreeNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext&
 	return MakeAnimNode<FUAFAnimTreeNode>(Context, AnimTree);
 }
 
-void* FUAFAnimTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+void* FUAFAnimTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 {
 	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 	{

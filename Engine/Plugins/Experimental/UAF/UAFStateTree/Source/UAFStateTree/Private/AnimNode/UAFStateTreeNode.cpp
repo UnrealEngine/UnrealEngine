@@ -261,7 +261,7 @@ FUAFAnimNodePtr  FUAFStateTreeNodeDesc::CreateInstance(FUAFAnimGraphUpdateContex
 	return MakeAnimNode<FUAFNullPoseNode>(Context);
 }
 
-void* FUAFStateTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+void* FUAFStateTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 {
 	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 	{

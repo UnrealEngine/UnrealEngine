@@ -99,7 +99,7 @@ namespace UE::UAF::AnimNodeEditor
 
 			FInstancedStruct Temp;
 			Temp.InitializeAs(StructType);
-			return Temp.Get<FUAFAnimNodeDesc>().GetInterface<IUAFAnimNodeDescHasAsset>() != nullptr;
+			return Cast<IUAFAnimNodeDescHasAsset>(&Temp.Get<FUAFAnimNodeDesc>()) != nullptr;
 		}
 
 		// The class of asset a node type takes, read off the property the type nominates as its asset. Null for a type
@@ -113,7 +113,7 @@ namespace UE::UAF::AnimNodeEditor
 
 			FInstancedStruct Temp;
 			Temp.InitializeAs(StructType);
-			const IUAFAnimNodeDescHasAsset* HasAsset = Temp.Get<FUAFAnimNodeDesc>().GetInterface<IUAFAnimNodeDescHasAsset>();
+			const IUAFAnimNodeDescHasAsset* HasAsset = Cast<IUAFAnimNodeDescHasAsset>(&Temp.Get<FUAFAnimNodeDesc>());
 			if (HasAsset == nullptr)
 			{
 				return nullptr;

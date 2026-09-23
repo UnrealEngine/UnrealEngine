@@ -33,7 +33,7 @@ struct FAnimNodeResult : public FObjectChooserBase
 	{
 		if (NodeData.IsValid())
 		{
-			if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeData.Get()->GetInterface<IUAFAnimNodeDescHasAsset>())
+			if (const IUAFAnimNodeDescHasAsset* HasAsset = NodeData.Get()->FindInterface<IUAFAnimNodeDescHasAsset>())
 			{
 				return HasAsset->GetAsset();
 			}

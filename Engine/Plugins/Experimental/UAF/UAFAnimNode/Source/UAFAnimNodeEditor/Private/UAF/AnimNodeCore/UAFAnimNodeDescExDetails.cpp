@@ -69,7 +69,7 @@ namespace UE::UAF::AnimNodeEditor
 						{
 							if (const FUAFAnimNodeDesc* Desc = InstancedStruct->GetPtr<FUAFAnimNodeDesc>())
 							{
-								if (const IUAFAnimNodeDescHasAsset* HasAsset = Desc->GetInterface<IUAFAnimNodeDescHasAsset>())
+								if (const IUAFAnimNodeDescHasAsset* HasAsset = Cast<IUAFAnimNodeDescHasAsset>(Desc))
 								{
 									ThisName = HasAsset->GetAssetPropertyName();
 								}
@@ -332,7 +332,7 @@ namespace UE::UAF::AnimNodeEditor
 
 					if (const FUAFAnimNodeDesc* BaseDesc = DataList->GetBase().GetPtr())
 					{
-						if (const IUAFAnimNodeDescHasAsset* HasAsset = BaseDesc->GetInterface<IUAFAnimNodeDescHasAsset>())
+						if (const IUAFAnimNodeDescHasAsset* HasAsset = Cast<IUAFAnimNodeDescHasAsset>(BaseDesc))
 						{
 							ThisAsset = HasAsset->GetAsset();
 						}

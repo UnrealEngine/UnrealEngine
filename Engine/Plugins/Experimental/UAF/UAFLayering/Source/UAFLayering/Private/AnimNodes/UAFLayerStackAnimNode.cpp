@@ -31,7 +31,7 @@ namespace UE::UAF::Layering
 		return MakeAnimNode<FUAFLayerStackNode>(Context, *this);
 	}
 
-	void* FUAFLayerStackNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	void* FUAFLayerStackNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 		{

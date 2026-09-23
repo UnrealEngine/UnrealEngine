@@ -576,17 +576,15 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFControlRig>(Context, *this);
 	}
 
-	void* FUAFControlRigDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	void* FUAFControlRigDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 		{
 			return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 		}
 
-		if (Input.IsValid())
-		{
-			return Input.GetInterface(Id);
-		}
+		// This node wraps Input, so a search continues with the node Input generated
+		Input.AddToVisitorStack(VisitorStack);
 
 		return nullptr;
 	}

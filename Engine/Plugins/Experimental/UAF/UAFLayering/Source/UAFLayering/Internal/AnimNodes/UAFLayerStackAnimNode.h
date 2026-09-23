@@ -60,7 +60,7 @@ namespace UE::UAF::Layering
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 
 		// FUAFAnimNodeDesc impl
-		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
 
 		// IUAFAnimNodeDescHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;

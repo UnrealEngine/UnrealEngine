@@ -86,7 +86,7 @@ namespace UE::UAF
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
 
 		// IAnimNodeDataHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;
