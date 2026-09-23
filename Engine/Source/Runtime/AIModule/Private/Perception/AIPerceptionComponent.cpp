@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Perception/AIPerceptionComponent.h"
+#include "Perception/AIPerceivableInterface.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "CollisionQueryParams.h"
 #include "GameFramework/Controller.h"
 #include "AIController.h"
 #include "Perception/AISenseConfig.h"
@@ -24,9 +26,9 @@ DECLARE_CYCLE_STAT(TEXT("Requesting UAIPerceptionComponent::RemoveDeadData call 
 	STATGROUP_TaskGraphTasks);
 
 //----------------------------------------------------------------------//
-// FActorPerceptionInfo
+// FPerceptionInfo
 //----------------------------------------------------------------------//
-void FActorPerceptionInfo::Merge(const FActorPerceptionInfo& Other)
+void FPerceptionInfo::Merge(const FPerceptionInfo& Other)
 {
 	for (uint32 Index = 0; Index < FAISenseID::GetSize(); ++Index)
 	{
@@ -38,18 +40,18 @@ void FActorPerceptionInfo::Merge(const FActorPerceptionInfo& Other)
 }
 
 //----------------------------------------------------------------------//
-// 
+// FActorPerceptionBlueprintInfo
 //----------------------------------------------------------------------//
 FActorPerceptionBlueprintInfo::FActorPerceptionBlueprintInfo(const FActorPerceptionInfo& Info)
 {
-	Target = Info.Target.Get();
+	Target = Info.Target.GetActor();
 	LastSensedStimuli = Info.LastSensedStimuli;
 	bIsHostile = Info.bIsHostile;
 	bIsFriendly = Info.bIsFriendly;
 }
 
 //----------------------------------------------------------------------//
-// 
+// FActorPerceptionUpdateInfo
 //----------------------------------------------------------------------//
 FActorPerceptionUpdateInfo::FActorPerceptionUpdateInfo(const int32 InTargetId, const TWeakObjectPtr<AActor>& InTarget, const FAIStimulus& InStimulus)
 	: TargetId(InTargetId)
@@ -59,7 +61,26 @@ FActorPerceptionUpdateInfo::FActorPerceptionUpdateInfo(const int32 InTargetId, c
 }
 
 //----------------------------------------------------------------------//
-// 
+// FPerceivedTargetUpdateInfo
+//----------------------------------------------------------------------//
+FPerceivedTargetUpdateInfo::FPerceivedTargetUpdateInfo(const FPerceptionTarget& InTarget, const FAIStimulus& InStimulus)
+	: Target(InTarget)
+	, Stimulus(InStimulus)
+{
+}
+
+AActor* FPerceivedTargetUpdateInfo::GetActor() const
+{
+	return Target.GetActor();
+}
+
+TScriptInterface<IAIPerceivableInterface> FPerceivedTargetUpdateInfo::GetPerceivable() const
+{
+	return Target.GetPerceivableScript();
+}
+
+//----------------------------------------------------------------------//
+// UAIPerceptionComponent
 //----------------------------------------------------------------------//
 const int32 UAIPerceptionComponent::InitialStimuliToProcessArraySize = 10;
 
@@ -320,26 +341,200 @@ void UAIPerceptionComponent::UpdatePerceptionAllowList(const FAISenseID Channel,
 	}
 }
 
+FPerceptionTarget FPerceptionTarget::Make(AActor* InActor)
+{
+	FPerceptionTarget Target;
+	Target.Object = InActor;
+	Target.Id = FPerceptionTargetId(InActor ? InActor->GetUniqueID() : FAISystem::InvalidUnsignedID);
+	return Target;
+}
+
+FPerceptionTarget FPerceptionTarget::Make(TNotNull<IAIPerceivableInterface*> InPerceivable)
+{
+	FPerceptionTarget Target;
+	UObject* Object = Cast<UObject>(NotNullGet(InPerceivable));
+	Target.Object = Object;
+	Target.Id = FPerceptionTargetId(Object ? Object->GetUniqueID() : FAISystem::InvalidUnsignedID);
+	return Target;
+}
+
+AActor* FPerceptionTarget::GetActor() const
+{
+	return Cast<AActor>(Object.Get());
+}
+
+IAIPerceivableInterface* FPerceptionTarget::GetPerceivable() const
+{
+	return Cast<IAIPerceivableInterface>(Object.Get());
+}
+
+TScriptInterface<IAIPerceivableInterface> FPerceptionTarget::GetPerceivableScript() const
+{
+	// TScriptInterface is only meaningful when the resolved object actually implements the interface.
+	UObject* ResolvedObject = Object.Get();
+	return Cast<IAIPerceivableInterface>(ResolvedObject) ? TScriptInterface<IAIPerceivableInterface>(ResolvedObject) : TScriptInterface<IAIPerceivableInterface>();
+}
+
+FVector FPerceptionTarget::GetPerceptionLocation() const
+{
+	// A perceivable publishes its own perception location; a plain actor uses its world location.
+	if (const IAIPerceivableInterface* PerceivablePtr = GetPerceivable())
+	{
+		return PerceivablePtr->GetPerceptionLocation();
+	}
+	if (const AActor* ActorPtr = GetActor())
+	{
+		return ActorPtr->GetActorLocation();
+	}
+	return FAISystem::InvalidLocation;
+}
+
+FGenericTeamId FPerceptionTarget::GetTeamId() const
+{
+	if (const IAIPerceivableInterface* PerceivablePtr = GetPerceivable())
+	{
+		return PerceivablePtr->GetPerceptionTeamId();
+	}
+	return FGenericTeamId::GetTeamIdentifier(GetActor());
+}
+
+namespace
+{
+	/** Iterate the perception rows, invoking OnMatch for each row the Predicate accepts. */
+	template <typename PredicateType, typename OnMatchType>
+	void ForEachPerceivedRow(const UAIPerceptionComponent& PerceptionComponent, PredicateType&& Predicate, OnMatchType&& OnMatch)
+	{
+		for (auto DataIt = PerceptionComponent.GetPerceptualDataConstIterator(); DataIt; ++DataIt)
+		{
+			const FPerceptionTargetInfo& PerceptionInfo = DataIt->Value;
+			if (Predicate(PerceptionInfo))
+			{
+				OnMatch(PerceptionInfo);
+			}
+		}
+	}
+
+	/** Append a matched row's actor to the output. A row backed by a live perceivable rather than an actor is simply
+	 *  skipped; only a row whose source is gone entirely counts as stale data for bOutDeadDataFound. */
+	void AddActorFromRow(const FPerceptionTargetInfo& Info, TArray<AActor*>& OutActors, bool* bOutDeadDataFound = nullptr)
+	{
+		if (AActor* Actor = Info.Target.GetActor())
+		{
+			OutActors.Add(Actor);
+		}
+		else if (bOutDeadDataFound != nullptr && Info.Target.IsValid() == false)
+		{
+			*bOutDeadDataFound = true;
+		}
+	}
+
+	/** Append a matched row's target to the output. A still-registered (pending-kill tolerant) target is emitted;
+	 *  when the row's backing object is gone and bOutDeadDataFound is supplied, flags it as stale data. */
+	void AddTargetFromRow(const FPerceptionTargetInfo& Info, TArray<FPerceptionTarget>& OutTargets, bool* bOutDeadDataFound = nullptr)
+	{
+		if (Info.Target.IsValid())
+		{
+			OutTargets.Add(Info.Target);
+		}
+		else if (bOutDeadDataFound != nullptr)
+		{
+			*bOutDeadDataFound = true;
+		}
+	}
+
+	/** Row membership for the "currently perceived" collectors: any current stimulus (no sense filter) or the given sense active. */
+	bool IsRowCurrentlyPerceived(const FPerceptionInfo& Info, const TSubclassOf<UAISense>& SenseToUse, const FAISenseID SenseID)
+	{
+		return (SenseToUse == nullptr) ? Info.HasAnyCurrentStimulus() : Info.IsSenseActive(SenseID);
+	}
+
+	/** Row membership for the "known perceived" collectors: any known stimulus (no sense filter) or a known stimulus of the given sense. */
+	bool IsRowKnownPerceived(const FPerceptionInfo& Info, const TSubclassOf<UAISense>& SenseToUse, const FAISenseID SenseID)
+	{
+		return (SenseToUse == nullptr) ? Info.HasAnyKnownStimulus() : Info.HasKnownStimulusOfSense(SenseID);
+	}
+
+	/** Shared body of the GetYoungestStimulusAge overloads once the row has been resolved (by actor or by target). */
+	float GetYoungestStimulusAgeForInfo(const FPerceptionInfo* Info)
+	{
+		if (Info == nullptr)
+		{
+			return FAIStimulus::NeverHappenedAge;
+		}
+
+		float SmallestAge = FAIStimulus::NeverHappenedAge;
+		for (int32 SenseID = 0; SenseID < Info->LastSensedStimuli.Num(); ++SenseID)
+		{
+			if (Info->LastSensedStimuli[SenseID].WasSuccessfullySensed())
+			{
+				const float SenseAge = Info->LastSensedStimuli[SenseID].GetAge();
+				if (SenseAge < SmallestAge)
+				{
+					SmallestAge = SenseAge;
+				}
+			}
+		}
+
+		return SmallestAge;
+	}
+
+	/** Shared body of the HasAnyActiveStimulus overloads once the row has been resolved. */
+	bool HasAnyActiveStimulusForInfo(const FPerceptionInfo* Info)
+	{
+		return Info != nullptr && Info->HasAnyKnownStimulus();
+	}
+
+	/** Shared body of the HasAnyCurrentStimulus overloads once the row has been resolved. */
+	bool HasAnyCurrentStimulusForInfo(const FPerceptionInfo* Info)
+	{
+		return Info != nullptr && Info->HasAnyCurrentStimulus();
+	}
+
+	/** Shared body of the HasActiveStimulus overloads once the row has been resolved; MaxActiveAge is the owner's per-sense cap. */
+	bool HasActiveStimulusForInfo(const FPerceptionInfo* Info, const FAISenseID Sense, const TArray<float>& MaxActiveAge)
+	{
+		return (Info
+			&& Info->LastSensedStimuli.IsValidIndex(Sense)
+			&& Info->LastSensedStimuli[Sense].WasSuccessfullySensed()
+			&& Info->LastSensedStimuli[Sense].GetAge() < FAIStimulus::NeverHappenedAge
+			&& (Info->LastSensedStimuli[Sense].GetAge() <= MaxActiveAge[Sense] || MaxActiveAge[Sense] == 0.f));
+	}
+
+	/** Resolve a row's hostile/friendly flags against Owner. An actor source is compared actor-to-actor so a
+	 *  per-actor IGenericTeamAgentInterface can override the plain team attitude; anything else can only be
+	 *  compared on the team it publishes. */
+	void SetRowAttitude(FPerceptionInfo& Info, const AActor* Owner, const FPerceptionTarget& Source)
+	{
+		const AActor* SourceActor = Source.GetActor();
+		const ETeamAttitude::Type Attitude = (SourceActor != nullptr)
+			? FGenericTeamId::GetAttitude(Owner, SourceActor)
+			: FGenericTeamId::GetAttitude(FGenericTeamId::GetTeamIdentifier(Owner), Source.GetTeamId());
+		Info.bIsHostile = (Attitude == ETeamAttitude::Hostile);
+		Info.bIsFriendly = (Attitude == ETeamAttitude::Friendly);
+	}
+}
+
 bool UAIPerceptionComponent::GetFilteredActors(const TFunctionRef<bool(const FActorPerceptionInfo&)>& Predicate, TArray<AActor*>& OutActors) const
 {
 	bool bDeadDataFound = false;
 
 	OutActors.Reserve(PerceptualData.Num());
-	for (FActorPerceptionContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
+	ForEachPerceivedRow(*this, Predicate, [&OutActors, &bDeadDataFound](const FPerceptionTargetInfo& Info)
 	{
-		const FActorPerceptionInfo& ActorPerceptionInfo = DataIt->Value;
-		if (Predicate(ActorPerceptionInfo))
-		{
-			if (AActor* Actor = ActorPerceptionInfo.Target.Get())
-			{
-				OutActors.Add(Actor);
-			}
-			else
-			{
-				bDeadDataFound = true;
-			}
-		}
-	}
+		AddActorFromRow(Info, OutActors, &bDeadDataFound);
+	});
+	return bDeadDataFound;
+}
+
+bool UAIPerceptionComponent::GetFilteredPerceivedTargets(const TFunctionRef<bool(const FPerceptionInfo&)>& Predicate, TArray<FPerceptionTarget>& OutTargets) const
+{
+	bool bDeadDataFound = false;
+
+	OutTargets.Reserve(PerceptualData.Num());
+	ForEachPerceivedRow(*this, Predicate, [&OutTargets, &bDeadDataFound](const FPerceptionTargetInfo& Info)
+	{
+		AddTargetFromRow(Info, OutTargets, &bDeadDataFound);
+	});
 	return bDeadDataFound;
 }
 
@@ -379,21 +574,22 @@ void UAIPerceptionComponent::GetHostileActorsBySense(TSubclassOf<UAISense> Sense
 	}
 }
 
-const FActorPerceptionInfo* UAIPerceptionComponent::GetFreshestTrace(const FAISenseID Sense) const
+const FPerceptionTargetInfo* UAIPerceptionComponent::GetFreshestTrace(const FAISenseID Sense) const
 {
 	// @note will stop on first age 0 stimulus
 	float BestAge = FAIStimulus::NeverHappenedAge;
-	const FActorPerceptionInfo* Result = nullptr;
+	const FPerceptionTargetInfo* Result = nullptr;
 
 	bool bDeadDataFound = false;
-	
-	for (FActorPerceptionContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
+
+	for (TPerceptionTargetContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
 	{
-		const FActorPerceptionInfo* Info = &DataIt->Value;
+		const FPerceptionTargetInfo* Info = &DataIt->Value;
 		const float Age = Info->LastSensedStimuli[Sense].GetAge();
 		if (Age < BestAge)
 		{
-			if (Info->Target.IsValid())
+			// actor-shaped result, so a perceivable-backed row is not a candidate
+			if (Info->Target.GetActor() != nullptr)
 			{
 				BestAge = Age;
 				Result = Info;
@@ -403,7 +599,7 @@ const FActorPerceptionInfo* UAIPerceptionComponent::GetFreshestTrace(const FAISe
 					break;
 				}
 			}
-			else
+			else if (Info->Target.IsValid() == false)
 			{
 				bDeadDataFound = true;
 			}
@@ -427,7 +623,7 @@ void UAIPerceptionComponent::SetDominantSense(TSubclassOf<UAISense> InDominantSe
 		DominantSense = InDominantSense;
 		DominantSenseID = UAISense::GetSenseID(InDominantSense);
 		// update all perceptual info with this info
-		for (FActorPerceptionContainer::TIterator DataIt = GetPerceptualDataIterator(); DataIt; ++DataIt)
+		for (TPerceptionTargetContainer::TIterator DataIt = GetPerceptualDataIterator(); DataIt; ++DataIt)
 		{
 			DataIt->Value.DominantSense = DominantSenseID;
 		}
@@ -439,10 +635,20 @@ FGenericTeamId UAIPerceptionComponent::GetTeamIdentifier() const
 	return FGenericTeamId::GetTeamIdentifier(GetOwner());
 }
 
+const IGenericTeamAgentInterface* UAIPerceptionComponent::GetTeamAgent() const
+{
+	if (const IGenericTeamAgentInterface* OwnerTeamAgent = Cast<const IGenericTeamAgentInterface>(GetOwner()))
+	{
+		return OwnerTeamAgent;
+	}
+
+	return Cast<const IGenericTeamAgentInterface>(GetBodyActor());
+}
+
 FVector UAIPerceptionComponent::GetActorLocation(const AActor& Actor) const 
 { 
 	// not that Actor == NULL is valid
-	const FActorPerceptionInfo* ActorInfo = GetActorInfo(Actor);
+	const FPerceptionTargetInfo* ActorInfo = GetActorInfo(Actor);
 	return ActorInfo ? ActorInfo->GetLastStimulusLocation() : FAISystem::InvalidLocation;
 }
 
@@ -473,17 +679,70 @@ AActor* UAIPerceptionComponent::GetMutableBodyActor()
 	return const_cast<AActor*>(GetBodyActor());
 }
 
+FPerceptionTarget UAIPerceptionComponent::GetSelfAsTarget() const
+{
+	return FPerceptionTarget::Make(const_cast<AActor*>(GetBodyActor()));
+}
+
+void UAIPerceptionComponent::AddLineOfSightExclusions(FCollisionQueryParams& OutParams) const
+{
+	OutParams.AddIgnoredActor(GetBodyActor());
+}
+
 void UAIPerceptionComponent::RegisterStimulus(AActor* Source, const FAIStimulus& Stimulus)
+{
+	RegisterStimulus(FPerceptionTarget::Make(Source), Stimulus);
+}
+
+void UAIPerceptionComponent::RegisterStimulus(const FPerceptionTarget& Source, const FAIStimulus& Stimulus)
 {
 	FStimulusToProcess& StimulusToProcess = StimuliToProcess.Add_GetRef(FStimulusToProcess(Source, Stimulus));
 	StimulusToProcess.Stimulus.SetExpirationAge(MaxActiveAge[int32(Stimulus.Type)]);
 }
 
+FAIStimulus& UAIPerceptionComponent::FoldStimulusIntoRow(FPerceptionInfo& Row, const FAIStimulus& Stimulus, bool& bOutRequiresUpdate, bool& bOutLostAllCurrentStimuli)
+{
+	if (Row.LastSensedStimuli.Num() <= Stimulus.Type)
+	{
+		const int32 NumberToAdd = Stimulus.Type - Row.LastSensedStimuli.Num() + 1;
+		Row.LastSensedStimuli.AddDefaulted(NumberToAdd);
+	}
+
+	check(Stimulus.Type.IsValid());
+
+	FAIStimulus& StimulusStore = Row.LastSensedStimuli[Stimulus.Type];
+	const bool bTargetInfoUpdated = Stimulus.WantsToNotifyOnlyOnPerceptionChange() == false
+		|| Stimulus.WasSuccessfullySensed() != StimulusStore.WasSuccessfullySensed();
+
+	bOutRequiresUpdate = bTargetInfoUpdated;
+	bOutLostAllCurrentStimuli = false;
+
+	if (Stimulus.WasSuccessfullySensed())
+	{
+		bOutRequiresUpdate |= ConditionallyStoreSuccessfulStimulus(StimulusStore, Stimulus);
+	}
+	else if (StimulusStore.IsExpired() == false)
+	{
+		if (bTargetInfoUpdated)
+		{
+			StimulusStore.MarkNoLongerSensed();
+			StimulusStore.SetStimulusAge(0);
+		}
+	}
+	else
+	{
+		HandleExpiredStimulus(StimulusStore);
+		bOutLostAllCurrentStimuli = bForgetStaleActors && !Row.HasAnyCurrentStimulus();
+	}
+
+	return StimulusStore;
+}
+
 void UAIPerceptionComponent::ProcessStimuli()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AI_PercepComp_ProcessStimuli);
-	
-	if(StimuliToProcess.Num() == 0)
+
+	if (StimuliToProcess.Num() == 0)
 	{
 		UE_VLOG(GetOwner(), LogAIPerception, Warning, TEXT("UAIPerceptionComponent::ProcessStimuli called without any Stimuli to process"));
 		return;
@@ -491,113 +750,82 @@ void UAIPerceptionComponent::ProcessStimuli()
 
 	const bool bBroadcastEveryTargetUpdate = OnTargetPerceptionUpdated.IsBound();
 	const bool bBroadcastEveryTargetInfoUpdate = OnTargetPerceptionInfoUpdated.IsBound();
-	
+	const bool bBroadcastEveryPerceivedTargetInfoUpdate = OnPerceivedTargetInfoUpdated.IsBound();
+
 	TArray<FStimulusToProcess> ProcessingStimuli = MoveTemp(StimuliToProcess);
 	TArray<AActor*> UpdatedActors;
 	UpdatedActors.Reserve(ProcessingStimuli.Num());
-	TArray<AActor*> ActorsToForget;
-	ActorsToForget.Reserve(ProcessingStimuli.Num());
-	TArray<TObjectKey<AActor>, TInlineAllocator<8>> DataToRemove;
+	TArray<FPerceptionTarget> TargetsToForget;
+	TargetsToForget.Reserve(ProcessingStimuli.Num());
+	TArray<TObjectKey<UObject>, TInlineAllocator<8>> DataToRemove;
 
 	for (FStimulusToProcess& SourcedStimulus : ProcessingStimuli)
 	{
-		const TObjectKey<AActor>& SourceKey = SourcedStimulus.Source;
+		const FPerceptionTarget& Source = SourcedStimulus.Source;
+		const TObjectKey<UObject>& SourceKey = SourcedStimulus.SourceKey;
 
-		FActorPerceptionInfo* PerceptualInfo = PerceptualData.Find(SourceKey);
-		AActor* SourceActor = nullptr;
+		FPerceptionTargetInfo* PerceptualInfo = PerceptualData.Find(SourceKey);
 
 		if (PerceptualInfo == nullptr)
 		{
 			if (SourcedStimulus.Stimulus.WasSuccessfullySensed() == false)
 			{
-				// this means it's a failed perception of an actor our owner is not aware of
+				// this means it's a failed perception of a source our owner is not aware of
 				// at all so there's no point in creating perceptual data for a failed stimulus
 				continue;
 			}
-			else
+
+			// no existing perceptual data and source no longer valid: nothing to do with this stimulus
+			if (Source.IsValid() == false)
 			{
-				SourceActor = CastChecked<AActor>(SourceKey.ResolveObjectPtr(), ECastCheckedType::NullAllowed);
-
-				// no existing perceptual data and source no longer valid: nothing to do with this stimulus
-				if (SourceActor == nullptr)
-				{
-					continue;
-				}
-				
-				// create an entry
-				PerceptualInfo = &PerceptualData.Add(SourceKey, FActorPerceptionInfo(SourceActor));
-				// tell it what's our dominant sense
-				PerceptualInfo->DominantSense = DominantSenseID;
-
-				PerceptualInfo->bIsHostile = (FGenericTeamId::GetAttitude(GetOwner(), SourceActor) == ETeamAttitude::Hostile);
-				PerceptualInfo->bIsFriendly = PerceptualInfo->bIsHostile ? false : (FGenericTeamId::GetAttitude(GetOwner(), SourceActor) == ETeamAttitude::Friendly);
+				continue;
 			}
+
+			// create an entry
+			PerceptualInfo = &PerceptualData.Add(SourceKey, FPerceptionTargetInfo(Source));
+			// tell it what's our dominant sense
+			PerceptualInfo->DominantSense = DominantSenseID;
+			SetRowAttitude(*PerceptualInfo, GetOwner(), Source);
 		}
 
-		if (PerceptualInfo->LastSensedStimuli.Num() <= SourcedStimulus.Stimulus.Type)
+		bool bRequiresUpdate = false;
+		bool bLostAllCurrentStimuli = false;
+		FAIStimulus& StimulusStore = FoldStimulusIntoRow(*PerceptualInfo, SourcedStimulus.Stimulus, bRequiresUpdate, bLostAllCurrentStimuli);
+
+		if (bLostAllCurrentStimuli && PerceptualInfo->Target.IsValid())
 		{
-			const int32 NumberToAdd = SourcedStimulus.Stimulus.Type - PerceptualInfo->LastSensedStimuli.Num() + 1;
-			PerceptualInfo->LastSensedStimuli.AddDefaulted(NumberToAdd);
-		}
-
-		check(SourcedStimulus.Stimulus.Type.IsValid());
-
-		FAIStimulus& StimulusStore = PerceptualInfo->LastSensedStimuli[SourcedStimulus.Stimulus.Type];
-		const bool bActorInfoUpdated = SourcedStimulus.Stimulus.WantsToNotifyOnlyOnPerceptionChange() == false 
-			|| SourcedStimulus.Stimulus.WasSuccessfullySensed() != StimulusStore.WasSuccessfullySensed();
-
-		bool bRequiresUpdate = bActorInfoUpdated;
-
-		if (SourcedStimulus.Stimulus.WasSuccessfullySensed())
-		{
-			bRequiresUpdate |= ConditionallyStoreSuccessfulStimulus(StimulusStore, SourcedStimulus.Stimulus);
-			
-		}
-		else if (StimulusStore.IsExpired() == false)
-		{	
-			if (bActorInfoUpdated)
-			{
-				// @note there some more valid info in SourcedStimulus->Stimulus regarding test that failed
-				// may be useful in future
-				StimulusStore.MarkNoLongerSensed();
-				StimulusStore.SetStimulusAge(0);
-			}
-		}
-		else
-		{
-			HandleExpiredStimulus(StimulusStore);
-
-			if (bForgetStaleActors && !PerceptualInfo->HasAnyCurrentStimulus())
-			{
-				if (AActor* ActorToForget = PerceptualInfo->Target.Get())
-				{
-					ActorsToForget.Add(ActorToForget);
-				}
-			}
+			TargetsToForget.Add(PerceptualInfo->Target);
 		}
 
 		// if the new stimulus is "valid" or it's info that "no longer sensed" and it used to be sensed successfully
-		if (bRequiresUpdate)
+		if (bRequiresUpdate == false)
 		{
-			// Source Actor is only resolved from SourceKey when required but might already have been resolved for new entry
-			SourceActor = (SourceActor == nullptr) ? CastChecked<AActor>(SourceKey.ResolveObjectPtr(), ECastCheckedType::NullAllowed) : SourceActor;
-			if (SourceActor == nullptr)
-			{
-				DataToRemove.Add(SourceKey);
-			}
-			else
-			{
-				UpdatedActors.AddUnique(SourceActor);
-				if (bBroadcastEveryTargetUpdate)
-				{
-					OnTargetPerceptionUpdated.Broadcast(SourceActor, StimulusStore);
-				}
-			}
+			continue;
+		}
 
-			if (bBroadcastEveryTargetInfoUpdate)
+		AActor* SourceActor = Source.GetActor();
+
+		if (Source.IsValid() == false)
+		{
+			DataToRemove.Add(SourceKey);
+		}
+		else if (SourceActor != nullptr)
+		{
+			UpdatedActors.AddUnique(SourceActor);
+			if (bBroadcastEveryTargetUpdate)
 			{
-				OnTargetPerceptionInfoUpdated.Broadcast(FActorPerceptionUpdateInfo(GetTypeHash(SourceKey), PerceptualInfo->Target, StimulusStore));
+				OnTargetPerceptionUpdated.Broadcast(SourceActor, StimulusStore);
 			}
+		}
+
+		if (bBroadcastEveryTargetInfoUpdate && PerceptualInfo->bIsActorSource)
+		{
+			OnTargetPerceptionInfoUpdated.Broadcast(FActorPerceptionUpdateInfo(GetTypeHash(SourceKey), PerceptualInfo->Target.GetActor(), StimulusStore));
+		}
+
+		if (bBroadcastEveryPerceivedTargetInfoUpdate)
+		{
+			OnPerceivedTargetInfoUpdated.Broadcast(FPerceivedTargetUpdateInfo(Source, StimulusStore));
 		}
 	}
 
@@ -611,14 +839,14 @@ void UAIPerceptionComponent::ProcessStimuli()
 		OnPerceptionUpdated.Broadcast(UpdatedActors);
 	}
 
-	// forget actors that are no longer perceived
-	for (AActor* ActorToForget : ActorsToForget)
+	// forget targets that are no longer perceived
+	for (const FPerceptionTarget& TargetToForget : TargetsToForget)
 	{
-		ForgetActor(ActorToForget);
+		ForgetTarget(TargetToForget);
 	}
 
-	// remove perceptual info related to stale actors
-	for (const TObjectKey<AActor>& SourceKey : DataToRemove)
+	// remove perceptual info related to stale sources
+	for (const TObjectKey<UObject>& SourceKey : DataToRemove)
 	{
 		PerceptualData.Remove(SourceKey);
 	}
@@ -647,29 +875,47 @@ void UAIPerceptionComponent::HandleExpiredStimulus(FAIStimulus& StimulusStore)
 	ensure(StimulusStore.IsExpired() == true);
 }
 
-bool UAIPerceptionComponent::AgeStimuli(const float ConstPerceptionAgingRate)
+namespace
 {
-	bool bExpiredStimuli = false;
-
-	for (FActorPerceptionContainer::TIterator It(PerceptualData); It; ++It)
+	/** Age one row's stimuli. A stimulus that just expired is marked and appended to OutExpiredStimuli for the caller
+	 *  to re-register, since only the caller knows how to name this row's source.
+	 *  @param bSourceIsLive	gates marking/re-registration: expiry is reported through a re-registration, which a
+	 *							dead source cannot receive. Aging itself still runs so ages stay monotonic. */
+	bool AgeRowStimuli(FPerceptionInfo& Row, const float ConstPerceptionAgingRate, const bool bSourceIsLive, TArray<FAIStimulus>& OutExpiredStimuli)
 	{
-		FActorPerceptionInfo& ActorPerceptionInfo = It->Value;
-
-		for (FAIStimulus& Stimulus : ActorPerceptionInfo.LastSensedStimuli)
+		bool bExpiredStimuli = false;
+		for (FAIStimulus& Stimulus : Row.LastSensedStimuli)
 		{
 			// Age the stimulus. If it is active but has just expired, mark it as such
 			if (Stimulus.AgeStimulus(ConstPerceptionAgingRate) == false
 				&& (Stimulus.IsActive() || Stimulus.WantsToNotifyOnlyOnPerceptionChange())
 				&& Stimulus.IsExpired() == false)
 			{
-				AActor* TargetActor = ActorPerceptionInfo.Target.Get();
-				if (TargetActor)
+				if (bSourceIsLive)
 				{
 					Stimulus.MarkExpired();
-					RegisterStimulus(TargetActor, Stimulus);
+					OutExpiredStimuli.Add(Stimulus);
 					bExpiredStimuli = true;
 				}
 			}
+		}
+		return bExpiredStimuli;
+	}
+}
+
+bool UAIPerceptionComponent::AgeStimuli(const float ConstPerceptionAgingRate)
+{
+	bool bExpiredStimuli = false;
+	TArray<FAIStimulus> ExpiredStimuli;
+
+	for (TPerceptionTargetContainer::TIterator It(PerceptualData); It; ++It)
+	{
+		const FPerceptionTarget Target = It->Value.Target;
+		ExpiredStimuli.Reset();
+		bExpiredStimuli |= AgeRowStimuli(It->Value, ConstPerceptionAgingRate, Target.IsValid(), ExpiredStimuli);
+		for (const FAIStimulus& Stimulus : ExpiredStimuli)
+		{
+			RegisterStimulus(Target, Stimulus);
 		}
 	}
 
@@ -678,21 +924,52 @@ bool UAIPerceptionComponent::AgeStimuli(const float ConstPerceptionAgingRate)
 
 void UAIPerceptionComponent::ForgetActor(AActor* ActorToForget)
 {
-	if (PerceptualData.Num() > 0)
+	ForgetTarget(FPerceptionTarget::Make(ActorToForget));
+}
+
+void UAIPerceptionComponent::ForgetTarget(const FPerceptionTarget& Target)
+{
+	if (PerceptualData.Num() == 0)
 	{
-		UAIPerceptionSystem* AIPerceptionSys = UAIPerceptionSystem::GetCurrent(GetWorld());
-		if (AIPerceptionSys != nullptr && ActorToForget != nullptr)
+		return;
+	}
+	
+	if (Target.GetObject() == nullptr)
+	{
+		return;
+	}
+
+	// Pending-kill tolerant: a dying actor is still an actor source, so it keeps the actor-shaped sense
+	// routing and notification instead of falling through to the perceivable path.
+	AActor* ActorToForget = Cast<AActor>(Target.GetObject());
+
+	// Reset forgetting-aware senses' per-listener query BEFORE dropping the row, so a target still in range is re-acquired.
+	if (UAIPerceptionSystem* AIPerceptionSys = UAIPerceptionSystem::GetCurrent(GetWorld()))
+	{
+		if (ActorToForget != nullptr)
 		{
 			AIPerceptionSys->OnListenerForgetsActor(*this, *ActorToForget);
 		}
-
-		const int32 NumRemoved = PerceptualData.Remove(ActorToForget);
-
-		// notify anyone interested
-		if (NumRemoved > 0 && OnTargetPerceptionForgotten.IsBound())
+		else
 		{
-			OnTargetPerceptionForgotten.Broadcast(ActorToForget);
+			AIPerceptionSys->OnListenerForgetsTarget(this, Target.GetId());
 		}
+	}
+
+	if (PerceptualData.Remove(TObjectKey<UObject>(Target.GetObject())) == 0)
+	{
+		return;
+	}
+
+	// notify anyone interested
+	if (ActorToForget != nullptr && OnTargetPerceptionForgotten.IsBound())
+	{
+		OnTargetPerceptionForgotten.Broadcast(ActorToForget);
+	}
+
+	if (OnPerceivedTargetForgotten.IsBound())
+	{
+		OnPerceivedTargetForgotten.Broadcast(Target);
 	}
 }
 
@@ -707,14 +984,22 @@ void UAIPerceptionComponent::ForgetAll()
 		}
 
 		// notify anyone interested
-		if (OnTargetPerceptionForgotten.IsBound())
+		if (OnTargetPerceptionForgotten.IsBound() || OnPerceivedTargetForgotten.IsBound())
 		{
-			for (FActorPerceptionContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
+			for (TPerceptionTargetContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
 			{
-				if (AActor* ActorToForget = DataIt.Value().Target.Get())
+				const FPerceptionTarget& Target = DataIt.Value().Target;
+				if (Target.IsValid() == false)
+				{
+					continue;
+				}
+
+				if (AActor* ActorToForget = Target.GetActor())
 				{
 					OnTargetPerceptionForgotten.Broadcast(ActorToForget);
 				}
+
+				OnPerceivedTargetForgotten.Broadcast(Target);
 			}
 		}
 
@@ -724,63 +1009,47 @@ void UAIPerceptionComponent::ForgetAll()
 
 float UAIPerceptionComponent::GetYoungestStimulusAge(const AActor& Source) const
 {
-	const FActorPerceptionInfo* Info = GetActorInfo(Source);
-	if (Info == nullptr)
-	{
-		return FAIStimulus::NeverHappenedAge;
-	}
-
-	float SmallestAge = FAIStimulus::NeverHappenedAge;
-	for (int32 SenseID = 0; SenseID < Info->LastSensedStimuli.Num(); ++SenseID)
-	{
-		if (Info->LastSensedStimuli[SenseID].WasSuccessfullySensed())
-		{
-			float SenseAge = Info->LastSensedStimuli[SenseID].GetAge();
-			if (SenseAge < SmallestAge)
-			{
-				SmallestAge = SenseAge;
-			}
-		}
-	}
-
-	return SmallestAge;
+	return GetYoungestStimulusAgeForInfo(GetActorInfo(Source));
 }
 
 bool UAIPerceptionComponent::HasAnyActiveStimulus(const AActor& Source) const
 {
-	const FActorPerceptionInfo* Info = GetActorInfo(Source);
-	if (Info == nullptr)
-	{
-		return false;
-	}
-
-	return Info->HasAnyKnownStimulus();
+	return HasAnyActiveStimulusForInfo(GetActorInfo(Source));
 }
 
 bool UAIPerceptionComponent::HasAnyCurrentStimulus(const AActor& Source) const
 {
-	const FActorPerceptionInfo* Info = GetActorInfo(Source);
-	if (Info == nullptr)
-	{
-		return false;
-	}
-
-	return Info->HasAnyCurrentStimulus();
+	return HasAnyCurrentStimulusForInfo(GetActorInfo(Source));
 }
 
 bool UAIPerceptionComponent::HasActiveStimulus(const AActor& Source, const FAISenseID Sense) const
 {
-	const FActorPerceptionInfo* Info = GetActorInfo(Source);
-	return (Info 
-		&& Info->LastSensedStimuli.IsValidIndex(Sense) 
-		&& Info->LastSensedStimuli[Sense].WasSuccessfullySensed()
-		&& Info->LastSensedStimuli[Sense].GetAge() < FAIStimulus::NeverHappenedAge
-		&& (Info->LastSensedStimuli[Sense].GetAge() <= MaxActiveAge[Sense] || MaxActiveAge[Sense] == 0.f));
+	return HasActiveStimulusForInfo(GetActorInfo(Source), Sense, MaxActiveAge);
+}
+
+float UAIPerceptionComponent::GetYoungestStimulusAge(const FPerceptionTarget& Source) const
+{
+	return GetYoungestStimulusAgeForInfo(GetPerceptionInfo(Source));
+}
+
+bool UAIPerceptionComponent::HasAnyActiveStimulus(const FPerceptionTarget& Source) const
+{
+	return HasAnyActiveStimulusForInfo(GetPerceptionInfo(Source));
+}
+
+bool UAIPerceptionComponent::HasAnyCurrentStimulus(const FPerceptionTarget& Source) const
+{
+	return HasAnyCurrentStimulusForInfo(GetPerceptionInfo(Source));
+}
+
+bool UAIPerceptionComponent::HasActiveStimulus(const FPerceptionTarget& Source, const FAISenseID Sense) const
+{
+	return HasActiveStimulusForInfo(GetPerceptionInfo(Source), Sense, MaxActiveAge);
 }
 
 void UAIPerceptionComponent::RemoveDeadData()
 {
-	for (FActorPerceptionContainer::TIterator It(PerceptualData); It; ++It)
+	for (TPerceptionTargetContainer::TIterator It(PerceptualData); It; ++It)
 	{
 		if (It->Value.Target.IsValid() == false)
 		{
@@ -807,17 +1076,19 @@ void UAIPerceptionComponent::GetCurrentlyPerceivedActors(TSubclassOf<UAISense> S
 	const FAISenseID SenseID = UAISense::GetSenseID(SenseToUse);
 
 	OutActors.Reserve(PerceptualData.Num());
-	for (FActorPerceptionContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
-	{
-		const bool bCurrentlyPerceived = (SenseToUse == nullptr) ? DataIt->Value.HasAnyCurrentStimulus() : DataIt->Value.IsSenseActive(SenseID);
-		if (bCurrentlyPerceived)
-		{
-			if (AActor* Actor = DataIt->Value.Target.Get())
-			{
-				OutActors.Add(Actor);
-			}
-		}
-	}
+	ForEachPerceivedRow(*this,
+		[SenseToUse, SenseID](const FPerceptionInfo& Info) { return IsRowCurrentlyPerceived(Info, SenseToUse, SenseID); },
+		[&OutActors](const FPerceptionTargetInfo& Info) { AddActorFromRow(Info, OutActors); });
+}
+
+void UAIPerceptionComponent::GetCurrentlyPerceivedTargets(TSubclassOf<UAISense> SenseToUse, TArray<FPerceptionTarget>& OutTargets) const
+{
+	const FAISenseID SenseID = UAISense::GetSenseID(SenseToUse);
+
+	OutTargets.Reserve(PerceptualData.Num());
+	ForEachPerceivedRow(*this,
+		[SenseToUse, SenseID](const FPerceptionInfo& Info) { return IsRowCurrentlyPerceived(Info, SenseToUse, SenseID); },
+		[&OutTargets](const FPerceptionTargetInfo& Info) { AddTargetFromRow(Info, OutTargets); });
 }
 
 void UAIPerceptionComponent::GetKnownPerceivedActors(TSubclassOf<UAISense> SenseToUse, TArray<AActor*>& OutActors) const
@@ -825,17 +1096,19 @@ void UAIPerceptionComponent::GetKnownPerceivedActors(TSubclassOf<UAISense> Sense
 	const FAISenseID SenseID = UAISense::GetSenseID(SenseToUse);
 
 	OutActors.Reserve(PerceptualData.Num());
-	for (FActorPerceptionContainer::TConstIterator DataIt = GetPerceptualDataConstIterator(); DataIt; ++DataIt)
-	{
-		const bool bWasEverPerceived = (SenseToUse == nullptr) ? DataIt->Value.HasAnyKnownStimulus() : DataIt->Value.HasKnownStimulusOfSense(SenseID);
-		if (bWasEverPerceived)
-		{
-			if (DataIt->Value.Target.IsValid())
-			{
-				OutActors.Add(DataIt->Value.Target.Get());
-			}
-		}
-	}
+	ForEachPerceivedRow(*this,
+		[SenseToUse, SenseID](const FPerceptionInfo& Info) { return IsRowKnownPerceived(Info, SenseToUse, SenseID); },
+		[&OutActors](const FPerceptionTargetInfo& Info) { AddActorFromRow(Info, OutActors); });
+}
+
+void UAIPerceptionComponent::GetKnownPerceivedTargets(TSubclassOf<UAISense> SenseToUse, TArray<FPerceptionTarget>& OutTargets) const
+{
+	const FAISenseID SenseID = UAISense::GetSenseID(SenseToUse);
+
+	OutTargets.Reserve(PerceptualData.Num());
+	ForEachPerceivedRow(*this,
+		[SenseToUse, SenseID](const FPerceptionInfo& Info) { return IsRowKnownPerceived(Info, SenseToUse, SenseID); },
+		[&OutTargets](const FPerceptionTargetInfo& Info) { AddTargetFromRow(Info, OutTargets); });
 }
 
 bool UAIPerceptionComponent::GetActorsPerception(AActor* Actor, FActorPerceptionBlueprintInfo& Info)
@@ -843,7 +1116,7 @@ bool UAIPerceptionComponent::GetActorsPerception(AActor* Actor, FActorPerception
 	bool bInfoFound = false;
 	if (Actor != nullptr && Actor->IsPendingKillPending() == false)
 	{
-		const FActorPerceptionInfo* PerceivedInfo = GetActorInfo(*Actor);
+		const FPerceptionTargetInfo* PerceivedInfo = GetActorInfo(*Actor);
 		if (PerceivedInfo)
 		{
 			Info = FActorPerceptionBlueprintInfo(*PerceivedInfo);
@@ -874,6 +1147,11 @@ bool UAIPerceptionComponent::IsSenseEnabled(TSubclassOf<UAISense> SenseClass) co
 	return PerceptionFilter.ShouldRespondToChannel(SenseID);
 }
 
+TScriptInterface<IAIPerceivableInterface> UAIPerceptionComponent::GetPerceivableTarget(const FPerceptionTarget& Target)
+{
+	return Target.GetPerceivableScript();
+}
+
 //----------------------------------------------------------------------//
 // debug
 //----------------------------------------------------------------------//
@@ -885,26 +1163,29 @@ void UAIPerceptionComponent::DescribeSelfToGameplayDebugger(FGameplayDebuggerCat
 		return;
 	}
 
-	for (UAIPerceptionComponent::FActorPerceptionContainer::TConstIterator It(GetPerceptualDataConstIterator()); It; ++It)
+	auto DescribeRow = [this, DebuggerCategory](const FPerceptionInfo& PerceptionInfo, const FVector& TargetLocation)
 	{
-		const FActorPerceptionInfo& ActorPerceptionInfo = It->Value;
-		const AActor* Target = ActorPerceptionInfo.Target.Get();
-		if (Target != nullptr)
+		for (const FAIStimulus& Stimulus : PerceptionInfo.LastSensedStimuli)
 		{
-			const FVector TargetLocation = Target->GetActorLocation();
-			for (const FAIStimulus& Stimulus : ActorPerceptionInfo.LastSensedStimuli)
+			const UAISenseConfig* SenseConfig = GetSenseConfig(Stimulus.Type);
+			if (Stimulus.IsValid() && (Stimulus.IsExpired() == false) && SenseConfig)
 			{
-				const UAISenseConfig* SenseConfig = GetSenseConfig(Stimulus.Type);
-				if (Stimulus.IsValid() && (Stimulus.IsExpired() == false) && SenseConfig)
-				{
-					const FString Description = FString::Printf(TEXT("%s: %.2f age:%.2f"), *SenseConfig->GetSenseName(), Stimulus.Strength, Stimulus.GetAge());
-					const FColor DebugColor = SenseConfig->GetDebugColor();
+				const FString Description = FString::Printf(TEXT("%s: %.2f age:%.2f"), *SenseConfig->GetSenseName(), Stimulus.Strength, Stimulus.GetAge());
+				const FColor DebugColor = SenseConfig->GetDebugColor();
 
-					DebuggerCategory->AddShape(FGameplayDebuggerShape::MakePoint(Stimulus.StimulusLocation + FVector(0, 0, 30), 30.0f, DebugColor, Description));
-					DebuggerCategory->AddShape(FGameplayDebuggerShape::MakeSegment(Stimulus.ReceiverLocation, Stimulus.StimulusLocation, DebugColor));
-					DebuggerCategory->AddShape(FGameplayDebuggerShape::MakeSegment(TargetLocation, Stimulus.StimulusLocation, FColor::Black));
-				}
+				DebuggerCategory->AddShape(FGameplayDebuggerShape::MakePoint(Stimulus.StimulusLocation + FVector(0, 0, 30), 30.0f, DebugColor, Description));
+				DebuggerCategory->AddShape(FGameplayDebuggerShape::MakeSegment(Stimulus.ReceiverLocation, Stimulus.StimulusLocation, DebugColor));
+				DebuggerCategory->AddShape(FGameplayDebuggerShape::MakeSegment(TargetLocation, Stimulus.StimulusLocation, FColor::Black));
 			}
+		}
+	};
+
+	for (UAIPerceptionComponent::TPerceptionTargetContainer::TConstIterator It(GetPerceptualDataConstIterator()); It; ++It)
+	{
+		const FPerceptionTargetInfo& TargetPerceptionInfo = It->Value;
+		if (TargetPerceptionInfo.Target.IsValid())
+		{
+			DescribeRow(TargetPerceptionInfo, TargetPerceptionInfo.Target.GetPerceptionLocation());
 		}
 	}
 
