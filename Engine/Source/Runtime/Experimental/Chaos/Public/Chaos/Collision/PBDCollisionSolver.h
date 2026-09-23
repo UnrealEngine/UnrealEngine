@@ -23,6 +23,7 @@ namespace Chaos
 		extern float Chaos_PBDCollisionSolver_Position_StaticFrictionStiffness;
 		extern float Chaos_PBDCollisionSolver_Velocity_StaticFrictionStiffness;
 		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
+		extern bool bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals;
 	}
 
 	namespace Private
@@ -293,6 +294,9 @@ namespace Chaos
 			void SolveVelocity(
 				const FSolverReal Dt,
 				const bool bApplyDynamicFriction);
+
+			// Friction-only velocity pass for the two-pass iteration (see bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals)
+			UE_INTERNAL void SolveVelocityFrictionOnly(const FSolverReal Dt);
 
 			void UpdateMass();
 
@@ -1304,6 +1308,56 @@ namespace Chaos
 							SolverManifoldPoint);
 					}
 				}
+			}
+		}
+
+		FORCEINLINE_DEBUGGABLE void FPBDCollisionSolver::SolveVelocityFrictionOnly(const FSolverReal Dt)
+		{
+			// The caller checks the friction cvar and Dt > 0
+			const FSolverReal DynamicFriction = State.VelocityFriction;
+			if (DynamicFriction <= FSolverReal(0))
+			{
+				return;
+			}
+			const FSolverReal TangentVScale = FSolverReal(1 - (int32)CVars::bChaos_PBDCollisionSolver_Use1DFriction);
+
+			for (int32 PointIndex = 0; PointIndex < NumManifoldPoints(); ++PointIndex)
+			{
+				FPBDCollisionSolverManifoldPoint& SolverManifoldPoint = State.ManifoldPoints[PointIndex];
+				if (!!SolverManifoldPoint.Flags.bDisableVelocitySolve || !!SolverManifoldPoint.Flags.bDisableFriction)
+				{
+					continue;
+				}
+
+				// Same activation rule as the friction branch of SolveVelocity
+				const bool bShouldSolveNormalVelocity =
+					(SolverManifoldPoint.NetPushOutNormal > FSolverReal(0))
+					|| !!SolverManifoldPoint.Flags.bDisablePositionSolve
+					|| ((SolverManifoldPoint.Flags.bSplitImpulse) && (SolverManifoldPoint.ContactDeltaNormal < 0.0f));
+				const bool bShouldSolveTangentVelocity =
+					bShouldSolveNormalVelocity
+					|| (SolverManifoldPoint.ContactDeltaNormal < State.SoftPhi)
+					|| (SolverManifoldPoint.NetSoftPushOutNormal > FSolverReal(0));
+				if (!bShouldSolveTangentVelocity)
+				{
+					continue;
+				}
+
+				const FSolverReal MinImpulseNormal = FMath::Min(FSolverReal(0), -(SolverManifoldPoint.NetPushOutNormal + SolverManifoldPoint.NetSoftPushOutNormal) / Dt);
+				FSolverReal ContactVelocityDeltaNormal, ContactVelocityDeltaTangentU, ContactVelocityDeltaTangentV;
+				CalculateContactVelocityError(SolverManifoldPoint, DynamicFriction, Dt, ContactVelocityDeltaNormal, ContactVelocityDeltaTangentU, ContactVelocityDeltaTangentV);
+				ContactVelocityDeltaTangentV *= TangentVScale;
+
+				// Zero normal correction: only friction is applied, bounded by the normal impulse accumulated so far
+				ApplyVelocityCorrection(
+					State.Stiffness,
+					Dt,
+					DynamicFriction,
+					FSolverReal(0),
+					ContactVelocityDeltaTangentU,
+					ContactVelocityDeltaTangentV,
+					MinImpulseNormal,
+					SolverManifoldPoint);
 			}
 		}
 

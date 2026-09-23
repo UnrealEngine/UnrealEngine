@@ -1011,9 +1011,27 @@ namespace Chaos
 		const FSolverReal Dt = FSolverReal(InDt);
 		const bool bApplyDynamicFriction = (It >= NumIts - SolverSettings.NumVelocityFrictionIterations);
 
-		for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+		if (CVars::bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals)
 		{
-			CollisionSolvers[SolverIndex].SolveVelocity(Dt, bApplyDynamicFriction);
+			// All normal rows first, then all friction rows bounded by the normal impulse accumulated so far
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+			{
+				CollisionSolvers[SolverIndex].SolveVelocity(Dt, /*bApplyDynamicFriction*/ false);
+			}
+			if (bApplyDynamicFriction && (Dt > 0) && CVars::bChaos_PBDCollisionSolver_Velocity_FrictionEnabled)
+			{
+				for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+				{
+					CollisionSolvers[SolverIndex].SolveVelocityFrictionOnly(Dt);
+				}
+			}
+		}
+		else
+		{
+			for (int32 SolverIndex = BeginIndex; SolverIndex < EndIndex; ++SolverIndex)
+			{
+				CollisionSolvers[SolverIndex].SolveVelocity(Dt, bApplyDynamicFriction);
+			}
 		}
 	}
 

@@ -56,6 +56,10 @@ namespace Chaos
 
 		bool bChaos_PBDCollisionSolver_Use1DFriction = false;
 		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_CVarUse1DFriction(TEXT("p.Chaos.Solver.Use1DFriction"), bChaos_PBDCollisionSolver_Use1DFriction, TEXT("Use 1 dimensional friction along the velocity axis."));
+
+		// Two-pass velocity iteration: every constraint solves its normal rows, then every constraint solves friction (default: normal + friction per contact point)
+		bool bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals = false;
+		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals(TEXT("p.Chaos.PBDCollisionSolver.Velocity.FrictionAfterNormals"), bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals, TEXT("Solve every constraint's normal rows before any friction rows in each velocity iteration."));
 	}
 	using namespace CVars;
 
