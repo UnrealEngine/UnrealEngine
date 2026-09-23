@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -508,6 +509,56 @@ namespace EpicGames.UHT.Tokenizer
 				throw new UhtTokenException(tokenReader, token, text, exceptionContext);
 			}
 			return tokenReader;
+		}
+
+		/// <summary>
+		/// Parse an optional default value.  Return the token list if one is found
+		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
+		/// <param name="terminators">Single character terminators that will stop parsing if not inside a nested () or {}</param>
+		/// <param name="startingTokens">Collection of tokens to start the list</param>
+		/// <returns>The token list or null if no tokens were parsed</returns>
+		public static List<UhtToken>? TryOptionalDefaultValue(this IUhtTokenReader tokenReader, ReadOnlySpan<char> terminators, List<UhtToken>? startingTokens)
+		{
+			int nestCount = 0;
+			List<UhtToken>? defaultValueTokens = startingTokens;
+	
+			while (!tokenReader.IsEOF)
+			{
+				UhtToken token = tokenReader.PeekToken();
+				if (token.IsSymbol() && token.Value.Length == 1)
+				{
+					char symbol = token.Value.Span[0];
+					if (nestCount == 0 && terminators.Contains(symbol))
+					{
+						break;
+					}
+
+					switch (symbol)
+					{
+						case '(':
+						case '{':
+							++nestCount;
+							break;
+
+						case ')':
+						case '}':
+							if (nestCount == 0)
+							{
+								throw new UhtTokenException(tokenReader, token, "default value terminator");
+							}
+							--nestCount;
+							break;
+
+						default:
+							break;
+					}
+				}
+				defaultValueTokens ??= [];
+				defaultValueTokens.Add(token);
+				tokenReader.ConsumeToken();
+			}
+			return defaultValueTokens != null && defaultValueTokens.Count > 0 ? defaultValueTokens : null;
 		}
 	}
 }

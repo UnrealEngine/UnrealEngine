@@ -838,41 +838,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// With interfaces, there are cases where we use the native interface class export flags to check for legacy macro
 			bool alternateUsesLegacy = classObj.SelfOrNativeInterface.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.UsesGeneratedBodyLegacy);
 
-			// Collect sparse data information
-			IEnumerable<UhtScriptStruct> sparseScriptStructs = GetSparseDataStructsToExport(classObj);
-			UhtUsedDefineScopes<UhtProperty> sparseProperties = new(EnumerateSparseDataStructProperties(sparseScriptStructs));
-
-			// Write the spare declarations
-			AppendSparseDeclarations(builder, classObj, sparseScriptStructs, sparseProperties);
-
-			// Collect the rpc functions in reversed order
-			List<UhtFunction> sortedRpcFunctions = [.. classObj.Functions.Where(x => x.IsRpcFunction)];
-			sortedRpcFunctions.Reverse();
-			UhtUsedDefineScopes<UhtFunction> rpcFunctions = new(sortedRpcFunctions);
-
-			// Output the RPC methods
-			AppendRpcFunctions(builder, classObj, alternateUsesLegacy, rpcFunctions);
-
-			// Collect the verse native callable functions
-			UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(classObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
-
-			// Output the verse native callback functions
-			AppendVerseNativeCallableFunctions(builder, classObj, verseNativeCallableFunctions);
-
-			// Output property accessors
-			IEnumerable<UhtProperty> getterSetterProperties = classObj.Properties.Where(x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.SetterFound));
-			AppendPropertyAccessors(builder, classObj, getterSetterProperties);
-
 			// Collect the callback function and sort by name to make the order stable
 			List<UhtFunction> callbackFunctions = [.. classObj.Functions.Where(x => x.FunctionFlags.HasAnyFlags(EFunctionFlags.Event) && x.SuperFunction == null)];
 			callbackFunctions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
-			bool hasCallbacks = callbackFunctions.Count > 0;
 
-			// Collect the auto getter setter properties
-			UhtUsedDefineScopes<UhtProperty> autoGetterSetterProperties = GetAutoGetterSetterProperties(classObj);
+			// Write the spare declarations
+			AppendSparseDeclarations(builder, classObj);
+
+			// Output the RPC methods
+			AppendRpcFunctions(builder, classObj, alternateUsesLegacy);
+
+			// Output the verse native callback functions
+			AppendVerseNativeCallableFunctions(builder, classObj);
+
+			// Output property accessors
+			AppendPropertyAccessors(builder, classObj);
 
 			// Generate the RPC wrappers for the callbacks
 			AppendCallbackRpcWrapperDecls(builder, classObj, callbackFunctions);
+
+			// Output the cloned properties
+			AppendClonedProperties(builder, classObj);
 
 			// Only write out adapters if the user has provided one or the other of the Serialize overloads
 			if (classObj.SerializerArchiveType != UhtSerializerArchiveType.None && classObj.SerializerArchiveType != UhtSerializerArchiveType.All)
@@ -885,6 +871,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append($"struct {classObj.StaticsName};\r\n");
 			}
+
 			// For functions with custom thunks, make the functions _Statics struct will need to be a friend of the class
 			// We need to forward declare it outside of the class body to properly handle classes in namespaces
 			foreach (UhtType child in classObj.Children)
@@ -894,6 +881,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append($"\tstruct {function.StaticsName}; \\\r\n");
 				}
 			}
+
 			// Declaration of global function fetching UClass of type
 			builder.Append($"{classObj.Module.Api}UClass* {classObj.RegisteredSingletonName}(ETypeConstructPhase);\r\n\r\n");
 
@@ -968,7 +956,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				AppendFieldNotify(builder, classObj);
-				AppendAutoGettersSetters(builder, classObj, api, autoGetterSetterProperties);
+				AppendAutoGettersSetters(builder, classObj, api);
 				AppendProlog(builder, classObj);
 				AppendGeneratedBodyMacroBlock(builder, classObj, classObj, usesLegacy, usesLegacy ? "GENERATED_UCLASS_BODY" : null);
 			}
@@ -1097,8 +1085,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				});
 		}
 
-		private StringBuilder AppendAutoGettersSetters(StringBuilder builder, UhtClass classObj, string api, UhtUsedDefineScopes<UhtProperty> autoGetterSetterProperties)
+		private StringBuilder AppendAutoGettersSetters(StringBuilder builder, UhtClass classObj, string api)
 		{
+			// Collect the auto getter setter properties
+			UhtUsedDefineScopes<UhtProperty> autoGetterSetterProperties = GetAutoGetterSetterProperties(classObj);
+
 			if (autoGetterSetterProperties.IsEmpty)
 			{
 				return builder;
@@ -1137,8 +1128,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		private StringBuilder AppendSparseDeclarations(StringBuilder builder, UhtClass classObj, IEnumerable<UhtScriptStruct> sparseScriptStructs, UhtUsedDefineScopes<UhtProperty> sparseProperties)
+		private StringBuilder AppendSparseDeclarations(StringBuilder builder, UhtClass classObj)
 		{
+			// Collect sparse data information
+			IEnumerable<UhtScriptStruct> sparseScriptStructs = GetSparseDataStructsToExport(classObj);
+			UhtUsedDefineScopes<UhtProperty> sparseProperties = new(EnumerateSparseDataStructProperties(sparseScriptStructs));
+
 			if (!sparseScriptStructs.Any())
 			{
 				return builder;
@@ -1194,8 +1189,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendRpcFunctions(StringBuilder builder, UhtClass classObj, bool usesLegacy, UhtUsedDefineScopes<UhtFunction> functions)
+		private StringBuilder AppendRpcFunctions(StringBuilder builder, UhtClass classObj, bool usesLegacy)
 		{
+			// Collect the rpc functions in reversed order
+			List<UhtFunction> reversedRpcFunctions = [.. classObj.Functions.Where(x => x.IsRpcFunction)];
+			reversedRpcFunctions.Reverse();
+			UhtUsedDefineScopes<UhtFunction> functions = new(reversedRpcFunctions);
+
 			builder.AppendMultiScopedMacros(functions, _defineFactory, classObj, usesLegacy ? UhtSuffix.RpcWrappers : UhtSuffix.RpcWrappersNoPureDecls,
 				(builder, functions) =>
 				{
@@ -1216,8 +1216,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendVerseNativeCallableFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> functions)
+		private StringBuilder AppendVerseNativeCallableFunctions(StringBuilder builder, UhtClass classObj)
 		{
+			// Collect the verse native callable functions
+			UhtUsedDefineScopes<UhtFunction> functions = new(classObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
+
 			builder.AppendMultiScopedMacros(functions, _defineFactory, classObj, UhtSuffix.VerseNativeCallableWrappers,
 				(builder, functions) =>
 				{
@@ -1247,9 +1250,75 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendPropertyAccessors(StringBuilder builder, UhtClass classObj, IEnumerable<UhtProperty> getterSetterProperties)
+		private StringBuilder AppendClonedProperties(StringBuilder builder, UhtClass classObj)
 		{
-			getterSetterProperties = [.. getterSetterProperties];
+			UhtProperty[] clonedProperties = [.. classObj.Properties.Where(x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.Cloned))];
+
+			builder.AppendMultiScopedMacros(new UhtUsedDefineScopes<UhtProperty>(clonedProperties), _defineFactory, classObj, UhtSuffix.Properties,
+				(builder, properties) =>
+				{
+					UhtPropertyExportFlags previousFlags = UhtPropertyExportFlags.None;
+					foreach (UhtProperty property in properties)
+					{
+						UhtPropertyExportFlags currentFlags = property.PropertyExportFlags & (UhtPropertyExportFlags.Public | UhtPropertyExportFlags.Protected | UhtPropertyExportFlags.Private);
+						if (currentFlags != previousFlags)
+						{
+							previousFlags = currentFlags;
+							if (currentFlags.HasAnyFlags(UhtPropertyExportFlags.Public))
+							{
+								builder.Append("public: \\\r\n");
+							}
+							else if (currentFlags.HasAnyFlags(UhtPropertyExportFlags.Protected))
+							{
+								builder.Append("protected: \\\r\n");
+							}
+							else if (currentFlags.HasAnyFlags(UhtPropertyExportFlags.Private))
+							{
+								builder.Append("private: \\\r\n");
+							}
+						}
+						if (property.MacroType == UhtPropertyMacroType.None)
+						{
+							builder.Append($"\t{property.TypeTokens} {property.SourceName}");
+							if (!String.IsNullOrEmpty(property.ArrayDimensions))
+							{
+								builder.Append($"[{property.ArrayDimensions}]");
+
+							}
+							else if (property.IsBitfield)
+							{
+								builder.Append(" : 1");
+							}
+							builder.AppendTokens(property.DefaultValueTokens).Append("; \\\r\n");
+						}
+						else
+						{
+							builder.Append($"\t{property.MacroType.MacroName}(({property.TypeTokens}), {property.SourceName}");
+							if (property.MacroType.IsArray)
+							{
+								builder.Append($", {property.ArrayDimensions}");
+							}
+							else if (property.MacroType.IsBitfield)
+							{
+								builder.Append($", 1");
+							}
+							else if (property.MacroType.HasInitializer)
+							{
+								builder.Append($", ").AppendTokens(property.DefaultValueTokens);
+							}
+							builder.Append($"); \\\r\n");
+						}
+					}
+
+					// We must leave with a public
+					builder.Append("public: \\\r\n");
+				});
+			return builder;
+		}
+
+		private StringBuilder AppendPropertyAccessors(StringBuilder builder, UhtClass classObj)
+		{
+			UhtProperty[] getterSetterProperties = [.. classObj.Properties.Where(x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.SetterFound))];
 			if (getterSetterProperties.Any())
 			{
 				using UhtPreprocessorDefine macro = _defineFactory.Make(builder, classObj, UhtSuffix.Accessors);

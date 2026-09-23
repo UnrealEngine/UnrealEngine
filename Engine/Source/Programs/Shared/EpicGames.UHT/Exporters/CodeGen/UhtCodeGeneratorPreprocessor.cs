@@ -86,6 +86,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public static readonly UhtSuffix Prolog = new("PROLOG", UhtSuffixDisposition.None);
 		public static readonly UhtSuffix AutoGettersSetters = new("AUTOGETTERSETTER_DECLS", UhtSuffixDisposition.Implementation);
 		public static readonly UhtSuffix VInterfaces = new("VINTERFACES", UhtSuffixDisposition.Implementation);
+		public static readonly UhtSuffix Properties = new("PROPERTIES", UhtSuffixDisposition.Constructor);
 	}
 
 	/// <summary>
