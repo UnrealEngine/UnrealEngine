@@ -42,6 +42,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "UObject/FieldPathProperty.h"
+#include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
 #include "UObject/GarbageCollectionTesting.h"
@@ -299,13 +300,8 @@ static FAutoConsoleVariableRef CDelayReachabilityIterations(
 );
 #endif // UE_BUILD_SHIPPING
 
+#if UE_WITH_GC_BARRIER
 static int32 GAllowIncrementalReachability = 0;
-static FAutoConsoleVariableRef CVarAllowIncrementalGC(
-	TEXT("gc.AllowIncrementalReachability"),
-	GAllowIncrementalReachability,
-	TEXT("Set to control incremental Reachability Analysis (experimental)"),
-	ECVF_Default
-);
 
 static float GIncrementalReachabilityTimeLimit = 0.005f;
 static FAutoConsoleVariableRef CVarIncrementalReachabilityTimeLimit(
@@ -313,6 +309,36 @@ static FAutoConsoleVariableRef CVarIncrementalReachabilityTimeLimit(
 	GIncrementalReachabilityTimeLimit,
 	TEXT("Time in seconds (game time) we should allow for incremental GC (experimental)."),
 	ECVF_Default
+);
+#else
+// Incremental reachability analysis relies on the GC barriers to catch references that change while it runs, so with
+// the barriers compiled out the feature is permanently off and these constants let its call sites fold away.
+static constexpr int32 GAllowIncrementalReachability = 0;
+static constexpr float GIncrementalReachabilityTimeLimit = 0.0f;
+
+// Nothing reads this: it exists only so that gc.AllowIncrementalReachability still has storage to bind to.
+static int32 GRequestedIncrementalReachability = 0;
+
+static void OnAllowIncrementalReachabilityChanged(IConsoleVariable* Variable)
+{
+	UE_CLOGF(Variable->GetInt() != 0, LogGarbage, Warning,
+		"Trying to set gc.AllowIncrementalReachability to %d in a build with the GC barriers compiled out (see UE_WITH_GC_BARRIER). Incremental reachability is not supported.",
+		Variable->GetInt());
+}
+#endif // UE_WITH_GC_BARRIER
+
+static FAutoConsoleVariableRef CVarAllowIncrementalGC(
+	TEXT("gc.AllowIncrementalReachability"),
+#if UE_WITH_GC_BARRIER
+	GAllowIncrementalReachability,
+	TEXT("Set to control incremental Reachability Analysis (experimental)"),
+	ECVF_Default
+#else
+	GRequestedIncrementalReachability,
+	TEXT("Set to control incremental Reachability Analysis (experimental). Unavailable in this build: UE_WITH_GC_BARRIER is 0."),
+	FConsoleVariableDelegate::CreateStatic(&OnAllowIncrementalReachabilityChanged),
+	ECVF_Default
+#endif
 );
 
 static int32 GAllowIncrementalGather = 0;
@@ -604,13 +630,28 @@ namespace UE::GC
 
 	void MarkAsReachable(const UObject* Obj)
 	{
-		Obj->MarkAsReachable();
+		if (Obj)
+		{
+			Obj->MarkAsReachable();
+		}
 	}
 
 	EGCOptions GetReferenceCollectorOptions(bool bPerformFullPurge);
 	EGatherOptions GetObjectGatherOptions();
 
+#if UE_WITH_GC_BARRIER
 	TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending = false;
+#endif
+
+	/** Records whether reachability analysis was suspended mid-way and needs to be resumed. */
+	FORCEINLINE void SetIsIncrementalReachabilityPending(bool bPending)
+	{
+#if UE_WITH_GC_BARRIER
+		GIsIncrementalReachabilityPending = bPending;
+#else
+		checkf(!bPending, TEXT("Incremental reachability is set to 'pending' in a build with the GC barriers compiled out (see UE_WITH_GC_BARRIER)"));
+#endif
+	}
 } // namespace UE::GC
 
 namespace UE::GC::Private
@@ -6071,7 +6112,7 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 			PerformReachabilityAnalysis();
 		}
 
-		GIsIncrementalReachabilityPending = GReachabilityState.IsSuspended();
+		SetIsIncrementalReachabilityPending(GReachabilityState.IsSuspended());
 
 		const double CurrentTime = FPlatformTime::Seconds();
 		const double ReferenceProcessingElapsedTime = CurrentTime - ReferenceProcessingStartTime;
@@ -6178,7 +6219,11 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysis()
 
 void SetIncrementalReachabilityAnalysisEnabled(bool bEnabled)
 {
+#if UE_WITH_GC_BARRIER
 	GAllowIncrementalReachability = bEnabled;
+#else
+	UE_CLOGF(bEnabled, LogGarbage, Warning, "Trying to enable incremental reachability in a build with the GC barriers compiled out (See UE_WITH_GC_BARRIER).");
+#endif
 }
 
 bool GetIncrementalReachabilityAnalysisEnabled()
@@ -6188,7 +6233,12 @@ bool GetIncrementalReachabilityAnalysisEnabled()
 
 void SetReachabilityAnalysisTimeLimit(float TimeLimitSeconds)
 {
+#if UE_WITH_GC_BARRIER
 	GIncrementalReachabilityTimeLimit = TimeLimitSeconds;
+#else
+	UE_CLOGF(TimeLimitSeconds != 0.0f, LogGarbage, Warning,
+		"Trying to set reachability analysis time limit to %f in a build with the GC barriers compiled out (see UE_WITH_GC_BARRIER).", TimeLimitSeconds);
+#endif
 }
 
 float GetReachabilityAnalysisTimeLimit()

@@ -184,7 +184,7 @@ struct FAudioParameter
 	{
 	}
 
-// We can't move TArray<UObject*> into a TArray<TObjectPtr<UObject>> since UE_OBJECT_PTR_GC_BARRIER was added
+// We can't move TArray<UObject*> into a TArray<TObjectPtr<UObject>> since UE_WITH_GC_BARRIER was added
 #if 0
 	FAudioParameter(FName InName, TArray<UObject*>&& InValue)
 		: ParamName(InName)

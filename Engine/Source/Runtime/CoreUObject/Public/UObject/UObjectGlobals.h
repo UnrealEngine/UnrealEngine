@@ -996,6 +996,7 @@ AUTORTFM_DISABLE COREUOBJECT_API void GatherUnreachableObjects(bool bForceSingle
 
 /**
  * Returns whether an incremental reachability analysis is still pending/ in progress.
+ * Always returns false when UE_WITH_GC_BARRIER=0
  *
  * @return	true if incremental reachability analysis needs to be kicked off or is currently in progress, false othwerise.
  */
