@@ -6,42 +6,25 @@
 
 #include "StructUtils/PropertyBag.h"
 
-#include "MaterialEdit/Widgets/SUVColorPicker.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditHierarchyDetails.h"
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
-#include "DetailWidgetRow.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
-#include "ScopedTransaction.h"
-
-#include "Engine/Texture2D.h"
-#include "Styling/AppStyle.h"
-#include "Widgets/Text/STextBlock.h"
 
 #include "Templates/Function.h"
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
-#include "Misc/PackageName.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
-#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "CharacterWardrobeItemStateDetails"
 
 namespace UE::CharacterEditPipelineTools::Private
 {
-	// Bag descriptor metadata identifies the two scalar channels and swatch texture for a combined color picker.
-	static const FName ColorPickerIdTag = TEXT("ColorPickerID");
-	static const FName ColorPickerChannelTag = TEXT("ColorPickerChannel");
-	static const FName ColorPickerTextureTag = TEXT("ColorPickerTexture");
-
-	static const FString ColorPickerChannelU = TEXT("U");
-	static const FString ColorPickerChannelV = TEXT("V");
-
 	/** Inspect grouping structs by full source path without replacing their assembly-default reset rows. */
 	static bool AllSourceLeavesMatch(const TSharedPtr<IPropertyHandle>& Handle, const FString& ParentPath,
 		TFunctionRef<bool(FName)> Predicate)
@@ -52,8 +35,7 @@ namespace UE::CharacterEditPipelineTools::Private
 			return false;
 		}
 		const FString SourcePath = ParentPath.IsEmpty() ? Property->GetName() : ParentPath + TEXT(".") + Property->GetName();
-		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		if (!StructProperty || UCharacterMaterialEditConfig::IsLeafValueStruct(StructProperty->Struct))
+		if (!FCharacterMaterialEditParameterDetails::IsGroupingProperty(Property))
 		{
 			return Predicate(FName(*SourcePath));
 		}
@@ -68,48 +50,6 @@ namespace UE::CharacterEditPipelineTools::Private
 			}
 		}
 		return NumChildren > 0;
-	}
-
-	/**
-	 * The name a picker presents itself under, as its row label and in the transaction its edits record. Ids are
-	 * authored as single words, so they are spaced out the way property names are before being shown. A compound word
-	 * that must survive intact is registered with FName::AddNameToDisplayStringExemption, as MetaHumanCore does for
-	 * "MetaHuman" on startup.
-	 */
-	static FText MakeColorPickerDisplayText(FName InColorPickerId)
-	{
-		return FText::FromString(FName::NameToDisplayString(InColorPickerId.ToString(), /*bIsBool*/ false));
-	}
-
-	/** Resolves the swatch texture, whose metadata tag holds a package path rather than an object path. */
-	static UTexture2D* LoadColorPickerTexture(const FString& InPackagePath)
-	{
-		const FString AssetName = FPackageName::GetLongPackageAssetName(InPackagePath);
-		const FString ObjectPath = InPackagePath + TEXT(".") + AssetName;
-
-		return LoadObject<UTexture2D>(nullptr, *ObjectPath);
-	}
-
-	/** Keeps a picked channel inside the range the parameter advertises, which the picker itself knows nothing of. */
-	static float ClampToPropertyRange(const TSharedPtr<IPropertyHandle>& InHandle, float InValue)
-	{
-		float MinValue = 0.f;
-		float MaxValue = 1.f;
-
-		if (const FProperty* Property = InHandle->GetProperty())
-		{
-			if (Property->HasMetaData(TEXT("UIMin")))
-			{
-				MinValue = Property->GetFloatMetaData(TEXT("UIMin"));
-			}
-
-			if (Property->HasMetaData(TEXT("UIMax")))
-			{
-				MaxValue = Property->GetFloatMetaData(TEXT("UIMax"));
-			}
-		}
-
-		return FMath::Clamp(InValue, MinValue, MaxValue);
 	}
 
 	/**
@@ -275,7 +215,7 @@ void FCharacterWardrobeParameterOverridesDetails::AddChildRows(
 		VisibleProperties = FilteredProperties;
 	}
 	HierarchyDetails->UpdatePropertyCounts(ChildProperties, VisibleProperties, /*bFilterNestedProperties*/ false);
-	PrepareColorPickerPairs(VisibleProperties);
+	PrepareMaterialControls(VisibleProperties);
 
 	if (bUsesHierarchy)
 	{
@@ -286,21 +226,20 @@ void FCharacterWardrobeParameterOverridesDetails::AddChildRows(
 			},
 			[this](TSharedPtr<IPropertyHandle> Handle)
 			{
-				return !MergedVHandles.Contains(Handle);
+				return Handle.IsValid() && Handle->GetProperty() && !ParameterDetails.IsMerged(Handle->GetProperty()->GetFName());
 			});
 	}
 	else
 	{
 		VisibleProperties.RemoveAll([this](const TSharedPtr<IPropertyHandle>& Handle)
 		{
-			return !Handle.IsValid() || MergedVHandles.Contains(Handle);
+			return !Handle.IsValid() || !Handle->GetProperty() || ParameterDetails.IsMerged(Handle->GetProperty()->GetFName());
 		});
 		// Match the fixed-layout bag's no-hierarchy fallback, after excluding merged channels.
 		FInstancedStructDataDetails::AddChildRows(ChildBuilder, VisibleProperties);
 	}
 
-	ColorPickerPairs.Reset();
-	MergedVHandles.Reset();
+	ParameterDetails.Reset();
 }
 
 void FCharacterWardrobeParameterOverridesDetails::OnChildRowAdded(IDetailPropertyRow& InChildRow)
@@ -312,14 +251,16 @@ void FCharacterWardrobeParameterOverridesDetails::OnChildRowAdded(IDetailPropert
 	}
 
 	const FProperty* Property = RowHandle->GetProperty();
-	const FName PickerId = Property
-		? FName(*Property->GetMetaData(UE::CharacterEditPipelineTools::Private::ColorPickerIdTag)) : NAME_None;
-	if (const FColorPickerPair* Pair = ColorPickerPairs.Find(PickerId); Property && Pair && Pair->UHandle == RowHandle)
+	const FName Path = Property ? Property->GetFName() : NAME_None;
+	const FName PairedPath = ParameterDetails.GetPairedPath(Path);
+	if (!PairedPath.IsNone() && ParameterDetails.CustomizeRow(InChildRow, Path, MakeUVResetFactory(), /*bClampUVToUIRange*/ true))
 	{
-		MakeUVColorPickerRow(InChildRow, PickerId, *Pair);
-		HierarchyDetails->AddUnmappedWarning(InChildRow, Property->GetFName(), Pair->VHandle->GetProperty()->GetFName());
+		HierarchyDetails->AddUnmappedWarning(InChildRow, Path, PairedPath);
 		return;
 	}
+
+	// Texture widgets retain the host's assembly-default reset override below.
+	ParameterDetails.CustomizeRow(InChildRow, Path, MakeUVResetFactory(), /*bClampUVToUIRange*/ true);
 
 	// Incomplete, filtered, ambiguous, or missing-texture pairs remain ordinary editable rows.
 	// Preplanning ensures each emitted row receives exactly one reset override.
@@ -337,151 +278,41 @@ void FCharacterWardrobeParameterOverridesDetails::OnChildRowAdded(IDetailPropert
 	}
 }
 
-void FCharacterWardrobeParameterOverridesDetails::PrepareColorPickerPairs(
+void FCharacterWardrobeParameterOverridesDetails::PrepareMaterialControls(
 	const TArray<TSharedPtr<IPropertyHandle>>& VisibleProperties)
 {
-	using namespace UE::CharacterEditPipelineTools::Private;
-
-	ColorPickerPairs.Reset();
-	MergedVHandles.Reset();
+	TArray<FCharacterMaterialEditParameterDetails::FMaterialParameterProperty> Leaves;
 	for (const TSharedPtr<IPropertyHandle>& Handle : VisibleProperties)
 	{
-		const FProperty* Property = Handle.IsValid() ? Handle->GetProperty() : nullptr;
-		if (!Property || !Property->IsA<FFloatProperty>()
-			|| !Property->HasMetaData(ColorPickerIdTag)
-			|| !Property->HasMetaData(ColorPickerChannelTag)
-			|| !Property->HasMetaData(ColorPickerTextureTag))
+		const FProperty* Property = Handle.IsValid() && Handle->IsValidHandle() ? Handle->GetProperty() : nullptr;
+		if (Property && !FCharacterMaterialEditParameterDetails::IsGroupingProperty(Property)
+			&& HierarchyDetails->ShouldShowProperty(Property->GetFName()))
 		{
-			continue;
+			Leaves.Add({Property->GetFName(), Handle});
 		}
-
-		const FName PickerId(*Property->GetMetaData(ColorPickerIdTag));
-		const FString& Channel = Property->GetMetaData(ColorPickerChannelTag);
-		if (PickerId.IsNone() || (Channel != ColorPickerChannelU && Channel != ColorPickerChannelV))
-		{
-			continue;
-		}
-
-		FColorPickerPair& Pair = ColorPickerPairs.FindOrAdd(PickerId);
-		const FString& TexturePath = Property->GetMetaData(ColorPickerTextureTag);
-		if ((Pair.UHandle.IsValid() || Pair.VHandle.IsValid()) && Pair.TexturePath != TexturePath)
-		{
-			Pair.bAmbiguous = true;
-		}
-		Pair.TexturePath = TexturePath;
-		TSharedPtr<IPropertyHandle>& ChannelHandle = Channel == ColorPickerChannelU ? Pair.UHandle : Pair.VHandle;
-		if (ChannelHandle.IsValid() && ChannelHandle != Handle)
-		{
-			Pair.bAmbiguous = true;
-		}
-		ChannelHandle = Handle;
 	}
-
-	for (auto PairIt = ColorPickerPairs.CreateIterator(); PairIt; ++PairIt)
-	{
-		FColorPickerPair& Pair = PairIt.Value();
-		if (!Pair.bAmbiguous && Pair.UHandle.IsValid() && Pair.VHandle.IsValid())
-		{
-			Pair.Texture.Reset(LoadColorPickerTexture(Pair.TexturePath));
-		}
-		if (!Pair.Texture.IsValid())
-		{
-			PairIt.RemoveCurrent();
-			continue;
-		}
-		MergedVHandles.Add(Pair.VHandle);
-	}
+	// Keep native grouping rows and their parent reset. Wardrobe write-back does not resolve arbitrary
+	// nested handles; only emitted bag leaves (including flat dotted names) participate in shared controls.
+	ParameterDetails.Prepare(GetMappingConfig(), Leaves);
 }
 
-void FCharacterWardrobeParameterOverridesDetails::MakeUVColorPickerRow(
-	IDetailPropertyRow& InChildRow, FName InColorPickerId, const FColorPickerPair& Pair)
+FCharacterMaterialEditParameterDetails::FMakeUVReset FCharacterWardrobeParameterOverridesDetails::MakeUVResetFactory() const
 {
 	namespace Private = UE::CharacterEditPipelineTools::Private;
-
-	const TSharedPtr<IPropertyHandle> UHandle = Pair.UHandle;
-	const TSharedPtr<IPropertyHandle> VHandle = Pair.VHandle;
-
-	// Both channels are driven from the U row, which is named for the picker as a whole rather than for its first
-	// channel. Only the handles are captured: the bag's memory is reallocated whenever the tool regenerates the
-	// parameters, and the picker's pop-up window outlives this row, so anything resolved from the bag now would be
-	// read through a dangling pointer later.
-	InChildRow.CustomWidget()
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(Private::MakeColorPickerDisplayText(InColorPickerId))
-			.Font(FAppStyle::Get().GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-		]
-		.ValueContent()
-		.MaxDesiredWidth(160.f)
-		[
-			SNew(SUVColorPicker)
-			.ULabelOverride(UHandle->GetPropertyDisplayName())
-			.VLabelOverride(VHandle->GetPropertyDisplayName())
-			.ColorPickerTexture(Pair.Texture.Get())
-			.UV(this, &FCharacterWardrobeParameterOverridesDetails::GetColorPickerUV, UHandle, VHandle)
-			.OnUVChanged(this, &FCharacterWardrobeParameterOverridesDetails::OnColorPickerUVChanged, UHandle, VHandle, InColorPickerId)
-		]
-		// The pair reads as one value, so its reset offers itself while either channel differs from its default and
-		// restores both. The merged V row was excluded before category groups were created.
-		.OverrideResetToDefault(
-			FResetToDefaultOverride::Create(
-				TAttribute<bool>::CreateSPLambda(this, [UHandle, VHandle, WeakItemState = ItemState]()
-					{
-						return Private::CanResetToDefault(UHandle, WeakItemState)
-							|| Private::CanResetToDefault(VHandle, WeakItemState);
-					}),
-				FSimpleDelegate::CreateSPLambda(this, [UHandle, VHandle, WeakItemState = ItemState]()
-					{
-						Private::ResetToDefault(UHandle, WeakItemState);
-						Private::ResetToDefault(VHandle, WeakItemState);
-					})));
-}
-
-FVector2f FCharacterWardrobeParameterOverridesDetails::GetColorPickerUV(
-	TSharedPtr<IPropertyHandle> InUHandle,
-	TSharedPtr<IPropertyHandle> InVHandle) const
-{
-	float UValue = 0.f;
-	float VValue = 0.f;
-
-	// Read back through the handles so the swatch follows edits made anywhere else, including an undo.
-	if (InUHandle.IsValid() && InVHandle.IsValid())
+	using FMaterialParameterProperty = FCharacterMaterialEditParameterDetails::FMaterialParameterProperty;
+	return [WeakItemState = ItemState](const FMaterialParameterProperty& U, const FMaterialParameterProperty& V)
 	{
-		InUHandle->GetValue(UValue);
-		InVHandle->GetValue(VValue);
-	}
-
-	return FVector2f(UValue, VValue);
-}
-
-void FCharacterWardrobeParameterOverridesDetails::OnColorPickerUVChanged(
-	const FVector2f& InUV,
-	bool bInIsDragging,
-	TSharedPtr<IPropertyHandle> InUHandle,
-	TSharedPtr<IPropertyHandle> InVHandle,
-	FName InColorPickerId)
-{
-	using namespace UE::CharacterEditPipelineTools::Private;
-
-	// The pop-up window is not tied to the row that opened it, so the pick can outlive the panel it came from.
-	if (!InUHandle.IsValid() || !InVHandle.IsValid())
-	{
-		return;
-	}
-
-	// Opened before the writes so that this is the outermost transaction of the pick
-	const FScopedTransaction Transaction(
-		FText::Format(LOCTEXT("EditColorPickerParameter", "Edit {0}"), MakeColorPickerDisplayText(InColorPickerId)));
-
-	// An unfinished pick reports as an interactive change, which the view previews rather than commits. Writing the
-	// channels one at a time is what makes each of them an override in its own right; nothing renders in between,
-	// so the pair is never seen half-applied.
-	const EPropertyValueSetFlags::Type SetFlags =
-		bInIsDragging ? EPropertyValueSetFlags::InteractiveChange : EPropertyValueSetFlags::DefaultFlags;
-
-	InUHandle->SetValue(ClampToPropertyRange(InUHandle, InUV.X), SetFlags);
-	InVHandle->SetValue(ClampToPropertyRange(InVHandle, InUV.Y), SetFlags);
+		return FResetToDefaultOverride::Create(
+			TAttribute<bool>::CreateLambda([U, V, WeakItemState]()
+			{
+				return Private::CanResetToDefault(U.Handle, WeakItemState) || Private::CanResetToDefault(V.Handle, WeakItemState);
+			}),
+			FSimpleDelegate::CreateLambda([U, V, WeakItemState]()
+			{
+				Private::ResetToDefault(U.Handle, WeakItemState);
+				Private::ResetToDefault(V.Handle, WeakItemState);
+			}));
+	};
 }
 
 TSharedRef<IDetailCustomization> FCharacterWardrobeItemStateDetails::MakeInstance()
