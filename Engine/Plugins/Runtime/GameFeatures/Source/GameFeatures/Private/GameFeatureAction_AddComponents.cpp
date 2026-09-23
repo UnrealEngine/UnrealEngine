@@ -2,6 +2,7 @@
 
 #include "GameFeatureAction_AddComponents.h"
 #include "AssetRegistry/AssetBundleData.h"
+#include "Components/GameFrameworkComponent.h"
 #include "Components/GameFrameworkComponentManager.h"
 #include "Engine/GameInstance.h"
 #include "GameFeaturesSubsystemSettings.h"
@@ -143,6 +144,26 @@ EDataValidationResult UGameFeatureAction_AddComponents::IsDataValid(FDataValidat
 		{
 			Result = EDataValidationResult::Invalid;
 			Context.AddError(FText::Format(LOCTEXT("ComponentEntryHasNullComponent", "Null ComponentClass at index {0} in ComponentList"), FText::AsNumber(EntryIndex)));
+		}
+
+		// Check that UGameFrameworkComponent subclasses are being added to expected actor class type
+		const TSubclassOf<UActorComponent> ComponentClass = Entry.ComponentClass.LoadSynchronous();
+		if (ComponentClass && ComponentClass->IsChildOf(UGameFrameworkComponent::StaticClass()))
+		{
+			const TSubclassOf<AActor> ActorClass = Entry.ActorClass.LoadSynchronous();
+			const TSubclassOf<AActor> ExpectedOwnerClass = GetDefault<UGameFrameworkComponent>(ComponentClass)->GetExpectedOwnerClass();
+			if (ActorClass && ExpectedOwnerClass && !ActorClass->IsChildOf(ExpectedOwnerClass))
+			{
+				Result = EDataValidationResult::Invalid;
+
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Index"), FText::AsNumber(EntryIndex));
+				Arguments.Add(TEXT("ComponentClass"), FText::FromString(ComponentClass->GetName()));
+				Arguments.Add(TEXT("ExpectedOwnerClass"), FText::FromString(ExpectedOwnerClass->GetName()));
+				Arguments.Add(TEXT("ActorClass"), FText::FromString(ActorClass->GetName()));
+
+				Context.AddError(FText::Format(LOCTEXT("ComponentEntryHasIncompatibleActor", "{ComponentClass} at index {Index} in ComponentList must be owned by a {ExpectedOwnerClass} but ActorClass is {ActorClass}"), Arguments));
+			}
 		}
 
 		++EntryIndex;

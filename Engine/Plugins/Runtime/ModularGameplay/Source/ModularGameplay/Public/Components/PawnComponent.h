@@ -57,6 +57,12 @@ public:
 		return GetPawnChecked<APawn>()->GetController<T>();
 	}
 
+#if WITH_EDITOR
+	virtual TSubclassOf<AActor> GetExpectedOwnerClass() const override
+	{
+		return APawn::StaticClass();
+	}
+#endif
 };
 
 #undef UE_API

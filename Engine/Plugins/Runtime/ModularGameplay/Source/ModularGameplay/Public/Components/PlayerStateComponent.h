@@ -61,6 +61,12 @@ public:
 	/** Copy properties which need to be saved in inactive PlayerState */
 	virtual void CopyProperties(UPlayerStateComponent* TargetPlayerStateComponent) {}
 
+#if WITH_EDITOR
+	virtual TSubclassOf<AActor> GetExpectedOwnerClass() const override
+	{
+		return APlayerState::StaticClass();
+	}
+#endif
 };
 
 #undef UE_API

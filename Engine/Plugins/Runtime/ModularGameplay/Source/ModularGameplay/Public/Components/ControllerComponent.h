@@ -109,6 +109,13 @@ public:
 
 	/** PlayerTick is only called if the PlayerController has a PlayerInput object. Therefore, it will only be called for locally controlled PlayerControllers. */
 	virtual void PlayerTick(float DeltaTime) {}
+
+#if WITH_EDITOR
+	virtual TSubclassOf<AActor> GetExpectedOwnerClass() const override
+	{
+		return AController::StaticClass();
+	}
+#endif
 };
 
 #undef UE_API
