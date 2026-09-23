@@ -29,6 +29,80 @@ INSIGHTS_IMPLEMENT_RTTI(FGpuQueueWorkTimingTrack)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FGpuQueueWorkTimingTrack::FGpuQueueWorkTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId)
+	: FThreadTimingTrackImpl(InSharedState, InName, nullptr, InTimelineIndex, InQueueId)
+	, BusyDrawState(MakeShared<FTimingEventsTrackDrawState>())
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FGpuQueueWorkTimingTrack::Reset()
+{
+	BusyDrawState->Reset();
+
+	FThreadTimingTrackImpl::Reset();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FGpuQueueWorkTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context)
+{
+	FThreadTimingTrackImpl::BuildDrawState(Builder, Context);
+
+	const FTimingTrackViewport& Viewport = Context.GetViewport();
+	FTimingEventsTrackDrawStateBuilder BusyBuilder(*BusyDrawState, Viewport, Context.GetGeometry().Scale);
+
+	ReadTimers(
+		[this, &BusyBuilder, &Viewport]
+		(const TraceServices::ITimingProfilerProvider& /*TimingProfilerProvider*/, const TraceServices::ITimingProfilerTimerReader& TimerReader)
+		{
+			ReadTimeline(
+				[&BusyBuilder, &Viewport, &TimerReader]
+				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+				{
+					// The queue is stalled on a fence during GpuWait. The timer name is set by FGpuProfilerAnalyzer.
+					if (FTimingEventsTrack::bUseDownSampling)
+					{
+						const double SecondsPerPixel = 1.0 / Viewport.GetScaleX();
+						Timeline.EnumerateEventsDownSampled(Viewport.GetStartTime(), Viewport.GetEndTime(), SecondsPerPixel,
+							[&BusyBuilder, &TimerReader]
+							(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event)
+							{
+								const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
+								if (Timer == nullptr || Timer->Name == nullptr || FCString::Strcmp(Timer->Name, TEXT("GpuWait")) != 0)
+								{
+									BusyBuilder.AddEvent(StartTime, EndTime, Depth, 0xFFFFFFFF, [](float) { return FString(); });
+								}
+								return TraceServices::EEventEnumerate::Continue;
+							}
+						);
+					}
+					else
+					{
+						Timeline.EnumerateEvents(Viewport.GetStartTime(), Viewport.GetEndTime(),
+							[&BusyBuilder, &TimerReader]
+							(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event)
+							{
+								const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
+								if (Timer == nullptr || Timer->Name == nullptr || FCString::Strcmp(Timer->Name, TEXT("GpuWait")) != 0)
+								{
+									BusyBuilder.AddEvent(StartTime, EndTime, Depth, 0xFFFFFFFF, [](float) { return FString(); });
+								}
+								return TraceServices::EEventEnumerate::Continue;
+							}
+						);
+					}
+				}
+			); // ReadTimeline
+		}
+	); // ReadTimers
+
+	BusyBuilder.Flush();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FGpuQueueWorkTimingTrack::Draw(const ITimingTrackDrawContext& Context) const
 {
 	DrawLineEvents(Context, 1.0f);
@@ -91,7 +165,8 @@ void FGpuQueueWorkTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) 
 		if (LineH > 0.0f)
 		{
 			const FTimingViewDrawHelper& Helper = *static_cast<const FTimingViewDrawHelper*>(&Context.GetHelper());
-			Helper.DrawContextSwitchMarkers(GetDrawState(), LineY1, LineH, 0.25f, bAreOverlaysVisible, bAreExtendedLinesVisible);
+			Helper.DrawContextSwitchMarkers(GetDrawState(), LineY1, LineH, 0.25f, false, bAreExtendedLinesVisible);
+			Helper.DrawContextSwitchMarkers(*BusyDrawState, LineY1, LineH, 0.25f, bAreOverlaysVisible, false);
 		}
 	}
 }

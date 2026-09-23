@@ -50,18 +50,22 @@ class FGpuQueueWorkTimingTrack : public FThreadTimingTrackImpl
 	INSIGHTS_DECLARE_RTTI(FGpuQueueWorkTimingTrack, FThreadTimingTrackImpl)
 
 public:
-	explicit FGpuQueueWorkTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId)
-		: FThreadTimingTrackImpl(InSharedState, InName, nullptr, InTimelineIndex, InQueueId)
-	{
-	}
+	explicit FGpuQueueWorkTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId);
 
 	uint32 GetQueueId() const { return GetThreadId(); }
 
+	virtual void Reset() override;
 	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
 	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
 
+	virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
+
 private:
 	void DrawLineEvents(const ITimingTrackDrawContext& Context, const float OffsetY) const;
+
+private:
+	/** Work events excluding GpuWait; drives the idle overlays so that waits are shaded as idle. */
+	TSharedRef<struct FTimingEventsTrackDrawState> BusyDrawState;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
