@@ -172,6 +172,9 @@ class UInstancedStaticMeshComponent : public UStaticMeshComponent, public ISMIns
 	UPROPERTY(Transient)
 	TArray<FMatrix> PerInstancePrevTransform;
 
+	/** Tracks outstanding proxysize, as this is a bit hard to do with the fire-and-forget grass. */
+	SIZE_T ProxySize;
+
 	/** Main transform stored to be able to send updates when component's transform changed. */
 	UPROPERTY(Transient)
 	FTransform PreviousComponentTransform;
@@ -260,9 +263,6 @@ public:
 	UPROPERTY()
 	TArray<int32> InstanceReorderTable;
 	
-	/** Tracks outstanding proxysize, as this is a bit hard to do with the fire-and-forget grass. */
-	SIZE_T ProxySize;
-
 	/** Returns the render instance buffer index. */
 	inline int32 GetRenderIndex(int32 InInstanceIndex) const { return InstanceReorderTable.IsValidIndex(InInstanceIndex) ? InstanceReorderTable[InInstanceIndex] : InInstanceIndex; }
 

@@ -20,8 +20,8 @@ FLevelRenderAssetManager::FLevelRenderAssetManager(ULevel* InLevel, RenderAssetI
 	: Level(InLevel)
 	, bIsInitialized(false)
 	, bHasBeenReferencedToStreamedTextures(false)
-	, StaticInstances(AsyncTask)
 	, BuildStep(EStaticBuildStep::BuildTextureLookUpMap)
+	, StaticInstances(AsyncTask)
 {
 	if (Level)
 	{

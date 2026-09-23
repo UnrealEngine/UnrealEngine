@@ -916,6 +916,7 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 , bIsThePostGCDelegateRegistered(false)
 , bIsBeingCleanedUp(false)
 , ActiveLevelCollectionIndex(INDEX_NONE)
+,	CleanupWorldTag(0)
 , AudioDeviceHandle()
 #if WITH_EDITOR
 , HierarchicalLODBuilder(GetEditorMiscProvider() ? GetEditorMiscProvider()->CreateHierarchicalLODBuilder(this) : nullptr)
@@ -927,7 +928,6 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 #if WITH_EDITOR
 ,	bWorldWasCleanedUp(false)
 #endif
-,	CleanupWorldTag(0)
 
 {
 	TimerManager = new FTimerManager();

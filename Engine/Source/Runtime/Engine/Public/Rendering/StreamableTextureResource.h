@@ -113,6 +113,9 @@ protected:
 	TextureGroup LODGroup = TEXTUREGROUP_World;
 	/** Format of the texture */
 	EPixelFormat PixelFormat = PF_Unknown;
+	/** Max anisotropy. if 0, will use r.MaxAnisotropy */
+	int8 MaxAniso = 0;
+
 	/** Creation flags of the texture */
 	ETextureCreateFlags  CreationFlags = TexCreate_None;
 
@@ -120,9 +123,6 @@ protected:
 	/** Whether this texture should be updated using the virtual address mapping for each mip. */
 	bool bUsePartiallyResidentMips = false;
 #endif
-
-	/** Max anisotropy. if 0, will use r.MaxAnisotropy */
-	int8 MaxAniso = 0;
 
 #if STATS
 private:

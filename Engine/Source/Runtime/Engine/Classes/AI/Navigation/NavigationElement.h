@@ -274,17 +274,17 @@ private:
 	/** Associated body setup (if any) used by the default geometry export. */
 	TWeakObjectPtr<UBodySetup> BodySetup = nullptr;
 
-	/** Transform used by the default geometry export. */
-	FTransform GeometryTransform = FTransform::Identity;
-
-	/** Bounds used to register the element in the navigation octree. */
-	FBox Bounds;
-
 	/**
 	 * Indicates that this element is not registered as a new node in the navigation octree, but instead
 	 * adds its navigation data to the parent octree node.
 	 */
 	TWeakObjectPtr<const UObject> NavigationParent = nullptr;
+
+	/** Transform used by the default geometry export. */
+	FTransform GeometryTransform = FTransform::Identity;
+
+	/** Bounds used to register the element in the navigation octree. */
+	FBox Bounds;
 
 	/**
 	 * Indicates the type of geometry export to use for the current element.

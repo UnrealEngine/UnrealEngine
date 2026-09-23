@@ -293,6 +293,9 @@ private:
 	TWeakObjectPtr<UWorld> World;
 	uint32 WorldID;
 
+	/** Cached index to the closest listener. So we don't have to do the work to find it twice. */
+	mutable int32 ClosestListenerIndex = INDEX_NONE;
+
 	TObjectPtr<USoundBase> Sound;
 	TObjectPtr<USoundEffectSourcePresetChain> SourceEffectChain;
 	TObjectPtr<USoundAttenuation> SoundAttenuation;
@@ -585,6 +588,10 @@ public:
 	/** Type of fade out currently being applied */
 	EFadeOut FadeOut;
 
+	bool bShouldSourceBufferListenerZeroBuffer = false;
+	// Whether or not there are Source Bus Sends that have not been sent to the render thread
+	bool bHasNewBusSends;
+
 	/** whether we were occluded the last time we checked */
 	FThreadSafeBool bIsOccluded;
 
@@ -661,7 +668,6 @@ public:
 
 	/** Source buffer listener */
 	FSharedISourceBufferListenerPtr SourceBufferListener;
-	bool bShouldSourceBufferListenerZeroBuffer = false;
 
 	/** Cache what volume settings we had last time so we don't have to search again if we didn't move */
 	FInteriorSettings InteriorSettings;
@@ -683,9 +689,6 @@ public:
 
 	TMap<UPTRINT,uint32> SoundNodeOffsetMap;
 	TArray<uint8> SoundNodeData;
-
-	// Whether or not there are Source Bus Sends that have not been sent to the render thread
-	bool bHasNewBusSends;
 
 	// Bus send(s) that have not yet been sent to the render thread
 	TArray<TTuple<EBusSendType, FSoundSourceBusSendInfo>> NewBusSends;
@@ -839,9 +842,6 @@ private:
 	static ENGINE_API TMap<FTraceHandle, FAsyncTraceDetails> TraceToActiveSoundMap;
 
 	static ENGINE_API FTraceDelegate ActiveSoundTraceDelegate;
-
-	/** Cached index to the closest listener. So we don't have to do the work to find it twice. */
-	mutable int32 ClosestListenerIndex = INDEX_NONE;
 
 	void CacheClosestListener() const;
 

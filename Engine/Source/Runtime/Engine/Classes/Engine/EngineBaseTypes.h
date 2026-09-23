@@ -300,17 +300,17 @@ private:
 		/** Internal data to track if we have finished visiting this tick function yet this frame, smaller than full frame counter */
 		std::atomic<uint32> TickQueuedGFrameCounter;
 	
-		/** Pointer to a type determined by TaskState, do not access directly */
-		void* TaskPointer;
-
-		/** The next function in the cooling down list for ticks with an interval */
-		FTickFunction* Next;
-
 		/** 
 		 * If TickInterval is greater than 0 and the TickState is CoolingDown, this is the time, 
 		 * relative to the element ahead of it in the cooling down list, remaining until the next time this function will tick 
 		 */
 		float RelativeTickCooldown;
+
+		/** Pointer to a type determined by TaskState, do not access directly */
+		void* TaskPointer;
+
+		/** The next function in the cooling down list for ticks with an interval */
+		FTickFunction* Next;
 
 		/** 
 		 * The last world game time at which we were ticked, uses GetUnpausedTimeSeconds for bTickEvenWhenPaused.

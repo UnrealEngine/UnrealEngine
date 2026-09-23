@@ -65,9 +65,9 @@ private:
 
 	bool bIsInitialized;
 	bool bHasBeenReferencedToStreamedTextures;
+	// Used when SetAsStatic and/or SetAsDynamic are called concurrently
+	UE::FMutex SetAsLock;
 	
-	FStaticRenderAssetInstanceManager StaticInstances;
-
 	/** Incremental build implementation. */
 
 	enum class EStaticBuildStep : uint8
@@ -83,14 +83,14 @@ private:
 
 	// The current step of the incremental build.
 	EStaticBuildStep BuildStep;
+	FStaticRenderAssetInstanceManager StaticInstances;
+
 	// The components left to be processed in ProcessComponents
 	TArray<const IPrimitiveComponent*> UnprocessedComponents;
 	// The components that could not be processed by the incremental build.
 	TArray<const IPrimitiveComponent*> PendingComponents;
 	// Reversed lookup for ULevel::StreamingTextureGuids.
 	TMap<FGuid, int32> TextureGuidToLevelIndex;
-	// Used when SetAsStatic and/or SetAsDynamic are called concurrently
-	UE::FMutex SetAsLock;
 
 	bool NeedsIncrementalBuild(int32 NumStepsLeftForIncrementalBuild) const;
 	void IncrementalBuild(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, bool bForceCompletion, int64& NumStepsLeft);

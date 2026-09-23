@@ -1734,6 +1734,12 @@ protected:
 	 */
 	float MaxWPOExtent;
 
+	/** The primitive's cull distance. */
+	float MaxDrawDistance;
+
+	/** The primitive's minimum cull distance. */
+	float MinDrawDistance;
+
 	FVector2f MinMaxMaterialDisplacement;
 
 	/** Array of runtime virtual textures unique ids that this proxy should render to. */
@@ -1849,12 +1855,6 @@ private:
 	void SetHiddenEdViews_RenderThread( uint64 InHiddenEditorViews );
 
 protected:
-
-	/** The primitive's cull distance. */
-	float MaxDrawDistance;
-
-	/** The primitive's minimum cull distance. */
-	float MinDrawDistance;
 
 	/**
 	 * Called on the render thread for a proxy that has an instance data update, the buffers are updated asynchronously so it is unclear what this should do, except update legacy data if needed.

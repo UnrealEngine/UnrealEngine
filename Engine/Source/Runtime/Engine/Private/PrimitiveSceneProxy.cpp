@@ -439,6 +439,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	DynamicIndirectShadowMinVisibility(0)
 ,	DistanceFieldSelfShadowBias(0.0f)
 ,	MaxWPOExtent(0.0f)
+,	MaxDrawDistance(InProxyDesc.CachedMaxDrawDistance > 0 ? InProxyDesc.CachedMaxDrawDistance : FLT_MAX)
+,	MinDrawDistance(InProxyDesc.MinDrawDistance)
 ,	MinMaxMaterialDisplacement(0.0f, 0.0f)
 ,	PrimitiveComponentId(InProxyDesc.ComponentId)
 ,	Scene(InProxyDesc.GetScene())
@@ -459,8 +461,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 ,	NumUncachedStaticLightingInteractions(0)
 #endif
-,	MaxDrawDistance(InProxyDesc.CachedMaxDrawDistance > 0 ? InProxyDesc.CachedMaxDrawDistance : FLT_MAX)
-,	MinDrawDistance(InProxyDesc.MinDrawDistance)
 {
 	check(Scene);
 

@@ -197,11 +197,11 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	, RenderData(InProxyDesc.GetStaticMesh()->GetRenderData())
 	, OverlayMaterial(InProxyDesc.GetOverlayMaterial())
 	, OverlayMaterialMaxDrawDistance(InProxyDesc.GetOverlayMaterialMaxDrawDistance())
+	, WPODisableDistance(InProxyDesc.WorldPositionOffsetDisableDistance)
 	, ForcedLodModel(InProxyDesc.ForcedLodModel)
 	, bCastShadow(InProxyDesc.CastShadow)
 	, bReverseCulling(InProxyDesc.bReverseCulling)
 	, MaterialRelevance(InProxyDesc.GetMaterialRelevance(GetScene().GetShaderPlatform()))
-	, WPODisableDistance(InProxyDesc.WorldPositionOffsetDisableDistance)
 #if WITH_EDITORONLY_DATA
 	, StreamingDistanceMultiplier(FMath::Max(0.0f, InProxyDesc.StreamingDistanceMultiplier))
 	, StreamingTransformScale(InProxyDesc.TextureStreamingTransformScale)

@@ -341,6 +341,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", meta = (InlineEditConditionToggle))
 	bool bSetMeshDeformer = false;
 
+	/** Record of the tick rate we are using when externally controlled */
+	uint8 ExternalTickRate;
+
+	/** The highest streaming LOD index clamp among components with SyncAttachParentLOD enabled in the attachment tree */
+	uint8 MaxFirstLODIdxInAttachmentTree;
+
+	/** Non-URO-based interpolation alpha */
+	float ExternalInterpolationAlpha;
+
 	/** The mesh deformer to use. Set to None to disable the deformer on the SkeletalMesh. If no deformer is set from here or the SkeletalMesh, we fall back to the fixed function deformation, unless AlwaysUseMeshDeformer is on. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", meta = (editcondition = "bSetMeshDeformer"))
 	TObjectPtr<UMeshDeformer> MeshDeformer;
@@ -348,6 +357,9 @@ protected:
 	/** If true, and if no mesh deformer is set from here or the SkeletalMesh, fall back to the default deformer specified in the project settings, unless DefaultMode is set to "Never" in project settings*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer")
 	bool bAlwaysUseMeshDeformer = false;
+
+	/* Non-URO-based delta time used to tick the pose */
+	float ExternalDeltaTime;
 
 	/** Set the MeshDeformer and update the internal MeshDeformerInstance. */
 	ENGINE_API void SetMeshDeformer(bool bInSetMeshDeformer, UMeshDeformer* InMeshDeformer);
@@ -785,13 +797,6 @@ public:
 	int32 GetWorldPositionOffsetDisableDistance() const { return WorldPositionOffsetDisableDistance; }
 	bool EvaluateWorldPositionOffset() const { return bEvaluateWorldPositionOffset; }
 
-protected:
-	/** Non-URO-based interpolation alpha */
-	float ExternalInterpolationAlpha;
-
-	/* Non-URO-based delta time used to tick the pose */
-	float ExternalDeltaTime;
-
 public:
 	/** LOD array info. Each index will correspond to the LOD index **/
 	UPROPERTY(transient)
@@ -817,13 +822,6 @@ public:
 	UE_DEPRECATED(4.21, "MeshComponentUpdateFlag has been renamed VisibilityBasedAnimTickOption")
 	uint8& MeshComponentUpdateFlag = *(uint8*)&VisibilityBasedAnimTickOption;
 #endif
-
-protected:
-	/** Record of the tick rate we are using when externally controlled */
-	uint8 ExternalTickRate;
-
-	/** The highest streaming LOD index clamp among components with SyncAttachParentLOD enabled in the attachment tree */
-	uint8 MaxFirstLODIdxInAttachmentTree;
 
 protected:
 	/** used to cache previous bone transform or not */

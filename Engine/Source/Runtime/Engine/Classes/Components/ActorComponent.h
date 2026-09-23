@@ -194,9 +194,6 @@ protected:
 
 
 private:
-	/** Used for fast removal of end of frame update */
-	int32 MarkedForEndOfFrameUpdateArrayIndex : 28;
-
 	/** Tracks whether the component has been added to one of the world's end of frame update lists */
 	uint8 MarkedForEndOfFrameUpdateState : 2;
 
@@ -385,6 +382,9 @@ private:
 	 * This is only non-NULL when the component is registered.
 	 */
 	UWorld* WorldPrivate;
+
+	/** Used for fast removal of end of frame update */
+	int32 MarkedForEndOfFrameUpdateArrayIndex : 28;
 
 #if WITH_EDITOR
 	/** During undo/redo it isn't safe to cache owner */

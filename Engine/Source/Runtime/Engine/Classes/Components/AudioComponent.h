@@ -934,6 +934,7 @@ private:
 
 	float RetriggerTimeSinceLastUpdate;
 	float RetriggerUpdateInterval;
+	bool bShouldSourceBufferListenerZeroBuffer = false;
 
 	/** Saved relative transform before auto attachment. Used during detachment to restore the transform if we had automatically attached. */
 	FVector SavedAutoAttachRelativeLocation;
@@ -971,7 +972,6 @@ private:
 	
 	/** Source Buffer Listener. */
 	FSharedISourceBufferListenerPtr SourceBufferListener;
-	bool bShouldSourceBufferListenerZeroBuffer = false;
 
 	/** Pending submix and bus sends. */
 	TArray<FSoundSubmixSendInfo> PendingSubmixSends;

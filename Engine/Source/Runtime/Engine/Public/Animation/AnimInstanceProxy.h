@@ -1078,11 +1078,11 @@ private:
 	// Current buffer index
 	int32 BufferWriteIndex;
 
-	/** Animation Notifies that has been triggered in the latest tick **/
-	FAnimNotifyQueue NotifyQueue;
-
 	// Root motion mode duplicated from the anim instance
 	ERootMotionMode::Type RootMotionMode;
+
+	/** Animation Notifies that has been triggered in the latest tick **/
+	FAnimNotifyQueue NotifyQueue;
 
 	// Read/write buffers Tracker map for slot name->weights/relevancy
 	TMap<FName, int32> SlotNameToTrackerIndex;
@@ -1113,14 +1113,32 @@ protected:
 	TOptional<EAnimInterpolationType> InterpolationOverride;
 
 private:
-	// Root motion extracted from animation since the last time ConsumeExtractedRootMotion was called
-	FRootMotionMovementParams ExtractedRootMotion;
+	/** Scope guard to prevent duplicate work on re-entracy */
+	bool bUpdatingRoot;
 
-	/**
-	  * Temporary array of bone indices required this frame. Should be subset of Skeleton and Mesh's RequiredBones.
-	  * Shared between all anim instances on a skeletal mesh component if it has a skeletal mesh and a skeleton present.
-	  */
-	TSharedPtr<FBoneContainer> RequiredBones;
+protected:
+	/** When RequiredBones mapping has changed, AnimNodes need to update their bones caches. */
+	uint8 bBoneCachesInvalidated : 1;
+
+private:
+	// Diplicate of bool result of ShouldExtractRootMotion()
+	uint8 bShouldExtractRootMotion : 1;
+
+	/** We can defer initialization until first update */
+	uint8 bDeferRootNodeInitialization : 1;
+
+#if WITH_EDITORONLY_DATA
+	/** Whether this UAnimInstance is currently being debugged in the editor */
+	uint8 bIsBeingDebugged : 1;
+
+	/** Whether the world of this proxy's skeletal mesh component is a game world. */
+	uint8 bIsGameWorld : 1;
+#endif
+
+	// Whether subsystems should be initialized
+	uint8 bInitializeSubsystems : 1;
+
+	uint8 bUseMainInstanceMontageEvaluationData : 1;
 
 	/** LODLevel used by RequiredBones */
 	int32 LODLevel = 0;
@@ -1131,6 +1149,15 @@ private:
 	/** During animation update and eval, records the number of frames we will skip due to URO */
 	int16 NumUroSkippedFrames_Update;
 	int16 NumUroSkippedFrames_Eval;
+
+	// Root motion extracted from animation since the last time ConsumeExtractedRootMotion was called
+	FRootMotionMovementParams ExtractedRootMotion;
+
+	/**
+	  * Temporary array of bone indices required this frame. Should be subset of Skeleton and Mesh's RequiredBones.
+	  * Shared between all anim instances on a skeletal mesh component if it has a skeletal mesh and a skeleton present.
+	  */
+	TSharedPtr<FBoneContainer> RequiredBones;
 
 private:
 	/** Copy of UAnimInstance::MontageInstances data used for update & evaluation */
@@ -1172,31 +1199,5 @@ private:
 	mutable TArray<FGuid> PreviouslyLoggedMessages;
 #endif
 
-	/** Scope guard to prevent duplicate work on re-entracy */
-	bool bUpdatingRoot;
-
-protected:
-	/** When RequiredBones mapping has changed, AnimNodes need to update their bones caches. */
-	uint8 bBoneCachesInvalidated : 1;
-
-private:
-	// Diplicate of bool result of ShouldExtractRootMotion()
-	uint8 bShouldExtractRootMotion : 1;
-
-	/** We can defer initialization until first update */
-	uint8 bDeferRootNodeInitialization : 1;
-
-#if WITH_EDITORONLY_DATA
-	/** Whether this UAnimInstance is currently being debugged in the editor */
-	uint8 bIsBeingDebugged : 1;
-
-	/** Whether the world of this proxy's skeletal mesh component is a game world. */
-	uint8 bIsGameWorld : 1;
-#endif
-
-	// Whether subsystems should be initialized
-	uint8 bInitializeSubsystems : 1;
-
-	uint8 bUseMainInstanceMontageEvaluationData : 1;
 };
 

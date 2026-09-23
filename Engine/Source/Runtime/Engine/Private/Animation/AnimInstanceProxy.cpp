@@ -76,8 +76,6 @@ FAnimInstanceProxy::FAnimInstanceProxy()
 	, RootMotionMode(ERootMotionMode::NoRootMotionExtraction)
 	, FrameCounterForUpdate(0)
 	, FrameCounterForNodeUpdate(0)
-	, RequiredBones(MakeShared<FBoneContainer>())	// We sometime query for this before RecalcRequiredBones has been called
-	, CacheBonesRecursionCounter(0)
 	, bUpdatingRoot(false)
 	, bBoneCachesInvalidated(false)
 	, bShouldExtractRootMotion(false)
@@ -88,6 +86,8 @@ FAnimInstanceProxy::FAnimInstanceProxy()
 #endif
 	, bInitializeSubsystems(false)
 	, bUseMainInstanceMontageEvaluationData(false)
+	, CacheBonesRecursionCounter(0)
+	, RequiredBones(MakeShared<FBoneContainer>())	// We sometime query for this before RecalcRequiredBones has been called
 {
 }
 
@@ -105,8 +105,6 @@ FAnimInstanceProxy::FAnimInstanceProxy(UAnimInstance* Instance)
 	, RootMotionMode(ERootMotionMode::NoRootMotionExtraction)
 	, FrameCounterForUpdate(0)
 	, FrameCounterForNodeUpdate(0)
-	, RequiredBones(MakeShared<FBoneContainer>())	// We sometime query for this before RecalcRequiredBones has been called
-	, CacheBonesRecursionCounter(0)
 	, bUpdatingRoot(false)
 	, bBoneCachesInvalidated(false)
 	, bShouldExtractRootMotion(false)
@@ -116,6 +114,8 @@ FAnimInstanceProxy::FAnimInstanceProxy(UAnimInstance* Instance)
 #endif
 	, bInitializeSubsystems(false)
 	, bUseMainInstanceMontageEvaluationData(false)
+	, CacheBonesRecursionCounter(0)
+	, RequiredBones(MakeShared<FBoneContainer>())	// We sometime query for this before RecalcRequiredBones has been called
 {
 }
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

@@ -1767,11 +1767,10 @@ private:
 
 	mutable FFormatContainer CompressedFormatData;
 
-	int32 ResourceSize = 0;
-
 	FBulkDataBuffer<uint8> ResourceData;
 
 	ESoundWaveLoadingBehavior LoadingBehavior = ESoundWaveLoadingBehavior::Uninitialized;
+	ESoundAssetCompressionType SoundAssetCompressionType = ESoundAssetCompressionType::BinkAudio;
 
 #if WITH_EDITORONLY_DATA
 	// Set by CacheInheritedLoadingBehavior after traversing the Soundclass hierarchy 
@@ -1788,7 +1787,6 @@ private:
 	FObjectKey SoundWaveKeyCached;
 	TArray<FSoundWaveCuePoint> CuePoints;
 	TArray<FSoundWaveCuePoint> LoopRegions;
-	ESoundAssetCompressionType SoundAssetCompressionType = ESoundAssetCompressionType::BinkAudio;
 	FGuid WaveGuid;
 	
 	float SampleRate = 0;
@@ -1796,6 +1794,8 @@ private:
 
 	uint32 NumChannels = 0;
 	int32 NumFrames = 0;
+
+	int32 ResourceSize = 0;
 
 	// shared flags
 	uint8 bIsLooping : 1;

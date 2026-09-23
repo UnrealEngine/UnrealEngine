@@ -152,6 +152,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bIsAttenuationSettingsOverridden(false)
 	, UserIndex(0)
 	, FadeOut(EFadeOut::None)
+	, bHasNewBusSends(false)
 	, bIsOccluded(false)
 	, bAsyncOcclusionPending(false)
 	, PlaybackTime(0.0f)
@@ -180,7 +181,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, CurrentInteriorLPF(MAX_FILTER_FREQUENCY)
 	, EnvelopeFollowerAttackTime(10)
 	, EnvelopeFollowerReleaseTime(100)
-	, bHasNewBusSends(false)
 #if ENABLE_AUDIO_DEBUG
 	, DebugColor(FColor::Black)
 #endif // ENABLE_AUDIO_DEBUG

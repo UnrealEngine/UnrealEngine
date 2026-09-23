@@ -504,6 +504,11 @@ class UMaterial : public UMaterialInterface
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Material, AdvancedDisplay, meta=(DisplayName = "Decal Response (DBuffer)"), AssetRegistrySearchable)
 	TEnumAsByte<EMaterialDecalResponse> MaterialDecalResponse;
 
+private:
+	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
+	mutable bool bCachingUniformExpressions = false;
+
+public:
 	/** An override material which will be used instead of this one when rendering with Nanite. */
 	UPROPERTY(EditAnywhere, Category=Nanite, meta = (EditInline, ShowOnlyInnerProperties))
 	FMaterialOverrideNanite NaniteOverrideMaterial;
@@ -1281,6 +1286,11 @@ public:
 	UPROPERTY()
 	FGuid StateId;
 
+private:
+	/** Flag used to guarantee that the RT is finished using various resources in this UMaterial before cleanup. */
+	FThreadSafeBool ReleasedByRT;
+
+public:
 	/** 
 	 * FMaterialRenderProxy derivative that represent this material to the renderer, when the renderer needs to fetch parameter values.
 	 */
@@ -1305,12 +1315,6 @@ private:
 	 * These are always valid and non-null, but only the entries affected by CacheResourceShadersForRendering are actually valid for rendering.
 	 */
 	TArray<FMaterialResource*> MaterialResources;
-
-	/** Flag used to guarantee that the RT is finished using various resources in this UMaterial before cleanup. */
-	FThreadSafeBool ReleasedByRT;
-
-	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
-	mutable bool bCachingUniformExpressions = false;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

@@ -430,13 +430,13 @@ const FName ULevel::DontLoadExternalFoldersTag(TEXT("DontLoadExternalFoldersTag"
 ULevel::ULevel( const FObjectInitializer& ObjectInitializer )
 	:	UObject( ObjectInitializer )
 	,	Actors()
+	,	RouteActorInitializationIndex(0)
 	,	OwningWorld(nullptr)
+	,   RouteActorEndPlayForRemoveFromWorldIndex(0)
 	,	TickTaskLevel(nullptr)
 	,	PrecomputedLightVolume(new FPrecomputedLightVolume())
 	,	PrecomputedVolumetricLightmap(new FPrecomputedVolumetricLightmap())
 	,	RouteActorInitializationState(ERouteActorInitializationState::Preinitialize)
-	,	RouteActorInitializationIndex(0)
-	,   RouteActorEndPlayForRemoveFromWorldIndex(0)
 {
 #if WITH_EDITORONLY_DATA
 	LevelColor = FLinearColor::White;

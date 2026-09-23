@@ -436,6 +436,10 @@ public:
 	/** Number of actors marked for pending unload by GC */
 	int32 NumActorsMarkedForPendingUnloadByGC = 0;
 
+private:
+	int32 RouteActorInitializationIndex;
+
+public:
 	/** Add actor to list */
 	ENGINE_API bool TryAddActorToList(AActor* InActor, bool bAddUnique);
 
@@ -528,6 +532,10 @@ public:
 	UPROPERTY()
 	uint32 PackedTextureStreamingQualityLevelFeatureLevel;
 
+private:
+	int32 RouteActorEndPlayForRemoveFromWorldIndex;
+
+public:
 	/** Data structures for holding the tick functions **/
 	class FTickTaskLevel*						TickTaskLevel;
 
@@ -687,6 +695,25 @@ private:
 	/** Whether the level is in the process of being made visible or invisible (refer to bIsVisible when None). */
 	ELevelPendingVisibilityState				PendingVisibilityState:2;
 
+	enum class EIncrementalUnregisterComponentState : uint8
+	{
+		Init,
+		PreUnregisterComponents,
+		UnregisterComponents,
+		Finalize
+	};
+
+	EIncrementalUnregisterComponentState IncrementalUnregisterComponentState;
+
+	enum class ERouteActorInitializationState : uint8
+	{
+		Preinitialize,
+		Initialize,
+		BeginPlay,
+		Finished
+	};
+	ERouteActorInitializationState RouteActorInitializationState;
+
 public:
 	/** The current stage for incrementally updating actor components in the level*/
 	EIncrementalComponentState					IncrementalComponentState;
@@ -800,16 +827,6 @@ public:
 #endif
 
 private:
-	enum class EIncrementalUnregisterComponentState : uint8
-	{
-		Init,
-		PreUnregisterComponents,
-		UnregisterComponents,
-		Finalize
-	};
-
-	EIncrementalUnregisterComponentState IncrementalUnregisterComponentState;
-
 	FLevelBoundsActorUpdatedEvent LevelBoundsActorUpdatedEvent; 
 
 	UPROPERTY()
@@ -908,17 +925,6 @@ private:
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UObject> EditorPathOwner;
 #endif // #if WITH_EDITORONLY_DATA
-
-	enum class ERouteActorInitializationState : uint8
-	{
-		Preinitialize,
-		Initialize,
-		BeginPlay,
-		Finished
-	};
-	ERouteActorInitializationState RouteActorInitializationState;
-	int32 RouteActorInitializationIndex;
-	int32 RouteActorEndPlayForRemoveFromWorldIndex;
 
 public:
 	// Used internally to determine which actors should go on the world's NetworkActor list

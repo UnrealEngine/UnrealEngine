@@ -1219,6 +1219,11 @@ private:
 	/** Stores whether the game world supports for a client to use "making invisible" transaction requests to the server. */
 	mutable TOptional<bool> bSupportsMakingInvisibleTransactionRequests;
 
+	bool bEnableActorTickAndUserCallbacks = true;
+
+	// Flag for allowing physics state creation deferall during load 
+	bool bAllowDeferredPhysicsStateCreation;
+
 	/** Used for MT access to MakingVisibleLevels and MakingInvisibleLevels */
 	mutable FTransactionallySafeRWLock PendingVisibilityLock;
 
@@ -1234,8 +1239,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<class UDemoNetDriver>						DemoNetDriver;
 
-	bool bEnableActorTickAndUserCallbacks = true;
-
 public:
 	/** Gets the demo net driver for this world. */
 	UDemoNetDriver* GetDemoNetDriver() const { return DemoNetDriver; }
@@ -1247,9 +1250,6 @@ private:
 	/** DefaultPhysicsVolume used for whole game **/
 	UPROPERTY(Transient)
 	TObjectPtr<APhysicsVolume>								DefaultPhysicsVolume;
-
-	// Flag for allowing physics state creation deferall during load 
-	bool bAllowDeferredPhysicsStateCreation;
 
 public:
 	/** The feature level this world renders with. */
@@ -1485,6 +1485,7 @@ private:
 
 	/** Index of the level collection that's currently ticking. */
 	int32										ActiveLevelCollectionIndex;
+	uint32 CleanupWorldTag;
 
 	/** Creates the dynamic source and static level collections if they don't already exist. */
 	UE_API void ConditionallyCreateDefaultLevelCollections();
@@ -2078,9 +2079,6 @@ public:
 	/** World origin offset value. Non-zero only for a single frame when origin is rebased */
 	FVector OriginOffsetThisFrame;
 
-	/** Amount of time to wait before traveling to next map, gives clients time to receive final RPCs @see ServerTravelPause */
-	float NextSwitchCountdown;
-
 	/** All levels information from which our world is composed */
 	UPROPERTY()
 	TObjectPtr<class UWorldComposition> WorldComposition;
@@ -2101,6 +2099,9 @@ private:
 	friend struct FWorldNotifyStreamingLevelLoading;
 
 public:
+	/** Amount of time to wait before traveling to next map, gives clients time to receive final RPCs @see ServerTravelPause */
+	float NextSwitchCountdown;
+
 	/** The URL to be used for the upcoming server travel */
 	FString NextURL;
 
@@ -2136,7 +2137,6 @@ private:
 	uint32 bWorldWasCleanedUp: 1;
 #endif
 
-	uint32 CleanupWorldTag;
 	static UE_API uint32 CleanupWorldGlobalTag;
 
 public:
