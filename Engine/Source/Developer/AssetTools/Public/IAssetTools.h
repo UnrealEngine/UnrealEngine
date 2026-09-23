@@ -10,6 +10,7 @@
 #include "Engine/Blueprint.h"
 #include "IAssetTypeActions.h"
 #include "Logging/TokenizedMessage.h"
+#include "Misc/NotNull.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/ObjectMacros.h"
@@ -28,6 +29,7 @@ class UFactory;
 class UAutomatedAssetImportData;
 class UAssetImportTask;
 class UAdvancedCopyCustomization;
+class UObjectRedirector;
 class FNamePermissionList;
 class FPathPermissionList;
 
@@ -90,6 +92,20 @@ namespace UE::AssetTools
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FShouldCreateAssetsAsExternallyReferenceableForPath, FStringView /*AssetPath*/, TOptional<bool>& /*ExternallyReferenceable*/);
 
 	DECLARE_DELEGATE_RetVal(bool, FShowingContentVersePath);
+
+	struct FRedirectorPreFixupParams
+	{
+		/** Additional path redirects to fix-up in referencing packages (old path to new path). */
+		TMap<FSoftObjectPath, FSoftObjectPath> Redirects;
+
+		/** Additional referencing packages to join the fix-up's load/checkout/save pipeline. */
+		TSet<FName> ReferencingPackages;
+
+		/** Failures that keep a redirector from being considered fully fixed up, and therefore from being deleted. */
+		TArray<FText> Failures;
+	};
+
+	DECLARE_DELEGATE_TwoParams(FRedirectorPreFixupEvent, TConstArrayView<TNotNull<const UObjectRedirector*>> /*Redirectors*/, TArrayView<FRedirectorPreFixupParams> /*Params*/);
 }
 
 UENUM()
@@ -563,6 +579,11 @@ public:
 	virtual void RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate) = 0;
 	/** Unregisters a callback for before assets are renamed. */
 	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) = 0;
+
+	/** Registers a callback for before redirectors are fixed up. */
+	virtual void RegisterRedirectorPreFixupEvent(FName OwnerName, UE::AssetTools::FRedirectorPreFixupEvent Delegate) = 0;
+	/** Unregisters a callback for before redirectors are fixed up. */
+	virtual void UnregisterRedirectorPreFixupEvent(FName OwnerName) = 0;
 
 	/** Event issued at the end of the rename process */
 	virtual FAssetPostRenameEvent& OnAssetPostRename() = 0;

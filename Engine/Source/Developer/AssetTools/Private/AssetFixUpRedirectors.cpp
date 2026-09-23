@@ -613,6 +613,53 @@ bool FAssetFixUpRedirectors::ShowFixupReport(const TArray<FRedirectorRefs>& Redi
 	return Dialog->ShowModalDialog(LOCTEXT("RedirectorUpdateReport", "Redirector Update Report"));
 }
 
+void FAssetFixUpRedirectors::NotifyPreFixup(TArrayView<FRedirectorRefs> RedirectorRefsList, TMap<FSoftObjectPath, FSoftObjectPath>& OutRedirects) const
+{
+	if (PreFixupEvents.IsEmpty() || RedirectorRefsList.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<TNotNull<FRedirectorRefs*>> RefsPerRedirector;
+	TArray<TNotNull<const UObjectRedirector*>> Redirectors;
+	Redirectors.Reserve(RedirectorRefsList.Num());
+	RefsPerRedirector.Reserve(RedirectorRefsList.Num());
+	for (FRedirectorRefs& RedirectorRefs : RedirectorRefsList)
+	{
+		if (const UObjectRedirector* Redirector = RedirectorRefs.Redirector.Get())
+		{
+			Redirectors.Add(Redirector);
+			RefsPerRedirector.Add(&RedirectorRefs);
+		}
+	}
+
+	TArray<UE::AssetTools::FRedirectorPreFixupParams> Params;
+	Params.SetNum(Redirectors.Num());
+	for (const auto& [Name, Event] : PreFixupEvents)
+	{
+		Event.ExecuteIfBound(Redirectors, Params);
+
+		// Merge and reset the results after every callback, so they cannot modify each other's results.
+		// Failures land in OtherFailures, which keeps the redirector from being deleted at the end of the fix-up.
+		for (int32 Index = 0; Index < Redirectors.Num(); ++Index)
+		{
+			TNotNull<FRedirectorRefs*> Refs = RefsPerRedirector[Index];
+			UE::AssetTools::FRedirectorPreFixupParams& CurrentParams = Params[Index];
+			for (FName PackageName : CurrentParams.ReferencingPackages)
+			{
+				Refs->ReferencingPackageNames.AddUnique(PackageName);
+			}
+			CurrentParams.ReferencingPackages.Reset();
+
+			Refs->OtherFailures.Append(CurrentParams.Failures);
+			CurrentParams.Failures.Reset();
+
+			OutRedirects.Append(CurrentParams.Redirects);
+			CurrentParams.Redirects.Reset();
+		}
+	}
+}
+
 TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirector>> Objects, const bool bCheckoutDialogPrompt, ERedirectFixupMode FixupMode, TFunctionRef<bool(const TArray<FRedirectorRefs>&, bool)> ConfirmDelete) const
 {
 	TGuardValue<bool> Guard(bIsFixupReferencersInProgress, true);
@@ -644,6 +691,10 @@ TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::ExecuteFixUp(TArra
 			bMayDeleteRedirectors = Settings && Settings->bPromptToDeleteUnreferencedRedirectors;
 			break;	
 	}
+
+	// Give handlers a chance to report errors, referencers and redirects.
+	TMap<FSoftObjectPath, FSoftObjectPath> RedirectorMap;
+	NotifyPreFixup(RedirectorRefsList, RedirectorMap);
 
 	// Gather all referencing packages for all redirectors that are being fixed.
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -919,7 +970,6 @@ TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::ExecuteFixUp(TArra
 			FEditorFileUtils::GetDirtyContentPackages(Tmp);
 			PackagesToCheck.Append(Tmp);
 
-			TMap<FSoftObjectPath, FSoftObjectPath> RedirectorMap;
 			for (const FRedirectorRefs& RedirectorRef : RedirectorRefsList)
 			{
 				const UObjectRedirector* Redirector = RedirectorRef.Redirector.Get();

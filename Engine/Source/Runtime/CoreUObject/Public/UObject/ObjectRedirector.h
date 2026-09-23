@@ -10,6 +10,7 @@
 #include "Containers/Map.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
+#include "Misc/NotNull.h"
 #include "Serialization/StructuredArchive.h"
 #include "UObject/IntrinsicClassFwd.h"
 #include "UObject/Object.h"
@@ -20,7 +21,9 @@ class FArchive;
 class FObjectPreSaveContext;
 class FString;
 
-UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UObjectRedirector, COREUOBJECT_API);
+#define UE_API COREUOBJECT_API
+
+UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UObjectRedirector, UE_API);
 
 /**
  * This class will redirect an object load to another object, so if an object is renamed
@@ -28,10 +31,21 @@ UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UObjectRedirector, COREUOBJECT_API)
  */
 class UObjectRedirector : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UObjectRedirector, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"), CASTCLASS_None, COREUOBJECT_API)
+	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UObjectRedirector, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"), CASTCLASS_None, UE_API)
 
 	// Variables.
 	UObject*		DestinationObject;
+
+	/** Follows the redirector chain and returns the (non-redirector) destination object or null if it could not be found. */
+	static UE_API UObject* ResolveDestination(const UObjectRedirector* Redirector);
+	/** Resolves the destination object if Object is a redirector. Returns Object otherwise. */
+	static UE_API const UObject* ResolveDestination(const UObject* Object);
+	/** Resolves the destination object if Object is a redirector. Returns Object otherwise. */
+	static UObject* ResolveDestination(UObject* Object)
+	{
+		return const_cast<UObject*>(ResolveDestination(static_cast<const UObject*>(Object)));
+	}
+
 	// UObject interface.
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	void Serialize(FArchive& Ar) override;
@@ -68,3 +82,5 @@ private:
 	bool bIsSerializingDestinationObject = false;
 #endif
 };
+
+#undef UE_API

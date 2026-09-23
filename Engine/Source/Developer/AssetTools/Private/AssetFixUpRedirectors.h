@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IAssetTools.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 
@@ -29,6 +30,16 @@ public:
 	/** Returns whether redirectors are being fixed up. */
 	bool IsFixupReferencersInProgress() const { return bIsFixupReferencersInProgress; }
 
+	void RegisterPreFixupEvent(FName OwnerName, UE::AssetTools::FRedirectorPreFixupEvent Delegate)
+	{
+		PreFixupEvents.Emplace(OwnerName, MoveTemp(Delegate));
+	}
+
+	void UnregisterPreFixupEvent(FName OwnerName)
+	{
+		PreFixupEvents.Remove(OwnerName);
+	}
+
 private:
 
 	/**
@@ -39,8 +50,13 @@ private:
 	 */
 	TOptional<TArray<UObjectRedirector*>> ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirector>> Objects, bool bCheckoutDialogPrompt, ERedirectFixupMode FixupMode, TFunctionRef<bool(const TArray<FRedirectorRefs>&, bool bCanDelete)> ConfirmDelete) const;
 
+	/** Invokes all registered PreFixupEvents merging results into each FRedirectorRefs. */
+	void NotifyPreFixup(TArrayView<FRedirectorRefs> RedirectorRefsList, TMap<FSoftObjectPath, FSoftObjectPath>& OutRedirects) const;
+
 	/** Shows the modal redirector-update report and returns whether the user chose to delete redirectors. */
 	bool ShowFixupReport(const TArray<FRedirectorRefs>& RedirectorRefsList, bool bCanDelete) const;
 
 	mutable bool bIsFixupReferencersInProgress = false;
+
+	TMap<FName, UE::AssetTools::FRedirectorPreFixupEvent> PreFixupEvents;
 };

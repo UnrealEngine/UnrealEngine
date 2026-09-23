@@ -137,6 +137,8 @@ public:
 	virtual bool IsFixupReferencersInProgress() const override;
 	virtual void RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate) override { AssetRenameManager->RegisterOnAssetPreRenameDelegate(OwnerName, Delegate); }
 	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) override { AssetRenameManager->UnregisterOnAssetPreRenameDelegate(OwnerName); }
+	virtual void RegisterRedirectorPreFixupEvent(FName OwnerName, UE::AssetTools::FRedirectorPreFixupEvent Delegate) override;
+	virtual void UnregisterRedirectorPreFixupEvent(FName OwnerName) override;
 	virtual FAssetPostRenameEvent& OnAssetPostRename() override { return AssetRenameManager->OnAssetPostRenameEvent(); }
 	virtual void ExpandDirectories(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;
 	virtual void ExpandDirectoriesForImports(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;

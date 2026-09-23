@@ -6,6 +6,7 @@
 
 #include "UObject/ObjectRedirector.h"
 
+#include "Containers/Set.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -19,6 +20,34 @@
 	UObjectRedirector
 -----------------------------------------------------------------------------*/
 
+UObject* UObjectRedirector::ResolveDestination(const UObjectRedirector* Redirector)
+{
+	TSet<TNotNull<const UObjectRedirector*>> VisitedRedirectors;
+	while (Redirector)
+	{
+		bool bAlreadyInSet = false;
+		VisitedRedirectors.Add(Redirector, &bAlreadyInSet);
+		if (bAlreadyInSet)
+		{
+			break;
+		}
+		
+		const UObjectRedirector* NextRedirector = Cast<UObjectRedirector>(Redirector->DestinationObject);
+		if (!NextRedirector)
+		{
+			return Redirector->DestinationObject;
+		}
+		
+		Redirector = NextRedirector;
+	}
+	return nullptr;
+}
+
+const UObject* UObjectRedirector::ResolveDestination(const UObject* Object)
+{
+	UObject* Result = ResolveDestination(Cast<UObjectRedirector>(Object));
+	return Result ? Result : Object;
+}
 
 // If this object redirector is pointing to an object that won't be serialized anyway, set the RF_Transient flag
 // so that this redirector is also removed from the package.

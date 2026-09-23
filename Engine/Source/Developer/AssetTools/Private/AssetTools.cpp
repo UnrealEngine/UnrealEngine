@@ -6462,6 +6462,16 @@ bool UAssetToolsImpl::IsFixupReferencersInProgress() const
 	return AssetFixUpRedirectors->IsFixupReferencersInProgress();
 }
 
+void UAssetToolsImpl::RegisterRedirectorPreFixupEvent(FName OwnerName, UE::AssetTools::FRedirectorPreFixupEvent Delegate)
+{
+	AssetFixUpRedirectors->RegisterPreFixupEvent(OwnerName, MoveTemp(Delegate));
+}
+
+void UAssetToolsImpl::UnregisterRedirectorPreFixupEvent(FName OwnerName)
+{
+	AssetFixUpRedirectors->UnregisterPreFixupEvent(OwnerName);
+}
+
 void UAssetToolsImpl::OpenEditorForAssets(const TArray<UObject*>& Assets)
 {
 #if WITH_EDITOR
