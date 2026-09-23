@@ -2,9 +2,13 @@
 
 #pragma once
 
+// GenePoolInterface is an alias for GenePool::Impl, so it cannot be forward declared.
+#include "genesplicer/splicedata/genepool/GenePoolInterface.h"
 #include "genesplicer/types/Aliases.h"
 
 namespace gs4 {
+
+class RawGenes;
 
 // The DNA reader bounds-checks its access arguments but not the stored index contents or the length parity between the
 // separately stored arrays it returns. A crafted .dna can therefore drive out-of-bounds reads and writes while raw
@@ -12,5 +16,18 @@ namespace gs4 {
 // stored index stays within the count the same reader reports, and parallel arrays share a length - so consumers can
 // build from it without going out of bounds. Returns false for a null or malformed reader.
 bool dnaReaderDataValid(const Reader* reader);
+
+// Self-consistency of each side is not enough for the joint behavior splice: it takes its loop bound and its
+// destination row geometry from the base archetype while taking the write extent and every per-joint buffer from the
+// pool, and neither reader knows about the other. This validates that pairing - a base archetype and one gene pool
+// that each passed their own checks can still be unspliceable together. The base archetype must already be
+// accustomized against the pool, because a group's row count only becomes final then. Returns false if splicing the
+// pair would write outside the base archetype's joint group values or read past the pool's per-joint arrays.
+bool baseArchetypeCompatible(const RawGenes& baseArchetype, const GenePoolInterface* genePool, MemoryResource* memRes);
+
+// Pools registered on one SpliceData are spliced together, and the skin weight splice reads every pool's blocks with
+// the first pool's per-vertex joint layout. Returns false if the two pools would be admitted to the same mesh (equal
+// skin row counts) with different per-vertex joint indices there.
+bool skinWeightLayoutsCompatible(const GenePoolInterface* lhs, const GenePoolInterface* rhs);
 
 }  // namespace gs4

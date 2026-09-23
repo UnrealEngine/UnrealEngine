@@ -85,24 +85,33 @@ std::uint16_t NeutralJointPool::getJointCount() const {
     return static_cast<std::uint16_t>(archJoints.translations.size());
 }
 
-bool NeutralJointPool::isValid() const {
-    const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
-
-    const std::size_t translationCount = archJoints.translations.xs.size();
-    if ((archJoints.translations.ys.size() < translationCount) || (archJoints.translations.zs.size() < translationCount)) {
+bool NeutralJointPool::isValid(std::uint16_t dnaCount) const {
+    // Serialized dimensions are independent. Masked-out matrices have no rows and need no DNA columns.
+    if (!dnaTranslations.hasValidShape() || ((dnaTranslations.rowCount() != 0u) && (dnaTranslations.columnCount() < dnaCount))) {
         return false;
     }
-    const std::size_t requiredTranslationBlocks = (translationCount + blockSize - 1u) / blockSize;
-    if (dnaTranslations.size() < requiredTranslationBlocks) {
+    if (!dnaRotations.hasValidShape() || ((dnaRotations.rowCount() != 0u) && (dnaRotations.columnCount() < dnaCount))) {
+        return false;
+    }
+    const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
+
+    // RawVector3Vector requires matching lanes.
+    const std::size_t translationCount = archJoints.translations.xs.size();
+    if ((archJoints.translations.ys.size() != translationCount) || (archJoints.translations.zs.size() != translationCount)) {
+        return false;
+    }
+    // Both matrices are constructed and consumed over the translation span, not over extra inert rotations.
+    const std::size_t requiredBlocks = (translationCount + blockSize - 1u) / blockSize;
+    if ((dnaTranslations.rowCount() < requiredBlocks) || (dnaRotations.rowCount() < requiredBlocks)) {
         return false;
     }
 
     const std::size_t rotationCount = archJoints.rotations.xs.size();
-    if ((archJoints.rotations.ys.size() < rotationCount) || (archJoints.rotations.zs.size() < rotationCount)) {
+    if ((archJoints.rotations.ys.size() != rotationCount) || (archJoints.rotations.zs.size() != rotationCount)) {
         return false;
     }
-    const std::size_t requiredRotationBlocks = (rotationCount + blockSize - 1u) / blockSize;
-    if (dnaRotations.size() < requiredRotationBlocks) {
+    // Local-space conversion indexes both attributes up to the translation count.
+    if (rotationCount < translationCount) {
         return false;
     }
     return true;
@@ -114,6 +123,11 @@ Vector3 NeutralJointPool::getDNANeutralJointWorldTranslation(std::uint16_t dnaIn
     }
     const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
     const auto bucketIndex = static_cast<std::size_t>(jointIndex / blockSize);
+    // Bound the row before forming the slice: operator[] only asserts, so slicing first and checking the slice's
+    // width afterwards would already have read out of bounds.
+    if (bucketIndex >= dnaTranslations.rowCount()) {
+        return {};
+    }
     auto bucket = dnaTranslations[bucketIndex];
     if (dnaIndex >= bucket.size()) {
         return {};
@@ -144,6 +158,10 @@ Vector3 NeutralJointPool::getDNANeutralJointWorldRotation(std::uint16_t dnaIndex
     }
     const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
     const auto bucketIndex = static_cast<std::size_t>(jointIndex / blockSize);
+    // See getDNANeutralJointWorldTranslation: bound the row before slicing.
+    if (bucketIndex >= dnaRotations.rowCount()) {
+        return {};
+    }
     auto bucket = dnaRotations[bucketIndex];
     if (dnaIndex >= bucket.size()) {
         return {};

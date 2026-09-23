@@ -100,6 +100,11 @@ public:
         return values.size();
     }
 
+    // Deserialized dimensions must fit the independent value buffer without overflowing their product.
+    bool hasValidShape() const noexcept {
+        return (rows == 0u) || (columns <= (values.size() / rows));
+    }
+
     pointer data() noexcept {
         return values.data();
     }

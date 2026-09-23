@@ -74,9 +74,15 @@ Vec3 NeutralMeshPool::getDNAVertexPosition(std::uint16_t dnaIndex, std::uint16_t
     if ((meshIndex >= dnas.size()) || (dnas[meshIndex].size() == 0u) || (dnaIndex >= dnas[meshIndex][0].size())) {
         return {};
     }
-    Vec3 vertex{arch[meshIndex].xs[vertexIndex], arch[meshIndex].ys[vertexIndex], arch[meshIndex].zs[vertexIndex]};
     const constexpr auto blockSize = XYZTiledMatrix<16u>::value_type::size();
-    const auto& block = dnas[meshIndex][vertexIndex / blockSize][dnaIndex];
+    // The guards above bound vertexIndex against arch, but the block row is indexed out of dnas, which deserializes
+    // independently; operator[] only asserts, so bound the row explicitly.
+    const std::size_t blockIndex = vertexIndex / blockSize;
+    if (blockIndex >= dnas[meshIndex].rowCount()) {
+        return {};
+    }
+    Vec3 vertex{arch[meshIndex].xs[vertexIndex], arch[meshIndex].ys[vertexIndex], arch[meshIndex].zs[vertexIndex]};
+    const auto& block = dnas[meshIndex][blockIndex][dnaIndex];
     const std::uint32_t offset = vertexIndex % blockSize;
     vertex.x += block.Xs[offset];
     vertex.y += block.Ys[offset];
@@ -98,7 +104,7 @@ std::uint32_t NeutralMeshPool::getVertexCount(std::uint16_t meshIndex) const {
     return static_cast<std::uint32_t>(arch[meshIndex].size());
 }
 
-bool NeutralMeshPool::isValid() const {
+bool NeutralMeshPool::isValid(std::uint16_t dnaCount) const {
     if (dnas.size() != arch.size()) {
         return false;
     }
@@ -108,8 +114,15 @@ bool NeutralMeshPool::isValid() const {
         if ((arch[meshIdx].ys.size() < vertexCount) || (arch[meshIdx].zs.size() < vertexCount)) {
             return false;
         }
+        // rows, columns and values are three independent fields in the blob, and the splicer indexes the column (DNA)
+        // dimension by dnaIndices, which covers every DNA in the pool.
+        if (!dnas[meshIdx].hasValidShape() || (dnas[meshIdx].columnCount() < dnaCount)) {
+            return false;
+        }
+        // rowCount(), not size(): size() is the stored element count, which a crafted blob can inflate independently of
+        // the declared row count while getDNAVertexPosition indexes row vertexIndex / blockSize.
         const std::size_t requiredBlocks = (vertexCount + blockSize - 1u) / blockSize;
-        if (dnas[meshIdx].size() < requiredBlocks) {
+        if (dnas[meshIdx].rowCount() < requiredBlocks) {
             return false;
         }
     }

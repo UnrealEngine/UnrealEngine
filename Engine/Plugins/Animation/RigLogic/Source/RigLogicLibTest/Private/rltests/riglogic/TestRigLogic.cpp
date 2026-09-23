@@ -7,6 +7,8 @@
 #include "riglogic/TypeDefs.h"
 #include "riglogic/utils/Extd.h"
 
+#include <algorithm>
+
 namespace {
 
 class RigLogicTest : public ::testing::Test {
@@ -196,6 +198,112 @@ TEST_F(RigLogicTest, RestoreRejectsOversizedLengthPrefix) {
     poisonedStream->seek(0);
     auto restored = rl4::RigLogic::restore(poisonedStream.get(), &memRes);
     ASSERT_EQ(restored, nullptr);
+}
+
+TEST_F(RigLogicTest, RestoreRejectsInvalidConfigurationFlagByte) {
+    // The Configuration flags stream as single bytes; forming a bool from a byte other than 0/1 is UB, so
+    // the deserializer must reject such a byte, never load it. Locate the loadJoints byte without
+    // hardcoding the layout: two dumps differing ONLY in loadJoints first diverge exactly there.
+    auto dumpedState = pma::makeScoped<trio::MemoryStream>();
+    rigLogic->dump(dumpedState.get());
+    dumpedState->seek(0);
+
+    rl4::Configuration config{};
+    config.loadJoints = false;
+    auto noJointsRigLogic = pma::makeScoped<rl4::RigLogic>(reader.get(), config);
+    auto noJointsState = pma::makeScoped<trio::MemoryStream>();
+    noJointsRigLogic->dump(noJointsState.get());
+    noJointsState->seek(0);
+
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+    const std::size_t size = static_cast<std::size_t>(dumpedState->size());
+    const std::size_t noJointsSize = static_cast<std::size_t>(noJointsState->size());
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
+    rl4::Vector<char> bytes(size, char{}, &memRes);
+    rl4::Vector<char> noJointsBytes(noJointsSize, char{}, &memRes);
+    dumpedState->read(bytes.data(), size);
+    noJointsState->read(noJointsBytes.data(), noJointsSize);
+
+    std::size_t flagOffset = {};
+    while ((flagOffset < std::min(size, noJointsSize)) && (bytes[flagOffset] == noJointsBytes[flagOffset])) {
+        ++flagOffset;
+    }
+    ASSERT_LT(flagOffset, std::min(size, noJointsSize));
+
+    bytes[flagOffset] = static_cast<char>(0x41);
+    auto poisonedStream = pma::makeScoped<trio::MemoryStream>();
+    poisonedStream->write(bytes.data(), bytes.size());
+    poisonedStream->seek(0);
+    auto restored = rl4::RigLogic::restore(poisonedStream.get(), &memRes);
+    ASSERT_EQ(restored, nullptr);
+}
+
+TEST_F(RigLogicTest, DumpRestoreRoundTripAcrossLoadFlagCombinations) {
+    // Every subsystem-skip combination must survive dump -> restore -> dump byte-identically: a disabled
+    // subsystem dumps a Null shell, and restore() must accept this library's own product. Pins the
+    // loadJoints=false shape (empty neutral-joint buffer next to the DNA's real jointAttributeCount) that
+    // the joints validator used to reject (found by rlfuzz).
+    for (std::uint8_t skips = 0u; skips < 64u; ++skips) {
+        rl4::Configuration config{};
+        config.loadJoints = (skips & 0x01u) == 0u;
+        config.loadBlendShapes = (skips & 0x02u) == 0u;
+        config.loadAnimatedMaps = (skips & 0x04u) == 0u;
+        config.loadMachineLearnedBehavior = (skips & 0x08u) == 0u;
+        config.loadRBFBehavior = (skips & 0x10u) == 0u;
+        config.loadTwistSwingBehavior = (skips & 0x20u) == 0u;
+        auto rig = pma::makeScoped<rl4::RigLogic>(reader.get(), config);
+        ASSERT_NE(rig.get(), nullptr) << "create() rejected the fixture DNA for skips=" << static_cast<int>(skips);
+
+        auto firstDump = pma::makeScoped<trio::MemoryStream>();
+        rig->dump(firstDump.get());
+        firstDump->seek(0);
+        pma::ScopedPtr<rl4::RigLogic> restored{rl4::RigLogic::restore(firstDump.get(), &memRes)};
+        ASSERT_NE(restored.get(), nullptr) << "restore() rejected our own dump for skips=" << static_cast<int>(skips);
+
+        auto secondDump = pma::makeScoped<trio::MemoryStream>();
+        restored->dump(secondDump.get());
+        ASSERT_EQ(firstDump->size(), secondDump->size()) << "re-dump size differs for skips=" << static_cast<int>(skips);
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+        const std::size_t size = static_cast<std::size_t>(firstDump->size());
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
+        rl4::Vector<char> first(size, char{}, &memRes);
+        rl4::Vector<char> second(size, char{}, &memRes);
+        firstDump->seek(0);
+        firstDump->read(first.data(), size);
+        secondDump->seek(0);
+        secondDump->read(second.data(), size);
+        ASSERT_EQ(first, second) << "re-dump bytes differ for skips=" << static_cast<int>(skips);
+    }
+}
+
+TEST_F(RigLogicTest, CalculationStatsReportResolvedFloatingPointModel) {
+    rl4::Stats stats{};
+    rigLogic->collectCalculationStats(rigInstance.get(), &stats);
+    ASSERT_EQ(stats.floatingPointModel, rl4::FloatingPointModel::Precise);
+
+    // Stats reports the RESOLVED model: a Fast request downgrades to Precise unless the binary
+    // was built with RL_BUILD_WITH_FAST.
+    rl4::Configuration config{};
+    config.floatingPointModel = rl4::FloatingPointModel::Fast;
+    auto fastRigLogic = pma::makeScoped<rl4::RigLogic>(reader.get(), config);
+    auto fastRigInstance = pma::makeScoped<rl4::RigInstance>(fastRigLogic.get(), &memRes);
+    rl4::Stats fastStats{};
+    fastRigLogic->collectCalculationStats(fastRigInstance.get(), &fastStats);
+#ifdef RL_BUILD_WITH_FAST
+    ASSERT_EQ(fastStats.floatingPointModel, rl4::FloatingPointModel::Fast);
+#else
+    ASSERT_EQ(fastStats.floatingPointModel, rl4::FloatingPointModel::Precise);
+#endif  // RL_BUILD_WITH_FAST
 }
 
 TEST_F(RigLogicTest, JointOutputBufferInitialized) {

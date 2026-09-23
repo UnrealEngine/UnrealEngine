@@ -67,14 +67,14 @@ std::uint16_t RawGenes::getJointCount() const {
 
 std::uint32_t RawGenes::getVertexCount(std::uint16_t meshIndex) const {
     if (meshIndex < neutralMeshes.size()) {
-        return static_cast<std::uint16_t>(neutralMeshes[meshIndex].size());
+        return static_cast<std::uint32_t>(neutralMeshes[meshIndex].size());
     }
     return 0u;
 }
 
 std::uint32_t RawGenes::getSkinWeightsCount(std::uint16_t meshIndex) const {
     if (meshIndex < skinWeights.size()) {
-        return static_cast<std::uint16_t>(skinWeights[meshIndex].size());
+        return static_cast<std::uint32_t>(skinWeights[meshIndex].size());
     }
     return 0u;
 }

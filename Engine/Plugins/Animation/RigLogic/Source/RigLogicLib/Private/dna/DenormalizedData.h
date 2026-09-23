@@ -12,6 +12,7 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -95,7 +96,10 @@ public:
             const auto paramKeys = source->getMLJointsParameterKeys();
             const auto paramValues = source->getMLJointsParameterValues();
             std::uint32_t numMLAttributesPerJoint = 0u;
-            for (std::size_t i = {}; i < paramKeys.size(); ++i) {
+            // Keys and values are independent arrays in the DNA; a hostile file can make them differ in
+            // length, so only the paired prefix is safe to dereference.
+            const auto paramCount = std::min(paramKeys.size(), paramValues.size());
+            for (std::size_t i = {}; i < paramCount; ++i) {
                 if (paramKeys[i] == static_cast<std::uint16_t>(MachineLearnedBehaviorParameterKey::JointTranslationType)) {
                     const auto translationType = static_cast<TranslationRepresentation>(paramValues[i]);
                     if (translationType == TranslationRepresentation::Vector) {
@@ -159,9 +163,13 @@ public:
             const auto lodSizes = source->getJointGroupLODs(i);
             assert(lodSizes.size() == lodCount);
             for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
+                if (lod >= lodSizes.size()) {
+                    break;
+                }
                 // In this case, each LOD has a distinct set of indices, so the LOD and Index parameters
                 // are the same for all LODs
-                for (std::uint16_t oi = {}; oi < lodSizes[lod]; ++oi) {
+                const auto rowLimit = std::min(static_cast<std::size_t>(lodSizes[lod]), outputIndices.size());
+                for (std::size_t oi = {}; oi < rowLimit; ++oi) {
                     distinctIndicesPerLOD[lod].emplace(outputIndices[oi]);
                 }
             }
@@ -213,12 +221,13 @@ public:
                 const auto outputIndices = source->getJointGroupOutputIndices(gi);
                 const auto values = source->getJointGroupValues(gi);
                 const auto columnCount = inputIndices.size();
-                const auto rowCount = outputIndices.size();
+                const auto rowCount =
+                    (columnCount == 0u) ? std::size_t{} : std::min(outputIndices.size(), values.size() / columnCount);
                 for (std::size_t columnIndex = {}; columnIndex < columnCount; ++columnIndex) {
                     const auto inputIndex = inputIndices[columnIndex];
                     if (std::find(poseControlIndices.begin(), poseControlIndices.end(), inputIndex) != poseControlIndices.end()) {
                         rbfPoseJointOutputIndices[pi].reserve(rbfPoseJointOutputIndices[pi].size() + rowCount);
-                        for (std::uint16_t rowIndex = {}; rowIndex < rowCount; ++rowIndex) {
+                        for (std::size_t rowIndex = {}; rowIndex < rowCount; ++rowIndex) {
                             if (std::abs(values[rowIndex * columnCount + columnIndex]) > 0.0f) {
                                 rbfPoseJointOutputIndices[pi].push_back(outputIndices[rowIndex]);
                             }
@@ -240,7 +249,9 @@ public:
             for (std::uint16_t gi = {}; gi < groupCount; ++gi) {
                 const auto jointIndices = source->getJointGroupJointIndices(gi);
                 for (auto ji : jointIndices) {
-                    map[ji] = gi;
+                    if (ji < map.size()) {
+                        map[ji] = gi;
+                    }
                 }
             }
             return map;
@@ -260,6 +271,9 @@ public:
                 for (std::uint16_t oi = {}; oi < jointOutputIndicesCount; ++oi) {
                     const auto outputIndex = jointOutputIndices[oi];
                     const auto jointIndex = static_cast<std::uint16_t>(outputIndex / 9);
+                    if (jointIndex >= jointIndexToJointGroupMap.size()) {
+                        continue;
+                    }
                     const auto jointGroupIndex = jointIndexToJointGroupMap[jointIndex];
 
                     const auto jointGroupOutputIndices = source->getJointGroupOutputIndices(jointGroupIndex);
@@ -273,7 +287,10 @@ public:
 
                     if ((columnIndex < columnCount) && (rowIndex < rowCount)) {
                         const auto values = source->getJointGroupValues(jointGroupIndex);
-                        rbfPoseJointOutputValues[pi][oi] = values[rowIndex * columnCount + columnIndex];
+                        const auto valueIndex = (rowIndex * columnCount) + columnIndex;
+                        if (valueIndex < values.size()) {
+                            rbfPoseJointOutputValues[pi][oi] = values[valueIndex];
+                        }
                     }
                 }
             }
@@ -283,7 +300,7 @@ public:
     void populateRBFBlendShapeOutputIndices(const Reader* source) {
         const auto bscInputIndices = source->getBlendShapeChannelInputIndices();
         const auto bscOutputIndices = source->getBlendShapeChannelOutputIndices();
-        const auto bscCount = bscInputIndices.size();
+        const auto bscCount = std::min(bscInputIndices.size(), bscOutputIndices.size());
         const auto poseCount = source->getRBFPoseCount();
         rbfBlendShapeChannelOutputIndices.resize(poseCount);
         for (std::uint16_t pi = {}; pi < poseCount; ++pi) {
@@ -301,7 +318,7 @@ public:
     void populateRBFAnimatedMapOutputIndices(const Reader* source) {
         const auto amInputIndices = source->getAnimatedMapInputIndices();
         const auto amOutputIndices = source->getAnimatedMapOutputIndices();
-        const auto amCount = source->getAnimatedMapCount();
+        const auto amCount = std::min(amInputIndices.size(), amOutputIndices.size());
         const auto poseCount = source->getRBFPoseCount();
         rbfAnimatedMapOutputIndices.resize(poseCount);
         for (std::uint16_t pi = {}; pi < poseCount; ++pi) {

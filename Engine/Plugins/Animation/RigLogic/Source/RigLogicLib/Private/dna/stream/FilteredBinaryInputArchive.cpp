@@ -17,6 +17,7 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -57,7 +58,7 @@ FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
 }
 
 bool FilteredBinaryInputArchive::isOk() {
-    return !malformed && sc::Status::isOk();
+    return !malformed && BaseArchive::isOk() && sc::Status::isOk();
 }
 
 std::size_t FilteredBinaryInputArchive::boundSize(std::size_t size) {
@@ -474,10 +475,11 @@ void FilteredBinaryInputArchive::removeUnreferencedBlendShapes(DNA& dest) {
 
     const auto originalLODs = bsc.lods;
     Vector<std::uint16_t> unreferencedChannels{memRes};
-    for (std::size_t iPlusOne = bsc.inputIndices.size(); iPlusOne > 0ul; --iPlusOne) {
+    const auto pairCount = std::min(bsc.inputIndices.size(), bsc.outputIndices.size());
+    for (std::size_t iPlusOne = pairCount; iPlusOne > 0ul; --iPlusOne) {
         const auto i = iPlusOne - 1ul;
         const auto controlIndex = bsc.inputIndices[i];
-        if ((controlIndex > loadedControls.size()) || (!loadedControls[controlIndex])) {
+        if ((controlIndex >= loadedControls.size()) || (!loadedControls[controlIndex])) {
             unreferencedChannels.push_back(bsc.outputIndices[i]);
             // Remove behavior data
             removeByIndex(bsc.inputIndices, i);

@@ -32,6 +32,19 @@
 
 namespace gs4 {
 
+// A self-consistent archetype that simply exposes fewer meshes than the gene pool was built from. setBaseArchetype
+// validates a reader against itself but never against the registered pools, so this pairing is reachable.
+class FewerMeshesArchetypeReader : public FixtureReader {
+public:
+    FewerMeshesArchetypeReader() :
+        FixtureReader{static_cast<std::uint16_t>(FixtureReader::archetype)} {
+    }
+
+    std::uint16_t getMeshCount() const override {
+        return 1u;
+    }
+};
+
 class TestSpliceData : public ::testing::Test {
 protected:
     using ReaderVector = Vector<const dna::Reader*>;
@@ -125,6 +138,21 @@ TEST_F(TestSpliceData, setBaseArchetypeRejectsInvalidReader) {
     auto rawGenes = spliceData.getBaseArchetype();
     ASSERT_EQ(rawGenes.getJointCount(), 0u);
     ASSERT_EQ(rawGenes.getMeshCount(), 0u);
+}
+
+TEST_F(TestSpliceData, setBaseArchetypeWithFewerMeshesThanPool) {
+    // RawGenes::accustomize merges the pool's per-mesh blend-shape index matrices into blendShapeTargets, which is built
+    // from the base archetype. The pool here covers 2 meshes and the archetype only 1, so walking the pool's mesh count
+    // while subscripting blendShapeTargets reads past its end. A shorter archetype must simply limit the merge.
+    FewerMeshesArchetypeReader fewerMeshes;
+
+    SpliceDataInterface spliceData{&memRes};
+    std::string genePoolName{"name1"};
+    spliceData.registerGenePool(StringView{genePoolName}, regionAffiliations.get(), genePool.get());
+    spliceData.setBaseArchetype(&fewerMeshes);
+
+    ASSERT_TRUE(Status::isOk());
+    ASSERT_EQ(spliceData.getBaseArchetype().getMeshCount(), 1u);
 }
 
 TEST_F(TestSpliceData, getJointBehaviorTargetOffsets0) {

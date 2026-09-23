@@ -52,6 +52,17 @@ void JointBehaviorRawGenes::accustomizeJointGroup(ConstArrayView<std::uint16_t> 
                                                   std::uint16_t jointGroupIndex) {
     RawJointGroup& jointGroup = jointGroups[jointGroupIndex];
 
+    // Merge walks both LOD rows in lockstep and requires a first LOD in the destination.
+    const std::size_t lodCount = jointGroup.lods.size();
+    if ((lodCount == 0u) || (lodsOther.size() < lodCount)) {
+        return;
+    }
+
+    // A group without inputs cannot provide storage for any adopted output rows.
+    if (jointGroup.inputIndices.size() == 0u) {
+        return;
+    }
+
     JointGroupOutputIndicesMerger merger{ConstArrayView<std::uint16_t>{jointGroup.jointIndices}, memRes};
     merger.add(jointGroup);
     merger.add(outputIndicesOther, lodsOther);
@@ -77,7 +88,16 @@ void JointBehaviorRawGenes::accustomize(const VariableWidthMatrix<std::uint16_t>
         return;
     }
 
-    for (std::uint16_t jntGrpIdx = 0; jntGrpIdx < outputIndicesOther.rowCount(); jntGrpIdx++) {
+    // outputIndicesOther, lodsOther and jointGroups are sized independently (the first two deserialize as separate
+    // arrays, the third comes from the base archetype DNA), so walk only the range all three cover.
+    std::size_t groupCount = outputIndicesOther.rowCount();
+    if (lodsOther.rowCount() < groupCount) {
+        groupCount = lodsOther.rowCount();
+    }
+    if (jointGroups.size() < groupCount) {
+        groupCount = jointGroups.size();
+    }
+    for (std::uint16_t jntGrpIdx = 0; jntGrpIdx < groupCount; jntGrpIdx++) {
         accustomizeJointGroup(outputIndicesOther[jntGrpIdx], lodsOther[jntGrpIdx], jntGrpIdx);
     }
 }

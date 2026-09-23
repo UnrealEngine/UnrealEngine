@@ -157,9 +157,15 @@ TEST_F(TestSingleJointBehavior, setValues) {
 
     ASSERT_ELEMENTS_AND_SIZE_EQ(actualOutputOffsets, expectedOutputOffsets);
 
+    // A joint's output indices may be contributed by more than one joint group (the joint is picked by outIdx / 9), so
+    // a group declaring no input indices can revisit a position an earlier group already sized. Emptying it while it
+    // stays listed in outputOffsets is what underflows the splicer's block bound, so the zero-input call must leave
+    // the position as it found it.
     singleJointBehavior.setValues(0u, 1u, ConstArrayView<float>{}, ConstArrayView<ConstArrayView<float>>{});
     actualValues = singleJointBehavior.getValues();
-    ASSERT_EQ(actualValues[1u].size(), 0u);
+    ASSERT_EQ(actualValues[1u].size(), expectedValues.size());
+    ASSERT_ELEMENTS_EQ(actualValues[1u].data(), expectedValues.data(), actualValues[1u].size());
+    ASSERT_ELEMENTS_AND_SIZE_EQ(singleJointBehavior.getOutputOffsets(), expectedOutputOffsets);
 }
 
 }  // namespace gs4

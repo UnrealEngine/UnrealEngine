@@ -9,6 +9,7 @@
 #include "rltests/controls/ControlFixtures.h"
 #include "rltests/ml/cpu/FixturesMLBChained.h"
 
+#include "riglogic/RigLogic.h"
 #include "riglogic/TypeDefs.h"
 #include "riglogic/ml/cpu/CPUMachineLearnedBehaviorFactory.h"
 #include "riglogic/riglogic/RigMetadata.h"
@@ -29,7 +30,7 @@ protected:
     void SetUp() override {
         rl4::Configuration config = {};
         config.calculationType = GetParam();
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
         evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
     }
 
@@ -46,7 +47,7 @@ protected:
     void SetUp() override {
         rl4::Configuration config = {};
         config.calculationType = GetParam();
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
         evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
     }
 
@@ -64,7 +65,7 @@ protected:
     void SetUp() override {
         rl4::Configuration config = {};
         config.calculationType = GetParam();
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
         evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
     }
 
@@ -82,7 +83,7 @@ protected:
     void SetUp() override {
         rl4::Configuration config = {};
         config.calculationType = GetParam();
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
         evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
     }
 
@@ -99,7 +100,7 @@ protected:
     void SetUp() override {
         rl4::Configuration config = {};
         config.calculationType = GetParam();
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
         evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
     }
 
@@ -116,7 +117,7 @@ protected:
     void SetUp() override {
         rl4::Configuration config = {};
         config.calculationType = GetParam();
-        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes);
         evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
     }
 
@@ -376,6 +377,24 @@ INSTANTIATE_TEST_SUITE_P(MLBChainedLODLimitedMaskedInferenceTestSuite,
                                            rl4::CalculationType::SSE,
                                            rl4::CalculationType::NEON,
                                            rl4::CalculationType::Scalar));
+
+// A DNA create() accepts must produce a snapshot restore() accepts: the intermediate MLP's
+// outputCountsPerLOD is not serialized, so load()'s recompute must apply the same full-output-count rule
+// as the factory even when the DNA trims the last layer's per-LOD rows.
+TEST(MLBChainedRoundTripTest, LODTrimmedIntermediateDumpStillRestores) {
+    rltests::ml::chained::LODTrimmedIntermediateReader reader;
+    pma::AlignedMemoryResource memRes;
+    rl4::Configuration config{};
+    auto rig = pma::makeScoped<rl4::RigLogic>(&reader, config, &memRes);
+    ASSERT_NE(rig.get(), nullptr);
+
+    auto snapshot = pma::makeScoped<trio::MemoryStream>();
+    rig->dump(snapshot.get());
+    snapshot->seek(0ul);
+    auto restored = rl4::RigLogic::restore(snapshot.get(), &memRes);
+    ASSERT_NE(restored, nullptr);
+    rl4::RigLogic::destroy(restored);
+}
 
 #ifdef _MSC_VER
     #pragma warning(pop)

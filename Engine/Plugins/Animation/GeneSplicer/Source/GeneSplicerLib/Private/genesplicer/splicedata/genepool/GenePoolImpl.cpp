@@ -18,6 +18,7 @@
 #endif
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -241,20 +242,67 @@ MemoryResource* GenePoolImpl::getMemoryResource() const {
 }
 
 bool GenePoolImpl::isValid() const {
-    if (!neutralMeshes.isValid()) {
+    // A signature/version mismatch skips the whole payload, and the resulting default-constructed pool would pass
+    // every check below (see load()).
+    if (!loaded) {
         return false;
     }
-    if (!neutralJoints.isValid()) {
+    // getMeshCount(), getDNACount() and getJointCount() report these as uint16; a blob carrying more entries would
+    // wrap them to a small count and slip past every check below that is phrased against those counts.
+    const std::size_t meshCount = metadata.vertexCountPerMesh.size();
+    if ((meshCount > std::numeric_limits<std::uint16_t>::max()) ||
+        (metadata.names.size() > std::numeric_limits<std::uint16_t>::max()) ||
+        (metadata.jointNames.size() > std::numeric_limits<std::uint16_t>::max())) {
+        return false;
+    }
+    auto hasSection = [this](GenePoolMask section) { return (metadata.genePoolMask & section) == section; };
+    // Present sections have one entry per metadata mesh, including empty meshes; omitted sections have none.
+    if ((hasSection(GenePoolMask::NeutralMeshes) && (neutralMeshes.getData().size() != meshCount)) ||
+        (hasSection(GenePoolMask::BlendShapes) && (blendShapes.getVertexIndices().size() != meshCount)) ||
+        (hasSection(GenePoolMask::SkinWeights) && (skinWeights.getJointIndices().size() != meshCount))) {
+        return false;
+    }
+    const std::uint16_t dnaCount = getDNACount();
+    if (!neutralMeshes.isValid(dnaCount)) {
+        return false;
+    }
+    if (hasSection(GenePoolMask::NeutralMeshes)) {
+        for (std::size_t meshIdx = 0u; meshIdx < meshCount; ++meshIdx) {
+            // RAF weights use metadata counts; the neutral splice writes into the independently stored mesh span.
+            if (metadata.vertexCountPerMesh[meshIdx] > neutralMeshes.getVertexCount(static_cast<std::uint16_t>(meshIdx))) {
+                return false;
+            }
+        }
+    }
+    if (!neutralJoints.isValid(dnaCount)) {
         return false;
     }
     const std::uint16_t jointCount = getJointCount();
-    if (!jointBehavior.isValid(jointCount)) {
+    if (!jointBehavior.isValid(jointCount, dnaCount)) {
         return false;
     }
-    if (!skinWeights.isValid(jointCount)) {
+    if (!skinWeights.isValid(jointCount, dnaCount)) {
         return false;
     }
-    if (!blendShapes.isValid(metadata.vertexCountPerMesh)) {
+    if (hasSection(GenePoolMask::SkinWeights)) {
+        const auto skinJointIndices = skinWeights.getJointIndices();
+        for (std::size_t meshIdx = 0u; meshIdx < meshCount; ++meshIdx) {
+            // The skin splice walks one skin row per vertex-weight row, and the vertex weights are sized from the
+            // metadata count through the region affiliations. Fewer skin rows than vertices are fine.
+            if (skinJointIndices[meshIdx].rowCount() > metadata.vertexCountPerMesh[meshIdx]) {
+                return false;
+            }
+        }
+    }
+    if (!blendShapes.isValid(metadata.vertexCountPerMesh, dnaCount)) {
+        return false;
+    }
+    // jointNames and the neutral joint arrays are independent fields in the blob, but registerGenePool only matches the
+    // region-affiliation joint count against getJointCount() (jointNames), while the neutral joint splicer sizes its
+    // source and destination from getNeutralJointCount() (the translations). The splice loop then walks one block per
+    // weight row, so more names than neutral joints lets the RAF-sized weights outrun both. Extra neutral joints are
+    // inert - only a shortfall is unsafe.
+    if ((getNeutralJointCount() != 0u) && (getNeutralJointCount() < jointCount)) {
         return false;
     }
     return true;

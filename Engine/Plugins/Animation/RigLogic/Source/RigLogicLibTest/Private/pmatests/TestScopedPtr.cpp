@@ -2,7 +2,19 @@
 
 #include "pmatests/Defs.h"
 
+#include <pma/MemoryResource.h>
+#include <pma/PolyAllocator.h>
 #include <pma/ScopedPtr.h>
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <vector>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+    #pragma warning(disable : 4068)
+#endif
 
 namespace pmatests {
 
@@ -261,3 +273,104 @@ TEST(ScopedPtrTest, InstanceOverloadWithStatefulLambdas) {
     ASSERT_EQ(createCalls, 1ul);
     ASSERT_EQ(destroyCalls, 1ul);
 }
+
+namespace {
+
+// Byte-tracking resource: pins that erased destruction returns the CONCRETE
+// type's size, not the base's.
+class TrackingMemoryResource : public pma::MemoryResource {
+public:
+    void* allocate(std::size_t size, std::size_t alignment) override {
+        allocated += size;
+        return fallback.allocate(size, alignment);
+    }
+
+    void deallocate(void* ptr, std::size_t size, std::size_t alignment) override {
+        deallocated += size;
+        fallback.deallocate(ptr, size, alignment);
+    }
+
+    std::size_t allocated{};
+    std::size_t deallocated{};
+
+private:
+    pma::DefaultMemoryResource fallback;
+};
+
+struct ErasedBase {
+    explicit ErasedBase(int& destructed_) :
+        destructed{&destructed_} {
+    }
+
+    virtual ~ErasedBase() {
+        *destructed += 1;
+    }
+
+    int* destructed;
+};
+
+struct SmallDerived : ErasedBase {
+    using ErasedBase::ErasedBase;
+    int payload{};
+};
+
+struct LargeDerived : ErasedBase {
+    using ErasedBase::ErasedBase;
+    char payload[128]{};
+};
+
+}  // namespace
+
+TEST(ScopedPtrTest, PolyAllocatorDynamicDestroyMixesTypesAndDeallocatesTrueSizes) {
+    using Destroyer = pma::PolyAllocatorDynamicDestroy<ErasedBase>;
+    using Owner = pma::ScopedPtr<ErasedBase, Destroyer>;
+
+    TrackingMemoryResource tracking;
+    int destructed = 0;
+    {
+        // Heterogeneous ownership behind ONE owner type.
+        std::vector<Owner> owners;
+        pma::PolyAllocator<SmallDerived> small{&tracking};
+        owners.push_back(Owner{small.newObject(destructed), Destroyer::bound<SmallDerived>(&tracking)});
+        pma::PolyAllocator<LargeDerived> large{&tracking};
+        owners.push_back(Owner{large.newObject(destructed), Destroyer::bound<LargeDerived>(&tracking)});
+    }
+    ASSERT_EQ(destructed, 2);
+    ASSERT_NE(tracking.allocated, 0u);
+    ASSERT_EQ(tracking.allocated, tracking.deallocated) << "erased destroy must return the concrete sizes";
+
+    // A default-constructed destroyer (empty / moved-from owner) is inert.
+    Owner empty;
+    static_cast<void>(empty);
+}
+
+TEST(ScopedPtrTest, PolyAllocatorDynamicDestroyUnboundAdoptionIsInertNotUB) {
+    using UnboundOwner = pma::ScopedPtr<ErasedBase, pma::PolyAllocatorDynamicDestroy<ErasedBase>>;
+#ifdef NDEBUG
+    // Adopting a raw pointer without bound() leaves the destroyer with no destroy function; the
+    // erased type is unknown, so the contract is a deliberate no-op (never a call through a null
+    // function pointer, never a guessed destroy-as-B). Debug builds assert on this misuse instead.
+    int destructed = 0;
+    pma::DefaultMemoryResource memRes;
+    pma::PolyAllocator<SmallDerived> alloc{&memRes};
+    auto* raw = alloc.newObject(destructed);
+    {
+        UnboundOwner misused{raw};
+    }
+    ASSERT_EQ(destructed, 0);
+    alloc.deleteObject(raw);
+#elif GTEST_HAS_DEATH_TEST
+    // Debug half of the contract: unbound adoption must trip the assert, not silently leak.
+    EXPECT_DEATH(
+        {
+            int destructed = 0;
+            pma::DefaultMemoryResource memRes;
+            pma::PolyAllocator<SmallDerived> alloc{&memRes};
+            UnboundOwner misused{alloc.newObject(destructed)};
+        },
+        "destroy != nullptr");
+#else
+    GTEST_SKIP() << "unbound adoption asserts in debug, but this platform lacks death-test support";
+#endif
+}
+

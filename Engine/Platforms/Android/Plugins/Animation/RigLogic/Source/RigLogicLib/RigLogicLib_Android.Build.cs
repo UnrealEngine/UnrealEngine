@@ -8,6 +8,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDefinitions.Add("RL_AUTODETECT_SSE");
 			PrivateDefinitions.Add("RL_AUTODETECT_NEON");
 			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS");
+			PrivateDefinitions.Add("RL_BUILD_WITH_FAST");
 		}
 	}
 }

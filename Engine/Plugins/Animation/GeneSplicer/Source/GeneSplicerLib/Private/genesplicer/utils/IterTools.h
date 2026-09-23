@@ -9,10 +9,9 @@
     #pragma warning(disable : 4365 4987)
 #endif
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
-#if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938) && (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
-    #include <span>
-#endif
+#include <type_traits>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -34,18 +33,22 @@ typename TIterator::difference_type advanceWhile(TIterator& it, const TIterator&
     return it - start;
 }
 
-template<class TInputIterator, class TOutputIterator>
-inline void safeCopy(const TInputIterator& start, const TInputIterator& end, TOutputIterator destination, std::size_t size) {
-#if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938)
-    #if (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
-    std::copy(start, end, std::span{destination, size}.begin());
-    #else
-    std::copy(start, end, stdext::make_checked_array_iterator(destination, size));
-    #endif
-#else
-    UNUSED(size);
-    std::copy(start, end, destination);
-#endif
+// Copies at most size elements. The destination capacity is the bound that matters: callers pair a source range with a
+// buffer sized from a DIFFERENT deserialized field (see constructWithPadding, which pads from xs but copies each of
+// xs/ys/zs), so a source longer than the destination is reachable from crafted input. The checked-iterator forms below
+// only trap on MSVC < 19.38 - and trapping is a crash, not a defence - so truncate explicitly on every toolchain
+// instead of relying on them. The range is measured and then copied, so it has to be multi-pass: forward iterators or
+// stronger (every caller passes pointers or contiguous-container iterators), never single-pass input iterators.
+template<class TForwardIterator, class TOutputIterator>
+inline void safeCopy(const TForwardIterator& start, const TForwardIterator& end, TOutputIterator destination, std::size_t size) {
+    static_assert(
+        std::is_base_of<std::forward_iterator_tag, typename std::iterator_traits<TForwardIterator>::iterator_category>::value,
+        "safeCopy traverses the source twice and needs a forward iterator");
+    const auto available = static_cast<std::size_t>(std::distance(start, end));
+    const auto count = (available < size) ? available : size;
+    std::copy(start,
+              advanced(start, static_cast<typename std::iterator_traits<TForwardIterator>::difference_type>(count)),
+              destination);
 }
 
 }  // namespace gs4

@@ -19,7 +19,7 @@ public:
     Vec3 getDNAVertexPosition(std::uint16_t dnaIndex, std::uint16_t meshIndex, std::uint32_t vertexIndex) const;
     Vec3 getArchetypeVertexPosition(std::uint16_t meshIndex, std::uint32_t vertexIndex) const;
     std::uint32_t getVertexCount(std::uint16_t meshIndex) const;
-    bool isValid() const;
+    bool isValid(std::uint16_t dnaCount) const;
 
     template<class Archive>
     void serialize(Archive& archive) {

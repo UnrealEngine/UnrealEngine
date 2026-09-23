@@ -51,13 +51,29 @@ void BlendShapeRawGenes::accustomize(ConstArrayView<const VariableWidthMatrix<st
     if (blendShapeTargets.size() == 0u) {
         return;
     }
-    for (std::uint16_t meshIdx = 0u; meshIdx < blendShapeIndicesOther.size(); meshIdx++) {
+    // blendShapeIndicesOther comes from the gene pool while blendShapeTargets comes from the base archetype DNA, so the
+    // two are sized independently; walk only the meshes and targets both cover (cf. JointBehaviorRawGenes::accustomize).
+    std::size_t meshCount = blendShapeIndicesOther.size();
+    if (blendShapeTargets.rowCount() < meshCount) {
+        meshCount = blendShapeTargets.rowCount();
+    }
+    for (std::uint16_t meshIdx = 0u; meshIdx < meshCount; meshIdx++) {
         std::size_t bsCount = blendShapeIndicesOther[meshIdx].rowCount();
+        if (blendShapeTargets[meshIdx].size() < bsCount) {
+            bsCount = blendShapeTargets[meshIdx].size();
+        }
 
         for (std::uint16_t bsIdx = 0u; bsIdx < bsCount; bsIdx++) {
             auto& blendShapeTarget = blendShapeTargets[meshIdx][bsIdx];
             auto& vertexIndices = blendShapeTarget.vertexIndices;
             auto otherVertexIndices = blendShapeIndicesOther[meshIdx][bsIdx];
+
+            // deltas is empty when the base archetype's mesh has no vertices, and the pool's vertex counts are its own,
+            // so the two can disagree. mergeIndices would then take maximumIndex = 0xFFFFFFFF and size its mark buffer
+            // zero and mark indices into a zero-length buffer. There is nothing to merge into, so skip the target.
+            if (blendShapeTarget.deltas.size() == 0u) {
+                continue;
+            }
 
             DynArray<std::uint32_t> resultingIndices{memRes};
             resultingIndices.resize(vertexIndices.size() + otherVertexIndices.size());

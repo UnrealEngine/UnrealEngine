@@ -44,7 +44,7 @@ public:
     void setScale(float scale) override;
 
     void generateJointBehaviorOutputIndexTargetOffsets(const RawGenes& baseArchetype);
-    const Matrix2D<std::uint8_t>& getJointBehaviorOutputIndexTargetOffsets() const;
+    const Matrix2D<std::size_t>& getJointBehaviorOutputIndexTargetOffsets() const;
 
     ConstArrayView<float> getSpliceWeights(std::uint16_t dnaIndex) const;
     ConstArrayView<std::uint16_t> getMeshIndices() const;

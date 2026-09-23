@@ -105,14 +105,29 @@ std::uint16_t JointBehaviorPool::getJointGroupCount() const {
     return static_cast<std::uint16_t>(inIndices.rowCount());
 }
 
-bool JointBehaviorPool::isValid(std::uint32_t jointCount) const {
-    // rowIndices and values of each VariableWidthMatrix deserialize as independent arrays, so confirm the row layout
-    // before indexing outIndices by joint group.
+bool JointBehaviorPool::isValid(std::uint32_t jointCount, std::uint16_t dnaCount) const {
+    // Validate independently serialized row layouts before using group counts or slices.
     if (!outIndices.hasValidRowRange()) {
         return false;
     }
-    // Splicing maps each output index to jointValues[outIndex / 9] and offsets[outIndex / 9][outIndex % 9] in a
-    // jointCount x 9 structure, so outIndex / 9 must be within both the joint count and the deserialized jointValues.
+    // Splicing counts input groups; accustomizing counts output groups.
+    if (!inIndices.hasValidRowRange() || (inIndices.rowCount() != outIndices.rowCount())) {
+        return false;
+    }
+    // Merging indexes LODs per output group and subtracts adjacent bounds to slice the output rows.
+    if (!LODs.hasValidRowRange() || (LODs.rowCount() < outIndices.rowCount())) {
+        return false;
+    }
+    for (std::size_t grpIdx = 0u; grpIdx < outIndices.rowCount(); grpIdx++) {
+        std::size_t previousLOD = outIndices[grpIdx].size();
+        for (const auto lod : LODs[grpIdx]) {
+            if (lod > previousLOD) {
+                return false;
+            }
+            previousLOD = lod;
+        }
+    }
+    // Each output index selects both a joint value and a row in the jointCount-wide offsets table.
     const std::uint32_t valuesCount = static_cast<std::uint32_t>(jointValues.size());
     const std::uint32_t jointBound = (valuesCount < jointCount) ? valuesCount : jointCount;
     const std::uint32_t outputIndexBound = jointBound * 9u;
@@ -123,11 +138,7 @@ bool JointBehaviorPool::isValid(std::uint32_t jointCount) const {
             }
         }
     }
-    // When any joint group is present the splicer walks every joint's SingleJointBehavior, indexing its 9-wide
-    // (translation + rotation + scale) output structures by each stored output offset. So jointValues must cover the
-    // full joint count and every output offset must stay within both 9 and the deserialized value blocks; the
-    // translation count also splits that offset list and must not run past it. inIndices.rowCount() mirrors the group
-    // count the splicer gates on (getJointGroupCount()); a masked-out pool leaves it empty and skips all of this.
+    // Masked-out behavior has no groups; otherwise the splicer visits every joint.
     if (inIndices.rowCount() > 0u) {
         if (jointValues.size() < jointCount) {
             return false;
@@ -139,8 +150,27 @@ bool JointBehaviorPool::isValid(std::uint32_t jointCount) const {
             if (jointValue.getTranslationCount() > outputOffsets.size()) {
                 return false;
             }
+            // Unused positions remain empty; populated positions must cover every DNA column.
+            for (const auto& valueBlocks : jointValue.getValues()) {
+                if (!valueBlocks.hasValidShape()) {
+                    return false;
+                }
+                if ((valueBlocks.rowCount() != 0u) && (valueBlocks.columnCount() < dnaCount)) {
+                    return false;
+                }
+            }
+            bool seenOffsets[outputOffsetCount]{};
             for (const auto outputOffset : outputOffsets) {
                 if ((outputOffset >= outputOffsetCount) || (outputOffset >= valueBlockCount)) {
+                    return false;
+                }
+                // Each position is applied once; duplicates can also overflow the splicer's uint8_t loop counter.
+                if (seenOffsets[outputOffset]) {
+                    return false;
+                }
+                seenOffsets[outputOffset] = true;
+                // A named empty block underflows the kernel's partial-tail block bound.
+                if (jointValue.getValues()[outputOffset].rowCount() == 0u) {
                     return false;
                 }
             }

@@ -93,12 +93,12 @@ void SkinWeightPool::generateBlock(ConstArrayView<const Reader*> dnas,
     std::uint32_t vtxIdx = blockIdx * TiledMatrix2D<16u>::value_type::size();
     // This function returns maximum influence count per vertex in a block, also maps joint indices to rows
     auto mapBlockJointIndices = [this, blockSize, meshIndex, vtxIdx](Matrix2D<std::uint16_t>& jointIndexToTargetIndex) {
-        std::uint8_t maximumJointCount = 0u;
+        std::size_t maximumJointCount = 0u;
         for (std::uint16_t vtxOffset = 0; vtxOffset < blockSize; vtxOffset++) {
             const auto vtxJntIndices = jointIndices[meshIndex][vtxIdx + vtxOffset];
             inverseMapping<std::uint16_t>(vtxJntIndices, jointIndexToTargetIndex[vtxOffset]);
             if (maximumJointCount < vtxJntIndices.size()) {
-                maximumJointCount = static_cast<std::uint8_t>(vtxJntIndices.size());
+                maximumJointCount = vtxJntIndices.size();
             }
         }
         return maximumJointCount;
@@ -106,14 +106,14 @@ void SkinWeightPool::generateBlock(ConstArrayView<const Reader*> dnas,
 
     MemoryResource* memRes = weights.getAllocator().getMemoryResource();
     Matrix2D<std::uint16_t> jointIndexToTargetIndex{blockSize, dnas[0]->getJointCount(), memRes};
-    std::uint8_t maximumJointCountInBlock = mapBlockJointIndices(jointIndexToTargetIndex);
+    const std::size_t maximumJointCountInBlock = mapBlockJointIndices(jointIndexToTargetIndex);
 
     weights[meshIndex][blockIdx] = TiledMatrix2D<16u>{dnas.size(), maximumJointCountInBlock, memRes};
     for (std::uint16_t dnaIdx = 0; dnaIdx < dnas.size(); dnaIdx++) {
         for (std::uint32_t vtxOffset = 0; vtxOffset < blockSize; vtxOffset++) {
             auto dnaSkinWeights = dnas[dnaIdx]->getSkinWeightsValues(meshIndex, vtxIdx + vtxOffset);
             auto dnaJointIndices = dnas[dnaIdx]->getSkinWeightsJointIndices(meshIndex, vtxIdx + vtxOffset);
-            for (std::uint16_t j = 0; j < dnaJointIndices.size(); j++) {
+            for (std::size_t j = 0u; j < dnaJointIndices.size(); j++) {
                 const std::uint16_t dnaJointIndex = dnaJointIndices[j];
                 const std::uint16_t targetIndex = jointIndexToTargetIndex[vtxOffset][dnaJointIndex];
                 weights[meshIndex][blockIdx][dnaIdx][targetIndex][vtxOffset] = dnaSkinWeights[j];
@@ -144,7 +144,7 @@ std::uint32_t SkinWeightPool::getSkinWeightsCount(std::uint16_t meshIdx) const {
     return 0u;
 }
 
-bool SkinWeightPool::isValid(std::uint16_t jointCount) const {
+bool SkinWeightPool::isValid(std::uint16_t jointCount, std::uint16_t dnaCount) const {
     for (const auto& meshJointIndices : jointIndices) {
         const std::uint16_t* values = meshJointIndices.data();
         for (std::size_t i = 0u; i < meshJointIndices.size(); i++) {
@@ -175,7 +175,24 @@ bool SkinWeightPool::isValid(std::uint16_t jointCount) const {
         }
         for (std::size_t vtxIdx = 0u; vtxIdx < vertexCount; vtxIdx++) {
             const std::size_t blockIdx = vtxIdx / blockSize;
-            if (meshJointIndices.columnCount(vtxIdx) > meshBlocks[blockIdx].columnCount()) {
+            const auto& block = meshBlocks[blockIdx];
+            // rows, columns and values are three independent fields in the blob, so confirm the declared shape fits the
+            // stored elements before any row of this block is taken.
+            if (!block.hasValidShape()) {
+                return false;
+            }
+            if (meshJointIndices.columnCount(vtxIdx) > block.columnCount()) {
+                return false;
+            }
+            // A block column is one joint of the vertex's influence union, so there can be no more than jointCount of
+            // them. The splicer also narrows the width to uint16 before sizing its accumulators, which this bound keeps
+            // exact.
+            if (block.columnCount() > jointCount) {
+                return false;
+            }
+            // The splicer indexes the row (DNA) dimension of each block by dnaIndices, which defaults to every DNA in
+            // the pool (SkinWeightMeshSplicer.cpp reads dnas[dnaIdx][jntPos]).
+            if (block.rowCount() < dnaCount) {
                 return false;
             }
         }

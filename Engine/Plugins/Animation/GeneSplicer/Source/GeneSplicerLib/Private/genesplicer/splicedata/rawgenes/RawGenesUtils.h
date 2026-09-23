@@ -100,7 +100,9 @@ inline Matrix<RawVertexSkinWeights> getSkinWeightFromDNA(const Reader* dna, Memo
     for (std::uint16_t meshIdx = 0; meshIdx < meshCount; meshIdx++) {
         std::uint32_t vertexCount = dna->getVertexPositionCount(meshIdx);
         skinWeights[meshIdx].resize(vertexCount, RawVertexSkinWeights{memRes});
-        for (std::uint16_t vtxIdx = 0; vtxIdx < vertexCount; vtxIdx++) {
+        // vertexCount is a uint32 straight off the reader; a uint16 counter would wrap and spin forever on any mesh with
+        // 65536 or more vertices.
+        for (std::uint32_t vtxIdx = 0; vtxIdx < vertexCount; vtxIdx++) {
             RawVertexSkinWeights& vtxSkinWeights = skinWeights[meshIdx][vtxIdx];
 
             auto weights = dna->getSkinWeightsValues(meshIdx, vtxIdx);

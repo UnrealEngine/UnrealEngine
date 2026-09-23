@@ -187,19 +187,41 @@ const GenePoolInterface* PoolSpliceParamsImpl::getGenePool() const {
 }
 
 void PoolSpliceParamsImpl::generateJointBehaviorOutputIndexTargetOffsets(const RawGenes& baseArchetype) {
-    const auto& jointBehaviorPoolOutput = genePool->getJointBehaviorOutputIndices();
-    auto baseArchJointBehavior = baseArchetype.getJointGroups();
+    const auto baseArchJointBehavior = baseArchetype.getJointGroups();
     const auto jointGroupCount = static_cast<std::uint16_t>(baseArchJointBehavior.size());
-    if (jointBehaviorPoolOutput.rowCount() == jointGroupCount) {
-        for (std::uint16_t jointGroupIdx = 0u; jointGroupIdx < jointGroupCount; jointGroupIdx++) {
-            jointBehaviorOutputIndexTargets.mapJointGroup(
-                jointBehaviorPoolOutput[jointGroupIdx],
-                ConstArrayView<std::uint16_t>{baseArchJointBehavior[jointGroupIdx].outputIndices});
+    // Rebasing must not retain offsets from the previous archetype.
+    jointBehaviorOutputIndexTargets.reset();
+    if ((jointGroupCount == 0u) || (genePool->getJointGroupCount() != jointGroupCount)) {
+        return;
+    }
+
+    // baseArchetypeCompatible has already refused any pairing where these do not hold (SpliceData::Impl calls it right
+    // before this); the same bounds are kept here so the function cannot outrun the pool's per-joint data on its own.
+    const auto jointCount = baseArchetype.getJointCount();
+    const auto jointValues = genePool->getJointBehaviorValues();
+    if (jointValues.size() < jointCount) {
+        return;
+    }
+    // Match the splicer's destination selection, including the last group owning a repeated joint.
+    Vector<std::uint16_t> jointToGroupMapping{jointCount, {}, memRes};
+    for (std::uint16_t jointGroupIdx = 0u; jointGroupIdx < jointGroupCount; jointGroupIdx++) {
+        for (const auto jointIndex : baseArchJointBehavior[jointGroupIdx].jointIndices) {
+            if (jointIndex < jointCount) {
+                jointToGroupMapping[jointIndex] = jointGroupIdx;
+            }
+        }
+    }
+    for (std::uint16_t jointIndex = 0u; jointIndex < jointCount; jointIndex++) {
+        const auto& targetGroup = baseArchJointBehavior[jointToGroupMapping[jointIndex]];
+        for (const auto outputOffset : jointValues[jointIndex].getOutputOffsets()) {
+            jointBehaviorOutputIndexTargets.mapOutputIndex(jointIndex,
+                                                           outputOffset,
+                                                           ConstArrayView<std::uint16_t>{targetGroup.outputIndices});
         }
     }
 }
 
-const Matrix2D<std::uint8_t>& PoolSpliceParamsImpl::getJointBehaviorOutputIndexTargetOffsets() const {
+const Matrix2D<std::size_t>& PoolSpliceParamsImpl::getJointBehaviorOutputIndexTargetOffsets() const {
     return jointBehaviorOutputIndexTargets.get();
 }
 

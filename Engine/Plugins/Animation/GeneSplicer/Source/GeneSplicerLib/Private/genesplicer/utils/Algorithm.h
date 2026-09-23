@@ -23,16 +23,60 @@ OutIter mergeIndices(ConstArrayView<ConstArrayView<T>> multipleIndices,
                      T maximumIndex,
                      OutIter outputIter,
                      MemoryResource* memRes) {
-    T maximumSize = static_cast<T>(maximumIndex + 1u);
+    // In size_t: for a 16-bit index type an inclusive maximum of 65535 is the whole space, and T would wrap it to 0.
+    const std::size_t maximumSize = static_cast<std::size_t>(maximumIndex) + 1u;
     DynArray<char> contains{maximumSize, cFalse, memRes};
-    const auto mark = [&contains](T index) { contains[index] = cTrue; };
+    // Callers merge index arrays from two independently sized sources (a gene pool and the base archetype DNA), each
+    // validated against its own bound, and nothing cross-checks the two - so an index can legitimately pass its own
+    // validator and still fall outside this buffer. Dropping it is correct: there is no slot it could refer to.
+    const auto mark = [&contains, maximumSize](T index) {
+        if (index < maximumSize) {
+            contains[index] = cTrue;
+        }
+    };
     for (auto indices : multipleIndices) {
         std::for_each(indices.begin(), indices.end(), mark);
     }
     auto dest = outputIter;
-    for (T i = 0; i < maximumSize; i++) {
+    for (std::size_t i = 0u; i < maximumSize; i++) {
         if (contains[i]) {
-            *dest = i;
+            *dest = static_cast<T>(i);
+            ++dest;
+        }
+    }
+    return dest;
+}
+
+// Same merge, but skips every index already recorded in `merged` and records the ones it emits. Callers that merge
+// the same index space in several passes (one per LOD) use this so an index emitted by an earlier pass is not emitted
+// again, which would both duplicate it and overrun a destination sized for the union.
+template<typename T, typename OutIter, typename std::enable_if<std::is_unsigned<T>::value, bool>::type = true>
+OutIter mergeIndices(ConstArrayView<ConstArrayView<T>> multipleIndices,
+                     T maximumIndex,
+                     OutIter outputIter,
+                     DynArray<char>& merged,
+                     MemoryResource* memRes) {
+    // In size_t: for a 16-bit index type an inclusive maximum of 65535 is the whole space, and T would wrap it to 0.
+    const std::size_t maximumSize = static_cast<std::size_t>(maximumIndex) + 1u;
+    // The caller sizes `merged` for the same index space, but an assert is no guard in release: grow it instead of
+    // indexing past it.
+    if (merged.size() < maximumSize) {
+        merged.resize(maximumSize, cFalse);
+    }
+    DynArray<char> contains{maximumSize, cFalse, memRes};
+    const auto mark = [&contains, maximumSize](T index) {
+        if (index < maximumSize) {
+            contains[index] = cTrue;
+        }
+    };
+    for (auto indices : multipleIndices) {
+        std::for_each(indices.begin(), indices.end(), mark);
+    }
+    auto dest = outputIter;
+    for (std::size_t i = 0u; i < maximumSize; i++) {
+        if (contains[i] && !merged[i]) {
+            merged[i] = cTrue;
+            *dest = static_cast<T>(i);
             ++dest;
         }
     }

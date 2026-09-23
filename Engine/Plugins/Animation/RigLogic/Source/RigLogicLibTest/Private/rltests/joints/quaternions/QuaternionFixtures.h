@@ -92,11 +92,25 @@ public:
     }
 
     dna::RotationSequence getRotationSequence() const override {
-        return dna::RotationSequence::zyx;
+        return dna::RotationSequence::xyz;
     }
 
     std::uint16_t getLODCount() const override {
         return unoptimized::lodCount;
+    }
+
+    std::uint16_t getRawControlCount() const override {
+        // controlInputCount = raw + psd + ml + rbf is the bound the StorageValidator checks every deserialized
+        // input index against on the build() path. This fixture's authored input indices reach 10, so report a
+        // raw control count that covers them (>= 11).
+        return static_cast<std::uint16_t>(16);
+    }
+
+    std::uint16_t getJointCount() const override {
+        // RigMetadata derives jointAttributeCount = getJointCount() * numAttrsPerJoint (>= 9), the bound the
+        // StorageValidator checks every deserialized output index against on the build() path. This fixture's
+        // authored output indices reach 306, so report a joint count whose attribute span (>= 307) covers them.
+        return static_cast<std::uint16_t>(35);
     }
 
     std::uint16_t getJointRowCount() const override {

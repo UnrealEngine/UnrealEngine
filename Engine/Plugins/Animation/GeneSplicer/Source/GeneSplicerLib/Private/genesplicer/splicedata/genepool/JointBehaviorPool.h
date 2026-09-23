@@ -33,7 +33,7 @@ public:
     ConstArrayView<SingleJointBehavior> getJointValues() const;
     std::uint16_t getJointGroupCount() const;
 
-    bool isValid(std::uint32_t jointCount) const;
+    bool isValid(std::uint32_t jointCount, std::uint16_t dnaCount) const;
 
     template<class Archive>
     void serialize(Archive& archive) {

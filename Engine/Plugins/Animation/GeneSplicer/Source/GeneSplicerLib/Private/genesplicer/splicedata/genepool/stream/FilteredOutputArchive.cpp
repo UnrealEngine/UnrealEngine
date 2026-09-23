@@ -32,9 +32,14 @@ bool FilteredOutputArchive::isMasked(GenePoolMask poolType) {
 }
 
 void FilteredOutputArchive::process(GenePoolImpl::MetaData& source) {
-    BaseArchive::process(source);
-    source.genePoolMask = source.genePoolMask & mask;
-    mask = source.genePoolMask;
+    // The blob must describe itself: the mask it carries has to be the one the sections below are filtered by, or the
+    // loader refuses it as a pool whose metadata promises sections it does not hold. Written through a copy, since
+    // dumping is an observation of the pool and must not narrow the live pool's own mask.
+    const GenePoolMask effective = source.genePoolMask & mask;
+    GenePoolImpl::MetaData written{source};
+    written.genePoolMask = effective;
+    BaseArchive::process(written);
+    mask = effective;
 }
 
 void FilteredOutputArchive::process(NeutralMeshPool& source) {

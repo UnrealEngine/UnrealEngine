@@ -39,10 +39,13 @@ StringView getStringView(const char* array) {
 }  // namespace
 
 const StatusCode SpliceData::InvalidBaseArchetype{1101, "Base archetype DNA contains invalid or out-of-range data.\n"};
+const StatusCode SpliceData::IncompatibleGenePool{
+    1102,
+    "GenePool %s cannot be spliced together with the base archetype and the registered gene pools.\n"};
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-sc::StatusProvider SpliceDataStatus::status{SpliceData::InvalidBaseArchetype};
+sc::StatusProvider SpliceDataStatus::status{SpliceData::InvalidBaseArchetype, SpliceData::IncompatibleGenePool};
 #pragma clang diagnostic pop
 
 SpliceData::~SpliceData() = default;
@@ -89,12 +92,25 @@ SpliceData::Impl::Impl(MemoryResource* memRes_) :
 }
 
 void SpliceData::Impl::registerGenePool(StringView nameView, const RegionAffiliationReader* reader, const GenePool* genePool) {
+    // Reset before the pool is built, so a GenePoolIncompatible from PoolSpliceParamsImpl survives, and so a pool that
+    // accustimizePoolsAndBaseArch refuses below is reportable.
+    status.reset();
     auto poolSpliceParams = makeScoped<PoolSpliceParamsImpl>(reader, genePool, memRes);
-    if (poolSpliceParams) {
-        std::string poolName{nameView.c_str()};
-        pools[poolName] = std::move(poolSpliceParams);
-        accustimizePoolsAndBaseArch();
+    if (!poolSpliceParams) {
+        return;
     }
+    std::string poolName{nameView.c_str()};
+    // Pools are spliced together, so a new pool has to agree with every already registered one on the layouts the
+    // splicers assume are shared (see skinWeightLayoutsCompatible). Re-registering under an existing name replaces
+    // that pool, so it is not compared against itself.
+    for (const auto& it : pools) {
+        if ((it.first != poolName) && !skinWeightLayoutsCompatible(it.second->getGenePool(), poolSpliceParams->getGenePool())) {
+            status.set(SpliceData::IncompatibleGenePool, poolName.c_str());
+            return;
+        }
+    }
+    pools[poolName] = std::move(poolSpliceParams);
+    accustimizePoolsAndBaseArch();
 }
 
 void SpliceData::Impl::unregisterGenePool(StringView nameView) {
@@ -129,6 +145,16 @@ void SpliceData::Impl::setBaseArchetype(const dna::Reader* baseArchetypeReader) 
 void SpliceData::Impl::accustimizePoolsAndBaseArch() {
     for (const auto& it : pools) {
         baseArchetype.accustomize(it.second->getGenePool());
+    }
+    // Pairing checks need the final merged row dimensions. Accustomizing only grows groups, so removing an
+    // incompatible pool does not invalidate the remaining pairings.
+    for (auto it = pools.begin(); it != pools.end();) {
+        if (baseArchetypeCompatible(baseArchetype, it->second->getGenePool(), memRes)) {
+            ++it;
+        } else {
+            status.set(SpliceData::IncompatibleGenePool, it->first.c_str());
+            it = pools.erase(it);
+        }
     }
     for (const auto& it : pools) {
         it.second->generateJointBehaviorOutputIndexTargetOffsets(baseArchetype);

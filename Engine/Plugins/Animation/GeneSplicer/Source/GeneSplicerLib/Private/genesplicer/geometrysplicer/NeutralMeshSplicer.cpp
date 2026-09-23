@@ -25,7 +25,10 @@ void NeutralMeshSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneS
     const auto& baseArchMeshes = baseArch.getNeutralMeshes();
 
     auto neutralMeshPredicate = [](const RawGenes& baseArchetype, const PoolSpliceParamsImpl* pool, std::uint16_t meshIndex) {
-        return baseArchetype.getNeutralMeshes()[meshIndex].size() == pool->getGenePool()->getVertexPositionCount(meshIndex);
+        auto genePool = pool->getGenePool();
+        // An absent section and a valid empty mesh both report zero vertices.
+        return (meshIndex < genePool->getNeutralMeshes().size()) &&
+               (baseArchetype.getNeutralMeshes()[meshIndex].size() == genePool->getVertexPositionCount(meshIndex));
     };
     auto poolsToSplicePerMesh = filterPoolSpliceParamsPerMesh(spliceData, neutralMeshPredicate, outputMemRes);
 

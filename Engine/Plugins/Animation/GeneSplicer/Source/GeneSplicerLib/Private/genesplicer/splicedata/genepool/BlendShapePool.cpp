@@ -69,7 +69,7 @@ std::uint16_t BlendShapePool::getBlendShapeCount(std::uint16_t meshIndex) const 
     return static_cast<std::uint16_t>(vertexIndices[meshIndex].rowCount());
 }
 
-bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh) const {
+bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh, std::uint16_t dnaCount) const {
     // Each stored vertex index is a write offset into its mesh's delta buffer, so it must be within that mesh's count.
     for (std::size_t meshIdx = 0u; meshIdx < vertexIndices.size(); meshIdx++) {
         if (meshIdx >= vertexCountPerMesh.size()) {
@@ -77,6 +77,12 @@ bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh) c
         }
         const std::uint32_t vertexCount = vertexCountPerMesh[meshIdx];
         const auto& meshVertexIndices = vertexIndices[meshIdx];
+        // rowIndices and values deserialize as independent arrays: without this, rowCount() underflows to SIZE_MAX on
+        // an empty rowIndices and columnCount() underflows on a non-monotonic one. Accustomizing walks these rows per
+        // blend-shape target and sizes an allocation from the row width, so the layout must hold before either is read.
+        if (!meshVertexIndices.hasValidRowRange()) {
+            return false;
+        }
         const std::uint32_t* values = meshVertexIndices.data();
         for (std::size_t i = 0u; i < meshVertexIndices.size(); i++) {
             if (values[i] >= vertexCount) {
@@ -91,6 +97,17 @@ bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh) c
     const auto& bucketVertexIndices = deltas.bucketVertexIndices;
     if (!bucketOffsets.hasValidRowRange()) {
         return false;
+    }
+    // Each reported target needs [bsIdx, bsIdx + 1] in the independently stored bucket-offset row.
+    // No-target meshes need no row; a factory producing empty deltas must still cover any reported targets.
+    for (std::size_t meshIdx = 0u; meshIdx < vertexIndices.size(); meshIdx++) {
+        const std::size_t targetCount = vertexIndices[meshIdx].rowCount();
+        if (targetCount == 0u) {
+            continue;
+        }
+        if ((meshIdx >= bucketOffsets.rowCount()) || (bucketOffsets[meshIdx].size() <= targetCount)) {
+            return false;
+        }
     }
     const std::uint64_t blockSize = deltas.getBlockSize();
     for (std::size_t meshIdx = 0u; meshIdx < bucketOffsets.rowCount(); meshIdx++) {
@@ -130,6 +147,12 @@ bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh) c
             const std::size_t blocksEnd = deltas.bucketDNABlockOffsets[bucket + 1u];
             if ((blocksEnd < blocksBegin) || (blocksEnd > deltas.dnaIndices.size()) || (blocksEnd > deltas.dnaBlocks.size())) {
                 return false;
+            }
+            // Entries select DNA rows in the independently sized vertex-weight matrix.
+            for (std::size_t block = blocksBegin; block < blocksEnd; block++) {
+                if (deltas.dnaIndices[block] >= dnaCount) {
+                    return false;
+                }
             }
         }
     }

@@ -28,15 +28,18 @@ TEST(OutputIndexTargetOffsets, Constructor) {
     }
 }
 
-TEST(OutputIndexTargetOffsets, MapJointGroup) {
+TEST(OutputIndexTargetOffsets, MapOutputIndex) {
     AlignedMemoryResource memRes;
     std::uint16_t jointCount = 17u;
     OutputIndexTargetOffsets outputIndexTargetOffsets{jointCount, &memRes};
 
     Vector<std::uint16_t> outputIndices{2u, 3u, 5u, 12u, 19u, 148u, 149u};
     Vector<std::uint16_t> targetOutputIndices{1u, 2u, 3u, 5u, 11u, 12u, 19u, 147u, 148, 149u};
-    outputIndexTargetOffsets.mapJointGroup(ConstArrayView<std::uint16_t>{outputIndices},
-                                           ConstArrayView<std::uint16_t>{targetOutputIndices});
+    for (const auto outputIndex : outputIndices) {
+        outputIndexTargetOffsets.mapOutputIndex(static_cast<std::uint16_t>(outputIndex / 9u),
+                                                static_cast<std::uint8_t>(outputIndex % 9u),
+                                                ConstArrayView<std::uint16_t>{targetOutputIndices});
+    }
 
     struct expected {
         std::uint16_t joint, outputPos;
@@ -67,6 +70,25 @@ TEST(OutputIndexTargetOffsets, MapJointGroup) {
                 ASSERT_EQ(targetOffsets[jntIdx][outputPos], 0u);
             }
         }
+    }
+}
+
+// The table is jointCount x 9. A joint or attribute position past either dimension is refused by the table itself,
+// whatever the caller resolved the output index against.
+TEST(OutputIndexTargetOffsets, CoordinatesOutsideTheTableAreIgnored) {
+    AlignedMemoryResource memRes;
+    OutputIndexTargetOffsets outputIndexTargetOffsets{1u, &memRes};
+    // Output index 18 belongs to joint 2, which a one-joint table has no row for.
+    const std::uint16_t jointTwoTranslation = 18u;
+    outputIndexTargetOffsets.mapOutputIndex(2u, 0u, {&jointTwoTranslation, 1u});
+    // Attribute position 9 of joint 0 is output index 9 - joint 1's first position - and column 9 does not exist.
+    const std::uint16_t jointOneTranslation = 9u;
+    outputIndexTargetOffsets.mapOutputIndex(0u, 9u, {&jointOneTranslation, 1u});
+
+    const auto& offsets = outputIndexTargetOffsets.get();
+    ASSERT_EQ(offsets.rowCount(), 1u);
+    for (std::uint16_t outputPos = 0u; outputPos < offsets.columnCount(); outputPos++) {
+        ASSERT_EQ(offsets[0u][outputPos], 0u);
     }
 }
 

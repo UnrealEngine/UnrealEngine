@@ -40,7 +40,10 @@ void SkinWeightSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
     const auto& baseArch = spliceData->getBaseArchetype();
 
     auto skinWeightPredicate = [](const RawGenes& baseArchetype, const PoolSpliceParamsImpl* pool, std::uint16_t meshIndex) {
-        return baseArchetype.getSkinWeightsCount(meshIndex) == pool->getGenePool()->getSkinWeightsCount(meshIndex);
+        auto genePool = pool->getGenePool();
+        // Count equality does not distinguish an absent section from an empty mesh.
+        return (meshIndex < genePool->getSkinWeightJointIndices().size()) &&
+               (baseArchetype.getSkinWeightsCount(meshIndex) == genePool->getSkinWeightsCount(meshIndex));
     };
     auto poolsToSplice = filterPoolSpliceParamsPerMesh(spliceData, skinWeightPredicate, outputMemRes);
 

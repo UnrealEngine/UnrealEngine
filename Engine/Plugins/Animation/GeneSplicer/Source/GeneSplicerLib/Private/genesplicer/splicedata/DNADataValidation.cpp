@@ -2,14 +2,21 @@
 
 #include "genesplicer/splicedata/DNADataValidation.h"
 
+#include "genesplicer/TypeDefs.h"
+#include "genesplicer/splicedata/genepool/GenePoolInterface.h"
+#include "genesplicer/splicedata/genepool/SingleJointBehavior.h"
+#include "genesplicer/splicedata/rawgenes/RawGenes.h"
 #include "genesplicer/types/Aliases.h"
+#include "genesplicer/types/BlockStorage.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -22,13 +29,6 @@ bool dnaReaderDataValid(const Reader* reader) {
     }
 
     const std::uint16_t jointCount = reader->getJointCount();
-
-    // Every joint parent is dereferenced while transforming neutral joints to world space, so it must be a valid joint.
-    for (std::uint16_t jntIdx = 0u; jntIdx < jointCount; jntIdx++) {
-        if (reader->getJointParentIndex(jntIdx) >= jointCount) {
-            return false;
-        }
-    }
 
     const std::uint16_t meshCount = reader->getMeshCount();
     for (std::uint16_t meshIdx = 0u; meshIdx < meshCount; meshIdx++) {
@@ -60,7 +60,12 @@ bool dnaReaderDataValid(const Reader* reader) {
             }
         }
 
+        // Skin weights are per vertex: the splicer walks one skin row per vertex-weight row, and the vertex weights are
+        // sized from the vertex count (through the region affiliations), so more skin rows than vertices runs past them.
         const std::uint32_t skinWeightsCount = reader->getSkinWeightsCount(meshIdx);
+        if (skinWeightsCount > vertexCount) {
+            return false;
+        }
         for (std::uint32_t vtxIdx = 0u; vtxIdx < skinWeightsCount; vtxIdx++) {
             const auto jointIndices = reader->getSkinWeightsJointIndices(meshIdx, vtxIdx);
             const auto values = reader->getSkinWeightsValues(meshIdx, vtxIdx);
@@ -76,13 +81,30 @@ bool dnaReaderDataValid(const Reader* reader) {
         }
     }
 
-    // Neutral joint translation/rotation X/Y/Z are six independently stored arrays, all indexed up to the joint count.
-    if ((reader->getNeutralJointTranslationXs().size() < jointCount) ||
-        (reader->getNeutralJointTranslationYs().size() < jointCount) ||
-        (reader->getNeutralJointTranslationZs().size() < jointCount) ||
-        (reader->getNeutralJointRotationXs().size() < jointCount) || (reader->getNeutralJointRotationYs().size() < jointCount) ||
-        (reader->getNeutralJointRotationZs().size() < jointCount)) {
+    // RawGenes reports the translation count as its uint16 joint count, so it must fit.
+    const std::size_t translationXCount = reader->getNeutralJointTranslationXs().size();
+    if ((translationXCount < jointCount) || (translationXCount > std::numeric_limits<std::uint16_t>::max())) {
         return false;
+    }
+
+    // RawVector3Vector requires matching lanes; world-space conversion walks the translation span for both attributes.
+    const std::size_t rotationXCount = reader->getNeutralJointRotationXs().size();
+    if ((reader->getNeutralJointTranslationYs().size() != translationXCount) ||
+        (reader->getNeutralJointTranslationZs().size() != translationXCount) ||
+        (reader->getNeutralJointRotationYs().size() != rotationXCount) ||
+        (reader->getNeutralJointRotationZs().size() != rotationXCount)) {
+        return false;
+    }
+
+    if (rotationXCount < translationXCount) {
+        return false;
+    }
+
+    // Parent transforms must already exist, including any neutral joints beyond the declared name count.
+    for (std::uint16_t jntIdx = 0u; jntIdx < translationXCount; jntIdx++) {
+        if (reader->getJointParentIndex(jntIdx) > jntIdx) {
+            return false;
+        }
     }
 
     // Joint group output indices are marked into a buffer sized (max(jointGroupJointIndices) + 1) * 9 by mergeIndices,
@@ -99,15 +121,147 @@ bool dnaReaderDataValid(const Reader* reader) {
                 maxJointIndex = jointIndex;
             }
         }
-        const std::uint16_t outputIndexBound =
-            jointGroupJointIndices.size() == 0u ? 0u : static_cast<std::uint16_t>((maxJointIndex + 1u) * 9u);
-        for (const auto outputIndex : reader->getJointGroupOutputIndices(grpIdx)) {
+        // Kept at 32 bits: above joint 7280 the bound passes 65535, and narrowing it would wrap and refuse valid indices.
+        const std::uint32_t outputIndexBound =
+            jointGroupJointIndices.size() == 0u ? 0u : (static_cast<std::uint32_t>(maxJointIndex) + 1u) * 9u;
+        const auto outputIndices = reader->getJointGroupOutputIndices(grpIdx);
+        for (const auto outputIndex : outputIndices) {
             if (outputIndex >= outputIndexBound) {
                 return false;
             }
         }
+
+        // A group naming outputs but no inputs is inert, well-formed DNA: the pool leaves its positions unnamed
+        // (SingleJointBehavior::setValues) and the splice pairing refuses a pool that would target it as a base group
+        // (baseArchetypeCompatible), so it is accepted here. The width itself is narrowed to uint16 when the pool's
+        // accumulators are sized (JointBehaviorPool), while the value rows are copied at full width - a count that does
+        // not fit is unauthorable (the writer takes a uint16 count) and would overflow those accumulators.
+        const std::size_t inputIndexCount = reader->getJointGroupInputIndices(grpIdx).size();
+        if (inputIndexCount > std::numeric_limits<std::uint16_t>::max()) {
+            return false;
+        }
+
+        // Each named output selects a full inputCount-wide row from the independent value array.
+        if (reader->getJointGroupValues(grpIdx).size() < (outputIndices.size() * inputIndexCount)) {
+            return false;
+        }
+
+        // Merging reads LOD 0 and subtracts adjacent bounds to slice the output rows.
+        const auto jointGroupLODs = reader->getJointGroupLODs(grpIdx);
+        if ((jointGroupLODs.size() == 0u) || (jointGroupLODs.size() < reader->getLODCount())) {
+            return false;
+        }
+        std::size_t previousLOD = outputIndices.size();
+        for (const auto lod : jointGroupLODs) {
+            if (lod > previousLOD) {
+                return false;
+            }
+            previousLOD = lod;
+        }
     }
 
+    return true;
+}
+
+bool baseArchetypeCompatible(const RawGenes& baseArchetype, const GenePoolInterface* genePool, MemoryResource* memRes) {
+    if (genePool == nullptr) {
+        return false;
+    }
+    const auto baseJointGroups = baseArchetype.getJointGroups();
+    const std::uint16_t poolJointGroupCount = genePool->getJointGroupCount();
+    // Mirrors JointBehaviorSplicer::splice's pool gate.
+    if ((poolJointGroupCount == 0u) || (poolJointGroupCount != baseJointGroups.size())) {
+        return true;
+    }
+
+    // The base supplies the loop bound; the pool supplies per-joint offsets, values and weights.
+    const std::uint16_t baseJointCount = baseArchetype.getJointCount();
+    if (baseJointCount > genePool->getJointCount()) {
+        return false;
+    }
+    const auto jointValues = genePool->getJointBehaviorValues();
+    if (jointValues.size() < baseJointCount) {
+        return false;
+    }
+
+    // Deliberately parallel to the mapping the splicer builds: a joint no group names keeps group 0.
+    Vector<std::uint16_t> jointToGroupMapping{baseJointCount, {}, memRes};
+    for (std::uint16_t grpIdx = 0u; grpIdx < baseJointGroups.size(); grpIdx++) {
+        for (const auto jointIndex : baseJointGroups[grpIdx].jointIndices) {
+            if (jointIndex >= baseJointCount) {
+                return false;
+            }
+            jointToGroupMapping[jointIndex] = grpIdx;
+        }
+    }
+
+    for (std::uint16_t jntIdx = 0u; jntIdx < baseJointCount; jntIdx++) {
+        const auto& baseJointGroup = baseJointGroups[jointToGroupMapping[jntIdx]];
+        const std::size_t inputCount = baseJointGroup.inputIndices.size();
+        const std::size_t blockBound = getBlockCount(inputCount);
+        const auto& valueBlocks = jointValues[jntIdx].getValues();
+        for (const auto outputOffset : jointValues[jntIdx].getOutputOffsets()) {
+            if (outputOffset >= valueBlocks.size()) {
+                return false;
+            }
+            // Whole blocks come from the pool; only the trailing remainder comes from the base input span.
+            if (valueBlocks[outputOffset].rowCount() > blockBound) {
+                return false;
+            }
+            // The destination row is this output index's position in the receiving group - the lookup
+            // OutputIndexTargetOffsets records - and the kernel writes one inputCount-wide row there. An index the
+            // group does not name would be spliced into row 0 of a group it does not belong to, so it is refused too.
+            const std::uint32_t outputIndex = static_cast<std::uint32_t>(jntIdx) * 9u + outputOffset;
+            const auto& targetOutputIndices = baseJointGroup.outputIndices;
+            const auto rowIt = std::find(targetOutputIndices.begin(), targetOutputIndices.end(), outputIndex);
+            if (rowIt == targetOutputIndices.end()) {
+                return false;
+            }
+            const auto row = static_cast<std::size_t>(std::distance(targetOutputIndices.begin(), rowIt));
+            if ((row + 1u) * inputCount > baseJointGroup.values.size()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool skinWeightLayoutsCompatible(const GenePoolInterface* lhs, const GenePoolInterface* rhs) {
+    // The skin weight splice takes the joint identities and influence width of every vertex from the FIRST admitted
+    // pool and reads every other pool's weight block with them (SkinWeightMeshSplicer). Two pools are admitted to the
+    // same mesh exactly when their skin row counts match the base archetype's, so pools that agree on a mesh's row
+    // count must also agree on every row's joint indices; pools that differ in row count never meet and may differ.
+    const auto lhsMeshes = lhs->getSkinWeightJointIndices();
+    const auto rhsMeshes = rhs->getSkinWeightJointIndices();
+    const std::size_t meshCount = (lhsMeshes.size() < rhsMeshes.size()) ? lhsMeshes.size() : rhsMeshes.size();
+    for (std::size_t meshIdx = 0u; meshIdx < meshCount; meshIdx++) {
+        const auto& lhsRows = lhsMeshes[meshIdx];
+        const auto& rhsRows = rhsMeshes[meshIdx];
+        if (lhsRows.rowCount() != rhsRows.rowCount()) {
+            continue;
+        }
+        for (std::size_t vtxIdx = 0u; vtxIdx < lhsRows.rowCount(); vtxIdx++) {
+            const auto lhsRow = lhsRows[vtxIdx];
+            const auto rhsRow = rhsRows[vtxIdx];
+            if ((lhsRow.size() != rhsRow.size()) || !std::equal(lhsRow.begin(), lhsRow.end(), rhsRow.begin())) {
+                return false;
+            }
+        }
+        // A loaded pool's block dimensions are fields of their own, so equal joint layouts do not imply equal block
+        // widths there - and the splice sizes its accumulators from the first pool's block and reads every pool's
+        // block at that width. Both pools hold the section here, so isValid() has already pinned one block row per
+        // mesh in each.
+        const auto lhsBlocks = lhs->getSkinWeightValues()[meshIdx];
+        const auto rhsBlocks = rhs->getSkinWeightValues()[meshIdx];
+        if (lhsBlocks.size() != rhsBlocks.size()) {
+            return false;
+        }
+        for (std::size_t blockIdx = 0u; blockIdx < lhsBlocks.size(); blockIdx++) {
+            if (lhsBlocks[blockIdx].columnCount() != rhsBlocks[blockIdx].columnCount()) {
+                return false;
+            }
+        }
+    }
     return true;
 }
 

@@ -180,7 +180,12 @@ public:
         auto signature = getSignature();
         auto eof = getEoF();
         archive(signature, version);
-        if (signature.matches() && version.matches()) {
+        // A blob whose signature or version does not match is not read at all, which leaves every section default
+        // constructed - and a default pool satisfies every isValid() check, because each section is empty and
+        // dnaCount is 0. Record the verdict so isValid() can refuse it: otherwise the load path reports success and
+        // hands back an empty pool that silently splices nothing.
+        loaded = signature.matches() && version.matches();
+        if (loaded) {
             archive(sections);
             // it is important to process metadata first as it updates GenePoolMask
             archive(terse::proxy(sections.metadata),
@@ -196,7 +201,7 @@ public:
                     terse::proxy(sections.jointBehavior),
                     jointBehavior,
                     eof);
-            assert(eof.matches());
+            loaded = eof.matches();
         }
     }
 
@@ -204,6 +209,8 @@ public:
 
 private:
     MemoryResource* memRes;
+    // Only the stream path can falsify this; a pool built from readers never runs load().
+    bool loaded{true};
     ExpectedVersion version{0, 1};
     MetaData metadata;
     NeutralMeshPool neutralMeshes;

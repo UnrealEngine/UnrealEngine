@@ -51,6 +51,14 @@ void SingleJointBehavior::setValues(std::uint16_t inputCount,
     auto dnaCount = static_cast<std::uint16_t>(dnaOutputIndexBlocks.size());
     std::size_t blockCount = getBlockCount(inputCount);
 
+    // A joint group may name output indices while declaring no input indices - inert, but well-formed DNA. Sizing this
+    // position to zero blocks while still recording it in outputOffsets would hand the splicer a block it is told to
+    // read yet which holds nothing, underflowing its own block bound. Leave the position unnamed instead: the splice
+    // loop then skips it, and a pool this library builds still passes JointBehaviorPool::isValid().
+    if (blockCount == 0u) {
+        return;
+    }
+
     if (std::find(outputOffsets.begin(), outputOffsets.end(), outPos) == outputOffsets.end()) {
         outputOffsets.push_back(outPos);
         std::sort(outputOffsets.begin(), outputOffsets.end());

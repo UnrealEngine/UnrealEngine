@@ -13,6 +13,7 @@
     #pragma warning(disable : 4365 4987)
 #endif
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #ifdef _MSC_VER
@@ -25,12 +26,16 @@ class OutputIndexTargetOffsets {
 
 public:
     explicit OutputIndexTargetOffsets(std::uint16_t jointCount, MemoryResource* memRes);
-    void mapJointGroup(ConstArrayView<std::uint16_t> poolOutputIndices, ConstArrayView<std::uint16_t> archOutputIndices);
-    const Matrix2D<std::uint8_t>& get() const;
+    void reset();
+    // Records the row that the pool's output index (jointIndex, outputOffset) lands on in the base archetype group that
+    // receives it: its position within that group's output indices. An index the group does not name is left as is;
+    // baseArchetypeCompatible refuses any pairing that would leave an active output unresolved.
+    void mapOutputIndex(std::uint16_t jointIndex, std::uint8_t outputOffset, ConstArrayView<std::uint16_t> targetOutputIndices);
+    const Matrix2D<std::size_t>& get() const;
 
 private:
     // [jnt][outPos]=offset
-    Matrix2D<std::uint8_t> offsets;
+    Matrix2D<std::size_t> offsets;
 };
 
 }  // namespace gs4

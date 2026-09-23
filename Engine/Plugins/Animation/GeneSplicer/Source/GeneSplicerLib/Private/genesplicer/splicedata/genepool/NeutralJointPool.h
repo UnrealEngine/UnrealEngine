@@ -112,7 +112,7 @@ public:
     Vector3 getDNANeutralJointWorldRotation(std::uint16_t dnaIndex, std::uint16_t jointIndex) const;
     Vector3 getArchetypeNeutralJointWorldRotation(std::uint16_t jointIndex) const;
 
-    bool isValid() const;
+    bool isValid(std::uint16_t dnaCount) const;
 
     template<class Archive>
     void serialize(Archive& archive) {
