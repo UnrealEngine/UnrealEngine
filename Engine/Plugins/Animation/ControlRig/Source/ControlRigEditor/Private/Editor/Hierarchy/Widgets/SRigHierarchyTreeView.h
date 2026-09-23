@@ -6,6 +6,7 @@
 #include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentStateDelegates.h"
 #include "Layout/Geometry.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "Widgets/Views/STreeView.h"
 
 class FRigHierarchyTreeElement;
@@ -145,6 +146,8 @@ private:
 	TMap<FRigHierarchyKey, FRigHierarchyKey> ParentMap;
 
 	FRigHierarchyTreeDelegates Delegates;
+
+	FTextFilterExpressionEvaluator TextFilter = FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString);
 
 	bool bAutoScrollEnabled;
 	FVector2D LastMousePosition;

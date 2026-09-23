@@ -12,6 +12,7 @@
 #include "ISequencer.h"
 #include "Rigs/RigHierarchy.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "Widgets/SBoxPanel.h"
 
 #define UE_API CONTROLRIGEDITOR_API
@@ -298,6 +299,8 @@ private:
 	TMap<FMultiRigData, FMultiRigData> ParentMap;
 
 	FMultiRigTreeDelegates Delegates;
+
+	FTextFilterExpressionEvaluator TextFilter = FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString);
 
 	friend class SRigHierarchy;
 

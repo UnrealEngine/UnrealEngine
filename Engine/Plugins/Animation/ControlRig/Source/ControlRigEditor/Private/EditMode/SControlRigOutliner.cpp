@@ -798,8 +798,7 @@ bool SMultiRigHierarchyTreeView::AddElement(const FMultiRigData& InData, const F
 
 	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
-	const FString FilteredString = Settings.FilterText.ToString();
-	if (FilteredString.IsEmpty() || !InData.IsValid())
+	if (Settings.FilterText.IsEmpty() || !InData.IsValid())
 	{
 		TSharedPtr<FMultiRigTreeElement> NewItem = MakeShared<FMultiRigTreeElement>(InData, SharedThis(this), ERigTreeFilterResult::Shown);
 
@@ -825,8 +824,8 @@ bool SMultiRigHierarchyTreeView::AddElement(const FMultiRigData& InData, const F
 	}
 	else
 	{
-		FString FilteredStringUnderScores = FilteredString.Replace(TEXT(" "), TEXT("_"));
-		if (InData.GetName().ToString().Contains(FilteredString) || InData.GetName().ToString().Contains(FilteredStringUnderScores))
+		TextFilter.SetFilterText(Settings.FilterText);
+		if (TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(InData.GetName().ToString())))
 		{
 			TSharedPtr<FMultiRigTreeElement> NewItem = MakeShared<FMultiRigTreeElement>(InData, SharedThis(this), ERigTreeFilterResult::Shown);
 			ElementMap.Add(InData, NewItem);

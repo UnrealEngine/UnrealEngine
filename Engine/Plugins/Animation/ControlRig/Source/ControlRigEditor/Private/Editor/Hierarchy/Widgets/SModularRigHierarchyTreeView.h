@@ -9,6 +9,7 @@
 #include "Editor/Hierarchy/Widgets/SRigHierarchySearchableTreeView.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentStateDelegates.h"
 #include "Framework/SlateDelegates.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "ModularRig.h"
 #include "UObject/GCObject.h"
 #include "Widgets/Views/STableRow.h"
@@ -223,6 +224,8 @@ private:
 	double TimeAtMousePosition = 0.0;
 
 	TAttribute<FText> FilterText;
+
+	FTextFilterExpressionEvaluator TextFilter = FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString);
 
 	/** Overrides the per project per user schematic viewport visibility */
 	FControlRigShowSchematicViewportOverride ShowSchematicViewportOverride;

@@ -192,11 +192,10 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 	const bool bSupportsRename = Delegates.OnRenameElement.IsBound();
 
-	const FString FilteredString = Settings.FilterText.ToString();
 	bool bAnyFilteredOut = Delegates.OnRigTreeIsItemVisible.IsBound();
 	if (!bAnyFilteredOut)
 	{
-		bAnyFilteredOut = !FilteredString.IsEmpty() && InKey.IsValid();
+		bAnyFilteredOut = !Settings.FilterText.IsEmpty() && InKey.IsValid();
 	}
 
 	if (!bAnyFilteredOut)
@@ -249,8 +248,8 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 			return FRigHierarchyKey();
 		};
 		
-		FString FilteredStringUnderScores = FilteredString.Replace(TEXT(" "), TEXT("_"));
-		if (!bIsFilteredOut && (InKey.GetName().Contains(FilteredString) || InKey.GetName().Contains(FilteredStringUnderScores)))
+		TextFilter.SetFilterText(Settings.FilterText);
+		if (!bIsFilteredOut && TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(InKey.GetName())))
 		{
 			TSharedPtr<FRigHierarchyTreeElement> NewItem = MakeShared<FRigHierarchyTreeElement>(InKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::Shown);
 			ElementMap.Add(InKey, NewItem);
