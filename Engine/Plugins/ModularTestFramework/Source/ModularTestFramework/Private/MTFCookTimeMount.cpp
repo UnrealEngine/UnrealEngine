@@ -93,6 +93,21 @@ namespace UE::MTF
 		return true;
 	}
 
+	static bool ShouldSkipCookTimeMount()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("FastCook")))
+		{
+			return true;
+		}
+
+		if (!IsRunningDLCCookCommandlet())
+		{
+			return false;
+		}
+
+		return FParse::Param(FCommandLine::Get(), TEXT("DlcPluginOnly")) || !FParse::Param(FCommandLine::Get(), TEXT("CookAgainstFixedBase"));
+	}
+
 	static void MountPluginsForCook()
 	{
 		if (!IsRunningCookCommandlet())
@@ -100,11 +115,9 @@ namespace UE::MTF
 			return;
 		}
 
-		// A single-plugin DLC cook or FastCook run only cooks that plugin's own content; the GFP mount observer
-		// already covers its dependencies there. A broader DLC cook (no -DlcPluginOnly) still needs this sweep.
-		if ((IsRunningDLCCookCommandlet() && FParse::Param(FCommandLine::Get(), TEXT("DlcPluginOnly"))) || FParse::Param(FCommandLine::Get(), TEXT("FastCook")))
+		if (ShouldSkipCookTimeMount())
 		{
-			UE_LOGF(LogModularTest, Verbose, "%ls Skipping cook-time mount; this is a narrow (DLC or FastCook) cook.", CookMountLogPrefix);
+			UE_LOGF(LogModularTest, Display, "%ls Skipping cook-time mount; this cook does not carry companion Verse.", CookMountLogPrefix);
 			return;
 		}
 
