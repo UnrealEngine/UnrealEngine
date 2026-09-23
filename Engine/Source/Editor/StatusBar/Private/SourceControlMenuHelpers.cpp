@@ -26,10 +26,54 @@
 #include "HAL/IConsoleManager.h"
 #include "SSourceControlControls.h"
 #include "LevelEditor.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TedsRevisionControlColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 #define LOCTEXT_NAMESPACE "SourceControlCommands"
 
 TSharedRef<FUICommandList> FSourceControlCommands::ActionList(new FUICommandList());
+
+namespace
+{
+
+/**
+  * Returns true if the data storage knows about a package that is checked out by the current user.
+  */
+bool HasPackagesCheckedOut()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return false;
+	}
+
+	static QueryHandle CheckedOutPackagesQuery = DataStorage->RegisterQuery(
+		Select()
+			.ReadOnly<FSccStateColumn>()
+		.Compile());
+
+	bool bFoundCheckedOut = false;
+
+	const FQueryResult Result = DataStorage->RunQuery(CheckedOutPackagesQuery, ERunQueryFlags::Default,
+		[&bFoundCheckedOut](EFlowControl& Flow,	const FSccStateColumn& SccState)
+		{
+			if (SccState.bIsLocked)
+			{
+				bFoundCheckedOut = true;
+				Flow = EFlowControl::Break;
+			}
+		});
+
+	return bFoundCheckedOut;
+}
+
+}
 
 FSourceControlCommands::FSourceControlCommands() 
 	: TCommands<FSourceControlCommands>
@@ -247,6 +291,12 @@ bool FSourceControlCommands::RevertAllModifiedFiles_CanExecute()
 	}
 
 	if (FSourceControlWindows::CanChoosePackagesToCheckIn())
+	{
+		return true;
+	}
+
+	// A file that is checked out without having been modified is not reported as a change to check in, but it can still be reverted.
+	if (HasPackagesCheckedOut())
 	{
 		return true;
 	}

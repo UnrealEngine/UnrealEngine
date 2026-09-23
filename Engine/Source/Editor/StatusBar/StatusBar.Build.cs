@@ -25,7 +25,8 @@ public class StatusBar : ModuleRules
 				"ToolMenus",
 				"ToolWidgets",
 				"AssetTools",
-				"SourceControl"
+				"SourceControl",
+				"TypedElementFramework"
 			});
 
 		DynamicallyLoadedModuleNames.AddRange(
