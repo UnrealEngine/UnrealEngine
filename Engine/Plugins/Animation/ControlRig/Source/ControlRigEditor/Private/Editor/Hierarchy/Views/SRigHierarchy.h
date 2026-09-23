@@ -105,6 +105,7 @@ private:
 	bool CanPasteItems() const;
 	bool CanCopyOrPasteItems() const;
 	void HandleCopyItems();
+	void HandleCopyItemNames();
 	void HandlePasteItems();
 	void HandlePasteLocalTransforms();
 	void HandlePasteGlobalTransforms();

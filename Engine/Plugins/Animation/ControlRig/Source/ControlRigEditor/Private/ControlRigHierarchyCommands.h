@@ -54,6 +54,9 @@ public:
 	/** Copy the selected items. */
 	TSharedPtr< FUICommandInfo > CopyItems;
 
+	/** Copy the names of selected items. */
+	TSharedPtr< FUICommandInfo > CopyItemNames;
+
 	/** Paste the selected items. */
 	TSharedPtr< FUICommandInfo > PasteItems;
 
