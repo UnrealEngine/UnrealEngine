@@ -873,14 +873,72 @@ void FGeneratedWrappedClassType::Reset_CleansePyType()
 	FGeneratedWrappedType::Reset_CleansePyType();
 }
 
+void FGeneratedWrappedClassType::FRetiredMembers::Retire(FGeneratedWrappedMethods&& InMethods)
+{
+	for (FGeneratedWrappedMethod& RetiredMethod : Methods.Add_GetRef(MoveTemp(InMethods)).TypeMethods)
+	{
+		RetiredMethod.MethodFunc.Func = nullptr;
+	}
+}
+
+void FGeneratedWrappedClassType::FRetiredMembers::Retire(FGeneratedWrappedGetSets&& InGetSets)
+{
+	for (FGeneratedWrappedGetSet& RetiredGetSet : GetSets.Add_GetRef(MoveTemp(InGetSets)).TypeGetSets)
+	{
+		RetiredGetSet.Prop.Prop = nullptr;
+		RetiredGetSet.GetFunc.Func = nullptr;
+		RetiredGetSet.SetFunc.Func = nullptr;
+	}
+}
+
+void FGeneratedWrappedClassType::FRetiredMembers::Retire(FGeneratedWrappedConstants&& InConstants)
+{
+	for (FGeneratedWrappedConstant& RetiredConstant : Constants.Add_GetRef(MoveTemp(InConstants)).TypeConstants)
+	{
+		RetiredConstant.ConstantFunc.Func = nullptr;
+	}
+}
+
+FGeneratedWrappedClassType::FRetiredMembers& FGeneratedWrappedClassType::GetOrCreateRetiredMembers()
+{
+	if (!RetiredMembers)
+	{
+		RetiredMembers = MakeUnique<FRetiredMembers>();
+	}
+
+	return *RetiredMembers;
+}
+
 void FGeneratedWrappedClassType::Reset_CleanseSelf()
 {
-	Methods.TypeMethods.Reset();
-	Methods.PyMethods.Reset();
-	GetSets.TypeGetSets.Reset();
-	GetSets.PyGetSets.Reset();
-	Constants.TypeConstants.Reset();
-	Constants.PyConstants.Reset();
+	// Python may hold raw pointers into these, so retire them rather than destroy them
+	if (Methods.TypeMethods.IsEmpty())
+	{
+		Methods.PyMethods.Reset();
+	}
+	else
+	{
+		GetOrCreateRetiredMembers().Retire(MoveTemp(Methods));
+	}
+
+	if (GetSets.TypeGetSets.IsEmpty())
+	{
+		GetSets.PyGetSets.Reset();
+	}
+	else
+	{
+		GetOrCreateRetiredMembers().Retire(MoveTemp(GetSets));
+	}
+
+	if (Constants.TypeConstants.IsEmpty())
+	{
+		Constants.PyConstants.Reset();
+	}
+	else
+	{
+		GetOrCreateRetiredMembers().Retire(MoveTemp(Constants));
+	}
+
 	PropertyDocs.Reset();
 	FieldTracker = FGeneratedWrappedFieldTracker();
 
@@ -3685,7 +3743,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 		return (PyObject*)&PyUnicode_Type;
 	}
 
-	// FName -> unreal.Name (distinct wrapper, NOT str — would mis-route in
+	// FName -> unreal.Name (distinct wrapper, NOT str â would mis-route in
 	// callers that key behaviour on the Python type, e.g. AsyncResult carrier
 	// lookups that need to distinguish FName carriers from FString carriers).
 	if (CastField<const FNameProperty>(Prop))
@@ -3694,7 +3752,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 		return (PyObject*)&PyWrapperNameType;
 	}
 
-	// FText -> unreal.Text (distinct wrapper, NOT str — same reasoning as FName).
+	// FText -> unreal.Text (distinct wrapper, NOT str â same reasoning as FName).
 	if (CastField<const FTextProperty>(Prop))
 	{
 		Py_INCREF(&PyWrapperTextType);
@@ -3729,7 +3787,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 		return (PyObject*)PyType;
 	}
 
-	// Weak object pointer (TWeakObjectPtr<X>) — surfaces as the wrapped class in Python.
+	// Weak object pointer (TWeakObjectPtr<X>) â surfaces as the wrapped class in Python.
 	if (const FWeakObjectProperty* WeakObjProp = CastField<const FWeakObjectProperty>(Prop))
 	{
 		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(WeakObjProp->PropertyClass);
@@ -3743,7 +3801,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 		return (PyObject*)PyType;
 	}
 
-	// Lazy object pointer (TLazyObjectPtr<X>) — surfaces as the wrapped class in Python.
+	// Lazy object pointer object pointer (TLazyObjectPtr<X>) â surfaces as the wrapped class in Python.
 	if (const FLazyObjectProperty* LazyObjProp = CastField<const FLazyObjectProperty>(Prop))
 	{
 		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(LazyObjProp->PropertyClass);
@@ -3757,12 +3815,12 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 		return (PyObject*)PyType;
 	}
 
-	// Class pointer (TSubclassOf<X>). At runtime the value is a UClass instance —
+	// Class pointer (TSubclassOf<X>). At runtime the value is a UClass instance â
 	// its Python type is `unreal.Class`, NOT `unreal.X`. The MetaClass is only a
 	// subclass-of constraint on which UClass values are legal to store; it does
 	// not change the wrapper type of the value itself. (PythonizeClass forwards
 	// to PythonizeObject with the value's own UClass, which for any UClass* is
-	// always UClass::StaticClass() → unreal.Class.)
+	// always UClass::StaticClass() â unreal.Class.)
 	if (CastField<const FClassProperty>(Prop))
 	{
 		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(UClass::StaticClass());
@@ -3791,7 +3849,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 	}
 
 	// Soft class reference (TSoftClassPtr<X>). PythonizeProperty_Direct loads the
-	// value as a UClass* and pythonizes it via PythonizeClass — same as
+	// value as a UClass* and pythonizes it via PythonizeClass â same as
 	// FClassProperty above. Returns unreal.Class regardless of MetaClass.
 	if (CastField<const FSoftClassProperty>(Prop))
 	{
@@ -3858,7 +3916,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 		return (PyObject*)PyType;
 	}
 
-	// Containers — recursive.
+	// Containers â recursive.
 	if (const FArrayProperty* ArrayProp = CastField<const FArrayProperty>(Prop))
 	{
 		PyObject* InnerType = GetPythonTypeForProperty(ArrayProp->Inner);
@@ -3879,7 +3937,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 		return Private::BuildSingleArgGeneric(&PySet_Type, InnerType);
 	}
 
-	// Optional (TOptional<X>) — surfaces as `X | None` (types.UnionType).
+	// Optional (TOptional<X>) â surfaces as `X | None` (types.UnionType).
 	if (const FOptionalProperty* OptionalProp = CastField<const FOptionalProperty>(Prop))
 	{
 		PyObject* InnerType = GetPythonTypeForProperty(OptionalProp->GetValueProperty());

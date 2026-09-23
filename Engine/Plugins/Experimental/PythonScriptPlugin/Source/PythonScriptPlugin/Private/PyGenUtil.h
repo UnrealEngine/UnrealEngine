@@ -14,6 +14,7 @@
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/WeakFieldPtr.h"
 #include "Async/Mutex.h"
+#include "Templates/UniquePtr.h"
 
 #if WITH_PYTHON
 
@@ -833,6 +834,21 @@ namespace PyGenUtil
 		/** Internal version of Finalize, called only when re-finalizing a type that PyType_Ready has already processed */
 		virtual void Finalize_RebuildDescriptors() override;
 
+		/** Members replaced by a rebuild. Python objects may hold raw pointers into these, so they have to outlive it */
+		struct FRetiredMembers
+		{
+			void Retire(FGeneratedWrappedMethods&& InMethods);
+			void Retire(FGeneratedWrappedGetSets&& InGetSets);
+			void Retire(FGeneratedWrappedConstants&& InConstants);
+
+			TArray<FGeneratedWrappedMethods> Methods;
+			TArray<FGeneratedWrappedGetSets> GetSets;
+			TArray<FGeneratedWrappedConstants> Constants;
+		};
+
+		/** Allocates RetiredMembers on first use */
+		FRetiredMembers& GetOrCreateRetiredMembers();
+
 		/** Methods associated with this type */
 		FGeneratedWrappedMethods Methods;
 
@@ -841,6 +857,9 @@ namespace PyGenUtil
 
 		/** Constants associated with this type */
 		FGeneratedWrappedConstants Constants;
+
+		/** Null until something is retired, as the vast majority of types are never rebuilt */
+		TUniquePtr<FRetiredMembers> RetiredMembers;
 
 		/** The doc string data for the properties associated with this type */
 		TArray<FGeneratedWrappedPropertyDoc> PropertyDocs;

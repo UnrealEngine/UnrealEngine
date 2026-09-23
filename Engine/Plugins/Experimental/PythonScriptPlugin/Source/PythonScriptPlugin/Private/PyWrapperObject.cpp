@@ -240,7 +240,13 @@ PyObject* FPyWrapperObject::CallFunction(FPyWrapperObject* InSelf, PyObject* InA
 
 PyObject* FPyWrapperObject::CallFunction_Impl(UObject* InObj, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const char* InPythonFuncName, const TCHAR* InErrorCtxt)
 {
-	if (InObj && ensureAlways(InFuncDef.Func))
+	if (!InFuncDef.Func)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InErrorCtxt, *FString::Printf(TEXT("Function '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(InPythonFuncName)));
+		return nullptr;
+	}
+
+	if (InObj)
 	{
 		// Deprecated functions emit a warning
 		if (InFuncDef.DeprecationMessage.IsSet())
@@ -277,13 +283,19 @@ PyObject* FPyWrapperObject::CallFunction_Impl(UObject* InObj, const PyGenUtil::F
 
 PyObject* FPyWrapperObject::CallFunction_Impl(UObject* InObj, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const char* InPythonFuncName, const TCHAR* InErrorCtxt)
 {
+	if (!InFuncDef.Func)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InErrorCtxt, *FString::Printf(TEXT("Function '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(InPythonFuncName)));
+		return nullptr;
+	}
+
 	TArray<PyObject*> Params;
 	if (!PyGenUtil::ParseMethodParameters(InArgs, InKwds, InFuncDef.InputParams, InPythonFuncName, Params))
 	{
 		return nullptr;
 	}
 
-	if (InObj && ensureAlways(InFuncDef.Func))
+	if (InObj)
 	{
 		// Deprecated functions emit a warning
 		if (InFuncDef.DeprecationMessage.IsSet())
@@ -425,6 +437,12 @@ PyObject* FPyWrapperObject::CallDynamicMethodWithArgs_Impl(FPyWrapperObject* InS
 PyObject* FPyWrapperObject::Getter_Impl(FPyWrapperObject* InSelf, void* InClosure)
 {
 	const PyGenUtil::FGeneratedWrappedGetSet* Closure = (PyGenUtil::FGeneratedWrappedGetSet*)InClosure;
+	if (!Closure->GetFunc.Func && !Closure->Prop.Prop)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Property '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(Closure->GetSetName.GetData())));
+		return nullptr;
+	}
+
 	return Closure->GetFunc.Func
 		? CallGetterFunction(InSelf, Closure->GetFunc)
 		: GetPropertyValue(InSelf, Closure->Prop, Closure->GetSetName.GetData());
@@ -433,6 +451,12 @@ PyObject* FPyWrapperObject::Getter_Impl(FPyWrapperObject* InSelf, void* InClosur
 int FPyWrapperObject::Setter_Impl(FPyWrapperObject* InSelf, PyObject* InValue, void* InClosure)
 {
 	const PyGenUtil::FGeneratedWrappedGetSet* Closure = (PyGenUtil::FGeneratedWrappedGetSet*)InClosure;
+	if (!Closure->SetFunc.Func && !Closure->Prop.Prop)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Property '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(Closure->GetSetName.GetData())));
+		return -1;
+	}
+
 	return Closure->SetFunc.Func
 		? CallSetterFunction(InSelf, InValue, Closure->SetFunc)
 		: SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData());
