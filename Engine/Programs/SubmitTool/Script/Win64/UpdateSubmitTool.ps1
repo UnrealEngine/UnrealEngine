@@ -153,7 +153,8 @@ else
 Write-Host "Unzipping latest instance from $($zip) to $($folder)"
 try
 {
-    Expand-Archive $zip -DestinationPath $folder -Force -ErrorAction Stop
+    # Module-qualified: an Expand-Archive from another module takes different parameters.
+    Microsoft.PowerShell.Archive\Expand-Archive $zip -DestinationPath $folder -Force -ErrorAction Stop
 }
 catch
 {
