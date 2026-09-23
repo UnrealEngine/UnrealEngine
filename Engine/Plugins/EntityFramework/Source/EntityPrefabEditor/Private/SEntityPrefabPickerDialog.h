@@ -29,11 +29,13 @@ class SEntityPrefabPickerDialog : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SEntityPrefabPickerDialog) {}
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
+		/** Destination package path the new prefab will be created under, used to gate the class list by asset access */
+		SLATE_ARGUMENT(FString, DestinationPath)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
-	static bool PickEntityOrPrefab(UClass*& OutChosenClass, bool& bOutCreateEmpty);
+	static bool PickEntityOrPrefab(const FString& InDestinationPath, UClass*& OutChosenClass, bool& bOutCreateEmpty);
 
 private:
 	FReply OnCreateEmptyPrefabClicked();
@@ -56,6 +58,8 @@ private:
 
 private:
 	TWeakPtr<SWindow> WeakParentWindow;
+
+	FString DestinationPath;
 
 	FVerseClassComboEntryPtr SelectedEntry;
 	UClass* ChosenClass = nullptr;

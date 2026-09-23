@@ -3,9 +3,19 @@
 #include "SEntityPrefabPickerDialog.h"
 
 #include "SVerseClassCombo.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/VersePath.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Entity.h"
+#include "EntityPrefab.h"
 #include "EntityTypeRegistry.h"
+#include "IVerseAccessSpecifierProvider.h"
+#include "Misc/PackageName.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "Styling/AppStyle.h"
@@ -59,6 +69,7 @@ struct FEntityPrefabTreeItem
 void SEntityPrefabPickerDialog::Construct(const FArguments& InArgs)
 {
 	WeakParentWindow = InArgs._ParentWindow;
+	DestinationPath = InArgs._DestinationPath;
 	bPressedOk = false;
 	bCreateEmpty = false;
 	ChosenClass = nullptr;
@@ -236,6 +247,30 @@ void SEntityPrefabPickerDialog::RebuildClassTree()
 		FEntityEditorModule& EntityEditorModule = FModuleManager::GetModuleChecked<FEntityEditorModule>("EntityEditor");
 		const bool bShouldFilterEpicInternalConstructorClasses = EntityEditorModule.ShouldFilterEpicInternalConstructorClasses();
 
+		// The new prefab doesn't exist yet - build a local placeholder FAssetData to perform asset reference checks.
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+		UE::Editor::DataStorage::RowHandle DestinationScopeVersePathRow = UE::Editor::DataStorage::InvalidRowHandle;
+		if (!DestinationPath.IsEmpty())
+		{
+			const FName PlaceholderAssetName(TEXT("NewPrefab"));
+			const FName PlaceholderPackageName(*(DestinationPath / PlaceholderAssetName.ToString()));
+			const FAssetData PlaceholderAssetData(PlaceholderPackageName, FName(*DestinationPath), PlaceholderAssetName, UEntityPrefab::StaticClass()->GetClassPathName());
+			AssetReferenceFilterContext.AddReferencingAsset(PlaceholderAssetData);
+
+			// Resolve the destination folder's own Verse module to validate verse construct access
+			if (Storage != nullptr)
+			{
+				const UE::Core::FVersePath DestinationModuleVersePath = FPackageName::LongPackagePathToVersePath(DestinationPath);
+				if (DestinationModuleVersePath.IsValid())
+				{
+					DestinationScopeVersePathRow = Storage->LookupMappedRow(UE::Editor::DataStorage::VersePathMappingDomain,
+						UE::Editor::DataStorage::FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(DestinationModuleVersePath.ToString())));
+				}
+			}
+		}
+		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
+
 		for (const FVerseClassComboEntryPtr& Entry : *VerseClassList)
 		{
 			if (!Entry->IsClass())
@@ -247,10 +282,12 @@ void SEntityPrefabPickerDialog::RebuildClassTree()
 				continue;
 			}
 
+			UClass* const EntryClass = Entry->GetVerseClass();
+
 			// Hide classes whose constructor is epic_internal when filtering is enabled.
 			if (bShouldFilterEpicInternalConstructorClasses)
 			{
-				if (const UVerseClass* const VerseClass = Cast<UVerseClass>(Entry->GetVerseClass()))
+				if (const UVerseClass* const VerseClass = Cast<UVerseClass>(EntryClass))
 				{
 					if (VerseClass->IsConstructorEpicInternal() && !EntityEditorModule.IsClassExemptFromInternalFilters(VerseClass))
 					{
@@ -259,13 +296,41 @@ void SEntityPrefabPickerDialog::RebuildClassTree()
 				}
 			}
 
+			// Apply module/project access filtering to hide entities generated from private assets.
+			if (Entry->IsIncludedInFilter() && AssetReferenceFilter.IsValid())
+			{
+				if (EntryClass)
+				{
+					if (!AssetReferenceFilter->PassesFilter(FAssetData(EntryClass)))
+					{
+						continue;
+					}
+				}
+				else
+				{
+					const FAssetData UnloadedAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(Entry->GetVerseClassPath());
+					if (!UnloadedAssetData.IsValid() || !AssetReferenceFilter->PassesFilter(UnloadedAssetData))
+					{
+						continue;
+					}
+				}
+			}
+
+			// Hide classes the destination can't construct per their Verse access specifiers
+			if (EntryClass && Storage != nullptr && DestinationScopeVersePathRow != UE::Editor::DataStorage::InvalidRowHandle)
+			{
+				if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass, UE::Editor::DataStorage::EAccessResult::Full))
+				{
+					continue;
+				}
+			}
 
 			bool bIsPrefab = false;
 			if (Entry->GetHeadingText() == TEXT("Prefabs"))
 			{
 				bIsPrefab = true;
 			}
-			else if (UClass* const EntryClass = Entry->GetVerseClass())
+			else if (EntryClass)
 			{
 				bIsPrefab = UE::SceneGraphUtil::GetPrefabType(EntryClass) != UE::SceneGraphUtil::EPrefabType::NotPrefab;
 			}
@@ -458,7 +523,7 @@ EVisibility SEntityPrefabPickerDialog::GetSelectButtonVisibility() const
 	return SelectedEntry.IsValid() ? EVisibility::Visible : EVisibility::Hidden;
 }
 
-bool SEntityPrefabPickerDialog::PickEntityOrPrefab(UClass*& OutChosenClass, bool& bOutCreateEmpty)
+bool SEntityPrefabPickerDialog::PickEntityOrPrefab(const FString& InDestinationPath, UClass*& OutChosenClass, bool& bOutCreateEmpty)
 {
 	const TSharedRef<SWindow> PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("PickerWindowTitle", "Create Entity Prefab Definition"))
@@ -468,7 +533,8 @@ bool SEntityPrefabPickerDialog::PickEntityOrPrefab(UClass*& OutChosenClass, bool
 		.SupportsMinimize(false);
 
 	const TSharedRef<SEntityPrefabPickerDialog> PickerDialog = SNew(SEntityPrefabPickerDialog)
-		.ParentWindow(PickerWindow);
+		.ParentWindow(PickerWindow)
+		.DestinationPath(InDestinationPath);
 
 	PickerWindow->SetContent(PickerDialog);
 

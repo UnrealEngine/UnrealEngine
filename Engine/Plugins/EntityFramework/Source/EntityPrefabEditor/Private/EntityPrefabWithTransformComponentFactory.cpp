@@ -2,8 +2,10 @@
 
 #include "EntityPrefabWithTransformComponentFactory.h"
 
+#include "ContentBrowserModule.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
+#include "IContentBrowserSingleton.h"
 #include "TransformEntityComponent.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "HAL/IConsoleManager.h"
@@ -83,7 +85,10 @@ bool UEntityPrefabWithTransformComponentFactory::ConfigureProperties()
 	UClass* ChosenClass = nullptr;
 	bool bCreateEmpty = false;
 
-	const bool bPressedOk = SEntityPrefabPickerDialog::PickEntityOrPrefab(ChosenClass, bCreateEmpty);
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	const FString DestinationPath = ContentBrowser.GetCurrentPath().GetInternalPathString();
+
+	const bool bPressedOk = SEntityPrefabPickerDialog::PickEntityOrPrefab(DestinationPath, ChosenClass, bCreateEmpty);
 
 	if (bPressedOk)
 	{
