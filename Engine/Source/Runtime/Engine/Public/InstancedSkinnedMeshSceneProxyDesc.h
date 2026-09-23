@@ -8,25 +8,17 @@
 #include "MeshComponentDebugRenderingDefines.h"
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
-#include "PhysicsEngine/AggregateGeom.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/CollisionProfile.h"
 #endif
 
 class UInstancedSkinnedMeshComponent;
+struct FKAggregateGeom;
 
 struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 {
 	ENGINE_API static FSkeletalMeshObject* CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& Desc, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
 	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled);
-
-	UE_DEPRECATED(5.8, "MeshDesc now has MinLODLevel and InClampedLODIndex is unused")
-	static FPrimitiveSceneProxy* CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 InClampedLODIndex)
-	{
-		FInstancedSkinnedMeshSceneProxyDesc CopyDesc = Desc;
-		CopyDesc.MinLODLevel = InClampedLODIndex;
-		return CreateSceneProxy(CopyDesc, bHideSkin, bShouldNaniteSkin, bIsEnabled);
-	}
 
 	ENGINE_API FInstancedSkinnedMeshSceneProxyDesc(const UInstancedSkinnedMeshComponent* InComponent);
 	FInstancedSkinnedMeshSceneProxyDesc() = default;
@@ -57,3 +49,7 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 	FCollisionResponseContainer CollisionResponseToChannels;
 #endif
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "PhysicsEngine/AggregateGeom.h"
+#endif

@@ -6,10 +6,15 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Components/SceneComponent.h"
-#include "SceneTypes.h"
 #include "SceneView.h"
+#include "SceneViewStateReference.h"
 #include "ShowFlags.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Engine/GameViewportClient.h"
+#include "SceneTypes.h"
+#endif
+
 #include "SceneCaptureComponent.generated.h"
 
 class AActor;

@@ -2,31 +2,35 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Delegates/IDelegateInstance.h"
-#include "UObject/ObjectMacros.h"
-#include "InputCoreTypes.h"
-#include "Engine/EngineBaseTypes.h"
-#include "UObject/ScriptMacros.h"
-#include "Input/PopupMethodReply.h"
-//#include "Widgets/SWidget.h"
-//#include "Widgets/SOverlay.h"
-#include "ShowFlags.h"
+#include "AudioDeviceHandle.h"
+#include "Engine/GameViewportDelegates.h"
 #include "Engine/ScriptViewportClient.h"
 #include "Engine/ViewportSplitScreen.h"
-#include "Engine/TitleSafeZone.h"
-#include "Engine/GameViewportDelegates.h"
+#include "ShowFlags.h"
+#include "UObject/ObjectMacros.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "CoreMinimal.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Engine/DebugDisplayProperty.h"
-#include "UObject/SoftObjectPath.h"
-#include "StereoRendering.h"
-#include "AudioDeviceHandle.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/TitleSafeZone.h"
+#include "Input/PopupMethodReply.h"
+#include "InputCoreTypes.h"
 #include "Slate/SceneViewport.h"
+#include "StereoRendering.h"
+#include "UObject/ScriptMacros.h"
+#include "UObject/SoftObjectPath.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/SWidget.h"
+#endif
 
 #include "GameViewportClient.generated.h"
 
 class FCanvas;
 class FSceneView;
 class FSceneViewport;
+class FViewport;
 class IGameLayerManager;
 class SGameLayerManager;
 class SOverlay;
@@ -38,6 +42,7 @@ class UGameInstance;
 class ULocalPlayer;
 class UNetDriver;
 struct FMargin;
+struct FInputKeyEventArgs;
 
 enum class EViewStatusForScreenPercentage;
 
