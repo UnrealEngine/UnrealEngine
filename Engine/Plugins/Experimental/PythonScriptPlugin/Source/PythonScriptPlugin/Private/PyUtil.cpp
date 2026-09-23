@@ -69,21 +69,6 @@ UFunction* GetRaiseScriptErrorFunction()
 	return CachedFunction;
 }
 
-// Name for a script exception type worth surfacing to Python, or nullptr for a debugging-only signal.
-const TCHAR* LexBlueprintExceptionType(EBlueprintExceptionType::Type InType)
-{
-	switch (InType)
-	{
-	case EBlueprintExceptionType::AccessViolation: return TEXT("AccessViolation");
-	case EBlueprintExceptionType::InfiniteLoop: return TEXT("InfiniteLoop");
-	case EBlueprintExceptionType::NonFatalError: return TEXT("NonFatalError");
-	case EBlueprintExceptionType::FatalError: return TEXT("FatalError");
-	case EBlueprintExceptionType::AbortExecution: return TEXT("AbortExecution");
-	case EBlueprintExceptionType::UserRaisedError: return TEXT("UserRaisedError");
-	default: return nullptr;
-	}
-}
-
 struct FScriptExceptionCapture
 {
 	bool bCaught = false;

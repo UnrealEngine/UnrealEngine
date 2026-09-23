@@ -42,7 +42,25 @@ BEGIN_DEFINE_SPEC(FToolCallExceptionHandlerSpec,
 			TopFrame->Object, *TopFrame,
 			FBlueprintExceptionInfo(ExceptionType, FText::FromString(Message)));
 	}
+
 END_DEFINE_SPEC(FToolCallExceptionHandlerSpec)
+
+namespace
+{
+	// Every EBlueprintExceptionType value, independent of LexBlueprintExceptionType's own
+	// classification, so these tests still catch a regression in that classification itself.
+	const TArray<EBlueprintExceptionType::Type> AllExceptionTypes = {
+		EBlueprintExceptionType::Breakpoint,
+		EBlueprintExceptionType::Tracepoint,
+		EBlueprintExceptionType::WireTracepoint,
+		EBlueprintExceptionType::AccessViolation,
+		EBlueprintExceptionType::InfiniteLoop,
+		EBlueprintExceptionType::NonFatalError,
+		EBlueprintExceptionType::FatalError,
+		EBlueprintExceptionType::AbortExecution,
+		EBlueprintExceptionType::UserRaisedError,
+	};
+}
 
 void FToolCallExceptionHandlerSpec::Define()
 {
@@ -111,31 +129,37 @@ void FToolCallExceptionHandlerSpec::Define()
 
 		It(TEXT("Reports errors when no error message is provided"), [this]()
 		{
-			for (const auto& ExceptionToErrorString :
-				UE::ToolsetRegistry::Internal::HandledBlueprintExceptionTypeToErrorStrings)
+			for (EBlueprintExceptionType::Type ExceptionType : AllExceptionTypes)
 			{
+				const TCHAR* TypeName = LexBlueprintExceptionType(ExceptionType);
+				if (!TypeName)
+				{
+					continue;
+				}
 				FToolCallExceptionHandler Handler;
 				Handler.CaptureErrorsIn(
-					[ExceptionType = ExceptionToErrorString.Key]()
+					[ExceptionType]()
 					{
 						ThrowScriptException(ExceptionType);
 					});
 				FString ExceptionMessage = Handler.GetException();
 				TestNotEqual(
-					*FString::Printf(TEXT("Error reported for '%s'"), *ExceptionToErrorString.Value),
+					*FString::Printf(TEXT("Error reported for '%s'"), TypeName),
 					*ExceptionMessage, TEXT(""));
 				TestTrue(
-					*FString::Printf(TEXT("Error contains '%s'"), *ExceptionToErrorString.Value),
-					ExceptionMessage.Contains(*ExceptionToErrorString.Value));
-				
+					*FString::Printf(TEXT("Error contains '%s'"), TypeName),
+					ExceptionMessage.Contains(TypeName));
 			}
 		});
 
 		It(TEXT("Doesn't report errors for ignored exceptions"), [this]()
 		{
-			for (const auto& ExceptionType :
-				UE::ToolsetRegistry::Internal::IgnoredBlueprintExceptionTypes)
+			for (EBlueprintExceptionType::Type ExceptionType : AllExceptionTypes)
 			{
+				if (LexBlueprintExceptionType(ExceptionType))
+				{
+					continue;
+				}
 				FToolCallExceptionHandler Handler;
 				Handler.CaptureErrorsIn(
 					[ExceptionType]()

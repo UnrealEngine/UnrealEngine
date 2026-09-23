@@ -97,15 +97,12 @@ namespace UE::ToolsetRegistry
 				: FString::Printf(TEXT("%s (in %s)"), *Description.ToString(), *FrameContext);
 		}
 
-		const FString* ErrorString =
-			UE::ToolsetRegistry::Internal::HandledBlueprintExceptionTypeToErrorStrings.Find(
-				ExceptionType);
-		if (ErrorString) return GetBackupExceptionMessage(*ErrorString, StackFrame);
-
-		checkfSlow(
-			UE::ToolsetRegistry::Internal::IgnoredBlueprintExceptionTypes.Contains(ExceptionType),
-			TEXT("Unhandled exception type %d"), ExceptionType);
-		return TOptional<FString>();
+		const TCHAR* TypeName = LexBlueprintExceptionType(ExceptionType);
+		if (!TypeName)
+		{
+			return TOptional<FString>();
+		}
+		return GetBackupExceptionMessage(TypeName, StackFrame);
 	}
 
 	void FToolCallExceptionHandler::AddToExceptionMessage(const FString& NewMessage)
