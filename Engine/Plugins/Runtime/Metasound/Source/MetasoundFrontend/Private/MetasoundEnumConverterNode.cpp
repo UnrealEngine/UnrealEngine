@@ -6,6 +6,8 @@
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendModuleRegistrationMacros.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundParamHelper.h"
 #include "MetasoundPrimitives.h"
@@ -428,6 +430,69 @@ namespace Metasound
 	METASOUND_REGISTER_NODE(FEnumToIntNode);
 	METASOUND_REGISTER_NODE(FEnumToStringNode);
 	METASOUND_REGISTER_NODE_AND_CONFIGURATION(FIntToEnumNode, FMetasoundEnumConversion);
+
+	namespace EnumConversionPrivate
+	{
+		struct FConversionRegistration
+		{
+			FName FromDataType;
+			FName ToDataType;
+			Frontend::FNodeClassRegistryKey NodeKey;
+		};
+
+		/** Keyed on the abstract base, so these three cover every registered enum. The generated
+		 *  converters they replace needed two entries per enum.
+		 */
+		static TArray<FConversionRegistration, TInlineAllocator<3>> GetConversionRegistrations()
+		{
+			const FName EnumType = GetMetasoundDataTypeName<FEnumBase>();
+			const FName Int32Type = GetMetasoundDataTypeName<int32>();
+			const FName StringType = GetMetasoundDataTypeName<FString>();
+
+			return
+			{
+				{ EnumType,  Int32Type,  EnumConversion::GetEnumToIntNodeClassKey()    },
+				{ EnumType,  StringType, EnumConversion::GetEnumToStringNodeClassKey() },
+				{ Int32Type, EnumType,   EnumConversion::GetIntToEnumNodeClassKey()    }
+			};
+		}
+
+		static bool RegisterEnumConversions(const Frontend::FModuleInfo&)
+		{
+			using namespace Frontend;
+
+			INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+			bool bRegistered = true;
+			for (const FConversionRegistration& Registration : GetConversionRegistrations())
+			{
+				const FConverterNodeClassInfo NodeInfo
+				{
+					EnumConversion::GetInputVertexName(),
+					EnumConversion::GetOutputVertexName(),
+					Registration.NodeKey
+				};
+				bRegistered &= Registry.RegisterConversionNode(FConverterNodeClassRegistryKey { Registration.FromDataType, Registration.ToDataType }, NodeInfo);
+			}
+
+			return bRegistered;
+		}
+
+		static bool UnregisterEnumConversions(const Frontend::FModuleInfo&)
+		{
+			using namespace Frontend;
+
+			INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+			bool bUnregistered = true;
+			for (const FConversionRegistration& Registration : GetConversionRegistrations())
+			{
+				bUnregistered &= Registry.UnregisterConversionNode(FConverterNodeClassRegistryKey { Registration.FromDataType, Registration.ToDataType }, Registration.NodeKey);
+			}
+
+			return bUnregistered;
+		}
+	}
+
+	METASOUND_IMPLEMENT_REGISTRATION_ACTION(EnumConversions, (&EnumConversionPrivate::RegisterEnumConversions), (&EnumConversionPrivate::UnregisterEnumConversions));
 
 } // namespace Metasound
 

@@ -2455,15 +2455,17 @@ bool UMetasoundEditorGraphSchema::TryCreateConnection(UEdGraphPin* PinA, UEdGrap
 		MetaSoundGraph->Modify();
 		ParentMetaSound.Modify();
 
-		if (Connectability.PossibleConverterNodeClasses.Num() == 0)
+		if (Connectability.PossibleConverterNodeClasses.IsEmpty())
 		{
 			return false;
 		}
-		FNodeRegistryKey NodeKey = Connectability.PossibleConverterNodeClasses.Last().NodeKey;
+
+		// Candidates come back nearest-match first.
+		const FConverterNodeClassInfo& BestMatch = Connectability.PossibleConverterNodeClasses[0];
 
 		FMetasoundFrontendClassMetadata Metadata;
-		Metadata.SetClassName(NodeKey.ClassName);
-		Metadata.SetType(NodeKey.Type);
+		Metadata.SetClassName(BestMatch.NodeKey.ClassName);
+		Metadata.SetType(BestMatch.NodeKey.Type);
 		
 		if (UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddExternalNode(ParentMetaSound, Metadata, false))
 		{

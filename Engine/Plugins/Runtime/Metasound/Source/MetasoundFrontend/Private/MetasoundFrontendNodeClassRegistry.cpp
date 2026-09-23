@@ -31,6 +31,7 @@
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundGraphNode.h"
 #include "MetasoundLog.h"
+#include "MetasoundPolymorphic.h"
 #include "MetasoundRouter.h"
 #include "MetasoundTrace.h"
 
@@ -496,15 +497,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TArray<::Metasound::Frontend::FConverterNodeInfo> FNodeClassRegistry::GetPossibleConverterNodes(const FName& FromDataType, const FName& ToDataType)
 	{
-		FConverterNodeClassRegistryKey InKey = { FromDataType, ToDataType };
-		if (!ConverterNodeClassRegistry.Contains(InKey))
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const FPolyRegistry& PolyRegistry = FPolyRegistry::Get();
+
+		TArray<FConverterNodeInfo> Converters;
+		for (FName FromType = FromDataType; !FromType.IsNone(); )
 		{
-			return TArray<FConverterNodeInfo>();
+			const FConverterNodeClassRegistryKey Key { FromType, ToDataType };
+			if (const FConverterNodeClassRegistryValue* Value = ConverterNodeClassRegistry.Find(Key))
+			{
+				for (const FConverterNodeInfo& Converter : Value->PotentialConverterNodes)
+				{
+					Converters.AddUnique(Converter);
+				}
+			}
+			FPolyTypeInfo Info;
+			FromType = PolyRegistry.Find(FromType, Info) ? Info.BaseTypeName : NAME_None;
 		}
-		else
-		{
-			return ConverterNodeClassRegistry[InKey].PotentialConverterNodes;
-		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		return Converters;
 	}
 
 	TUniquePtr<FNodeClassRegistryTransactionStream> FNodeClassRegistry::CreateTransactionStream()
