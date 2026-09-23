@@ -54,10 +54,10 @@ bool FPendingPrivateAsset::IsReferenceIllegal(const FName& InReference)
 	{
 		if (UE::AssetAccessRestrictions::IsMountPointAllowedToReferenceEpicInternalAssets.IsBound())
 		{
-			return UE::AssetAccessRestrictions::IsMountPointAllowedToReferenceEpicInternalAssets.Execute(ReferenceMountPointName);
+			return !UE::AssetAccessRestrictions::IsMountPointAllowedToReferenceEpicInternalAssets.Execute(ReferenceMountPointName);
 		}
 
-		return false;
+		return true;
 	}
 
 	return true;
