@@ -37,4 +37,5 @@ namespace uba
 	// This is how the function signatures creating/destroying the coordinator module needs to exported
 	using UbaCreateCoordinatorFunc = Coordinator*(const CoordinatorCreateInfo& info);
 	using UbaDestroyCoordinatorFunc = void(Coordinator* coordinator);
+	using UbaGetCoordinatorStatusLinkFunc = bool(Coordinator* coordinator, tchar* outLink, u32 outLinkCapacity);
 }

@@ -54,6 +54,7 @@ namespace uba
 			m_destroyCoordinator = (UbaDestroyCoordinatorFunc*)(void*)GetProcAddress(coordinatorModule, "UbaDestroyCoordinator");
 			if (!m_destroyCoordinator)
 				return logger.Error(TC("Failed to find UbaDestroyCoordinator function inside %s (%s)"), coordinatorBin.data, LastErrorToText().data);
+			auto getCoordinatorStatusLink = (UbaGetCoordinatorStatusLinkFunc*)(void*)GetProcAddress(coordinatorModule, "UbaGetCoordinatorStatusLink");
 
 			m_coordinator = createCoordinator(info);
 			if (!m_coordinator)
@@ -81,7 +82,10 @@ namespace uba
 			m_networkBackend = &networkBackend;
 			m_networkServer = &networkServer;
 			m_trace = &trace;
-			m_trace->StatusUpdate(m_traceRow, 1, ToView(coordinatorType), LogEntryType_Info, {});
+			StringBuffer<> coordinatorStatusLink;
+			if (getCoordinatorStatusLink && getCoordinatorStatusLink(m_coordinator, coordinatorStatusLink.data, coordinatorStatusLink.capacity))
+				coordinatorStatusLink.count = TStrlen(coordinatorStatusLink.data);
+			m_trace->StatusUpdate(m_traceRow, 1, ToView(coordinatorType), LogEntryType_Info, coordinatorStatusLink);
 
 			if (info.maxCoreCount)
 				RequestHelpers(info.maxCoreCount);
