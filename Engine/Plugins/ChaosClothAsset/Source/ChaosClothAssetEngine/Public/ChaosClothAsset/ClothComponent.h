@@ -6,6 +6,7 @@
 #include "ChaosDeformableBase/DeformableSimulationPropertiesBase.h"
 #include "Containers/Array.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Dataflow/Interfaces/DataflowInterfaceGeometryCachable.h"
 #include "Dataflow/Interfaces/DataflowPhysicsSolver.h"
 #include "ClothComponent.generated.h"
 
@@ -85,6 +86,7 @@ UCLASS(MinimalAPI,
 	: public USkinnedMeshComponent
 	, public IDataflowPhysicsSolverInterface
 	, public UE::Chaos::ClothAsset::IClothComponentAdapter
+	, public IDataflowGeometryCachable
 {
 	GENERATED_BODY()
 public:
@@ -419,6 +421,16 @@ protected:
 	UE_API virtual void ClearPropertyCollectionsDirtyFlags(int32 LODIndex) const override;
 	UE_API virtual bool HasAnySimulationMeshData(int32 LODIndex) const override;
 	//~ End IClothComponentAdapter Interface
+
+	//~ Begin IDataflowGeometryCachable Interface
+	using IDataflowGeometryCachable::GetGeometryCachePositions;  // Keep the embedded-mesh overloads visible
+	UE_API virtual TUniquePtr<IDataflowGeometryCachable::IState> BeginGeometryCacheGeneration() override;
+	UE_API virtual void AdvanceGeometryCacheFrame() override;
+	UE_API virtual TArray<FVector3f> GetGeometryCachePositions() const override;
+	UE_API virtual void EndGeometryCacheGeneration(TUniquePtr<IDataflowGeometryCachable::IState> CaptureState) override;
+	UE_API virtual const USkinnedAsset* GetGeometryCacheSkinnedAsset() const override;
+	UE_API virtual TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const override;
+	//~ End IDataflowGeometryCachable Interface
 
 	/** Override this function for setting up custom simulation proxies when the component is registered. */
 	UE_API virtual TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> CreateClothSimulationProxy();

@@ -16,6 +16,7 @@
 #include "HAL/IConsoleManager.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheComponent.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
 #include "Dataflow/DataflowSimulationManager.h"
@@ -1005,6 +1006,128 @@ int32 UChaosClothComponent::GetSimulationGroupId(const UChaosDeformableAssetBase
 		ModelIndex >= 0 &&
 		ModelIndex < ClothAsset->GetNumClothSimulationModels() &&
 		ClothAsset->GetClothSimulationModel(ModelIndex).IsValid() ? ModelIndex : INDEX_NONE;
+}
+
+#if WITH_EDITORONLY_DATA
+namespace UE::Chaos::ClothAsset::Private
+{
+	/** Rendering state this component swaps out while a geometry cache generation is running. */
+	struct FClothGeometryCacheState : public IDataflowGeometryCachable::IState
+	{
+		bool bWasCPUSkinningEnabled = false;
+		bool bWasRenderStatic = false;
+		int32 ForcedLOD = 0;
+	};
+}
+#endif
+
+TUniquePtr<IDataflowGeometryCachable::IState> UChaosClothComponent::BeginGeometryCacheGeneration()
+{
+#if WITH_EDITORONLY_DATA
+	using namespace UE::Chaos::ClothAsset::Private;
+
+	// this is needed to avoid any potential assert in SetCPUSkinningEnabled
+	const USkinnedAsset* CurrentSkinnedAsset = GetSkinnedAsset();
+	if (!CurrentSkinnedAsset || !CurrentSkinnedAsset->GetResourceForRendering())
+	{
+		return nullptr;
+	}
+
+	// Positions can only be read back through the CPU skinning path, the one place the simulation data is folded into the render vertices.
+	// Switch to it once here, not per frame: GetCPUSkinnedVertices would recreate the render state twice for every sample.
+	constexpr int32 LODIndex = 0;
+	TUniquePtr<FClothGeometryCacheState> BackupState = MakeUnique<FClothGeometryCacheState>();
+	BackupState->bWasCPUSkinningEnabled = GetCPUSkinningEnabled();
+	BackupState->bWasRenderStatic = bRenderStatic;
+	BackupState->ForcedLOD = GetForcedLOD();
+
+	SetForcedLOD(LODIndex + 1);
+	UpdateLODStatus();
+	bRenderStatic = false;  // MeshObject cannot switch to FSkeletalMeshObjectCPUSkin while rendering static
+
+	constexpr bool bRecreateRenderStateImmediately = true;
+	SetCPUSkinningEnabled(true, bRecreateRenderStateImmediately);
+	if (BackupState->bWasCPUSkinningEnabled)
+	{
+		// SetCPUSkinningEnabled early-returns when the mode is unchanged, so the LOD and bRenderStatic set above would never reach MeshObject.
+		RecreateRenderState_Concurrent();
+		FlushRenderingCommands();
+	}
+	return BackupState;
+#else
+	return nullptr;
+#endif
+}
+
+void UChaosClothComponent::EndGeometryCacheGeneration(TUniquePtr<IDataflowGeometryCachable::IState> State)
+{
+#if WITH_EDITORONLY_DATA
+	using namespace UE::Chaos::ClothAsset::Private;
+
+	// Safe by contract: the caller hands back exactly what BeginGeometryCacheGeneration returned.
+	const FClothGeometryCacheState* const BackupState = static_cast<const FClothGeometryCacheState*>(State.Get());
+	if (!BackupState)
+	{
+		return;
+	}
+
+	SetForcedLOD(BackupState->ForcedLOD);
+	bRenderStatic = BackupState->bWasRenderStatic;
+
+	constexpr bool bRecreateRenderStateImmediately = true;
+	SetCPUSkinningEnabled(BackupState->bWasCPUSkinningEnabled, bRecreateRenderStateImmediately);
+	if (BackupState->bWasCPUSkinningEnabled)
+	{
+		MarkRenderStateDirty();  // Unchanged mode, so the restores above still need publishing
+	}
+#endif
+}
+
+void UChaosClothComponent::AdvanceGeometryCacheFrame()
+{
+#if WITH_EDITORONLY_DATA
+	// Only FSkeletalMeshObjectCPUSkin::CacheVertices fills the cache, on the render thread, so push and wait.
+	// Nothing drains the dirty-component list inside a bare UWorld::Tick, hence the explicit send rather than
+	// MarkRenderDynamicDataDirty. Expects BeginGeometryCacheGeneration to have switched this to CPU skinning.
+	SendRenderDynamicData_Concurrent();
+	FlushRenderingCommands();
+#endif
+}
+
+TArray<FVector3f> UChaosClothComponent::GetGeometryCachePositions() const
+{
+	TArray<FVector3f> Positions;
+#if WITH_EDITORONLY_DATA
+	TArray<FFinalSkinVertex> FinalVertices;
+	GetCPUSkinnedCachedFinalVertices(FinalVertices);
+
+	Positions.Reserve(FinalVertices.Num());
+	for (const FFinalSkinVertex& FinalVertex : FinalVertices)
+	{
+		Positions.Emplace(FinalVertex.Position);
+	}
+#endif
+	return Positions;
+}
+
+const USkinnedAsset* UChaosClothComponent::GetGeometryCacheSkinnedAsset() const
+{
+	return GetAsset();
+}
+
+TOptional<TArray<int32>> UChaosClothComponent::GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const
+{
+#if WITH_EDITORONLY_DATA
+	constexpr int32 LODIndex = 0;
+	if (const FSkeletalMeshModel* const ImportedModel = SkinnedMeshAsset.GetImportedModel())
+	{
+		if (ImportedModel->LODModels.IsValidIndex(LODIndex))
+		{
+			return ImportedModel->LODModels[LODIndex].MeshToImportVertexMap;
+		}
+	}
+#endif
+	return TOptional<TArray<int32>>();
 }
 
 FDataflowSimulationProxy* UChaosClothComponent::GetSimulationProxy()

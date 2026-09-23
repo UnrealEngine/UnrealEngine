@@ -161,6 +161,7 @@ bool UAssetDefinition_ClothAsset::LaunchClothDataflowAssetEditor(UChaosClothAsse
 						SimulationSettings->bIsSimulationPlayingByDefault = true;
 						SimulationSettings->bIsAsyncCachingSupported = false;
 						SimulationSettings->bIsAsyncCachingEnabledByDefault = false;
+						SimulationSettings->bIsGeometryCacheOutputSupported = true;
 						AssetEditor->AddEditorSettings(SimulationSettings);
 					}
 

@@ -109,19 +109,30 @@ public:
 	UPROPERTY()
 	bool bIsGeometryCacheOutputSupported = false;
 
-	/** Geometry cache asset used to extract skeletal mesh results from simulation */
-	UPROPERTY(EditAnywhere, Category = "Geometry Cache", DisplayName="Geometry Cache", meta=(EditCondition = "bIsGeometryCacheOutputSupported && CacheAsset != nullptr", EditConditionHides))
+	/** True when the previewed component bakes its own render mesh (as cloth does for example) rather than an embedded mesh replayed from a Chaos cache. */
+	UFUNCTION()
+	bool IsSelfGeometryCacheSource() const;
+
+	/**
+	 * Geometry cache asset written by Generate Geometry Cache. The result is standalone: it references neither
+	 * this asset nor the Cache Collection.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", DisplayName="Geometry Cache", meta=(EditCondition = "bIsGeometryCacheOutputSupported && (CacheAsset != nullptr || IsSelfGeometryCacheSource())", EditConditionHides))
 	TObjectPtr<UGeometryCache> GeometryCacheAsset = nullptr;
 
 	/** Skeletal mesh interpolated from simulation. This should match the SkeletalMesh used in GenerateSurfaceBindings node */
-	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "bIsGeometryCacheOutputSupported && CacheAsset != nullptr && EmbeddedStaticMesh == nullptr", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "bIsGeometryCacheOutputSupported && !IsSelfGeometryCacheSource() && CacheAsset != nullptr && EmbeddedStaticMesh == nullptr", EditConditionHides))
 	TObjectPtr<USkeletalMesh> EmbeddedSkeletalMesh = nullptr;
 
 	/** Static mesh interpolated from simulation. This should match the Static mesh used in GenerateSurfaceBindings node */
-	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "bIsGeometryCacheOutputSupported && CacheAsset != nullptr && EmbeddedSkeletalMesh == nullptr", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "bIsGeometryCacheOutputSupported && !IsSelfGeometryCacheSource() && CacheAsset != nullptr && EmbeddedSkeletalMesh == nullptr", EditConditionHides))
 	TObjectPtr<UStaticMesh> EmbeddedStaticMesh = nullptr;
 
-	/** Interpolates and saves geometry cache from Chaos cache */
+	/**
+	 * Writes the simulated render mesh into the geometry cache asset. 
+	 * An asset that is its own render target, such as cloth, is simulated over Caching -> Time Range at Caching -> Frame Rate and does not use the Cache Collection; 
+	 * anything else replays its embedded mesh from the recorded Chaos cache.
+	 */
 	UFUNCTION(CallInEditor, Category = "Geometry Cache")
 	UE_API void GenerateGeometryCache();
 
