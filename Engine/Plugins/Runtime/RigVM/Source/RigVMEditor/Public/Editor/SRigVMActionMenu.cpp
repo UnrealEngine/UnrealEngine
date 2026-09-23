@@ -19,6 +19,7 @@
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
 #include "EdGraphNode_Comment.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Framework/Application/SlateApplication.h"
@@ -43,23 +44,13 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 	// FEdGraphSchemaAction interface
 	virtual UEdGraphNode* PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override
 	{
-		if( ( ParentGraph != NULL ) && ( FromPin != NULL ) )
+		if (!ParentGraph || !FromPin)
 		{
-			if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph))
-			{
-				if (URigVMController* Controller = RigVMBlueprint->GetController(ParentGraph))
-				{
-					if(const URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(FromPin->GetOwningNode()))
-					{
-						if(const URigVMPin* ModelPin = RigNode->GetModelPinFromPinPath(FromPin->GetName()))
-						{
-							Controller->PromotePinToVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
-						}
-					}
-				}
-			}
+			return nullptr;
 		}
-		return NULL;
+
+		FRigVMEdGraphSchemaAction_PromoteToVariable Action(FromPin, !bToMemberVariable);
+		return Action.PerformAction(ParentGraph, FromPin, Location, bSelectNewNode);
 	}
 	// End of FEdGraphSchemaAction interface
 

@@ -171,9 +171,10 @@ public:
 		: FEdGraphSchemaAction()
 		, EdGraphPin(nullptr)
 		, bLocalVariable(false)
+		, bCreateVariableNode(true)
 	{}
 
-	UE_API FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable);
+	UE_API FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable, bool InCreateVariableNode = true);
 
 	virtual bool IsA(const FName& InType) const override
 	{
@@ -192,6 +193,7 @@ private:
 
 	UEdGraphPin* EdGraphPin;
 	bool bLocalVariable;
+	bool bCreateVariableNode;
 };
 
 USTRUCT()

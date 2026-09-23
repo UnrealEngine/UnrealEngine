@@ -311,13 +311,14 @@ bool FRigVMEdGraphSchemaAction_LocalVar::IsVariableUsed()
 
 FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMOnPinPromotedToVariable FRigVMEdGraphSchemaAction_PromoteToVariable::OnPinPromotedToVariable;
 
-FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable)
-: FEdGraphSchemaAction(	FText(), 
+FRigVMEdGraphSchemaAction_PromoteToVariable::FRigVMEdGraphSchemaAction_PromoteToVariable(UEdGraphPin* InEdGraphPin, bool InLocalVariable, bool InCreateVariableNode)
+: FEdGraphSchemaAction(	FText(),
 						InLocalVariable ? LOCTEXT("PromoteToLocalVariable", "Promote to local variable") : LOCTEXT("PromoteToVariable", "Promote to variable"),
 						InLocalVariable ? LOCTEXT("PromoteToLocalVariable", "Promote to local variable") : LOCTEXT("PromoteToVariable", "Promote to variable"),
 						1)
 , EdGraphPin(InEdGraphPin)
 , bLocalVariable(InLocalVariable)
+, bCreateVariableNode(InCreateVariableNode)
 {
 }
 
@@ -357,11 +358,11 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 	bool bSuccess = false;
 	if(bLocalVariable)
 	{
-		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true, VariableName);
+		bSuccess = Controller->PromotePinToLocalVariable(ModelPin->GetPinPath(), bCreateVariableNode, FDeprecateSlateVector2D(Location), true, true, VariableName);
 	}
 	else
 	{
-		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(),	true, FDeprecateSlateVector2D(Location), true, true, VariableName);
+		bSuccess = Controller->PromotePinToVariable(ModelPin->GetPinPath(), bCreateVariableNode, FDeprecateSlateVector2D(Location), true, true, VariableName);
 	}
 
 	if(bSuccess)
