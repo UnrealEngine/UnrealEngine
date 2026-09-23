@@ -420,31 +420,32 @@ FRHIRayTracingShader* GetDefaultHiddenMeshDecalHitShader(const FGlobalShaderMap*
 	return ShaderMap->GetShader<FDefaultHiddenMeshDecalHitGroup>().GetRayTracingShader();
 }
 
-static EPixelFormat PixelFormatFromMaximumValue(uint32 MaxValue)
-{
-	if (MaxValue <= MAX_uint8)
-	{
-		return EPixelFormat::PF_R8_UINT;
-	}
-	if (MaxValue <= MAX_uint16)
-	{
-		return EPixelFormat::PF_R16_UINT;
-	}
-	return EPixelFormat::PF_R32_UINT;
-}
-
-static size_t PixelFormatElementSize(EPixelFormat PixelFormat)
-{
-	switch (PixelFormat)
-	{
-		case EPixelFormat::PF_R8_UINT: return sizeof(uint8);
-		case EPixelFormat::PF_R16_UINT: return sizeof(uint16);
-		case EPixelFormat::PF_R32_UINT: return sizeof(uint32);
-	}
-	return 0;
-}
 void BuildDecalGrid(FRDGBuilder& GraphBuilder, uint32 NumDecals, uint32 MaxCallableId, FRDGBufferSRVRef DecalsSRV, FRayTracingDecals& OutParameters)
 {
+	auto PixelFormatFromMaximumValue = [](uint32 MaxValue) -> EPixelFormat
+	{
+		if (MaxValue <= MAX_uint8)
+		{
+			return EPixelFormat::PF_R8_UINT;
+		}
+		if (MaxValue <= MAX_uint16)
+		{
+			return EPixelFormat::PF_R16_UINT;
+		}
+		return EPixelFormat::PF_R32_UINT;
+	};
+
+	auto PixelFormatElementSize = [](EPixelFormat PixelFormat) -> size_t
+	{
+		switch (PixelFormat)
+		{
+			case EPixelFormat::PF_R8_UINT: return sizeof(uint8);
+			case EPixelFormat::PF_R16_UINT: return sizeof(uint16);
+			case EPixelFormat::PF_R32_UINT: return sizeof(uint32);
+		}
+		return 0;
+	};
+
 	// if we have some decals -- build a decal grid
 	if (NumDecals > 0)
 	{

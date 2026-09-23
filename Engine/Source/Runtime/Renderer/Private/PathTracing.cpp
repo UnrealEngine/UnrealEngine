@@ -3418,32 +3418,32 @@ bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo
 	return true;
 }
 
-static EPixelFormat PixelFormatFromMaximumValue(uint32 MaxValue)
-{
-	if (MaxValue <= MAX_uint8)
-	{
-		return EPixelFormat::PF_R8_UINT;
-	}
-	if (MaxValue <= MAX_uint16)
-	{
-		return EPixelFormat::PF_R16_UINT;
-	}
-	return EPixelFormat::PF_R32_UINT;
-}
-
-static size_t PixelFormatElementSize(EPixelFormat PixelFormat)
-{
-	switch (PixelFormat)
-	{
-		case EPixelFormat::PF_R8_UINT: return sizeof(uint8);
-		case EPixelFormat::PF_R16_UINT: return sizeof(uint16);
-		case EPixelFormat::PF_R32_UINT: return sizeof(uint32);
-	}
-	return 0;
-}
-
 RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FPathTracingLightGrid* LightGridParameters, const FPathTracingLight* Lights, uint32 NumLights, uint32 NumInfiniteLights, FRDGBufferSRV* LightsSRV)
 {
+	auto PixelFormatFromMaximumValue = [](uint32 MaxValue) -> EPixelFormat
+	{
+		if (MaxValue <= MAX_uint8)
+		{
+			return EPixelFormat::PF_R8_UINT;
+		}
+		if (MaxValue <= MAX_uint16)
+		{
+			return EPixelFormat::PF_R16_UINT;
+		}
+		return EPixelFormat::PF_R32_UINT;
+	};
+
+	auto PixelFormatElementSize = [](EPixelFormat PixelFormat) -> size_t
+	{
+		switch (PixelFormat)
+		{
+			case EPixelFormat::PF_R8_UINT: return sizeof(uint8);
+			case EPixelFormat::PF_R16_UINT: return sizeof(uint16);
+			case EPixelFormat::PF_R32_UINT: return sizeof(uint32);
+		}
+		return 0;
+	};
+
 	LightGridParameters->SceneInfiniteLightCount = NumInfiniteLights;
 	LightGridParameters->LightGrid = nullptr;
 	LightGridParameters->LightGridData = nullptr;
