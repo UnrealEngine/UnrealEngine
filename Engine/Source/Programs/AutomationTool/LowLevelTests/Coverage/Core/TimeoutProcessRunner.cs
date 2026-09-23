@@ -115,10 +115,12 @@ namespace LowLevelTests.Coverage.Core
 
 		/// <summary>
 		/// Like <see cref="Run"/>, but also captures stdout into the result for callers parsing a tool's output.
-		/// StdInput, if given, is written to the process's stdin and the pipe is closed.
+		/// StdInput, if given, is written to the process's stdin and the pipe is closed. OnStdOutLine, if given,
+		/// streams stdout to it instead of buffering it into CaptureResult.Output.
 		/// </summary>
 		public static CaptureResult RunCaptureOutput(string App, string Args, string LogFilePath, int TimeoutMinutes, string OperationName,
-			ILogger Logger, string StdInput = null, Dictionary<string, string> EnvironmentVariables = null, string WorkingDir = null)
+			ILogger Logger, string StdInput = null, Dictionary<string, string> EnvironmentVariables = null, string WorkingDir = null,
+			Action<string> OnStdOutLine = null)
 		{
 			Logger.LogInformation("Starting {OperationName} (timeout {TimeoutMinutes}m)...", OperationName, TimeoutMinutes);
 
@@ -154,7 +156,7 @@ namespace LowLevelTests.Coverage.Core
 
 			using FileStream LogStream = new FileStream(LogFilePath, FileMode.Create, FileAccess.Write, FileShare.Read);
 			using StreamWriter LogWriter = new StreamWriter(LogStream) { AutoFlush = true };
-			System.Text.StringBuilder CapturedStdOut = new System.Text.StringBuilder();
+			System.Text.StringBuilder CapturedStdOut = OnStdOutLine == null ? new System.Text.StringBuilder() : null;
 			object WriteLock = new object();
 
 			Proc.OutputDataReceived += (Sender, E) =>
@@ -166,7 +168,14 @@ namespace LowLevelTests.Coverage.Core
 				lock (WriteLock)
 				{
 					LogWriter.WriteLine(E.Data);
-					CapturedStdOut.AppendLine(E.Data);
+					if (OnStdOutLine != null)
+					{
+						OnStdOutLine(E.Data);
+					}
+					else
+					{
+						CapturedStdOut.AppendLine(E.Data);
+					}
 				}
 			};
 			Proc.ErrorDataReceived += (Sender, E) =>
@@ -211,7 +220,7 @@ namespace LowLevelTests.Coverage.Core
 			string CapturedOutput;
 			lock (WriteLock)
 			{
-				CapturedOutput = CapturedStdOut.ToString();
+				CapturedOutput = CapturedStdOut?.ToString();
 			}
 			return new CaptureResult(ExitCode, TimedOut, CapturedOutput);
 		}

@@ -997,58 +997,56 @@ namespace LowLevelTests.Coverage.Core
 
 			string Args = string.Format("dump --publics --public-extras \"{0}\"", PdbPath);
 			string LogFilePath = Path.Combine(ToolLogDir, $"llvm-pdbutil-dump{ModuleSuffix}-{Guid.NewGuid():N}.txt");
+
+			// Parsed line-by-line as it streams; buffering a full PDB's dump into one string can OOM.
+			string PendingName = null;
+			void ParseLine(string Line)
+			{
+				int BacktickStart = Line.IndexOf('`');
+				if (Line.Contains("S_PUB32", StringComparison.Ordinal) && BacktickStart >= 0)
+				{
+					int BacktickEnd = Line.LastIndexOf('`');
+					if (BacktickEnd > BacktickStart)
+					{
+						PendingName = Line.Substring(BacktickStart + 1, BacktickEnd - BacktickStart - 1);
+					}
+					return;
+				}
+
+				string Trimmed = Line.Trim();
+				if (PendingName != null && Trimmed.StartsWith("flags = function,", StringComparison.Ordinal))
+				{
+					int AddrIndex = Trimmed.IndexOf("addr = ", StringComparison.Ordinal);
+					if (AddrIndex >= 0)
+					{
+						string AddrText = Trimmed.Substring(AddrIndex + "addr = ".Length).Trim();
+						int ColonIndex = AddrText.IndexOf(':');
+						if (ColonIndex > 0 &&
+							int.TryParse(AddrText.Substring(0, ColonIndex), out int Segment) &&
+							ulong.TryParse(AddrText.Substring(ColonIndex + 1), out ulong Offset) &&
+							SegmentRvas.TryGetValue(Segment, out ulong SegmentRva))
+						{
+							if (!Result.ContainsKey(PendingName))
+							{
+								Result[PendingName] = SegmentRva + Offset;
+							}
+						}
+					}
+					PendingName = null;
+				}
+				else if (Trimmed.Length == 0 || !Trimmed.StartsWith("flags", StringComparison.Ordinal))
+				{
+					PendingName = null;
+				}
+			}
+
 			TimeoutProcessRunner.CaptureResult ProcessResult = TimeoutProcessRunner.RunCaptureOutput(
-				LLVMPdbUtilPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger);
+				LLVMPdbUtilPath, Args, LogFilePath, TimeoutMinutes, OperationName, CommandUtils.Logger, OnStdOutLine: ParseLine);
 			CleanupSucceededLog(LogFilePath, ProcessResult.Succeeded);
 			if (!ProcessResult.Succeeded)
 			{
 				Log.Warning("llvm-pdbutil dump failed (exit code {0}{1}). See log: {2}", ProcessResult.ExitCode, ProcessResult.TimedOut ? ", timed out" : "", LogFilePath);
-				return Result;
-			}
-
-			string PendingName = null;
-			using (StringReader Reader = new StringReader(ProcessResult.Output))
-			{
-				string Line;
-				while ((Line = Reader.ReadLine()) != null)
-				{
-					int BacktickStart = Line.IndexOf('`');
-					if (Line.Contains("S_PUB32", StringComparison.Ordinal) && BacktickStart >= 0)
-					{
-						int BacktickEnd = Line.LastIndexOf('`');
-						if (BacktickEnd > BacktickStart)
-						{
-							PendingName = Line.Substring(BacktickStart + 1, BacktickEnd - BacktickStart - 1);
-						}
-						continue;
-					}
-
-					string Trimmed = Line.Trim();
-					if (PendingName != null && Trimmed.StartsWith("flags = function,", StringComparison.Ordinal))
-					{
-						int AddrIndex = Trimmed.IndexOf("addr = ", StringComparison.Ordinal);
-						if (AddrIndex >= 0)
-						{
-							string AddrText = Trimmed.Substring(AddrIndex + "addr = ".Length).Trim();
-							int ColonIndex = AddrText.IndexOf(':');
-							if (ColonIndex > 0 &&
-								int.TryParse(AddrText.Substring(0, ColonIndex), out int Segment) &&
-								ulong.TryParse(AddrText.Substring(ColonIndex + 1), out ulong Offset) &&
-								SegmentRvas.TryGetValue(Segment, out ulong SegmentRva))
-							{
-								if (!Result.ContainsKey(PendingName))
-								{
-									Result[PendingName] = SegmentRva + Offset;
-								}
-							}
-						}
-						PendingName = null;
-					}
-					else if (Trimmed.Length == 0 || !Trimmed.StartsWith("flags", StringComparison.Ordinal))
-					{
-						PendingName = null;
-					}
-				}
+				return new Dictionary<string, ulong>(StringComparer.Ordinal);
 			}
 
 			return Result;
