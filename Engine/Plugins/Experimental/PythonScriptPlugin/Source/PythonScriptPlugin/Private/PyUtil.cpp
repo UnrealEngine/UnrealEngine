@@ -21,8 +21,10 @@
 #include "PyWrapperFieldPath.h"
 #include "PyWrapperTypeRegistry.h"
 
+#include "Blueprint/BlueprintExceptionInfo.h"
 #include "HAL/FileManager.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
@@ -36,6 +38,7 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/Script.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
@@ -56,6 +59,75 @@ namespace UE::Python::Private
 {
 
 bool GIsRunningUserScript = false;
+
+// RaiseScriptError only ever broadcasts and returns; it never fails its own caller. A call whose
+// direct target is RaiseScriptError itself must not react to the broadcast it just caused.
+UFunction* GetRaiseScriptErrorFunction()
+{
+	static UFunction* CachedFunction = UKismetSystemLibrary::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, RaiseScriptError));
+	return CachedFunction;
+}
+
+// Name for a script exception type worth surfacing to Python, or nullptr for a debugging-only signal.
+const TCHAR* LexBlueprintExceptionType(EBlueprintExceptionType::Type InType)
+{
+	switch (InType)
+	{
+	case EBlueprintExceptionType::AccessViolation: return TEXT("AccessViolation");
+	case EBlueprintExceptionType::InfiniteLoop: return TEXT("InfiniteLoop");
+	case EBlueprintExceptionType::NonFatalError: return TEXT("NonFatalError");
+	case EBlueprintExceptionType::FatalError: return TEXT("FatalError");
+	case EBlueprintExceptionType::AbortExecution: return TEXT("AbortExecution");
+	case EBlueprintExceptionType::UserRaisedError: return TEXT("UserRaisedError");
+	default: return nullptr;
+	}
+}
+
+struct FScriptExceptionCapture
+{
+	bool bCaught = false;
+	FString Message;
+};
+
+// The innermost currently-active InvokeFunctionCall's capture, or null between calls. Game
+// thread only (InvokeFunctionCall already enforces this), so a plain pointer needs no locking.
+// Only one live at a time by construction, so a nested call's broadcast is never mistaken for
+// an outer, already-returned-from call's.
+FScriptExceptionCapture* GCurrentScriptExceptionCapture = nullptr;
+
+void HandleScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
+{
+	if (!GCurrentScriptExceptionCapture)
+	{
+		return;
+	}
+
+	const TCHAR* TypeName = LexBlueprintExceptionType(Info.GetType());
+	if (!TypeName)
+	{
+		// Debugging-only signal, not a real error.
+		return;
+	}
+
+	const FText& Description = Info.GetDescription();
+	GCurrentScriptExceptionCapture->Message = Description.IsEmpty() ? FString(TypeName) : Description.ToString();
+	GCurrentScriptExceptionCapture->bCaught = true;
+}
+
+FDelegateHandle GScriptExceptionHandlerHandle;
+
+#if WITH_EDITORONLY_DATA
+// Editor builds already have OnScriptException permanently bound, so this adds no new
+// global side effect there. Installed once: avoids a per-call delegate registration.
+void EnsureScriptExceptionHandlerInstalled()
+{
+	if (!GScriptExceptionHandlerHandle.IsValid())
+	{
+		GScriptExceptionHandlerHandle = FBlueprintCoreDelegates::OnScriptException.AddStatic(&HandleScriptException);
+	}
+}
+#endif
 
 }
 
@@ -630,7 +702,7 @@ void ImportDefaultValue(const FProperty* InProp, void* InPropValue, const FStrin
 bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBaseParamsAddr, const TCHAR* InErrorCtxt)
 {
 	// FEditorScriptExecutionGuard isn't thread-safe and most function calls might also not be thread-safe.
-	// Python editor code that creates threads and interact with the Unreal API will always hit this case 
+	// Python editor code that creates threads and interact with the Unreal API will always hit this case
 	// Instead of crashing, raise a Python Exception to alert the user
 	if (!IsInGameThread())
 	{
@@ -665,12 +737,56 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 		}
 	});
 
+	// Separate from FScriptExceptionHandler above: this is what RaiseScriptError and native VM
+	// exceptions broadcast on. Recorded here, raised only after ProcessEvent returns, since
+	// raising immediately can corrupt a nested, excluded RaiseScriptError call still in flight.
+	UE::Python::Private::FScriptExceptionCapture ScriptExceptionCapture;
+	UE::Python::Private::FScriptExceptionCapture* PreviousScriptExceptionCapture = UE::Python::Private::GCurrentScriptExceptionCapture;
+	FDelegateHandle LocalScriptExceptionDelegateHandle;
+	if (InFunc != UE::Python::Private::GetRaiseScriptErrorFunction())
+	{
+		UE::Python::Private::GCurrentScriptExceptionCapture = &ScriptExceptionCapture;
+#if WITH_EDITORONLY_DATA
+		UE::Python::Private::EnsureScriptExceptionHandlerInstalled();
+#else
+		// Outside the editor, other engine behavior keys off OnScriptException.IsBound(),
+		// so bind only per-call rather than leaving this bound permanently.
+		LocalScriptExceptionDelegateHandle = FBlueprintCoreDelegates::OnScriptException.AddStatic(&UE::Python::Private::HandleScriptException);
+#endif
+	}
+	ON_SCOPE_EXIT
+	{
+		UE::Python::Private::GCurrentScriptExceptionCapture = PreviousScriptExceptionCapture;
+#if !WITH_EDITORONLY_DATA
+		if (LocalScriptExceptionDelegateHandle.IsValid())
+		{
+			FBlueprintCoreDelegates::OnScriptException.Remove(LocalScriptExceptionDelegateHandle);
+		}
+#endif
+	};
+
 	FEditorScriptExecutionGuard ScriptGuard;
 	Py_BEGIN_ALLOW_THREADS
 	InObj->ProcessEvent((UFunction*)InFunc, InBaseParamsAddr);
 	Py_END_ALLOW_THREADS
 
+	if (ScriptExceptionCapture.bCaught)
+	{
+		FPyScopedGIL GIL;
+		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *ScriptExceptionCapture.Message);
+		bThrewException = true;
+	}
+
 	return !bThrewException;
+}
+
+void ShutdownScriptExceptionCapture()
+{
+	if (UE::Python::Private::GScriptExceptionHandlerHandle.IsValid())
+	{
+		FBlueprintCoreDelegates::OnScriptException.Remove(UE::Python::Private::GScriptExceptionHandlerHandle);
+		UE::Python::Private::GScriptExceptionHandlerHandle.Reset();
+	}
 }
 
 bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<FPyObjectPtr>* OutArgDefaults)

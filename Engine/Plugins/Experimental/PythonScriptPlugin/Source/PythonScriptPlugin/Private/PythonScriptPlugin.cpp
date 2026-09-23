@@ -14,6 +14,7 @@
 #include "PyConversion.h"
 #include "PyMethodWithClosure.h"
 #include "PyReferenceCollector.h"
+#include "PyUtil.h"
 #include "PyWrapperTypeRegistry.h"
 #include "EngineAnalytics.h"
 #include "Interfaces/IAnalyticsProvider.h"
@@ -1616,6 +1617,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	PyEngine::ShutdownModule();
 	PySlate::ShutdownModule();
 	PyCore::ShutdownModule();
+	ShutdownAsyncFunctionResultAwaitHelper();
 
 	PyUnrealModule.Reset();
 	PyDefaultGlobalDict.Reset();
@@ -1636,6 +1638,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	}
 
 	ShutdownPyWrappers();
+	PyUtil::ShutdownScriptExceptionCapture();
 	FPyReferenceCollector::Get().Shutdown();
 	FPyReferenceCollector::Get().PurgeUnrealGeneratedTypes();
 

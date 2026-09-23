@@ -20,6 +20,7 @@
 #include "PyEngine.h"
 #include "PyFileWriter.h"
 #include "PythonScriptPluginSettings.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "HAL/IConsoleManager.h"
@@ -83,6 +84,37 @@ static FAutoConsoleVariableRef CVarGPythonWrapperGenerationRaceDetector(
 #endif
 
 static bool GIsInMultithreadedGeneration = false;
+
+// File-level so ShutdownAsyncFunctionResultAwaitHelper() can release it before Py_Finalize().
+FPyObjectPtr GAsyncFunctionResultAwaitHelper;
+
+// Loads and caches the Python callable that implements AsyncFunctionResult's __await__.
+FPyObjectPtr GetAsyncFunctionResultAwaitHelper()
+{
+	if (!GAsyncFunctionResultAwaitHelper)
+	{
+		if (FPyObjectPtr Module = FPyObjectPtr::StealReference(PyImport_ImportModule("_async_function_result")))
+		{
+			GAsyncFunctionResultAwaitHelper = FPyObjectPtr::StealReference(PyObject_GetAttrString(Module, "await_async_function_result"));
+		}
+	}
+	return GAsyncFunctionResultAwaitHelper;
+}
+
+PyObject* AsyncFunctionResult_Await(PyObject* InSelf)
+{
+	FPyObjectPtr Helper = GetAsyncFunctionResultAwaitHelper();
+	if (!Helper)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, TEXT("Failed to load the AsyncFunctionResult await helper"));
+		return nullptr;
+	}
+	return PyObject_CallFunctionObjArgs(Helper, InSelf, nullptr);
+}
+
+PyAsyncMethods GAsyncFunctionResultAsyncMethods = {
+	.am_await = (unaryfunc)&AsyncFunctionResult_Await,
+};
 
 } // namespace UE::Python::Private
 
@@ -2067,6 +2099,12 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperObject);
 		GeneratedWrappedType->PyType.tp_base = SuperPyType ? SuperPyType : &PyWrapperObjectType;
 		GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
+	}
+
+	// Subclasses inherit this via tp_base slot inheritance, so it only needs setting once here.
+	if (InClass == UAsyncFunctionResult::StaticClass())
+	{
+		GeneratedWrappedType->PyType.tp_as_async = &UE::Python::Private::GAsyncFunctionResultAsyncMethods;
 	}
 
 	TSharedRef<FPyWrapperObjectMetaData> ObjectMetaData = MakeShared<FPyWrapperObjectMetaData>();
@@ -4273,6 +4311,11 @@ void ShutdownPyWrappers()
 	FPyWrapperFieldPathFactory::Get().Shutdown();
 	FPyWrapperTypeReinstancer::Get().Shutdown();
 	FPyWrapperTypeRegistry::Get().Shutdown();
+}
+
+void ShutdownAsyncFunctionResultAwaitHelper()
+{
+	UE::Python::Private::GAsyncFunctionResultAwaitHelper.Reset();
 }
 
 #endif	// WITH_PYTHON

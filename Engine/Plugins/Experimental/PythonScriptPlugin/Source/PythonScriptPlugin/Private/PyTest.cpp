@@ -135,6 +135,11 @@ void UPyTestObject::LegacyFuncTakingPyTestStruct(const FPyTestStruct& InStruct) 
 	FuncTakingPyTestStruct(InStruct);
 }
 
+int32 UPyTestObject::FuncPythonCallableOnly(const int32 InValue) const
+{
+	return InValue;
+}
+
 void UPyTestObject::FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct)
 {
 }

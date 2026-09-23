@@ -267,6 +267,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(DeprecatedFunction, DeprecationMessage="LegacyFuncTakingPyTestStruct is deprecated. Please use FuncTakingPyTestStruct instead."))
 	void LegacyFuncTakingPyTestStruct(const FPyTestStruct& InStruct) const;
 
+	// Exported to Python via PythonCallable alone, with no BlueprintCallable.
+	UFUNCTION(meta=(PythonCallable))
+	int32 FuncPythonCallableOnly(const int32 InValue) const;
+
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	void FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct = FPyTestStruct());
 

@@ -418,6 +418,9 @@ namespace PyUtil
 	/** Invoke a function call. Returns false if a Python exception was raised */
 	bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBaseParamsAddr, const TCHAR* InErrorCtxt);
 
+	/** Removes InvokeFunctionCall's persistent OnScriptException handler. */
+	void ShutdownScriptExceptionCapture();
+
 	/** Given a Python function, get the names of the arguments along with their default values */
 	bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<FPyObjectPtr>* OutArgDefaults = nullptr);
 

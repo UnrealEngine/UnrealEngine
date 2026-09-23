@@ -570,4 +570,7 @@ private:
 
 void ShutdownPyWrappers();
 
+// Must run before Py_Finalize(), unlike ShutdownPyWrappers() above.
+void ShutdownAsyncFunctionResultAwaitHelper();
+
 #endif	// WITH_PYTHON

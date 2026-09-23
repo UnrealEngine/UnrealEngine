@@ -62,6 +62,7 @@ struct FCaseSensitiveStringSetFuncs : BaseKeyFuncs<FString, FString>
 
 const FName ScriptNameMetaDataKey = TEXT("ScriptName");
 const FName ScriptNoExportMetaDataKey = TEXT("ScriptNoExport");
+const FName PythonCallableMetaDataKey = TEXT("PythonCallable");
 const FName ScriptMethodMetaDataKey = TEXT("ScriptMethod");
 const FName ScriptMethodSelfReturnMetaDataKey = TEXT("ScriptMethodSelfReturn");
 const FName ScriptMethodMutableMetaDataKey = TEXT("ScriptMethodMutable");
@@ -1729,7 +1730,7 @@ bool IsScriptExposedProperty(const FProperty* InProp)
 bool IsScriptExposedFunction(const UFunction* InFunc)
 {
 	return !InFunc->HasMetaData(ScriptNoExportMetaDataKey)
-		&& InFunc->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent)
+		&& (InFunc->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent) || InFunc->HasMetaData(PythonCallableMetaDataKey))
 		&& !InFunc->HasMetaData(BlueprintGetterMetaDataKey)
 		&& !InFunc->HasMetaData(BlueprintSetterMetaDataKey)
 		&& !InFunc->HasMetaData(BlueprintInternalUseOnlyMetaDataKey)

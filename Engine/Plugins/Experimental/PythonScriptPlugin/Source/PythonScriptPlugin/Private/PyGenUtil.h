@@ -39,6 +39,7 @@ namespace PyGenUtil
 {
 	extern const FName ScriptNameMetaDataKey;
 	extern const FName ScriptNoExportMetaDataKey;
+	extern const FName PythonCallableMetaDataKey;
 	extern const FName ScriptMethodMetaDataKey;
 	extern const FName ScriptMethodSelfReturnMetaDataKey;
 	extern const FName ScriptMethodMutableMetaDataKey;
