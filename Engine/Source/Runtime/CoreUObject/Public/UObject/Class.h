@@ -593,10 +593,7 @@ public:
 	using FConstSuperStructIterator = TObjectPtrLinkedListIteratorConst<UStruct, &UStruct::SuperStruct, true>;
 
 	// Constructors.
-	UStruct(const FObjectInitializer& ObjectInitializer) 
-	: Super(ObjectInitializer)
-	{
-	}
+	COREUOBJECT_API UStruct(const FObjectInitializer& ObjectInitializer);
 	COREUOBJECT_API UStruct( EStaticConstructor, int32 InSize, int32 InAlignment, EObjectFlags InFlags );
 	COREUOBJECT_API explicit UStruct(UStruct* InSuperStruct, SIZE_T ParamsSize = 0, SIZE_T Alignment = 0);
 	COREUOBJECT_API explicit UStruct(const FObjectInitializer& ObjectInitializer, UStruct* InSuperStruct, SIZE_T ParamsSize = 0, SIZE_T Alignment = 0 );

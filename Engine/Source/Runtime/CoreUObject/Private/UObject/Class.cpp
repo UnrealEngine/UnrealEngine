@@ -652,6 +652,14 @@ static int32 GetNextFieldPathSerialNumber()
 //
 // Constructors.
 //
+UStruct::UStruct(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
+	this->ReinitializeBaseChainArray();
+#endif
+}
+
 UStruct::UStruct(EStaticConstructor, int32 InSize, int32 InMinAlignment, EObjectFlags InFlags)
 	: UField(EC_StaticConstructor, InFlags)
 	, SuperStruct(nullptr)
@@ -665,6 +673,9 @@ UStruct::UStruct(EStaticConstructor, int32 InSize, int32 InMinAlignment, EObject
 	, PostConstructLink(nullptr)
 	, UnresolvedScriptProperties(nullptr)
 {
+#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
+	this->ReinitializeBaseChainArray();
+#endif
 #if WITH_EDITORONLY_DATA
 	FieldPathSerialNumber = GetNextFieldPathSerialNumber();
 	bHasAssetRegistrySearchableProperties = false;
