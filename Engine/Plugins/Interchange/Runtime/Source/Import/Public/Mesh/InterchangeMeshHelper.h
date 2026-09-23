@@ -134,6 +134,22 @@ namespace UE::Interchange::Private::MeshHelper
 		const bool bProcessingSkeletalMesh = false,
 		const bool bAlignSkeletalMeshInScene = false);
 
+	/**
+	 * The two names a mesh factory can give the material slot a dependency key asks for. A slot material
+	 * dependency key is the raw name the translator produced and is stored verbatim in
+	 * FStaticMaterial/FSkeletalMaterial::ImportedMaterialSlotName; the sibling MaterialSlotName that every
+	 * by-name lookup in UE matches is one of these two.
+	 */
+	struct FMaterialSlotNameCandidates
+	{
+		/** The key sanitized. What the slot is called unless a sibling key of the same mesh sanitized to the same thing. */
+		FName SanitizedName;
+
+		/** SanitizedName followed by a hash of the key. What the slot is called when it lost that race. */
+		FName DisambiguatedName;
+	};
+	INTERCHANGEIMPORT_API FMaterialSlotNameCandidates GetMaterialSlotNameCandidates(const FString& ImportedSlotName);
+
 	INTERCHANGEIMPORT_API void SkeletalMeshFactorySetupAssetMaterialArray(TArray<FSkeletalMaterial>& ExistMaterials
 		, TMap<FString, FString> ImportedSlotMaterialDependencies
 		, const UInterchangeBaseNodeContainer* NodeContainer

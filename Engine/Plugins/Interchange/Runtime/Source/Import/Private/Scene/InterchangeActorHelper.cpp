@@ -8,16 +8,15 @@
 #include "GameFramework/WorldSettings.h"
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetUserData.h"
-#include "InterchangeHelper.h"
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeImportReset.h"
-#include "InterchangeManager.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshActorFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneImportAsset.h"
 #include "InterchangeSceneNode.h"
+#include "Mesh/InterchangeMeshHelper.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
@@ -281,19 +280,16 @@ namespace UE::Interchange::ActorHelper
 			return MaterialIndex;
 		}
 
-		// Last resort, for a mesh that kept only the sanitized name: a UGeometryCache has a single
-		// MaterialSlotNames array holding it, and the viewer InterchangeMeshHelper builds over that array
-		// discards the imported name outright. So retry with the key put through the same transform the factory
-		// applied to it. Only MakeUniqueNameInSet's collision suffix cannot be reproduced from here, as it
-		// depends on the iteration order of the whole mesh's dependency map rather than on this one key - so two
-		// keys that collide once sanitized still miss, and the caller warns. Calling the manager's sanitizer is
-		// safe here because every caller of ApplySlotMaterialDependencies is on the game thread, and
-		// OnSanitizeName's bindings reach editor modules that are not thread safe.
-		FString SanitizedSlotName = ImportedSlotName.ToString();
-		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(SanitizedSlotName, ESanitizeNameTypeFlags::ObjectName);
+		using namespace UE::Interchange::Private::MeshHelper;
+		const FMaterialSlotNameCandidates SlotNameCandidates = GetMaterialSlotNameCandidates(ImportedSlotName.ToString());
 
-		const FName SanitizedName(UE::Interchange::MakeSanitizedName(SanitizedSlotName));
-		return SanitizedName != ImportedSlotName ? MeshComponent.GetMaterialIndex(SanitizedName) : INDEX_NONE;
+		const int32 DisambiguatedMaterialIndex = MeshComponent.GetMaterialIndex(SlotNameCandidates.DisambiguatedName);
+		if (DisambiguatedMaterialIndex != INDEX_NONE)
+		{
+			return DisambiguatedMaterialIndex;
+		}
+
+		return SlotNameCandidates.SanitizedName != ImportedSlotName ? MeshComponent.GetMaterialIndex(SlotNameCandidates.SanitizedName) : INDEX_NONE;
 	}
 
 	void ApplySlotMaterialDependencies(const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMeshActorFactoryNode& FactoryNode, UMeshComponent& MeshComponent, const UInterchangeMeshActorFactoryNode* PreviousFactoryNode)

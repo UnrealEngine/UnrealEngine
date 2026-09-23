@@ -19,6 +19,7 @@
 #include "Mesh/InterchangeMeshPayload.h"
 #include "MeshDescription.h"
 #include "MeshUVChannelInfo.h"
+#include "Misc/Crc.h"
 #include "Misc/PackageName.h"
 #include "Model.h"
 #include "NaniteAssemblyDataBuilder.h"
@@ -70,6 +71,28 @@ namespace UE::Interchange::Private::MeshHelper
 		}
 		UsedNames.Add(UniqueName);
 		return UniqueName;
+	}
+
+	FMaterialSlotNameCandidates GetMaterialSlotNameCandidates(const FString& ImportedSlotName)
+	{
+		FString SanitizedSlotName = ImportedSlotName;
+		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(SanitizedSlotName, ESanitizeNameTypeFlags::ObjectName);
+		SanitizedSlotName = UE::Interchange::MakeSanitizedName(SanitizedSlotName);
+
+		//Hash the key as it came in, never the sanitized form: the keys that collide are exactly the keys that
+		//sanitize alike, so hashing the sanitized name would hand them all the same suffix and disambiguate nothing.
+		//The result is persisted in asset data as part of MaterialSlotName, so the algorithm is frozen.
+		const uint32 ImportedSlotNameHash = FCrc::StrCrc32<TCHAR>(*ImportedSlotName);
+
+		//No separator between "_Hash" and the digits, deliberately. FName folds a trailing _<digits> into its number
+		//instead of keeping it in the string, and does so only when the digits carry no leading zero - so
+		//"_Hash_01234567" would stay a string while "_Hash_12345678" would not. Keeping a letter up against the
+		//digits makes the suffix a plain string for every hash value.
+		return FMaterialSlotNameCandidates
+		{
+			FName(SanitizedSlotName),
+			FName(FString::Printf(TEXT("%s_h%08X"), *SanitizedSlotName, ImportedSlotNameHash))
+		};
 	}
 
 	bool AddConvexGeomFromVertices(
@@ -1317,21 +1340,46 @@ namespace UE::Interchange::Private::MeshHelper
 		TArray<FName> SanitizedSlotNames;
 		{
 			SanitizedSlotNames.Reserve(ImportedMaterialCount);
-			TSet<FName> UsedSlotNames;
-			UsedSlotNames.Reserve(ImportedMaterialCount);
-			//Off the game thread: the manager must already exist, and OnSanitizeName's bindings reach editor modules that are not thread safe.
-			UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+
+			TArray<FMaterialSlotNameCandidates> SlotNameCandidates;
+			SlotNameCandidates.Reserve(ImportedMaterialCount);
+
+			TSet<FName> ReservedDisambiguatedNames;
+			ReservedDisambiguatedNames.Reserve(ImportedMaterialCount);
+
 			for (const TPair<FString, FString>& SlotMaterialDependency : ImportedSlotMaterialDependencies)
 			{
-				FString SanitizedSlotName = SlotMaterialDependency.Key;
-				InterchangeManager.SanitizeNameInline(SanitizedSlotName, ESanitizeNameTypeFlags::ObjectName);
-				const FName CandidateSlotName(UE::Interchange::MakeSanitizedName(SanitizedSlotName));
-				const FName SlotName = MakeUniqueNameInSet(CandidateSlotName, UsedSlotNames);
+				const FMaterialSlotNameCandidates& Candidates = SlotNameCandidates.Add_GetRef(GetMaterialSlotNameCandidates(SlotMaterialDependency.Key));
+				ReservedDisambiguatedNames.Add(Candidates.DisambiguatedName);
+			}
 
-				if (SlotName != CandidateSlotName)
+			TSet<FName> UsedSlotNames;
+			UsedSlotNames.Reserve(ImportedMaterialCount);
+
+			int32 CandidateIndex = 0;
+			for (const TPair<FString, FString>& SlotMaterialDependency : ImportedSlotMaterialDependencies)
+			{
+				const FMaterialSlotNameCandidates& Candidates = SlotNameCandidates[CandidateIndex++];
+
+				FName SlotName = Candidates.SanitizedName;
+				if (UsedSlotNames.Contains(SlotName) || ReservedDisambiguatedNames.Contains(SlotName))
 				{
-					UE_LOGF(LogInterchangeImport, Warning, "Material slot '%ls' collides with another slot name once sanitized, renamed to '%ls'.", *SlotMaterialDependency.Key, *SlotName.ToString());
+					SlotName = MakeUniqueNameInSet(Candidates.DisambiguatedName, UsedSlotNames);
+
+					if (SlotName == Candidates.DisambiguatedName)
+					{
+						UE_LOGF(LogInterchangeImport, Warning, "Material slot '%ls' collides with another slot name once sanitized, renamed to '%ls'.", *SlotMaterialDependency.Key, *SlotName.ToString());
+					}
+					else
+					{
+						UE_LOGF(LogInterchangeImport, Warning, "Material slots '%ls' and another slot of this mesh sanitize and hash identically, so '%ls' had to be named '%ls'. Material overrides naming either slot may be applied to the wrong one. Rename one of the two slots in the source file to resolve this.", *SlotMaterialDependency.Key, *SlotMaterialDependency.Key, *SlotName.ToString());
+					}
 				}
+				else
+				{
+					UsedSlotNames.Add(SlotName);
+				}
+
 				SanitizedSlotNames.Add(SlotName);
 			}
 		}
