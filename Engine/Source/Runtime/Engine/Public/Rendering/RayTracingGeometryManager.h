@@ -3,6 +3,7 @@
 
 #include "RayTracingGeometryManagerInterface.h"
 
+#include "SceneRenderingAllocator.h"
 #include "Containers/SparseArray.h"
 #include "Containers/Map.h"
 #include "IO/IoBuffer.h"
@@ -77,7 +78,10 @@ private:
 		bool bReleaseBuffersAfterBuild = false;
 	};
 
-	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers);
+	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams, TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers);
+
+	void RemoveBuildRequestAt(uint32 InRequestIndex);
+	void BumpBuildRequestVersion(uint32 InRequestIndex);
 
 	void ReleaseRayTracingGeometryGroupReference(RayTracing::FGeometryGroupHandle Handle);
 
@@ -91,10 +95,6 @@ private:
 
 	TSparseArray<FBuildRequest> GeometryBuildRequests;
 	TArray<uint16> GeometryBuildRequestsVersions;
-
-	// Working array with all active build build params in the RHI
-	TArray<FBuildRequest> SortedRequests;
-	TArray<FRayTracingGeometryBuildParams> BuildParams;
 
 	// Operations such as registering geometry/groups can be done from different render command pipes (eg: SkeletalMesh)
 	// so need to use critical section in relevant functions

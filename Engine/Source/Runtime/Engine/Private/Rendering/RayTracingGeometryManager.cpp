@@ -571,11 +571,14 @@ static float GetInitialBuildPriority(ERTAccelerationStructureBuildPriority InBui
 RayTracing::FBuildRequestHandle FRayTracingGeometryManager::RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode)
 {
 	check(InGeometry->RayTracingBuildRequestIndex.IsNull());
+	checkf(InBuildMode == EAccelerationStructureBuildMode::Build || InGeometry->GetInitializer().bAllowUpdate,
+		TEXT("Update build requested for ray tracing geometry (%s) that was not created with bAllowUpdate."),
+		*InGeometry->GetInitializer().DebugName.ToString());
 
 	FBuildRequest Request;
 	Request.BuildPriority = GetInitialBuildPriority(InPriority);
 	Request.Owner = InGeometry;
-	Request.BuildMode = EAccelerationStructureBuildMode::Build;
+	Request.BuildMode = InBuildMode;
 
 	FScopeLock ScopeLock(&RequestCS);
 
@@ -608,9 +611,19 @@ void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FBuildRequestHan
 
 	BuildRequest.Owner->RayTracingBuildRequestIndex = {};
 
-	const uint32 RequestIndex = GetHandleIndex(InRequestHandle);
-	GeometryBuildRequests.RemoveAt(RequestIndex);
-	GeometryBuildRequestsVersions[RequestIndex] = GetNextHandleVersion(GeometryBuildRequestsVersions[RequestIndex]);
+	RemoveBuildRequestAt(GetHandleIndex(InRequestHandle));
+}
+
+void FRayTracingGeometryManager::RemoveBuildRequestAt(uint32 InRequestIndex)
+{
+	GeometryBuildRequests.RemoveAt(InRequestIndex);
+	BumpBuildRequestVersion(InRequestIndex);
+}
+
+void FRayTracingGeometryManager::BumpBuildRequestVersion(uint32 InRequestIndex)
+{
+	// Freed slots get reused by later requests, so the version must change or outstanding handles to the old request would alias the new one.
+	GeometryBuildRequestsVersions[InRequestIndex] = GetNextHandleVersion(GeometryBuildRequestsVersions[InRequestIndex]);
 }
 
 bool FRayTracingGeometryManager::IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group)
@@ -1812,16 +1825,18 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 
 	FScopeLock ScopeLock(&RequestCS);
 
-	TArray<FRayTracingGeometry*> ReleaseBuffers;
+	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator> BuildParams;
+	BuildParams.Reserve(InGeometries.Num());
+	TArray<FRayTracingGeometry*, SceneRenderingAllocator> ReleaseBuffers;
+	ReleaseBuffers.Reserve(InGeometries.Num());
 
-	BuildParams.Empty(FMath::Max(BuildParams.Max(), InGeometries.Num()));
 	for (const FRayTracingGeometry* Geometry : InGeometries)
 	{
 		if (Geometry->HasPendingBuildRequest())
 		{
 			const uint32 RequestIndex = GetHandleIndex(Geometry->RayTracingBuildRequestIndex);
 			SetupBuildParams(GetBuildRequest(Geometry->RayTracingBuildRequestIndex), BuildParams, ReleaseBuffers);
-			GeometryBuildRequests.RemoveAt(RequestIndex);
+			RemoveBuildRequestAt(RequestIndex);
 		}
 	}
 
@@ -1852,22 +1867,19 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 		return;
 	}
 
-	checkf(BuildParams.IsEmpty(), TEXT("Unexpected entries in BuildParams. The array should've been reset at the end of the previous call."));
-	checkf(SortedRequests.IsEmpty(), TEXT("Unexpected entries in SortedRequests. The array should've been reset at the end of the previous call."));
-
-	TArray<FRayTracingGeometry*> ReleaseBuffers;
-
-	BuildParams.Empty(FMath::Max(BuildParams.Max(), GeometryBuildRequests.Num()));
+	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator> BuildParams;
+	BuildParams.Reserve(GeometryBuildRequests.Num());
+	TArray<FRayTracingGeometry*, SceneRenderingAllocator> ReleaseBuffers;
+	ReleaseBuffers.Reserve(GeometryBuildRequests.Num());
 
 	if (GRayTracingMaxBuiltPrimitivesPerFrame <= 0)
 	{
 		// no limit -> no need to sort
 
-		SortedRequests.Empty(); // free potentially allocated memory
-
-		for (FBuildRequest& Request : GeometryBuildRequests)
+		for (const FBuildRequest& Request : GeometryBuildRequests)
 		{
 			SetupBuildParams(Request, BuildParams, ReleaseBuffers);
+			BumpBuildRequestVersion(GetHandleIndex(Request.RequestHandle));
 		}
 
 		// after setting up build params can clear the whole array
@@ -1875,7 +1887,8 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 	}
 	else
 	{
-		SortedRequests.Empty(FMath::Max(SortedRequests.Max(), GeometryBuildRequests.Num()));
+		TArray<FBuildRequest, SceneRenderingAllocator> SortedRequests;
+		SortedRequests.Reserve(GeometryBuildRequests.Num());
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SortRequests);
@@ -1895,13 +1908,13 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 		// process n requests each 'frame'
 		uint64 PrimitivesBuild = 0;
 		bool bAddBuildRequest = true;
-		for (FBuildRequest& Request : SortedRequests)
+		for (const FBuildRequest& Request : SortedRequests)
 		{
 			if (bAddBuildRequest || Request.BuildPriority >= 1.0f) // always build immediate requests
 			{
 				const uint32 RequestIndex = GetHandleIndex(Request.RequestHandle);
 				SetupBuildParams(Request, BuildParams, ReleaseBuffers);
-				GeometryBuildRequests.RemoveAt(RequestIndex);
+				RemoveBuildRequestAt(RequestIndex);
 
 				// Requested enough?
 				PrimitivesBuild += Request.Owner->GetInitializer().TotalPrimitiveCount;
@@ -1912,12 +1925,11 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 			}
 			else
 			{
-				// Increment priority to make sure requests don't starve
-				Request.BuildPriority += GRayTracingPendingBuildPriorityBoostPerFrame;
+				// Increment priority to make sure requests don't starve.
+				// SortedRequests only holds copies, so the boost has to go to the persistent entry to carry over to the next frame.
+				GetBuildRequest(Request.RequestHandle).BuildPriority += GRayTracingPendingBuildPriorityBoostPerFrame;
 			}
 		}
-
-		SortedRequests.Reset();
 	}
 
 	// kick actual build request to RHI command list
@@ -1925,8 +1937,6 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 	{
 		InCmdList.BuildAccelerationStructures(BuildParams);
 	}
-
-	BuildParams.Reset();
 
 	for (FRayTracingGeometry* Geometry : ReleaseBuffers)
 	{
@@ -1937,7 +1947,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 	}
 }
 
-void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers)
+void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams, TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers)
 {
 	FRHIRayTracingGeometry* RayTracingGeometryRHI = InBuildRequest.Owner->GetRHI();
 	const FRayTracingGeometryInitializer& GeometryInitializer = InBuildRequest.Owner->GetInitializer();
@@ -1966,7 +1976,7 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 	FRayTracingGeometryBuildParams BuildParam;
 	BuildParam.Geometry = RayTracingGeometryRHI;
 	BuildParam.BuildMode = InBuildRequest.BuildMode;
-	InBuildParams.Add(BuildParam);
+	OutBuildParams.Add(BuildParam);
 
 	if (!InBuildRequest.Owner->GroupHandle.IsNull())
 	{
@@ -1975,7 +1985,7 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 
 	if (InBuildRequest.bReleaseBuffersAfterBuild)
 	{
-		InReleaseBuffers.Add(InBuildRequest.Owner);
+		OutReleaseBuffers.Add(InBuildRequest.Owner);
 	}
 }
 
