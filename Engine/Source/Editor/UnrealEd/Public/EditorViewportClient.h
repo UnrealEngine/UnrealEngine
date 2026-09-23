@@ -708,6 +708,12 @@ public:
 	/** Sets whether or not this viewport is allowed to be possessed by cinematic/scrubbing tools */
 	void SetAllowCinematicControl( bool bInAllowCinematicControl) { bAllowCinematicControl = bInAllowCinematicControl; }
 
+	/** Sequencer playback status for this viewport. */
+	ESequencerState GetSequencerState() const { return SequencerState; }
+
+	/** Called by Sequencer when playback status changes. */
+	void SetSequencerState(ESequencerState InSequencerState) { SequencerState = InSequencerState; }
+
 	/** 
 	 * Normally we disable all viewport rendering when the editor is minimized, but the 
 	 * render commands may need to be processed regardless (like if we were outputting to a monitor via capture card). 
@@ -1698,6 +1704,9 @@ public:
 
 	/** Delegate used to get the visibility of this client from a slate viewport layout and tab configuration */
 	FViewportStateGetter VisibilityDelegate; 
+
+	/** Sequencer playback status. */
+	ESequencerState SequencerState = ESS_None;
 
 	/** The viewport's scene view state. */
 	FSceneViewStateReference ViewState;

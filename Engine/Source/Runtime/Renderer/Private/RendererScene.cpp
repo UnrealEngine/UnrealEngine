@@ -386,8 +386,6 @@ FSceneViewState::FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewSta
 	MaterialTextureCachedMipBias = BIG_NUMBER;
 	LandscapeCachedMipBias = BIG_NUMBER;
 
-	SequencerState = ESS_None;
-
 	bIsStereoView = false;
 
 	bRoundRobinOcclusionEnabled = false;

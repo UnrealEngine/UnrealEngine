@@ -944,6 +944,9 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, LODDistanceFactor(InitOptions.LODDistanceFactor)
 	, bCameraCut(InitOptions.bInCameraCut)
 	, CursorPos(InitOptions.CursorPos)
+#if WITH_EDITOR
+	, SequencerState(InitOptions.SequencerState)
+#endif
 	, bIsGameView(false)
 	, bIsViewInfo(false)
 	, bIsSceneCapture(InitOptions.bIsSceneCapture)

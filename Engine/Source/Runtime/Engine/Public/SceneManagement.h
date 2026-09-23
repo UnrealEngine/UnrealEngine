@@ -105,13 +105,6 @@ struct FTemporalLODState
 	}
 };
 
-enum ESequencerState
-{
-	ESS_None,
-	ESS_Paused,
-	ESS_Playing,
-};
-
 /**
  * The scene manager's persistent view state.
  */
@@ -153,10 +146,6 @@ public:
 
 	virtual void SetExposureCompensationCurve(class UCurveFloat* NewCurve) = 0;
 
-	virtual void SetSequencerState(ESequencerState InSequencerState) = 0;
-
-	virtual ESequencerState GetSequencerState() const = 0;
-
 	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
 	virtual float GetPreExposure() const = 0;
 
@@ -196,6 +185,17 @@ public:
 	FSceneViewState* GetConcreteViewState()
 	{
 		return nullptr;
+	}
+
+	UE_DEPRECATED(6.0, "SequencerState moved to FSceneView")
+	void SetSequencerState(ESequencerState InSequencerState)
+	{
+	}
+
+	UE_DEPRECATED(6.0, "SequencerState moved to FSceneView")
+	ESequencerState GetSequencerState() const
+	{
+		return ESS_None;
 	}
 
 	UE_DEPRECATED(6.0, "The renderer owns temporal LOD updates; use the const overload to read it")

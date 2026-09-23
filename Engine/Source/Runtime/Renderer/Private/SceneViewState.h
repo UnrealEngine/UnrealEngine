@@ -458,9 +458,6 @@ public:
 	/** Potentially shared to save memory in cases where multiple view states share a common origin, such as cube map capture faces. */
 	TRefCountPtr<FPersistentGlobalDistanceFieldData> GlobalDistanceFieldData;
 
-	// Sequencer state for view management
-	ESequencerState SequencerState;
-
 	FTemporalLODState TemporalLODState;
 
 	FSceneViewState* SplitScreenDebugViewState = nullptr;
@@ -564,12 +561,6 @@ public:
 
 	// InScene is passed in, as the Scene pointer in the class itself may be null, if it was allocated without a scene.
 	void TrimHistoryRenderTargets(const FScene* InScene);
-
-	/**
-	 * Calculates and stores the scale factor to apply to motion vectors based on the current game
-	 * time and view post process settings.
-	 */
-	void UpdateMotionBlurTimeScale(const FViewInfo& View);
 
 	/** 
 	 * Called every frame after UpdateLastRenderTime, sets up the information for the lagged temporal LOD transition
@@ -788,16 +779,6 @@ public:
 
 	virtual SIZE_T GetSizeBytes() const override;
 	uint64 GetGPUSizeBytes(bool bLogSizes = false) const;
-
-	virtual void SetSequencerState(ESequencerState InSequencerState) override
-	{
-		SequencerState = InSequencerState;
-	}
-
-	virtual ESequencerState GetSequencerState() const override
-	{
-		return SequencerState;
-	}
 
 	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution) override;
 	virtual void RemoveLumenSceneData(FSceneInterface* InScene) override;

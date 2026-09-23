@@ -154,7 +154,6 @@ bool IsVisualizeMotionBlurEnabled(const FViewInfo& View)
 
 bool IsMotionBlurScatterRequired(const FViewInfo& View, const FScreenPassTextureViewport& SceneViewport)
 {
-	const FSceneViewState* ViewState = View.ViewState;
 	const float ViewportWidth = SceneViewport.Rect.Width();
 
 	// Normalize percentage value.
@@ -170,7 +169,11 @@ bool IsMotionBlurScatterRequired(const FViewInfo& View, const FScreenPassTexture
 	const bool bIsScatterRequiredByVelocityLength = VelocityMaxInTiles > TileDistanceMaxGathered;
 
 	// Cinematic is paused.
-	const bool bInPausedCinematic = (ViewState && ViewState->GetSequencerState() == ESS_Paused);
+#if WITH_EDITOR
+	const bool bInPausedCinematic = View.SequencerState == ESS_Paused;
+#else
+	const bool bInPausedCinematic = false;
+#endif
 
 	// Use the scatter approach if requested by cvar or we're in a paused cinematic (higher quality).
 	const bool bIsScatterRequiredByUser = CVarMotionBlurScatter.GetValueOnRenderThread() == 1 || bInPausedCinematic;

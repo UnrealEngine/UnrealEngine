@@ -1649,6 +1649,12 @@ public:
 	/** Rolls the lagged camera origin samples this view's dithered LOD transitions blend between. */
 	void UpdateTemporalLODTransition();
 
+	/**
+	 * Calculates and stores the scale factor to apply to motion vectors, based on the current game time
+	 * and this view's post process settings.
+	 */
+	void UpdateMotionBlurTimeScale();
+
 	/** Tells whether the eye adaptation buffer exists, without allocating it. */
 	bool HasValidEyeAdaptationBuffer() const;
 

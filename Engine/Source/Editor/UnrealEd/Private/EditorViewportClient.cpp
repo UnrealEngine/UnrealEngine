@@ -1388,6 +1388,7 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 
 	ViewInitOptions.OverrideFarClippingPlaneDistance = FarPlane;
 	ViewInitOptions.CursorPos = CurrentMousePos;
+	ViewInitOptions.SequencerState = SequencerState;
 
 #if !UE_BUILD_SHIPPING
 	{

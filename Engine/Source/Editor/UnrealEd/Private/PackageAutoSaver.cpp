@@ -1259,7 +1259,7 @@ bool FPackageAutoSaver::CanAutoSave(const bool bForceAutoSave) const
 	bool bIsSequencerPlaying = false;
 	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
 	{
-		if (LevelVC && LevelVC->AllowsCinematicControl() && LevelVC->ViewState.GetReference()->GetSequencerState() == ESS_Playing)
+		if (LevelVC && LevelVC->AllowsCinematicControl() && LevelVC->GetSequencerState() == ESS_Playing)
 		{
 			bIsSequencerPlaying = true;
 			break;

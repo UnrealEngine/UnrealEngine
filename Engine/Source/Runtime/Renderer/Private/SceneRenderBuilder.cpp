@@ -233,9 +233,6 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 
 			FSceneViewState* SecondViewState = SourceViewState->SplitScreenDebugViewState;
 
-			// Propagate this user writable field between FSceneViewState
-			SecondViewState->SequencerState = SourceViewState->SequencerState;
-
 			// Add or remove optional Lumen scene for second view state
 			if (CVarSplitScreenDebugLumenScene.GetValueOnGameThread())
 			{

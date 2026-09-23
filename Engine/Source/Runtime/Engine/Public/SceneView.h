@@ -14,6 +14,7 @@
 #include "Math/MirrorMatrix.h"
 #include "PrimitiveComponentId.h"
 #include "RenderResource.h"
+#include "SceneTypes.h"
 #include "SceneViewOwner.h"
 #include "ShowFlags.h"
 #include "StereoRendering.h"
@@ -231,6 +232,11 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 
 	/** Parameters controlling the rendering (FOV and scale) of first person primitives. */
 	FFirstPersonParameters FirstPersonParams;
+
+#if WITH_EDITOR
+	/** Sequencer playback status for this view, used by inter frame effects such as motion blur. */
+	ESequencerState SequencerState = ESS_None;
+#endif
 
 	/** Whether this view is being used to render a scene capture. */
 	bool bIsSceneCapture;
@@ -1677,6 +1683,11 @@ public:
 	
 	// -1,-1 if not setup
 	FIntPoint CursorPos;
+
+#if WITH_EDITOR
+	/** Sequencer playback status for this view. */
+	ESequencerState SequencerState;
+#endif
 
 	/** True if this scene was created from a game world. */
 	bool bIsGameView;

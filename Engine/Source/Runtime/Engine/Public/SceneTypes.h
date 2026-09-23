@@ -41,6 +41,14 @@ struct FCustomPrimitiveData
 	TArray<float> Data;
 };
 
+/** Sequencer playback status. */
+enum ESequencerState
+{
+	ESS_None,
+	ESS_Paused,
+	ESS_Playing,
+};
+
 /** Different light component types. The enum uses values defined in a shared header with shader code so that the two sides are always consistent. */
 enum ELightComponentType
 {

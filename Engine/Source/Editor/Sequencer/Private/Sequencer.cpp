@@ -4860,7 +4860,7 @@ void FSequencer::SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatu
 	{
 		if (LevelVC && LevelVC->AllowsCinematicControl())
 		{
-			LevelVC->ViewState.GetReference()->SetSequencerState(SequencerState);
+			LevelVC->SetSequencerState(SequencerState);
 		}
 	}
 

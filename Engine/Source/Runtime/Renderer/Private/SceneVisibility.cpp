@@ -5951,9 +5951,8 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 			// Offline renders always control the timestep for the view and always need the timescales calculated.
 			if (!ViewFamily.bWorldIsPaused || View.bIsOfflineRender)
 			{
-				ViewState->UpdateMotionBlurTimeScale(View);
+				View.UpdateMotionBlurTimeScale();
 			}
-			
 
 			ViewState->PrevFrameNumber = ViewState->PendingPrevFrameNumber;
 			ViewState->PendingPrevFrameNumber = View.Family->FrameNumber;
@@ -6027,42 +6026,50 @@ void FViewInfo::UpdateTemporalLODTransition()
 	}
 }
 
-void FSceneViewState::UpdateMotionBlurTimeScale(const FViewInfo& View)
+void FViewInfo::UpdateMotionBlurTimeScale()
 {
-	const int32 MotionBlurTargetFPS = View.FinalPostProcessSettings.MotionBlurTargetFPS;
+	if (!ViewState)
+	{
+		return;
+	}
+
+	const int32 MotionBlurTargetFPS = FinalPostProcessSettings.MotionBlurTargetFPS;
 
 	// Ensure we can divide by the Delta Time later without a divide by zero.
-	float DeltaRealTime = FMath::Max(View.Family->Time.GetDeltaRealTimeSeconds(), SMALL_NUMBER);
+	float DeltaRealTime = FMath::Max(Family->Time.GetDeltaRealTimeSeconds(), SMALL_NUMBER);
 
 	// Track the current FPS by using an exponential moving average of the current delta time.
 	if (MotionBlurTargetFPS <= 0)
 	{
+#if WITH_EDITOR
 		// Keep motion vector lengths stable for paused sequencer frames.
-		if (GetSequencerState() == ESS_Paused)
+		if (SequencerState == ESS_Paused)
 		{
 			// Reset the moving average to the current delta time.
-			MotionBlurTargetDeltaTime = DeltaRealTime;
+			ViewState->MotionBlurTargetDeltaTime = DeltaRealTime;
 		}
 		else
+#endif
 		{
 			// Smooth the target delta time using a moving average.
-			MotionBlurTargetDeltaTime = FMath::Lerp(MotionBlurTargetDeltaTime, DeltaRealTime, 0.1f);
+			ViewState->MotionBlurTargetDeltaTime = FMath::Lerp(ViewState->MotionBlurTargetDeltaTime, DeltaRealTime, 0.1f);
 		}
 	}
 	else // Track a fixed target FPS.
 	{
+#if WITH_EDITOR
 		// Keep motion vector lengths stable for paused sequencer frames. Assumes a 60 FPS tick.
 		// Tuned for content compatibility with existing content when target is the default 30 FPS.
-		if (GetSequencerState() == ESS_Paused)
+		if (SequencerState == ESS_Paused)
 		{
 			DeltaRealTime = 1.0f / 60.0f;
 		}
+#endif
 
-
-		MotionBlurTargetDeltaTime = 1.0f / static_cast<float>(MotionBlurTargetFPS);
+		ViewState->MotionBlurTargetDeltaTime = 1.0f / static_cast<float>(MotionBlurTargetFPS);
 	}
 
-	MotionBlurTimeScale = MotionBlurTargetDeltaTime / DeltaRealTime;
+	ViewState->MotionBlurTimeScale = ViewState->MotionBlurTargetDeltaTime / DeltaRealTime;
 }
 
 void FDeferredShadingSceneRenderer::ComputeLightVisibility()
