@@ -1247,11 +1247,11 @@ void FMetalViewport::Present(FMetalCommandBuffer* CommandBuffer, bool bLockToVsy
 void FMetalViewport::GetDrawableImmersiveTextures(EMetalViewportAccessFlag Accessor, cp_drawable_t SwiftDrawable, MTL::Texture*& OutColorTexture, MTL::Texture*& OutDepthTexture)
 {
 	check(SwiftDrawable != nullptr);
-	
+
 	// get the color texture out and use that with the RHI
 	uint32 Index = GetViewportIndex(Accessor);
 	uint32 TextureCount = cp_drawable_get_texture_count(SwiftDrawable);
-	check(TextureCount = 1);
+	check(TextureCount == 1);
 	OutColorTexture = (__bridge MTL::Texture*)cp_drawable_get_color_texture(SwiftDrawable, 0);
 	OutDepthTexture = (__bridge MTL::Texture*)cp_drawable_get_depth_texture(SwiftDrawable, 0);
 	DrawableTextures[Index] = OutColorTexture;
