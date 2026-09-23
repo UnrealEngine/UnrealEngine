@@ -21,7 +21,17 @@ class IWorldPartitionActorLoaderInterface
 
 #if WITH_EDITOR
 	using FReferenceMap = TMap<FGuid, FWorldPartitionReference>;
-	using FActorReferenceMap = TMap<FGuid, FReferenceMap>;
+
+	/** References held for one walked actor: the actor and everything transitively reachable through its desc references */
+	struct FActorReferences
+	{
+		FReferenceMap References;
+
+		/** The walk skipped a deleted (unsaved) actor; it should be redone on the next refresh */
+		bool bWalkWasTruncated = false;
+	};
+
+	using FActorReferenceMap = TMap<FGuid, FActorReferences>;
 	using FContainerReferenceMap = TMap<TWeakObjectPtr<UActorDescContainerInstance>, FActorReferenceMap>;
 
 public:

@@ -148,7 +148,10 @@ void IWorldPartitionActorLoaderInterface::ILoaderAdapter::RefreshLoadedState()
 
 				if (ShouldActorBeLoaded(ActorHandle))
 				{
-					if (!ActorReferences || !ActorReferences->Contains(ActorHandle->GetGuid()))
+					// A truncated entry must be walked again even though it still holds references: it stays
+					// truncated until the deletion that truncated it is undone or saved
+					const FActorReferences* ExistingReferences = ActorReferences ? ActorReferences->Find(ActorHandle->GetGuid()) : nullptr;
+					if (!ExistingReferences || ExistingReferences->bWalkWasTruncated)
 					{
 						ActorsToLoad.Add(ActorHandle);
 					}
@@ -296,13 +299,25 @@ void IWorldPartitionActorLoaderInterface::ILoaderAdapter::PostLoadedStateChanged
 
 void IWorldPartitionActorLoaderInterface::ILoaderAdapter::AddReferenceToActor(FWorldPartitionHandle& ActorHandle)
 {
-	TFunction<void(const FWorldPartitionHandle&, FReferenceMap&)> AddReferences = [this, &AddReferences](const FWorldPartitionHandle& Handle, FReferenceMap& ReferenceMap)
+	bool bSkippedDeletedActor = false;
+	TFunction<void(const FWorldPartitionHandle&, FReferenceMap&)> AddReferences = [this, &AddReferences, &bSkippedDeletedActor](const FWorldPartitionHandle& Handle, FReferenceMap& ReferenceMap)
 	{
 		const FWorldPartitionActorDescInstance* ActorDescInstance = *Handle;
+
+		// Skip actors deleted in memory but whose deletion is not saved yet: their desc still exists and
+		// still lists references, but neither they nor actors only reachable through them should be loaded.
+		// Don't use GetActor() which flushes async loads
+		if (AActor* Actor = ActorDescInstance->ActorPtr.Get(/*bEvenIfPendingKill*/true); Actor && !IsValid(Actor))
+		{
+			// Since this is a recursive call, will mark that it found at least one skipped actor during the walk
+			bSkippedDeletedActor = true;
+			return;
+		}
+
 		if (!ReferenceMap.Contains(ActorDescInstance->GetGuid()))
 		{
 			ReferenceMap.Emplace(ActorDescInstance->GetGuid(), Handle.ToReference());
-			
+
 			for (const FGuid& ReferencedActorGuid : ActorDescInstance->GetReferences())
 			{
 				FWorldPartitionHandle ReferenceActorHandle(Handle->GetContainerInstance(), ReferencedActorGuid);
@@ -315,8 +330,15 @@ void IWorldPartitionActorLoaderInterface::ILoaderAdapter::AddReferenceToActor(FW
 		}
 	};
 
+	// Build the new references before replacing any previous entry, so redoing a walk cannot transiently
+	// unload actors referenced by both walks
+	FReferenceMap NewReferences;
+	AddReferences(ActorHandle, NewReferences);
+
+	// Walks that skipped a deleted actor are marked truncated and redone on RefreshLoadedState, so they
+	// recover the skipped references when the deletion is undone, or complete once it is saved
 	FActorReferenceMap& ActorReferences = GetContainerReferences(ActorHandle->GetContainerInstance());
-	AddReferences(ActorHandle, ActorReferences.Emplace(ActorHandle->GetGuid()));
+	ActorReferences.Emplace(ActorHandle->GetGuid(), FActorReferences{ MoveTemp(NewReferences), bSkippedDeletedActor });
 }
 
 void IWorldPartitionActorLoaderInterface::ILoaderAdapter::RemoveReferenceToActor(FWorldPartitionHandle& ActorHandle)
