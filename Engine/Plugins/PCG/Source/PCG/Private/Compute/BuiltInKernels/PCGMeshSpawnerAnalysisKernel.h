@@ -13,8 +13,8 @@ namespace PCGSMSpawnerAnalysisConstants
 	/** Hash table of occupied (value, cell) slots when cells are hashed (1 element placeholder when dense). */
 	const FName CellHashTablePinLabel = TEXT("CellHashTable");
 
-	/** Number of uint32 entries per-(primitive, culling cell) in the CullingCellMinMaxPositions buffer: 3 inv-min position, 3 max position. */
-	constexpr int32 PositionStride = 6;
+	/** Number of uint32 entries per-(primitive, culling cell) in the CullingCellMinMaxPositions buffer: 3 inv-min position, 3 max position, complemented min scale, max scale. */
+	constexpr int32 PositionStride = 8;
 
 	/** Attribute holding the linear spatial cell id per hash slot. Present only when cells are hashed. */
 	const FName CellIdAttributeName = TEXT("CellId");

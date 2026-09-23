@@ -101,7 +101,8 @@ void FFastGeoInstancedStaticMeshComponent::InitializeFromComponent(UActorCompone
 		const FVector PrimitiveWorldSpaceOffset(PrimitiveWorldSpacePositionHigh);
 
 		// Build spatial hash data and get reorder table (empty if already in optimal order)
-		FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(InstanceCount, [&](int32 InstanceIndex) -> FSphere
+		FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(InstanceCount,
+		[this, &PrimitiveToRelativeWorld, &MeshBounds, &PrimitiveWorldSpaceOffset](int32 InstanceIndex) -> FInstanceDataHelpers::FSphereAndScale
 		{
 			FMatrix InstanceTransform;
 			if (bUseHighPrecisionPerInstanceSMData)
@@ -116,7 +117,7 @@ void FFastGeoInstancedStaticMeshComponent::InitializeFromComponent(UActorCompone
 			const FRenderTransform InstanceLocalToWorld = FRenderTransform(InstanceTransform) * PrimitiveToRelativeWorld;
 			FSphere Result(LocalSphere.TransformBy(InstanceLocalToWorld.ToMatrix44f()));
 			Result.Center += PrimitiveWorldSpaceOffset;
-			return Result;
+			return { Result, FVector3f(InstanceLocalToWorld.TransformRows[0].Length(), InstanceLocalToWorld.TransformRows[1].Length(), InstanceLocalToWorld.TransformRows[2].Length()) };
 		});
 
 		SpatialHashes = MoveTemp(SpatialHashResult.SpatialHashes);

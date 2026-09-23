@@ -2,6 +2,8 @@
 
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISMBase.h"
 
+#include "Math/UnrealMathUtility.h"
+
 namespace PCGPrimitiveFactoryHelpers
 {
 	static TFunction<TSharedPtr<IPCGPrimitiveFactoryISMBase>()> FastGeoPrimitiveFactoryGetter;
@@ -27,6 +29,15 @@ namespace PCGPrimitiveFactoryHelpers
 	}
 }
 
+void FPCGInstanceRange::SetMinMaxInstanceScale(FVector2f InMinMaxInstanceScale)
+{
+	if (ensure(FMath::IsFinite(InMinMaxInstanceScale.X) && FMath::IsFinite(InMinMaxInstanceScale.Y)
+		&& InMinMaxInstanceScale.X >= 0.0f && InMinMaxInstanceScale.X <= InMinMaxInstanceScale.Y))
+	{
+		MinMaxInstanceScale = InMinMaxInstanceScale;
+	}
+}
+
 void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, const FBox& InExecutionBounds, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const
 {
 	if (InPrimitiveInfo.InstanceRanges.IsEmpty() || InPrimitiveInfo.CullingCellExtent == 0.0)
@@ -48,6 +59,7 @@ void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrim
 		{
 			FInstanceSceneDataBuffers::FCompressedSpatialHashItem& Hash = OutHashes.Emplace_GetRef();
 			Hash.NumInstances = NumInstances;
+			Hash.MinMaxInstanceScale = InPrimitiveInfo.InstanceRanges[Index].GetMinMaxInstanceScale();
 			Hash.Location = BaseLocation;
 
 			const uint32 SubdivIndex = InPrimitiveInfo.InstanceRanges[Index].GetCellID();

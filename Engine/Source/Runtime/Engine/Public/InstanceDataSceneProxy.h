@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InstanceDataTypes.h"
+#include "Math/Vector2D.h"
 #include "RenderTransform.h"
 #include "Tasks/Task.h"
 #include "Engine/EngineTypes.h"
@@ -222,12 +223,15 @@ public:
 
 		/** Explicit cell-space bounds for this cell's instances. */
 		FRenderBounds ExplicitBounds;
+		/** Conservative absolute world-space axis scale range for the instances in this cell. */
+		FVector2f MinMaxInstanceScale = FVector2f(1.0f, 1.0f);
 
 		friend inline FArchive& operator<<(FArchive& Ar, FCompressedSpatialHashItem& Item)
 		{
 			Ar << Item.Location;
 			Ar << Item.NumInstances;
 			Ar << Item.ExplicitBounds;
+			Ar << Item.MinMaxInstanceScale;
 			return Ar;
 		}
 	};

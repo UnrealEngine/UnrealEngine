@@ -6,6 +6,7 @@
 
 #include "PCGCommon.h"
 #include "PCGGraph.h"
+#include "Containers/Set.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGConvertToAttributeSet.h"
 #include "Elements/PCGCreateAttribute.h"
@@ -26,7 +27,13 @@
 
 #include "StaticMeshCompiler.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "InstanceDataSceneProxy.h"
+#include "PrimitiveSceneProxy.h"
+#include "RenderTransform.h"
+#include "SceneDefinitions.h"
+#include "RenderingThread.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
@@ -1036,6 +1043,152 @@ bool FPCGStaticMeshSpawnerGPUCullingCellsLoadFactorTest::RunTest(const FString& 
 	AddExpectedError(TEXT("reached an unsafe load factor"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/1);
 
 	return TestEqual(TEXT("All instances spawned at high load factor"), RunHashTableOccupancyGraph(this, 6, 5, 2), NumPoints);
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGStaticMeshSpawnerGPUScaleRangesTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StaticMeshSpawner.ScaleRanges",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGStaticMeshSpawnerGPUScaleRangesTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGStaticMeshSpawnerGPUTest;
+
+	struct FScaleCase
+	{
+		const TCHAR* Name;
+		TArray<FVector> Scales;
+		FVector2f ExpectedRange;
+		FRotator Rotation = FRotator::ZeroRotator;
+		float Tolerance = 0.00001f;
+	};
+	constexpr float ScaleEpsilon = INSTANCE_CULLING_SCALE_EPSILON;
+	const TArray<FScaleCase> Cases = {
+		{ TEXT("Unit"), { FVector(1.0) }, FVector2f(1.0f - ScaleEpsilon, 1.0f + ScaleEpsilon) },
+		{ TEXT("Mixed"), { FVector(4.0), FVector(0.5), FVector(2.0) }, FVector2f(0.5f - 0.5f * ScaleEpsilon, 4.0f + 4.0f * ScaleEpsilon) },
+		{ TEXT("Mirrored"), { FVector(-0.25, 2.0, -4.0) }, FVector2f(0.25f - 4.0f * ScaleEpsilon, 4.0f + 4.0f * ScaleEpsilon) },
+		{ TEXT("ZeroAxis"), { FVector(0.0, -2.0, 3.0) }, FVector2f(0.0f, 3.0f + 3.0f * ScaleEpsilon) },
+		{ TEXT("Zero"), { FVector::ZeroVector }, FVector2f::ZeroVector },
+		{ TEXT("Nonuniform"), { FVector(0.000001, 1024.0, -1.0) }, FVector2f(0.0f, 1024.0f + 1024.0f * ScaleEpsilon), FRotator::ZeroRotator, 0.001f },
+		{ TEXT("ExponentBoundary"), { FVector(1.99999) }, FVector2f(1.99999f - 1.99999f * ScaleEpsilon, 1.99999f + 1.99999f * ScaleEpsilon) },
+		// GetPointTransform uses half-precision rotation; allow that small difference in the expected endpoints.
+		{ TEXT("RotatedMirrored"), { FVector(-0.5, 2.0, 4.0) }, FVector2f(0.5f - 4.0f * ScaleEpsilon, 4.0f + 4.0f * ScaleEpsilon), FRotator(17.0, 43.0, 11.0), 0.002f }
+	};
+	const TArray<TStrongObjectPtr<UStaticMesh>> KeepMeshesResident = PreloadAndCompileMeshes({ CubePath });
+	FScopedCVarInt ComponentlessScope(TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"), 0);
+	bool bPassed = true;
+
+	for (int32 StorageMode : { 1, 2 })
+	{
+		FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), StorageMode);
+		FPCGGPUGraphTestRunner Runner;
+		TArray<FTransform> Transforms;
+		for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
+		{
+			const FScaleCase& ScaleCase = Cases[CaseIndex];
+			// Distinct counts identify each cell independently of hash order. Cross thread-group boundaries
+			// to exercise the atomic reduction, and leave gaps between cells to exercise empty slots.
+			for (int32 InstanceIndex = 0; InstanceIndex < 65 + CaseIndex; ++InstanceIndex)
+			{
+				Transforms.Emplace(ScaleCase.Rotation.Quaternion(), FVector(-1800.0 + CaseIndex * 512.0, 20.0, 20.0),
+					ScaleCase.Scales[InstanceIndex % ScaleCase.Scales.Num()]);
+			}
+		}
+
+		UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, Transforms);
+		UPCGNode* AttributeNode = AddConstantPointAttribute(Runner.Graph, PointsNode, FName("MeshPath"), FSoftObjectPath(CubePath));
+		UPCGStaticMeshSpawnerSettings* SpawnerSettings = nullptr;
+		UPCGNode* SpawnerNode = Runner.Graph->AddNodeOfType<UPCGStaticMeshSpawnerSettings>(SpawnerSettings);
+		SpawnerSettings->SetMeshSelector<FPCGMeshSelectorByAttributeStruct>().MeshAttribute.SetAttributeName(FName("MeshPath"));
+		SpawnerSettings->bApplyMeshBoundsToPoints = false;
+		SpawnerSettings->bSynchronousLoad = true;
+		SpawnerSettings->SetExecuteOnGPU(true);
+		EnableCullingCells(SpawnerSettings, 256);
+
+		UPCGGatherSettings* GatherSettings = nullptr;
+		UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+		Runner.Graph->AddEdge(AttributeNode, PCGPinConstants::DefaultOutputLabel, SpawnerNode, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(SpawnerNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+		TArray<FPCGDataCollection> Output;
+		if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, Output))
+		{
+			return false;
+		}
+
+		Runner.TestWorld->SendAllEndOfFrameUpdates();
+		FlushRenderingCommands();
+		int32 NumComponents = 0;
+		for (TObjectIterator<UPCGProceduralISMComponent> It; It; ++It)
+		{
+			if (!IsValid(*It) || It->GetWorld() != Runner.TestWorld)
+			{
+				continue;
+			}
+
+			++NumComponents;
+			FPrimitiveSceneProxy* SceneProxy = It->GetSceneProxy();
+			if (!TestNotNull(TEXT("Scale test scene proxy"), SceneProxy))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> ImmutableData;
+			ENQUEUE_RENDER_COMMAND(PCGReadAnalyzedScaleRanges)([SceneProxy, &ImmutableData](FRHICommandListImmediate& RHICmdList)
+			{
+				if (const FInstanceSceneDataBuffers* Buffers = SceneProxy->GetInstanceSceneDataBuffers())
+				{
+					ImmutableData = Buffers->GetImmutable();
+				}
+			});
+			FlushRenderingCommands();
+
+			if (!TestTrue(TEXT("Analyzed scale metadata available"), ImmutableData.IsValid()))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes = ImmutableData->GetCompressedInstanceSpatialHashes();
+			bPassed &= TestEqual(TEXT("Only occupied cells emitted"), Hashes.Num(), Cases.Num());
+			TSet<int32> SeenCases;
+			for (int32 ItemIndex = 0; ItemIndex < Hashes.Num(); ++ItemIndex)
+			{
+				const int32 CaseIndex = static_cast<int32>(Hashes[ItemIndex].NumInstances) - 65;
+				if (!TestTrue(TEXT("Cell count identifies a unique scale case"), Cases.IsValidIndex(CaseIndex) && !SeenCases.Contains(CaseIndex)))
+				{
+					bPassed = false;
+					continue;
+				}
+				SeenCases.Add(CaseIndex);
+
+				const FScaleCase& ScaleCase = Cases[CaseIndex];
+				const FString Label = FString::Printf(TEXT("%s (storage %d)"), ScaleCase.Name, StorageMode);
+				const FVector2f Range = ImmutableData->GetCompressedInstanceSpatialHashes()[ItemIndex].MinMaxInstanceScale;
+				bPassed &= TestEqual(Label + TEXT(" minimum"), Range.X, ScaleCase.ExpectedRange.X, ScaleCase.Tolerance);
+				bPassed &= TestEqual(Label + TEXT(" maximum"), Range.Y, ScaleCase.ExpectedRange.Y, ScaleCase.Tolerance);
+
+				for (const FVector& Scale : ScaleCase.Scales)
+				{
+					const FRenderTransform Uncompressed(FTransform(ScaleCase.Rotation.Quaternion(), FVector::ZeroVector, Scale).ToMatrixWithScale());
+					const FRenderTransform Compressed = FCompressedTransform(Uncompressed).ToRenderTransform();
+					for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
+					{
+						const float UncompressedScale = Uncompressed.TransformRows[AxisIndex].Length();
+						const float CompressedScale = Compressed.TransformRows[AxisIndex].Length();
+						bPassed &= TestTrue(Label + TEXT(" encloses uncompressed axis"), Range.X <= UncompressedScale && UncompressedScale <= Range.Y);
+						bPassed &= TestTrue(Label + TEXT(" encloses compressed axis"), Range.X <= CompressedScale && CompressedScale <= Range.Y);
+					}
+				}
+			}
+			bPassed &= TestEqual(TEXT("Every scale case observed"), SeenCases.Num(), Cases.Num());
+		}
+		bPassed &= TestEqual(TEXT("One component for the test mesh"), NumComponents, 1);
+	}
+
+	return bPassed;
 }
 
 #endif // WITH_EDITOR

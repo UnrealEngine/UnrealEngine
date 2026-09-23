@@ -24,6 +24,8 @@ struct FPCGInstanceRange
 	uint32 GetNumInstances() const { return NumInstances; }
 	int32 GetCellID() const { return CellID; }
 	int32 GetStorageSlot() const { return StorageSlot; }
+	FVector2f GetMinMaxInstanceScale() const { return MinMaxInstanceScale; }
+	PCG_API void SetMinMaxInstanceScale(FVector2f InMinMaxInstanceScale);
 
 private:
 	uint32 NumInstances = 0;
@@ -33,6 +35,10 @@ private:
 
 	/** GPU storage slot for this (primitive, cell). Hash table slot when cells are hashed, otherwise INDEX_NONE. */
 	int32 StorageSlot = INDEX_NONE;
+
+	// Conservative absolute world-space axis scale range, padded for GPU Scene quantization.
+	// Producers without analysis metadata retain the existing unit-scale assumption.
+	FVector2f MinMaxInstanceScale = FVector2f(1.0f, 1.0f);
 };
 
 struct FPCGPrimitiveInfo

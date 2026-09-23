@@ -1039,7 +1039,7 @@ FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimization
 FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimizationData(FInstanceUpdateChangeSet& ChangeSet)
 {
 	FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(ChangeSet.NumSourceInstances,
-		[&](int32 InstanceIndex) -> FSphere
+		[&ChangeSet](int32 InstanceIndex) -> FInstanceDataHelpers::FSphereAndScale
 		{
 			int32 BoundsIndex = FMath::Min(ChangeSet.InstanceLocalBounds.Num() - 1, InstanceIndex);
 			// this can totally be optimized
@@ -1047,7 +1047,7 @@ FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimization
 			FRenderTransform InstanceLocalToWorld = ChangeSet.Transforms[InstanceIndex] * ChangeSet.PrimitiveToRelativeWorld;
 			FSphere Result = FSphere(LocalInstanceSphere.TransformBy(InstanceLocalToWorld.ToMatrix44f()));
 			Result.Center += ChangeSet.PrimitiveWorldSpaceOffset;
-			return Result;
+			return { Result, FVector3f(InstanceLocalToWorld.TransformRows[0].Length(), InstanceLocalToWorld.TransformRows[1].Length(), InstanceLocalToWorld.TransformRows[2].Length()) };
 		}
 	);
 

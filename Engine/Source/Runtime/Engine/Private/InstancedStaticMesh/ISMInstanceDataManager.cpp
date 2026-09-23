@@ -1073,10 +1073,10 @@ FISMPrecomputedSpatialHashData FPrimitiveInstanceDataManager::PrecomputeOptimiza
 	FSphere LocalInstanceSphere = InstanceLocalBounds.ToBoxSphereBounds().GetSphere();
 
 	FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(InstanceTransforms.Num(),
-		[&](int32 InstanceIndex) -> FSphere
+		[InstanceTransforms, &ComponentData, &LocalInstanceSphere](int32 InstanceIndex) -> FInstanceDataHelpers::FSphereAndScale
 		{
 			FMatrix InstanceLocalToWorld = InstanceTransforms[InstanceIndex] * ComponentData.PrimitiveLocalToWorld;
-			return LocalInstanceSphere.TransformBy(InstanceLocalToWorld);
+			return { LocalInstanceSphere.TransformBy(InstanceLocalToWorld), FVector3f(InstanceLocalToWorld.GetScaleVector()) };
 		}
 	);
 

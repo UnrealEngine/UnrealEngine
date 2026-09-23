@@ -7,6 +7,7 @@
 
 #if WITH_EDITOR
 #include "InstanceData/InstanceDataUpdateUtils.h"
+#include "SceneDefinitions.h"
 #endif
 
 uint32 FInstanceDataHelpers::HashPrimitiveLocalToWorld(const FRenderTransform& M, const FVector& PrimitiveWorldSpaceOffset)
@@ -48,7 +49,7 @@ TArray<float> FInstanceDataHelpers::GenerateInstanceRandomIDs(int32 InstanceCoun
 
 #if WITH_EDITOR
 
-FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashData(int32 NumInstances, TFunctionRef<FSphere(int32)> GetWorldSpaceInstanceSphere)
+FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashData(int32 NumInstances, TFunctionRef<FSphereAndScale(int32)> GetWorldSpaceInstanceBounds)
 {
 	int32 MinLevel = 0;
 	static const auto CVarInstanceHierarchyMinCellSize = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SceneCulling.MinCellSize"));
@@ -58,7 +59,10 @@ FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashD
 	}
 
 	FSpatialHashSortBuilder SortBuilder;
-	SortBuilder.BuildOptimizedSpatialHashOrder(NumInstances, MinLevel, GetWorldSpaceInstanceSphere);
+	SortBuilder.BuildOptimizedSpatialHashOrder(NumInstances, MinLevel, [&GetWorldSpaceInstanceBounds](int32 InstanceIndex)
+	{
+		return GetWorldSpaceInstanceBounds(InstanceIndex).Sphere;
+	});
 
 	// Build reorder table and compress spatial hashes in a single pass over the sorted instances.
 	// This logic is extracted from FInstanceDataManager::PrecomputeOptimizationData and
@@ -79,8 +83,15 @@ FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashD
 		Result.ReorderTable[Index] = ComponentInstanceIndex;
 
 		// Append cell-relative bounds
-		FSphere CellRelInstanceSphere = GetWorldSpaceInstanceSphere(ComponentInstanceIndex);
+		const FSphereAndScale InstanceBounds = GetWorldSpaceInstanceBounds(ComponentInstanceIndex);
+		FSphere CellRelInstanceSphere = InstanceBounds.Sphere;
 		CellRelInstanceSphere.Center -= RenderingSpatialHash::CalcWorldCellCenter(SortBuilder.SortedInstances[Index].InstanceLoc);
+
+		const FVector3f Scale = InstanceBounds.Scale.GetAbs();
+		const float MinScale = Scale.GetMin();
+		const float MaxScale = Scale.GetMax();
+		const float ScaleMargin = MaxScale * INSTANCE_CULLING_SCALE_EPSILON;
+		const FVector2f MinMaxInstanceScale(FMath::Max(0.0f, MinScale - ScaleMargin), MaxScale + ScaleMargin);
 
 		// Compress consecutive same-location instances into ranges
 		bool bSameLoc = CurrentItem.NumInstances > 0 && CurrentItem.Location == SortBuilder.SortedInstances[Index].InstanceLoc;
@@ -88,6 +99,8 @@ FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashD
 		{
 			CurrentItem.NumInstances += 1;
 			CurrentItem.ExplicitBounds += FRenderBounds(CellRelInstanceSphere);
+			CurrentItem.MinMaxInstanceScale.X = FMath::Min(CurrentItem.MinMaxInstanceScale.X, MinMaxInstanceScale.X);
+			CurrentItem.MinMaxInstanceScale.Y = FMath::Max(CurrentItem.MinMaxInstanceScale.Y, MinMaxInstanceScale.Y);
 		}
 		else
 		{
@@ -98,6 +111,7 @@ FInstanceDataHelpers::FSpatialHashResult FInstanceDataHelpers::BuildSpatialHashD
 			CurrentItem.Location = SortBuilder.SortedInstances[Index].InstanceLoc;
 			CurrentItem.NumInstances = 1;
 			CurrentItem.ExplicitBounds = FRenderBounds(CellRelInstanceSphere);
+			CurrentItem.MinMaxInstanceScale = MinMaxInstanceScale;
 		}
 	}
 	if (CurrentItem.NumInstances > 0)

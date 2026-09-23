@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGModule.h"
 #include "PCGParamData.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
@@ -30,6 +31,7 @@
 #include "EngineDefines.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/UObjectBaseUtility.h"
 #if UE_ENABLE_DEBUG_DRAWING
 #include "DrawDebugHelpers.h"
 #endif
@@ -401,10 +403,10 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 			{
 				auto AsFloat = [&CullingCellData](int32 Index) { return FGenericPlatformMath::AsFloat(CullingCellData[Index]); };
 
-				for (const TPair<int32, TArray<FPCGInstanceRange>>& PrimIdAndRanges : PrimitiveIdToInstanceRanges)
+				for (TPair<int32, TArray<FPCGInstanceRange>>& PrimIdAndRanges : PrimitiveIdToInstanceRanges)
 				{
 					const int32 BufferPrimitiveIndex = PrimIdAndRanges.Key;
-					const TArray<FPCGInstanceRange>& InstanceRanges = PrimIdAndRanges.Value;
+					TArray<FPCGInstanceRange>& InstanceRanges = PrimIdAndRanges.Value;
 
 					if (InstanceRanges.IsEmpty() || (!bHashedCells && !ensure(BufferPrimitiveIndex >= 0 && BufferPrimitiveIndex < NumPrimitivesInBuffer)))
 					{
@@ -418,7 +420,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 					for (int32 RangeIndex = 0; RangeIndex < InstanceRanges.Num(); ++RangeIndex)
 					{
-						const FPCGInstanceRange& Range = InstanceRanges[RangeIndex];
+						FPCGInstanceRange& Range = InstanceRanges[RangeIndex];
 						const int32 SlotIndex = bHashedCells ? Range.GetStorageSlot() : BufferPrimitiveIndex * NumCullingCellsTotal + Range.GetCellID();
 						if (!ensure(SlotIndex >= 0 && SlotIndex < NumSlotsInBuffer) || (!bHashedCells && !ensure(Range.GetCellID() < NumCullingCellsTotal)))
 						{
@@ -427,6 +429,44 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 						}
 
 						const int32 BaseIndex = Stride * SlotIndex;
+
+						if (Range.GetNumInstances() > 0)
+						{
+							const float MinInstanceScale = FGenericPlatformMath::AsFloat(~CullingCellData[BaseIndex + 6]);
+							const float MaxInstanceScale = AsFloat(BaseIndex + 7);
+							if (!FMath::IsFinite(MinInstanceScale) || !FMath::IsFinite(MaxInstanceScale)
+								|| MinInstanceScale < 0.0f || MinInstanceScale > MaxInstanceScale)
+							{
+								// Limit diagnostics across game-thread readbacks without suppressing the setter's ensure.
+								static int32 NumInvalidScaleRangeReports = 0;
+								constexpr int32 MaxInvalidScaleRangeReports = 8;
+								if (NumInvalidScaleRangeReports < MaxInvalidScaleRangeReports)
+								{
+									++NumInvalidScaleRangeReports;
+									UE_LOGF(LogPCG, Warning,
+										"Invalid GPU instance scale range [%d/%d]: Min=%.9g Max=%.9g Graph='%ls' Settings='%ls' Analysis='%ls' BoundsData='%ls'.",
+										NumInvalidScaleRangeReports, MaxInvalidScaleRangeReports, MinInstanceScale, MaxInstanceScale,
+										*GetPathNameSafe(InBinding->GetComputeGraph()), *GetPathNameSafe(SpawnerSettings),
+										*GetPathNameSafe(AnalysisData), *GetPathNameSafe(CullingCellMinMaxPositionData));
+									UE_LOGF(LogPCG, Warning,
+										"Invalid GPU instance scale range layout: Hashed=%d ByAttribute=%d ByPrimitiveData=%d Primitive=%d Range=%d Cell=%d StorageSlot=%d Slot=%d Instances=%u BaseIndex=%d Stride=%d BufferUints=%d BufferSlots=%d HashSlots=%d OccupiedHashSlots=%d Grid=(%d,%d,%d) CellExtent=%.9g.",
+										static_cast<int32>(bHashedCells), static_cast<int32>(bSpawningByAttribute), static_cast<int32>(bSpawningByPrimitiveData),
+										BufferPrimitiveIndex, RangeIndex, Range.GetCellID(), Range.GetStorageSlot(), SlotIndex, Range.GetNumInstances(),
+										BaseIndex, Stride, CullingCellData.Num(), NumSlotsInBuffer, NumHashSlots, NumOccupiedHashSlots,
+										NumCullingCells.X, NumCullingCells.Y, NumCullingCells.Z, CullingCellExtent);
+									UE_LOGF(LogPCG, Warning,
+										"Invalid GPU instance scale range raw slot: InvMinPosition=[%08x,%08x,%08x] MaxPosition=[%08x,%08x,%08x] ComplementedMinScale=%08x MaxScale=%08x. ExecutionBounds=%ls.",
+										CullingCellData[BaseIndex + 0], CullingCellData[BaseIndex + 1], CullingCellData[BaseIndex + 2],
+										CullingCellData[BaseIndex + 3], CullingCellData[BaseIndex + 4], CullingCellData[BaseIndex + 5],
+										CullingCellData[BaseIndex + 6], CullingCellData[BaseIndex + 7], *ExecutionSourceBounds.ToString());
+									if (NumInvalidScaleRangeReports == MaxInvalidScaleRangeReports)
+									{
+										UE_LOGF(LogPCG, Warning, "Further invalid GPU instance scale range diagnostics suppressed for this session.");
+									}
+								}
+							}
+							Range.SetMinMaxInstanceScale(FVector2f(MinInstanceScale, MaxInstanceScale));
+						}
 
 						FVector CullingCellMin, CullingCellMax;
 						// Min components are stored inverted (1.0 - pos) by the shader so it can use AtomicMax against a zero-initialized buffer; undo the inversion here.
@@ -788,6 +828,8 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos.Emplace_GetRef();
 			PrimitiveInfo.Descriptor = MoveTemp(Descriptor);
 			PrimitiveInfo.InstanceRanges = MoveTemp(PrimitiveIdAndInstanceInfo.Value);
+			PrimitiveInfo.CullingCellExtent = CullingCellExtent;
+			PrimitiveInfo.NumCullingCells = NumCullingCells;
 
 			if (const TArray<FBox>* FoundCullingCellBounds = PrimitiveIdToCullingCellWorldBounds.Find(PrimitiveIdAndInstanceInfo.Key))
 			{

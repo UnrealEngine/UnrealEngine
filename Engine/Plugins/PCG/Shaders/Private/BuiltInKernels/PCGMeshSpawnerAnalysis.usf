@@ -18,6 +18,7 @@
 
 #define PCG_OUTPUT_TO_RAW_BUFFER {RawDataOutputEnabled}
 
+#include "/Engine/Shared/SceneDefinitions.h"
 #include "/Plugin/PCG/Private/PCGCullingCellHashKey.ush"
 
 bool IsUsingHashedCells()
@@ -31,8 +32,22 @@ bool IsUsingHashedCells()
 // Output (!PCG_OUTPUT_TO_RAW_BUFFER): Attribute set with Value/ValueCount attributes per dense slot, plus a CellId attribute when hashed.
 // Output (CullingCellMinMaxPositions): Per-slot world bounds min/max, read back to build per-cell renderer culling bounds.
 
-// Number of uint32 entries per (primitive, culling cell) in the CullingCellMinMaxPositions buffer: 3 inv-min position, 3 max position.
-static const uint CullingCellMinMaxPositionScaleStride = 6;
+// Number of uint32 entries per (primitive, culling cell) in the CullingCellMinMaxPositions buffer: 3 inv-min position, 3 max position, complemented min scale, max scale.
+static const uint CullingCellMinMaxPositionScaleStride = 8;
+
+float2 GetInstanceLODScaleRange(float4x4 InstanceLocalToWorld)
+{
+	// Measure the same matrix as PCGSceneWriter, including GetPointTransform's half-precision rotation.
+	const float3 Scale = float3(length(InstanceLocalToWorld[0].xyz), length(InstanceLocalToWorld[1].xyz), length(InstanceLocalToWorld[2].xyz));
+	const float MinScale = min3(Scale.x, Scale.y, Scale.z);
+	const float MaxScale = max3(Scale.x, Scale.y, Scale.z);
+
+	const float ScaleMargin = MaxScale * INSTANCE_CULLING_SCALE_EPSILON;
+
+	// The GPU uses the smaller of the scaled box radius and scaled sphere radius.
+	// Min/max axis scales bound both, including nonuniform scale.
+	return float2(max(0.0f, MinScale - ScaleMargin), MaxScale + ScaleMargin);
+}
 
 void InitializeValueKey(uint InDataIndex, uint InValueKey, uint InCullingCellIndex)
 {
@@ -181,6 +196,13 @@ void PCGSMSpawnerAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 3, asuint(PosMaxNorm[0]));
 			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 4, asuint(PosMaxNorm[1]));
 			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 5, asuint(PosMaxNorm[2]));
+
+			// Reduce conservative scale endpoints across all instances in the cell.
+			const float2 InstanceLODScaleRange = GetInstanceLODScaleRange(transpose(In_GetPointTransform(In_DataIndex, In_ElementIndex)));
+
+			// Complementing nonnegative float bits reverses their order and allows AtomicMax from a zeroed buffer.
+			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 6, ~asuint(InstanceLODScaleRange.x));
+			CullingCellMinMaxPositions_AtomicMax(CullingCellBase + 7, asuint(InstanceLODScaleRange.y));
 		}
 
 		if (IsUsingHashedCells())

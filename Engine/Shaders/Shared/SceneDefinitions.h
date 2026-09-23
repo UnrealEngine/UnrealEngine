@@ -89,6 +89,9 @@
 // Currently limited by # of bits for size in primitive scene data
 #define PRIMITIVE_SCENE_DATA_MAX_PAYLOAD_EXTENSION_SIZE 255
 
+// Scale-quantization margin relative to the largest absolute axis: 15 magnitude bits, with allowance for shared-exponent rollover.
+#define INSTANCE_CULLING_SCALE_EPSILON (1.0f / 16384.0f)
+
 // Instance scene data flags
 #define INSTANCE_SCENE_DATA_FLAG_DETERMINANT_SIGN			0x1
 #define INSTANCE_SCENE_DATA_FLAG_HAS_RANDOM					0x2

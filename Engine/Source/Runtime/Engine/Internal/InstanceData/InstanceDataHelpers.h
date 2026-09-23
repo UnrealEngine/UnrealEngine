@@ -7,6 +7,8 @@
 
 #if WITH_EDITOR
 #include "InstanceDataSceneProxy.h"
+#include "Math/Sphere.h"
+#include "Math/Vector.h"
 #endif
 
 struct FInstancedStaticMeshRandomSeed;
@@ -49,15 +51,22 @@ public:
 		TArray<int32> ReorderTable;
 	};
 
+	/** World-space bounding sphere and transform axis lengths for one instance. */
+	struct FSphereAndScale
+	{
+		FSphere Sphere;
+		FVector3f Scale;
+	};
+
 	/**
 	 * Build compressed spatial hash data from instance world-space spheres.
 	 * Sorts instances by spatial locality using FSpatialHashSortBuilder, then compresses
 	 * consecutive same-location instances into FCompressedSpatialHashItem ranges.
 	 *
 	 * @param NumInstances                  Number of instances to process.
-	 * @param GetWorldSpaceInstanceSphere   Callback returning the world-space bounding sphere for each instance index.
+	 * @param GetWorldSpaceInstanceBounds   Callback returning the world-space sphere and transform axis lengths for each instance index.
 	 * @return Compressed spatial hash items and reorder table.
 	 */
-	ENGINE_API static FSpatialHashResult BuildSpatialHashData(int32 NumInstances, TFunctionRef<FSphere(int32)> GetWorldSpaceInstanceSphere);
+	ENGINE_API static FSpatialHashResult BuildSpatialHashData(int32 NumInstances, TFunctionRef<FSphereAndScale(int32)> GetWorldSpaceInstanceBounds);
 #endif
 };

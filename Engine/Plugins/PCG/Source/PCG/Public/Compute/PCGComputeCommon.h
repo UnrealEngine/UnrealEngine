@@ -97,8 +97,8 @@ namespace PCGComputeConstants
 	constexpr int32 MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER = 256;
 	constexpr uint32 THREAD_GROUP_SIZE = 64;
 
-	/** Largest per-counter-slot stride (in uints) of any buffer sized from FPCGCullingCellStorage::GetNumCounterSlots (min/max positions use 6). */
-	constexpr int32 MaxCounterSlotStride = 6;
+	/** Largest per-counter-slot stride (in uints) of any buffer sized from FPCGCullingCellStorage::GetNumCounterSlots (position and scale bounds use 8). */
+	constexpr int32 MaxCounterSlotStride = 8;
 }
 
 /** How culling cell data is stored on the GPU for one spawner: a dense (value, cell) grid or a sparse hash table. */
@@ -115,7 +115,7 @@ struct FPCGCullingCellStorage
 
 	bool IsHashed() const { return HashTableSize > 0; }
 
-	/** Number of storage slots for per-(value, cell) analysis data (counters, min/max positions). Capped so 6-uint-per-slot buffers stay within int32 element counts. */
+	/** Number of storage slots for per-(value, cell) analysis data (counters, min/max positions and scales). Capped so 8-uint-per-slot buffers stay within int32 element counts. */
 	int32 GetNumCounterSlots(int32 InNumValues) const
 	{
 		const int64 NumSlots = FMath::Max(1, InNumValues) * NumCellsTotal;
