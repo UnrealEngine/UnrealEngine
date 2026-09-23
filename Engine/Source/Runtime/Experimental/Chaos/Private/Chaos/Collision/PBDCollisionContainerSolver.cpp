@@ -77,6 +77,11 @@ namespace Chaos
 			bChaos_Collision_FrictionExcludesExternalTorque,
 			TEXT("Friction velocity error excludes the tangential velocity added by this step's external torque."));
 
+
+		// With PerBodyContactPoints: use each body's raw shape point as its lever arm, keeping any lateral offset between the two points 
+		bool bChaos_PBDCollisionSolver_PerBodyContactPointsRaw = false;
+		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverPerBodyContactPointsRaw(TEXT("p.Chaos.PBDCollisionSolver.PerBodyContactPointsRaw"), bChaos_PBDCollisionSolver_PerBodyContactPointsRaw, TEXT("With PerBodyContactPoints: use each body's raw shape contact point instead of projecting the shape-0 point onto the normal line through the shape-1 point."));
+
 		// When true, the restitution target is computed against the contact velocity with this
 		// frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity.
 		// Default false preserves existing behavior.
@@ -133,7 +138,12 @@ namespace Chaos
 		const FVec3f WorldContactNormal = FVec3f(ShapeWorldTransform1.TransformVectorNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal)));
 
 		FVec3f WorldRelativeContact0, WorldRelativeContact1;
-		if (CVars::bChaos_PBDCollisionSolver_PerBodyContactPoints)
+		if (CVars::bChaos_PBDCollisionSolver_PerBodyContactPoints && CVars::bChaos_PBDCollisionSolver_PerBodyContactPointsRaw)
+		{
+			WorldRelativeContact0 = FVec3f(WorldContact0 - Body0.P());
+			WorldRelativeContact1 = FVec3f(WorldContact1 - Body1.P());
+		}
+		else if (CVars::bChaos_PBDCollisionSolver_PerBodyContactPoints)
 		{
 			// Per-body contact points: keep the shape-1 point and project the shape-0 point onto the
 			// contact-normal line through it. The two application points then differ only along the
