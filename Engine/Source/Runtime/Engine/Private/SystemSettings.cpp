@@ -65,22 +65,6 @@ FSystemSettingsData::FSystemSettingsData()
 {
 }
 
-// implements a FKeyValueSink
-class FSetCVarFromIni
-{
-public:
-	const FString& IniFilename;
-
-	FSetCVarFromIni(const FString& InIniFilename)
-		: IniFilename(InIniFilename)
-	{}
-
-	void OnEntry(const TCHAR *Key, const TCHAR* Value)
-	{
-		UE::ConfigUtilities::OnSetCVarFromIniEntry(*IniFilename, Key, Value, ECVF_SetBySystemSettingsIni);
-	}
-};
-
 /** Initializes and instance with the values from the given IniSection in the engine ini */
 void FSystemSettingsData::LoadFromIni( const TCHAR* IniSection, const FString& IniFilename, bool bAllowMissingValues, bool* FoundValues )
 {
@@ -94,12 +78,14 @@ void FSystemSettingsData::LoadFromIni( const TCHAR* IniSection, const FString& I
 
 	// Read all console variables from .ini
 	{
-		FSetCVarFromIni Delegate(IniFilename);
-		FKeyValueSink Visitor;
+		GConfig->ForEachValueInSection(IniSection, IniFilename,
+			[&IniFilename](FName Key, const FString& Value)
+			{
+				TStringBuilder<128> KeyString;
+				Key.ToString(KeyString);
 
-		Visitor.BindRaw(&Delegate, &FSetCVarFromIni::OnEntry);
-
-		GConfig->ForEachEntry(Visitor, IniSection, IniFilename);
+				UE::ConfigUtilities::OnSetCVarFromIniEntry(*IniFilename, *KeyString, *Value, ECVF_SetBySystemSettingsIni);
+			});
 
 		IConsoleManager::Get().CallAllConsoleVariableSinks();
 	}

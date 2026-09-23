@@ -110,7 +110,7 @@ namespace UE::MediaProfile::Private
 		// Writing to the new section while walking the old one is safe: the walk runs on a snapshot
 		// passing false for bUseExpandedValues to get the macroified values
 		GConfig->ForEachValueInSection(*OldSectionName, ConfigFilename,
-			[&NewSectionName, &ConfigFilename](FName EntryName, const TCHAR* EntryValue)
+			[&NewSectionName, &ConfigFilename](FName EntryName, const FString& EntryValue)
 			{
 				GConfig->AddUniqueToSection(*NewSectionName, EntryName, EntryValue, ConfigFilename);
 			},

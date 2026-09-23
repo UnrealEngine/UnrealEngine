@@ -323,7 +323,7 @@ TArray<TTuple<FName, FString>> GetRequestedAssetGroups(const ERequestedCultureOv
 		if (InLanguageOverrideLevel <= InConfigOverrideLevel)
 		{
 			GConfig->ForEachValueInSection(TEXT("Internationalization.AssetGroupCultures"), InConfigFilename,
-				[&RequestedAssetGroups](FName GroupName, const TCHAR* CultureName)
+				[&RequestedAssetGroups](FName GroupName, const FString& CultureName)
 				{
 					const bool bAlreadyExists = RequestedAssetGroups.ContainsByPredicate([&GroupName](const TTuple<FName, FString>& InRequestedAssetGroup)
 					{

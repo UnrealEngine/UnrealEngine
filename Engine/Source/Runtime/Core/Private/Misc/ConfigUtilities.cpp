@@ -436,22 +436,22 @@ void ApplyCVarSettingsFromIni(const TCHAR* InSectionName, const TCHAR* InIniFile
 	UE_LOGF(LogConfig,Log,"Applying CVar settings from Section [%ls] File [%ls]",InSectionName,InIniFilename);
 
 	GConfig->ForEachValueInSection(InSectionName, InIniFilename,
-		[InIniFilename, SetBy, bAllowCheating, Tag](FName Key, const TCHAR* Value)
+		[InIniFilename, SetBy, bAllowCheating, Tag](FName Key, const FString& Value)
 		{
 			TStringBuilder<128> KeyString;
 			Key.ToString(KeyString);
 
-			OnSetCVarFromIniEntry(InIniFilename, *KeyString, Value, SetBy, bAllowCheating, false, Tag);
+			OnSetCVarFromIniEntry(InIniFilename, *KeyString, *Value, SetBy, bAllowCheating, false, Tag);
 		});
 }
 
 void ForEachCVarInSectionFromIni(const TCHAR* InSectionName, const TCHAR* InIniFilename, TFunction<void(IConsoleVariable* CVar, const FString& KeyString, const FString& ValueString)> InEvaluationFunction)
 {
 	GConfig->ForEachValueInSection(InSectionName, InIniFilename,
-		[&InEvaluationFunction](FName Key, const TCHAR* Value)
+		[&InEvaluationFunction](FName Key, const FString& Value)
 		{
 			const FString KeyString = Key.ToString();
-			const FString ValueString = ConvertValueFromHumanFriendlyValue(Value);
+			const FString ValueString = ConvertValueFromHumanFriendlyValue(*Value);
 
 			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*KeyString);
 			if (CVar)
@@ -511,7 +511,7 @@ public:
 			const FString& IniFilename = IniHistory.FileName;
 			const uint32& SetBy = IniHistory.SetBy;
 			GConfig->ForEachValueInSection(*SectionName, *IniFilename,
-				[&SectionName, &IniFilename, SetBy, &IniHistory](FName Key, const TCHAR* Value)
+				[&SectionName, &IniFilename, SetBy, &IniHistory](FName Key, const FString& Value)
 				{
 					TStringBuilder<128> KeyString;
 					Key.ToString(KeyString);
@@ -531,7 +531,7 @@ public:
 					}
 
 					// convert to human friendly string
-					const TCHAR* HumanFriendlyValue = ConvertValueFromHumanFriendlyValue(Value);
+					const TCHAR* HumanFriendlyValue = ConvertValueFromHumanFriendlyValue(*Value);
 					const FString CurrentValue = CVar->GetString();
 					if (CurrentValue.Compare(HumanFriendlyValue, ESearchCase::CaseSensitive) == 0)
 					{
@@ -557,7 +557,7 @@ public:
 					UE_LOGF(LogConfig, Display, "Applied changed CVAR value %ls %ls -> %ls Config %ls %ls",
 						*KeyString, *CurrentValue, HumanFriendlyValue, *IniFilename, *SectionName);
 
-					OnSetCVarFromIniEntry(*IniFilename, *KeyString, Value, SetBy, IniHistory.bAllowCheating, false);
+					OnSetCVarFromIniEntry(*IniFilename, *KeyString, *Value, SetBy, IniHistory.bAllowCheating, false);
 				});
 		}
 		bRecurseCheck=false;

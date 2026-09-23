@@ -87,9 +87,8 @@ bool HTranslucentActor::AlwaysAllowsTranslucentPrimitives() const
 FContentComparisonHelper::FContentComparisonHelper()
 {
 	GConfig->ForEachValueInSection(TEXT("ContentComparisonReferenceTypes"), GEngineIni,
-		[this](FName /*Key*/, const TCHAR* Value)
+		[this](FName /*Key*/, const FString& RefType)
 		{
-			const FString RefType = Value;
 			ReferenceClassesOfInterest.Add(RefType, true);
 			UE_LOGF(LogEngineUtils, Log, "Adding class of interest: %ls", *RefType);
 		});

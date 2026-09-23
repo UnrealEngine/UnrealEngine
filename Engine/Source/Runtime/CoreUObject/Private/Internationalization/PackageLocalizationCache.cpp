@@ -207,7 +207,7 @@ FPackageLocalizationCache::FPackageLocalizationCache()
 		{
 			// The config is Group=Class, but we want Class=Group
 			GConfig->ForEachValueInSection(TEXT("Internationalization.AssetGroupClasses"), InConfigFilename,
-				[this, InConfigLogName](FName GroupName, const TCHAR* ClassNameText)
+				[this, InConfigLogName](FName GroupName, const FString& ClassNameText)
 				{
 					const FTopLevelAssetPath ClassName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ClassNameText, ELogVerbosity::Fatal, TEXT("ReadAssetGroupClassSettings"));
 

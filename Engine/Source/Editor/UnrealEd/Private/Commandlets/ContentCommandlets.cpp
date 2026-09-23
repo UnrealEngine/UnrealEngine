@@ -2826,7 +2826,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 		// copy the packages to load, since we are modifying it
 		FConfigSectionMap PackagesToFullyLoad;
 		GConfig->ForEachValueInSection(*PackagesToFullyLoadSectionName, *WrangleContentIniName,
-			[&PackagesToFullyLoad](FName Key, const TCHAR* Value)
+			[&PackagesToFullyLoad](FName Key, const FString& Value)
 			{
 				PackagesToFullyLoad.Add(Key, FConfigValue(Value));
 			});
@@ -2887,10 +2887,9 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 			TArray<FSoftObjectPath> CollectionAssets;
 			GConfig->ForEachValueInSection(*CollectionsToFullyLoadSectionName, *WrangleContentIniName,
-				[&CollectionManager, &CollectionAssets, &PackagesToFullyLoad](FName /*Key*/, const TCHAR* Value)
+				[&CollectionManager, &CollectionAssets, &PackagesToFullyLoad](FName /*Key*/, const FString& Collection)
 				{
 					CollectionAssets.Reset();
-					const FString Collection = Value;
 
 					TSharedPtr<ICollectionContainer> CollectionContainer;
 					FName CollectionName;

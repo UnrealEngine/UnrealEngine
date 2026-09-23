@@ -450,7 +450,7 @@ static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& 
 	FString SectionName = FString::Printf(TEXT("%s@%s"), *CVarKey.Mid(3), *CVarValue);
 	// walk over the scalability section and add them in, unless already done
 	ConfigSystem->ForEachValueInSection(*SectionName, GScalabilityIni,
-		[&ExpandedCVars, bOverwriteExistingValue](FName Key, const TCHAR* Value)
+		[&ExpandedCVars, bOverwriteExistingValue](FName Key, const FString& Value)
 		{
 			const FString ScalabilityKey = Key.ToString();
 			if (bOverwriteExistingValue || !ExpandedCVars.Contains(ScalabilityKey))

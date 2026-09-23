@@ -6464,9 +6464,9 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 	GConfig->GetArray(TEXT("CookSettings"), TEXT("CookOnTheFlyConfigSettingDenyList"), ConfigSettingDenyList, GEditorIni);
 
 	GConfig->ForEachValueInSection(TEXT("CookPlatformDataCacheSettings"), GEditorIni,
-		[this](FName EntryName, const TCHAR* Value)
+		[this](FName EntryName, const FString& Value)
 		{
-			int32 ReadValue = FCString::Atoi(Value);
+			int32 ReadValue = FCString::Atoi(*Value);
 			int32 Count = FMath::Max(2, ReadValue);
 			MaxAsyncCacheForType.Add(EntryName, Count);
 		});

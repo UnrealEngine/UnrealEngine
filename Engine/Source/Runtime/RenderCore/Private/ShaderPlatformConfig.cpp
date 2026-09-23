@@ -131,7 +131,7 @@ void FShaderPlatformConfig::FPlatformConfig::Initialize(EShaderPlatform InShader
 	TStringBuilder<64> SectionName;
 	FConfigSection Section;
 	if (UE::RHIShaderPlatformConfig::ForEachValueInSectionForShaderPlatform(InShaderPlatform, SectionName,
-			[&Section](FName Key, const TCHAR* Value)
+			[&Section](FName Key, const FString& Value)
 			{
 				Section.Add(Key, FConfigValue(Value));
 			}))

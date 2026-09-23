@@ -804,7 +804,7 @@ void FGenericCrashContext::InitializeFromConfig()
 	// the crash folder for all crash reports create by this session.
 	FConfigSection CRCConfigSectionCopy;
 	if (GConfig->ForEachValueInSection(ConfigSectionName, GEngineIni,
-			[&CRCConfigSectionCopy](FName Key, const TCHAR* Value)
+			[&CRCConfigSectionCopy](FName Key, const FString& Value)
 			{
 				CRCConfigSectionCopy.Add(Key, FConfigValue(Value));
 			}, /*bUseExpandedValues*/ false))
@@ -816,7 +816,7 @@ void FGenericCrashContext::InitializeFromConfig()
 
 #if WITH_EDITOR
 	if (GConfig->ForEachValueInSection(ConfigSectionName, GEditorIni,
-			[&CrashConfigFile](FName Key, const TCHAR* Value)
+			[&CrashConfigFile](FName Key, const FString& Value)
 			{
 				CrashConfigFile.SetInSection(ConfigSectionName, Key, Value);
 			}))

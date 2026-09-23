@@ -1884,9 +1884,9 @@ bool FAudioDevice::HandleAudioMemoryInfo(const TCHAR* Cmd, FOutputDevice& Ar)
 
 	// Grab the list of folders to specifically track memory usage for
 	GConfig->ForEachValueInSection(TEXT("AudioMemReportFolders"), GEngineIni,
-		[&SoundWaveGroupSizes, &SoundWaveGroupFolders](FName /*Key*/, const TCHAR* Value)
+		[&SoundWaveGroupSizes, &SoundWaveGroupFolders](FName /*Key*/, const FString& Value)
 		{
-			const FString SoundFolder = Value;
+			const FString& SoundFolder = Value;
 			SoundWaveGroupSizes.Add(SoundFolder, FSoundWaveGroupInfo());
 			SoundWaveGroupFolders.Add(SoundFolder);
 		});

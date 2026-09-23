@@ -1354,7 +1354,7 @@ bool FServicePluginSettings::ReadFromConfig(const FString& InPluginName)
 	bool bHasName = false;
 	bool bMissingPluginFile = false;
 	if (!GConfig->ForEachValueInSection(*PluginSectionName, GEngineIni,
-			[this, &bHasName, &bMissingPluginFile](FName EntryName, const TCHAR* EntryValue)
+			[this, &bHasName, &bMissingPluginFile](FName EntryName, const FString& EntryValue)
 			{
 				// Ignore remaining entries once a plugin file is missing
 				if (bMissingPluginFile)

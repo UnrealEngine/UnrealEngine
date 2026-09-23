@@ -1753,7 +1753,7 @@ void UOnlineHotfixManager::RestoreBackupIniFiles()
 static bool CopyAssetHotfixSectionFromConfig(FConfigSection& OutSection)
 {
 	return GConfig->ForEachValueInSection(TEXT("AssetHotfix"), GGameIni,
-		[&OutSection](FName EntryName, const TCHAR* EntryValue)
+		[&OutSection](FName EntryName, const FString& EntryValue)
 		{
 			OutSection.Add(EntryName, FConfigValue(EntryValue));
 		});

@@ -3261,7 +3261,7 @@ void FStaticMeshLODSettings::Initialize(const ITargetPlatformSettings* TargetPla
 	// Read individual entries from a config file.
 	const TCHAR* IniSection = TEXT("StaticMeshLODSettings");
 	TargetPlatformSettings->GetConfigSystem()->ForEachValueInSection(IniSection, GEngineIni,
-		[this](FName GroupName, const TCHAR* EntryValue)
+		[this](FName GroupName, const FString& EntryValue)
 		{
 			FStaticMeshLODGroup& Group = Groups.FindOrAdd(GroupName);
 			ReadEntry(Group, EntryValue);

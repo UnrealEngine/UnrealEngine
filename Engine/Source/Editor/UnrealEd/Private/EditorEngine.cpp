@@ -3376,7 +3376,7 @@ void UEditorEngine::LoadMapListFromIni(const FString& InSectionName, TArray<FStr
 {
 	// 
 	GConfig->ForEachValueInSection(*InSectionName, GEditorIni,
-		[this, &InSectionName, &OutMapList](FName EntryType, const TCHAR* ValueString)
+		[this, &InSectionName, &OutMapList](FName EntryType, const FString& ValueString)
 		{
 			const FString EntryValue = ValueString;
 

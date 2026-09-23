@@ -167,7 +167,7 @@ const FRpcConfig& UExternalRpcRegistry::GetRpcConfig()
 		FString SelectorType;
 		// put all the entries into the mapping
 		if (GConfig->ForEachValueInSection(*ConfigName, GEngineIni,
-				[&SelectorType](FName EntryName, const TCHAR* EntryValue)
+				[&SelectorType](FName EntryName, const FString& EntryValue)
 				{
 					// look for a special selector key
 					if (EntryName == TEXT("__Selector"))
@@ -176,7 +176,7 @@ const FRpcConfig& UExternalRpcRegistry::GetRpcConfig()
 						return;
 					}
 
-					int Port = FCString::Atoi(EntryValue);
+					int Port = FCString::Atoi(*EntryValue);
 					if (Port > 0)
 					{
 						Config.PortMapping.Add(EntryName.ToString(), Port);

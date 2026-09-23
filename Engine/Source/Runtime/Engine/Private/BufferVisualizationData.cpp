@@ -36,10 +36,10 @@ void FBufferVisualizationData::Initialize()
 			check(MaterialMapFromMaterialName.Num() == 0);
 
 			GConfig->ForEachValueInSection(TEXT("Engine.BufferVisualizationMaterials"), GEngineIni,
-				[this](FName EntryName, const TCHAR* EntryValue)
+				[this](FName EntryName, const FString& EntryValue)
 				{
 					FString EnabledCVar;
-					if (FParse::Value(EntryValue, TEXT("Display="), EnabledCVar, true))
+					if (FParse::Value(*EntryValue, TEXT("Display="), EnabledCVar, true))
 					{
 						IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*EnabledCVar);
 						if (CVar && !CVar->GetBool())
@@ -49,20 +49,20 @@ void FBufferVisualizationData::Initialize()
 					}
 
 					FString MaterialName;
-					if( FParse::Value( EntryValue, TEXT("Material="), MaterialName, true ) )
+					if( FParse::Value( *EntryValue, TEXT("Material="), MaterialName, true ) )
 					{
 						UMaterialInterface* Material = LoadObject<UMaterialInterface>(NULL, *MaterialName);
 
 						if (Material)
 						{
 							FText DisplayName;
-							FParse::Value(EntryValue, TEXT("Name="), DisplayName, TEXT("Engine.BufferVisualizationMaterials"));
+							FParse::Value(*EntryValue, TEXT("Name="), DisplayName, TEXT("Engine.BufferVisualizationMaterials"));
 
 							bool bApplyAutoExposure = false;
-							FParse::Bool(EntryValue, TEXT("ApplyAutoExposure="), bApplyAutoExposure);
+							FParse::Bool(*EntryValue, TEXT("ApplyAutoExposure="), bApplyAutoExposure);
 
 							bool bEnableOnMobile = true;
-							FParse::Bool(EntryValue, TEXT("EnableOnMobile="), bEnableOnMobile);
+							FParse::Bool(*EntryValue, TEXT("EnableOnMobile="), bEnableOnMobile);
 
 							Material->AddToRoot();
 							Record& Rec = MaterialMap.Add(EntryName, Record());

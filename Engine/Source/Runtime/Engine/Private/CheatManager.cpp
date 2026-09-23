@@ -1215,12 +1215,12 @@ void UCheatManager::CheatScript(FString ScriptName)
 	// Run commands from the ini
 	const FString CheatScriptSection = FString::Printf(TEXT("CheatScript.%s"), *ScriptName);
 	const bool bFoundSection = GConfig->ForEachValueInSection(*CheatScriptSection, GGameIni,
-		[ConsoleToDisplayResults, PlayerController](FName /*Key*/, const TCHAR* Value)
+		[ConsoleToDisplayResults, PlayerController](FName /*Key*/, const FString& Value)
 		{
 			// show user what commands ran
 			if (ConsoleToDisplayResults)
 			{
-				FString const S = FString::Printf(TEXT("> %s"), Value);
+				FString const S = FString::Printf(TEXT("> %s"), *Value);
 				ConsoleToDisplayResults->OutputText(S);
 			}
 

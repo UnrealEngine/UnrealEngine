@@ -1692,7 +1692,7 @@ public:
 	CORE_API bool ForEachValueInSection(
 		const TCHAR* Section,
 		const FString& Filename,
-		TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor,
+		TFunctionRef<void (FName Key, const FString& Value)> Visitor,
 		bool bUseExpandedValues=true);
 
 	/**

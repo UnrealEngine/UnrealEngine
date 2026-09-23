@@ -189,7 +189,7 @@ namespace
 		TArray<FString> Keys = { TEXT("r.DPTest.Plain"), TEXT("r.DPTest.Frag"), TEXT("sg.TextureQuality") };
 
 		GConfig->ForEachValueInSection(TestScalabilitySection, GScalabilityIni,
-			[&Keys](FName Key, const TCHAR* /*Value*/)
+			[&Keys](FName Key, const FString& /*Value*/)
 			{
 				Keys.AddUnique(Key.ToString());
 			});

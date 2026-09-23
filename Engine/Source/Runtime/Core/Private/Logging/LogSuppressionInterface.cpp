@@ -506,7 +506,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 
 		// first we do the config values
 		GConfig->ForEachValueInSection(TEXT("Core.Log"), GEngineIni,
-			[this](FName CategoryName, const TCHAR* LogLevelValue)
+			[this](FName CategoryName, const FString& LogLevelValue)
 			{
 				ProcessCmdString(CategoryName.ToString() + TEXT(" ") + LogLevelValue, true);
 			});

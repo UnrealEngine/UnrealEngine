@@ -1001,7 +1001,7 @@ static int32 SnapshotCoreRedirectSections()
 	{
 		TMap<FString, TArray<FString>> Keys;
 		if(!GConfig->ForEachValueInSection(TEXT("CoreRedirects"), IniName,
-			[&Keys, &Total](FName Key, const TCHAR* Value)
+			[&Keys, &Total](FName Key, const FString& Value)
 			{
 				Keys.FindOrAdd(Key.ToString()).Add(Value);
 				++Total;

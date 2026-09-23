@@ -516,7 +516,7 @@ static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& 
 	FString SectionName = FString::Printf(TEXT("%s@%s"), *CVarKey.Mid(3), *CVarValue);
 	// walk over the scalability section and add them in, unless already done
 	ConfigSystem->ForEachValueInSection(*SectionName, GScalabilityIni,
-		[&ExpandedCVars, bOverwriteExistingValue](FName Key, const TCHAR* Value)
+		[&ExpandedCVars, bOverwriteExistingValue](FName Key, const FString& Value)
 		{
 			const FString ScalabilityKey = Key.ToString();
 			if (bOverwriteExistingValue || !ExpandedCVars.Contains(ScalabilityKey))
@@ -696,7 +696,7 @@ bool IConsoleManager::VisitPlatformCVarsForEmulation(FName PlatformName, const F
 			Section = nullptr;
 			FConfigSection* NewSection = new FConfigSection();
 			if (ConfigSystem->ForEachValueInSection(SectionPair.Name, IniFile,
-					[NewSection](FName Key, const TCHAR* Value)
+					[NewSection](FName Key, const FString& Value)
 					{
 						NewSection->Add(Key, FConfigValue(Value));
 					}))

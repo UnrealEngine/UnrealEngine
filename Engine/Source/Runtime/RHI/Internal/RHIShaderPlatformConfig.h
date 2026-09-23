@@ -20,12 +20,12 @@ namespace UE::RHIShaderPlatformConfig
 		FConfigCacheIni* Config,
 		EShaderPlatform ShaderPlatform,
 		FStringBuilderBase& OutSectionName,
-		TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor);
+		TFunctionRef<void (FName Key, const FString& Value)> Visitor);
 
 	RHI_API bool ForEachValueInSectionForShaderPlatform(
 		EShaderPlatform ShaderPlatform,
 		FStringBuilderBase& OutSectionName,
-		TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor);
+		TFunctionRef<void (FName Key, const FString& Value)> Visitor);
 
 	RHI_API bool GetConfigValueForShaderPlatform(FConfigCacheIni* Config, EShaderPlatform ShaderPlatform, FStringView SettingName, FString& OutValue);
 	RHI_API bool GetConfigValueForShaderPlatform(EShaderPlatform ShaderPlatform, FStringView SettingName, FString& OutValue);

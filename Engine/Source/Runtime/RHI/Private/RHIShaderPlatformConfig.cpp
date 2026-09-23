@@ -32,7 +32,7 @@ bool UE::RHIShaderPlatformConfig::ForEachValueInSectionForShaderPlatform(
 	FConfigCacheIni* Config,
 	EShaderPlatform ShaderPlatform,
 	FStringBuilderBase& OutSectionName,
-	TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor)
+	TFunctionRef<void (FName Key, const FString& Value)> Visitor)
 {
 	GetConfigSectionNameForShaderPlatform(OutSectionName, ShaderPlatform);
 
@@ -42,7 +42,7 @@ bool UE::RHIShaderPlatformConfig::ForEachValueInSectionForShaderPlatform(
 bool UE::RHIShaderPlatformConfig::ForEachValueInSectionForShaderPlatform(
 	EShaderPlatform ShaderPlatform,
 	FStringBuilderBase& OutSectionName,
-	TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor)
+	TFunctionRef<void (FName Key, const FString& Value)> Visitor)
 {
 	const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform);
 	if (FConfigCacheIni* Config = UE::RHIShaderPlatformConfig::GetShaderFormatConfigCacheIni(ShaderFormat))
