@@ -51,6 +51,11 @@ namespace AutomationScripts.Oplog
 
 			using (HttpRequestMessage request = new(HttpMethod.Get, $"{BaseOplogURL}/{Hash.ToUtf8String()}"))
 			{
+				// Request the compressed-buffer form explicitly so the served payload is deterministic
+				// across Zen configurations (some default to compressed, some to decompressed CB).
+				// DecodeAttachmentPayload decompresses it. Matches the C++ reader
+				// (FZenStoreHttpClient::ReadOpLogUri requests EContentType::CompressedBinary).
+				request.Headers.Add("Accept", "application/x-ue-comp");
 				HttpResponseMessage response;
 				try
 				{
@@ -71,9 +76,42 @@ namespace AutomationScripts.Oplog
 
 				Task<byte[]> readTask = response.Content.ReadAsByteArrayAsync();
 				readTask.Wait();
-				returnObj = new CbObject(readTask.Result);
+				byte[] raw = readTask.Result;
+
+				// Diagnostic (low-frequency; DownloadAttachment fires per non-package op, not per package):
+				// reports the served content type so we can tell whether this Zen instance returns the
+				// compressed-buffer form (the case the decompress handles) or already-decompressed CB.
+				bool looksCompressed = raw.Length >= sizeof(uint)
+					&& BinaryPrimitives.ReadUInt32BigEndian(raw) == CompressedBufferHeader.ExpectedMagic;
+				Log.Logger.LogWarning("DownloadAttachment: {Bytes} bytes from {Url}, compressed-buffer={Compressed}",
+					raw.Length, $"{BaseOplogURL}/{Hash.ToUtf8String()}", looksCompressed);
+
+				returnObj = DecodeAttachmentPayload(raw);
 			}
 			return returnObj;
+		}
+
+		/// <summary>
+		/// Turns the raw bytes of an op attachment into a <see cref="CbObject"/>. Zen serves op payloads as an
+		/// Unreal CompressedBuffer (see <c>OplogWriter.BuildCbPackage</c>, which compresses via
+		/// <c>CompressedBuffer.CompressContent</c>), so this mirrors the C++ reader
+		/// (<c>FZenStoreHttpClient::ReadOpLogUri</c> / <c>FCompressedBuffer::FromCompressed</c>): decompress
+		/// when the bytes carry the compressed-buffer magic, otherwise treat them as an already-raw CbObject.
+		/// Without the decompress, <c>new CbObject(...)</c> parses the 64-byte compressed-buffer header as CB
+		/// fields and every field lookup (e.g. "chunks") comes back empty.
+		/// </summary>
+		internal static CbObject DecodeAttachmentPayload(ReadOnlyMemory<byte> payload)
+		{
+			ReadOnlySpan<byte> span = payload.Span;
+			if (span.Length >= sizeof(uint) &&
+				BinaryPrimitives.ReadUInt32BigEndian(span) == CompressedBufferHeader.ExpectedMagic)
+			{
+				using var source = new MemoryStream(payload.ToArray(), writable: false);
+				using var decompressed = new MemoryStream();
+				CompressedBuffer.DecompressContentAsync(source, (ulong)payload.Length, decompressed).GetAwaiter().GetResult();
+				return new CbObject(decompressed.ToArray());
+			}
+			return new CbObject(payload);
 		}
 
 		/// <summary>
