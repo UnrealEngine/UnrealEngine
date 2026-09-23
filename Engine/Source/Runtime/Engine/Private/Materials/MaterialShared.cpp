@@ -5536,8 +5536,7 @@ void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* Mat
 
 	// This condition mirrors the dispatch inside TranslateMaterialToHLSL exactly, including the
 	// restrictive mode override, so it agrees with the translator that actually ran.
-	const bool bUsedNewTranslator = ShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode;
-	if (bUsedNewTranslator)
+	if (ShaderMapId.bUsingNewHLSLGenerator)
 	{
 		OutResult.SamplerEstimateBias = GetMIRSamplerEstimateBias();
 		MaterialResource->SetCompileErrors(CompileErrors);
@@ -7661,7 +7660,7 @@ public:
 		// This path stays deliberately MIR-only rather than routing through the shared dispatch in
 		// TranslateMaterialToHLSL: it gates no content and only estimates a shader layout.
 		// TODO: Handle DDC Key creation once new translator supports it
-		if (ShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode)
+		if (ShaderMapId.bUsingNewHLSLGenerator)
 		{
 			// Everything else this material needs is derived from the resource itself, so the remaining
 			// fields stay null: no target platform, no preview expression, no insights and no error output.

@@ -61,7 +61,7 @@ static TAutoConsoleVariable<int32> CVarValidateLegacyTranslatorCompatibility(
 bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
 {
 	const int32 Mode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();
-	if (bEnableRestrictiveMaterialMode || Mode == 0)
+	if (Mode == 0)
 	{
 		return false;
 	}
@@ -335,7 +335,7 @@ static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Par
 
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
-	const bool bUseNew = Params.ShaderMapId->bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode;
+	const bool bUseNew = Params.ShaderMapId->bUsingNewHLSLGenerator;
 	const int32 CvarMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
 
 	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
