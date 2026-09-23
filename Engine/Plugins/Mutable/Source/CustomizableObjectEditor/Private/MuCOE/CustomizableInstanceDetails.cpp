@@ -9,14 +9,17 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Editor.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailsView.h"
 #include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
 #include "IStructureDataProvider.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "PropertyHandle.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "ScopedTransaction.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Math/Transform.h"
 #include "PropertyCustomizationHelpers.h"
@@ -42,12 +45,15 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
+#include "Engine/Blueprint.h"
 #include "Engine/Texture.h"
 #include "Engine/SkeletalMesh.h"
 #include "Nodes/ExternalTypeCustomization.h"
 #include "MuCOE/MutableInstancedStructParameterValue.h"
 #include "StructUtilsMetadata.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 
 class UObject;
 
@@ -1080,6 +1086,13 @@ void FCustomizableInstanceDetails::GenerateWidgetRow(FDetailWidgetRow& WidgetRow
 	]
 	.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableInstanceDetails::OnResetParameterButtonClicked, ParamIndexInObject)))
 	.FilterString(FText::FromString(ParamName));
+
+	if (CustomizableObject.GetPrivate()->GetParameterType(ParamIndexInObject) == EMutableParameterType::AnimClass)
+	{
+		WidgetRow.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FCustomizableInstanceDetails::OnCopyAnimClassParameter, ParamName)))
+			.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FCustomizableInstanceDetails::OnPasteAnimClassParameter, ParamName),
+				FCanExecuteAction::CreateSP(this, &FCustomizableInstanceDetails::CanPasteAnimClassParameter)));
+	}
 }
 
 
@@ -1121,13 +1134,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 		}
 		case EMutableParameterType::AnimClass:
 		{
-			const TSubclassOf<UAnimInstance> AnimClass = CustomInstance->GetAnimClassParameterSelectedOption(ParamName);
-
-			return SNew(SClassPropertyEntryBox)
-				.MetaClass(UAnimInstance::StaticClass())
-				.AllowAbstract(false)
-				.SelectedClass(AnimClass.Get())
-				.OnSetClass(FOnSetClass::CreateSP(this, &FCustomizableInstanceDetails::OnAnimClassParameterSelected, ParamName));
+			return GenerateAnimClassWidget(ParamName);
 		}
 		case EMutableParameterType::Material:
 		{
@@ -1482,7 +1489,12 @@ void FCustomizableInstanceDetails::OnFloatParameterCommited(float Value, ETextCo
 
 void FCustomizableInstanceDetails::OnTextureParameterSelected(const FAssetData& AssetData, const FString ParamName)
 {
-	CustomInstance->SetTextureParameterSelectedOption(ParamName, Cast<UTexture2D>(AssetData.GetAsset()));
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetParameterTexture", "Set Texture Parameter: {0}"), FText::FromString(ParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetTextureParameterSelectedOption(ParamName, Cast<UTexture2D>(AssetData.GetAsset()));
+	}
+
 	UpdateInstance();
 }
 
@@ -1491,17 +1503,196 @@ void FCustomizableInstanceDetails::OnTextureParameterSelected(const FAssetData& 
 
 void FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName)
 {
-	CustomInstance->SetSkeletalMeshParameterSelectedOption(ParamName, Cast<USkeletalMesh>(AssetData.GetAsset()));
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetParameterSkeletalMesh", "Set Skeletal Mesh Parameter: {0}"), FText::FromString(ParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetSkeletalMeshParameterSelectedOption(ParamName, Cast<USkeletalMesh>(AssetData.GetAsset()));
+	}
+
 	UpdateInstance();
 }
 
 
 // ANIM CLASS PARAMETERS ---------------------------------------------------------------------------------------------------
 
+/** Matches the class picker's own filter, which Use Selected and Paste bypass. */
+static bool IsAllowedAnimClass(const UClass* Class)
+{
+	return Class && Class->IsChildOf(UAnimInstance::StaticClass()) && !Class->HasAnyClassFlags(CLASS_Abstract);
+}
+
+
+TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateAnimClassWidget(const FString& ParamName)
+{
+	const TSubclassOf<UAnimInstance> AnimClass = CustomInstance->GetAnimClassParameterSelectedOption(ParamName);
+
+	// The class picker is only the combo box, so the buttons that a TSubclassOf property gets in the graph nodes
+	// are added here, in the same order. Copy and paste come from the row actions.
+	TSharedRef<SHorizontalBox> AnimClassWidgetBox = SNew(SHorizontalBox);
+
+	AnimClassWidgetBox->AddSlot()
+	.FillWidth(1.0f)
+	.VAlign(VAlign_Center)
+	[
+		SNew(SClassPropertyEntryBox)
+			.MetaClass(UAnimInstance::StaticClass())
+			.AllowAbstract(false)
+			.SelectedClass(AnimClass.Get())
+			.OnSetClass(FOnSetClass::CreateSP(this, &FCustomizableInstanceDetails::OnAnimClassParameterSelected, ParamName))
+	];
+
+	AnimClassWidgetBox->AddSlot().AutoWidth().VAlign(VAlign_Center)
+	[
+		PropertyCustomizationHelpers::MakeUseSelectedButton(
+			FSimpleDelegate::CreateSP(this, &FCustomizableInstanceDetails::OnAnimClassParameterUseSelected, ParamName))
+	];
+
+	AnimClassWidgetBox->AddSlot().AutoWidth().VAlign(VAlign_Center)
+	[
+		PropertyCustomizationHelpers::MakeBrowseButton(
+			FSimpleDelegate::CreateSP(this, &FCustomizableInstanceDetails::OnAnimClassParameterBrowse, ParamName),
+			FText::GetEmpty(),
+			TAttribute<bool>::CreateSP(this, &FCustomizableInstanceDetails::CanBrowseToAnimClassParameter, ParamName))
+	];
+
+	if (FKismetEditorUtilities::CanCreateBlueprintOfClass(UAnimInstance::StaticClass()))
+	{
+		AnimClassWidgetBox->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			PropertyCustomizationHelpers::MakeNewBlueprintButton(
+				FSimpleDelegate::CreateSP(this, &FCustomizableInstanceDetails::OnAnimClassParameterNewBlueprint, ParamName))
+		];
+	}
+
+	AnimClassWidgetBox->AddSlot().AutoWidth().VAlign(VAlign_Center)
+	[
+		PropertyCustomizationHelpers::MakeClearButton(
+			FSimpleDelegate::CreateSP(this, &FCustomizableInstanceDetails::OnAnimClassParameterCleared, ParamName))
+	];
+
+	return AnimClassWidgetBox;
+}
+
+
 void FCustomizableInstanceDetails::OnAnimClassParameterSelected(const UClass* SelectedClass, const FString ParamName)
 {
-	CustomInstance->SetAnimClassParameterSelectedOption(ParamName, const_cast<UClass*>(SelectedClass));
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetParameterAnimClass", "Set Anim Class Parameter: {0}"), FText::FromString(ParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetAnimClassParameterSelectedOption(ParamName, const_cast<UClass*>(SelectedClass));
+	}
+
 	UpdateInstance();
+}
+
+
+UObject* FCustomizableInstanceDetails::GetAnimClassParameterBrowseTarget(const FString& ParamName) const
+{
+	const TSubclassOf<UAnimInstance> AnimClass = CustomInstance->GetAnimClassParameterSelectedOption(ParamName);
+	if (!AnimClass)
+	{
+		return nullptr;
+	}
+
+	// A Blueprint class is browsable through the asset that generated it, a native one through the class itself.
+	return AnimClass->ClassGeneratedBy ? ToRawPtr(AnimClass->ClassGeneratedBy) : AnimClass.Get();
+}
+
+
+bool FCustomizableInstanceDetails::CanBrowseToAnimClassParameter(const FString ParamName) const
+{
+	return GetAnimClassParameterBrowseTarget(ParamName) != nullptr;
+}
+
+
+void FCustomizableInstanceDetails::OnAnimClassParameterUseSelected(const FString ParamName)
+{
+	FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
+
+	const UClass* SelectedClass = GEditor->GetFirstSelectedClass(UAnimInstance::StaticClass());
+	if (IsAllowedAnimClass(SelectedClass))
+	{
+		OnAnimClassParameterSelected(SelectedClass, ParamName);
+	}
+}
+
+
+void FCustomizableInstanceDetails::OnAnimClassParameterBrowse(const FString ParamName)
+{
+	if (UObject* BrowseTarget = GetAnimClassParameterBrowseTarget(ParamName))
+	{
+		GEditor->SyncBrowserToObjects(TArray<UObject*>{ BrowseTarget });
+	}
+}
+
+
+void FCustomizableInstanceDetails::OnAnimClassParameterNewBlueprint(const FString ParamName)
+{
+	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprintFromClass(
+		LOCTEXT("CreateNewAnimBlueprint", "Create New Anim Blueprint"), UAnimInstance::StaticClass(), TEXT("NewAnimBlueprint"));
+
+	if (!Blueprint || !Blueprint->GeneratedClass)
+	{
+		return;
+	}
+
+	OnAnimClassParameterSelected(Blueprint->GeneratedClass, ParamName);
+
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+}
+
+
+void FCustomizableInstanceDetails::OnAnimClassParameterCleared(const FString ParamName)
+{
+	OnAnimClassParameterSelected(nullptr, ParamName);
+}
+
+
+void FCustomizableInstanceDetails::OnCopyAnimClassParameter(const FString ParamName)
+{
+	const TSubclassOf<UAnimInstance> AnimClass = CustomInstance->GetAnimClassParameterSelectedOption(ParamName);
+
+	// Exported in the same Type'Path' form the property editor uses, so the value can also be pasted into the
+	// rows in the graph nodes.
+	const FString ExportedText = AnimClass ? FObjectPropertyBase::GetExportPath(AnimClass.Get()) : TEXT("None");
+	FPlatformApplicationMisc::ClipboardCopy(*ExportedText);
+}
+
+
+bool FCustomizableInstanceDetails::CanPasteAnimClassParameter() const
+{
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	ClipboardText.TrimStartAndEndInline();
+
+	// Resolving the class here would load the asset just to enable a menu entry, so only the shape of the path
+	// is checked. OnPasteAnimClassParameter still validates the class before assigning it.
+	return ClipboardText.IsEmpty() || ClipboardText == TEXT("None") || !FSoftClassPath(ClipboardText).IsNull();
+}
+
+
+void FCustomizableInstanceDetails::OnPasteAnimClassParameter(const FString ParamName)
+{
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	ClipboardText.TrimStartAndEndInline();
+
+	if (ClipboardText.IsEmpty() || ClipboardText == TEXT("None"))
+	{
+		OnAnimClassParameterSelected(nullptr, ParamName);
+		return;
+	}
+
+	// FSoftClassPath strips the Type'Path' form the property editor exports, so both that and a plain path are
+	// accepted and this interoperates with the rows in the graph nodes.
+	UClass* PastedClass = FSoftClassPath(ClipboardText).TryLoadClass<UAnimInstance>();
+	if (!IsAllowedAnimClass(PastedClass))
+	{
+		// Unrelated clipboard contents. Clearing the parameter would be a destructive way to report that.
+		return;
+	}
+
+	OnAnimClassParameterSelected(PastedClass, ParamName);
 }
 
 
@@ -1509,7 +1700,12 @@ void FCustomizableInstanceDetails::OnAnimClassParameterSelected(const UClass* Se
 
 void FCustomizableInstanceDetails::OnMaterialParameterSelected(const FAssetData& AssetData, const FString ParamName)
 {
-	CustomInstance->SetMaterialParameterSelectedOption(ParamName, Cast<UMaterialInterface>(AssetData.GetAsset()));
+	{
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetParameterMaterial", "Set Material Parameter: {0}"), FText::FromString(ParamName)));
+		CustomInstance->Modify();
+		CustomInstance->SetMaterialParameterSelectedOption(ParamName, Cast<UMaterialInterface>(AssetData.GetAsset()));
+	}
+
 	UpdateInstance();
 }
 

@@ -15,7 +15,7 @@ class FTransactionObjectEvent;
 class ICustomizableObjectInstanceEditor;
 class IDetailCategoryBuilder;
 class IDetailGroup;
-class IDetailLayoutBuilder; 
+class IDetailLayoutBuilder;
 class SWidget;
 class UCustomizableObject;
 class UCustomizableObjectInstance;
@@ -118,7 +118,18 @@ private:
 	void OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName);
 
 	// Anim Class FParameters Functions
+	TSharedRef<SWidget> GenerateAnimClassWidget(const FString& ParamName);
 	void OnAnimClassParameterSelected(const UClass* SelectedClass, const FString ParamName);
+	/** Asset the selected class can be shown as in the Content Browser, null if there is nothing to browse to. */
+	UObject* GetAnimClassParameterBrowseTarget(const FString& ParamName) const;
+	bool CanBrowseToAnimClassParameter(const FString ParamName) const;
+	void OnAnimClassParameterUseSelected(const FString ParamName);
+	void OnAnimClassParameterBrowse(const FString ParamName);
+	void OnAnimClassParameterNewBlueprint(const FString ParamName);
+	void OnAnimClassParameterCleared(const FString ParamName);
+	void OnCopyAnimClassParameter(const FString ParamName);
+	bool CanPasteAnimClassParameter() const;
+	void OnPasteAnimClassParameter(const FString ParamName);
 
 	// Material FParameters Functions
 	void OnMaterialParameterSelected(const FAssetData& AssetData, const FString ParamName);
