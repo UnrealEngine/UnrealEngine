@@ -2128,12 +2128,14 @@ void FRigVMEditorModule::GetPinVariableContextMenuActions(TScriptInterface<IRigV
 					LOCTEXT("PromotePinToVariable", "Promote Pin To Variable"),
 					LOCTEXT("PromotePinToVariable_Tooltip", "Turns the pin into a variable"),
 					FSlateIcon(),
-					FUIAction(FExecuteAction::CreateLambda([Controller, ModelPin, NodePosition]() {
+					FUIAction(FExecuteAction::CreateLambda([EdGraphPin, NodePosition]() {
 
 						FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
-						bool bCreateVariableNode = !KeyState.IsAltDown();
+						const bool bCreateVariableNode = !KeyState.IsAltDown();
 
-						Controller->PromotePinToVariable(ModelPin->GetPinPath(), bCreateVariableNode, NodePosition, true, true);
+						UEdGraphPin* const MutableEdGraphPin = const_cast<UEdGraphPin*>(EdGraphPin);
+						FRigVMEdGraphSchemaAction_PromoteToVariable Action(MutableEdGraphPin, false, bCreateVariableNode);
+						Action.PerformAction(MutableEdGraphPin->GetOwningNode()->GetGraph(), MutableEdGraphPin, FVector2f(NodePosition), true);
 					})
 				));
 			}
