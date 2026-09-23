@@ -30,6 +30,7 @@ struct FOpenGLShaderDeviceCapabilities
 	bool bRequiresReadOnlyBuffersWorkaround;
 	bool bRequiresPreciseQualifierWorkaround;
 	bool bRequiresControlFlowOptimizerWorkaround;
+	bool bRequiresFragmentOutputWriteWorkaround;
 	uint8 MaterialBufferPrecisionWorkaroundVersion;
 };
 
