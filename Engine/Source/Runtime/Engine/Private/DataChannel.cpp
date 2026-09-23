@@ -117,6 +117,13 @@ static FAutoConsoleVariableRef CVarDormancyHysteresis(
 	TEXT("When > 0, represents the time we'll wait before letting a channel become fully dormant (in seconds). This can prevent churn when objects are going in and out of dormant more frequently than normal.")
 );
 
+static bool bTransactionalJoinControlMessage = true;
+static FAutoConsoleVariableRef CVarTransactionalJoinControlMessage(
+	TEXT("net.TransactionalJoinControlMessage"),
+	bTransactionalJoinControlMessage,
+	TEXT("When disabled, the join control messages are handled outside of a transaction even when the net driver replicates transactionally. Join runs SpawnPlayActor and the whole of the game mode's Login, which reaches work that cannot be rolled back."),
+	ECVF_Default);
+
 namespace UE::Net
 {
 	extern int32 FilterGuidRemapping;
@@ -2022,6 +2029,22 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 		{
 			// Process control message on client/server connection
 			bool bReplicateTransactionally = Connection->Driver->ShouldReplicateTransactionally();
+
+			// A join runs UWorld::SpawnPlayActor and with it the whole of the game mode's Login, which can reach work a
+			// transaction cannot roll back. Projects that hit this can take join out of the transaction rather than making
+			// every primitive underneath it transactionally safe. All four join messages reach SpawnPlayActor, so the
+			// opt-out has to cover them all.
+			const bool bIsJoinMessage =
+				MessageType == NMT_Join ||
+				MessageType == NMT_JoinSplit ||
+				MessageType == NMT_JoinNoPawn ||
+				MessageType == NMT_JoinNoPawnSplit;
+
+			if (bIsJoinMessage && !bTransactionalJoinControlMessage)
+			{
+				bReplicateTransactionally = false;
+			}
+
 			static FName TransactionalWorkName("UControlChannel::ReceivedBunch NotifyControlMessage");
 			UE::RemoteExecutor::ConditionalExecuteTransactional(bReplicateTransactionally, TransactionalWorkName, [this, MessageType, &Bunch]()
 			{
