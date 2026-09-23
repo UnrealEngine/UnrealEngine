@@ -1447,11 +1447,6 @@ export class TestDataHandler {
             return;
         }
 
-        if (!state.stream) {
-            // replace history only if the stream was never part of the link
-            this.queueHistoryReplace();
-        }
-
         state.stream = streamId;
 
         this.setFilterUpdated();

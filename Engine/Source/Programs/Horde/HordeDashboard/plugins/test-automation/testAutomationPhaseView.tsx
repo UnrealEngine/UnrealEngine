@@ -302,7 +302,6 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const [focusPhase, setFocusPhase] = useState<string>();
     const [jobArtifacts, setJobArtifacts] = useState<GetArtifactResponse>();
     const selectedPhase = useRef<TestPhaseStatus>();
-    const sessionDetailsRef = useRef<TestSessionDetails>();
     const failureCursor = useRef<CircularList<string>>();
     const interruptedCursor = useRef<CircularList<string>>();
     const warningCursor = useRef<CircularList<string>>();
@@ -335,11 +334,8 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
 
     useEffect(() => {
         return () => {
-            // on unmount (view closed): defer stream selection until now so opening the view doesn't trigger a full stream query
+            // on unmount (view closed)
             comparisonContext.reset();
-            if (!handler.filterState.stream && sessionDetailsRef.current) {
-                handler.selectStream(sessionDetailsRef.current.streamId);
-            }
         }
     }, [])
 
@@ -353,7 +349,6 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     useEffect(() => {
         handler.queryTestData(testDataId).then((fetchedSessionDetails) => {
             if (fetchedSessionDetails) {
-                sessionDetailsRef.current = fetchedSessionDetails;
                 setSessionDetails(fetchedSessionDetails);
                 const testId = fetchedSessionDetails.test?.id ?? testDataId;
                 updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases) as TestPhaseStatus[]);
