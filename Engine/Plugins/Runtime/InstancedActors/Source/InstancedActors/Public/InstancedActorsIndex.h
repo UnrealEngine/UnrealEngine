@@ -66,7 +66,7 @@ struct FInstancedActorsInstanceIndex
 
 	static constexpr inline int32 ExtractInstanceDataID(const int32 CompositeIndex)
 	{
-		return CompositeIndex >> InstanceIndexBits;
+		return static_cast<uint32>(CompositeIndex) >> InstanceIndexBits;
 	}
 
 	static constexpr inline int32 ExtractInternalInstanceIndex(const int32 CompositeIndex)
