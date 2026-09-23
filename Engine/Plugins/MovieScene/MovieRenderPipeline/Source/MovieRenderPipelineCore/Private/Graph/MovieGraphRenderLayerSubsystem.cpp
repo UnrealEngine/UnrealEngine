@@ -23,8 +23,10 @@
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/SToolTip.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 
@@ -631,6 +633,11 @@ const FText& UMovieGraphConditionGroupQueryBase::GetDisplayName() const
 
 #if WITH_EDITOR
 TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQueryBase::GetWidgets()
+{
+	return TArray<TSharedRef<SWidget>>();
+}
+
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQueryBase::GetButtons()
 {
 	return TArray<TSharedRef<SWidget>>();
 }
@@ -1659,22 +1666,8 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ActorName::GetWidgets
 			{
 				UE::MovieGraph::Private::GetActorsFromSceneDragDropOp(SceneOperation, DroppedActors);
 			}
-			
-			const FScopedTransaction Transaction(LOCTEXT("UpdateActorNamesInCollection", "Update Actor Names in Collection"));
-			Modify();
 
-			for (const AActor* DroppedActor : DroppedActors)
-			{
-				TArray<FString> ActorStrings;
-				WildcardSearch.ParseIntoArrayLines(ActorStrings);
-				
-				// Only add the actor if it's not in the list already
-				if (!ActorStrings.Contains(DroppedActor->GetActorLabel()))
-				{
-					const FString LineSeparator = WildcardSearch.IsEmpty() ? FString() : LINE_TERMINATOR;
-					WildcardSearch += LineSeparator + DroppedActor->GetActorLabel();
-				}
-			}
+			AddActorNames(DroppedActors);
 
 			return FReply::Handled();
 		})
@@ -1698,6 +1691,63 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ActorName::GetWidgets
 	);
 
 	return Widgets;
+}
+
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ActorName::GetButtons()
+{
+	const TWeakObjectPtr<UMovieGraphConditionGroupQuery_ActorName> WeakThis = MakeWeakObjectPtr(this);
+	TArray<TSharedRef<SWidget>> Buttons;
+
+	Buttons.Add(
+		SNew(SButton)
+		.HAlign(HAlign_Center)
+		.ToolTip(SNew(SToolTip).Text(LOCTEXT("PasteSelectedActorNames_Tooltip", "Paste the names of actors currently selected in the level editor's scene outliner.")))
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.IsEnabled_Lambda([WeakThis]()
+		{
+			return WeakThis.IsValid() && WeakThis->IsEnabled() && GEditor && GEditor->GetSelectedActorCount() > 0;
+		})
+		.OnClicked_Lambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid() || !GEditor)
+			{
+				return FReply::Unhandled();
+			}
+
+			TArray<AActor*> SelectedActors;
+			GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+			WeakThis->AddActorNames(SelectedActors);
+
+			return FReply::Handled();
+		})
+		.Content()
+		[
+			SNew(SImage)
+			.Image(FAppStyle::GetBrush("GenericCommands.Paste"))
+			.ColorAndOpacity(FSlateColor::UseForeground())
+		]
+	);
+
+	return Buttons;
+}
+
+void UMovieGraphConditionGroupQuery_ActorName::AddActorNames(const TArray<AActor*>& InActors)
+{
+	const FScopedTransaction Transaction(LOCTEXT("UpdateActorNamesInCollection", "Update Actor Names in Collection"));
+	Modify();
+
+	TArray<FString> ActorNames;
+	WildcardSearch.ParseIntoArrayLines(ActorNames);
+
+	for (const AActor* Actor : InActors)
+	{
+		if (Actor && !ActorNames.Contains(Actor->GetActorLabel()))
+		{
+			const FString LineSeparator = WildcardSearch.IsEmpty() ? FString() : LINE_TERMINATOR;
+			WildcardSearch += LineSeparator + Actor->GetActorLabel();
+			ActorNames.Add(Actor->GetActorLabel());
+		}
+	}
 }
 #endif
 

@@ -92,9 +92,25 @@ void SMovieGraphSyncCollectionToOutlinerButton::Construct(const FArguments& InAr
 			return FReply::Handled();
 		})
 		[
-			SNew(SImage)
-			.ColorAndOpacity(FSlateColor::UseForeground())
-			.Image(FAppStyle::Get().GetBrush("FoliageEditMode.SelectAll"))
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(FAppStyle::Get().GetBrush("FoliageEditMode.SelectAll"))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 2.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SelectActorsInOutlinerButton_Label", "Select Actors in Outliner"))
+			]
 		]
 	];
 }
