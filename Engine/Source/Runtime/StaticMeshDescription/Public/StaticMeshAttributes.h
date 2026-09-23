@@ -88,6 +88,11 @@ public:
 	 */
 	STATICMESHDESCRIPTION_API void RegisterPolygonObjectNameAttribute();
 
+	/** Registers a triangle attribute used to partition triangles into polygons. See FMeshDescription::PolygonizeMesh
+	 */
+	STATICMESHDESCRIPTION_API void RegisterTrianglePolygonAssociationAttribute();
+	STATICMESHDESCRIPTION_API void UnregisterTrianglePolygonAssociationAttribute();
+	
 	TVertexInstanceAttributesRef<FVector2f> GetVertexInstanceUVs() { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate); }
 	TVertexInstanceAttributesConstRef<FVector2f> GetVertexInstanceUVs() const { return MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate); }
 
@@ -115,6 +120,9 @@ public:
 	TTriangleAttributesRef<FVector3f> GetTriangleBinormals() { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Binormal); }
 	TTriangleAttributesConstRef<FVector3f> GetTriangleBinormals() const { return MeshDescription.TriangleAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Triangle::Binormal); }
 
+	TTriangleAttributesRef<int32> GetPolygonAssociation() { return MeshDescription.TriangleAttributes().GetAttributesRef<int32>(MeshAttribute::Triangle::PolygonAssociation); }
+	TTriangleAttributesConstRef<int32> GetPolygonAssociation() const { return MeshDescription.TriangleAttributes().GetAttributesRef<int32>(MeshAttribute::Triangle::PolygonAssociation); }
+	
 	/** This attribute stores the name of the object that this part of the mesh was generated from, e.g. from a sub-object during import or during mesh merging. */
 	TPolygonAttributesRef<FName> GetPolygonObjectNames() { return MeshDescription.PolygonAttributes().GetAttributesRef<FName>(MeshAttribute::Polygon::ObjectName); }
 	TPolygonAttributesConstRef<FName> GetPolygonObjectNames() const { return MeshDescription.PolygonAttributes().GetAttributesRef<FName>(MeshAttribute::Polygon::ObjectName); }

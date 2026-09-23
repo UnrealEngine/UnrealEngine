@@ -829,5 +829,8 @@ FORTNITE_MAIN_VERSION(WorldPartitionActorDescSerializeAbsoluteTransformFlags, 27
 // Moved the deformable Skeletal Mesh clothing asset and model selection into an array
 FORTNITE_MAIN_VERSION(DeformableSKMClothingAssetModelArray, 272)
 
+// Skeleton render data can now include an optional wireframe index buffer in the editor
+FORTNITE_MAIN_VERSION(SkeletalMeshPolygonWireframe, 273)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

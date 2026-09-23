@@ -449,6 +449,8 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 	check(NaniteResourcesPtr.IsValid());
 	Nanite::FResources& NaniteResources = *NaniteResourcesPtr.Get();
+	
+	ESkeletalMeshBuildVersion SkelMeshBuildVersion = ESkeletalMeshBuildVersion::Initial;
 
 	if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner))
 	{
@@ -458,24 +460,33 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			extern void ShowNaniteAssembliesDisabledWarningNotification();
 			ShowNaniteAssembliesDisabledWarningNotification();
 		}
+		
+		SkelMeshBuildVersion = SkelMesh->GetBuildVersion();
 	}
-
-	auto SerializeLODModelDDCData = [&Owner](FSkeletalMeshLODModel* LODModel, FArchive& Ar)
-	{
-		//Make sure we add everything FSkeletalMeshLODModel got modified by the skeletal mesh builder
-		Ar << LODModel->Sections;
-		Ar << LODModel->NumVertices;
-		Ar << LODModel->NumTexCoords;
-		Ar << LODModel->IndexBuffer;
-		Ar << LODModel->ActiveBoneIndices;
-		Ar << LODModel->RequiredBones;
-		Ar << LODModel->MeshToImportVertexMap;
-		Ar << LODModel->MaxImportVertex;
-		TArray<uint32>& RawPointIndices = LODModel->GetRawPointIndices();
-		Ar << RawPointIndices;
-	};
+	
+	FSkeletalMeshBuildVersionDDCSerializationScope BuildScope(SkelMeshBuildVersion);
 
 	{
+		auto SerializeLODModelDDCData = [](FSkeletalMeshLODModel* LODModel, FArchive& Ar, ESkeletalMeshBuildVersion BuildVersion)
+			{
+				//Make sure we add everything FSkeletalMeshLODModel got modified by the skeletal mesh builder
+				Ar << LODModel->Sections;
+				Ar << LODModel->NumVertices;
+				Ar << LODModel->NumTexCoords;
+				Ar << LODModel->IndexBuffer;
+				Ar << LODModel->ActiveBoneIndices;
+				Ar << LODModel->RequiredBones;
+				Ar << LODModel->MeshToImportVertexMap;
+				Ar << LODModel->MaxImportVertex;
+				TArray<uint32>& RawPointIndices = LODModel->GetRawPointIndices();
+				Ar << RawPointIndices;
+		
+				if (BuildVersion >= ESkeletalMeshBuildVersion::PolygonWireframe)
+				{
+					Ar << LODModel->WireframeIndexBuffer;
+				}
+			};
+		
 		COOK_STAT(auto Timer = SkeletalMeshCookStats::UsageStats.TimeSyncWork());
 		int32 T0 = FPlatformTime::Cycles();
 
@@ -518,7 +529,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar);
+				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion);
 				LODModel->SyncronizeUserSectionsDataArray();
 			}
 
@@ -613,7 +624,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar);
+				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion);
 			}
 
 			GetEditorMeshBuilderProvider()->PostBuildSkeletalMesh(TargetPlatform, this, Owner);

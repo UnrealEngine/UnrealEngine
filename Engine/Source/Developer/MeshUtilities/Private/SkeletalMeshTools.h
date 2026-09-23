@@ -49,6 +49,11 @@ struct FSkinnedMeshChunk
 	TArray<FSoftSkinBuildVertex> Vertices;
 	/** The indices of the triangles in this chunk. */
 	TArray<uint32> Indices;
+	/** An array indicating which triangle edges should have a line segment attached to them for wireframe display. 
+	 *  Same divisible-by-3 size as Indices, where within a group of 3 bits, bit 0 indicates Indices[3N + 0, 3N + 1] have a line segment,
+	 *  bit 1 indicates Indices[3N + 1, 3N + 2] have a line segment, and bit 2 indicates Indices[3N + 2, 3N + 0] have a line segment.
+	 */
+	TBitArray<> EdgeVisibilityMap;
 	/** If not empty, contains a map from bones referenced in this chunk to the skeleton. */
 	TArray<FBoneIndexType> BoneMap;
 	/** The parent original section index for which this chunk was generated. INDEX_NONE for parent the value of the parent for BONE child chunked*/
@@ -102,9 +107,18 @@ namespace SkeletalMeshTools
 	 * @param RawVertices				List of raw created, unordered, unwelded vertices
 	 * @param RawVertIndexAndZ			List of indices into the RawVertices array and each raw vertex Z position.  This is used for fast lookup of overlapping vertices
 	 * @param OverlappingThresholds		The thresholds to use to compute overlap vertex instance
+	 * @param EdgeVisibilityMap			
 	 * @param OutChunks					Created array of chunks
 	 */
-	void BuildSkeletalMeshChunks( const TArray<SkeletalMeshImportData::FMeshFace>& Faces, const TArray<FSoftSkinBuildVertex>& RawVertices, TArray<FSkeletalMeshVertIndexAndZ>& RawVertIndexAndZ, const FOverlappingThresholds &OverlappingThresholds, TArray<FSkinnedMeshChunk*>& OutChunks, bool& bOutTooManyVerts );
+	void BuildSkeletalMeshChunks( 
+		const TArray<SkeletalMeshImportData::FMeshFace>& Faces,
+		const TArray<FSoftSkinBuildVertex>& RawVertices, 
+		TArray<FSkeletalMeshVertIndexAndZ>& RawVertIndexAndZ, 
+		const FOverlappingThresholds &OverlappingThresholds, 
+		const TBitArray<>& EdgeVisibilityMap,
+		TArray<FSkinnedMeshChunk*>& OutChunks, 
+		bool& bOutTooManyVerts 
+		);
 
 	/**
 	 * Splits chunks to satisfy the requested maximum number of bones per chunk

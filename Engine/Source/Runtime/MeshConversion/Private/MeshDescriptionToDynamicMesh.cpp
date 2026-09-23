@@ -220,11 +220,6 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 		VertIDMap[NewVertIdx] = VertexID;
 	}
 
-	// If the mesh's polygon count is not identical to the triangle count, then the mesh is already polygonized,
-	// and we use the polygons, rather than the ExtendedMeshAttribute::PolyTriGroups attribute to set the
-	// triangle grouping on the resulting dynamesh.
-	const bool bIsPolygonMesh = NumTriangles != NumPolygons;
-	
 	// look up vertex-instance UVs and normals
 	// @todo: does the MeshDescription always have UVs and Normals?
 	FSkeletalMeshConstAttributes Attributes(*MeshIn);
@@ -237,12 +232,12 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 
 	TPolygonAttributesConstRef<int> PolyGroups;
 	
-	// If the mesh is made up of polygons, rather than pure triangulation, we ignore the attribute and make sure
-	// to indicate that the source of the triangle grouping is the polygon topology instead.
+	// If the mesh is made up of polygons, rather than pure triangulation, we deliberately ignore the attribute and 
+	// use the polygon topology (which might be 1:1 to the triangles) as the source of the group id for the triangle groups.
 	// This is because this attribute is technically defined on the wrong element type, and assumes that when
-	// defined that the polygonization and the underlying triangulation is one and the same. Instead it should
+	// defined that the polygonization and the underlying triangulation is one and the same. Instead, it should
 	// be defined as a triangle attribute to match its purpose of grouping triangles into polygon islands.
-	if (!bIsPolygonMesh)
+	if (NumTriangles == NumPolygons)
 	{
 		PolyGroups = MeshIn->PolygonAttributes().GetAttributesRef<int>(ExtendedMeshAttribute::PolyTriGroups);
 	}
@@ -309,8 +304,10 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 				{
 					GroupID = PolyGroups.Get(PolygonID, 0);
 				}
-				else if (bIsPolygonMesh)
+				else
 				{
+					// Use the polygon id. If the mesh does not have polygons and is purely triangulated, this then copies the
+					// same triangulation association back to the mesh description.
 					GroupID = PolygonID.GetValue() + 1; // Shift IDs up by 1 to leave ID 0 as a default/unassigned group 
 				}
 				break;

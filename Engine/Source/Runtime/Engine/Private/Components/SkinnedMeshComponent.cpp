@@ -3530,6 +3530,15 @@ void USkinnedMeshComponent::GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjec
 }
 
 #if WITH_EDITOR
+void USkinnedMeshComponent::SetPreferTrianglesForWireframe(const bool bInPreferTrianglesForWireframe)
+{
+	if(bPreferTrianglesForWireframe != bInPreferTrianglesForWireframe)
+	{
+		bPreferTrianglesForWireframe = bInPreferTrianglesForWireframe;
+		MarkRenderStateDirty();
+	}
+}
+
 void USkinnedMeshComponent::SetSectionPreview(int32 InSectionIndexPreview)
 {
 	if (SectionIndexPreview != InSectionIndexPreview)

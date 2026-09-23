@@ -850,7 +850,7 @@ void FillCharacterAdvancedMenu(UToolMenu* InMenu)
 	{
 		return;
 	}
-
+	
 	// Draw UVs
 	{
 		FToolMenuSection& UVSection =
@@ -1222,6 +1222,7 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu)
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().UsePreSkinnedBounds);
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowPreviewMesh);
 					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowMorphTargets);
+					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowPolygonEdges);
 				}
 				{
 					FToolMenuSection& Section = InSubMenu->AddSection(
