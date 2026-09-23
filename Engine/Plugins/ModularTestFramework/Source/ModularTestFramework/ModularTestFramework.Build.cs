@@ -56,6 +56,9 @@ public class ModularTestFramework : ModuleRules
 
 			// PythonScriptPlugin: worker pre-handshake pass executes companion Python tests so @unreal.uclass handlers exist before TryFindTypeSlow.
 			PrivateDependencyModuleNames.Add("PythonScriptPlugin");
+
+			// Solaris: MTFCookTimeMount drains ISolarisModule's deferred-plugin queue after mounting cook-time companions.
+			PrivateDependencyModuleNames.Add("Solaris");
 		}
 	}
 }

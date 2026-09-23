@@ -4,6 +4,7 @@
 
 #include "CoreGlobals.h"
 #include "Interfaces/IPluginManager.h"
+#include "ISolarisModule.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -39,15 +40,15 @@ namespace UE::MTF
 		return PluginNames;
 	}
 
-	static void MountPluginForCook(const FString& PluginName)
+	static bool MountPluginForCook(const FString& PluginName)
 	{
 		// Some discovered companions have their own dependency that is simply unavailable in this process (e.g. one
 		// scoped to a different editor context) - that is routine and permanent, not a problem to report every run.
 		const FMTFLoadabilityInfo Loadability = ComputeLoadabilityTier(PluginName);
 		if (Loadability.Tier != EMTFLoadabilityTier::MountNow)
 		{
-			UE_LOGF(LogModularTest, Verbose, "%ls Skipping '%ls' for this cook: %ls. Its VNI package will not be cooked.", CookMountLogPrefix, *PluginName, *Loadability.ReasonText);
-			return;
+			UE_LOGF(LogModularTest, Display, "%ls Skipping '%ls' for this cook: %ls. Its VNI package will not be cooked.", CookMountLogPrefix, *PluginName, *Loadability.ReasonText);
+			return false;
 		}
 
 		IPluginManager& PluginManager = IPluginManager::Get();
@@ -56,14 +57,14 @@ namespace UE::MTF
 		if (!Plugin.IsValid())
 		{
 			UE_LOGF(LogModularTest, Warning, "%ls Plugin '%ls' passed loadability but is no longer discoverable; its VNI package will not be cooked.", CookMountLogPrefix, *PluginName);
-			return;
+			return false;
 		}
 
 		// Another discovered companion may already have mounted this one as its own dependency; MountExplicitlyLoadedPlugin has no re-mount guard of its own.
 		if (Plugin->IsMounted())
 		{
 			UE_LOGF(LogModularTest, Verbose, "%ls Plugin '%ls' is already mounted; its VNI package is already cooking into this target.", CookMountLogPrefix, *PluginName);
-			return;
+			return false;
 		}
 
 		// Genuinely unexpected past this point: ComputeLoadabilityTier already confirmed MountNow above.
@@ -71,13 +72,13 @@ namespace UE::MTF
 		if (!MountRequiredPlugins(PluginName, &BlockingReason, CookMountLogPrefix))
 		{
 			UE_LOGF(LogModularTest, Error, "%ls Cannot mount '%ls' for this cook: %ls. Its VNI package will not be cooked.", CookMountLogPrefix, *PluginName, *BlockingReason);
-			return;
+			return false;
 		}
 
 		if (!PluginManager.MountExplicitlyLoadedPlugin(PluginName))
 		{
 			UE_LOGF(LogModularTest, Error, "%ls Mounting '%ls' for this cook failed; its VNI package will not be cooked.", CookMountLogPrefix, *PluginName);
-			return;
+			return false;
 		}
 
 		// MountExplicitlyLoadedPlugin reports success even when a module fails to load; only the module manager knows the truth.
@@ -85,10 +86,11 @@ namespace UE::MTF
 		if (!AreMountedModulesLoaded(PluginName, &UnloadedModule))
 		{
 			UE_LOGF(LogModularTest, Error, "%ls Plugin '%ls' mounted for this cook, but module '%ls' failed to load; its VNI package will not be cooked.", CookMountLogPrefix, *PluginName, *UnloadedModule);
-			return;
+			return false;
 		}
 
 		UE_LOGF(LogModularTest, Display, "%ls Mounted '%ls' so its VNI package cooks into this target.", CookMountLogPrefix, *PluginName);
+		return true;
 	}
 
 	static void MountPluginsForCook()
@@ -110,9 +112,20 @@ namespace UE::MTF
 		const TArray<FString> PluginNames = GetCookTimeMountPluginNames();
 		UE_LOGF(LogModularTest, Display, "%ls Found %d MTF companion plugin(s) to mount for this cook.", CookMountLogPrefix, PluginNames.Num());
 
+		bool bMountedAnyPlugin = false;
 		for (const FString& PluginName : PluginNames)
 		{
-			MountPluginForCook(PluginName);
+			if (MountPluginForCook(PluginName))
+			{
+				bMountedAnyPlugin = true;
+			}
+		}
+
+		// Solaris queues each newly-mounted plugin for its own DLCNAME-scoped drain, which never matches these
+		// dependency mounts, so nothing else clears the queue before ShutdownModule reports them as never compiled.
+		if (bMountedAnyPlugin && ISolarisModule::IsAvailable())
+		{
+			ISolarisModule::Get().TryHandlingDeferredPlugins();
 		}
 	}
 
