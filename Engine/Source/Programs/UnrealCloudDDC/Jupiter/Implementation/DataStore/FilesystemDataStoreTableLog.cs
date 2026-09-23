@@ -313,7 +313,9 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 			return new PendingPayloadSegment(null, null);
 		}
 		DataStoreObjectStreamReader reader = new DataStoreObjectStreamReader(stream, MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId);
+#pragma warning disable CA2000 // Ownership passes to PendingPayloadSegment, which disposes the prepared read.
 		return new PendingPayloadSegment(reader, reader.PreparePayloadRead(cancellationToken));
+#pragma warning restore CA2000
 	}
 
 	private sealed class PendingPayloadSegment(DataStoreObjectStreamReader? reader, DataStoreObjectStreamReader.PreparedPayloadRead? prepared) : IAsyncDisposable

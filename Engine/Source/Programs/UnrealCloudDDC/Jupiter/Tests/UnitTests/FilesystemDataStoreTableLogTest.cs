@@ -455,7 +455,7 @@ namespace Jupiter.Tests.Unit
 			using FilesystemDataStoreTableLog log = CreateLog(segmentReadAhead: readAhead);
 			await WriteSegmentAsync(log, (MakeKey(1), MakePayload(1)), (MakeKey(2), MakePayload(2)));
 			await WriteSegmentAsync(log, (MakeKey(3), MakePayload(3)));
-			foreach (Exception failure in new Exception[] { new InvalidStreamException("sink"), new EndOfStreamException("sink"), new ArgumentOutOfRangeException("sink") })
+			foreach (Exception failure in new Exception[] { new InvalidStreamException("sink"), new EndOfStreamException("sink"), new ArgumentOutOfRangeException(paramName: null, message: "sink") })
 			{
 				int delivered = 0;
 				int skips = 0;

@@ -460,7 +460,7 @@ public class DirectPayloadTests
 			string directory = Path.Combine(root, "Blob", "test", "00");
 			Directory.CreateDirectory(directory);
 			List<(DataStorePartitionKey Key, byte[] Payload)> expected = Entries(10);
-			File.WriteAllBytes(Path.Combine(directory, DataStoreSegmentId.NewId() + ".bulk"), Segment(expected));
+			await File.WriteAllBytesAsync(Path.Combine(directory, DataStoreSegmentId.NewId() + ".bulk"), Segment(expected));
 			IOptionsMonitor<DataStoreSettings> settings = Mock.Of<IOptionsMonitor<DataStoreSettings>>(monitor => monitor.CurrentValue == new DataStoreSettings { RootDir = root });
 			ServiceCollection services = new ServiceCollection();
 			services.AddLogging();

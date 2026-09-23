@@ -201,7 +201,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 
 	/// <summary>Starts bounded I/O without invoking a consumer. The prepared read must be disposed before this reader.</summary>
 	internal PreparedPayloadRead PreparePayloadRead(CancellationToken cancellationToken, MemoryPool<byte>? pool = null)
-		=> new PreparedPayloadRead(this, fs, bufferSize, segmentId, cancellationToken, pool ?? MemoryPool<byte>.Shared);
+		=> new PreparedPayloadRead(this, fs, bufferSize, segmentId, pool ?? MemoryPool<byte>.Shared, cancellationToken);
 
 	/// <summary>
 	/// Owns at most two read buffers and one lazily rented split-record buffer. Prefetch owns only the first buffer.
@@ -226,7 +226,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 		private bool _continuedTail;
 
 		internal PreparedPayloadRead(DataStoreObjectStreamReader reader, FileStream stream, int bufferSize,
-			DataStoreSegmentId segment, CancellationToken cancellationToken, MemoryPool<byte> pool)
+			DataStoreSegmentId segment, MemoryPool<byte> pool, CancellationToken cancellationToken)
 		{
 			_reader = reader;
 			_stream = stream;
