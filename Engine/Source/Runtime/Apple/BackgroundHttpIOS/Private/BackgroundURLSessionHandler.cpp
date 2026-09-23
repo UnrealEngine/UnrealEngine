@@ -367,6 +367,13 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 
 // --------------------------------------------------------------------------------------------------------------------
 
+enum class ECompletionBroadcastClaim : uint8
+{
+	Defer,
+	AlreadyClaimed,
+	Claimed
+};
+
 // NSURLSession wrapper focused on background downloading and CDN failover
 @interface FBackgroundNSURLSession : NSObject<NSURLSessionDelegate, NSURLSessionTaskDelegate, NSURLSessionDownloadDelegate>
 
@@ -400,6 +407,8 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (void)SetCurrentDownloadedBytes:(uint64)DownloadedBytes ForTask:(NSURLSessionDownloadTask*)Task;
 - (uint64)GetCurrentDownloadedBytes:(NSUInteger)DownloadId;
 - (void)GetActiveDownloadIDs:(TSet<uint64>&)OutActiveIDs;
+- (ECompletionBroadcastClaim)ClaimCompletionBroadcast;
+- (void)BroadcastCompletionIfClaimed;
 - (void)RecreateDownload:(NSUInteger)DownloadId ShouldResetRetryCount:(bool)ResetRetryCount;
 - (void)RecreateDownloads;
 - (void)SwitchToForegroundSession;
@@ -467,6 +476,8 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 	double _ForegroundStaleDownloadTimeout;
 	std::atomic<bool> _bAnyTaskDidCompleteWithError;
 	std::atomic<bool> _bPendingDownloadsCompletedBroadcast;
+	std::atomic<bool> _bCompletionBroadcastSent;
+	std::atomic<bool> _bRetryCompletionClaimAfterEnumeration;
 }
 
 static constexpr NSUInteger InvalidDownloadId = 0;
@@ -623,6 +634,8 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	_ForegroundStaleDownloadCheckTimer = nil;
 	_bAnyTaskDidCompleteWithError = false;
 	_bPendingDownloadsCompletedBroadcast = false;
+	_bCompletionBroadcastSent = false;
+	_bRetryCompletionClaimAfterEnumeration = false;
 
 	// all sessions share one serial delegate queue, keeping the delegate callback single threaded
 	_SessionDelegateQueue = [NSOperationQueue new];
@@ -726,6 +739,15 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 			if (_SessionsAwaitingExistingTasks.fetch_sub(1) == 1)
 			{
 				_AllDownloadsPromise.set_value();
+
+				if (_bRetryCompletionClaimAfterEnumeration.exchange(false))
+				{
+					[[NSOperationQueue mainQueue] addOperationWithBlock:^
+					{
+						UE_DNLD_LOG(@"getTasksWithCompletionHandler retrying the completion claim deferred during session enumeration.");
+						[self BroadcastCompletionIfClaimed];
+					}];
+				}
 			}
 		}];
 	}
@@ -1975,6 +1997,9 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 		const NSUInteger DownloadId = _NextDownloadId++;
 		[_AllDownloads setObject:Task forKey:[NSNumber numberWithUnsignedInteger:DownloadId]];
 
+		// a new download means there is something new to announce once everything has drained again
+		_bCompletionBroadcastSent = false;
+
 		// start timer as long as we have active tasks
 		[self StartCheckingForStaleDownloads];
 
@@ -1988,6 +2013,9 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	{
 		[_AllDownloads setObject:NewTask forKey:[NSNumber numberWithUnsignedInteger:DownloadId]];
 		[_SessionIndexByDownloadId setObject:[NSNumber numberWithUnsignedInteger:SessionIndex] forKey:[NSNumber numberWithUnsignedInteger:DownloadId]];
+
+		// the replacement is new work to announce once everything has drained again
+		_bCompletionBroadcastSent = false;
 
 		// in case if all downloads were drained, we need to restart a timer as a new task was inserted
 		[self StartCheckingForStaleDownloads];
@@ -2063,6 +2091,75 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	return [Task.progress.userInfo objectForKey:NSProgressDownloadResultTempFilePath];
 }
 
+// The scan and the claim share one lock with the inserts that reset the claim, so a download tracked
+// between them cannot lose its own announcement.
+- (ECompletionBroadcastClaim)ClaimCompletionBroadcast
+{
+	if (_SessionsAwaitingExistingTasks.load() > 0)
+	{
+		// the tracked set is incomplete until every session reported its existing tasks; the last report retries the claim
+		_bRetryCompletionClaimAfterEnumeration = true;
+		if (_SessionsAwaitingExistingTasks.load() > 0)
+		{
+			return ECompletionBroadcastClaim::Defer;
+		}
+	}
+
+	@synchronized(_AllDownloads)
+	{
+		bool bAnyFinished = false;
+		for (NSURLSessionDownloadTask* Task in [_AllDownloads allValues])
+		{
+			if ([Task.progress.userInfo objectForKey:NSProgressDownloadResultStatusCode] != nil)
+			{
+				bAnyFinished = true;
+				continue;
+			}
+
+			// a paused task produces no session event, so waiting for it would wait forever
+			if (Task.state == NSURLSessionTaskStateSuspended)
+			{
+				continue;
+			}
+
+			return ECompletionBroadcastClaim::Defer;
+		}
+
+		// nothing finished means nothing to announce, e.g. a leftover session event delivered after a relaunch
+		if (!bAnyFinished)
+		{
+			return ECompletionBroadcastClaim::Defer;
+		}
+
+		if (_bCompletionBroadcastSent.exchange(true))
+		{
+			return ECompletionBroadcastClaim::AlreadyClaimed;
+		}
+
+		return ECompletionBroadcastClaim::Claimed;
+	}
+}
+
+- (void)BroadcastCompletionIfClaimed
+{
+	switch ([self ClaimCompletionBroadcast])
+	{
+	case ECompletionBroadcastClaim::Defer:
+		UE_DNLD_LOG(@"URLSessionDidFinishEventsForBackgroundURLSession downloads still in flight in other sessions, deferring completion broadcast.");
+		break;
+
+	case ECompletionBroadcastClaim::AlreadyClaimed:
+		UE_DNLD_LOG(@"URLSessionDidFinishEventsForBackgroundURLSession completion already broadcast for these downloads, skipping.");
+		break;
+
+	case ECompletionBroadcastClaim::Claimed:
+		UE_DNLD_LOG(@"URLSessionDidFinishEventsForBackgroundURLSession all downloads finished, broadcasting completion.");
+		FBackgroundURLSessionHandler::OnDownloadsCompletedWhileAppWasNotRunning.Broadcast(!_bAnyTaskDidCompleteWithError);
+		_bAnyTaskDidCompleteWithError = false;
+		break;
+	}
+}
+
 //- (void)URLSession:(NSURLSession*)Session didBecomeInvalidWithError:(NSError*)Error
 //{
 //	UE_DNLD_LOG(@"didBecomeInvalidWithError");
@@ -2082,7 +2179,8 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	void(^CompletionHandler)() = [[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap objectForKey:Id] retain];
 	[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap removeObjectForKey:Id];
 
-	// best effort to coalesce callbacks into a single invocation
+	// Only dedupes wake-ups that land in the same main-queue turn. The real gate on whether to
+	// announce completion is ClaimCompletionBroadcast below.
 	_bPendingDownloadsCompletedBroadcast = true;
 
 	// Completion handler has to be invoked on the main thread.
@@ -2092,8 +2190,7 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 
 		if (_bPendingDownloadsCompletedBroadcast.exchange(false))
 		{
-			FBackgroundURLSessionHandler::OnDownloadsCompletedWhileAppWasNotRunning.Broadcast(!_bAnyTaskDidCompleteWithError);
-			_bAnyTaskDidCompleteWithError = false;
+			[self BroadcastCompletionIfClaimed];
 
 			[self SaveFileHashHelperState];
 		}

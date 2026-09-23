@@ -9,33 +9,59 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+// Persisted value, read and written through FPlatformMisc stored values, shared by every notification object created for
+// the same downloads so they post at most once, see FBackgroundHttpNotificationConfig::PendingMarker
+struct FBackgroundHttpNotificationPendingMarker
+{
+	FString StoreId;
+	FString Section;
+	FString Key;
+
+	bool IsSet() const
+	{
+		return !Key.IsEmpty();
+	}
+};
+
+struct FBackgroundHttpNotificationConfig
+{
+	FText Title;
+	FText Body;
+	FText Action;
+	FString ActivationString;
+
+	bool bNotifyOnlyOnFullSuccess = false;
+	bool bOnlySendNotificationInBackground = true;
+
+	int32 IdOverride = -1;
+
+	FBackgroundHttpNotificationPendingMarker PendingMarker;
+};
+
 class FBackgroundHttpNotificationObject
 	: public TSharedFromThis<FBackgroundHttpNotificationObject, ESPMode::ThreadSafe>
 {
 public:
+	BACKGROUNDHTTP_API explicit FBackgroundHttpNotificationObject(const FBackgroundHttpNotificationConfig& InConfig);
 	BACKGROUNDHTTP_API FBackgroundHttpNotificationObject(FText InNotificationTitle, FText InNotificationBody, FText InNotificationAction, const FString& InNotificationActivationString, bool InNotifyOnlyOnFullSuccess);
 	BACKGROUNDHTTP_API FBackgroundHttpNotificationObject(FText InNotificationTitle, FText InNotificationBody, FText InNotificationAction, const FString& InNotificationActivationString, bool InNotifyOnlyOnFullSuccess, bool bOnlySendNotificationInBackground, int32 InIdOverride, bool bUnused = false);
 	BACKGROUNDHTTP_API ~FBackgroundHttpNotificationObject();
 
 	BACKGROUNDHTTP_API void NotifyOfDownloadResult(bool bWasSuccess);
 
+	static BACKGROUNDHTTP_API void MarkNotificationPending(const FBackgroundHttpNotificationPendingMarker& Marker);
+
 private:
 	void OnApp_EnteringBackground();
 	void OnApp_EnteringForeground();
 
-private:
-	FText NotificationTitle;
-	FText NotificationAction;
-	FText NotificationBody;
-	FString NotificationActivationString;
+	bool ConsumePendingMarker() const;
 
-	bool bOnlySendNotificationInBackground;
-	bool bNotifyOnlyOnFullSuccess;
+private:
+	FBackgroundHttpNotificationConfig Config;
 
 	volatile bool bIsInBackground;
 	volatile int32 NumFailedDownloads;
-
-	int32 IdOverride;
 
 	class ILocalNotificationService* PlatformNotificationService;
 
