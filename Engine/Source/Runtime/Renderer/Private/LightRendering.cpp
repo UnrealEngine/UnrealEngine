@@ -4300,13 +4300,13 @@ public:
 		case 0:
 			return FIntPoint(8, 8);
 		case 1:
-			return FIntPoint(16, 8);
+			return FIntPoint(8, 8);
 		}
 	}
 
 	static FIntPoint GetTexelsPerThread(const FIntPoint& GroupSize)
 	{
-		return FIntPoint(2, GroupSize.X / GroupSize.Y * 2);
+		return FIntPoint(1, 1);
 	}
 
 	static FIntPoint GetTileSize(EShaderPlatform ShaderPlatform)
