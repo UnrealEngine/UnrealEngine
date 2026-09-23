@@ -24,7 +24,7 @@
 #include "UAF/AnimOps/UAFTranslationRetargetAnimOp.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
-#include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableReference.h"
 
 namespace UE::UAF::Tests
 {
@@ -104,8 +104,8 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 	TEST_METHOD(AnimNodeDesc_EmitsUseExternalPoseNodeCarryingTheExternalPoseVariable)
 	{
 		TInstancedStruct<FUAFLayerContentProviderBase> Provider = ExternalPoseProviderHelpers::MakeExternalPoseProvider();
-		const FAnimNextVariableReference InputPoseReference = FUAFRunAnimNodeData::GetInputPoseVariableReference();
-		ExternalPoseProviderHelpers::GetProviderMember<FAnimNextVariableReference>(Provider, "ExternalPose") = InputPoseReference;
+		const FUAFInputVariableReference InputPoseReference = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		ExternalPoseProviderHelpers::GetProviderMember<FUAFInputVariableReference>(Provider, "ExternalPose") = InputPoseReference;
 
 		ExternalPoseProviderHelpers::FCompileReportScope Reports;
 		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
@@ -148,7 +148,7 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 	TEST_METHOD(AnimNodeDesc_CarriesRetargetMethod)
 	{
 		TInstancedStruct<FUAFLayerContentProviderBase> Provider = ExternalPoseProviderHelpers::MakeExternalPoseProvider();
-		ExternalPoseProviderHelpers::GetProviderMember<FAnimNextVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		ExternalPoseProviderHelpers::GetProviderMember<FUAFInputVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
 		ExternalPoseProviderHelpers::GetProviderMember<TInstancedStruct<FUAFRetargetMethodDesc>>(Provider, "RetargetMethod")
 			.InitializeAsScriptStruct(FUAFTranslationRetargetMethodDesc::StaticStruct());
 
@@ -169,7 +169,7 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 	TEST_METHOD(AnimNodeDesc_LeavesRetargetMethodUnsetForPlainRemapping)
 	{
 		TInstancedStruct<FUAFLayerContentProviderBase> Provider = ExternalPoseProviderHelpers::MakeExternalPoseProvider();
-		ExternalPoseProviderHelpers::GetProviderMember<FAnimNextVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		ExternalPoseProviderHelpers::GetProviderMember<FUAFInputVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
 
 		ExternalPoseProviderHelpers::FCompileReportScope Reports;
 		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
@@ -189,7 +189,7 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 	TEST_METHOD(AnimNodeDesc_ModifiersWrapTheExternalPoseInAuthoredOrder)
 	{
 		TInstancedStruct<FUAFLayerContentProviderBase> Provider = ExternalPoseProviderHelpers::MakeExternalPoseProvider();
-		ExternalPoseProviderHelpers::GetProviderMember<FAnimNextVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		ExternalPoseProviderHelpers::GetProviderMember<FUAFInputVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
 
 		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers =
 			ExternalPoseProviderHelpers::GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Provider, "ModifierNodes");
@@ -217,7 +217,7 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 	TEST_METHOD(Trait_RefusesTraitGeneration)
 	{
 		TInstancedStruct<FUAFLayerContentProviderBase> Provider = ExternalPoseProviderHelpers::MakeExternalPoseProvider();
-		ExternalPoseProviderHelpers::GetProviderMember<FAnimNextVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		ExternalPoseProviderHelpers::GetProviderMember<FUAFInputVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
 
 		ExternalPoseProviderHelpers::FCompileReportScope Reports;
 		Layering::FLayerTraitCreationContext Context(Reports.Settings);

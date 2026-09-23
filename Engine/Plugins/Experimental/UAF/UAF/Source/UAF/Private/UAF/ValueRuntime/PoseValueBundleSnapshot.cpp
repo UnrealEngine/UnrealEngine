@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
+#include "UAF/ValueRuntime/PoseValueBundleSnapshot.h"
 
 #include "UAF/Attributes/NamedSetSchema.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
@@ -9,6 +9,17 @@ namespace UE::UAF
 {
 	FPoseValueBundleSnapshot::FPoseValueBundleSnapshot() = default;
 
+	FPoseValueBundleSnapshot::FPoseValueBundleSnapshot(const FPoseValueBundle& InPose)
+	{
+		SetPose(InPose);
+	}
+
+	FPoseValueBundleSnapshot::FPoseValueBundleSnapshot(FPoseValueBundleHeap&& InPose)
+		: Pose(MoveTemp(InPose))
+	{
+		Schema = Pose.GetValue().GetNamedSet().GetAttributeSchema().Get();
+	}
+	
 	void FPoseValueBundleSnapshot::SetPose(const FPoseValueBundle& InPose)
 	{
 		const FNamedSetSchema& NamedSet = InPose.GetNamedSet();

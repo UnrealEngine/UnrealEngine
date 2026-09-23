@@ -10,50 +10,16 @@
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
-#include "UAF/ValueRuntime/PoseValueBundle.h"
+#include "UAF/AnimOps/UAFUseExternalPoseAnimOp.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
-#include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableReference.h"
 
 #include "UAFUseExternalPoseNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
-struct FAnimNextGraphLODPose;
-
 namespace UE::UAF
 {
-
-/**
- * FUAFUseExternalPoseAnimOp
- * A leaf AnimOp that pushes a cached pose value bundle onto the evaluation stack, converting
- * LOD pose inputs into pose value bundles first.
- * The cached pointers are set by FUAFUseExternalPoseNode during PreUpdate because variable
- * access is only available during the update phase, not during the evaluation phase.
- * If no data is available, an empty bundle (reference pose) is pushed instead.
- */
-USTRUCT()
-struct FUAFUseExternalPoseAnimOp : public FUAFAnimOp
-{
-	GENERATED_BODY()
-	UAF_DECLARE_ANIMOP(FUAFUseExternalPoseAnimOp)
-
-	UE_API FUAFUseExternalPoseAnimOp();
-
-	UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
-
-	/**
-	 * Cached data set by FUAFUseExternalPoseNode::PreUpdate each frame.
-	 * Non-owning pointers, only valid for the current evaluation cycle.
-	 */
-	const FValueBundle* CachedBundle = nullptr;
-	const FAnimNextGraphLODPose* CachedLODPose = nullptr;
-	const TReferencePose<FDefaultAllocator, FDefaultSetAllocator>* TargetRefPose = nullptr;
-	
-	/** Converts an FAnimNextGraphLODPose into a FPoseValueBundleStack, with optional skeleton remapping. */
-	static void ConvertLODPoseToValueBundle(const FAnimNextGraphLODPose& InputPose,
-		const TReferencePose<FDefaultAllocator, FDefaultSetAllocator>* TargetRefPose,
-		FPoseValueBundleStack& OutValueBundle);
-};
 
 /**
  * FUAFUseExternalPoseNodeDesc
@@ -64,9 +30,9 @@ struct FUAFUseExternalPoseNodeDesc : public FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	/** The graph variable to read the input pose from. */
+	/** The Input-scope variable to read the input pose from. */
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (AllowedType = FUAFValueBundle, ShowOnNode))
-	FAnimNextVariableReference InputPose;
+	FUAFInputVariableReference InputPose;
 
 	/** The retarget method applied to the input pose. Unset means plain remapping. */
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ExcludeBaseStruct, ShowOnNode))

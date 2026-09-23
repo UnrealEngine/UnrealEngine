@@ -21,7 +21,7 @@ struct FVirtualValueBundle_SystemOutput : public IVirtualValueBundle
 private:
 	// IVirtualValueBundle interface
 	virtual const FAnimNextGraphLODPose* GetLODPose() const override;
-	virtual const FValueBundleHeap* GetValueBundle() const override;
+	virtual const FPoseValueBundleSnapshot* GetValueBundleSnapshot() const override;
 
 	// Read the output value bundle of the system
 	void ReadSystemOutput() const;

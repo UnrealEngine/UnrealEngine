@@ -6,7 +6,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
-#include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableReference.h"
 
 #include "UAFExternalPoseProvider.generated.h"
 
@@ -24,9 +24,9 @@ public:
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
 
 private:
-	// The variable holding the pose to use as this layer's content
+	// The Input-scope variable holding the pose to use as this layer's content
 	UPROPERTY(EditAnywhere, Category = "Layer|Content", meta = (AllowedType = FUAFValueBundle))
-	FAnimNextVariableReference ExternalPose;
+	FUAFInputVariableReference ExternalPose;
 
 	// The retarget method applied to the external pose when it originates from another skeleton.
 	// Unset means plain remapping.

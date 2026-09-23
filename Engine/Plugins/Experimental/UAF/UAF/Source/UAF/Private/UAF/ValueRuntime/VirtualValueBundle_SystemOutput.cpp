@@ -16,7 +16,7 @@ const FAnimNextGraphLODPose* FVirtualValueBundle_SystemOutput::GetLODPose() cons
 	return &CachedPose;
 }
 
-const FValueBundleHeap* FVirtualValueBundle_SystemOutput::GetValueBundle() const
+const FPoseValueBundleSnapshot* FVirtualValueBundle_SystemOutput::GetValueBundleSnapshot() const
 {
 	ReadSystemOutput();
 

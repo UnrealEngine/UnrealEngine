@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
+#include "UAF/ValueRuntime/PoseValueBundleSnapshot.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #include "UAFStorePoseAnimOp.generated.h"

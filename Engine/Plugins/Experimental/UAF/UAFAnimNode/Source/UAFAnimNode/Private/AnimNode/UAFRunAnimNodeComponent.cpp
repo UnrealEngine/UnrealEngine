@@ -9,11 +9,11 @@
 #include "Script/UAFScriptContextData.h"
 #include "Variables/RigUnit_CopyModuleProxyVariables.h"
 
-FAnimNextVariableReference FUAFRunAnimNodeData::GetInputPoseVariableReference()
+FUAFInputVariableReference FUAFRunAnimNodeData::GetInputPoseVariableReference()
 {
-	static const FAnimNextVariableReference InputPoseReference = FAnimNextVariableReference::FromProperty(
+	static const FUAFInputVariableReference InputPoseReference(FAnimNextVariableReference::FromProperty(
 		FUAFRunAnimNodeData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFRunAnimNodeData, InputPose)),
-		FUAFRunAnimNodeData::StaticStruct());
+		FUAFRunAnimNodeData::StaticStruct()));
 	return InputPoseReference;
 }
 
@@ -25,11 +25,11 @@ FAnimNextVariableReference FUAFRunAnimNodeData::GetWeightVariableReference()
 	return WeightReference;
 }
 
-FAnimNextVariableReference FUAFRunAnimNodeData::GetBlendTargetPoseVariableReference()
+FUAFInputVariableReference FUAFRunAnimNodeData::GetBlendTargetPoseVariableReference()
 {
-	static const FAnimNextVariableReference BlendTargetPoseReference = FAnimNextVariableReference::FromProperty(
+	static const FUAFInputVariableReference BlendTargetPoseReference(FAnimNextVariableReference::FromProperty(
 		FUAFRunAnimNodeData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFRunAnimNodeData, BlendTargetPose)),
-		FUAFRunAnimNodeData::StaticStruct());
+		FUAFRunAnimNodeData::StaticStruct()));
 	return BlendTargetPoseReference;
 }
 

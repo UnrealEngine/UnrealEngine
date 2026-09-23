@@ -7,7 +7,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/UAFAssetData.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
-#include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFInputVariableReference.h"
 #include "Misc/Guid.h"
 #include "UAFRunAnimNodeComponent.generated.h"
 
@@ -33,7 +33,7 @@ struct FUAFRunAnimNodeData
 	FUAFValueBundle InputPose;
 
 	// Canonical reference to InputPose; the binder and the reader must use the same reference.
-	static UE_API FAnimNextVariableReference GetInputPoseVariableReference();
+	static UE_API FUAFInputVariableReference GetInputPoseVariableReference();
 
 	// The pose InputPose is blended toward as Weight goes 0->1 (InputB of the host's two-way blend). The stack binds it
 	// by reference to another system's output -- e.g. an eased-in uaf_system, sequence, or control rig.
@@ -41,7 +41,7 @@ struct FUAFRunAnimNodeData
 	FUAFValueBundle BlendTargetPose;
 
 	// Canonical reference to BlendTargetPose.
-	static UE_API FAnimNextVariableReference GetBlendTargetPoseVariableReference();
+	static UE_API FUAFInputVariableReference GetBlendTargetPoseVariableReference();
 
 	// Blend weight (0 = pose beneath shows through, 1 = this anim node), driven by the easing modifier. Defaults to 0
 	// so an entry eases in rather than popping to full weight before the weight is first written.

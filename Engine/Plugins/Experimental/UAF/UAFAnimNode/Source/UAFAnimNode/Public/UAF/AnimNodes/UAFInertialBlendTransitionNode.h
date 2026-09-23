@@ -13,7 +13,7 @@
 #include "UAF/AnimOps/UAFInertializePoseAnimOp.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpTuple.h"
-#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
+#include "UAF/ValueRuntime/PoseValueBundleSnapshot.h"
 
 #include "UAFInertialBlendTransitionNode.generated.h"
 
