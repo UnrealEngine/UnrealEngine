@@ -10,6 +10,7 @@
 #include "ModularTestRegistry.h"
 #include "ModularTest.h"
 #include "MTFPluginMount.h"
+#include "MTFResolutionPreference.h"
 #include "MTFResolverWaterfall.h"
 #include "IModularTestDiscoveryProvider.h"
 #include "IModularTestResolver.h"
@@ -154,7 +155,8 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 
 			OnComplete(MoveTemp(Result));
 		},
-		MoveTemp(IsCancelled));
+		MoveTemp(IsCancelled),
+		UE::MTF::GetRequestedResolutionPreference());
 }
 
 void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete, TFunction<bool()> IsCancelled)

@@ -32,6 +32,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -46,6 +47,16 @@ namespace ModularTestRunnerWindow::Private
 {
 	static const FName CheckedColumnId("Checked");
 	static const FName NameColumnId("Name");
+
+	static FText GetResolutionPreferenceDisplayText(EModularTestResolutionPreference Preference)
+	{
+		switch (Preference)
+		{
+		case EModularTestResolutionPreference::Local: return LOCTEXT("ResolutionPreferenceLocal", "Local");
+		case EModularTestResolutionPreference::Remote: return LOCTEXT("ResolutionPreferenceRemote", "Remote");
+		}
+		return FText::GetEmpty();
+	}
 
 	class SModularTestRunnerRow : public SMultiColumnTableRow<FTestItemPtr>
 	{
@@ -290,7 +301,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
-			.VAlign(VAlign_Center)
+			.VAlign(VAlign_Fill)
 			.Padding(0.f, 0.f, 2.f, 0.f)
 			[
 				BuildWorkersButton()
@@ -303,7 +314,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 			[
 				SNew(SButton)
 				.VAlign(VAlign_Center)
-				.Text(LOCTEXT("MountAllButton", "Mount all"))
+				.Text(LOCTEXT("MountAllButton", "Mount All"))
 				.ToolTipText(LOCTEXT("MountAllTooltip", "Mount every listed plugin's test companions and discover their tests"))
 				.IsEnabled_Lambda([this]() { return !ViewModel->IsRunning() && !ViewModel->IsMountInFlight(); })
 				.OnClicked_Lambda([this]()
@@ -311,6 +322,23 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 					ViewModel->MountAll();
 					return FReply::Handled();
 				})
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 4.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ResolutionPreferenceLabel", "Resolution Preference:"))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Fill)
+			.Padding(0.f, 0.f, 2.f, 0.f)
+			[
+				BuildResolutionPreferenceComboBox()
 			]
 
 			+ SHorizontalBox::Slot()
@@ -758,20 +786,52 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRefreshButton() const
 TSharedRef<SWidget> SModularTestRunnerWindow::BuildWorkersButton() const
 {
 	return SNew(SButton)
-	.ToolTipText(LOCTEXT("WorkersButtonTooltip", "Show live warm-pool workers: role, status, PID, and kill"))
-	.OnClicked_Lambda([this]()
-	{
-		if (RunTabs.IsValid())
+		.VAlign(VAlign_Center)
+		.ToolTipText(LOCTEXT("WorkersButtonTooltip", "Show live warm-pool workers: role, status, PID, and kill"))
+		.OnClicked_Lambda([this]()
 		{
-			RunTabs->OpenWorkersTab();
-		}
+			if (RunTabs.IsValid())
+			{
+				RunTabs->OpenWorkersTab();
+			}
 
-		return FReply::Handled();
-	})
-	[
-		SNew(STextBlock)
-		.Text(LOCTEXT("WorkersButton", "Workers"))
-	];
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("WorkersButton", "Workers"))
+		];
+}
+
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildResolutionPreferenceComboBox()
+{
+	using namespace ModularTestRunnerWindow::Private;
+
+	ResolutionPreferenceOptions.Reset();
+	ResolutionPreferenceOptions.Add(MakeShared<EModularTestResolutionPreference>(EModularTestResolutionPreference::Local));
+	ResolutionPreferenceOptions.Add(MakeShared<EModularTestResolutionPreference>(EModularTestResolutionPreference::Remote));
+
+	return SNew(SComboBox<TSharedPtr<EModularTestResolutionPreference>>)
+		.OptionsSource(&ResolutionPreferenceOptions)
+		.ToolTipText(LOCTEXT("ResolutionPreferenceTooltip", "Whether to prefer resolving test data locally (eg, via source control) or remotely (eg, via CDN download)"))
+		.IsEnabled_Lambda([this]() { return !ViewModel->IsRunning() && !ViewModel->IsDispatchBusy() && !ViewModel->IsMountInFlight(); })
+		.OnGenerateWidget_Lambda([](TSharedPtr<EModularTestResolutionPreference> InPreference)
+		{
+			return SNew(STextBlock)
+				.Text(GetResolutionPreferenceDisplayText(*InPreference));
+		})
+		.OnSelectionChanged_Lambda([this](TSharedPtr<EModularTestResolutionPreference> InPreference, ESelectInfo::Type)
+		{
+			if (InPreference.IsValid())
+			{
+				ViewModel->SetResolutionPreference(*InPreference);
+			}
+		})
+		.Content()
+		[
+			SNew(STextBlock)
+			.Text_Lambda([this]() { return GetResolutionPreferenceDisplayText(ViewModel->GetResolutionPreference()); })
+		];
 }
 
 TSharedRef<SWidget> SModularTestRunnerWindow::BuildTagsInsertDropdown()

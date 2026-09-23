@@ -13,6 +13,7 @@
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
 #include "MTFPluginMountGameFeatureObserver.h"
+#include "MTFResolutionPreference.h"
 #include "MTFResolverWaterfall.h"
 
 const FName IModularTestContentPreparer::FeatureName(TEXT("ModularTestContentPreparer"));
@@ -90,7 +91,7 @@ namespace UE::MTF
 		Private::WaitForResolversReady(
 			[PluginNames, OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]() mutable
 			{
-				Private::RunResolvePluginsWaterfall(PluginNames, MoveTemp(OnComplete), MoveTemp(IsCancelled));
+				Private::RunResolvePluginsWaterfall(PluginNames, MoveTemp(OnComplete), MoveTemp(IsCancelled), GetRequestedResolutionPreference());
 			},
 			IsCancelledForWait);
 	}

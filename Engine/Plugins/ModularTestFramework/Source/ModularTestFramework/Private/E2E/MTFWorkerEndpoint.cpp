@@ -16,6 +16,7 @@
 #include "IModularTestResolver.h"
 #include "MTFOpCaptureScope.h"
 #include "MTFPluginMount.h"
+#include "MTFResolutionPreference.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "E2E/MTFWireSafety.h"
@@ -1513,13 +1514,14 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 	const TArray<FString> CompanionPlugins = Msg.CompanionPlugins;
 	const FString MapURL = Msg.MapURL;
 	const TMap<FString, FString> CVarOverrides = Msg.CVarOverrides;
+	const FString ResolutionPreferenceStr = Msg.ResolutionPreference;
 	const FMTFOpInvocation InitOp = Msg.InitOp;
 	const FMTFOpInvocation CleanupOp = Msg.CleanupOp;
 	const bool bRecycleSessionInPlace = Msg.bRecycleSessionInPlace;
 
 	// FTSTicker not AsyncTask: AsyncTask drains inside LoadMap's pre-GC FlushRenderingCommands, where companion ExecPython deadlocks Python reinstancing against the in-progress GC.
 	TWeakPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> WeakSelf = AsWeak();
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakSelf, CompanionPlugins, MapURL, CVarOverrides, InitOp, CleanupOp, bRecycleSessionInPlace](float) -> bool
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakSelf, CompanionPlugins, MapURL, CVarOverrides, ResolutionPreferenceStr, InitOp, CleanupOp, bRecycleSessionInPlace](float) -> bool
 	{
 		TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
 		if (!Self.IsValid())
@@ -1538,6 +1540,14 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 			FScopeLock Lock(&Self->ConnectErrorLock);
 			Self->LastConnectError.Reset();
 		}
+
+		// Pre-spawned workers never see -MTF.ResolutionPreference= on their launch cmdline (they're generic until assigned), so the controller's live
+		// choice rides Configure instead; applied here, on GameThread, before the mount below reads it back out. Set unconditionally (unset on an
+		// empty/unparseable string) so a warm-reused worker never keeps a prior suite's override once its controller stops requesting one.
+		EModularTestResolutionPreference ParsedResolutionPreference;
+		UE::MTF::SetRequestedResolutionPreferenceOverride(UE::MTF::TryParseResolutionPreference(ResolutionPreferenceStr, ParsedResolutionPreference)
+			? TOptional<EModularTestResolutionPreference>(ParsedResolutionPreference)
+			: TOptional<EModularTestResolutionPreference>());
 
 		TArray<FModularTestUnresolvedPluginRef> CompanionRefs;
 		for (const FString& Name : CompanionPlugins)

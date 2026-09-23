@@ -257,6 +257,9 @@ void FModularTestViewModel::Initialize()
 		SelectedBackend = UMTFEnv::GetRequestedBackend();
 	}
 
+	// No persisted UI choice for this yet; mirror whatever the runtime already resolves (override or cmdline).
+	ResolutionPreference = UE::MTF::GetRequestedResolutionPreference().Get(EModularTestResolutionPreference::Local);
+
 	int32 PersistedRunCount = RunCount;
 	if (ModularTestViewModel::Private::LoadRunCountFromConfig(PersistedRunCount))
 	{
@@ -1174,6 +1177,23 @@ void FModularTestViewModel::SetBackend(EMTFBackend NewBackend)
 	ModularTestViewModel::Private::SaveBackendToConfig(NewBackend);
 
 	Refresh(/*bResetCheckDefaults=*/true);
+}
+
+void FModularTestViewModel::SetResolutionPreference(EModularTestResolutionPreference NewPreference)
+{
+	if (NewPreference == ResolutionPreference)
+	{
+		return;
+	}
+
+	// Belt-and-suspenders against a mid-run flip; the combo box also disables the control while busy.
+	if (IsRunning() || IsDispatchBusy() || IsMountInFlight())
+	{
+		return;
+	}
+
+	ResolutionPreference = NewPreference;
+	UE::MTF::SetRequestedResolutionPreferenceOverride(NewPreference);
 }
 
 void FModularTestViewModel::SetRunCount(int32 NewRunCount)

@@ -9,6 +9,7 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "MessageEndpointBuilder.h"
+#include "MTFResolutionPreference.h"
 
 FMTFWireSession::FMTFWireSession()
 {
@@ -886,6 +887,8 @@ void FMTFWireSession::SendConfigure(const FMessageAddress& Worker, const FString
 	Msg->MapURL = MapURL;
 	Msg->CompanionPlugins = CompanionPlugins;
 	Msg->CVarOverrides = CVarOverrides;
+	const TOptional<EModularTestResolutionPreference> ResolutionPreference = UE::MTF::GetRequestedResolutionPreference();
+	Msg->ResolutionPreference = ResolutionPreference.IsSet() ? LexToString(ResolutionPreference.GetValue()) : FString();
 	Msg->InitOp = InitOp;
 	Msg->CleanupOp = CleanupOp;
 	Msg->bRecycleSessionInPlace = bRecycleSessionInPlace;

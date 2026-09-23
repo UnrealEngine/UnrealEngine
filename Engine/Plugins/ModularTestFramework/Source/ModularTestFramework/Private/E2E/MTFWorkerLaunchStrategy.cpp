@@ -9,6 +9,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "ModularTest.h"
+#include "MTFResolutionPreference.h"
 #include "MTFTimeoutTypes.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
@@ -290,9 +291,14 @@ namespace UE::MTF::E2E
 		// FParse::Value stops at unquoted commas; quoting routes through ParseQuotedString so the worker reads the full list.
 		const FString CompanionsArg = Companions.IsEmpty() ? FString() : FString::Printf(TEXT(" -MTF.E2EWorker.TestCompanions=\"%ls\""), *FString::Join(Companions, TEXT(",")));
 
+		const TOptional<EModularTestResolutionPreference> ResolutionPreference = UE::MTF::GetRequestedResolutionPreference();
+		const FString ResolutionPreferenceArg = ResolutionPreference.IsSet()
+			? FString::Printf(TEXT(" -MTF.ResolutionPreference=%ls"), LexToString(ResolutionPreference.GetValue()))
+			: FString();
+
 		const FString AbsLogArg = WorkerAbsLogArg(RoleName);
 
-		return FString::Printf(TEXT("%ls-NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *GuidStr, ParentPid, *CompanionsArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
+		return FString::Printf(TEXT("%ls-NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *GuidStr, ParentPid, *CompanionsArg, *ResolutionPreferenceArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
 	}
 
 	static FString ServerWorkerProjectArgs()

@@ -294,6 +294,11 @@ struct FMTFWorkerConfigure
 	UPROPERTY()
 	TMap<FString, FString> CVarOverrides;
 
+	// Empty = no preference (resolver default); otherwise "Local" or "Remote" per LexToString(EModularTestResolutionPreference).
+	// Pre-spawned workers only learn the controller's live preference here, not via their launch cmdline - see MTFWorkerLaunchStrategy.cpp.
+	UPROPERTY()
+	FString ResolutionPreference;
+
 	// Pre-map-load setup op. Dispatched in HandleConfigure post-CVar / pre-ServerTravel so PostLoadMapWithWorld-style delegates installed here fire on the test map load.
 	UPROPERTY()
 	FMTFOpInvocation InitOp;

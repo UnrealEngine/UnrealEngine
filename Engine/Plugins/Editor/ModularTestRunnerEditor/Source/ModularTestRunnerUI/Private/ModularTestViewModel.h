@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "E2E/MTFEnv.h"
 #include "ModularTestConfig.h"
+#include "MTFResolutionPreference.h"
 #include "ModularTestRunnerUICore.h"
 #include "TestItems.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -59,6 +60,9 @@ public:
 
 	EMTFBackend GetBackend() const { return SelectedBackend; }
 	void SetBackend(EMTFBackend NewBackend);
+
+	EModularTestResolutionPreference GetResolutionPreference() const { return ResolutionPreference; }
+	MODULARTESTRUNNERUI_API void SetResolutionPreference(EModularTestResolutionPreference NewPreference);
 
 	int32 GetRunCount() const { return RunCount; }
 	MODULARTESTRUNNERUI_API void SetRunCount(int32 NewRunCount);
@@ -179,6 +183,7 @@ private:
 	bool Running = false;
 	bool bResetCheckDefaultsOnRebuild = false;
 	EMTFBackend SelectedBackend = EMTFBackend::InProcess;
+	EModularTestResolutionPreference ResolutionPreference = EModularTestResolutionPreference::Local;
 	int32 RunCount = 1;
 
 	// Staged at edit time; the timeout and recycle knobs push as framework overrides at dispatch, dependencies rides the run params.

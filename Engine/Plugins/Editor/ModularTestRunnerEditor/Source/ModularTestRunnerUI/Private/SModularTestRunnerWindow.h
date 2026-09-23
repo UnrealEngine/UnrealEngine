@@ -9,6 +9,7 @@
 #include "Misc/FilterCollection.h"
 #include "Misc/TextFilter.h"
 #include "ModularTestLiveStatus.h"
+#include "MTFResolutionPreference.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
@@ -110,6 +111,7 @@ private:
 	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;
 	TSharedRef<SWidget> BuildWorkersButton() const;
+	TSharedRef<SWidget> BuildResolutionPreferenceComboBox();
 	TSharedRef<SWidget> BuildTagsInsertDropdown();
 	TSharedRef<SWidget> BuildLiveStatusRow() const;
 	void UpdateMessageLogs();
@@ -137,6 +139,7 @@ private:
 	FTestItemPtr SelectedItem;
 	TArray<TSharedRef<FTestLogMessage>> MessageLogs;
 	TSharedPtr<IDetailsView> DetailsView;
+	TArray<TSharedPtr<EModularTestResolutionPreference>> ResolutionPreferenceOptions;
 	TSharedPtr<SCheckBox> DetailsToggleCheckbox;
 	bool bDetailsPanelVisible = false;
 	bool bLogPanelExpanded = false;
