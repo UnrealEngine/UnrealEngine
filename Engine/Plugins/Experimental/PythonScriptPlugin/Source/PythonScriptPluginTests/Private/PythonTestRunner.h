@@ -17,13 +17,13 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-#include "ToolsetRegistry/DelegateHandle.h"
+#include "DelegateHandleRaii.h"
 
 #include "PythonTestRunner.generated.h"
 
 /// Search parameters for Python tests.
 ///
-/// Mirrors toolset_registry.tests.unittest_runner.TestSearchOptions, which is where the
+/// Mirrors _unittest_runner.unittest_runner.TestSearchOptions, which is where the
 /// defaults for any field left empty here come from.
 USTRUCT(BlueprintType, Category="PythonTestRunner")
 struct FPythonTestRunnerSearchOptions
@@ -233,7 +233,7 @@ class FPythonAutomationTestAccessor;
 
 class UPythonTestRunner;
 
-namespace UE::ToolsetRegistry
+namespace UE::PythonScriptPlugin
 {
 	/// Presents Python tests to the automation framework, running them through a bridge.
 	///
@@ -348,7 +348,7 @@ class UPythonTestRunner : public UObject
 	friend class FPythonTestRunnerAccessor;
 
 	// Calls GetBridge() on the runner that owns it.
-	friend class UE::ToolsetRegistry::FPythonAutomationTest;
+	friend class UE::PythonScriptPlugin::FPythonAutomationTest;
 
 	GENERATED_BODY()
 
@@ -407,7 +407,7 @@ private:
 	void OnAutomationControllerStateChanged(EAutomationControllerModuleState::Type NewState);
 
 private:
-	TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> Test;
+	TSharedPtr<UE::PythonScriptPlugin::FPythonAutomationTest> Test;
 
 	// Strong reference keeping the bridge alive: nothing else roots it.
 	UPROPERTY()
@@ -423,14 +423,14 @@ private:
 	// automation framework.
 	TFunction<void(const FString&)> RunTestDelegate;
 
-	UE::ToolsetRegistry::FDelegateHandleRaii OnExitDelegateHandle;
-	UE::ToolsetRegistry::FDelegateHandleRaii ControllerStateChangedHandle;
+	UE::PythonScriptPlugin::FDelegateHandleRaii OnExitDelegateHandle;
+	UE::PythonScriptPlugin::FDelegateHandleRaii ControllerStateChangedHandle;
 
 public:
 	/// Create a test runner.
 	///
 	/// A plugin registering its own tests usually wants
-	/// toolset_registry.tests.unittest_runner_bridge.register_test_runner() instead, which
+	/// _unittest_runner.unittest_runner_bridge.register_test_runner() instead, which
 	/// calls this, scopes the search to the calling package, and keeps the result referenced.
 	///
 	/// @param BaseName Base name prefixed to every discovered test id in the automation test

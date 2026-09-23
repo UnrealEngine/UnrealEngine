@@ -9,7 +9,7 @@
 #include "Internationalization/LocKeyFuncs.h"
 #include "UObject/Object.h"
 
-#include "ToolsetRegistry/PythonTestRunner.h"
+#include "PythonTestRunner.h"
 
 #include "PythonTestRunnerTestBridge.generated.h"
 

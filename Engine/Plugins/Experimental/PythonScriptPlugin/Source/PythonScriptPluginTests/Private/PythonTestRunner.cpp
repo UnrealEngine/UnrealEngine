@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry/PythonTestRunner.h"
+#include "PythonTestRunner.h"
 
 #include "Engine/Engine.h"
 #include "HAL/PlatformTime.h"
@@ -13,7 +13,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include "ToolsetRegistry/Module.h"
+#include "Module.h"
 
 namespace
 {
@@ -108,7 +108,7 @@ namespace
 	constexpr float PollingFailsafeSeconds = 3600.0f;
 }
 
-namespace UE::ToolsetRegistry
+namespace UE::PythonScriptPlugin
 {
 	FPythonAutomationTest::FPythonAutomationTest(
 		const FString& Name, const FPythonTestRunnerSearchOptions& InSearchOptions,
@@ -155,7 +155,7 @@ namespace UE::ToolsetRegistry
 		if (!BridgeObject)
 		{
 			UE_LOGF(
-				LogToolsetRegistry, Error, "Discovering %ls tests failed, no bridge configured",
+				LogPythonScriptPluginTests, Error, "Discovering %ls tests failed, no bridge configured",
 				*GetTestName());
 			return;
 		}
@@ -163,14 +163,14 @@ namespace UE::ToolsetRegistry
 		if (!Discovery.bSucceeded)
 		{
 			UE_LOGF(
-				LogToolsetRegistry, Error, "Discovering %ls tests failed: %ls",
+				LogPythonScriptPluginTests, Error, "Discovering %ls tests failed: %ls",
 				*GetTestName(), *Discovery.Error);
 			return;
 		}
 		if (Discovery.TestIds.Num() == 0)
 		{
 			UE_LOGF(
-				LogToolsetRegistry, Error, "Discovering %ls tests found none",
+				LogPythonScriptPluginTests, Error, "Discovering %ls tests found none",
 				*GetTestName());
 			return;
 		}
@@ -187,7 +187,7 @@ namespace UE::ToolsetRegistry
 			TValueOrError<FString, FString> MaybeStarted = StartRunCovering(Parameters);
 			if (MaybeStarted.HasError())
 			{
-				UE_LOGF(LogToolsetRegistry, Error, "%ls", *MaybeStarted.GetError());
+				UE_LOGF(LogPythonScriptPluginTests, Error, "%ls", *MaybeStarted.GetError());
 				return false;
 			}
 		}
@@ -434,7 +434,7 @@ bool UPythonTestRunner::CheckInitialized() const
 {
 	if (!Test.IsValid())
 	{
-		UE_LOGF(LogToolsetRegistry, Error, "PythonTestRunner must be instanced using create()");
+		UE_LOGF(LogPythonScriptPluginTests, Error, "PythonTestRunner must be instanced using create()");
 		return false;
 	}
 	return true;
@@ -461,7 +461,7 @@ void UPythonTestRunner::Initialize(
 	if (!GetBridge())
 	{
 		UE_LOGF(
-			LogToolsetRegistry, Error,
+			LogPythonScriptPluginTests, Error,
 			"Creating %ls failed, no bridge class was passed and no default is registered (see "
 			"UPythonTestRunner::SetDefaultBridgeClass)",
 			*BaseName);
@@ -474,14 +474,14 @@ void UPythonTestRunner::Initialize(
 	if (FAutomationTestFramework::Get().ContainsTest(BaseName.Replace(TEXT(" "), TEXT("_"))))
 	{
 		UE_LOGF(
-			LogToolsetRegistry, Error,
+			LogPythonScriptPluginTests, Error,
 			"Creating %ls failed, an automation test is already registered under that name. "
 			"Each runner needs its own base name, and a runner is only replaced once the "
 			"previous one has been destroyed.",
 			*BaseName);
 		return;
 	}
-	Test = MakeShared<UE::ToolsetRegistry::FPythonAutomationTest>(
+	Test = MakeShared<UE::PythonScriptPlugin::FPythonAutomationTest>(
 		BaseName, SearchOptions, this, TimeoutInSeconds);
 	RunTestDelegate =
 		[](const FString& TestName) -> void
@@ -495,18 +495,18 @@ void UPythonTestRunner::Initialize(
 			else
 			{
 				UE_LOGF(
-					LogToolsetRegistry, Error, "Unable to run test %ls, engine not available",
+					LogPythonScriptPluginTests, Error, "Unable to run test %ls, engine not available",
 					*TestName);
 			}
 		};
-	OnExitDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+	OnExitDelegateHandle = UE::PythonScriptPlugin::FDelegateHandleRaii::Create(
 		FCoreDelegates::OnEnginePreExit,
 		FCoreDelegates::OnEnginePreExit.AddUObject(this, &UPythonTestRunner::Release));
 	if (IAutomationControllerModule* ControllerModule =
 			FModuleManager::GetModulePtr<IAutomationControllerModule>("AutomationController"))
 	{
 		IAutomationControllerManagerRef Controller = ControllerModule->GetAutomationController();
-		ControllerStateChangedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+		ControllerStateChangedHandle = UE::PythonScriptPlugin::FDelegateHandleRaii::Create(
 			Controller->OnTestsAvailable(),
 			Controller->OnTestsAvailable().AddUObject(
 				this, &UPythonTestRunner::OnAutomationControllerStateChanged));

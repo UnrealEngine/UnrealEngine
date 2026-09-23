@@ -8,7 +8,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include "ToolsetRegistry/PythonTestRunner.h"
+#include "PythonTestRunner.h"
 
 #if WITH_AUTOMATION_TESTS
 
@@ -20,7 +20,7 @@
 // so nothing goes red and the whole Python suite just stops appearing.
 BEGIN_DEFINE_SPEC(
 	FPythonTestRunnerIntegrationTest,
-	"AIAssistant.ToolsetRegistry.PythonTestRunnerIntegrationTest",
+	"AIAssistant.PythonScriptPlugin.PythonTestRunnerIntegrationTest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 private:
 	// The bridge Python registered. Null means Python is absent, or its bridge failed to
@@ -75,11 +75,11 @@ private:
 END_DEFINE_SPEC(FPythonTestRunnerIntegrationTest)
 
 const TCHAR FPythonTestRunnerIntegrationTest::PythonTestsRootModule[] =
-	TEXT("toolset_registry.tests");
+	TEXT("_unittest_runner");
 const TCHAR FPythonTestRunnerIntegrationTest::PassingTestId[] =
-	TEXT("toolset_registry.tests._unittest_runner_test_cases.TestSuccess.test_succeed");
+	TEXT("_unittest_runner._unittest_runner_test_cases.TestSuccess.test_succeed");
 const TCHAR FPythonTestRunnerIntegrationTest::FailingTestId[] =
-	TEXT("toolset_registry.tests._unittest_runner_test_cases.TestFailure.test_fail");
+	TEXT("_unittest_runner._unittest_runner_test_cases.TestFailure.test_fail");
 
 void FPythonTestRunnerIntegrationTest::Define()
 {

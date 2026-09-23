@@ -11,7 +11,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 
-#include "ToolsetRegistry/PythonTestRunner.h"
+#include "PythonTestRunner.h"
 
 #include "PythonTestRunnerTestBridge.h"
 
@@ -21,26 +21,26 @@ class FPythonAutomationTestAccessor
 {
 public:
 	static TValueOrError<FString, FString> StartRunCovering(
-		UE::ToolsetRegistry::FPythonAutomationTest& Test, const FString& TestId)
+		UE::PythonScriptPlugin::FPythonAutomationTest& Test, const FString& TestId)
 	{
 		return Test.StartRunCovering(TestId);
 	}
 
 	static bool PollForTestCompletion(
-		UE::ToolsetRegistry::FPythonAutomationTest& Test, const FString& TestId)
+		UE::PythonScriptPlugin::FPythonAutomationTest& Test, const FString& TestId)
 	{
 		return Test.PollForTestCompletion(TestId);
 	}
 
 	// Simulates the owning runner having been collected.
-	static void ClearOwner(UE::ToolsetRegistry::FPythonAutomationTest& Test)
+	static void ClearOwner(UE::PythonScriptPlugin::FPythonAutomationTest& Test)
 	{
 		Test.Owner = nullptr;
 	}
 
 	// Stands in for the automation controller's enabled test names.
 	static void SetEnabledTestNames(
-		UE::ToolsetRegistry::FPythonAutomationTest& Test, TArray<FString> EnabledTestNames)
+		UE::PythonScriptPlugin::FPythonAutomationTest& Test, TArray<FString> EnabledTestNames)
 	{
 		Test.EnabledTestNamesDelegate =
 			[Names = MoveTemp(EnabledTestNames)]()
@@ -52,13 +52,13 @@ public:
 	// The body of the latent command RunTest() enqueues on a timeout. Called directly because
 	// that command cannot be observed: the framework drains its own commands first.
 	static void ReportTimedOut(
-		UE::ToolsetRegistry::FPythonAutomationTest& Test, const FString& TestId)
+		UE::PythonScriptPlugin::FPythonAutomationTest& Test, const FString& TestId)
 	{
 		Test.ReportTimedOut(TestId);
 	}
 
 	static const TSet<FString, FLocKeySetFuncs>& GetUnreportedTestIds(
-		UE::ToolsetRegistry::FPythonAutomationTest& Test)
+		UE::PythonScriptPlugin::FPythonAutomationTest& Test)
 	{
 		return Test.UnreportedTestIds;
 	}
@@ -66,7 +66,7 @@ public:
 	// Errors the test under test recorded against itself. They land in that test's own
 	// execution info rather than this spec's, so the spec can neither expect them via
 	// AddExpectedError nor be failed by them.
-	static FString GetRecordedErrors(UE::ToolsetRegistry::FPythonAutomationTest& Test)
+	static FString GetRecordedErrors(UE::PythonScriptPlugin::FPythonAutomationTest& Test)
 	{
 		FAutomationTestExecutionInfo ExecutionInfo;
 		Test.GetExecutionInfo(ExecutionInfo);
@@ -85,7 +85,7 @@ public:
 class FPythonTestRunnerAccessor
 {
 public:
-	static TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> GetTest(
+	static TSharedPtr<UE::PythonScriptPlugin::FPythonAutomationTest> GetTest(
 		const TStrongObjectPtr<UPythonTestRunner>& Runner)
 	{
 		return Runner->Test;
@@ -113,7 +113,7 @@ public:
 
 BEGIN_DEFINE_SPEC(
 	FPythonTestRunnerTest,
-	"AIAssistant.ToolsetRegistry.PythonTestRunnerTest",
+	"AIAssistant.PythonScriptPlugin.PythonTestRunnerTest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 private:
 	static FPythonTestRunnerSearchOptions GetSearchOptions(const FString& TestNameGlob)
@@ -141,13 +141,13 @@ private:
 	// Builds a test whose enabled set is exactly the ids given, so a spec controls the batch
 	// without touching the automation controller mid-run. The test belongs to a runner, so
 	// one is created and kept alive for as long as the spec needs it.
-	TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> CreatePythonAutomationTest(
+	TSharedPtr<UE::PythonScriptPlugin::FPythonAutomationTest> CreatePythonAutomationTest(
 		const FString& TestNameGlob, const TArray<FString>& EnabledTestIds = {},
 		float TimeoutInSeconds = DefaultTimeoutInSeconds)
 	{
 		CreatePythonTestRunner(TestNameGlob, TimeoutInSeconds);
 		check(CurrentRunner);
-		TSharedPtr<UE::ToolsetRegistry::FPythonAutomationTest> Test =
+		TSharedPtr<UE::PythonScriptPlugin::FPythonAutomationTest> Test =
 			FPythonTestRunnerAccessor::GetTest(CurrentRunner);
 		// Handed to the test the way the automation controller reports them, fully qualified,
 		// so every spec exercises the prefix matching rather than bypassing it.
@@ -218,7 +218,7 @@ const TCHAR FPythonTestRunnerTest::ErrorTestId[] =
 
 void FPythonTestRunnerTest::Define()
 {
-	using namespace UE::ToolsetRegistry;
+	using namespace UE::PythonScriptPlugin;
 
 	AfterEach([this]()
 	{
