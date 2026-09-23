@@ -264,19 +264,19 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	FModuleManager::Get().LoadModule(TEXT("UnrealEd"));
 	LOG_TIME("unrealed");
 
-	const FConfigSection* Section = GConfig->GetSection(TEXT("/Script/Engine.Engine"), false, GEngineIni);
 	const TCHAR* MockMaterialName = TEXT("/Engine/Transient.MockDefaultMaterial");
-	if (Section)
 	{
 		TArray<FString> KeysToSet;
-		for (const TPair<FName, FConfigValue>& Pair : *Section)
-		{
-			FString Key = Pair.Key.ToString();
-			if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")))
+		GConfig->ForEachValueInSection(TEXT("/Script/Engine.Engine"), GEngineIni,
+			[&KeysToSet](FName KeyName, const FString& /*Value*/)
 			{
-				KeysToSet.Add(Key);
-			}
-		}
+				FString Key = KeyName.ToString();
+				if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")))
+				{
+					KeysToSet.Add(Key);
+				}
+			},
+			/*bUseExpandedValues=*/false);
 		for (const FString& Key : KeysToSet)
 		{
 			GConfig->SetString(TEXT("/Script/Engine.Engine"), *Key, MockMaterialName, GEngineIni);
