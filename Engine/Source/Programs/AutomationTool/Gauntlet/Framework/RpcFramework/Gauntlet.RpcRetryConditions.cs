@@ -15,8 +15,9 @@ namespace Gauntlet;
 /// </summary>
 /// <remarks>
 /// Predicates are async so a condition may read the body without a blocking wait. The status-only
-/// conditions here complete synchronously, which is why the return type is <see cref="ValueTask{T}"/>
-/// rather than <see cref="Task{T}"/> - no allocation for the common case.
+/// conditions complete synchronously and allocate nothing - .NET returns a cached task for a
+/// <c>bool</c> result, so <see cref="Task{T}"/> costs no more than <see cref="ValueTask{T}"/> here
+/// and carries no single-await constraint.
 /// </remarks>
 public static class RpcRetryConditions
 {
@@ -24,38 +25,28 @@ public static class RpcRetryConditions
 	/// Retries on HTTP 5XX, 408 and 429. Status codes only - does not read the body, so it is safe
 	/// against any endpoint.
 	/// </summary>
-	public static ValueTask<bool> TransientHttpError(HttpResponseMessage? InResponse)
+	public static Task<bool> TransientHttpError(HttpResponseMessage? InResponse)
 	{
 		if (InResponse is null)
 		{
 			// No response object at all - treat as transient. The transport failed to produce one.
-			return ValueTask.FromResult(true);
+			return Task.FromResult(true);
 		}
 
 		int StatusCode = (int)InResponse.StatusCode;
 
-		return ValueTask.FromResult(StatusCode >= 500
+		return Task.FromResult(StatusCode >= 500
 			|| InResponse.StatusCode == HttpStatusCode.RequestTimeout      // 408
 			|| InResponse.StatusCode == HttpStatusCode.TooManyRequests);   // 429
-	}
-
-	/// <summary>
-	/// Retries only on HTTP 429 (Too Many Requests). Useful when an endpoint is rate limited but
-	/// its 5XX responses represent real failures that should surface immediately.
-	/// </summary>
-	public static ValueTask<bool> RateLimited(HttpResponseMessage? InResponse)
-	{
-		return ValueTask.FromResult(
-			InResponse is not null && InResponse.StatusCode == HttpStatusCode.TooManyRequests);
 	}
 
 	/// <summary>
 	/// Retries on HTTP 503 (Service Unavailable) only. Maps to the "subsystem or dependency is not
 	/// ready yet" case, which is the most common genuinely-transient RPC failure.
 	/// </summary>
-	public static ValueTask<bool> ServiceUnavailable(HttpResponseMessage? InResponse)
+	public static Task<bool> ServiceUnavailable(HttpResponseMessage? InResponse)
 	{
-		return ValueTask.FromResult(
+		return Task.FromResult(
 			InResponse is not null && InResponse.StatusCode == HttpStatusCode.ServiceUnavailable);
 	}
 
@@ -93,7 +84,7 @@ public static class RpcRetryConditions
 	/// Retries when the response body contains <paramref name="InSubstring"/> (case-insensitive).
 	/// A convenience over <see cref="TryReadBodyAsync"/> for the common "match on an error message" case.
 	/// </summary>
-	public static Func<HttpResponseMessage, ValueTask<bool>> BodyContains(string InSubstring)
+	public static Func<HttpResponseMessage, Task<bool>> BodyContains(string InSubstring)
 	{
 		ArgumentException.ThrowIfNullOrEmpty(InSubstring);
 

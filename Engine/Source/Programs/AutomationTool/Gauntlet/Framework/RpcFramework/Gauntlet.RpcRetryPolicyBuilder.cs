@@ -4,7 +4,6 @@
 
 using System;
 using System.Net.Http;
-using System.Threading.Tasks;
 using Polly;
 
 namespace Gauntlet;
@@ -19,7 +18,7 @@ internal static class RpcRetryPolicyBuilder
 	/// Creates the retry policy for a single RPC call, wiring the supplied event object so each
 	/// attempt is accumulated for telemetry.
 	/// </summary>
-	public static IAsyncPolicy BuildPolicy(
+	public static IAsyncPolicy<RpcAttemptResult> BuildPolicy(
 		RpcRetryOptions InOptions,
 		RpcTarget InTarget,
 		string InRpcName,
@@ -27,9 +26,11 @@ internal static class RpcRetryPolicyBuilder
 	{
 		TimeSpan[] Delays = CalculateDelays(InOptions, InRpcName, InTarget.TargetName);
 
-		PolicyBuilder Builder = Policy
-			.Handle<HttpRequestException>()
-			.Or<RpcRetryableResponseException>();
+		// A rejected response is a RESULT, not an exception - the caller's async predicate already ran
+		// in the execute delegate and its answer rides out on RpcAttemptResult.WantsRetry.
+		PolicyBuilder<RpcAttemptResult> Builder = Policy
+			.HandleResult<RpcAttemptResult>(Result => Result.WantsRetry)
+			.Or<HttpRequestException>();
 
 		if (InOptions.HandleTimeouts)
 		{
@@ -40,31 +41,35 @@ internal static class RpcRetryPolicyBuilder
 				.Or<OperationCanceledException>(Ex => Ex.InnerException is TimeoutException);
 		}
 
-		// This overload rather than the TimeSpan[] one: only it supports the 4-parameter onRetry
-		// delegate that carries the attempt number.
+		// The delay list sets the retry count, so an empty list means no retries.
 		return Builder.WaitAndRetryAsync(
-			InOptions.MaxRetryAttempts,
-			RetryAttempt =>
+			Delays,
+			onRetry: (DelegateResult<RpcAttemptResult> Result, TimeSpan Delay, int AttemptNumber, Context PollyContext) =>
 			{
-				// retryAttempt is 1-based.
-				int Index = Math.Clamp(RetryAttempt - 1, 0, Delays.Length - 1);
-				return Delays[Index];
-			},
-			onRetry: (Exception Ex, TimeSpan Delay, int AttemptNumber, Context PollyContext) =>
-			{
-				RpcRetryResponseInfo? ResponseInfo = (Ex as RpcRetryableResponseException)?.ResponseInfo;
+				// Result.Exception is null exactly when the retry was response-driven.
+				bool bResponseDriven = Result.Exception is null;
 
-				RpcRetryTrigger Trigger = Ex switch
+				RpcRetryResponseInfo? ResponseInfo = bResponseDriven ? Result.Result.ResponseInfo : null;
+
+				RpcRetryTrigger Trigger = bResponseDriven
+					? RpcRetryTrigger.Response
+					: Result.Exception switch
+					{
+						TimeoutException => RpcRetryTrigger.Timeout,
+						// Base class, matching the Handle chain above - only a timeout reaches here,
+						// since caller cancellation is never retried.
+						OperationCanceledException => RpcRetryTrigger.Timeout,
+						_ => RpcRetryTrigger.TransportException,
+					};
+
+				// Free the abandoned response before running any caller code, so a throwing callback
+				// cannot strand the connection.
+				if (bResponseDriven)
 				{
-					RpcRetryableResponseException => RpcRetryTrigger.Response,
-					TimeoutException => RpcRetryTrigger.Timeout,
-					// Base class, matching the Handle chain above - only a timeout reaches here, since
-					// caller cancellation is never retried.
-					OperationCanceledException => RpcRetryTrigger.Timeout,
-					_ => RpcRetryTrigger.TransportException,
-				};
+					Result.Result.Response.Dispose();
+				}
 
-				AccumulateRetry(InRetryEvent, Trigger, Delay, Ex, ResponseInfo);
+				AccumulateRetry(InRetryEvent, Trigger, Delay, Result.Exception, ResponseInfo);
 
 				RpcRetryAttemptInfo AttemptInfo = new RpcRetryAttemptInfo
 				{
@@ -74,7 +79,7 @@ internal static class RpcRetryPolicyBuilder
 					MaxRetryAttempts = InOptions.MaxRetryAttempts,
 					Delay = Delay,
 					Trigger = Trigger,
-					Exception = Ex,
+					Exception = Result.Exception,
 					ResponseInfo = ResponseInfo,
 				};
 
@@ -86,9 +91,11 @@ internal static class RpcRetryPolicyBuilder
 					}
 					else
 					{
+						// ResponseInfo is set on every response-driven retry, so reaching the second
+						// branch means the retry was exception-driven.
 						string Detail = ResponseInfo is not null
 							? $"HTTP {ResponseInfo.StatusCode} {ResponseInfo.ReasonPhrase}".TrimEnd()
-							: Ex.Message;
+							: Result.Exception!.Message;
 
 						Log.Warning($"RPC '{InRpcName}' on target '{InTarget.TargetName}' "
 							+ $"retry {AttemptNumber}/{InOptions.MaxRetryAttempts} in {Delay.TotalSeconds:F1}s "
@@ -112,12 +119,17 @@ internal static class RpcRetryPolicyBuilder
 		RpcRetryEvent InEvent,
 		RpcRetryTrigger InTrigger,
 		TimeSpan InDelay,
-		Exception InException,
+		Exception? InException,
 		RpcRetryResponseInfo? InResponseInfo)
 	{
 		InEvent.RetryCount++;
 		InEvent.Triggers.Add(InTrigger);
-		InEvent.LastExceptionMessage = InException.Message;
+
+		// A response-driven retry carries no exception, so it must not erase the last real one.
+		if (InException is not null)
+		{
+			InEvent.LastException = InException;
+		}
 
 		// BeginDelay is deliberately NOT called here - it starts at the end of the onRetry handler.
 		// See the call site in BuildPolicy.
@@ -161,7 +173,7 @@ internal static class RpcRetryPolicyBuilder
 	{
 		InOptions.Validate(InRpcName);
 
-		int Count = Math.Max(InOptions.MaxRetryAttempts, 1);
+		int Count = InOptions.MaxRetryAttempts;
 		TimeSpan[] Delays = new TimeSpan[Count];
 
 		Random? Jitter = InOptions.UseJitter

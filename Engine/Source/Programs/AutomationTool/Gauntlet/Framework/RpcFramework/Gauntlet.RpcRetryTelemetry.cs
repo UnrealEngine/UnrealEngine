@@ -93,7 +93,12 @@ public static class RpcRetryTelemetry
 					? $"  <-- {GroupFailed} failed with retries still available"
 					: string.Empty;
 
-			Builder.AppendLine($"  {Group.Key}: {GroupRetries} retries over {Group.Count()} call(s){Flag}");
+			// A recovered retry swallows its exception, so this line is the only place the reason
+			// survives. Message only - a stack per group would bury the counts this summary is for.
+			Exception? LastException = Group.Select(Event => Event.LastException).LastOrDefault(Ex => Ex is not null);
+			string ErrorPart = LastException is not null ? $", last error: {LastException.Message}" : string.Empty;
+
+			Builder.AppendLine($"  {Group.Key}: {GroupRetries} retries over {Group.Count()} call(s){ErrorPart}{Flag}");
 		}
 
 		if (TotalRetries > RetryBudgetWarningThreshold)
@@ -103,55 +108,6 @@ public static class RpcRetryTelemetry
 		}
 
 		return Builder.ToString().TrimEnd();
-	}
-
-	/// <summary>
-	/// Renders every recorded event as JSON, or null when nothing was retried. For machine consumers;
-	/// see <see cref="BuildSummary"/> for the human form.
-	/// </summary>
-	public static string? BuildSummaryJson()
-	{
-		RpcRetryEvent[] Events = RecordedEvents.ToArray();
-		if (Events.Length == 0)
-		{
-			return null;
-		}
-
-		int TotalRetries = Events.Sum(Event => Event.RetryCount);
-
-		var Payload = new
-		{
-			TotalRetries,
-			CallCount = Events.Length,
-			RecoveredCount = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Recovered),
-			ExhaustedCount = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Exhausted),
-			FailedCount = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Failed),
-			CancelledCount = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Cancelled),
-			TotalDelaySeconds = Math.Round(TimeSpan.FromTicks(Events.Sum(Event => Event.TotalDelay.Ticks)).TotalSeconds, 3),
-			RetryBudgetThreshold = RetryBudgetWarningThreshold,
-			bRetryBudgetExceeded = TotalRetries > RetryBudgetWarningThreshold,
-			JitterSeed = RpcRetryJitter.Seed,
-			Events = Events.Select(Event => new
-			{
-				Event.RpcName,
-				Event.TargetName,
-				Event.RetryCount,
-				Event.MaxRetryAttempts,
-				TotalDelaySeconds = Math.Round(Event.TotalDelay.TotalSeconds, 3),
-				Outcome = Event.Outcome.ToString(),
-				Event.FinalStatusCode,
-				RetryAfterSeconds = Event.RetryAfterElapsedTime.HasValue
-					? Math.Round(Event.RetryAfterElapsedTime.Value.TotalSeconds, 3)
-					: (double?)null,
-				Triggers = Event.Triggers.Select(Trigger => Trigger.ToString()).ToArray(),
-				StatusCodes = Event.StatusCodes.ToArray(),
-				ErrorCodes = Event.ErrorCodes.ToArray(),
-				Event.MatchedRuleName,
-				Event.LastExceptionMessage,
-			}).ToArray(),
-		};
-
-		return Newtonsoft.Json.JsonConvert.SerializeObject(Payload, Newtonsoft.Json.Formatting.Indented);
 	}
 
 	/// <summary>

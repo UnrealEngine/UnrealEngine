@@ -93,8 +93,12 @@ public sealed class RpcRetryEvent
 	/// <summary>Name of the condition or rule that matched, when retry was response-driven.</summary>
 	public string? MatchedRuleName { get; internal set; }
 
-	/// <summary>Message from the last exception that triggered a retry.</summary>
-	public string? LastExceptionMessage { get; internal set; }
+	/// <summary>
+	/// The last exception that triggered a retry, or null when every retry was response-driven. A
+	/// retry that recovers swallows the exception, so for that outcome this is the only record of it
+	/// that survives the call.
+	/// </summary>
+	public Exception? LastException { get; internal set; }
 
 	/// <summary>How this ultimately resolved.</summary>
 	public RpcRetryOutcome Outcome { get; internal set; } = RpcRetryOutcome.Pending;

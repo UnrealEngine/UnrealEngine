@@ -57,10 +57,9 @@ public sealed class RpcRetryOptions
 	/// <remarks>
 	/// Must not throw, and must not use <c>ReadAsStream()</c> - use
 	/// <see cref="RpcRetryConditions.TryReadBodyAsync"/>. Invoked concurrently when one options
-	/// instance is shared. Must return a fresh <see cref="ValueTask{T}"/> per call, never a cached
-	/// one - it is awaited once per attempt. See the wiki page for why each of those matters.
+	/// instance is shared. See the wiki page for why that matters.
 	/// </remarks>
-	public Func<HttpResponseMessage, ValueTask<bool>>? ShouldRetryResponse { get; set; }
+	public Func<HttpResponseMessage, Task<bool>>? ShouldRetryResponse { get; set; }
 
 	/// <summary>
 	/// Optional label describing what <see cref="ShouldRetryResponse"/> matches, used in logs

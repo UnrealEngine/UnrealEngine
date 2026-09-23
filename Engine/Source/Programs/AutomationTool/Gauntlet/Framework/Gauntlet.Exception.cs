@@ -89,32 +89,6 @@ namespace Gauntlet
     }
 
 	/// <summary>
-	/// Internal signal used by RpcExecutor to drive a retry when a response matches the caller's
-	/// retry condition.
-	/// <para>
-	/// Polly's OrResult would hold the rejected HttpResponseMessage without disposing it, leaking
-	/// the underlying connection. Throwing instead lets the executor dispose the abandoned response
-	/// explicitly before building the next request.
-	/// </para>
-	/// <para>
-	/// This never reaches callers. It is either swallowed by a successful retry, or - once retries
-	/// are exhausted - not thrown at all, because the final attempt's response is returned to the
-	/// caller instead.
-	/// </para>
-	/// </summary>
-	internal sealed class RpcRetryableResponseException : System.Exception
-	{
-		/// <summary>Snapshot of the response that triggered the retry, captured before it was disposed.</summary>
-		public RpcRetryResponseInfo ResponseInfo { get; }
-
-		public RpcRetryableResponseException(string Message, RpcRetryResponseInfo InResponseInfo)
-			: base(Message)
-		{
-			ResponseInfo = InResponseInfo;
-		}
-	}
-
-	/// <summary>
 	/// Wraps an exception thrown by a caller-supplied RPC retry predicate
 	/// (<c>RpcRetryOptions.ShouldRetryResponse</c>).
 	/// <para>

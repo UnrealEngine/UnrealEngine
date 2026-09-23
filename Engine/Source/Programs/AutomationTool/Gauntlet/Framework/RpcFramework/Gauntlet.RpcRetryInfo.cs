@@ -78,8 +78,8 @@ public sealed record RpcRetryAttemptInfo
 	public RpcRetryTrigger Trigger { get; init; }
 
 	/// <summary>
-	/// The exception that triggered the retry. Nullable only for a safe default - always populated in
-	/// practice, so treat a null as an executor bug.
+	/// The exception that triggered the retry, or null when a response triggered it. Branch on
+	/// <see cref="Trigger"/> rather than assuming this or <see cref="ResponseInfo"/> is set.
 	/// </summary>
 	public Exception? Exception { get; init; }
 
