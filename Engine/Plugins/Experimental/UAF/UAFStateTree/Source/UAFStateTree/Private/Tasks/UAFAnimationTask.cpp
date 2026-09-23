@@ -44,7 +44,7 @@ FText FUAFAnimationTask::GetDescription(const FGuid& ID, FStateTreeDataView Inst
 {
 	if (AnimNode.IsValid())
 	{
-		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = AnimNode.Get()->GetInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
+		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = AnimNode.Get()->FindInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
 		{
 			if (UObject* Asset = HasAsset->GetAsset())
 			{
@@ -61,7 +61,7 @@ void FUAFAnimationTask::GetObjectReferences(TArray<const UObject*>& OutReference
 	{
 		if (AnimNode.IsValid())
 		{
-			if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = AnimNode.Get()->GetInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
+			if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = AnimNode.Get()->FindInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
 			{
 				if (UObject* Asset = HasAsset->GetAsset())
 				{

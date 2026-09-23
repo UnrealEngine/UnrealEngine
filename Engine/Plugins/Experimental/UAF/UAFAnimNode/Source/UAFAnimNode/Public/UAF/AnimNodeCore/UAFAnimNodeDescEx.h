@@ -42,8 +42,15 @@ namespace UE::UAF
 		// Returns the generated anim node
 		const TInstancedStruct<FUAFAnimNodeDesc>& Get() const;
 
-		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data
-		void* GetInterface(FUAFAnimNodeDescInterfaceId Id);
+		// Returns a pointer to the specified interface from the generated anim node or from a descriptor it
+		// wraps, or nullptr when none of them implements it
+		template<typename InterfaceType> [[nodiscard]] InterfaceType* FindInterface();
+		template<typename InterfaceType> [[nodiscard]] const InterfaceType* FindInterface() const;
+
+		// Adds the generated anim node to VisitorStack. Adds nothing when there is no generated anim node.
+		// A descriptor that holds one of these calls this from its own GetInterface, rather than answering
+		// with the interface of the node it wraps
+		void AddToVisitorStack(FUAFAnimNodeDescVisitorStack& VisitorStack);
 
 #if WITH_EDITORONLY_DATA
 		// Sets the base anim node
@@ -119,9 +126,24 @@ namespace UE::UAF
 		return BakedNode;
 	}
 
-	inline void* FUAFAnimNodeDescEx::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	template<typename InterfaceType>
+	inline InterfaceType* FUAFAnimNodeDescEx::FindInterface()
 	{
-		return BakedNode.IsValid() ? BakedNode->GetInterface(Id) : nullptr;
+		return BakedNode.IsValid() ? BakedNode.GetMutable().FindInterface<InterfaceType>() : nullptr;
+	}
+
+	template<typename InterfaceType>
+	inline const InterfaceType* FUAFAnimNodeDescEx::FindInterface() const
+	{
+		return const_cast<FUAFAnimNodeDescEx*>(this)->FindInterface<InterfaceType>();
+	}
+
+	inline void FUAFAnimNodeDescEx::AddToVisitorStack(FUAFAnimNodeDescVisitorStack& VisitorStack)
+	{
+		if (BakedNode.IsValid())
+		{
+			VisitorStack.Add(&BakedNode.GetMutable());
+		}
 	}
 
 #if WITH_EDITORONLY_DATA

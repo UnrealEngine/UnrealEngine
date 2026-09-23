@@ -46,7 +46,7 @@ void FUAFChooserPlayerNodeBase::ChooseNewAnimation(FUAFAnimGraphUpdateContext& C
 	}
 	else if (CurrentSelectionNodeData)
 	{
-		if (const IUAFAnimNodeDescHasAsset* HasAsset = CurrentSelectionNodeData->GetInterface<IUAFAnimNodeDescHasAsset>())
+		if (const IUAFAnimNodeDescHasAsset* HasAsset = CurrentSelectionNodeData->FindInterface<IUAFAnimNodeDescHasAsset>())
 		{
 			Settings.PlayingAsset = HasAsset->GetAsset();
 		}

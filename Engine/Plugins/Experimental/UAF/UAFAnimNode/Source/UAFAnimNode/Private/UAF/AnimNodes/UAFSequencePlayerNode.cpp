@@ -306,7 +306,7 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFSequencePlayerNode>(Context, *this);
 	}
 
-	void* FUAFSequencePlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	void* FUAFSequencePlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 		{

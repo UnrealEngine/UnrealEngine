@@ -31,7 +31,7 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFAnimTree> AnimTree;
 
-		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
 
 		// IAnimNodeDataHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;

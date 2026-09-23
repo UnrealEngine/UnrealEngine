@@ -24,7 +24,7 @@ namespace UE::UAF
 		TInstancedStruct<FUAFAnimNodeDesc> Input;
 
 		// FUAFAnimNodeDesc impl
-		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
+		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
 		
 	private:
 #if WITH_EDITORONLY_DATA
@@ -39,11 +39,12 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline void* FUAFModifierAnimNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	inline void* FUAFModifierAnimNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 	{
+		// A modifier implements nothing of its own here. It wraps Input, so a search continues there
 		if (Input.IsValid())
 		{
-			return Input->GetInterface(Id);
+			VisitorStack.Add(&Input.GetMutable());
 		}
 
 		return nullptr;

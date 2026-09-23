@@ -16,4 +16,28 @@ namespace UE::UAF
 		// CreateInstance should never return a null pointer, instead we should return a null pose.
 		return MakeAnimNode<FUAFNullPoseNode>(Context);
 	}
+
+	void* FUAFAnimNodeDesc::FindInterfaceImpl(FUAFAnimNodeDescInterfaceId Id)
+	{
+		FUAFAnimNodeDescVisitorStack VisitorStack;
+		VisitorStack.Add(this);
+
+		while (!VisitorStack.IsEmpty())
+		{
+			FUAFAnimNodeDesc* Desc = VisitorStack.Pop(EAllowShrinking::No);
+			if (Desc == nullptr) [[unlikely]]
+			{
+				// Skip null entries
+				continue;
+			}
+
+			if (void* Result = Desc->GetInterface(Id, VisitorStack))
+			{
+				return Result;
+			}
+		}
+
+		// Interface not found
+		return nullptr;
+	}
 }

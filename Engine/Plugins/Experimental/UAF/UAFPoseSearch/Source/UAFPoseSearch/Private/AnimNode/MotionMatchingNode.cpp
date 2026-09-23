@@ -624,7 +624,7 @@ FUAFAnimNodePtr FMotionMatchingNodeDesc::CreateInstance(FUAFAnimGraphUpdateConte
 	return MakeAnimNode<FMotionMatchingNode>(Context, *this);
 }
 
-void* FMotionMatchingNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+void* FMotionMatchingNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 {
 	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 	{

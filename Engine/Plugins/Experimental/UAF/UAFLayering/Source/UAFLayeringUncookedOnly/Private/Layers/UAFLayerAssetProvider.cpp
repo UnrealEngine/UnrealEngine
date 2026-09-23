@@ -292,7 +292,7 @@ void FUAFLayerAssetProvider::PostSerialize(const FArchive& Ar)
 			}
 			else if (LayerAssetAnimNodeDesc.GetBase().IsValid())
 			{
-				if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = LayerAssetAnimNodeDesc.GetBase()->GetInterface<
+				if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = LayerAssetAnimNodeDesc.GetBase()->FindInterface<
 					UE::UAF::IUAFAnimNodeDescHasAsset>())
 				{
 					if (UObject* Asset = HasAsset->GetAsset())

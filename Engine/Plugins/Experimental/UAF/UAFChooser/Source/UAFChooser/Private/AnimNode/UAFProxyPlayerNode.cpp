@@ -110,7 +110,7 @@ FUAFAnimNodePtr FUAFProxyPlayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateConte
 
 }
 
-void* FUAFProxyPlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+void* FUAFProxyPlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 {
 	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 	{

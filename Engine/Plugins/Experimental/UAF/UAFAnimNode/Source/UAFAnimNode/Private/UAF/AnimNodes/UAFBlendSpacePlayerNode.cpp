@@ -280,7 +280,7 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFBlendSpacePlayerNode>(Context, *this);
 	}
 
-	void* FUAFBlendSpacePlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	void* FUAFBlendSpacePlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 		{

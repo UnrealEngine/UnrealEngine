@@ -203,7 +203,7 @@ namespace UE::UAF
 
 		// FUAFAnimNodeDesc impl
 		UAFPOSESEARCH_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-		UAFPOSESEARCH_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
+		UAFPOSESEARCH_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
 
 		// IUAFAnimNodeDescHasAsset impl
 		// The first database stands in for the node's asset, driving the details panel thumbnail
