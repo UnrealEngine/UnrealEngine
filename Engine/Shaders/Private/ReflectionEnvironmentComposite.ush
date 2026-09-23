@@ -265,14 +265,8 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	CompositedAverageBrightness.x *= Luminance( View.PrecomputedIndirectSpecularColorScale );
 
 #if ENABLE_SKY_LIGHT
-#if DIFFUSE_FROM_CAPTURE
-	float SkylightReflectionScale = OutDiffuseIBL.a;
-#else
-	float SkylightReflectionScale = 1.0f;
-#endif
-
-	BRANCH  
-	if (SkylightReflectionScale > 0.0f && ReflectionStruct.SkyLightParameters.y > 0 && bCompositeSkylight)
+	BRANCH
+	if (ReflectionStruct.SkyLightParameters.y > 0 && bCompositeSkylight)
 	{
 		float SkyAverageBrightness = 1.0f;
 
@@ -288,12 +282,12 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 		FLATTEN
 		if (bNormalize)
 		{
-			ImageBasedReflections.rgb += ImageBasedReflections.a * SkyLighting * (IndirectSpecularOcclusion * SkylightReflectionScale);
+			ImageBasedReflections.rgb += ImageBasedReflections.a * SkyLighting * IndirectSpecularOcclusion;
 			CompositedAverageBrightness.x += SkyAverageBrightness * CompositedAverageBrightness.y;
 		}
 		else
 		{
-			ExtraIndirectSpecular += SkyLighting * (IndirectSpecularOcclusion * SkylightReflectionScale);
+			ExtraIndirectSpecular += SkyLighting * IndirectSpecularOcclusion;
 		}
 	}
 #endif
