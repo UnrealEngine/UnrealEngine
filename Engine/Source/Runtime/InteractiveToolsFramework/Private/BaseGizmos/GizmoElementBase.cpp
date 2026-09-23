@@ -28,6 +28,12 @@ namespace GizmoElementBaseLocals
 		true,
 		TEXT("When enabled, gizmo rendering will be flattened when possible, improving display at very large orthographic zoom levels"),
 		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<bool> CVarAvoidNearPlane(
+		TEXT("ITF.Gizmos.AvoidNearPlane"),
+		true,
+		TEXT("Push opted-in gizmo elements clear of the view's near plane, hiding and disabling hits on them when that is impossible"),
+		ECVF_RenderThreadSafe);
 }
 
 bool UGizmoElementBase::GetViewDependentVisibility(const FSceneView* View, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
@@ -213,6 +219,70 @@ void UGizmoElementBase::ApplyViewDepthOffset(const FVector& InViewLocation, cons
 		// Orthographic cameras can simply shift the location along the camera forward axis without any scaling applied
 		InOutTransform.SetLocation(InOutTransform.GetLocation() + InViewDirection * InViewDepthOffset);
 	}
+}
+
+double UGizmoElementBase::GetNearPlaneClearanceRadius() const
+{
+	return 0.0;
+}
+
+bool UGizmoElementBase::ApplyNearPlaneClearance(const FVector& InViewLocation, const FVector& InViewDirection, const bool bInIsPerspectiveView, FTransform& InOutTransform) const
+{
+	if (!GetAvoidNearPlane() || !bInIsPerspectiveView || !GizmoElementBaseLocals::CVarAvoidNearPlane.GetValueOnAnyThread())
+	{
+		return true;
+	}
+
+	// Zero is a valid radius - a point at the origin still has to clear the plane - so only negatives are ignored.
+	const double ClearanceRadius = GetNearPlaneClearanceRadius();
+	if (ClearanceRadius < 0.0)
+	{
+		return true;
+	}
+
+	const FVector CameraToElement = InOutTransform.GetLocation() - InViewLocation;
+	const double DistanceToElement = CameraToElement.Length();
+	if (DistanceToElement < UE_DOUBLE_KINDA_SMALL_NUMBER)
+	{
+		// On the camera, so there is no direction to push along.
+		return false;
+	}
+
+	const double CosViewAngle = FVector::DotProduct(CameraToElement / DistanceToElement, InViewDirection);
+
+	// Give up rather than push from absurdly close in. For a constant-screen-size element the distance solved for below
+	// barely depends on where the camera is, so as the camera closes the push - and the world inflation that comes with
+	// it - grows without bound, dragging the element out of its normal depth order against the rest of the gizmo.
+	constexpr double MinViewDepthFraction = 0.15;
+	if (DistanceToElement * CosViewAngle < GNearClippingPlane * MinViewDepthFraction)
+	{
+		return false;
+	}
+
+	const double WorldClearanceRadius = ClearanceRadius * InOutTransform.GetScale3D().X;
+
+	// ApplyViewDepthOffset rescales by D'/DistanceToElement to preserve apparent size, so the clearance radius grows
+	// with the push. Both depth and grown radius are linear in D', so
+	//     D' * CosViewAngle - WorldClearanceRadius * D' / DistanceToElement >= NearPlane
+	// solves exactly for the distance below. Non-positive means no finite push can ever clear the plane.
+	const double DepthPerUnitDistance = CosViewAngle - WorldClearanceRadius / DistanceToElement;
+	if (DepthPerUnitDistance <= UE_DOUBLE_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	constexpr double NearPlaneClearanceMargin = 1.05;
+	const double RequiredDistance = GNearClippingPlane * NearPlaneClearanceMargin / DepthPerUnitDistance;
+	// Testing and pushing against the same RequiredDistance is what makes the clamp engage continuously: at the
+	// crossover the offset below is exactly zero, so there is no jump as the camera dollies in.
+	if (RequiredDistance <= DistanceToElement)
+	{
+		return true;
+	}
+
+	ApplyViewDepthOffset(InViewLocation, InViewDirection, bInIsPerspectiveView, RequiredDistance - DistanceToElement, InOutTransform);
+
+	return true;
 }
 
 bool UGizmoElementBase::VerifyUniformScale(const FVector& Scale) const
@@ -441,6 +511,12 @@ bool UGizmoElementBase::UpdateRenderState(IToolsContextRenderAPI* RenderAPI, con
 		{
 			ApplyViewDepthOffset(ViewLocation, ViewDirection, bIsPerspectiveView, InOutRenderState.LocalToWorldTransform);
 		}
+
+		// The renderer would clip it away, so report it absent rather than drawing a fragment of it.
+		if (!ApplyNearPlaneClearance(ViewLocation, ViewDirection, bIsPerspectiveView, InOutRenderState.LocalToWorldTransform))
+		{
+			return false;
+		}
 	
 		return true;
 	}
@@ -474,6 +550,12 @@ bool UGizmoElementBase::UpdateLineTraceState(const UGizmoViewContext* ViewContex
 		if (!FMath::IsNearlyZero(ViewDepthOffset))
 		{
 			ApplyViewDepthOffset(ViewLocation, ViewDirection, bIsPerspectiveView, InOutLineTraceState.LocalToWorldTransform);
+		}
+
+		// Must match UpdateRenderState, or the element becomes an invisible handle that still swallows clicks.
+		if (!ApplyNearPlaneClearance(ViewLocation, ViewDirection, bIsPerspectiveView, InOutLineTraceState.LocalToWorldTransform))
+		{
+			return false;
 		}
 
 		return true;
@@ -892,6 +974,16 @@ void UGizmoElementBase::SetViewDepthOffset(float InViewDepthOffset)
 float UGizmoElementBase::GetViewDepthOffset() const
 {
 	return ViewDepthOffset;
+}
+
+void UGizmoElementBase::SetAvoidNearPlane(bool bInAvoidNearPlane)
+{
+	bAvoidNearPlane = bInAvoidNearPlane;
+}
+
+bool UGizmoElementBase::GetAvoidNearPlane() const
+{
+	return bAvoidNearPlane;
 }
 
 void UGizmoElementBase::SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold)

@@ -472,6 +472,7 @@ void UGizmoElementRotateAxis::Setup(
 		AxisRingElement->SetViewAlignNormal(UpAxis);
 		AxisRingElement->SetViewAlignAxialAngleTol(static_cast<float>(UE_DOUBLE_SMALL_NUMBER));
 		AxisRingElement->SetViewAlignAxis(NormalAxis);
+		AxisRingElement->SetAvoidNearPlane(true);
 
 		Add(AxisRingElement);
 	}

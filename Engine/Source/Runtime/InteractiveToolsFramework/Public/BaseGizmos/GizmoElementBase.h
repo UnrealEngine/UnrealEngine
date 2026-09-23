@@ -361,6 +361,12 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetViewDepthOffset(float InViewDepthOffset);
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetViewDepthOffset() const;
 
+	// Keeps this element clear of the near plane, so that some parts of the gizmo are not culled while others render.
+	// An element that cannot be pushed clear reports itself neither visible nor hittable.
+	// @see GetNearPlaneClearanceRadius for the extent that has to clear the plane.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetAvoidNearPlane(bool bInAvoidNearPlane);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetAvoidNearPlane() const;
+
 	// Pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing. */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold);
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetPixelHitDistanceThreshold() const;
@@ -661,6 +667,10 @@ private:
 	UPROPERTY()
 	float ViewDepthOffset = 0.0;
 
+	// Whether to keep this element clear of the view's near plane, @see SetAvoidNearPlane.
+	UPROPERTY()
+	bool bAvoidNearPlane = false;
+
 protected:
 
 	// Iterate over each top-level element (sub-element), excluding the element itself.
@@ -723,6 +733,16 @@ protected:
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ApplyViewDepthOffset(const FVector& InViewLocation, const FVector& InViewDirection, const bool bInIsPerspectiveView, const double& InViewDepthOffset, FTransform& InOutTransform) const;
 
+	// Radius, in local space, of the smallest origin-centred sphere containing this element's geometry. Only consulted
+	// when bAvoidNearPlane is set; the default of zero treats the element as a point at its own origin.
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetNearPlaneClearanceRadius() const;
+
+	// Pushes the element along the view ray until its whole extent clears the near plane, rescaling to keep its
+	// apparent size. Called from both UpdateRenderState and UpdateLineTraceState so that what is drawn and what is hit
+	// tested cannot disagree about where the element is.
+	// @return false when no push can clear the plane, in which case the element should be treated as absent.
+	INTERACTIVETOOLSFRAMEWORK_API bool ApplyNearPlaneClearance(const FVector& InViewLocation, const FVector& InViewDirection, const bool bInIsPerspectiveView, FTransform& InOutTransform) const;
+
 	// Get mesh render state material attribute's value. 
 	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetMaterial();
 
@@ -742,7 +762,9 @@ protected:
 	// @param RenderAPI - tools render context
 	// @param InLocalCenter - local element center position
 	// @param InOutRenderState - render state's local to world transform will be updated with translation to center and view-dependent alignment rotation, if applicable.
-	// @return view dependent visibility, true if this element is visible in the current view. 
+	// @return view dependent visibility, true if this element is visible in the current view. Also false when
+	// bAvoidNearPlane is set and no push clears the near plane. The output transform may already have been updated
+	// when false is returned, so branch on the result rather than using the state unconditionally.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdateRenderState(IToolsContextRenderAPI* RenderAPI, const FVector& InLocalCenter, FRenderTraversalState& InOutRenderState);
 
 	// Update render state during render traversal, determines the current render state for this element
@@ -755,7 +777,8 @@ protected:
 	// @param ViewContext - current gizmo view context
 	// @param InLocalCenter - local element center position, this will update InOutLineTraceState's LocalToWorldTransform with a translation to LocalCenter
 	// @param InOutLineTraceState - line trace state's local to world transform will be updated with translation to center and view-dependent alignment rotation, if applicable.
-	// @return view dependent visibility, true if this element is visible in the current view. 
+	// @return whether this element is hittable in the current view. Mirrors UpdateRenderState, including its near-plane
+	// refusal - an element that cannot be drawn must not be pickable either.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdateLineTraceState(const UGizmoViewContext* ViewContext, const FVector& InLocalCenter, FLineTraceTraversalState& InOutLineTraceState);
 
 	// Update line trace state during line trace traversal, determines the current state for this element 

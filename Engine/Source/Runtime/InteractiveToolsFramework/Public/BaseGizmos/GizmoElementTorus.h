@@ -87,6 +87,10 @@ protected:
 	// Returns the current inner radius based on the current interaction state.
 	INTERACTIVETOOLSFRAMEWORK_API double GetCurrentInnerRadius() const;
 
+	//~ Begin UGizmoElementBase Interface.
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetNearPlaneClearanceRadius() const override;
+	//~ End UGizmoElementBase Interface.
+
 	INTERACTIVETOOLSFRAMEWORK_API bool IsGlancingAngle(const UGizmoViewContext* View, const FVector& InWorldCenter, const FVector& InWorldNormal);
 
 };
