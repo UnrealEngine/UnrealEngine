@@ -217,9 +217,11 @@ bool UNiagaraDataInterfaceVirtualTextureSample::PerInstanceTick(void* PerInstanc
 		}
 
 		// error if the texture isn't virtual
-		if (CurrentTexture->VirtualTextureStreaming == false)
-		{			
-			IsValid = false;		
+		// the VirtualTextureStreaming property is only the asset's desired state, it remains set on
+		// platforms that cook with r.VirtualTextures=false and so have no virtual texture at runtime
+		if (CurrentTexture->IsCurrentlyVirtualTextured() == false)
+		{
+			IsValid = false;
 		}
 
 		// error if texture isn't valid
@@ -249,7 +251,8 @@ bool UNiagaraDataInterfaceVirtualTextureSample::PerInstanceTick(void* PerInstanc
 				InstanceData = FNDIVirtualTextureSampleInstanceData_RenderThread();
 
 				UTexture* RT_Texture = RT_WeakTexture.Get();
-				FVirtualTexture2DResource* VirtualTextureResource = RT_Texture ? static_cast<FVirtualTexture2DResource*>(RT_Texture->GetResource()) : nullptr;
+				FTextureResource* TextureResource = RT_Texture ? RT_Texture->GetResource() : nullptr;
+				FVirtualTexture2DResource* VirtualTextureResource = TextureResource ? TextureResource->GetVirtualTexture2DResource() : nullptr;
 				if (VirtualTextureResource == nullptr || !VirtualTextureResource->IsInitialized())
 				{
 					return;
