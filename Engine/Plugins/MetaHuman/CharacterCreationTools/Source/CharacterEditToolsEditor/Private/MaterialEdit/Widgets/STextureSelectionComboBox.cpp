@@ -14,8 +14,11 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "STextureSelectionComboBox"
 
@@ -94,12 +97,37 @@ TSharedRef<SWidget> STextureSelectionComboBox::BuildMenuContent()
 				return FReply::Handled();
 			})
 			[
-				SNew(SBox)
-				.WidthOverride(MenuThumbnailSize)
-				.HeightOverride(MenuThumbnailSize)
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("PlainBorder"))
+				.BorderBackgroundColor_Lambda([this, Index]() -> FSlateColor
+				{
+					return SelectedIndex.Get(0) == Index
+						? FAppStyle::GetSlateColor("SelectionColor")
+						: FSlateColor(FLinearColor::Transparent);
+				})
+				.Padding(2.0f)
 				[
-					SNew(SImage)
-					.Image(GetBrushForIndex(Index))
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(SBox)
+						.WidthOverride(MenuThumbnailSize)
+						.HeightOverride(MenuThumbnailSize)
+						[
+							SNew(SImage)
+							.Image(GetBrushForIndex(Index))
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.0f, 4.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(GetLabelForIndex(Index))
+						.Justification(ETextJustify::Center)
+						.WrapTextAt(MenuThumbnailSize)
+					]
 				]
 			]
 		];
