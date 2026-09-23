@@ -6,7 +6,7 @@
 #include "UObject/UnrealType.h"
 
 FDataflowPendingWidgetFocus::FDataflowPendingWidgetFocus()
-	: PendingFocus()
+	: PendingFocus(FPendingWidgetFocus::MakeNoTextEdit())
 {
 	if (UDataflowEditorOptions* Options = GetMutableDefault<UDataflowEditorOptions>())
 	{
