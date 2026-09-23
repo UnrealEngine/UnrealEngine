@@ -75,8 +75,11 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 				FAnimNextVariableReference::StaticStruct()->ExportText(ValueAsString, &Reference, nullptr, nullptr, PPF_None, nullptr);
 			}
 
-			GraphPinObj->Modify();
-			GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, ValueAsString);
+			if (GraphPinObj)
+			{
+				GraphPinObj->Modify();
+				GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, ValueAsString);
+			}
 		}
 
 		UpdateCachedData();
@@ -86,7 +89,10 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 	// Input-scope variables.
 	const UScriptStruct* PinStruct = GraphPinObj != nullptr ? Cast<UScriptStruct>(GraphPinObj->PinType.PinSubCategoryObject.Get()) : nullptr;
 	const bool bInputVariablesOnly = PinStruct != nullptr && PinStruct->IsChildOf(FUAFInputVariableReference::StaticStruct());
-	Args.SetExcludedScopesFromMetadata(Node->GetPinMetaData(GraphPinObj->GetFName(), "ExcludeScope"), bInputVariablesOnly);
+	if (Node && GraphPinObj)
+	{
+		Args.SetExcludedScopesFromMetadata(Node->GetPinMetaData(GraphPinObj->GetFName(), "ExcludeScope"), bInputVariablesOnly);
+	}
 
 	if (bInputVariablesOnly)
 	{
