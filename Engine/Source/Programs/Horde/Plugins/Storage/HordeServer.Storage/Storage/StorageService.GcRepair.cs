@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using EpicGames.Horde.Storage;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -29,7 +30,8 @@ namespace HordeServer.Storage
 		GcRepairReferenceFilter ReferenceFilter,
 		GcRepairRange Range,
 		IReadOnlyList<NamespaceId>? Namespaces,
-		GcRepairTuning? Tuning);
+		GcRepairTuning? Tuning,
+		string? BlobPrefix = null);
 
 	/// <summary>Lost an optimistic update race; discard the uncommitted prefix.</summary>
 	public sealed class GcRepairStaleExecutionException : Exception;
@@ -123,6 +125,10 @@ namespace HordeServer.Storage
 			{
 				throw new GcRepairValidationException("namespaces must be nonempty, unique, and within the namespace limit.");
 			}
+			if (!IsValidGcRepairPrefix(options.BlobPrefix, namespaces))
+			{
+				throw new GcRepairValidationException("blobPrefix must be a nonempty valid Unicode folder prefix ending in /, at most 1024 UTF-8 bytes, without NULs, and requires exactly one namespace.");
+			}
 			GcRepairResolvedRange range = await ResolveGcRepairRangeAsync(options.Range, cancellationToken);
 			GcRepairRunDocument run = new GcRepairRunDocument
 			{
@@ -134,12 +140,13 @@ namespace HordeServer.Storage
 				StartId = range.StartId,
 				EndId = range.EndId,
 				NamespaceFilter = namespaces,
+				BlobPrefix = options.BlobPrefix,
 				Status = GcRepairRunStatus.Queued,
 				Tuning = ValidateGcRepairTuning(options.Tuning ?? _storageConfig.CurrentValue.GcRepairDefaults),
 			};
 			ValidateGcRepairRunConfiguration(run, _storageConfig.CurrentValue);
 			await _gcRepairRuns.CreateAsync(run, cancellationToken);
-			_logger.LogInformation("Created storage GC repair run {RunId} in {Mode} mode", run.RunId, run.Mode);
+			_logger.LogInformation("Created storage GC repair run {RunId} in {Mode} mode with prefix {BlobPrefix}", run.RunId, run.Mode, TruncateGcRepairText(run.BlobPrefix ?? String.Empty, MaxGcRepairReasonLength));
 			return run;
 		}
 
@@ -315,12 +322,6 @@ namespace HordeServer.Storage
 
 		async Task<bool> ProcessGcRepairPageAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
 		{
-			FilterDefinition<BlobInfo> filter = Builders<BlobInfo>.Filter.Gte(x => x.Id, run.StartId) &
-				Builders<BlobInfo>.Filter.Lt(x => x.Id, run.EndId);
-			if (run.LastCompletedBlobId is ObjectId lastId)
-			{
-				filter &= Builders<BlobInfo>.Filter.Gt(x => x.Id, lastId);
-			}
 			// Reserve this read's row budget durably before starting it, including failed/replayed queries.
 			if (run.Tuning.MaxDocumentsPerSecond > 0)
 			{
@@ -328,7 +329,7 @@ namespace HordeServer.Storage
 				run.Reason = "Document pacing.";
 				await ReplaceGcRepairRunAsync(run, cancellationToken);
 			}
-			List<GcRepairBlobRecord> page = await ReadGcRepairRecordsAsync(run, filter, cancellationToken);
+			List<GcRepairBlobRecord> page = await ReadGcRepairRecordsAsync(run, cancellationToken);
 			if (page.Count == 0)
 			{
 				CompleteGcRepairRun(run, _clock.UtcNow);
@@ -343,19 +344,31 @@ namespace HordeServer.Storage
 				await CheckGcRepairControlAsync(run, cancellationToken);
 				NamespaceId ns = page[offset].NamespaceId;
 				GcRepairCounters namespaceCounters = FindOrAddNamespaceSummary(run, ns).Counters;
-				int capacity = run.Mode == GcRepairMode.Enqueue ? Math.Max(1, GetGcRepairQueueCeiling(run.Tuning, _storageConfig.CurrentValue)) : run.Tuning.BatchSize;
-				int count = evaluations.Skip(offset).TakeWhile(x => x.Blob.NamespaceId == ns).Take(capacity).Count();
+				// Queue capacity limits candidates, not the raw rows we can checkpoint together.
+				int count = evaluations.Skip(offset).TakeWhile(x => x.Blob.NamespaceId == ns).Count();
 				GcRepairBatchDelta delta = GetGcRepairDelta(evaluations.GetRange(offset, count));
 				GcRepairAdmissionResult? admission = run.Mode == GcRepairMode.Enqueue ? await AdmitGcRepairBatchAsync(run, ns, delta, cancellationToken) : null;
 				if (admission is { Throttled: true, Throttle: GcRepairAdmissionThrottle.Queue })
 				{
+					int capacity = GetGcRepairQueueCeiling(run.Tuning, _storageConfig.CurrentValue);
 					int headroom = (int)Math.Clamp(capacity - admission.QueueDepth, 0, count);
 					if (headroom > 0 && delta.Candidates.Count > headroom)
 					{
-						ObjectId end = delta.Candidates[headroom - 1].Id;
-						count = evaluations.Skip(offset).Take(count).TakeWhile(x => x.Blob.Id <= end).Count();
+						GcRepairBlobRecord end = delta.Candidates[headroom - 1];
+						count = page.IndexOf(end, offset, count) - offset + 1;
 						delta = GetGcRepairDelta(evaluations.GetRange(offset, count));
 						admission = await AdmitGcRepairBatchAsync(run, ns, delta, cancellationToken);
+					}
+				}
+				if (admission is { Throttled: true })
+				{
+					int excludedCount = evaluations.Skip(offset).Take(count).TakeWhile(x => !x.IsCandidate).Count();
+					if (excludedCount > 0)
+					{
+						// Even a full queue must not hold back the raw rows preceding its first candidate.
+						count = excludedCount;
+						delta = GetGcRepairDelta(evaluations.GetRange(offset, count));
+						admission = null;
 					}
 				}
 				if (admission is { Throttled: true })
@@ -376,11 +389,21 @@ namespace HordeServer.Storage
 					return false;
 				}
 				namespaceCounters.Add(delta.Counters);
-				run.LastCompletedBlobId = page[offset + count - 1].Id;
+				if (run.BlobPrefix == null)
+				{
+					run.LastCompletedBlobId = page[offset + count - 1].Id;
+				}
+				else
+				{
+					run.LastCompletedBlobPath = page[offset + count - 1].Path;
+				}
 				run.Reason = null;
 				await ReplaceGcRepairRunAsync(run, cancellationToken);
 				offset += count;
 			}
+			_logger.LogDebug("Storage GC repair run {RunId} completed page of {RowCount} rows; prefix {BlobPrefix}, last path {LastCompletedBlobPath}, last id {LastCompletedBlobId}",
+				run.RunId, page.Count, TruncateGcRepairText(run.BlobPrefix ?? String.Empty, MaxGcRepairReasonLength),
+				TruncateGcRepairText(run.LastCompletedBlobPath ?? String.Empty, MaxGcRepairReasonLength), run.LastCompletedBlobId);
 			return true;
 		}
 
@@ -398,10 +421,41 @@ namespace HordeServer.Storage
 			return delta;
 		}
 
-		async Task<List<GcRepairBlobRecord>> ReadGcRepairRecordsAsync(GcRepairRunDocument run, FilterDefinition<BlobInfo> filter, CancellationToken cancellationToken)
+		async Task<List<GcRepairBlobRecord>> ReadGcRepairRecordsAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
 		{
+			FilterDefinitionBuilder<BlobInfo> builder = Builders<BlobInfo>.Filter;
+			FilterDefinition<BlobInfo> filter;
+			if (run.BlobPrefix is string prefix)
+			{
+				// Under simple binary ordering, replacing the final slash with 0 gives the exact exclusive end.
+				// Age and metadata predicates must be applied after the bounded raw page has been fetched.
+				filter = builder.Eq(x => x.NamespaceId, run.NamespaceFilter![0]) &
+					builder.Gte(x => x.Path, prefix) & builder.Lt(x => x.Path, prefix[..^1] + "0");
+				if (run.LastCompletedBlobPath is string lastPath)
+				{
+					filter &= builder.Gt(x => x.Path, lastPath);
+				}
+			}
+			else
+			{
+				filter = builder.Gte(x => x.Id, run.StartId) & builder.Lt(x => x.Id, run.EndId);
+				if (run.LastCompletedBlobId is ObjectId lastId)
+				{
+					filter &= builder.Gt(x => x.Id, lastId);
+				}
+			}
 			BsonDocument projection = new BsonDocument { { "_id", 1 }, { "ns", 1 }, { "blob", 1 }, { "shd", 1 }, { "len", 1 } };
 			using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
+			if (run.BlobPrefix != null)
+			{
+				// Find preserves index ordering on the deployed database; aggregation adds a blocking sort.
+				return await _blobCollection.WithReadPreference(ReadPreference.Secondary)
+					.Find(filter, new FindOptions { Hint = "ns_1_blob_1", MaxTime = s_gcRepairQueryTimeout })
+					.Sort(new BsonDocument("blob", 1))
+					.Limit(run.Tuning.BatchSize)
+					.Project(new BsonDocumentProjectionDefinition<BlobInfo, GcRepairBlobRecord>(projection))
+					.ToListAsync(query.Token);
+			}
 			return await _blobCollection.WithReadPreference(ReadPreference.Secondary)
 				.Aggregate(new AggregateOptions { Hint = "_id_", MaxTime = s_gcRepairQueryTimeout })
 				.Match(filter)
@@ -424,10 +478,18 @@ namespace HordeServer.Storage
 				{
 					counters.OutsideNamespaceSelection = 1;
 				}
+				else if (blob.Id < run.StartId || blob.Id >= run.EndId)
+				{
+					counters.OutsideAgeRange = 1;
+				}
 				else if (available[blob.NamespaceId] && !blob.Shadow && blob.Length >= 0)
 				{
 					counters.Eligible = 1;
 					counters.EligibleBytes = blob.Length;
+				}
+				else
+				{
+					counters.IneligibleMetadata = 1;
 				}
 				evaluations.Add(new GcRepairEvaluation(blob, counters));
 			}
@@ -552,12 +614,37 @@ namespace HordeServer.Storage
 			}
 		}
 
+		static bool IsValidGcRepairPrefix(string? prefix, IReadOnlyList<NamespaceId>? namespaces)
+			=> prefix == null || (namespaces?.Count == 1 && prefix.EndsWith('/') &&
+				IsValidGcRepairPath(prefix) && Encoding.UTF8.GetByteCount(prefix) <= 1024);
+
+		static bool IsValidGcRepairPath(string path)
+		{
+			if (path.Contains('\0', StringComparison.Ordinal))
+			{
+				return false;
+			}
+			try
+			{
+				_ = new UTF8Encoding(false, true).GetByteCount(path);
+				return true;
+			}
+			catch (EncoderFallbackException)
+			{
+				return false;
+			}
+		}
+
 		static bool TryValidateGcRepairPersistedState(GcRepairRunDocument run)
 		{
 			if (run.Status is not GcRepairRunStatus.Queued and not GcRepairRunStatus.Running and not GcRepairRunStatus.Paused ||
 				run.FinishedAtUtc != null || run.Mode is not GcRepairMode.Report and not GcRepairMode.Enqueue ||
 				!Enum.IsDefined(run.ReferenceFilter) || run.Tuning == null || run.Namespaces == null ||
 				run.NamespaceFilter is { Count: 0 } || run.NamespaceFilter?.Count > GcRepairRunCollection.MaxNamespaceEntries ||
+				!IsValidGcRepairPrefix(run.BlobPrefix, run.NamespaceFilter) ||
+				(run.BlobPrefix == null ? run.LastCompletedBlobPath != null :
+					run.LastCompletedBlobId != null || (run.LastCompletedBlobPath is string path &&
+						(!IsValidGcRepairPath(path) || !path.StartsWith(run.BlobPrefix, StringComparison.Ordinal)))) ||
 				run.StartId >= run.EndId ||
 				(run.LastCompletedBlobId is ObjectId last && (last < run.StartId || last >= run.EndId)))
 			{

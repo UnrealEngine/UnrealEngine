@@ -1,7 +1,109 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Security.Claims;
+using System.Text.Json;
+using HordeServer.Storage;
+using HordeServer.Utilities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
 namespace HordeServer.Tests.Storage
 {
+	[TestClass]
+	[DoNotParallelize]
+	public class StorageControllerTests : GcTestSetup
+	{
+		[TestMethod]
+		public async Task RepairRejectsInvalidPrefixSelectionAsync()
+		{
+			(ObjectId start, ObjectId end) = await SetupRepairAsync();
+			StorageController controller = CreateController();
+			foreach (string prefix in new[] { "", "folder", "folder/\0/", "folder/\ud800/", new string('x', 1024) + "/", new string('\u00e9', 512) + "/" })
+			{
+				ActionResult<GcRepairRunResponse> response = await controller.CreateGcRepairRunAsync(new CreateGcRepairRunRequest
+				{
+					Mode = GcRepairMode.Report, Namespaces = [NamespaceId], BlobPrefix = prefix,
+					FromBlobId = start.ToString(), ToBlobId = end.ToString(),
+				}, CancellationToken.None);
+				Assert.IsInstanceOfType<BadRequestObjectResult>(response.Result);
+			}
+			foreach (int count in new[] { 0, 2 })
+			{
+				ActionResult<GcRepairRunResponse> response = await controller.CreateGcRepairRunAsync(new CreateGcRepairRunRequest
+				{
+					Mode = GcRepairMode.Report, BlobPrefix = "folder/",
+					Namespaces = count == 0 ? null : [NamespaceId, new EpicGames.Horde.Storage.NamespaceId("second")],
+					FromBlobId = start.ToString(), ToBlobId = end.ToString(),
+				}, CancellationToken.None);
+				Assert.IsInstanceOfType<BadRequestObjectResult>(response.Result);
+			}
+		}
+
+		[TestMethod]
+		[DataRow(null)]
+		[DataRow("folder/")]
+		[DataRow("\U0001f600/\u00e9/")]
+		public async Task RepairResponsesAndTuningPreserveSelectionAsync(string? prefix)
+		{
+			(ObjectId start, ObjectId end) = await SetupRepairAsync();
+			StorageController controller = CreateController();
+			ActionResult<GcRepairRunResponse> result = await controller.CreateGcRepairRunAsync(new CreateGcRepairRunRequest
+			{
+				Mode = GcRepairMode.Report, Namespaces = [NamespaceId], BlobPrefix = prefix,
+				FromBlobId = start.ToString(), ToBlobId = end.ToString(),
+			}, CancellationToken.None);
+			Assert.IsInstanceOfType<CreatedResult>(result.Result);
+			GcRepairRunResponse created = (GcRepairRunResponse)((CreatedResult)result.Result).Value!;
+			Assert.AreEqual(prefix, created.BlobPrefix);
+			Assert.AreEqual(GcRepairReferenceFilter.ImportsAndRefs, created.ReferenceFilter);
+			GcRepairRunCollection runs = ServiceProvider.GetRequiredService<GcRepairRunCollection>();
+			GcRepairRunDocument run = (await runs.FindAsync(ObjectId.Parse(created.RunId), CancellationToken.None))!;
+			run.LastCompletedBlobPath = prefix == null ? null : prefix + "completed";
+			run.LastCompletedBlobId = prefix == null ? start : null;
+			Assert.IsTrue(await runs.TryReplaceAsync(run, Clock.UtcNow, CancellationToken.None));
+			// Unknown selection fields cannot change the request's five tuning fields.
+			UpdateGcRepairTuningRequest patch = JsonSerializer.Deserialize<UpdateGcRepairTuningRequest>(
+				"""{"BlobPrefix":"other/","LastCompletedBlobPath":"other/skip","Tuning":{"ImportCheckConcurrency":2,"MaxDocumentsPerSecond":10,"BatchSize":5,"MaxNewEntriesPerSecond":3,"QueueCeiling":20}}""")!;
+			GcRepairRunResponse tuned = (await controller.TuneGcRepairRunAsync(created.RunId, patch)).Value!;
+			Assert.AreEqual(prefix, tuned.BlobPrefix);
+			Assert.AreEqual(run.LastCompletedBlobPath, tuned.LastCompletedBlobPath);
+			Assert.AreEqual(run.LastCompletedBlobId?.ToString(), tuned.LastCompletedBlobId);
+			Assert.AreEqual(start.ToString(), tuned.StartId);
+			Assert.AreEqual(end.ToString(), tuned.EndId);
+			Assert.AreEqual(5, tuned.Tuning.BatchSize);
+			GcRepairRunResponse fetched = (await controller.GetGcRepairRunAsync(created.RunId)).Value!;
+			Assert.AreEqual(prefix, fetched.BlobPrefix);
+			Assert.AreEqual(run.LastCompletedBlobPath, fetched.LastCompletedBlobPath);
+		}
+
+		async Task<(ObjectId Start, ObjectId End)> SetupRepairAsync()
+		{
+			await SetupAsync(config =>
+			{
+				config.EnableGcRepair = true;
+				config.Namespaces.Add(new NamespaceConfig { Id = new EpicGames.Horde.Storage.NamespaceId("second"), Backend = BackendId });
+			});
+			ObjectId start = StorageService.CreateMinimumObjectId(Clock.UtcNow - TimeSpan.FromDays(2));
+			ObjectId end = StorageService.CreateMinimumObjectId(Clock.UtcNow - TimeSpan.FromDays(1));
+			await MongoService.Database.GetCollection<BsonDocument>("SingletonsV2").UpdateOneAsync(new BsonDocument("_id", "gc-state"),
+				new BsonDocument("$set", new BsonDocument { { "LastImportBlobInfoId", end }, { "Reset", false } }), new UpdateOptions { IsUpsert = true });
+			return (start, end);
+		}
+
+		StorageController CreateController()
+		{
+			StorageController controller = ActivatorUtilities.CreateInstance<StorageController>(ServiceProvider);
+			controller.ControllerContext = new ControllerContext
+			{
+				HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([HordeClaims.AdminClaim.ToClaim()])) },
+			};
+			return controller;
+		}
+	}
+
 #if false
 	[TestClass]
 	public class StorageControllerTests : ControllerIntegrationTest

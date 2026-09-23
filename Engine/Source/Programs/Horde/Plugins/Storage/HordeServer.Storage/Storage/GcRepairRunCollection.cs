@@ -111,6 +111,8 @@ namespace HordeServer.Storage
 	{
 		public long Examined { get; set; }
 		public long OutsideNamespaceSelection { get; set; }
+		public long OutsideAgeRange { get; set; }
+		public long IneligibleMetadata { get; set; }
 		public long Eligible { get; set; }
 		public long EligibleBytes { get; set; }
 		public long NamedRefExcluded { get; set; }
@@ -122,6 +124,8 @@ namespace HordeServer.Storage
 		{
 			Examined = checked(Examined + other.Examined);
 			OutsideNamespaceSelection = checked(OutsideNamespaceSelection + other.OutsideNamespaceSelection);
+			OutsideAgeRange = checked(OutsideAgeRange + other.OutsideAgeRange);
+			IneligibleMetadata = checked(IneligibleMetadata + other.IneligibleMetadata);
 			Eligible = checked(Eligible + other.Eligible);
 			EligibleBytes = checked(EligibleBytes + other.EligibleBytes);
 			NamedRefExcluded = checked(NamedRefExcluded + other.NamedRefExcluded);
@@ -162,6 +166,10 @@ namespace HordeServer.Storage
 		public GcRepairRunStatus Status { get; set; }
 		/// <summary>Internal optimistic concurrency token, including across successive runs.</summary>
 		public long Revision { get; set; }
+		/// <summary>Immutable literal folder prefix. Null selects ID traversal.</summary>
+		public string? BlobPrefix { get; set; }
+		/// <summary>Exclusive raw-row continuation for path traversal, including rows outside the age range.</summary>
+		public string? LastCompletedBlobPath { get; set; }
 		public ObjectId? LastCompletedBlobId { get; set; }
 		public DateTime? NextRetryAtUtc { get; set; }
 		public string? Reason { get; set; }

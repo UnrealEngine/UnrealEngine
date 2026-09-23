@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using EpicGames.Horde.Storage;
 using HordeServer.Server;
 using HordeServer.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
+using Moq;
 using StackExchange.Redis;
 
 namespace HordeServer.Tests.Storage
@@ -88,7 +92,11 @@ namespace HordeServer.Tests.Storage
 		}
 
 		[TestMethod]
-		public async Task ReportFiltersNamespacesAndReferencesWithoutChangingStorageAsync()
+		[DataRow(false, GcRepairReferenceFilter.None)]
+		[DataRow(false, GcRepairReferenceFilter.ImportsAndRefs)]
+		[DataRow(true, GcRepairReferenceFilter.None)]
+		[DataRow(true, GcRepairReferenceFilter.ImportsAndRefs)]
+		public async Task ReportFiltersNamespacesAndReferencesWithoutChangingStorageAsync(bool pathScan, GcRepairReferenceFilter referenceFilter)
 		{
 			await SetupRepairAsync();
 			(IHashedBlobRef named, ObjectId namedId) = await WriteBlobWithMetadataAsync();
@@ -102,16 +110,34 @@ namespace HordeServer.Tests.Storage
 			double score = await GetRequiredCheckScoreAsync(namedId);
 			ObjectKey[] objects = ObjectStore.Blobs.Keys.ToArray();
 			string metadata = (await StorageService.BlobCollection.Find(FilterDefinition<StorageService.BlobInfo>.Empty).SortBy(x => x.Id).ToListAsync()).ToJson();
-			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Report, GcRepairReferenceFilter.ImportsAndRefs,
-				[namedId, importedId, parentId, excluded.Id], [NamespaceId]);
-			await StorageService.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Report, referenceFilter,
+				[namedId, importedId, parentId, excluded.Id], [NamespaceId], pathScan ? "gctest/" : null);
+			ConcurrentQueue<BsonDocument> commands = new();
+			await using StorageService observed = CreateObservedStorageService(commands);
+			await observed.TickGcRepairAsync(CancellationToken.None);
+			if (pathScan && referenceFilter == GcRepairReferenceFilter.None)
+			{
+				BsonDocument[] reads = commands.Where(x => x.GetValue("find", "") == "Storage.Blobs").ToArray();
+				Assert.AreEqual(2, reads.Length);
+				Assert.IsTrue(commands.All(x => x.Contains("find") || x.Contains("isMaster") || x.Contains("hello")));
+				Assert.IsFalse(commands.Any(x => x.ToJson().Contains("Storage.Refs", StringComparison.Ordinal)));
+				foreach (BsonDocument read in reads)
+				{
+					Assert.AreEqual("ns_1_blob_1", read["hint"].AsString);
+					Assert.AreEqual(new BsonDocument("blob", 1), read["sort"]);
+					Assert.AreEqual(10, read["limit"].ToInt32());
+					Assert.AreEqual(15000, read["maxTimeMS"].ToInt32());
+					Assert.IsFalse(read["filter"].ToJson().Contains("_id", StringComparison.Ordinal));
+					Assert.IsFalse(read["filter"].ToJson().Contains("imp", StringComparison.Ordinal));
+				}
+			}
 			GcRepairRunDocument run = await GetRunAsync(created.RunId);
 			Assert.AreEqual(GcRepairRunStatus.Completed, run.Status);
-			Assert.AreEqual(4L, run.Totals.Examined);
-			Assert.AreEqual(1L, run.Totals.OutsideNamespaceSelection);
+			Assert.AreEqual(pathScan ? 3L : 4L, run.Totals.Examined);
+			Assert.AreEqual(pathScan ? 0L : 1L, run.Totals.OutsideNamespaceSelection);
 			Assert.AreEqual(3L, run.Totals.Eligible);
-			Assert.AreEqual(1L, run.Totals.NamedRefExcluded);
-			Assert.AreEqual(1L, run.Totals.IncomingImportExcluded);
+			Assert.AreEqual(referenceFilter == GcRepairReferenceFilter.None ? 0L : 1L, run.Totals.NamedRefExcluded);
+			Assert.AreEqual(referenceFilter == GcRepairReferenceFilter.None ? 0L : 1L, run.Totals.IncomingImportExcluded);
 			Assert.AreEqual(0L, run.Totals.Enqueued);
 			Assert.AreEqual(score, await GetRequiredCheckScoreAsync(namedId));
 			Assert.IsTrue((await GetCheckSetAsync()).SetEquals([namedId]));
@@ -121,7 +147,9 @@ namespace HordeServer.Tests.Storage
 		}
 
 		[TestMethod]
-		public async Task RepairUsesGcWorkersAndKeepsBlobsReferencedAfterDiscoveryAsync()
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task RepairUsesGcWorkersAndKeepsBlobsReferencedAfterDiscoveryAsync(bool pathScan)
 		{
 			await SetupRepairAsync(config => config.Namespaces.Add(new NamespaceConfig { Id = s_secondNamespaceId, Backend = BackendId }));
 			(IHashedBlobRef child, ObjectId childId) = await WriteBlobWithMetadataAsync();
@@ -131,13 +159,14 @@ namespace HordeServer.Tests.Storage
 			await AdvanceGcWatermarkAsync();
 			StorageService.BlobInfo outside = new StorageService.BlobInfo(ObjectId.GenerateNewId(Clock.UtcNow), s_secondNamespaceId, new BlobLocator("outside/range")) { Imports = [retainedId], Length = 1 };
 			await StorageService.BlobCollection.InsertOneAsync(outside);
-			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.ImportsAndRefs, [childId, parentId, retainedId, namedId]);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, pathScan ? GcRepairReferenceFilter.None : GcRepairReferenceFilter.ImportsAndRefs,
+				[childId, parentId, retainedId, namedId], pathScan ? [NamespaceId] : null, pathScan ? "gctest/" : null);
 			ObjectId watermark = await StorageService.GetGcWatermarkAsync(CancellationToken.None);
 			await StorageService.TickGcRepairAsync(CancellationToken.None);
 			GcRepairRunDocument run = await GetRunAsync(created.RunId);
 			Assert.AreEqual(GcRepairRunStatus.Completed, run.Status);
-			Assert.AreEqual(2L, run.Totals.IncomingImportExcluded);
-			Assert.AreEqual(2L, run.Totals.Enqueued);
+			Assert.AreEqual(pathScan ? 0L : 2L, run.Totals.IncomingImportExcluded);
+			Assert.AreEqual(pathScan ? 4L : 2L, run.Totals.Enqueued);
 			Assert.AreEqual(watermark, await StorageService.GetGcWatermarkAsync(CancellationToken.None));
 			await Store.AddRefAsync(new RefName("added-after-repair"), named);
 			await TickGcAsync();
@@ -152,14 +181,16 @@ namespace HordeServer.Tests.Storage
 		}
 
 		[TestMethod]
-		public async Task FailedAdmissionPausesAndReplaysUncommittedCandidatesAsync()
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task FailedAdmissionPausesAndReplaysUncommittedCandidatesAsync(bool pathScan)
 		{
 			await SetupRepairAsync();
 			DateTime time = FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1));
 			StorageService.BlobInfo first = CreateBlob(time, 1, NamespaceId, "retry/first", 11);
 			StorageService.BlobInfo second = CreateBlob(time, 2, NamespaceId, "retry/second", 13);
 			await StorageService.BlobCollection.InsertManyAsync([first, second]);
-			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.None, [first.Id, second.Id]);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.None, [first.Id, second.Id], pathScan ? [NamespaceId] : null, pathScan ? "retry/" : null);
 			// Model publication before a lost checkpoint, then fail the next admission using the real Redis script.
 			await StorageService.PublishGcChecksAsync(NamespaceId, [first.Id], CancellationToken.None);
 			double score = await GetRequiredCheckScoreAsync(first.Id);
@@ -168,6 +199,7 @@ namespace HordeServer.Tests.Storage
 			GcRepairRunDocument paused = await GetRunAsync(created.RunId);
 			Assert.AreEqual(GcRepairRunStatus.Paused, paused.Status);
 			Assert.IsNull(paused.LastCompletedBlobId);
+			Assert.IsNull(paused.LastCompletedBlobPath);
 			Assert.AreEqual(0L, paused.Totals.Examined);
 			Assert.IsNull(await GetCheckScoreAsync(second.Id));
 			await RedisDatabase.KeyDeleteAsync(StorageService.GetGcRepairTotalAdmissionBucket());
@@ -400,6 +432,146 @@ namespace HordeServer.Tests.Storage
 			Assert.IsNull(await GetCheckScoreAsync(blob.Id));
 		}
 
+		[TestMethod]
+		[DataRow(GcRepairMode.Report)]
+		[DataRow(GcRepairMode.Enqueue)]
+		public async Task PathPagesApplyAgeAfterLimitAndAdvanceWithoutQueueCapacityAsync(GcRepairMode mode)
+		{
+			await SetupRepairAsync(config =>
+			{
+				config.GcRepairDefaults.BatchSize = 2;
+				config.GcRepairDefaults.MaxDocumentsPerSecond = 1;
+				config.GcRepairDefaults.QueueCeiling = 0;
+			});
+			DateTime time = FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1));
+			StorageService.BlobInfo before = CreateBlob(time, 1, NamespaceId, "literal.*/a", 1);
+			StorageService.BlobInfo after = CreateBlob(time, 9, NamespaceId, "literal.*/b", 1);
+			StorageService.BlobInfo shadow = CreateBlob(time, 5, NamespaceId, "literal.*/c", 1);
+			shadow.Shadow = true;
+			StorageService.BlobInfo unknownLength = CreateBlob(time, 4, NamespaceId, "literal.*/d", -1);
+			await StorageService.BlobCollection.InsertManyAsync([before, after, shadow, unknownLength,
+				CreateBlob(time, 3, s_secondNamespaceId, "literal.*/a", 1),
+				CreateBlob(time, 6, NamespaceId, "literal.*0", 1),
+				CreateBlob(time, 7, NamespaceId, "literal-other/a", 1)]);
+			GcRepairRunDocument created = await CreateRunAsync(mode, GcRepairReferenceFilter.None,
+				[unknownLength.Id, shadow.Id], [NamespaceId], "literal.*/");
+			await StorageService.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument page = await GetRunAsync(created.RunId);
+			Assert.AreEqual("literal.*/b", page.LastCompletedBlobPath);
+			Assert.IsNull(page.LastCompletedBlobId);
+			Assert.AreEqual(2L, page.Totals.Examined);
+			Assert.AreEqual(2L, page.Totals.OutsideAgeRange);
+			Assert.AreEqual(0L, page.Totals.Eligible);
+			Assert.AreEqual(3L, page.Revision);
+			Clock.UtcNow = page.NextRetryAtUtc!.Value;
+			await StorageService.TickGcRepairAsync(CancellationToken.None);
+			page = await GetRunAsync(created.RunId);
+			Assert.AreEqual("literal.*/d", page.LastCompletedBlobPath);
+			Assert.AreEqual(4L, page.Totals.Examined);
+			Assert.AreEqual(2L, page.Totals.IneligibleMetadata);
+			Assert.AreEqual(0L, page.Totals.OutsideNamespaceSelection);
+			Clock.UtcNow = page.NextRetryAtUtc!.Value;
+			await StorageService.TickGcRepairAsync(CancellationToken.None);
+			Assert.AreEqual(GcRepairRunStatus.Completed, (await GetRunAsync(created.RunId)).Status);
+			Assert.AreEqual(0, (await GetCheckSetAsync()).Count);
+		}
+
+		[TestMethod]
+		[DataRow(1)]
+		[DataRow(4)]
+		public async Task PartialPathAdmissionResumesAfterDeletedCursorAcrossRestartAsync(int queueCeiling)
+		{
+			await SetupRepairAsync(config => config.GcRepairDefaults.QueueCeiling = queueCeiling);
+			DateTime time = FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1));
+			StorageService.BlobInfo first = CreateBlob(time, 4, NamespaceId, "partial/a", 11);
+			StorageService.BlobInfo excluded = CreateBlob(time, 1, NamespaceId, "partial/b", 1);
+			StorageService.BlobInfo second = CreateBlob(time, 3, NamespaceId, "partial/c", 13);
+			StorageService.BlobInfo third = CreateBlob(time, 2, NamespaceId, "partial/d", 17);
+			await StorageService.BlobCollection.InsertManyAsync([first, excluded, second, third]);
+			await StorageService.PublishGcChecksAsync(NamespaceId, Enumerable.Range(0, queueCeiling - 1).Select(_ => ObjectId.GenerateNewId()).ToArray(), CancellationToken.None);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.None,
+				[first.Id, second.Id, third.Id], [NamespaceId], "partial/");
+			await StorageService.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument waiting = await GetRunAsync(created.RunId);
+			Assert.AreEqual("partial/b", waiting.LastCompletedBlobPath);
+			Assert.IsNull(waiting.LastCompletedBlobId);
+			Assert.AreEqual(1L, waiting.Totals.Enqueued);
+			Assert.IsNull(await GetCheckScoreAsync(second.Id));
+			Assert.IsNull(await GetCheckScoreAsync(third.Id));
+			await StorageService.BlobCollection.DeleteOneAsync(x => x.Id == excluded.Id);
+			await LoseCheckSetAsync();
+			Clock.UtcNow = waiting.NextRetryAtUtc!.Value;
+			await using StorageService successor = ActivatorUtilities.CreateInstance<StorageService>(ServiceProvider);
+			await successor.TickGcRepairAsync(CancellationToken.None);
+			if (queueCeiling == 1)
+			{
+				waiting = await GetRunAsync(created.RunId);
+				Assert.AreEqual(GcRepairRunStatus.Running, waiting.Status);
+				Assert.AreEqual("partial/c", waiting.LastCompletedBlobPath);
+				Assert.IsTrue((await GetCheckSetAsync()).SetEquals([second.Id]));
+				await LoseCheckSetAsync();
+				Clock.UtcNow = waiting.NextRetryAtUtc!.Value;
+				await successor.TickGcRepairAsync(CancellationToken.None);
+			}
+			GcRepairRunDocument completed = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Completed, completed.Status);
+			Assert.AreEqual("partial/d", completed.LastCompletedBlobPath);
+			Assert.AreEqual(4L, completed.Totals.Examined);
+			Assert.AreEqual(1L, completed.Totals.OutsideAgeRange);
+			Assert.AreEqual(3L, completed.Totals.Enqueued);
+			Assert.IsTrue((await GetCheckSetAsync()).SetEquals(queueCeiling == 1 ? [third.Id] : [second.Id, third.Id]));
+		}
+
+		[TestMethod]
+		[DataRow(null, "invalid/blob", false)]
+		[DataRow("valid/", "outside/blob", false)]
+		[DataRow("valid/", null, true)]
+		[DataRow("valid/", "valid/\0", false)]
+		public async Task InconsistentCursorFailsBeforeAdmissionAsync(string? prefix, string? path, bool idCursor)
+		{
+			await SetupRepairAsync();
+			StorageService.BlobInfo blob = CreateBlob(FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1)), 1, NamespaceId, "valid/blob", 1);
+			await StorageService.BlobCollection.InsertOneAsync(blob);
+			GcRepairRunDocument run = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.None, [blob.Id], [NamespaceId], prefix);
+			run.LastCompletedBlobPath = path;
+			run.LastCompletedBlobId = idCursor ? blob.Id : null;
+			Assert.IsTrue(await ServiceProvider.GetRequiredService<GcRepairRunCollection>().TryReplaceAsync(run, Clock.UtcNow, CancellationToken.None));
+			await StorageService.TickGcRepairAsync(CancellationToken.None);
+			Assert.AreEqual(GcRepairRunStatus.Failed, (await GetRunAsync(run.RunId)).Status);
+			Assert.AreEqual(0, (await GetCheckSetAsync()).Count);
+		}
+
+		[TestMethod]
+		public async Task OldStoredRunWithoutPathFieldsStillScansIdsAsync()
+		{
+			await SetupRepairAsync();
+			StorageService.BlobInfo blob = CreateBlob(FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1)), 1, NamespaceId, "old/blob", 1);
+			await StorageService.BlobCollection.InsertOneAsync(blob);
+			GcRepairRunDocument run = await CreateRunAsync(GcRepairMode.Report, GcRepairReferenceFilter.None, [blob.Id]);
+			await MongoService.Database.GetCollection<BsonDocument>("Storage.GcRepair").UpdateOneAsync(new BsonDocument("_id", "current"),
+				new BsonDocument("$unset", new BsonDocument { { "BlobPrefix", 1 }, { "LastCompletedBlobPath", 1 } }));
+			await StorageService.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument completed = await GetRunAsync(run.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Completed, completed.Status);
+			Assert.IsNull(completed.BlobPrefix);
+			Assert.IsNull(completed.LastCompletedBlobPath);
+			Assert.AreEqual(blob.Id, completed.LastCompletedBlobId);
+		}
+
+		StorageService CreateObservedStorageService(ConcurrentQueue<BsonDocument> commands)
+		{
+			MongoClientSettings settings = MongoService.GetClient().Settings.Clone();
+			settings.ClusterConfigurator = builder => builder.Subscribe<CommandStartedEvent>(x => commands.Enqueue(BsonSerializer.Deserialize<BsonDocument>(x.Command.ToBson())));
+			IMongoDatabase database = new MongoClient(settings).GetDatabase(MongoService.Database.DatabaseNamespace.DatabaseName);
+			Mock<IMongoService> mongo = new(MockBehavior.Strict);
+			mongo.SetupGet(x => x.Database).Returns(database);
+			mongo.Setup(x => x.GetCollection<StorageService.BlobInfo>("Storage.Blobs", It.IsAny<IEnumerable<MongoIndex<StorageService.BlobInfo>>>()))
+				.Returns(database.GetCollection<StorageService.BlobInfo>("Storage.Blobs"));
+			mongo.Setup(x => x.GetCollection<StorageService.RefInfo>("Storage.Refs", It.IsAny<IEnumerable<MongoIndex<StorageService.RefInfo>>>()))
+				.Returns(database.GetCollection<StorageService.RefInfo>("Storage.Refs"));
+			return ActivatorUtilities.CreateInstance<StorageService>(ServiceProvider, mongo.Object);
+		}
+
 		async Task SetupRepairAsync(Action<StorageConfig>? configure = null)
 		{
 			await SetupAsync(config =>
@@ -416,11 +588,11 @@ namespace HordeServer.Tests.Storage
 		}
 
 		async Task<GcRepairRunDocument> CreateRunAsync(GcRepairMode mode, GcRepairReferenceFilter referenceFilter,
-			IReadOnlyCollection<ObjectId> ids, IReadOnlyList<NamespaceId>? namespaces = null)
+			IReadOnlyCollection<ObjectId> ids, IReadOnlyList<NamespaceId>? namespaces = null, string? prefix = null)
 		{
 			await SetRepairWatermarkAsync();
 			return await StorageService.CreateGcRepairRunAsync(new GcRepairCreateOptions(mode, referenceFilter,
-				new GcRepairRange { FromBlobId = ids.Min().ToString(), ToBlobId = NextObjectId(ids.Max()).ToString() }, namespaces, null), CancellationToken.None);
+				new GcRepairRange { FromBlobId = ids.Min().ToString(), ToBlobId = NextObjectId(ids.Max()).ToString() }, namespaces, null, prefix), CancellationToken.None);
 		}
 
 		Task<GcRepairResolvedRange> ResolveAsync(GcRepairRange range)

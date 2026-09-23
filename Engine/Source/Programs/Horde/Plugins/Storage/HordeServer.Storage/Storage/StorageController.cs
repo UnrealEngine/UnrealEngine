@@ -719,7 +719,8 @@ namespace HordeServer.Storage
 					request.ReferenceFilter ?? GcRepairReferenceFilter.ImportsAndRefs,
 					request,
 					request.Namespaces,
-					request.Tuning);
+					request.Tuning,
+					request.BlobPrefix);
 				GcRepairRunDocument run = await _storageService.CreateGcRepairRunAsync(options, cancellationToken);
 				GcRepairRunResponse response = GcRepairRunResponse.FromDocument(run);
 				string location = $"/api/v1/storage/gc/repair-runs/{run.RunId}";
@@ -1010,6 +1011,8 @@ namespace HordeServer.Storage
 		public GcRepairReferenceFilter? ReferenceFilter { get; set; }
 		/// <summary>Optional nonempty namespace subset. Omit to scan all namespaces.</summary>
 		public List<NamespaceId>? Namespaces { get; set; }
+		/// <summary>Literal folder prefix ending in /. Requires exactly one namespace.</summary>
+		public string? BlobPrefix { get; set; }
 		/// <summary>Optional initial performance settings.</summary>
 		public GcRepairTuning? Tuning { get; set; }
 	}
@@ -1050,6 +1053,8 @@ namespace HordeServer.Storage
 		/// <summary>Exclusive upper bound.</summary>
 		public string EndId { get; set; } = String.Empty;
 		public List<string>? NamespaceFilter { get; set; }
+		public string? BlobPrefix { get; set; }
+		public string? LastCompletedBlobPath { get; set; }
 		public string? LastCompletedBlobId { get; set; }
 		public DateTime? NextRetryAtUtc { get; set; }
 		public string? Reason { get; set; }
@@ -1070,6 +1075,8 @@ namespace HordeServer.Storage
 				StartId = run.StartId.ToString(),
 				EndId = run.EndId.ToString(),
 				NamespaceFilter = run.NamespaceFilter?.Select(x => x.ToString()).ToList(),
+				BlobPrefix = run.BlobPrefix,
+				LastCompletedBlobPath = run.LastCompletedBlobPath,
 				LastCompletedBlobId = run.LastCompletedBlobId?.ToString(),
 				NextRetryAtUtc = run.NextRetryAtUtc,
 				Reason = run.Reason,
