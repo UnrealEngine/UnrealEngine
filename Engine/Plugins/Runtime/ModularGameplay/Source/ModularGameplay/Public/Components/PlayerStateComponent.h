@@ -46,7 +46,18 @@ public:
 	T* GetPawn() const
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawn must be derived from APawn");
-		return GetPlayerStateChecked<APlayerState>()->GetPawn<T>();
+		APlayerState* PlayerState = GetPlayerState<APlayerState>();
+		return PlayerState ? PlayerState->GetPawn<T>() : nullptr;
+	}
+
+	/** Gets the pawn that owns the component, this will assert if the pawn does not exist or is still replicating */
+	template <class T>
+	T* GetPawnChecked() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawnChecked must be derived from APawn");
+		T* Pawn = GetPlayerStateChecked<APlayerState>()->GetPawn<T>();
+		check(Pawn);
+		return Pawn;
 	}
 
 public:

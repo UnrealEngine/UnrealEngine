@@ -46,7 +46,18 @@ public:
 	T* GetPlayerState() const
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerState must be derived from APlayerState");
-		return GetPawnChecked<APawn>()->GetPlayerState<T>();
+		APawn* Pawn = GetPawn<APawn>();
+		return Pawn ? Pawn->GetPlayerState<T>() : nullptr;
+	}
+
+	/** Gets the player state that owns the component, this can assert on clients for player pawns that are still being replicated */
+	template <class T>
+	T* GetPlayerStateChecked() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
+		T* PlayerState = GetPawnChecked<APawn>()->GetPlayerState<T>();
+		check(PlayerState);
+		return PlayerState;
 	}
 
 	/** Gets the controller that owns the component, this will usually be null on clients */
@@ -54,7 +65,18 @@ public:
 	T* GetController() const
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, AController>::Value, "'T' template parameter to GetController must be derived from AController");
-		return GetPawnChecked<APawn>()->GetController<T>();
+		APawn* Pawn = GetPawn<APawn>();
+		return Pawn ? Pawn->GetController<T>() : nullptr;
+	}
+
+	/** Gets the controller that owns the component, this will usually assert on clients */
+	template <class T>
+	T* GetControllerChecked() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, AController>::Value, "'T' template parameter to GetControllerChecked must be derived from AController");
+		T* Controller = GetPawnChecked<APawn>()->GetController<T>();
+		check(Controller);
+		return Controller;
 	}
 
 #if WITH_EDITOR
