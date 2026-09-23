@@ -233,6 +233,19 @@ namespace UnrealBuildTool
 			return null;
 		}
 
+		/// <summary>
+		/// Extra arguments for the bytecode-to-obj step. A bytecode compiler that targets a single
+		/// architecture needs nothing here: it already defaults to that target. A multi-target compiler
+		/// defaults to the HOST instead, so it must be told the target explicitly or codegen runs for
+		/// the host architecture.
+		/// </summary>
+		/// <param name="CompileEnvironment">The compile environment being built for</param>
+		/// <returns>Additional arguments to pass to the bytecode-to-obj compiler</returns>
+		public virtual IEnumerable<string> GetISPCHostBytecodeCompilerArgs(CppCompileEnvironment CompileEnvironment)
+		{
+			return [];
+		}
+
 		static readonly ConcurrentDictionary<string, Lazy<string>> s_ISPCCompilerVersions = [];
 
 		/// <summary>
@@ -983,6 +996,14 @@ namespace UnrealBuildTool
 								$"\"{NormalizeCommandLinePath(CompiledBytecodeObjFile, RootPaths)}\"",
 								"-c",
 								.. CommonArgs,
+								// Multi-target bytecode compilers default to the host, not the target.
+								.. GetISPCHostBytecodeCompilerArgs(CompileEnvironment),
+								// ispc emits one monolithic .text per object, so --gc-sections cannot drop
+								// unreferenced kernels (notably the internal ___un_3C_ twin of every exported
+								// kernel). Splitting the bytecode-to-object step into per-function/per-datum
+								// sections restores the same dead-code elimination every other C++ TU already gets.
+								"-ffunction-sections",
+								"-fdata-sections",
 								$"-o \"{NormalizeCommandLinePath(FinalCompiledISPCObjFile, RootPaths)}\"",
 							];
 
