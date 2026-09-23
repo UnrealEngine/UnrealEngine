@@ -105,7 +105,7 @@ public class DataStoreReferencesStore : IReferencesStore
 			foreach (string prefix in _refTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken))
 			{
 				BucketId bucket = new BucketId(prefix);
-				await foreach ((DataStorePartitionKey key, DataStorePartitionValue _) in _refTable.EnumerateRecordsAsync(GetKeyspace(ns), prefix, cancellationToken))
+				await foreach (DataStorePartitionKey key in _refTable.EnumerateKeysAsync(GetKeyspace(ns), prefix, cancellationToken))
 				{
 					yield return (ns, bucket, new RefId(key.ToByteArray()), DateTime.MinValue);
 				}
@@ -121,7 +121,7 @@ public class DataStoreReferencesStore : IReferencesStore
 			foreach (string prefix in _refTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken))
 			{
 				BucketId bucket = new BucketId(prefix);
-				await foreach((DataStorePartitionKey key, DataStorePartitionValue _) in _refTable.EnumerateRecordsAsync(keyspace, prefix, cancellationToken))
+				await foreach (DataStorePartitionKey key in _refTable.EnumerateKeysAsync(keyspace, prefix, cancellationToken))
 				{
 					yield return (ns, bucket, new RefId(key.ToByteArray()));
 				}

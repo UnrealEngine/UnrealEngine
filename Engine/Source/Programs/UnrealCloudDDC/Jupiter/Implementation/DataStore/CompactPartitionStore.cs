@@ -75,6 +75,9 @@ internal interface IPartitionRecordStore
 
 	IEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Enumerate();
 
+	/// <summary>Enumerates the same keys as <see cref="Enumerate"/> without materializing payloads.</summary>
+	IEnumerable<DataStorePartitionKey> EnumerateKeys();
+
 	bool IsEmpty { get; }
 
 	int Count { get; }
@@ -174,6 +177,14 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 		foreach (KeyValuePair<DataStorePartitionKey, DataStorePartitionValue> pair in _values)
 		{
 			yield return (pair.Key, pair.Value);
+		}
+	}
+
+	public IEnumerable<DataStorePartitionKey> EnumerateKeys()
+	{
+		foreach (KeyValuePair<DataStorePartitionKey, DataStorePartitionValue> pair in _values)
+		{
+			yield return pair.Key;
 		}
 	}
 
@@ -915,6 +926,27 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		}
 	}
 
+	public IEnumerable<DataStorePartitionKey> EnumerateKeys()
+	{
+		Snapshot snapshot = _snapshot;
+		for (int i = 0; i < snapshot.Count; i++)
+		{
+			DataStorePartitionKey key = snapshot.GetKey(i);
+			if (!_delta.ContainsKey(key))
+			{
+				yield return key;
+			}
+		}
+
+		foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in _delta)
+		{
+			if (!pair.Value.IsTombstone)
+			{
+				yield return pair.Key;
+			}
+		}
+	}
+
 	/// <summary>Current byte size of the value stored under a key, or -1 if absent or tombstoned</summary>
 	private long EffectiveSize(DataStorePartitionKey key)
 	{
@@ -1147,9 +1179,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 
 		public DataStorePartitionKey GetKey(int index)
 		{
-			byte[] key = new byte[_keyLength];
-			Array.Copy(_keys, index * _keyLength, key, 0, _keyLength);
-			return new DataStorePartitionKey(key);
+			return new DataStorePartitionKey(_keys.AsSpan(index * _keyLength, _keyLength));
 		}
 
 		/// <summary>A single record always fits an int - it was stored from a byte[] to begin with.</summary>

@@ -109,7 +109,7 @@ namespace Jupiter.Tests.Unit
 			try
 			{
 				Assert.IsTrue(SpinWait.SpinUntil(() => probe.ColdEncounters == 2, Timeout));
-				await Task.Delay(30);
+				await Task.Delay(150);
 			}
 			finally
 			{
@@ -121,7 +121,10 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(1, fixture.Log.ReadCount);
 			Assert.AreEqual(1, probe.Waits.Count(m => m.Tags["datastore.hydration.role"]?.ToString() == "initiator"));
 			Assert.AreEqual(1, probe.Waits.Count(m => m.Tags["datastore.hydration.role"]?.ToString() == "joiner"));
-			Assert.IsTrue(probe.Waits.All(m => m.Value >= 20), "wait durations must include synchronous factory contention");
+			Assert.IsTrue(probe.Waits.All(m => m.Value > 100), "wait durations must include synchronous factory contention");
+			Assert.AreEqual(2, probe.SlowWaits.Length, "each caller blocked longer than 100 ms must count once");
+			Assert.AreEqual(1, probe.SlowWaits.Count(m => m.Tags["datastore.hydration.role"]?.ToString() == "initiator"));
+			Assert.AreEqual(1, probe.SlowWaits.Count(m => m.Tags["datastore.hydration.role"]?.ToString() == "joiner"));
 		}
 
 		[TestMethod]
@@ -139,11 +142,14 @@ namespace Jupiter.Tests.Unit
 			Task<bool> second = partition.EnsureHydrationAsync(cancelInitiator ? default : cancel.Token);
 			try
 			{
+				await Task.Delay(150);
 				await cancel.CancelAsync();
 				await Assert.ThrowsExactlyAsync<TaskCanceledException>(() => cancelInitiator ? first : second);
 				Assert.AreEqual(1, probe.Waits.Length);
 				Assert.AreEqual("canceled", probe.Waits[0].Tags["datastore.hydration.outcome"]);
 				Assert.AreEqual(cancelInitiator ? "initiator" : "joiner", probe.Waits[0].Tags["datastore.hydration.role"]);
+				Assert.AreEqual(1, probe.SlowWaits.Length);
+				Assert.AreEqual("canceled", probe.SlowWaits[0].Tags["datastore.hydration.outcome"]);
 				Assert.IsFalse((cancelInitiator ? second : first).IsCompleted);
 			}
 			finally
@@ -152,6 +158,7 @@ namespace Jupiter.Tests.Unit
 				await (cancelInitiator ? second : first).WaitAsync(Timeout);
 			}
 			Assert.AreEqual(2, probe.Waits.Length);
+			Assert.AreEqual(2, probe.SlowWaits.Length);
 			Assert.AreEqual(1, fixture.Log.ReadCount);
 			Assert.IsTrue(partition.IsHydrated);
 		}
@@ -166,6 +173,7 @@ namespace Jupiter.Tests.Unit
 			using DataStoreTablePartition<DataStoreBlobRecord> partition = fixture.CreatePartition();
 			Task<bool> background = partition.EnsureHydrationAsync(default, onRequestPath: false);
 			Task<bool> request = partition.EnsureHydrationAsync(default);
+			await Task.Delay(150);
 			release.SetResult();
 			await Task.WhenAll(background, request).WaitAsync(Timeout);
 			await partition.EnsureHydrationAsync(default);
@@ -173,6 +181,25 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(1, probe.Waits.Length);
 			Assert.AreEqual("joiner", probe.Waits[0].Tags["datastore.hydration.role"]);
 			CollectionAssert.AreEquivalent(new[] { "datastore.table_type", "datastore.keyspace", "datastore.hydration.role", "datastore.hydration.outcome" }, probe.Waits[0].Tags.Keys.ToArray());
+			Assert.AreEqual(1, probe.SlowWaits.Length, "background hydration and warm reads must not increment slow request waits");
+			Assert.AreEqual(1.0, probe.SlowWaits[0].Value);
+			CollectionAssert.AreEquivalent(probe.Waits[0].Tags.ToArray(), probe.SlowWaits[0].Tags.ToArray());
+		}
+
+		[TestMethod]
+		[DataRow(0)]
+		[DataRow(150)]
+		public async Task HydrationCountsAsColdEncounterAndClassifiesRecordedWaitAsync(int hydrationDelayMs)
+		{
+			using Probe probe = new();
+			using Fixture fixture = new();
+			fixture.Log.Read = () => Task.Delay(hydrationDelayMs);
+			using DataStoreTablePartition<DataStoreBlobRecord> partition = fixture.CreatePartition();
+			Assert.IsTrue(await partition.EnsureHydrationAsync(default));
+			Assert.AreEqual(1, probe.Waits.Length);
+			Assert.AreEqual(1L, probe.ColdEncounters);
+			Assert.AreEqual(probe.Waits[0].Value > 100 ? 1 : 0, probe.SlowWaits.Length,
+				"slow waits must match the recorded duration even when the test host stalls");
 		}
 
 		[TestMethod]
@@ -180,9 +207,15 @@ namespace Jupiter.Tests.Unit
 		{
 			using Probe probe = new();
 			using Fixture fixture = new();
-			fixture.Log.Read = () => Task.FromException(new InvalidOperationException("replay failed"));
+			fixture.Log.Read = async () =>
+			{
+				await Task.Delay(150);
+				throw new InvalidOperationException("replay failed");
+			};
 			using DataStoreTablePartition<DataStoreBlobRecord> partition = fixture.CreatePartition();
 			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => partition.EnsureHydrationAsync(default));
+			Assert.AreEqual(1, probe.SlowWaits.Length);
+			Assert.AreEqual("error", probe.SlowWaits[0].Tags["datastore.hydration.outcome"]);
 			fixture.Log.Read = () => Task.CompletedTask;
 			Assert.IsTrue(await partition.EnsureHydrationAsync(default));
 			Assert.AreEqual(2, fixture.Log.ReadCount);
@@ -201,6 +234,7 @@ namespace Jupiter.Tests.Unit
 			private long _coldEncounters;
 			public long ColdEncounters => Interlocked.Read(ref _coldEncounters);
 			public Measurement[] Waits => _measurements.Where(m => m.Name == "datastore.partition.hydration.wait.duration").ToArray();
+			public Measurement[] SlowWaits => _measurements.Where(m => m.Name == "datastore.partition.hydration.slow_waits").ToArray();
 			public Measurement[] Operations(string operation) => _measurements.Where(m => m.Name == "datastore.operation.duration" && m.Tags["datastore.operation"]?.ToString() == operation).ToArray();
 
 			public Probe()
@@ -210,9 +244,13 @@ namespace Jupiter.Tests.Unit
 					if (instrument.Meter.Name == DataStoreTelemetry.Name) { listener.EnableMeasurementEvents(instrument); }
 				};
 				_listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) => _measurements.Enqueue(new(instrument.Name, value, tags.ToArray().ToDictionary(t => t.Key, t => t.Value))));
-				_listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
+				_listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
 				{
 					if (instrument.Name == "datastore.partition.hydration.waits") { Interlocked.Add(ref _coldEncounters, value); }
+					if (instrument.Name == "datastore.partition.hydration.slow_waits")
+					{
+						_measurements.Enqueue(new(instrument.Name, value, tags.ToArray().ToDictionary(t => t.Key, t => t.Value)));
+					}
 				});
 				_listener.Start();
 				_activities.ShouldListenTo = source => source.Name == DataStoreTelemetry.Name;

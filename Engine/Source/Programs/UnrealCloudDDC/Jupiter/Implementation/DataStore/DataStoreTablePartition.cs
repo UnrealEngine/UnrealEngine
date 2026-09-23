@@ -412,6 +412,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private static Histogram<long>? s_partitionLoadEntries;
 	private static Counter<long>? s_partitionSegmentsSkipped;
 	private static Counter<long>? s_partitionHydrationWaits;
+	private static Counter<long>? s_partitionHydrationSlowWaits;
 	private static Histogram<double>? s_partitionHydrationWaitDuration;
 #pragma warning restore CA1000
 	private readonly KeyValuePair<string, object?>[] _metricTags;
@@ -463,6 +464,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			DataStoreTelemetry.Meter.CreateCounter<long>(
 				"datastore.partition.hydration.waits",
 				description: "Request-path operations that encountered an unhydrated DataStore partition."));
+		LazyInitializer.EnsureInitialized(ref s_partitionHydrationSlowWaits, () =>
+			DataStoreTelemetry.Meter.CreateCounter<long>(
+				"datastore.partition.hydration.slow_waits",
+				description: "Request-path hydration waits longer than 100 ms, by initiator/joiner and outcome; counted when the caller's wait ends."));
 		LazyInitializer.EnsureInitialized(ref s_partitionHydrationWaitDuration, () =>
 			DataStoreTelemetry.Meter.CreateHistogram<double>(
 				"datastore.partition.hydration.wait.duration",
@@ -850,7 +855,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					{ "datastore.hydration.role", role },
 					{ "datastore.hydration.outcome", outcome },
 				};
-				s_partitionHydrationWaitDuration!.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds, tags);
+				double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+				s_partitionHydrationWaitDuration!.Record(elapsedMs, tags);
+				if (elapsedMs > 100.0)
+				{
+					s_partitionHydrationSlowWaits!.Add(1, tags);
+				}
 				waitScope?.SetAttribute("datastore.hydration.role", role).SetAttribute("datastore.hydration.outcome", outcome);
 			}
 		}
@@ -1599,6 +1609,19 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in _store.Enumerate())
 		{
 			yield return (key, value);
+		}
+	}
+
+	/// <summary>Scans record keys without copying their payloads.</summary>
+	public async IAsyncEnumerable<DataStorePartitionKey> EnumerateKeysAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		using OperationScope op = BeginOperation();
+		await EnsureHydrationAsync(cancellationToken, onRequestPath: false);
+
+		foreach (DataStorePartitionKey key in _store.EnumerateKeys())
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			yield return key;
 		}
 	}
 

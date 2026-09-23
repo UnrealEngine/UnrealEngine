@@ -134,6 +134,16 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		}
 	}
 
+	/// <summary>Scans record keys without copying their payloads.</summary>
+	public async IAsyncEnumerable<DataStorePartitionKey> EnumerateKeysAsync(KeyspaceId keyspace, string prefix, [EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
+		await foreach (DataStorePartitionKey key in partition.EnumerateKeysAsync(cancellationToken))
+		{
+			yield return key;
+		}
+	}
+
 	public async Task DeleteAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);

@@ -637,6 +637,7 @@ namespace Jupiter.Tests.Unit
 				_inner.Clear();
 			}
 			public IEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Enumerate() => _inner.Enumerate();
+			public IEnumerable<DataStorePartitionKey> EnumerateKeys() => _inner.EnumerateKeys();
 			public bool IsEmpty => _inner.IsEmpty;
 			public int Count => _inner.Count;
 			public long MergeCount => _inner.MergeCount;
@@ -716,6 +717,56 @@ namespace Jupiter.Tests.Unit
 			public TableType Type => TableType.Blob;
 			public Task ExecuteAsync(CancellationToken cancellationToken) => _execute(cancellationToken);
 			public void Dispose() { }
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task KeyScanHydratesAndReservesPartitionUntilDisposedAsync(bool compact)
+		{
+			await using Fixture fixture = new Fixture(compact: compact);
+			Assert.IsFalse(fixture.Partition.IsHydrated);
+			await using (IAsyncEnumerator<DataStorePartitionKey> keys = fixture.Partition.EnumerateKeysAsync(default).GetAsyncEnumerator())
+			{
+				Assert.IsTrue(await keys.MoveNextAsync());
+				Assert.AreEqual(Key(), keys.Current);
+				Assert.IsTrue(fixture.Partition.IsHydrated);
+				Assert.IsFalse(await fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
+				Assert.AreEqual(0, fixture.Refreshes.PendingCount);
+			}
+			Assert.IsTrue(await fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task TableKeyScanMatchesRecordsAndHonorsCancellationAsync(bool compact)
+		{
+			await using Fixture fixture = new Fixture(compact: compact);
+			byte[] secondKeyBytes = new byte[DataStorePartitionKey.Length];
+			secondKeyBytes[0] = 0xff;
+			fixture.Log.Entries.Add((DataStoreSegmentId.NewId(), new DataStorePartitionKey(secondKeyBytes), DataStoreBlobRecord.Serialize(Record(2))));
+			DataStoreTable<DataStoreBlobRecord> table = fixture.CreateTable();
+			List<DataStorePartitionKey> expected = new List<DataStorePartitionKey>();
+			await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in table.EnumerateRecordsAsync(fixture.Log.Keyspace, fixture.Log.Prefix, default))
+			{
+				expected.Add(key);
+			}
+			List<DataStorePartitionKey> actual = new List<DataStorePartitionKey>();
+			await foreach (DataStorePartitionKey key in table.EnumerateKeysAsync(fixture.Log.Keyspace, fixture.Log.Prefix, default))
+			{
+				actual.Add(key);
+			}
+			Assert.AreEqual(2, actual.Count);
+			CollectionAssert.AreEqual(expected, actual);
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			await using IAsyncEnumerator<DataStorePartitionKey> keys = table.EnumerateKeysAsync(fixture.Log.Keyspace, fixture.Log.Prefix, cancellation.Token).GetAsyncEnumerator();
+			Assert.IsTrue(await keys.MoveNextAsync());
+			await cancellation.CancelAsync();
+			await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () =>
+			{
+				await keys.MoveNextAsync();
+			});
 		}
 
 		private sealed class Fixture : IAsyncDisposable

@@ -411,6 +411,7 @@ DataStore metrics are exported through the normal OpenTelemetry pipeline. `OTEL_
 | `datastore.partition.load.duration`, `.entries` | Replay duration and entry count; use load-operation tags to separate hydration and rebuild. |
 | `datastore.partition.load.segments_skipped` | Unreadable segments were skipped. Investigate incomplete state; readiness is insufficient. |
 | `datastore.partition.hydration.waits`, `.wait.duration` | Request-path cold-partition encounters and wait duration in milliseconds. |
+| `datastore.partition.hydration.slow_waits` | Request-path hydration waits strictly longer than 100 ms, counted when each caller's wait ends, including cancellations and errors; labeled by table type, keyspace, initiator/joiner role and outcome. Background hydration and warm reads are excluded. |
 | `datastore.rebuild.pending_segments`, `.pending_age` | Collected segments still reflected in resident state, and oldest pending age in seconds. |
 | `jupiter.datastore.rebuild.spool_bytes`, `.surviving_payload_bytes` | Appended replay bytes and surviving payload bytes, labeled by `outcome=success|failure`; use to size spool limits. |
 | `jupiter.datastore.rebuild.staging_duration`, `.packing_duration` | Disk-staging and snapshot-packing time in seconds, including failed attempts. |
