@@ -2552,6 +2552,7 @@ Trace.endSection();
 		variables.put("unsupportedDevice", "false");
 		variables.put("OverrideProfile", "true");
 		variables.put("hardware", hardware);
+		variables.put("ro.hardware.vulkan", getProp("ro.hardware.vulkan"));
 		variables.put("ro.hardware", roHardware);
 		variables.put("ro.soc.model", roSOCModel);
 		variables.put("processor", processor);
