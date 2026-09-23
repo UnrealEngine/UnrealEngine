@@ -1288,6 +1288,9 @@ namespace verse {
 		TArray<TObjectPtr<material>> NewMaterials;
 		if (Impl)
 		{
+			// A slot without a generated Verse field, such as a slot named with an invalid Verse identifier, has nothing to read back.
+			// Start from the current array so a SetMaterial override on such a slot survives the refresh.
+			NewMaterials = Materials;
 			NewMaterials.SetNum(Impl->GetNumMaterials());
 
 			ForEachMaterialProperty(this,

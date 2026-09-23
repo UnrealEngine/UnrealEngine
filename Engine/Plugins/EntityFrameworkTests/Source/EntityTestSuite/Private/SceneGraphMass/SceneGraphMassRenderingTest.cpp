@@ -34,6 +34,7 @@
 // and the re-key of a batched instance whose visual properties or determinant sign no longer match the group it was batched into.
 // The Visibility scenario covers a visibility flip after entity creation: an invisible mesh leaves ISM batching and a visible one re-enters it.
 // The MaterialSnapshot scenarios cover the material override snapshot's contract with verse::material wrappers.
+// The MaterialOverride scenario covers a SetMaterial override on a slot without a Verse field across a scene re-add.
 namespace SceneGraphMassTests::Rendering
 {
 
@@ -771,6 +772,51 @@ bool FSceneGraphMassMaterialPathChangeReportedTest::RunTest(const FString& Param
 	Overrides = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>();
 	UTEST_NOT_NULL(TEXT("The snapshot is not refreshed by the path change"), Overrides);
 	UTEST_EQUAL(TEXT("The override slot still carries the snapshotted material"), Overrides->OverrideMaterials[0].Get(), SnapshottedMaterial);
+	return true;
+}
+
+// A native mesh_component carries no generated Verse slot fields, so a SetMaterial override lives only in the cached array.
+// The material cache refresh on a scene re-add rebuilds that array from the fields and must keep the override in the slot no field backs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassMaterialOverrideSurvivesReAddTest,
+	TEST_NAME_ROOT ".MaterialOverride.SurvivesSceneReAdd", WorldTestFlags)
+bool FSceneGraphMassMaterialOverrideSurvivesReAddTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	FMaterialSnapshotTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	UMaterialInterface* OverrideMaterial = LoadObject<UMaterialInterface>(nullptr, SnapshotMaterialAssetPath);
+	UTEST_NOT_NULL(TEXT("The engine material the wrapper points at loads"), OverrideMaterial);
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateLiveMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	verse::material* Wrapper = CreateUnresolvedWrapper();
+	Wrapper->SetAssetPath(SnapshotMaterialAssetPath);
+	MeshComponent->SetMaterial(Wrapper, 0);
+	UTEST_EQUAL(TEXT("The override is in the slot before the re-add"), MeshComponent->GetMaterial(0), Wrapper);
+	UTEST_NOT_NULL(TEXT("The live entity carries the override fragment before the re-add")
+		, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>());
+
+	UTEST_TRUE(TEXT("Removing the mesh child from the scene succeeds"), Fixture.RootEntity->RemoveEntitiesNative({ Child }));
+	UTEST_TRUE(TEXT("Adding the mesh child back to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	UTEST_EQUAL(TEXT("The override is still in the slot after the re-add"), MeshComponent->GetMaterial(0), Wrapper);
+
+	const FMassEntityView RebuiltView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The re-add rebuilds the Mass entity synchronously"), RebuiltView.IsValid());
+	UTEST_NOT_NULL(TEXT("The rebuilt entity carries the static mesh fragment"), RebuiltView.GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>());
+	const FMassOverrideMaterialsFragment* Overrides = RebuiltView.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>();
+	UTEST_NOT_NULL(TEXT("The rebuilt entity carries the override fragment"), Overrides);
+	UTEST_EQUAL(TEXT("The override slot carries the override material"), Overrides->OverrideMaterials[0].Get(), OverrideMaterial);
 	return true;
 }
 
