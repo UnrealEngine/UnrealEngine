@@ -251,6 +251,12 @@ double UGizmoElementTorus::GetCurrentInnerRadius() const
 	return GetMultipliedInnerRadius(InnerRadiusMultiplier.GetValueForState(ElementInteractionState));
 }
 
+double UGizmoElementTorus::GetNearPlaneClearanceRadius() const
+{
+	// The tube is swept around a ring of GetCurrentRadius(), so the furthest point is one tube radius beyond it.
+	return GetCurrentRadius() + GetCurrentInnerRadius();
+}
+
 bool UGizmoElementTorus::IsGlancingAngle(const UGizmoViewContext* View, const FVector& InWorldCenter, const FVector& InWorldNormal)
 {
 	check(View);
