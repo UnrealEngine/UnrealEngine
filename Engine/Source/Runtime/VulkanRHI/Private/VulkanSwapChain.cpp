@@ -160,9 +160,9 @@ VkResult SimulateErrors(VkResult Result)
 extern TAutoConsoleVariable<int32> GAllowPresentOnComputeQueue;
 static TSet<EPixelFormat> GPixelFormatNotSupportedWarning;
 
-bool IsVulkanPreTransformEnabled(const FStaticShaderPlatform Platform)
+static bool IsVulkanPreTransformEnabled(const FStaticShaderPlatform Platform)
 {
-	return (IsVulkanMobilePlatform(Platform) || IsVulkanMobileSM5Platform(Platform))
+	return	IsAndroidPlatform(Platform)
 			// Request an intermediate image as the BackBuffer
 			&& GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire
 			&& CVarVulkanPreTransform.GetValueOnAnyThread() > 0;
