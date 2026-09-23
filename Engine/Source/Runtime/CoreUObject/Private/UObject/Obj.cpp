@@ -3123,6 +3123,134 @@ public:
 		return true;
 	}
 
+	bool ProcessMapProperty(FMapProperty* MapProperty)
+	{
+		FScriptMapHelper_InContainer MapHelper(MapProperty, ActiveObject);
+
+		// with per-platform config, empty the host platform's settings, in case the platform has no settings to replace with below
+		if (bIsPerPlatformConfig)
+		{
+			MapHelper.EmptyValues();
+		}
+
+		TArray<FString> List;
+		// get the value - if marked as found, even if empty, then we will clear existing and apply - if nothing found, escape
+		if (!FindArrayValues(List))
+		{
+			return false;
+		}
+
+		// single-line map entry w/ parens detection. If the only list entry is a parenthesised set of tuples, treat
+		// it as a single standard-property value rather than a map element — return false so the
+		// caller falls through to ProcessStandardProperty.
+		if (List.Num() == 1)
+		{
+			const FString& SingleListValue = List[0];
+			// check for tuple-ness
+			if (SingleListValue.Len() > 3)
+			{
+				if (SingleListValue[0] == TEXT('(') && SingleListValue[1] == TEXT('(')
+					&& SingleListValue[SingleListValue.Len() - 1] == TEXT(')') && SingleListValue[SingleListValue.Len() - 2] == TEXT(')'))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				// Invalid data since we'll need at least "(,)"
+				return false;
+			}
+		}
+
+		// empty the map and re-add
+		MapHelper.EmptyValues(List.Num());
+
+		// Each config value entry can possibly specify multiple elements - create a temporary
+		// map here that we can import to and add its elements to the object's property
+		void* TempMap= FMemory::Malloc(MapProperty->GetSize(), MapProperty->GetMinAlignment());
+		MapProperty->InitializeValue(TempMap);
+
+		// Importing elements to the map inline does not check for duplicates - create a temporary
+		// element that we can import to add uniquely to the map
+		void* TempKey = FMemory::Malloc(MapProperty->KeyProp->GetSize(),
+			MapProperty->KeyProp->GetMinAlignment());
+		MapProperty->KeyProp->InitializeValue(TempKey);
+
+		void* TempValue = FMemory::Malloc(MapProperty->ValueProp->GetSize(),
+			MapProperty->ValueProp->GetMinAlignment());
+		MapProperty->ValueProp->InitializeValue(TempValue);
+
+		for (const FString& ListString : List)
+		{
+			// Try to import the config value as an entire map first
+			const TCHAR* MapImportResult =
+				MapProperty->ImportText_Direct(*ListString, TempMap, ActiveObject, PortFlags);
+
+			if (MapImportResult && MapImportResult != *ListString)
+			{
+				FScriptMapHelper TempMapHelper(MapProperty, TempMap);
+				for (FScriptMapHelper::FIterator Itr = TempMapHelper.CreateIterator(); Itr; ++Itr)
+				{
+					MapHelper.AddPair(TempMapHelper.GetKeyPtr(Itr), TempMapHelper.GetValuePtr(Itr));
+				}
+			}
+			else
+			{
+				auto SkipWhitespace = [](const TCHAR*& Str)
+				{
+					while (Str && FChar::IsWhitespace(*Str))
+					{
+						Str++;
+					}
+				};
+
+				const TCHAR* Buffer = *ListString;
+				SkipWhitespace(Buffer);
+
+				if (*Buffer++ != TCHAR('('))
+				{
+					continue;
+				}
+
+				SkipWhitespace(Buffer);
+
+				// If we failed to import the value as an entire map, try to import it as a single element
+				const TCHAR* KeyImportResult =
+					MapProperty->KeyProp->ImportText_Direct(Buffer, TempKey, ActiveObject, PortFlags | PPF_Delimited);
+
+				if (!KeyImportResult || KeyImportResult == Buffer)
+				{
+					continue;
+				}
+
+				Buffer = KeyImportResult;
+				SkipWhitespace(Buffer);
+
+				if (*Buffer++ != TCHAR(','))
+				{
+					continue;
+				}
+
+				SkipWhitespace(Buffer);
+
+				const TCHAR* ValueImportResult =
+					MapProperty->ValueProp->ImportText_Direct(Buffer, TempValue, ActiveObject, PortFlags | PPF_Delimited);
+
+				if (ValueImportResult && ValueImportResult != Buffer)
+				{
+					MapHelper.AddPair(TempKey, TempValue);
+				}
+			}
+		}
+
+		MapProperty->DestroyAndFreeValue(TempMap);
+		MapProperty->KeyProp->DestroyAndFreeValue(TempKey);
+		MapProperty->ValueProp->DestroyAndFreeValue(TempValue);
+		MapHelper.Rehash();
+
+		return true;
+	}
+
 	// the basic single property, Key=Value case, as well as indexed static arrays, like SomeIntArray[0]=5
 	void ProcessStandardProperty(FProperty* Property)
 	{
@@ -3569,16 +3697,17 @@ void UObject::LoadConfig(const FLoadConfigParams& Params)
 		// Track if we loaded this config value using special handling (e.g. array or set)
 		bool bProcessedProperty = false;
 
-		FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-		FSetProperty* SetProperty = CastField<FSetProperty>(Property);
-
-		if (ArrayProperty)
+		if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 		{
 			bProcessedProperty = PropertyContext.ProcessArrayProperty(ArrayProperty);
 		}
-		else if (SetProperty)
+		else if (FSetProperty* SetProperty = CastField<FSetProperty>(Property))
 		{
 			bProcessedProperty = PropertyContext.ProcessSetProperty(SetProperty);
+		}
+		else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		{
+			bProcessedProperty = PropertyContext.ProcessMapProperty(MapProperty);
 		}
 		
 		if (!bProcessedProperty)
