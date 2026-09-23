@@ -241,7 +241,7 @@ private:
 class IAssetTextFilterHandler
 {
 public:
-	CONTENTBROWSER_API virtual ~IAssetTextFilterHandler() = default;
+	CONTENTBROWSER_API virtual ~IAssetTextFilterHandler();
 
 	/**
 	 * Implement this function to handle basic text matching.

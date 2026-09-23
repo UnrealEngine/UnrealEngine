@@ -19,6 +19,7 @@ class ICustomizableObjectEditor;
 class ICustomizableObjectInstanceEditor;
 class FBakeOperationCompletedDelegate;
 class FName;
+class UCustomizableObjectGameFeatureObserver;
 
 namespace UE::DerivedData
 {
@@ -74,6 +75,7 @@ public:
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorToolBarExtensibilityManager() override { return CustomizableObjectEditor_ToolBarExtensibilityManager; }
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorMenuExtensibilityManager() override { return CustomizableObjectEditor_MenuExtensibilityManager; }
 	virtual void AddPendingLoad(UCustomizableObject* Object) override;
+	virtual void ReleasePendingLoadsForPlugin(const FString& PluginName) override;
 
 	// ICustomizableObjectEditorModulePrivate interface
 	virtual void EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) override;
@@ -127,6 +129,14 @@ private:
 
 	bool HandleSettingsSaved();
 	void RegisterSettings();
+
+	/** Register/unregister the observer that releases pending-load pins when a Game Feature plugin is unregistered. */
+	void RegisterGameFeatureObserver();
+	void UnregisterGameFeatureObserver();
+
+	/** Observer that releases pending-load pins when a Game Feature plugin is unregistered.
+	  * Kept alive by UGameFeaturesSubsystem's GC-tracked Observers array while registered; weak here so shutdown access is null-safe. */
+	TWeakObjectPtr<UCustomizableObjectGameFeatureObserver> GameFeatureObserver;
 	
 	/** Cook requests. */
 	TMap<TWeakObjectPtr<UCustomizableObject>, TArray<TSharedRef<FCompilationRequest>>> CookCompileRequests;

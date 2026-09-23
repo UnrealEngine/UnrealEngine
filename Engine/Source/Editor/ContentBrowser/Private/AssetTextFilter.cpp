@@ -752,6 +752,9 @@ bool FCompiledAssetTextFilter::TestComplexExpression(
 	return false;
 }
 
+// Defined out of line so merged-module builds have a real symbol to resolve dllimport references against
+IAssetTextFilterHandler::~IAssetTextFilterHandler() = default;
+
 void IAssetTextFilterHandler::RegisterHandler()
 {
 	using namespace AssetTextFilter;

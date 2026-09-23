@@ -16,6 +16,7 @@
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/ICustomizableObjectModule.h"		// For instance editor command utility function
 #include "MuCO/UnrealPortabilityHelpers.h"
+#include "GameFeaturesSubsystem.h"
 #include "MuCOE/CustomizableInstanceDetails.h"
 #include "MuCOE/CustomizableObjectCustomSettingsDetails.h"
 #include "MuCOE/CustomizableObjectDetails.h"
@@ -26,6 +27,7 @@
 #include "MuCOE/CustomizableObjectInstanceFactory.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroDetails.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
+#include "MuCOE/CustomizableObjectGameFeatureObserver.h"
 #include "MuCOE/CustomizableObjectNodeObjectGroupDetails.h"
 #include "MuCOE/CustomizableObjectSkeletalMeshThumbnailRenderer.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
@@ -311,6 +313,9 @@ void FCustomizableObjectEditorModule::StartupModule()
 	// Register factory
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this,&FCustomizableObjectEditorModule::RegisterFactory);
 
+	// The Game Features subsystem is only available after engine init.
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCustomizableObjectEditorModule::RegisterGameFeatureObserver);
+
 	// Additional UI style
 	FCustomizableObjectEditorStyle::Initialize();
 
@@ -353,6 +358,8 @@ void FCustomizableObjectEditorModule::ShutdownModule()
 
 	CustomizableObjectEditor_ToolBarExtensibilityManager.Reset();
 	CustomizableObjectEditor_MenuExtensibilityManager.Reset();
+
+	UnregisterGameFeatureObserver();
 
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
@@ -1189,6 +1196,61 @@ void FCustomizableObjectEditorModule::AddPendingLoad(UCustomizableObject* Object
 {
 	check(IsInGameThread());
 	ObjectsPendingLoad.Add(TStrongObjectPtr(Object));
+}
+
+
+void FCustomizableObjectEditorModule::ReleasePendingLoadsForPlugin(const FString& PluginName)
+{
+	check(IsInGameThread());
+
+	if (ObjectsPendingLoad.IsEmpty())
+	{
+		return;
+	}
+
+	// GFP packages are mounted under "/PluginName/".
+	const FString MountRoot = FString::Printf(TEXT("/%s/"), *PluginName);
+
+	for (TSet<TStrongObjectPtr<UCustomizableObject>>::TIterator It = ObjectsPendingLoad.CreateIterator(); It; ++It)
+	{
+		const UCustomizableObject* Object = It->Get();
+		if (!Object || Object->GetPackage()->GetName().StartsWith(MountRoot))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+
+void FCustomizableObjectEditorModule::RegisterGameFeatureObserver()
+{
+	if (GameFeatureObserver.IsValid())
+	{
+		return;
+	}
+
+	UCustomizableObjectGameFeatureObserver* Observer = NewObject<UCustomizableObjectGameFeatureObserver>();
+	GameFeatureObserver = Observer;
+
+	// The subsystem keeps the observer alive via its GC-tracked Observers array; we only need future unregister events.
+	UGameFeaturesSubsystem::Get().AddObserver(Observer, UGameFeaturesSubsystem::EObserverPluginStateUpdateMode::FutureOnly);
+}
+
+
+void FCustomizableObjectEditorModule::UnregisterGameFeatureObserver()
+{
+	UCustomizableObjectGameFeatureObserver* Observer = GameFeatureObserver.Get();
+	if (!Observer)
+	{
+		return;
+	}
+
+	if (UGameFeaturesSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr)
+	{
+		Subsystem->RemoveObserver(Observer);
+	}
+
+	GameFeatureObserver = nullptr;
 }
 
 

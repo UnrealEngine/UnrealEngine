@@ -139,6 +139,12 @@ public:
 	 * to do things like check-if-up-to-date or compile. */
 	virtual void AddPendingLoad(UCustomizableObject* Object) = 0;
 
+	/** Drop the pending-load pins held on every CustomizableObject belonging to the given plugin.
+	  * A CO pins itself on the pending-load list until its whole graph hierarchy finishes loading. When a plugin is
+	  * unregistered its child COs may never finish loading, so without this the pin (and the CO's editor Source graph,
+	  * which references the plugin's skeletal meshes) leaks and blocks the plugin's packages from being garbage collected. */
+	virtual void ReleasePendingLoadsForPlugin(const FString& PluginName) = 0;
+
 	virtual void RegisterExternalOperation(const UScriptStruct* Operation) = 0;
 
 	virtual void UnregisterExternalOperation(const UScriptStruct* Operation) = 0;
