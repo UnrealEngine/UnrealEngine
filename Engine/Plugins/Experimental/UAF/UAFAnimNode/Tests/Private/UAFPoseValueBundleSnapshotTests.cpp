@@ -8,7 +8,7 @@
 #include "Animation/Skeleton.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
+#include "UAF/ValueRuntime/PoseValueBundleSnapshot.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOps/UAFLoadPoseAnimOp.h"
 #include "UAF/AnimOps/UAFStorePoseAnimOp.h"

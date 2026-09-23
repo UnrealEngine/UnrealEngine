@@ -2,8 +2,12 @@
 
 #pragma once
 
+#include "Serialization/StructuredArchive.h"
 #include "Variables/AnimNextVariableReference.h"
+
 #include "UAFInputVariableReference.generated.h"
+
+struct FPropertyTag;
 
 // A reference to an Input-scope variable on an Input-capable provider asset
 // (UUAFSharedVariables or UUAFSystem).
@@ -31,18 +35,22 @@ struct FUAFInputVariableReference : public FAnimNextVariableReference
 	{
 		return FUAFInputVariableReference(FAnimNextVariableReference::FromName(InName, InProviderAsset));
 	}
+	
+	// Allows upgrading from a FAnimNextVariableReference to FUAFInputVariableReference without loss of data.
+	UAF_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
 
 // Struct ops traits are not inherited; re-declare the base's set
 template<>
 struct TStructOpsTypeTraits<FUAFInputVariableReference> : public TStructOpsTypeTraitsBase2<FUAFInputVariableReference>
 {
-#if WITH_EDITOR
 	enum
 	{
+#if WITH_EDITOR
 		WithSerializer = true,
 		WithPostSerialize = true,
 		WithIdentical = true,
-	};
 #endif
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
 };

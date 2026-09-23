@@ -10,7 +10,7 @@ struct FAnimNextGraphLODPose;
 
 namespace UE::UAF
 {
-class FValueBundleHeap;
+class FPoseValueBundleSnapshot;
 struct FTraitPtr;
 struct FWeakAnimGraphReference;
 }
@@ -31,8 +31,8 @@ public:
 	// Get the LOD pose this bundle represents
 	virtual const FAnimNextGraphLODPose* GetLODPose() const { return nullptr; }
 
-	// Get a value bundle - valid if this bundle is a concrete value
-	virtual const FValueBundleHeap* GetValueBundle() const { return nullptr; }
+	// Get a value bundle snapshot. Resolve it through GetPose(CurrentSchema) during evaluation.
+	virtual const FPoseValueBundleSnapshot* GetValueBundleSnapshot() const { return nullptr; }
 
 	// Get an anim graph reference that represents a 'virtual' value bundle - i.e. the result of evaluating the graph in-line
 	virtual const FWeakAnimGraphReference* GetAnimGraphReference() const { return nullptr; }

@@ -24,7 +24,7 @@ struct FVirtualValueBundle_ComponentOutput : public IVirtualValueBundle
 private:
 	// IVirtualValueBundle interface
 	virtual const FAnimNextGraphLODPose* GetLODPose() const override;
-	virtual const FValueBundleHeap* GetValueBundle() const override;
+	virtual const FPoseValueBundleSnapshot* GetValueBundleSnapshot() const override;
 
 	mutable FAnimNextGraphLODPose CachedPose;
 	TWeakObjectPtr<USkeletalMeshComponent> WeakSMC;

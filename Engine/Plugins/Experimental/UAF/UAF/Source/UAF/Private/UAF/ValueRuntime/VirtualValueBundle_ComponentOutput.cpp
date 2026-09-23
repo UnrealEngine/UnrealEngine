@@ -95,7 +95,7 @@ const FAnimNextGraphLODPose* FVirtualValueBundle_ComponentOutput::GetLODPose() c
 	return &CachedPose;
 }
 
-const FValueBundleHeap* FVirtualValueBundle_ComponentOutput::GetValueBundle() const
+const FPoseValueBundleSnapshot* FVirtualValueBundle_ComponentOutput::GetValueBundleSnapshot() const
 {
 	ReadPose(WeakSMC.Get(), CachedPose);
 

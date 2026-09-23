@@ -3,9 +3,8 @@
 #pragma once
 
 #include "Graph/AnimNext_LODPose.h"
-#include "Graph/WeakAnimGraphReference.h"
 #include "UAF/ValueRuntime/IVirtualValueBundle.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/PoseValueBundleSnapshot.h"
 
 #define UE_API UAFANIMGRAPH_API
 
@@ -22,23 +21,34 @@ struct FVirtualValueBundle_ValueBundle : public IVirtualValueBundle
 		: Pose(MoveTemp(InPose))
 	{}
 
-	explicit FVirtualValueBundle_ValueBundle(const FValueBundleHeap& InValueBundle)
-		: ValueBundle(InValueBundle)
-	{}
 	
-		explicit FVirtualValueBundle_ValueBundle(FValueBundleHeap&& InValueBundle)
-		: ValueBundle(MoveTemp(InValueBundle))
+	explicit FVirtualValueBundle_ValueBundle(const FPoseValueBundle& InPose)
+	{
+		ValueBundleSnapshot.Emplace(InPose);
+	}
+
+	explicit FVirtualValueBundle_ValueBundle(FPoseValueBundleHeap&& InPose)
+	{
+		ValueBundleSnapshot.Emplace(MoveTemp(InPose));
+	}
+
+	explicit FVirtualValueBundle_ValueBundle(const FPoseValueBundleSnapshot& InSnapshot)
+		: ValueBundleSnapshot(InSnapshot)
+	{}
+
+	explicit FVirtualValueBundle_ValueBundle(FPoseValueBundleSnapshot&& InSnapshot)
+		: ValueBundleSnapshot(MoveTemp(InSnapshot))
 	{}
 	
 	// IVirtualValueBundle interface
 	UE_API virtual const FAnimNextGraphLODPose* GetLODPose() const override;
-	UE_API virtual const FValueBundleHeap* GetValueBundle() const override;
+	UE_API virtual const FPoseValueBundleSnapshot* GetValueBundleSnapshot() const override;
 
 private:
 	FAnimNextGraphLODPose Pose;
 
-	// Only set when we were constructed from a value bundle rather than a pose
-	TOptional<FValueBundleHeap> ValueBundle;
+	// Only set when constructed from a concrete value or snapshot, not a legacy LOD pose.
+	TOptional<FPoseValueBundleSnapshot> ValueBundleSnapshot;
 };
 
 }

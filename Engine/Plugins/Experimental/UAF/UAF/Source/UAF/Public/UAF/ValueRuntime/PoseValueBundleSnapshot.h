@@ -6,18 +6,20 @@
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UObject/WeakObjectPtr.h"
 
-#define UE_API UAFANIMNODE_API
+#define UE_API UAF_API
 
 class UUAFAttributeSchema;
 
 namespace UE::UAF
 {
 	// A pose a node holds beyond the evaluation pass that produced it.
-	// GetPose() compares against the currently schema being evaluated with, if mismatched then the pose is thrown away.
+	// GetPose() compares against the current schema being evaluated with, if mismatched then the pose is thrown away.
 	class FPoseValueBundleSnapshot
 	{
 	public:
 		UE_API FPoseValueBundleSnapshot();
+		UE_API explicit FPoseValueBundleSnapshot(const FPoseValueBundle& InPose);
+		UE_API explicit FPoseValueBundleSnapshot(FPoseValueBundleHeap&& InPose);
 
 		// Copies InPose's contents in and remembers the schema its sets index into
 		UE_API void SetPose(const FPoseValueBundle& InPose);

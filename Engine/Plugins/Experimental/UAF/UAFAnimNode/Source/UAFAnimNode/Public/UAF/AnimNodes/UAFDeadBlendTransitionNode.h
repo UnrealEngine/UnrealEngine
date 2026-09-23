@@ -14,7 +14,7 @@
 #include "UAF/AnimOps/UAFSwapPoseAnimOp.h"
 #include "UAF/AnimOps/UAFExtrapolateTowardsPoseAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpTuple.h"
-#include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
+#include "UAF/ValueRuntime/PoseValueBundleSnapshot.h"
 
 #include "UAFDeadBlendTransitionNode.generated.h"
 
