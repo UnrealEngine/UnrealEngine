@@ -44,6 +44,11 @@
 			"Name": "PythonScriptPlugin",
 			"Enabled": true,
 			"Optional": true
+		},
+		{
+			"Name": "Solaris",
+			"Enabled": true,
+			"Optional": true
 		}
 	]
 }
