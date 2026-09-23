@@ -1349,39 +1349,51 @@ static FString ZenGetRemoteNetworkServiceToString(ERemoteNetworkService Value)
 
 bool FServicePluginSettings::ReadFromConfig(const FString& InPluginName)
 {
-	const FString PluginSectionName = FString::Format(TEXT("Zen.Plugin.{0}"), {*InPluginName}); 
-	const FConfigSection* PluginSection = GConfig->GetSection(*PluginSectionName, false, GEngineIni);
-	if (!PluginSection)
+	const FString PluginSectionName = FString::Format(TEXT("Zen.Plugin.{0}"), {*InPluginName});
+
+	bool bHasName = false;
+	bool bMissingPluginFile = false;
+	if (!GConfig->ForEachValueInSection(*PluginSectionName, GEngineIni,
+			[this, &bHasName, &bMissingPluginFile](FName EntryName, const TCHAR* EntryValue)
+			{
+				// Ignore remaining entries once a plugin file is missing
+				if (bMissingPluginFile)
+				{
+					return;
+				}
+
+				if (EntryName == TEXT("Name"))
+				{
+					Name = EntryValue;
+					// TODO load plugins from project dir
+					FString AbsPathRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(*FPaths::RootDir(), *Name));
+					if (IFileManager::Get().FileExists(*AbsPathRoot))
+					{
+						AbsPath = AbsPathRoot;
+					}
+					else
+					{
+						UE_LOGF(LogZenServiceInstance, Display, "Can't find file for plugin '%ls', tried '%ls'", *Name, *AbsPathRoot);
+						bMissingPluginFile = true;
+						return;
+					}
+
+					Name = FPaths::GetBaseFilename(Name);
+					bHasName = true;
+				}
+				else
+				{
+					Options.Add(EntryName, EntryValue);
+				}
+			}))
 	{
 		UE_LOGF(LogZenServiceInstance, Warning, "Unable to find config section '%ls'", *PluginSectionName);
 		return false;
 	}
 
-	bool bHasName = false;
-	for (FConfigSection::TConstIterator It(*PluginSection); It; ++It)
+	if (bMissingPluginFile)
 	{
-		if (It.Key() == TEXT("Name"))
-		{
-			Name = It.Value().GetValue();
-			// TODO load plugins from project dir
-			FString AbsPathRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(*FPaths::RootDir(), *Name));
-			if (IFileManager::Get().FileExists(*AbsPathRoot))
-			{
-				AbsPath = AbsPathRoot;
-			}
-			else
-			{
-				UE_LOGF(LogZenServiceInstance, Display, "Can't find file for plugin '%ls', tried '%ls'", *Name, *AbsPathRoot);
-				return false;
-			}
-
-			Name = FPaths::GetBaseFilename(Name);
-			bHasName = true;
-		}
-		else
-		{
-			Options.Add(It.Key(), It.Value().GetValue());
-		}
+		return false;
 	}
 
 	if (!bHasName)
@@ -3521,13 +3533,12 @@ UpdateInstalledPluginInfo(TArray<FInstalledPluginInfo>& InstalledPluginInfo, TAr
 	// by +PluginName=X, or potentially open ranges of versions specified by
 	// +PluginName=X-Y (for bounded ranges) or +PluginName=X- (for all versions
 	// above a given version).
-	const FConfigSection* DenyListSection = GConfig->GetSection(TEXT("Zen.Plugin.DenyList"), false, GEngineIni);
-	if (DenyListSection)
+	if (GConfig->DoesSectionExist(TEXT("Zen.Plugin.DenyList"), GEngineIni))
 	{
 		for (const FInstalledPluginInfo& Info : InstalledPluginInfo)
 		{
 			TArray<FString> DenyVersions;
-			if (DenyListSection->GetArray(*Info.Name, DenyVersions))
+			if (GConfig->GetArray(TEXT("Zen.Plugin.DenyList"), *Info.Name, DenyVersions, GEngineIni) > 0)
 			{
 				for (const FString& Version : DenyVersions)
 				{

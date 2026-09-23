@@ -86,16 +86,13 @@ bool HTranslucentActor::AlwaysAllowsTranslucentPrimitives() const
 #if !UE_BUILD_SHIPPING
 FContentComparisonHelper::FContentComparisonHelper()
 {
-	const FConfigSection* RefTypes = GConfig->GetSection(TEXT("ContentComparisonReferenceTypes"), false, GEngineIni);
-	if (RefTypes != NULL)
-	{
-		for( FConfigSectionMap::TConstIterator It(*RefTypes); It; ++It )
+	GConfig->ForEachValueInSection(TEXT("ContentComparisonReferenceTypes"), GEngineIni,
+		[this](FName /*Key*/, const TCHAR* Value)
 		{
-			const FString& RefType = It.Value().GetValue();
+			const FString RefType = Value;
 			ReferenceClassesOfInterest.Add(RefType, true);
 			UE_LOGF(LogEngineUtils, Log, "Adding class of interest: %ls", *RefType);
-		}
-	}
+		});
 }
 
 FContentComparisonHelper::~FContentComparisonHelper()

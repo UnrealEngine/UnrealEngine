@@ -1883,16 +1883,13 @@ bool FAudioDevice::HandleAudioMemoryInfo(const TCHAR* Cmd, FOutputDevice& Ar)
 	TArray<FString> SoundWaveGroupFolders;
 
 	// Grab the list of folders to specifically track memory usage for
-	const FConfigSection* TrackedFolders = GConfig->GetSection(TEXT("AudioMemReportFolders"), 0, GEngineIni);
-	if (TrackedFolders)
-	{
-		for (FConfigSectionMap::TConstIterator It(*TrackedFolders); It; ++It)
+	GConfig->ForEachValueInSection(TEXT("AudioMemReportFolders"), GEngineIni,
+		[&SoundWaveGroupSizes, &SoundWaveGroupFolders](FName /*Key*/, const TCHAR* Value)
 		{
-			const FString& SoundFolder = *It.Value().GetValue();
+			const FString SoundFolder = Value;
 			SoundWaveGroupSizes.Add(SoundFolder, FSoundWaveGroupInfo());
 			SoundWaveGroupFolders.Add(SoundFolder);
-		}
-	}
+		});
 
 	FResourceSizeEx TotalResourceSize;
 	FResourceSizeEx CompressedResourceSize;

@@ -239,8 +239,8 @@ TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& 
 		ParentChain.Add(BaseDeviceProfileName);
 
 		// check if there is a section named for the DeviceProfile
-		const FConfigSection* CurrentSection = ConfigSystem->GetSection(*CurrentSectionName, false, GDeviceProfilesIni);
-		if (CurrentSection != nullptr)
+		const bool bSectionExists = ConfigSystem->DoesSectionExist(*CurrentSectionName, GDeviceProfilesIni);
+		if (bSectionExists)
 		{
 			// Get the next device profile name, to look for CVars in, along the tree
 			FString NextBaseDeviceProfileName;
@@ -249,7 +249,7 @@ TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& 
 		}
 
 		// Check if we have inevitably reached the end of the device profile tree.
-		bReachedEndOfTree = CurrentSection == nullptr || BaseDeviceProfileName.IsEmpty();
+		bReachedEndOfTree = !bSectionExists || BaseDeviceProfileName.IsEmpty();
 	}
 
 	TArray<TTuple<FName, FString>> DPChain;
@@ -449,18 +449,15 @@ static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& 
 	// if the DP had sg.ViewDistanceQuality=3, we would read [ViewDistanceQuality@3]
 	FString SectionName = FString::Printf(TEXT("%s@%s"), *CVarKey.Mid(3), *CVarValue);
 	// walk over the scalability section and add them in, unless already done
-	const FConfigSection* ScalabilitySection = ConfigSystem->GetSection(*SectionName, false, GScalabilityIni);
-	if (ScalabilitySection != nullptr)
-	{
-		for (const auto& Pair : *ScalabilitySection)
+	ConfigSystem->ForEachValueInSection(*SectionName, GScalabilityIni,
+		[&ExpandedCVars, bOverwriteExistingValue](FName Key, const TCHAR* Value)
 		{
-			FString ScalabilityKey = Pair.Key.ToString();
+			const FString ScalabilityKey = Key.ToString();
 			if (bOverwriteExistingValue || !ExpandedCVars.Contains(ScalabilityKey))
 			{
-				ExpandedCVars.Add(ScalabilityKey, Pair.Value.GetValue());
+				ExpandedCVars.Add(ScalabilityKey, Value);
 			}
-		}
-	}
+		});
 }
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
@@ -470,7 +467,7 @@ static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& 
 static FConfigCacheIni* FindDeviceProfileConfigSystem(const FString& DeviceProfileName, const TCHAR* SectionSuffix)
 {
 	FString SectionName = DeviceProfileName + SectionSuffix;
-	if (GConfig->GetSection(*SectionName, false, GDeviceProfilesIni))
+	if (GConfig->DoesSectionExist(*SectionName, GDeviceProfilesIni))
 	{
 		return GConfig;
 	}
@@ -480,7 +477,7 @@ static FConfigCacheIni* FindDeviceProfileConfigSystem(const FString& DeviceProfi
 	for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
 	{
 		FConfigCacheIni* PlatformSystem = FConfigCacheIni::ForPlatform(Pair.Key);
-		if (PlatformSystem->GetSection(*SectionName, false, GDeviceProfilesIni))
+		if (PlatformSystem->DoesSectionExist(*SectionName, GDeviceProfilesIni))
 		{
 			return PlatformSystem;
 		}
@@ -603,8 +600,8 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 		FString CurrentSectionName = BaseDeviceProfileName + SectionSuffix;
 
 		// check if there is a section named for the DeviceProfile
-		const FConfigSection* CurrentSection = ConfigSystem->GetSection(*CurrentSectionName, false, GDeviceProfilesIni);
-		if (CurrentSection != nullptr)
+		const bool bSectionExists = ConfigSystem->DoesSectionExist(*CurrentSectionName, GDeviceProfilesIni);
+		if (bSectionExists)
 		{
 			// put this up in some shared code somewhere in FGenericPlatformMemory
 			const TCHAR* BucketNames[] = {
@@ -631,7 +628,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 					GetCVarsFromDPFragmentIncludes(*CurrentSectionName, *ArrayName, FragmentCVars, ConfigSystem, false);
 					GetCVarsFromDPFragmentIncludes(*CurrentSectionName, *ArrayName, OverrideFragmentCVars, ConfigSystem, true);
 				}
-				CurrentSection->MultiFind(*ArrayName, CurrentProfilesCVars, true);
+				ConfigSystem->GetArray(*CurrentSectionName, *ArrayName, CurrentProfilesCVars, GDeviceProfilesIni);
 
 				if (FragmentCVars.Num())
 				{
@@ -700,7 +697,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 		}
 
 		// Check if we have inevitably reached the end of the device profile tree.
-		bReachedEndOfTree = bSingleSectionMode || CurrentSection == nullptr || BaseDeviceProfileName.IsEmpty();
+		bReachedEndOfTree = bSingleSectionMode || !bSectionExists || BaseDeviceProfileName.IsEmpty();
 	}
 
 	return DeviceProfileCVars;

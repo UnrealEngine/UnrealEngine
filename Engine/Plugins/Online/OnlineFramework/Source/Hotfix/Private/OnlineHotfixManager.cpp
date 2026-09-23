@@ -1748,10 +1748,23 @@ void UOnlineHotfixManager::RestoreBackupIniFiles()
 		ClassesToRestore.Num(), FPlatformTime::Seconds() - StartTime, NumObjectsReloaded);
 }
 
+// Materializes a section into a local copy so the hotfix parsers can take an FConfigSection
+// without holding a raw pointer into GConfig storage.
+static bool CopyAssetHotfixSectionFromConfig(FConfigSection& OutSection)
+{
+	return GConfig->ForEachValueInSection(TEXT("AssetHotfix"), GGameIni,
+		[&OutSection](FName EntryName, const TCHAR* EntryValue)
+		{
+			OutSection.Add(EntryName, FConfigValue(EntryValue));
+		});
+}
+
 void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 {
 	// Everything should be under the 'AssetHotfix' section in Game.ini
-	PatchAssetsFromConfigSection(GConfig->GetSection(TEXT("AssetHotfix"), false, GGameIni));
+	FConfigSection AssetHotfixConfigSection;
+	const bool bSectionExists = CopyAssetHotfixSectionFromConfig(AssetHotfixConfigSection);
+	PatchAssetsFromConfigSection(bSectionExists ? &AssetHotfixConfigSection : nullptr);
 }
 
 void UOnlineHotfixManager::PatchAssetsFromConfigSection(const FConfigSection* AssetHotfixConfigSection)
@@ -2241,10 +2254,10 @@ void UOnlineHotfixManager::ParseAssetHotfixes()
 	AssetHotfixRegistry.RemoveEntriesFromSource(NAME_None);
 
 	// Everything should be under the 'AssetHotfix' section in Game.ini
-	const FConfigSection* AssetHotfixConfigSection = GConfig->GetSection(TEXT("AssetHotfix"), false, GGameIni);
-	if (AssetHotfixConfigSection != nullptr)
+	FConfigSection AssetHotfixConfigSection;
+	if (CopyAssetHotfixSectionFromConfig(AssetHotfixConfigSection))
 	{
-		AssetHotfixRegistry.ParseAndStoreHotfixEntries(NAME_None, *AssetHotfixConfigSection);
+		AssetHotfixRegistry.ParseAndStoreHotfixEntries(NAME_None, AssetHotfixConfigSection);
 	}
 }
 

@@ -1213,23 +1213,21 @@ void UCheatManager::CheatScript(FString ScriptName)
 	UConsole* ConsoleToDisplayResults = (LocalPlayer && LocalPlayer->ViewportClient) ? LocalPlayer->ViewportClient->ViewportConsole : nullptr;
 
 	// Run commands from the ini
-	const FConfigSection* CommandsToRun = GConfig->GetSection(*FString::Printf(TEXT("CheatScript.%s"), *ScriptName), 0, GGameIni);
-
-	if (CommandsToRun)
-	{
-		for (FConfigSectionMap::TConstIterator It(*CommandsToRun); It; ++It)
+	const FString CheatScriptSection = FString::Printf(TEXT("CheatScript.%s"), *ScriptName);
+	const bool bFoundSection = GConfig->ForEachValueInSection(*CheatScriptSection, GGameIni,
+		[ConsoleToDisplayResults, PlayerController](FName /*Key*/, const TCHAR* Value)
 		{
 			// show user what commands ran
 			if (ConsoleToDisplayResults)
 			{
-				FString const S = FString::Printf(TEXT("> %s"), *It.Value().GetValue());
+				FString const S = FString::Printf(TEXT("> %s"), Value);
 				ConsoleToDisplayResults->OutputText(S);
 			}
 
-			PlayerController->ConsoleCommand(*It.Value().GetValue(), /*bWriteToLog=*/ true);
-		}
-	}
-	else
+			PlayerController->ConsoleCommand(Value, /*bWriteToLog=*/ true);
+		});
+
+	if (!bFoundSection)
 	{
 		UE_LOGF(LogCheatManager, Warning, "Can't find section 'CheatScript.%ls' in DefaultGame.ini", *ScriptName);
 	}

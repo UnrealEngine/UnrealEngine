@@ -255,7 +255,7 @@ public:
 		UGameplayTagsSettings* Settings = GetMutableDefault<UGameplayTagsSettings>();
 		
 		// The refresh has already set the in memory version of this to be correct, just need to save it out now
-		if (!GConfig->GetSection(TEXT("GameplayTags"), false, DefaultEnginePath))
+		if (!GConfig->DoesSectionExist(TEXT("GameplayTags"), DefaultEnginePath))
 		{
 			// Already migrated or no data
 			return;

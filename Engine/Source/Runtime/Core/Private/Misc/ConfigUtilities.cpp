@@ -435,35 +435,30 @@ void ApplyCVarSettingsFromIni(const TCHAR* InSectionName, const TCHAR* InIniFile
 
 	UE_LOGF(LogConfig,Log,"Applying CVar settings from Section [%ls] File [%ls]",InSectionName,InIniFilename);
 
-	if (const FConfigSection* Section = GConfig->GetSection(InSectionName, false, InIniFilename))
-	{
-		for (FConfigSectionMap::TConstIterator It(*Section); It; ++It)
+	GConfig->ForEachValueInSection(InSectionName, InIniFilename,
+		[InIniFilename, SetBy, bAllowCheating, Tag](FName Key, const TCHAR* Value)
 		{
 			TStringBuilder<128> KeyString;
-			It.Key().ToString(KeyString);
-			const FString& ValueString = It.Value().GetValue();
+			Key.ToString(KeyString);
 
-			OnSetCVarFromIniEntry(InIniFilename, *KeyString, *ValueString, SetBy, bAllowCheating, false, Tag);
-		}
-	}
+			OnSetCVarFromIniEntry(InIniFilename, *KeyString, Value, SetBy, bAllowCheating, false, Tag);
+		});
 }
 
 void ForEachCVarInSectionFromIni(const TCHAR* InSectionName, const TCHAR* InIniFilename, TFunction<void(IConsoleVariable* CVar, const FString& KeyString, const FString& ValueString)> InEvaluationFunction)
 {
-	if (const FConfigSection* Section = GConfig->GetSection(InSectionName, false, InIniFilename))
-	{
-		for (FConfigSectionMap::TConstIterator It(*Section); It; ++It)
+	GConfig->ForEachValueInSection(InSectionName, InIniFilename,
+		[&InEvaluationFunction](FName Key, const TCHAR* Value)
 		{
-			const FString& KeyString = It.Key().ToString();
-			const FString& ValueString = ConvertValueFromHumanFriendlyValue(*It.Value().GetValue());
+			const FString KeyString = Key.ToString();
+			const FString ValueString = ConvertValueFromHumanFriendlyValue(Value);
 
 			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*KeyString);
 			if (CVar)
 			{
 				InEvaluationFunction(CVar, KeyString, ValueString);
 			}
-		}
-	}
+		});
 }
 
 
@@ -515,41 +510,39 @@ public:
 			const FString& SectionName = IniHistory.SectionName;
 			const FString& IniFilename = IniHistory.FileName;
 			const uint32& SetBy = IniHistory.SetBy;
-			if (const FConfigSection* Section = GConfig->GetSection(*SectionName, false, *IniFilename))
-			{
-				for (FConfigSectionMap::TConstIterator It(*Section); It; ++It)
+			GConfig->ForEachValueInSection(*SectionName, *IniFilename,
+				[&SectionName, &IniFilename, SetBy, &IniHistory](FName Key, const TCHAR* Value)
 				{
 					TStringBuilder<128> KeyString;
-					It.Key().ToString(KeyString);
-					const FString& ValueString = It.Value().GetValue();
+					Key.ToString(KeyString);
 
 					IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*KeyString);
 
 					if ( !CVar )
 					{
-						continue;
+						return;
 					}
 
-					// if this cvar was last set by this config setting 
+					// if this cvar was last set by this config setting
 					// then we want to reapply any new changes
 					if (!CVar->TestFlags((EConsoleVariableFlags)SetBy))
 					{
-						continue;
+						return;
 					}
 
 					// convert to human friendly string
-					const TCHAR* HumanFriendlyValue = ConvertValueFromHumanFriendlyValue(*ValueString);
+					const TCHAR* HumanFriendlyValue = ConvertValueFromHumanFriendlyValue(Value);
 					const FString CurrentValue = CVar->GetString();
 					if (CurrentValue.Compare(HumanFriendlyValue, ESearchCase::CaseSensitive) == 0)
 					{
-						continue;
+						return;
 					}
 					else
 					{
 						// this is more expensive then a CaseSensitive version and much less likely
 						if (CurrentValue.Compare(HumanFriendlyValue, ESearchCase::IgnoreCase) == 0)
 						{
-							continue;
+							return;
 						}
 					}
 
@@ -558,15 +551,14 @@ public:
 						UE_LOGF(LogConfig, Warning, "Failed to change Readonly CVAR value %ls %ls -> %ls Config %ls %ls",
 							*KeyString, *CurrentValue, HumanFriendlyValue, *IniFilename, *SectionName);
 
-						continue;
+						return;
 					}
 
-					UE_LOGF(LogConfig, Display, "Applied changed CVAR value %ls %ls -> %ls Config %ls %ls", 
+					UE_LOGF(LogConfig, Display, "Applied changed CVAR value %ls %ls -> %ls Config %ls %ls",
 						*KeyString, *CurrentValue, HumanFriendlyValue, *IniFilename, *SectionName);
 
-					OnSetCVarFromIniEntry(*IniFilename, *KeyString, *ValueString, SetBy, IniHistory.bAllowCheating, false);
-				}
-			}
+					OnSetCVarFromIniEntry(*IniFilename, *KeyString, Value, SetBy, IniHistory.bAllowCheating, false);
+				});
 		}
 		bRecurseCheck=false;
 	}

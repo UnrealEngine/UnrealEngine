@@ -206,14 +206,12 @@ FPackageLocalizationCache::FPackageLocalizationCache()
 		auto ReadAssetGroupClassSettings = [this](const TCHAR* InConfigLogName, const FString& InConfigFilename)
 		{
 			// The config is Group=Class, but we want Class=Group
-			if (const FConfigSection* AssetGroupClassesSection = GConfig->GetSection(TEXT("Internationalization.AssetGroupClasses"), false, InConfigFilename))
-			{
-				for (const auto& SectionEntryPair : *AssetGroupClassesSection)
+			GConfig->ForEachValueInSection(TEXT("Internationalization.AssetGroupClasses"), InConfigFilename,
+				[this, InConfigLogName](FName GroupName, const TCHAR* ClassNameText)
 				{
-					const FName GroupName = SectionEntryPair.Key;
-					const FTopLevelAssetPath ClassName = UClass::TryConvertShortTypeNameToPathName<UStruct>(SectionEntryPair.Value.GetValue(), ELogVerbosity::Fatal, TEXT("ReadAssetGroupClassSettings"));
-					
-					const auto* AssetClassGroupPair = AssetClassesToAssetGroups.FindByPredicate([&](const TTuple<FTopLevelAssetPath, FName>& InAssetClassToAssetGroup)
+					const FTopLevelAssetPath ClassName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ClassNameText, ELogVerbosity::Fatal, TEXT("ReadAssetGroupClassSettings"));
+
+					const TTuple<FTopLevelAssetPath, FName>* AssetClassGroupPair = AssetClassesToAssetGroups.FindByPredicate([&ClassName](const TTuple<FTopLevelAssetPath, FName>& InAssetClassToAssetGroup)
 					{
 						return InAssetClassToAssetGroup.Key == ClassName;
 					});
@@ -227,8 +225,7 @@ FPackageLocalizationCache::FPackageLocalizationCache()
 						AssetClassesToAssetGroups.Add(MakeTuple(ClassName, GroupName));
 						UE_LOGF(LogPackageLocalizationCache, Log, "Assigning class '%ls' to asset group '%ls' from the %ls configuration.", *ClassName.ToString(), *GroupName.ToString(), InConfigLogName);
 					}
-				}
-			}
+				});
 		};
 
 		ReadAssetGroupClassSettings(TEXT("game"), GGameIni);

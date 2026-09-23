@@ -3260,16 +3260,12 @@ void FStaticMeshLODSettings::Initialize(const ITargetPlatformSettings* TargetPla
 
 	// Read individual entries from a config file.
 	const TCHAR* IniSection = TEXT("StaticMeshLODSettings");
-	const FConfigSection* Section = TargetPlatformSettings->GetConfigSystem()->GetSection(IniSection, false, GEngineIni);
-	if (Section)
-	{
-		for (TMultiMap<FName,FConfigValue>::TConstIterator It(*Section); It; ++It)
+	TargetPlatformSettings->GetConfigSystem()->ForEachValueInSection(IniSection, GEngineIni,
+		[this](FName GroupName, const TCHAR* EntryValue)
 		{
-			FName GroupName = It.Key();
 			FStaticMeshLODGroup& Group = Groups.FindOrAdd(GroupName);
-			ReadEntry(Group, It.Value().GetValue());
-		};
-	}
+			ReadEntry(Group, EntryValue);
+		});
 
 	Groups.KeySort(FNameLexicalLess());
 	GroupName2Index.Empty(Groups.Num());

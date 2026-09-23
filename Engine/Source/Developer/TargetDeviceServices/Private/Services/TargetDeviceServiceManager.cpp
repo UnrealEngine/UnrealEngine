@@ -182,23 +182,12 @@ void FTargetDeviceServiceManager::LoadSettings()
 		return;
 	}
 
-	const FConfigSection* OwnedDevices = GConfig->GetSection(TEXT("TargetDeviceServices"), false, GEngineIni);
-	
-	if (OwnedDevices == nullptr)
-	{
-		return;
-	}
+	TArray<FString> StartupServiceValues;
+	GConfig->GetArray(TEXT("TargetDeviceServices"), TEXT("StartupServices"), StartupServiceValues, GEngineIni);
 
 	// for each entry in the INI file...
-	for (FConfigSection::TConstIterator It(*OwnedDevices); It; ++It)
+	for (const FString& ServiceString : StartupServiceValues)
 	{
-		if (It.Key() != TEXT("StartupServices"))
-		{
-			continue;
-		}
-
-		const FString& ServiceString = It.Value().GetValue();
-
 		// ... parse device identifier...
 		FString DeviceName;
 		

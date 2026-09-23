@@ -44,7 +44,7 @@ private:
 	EAutomatedPerfTestType GetTestType() const;
 
 	const ProjectLauncher::FProjectSettings GetProjectSettings() const;
-	const FConfigSection* GetConfigSection(EAutomatedPerfTestType TestType) const;
+	void GetConfigArray(EAutomatedPerfTestType TestType, const TCHAR* Key, TArray<FString>& OutValues) const;
 
 	template<EAutomatedPerfTestType TestType>
 	ProjectLauncher::FLaunchProfileTreeNode::FCallbacks GetTestTypeCallbacks()

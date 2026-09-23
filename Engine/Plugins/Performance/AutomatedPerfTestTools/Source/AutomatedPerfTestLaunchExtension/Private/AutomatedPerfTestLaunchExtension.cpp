@@ -95,7 +95,7 @@ const ProjectLauncher::FProjectSettings FAutomatedPerfTestLaunchExtensionInstanc
 	return LauncherModel->GetProjectSettings(GetProfile());
 }
 
-const FConfigSection* FAutomatedPerfTestLaunchExtensionInstance::GetConfigSection(EAutomatedPerfTestType TestType) const
+void FAutomatedPerfTestLaunchExtensionInstance::GetConfigArray(EAutomatedPerfTestType TestType, const TCHAR* Key, TArray<FString>& OutValues) const
 {
 	const ProjectLauncher::FProjectSettings ProjectSettings = GetProjectSettings();
 	FConfigCacheIni* const Config = ProjectSettings.Config;
@@ -108,8 +108,7 @@ const FConfigSection* FAutomatedPerfTestLaunchExtensionInstance::GetConfigSectio
 		{ EAutomatedPerfTestType::Material,		TEXT("/Script/AutomatedPerfTesting.AutomatedMaterialPerfTestProjectSetting") },
 	};
 
-	const FConfigSection* Section = Config->GetSection(*TestTypeSectionMap[TestType], true, GEngineIni);
-	return Section;
+	Config->GetArray(*TestTypeSectionMap[TestType], Key, OutValues, GEngineIni);
 }
 
 void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData)
@@ -397,30 +396,27 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddSequenceTestNodeOptions(Proje
 		GetTestTypeCallbacks<TestType>();
 
 	TArray<FString> Sequences;
-	if(const FConfigSection* Section = GetConfigSection(TestType))
+	TArray<FString> ComboStructs;
+	GetConfigArray(TestType, TEXT("MapsAndSequencesToTest"), ComboStructs);
+
+	// The ini config has the combo name as well as other
+	// metadata which is not needed to launch the test. So
+	// we extract the combo name only. 
+	for (const FString& ComboStruct : ComboStructs)
 	{
-		TArray<FString> ComboStructs;
-		Section->GetArray(TEXT("MapsAndSequencesToTest"), ComboStructs);
-
-		// The ini config has the combo name as well as other
-		// metadata which is not needed to launch the test. So
-		// we extract the combo name only. 
-		for (const FString& ComboStruct : ComboStructs)
+		constexpr TCHAR ComboStr[] = TEXT("ComboName=\"");
+		const int32 ComboPos = ComboStruct.Find(ComboStr);
+		const int32 FirstCommaPos = ComboStruct.Find(",");
+		if (ComboPos == INDEX_NONE || FirstCommaPos == INDEX_NONE)
 		{
-			constexpr TCHAR ComboStr[] = TEXT("ComboName=\"");
-			const int32 ComboPos = ComboStruct.Find(ComboStr);
-			const int32 FirstCommaPos = ComboStruct.Find(",");
-			if (ComboPos == INDEX_NONE || FirstCommaPos == INDEX_NONE)
-			{
-				continue;
-			}
-
-			const int32 StartIndex = ComboPos + FCString::Strlen(ComboStr);
-			const int32 EndIndex = FirstCommaPos - 1;
-			const int32 Length = EndIndex - StartIndex;
-			const FString ComboName = ComboStruct.Mid(StartIndex, Length);
-			Sequences.AddUnique(ComboName);
+			continue;
 		}
+
+		const int32 StartIndex = ComboPos + FCString::Strlen(ComboStr);
+		const int32 EndIndex = FirstCommaPos - 1;
+		const int32 Length = EndIndex - StartIndex;
+		const FString ComboName = ComboStruct.Mid(StartIndex, Length);
+		Sequences.AddUnique(ComboName);
 	}
 
 	constexpr const TCHAR* ConfigName = SequenceTestNameConfig;
@@ -546,10 +542,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddStaticCameraTestNodeOptions(P
 	constexpr const TCHAR* ConfigName = StaticCameraMapConfig;
 
 	TArray<FString> Maps;
-	if(const FConfigSection* Section = GetConfigSection(TestType))
-	{
-		Section->GetArray(TEXT("MapsToTest"), Maps);
-	}
+	GetConfigArray(TestType, TEXT("MapsToTest"), Maps);
 
 	auto OnMapChanged = [this](FString Map)
 	{

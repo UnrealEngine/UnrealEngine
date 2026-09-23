@@ -10,6 +10,7 @@
 #include "GeneralProjectSettings.h"
 #include "HudSettings.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ReverseIterate.h"
 
 
 /**
@@ -132,18 +133,17 @@ FString UGameMapsSettings::GetGameModeForName(const FString& GameModeName)
 	}
 
 	// Check deprecated config
-	const FConfigSection* GameModeSection = GConfig->GetSection(TEXT("/Script/Engine.GameMode"), false, GGameIni);
-	
-	if (GameModeSection)
+	if (GConfig->DoesSectionExist(TEXT("/Script/Engine.GameMode"), GGameIni))
 	{
 		TArray<FString> ConfigLines;
-		GameModeSection->MultiFind(TEXT("GameModeClassAliases"), ConfigLines);
+		GConfig->GetArray(TEXT("/Script/Engine.GameMode"), TEXT("GameModeClassAliases"), ConfigLines, GGameIni);
 
 		if (ConfigLines.Num())
 		{
 			UE_LOGF(LogLoad, Warning, "GameMode::GameModeClassAliases are deprecated, move to GameMapsSettings");
 
-			for (FString& ConfigString : ConfigLines)
+			// Walk in reverse so later layers override earlier ones
+			for (const FString& ConfigString : ReverseIterate(ConfigLines))
 			{
 				FString ModeName, ModePath;
 				if (FParse::Value(*ConfigString, TEXT("ShortName="), ModeName) && FParse::Value(*ConfigString, TEXT("GameClassName="), ModePath))
@@ -175,18 +175,17 @@ FString UGameMapsSettings::GetGameModeForMapName(const FString& MapName)
 	}
 
 	// Check deprecated config
-	const FConfigSection* GameModeSection = GConfig->GetSection(TEXT("/Script/Engine.WorldSettings"), false, GGameIni);
-
-	if (GameModeSection)
+	if (GConfig->DoesSectionExist(TEXT("/Script/Engine.WorldSettings"), GGameIni))
 	{
 		TArray<FString> ConfigLines;
-		GameModeSection->MultiFind(TEXT("DefaultMapPrefixes"), ConfigLines);
+		GConfig->GetArray(TEXT("/Script/Engine.WorldSettings"), TEXT("DefaultMapPrefixes"), ConfigLines, GGameIni);
 
 		if (ConfigLines.Num())
 		{
 			UE_LOGF(LogLoad, Warning, "GameMode::DefaultMapPrefixes are deprecated, move to GameMapsSettings::GameModeMapPrefixes");
 
-			for (FString& ConfigString : ConfigLines)
+			// Walk in reverse so later layers override earlier ones
+			for (const FString& ConfigString : ReverseIterate(ConfigLines))
 			{
 				FString Prefix, ModePath;
 				if (FParse::Value(*ConfigString, TEXT("Prefix="), Prefix) && FParse::Value(*ConfigString, TEXT("GameMode="), ModePath))

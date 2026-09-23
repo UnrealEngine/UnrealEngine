@@ -894,10 +894,8 @@ static void EnsureDependenciesAreLoaded(UObject* Object)
 
 UObject* GetDefaultAnimationCompressionSettings(const TCHAR* IniValueName, bool bIsFatal)
 {
-	const FConfigSection* AnimDefaultObjectSettingsSection = GConfig->GetSection(TEXT("Animation.DefaultObjectSettings"), false, GEngineIni);
-	const FConfigValue* Value = AnimDefaultObjectSettingsSection != nullptr ? AnimDefaultObjectSettingsSection->Find(IniValueName) : nullptr;
-
-	if (Value == nullptr)
+	FString CompressionSettingsName;
+	if (!GConfig->GetString(TEXT("Animation.DefaultObjectSettings"), IniValueName, CompressionSettingsName, GEngineIni))
 	{
 		if (bIsFatal)
 		{
@@ -911,7 +909,6 @@ UObject* GetDefaultAnimationCompressionSettings(const TCHAR* IniValueName, bool 
 		return nullptr;
 	}
 
-	const FString& CompressionSettingsName = Value->GetValue();
 	UObject* DefaultCompressionSettings = LoadObject<UObject>(nullptr, *CompressionSettingsName);
 
 	if (DefaultCompressionSettings == nullptr)

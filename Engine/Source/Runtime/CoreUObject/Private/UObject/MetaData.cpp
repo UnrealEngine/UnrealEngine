@@ -279,29 +279,24 @@ void UDEPRECATED_MetaData::InitializeRedirectMap()
 				return;
 			}
 
-			const FName MetadataRedirectsName("MetadataRedirects");
-			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("CoreUObject.Metadata"), false, GEngineIni);
-			if (PackageRedirects)
+			TArray<FString> MetadataRedirects;
+			GConfig->GetArray(TEXT("CoreUObject.Metadata"), TEXT("MetadataRedirects"), MetadataRedirects, GEngineIni);
+
+			for (const FString& MetadataRedirect : MetadataRedirects)
 			{
-				for (FConfigSection::TConstIterator It(*PackageRedirects); It; ++It)
-				{
-					if (It.Key() == MetadataRedirectsName)
-					{
-						FName OldKey = NAME_None;
-						FName NewKey = NAME_None;
+				FName OldKey = NAME_None;
+				FName NewKey = NAME_None;
 
-						FParse::Value(*It.Value().GetValue(), TEXT("OldKey="), OldKey);
-						FParse::Value(*It.Value().GetValue(), TEXT("NewKey="), NewKey);
+				FParse::Value(*MetadataRedirect, TEXT("OldKey="), OldKey);
+				FParse::Value(*MetadataRedirect, TEXT("NewKey="), NewKey);
 
-						check(OldKey != NewKey);
-						check(OldKey != NAME_None);
-						check(NewKey != NAME_None);
-						check(!KeyRedirectMap.Contains(OldKey));
-						check(!KeyRedirectMap.Contains(NewKey));
+				check(OldKey != NewKey);
+				check(OldKey != NAME_None);
+				check(NewKey != NAME_None);
+				check(!KeyRedirectMap.Contains(OldKey));
+				check(!KeyRedirectMap.Contains(NewKey));
 
-						KeyRedirectMap.Add(OldKey, NewKey);
-					}			
-				}
+				KeyRedirectMap.Add(OldKey, NewKey);
 			}
 			bKeyRedirectMapInitialized.store(true, std::memory_order_release);
 		}
@@ -570,29 +565,24 @@ void FMetaData::InitializeRedirectMap()
 			{
 				return;
 			}
-			const FName MetadataRedirectsName("MetadataRedirects");
-			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("CoreUObject.Metadata"), false, GEngineIni);
-			if (PackageRedirects)
+			TArray<FString> MetadataRedirects;
+			GConfig->GetArray(TEXT("CoreUObject.Metadata"), TEXT("MetadataRedirects"), MetadataRedirects, GEngineIni);
+
+			for (const FString& MetadataRedirect : MetadataRedirects)
 			{
-				for (FConfigSection::TConstIterator It(*PackageRedirects); It; ++It)
-				{
-					if (It.Key() == MetadataRedirectsName)
-					{
-						FName OldKey = NAME_None;
-						FName NewKey = NAME_None;
+				FName OldKey = NAME_None;
+				FName NewKey = NAME_None;
 
-						FParse::Value(*It.Value().GetValue(), TEXT("OldKey="), OldKey);
-						FParse::Value(*It.Value().GetValue(), TEXT("NewKey="), NewKey);
+				FParse::Value(*MetadataRedirect, TEXT("OldKey="), OldKey);
+				FParse::Value(*MetadataRedirect, TEXT("NewKey="), NewKey);
 
-						check(OldKey != NewKey);
-						check(OldKey != NAME_None);
-						check(NewKey != NAME_None);
-						check(!KeyRedirectMap.Contains(OldKey));
-						check(!KeyRedirectMap.Contains(NewKey));
+				check(OldKey != NewKey);
+				check(OldKey != NAME_None);
+				check(NewKey != NAME_None);
+				check(!KeyRedirectMap.Contains(OldKey));
+				check(!KeyRedirectMap.Contains(NewKey));
 
-						KeyRedirectMap.Add(OldKey, NewKey);
-					}			
-				}
+				KeyRedirectMap.Add(OldKey, NewKey);
 			}
 			bKeyRedirectMapInitialized.store(true, std::memory_order_release);
 		}

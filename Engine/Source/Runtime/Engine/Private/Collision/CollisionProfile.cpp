@@ -270,9 +270,6 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	 * 3. Second it sets up Correct ResponseToChannel for all profiles
 	 * 4. It loads profile redirect data 
 	 **/
-	// read "EngineTraceChanne" and "GameTraceChanne" and set meta data
-	const FConfigSection* Configs = GConfig->GetSection( TEXT("/Script/Engine.CollisionProfile"), false, GEngineIni );
-
 	OnLoadProfileConfig.Broadcast(this);
 
 	// before any op, verify if profiles contains invalid name - such as Custom profile name - remove all of them

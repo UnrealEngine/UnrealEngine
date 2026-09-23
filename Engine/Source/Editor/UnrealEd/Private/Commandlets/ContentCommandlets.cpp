@@ -2807,12 +2807,11 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 		}
 
 		// get a list of packages to load
-		const FConfigSection* PackagesToFullyLoadSection = GConfig->GetSection(*PackagesToFullyLoadSectionName, 0, *WrangleContentIniName);
-		const FConfigSection* StartupPackages = GConfig->GetSection(TEXT("/Script/Engine.StartupPackages"), 0, GEngineIni);
-		const FConfigSection* CollectionsToFullyLoadSection = GConfig->GetSection(*CollectionsToFullyLoadSectionName, 0, *WrangleContentIniName);
+		const bool bHasPackagesToFullyLoadSection = GConfig->DoesSectionExist(*PackagesToFullyLoadSectionName, *WrangleContentIniName);
+		const bool bHasCollectionsToFullyLoadSection = GConfig->DoesSectionExist(*CollectionsToFullyLoadSectionName, *WrangleContentIniName);
 
 		// we expect either the .ini to exist, or -allmaps to be specified
-		if (!PackagesToFullyLoadSection && !bShouldLoadAllMaps && !CollectionsToFullyLoadSection)
+		if (!bHasPackagesToFullyLoadSection && !bShouldLoadAllMaps && !bHasCollectionsToFullyLoadSection)
 		{
 			UE_LOGF(LogContentCommandlet, Error, "This commandlet needs a WrangleContent.ini in the Config directory with at least a [WrangleContent.PackagesToFullyLoad] section or a [WragnelContent.CollectionsToFullyLoad] section.");
 			return 1;
@@ -2826,10 +2825,11 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 
 		// copy the packages to load, since we are modifying it
 		FConfigSectionMap PackagesToFullyLoad;
-		if (PackagesToFullyLoadSection)
-		{
-			PackagesToFullyLoad = *PackagesToFullyLoadSection;
-		}
+		GConfig->ForEachValueInSection(*PackagesToFullyLoadSectionName, *WrangleContentIniName,
+			[&PackagesToFullyLoad](FName Key, const TCHAR* Value)
+			{
+				PackagesToFullyLoad.Add(Key, FConfigValue(Value));
+			});
 		
 		if (bShouldLoadAllMaps)
 		{
@@ -2882,33 +2882,33 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 			}
 		}
 
-		if (CollectionsToFullyLoadSection)
+		if (bHasCollectionsToFullyLoadSection)
 		{
 			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 			TArray<FSoftObjectPath> CollectionAssets;
-			
-			for (FConfigSectionMap::TConstIterator CollectionIt(*CollectionsToFullyLoadSection); CollectionIt; ++CollectionIt)
-			{
-				CollectionAssets.Reset();
-				const FString& Collection = CollectionIt.Value().GetValue();
+			GConfig->ForEachValueInSection(*CollectionsToFullyLoadSectionName, *WrangleContentIniName,
+				[&CollectionManager, &CollectionAssets, &PackagesToFullyLoad](FName /*Key*/, const TCHAR* Value)
+				{
+					CollectionAssets.Reset();
+					const FString Collection = Value;
 
-				TSharedPtr<ICollectionContainer> CollectionContainer;
-				FName CollectionName;
-				ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
-				if (!CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType) ||
-					!CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, CollectionAssets))
-				{
-					UE_LOGF(LogContentCommandlet, Warning, "Could not get assets in collection '%ls'. Skipping filter.", *Collection);
-				}
-				else
-				{
-					//insert all of the collection names into the set for fast filter checks
-					for (const FSoftObjectPath& AssetPath : CollectionAssets)
+					TSharedPtr<ICollectionContainer> CollectionContainer;
+					FName CollectionName;
+					ECollectionShareType::Type ShareType = ECollectionShareType::CST_All;
+					if (!CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType) ||
+						!CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, CollectionAssets))
 					{
-						PackagesToFullyLoad.Add(TEXT("Package"), AssetPath.GetLongPackageName());
+						UE_LOGF(LogContentCommandlet, Warning, "Could not get assets in collection '%ls'. Skipping filter.", *Collection);
 					}
-				}
-			}
+					else
+					{
+						//insert all of the collection names into the set for fast filter checks
+						for (const FSoftObjectPath& AssetPath : CollectionAssets)
+						{
+							PackagesToFullyLoad.Add(TEXT("Package"), AssetPath.GetLongPackageName());
+						}
+					}
+				});
 		}
 		
 		// go over all the packages that we want to fully load

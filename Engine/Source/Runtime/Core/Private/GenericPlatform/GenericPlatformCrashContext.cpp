@@ -798,28 +798,29 @@ void FGenericCrashContext::InitializeFromConfig()
 #if !NOINITCRASHREPORTER
 	PurgeOldCrashConfig();
 
-	const bool bForceGetSection = false;
 	FConfigFile CrashConfigFile;
 
-	if (const FConfigSection* CRCConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEngineIni))
+	// Create a config file and save to a temp location. This file will be copied to
+	// the crash folder for all crash reports create by this session.
+	FConfigSection CRCConfigSectionCopy;
+	if (GConfig->ForEachValueInSection(ConfigSectionName, GEngineIni,
+			[&CRCConfigSectionCopy](FName Key, const TCHAR* Value)
+			{
+				CRCConfigSectionCopy.Add(Key, FConfigValue(Value));
+			}, /*bUseExpandedValues*/ false))
 	{
-		// Create a config file and save to a temp location. This file will be copied to
-		// the crash folder for all crash reports create by this session.
-
-		FConfigSection CRCConfigSectionCopy(*CRCConfigSection);
 		CrashConfigFile.Add(ConfigSectionName, CRCConfigSectionCopy);
 
 		CrashConfigFile.Dirty = true;
 	}
 
 #if WITH_EDITOR
-	if (const FConfigSection* CRCEConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEditorIni))
+	if (GConfig->ForEachValueInSection(ConfigSectionName, GEditorIni,
+			[&CrashConfigFile](FName Key, const TCHAR* Value)
+			{
+				CrashConfigFile.SetInSection(ConfigSectionName, Key, Value);
+			}))
 	{
-		for (FConfigSection::TConstIterator ConfigValueIt(*CRCEConfigSection); ConfigValueIt; ++ConfigValueIt)
-		{
-			CrashConfigFile.SetInSection(ConfigSectionName, ConfigValueIt.Key(), ConfigValueIt.Value().GetValue());
-		}
-
 		CrashConfigFile.Dirty = true;
 	}
 #endif

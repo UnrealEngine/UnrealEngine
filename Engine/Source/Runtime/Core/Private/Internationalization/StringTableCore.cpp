@@ -700,50 +700,43 @@ void FStringTableRedirects::InitStringTableRedirects()
 {
 	check(GConfig);
 
-	const FConfigSection* CoreStringTableSection = GConfig->GetSection(TEXT("Core.StringTable"), false, GEngineIni);
-	if (CoreStringTableSection)
+	TArray<FString> ConfigValues;
+	GConfig->GetArray(TEXT("Core.StringTable"), TEXT("StringTableRedirects"), ConfigValues, GEngineIni);
+
+	for (const FString& ConfigValue : ConfigValues)
 	{
-		for (FConfigSection::TConstIterator It(*CoreStringTableSection); It; ++It)
+		FName OldStringTable;
+		FName NewStringTable;
+
+		FString OldKey;
+		FString NewKey;
+
+		if (FParse::Value(*ConfigValue, TEXT("OldStringTable="), OldStringTable))
 		{
-			static const FName StringTableRedirectsName = "StringTableRedirects";
-			if (It.Key() == StringTableRedirectsName)
+			FParse::Value(*ConfigValue, TEXT("NewStringTable="), NewStringTable);
+			UE_CLOGF(NewStringTable.IsNone(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewStringTable'.", *ConfigValue);
+
+			if (!NewStringTable.IsNone())
 			{
-				const FString& ConfigValue = It.Value().GetValue();
-
-				FName OldStringTable;
-				FName NewStringTable;
-
-				FString OldKey;
-				FString NewKey;
-
-				if (FParse::Value(*ConfigValue, TEXT("OldStringTable="), OldStringTable))
-				{
-					FParse::Value(*ConfigValue, TEXT("NewStringTable="), NewStringTable);
-					UE_CLOGF(NewStringTable.IsNone(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewStringTable'.", *ConfigValue);
-
-					if (!NewStringTable.IsNone())
-					{
-						StringTableRedirects::TableIdRedirects.Add(OldStringTable, NewStringTable);
-					}
-				}
-				else if (FParse::Value(*ConfigValue, TEXT("StringTable="), OldStringTable))
-				{
-					FParse::Value(*ConfigValue, TEXT("OldKey="), OldKey);
-					UE_CLOGF(OldKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'OldKey'.", *ConfigValue);
-
-					FParse::Value(*ConfigValue, TEXT("NewKey="), NewKey);
-					UE_CLOGF(NewKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewKey'.", *ConfigValue);
-
-					if (!OldKey.IsEmpty() && !NewKey.IsEmpty())
-					{
-						StringTableRedirects::TableKeyRedirects.FindOrAdd(OldStringTable).Add(OldKey, NewKey);
-					}
-				}
-				else
-				{
-					UE_LOGF(LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Expected 'OldStringTable' and 'NewStringTable' for a table ID redirect, or 'StringTable', 'OldKey', 'NewKey' for a key redirect.", *ConfigValue);
-				}
+				StringTableRedirects::TableIdRedirects.Add(OldStringTable, NewStringTable);
 			}
+		}
+		else if (FParse::Value(*ConfigValue, TEXT("StringTable="), OldStringTable))
+		{
+			FParse::Value(*ConfigValue, TEXT("OldKey="), OldKey);
+			UE_CLOGF(OldKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'OldKey'.", *ConfigValue);
+
+			FParse::Value(*ConfigValue, TEXT("NewKey="), NewKey);
+			UE_CLOGF(NewKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewKey'.", *ConfigValue);
+
+			if (!OldKey.IsEmpty() && !NewKey.IsEmpty())
+			{
+				StringTableRedirects::TableKeyRedirects.FindOrAdd(OldStringTable).Add(OldKey, NewKey);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Expected 'OldStringTable' and 'NewStringTable' for a table ID redirect, or 'StringTable', 'OldKey', 'NewKey' for a key redirect.", *ConfigValue);
 		}
 	}
 }

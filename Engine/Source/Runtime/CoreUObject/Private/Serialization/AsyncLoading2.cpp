@@ -9330,15 +9330,11 @@ class FExcludedClassSet
 		{
 			const TCHAR* SectionName = FPlatformProperties::RequiresCookedData() ? TEXT("/Script/Engine.StreamingSettings") : TEXT("/Script/Engine.EditorStreamingSettings");
 
-			if (const FConfigSection* ConfigSection = GConfig->GetSection(SectionName, false, GEngineIni))
+			TArray<FString> ConfigValues;
+			GConfig->GetArray(SectionName, *Name.ToString(), ConfigValues, GEngineIni);
+			for (const FString& ConfigValue : ConfigValues)
 			{
-				for (const auto& It : *ConfigSection)
-				{
-					if (It.Key == Name)
-					{
-						ExcludedClassNames.Add(It.Value.GetValue());
-					}
-				}
+				ExcludedClassNames.Add(ConfigValue);
 			}
 		}
 	}

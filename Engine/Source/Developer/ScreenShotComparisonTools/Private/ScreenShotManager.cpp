@@ -898,45 +898,42 @@ void FScreenShotManager::BuildFallbackPlatformsListFromConfig()
 	{
 		for (const FString& ConfigFilename : GConfig->GetFilenames())
 		{
-			const FConfigSection* FallbackSection = GConfig->GetSection(TEXT("AutomationTestFallbackHierarchy"), false, ConfigFilename);
-			if (FallbackSection)
+			if (GConfig->DoesSectionExist(TEXT("AutomationTestFallbackHierarchy"), ConfigFilename))
 			{
 				UE_LOGF(LogScreenShotManager, Warning, "Please move FallbackPlatform entries in [AutomationTestFallbackHierarchy] to +ScreenshotFallbackPlatforms= under[/Script/ScreenShotComparisonTools.ScreenShotComparisonSettings] in DefaultEngine.ini");
 
 				// Parse all fallback definitions of the format "FallbackPlatform=(Child=/Platform/RHI, Parent=/Platform/RHI)"
-				for (FConfigSection::TConstIterator Section(*FallbackSection); Section; ++Section)
+				TArray<FString> FallbackValues;
+				GConfig->GetArray(TEXT("AutomationTestFallbackHierarchy"), TEXT("FallbackPlatform"), FallbackValues, ConfigFilename);
+				for (const FString& FallbackValue : FallbackValues)
 				{
-					if (Section.Key() == TEXT("FallbackPlatform"))
+					FString Child, Parent;
+					bool bSuccess = false;
+
+					if (FParse::Value(*FallbackValue, TEXT("Child="), Child, true) && FParse::Value(*FallbackValue, TEXT("Parent="), Parent, true))
 					{
-						FString FallbackValue = Section.Value().GetValue();
-						FString Child, Parent;
-						bool bSuccess = false;
-
-						if (FParse::Value(*FallbackValue, TEXT("Child="), Child, true) && FParse::Value(*FallbackValue, TEXT("Parent="), Parent, true))
+						if (Parent.StartsWith(TEXT("/")))
 						{
-							if (Parent.StartsWith(TEXT("/")))
-							{
-								UE_LOGF(LogScreenShotManager, Warning, "Fallback parent is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Parent);
-								Parent = Parent.RightChop(1);
-							}
+							UE_LOGF(LogScreenShotManager, Warning, "Fallback parent is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Parent);
+							Parent = Parent.RightChop(1);
+						}
 
-							// These are used as folders so ensure they match the expected layout
-							if (Child.StartsWith(TEXT("/")))
-							{
-								UE_LOGF(LogScreenShotManager, Warning, "Fallback child is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Child);
-								Child = Child.RightChop(1);
-							}				
-				
-							// Append or override, could error here instead
-							FString& Fallback = FallbackPlatforms.FindOrAdd(Child);
-							Fallback = Parent;
-							bSuccess = true;
-						}
-						
-						if (!bSuccess)
+						// These are used as folders so ensure they match the expected layout
+						if (Child.StartsWith(TEXT("/")))
 						{
-							UE_LOGF(LogScreenShotManager, Error, "Invalid fallback platform definition: '%ls'", *FallbackValue);
-						}
+							UE_LOGF(LogScreenShotManager, Warning, "Fallback child is malformed and has a leading '/'. This will be stripped but please correct. '%ls'", *Child);
+							Child = Child.RightChop(1);
+						}				
+			
+						// Append or override, could error here instead
+						FString& Fallback = FallbackPlatforms.FindOrAdd(Child);
+						Fallback = Parent;
+						bSuccess = true;
+					}
+					
+					if (!bSuccess)
+					{
+						UE_LOGF(LogScreenShotManager, Error, "Invalid fallback platform definition: '%ls'", *FallbackValue);
 					}
 				}
 			}

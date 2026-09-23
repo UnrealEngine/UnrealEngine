@@ -35,41 +35,38 @@ void FBufferVisualizationData::Initialize()
 			check(MaterialMap.Num() == 0);
 			check(MaterialMapFromMaterialName.Num() == 0);
 
-			const FConfigSection* MaterialSection = GConfig->GetSection( TEXT("Engine.BufferVisualizationMaterials"), false, GEngineIni );
-
-			if (MaterialSection != NULL)
-			{
-				for (FConfigSection::TConstIterator It(*MaterialSection); It; ++It)
+			GConfig->ForEachValueInSection(TEXT("Engine.BufferVisualizationMaterials"), GEngineIni,
+				[this](FName EntryName, const TCHAR* EntryValue)
 				{
 					FString EnabledCVar;
-					if (FParse::Value(*It.Value().GetValue(), TEXT("Display="), EnabledCVar, true))
+					if (FParse::Value(EntryValue, TEXT("Display="), EnabledCVar, true))
 					{
 						IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*EnabledCVar);
 						if (CVar && !CVar->GetBool())
 						{
-							continue;
+							return;
 						}
 					}
 
 					FString MaterialName;
-					if( FParse::Value( *It.Value().GetValue(), TEXT("Material="), MaterialName, true ) )
+					if( FParse::Value( EntryValue, TEXT("Material="), MaterialName, true ) )
 					{
 						UMaterialInterface* Material = LoadObject<UMaterialInterface>(NULL, *MaterialName);
-			
+
 						if (Material)
 						{
 							FText DisplayName;
-							FParse::Value(*It.Value().GetValue(), TEXT("Name="), DisplayName, TEXT("Engine.BufferVisualizationMaterials"));
+							FParse::Value(EntryValue, TEXT("Name="), DisplayName, TEXT("Engine.BufferVisualizationMaterials"));
 
 							bool bApplyAutoExposure = false;
-							FParse::Bool(*It.Value().GetValue(), TEXT("ApplyAutoExposure="), bApplyAutoExposure);
+							FParse::Bool(EntryValue, TEXT("ApplyAutoExposure="), bApplyAutoExposure);
 
 							bool bEnableOnMobile = true;
-							FParse::Bool(*It.Value().GetValue(), TEXT("EnableOnMobile="), bEnableOnMobile);
+							FParse::Bool(EntryValue, TEXT("EnableOnMobile="), bEnableOnMobile);
 
 							Material->AddToRoot();
-							Record& Rec = MaterialMap.Add(It.Key(), Record());
-							Rec.Name = It.Key().GetPlainNameString();
+							Record& Rec = MaterialMap.Add(EntryName, Record());
+							Rec.Name = EntryName.GetPlainNameString();
 							Rec.Material = Material;
 							Rec.bApplyAutoExposure = bApplyAutoExposure;
 							Rec.DisplayName = DisplayName;
@@ -78,8 +75,7 @@ void FBufferVisualizationData::Initialize()
 							MaterialMapFromMaterialName.Add(Material->GetFName(), Rec);
 						}
 					}
-				}
-			}
+				});
 
 			ConfigureConsoleCommand();
 		}

@@ -202,64 +202,67 @@ void FMemberReference::InitFieldRedirectMap()
 		{
 			TArray<FCoreRedirect> NewRedirects;
 
-			const FConfigSection* PackageRedirects = GConfig->GetSection( TEXT("/Script/Engine.Engine"), false, GEngineIni );
-			for (FConfigSection::TConstIterator It(*PackageRedirects); It; ++It)
+			TArray<FString> FieldRedirects;
+			GConfig->GetArray(TEXT("/Script/Engine.Engine"), TEXT("K2FieldRedirects"), FieldRedirects, GEngineIni);
+
+			for (const FString& FieldRedirect : FieldRedirects)
 			{
-				if (It.Key() == TEXT("K2FieldRedirects"))
+				FString OldFieldPathString;
+				FString NewFieldPathString;
+
+				FParse::Value( *FieldRedirect, TEXT("OldFieldName="), OldFieldPathString );
+				FParse::Value( *FieldRedirect, TEXT("NewFieldName="), NewFieldPathString );
+
+				// Add both a Property and Function redirect, as we don't know which it's trying to be with the old syntax
+				FCoreRedirect* PropertyRedirect = new (NewRedirects) FCoreRedirect(ECoreRedirectFlags::Type_Property, OldFieldPathString, NewFieldPathString);
+				FCoreRedirect* FunctionRedirect = new (NewRedirects) FCoreRedirect(ECoreRedirectFlags::Type_Function, OldFieldPathString, NewFieldPathString);
+			}
+
+			TArray<FString> ParamRedirects;
+			GConfig->GetArray(TEXT("/Script/Engine.Engine"), TEXT("K2ParamRedirects"), ParamRedirects, GEngineIni);
+
+			for (const FString& ParamRedirect : ParamRedirects)
+			{
+				// Ignore NodeName/Title as it's not useful
+				FName OldParam = NAME_None;
+				FName NewParam = NAME_None;
+
+				FString OldParamValues;
+				FString NewParamValues;
+				FString CustomValueMapping;
+
+				FParse::Value( *ParamRedirect, TEXT("OldParamName="), OldParam );
+				FParse::Value( *ParamRedirect, TEXT("NewParamName="), NewParam );
+				FParse::Value( *ParamRedirect, TEXT("OldParamValues="), OldParamValues );
+				FParse::Value( *ParamRedirect, TEXT("NewParamValues="), NewParamValues );
+				FParse::Value( *ParamRedirect, TEXT("CustomValueMapping="), CustomValueMapping );
+
+				TArray<FString> OldParamValuesList;
+				TArray<FString> NewParamValuesList;
+				OldParamValues.ParseIntoArray(OldParamValuesList, TEXT(";"), false);
+				NewParamValues.ParseIntoArray(NewParamValuesList, TEXT(";"), false);
+
+				if (OldParamValuesList.Num() != NewParamValuesList.Num())
 				{
-					FString OldFieldPathString;
-					FString NewFieldPathString;
+					UE_LOGF(LogBlueprint, Warning, "Unequal lengths for old and new param values for  param redirect '%ls' to '%ls'.", *(OldParam.ToString()), *(NewParam.ToString()));
+				}
 
-					FParse::Value( *It.Value().GetValue(), TEXT("OldFieldName="), OldFieldPathString );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewFieldName="), NewFieldPathString );
-
-					// Add both a Property and Function redirect, as we don't know which it's trying to be with the old syntax
-					FCoreRedirect* PropertyRedirect = new (NewRedirects) FCoreRedirect(ECoreRedirectFlags::Type_Property, OldFieldPathString, NewFieldPathString);
-					FCoreRedirect* FunctionRedirect = new (NewRedirects) FCoreRedirect(ECoreRedirectFlags::Type_Function, OldFieldPathString, NewFieldPathString);
-				}			
-				if (It.Key() == TEXT("K2ParamRedirects"))
+				if (CustomValueMapping.Len() > 0 && (OldParamValuesList.Num() > 0 || NewParamValuesList.Num() > 0))
 				{
-					// Ignore NodeName/Title as it's not useful
-					FName OldParam = NAME_None;
-					FName NewParam = NAME_None;
+					UE_LOGF(LogBlueprint, Warning, "Both Custom and Automatic param value remapping specified for param redirect '%ls' to '%ls'.  Only Custom will be applied.", *(OldParam.ToString()), *(NewParam.ToString()));
+				}
 
-					FString OldParamValues;
-					FString NewParamValues;
-					FString CustomValueMapping;
+				FCoreRedirect* Redirect = new (NewRedirects) FCoreRedirect(ECoreRedirectFlags::Type_Property, OldParam.ToString(), NewParam.ToString());
 
-					FParse::Value( *It.Value().GetValue(), TEXT("OldParamName="), OldParam );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewParamName="), NewParam );
-					FParse::Value( *It.Value().GetValue(), TEXT("OldParamValues="), OldParamValues );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewParamValues="), NewParamValues );
-					FParse::Value( *It.Value().GetValue(), TEXT("CustomValueMapping="), CustomValueMapping );
-
-					TArray<FString> OldParamValuesList;
-					TArray<FString> NewParamValuesList;
-					OldParamValues.ParseIntoArray(OldParamValuesList, TEXT(";"), false);
-					NewParamValues.ParseIntoArray(NewParamValuesList, TEXT(";"), false);
-
-					if (OldParamValuesList.Num() != NewParamValuesList.Num())
+				for (int32 i = FMath::Min(OldParamValuesList.Num(), NewParamValuesList.Num()) - 1; i >= 0; --i)
+				{
+					int32 CurSize = Redirect->ValueChanges.Num();
+					Redirect->ValueChanges.Add(OldParamValuesList[i], NewParamValuesList[i]);
+					if (CurSize == Redirect->ValueChanges.Num())
 					{
-						UE_LOGF(LogBlueprint, Warning, "Unequal lengths for old and new param values for  param redirect '%ls' to '%ls'.", *(OldParam.ToString()), *(NewParam.ToString()));
+						UE_LOGF(LogBlueprint, Warning, "Duplicate old param value '%ls' for param redirect '%ls' to '%ls'.", *(OldParamValuesList[i]), *(OldParam.ToString()), *(NewParam.ToString()));
 					}
-
-					if (CustomValueMapping.Len() > 0 && (OldParamValuesList.Num() > 0 || NewParamValuesList.Num() > 0))
-					{
-						UE_LOGF(LogBlueprint, Warning, "Both Custom and Automatic param value remapping specified for param redirect '%ls' to '%ls'.  Only Custom will be applied.", *(OldParam.ToString()), *(NewParam.ToString()));
-					}
-
-					FCoreRedirect* Redirect = new (NewRedirects) FCoreRedirect(ECoreRedirectFlags::Type_Property, OldParam.ToString(), NewParam.ToString());
-
-					for (int32 i = FMath::Min(OldParamValuesList.Num(), NewParamValuesList.Num()) - 1; i >= 0; --i)
-					{
-						int32 CurSize = Redirect->ValueChanges.Num();
-						Redirect->ValueChanges.Add(OldParamValuesList[i], NewParamValuesList[i]);
-						if (CurSize == Redirect->ValueChanges.Num())
-						{
-							UE_LOGF(LogBlueprint, Warning, "Duplicate old param value '%ls' for param redirect '%ls' to '%ls'.", *(OldParamValuesList[i]), *(OldParam.ToString()), *(NewParam.ToString()));
-						}
-					}
-				}			
+				}
 			}
 
 			FCoreRedirects::AddRedirectList(NewRedirects, TEXT("InitFieldRedirectMap"));

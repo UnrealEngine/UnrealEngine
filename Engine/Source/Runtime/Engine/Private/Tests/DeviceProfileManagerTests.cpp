@@ -188,13 +188,11 @@ namespace
 	{
 		TArray<FString> Keys = { TEXT("r.DPTest.Plain"), TEXT("r.DPTest.Frag"), TEXT("sg.TextureQuality") };
 
-		if (const FConfigSection* ScalabilitySection = GConfig->GetSection(TestScalabilitySection, false, GScalabilityIni))
-		{
-			for (const TPair<FName, FConfigValue>& Pair : *ScalabilitySection)
+		GConfig->ForEachValueInSection(TestScalabilitySection, GScalabilityIni,
+			[&Keys](FName Key, const TCHAR* /*Value*/)
 			{
-				Keys.AddUnique(Pair.Key.ToString());
-			}
-		}
+				Keys.AddUnique(Key.ToString());
+			});
 
 		return Keys;
 	}

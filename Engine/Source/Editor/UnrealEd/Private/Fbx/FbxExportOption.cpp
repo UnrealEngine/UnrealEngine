@@ -61,27 +61,25 @@ void UFbxExportOption::LoadOptions()
 		FArrayProperty* Array = CastField<FArrayProperty>(Property);
 		if (Array)
 		{
-			const FConfigSection* Sec = GConfig->GetSection(*Section, 0, *GEditorPerProjectIni);
-			if (Sec != nullptr)
+			if (GConfig->DoesSectionExist(*Section, *GEditorPerProjectIni))
 			{
-				TArray<FConfigValue> List;
-				const FName KeyName(*Key, FNAME_Find);
-				Sec->MultiFind(KeyName, List);
+				TArray<FString> List;
+				GConfig->GetArray(*Section, *Key, List, *GEditorPerProjectIni);
 
 				FScriptArrayHelper_InContainer ArrayHelper(Array, this);
 				// Only override default properties if there is something to override them with.
 				if (List.Num() > 0)
 				{
 					ArrayHelper.EmptyAndAddValues(List.Num());
-					for (int32 i = List.Num() - 1, c = 0; i >= 0; i--, c++)
+					for (int32 i = 0; i < List.Num(); i++)
 					{
-						Array->Inner->ImportText_Direct(*List[i].GetValue(), ArrayHelper.GetRawPtr(c), this, PortFlags);
+						Array->Inner->ImportText_Direct(*List[i], ArrayHelper.GetRawPtr(i), this, PortFlags);
 					}
 				}
 				else
 				{
 					int32 Index = 0;
-					const FConfigValue* ElementValue = nullptr;
+					bool bFoundElement = false;
 					do
 					{
 						// Add array index number to end of key
@@ -93,18 +91,19 @@ void UFbxExportOption::LoadOptions()
 						{
 							break;
 						}
-						ElementValue = Sec->Find(IndexedName);
+						FString ElementText;
+						bFoundElement = GConfig->GetString(*Section, *IndexedKey, ElementText, *GEditorPerProjectIni);
 
 						// If found, import the element
-						if (ElementValue != nullptr)
+						if (bFoundElement)
 						{
 							// expand the array if necessary so that Index is a valid element
 							ArrayHelper.ExpandForIndex(Index);
-							Array->Inner->ImportText_Direct(*ElementValue->GetValue(), ArrayHelper.GetRawPtr(Index), this, PortFlags);
+							Array->Inner->ImportText_Direct(*ElementText, ArrayHelper.GetRawPtr(Index), this, PortFlags);
 						}
 
 						Index++;
-					} while (ElementValue || Index < ArrayHelper.Num());
+					} while (bFoundElement || Index < ArrayHelper.Num());
 				}
 			}
 		}

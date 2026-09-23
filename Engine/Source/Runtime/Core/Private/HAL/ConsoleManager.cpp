@@ -515,18 +515,15 @@ static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& 
 	// if the DP had sg.ResolutionQuality=3, we would read [ResolutionQuality@3]
 	FString SectionName = FString::Printf(TEXT("%s@%s"), *CVarKey.Mid(3), *CVarValue);
 	// walk over the scalability section and add them in, unless already done
-	const FConfigSection* ScalabilitySection = ConfigSystem->GetSection(*SectionName, false, GScalabilityIni);
-	if (ScalabilitySection != nullptr)
-	{
-		for (const auto& Pair : *ScalabilitySection)
+	ConfigSystem->ForEachValueInSection(*SectionName, GScalabilityIni,
+		[&ExpandedCVars, bOverwriteExistingValue](FName Key, const TCHAR* Value)
 		{
-			FString ScalabilityKey = Pair.Key.ToString();
+			const FString ScalabilityKey = Key.ToString();
 			if (bOverwriteExistingValue || !ExpandedCVars.Contains(ScalabilityKey))
 			{
-				ExpandedCVars.Add(ScalabilityKey, Pair.Value.GetValue());
+				ExpandedCVars.Add(ScalabilityKey, Value);
 			}
-		}
-	}
+		});
 }
 
 EConsoleVariableFlags GetPreviewFlagsOfCvar(const TCHAR* Name)
@@ -696,7 +693,21 @@ bool IConsoleManager::VisitPlatformCVarsForEmulation(FName PlatformName, const F
 		{
 			static const FString ConsoleVariablesIni = FPaths::EngineDir() + TEXT("Config/ConsoleVariables.ini");
 			const FString& IniFile = (SectionPair.SetBy == ECVF_SetByConsoleVariablesIni) ? ConsoleVariablesIni : GEngineIni;
-			Section = ConfigSystem->GetSection(SectionPair.Name, false, IniFile);
+			Section = nullptr;
+			FConfigSection* NewSection = new FConfigSection();
+			if (ConfigSystem->ForEachValueInSection(SectionPair.Name, IniFile,
+					[NewSection](FName Key, const TCHAR* Value)
+					{
+						NewSection->Add(Key, FConfigValue(Value));
+					}))
+			{
+				bDeleteSection = true;
+				Section = NewSection;
+			}
+			else
+			{
+				delete NewSection;
+			}
 		}
 
 
