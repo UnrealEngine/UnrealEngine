@@ -173,6 +173,15 @@ namespace HordeServer
 		public TimeSpan MongoDiagnosticsInterval { get; set; } = TimeSpan.FromHours(1.0);
 
 		/// <summary>
+		/// Interval over which each instance aggregates its database operations per caller, route, collection
+		/// and command before emitting them, with any new slow operations, as telemetry when
+		/// <see cref="MongoTelemetryEnabled"/> is set. Every instance emits its own. The number of distinct
+		/// aggregates per interval is bounded, so a shorter interval keeps more operations attributed to
+		/// their route under load, at the cost of more telemetry rows. Zero disables the emission.
+		/// </summary>
+		public TimeSpan MongoOperationTelemetryInterval { get; set; } = TimeSpan.FromMinutes(5.0);
+
+		/// <summary>
 		/// Database operations running longer than this are reported to the database audit log as warnings.
 		/// Detection samples $currentOp once a minute, from one instance cluster-wide. Zero disables the
 		/// check.

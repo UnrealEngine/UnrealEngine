@@ -162,9 +162,12 @@ namespace HordeServer.Telemetry
 	}
 
 	/// <summary>
-	/// Aggregated database operations per caller, collection and command over one diagnostics interval,
-	/// emitted from MongoOperationTracker aggregates. This is the full-coverage view of who drives load
-	/// where; individual outliers are reported separately as slow operations.
+	/// Aggregated database operations per caller, collection and command over one operation telemetry
+	/// interval, emitted by each instance from its MongoOperationTracker aggregates. This is the full-coverage
+	/// view of who drives load where; individual outliers are reported separately as slow operations. When an
+	/// instance exceeds its aggregate key limit, the excess is recorded against the user with a route of
+	/// <see cref="OverflowLabel"/> and no collection or command, and past a second limit against a user of
+	/// <see cref="OverflowLabel"/>.
 	/// </summary>
 	[AnalyticsTableGen]
 	[Table("horde.db_operations")]
@@ -182,7 +185,14 @@ namespace HordeServer.Telemetry
 		public const int CurrentSchemaVersion = 1;
 
 		/// <summary>
-		/// User or service account which issued the operations; "(server)" for background work
+		/// Placeholder recorded in place of the dimensions an overflow row drops: the route of a per-user
+		/// overflow row, and the user of the unattributed one
+		/// </summary>
+		public const string OverflowLabel = "(overflow)";
+
+		/// <summary>
+		/// User or service account which issued the operations; "(server)" for background work,
+		/// <see cref="OverflowLabel"/> for operations beyond the aggregate key limits
 		/// </summary>
 		[Column("user")]
 		public string User { get; init; } = String.Empty;

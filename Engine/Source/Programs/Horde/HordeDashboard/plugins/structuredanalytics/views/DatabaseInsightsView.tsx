@@ -94,9 +94,28 @@ const formatDuration = (ms: number) => {
     return `${Math.round(ms)}ms`;
 };
 
-// Background work carries no route; show the source column as the user alone
+// Placeholder the server records once an instance reaches its limit on distinct aggregation keys in an
+// interval (DatabaseOperationsTelemetry.OverflowLabel). As a route it stands in for a caller's operations
+// past the limit; as a user, for operations past the per-user limit too, which carry no attribution.
+const overflowLabel = "(overflow)";
+const overflowUserTitle = "Operations the server could not attribute to a user: it reached its limit on distinct user, route, collection and command combinations for the interval";
+const overflowRouteTitle = "Operations past the server's limit on distinct route, collection and command combinations for the interval; only the caller was recorded";
+
+const userTitle = (user: string) => {
+    return user === overflowLabel ? overflowUserTitle : user;
+};
+
+// Background work carries no route; show the source column as the user alone. Overflow rows carry no
+// method, so the placeholder stands alone too.
 const formatSource = (method: string, route: string) => {
+    if (route === overflowLabel) {
+        return overflowLabel;
+    }
     return route ? `${method} ${route}` : "—";
+};
+
+const sourceTitle = (route: string) => {
+    return route === overflowLabel ? overflowRouteTitle : undefined;
 };
 
 // ClickHouse DateTime64 columns serialize without a timezone suffix; the instants are UTC, so
@@ -105,9 +124,9 @@ const parseUtc = (value: string) => {
     return new Date(value.endsWith("Z") || value.includes("+") ? value : value + "Z");
 };
 
-// Single-line cell with ellipsis on overflow and the full value as a native tooltip
-const cell = (text: string, mono?: boolean) => {
-    return <Text variant="small" block nowrap title={text} style={mono ? { fontFamily: 'monospace' } : undefined}>{text}</Text>;
+// Single-line cell with ellipsis on overflow and the full value, or an explicit title, as a native tooltip
+const cell = (text: string, mono?: boolean, title?: string) => {
+    return <Text variant="small" block nowrap title={title ?? text} style={mono ? { fontFamily: 'monospace' } : undefined}>{text}</Text>;
 };
 
 /**
@@ -258,7 +277,7 @@ export const DatabaseInsightsView: React.FC = () => {
     const consumerColumns: IColumn[] = sortable([
         {
             key: 'user', name: 'User', fieldName: 'user', minWidth: 260, maxWidth: 260, isResizable: true, onRender: (item: DatabaseConsumerSummary) => {
-                return <Link title={item.user} styles={{ root: { fontSize: 12, fontWeight: item.user === selectedUser ? 600 : 400, display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }}
+                return <Link title={userTitle(item.user)} styles={{ root: { fontSize: 12, fontWeight: item.user === selectedUser ? 600 : 400, display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }}
                     onClick={() => setSelectedUser(item.user === selectedUser ? undefined : item.user)}>{item.user}</Link>;
             }
         },
@@ -275,7 +294,7 @@ export const DatabaseInsightsView: React.FC = () => {
             columns.push({ key: 'caller', name: 'Top Caller', fieldName: 'topCaller', minWidth: 160, maxWidth: 220, isResizable: true, onRender: (item: OverallQueryRow) => cell(item.topCaller) });
         }
         columns.push(
-            { key: 'source', name: 'REST Route', fieldName: 'route', minWidth: 280, maxWidth: 420, isResizable: true, onRender: (item: DatabaseQuerySummary | OverallQueryRow) => cell(formatSource(item.method, item.route)) },
+            { key: 'source', name: 'REST Route', fieldName: 'route', minWidth: 280, maxWidth: 420, isResizable: true, onRender: (item: DatabaseQuerySummary | OverallQueryRow) => cell(formatSource(item.method, item.route), false, sourceTitle(item.route)) },
             { key: 'collection', name: 'Collection', fieldName: 'collection', minWidth: 160, maxWidth: 220, isResizable: true, onRender: (item: DatabaseQuerySummary | OverallQueryRow) => cell(item.collection) },
             { key: 'command', name: 'Command', fieldName: 'command', minWidth: 90, maxWidth: 110, onRender: (item: DatabaseQuerySummary | OverallQueryRow) => cell(item.command) },
             { key: 'ops', name: 'Ops', fieldName: 'opCount', data: 'numeric', minWidth: 90, maxWidth: 110, onRender: (item: DatabaseQuerySummary | OverallQueryRow) => cell(item.opCount.toLocaleString()) },
@@ -376,12 +395,12 @@ export const DatabaseInsightsView: React.FC = () => {
                 const pct = Math.max(0.5, (c.totalDurationMs / maxTotal) * 100);
                 const hovered = hoveredUser === c.user;
                 const selected = selectedUser === c.user;
-                return <TooltipHost key={c.user} content={`${c.user} — ${formatDuration(c.totalDurationMs)} total, ${c.opCount.toLocaleString()} ops, worst ${formatDuration(c.maxDurationMs)}`}>
+                return <TooltipHost key={c.user} content={`${userTitle(c.user)} — ${formatDuration(c.totalDurationMs)} total, ${c.opCount.toLocaleString()} ops, worst ${formatDuration(c.maxDurationMs)}`}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 22, cursor: 'pointer', backgroundColor: (hovered || selected) ? theme.palette.neutralQuaternaryAlt : undefined }}
                         onMouseEnter={() => setHoveredUser(c.user)}
                         onMouseLeave={() => setHoveredUser(undefined)}
                         onClick={() => setSelectedUser(c.user === selectedUser ? undefined : c.user)}>
-                        <Text variant="small" block nowrap title={c.user}
+                        <Text variant="small" block nowrap title={userTitle(c.user)}
                             style={{ width: 190, minWidth: 190, textAlign: 'right', opacity: (hovered || selected) ? 1.0 : 0.8 }}>{c.user}</Text>
                         <div style={{ flex: 1, height: 14, borderLeft: `1px solid ${theme.palette.neutralQuaternaryAlt}` }}>
                             <div style={{ width: `${pct}%`, height: 14, backgroundColor: barColor,

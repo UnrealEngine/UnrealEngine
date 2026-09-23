@@ -635,15 +635,19 @@ namespace HordeServer.Analytics
 						whereClause.ApplyTo(cmd);
 
 						// Aggregates are aliased to the DTO property names; counts are cast to BIGINT so the
-						// reader returns Int64 regardless of the backend's unsigned count types.
+						// reader returns Int64 regardless of the backend's unsigned count types. Overflow rows
+						// carry a placeholder route or user and no collection, so they are left out of the
+						// distinct counts (CASE without ELSE yields NULL, which count(DISTINCT) skips) while
+						// still contributing to the totals.
+						string notOverflow = $"{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route} <> '{DatabaseOperationsTelemetry.OverflowLabel}' AND {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User} <> '{DatabaseOperationsTelemetry.OverflowLabel}'";
 						string sql = $@"
 							SELECT
 								{HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User},
 								CAST(sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.OpCount}) AS BIGINT) AS OpCount,
 								sum({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TotalDurationMs}) AS TotalDurationMs,
 								max({HordeServer_Telemetry_DatabaseOperationsTelemetryGen.MaxDurationMs}) AS MaxDurationMs,
-								CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route}) AS BIGINT) AS NumRoutes,
-								CAST(count(DISTINCT {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection}) AS BIGINT) AS NumCollections
+								CAST(count(DISTINCT CASE WHEN {notOverflow} THEN {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Route} END) AS BIGINT) AS NumRoutes,
+								CAST(count(DISTINCT CASE WHEN {notOverflow} THEN {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.Collection} END) AS BIGINT) AS NumCollections
 							FROM {Dialect.FormatTableName(HordeServer_Telemetry_DatabaseOperationsTelemetryGen.SchemaName, HordeServer_Telemetry_DatabaseOperationsTelemetryGen.TableName)}
 							{whereClause.Clause}
 							GROUP BY {HordeServer_Telemetry_DatabaseOperationsTelemetryGen.User}

@@ -182,7 +182,7 @@ namespace HordeServer.Server
 			{
 				await ProbeOperationCommentsAsync(stoppingToken);
 			}
-			await Task.WhenAll(ProcessRegistrationsAsync(stoppingToken), RunDiagnosticsAsync(stoppingToken), MonitorSlowOperationsAsync(stoppingToken));
+			await Task.WhenAll(ProcessRegistrationsAsync(stoppingToken), RunDiagnosticsAsync(stoppingToken), RunOperationTelemetryAsync(stoppingToken), MonitorSlowOperationsAsync(stoppingToken));
 		}
 
 		/// <summary>
@@ -373,8 +373,35 @@ namespace HordeServer.Server
 						_logger.LogWarning(ex, "Unable to collect database diagnostics: {Message}", ex.Message);
 					}
 
-					// Operation aggregates are per-process, so every instance flushes and emits its own,
-					// independent of the cluster-wide diagnostics lock
+					await Task.Delay(interval, stoppingToken);
+				}
+			}
+			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+			{
+				// Application is shutting down
+			}
+		}
+
+		/// <summary>
+		/// Flushes and emits this instance's operation aggregates on their own cadence
+		/// (<see cref="ServerSettings.MongoOperationTelemetryInterval"/>). Aggregates are per-process, so every
+		/// instance emits its own, independent of the cluster-wide diagnostics lock. The cadence is kept apart
+		/// from the diagnostics pass because the aggregates hold a bounded number of keys per interval, and an
+		/// hour of traffic exhausts them.
+		/// </summary>
+		async Task RunOperationTelemetryAsync(CancellationToken stoppingToken)
+		{
+			TimeSpan interval = _mongoService.Settings.MongoOperationTelemetryInterval;
+			if (interval <= TimeSpan.Zero)
+			{
+				return;
+			}
+
+			try
+			{
+				for (; ; )
+				{
+					await Task.Delay(interval, stoppingToken);
 					try
 					{
 						EmitOperationTelemetry();
@@ -383,8 +410,6 @@ namespace HordeServer.Server
 					{
 						_logger.LogDebug(ex, "Unable to emit operation telemetry: {Message}", ex.Message);
 					}
-
-					await Task.Delay(interval, stoppingToken);
 				}
 			}
 			catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

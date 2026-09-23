@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using HordeServer.Telemetry;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver.Core.Configuration;
@@ -59,10 +60,24 @@ namespace HordeServer.Utilities
 		public const int MaxOperations = 50;
 
 		/// <summary>
-		/// Maximum number of distinct aggregation keys per flush interval; further keys fold into an
-		/// overflow bucket rather than growing without bound
+		/// Maximum number of distinct aggregation keys per flush interval; further keys fold into a
+		/// per-user overflow bucket rather than growing without bound
 		/// </summary>
 		public const int MaxAggregateKeys = 1000;
+
+		/// <summary>
+		/// Maximum number of per-user overflow buckets per flush interval, on top of
+		/// <see cref="MaxAggregateKeys"/>; operations from further users fold into a single bucket that
+		/// carries no attribution
+		/// </summary>
+		public const int MaxUserOverflowKeys = 1000;
+
+		/// <summary>
+		/// Placeholder recorded in place of the dimensions an overflow bucket drops: the route of a per-user
+		/// overflow bucket, and the user of the unattributed one. Shared with the telemetry record so readers
+		/// of the table can recognise overflow rows.
+		/// </summary>
+		public const string OverflowLabel = DatabaseOperationsTelemetry.OverflowLabel;
 
 		/// <summary>
 		/// How long a retained slow operation remains relevant
@@ -97,7 +112,7 @@ namespace HordeServer.Utilities
 			public double MaxMs { get; set; }
 		}
 
-		static readonly AggregateKey s_overflowKey = new AggregateKey("(overflow)", "", "", "", "");
+		static readonly AggregateKey s_overflowKey = new AggregateKey(OverflowLabel, "", "", "", "");
 
 		readonly ConcurrentDictionary<int, InFlightOp> _inFlightOps = new ConcurrentDictionary<int, InFlightOp>();
 		readonly Lock _lockObject = new Lock();
@@ -261,16 +276,23 @@ namespace HordeServer.Utilities
 				_logger?.LogWarning("Slow database operation completed: {Command} on {Collection} took {Duration}{Attribution}", op.Command, op.Collection, duration, (op.Attribution != null) ? $" - {op.Attribution}" : "");
 			}
 
-			// Per-caller aggregation; the overflow bucket bounds key cardinality
+			// Per-caller aggregation; the overflow buckets bound key cardinality. Past the key limit an
+			// operation keeps its user and loses its route, collection and command, so per-user totals stay
+			// accurate; it only loses the user once the per-user overflow buckets are exhausted too.
 			AggregateKey key = new AggregateKey(op.User, op.Method, op.Route, op.Collection, op.Command);
 			ConcurrentDictionary<AggregateKey, AggregateBucket> aggregates = _aggregates;
 			if (!aggregates.TryGetValue(key, out AggregateBucket? bucket))
 			{
-				if (aggregates.Count >= MaxAggregateKeys)
+				int keyCount = aggregates.Count;
+				if (keyCount >= MaxAggregateKeys)
 				{
-					key = s_overflowKey;
+					key = new AggregateKey(op.User, "", OverflowLabel, "", "");
+					if (!aggregates.TryGetValue(key, out bucket) && keyCount >= MaxAggregateKeys + MaxUserOverflowKeys)
+					{
+						key = s_overflowKey;
+					}
 				}
-				bucket = aggregates.GetOrAdd(key, _ => new AggregateBucket());
+				bucket ??= aggregates.GetOrAdd(key, _ => new AggregateBucket());
 			}
 			double durationMs = duration.TotalMilliseconds;
 			lock (bucket)

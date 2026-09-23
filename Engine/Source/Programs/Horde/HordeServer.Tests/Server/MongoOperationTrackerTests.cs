@@ -161,4 +161,58 @@ public class MongoOperationTrackerTests
 		(IReadOnlyList<MongoOperationAggregate> empty, _) = tracker.FlushAggregates();
 		Assert.AreEqual(0, empty.Count);
 	}
+
+	[TestMethod]
+	public void FoldsExcessKeysIntoPerUserThenGlobalOverflow()
+	{
+		MongoOperationTracker tracker = CreateTracker();
+		int requestId = 0;
+
+		void Record(string user, string collection, double durationMs)
+		{
+			BsonDocument command = new BsonDocument { { "find", collection }, { "comment", $"{user} via GET /api/v1/{collection}" } };
+			tracker.OperationStarted(++requestId, "Horde", "find", command);
+			tracker.OperationCompleted(requestId, TimeSpan.FromMilliseconds(durationMs));
+		}
+
+		// Fill the key limit with distinct detailed keys
+		for (int idx = 0; idx < MongoOperationTracker.MaxAggregateKeys; idx++)
+		{
+			Record("filler", $"Collection{idx}", 1.0);
+		}
+
+		// New keys past the limit keep their user and fold into one bucket per user
+		Record("jane.doe", "Jobs", 10.0);
+		Record("jane.doe", "Leases", 20.0);
+
+		// Exhaust the per-user overflow buckets; each further user gets one until the second limit
+		for (int idx = 0; idx < MongoOperationTracker.MaxUserOverflowKeys - 1; idx++)
+		{
+			Record($"user{idx}", "Jobs", 1.0);
+		}
+
+		// A new user past both limits loses attribution, while an existing per-user bucket still accumulates
+		Record("late.user", "Jobs", 5.0);
+		Record("jane.doe", "Streams", 30.0);
+
+		(IReadOnlyList<MongoOperationAggregate> aggregates, _) = tracker.FlushAggregates();
+
+		MongoOperationAggregate jane = aggregates.Single(x => x.User == "jane.doe");
+		Assert.AreEqual(MongoOperationTracker.OverflowLabel, jane.Route);
+		Assert.AreEqual("", jane.Collection);
+		Assert.AreEqual("", jane.Command);
+		Assert.AreEqual(3, jane.Count);
+		Assert.AreEqual(60.0, jane.TotalMs, 0.001);
+		Assert.AreEqual(30.0, jane.MaxMs, 0.001);
+
+		MongoOperationAggregate overflow = aggregates.Single(x => x.User == MongoOperationTracker.OverflowLabel);
+		Assert.AreEqual(1, overflow.Count);
+		Assert.AreEqual(5.0, overflow.TotalMs, 0.001);
+		Assert.IsFalse(aggregates.Any(x => x.User == "late.user"));
+
+		// Every operation is still counted exactly once
+		int total = MongoOperationTracker.MaxAggregateKeys + MongoOperationTracker.MaxUserOverflowKeys - 1 + 4;
+		Assert.AreEqual(total, aggregates.Sum(x => x.Count));
+		Assert.AreEqual(MongoOperationTracker.MaxAggregateKeys + MongoOperationTracker.MaxUserOverflowKeys + 1, aggregates.Count);
+	}
 }
