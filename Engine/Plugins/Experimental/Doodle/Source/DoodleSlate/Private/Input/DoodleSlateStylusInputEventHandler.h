@@ -2,11 +2,13 @@
 
 #pragma once
 
-#include "Containers/Array.h"
+#include "Containers/SpscQueue.h"
 #include "Math/Vector2D.h"
 #include "Misc/CoreMiscDefines.h"
 #include "StylusInput.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include <atomic>
 
 class SWindow;
 
@@ -31,7 +33,6 @@ public:
 	virtual ~FStylusInputEventHandler() override;
 
 	bool Register(TSharedRef<SWindow> InWindow);
-	void Unregister(TSharedRef<SWindow> InWindow);
 	void ProcessPackets(TFunctionRef<void(const FStylusPacket&)> InProcessPacketFunc);
 
 	/** Window the last registration was attempted for */
@@ -52,10 +53,14 @@ private:
 	/** Window the last registration was attempted for */
 	TWeakPtr<SWindow> WindowWeak;
 
-	/** Packets received since the last process, oldest first */
-	TArray<FStylusPacket> PendingPackets;
+	/**
+	 * Packets received since the last process, oldest first.
+	 * Produced by the packet delivery thread in OnPacket, consumed by the game thread.
+	 */
+	TSpscQueue<FStylusPacket> PendingPackets;
 
-	UE::StylusInput::IStylusInputInstance* Instance = nullptr;
+	/** Instance currently attached, or null once detached. */
+	std::atomic<UE::StylusInput::IStylusInputInstance*> Instance = nullptr;
 
 	/** Failed attempts for the window above, reset when it changes or an attempt succeeds */
 	int32 FailedAttemptCount = 0;

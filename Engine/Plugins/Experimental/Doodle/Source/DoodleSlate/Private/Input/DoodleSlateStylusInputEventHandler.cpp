@@ -3,6 +3,7 @@
 #include "Input/DoodleSlateStylusInputEventHandler.h"
 #include "StylusInputPacket.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/PlatformTLS.h"
 
 namespace UE::Doodle
 {
@@ -35,6 +36,8 @@ FStylusInputEventHandler::~FStylusInputEventHandler()
 
 bool FStylusInputEventHandler::Register(TSharedRef<SWindow> InWindow)
 {
+	check(IsInGameThread());
+
 	constexpr int32 MaxRegistrationAttempts = 3;
 
 	if (WindowWeak != InWindow)
@@ -56,10 +59,10 @@ bool FStylusInputEventHandler::Register(TSharedRef<SWindow> InWindow)
 		return false;
 	}
 
-	Instance = NewInstance;
+	Instance.store(NewInstance, std::memory_order_release);
 
-	// TODO: Currently only OnGameThread support.
-	// This would also require adding a StylusInput API to check whether Async is supported on an instance to avoid logging an error (e.g. in Wintab)
+	// TODO: Currently only OnGameThread support, several handlers log an error when requesting Async, rather than gracefully failing.
+	// This requires adding a StylusInput API to check whether Async is supported.
 	if (!NewInstance->AddEventHandler(this, UE::StylusInput::EEventHandlerThread::OnGameThread))
 	{
 		ReleaseInstance();
@@ -71,37 +74,31 @@ bool FStylusInputEventHandler::Register(TSharedRef<SWindow> InWindow)
 	return true;
 }
 
-void FStylusInputEventHandler::Unregister(TSharedRef<SWindow> InWindow)
-{
-	if (WindowWeak == InWindow)
-	{
-		ReleaseInstance();
-		WindowWeak.Reset();
-	}
-}
-
 void FStylusInputEventHandler::ReleaseInstance()
 {
-	PendingPackets.Reset();
+	check(IsInGameThread());
 
-	UE::StylusInput::IStylusInputInstance* const ReleasedInstance = Instance;
-	if (!ReleasedInstance)
+	UE::StylusInput::IStylusInputInstance* const ReleasedInstance = Instance.exchange(nullptr, std::memory_order_acq_rel);
+	if (ReleasedInstance)
 	{
-		return;
+		ReleasedInstance->RemoveEventHandler(this);
+		StylusInput::ReleaseInstance(ReleasedInstance);
 	}
 
-	Instance = nullptr;
-
-	ReleasedInstance->RemoveEventHandler(this);
-	StylusInput::ReleaseInstance(ReleasedInstance);
+	// A delivery already past the instance check can still enqueue past this drain; only StylusInput can close that
+	FStylusPacket Packet;
+	while (PendingPackets.Dequeue(Packet))
+	{
+	}
 }
 
 void FStylusInputEventHandler::ProcessPackets(TFunctionRef<void(const FStylusPacket&)> InProcessPacketFunc)
 {
-	const TArray<FStylusPacket> Packets = MoveTemp(PendingPackets);
-	PendingPackets.Reset();
+	check(IsInGameThread());
+	const int32 NumToProcess = PendingPackets.Num();
 
-	for (const FStylusPacket& Packet : Packets)
+	FStylusPacket Packet;
+	for (int32 Index = 0; Index < NumToProcess && PendingPackets.Dequeue(Packet); ++Index)
 	{
 		InProcessPacketFunc(Packet);
 	}
@@ -114,7 +111,7 @@ TSharedPtr<SWindow> FStylusInputEventHandler::GetWindow() const
 
 bool FStylusInputEventHandler::IsRegistered() const
 {
-	return Instance != nullptr;
+	return Instance.load(std::memory_order_relaxed) != nullptr;
 }
 
 FString FStylusInputEventHandler::GetName()
@@ -124,9 +121,9 @@ FString FStylusInputEventHandler::GetName()
 
 void FStylusInputEventHandler::OnPacket(const UE::StylusInput::FStylusInputPacket& InPacket, UE::StylusInput::IStylusInputInstance* InInstance)
 {
-	if (Instance == InInstance)
+	if (InInstance && Instance.load(std::memory_order_acquire) == InInstance)
 	{
-		PendingPackets.Add(Private::MakePacket(InPacket));
+		PendingPackets.Enqueue(Private::MakePacket(InPacket));
 	}
 }
 
