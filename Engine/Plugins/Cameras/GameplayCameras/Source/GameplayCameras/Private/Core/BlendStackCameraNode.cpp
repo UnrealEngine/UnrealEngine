@@ -84,6 +84,9 @@ FBlendStackCameraNodeEvaluator::FBlendStackCameraNodeEvaluator()
 
 FBlendStackCameraNodeEvaluator::~FBlendStackCameraNodeEvaluator()
 {
+	// Crash fix: Do not attempt to broadcast events during destruction
+	OnCameraRigEventDelegate.Clear();
+
 	// Pop all our entries to unregister the live-edit callbacks.
 	PopEntries(Entries.Num());
 }
