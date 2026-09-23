@@ -40,6 +40,11 @@ namespace FGaussianSplatShared
 	static const unsigned int EQuantized_ColorOpacityOffset	= 16u;
 	static const unsigned int EQuantized_Stride				= 20u;
 
+	static const float EQuantized_MinLinearScale = 1.0e-8f;
+
+	static const float EQuantized_RotationScale11 = 2.0f / 2047.0f;
+	static const float EQuantized_RotationScale10 = 2.0f / 1023.0f;
+
 #ifdef GPU_SIMULATION
 	float3 Unpack_10_10_10(uint Packed, float3 Scale, float3 Bias)
 	{
@@ -78,11 +83,61 @@ namespace FGaussianSplatShared
 		const uint Mask10 = (1 << 10) - 1;
 
 		float4 Unpacked;
-		Unpacked.x = (float( Packed >> 21)           * 2.0f / 2047.0f) - 1.0f;
-		Unpacked.y = (float((Packed >> 10) & Mask11) * 2.0f / 2047.0f) - 1.0f;
-		Unpacked.z = (float((Packed >>  0) & Mask10) * 2.0f / 1023.0f) - 1.0f;
+		Unpacked.x = (float( Packed >> 21)           * EQuantized_RotationScale11) - 1.0f;
+		Unpacked.y = (float((Packed >> 10) & Mask11) * EQuantized_RotationScale11) - 1.0f;
+		Unpacked.z = (float((Packed >>  0) & Mask10) * EQuantized_RotationScale10) - 1.0f;
 		Unpacked.w = sqrt(max(1.0f - dot(Unpacked.xyz, Unpacked.xyz), 0.0f));
 		return Unpacked;
+	}
+
+	uint Quantize(float Value, float Scale, float Bias, uint MaxValue)
+	{
+		const float SafeScale = Scale != 0.0f ? Scale : 1.0f;
+		const float Q = Scale != 0.0f ? round((Value - Bias) / SafeScale) : 0.0f;
+		return uint(clamp(Q, 0.0f, float(MaxValue)));
+	}
+
+	uint2 Pack_21_21_21(float3 Value, float3 Scale, float3 Bias)
+	{
+		const uint Mask21 = (1 << 21) - 1;
+		const uint X = Quantize(Value.x, Scale.x, Bias.x, Mask21);
+		const uint Y = Quantize(Value.y, Scale.y, Bias.y, Mask21);
+		const uint Z = Quantize(Value.z, Scale.z, Bias.z, Mask21);
+		return uint2(Z | (Y << 21), (Y >> 11) | (X << 10));
+	}
+
+	uint Pack_11_11_10_Exp(float3 LinearValue, float3 Scale, float3 Bias)
+	{
+		const float3 LogValue = log(max(LinearValue, EQuantized_MinLinearScale));
+		uint Packed;
+		Packed  = Quantize(LogValue.x, Scale.x, Bias.x, (1 << 11) - 1) << 21;
+		Packed |= Quantize(LogValue.y, Scale.y, Bias.y, (1 << 11) - 1) << 10;
+		Packed |= Quantize(LogValue.z, Scale.z, Bias.z, (1 << 10) - 1);
+		return Packed;
+	}
+
+	uint Pack_8_8_8_8(float4 Value, float4 Scale, float4 Bias)
+	{
+		uint Packed;
+		Packed  = Quantize(Value.x, Scale.x, Bias.x, 0xff) << 24;
+		Packed |= Quantize(Value.y, Scale.y, Bias.y, 0xff) << 16;
+		Packed |= Quantize(Value.z, Scale.z, Bias.z, 0xff) << 8;
+		Packed |= Quantize(Value.w, Scale.w, Bias.w, 0xff);
+		return Packed;
+	}
+
+	uint PackQuat(float4 Value)
+	{
+		// Force non-negative w
+		Value = Value.w < 0.0f ? -Value : Value;
+		const float LengthSq = dot(Value, Value);
+		Value = LengthSq > 0.0f ? Value * rsqrt(LengthSq) : float4(0.0f, 0.0f, 0.0f, 1.0f);
+
+		uint Packed;
+		Packed  = Quantize(Value.x, EQuantized_RotationScale11, -1.0f, (1 << 11) - 1) << 21;
+		Packed |= Quantize(Value.y, EQuantized_RotationScale11, -1.0f, (1 << 11) - 1) << 10;
+		Packed |= Quantize(Value.z, EQuantized_RotationScale10, -1.0f, (1 << 10) - 1);
+		return Packed;
 	}
 #else
 	inline FVector3f Unpack_10_10_10(uint32 Packed, const FVector3f& Scale, const FVector3f& Bias)
@@ -123,12 +178,64 @@ namespace FGaussianSplatShared
 		constexpr uint32 Mask10 = (1 << 10) - 1;
 
 		FQuat4f Unpacked;
-		Unpacked.X = (float( Packed >> 21)			 * 2.0f / 2047.0f) - 1.0f;
-		Unpacked.Y = (float((Packed >> 10) & Mask11) * 2.0f / 2047.0f) - 1.0f;
-		Unpacked.Z = (float((Packed >>  0) & Mask10) * 2.0f / 1023.0f) - 1.0f;
+		Unpacked.X = (float( Packed >> 21)		    * EQuantized_RotationScale11) - 1.0f;
+		Unpacked.Y = (float((Packed >> 10) & Mask11) * EQuantized_RotationScale11) - 1.0f;
+		Unpacked.Z = (float((Packed >>  0) & Mask10) * EQuantized_RotationScale10) - 1.0f;
 		Unpacked.W = FMath::Sqrt(FMath::Max(1.0f - (Unpacked.X * Unpacked.X) - (Unpacked.Y * Unpacked.Y) - (Unpacked.Z * Unpacked.Z), 0.0f));
 		return Unpacked;
 	}
+
+	inline uint32 Quantize(float Value, float Scale, float Bias, uint32 MaxValue)
+	{
+		const float Q = Scale != 0.0f ? FMath::RoundToFloat((Value - Bias) / Scale) : 0.0f;
+		return uint32(FMath::Clamp(Q, 0.0f, float(MaxValue)));
+	}
+
+	inline void Pack_21_21_21(const FVector3f& Value, const FVector3f& Scale, const FVector3f& Bias, uint32& OutPacked0, uint32& OutPacked1)
+	{
+		constexpr uint32 Mask21 = (1 << 21) - 1;
+		const uint32 QX = Quantize(Value.X, Scale.X, Bias.X, Mask21);
+		const uint32 QY = Quantize(Value.Y, Scale.Y, Bias.Y, Mask21);
+		const uint32 QZ = Quantize(Value.Z, Scale.Z, Bias.Z, Mask21);
+		OutPacked0 = QZ | (QY << 21);
+		OutPacked1 = (QY >> 11) | (QX << 10);
+	}
+
+	inline uint32 Pack_11_11_10_Exp(const FVector3f& LinearValue, const FVector3f& Scale, const FVector3f& Bias)
+	{
+		const FVector3f LogValue(
+			FMath::Loge(FMath::Max(LinearValue.X, EQuantized_MinLinearScale)),
+			FMath::Loge(FMath::Max(LinearValue.Y, EQuantized_MinLinearScale)),
+			FMath::Loge(FMath::Max(LinearValue.Z, EQuantized_MinLinearScale)));
+		uint32 Packed;
+		Packed  = Quantize(LogValue.X, Scale.X, Bias.X, (1 << 11) - 1) << 21;
+		Packed |= Quantize(LogValue.Y, Scale.Y, Bias.Y, (1 << 11) - 1) << 10;
+		Packed |= Quantize(LogValue.Z, Scale.Z, Bias.Z, (1 << 10) - 1);
+		return Packed;
+	}
+
+	inline uint32 Pack_8_8_8_8(const FVector4f& Value, const FVector4f& Scale, const FVector4f& Bias)
+	{
+		uint32 Packed;
+		Packed  = Quantize(Value.X, Scale.X, Bias.X, 0xff) << 24;
+		Packed |= Quantize(Value.Y, Scale.Y, Bias.Y, 0xff) << 16;
+		Packed |= Quantize(Value.Z, Scale.Z, Bias.Z, 0xff) << 8;
+		Packed |= Quantize(Value.W, Scale.W, Bias.W, 0xff);
+		return Packed;
+	}
+
+	inline uint32 PackQuat(const FQuat4f& InValue)
+	{
+		// Force non-negative w
+		FQuat4f Value = InValue.W < 0.0f ? FQuat4f(-InValue.X, -InValue.Y, -InValue.Z, -InValue.W) : InValue;
+		const float LengthSq = Value.SizeSquared();
+		Value = LengthSq > 0.0f ? Value * FMath::InvSqrt(LengthSq) : FQuat4f::Identity;
+
+		uint32 Packed;
+		Packed  = Quantize(Value.X, EQuantized_RotationScale11, -1.0f, (1 << 11) - 1) << 21;
+		Packed |= Quantize(Value.Y, EQuantized_RotationScale11, -1.0f, (1 << 11) - 1) << 10;
+		Packed |= Quantize(Value.Z, EQuantized_RotationScale10, -1.0f, (1 << 10) - 1);
+		return Packed;
+	}
 #endif
 }
-

@@ -9,8 +9,8 @@
 
 class UGaussianSplat;
 
-UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat", Experimental), Blueprintable, BlueprintType, MinimalAPI)
-class UNiagaraDataInterfaceGaussianSplat : public UNiagaraDataInterface
+UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat Reader", Experimental), Blueprintable, BlueprintType, MinimalAPI)
+class UNiagaraDataInterfaceGaussianSplatReader : public UNiagaraDataInterface
 {
 public:
 	GENERATED_UCLASS_BODY()
@@ -49,6 +49,11 @@ public:
 
 	UE_API static TOptional<int32> GetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName);
 	UE_API static void SetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName, int32 Value);
+
+	/** Backing asset */
+	UE_API UGaussianSplat* GetGaussianSplat() const;
+	/** Spherical harmonic degree */
+	UE_API int32 GetSHDegree() const;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")

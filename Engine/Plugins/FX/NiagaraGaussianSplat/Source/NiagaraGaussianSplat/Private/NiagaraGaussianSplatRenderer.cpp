@@ -59,7 +59,7 @@ void FNiagaraGaussianSplatRenderer::OnComponentRegistered(UGaussianSplatComponen
 	NiagaraComponent->SetupAttachment(Component);
 	NiagaraComponent->RegisterComponentWithWorld(World);
 
-	UNiagaraDataInterfaceGaussianSplat::SetGaussianSplat(NiagaraComponent, GetSplatParameterName(), Component->Asset);
+	UNiagaraDataInterfaceGaussianSplatReader::SetGaussianSplat(NiagaraComponent, GetSplatParameterName(), Component->Asset);
 
 	NiagaraComponent->Activate();
 
