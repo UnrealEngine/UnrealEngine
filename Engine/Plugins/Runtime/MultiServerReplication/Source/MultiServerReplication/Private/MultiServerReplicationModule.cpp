@@ -7,6 +7,9 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "MultiServerReplicationTypes.h"
 
 namespace UE::MultiServerProxy::Private
@@ -16,6 +19,64 @@ namespace UE::MultiServerProxy::Private
 		TEXT("net.proxy.Enabled"),
 		bProxyEnabled,
 		TEXT("When true, configure this game server to behave as a multi-server proxy."));
+
+	FString ProxyGameModeClassName;
+	static FAutoConsoleVariableRef CVarProxyGameModeClassName(
+		TEXT("net.proxy.GameModeClass"),
+		ProxyGameModeClassName,
+		TEXT("Class path of the game mode a proxy runs in place of the map's default game mode. Empty leaves the "
+			 "map's default alone. Has no effect unless net.proxy.Enabled is also set, so a project can set it for "
+			 "every process and only its proxies will act on it."));
+
+	/**
+	 * Replaces the map's default game mode on a proxy process.
+	 *
+	 * A proxy is a cache that passes state between clients and game servers, so it should not run the project's
+	 * game mode: every replicated actor it spawns locally loses its authority, and AGameModeBase::Login and
+	 * PostLogin are never reached. See AMultiServerProxyGameMode for the full reasoning.
+	 *
+	 * UGameInstance::CreateGameModeForURL seeds the game mode from AWorldSettings::DefaultGameMode, and runs
+	 * after UWorld::InitWorld with no delegate in between, so OnPostWorldInitialization is the last point the
+	 * override can be written. A "?game=" URL option is applied over that seed and still wins, which keeps a
+	 * manual override available.
+	 */
+	static void OverrideProxyGameMode(UWorld* World, const UWorld::InitializationValues IVS)
+	{
+		if (!bProxyEnabled || ProxyGameModeClassName.IsEmpty())
+		{
+			return;
+		}
+
+		// EWorldType::Game is the cooked game/dedicated server world a proxy runs. This deliberately excludes
+		// the editor, PIE and preview worlds, none of which can belong to a proxy.
+		if (World == nullptr || World->WorldType != EWorldType::Game)
+		{
+			return;
+		}
+
+		AWorldSettings* WorldSettings = World->GetWorldSettings(/*bCheckStreamingPersistent*/ false, /*bChecked*/ false);
+		if (WorldSettings == nullptr)
+		{
+			UE_LOGF(LogMultiServerReplication, Error,
+				"Proxy cannot override the game mode on world %ls because it has no world settings.", *GetNameSafe(World));
+			return;
+		}
+
+		UClass* ProxyGameModeClass = LoadClass<AGameModeBase>(nullptr, *ProxyGameModeClassName);
+		if (ProxyGameModeClass == nullptr)
+		{
+			UE_LOGF(LogMultiServerReplication, Error,
+				"Proxy could not load the game mode class '%ls' named by net.proxy.GameModeClass. Keeping the map's default game mode %ls.",
+				*ProxyGameModeClassName, *GetNameSafe(WorldSettings->DefaultGameMode));
+			return;
+		}
+
+		UE_LOGF(LogMultiServerReplication, Log,
+			"Proxy is overriding the default game mode on world %ls from %ls to %ls.",
+			*GetNameSafe(World), *GetNameSafe(WorldSettings->DefaultGameMode), *GetNameSafe(ProxyGameModeClass));
+
+		WorldSettings->DefaultGameMode = ProxyGameModeClass;
+	}
 
 	enum class ENetDriverOverrideState
 	{
@@ -121,6 +182,10 @@ void FMultiServerReplicationModule::SetupProxy()
 	// Apply the proxy override if the cvar is enabled and no conflicting command line override was found
 	if (bProxyEnabled)
 	{
+		// SetupProxy runs from OnPostEngineInit, which is before the initial map load, so this is in place for
+		// every world the proxy initializes.
+		FWorldDelegates::OnPostWorldInitialization.AddStatic(&OverrideProxyGameMode);
+
 		if (GEngine)
 		{
 			auto FindGameNetDriverPred = [](const FNetDriverDefinition& Def)

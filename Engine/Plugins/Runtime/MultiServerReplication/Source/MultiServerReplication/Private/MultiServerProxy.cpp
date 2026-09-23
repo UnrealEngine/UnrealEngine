@@ -135,6 +135,40 @@ namespace UE::MultiServerProxy::Private
 		bEnableParentConnectionReplication,
 		TEXT("When true, the proxy will configure the parent connection to the backend game server to replicate state."));
 
+	FString ProxyLocalPlayerClassName;
+	static FAutoConsoleVariableRef CVarProxyLocalPlayerClassName(
+		TEXT("net.proxy.LocalPlayerClass"),
+		ProxyLocalPlayerClassName,
+		TEXT("Class path of the local players a proxy adds per backend connection, in place of UEngine::LocalPlayerClass. "
+			 "Empty uses UEngine::LocalPlayerClass, which on most projects is a client class that expects a game viewport "
+			 "client the proxy does not have. /Script/MultiServerReplication.MultiServerProxyLocalPlayer creates no local "
+			 "player subsystems."));
+
+	/**
+	 * The class a proxy uses for the local players it adds per backend connection.
+	 *
+	 * A proxy's local players stand in for clients playing on a game server: they own a control channel and carry a
+	 * player id, and nothing renders or takes input on a proxy. A project's UEngine::LocalPlayerClass is a client
+	 * class, so entry points the engine drives on any local player - the subsystem collection, GetGameLoginOptions,
+	 * APlayerController::SetPlayer calling InitOnlineSession - reach client code that assumes a game viewport client.
+	 */
+	static UClass* GetProxyLocalPlayerClass()
+	{
+		if (!ProxyLocalPlayerClassName.IsEmpty())
+		{
+			if (UClass* ProxyLocalPlayerClass = LoadClass<ULocalPlayer>(nullptr, *ProxyLocalPlayerClassName))
+			{
+				return ProxyLocalPlayerClass;
+			}
+
+			UE_LOGF(LogNetProxy, Error,
+				"Proxy could not load the local player class '%ls' named by net.proxy.LocalPlayerClass. Falling back to %ls.",
+				*ProxyLocalPlayerClassName, *GetNameSafe(GEngine->LocalPlayerClass));
+		}
+
+		return GEngine->LocalPlayerClass;
+	}
+
 	/**
 	 * The proxy behaves as both a client and a server but there are values in APlayerController that are set based on it being on a
 	 * client or a server.
@@ -439,7 +473,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		// promoting a child connection to parent connection.
 
 		const FPlatformUserId DummyClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
-		ULocalPlayer* DummyPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
+		ULocalPlayer* DummyPlayer = NewObject<ULocalPlayer>(GEngine, UE::MultiServerProxy::Private::GetProxyLocalPlayerClass());
 		DummyPlayer->SetConnectionIdentifier(ParentClientHandshakeId);
 		ProxyNetDriver->GetWorld()->GetGameInstance()->UGameInstance::AddLocalPlayer(DummyPlayer, DummyClientId);
 
@@ -482,7 +516,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 
 		// Add a player to use on the game server.
 		const FPlatformUserId GameServerClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
-		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
+		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, UE::MultiServerProxy::Private::GetProxyLocalPlayerClass());
 		NewPlayer->SetConnectionIdentifier(ChildClientHandshakeId);
 		ProxyNetDriver->GetWorld()->GetGameInstance()->UGameInstance::AddLocalPlayer(NewPlayer, GameServerClientId);
 
