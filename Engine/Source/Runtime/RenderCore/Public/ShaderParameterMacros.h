@@ -1376,21 +1376,22 @@ struct TShaderParameterStructTypeInfo<StructType[InNumElements]>
 			static_assert(\
 				(STRUCT_OFFSET(zzTThisStruct, MemberName) & (TypeInfo::Alignment - 1)) == 0, \
 				"Misaligned uniform buffer struct member " #MemberName "."); \
-			Members->Add(FShaderParametersMetadata::FMember( \
-				TEXT(#MemberName), \
-				(const TCHAR*)OptionalShaderType, \
-				__LINE__, \
-				STRUCT_OFFSET(zzTThisStruct,MemberName), \
-				EUniformBufferBaseType(BaseType), \
-				Precision, \
-				TypeInfo::NumRows, \
-				TypeInfo::NumColumns, \
-				TypeInfo::NumElements, \
-				TypeInfo::GetStructMetadata() \
-				)); \
 			zzFuncPtr(*PrevFunc)(zzMemberId##MemberName, TArray<FShaderParametersMetadata::FMember>*); \
 			PrevFunc = zzAppendMemberGetPrev; \
-			return (zzFuncPtr)PrevFunc; \
+			return UE::ShaderParameterMetadata::AppendShaderParameterMember( \
+				Members, \
+				TEXT(#MemberName), \
+				(const TCHAR*)OptionalShaderType, \
+				UE::ShaderParameterMetadata::FShaderParameterMemberDesc{ \
+					int32(__LINE__), \
+					uint32(STRUCT_OFFSET(zzTThisStruct,MemberName)), \
+					uint32(TypeInfo::NumElements), \
+					uint8(TypeInfo::NumRows), \
+					uint8(TypeInfo::NumColumns), \
+					Precision, \
+					EUniformBufferBaseType(BaseType) }, \
+				TypeInfo::GetStructMetadata(), \
+				(zzFuncPtr)PrevFunc); \
 		} \
 		typedef zzNextMemberId##MemberName
 

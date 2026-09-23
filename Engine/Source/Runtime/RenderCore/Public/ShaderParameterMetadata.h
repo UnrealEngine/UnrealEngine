@@ -542,3 +542,39 @@ private:
 };
 
 ENUM_CLASS_FLAGS(FShaderParametersMetadata::EUsageFlags);
+
+namespace UE::ShaderParameterMetadata
+{
+	/** Scalar descriptors for one declared member, passed by value to the shared appender. */
+	struct FShaderParameterMemberDesc
+	{
+		int32 FileLine;
+		uint32 Offset;
+		uint32 NumElements;
+		uint8 NumRows;
+		uint8 NumColumns;
+		EShaderPrecisionModifier::Type Precision;
+		EUniformBufferBaseType BaseType;
+	};
+
+	static_assert(sizeof(FShaderParameterMemberDesc) <= 16,
+		"FShaderParameterMemberDesc must stay within the two-register AAPCS64 composite limit.");
+
+	/**
+	 * Appends one member to a shader parameter structure's member list and returns PrevFunc unchanged.
+	 *
+	 * Shared out-of-line body for INTERNAL_SHADER_PARAMETER_EXPLICIT. The macro expands once per declared
+	 * member, so keeping the FMember construction here rather than in the expansion keeps a single copy of
+	 * it in the image instead of one per member.
+	 *
+	 * ShaderType must stay a passed-through argument. Roughly half of all declared members carry a real
+	 * shader type and ShaderParameters.cpp emits their HLSL declarations from it.
+	 */
+	RENDERCORE_API void* AppendShaderParameterMember(
+		TArray<FShaderParametersMetadata::FMember>* OutMembers,
+		const TCHAR* InName,
+		const TCHAR* InShaderType,
+		FShaderParameterMemberDesc InDesc,
+		const FShaderParametersMetadata* InStruct,
+		void* InPrevFunc);
+}

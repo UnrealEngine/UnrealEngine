@@ -20,6 +20,29 @@
 #include "ShaderParameterMacros.h"
 #include "HLSLReservedSpaces.h"
 
+FORCENOINLINE void* UE::ShaderParameterMetadata::AppendShaderParameterMember(
+	TArray<FShaderParametersMetadata::FMember>* OutMembers,
+	const TCHAR* InName,
+	const TCHAR* InShaderType,
+	FShaderParameterMemberDesc InDesc,
+	const FShaderParametersMetadata* InStruct,
+	void* InPrevFunc)
+{
+	OutMembers->Add(FShaderParametersMetadata::FMember(
+		InName,
+		InShaderType,
+		InDesc.FileLine,
+		InDesc.Offset,
+		InDesc.BaseType,
+		InDesc.Precision,
+		uint32(InDesc.NumRows),
+		uint32(InDesc.NumColumns),
+		InDesc.NumElements,
+		InStruct));
+
+	return InPrevFunc;
+}
+
 bool SupportShaderPrecisionModifier(EShaderPlatform Platform)
 {
 	return IsMobilePlatform(Platform);
