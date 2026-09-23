@@ -20,6 +20,7 @@ namespace PV::Facades
 		, FoliageInfoNamesAttribute(InCollection, FoliageAttributeNames::FoliageName, GroupNames::FoliageNamesGroup)
 		, FoliageInfoMeshPathAttribute(InCollection, FoliageAttributeNames::FoliageMeshPath, GroupNames::FoliageNamesGroup)
 		, FoliageInfoMeshTransientAttribute(InCollection, FoliageAttributeNames::FoliageMeshTransient, GroupNames::FoliageNamesGroup)
+		, FoliageInfoMeshNumLODsAttribute(InCollection, FoliageAttributeNames::FoliageMeshNumLODs, GroupNames::FoliageNamesGroup)
 		, FoliageInfoLightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeLight, GroupNames::FoliageNamesGroup)
 		, FoliageInfoScaleAttribute(InCollection, FoliageAttributeNames::FoliageAttributeScale, GroupNames::FoliageNamesGroup)
 		, FoliageInfoTipAttribute(InCollection, FoliageAttributeNames::FoliageAttributeTip, GroupNames::FoliageNamesGroup)
@@ -56,6 +57,7 @@ namespace PV::Facades
 		, FoliageInfoNamesAttribute(InCollection, FoliageAttributeNames::FoliageName, GroupNames::FoliageNamesGroup)
 		, FoliageInfoMeshPathAttribute(InCollection, FoliageAttributeNames::FoliageMeshPath, GroupNames::FoliageNamesGroup)
 		, FoliageInfoMeshTransientAttribute(InCollection, FoliageAttributeNames::FoliageMeshTransient, GroupNames::FoliageNamesGroup)
+		, FoliageInfoMeshNumLODsAttribute(InCollection, FoliageAttributeNames::FoliageMeshNumLODs, GroupNames::FoliageNamesGroup)
 		, FoliageInfoLightAttribute(InCollection, FoliageAttributeNames::FoliageAttributeLight, GroupNames::FoliageNamesGroup)
 		, FoliageInfoScaleAttribute(InCollection, FoliageAttributeNames::FoliageAttributeScale, GroupNames::FoliageNamesGroup)
 		, FoliageInfoTipAttribute(InCollection, FoliageAttributeNames::FoliageAttributeTip, GroupNames::FoliageNamesGroup)
@@ -111,6 +113,7 @@ namespace PV::Facades
 		FoliageInfoNamesAttribute.Add();
 		FoliageInfoMeshPathAttribute.Add();
 		FoliageInfoMeshTransientAttribute.Add();
+		FoliageInfoMeshNumLODsAttribute.Add();
 		FoliageInfoLightAttribute.Add();
 		FoliageInfoScaleAttribute.Add();
 		FoliageInfoTipAttribute.Add();
@@ -566,6 +569,11 @@ namespace PV::Facades
 			{
 				ReturnData.bMeshTransient = FoliageInfoMeshTransientAttribute.Get()[Index];
 			}
+			
+			if (FoliageInfoMeshNumLODsAttribute.IsValid() && FoliageInfoMeshNumLODsAttribute.IsValidIndex(Index))
+			{
+				ReturnData.NumLODs = FoliageInfoMeshNumLODsAttribute.Get()[Index];
+			}
 
 			if (FoliageInfoLightAttribute.IsValidIndex(Index))
 			{
@@ -733,6 +741,7 @@ namespace PV::Facades
 			FoliageInfoNamesAttribute.Modify()[Index] = Info.Name.IsNone() ? FString() : Info.Name.ToString();
 			FoliageInfoMeshPathAttribute.Modify()[Index] = Info.Mesh.ToString();
 			FoliageInfoMeshTransientAttribute.Modify()[Index] = Info.bMeshTransient;
+			FoliageInfoMeshNumLODsAttribute.Modify()[Index] = Info.NumLODs;
 			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
 			FoliageInfoLightAttribute.Modify()[Index] = Info.Attributes.Light;
 			FoliageInfoTipAttribute.Modify()[Index] = Info.Attributes.Tip;
@@ -757,6 +766,7 @@ namespace PV::Facades
 			FoliageInfoNamesAttribute.Modify()[Index] = Info.Name.IsNone() ? FString() : Info.Name.ToString();
 			FoliageInfoMeshPathAttribute.Modify()[Index] = Info.Mesh.ToString();
 			FoliageInfoMeshTransientAttribute.Modify()[Index] = Info.bMeshTransient;
+			FoliageInfoMeshNumLODsAttribute.Modify()[Index] = Info.NumLODs;
 			FoliageInfoScaleAttribute.Modify()[Index] = Info.Attributes.Scale;
 			FoliageInfoLightAttribute.Modify()[Index] = Info.Attributes.Light;
 			FoliageInfoTipAttribute.Modify()[Index] = Info.Attributes.Tip;

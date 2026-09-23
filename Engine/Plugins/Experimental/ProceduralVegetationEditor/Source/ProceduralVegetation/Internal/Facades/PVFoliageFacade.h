@@ -189,6 +189,7 @@ namespace PV::Facades
 		TManagedArrayAccessor<FString> FoliageInfoNamesAttribute;
 		TManagedArrayAccessor<FString> FoliageInfoMeshPathAttribute;
 		TManagedArrayAccessor<bool> FoliageInfoMeshTransientAttribute;
+		TManagedArrayAccessor<int32> FoliageInfoMeshNumLODsAttribute;
 		TManagedArrayAccessor<float> FoliageInfoLightAttribute;
 		TManagedArrayAccessor<float> FoliageInfoScaleAttribute;
 		TManagedArrayAccessor<float> FoliageInfoTipAttribute;

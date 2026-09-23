@@ -861,7 +861,7 @@ void FPVDataVisualization::FoliageGridRenderer(const FPVRenderContext& Context, 
 	constexpr float CellPadding = 100.0f;
 	constexpr int32 MaxCharsPerLine = 25;
 	constexpr float CharAspectRatio = 0.6f;
-	constexpr int32 NumAttrLines = 9;
+	constexpr int32 NumAttrLines = 10;
 	const float CellSize = MaxFoliageBounds.GetSize().GetMax() + CellPadding;
 	const float TextWorldSize = CellSize / (MaxCharsPerLine * CharAspectRatio);
 	const float TextGap = TextWorldSize * 1.0f;
@@ -992,8 +992,8 @@ void FPVDataVisualization::FoliageGridRenderer(const FPVRenderContext& Context, 
 		const auto [Tris, Verts] = GetMeshTrisAndVerts(FoliageObject);
 		const FPVDistributionConditions& Attrs = Info.Attributes;
 		const FString BottomText = FString::Printf(
-			TEXT("Tris: %d\nVerts: %d\nLight: %.2f\nScale: %.2f\nUpAlign: %.2f\nHealth: %.2f\nTip: %s\nHeight: %.2f\nGeneration: %.2f"),
-			Tris, Verts,
+			TEXT("Tris: %d\nVerts: %d\nLODs: %d\nLight: %.2f\nScale: %.2f\nUpAlign: %.2f\nHealth: %.2f\nTip: %s\nHeight: %.2f\nGeneration: %.2f"),
+			Tris, Verts, Info.NumLODs,
 			Attrs.Light, Attrs.Scale, Attrs.UpAlignment,
 			Attrs.Health, Attrs.Tip ? TEXT("Yes") : TEXT("No"),
 			Attrs.Height, Attrs.Generation);

@@ -398,6 +398,7 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
 			bool bHasNaniteAssemblies = false;
 			if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(MeshObject))
 			{
+				FoliageInfo.NumLODs = StaticMesh->GetNumLODs();
 				const FBoxSphereBounds Bounds = StaticMesh->GetBounds();
 				bHasZeroBounds = Bounds.BoxExtent.IsZero() && Bounds.SphereRadius == 0;
 #if WITH_EDITORONLY_DATA
@@ -406,6 +407,7 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 			if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshObject))
 			{
+				FoliageInfo.NumLODs = SkeletalMesh->GetLODNum();
 				const FBoxSphereBounds Bounds = SkeletalMesh->GetBounds();
 				bHasZeroBounds = Bounds.BoxExtent.IsZero() && Bounds.SphereRadius == 0;
 #if WITH_EDITORONLY_DATA
