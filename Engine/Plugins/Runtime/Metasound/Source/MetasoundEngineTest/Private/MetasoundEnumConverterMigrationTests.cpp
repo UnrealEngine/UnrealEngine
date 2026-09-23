@@ -228,7 +228,9 @@ TEST_CLASS_WITH_TAGS(
 		ASSERT_THAT(IsNotNull(NewClass));
 		ASSERT_THAT(AreEqual(NewClass->Metadata.GetClassName(), EnumConversion::GetIntToEnumNodeClassKey().ClassName));
 
-		const TConstStructView<FMetaSoundFrontendNodeConfiguration> Configuration = Builder.FindNodeConfiguration(NodeID);
+		// Through the const overload: the non-const one returns an owning TInstancedStruct, and a
+		// view of that temporary dangles before the assert below reads it.
+		const TConstStructView<FMetaSoundFrontendNodeConfiguration> Configuration = AsConst(Builder).FindNodeConfiguration(NodeID);
 		const FMetasoundEnumConversion* EnumConfiguration = Configuration.GetPtr<const FMetasoundEnumConversion>();
 		ASSERT_THAT(IsNotNull(EnumConfiguration));
 		ASSERT_THAT(AreEqual(EnumConfiguration->EnumType, GetEnumTypeName()));
