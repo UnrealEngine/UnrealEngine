@@ -28,6 +28,12 @@ namespace Gauntlet
 			public bool Succeeded;
 			public string Value;
 			public bool Fatal;
+
+			/// <summary>
+			/// The response value for use in a failure message, or a clear placeholder when the
+			/// target reported failure without a body (so the message never ends at a dangling "failed:").
+			/// </summary>
+			public string FormattedValue => string.IsNullOrWhiteSpace(Value) ? "<empty response>" : Value;
 		}
 
 		public static bool ValidateTarget(RpcTarget InTarget)
@@ -138,10 +144,8 @@ namespace Gauntlet
 			}
 			catch (Exception Ex)
 			{
-				string ErrorMessage = "Failed to Get Response as String";
-				Log.Error(KnownLogEvents.Gauntlet, "{ErrorMessage}: Message: {ExceptionMessage}, Stack trace: {StackTrace}",
-					ErrorMessage, Ex.Message, Ex.StackTrace);
-				throw new TestException("{0}: Message: {1}, Stack trace: {2}", ErrorMessage, Ex.Message, Ex.StackTrace);
+				string ErrorMsg = string.Format("Failed to Get Response as String. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace);
+				throw new TestException(ErrorMsg);
 			}
 		}
 
@@ -173,7 +177,6 @@ namespace Gauntlet
 			catch (Exception Ex)
 			{
 				string ErrorMsg = string.Format("Failed to Get Response as Object. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace);
-				Log.Error(ErrorMsg);
 				throw new TestException(ErrorMsg);
 			}
 
@@ -217,7 +220,6 @@ namespace Gauntlet
 			catch (Exception Ex)
 			{
 				string ErrorMsg = string.Format("Failed to Get Response as Object. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace);
-				Log.Error(ErrorMsg);
 				throw new TestException(ErrorMsg);
 			}
 
@@ -430,7 +432,7 @@ namespace Gauntlet
 			}
 			catch (Exception Ex)
 			{
-				throw new TestException(InTarget.LogError("QuitEditor RPC failed due to an exception. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace));
+				throw new TestException(string.Format("{0} - QuitEditor RPC failed due to an exception. Message: {1}, Stacktrace: {2}", InTarget.TargetName, Ex.Message, Ex.StackTrace));
 			}
 		}
 
@@ -465,7 +467,7 @@ namespace Gauntlet
 			}
 			catch (Exception Ex)
 			{
-				throw new TestException(InTarget.LogError("CheckFEngineLoopInitComplete RPC failed due to an unhandled exception. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace));
+				throw new TestException(string.Format("{0} - CheckFEngineLoopInitComplete RPC failed due to an unhandled exception. Message: {1}, Stacktrace: {2}", InTarget.TargetName, Ex.Message, Ex.StackTrace));
 			}
 		}
 
@@ -489,7 +491,9 @@ namespace Gauntlet
 
 			if (RpcResponse == null || !RpcResponse.IsSuccessStatusCode)
 			{
-				Log.Error(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed", RPCName);
+				// Tolerated: the sole caller polls this each tick, so a transient RPC failure is not an
+				// error. Report "not running" and let the caller's poll retry / time out as it decides.
+				Log.Verbose(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed", RPCName);
 				return new ScriptedBehaviorStatusResponse { IsRunning = false, BehaviorName = string.Empty };
 			}
 
@@ -500,7 +504,7 @@ namespace Gauntlet
 			}
 			catch(System.Text.Json.JsonException)
 			{
-				Log.Error(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed, malformed JSON input", RPCName);
+				Log.Verbose(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed, malformed JSON input", RPCName);
 			}
 			return new ScriptedBehaviorStatusResponse();
 		}
@@ -517,7 +521,9 @@ namespace Gauntlet
 			SimpleResponse Response = GetSimpleResponse(RpcResponse);
 			if (Response is null || !Response.Succeeded)
 			{
-				Log.Error(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed", RPCName);
+				// Tolerated: the sole caller polls this each tick, so a transient RPC failure is not an
+				// error. Report "not set" and let the caller's poll retry / time out as it decides.
+				Log.Verbose(KnownLogEvents.Gauntlet_TestEvent, "RPC call {RPCName} failed", RPCName);
 				return false;
 			}
 
@@ -582,7 +588,6 @@ namespace Gauntlet
 				{
 					ErrorMsg += $" The following targets never responded: {NamesMissing}";
 				}
-				Log.Error(ErrorMsg);
 
 				List<string> UnmatchedMessages = RpcExecutor.Instance.GetAllMessageStrings();
 				if (UnmatchedMessages.Count > 0)
@@ -590,7 +595,7 @@ namespace Gauntlet
 					Log.Warning($"At the time of failure, the following unhandled RPC messages were queued:\n{String.Join('\n', UnmatchedMessages)}");
 				}
 
-				throw new TestException(ErrorMsg);
+				throw new InterruptTestException(ErrorMsg);
 			}
 
 			Log.Info($"Message '{MessageCategory}' received from all RPC Targets!");
@@ -636,8 +641,7 @@ namespace Gauntlet
 				if (DateTime.UtcNow >= TimeoutEnd)
 				{
 					string ErrorMsg = string.Format("Polling timed out waiting for targets to be ready. {0} targets reported ready before timeout.", TargetsReportingReady);
-					Log.Error(ErrorMsg);
-					throw new TestException(ErrorMsg);
+					throw new InterruptTestException(ErrorMsg);
 				}
 
 				Log.Info("All RPC Targets Reported Ready!");
@@ -649,8 +653,7 @@ namespace Gauntlet
 			catch (Exception Ex)
 			{
 				string ErrorMsg = string.Format("PollAllTargetsForReady failed due to an unhandled exception. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace);
-				Log.Error(ErrorMsg);
-				throw new TestException(ErrorMsg);
+				throw new InterruptTestException(ErrorMsg);
 			}
 
 		}
@@ -724,8 +727,7 @@ namespace Gauntlet
 			}
 
 			string ErrorMsg = string.Format("Failed to retrieve endpoints from one or more processes. {0} targets retrieved RPCs before the operation timed out.", TargetsThatHaveRpcs);
-			Log.Error(ErrorMsg);
-			throw new TestException(ErrorMsg);
+			throw new InterruptTestException(ErrorMsg);
 		}
 		#endregion Target Setup and Ready
 	}
@@ -823,7 +825,9 @@ namespace Gauntlet
 			}
 			catch (TestException Exception)
 			{
-				Log.Error($"Automation test caused {Exception}");
+				// Tolerated here: the sole caller polls this in a DoUntil loop and retries, so a
+				// transient fault is not an error. Surface detail at Verbose; the caller decides.
+				Log.Verbose($"Automation test caused {Exception}");
 				OutResponse = null;
 				return false;
 			}
