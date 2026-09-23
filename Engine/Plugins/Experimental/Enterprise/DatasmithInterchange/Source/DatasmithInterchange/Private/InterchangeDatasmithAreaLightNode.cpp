@@ -100,3 +100,16 @@ bool UInterchangeDatasmithAreaLightNode::SetCustomSpotlightOuterAngle(const floa
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SpotlightOuterAngle, float);
 }
+
+FGuid UInterchangeDatasmithAreaLightNode::ComputeValueHash() const
+{
+	return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+		&UInterchangeDatasmithAreaLightNode::GetCustomLightType,
+		&UInterchangeDatasmithAreaLightNode::GetCustomLightShape,
+		&UInterchangeDatasmithAreaLightNode::GetCustomDimensions,
+		&UInterchangeDatasmithAreaLightNode::GetCustomColor,
+		&UInterchangeDatasmithAreaLightNode::GetCustomSourceRadius,
+		&UInterchangeDatasmithAreaLightNode::GetCustomSourceLength,
+		&UInterchangeDatasmithAreaLightNode::GetCustomSpotlightInnerAngle,
+		&UInterchangeDatasmithAreaLightNode::GetCustomSpotlightOuterAngle);
+}

@@ -14,6 +14,15 @@ FString UInterchangeBaseLightNode::GetTypeName() const
 	return TEXT("BaseLightNode");
 }
 
+FGuid UInterchangeBaseLightNode::ComputeValueHash() const
+{
+	return UE::Interchange::ValueHash::FromGetters(*this, FGuid(),
+		&UInterchangeBaseLightNode::GetCustomLightColor,
+		&UInterchangeBaseLightNode::GetCustomIntensity,
+		&UInterchangeBaseLightNode::GetCustomTemperature,
+		&UInterchangeBaseLightNode::GetCustomUseTemperature);
+}
+
 bool UInterchangeBaseLightNode::GetCustomLightColor(FLinearColor& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LightColor, FLinearColor)
@@ -57,6 +66,19 @@ bool UInterchangeBaseLightNode::SetCustomUseTemperature(bool AttributeValue)
 FString UInterchangeLightNode::GetTypeName() const
 {
 	return TEXT("LightNode");
+}
+
+FGuid UInterchangeLightNode::ComputeValueHash() const
+{
+	// #interchange_todo Support FRotator hash coming from the Datasmith translator for IES profiles. FRotator has
+	// no GetTypeHash in the engine.
+
+	return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+		&UInterchangeLightNode::GetCustomIntensityUnits,
+		&UInterchangeLightNode::GetCustomAttenuationRadius,
+		&UInterchangeLightNode::GetCustomIESTexture,
+		&UInterchangeLightNode::GetCustomUseIESBrightness,
+		&UInterchangeLightNode::GetCustomIESBrightnessScale);
 }
 
 bool UInterchangeLightNode::GetCustomIntensityUnits(EInterchangeLightUnits& AttributeValue) const
@@ -125,6 +147,14 @@ FString UInterchangePointLightNode::GetTypeName() const
 	return TEXT("PointLightNode");
 }
 
+FGuid UInterchangePointLightNode::ComputeValueHash() const
+{
+	return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+		&UInterchangePointLightNode::GetCustomUseInverseSquaredFalloff,
+		&UInterchangePointLightNode::GetCustomLightFalloffExponent,
+		&UInterchangePointLightNode::GetCustomSourceRadius);
+}
+
 bool UInterchangePointLightNode::GetCustomUseInverseSquaredFalloff(bool& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(UseInverseSquaredFalloff, bool)
@@ -160,6 +190,13 @@ FString UInterchangeSpotLightNode::GetTypeName() const
 	return TEXT("SpotLightNode");
 }
 
+FGuid UInterchangeSpotLightNode::ComputeValueHash() const
+{
+	return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+		&UInterchangeSpotLightNode::GetCustomInnerConeAngle,
+		&UInterchangeSpotLightNode::GetCustomOuterConeAngle);
+}
+
 bool UInterchangeSpotLightNode::GetCustomInnerConeAngle(float& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(InnerConeAngle, float)
@@ -183,6 +220,13 @@ bool UInterchangeSpotLightNode::SetCustomOuterConeAngle(float AttributeValue)
 FString UInterchangeRectLightNode::GetTypeName() const
 {
 	return TEXT("RectLightNode");
+}
+
+FGuid UInterchangeRectLightNode::ComputeValueHash() const
+{
+	return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+		&UInterchangeRectLightNode::GetCustomSourceWidth,
+		&UInterchangeRectLightNode::GetCustomSourceHeight);
 }
 
 bool UInterchangeRectLightNode::GetCustomSourceWidth(float& AttributeValue) const
@@ -210,6 +254,12 @@ FString UInterchangeDirectionalLightNode::GetTypeName() const
 	return TEXT("DirectionalLightNode");
 }
 
+FGuid UInterchangeDirectionalLightNode::ComputeValueHash() const
+{
+	return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+		&UInterchangeDirectionalLightNode::GetCustomLightSourceAngle);
+}
+
 bool UInterchangeDirectionalLightNode::GetCustomLightSourceAngle(float& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LightSourceAngle, float)
@@ -223,6 +273,13 @@ bool UInterchangeDirectionalLightNode::SetCustomLightSourceAngle(float Attribute
 FString UInterchangeSkyLightNode::GetTypeName() const
 {
 	return TEXT("SkyLightNode");
+}
+
+FGuid UInterchangeSkyLightNode::ComputeValueHash() const
+{
+	return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+		&UInterchangeSkyLightNode::GetCustomCubemapDependency,
+		&UInterchangeSkyLightNode::GetCustomSourceType);
 }
 
 bool UInterchangeSkyLightNode::GetCustomCubemapDependency(FString& AttributeValue) const

@@ -31,6 +31,8 @@ public:
 		return TypeName;
 	}
 
+	virtual FGuid ComputeValueHash() const override;
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Datasmith")
 	bool GetCustomLightType(EDatasmithAreaLightActorType& AttributeValue) const;
 

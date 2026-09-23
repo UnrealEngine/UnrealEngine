@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "Nodes/InterchangeValueHashInterface.h"
 
 #include "InterchangeLightNode.generated.h"
 
@@ -29,7 +30,7 @@ enum class EInterchangeSkyLightSourceType : uint8
 };
 
 UCLASS(MinimalAPI, BlueprintType)
-class UInterchangeBaseLightNode : public UInterchangeBaseNode
+class UInterchangeBaseLightNode : public UInterchangeBaseNode, public IInterchangeValueHashInterface
 {
 	GENERATED_BODY()
 
@@ -40,6 +41,8 @@ public:
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
 	UE_API virtual FString GetTypeName() const override;
+
+	UE_API virtual FGuid ComputeValueHash() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
 	UE_API bool GetCustomLightColor(FLinearColor& AttributeValue) const;
@@ -81,6 +84,8 @@ class UInterchangeLightNode : public UInterchangeBaseLightNode
 public:
 
 	UE_API virtual FString GetTypeName() const override;
+
+	UE_API virtual FGuid ComputeValueHash() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
 	UE_API bool GetCustomIntensityUnits(EInterchangeLightUnits& AttributeValue) const;
@@ -138,6 +143,8 @@ public:
 
 	UE_API virtual FString GetTypeName() const override;
 
+	UE_API virtual FGuid ComputeValueHash() const override;
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
 	UE_API bool GetCustomUseInverseSquaredFalloff(bool& AttributeValue) const;
 
@@ -171,6 +178,8 @@ public:
 
 	UE_API virtual FString GetTypeName() const override;
 
+	UE_API virtual FGuid ComputeValueHash() const override;
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SpotLight")
 	UE_API bool GetCustomInnerConeAngle(float& AttributeValue) const;
 
@@ -198,6 +207,8 @@ public:
 
 	UE_API virtual FString GetTypeName() const override;
 
+	UE_API virtual FGuid ComputeValueHash() const override;
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLight")
 	UE_API bool GetCustomSourceWidth(float& AttributeValue) const;
 
@@ -224,6 +235,8 @@ public:
 
 	UE_API virtual FString GetTypeName() const override;
 
+	UE_API virtual FGuid ComputeValueHash() const override;
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | DirectionalLight")
 	UE_API bool GetCustomLightSourceAngle(float& AttributeValue) const;
 
@@ -242,6 +255,8 @@ class UInterchangeSkyLightNode : public UInterchangeBaseLightNode
 public:
 
 	UE_API virtual FString GetTypeName() const override;
+
+	UE_API virtual FGuid ComputeValueHash() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkyLight")
 	UE_API bool GetCustomCubemapDependency(FString& TextureCubeNodeUid) const;

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "Nodes/InterchangeValueHashInterface.h"
 
 #include "InterchangeCameraNode.generated.h"
 
@@ -24,7 +25,7 @@ enum class EInterchangeAutoExposureMethod : uint8
 };
 
 UCLASS(BlueprintType, MinimalAPI)
-class UInterchangeBaseCameraNode : public UInterchangeBaseNode
+class UInterchangeBaseCameraNode : public UInterchangeBaseNode, public IInterchangeValueHashInterface
 {
 	GENERATED_BODY()
 
@@ -99,6 +100,17 @@ public:
 	bool SetCustomExposureShutterSpeed(const float& AttributeValue)
 	{
 		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ExposureShutterSpeed, float);
+	}
+
+	virtual FGuid ComputeValueHash() const override
+	{
+		return UE::Interchange::ValueHash::FromGetters(*this, FGuid(),
+			&UInterchangeBaseCameraNode::GetCustomNearClipPlane,
+			&UInterchangeBaseCameraNode::GetCustomAutoExposureMethod,
+			&UInterchangeBaseCameraNode::GetCustomExposureCompensation,
+			&UInterchangeBaseCameraNode::GetCustomExposureFstop,
+			&UInterchangeBaseCameraNode::GetCustomExposureISO,
+			&UInterchangeBaseCameraNode::GetCustomExposureShutterSpeed);
 	}
 
 private:
@@ -227,6 +239,19 @@ public:
 		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DepthOfFieldFstop, float);
 	}
 
+	virtual FGuid ComputeValueHash() const override
+	{
+		return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+			&UInterchangePhysicalCameraNode::GetCustomFocalLength,
+			&UInterchangePhysicalCameraNode::GetCustomFocusDistance,
+			&UInterchangePhysicalCameraNode::GetCustomSensorWidth,
+			&UInterchangePhysicalCameraNode::GetCustomSensorHeight,
+			&UInterchangePhysicalCameraNode::GetCustomSensorHorizontalOffset,
+			&UInterchangePhysicalCameraNode::GetCustomSensorVerticalOffset,
+			&UInterchangePhysicalCameraNode::GetCustomEnableDepthOfField,
+			&UInterchangePhysicalCameraNode::GetCustomDepthOfFieldFstop);
+	}
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(FocalLength);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(FocusDistance);
@@ -322,6 +347,16 @@ public:
 	bool SetCustomFieldOfView(const float& AttributeValue)
 	{
 		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(FieldOfView, float);
+	}
+
+	virtual FGuid ComputeValueHash() const override
+	{
+		return UE::Interchange::ValueHash::FromGetters(*this, Super::ComputeValueHash(),
+			&UInterchangeStandardCameraNode::GetCustomProjectionMode,
+			&UInterchangeStandardCameraNode::GetCustomWidth,
+			&UInterchangeStandardCameraNode::GetCustomFarClipPlane,
+			&UInterchangeStandardCameraNode::GetCustomAspectRatio,
+			&UInterchangeStandardCameraNode::GetCustomFieldOfView);
 	}
 
 private:
