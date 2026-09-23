@@ -403,6 +403,10 @@ void FDownlinkBandwidthManager::UpdateDefinedConfigFromDynamicConfig()
 	{
 		DefinedConfig.RolloutPercentage = FMath::Clamp(CachedDynamicConfig.RolloutPercentage.GetValue(), 0, 100);
 	}
+	if (CachedDynamicConfig.PriorityWeightExponent.IsSet())
+	{
+		DefinedConfig.PriorityWeightExponent = CachedDynamicConfig.PriorityWeightExponent.GetValue();
+	}
 	if (CachedDynamicConfig.EnableAdditionalGameplayProtection.IsSet())
 	{
 		DefinedConfig.EnableAdditionalGameplayProtection = CachedDynamicConfig.EnableAdditionalGameplayProtection.GetValue();
@@ -517,6 +521,69 @@ void FDownlinkBandwidthManager::Shutdown()
 		IModularFeatures::Get().OnModularFeatureRegistered().Remove(ModularFeatureRegisteredHandle);
 		ModularFeatureRegisteredHandle.Reset();
 	}
+}
+
+void FDownlinkBandwidthManager::ResetInternalState()
+{
+	{
+		UE::TScopeLock Lock(Mutex);
+
+		// Collected first because unregistering redistributes, which rebuilds TrackedServices.
+		TArray<UE::BandwidthManager::FServiceHandleID> ServicesToUnregister;
+		TrackedServices.GetKeys(ServicesToUnregister);
+
+		for (UE::BandwidthManager::FServiceHandleID ServiceID : ServicesToUnregister)
+		{
+			UnregisterMonitoredService(ServiceID);
+		}
+
+		PriorityBucketMapping.Empty();
+		PreviousAllocations.Empty();
+		NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+
+		CapKbps = 0;
+		ReservedGameplayBandwidthKbps = UE::BandwidthManager::DefaultReservedGameplayBandwidthKbps;
+		MinReservedGameplayBandwidthKbps = UE::BandwidthManager::DefaultMinReservedGameplayBandwidthKbps;
+
+		GameplayBandwidthQualityPaddingKbps = 0;
+		GameplayPaddingReductionStartTime = 0.0f;
+		CurrentGameplayNetworkingScore = UE::BandwidthManager::FGameplayBandwidthProtectionScoring{};
+		PreviousGameplayPerformanceProportion = 0.0f;
+		CurrentGameplayPerformanceProportion = 0.0f;
+		CurrentGameplayScoringDelta = 0.0f;
+
+		CurrentGameplayPriorityState = UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay;
+
+		TelemetryDecisionCount = 0;
+		TelemetryReallocationCount = 0;
+		TelemetryAllocatorErrors = 0;
+		TelemetryGameplayScoreSum = 0.0;
+		TelemetryGameplayScoreDeltaSum = 0.0;
+		TelemetryGameplayPaddingKbpsSum = 0.0;
+		TelemetryGameplaySampleCount = 0;
+		TelemetryGameplayPaddingActiveCount = 0;
+		TelemetryGameplayScoreDeltaSampleCount = 0;
+
+		bCanPriorityBucketBandwidthCapErrorLog = true;
+
+		CachedDynamicConfig = FBandwidthAllocatorDynamicConfig{};
+
+#if CSV_PROFILER_STATS
+		CsvPreviousDecisionCount = 0;
+		CsvPreviousReallocationCount = 0;
+		CsvPreviousAllocatorErrors = 0;
+		bCSVMetadataSet = false;
+#endif
+	}
+
+	{
+		UE::TScopeLock BandwidthLock(BandwidthChangedMutex);
+		LastMeasurementTimeSec = 0.0;
+		LastBandwidthMeasurementBps = 0;
+		bAvailableBandwidthChanged = true;
+	}
+
+	UpdateDefinedConfigFromCVars();
 }
 
 IBandwidthMeasurementToolFeature* FDownlinkBandwidthManager::GetMeasurementToolFeature() const

@@ -89,6 +89,12 @@ namespace UE::BandwidthManager
 	// Smallest value to report back to services when bandwidth is being throttle for gameplay
 	constexpr int32 MinimumEnforcementBandwidthKbps = 1;
 
+	// Bandwidth reserved during gameplay before any configuration is applied
+	constexpr int32 DefaultReservedGameplayBandwidthKbps = 10000;
+
+	// Floor for the gameplay reserve before any configuration is applied
+	constexpr int32 DefaultMinReservedGameplayBandwidthKbps = 500;
+
 	// Callback used when EBandwidthDistributionPriorityState changes.
 	using FOnPriorityStateChange = TFunction<void(UE::BandwidthManager::EBandwidthDistributionPriorityState)>;
 
@@ -213,6 +219,17 @@ public:
 	void Initialize();
 	void Shutdown();
 
+	// Core logic loop that checks for config changes, distributes bandwidth and updates telemetry tracking
+	// Public so UnitTests can drive a re-evaluation without waiting for the polling tick.
+	UE_API void Tick();
+
+	/**
+	 * Returns the manager to the state a freshly constructed one holds, keeping the polling tick,
+	 * the measurement tool binding and every registered delegate.
+	 * Unregisters every registered service as well
+	 */
+	UE_API void ResetInternalState();
+
 	// Service Initialization and registration with Distribution Manager, FOnBandwidthUpdate will report back in Kbps 
 	UE_API UE::BandwidthManager::FServiceHandleID RegisterMonitoredService(
 		const FString& ServiceName,
@@ -320,9 +337,6 @@ public:
 	UE_API void UpdateDefinedConfigFromDynamicConfig();
 
 private:
-	// Called once per frame/tick to apply an updated allotment based on active services
-	void Tick();
-
 #if CSV_PROFILER_STATS
 	// Emits allocator state, per-tick deltas, and measurement data to the CSV profiler
 	void UpdateCsvStats();
@@ -379,10 +393,10 @@ private:
 	int32 CapKbps = 0;
 
 	// The amount of bandwidth to reserve during gameplay
-	int32 ReservedGameplayBandwidthKbps = 10000;
+	int32 ReservedGameplayBandwidthKbps = UE::BandwidthManager::DefaultReservedGameplayBandwidthKbps;
 
 	// The minimum amount of bandwidth to reserve during gameplay
-	int32 MinReservedGameplayBandwidthKbps = 500;
+	int32 MinReservedGameplayBandwidthKbps = UE::BandwidthManager::DefaultMinReservedGameplayBandwidthKbps;
 
 	// The Current amount of additional bandwidth being used to protect gameplay networking
 	int32 GameplayBandwidthQualityPaddingKbps = 0;

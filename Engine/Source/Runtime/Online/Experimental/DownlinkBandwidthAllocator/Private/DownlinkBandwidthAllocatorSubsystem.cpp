@@ -17,6 +17,14 @@ bool UDownlinkBandwidthAllocatorSubsystem::ShouldCreateSubsystem(UObject* Outer)
 	{
 		return false;
 	}
-	
+
+	// Only create an instance if there is no game-side override implementation
+	TArray<UClass*> ChildClasses;
+	GetDerivedClasses(GetClass(), ChildClasses, false);
+	if (ChildClasses.Num() > 0)
+	{
+		return false;
+	}
+
 	return Super::ShouldCreateSubsystem(Outer);
 }

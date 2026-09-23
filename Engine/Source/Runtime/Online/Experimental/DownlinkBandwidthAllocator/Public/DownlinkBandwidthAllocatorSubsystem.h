@@ -16,8 +16,11 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthAllocator, Log, All);
 /**
  * UDownlinkBandwidthAllocatorSubsystem
  * TODO: Move logic from DownlinkBandwidthManager.cpp into this Subsystem
+ *
+ * This subsystem is Created if no child subsystem exists, so we should only have one
+ * instantiated class of this type (engine or licensee implementation)
  */
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI)
 class UDownlinkBandwidthAllocatorSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
