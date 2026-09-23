@@ -200,7 +200,11 @@ public:
 	FVector GetChannelPlaneProjectionFixedNormal() const { return ChannelPlaneProjectionFixedNormal; }
 
 	const TArray<FPhysicalMaterialChannel>& GetPhysicalMaterialChannels() const { return PhysicalMaterialChannels; }
+	void SetPhysicalMaterialChannels(const TArray<FPhysicalMaterialChannel>& InPhysicalMaterialChannels) { PhysicalMaterialChannels = InPhysicalMaterialChannels; }
+
 	UPhysicalMaterial* GetDefaultPhysicalMaterial() const { return DefaultPhysicalMaterial; }
+
+	UE_API void SetDefaultPhysicalMaterial(UPhysicalMaterial* InDefaultPhysicalMaterial);
 
 	// Enumerarion Provider Interface
 	UE_API virtual bool ResolveValue(FName EntryName, int32& OutValue, int32 DefaultValue = 0) const override;

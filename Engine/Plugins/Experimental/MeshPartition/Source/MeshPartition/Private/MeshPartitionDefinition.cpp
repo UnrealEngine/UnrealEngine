@@ -72,6 +72,11 @@ TConstArrayView<MeshPartition::FCompiledSectionBuildVariant> UMeshPartitionDefin
 	return CompiledSectionBuildVariants;
 }
 
+void UMeshPartitionDefinition::SetDefaultPhysicalMaterial(UPhysicalMaterial* InDefaultPhysicalMaterial)
+{
+	DefaultPhysicalMaterial = InDefaultPhysicalMaterial;
+}
+
 #if WITH_EDITOR
 void UMeshPartitionDefinition::SetPreviewSectionBuildVariant(const MeshPartition::FCommonBuildVariant& InNewPreviewBuildVairant)
 {
