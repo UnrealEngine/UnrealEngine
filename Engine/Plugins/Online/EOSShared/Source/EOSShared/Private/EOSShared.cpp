@@ -175,6 +175,22 @@ const TCHAR* LexToString(const EOS_EFriendsStatus FriendStatus)
 	}
 }
 
+const TCHAR* LexToString(const EOS_ELoginCredentialType LoginCredentialType)
+{
+	switch (LoginCredentialType)
+	{
+		case EOS_ELoginCredentialType::EOS_LCT_Password:		return TEXT("Password");
+		case EOS_ELoginCredentialType::EOS_LCT_ExchangeCode:	return TEXT("ExchangeCode");
+		case EOS_ELoginCredentialType::EOS_LCT_PersistentAuth:	return TEXT("PersistentAuth");
+		case EOS_ELoginCredentialType::EOS_LCT_DeviceCode:		return TEXT("DeviceCode");
+		case EOS_ELoginCredentialType::EOS_LCT_Developer:		return TEXT("Developer");
+		case EOS_ELoginCredentialType::EOS_LCT_RefreshToken:	return TEXT("RefreshToken");
+		case EOS_ELoginCredentialType::EOS_LCT_AccountPortal:	return TEXT("AccountPortal");
+		case EOS_ELoginCredentialType::EOS_LCT_ExternalAuth:	return TEXT("ExternalAuth");
+		default: checkNoEntry();								return TEXT("Unknown");
+	}
+}
+
 const TCHAR* LexToString(const EOS_ELoginStatus LoginStatus)
 {
 	switch (LoginStatus)

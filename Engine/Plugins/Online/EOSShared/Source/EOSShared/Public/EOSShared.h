@@ -93,6 +93,7 @@ EOSSHARED_API const TCHAR* LexToString(const EOS_EAuthTokenType AuthTokenType);
 EOSSHARED_API const TCHAR* LexToString(const EOS_EDesktopCrossplayStatus DesktopCrossplayStatus);
 EOSSHARED_API const TCHAR* LexToString(const EOS_EExternalAccountType ExternalAccountType);
 EOSSHARED_API const TCHAR* LexToString(const EOS_EFriendsStatus FriendStatus);
+EOSSHARED_API const TCHAR* LexToString(const EOS_ELoginCredentialType LoginCredentialType);
 EOSSHARED_API const TCHAR* LexToString(const EOS_ELoginStatus LoginStatus);
 EOSSHARED_API const TCHAR* LexToString(const EOS_ENetworkStatus NetworkStatus);
 EOSSHARED_API const TCHAR* LexToString(const EOS_ERTCAudioInputStatus Status);
