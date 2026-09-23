@@ -2,23 +2,18 @@
 
 #include "DataInterface/NiagaraDataInterfaceSocketReader.h"
 #include "Components/PrimitiveComponent.h"
-#include "GameFramework/Pawn.h"
 #include "NiagaraCompileHashVisitor.h"
-#include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraTypes.h"
 #include "NiagaraActorSceneComponentSocketUtils.h"
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraSystemInstance.h"
-#include "NiagaraWorldManager.h"
 
 #include "Components/SceneComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/StaticMeshSocket.h"
 #include "ShaderCompilerCore.h"
 
 #include "RenderGraphBuilder.h"
@@ -31,7 +26,7 @@
 
 namespace NDISocketReaderLocal
 {
-	static bool GDisableTransformReadType = 0;
+	static bool GDisableTransformReadType = false;
 	static FAutoConsoleVariableRef CVarDisableTransformReadType(
 		TEXT("fx.Niagara.SocketReaderDI.DisableTransformReadType"),
 		GDisableTransformReadType,
@@ -113,6 +108,7 @@ namespace NDISocketReaderLocal
 	{
 		virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return sizeof(FGameToRenderInstanceData); }
 
+		static constexpr int32 FloatsPerTransform = 10;
 		static void CopyTransforms(uint8* OutBuffer, TConstArrayView<FTransform3f> Transforms)
 		{
 			float* OutFloats = reinterpret_cast<float*>(OutBuffer);
@@ -132,7 +128,7 @@ namespace NDISocketReaderLocal
 				OutFloats[7] = Scale.X;
 				OutFloats[8] = Scale.Y;
 				OutFloats[9] = Scale.Z;
-				OutFloats += 10;
+				OutFloats += FloatsPerTransform;
 			}
 		}
 
@@ -153,7 +149,7 @@ namespace NDISocketReaderLocal
 			{
 				InstanceData->bNeedsRenderUpdate = false;
 
-				const int32 TransformGpuSize = 10 * 4;
+				const int32 TransformGpuSize = FloatsPerTransform * sizeof(float);
 				const int32 SocketTableSize = InstanceData->SocketFilterUnfilteredIndex.Num() * InstanceData->SocketFilterUnfilteredIndex.GetTypeSize();
 				const int32 SocketTransformSize = InstanceData->SocketTransforms.Num() * TransformGpuSize;
 				const int32 BufferSize = SocketTableSize + (SocketTransformSize * 2);
@@ -192,7 +188,7 @@ namespace NDISocketReaderLocal
 			InstanceDataFromGT->~FGameToRenderInstanceData();
 		}
 
-		virtual void PreStage(const FNDIGpuComputePreStageContext& Context)
+		virtual void PreStage(const FNDIGpuComputePreStageContext& Context) override
 		{
 			const FNiagaraSystemInstanceID SystemInstanceID = Context.GetSystemInstanceID();
 			FInstanceData_RenderThread& InstanceData = SystemInstancesToInstanceData_RT.FindChecked(SystemInstanceID);
@@ -714,7 +710,7 @@ void UNiagaraDataInterfaceSocketReader::DestroyPerInstanceData(void* PerInstance
 {
 	using namespace NDISocketReaderLocal;
 
-	FInstanceData_GameThread* InstanceData = (FInstanceData_GameThread*)PerInstanceData;
+	FInstanceData_GameThread* InstanceData = static_cast<FInstanceData_GameThread*>(PerInstanceData);
 	InstanceData->~FInstanceData_GameThread();
 
 	ENQUEUE_RENDER_COMMAND(RemoveProxy)
@@ -838,7 +834,7 @@ void UNiagaraDataInterfaceSocketReader::DrawDebugHud(FNDIDrawDebugHudContext& De
 	UCanvas* Canvas = DebugHudContext.GetCanvas();
 	if (DebugHudContext.IsVerbose() && ResolvedObject && Canvas)
 	{
-		for ( const FTransform3f SocketTransform : InstanceData_GT->SocketTransforms )
+		for (const FTransform3f& SocketTransform : InstanceData_GT->SocketTransforms)
 		{
 			const FTransform WorldTransform = FTransform(SocketTransform) * InstanceData_GT->ComponentToWorld;
 			const FVector SocketLocation = WorldTransform.GetLocation();
