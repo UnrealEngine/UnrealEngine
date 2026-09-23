@@ -2341,7 +2341,8 @@ private:
             if (const CDefinition* BaseOverrideEnclosingDefinition =
                     Definition.GetBaseClassOverriddenDefinition().GetEnclosingDefinition())
             {
-                if (!ShouldGenerate(*BaseOverrideEnclosingDefinition, false))
+                if (!ShouldGenerate(*BaseOverrideEnclosingDefinition, false)
+                    || !IsUsable(*BaseOverrideEnclosingDefinition))
                 {
                     return false;
                 }

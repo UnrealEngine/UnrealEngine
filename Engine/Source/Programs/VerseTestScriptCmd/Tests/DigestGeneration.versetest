@@ -1051,3 +1051,29 @@ assert_digest_generated
 
         MakeLocalizableValue<epic_internal>(V:llm_string):localizable_llm_string = external{}
 }
+
+# A public class in a PublicAPI package may derive from a public class that lives in an InternalAPI package. The
+# public digest can't name that base class, so the superclass is publified past it; the members overriding it have
+# to be culled too, otherwise the digest fails to compile because the <override> has nothing to override.
+assert_digest_generated
+{
+    vpackage(InternalApiLibrary, /Verse.org/InternalApi, ?Scope := InternalAPI):
+        snippet:
+            base_template<public> := class:
+                FieldA<public>:int = 1
+                FieldB<public>():void = {}
+
+    vpackage(P0, /Verse.org/Test, ?Scope := PublicAPI, ?Dependencies := (InternalApiLibrary)):
+        snippet:
+            using { /Verse.org/InternalApi }
+            derived_template<public> := class<concrete>(base_template):
+                FieldA<override>:int = 2
+                FieldB<override>():void = {}
+                FieldC<public>:int = 3
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /Verse.org/Test
+        derived_template<public> := class<concrete>:
+            FieldC<public>:int = external{}
+}
+

@@ -5062,8 +5062,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     return;
                 }
 
-                // It should have a `vpackage` macro and then at least one `expected_digest` macro after that to
-                // test generating different digest variants.
+                // It should have one or more `vpackage` macros and then at least one `expected_digest` macro after
+                // that to test generating different digest variants.
                 const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause = MacroNode.GetClause(0);
                 if (ArgClause->GetChildCount() < 2)
                 {
@@ -5071,8 +5071,17 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     return;
                 }
 
-                const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageMacro = ArgClause->GetChildren()[0];
-                if (!IsMacroIdentifier(*VPackageMacro, "vpackage"))
+                // Count the leading `vpackage` macros; everything after them must be `expected_digest` macros.
+                int32_t NumVPackageMacros = 0;
+                for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : ArgClause->GetChildren())
+                {
+                    if (!IsMacroIdentifier(*Child, "vpackage"))
+                    {
+                        break;
+                    }
+                    ++NumVPackageMacros;
+                }
+                if (NumVPackageMacros == 0 || NumVPackageMacros == ArgClause->GetChildCount())
                 {
                     ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
                     return;
@@ -5124,7 +5133,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ArgClause,
                     AssertSnippet,
                     0,
-                    0); // We only want to transfer the `vpackage` clause, and nothing else.
+                    NumVPackageMacros - 1); // We only want to transfer the `vpackage` clauses, and nothing else.
                 AssertPackage->AppendChild(AssertSnippet);
                 uLang::TOptional<uLang::TSRef<uLang::CSemanticProgram>> Program;
                 const int32 UserCodeStart = AssertProject->GetChildCount();
