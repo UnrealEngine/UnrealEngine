@@ -1295,8 +1295,11 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(TScriptInterface<
 	URigVMGraph* Model = ModelNode->GetGraph();
 	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(Model);
 
-	FToolMenuSection& NavigationSection = Menu->AddSection("RigVMEditorContextMenuNavigation", LOCTEXT("NavigationHeader", "Navigation"));
-	FToolMenuSection& OrganizationSection = Menu->AddSection("RigVMEditorContextMenuOrganization", LOCTEXT("OrganizationHeader", "Organization"));
+	Menu->AddSection("RigVMEditorContextMenuNavigation", LOCTEXT("NavigationHeader", "Navigation"));
+	Menu->AddSection("RigVMEditorContextMenuOrganization", LOCTEXT("OrganizationHeader", "Organization"));
+	// Re-resolve after both adds; the second AddSection can reallocate Sections and dangle the first ref.
+	FToolMenuSection& NavigationSection = Menu->FindOrAddSection("RigVMEditorContextMenuNavigation");
+	FToolMenuSection& OrganizationSection = Menu->FindOrAddSection("RigVMEditorContextMenuOrganization");
 
 	check(EdGraphNode);
 	check(ModelNode);
