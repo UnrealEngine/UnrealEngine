@@ -542,8 +542,8 @@ namespace LowLevelTests.Coverage.Commands
 				return;
 			}
 
-			// Pin LLVM tool resolution to the toolchain that built this module's binary.
-			VersionNumber ExpectedCompilerVersion = CoverageMerger.FindBuiltCompilerVersion(TargetName, Platform, Configuration);
+			// Read the receipt of the actually-built target (TargetNameFinal), not the UBT command-line TargetName.
+			VersionNumber ExpectedCompilerVersion = CoverageMerger.FindBuiltCompilerVersion(TargetNameFinal, Platform, Configuration);
 
 			List<CoverageMerger.BuildInput> ModuleBuilds = new List<CoverageMerger.BuildInput> { new CoverageMerger.BuildInput(ModuleExecutable, ModuleArchiveDir) };
 			bool Succeeded = CoverageMerger.MergeAndGenerateReport(ModuleBuilds, ModuleArchiveDir, "lcov", MethodOnly,
