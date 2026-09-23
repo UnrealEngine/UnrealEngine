@@ -24,6 +24,7 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "DebugViewModeHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/PointLight.h"
@@ -1861,27 +1862,41 @@ void FSceneCaptureToolsetSpec::Define()
 			}
 		}
 
-		// Use the renderer's runtime predicate, not just WITH_DEBUG_VIEW_MODES.
-		const TArray<FString> DebugViewModeGated = {
-			TEXT("Wireframe"),                TEXT("PlayerCollision"),  TEXT("VisibilityCollision"),
-			TEXT("ShaderComplexity"),         TEXT("QuadOverdraw"),     TEXT("ShaderComplexityWithQuads"),
-			TEXT("StationaryLightOverlap"),   TEXT("LightmapDensity"),  TEXT("LODColoration"),
-			TEXT("HLODColoration"),
-		};
-		for (const FString& Name : DebugViewModeGated)
+		// Use the renderer's runtime predicates, not just WITH_DEBUG_VIEW_MODES.
+		struct FDebugViewModeGate
 		{
+			const TCHAR* Name;
+			EDebugViewShaderMode ShaderMode;
+		};
+		const FDebugViewModeGate DebugViewModeGated[] = {
+			{ TEXT("Wireframe"),                      DVSM_None },
+			{ TEXT("PlayerCollision"),                DVSM_None },
+			{ TEXT("VisibilityCollision"),            DVSM_None },
+			{ TEXT("ShaderComplexity"),               DVSM_ShaderComplexity },
+			{ TEXT("QuadOverdraw"),                   DVSM_QuadComplexity },
+			{ TEXT("ShaderComplexityWithQuads"),      DVSM_ShaderComplexityContainedQuadOverhead },
+			{ TEXT("StationaryLightOverlap"),         DVSM_None },
+			{ TEXT("LightmapDensity"),                DVSM_None },
+			{ TEXT("LODColoration"),                  DVSM_None },
+			{ TEXT("HLODColoration"),                 DVSM_None },
+		};
+		for (const FDebugViewModeGate& Gate : DebugViewModeGated)
+		{
+			const bool bExpectedAvailable = AllowDebugViewmodes()
+				&& (Gate.ShaderMode == DVSM_None
+					|| AllowDebugViewShaderMode(Gate.ShaderMode, GMaxRHIShaderPlatform, GMaxRHIFeatureLevel));
 			bool bFound = false;
 			for (const FSceneCaptureMode& M : Modes)
 			{
-				if (M.Name == Name)
+				if (M.Name == Gate.Name)
 				{
 					bFound = true;
-					TestEqual(FString::Printf(TEXT("'%s' bAvailable tracks AllowDebugViewmodes()"), *Name),
-						M.bAvailable, AllowDebugViewmodes());
+					TestEqual(FString::Printf(TEXT("'%s' bAvailable tracks renderer gates"), Gate.Name),
+						M.bAvailable, bExpectedAvailable);
 					break;
 				}
 			}
-			TestTrue(FString::Printf(TEXT("'%s' present in ListModes"), *Name), bFound);
+			TestTrue(FString::Printf(TEXT("'%s' present in ListModes"), Gate.Name), bFound);
 		}
 
 		// Nanite visualization must be unavailable when the renderer would skip it.
