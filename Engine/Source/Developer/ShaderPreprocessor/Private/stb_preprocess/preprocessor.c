@@ -411,14 +411,19 @@ static err_charbuf12 error_char(char ch)
 #define INT_STR_SIZE 12
 static char* preprocessor_line_dtoa(char q[INT_STR_SIZE], int number)
 {
-	static const char digits[10 + 1] = "0123456789";
+	static const char first_digit[10 + 1] = " 123456789";
 	static const char digit_pairs[200 + 1] =
 		"0001020304050607080910111213141516171819202122232425262728293031323334353637383940414243444546474849"
 		"5051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
 
-	if (number <= 999)
+	if (number < 1)
 	{
-		static const char first_digit[10 + 1] = " 123456789";
+		// if 0 or negative is given, just output '0'
+		q[0] = '0';
+		return q + 1;
+	}
+	else if (number <= 999)
+	{
 		int n = number % 100;
 		int leading = number / 100;
 		q[0] = first_digit[leading];
@@ -4238,7 +4243,8 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			char* number_end = NULL;
 			long long int line_number = strtoll(p, &number_end, 10);
-			if (!number_end || number_end == p || llabs(line_number) >= INT_MAX)
+			// The line number must be a positive value in [0, INT_MAX).
+			if (!number_end || number_end == p || line_number < 0 || line_number >= INT_MAX)
 			{
 				do_error_code(cs, PP_RESULT_invalid_line_linenumber, "Invalid #line line number");
 				goto line_done;

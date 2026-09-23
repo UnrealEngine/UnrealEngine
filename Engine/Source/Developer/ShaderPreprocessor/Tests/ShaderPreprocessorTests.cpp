@@ -923,6 +923,49 @@ TEST_CASE("Shaders::ShaderPreprocessor::LineDirectiveStartsOutput", "[EditorCont
 	CHECK(strncmp(Result.Source, "#line", 5) == 0);
 }
 
+TEST_CASE("Shaders::ShaderPreprocessor::LineDirectiveNumberIsRejectedIfNotPositive", "[EditorContext][EngineFilter]")
+{
+	// small negative: previously an out-of-bounds read of the digit table
+	{
+		FShaderSource Source = FShaderSource(ANSITEXTVIEW("float a;\n" "#" "line -5\n" "float b;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(HasDiagnosticContaining(Result, "Invalid #line line number"));
+	};
+
+	// large negative: previously a wild read that crashed
+	{
+		FShaderSource Source = FShaderSource(ANSITEXTVIEW("float a;\n" "#" "line -2000000000\n" "float b;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(HasDiagnosticContaining(Result, "Invalid #line line number"));
+	}
+	// INT_MAX and above are rejected by the upper bound
+	{
+		FShaderSource Source = FShaderSource(ANSITEXTVIEW("float a;\n" "#" "line 2147483647\n" "float b;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(HasDiagnosticContaining(Result, "Invalid #line line number"));
+	}
+
+	// Valid positive line numbers still work and are still emitted.
+	{
+		FShaderSource Source = FShaderSource(ANSITEXTVIEW("float a;\n" "#" "line 0\n" "float b;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		CHECK(ResultContains(Result, "#line 0 \"preprocessor_test\""));
+	}
+	{
+		FShaderSource Source(ANSITEXTVIEW("float a;\n" "#" "line 42\n" "float b;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		CHECK(ResultContains(Result, "#line  42 \"preprocessor_test\""));
+	}
+	{
+		FShaderSource Source(ANSITEXTVIEW("float a;\n" "#" "line 100 \"other.usf\"\n" "float b;\n"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		CHECK(ResultContains(Result, "#line 100 \"other.usf\""));
+	}
+}
+
 TEST_CASE("Shaders::ShaderPreprocessor::EmptyMacroBody", "[EditorContext][EngineFilter]")
 {
 	// An object-like macro with no body expands to nothing, emitted as a single space so the tokens on
