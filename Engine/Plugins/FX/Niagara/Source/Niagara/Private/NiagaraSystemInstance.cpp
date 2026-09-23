@@ -2807,8 +2807,6 @@ void FNiagaraSystemInstance::Tick_Concurrent(bool bEnqueueGPUTickIfNeeded)
 		return;
 	}
 
-	FScopeCycleCounter SystemStat(System->GetStatID(true, true));
-
 	for (const FNiagaraEmitterExecutionIndex& EmitterExecIdx : EmitterExecutionOrder)
 	{
 		if (EmittersShouldTick[EmitterExecIdx.EmitterIndex])
