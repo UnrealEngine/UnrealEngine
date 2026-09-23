@@ -462,6 +462,20 @@ public:
 	static COREUOBJECT_API void SetScriptMaximumLoopIterations( const int32 MaximumLoopIterations );
 	static COREUOBJECT_API void SwapScriptMaximumLoopIterations(int32& InOutMaximumLoopIterations);
 	static COREUOBJECT_API bool IsDebuggingEnabled();
+
+	// Depth of active FScopedClaimScriptException guards on this thread. A listener can defer to
+	// claims taken after its own scope started by comparing depths at each point.
+	static COREUOBJECT_API int32 GetScriptExceptionClaimDepth();
+};
+
+// RAII: increments FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() for its lifetime.
+struct FScopedClaimScriptException
+{
+	COREUOBJECT_API FScopedClaimScriptException();
+	COREUOBJECT_API ~FScopedClaimScriptException();
+
+	FScopedClaimScriptException(const FScopedClaimScriptException&) = delete;
+	FScopedClaimScriptException& operator=(const FScopedClaimScriptException&) = delete;
 };
 
 #if DO_BLUEPRINT_GUARD

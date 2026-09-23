@@ -88,6 +88,10 @@ struct FScriptExceptionCapture
 {
 	bool bCaught = false;
 	FString Message;
+	// FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() when this capture started; only a
+	// claim already active then owns it, so a nested call's own capture (and any claim it takes)
+	// is unaffected.
+	int32 ClaimDepthAtInstall = 0;
 };
 
 // The innermost currently-active InvokeFunctionCall's capture, or null between calls. Game
@@ -98,7 +102,8 @@ FScriptExceptionCapture* GCurrentScriptExceptionCapture = nullptr;
 
 void HandleScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
-	if (!GCurrentScriptExceptionCapture)
+	if (!GCurrentScriptExceptionCapture ||
+		FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() > GCurrentScriptExceptionCapture->ClaimDepthAtInstall)
 	{
 		return;
 	}
@@ -745,6 +750,7 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 	FDelegateHandle LocalScriptExceptionDelegateHandle;
 	if (InFunc != UE::Python::Private::GetRaiseScriptErrorFunction())
 	{
+		ScriptExceptionCapture.ClaimDepthAtInstall = FBlueprintCoreDelegates::GetScriptExceptionClaimDepth();
 		UE::Python::Private::GCurrentScriptExceptionCapture = &ScriptExceptionCapture;
 #if WITH_EDITORONLY_DATA
 		UE::Python::Private::EnsureScriptExceptionHandlerInstalled();
@@ -770,7 +776,9 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 	InObj->ProcessEvent((UFunction*)InFunc, InBaseParamsAddr);
 	Py_END_ALLOW_THREADS
 
-	if (ScriptExceptionCapture.bCaught)
+	// bThrewException may already be set by the FScopedScriptExceptionHandler lambda above (a
+	// different, non-overlapping exception channel); don't clobber whichever fired first.
+	if (ScriptExceptionCapture.bCaught && !bThrewException)
 	{
 		FPyScopedGIL GIL;
 		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *ScriptExceptionCapture.Message);

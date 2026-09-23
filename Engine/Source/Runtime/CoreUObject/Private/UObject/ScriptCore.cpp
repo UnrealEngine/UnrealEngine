@@ -225,6 +225,26 @@ FBlueprintContext* FBlueprintContext::GetThreadSingleton()
 	return Result;
 }
 
+namespace
+{
+	thread_local int32 GScriptExceptionClaimDepth = 0;
+}
+
+int32 FBlueprintCoreDelegates::GetScriptExceptionClaimDepth()
+{
+	return GScriptExceptionClaimDepth;
+}
+
+FScopedClaimScriptException::FScopedClaimScriptException()
+{
+	++GScriptExceptionClaimDepth;
+}
+
+FScopedClaimScriptException::~FScopedClaimScriptException()
+{
+	--GScriptExceptionClaimDepth;
+}
+
 void FBlueprintCoreDelegates::ThrowScriptException(const UObject* ActiveObject, FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
 	bool bShouldLogWarning = true;

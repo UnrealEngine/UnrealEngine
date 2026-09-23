@@ -17,7 +17,9 @@ namespace UE::ToolsetRegistry
 				FBlueprintCoreDelegates::OnScriptException,
 				FBlueprintCoreDelegates::OnScriptException.AddRaw(
 					this, &FToolCallExceptionHandler::OnScriptException)))
-	{}
+	{
+		ScriptExceptionClaim.Emplace();
+	}
 
 	void FToolCallExceptionHandler::OnScriptException(
 			const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
@@ -130,6 +132,7 @@ namespace UE::ToolsetRegistry
 	void FToolCallExceptionHandler::StopCapturing()
 	{
 		ScriptExceptionHandle.Reset();
+		ScriptExceptionClaim.Reset();
 	}
 }
 

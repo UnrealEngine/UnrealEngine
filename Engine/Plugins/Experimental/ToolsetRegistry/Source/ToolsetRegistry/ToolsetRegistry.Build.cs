@@ -22,6 +22,7 @@ public class ToolsetRegistry : ModuleRules
 			{
 				"AsyncFunctionResult",
 				"Core",
+				"CoreUObject",
 				"ToolsetCore",
 			}
 			);
@@ -31,7 +32,6 @@ public class ToolsetRegistry : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
-				"CoreUObject",
 				"DeveloperSettings",
 				"ImageCore",
 				"ImageWrapper",

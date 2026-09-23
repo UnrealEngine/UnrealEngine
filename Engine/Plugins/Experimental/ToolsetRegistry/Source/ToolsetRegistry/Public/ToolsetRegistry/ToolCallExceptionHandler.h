@@ -5,7 +5,9 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
+#include "UObject/Script.h"
 #include "UObject/Stack.h"
 
 #include "ToolsetRegistry/DelegateHandle.h"
@@ -82,6 +84,9 @@ namespace UE::ToolsetRegistry
 		FDelegateHandleRaii ScriptExceptionHandle;
 		// Raised script exception message.
 		FString ScriptException;
+		// Claims OnScriptException broadcasts for this scope, so other listeners (e.g.
+		// PythonScriptPlugin) defer to this handler instead of also reacting to them.
+		TOptional<FScopedClaimScriptException> ScriptExceptionClaim;
 	};
 }
 
