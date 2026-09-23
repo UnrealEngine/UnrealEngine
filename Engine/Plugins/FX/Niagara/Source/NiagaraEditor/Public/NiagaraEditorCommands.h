@@ -32,6 +32,8 @@ public:
 	TSharedPtr<FUICommandInfo> ModuleVersioning;
 	TSharedPtr<FUICommandInfo> EmitterVersioning;
 	TSharedPtr<FUICommandInfo> ResetSimulation;
+	TSharedPtr<FUICommandInfo> JumpToFirstParameterWrite;
+	TSharedPtr<FUICommandInfo> JumpToParameterUsage;
 	TSharedPtr<FUICommandInfo> SelectNextUsage;
 	TSharedPtr<FUICommandInfo> CreateAssetFromSelection;
 

@@ -55,6 +55,12 @@ private:
 
 	void RenameSelectedEntries();
 
+	bool CanJumpToParameterUsage() const;
+
+	void JumpToFirstParameterWrite() const;
+
+	void JumpToParameterUsage() const;
+
 private:
 	TSharedRef<FUICommandList> Commands;
 

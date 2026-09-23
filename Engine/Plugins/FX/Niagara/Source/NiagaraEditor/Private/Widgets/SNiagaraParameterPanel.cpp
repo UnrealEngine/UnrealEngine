@@ -11,6 +11,7 @@
 #include "NiagaraActions.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
+#include "NiagaraParameterNavigation.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraTypes.h"
@@ -507,12 +508,15 @@ TSharedRef<SWidget> SNiagaraParameterPanel::OnGenerateWidgetForItem(const FNiaga
 		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
-			SNew(SButton)
+			SNew(SComboButton)
 			.ButtonStyle(FAppStyle::Get(), "RoundButton")
 			.ToolTipText(FormattedTooltip)
 			.ForegroundColor(FSlateColor::UseForeground())
+			.HasDownArrow(false)
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Center)
+			.OnGetMenuContent(this, &SNiagaraParameterPanel::GetReferenceNavigationMenu, Item)
+			.ButtonContent()
 			[
 				SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
@@ -824,6 +828,17 @@ const FSlateBrush* SNiagaraParameterPanel::GetCategoryBackgroundImage(bool bIsCa
 	{
 		return bIsCategoryExpanded ? FAppStyle::GetBrush("DetailsView.CategoryTop") : FAppStyle::GetBrush("DetailsView.CollapsedCategory");
 	}
+}
+
+TSharedRef<SWidget> SNiagaraParameterPanel::GetReferenceNavigationMenu(FNiagaraParameterPanelItem Item)
+{
+	FMenuBuilder MenuBuilder(true, nullptr);
+	if (TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = ParameterPanelViewModel->GetSystemViewModel())
+	{
+		FNiagaraParameterNavigation::BuildUsageMenu(MenuBuilder, SystemViewModel.ToSharedRef(), Item.GetVariable());
+	}
+
+	return MenuBuilder.MakeWidget();
 }
 
 TSharedRef<SWidget> SNiagaraParameterPanel::GetViewOptionsMenu()

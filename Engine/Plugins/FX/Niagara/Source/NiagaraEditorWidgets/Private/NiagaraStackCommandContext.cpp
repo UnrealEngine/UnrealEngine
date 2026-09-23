@@ -3,8 +3,10 @@
 #include "NiagaraStackCommandContext.h"
 
 #include "NiagaraEditorCommands.h"
+#include "NiagaraEditorModule.h"
 #include "NiagaraEditorCommon.h"
 #include "NiagaraEditorUtilities.h"
+#include "NiagaraParameterNavigation.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraStackEditorData.h"
 #include "ViewModels/Stack/NiagaraStackClipboardUtilities.h"
@@ -54,7 +56,8 @@ bool FNiagaraStackCommandContext::AddEditMenuItems(FMenuBuilder& MenuBuilder)
 	bool bSupportsPaste = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsPaste(); });
 	bool bSupportsDelete = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsDelete(); });
 	bool bSupportsRename = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsRename(); });
-	if (bSupportsCut || bSupportsCopy || bSupportsPaste || bSupportsDelete || bSupportsRename)
+	const bool bSupportsJumpToParameterUsage = CanJumpToParameterUsage();
+	if (bSupportsCut || bSupportsCopy || bSupportsPaste || bSupportsDelete || bSupportsRename || bSupportsJumpToParameterUsage)
 	{
 		MenuBuilder.BeginSection("EntryEdit", LOCTEXT("EntryEditActions", "Edit"));
 		{
@@ -83,6 +86,10 @@ bool FNiagaraStackCommandContext::AddEditMenuItems(FMenuBuilder& MenuBuilder)
 				TAttribute<FText> CanRenameToolTip = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &FNiagaraStackCommandContext::GetCanRenameSelectedEntriesToolTip));
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename, NAME_None, TAttribute<FText>(), CanRenameToolTip);
 			}
+			if (bSupportsJumpToParameterUsage)
+			{
+				FNiagaraParameterNavigation::BuildSelectionJumpMenu(MenuBuilder, SelectedEntries);
+			}
 		}
 		MenuBuilder.EndSection();
 		return true;
@@ -92,6 +99,12 @@ bool FNiagaraStackCommandContext::AddEditMenuItems(FMenuBuilder& MenuBuilder)
 
 void FNiagaraStackCommandContext::SetupCommands()
 {
+	Commands->MapAction(FNiagaraEditorModule::Get().Commands().JumpToFirstParameterWrite, FUIAction(
+		FExecuteAction::CreateSP(this, &FNiagaraStackCommandContext::JumpToFirstParameterWrite),
+		FCanExecuteAction::CreateSP(this, &FNiagaraStackCommandContext::CanJumpToParameterUsage)));
+	Commands->MapAction(FNiagaraEditorModule::Get().Commands().JumpToParameterUsage, FUIAction(
+		FExecuteAction::CreateSP(this, &FNiagaraStackCommandContext::JumpToParameterUsage),
+		FCanExecuteAction::CreateSP(this, &FNiagaraStackCommandContext::CanJumpToParameterUsage)));
 	Commands->MapAction(FGenericCommands::Get().Cut, FUIAction(
 		FExecuteAction::CreateSP(this, &FNiagaraStackCommandContext::CutSelectedEntries),
 		FCanExecuteAction::CreateSP(this, &FNiagaraStackCommandContext::CanCutSelectedEntries)));
@@ -262,6 +275,21 @@ void FNiagaraStackCommandContext::RenameSelectedEntries()
 	{
 		SelectedEntries[0]->SetIsRenamePending(true);
 	}
+}
+
+bool FNiagaraStackCommandContext::CanJumpToParameterUsage() const
+{
+	return FNiagaraParameterNavigation::CanJumpToUsage(SelectedEntries);
+}
+
+void FNiagaraStackCommandContext::JumpToFirstParameterWrite() const
+{
+	FNiagaraParameterNavigation::JumpToFirstWrite(SelectedEntries);
+}
+
+void FNiagaraStackCommandContext::JumpToParameterUsage() const
+{
+	FNiagaraParameterNavigation::JumpToUsage(SelectedEntries);
 }
 
 #undef LOCTEXT_NAMESPACE

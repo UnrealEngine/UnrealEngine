@@ -284,6 +284,8 @@ public:
 	virtual void SetActiveSection(int32 InSection);
 	virtual void SetMainParameterPanelViewModel(TWeakPtr<INiagaraParameterPanelViewModel> InMainParameterPanelViewModel) { MainParameterPanelViewModel = InMainParameterPanelViewModel; }
 
+	virtual TSharedPtr<FNiagaraSystemViewModel> GetSystemViewModel() const { return nullptr; }
+
 	virtual void ExtendViewOptionsMenu(FMenuBuilder& MenuBuilder) {}
 
 	virtual bool IsVariableSelected(const FNiagaraVariableBase& InVar) const { return false; }
@@ -385,6 +387,8 @@ public:
 	virtual void OnParameterItemSelected(const FNiagaraParameterPanelItem& SelectedItem, ESelectInfo::Type SelectInfo) const override;
 	virtual bool IsVariableSelected(const FNiagaraVariableBase& InVar) const override;
 	virtual void RefreshDueToActiveDocumentChanged() override;
+
+	virtual TSharedPtr<FNiagaraSystemViewModel> GetSystemViewModel() const override { return SystemViewModel; }
 
 	virtual void ExtendViewOptionsMenu(FMenuBuilder& MenuBuilder) override;
 

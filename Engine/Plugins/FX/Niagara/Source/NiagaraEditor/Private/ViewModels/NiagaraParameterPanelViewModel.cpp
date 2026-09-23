@@ -26,6 +26,7 @@
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
+#include "NiagaraParameterNavigation.h"
 #include "NiagaraUnusedParameterCleanupAction.h"
 #include "NiagaraSystemScriptViewModel.h"
 #include "NiagaraSystemEditorData.h"
@@ -1463,6 +1464,19 @@ TSharedPtr<SWidget> FNiagaraSystemToolkitParameterPanelViewModel::CreateContextM
 			MenuBuilder.AddMenuSeparator();
 
 			MenuBuilder.AddSubMenu(
+				FText::Format(LOCTEXT("JumpToUsage", "Jump to {0} Usage"), FText::FromName(SelectedItem.GetVariable().GetName())),
+				LOCTEXT("JumpToUsageToolTip", "Select a place in the stack that reads or writes this parameter."),
+				FNewMenuDelegate::CreateLambda(
+					[SystemViewModel = SystemViewModel, Parameter = FNiagaraVariableBase(SelectedItem.GetVariable())](FMenuBuilder& SubMenuBuilder)
+					{
+						FNiagaraParameterNavigation::BuildUsageMenu(SubMenuBuilder, SystemViewModel.ToSharedRef(), Parameter);
+					}
+				)
+			);
+
+			MenuBuilder.AddMenuSeparator();
+
+			MenuBuilder.AddSubMenu(
 				LOCTEXT("ChangeNamespace", "Change Namespace"),
 				LOCTEXT("ChangeNamespaceToolTip", "Select a new namespace for the selected parameter."),
 				FNewMenuDelegate::CreateSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::GetChangeNamespaceSubMenu, false, SelectedItem));
@@ -2056,6 +2070,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 					FNiagaraParameterReferencePath Source;
 					Source.SourceObject = GraphToCheck;
 					Source.ModuleName = History.ReadPin.ModuleName;
+					Source.NavigationTarget = History.ReadPin.Pin->GetOwningNode();
 					if (Source.ModuleName == NAME_None && History.ReadPin.Pin->LinkedTo.Num() > 0)
 					{
 						// use the name of the module input for usages as stack function inputs
@@ -2075,6 +2090,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 									if (FunctionNode->IsNodeEnabled() && bIsModuleFunctionScript)
 									{
 										// Found the module
+										Source.NavigationTarget = FunctionNode;
 										FString CurrentName = Source.ModuleName.ToString();
 										if (!CurrentName.StartsWith(FunctionNode->GetFunctionName()))
 										{
@@ -2103,7 +2119,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 						// ignore writes from map get nodes, as it's just the default value pin
 						return;
 					}
-					Item.AddToWriteCount(FNiagaraParameterReferencePath(GraphToCheck, History.ModuleName));
+					Item.AddToWriteCount(FNiagaraParameterReferencePath(GraphToCheck, History.ModuleName, History.Pin->GetOwningNode()));
 				};
 
 				const TArray<FName>& CustomIterationSourceNamespaces = Builder.Histories[0].IterationNamespaceOverridesEncountered;
@@ -2251,11 +2267,11 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 
 					if (bRead)
 					{
-						ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName));
+						ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName, StatelessEmitter));
 					}
 					if (bWrite)
 					{
-						ItemPtr->AddToWriteCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName));
+						ItemPtr->AddToWriteCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName, StatelessEmitter));
 					}
 				}
 			);
@@ -2301,7 +2317,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 						if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ResolvedAttribute))
 						{
 							const FName SourceModuleName(RenderProperties->GetWidgetDisplayName().ToString() + " (" + AttributeBinding->GetDataSetBindableVariable().GetName().ToString() + " Binding)");
-							ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
+							ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName, RenderProperties));
 						}
 					}
 
@@ -2317,7 +2333,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 						if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ResolvedAttribute))
 						{
 							const FName SourceModuleName(*RenderProperties->GetWidgetDisplayName().ToString());
-							ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
+							ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName, RenderProperties));
 						}
 					}
 				}
@@ -2339,7 +2355,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 					// Walked, so a binding nested in a sub-struct or a container is found.
 					FNiagaraParameterReferenceWalk::ForEachReference(
 						DataInterface,
-						[&VisitedParameterToItemMap, Context, &Variable](const FNiagaraParameterReference& Reference)
+						[&VisitedParameterToItemMap, Context, &Variable, DataInterface](const FNiagaraParameterReference& Reference)
 						{
 							const bool bIsParameterBinding =
 								Reference.Kind == ENiagaraParameterBindingKind::UserParameterBinding ||
@@ -2352,7 +2368,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 
 							if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(FNiagaraVariable(Reference.Parameter)))
 							{
-								ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(Context, Variable.GetName()));
+								ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(Context, Variable.GetName(), DataInterface));
 							}
 						}
 					);

@@ -122,6 +122,9 @@ private:
 
 	TSharedRef<SWidget> GetViewOptionsMenu();
 
+	/** Lists the reads and writes counted for the item, each selecting the module in the stack. */
+	TSharedRef<SWidget> GetReferenceNavigationMenu(FNiagaraParameterPanelItem Item);
+
 	FReply HandleDragDropOperation(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 	
 	bool GetCanHandleDragDropOperation(TSharedPtr<FDragDropOperation> DragDropOperation);

@@ -41,14 +41,18 @@ public:
 struct FNiagaraParameterReferencePath
 {
 	FNiagaraParameterReferencePath() = default;
-	FNiagaraParameterReferencePath(const UObject* InSourceObject, FName InModuleName)
+	FNiagaraParameterReferencePath(const UObject* InSourceObject, FName InModuleName, const UObject* InNavigationTarget = nullptr)
 		: SourceObject(InSourceObject)
 		, ModuleName(InModuleName)
+		, NavigationTarget(InNavigationTarget)
 	{
 	}
 
 	TWeakObjectPtr<const UObject> SourceObject;
 	FName ModuleName = NAME_None;
+
+	TWeakObjectPtr<const UObject> NavigationTarget;
+
 	bool bRead = false;
 	bool bWrite = false;
 
