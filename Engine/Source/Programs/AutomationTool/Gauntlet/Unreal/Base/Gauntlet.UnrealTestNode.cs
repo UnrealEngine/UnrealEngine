@@ -2058,12 +2058,16 @@ namespace Gauntlet
 			{
 				MainStream.AddEvent(Event);
 			}
-			if (!Phases.Any())
+			TestResult Result = GetTestResult();
+			if (Result != TestResult.Passed)
 			{
-				// Transpose test outcome to Closure phase only if no Phase exists
-				TestResult Result = GetTestResult();
-				if (Result != TestResult.Passed)
+				if (string.IsNullOrEmpty(ClosurePhase.errorFingerprint))
 				{
+					MainStream.AddError("Test outcome was marked as: {Outcome}", Result.ToString());
+				}
+				if (!Phases.Any())
+				{
+					// Transpose test outcome to Closure phase only if no Phase exists
 					ClosurePhase.SetOutcome(Result);
 				}
 			}
