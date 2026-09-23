@@ -17,9 +17,9 @@ namespace UE::UAF
 	UENUM()
 	enum class EUAFCallFunctionSite : uint8
 	{
-		// Called once, on the node's first update, before the input updates.
+		// Called once, when the node is created, before its children are created
 		// A node instance is created when its branch is built, so this fires again when the branch is rebuilt.
-		FirstUpdate,
+		OnCreate,
 
 		// Called every update, before the input updates
 		PreUpdate,
@@ -44,7 +44,7 @@ namespace UE::UAF
 
 		// The update point at which the function is called
 		UPROPERTY(EditAnywhere, Category = Properties)
-		EUAFCallFunctionSite CallSite = EUAFCallFunctionSite::FirstUpdate;
+		EUAFCallFunctionSite CallSite = EUAFCallFunctionSite::OnCreate;
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
@@ -71,8 +71,9 @@ namespace UE::UAF
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
-
+		
 	private:
+		
 		// Calls the function when the configured call site matches the supplied one
 		void CallFunctionForMatchingSite(FUAFAnimGraphUpdateContext& Context, EUAFCallFunctionSite InCallSite);
 
@@ -80,9 +81,6 @@ namespace UE::UAF
 		// Held by reference because a desc outlives every node instance it creates, and because copying
 		// the function reference would place its TObjectPtr outside reflection and require GC registration.
 		const FUAFCallFunctionNodeDesc& Desc;
-
-		// Whether PreUpdate has yet to run once. Drives the FirstUpdate call site.
-		bool bIsFirstUpdate = true;
 
 		// Whether the missing script component warning has already been issued for this node instance
 		bool bHasWarnedMissingScriptComponent = false;

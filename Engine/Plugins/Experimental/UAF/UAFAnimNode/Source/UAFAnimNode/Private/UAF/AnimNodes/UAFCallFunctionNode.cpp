@@ -7,6 +7,7 @@
 #include "Script/UAFScriptComponent.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAFAssetInstance.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFCallFunctionNode)
 
@@ -30,6 +31,26 @@ namespace UE::UAF
 
 			return nullptr;
 		}
+		
+		static bool CallFunction(FUAFAnimGraphUpdateContext& Context, const FAnimNextFunctionReference& FunctionReference, bool bEnableWarnings)
+		{
+			SCOPE_CYCLE_COUNTER(STAT_AnimNext_CallFunction);
+
+			FUAFScriptComponent* ScriptComponent = Private::FindCallFunctionScriptComponent(Context.GetVariablesOwner());
+			if (ScriptComponent == nullptr)
+			{
+				// PreUpdate and PostUpdate run every frame, so warn once rather than once per frame
+				if (bEnableWarnings)
+				{
+					UE_LOGF(LogAnimation, Warning, "FUAFCallFunctionNode: no script component is reachable to dispatch '%ls'.", *FunctionReference.GetDebugName());
+				}
+				return false;
+			}
+
+			// Fire and forget: no input args, no return value consumption
+			ScriptComponent->CallFunction(FFunctionCall::VoidFunctionCall(FunctionReference));
+			return true;
+		}
 	}
 
 	FUAFCallFunctionNode::FUAFCallFunctionNode(FUAFAnimGraphUpdateContext& Context, const FUAFCallFunctionNodeDesc& InDesc, const FUAFAnimNodePtr& Child)
@@ -42,11 +63,6 @@ namespace UE::UAF
 
 	void FUAFCallFunctionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		if (bIsFirstUpdate)
-		{
-			bIsFirstUpdate = false;
-			CallFunctionForMatchingSite(Context, EUAFCallFunctionSite::FirstUpdate);
-		}
 
 		CallFunctionForMatchingSite(Context, EUAFCallFunctionSite::PreUpdate);
 	}
@@ -62,24 +78,14 @@ namespace UE::UAF
 		{
 			return;
 		}
-
-		SCOPE_CYCLE_COUNTER(STAT_AnimNext_CallFunction);
-
-		FUAFScriptComponent* ScriptComponent = Private::FindCallFunctionScriptComponent(Context.GetVariablesOwner());
-		if (ScriptComponent == nullptr)
-		{
-			// PreUpdate and PostUpdate run every frame, so warn once rather than once per frame
-			if (!bHasWarnedMissingScriptComponent)
-			{
-				bHasWarnedMissingScriptComponent = true;
-				UE_LOGF(LogAnimation, Warning, "FUAFCallFunctionNode: no script component is reachable to dispatch '%ls'.", *Desc.FunctionReference.GetDebugName());
-			}
-			return;
-		}
-
-		// Fire and forget: no input args, no return value consumption
-		ScriptComponent->CallFunction(FFunctionCall::VoidFunctionCall(Desc.FunctionReference));
+		
+		bool bSuccess = Private::CallFunction(Context, Desc.FunctionReference, !bHasWarnedMissingScriptComponent);
+		
+		// disable warnings in following calls once we've fail once.
+		bHasWarnedMissingScriptComponent = !bSuccess;
 	}
+
+
 
 #if UAF_TRACE_ENABLED
 
@@ -97,6 +103,21 @@ namespace UE::UAF
 
 	FUAFAnimNodePtr FUAFCallFunctionNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
-		return MakeAnimNode<FUAFCallFunctionNode>(Context, *this);
+		if (CallSite == EUAFCallFunctionSite::OnCreate && !FunctionReference.IsNone())
+		{
+			Private::CallFunction(Context,FunctionReference, true);
+			if (Input.IsValid())
+			{
+				return Input->CreateInstance(Context);
+			}
+			else
+			{
+				return MakeAnimNode<FUAFNullPoseNode>(Context);
+			}
+		}
+		else
+		{
+			return MakeAnimNode<FUAFCallFunctionNode>(Context, *this);
+		}
 	}
 }
