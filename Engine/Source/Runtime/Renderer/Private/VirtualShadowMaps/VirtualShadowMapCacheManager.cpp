@@ -2056,7 +2056,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostSceneUpdate(FRDGBuilder& Gra
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FVSMInvalidationSceneUpdater_PostSceneUpdate);
 	// Loop over the current state, rather than the change set to handle that VSM can be enabled/disabled
-	for (auto It = CacheManager.Scene.PersistentViewStateUniqueIDs.CreateConstIterator(); It; ++It)
+	for (auto It = CacheManager.Scene.PersistentViewStateViewKeys.CreateConstIterator(); It; ++It)
 	{
 		FPersistentViewId ViewId { It.GetIndex() };
 		if (!CacheManager.ViewData.IsValidIndex(ViewId.Index))

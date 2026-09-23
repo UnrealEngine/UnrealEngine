@@ -228,10 +228,11 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 			
 			if (SourceViewState->SplitScreenDebugViewState == nullptr)
 			{
-				SourceViewState->SplitScreenDebugViewState = new FSceneViewState(InFamily.GetShaderPlatform(), nullptr);
+				SourceViewState->SplitScreenDebugViewState = AllocateSceneViewState(InFamily.GetShaderPlatform());
 			}
 
-			FSceneViewState* SecondViewState = SourceViewState->SplitScreenDebugViewState;
+			FSceneViewStateInterface* SecondGameState = SourceViewState->SplitScreenDebugViewState;
+			FSceneViewState* SecondViewState = GetSceneViewState(SecondGameState);
 
 			// Add or remove optional Lumen scene for second view state
 			if (CVarSplitScreenDebugLumenScene.GetValueOnGameThread())
@@ -243,7 +244,7 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 				SecondViewState->RemoveLumenSceneData(ViewParents[ViewIndex]->Scene);
 			}
 
-			InitOptions.SceneViewStateInterface = SecondViewState;
+			InitOptions.SceneViewStateInterface = SecondGameState;
 		}
 
 		FSceneView* View = new FSceneView(InitOptions);

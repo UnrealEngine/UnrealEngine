@@ -116,8 +116,6 @@ public:
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) = 0;
 
-	virtual SIZE_T GetSizeBytes() const = 0;
-
 	/** Resets pool for GetReusableMID() */
 	virtual void OnStartPostProcessing(FSceneView& CurrentView) = 0;
 
@@ -148,11 +146,6 @@ public:
 
 	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
 	virtual float GetPreExposure() const = 0;
-
-#if RHI_RAYTRACING
-	virtual void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates) = 0;
-	virtual FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const = 0;
-#endif
 
 	/** Adds Lumen Scene Data */
 	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution = 1.0f) = 0;
@@ -187,6 +180,12 @@ public:
 		return nullptr;
 	}
 
+	UE_DEPRECATED(6.0, "View state memory is reported by the renderer; this always returns 0 now")
+	SIZE_T GetSizeBytes() const
+	{
+		return 0;
+	}
+
 	UE_DEPRECATED(6.0, "SequencerState moved to FSceneView")
 	void SetSequencerState(ESequencerState InSequencerState)
 	{
@@ -199,7 +198,7 @@ public:
 	}
 
 	UE_DEPRECATED(6.0, "The renderer owns temporal LOD updates; use the const overload to read it")
-	virtual FTemporalLODState& GetTemporalLODState() = 0;
+	ENGINE_API FTemporalLODState& GetTemporalLODState();
 
 	UE_DEPRECATED(6.0, "GetCurrentTemporalAASampleIndex is now internal to the Renderer")
 	uint32 GetCurrentTemporalAASampleIndex() const
@@ -282,6 +281,17 @@ public:
 #endif
 
 #if RHI_RAYTRACING
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::SetLandscapeRayTracingStates")
+	void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates)
+	{
+	}
+
+	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetLandscapeRayTracingStates")
+	FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const
+	{
+		return nullptr;
+	}
+
 	UE_DEPRECATED(6.0, "GetPathTracingSampleIndex is now internal to the Renderer")
 	uint32 GetPathTracingSampleIndex() const
 	{

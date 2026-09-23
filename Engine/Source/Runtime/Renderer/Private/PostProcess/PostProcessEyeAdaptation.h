@@ -3,9 +3,16 @@
 #pragma once
 
 #include "ScreenPass.h"
+#include "UObject/ObjectKey.h"
+
+#if WITH_EDITORONLY_DATA
+#include "UObject/WeakObjectPtr.h"
+#endif
 
 class FLocalExposureParameters;
 class FScene;
+class FSceneViewState;
+class UCurveFloat;
 struct FPostProcessSettings;
 enum EAutoExposureMethod : int;
 
@@ -145,3 +152,29 @@ FRDGBufferRef AddBasicEyeAdaptationPass(
 * Should only be used by external plugins that require eye adaptation data in texture format.
 */
 RENDERER_API FRDGTextureRef AddCopyEyeAdaptationDataToTexturePass(FRDGBuilder& GraphBuilder, const FViewInfo& View);
+
+/**
+ * Game thread side of the exposure compensation curve LUT for one view state.
+ * Samples the curve when it or its sampling parameters change and hands the values to the render state, which owns the LUT.
+ */
+struct FExposureCompensationCurveState
+{
+	/** Resamples only when the curve, its sampling parameters or its contents changed, so a steady state frame does no work. */
+	void Update(UCurveFloat* NewCurve, FSceneViewState& RenderState);
+
+	/** Unregisters the curve edit delegate and drops the sampled state. */
+	void Release();
+
+private:
+	FObjectKey SampledCurve;
+	int32 SampledNumSamples = 0;
+	float SampledMinX = 0.0f;
+	float SampledMaxX = 0.0f;
+	uint32 SampledVersion = 0;
+
+#if WITH_EDITORONLY_DATA
+	// Held weakly and only to unregister the edit delegate; the curve is never dereferenced through this.
+	TWeakObjectPtr<UCurveFloat> Curve;
+	FDelegateHandle UpdateDelegateHandle;
+#endif
+};

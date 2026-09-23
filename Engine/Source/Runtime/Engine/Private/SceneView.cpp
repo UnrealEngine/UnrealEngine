@@ -3372,3 +3372,11 @@ TPimplPtr<FSceneViewStateSystemMemoryMirror> FSceneViewStateInterface::SystemMem
 {
 	return MakePimpl<FSceneViewStateSystemMemoryMirror>();
 }
+
+// deprecated
+FTemporalLODState& FSceneViewStateInterface::GetTemporalLODState()
+{
+	// Deprecated and we don't want to allow outsiders to modify the state, so use a local object
+	static FTemporalLODState DeprecatedWritableState;
+	return DeprecatedWritableState;
+}

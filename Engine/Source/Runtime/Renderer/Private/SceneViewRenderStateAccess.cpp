@@ -137,3 +137,29 @@ const FViewMatrices* UE::SceneViewRenderStateAccess::GetFrozenViewMatrices(const
 	return ViewState ? ViewState->GetFrozenViewMatrices() : nullptr;
 }
 #endif
+
+#if RHI_RAYTRACING
+FLandscapeRayTracingStateList* UE::SceneViewRenderStateAccess::GetLandscapeRayTracingStates(const FSceneView& InView)
+{
+	if (!ValidateSceneViewRenderStateAccessThread())
+	{
+		return nullptr;
+	}
+
+	const FSceneViewState* ViewState = GetSceneViewState(InView);
+	return ViewState ? ViewState->GetLandscapeRayTracingStates() : nullptr;
+}
+
+void UE::SceneViewRenderStateAccess::SetLandscapeRayTracingStates(const FSceneView& InView, TPimplPtr<FLandscapeRayTracingStateList>&& InStates)
+{
+	if (!ValidateSceneViewRenderStateAccessThread())
+	{
+		return;
+	}
+
+	if (FSceneViewState* ViewState = GetSceneViewState(InView))
+	{
+		ViewState->SetLandscapeRayTracingStates(MoveTemp(InStates));
+	}
+}
+#endif

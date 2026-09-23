@@ -25,11 +25,6 @@
 #include "Substrate/Glint/GlintShadingLUTs.h"
 #include "SceneViewOcclusionHistory.h"
 #include "SceneViewStateData.h"
-#include "UObject/ObjectKey.h"
-
-#if WITH_EDITORONLY_DATA
-#include "UObject/WeakObjectPtr.h"
-#endif
 
 class FProjectedShadowInfo;
 class FScene;
@@ -69,7 +64,7 @@ struct FCombineLUTSettingsCache;
  * This class is associated with a particular camera across multiple frames by the game thread.
  * The game thread calls FRendererModule::AllocateViewState to create an instance of this private implementation.
  */
-class FSceneViewState : public FSceneViewStateInterface, public FRenderResource
+class FSceneViewState : public FRenderResource
 {
 public:
 
@@ -107,13 +102,13 @@ public:
 		bool bTranslucentShadow;
 	};
 
-	uint32 UniqueID;
+	const uint32 ViewKey;
 
 	/**
 	 * Cube map captures share an origin, allowing them to share things like global distance fields and Lumen scene data.  Otherwise,
-	 * this will just be the same as UniqueID.
+	 * this will just be the same as ViewKey.
 	 */
-	uint32 ShareOriginUniqueID;
+	uint32 ShareOriginViewKey;
 
 	/**
 	 * The scene pointer may be NULL -- it's filled in by certain API calls that require a FSceneViewState and FScene to know about each other,
@@ -255,22 +250,6 @@ private:
 
 	FTextureRHIRef ExposureCompensationCurveLUT;
 
-	// Game thread state deciding whether the curve has to be resampled.
-	struct FExposureCompensationCurveState
-	{
-		FObjectKey SampledCurve;
-		int32 SampledNumSamples = 0;
-		float SampledMinX = 0.0f;
-		float SampledMaxX = 0.0f;
-		uint32 SampledVersion = 0;
-
-#if WITH_EDITORONLY_DATA
-		// Held weakly and only to unregister the edit delegate; the curve is never dereferenced through this.
-		TWeakObjectPtr<UCurveFloat> Curve;
-		FDelegateHandle UpdateDelegateHandle;
-#endif
-	} ExposureCompensationCurve;
-
 	FSubstrateViewDebugData SubstrateViewDebugData;
 
 	// The LUT used by tonemapping. In stereo this is only computed and stored by the Left Eye.
@@ -290,10 +269,6 @@ private:
 	// LUT is only valid after it has been computed, not on allocation of the RT
 	bool bValidTonemappingLUT = false;
 
-
-	// used by the Postprocess Material Blending system to avoid recreation and garbage collection of MIDs
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> MIDPool;
-	uint32 MIDUsedCount;
 
 	// counts up by one each frame, warped in 0..3 range, ResetViewState() puts it back to 0
 	int32 DistanceFieldTemporalSampleIndex;
@@ -440,8 +415,9 @@ public:
 	// List of landscape ray tracing state associated with this view, so it can be cleaned up if the view gets deleted.
 	TPimplPtr<FLandscapeRayTracingStateList> LandscapeRayTracingStates;
 
-	virtual void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates) final { LandscapeRayTracingStates = MoveTemp(InLandscapeRayTracingStates); }
-	virtual FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const final { return LandscapeRayTracingStates.Get(); }
+	// Accessed from FLandscapeSceneViewExtension::PreRenderView_RenderThread, so this is render state.
+	void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates) { LandscapeRayTracingStates = MoveTemp(InLandscapeRayTracingStates); }
+	FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const { return LandscapeRayTracingStates.Get(); }
 #endif // RHI_RAYTRACING
 
 	TUniquePtr<FForwardLightingViewResources> ForwardLightingResources;
@@ -460,8 +436,8 @@ public:
 
 	FTemporalLODState TemporalLODState;
 
-	FSceneViewState* SplitScreenDebugViewState = nullptr;
-
+	// Created on the game thread for the split screen debug view, so this is the game half.
+	FSceneViewStateInterface* SplitScreenDebugViewState = nullptr;
 	FVolumetricRenderTargetViewStateData VolumetricCloudRenderTarget;
 	FTemporalRenderTargetState VolumetricCloudShadowRenderTarget[NUM_ATMOSPHERE_LIGHTS];
 	FMatrix VolumetricCloudShadowmapPreviousTranslatedWorldToLightClipMatrix[NUM_ATMOSPHERE_LIGHTS];
@@ -518,7 +494,7 @@ public:
 	}
 
 	// to make rendering more deterministic
-	virtual void ResetViewState() override;
+	void ResetViewState();
 
 	void SetupDistanceFieldTemporalOffset(const FSceneViewFamily& Family)
 	{
@@ -541,7 +517,7 @@ public:
 	void ResetVolumetricFogState();
 
 	/** Default constructor. */
-	FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewState* ShareOriginTarget);
+	FSceneViewState(uint32 InViewKey, EShaderPlatform InShaderPlatform, FSceneViewState* ShareOriginTarget);
 
 private:
 	// May only be called via Destroy (ensuring it happens on the RT)
@@ -661,17 +637,8 @@ public:
 		return ExposureCompensationCurveLUT;
 	}
 
-	/**
-	 * Samples the exposure compensation curve and hands the values to the render thread.
-	 * Resamples only when the curve, its sampling parameters or its contents changed, so a steady state frame does no work.
-	 */
-	virtual void SetExposureCompensationCurve(UCurveFloat* NewCurve) override;
-
-	/**
-	 * Unregisters the curve edit delegate and drops the sampled state.
-	 * Game thread only, so the deferred destructor cannot do this.
-	 */
-	void ReleaseExposureCompensationCurve();
+	/** Builds the LUT from values the game half sampled. Pass an empty view to drop it. */
+	void SetExposureCompensationCurveLUT(FRHICommandListBase& RHICmdList, TConstArrayView<FFloat16> Samples);
 
 	bool HasValidTonemappingLUT() const
 	{
@@ -718,30 +685,13 @@ public:
 	virtual void ReleaseRHI() override;
 
 	// FSceneViewStateInterface
-	RENDERER_API virtual void Destroy() override;
-
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-
-	// needed for GetReusableMID()
-	virtual void OnStartPostProcessing(FSceneView& CurrentView) override
-	{
-		check(IsInGameThread());
-
-		// Needs to be done once for all viewstates.  If multiple FSceneViews are sharing the same ViewState, this will cause problems.
-		// Sharing should be illegal right now though.
-		MIDUsedCount = 0;
-	}
+	void Destroy();
 
 	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
-	virtual float GetPreExposure() const override
+	float GetPreExposure() const
 	{
 		return PreExposure;
 	}
-
-	// Note: OnStartPostProcessing() needs to be called each frame for each view
-	virtual UMaterialInstanceDynamic* GetReusableMID(class UMaterialInterface* InSource) override;
-
-	virtual void ClearMIDPool(FStringView MidParentRootPath = {}) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	const FViewMatrices* GetFrozenViewMatrices() const
@@ -754,34 +704,28 @@ public:
 	}
 #endif
 
-	// deprecated
-	virtual FTemporalLODState& GetTemporalLODState() override
+	const FTemporalLODState& GetTemporalLODState() const
 	{
 		return TemporalLODState;
 	}
 
-	virtual const FTemporalLODState& GetTemporalLODState() const override
-	{
-		return TemporalLODState;
-	}
+	float GetTemporalLODTransition() const;
 
-	float GetTemporalLODTransition() const override;
-
-	uint32 GetViewKey() const override
+	uint32 GetViewKey() const
 	{
-		return UniqueID;
+		return ViewKey;
 	}
 
 	uint32 GetShareOriginViewKey() const
 	{
-		return ShareOriginUniqueID;
+		return ShareOriginViewKey;
 	}
 
-	virtual SIZE_T GetSizeBytes() const override;
+	SIZE_T GetSizeBytes() const;
 	uint64 GetGPUSizeBytes(bool bLogSizes = false) const;
 
-	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution) override;
-	virtual void RemoveLumenSceneData(FSceneInterface* InScene) override;
+	void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution);
+	void RemoveLumenSceneData(FSceneInterface* InScene);
 
 	bool HasLumenSceneData() const;
 
@@ -804,21 +748,19 @@ public:
 	
 	} Occlusion;
 
-	virtual void SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
-	virtual void SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
+	// Copies this view state's textures to and from the mirror. The game half drives these and owns the flush.
+	void SystemMemoryBackup_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewStateSystemMemoryMirror& SystemMemoryMirror);
+	void SystemMemoryRestore_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewStateSystemMemoryMirror& SystemMemoryMirror);
 };
 
-inline FSceneViewState* GetSceneViewState(FSceneViewStateInterface* InState)
-{
-	return static_cast<FSceneViewState*>(InState);
-}
-
-inline const FSceneViewState* GetSceneViewState(const FSceneViewStateInterface* InState)
-{
-	return static_cast<const FSceneViewState*>(InState);
-}
+/** Returns the render half of a view state, or null. The game half type is private to SceneViewGameState.cpp. */
+RENDERER_API FSceneViewState* GetSceneViewState(FSceneViewStateInterface* InState);
+RENDERER_API const FSceneViewState* GetSceneViewState(const FSceneViewStateInterface* InState);
 
 inline FSceneViewState* GetSceneViewState(const FSceneView& View)
 {
 	return GetSceneViewState(View.State);
 }
+
+/** Allocates a view state and its render half, assigning a new view key shared by both. */
+FSceneViewStateInterface* AllocateSceneViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget = nullptr);

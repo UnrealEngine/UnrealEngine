@@ -37,6 +37,7 @@ LandscapeRender.cpp: New terrain rendering
 #include "RHIStaticStates.h"
 #include "PrimitiveSceneInfo.h"
 #include "SceneView.h"
+#include "SceneViewRenderStateAccess.h"
 #include "LandscapeProxy.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "MeshMaterialShader.h"
@@ -1220,17 +1221,16 @@ void FLandscapeSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& Graph
 {
 	LandscapeViews.Emplace(InView);
 
-#if RHI_RAYTRACING
+#if RHI_RAYTRACING && !UE_SERVER
 	if (InView.State)
 	{
 		// Create the ray tracing state list class if necessary
-		FSceneViewStateInterface* ViewState = InView.State;
-		if (ViewState->GetLandscapeRayTracingStates() == nullptr)
+		if (UE::SceneViewRenderStateAccess::GetLandscapeRayTracingStates(InView) == nullptr)
 		{
-			ViewState->SetLandscapeRayTracingStates( MakePimpl<FLandscapeRayTracingStateList>(ViewState->GetViewKey()) );
+			UE::SceneViewRenderStateAccess::SetLandscapeRayTracingStates(InView, MakePimpl<FLandscapeRayTracingStateList>(InView.State->GetViewKey()));
 		}
 	}
-#endif	// RHI_RAYTRACING
+#endif	// RHI_RAYTRACING && !UE_SERVER
 
 	TArray<FLandscapeRenderSystem*> SceneLandscapeRenderSystems = GetLandscapeRenderSystems(InView.Family->Scene);
 

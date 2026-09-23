@@ -412,12 +412,12 @@ public:
 	 * Unique IDs of view states that are tracked by the (ever been rendered & not deleted), indexed by their persistent ID. 
 	 * The sparse array defines a semi-compact range that can be used to maintain data for each view state in e.g., scene extensions.
 	 */
-	TSparseArray<int32> PersistentViewStateUniqueIDs;
+	TSparseArray<int32> PersistentViewStateViewKeys;
 
 	/** 
 	 * Get the upper bound on the persistent view index. 
 	 */
-	int32 GetMaxPersistentViewId() const { return PersistentViewStateUniqueIDs.GetMaxIndex(); }
+	int32 GetMaxPersistentViewId() const { return PersistentViewStateViewKeys.GetMaxIndex(); }
 
 	FPersistentUniformBuffers UniformBuffers;
 

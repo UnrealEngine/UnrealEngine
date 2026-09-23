@@ -224,9 +224,8 @@ TGlobalResource< FGlobalDistanceCullFadeUniformBuffer > GDistanceCullFadedInUnif
 /** Global primitive uniform buffer resource containing dither faded in */
 TGlobalResource< FGlobalDitherUniformBuffer > GDitherFadedInUniformBuffer;
 
-static FThreadSafeCounter FSceneViewState_UniqueID;
 // Maintained on the render thread, must not be accessed on any other thread (except worker threads within the scope of a RT command).
-static TSet<uint32> FSceneViewState_ActiveUniqueIDs;
+static TSet<uint32> FSceneViewState_ActiveViewKeys;
 
 /**
  * Scene-owned SceneData state behind FScene's pimpl: the scene's synchronization domain (one
@@ -337,19 +336,16 @@ void FSceneViewState::ResetVolumetricFogState()
 }
 
 /** Default constructor. */
-FSceneViewState::FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewState* ShareOriginTarget)
-	: OcclusionQueryPool(RHICreateRenderQueryPool(RQT_Occlusion))
+FSceneViewState::FSceneViewState(uint32 InViewKey, EShaderPlatform InShaderPlatform, FSceneViewState* ShareOriginTarget)
+	: FRenderResource(InShaderPlatform)
+	, ViewKey(InViewKey)
+	, OcclusionQueryPool(RHICreateRenderQueryPool(RQT_Occlusion))
 {
-	// Set a valid shader platform so we get Init/ReleaseRHI calls on preview platform changes.
-	SetShaderPlatform(InShaderPlatform);
-	
-	UniqueID = FSceneViewState_UniqueID.Increment();
-
-	ENQUEUE_RENDER_COMMAND(SceneViewStateAdddUniqueID)(
-		[UniqueID = UniqueID] (FRHICommandListBase&)
+	ENQUEUE_RENDER_COMMAND(SceneViewStateAdddViewKey)(
+		[ViewKey = ViewKey] (FRHICommandListBase&)
 		{
-			FSceneViewState_ActiveUniqueIDs.Add(UniqueID);
-		});	
+			FSceneViewState_ActiveViewKeys.Add(ViewKey);
+		});
 
 	Scene = nullptr;
 	OcclusionFrameCounter = 0;
@@ -376,7 +372,6 @@ FSceneViewState::FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewSta
 	CachedVisibilityHandlerId = INDEX_NONE;
 	CachedVisibilityBucketIndex = INDEX_NONE;
 	CachedVisibilityChunkIndex = INDEX_NONE;
-	MIDUsedCount = 0;
 	TemporalAASampleIndex = 0;
 	FrameIndex = 0;
 	OutputFrameIndex = 0;
@@ -393,12 +388,12 @@ FSceneViewState::FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewSta
 	if (ShareOriginTarget)
 	{
 		GlobalDistanceFieldData = ShareOriginTarget->GlobalDistanceFieldData;
-		ShareOriginUniqueID = ShareOriginTarget->UniqueID;
+		ShareOriginViewKey = ShareOriginTarget->GetViewKey();
 	}
 	else
 	{
 		GlobalDistanceFieldData = new FPersistentGlobalDistanceFieldData;
-		ShareOriginUniqueID = UniqueID;
+		ShareOriginViewKey = ViewKey;
 	}
 
 	ShadowOcclusionQueryMaps.Empty(FOcclusionQueryHelpers::MaxBufferedOcclusionFrames);
@@ -428,7 +423,7 @@ FSceneViewState::FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewSta
 FSceneViewState::~FSceneViewState()
 {
 	check(IsInRenderingThread());
-	FSceneViewState_ActiveUniqueIDs.Remove(UniqueID);
+	FSceneViewState_ActiveViewKeys.Remove(ViewKey);
 
 	CachedVisibilityChunk = NULL;
 	ShadowOcclusionQueryMaps.Reset();
@@ -4649,15 +4644,15 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 {
 	FViewSceneChangeSet* ChangeSet = GraphBuilder.AllocObject<FViewSceneChangeSet>();
 	ChangeSet->AddedViewIds.Reserve(Views.Num());
-	ChangeSet->RemovedViewIds.Reserve(PersistentViewStateUniqueIDs.Num());
+	ChangeSet->RemovedViewIds.Reserve(PersistentViewStateViewKeys.Num());
 
 	uint64 NewViewStateDebugFlags = PersistentViewStateDebugFlags;
 
 	// deferred cleanup of any view states that are no longer in the set of allocated IDs.
-	for (auto It = PersistentViewStateUniqueIDs.CreateIterator(); It; ++It)
+	for (auto It = PersistentViewStateViewKeys.CreateIterator(); It; ++It)
 	{
-		int32 ViewStateUniqueId = (*It);
-		if (!FSceneViewState_ActiveUniqueIDs.Contains(ViewStateUniqueId))
+		int32 ViewStateViewKey = (*It);
+		if (!FSceneViewState_ActiveViewKeys.Contains(ViewStateViewKey))
 		{
 			ChangeSet->RemovedViewIds.Add(FPersistentViewId { It.GetIndex() });
 			It.RemoveCurrent();
@@ -4667,12 +4662,12 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 	}
 
 	// helper to find existing persistent ID
-	auto FindExistingPersistentId = [&](int32 InViewStateUniqueId)
+	auto FindExistingPersistentId = [&](int32 InViewStateViewKey)
 	{
-		for (auto It = PersistentViewStateUniqueIDs.CreateConstIterator(); It; ++It)
+		for (auto It = PersistentViewStateViewKeys.CreateConstIterator(); It; ++It)
 		{
-			int32 ViewStateUniqueId = (*It);
-			if (ViewStateUniqueId == InViewStateUniqueId)
+			int32 ViewStateViewKey = (*It);
+			if (ViewStateViewKey == InViewStateViewKey)
 			{
 				return FPersistentViewId { It.GetIndex() };
 			}
@@ -4686,14 +4681,14 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 		FPersistentViewId PersistentViewId;
 		if (View->ViewState != nullptr)
 		{
-			const int32 ViewStateUniqueId = View->ViewState->UniqueID;
-			check(FSceneViewState_ActiveUniqueIDs.Contains(ViewStateUniqueId));
-			PersistentViewId = FindExistingPersistentId(ViewStateUniqueId);
+			const int32 ViewKey = View->ViewState->GetViewKey();
+			check(FSceneViewState_ActiveViewKeys.Contains(ViewKey));
+			PersistentViewId = FindExistingPersistentId(ViewKey);
 
 			if (!PersistentViewId.IsValid())
 			{
 				int32 StartIndex = 0;
-				PersistentViewId = FPersistentViewId { PersistentViewStateUniqueIDs.EmplaceAtLowestFreeIndex(StartIndex, ViewStateUniqueId) };
+				PersistentViewId = FPersistentViewId { PersistentViewStateViewKeys.EmplaceAtLowestFreeIndex(StartIndex, ViewKey) };
 				ChangeSet->AddedViewIds.Emplace(PersistentViewId); 
 			}
 			
@@ -5759,7 +5754,7 @@ void FRendererModule::NotifyMaterialFallbackProxiesMaterialized(TConstArrayView<
 
 FSceneViewStateInterface* FRendererModule::AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget)
 {
-	return new FSceneViewState(ShaderPlatform, GetSceneViewState(ShareOriginTarget));
+	return AllocateSceneViewState(ShaderPlatform, ShareOriginTarget);
 }
 
 TUniquePtr<ISceneRenderBuilder> FRendererModule::CreateSceneRenderBuilder(FSceneInterface* SceneInterface)

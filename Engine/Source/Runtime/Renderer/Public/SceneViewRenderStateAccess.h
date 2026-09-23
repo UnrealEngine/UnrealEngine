@@ -5,7 +5,10 @@
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
 #include "RenderGraphFwd.h"
+#include "RHIDefinitions.h"
+#include "Templates/PimplPtr.h"
 
+class FLandscapeRayTracingStateList;
 class FRDGBuilder;
 class FRDGPooledBuffer;
 class FSceneView;
@@ -60,5 +63,13 @@ namespace UE::SceneViewRenderStateAccess
 	 * Culling runs against these so the frozen view can be inspected.
 	 */
 	RENDERER_API const FViewMatrices* GetFrozenViewMatrices(const FSceneView& InView);
+#endif
+
+#if RHI_RAYTRACING
+	/** Returns the view's landscape ray tracing states, or null if the view has no state. */
+	RENDERER_API FLandscapeRayTracingStateList* GetLandscapeRayTracingStates(const FSceneView& InView);
+
+	/** Hands the view's landscape ray tracing states to the render state. Does nothing if the view has no state. */
+	RENDERER_API void SetLandscapeRayTracingStates(const FSceneView& InView, TPimplPtr<FLandscapeRayTracingStateList>&& InStates);
 #endif
 }
