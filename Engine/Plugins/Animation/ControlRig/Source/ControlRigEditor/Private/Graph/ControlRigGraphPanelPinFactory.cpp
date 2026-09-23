@@ -199,7 +199,9 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 					return SNew(SRigVMGraphPinNameList, InPin)
 						.ModelPin(ModelPin)
 						.OnGetNameFromSelection_UObject(RigGraph, &UControlRigGraph::GetSelectedElementsNameList)
-						.OnGetNameListContent_UObject(RigGraph, &UControlRigGraph::GetCurveNameList);
+						.OnGetNameListContent_UObject(RigGraph, &UControlRigGraph::GetCurveNameList)
+						.OnGetSelectedClicked_UObject(RigGraph, &UControlRigGraph::HandleGetSelectedClicked)
+						.OnBrowseClicked_UObject(RigGraph, &UControlRigGraph::HandleBrowseClicked);
 				}
 				else if (CustomWidgetName == TEXT("ElementName"))
 				{
