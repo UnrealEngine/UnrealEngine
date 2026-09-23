@@ -3,6 +3,7 @@
 #include "AIAssistantWebApplication.h"
 
 #include "Async/UniqueLock.h"
+#include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
 #include "Internationalization/Culture.h"
 #include "Misc/EngineVersion.h"
@@ -1225,6 +1226,11 @@ namespace UE::AIAssistant
 
 	bool FWebApplication::IsLoaded() const
 	{
+		if (IsEngineExitRequested())
+		{
+			return false;
+		}
+
 		// Ensure the assistant application is loaded.
 		return bApplicationAvailable && bPageLoaded &&
 			GetLoadState() != ELoadState::Error;

@@ -2,6 +2,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Culture.h"
 #include "IWebBrowserWindow.h"
@@ -2918,6 +2919,71 @@ namespace UE::AIAssistant
 			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 1);
 
 		return true;
+	}
+
+	// Reports engine exit for the duration of the scope, restoring the previous value on the
+	// way out so a failing test cannot exit the editor hosting the automation suite. The flag
+	// is written directly because RequestEngineExit() has no counterpart that un-requests it.
+	struct FScopedEngineExitRequest
+	{
+		FScopedEngineExitRequest()
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			bWasExitRequested = GIsRequestingExit;
+			GIsRequestingExit = true;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
+		~FScopedEngineExitRequest()
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			GIsRequestingExit = bWasExitRequested;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
+	private:
+		bool bWasExitRequested = false;
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestToolsetChangeDuringExitIgnored,
+		"AIAssistant.Assistant.WebApplication.ToolsetChangeDuringExitIgnored",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestToolsetChangeDuringExitIgnored::RunTest(
+		const FString& UnusedParameters)
+	{
+		FInitializedSpyWebApplication Setup(*this);
+
+		// Registered before the page loads so the environment push it would otherwise trigger
+		// is folded into initialization, leaving the dispatch log clean.
+		TSharedPtr<FFakeToolset> Toolset = MakeShared<FFakeToolset>(TEXT("Departing"));
+		if (!TestTrue(TEXT("ToolsetRegistered"), Setup.Registry->RegisterToolset(Toolset)))
+		{
+			return false;
+		}
+		if (!Setup.EnsureInitialized())
+		{
+			return false;
+		}
+
+		const TSharedPtr<FFakeWebApi> FakeWebApi = Setup.Tracker.GetWebApi();
+		if (!FakeWebApi)
+		{
+			return false;
+		}
+		FakeWebApi->ExecutedAsyncFunctions.Empty();
+
+		{
+			const FScopedEngineExitRequest ExitRequest;
+			TestTrue(TEXT("ToolsetUnregistered"), Setup.Registry->UnregisterToolset(Toolset));
+		}
+
+		return TestEqual(
+			TEXT("NoAgentEnvironmentPushed"),
+			FakeWebApi->FindExecutedAsyncFunctions(
+				nullptr, TEXT("addAgentEnvironment")).Num(),
+			0);
 	}
 
 	BEGIN_DEFINE_SPEC(

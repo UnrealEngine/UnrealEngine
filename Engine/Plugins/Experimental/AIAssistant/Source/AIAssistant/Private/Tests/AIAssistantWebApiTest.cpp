@@ -332,6 +332,55 @@ void FAIAssistantWebApiTest::Define()
 						TEXT("Canceled"), NothingOrError.GetError(),
 						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
 				});
+
+			It(TEXT("Should cancel calls made after the broadcast"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					WebApi.UnbindDelegate.Broadcast();
+					auto Result = WebApi->AddAgentEnvironment(FAgentEnvironment{});
+					TestTrue(
+						TEXT("NothingDispatchedToJavaScript"),
+						WebApi->ExecutedAsyncFunctions.IsEmpty());
+					if (!TestTrue(TEXT("ResultIsReady"), Result.IsReady()))
+					{
+						return;
+					}
+					auto HandleOrError = Result.Consume();
+					if (!TestTrue(TEXT("HasError"), HandleOrError.HasError()))
+					{
+						return;
+					}
+					TestEqual(
+						TEXT("Canceled"), HandleOrError.GetError(),
+						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+				});
+
+			It(TEXT("Should cancel event callback registration after the broadcast"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					WebApi.UnbindDelegate.Broadcast();
+					auto Result = WebApi->RegisterOnConversationUpdate(
+						[](FConversationUpdateEvent Event)
+						{
+							return UAIAssistantWebJavaScriptResultDelegate::
+								EHandlerStatus::Unregister;
+						});
+					TestTrue(
+						TEXT("NothingDispatchedToJavaScript"),
+						WebApi->ExecutedAsyncFunctions.IsEmpty());
+					if (!TestTrue(TEXT("ResultIsReady"), Result.IsReady()))
+					{
+						return;
+					}
+					auto HandleOrError = Result.Consume();
+					if (!TestTrue(TEXT("HasError"), HandleOrError.HasError()))
+					{
+						return;
+					}
+					TestEqual(
+						TEXT("Canceled"), HandleOrError.GetError(),
+						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+				});
 		}
 	);
 

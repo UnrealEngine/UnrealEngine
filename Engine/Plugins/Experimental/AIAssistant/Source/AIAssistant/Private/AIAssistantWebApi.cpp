@@ -327,6 +327,11 @@ try {
 	TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> FWebApi::ExecuteFunction(
 		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments)
 	{
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return MakeFulfilledPromise<UAIAssistantWebJavaScriptResultDelegate::FResult>(
+				UAIAssistantWebJavaScriptResultDelegate::CanceledError, true).GetFuture();
+		}
 		auto HandlerIdAndFuture = WebJavaScriptResultDelegate->RegisterResultHandlerForFuture();
 		ExecuteAsyncFunction(InstanceName, FunctionName, Arguments, *HandlerIdAndFuture.Key);
 		return MoveTemp(HandlerIdAndFuture.Value);
@@ -336,6 +341,10 @@ try {
 		TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
 			UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
 	{
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return FString();
+		}
 		return WebJavaScriptResultDelegate->RegisterResultHandlerForCallback(Callback);
 	}
 
