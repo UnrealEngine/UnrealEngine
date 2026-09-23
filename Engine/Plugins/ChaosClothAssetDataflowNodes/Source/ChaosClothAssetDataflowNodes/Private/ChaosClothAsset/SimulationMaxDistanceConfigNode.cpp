@@ -92,7 +92,7 @@ void FChaosClothAssetSimulationMaxDistanceConfigNode::DebugDraw(UE::Dataflow::FC
 	if (ClothFacade.IsValid() && ClothFacade.HasWeightMap(MaxDistanceMapName))
 	{
 		TConstArrayView<float> MaxDistanceMap = ClothFacade.GetWeightMap(MaxDistanceMapName);
-		const TSet<int32>* KinematicSet = SelectionFacade.FindSelectionSet(FName(KinematicVertices3D));
+		const TSet<int32>* const KinematicSet = SelectionFacade.IsValid() ? SelectionFacade.FindSelectionSet(FName(KinematicVertices3D)) : nullptr;
 		const float MinValue = MaxDistance.Low;
 		const float ValueRange = MaxDistance.High - MaxDistance.Low;
 		for (int32 Index = 0; Index < MaxDistanceMap.Num(); ++Index)
