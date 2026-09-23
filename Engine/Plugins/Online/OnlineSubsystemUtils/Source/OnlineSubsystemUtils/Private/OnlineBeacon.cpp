@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlineBeacon.h"
+#include "AutoRTFM.h"
 #include "Engine/Channel.h"
 #include "Engine/NetConnection.h"
 #include "Engine/Engine.h"
@@ -66,7 +67,15 @@ void AOnlineBeacon::CleanupNetDriver()
 		else
 		{
 			UE_LOGF(LogBeacon, Log, "OnlineBeacon %ls immediately destroying netdriver: %ls",*GetName(), *NetDriver->GetDescription());
-			GEngine->DestroyNamedNetDriver(GetWorld(), NetDriverName);
+			// Closing the driver's socket cannot be rolled back, and the reference cleared below
+			// is the last one, so destroy it once the transaction can no longer abort.
+			AutoRTFM::OnCommit([WeakWorld = TWeakObjectPtr(GetWorld()), DriverName = NetDriverName]
+			{
+				if (UWorld* World = WeakWorld.Get())
+				{
+					GEngine->DestroyNamedNetDriver(World, DriverName);
+				}
+			});
 		}
 
 		// If the net connection is currently in the middle of processing messages it is
