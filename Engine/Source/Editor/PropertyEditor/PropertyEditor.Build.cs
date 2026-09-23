@@ -10,7 +10,6 @@ public class PropertyEditor : ModuleRules
 		PublicDependencyModuleNames.AddRange([
 			"EditorConfig",
 			"EditorFramework",
-			"TypedElementFramework",
 		]);
 
 		PublicIncludePathModuleNames.AddRange([
@@ -45,6 +44,7 @@ public class PropertyEditor : ModuleRules
 			"WidgetRegistration",
 			"Json",
 			"ToolMenus",
+			"TypedElementFramework"
         ]);
 
 

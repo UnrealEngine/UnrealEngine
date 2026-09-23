@@ -137,12 +137,12 @@ void level_entity::AddedToScene(TNotNull<UWorld*> InWorld)
 }
 
 #if WITH_EDITOR
-void level_entity::OnPreEditChange(const FChangeInfo& Info)
+void level_entity::OnPreEditChange()
 {
 	// Overridden to prevent the baseclass entity to do anything during these calls
 }
 
-void level_entity::OnPostEditChange(const FChangeInfo& Info)
+void level_entity::OnPostEditChange()
 {
 	// Overridden to prevent the baseclass entity to do anything during these calls
 }

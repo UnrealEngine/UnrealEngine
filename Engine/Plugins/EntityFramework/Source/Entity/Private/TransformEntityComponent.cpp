@@ -964,19 +964,6 @@ void transform_component::OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld
 
 	Super::OnTearDownForReInstantiation(InWorld);
 }
-
-void transform_component::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeChainProperty(PropertyChangedEvent);
-
-	// For non-interactive changes, descendant transforms are updated during entity reinitialization. However if this
-	//  was an interactive change, we need to trigger the update ourselves, since we won't be reinitializing.
-	bool bIsInteractive = (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != 0;
-	if (UE::SceneGraphUtil::IsAuthoringEntityData(this) && bIsInteractive)
-	{
-		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal, EOriginChangedTransformBehavior::ForceOnTransformUpdate);
-	}
-}
 #endif // WITH_EDITOR
 
 

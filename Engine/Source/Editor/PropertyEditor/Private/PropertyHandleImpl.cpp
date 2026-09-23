@@ -2,14 +2,12 @@
 
 #include "PropertyHandleImpl.h"
 #include "ClassViewerFilter.h"
-#include "EditChangeInfoUtil.h"
 #include "GameFramework/Actor.h"
 #include "PropertyEditorEditorHooks.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
 #include "ObjectPropertyNode.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/App.h"
-#include "Misc/ScopeExit.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/TextProperty.h"
@@ -357,29 +355,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 		{
 			ChangeEventFlags = ChangeEventFlags | EPropertyChangeType::ResetToDefault;
 		}
-
-		// Carry change type through Pre/PostEditChange calls in case it is needed. We do this via an optional
-		//  TEDS side channel, rather than changing PreEditChange signature or requiring other callers to pass
-		//  this information down.
-		TArray<UE::Editor::DataStorage::RowHandle> ChangeInfoRows;
-		ChangeInfoRows.Reserve(InObjects.Num());
-		for (const FObjectBaseAddress& ObjectAddress : InObjects)
-		{
-			UE::Editor::DataStorage::RowHandle Row = UE::Editor::EditChangeInfoUtil::CreateChangeRow(ObjectAddress.Object);
-			if (Row != UE::Editor::DataStorage::InvalidRowHandle)
-			{
-				UE::Editor::EditChangeInfoUtil::SetChangeType(Row, ChangeEventFlags);
-				ChangeInfoRows.Add(Row);
-			}
-		}
-		ON_SCOPE_EXIT
-		{
-			for (UE::Editor::DataStorage::RowHandle Row : ChangeInfoRows)
-			{
-				UE::Editor::EditChangeInfoUtil::ReleaseChangeRow(Row);
-			}
-		};
-
+		
 		// List of top level objects sent to the PropertyChangedEvent
 		TArray<const UObject*> TopLevelObjects;
 		TopLevelObjects.Reserve(InObjects.Num());

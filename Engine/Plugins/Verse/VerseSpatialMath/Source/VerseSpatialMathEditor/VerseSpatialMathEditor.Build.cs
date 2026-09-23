@@ -22,7 +22,6 @@ public class VerseSpatialMathEditor : ModuleRules
 				"Verse",
 				"VerseNative",
 				"VerseSpatialMath",
-				"PropertyEditor",
 			}
 		);
 	}

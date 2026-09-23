@@ -6,12 +6,10 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
-#include "EditChangeInfoUtil.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/ScopeExit.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "SpatialMath/Transform.h"
@@ -538,26 +536,6 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 
 	// The object array should either be empty or the same size as the raw data array.
 	check(!OuterObjects.Num() || OuterObjects.Num() == RawData.Num());
-
-	// Carry over information about this being a drag or not
-	TArray<UE::Editor::DataStorage::RowHandle> ChangeInfoRows;
-	ChangeInfoRows.Reserve(OuterObjects.Num());
-	for (UObject* OuterObject : OuterObjects)
-	{
-		UE::Editor::DataStorage::RowHandle Row = UE::Editor::EditChangeInfoUtil::CreateChangeRow(OuterObject);
-		if (Row != UE::Editor::DataStorage::InvalidRowHandle)
-		{
-			UE::Editor::EditChangeInfoUtil::SetChangeType(Row, bIsUsingSlider ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
-			ChangeInfoRows.Add(Row);
-		}
-	}
-	ON_SCOPE_EXIT
-	{
-		for (UE::Editor::DataStorage::RowHandle Row : ChangeInfoRows)
-		{
-			UE::Editor::EditChangeInfoUtil::ReleaseChangeRow(Row);
-		}
-	};
 
 	// Persistent flag that's set when we're in the middle of an interactive change (note: assumes multiple interactive changes do not occur in parallel).
 	static bool bIsInteractiveChangeInProgress = false;

@@ -66,7 +66,6 @@
 
 #if WITH_EDITOR
 #include "Editor.h" // GEditor
-#include "EditChangeInfoUtil.h"
 #include "Algo/RemoveIf.h"
 #include "Serialization/ArchiveUObject.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
@@ -114,20 +113,6 @@ namespace UE::EntityConfig
 		TEXT("Whether to enable one file per entity for newly created entities."),
 		ECVF_ReadOnly
 	);
-
-	// Rollback if avoiding reinitialization on drag causes unexpected problems
-	static bool bAvoidInteractiveReinitialization = true;
-	static FAutoConsoleVariableRef CVarAvoidInteractiveReinitialization(
-		TEXT("Entity.AvoidInteractiveReinitialization"), bAvoidInteractiveReinitialization,
-		TEXT("Whether to skip the reinitialization of an entity while an interactive change (e.g. a slider drag) "
-			"is in progress, deferring it to the final non-interactive change."));
-
-	static bool bEnsureAgainstInteractiveReinitialization = false;
-	static FAutoConsoleVariableRef CVarEnsureAgainstInteractiveReinitialization(
-		TEXT("Entity.EnsureAgainstInteractiveReinitialization"), bEnsureAgainstInteractiveReinitialization,
-		TEXT("When Entity.AvoidInteractiveReinitialization is true, whether to fire an ensure if an entity "
-			"reinitializes during an interactive change. Used to catch cases of a detail customizations not "
-			"passing down change type information that would have prevented it."));
 };
 #endif
 
@@ -3664,13 +3649,7 @@ void entity::PreEditChange(FEditPropertyChain& PropertyChainAboutToChange)
 			}
 		}
 
-		FChangeInfo Info;
-		EPropertyChangeType::Type ChangeType;
-		if (UE::Editor::EditChangeInfoUtil::GetChangeType(this, ChangeType))
-		{
-			Info.ChangeType = ChangeType;
-		}
-		OnPreEditChange(Info);
+		OnPreEditChange();
 	}
 }
 
@@ -3701,9 +3680,7 @@ void entity::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyCha
 			}
 		}
 
-		FChangeInfo Info;
-		Info.ChangeType = PropertyChangedEvent.ChangeType;
-		OnPostEditChange(Info);
+		OnPostEditChange();
 	}
 }
 
@@ -3749,16 +3726,8 @@ void entity::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAn
 	PostEditUndo();
 }
 
-void entity::OnPreEditChange(const FChangeInfo& Info)
+void entity::OnPreEditChange()
 {
-	if (UE::EntityConfig::bAvoidInteractiveReinitialization && (Info.ChangeType & EPropertyChangeType::Interactive) != 0)
-	{
-		// Skip the remove/re-add teardown for an in-progress interactive edit (i.e. a slider drag). The
-		//  entity will be reinitialized at the final non-interactive PreEditChange/PostEditChange pair.
-		UE_LOGF(LogEntity, Verbose, "%s: %ls(0x%p) Skipping teardown due to interactive change.", __FUNCTION__, *GetNameSafe(this), this);
-		return;
-	}
-
 	entity* ParentPtr = Parent.Get();
 
 	const bool bShouldRemoveForReadd =
@@ -3777,7 +3746,7 @@ void entity::OnPreEditChange(const FChangeInfo& Info)
 	}
 }
 
-void entity::OnPostEditChange(const FChangeInfo& Info)
+void entity::OnPostEditChange()
 {
 	entity* RestoreParentPtr = GetRestoreParent();
 	const bool bShouldReAddEntity =
@@ -3793,17 +3762,6 @@ void entity::OnPostEditChange(const FChangeInfo& Info)
 	UE_LOGF(LogEntity, Verbose, "%s: %ls(0x%p) parent:%ls:(0x%p) ReAdd:%ls", __FUNCTION__, *GetNameSafe(this), this, *GetNameSafe(RestoreParentPtr), RestoreParentPtr, bShouldReAddEntity? TEXT("true") : TEXT("false"))
 	if (bShouldReAddEntity)
 	{
-		// Note that we don't blindly skip reinitialization for interactive changes even if bAvoidInteractiveReinitialization
-		//  was true, because a detail customization might not have passed down ChangeType to PreEditChange, failing to
-		//  prevent teardown. But if bShouldReAddEntity was true and so was bAvoidInteractiveReinitialization, we can
-		//  optionally complain to catch these cases.
-		if (UE::EntityConfig::bAvoidInteractiveReinitialization && UE::EntityConfig::bEnsureAgainstInteractiveReinitialization)
-		{
-			ensureMsgf((Info.ChangeType & EPropertyChangeType::Interactive) == 0, 
-				TEXT("Do not expect entity to have been torn down in an interactive change. Did a detail customization not "
-					"pass down the change type through EditChangeInfoUtil?"));
-		}
-
 		// Suppress chains where field edits during the add chain can trigger further removals and re-adds.
 		bSuppressReAdds = true;
 
