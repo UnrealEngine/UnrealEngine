@@ -21,6 +21,8 @@
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshVertexAttributePaintTool"
 
+const TCHAR* USkeletalMeshVertexAttributePaintTool::ActionCommandsContextName = TEXT("SkeletalMeshModelingToolsPaintMapsTool");
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 // Tool Builder
@@ -278,10 +280,20 @@ bool USkeletalMeshVertexAttributePaintTool::IsInputIsolationValidOnOutput() cons
 	return true;
 }
 
-void USkeletalMeshVertexAttributePaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+FName USkeletalMeshVertexAttributePaintTool::GetHotkeyCommandContextName() const
 {
-	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
-	OutHints.Add({ LOCTEXT("HintAttribValue", "Attribute Value"), LOCTEXT("HintAttribValueChord", "B + drag up/down") });
+	return ActionCommandsContextName;
+}
+
+void USkeletalMeshVertexAttributePaintTool::CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const
+{
+	// B+drag is owned by BrushEditBehavior (ULocalTwoAxisPropertyEditInputBehavior), not a FUICommandInfo.
+	const TArray<FHotkeyHint> BrushHints
+	{
+		{ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") },
+		{ LOCTEXT("HintAttribValue", "Attribute Value"), LOCTEXT("HintAttribValueChord", "B + drag up/down") },
+	};
+	InOutHints.Insert(BrushHints, 0);
 }
 
 const TArray<FTransform>& USkeletalMeshVertexAttributePaintTool::GetComponentSpaceBoneTransforms()

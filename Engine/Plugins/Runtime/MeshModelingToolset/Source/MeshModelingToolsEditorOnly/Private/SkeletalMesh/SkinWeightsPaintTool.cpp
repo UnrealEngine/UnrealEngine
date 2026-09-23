@@ -3455,25 +3455,24 @@ namespace SkinWeightsPaintTool::Private
 		constexpr const TCHAR* ToggleSelectedLockState = TEXT("Toggle Selected Lock State");
 		constexpr const TCHAR* ToggleBypassLocks       = TEXT("Toggle Bypass Locks");
 	}
-
-	constexpr const TCHAR* const HotkeyHintCommands[] = {
-		Commands::ToggleSelectedLockState,
-		Commands::ToggleBypassLocks,
-	};
 }
 
-void USkinWeightsPaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+FName USkinWeightsPaintTool::GetHotkeyCommandContextName() const
 {
-	for (const TCHAR* CommandName : SkinWeightsPaintTool::Private::HotkeyHintCommands)
-	{
-		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
-	}
+	return ActionCommandsContextName;
+}
 
+void USkinWeightsPaintTool::CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const
+{
 	// B+drag is owned by BrushEditBehavior (UBaseBrushTool::BrushEditBehavior), not a FUICommandInfo.
-	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
-	OutHints.Add({ LOCTEXT("HintBrushStrength", "Brush Strength"), LOCTEXT("HintBrushStrengthChord", "B + drag up/down") });
-	OutHints.Add({ LOCTEXT("HintSmoothBrush", "Smooth Brush"), LOCTEXT("HintSmoothBrushChord", "Shift") });
-	OutHints.Add({ LOCTEXT("HintInvertBrush", "Invert Brush"), LOCTEXT("HintInvertBrushChord", "Ctrl") });
+	const TArray<FHotkeyHint> BrushHints
+	{
+		{ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") },
+		{ LOCTEXT("HintBrushStrength", "Brush Strength"), LOCTEXT("HintBrushStrengthChord", "B + drag up/down") },
+		{ LOCTEXT("HintSmoothBrush", "Smooth Brush"), LOCTEXT("HintSmoothBrushChord", "Shift") },
+		{ LOCTEXT("HintInvertBrush", "Invert Brush"), LOCTEXT("HintInvertBrushChord", "Ctrl") },
+	};
+	InOutHints.Insert(BrushHints, 0);
 }
 
 void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)

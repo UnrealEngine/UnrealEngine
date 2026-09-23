@@ -84,8 +84,7 @@ class USkeletalMeshModelingToolsEditorMode :
 	public UBaseLegacyWidgetEdMode,
 	public ISkeletalMeshBackedDynamicMeshComponentProvider,
 	public IGizmoEdModeInterface,
-	public IMorphTargetManagerDataSource,
-	public IHotkeyHintProvider
+	public IMorphTargetManagerDataSource
 {
 	GENERATED_BODY()
 public:
@@ -310,7 +309,8 @@ private:
 	bool bShowHotkeyHints = true;
 
 	void DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const;
-	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+
+	void GetHotkeyHints(TArray<IHotkeyHintProvider::FHotkeyHint>& OutHints) const;
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
 	FSimpleMulticastDelegate OnMorphTargetDataChangedDelegate;

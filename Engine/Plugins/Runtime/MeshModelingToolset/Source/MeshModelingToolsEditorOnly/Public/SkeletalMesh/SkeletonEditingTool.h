@@ -211,7 +211,7 @@ public:
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
 	// IHotkeyHintProvider
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+	UE_API virtual FName GetHotkeyCommandContextName() const override;
 protected:
 
 	// UInteractiveTool overrides
