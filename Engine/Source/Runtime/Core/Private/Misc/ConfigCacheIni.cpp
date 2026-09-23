@@ -5325,7 +5325,8 @@ bool FConfigCacheIni::GetSection( const TCHAR* Section, TArray<FString>& Result,
 bool FConfigCacheIni::ForEachValueInSection(
 	const TCHAR* Section,
 	const FString& Filename,
-	TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor)
+	TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor,
+	bool bUseExpandedValues)
 {
 	// Keys and null-terminated values are flattened into local storage under the branch lock so that Visitor
 	// can run with no lock held: the config locks are not recursive, so a Visitor that read GConfig - directly
@@ -5334,12 +5335,12 @@ bool FConfigCacheIni::ForEachValueInSection(
 	TArray<TCHAR, TInlineAllocator<1024>> Values;
 
 	const bool bFound = QueryConfigSafely(TEXT("ForEachValueInSection"), Section, nullptr, Filename,
-		[&Entries, &Values](const FConfigSection* Sec)
+		[&Entries, &Values, bUseExpandedValues](const FConfigSection* Sec)
 		{
 			Entries.Reserve(Sec->Num());
 			for (FConfigSection::TConstIterator It(*Sec); It; ++It)
 			{
-				const FString Value = It.Value().GetValue();
+				const FString Value = bUseExpandedValues ? It.Value().GetValue() : It.Value().GetSavedValue();
 				Entries.Emplace(It.Key(), Values.Num());
 				Values.Append(*Value, Value.Len() + 1);
 			}

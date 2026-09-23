@@ -1684,14 +1684,16 @@ public:
 	 *
 	 * @param Section	the section to visit
 	 * @param Filename	the config file to read the section from
-	 * @param Visitor	receives the full key name, including any FName number, and the expanded value
+	 * @param Visitor	receives the full key name, including any FName number, and the value (expanded by default, use bUseExpandedValues=false to get the %GAMEDIR% style unexpanded value)
+	 * @param bUseExpandedValues if false, the saved/unexpanded value, like "%GAMEDIR%/Config" will be returned
 	 *
 	 * @return false if the file or the section was not found, in which case Visitor is never called
 	 */
 	CORE_API bool ForEachValueInSection(
 		const TCHAR* Section,
 		const FString& Filename,
-		TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor);
+		TFunctionRef<void (FName Key, const TCHAR* Value)> Visitor,
+		bool bUseExpandedValues=true);
 
 	/**
 	 * allows to iterate through all key value pairs
