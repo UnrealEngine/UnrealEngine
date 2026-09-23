@@ -1428,6 +1428,11 @@ namespace Gauntlet
 
 		public static HttpResponseMessage CallRpc(RpcTarget InTarget, string RpcName, int Timeout = 5000, Dictionary<string, object> InArgs = null, string InContentType = "application/json")
 		{
+			return CallRpc(InTarget, RpcName, UseFreshConnection: false, Timeout, InArgs, InContentType);
+		}
+
+		public static HttpResponseMessage CallRpc(RpcTarget InTarget, string RpcName, bool UseFreshConnection, int Timeout = 5000, Dictionary<string, object> InArgs = null, string InContentType = "application/json")
+		{
 			string RpcUrl = InTarget.CreateRpcUrl(RpcName);
 			RpcDefinition RpcEntry = InTarget.GetRpc(RpcName);
 
@@ -1526,7 +1531,11 @@ namespace Gauntlet
 			// We might timeout calling CallRpc on a client that's closing - we do not want this to be a fail;
 			try
 			{
-				HttpResponseMessage RpcResponse = ExecutorClient.Send(RpcRequest);
+				// A new client creates its own handler and pool, avoiding idle connections left over from startup.
+				using GauntletHttpClient FreshClient = UseFreshConnection
+					? new GauntletHttpClient { Timeout = ExecutorClient.Timeout }
+					: null;
+				HttpResponseMessage RpcResponse = (FreshClient ?? ExecutorClient).Send(RpcRequest);
 				return RpcResponse;
 			}
 			catch (Exception Error)
