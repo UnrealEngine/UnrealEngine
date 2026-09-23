@@ -227,10 +227,8 @@ namespace UE::RigMapper::CrossRig::Private
 		case ERigMapperFeatureType::SDK:
 		{
 			FRigMapperSdkFeature& Feature = InDefinition.Features.SDKs[InIndex];
-			Feature.Keys = InPatch.SdkKeys;
 
-			// SdkInput is the dedicated field; a single InputNames entry is accepted as the same
-			// unambiguous request. Multiple names, or both fields set to different values, are rejected.
+			// Validate names before writing keys so a rejected Retune leaves staging unchanged.
 			const bool bHasSdkInput = !InPatch.SdkInput.IsEmpty();
 			if (InPatch.InputNames.Num() > 1)
 			{
@@ -243,17 +241,19 @@ namespace UE::RigMapper::CrossRig::Private
 				OutError = TEXT("SdkInput and InputNames disagree on the SDK source.");
 				return false;
 			}
+			if (!bHasSdkInput && InPatch.InputNames.Num() == 1 && InPatch.InputNames[0].IsEmpty())
+			{
+				OutError = TEXT("An SDK connection requires exactly one input.");
+				return false;
+			}
+
+			Feature.Keys = InPatch.SdkKeys;
 			if (bHasSdkInput)
 			{
 				Feature.Input = InPatch.SdkInput;
 			}
 			else if (InPatch.InputNames.Num() == 1)
 			{
-				if (InPatch.InputNames[0].IsEmpty())
-				{
-					OutError = TEXT("An SDK connection requires exactly one input.");
-					return false;
-				}
 				Feature.Input = InPatch.InputNames[0];
 			}
 
