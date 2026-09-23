@@ -317,6 +317,10 @@ void SRigHierarchy::BindCommands()
 		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleCopyItems),
 		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanCopyOrPasteItems));
 
+	CommandList->MapAction(Commands.CopyItemNames,
+		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleCopyItemNames),
+		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanCopyOrPasteItems));
+
 	CommandList->MapAction(Commands.PasteItems,
 		FExecuteAction::CreateSP(this, &SRigHierarchy::HandlePasteItems),
 		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanPasteItems));
@@ -1676,6 +1680,7 @@ void SRigHierarchy::CreateContextMenu()
 
 					FToolMenuSection& CopyPasteSection = InMenu->AddSection(TEXT("Copy&Paste"), LOCTEXT("Copy&PasteHeader", "Copy & Paste"));
 					CopyPasteSection.AddMenuEntry(Commands.CopyItems);
+					CopyPasteSection.AddMenuEntry(Commands.CopyItemNames);
 					CopyPasteSection.AddMenuEntry(Commands.PasteItems);
 					CopyPasteSection.AddMenuEntry(Commands.PasteLocalTransforms);
 					CopyPasteSection.AddMenuEntry(Commands.PasteGlobalTransforms);
@@ -2858,6 +2863,27 @@ void SRigHierarchy::HandleCopyItems()
 		const TArray<FRigElementKey> Selection = GetHierarchy()->GetSelectedKeys();
 		const FString Content = Controller->ExportToText(Selection);
 		FPlatformApplicationMisc::ClipboardCopy(*Content);
+	}
+}
+
+void SRigHierarchy::HandleCopyItemNames()
+{
+	if (URigHierarchy* Hierarchy = GetHierarchy())
+	{
+		URigHierarchyController* Controller = Hierarchy->GetController(true);
+		check(Controller);
+
+		const TArray<FRigElementKey> Selection = Hierarchy->GetSelectedKeys();
+		
+		TArray<FString> ItemNamesArray;
+		Algo::Transform(Selection, ItemNamesArray,
+			[](const FRigElementKey& ElementKey)
+			{
+				return ElementKey.Name.ToString();
+			});		
+		
+		const FString ItemNames = FString::Join(ItemNamesArray, TEXT(","));
+		FPlatformApplicationMisc::ClipboardCopy(*ItemNames);
 	}
 }
 
