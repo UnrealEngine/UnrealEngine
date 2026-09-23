@@ -1540,6 +1540,120 @@ assert_semantic_error(2007):
                 class3 := class<final><persistable> {}
                 var Global:weak_map(class1, class3) = map{}
 
+# Persistent `var` value types may not be wrapped in a container
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, class2) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, []class2) = map{}
+
+assert_semantic_error(2007):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceSoftCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, class2) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, []class2) = map{}
+
+# Persistent `var` value types may not be unwrapped from a container
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, []class2) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, class2) = map{}
+
+# Persistent `var` container value types may not change nesting depth
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, []class2) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, [][]class2) = map{}
+
+# Persistent `var` value types may not be wrapped in an option
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, class2) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                class2 := class<final><persistable> {}
+                var Global:weak_map(class1, ?class2) = map{}
+
+# Persistent `var` struct value types may not be wrapped in a container
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                struct1 := struct<persistable> {}
+                var Global:weak_map(class1, struct1) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                struct1 := struct<persistable> {}
+                var Global:weak_map(class1, []struct1) = map{}
+
+# Persistent `var` tuple and array value types are not interchangeable
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                var Global:weak_map(class1, tuple(int, int)) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                var Global:weak_map(class1, []int) = map{}
+
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                var Global:weak_map(class1, []int) = map{}
+    vpackage(P1,/Verse.org/VerseTests/Module, ?Role:=Source, ?Scope:=InternalUser):
+        snippet:
+            Module1 := module:
+                class1 := class<persistent><module_scoped_var_weak_map_key><unique> {}
+                var Global:weak_map(class1, tuple(int, int)) = map{}
+
 # Non-persistent `var`s may be changed
 assert_valid:
     vpackage(P0,/Verse.org/VerseTests/Module, ?Role:=PersistenceCompatConstraint, ?Scope:=InternalUser):
