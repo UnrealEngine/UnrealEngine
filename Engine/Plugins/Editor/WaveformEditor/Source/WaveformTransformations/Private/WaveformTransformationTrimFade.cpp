@@ -337,6 +337,28 @@ void UWaveformTransformationTrimFade::PostLoad()
 
 }
 
+void UWaveformTransformationTrimFade::OverwriteTransformation()
+{
+	// Reset trim and fade durations
+	StartTime = 0.0;
+	EndTime = -1.0;
+
+	if (FadeTransformation && FadeTransformation->GetFadeRegionsNum() == 1)
+	{
+		FTransformationFadeFunctionData& FadeRegion = GetMutableFadeRegion();
+
+		if (FadeRegion.FadeIn)
+		{
+			FadeRegion.FadeIn->Duration = 0.f;
+		}
+
+		if (FadeRegion.FadeOut)
+		{
+			FadeRegion.FadeOut->Duration = 0.f;
+		}
+	}
+}
+
 Audio::FTransformationPtr UWaveformTransformationTrimFade::CreateTransformation() const
 {
 	return MakeUnique<FWaveTransformationTrimFade>(FadeTransformation, StartTime, EndTime);

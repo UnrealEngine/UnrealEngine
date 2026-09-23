@@ -24,6 +24,7 @@
 #include "TransformedWaveformView.h"
 #include "TransformedWaveformViewFactory.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/UObjectIterator.h"
 #include "WaveformAudioAnalysisFunctions.h"
 #include "WaveformEditorCommands.h"
 #include "WaveformEditorDetailsCustomization.h"
@@ -132,7 +133,10 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 
 		if (FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, EndTimeInvalid))
 		{
-			TrimFadeTransformation->EndTime = SoundWave->Duration;
+			check(SoundWave->GetImportedSampleRate() > 0);
+			// Get sample rate uses frames so this works for all channel counts
+			TrimFadeTransformation->EndTime = SoundWave->TotalSamples / static_cast<float>(SoundWave->GetImportedSampleRate());
+			
 		}
 
 		// Initialize waveform view to with playhead at start of active transformations.
@@ -259,7 +263,7 @@ FWaveformEditor::~FWaveformEditor()
 
 		const double ErrorTolerance = (1.0f / ImportedSampleRate) * 0.5f;
 
-		if (FMath::IsNearlyEqual(TrimFadeTransformation->StartTime, 0, ErrorTolerance) && FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, SoundWave->Duration, ErrorTolerance))
+		if (FMath::IsNearlyEqual(TrimFadeTransformation->StartTime, 0, ErrorTolerance) && FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, SoundWave->TotalSamples / static_cast<float>(SoundWave->GetImportedSampleRate()), ErrorTolerance))
 		{
 			if (TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() != 1
 				|| (TrimFadeTransformation->GetFadeRegion().FadeIn && FMath::IsNearlyEqual(TrimFadeTransformation->GetFadeRegion().FadeIn->Duration, 0, ErrorTolerance)
@@ -1121,6 +1125,27 @@ void FWaveformEditor::ExecuteReimport()
 	{
 		return;
 	}
+
+	GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ReimportWaveFile", "Reimport Wave File"), nullptr);
+
+	SoundWave->Modify();
+
+	for (const TObjectPtr<UWaveformTransformationBase>& Transformation : SoundWave->Transformations)
+	{
+		if (Transformation)
+		{
+			Transformation->Modify();
+
+			// Modify subobjects for cases like UWaveCueArray with the marker transformations to allow undoing them properly
+			TArray<UObject*> Subobjects;
+			GetObjectsWithOuter(Transformation, Subobjects, EGetObjectsFlags::IncludeNestedObjects);
+
+			for (UObject* Subobject : Subobjects)
+			{
+				Subobject->Modify();
+			}
+		}
+	}
 	
 	if (ReimportMode == EWaveEditorReimportMode::SameFileOverwrite)
 	{
@@ -1132,10 +1157,20 @@ void FWaveformEditor::ExecuteReimport()
 	TArray<UObject*> CopyOfSelectedAssets;
 	CopyOfSelectedAssets.Add(SoundWave);
 	FReimportManager::Instance()->ValidateAllSourceFileAndReimport(CopyOfSelectedAssets, true, -1, bSelectNewAsset);
+
+	GEditor->EndTransaction();
 }
 
 void FWaveformEditor::ExecuteOverwriteTransformations()
 {
+	for (int i = SoundWave->Transformations.Num() - 1; i >= 0; i--)
+	{
+		if (UWaveformTransformationFade* FadeTransformation = Cast<UWaveformTransformationFade>(SoundWave->Transformations[i]))
+		{
+			SoundWave->Transformations.RemoveAt(i); // All fades are removed when overwriting
+		}
+	}
+
 	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
 	{
 		if (Transformation)
@@ -2010,6 +2045,7 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 {
 	check(SoundWave);
 	check(WaveformView.DataProvider);
+	check(TransformationChainConfig.EndTime > TransformationChainConfig.StartTime); // Zero duration waves are not supported
 
 	const TArray<float>& TransformedPCMData = WaveformView.DataProvider->GetTransformedPCMData();
 	const uint32 SampleRate = TransformationChainConfig.SampleRate != 0 ?
@@ -2029,6 +2065,13 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels);
 
 	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
+
+	// Update the duration tag for the content browser to show the trimmed duration. Systems that need untrimmed duration can calculate it from total samples.
+	const float TrimmedDuration = TransformationChainConfig.EndTime - TransformationChainConfig.StartTime;
+	if (TrimmedDuration > 0.f)
+	{
+		SoundWave->Duration = TrimmedDuration;
+	}
 
 	// Refresh the asset registry tags so the content browser tooltip displays updated metadata.
 	// This avoids PostEditChangeProperty which would trigger an unnecessary derived data rebuild.

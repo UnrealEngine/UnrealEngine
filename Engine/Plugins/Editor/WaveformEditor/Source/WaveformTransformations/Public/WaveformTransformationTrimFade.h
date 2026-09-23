@@ -153,6 +153,7 @@ public:
 #endif // WITH_EDITOR
 
 	UE_API virtual void PostLoad() override;
+	UE_API void OverwriteTransformation() override;
 
 	UPROPERTY(EditAnywhere, Category = "Trim", meta=(ClampMin = 0.0))
 	double StartTime = 0.0;

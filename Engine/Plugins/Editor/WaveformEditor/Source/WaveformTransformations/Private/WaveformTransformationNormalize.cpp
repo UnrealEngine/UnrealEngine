@@ -63,6 +63,13 @@ Audio::FTransformationPtr UWaveformTransformationNormalize::CreateTransformation
 	return MakeUnique<FWaveTransformationNormalize>(Target, MaxGain, Mode);
 }
 
+void UWaveformTransformationNormalize::OverwriteTransformation()
+{
+	Target = 0.0f;
+	MaxGain = 0.0f;
+	Mode = ENormalizationMode::Peak;
+}
+
 #if WITH_EDITOR
 FString UWaveformTransformationNormalize::GetTransformationHash() const
 {
