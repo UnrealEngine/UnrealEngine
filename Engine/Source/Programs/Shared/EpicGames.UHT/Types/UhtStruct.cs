@@ -168,17 +168,6 @@ namespace EpicGames.UHT.Types
 			{
 				_properties ??= [];
 				_properties.Add(property);
-
-				// Cloned properties are added when the destination class complete property resolution.
-				// 1) This is the only time Cloned flag should ever be set
-				// 2) The name of the property can not change.  At this point in the process that indices tables
-				//	  are read only.
-				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.Cloned))
-				{
-					UhtGlobalSymbolTable globalSymbolTable = Session.GetGlobalSymbolTableNoLock();
-					_sourceNameTable.Add(property, globalSymbolTable.SourceIndices.Find(property.SourceName));
-					_engineNameTable.Add(property, globalSymbolTable.EngineIndices.Find(property.EngineName));
-				}
 			}
 			else if (child is UhtFunction function)
 			{

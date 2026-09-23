@@ -1063,39 +1063,6 @@ namespace EpicGames.UHT.Types
 							throw new UhtIceException("Unexpected class type");
 					}
 					break;
-
-				case UhtResolvePhase.Properties:
-					if (ClassType == UhtClassType.Class && IsVerseField)
-					{
-						foreach (UhtClass verseInterface in UniqueVerseInterfaces)
-						{
-							foreach (UhtProperty property in verseInterface.InterfaceClass.Properties)
-							{
-
-								// Check for duplicate engine name
-								if (FindEngineType(UhtFindOptions.Property | UhtFindOptions.SelfOnly, property.EngineName) != null)
-								{
-									continue;
-								}
-
-								// Check for duplicate source name.
-								UhtToken token = new(UhtTokenType.Identifier);
-								token.Value = property.SourceName;
-								UhtTokenList tokenList = new();
-								tokenList.AddToken(token);
-								if (FindSourceType(UhtFindOptions.Property | UhtFindOptions.SelfOnly, tokenList) != null)
-								{
-									continue;
-								}
-
-								// Clone the property
-								UhtProperty clone = (UhtProperty)property.Clone(this);
-								clone.PropertyExportFlags |= UhtPropertyExportFlags.Cloned;
-								AddChild(clone); // adding the child will also add to the class's symbol tables when cloned is set
-							}
-						}
-					}
-					break;
 			}
 		}
 

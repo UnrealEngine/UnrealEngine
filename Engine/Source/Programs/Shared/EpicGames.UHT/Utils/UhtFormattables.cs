@@ -168,7 +168,7 @@ namespace EpicGames.UHT.Utils
 			{
 				return destination.TryWrite($"Z_ConstInit_UPackage_{package.StrippedName}", out charsWritten);
 			}
-			else if (Object is UhtPartial)
+			else if (Object is UhtPartial partial)
 			{
 				return destination.TryWrite($"{Object.RegisteredSingletonName}_PartialParams", out charsWritten);
 			}
@@ -183,7 +183,7 @@ namespace EpicGames.UHT.Utils
 	/// Code snippet to reference a type
 	/// </summary>
 	/// <param name="Object">Object in question</param>
-	public record struct UhtConstInitExternalDecl(UhtObject Object) : ISpanFormattable
+	public record struct UhtConstInitExrernalDecl(UhtObject Object) : ISpanFormattable
 	{
 
 		/// <inheritdoc/>
@@ -347,7 +347,7 @@ namespace EpicGames.UHT.Utils
 			/// <summary>
 			/// Returns the code snippet for referencing the const init object
 			/// </summary>
-			public UhtConstInitExternalDecl ConstInitExternalDecl => new(obj);
+			public UhtConstInitExrernalDecl ConstInitExternalDecl => new(obj);
 
 			/// <summary>
 			/// Get an arbitrary singleton name

@@ -113,6 +113,158 @@ namespace EpicGames.UHT.Parsers
 	}
 
 	/// <summary>
+	/// Macro type
+	/// </summary>
+	public enum UhtPropertyMacroType
+	{
+
+		/// <summary>
+		/// None found
+		/// </summary>
+		None,
+
+		/// <summary>
+		/// Array
+		/// </summary>
+		LayoutArray,
+
+		/// <summary>
+		/// Editor only array
+		/// </summary>
+		LayoutArrayEditorOnly,
+
+		/// <summary>
+		/// Bit field
+		/// </summary>
+		LayoutBitfield,
+
+		/// <summary>
+		/// Editor only bit field
+		/// </summary>
+		LayoutBitfieldEditorOnly,
+
+		/// <summary>
+		/// Field
+		/// </summary>
+		LayoutField,
+
+		/// <summary>
+		/// Editor only field
+		/// </summary>
+		LayoutFieldEditorOnly,
+
+		/// <summary>
+		/// Field with initializer
+		/// </summary>
+		LayoutFieldInitialized,
+
+		/// <summary>
+		/// Verse property that isn't native
+		/// </summary>
+		VerseField,
+	}
+
+	/// <summary>
+	/// Extensions for working with the macro type
+	/// </summary>
+	public static class UhtPropertyMacroTypeExtensions
+	{
+
+		/// <summary>
+		/// Return true if the type is editor only
+		/// </summary>
+		/// <param name="propertyMacroType">Property macro type</param>
+		/// <returns>True if editor only</returns>
+		public static bool IsEditorOnly(this UhtPropertyMacroType propertyMacroType) =>
+			propertyMacroType switch
+			{
+				UhtPropertyMacroType.LayoutArrayEditorOnly or
+				UhtPropertyMacroType.LayoutBitfieldEditorOnly or
+				UhtPropertyMacroType.LayoutFieldEditorOnly => true,
+				_ => false,
+			};
+
+		/// <summary>
+		/// Return true if the type is a bit field
+		/// </summary>
+		/// <param name="propertyMacroType">Property macro type</param>
+		/// <returns>True if bit field</returns>
+		public static bool IsBitfield(this UhtPropertyMacroType propertyMacroType) =>
+			propertyMacroType switch
+			{
+				UhtPropertyMacroType.LayoutBitfield or
+				UhtPropertyMacroType.LayoutBitfieldEditorOnly => true,
+				_ => false,
+			};
+
+		/// <summary>
+		/// Return true if the type is an array
+		/// </summary>
+		/// <param name="propertyMacroType">Property macro type</param>
+		/// <returns>True if array</returns>
+		public static bool IsArray(this UhtPropertyMacroType propertyMacroType) =>
+			propertyMacroType switch
+			{
+				UhtPropertyMacroType.LayoutArray or
+				UhtPropertyMacroType.LayoutArrayEditorOnly => true,
+				_ => false,
+			};
+
+		/// <summary>
+		/// Return true if the type has an initializer
+		/// </summary>
+		/// <param name="propertyMacroType">Layout macro type</param>
+		/// <returns>True if it has an initializer</returns>
+		public static bool HasInitializer(this UhtPropertyMacroType propertyMacroType) =>
+			propertyMacroType switch
+			{
+				UhtPropertyMacroType.LayoutFieldInitialized or
+				UhtPropertyMacroType.VerseField => true,
+				_ => false,
+			};
+
+		/// <summary>
+		/// Return true if the type is a verse field and not native
+		/// </summary>
+		/// <param name="propertyMacroType"></param>
+		/// <returns></returns>
+		public static bool IsVerseField(this UhtPropertyMacroType propertyMacroType) =>
+			propertyMacroType switch
+			{
+				UhtPropertyMacroType.VerseField => true,
+				_ => false,
+			};
+
+		/// <summary>
+		/// Return the property macro name
+		/// </summary>
+		/// <param name="propertyMacroType">Type in question</param>
+		/// <returns>Macro name</returns>
+		/// <exception cref="UhtIceException">Thrown if the macro type is none or invalid</exception>
+		public static StringView MacroName(this UhtPropertyMacroType propertyMacroType) =>
+			propertyMacroType switch
+			{
+				UhtPropertyMacroType.LayoutArray => "LAYOUT_ARRAY",
+				UhtPropertyMacroType.LayoutArrayEditorOnly => "LAYOUT_ARRAY_EDITORONLY",
+				UhtPropertyMacroType.LayoutBitfield => "LAYOUT_BITFIELD",
+				UhtPropertyMacroType.LayoutBitfieldEditorOnly => "LAYOUT_BITFIELD_EDITORONLY",
+				UhtPropertyMacroType.LayoutField => "LAYOUT_FIELD",
+				UhtPropertyMacroType.LayoutFieldEditorOnly => "LAYOUT_FIELD_EDITORONLY",
+				UhtPropertyMacroType.LayoutFieldInitialized => "LAYOUT_FIELD_INITIALIZED",
+				UhtPropertyMacroType.VerseField => "UE_VERSE_FIELD",
+				_ => throw new UhtIceException("Invalid macro name for UhtPropertyMacroType"),
+			};
+
+		/// <summary>
+		/// Return the macro name and value
+		/// </summary>
+		/// <param name="propertyMacroType">Macro name</param>
+		/// <returns>Name and type</returns>
+		public static KeyValuePair<StringView, UhtPropertyMacroType> MacroNameAndValue(this UhtPropertyMacroType propertyMacroType) =>
+			new(propertyMacroType.MacroName(), propertyMacroType);
+	}
+
+	/// <summary>
 	/// Collection of arguments passed to the property delegate
 	/// </summary>
 	public readonly struct UhtPropertyParseArgs
@@ -316,6 +468,18 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	public static class UhtPropertyParser
 	{
+		private static readonly Dictionary<StringView, UhtPropertyMacroType> s_macroTypes = new(
+		[
+			UhtPropertyMacroType.LayoutArray.MacroNameAndValue(),
+			UhtPropertyMacroType.LayoutArrayEditorOnly.MacroNameAndValue(),
+			UhtPropertyMacroType.LayoutBitfield.MacroNameAndValue(),
+			UhtPropertyMacroType.LayoutBitfieldEditorOnly.MacroNameAndValue(),
+			UhtPropertyMacroType.LayoutField.MacroNameAndValue(),
+			UhtPropertyMacroType.LayoutFieldEditorOnly.MacroNameAndValue(),
+			UhtPropertyMacroType.LayoutFieldInitialized.MacroNameAndValue(),
+			UhtPropertyMacroType.VerseField.MacroNameAndValue(),
+		]);
+
 		/// <summary>
 		/// Parse the property
 		/// </summary>
@@ -508,18 +672,18 @@ namespace EpicGames.UHT.Parsers
 
 			// Handle property macros
 			bool hasWrapperBrackets = false;
+			UhtPropertyMacroType propertyMacroType = UhtPropertyMacroType.None;
 			if (options.HasAnyFlags(UhtPropertyParseOptions.ParseMacros))
 			{
 				ref UhtToken propertyToken = ref tokenReader.PeekToken();
 				if (propertyToken.IsIdentifier())
 				{
-					if (UhtPropertyMacroType.TryGetMacroType(propertyToken.Value, out UhtPropertyMacroType propertyMacroType))
+					if (s_macroTypes.TryGetValue(propertyToken.Value, out propertyMacroType))
 					{
-						propertySettings.MacroType = propertyMacroType;
 						tokenReader.ConsumeToken();
 						tokenReader.Require('(');
 						hasWrapperBrackets = tokenReader.TryOptional('(');
-						if (propertyMacroType.IsEditorOnly)
+						if (propertyMacroType.IsEditorOnly())
 						{
 							propertySettings.PropertyFlags |= EPropertyFlags.EditorOnly;
 							propertySettings.DefineScope |= UhtDefineScope.EditorOnlyData;
@@ -568,35 +732,40 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			// Fetch the name of the property, bit field and array size
-			if (propertySettings.MacroType != UhtPropertyMacroType.None)
+			if (propertyMacroType != UhtPropertyMacroType.None)
 			{
 				tokenReader.Require(',');
 				UhtToken nameToken = tokenReader.GetIdentifier();
-				if (propertySettings.MacroType.IsArray)
+				if (propertyMacroType.IsArray())
 				{
 					tokenReader.Require(',');
 					RequireArray(tokenReader, propertySettings, ref nameToken, ')');
+					tokenReader.Require(')');
 				}
-				else if (propertySettings.MacroType.IsBitfield)
+				else if (propertyMacroType.IsBitfield())
 				{
 					tokenReader.Require(',');
 					RequireBitfield(tokenReader, propertySettings, ref nameToken);
+					tokenReader.Require(')');
 				}
-				else if (propertySettings.MacroType.HasInitializer)
+				else if (propertyMacroType.HasInitializer())
 				{
 					tokenReader.Require(',');
-					propertySettings.DefaultValueTokens = tokenReader.TryOptionalDefaultValue([')'], null);
+					tokenReader.SkipBrackets('(', ')', 1); // consumes ending ) too
 				}
-				tokenReader.Require(')');
+				else
+				{
+					tokenReader.Require(')');
+				}
 
-				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else if (options.HasAnyFlags(UhtPropertyParseOptions.NameList))
 			{
 				UhtToken nameToken = typeTokens.ExtractTrailingIdentifier(tokenReader, propertySettings);
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
 
-				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 
 				// Check for unsupported comma delimited properties
 				if (tokenReader.TryOptional(','))
@@ -609,7 +778,7 @@ namespace EpicGames.UHT.Parsers
 				tokenReader.Require(',');
 				UhtToken nameToken = tokenReader.GetIdentifier();
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
-				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else if (options.HasAnyFlags(UhtPropertyParseOptions.FunctionNameIncluded))
 			{
@@ -623,25 +792,25 @@ namespace EpicGames.UHT.Parsers
 				{
 					nameToken = typeTokens.ExtractTrailingIdentifier(tokenReader, propertySettings);
 				}
-				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else if (options.HasAnyFlags(UhtPropertyParseOptions.NameIncluded))
 			{
 				UhtToken nameToken = typeTokens.ExtractTrailingIdentifier(tokenReader, propertySettings);
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
-				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else if (options.HasAnyFlags(UhtPropertyParseOptions.OptionalName))
 			{
 				typeTokens.ExtractTrailingIdentifier(out UhtToken nameToken);
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
-				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 			else
 			{
 				UhtToken nameToken = new(); // no name
 				CheckForOptionalParts(tokenReader, propertySettings, ref nameToken);
-				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyDelegate);
+				Finalize(args, specifierContext, ref nameToken, typeTokens, propertyMacroType, propertyDelegate);
 			}
 		}
 
@@ -744,10 +913,11 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="specifierContext">Context of the property being parsed</param>
 		/// <param name="nameToken">The name of the property</param>
 		/// <param name="typeTokens">Series of tokens that represent the type</param>
+		/// <param name="propertyMacroType">Optional property macro type being parsed</param>
 		/// <param name="propertyDelegate">Delegate to invoke when processing has been completed</param>
 		/// <returns>The newly created property.  During the parsing phase, this will often be a temporary property if the type references engine types.</returns>
 		private static UhtProperty Finalize(UhtPropertyParseArgs args, UhtPropertySpecifierContext specifierContext, ref UhtToken nameToken,
-			UhtTypeTokens typeTokens, UhtPropertyDelegate propertyDelegate)
+			UhtTypeTokens typeTokens, UhtPropertyMacroType propertyMacroType, UhtPropertyDelegate propertyDelegate)
 		{
 			UhtPropertySettings propertySettings = specifierContext.PropertySettings;
 			propertySettings.TypeTokens = new(typeTokens, 0);
@@ -821,7 +991,7 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			// Adjust property settings for property macros.
-			if (propertySettings.MacroType.IsVerseField)
+			if (propertyMacroType.IsVerseField())
 			{
 				newProperty.PropertyExportFlags |= UhtPropertyExportFlags.IsWrappedInRestValue;
 				newProperty.PropertyFlags |= EPropertyFlags.VerseOnly;
@@ -926,20 +1096,16 @@ namespace EpicGames.UHT.Parsers
 		{
 			property.Outer!.AddChild(property);
 
-			// Only look for a default value when we aren't part of a macro.  Macros will have the default value embedded in them.
-			if (property.MacroType == UhtPropertyMacroType.None)
+			IUhtTokenReader tokenReader = args.TokenReader;
+
+			// Skip any initialization
+			if (tokenReader.TryOptional('='))
 			{
-				UhtToken token = args.TokenReader.PeekToken();
-				if (token.IsSymbol('='))
-				{
-					property.DefaultValueTokens = args.TokenReader.TryOptionalDefaultValue([';'], null);
-				}
-				else if (token.IsSymbol('{'))
-				{
-					args.TokenReader.ConsumeToken();
-					property.DefaultValueTokens = args.TokenReader.TryOptionalDefaultValue(['}'], [token]);
-					property.DefaultValueTokens!.Add(args.TokenReader.GetToken()); // this will be the closing '}'
-				}
+				tokenReader.SkipUntil(';');
+			}
+			else if (tokenReader.TryOptional('{'))
+			{
+				tokenReader.SkipBrackets('{', '}', 1);
 			}
 		}
 	}

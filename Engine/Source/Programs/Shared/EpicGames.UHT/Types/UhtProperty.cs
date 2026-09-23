@@ -24,11 +24,6 @@ namespace EpicGames.UHT.Types
 	public enum UhtPropertyExportFlags
 	{
 		/// <summary>
-		/// No flags specified
-		/// </summary>
-		None = 0,
-
-		/// <summary>
 		/// Property should be exported as public
 		/// </summary>
 		Public = 1 << 0,
@@ -132,11 +127,6 @@ namespace EpicGames.UHT.Types
 		/// This property is wrapped by UE_VERSE_FIELD
 		/// </summary>
 		IsWrappedInRestValue = 1 << 20,
-
-		/// <summary>
-		/// Internally cloned property that will need to be output as part of the class's definition
-		/// </summary>
-		Cloned = 1 << 21,
 	};
 
 	/// <summary>
@@ -660,180 +650,6 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Macro type
-	/// </summary>
-	public enum UhtPropertyMacroType
-	{
-
-		/// <summary>
-		/// None found
-		/// </summary>
-		None,
-
-		/// <summary>
-		/// Array
-		/// </summary>
-		LayoutArray,
-
-		/// <summary>
-		/// Editor only array
-		/// </summary>
-		LayoutArrayEditorOnly,
-
-		/// <summary>
-		/// Bit field
-		/// </summary>
-		LayoutBitfield,
-
-		/// <summary>
-		/// Editor only bit field
-		/// </summary>
-		LayoutBitfieldEditorOnly,
-
-		/// <summary>
-		/// Field
-		/// </summary>
-		LayoutField,
-
-		/// <summary>
-		/// Editor only field
-		/// </summary>
-		LayoutFieldEditorOnly,
-
-		/// <summary>
-		/// Field with initializer
-		/// </summary>
-		LayoutFieldInitialized,
-
-		/// <summary>
-		/// Verse property that isn't native
-		/// </summary>
-		VerseField,
-	}
-
-	/// <summary>
-	/// Extensions for working with the macro type
-	/// </summary>
-#pragma warning disable CA1708 // Identifiers should differ by more than case
-	public static class UhtPropertyMacroTypeExtensions
-#pragma warning restore CA1708 // Identifiers should differ by more than case
-	{
-		private static readonly Dictionary<StringView, UhtPropertyMacroType> s_macroTypes = new(
-		[
-			UhtPropertyMacroType.LayoutArray.MacroNameAndValue,
-			UhtPropertyMacroType.LayoutArrayEditorOnly.MacroNameAndValue,
-			UhtPropertyMacroType.LayoutBitfield.MacroNameAndValue,
-			UhtPropertyMacroType.LayoutBitfieldEditorOnly.MacroNameAndValue,
-			UhtPropertyMacroType.LayoutField.MacroNameAndValue,
-			UhtPropertyMacroType.LayoutFieldEditorOnly.MacroNameAndValue,
-			UhtPropertyMacroType.LayoutFieldInitialized.MacroNameAndValue,
-			UhtPropertyMacroType.VerseField.MacroNameAndValue,
-		]);
-
-#pragma warning disable CA1034 // Nested types should not be visible
-		extension(UhtPropertyMacroType propertyMacroType)
-#pragma warning restore CA1034 // Nested types should not be visible
-		{
-			/// <summary>
-			/// Return true if the type is editor only
-			/// </summary>
-			/// <returns>True if editor only</returns>
-			public bool IsEditorOnly =>
-				propertyMacroType switch
-				{
-					UhtPropertyMacroType.LayoutArrayEditorOnly or
-					UhtPropertyMacroType.LayoutBitfieldEditorOnly or
-					UhtPropertyMacroType.LayoutFieldEditorOnly => true,
-					_ => false,
-				};
-
-			/// <summary>
-			/// Return true if the type is a bit field
-			/// </summary>
-			/// <returns>True if bit field</returns>
-			public bool IsBitfield =>
-				propertyMacroType switch
-				{
-					UhtPropertyMacroType.LayoutBitfield or
-					UhtPropertyMacroType.LayoutBitfieldEditorOnly => true,
-					_ => false,
-				};
-
-			/// <summary>
-			/// Return true if the type is an array
-			/// </summary>
-			/// <returns>True if array</returns>
-			public bool IsArray =>
-				propertyMacroType switch
-				{
-					UhtPropertyMacroType.LayoutArray or
-					UhtPropertyMacroType.LayoutArrayEditorOnly => true,
-					_ => false,
-				};
-
-			/// <summary>
-			/// Return true if the type has an initializer
-			/// </summary>
-			/// <returns>True if it has an initializer</returns>
-			public bool HasInitializer =>
-				propertyMacroType switch
-				{
-					UhtPropertyMacroType.LayoutFieldInitialized or
-					UhtPropertyMacroType.VerseField => true,
-					_ => false,
-				};
-
-			/// <summary>
-			/// Return true if the type is a verse field and not native
-			/// </summary>
-			/// <returns></returns>
-			public bool IsVerseField =>
-				propertyMacroType switch
-				{
-					UhtPropertyMacroType.VerseField => true,
-					_ => false,
-				};
-
-			/// <summary>
-			/// Return the property macro name
-			/// </summary>
-			/// <returns>Macro name</returns>
-			/// <exception cref="UhtIceException">Thrown if the macro type is none or invalid</exception>
-			public StringView MacroName =>
-				propertyMacroType switch
-				{
-					UhtPropertyMacroType.LayoutArray => "LAYOUT_ARRAY",
-					UhtPropertyMacroType.LayoutArrayEditorOnly => "LAYOUT_ARRAY_EDITORONLY",
-					UhtPropertyMacroType.LayoutBitfield => "LAYOUT_BITFIELD",
-					UhtPropertyMacroType.LayoutBitfieldEditorOnly => "LAYOUT_BITFIELD_EDITORONLY",
-					UhtPropertyMacroType.LayoutField => "LAYOUT_FIELD",
-					UhtPropertyMacroType.LayoutFieldEditorOnly => "LAYOUT_FIELD_EDITORONLY",
-					UhtPropertyMacroType.LayoutFieldInitialized => "LAYOUT_FIELD_INITIALIZED",
-					UhtPropertyMacroType.VerseField => "UE_VERSE_FIELD",
-					_ => throw new UhtIceException("Invalid macro name for UhtPropertyMacroType"),
-				};
-
-			/// <summary>
-			/// Return the macro name and value
-			/// </summary>
-			/// <returns>Name and type</returns>
-			public KeyValuePair<StringView, UhtPropertyMacroType> MacroNameAndValue =>
-				new(propertyMacroType.MacroName, propertyMacroType);
-
-			/// <summary>
-			/// Given a string, return the macro type
-			/// </summary>
-			/// <param name="name">Name of the macro type</param>
-			/// <param name="macroType">Matching macro type</param>
-			/// <returns>True if a match was found</returns>
-			public static bool TryGetMacroType(StringView name, out UhtPropertyMacroType macroType)
-			{
-				return s_macroTypes.TryGetValue(name, out macroType);
-			}
-		}
-	}
-
-	/// <summary>
 	/// When using the new Verse VM, there are cases where properties aren't
 	/// emitted in the code generation as they are with the old VerseVM
 	/// </summary>
@@ -1066,11 +882,6 @@ namespace EpicGames.UHT.Types
 		public bool IsBitfield { get; set; }
 
 		/// <summary>
-		/// Type of wrapping macro
-		/// </summary>
-		public UhtPropertyMacroType MacroType { get; set; }
-
-		/// <summary>
 		/// Construct a new, uninitialized version of the property settings
 		/// </summary>
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
@@ -1108,7 +919,6 @@ namespace EpicGames.UHT.Types
 			Setter = null;
 			Getter = null;
 			IsBitfield = false;
-			MacroType = UhtPropertyMacroType.None;
 			TypeTokens = parentPropertySettings.TypeTokens;
 		}
 
@@ -1139,7 +949,6 @@ namespace EpicGames.UHT.Types
 			Setter = propertySettings.Setter;
 			Getter = propertySettings.Getter;
 			IsBitfield = propertySettings.IsBitfield;
-			MacroType = propertySettings.MacroType;
 			TypeTokens = propertySettings.TypeTokens;
 		}
 
@@ -1172,7 +981,6 @@ namespace EpicGames.UHT.Types
 			Setter = null;
 			Getter = null;
 			IsBitfield = false;
-			MacroType = UhtPropertyMacroType.None;
 			TypeTokens = new();
 		}
 
@@ -1209,7 +1017,6 @@ namespace EpicGames.UHT.Types
 			Setter = property.Setter;
 			Getter = property.Getter;
 			IsBitfield = property.IsBitfield;
-			MacroType = property.MacroType;
 			TypeTokens = property.TypeTokens;
 		}
 	}
@@ -1218,7 +1025,7 @@ namespace EpicGames.UHT.Types
 	/// Represents FProperty fields
 	/// </summary>
 	[UhtEngineClass(Names = ["Field", "Property"])] // Field is here just so it is defined
-	[DebuggerDisplay("Name = {SourceName}, Type = {TypeTokens}, Default = {DefaultValueString}")]
+	[DebuggerDisplay("Name = {SourceName}, Type = {TypeTokens}")]
 	public abstract partial class UhtProperty : UhtType
 	{
 		#region Constants
@@ -1412,21 +1219,10 @@ namespace EpicGames.UHT.Types
 		public List<UhtToken>? DefaultValueTokens { get; set; } = null;
 
 		/// <summary>
-		/// Return the default value in string form
-		/// </summary>
-		protected string DefaultValueString => UhtTypeTokens.ToString(DefaultValueTokens);
-
-		/// <summary>
 		/// If true, this property is a bit field
 		/// </summary>
 		[UhtElement]
 		public bool IsBitfield { get; set; } = false;
-
-		/// <summary>
-		/// Type of the wrapping macro
-		/// </summary>
-		[UhtElement]
-		public UhtPropertyMacroType MacroType { get; set; } = UhtPropertyMacroType.None;
 
 		///<inheritdoc/>
 		[JsonIgnore]
@@ -1553,18 +1349,9 @@ namespace EpicGames.UHT.Types
 			Getter = propertySettings.Getter;
 			Setter = propertySettings.Setter;
 			IsBitfield = propertySettings.IsBitfield;
-			MacroType = propertySettings.MacroType;
 			PropertyCaps = UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey | UhtPropertyCaps.CanBeOptionalValue | UhtPropertyCaps.CanHaveConfig;
 			TypeTokens = propertySettings.TypeTokens;
 		}
-
-		#region Clone support methods
-		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
-		private void OnCloneEnd(UhtProperty source)
-		{
-			TypeTokens = source.TypeTokens;
-		}
-		#endregion
 
 		#region Input cache support methods
 		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]

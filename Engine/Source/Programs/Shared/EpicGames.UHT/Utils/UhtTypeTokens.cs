@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
@@ -167,16 +166,6 @@ namespace EpicGames.UHT.Utils
 			StringBuilder builder = new();
 			builder.AppendTokens(tokens);
 			return builder.ToString();
-		}
-
-		/// <summary>
-		/// Convert the token span to a string
-		/// </summary>
-		/// <param name="tokens">Tokens to convert</param>
-		/// <returns>Resulting string</returns>
-		public static string ToString(List<UhtToken>? tokens)
-		{
-			return tokens != null ? ToString(CollectionsMarshal.AsSpan(tokens)) : "";
 		}
 
 		private static int Gather(List<UhtToken> typeTokens, List<UhtTypeSegment> segments, IUhtTokenReader tokenReader, int depth)
@@ -493,21 +482,6 @@ namespace EpicGames.UHT.Utils
 		public static StringBuilder AppendTokens(this StringBuilder builder, ReadOnlyMemory<UhtToken> tokens)
 		{
 			return builder.AppendTokens(tokens.Span);
-		}
-
-		/// <summary>
-		/// Append the type tokens to the given builder
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="tokens">Tokens to append</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendTokens(this StringBuilder builder, List<UhtToken>? tokens)
-		{
-			if (tokens != null)
-			{
-				builder.AppendTokens(CollectionsMarshal.AsSpan(tokens));
-			}
-			return builder;
 		}
 	}
 }

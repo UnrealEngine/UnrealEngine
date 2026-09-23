@@ -757,10 +757,50 @@ namespace EpicGames.UHT.Parsers
 						}
 						property.Outer!.AddChild(property);
 
-						// Parse an optional default value
+						// Default value.
 						if (args.TokenReader.TryOptional('='))
 						{
-							property.DefaultValueTokens = args.TokenReader.TryOptionalDefaultValue([',', ')'], null);
+							List<UhtToken> defaultValueTokens = [];
+							int parenthesisNestCount = 0;
+							while (!args.TokenReader.IsEOF)
+							{
+								UhtToken token = args.TokenReader.PeekToken();
+								if (token.IsSymbol(','))
+								{
+									if (parenthesisNestCount == 0)
+									{
+										break;
+									}
+									defaultValueTokens.Add(token);
+									args.TokenReader.ConsumeToken();
+								}
+								else if (token.IsSymbol(')'))
+								{
+									if (parenthesisNestCount == 0)
+									{
+										break;
+									}
+									defaultValueTokens.Add(token);
+									args.TokenReader.ConsumeToken();
+									--parenthesisNestCount;
+								}
+								else if (token.IsSymbol('('))
+								{
+									++parenthesisNestCount;
+									defaultValueTokens.Add(token);
+									args.TokenReader.ConsumeToken();
+								}
+								else
+								{
+									defaultValueTokens.Add(token);
+									args.TokenReader.ConsumeToken();
+								}
+							}
+
+							if (defaultValueTokens.Count > 0)
+							{
+								property.DefaultValueTokens = defaultValueTokens;
+							}
 						}
 					});
 			});
