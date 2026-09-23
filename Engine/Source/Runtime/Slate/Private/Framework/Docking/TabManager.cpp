@@ -3317,12 +3317,18 @@ TSharedPtr<SDockingArea> FTabManager::GetDockingAreaForWindow(const TSharedRef<S
 
 TSharedPtr<SDockingArea> FTabManager::GetDockingAreaForPanelDrawer(const TSharedPtr<SWindow>& InWindow) const
 {
+	TSharedPtr<SWindow> SelectedWindow = InWindow;
+	if (SelectedWindow)
+	{
+		SelectedWindow = UE::Slate::Private::GetTabManagerTopWindow(SelectedWindow.ToSharedRef());
+	}
+
 	for (TWeakPtr<SDockingArea> LiveArea : DockAreas)
 	{
 		if (TSharedPtr<SDockingArea> LiveDockingArea = LiveArea.Pin())
 		{
 			TSharedPtr<SWindow> ParentWindow = LiveDockingArea->GetParentWindow();
-			if (ParentWindow == InWindow)
+			if (ParentWindow == SelectedWindow)
 			{
 				return LiveDockingArea;
 			}
@@ -3332,7 +3338,7 @@ TSharedPtr<SDockingArea> FTabManager::GetDockingAreaForPanelDrawer(const TShared
 	TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
 	if (&(GlobalTabManager.Get()) != this)
 	{
-		return GlobalTabManager->GetDockingAreaForPanelDrawer(InWindow);
+		return GlobalTabManager->GetDockingAreaForPanelDrawer(SelectedWindow);
 	}
 
 	return {};
