@@ -265,7 +265,7 @@ sealed class BoardingPassParameters
 		.OrderByDescending(value => value.Length)
 		.ToArray();
 
-	static BoardingPassParameterValue? ReadConfirmed(IFlightPlanContext context, BoardingPassParameter definition)
+	internal static BoardingPassParameterValue? ReadConfirmed(IFlightPlanContext context, BoardingPassParameter definition)
 	{
 		ParameterSelection? selection = context.Get<ParameterSelection>(ContextPrefix + definition.Argument);
 		return selection == null ? definition.Default : selection.Value;

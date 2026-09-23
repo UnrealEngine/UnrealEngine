@@ -5,13 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace UnrealToolbox.Plugins.UnrealOnboard;
 
 /// <summary>
-/// Opens the Unreal Onboard flight-plan and journey windows via the host's branded-window capability
-/// (<see cref="IToolboxPluginHost.ShowWindow"/>), independent of the settings page. Every entry point — a deep link and
-/// the catalog "Onboard" action — arrives at <see cref="OpenFlightPlanAsync"/> with a catalog identifier, which resolves the
-/// package, composes its flight plan and hands the view to the host. A pass addressed by Perforce depot path is fetched
-/// into the catalog first, so it too opens by identifier. On confirm it queues the journey and selects it inside Toolbox;
-/// on cancel it closes the flight-plan window. Lives in the UI layer because it constructs views; the host owns the
-/// windows themselves.
+/// Opens flight-plan and journey windows through <see cref="IToolboxPluginHost.ShowWindow"/>.
+/// Catalog actions and deep links resolve a pass through <see cref="OpenFlightPlanAsync"/>.
+/// <see cref="RetryJourney"/> reuses the journey's saved pass and inputs. The host owns the windows.
 /// </summary>
 sealed class FlightLauncher
 {
@@ -20,6 +16,7 @@ sealed class FlightLauncher
 	readonly Func<LegRegistry> _legRegistryFactory;
 	readonly IToolboxPluginHost _host;
 	readonly ILogger<FlightLauncher> _logger;
+	readonly HashSet<string> _retrying = new HashSet<string>(StringComparer.Ordinal);
 
 	public event Action<string>? JourneyNavigationRequested;
 
@@ -76,14 +73,7 @@ sealed class FlightLauncher
 			IReadOnlyList<ResolvedLeg> legs = _legRegistryFactory().Resolve(package.Legs);
 
 			FlightPlanViewModel vm = new FlightPlanViewModel(_coordinator, identifier, package, legs, _logger);
-			IToolboxWindow window = _host.ShowWindow(new FlightPlanView { DataContext = vm }, "Unreal Toolbox");
-			window.Closed += vm.Dispose;
-			vm.CloseRequested += window.Close;
-			vm.Confirmed += journey =>
-			{
-				window.Close();
-				ShowJourneyInToolbox(journey);
-			};
+			ShowFlightPlan(vm);
 		}
 		catch (LegTypeNotRegisteredException ex)
 		{
@@ -149,6 +139,60 @@ sealed class FlightLauncher
 		OpenFlightPlanAsync(entry.Identifier);
 	}
 
+	public void RetryJourney(Journey journey)
+	{
+		if (journey.State is not (JourneyState.Failed or JourneyState.Cancelled) || !_retrying.Add(journey.Id))
+		{
+			return;
+		}
+		try
+		{
+			IReadOnlyList<ResolvedLeg> legs = _legRegistryFactory().Resolve(journey.Pass.Legs);
+			FlightPlanContext inputs = new FlightPlanContext(journey.Context.Snapshot());
+			FlightPlanViewModel vm = new FlightPlanViewModel(_coordinator, journey.DisplayName, journey.Pass, legs, _logger, inputs);
+			ShowFlightPlan(vm, () => _retrying.Remove(journey.Id));
+		}
+		catch (LegTypeNotRegisteredException ex)
+		{
+			_retrying.Remove(journey.Id);
+			ShowMessage("Retry unavailable", $"The saved boarding pass needs the '{ex.Type}' step, which this version of Toolbox does not support.");
+		}
+		catch (LegRetryNotSupportedException ex)
+		{
+			_retrying.Remove(journey.Id);
+			ShowMessage("Retry unavailable", ex.Message);
+		}
+		catch (Exception ex)
+		{
+			_retrying.Remove(journey.Id);
+			_logger.LogWarning(ex, "Unable to prepare a retry for journey {JourneyId}.", journey.Id);
+			ShowMessage("Retry unavailable", "The saved configuration could not be restored. Check that Toolbox is up to date, or start a new journey from the catalog. See the log for details.");
+		}
+	}
+
+	void ShowFlightPlan(FlightPlanViewModel vm, Action? closed = null)
+	{
+		try
+		{
+			IToolboxWindow window = _host.ShowWindow(new FlightPlanView { DataContext = vm }, "Unreal Toolbox");
+			window.Closed += () =>
+			{
+				vm.Dispose();
+				closed?.Invoke();
+			};
+			vm.CloseRequested += window.Close;
+			vm.Confirmed += journey =>
+			{
+				window.Close();
+				ShowJourneyInToolbox(journey);
+			};
+		}
+		catch
+		{
+			vm.Dispose();
+			throw;
+		}
+	}
 	/// <summary>Shows the confirmed journey on the embedded Journeys page.</summary>
 	public void ShowJourneyInToolbox(Journey journey)
 	{

@@ -48,6 +48,8 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	bool _isValidating;
 
 	public string Identifier { get; }
+	public bool IsRetry { get; }
+	public string RetryGuidance { get; } = "Review the saved settings. Launch starts a new attempt from the beginning and keeps the previous result.";
 
 	/// <summary>The resolved package being planned; its read-only summary renders per package type via DataTemplate.</summary>
 	public TravelPackage? Package { get; }
@@ -69,16 +71,31 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	/// <summary>Raised when the user cancels — the host closes the flight-plan window.</summary>
 	public event Action? CloseRequested;
 
-	public FlightPlanViewModel(IUnrealOnboardCoordinator coordinator, string identifier, TravelPackage? package, IReadOnlyList<ResolvedLeg> legs, ILogger? logger = null)
+	public FlightPlanViewModel(IUnrealOnboardCoordinator coordinator, string identifier, TravelPackage? package, IReadOnlyList<ResolvedLeg> legs, ILogger? logger = null, IFlightPlanContext? retryInputs = null)
 	{
 		_coordinator = coordinator;
 		_logger = logger;
 		Identifier = identifier;
 		Package = package;
 		Legs = legs;
+		IsRetry = retryInputs != null;
+		if (retryInputs != null && legs.Any(leg => leg.Instance is DeployLeg) && retryInputs.Get<string>("deploy.tool.id") == null)
+		{
+			RetryGuidance += " This older journey did not record its deployment-tool selection, so current tool defaults will be used.";
+		}
+		if (retryInputs != null)
+		{
+			foreach (ResolvedLeg leg in legs)
+			{
+				if (!leg.Instance.TryRestoreInputs(retryInputs))
+				{
+					throw new LegRetryNotSupportedException(leg.Declaration.Type);
+				}
+			}
+		}
 		_parameters = package is BoardingPass pass ? pass.Parameters : BoardingPassParameters.Empty;
 		IReadOnlyDictionary<string, BoardingPassParameterValue?> values = _parameters.CreateValues();
-		Parameters = _parameters.Definitions.Select(definition => new BoardingPassParameterViewModel(definition, values[definition.Argument])).ToArray();
+		Parameters = _parameters.Definitions.Select(definition => new BoardingPassParameterViewModel(definition, retryInputs == null ? values[definition.Argument] : definition.IsSecret ? null : BoardingPassParameters.ReadConfirmed(retryInputs, definition))).ToArray();
 		foreach (BoardingPassParameterViewModel parameter in Parameters)
 		{
 			parameter.PropertyChanged += OnParameterChanged;
@@ -298,4 +315,10 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 			leg.Instance.PropertyChanged -= OnLegChanged;
 		}
 	}
+}
+
+sealed class LegRetryNotSupportedException : Exception
+{
+	public LegRetryNotSupportedException(string type)
+		: base($"The '{type}' step does not support restoring saved inputs. Start a new journey from the catalog.") { }
 }

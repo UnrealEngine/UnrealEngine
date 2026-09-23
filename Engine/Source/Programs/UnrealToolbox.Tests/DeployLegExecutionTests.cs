@@ -282,7 +282,7 @@ namespace UnrealToolbox.Tests
 			Assert.Null(context.Get<string>("deploy.p4.port"));
 			Assert.Null(context.Get<string>("deploy.p4.user"));
 			Assert.Null(context.Get<string>("deploy.p4.client"));
-			Assert.Equal(new[] { "deploy.p4.root" }, new List<string>(context.Snapshot().Keys));
+			Assert.Equal(new[] { "deploy.tool.id", "deploy.p4.root" }, new List<string>(context.Snapshot().Keys));
 		}
 
 		[Fact]

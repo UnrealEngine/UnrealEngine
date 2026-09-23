@@ -79,6 +79,7 @@
       <ScrollViewer Grid.Row="2" x:Name="FormScroll" HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="16" Spacing="16">
+          <TextBlock Text="{Binding RetryGuidance}" IsVisible="{Binding IsRetry}" TextWrapping="Wrap"/>
           <ItemsControl ItemsSource="{Binding Legs}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate><StackPanel Spacing="12"/></ItemsPanelTemplate>

@@ -28,6 +28,93 @@ namespace UnrealToolbox.Tests
 {
 	public class FlightPlanParameterTests : IDisposable
 	{
+		[Theory]
+		[InlineData("Failed", false)]
+		[InlineData("Cancelled", false)]
+		[InlineData("Failed", true)]
+		[InlineData("Cancelled", true)]
+		public async Task Retry_restores_reviewed_inputs_and_preserves_the_previous_attempt(string outcomeName, bool history)
+		{
+			JourneyState outcome = Enum.Parse<JourneyState>(outcomeName);
+			using FlightPlanViewModel originalPlan = MakePlan(out RecordingCoordinator originalCoordinator, out DeployLeg originalLeg, out _);
+			originalLeg.ToolId = "saved-tool";
+			originalLeg.PinnedDeploymentId = "saved-deployment";
+			Input(originalPlan, "--label").Text = "Saved choice";
+			Input(originalPlan, "--symbols").IsChecked = false;
+			Input(originalPlan, "--jobs").Text = "";
+			await originalPlan.ConfirmAsync();
+			Journey original = Assert.Single(originalCoordinator.Enqueued);
+			original.Context.SetEphemeral("session.credential", "synthetic-private-value");
+			original.Context.Set("execution.result", "previous-runtime-output");
+			Assert.True(original.TryTransition(JourneyState.Running));
+			Assert.True(original.TryTransition(outcome));
+			if (history)
+			{
+				JourneyRecord record = new JourneyRecord
+				{
+					Id = original.Id, DisplayName = original.DisplayName, PackageIdentifier = original.Pass.Identifier,
+					CreatedAt = DateTimeOffset.UtcNow, Status = outcome, FlightPlan = original.Context.Snapshot()
+				};
+				JourneyRecord restored = JsonSerializer.Deserialize<JourneyRecord>(JsonSerializer.Serialize(record, UnrealOnboardJson.Options), UnrealOnboardJson.Options)!;
+				original = Journey.FromRecord(restored, Parse(Ticket), Array.Empty<ResolvedLeg>(), Array.Empty<OutputLine>());
+			}
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator retryCoordinator, out DeployLeg retryLeg, out RecordingRunner runner);
+			defaults.Dispose();
+			using FlightPlanViewModel retry = new FlightPlanViewModel(retryCoordinator, original.DisplayName, original.Pass, defaults.Legs,
+				retryInputs: new FlightPlanContext(original.Context.Snapshot()));
+			Assert.Equal("Saved choice", Input(retry, "--label").Text);
+			Assert.False(Input(retry, "--symbols").IsChecked);
+			Assert.Null(Input(retry, "--jobs").Value);
+			Assert.Equal(originalLeg.Root, retryLeg.Root);
+			Assert.Equal(originalLeg.Client, retryLeg.Client);
+			Assert.Equal(originalLeg.User, retryLeg.User);
+			Assert.Equal(originalLeg.Port, retryLeg.Port);
+			Assert.Equal("saved-tool", retryLeg.ToolId);
+			Assert.Equal("saved-deployment", retryLeg.PinnedDeploymentId);
+			Assert.Empty(retryCoordinator.Enqueued);
+			await retry.ConfirmAsync();
+			await retry.ConfirmAsync();
+			Journey attempt = Assert.Single(retryCoordinator.Enqueued);
+			Assert.NotEqual(original.Id, attempt.Id);
+			Assert.Null(attempt.Context.Get<string>("session.credential"));
+			Assert.Null(attempt.Context.Get<string>("execution.result"));
+			Assert.True(retry.IsRetry);
+			Assert.DoesNotContain("current tool defaults", retry.RetryGuidance);
+			Assert.Equal(outcome, original.State);
+			Assert.Equal(Ticket, attempt.Pass.RawJson);
+			await retryLeg.ExecuteAsync(null, _directory, attempt.Pass, attempt.Context, new DiscardOutput(), CancellationToken.None);
+			ContainedLaunch launch = Assert.IsType<ContainedLaunch>(runner.Launch);
+			Assert.Contains("--label=Saved choice", launch.Arguments);
+			Assert.Contains("--symbols=false", launch.Arguments);
+			Assert.DoesNotContain(launch.Arguments, argument => argument.StartsWith("--jobs=", StringComparison.Ordinal));
+		}
+
+		[Fact]
+		public async Task Retry_revalidates_the_saved_workspace_before_enqueuing()
+		{
+			using FlightPlanViewModel original = MakePlan(out RecordingCoordinator originalCoordinator, out _, out _);
+			await original.ConfirmAsync();
+			Journey previous = Assert.Single(originalCoordinator.Enqueued);
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out _, out _, workspaces: new CheckedWorkspaces { Unavailable = true });
+			defaults.Dispose();
+			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, "retry", previous.Pass, defaults.Legs,
+				retryInputs: new FlightPlanContext(previous.Context.Snapshot()));
+			await retry.CheckInputsAsync();
+			Assert.False(retry.CanLaunch);
+			await retry.ConfirmAsync();
+			Assert.Empty(coordinator.Enqueued);
+		}
+		[Fact]
+		public void Older_retry_records_disclose_current_tool_defaults()
+		{
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out _, out _);
+			defaults.Dispose();
+			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, "older", defaults.Package, defaults.Legs,
+				retryInputs: new FlightPlanContext());
+			Assert.True(retry.IsRetry);
+			Assert.Contains("current tool defaults", retry.RetryGuidance);
+			Assert.False(retry.CanConfirm);
+		}
 		const string Ticket = """
 			{
 			  "version":"v0.02", "description":"Parameter form fixture", "stream":"//Fixture/Main",

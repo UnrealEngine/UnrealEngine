@@ -124,6 +124,138 @@ namespace UnrealToolbox.Tests
 			Assert.Same(harness.Host.Failure, logged);
 		}
 
+		[AvaloniaTheory]
+		[InlineData("Failed")]
+		[InlineData("Cancelled")]
+		public void Retry_opens_one_review_window_and_can_be_reopened_after_dismissal(string outcomeName)
+		{
+			JourneyState outcome = Enum.Parse<JourneyState>(outcomeName);
+			using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }));
+			harness.Host.CaptureWindows = true;
+			Journey journey = MakeJourney("original");
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			Assert.True(journey.TryTransition(outcome));
+			using JourneyViewModel detail = new JourneyViewModel(harness.Coordinator, journey, retry: harness.Launcher.RetryJourney);
+			using JourneyViewModel clone = detail.CloneForWindow();
+			Assert.True(detail.CanRetry);
+			detail.Retry();
+			clone.Retry();
+			Assert.Single(harness.Host.Windows);
+			FlightPlanViewModel plan = Assert.IsType<FlightPlanViewModel>(harness.Host.Contents[0].DataContext);
+			Assert.Same(journey.Pass, plan.Package);
+			Assert.Empty(harness.Coordinator.Active);
+			plan.Cancel();
+			detail.Retry();
+			Assert.Equal(2, harness.Host.Windows.Count);
+			harness.Host.Windows[1].Close();
+			Assert.Equal(outcome, journey.State);
+		}
+
+		[AvaloniaFact]
+		public void Retry_missing_leg_shows_a_message_without_creating_a_journey()
+		{
+			using LauncherHarness harness = new LauncherHarness();
+			harness.Host.CaptureWindows = true;
+			Journey journey = MakeJourney("missing-leg");
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			Assert.True(journey.TryTransition(JourneyState.Failed));
+			harness.Launcher.RetryJourney(journey);
+			MessageViewModel message = Assert.IsType<MessageViewModel>(Assert.Single(harness.Host.Contents).DataContext);
+			Assert.Equal("Retry unavailable", message.Heading);
+			Assert.Contains("deploy", message.Body);
+			Assert.Empty(harness.Coordinator.Active);
+		}
+
+		[AvaloniaFact]
+		public void Retry_unsupported_leg_explains_the_failure_and_allows_another_attempt()
+		{
+			using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg { SupportsRetry = false } }));
+			harness.Host.CaptureWindows = true;
+			Journey journey = MakeJourney("unsupported-retry");
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			Assert.True(journey.TryTransition(JourneyState.Failed));
+
+			for (int attempt = 0; attempt < 2; attempt++)
+			{
+				harness.Launcher.RetryJourney(journey);
+				Assert.Equal(attempt + 1, harness.Host.Contents.Count);
+				MessageViewModel message = Assert.IsType<MessageViewModel>(harness.Host.Contents[attempt].DataContext);
+				Assert.Equal("Retry unavailable", message.Heading);
+				Assert.Equal("The 'deploy' step does not support restoring saved inputs. Start a new journey from the catalog.", message.Body);
+			}
+			Assert.Empty(harness.Coordinator.Active);
+			Assert.Equal(JourneyState.Failed, journey.State);
+		}
+
+		[AvaloniaFact]
+		public void Retry_unexpected_restore_failure_keeps_internal_details_out_of_the_message()
+		{
+			InvalidOperationException failure = new InvalidOperationException("Unexpected internal restore detail.");
+			using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg { RestoreFailure = failure } }));
+			harness.Host.CaptureWindows = true;
+			Journey journey = MakeJourney("failed-restore");
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			Assert.True(journey.TryTransition(JourneyState.Failed));
+
+			harness.Launcher.RetryJourney(journey);
+
+			MessageViewModel message = Assert.IsType<MessageViewModel>(Assert.Single(harness.Host.Contents).DataContext);
+			Assert.Equal("Retry unavailable", message.Heading);
+			Assert.Contains("See the log for details.", message.Body);
+			Assert.DoesNotContain(failure.Message, message.Body);
+			Assert.Empty(harness.Coordinator.Active);
+		}
+
+		[AvaloniaTheory]
+		[InlineData("Queued")]
+		[InlineData("Running")]
+		[InlineData("Completed")]
+		public void Retry_is_not_available_for_unfinished_or_successful_journeys(string stateName)
+		{
+			JourneyState state = Enum.Parse<JourneyState>(stateName);
+			using LauncherHarness harness = new LauncherHarness();
+			Journey journey = MakeJourney("not-retryable");
+			if (state != JourneyState.Queued)
+			{
+				Assert.True(journey.TryTransition(JourneyState.Running));
+			}
+			if (state == JourneyState.Completed)
+			{
+				Assert.True(journey.TryTransition(state));
+			}
+			using JourneyViewModel detail = new JourneyViewModel(harness.Coordinator, journey, retry: harness.Launcher.RetryJourney);
+			Assert.False(detail.CanRetry);
+			detail.Retry();
+			harness.Launcher.RetryJourney(journey);
+			Assert.Equal(0, harness.Host.WindowAttempts);
+		}
+
+		[LegType("deploy")]
+		sealed class RetryLeg : System.ComponentModel.INotifyPropertyChanged, ILeg
+		{
+			public bool IsValid => true;
+			public bool SupportsRetry { get; init; } = true;
+			public Exception? RestoreFailure { get; init; }
+			public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+			public bool TryRestoreInputs(IFlightPlanContext context)
+			{
+				if (RestoreFailure != null)
+				{
+					throw RestoreFailure;
+				}
+				return SupportsRetry;
+			}
+			public void SeedContext(IFlightPlanContext context) { }
+			public Task<LegResult> ExecuteAsync(System.Text.Json.Nodes.JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
+				=> throw new NotSupportedException();
+		}
+
+		sealed class CapturedWindow : IToolboxWindow
+		{
+			public event Action? Closed;
+			public void Activate() { }
+			public void Close() => Closed?.Invoke();
+		}
 		static Journey MakeJourney(string id)
 			=> new Journey(
 				id,
@@ -142,7 +274,7 @@ namespace UnrealToolbox.Tests
 			public CapturingErrorLogger<FlightLauncher> Logger { get; } = new CapturingErrorLogger<FlightLauncher>();
 			public FlightLauncher Launcher { get; }
 
-			public LauncherHarness()
+			public LauncherHarness(Func<LegRegistry>? registry = null)
 			{
 				_settingsFile = new FileReference(Path.Combine(Path.GetTempPath(), $"uc-flight-launcher-{Guid.NewGuid():N}.json"));
 				JsonConfig<UnrealOnboardSettings> settings = new JsonConfig<UnrealOnboardSettings>(_settingsFile);
@@ -164,7 +296,7 @@ namespace UnrealToolbox.Tests
 					new FakeToolService(),
 					Host,
 					NullLogger<UnrealOnboardCoordinator>.Instance);
-				Launcher = new FlightLauncher(Coordinator, p4Source, () => LegRegistry.Build(Array.Empty<ILeg>()), Host, Logger);
+				Launcher = new FlightLauncher(Coordinator, p4Source, registry ?? (() => LegRegistry.Build(Array.Empty<ILeg>())), Host, Logger);
 			}
 
 			public void Dispose()
@@ -199,6 +331,9 @@ namespace UnrealToolbox.Tests
 
 		sealed class ThrowingHost : IToolboxPluginHost
 		{
+			public bool CaptureWindows { get; set; }
+			public List<Control> Contents { get; } = new List<Control>();
+			public List<CapturedWindow> Windows { get; } = new List<CapturedWindow>();
 			public InvalidOperationException Failure { get; } = new InvalidOperationException("window host failed");
 
 			public void UpdateStatus() { }
@@ -219,6 +354,13 @@ namespace UnrealToolbox.Tests
 			public IToolboxWindow ShowWindow(Control content, string title)
 			{
 				WindowAttempts++;
+				if (CaptureWindows)
+				{
+					Contents.Add(content);
+					CapturedWindow window = new CapturedWindow();
+					Windows.Add(window);
+					return window;
+				}
 				throw Failure;
 			}
 			public void RevealInFileBrowser(string path) { }

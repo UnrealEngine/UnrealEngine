@@ -173,7 +173,7 @@ namespace UnrealToolbox.Tests
 			// The store is persisted flat, under the leg type's own key names — no per-leg section wraps them, and the
 			// shared options set no DictionaryKeyPolicy, so a key survives verbatim rather than being camelCased.
 			Assert.Equal(
-				new[] { DeployLeg.ClientKey, DeployLeg.PortKey, DeployLeg.RootKey, DeployLeg.UserKey },
+				new[] { DeployLeg.ClientKey, DeployLeg.PortKey, DeployLeg.RootKey, DeployLeg.UserKey, "deploy.tool.id" },
 				restored.FlightPlan.Keys.OrderBy(key => key, StringComparer.Ordinal));
 
 			// And it reads back as a context, not merely as JSON: the persisted snapshot seeds an IFlightPlanContext whose
@@ -212,7 +212,7 @@ namespace UnrealToolbox.Tests
 
 			JourneyRecord restored = JsonSerializer.Deserialize<JourneyRecord>(json, UnrealOnboardJson.Options)!;
 			IFlightPlanContext context = new FlightPlanContext(restored.FlightPlan);
-			Assert.Equal(DeployLeg.RootKey, Assert.Single(restored.FlightPlan).Key);
+			Assert.Equal(new[] { DeployLeg.RootKey, "deploy.tool.id" }, restored.FlightPlan.Keys.OrderBy(key => key, StringComparer.Ordinal));
 			Assert.Null(context.Get<string>(DeployLeg.PortKey));
 			Assert.Null(context.Get<string>(DeployLeg.UserKey));
 			Assert.Null(context.Get<string>(DeployLeg.ClientKey));

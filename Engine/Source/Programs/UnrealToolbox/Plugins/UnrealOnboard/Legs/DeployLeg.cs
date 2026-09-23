@@ -234,15 +234,27 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		return true;
 	}
 
-	/// <summary>
-	/// Writes the confirmed Perforce connection into the flight plan's shared store, under this leg type's own keys
-	/// (<see cref="PortKey"/>/<see cref="UserKey"/>/<see cref="ClientKey"/>/<see cref="RootKey"/>). Called once, at
-	/// flight-plan confirm. A null field clears its key, so an unset value reads back unset rather than as an empty
-	/// string. The tool identity is not seeded — <see cref="ExecuteAsync"/> resolves it from the declaring entry's own
-	/// config, falling back to the persisted setting (D-STM-2 as amended by D-LC-9).
-	/// </summary>
+	/// <inheritdoc/>
+	public bool TryRestoreInputs(IFlightPlanContext context)
+	{
+		string? toolId = context.Get<string>("deploy.tool.id");
+		if (toolId != null)
+		{
+			ToolId = toolId;
+			PinnedDeploymentId = context.Get<string>("deploy.tool.pin");
+		}
+		Port = context.Get<string>(PortKey);
+		User = context.Get<string>(UserKey);
+		Client = context.Get<string>(ClientKey);
+		Root = context.Get<string>(RootKey);
+		return true;
+	}
+
+	/// <summary>Records confirmed workspace inputs and tool defaults for subsequent retries.</summary>
 	public void SeedContext(IFlightPlanContext context)
 	{
+		context.Set("deploy.tool.id", ToolId);
+		context.Set("deploy.tool.pin", PinnedDeploymentId);
 		context.Set(PortKey, Port);
 		context.Set(UserKey, User);
 		context.Set(ClientKey, Client);

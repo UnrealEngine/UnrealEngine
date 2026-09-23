@@ -97,6 +97,8 @@
         <Button Content="Replay data (JSONL) 🗁" Command="{Binding OpenLogLocation}" Margin="0 0 6 4"
                 IsEnabled="{Binding CanOpenLog}"
                 ToolTip.Tip="Open the folder containing output.log replay data (JSONL). Use Save readable log for plain text."/>
+        <Button Content="Retry…" IsVisible="{Binding CanRetry}" Command="{Binding Retry}" Margin="0 0 6 4"
+                ToolTip.Tip="Review the previous settings and start a new attempt from the beginning."/>
         <Button Content="Cancel" IsVisible="{Binding CanCancel}" Command="{Binding Cancel}" Margin="0 0 0 4"/>
       </WrapPanel>
       <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding LogExportStatus}" IsVisible="{Binding HasLogExportStatus}"

@@ -47,6 +47,9 @@ interface ILeg : INotifyPropertyChanged
 	/// </summary>
 	void SeedContext(IFlightPlanContext context);
 
+	/// <summary>Restores saved form input for review. Unsupported leg types must not silently use defaults.</summary>
+	bool TryRestoreInputs(IFlightPlanContext context) => false;
+
 	/// <summary>
 	/// Runs the leg. <paramref name="config"/> is the declaring entry's own payload, whose shape only this leg type
 	/// reads; <paramref name="journeyDir"/> is the journey's on-disk data folder (D-A-17) and

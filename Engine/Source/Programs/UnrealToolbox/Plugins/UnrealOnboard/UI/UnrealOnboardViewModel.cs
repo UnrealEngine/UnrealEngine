@@ -52,7 +52,7 @@ partial class UnrealOnboardViewModel : ObservableObject, IDisposable
 		_coordinator = coordinator;
 		_launcher = launcher;
 		Catalog = new CatalogViewModel(this, coordinator, catalogLogger);
-		Journeys = new JourneysViewModel(this, coordinator, journeysLogger);
+		Journeys = new JourneysViewModel(this, coordinator, journeysLogger, launcher == null ? null : launcher.RetryJourney);
 		Settings = new SettingsPageViewModel(coordinator, p4Source, fileSourceLogger);
 		if (_launcher != null)
 		{

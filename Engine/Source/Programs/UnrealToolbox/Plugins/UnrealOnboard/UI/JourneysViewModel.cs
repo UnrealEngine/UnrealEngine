@@ -24,6 +24,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 partial class JourneysViewModel : ObservableObject, IDisposable
 {
 	readonly UnrealOnboardViewModel _owner;
+	readonly Action<Journey>? _retryJourney;
 	readonly IUnrealOnboardCoordinator _coordinator;
 	readonly ILogger<JourneysViewModel>? _logger;
 	readonly Dictionary<string, JourneyRowViewModel> _byId = new Dictionary<string, JourneyRowViewModel>(StringComparer.OrdinalIgnoreCase);
@@ -81,9 +82,10 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 	// A summary that has not yet upgraded (still loading, or the load failed) cannot.
 	public bool CanOpenSelectedInWindow => SelectedJourney is JourneyViewModel;
 
-	public JourneysViewModel(UnrealOnboardViewModel owner, IUnrealOnboardCoordinator coordinator, ILogger<JourneysViewModel>? logger = null)
+	public JourneysViewModel(UnrealOnboardViewModel owner, IUnrealOnboardCoordinator coordinator, ILogger<JourneysViewModel>? logger = null, Action<Journey>? retry = null)
 	{
 		_owner = owner;
+		_retryJourney = retry;
 		_coordinator = coordinator;
 		_logger = logger;
 		_coordinator.JourneyAdded += OnJourneyAdded;
@@ -153,7 +155,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 			if (!_byId.ContainsKey(journey.Id))
 			{
 #pragma warning disable CA2000 // InsertRow transfers ownership to this view model, which disposes every owned row.
-				JourneyViewModel row = new JourneyViewModel(_coordinator, journey, logger: _logger);
+				JourneyViewModel row = new JourneyViewModel(_coordinator, journey, logger: _logger, retry: _retryJourney);
 #pragma warning restore CA2000
 				InsertRow(row);
 			}
@@ -217,7 +219,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 		try
 		{
 			Journey? past = _coordinator.LoadPastJourney(journeyId);
-			return past is null ? null : new JourneyViewModel(_coordinator, past, isHistorical: true, logger: _logger);
+			return past is null ? null : new JourneyViewModel(_coordinator, past, isHistorical: true, logger: _logger, retry: _retryJourney);
 		}
 		catch (Exception ex)
 		{
@@ -325,7 +327,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 			// A summary row scanned from disk is superseded by the live full VM once the journey goes active.
 			RemoveRow(existing);
 		}
-		JourneyViewModel vm = new JourneyViewModel(_coordinator, journey, logger: _logger);
+		JourneyViewModel vm = new JourneyViewModel(_coordinator, journey, logger: _logger, retry: _retryJourney);
 		InsertRow(vm);
 		SelectedJourney ??= vm;
 		RaiseListState();
@@ -533,6 +535,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 
 	// The domain journey this row is over — live or loaded from its record.
 	readonly Journey _journey;
+	readonly Action<Journey>? _retry;
 
 	// The package backs the detail's label + avatar + facets (journey.Pass, re-parsed from the folder for a loaded one).
 	readonly TravelPackage _package;
@@ -563,10 +566,11 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	/// Wraps the journey — its package (label + avatar + facets), its state, and its lifecycle times — and subscribes
 	/// for state + output updates.
 	/// </summary>
-	public JourneyViewModel(IUnrealOnboardCoordinator coordinator, Journey journey, bool isHistorical = false, ILogger? logger = null)
+	public JourneyViewModel(IUnrealOnboardCoordinator coordinator, Journey journey, bool isHistorical = false, ILogger? logger = null, Action<Journey>? retry = null)
 	{
 		_coordinator = coordinator;
 		_journey = journey;
+		_retry = retry;
 		_exportLogger = logger;
 		_package = journey.Pass;
 		_id = journey.Id;
@@ -602,7 +606,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	/// Builds an independent VM over the same journey for a standalone window — its own subscriptions and lifetime, so
 	/// closing the window never disturbs this list row.
 	/// </summary>
-	internal JourneyViewModel CloneForWindow() => new JourneyViewModel(_coordinator, _journey, _isHistorical, _exportLogger);
+	internal JourneyViewModel CloneForWindow() => new JourneyViewModel(_coordinator, _journey, _isHistorical, _exportLogger, _retry);
 
 	public void Dispose()
 	{
@@ -699,6 +703,16 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	public string LogFollowText => IsFollowingLog ? "Following" : "Paused";
 	public string ToggleLogFollowText => IsFollowingLog ? "Pause" : "Resume";
 	public void ToggleLogFollow() => IsFollowingLog = !IsFollowingLog;
+
+	public bool CanRetry => _retry != null && State is JourneyState.Failed or JourneyState.Cancelled;
+
+	public void Retry()
+	{
+		if (CanRetry)
+		{
+			_retry?.Invoke(_journey);
+		}
+	}
 
 	// Only a journey still in flight can be cancelled; a journey loaded from its record is terminal, so never.
 	public bool CanCancel => State is JourneyState.Running or JourneyState.Queued;
@@ -835,6 +849,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 		OnPropertyChanged(nameof(State));
 		OnPropertyChanged(nameof(StateText));
 		OnPropertyChanged(nameof(CanCancel));
+		OnPropertyChanged(nameof(CanRetry));
 		OnPropertyChanged(nameof(CanOpenLog));
 		OnPropertyChanged(nameof(Glyph));
 		OnPropertyChanged(nameof(IsRunning));
