@@ -481,6 +481,13 @@ namespace EpicGames.Core
 		static readonly Lock s_lockObject = new();
 
 		/// <summary>
+		/// Encoding used to decode output from the child process. UE processes write UTF-8 to stdout/stderr.
+		/// Console.OutputEncoding cannot be used for this: on Windows it is the console output code page,
+		/// which is not UTF-8 by default, and it is meaningless in a process with no console attached.
+		/// </summary>
+		static readonly Encoding s_outputEncoding = new UTF8Encoding(false, false);
+
+		/// <summary>
 		/// Used to perform CPU usage and resource accounting of all children process involved in a single compilation unit.
 		/// </summary>
 		ManagedProcessGroup? _accountingProcessGroup;
@@ -812,13 +819,13 @@ namespace EpicGames.Core
 
 					// Create the stream objects for reading the process output
 					StdOut = new FileStream(_stdOutRead, FileAccess.Read, 4096, false);
-					StdOutText = new StreamReader(StdOut, Console.OutputEncoding);
+					StdOutText = new StreamReader(StdOut, s_outputEncoding);
 
 					// Do the same for the stderr output
 					if (_stdErrRead != null)
 					{
 						StdErr = new FileStream(_stdErrRead, FileAccess.Read, 4096, false);
-						StdErrText = new StreamReader(StdErr, Console.OutputEncoding);
+						StdErrText = new StreamReader(StdErr, s_outputEncoding);
 					}
 					else
 					{
@@ -914,7 +921,7 @@ namespace EpicGames.Core
 				_frameworkCancellationSource = new CancellationTokenSource();
 
 				StdOut = new ChannelReadStream(_frameworkChannel.Reader, _frameworkBufferPool);
-				StdOutText = new StreamReader(StdOut, Console.OutputEncoding);
+				StdOutText = new StreamReader(StdOut, s_outputEncoding);
 
 				StdErr = StdOut;
 				StdErrText = StdOutText;
@@ -1124,7 +1131,7 @@ namespace EpicGames.Core
 					byte character = _buffer[idx];
 					if (character == '\r' || character == '\n')
 					{
-						string line = Console.OutputEncoding.GetString(_buffer, _bufferPos, idx - _bufferPos);
+						string line = s_outputEncoding.GetString(_buffer, _bufferPos, idx - _bufferPos);
 						_bCarriageReturn = (character == '\r');
 						_bufferPos = idx + 1;
 						return line;
@@ -1150,7 +1157,7 @@ namespace EpicGames.Core
 					string? line = null;
 					if (_bufferPos < _bufferLen)
 					{
-						line = Console.OutputEncoding.GetString(_buffer, _bufferPos, _bufferLen - _bufferPos);
+						line = s_outputEncoding.GetString(_buffer, _bufferPos, _bufferLen - _bufferPos);
 						_bufferPos = _bufferLen;
 					}
 					return line;
@@ -1185,7 +1192,7 @@ namespace EpicGames.Core
 				{
 					if (numBytesInBuffer > 0)
 					{
-						outputLines.Add(Console.OutputEncoding.GetString(buffer, 0, numBytesInBuffer));
+						outputLines.Add(s_outputEncoding.GetString(buffer, 0, numBytesInBuffer));
 					}
 					break;
 				}
@@ -1201,7 +1208,7 @@ namespace EpicGames.Core
 					{
 						if (buffer[idx] != '\n' || lastCharacter != '\r')
 						{
-							outputLines.Add(Console.OutputEncoding.GetString(buffer, lastStartIdx, idx - lastStartIdx));
+							outputLines.Add(s_outputEncoding.GetString(buffer, lastStartIdx, idx - lastStartIdx));
 						}
 						lastStartIdx = idx + 1;
 					}

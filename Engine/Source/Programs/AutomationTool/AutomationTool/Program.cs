@@ -434,10 +434,13 @@ namespace AutomationToolDriver
 
 			Stopwatch Timer = Stopwatch.StartNew();
 
-			// Ensure UTF8Output flag is respected, since we are initializing logging early in the program.
-			if (AutomationToolCommandLine.IsSetGlobal("-UTF8Output"))
+			// Ensure UTF-8 output is respected, since we are initializing logging early in the program.
+			try
 			{
 				Console.OutputEncoding = new System.Text.UTF8Encoding(false, false);
+			}
+			catch (Exception)
+			{
 			}
 
 			// Parse the log level argument

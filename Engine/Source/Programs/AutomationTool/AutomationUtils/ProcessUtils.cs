@@ -1053,7 +1053,7 @@ namespace AutomationTool
 			/// </summary>
 			UseShellExecute = 1 << 11,
 
-			Default = AllowSpew | AppMustExist,
+			Default = AllowSpew | AppMustExist | UTF8Output,
 		}
 
 		/// <summary>
@@ -1262,13 +1262,17 @@ namespace AutomationTool
 				}
 
 				Proc.StartInfo.CreateNoWindow = (Options & ERunOptions.NoHideWindow) == 0;
-				if ((Options & ERunOptions.UTF8Output) == ERunOptions.UTF8Output)
-				{
-					Proc.StartInfo.StandardOutputEncoding = new System.Text.UTF8Encoding(false, false);
-				}
-				else if ((Options & ERunOptions.UTF16Output) == ERunOptions.UTF16Output)
+				// UTF16Output is tested first because UTF8Output is part of ERunOptions.Default and
+				// a caller asking for UTF-16 may have both flags set.
+				if ((Options & ERunOptions.UTF16Output) == ERunOptions.UTF16Output)
 				{
 					Proc.StartInfo.StandardOutputEncoding = new System.Text.UnicodeEncoding(false, false, false);
+					Proc.StartInfo.StandardErrorEncoding = Proc.StartInfo.StandardOutputEncoding;
+				}
+				else if ((Options & ERunOptions.UTF8Output) == ERunOptions.UTF8Output)
+				{
+					Proc.StartInfo.StandardOutputEncoding = new System.Text.UTF8Encoding(false, false);
+					Proc.StartInfo.StandardErrorEncoding = Proc.StartInfo.StandardOutputEncoding;
 				}
 
 				Proc.Start();
