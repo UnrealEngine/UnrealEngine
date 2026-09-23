@@ -3646,22 +3646,37 @@ FString WrapArgument(const FString& Argument)
 
 bool UAssetToolsImpl::CreateDiffProcess(const FString& DiffCommand,  const FString& OldTextFilename,  const FString& NewTextFilename, const FString& DiffArgs) const
 {
-	// Construct Arguments
-	FString Arguments = FString::Printf( TEXT("%s %s %s"),*WrapArgument(OldTextFilename), *WrapArgument(NewTextFilename), *DiffArgs );
+	UEditorLoadingSavingSettings& Settings = *GetMutableDefault<UEditorLoadingSavingSettings>();
+
+	FString NewDiffCommand = DiffCommand;
+	FString NewDiffCommandExtension = FPaths::GetExtension(NewDiffCommand);
 
 	bool bTryRunDiff = true;
-	FString NewDiffCommand = DiffCommand;
-
 	while (bTryRunDiff)
 	{
-		// Fire process
-		if (FPlatformProcess::CreateProc(*NewDiffCommand, *Arguments, true, false, false, nullptr, 0, nullptr, nullptr).IsValid())
+		const FString ArgTemplate = DiffArgs.IsEmpty() ? Settings.TextDiffToolArgs : DiffArgs;
+
+		FString Arguments;
+		if (ArgTemplate.Contains(TEXT("%1")) || ArgTemplate.Contains(TEXT("%2")))
+		{
+			Arguments = ArgTemplate.
+				Replace(TEXT("%1"), *WrapArgument(OldTextFilename)).
+				Replace(TEXT("%2"), *WrapArgument(NewTextFilename));
+		}
+		else
+		{
+			// Without placeholders the tool has no say in ordering, so keep the historical trailing-argument form.
+			Arguments = FString::Printf(TEXT("%s %s %s"), *WrapArgument(OldTextFilename), *WrapArgument(NewTextFilename), *ArgTemplate);
+		}
+
+		const bool bIsScriptTool = NewDiffCommandExtension == TEXT("cmd") || NewDiffCommandExtension == TEXT("bat");
+		if (FPlatformProcess::CreateProc(*NewDiffCommand, *Arguments, true, bIsScriptTool, bIsScriptTool, nullptr, 0, nullptr, nullptr).IsValid())
 		{
 			return true;
 		}
 		else
 		{
-			const FText Message = FText::Format(NSLOCTEXT("AssetTools", "DiffFail", "The currently set diff tool '{0}' could not be run. Would you like to set a new diff tool?"), FText::FromString(DiffCommand));
+			const FText Message = FText::Format(NSLOCTEXT("AssetTools", "DiffFail", "The currently set diff tool '{0}' could not be run. Would you like to set a new diff tool?"), FText::FromString(FPaths::GetCleanFilename(NewDiffCommand)));
 			EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, Message);
 			if (Response == EAppReturnType::No)
 			{
@@ -3691,10 +3706,12 @@ bool UAssetToolsImpl::CreateDiffProcess(const FString& DiffCommand,  const FStri
 					EFileDialogFlags::None,
 					OutFiles))
 				{
-					UEditorLoadingSavingSettings& Settings = *GetMutableDefault<UEditorLoadingSavingSettings>();
 					Settings.TextDiffToolPath.FilePath = OutFiles[0];
+					Settings.TextDiffToolArgs = FString();
 					Settings.SaveConfig();
+
 					NewDiffCommand = OutFiles[0];
+					NewDiffCommandExtension = FPaths::GetExtension(NewDiffCommand);
 				}
 			}
 		}

@@ -220,6 +220,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=SourceControl, meta=(DisplayName="Tool for diffing text"))
 	FFilePath TextDiffToolPath;
 
+	/** Arguments for the text diffing tool, where %1 and %2 expand to the file paths. Empty passes just the two paths as given. */
+	UPROPERTY(EditAnywhere, config, Category=SourceControl, meta=(DisplayName="Tool arguments for diffing text"))
+	FString TextDiffToolArgs;
+
 public:
 
 	// @todo thomass: proper settings support for source control module
