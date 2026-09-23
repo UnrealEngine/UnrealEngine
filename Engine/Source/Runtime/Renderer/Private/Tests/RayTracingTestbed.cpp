@@ -52,6 +52,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBa
 #include "Containers/DynamicRHIResourceArray.h"
 #include "RenderUtils.h"
 #include "RHIUtilities.h"
+#include "RayTracingGeometry.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingTestbedBuildTLASPassParams, )
 	RDG_BUFFER_ACCESS(InstanceBuffer, ERHIAccess::SRVCompute)
@@ -176,7 +177,11 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 	
 	FRayTracingGeometryRHIRef Geometry = RHICmdList.CreateRayTracingGeometry(GeometryInitializer);
 
-	RHICmdList.BuildAccelerationStructure(Geometry);
+	FRayTracingGeometryBuildParams GeometryBuildParams;
+	GeometryBuildParams.Geometry = Geometry;
+	GeometryBuildParams.BuildMode = EAccelerationStructureBuildMode::Build;
+	const uint64 GeometryScratchSize = RHICalcRayTracingGeometrySize(GeometryInitializer).BuildScratchSize;
+	RayTracing::BuildAccelerationStructures(RHICmdList, MakeConstArrayView(&GeometryBuildParams, 1), MakeConstArrayView(&GeometryScratchSize, 1));
 
 	// #yuriy_todo: explicit transitions and state validation for BLAS
 	// RHICmdList.Transition(FRHITransitionInfo(Geometry.GetReference(), ERHIAccess::BVHWrite, ERHIAccess::BVHRead));

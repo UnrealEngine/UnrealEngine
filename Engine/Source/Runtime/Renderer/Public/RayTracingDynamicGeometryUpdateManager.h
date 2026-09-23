@@ -97,6 +97,7 @@ private:
 	TMap<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand, SceneRenderingAllocator>*> DispatchCommandsPerView;
 	TMap<FRHIUniformBuffer*, FRHIUniformBuffer*> InstancedViewUniformBuffers;
 	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>* BuildParams = nullptr;
+	TArray<uint64, SceneRenderingAllocator>* BuildScratchSizes = nullptr; // One entry per BuildParams entry
 
 	struct FSharedBuffer
 	{
@@ -118,7 +119,7 @@ private:
 	// if the vertex buffer data is still valid for that frame - validated before generation the TLAS
 	int64 SharedBufferGenerationID = 0;
 
-	uint32 ScratchBufferSize = 0;
+	uint64 ScratchBufferSize = 0;
 };
 
 #endif // RHI_RAYTRACING

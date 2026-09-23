@@ -78,7 +78,11 @@ private:
 		bool bReleaseBuffersAfterBuild = false;
 	};
 
-	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams, TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers);
+	void SetupBuildParams(
+		const FBuildRequest& InBuildRequest,
+		TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams,
+		TArray<uint64, SceneRenderingAllocator>& OutBuildScratchSizes,
+		TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers);
 
 	void RemoveBuildRequestAt(uint32 InRequestIndex);
 	void BumpBuildRequestVersion(uint32 InRequestIndex);
