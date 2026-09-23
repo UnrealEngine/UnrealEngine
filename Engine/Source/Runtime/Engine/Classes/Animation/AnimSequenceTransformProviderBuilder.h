@@ -9,6 +9,7 @@
 
 class UAnimSequence;
 class UInstancedSkinnedMeshComponent;
+class UMirrorDataTable;
 class USkinnedAsset;
 
 /**
@@ -53,6 +54,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API int32 AddBlendSpace(const FAnimSequenceTransformProviderBlendSpace& BlendSpace);
 
+	/** Sets the mirror table used by mirrored sequence entries. */
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API void SetMirrorDataTable(UMirrorDataTable* InMirrorDataTable);
+
+	/** Enables pose mirroring on the built provider. */
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API void SetEnablePoseMirroring(bool bEnable);
+
 	/** Enables game-thread playback tracking on the built provider. */
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API void SetEnableBlendTracking(bool bEnable);
@@ -70,7 +79,7 @@ public:
 	ENGINE_API UAnimSequenceTransformProviderDataInstance* Build(UInstancedSkinnedMeshComponent* Owner, TArray<FText>& OutErrors);
 
 private:
-	int32 FindSequence(const UAnimSequence* Sequence) const;
+	int32 FindSequence(const UAnimSequence* Sequence, bool bMirrored) const;
 	void ValidateBlendSpaces(TArray<FText>& OutErrors) const;
 
 	UPROPERTY(Transient)
@@ -85,6 +94,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<FAnimSequenceTransformProviderBlendSpace> PendingBlendSpaces;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMirrorDataTable> MirrorDataTable;
+
+	bool bEnablePoseMirroring = false;
 	bool bEnableBlendTracking = false;
 	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::PerSequence;
 };

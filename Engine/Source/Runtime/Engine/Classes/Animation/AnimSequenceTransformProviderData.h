@@ -12,9 +12,7 @@
 #include "AnimTrackPool.h"
 #include "Engine/DataAsset.h"
 
-#if WITH_EDITOR
 #include "IO/IoHash.h"
-#endif
 
 #include "AnimSequenceTransformProviderData.generated.h"
 
@@ -24,10 +22,55 @@ class UAnimBankData;
 class UAnimSequence;
 class UAnimationAsset;
 class UBlendSpace;
+class UMirrorDataTable;
 class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 class UAnimSequenceTransformProviderData;
 class FAnimSequenceTransformProviderProxy;
 class IAnimSequenceTransformProvider;
+struct FReferenceSkeleton;
+
+struct FAnimSequenceMirrorSnapshot
+{
+	TArray<int32> SkeletonMirrorBoneIndices;
+
+	/** Content hash of the resolved axis and partner indices. Sole identity for registry and derived-data keys. */
+	uint64 Key = 0;
+	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::None;
+
+	bool IsValid() const
+	{
+		return MirrorAxis != EAxis::None && !SkeletonMirrorBoneIndices.IsEmpty();
+	}
+
+	/** Resolves a mirror table against a skinned asset on the game thread. */
+	static ENGINE_API FAnimSequenceMirrorSnapshot Build(
+		const UMirrorDataTable* MirrorDataTable,
+		const USkinnedAsset* SkinnedAsset);
+
+	/** Returns the mesh bone mirrored with MeshBoneIndex, or INDEX_NONE when it has no partner on the mesh. */
+	ENGINE_API int32 FindMirrorMeshBone(
+		const FReferenceSkeleton& MeshRefSkeleton,
+		const FReferenceSkeleton& SkeletonRefSkeleton,
+		int32 MeshBoneIndex) const;
+};
+
+class FSkeletalMeshLODRenderData;
+class FSkeletalMeshRenderData;
+
+namespace UE::AnimSequenceTransformProvider
+{
+	/**
+	 * Returns the bones a LOD evaluates: required bones, socket bones, and mirror partners with their parents.
+	 * Returns the LOD's required bones without copying when nothing is added, otherwise builds the set in Scratch.
+	 */
+	ENGINE_API TConstArrayView<FBoneIndexType> GatherLODBones(
+		const USkinnedAsset& SkinnedAsset,
+		const FSkeletalMeshLODRenderData& LODRenderData,
+		bool bIncludeSocketBones,
+		const FAnimSequenceMirrorSnapshot& MirrorSnapshot,
+		TArray<FBoneIndexType>& Scratch);
+}
+
 class FDataValidationContext;
 
 UENUM(BlueprintType)
@@ -216,6 +259,9 @@ struct FAnimSequenceTransformProviderSequence
 	/** Controls whether this sequence preserves its animated root in the skeletal pose. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	bool bMirrored = false;
 };
 
 struct FAnimSequenceTransformProviderRenderSequence
@@ -223,12 +269,15 @@ struct FAnimSequenceTransformProviderRenderSequence
 	TObjectPtr<UAnimSequence> Sequence;
 	float PlayRate = 1.0f;
 	float Position = 0.0f;
-	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
+	FBoxSphereBounds OppositeMirrorBounds = FBoxSphereBounds(ForceInitToZero);
 	uint32 BoundsGeneration = 0;
 	uint32 BoundsRevision = 0;
+	uint32 OppositeMirrorBoundsGeneration = 0;
+	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+	bool bMirrored = false;
 	bool bBoundsPending = false;
-	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
+	bool bOppositeMirrorBoundsPending = false;
 };
 
 USTRUCT(BlueprintType)
@@ -255,7 +304,8 @@ enum class EAnimSequenceTrackPatchFlags : uint8
 	None         = 0,
 	PlayRate     = 1 << 0,
 	LoopMode     = 1 << 1,
-	All          = 0x3
+	MirrorPose   = 1 << 2,
+	All          = 0x7
 };
 ENUM_CLASS_FLAGS(EAnimSequenceTrackPatchFlags);
 
@@ -276,7 +326,7 @@ public:
 
 	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData, double WorldTime)
 	{
-		FAnimSequenceTrackPackedData Data;
+		FAnimSequenceTrackPackedData Data{};
 		Data.SequenceIndex = AutoPlayData.SequenceIndex;
 		Data.bAutoPlay = 1;
 		Data.LoopMode = static_cast<uint32>(AutoPlayData.LoopMode);
@@ -298,7 +348,7 @@ public:
 
 	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackManualData ManualData, float SequenceLength)
 	{
-		FAnimSequenceTrackPackedData Data;
+		FAnimSequenceTrackPackedData Data{};
 		Data.SequenceIndex = ManualData.SequenceIndex;
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(ManualData.LoopMode);
@@ -313,7 +363,7 @@ public:
 
 	static FAnimSequenceTrackPackedData Pack(const FAnimSequenceTrackBlendSpaceData& BlendSpaceData, double WorldTime)
 	{
-		FAnimSequenceTrackPackedData Data;
+		FAnimSequenceTrackPackedData Data{};
 		Data.bBlendSpace = 1;
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(BlendSpaceData.LoopMode);
@@ -446,6 +496,17 @@ public:
 		return BlendTime.GetFloat();
 	}
 
+	void SetPoseMirrored(bool bInMirrored)
+	{
+		bMirrorPose = bInMirrored;
+		PatchFlags |= static_cast<uint32>(EAnimSequenceTrackPatchFlags::MirrorPose);
+	}
+
+	bool IsPoseMirrored() const
+	{
+		return bMirrorPose;
+	}
+
 	void ResetPatchFlags()
 	{
 		PatchFlags = 0;
@@ -512,8 +573,10 @@ public:
 	void SetData(const FAnimSequenceTrackPackedData& RHS)
 	{
 		const FFloat16 PrevLayerWeight = LayerWeight;
+		const uint32 bPreviousMirrorPose = bMirrorPose;
 		*this = RHS;
 		LayerWeight = PrevLayerWeight;
+		bMirrorPose = bPreviousMirrorPose;
 	}
 
 	static float WrapPosition(EAnimSequenceTrackLoopMode LoopMode, double Position, double SequenceLength)
@@ -556,7 +619,8 @@ private:
 	uint32 LoopMode             : 1 = 0;
 	uint32 bAutoPlay            : 1 = 0;
 	uint32 bBlendSpace          : 1 = 0;
-	uint32 PatchFlags           : 9 = 0;
+	uint32 bMirrorPose          : 1 = 0;
+	uint32 PatchFlags           : 8 = 0;
 
 	union
 	{
@@ -653,6 +717,11 @@ public:
 
 	ENGINE_API void Tick(float DeltaTime, double WorldTime);
 
+	bool IsPoseMirrored(bool bPrevious = false) const
+	{
+		return bPrevious ? bPreviousPoseMirrored : Target.IsPoseMirrored();
+	}
+
 	bool HasPreviousPosition() const
 	{
 		return bHasPreviousPosition;
@@ -677,9 +746,18 @@ private:
 	FFloat16 PreviousBlendWeight = FFloat16(0.0f);
 	FFloat16 BlendWeight = FFloat16(0.0f);
 	bool bHasPreviousPosition = false;
+	bool bPreviousPoseMirrored = false;
 };
 
 using FAnimSequenceTrackRenderPool = TAnimTrackPool<FAnimSequenceTrackRenderData>;
+
+struct FAnimSequenceSlotMirrorBounds
+{
+	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
+	uint32 Generation = 0;
+	uint32 SampleStep = 0;
+	bool bPending = false;
+};
 
 struct FAnimSequenceSlotData
 {
@@ -688,6 +766,9 @@ struct FAnimSequenceSlotData
 	uint32 BoundsSampleStep = 0;
 	bool bBoundsPending = false;
 	bool bUserAllocated = false;
+
+	// Only populated when track pose mirroring is enabled.
+	FAnimSequenceSlotMirrorBounds OppositeMirrorBounds;
 
 	void SetData(const FAnimSequenceSlotData& Other)
 	{
@@ -705,16 +786,19 @@ struct FAnimSequenceSlotData
 struct FAnimSequenceBoundsCacheKey
 {
 	TObjectKey<UAnimSequence> Sequence;
+	uint64 MirrorSnapshotKey = 0;
 	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+	bool bMirrored = false;
 
 	bool operator==(const FAnimSequenceBoundsCacheKey& Other) const
 	{
-		return Sequence == Other.Sequence && RootMotionMode == Other.RootMotionMode;
+		return Sequence == Other.Sequence && RootMotionMode == Other.RootMotionMode
+			&& MirrorSnapshotKey == Other.MirrorSnapshotKey && bMirrored == Other.bMirrored;
 	}
 
 	friend uint32 GetTypeHash(const FAnimSequenceBoundsCacheKey& Key)
 	{
-		return HashCombine(GetTypeHash(Key.Sequence), uint32(Key.RootMotionMode));
+		return HashCombine(GetTypeHash(Key.Sequence), HashCombine(uint32(Key.RootMotionMode), HashCombine(GetTypeHash(Key.MirrorSnapshotKey), uint32(Key.bMirrored))));
 	}
 };
 
@@ -722,10 +806,12 @@ struct FAnimSequenceTransformProviderBoundsResult
 {
 	TWeakObjectPtr<UAnimSequence> Sequence;
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
+	uint64 MirrorSnapshotKey = 0;
 	int32 SequenceIndex = INDEX_NONE;
 	uint32 Generation = 0;
-	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 	uint32 SampleStep = 1;
+	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+	bool bMirrored = false;
 	bool bHasAcceptedShapes = false;
 };
 
@@ -903,8 +989,8 @@ private:
 
 class FAnimSequenceTransformProviderProxy : public FTransformProviderRenderProxy
 {
-	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, EAnimSequenceBoundsQuality BoundsQuality, UAnimSequenceTransformProviderDataInstance* BoundsOwner);
-	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, FAnimSequenceTransformProviderRenderData& RenderData, EAnimSequenceBoundsQuality BoundsQuality, UAnimSequenceTransformProviderDataInstance* BoundsOwner);
+	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, FAnimSequenceMirrorSnapshot&& MirrorSnapshot, bool bEnablePoseMirroring, EAnimSequenceBoundsQuality BoundsQuality, UAnimSequenceTransformProviderDataInstance* BoundsOwner);
+	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, FAnimSequenceTransformProviderRenderData& RenderData, FAnimSequenceMirrorSnapshot&& MirrorSnapshot, bool bEnablePoseMirroring, EAnimSequenceBoundsQuality BoundsQuality, UAnimSequenceTransformProviderDataInstance* BoundsOwner);
 	ENGINE_API ~FAnimSequenceTransformProviderProxy();
 
 public:
@@ -919,6 +1005,16 @@ public:
 	FInstancedSkinningSceneExtensionProxy* GetSceneExtensionProxy() const
 	{
 		return SceneExtensionProxy;
+	}
+
+	const FAnimSequenceMirrorSnapshot& GetMirrorSnapshot() const
+	{
+		return MirrorSnapshot;
+	}
+
+	bool IsPoseMirroringEnabled() const
+	{
+		return bEnablePoseMirroring;
 	}
 
 	FAnimSequenceTransformProviderRenderData* GetRenderData() const
@@ -954,6 +1050,8 @@ private:
 	FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = nullptr;
 	const USkinnedAsset* SkinnedAsset = nullptr;
 	IAnimSequenceTransformProvider* AnimSequenceTransformProvider = nullptr;
+	FAnimSequenceMirrorSnapshot MirrorSnapshot;
+	const bool bEnablePoseMirroring = false;
 	bool bOwnsRenderData = false;
 	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
 	UAnimSequenceTransformProviderDataInstance* BoundsOwner = nullptr;
@@ -1094,6 +1192,12 @@ public:
 		return BoundsQuality;
 	}
 
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	bool IsPoseMirroringEnabled() const
+	{
+		return bEnablePoseMirroring;
+	}
+
 #if WITH_EDITOR
 	// Creates a transform provider data asset from an AnimBankData asset.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence", meta = (DevelopmentOnly))
@@ -1105,7 +1209,7 @@ public:
 #endif
 
 protected:
-	bool IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const;
+	bool IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy, const FAnimSequenceMirrorSnapshot& MirrorSnapshot) const;
 
 	/** Whether the provider contains a valid sequence entry. */
 	virtual bool IsSequenceValid(int32 SequenceIndex) const;
@@ -1113,6 +1217,9 @@ protected:
 
 	/** Whether the asset declares anything to play. An instance may legitimately hold none. */
 	virtual bool HasAnySequences() const;
+
+	/** Whether mirrored Blend Space samples can use the provider's mirror table. */
+	bool AreBlendSpaceMirrorsCompatible() const;
 
 	/** Flattens the sequence list into what the render proxy consumes. */
 	virtual TArray<FAnimSequenceTransformProviderRenderSequence> BuildRenderSequences() const;
@@ -1124,11 +1231,18 @@ private:
 #if WITH_EDITOR
 	static void ForEachReferencingProvider(
 		TFunctionRef<bool(const UAnimSequenceTransformProviderData*)> Predicate,
-		TFunctionRef<void(UAnimSequenceTransformProviderData*)> Action);
+		TFunctionRef<void(UAnimSequenceTransformProviderData*)> Action,
+		EPropertyChangeType::Type ChangeType);
+	static void RebuildDependencies(TConstArrayView<UAnimSequenceTransformProviderData*> Providers);
 #endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
 	TObjectPtr<USkinnedAsset> SkinnedAsset;
+
+	UMirrorDataTable* GetMirrorDataTable() const
+	{
+		return MirrorDataTable;
+	}
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
@@ -1154,6 +1268,12 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", EditCondition = "BlendSpaceList == nullptr", EditConditionHides))
 	TArray<FAnimSequenceTransformProviderBlendSpace> BlendSpaces;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UMirrorDataTable> MirrorDataTable;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
+	bool bEnablePoseMirroring = false;
+
 	// Enable game-thread playback tracking for blend state queries via GetPosition.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
 	bool bEnableBlendTracking = false;
@@ -1170,7 +1290,7 @@ private:
 	FAnimSequenceTransformProviderCachedData CachedData;
 
 #if WITH_EDITOR
-	FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform);
+	FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform, FAnimSequenceMirrorSnapshot* OutMirrorSnapshot = nullptr);
 	FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
 	FAnimSequenceTransformProviderCachedData* CacheDerivedData(const ITargetPlatform* TargetPlatform);
 	bool PollCacheDerivedData(const FIoHash& KeyHash) const;
@@ -1183,12 +1303,36 @@ private:
 	TMap<FIoHash, TPimplPtr<FAnimSequenceTransformProviderBuildAsyncCacheTask>> CacheTasksByKeyHash;
 #endif
 
+	struct FBoneLimitKey
+	{
+		const FSkeletalMeshRenderData* RenderData = nullptr;
+		uint32 LODBoneCountHash = 0;
+		uint64 MirrorSnapshotKey = 0;
+		int32 MinLODIndex = 0;
+		int32 NumLODs = 0;
+		int32 MaxBonesPerGroup = 0;
+
+		bool operator==(const FBoneLimitKey& Other) const
+		{
+			return RenderData == Other.RenderData && LODBoneCountHash == Other.LODBoneCountHash && MirrorSnapshotKey == Other.MirrorSnapshotKey
+				&& MinLODIndex == Other.MinLODIndex && NumLODs == Other.NumLODs && MaxBonesPerGroup == Other.MaxBonesPerGroup;
+		}
+	};
+
+	// Inputs of the last bone limit check that passed, so render state recreation skips rescanning them.
+	mutable FBoneLimitKey ValidatedBoneLimitKey;
+
 	friend class UAnimSequenceTransformProviderDataInstance;
 	friend class UAnimSequenceTransformProviderBuilder;
+	friend class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 	friend class FAnimSequenceTransformProviderCompilingManager;
 	friend class UAnimSequenceTransformProviderLayerStack;
 	friend class UAnimSequenceTransformProviderSequenceList;
 	friend class UAnimSequenceTransformProviderBlendSpaceList;
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FAnimSequenceTransformProviderSnapshotTest;
+	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
+#endif
 };
 
 UCLASS(config = Engine, hidecategories = Object, MinimalAPI, BlueprintType, Within = InstancedSkinnedMeshComponent, NotBlueprintable, NotPlaceable)
@@ -1230,13 +1374,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API float GetLayerWeight(int32 TrackIndex, int32 LayerIndex) const;
 
+	// Sets the mirror table used by mirrored sequence entries and rebuilds render resources.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API void SetMirrorDataTable(UMirrorDataTable* InMirrorDataTable);
+
 	// Allocates a track slot across all layer pools with no animation data.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API int32 AllocateTrack();
 
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API bool SetTrackMirrored(int32 TrackIndex, bool bMirrored);
+
+	UFUNCTION(BlueprintPure, Category = "TransformProviders|AnimSequence")
+	ENGINE_API bool IsTrackMirrored(int32 TrackIndex) const;
+
 	// Adds a sequence and requests bounds generation. INDEX_NONE means the sequence was rejected.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API int32 AllocateSequence(const FAnimSequenceTransformProviderSequence& Sequence);
+
+	// Adds a sequence at an inactive slot and requests bounds generation.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API bool AllocateSequenceAt(int32 SequenceIndex, const FAnimSequenceTransformProviderSequence& Sequence);
 
 	// Reassigns an existing sequence entry and requests new bounds generation.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
@@ -1312,15 +1470,13 @@ public:
 
 private:
 	void MarkOwnerRenderStateDirty();
+	void RecreateOwnerRenderState();
 	void InitLayerPools(bool bMarkDirty = true);
 	void InitializeSnapshotFromProvider(UAnimSequenceTransformProviderData* ProviderData);
 	void ReconcileSnapshotDeclarationSlots();
 	void RebuildSnapshotDerivedState();
 #if WITH_EDITOR
 	void RebuildEditedSnapshot();
-#endif
-#if WITH_DEV_AUTOMATION_TESTS
-	static void SetAuthoredDeclarationsForTest(UAnimSequenceTransformProviderData& Provider, int32 NumSequences, int32 NumLayers);
 #endif
 	bool IsValidTrackAndLayer(int32 TrackIndex, int32 LayerIndex) const;
 	bool IsAdditiveCompatible(int32 LayerIndex, const UAnimationAsset* Animation) const;
@@ -1333,8 +1489,13 @@ private:
 	FBoxSphereBounds GetProvisionalBoundsSeed() const;
 	bool ShouldUseGpuBoundsRefinement() const;
 	void SetBoundsPendingState(FAnimSequenceSlotData& SlotData, bool bNeedsRefinement, bool bForceNewGeneration);
-	bool ResolveSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, FBoxSphereBounds& OutBounds, bool& bOutRequestRefinement);
-	bool BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionModeIn, FBoxSphereBounds& OutBounds);
+	void SetBoundsPendingState(bool& bInOutPending, uint32& InOutGeneration, bool bNeedsRefinement, bool bForceNewGeneration);
+	void ResolveOppositeMirrorBounds(const FAnimSequenceTransformProviderSequence& Source, FAnimSequenceSlotMirrorBounds& OutMirrorBounds);
+	void RefreshMirrorSnapshotKey();
+	uint64 GetMirrorSnapshotKey(bool bMirrored) const;
+	void CommitSequenceSlot(int32 SlotIndex, const FAnimSequenceTransformProviderSequence& Sequence, FAnimSequenceSlotData& SlotData, bool bNeedsRefinement);
+	bool ResolveSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, bool bMirrored, FBoxSphereBounds& OutBounds, bool& bOutRequestRefinement);
+	bool BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionModeIn, bool bMirrored, FBoxSphereBounds& OutBounds);
 	void RefreshSnapshotSequenceBounds(bool bResetExistingBounds);
 
 	/** Source provenance only. It never overwrites snapshot state after creation. */
@@ -1352,6 +1513,10 @@ private:
 	/** Cached union of runtime slot bounds, recomputed when slot occupancy changes. */
 	FBoxSphereBounds SequenceBoundsUnion = FBoxSphereBounds(ForceInit);
 	TMap<FAnimSequenceBoundsCacheKey, FBoxSphereBounds> SequenceBoundsCache;
+
+	// Refreshed on the game thread whenever the mirror table or skinned asset changes, and when a render proxy is created.
+	mutable uint64 MirrorSnapshotKey = 0;
+	mutable bool bCanMirror = false;
 	uint32 NextBoundsGeneration = 1;
 	TArray<FAnimSequenceTransformProviderBoundsResult> PendingBoundsResults;
 	FDelegateHandle WorldTickEndHandle;
@@ -1375,13 +1540,14 @@ private:
 
 	void BuildBlendSpaceCaches();
 	bool ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
-	bool SetSequenceZeroFallback(FAnimSequenceTrackPackedData& Data) const;
+	bool IsBlendSpaceResolved(int32 BlendSpaceIndex) const;
 
 	// Per-blend-space resolution data (one per BlendSpaces entry)
 	struct FBlendSpaceCache
 	{
 		TArray<uint16> SampleToSequenceIndex;
 		TArray<TWeakObjectPtr<UAnimationAsset>> SampleAnimations;
+		TBitArray<> SampleMirrored;
 		bool bValid = false;
 	};
 	TArray<FBlendSpaceCache> BlendSpaceCaches;
@@ -1398,5 +1564,6 @@ private:
 	friend class UAnimSequenceTransformProviderLayerStack;
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAnimSequenceTransformProviderSnapshotTest;
+	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
 #endif
 };

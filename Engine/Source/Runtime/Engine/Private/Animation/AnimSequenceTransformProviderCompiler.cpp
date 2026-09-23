@@ -6,6 +6,8 @@
 
 #include "Animation/AnimSequenceTransformProviderData.h"
 #include "Animation/AnimationSequenceCompiler.h"
+#include "Animation/MirrorDataTable.h"
+#include "Animation/Skeleton.h"
 #include "AnimationUtils.h"
 #include "AsyncCompilationHelpers.h"
 #include "Async/AsyncWork.h"
@@ -457,11 +459,13 @@ public:
 		const FIoHash& InKeyHash,
 		FAnimSequenceTransformProviderCachedData* InData,
 		UAnimSequenceTransformProviderData& InProvider,
-		const ITargetPlatform* InTargetPlatform)
+		const ITargetPlatform* InTargetPlatform,
+		FAnimSequenceMirrorSnapshot&& InMirrorSnapshot)
 		: Data(InData)
 		, WeakProvider(&InProvider)
 		, Sequences(InProvider.GetSequences())
 		, SkinnedAsset(InProvider.GetSkinnedAsset())
+		, MirrorSnapshot(MoveTemp(InMirrorSnapshot))
 		, TargetPlatform(InTargetPlatform)
 		// Once we pass the BeginCache throttling gate, we want to finish as fast as possible
 		// to avoid holding on to memory for a long time. We use the high priority since it will go fast,
@@ -561,6 +565,8 @@ private:
 	TWeakObjectPtr<UAnimSequenceTransformProviderData> WeakProvider;
 	TArray<FAnimSequenceTransformProviderSequence> Sequences;
 	TObjectPtr<USkinnedAsset> SkinnedAsset;
+	// Built with the derived data key so the cached bounds and the key describe the same mirror table.
+	FAnimSequenceMirrorSnapshot MirrorSnapshot;
 	const ITargetPlatform* TargetPlatform = nullptr;
 	UE::DerivedData::FRequestOwner Owner;
 	TRefCountPtr<IExecutionResource> ExecutionResource;
@@ -591,7 +597,8 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::ShouldWaitForCompilation
 {
 	if (IsValid(SkinnedAsset))
 	{
-		if (SkinnedAsset->HasAnyFlags(RF_NeedPostLoad) || SkinnedAsset->IsCompiling())
+		const USkeleton* Skeleton = SkinnedAsset->GetSkeleton();
+		if (SkinnedAsset->HasAnyFlags(RF_NeedPostLoad) || SkinnedAsset->IsCompiling() || (Skeleton && Skeleton->HasAnyFlags(RF_NeedPostLoad)))
 		{
 			return true;
 		}
@@ -639,6 +646,11 @@ void FAnimSequenceTransformProviderBuildAsyncCacheTask::WaitForDependenciesAndBe
 		}
 
 		FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkinnedAsset });
+
+		if (USkeleton* Skeleton = SkinnedAsset->GetSkeleton(); Skeleton && Skeleton->HasAnyFlags(RF_NeedPostLoad))
+		{
+			Skeleton->ConditionalPostLoad();
+		}
 	}
 
 	for (const FAnimSequenceTransformProviderSequence& SequenceData : Sequences)
@@ -682,6 +694,7 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::WaitForDependenciesAndBe
 void FAnimSequenceTransformProviderBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 {
 	using namespace UE::DerivedData;
+	check(IsInGameThread());
 
 	if (UAnimSequenceTransformProviderData* Provider = WeakProvider.Get())
 	{
@@ -789,6 +802,8 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 		FAnimSequenceBoundsSweepSettings SweepSettings;
 		SweepSettings.TargetSampleRate = 0.0f;
 		SweepSettings.RootMotionMode = SequenceData.RootMotionMode;
+		SweepSettings.bMirrored = SequenceData.bMirrored;
+		SweepSettings.MirrorSnapshot = &MirrorSnapshot;
 
 		if (!BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, SweepSettings, Data->SequenceBounds[SequenceIndex]))
 		{
@@ -813,11 +828,32 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
+FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform, FAnimSequenceMirrorSnapshot* OutMirrorSnapshot)
 {
+	check(IsInGameThread());
+
+	if (MirrorDataTable && MirrorDataTable->HasAnyFlags(RF_NeedPostLoad))
+	{
+		MirrorDataTable->ConditionalPostLoad();
+	}
+
+	if (USkeleton* Skeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr; Skeleton && Skeleton->HasAnyFlags(RF_NeedPostLoad))
+	{
+		Skeleton->ConditionalPostLoad();
+	}
+
 	FMemoryHasherBlake3 Writer;
-	FGuid VersionGuid(0xD8A8C749, 0xB7CE4AA5, 0xAFD1E496, 0x608A5731);
+	FGuid VersionGuid(0xBC5B05C3, 0xB2C3480B, 0x8582B599, 0xE377B44C);
 	Writer << VersionGuid;
+
+	FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset);
+	uint64 MirrorSnapshotKey = MirrorSnapshot.Key;
+	Writer << MirrorSnapshotKey;
+
+	if (OutMirrorSnapshot)
+	{
+		*OutMirrorSnapshot = MoveTemp(MirrorSnapshot);
+	}
 
 	if (IsValid(SkinnedAsset))
 	{
@@ -830,6 +866,8 @@ FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITarg
 		Writer << SequenceIndex;
 		const FAnimSequenceTransformProviderSequence& SequenceData = Sequences[SequenceIndex];
 		Writer << SequenceData.RootMotionMode;
+		bool bMirrored = SequenceData.bMirrored;
+		Writer << bMirrored;
 		if (IsValid(SequenceData.Sequence))
 		{
 			FAnimationUtils::EnsureAnimSequenceLoaded(*SequenceData.Sequence);
@@ -863,7 +901,8 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		return FIoHash();
 	}
 
-	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+	FAnimSequenceMirrorSnapshot MirrorSnapshot;
+	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform, &MirrorSnapshot);
 
 	if (KeyHash.IsZero() || DataKeyHash == KeyHash || DataByPlatformKeyHash.Contains(KeyHash))
 	{
@@ -888,7 +927,7 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FAnimSequenceTransformProviderCachedData>()).Get();
 	}
 
-	CacheTasksByKeyHash.Emplace(KeyHash, MakePimpl<FAnimSequenceTransformProviderBuildAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform));
+	CacheTasksByKeyHash.Emplace(KeyHash, MakePimpl<FAnimSequenceTransformProviderBuildAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform, MoveTemp(MirrorSnapshot)));
 
 	FAnimSequenceTransformProviderCompilingManager::Get().AddProvider(this);
 

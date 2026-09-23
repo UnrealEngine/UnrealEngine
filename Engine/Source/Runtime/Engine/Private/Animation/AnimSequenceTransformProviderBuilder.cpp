@@ -31,12 +31,14 @@ UAnimSequenceTransformProviderBuilder* UAnimSequenceTransformProviderBuilder::Ma
 	UAnimSequenceTransformProviderBuilder* Builder = MakeBuilder(ProviderData->GetSkinnedAsset());
 	Builder->PendingLayers = ProviderData->GetLayers();
 	Builder->PendingBlendSpaces = ProviderData->GetBlendSpaces();
+	Builder->MirrorDataTable = ProviderData->GetMirrorDataTable();
 
 	// Copied verbatim rather than through AddSequence: declaration indices have to line up with the
 	// source provider for the copied blend spaces to resolve, so a null entry must survive to be
 	// rejected by Validate rather than silently shifting everything after it.
 	Builder->PendingSequences = ProviderData->GetSequences();
 
+	Builder->bEnablePoseMirroring = ProviderData->IsPoseMirroringEnabled();
 	Builder->bEnableBlendTracking = ProviderData->bEnableBlendTracking;
 	Builder->SetBoundsQuality(ProviderData->GetBoundsQuality());
 	return Builder;
@@ -69,6 +71,16 @@ int32 UAnimSequenceTransformProviderBuilder::AddBlendSpace(const FAnimSequenceTr
 	return PendingBlendSpaces.Add(BlendSpace);
 }
 
+void UAnimSequenceTransformProviderBuilder::SetMirrorDataTable(UMirrorDataTable* InMirrorDataTable)
+{
+	MirrorDataTable = InMirrorDataTable;
+}
+
+void UAnimSequenceTransformProviderBuilder::SetEnablePoseMirroring(bool bEnable)
+{
+	bEnablePoseMirroring = bEnable;
+}
+
 void UAnimSequenceTransformProviderBuilder::SetEnableBlendTracking(bool bEnable)
 {
 	bEnableBlendTracking = bEnable;
@@ -79,11 +91,11 @@ void UAnimSequenceTransformProviderBuilder::SetBoundsQuality(EAnimSequenceBounds
 	BoundsQuality = InQuality;
 }
 
-int32 UAnimSequenceTransformProviderBuilder::FindSequence(const UAnimSequence* Sequence) const
+int32 UAnimSequenceTransformProviderBuilder::FindSequence(const UAnimSequence* Sequence, bool bMirrored) const
 {
-	return PendingSequences.IndexOfByPredicate([Sequence](const FAnimSequenceTransformProviderSequence& Pending)
+	return PendingSequences.IndexOfByPredicate([Sequence, bMirrored](const FAnimSequenceTransformProviderSequence& Pending)
 	{
-		return Pending.Sequence == Sequence;
+		return Pending.Sequence == Sequence && Pending.bMirrored == bMirrored;
 	});
 }
 
@@ -98,13 +110,22 @@ void UAnimSequenceTransformProviderBuilder::ValidateBlendSpaces(TArray<FText>& O
 			continue;
 		}
 
+		// Matches instance resolution, so a blend space that validates here can always create a render proxy.
+		bool bReportedMirrorTable = false;
 		for (const FBlendSample& Sample : BlendSpace->GetBlendSamples())
 		{
 			const UAnimSequence* SampleSequence = Cast<UAnimSequence>(Sample.Animation);
-			if (!SampleSequence || FindSequence(SampleSequence) == INDEX_NONE)
+			const int32 SequenceIndex = SampleSequence ? FindSequence(SampleSequence, Sample.bMirror) : INDEX_NONE;
+			if (SequenceIndex == INDEX_NONE || SequenceIndex > FAnimSequenceTrackPackedData::MaxBlendSpaceSampleSequenceIndex)
 			{
-				OutErrors.Add(FText::Format(LOCTEXT("UnresolvedBuilderBlendSpaceSample", "Blend space {0} contains a sample that is not a declared builder sequence."), BlendSpaceIndex));
+				OutErrors.Add(FText::Format(LOCTEXT("UnresolvedBuilderBlendSpaceSample", "Blend space {0} contains a sample that is not a declared builder sequence with the same mirror state."), BlendSpaceIndex));
 				break;
+			}
+
+			if (Sample.bMirror && !bReportedMirrorTable && (!MirrorDataTable || BlendSpace->GetMirrorDataTable() != MirrorDataTable))
+			{
+				bReportedMirrorTable = true;
+				OutErrors.Add(FText::Format(LOCTEXT("BuilderBlendSpaceMirrorTableMismatch", "Blend space {0} has mirrored samples, but its mirror data table does not match the builder's."), BlendSpaceIndex));
 			}
 		}
 	}
@@ -198,9 +219,12 @@ bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) c
 		const int32 PerPoseBoneLimit = BoundsQuality == EAnimSequenceBoundsQuality::PerPose ? MaxPerPoseBones : BoneLimit;
 		if (const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset->GetResourceForRendering())
 		{
+			// Counts mirror partners the same way proxy creation does, so a build that validates can always render.
+			const FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, TargetSkinnedAsset);
+			TArray<FBoneIndexType> LODBonesScratch;
 			for (int32 LODIndex = TargetSkinnedAsset->GetMinLodIdx(); LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
 			{
-				const int32 NumRequiredBones = RenderData->LODRenderData[LODIndex].RequiredBones.Num();
+				const int32 NumRequiredBones = UE::AnimSequenceTransformProvider::GatherLODBones(*TargetSkinnedAsset, RenderData->LODRenderData[LODIndex], false, MirrorSnapshot, LODBonesScratch).Num();
 				if (NumRequiredBones > BoneLimit)
 				{
 					OutErrors.Add(FText::Format(
@@ -252,12 +276,16 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 		Instance->Layers.Add(FAnimSequenceTransformProviderLayer());
 	}
 	Instance->BlendSpaces = PendingBlendSpaces;
+	Instance->MirrorDataTable = MirrorDataTable;
+	Instance->bEnablePoseMirroring = bEnablePoseMirroring;
 	Instance->bEnableBlendTracking = bEnableBlendTracking;
 	Instance->BoundsQuality = BoundsQuality;
+	Instance->RefreshMirrorSnapshotKey();
 
-	for (const FAnimSequenceTransformProviderSequence& Pending : PendingSequences)
+	for (int32 PendingIndex = 0; PendingIndex < PendingSequences.Num(); ++PendingIndex)
 	{
-		const int32 SequenceIndex = Instance->AllocateSequence(Pending);
+		const FAnimSequenceTransformProviderSequence& Pending = PendingSequences[PendingIndex];
+		const int32 SequenceIndex = Instance->AllocateSequenceAt(PendingIndex, Pending) ? PendingIndex : INDEX_NONE;
 		if (SequenceIndex == INDEX_NONE)
 		{
 			OutErrors.Add(FText::Format(
