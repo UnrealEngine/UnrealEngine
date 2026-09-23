@@ -112,7 +112,7 @@ namespace AssetSelectionUtils
 				{
 					AActor* CurrentActor = SelectedActors[ ActorIndex ];
 
-					if( CurrentActor->IsTemplate() )
+					if( !CurrentActor || CurrentActor->IsTemplate() )
 					{
 						continue;
 					}
@@ -320,7 +320,7 @@ namespace AssetSelectionUtils
 						++ActorInfo.NumSimulationChanges;
 					}
 
-					if (!ActorInfo.bHaveBrowseOverride && BrowseToAssetOverrideSubsystem->HasBrowseToAssetOverride(CurrentActor))
+					if (!ActorInfo.bHaveBrowseOverride && BrowseToAssetOverrideSubsystem && BrowseToAssetOverrideSubsystem->HasBrowseToAssetOverride(CurrentActor))
 					{
 						ActorInfo.bHaveBrowseOverride = true;
 					}
