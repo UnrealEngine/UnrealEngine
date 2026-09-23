@@ -451,7 +451,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	CloseInternal();
 	ClearToDefaultState();
 
-	FGuid SessionID = FGuid::NewGuid();
+	FString SessionID = Electra::Utils::GenerateUUIDV7();
 
 	PlayerUniqueID = ++NextPlayerUniqueID;
 
@@ -531,7 +531,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	Electra::FParamDict PlayerOptions;
 
 	// Set the session ID to be the same we will use for analytics here (see below)
-	PlayerOptions.Set(Electra::OptionKeySessionID, Electra::FVariantValue(SessionID.ToString(EGuidFormats::DigitsWithHyphensLower)));
+	PlayerOptions.Set(Electra::OptionKeySessionID, Electra::FVariantValue(SessionID));
 	// Set the content ID if provided. If not one will be created by the underlying player.
 	PlayerOptions.Set(Electra::OptionKeyContentID, Electra::FVariantValue(InOptions->GetMediaOption(ElectraMediaOptions::ContentID, FString())));
 
@@ -637,8 +637,8 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	AnalyticsInstanceEventCount = 0;
 	QueuedAnalyticEvents.Empty();
 	NumQueuedAnalyticEvents = 0;
-	// Create a guid string for the analytics. We do this here and not in the constructor in case the same instance is used over again.
-	AnalyticsInstanceGuid = SessionID.ToString(EGuidFormats::Digits);
+	// Set the guid string for the analytics. We do this here and not in the constructor in case the same instance is used over again.
+	AnalyticsInstanceGuid = SessionID.Replace(TEXT("-"), TEXT("")).ToUpper();
 	UpdateAnalyticsCustomValues();
 	// Start statistics with a clean slate.
 	Statistics.Reset();

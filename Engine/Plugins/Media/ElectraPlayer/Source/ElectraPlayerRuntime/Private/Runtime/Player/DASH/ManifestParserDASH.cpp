@@ -2328,6 +2328,18 @@ bool FDashMPD_ClientDataReportingType::ProcessAttribute(FManifestParserDASH* Bui
 	{
 		return ParseStringArray(AdaptationSets, TEXT(" "), Builder, AttributeName, AttributeValue, GetXMLLineNumber());
 	}
+	else if (AttrEquals(id))
+	{
+		return ParseStringAttribute(ID, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(schemeIdUri))
+	{
+		return ParseStringAttribute(SchemeIdUri, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(value))
+	{
+		return ParseStringAttribute(Value, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
 	else
 	{
 		return Super::ProcessAttribute(Builder, AttributeName, AttributeValue);
@@ -2766,7 +2778,6 @@ bool FDashMPD_ServiceDescriptionType::ProcessElement(FManifestParserDASH* Builde
 		OperatingBandwidths.Emplace(MakeSharedTS<FDashMPD_OperatingBandwidthType>(ElementName, ElementData));
 		return Builder->PushNewElement(OperatingBandwidths.Last(), XmlFileLineNumber);
 	}
-	// Content steering and client data reportings are now provided in the service description.
 	else if (StringHelpers::StringEquals(ElementName, ELEMENT(ContentSteering)))
 	{
 		ContentSteerings.Emplace(MakeSharedTS<FDashMPD_ContentSteeringType>(ElementName, ElementData));

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <CoreMinimal.h>
+#include "Misc/Guid.h"
 
 namespace Electra
 {
@@ -72,6 +73,28 @@ namespace Electra
 		inline constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
 		{
 			return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
+		}
+
+		/**
+		 * Creates a version 7 UUID as defined by IETF RFC 9562 and returns it in the
+		 * canonical lowercase 8-4-4-4-12 form.
+		 */
+		inline FString GenerateUUIDV7()
+		{
+			// Milliseconds since the Unix epoch.
+			const int64 UnixEpochTicks = FDateTime(1970, 1, 1).GetTicks();
+			const int64 TicksSinceEpoch = FDateTime::UtcNow().GetTicks() - UnixEpochTicks;
+			const uint64 UnixTimeMs = static_cast<uint64>(TicksSinceEpoch / ETimespan::TicksPerMillisecond) & 0x0000ffffffffffffULL;
+			// Get a new GUID from which we take the randomness we need.
+			const FGuid Random = FGuid::NewGuid();
+			const uint32 RandA = Random.C & 0x00000fffU; // 12 bits
+			const uint64 RandB = ((static_cast<uint64>(Random.A) << 32) | Random.D) & 0x3fffffffffffffffULL; // 62 bits
+			return FString::Printf(TEXT("%08x-%04x-%04x-%04x-%012llx"),
+				static_cast<uint32>(UnixTimeMs >> 16),											// unix_ts_ms[47:16]
+				static_cast<uint32>(UnixTimeMs & 0xffff),										// unix_ts_ms[15:0]
+				static_cast<uint32>(0x7000 | RandA),											// ver | rand_a
+				static_cast<uint32>(0x8000 | ((RandB >> 48) & 0x3fff)),							// var | rand_b[61:48]
+				static_cast<unsigned long long>(RandB & 0x0000ffffffffffffULL));				// rand_b[47:0]
 		}
 
 	} // namespace Utils

@@ -1325,6 +1325,11 @@ public:
 	const TArray<FString>& GetAdaptationSets() const	{ return AdaptationSets; }
 
 	const TArray<TSharedPtrTS<FDashMPD_CMCDParametersType>>& GetCMCDParameters_Elements() const	{ return CMCDParameters_Elements; }
+
+	const FString& GetSchemeIdUri() const	{ return SchemeIdUri; }
+	const FString& GetValue() const			{ return Value; }
+	const FString& GetID() const			{ return ID; }
+
 private:
 	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
 	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
@@ -1332,6 +1337,12 @@ private:
 	// Attributes
 	TArray<FString> ServiceLocations;
 	TArray<FString> AdaptationSets;
+	
+	// This type is essentially an FDashMPD_DescriptorType, but we do not inherit from it.
+	// Instead we handle the descriptor attributes ourselves.
+	FString SchemeIdUri;
+	FString Value;
+	FString ID;
 };
 
 
@@ -1357,7 +1368,7 @@ public:
 	const TArray<TSharedPtrTS<FDashMPD_ContentSteeringType>>& GetContentSteerings() const			{ return ContentSteerings; }
 	const TArray<TSharedPtrTS<FDashMPD_ClientDataReportingType>>& GetClientDataReportings() const	{ return ClientDataReportings; }
 
-	uint32 GetID() const { return (uint32) ID; }
+	TMediaOptionalValue<uint32> GetID() const { return ID; }
 
 private:
 	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
@@ -1373,7 +1384,7 @@ private:
 	TArray<TSharedPtrTS<FDashMPD_ClientDataReportingType>> ClientDataReportings;
 
 	// Attributes
-	uint64 ID = 0;
+	TMediaOptionalValue<uint32> ID;
 };
 
 

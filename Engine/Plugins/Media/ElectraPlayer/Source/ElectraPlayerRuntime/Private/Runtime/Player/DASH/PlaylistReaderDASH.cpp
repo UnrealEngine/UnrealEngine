@@ -180,8 +180,9 @@ private:
 
 
 	// Warnings
-	bool													bWarnedAboutNoUTCTimingElements = false;
-	bool													bWarnedAboutUnsupportedUTCTimingElement = false;
+	bool bWarnedAboutNoUTCTimingElements = false;
+	bool bWarnedAboutUnsupportedUTCTimingElement = false;
+	bool bWarnedAboutReportingScheme = false;
 };
 
 
@@ -467,7 +468,7 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 		{
 			// The URL query might need to be changed. Look for the UrlQuery properties.
 			TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
-			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRoot, DASHUrlHelpers::EUrlQueryRequestType::Mpd, false);
+			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRoot, DASHUrlHelpers::EUrlQueryRequestType::Mpd, FString(), false);
 
 			DASHUrlHelpers::FDASHMediaURL RootDocument;
 			RootDocument.URL = MPDRoot->GetDocumentURL();
@@ -509,7 +510,7 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 				}
 
 				// Apply any of the Annex I UrlQuery elements
-				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, sc.MediaURL.URL, sc.MediaURL.Headers, UrlQueries, 0);
+				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, sc.MediaURL.URL, sc.MediaURL.Headers, false, UrlQueries, 0);
 
 				// If there is no service location then as with DVB-DASH the URL is to be used for that.
 				if (sc.MediaURL.CDN.IsEmpty() && MPDRoot->IsDVBDash())
@@ -534,7 +535,7 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 			if (ChosenLocation.MediaURL.URL.IsEmpty())
 			{
 				ChosenLocation.MediaURL = RootDocument;
-				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, ChosenLocation.MediaURL.URL, ChosenLocation.MediaURL.Headers, UrlQueries, 0);
+				DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, RootDocument.URL, ChosenLocation.MediaURL.URL, ChosenLocation.MediaURL.Headers, false, UrlQueries, 0);
 				ChosenLocation.SteeringID = -1;
 			}
 
@@ -1241,6 +1242,11 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 				if (NewManifest.IsValid())
 				{
 					// Update the CMCD parameters from the root level service descriptions.
+					/*
+						Note: We only look at the <ServiceDescription> elements on the MPD level and not
+							  those at period or event level. The service description element must also be
+							  global (for all players) and not scoped.
+					*/
 					UpdateCMCDParamsFromServiceDescriptions(NewManifest->GetMPDRoot()->GetServiceDescriptions());
 
 					NewManifest->SetURLFragmentComponents(URLFragmentComponents);
@@ -1279,9 +1285,31 @@ void FPlaylistReaderDASH::UpdateCMCDParamsFromServiceDescriptions(const TArray<T
 	TArray<FString> cmcdConfigs;
 	for(int32 i=0; i<InServiceDescriptions.Num(); ++i)
 	{
+		/*
+			We only use unscoped service descriptors because:
+				`Scope` specifies the scope of the Service Description.
+				If present, this Service Description only targets DASH Clients identified by this Scope descriptor.
+				DASH Clients not in scope, i.e. not recognizing any of the scope descriptor elements, are expected
+				to ignore this service description.
+				If no Scope element is present the Service Description applies to all clients.
+		*/
+		if (InServiceDescriptions[i]->GetScopes().Num())
+		{
+			continue;
+		}
 		const TArray<TSharedPtrTS<FDashMPD_ClientDataReportingType>>& cdrt = InServiceDescriptions[i]->GetClientDataReportings();
 		for(int32 j=0; j<cdrt.Num(); ++j)
 		{
+			// Perform a check that the <ClientDataReporting> element, if it has any <CMCDParameters>, has the intended
+			// "urn:mpeg:dash:cta-5004:2023" scheme. We do not enforce this at the moment since ISO/IEC 23009-1:2026
+			// does not provide any other type. We also allow an empty scheme although the `schemeIdUri` is required
+			// on a descriptor.
+			if (!bWarnedAboutReportingScheme && cdrt[j]->GetCMCDParameters_Elements().Num() && !cdrt[j]->GetSchemeIdUri().IsEmpty() && !cdrt[j]->GetSchemeIdUri().Equals(TEXT("urn:mpeg:dash:cta-5004:2023")))
+			{
+				bWarnedAboutReportingScheme = true;
+				LogMessage(IInfoLog::ELevel::Info, FString::Printf(TEXT("Found <ClientDataReporting> element with unrecognized schemeIdUri \"%s\" containing <CMCDParameters>"), *cdrt[j]->GetSchemeIdUri()));
+			}
+
 			const TArray<FString>& ServiceLocations = cdrt[j]->GetServiceLocations();
 			const TArray<FString>& AdaptationSets = cdrt[j]->GetAdaptationSets();
 			for(int32 k=0,kMax=cdrt[j]->GetCMCDParameters_Elements().Num(); k<kMax; ++k)
@@ -1290,15 +1318,41 @@ void FPlaylistReaderDASH::UpdateCMCDParamsFromServiceDescriptions(const TArray<T
 				// The keys are mandatory, so if they are not present we ignore this entry.
 				if (!pt->GetKeys().IsEmpty())
 				{
+					auto GetUrlQueryURNValue = [&](const FString& InURN) -> FString
+					{
+						TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
+						TArray<FMediaHTTPHeader> DummyHeaders;
+						FString Value;
+						DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, pt, DASHUrlHelpers::EUrlQueryRequestType::Urn, InURN, false);
+						DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, GetURL(), Value, DummyHeaders, true, UrlQueries, 0);
+						return Value;
+					};
+
 					FString cfg(FString::Printf(TEXT("{\"%s\":\"request\",\"%s\":%d"), FCMCDHandler::Key_Type(), FCMCDHandler::Key_Version(), pt->GetVersion()));
-					cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_Mode(), *pt->GetMode()));
-					if (pt->GetContentID().Len())
+					FString Mode(pt->GetMode());
+					if (Mode.Equals(TEXT("header")))
 					{
-						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_ContentId(), *pt->GetContentID()));
+						Mode = FCMCDHandler::KV_headers();
 					}
-					if (pt->GetSessionID().Len())
+					cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_Mode(), *Mode));
+					FString ContentID(pt->GetContentID());
+					if (ContentID.IsEmpty())
 					{
-						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_SessionId(), *pt->GetSessionID()));
+						ContentID = GetUrlQueryURNValue(TEXT("urn:mpeg:dash:cmcd#cid"));
+					}
+					if (ContentID.Len())
+					{
+						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_ContentId(), *ContentID));
+					}
+
+					FString SessionID(pt->GetSessionID());
+					if (SessionID.IsEmpty())
+					{
+						SessionID = GetUrlQueryURNValue(TEXT("urn:mpeg:dash:cmcd#sid"));
+					}
+					if (SessionID.Len())
+					{
+						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_SessionId(), *SessionID));
 					}
 					auto MakeList = [](const TArray<FString>& InList) -> FString
 					{
@@ -1325,17 +1379,28 @@ void FPlaylistReaderDASH::UpdateCMCDParamsFromServiceDescriptions(const TArray<T
 					TArray<FString> IncludeIn;
 					for(auto& InR : pt->GetIncludeInRequests())
 					{
-						if (InR.Equals(TEXT("segments")))
+						if (InR.Equals(TEXT("segment")) || InR.Equals(TEXT("init")))
 						{
 							IncludeIn.Emplace(FCMCDHandler::IncludeInRequests_Segment());
 						}
-						else if (InR.Equals(TEXT("mpd")))
+						else if (InR.Equals(TEXT("mpd")) || InR.Equals(TEXT("mpdpatch")) || InR.Equals(TEXT("chaining")) || InR.Equals(TEXT("fallback")) || InR.Equals(TEXT("altmpd")) || InR.Equals(TEXT("mpdlink")))
 						{
 							IncludeIn.Emplace(FCMCDHandler::IncludeInRequests_Playlist());
 						}
 						else if (InR.Equals(TEXT("steering")))
 						{
 							IncludeIn.Emplace(FCMCDHandler::IncludeInRequests_Steering());
+						}
+						else if (InR.Equals(TEXT("xlink")) || InR.Equals(TEXT("callback"))|| InR.Equals(TEXT("sbd")))
+						{
+							IncludeIn.Emplace(FCMCDHandler::IncludeInRequests_Other());
+						}
+						else if (InR.Equals(TEXT("*")))
+						{
+							IncludeIn.AddUnique(FCMCDHandler::IncludeInRequests_Segment());
+							IncludeIn.AddUnique(FCMCDHandler::IncludeInRequests_Playlist());
+							IncludeIn.AddUnique(FCMCDHandler::IncludeInRequests_Steering());
+							IncludeIn.AddUnique(FCMCDHandler::IncludeInRequests_Other());
 						}
 					}
 					if (IncludeIn.Num())
@@ -1482,6 +1547,11 @@ void FPlaylistReaderDASH::FinishManifestBuildingAfterTimesync(bool bGotTheTime)
 	{
 		// Prepare content steering
 		FContentSteeringHandler::FInitialParams csp;
+		/*
+			Note: We only look at the <ContentSteering> element on the MPD level, of which there may
+				  be at most one instance. We do *NOT* consider this element as a child of <ServiceDescription>
+				  that can appear many times on MPD, Period and Event level.
+		*/
 		auto MPDRoot = Manifest->GetMPDRoot();
 		auto cs = MPDRoot->GetContentSteering();
 		csp.RootDocumentURL = MPDRoot->GetDocumentURL();
@@ -1548,8 +1618,8 @@ void FPlaylistReaderDASH::TriggerContentSteeringUpdate(bool bInitial)
 	TMediaOptionalValue<bool> bATOComplete;
 	DASHUrlHelpers::BuildAbsoluteElementURL(URL, UrlATO, bATOComplete, MPDRoot->GetDocumentURL(), OutBaseURLs, PlayerSessionServices->GetContentSteeringHandler()->GetBaseSteeringServerRequestURL());
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
-	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRoot, DASHUrlHelpers::EUrlQueryRequestType::Steering, false);
-	LastErrorDetail = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeaders, UrlQueries, 0);
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRoot, DASHUrlHelpers::EUrlQueryRequestType::Steering, FString(), false);
+	LastErrorDetail = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeaders, false, UrlQueries, 0);
 	URL = PlayerSessionServices->GetContentSteeringHandler()->GetFinalSteeringServerRequestURL(URL);
 	if (LastErrorDetail.IsOK())
 	{

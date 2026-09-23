@@ -298,7 +298,7 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 				}
 				if (SessionID.IsEmpty())
 				{
-					SessionID = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+					SessionID = Utils::GenerateUUIDV7();
 				}
 
 				// Initialize the CMCD handler.

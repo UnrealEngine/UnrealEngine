@@ -141,10 +141,11 @@ namespace DASHUrlHelpers
 		Sbd,
 		MpdPatch,
 		AltMpd,
-		MpdLink
+		MpdLink,
+		Urn
 	};
-	void GetAllHierarchyUrlQueries(TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& OutUrlQueries, TSharedPtrTS<const IDashMPDElement> StartingAt, EUrlQueryRequestType ForRequestType, bool bInclude2014);
-	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, TArray<FMediaHTTPHeader>& OutRequestHeaders, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries, uint64 InAdaptationSetMagicValue);
+	void GetAllHierarchyUrlQueries(TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& OutUrlQueries, TSharedPtrTS<const IDashMPDElement> StartingAt, EUrlQueryRequestType ForRequestType, const FString& InForURN, bool bInclude2014);
+	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, TArray<FMediaHTTPHeader>& OutRequestHeaders, bool bInOutputFinalQueryOnly, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries, uint64 InAdaptationSetMagicValue);
 	bool BuildAbsoluteElementURL(FString& OutURL, FTimeValue& ATO, TMediaOptionalValue<bool>& bATOComplete, const FString& DocumentURL, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& BaseURLs, const FString& ElementURL);
 	FString ApplyAnnexEByteRange(FString InURL, FString InRange, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs);
 	FString ApplyAnnexEByteRange(FString InURL, FString InRange, FString InByteRangeParam);

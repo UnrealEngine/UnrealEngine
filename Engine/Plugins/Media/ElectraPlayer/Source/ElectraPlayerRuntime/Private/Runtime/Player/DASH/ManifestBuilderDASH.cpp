@@ -335,12 +335,12 @@ namespace DASHUrlHelpers
 	}
 
 	/**
-	 * Collects UrlQueryInfo and/or ExtUrlQueryInfo/ExtHttpHeaderInfo elements from EssentialProperty and SupplementalProperty elements
-	 * beginning at the specified element up the MPD hierarchy.
+	 * Collects UrlQueryInfo and/or ExtUrlQueryInfo/ExtHttpHeaderInfo elements from EssentialProperty, SupplementalProperty
+	 * and RequestParam elements beginning at the specified element up the MPD hierarchy.
 	 * At most one element matching the requested type will be returned per hierarchy level in accordance with the specification (see I.2.1).
 	 * Results are added in hierarchy order, eg. MPD, Period, Adaptation, Representation
 	 */
-	void GetAllHierarchyUrlQueries(TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& OutUrlQueries, TSharedPtrTS<const IDashMPDElement> StartingAt, EUrlQueryRequestType ForRequestType, bool bInclude2014)
+	void GetAllHierarchyUrlQueries(TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& OutUrlQueries, TSharedPtrTS<const IDashMPDElement> StartingAt, EUrlQueryRequestType ForRequestType, const FString& InForURN, bool bInclude2014)
 	{
 		while(StartingAt.IsValid())
 		{
@@ -351,7 +351,7 @@ namespace DASHUrlHelpers
 				const TArray<FString>& IncIn = InUQ->GetIncludeInRequests();
 				for(int32 k=0; k<IncIn.Num(); ++k)
 				{
-					if (IncIn[k].Equals(TEXT("*")) ||
+					if ((IncIn[k].Equals(TEXT("*")) && ForRequestType != EUrlQueryRequestType::Urn) ||
 						(ForRequestType == EUrlQueryRequestType::InitSegment && IncIn[k].Equals(TEXT("init"))) ||
 						(ForRequestType == EUrlQueryRequestType::Segment     && IncIn[k].Equals(TEXT("segment"))) ||
 						(ForRequestType == EUrlQueryRequestType::Xlink       && IncIn[k].Equals(TEXT("xlink"))) ||
@@ -363,7 +363,8 @@ namespace DASHUrlHelpers
 						(ForRequestType == EUrlQueryRequestType::Sbd         && IncIn[k].Equals(TEXT("sbd"))) ||
 						(ForRequestType == EUrlQueryRequestType::MpdPatch    && IncIn[k].Equals(TEXT("mpdpatch"))) ||
 						(ForRequestType == EUrlQueryRequestType::AltMpd      && IncIn[k].Equals(TEXT("altmpd"))) ||
-						(ForRequestType == EUrlQueryRequestType::MpdLink     && IncIn[k].Equals(TEXT("mpdlink"))))
+						(ForRequestType == EUrlQueryRequestType::MpdLink     && IncIn[k].Equals(TEXT("mpdlink"))) ||
+						(ForRequestType == EUrlQueryRequestType::Urn         && IncIn[k].Equals(InForURN)))
 					{
 						UrlQueries.Emplace(InUQ);
 					}
@@ -557,9 +558,10 @@ namespace DASHUrlHelpers
 	}
 
 	/**
-	 * Applies the URL query elements to the specified URL in hierarchy order.
+	 * Applies the URL query elements to the specified URL in hierarchy order when `bInOutputFinalQueryOnly` is false.
+	 * Otherwise returns the `finalQueryString` only.
 	 */
-	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, TArray<FMediaHTTPHeader>& OutRequestHeaders, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries, uint64 InAdaptationSetMagicValue)
+	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, TArray<FMediaHTTPHeader>& OutRequestHeaders, bool bInOutputFinalQueryOnly, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries, uint64 InAdaptationSetMagicValue)
 	{
 		FErrorDetail Error;
 		// The provided URL queries are given in hierarchy order.
@@ -794,7 +796,12 @@ namespace DASHUrlHelpers
 									FURL_RFC3986::UrlEncode(EncName, QueryParamTable[i].Name, ExpCharsToKeep);
 									FURL_RFC3986::UrlEncode(EncValue, ResolveUrnsInValue(PlayerSessionServices, QueryParamTable[i].Value), ExpCharsToKeep);
 									queryPart.Append(EncName);
-									queryPart.AppendChar(TCHAR('='));
+									// If there is no value and we want to output only the final query string, where we omit the
+									// leading '?' we also omit the '=' for empty values.
+									if (!EncValue.IsEmpty() || !bInOutputFinalQueryOnly)
+									{
+										queryPart.AppendChar(TCHAR('='));
+									}
 									queryPart.Append(EncValue);
 								}
 								ExpandedToken = MoveTemp(queryPart);
@@ -900,13 +907,20 @@ namespace DASHUrlHelpers
 			return Error;
 		}
 
-		if (!bInUrlParsed)
+		if (!bInOutputFinalQueryOnly)
 		{
-			bInUrlParsed = true;
-			InUrl.Parse(InOutURL);
+			if (!bInUrlParsed)
+			{
+				bInUrlParsed = true;
+				InUrl.Parse(InOutURL);
+			}
+			InUrl.AddOrUpdateQueryParams(TotalFinalQueryString);
+			InOutURL = InUrl.Get();
 		}
-		InUrl.AddOrUpdateQueryParams(TotalFinalQueryString);
-		InOutURL = InUrl.Get();
+		else
+		{
+			InOutURL = TotalFinalQueryString;
+		}
 		return Error;
 	}
 
@@ -1300,9 +1314,9 @@ FErrorDetail FManifestDASHInternal::PrepareRemoteElementLoadRequest(TArray<TWeak
 
 			// The URL query might need to be changed. Look for the UrlQuery properties.
 			TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
-			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, XElem->GetParentElement(), DASHUrlHelpers::EUrlQueryRequestType::Xlink, false);
+			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, XElem->GetParentElement(), DASHUrlHelpers::EUrlQueryRequestType::Xlink, FString(), false);
 			// FIXME: pass xlink requests along to allow UrlQuery to do xlink as well (recursively).
-			Error = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeaders, UrlQueries, 0);
+			Error = DASHUrlHelpers::ApplyUrlQueries(PlayerSessionServices, MPDRoot->GetDocumentURL(), URL, RequestHeaders, false, UrlQueries, 0);
 			if (Error.IsSet())
 			{
 				return Error;
@@ -1545,6 +1559,15 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 		return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Multiple Annex I.2 URL query elements found on MPD level")), ERRCODE_DASH_MPD_BUILDER_AMBIGUOUS_URLS);
 	}
 
+	// Check that all <ServiceDescription> elements, if present, have the mandatory @id attribute.
+	for(auto& sd : MPDRoot->GetServiceDescriptions())
+	{
+		if (!sd->GetID().IsSet())
+		{
+			return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("<ServiceDescription> element without mandatory @id attribute found on MPD level")), ERRCODE_DASH_MPD_BUILDER_MISSING_REQUIRED_ATTRIBUTE);
+		}
+	}
+
 	bool bWarnedPresentationDuration = false;
 	// Go over the periods one at a time as XLINK attributes could bring in additional periods.
 	FTimeValue CombinedPeriodDuration(FTimeValue::GetZero());
@@ -1573,6 +1596,14 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 		if (!DASHUrlHelpers::AreURLQueryInfosValid(MPDperiods[nPeriod]))
 		{
 			return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Multiple Annex I.2 URL query elements found in period \"%s\""), *p->ID), ERRCODE_DASH_MPD_BUILDER_AMBIGUOUS_URLS);
+		}
+		// And the <ServiceDescription> as well.
+		for(auto& sd : MPDperiods[nPeriod]->GetServiceDescriptions())
+		{
+			if (!sd->GetID().IsSet())
+			{
+				return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("<ServiceDescription> element without mandatory @id attribute found in period \"%s\""), *p->ID), ERRCODE_DASH_MPD_BUILDER_MISSING_REQUIRED_ATTRIBUTE);
+			}
 		}
 
 		p->Start = MPDperiods[nPeriod]->GetStart();

@@ -2271,7 +2271,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		{
 			// The URL query might need to be changed. Look for the UrlQuery properties.
 			TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
-			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
+			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, FString(), true);
 
 			TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
 
@@ -2378,7 +2378,7 @@ void FManifestDASHInternal::FRepresentation::PrepareSteeringCandidates(TArray<FC
 			sc.MediaURL.URL = AbsoluteURL.Get();
 		}
 		// Apply any of the Annex I UrlQuery elements
-		DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, InDocumentURL, sc.MediaURL.URL, sc.MediaURL.Headers, InUrlQueries, sc.MediaURL.AdaptationSetCacheTag);
+		DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, InDocumentURL, sc.MediaURL.URL, sc.MediaURL.Headers, false, InUrlQueries, sc.MediaURL.AdaptationSetCacheTag);
 
 		// Set DASH specific URL parameters the steering handler does not need.
 		// Since the steering handler may clone a CDN on demand it needs to copy these values into the clone
@@ -2404,8 +2404,8 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 
 	// The URL query might need to be changed. Look for the UrlQuery properties.
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueriesInit, UrlQueriesMedia;
-	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesInit, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::InitSegment, true);
-	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesMedia, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesInit, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::InitSegment, FString(), true);
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesMedia, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, FString(), true);
 
 	TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
 
@@ -2508,8 +2508,8 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 
 	// The URL query might need to be changed. Look for the UrlQuery properties.
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueriesInit, UrlQueriesMedia;
-	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesInit, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::InitSegment, true);
-	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesMedia, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesInit, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::InitSegment, FString(), true);
+	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueriesMedia, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, FString(), true);
 
 	TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
 
