@@ -37,7 +37,7 @@ FAnimSequenceMirrorSnapshot FAnimSequenceMirrorSnapshot::Build(
 	MirrorDataTable->FillMirrorBoneIndexes(Skeleton, MirrorBoneIndices);
 	Snapshot.MirrorAxis = MirrorDataTable->MirrorAxis;
 	Snapshot.SkeletonMirrorBoneIndices.Reserve(MirrorBoneIndices.Num());
-	for (const FSkeletonPoseBoneIndex MirrorBoneIndex : MirrorBoneIndices)
+	for (const FSkeletonPoseBoneIndex& MirrorBoneIndex : MirrorBoneIndices)
 	{
 		Snapshot.SkeletonMirrorBoneIndices.Add(MirrorBoneIndex.GetInt());
 	}
