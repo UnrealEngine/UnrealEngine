@@ -31,6 +31,7 @@ struct FHairTransmittanceData
 	float3 LocalScattering;
 	float3 GlobalScattering;
 	float3 VolumetricScattering;
+	bool   bInlineVolumetricScattering;
 
 	uint ScatteringComponent;
 };
@@ -47,6 +48,7 @@ FHairTransmittanceData InitHairTransmittanceData(bool bMultipleScatterEnable = t
 	o.LocalScattering = 0;
 	o.GlobalScattering = 1;
 	o.VolumetricScattering = 0;
+	o.bInlineVolumetricScattering = false;
 	o.ScatteringComponent = HAIR_COMPONENT_R | HAIR_COMPONENT_TT | HAIR_COMPONENT_TRT | (bMultipleScatterEnable ? HAIR_COMPONENT_MULTISCATTER : 0);
 
 	return o;

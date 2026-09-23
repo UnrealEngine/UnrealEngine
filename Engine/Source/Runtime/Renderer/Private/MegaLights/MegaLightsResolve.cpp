@@ -5,7 +5,6 @@
 #include "MegaLightsInternal.h"
 #include "BasePassRendering.h"
 #include "HairStrandsInterface.h"
-#include "HairStrands/HairStrandsLUT.h"
 #include "HairStrands/HairStrandsTransmittance.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsShadingConfidence(
@@ -988,10 +987,7 @@ void FMegaLightsViewContext::Resolve(
 		PassParameters->LightSamples = LightSamples;
 		PassParameters->LightSampleRays = LightSampleRays;
 		PassParameters->RWTransmittanceMaskTexture = GraphBuilder.CreateUAV(HairTransmittanceMaskTexture);
-		if (IsHairStrandsVolumetricMultipleScatteringEnabled())
-		{
-			PassParameters->HairAlbedoLUTTexture = GetHairLUT(GraphBuilder, View, HairLUTType_MeanEnergy);
-		}
+		PassParameters->HairAlbedoLUTTexture = GetHairStrandsVolumetricScatteringAlbedoLUT(GraphBuilder, View);
 
 		// Screen trace
 		PassParameters->MegaLightsParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB, View.HairStrandsViewData.VisibilityData.HairOnlyDepthFurthestHZBTexture, View.HairStrandsViewData.VisibilityData.HairOnlyDepthClosestHZBTexture);

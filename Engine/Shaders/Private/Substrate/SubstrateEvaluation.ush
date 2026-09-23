@@ -1256,6 +1256,13 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			Sample.ThroughputV			= OpaqueBSDFThroughput; 
 			Sample.TransmittanceAlongN	= OpaqueBSDFThroughput;
 			Sample.IntegratedSpecularValue = (ShadowTerms.TransmissionShadow * AreaLight.Falloff) * AreaLight.FalloffColor * Sample.SpecularPathValue;
+		#if HAIR_VOLUMETRIC_SCATTERING
+			// The diffuse term is routed to the screen space volumetric accumulator for filtering
+			if (!HairTransmittance.bInlineVolumetricScattering)
+			{
+				Sample.IntegratedDiffuseValue = (ShadowTerms.TransmissionShadow * AreaLight.Falloff) * AreaLight.FalloffColor * HairTransmittance.VolumetricScattering;
+			}
+		#endif
 		}
 		break;
 		

@@ -1,0 +1,212 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "../MonteCarlo.ush"
+#include "../SceneTextureParameters.ush"
+#include "../DeferredShadingCommon.ush"
+#include "HairStrandsCommon.ush"
+#include "HairStrandsVisibilityCommon.ush"
+#include "HairStrandsVisibilityUtils.ush"
+#include "HairStrandsTileCommon.ush"
+
+#if !HAIR_VOLUMETRIC_SCATTERING
+#error HairStrandsVolumetricScattering.usf is only compiled with volumetric multiple scattering
+#endif
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// One volumetric collision per hair pixel, sampled by the pixel's first node
+
+#if SHADER_COLLISION
+
+#include "HairStrandsVoxelPageCommon.ush"
+#define VOXEL_TRAVERSAL_TYPE VOXEL_TRAVERSAL_LINEAR_MIPMAP
+#define VOXEL_TRAVERSAL_DEBUG 0
+#include "HairStrandsVoxelPageTraversal.ush"
+#include "../HairBsdf.ush"
+#include "HairStrandsDeepTransmittanceCommon.ush"
+#include "HairStrandsDeepTransmittanceDualScattering.ush"
+#include "HairStrandsVolumetricScattering.ush"
+
+#define USE_BLUE_NOISE 1
+#include "../BlueNoise.ush"
+DEFINE_HAIR_BLUE_NOISE_JITTER_FUNCTION
+
+Texture2D<uint>						NodeIndex;
+StructuredBuffer<FPackedHairSample>	NodeData;
+int2								TileCountXY;
+Buffer<uint>						TileCountBuffer;
+Buffer<uint2>						TileDataBuffer;
+Texture3D<float4>					HairAlbedoLUTTexture;
+RWTexture2D<uint4>					OutCollisionTexture;
+
+[numthreads(HAIR_TILE_SIZE, HAIR_TILE_SIZE, 1)]
+void MainCS(uint2 GroupId : SV_GroupID, uint2 GroupThreadId : SV_GroupThreadID)
+{
+#if !HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+	const uint TileIndex1D = GroupId.x + GroupId.y * TileCountXY.x;
+	if (TileIndex1D >= TileCountBuffer[HAIRTILE_HAIR_ALL])
+	{
+		return;
+	}
+
+	const int2 ViewRectMax = View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw;
+	const uint2 PixelCoord = uint2(View.ViewRectMinAndSize.xy) + TileDataBuffer[TileIndex1D] * HAIR_TILE_SIZE + GroupThreadId;
+	if (any(int2(PixelCoord) >= ViewRectMax))
+	{
+		return;
+	}
+
+	const FNodeDesc NodeDesc = DecodeNodeDesc(NodeIndex.Load(uint3(PixelCoord, 0)));
+	if (NodeDesc.Count == 0)
+	{
+		return;
+	}
+
+	const FHairSample Sample = UnpackHairSample(NodeData[NodeDesc.Offset]);
+	const uint MacroGroupIndex = clamp(Sample.MacroGroupId, 0, MAX_HAIR_MACROGROUP_COUNT - 1);
+	const float SceneDepth = ConvertFromDeviceZ(Sample.Depth);
+	const float PixelRadius = ConvertGivenDepthRadiusForProjectionType(VirtualVoxel.HairCoveragePixelRadiusAtDepth1, SceneDepth);
+
+	const float2 UV = (PixelCoord + float2(0.5f, 0.5f)) / float2(View.BufferSizeAndInvSize.xy);
+	const float2 ScreenPosition = (UV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
+	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
+	if (View.StereoPassIndex == 1)
+	{
+		TranslatedWorldPosition += VirtualVoxel.TranslatedWorldOffsetStereoCorrection;
+	}
+
+	FVirtualVoxelCommonDesc CommonDesc;
+	CommonDesc.PageCountResolution	= VirtualVoxel.PageCountResolution;
+	CommonDesc.PageTextureResolution= VirtualVoxel.PageTextureResolution;
+	CommonDesc.PageResolution		= VirtualVoxel.PageResolution;
+	CommonDesc.PageResolutionLog2	= VirtualVoxel.PageResolutionLog2;
+
+	FHairTraversalSettings TraversalSettings = InitHairTraversalSettings();
+	TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Transmittance;
+	TraversalSettings.SteppingScale = VirtualVoxel.SteppingScale_Transmittance;
+	TraversalSettings.Random = VirtualVoxel.JitterMode > 0 ? GetHairBlueNoiseJitter(PixelCoord, 0, 1, VirtualVoxel.JitterMode > 1 ? 0 : View.StateFrameIndexMod8).xyz : float3(0, 0, 0);
+	TraversalSettings.PixelRadius = PixelRadius;
+
+	FHairVolumeContext Context;
+	Context.GBuffer = HairSampleToGBufferData(Sample);
+	Context.CommonDesc = CommonDesc;
+	Context.NodeDesc = UnpackVoxelNode(VirtualVoxel.NodeDescBuffer[MacroGroupIndex], VirtualVoxel.PageResolution);
+	Context.PageIndexBuffer = VirtualVoxel.PageIndexBuffer;
+	Context.PageTexture = VirtualVoxel.PageTexture;
+	Context.PageAttributeTexture = VirtualVoxel.PageAttributeTexture;
+	Context.AlbedoLUTTexture = HairAlbedoLUTTexture;
+	Context.AlbedoLUTSampler = HairScatteringLUTSampler;
+
+	const float4 Random = GetHairBlueNoiseJitter(PixelCoord, 1, 2, VirtualVoxel.JitterMode > 1 ? 0 : View.StateFrameIndex);
+	const FHairVolumetricCollision Collision = SampleHairVolumetricCollision(
+		Context,
+		TranslatedWorldPosition,
+		-GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition),
+		VirtualVoxel.DepthBiasScale_Transmittance,
+		Random,
+		TraversalSettings);
+
+	OutCollisionTexture[PixelCoord] = PackHairVolumetricCollision(Collision, TranslatedWorldPosition);
+#endif // !HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+}
+
+#endif // SHADER_COLLISION
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// Spatial filter of the per-pixel in-scattered radiance layer
+
+#if SHADER_FILTER
+
+Texture2D<uint>		InVolumetricScatteringTexture;
+RWTexture2D<uint>	OutVolumetricScatteringTexture;
+uint				FilterSampleCount;
+float				FilterRadius;
+float				FilterDepthScale;
+float				FilterColorScale;
+
+float3 TonemapVolumetricScattering(float3 In)
+{
+	return In / (1.0 + Luminance(In));
+}
+
+float3 InverseTonemapVolumetricScattering(float3 In)
+{
+	return In / (1.0 - Luminance(In));
+}
+
+bool LoadFilterGuides(uint2 PixelCoord, out float OutDepth, out float3 OutColor)
+{
+	OutDepth = 0;
+	OutColor = 0;
+
+	const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0)));
+	const float Coverage = HairStrands.HairCoverageTexture.Load(uint3(PixelCoord, 0));
+	if (NodeDesc.Count == 0 || Coverage <= 0)
+	{
+		return false;
+	}
+
+	OutDepth = ConvertFromDeviceZ(HairStrands.HairOnlyDepthTexture.Load(uint3(PixelCoord, 0)).x);
+	OutColor = sqrt(UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset]).BaseColor);
+	return true;
+}
+
+[numthreads(HAIR_TILE_SIZE, HAIR_TILE_SIZE, 1)]
+void MainCS(uint2 GroupId : SV_GroupID, uint2 GroupThreadId : SV_GroupThreadID)
+{
+	const uint TileCount = HairStrands.HairTileCount[HAIRTILE_HAIR_ALL];
+	const uint TileIndex1D = GroupId.x + GroupId.y * HairStrands.HairTileCountXY.x;
+	if (TileIndex1D >= TileCount)
+	{
+		return;
+	}
+
+	const int2 ViewRectMin = View.ViewRectMinAndSize.xy;
+	const int2 ViewRectMax = View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw;
+	const uint2 TileCoord = HairStrands.HairTileData[TileIndex1D];
+	const uint2 PixelCoord = uint2(ViewRectMin) + TileCoord * HAIR_TILE_SIZE + GroupThreadId;
+	if (any(int2(PixelCoord) >= ViewRectMax))
+	{
+		return;
+	}
+
+	float CenterDepth = 0;
+	float3 CenterColor = 0;
+	if (!LoadFilterGuides(PixelCoord, CenterDepth, CenterColor))
+	{
+		return;
+	}
+
+	float3 Sum = TonemapVolumetricScattering(UnpackR11G11B10F(InVolumetricScatteringTexture.Load(uint3(PixelCoord, 0))));
+	float WeightSum = 1;
+
+	// 2x2 seed keeps the samples coherent across a quad
+	const uint2 RandomSeed = Rand3DPCG16(int3(PixelCoord >> 1, View.StateFrameIndexMod8)).xy;
+	for (uint SampleIt = 0; SampleIt < FilterSampleCount; ++SampleIt)
+	{
+		const float2 Offset = UniformSampleDiskConcentric(Hammersley16(SampleIt, FilterSampleCount, RandomSeed)) * FilterRadius;
+		const int2 NeighborCoord = int2(float2(PixelCoord) + Offset + 0.5);
+		if (any(NeighborCoord < ViewRectMin) || any(NeighborCoord >= ViewRectMax))
+		{
+			continue;
+		}
+
+		float NeighborDepth = 0;
+		float3 NeighborColor = 0;
+		if (!LoadFilterGuides(NeighborCoord, NeighborDepth, NeighborColor))
+		{
+			continue;
+		}
+
+		// Hair has no normal for a plane distance, so the relative depth stands in for it
+		const float RelativeDepth = (NeighborDepth - CenterDepth) / CenterDepth;
+		const float3 ColorDelta = NeighborColor - CenterColor;
+		const float Weight = exp2(-FilterDepthScale * RelativeDepth * RelativeDepth) * exp2(-FilterColorScale * dot(ColorDelta, ColorDelta));
+		Sum += TonemapVolumetricScattering(UnpackR11G11B10F(InVolumetricScatteringTexture.Load(uint3(NeighborCoord, 0)))) * Weight;
+		WeightSum += Weight;
+	}
+
+	OutVolumetricScatteringTexture[PixelCoord] = PackR11G11B10F(InverseTonemapVolumetricScattering(Sum / WeightSum));
+}
+
+#endif // SHADER_FILTER

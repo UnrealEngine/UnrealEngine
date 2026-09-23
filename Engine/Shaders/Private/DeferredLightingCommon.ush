@@ -87,6 +87,10 @@ float ShadowRayCast(
 #error "Must set SUPPORT_CONTACT_SHADOWS"
 #endif
 
+#ifndef HAIR_LIGHTING_VOLUMETRIC_SPLIT
+#define HAIR_LIGHTING_VOLUMETRIC_SPLIT 0
+#endif
+
 void GetShadowTermsBase(
 	float SceneDepth, 
 	half4 PrecomputedShadowFactors, 
@@ -539,8 +543,12 @@ FLightAccumulator AccumulateDynamicLighting(
 			MaskedLightColor *= GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
 		#endif
 
+		#if HAIR_VOLUMETRIC_SCATTERING && HAIR_LIGHTING_VOLUMETRIC_SPLIT
+			LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, Lighting.Diffuse, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, false );
+		#else
 			LightAccumulator_AddSplit( LightAccumulator, Lighting.Diffuse, Lighting.Specular, Lighting.Diffuse, MaskedLightColor * Shadow.SurfaceShadow, bNeedsSeparateSubsurfaceLightAccumulation );
 			LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, 0.0f, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, bNeedsSeparateSubsurfaceLightAccumulation );
+		#endif
 
 			LightAccumulator.EstimatedCost += 0.4f;		// add the cost of the lighting computations (should sum up to 1 form one light)
 		#endif

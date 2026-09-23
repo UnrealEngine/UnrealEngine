@@ -7,7 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "HairStrandsInterface.h"
+#include "HairStrandsVolumetricScattering.h"
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 #include "ScenePrivateBase.h"

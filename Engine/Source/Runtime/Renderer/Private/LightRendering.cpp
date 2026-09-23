@@ -1070,6 +1070,7 @@ class FDeferredLightPS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, LightingChannelsSampler)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, HairTransmittanceBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenShadowMaskSubPixelTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWHairVolumetricScattering)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDeferredLightUniformStruct, DeferredLight)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
@@ -3775,6 +3776,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 	const FIntPoint SampleLightingViewportResolution = View.HairStrandsViewData.VisibilityData.SampleLightingViewportResolution;
 	PassParameters->PS.HairTransmittanceBuffer = GraphBuilder.CreateSRV(InTransmittanceMaskData.TransmittanceMask, FHairStrandsTransmittanceMaskData::Format);
 	PassParameters->PS.HairTransmittanceBufferMaxCount = InTransmittanceMaskData.TransmittanceMask ? InTransmittanceMaskData.TransmittanceMask->Desc.NumElements : 0;
+	PassParameters->PS.RWHairVolumetricScattering = GetHairStrandsVolumetricScatteringUAV(GraphBuilder, View);
 	PassParameters->PS.ShadowChannelMask = FVector4f(1, 1, 1, 1);
 	PassParameters->PS.LightSceneId = LightSceneInfo->Id.GetIndex();
 	if (HairShadowMaskTexture)

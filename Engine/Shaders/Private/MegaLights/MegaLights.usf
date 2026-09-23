@@ -346,10 +346,8 @@ void HairTransmittanceCS(
 
 			FHairTransmittanceMask Out = InitHairTransmittanceMask(Result.HairCount, Result.Visibility);
 		#if HAIR_VOLUMETRIC_SCATTERING
-			const float4 VolumetricRandom = SelectHairVolumetricScatteringRandom(
-				GetHairBlueNoiseJitter(PixelCoord, SampleIt + SampleCount, 2 * SampleCount, VirtualVoxel.JitterMode > 1 ? 0 : View.StateFrameIndex),
-				PixelCoord,
-				SampleIt + SampleCount);
+			// MegaLights has its own denoising and filtering, so we don't need to use the hair-specific one
+			Out.bInlineVolumetricScattering = true;
 			Out.bHasVolumetricScattering = true;
 
 			FHairVolumeContext Context;
@@ -361,6 +359,12 @@ void HairTransmittanceCS(
 			Context.PageAttributeTexture = VirtualVoxel.PageAttributeTexture;
 			Context.AlbedoLUTTexture = HairAlbedoLUTTexture;
 			Context.AlbedoLUTSampler = HairScatteringLUTSampler;
+			
+		  #if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+			const float4 VolumetricRandom = SelectHairVolumetricScatteringRandom(
+				GetHairBlueNoiseJitter(PixelCoord, SampleIt + SampleCount, 2 * SampleCount, VirtualVoxel.JitterMode > 1 ? 0 : View.StateFrameIndex),
+				PixelCoord,
+				SampleIt + SampleCount);
 
 			Out.VolumetricScattering = ComputeHairVolumetricScattering(
 				Context,
@@ -371,6 +375,15 @@ void HairTransmittanceCS(
 				VolumetricRandom,
 				TraversalSettings,
 				GetHairVolumetricScatteringSettings());
+		  #else
+			const FHairVolumetricCollision VolumetricCollision = LoadHairVolumetricCollision(HairStrands.HairVolumetricCollisionTexture, PixelCoord, TranslatedWorldPosition);
+			Out.VolumetricScattering = ShadowHairVolumetricCollision(
+				VolumetricCollision,
+				Context,
+				TranslatedLightPosition,
+				TraversalSettings,
+				GetHairVolumetricScatteringSettings());
+		  #endif
 		#endif
 			RWTransmittanceMaskTexture[SampleCoord] = PackHairTransmittanceMask(Out);
 		}

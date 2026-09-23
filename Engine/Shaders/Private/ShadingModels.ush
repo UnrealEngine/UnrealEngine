@@ -116,6 +116,13 @@ FDirectLighting HairBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight Area
 	Lighting.Diffuse = 0;
 	Lighting.Specular = 0;
 	Lighting.Transmission = AreaLight.FalloffColor * AreaLight.Falloff * BsdfValue;
+#if HAIR_VOLUMETRIC_SCATTERING
+	// The diffuse term is routed to the screen space volumetric accumulator for filtering
+	if (!Shadow.HairTransmittance.bInlineVolumetricScattering)
+	{
+		Lighting.Diffuse = AreaLight.FalloffColor * AreaLight.Falloff * Shadow.HairTransmittance.VolumetricScattering;
+	}
+#endif
 	return Lighting;
 }
 

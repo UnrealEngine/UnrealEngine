@@ -8,6 +8,8 @@
 #if HAIR_VOLUMETRIC_SCATTERING
 
 #include "../HairBsdf.ush"
+#include "../OctahedralCommon.ush"
+#include "../PackUnpack.ush"
 #include "HairStrandsCommon.ush"
 #include "HairStrandsVoxelPageTraversal.ush"
 
@@ -348,6 +350,43 @@ struct FHairVolumetricCollision
 	float  CollisionProbability;
 	bool   bIsValid;
 };
+
+// Per-pixel storage written by HairStrandsVolumetricScattering.usf. The distance is stored along the ray from the caller's own
+// hit position, so consumers that offset that position (stereo correction) reconstruct the collision in their own frame.
+uint4 PackHairVolumetricCollision(FHairVolumetricCollision In, float3 HitTranslatedWorldPosition)
+{
+	if (!In.bIsValid)
+	{
+		return 0;
+	}
+
+	const float2 FiberOctahedron = UnitVectorToOctahedron(In.FiberDirection);
+	uint4 Out;
+	Out.x = asuint(dot(In.TranslatedWorldPosition - HitTranslatedWorldPosition, In.RayDirection));
+	Out.y = PackFloat2ToUInt(UnitVectorToOctahedron(In.RayDirection));
+	Out.z = PackR11G11B10F(In.Weight);
+	Out.w = PackSnorm8(FiberOctahedron.x) | (PackSnorm8(FiberOctahedron.y) << 8) | (f32tof16(In.CollisionProbability) << 16);
+	return Out;
+}
+
+FHairVolumetricCollision LoadHairVolumetricCollision(Texture2D<uint4> InCollisionTexture, uint2 PixelCoord, float3 HitTranslatedWorldPosition)
+{
+	const uint4 Packed = InCollisionTexture.Load(uint3(PixelCoord, 0));
+
+	FHairVolumetricCollision Out = (FHairVolumetricCollision)0;
+	Out.bIsValid = (Packed.w >> 16) != 0;
+	if (!Out.bIsValid)
+	{
+		return Out;
+	}
+
+	Out.RayDirection = OctahedronToUnitVector(UnpackFloat2FromUInt(Packed.y));
+	Out.TranslatedWorldPosition = HitTranslatedWorldPosition + asfloat(Packed.x) * Out.RayDirection;
+	Out.Weight = UnpackR11G11B10F(Packed.z);
+	Out.FiberDirection = OctahedronToUnitVector(float2(UnpackSnorm8(Packed.w), UnpackSnorm8(Packed.w >> 8)));
+	Out.CollisionProbability = f16tof32(Packed.w >> 16);
+	return Out;
+}
 
 // Sample a volumetric collision from a primary strand vertex
 FHairVolumetricCollision SampleHairVolumetricCollision(

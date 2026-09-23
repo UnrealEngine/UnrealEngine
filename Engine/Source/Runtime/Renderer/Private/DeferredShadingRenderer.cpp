@@ -3558,6 +3558,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			{
 				RenderHairStrandsSceneColorScattering(GraphBuilder, SceneTextures.Color.Target, Scene, Views);
+				RenderHairStrandsVolumetricScatteringFilter(GraphBuilder, Views);
 			}
 
 		#if RHI_RAYTRACING

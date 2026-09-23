@@ -8,6 +8,7 @@
 
 #if USE_HAIR_LIGHTING == 1
   #define SUPPORT_CONTACT_SHADOWS 0
+  #define HAIR_LIGHTING_VOLUMETRIC_SPLIT 1
 #else
   #define SUPPORT_CONTACT_SHADOWS 1
 #endif
@@ -507,6 +508,9 @@ uint HairTransmittanceBufferMaxCount;
 Buffer<FPackedHairTransmittanceMask> HairTransmittanceBuffer;
 uint HairShadowMaskValid;
 float4 ShadowChannelMask;
+#if HAIR_VOLUMETRIC_SCATTERING
+RWTexture2D<uint> RWHairVolumetricScattering;
+#endif
 
 void DeferredLightPixelMain(
 	float4 SVPos : SV_POSITION,
@@ -606,6 +610,7 @@ void DeferredLightPixelMain(
 	}
 	LightAttenuation = min(LightAttenuation, LightData.HairTransmittance.OpaqueVisibility.xxxx);
 
+	float3 VolumetricScattering = 0;
 #if SUBSTRATE_ENABLED==1
 
 	float3 V =-CameraVector;
@@ -645,19 +650,39 @@ void DeferredLightPixelMain(
 
 		const float LocalCoverage = From8bitCoverage(Sample.Coverage8bit);
 
+	#if HAIR_VOLUMETRIC_SCATTERING
+		// The diffuse channel carries the in-scattered term, which is composited directly to the screen (after filtering)
+		OutColor.rgb = SubstrateLighting.TotalSpecularLighting * LocalCoverage * GetExposure();
+		VolumetricScattering = SubstrateLighting.TotalDiffuseLighting;
+	#else
 		OutColor.rgb = SubstrateLighting.SceneColor.xyz * LocalCoverage * GetExposure();
+	#endif
 		OutColor.a = LocalCoverage;
 	}
 #else // SUBSTRATE_ENABLED
 
 	float SurfaceShadow = 1.0f;
+#if HAIR_VOLUMETRIC_SCATTERING
+	// The specular channel carries the in-scattered term, which is composited directly to the screen (after filtering)
+	const FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(TranslatedWorldPosition, CameraVector, HairScreenSpaceData.GBuffer, HairScreenSpaceData.AmbientOcclusion, LightData, LightAttenuation, Dither, PixelCoord, SurfaceShadow);
+	const float4 Radiance = SplitLighting.DiffuseLighting;
+	VolumetricScattering = SplitLighting.SpecularLighting.xyz;
+#else
 	const float4 Radiance = GetDynamicLighting(TranslatedWorldPosition, CameraVector, HairScreenSpaceData.GBuffer, HairScreenSpaceData.AmbientOcclusion, LightData, LightAttenuation, Dither, PixelCoord, SurfaceShadow);
+#endif
 
 	const float LocalCoverage = From8bitCoverage(Sample.Coverage8bit);
 
 	OutColor.rgb = Radiance.xyz * LocalCoverage * GetExposure();
 	OutColor.a = LocalCoverage;
 #endif // SUBSTRATE_ENABLED
+
+#if HAIR_VOLUMETRIC_SCATTERING
+	if (SampleIndex == DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0))).Offset)
+	{
+		AccumulateHairVolumetricScattering(RWHairVolumetricScattering, PixelCoord, VolumetricScattering * GetExposure());
+	}
+#endif
 }
 #endif
 

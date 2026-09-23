@@ -87,6 +87,9 @@ Texture2D<float> SLWDepthTexture;
 
 Texture2D<float>	HairDOFDepthTexture;
 Texture2D<float4>	HairLightingSampleBuffer;
+#if HAIR_VOLUMETRIC_SCATTERING
+Texture2D<uint>		HairVolumetricScatteringTexture;
+#endif
 
 void ComposeSamplePS(
 	in FScreenVertexOutput Input,
@@ -155,6 +158,9 @@ void ComposeSamplePS(
 		const uint2 Coord = GetHairSampleCoord(LinearCoord, Resolution);
 		LocalAccColor += HairLightingSampleBuffer.Load(uint3(Coord, 0)).xyz;
 	}
+	#if HAIR_VOLUMETRIC_SCATTERING
+	LocalAccColor += UnpackR11G11B10F(HairVolumetricScatteringTexture.Load(PixelCoord));
+	#endif
 
 	#if PERMUTATION_READ_SLW_DEPTH
 	if (bSkipComposition)

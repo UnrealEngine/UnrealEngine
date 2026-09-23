@@ -290,6 +290,7 @@ float3 InternalGetHairVoxelJitter(uint2 PixelCoord, uint SampleIndex, uint MaxSa
 }
 
 #if HAIR_VOLUMETRIC_SCATTERING
+#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 // Sample one volumetric trace through the hair.
 FHairVolumetricCollision SampleTransmittanceVolumetricCollision(
 	const uint2 PixelCoord,
@@ -334,7 +335,21 @@ FHairVolumetricCollision SampleTransmittanceVolumetricCollision(
 		Random,
 		TraversalSettings);
 }
-#endif
+#else // HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+// The collision is sampled once per pixel by HairStrandsVolumetricScattering.usf and connected to the lights by the pixel's first node only
+FHairVolumetricCollision LoadTransmittanceVolumetricCollision(
+	const uint2 PixelCoord,
+	float3 TranslatedWorldPosition,
+	bool bFirstNode)
+{
+	if (!bFirstNode)
+	{
+		return (FHairVolumetricCollision)0;
+	}
+	return LoadHairVolumetricCollision(HairStrands.HairVolumetricCollisionTexture, PixelCoord, TranslatedWorldPosition);
+}
+#endif // HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+#endif // HAIR_VOLUMETRIC_SCATTERING
 
 FHairTransmittanceMask ComputeTransmittanceVoxel(
 	const uint2 PixelCoord,
@@ -437,6 +452,9 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 		VolumetricShadowSettings,
 		GetHairVolumetricScatteringSettings());
 	Out.bHasVolumetricScattering = true;
+	#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+	Out.bInlineVolumetricScattering = true;
+	#endif
 	#endif
 	return Out;
 }
@@ -475,7 +493,12 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	const uint LightCount = min(GetPackedShadowMaskMaxLightCount(), CulledLightGridHeader.NumLights);
 
 #if HAIR_VOLUMETRIC_SCATTERING
+	#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 	const FHairVolumetricCollision VolumetricCollision = SampleTransmittanceVolumetricCollision(PixelCoord, PixelRadius, TranslatedWorldPosition, MacroGroupIndex, Sample);
+	#else
+	const bool bFirstNode = SampleIndex == DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0))).Offset;
+	const FHairVolumetricCollision VolumetricCollision = LoadTransmittanceVolumetricCollision(PixelCoord, TranslatedWorldPosition, bFirstNode);
+	#endif
 #endif
 
 	LOOP
@@ -581,7 +604,12 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 		const float PixelRadius = ConvertGivenDepthRadiusForProjectionType(VirtualVoxel.HairCoveragePixelRadiusAtDepth1, SceneDepth);
 	#if HAIR_VOLUMETRIC_SCATTERING
+		#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 		const FHairVolumetricCollision VolumetricCollision = SampleTransmittanceVolumetricCollision(PixelCoord, PixelRadius, TranslatedWorldPosition, MacroGroupIndex, Sample);
+		#else
+		const bool bFirstNode = SampleIndex == DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0))).Offset;
+		const FHairVolumetricCollision VolumetricCollision = LoadTransmittanceVolumetricCollision(PixelCoord, TranslatedWorldPosition, bFirstNode);
+		#endif
 		const FHairTransmittanceMask Out = ComputeTransmittanceVoxel(PixelCoord, PixelRadius, SceneDepth, TranslatedWorldPosition, MacroGroupIndex, Settings, Sample, VolumetricCollision, bDebugEnabled);
 	#else
 		const FHairTransmittanceMask Out = ComputeTransmittanceVoxel(PixelCoord, PixelRadius, SceneDepth, TranslatedWorldPosition, MacroGroupIndex, Settings, bDebugEnabled);

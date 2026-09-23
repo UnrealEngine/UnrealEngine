@@ -310,6 +310,7 @@ class FHairVisibilityComposeSamplePS : public FGlobalShader
 		SHADER_PARAMETER(uint32, SLWComposeType)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HairLightingSampleBuffer)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairVolumetricScatteringTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HairDOFDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SLWDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutMetaTexture)
@@ -352,6 +353,9 @@ static void AddHairVisibilityComposeSamplePass(
 	Parameters->bComposeDofDepth = bDOFEnable ? 1 : 0;
 	Parameters->SLWComposeType = 0;
 	Parameters->HairLightingSampleBuffer = VisibilityData.SampleLightingTexture;
+	Parameters->HairVolumetricScatteringTexture = VisibilityData.VolumetricScatteringFilteredTexture
+		? VisibilityData.VolumetricScatteringFilteredTexture
+		: VisibilityData.VolumetricScatteringTexture ? VisibilityData.VolumetricScatteringTexture : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 	Parameters->HairDOFDepthTexture = bDOFEnable ? HairDOFDepthTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
 	Parameters->OutputResolution = OutColorTexture->Desc.Extent;
 	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;

@@ -16,6 +16,9 @@
 bool IsHairStrandsVoxelizationEnable(EShaderPlatform ShaderPlatform);
 bool IsHairStrandsForVoxelTransmittanceAndShadowEnable(EShaderPlatform ShaderPlatform);
 
+/// Thread group layout shared by the passes that visit every voxel of the allocated pages
+FIntVector GetHairStrandsVoxelPageGroupSize();
+
 void VoxelizeHairStrands(
 	FRDGBuilder& GraphBuilder,
 	const class FScene* Scene,

@@ -15,6 +15,7 @@
 #include "HairStrandsVoxelization.h"
 #include "HairStrandsVisibility.h"
 #include "HairStrandsTransmittance.h"
+#include "HairStrandsVolumetricScattering.h"
 #include "HairStrandsEnvironment.h"
 #include "HairStrandsComposition.h"
 #include "HairStrandsDebug.h"

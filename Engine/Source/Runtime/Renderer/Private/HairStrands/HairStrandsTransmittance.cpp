@@ -273,8 +273,8 @@ static FHairStrandsTransmittanceMaskData AddHairStrandsVoxelTransmittanceMaskPas
 		// The producer only writes the samples it visits, and a stray present bit on an unwritten in-scattering word would
 		// switch that sample to the volumetric decode
 		AddClearUAVPass(GraphBuilder, Parameters->OutTransmittanceMask, 0u);
-		Parameters->HairAlbedoLUTTexture = GetHairLUT(GraphBuilder, View, HairLUTType_MeanEnergy);
 	}
+	Parameters->HairAlbedoLUTTexture = GetHairStrandsVolumetricScatteringAlbedoLUT(GraphBuilder, View);
 	if (PassType == EHairTransmittancePassType::OnePass)
 	{
 		check(VirtualShadowMapArray != nullptr);

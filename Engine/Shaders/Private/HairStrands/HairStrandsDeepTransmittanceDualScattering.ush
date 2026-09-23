@@ -133,6 +133,7 @@ FHairTransmittanceData ComputeVolumetricScatteringTerms(
 	Out.GlobalScattering = (HairComponents & HAIR_COMPONENT_GS) > 0 ? exp(-max(0, TransmittanceMask.HairCount - 1)) : 0;
 	Out.LocalScattering = 0;
 	Out.VolumetricScattering = (HairComponents & HAIR_COMPONENT_LS) > 0 ? TransmittanceMask.VolumetricScattering : 0;
+	Out.bInlineVolumetricScattering = TransmittanceMask.bInlineVolumetricScattering;
 	Out.bUseLegacyAbsorption = (HairComponents & HAIR_COMPONENT_TT_MODEL) == 0;
 	Out.OpaqueVisibility = TransmittanceMask.Visibility;
 	return Out;

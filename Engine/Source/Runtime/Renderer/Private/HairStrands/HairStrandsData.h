@@ -14,6 +14,7 @@
 #include "ConvexVolume.h"
 #include "HairStrandsDefinitions.h"
 #include "HairStrandsInterface.h"
+#include "HairStrandsVolumetricScattering.h"
 #include "ScenePrivateBase.h"
 
 class FLightSceneInfo;
@@ -43,6 +44,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FHairStrandsViewUniformParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HairSampleCount)			// Total count of hair sample, in sample space
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedHairSample>, HairSampleData)// Sample data (coverage, tangent, base color, ...), in sample space // HAIRSTRANDS_TODO: change this to be a uint4 so that we don't have to include the type for generated contant buffer
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, HairSampleCoords)					// Screen pixel coordinate of each sample, in sample space
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint4>, HairVolumetricCollisionTexture)		// Volumetric multiple scattering collision shared by all samples of a pixel
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, HairTileData)						// Tile coords (RG16F)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>,  HairTileCount)						// Tile total count (actual number of tiles)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
@@ -137,6 +139,14 @@ struct FHairStrandsVisibilityData
 	// User indirect dispatch for accumulating contribution
 	FIntPoint SampleLightingViewportResolution;
 	FRDGTextureRef SampleLightingTexture = nullptr;
+
+	// Volumetric multiple scattering: 
+	// one collision per pixel is computed, 
+	// then the light passes accumulate in-scattered radiance
+	// then it is (optionally) spatially filtered, beforing being composited
+	FRDGTextureRef VolumetricCollisionTexture = nullptr;
+	FRDGTextureRef VolumetricScatteringTexture = nullptr;
+	FRDGTextureRef VolumetricScatteringFilteredTexture = nullptr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////
@@ -186,10 +196,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FHairStrandsVoxelCommonParameters, )
 	SHADER_PARAMETER(float, SteppingScale_Environment)
 	SHADER_PARAMETER(float, SteppingScale_Raytracing)
 
-	SHADER_PARAMETER(uint32, MultipleScattering_OctaveCount)
-	SHADER_PARAMETER(float, MultipleScattering_Attenuation)
-	SHADER_PARAMETER(float, MultipleScattering_Isotropy)
-	SHADER_PARAMETER(float, MultipleScattering_Gain)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsVolumetricScatteringParameters, MultipleScattering)
 
 	SHADER_PARAMETER(float, HairCoveragePixelRadiusAtDepth1)
 	SHADER_PARAMETER(float, Raytracing_ShadowOcclusionThreshold)

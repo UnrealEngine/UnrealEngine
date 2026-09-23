@@ -261,6 +261,8 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, HairEnergyLUTTexture)
+		SHADER_PARAMETER(uint32, VolumetricSkySampleCount)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWHairVolumetricScattering)
 
 		SHADER_PARAMETER(float, ProbeOcclusionBias)	
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)	
@@ -369,7 +371,9 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	FHairEnvironmentLightingPS::FParameters* ParametersPS = GraphBuilder.AllocParameters<FHairEnvironmentLightingPS::FParameters>();
 
 	ParametersPS->SceneColorTexture = SceneColorTexture;
-	ParametersPS->HairEnergyLUTTexture = GetHairLUT(GraphBuilder, View, HairLUTType_MeanEnergy);
+	ParametersPS->HairEnergyLUTTexture = GetHairStrandsVolumetricScatteringAlbedoLUT(GraphBuilder, View);
+	ParametersPS->VolumetricSkySampleCount = GetHairStrandsVolumetricScatteringSkySampleCount();
+	ParametersPS->RWHairVolumetricScattering = GetHairStrandsVolumetricScatteringUAV(GraphBuilder, View);
 	ParametersPS->bDynamicSkyLight = bDynamicSkyLight ? 1 : 0;
 	ParametersPS->bHasStaticLighting = bHasStaticLighting ? 1 : 0;
 	ParametersPS->SkyDiffuseLighting = GetSkyDiffuseLightingParameters(Scene->SkyLight, 1.0f /*DynamicBentNormalAO*/);

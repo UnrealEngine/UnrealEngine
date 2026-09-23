@@ -32,6 +32,7 @@
 #include "LightFunctionAtlas.h"
 #include "AnisotropyRendering.h"
 #include "HairStrands/HairStrandsTransmittance.h"
+#include "HairStrands/HairStrandsVolumetricScattering.h"
 
 static FAutoConsoleVariableDeprecated CVarUseClusteredDeferredShadingDep(TEXT("r.UseClusteredDeferredShading"), TEXT("r.UseClusteredDeferredShading_ToBeRemoved"), TEXT("5.7"));
 
@@ -126,6 +127,7 @@ class FClusteredShadingPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightingChannelsTexture)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, HairTransmittanceBuffer)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWHairVolumetricScattering)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -214,6 +216,7 @@ static void InternalAddClusteredDeferredShadingPass(
 	PSParameters->LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
 	PSParameters->VirtualShadowMapSamplingParameters = VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, ViewIndex);
 	PSParameters->HairTransmittanceBuffer = HairTransmittanceBuffer;
+	PSParameters->RWHairVolumetricScattering = bHairStrands ? GetHairStrandsVolumetricScatteringUAV(GraphBuilder, View) : nullptr;
 	PSParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PSParameters->LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PSParameters->ShaderPrintUniformBuffer);

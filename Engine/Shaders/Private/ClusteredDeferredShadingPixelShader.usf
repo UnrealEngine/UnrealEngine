@@ -10,6 +10,9 @@
 #define USE_IES_PROFILE 1
 #define NON_DIRECTIONAL_DIRECT_LIGHTING 0
 #define SUBSTRATE_SSS_TRANSMISSION USE_TRANSMISSION
+#if USE_HAIR_LIGHTING
+#define HAIR_LIGHTING_VOLUMETRIC_SPLIT 1
+#endif
 
 // Used in RectLight.ush, and requires a per-light texture which we cannot support at present.
 // If the textures are atlased or something like that in the future it should be ok to turn on.
@@ -73,6 +76,9 @@ Texture2D<uint4> ShadowMaskBits;
 #if USE_HAIR_LIGHTING
 uint				HairTransmittanceBufferMaxCount;
 Buffer<FPackedHairTransmittanceMask> HairTransmittanceBuffer;
+#if HAIR_VOLUMETRIC_SCATTERING
+RWTexture2D<uint> RWHairVolumetricScattering;
+#endif
 #endif
 
 /**
@@ -122,6 +128,9 @@ float4 GetLightGridLocalLighting(
 	inout float3 OutSubSurfaceSceneColor,
 #else 
 	FScreenSpaceData ScreenSpaceData, 
+	#if USE_HAIR_LIGHTING && HAIR_VOLUMETRIC_SCATTERING
+	inout float3 OutHairVolumetricScattering,
+	#endif
 #endif
 	const FCulledLightsGridHeader InLightGridHeader, 
 	float3 TranslatedWorldPosition, 
@@ -130,10 +139,17 @@ float4 GetLightGridLocalLighting(
 	float SceneDepth,
 	uint EyeIndex, 
 	float Dither, 
+#if USE_HAIR_LIGHTING
+	uint SampleIndex, 
+	uint TotalSampleCount, 
+	uint2 PixelCoord,
+	uint HairLightChannelMask)
+#else
 	uint SampleIndex=0, 
 	uint TotalSampleCount=0, 
 	uint2 PixelCoord=0,
 	uint HairLightChannelMask=0)
+#endif
 {
 	float4 DirectLighting = 0;
 
@@ -263,6 +279,12 @@ float4 GetLightGridLocalLighting(
 		OutSubSurfaceSceneColor += SubstrateLighting.SubSurfaceSceneColor;
 	#endif
 
+	#elif USE_HAIR_LIGHTING && HAIR_VOLUMETRIC_SCATTERING
+		// The specular channel carries the in-scattered term, which is composited directly to the screen (after filtering)
+		float SurfaceShadow = 1.0f;
+		const FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(TranslatedWorldPosition, CameraVector, ScreenSpaceData.GBuffer, ScreenSpaceData.AmbientOcclusion, LightData,LightAttenuation, Dither, uint2(0, 0), SurfaceShadow);
+		DirectLighting += SplitLighting.DiffuseLighting;
+		OutHairVolumetricScattering += SplitLighting.SpecularLighting.xyz;
 	#elif 1
 		// NOTE: uses AO data like tiled deferred (as opposed to forward path)
 		// TODO: Passing in 0,0 as SVPos, what is meaning of this? Only used if 'REFERENCE_QUALITY' is on.
@@ -491,7 +513,12 @@ void ClusteredShadingPixelShader(
 	const float3 CameraVector = normalize(TranslatedWorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
 
 	float4 CompositedLighting = 0;
+#if HAIR_VOLUMETRIC_SCATTERING
+	float3 VolumetricScattering = 0;
+	CompositedLighting += GetLightGridLocalLighting(ScreenSpaceData, VolumetricScattering, CulledLightGridHeader, TranslatedWorldPosition, CameraVector, ScreenUV, SceneDepth, 0, Dither, SampleIndex, TotalSampleCount, PixelCoord, Sample.LightChannelMask);
+#else
 	CompositedLighting += GetLightGridLocalLighting(ScreenSpaceData, CulledLightGridHeader, TranslatedWorldPosition, CameraVector, ScreenUV, SceneDepth, 0, Dither, SampleIndex, TotalSampleCount, PixelCoord, Sample.LightChannelMask);
+#endif
 #if !VISUALIZE_LIGHT_CULLING
 	CompositedLighting *= View.PreExposure;
 #endif
@@ -500,6 +527,13 @@ void ClusteredShadingPixelShader(
 	const float LocalCoverage = From8bitCoverage(Sample.Coverage8bit);
 	OutColor.rgb = CompositedLighting.xyz * LocalCoverage;
 	OutColor.a = LocalCoverage;
+
+#if HAIR_VOLUMETRIC_SCATTERING && !VISUALIZE_LIGHT_CULLING
+	if (SampleIndex == DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0))).Offset)
+	{
+		AccumulateHairVolumetricScattering(RWHairVolumetricScattering, PixelCoord, VolumetricScattering * View.PreExposure);
+	}
+#endif
 }
 #endif // USE_HAIR_LIGHTING
 

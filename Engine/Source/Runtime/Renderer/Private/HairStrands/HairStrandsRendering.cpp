@@ -41,6 +41,7 @@ static TRDGUniformBufferRef<FHairStrandsViewUniformParameters> InternalCreateHai
 		Parameters->HairSampleData = GraphBuilder.CreateSRV(In->NodeData);
 		Parameters->HairSampleCoords = GraphBuilder.CreateSRV(In->NodeCoord, FHairStrandsVisibilityData::NodeCoordFormat);
 		Parameters->HairSampleCount = GraphBuilder.CreateSRV(In->NodeCount);
+		Parameters->HairVolumetricCollisionTexture = GetHairStrandsVolumetricCollisionTexture(GraphBuilder, In);
 		Parameters->HairSampleViewportResolution = In->SampleLightingViewportResolution;
 		Parameters->MaxSamplePerPixelCount = In->MaxSampleCount;
 
@@ -81,6 +82,7 @@ static TRDGUniformBufferRef<FHairStrandsViewUniformParameters> InternalCreateHai
 		Parameters->HairSampleOffset = ZeroR32_UINT;
 		Parameters->HairSampleCoords = DummyBufferRG16SRV;
 		Parameters->HairSampleData	 = GraphBuilder.CreateSRV(DummyNodeBuffer);
+		Parameters->HairVolumetricCollisionTexture = GetHairStrandsVolumetricCollisionTexture(GraphBuilder, nullptr);
 		Parameters->HairSampleViewportResolution = FIntPoint(0, 0);
 		Parameters->MaxSamplePerPixelCount = 0u;
 
@@ -224,6 +226,8 @@ void RenderHairBasePass(
 				SceneTextures.Velocity,
 				InstanceCullingManager);
 		}
+
+		AddHairStrandsVolumetricCollisionPass(GraphBuilder, View);
 		
 		if (View.HairStrandsViewData.VisibilityData.CoverageTexture)
 		{			
@@ -353,10 +357,7 @@ TRDGUniformBufferRef<FVirtualVoxelParameters> CreateDefaultHairStrandsVoxelUnifo
 	Out->Common.SteppingScale_Transmittance = 0;
 	Out->Common.SteppingScale_Environment = 0;
 	Out->Common.SteppingScale_Raytracing = 0;
-	Out->Common.MultipleScattering_OctaveCount = 1;
-	Out->Common.MultipleScattering_Attenuation = 0;
-	Out->Common.MultipleScattering_Isotropy = 0;
-	Out->Common.MultipleScattering_Gain = 0;
+	Out->Common.MultipleScattering = GetDefaultHairStrandsVolumetricScatteringParameters();
 	Out->Common.HairCoveragePixelRadiusAtDepth1 = 0;
 	Out->Common.Raytracing_ShadowOcclusionThreshold = 0;
 	Out->Common.Raytracing_SkyOcclusionThreshold = 0;

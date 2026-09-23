@@ -12,6 +12,7 @@ struct FHairTransmittanceMask
 	float Visibility;
 	float3 VolumetricScattering;
 	bool bHasVolumetricScattering;
+	bool bInlineVolumetricScattering;
 };
 
 FHairTransmittanceMask InitHairTransmittanceMask()
@@ -21,6 +22,7 @@ FHairTransmittanceMask InitHairTransmittanceMask()
 	Out.Visibility = 1;
 	Out.VolumetricScattering = 0;
 	Out.bHasVolumetricScattering = false;
+	Out.bInlineVolumetricScattering = false;
 	return Out;
 }
 
@@ -50,25 +52,35 @@ FHairTransmittanceMask UnpackTransmittanceMask(uint In)
 
 // We add another uint for the in-scattered volumetric term. 0 if the groom has no voxel structure
 #define HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG 0x80000000u
+// Set by producers whose term must stay in the node lighting (reference, MegaLights) instead of being routed to screenspace
+#define HAIR_TRANSMITTANCE_VOLUMETRIC_INLINE_FLAG 0x40000000u
+#define HAIR_TRANSMITTANCE_VOLUMETRIC_FLAGS (HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG | HAIR_TRANSMITTANCE_VOLUMETRIC_INLINE_FLAG)
 
 #define FPackedHairTransmittanceMask uint2
 
 uint PackTransmittanceVolumetricScattering(FHairTransmittanceMask In)
 {
-	return In.bHasVolumetricScattering ? (PackR10G10B10F(clamp(In.VolumetricScattering, 0.f, MaxHalfFloat)) | HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG) : 0u;
+	const uint Flags = HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG | (In.bInlineVolumetricScattering ? HAIR_TRANSMITTANCE_VOLUMETRIC_INLINE_FLAG : 0u);
+	return In.bHasVolumetricScattering ? (PackR10G10B10F(clamp(In.VolumetricScattering, 0.f, MaxHalfFloat)) | Flags) : 0u;
 }
 
 FHairTransmittanceMask UnpackTransmittanceMask(uint In, uint InVolumetricScattering)
 {
 	FHairTransmittanceMask Out = UnpackTransmittanceMask(In);
 	Out.bHasVolumetricScattering = (InVolumetricScattering & HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG) != 0;
-	Out.VolumetricScattering = Out.bHasVolumetricScattering ? UnpackR10G10B10F(InVolumetricScattering & ~HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG) : 0;
+	Out.bInlineVolumetricScattering = (InVolumetricScattering & HAIR_TRANSMITTANCE_VOLUMETRIC_INLINE_FLAG) != 0;
+	Out.VolumetricScattering = Out.bHasVolumetricScattering ? UnpackR10G10B10F(InVolumetricScattering & ~HAIR_TRANSMITTANCE_VOLUMETRIC_FLAGS) : 0;
 	return Out;
 }
 
 FHairTransmittanceMask UnpackTransmittanceMask(uint2 In)
 {
 	return UnpackTransmittanceMask(In.x, In.y);
+}
+
+void AccumulateHairVolumetricScattering(RWTexture2D<uint> InOutLayer, uint2 PixelCoord, float3 In)
+{
+	InOutLayer[PixelCoord] = PackR11G11B10F(UnpackR11G11B10F(InOutLayer[PixelCoord]) + In);
 }
 
 #else // HAIR_VOLUMETRIC_SCATTERING

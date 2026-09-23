@@ -817,7 +817,10 @@ float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Sha
 	{
 		S  = EvaluateHairMultipleScattering(HairTransmittance, GBuffer.Roughness, S);
 	#if HAIR_VOLUMETRIC_SCATTERING
-		S += HairTransmittance.VolumetricScattering;
+		if (HairTransmittance.bInlineVolumetricScattering)
+		{
+			S += HairTransmittance.VolumetricScattering;
+		}
 	#endif
 		S += KajiyaKayDiffuseAttenuation(GBuffer, L, V, N, Shadow);
 	}
