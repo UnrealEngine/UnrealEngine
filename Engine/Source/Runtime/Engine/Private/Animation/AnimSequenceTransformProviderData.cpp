@@ -2404,13 +2404,16 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequen
 		return false;
 	}
 
-	const FAnimSequenceMirrorSnapshot MirrorSnapshot = bMirrored ? FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset) : FAnimSequenceMirrorSnapshot();
-	const FAnimSequenceBoundsCacheKey Key(Sequence, MirrorSnapshot.Key, RootMotionMode, bMirrored);
-	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(Key))
+	// Look up with the cached key so hits skip building the snapshot; store under the key of the snapshot actually swept.
+	const FAnimSequenceBoundsCacheKey LookupKey(Sequence, bMirrored ? MirrorSnapshotKey : 0, RootMotionMode, bMirrored);
+	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(LookupKey))
 	{
 		OutBounds = *CachedBounds;
 		return true;
 	}
+
+	const FAnimSequenceMirrorSnapshot MirrorSnapshot = bMirrored ? FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset) : FAnimSequenceMirrorSnapshot();
+	const FAnimSequenceBoundsCacheKey Key(Sequence, MirrorSnapshot.Key, RootMotionMode, bMirrored);
 
 	FAnimSequenceBoundsSweepSettings Settings;
 	Settings.TargetSampleRate = 0.0f;

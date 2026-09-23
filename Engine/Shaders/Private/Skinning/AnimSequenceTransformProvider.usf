@@ -459,83 +459,66 @@ FQuat LoadMeshSpaceLayerRotation(uint Index)
 	return FQuat(XYZ.x, XYZ.y, XYZ.z, W);
 }
 
-struct FMeshSpaceBlendResult
+FQuat BlendMeshSpaceGlobal(FQuat BaseGlobal, FQuat Layer, float Weight, bool bAdditive)
 {
-	FQuat BlendedGlobal;
-	uint ParentIndex;
-	float3 Location;
-	float Scale;
-};
-
-FMeshSpaceBlendResult BlendMeshSpaceOverride(
-	FBoneTransformWithUniformScale LayerPose,
-	FBoneTransformWithUniformScale Result,
-	uint BoneIndex,
-	uint SharedOffset,
-	float EffectiveWeight)
-{
-	uint SharedIndex        = SharedOffset + BoneIndex;
-	FQuat BaseLocal         = SharedTransform[SharedIndex].Rotation;
-	FQuat LayerLocal        = LoadMeshSpaceLayerRotation(SharedIndex);
-	FQuat BaseParentGlobal  = QuatIdentity();
-	FQuat LayerParentGlobal = QuatIdentity();
-
-	uint ParentIndex = GetSharedParentIndex(SharedIndex);
-
-	uint WalkIndex = ParentIndex;
-	while (WalkIndex != INVALID_BONE_INDEX)
-	{
-		uint ParentSharedIndex = SharedOffset + WalkIndex;
-		BaseParentGlobal       = QuatMultiply(SharedTransform[ParentSharedIndex].Rotation, BaseParentGlobal);
-		LayerParentGlobal      = QuatMultiply(LoadMeshSpaceLayerRotation(ParentSharedIndex), LayerParentGlobal);
-		WalkIndex              = GetSharedParentIndex(ParentSharedIndex);
-	}
-
-	FQuat BaseGlobal    = QuatMultiply(BaseParentGlobal, BaseLocal);
-	FQuat LayerGlobal   = QuatMultiply(LayerParentGlobal, LayerLocal);
-	FQuat BlendedGlobal = QuatNormalize(QuatSlerpApproximate(BaseGlobal, LayerGlobal, EffectiveWeight));
-
-	FMeshSpaceBlendResult Out;
-	Out.BlendedGlobal = BlendedGlobal;
-	Out.ParentIndex   = ParentIndex;
-	Out.Location      = lerp(Result.Location, LayerPose.Location, EffectiveWeight);
-	Out.Scale         = lerp(Result.Scale, LayerPose.Scale, EffectiveWeight);
-	return Out;
+	return bAdditive
+		? QuatNormalize(QuatMultiply(QuatSlerpApproximate(QuatIdentity(), Layer, Weight), BaseGlobal))
+		: QuatNormalize(QuatSlerpApproximate(BaseGlobal, Layer, Weight));
 }
 
-FMeshSpaceBlendResult BlendMeshSpaceAdditive(
-	FBoneTransformWithUniformScale LayerPose,
-	FBoneTransformWithUniformScale Result,
+// Returns the bone's local rotation after blending the layer in mesh space. Each lane also derives its parent's
+// blended rotation from the same shared inputs the parent reads, so nothing is published within the phase. Globals
+// are folded from the bone upward, which makes a child's copy of its parent's rotation match the parent's own.
+FQuat BlendMeshSpaceRotation(
+	FEvaluateLayerHeader Header,
 	uint BoneIndex,
 	uint SharedOffset,
-	float EffectiveWeight)
+	float LayerWeight,
+	float EffectiveWeight,
+	bool bAdditive)
 {
-	uint SharedIndex = SharedOffset + BoneIndex;
-	FQuat BaseGlobal       = SharedTransform[SharedIndex].Rotation;
-	FQuat BaseParentGlobal = QuatIdentity();
+	const uint SharedIndex = SharedOffset + BoneIndex;
+	const uint ParentIndex = GetSharedParentIndex(SharedIndex);
+	const FQuat LayerSelf = LoadMeshSpaceLayerRotation(SharedIndex);
 
-	uint ParentIndex = GetSharedParentIndex(SharedIndex);
-
-	uint WalkIndex = ParentIndex;
-	while (WalkIndex != INVALID_BONE_INDEX)
+	FQuat BaseSelfGlobal = SharedTransform[SharedIndex].Rotation;
+	FQuat LayerSelfGlobal = LayerSelf;
+	if (ParentIndex == INVALID_BONE_INDEX)
 	{
-		BaseParentGlobal = QuatMultiply(SharedTransform[SharedOffset + WalkIndex].Rotation, BaseParentGlobal);
-		WalkIndex = GetSharedParentIndex(SharedOffset + WalkIndex);
+		return BlendMeshSpaceGlobal(BaseSelfGlobal, LayerSelfGlobal, EffectiveWeight, bAdditive);
 	}
 
-	BaseGlobal = QuatMultiply(BaseParentGlobal, BaseGlobal);
+	const uint ParentSharedIndex = SharedOffset + ParentIndex;
+	const FQuat LayerParent = LoadMeshSpaceLayerRotation(ParentSharedIndex);
+	FQuat BaseParentGlobal = SharedTransform[ParentSharedIndex].Rotation;
+	FQuat LayerParentGlobal = LayerParent;
+	BaseSelfGlobal = QuatMultiply(BaseParentGlobal, BaseSelfGlobal);
+	LayerSelfGlobal = QuatMultiply(LayerParentGlobal, LayerSelfGlobal);
 
-	FQuat WeightedDelta = QuatSlerpApproximate(QuatIdentity(), LayerPose.Rotation, EffectiveWeight);
-	FQuat BlendedGlobal = QuatNormalize(QuatMultiply(WeightedDelta, BaseGlobal));
+	uint WalkIndex = GetSharedParentIndex(ParentSharedIndex);
+	while (WalkIndex != INVALID_BONE_INDEX)
+	{
+		const uint AncestorSharedIndex = SharedOffset + WalkIndex;
+		const FQuat BaseAncestor = SharedTransform[AncestorSharedIndex].Rotation;
+		BaseSelfGlobal = QuatMultiply(BaseAncestor, BaseSelfGlobal);
+		BaseParentGlobal = QuatMultiply(BaseAncestor, BaseParentGlobal);
 
-	FMeshSpaceBlendResult Out;
-	Out.BlendedGlobal = BlendedGlobal;
-	Out.ParentIndex   = ParentIndex;
-	Out.Location      = Result.Location + LayerPose.Location * EffectiveWeight;
-	Out.Scale         = Result.Scale * lerp(1.0, LayerPose.Scale, EffectiveWeight);
-	return Out;
+		if (!bAdditive)
+		{
+			const FQuat LayerAncestor = LoadMeshSpaceLayerRotation(AncestorSharedIndex);
+			LayerSelfGlobal = QuatMultiply(LayerAncestor, LayerSelfGlobal);
+			LayerParentGlobal = QuatMultiply(LayerAncestor, LayerParentGlobal);
+		}
+
+		WalkIndex = GetSharedParentIndex(AncestorSharedIndex);
+	}
+
+	// Matches the parent lane's own weight: the layer weight scaled by its bone mask.
+	const float ParentEffectiveWeight = LayerWeight * LoadBoneMaskWeight(Header, ParentIndex);
+	const FQuat BlendedSelf = BlendMeshSpaceGlobal(BaseSelfGlobal, bAdditive ? LayerSelf : LayerSelfGlobal, EffectiveWeight, bAdditive);
+	const FQuat BlendedParent = BlendMeshSpaceGlobal(BaseParentGlobal, bAdditive ? LayerParent : LayerParentGlobal, ParentEffectiveWeight, bAdditive);
+	return QuatNormalize(QuatMultiply(QuatConjugate(BlendedParent), BlendedSelf));
 }
-
 #endif
 
 // Bounds evaluation
@@ -1107,47 +1090,28 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 #if HAS_MESH_SPACE_LAYERS
 		if (bMeshSpaceRotation)
 		{
+			// Override layers store their local rotation and additive layers their delta, so children can blend their parent.
 			if (bActiveLane && LayerWeight > 0)
 			{
 				StoreSharedTransform(SharedIndex, Result, BoneParentIndex);
-	
-				if (!bMeshSpaceAdditive)
-				{
-					StoreMeshSpaceLayerRotation(SharedIndex, LayerPose.Rotation, BoneParentIndex);
-				}
+				StoreMeshSpaceLayerRotation(SharedIndex, LayerPose.Rotation, BoneParentIndex);
 			}
 
 			GroupMemoryBarrierWithGroupSync();
 
-			FMeshSpaceBlendResult MeshResult = (FMeshSpaceBlendResult)0;
-
 			if (bActiveLane && LayerWeight > 0)
 			{
-				if (LayerMode == ASTP_LAYER_MODE_OVERRIDE)
+				Result.Rotation = BlendMeshSpaceRotation(Header, BoneIndex, SharedTransformOffset, LayerWeight, EffectiveWeight, bMeshSpaceAdditive);
+				if (bMeshSpaceAdditive)
 				{
-					MeshResult = BlendMeshSpaceOverride(LayerPose, Result, BoneIndex, SharedTransformOffset, EffectiveWeight);
+					Result.Location = Result.Location + LayerPose.Location * EffectiveWeight;
+					Result.Scale = Result.Scale * lerp(1.0, LayerPose.Scale, EffectiveWeight);
 				}
 				else
 				{
-					MeshResult = BlendMeshSpaceAdditive(LayerPose, Result, BoneIndex, SharedTransformOffset, EffectiveWeight);
+					Result.Location = lerp(Result.Location, LayerPose.Location, EffectiveWeight);
+					Result.Scale = lerp(Result.Scale, LayerPose.Scale, EffectiveWeight);
 				}
-
-				StoreMeshSpaceLayerRotation(SharedIndex, MeshResult.BlendedGlobal, BoneParentIndex);
-			}
-
-			GroupMemoryBarrierWithGroupSync();
-
-			if (bActiveLane && LayerWeight > 0)
-			{
-				FQuat BlendedParentGlobal = QuatIdentity();
-				if (MeshResult.ParentIndex != INVALID_BONE_INDEX)
-				{
-					BlendedParentGlobal = LoadMeshSpaceLayerRotation(SharedTransformOffset + MeshResult.ParentIndex);
-				}
-
-				Result.Rotation = QuatNormalize(QuatMultiply(QuatConjugate(BlendedParentGlobal), MeshResult.BlendedGlobal));
-				Result.Location = MeshResult.Location;
-				Result.Scale    = MeshResult.Scale;
 			}
 
 			GroupMemoryBarrierWithGroupSync();
