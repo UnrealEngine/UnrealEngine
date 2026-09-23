@@ -14,6 +14,7 @@
 #include "RHIResources.h"
 #include "RenderingThread.h"
 #include "Rendering/PositionVertexBuffer.h"
+#include "SpatialMath/Vector3.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 
@@ -203,6 +204,7 @@ namespace verse
 		// Update geometry with the required dimensions
 		AppliedRadius = -1.0f;
 		AppliedHalfHeight = -1.0f;
+		AppliedOffset = FVector3f::ZeroVector;
 		ApplyCapsuleDimensions();
 
 		if (FMeshEntityComponentImpl* MeshImpl = static_cast<FMeshEntityComponentImpl*>(GetPrimitiveComponentInterface()))
@@ -263,6 +265,16 @@ namespace verse
 	{
 		_Radius.Set(InRadius, this);
 		_Height.Set(InHeight, this);
+		ApplyCapsuleDimensions();
+	}
+
+	void capsule_mesh_component::OnOffsetModified()
+	{
+		ApplyCapsuleDimensions();
+	}
+
+	void capsule_mesh_component::OnRep__Offset()
+	{
 		ApplyCapsuleDimensions();
 	}
 
@@ -336,17 +348,23 @@ namespace verse
 
 		const float Radius = float(FMath::Max(_Radius.Get(), MinCapsuleRadius));
 		const float HalfHeight = float(FMath::Max(_Height.Get(), 0.0)) * 0.5f;
-		if (Radius == AppliedRadius && HalfHeight == AppliedHalfHeight)
+
+		// The generated geometry is centred on the local origin. 
+		const FVector Offset = VerseSpatialMath::ToFVector(_Offset.Get());
+		const FVector3f OffsetFloat(Offset);
+
+		if (Radius == AppliedRadius && HalfHeight == AppliedHalfHeight && OffsetFloat == AppliedOffset)
 		{
 			return;
 		}
 		AppliedRadius = Radius;
 		AppliedHalfHeight = HalfHeight;
+		AppliedOffset = OffsetFloat;
 
 		// Update bound
 		{
 			const FVector BoxExtent(Radius, Radius, HalfHeight + Radius);
-			const FBoxSphereBounds LocalBounds(FVector::ZeroVector, BoxExtent, HalfHeight + Radius);
+			const FBoxSphereBounds LocalBounds(Offset, BoxExtent, HalfHeight + Radius);
 			RenderData->Bounds = LocalBounds;
 			GeneratedMesh->CalculateExtendedBounds();
 		}
@@ -361,6 +379,7 @@ namespace verse
 				FKSphylElem& SphylElem = BodySetup->AggGeom.SphylElems.AddDefaulted_GetRef();
 				SphylElem.Radius = FMath::Max(_Radius.Get(), MinCapsuleRadius);
 				SphylElem.Length = FMath::Max(_Height.Get(), 0.0);
+				SphylElem.Center = Offset;
 				BodySetup->CollisionTraceFlag = ECollisionTraceFlag::CTF_UseSimpleAsComplex;
 				if (FVerseRigidBody* VerseRigidBody = GetVerseRigidBody())
 				{
@@ -376,7 +395,7 @@ namespace verse
 		const uint32 BufferSize = PositionBuffer.GetNumVertices() * Stride;
 
 		ENQUEUE_RENDER_COMMAND(FUpdateCapsulePositionBuffer)(
-		[PositionBufferRHI, BufferSize, Stride, Bases = VertexBases, Radius, HalfHeight](FRHICommandListImmediate& RHICmdList)
+		[PositionBufferRHI, BufferSize, Stride, Bases = VertexBases, Radius, HalfHeight, OffsetFloat](FRHICommandListImmediate& RHICmdList)
 		{
 			if (PositionBufferRHI)
 			{
@@ -386,7 +405,7 @@ namespace verse
 					const FVector4f& Basis = (*Bases)[VertexIndex];
 					const FVector3f UnitDirection = FVector3f(Basis);
 					const float CapSign = Basis.W;
-					*reinterpret_cast<FVector3f*>(DestData + VertexIndex * Stride) = UnitDirection * Radius + FVector3f(0.0f, 0.0f, CapSign * HalfHeight);
+					*reinterpret_cast<FVector3f*>(DestData + VertexIndex * Stride) = UnitDirection * Radius + FVector3f(0.0f, 0.0f, CapSign * HalfHeight) + OffsetFloat;
 				}
 				RHICmdList.UnlockBuffer(PositionBufferRHI);
 			}

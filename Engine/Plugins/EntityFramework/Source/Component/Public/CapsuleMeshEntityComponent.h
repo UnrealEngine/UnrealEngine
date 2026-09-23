@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Math/Vector.h"
 #include "MeshEntityComponent.h"
+#include "SpatialMath/Vector3.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
@@ -42,17 +43,20 @@ namespace verse {
 		UE_API double GetHeight(Eaccessor);
 		UE_API void SetHeight(Eaccessor, double InHeight);
 		UE_API void SetSize(double InRadius, double InHeight);
+		UE_API void OnOffsetModified();
 
 	private:
 
 		UE_API void OnRep__Radius();
 		UE_API void OnRep__Height();
+		UE_API void OnRep__Offset();
 
 		void GenerateCapsuleMesh();
 		void ApplyCapsuleDimensions();
 
 		verse::TPtr<double> _Radius;
 		verse::TPtr<double> _Height;
+		verse::TPtr<FVVector3> _Offset;
 
 		// Transient generated geometry
 		TObjectPtr<UStaticMesh> GeneratedMesh;
@@ -60,6 +64,7 @@ namespace verse {
 		TSharedPtr<const TArray<FVector4f>> VertexBases;
 		float AppliedRadius = -1.0f;
 		float AppliedHalfHeight = -1.0f;
+		FVector3f AppliedOffset = FVector3f::ZeroVector;
 	};
 
 } // verse

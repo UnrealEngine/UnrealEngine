@@ -2,6 +2,7 @@
 
 using { /Verse.org/Native }
 using { /Verse.org/Simulation }
+using { /Verse.org/SpatialMath }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("Procedural capsule geometry.")
@@ -23,6 +24,9 @@ capsule_mesh_component<native><epic_internal> := class<final_super><epic_interna
     @doc("Sets `Radius` and `Height` together.")
     SetSize<epic_internal><native>(InRadius:float, InHeight:float)<transacts>:void
 
+    @doc("Translation applied to the capsule in the component's local space, in centimeters.")
+    var Offset<epic_internal><getter(GetOffset)><setter(SetOffset)>:vector3 = external{}
+
     # Radius internals
     @editable
     @tool_tip("Radius of the capsule in centimeters, measured around the local Z axis.")
@@ -38,3 +42,30 @@ capsule_mesh_component<native><epic_internal> := class<final_super><epic_interna
     @replicated("RepNotify")
     var _Height<private><native>:float = 100.0
     OnRep__Height<private><native>():void
+
+    # Offset internals
+    @editable
+    @tool_tip("Translation applied to the capsule in local space, in centimeters.")
+    @display_name("Offset")
+    @replicated("RepNotify")
+    var _Offset<private><native>:vector3 = vector3{}
+    GetOffset<private>(:accessor)<transacts>:vector3 =
+        _Offset
+    GetOffset<private>(:accessor, MemberName:[]char)<transacts>:float =
+        case(MemberName):
+            "Forward" => return _Offset.Forward
+            "Left" => return _Offset.Left
+            "Up" => return _Offset.Up
+            _ => return 0.0
+    SetOffset<private>(:accessor, InOffset:vector3)<transacts>:void =
+        set _Offset = InOffset
+        OnOffsetModified()
+    SetOffset<private>(:accessor, MemberName:[]char, InValue:float)<transacts>:void =
+        case(MemberName):
+            "Forward" => set _Offset = vector3{Forward:=InValue, Left:=_Offset.Left, Up:=_Offset.Up}
+            "Left" => set _Offset = vector3{Forward:=_Offset.Forward, Left:=InValue, Up:=_Offset.Up}
+            "Up" => set _Offset = vector3{Forward:=_Offset.Forward, Left:=_Offset.Left, Up:=InValue}
+            _ => {}
+        OnOffsetModified()
+    OnRep__Offset<private><native>():void
+    OnOffsetModified<private><native>()<transacts>:void
