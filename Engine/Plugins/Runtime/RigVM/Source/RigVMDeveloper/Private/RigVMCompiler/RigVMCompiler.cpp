@@ -84,6 +84,12 @@ FAutoConsoleVariable CVarRigVMWarnAboutDuplicateEvents(
 	TEXT("Enable output of warnings when compiling event nodes that are duplicated.")
 );
 
+TAutoConsoleVariable<bool> CVarRigVMReturnNodeExitsFunction(
+	TEXT("RigVM.Compiler.ReturnNodeExitsFunction"),
+	true,
+	TEXT("When true, reaching a mutable function's Return node exits the function, so nodes after it (such as the remaining pins of a Sequence) are skipped. When false, the Return node only collects the outputs and execution continues. Requires the functions to be recompiled.")
+);
+
 FRigVMCompileSettings::FRigVMCompileSettings()
 	: SurpressInfoMessages(true)
 	, SurpressWarnings(false)
@@ -2638,6 +2644,15 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		const int32 InstructionsToJump = WorkData.VM->GetByteCode().GetNumInstructions() - JumpToEndOfBlocksExternInstruction;
 		WorkData.VM->GetByteCode().GetOpAt<FRigVMJumpOp>(JumpToEndOfBlocksExternByte).InstructionIndex = InstructionsToJump;
 	}
+
+	// Land one past the function body. The jump is relative, so it stays valid when the
+	// body is inlined into a caller or turned into a callable, which stops past its last instruction.
+	for (const FRigVMCompilerWorkData::FPendingLoopJump& PendingJump : WorkData.PendingReturnJumps)
+	{
+		WorkData.VM->GetByteCode().GetOpAt<FRigVMJumpOp>(PendingJump.ByteOffset).InstructionIndex =
+			WorkData.VM->GetByteCode().GetNumInstructions() - PendingJump.InstructionIndex;
+	}
+	WorkData.PendingReturnJumps.Reset();
 	
 	if (!CurrentlyCompilingFunctionNode)
 	{
@@ -5473,7 +5488,36 @@ bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompile
 			}
 		}
 	}
-	return TraverseChildren(InExpr, WorkData);
+
+	if (!TraverseChildren(InExpr, WorkData))
+	{
+		return false;
+	}
+
+	// The AST only keeps the function's own mutable Return node when it is meant to exit the function
+	// (see FRigVMParserAST::FoldNoOps), so no cvar check is needed here.
+	const URigVMFunctionReturnNode* ReturnNode = Cast<URigVMFunctionReturnNode>(InExpr->GetNode());
+	if (ReturnNode &&
+		ReturnNode->IsMutable() &&
+		CurrentlyCompilingFunctionNode &&
+		ReturnNode->GetTypedOuter<URigVMLibraryNode>() == CurrentlyCompilingFunctionNode &&
+		WorkData.CompilerPhase == ERigVMCompilerPhase_BuildInstructions)
+	{
+		// Unwind the loop slices entered on the way here, as the EndBlock ops of the loops are skipped.
+		for (const FRigVMCallExternExprAST* LoopExpr = FindEnclosingSlicedLoopExpr(InExpr);
+			LoopExpr != nullptr;
+			LoopExpr = FindEnclosingSlicedLoopExpr(LoopExpr))
+		{
+			WorkData.VM->GetByteCode().AddEndBlockOp();
+		}
+
+		FRigVMCompilerWorkData::FPendingLoopJump PendingJump;
+		PendingJump.ByteOffset = WorkData.VM->GetByteCode().AddJumpOp(ERigVMOpCode::JumpForward, INDEX_NONE);
+		PendingJump.InstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+		WorkData.PendingReturnJumps.Add(PendingJump);
+	}
+
+	return true;
 }
 
 bool URigVMCompiler::TraverseVar(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData)

@@ -20,10 +20,13 @@
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
 #include "UObject/FieldIterator.h"
 #include "Algo/Sort.h"
+#include "HAL/IConsoleManager.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "RigVMFunctions/RigVMDispatch_MakeStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMAST)
+
+extern TAutoConsoleVariable<bool> CVarRigVMReturnNodeExitsFunction;
 
 FRigVMExprAST::FRigVMExprAST(EType InType, const FRigVMASTProxy& InProxy)
 	: Name(NAME_None)
@@ -2196,8 +2199,9 @@ void FRigVMParserAST::FoldNoOps()
 					}
 					if (URigVMFunctionReturnNode* ReturnNode = Cast<URigVMFunctionReturnNode>(Node))
 					{
+						// A mutable Return is kept so the compiler can evaluate its inputs and exit the function where it is reached.
 						if (ReturnNode->GetTypedOuter<URigVMLibraryNode>() == LibraryNodeBeingCompiled &&
-							!ReturnNode->IsMutable())
+							(!ReturnNode->IsMutable() || CVarRigVMReturnNodeExitsFunction.GetValueOnAnyThread()))
 						{
 							continue;
 						}

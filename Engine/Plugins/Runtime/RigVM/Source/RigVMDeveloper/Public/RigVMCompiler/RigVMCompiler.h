@@ -326,6 +326,12 @@ public:
 	 */
 	TMap<const FRigVMCallExternExprAST*, TArray<FPendingLoopJump>> PendingLoopJumps;
 
+	/**
+	 * JumpForward ops emitted for a function's Return node. They are patched to land
+	 * one past the last instruction of the function body once it has been fully emitted.
+	 */
+	TArray<FPendingLoopJump> PendingReturnJumps;
+
 	UE_API void ReportInfo(const FString& InMessage) const;
 	UE_API void ReportWarning(const FString& InMessage) const;
 	UE_API void ReportError(const FString& InMessage) const;
@@ -384,6 +390,7 @@ public:
 		PropertyPathDescriptions.Reset();
 		DeferredCopyOps.Reset();
 		PendingLoopJumps.Reset();
+		PendingReturnJumps.Reset();
 	}
 };
 
