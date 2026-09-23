@@ -1271,6 +1271,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	
 	// DFS vars
 	TArray<int32> DfsStack;
+	TArray<double> TargetAlphas;
 	TArray<bool> TargetVisited;
 	// Target->Glued-cluster index
 	TArray<int32> TargetGlueIdx;
@@ -1281,6 +1282,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	
 	// Depth-first search (hard threshold on "glued bodies")
 	DfsStack.Reserve(NodeTargetContainer.NumTargets());
+	TargetAlphas.Init(0.0, NodeTargetContainer.NumTargets());
 	TargetVisited.Init(false, NodeTargetContainer.NumTargets());
 	TargetGlueIdx.Init(INDEX_NONE, NodeTargetContainer.NumTargets());
 	TargetCollisionIdx.Init(INDEX_NONE, NodeTargetContainer.NumTargets());
@@ -1324,7 +1326,8 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					continue;
 				}
 				
-				if (BoneConstraint.SourceDist > Settings.GlueThreshold)
+				const double GlueBlendStart = Settings.GlueBlendBandwidth + Settings.GlueThreshold;
+				if (BoneConstraint.SourceDist >= GlueBlendStart)
 				{
 					continue;
 				}
@@ -1338,7 +1341,12 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					continue;
 				}
 				
+				const double GlueDist = GlueBlendStart - BoneConstraint.SourceDist;
+				const double TargetAlpha = FMath::Clamp(GlueDist / Settings.GlueBlendBandwidth, 0.0, 1.0);
+				
 				DfsStack.Push(OtherTargetIdx);
+				TargetAlphas[CheckTargetIdx] = FMath::Max(TargetAlphas[CheckTargetIdx], TargetAlpha);
+				TargetAlphas[OtherTargetIdx] = FMath::Max(TargetAlphas[OtherTargetIdx], TargetAlpha);
 				TargetGlueIdx[OtherTargetIdx] = GluedBodyIdx;
 			}
 		}
@@ -1347,16 +1355,22 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	const TArray<FRelativeBodyNodeData>& GraphNodes = GraphData.Nodes;
 	const TArray<FRelativeBodyPairData>& GraphEdges = GraphData.Edges;
 	const TArray<FRelativeBodyEdgeNodeData>& GraphEdgeNodes = GraphData.EdgeNodes;
+	
 	TArray<FVector> GluedBodyDelta;
+	TArray<FVector> TargetBodyDeltas;
 	GluedBodyDelta.SetNumZeroed(GluedBodies.Num());
+	TargetBodyDeltas.SetNumZeroed(NodeTargetContainer.NumTargets());
 	for (int32 IterCount = 0; IterCount < Settings.IntersectPushOutIter; ++IterCount)
 	{
 		for (int32 GlueBodyIdx=0; GlueBodyIdx < GluedBodies.Num(); ++GlueBodyIdx)
 		{
 			const TArray<int32>& GluedTargets = GluedBodies[GlueBodyIdx];
-			FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx];
+			
+			FVector& GlueDelta = GluedBodyDelta[GlueBodyIdx];
 			for (int32 GlueTargetIdx : GluedTargets)
 			{
+				FVector& TargetDelta = TargetBodyDeltas[GlueTargetIdx];
+				
 				int32 TargetNodeIdx = NodeTargetContainer.GetNodeIndex(GlueTargetIdx);
 				int32 TargetSkelIdx = NodeFrameData[TargetNodeIdx].TargetSkelIndex;
 				FName TargetBoneName = TargetSkel.BoneNames[TargetSkelIdx];
@@ -1366,7 +1380,12 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				
 				bool bAttachBone = GraphData.Nodes[TargetNodeIdx].bAttachBone;
 				
-				FVector TargetBoneLoc = TargetBonePose.GetLocation() + IntersectDelta;
+				const double GlueAlpha = TargetAlphas[GlueTargetIdx];
+				
+				const FVector StartDelta = FMath::Lerp(TargetDelta, GlueDelta, GlueAlpha);
+				
+				// Reduce "starting point" for this intersect by glue alpha-blend
+				FVector TargetBoneLoc = TargetBonePose.GetLocation() + StartDelta;
 				FTransform CollisionProxyTfm = FTransform(TargetBonePose.Rotator(), TargetBoneLoc, TargetBonePose.GetScale3D());
 				
 				FVector UpdateDelta = FVector::ZeroVector;
@@ -1508,7 +1527,8 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					}
 				}
 				
-				IntersectDelta += UpdateDelta;
+				GlueDelta += UpdateDelta;
+				TargetDelta += UpdateDelta;
 			}
 		}
 	}
@@ -1519,14 +1539,18 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 		for (int32 GlueBodyIdx=0; GlueBodyIdx<GluedBodies.Num(); ++GlueBodyIdx)
 		{
 			const TArray<int32>& GluedTargets = GluedBodies[GlueBodyIdx];
-			const FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx] * Settings.IntersectOffsetScale;
-			for (int32 TargetIdx: GluedTargets)
+			const FVector& GlueDelta = GluedBodyDelta[GlueBodyIdx];
+			for (int32 TargetIdx : GluedTargets)
 			{
+				const double GlueAlpha = TargetAlphas[TargetIdx];
+				const FVector& TargetDelta = TargetBodyDeltas[TargetIdx];
+				const FVector UpdateDelta = FMath::Lerp(TargetDelta, GlueDelta, GlueAlpha) * Settings.IntersectOffsetScale; 
+				
 				int32 NodeIdx = NodeTargetContainer.GetNodeIndex(TargetIdx);
 				int32 TargetSkelIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
 				
 				FTransform& OutPose = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
-				OutPose.SetLocation(OutPose.GetLocation() + IntersectDelta);
+				OutPose.SetLocation(OutPose.GetLocation() + UpdateDelta);
 			}
 		}
 	}

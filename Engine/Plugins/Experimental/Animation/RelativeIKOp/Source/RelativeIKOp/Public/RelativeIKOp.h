@@ -238,6 +238,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
 	double GlueThreshold = 5;
 	
+	// Distance from glue threshold to blend glue bodies (pretty close to a body)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
+	double GlueBlendBandwidth = 15;
+	
 	// Max distance to glue bodies (very close to a body)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
 	double IntersectOffsetScale = 1;
