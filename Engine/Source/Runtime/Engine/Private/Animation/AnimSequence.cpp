@@ -1422,7 +1422,7 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 	const FIoHash KeyHash = GetDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
 	{
-		UE_LOGF(LogAnimation, Warning, "Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *TargetPlatform->PlatformName());
+		UE_LOGF(LogAnimation, Warning, "IsCachedCookedPlatformDataLoaded: Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *TargetPlatform->PlatformName());
 		return true;
 	}
 
@@ -2169,6 +2169,11 @@ FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const ITargetP
 		check(InTargetPlatform);
 		
 		const FIoHash Hash = GetDerivedDataKeyHash(InTargetPlatform);
+
+		// Callers of this overload write through the returned reference. SerializeCompressedData on the
+		// load path would fill the shared thread_local default. Every later zero hash reader on this
+		// thread would then see another sequence's data. The const overload carries the guard instead,
+		// because that is the read path the editor UI uses.
 		check(!Hash.IsZero());
 
 		if (const TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
@@ -2193,7 +2198,13 @@ const FCompressedAnimSequence& UAnimSequence::GetPlatformCompressedData(const IT
 		check(InTargetPlatform);
 		
 		const FIoHash Hash = GetDerivedDataKeyHash(InTargetPlatform);
-		check(!Hash.IsZero());
+		if (Hash.IsZero())
+		{
+			// The key cannot be built yet, most often because a newly created sequence has no skeleton or no
+			// compression settings. Editor UI can request the data before ValidateCompressionSettings runs.
+			UE_LOGF(LogAnimation, Warning, "GetPlatformCompressedData: Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *InTargetPlatform->PlatformName());
+			return DefaultCompressedAnimSequence;
+		}
 
 		if (const TUniquePtr<FCompressedAnimSequence>* PlatformData = DataByPlatformKeyHash.Find(Hash))
 		{
