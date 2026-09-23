@@ -218,7 +218,7 @@ static void ApplySolveOptions(UMetaHumanPerformance* Performance, const FMetaHum
     const bool bPreviewBaseline = bUseExistingBaseline ? !Performance->bSkipPreview : true;
     const bool bFilteringBaseline = bUseExistingBaseline ? !Performance->bSkipFiltering : true;
     const bool bTongueSolveBaseline = bUseExistingBaseline ? !Performance->bSkipTongueSolve : true;
-    const bool bPerVertexSolveBaseline = bUseExistingBaseline ? !Performance->bSkipPerVertexSolve : true;
+    const bool bPerVertexSolveBaseline = bUseExistingBaseline ? !Performance->bSkipPerVertexSolve : false;
     const bool bRealtimeAudioBaseline = bUseExistingBaseline ? Performance->bRealtimeAudio : false;
     const bool bDownmixBaseline = bUseExistingBaseline ? Performance->bDownmixChannels : true;
     const bool bGenerateBlinksBaseline = bUseExistingBaseline ? Performance->bGenerateBlinks : true;
@@ -362,9 +362,9 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
             return Result;
         }
 
-        if (Footage->DepthSequences.Num() < 2)
+        if (Footage->DepthSequences.IsEmpty())
         {
-            Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least two depth sequences for the EDA workflow."), TEXT("Provide footage with at least two depth sequences, or select MonoFootage or Audio."));
+            Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least one depth sequence (such as an iPhone TrueDepth or stereo depth stream)."), TEXT("Provide footage with at least one depth sequence, or select MonoFootage or Audio."));
             return Result;
         }
 
@@ -656,9 +656,9 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
         Result->Fail(EPerformanceErrorCode::DepthSolveUnavailable, TEXT("Depth solving capability is unavailable for this Performance."), TEXT("Do not request DepthFootage, or enable the depth capability."));
         return Result;
     }
-    if (ResolvedType == EDataInputType::DepthFootage && Footage->DepthSequences.Num() < 2)
+    if (ResolvedType == EDataInputType::DepthFootage && Footage->DepthSequences.IsEmpty())
     {
-        Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least two depth sequences for the EDA workflow."), TEXT("Provide footage with at least two depth sequences, or select MonoFootage or Audio."));
+        Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("DepthFootage requires at least one depth sequence (such as an iPhone TrueDepth or stereo depth stream)."), TEXT("Provide footage with at least one depth sequence, or select MonoFootage or Audio."));
         return Result;
     }
     if (ResolvedType == EDataInputType::DepthFootage && !IsValid(Params.Identity) && !IsValid(Performance->Identity))
