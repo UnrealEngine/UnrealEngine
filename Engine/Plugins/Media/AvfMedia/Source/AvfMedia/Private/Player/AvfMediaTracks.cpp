@@ -124,8 +124,9 @@ static void AudioTrackTapProcess(MTAudioProcessingTapRef __nonnull TapRef,
 	CMTimeRange TimeRange;
 	OSStatus Status = MTAudioProcessingTapGetSourceAudio(TapRef, NumberFrames, BufferListInOut, FlagsOut, &TimeRange, NumberFramesOut);
 	
-	// For this use case this flag should not be set if it is then we need to do something about it - force end the tap
-	check((Flags & kMTAudioProcessingTapFlag_EndOfStream) == 0);
+	// End of stream is signalled when the output is stopped asynchronously (pause/seek/end/track change) - the flag is
+	// propagated to the system via FlagsOut, we just make sure nothing is queued and no audio leaks through to the OS mixer.
+	const bool bEndOfStream = ((Flags | *FlagsOut) & kMTAudioProcessingTapFlag_EndOfStream) != 0;
 	
 	if(Status == noErr)
 	{
@@ -136,7 +137,7 @@ static void AudioTrackTapProcess(MTAudioProcessingTapRef __nonnull TapRef,
 		// in the public interface to AvfMediaTracks which seems wrong - plus we save the extra function call in time critical code!
 		check(Ctx);
 		
-		if(Ctx->bActive && !Ctx->bMuted)
+		if(Ctx->bActive && !Ctx->bMuted && !bEndOfStream)
 		{
 			// Compute required buffer size
 			uint32 BufferSize = (NumberFrames * ((Ctx->DestinationFormat.mBitsPerChannel / 8))) * Ctx->DestinationFormat.mChannelsPerFrame;
@@ -177,7 +178,7 @@ static void AudioTrackTapProcess(MTAudioProcessingTapRef __nonnull TapRef,
 						// We need to have the same amount of buffers as the channel count
 						check(BufferCount == Ctx->DestinationFormat.mChannelsPerFrame);
 						
-						// Interleave the seperate channel buffers into one buffer
+						// Interleave the separate channel buffers into one buffer
 						for(uint32 b = 0; b < BufferCount;++b)
 						{
 							AudioBuffer& Buffer = BufferListInOut->mBuffers[b];
@@ -221,7 +222,10 @@ static void AudioTrackTapProcess(MTAudioProcessingTapRef __nonnull TapRef,
 			for(uint32 b = 0;b < BufferCount;++b)
 			{
 				AudioBuffer& Buffer = BufferListInOut->mBuffers[b];
-				FMemory::Memset(Buffer.mData, 0, Buffer.mDataByteSize);
+				if(Buffer.mData != nullptr)
+				{
+					FMemory::Memset(Buffer.mData, 0, Buffer.mDataByteSize);
+				}
 			}
 		}
 	}
