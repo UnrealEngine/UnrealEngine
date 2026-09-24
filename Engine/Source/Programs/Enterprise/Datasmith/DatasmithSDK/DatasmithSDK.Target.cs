@@ -68,6 +68,11 @@ public class DatasmithSDKTarget : TargetRules
 
 			PostBuildCopy = PostBuildCopyUnix;
 		}
+		else
+		{
+			WindowsPlatform.bAllowRadObj = false;
+			WindowsPlatform.bAllowRadLinker = false; // only if you want plain link.exe back too
+		}
 
 		AddPostBuildSteps();
 

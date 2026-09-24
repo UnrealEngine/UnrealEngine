@@ -21,6 +21,8 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 		LinkType = TargetLinkType.Monolithic;
 
 		WindowsPlatform.ModuleDefinitionFile = "Programs/Enterprise/Datasmith/DatasmithMaxExporter/DatasmithMaxExporterWithDirectLink.def";
+		WindowsPlatform.bAllowRadObj = false;
+		WindowsPlatform.bAllowRadLinker = false; // only if you want plain link.exe back too
 
 		if (StaticAnalyzer == StaticAnalyzer.Clang)
 		{
