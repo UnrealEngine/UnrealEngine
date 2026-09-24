@@ -47,21 +47,27 @@ namespace UE::Editor::DataStorage
 		 *  rows whose visibility was already bVisibleOnApply before the transaction will cause undo to place
 		 *  the rows in unmatching state on undo. 
 		 */
-		FVisibilityColumnChange(FRowHandleArray&& ChangedRowsIn, bool bVisibleOnApplyIn)
-			: Rows(MoveTemp(ChangedRowsIn))
-			, bVisibleOnApply(bVisibleOnApplyIn)
-		{ }
+		TYPEDELEMENTFRAMEWORK_API FVisibilityColumnChange(FRowHandleArray&& ChangedRowsIn, bool bVisibleOnApplyIn);
 
-		TYPEDELEMENTFRAMEWORK_API void Apply(UObject* Object) override;
-		TYPEDELEMENTFRAMEWORK_API void Revert(UObject* Object) override;
-		FString ToString() const override 
+		TYPEDELEMENTFRAMEWORK_API virtual void Apply(UObject* Object) override;
+		TYPEDELEMENTFRAMEWORK_API virtual void Revert(UObject* Object) override;
+		TYPEDELEMENTFRAMEWORK_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		virtual FString ToString() const override 
 		{
 			return TEXT("Change In-Editor Visibility");
 		}
-
+		
+	private:
+		void SetVisibility(bool bVisible);
+		
+		// Update the row handles for any UObject backed rows that might have been re-instanced since the command change was created
+		void ReconcileRows();
+		
 	private:
 		FRowHandleArray Rows;
 		bool bVisibleOnApply;
+		// Row to object map for any rows captured by this command change that are UObject backed
+		TMap<RowHandle, TObjectPtr<UObject>> RowToObject;
 	};
 }//end UE::Editor::DataStorage
 #endif // WITH_EDITOR

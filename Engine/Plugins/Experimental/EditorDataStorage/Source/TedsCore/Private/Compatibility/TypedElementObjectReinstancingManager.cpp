@@ -37,14 +37,14 @@ void UTedsObjectReinstancingManager::Initialize(UEditorDataStorage& InDataStorag
 }
 
 void UTedsObjectReinstancingManager::Deinitialize()
-{
-	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ReinstancingCallbackHandle);
-	DataStorageCompatibility->UnregisterObjectRemovedCallback(ObjectRemovedCallbackHandle);
-	DataStorage->OnUpdateCompleted().Remove(UpdateCompletedCallbackHandle);
-
-	DataStorageCompatibility = nullptr;
-	DataStorage = nullptr;
-}
+ {
+ 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ReinstancingCallbackHandle);
+ 	DataStorageCompatibility->UnregisterObjectRemovedCallback(ObjectRemovedCallbackHandle);
+ 	DataStorage->OnUpdateCompleted().Remove(UpdateCompletedCallbackHandle);
+ 
+ 	DataStorageCompatibility = nullptr;
+ 	DataStorage = nullptr;
+ }
 
 void UTedsObjectReinstancingManager::UpdateCompleted()
 {
@@ -63,6 +63,14 @@ void UTedsObjectReinstancingManager::HandleOnObjectPreRemoved(
 	const UE::Editor::DataStorage::FObjectTypeInfo& TypeInfo, 
 	UE::Editor::DataStorage::RowHandle ObjectRow)
 {
+	// HandleOnObjectsReinstanced may already have captured a memento for this object when the row removal is
+	// deferred until after the reinstancing broadcast. Keep that earlier one; it was taken from the same row and
+	// re-capturing here would orphan it, as nothing would destroy the first memento row.
+	if (OldObjectToMementoMap.Contains(Object))
+	{
+		return;
+	}
+	
 	// This is the chance to record the old object to memento
 	UE::Editor::DataStorage::RowHandle Memento = DataStorage->GetEnvironment().GetMementoSystem().CreateMemento(ObjectRow);
 	OldObjectToMementoMap.Add(Object, Memento);
@@ -73,30 +81,53 @@ void UTedsObjectReinstancingManager::HandleOnObjectsReinstanced(
 {
 	using namespace UE::Editor::DataStorage;
 
-	ICoreProvider* Interface = DataStorage;
 	for (FCoreUObjectDelegates::FReplacementObjectMap::TConstIterator Iter = ObjectReplacementMap.CreateConstIterator(); Iter; ++Iter)
 	{
-		const void* PreDeleteObject = Iter->Key;
+		UObject* PreDeleteObject = Iter->Key;
+		if (!PreDeleteObject)
+		{
+			continue;
+		}
+		
+		UObject* NewInstanceObject = Iter->Value;
+		if (NewInstanceObject == nullptr)
+        {
+        	continue;
+        }
+		
+		RowHandle Memento = InvalidRowHandle;
+		
+		// If we have a memento for this object, use it directly
 		if (const RowHandle* MementoRowPtr = OldObjectToMementoMap.Find(PreDeleteObject))
 		{
-			RowHandle Memento = *MementoRowPtr;
-			
-			UObject* NewInstanceObject = Iter->Value;
-			if (NewInstanceObject == nullptr)
-			{
-				continue;
-			}
-			
-			RowHandle NewObjectRow = DataStorageCompatibility->FindRowWithCompatibleObjectExplicit(NewInstanceObject);
-			// Do the addition only if there's a recorded memento. Having a memento implies the object was previously registered and there's
-			// still an interest in it. Any other objects can therefore be ignored.
-			if (!Interface->IsRowAvailable(NewObjectRow))
-			{
-				NewObjectRow = DataStorageCompatibility->AddCompatibleObjectExplicit(NewInstanceObject);
-			}
-
-			// Kick off re-instantiation of NewObjectRow from the Memento
-			DataStorage->GetEnvironment().GetMementoSystem().RestoreMemento(Memento, NewObjectRow);
+			Memento = *MementoRowPtr;
 		}
+		else if (RowHandle OldObjectRow = DataStorageCompatibility->FindRowWithCompatibleObjectExplicit(PreDeleteObject);
+			DataStorage->IsRowAvailable(OldObjectRow))
+		{
+			// The old object still has a row, so HandleOnObjectPreRemoved has not run for it yet. 
+			// OnObjectsReinstanced is broadcast in reverse registration order, so any system that
+			// removes the old row from its own OnObjectsReinstanced handler could be invoked after this call.
+			
+			// In that case, create a memento for it here and restore the data onto the new row immediately
+			Memento = DataStorage->GetEnvironment().GetMementoSystem().CreateMemento(OldObjectRow);
+			OldObjectToMementoMap.Add(PreDeleteObject, Memento);
+		}
+		
+		// Do the restore only if there's a memento. Having a memento implies the object was previously registered and
+		// there's still an interest in it. Any other objects can therefore be ignored.
+		if (!DataStorage->IsRowAvailable(Memento))
+		{
+			continue;
+		}
+		
+		RowHandle NewObjectRow = DataStorageCompatibility->FindRowWithCompatibleObjectExplicit(NewInstanceObject);
+		if (!DataStorage->IsRowAvailable(NewObjectRow))
+		{
+			NewObjectRow = DataStorageCompatibility->AddCompatibleObjectExplicit(NewInstanceObject);
+		}
+		
+		// Kick off re-instantiation of NewObjectRow from the Memento
+		DataStorage->GetEnvironment().GetMementoSystem().RestoreMemento(Memento, NewObjectRow);
 	}
 }
