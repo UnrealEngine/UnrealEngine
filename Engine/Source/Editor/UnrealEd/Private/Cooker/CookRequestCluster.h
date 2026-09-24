@@ -56,14 +56,14 @@ public:
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TArray<FFilePlatformRequest>&& InRequests);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TPackageDataMap<ESuppressCookReason>&& InRequests, EReachability InExploreReachability);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
-	FRequestCluster(FRequestCluster&&) = delete; // Has internal pointers, would have to write manually
-	FRequestCluster(const FRequestCluster&) = delete;
 	enum EBuildDependencyQueueConstructorType
 	{
 		BuildDependencyQueue
 	};
 	FRequestCluster(UCookOnTheFlyServer& COTFS, EBuildDependencyQueueConstructorType,
 		TRingBuffer<FPackageData*>& BuildDependencyDiscoveryQueue);
+	FRequestCluster(FRequestCluster&&) = delete; // Has internal pointers, would have to write manually
+	FRequestCluster(const FRequestCluster&) = delete;
 
 	/**
 	 * Calculate the information needed to create a PackageData, and transitive search dependencies for all requests.
@@ -299,28 +299,28 @@ private:
 		 * Do not fetch any edgedata, do not evaluate skippability. Mark each input vertex as should-be-cooked.
 		 * Used on CookWorkers when saving runtime packages.
 		 */
-		MarkForRuntime,
+		MarkForCooking,
 		/**
 		 * Do not fetch any edgedata, do not evaluate skippability. Mark each input vertex as should-be-committed.
 		 * Used on CookWorkers when committing build dependencies without saving them.
 		 */
 		MarkForBuildDependency,
 		/**
-		 * Mark vertices as skippable if they have uptodate dependencies, even without a saveresult. 
+		 * Mark vertices as skippable if they have uptodate dependencies, even without a saveresult.
 		 * Explore dependencies necessary for evaluating modification status, otherwise do not explore dependencies.
 		 */
 		BuildDependencies,
 		/**
 		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult.
 		 * Explore dependencies necessary for evaluating modification status, otherwise do not explore dependencies.
-		 * Used when traversing runtime packages to save, with debug cooking flag such as -cooksinglepackagenorefs.
+		 * Used when traversing packages to cooksave, with debug cooking flag such as -cooksinglepackagenorefs.
 		 */
-		RuntimeVisitVertices,
+		CookingVisitVertices,
 		/**
-		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult. Explore runtime dependencies
-		 * and add them to the cluster. Used when traversing runtime packages to save on the cookdirector.
+		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult. Explore declared
+		 * runtime dependencies and add them to the cluster. Used when traversing packages to save on the cookdirector.
 		 */
-		RuntimeFollowDependencies,
+		CookingFollowDependencies,
 	};
 
 	/**
@@ -386,7 +386,7 @@ private:
 			void Initialize(FVertexData& InVertex);
 			void CalculatePlatformsToProcess();
 			bool TryCalculateIncrementallyUnmodified();
-			void CalculatePackageDataDependenciesPlatformAgnostic();
+			void CalculateDeclaredDependenciesPlatformAgnostic();
 			void CalculateDependenciesAndIncrementallySkippable();
 			void QueueVisitsOfDependencies();
 			void MarkExploreComplete();
@@ -499,12 +499,16 @@ private:
 	FRequestCluster(UCookOnTheFlyServer& COTFS, EReachability ExploreReachability);
 	void EmptyClusterPackages();
 	void ReserveInitialRequests(int32 RequestNum);
+	void PullDiscoveryQueue(TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
 	/**
 	 * Track the cluster's count of vertices that depend on the vertex's state. Delta indicates whether the
 	 * vertex is being added or removed from the counts.
 	 */
 	void AddVertexCounts(FVertexData& Vertex, int32 Delta);
-	void SetOwnedByCluster(FVertexData& Vertex, bool bOwnedByCluster, bool bNeedsStateChange = true);
+	/** Add Vertex to the cluster if not already in it, and optionally change its PackageData state to match. */
+	void AddToCluster(FVertexData& Vertex, bool bNeedsStateChange = true);
+	/** Remove the vertex from the cluster; caller handles any necessary PackageData state changes. */
+	void RemoveFromCluster(FVertexData& Vertex);
 	void SetSuppressReason(FVertexData& Vertex, ESuppressCookReason Reason);
 	void SetWasMarkedSkipped(FVertexData& Vertex, bool bWasMarkedSkipped);
 	void FetchPackageNames(const FCookerTimer& CookerTimer, bool& bOutComplete);
@@ -516,20 +520,15 @@ private:
 	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 		bool& bOutExplorable);
-	/**
-	 * TraversalTier property: runtime dependencies of visited vertices should be explored and their targets
-	 * added to the cluster.
-	 */
-	bool TraversalExploreRuntimeDependencies();
-	/**
-	 * TraversalTier property: True if we need to test packages for incrementally skippable, false if we don't.
-	 */
-	bool TraversalExploreIncremental();
+	/** TraversalTier property: explore runtime dependencies of vertices and add their targets to the cluster. */
+	bool TraversalExploreRuntimeDependencies() const;
+	/** TraversalTier property: Test packages for incrementally skippable, mark them already cooked if skippable. */
+	bool TraversalExploreIncremental() const;
 	/**
 	 * TraversalTier property: True if we are marking packages as should-be-saved for runtime, false if
 	 * we are committing packages just to record CookDependencies instead of saving them for runtime.
 	 */
-	bool TraversalMarkCookable();
+	bool TraversalMarkCookable() const;
 
 	/** Total number of platforms known to the cluster, including the special cases. */
 	int32 GetNumFetchPlatforms() const;
@@ -554,7 +553,7 @@ private:
 	IAssetRegistry& AssetRegistry;
 	FPackageTracker& PackageTracker;
 	FBuildDefinitions& BuildDefinitions;
-	ETraversalTier TraversalTier = ETraversalTier::RuntimeFollowDependencies;
+	ETraversalTier TraversalTier = ETraversalTier::CookingFollowDependencies;
 	int32 NumOwned = 0;
 	int32 NumOwnedButNotInProgress = 0;
 	int32 NumFetchPlatforms = 0;

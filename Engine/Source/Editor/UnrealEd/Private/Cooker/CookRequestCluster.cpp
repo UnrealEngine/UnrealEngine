@@ -33,6 +33,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/Optional.h"
 #include "Misc/RedirectCollector.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/ScopeExit.h"
@@ -93,18 +94,21 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 		else
 		{
 			check(ExploreReachability == EReachability::TargetCooked);
-			TraversalTier = ETraversalTier::MarkForRuntime;
+			TraversalTier = ETraversalTier::MarkForCooking;
 		}
 	}
 	else if (ExploreReachability == EReachability::Build)
 	{
 		TraversalTier = ETraversalTier::BuildDependencies;
 	}
+	else if (ExploreReachability == EReachability::TargetCooked)
+	{
+		TraversalTier = bAllowHardDependencies ? ETraversalTier::CookingFollowDependencies :
+			ETraversalTier::CookingVisitVertices;
+	}
 	else
 	{
-		check(ExploreReachability == EReachability::TargetCooked);
-		TraversalTier = bAllowHardDependencies ? ETraversalTier::RuntimeFollowDependencies :
-			ETraversalTier::RuntimeVisitVertices;
+		checkNoEntry();
 	}
 
 	if (bErrorOnEngineContentUse)
@@ -187,7 +191,7 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TPackageDataMap<E
 		// from InRequests while we are iterating over it trigger an assertion/crash. Calling InRequests::Empty below will
 		// accomplish what bNeedsStateChange=true would have tried to do more slowly.
 		check(PackageData->GetState() == EPackageState::Request);
-		SetOwnedByCluster(Vertex, true /* bOwnedByCluster */, false /* bNeedsStateChange */);
+		AddToCluster(Vertex, false /* bNeedsStateChange */);
 
 		// Some restartedrequests need reachability changes, and reachability changes can only be made by a
 		// RequestCluster, so do them here.
@@ -216,6 +220,11 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TPackageDataMap<E
 FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue)
 	: FRequestCluster(InCOTFS, EReachability::TargetCooked)
 {
+	PullDiscoveryQueue(DiscoveryQueue);
+}
+
+void FRequestCluster::PullDiscoveryQueue(TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue)
+{
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> ImmediateAddPlatforms;
 
@@ -227,12 +236,12 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 			DiscoveryQueue.PopFrontNoCheck();
 		};
 		FPackageData& PackageData = *Discovery->PackageData;
+		FPackageData* Referencer = COTFS.PackageDatas->FindPackageDataByPackageName(Discovery->Instigator.Referencer);
 
 		TConstArrayView<const ITargetPlatform*> NewReachablePlatforms =
 			Discovery->ReachablePlatforms.GetPlatformsAny(COTFS, &Discovery->Instigator,
-			TConstArrayView<const ITargetPlatform*>(), EReachability::TargetCooked, BufferPlatforms);
+				TConstArrayView<const ITargetPlatform*>(), EReachability::TargetCooked, BufferPlatforms);
 
-		FPackageData* Referencer = COTFS.PackageDatas->FindPackageDataByPackageName(Discovery->Instigator.Referencer);
 		if (Referencer)
 		{
 			// The discovery may have come from a cookworker; add it again in case it was not already added.
@@ -240,30 +249,32 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 		}
 
 		// Create a list of immediate add platforms: platforms for which the referencer is already reachable so we know
-		// we can add the Discovery to the cook now. For Platforms on which the 
+		// we can add the Discovery to the cook now.
 		// If its referencer is not reachable for a given platform, then take no further action for that
 		// platform now; if the referencer becomes reachable later, we will then add the target to the cook
 		// when we visit the referencer and traverse the DiscoveredDependency edge we just added.
-		if (!Referencer ||
-			Discovery->Urgency > PackageData.GetUrgency())
+		ImmediateAddPlatforms.Reset();
+		for (const ITargetPlatform* TargetPlatform : NewReachablePlatforms)
 		{
-			// In the no-referencer case, add all discovered reachability platforms immediately.
-			// And for urgent requests, also add them immediately. Urgency greater than normal can only be set from
-			// referencers that were already reachable; we currently rely on this so that we don't have to make
-			// another message type for them and can process them here in the DiscoveryQueue. If the discovery
-			// carries a raise in urgency, then add it to the cook even if the referencer is not yet reachable.
-			ImmediateAddPlatforms = NewReachablePlatforms;
-		}
-		else
-		{
-			ImmediateAddPlatforms.Reset();
-			for (const ITargetPlatform* TargetPlatform : NewReachablePlatforms)
+			if (!Referencer)
 			{
-				FPackagePlatformData& PlatformData = Referencer->FindOrAddPlatformData(TargetPlatform);
-				if (PlatformData.IsReachable(EReachability::TargetCooked) && PlatformData.IsExplorable())
-				{
-					ImmediateAddPlatforms.Add(TargetPlatform);
-				}
+				// In the no-referencer case, add all discovered reachability platforms immediately.
+				ImmediateAddPlatforms.Add(TargetPlatform);
+				continue;
+			}
+
+			FPackagePlatformData& PlatformData = Referencer->FindOrAddPlatformData(TargetPlatform);
+			if (PlatformData.IsReachable(EReachability::TargetCooked) && PlatformData.IsExplorable())
+			{
+				ImmediateAddPlatforms.Add(TargetPlatform);
+			}
+			else if (Discovery->Urgency > PackageData.GetUrgency())
+			{
+				// For urgent requests, also add them immediately as TargetCooked reachable. Urgency greater than
+				// normal can only be set from saved packages that were hence already TargetCooked reachable; we
+				// currently rely on this so that we don't have to make another message type for them and can
+				// process them here in the DiscoveryQueue.
+				ImmediateAddPlatforms.Add(TargetPlatform);
 			}
 		}
 
@@ -288,7 +299,7 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 		}
 
 		bool bAddToCluster = !ImmediateAddPlatforms.IsEmpty();
-		// Handle the edge case that all of the Addable platforms are already reachable for this cluster's reachability
+		// Handle the edge case that all of the Addable platforms are already reachable for the cluster's reachability
 		// and are not yet committed, but the package is not in progress.
 		// TODO: Is this edge case possible? How can it occur?
 		if (!bAddToCluster && !PackageData.IsInProgress()
@@ -301,23 +312,27 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 		if (bAddToCluster)
 		{
 			// Add the new reachable platforms
-			PackageData.AddReachablePlatforms(*this, EReachability::TargetCooked, ImmediateAddPlatforms,
-				MoveTemp(Discovery->Instigator));
+			PackageData.AddReachablePlatforms(*this, EReachability::TargetCooked,
+				ImmediateAddPlatforms, MoveTemp(Discovery->Instigator));
 
-			// Send it to the Request state if it's not already there, remove it from its old container
-			// and add it to this cluster.
 			FVertexData& Vertex = FindOrAddVertex(PackageData);
-			if (!Vertex.IsOwnedByCluster())
+
 			{
-				// QueueRemove in SendToState does not know how to handle Packages assigned to a cluster
-				// in construction, so we must pass in QueueRemove if and only if it's not in this cluster
-				PackageData.SendToState(EPackageState::Request, ESendFlags::QueueRemove, EStateChangeReason::RequestCluster);
-				SetOwnedByCluster(Vertex, true /* bOwnedByCluster */, false /* bNeedsStateChange */);
-			}
-			else
-			{
-				// If it is in this cluster, it should have already been put into the Request state.
-				ensure(PackageData.GetState() == EPackageState::Request);
+				// Send it to the Request state if it's not already there, remove it from its old container
+				// and add it to this cluster.
+				if (!Vertex.IsOwnedByCluster())
+				{
+					// QueueRemove in SendToState does not know how to handle Packages assigned to a cluster
+					// in construction, so we must pass in QueueRemove if and only if it's not in this cluster
+					PackageData.SendToState(EPackageState::Request, ESendFlags::QueueRemove,
+						EStateChangeReason::RequestCluster);
+					AddToCluster(Vertex, false /* bNeedsStateChange */);
+				}
+				else
+				{
+					// If it is in this cluster, it should have already been put into the Request state.
+					ensure(PackageData.GetState() == EPackageState::Request);
+				}
 			}
 		}
 
@@ -350,23 +365,23 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EBuildDependencyQ
 		PackageData.SendToState(EPackageState::Request, ESendFlags::QueueRemove,
 			EStateChangeReason::RequestCluster);
 		FVertexData& Vertex = FindOrAddVertex(PackageData);
-		SetOwnedByCluster(Vertex, true /* bOwnedByCluster */, false /* bNeedsStateChange */);
+		AddToCluster(Vertex, false /* bNeedsStateChange */);
 	}
 }
 
-bool FRequestCluster::TraversalExploreRuntimeDependencies()
+bool FRequestCluster::TraversalExploreRuntimeDependencies() const
 {
 	switch (TraversalTier)
 	{
-	case ETraversalTier::MarkForRuntime:
+	case ETraversalTier::MarkForCooking:
 		return false;
 	case ETraversalTier::MarkForBuildDependency:
 		return false;
 	case ETraversalTier::BuildDependencies:
 		return false;
-	case ETraversalTier::RuntimeVisitVertices:
+	case ETraversalTier::CookingVisitVertices:
 		return false;
-	case ETraversalTier::RuntimeFollowDependencies:
+	case ETraversalTier::CookingFollowDependencies:
 		return true;
 	default:
 		checkNoEntry();
@@ -374,19 +389,19 @@ bool FRequestCluster::TraversalExploreRuntimeDependencies()
 	}
 }
 
-bool FRequestCluster::TraversalExploreIncremental()
+bool FRequestCluster::TraversalExploreIncremental() const
 {
 	switch (TraversalTier)
 	{
-	case ETraversalTier::MarkForRuntime:
+	case ETraversalTier::MarkForCooking:
 		return false;
 	case ETraversalTier::MarkForBuildDependency:
 		return false;
 	case ETraversalTier::BuildDependencies:
 		return IsIncrementalCook();
-	case ETraversalTier::RuntimeVisitVertices:
+	case ETraversalTier::CookingVisitVertices:
 		return IsIncrementalCook();
-	case ETraversalTier::RuntimeFollowDependencies:
+	case ETraversalTier::CookingFollowDependencies:
 		return IsIncrementalCook();
 	default:
 		checkNoEntry();
@@ -394,19 +409,19 @@ bool FRequestCluster::TraversalExploreIncremental()
 	}
 }
 
-bool FRequestCluster::TraversalMarkCookable()
+bool FRequestCluster::TraversalMarkCookable() const
 {
 	switch (TraversalTier)
 	{
-	case ETraversalTier::MarkForRuntime:
+	case ETraversalTier::MarkForCooking:
 		return true;
 	case ETraversalTier::MarkForBuildDependency:
 		return false;
 	case ETraversalTier::BuildDependencies:
 		return false;
-	case ETraversalTier::RuntimeVisitVertices:
+	case ETraversalTier::CookingVisitVertices:
 		return true;
-	case ETraversalTier::RuntimeFollowDependencies:
+	case ETraversalTier::CookingFollowDependencies:
 		return true;
 	default:
 		checkNoEntry();
@@ -477,7 +492,7 @@ void FRequestCluster::FetchPackageNames(const FCookerTimer& CookerTimer, bool& b
 			PackageData->AddReachablePlatforms(*this, EReachability::TargetCooked, Request.GetPlatforms(),
 				MoveTemp(Request.GetInstigator()));
 			FVertexData& Vertex = FindOrAddVertex(*PackageData);
-			SetOwnedByCluster(Vertex, true);
+			AddToCluster(Vertex);
 			if (Request.IsUrgent())
 			{
 				PackageData->SetUrgency(EUrgency::Blocking, ESendFlags::QueueNone);
@@ -499,7 +514,7 @@ void FRequestCluster::FetchPackageNames(const FCookerTimer& CookerTimer, bool& b
 			{
 				// If it's missing cookable platforms and not in progress we need to add it to the cluster for cooking
 				FVertexData& Vertex = FindOrAddVertex(*PackageData);
-				SetOwnedByCluster(Vertex, true);
+				AddToCluster(Vertex);
 				if (Request.IsUrgent())
 				{
 					PackageData->SetUrgency(EUrgency::Blocking, ESendFlags::QueueNone);
@@ -537,17 +552,17 @@ void FRequestCluster::AddVertexCounts(FVertexData& Vertex, int32 Delta)
 	}
 }
 
-void FRequestCluster::SetOwnedByCluster(FVertexData& Vertex, bool bOwnedByCluster, bool bNeedsStateChange)
+void FRequestCluster::AddToCluster(FVertexData& Vertex, bool bNeedsStateChange)
 {
-	if (bOwnedByCluster == Vertex.IsOwnedByCluster())
+	if (Vertex.IsOwnedByCluster())
 	{
 		return;
 	}
 	AddVertexCounts(Vertex, -1);
-	Vertex.SetOwnedByCluster(bOwnedByCluster);
+	Vertex.SetOwnedByCluster(true);
 	AddVertexCounts(Vertex, 1);
 
-	if (bOwnedByCluster && bNeedsStateChange && Vertex.GetPackageData())
+	if (bNeedsStateChange && Vertex.GetPackageData())
 	{
 		FPackageData& PackageData = *Vertex.GetPackageData();
 		// Steal it from wherever it is and send it to Request State. It has already been added to this cluster
@@ -561,6 +576,18 @@ void FRequestCluster::SetOwnedByCluster(FVertexData& Vertex, bool bOwnedByCluste
 				EStateChangeReason::RequestCluster);
 		}
 	}
+}
+
+void FRequestCluster::RemoveFromCluster(FVertexData& Vertex)
+{
+	if (!Vertex.IsOwnedByCluster())
+	{
+		return;
+	}
+
+	AddVertexCounts(Vertex, -1);
+	Vertex.SetOwnedByCluster(false);
+	AddVertexCounts(Vertex, 1);
 }
 
 void FRequestCluster::SetSuppressReason(FVertexData& Vertex, ESuppressCookReason Reason)
@@ -632,7 +659,7 @@ void FRequestCluster::RemovePackageData(FPackageData* PackageData)
 	}
 	check(*VertexPtr);
 	FVertexData& Vertex = **VertexPtr;
-	SetOwnedByCluster(Vertex, false);
+	RemoveFromCluster(Vertex);
 }
 
 void FRequestCluster::OnNewReachablePlatforms(FPackageData* PackageData)
@@ -1473,13 +1500,14 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 			{
 				FirstReachableSessionPlatform = TargetPlatform;
 			}
-			ESuppressCookReason SuppressCookReasonForPlatform;
+			TOptional<ESuppressCookReason> SuppressCookReasonForPlatform;
 			if (!PlatformData.IsVisitedByCluster(ClusterReachability))
 			{
+				SuppressCookReasonForPlatform.Emplace();
 				VisitVertexForPlatform(Vertex, TargetPlatform, ClusterReachability, PlatformData,
-					SuppressCookReasonForPlatform);
+					*SuppressCookReasonForPlatform);
 			}
-			else
+			if (!SuppressCookReasonForPlatform.IsSet())
 			{
 				// Already visited. Use the existing values of IsCookable and IsExplorable.
 				SuppressCookReasonForPlatform = PlatformData.IsCookable()
@@ -1489,14 +1517,14 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 			// We cook the package for all platforms on which it is reachable and not suppressed. We mark that this
 			// unsuppressed reachability has occurred by setting SuppressCookReason=NotSuppressed for the package in
 			// Cluster.SetSuppressReason below.
-			if (SuppressCookReasonForPlatform == ESuppressCookReason::NotSuppressed ||
+			if (*SuppressCookReasonForPlatform == ESuppressCookReason::NotSuppressed ||
 				SuppressCookReason == ESuppressCookReason::NotSuppressed)
 			{
 				SuppressCookReason = ESuppressCookReason::NotSuppressed;
 			}
 			else if (SuppressCookReason == ESuppressCookReason::Invalid)
 			{
-				SuppressCookReason = SuppressCookReasonForPlatform;
+				SuppressCookReason = *SuppressCookReasonForPlatform;
 			}
 
 			bool bPlatformNeedsCook = PlatformData.IsCookable() && !PlatformData.IsCookAttempted();
@@ -1508,7 +1536,8 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 			// session). Both of those questions require expensively and asynchronously fetching dependencies about
 			// the package from the previous cook's oplog. Mark that we need to do that fetch based on whether this
 			// cluster needs to answer those questions about the package.
-			const bool bWasCookedThisSessionOrReevaluateRequested = PlatformData.GetWhereCooked() == EWhereCooked::ThisSession || EnumHasAnyFlags(Cluster.COTFS.CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::DlcReevaluateUncookedAssets);
+			const bool bWasCookedThisSessionOrReevaluateRequested = PlatformData.GetWhereCooked() == EWhereCooked::ThisSession
+				|| EnumHasAnyFlags(Cluster.COTFS.CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::DlcReevaluateUncookedAssets);
 			const bool bShouldExploreDependencies = (Cluster.TraversalExploreRuntimeDependencies()
 				&& PlatformData.IsExplorable()
 				&& bWasCookedThisSessionOrReevaluateRequested);
@@ -1530,12 +1559,29 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 	if (PackageData.GetGenerationHelper() && FirstReachableSessionPlatform != nullptr)
 	{
 		TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cluster.COTFS.PlatformManager->GetSessionPlatforms();
-		if (!PackageData.IsReachableAllPlatformsAllReachability(ClusterReachability, SessionPlatforms))
+		bool bAdded = false;
 		{
-			PackageData.AddReachablePlatforms(Cluster, ClusterReachability, SessionPlatforms,
-				FInstigator(EInstigator::GeneratedPackage, PackageData.GetPackageName()));
-			// Restart the visit with a recursive call. We will not come in here again, because IsReachableAllPlatformsAllReachability will
-			// return true.
+			bool bAnyReachable = false;
+			bool bAllReachable = true;
+			for (const ITargetPlatform* TargetPlatform : SessionPlatforms)
+			{
+				// Don't use FindOrAdd, we have cached pointers in this function to elements of PackagePlatformDatas.
+				FPackagePlatformData* PackagePlatformData = PackageData.FindPlatformData(TargetPlatform);
+				bool bReachable = PackagePlatformData && PackagePlatformData->IsReachable(ClusterReachability);
+				bAnyReachable |= bReachable;
+				bAllReachable &= bReachable;
+			}
+			if (bAnyReachable && !bAllReachable)
+			{
+				PackageData.AddReachablePlatforms(Cluster, ClusterReachability, SessionPlatforms,
+					FInstigator(EInstigator::GeneratedPackage, PackageData.GetPackageName()));
+				bAdded = true;
+			}
+		}
+		if (bAdded)
+		{
+			// Restart the visit with a recursive call. We will not come in here again, because AddReachablePlatforms
+			// will have made (bAnyReachable && !bAllReachable) false.
 			return VisitVertex(Vertex);
 		}
 	}
@@ -1594,8 +1640,8 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 				CookerLoadingPlatform = &PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey);
 			}
 			// TargetCooked regardless of the cluster's own reachability: the CookerLoadingPlatform records
-			// "this package has to be loaded", which is not a per-search property and never contributes to
-			// the referenced set. Every tier marks the same bit on it so the flag has a single meaning.
+			// "this package has to be loaded", which is not a per-search property and never contributes to the
+			// referenced set. Every tier marks the same bit on it so the flag has a single meaning.
 			CookerLoadingPlatform->AddReachability(Cluster.COTFS, EReachability::TargetCooked);
 			if (!CookerLoadingPlatform->IsVisitedByCluster(EReachability::TargetCooked))
 			{
@@ -1663,21 +1709,23 @@ void FRequestCluster::FGraphSearch::VisitVertexForPlatform(FVertexData& Vertex, 
 {
 	if (Cluster.TraversalMarkCookable())
 	{
-		FPackageData& PackageData = *Vertex.GetPackageData();
-		bool bCookable;
-		bool bExplorable;
-		Cluster.IsRequestCookable(Platform, PackageData, OutSuppressCookReason,
-			bCookable, bExplorable);
-		PlatformData.SetCookable(bCookable);
-		PlatformData.SetExplorable(bExplorable);
-		if (bCookable)
 		{
-			OutSuppressCookReason = ESuppressCookReason::NotSuppressed;
-		}
-		else
-		{
-			check(OutSuppressCookReason != ESuppressCookReason::Invalid
-				&& OutSuppressCookReason != ESuppressCookReason::NotSuppressed);
+			FPackageData& PackageData = *Vertex.GetPackageData();
+			bool bCookable;
+			bool bExplorable;
+			Cluster.IsRequestCookable(Platform, PackageData, OutSuppressCookReason,
+				bCookable, bExplorable);
+			PlatformData.SetCookable(bCookable);
+			PlatformData.SetExplorable(bExplorable);
+			if (bCookable)
+			{
+				OutSuppressCookReason = ESuppressCookReason::NotSuppressed;
+			}
+			else
+			{
+				check(OutSuppressCookReason != ESuppressCookReason::Invalid
+					&& OutSuppressCookReason != ESuppressCookReason::NotSuppressed);
+			}
 		}
 	}
 	else
@@ -1718,7 +1766,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::Explore(FVertexData& I
 		return;
 	}
 
-	CalculatePackageDataDependenciesPlatformAgnostic();
+	CalculateDeclaredDependenciesPlatformAgnostic();
 	CalculateDependenciesAndIncrementallySkippable();
 	QueueVisitsOfDependencies();
 	MarkExploreComplete();
@@ -2048,7 +2096,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 	return true;
 }
 
-void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePackageDataDependenciesPlatformAgnostic()
+void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDeclaredDependenciesPlatformAgnostic()
 {
 	using namespace UE::AssetRegistry;
 
@@ -2112,12 +2160,14 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesA
 		FFetchPlatformData& FetchPlatformData = GraphSearch.FetchPlatforms[PlatformIndex];
 		const ITargetPlatform* TargetPlatform = FetchPlatformData.Platform;
 		FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
-		if (!GraphSearch.Cluster.TraversalExploreRuntimeDependencies() || !PackagePlatformData.IsExplorable())
+
+		// A fetched package might have bExploreRequested=true and therefore reach this point, but it might
+		// want only to explore IncrementallySkippable and not explore dependencies. Check again whether this
+		// vertex should explore dependencies.
+		if (
+			// We might have fetched only because we want to calculate IncrementallyModified
+			!Cluster.TraversalExploreRuntimeDependencies() || !PackagePlatformData.IsExplorable())
 		{
-			// ExploreVertexEdges is responsible for updating package modification status so we might
-			// have been called for this platform even if not explorable. If not explorable, just update
-			// package modification status for the given platform, except for CookerLoadingPlatformIndex which has
-			// no status to update.
 			if (PlatformIndex != CookerLoadingPlatformIndex)
 			{
 				ProcessPlatformAttachments(PlatformIndex, TargetPlatform, FetchPlatformData, PackagePlatformData,
@@ -2185,6 +2235,195 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformDiscove
 				EInstigator EdgeType = PackagePair.Value == EInstigator::ForceExplorableSaveTimeSoftDependency ?
 					EInstigator::ForceExplorableSaveTimeSoftDependency : EInstigator::SoftDependency;
 				AddPlatformDependency(PackagePair.Key->GetPackageName(), PlatformIndex, EdgeType);
+			}
+		}
+	}
+}
+
+void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachments(int32 PlatformIndex,
+	const ITargetPlatform* TargetPlatform, FFetchPlatformData& FetchPlatformData,
+	FPackagePlatformData& PackagePlatformData, FIncrementalCookAttachments& PlatformAttachments,
+	bool bExploreRuntimeDependencies)
+{
+	bool bFoundBuildDefinitions = false;
+	ICookedPackageWriter* PackageWriter = FetchPlatformData.Writer;
+	FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
+
+	if (Cluster.IsIncrementalCook())
+	{
+		check(PackagePlatformData.IsIncrementallyUnmodifiedSet());
+		bool bIncrementallyUnmodified = PackagePlatformData.IsIncrementallyUnmodified();
+		bool bShouldIncrementallySkip = bIncrementallyUnmodified;
+		ECookResult CookResult =
+			QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
+			? ECookResult::Succeeded : ECookResult::Failed;
+		bool bPreviouslyCooked =
+			(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success)
+			| (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error);
+		if (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error)
+		{
+			// Recook packages with errors even if they have not changed, so that the error is not hidden from
+			// the output for the incremental cook.
+			bShouldIncrementallySkip = false;
+
+			// INCREMENTALCOOK_TODO: Need to mark a generator package as not incrementally skippable if any of its
+			// generated packages had errors. This will require waiting on the generated package results to be fetched,
+			// and will require care to avoid causing a softlock in the presence of a transitive build dependency
+			// cycle.
+		}
+		if (!QueryPlatformData.CookAttachments.Artifacts.HasSaveResults() && Cluster.TraversalMarkCookable())
+		{
+			// The package was previously committed only as a build dependency, with no attempt made to save its data
+			// because it was not marked reachable in the previous cook. But during this cook, it is marked reachable
+			// so we need to know the results of its save attempt. Therefore we need to cook it and it is not
+			// incrementally skippable.
+			bShouldIncrementallySkip = false;
+		}
+
+		if (Cluster.TraversalMarkCookable())
+		{
+			ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
+			Context.PackageName = PackageName;
+			check(!bIncrementallyUnmodified || !QueryPlatformData.bIncrementallyModifiedInstigated);
+			Context.bIncrementallyUnmodified = bIncrementallyUnmodified;
+			Context.bPreviouslyCooked = bPreviouslyCooked;
+			Context.bInOutShouldIncrementallySkip = bShouldIncrementallySkip;
+			PackageWriter->UpdatePackageModifiedStatus(Context);
+			bShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;
+		}
+
+		TRefCountPtr<FGenerationHelper> ParentGenerationHelper;
+		if (PackageData->IsGenerated())
+		{
+			// If a GeneratorPackage is incrementally skipped, its generated packages must be incrementally skipped as well
+			FPackageData* ParentPackage = Cluster.PackageDatas.FindPackageDataByPackageName(PackageData->GetParentGenerator());
+			if (ParentPackage)
+			{
+				ParentGenerationHelper = ParentPackage->GetGenerationHelper();
+				const FPackagePlatformData* ParentPlatformData = ParentPackage->GetPlatformDatas().Find(TargetPlatform);
+				if (ParentPlatformData && ParentPlatformData->IsIncrementallySkipped())
+				{
+					bShouldIncrementallySkip = true;
+				}
+			}
+		}
+
+		if (bShouldIncrementallySkip)
+		{
+			// If we incrementally skip a package and we have its previously stored dependencies, try to queue those
+			// dependencies.
+			UE::Cook::FPackageArtifacts& Artifacts = PlatformAttachments.Artifacts;
+			if (Artifacts.IsValid())
+			{
+				// Queue runtime dependencies if we are exploring runtime dependencies, build definitions if
+				// we are queuing those, and always queue build dependencies
+				if (bExploreRuntimeDependencies && PackagePlatformData.IsCookable() && Cluster.bAllowSoftDependencies)
+				{
+					TArray<FName, TInlineAllocator<16>> RuntimeContentDependencies;
+					Artifacts.GetRuntimeContentDependencies(RuntimeContentDependencies);
+					AddPlatformDependencyRange(RuntimeContentDependencies, PlatformIndex, EInstigator::SoftDependency);
+				}
+
+				if (Cluster.bPreQueueBuildDefinitions && PackagePlatformData.IsCookable())
+				{
+					bFoundBuildDefinitions = true;
+					Cluster.BuildDefinitions.AddBuildDefinitionList(PackageName, TargetPlatform,
+						PlatformAttachments.BuildDefinitions.Definitions);
+				}
+
+				TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
+				Artifacts.GetTransitiveBuildDependencies(TransitiveBuildDependencies);
+				for (FName TransitivePackageName : TransitiveBuildDependencies)
+				{
+					AddPlatformDependency(TransitivePackageName, PlatformIndex, EInstigator::BuildDependency);
+				}
+			}
+
+			if (Cluster.TraversalMarkCookable())
+			{
+				// Call SetPlatformCooked instead of just PackagePlatformData.SetCookResults because we might also need
+				// to set OnFirstCookedPlatformAdded
+				PackageData->SetPlatformCooked(TargetPlatform, CookResult);
+				PackagePlatformData.SetIncrementallySkipped(true);
+				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
+				{
+					GenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
+						true /* bIncrementallySkipped */);
+				}
+				if (ParentGenerationHelper)
+				{
+					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
+						true /* bIncrementallySkipped */);
+				}
+				if (PlatformIndex == FirstSessionPlatformIndex && CookResult == ECookResult::Succeeded)
+				{
+					COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
+				}
+				if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+				{
+					UE_LOGF(LogCook, Display, "Incrementally Skipped %ls, Instigator: { %ls }",
+						*WriteToString<256>(PackageData->GetPackageName()),
+						*PackageData->GetInstigatorAny(EReachability::TargetAll).ToString());
+				}
+
+				// Replay the package's saved data into our collectors of packagedata
+				FEDLCookCheckerThreadState::Get().Add(TargetPlatform, QueryPlatformData.CookAttachments.ImportsCheckerData,
+					PackageData->GetPackageName());
+				TConstArrayView<FReplicatedLogData> LogMessages = QueryPlatformData.CookAttachments.LogMessages;
+				if (!LogMessages.IsEmpty() && !PackageData->HasReplayedLogMessages())
+				{
+					Cluster.COTFS.LogHandler->ReplayLogsFromIncrementallySkipped(PackageData->GetPackageName(),
+						LogMessages);
+					PackageData->SetHasReplayedLogMessages(true);
+				}
+			}
+			else
+			{
+				// Mark the package as already committed.
+				PackagePlatformData.SetCommitted(true);
+			}
+
+			Cluster.SetWasMarkedSkipped(*Vertex, true);
+		}
+		else
+		{
+			if (Cluster.TraversalMarkCookable())
+			{
+				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
+				{
+					GenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
+						false /* bIncrementallySkipped */);
+				}
+				if (ParentGenerationHelper)
+				{
+					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
+						false /* bIncrementallySkipped */);
+				}
+			}
+		}
+	}
+
+	if (Cluster.bPreQueueBuildDefinitions && !bFoundBuildDefinitions)
+	{
+		FQueryPlatformData& PlatformAgnosticQueryData = Vertex->GetPlatformData()[PlatformAgnosticPlatformIndex];
+
+		if (PlatformAgnosticQueryData.bSchedulerThreadFetchCompleted
+			&& PlatformAgnosticQueryData.CookAttachments.Artifacts.IsValid())
+		{
+			TRefCountPtr<FGenerationHelper> GenerationHelper;
+			if (!PackageData->IsGenerated())
+			{
+				GenerationHelper = PackageData->GetGenerationHelper();
+			}
+			else
+			{
+				GenerationHelper = Vertex->IsOwnedByCluster() ? PackageData->GetOrFindParentGenerationHelper()
+					: PackageData->GetOrFindParentGenerationHelperNoCache();
+			}
+			if (PlatformAgnosticQueryData.CookAttachments.Artifacts.HasKeyMatch(nullptr, GenerationHelper.GetReference()))
+			{
+				Cluster.BuildDefinitions.AddBuildDefinitionList(PackageName, TargetPlatform,
+					PlatformAgnosticQueryData.CookAttachments.BuildDefinitions.Definitions);
 			}
 		}
 	}
@@ -2327,7 +2566,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 			// This prevents us from trying to readd a packagedata after COTFS called Cluster->RemovePackageData.
 			if (!DependencyVertex.HasBeenPulledIntoCluster())
 			{
-				Cluster.SetOwnedByCluster(DependencyVertex, true);
+				Cluster.AddToCluster(DependencyVertex);
 			}
 			GraphSearch.AddToVisitVertexQueue(DependencyVertex);
 		}
@@ -2408,198 +2647,6 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::AddPlatformDependencyR
 	for (FName DependencyName : Range)
 	{
 		AddPlatformDependency(DependencyName, PlatformIndex, InstigatorType);
-	}
-}
-
-void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachments(int32 PlatformIndex,
-	const ITargetPlatform* TargetPlatform, FFetchPlatformData& FetchPlatformData,
-	FPackagePlatformData& PackagePlatformData, FIncrementalCookAttachments& PlatformAttachments,
-	bool bExploreRuntimeDependencies)
-{
-	bool bFoundBuildDefinitions = false;
-	ICookedPackageWriter* PackageWriter = FetchPlatformData.Writer;
-	FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
-	bool bReportedInstigator = false;
-
-	if (Cluster.IsIncrementalCook())
-	{
-		check(PackagePlatformData.IsIncrementallyUnmodifiedSet());
-		bool bIncrementallyUnmodified = PackagePlatformData.IsIncrementallyUnmodified();
-		bool bShouldIncrementallySkip = bIncrementallyUnmodified;
-		ECookResult CookResult =
-			QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
-			? ECookResult::Succeeded : ECookResult::Failed;
-		bool bPreviouslyCooked =
-			(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success)
-			| (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error);
-		if (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error)
-		{
-			// Recook packages with errors even if they have not changed, so that the error is not hidden from
-			// the output for the incremental cook.
-			bShouldIncrementallySkip = false;
-
-			// INCREMENTALCOOK_TODO: Need to mark a generator package as not incrementally skippable if any of its
-			// generated packages had errors. This will require waiting on the generated package results to be fetched,
-			// and will require care to avoid causing a softlock in the presence of a transitive build dependency
-			// cycle.
-		}
-		if (!QueryPlatformData.CookAttachments.Artifacts.HasSaveResults() && Cluster.TraversalMarkCookable())
-		{
-			// The package was previously committed only as a build dependency, with no attempt made to save its data
-			// because it was not marked reachable in the previous cook. But during this cook, it is marked reachable
-			// so we need to know the results of its save attempt. Therefore we need to cook it and it is not
-			// incrementally skippable.
-			bShouldIncrementallySkip = false;
-		}
-
-		if (Cluster.TraversalMarkCookable())
-		{
-			ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
-			Context.PackageName = PackageName;
-			check(!bIncrementallyUnmodified || !QueryPlatformData.bIncrementallyModifiedInstigated);
-			Context.bIncrementallyUnmodified = bIncrementallyUnmodified;
-			Context.bPreviouslyCooked = bPreviouslyCooked;
-			Context.bInOutShouldIncrementallySkip = bShouldIncrementallySkip;
-			PackageWriter->UpdatePackageModifiedStatus(Context);
-			bShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;		
-		}
-
-		TRefCountPtr<FGenerationHelper> ParentGenerationHelper;
-		if (PackageData->IsGenerated())
-		{
-			// If a GeneratorPackage is incrementally skipped, its generated packages must be incrementally skipped as well
-			FPackageData* ParentPackage = Cluster.PackageDatas.FindPackageDataByPackageName(PackageData->GetParentGenerator());
-			if (ParentPackage)
-			{
-				ParentGenerationHelper = ParentPackage->GetGenerationHelper();
-				const FPackagePlatformData* ParentPlatformData = ParentPackage->GetPlatformDatas().Find(TargetPlatform);
-				if (ParentPlatformData && ParentPlatformData->IsIncrementallySkipped())
-				{
-					bShouldIncrementallySkip = true;
-				}
-			}
-		}
-
-		if (bShouldIncrementallySkip)
-		{
-			// If we incrementally skip a package and we have its previously stored dependencies, try to queue those
-			// dependencies.
-			UE::Cook::FPackageArtifacts& Artifacts = PlatformAttachments.Artifacts;
-			if (Artifacts.IsValid())
-			{
-				// Queue runtime dependencies if we are exploring runtime dependencies, build definitions if
-				// we are queuing those, and always queue build dependencies
-				if (bExploreRuntimeDependencies && PackagePlatformData.IsCookable() && Cluster.bAllowSoftDependencies)
-				{
-					TArray<FName, TInlineAllocator<16>> RuntimeContentDependencies;
-					Artifacts.GetRuntimeContentDependencies(RuntimeContentDependencies);
-					AddPlatformDependencyRange(RuntimeContentDependencies, PlatformIndex, EInstigator::SoftDependency);
-				}
-
-				if (Cluster.bPreQueueBuildDefinitions && PackagePlatformData.IsCookable())
-				{
-					bFoundBuildDefinitions = true;
-					Cluster.BuildDefinitions.AddBuildDefinitionList(PackageName, TargetPlatform,
-						PlatformAttachments.BuildDefinitions.Definitions);
-				}
-
-				TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
-				Artifacts.GetTransitiveBuildDependencies(TransitiveBuildDependencies);
-				for (FName TransitivePackageName : TransitiveBuildDependencies)
-				{
-					AddPlatformDependency(TransitivePackageName, PlatformIndex, EInstigator::BuildDependency);
-				}
-			}
-
-			if (Cluster.TraversalMarkCookable())
-			{
-				// Call SetPlatformCooked instead of just PackagePlatformData.SetCookResults because we might also need
-				// to set OnFirstCookedPlatformAdded
-				PackageData->SetPlatformCooked(TargetPlatform, CookResult);
-				PackagePlatformData.SetIncrementallySkipped(true);
-				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
-				{
-					GenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
-						true /* bIncrementallySkipped */);
-				}
-				if (ParentGenerationHelper)
-				{
-					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
-						true /* bIncrementallySkipped */);
-				}
-				if (PlatformIndex == FirstSessionPlatformIndex && CookResult == ECookResult::Succeeded)
-				{
-					COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
-				}
-				if ((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && !bReportedInstigator)
-				{
-					bReportedInstigator = true;
-					UE_LOGF(LogCook, Display, "Incrementally Skipped %ls, Instigator: { %ls }",
-						*WriteToString<256>(PackageData->GetPackageName()),
-						*PackageData->GetInstigatorAny(EReachability::TargetAll).ToString());
-				}
-
-				// Replay the package's saved data into our collectors of packagedata
-				FEDLCookCheckerThreadState::Get().Add(TargetPlatform, QueryPlatformData.CookAttachments.ImportsCheckerData,
-					PackageData->GetPackageName());
-				TConstArrayView<FReplicatedLogData> LogMessages = QueryPlatformData.CookAttachments.LogMessages;
-				if (!LogMessages.IsEmpty() && !PackageData->HasReplayedLogMessages())
-				{
-					Cluster.COTFS.LogHandler->ReplayLogsFromIncrementallySkipped(PackageData->GetPackageName(),
-						LogMessages);
-					PackageData->SetHasReplayedLogMessages(true);
-				}
-			}
-			else
-			{
-				// Mark the package as already committed.
-				PackagePlatformData.SetCommitted(true);
-			}
-
-			Cluster.SetWasMarkedSkipped(*Vertex, true);
-		}
-		else
-		{
-			if (Cluster.TraversalMarkCookable())
-			{
-				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
-				{
-					GenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
-						false /* bIncrementallySkipped */);
-				}
-				if (ParentGenerationHelper)
-				{
-					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
-						false /* bIncrementallySkipped */);
-				}
-			}
-		}
-	}
-
-	if (Cluster.bPreQueueBuildDefinitions && !bFoundBuildDefinitions)
-	{
-		FQueryPlatformData& PlatformAgnosticQueryData = Vertex->GetPlatformData()[PlatformAgnosticPlatformIndex];
-
-		if (PlatformAgnosticQueryData.bSchedulerThreadFetchCompleted
-			&& PlatformAgnosticQueryData.CookAttachments.Artifacts.IsValid())
-		{
-			const FAssetPackageData* OverrideAssetPackageData = nullptr;
-			TRefCountPtr<FGenerationHelper> GenerationHelper;
-			if (!PackageData->IsGenerated())
-			{
-				GenerationHelper = PackageData->GetGenerationHelper();
-			}
-			else
-			{
-				GenerationHelper = Vertex->IsOwnedByCluster() ? PackageData->GetOrFindParentGenerationHelper()
-					: PackageData->GetOrFindParentGenerationHelperNoCache();
-			}
-			if (PlatformAgnosticQueryData.CookAttachments.Artifacts.HasKeyMatch(nullptr, GenerationHelper.GetReference()))
-			{
-				Cluster.BuildDefinitions.AddBuildDefinitionList(PackageName, TargetPlatform,
-					PlatformAgnosticQueryData.CookAttachments.BuildDefinitions.Definitions);
-			}
-		}
 	}
 }
 
@@ -2877,8 +2924,9 @@ void FRequestCluster::FQueryVertexBatch::Send()
 		}
 		FFetchPlatformData& FetchPlatformData = ThreadSafeOnlyVars.FetchPlatforms[PlatformIndex];
 
-		if (ThreadSafeOnlyVars.Cluster.IsIncrementalCook() // Only FetchCookAttachments if our cookmode supports it.
-															// Otherwise keep them all empty
+		if (
+			// Only FetchCookAttachments if our cookmode supports it, otherwise keep them all empty.
+			(ThreadSafeOnlyVars.Cluster.IsIncrementalCook())
 			&& !FetchPlatformData.bIsPlatformAgnosticPlatform // The PlatformAgnosticPlatform has no stored
 															// CookAttachments; always use empty
 			&& !FetchPlatformData.bIsCookerLoadingPlatform // The CookerLoadingPlatform has no stored CookAttachments;
