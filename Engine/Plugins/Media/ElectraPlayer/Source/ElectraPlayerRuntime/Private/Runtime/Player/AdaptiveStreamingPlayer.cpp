@@ -4606,10 +4606,9 @@ void FAdaptiveStreamingPlayer::InternalPause()
 void FAdaptiveStreamingPlayer::InternalResume()
 {
 	// Cannot resume when in error state or when stream has reached the end.
-	if (CurrentState != EPlayerState::eState_Error && StreamState != EStreamState::eStream_ReachedEnd)
+	if (PipelineState == EPipelineState::ePipeline_Stopped && CurrentState != EPlayerState::eState_Error && StreamState != EStreamState::eStream_ReachedEnd)
 	{
 		// Start rendering.
-		check(PipelineState == EPipelineState::ePipeline_Stopped);
 		StartRendering();
 		PipelineState = EPipelineState::ePipeline_Running;
 
