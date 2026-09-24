@@ -161,16 +161,6 @@ namespace Chaos
 			const FReal CullDistance, 
 			const FCollisionContext& Context);
 
-		/**
-		 * @brief Update cached manifold when pair bounds no longer overlap.
-		 * The pair remains active if any manifold points are retained this frame.
-		 * @return The number of collision constraints that were activated
-		 */
-		UE_INTERNAL int32 UpdateManifoldCacheOnly(
-			const FRealSingle CullDistance,
-			const FVec3f& RelativeMovement,
-			const FCollisionContext& Context);
-
 		FParticlePairMidPhase& MidPhase;
 		FPBDCollisionConstraintPtr Constraint;
 		FGeometryParticleHandle* Particle0;

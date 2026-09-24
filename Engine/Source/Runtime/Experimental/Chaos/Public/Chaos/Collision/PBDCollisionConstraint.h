@@ -41,9 +41,6 @@ namespace Chaos
 
 	extern int32 Chaos_Collision_MaxManifoldPoints;
 
-	// The maximum number of points in a cached manifold (see FPBDCollisionConstraint::InitManifoldCache)
-	UE_INTERNAL inline constexpr int32 Chaos_Collision_ManifoldCacheMaxPoints = 4;
-
 	/*
 	 * @brief Material properties for a collision constraint
 	*/
@@ -148,7 +145,6 @@ namespace Chaos
 				uint8 bEnableDistanceCheck : 1;
 				uint8 bEnableManifoldUpdate : 1;
 				uint8 bIsProbe : 1;
-				uint8 bEnableIncrementalManifold : 1;
 			};
 			uint8 Bits;
 		};
@@ -515,11 +511,11 @@ namespace Chaos
 		bool GetUseManifold() const { return Flags.bUseManifold; }
 
 		// Whether we can use incremental manifolds (updated each iteration)
-		bool GetUseIncrementalManifold() const { return Flags.bUseManifold && BoundsTestFlags.bEnableIncrementalManifold; }
+		bool GetUseIncrementalManifold() const { return Flags.bUseIncrementalManifold; }
 
 		// Whether we run collision detection every iteration (true if we are not using one shot manifolds)
 		// NOTE: This is initially set based on whether are allowing incremental manifolds
-		bool GetUseIncrementalCollisionDetection() const { return !Flags.bUseManifold || BoundsTestFlags.bEnableIncrementalManifold; }
+		bool GetUseIncrementalCollisionDetection() const { return !Flags.bUseManifold || Flags.bUseIncrementalManifold; }
 
 		// Initial overlap depenetration velocity from the maximum of the two bodies
 		FRealSingle GetInitialOverlapDepenetrationVelocity() const { return InitialOverlapDepenetrationVelocity; }
@@ -619,18 +615,10 @@ namespace Chaos
 		{
 			if (ContactPoint.IsSet())
 			{
-				if (Flags.bUseManifoldCache)
+				int32 ManifoldPointIndex = AddManifoldPoint(ContactPoint);
+				if (ManifoldPoints[ManifoldPointIndex].ContactPoint.Phi < GetPhi())
 				{
-					// Note: Cache mode admits a candidate only when it is within the retention threshold (see MergeManifoldCacheContact).
-					MergeManifoldCacheContact(ContactPoint);
-				}
-				else
-				{
-					int32 ManifoldPointIndex = AddManifoldPoint(ContactPoint);
-					if (ManifoldPoints[ManifoldPointIndex].ContactPoint.Phi < GetPhi())
-					{
-						ClosestManifoldPointIndex = ManifoldPointIndex;
-					}
+					ClosestManifoldPointIndex = ManifoldPointIndex;
 				}
 			}
 		}
@@ -644,19 +632,6 @@ namespace Chaos
 		inline void SetOneShotManifoldContacts(const TArrayView<const FContactPoint>& ContactPoints)
 		{
 			ResetActiveManifoldContacts();
-
-			if (Flags.bUseManifoldCache)
-			{
-				for (const FContactPoint& ContactPoint : ContactPoints)
-				{
-					if (ContactPoint.IsSet() && (ContactPoint.Phi < CullDistance))
-					{
-						MergeManifoldCacheContact(FContactPointf(ContactPoint));
-					}
-				}
-				return;
-			}
-			// else:
 
 			FReal MinPhi = TNumericLimits<FReal>::Max();
 			
@@ -738,14 +713,6 @@ namespace Chaos
 		CHAOS_API bool TryAddManifoldContact(const FContactPoint& ContactPoint);
 		CHAOS_API bool TryInsertManifoldContact(const FContactPoint& ContactPoint);
 
-		UE_INTERNAL bool GetUseManifoldCache() const { return Flags.bUseManifoldCache; }
-
-		// The per-pair manifold cache retention threshold (cm), computed in InitManifoldCache()
-		UE_INTERNAL FRealSingle GetManifoldCacheRetentionThreshold() const { return ManifoldCacheRetentionThreshold; }
-
-		UE_INTERNAL void InitManifoldCache(const FRealSingle RetentionScale);
-		UE_INTERNAL void UpdateManifoldCache();
-
 		// The GJK warm-start data. This is updated directly in the narrow phase
 		FGJKSimplexData& GetGJKWarmStartData() { return GJKWarmStartData; }
 
@@ -812,7 +779,7 @@ namespace Chaos
 
 		FORCEINLINE void ResetSolverResults()
 		{
-			// NOTE: does not initialize any manifold point data. All properties will be written to in SetSolverResults
+			// NOTE: does not initalize any manifold point data. All properties will be written to in SetSolverResults
 			//SavedManifoldPoints.SetNum(ManifoldPoints.Num());
 			SavedManifoldPoints.Reset(ManifoldPoints.Num());
 			ManifoldPointResults.SetNum(ManifoldPoints.Num());
@@ -958,22 +925,11 @@ namespace Chaos
 			ManifoldPoint.TargetPhi = FRealSingle(0);
 			ManifoldPoint.InitialPhi = FRealSingle(0);
 			ManifoldPoint.Flags.Reset();
-			if (Flags.bUseManifoldCache)
-			{
-				// A zero normal marks the point as not yet frozen (see UpdateManifoldCache)
-				ManifoldPointCacheNormals[ManifoldPointIndex] = FVec3f(0);
-			}
 		}
 
 		inline int32 AddManifoldPoint(const FContactPointf& ContactPoint)
 		{
-			const int32 ManifoldPointIndex = ManifoldPoints.AddUninitialized();	// Note: no initialization (see InitManifoldPoint)
-			if (Flags.bUseManifoldCache)
-			{
-				// Grow the normals array before InitManifoldPoint, which writes to it.
-				const int32 CacheNormalIndex = ManifoldPointCacheNormals.AddUninitialized();
-				checkSlow(CacheNormalIndex == ManifoldPointIndex);
-			}
+			int32 ManifoldPointIndex = ManifoldPoints.AddUninitialized();	// Note: no initialization (see InitManifoldPoint)
 			InitManifoldPoint(ManifoldPointIndex, ContactPoint);
 			return ManifoldPointIndex;
 		}
@@ -995,58 +951,6 @@ namespace Chaos
 
 		CHAOS_API void LogOneShotManifoldError(const int32 MaxManifoldPoints, const TArrayView<const FContactPoint>& ContactPoints);
 
-		bool MergeManifoldCacheContact(const FContactPointf& ContactPoint);
-
-		// Clear all manifold points, even the cached ones (see GetUseManifoldCache()).
-		void ForceResetActiveManifoldContacts();
-
-		// Cached manifold mode only: the world-space normal frozen when the point was created or last overwritten.
-		inline FVec3f GetManifoldPointCacheNormal(const int32 ManifoldPointIndex) const
-		{
-			checkSlow(Flags.bUseManifoldCache);
-			return ManifoldPointCacheNormals[ManifoldPointIndex];
-		}
-
-		inline void SetManifoldPointCacheNormal(const int32 ManifoldPointIndex, const FVec3f& WorldNormal)
-		{
-			checkSlow(Flags.bUseManifoldCache);
-			ManifoldPointCacheNormals[ManifoldPointIndex] = WorldNormal;
-		}
-
-		inline bool IsManifoldPointCacheValid() const
-		{
-			return Flags.bUseManifoldCache
-				? (ManifoldPointCacheNormals.Num() == ManifoldPoints.Num())
-				: (ManifoldPointCacheNormals.Num() == 0);
-		}
-
-		inline void RemoveManifoldPointAt(const int32 ManifoldPointIndex)
-		{
-			ManifoldPoints.RemoveAt(ManifoldPointIndex);
-			if (Flags.bUseManifoldCache)
-			{
-				// Keep the capacity: shrinking here would reallocate every time a cached point is dropped
-				ManifoldPointCacheNormals.RemoveAt(ManifoldPointIndex, EAllowShrinking::No);
-			}
-		}
-
-		inline void ResetManifoldPoints()
-		{
-			ManifoldPoints.Reset();
-			ManifoldPointCacheNormals.Reset();
-		}
-
-		// Replaces the manifold with a single point
-		inline void SetSingleManifoldPoint(const FContactPointf& ContactPoint)
-		{
-			ManifoldPoints.SetNum(1);
-			if (Flags.bUseManifoldCache)
-			{
-				ManifoldPointCacheNormals.SetNum(1, EAllowShrinking::No);
-			}
-			InitManifoldPoint(0, ContactPoint);
-		}
-
 		union FFlags
 		{
 			FFlags() : Bits(0) {}
@@ -1055,14 +959,14 @@ namespace Chaos
 				uint16 bIsCurrent : 1;					// Was this constraint activated this tick and therefore in the current tick's active list (note: it may subsequently be disabled for various reasons)
 				uint16 bDisabled : 1;					// Is this contact disabled (by the user or because cull distance is exceeded)
 				uint16 bUseManifold : 1;				// Should we use contact manifolds or single points (faster but poor behaviour)
-				uint16 bUseManifoldCache : 1;			// Whether cached manifold mode is enabled for this constraint (see InitManifoldCache)
+				uint16 bUseIncrementalManifold : 1;		// Do we need to run incremental collision detection (only LavelSets now)
 				uint16 bCanRestoreManifold : 1;			// Can we try to restore the manifold this frame (set following narrowphase, cleared when reset for some reason)
 				uint16 bWasManifoldRestored : 1;		// Did we restore the manifold this frame
 				uint16 bIsQuadratic0 : 1;				// Is the first shape a sphere or capsule
 				uint16 bIsQuadratic1 : 1;				// Is the second shape a sphere or capsule
 				uint16 bIsProbe : 1;					// Is this constraint currently a probe
 				uint16 bCCDEnabled : 1;					// Is CCD enabled for the current tick
-				uint16 bCCDSweepEnabled : 1;				// If this is a CCD constraint, do we want to enable the sweep/rewind phase?
+				uint16 bCCDSweepEnabled: 1;				// If this is a CCD constraint, do we want to enable the sweep/rewind phase?
 				uint16 bModifierApplied : 1;			// Was a constraint modifier applied this tick
 				uint16 bMaterialSet : 1;				// Has the material been set (or does it need to be reset)
 				uint16 bInitialContact : 1;				// Is this contact considered an initial contact
@@ -1071,20 +975,7 @@ namespace Chaos
 			};
 			uint16 Bits;
 		};
-		static_assert(sizeof(FFlags) == 2, "Unexpected size for FPBDCollisionConstraint::FFlags");
-
-		template<typename T>
-		using TManifoldPointArray = TArray<T, TInlineAllocator<4>>;
-
-		// Note: never resize ManifoldPoints directly. Use AddManifoldPoint, RemoveManifoldPointAt,
-		// ResetManifoldPoints and SetSingleManifoldPoint so that ManifoldPointCacheNormals stays in step.
-		TManifoldPointArray<FManifoldPoint> ManifoldPoints;
-		TManifoldPointArray<FSavedManifoldPoint> SavedManifoldPoints;
-		TManifoldPointArray<FManifoldPointResult> ManifoldPointResults;
-
-		// Cached manifold mode only: world-space contact normal for each cached manifold point
-		// indexed in accordance with the ManifoldPoints array.
-		TArray<FVec3f> ManifoldPointCacheNormals;
+		static_assert(sizeof(FFlags) == 2, "Unexpected size for FPBDCollisionConstraint::FFLags");
 
 		// The margins to use during collision detection. We don't always use the margins on the shapes directly.
 		// E.g., we use the smallest non-zero margin for 2 convex shapes. See InitMarginsAndTolerances
@@ -1108,33 +999,15 @@ namespace Chaos
 		// Relative movement on the last tick: (V0 - V1).Dt.
 		FVec3f RelativeMovement;
 
+		FPBDCollisionConstraintContainerCookie ContainerCookie;
+		Private::FCollisionSortKey CollisionSortKey;
+
 		// The collision tolerance is used to determine whether a new contact matches an old on. It is derived from the
 		// margins of the two shapes, as well as their types
 		FRealSingle CollisionTolerance;
 
-		FPBDCollisionConstraintContainerCookie ContainerCookie;
-		Private::FCollisionSortKey CollisionSortKey;
-
-		// The cached manifold retention threshold (in cms). Computed once at constraint
-		// creation time from the shape sizes or the per-shape retention overrides (see InitManifoldCache).
-		FRealSingle ManifoldCacheRetentionThreshold;
-
 		// The index into ManifoldPoints of the point with the lowest Phi
 		int32 ClosestManifoldPointIndex;
-
-		FRealSingle Stiffness;
-
-		// The lowest InitialPhi value of all saved manifold points. This is used when we add new points to
-		// the manifold but are still in the depenetrating phase to limit the initial overlap.
-		// We don't want the new point to cause a pop but also don't want all new contacts to be initial overlaps
-		// when we were already separated at some point in the past.
-		FRealSingle MinInitialPhi;
-
-		// If we have initial overlap, the depenetration speed
-		FRealSingle InitialOverlapDepenetrationVelocity;
-
-		// Value in range [0,1] used to interpolate P between [X,P] that we will roll back to when solving at time of impact.
-		FRealSingle CCDTimeOfImpact;
 
 		// The shape transforms at the current particle transforms
 		FRigidTransform3 ShapeWorldTransforms[2];
@@ -1151,13 +1024,33 @@ namespace Chaos
 		FGJKSimplexData GJKWarmStartData;
 
 		FPBDCollisionConstraintMaterial Material;
-
-		// @todo(chaos): These are only needed here to support incremental collision detection for LevelSet. Fix this.
-		const FSolverBody* SolverBodies[2];
+		FRealSingle Stiffness;
 
 		FFlags Flags;
 		Private::FImplicitBoundsTestFlags BoundsTestFlags;
 		EContactShapesType ShapesType;
+
+		template<typename T>
+		using TManifoldPointArray = TArray<T, TInlineAllocator<4>>;
+
+		TManifoldPointArray<FSavedManifoldPoint> SavedManifoldPoints;
+		TManifoldPointArray<FManifoldPoint> ManifoldPoints;
+		TManifoldPointArray<FManifoldPointResult> ManifoldPointResults;
+
+		// The lowest InitialPhi value of all saved manifold points. This is used when we add new points to
+		// the manifold but are still in the depenetrating phase to limit the initial overlap. 
+		// We don't want the new point to cause a pop but also don't want all new contacts to be initial overlaps
+		// when we were already separated at some point in the past.
+		FRealSingle MinInitialPhi;
+
+		// If we have initial overlap, the depenetration speed
+		FRealSingle InitialOverlapDepenetrationVelocity;
+
+		// Value in range [0,1] used to interpolate P between [X,P] that we will rollback to when solving at time of impact.
+		FRealSingle CCDTimeOfImpact;
+
+		// @todo(chaos): These are only needed here to support incremental collision detection for LevelSet. Fix this.
+		const FSolverBody* SolverBodies[2];
 
 		// The penetration at which CCD contacts get processed following a CCD sweep test.
 		// NOTE: also see GeometryParticle CCDAxisThreshold, which is used to determine when to enable sweeping during collision detection.
@@ -1170,9 +1063,6 @@ namespace Chaos
 
 		friend class ::FChaosVDDataWrapperUtils;
 	};
-
-	// Note: Constraints are pooled in contiguous blocks. So we try to limit their size. Raise this upper bound deliberately.
-	static_assert(sizeof(FPBDCollisionConstraint) <= 1648, "Unexpected size for FPBDCollisionConstraint");
 
 
 	UE_DEPRECATED(4.27, "FCollisionConstraintBase has been removed and folded into FPBDCollisionConstraint. Use FPBDCollisionConstraint")

@@ -167,7 +167,7 @@ FChaosVDConstraint FChaosVDDataWrapperUtils::BuildConstraintDataWrapperFromConst
 	WrappedConstraintData.bIsCurrent = InConstraint.Flags.bIsCurrent;
 	WrappedConstraintData.bDisabled = InConstraint.Flags.bDisabled;
 	WrappedConstraintData.bUseManifold = InConstraint.Flags.bUseManifold;
-	WrappedConstraintData.bUseIncrementalManifold = InConstraint.GetUseIncrementalManifold();
+	WrappedConstraintData.bUseIncrementalManifold = InConstraint.Flags.bUseIncrementalManifold;
 	WrappedConstraintData.bCanRestoreManifold = InConstraint.Flags.bCanRestoreManifold;
 	WrappedConstraintData.bWasManifoldRestored = InConstraint.Flags.bWasManifoldRestored;
 	WrappedConstraintData.bIsQuadratic0 = InConstraint.Flags.bIsQuadratic0;

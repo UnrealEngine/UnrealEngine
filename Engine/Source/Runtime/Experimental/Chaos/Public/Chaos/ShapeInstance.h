@@ -684,11 +684,6 @@ namespace Chaos
 		const FCollisionData& GetCollisionData() const { return CollisionData; }
 		void SetCollisionData(const FCollisionData& Data) { CollisionData = Data; }
 
-		// Optional override for the shape's retention threshold (see "p.Chaos.Collision.ManifoldCache.RetentionScale"
-		// for automatic threshold computation). A value <= 0 means "unset" (default).
-		UE_INTERNAL FRealSingle GetManifoldCacheRetentionOverride() const { return CollisionData.ManifoldCacheRetentionOverride; }
-		UE_INTERNAL void SetManifoldCacheRetentionOverride(const FRealSingle InOverride) { CollisionData.ManifoldCacheRetentionOverride = InOverride; }
-
 		const FMaterialData& GetMaterialData() const { return GetMaterialDataImpl(); }
 		void SetMaterialData(const FMaterialData& Data) { SetMaterialDataImpl(Data); }
 

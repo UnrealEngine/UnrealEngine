@@ -26,8 +26,6 @@ namespace Chaos
 			, bDeferNarrowPhase(false)
 			, bAllowManifolds(true)
 			, bAllowManifoldReuse(true)
-			, bAllowManifoldCache(false)
-			, ManifoldCacheRetentionScale(0.02f)
 			, bAllowCCD(true)
 			, bAllowMACD(false)
 			, EvolutionName()
@@ -62,16 +60,6 @@ namespace Chaos
 
 		// Whether we can reuse manifolds between frames if contacts have not moved far
 		bool bAllowManifoldReuse;
-
-		// Whether manifold points can be cached across frames within a retention envelope
-		// instead of being rebuilt from scratch every frame.
-		// Off by default (and for RBAN). See "p.Chaos.Collision.ManifoldCache.Enabled".
-		UE_INTERNAL bool bAllowManifoldCache;
-
-		// Cached contact manifolds: unitless scale applied to a shape's size metric to derive the shape's contribution
-		// to a pair's retention threshold when the shape has no override (see FShapeInstance::SetManifoldCacheRetentionOverride).
-		// Read when a constraint is created. See "p.Chaos.Collision.ManifoldCache.RetentionScale".
-		UE_INTERNAL FRealSingle ManifoldCacheRetentionScale;
 
 		// Whether CCD is allowed (disabled by default for RBAN)
 		bool bAllowCCD;

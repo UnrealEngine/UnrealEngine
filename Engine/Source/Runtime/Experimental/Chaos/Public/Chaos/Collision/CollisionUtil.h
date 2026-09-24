@@ -77,9 +77,6 @@ namespace Chaos
 				Flags.bEnableManifoldUpdate = Flags.bEnableManifoldUpdate && !bIsMesh0 && !bIsMesh1;
 			}
 
-			// Only levelsets use incremental collision manifolds
-			Flags.bEnableIncrementalManifold = bIsLevelSet;
-
 			// Mark probe flag now so we know which GenerateCollisions to use
 			// @todo(chaos): it looks like this can be changed by a collision modifier so we should not be caching it
 			Flags.bIsProbe = Shape0->GetIsProbe() || Shape1->GetIsProbe();
