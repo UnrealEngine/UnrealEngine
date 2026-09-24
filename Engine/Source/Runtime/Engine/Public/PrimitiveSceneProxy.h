@@ -874,6 +874,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline bool TreatAsBackgroundForOcclusion() const { return bTreatAsBackgroundForOcclusion; }
 	inline bool ShouldNotifyOnWorldAddRemove() const { return bShouldNotifyOnWorldAddRemove; }
 	inline bool IsForceHidden() const {return bForceHidden;}
+	inline bool CanBeHiddenByRuntimeVirtualTexture() const { return !bVirtualTextureMainPassDrawAlways; }
 	inline bool ShouldReceiveMobileCSMShadows() const { return bReceiveMobileCSMShadows; }
 	inline bool IsRayTracingFarField() const { return bRayTracingFarField; }
 	inline int32 GetRayTracingGroupId() const { return RayTracingGroupId; }

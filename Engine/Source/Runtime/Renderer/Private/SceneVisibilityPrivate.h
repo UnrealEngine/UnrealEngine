@@ -496,6 +496,7 @@ public:
 	FSceneViewState* ViewState;
 	int32 ViewIndex;
 	FViewElementPDI ViewElementPDI;
+	bool bRuntimeVirtualTexturesHidePrimitives;
 
 private:
 	void BeginInitVisibility();
@@ -985,6 +986,10 @@ public:
 		OutOcclusionFlags = static_cast<EOcclusionFlags::Type>(PrimitiveOcclusionFlags[ScenePrimitiveId]);
 
 		bool bCanBeOccluded = EnumHasAnyFlags(EOcclusionFlags::CanBeOccluded, OutOcclusionFlags);
+		if (bRuntimeVirtualTexturesHidePrimitives && EnumHasAnyFlags(EOcclusionFlags::CanBeHiddenByRuntimeVirtualTexture, OutOcclusionFlags))
+		{
+			bCanBeOccluded = false;
+		}
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
@@ -1151,6 +1156,7 @@ protected:
 	const bool bUseOcclusionFeedback;
 	const bool bHistoryIdCacheEnabled;
 	const bool bNewlyConsideredBBoxExpandActive;
+	const bool bRuntimeVirtualTexturesHidePrimitives;
 };
 
 class FGPUOcclusion

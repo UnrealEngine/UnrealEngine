@@ -92,6 +92,10 @@ void UpdatePrimitiveOcclusionFlags(const FScene& Scene, FPersistentPrimitiveInde
 	{
 		OcclusionFlags |= EOcclusionFlags::IsForceHidden;
 	}
+	if (Proxy->CanBeHiddenByRuntimeVirtualTexture())
+	{
+		OcclusionFlags |= EOcclusionFlags::CanBeHiddenByRuntimeVirtualTexture;
+	}
 
 	OcclusionFlagsRW[ScenePrimitiveId] = OcclusionFlags;
 }

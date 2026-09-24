@@ -267,6 +267,8 @@ namespace EOcclusionFlags
 		HasSubprimitiveQueries = 0x10,
 		/** Indicates that the primitive is forced hidden and does not need to be occlusion tested. */
 		IsForceHidden = 0x20,
+		/** Indicates the primitive can be hidden from the main pass in views where runtime virtual textures hide primitives.*/
+		CanBeHiddenByRuntimeVirtualTexture = 0x40,
 	};
 };
 

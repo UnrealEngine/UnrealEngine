@@ -2830,6 +2830,29 @@ static void ComputeDynamicMeshRelevance(
 
 ///////////////////////////////////////////////////////////////////////////////
 
+/** 
+ * Returns true if the scene has runtime virtual textures that hide primitives in the view. 
+ * Must match FPrimitiveSceneProxy::IsShown(). 
+*/
+static bool DoRuntimeVirtualTexturesHidePrimitives(FScene const& Scene, FViewInfo const& View)
+{
+	if (View.bIsVirtualTexture)
+	{
+		return false;
+	}
+
+	uint8 bHideMaskEditor, bHideMaskGame;
+	Scene.GetRuntimeVirtualTextureHidePrimitiveMask(bHideMaskEditor, bHideMaskGame);
+
+#if WITH_EDITOR
+	if (View.Family->EngineShowFlags.Editor)
+	{
+		return bHideMaskEditor != 0 && !View.Family->EngineShowFlags.VirtualTexturePrimitives;
+	}
+#endif
+	return bHideMaskGame != 0;
+}
+
 FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, const FGPUOcclusionState& InOcclusionState)
 	: ViewPacket(InViewPacket)
 	, View(ViewPacket.View)
@@ -2860,6 +2883,7 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 	, bNewlyConsideredBBoxExpandActive(
 		(GExpandNewlyOcclusionTestedBBoxesAmount > 0.0f || GExpandNewlyOcclusionTestedBBoxesScreenSpace > 0.0f) &&
 		GFramesToExpandNewlyOcclusionTestedBBoxes > 0 && GFramesNotOcclusionTestedToExpandBBoxes > 0)
+	, bRuntimeVirtualTexturesHidePrimitives(ViewPacket.bRuntimeVirtualTexturesHidePrimitives)
 {}
 
 template <bool bIsParallel, typename VisitorType>
@@ -3954,6 +3978,7 @@ FVisibilityViewPacket::FVisibilityViewPacket(FVisibilityTaskData& InTaskData, FS
 	, ViewState(GetSceneViewState(InView))
 	, ViewIndex(InViewIndex)
 	, ViewElementPDI(&View, nullptr, nullptr)
+	, bRuntimeVirtualTexturesHidePrimitives(DoRuntimeVirtualTexturesHidePrimitives(Scene, View))
 {
 	if (ViewState && !View.Family->EngineShowFlags.Wireframe && DoOcclusionQueries(*View.Family))
 	{
