@@ -11,18 +11,18 @@
 class FRHICommandListBase;
 class FRHIComputeCommandList;
 struct FRayTracingGeometryBuildParams;
+class FRayTracingGeometryManager;
 
 namespace RayTracing
 {
 	RENDERCORE_API bool ShouldForceRuntimeBLAS();
 
-#if RHI_RAYTRACING
 	/**
 	 * Builds the given acceleration structures using transient scratch buffers, split into batches that fit r.RayTracing.MaxAccelerationStructureBuildScratchSize.
 	 * ScratchSizes must have one entry per Params entry, matching its BuildMode (build or update scratch size).
 	 */
 	RENDERCORE_API void BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList, TConstArrayView<FRayTracingGeometryBuildParams> Params, TConstArrayView<uint64> ScratchSizes);
-#endif
+	RENDERCORE_API void BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList, TConstArrayView<FRHIOpacityMicromapBuildParams> Params, TConstArrayView<uint64> ScratchSizes);
 }
 
 enum class ERTAccelerationStructureBuildPriority : uint8
@@ -33,6 +33,70 @@ enum class ERTAccelerationStructureBuildPriority : uint8
 	Low,
 	Skip
 };
+
+namespace RayTracing
+{
+	class FOpacityMicromapArray : public FRenderResource
+	{
+	public:
+		struct FEntryDesc
+		{
+			uint32 ByteOffset = 0;
+			uint16 SubdivisionLevel = 0;
+			bool bTwoState = true;
+
+			friend inline FArchive& operator<<(FArchive& Ar, FEntryDesc& Desc)
+			{
+				Ar << Desc.ByteOffset;
+				Ar << Desc.SubdivisionLevel;
+				Ar << Desc.bTwoState;
+				return Ar;
+			}
+		};
+
+		RENDERCORE_API void SetData(TConstArrayView<uint8> InData, TConstArrayView<FEntryDesc> InEntries);
+
+		RENDERCORE_API void Serialize(FArchive& Ar);
+
+		RENDERCORE_API void DiscardCPUData();
+
+		FRHIOpacityMicromapArray* GetRHI() const
+		{
+			return OpacityMicromapArrayRHI;
+		}
+
+		const FRHIOpacityMicromapArraySize& GetSizeInfo() const
+		{
+			return SizeInfo;
+		}
+
+		// FRenderResource interface
+
+		virtual FString GetFriendlyName() const override { return TEXT("RayTracing::OpacityMicromapArray"); }
+
+		RENDERCORE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+		RENDERCORE_API virtual void ReleaseRHI() override;
+
+	protected:
+
+		FRHIOpacityMicromapArrayDesc GetRHIDesc() const;
+
+		void RequestBuild(FRHICommandListBase& RHICmdList, ERTAccelerationStructureBuildPriority InBuildPriority);
+		void RemoveBuildRequest();
+
+		FOpacityMicromapArrayRHIRef OpacityMicromapArrayRHI;
+		FRHIOpacityMicromapArraySize SizeInfo;
+
+		TResourceArray<uint8> Data;
+		TArray<FEntryDesc> Entries;
+
+#if RHI_RAYTRACING
+		RayTracing::FOpacityMicromapBuildRequestHandle BuildRequestHandle;
+#endif // RHI_RAYTRACING
+
+		friend class ::FRayTracingGeometryManager;
+	};
+}
 
 /** A ray tracing geometry resource */
 class FRayTracingGeometry : public FRenderResource

@@ -27,14 +27,14 @@ bool RayTracing::ShouldForceRuntimeBLAS()
 	return bDebugForceRuntimeBLAS;
 }
 
-#if RHI_RAYTRACING
-
 static TAutoConsoleVariable<int32> CVarMaxAccelerationStructureBuildScratchSize(
 	TEXT("r.RayTracing.MaxAccelerationStructureBuildScratchSize"),
 	-1,
 	TEXT("Set the maximum size in bytes of scratch buffer used for acceleration structures build. Setting it to 0 will serialize all builds. (default 2GB)"));
 
-void RayTracing::BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList, TConstArrayView<FRayTracingGeometryBuildParams> Params, TConstArrayView<uint64> ScratchSizes)
+// Splits the builds into batches that fit in a single scratch buffer, since RHI buffers are limited to 2GB.
+template <typename BuildParamsType>
+static void BuildAccelerationStructuresInScratchBatches(FRHIComputeCommandList& RHICmdList, TConstArrayView<BuildParamsType> Params, TConstArrayView<uint64> ScratchSizes)
 {
 	checkf(Params.Num() == ScratchSizes.Num(), TEXT("Expected one scratch size per build param (%d params, %d sizes)."), Params.Num(), ScratchSizes.Num());
 
@@ -99,7 +99,164 @@ void RayTracing::BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList,
 	}
 }
 
+void RayTracing::BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList, TConstArrayView<FRayTracingGeometryBuildParams> Params, TConstArrayView<uint64> ScratchSizes)
+{
+	BuildAccelerationStructuresInScratchBatches(RHICmdList, Params, ScratchSizes);
+}
+
+void RayTracing::BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList, TConstArrayView<FRHIOpacityMicromapBuildParams> Params, TConstArrayView<uint64> ScratchSizes)
+{
+	BuildAccelerationStructuresInScratchBatches(RHICmdList, Params, ScratchSizes);
+}
+
+namespace RayTracing
+{
+	static ERHIOpacityMicromapFormat GetOpacityMicromapFormat(bool bTwoState)
+	{
+		return bTwoState ? ERHIOpacityMicromapFormat::TwoState : ERHIOpacityMicromapFormat::FourState;
+	}
+
+	void FOpacityMicromapArray::SetData(TConstArrayView<uint8> InData, TConstArrayView<FEntryDesc> InEntries)
+	{
+		checkf(!OpacityMicromapArrayRHI.IsValid(), TEXT("Must ReleaseRHI() before changing data."));
+
+		Data.Empty(InData.Num());
+		Data.AddUninitialized(InData.Num());
+		FMemory::Memcpy(Data.GetData(), InData.GetData(), Data.Num());
+
+		Entries = InEntries;
+	}
+
+	void FOpacityMicromapArray::Serialize(FArchive& Ar)
+	{
+		Data.BulkSerialize(Ar);
+
+		Ar << Entries;
+	}
+
+	void FOpacityMicromapArray::DiscardCPUData()
+	{
+		Data.SetAllowCPUAccess(false);
+		Data.Discard();
+	}
+	
+	FRHIOpacityMicromapArrayDesc FOpacityMicromapArray::GetRHIDesc() const
+	{
+		FRHIOpacityMicromapArrayDesc Desc;
+		Desc.OwnerName = GetOwnerName();
+		static const FName OpacityMicromapArrayName("OpacityMicromapArray");
+		static int32 DebugNumber = 0;
+		Desc.DebugName = FDebugName(OpacityMicromapArrayName, DebugNumber++);
+
+		for (const FEntryDesc& Entry : Entries)
+		{
+			const ERHIOpacityMicromapFormat Format = GetOpacityMicromapFormat(Entry.bTwoState);
+
+			FRHIOpacityMicromapHistogramEntry* HistogramEntry = Desc.HistogramDesc.FindByPredicate(
+				[&Entry, Format](const FRHIOpacityMicromapHistogramEntry& Candidate)
+				{
+					return Candidate.SubdivisionLevel == Entry.SubdivisionLevel && Candidate.Format == Format;
+				});
+
+			if (HistogramEntry == nullptr)
+			{
+				HistogramEntry = &Desc.HistogramDesc.AddDefaulted_GetRef();
+				HistogramEntry->SubdivisionLevel = Entry.SubdivisionLevel;
+				HistogramEntry->Format = Format;
+			}
+
+			++HistogramEntry->Num;
+		}
+
+		return Desc;
+	}
+
+	void FOpacityMicromapArray::RequestBuild(FRHICommandListBase& RHICmdList, ERTAccelerationStructureBuildPriority InBuildPriority)
+	{
+#if RHI_RAYTRACING
+		checkf(OpacityMicromapArrayRHI.IsValid(), TEXT("OpacityMicromapArray must be initialized before calling RequestBuild(...)."));
+
+		// The build reads the raw micromap payload directly from GPU memory, so upload Data into a buffer the array build can address.
+		// The buffer is only an input to the build, so ownership is handed to the build request and it is released as soon as the build has been kicked off.
+		// Note that the resource array is discarded once uploaded, which means the data can only be uploaded once in cooked builds.
+		FBufferRHIRef InputBufferRHI;
+		{
+			static const FName ClassName(TEXT("RayTracing::FOpacityMicromapArray"));
+
+			const FRHIBufferCreateDesc InputBufferDesc =
+				FRHIBufferCreateDesc::Create(TEXT("OpacityMicromapArrayInput"), Data.GetResourceDataSize(), 0, EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+				.SetInitialState(ERHIAccess::SRVMask)
+				.SetInitActionResourceArray(&Data)
+				.SetClassName(ClassName)
+				.SetOwnerName(GetOwnerName());
+
+			InputBufferRHI = RHICmdList.CreateBuffer(InputBufferDesc);
+		}
+
+		TArray<FRHIOpacityMicromapDesc> MicromapDescs;
+		MicromapDescs.Reserve(Entries.Num());
+
+		for (const FEntryDesc& Entry : Entries)
+		{
+			FRHIOpacityMicromapDesc& MicromapDesc = MicromapDescs.AddDefaulted_GetRef();
+			MicromapDesc.ByteOffset = Entry.ByteOffset;
+			MicromapDesc.SubdivisionLevel = Entry.SubdivisionLevel;
+			MicromapDesc.Format = GetOpacityMicromapFormat(Entry.bTwoState);
+		}
+
+		{
+			IRayTracingGeometryManager::FOpacityMicromapBuildParams BuildParams;
+			BuildParams.MicromapArray = this;
+			BuildParams.InputBuffer = InputBufferRHI;
+			BuildParams.Descs = MicromapDescs;
+			BuildParams.Priority = InBuildPriority;
+
+			GRayTracingGeometryManager->RequestBuildAccelerationStructure(BuildParams);
+		}
 #endif // RHI_RAYTRACING
+	}
+
+	void FOpacityMicromapArray::InitRHI(FRHICommandListBase& RHICmdList)
+	{
+		checkf(IsRayTracingAllowed(), TEXT("Shouldn't create FOpacityMicromapArray resources when ray tracing is not allowed"));
+		checkf(!OpacityMicromapArrayRHI.IsValid(), TEXT("InitRHI() has already been called."));
+
+		if (!AreOpacityMicromapsEnabled())
+		{
+			return;
+		}
+
+		// Nothing to size the array from, so leave the resource null rather than allocating an acceleration structure no geometry can reference.
+		if (Entries.IsEmpty())
+		{
+			return;
+		}
+
+		checkf(Data.GetResourceDataSize() > 0, TEXT("FOpacityMicromapArray has %d entries but no micromap data to build them from."), Entries.Num());
+
+		OpacityMicromapArrayRHI = RHICmdList.CreateOpacityMicromapArray(GetRHIDesc());
+		SizeInfo = OpacityMicromapArrayRHI->GetSizeInfo();
+
+		RequestBuild(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+	}
+
+	void FOpacityMicromapArray::ReleaseRHI()
+	{
+		RemoveBuildRequest();
+		OpacityMicromapArrayRHI.SafeRelease();
+		SizeInfo = {};
+	}
+
+	void FOpacityMicromapArray::RemoveBuildRequest()
+	{
+#if RHI_RAYTRACING
+		if (!BuildRequestHandle.IsNull())
+		{
+			GRayTracingGeometryManager->RemoveBuildRequest(BuildRequestHandle);
+		}
+#endif // RHI_RAYTRACING
+	}
+}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.10 once Initializer is made private
 

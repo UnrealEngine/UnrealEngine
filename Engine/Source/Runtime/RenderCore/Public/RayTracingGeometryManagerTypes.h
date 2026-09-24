@@ -137,6 +137,25 @@ namespace RayTracing
 		friend class ::IRayTracingGeometryManager;
 	};
 
+	struct FOpacityMicromapBuildRequestHandle : public FGeometryManagerHandle
+	{
+		FOpacityMicromapBuildRequestHandle()
+			: FGeometryManagerHandle()
+		{
+		}
+
+		friend bool operator==(const FOpacityMicromapBuildRequestHandle&, const FOpacityMicromapBuildRequestHandle&) = default;
+		bool operator==(const FGeometryManagerHandle&) const = delete;
+
+	private:
+		FOpacityMicromapBuildRequestHandle(uint32 InInternal)
+			: FGeometryManagerHandle(InInternal)
+		{
+		}
+
+		friend class ::IRayTracingGeometryManager;
+	};
+
 	struct FGeometryGroupReferenceMask
 	{
 		void Add(FGeometryGroupHandle Handle)
