@@ -103,6 +103,11 @@
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.inl"
 
+#if WITH_TESTS && UE_TRACE_STATISTICS_ENABLED
+#include "HAL/Thread.h"
+#include "Tests/TestHarnessAdapter.h"
+#endif
+
 #include <atomic>
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -188,7 +193,10 @@ public:
 	bool SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxSize);
 	void AddCommandlineChannels(const TCHAR* ChannelList);
 	void ResetCommandlineChannels();
+	/** Emits trace statistics. Safe to call from the trace worker thread. */
 	void UpdateStats();
+	/** Emits trace statistics and refreshes the on-screen diagnostics. Game thread only. */
+	void UpdateStatsAndDiagnostics();
 	void EmitStats(const UE::Trace::FStatistics& Stats);
 	void SetHasPanicked() { bHasPanicked = true; };
 	bool GetHasPanicked() { return bHasPanicked; };
@@ -265,6 +273,18 @@ static UE::Trace::FInitializeDesc GInitializeDesc;
 static EWorkerThreadConfig GWorkerThreadConfig = EWorkerThreadConfig::Unset;
 static FDelegateHandle GEndFrameDelegateHandle;
 static FDelegateHandle GOnPostForkHandle;
+
+// State carried between EmitDiagnostics() calls. Game thread only.
+struct FTraceDiagnosticsState
+{
+	double LastUpdate = 0.0;
+	uint64 LastSent = 0;
+	uint64 LastTraced = 0;
+	uint64 LastEmitted = 0;
+	uint32 Sticky = 0;
+	bool bInitialized = false;
+};
+static FTraceDiagnosticsState GTraceDiagnostics;
 static bool GTraceFileTimestamps = false;
 
 #if UE_TRACEAUX_AUTOSTART
@@ -1146,9 +1166,19 @@ void FTraceAuxiliaryImpl::FrameBasedUpdate()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FTraceAuxiliaryImpl::UpdateStats() 
+void FTraceAuxiliaryImpl::UpdateStats()
 {
-#if UE_TRACE_STATISTICS_ENABLED 
+#if UE_TRACE_STATISTICS_ENABLED
+	UE::Trace::FStatistics Stats;
+	UE::Trace::GetStatistics(Stats);
+	EmitStats(Stats);
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FTraceAuxiliaryImpl::UpdateStatsAndDiagnostics()
+{
+#if UE_TRACE_STATISTICS_ENABLED
 	UE::Trace::FStatistics Stats;
 	UE::Trace::GetStatistics(Stats);
 	EmitStats(Stats);
@@ -1173,10 +1203,10 @@ void FTraceAuxiliaryImpl::EmitStats(const UE::Trace::FStatistics& Stats)
 
 #if UE_TRACEAUX_EMIT_CSV_STATS
 	// Only publish CSV stats if we have ever run tracing in order to reduce overhead in most runs.
-	static bool bDoCsvStats = false;
-	if (IsConnected() || bDoCsvStats)
+	static std::atomic<bool> bDoCsvStats = false;
+	if (IsConnected() || bDoCsvStats.load(std::memory_order_relaxed))
 	{
-		bDoCsvStats = true;
+		bDoCsvStats.store(true, std::memory_order_relaxed);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Stats_CSV);
 		CSV_CUSTOM_STAT(Trace, MemoryUsedMb,    double(Stats.MemoryUsed)            / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
@@ -1191,24 +1221,31 @@ void FTraceAuxiliaryImpl::EmitStats(const UE::Trace::FStatistics& Stats)
 ////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliaryImpl::EmitDiagnostics(const UE::Trace::FStatistics& Stats)
 {
-	static double LastUpdate = FPlatformTime::Seconds();
-	const double CurrentTime = FPlatformTime::Seconds();
-	static uint64 LastSent = Stats.BytesSent;
-	static uint64 LastTraced = Stats.BytesTraced;
-	static uint64 LastEmitted = Stats.BytesEmitted;
-	const double Delta = FMath::Clamp(CurrentTime - LastUpdate, UE_DOUBLE_SMALL_NUMBER, UE_DOUBLE_BIG_NUMBER);
-	const double TracedPerSecond = double(Stats.BytesTraced - LastTraced) / Delta;
-	const double SentPerSecond = double(Stats.BytesSent - LastSent) / Delta;
-	const double EmittedPerSecond = double(Stats.BytesEmitted - LastEmitted) / Delta;
+	check(IsInGameThread());
 
-	LastSent = Stats.BytesSent;
-	LastTraced = Stats.BytesTraced;
-	LastEmitted = Stats.BytesEmitted;
-	LastUpdate = CurrentTime;
+	FTraceDiagnosticsState& State = GTraceDiagnostics;
+	const double CurrentTime = FPlatformTime::Seconds();
+	if (!State.bInitialized)
+	{
+		State.LastUpdate = CurrentTime;
+		State.LastSent = Stats.BytesSent;
+		State.LastTraced = Stats.BytesTraced;
+		State.LastEmitted = Stats.BytesEmitted;
+		State.bInitialized = true;
+	}
+	const double Delta = FMath::Clamp(CurrentTime - State.LastUpdate, UE_DOUBLE_SMALL_NUMBER, UE_DOUBLE_BIG_NUMBER);
+	const double TracedPerSecond = double(Stats.BytesTraced - State.LastTraced) / Delta;
+	const double SentPerSecond = double(Stats.BytesSent - State.LastSent) / Delta;
+	const double EmittedPerSecond = double(Stats.BytesEmitted - State.LastEmitted) / Delta;
+
+	State.LastSent = Stats.BytesSent;
+	State.LastTraced = Stats.BytesTraced;
+	State.LastEmitted = Stats.BytesEmitted;
+	State.LastUpdate = CurrentTime;
 
 	// Generate a diagnostics message (can be rendered to screen) if the block
 	// pool is at the limit and utilization is above warning threshhold.
-	static uint32 Sticky = 0;
+	uint32& Sticky = State.Sticky;
 	constexpr uint32 Stickyness = 50; // Number of frames the message will "stick" after
 	constexpr float BlockPoolUtilizationWarning = 0.8f; // Warn above 80% utilization
 	constexpr float BlockPoolGrowthWarning = 0.8f; // Warn above 80% growth
@@ -1438,8 +1475,9 @@ void FTraceAuxiliaryImpl::StartEndFrameUpdate()
 ////////////////////////////////////////////////////////////////////////////////
 void TraceAuxiliaryOnTraceUpdateCallback()
 {
-	// This is called each time the Trace system updates.
-	// If the trace system uses a worker thread, this is called from the worker thread.
+	// This is called each time the Trace system updates, until the end of frame callback takes over.
+	// If the trace system uses a worker thread, this is called from the worker thread,
+	// so it must not touch the game thread owned diagnostics.
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	if (!FLowLevelMemTracker::Get().IsConfigured())
@@ -1455,7 +1493,7 @@ void TraceAuxiliaryOnTraceUpdateCallback()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void TraceAuxiliaryOnEndFrameCallback()
+void TraceAuxiliaryOnEndFrameUpdateStatsCallback()
 {
 	// This is called at end of each frame.
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnEndFrame_Stats);
@@ -1463,14 +1501,14 @@ void TraceAuxiliaryOnEndFrameCallback()
 	// Reset the trace update callback. From now on, we only trace stats once per frame.
 	UE::Trace::SetUpdateCallback(nullptr);
 
-	GTraceAuxiliary.UpdateStats();
+	GTraceAuxiliary.UpdateStatsAndDiagnostics();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliaryImpl::RegisterEndFrameCallbacks()
 {
 	// Update stats every frame.
-	GEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddStatic(TraceAuxiliaryOnEndFrameCallback);
+	GEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddStatic(TraceAuxiliaryOnEndFrameUpdateStatsCallback);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -3133,5 +3171,38 @@ bool FTraceServerControls::Stop()
 }
 
 #endif // UE_TRACE_SERVER_CONTROLS_ENABLED
+
+////////////////////////////////////////////////////////////////////////////////
+
+#if UE_TRACE_ENABLED && WITH_TESTS && UE_TRACE_STATISTICS_ENABLED
+
+TEST_CASE_NAMED(FTraceAuxiliaryDiagnosticsThreadTest, "System::Core::TraceAuxiliary::DiagnosticsStayOnGameThread", "[ApplicationContextMask][EngineFilter]")
+{
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return;
+	}
+
+	const FTraceDiagnosticsState Before = GTraceDiagnostics;
+
+	// The trace update callback runs on the trace worker thread until the end of frame callback takes over.
+	// UpdateStats() is also called directly as the callback returns early while LLM is not yet configured.
+	FThread WorkerThread(TEXT("TraceAuxiliaryTestWorker"), []()
+	{
+		TraceAuxiliaryOnTraceUpdateCallback();
+		GTraceAuxiliary.UpdateStats();
+	});
+	WorkerThread.Join();
+
+	CHECK_MESSAGE(TEXT("Trace update callback must not modify game thread owned diagnostics"),
+		GTraceDiagnostics.bInitialized == Before.bInitialized && GTraceDiagnostics.LastUpdate == Before.LastUpdate);
+
+	GTraceAuxiliary.UpdateStatsAndDiagnostics();
+
+	CHECK_MESSAGE(TEXT("End of frame stats update must refresh diagnostics"),
+		GTraceDiagnostics.bInitialized && GTraceDiagnostics.LastUpdate > Before.LastUpdate);
+}
+
+#endif // UE_TRACE_ENABLED && WITH_TESTS && UE_TRACE_STATISTICS_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
