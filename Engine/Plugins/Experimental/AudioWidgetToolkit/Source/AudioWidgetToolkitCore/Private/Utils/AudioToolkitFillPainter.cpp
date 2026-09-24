@@ -316,7 +316,8 @@ namespace UE::Audio::WidgetToolkit
 
 			for (int32 Ray = 0; Ray <= NumRays; ++Ray)
 			{
-				const float Angle = InRayAngles[Ray % NumRays];
+				// The final boundary repeats the first ray to close the seam.
+				const float Angle = InRayAngles[Ray < NumRays ? Ray : 0];
 				const FVector2D Direction(FMath::Cos(Angle), FMath::Sin(Angle));
 
 				const FRayBoundary Boundary = ComputeRayBoundary(Direction, InFrame);
