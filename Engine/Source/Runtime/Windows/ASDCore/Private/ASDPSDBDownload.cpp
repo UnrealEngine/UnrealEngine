@@ -262,15 +262,9 @@ bool ResolvePSDBDownloadPlan(
 
 	FString BaseUrl = ManifestUrl;
 	int32 QueryIndex = INDEX_NONE;
-	if (BaseUrl.FindChar(TEXT('?'), QueryIndex))
-	{
-		BaseUrl.LeftInline(QueryIndex);
-	}
+	if (BaseUrl.FindChar(TEXT('?'), QueryIndex)) { BaseUrl.LeftInline(QueryIndex); }
 	int32 FragmentIndex = INDEX_NONE;
-	if (BaseUrl.FindChar(TEXT('#'), FragmentIndex))
-	{
-		BaseUrl.LeftInline(FragmentIndex);
-	}
+	if (BaseUrl.FindChar(TEXT('#'), FragmentIndex)) { BaseUrl.LeftInline(FragmentIndex); }
 	int32 SlashIndex = INDEX_NONE;
 	if (!BaseUrl.FindLastChar(TEXT('/'), SlashIndex))
 	{
@@ -307,61 +301,49 @@ bool ResolvePSDBDownloadPlan(
 	return true;
 }
 
-FASDPSDBFinalizeResult FinalizePSDBDownload(
+bool FinalizePSDBDownload(
 	const FASDPSDBDownloadPlan& Plan,
 	const FASDPSDBDownloadArtifact& Artifact,
 	const FString& DownloadedArtifactPath)
 {
+	// Keep this exported entry point safe for callers that pass an already-current artifact.
 	if (!Artifact.bUpdateRequired)
 	{
-		return { EASDPSDBFinalizeStatus::AlreadyCurrent, FString() };
+		return true;
 	}
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	FIoHash ArtifactId;
 	int64 ArtifactSize = 0;
-	if (!HashFileContents(DownloadedArtifactPath, ArtifactId, ArtifactSize))
-	{
-		FString Error = FString::Printf(TEXT("Could not read downloaded artifact '%s' for hashing"), *DownloadedArtifactPath);
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
-		return { EASDPSDBFinalizeStatus::ArtifactReadFailed, MoveTemp(Error) };
-	}
-	if ((Artifact.Entry.ArtifactSize >= 0 && ArtifactSize != Artifact.Entry.ArtifactSize) ||
+	if (!HashFileContents(DownloadedArtifactPath, ArtifactId, ArtifactSize) ||
+		(Artifact.Entry.ArtifactSize >= 0 && ArtifactSize != Artifact.Entry.ArtifactSize) ||
 		(!Artifact.Entry.ArtifactId.IsZero() && ArtifactId != Artifact.Entry.ArtifactId))
 	{
-		FString Error = FString::Printf(TEXT("Artifact '%s' size or hash does not match the manifest"), *Artifact.Entry.Path);
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
-		return { EASDPSDBFinalizeStatus::ArtifactIntegrityFailed, MoveTemp(Error) };
+		UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' hash verification failed", *Artifact.Entry.Path);
+		return false;
 	}
 
 	if (!DecompressFileInPlace(DownloadedArtifactPath, PSDBCompressedMagic))
 	{
-		FString Error = FString::Printf(TEXT("Artifact '%s' decompression failed"), *Artifact.Entry.Path);
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
-		return { EASDPSDBFinalizeStatus::DecompressionFailed, MoveTemp(Error) };
+		UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' decompression failed", *Artifact.Entry.Path);
+		return false;
 	}
 
 	FIoHash PSDBId;
 	int64 PSDBSize = 0;
-	if (!HashFileContents(DownloadedArtifactPath, PSDBId, PSDBSize))
-	{
-		FString Error = FString::Printf(TEXT("Could not read decompressed PSDB '%s' for hashing"), *DownloadedArtifactPath);
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
-		return { EASDPSDBFinalizeStatus::PSDBReadFailed, MoveTemp(Error) };
-	}
-	if ((Artifact.Entry.PSDBSize >= 0 && PSDBSize != Artifact.Entry.PSDBSize) ||
+	if (!HashFileContents(DownloadedArtifactPath, PSDBId, PSDBSize) ||
+		(Artifact.Entry.PSDBSize >= 0 && PSDBSize != Artifact.Entry.PSDBSize) ||
 		(!Artifact.Entry.PSDBId.IsZero() && PSDBId != Artifact.Entry.PSDBId))
 	{
-		FString Error = FString::Printf(TEXT("PSDB '%s' size or hash after decompression does not match the manifest"), *Artifact.Entry.Path);
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
-		return { EASDPSDBFinalizeStatus::PSDBIntegrityFailed, MoveTemp(Error) };
+		UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' verification after decompression failed", *Artifact.Entry.Path);
+		return false;
 	}
 
 	FString InstallError;
 	if (!ReplaceFileWithBackup(Artifact.InstalledPath, DownloadedArtifactPath, InstallError))
 	{
 		UE_LOGF(LogASDCore, Warning, "ASD download: could not install artifact '%ls': %ls", *Artifact.Entry.Path, *InstallError);
-		return { EASDPSDBFinalizeStatus::InstallFailed, MoveTemp(InstallError) };
+		return false;
 	}
 	const FString InstalledFilename = FPaths::GetCleanFilename(Artifact.Entry.Path);
 	const FString SidecarPath = Artifact.InstalledPath + TEXT(".json");
@@ -378,11 +360,11 @@ FASDPSDBFinalizeResult FinalizePSDBDownload(
 	{
 		// Installed but unrecorded: the next boot cannot tell it is current and will refetch it.
 		UE_LOGF(LogASDCore, Warning, "ASD download: installed '%ls' but could not write sidecar '%ls': %ls", *Artifact.InstalledPath, *SidecarPath, *SidecarError);
-		return { EASDPSDBFinalizeStatus::InstalledButUnrecorded, MoveTemp(SidecarError) };
+		return false;
 	}
 
 	UE_LOGF(LogASDCore, Display, "ASD download: installed '%ls'", *Artifact.InstalledPath);
-	return { EASDPSDBFinalizeStatus::Succeeded, FString() };
+	return true;
 }
 
 bool DownloadPSDBForLocalAdapter(
@@ -430,11 +412,10 @@ bool DownloadPSDBForLocalAdapter(
 			bAllArtifactsSucceeded = false;
 			continue;
 		}
-		const FASDPSDBFinalizeResult Finalized = FinalizePSDBDownload(Plan, Artifact, DownloadedArtifactPath);
+		const bool bFinalized = FinalizePSDBDownload(Plan, Artifact, DownloadedArtifactPath);
 		FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*DownloadedArtifactPath);
-		if (!Finalized.IsSuccess())
+		if (!bFinalized)
 		{
-			UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' finalization failed: %ls", *Artifact.Entry.Path, *Finalized.Error);
 			bAllArtifactsSucceeded = false;
 		}
 	}
