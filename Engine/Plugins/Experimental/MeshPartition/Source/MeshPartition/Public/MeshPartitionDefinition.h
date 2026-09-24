@@ -301,7 +301,7 @@ private:
 
 	// Algorithm used to unwrap section UVs when rasterizing channel textures.
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(DisplayName="Channel UV Layout Method"))
-	EChannelCollectionUVLayoutMethod ChannelUVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
+	EChannelCollectionUVLayoutMethod ChannelUVLayoutMethod = EChannelCollectionUVLayoutMethod::VolumeEncoded;
 
 	// Target sample count per square meter of section surface area
 	UPROPERTY(EditAnywhere, Category = "Material|Experimental VEUV Controls",
