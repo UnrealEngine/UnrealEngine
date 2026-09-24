@@ -645,6 +645,28 @@ namespace uba
 	VN(BindThenUmount2Detach,  TC("mkdir=bsrc write=bsrc/f,hi mkdir=bdst bindmount=bsrc,bdst read=bdst/f,hi umount2=bdst,2 mustfail=read=bdst/f,hi"))
 	VN(BindChained,            TC("mkdir=ba write=ba/f,A mkdir=bb mkdir=bc bindmount=ba,bb bindmount=bb,bc read=bc/f,A"))
 	VN(BindNested,             TC("mkdir=outer mkdir=outer/inner write=outer/inner/file,nested mkdir=mnt bindmount=outer,mnt isfile=mnt/inner/file read=mnt/inner/file,nested"))
+	VN(VfsFchdirLongest,
+		TC("mkdir=src mkdir=src/nested touch=src/nested/marker bindmount=src,/uba_vfs/parent bindmount=src/nested,/uba_vfs/leaf"
+		   " fchdir=/uba_vfs/leaf cwd=/uba_vfs/leaf isfile=marker"))
+	VN(VfsFchdirBoundary,
+		TC("mkdir=src mkdir=src2 touch=src2/marker bindmount=src,/uba_vfs/short"
+		   " fchdir=src2 chdir=.. isfile=src2/marker"))
+	VN(VfsForwardBoundary,
+		TC("mkdir=src mkdir=src2 write=src2/marker,sibling bindmount=src,/uba_vfs/dir"
+		   " mustfail=read=/uba_vfs/dir2/marker,sibling bindmount=src,/uba_vfs/other"
+		   " mustfail=read=/uba_vfs/dir2/marker,sibling"))
+	VN(VfsForwardCase,
+		TC("mkdir=src touch=src/marker bindmount=src,/uba_vfs/Case bindmount=src,/uba_vfs/other"
+		   " isfile=/uba_vfs/Case/marker mustfail=isfile=/uba_vfs/case/marker"))
+	VN(VfsFchdirRebind,
+		TC("mkdir=src mkdir=src/nested mkdir=other bindmount=src,/uba_vfs/parent bindmount=other,/uba_vfs/leaf"
+		   " bindmount=src/nested,/uba_vfs/leaf fchdir=/uba_vfs/leaf cwd=/uba_vfs/leaf"))
+	VN(VfsFchdirRemove,
+		TC("mkdir=src mkdir=src/nested bindmount=src,/uba_vfs/parent bindmount=src/nested,/uba_vfs/leaf"
+		   " umount=/uba_vfs/leaf fchdir=/uba_vfs/parent/nested cwd=/uba_vfs/parent/nested"))
+	VN(VfsFchdirRoot,
+		TC("mkdir=root mkdir=root/dir touch=root/dir/marker fchdirroot=root cwd=/"
+		   " fchdir=/dir cwd=/dir isfile=marker"))
 	VN(BindOverwriteFlatThenList, TC("mkdir=br1 touch=br1/x mkdir=br2 touch=br2/y bindmount=br1,br2 listdir=br2,1 listcontains=br2,x"))
 	// pivot_root and chroot virtualized into per-process root rebases so these pass without CAP_SYS_ADMIN.
 	VN(ChrootBasic,            TC("mkdir=cr mkdir=cr/sub touch=cr/sub/f chrt=cr isfile=/sub/f"))

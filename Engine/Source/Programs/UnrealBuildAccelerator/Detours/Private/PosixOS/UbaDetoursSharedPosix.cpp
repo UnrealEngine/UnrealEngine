@@ -429,6 +429,12 @@ namespace uba
 		}
 		const char* path = fo->fileInfo->originalName;
 		lock.Leave();
+		if (IsVfsEnabled())
+		{
+			StringBuffer<MaxPath> visible(path);
+			VirtualizePath(visible);
+			return Shared_chdir("fchdir", visible.data, error, true);
+		}
 		return Shared_chdir("fchdir", path, error, true);
 	}
 

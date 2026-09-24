@@ -488,9 +488,23 @@ namespace uba
 		g_vfsMatchingLength = shortest;
 	}
 
+	static u8 g_vfsLocalOrder[256];
+
 	// Caller holds g_vfsLock for write. Called only on mutation.
 	static void RebuildVfsIndex()
 	{
+		// Reverse mappings also need longest-prefix semantics. Sort once on
+		// mutation, not on the path-lookup hot path.
+		for (u32 i = 0; i < g_vfsEntryCount; ++i)
+		{
+			u32 j = i;
+			while (j && g_vfsEntries[g_vfsLocalOrder[j - 1]].local.count < g_vfsEntries[i].local.count)
+			{
+				g_vfsLocalOrder[j] = g_vfsLocalOrder[j - 1];
+				--j;
+			}
+			g_vfsLocalOrder[j] = u8(i);
+		}
 		g_vfsIndexValid = false;
 		g_vfsRootEntryCount = 0;
 		g_vfsBucketEntryCount = 0;
@@ -744,6 +758,14 @@ namespace uba
 			out.Resize(0);
 	}
 
+	static bool VfsPathHasPrefix(StringView path, StringView prefix)
+	{
+		return prefix.count && path.count >= prefix.count &&
+			Equals(path.data, prefix.data, prefix.count, CaseInsensitiveFs) &&
+			(path.count == prefix.count || prefix.data[prefix.count - 1] == PathSeparator ||
+				path.data[prefix.count] == PathSeparator);
+	}
+
 	bool DevirtualizePath(StringBufferBase& path)
 	{
 		if (!g_vfsEntryCount)
@@ -792,9 +814,9 @@ namespace uba
 						if (applied[idx])
 							continue;
 						VfsEntry& entry = g_vfsEntries[idx];
-						if (!path.StartsWith(entry.vfs.data))
+						if (!VfsPathHasPrefix(path, entry.vfs))
 							continue;
-						if (path.StartsWith(entry.local.data))
+						if (VfsPathHasPrefix(path, entry.local))
 							continue;
 						bestLen = entry.vfs.count;
 						bestIdx = idx;
@@ -810,9 +832,9 @@ namespace uba
 						if (applied[idx])
 							continue;
 						VfsEntry& entry = g_vfsEntries[idx];
-						if (!path.StartsWith(entry.vfs.data))
+						if (!VfsPathHasPrefix(path, entry.vfs))
 							continue;
-						if (path.StartsWith(entry.local.data))
+						if (VfsPathHasPrefix(path, entry.local))
 							continue;
 						// Skip vfs="/" if path already starts with any other entry's local (host-real).
 						bool isHostReal = false;
@@ -820,7 +842,7 @@ namespace uba
 						{
 							if (j == idx) continue;
 							VfsEntry& other = g_vfsEntries[j];
-							if (other.local.count > 1 && path.StartsWith(other.local.data))
+							if (other.local.count > 1 && VfsPathHasPrefix(path, other.local))
 								isHostReal = true;
 						}
 						if (isHostReal)
@@ -841,9 +863,9 @@ namespace uba
 					if (applied[i])
 						continue;
 					VfsEntry& entry = g_vfsEntries[i];
-					if (!path.StartsWith(entry.vfs.data))
+					if (!VfsPathHasPrefix(path, entry.vfs))
 						continue;
-					if (path.StartsWith(entry.local.data))
+					if (VfsPathHasPrefix(path, entry.local))
 						continue;
 					if (entry.vfs.count == 1 && entry.vfs.data[0] == '/')
 					{
@@ -852,7 +874,7 @@ namespace uba
 						{
 							if (j == i) continue;
 							VfsEntry& other = g_vfsEntries[j];
-							if (other.local.count > 1 && path.StartsWith(other.local.data))
+							if (other.local.count > 1 && VfsPathHasPrefix(path, other.local))
 								isHostReal = true;
 						}
 						if (isHostReal)
@@ -902,27 +924,30 @@ namespace uba
 		bool applied[256] = {};
 		for (u32 pass = 0, maxPasses = g_vfsEntryCount + 1; pass != maxPasses; ++pass)
 		{
-			bool substituted = false;
-			for (u32 i = 0, e = g_vfsEntryCount; i != e; ++i)
+			u32 best = ~u32(0);
+			for (u32 k = 0; k < g_vfsEntryCount; ++k)
 			{
+				u32 i = g_vfsLocalOrder[k];
 				if (applied[i]) continue;
 				VfsEntry& entry = g_vfsEntries[i];
-				if (path.count < entry.local.count || !path.StartsWith(entry.local.data))
+				if (!VfsPathHasPrefix(path, entry.local))
 					continue;
-				StringBuffer<MaxPath> temp2(path.data + entry.local.count);
-				// vfs="/": skip leading slash so remainder doesn't produce "//..." (symmetric with DevirtualizePath).
-				bool vfsIsRoot = entry.vfs.count == 1 && entry.vfs.data[0] == '/';
-				path.Clear();
-				if (!vfsIsRoot)
-					path.Append(entry.vfs);
-				path.Append(temp2);
-				applied[i] = true;
-				substituted = true;
-				everSubstituted = true;
+				best = i;
 				break;
 			}
-			if (!substituted)
+			if (best == ~u32(0))
 				return everSubstituted;
+			VfsEntry& entry = g_vfsEntries[best];
+			StringBuffer<MaxPath> temp2(path.data + entry.local.count);
+			bool vfsIsRoot = entry.vfs.count == 1 && entry.vfs.data[0] == '/';
+			path.Clear();
+			if (!vfsIsRoot)
+				path.Append(entry.vfs);
+			else if (!temp2.count || temp2.data[0] != PathSeparator)
+				path.Append(PathSeparator);
+			path.Append(temp2);
+			applied[best] = true;
+			everSubstituted = true;
 		}
 		return everSubstituted;
 	}
@@ -950,7 +975,7 @@ namespace uba
 		}
 
 		StringBuffer<MaxPath> prePivot;
-		if (haveNsRoot && !path.StartsWith(nsRoot))
+		if (haveNsRoot && !VfsPathHasPrefix(path, nsRoot))
 			prePivot.Append(nsRoot);
 		prePivot.Append(path);
 		while (prePivot.count > 1 && prePivot.data[prePivot.count - 1] == '/')

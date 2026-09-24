@@ -380,6 +380,14 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	if (VEq(arg,nL,"chdir"))     return chdir(v) == 0 ? 0 : VErr("chdir %s", v);
+	if (VEq(arg,nL,"fchdir"))
+	{
+		int fd = open(v, O_RDONLY | O_DIRECTORY);
+		if (fd < 0) return VErr("fchdir open %s", v);
+		int rc = fchdir(fd), error = errno;
+		close(fd);
+		return rc == 0 ? 0 : VErr("fchdir %s errno=%d", v, error);
+	}
 	if (VEq(arg,nL,"chdirerrors") || VEq(arg,nL,"fchdirerrors"))
 	{
 		char original[4096];
@@ -1046,6 +1054,17 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	if (VEq(arg,nL,"bindmount")) { char s[512],d[512]; VSplit(v,s,512,d,512); return mount(s, d, nullptr, MS_BIND, nullptr) == 0 ? 0 : VErr("bindmount %s,%s", s, d); }
+	if (VEq(arg,nL,"fchdirroot"))
+	{
+		// Keep the descriptor across the root binding to test an exact reverse-root match.
+		int fd = open(v, O_RDONLY | O_DIRECTORY);
+		if (fd < 0) return VErr("fchdirroot open %s", v);
+		int rc = mount(v, "/", nullptr, MS_BIND, nullptr);
+		if (rc == 0) rc = fchdir(fd);
+		int error = errno;
+		close(fd);
+		return rc == 0 ? 0 : VErr("fchdirroot %s errno=%d", v, error);
+	}
 	if (VEq(arg,nL,"umount"))    { return umount(v) == 0 ? 0 : VErr("umount %s", v); }
 	if (VEq(arg,nL,"umount2"))   { char p[512],fs[16]; VSplit(v,p,512,fs,16); return umount2(p, atoi(fs)) == 0 ? 0 : VErr("umount2 %s,%s", p, fs); }
 	if (VEq(arg,nL,"pivot"))     { char nr[512],po[512]; VSplit(v,nr,512,po,512); return pivot_root(nr, po) == 0 ? 0 : VErr("pivot %s,%s", nr, po); }
