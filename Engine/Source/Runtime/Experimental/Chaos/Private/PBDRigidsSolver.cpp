@@ -418,6 +418,21 @@ namespace Chaos
 		bool bChaosForceMACD = false;
 		FAutoConsoleVariableRef CVarChaos_Collision_ForceMACD(TEXT("p.Chaos.Solver.bChaosForceMACD"), bChaosForceMACD, TEXT("Force all collisions to use MACD for testing"), OnCollisionConfigCVarChanged);
 
+		// Enable cached contact manifolds. If enabled, manifold points are retained within a distance envelope.
+		// Contact points are removed when the pair's surfaces move apart beyond a pair-specific retention threshold
+		// either along the contact normal or laterally on the contact plane.
+		// The setting is applied to collision constraints when they are created, so we recreate them when this cvar changes (see OnCollisionConfigCVarChanged).
+		bool bChaosCollisionManifoldCacheEnabled = false;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheEnabled(TEXT("p.Chaos.Collision.ManifoldCache.Enabled"), bChaosCollisionManifoldCacheEnabled, TEXT("Enable cached contact manifolds. If enabled, manifold points are retained within a distance envelope."), OnCollisionConfigCVarChanged);
+
+		// Manifold cache retention scale, used to calculate the retention threshold for manifold caching.
+		// Applied to a shape's size metric (half its bounding box diagonal) to derive the shape's contribution to its pair-wise retention threshold, that is,
+		// the arc length swept by the shape's outermost point under a rotation of "retention scale" radians about the shape's center.
+		// This threshold computation is used unless the shape has a retention override (see FShapeInstance::SetManifoldCacheRetentionOverride),
+		// and is performed when a collision constraint is created. We therefore recreate all collision constraints when this cvar changes (see OnCollisionConfigCVarChanged).
+		FRealSingle ChaosCollisionManifoldCacheRetentionScale = 0.02f;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheRetentionScale(TEXT("p.Chaos.Collision.ManifoldCache.RetentionScale"), ChaosCollisionManifoldCacheRetentionScale, TEXT("Cached contact manifolds: unitless scale applied to a shape's size metric to derive the retention threshold when no per-shape override is set. Default 0.02."), OnCollisionConfigCVarChanged);
+
 		// Joint cvars
 		float ChaosSolverJointMinSolverStiffness = 1.0f;
 		float ChaosSolverJointMaxSolverStiffness = 1.0f;
@@ -3954,6 +3969,8 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		CollisionDetectorSettings.bAllowManifolds = (ChaosSolverCollisionUseManifolds != 0);
 		CollisionDetectorSettings.bAllowCCD = bChaosUseCCD;
 		CollisionDetectorSettings.bAllowMACD = bChaosUseMACD;
+		CollisionDetectorSettings.bAllowManifoldCache = bChaosCollisionManifoldCacheEnabled;
+		CollisionDetectorSettings.ManifoldCacheRetentionScale = ChaosCollisionManifoldCacheRetentionScale;
 		MEvolution->GetCollisionConstraints().SetDetectorSettings(CollisionDetectorSettings);
 
 		FPBDJointSolverSettings JointsSettings = MEvolution->GetJointCombinedConstraints().LinearConstraints.GetSettings();

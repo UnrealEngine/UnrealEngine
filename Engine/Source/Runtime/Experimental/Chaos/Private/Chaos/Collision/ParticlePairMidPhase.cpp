@@ -54,7 +54,7 @@ namespace Chaos
 		FRealSingle Chaos_Collision_CullDistanceScaleInverseSize = 0.01f;	// 100cm
 		FRealSingle Chaos_Collision_MinCullDistanceScale = 1.0f;
 		FAutoConsoleVariableRef CVarChaos_Collision_CullDistanceReferenceSize(TEXT("p.Chaos.Collision.CullDistanceReferenceSize"), Chaos_Collision_CullDistanceScaleInverseSize, TEXT(""));
-		FAutoConsoleVariableRef CVarChaos_Collision_MinCullDistanecScale(TEXT("p.Chaos.Collision.MinCullDistanceScale"), Chaos_Collision_MinCullDistanceScale, TEXT(""));
+		FAutoConsoleVariableRef CVarChaos_Collision_MinCullDistanceScale(TEXT("p.Chaos.Collision.MinCullDistanceScale"), Chaos_Collision_MinCullDistanceScale, TEXT(""));
 
 		// Only apply continuous detection to where one body is static or kinematic, so a pair of rigid bodies is never swept at any speed.
 		bool bChaos_Collision_CCD_RequireStaticOrKinematic = false;
@@ -443,6 +443,60 @@ namespace Chaos
 		{
 			return GenerateCollisionImpl(Dt, CullDistance, RelativeMovement, Context);
 		}
+
+		// Here we do not have a bounds overlap anymore. In this case, if manifolds are cached we need to check if they need
+		// to be retained, thus keeping the collision active this frame.
+		if (Constraint.IsValid() && Constraint->GetUseManifoldCache() && (Constraint->NumManifoldPoints() > 0))
+		{
+			return UpdateManifoldCacheOnly(CullDistance, RelativeMovement, Context);
+		}
+
+		return 0;
+	}
+
+	int32 FSingleShapePairCollisionDetector::UpdateManifoldCacheOnly(
+		const FRealSingle CullDistance,
+		const FVec3f& RelativeMovement,
+		const FCollisionContext& Context)
+	{
+		const int32 CurrentEpoch = Context.GetAllocator()->GetCurrentEpoch();
+		const int32 LastEpoch = CurrentEpoch - 1;
+		const bool bWasUpdatedLastTick = IsUsedSince(LastEpoch);
+
+		// A constraint that was not active last tick has no contact continuity, so its cache should not carry into this tick.
+		if (!bWasUpdatedLastTick)
+		{
+			Constraint->ResetManifold();
+			return 0;
+		}
+
+		const FRigidTransform3 ShapeWorldTransform0 = Shape0->GetLeafWorldTransform(GetParticle0());
+		const FRigidTransform3 ShapeWorldTransform1 = Shape1->GetLeafWorldTransform(GetParticle1());
+		Constraint->SetShapeWorldTransforms(ShapeWorldTransform0, ShapeWorldTransform1);
+		Constraint->SetCullDistance(CullDistance);
+		Constraint->SetRelativeMovement(RelativeMovement);
+
+		// Constraint may have been previously used with CCD enabled (e.g., a midphase modifier)
+		// so we need to make sure that the CCD flag is disabled
+		Constraint->SetCCDEnabled(false);
+		if (bChaosCCDResetTOIFix)
+		{
+			Constraint->ResetCCDTimeOfImpact();
+		}
+
+		Constraint->UpdateManifoldCache();
+
+		if (Constraint->GetPhi() <= CullDistance)
+		{
+			Constraint->SetIsInitialContact(!bWasUpdatedLastTick);
+
+			if (Context.GetAllocator()->ActivateConstraint(Constraint.Get()))
+			{
+				LastUsedEpoch = CurrentEpoch;
+				return 1;
+			}
+		}
+
 		return 0;
 	}
 
@@ -471,6 +525,11 @@ namespace Chaos
 		Constraint->GetContainerCookie().CreationEpoch = CurrentEpoch;
 
 		Constraint->SetCollisionSortKey(CollisionSortKey);
+
+		if (Context.GetSettings().bAllowManifoldCache)
+		{
+			Constraint->InitManifoldCache(Context.GetSettings().ManifoldCacheRetentionScale);
+		}
 
 		LastUsedEpoch = -1;
 	}
@@ -522,15 +581,17 @@ namespace Chaos
 				Constraint->ResetCCDTimeOfImpact();
 			}
 
+			const bool bUseManifoldCache = Constraint->GetUseManifoldCache();
+
 			// If the constraint was not used last frame, it needs to be reset, otherwise we will try to reuse
 			if (!bWasUpdatedLastTick || (Constraint->GetManifoldPoints().Num() == 0))
 			{
 				// Clear all manifold data including saved contact data
 				Constraint->ResetManifold();
 			}
-			
+
 			bool bWasManifoldRestored = false;
-			const bool bAllowManifoldRestore = Context.GetSettings().bAllowManifoldReuse && BoundsTestFlags.bEnableManifoldUpdate;
+			const bool bAllowManifoldRestore = !bUseManifoldCache && Context.GetSettings().bAllowManifoldReuse && BoundsTestFlags.bEnableManifoldUpdate;
 			if (bAllowManifoldRestore && bWasUpdatedLastTick && Constraint->GetCanRestoreManifold())
 			{
 				// Update the existing manifold. We can re-use as-is if none of the points have moved much and the bodies have not moved much
@@ -556,6 +617,13 @@ namespace Chaos
 				// NOTE: We call this after Collisions::UpdateConstraint because it may reset the manifold and reset the bCanRestoreManifold flag.
 				// @todo(chaos): Collisions::UpdateConstraint does not need to reset the manifold - fix that
 				Constraint->SetLastShapeWorldTransforms(ShapeWorldTransform0, ShapeWorldTransform1);
+			}
+
+			// In cached manifold mode, we need to update the manifold cache before the phi check below.
+			// For details see FPBDCollisionConstraint::UpdateManifoldCache().
+			if (bUseManifoldCache)
+			{
+				Constraint->UpdateManifoldCache();
 			}
 
 			// If we have a valid contact, add it to the active list
@@ -620,14 +688,13 @@ namespace Chaos
 			const FRigidTransform3& ShapeWorldTransform0 = Shape0->GetLeafWorldTransform(GetParticle0());
 			const FRigidTransform3& ShapeWorldTransform1 = Shape1->GetLeafWorldTransform(GetParticle1());
 
-			// Update the world shape transforms on the constraint (we cannot just give it the PerShapeData 
+			// Update the world shape transforms on the constraint (we cannot just give it the PerShapeData
 			// pointer because of Unions - see FMultiShapePairCollisionDetector)
 			// NOTE: these are not used by CCD which continuously moves the particles
 			Constraint->SetShapeWorldTransforms(ShapeWorldTransform0, ShapeWorldTransform1);
 
 			Constraint->SetCullDistance(CullDistance);
 			Constraint->ResetManifold();
-			Constraint->ResetActiveManifoldContacts();
 
 			FConstGenericParticleHandle P0 = GetParticle0();
 			FConstGenericParticleHandle P1 = GetParticle1();
@@ -673,6 +740,14 @@ namespace Chaos
 				// @todo(chaos): should we use a reduced cull distance if we get here? The cull distance will have been set based on movement speed...
 				Collisions::UpdateConstraint(*Constraint.Get(), Constraint->GetShapeWorldTransform0(), Constraint->GetShapeWorldTransform1(), Dt);
 				Constraint->SetCCDSweepEnabled(false);
+
+				// In cached manifold mode, we need to update the manifold cache before the phi check below.
+				// For details see FPBDCollisionConstraint::UpdateManifoldCache().
+				if (Constraint->GetUseManifoldCache())
+				{
+					Constraint->UpdateManifoldCache();
+				}
+
 				bShouldActivate = (Constraint->GetPhi() <= CullDistance);
 			}
 
