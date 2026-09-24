@@ -477,17 +477,16 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 		{
 			GraphBuilder.QueueTextureExtraction(FrameTemporaries.NumFramesAccumulatedHistoryAtlas, &LumenSceneData.NumFramesAccumulatedHistoryAtlas);
 		}
-	}
 
-	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
-	if (FrameTemporaries.IndirectLightingAtlas && FrameTemporaries.RadiosityNumFramesAccumulatedAtlas && LumenRadiosity::IsEnabled(*View.Family))
-	{
-		GraphBuilder.QueueTextureExtraction(FrameTemporaries.IndirectLightingAtlas, &LumenSceneData.IndirectLightingAtlas);
-		GraphBuilder.QueueTextureExtraction(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, &LumenSceneData.RadiosityNumFramesAccumulatedAtlas);
-	}
-	else
-	{
-		LumenSceneData.IndirectLightingAtlas = nullptr;
-		LumenSceneData.RadiosityNumFramesAccumulatedAtlas = nullptr;
+		if (FrameTemporaries.IndirectLightingAtlas && FrameTemporaries.RadiosityNumFramesAccumulatedAtlas && LumenRadiosity::IsEnabled(*View.Family))
+		{
+			GraphBuilder.QueueTextureExtraction(FrameTemporaries.IndirectLightingAtlas, &LumenSceneData.IndirectLightingAtlas);
+			GraphBuilder.QueueTextureExtraction(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, &LumenSceneData.RadiosityNumFramesAccumulatedAtlas);
+		}
+		else
+		{
+			LumenSceneData.IndirectLightingAtlas = nullptr;
+			LumenSceneData.RadiosityNumFramesAccumulatedAtlas = nullptr;
+		}
 	}
 }
