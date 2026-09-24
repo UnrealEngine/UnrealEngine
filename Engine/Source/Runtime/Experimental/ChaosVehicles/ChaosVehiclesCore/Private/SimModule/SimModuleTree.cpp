@@ -234,18 +234,21 @@ void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxy
 			UpdateModuleVelocites(PhysicsProxy, RootParticle, Inputs.GetControls().InputsNonZero() || Inputs.bKeepVehicleAwake);
 		}
 
-		TArray<int> RootNodes;
-		GetRootNodes(RootNodes);
+		if (SimTreeProcessingOrder != ESimTreeProcessingOrder::ManualOverride)
+		{
+			TArray<int> RootNodes;
+			GetRootNodes(RootNodes);
 
-		if (SimTreeProcessingOrder == ESimTreeProcessingOrder::LeafFirstBFS)
-		{
-			SimulateNodeBFS(DeltaTime, Inputs, RootNodes, PhysicsProxy, RootParticle);
-		}
-		else if(SimTreeProcessingOrder != ESimTreeProcessingOrder::ManualOverride)
-		{
-			for (int RootIndex : RootNodes)
+			if (SimTreeProcessingOrder == ESimTreeProcessingOrder::LeafFirstBFS)
 			{
-				SimulateNode(DeltaTime, Inputs, RootIndex, PhysicsProxy, RootParticle);
+				SimulateNodeBFS(DeltaTime, Inputs, RootNodes, PhysicsProxy, RootParticle);
+			}
+			else
+			{
+				for (int RootIndex : RootNodes)
+				{
+					SimulateNode(DeltaTime, Inputs, RootIndex, PhysicsProxy, RootParticle);
+				}
 			}
 		}
 
@@ -457,7 +460,10 @@ void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chao
 	check(RootParticle);
 	Chaos::EnsureIsInPhysicsThreadContext();
 
-	if (PhysicsProxy && bWake && !SimulationModuleTree.IsEmpty())
+	// For a single particle, WakeUp on an awake particle changes no SOA membership or order, so only call it when asleep.
+	// A cluster union's WakeUp re-inserts it into the clustered SOA every call, so keep calling it to preserve that order.
+	if (PhysicsProxy && bWake && !SimulationModuleTree.IsEmpty()
+		&& (RootParticle->IsSleeping() || PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy))
 	{
 		if (PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
 		{
@@ -489,13 +495,13 @@ void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chao
 
 	if (RootParticle)
 	{
+		const FTransform BodyTransform(RootParticle->GetR(), RootParticle->GetX());
+
 		// capture the velocities at the start of each sim iteration
 		for (int i = 0; i < SimulationModuleTree.Num(); i++)
 		{
 			if (ISimulationModuleBase* Module = SimulationModuleTree[i].SimModule)
 			{
-				const FTransform BodyTransform(RootParticle->GetR(), RootParticle->GetX());
-
 				if (Module->IsBehaviourType(eSimModuleTypeFlags::Velocity))
 				{
 					Chaos::FPBDRigidParticleHandle* Particle = RootParticle;
