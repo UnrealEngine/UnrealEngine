@@ -2281,56 +2281,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			//If we need to display the dialog we want to translate the source file before showing it
 			if (bShowPipelineStacksConfigurationDialog)
 			{
-				if(!TranslateSourceData(AsyncHelper))
+				if (!TranslateSourceData(AsyncHelper))
 				{
-					bShowPipelineStacksConfigurationDialog = false;
-				}
-			}
-
-			//If we need to display the legacy dialog we want to translate the source file before showing it
-			if (bShowPipelineStacksConfigurationDialog)
-			{
-				bool bCanTranslate = true;
-				//Make sure we dont translate with a non thread translator that is already lock
-				bool* NonParallelTranslatorLock = nullptr;
-				bool bTranslatorIsThreadSafe = AsyncTranslator->IsThreadSafe();
-				if (!bTranslatorIsThreadSafe)
-				{
-					NonParallelTranslatorLock = NonParallelTranslatorLocks.Find(AsyncTranslator->GetClass());
-					//Add a NonParallelTranslatorLocks for this translator class
-					if (!NonParallelTranslatorLock)
-					{
-						//Create a boolean lock and initialize it to false
-						NonParallelTranslatorLock = &NonParallelTranslatorLocks.FindOrAdd(AsyncTranslator->GetClass());
-						*NonParallelTranslatorLock = false;
-					}
-					//We ensure if we cannot translate
-					bCanTranslate = ensureMsgf(NonParallelTranslatorLock && !(*NonParallelTranslatorLock), TEXT("Interchange, non thread safe translator cannot have multiple instance at the same time."));
-				}
-
-				if (bCanTranslate)
-				{
-					FScopedSlowTask Progress(2.f, NSLOCTEXT("InterchangeManager", "TranslatingSourceFile...", "Translating source file..."));
-					Progress.MakeDialog();
-					Progress.EnterProgressFrame(1.f);
-					//Translate the source
-					{
-						constexpr uint64 PipelinePrerequistes = INTERCHANGE_INVALID_TASK_ID;
-						//Log the source we begin importing
-						UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *AsyncHelper->SourceDatas[OneSourceOnlyIndex]->GetFilename());
-						UE::Interchange::FTaskTranslator TaskTranslator(OneSourceOnlyIndex, AsyncHelper);
-						TaskTranslator.Execute();
-						AsyncHelper->TranslatorTasks.Add(PipelinePrerequistes);
-					}
-					Progress.EnterProgressFrame(1.f);
-
-					// Adjust AsyncHelper's pipelines based on newly added translated nodes.
-					AsyncHelper->AdjustAllPipelineSettingFromTaskContext();
-				}
-				else
-				{
-					//If we already have a running non thread safe translator, we cannot translate here
-					UE_LOGF(LogInterchangeEngine, Error, "Interchange cannot translate simultanously multiple file with a non thread safe translator. Source file [%ls]", *AsyncHelper->SourceDatas[OneSourceOnlyIndex]->ToDisplayString());
 					bShowPipelineStacksConfigurationDialog = false;
 				}
 			}
@@ -3441,6 +3393,9 @@ bool UInterchangeManager::TranslateSourceData(TSharedPtr<UE::Interchange::FImpor
 		AsyncHelper->TranslatorTasks.Add(PipelinePrerequistes);
 	}
 	Progress.EnterProgressFrame(1.f);
+
+	// Adjust AsyncHelper's pipelines based on newly added translated nodes.
+	AsyncHelper->AdjustAllPipelineSettingFromTaskContext();
 
 	return true;
 }
