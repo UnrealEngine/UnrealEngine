@@ -714,24 +714,14 @@ struct WeightedSumOperationSet : OperationSet {
     }
 
     OperationSetType getType() const override {
-        switch (BlockSize) {
-        case 8:
-            return OperationSetType::WeightedSum8;
-        case 16:
-            return OperationSetType::WeightedSum16;
-        case 24:
-            return OperationSetType::WeightedSum24;
-        case 32:
-            return OperationSetType::WeightedSum32;
-        case 40:
-            return OperationSetType::WeightedSum40;
-        case 48:
-            return OperationSetType::WeightedSum48;
-        case 56:
-            return OperationSetType::WeightedSum56;
-        default:
-            return OperationSetType::WeightedSum64;
-        }
+        // BlockSize / 8 avoids MSVC C6326 on a constant switch; WeightedSum8..64 serialize as 1..8.
+        static_assert((BlockSize >= 8u) && (BlockSize <= 64u) && (BlockSize % 8u == 0u),
+                      "WeightedSumOperationSet block size must be a multiple of 8 in [8, 64].");
+        static_assert(static_cast<std::uint16_t>(OperationSetType::WeightedSum8) == 1u,
+                      "WeightedSum8 must serialize as 1 for the BlockSize / 8 mapping.");
+        static_assert(static_cast<std::uint16_t>(OperationSetType::WeightedSum64) == 8u,
+                      "WeightedSum64 must serialize as 8 for the BlockSize / 8 mapping.");
+        return static_cast<OperationSetType>(BlockSize / 8u);
     }
 
     void load(BoundedInputArchive& archive) override {
