@@ -18,12 +18,14 @@ void FRuntimeDependencyCache::AddEntry(FPackageData* PackageData, const ITargetP
 		return;
 	}
 	check(TargetPlatform);
-	TMap<const ITargetPlatform*, TArray<FPackageData*>>& PlatformEntries = Entries.FindOrAdd(PackageData);
+	TMap<const ITargetPlatform*, FPackagePlatformEntry>& PlatformEntries = Entries.FindOrAdd(PackageData);
 	if (PlatformEntries.IsEmpty())
 	{
 		++NumInserted;
 	}
-	PlatformEntries.Add(TargetPlatform, MoveTemp(RuntimeDependencies));
+	FPackagePlatformEntry PlatformEntry;
+	PlatformEntry.Dependencies = MoveTemp(RuntimeDependencies);
+	PlatformEntries.Add(TargetPlatform, MoveTemp(PlatformEntry));
 
 	PeakNum = FMath::Max(PeakNum, Entries.Num());
 }
@@ -31,8 +33,17 @@ void FRuntimeDependencyCache::AddEntry(FPackageData* PackageData, const ITargetP
 const TArray<FPackageData*>* FRuntimeDependencyCache::FindEntry(FPackageData* PackageData,
 	const ITargetPlatform* TargetPlatform) const
 {
-	const TMap<const ITargetPlatform*, TArray<FPackageData*>>* PlatformEntries = Entries.Find(PackageData);
-	return PlatformEntries ? PlatformEntries->Find(TargetPlatform) : nullptr;
+	const TMap<const ITargetPlatform*, FPackagePlatformEntry>* PlatformEntries = Entries.Find(PackageData);
+	if (!PlatformEntries)
+	{
+		return nullptr;
+	}
+	const FPackagePlatformEntry* PlatformEntry = PlatformEntries->Find(TargetPlatform);
+	if (!PlatformEntry)
+	{
+		return nullptr;
+	}
+	return &PlatformEntry->Dependencies;
 }
 
 void FRuntimeDependencyCache::OnEntryCommittedToOplog(FPackageData* PackageData, const ITargetPlatform* TargetPlatform)
@@ -48,13 +59,29 @@ void FRuntimeDependencyCache::OnEntryCommittedToOplog(FPackageData* PackageData,
 
 	if (!bKeepEntries)
 	{
-		RemoveEntry(PackageData, TargetPlatform);
+		if (EvictionPauseCount == 0)
+		{
+			RemoveEntry(PackageData, TargetPlatform);
+		}
+		else
+		{
+			TMap<const ITargetPlatform*, FPackagePlatformEntry>* PlatformEntries = Entries.Find(PackageData);
+			if (PlatformEntries)
+			{
+				FPackagePlatformEntry* PlatformEntry = PlatformEntries->Find(TargetPlatform);
+				if (PlatformEntry)
+				{
+					PlatformEntry->bCommittedToOpLog = true;
+					PackagesReadyForEviction.Add(PackageData);
+				}
+			}
+		}
 	}
 }
 
 void FRuntimeDependencyCache::RemoveEntry(FPackageData* PackageData, const ITargetPlatform* TargetPlatform)
 {
-	TMap<const ITargetPlatform*, TArray<FPackageData*>>* PlatformEntries = Entries.Find(PackageData);
+	TMap<const ITargetPlatform*, FPackagePlatformEntry>* PlatformEntries = Entries.Find(PackageData);
 	if (!PlatformEntries)
 	{
 		return;
@@ -63,6 +90,7 @@ void FRuntimeDependencyCache::RemoveEntry(FPackageData* PackageData, const ITarg
 	if (PlatformEntries->IsEmpty())
 	{
 		Entries.Remove(PackageData);
+		PackagesReadyForEviction.Remove(PackageData);
 		++NumEvicted;
 	}
 }
@@ -70,6 +98,7 @@ void FRuntimeDependencyCache::RemoveEntry(FPackageData* PackageData, const ITarg
 void FRuntimeDependencyCache::Clear()
 {
 	Entries.Empty();
+	PackagesReadyForEviction.Empty();
 	PeakNum = 0;
 	NumInserted = 0;
 	NumEvicted = 0;
@@ -77,11 +106,11 @@ void FRuntimeDependencyCache::Clear()
 
 void FRuntimeDependencyCache::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap)
 {
-	for (TPair<FPackageData*, TMap<const ITargetPlatform*, TArray<FPackageData*>>>& PackagePair : Entries)
+	for (TPair<FPackageData*, TMap<const ITargetPlatform*, FPackagePlatformEntry>>& PackagePair : Entries)
 	{
-		TMap<const ITargetPlatform*, TArray<FPackageData*>> NewMap;
+		TMap<const ITargetPlatform*, FPackagePlatformEntry> NewMap;
 		NewMap.Reserve(PackagePair.Value.Num());
-		for (TPair<const ITargetPlatform*, TArray<FPackageData*>>& ExistingPair : PackagePair.Value)
+		for (TPair<const ITargetPlatform*, FPackagePlatformEntry>& ExistingPair : PackagePair.Value)
 		{
 			ITargetPlatform* const* NewKeyPtr = Remap.Find(ExistingPair.Key);
 			NewMap.Add(NewKeyPtr ? *NewKeyPtr : ExistingPair.Key, MoveTemp(ExistingPair.Value));
@@ -92,15 +121,52 @@ void FRuntimeDependencyCache::RemapTargetPlatforms(const TMap<ITargetPlatform*, 
 
 void FRuntimeDependencyCache::OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform)
 {
-	for (TMap<FPackageData*, TMap<const ITargetPlatform*, TArray<FPackageData*>>>::TIterator Iter(Entries); Iter; ++Iter)
+	for (TMap<FPackageData*, TMap<const ITargetPlatform*, FPackagePlatformEntry>>::TIterator Iter(Entries); Iter; ++Iter)
 	{
-		TMap<const ITargetPlatform*, TArray<FPackageData*>>* PlatformEntries = &Iter.Value();
+		TMap<const ITargetPlatform*, FPackagePlatformEntry>* PlatformEntries = &Iter.Value();
 		PlatformEntries->Remove(TargetPlatform);
 		if (PlatformEntries->IsEmpty())
 		{
+			FPackageData* PackageData = Iter.Key();
+			PackagesReadyForEviction.Remove(PackageData);
 			Iter.RemoveCurrent();
 			++NumEvicted;
 		}
+	}
+}
+
+void FRuntimeDependencyCache::AddRefEvictionPause()
+{
+	++EvictionPauseCount;
+}
+
+void FRuntimeDependencyCache::ReleaseEvictionPause()
+{
+	check(EvictionPauseCount >= 1);
+	--EvictionPauseCount;
+	if (EvictionPauseCount == 0)
+	{
+		for (FPackageData* PackageData : PackagesReadyForEviction)
+		{
+			TMap<const ITargetPlatform*, FPackagePlatformEntry>* PlatformEntries = Entries.Find(PackageData);
+			if (PlatformEntries)
+			{
+				for (TMap<const ITargetPlatform*, FPackagePlatformEntry>::TIterator Iter(*PlatformEntries);
+					Iter; ++Iter)
+				{
+					if (Iter->Value.bCommittedToOpLog)
+					{
+						Iter.RemoveCurrent();
+					}
+				}
+				if (PlatformEntries->IsEmpty())
+				{
+					Entries.Remove(PackageData);
+					++NumEvicted;
+				}
+			}
+		}
+		PackagesReadyForEviction.Empty();
 	}
 }
 

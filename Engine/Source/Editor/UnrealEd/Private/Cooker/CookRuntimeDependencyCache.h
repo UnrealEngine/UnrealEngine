@@ -43,6 +43,13 @@ public:
 	void RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap);
 	void OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform);
 
+	/**
+	 * Increment the counter for eviction pauses. Evictions are not allowed until the counter returns to zero
+	 * via balanced calls to ReleaseEvictionPause.
+	 */
+	void AddRefEvictionPause();
+	/** Decrement the counter to match a previous call to AddRefEvictionPause. */
+	void ReleaseEvictionPause();
 	/** -Cook.KeepRuntimeDependencyCache: when set, entries are never evicted. */
 	void SetKeepEntries(bool bValue);
 	bool IsKeepingEntries() const;
@@ -57,10 +64,18 @@ public:
 	int32 GetNumEvicted() const;
 
 private:
-	TMap<FPackageData*, TMap<const ITargetPlatform*, TArray<FPackageData*>>> Entries;
+	struct FPackagePlatformEntry
+	{
+		TArray<FPackageData*> Dependencies;
+		bool bCommittedToOpLog = false;
+	};
+
+	TMap<FPackageData*, TMap<const ITargetPlatform*, FPackagePlatformEntry>> Entries;
+	TSet<FPackageData*> PackagesReadyForEviction;
 	int32 PeakNum = 0;
 	int32 NumInserted = 0;
 	int32 NumEvicted = 0;
+	int32 EvictionPauseCount = 0;
 	bool bKeepEntries = false;
 };
 
