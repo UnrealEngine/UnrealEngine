@@ -28,12 +28,6 @@ namespace GizmoElementBaseLocals
 		true,
 		TEXT("When enabled, gizmo rendering will be flattened when possible, improving display at very large orthographic zoom levels"),
 		ECVF_RenderThreadSafe);
-
-	static TAutoConsoleVariable<bool> CVarAvoidNearPlane(
-		TEXT("ITF.Gizmos.AvoidNearPlane"),
-		true,
-		TEXT("Push opted-in gizmo elements clear of the view's near plane, hiding and disabling hits on them when that is impossible"),
-		ECVF_RenderThreadSafe);
 }
 
 bool UGizmoElementBase::GetViewDependentVisibility(const FSceneView* View, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
@@ -228,7 +222,7 @@ double UGizmoElementBase::GetNearPlaneClearanceRadius() const
 
 bool UGizmoElementBase::ApplyNearPlaneClearance(const FVector& InViewLocation, const FVector& InViewDirection, const bool bInIsPerspectiveView, FTransform& InOutTransform) const
 {
-	if (!GetAvoidNearPlane() || !bInIsPerspectiveView || !GizmoElementBaseLocals::CVarAvoidNearPlane.GetValueOnAnyThread())
+	if (!GetAvoidNearPlane() || !bInIsPerspectiveView)
 	{
 		return true;
 	}
