@@ -42,6 +42,12 @@
 			"LoadingPhase": "Default",
 			"TargetAllowList": [ "Editor" ]
 		},
+		{
+			"Name": "WidgetFinderToolset",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": [ "Editor" ]
+		},
 	],
 	"Plugins": [
 		{
@@ -50,6 +56,16 @@
 		},
 		{
 			"Name": "EditorDataStorage",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
+			"Name": "SlateInspectorToolset",
 			"Enabled": true,
 			"TargetAllowList": [ "Editor" ]
 		}
