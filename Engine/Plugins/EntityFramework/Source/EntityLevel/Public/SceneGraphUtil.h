@@ -128,7 +128,7 @@ namespace UE::SceneGraphUtil
 	ENTITYLEVEL_API TNotNull<verse::entity*> CreateEntity(const FCreateEntityParams& InParams);
 
 	/**
-	 * Gets the transform of the component if it has a transform component.
+	 * Gets the transform of the component if it has a transform component. Game thread only. Use GetEntityTransformDirect if this can be called from other threads.
 	 *
 	 * @param bFallBackToParentTransform If true and the input entity does not have a transform component,
 	 *  goes up the hierarchy to find the closest parent transform (i.e. falls back to GetParentTransform).
@@ -137,13 +137,31 @@ namespace UE::SceneGraphUtil
 	ENTITYLEVEL_API bool GetEntityTransform(TNotNull<const verse::entity*> Entity, FTransform& OutTransform, bool bFallBackToParentTransform = true);
 
 	 /**
-	 * Gets the transform of the closest parent of the entity in its hierarchy that has a transform.
+	 * Gets the transform of the closest parent of the entity in its hierarchy that has a transform. Game thread only. Use GetParentTransformDirect if this can be called from other threads.
 	 *
 	 * @param Entity to start the search from
 	 * @param OutParentTransform the resulting transform if it found one
 	 * @return true if an ancestor with a transform existed, false otherwise
 	 */
 	ENTITYLEVEL_API bool GetParentTransform(TNotNull<const verse::entity*> Entity, FTransform& OutParentTransform);
+
+	/**
+	 * Gets the last computed transform of the component if it has a transform component. Threadsafe.
+	 *
+	 * @param bFallBackToParentTransform If true and the input entity does not have a transform component,
+	 *  goes up the hierarchy to find the closest parent transform (i.e. falls back to GetParentTransform).
+	 * @return true if a transform was found
+	 */
+	ENTITYLEVEL_API bool GetEntityTransformDirect(TNotNull<const verse::entity*> Entity, FTransform& OutTransform, bool bFallBackToParentTransform = true);
+
+	/**
+	* Gets the last computed transform of the closest parent of the entity in its hierarchy that has a transform. Threadsafe
+	*
+	* @param Entity to start the search from
+	* @param OutParentTransform the resulting transform if it found one
+	* @return true if an ancestor with a transform existed, false otherwise
+	*/
+	ENTITYLEVEL_API bool GetParentTransformDirect(TNotNull<const verse::entity*> Entity, FTransform& OutParentTransform);
 
 	class FGetEntityBoundsOptions
 	{

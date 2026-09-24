@@ -212,6 +212,40 @@ namespace UE::SceneGraphUtilLocals
 		});
 	}
 #endif
+
+	bool GetParentTransform_Impl(TNotNull<const verse::entity*> Entity, FTransform& OutParentTransform, FTransform (verse::transform_component::*GetTransformFunc)() const)
+	{
+		bool bFoundParent = false;
+		ForEachAncestorEntity(Entity->GetParentNative(), [&OutParentTransform, &bFoundParent, GetTransformFunc](TNotNull<const verse::entity*> ParentEntity)
+		{
+			if (const verse::transform_component* ParentTransformComponent = ParentEntity->GetComponentByType<verse::transform_component>())
+			{
+				OutParentTransform = (ParentTransformComponent->*GetTransformFunc)();
+				bFoundParent = true;
+
+				// Stop traversing further
+				return false;
+			}
+			return true;
+		});
+
+		return bFoundParent;
+	}
+
+	bool GetEntityTransform_Impl(TNotNull<const verse::entity*> Entity, FTransform& OutTransform, bool bFallBackToParentTransform, FTransform (verse::transform_component::*GetTransformFunc)() const)
+	{
+		if (const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
+		{
+			OutTransform = (TransformComponent->*GetTransformFunc)();
+			return true;
+		}
+		else if (bFallBackToParentTransform)
+		{
+			return GetParentTransform_Impl(Entity, OutTransform, GetTransformFunc);
+		}
+
+		return false;
+	}
 }
 
 TArray<TObjectPtr<verse::entity>> UE::SceneGraphUtil::GetOwningPrefabsUpHierarchy(TNotNull<verse::entity*> Entity)
@@ -262,38 +296,22 @@ bool UE::SceneGraphUtil::HasPrefabUpHierarchy(TNotNull<verse::entity*> Entity)
 
 bool UE::SceneGraphUtil::GetEntityTransform(TNotNull<const verse::entity*> Entity, FTransform& OutTransform, bool bFallBackToParentTransform)
 {
-	if (const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
-	{
-		OutTransform = TransformComponent->GetGlobalFTransform();
-		return true;
-	}
-	else if (bFallBackToParentTransform)
-	{
-		return GetParentTransform(Entity, OutTransform);
-	}
-
-	return false;
+	return UE::SceneGraphUtilLocals::GetEntityTransform_Impl(Entity, OutTransform, bFallBackToParentTransform, &verse::transform_component::GetGlobalFTransform);
 }
 
 bool UE::SceneGraphUtil::GetParentTransform(TNotNull<const verse::entity*> Entity, FTransform& OutParentTransform)
 {
-	using namespace SceneGraphUtilLocals;
+	return UE::SceneGraphUtilLocals::GetParentTransform_Impl(Entity, OutParentTransform, &verse::transform_component::GetGlobalFTransform);
+}
 
-	bool bFoundParent = false;
-	ForEachAncestorEntity(Entity->GetParentNative(), [&OutParentTransform, &bFoundParent](TNotNull<const verse::entity*> ParentEntity)
-	{
-		if (const verse::transform_component* ParentTransformComponent = ParentEntity->GetComponentByType<verse::transform_component>())
-		{
-			OutParentTransform = ParentTransformComponent->GetGlobalFTransform();
-			bFoundParent = true;
+bool UE::SceneGraphUtil::GetEntityTransformDirect(TNotNull<const verse::entity*> Entity, FTransform& OutTransform, bool bFallBackToParentTransform)
+{
+	return UE::SceneGraphUtilLocals::GetEntityTransform_Impl(Entity, OutTransform, bFallBackToParentTransform, &verse::transform_component::GetGlobalFTransformDirect);
+}
 
-			// Stop traversing further
-			return false;
-		}
-		return true;
-	});
-
-	return bFoundParent;
+bool UE::SceneGraphUtil::GetParentTransformDirect(TNotNull<const verse::entity*> Entity, FTransform& OutParentTransform)
+{
+	return UE::SceneGraphUtilLocals::GetParentTransform_Impl(Entity, OutParentTransform, &verse::transform_component::GetGlobalFTransformDirect);
 }
 
 bool UE::SceneGraphUtil::GetEntityBounds(TNotNull<const verse::entity*> EntityIn, FBoxSphereBounds& OutBounds, const FGetEntityBoundsOptions& Options)
