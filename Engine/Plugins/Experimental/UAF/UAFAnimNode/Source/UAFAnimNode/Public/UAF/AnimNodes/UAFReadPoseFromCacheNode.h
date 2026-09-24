@@ -8,7 +8,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFPushCachedPoseAnimOp.h"
 
-#include "UAFPushCachedPoseNode.generated.h"
+#include "UAFReadPoseFromCacheNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -16,8 +16,8 @@ namespace UE::UAF
 {
 	// Anim node that reads a cached pose by name and pushes it onto the eval stack.
 	// The pose must have been cached earlier in the same eval pass with the same name.
-	USTRUCT(DisplayName = "Push Cached Pose")
-	struct FUAFPushCachedPoseNodeDesc : public FUAFAnimNodeDesc
+	USTRUCT(DisplayName = "Read Pose From Cache")
+	struct FUAFReadPoseFromCacheNodeDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
 
@@ -29,10 +29,10 @@ namespace UE::UAF
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 	
-	class FUAFPushCachedPoseNode : public FUAFAnimNode
+	class FUAFReadPoseFromCacheNode : public FUAFAnimNode
 	{
 	public:
-		UE_API FUAFPushCachedPoseNode(FUAFAnimGraphUpdateContext& Context, const FUAFPushCachedPoseNodeDesc& InDesc);
+		UE_API FUAFReadPoseFromCacheNode(FUAFAnimGraphUpdateContext& Context, const FUAFReadPoseFromCacheNodeDesc& InDesc);
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
