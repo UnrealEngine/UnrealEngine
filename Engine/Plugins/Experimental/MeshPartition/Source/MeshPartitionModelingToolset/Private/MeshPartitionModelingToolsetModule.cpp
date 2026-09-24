@@ -14,6 +14,7 @@
 #include "MeshPartitionModelingToolCommands.h"
 #include "MeshPartitionModelingToolsStyle.h"
 #include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionModifierSelectionTargetCustomization.h"
 #include "MeshPartitionModifierToolTarget.h"
 #include "MeshPartitionMultiModifierToolTarget.h"
 #include "MeshPartitionMultiSectionToolTarget.h"
@@ -28,6 +29,7 @@
 
 #include "ModelingToolsEditorMode.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 #include "LevelEditor.h"
 #include "UObject/UObjectIterator.h"
 
@@ -47,10 +49,20 @@ void FMegaMeshModelingToolsetModule::StartupModule()
 	Geometry::FMegaMeshToolActionCommands::RegisterAllToolActions();
 
 	IModularFeatures::Get().RegisterModularFeature(IModelingModeToolExtension::GetModularFeatureName(), this);
+
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomPropertyTypeLayout(FModifierSelectionTarget::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FModifierSelectionTargetCustomization::MakeInstance));
 }
 
 void FMegaMeshModelingToolsetModule::ShutdownModule()
 {
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomPropertyTypeLayout(FModifierSelectionTarget::StaticStruct()->GetFName());
+	}
+
 	IModularFeatures::Get().UnregisterModularFeature(IModelingModeToolExtension::GetModularFeatureName(), this);
 
 	Geometry::FMegaMeshToolActionCommands::UnregisterAllToolActions();

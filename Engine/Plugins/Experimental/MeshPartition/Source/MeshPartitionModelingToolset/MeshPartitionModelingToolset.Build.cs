@@ -41,6 +41,8 @@ public class MeshPartitionModelingToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ToolMenus",
+				"PropertyEditor", // FModifierSelectionTargetCustomization
+				"InputCore", // EKeys, reached through the SComboBox/SListView templates it instantiates
 				"Slate",
 				"SlateCore",
 				"UnrealEd",

@@ -3,6 +3,7 @@
 #pragma once
 
 #if WITH_EDITOR
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/DelegateCombinations.h"
@@ -47,9 +48,21 @@ public:
 	MESHPARTITIONEDITOR_API TOptional<FClusterDescInfo> FindClusterInfo(const ULevel* InLevel, const FSoftObjectPath& InClusterPath) const;
 
 	/**
+	* Resolves a (loaded or unloaded) cluster's user-facing label.
+	* @return The cluster's editor label as seen from InLevel, via the loaded actor or else its World Partition descriptor. Empty when neither is reachable.
+	* @param InLevel A cluster member actor's level; see FindLoadedCluster().
+	*/
+	MESHPARTITIONEDITOR_API FString FindClusterLabel(const ULevel* InLevel, const FSoftObjectPath& InClusterPath) const;
+
+	/**
 	* @return True if both paths name the same cluster, as determined by matching (non-empty) sub-paths -- which all placements of a cluster share.
 	*/
 	MESHPARTITIONEDITOR_API static bool RefersToSameCluster(const FSoftObjectPath& InClusterPath, const FSoftObjectPath& InOtherClusterPath);
+
+	/**
+	* @return Every loaded cluster placement, in unspecified order.
+	*/
+	MESHPARTITIONEDITOR_API TArray<AMeshPartitionCluster*> GetLoadedClusters() const;
 
 private:
 	// Loaded cluster placements, keyed by sub-path (ala RefersToSameCluster)
