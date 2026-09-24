@@ -203,6 +203,11 @@ namespace UE::AssetRegistry::Impl
 		TEXT("The max number of gathered asset/dependency results ready for processing in BackgroundResults when no GathererScope is provided. ")
 		TEXT("Larger values favor cold-gather throughput, smaller values keep synchronous scans cheap."));
 
+	bool EnableThreadedPostLoadAssetRegistryTagsOverride = false;
+	static FAutoConsoleVariableRef CVarEnableThreadedPostLoadAssetRegistryTagsOverride(
+		TEXT("AssetRegistry.EnableThreadedPostLoadAssetRegistryTagsOverride"),
+		UE::AssetRegistry::Impl::EnableThreadedPostLoadAssetRegistryTagsOverride,
+		TEXT("The asset registry will run ThreadedPostLoadAssetRegistryTagsOverride for all assets gathered."));
 
 	/** Reserve the per-asset AssetRegistryState containers to the expected total asset count before the initial gather ingests them, avoiding
 	 * repeated rehash/realloc of the multi-million-entry hash tables as they grow from empty--a large fraction of the time spent ingesting a big
@@ -7791,8 +7796,9 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 		}
 
 #if WITH_EDITOR
-		bool bCouldPostLoad = false;
+		bool bCouldPostLoad = true;
 		FTopLevelAssetPath RequestedGameThreadClass;
+		if (Impl::EnableThreadedPostLoadAssetRegistryTagsOverride)
 		{
 			// Take the FGCScopeGuard for as short a duration as possible to avoid blocking 
 			// the game thread for long if it needs to collect garbage. The GCLock doesn't 
@@ -9398,7 +9404,9 @@ bool FAssetRegistryImpl::IsLoadedAndTrackedAsset(const FSoftObjectPath& InObject
 		return false;
 	}
 
-	// Must also be loaded in memory
+	// Must also be loaded in memory 
+	// Take a GCGuard before resolving as it is illegal to call FindObject while the GC is running
+	FGCScopeGuard Guard;
 	if (InObjectPath.ResolveObject() == nullptr)
 	{
 		return false;
