@@ -313,7 +313,12 @@ static FAutoConsoleVariableRef CVarIncrementalReachabilityTimeLimit(
 #else
 // Incremental reachability analysis relies on the GC barriers to catch references that change while it runs, so with
 // the barriers compiled out the feature is permanently off and these constants let its call sites fold away.
+#if USING_CODE_ANALYSIS
+// Left as a variable while code analysis is running, for the same reason as GIsIncrementalReachabilityPending (see GarbageCollectionGlobals.h)
+static int32 GAllowIncrementalReachability = 0;
+#else
 static constexpr int32 GAllowIncrementalReachability = 0;
+#endif
 static constexpr float GIncrementalReachabilityTimeLimit = 0.0f;
 
 // Nothing reads this: it exists only so that gc.AllowIncrementalReachability still has storage to bind to.
@@ -639,7 +644,7 @@ namespace UE::GC
 	EGCOptions GetReferenceCollectorOptions(bool bPerformFullPurge);
 	EGatherOptions GetObjectGatherOptions();
 
-#if UE_WITH_GC_BARRIER
+#if UE_WITH_GC_BARRIER || USING_CODE_ANALYSIS
 	TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending = false;
 #endif
 
