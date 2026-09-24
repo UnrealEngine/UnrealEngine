@@ -6,6 +6,28 @@
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
 
+namespace
+{
+	// FString::operator== is case insensitive, so comparing the arrays directly would treat a case-only
+	// edit as no change at all.
+	bool TagValuesEqual(const TArray<FString>& InLhs, const TArray<FString>& InRhs)
+	{
+		if(InLhs.Num() != InRhs.Num())
+		{
+			return false;
+		}
+
+		for(int32 Index = 0; Index < InLhs.Num(); ++Index)
+		{
+			if(!InLhs[Index].Equals(InRhs[Index], ESearchCase::CaseSensitive))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+}
 
 FTag::FTag(const FTagDefinition& def, size_t start) : Definition(def), StartPos(start)
 {
@@ -104,6 +126,11 @@ bool FTag::HasValidSpan(const FString& InDescription) const
 
 bool FTag::ParseTag(const FString& source)
 {
+	// Parsing runs on every description keystroke, so only broadcast when the values or enabled state
+	// change. Positions are deliberately not compared - they shift when the user types earlier on.
+	const bool bWasEnabled = IsEnabled();
+	const TArray<FString> PreviousValues = TagValues;
+
 	FRegexMatcher Regex = FRegexMatcher(GetCompiledParsePattern(), source);
 	bool Match = Regex.FindNext();
 	if(Match)
@@ -132,7 +159,7 @@ bool FTag::ParseTag(const FString& source)
 		UE_LOGF(LogSubmitToolDebug, Log, "Tag %ls not found in description", *Definition.GetTagId());
 	}
 
-	if(OnTagUpdated.IsBound())
+	if(OnTagUpdated.IsBound() && (bWasEnabled != IsEnabled() || !TagValuesEqual(PreviousValues, TagValues)))
 	{
 		OnTagUpdated.Broadcast(*this);
 	}

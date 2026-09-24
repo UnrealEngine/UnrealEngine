@@ -6,6 +6,7 @@
 #include "Models/PreflightData.h"
 
 class IPreflightService;
+class SWidget;
 
 namespace SubmitToolParseConstants
 {
@@ -26,6 +27,7 @@ public:
 	virtual const FString GetPopupMessageWhenFailedText() const override;
 	virtual bool CanStartTask() const override;
 	virtual FString GetQueuedStatusDetail() const override;
+	virtual TSharedPtr<SWidget> GetValidatorUI() const override;
 protected:
 	const FString GetURLTextblock(const FString& InPFId) const;
 
@@ -39,7 +41,7 @@ protected:
 
 	void RemoveCallbacks();
 
-	FTag* PreflightTag;
+	FTag* PreflightTag = nullptr;
 
 	FPreflightTemplateDefinition SuggestedTemplate;
 
@@ -48,5 +50,4 @@ protected:
 	virtual void ValidationFinished(bool bSuccess) override;
 	FDelegateHandle PreflightUpdateHandler;
 	FDelegateHandle HordeConnectionFailedHandler;
-	FDelegateHandle TagUpdateHandler;
 };

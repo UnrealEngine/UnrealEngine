@@ -26,6 +26,8 @@ public:
 	virtual const TUniquePtr<FPreflightList>& GetPreflightData() const = 0;
 	virtual const TMap<FString, FPreflightData>& GetUnlinkedPreflights() const = 0;
 	virtual TArray<const FPreflightData*> GetTaggedPreflights() const = 0;
+	// Id of the latest preflight the tag names by creation time, empty when it names none.
+	virtual FString GetNewestTaggedPreflightId() const = 0;
 
 	// Config / template accessors
 	virtual const FString& GetHordeServerAddress() const = 0;

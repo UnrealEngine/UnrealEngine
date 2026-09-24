@@ -12,7 +12,16 @@
 #include "Models/Tag.h"
 #include "SubmitToolCoreUtils.h"
 
+#include "HAL/PlatformProcess.h"
+#include "View/SubmitToolStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PreflightValidator, FPreflightValidator)
+
+#define LOCTEXT_NAMESPACE "PreflightValidator"
 
 FPreflightValidator::FPreflightValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition)
 : FValidatorBase(InNameId, InParameters, InServiceProvider, InDefinition)
@@ -32,7 +41,7 @@ bool FPreflightValidator::Activate()
 
 bool FPreflightValidator::IsWaitingForTagValidation() const
 {
-	return PreflightTag->GetTagState() != ETagState::Success;
+	return PreflightTag != nullptr && PreflightTag->GetTagState() != ETagState::Success;
 }
 
 bool FPreflightValidator::CanStartTask() const
@@ -95,11 +104,6 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 		HordeConnectionFailedHandler = PreflightService->OnHordeConnectionFailed.AddLambda([this](){ ValidationFinished(false); });
 	}
 
-	if(!TagUpdateHandler.IsValid())
-	{
-		TagUpdateHandler = PreflightTag->OnTagUpdated.AddLambda([this, PreflightService](const FTag&){ ValidatePreflights(PreflightService->GetPreflightData(), PreflightService->GetUnlinkedPreflights()); });
-	}
-
 	if(PreflightService->GetPreflightData().IsValid())
 	{
 		if (!PreflightService->SelectPreflightTemplate(SuggestedTemplate))
@@ -119,7 +123,6 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 	if(Definition->PopupMessageWhenFailed.Contains(FailedPreflightProp))
 	{
 		TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
-		const TArray<FString>& PreflightValues = PreflightTag->GetValues();
 
 		TStringBuilder<1024> PreflightURLs;
 
@@ -145,6 +148,50 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 	{
 		return FString::Printf(TEXT("<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s</>"), *SubmitToolParameters.HordeParameters.HordeServerAddress, *InPFId, *InPFId);
 	}
+
+TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2.0f, 0.0f, 2.0f, 0.0f)
+		[
+			SNew(SBox)
+			.MaxDesiredWidth(35)
+			[
+				SNew(SButton)
+				.ContentPadding(-5)
+				// Slate evaluates this every frame the row paints, so it must stay O(1):
+				// GetTaggedPreflights() compiles a regex per tag value. A tag holding something that is
+				// not a job id leaves the button enabled but inert, which OnClicked handles.
+				.IsEnabled_Lambda([this] { return PreflightTag != nullptr && PreflightTag->GetValues().Num() != 0; })
+				.IsFocusable(true)
+				.ToolTipText(LOCTEXT("OpenPreflightTooltip", "Open the most recent preflight for this changelist in your web browser."))
+				.OnClicked_Lambda([this]()
+				{
+					const FString PreflightId = ServiceProvider.Pin()->GetService<IPreflightService>()->GetNewestTaggedPreflightId();
+					if (!PreflightId.IsEmpty())
+					{
+						const FString JobUrl = FString::Printf(TEXT("%sjob/%s"), *SubmitToolParameters.HordeParameters.HordeServerAddress, *PreflightId);
+						FPlatformProcess::LaunchURL(*JobUrl, nullptr, nullptr);
+					}
+
+					return FReply::Handled();
+				})
+				[
+					SNew(SBox)
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					.MaxDesiredHeight(12)
+					.MaxDesiredWidth(12)
+					[
+						SNew(SImage)
+						.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.OpenExternal"))
+					]
+				]
+			]
+		];
+}
 
 	void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& InPreflightListPtr, const TMap<FString, FPreflightData>& InUnlinkedPreflights)
 {
@@ -395,12 +442,6 @@ void FPreflightValidator::RemoveCallbacks()
 		ServiceProvider.Pin()->GetService<IPreflightService>()->OnHordeConnectionFailed.Remove(HordeConnectionFailedHandler);
 		HordeConnectionFailedHandler.Reset();
 	}
-
-	if(TagUpdateHandler.IsValid())
-	{
-		PreflightTag->OnTagUpdated.Remove(TagUpdateHandler);
-		TagUpdateHandler.Reset();
-	}
 }
 
 void FPreflightValidator::ValidationFinished(bool bSuccess)
@@ -408,3 +449,5 @@ void FPreflightValidator::ValidationFinished(bool bSuccess)
 	RemoveCallbacks();
 	FValidatorBase::ValidationFinished(bSuccess);
 }
+
+#undef LOCTEXT_NAMESPACE

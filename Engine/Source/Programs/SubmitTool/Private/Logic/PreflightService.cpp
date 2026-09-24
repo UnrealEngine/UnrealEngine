@@ -606,6 +606,20 @@ TArray<const FPreflightData*> FPreflightService::GetTaggedPreflights() const
 	return FoundPreflights;
 }
 
+FString FPreflightService::GetNewestTaggedPreflightId() const
+{
+	const FPreflightData* Newest = nullptr;
+	for (const FPreflightData* PreflightData : GetTaggedPreflights())
+	{
+		if (Newest == nullptr || PreflightData->CreateTime > Newest->CreateTime)
+		{
+			Newest = PreflightData;
+		}
+	}
+
+	return Newest != nullptr ? Newest->ID : FString();
+}
+
 const TArray<FSCFileRef>& FPreflightService::GetFilesToMatch(bool bCheckShelveInstead) const
 {
 	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();

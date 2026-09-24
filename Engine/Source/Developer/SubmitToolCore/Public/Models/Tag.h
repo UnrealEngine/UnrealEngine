@@ -90,6 +90,7 @@ private:
 	FString GetParsePattern() const;
 	const FRegexPattern& GetCompiledParsePattern() const;
 
+	// Does not broadcast; ParseTag decides that after it returns.
 	void Reset()
 	{
 		ValidationState = ETagState::Unchecked;
@@ -97,7 +98,6 @@ private:
 		StartPos = std::numeric_limits<size_t>::max();
 		LastSize = std::numeric_limits<size_t>::max();
 		TagValues.Empty();
-		OnTagUpdated.Broadcast(*this);
 	}
 
 	mutable TOptional<FRegexPattern> CachedParsePattern;

@@ -35,6 +35,7 @@ public:
 	virtual bool GetIsHordeInformationReady() const override { return bHordeInformationReady; }
 
 	virtual TArray<const FPreflightData*> GetTaggedPreflights() const override;
+	virtual FString GetNewestTaggedPreflightId() const override;
 	virtual TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString()) override;
 	virtual bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate, bool bCheckShelveInstead = false) const override;
 	virtual TArray<const FPreflightTemplateDefinition*> GetRequiredPreflightTemplates(bool bCheckShelveInstead = false) const override;
