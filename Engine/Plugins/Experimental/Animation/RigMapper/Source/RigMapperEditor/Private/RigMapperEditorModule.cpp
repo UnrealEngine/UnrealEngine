@@ -34,7 +34,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -45,6 +44,7 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 
+#include "CrossRig/SRigMapperCrossRigLauncher.h"
 #include "CrossRig/SRigMapperCurveImportPicker.h"
 
 namespace UE::RigMapper::Editor::Private
@@ -79,6 +79,8 @@ const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
 const FName FRigMapperEditorModule::MessageLogIdentifier("RigMapperEditor");
 
+const FName FRigMapperEditorModule::CrossRigLauncherTabId("RigMapperCrossRigLauncher");
+
 #define LOCTEXT_NAMESPACE "RigMapperEditorModule"
 
 void FRigMapperEditorModule::StartupModule()
@@ -109,6 +111,8 @@ void FRigMapperEditorModule::StartupModule()
 
 	RigMapperDefinitionGraphEditorNodeFactory = MakeShareable(new URigMapperDefinitionEditorGraphNode::NodeFactory());
 	FEdGraphUtilities::RegisterVisualNodeFactory(RigMapperDefinitionGraphEditorNodeFactory);
+
+	RegisterCrossRigLauncherTab();
 }
 
 void FRigMapperEditorModule::ShutdownModule()
@@ -130,6 +134,39 @@ void FRigMapperEditorModule::ShutdownModule()
 	}
 
 	FRigMapperGraphCommands::Unregister();
+
+	UnregisterCrossRigLauncherTab();
+}
+
+void FRigMapperEditorModule::RegisterCrossRigLauncherTab()
+{
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+		CrossRigLauncherTabId,
+		FOnSpawnTab::CreateStatic(&FRigMapperEditorModule::SpawnCrossRigLauncherTab))
+		.SetDisplayName(LOCTEXT("RigMapperCrossRigLauncherTabTitle", "RigMapper Cross-Rig Launcher"))
+		.SetTooltipText(LOCTEXT("RigMapperCrossRigLauncherTabTooltip", "Find or create a RigMapperDefinition between two rigs"))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ClassIcon.DataAsset")));
+}
+
+void FRigMapperEditorModule::UnregisterCrossRigLauncherTab()
+{
+	// Slate, and with it the global tab manager, can already be torn down by the time module shutdown
+	// runs on engine exit - the same guard every other UnregisterNomadTabSpawner call site in the engine
+	// uses (see ClassViewerModule, CSVtoSVGModule, DerivedDataEditor).
+	if (FSlateApplication::IsInitialized())
+	{
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(CrossRigLauncherTabId);
+	}
+}
+
+TSharedRef<SDockTab> FRigMapperEditorModule::SpawnCrossRigLauncherTab(const FSpawnTabArgs& InSpawnTabArgs)
+{
+	return SNew(SDockTab)
+		.TabRole(ETabRole::NomadTab)
+		[
+			SNew(SRigMapperCrossRigLauncher)
+		];
 }
 
 void FRigMapperEditorModule::RegisterSlateStyle()
@@ -755,7 +792,6 @@ static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 		OutCurveNames = Picker->GetSelectedCurveNames();
 	}
 }
-
 
 void FRigMapperEditorModule::PopulateOutputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
 {

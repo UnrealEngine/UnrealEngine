@@ -147,8 +147,6 @@ const FRigMapperCandidateEdge* FRigMapperCandidateSet::FindEdge(const FString& I
 {
 	return Edges.FindByPredicate([&InSourceCurveName, &InTargetCurveName](const FRigMapperCandidateEdge& Edge)
 	{
-		// Case-sensitive, for the reason given on FRigMapperNameKeyFuncs: a case-folded hit here would
-		// silently return an edge for a DIFFERENT curve, and nothing downstream would report it.
 		return Edge.SourceCurveName.Equals(InSourceCurveName, ESearchCase::CaseSensitive)
 			&& Edge.TargetCurveName.Equals(InTargetCurveName, ESearchCase::CaseSensitive);
 	});

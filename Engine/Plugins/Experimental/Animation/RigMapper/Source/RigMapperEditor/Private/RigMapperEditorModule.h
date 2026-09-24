@@ -34,8 +34,13 @@ public:
 	static void RegisterRigMapperLinkedDefinitionsContextMenuEntries();
 	static void RegisterRigMapperLinkedDefinitionsToolbarEntries();
 
+	static const FName CrossRigLauncherTabId;
+
 private:
 	void RegisterSlateStyle();
+	void RegisterCrossRigLauncherTab();
+	void UnregisterCrossRigLauncherTab();
+	static TSharedRef<SDockTab> SpawnCrossRigLauncherTab(const FSpawnTabArgs& InSpawnTabArgs);
 	static bool GetUserPickedPath(FString& OutPath, bool bImport = true);
 	static void LoadFromJson(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void ExportToJson(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
