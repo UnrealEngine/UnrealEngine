@@ -22,14 +22,25 @@ public:
 	UE_API uint32	Num() const;
 	UE_API FSlot	Get(uint32 Index) const;
 	UE_API FSpan	Find(FFourCc FourCc) const;
+	/** Replaces the table's contents with the table at Archive.Tell(). On failure the table is left empty. */
 	UE_API bool		Read(FArchive& Archive);
+	/** Number of rows the primary block holds (used or not). */
+	UE_API uint32	GetPrimaryNum() const;
+	/** Offset of the overflow block, 0 when there is none. */
+	UE_API int64	GetOverflowOffset() const;
 
 protected:
 	struct FEntry;
 	struct FHeader;
 	struct FRow;
 
+	void			Reset();
+
 	TArray<FRow>	Rows;
+	int64			OverflowOffset = 0;
+	uint32			PrimaryNum = 0;
+	uint32			OverflowBlockNum = 0;	// set by Read
+	uint32			OverflowRowNum = 0;		// set by Read: rows the overflow blocks declare, used or not
 };
 
 ////////////////////////////////////////////////////////////////////////////////

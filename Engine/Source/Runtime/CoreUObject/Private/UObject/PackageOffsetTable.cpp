@@ -99,6 +99,7 @@ struct FPackageOffsetTable::FHeader
 				FHeader() = default;
 				FHeader(uint32 RowNum);
 	bool		IsValid() const;
+	bool		IsLayoutValid(int64 RemainingBytes) const;
 	int64		GetOverflowOffset() const	{ return GetOffset(); }
 	uint32		GetNumRows() const;
 };
@@ -120,6 +121,19 @@ bool FPackageOffsetTable::FHeader::IsValid() const
 	uint32 Magic;
 	std::memcpy(&Magic, FourCc, sizeof(FourCc));
 	return Magic == OffsetTableMagic;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FPackageOffsetTable::FHeader::IsLayoutValid(int64 RemainingBytes) const
+{
+	// Header fields come from the file. Rows are fixed size, so the block must be the header plus a whole number of rows that
+	// fit in what is left of the archive; GetNumRows relies on this and asserts otherwise.
+	const int64 EntryBytes = int64(sizeof(FEntry));
+	const int64 BlockBytes = FEntry::GetSize();
+	return EntrySize == sizeof(FEntry)
+		&& BlockBytes >= EntryBytes
+		&& BlockBytes % EntryBytes == 0
+		&& BlockBytes - EntryBytes <= RemainingBytes;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -188,17 +202,21 @@ FPackageOffsetTable::FSpan FPackageOffsetTable::Find(FFourCc FourCc) const
 ////////////////////////////////////////////////////////////////////////////////
 bool FPackageOffsetTable::Read(FArchive& Archive)
 {
+	Reset();
+
 	Archive.Seek(Align(Archive.Tell(), alignof(FHeader)));
 
-	auto Return = [&Archive, StartPos=Archive.Tell()] (bool bValue)
+	auto Return = [this, &Archive, StartPos=Archive.Tell()] (bool bValue)
 	{
 		if (!bValue)
 		{
+			Reset();
 			Archive.Seek(StartPos);
 		}
 		return bValue;
 	};
 
+	bool bIsPrimary = true;
 	while (true)
 	{
 		if (int64 Remaining = Archive.TotalSize() - Archive.Tell(); Remaining < int64(sizeof(FHeader)))
@@ -206,14 +224,30 @@ bool FPackageOffsetTable::Read(FArchive& Archive)
 			return Return(false);
 		}
 
+		const int64 HeaderStart = Archive.Tell();
 		FHeader Header;
 		Header.ReadWrite(Archive);
 		if (!Header.IsValid())
 		{
 			return Return(false);
 		}
+		if (!Header.IsLayoutValid(Archive.TotalSize() - Archive.Tell()))
+		{
+			return Return(false);
+		}
 
 		uint32 NumRows = Header.GetNumRows();
+		if (bIsPrimary)
+		{
+			PrimaryNum = NumRows;
+			OverflowOffset = Header.GetOverflowOffset();
+			bIsPrimary = false;
+		}
+		else
+		{
+			++OverflowBlockNum;
+			OverflowRowNum += NumRows;
+		}
 		Rows.Reserve(Rows.Num() + NumRows);
 
 		FRow Row;
@@ -225,15 +259,46 @@ bool FPackageOffsetTable::Read(FArchive& Archive)
 				Rows.Add(Row);
 			}
 		}
-
-		if (int64 OverflowOffset = Header.GetOverflowOffset(); OverflowOffset)
+		if (Archive.IsError())
 		{
-			Archive.Seek(OverflowOffset);
+			return Return(false);
+		}
+
+		if (int64 NextOffset = Header.GetOverflowOffset(); NextOffset)
+		{
+			// Overflow blocks are written after everything they follow, so a valid chain only moves forward; this also bounds the loop
+			if (NextOffset <= HeaderStart || NextOffset >= Archive.TotalSize())
+			{
+				return Return(false);
+			}
+			Archive.Seek(NextOffset);
 			continue;
 		}
 
 		return Return(true);
 	};
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FPackageOffsetTable::Reset()
+{
+	Rows.Reset();
+	OverflowOffset = 0;
+	PrimaryNum = 0;
+	OverflowBlockNum = 0;
+	OverflowRowNum = 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FPackageOffsetTable::GetPrimaryNum() const
+{
+	return PrimaryNum;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int64 FPackageOffsetTable::GetOverflowOffset() const
+{
+	return OverflowOffset;
 }
 
 
@@ -283,17 +348,47 @@ FPackageOffsetTableBuilder::FSpanScope&& FPackageOffsetTableBuilder::FSpanScope:
 
 ////////////////////////////////////////////////////////////////////////////////
 FPackageOffsetTableBuilder::FPackageOffsetTableBuilder(uint32 InPrimaryNum)
-: PrimaryNum(InPrimaryNum)
 {
+	PrimaryNum = InPrimaryNum;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FPackageOffsetTableBuilder::FPackageOffsetTableBuilder(const FPackageOffsetTable& ReadTable)
+: FPackageOffsetTable(ReadTable)
+, bFromRead(true)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FPackageOffsetTableBuilder::CanRewrite() const
+{
+	check(bFromRead);
+
+	// The layout WriteOverflow reproduces: every primary slot used and at most one overflow block holding exactly the remaining
+	// rows, so each block is rewritten over itself at its original size
+	if (OverflowBlockNum == 0)
+	{
+		return true;
+	}
+	return OverflowBlockNum == 1 && uint32(Rows.Num()) == PrimaryNum + OverflowRowNum;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FPackageOffsetTableBuilder::IsEnabled() const
+{
+	return bFromRead || GPackageOffsetTableEnabled;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FPackageOffsetTableBuilder::FSpanScope FPackageOffsetTableBuilder::Open(FFourCc FourCc, FArchive& Archive)
 {
-	if (!GPackageOffsetTableEnabled)
+	if (!IsEnabled())
 	{
 		return {};
 	}
+
+	// A table started from a read one is rewritten over the original blocks, so it cannot grow
+	check(!bFromRead);
 
 	check(bIsOpen == false);
 	bIsOpen = true;
@@ -371,7 +466,7 @@ void FPackageOffsetTableBuilder::WriteRows(FArchive& Archive, TConstArrayView<FR
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FPackageOffsetTableBuilder::WritePrimary(FArchive& Archive)
 {
-	if (!GPackageOffsetTableEnabled)
+	if (!IsEnabled())
 	{
 		return 0;
 	}
@@ -401,7 +496,7 @@ uint32 FPackageOffsetTableBuilder::WritePrimary(FArchive& Archive)
 ////////////////////////////////////////////////////////////////////////////////
 void FPackageOffsetTableBuilder::WriteOverflow(FArchive& Archive)
 {
-	if (!GPackageOffsetTableEnabled)
+	if (!IsEnabled())
 	{
 		return;
 	}
@@ -413,8 +508,17 @@ void FPackageOffsetTableBuilder::WriteOverflow(FArchive& Archive)
 		return;
 	}
 
-	Archive.Seek(Align(Archive.Tell(), alignof(uint32)));
-	OverflowOffset = Archive.Tell();
+	if (bFromRead)
+	{
+		// The block keeps its place relative to what precedes it, which may have moved by any amount; readers do not align to it
+		check(OverflowOffset > 0);
+		Archive.Seek(OverflowOffset);
+	}
+	else
+	{
+		Archive.Seek(Align(Archive.Tell(), alignof(uint32)));
+		OverflowOffset = Archive.Tell();
+	}
 
 	FHeader Header(RowsView.Num());
 	Header.OffsetHigh = 0;
@@ -422,6 +526,60 @@ void FPackageOffsetTableBuilder::WriteOverflow(FArchive& Archive)
 	Header.ReadWrite(Archive);
 
 	WriteRows(Archive, RowsView);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FPackageOffsetTableBuilder::GetPrimarySize() const
+{
+	return (PrimaryNum + 1) * sizeof(FEntry);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FPackageOffsetTableBuilder::Relocate(int64 OffsetFrom, int64 OffsetDelta)
+{
+	if (OffsetDelta == 0)
+	{
+		return;
+	}
+
+	for (FRow& Row : Rows)
+	{
+		int64 Offset = Row.GetOffset();
+		if (Offset > OffsetFrom)
+		{
+			Offset += OffsetDelta;
+			check((Offset & 0xffff'ff00'0000'0000ll) == 0);
+			Row.OffsetHigh = uint8(Offset >> 32);
+			Row.OffsetLow = uint32(Offset);
+		}
+	}
+
+	if (OverflowOffset > OffsetFrom)
+	{
+		OverflowOffset += OffsetDelta;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FPackageOffsetTableBuilder::GrowSpansAt(int64 Offset, int64 SizeDelta)
+{
+	if (SizeDelta == 0)
+	{
+		return;
+	}
+
+	for (FRow& Row : Rows)
+	{
+		int64 SpanOffset = Row.GetOffset();
+		int64 SpanSize = Row.GetSize();
+		if (SpanOffset <= Offset && Offset < SpanOffset + SpanSize)
+		{
+			SpanSize += SizeDelta;
+			check(SpanSize >= 0 && (SpanSize & 0xffff'ff00'0000'0000ll) == 0);
+			Row.SizeHigh = uint8(SpanSize >> 32);
+			Row.SizeLow = uint32(SpanSize);
+		}
+	}
 }
 
 
@@ -507,6 +665,79 @@ TEST_CASE_NAMED(FPackageOffsetTableTest, "CoreUObject::FPackageOffsetTable", "[C
 	SpotTest(8);
 	SpotTest(16);
 	SpotTest(32);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TEST_CASE_NAMED(FPackageOffsetTableMalformedTest, "CoreUObject::FPackageOffsetTableMalformed", "[Core][UObject][PackageOffsetTable]")
+{
+	bool EnableStateRestore = GPackageOffsetTableEnabled;
+	GPackageOffsetTableEnabled = true;
+	ON_SCOPE_EXIT { GPackageOffsetTableEnabled = EnableStateRestore; };
+
+	// A valid table with two rows after a dummy header, laid out like SavePackage does
+	TArray<uint8> Valid;
+	int32 Base = 0;
+	{
+		FMemoryWriter Writer(Valid);
+		FPackageOffsetTableBuilder Builder(4);
+		uint32 DummyHeader = 0xdeadbeefu;
+		Writer << DummyHeader;
+		const uint32 PrimarySize = Builder.WritePrimary(Writer);
+		Base = int32(Writer.Tell() - PrimarySize);
+		static const char Keys[2][5] = { "AA01", "BB02" };
+		for (const auto& Key : Keys)
+		{
+			auto Scope = Builder.Open(FPackageOffsetTable::FFourCc(Key), Writer);
+			Writer.Serialize(const_cast<char*>(Key), 4);
+		}
+		Builder.WriteOverflow(Writer);
+		const int64 End = Writer.Tell();
+		Writer.Seek(Base);
+		Builder.WritePrimary(Writer);
+		Writer.Seek(End);
+	}
+
+	auto ReadAt = [Base](const TArray<uint8>& Bytes)
+	{
+		FMemoryReader Reader(Bytes);
+		Reader.Seek(Base);
+		FPackageOffsetTable Table;
+		return Table.Read(Reader);
+	};
+	CHECK(ReadAt(Valid));
+
+	// Header bytes: FourCc [0..3], Version [4], EntrySize [5], OffsetHigh [6], SizeHigh [7], OffsetLow [8..11], SizeLow [12..15]
+
+	// Zero entry size: GetNumRows used to divide by it
+	{
+		TArray<uint8> Bytes = Valid;
+		Bytes[Base + 5] = 0;
+		CHECK_FALSE(ReadAt(Bytes));
+	}
+
+	// Row count far beyond the archive: used to reserve gigabytes
+	{
+		TArray<uint8> Bytes = Valid;
+		const uint32 HugeSizeLow = 0xfffffff0u;
+		FMemory::Memcpy(Bytes.GetData() + Base + 12, &HugeSizeLow, sizeof(HugeSizeLow));
+		Bytes[Base + 7] = 0xff;
+		CHECK_FALSE(ReadAt(Bytes));
+	}
+
+	// Overflow pointing back at the block itself: used to loop forever
+	{
+		TArray<uint8> Bytes = Valid;
+		const uint32 SelfOffset = uint32(Base);
+		FMemory::Memcpy(Bytes.GetData() + Base + 8, &SelfOffset, sizeof(SelfOffset));
+		CHECK_FALSE(ReadAt(Bytes));
+	}
+
+	// Truncated in the middle of the rows
+	{
+		TArray<uint8> Bytes = Valid;
+		Bytes.SetNum(Base + 20);
+		CHECK_FALSE(ReadAt(Bytes));
+	}
 }
 
 #endif // WITH_TESTS

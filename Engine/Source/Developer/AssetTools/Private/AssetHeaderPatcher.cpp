@@ -23,6 +23,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/PackageFileSummary.h"
+#include "UObject/PackageOffsetTableBuilder.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 
@@ -785,6 +786,7 @@ private:
 enum class EPatchedSection
 {
 	Summary,
+	OffsetTable,
 	NameTable,
 	SoftPathTable,
 	GatherableTextDataTable,
@@ -932,6 +934,7 @@ void PatchSummaryOffsets(FPackageFileSummary& Dst, int64 OffsetFrom, int64 Offse
 				{ UE_POPULATE_OFFSET_INFO(SearchableNamesOffset) },
 				{ UE_POPULATE_OFFSET_INFO(ImportTypeHierarchiesOffset) },
 				{ UE_POPULATE_OFFSET_INFO(ThumbnailTableOffset) },
+				{ UE_POPULATE_OFFSET_INFO(OffsetTableOffset) },
 				{ UE_POPULATE_OFFSET_INFO(AssetRegistryDataOffset) },
 				{ UE_POPULATE_OFFSET_INFO(BulkDataStartOffset) },
 				{ UE_POPULATE_OFFSET_INFO(WorldTileInfoDataOffset) },
@@ -1021,6 +1024,7 @@ public:
 		Summary = FPackageFileSummary();
 		ImportTypeHierarchyMap.Empty();
 		ThumbnailTable.Empty();
+		OffsetTable.Reset();
 		UnchangedNames.Empty();
 	}
 
@@ -1185,6 +1189,7 @@ public:
 	struct FHeaderInformation
 	{
 		int64 SummarySize = -1;
+		int64 OffsetTableSize = -1; // primary block only; the overflow block, if any, is rewritten in place after the loop
 		int64 NameTableSize = -1;
 		int64 SoftObjectPathListSize = -1;
 		int64 GatherableTextDataSize = -1;
@@ -1225,6 +1230,7 @@ public:
 	TArray<FName> SoftPackageReferencesTable;
 	TMap<FPackageIndex, TArray<FName>> SearchableNamesMap;
 	TArray<FThumbnailEntry> ThumbnailTable;
+	TOptional<FPackageOffsetTableBuilder> OffsetTable;
 	TMap<FPackageIndex, UE::Serialization::Private::FImportTypeHierarchy> ImportTypeHierarchyMap;
 
 	// Asset registry data information
@@ -1451,6 +1457,32 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	MemAr << Summary;
 	HeaderInformation.SummarySize = MemAr.Tell();
 
+	// Package offset table: rows must follow the sections they describe when those move, so it is read and rewritten here
+	if (Summary.HasOffsetTable())
+	{
+#if WITH_OFFSET_TABLE
+		FPackageOffsetTable ReadTable;
+		MemAr.Seek(Summary.OffsetTableOffset);
+		if (!ReadTable.Read(MemAr))
+		{
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize the package offset table for %ls", *SrcAsset);
+			return EResult::ErrorFailedToDeserializeSourceAsset;
+		}
+		OffsetTable.Emplace(ReadTable);
+		if (!OffsetTable->CanRewrite())
+		{
+			UE_LOGF(LogAssetHeaderPatcher, Error, "%ls has a package offset table layout that cannot be patched in place", *SrcAsset);
+			return EResult::ErrorFailedToDeserializeSourceAsset;
+		}
+		HeaderInformation.OffsetTableSize = OffsetTable->GetPrimarySize();
+		MemAr.Seek(HeaderInformation.SummarySize);
+#else
+		// Copying the table unchanged would leave it pointing at the old section positions, and the linker rejects a misplaced table
+		UE_LOGF(LogAssetHeaderPatcher, Error, "%ls has a package offset table, which this build cannot patch", *SrcAsset);
+		return EResult::ErrorFailedToDeserializeSourceAsset;
+#endif
+	}
+
 	// Summary.PackageName isn't always serialized. In such cases, determine the package name from the file name
 	if (Summary.PackageName.IsEmpty() || Summary.PackageName.Equals(TEXT("None")))
 	{
@@ -1577,7 +1609,8 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			NameTable.Add(FName(NameEntry));
 		}
 
-		HeaderInformation.NameTableSize = MemAr.Tell() - HeaderInformation.SummarySize;
+		// Measured from the name table's own offset: the package offset table can sit between the summary and the names
+		HeaderInformation.NameTableSize = MemAr.Tell() - Summary.NameOffset;
 
 		// Initialize a mapping for Name to index in NameTable as we will use
 		// this for patching in new names and to determine if multiple FNames share the same 
@@ -3215,8 +3248,10 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 	// Serialize modified sections and reconstruct the file	
 	// Original offsets and sizes of any sections that will be patched
 	//	  Tag											Offset									Size												bRequired
+	const int64 OffsetTableSourceOffset = Summary.HasOffsetTable() ? (int64)Summary.OffsetTableOffset : 0;
 	const FSectionData SourceSections[] = {
 		{ EPatchedSection::Summary,						0,										HeaderInformation.SummarySize,						true	},
+		{ EPatchedSection::OffsetTable,					OffsetTableSourceOffset,				HeaderInformation.OffsetTableSize,					false	},
 		{ EPatchedSection::NameTable,					Summary.NameOffset,						HeaderInformation.NameTableSize,					true	},
 		{ EPatchedSection::SoftPathTable,				Summary.SoftObjectPathsOffset,			HeaderInformation.SoftObjectPathListSize,			false	},
 		{ EPatchedSection::GatherableTextDataTable,		Summary.GatherableTextDataOffset,		HeaderInformation.GatherableTextDataSize,			false	},
@@ -3231,6 +3266,19 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 	};
 
 	const int32 SourceTotalHeaderSize = Summary.TotalHeaderSize;
+
+	// Every header offset lives twice: in the summary fields and in the rows of the package offset table. The section at OffsetFrom
+	// changed size by OffsetDelta, so the rows covering it grow and the ones after it move.
+	int64 NewSummarySize = HeaderInformation.SummarySize;
+	auto PatchOffsets = [this](int64 OffsetFrom, int64 OffsetDelta)
+	{
+		PatchSummaryOffsets(Summary, OffsetFrom, OffsetDelta);
+		if (OffsetTable)
+		{
+			OffsetTable->GrowSpansAt(OffsetFrom, OffsetDelta);
+			OffsetTable->Relocate(OffsetFrom, OffsetDelta);
+		}
+	};
 
 	// Ensure the sections are in the expected order.
 	for (int32 SectionIdx = 1; SectionIdx < UE_ARRAY_COUNT(SourceSections); ++SectionIdx)
@@ -3323,8 +3371,38 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 			check(Writer.Tell() == 0);
 			Writer << Summary;
 			const int64 SummarySize = Writer.Tell();
+			NewSummarySize = SummarySize;
 			const int64 Delta = SummarySize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, 0, Delta);
+			PatchOffsets(0, Delta);
+			Summary.TotalHeaderSize += (int32)Delta;
+
+			break;
+		}
+
+		case EPatchedSection::OffsetTable:
+		{
+			// The table sits at the first 4-byte boundary after the summary, so the padding the gap copy carried over from the source
+			// is replaced by padding for the new summary size. Rows are rewritten after the loop.
+			// @see FLinkerLoad::SerializePackageOffsetTable, which checks the table's position on load
+			Writer.Seek(NewSummarySize);
+			while (Writer.Tell() % alignof(uint32) != 0)
+			{
+				uint8 Padding = 0;
+				Writer << Padding;
+			}
+			const int64 TableStartOffset = Writer.Tell();
+			const int64 Delta = TableStartOffset - (int64)Summary.OffsetTableOffset; // the summary delta was already applied to the offset
+			if (TableStartOffset >= FPackageFileSummary::OffsetTableOffsetMax)
+			{
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Package offset table of %ls moved out of range (%" INT64_FMT ")", *SrcAsset, TableStartOffset);
+				return EResult::ErrorBadOffset;
+			}
+			Summary.OffsetTableOffset = (uint32)TableStartOffset;
+			const uint32 TableSize = OffsetTable->WritePrimary(Writer);
+			checkf(TableSize == SourceSection.Size, TEXT("Package offset table of %s changed size"), *SrcAsset);
+
+			// Everything after the table moves by the padding change; the table's own offset was set above
+			PatchOffsets(TableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 
 			break;
@@ -3343,7 +3421,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 NameTableSize = Writer.Tell() - NameTableStartOffset;
 			const int64 Delta = NameTableSize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, NameTableStartOffset, Delta);
+			PatchOffsets(NameTableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 			check(Summary.NameCount == NameTable.Num());
 			check(Summary.NameOffset == NameTableStartOffset);
@@ -3362,7 +3440,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 TableSize = Writer.Tell() - TableStartOffset;
 			const int64 Delta = TableSize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, TableStartOffset, Delta);
+			PatchOffsets(TableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 			check(Summary.SoftObjectPathsCount == SoftObjectPathTable.Num());
 			check(Summary.SoftObjectPathsOffset == TableStartOffset);
@@ -3381,7 +3459,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 TableSize = Writer.Tell() - GatherableTableStartOffset;
 			const int64 Delta = TableSize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, GatherableTableStartOffset, Delta);
+			PatchOffsets(GatherableTableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 			check(Summary.GatherableTextDataCount == GatherableTextDataTable.Num());
 			check(Summary.GatherableTextDataOffset == GatherableTableStartOffset);
@@ -3418,7 +3496,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 ImportTableSize = Writer.Tell() - ImportTableStartOffset;
 			const int64 Delta = ImportTableSize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, ImportTableStartOffset, Delta);
+			PatchOffsets(ImportTableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 			checkf(Summary.ImportCount == ImportTable.Num(), TEXT("%d == %d"), Summary.ImportCount, ImportTable.Num());
 			checkf(Summary.ImportOffset == ImportTableStartOffset, TEXT("%d == %" INT64_FMT), Summary.ImportOffset, ImportTableStartOffset);
@@ -3498,7 +3576,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 ThumbnailTableSize = Writer.Tell() - ThumbnailTableStartOffset;
 			const int64 Delta = ThumbnailTableSize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, ThumbnailTableStartOffset, Delta);
+			PatchOffsets(ThumbnailTableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 			checkf(ThumbnailTableStartOffset == Summary.ThumbnailTableOffset, TEXT("%" INT64_FMT " == %d"),
 				ThumbnailTableStartOffset, Summary.ThumbnailTableOffset);
@@ -3542,7 +3620,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 AssetRegistryDataSize = Writer.Tell() - AssetRegistryDataStartOffset;
 			const int64 Delta = AssetRegistryDataSize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, AssetRegistryDataStartOffset, Delta);
+			PatchOffsets(AssetRegistryDataStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 
 			break;
@@ -3597,7 +3675,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 AssetRegistryDependencyDataSize = Writer.Tell() - AssetRegistryDependencyDataStartOffset;
 			const int64 Delta = AssetRegistryDependencyDataSize - SourceSection.Size;
-			PatchSummaryOffsets(Summary, AssetRegistryDependencyDataStartOffset, Delta);
+			PatchOffsets(AssetRegistryDependencyDataStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
 
 			break;
@@ -3631,6 +3709,15 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 	// Re-write summary with patched offsets
 	Writer.Seek(0);
 	Writer << Summary;
+
+	if (OffsetTable)
+	{
+		// Re-write the package offset table with the relocated rows: the primary block after the summary, the overflow block (if
+		// any) at its relocated offset near the end of the file
+		Writer.Seek(Summary.OffsetTableOffset);
+		OffsetTable->WritePrimary(Writer);
+		OffsetTable->WriteOverflow(Writer);
+	}
 
 	{
 		// Re-write export table with patched offsets
@@ -4130,7 +4217,16 @@ void FAssetHeaderPatcherInner::DumpState(FStringView OutputDirectory)
 
 #if WITH_TESTS
 
+#include "Curves/CurveFloat.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "UObject/Package.h"
+#include "UObject/PackageOffsetTableBuilder.h"
+#include "UObject/SavePackage.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
@@ -5598,5 +5694,244 @@ TEST_CASE_NAMED(FAssetHeaderPatcherVerseClassTests, "AssetTools.AssetHeaderPatch
 		}
 	}
 }
+
+#if WITH_OFFSET_TABLE
+/**
+ * Renaming a package saved with a package offset table must leave every row pointing at the section it describes: the table
+ * itself moves when the summary changes size, and every later section moves by the deltas of the rewritten sections before it.
+ * The table's FourCC names are private to SavePackage2.cpp, so they are spelled out here.
+ */
+TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatcher.OffsetTableRelocation", "[AssetHeaderPatcher][EngineFilter]")
+{
+	// The table is only written when its CVar is on
+	IConsoleVariable* TableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled"));
+	REQUIRE(TableCVar != nullptr);
+	const bool bTableWasEnabled = TableCVar->GetBool();
+	TableCVar->Set(true, ECVF_SetByCode);
+	ON_SCOPE_EXIT { TableCVar->Set(bTableWasEnabled, ECVF_SetByCode); };
+
+	struct FTableSnapshot
+	{
+		FPackageFileSummary Summary;
+		int64 SummaryEnd = 0;
+		FPackageOffsetTable Table;
+		int64 NameTableSize = 0;
+		int64 FileSize = 0;
+
+		bool Read(const FString& Filename)
+		{
+			TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Filename));
+			if (!Reader)
+			{
+				return false;
+			}
+			FileSize = Reader->TotalSize();
+			*Reader << Summary;
+			SummaryEnd = Reader->Tell();
+			if (Reader->IsError() || Summary.Tag != PACKAGE_FILE_TAG || !Summary.HasOffsetTable())
+			{
+				return false;
+			}
+			Reader->SetUEVer(Summary.GetFileVersionUE());
+
+			// Measure the name table by reading it, independently of the table and of the patcher
+			Reader->Seek(Summary.NameOffset);
+			for (int32 NameIndex = 0; NameIndex < Summary.NameCount; ++NameIndex)
+			{
+				FNameEntrySerialized NameEntry(ENAME_LinkerConstructor);
+				*Reader << NameEntry;
+			}
+			NameTableSize = Reader->Tell() - Summary.NameOffset;
+
+			Reader->Seek(Summary.OffsetTableOffset);
+			return Table.Read(*Reader) && !Reader->IsError();
+		}
+
+		// The span that starts exactly where the given one ends, if any
+		FPackageOffsetTable::FSpan FindSpanStartingAt(int64 Offset, FPackageOffsetTable::FFourCc& OutFourCc) const
+		{
+			for (uint32 RowIndex = 0; RowIndex < Table.Num(); ++RowIndex)
+			{
+				const FPackageOffsetTable::FSlot Slot = Table.Get(RowIndex);
+				if (Slot.Span.Offset == Offset)
+				{
+					FMemory::Memcpy(OutFourCc.Value, Slot.FourCc, sizeof(OutFourCc.Value));
+					return Slot.Span;
+				}
+			}
+			return {};
+		}
+	};
+
+	// Summary field each row must agree with after the patch
+	struct FRowExpectation
+	{
+		FPackageOffsetTable::FFourCc FourCc;
+		TFunction<int64(const FPackageFileSummary&)> SummaryOffset;
+	};
+	const FRowExpectation Expectations[] = {
+		{ FPackageOffsetTable::FFourCc("nmap"), [](const FPackageFileSummary& S) { return (int64)S.NameOffset; } },
+		{ FPackageOffsetTable::FFourCc("sobj"), [](const FPackageFileSummary& S) { return (int64)S.SoftObjectPathsOffset; } },
+		{ FPackageOffsetTable::FFourCc("text"), [](const FPackageFileSummary& S) { return (int64)S.GatherableTextDataOffset; } },
+		{ FPackageOffsetTable::FFourCc("imap"), [](const FPackageFileSummary& S) { return (int64)S.ImportOffset; } },
+		{ FPackageOffsetTable::FFourCc("emap"), [](const FPackageFileSummary& S) { return (int64)S.ExportOffset; } },
+		{ FPackageOffsetTable::FFourCc("dmap"), [](const FPackageFileSummary& S) { return (int64)S.DependsOffset; } },
+		{ FPackageOffsetTable::FFourCc("sref"), [](const FPackageFileSummary& S) { return (int64)S.SoftPackageReferencesOffset; } },
+		{ FPackageOffsetTable::FFourCc("uexp"), [](const FPackageFileSummary& S) { return (int64)S.TotalHeaderSize; } },
+		{ FPackageOffsetTable::FFourCc("bulk"), [](const FPackageFileSummary& S) { return S.BulkDataStartOffset; } },
+	};
+	const FPackageOffsetTable::FFourCc NameMapFourCc("nmap");
+	const FPackageOffsetTable::FFourCc TextFourCc("text");
+	auto SameFourCc = [](const FPackageOffsetTable::FFourCc& A, const FPackageOffsetTable::FFourCc& B)
+	{
+		return FMemory::Memcmp(A.Value, B.Value, sizeof(A.Value)) == 0;
+	};
+
+	const FString UniqueSuffix = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8);
+	TArray<FString> FilesToDelete;
+	TArray<UObject*> ObjectsToRelease;
+	ON_SCOPE_EXIT
+	{
+		for (UObject* Object : ObjectsToRelease)
+		{
+			if (UPackage* Package = Cast<UPackage>(Object))
+			{
+				// Loaded packages keep their file open through the linker until the loader is reset
+				ResetLoaders(Package);
+			}
+			Object->ClearFlags(RF_Public | RF_Standalone);
+			Object->MarkAsGarbage();
+		}
+		for (const FString& File : FilesToDelete)
+		{
+			IFileManager::Get().Delete(*File, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+		}
+	};
+
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+
+	// Source: a small asset whose name table has real content
+	const FString SrcPackageName = FString::Printf(TEXT("/Temp/Tests/AssetHeaderPatcher/OffsetTable/Src_%s"), *UniqueSuffix);
+	const FString SrcFilename = FPackageName::LongPackageNameToFilename(SrcPackageName, FPackageName::GetAssetPackageExtension());
+	UPackage* SrcPackage = CreatePackage(*SrcPackageName);
+	UCurveFloat* SrcCurve = NewObject<UCurveFloat>(SrcPackage, *FPackageName::GetShortName(SrcPackageName), RF_Public | RF_Standalone);
+	SrcCurve->FloatCurve.AddKey(0.0f, 1.0f);
+	SrcCurve->FloatCurve.AddKey(1.0f, 2.0f);
+	SrcPackage->MarkAsFullyLoaded();
+	FilesToDelete.Add(SrcFilename);
+	ObjectsToRelease.Add(SrcCurve);
+	ObjectsToRelease.Add(SrcPackage);
+	REQUIRE(UPackage::SavePackage(SrcPackage, SrcCurve, *SrcFilename, SaveArgs));
+
+	FTableSnapshot Src;
+	REQUIRE(Src.Read(SrcFilename));
+	REQUIRE(Src.Table.Num() > 0);
+	REQUIRE(Src.Table.Find(NameMapFourCc).Size == Src.NameTableSize);
+
+	// Destination names longer than the source by 1 to 4 characters: the package name is in the summary, so these cover every
+	// 4-byte padding case between the summary and the table
+	for (int32 ExtraChars = 1; ExtraChars <= 4; ++ExtraChars)
+	{
+		const FString DstPackageName = FString::Printf(TEXT("/Temp/Tests/AssetHeaderPatcher/OffsetTable/Dst_%s_%s"),
+			*UniqueSuffix, *FString::ChrN(ExtraChars, TEXT('x')));
+		const FString DstFilename = FPackageName::LongPackageNameToFilename(DstPackageName, FPackageName::GetAssetPackageExtension());
+		FilesToDelete.Add(DstFilename);
+
+		FAssetHeaderPatcher Patcher;
+		TMap<FString, FString> RenameMap;
+		RenameMap.Add(SrcPackageName, DstPackageName);
+		Patcher.SetContext(FAssetHeaderPatcher::FContext(RenameMap, /*bGatherDependentPackages*/ false));
+		Patcher.PatchAsync().Wait();
+		REQUIRE(Patcher.GetPatchResult() == FAssetHeaderPatcher::EResult::Success);
+		REQUIRE(!Patcher.HasErrors());
+
+		FTableSnapshot Dst;
+		REQUIRE(Dst.Read(DstFilename));
+		CHECK(Dst.Summary.PackageName == DstPackageName);
+
+		// The table follows the summary at the first 4-byte boundary, which is where FLinkerLoad expects it
+		CHECK((int64)Dst.Summary.OffsetTableOffset == Align(Dst.SummaryEnd, (int64)alignof(uint32)));
+		CHECK(Dst.Table.Num() == Src.Table.Num());
+
+		for (uint32 RowIndex = 0; RowIndex < Src.Table.Num(); ++RowIndex)
+		{
+			const FPackageOffsetTable::FSlot SrcSlot = Src.Table.Get(RowIndex);
+			FPackageOffsetTable::FFourCc FourCc("????");
+			FMemory::Memcpy(FourCc.Value, SrcSlot.FourCc, sizeof(FourCc.Value));
+			const FPackageOffsetTable::FSpan DstSpan = Dst.Table.Find(FourCc);
+			REQUIRE(bool(DstSpan));
+
+			// Every row still points at its section
+			for (const FRowExpectation& Expectation : Expectations)
+			{
+				if (SameFourCc(FourCc, Expectation.FourCc))
+				{
+					CHECK(DstSpan.Offset == Expectation.SummaryOffset(Dst.Summary));
+				}
+			}
+			CHECK(DstSpan.Offset + DstSpan.Size <= Dst.FileSize);
+
+			// The name table span covers the patched names; the gatherable text span may change too; every other span keeps its size
+			if (SameFourCc(FourCc, NameMapFourCc))
+			{
+				CHECK(DstSpan.Size == Dst.NameTableSize);
+			}
+			else if (!SameFourCc(FourCc, TextFourCc))
+			{
+				CHECK(DstSpan.Size == SrcSlot.Span.Size);
+			}
+
+			// Spans that were back to back in the source still are, which holds a resized span's end to the next section
+			FPackageOffsetTable::FFourCc NextFourCc("????");
+			if (Src.FindSpanStartingAt(SrcSlot.Span.Offset + SrcSlot.Span.Size, NextFourCc))
+			{
+				const FPackageOffsetTable::FSpan DstNextSpan = Dst.Table.Find(NextFourCc);
+				REQUIRE(bool(DstNextSpan));
+				CHECK(DstSpan.Offset + DstSpan.Size == DstNextSpan.Offset);
+			}
+		}
+
+		// The linker validates the table position on load, so a loadable package is the end-to-end proof
+		UPackage* Loaded = LoadPackage(nullptr, *DstFilename, LOAD_None);
+		REQUIRE(Loaded != nullptr);
+		ObjectsToRelease.Add(Loaded);
+		UCurveFloat* LoadedCurve = FindObject<UCurveFloat>(Loaded, *FPackageName::GetShortName(DstPackageName));
+		REQUIRE(LoadedCurve != nullptr);
+		ObjectsToRelease.Add(LoadedCurve);
+		CHECK(LoadedCurve->FloatCurve.GetNumKeys() == 2);
+	}
+
+	// Control: without the table the patcher's table handling is a no-op and the result has none either
+	{
+		TableCVar->Set(false, ECVF_SetByCode);
+		const FString PlainPackageName = FString::Printf(TEXT("/Temp/Tests/AssetHeaderPatcher/OffsetTable/Plain_%s"), *UniqueSuffix);
+		const FString PlainFilename = FPackageName::LongPackageNameToFilename(PlainPackageName, FPackageName::GetAssetPackageExtension());
+		const FString PlainDstPackageName = PlainPackageName + TEXT("_x");
+		const FString PlainDstFilename = FPackageName::LongPackageNameToFilename(PlainDstPackageName, FPackageName::GetAssetPackageExtension());
+		FilesToDelete.Add(PlainFilename);
+		FilesToDelete.Add(PlainDstFilename);
+		UPackage* PlainPackage = CreatePackage(*PlainPackageName);
+		UCurveFloat* PlainCurve = NewObject<UCurveFloat>(PlainPackage, *FPackageName::GetShortName(PlainPackageName), RF_Public | RF_Standalone);
+		PlainPackage->MarkAsFullyLoaded();
+		ObjectsToRelease.Add(PlainCurve);
+		ObjectsToRelease.Add(PlainPackage);
+		REQUIRE(UPackage::SavePackage(PlainPackage, PlainCurve, *PlainFilename, SaveArgs));
+
+		FAssetHeaderPatcher Patcher;
+		TMap<FString, FString> RenameMap;
+		RenameMap.Add(PlainPackageName, PlainDstPackageName);
+		Patcher.SetContext(FAssetHeaderPatcher::FContext(RenameMap, /*bGatherDependentPackages*/ false));
+		Patcher.PatchAsync().Wait();
+		REQUIRE(Patcher.GetPatchResult() == FAssetHeaderPatcher::EResult::Success);
+
+		TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*PlainDstFilename));
+		REQUIRE(Reader.IsValid());
+		FPackageFileSummary Summary;
+		*Reader << Summary;
+		CHECK(!Summary.HasOffsetTable());
+	}
+}
+#endif // WITH_OFFSET_TABLE
 
 #endif // WITH_TESTS
