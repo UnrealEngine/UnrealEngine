@@ -336,6 +336,16 @@ Engine/Rendering/Materials/ExpressionReference/Custom#customtexture
 [/VAR]
 [/EXCERPT:UMaterialExpressionCustomTexture]
 
+[EXCERPT:UMaterialExpressionEvaluate]
+The Evaluate expression runs code written in a HLSL-like language using inputs and outputs exposed as material pins.
+
+[Evaluate Language Reference](DOCLINK:Shared/Editors/MaterialEditor/EvaluateLanguage)
+
+[VAR:ToolTipFullLink]
+Shared/Editors/MaterialEditor/EvaluateLanguage
+[/VAR]
+[/EXCERPT:UMaterialExpressionEvaluate]
+
 [EXCERPT:UMaterialExpressionDecalDerivative]
 The DecalDerivative is used to explicitly compute a decal's texture coordinate's derivative assuming there is no custom uv, to avoid the 2x2 pixel mipmap artefacts on the edges where the decal is project to, but still with support of anisotropic filtering.
 

@@ -2,16 +2,21 @@
 
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialEvaluate.h"
 
+#include "IDocumentation.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SHyperlink.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "Materials/MaterialExpressionEvaluate.h"
 #include "GraphEditorSettings.h"
 #include "ScopedTransaction.h"
-#include "HAL/PlatformProcess.h"
 
 #define LOCTEXT_NAMESPACE "SGraphNodeMaterialEvaluate"
+
+namespace
+{
+	constexpr TCHAR EvaluateLanguageReferenceLink[] = TEXT("Shared/Editors/MaterialEditor/EvaluateLanguage");
+}
 
 void SGraphNodeMaterialEvaluate::Construct(const FArguments& InArgs, class UMaterialGraphNode* InNode)
 {
@@ -65,6 +70,21 @@ void SGraphNodeMaterialEvaluate::CreateBelowPinControls(TSharedPtr<SVerticalBox>
 		[
 			PreviewBox.ToSharedRef()
 		]
+	];
+}
+
+TSharedRef<SWidget> SGraphNodeMaterialEvaluate::CreateTitleRightWidget()
+{
+	return SNew(SHorizontalBox)
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	[
+		SGraphNodeMaterialBase::CreateTitleRightWidget()
+	]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	[
+		IDocumentation::Get()->CreateAnchor(FString(EvaluateLanguageReferenceLink), GraphNode->GetDocumentationLink(), GraphNode->GetDocumentationExcerptName())
 	];
 }
 

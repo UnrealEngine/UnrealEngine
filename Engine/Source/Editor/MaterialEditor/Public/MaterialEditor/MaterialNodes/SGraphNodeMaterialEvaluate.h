@@ -25,6 +25,7 @@ public:
 protected:
 	// SGraphNode interface
 	UE_API virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+	UE_API virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 	UE_API virtual void CreateAdvancedViewArrow(TSharedPtr<SVerticalBox> MainBox) override;
 	UE_API virtual EVisibility AdvancedViewArrowVisibility() const override;
 	UE_API virtual void OnAdvancedViewChanged(const ECheckBoxState NewCheckedState) override;
