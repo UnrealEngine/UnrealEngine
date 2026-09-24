@@ -42,10 +42,6 @@
 		{
 			"Name": "DataValidation",
 			"Enabled": true
-		},
-		{
-			"Name": "GameFeatures",
-			"Enabled": true
 		}
 	],
 

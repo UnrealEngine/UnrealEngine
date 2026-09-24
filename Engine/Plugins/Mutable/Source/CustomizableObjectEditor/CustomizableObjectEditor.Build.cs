@@ -65,7 +65,6 @@ public class CustomizableObjectEditor : ModuleRules
 				"MutableRuntime",
 				"MutableTools",
 				"GameplayTags",
-				"GameFeatures",
 				
 				"AssetDefinition",
 				"ContentBrowser",
