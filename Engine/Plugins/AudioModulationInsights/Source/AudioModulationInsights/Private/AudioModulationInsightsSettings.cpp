@@ -37,3 +37,5 @@ void UAudioModulationInsightsSettings::SavePropertyToConfigFile(const FName InPr
 
 	UpdateSinglePropertyInConfigFile(Property, GetClass()->GetConfigName());
 }
+
+#undef LOCTEXT_NAMESPACE
