@@ -94,6 +94,10 @@ namespace uba
 	VN(DeleteFlow,              TC("touch=q stat=q unlink=q notexists=q touch=q stat=q unlink=q notexists=q"))
 	VN(StatNonexistent,         TC("notexists=ghost.txt notexists=nodir/file"))
 	VN(CwdRel,                  TC("mkdir=sub touch=sub/inside chdir=sub stat=inside isfile=inside"))
+#if !PLATFORM_WINDOWS
+	VN(ChdirErrors,             TC("touch=file mkdir=dir symlink=missing,dangling chdirerrors"))
+	VN(FchdirErrors,            TC("touch=file mkdir=dir fchdirerrors"))
+#endif
 	VN(ReadAfterRename,         TC("write=r1.txt,one rename=r1.txt,r2.txt read=r2.txt,one rename=r2.txt,r3.txt read=r3.txt,one"))
 	// AOSP sbox pattern: parent dirs created in-process were never materialized on host before rename → MoveFile RPC ENOENT-asserts in UbaFile.cpp:954.
 	VN(RenameStagedToFinal,     TC("mkdir=sbox_out mkdir=ints_gen write=sbox_out/foo.txt,sandboxed-bytes rename=sbox_out/foo.txt,ints_gen/foo.txt notexists=sbox_out/foo.txt read=ints_gen/foo.txt,sandboxed-bytes size=ints_gen/foo.txt,15"))

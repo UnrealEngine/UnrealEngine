@@ -85,7 +85,7 @@ namespace uba
 	// "/proc/self/fd/<N>" → tracked originalName, else returns pathname unchanged.
 	const char* ResolveProcSelfFd(const char* pathname);
 
-	int Shared_chdir(const char* func, const char* path, int& error);
+	int Shared_chdir(const char* func, const char* path, int& error, bool knownDirectory = false);
 	int Shared_fchdir(int fd, int& error);
 	const char* StrError(int res, int error);
 

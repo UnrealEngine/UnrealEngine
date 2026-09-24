@@ -380,6 +380,64 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	if (VEq(arg,nL,"chdir"))     return chdir(v) == 0 ? 0 : VErr("chdir %s", v);
+	if (VEq(arg,nL,"chdirerrors") || VEq(arg,nL,"fchdirerrors"))
+	{
+		char original[4096];
+		if (!getcwd(original, sizeof(original))) return VErr("chdirerrors getcwd");
+		const char* pwd = getenv("PWD");
+		bool hadPwd = pwd != nullptr;
+		std::string originalPwd = pwd ? pwd : "";
+		auto unchanged = [&]()
+		{
+			char current[4096];
+			const char* currentPwd = getenv("PWD");
+			return getcwd(current, sizeof(current)) && strcmp(current, original) == 0
+				&& (currentPwd != nullptr) == hadPwd && (!currentPwd || originalPwd == currentPwd);
+		};
+		if (VEq(arg,nL,"chdirerrors"))
+		{
+			char tooLong[4097]; memset(tooLong, 'x', sizeof(tooLong) - 1); tooLong[sizeof(tooLong) - 1] = 0;
+			const char* paths[] = { "missing", "file", "dangling", "", tooLong };
+			int errors[] = { ENOENT, ENOTDIR, ENOENT, ENOENT, ENAMETOOLONG };
+			for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
+			{
+				errno = 0;
+				int rc = chdir(paths[i]);
+				if (rc != -1 || errno != errors[i]) return VErr("chdir case %u rc=%d errno=%d want=%d", i, rc, errno, errors[i]);
+				if (!unchanged()) return VErr("failed chdir case %u changed cwd/PWD", i);
+			}
+#if PLATFORM_LINUX
+			// /proc uses kernel metadata rather than the shared directory table.
+			if (chdir("/proc/self/uba-missing-directory") != -1 || errno != ENOENT || !unchanged()) return VErr("chdir missing proc entry");
+			if (chdir("/proc/self/status") != -1 || errno != ENOTDIR || !unchanged()) return VErr("chdir proc file");
+			if (chdir("/proc/self") != 0 || chdir(original) != 0) return VErr("chdir proc directory/restore");
+#endif
+			if (chdir("dir") != 0) return VErr("chdir dir");
+			char current[4096];
+			if (!getcwd(current, sizeof(current)) || std::string(original) + "/dir" != current) return VErr("chdir dir cwd");
+			if (chdir("..") != 0) return VErr("chdir parent");
+			if (chdir("/") != 0 || chdir(original) != 0) return VErr("chdir root/restore");
+			return getcwd(current, sizeof(current)) && strcmp(current, original) == 0 ? 0 : VErr("chdir parent cwd");
+		}
+		int file = open("file", O_RDONLY);
+		if (file < 0) return VErr("fchdir open file");
+		errno = 0;
+		int rc = fchdir(file), error = errno;
+		close(file);
+		if (rc != -1 || error != ENOTDIR || !unchanged()) return VErr("fchdir file rc=%d errno=%d or cwd/PWD changed", rc, error);
+		errno = 0;
+		if (fchdir(-1) != -1 || errno != EBADF || !unchanged()) return VErr("fchdir invalid fd");
+		int root = open(".", O_RDONLY | O_DIRECTORY);
+		int dir = open("dir", O_RDONLY | O_DIRECTORY);
+		if (root < 0 || dir < 0) return VErr("fchdir open directories");
+		// An open directory remains usable even after its name has been removed.
+		rc = rmdir("dir");
+		if (rc == 0) rc = fchdir(dir);
+		if (rc == 0) rc = fchdir(root);
+		close(dir); close(root);
+		char current[4096];
+		return rc == 0 && getcwd(current, sizeof(current)) && strcmp(current, original) == 0 ? 0 : VErr("fchdir unlinked directory/restore");
+	}
 	if (VEq(arg,nL,"cwd"))       { char cur[1024]; if (!getcwd(cur, 1024)) return VErr("cwd get"); return strcmp(cur, v) == 0 ? 0 : VErr("cwd got=%s want=%s", cur, v); }
 	if (VEq(arg,nL,"listdir"))
 	{

@@ -422,9 +422,14 @@ namespace uba
 			DEBUG_LOG_TRUE("fchdir", "fd=%d -> -1 (EBADF, no fileInfo)", fd);
 			return -1;
 		}
+		if (!fo->isDirectory)
+		{
+			error = ENOTDIR;
+			return -1;
+		}
 		const char* path = fo->fileInfo->originalName;
 		lock.Leave();
-		return Shared_chdir("fchdir", path, error);
+		return Shared_chdir("fchdir", path, error, true);
 	}
 
 	const char* StrError(int res, int error)
@@ -533,8 +538,13 @@ namespace uba
 	}
 #endif // PLATFORM_LINUX
 
-	int Shared_chdir(const char* func, const char* path, int& error)
+	int Shared_chdir(const char* func, const char* path, int& error, bool knownDirectory)
 	{
+		if (!path || !*path)
+		{
+			error = path ? ENOENT : EFAULT;
+			return -1;
+		}
 		size_t pathlen = strlen(path);
 		if (pathlen >= g_virtualWorkingDir.capacity)
 		{
@@ -543,8 +553,45 @@ namespace uba
 			return -1;
 		}
 		StringBuffer<> fixedName;
-		FixPath(fixedName, StringView(path, pathlen));
-		UBA_ASSERT(fixedName.count < g_virtualWorkingDir.capacity);
+		if (!FixPath(fixedName, StringView(path, pathlen)) || fixedName.count >= g_virtualWorkingDir.capacity)
+		{
+			error = ENAMETOOLONG;
+			return -1;
+		}
+
+		// Validate before changing cwd or PWD. An open directory fd remains
+		// usable after unlink, so fchdir must not recheck its name.
+		if (!knownDirectory)
+		{
+			StringBuffer<> backing(fixedName);
+			DevirtualizePath(backing);
+			u32 attributes;
+			if (!CanDetour2(backing))
+			{
+				struct stat info;
+				if (Real_fstatat(error, AT_FDCWD, fixedName.data, &info, 0) != 0)
+					return -1;
+				attributes = info.st_mode;
+			}
+			else
+			{
+				DirectoryTableEntryInformation info;
+				if (Rpc_GetEntryInformation(info, ToFilenameKey(backing), backing, false, true))
+					attributes = info.attributes;
+				else if (IsVfsParentDir(fixedName))
+					attributes = S_IFDIR;
+				else
+				{
+					error = ENOENT;
+					return -1;
+				}
+			}
+			if (!S_ISDIR(attributes))
+			{
+				error = ENOTDIR;
+				return -1;
+			}
+		}
 
 		memcpy(g_virtualWorkingDir.data, fixedName.data, fixedName.count + 1);
 		g_virtualWorkingDir.count = fixedName.count;

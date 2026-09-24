@@ -594,7 +594,7 @@ UBA_EXPORT int UBA_WRAPPER(fchdir)(int fd)
 				{
 					buf[rl] = 0;
 					int e2 = 0;
-					Shared_chdir("fchdir", buf, e2);
+					Shared_chdir("fchdir", buf, e2, true);
 				}
 			}
 			DEBUG_LOG_TRUE("fchdir", "(passthrough kernel) fd=%d -> 0", fd);
