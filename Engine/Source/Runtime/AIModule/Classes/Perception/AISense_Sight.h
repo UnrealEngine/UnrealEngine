@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "GenericTeamAgentInterface.h"
 #include "WorldCollision.h"
+#include "Misc/NotNull.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Perception/AISense.h"
 #include "AISense_Sight.generated.h"
@@ -50,10 +51,11 @@ struct FAISightEvent
 
 struct FAISightTarget
 {
-	typedef uint32 FTargetId;
+	typedef FPerceptionTargetId FTargetId;
 	static AIMODULE_API const FTargetId InvalidTargetId;
-
-	TWeakObjectPtr<AActor> Target;
+	
+	/** The perceived source (actor or perceivable) with its opaque identity. */
+	FPerceptionTarget PerceptionTarget;
 	TWeakInterfacePtr<IAISightTargetInterface> WeakSightTargetInterface;
 	FGenericTeamId TeamId;
 	FTargetId TargetId;
@@ -63,13 +65,25 @@ struct FAISightTarget
 
 	AIMODULE_API FAISightTarget(AActor* InTarget = NULL, FGenericTeamId InTeamId = FGenericTeamId::NoTeam);
 
-	inline FVector GetLocationSimple() const
+	/** Target backed by an IAIPerceivableInterface; identity is the implementing UObject's GetUniqueID(). */
+	AIMODULE_API FAISightTarget(TNotNull<IAIPerceivableInterface*> InPerceivable, FGenericTeamId InTeamId = FGenericTeamId::NoTeam);
+
+	/** World-space location sight uses for the cone test and as the line-trace endpoint. */
+	inline FVector GetPerceptionLocation() const
 	{
-		const AActor* TargetPtr = Target.Get();
-		return TargetPtr ? TargetPtr->GetActorLocation() : FVector::ZeroVector;
+		return PerceptionTarget.GetPerceptionLocation();
 	}
 
-	inline const AActor* GetTargetActor() const { return Target.Get(); }
+	UE_DEPRECATED(6.0, "Use GetPerceptionLocation instead.")
+	inline FVector GetLocationSimple() const
+	{
+		return GetPerceptionLocation();
+	}
+
+	inline const AActor* GetTargetActor() const
+	{
+		return PerceptionTarget.GetActor();
+	}
 };
 
 struct FAISightQuery
@@ -209,6 +223,9 @@ public:
 	struct FDigestedSightProperties
 	{
 		float PeripheralVisionAngleCos;
+		/** Cosine of the wider half-angle an ALREADY-SEEN target must exceed before sight is lost. The angular
+		 *  counterpart of LoseSightRadiusSq. Equal to PeripheralVisionAngleCos means no angular hysteresis. */
+		float LosePeripheralVisionAngleCos;
 		float SightRadiusSq;
 		float AutoSuccessRangeSqFromLastSeenLocation;
 		float LoseSightRadiusSq;
@@ -218,6 +235,11 @@ public:
 
 		FDigestedSightProperties();
 		FDigestedSightProperties(const UAISenseConfig_Sight& SenseConfig);
+
+		/** Builds the same digest as the UAISenseConfig_Sight ctor from raw scalars, for a caller that has no
+		 *  UAISenseConfig_Sight. LosePeripheralVisionAngleDegrees below PeripheralVisionAngleDegrees is clamped
+		 *  up to it, so the losing cone can never be narrower than the acquiring one. */
+		AIMODULE_API FDigestedSightProperties(float PeripheralVisionAngleDegrees, float LosePeripheralVisionAngleDegrees, float SightRadius, float LoseSightRadius, float PointOfViewBackwardOffset, float NearClippingRadius, float AutoSuccessRangeFromLastSeenLocation, uint8 AffiliationFlags);
 	};
 
 	enum class EVisibilityResult
@@ -291,8 +313,16 @@ public:
 
 	AIMODULE_API virtual void RegisterSource(AActor& SourceActors) override;
 	AIMODULE_API virtual void UnregisterSource(AActor& SourceActor) override;
+
+	/** RegisterSource/UnregisterSource mirror for a *non-actor* IAIPerceivableInterface source, keyed by its target id.
+	 *  Actor sources (even interface-implementing ones) always use the AActor& overload.
+	 *  The perceivable must also implement IAISightTargetInterface -- with no actor there is nothing to line-trace
+	 *  against -- and registration is rejected if it does not. */
+	AIMODULE_API bool RegisterTarget(TNotNull<IAIPerceivableInterface*> Perceivable, const TFunction<void(FAISightQuery&)>& OnAddedFunc = nullptr);
+	AIMODULE_API void UnregisterTarget(const FAISightTarget::FTargetId& TargetId);
 	
 	AIMODULE_API virtual void OnListenerForgetsActor(const FPerceptionListener& Listener, AActor& ActorToForget) override;
+	AIMODULE_API virtual void OnListenerForgetsTarget(const FPerceptionListener& Listener, FPerceptionTargetId TargetId) override;
 	AIMODULE_API virtual void OnListenerForgetsAll(const FPerceptionListener& Listener) override;
 
 #if WITH_GAMEPLAY_DEBUGGER_MENU
@@ -303,10 +333,13 @@ protected:
 	AIMODULE_API virtual float Update() override;
 
 	AIMODULE_API EVisibilityResult ComputeVisibility(UWorld* World, FAISightQuery& SightQuery, FPerceptionListener& Listener, const AActor* ListenerActor, FAISightTarget& Target, AActor* TargetActor, const FDigestedSightProperties& PropDigest, float& OutStimulusStrength, FVector& OutSeenLocation, int32& OutNumberOfLoSChecksPerformed, int32& OutNumberOfAsyncLosCheckRequested) const;
-	AIMODULE_API virtual bool ShouldAutomaticallySeeTarget(const FDigestedSightProperties& PropDigest, FAISightQuery* SightQuery, FPerceptionListener& Listener, AActor* TargetActor, float& OutStimulusStrength) const;
-	
-	UE_DEPRECATED(5.3, "Please use the UpdateQueryVisibilityStatus version which takes an Actor& instead.")
-	AIMODULE_API void UpdateQueryVisibilityStatus(FAISightQuery& SightQuery, FPerceptionListener& Listener, const bool bIsVisible, const FVector& SeenLocation, const float StimulusStrength, AActor* TargetActor, const FVector& TargetLocation) const;
+	/** TargetActor is nullable (perceivable targets have none); the auto-success test uses TargetLocation, which a
+	 *  subclass override may combine with actor-specific rules that no-op when TargetActor is null. */
+	AIMODULE_API virtual bool ShouldAutomaticallySeeTarget(const FDigestedSightProperties& PropDigest, FAISightQuery* SightQuery, FPerceptionListener& Listener, AActor* TargetActor, const FVector& TargetLocation, float& OutStimulusStrength) const;
+
+	AIMODULE_API void UpdateQueryVisibilityStatus(FAISightQuery& SightQuery, FPerceptionListener& Listener, const bool bIsVisible, const FVector& SeenLocation, const float StimulusStrength, const FPerceptionTarget& Target, const FVector& TargetLocation) const;
+
+	UE_DEPRECATED(6.0, "Use the UpdateQueryVisibilityStatus overload taking an FPerceptionTarget.")
 	AIMODULE_API void UpdateQueryVisibilityStatus(FAISightQuery& SightQuery, FPerceptionListener& Listener, const bool bIsVisible, const FVector& SeenLocation, const float StimulusStrength, AActor& TargetActor, const FVector& TargetLocation) const;
 
 	AIMODULE_API void OnPendingCanBeSeenQueryProcessed(const FAISightQueryID& QueryID, const bool bIsVisible, const float StimulusStrength, const FVector& SeenLocation, const TOptional<int32>& UserData);
@@ -320,16 +353,23 @@ protected:
 	
 	AIMODULE_API void GenerateQueriesForListener(const FPerceptionListener& Listener, const FDigestedSightProperties& PropertyDigest, const TFunction<void(FAISightQuery&)>& OnAddedFunc = nullptr);
 
+	/** Shared listener loop for both RegisterTarget overloads: creates a query for every eligible listener against the
+	 *  already-resolved target (actor or perceivable). Returns whether any new query was added. */
+	AIMODULE_API bool GenerateQueriesForTarget(FAISightTarget& SightTarget, const TFunction<void(FAISightQuery&)>& OnAddedFunc = nullptr);
+
 	AIMODULE_API void RemoveAllQueriesByListener(const FPerceptionListener& Listener, const TFunction<void(const FAISightQuery&)>& OnRemoveFunc = nullptr);
 	AIMODULE_API void RemoveAllQueriesToTarget(const FAISightTarget::FTargetId& TargetId, const TFunction<void(const FAISightQuery&)>& OnRemoveFunc = nullptr);
 	/** RemoveAllQueriesToTarget version that need to already have a write access on QueriesListAccessDetector*/
 	void RemoveAllQueriesToTarget_Internal(const FAISightTarget::FTargetId& TargetId, const TFunction<void(const FAISightQuery&)>& OnRemoveFunc = nullptr);
 
-	/** returns information whether new LoS queries have been added */
+	/** Canonical actor registration path: every actor source resolves here (the IAIPerceivableInterface& overload
+	 *  above is for non-actor perceivables only). Returns whether new LoS queries were added. */
 	AIMODULE_API bool RegisterTarget(AActor& TargetActor, const TFunction<void(FAISightQuery&)>& OnAddedFunc = nullptr);
 
 	AIMODULE_API float CalcQueryImportance(const FPerceptionListener& Listener, const FVector& TargetLocation, const float SightRadiusSq) const;
-	AIMODULE_API bool RegisterNewQuery(const FPerceptionListener& Listener, const IGenericTeamAgentInterface* ListenersTeamAgent, const AActor& TargetActor, const FAISightTarget::FTargetId& TargetId, const FVector& TargetLocation, const FDigestedSightProperties& PropDigest, const TFunction<void(FAISightQuery&)>& OnAddedFunc);
+	/** Adds a listener x target sight query. TargetActor may be null for a perceivable target: actors gate on team
+	 *  attitude (faction-aware, via the listener's team agent), perceivable targets gate on TargetTeamId directly. */
+	AIMODULE_API bool RegisterNewQuery(const FPerceptionListener& Listener, const IGenericTeamAgentInterface* ListenersTeamAgent, const AActor* TargetActor, const FAISightTarget::FTargetId& TargetId, const FVector& TargetLocation, FGenericTeamId TargetTeamId, const FDigestedSightProperties& PropDigest, const TFunction<void(FAISightQuery&)>& OnAddedFunc);
 
 protected:
 	enum FQueriesOperationPostProcess

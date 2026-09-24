@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/WeakInterfacePtr.h"
+#include "UObject/ScriptInterface.h"
+#include "Misc/NotNull.h"
 #include "AITypes.h"
 #include "GenericTeamAgentInterface.h"
 #include "AIPerceptionTypes.generated.h"
@@ -11,6 +14,137 @@
 class UAIPerceptionComponent;
 class UAIPerceptionSystem;
 class UAISense;
+class AActor;
+class IAIPerceptionObserverInterface;
+class IAIPerceivableInterface;
+struct FCollisionQueryParams;
+
+//////////////////////////////////////////////////////////////////////////
+
+/**
+ * Opaque identity for a perceived target. Wraps the target object's GetUniqueID() so rows/queries 
+ * can be keyed and compared without holding a resolvable pointer.
+ */
+struct FPerceptionTargetId
+{
+	FPerceptionTargetId() = default;
+	explicit constexpr FPerceptionTargetId(uint32 InValue)
+		: Value(InValue)
+	{
+	}
+
+	static const FPerceptionTargetId Invalid;
+
+	bool IsValid() const
+	{
+		return Value != FAISystem::InvalidUnsignedID;
+	}
+
+	void Invalidate()
+	{
+		Value = FAISystem::InvalidUnsignedID;
+	}
+
+	uint32 GetValue() const
+	{
+		return Value;
+	}
+
+	bool operator==(const FPerceptionTargetId& Other) const
+	{
+		return Value == Other.Value;
+	}
+
+	bool operator!=(const FPerceptionTargetId& Other) const
+	{
+		return Value != Other.Value;
+	}
+
+	friend uint32 GetTypeHash(const FPerceptionTargetId& Id)
+	{
+		return ::GetTypeHash(Id.Value);
+	}
+
+private:
+	uint32 Value = FAISystem::InvalidUnsignedID;
+};
+inline constexpr FPerceptionTargetId FPerceptionTargetId::Invalid{ FAISystem::InvalidUnsignedID };
+
+/**
+ * Sense-agnostic identity of a perceived target. Holds one reflected UObject -- the actor, or the object
+ * implementing IAIPerceivableInterface -- plus its opaque id; the actor and perceivable views are resolved on
+ * demand. One GC-visible source of truth keeps it marshaling-safe across the Blueprint delegates.
+ */
+USTRUCT(BlueprintType)
+struct FPerceptionTarget
+{
+	GENERATED_USTRUCT_BODY()
+
+	FPerceptionTarget() = default;
+
+	/** Wrap an actor source. */
+	static AIMODULE_API FPerceptionTarget Make(AActor* InActor);
+
+	/** Wrap a target that implements IAIPerceivableInterface. */
+	static AIMODULE_API FPerceptionTarget Make(TNotNull<IAIPerceivableInterface*> InPerceivable);
+
+	/** Return the underlying source as an actor, or nullptr if it isn't an actor. */
+	AIMODULE_API AActor* GetActor() const;
+
+	/** Return the underlying source as a perceivable, or nullptr if it doesn't implement IAIPerceivableInterface. */
+	AIMODULE_API IAIPerceivableInterface* GetPerceivable() const;
+
+	/** Blueprint-facing view of the perceivable source. */
+	AIMODULE_API TScriptInterface<IAIPerceivableInterface> GetPerceivableScript() const;
+
+	/** World-space location of the perceived target from whichever source backs it. */
+	AIMODULE_API FVector GetPerceptionLocation() const;
+
+	/** Team the target belongs to: the perceivable's published team, else the actor's team identifier. */
+	AIMODULE_API FGenericTeamId GetTeamId() const;
+
+	/** Opaque id for the reflected TargetId and sight's target map; the source object's GetUniqueID() captured at Make time. */
+	FPerceptionTargetId GetId() const
+	{
+		return Id;
+	}
+
+	/** True while the backing object is live (pending-kill counts as invalid); gates safe use, matching TWeakObjectPtr. */
+	bool IsValid() const
+	{
+		return Object.Get() != nullptr;
+	}
+
+	/** True when Obj is the exact object backing this target (pending-kill tolerant); guards recycled-id row lookups. */
+	bool IsBackedBy(const UObject* Obj) const
+	{
+		return Object.Get(/*bEvenIfPendingKill=*/true) == Obj;
+	}
+
+	/** Backing object (pending-kill tolerant), for recycle-identity comparisons against another handle or row. */
+	UObject* GetObject() const
+	{
+		return Object.Get(/*bEvenIfPendingKill=*/true);
+	}
+
+	/** Ids recycle with the object index, so equal ids alone can collide; the backing object has to agree too. */
+	bool operator==(const FPerceptionTarget& Other) const
+	{
+		return Id == Other.Id && GetObject() == Other.GetObject();
+	}
+
+	friend uint32 GetTypeHash(const FPerceptionTarget& Target)
+	{
+		return GetTypeHash(Target.Id);
+	}
+
+private:
+	/** Actor OR the UObject implementing the perceivable; reflected so GC keeps it visible. */
+	UPROPERTY()
+	TWeakObjectPtr<UObject> Object;
+
+	FPerceptionTargetId Id;
+};
 
 //////////////////////////////////////////////////////////////////////////
 struct FAISenseCounter : FAIBasicCounter<uint8>
@@ -246,7 +380,7 @@ struct FAISenseAffiliationFilter
 /** Should contain only cached information common to all senses. Sense-specific data needs to be stored by senses themselves */
 struct FPerceptionListener
 {
-	TWeakObjectPtr<UAIPerceptionComponent> Listener;
+	TWeakInterfacePtr<IAIPerceptionObserverInterface> Listener;
 
 	FPerceptionChannelAllowList Filter;
 
@@ -266,11 +400,10 @@ private:
 
 	AIMODULE_API FPerceptionListener();
 public:
-	AIMODULE_API FPerceptionListener(UAIPerceptionComponent& InListener);
+	AIMODULE_API FPerceptionListener(TNotNull<IAIPerceptionObserverInterface*> InListener);
 
-	AIMODULE_API void UpdateListenerProperties(UAIPerceptionComponent& Listener);
+	AIMODULE_API void UpdateListenerProperties(TNotNull<IAIPerceptionObserverInterface*> Listener);
 
-	bool operator==(const UAIPerceptionComponent* Other) const { return Listener.Get() == Other; }
 	bool operator==(const FPerceptionListener& Other) const { return Listener == Other.Listener; }
 
 	AIMODULE_API void CacheLocation();
@@ -279,6 +412,9 @@ public:
 	 * Queues a stimulus against this listener's owning component. Silently dropped (VeryVerbose log only, no
 	 * return signal) once the listener is flagged for deferred removal - see IsPendingRemoval().
 	 */
+	AIMODULE_API void RegisterStimulus(const FPerceptionTarget& Source, const FAIStimulus& Stimulus);
+
+	/** Actor-source convenience; forwards to the target-taking overload. */
 	AIMODULE_API void RegisterStimulus(AActor* Source, const FAIStimulus& Stimulus);
 
 	inline bool HasAnyNewStimuli() const { return bHasStimulusToProcess; }
@@ -300,8 +436,11 @@ public:
 	AIMODULE_API FName GetBodyActorName() const;
 	AIMODULE_API uint32 GetBodyActorUniqueID() const;
 
-	/** Returns pointer to the actor representing this listener's physical body */
+	/** Returns pointer to the actor representing this listener's physical body, or null if it has none */
 	AIMODULE_API const AActor* GetBodyActor() const;
+
+	/** Adds this listener's own bodies to a line-of-sight trace's ignore set. Covers listeners GetBodyActor cannot express. */
+	AIMODULE_API void AddLineOfSightExclusions(FCollisionQueryParams& OutParams) const;
 
 	AIMODULE_API const IGenericTeamAgentInterface* GetTeamAgent() const;
 

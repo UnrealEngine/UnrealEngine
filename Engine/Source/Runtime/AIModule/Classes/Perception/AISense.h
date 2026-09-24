@@ -104,6 +104,9 @@ public:
 
 	bool NeedsNotificationOnForgetting() const { return bNeedsForgettingNotification; }
 	virtual void OnListenerForgetsActor(const FPerceptionListener& Listener, AActor& ActorToForget) {}
+	virtual void OnListenerForgetsTarget(const FPerceptionListener& Listener, FPerceptionTargetId TargetId)
+	{
+	}
 	virtual void OnListenerForgetsAll(const FPerceptionListener& Listener) {}
 
 	inline void OnNewListener(const FPerceptionListener& NewListener) { OnNewListenerDelegate.ExecuteIfBound(NewListener); }
