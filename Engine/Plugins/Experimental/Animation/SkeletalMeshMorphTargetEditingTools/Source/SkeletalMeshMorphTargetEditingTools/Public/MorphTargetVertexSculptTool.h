@@ -80,7 +80,7 @@ public:
 	virtual bool IsInputIsolationValidOnOutput() const override;
 
 	// IHotkeyHintProvider
-	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+	virtual void CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const override;
 
 protected:
 	friend class FMorphTargetVertexSculptNonSymmetricChange;

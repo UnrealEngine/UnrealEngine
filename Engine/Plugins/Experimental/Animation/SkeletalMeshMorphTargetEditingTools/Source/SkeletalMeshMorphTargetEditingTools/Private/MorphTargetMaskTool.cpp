@@ -729,10 +729,10 @@ bool UMorphTargetMaskTool::IsInputIsolationValidOnOutput() const
 	return true;
 }
 
-void UMorphTargetMaskTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+void UMorphTargetMaskTool::CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const
 {
-	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
-	OutHints.Add({ LOCTEXT("HintAttribValue", "Attribute Value"), LOCTEXT("HintAttribValueChord", "B + drag up/down") });
+	InOutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
+	InOutHints.Add({ LOCTEXT("HintAttribValue", "Attribute Value"), LOCTEXT("HintAttribValueChord", "B + drag up/down") });
 }
 
 void UMorphTargetMaskTool::SetupCommonProperties(const TFunction<void(UMorphTargetEditingToolProperties*)>& InSetupFunction)
