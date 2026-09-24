@@ -43,6 +43,7 @@
 #include "Stats/StatsMisc.h"
 #include "String/ParseTokens.h"
 #include "Tasks/Task.h"
+#include "Tests/TransientPlugin.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManagerSettings.h"
@@ -3401,6 +3402,24 @@ UE::Tasks::TTask<TSharedPtr<const FGameFeaturePluginDetails>> UGameFeaturesSubsy
 		ensure(GameSpecificPolicies || !bInitializedPolicyManager);
 		return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
 	}
+
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	if (UE::Projects::Testing::FTransientPluginRegistry::IsTransientPath(PluginDescriptorFilename))
+	{
+		TSharedPtr<const FString, ESPMode::ThreadSafe> TransientDescriptor = UE::Projects::Testing::FTransientPluginRegistry::ReadDescriptor(PluginDescriptorFilename);
+		if (!TransientDescriptor)
+		{
+			// A retired identity has no descriptor, and must not fall through to a same-named file on disk.
+			return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>();
+		}
+
+		// The shared parser rewrites its buffer in place, so the immutable snapshot cannot be passed to it.
+		FString ParseBuffer = *TransientDescriptor;
+
+		// Left out of the details cache so that unregistering a definition takes effect immediately.
+		return MakeCompletedTask<TSharedPtr<const FGameFeaturePluginDetails>>(ParseGameFeaturePluginDetails(PluginDescriptorFilename, ParseBuffer));
+	}
+#endif
 
 	// Under some conditions we must fetch the plugin details text or json object on the main thread
 	if (WITH_EDITOR || FPluginDescriptor::CustomPluginDescriptorReaderDelegate.IsBound())

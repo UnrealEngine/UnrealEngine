@@ -17,6 +17,7 @@ public class GameFeaturesTests : ModuleRules
 			"GameFeatures",
 			"ControlFlows",
 			"Projects",
+			"Json",
 		});
 	}
 }

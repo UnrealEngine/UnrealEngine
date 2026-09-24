@@ -7,6 +7,15 @@ public class ProjectsModuleTests : ModuleRules
 	public ProjectsModuleTests(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Projects", "ModularTestFramework" });
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"ModularTestFramework",
+			"Projects",
+			"Json",
+		});
 	}
 }

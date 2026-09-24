@@ -14,7 +14,7 @@
 			"Name": "GameFeaturesTests",
 			"Type": "DeveloperTool",
 			"LoadingPhase": "Default",
-			"TargetConfigurationDenyList": [ "Shipping" ]
+			"TargetConfigurationDenyList": [ "Test", "Shipping" ]
 		}
 	],
 	"Plugins": [

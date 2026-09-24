@@ -21,6 +21,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/PathViews.h"
+#include "Serialization/JsonSerializer.h"
 #include "Misc/FeedbackContext.h"
 #include "ProjectDescriptor.h"
 #include "Interfaces/IProjectManager.h"
@@ -818,6 +819,25 @@ void FTransientPluginRegistry::RestoreAfterDiscovery()
 bool FTransientPluginRegistry::IsTransientPath(const FString& DescriptorFilename)
 {
 	return FPathViews::GetBaseFilename(DescriptorFilename).StartsWith(TransientNamePrefix);
+}
+
+FString FTransientPluginRegistry::MakeDescriptorJson(const FPluginDescriptor& Descriptor, const TMap<FString, TSharedPtr<FJsonValue>>& AdditionalFields)
+{
+	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+	Descriptor.UpdateJson(Object.Get());
+
+	// UpdateJson applies a descriptor's own extra fields at exactly this point, but only in editor builds.
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : AdditionalFields)
+	{
+		checkf(Field.Value.IsValid(), TEXT("Additional descriptor field '%s' has no value."), *Field.Key);
+		Object->SetField(Field.Key, Field.Value);
+	}
+
+	FString Json;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+	FJsonSerializer::Serialize(Object, Writer);
+
+	return Json;
 }
 
 TSharedPtr<const FString, ESPMode::ThreadSafe> FTransientPluginRegistry::ReadDescriptor(const FString& DescriptorFilename)

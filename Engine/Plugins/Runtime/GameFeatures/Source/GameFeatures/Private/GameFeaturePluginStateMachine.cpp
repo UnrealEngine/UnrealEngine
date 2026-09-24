@@ -54,6 +54,7 @@
 #include "GameFeaturesProjectPolicies.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
+#include "Tests/TransientPlugin.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectRename.h"
@@ -1455,7 +1456,17 @@ struct FGameFeaturePluginState_CheckingStatus : public FGameFeaturePluginState
 
 		if (StateProperties.GetPluginProtocol() == EGameFeaturePluginProtocol::File)
 		{
-			bIsAvailable = FPaths::FileExists(StateProperties.PluginInstalledFilename);
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+			if (UE::Projects::Testing::FTransientPluginRegistry::IsTransientPath(StateProperties.PluginInstalledFilename))
+			{
+				// Availability comes from the registry alone, so a retired identity cannot be revived by a file on disk.
+				bIsAvailable = UE::Projects::Testing::FTransientPluginRegistry::ReadDescriptor(StateProperties.PluginInstalledFilename).IsValid();
+			}
+			else
+#endif
+			{
+				bIsAvailable = FPaths::FileExists(StateProperties.PluginInstalledFilename);
+			}
 		}
 		else if (StateProperties.GetPluginProtocol() == EGameFeaturePluginProtocol::InstallBundle)
 		{

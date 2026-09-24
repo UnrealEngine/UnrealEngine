@@ -4,11 +4,13 @@
 
 #include "CoreTypes.h"
 #include "Containers/UnrealString.h"
+#include "Dom/JsonValue.h"
 #include "Templates/SharedPointer.h"
 #include "Interfaces/IPluginManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
+struct FPluginDescriptor;
 class FPluginManager;
 class IPlugin;
 class FText;
@@ -33,6 +35,13 @@ public:
 	 * plugin that is still being resolved.
 	 */
 	static PROJECTS_API bool Unregister(const TSharedPtr<IPlugin>& Plugin, FText& OutError);
+
+	/**
+	 * Serialise a descriptor the way a real .uplugin stores one, then apply AdditionalFields on top.
+	 * Non-editor equivalent of FPluginDescriptor::AdditionalFieldsToWrite, so the output is identical in
+	 * every config: a descriptor read from disk contributes only the fields FPluginDescriptor itself models.
+	 */
+	static PROJECTS_API FString MakeDescriptorJson(const FPluginDescriptor& Descriptor, const TMap<FString, TSharedPtr<FJsonValue>>& AdditionalFields = TMap<FString, TSharedPtr<FJsonValue>>());
 
 	/** Thread-safe immutable snapshot; null for an unknown/retired identity. */
 	static PROJECTS_API TSharedPtr<const FString, ESPMode::ThreadSafe> ReadDescriptor(const FString& DescriptorFilename);

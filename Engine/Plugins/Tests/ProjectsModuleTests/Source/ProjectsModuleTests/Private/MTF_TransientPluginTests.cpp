@@ -3,6 +3,8 @@
 #include "MTF_TransientPluginTests.h"
 #include "Async/Async.h"
 #include "CoreGlobals.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
@@ -14,6 +16,7 @@
 #include "Modules/ModuleManager.h"
 #include "PluginDescriptor.h"
 #include "PluginReferenceDescriptor.h"
+#include "Serialization/JsonSerializer.h"
 #include "Tests/TransientPlugin.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MTF_TransientPluginTests)
@@ -23,7 +26,7 @@ namespace
 {
 	using UE::Projects::Testing::FTransientPluginRegistry;
 	// Built and serialised by the engine's own descriptor writer, so tests never hand-author .uplugin JSON.
-	FString MakeDescriptor(TFunctionRef<void(FPluginDescriptor&)> Mutate)
+	FString MakeDescriptor(TFunctionRef<void(FPluginDescriptor&)> Mutate, const TMap<FString, TSharedPtr<FJsonValue>>& AdditionalFields = TMap<FString, TSharedPtr<FJsonValue>>())
 	{
 		FPluginDescriptor Descriptor;
 		Descriptor.bExplicitlyLoaded = true;
@@ -31,10 +34,7 @@ namespace
 		Descriptor.bCanContainContent = false;
 		Mutate(Descriptor);
 
-		FString Json;
-		Descriptor.Write(Json);
-
-		return Json;
+		return FTransientPluginRegistry::MakeDescriptorJson(Descriptor, AdditionalFields);
 	}
 
 	FString MakeLeafDescriptor()
@@ -409,6 +409,43 @@ void UMTFTransientPlugin_DependencyMetadataRoundTrips::RunTest_Implementation(UM
 	TEST_ASSERT_TRUE(TEXT("Custom Activate metadata round-trips without loss"), Snapshot && *Snapshot == ParentJson);
 	TEST_ASSERT_FALSE(TEXT("Defining the graph does not mount the parent"), Parent->IsMounted());
 	TEST_ASSERT_FALSE(TEXT("Defining the graph does not mount the child"), Child->IsMounted());
+#else
+	MarkSkipped(TEXT("Transient fixture tests require WITH_DEV_AUTOMATION_TESTS and a non-Shipping build."));
+#endif
+}
+
+void UMTFTransientPlugin_AdditionalFieldsPreserveJsonTypes::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	TSharedRef<FJsonObject> PerPlatform = MakeShared<FJsonObject>();
+	PerPlatform->SetBoolField(TEXT("Windows"), true);
+
+	const FString DescriptorJson = MakeDescriptor([](FPluginDescriptor&) {}, {
+		{ TEXT("Sealed"), MakeShared<FJsonValueBoolean>(true) },
+		{ TEXT("ReleaseVersion"), MakeShared<FJsonValueNumber>(43) },
+		{ TEXT("PerPlatformUpload"), MakeShared<FJsonValueObject>(PerPlatform) } });
+
+	FPluginDescriptor Reread;
+	FText ReadError;
+	const bool bReread = Reread.Read(DescriptorJson, ReadError);
+	TEST_REQUIRE_TRUE(*(TEXT("Merged descriptor still reads: ") + ReadError.ToString()), bReread);
+	TEST_ASSERT_TRUE(TEXT("Merging leaves the typed descriptor fields intact"), Reread.bExplicitlyLoaded && !Reread.bCanContainContent);
+
+	TSharedPtr<FJsonObject> Object;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(DescriptorJson);
+	TEST_REQUIRE_TRUE(TEXT("Merged descriptor parses as JSON"), FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid());
+
+	// Typed getters coerce a quoted "true", so the emitted type itself is what has to be asserted.
+	const TSharedPtr<FJsonValue> Sealed = Object->TryGetField(TEXT("Sealed"));
+	TEST_ASSERT_TRUE(TEXT("A bool is emitted as a JSON bool"), Sealed.IsValid() && Sealed->Type == EJson::Boolean);
+
+	const TSharedPtr<FJsonValue> ReleaseVersion = Object->TryGetField(TEXT("ReleaseVersion"));
+	TEST_ASSERT_TRUE(TEXT("A number is emitted as a JSON number"), ReleaseVersion.IsValid() && ReleaseVersion->Type == EJson::Number);
+
+	const TSharedPtr<FJsonValue> Nested = Object->TryGetField(TEXT("PerPlatformUpload"));
+	TEST_REQUIRE_TRUE(TEXT("An object is emitted as a JSON object"), Nested.IsValid() && Nested->Type == EJson::Object);
+	bool bWindows = false;
+	TEST_ASSERT_TRUE(TEXT("Nested object members survive the merge"), Nested->AsObject()->TryGetBoolField(TEXT("Windows"), bWindows) && bWindows);
 #else
 	MarkSkipped(TEXT("Transient fixture tests require WITH_DEV_AUTOMATION_TESTS and a non-Shipping build."));
 #endif

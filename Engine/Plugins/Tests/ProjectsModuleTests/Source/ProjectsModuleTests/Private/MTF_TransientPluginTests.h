@@ -77,6 +77,15 @@ public:
 	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+/** Additional descriptor fields are emitted with their real JSON types, not as quoted strings. */
+UCLASS()
+class UMTFTransientPlugin_AdditionalFieldsPreserveJsonTypes : public UMTFTransientPluginTest
+{
+	GENERATED_BODY()
+public:
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 /** Real dependency descriptors preserve names/flags and custom JSON, not GFP activation. */
 UCLASS()
 class UMTFTransientPlugin_DependencyMetadataRoundTrips : public UMTFTransientPluginTest
