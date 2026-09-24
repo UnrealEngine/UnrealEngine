@@ -746,7 +746,9 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 		// The entities are all imported as "subobjects", even the root one
 		// This shim becomes the outer for every imported entity
 		// Subsequent steps are taken to then rename the tree under this and reparent it to the destination entity
-		UEntityElementsCopy* PasteShim = NewObject<UEntityElementsCopy>(GetTransientPackage());
+		// Adding RF_Transactional to NewObject makes sure that copied objects also have it  immediately at creation, not just set on them later.
+		// This isn't critical for undo (since we transact their parents), but it is needed to capture them properly for other systems (e.g. Concert)
+		UEntityElementsCopy* PasteShim = NewObject<UEntityElementsCopy>(GetTransientPackage(), NAME_None, RF_Transactional);
 		Record.ImportedEntityFakeParent = PasteShim;
 		
 		EditorUtilities::FMultiStepsImportObjectParams Params;
