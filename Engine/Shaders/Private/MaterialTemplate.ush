@@ -767,6 +767,10 @@ FMaterialVertexParameters MakeInitializedMaterialVertexParameters()
 	return Result;
 }
 
+#if DECAL_PRIMITIVE && !GET_PRIMITIVE_DATA_OVERRIDE
+#error "Decal shaders must supply GetPrimitiveData, see DecalPrimitiveData.ush"
+#endif
+
 #if GET_PRIMITIVE_DATA_OVERRIDE
 	FPrimitiveSceneData GetPrimitiveData(FMaterialVertexParameters Parameters);
 	FPrimitiveSceneData GetPrimitiveData(FMaterialPixelParameters Parameters);
@@ -815,29 +819,17 @@ bool4 UnpackUniform_bool4(uint Packed, uint BitOffset)
  */
 MaterialFloat3x3 GetLocalToWorld3x3(FMaterialVertexParameters Parameters)
 {
-#if DECAL_PRIMITIVE
-	return (float3x3)DecalToWorld;
-#else
 	return DFToFloat3x3(GetPrimitiveData(Parameters).LocalToWorld);
-#endif
 }
 
 MaterialFloat3x3 GetPreviousLocalToWorld3x3(FMaterialVertexParameters Parameters)
 {
-#if DECAL_PRIMITIVE
-	return (float3x3)DecalToWorld;
-#else
 	return DFToFloat3x3(GetPrimitiveData(Parameters).PreviousLocalToWorld);
-#endif
 }
 
 MaterialFloat3x3 GetLocalToWorld3x3(FMaterialPixelParameters Parameters)
 {
-#if DECAL_PRIMITIVE
-	return (float3x3)DecalToWorld;
-#else
 	return DFToFloat3x3(GetPrimitiveData(Parameters).LocalToWorld);
-#endif
 }
 
 MaterialFloat3x3 GetLocalToWorld3x3()
@@ -1467,20 +1459,12 @@ MaterialFloat2 GetDefaultSceneTextureUV(FMaterialPixelParameters Parameters, con
 	
 	float3 GetObjectOrientation(FMaterialVertexParameters Parameters)
 	{
-	#if DECAL_PRIMITIVE
-		return DecalOrientation.xyz;
-	#else
 		return GetPrimitiveData(Parameters).ObjectOrientation;
-	#endif
 	}
 
 	float3 GetObjectOrientation(FMaterialPixelParameters Parameters)
 	{
-	#if DECAL_PRIMITIVE
-		return DecalOrientation.xyz;
-	#else
 		return GetPrimitiveData(Parameters).ObjectOrientation;
-	#endif
 	}
 
 	float4 DecalColor()
@@ -1581,9 +1565,7 @@ MaterialFloat3 TransformTangentVectorToView(FMaterialPixelParameters Parameters,
 /** Local to world */
 FDFMatrix GetLocalToWorldDF(FMaterialVertexParameters Parameters)
 {
-#if DECAL_PRIMITIVE
-	return MakeDFMatrix(DecalPositionHigh.xyz, DecalToWorld);
-#elif USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
+#if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
 	return Parameters.InstanceLocalToWorld;
 #else
 	return GetPrimitiveData(Parameters).LocalToWorld;
@@ -1597,11 +1579,7 @@ FWSMatrix GetLocalToWorld(FMaterialVertexParameters Parameters)
 
 FDFMatrix GetLocalToWorldDF(FMaterialPixelParameters Parameters)
 {
-#if DECAL_PRIMITIVE
-	return MakeDFMatrix(DecalPositionHigh.xyz, DecalToWorld);
-#else
 	return GetPrimitiveData(Parameters).LocalToWorld;
-#endif
 }
 
 FWSMatrix GetLocalToWorld(FMaterialPixelParameters Parameters)
@@ -1826,18 +1804,6 @@ FMaterialLWCData MakeMaterialLWCData(FMaterialVertexParameters Parameters)
 	Result.PreviousLocalToWorld = DFToWS(GetPrevLocalToWorldDF(Parameters));
 	Result.PreviousWorldToLocal = DFToWS(GetPrevWorldToLocalDF(Parameters));
 
-#if DECAL_PRIMITIVE
-	/*
-	 * Deferred decal don't have a Primitive uniform buffer, because we don't know on which primitive the decal
-	 * is being projected to. But the user may still need to get the decal's actor world position.
-	 * So instead of setting up a primitive buffer that may cost to much CPU effort to be almost never used,
-	 * we directly fetch this value from the DeferredDecal.usf specific uniform variable DecalToWorld.
-	 */
-	Result.ObjectWorldPosition = DFToWS(MakeDFVector3(DecalPositionHigh.xyz, DecalToWorld[3].xyz));
-	Result.ActorWorldPosition = Result.ObjectWorldPosition;
-
-#else //DECAL_PRIMITIVE
-	
 #if USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
 	// TODO: Rename PRIMITIVE_SCENE_DATA_FLAG_UNUSED_2
 	bool bEnableObjectWorldPositionFix = (GetPrimitiveData(Parameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_UNUSED_2) != 0;
@@ -1868,8 +1834,6 @@ FMaterialLWCData MakeMaterialLWCData(FMaterialVertexParameters Parameters)
 #else
 	Result.ActorWorldPosition = DFToWS(GetPrimitiveData(Parameters).ActorWorldPosition);
 #endif
-
-#endif //DECAL_PRIMITIVE
 
 	Result.ParticleToWorld = DFFastToWS(Parameters.Particle.ParticleToWorld);
 	Result.WorldToParticle = DFFastToWS(Parameters.Particle.WorldToParticle);
@@ -1911,18 +1875,6 @@ FMaterialLWCData MakeMaterialLWCData(FMaterialPixelParameters Parameters)
 	Result.PreviousLocalToWorld = DFToWS(GetPrevLocalToWorldDF(Parameters));
 	Result.PreviousWorldToLocal = DFFastToWS(GetPrevWorldToLocalDF(Parameters));
 
-#if DECAL_PRIMITIVE
-	/*
-	 * Deferred decal don't have a Primitive uniform buffer, because we don't know on which primitive the decal
-	 * is being projected to. But the user may still need to get the decal's actor world position.
-	 * So instead of setting up a primitive buffer that may cost to much CPU effort to be almost never used,
-	 * we directly fetch this value from the DeferredDecal.usf specific uniform variable DecalToWorld.
-	 */
-	Result.ObjectWorldPosition = DFToWS(MakeDFVector3(DecalPositionHigh.xyz, DecalToWorld[3].xyz));
-	Result.ActorWorldPosition = Result.ObjectWorldPosition;
-
-#else //DECAL_PRIMITIVE
-
 #if PRIMITIVE_HAS_TILEOFFSET_DATA && WSVECTOR_IS_TILEOFFSET
 	Result.ObjectWorldPosition = GetPrimitiveData(Parameters).ObjectWorldPositionTO;
 	Result.ActorWorldPosition = GetPrimitiveData(Parameters).ActorWorldPositionTO;
@@ -1930,8 +1882,6 @@ FMaterialLWCData MakeMaterialLWCData(FMaterialPixelParameters Parameters)
 	Result.ObjectWorldPosition = DFToWS(GetPrimitiveData(Parameters).ObjectWorldPosition);
 	Result.ActorWorldPosition = DFToWS(GetPrimitiveData(Parameters).ActorWorldPosition);
 #endif
-
-#endif //DECAL_PRIMITIVE
 
 	Result.ParticleToWorld = DFFastToWS(Parameters.Particle.ParticleToWorld);
 	Result.WorldToParticle = DFFastToWS(Parameters.Particle.WorldToParticle);

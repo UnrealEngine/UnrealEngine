@@ -80,7 +80,9 @@ void MainVS(
 
 // DECAL_PRIMITIVE informs material templates which functions to expose when rendering decals.
 #define DECAL_PRIMITIVE 1
+#define GET_PRIMITIVE_DATA_OVERRIDE 1
 #include "/Engine/Generated/Material.ush"
+#include "DecalPrimitiveData.ush"
 
 #define MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER (SUBSTRATE_ENABLED && (DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILEBEFORELIGHTING || SUBSTRATE_GBUFFER_FORMAT==0))
 

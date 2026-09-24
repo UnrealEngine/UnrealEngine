@@ -22,7 +22,14 @@
 #define DecalColorParam RayTracingDecalParameters.DecalColorParam
 #define DecalWriteFlags RayTracingDecalParameters.DecalWriteFlags
 
+// Only the callable shader draws a decal box. The mesh decal hit groups built from this file use their mesh's primitive data.
+#if DECAL_PRIMITIVE
+#define GET_PRIMITIVE_DATA_OVERRIDE 1
+#endif
 #include "/Engine/Generated/Material.ush"
+#if DECAL_PRIMITIVE
+#include "/Engine/Private/DecalPrimitiveData.ush"
+#endif
 
 
 struct FDecalData
