@@ -19,6 +19,12 @@
 			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
 		},
 		{
+			"Name": "WidgetFinderSQLite",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+		},
+		{
 			"Name": "WidgetFinderTEDS",
 			"Type": "DeveloperTool",
 			"LoadingPhase": "Default",
@@ -38,6 +44,10 @@
 		},
 	],
 	"Plugins": [
+		{
+			"Name": "SQLiteCore",
+			"Enabled": true
+		},
 		{
 			"Name": "EditorDataStorage",
 			"Enabled": true,
