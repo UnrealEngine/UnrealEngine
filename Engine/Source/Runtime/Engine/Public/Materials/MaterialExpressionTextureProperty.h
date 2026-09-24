@@ -20,6 +20,9 @@ enum EMaterialExposedTextureProperty : int
 
 	/* The texture's texel size in the UV space (1 / Texture Size) */
 	TMTM_TexelSize UMETA(DisplayName="Texel Size"),
+
+	/* The currently bound texture dimensions (GetDimensions), which can change with streaming. Only supports 2D, 2D array and volume textures. */
+	TMTM_ResidentTextureSize UMETA(DisplayName="Resident Texture Size"),
 	
 	TMTM_MAX,
 };

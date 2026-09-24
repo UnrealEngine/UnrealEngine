@@ -54,6 +54,27 @@
 	#define TS_LDR_PASS 0
 #endif
 
+float2 TS_FN(GetTextureResidentSize)(TS_TEXTURE2D Tex)
+{
+	uint2 Size;
+	Tex.GetDimensions(Size.x, Size.y);
+	return float2(Size);
+}
+
+float3 TS_FN(GetTextureResidentSize)(TS_TEXTURE2DARRAY Tex)
+{
+	uint3 Size;
+	Tex.GetDimensions(Size.x, Size.y, Size.z);
+	return float3(Size);
+}
+
+float3 TS_FN(GetTextureResidentSize)(TS_TEXTURE3D Tex)
+{
+	uint3 Size;
+	Tex.GetDimensions(Size.x, Size.y, Size.z);
+	return float3(Size);
+}
+
 #if !TS_LDR_PASS
 // This would need to be a #define in GLSL to ignore the SamplerState, however, it is currently a function call in HLSL
 // for type checking of the parameters - ironically the type checking is really only needed in GLSL!

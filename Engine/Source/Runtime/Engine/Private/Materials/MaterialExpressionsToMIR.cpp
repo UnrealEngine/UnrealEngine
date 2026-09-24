@@ -2871,6 +2871,19 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 		return;
 	}
 
+	if (Property == TMTM_ResidentTextureSize)
+	{
+		const MIR::ETypeKind TextureKind = TextureValue->Type.GetKind();
+		if (TextureKind != MIR::ETypeKind::Texture2D && TextureKind != MIR::ETypeKind::Texture2DArray && TextureKind != MIR::ETypeKind::Texture3D)
+		{
+			UE_MIR_ERROR(Em, TEXT("Resident texture size is only available for Texture2D, Texture2DArray and VolumeTexture."));
+		}
+
+		const MIR::EExternSimpleType ResultType = TextureKind == MIR::ETypeKind::Texture2D ? MIR::EExternSimpleType::Float2 : MIR::EExternSimpleType::Float3;
+		Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ ResultType, TEXT("GetTextureResidentSize($0)") }, TextureValue));
+		return;
+	}
+
 	UObject* SourceParameterTexture = TextureValue->GetTextureObject();
 	if (!SourceParameterTexture)
 	{

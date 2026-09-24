@@ -7825,6 +7825,17 @@ int32 FHLSLMaterialTranslator::TextureProperty(int32 TextureIndex, EMaterialExpo
 		return AddCodeChunk(ValueType, Property == TMTM_TexelSize ? TEXT("(1.0f / %s)") : TEXT("%s"), *TextureSizeCode);
 	}
 
+	if (Property == TMTM_ResidentTextureSize)
+	{
+		if (TextureType != MCT_Texture2D && TextureType != MCT_Texture2DArray && TextureType != MCT_VolumeTexture)
+		{
+			return Errorf(TEXT("Resident texture size is only available for Texture2D, Texture2DArray and VolumeTexture, not %s"), DescribeType(TextureType));
+		}
+
+		const EMaterialValueType ValueType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
+		return AddCodeChunkZeroDeriv(ValueType, TEXT("GetTextureResidentSize(%s)"), *GetParameterCode(TextureIndex));
+	}
+
 	if (TextureType != MCT_Texture2D &&
 		TextureType != MCT_TextureVirtual &&
 		TextureType != MCT_VolumeTexture &&
