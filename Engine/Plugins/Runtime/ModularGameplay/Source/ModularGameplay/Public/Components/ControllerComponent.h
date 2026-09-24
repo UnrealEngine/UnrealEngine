@@ -45,15 +45,35 @@ public:
 	T* GetPawn() const
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawn must be derived from APawn");
-		return Cast<T>(GetControllerChecked<AController>()->GetPawn());
+		AController* Controller = GetController<AController>();
+		return Controller ? Controller->GetPawn<T>() : nullptr;
+	}
+
+	/** Returns the pawn that is currently possessed by the owning controller */
+	template <class T>
+	T* GetPawnChecked() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawnChecked must be derived from APawn");
+		T* Pawn = GetControllerChecked<AController>()->GetPawn<T>();
+		check(Pawn);
+		return Pawn;
 	}
 
 	/** Returns the actor that is serving as the current view target for the owning controller */
 	template <class T>
 	T* GetViewTarget() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AActor>::Value, "'T' template parameter to GetViewTarget must be derived from APawn");
-		return Cast<T>(GetControllerChecked<AController>()->GetViewTarget());
+		static_assert(TPointerIsConvertibleFromTo<T, AActor>::Value, "'T' template parameter to GetViewTarget must be derived from AActor");
+		AController* Controller = GetController<AController>();
+		return Cast<T>(Controller ? Controller->GetViewTarget() : nullptr);
+	}
+
+	/** Returns the actor that is serving as the current view target for the owning controller */
+	template <class T>
+	T* GetViewTargetChecked() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, AActor>::Value, "'T' template parameter to GetViewTargetChecked must be derived from AActor");
+		return CastChecked<T>(GetControllerChecked<AController>()->GetViewTarget());
 	}
 
 	/** If this controller is possessing a pawn return the pawn, if not return the view target */
@@ -75,7 +95,18 @@ public:
 	T* GetPlayerState() const
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerState must be derived from APlayerState");
-		return GetControllerChecked<AController>()->GetPlayerState<T>();
+		AController* Controller = GetController<AController>();
+		return Controller ? Controller->GetPlayerState<T>() : nullptr;
+	}
+
+	/** Returns the player state attached to this controller */
+	template <class T>
+	T* GetPlayerStateChecked() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
+		T* PlayerState = GetControllerChecked<AController>()->GetPlayerState<T>();
+		check(PlayerState);
+		return PlayerState;
 	}
 
 	/** Returns true if the owning controller is considered to be local */
@@ -109,6 +140,13 @@ public:
 
 	/** PlayerTick is only called if the PlayerController has a PlayerInput object. Therefore, it will only be called for locally controlled PlayerControllers. */
 	virtual void PlayerTick(float DeltaTime) {}
+
+#if WITH_EDITOR
+	virtual TSubclassOf<AActor> GetExpectedOwnerClass() const override
+	{
+		return AController::StaticClass();
+	}
+#endif
 };
 
 #undef UE_API
