@@ -17,9 +17,9 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
-#include "UAF/AnimNodes/UAFCachePoseNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
+#include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
 #include "UAF/AnimOps/UAFTranslationRetargetAnimOp.h"
 #include "UObject/StrongObjectPtr.h"
@@ -193,7 +193,7 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 
 		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers =
 			ExternalPoseProviderHelpers::GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Provider, "ModifierNodes");
-		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFCachePoseNodeDesc::StaticStruct()));
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFWritePoseToCacheNodeDesc::StaticStruct()));
 		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFMakeAndCacheAdditivePoseNodeDesc::StaticStruct()));
 
 		ExternalPoseProviderHelpers::FCompileReportScope Reports;
@@ -206,7 +206,7 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 		const FUAFMakeAndCacheAdditivePoseNodeDesc* OuterModifier = AnimNodeData.Get().GetPtr<FUAFMakeAndCacheAdditivePoseNodeDesc>();
 		ASSERT_THAT(IsNotNull(OuterModifier, TEXT("The last authored modifier must end up outermost")));
 
-		const FUAFCachePoseNodeDesc* InnerModifier = OuterModifier->Input.GetPtr<FUAFCachePoseNodeDesc>();
+		const FUAFWritePoseToCacheNodeDesc* InnerModifier = OuterModifier->Input.GetPtr<FUAFWritePoseToCacheNodeDesc>();
 		ASSERT_THAT(IsNotNull(InnerModifier, TEXT("The first authored modifier must sit between the outer modifier and the external pose")));
 
 		ASSERT_THAT(IsNotNull(InnerModifier->Input.GetPtr<FUAFUseExternalPoseNodeDesc>(),

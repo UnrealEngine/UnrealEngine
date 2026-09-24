@@ -4,7 +4,7 @@
 #include "Layers/UAFLayer.h"
 
 #include "UAFLayerStack_EditorData.h"
-#include "UAF/AnimNodes/UAFCachePoseNode.h"
+#include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "AnimNodes/UAFLayerAnimNode.h"
 #include "Layers/UAFBaseLayer.h"
@@ -153,10 +153,10 @@ bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAn
 
 			if (bRequiresCachedPoseModifier)
 			{
-				FUAFCachePoseNodeDesc Desc;
+				FUAFWritePoseToCacheNodeDesc Desc;
 				Desc.CachedPoseName = LayerCachedPoseName;
-				Desc.bPushBackOntoStack = !IsCacheOnly() || bRequiresAdditiveCachedPoseModifier;
-				OutAnimNodeData.AddModifier(TInstancedStruct<FUAFCachePoseNodeDesc>::Make(Desc));
+				Desc.bAutoPushCachedPoseReference = !IsCacheOnly() || bRequiresAdditiveCachedPoseModifier;
+				OutAnimNodeData.AddModifier(TInstancedStruct<FUAFWritePoseToCacheNodeDesc>::Make(Desc));
 			}
 
 			if (bRequiresAdditiveCachedPoseModifier)

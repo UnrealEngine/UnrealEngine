@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
-#include "UAFCachePoseAnimOp.generated.h"
+#include "UAFPopAndCachePoseAnimOp.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -15,12 +15,12 @@ namespace UE::UAF
 	// Ownership transfers to the cache on the evaluator, the pose is no longer on the stack after this op runs.
 	// Cached entries live for the current eval pass and can be read back by FUAFPushCachedPoseAnimOp.
 	USTRUCT()
-	struct FUAFCachePoseAnimOp : public FUAFAnimOp
+	struct FUAFPopAndCachePoseAnimOp : public FUAFAnimOp
 	{
 		GENERATED_BODY()
-		UAF_DECLARE_ANIMOP(FUAFCachePoseAnimOp)
+		UAF_DECLARE_ANIMOP(FUAFPopAndCachePoseAnimOp)
 
-		UE_API FUAFCachePoseAnimOp();
+		UE_API FUAFPopAndCachePoseAnimOp();
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
 		UE_API void SetCachedPoseName(const FName InPoseName);
