@@ -1404,17 +1404,8 @@ namespace UnrealBuildTool
 				AddForceIncludeFile(Arguments, HeaderUnitSetupFile, CompileEnvironment.RootPaths);
 			}
 
-			// Disable C4702: unreachable code when use inlining is disabled
-			if (!CompileEnvironment.bUseInlining && EnvVars.Compiler.IsMSVC())
-			{
-				Arguments.Add("/wd4702"); // unreachable code
-			}
-
-			// Downgrade C4702: unreachable code to a warning when running LTCG or PGO
-			if (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile || CompileEnvironment.bAllowLTCG)
-			{
-				Arguments.Add("/wd4702 /w44702");
-			}
+			// Disable C4702: unreachable code. It is unreliable and Microsoft recommends against relying on it.
+			Arguments.Add("/wd4702"); // unreachable code
 
 			AppendCLArguments_CompileWarnings(CompileEnvironment, Arguments);
 

@@ -97,16 +97,12 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Indicates what warning/error level to treat unreachable code.
-		/// MSVC - 
-		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4702 
-		///		4702 - unreachable code
-		///		44702 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L
+		/// MSVC - Excluded because the warning is unreliable
 		/// Clang - 
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wunreachable-code-aggressive
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine]
-		[WarningsVCToolChain(null, ["/w44702"], ["/we4702"])]
 		[WarningsClangToolChain(null, ["-Wunreachable-code-aggressive", "-Wno-error=unreachable-code-aggressive"], ["-Wunreachable-code-aggressive"])]
 		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V6, InitializationContext.Any)]
 		[VersionWarningLevelDefault(WarningLevel.Error, BuildSettingsVersion.V7, BuildSettingsVersion.Latest, InitializationContext.Any)]
