@@ -850,8 +850,8 @@ void SDynamicWindMassViewerPanel::RebuildValues()
 		}
 
 		const FDynamicWindBonePhysicsParameters SelectedParams = ParamsAtSelected;
-		AddValueRow(LOCTEXT("AmplitudeCompensationScale", "Amplitude Compensation Scale"),
-			FText::FromString(FString::Printf(TEXT("%.2fx"), SelectedParams.AmplitudeCompensationScale)));
+		AddValueRow(LOCTEXT("StiffnessCompensationScale", "Stiffness Compensation Scale"),
+			FText::FromString(FString::Printf(TEXT("%.2fx"), SelectedParams.StiffnessCompensationScale)));
 	}
 
 	RebuildCurveGraph(SkeletalData, SelectedBoneIndex, bIsTrunkGroup, BoneData.LongestPathArcLength);

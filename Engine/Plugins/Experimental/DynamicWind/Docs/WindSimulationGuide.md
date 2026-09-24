@@ -172,7 +172,7 @@ directly; Tier 4 is gameplay-event placement.
 
 | Tier | Scope | Examples | Who owns it |
 |---|---|---|---|
-| **1. Project setup** | Calibrates the physics baseline across **all** foliage in the project. Set once. | The length ramp (`LengthFrequencyVariation`, `LengthAmplitudeCompensation`), absolute frequency/settling defaults, flutter wind ramp | TA lead / rendering engineer |
+| **1. Project setup** | Calibrates the physics baseline across **all** foliage in the project. Set once. | The length ramp (`LengthFrequencyVariation`, `StiffnessCompensation`), absolute frequency/settling defaults, flutter wind ramp | TA lead / rendering engineer |
 | **2. Runtime wind feed** | World wind state supplied each frame by gameplay/weather. | `WindDirection`, `WindSpeed`, `WindAmplitude`, `WindTexture` | Wind manager / weather logic |
 | **3. Per-asset** | This particular tree/bush/grass — how it responds vs. the project baseline. **The main TA tuning surface.** | Simulation-group physics fields (frequency/settling **scales**, `MaxBend`, `WindResponseScale`, influence ramps), `MaxActiveInstances` | Asset TA |
 | **4. Per-instance gameplay** | Localized events. Spawned by gameplay. | Force volumes, push capsules | Gameplay / level designers |
@@ -259,14 +259,14 @@ If you want more frequency contrast than `1.5–6 Hz` gives you, **widen that wi
 than steepening the exponent** — raise `DynamicWind.Branch.LengthFrequencyMax`. Steepening
 only narrows the band of chains that reach the existing bounds.
 
-#### `LengthAmplitudeCompensation` — how much of that stiffening to hand back
+#### `StiffnessCompensation` — how much of that stiffening to hand back
 
 | CVar | Default | Notes |
 |---|---|---|
-| `DynamicWind.LengthAmplitudeCompensation` | `0.5` | `1.0` cancels the stiffening entirely, so the ramp changes only the *rate* of motion and everything travels the same distance. `0` keeps the full stiffening. `0.5` splits it. |
+| `DynamicWind.{Trunk,Branch}.StiffnessCompensation` | `0.5` | `1.0` cancels the stiffening entirely, so the ramp changes only the *rate* of motion and everything travels the same distance. `0` keeps the full stiffening. `0.5` splits it. |
 
 These two are the intended pair: **`LengthFrequencyVariation` sets how much chain length
-changes the motion; `LengthAmplitudeCompensation` decides whether that reads as rate
+changes the motion; `StiffnessCompensation` decides whether that reads as rate
 alone, or as rate plus travel distance.** The spring itself stays physical either way —
 compensation moves only where the bone comes to rest, not how it oscillates on the way.
 
@@ -345,7 +345,7 @@ curve graph in the mass viewer (12.3) plots the result of all of them together.
 | `DynamicWind.Trunk.LengthFrequencyKneeEnd` (m) | `14.0` | — | Trunk only. Height above which the group exponent applies in full. |
 | `DynamicWind.Trunk.LengthFrequencyKneeVariation` | `0.2` | — | Trunk only. Exponent at and below `KneeStart`. |
 | `DynamicWind.SettlingTimeRampExponent` | `1.7` | `1.7` | How hard settling time follows frequency. `1.0` keeps bounce count size-invariant. |
-| `DynamicWind.LengthAmplitudeCompensation` | `0.5` | `0.5` | How much of the ramp's `1/f²` amplitude loss to restore. `1.0` cancels it exactly. |
+| `DynamicWind.{Trunk,Branch}.StiffnessCompensation` | `0.5` | `0.5` | How much of the ramp's `1/f²` amplitude loss to restore. `1.0` cancels it exactly. |
 | `DynamicWind.{Trunk,Branch}.DragCoefficient` | `0.9` | `1.2` | Per-group-type drag coefficient. |
 
 #### Project-level frequency and settling defaults
@@ -361,7 +361,7 @@ These are the **absolute** values that per-group scales multiply (see 7.3).
 | `DynamicWind.Default.{Trunk,Branch}.BaseMaxBend` (rad) | `0.0` | `1.0` |
 | `DynamicWind.Default.{Trunk,Branch}.TipMaxBend` (rad) | `1.5` | `2.0` |
 | `DynamicWind.Default.{Trunk,Branch}.TipFalloffPower` | `1.0` | `1.0` |
-| `DynamicWind.Default.{Trunk,Branch}.InertiaScale` | `1.0` | `1.0` |
+| `DynamicWind.Default.{Trunk,Branch}.WindResponseScale` | `1.0` | `1.0` |
 | `DynamicWind.Default.Flutter.Frequency` | `1.0` | `1.0` |
 
 ---
@@ -534,7 +534,7 @@ when Base = Tip, i.e. no taper).
 | `Base/TipSettlingTimeScale` (multiplier) | `1.0` | `1.0` | **Multiplier on the resolved default settling time.** `1.0` = the project default. `>1` rings longer, `<1` snaps. Applied after the length ramp's own settling coupling, so it biases the whole ramp rather than replacing it. |
 | `Base/TipMaxBend` (rad chain budget) | `2.0` | `0 → 1.5` | **Total bend budget for the whole chain, in radians end to end** (1.57 = 90°) — not a per-joint angle. Runtime divides it by the group path length to produce the per-bone curvature limit (radians per metre). Applies to trunk and branch groups alike. `0` = rigid. Sway and flutter are clamped against the resulting runtime limit. |
 | `TipFalloffPower` | `1.0` | `1.0` | Power curve on every Base→Tip lerp, including the Scale values. `>1` reaches Tip values **earlier** along the chain; `<1` holds Base values longer, giving a rooted base and a whippy tip. `1.0` is a straight linear ramp. |
-| `LengthFrequencyVariation` | group property `0.5`; CVar fallback `0.3` | group property `0.5`; CVar fallback `1.0` | `>0` makes shorter structures sway faster (see 3.3 and 7.3) — keyed on group-scoped path length for branches and on tree height for trunks, never on segment length. `0` disables the ramp entirely for this group, including its settling coupling and amplitude compensation. |
+| `LengthFrequencyVariation` | group property `0.5`; CVar fallback `0.3` | group property `0.5`; CVar fallback `1.0` | `>0` makes shorter structures sway faster (see 3.3 and 7.3) — keyed on group-scoped path length for branches and on tree height for trunks, never on segment length. `0` disables the ramp entirely for this group, including its settling coupling and stiffness compensation. |
 | `FlutterFrequency` | `1.0` | `1.0` | Multiplier on per-bone natural frequency for the flutter oscillator. `>1` = fast shimmer above sway; `<1` = slower buffet. Combines with the project-level flutter ramp (Tier 1). |
 | `WindResponseScale` | `1.0` | `1.0` | **Per-asset intensity knob.** Scales `DragArea` for this group (sway AND flutter together). The asset-level counterpart to global `WindAmplitude` — use to dial individual foliage assets up or down vs. the project baseline. |
 
@@ -560,7 +560,7 @@ motion.
 
 | Source of the frequency change | Amplitude effect |
 |---|---|
-| The **length ramp** (`LengthFrequencyVariation`) | Partly handed back by `LengthAmplitudeCompensation`. At the shipped `0.5` a chain that runs twice as fast travels about **half** as far, not a quarter. At `1.0` it travels the **same** distance and only the rate changes. |
+| The **length ramp** (`LengthFrequencyVariation`) | Partly handed back by `StiffnessCompensation`. At the shipped `0.5` a chain that runs twice as fast travels about **half** as far, not a quarter. At `1.0` it travels the **same** distance and only the rate changes. |
 | An authored **`Base/TipFrequencyScale`** | **Not compensated at all.** Compensation keys off the ramp's own length multiplier, so a group you set to `2.0` runs twice as fast *and* travels a quarter as far. |
 
 That asymmetry is deliberate: the ramp is a model of size, so its amplitude side-effect is
@@ -597,7 +597,7 @@ ones untouched. Raising a group's frequency scale instead applies the same corre
 everywhere, stiffening the boughs you already had right.
 
 **But compensation decides how much of that fix survives.** The stiffening *is* the
-anti-noodle correction, and `LengthAmplitudeCompensation` hands it back:
+anti-noodle correction, and `StiffnessCompensation` hands it back:
 
 | Compensation | Effect on noodling |
 |---|---|
@@ -631,7 +631,7 @@ project can be retuned once for all assets.
 
 | `LengthFrequencyVariation` | Effect |
 |---|---|
-| `0` | Ramp off for this group, including its settling coupling and amplitude compensation. |
+| `0` | Ramp off for this group, including its settling coupling and stiffness compensation. |
 | `0.3` (branch CVar default) | Gentle separation. Short branches firm up without the long ones changing much. |
 | `0.5` (group property default) | Moderate separation. |
 | `1.0` (trunk CVar default) | Physically correct for a tapering beam, and makes curvature **length-invariant** — short and long structures take the same curvature. |
@@ -704,10 +704,10 @@ The result is bounded by `DynamicWind.{Trunk,Branch}.MaxSettlingTime` (both `6.0
 > 8–10 m upward. The exponent is currently the de facto ceiling, and it behaves
 > differently for the two group types.
 
-#### Amplitude compensation
+#### Stiffness compensation
 
 Because stiffness goes as `f²`, the ramp would quietly shrink the motion of every short
-branch it speeds up. `DynamicWind.LengthAmplitudeCompensation` (default `0.5`) scales the
+branch it speeds up. `DynamicWind.{Trunk,Branch}.StiffnessCompensation` (default `0.5`) scales the
 equilibrium back:
 
 ```
@@ -923,7 +923,7 @@ wind dialed up/down.
    sit on the ramp while you work. Most "this asset feels wrong" problems are the ramp
    being wrong for the whole project, not the asset needing its own values.
 3. **Short chains noodling?** Raise `LengthFrequencyVariation`. If nothing firms up, check
-   `LengthAmplitudeCompensation` — at `1.0` it hands the stiffening straight back and the
+   `StiffnessCompensation` — at `1.0` it hands the stiffening straight back and the
    ramp cannot fix noodling at all. If chains are pinned flat at either end of the graph,
    you are against the clamp: raise `DynamicWind.Branch.LengthFrequencyMax`.
 4. **Settling.** Briefly punch wind down to `0` and watch how long it takes to settle.
@@ -1046,7 +1046,7 @@ do not exist anywhere in the bake:
 - **Frequency (base → tip)** — resolved Hz at both ends of this bone's chain, after scale
   and ramp. This is the number to watch when dragging `Base/TipFrequencyScale`.
 - **Settling (base → tip)** — resolved seconds, after the ramp's settling coupling.
-- **Amplitude Gain** — the `CurvatureGain` the amplitude compensation is applying.
+- **Amplitude Gain** — the `CurvatureGain` the stiffness compensation is applying.
 
 #### The three graph modes
 
@@ -1254,8 +1254,8 @@ defaulted on, so the CVar stays the single switch; the flag is a per-viewport ov
 | Wind intensity ramps up too slowly with wind speed | Bump `FlutterAmplitudeScaleEnd` above `FlutterAmplitudeScaleStart` (Tier 1). Verify `FlutterWindRampEnd` matches your project's storm wind speed. |
 | Want to A/B without re-saving | Use `DynamicWind.OverrideSpeed`/`OverrideAmplitude` and the `DynamicWind.Default.*` CVars. They invalidate render state on change and reapply. |
 | Branch won't bend further no matter what | It is clamped. Confirm with `DynamicWind.Debug.Bone.Enable 1` (red = pinned). Raise `MaxBend` — the authored value is a **total budget for the whole branch in radians**, so `1.57` is 90° end to end. Input-side knobs cannot move a clamped bone. |
-| Trunk barely bends under wind | Trunks are usually nowhere near their clamp, so `MaxBend` is inert. Raise `DynamicWind.LengthAmplitudeCompensation` toward `1.0` so the ramp stops stiffening them, or lower `DynamicWind.Default.Trunk.LengthFrequencyVariation`. |
-| Short branches look rubbery / noodle | `LengthFrequencyVariation` too low — shorter branches should sway faster (3.3, 7.3). Raise toward `1.0`, and keep `LengthAmplitudeCompensation` low enough to let the resulting stiffening through. |
+| Trunk barely bends under wind | Trunks are usually nowhere near their clamp, so `MaxBend` is inert. Raise `DynamicWind.Trunk.StiffnessCompensation` toward `1.0` so the ramp stops stiffening them, or lower `DynamicWind.Default.Trunk.LengthFrequencyVariation`. |
+| Short branches look rubbery / noodle | `LengthFrequencyVariation` too low — shorter branches should sway faster (3.3, 7.3). Raise toward `1.0`, and keep `DynamicWind.Branch.StiffnessCompensation` low enough to let the resulting stiffening through. |
 | Foliage differs after a re-bake | The bake format or analyzer changed and the DDC key was bumped. In the Wind Mass Viewer (12.1), compare the CoM and CoP offsets on affected bones: identical offsets mean the bake fell back to the area centroid for open or degenerate geometry. |
 
 ### Stat group
@@ -1319,7 +1319,7 @@ defaulted on, so the CVar stays the single switch; the flag is a per-viewport ov
   through that bone, measured within its own simulation group
   (`LengthFrequencyVariation`), then couples settling time
   (`SettlingTimeRampExponent`) and resting amplitude
-  (`LengthAmplitudeCompensation`) to that grading. The primary project-level
+  (`StiffnessCompensation`) to that grading. The primary project-level
   tuning surface. Active whenever the exponent is non-zero.
 - **Frequency / settling scale** — the per-group authored values
   (`Base/TipFrequencyScale`, `Base/TipSettlingTimeScale`) are **multipliers on the
@@ -1342,5 +1342,5 @@ defaulted on, so the CVar stays the single switch; the flag is a per-viewport ov
 - `Engine/Plugins/Experimental/DynamicWind/Source/DynamicWind/Private/DynamicWindProvider.cpp`
   — how per-bone spring stiffness, damping coefficient, and inverse inertia
   are derived from the resolved frequency and settling time, and where the length
-  ramp, its settling coupling and the amplitude compensation are applied
+  ramp, its settling coupling and the stiffness compensation are applied
   (`DynamicWindResolveBonePhysics`).

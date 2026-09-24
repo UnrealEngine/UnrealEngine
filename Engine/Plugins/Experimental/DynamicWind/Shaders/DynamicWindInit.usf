@@ -4,6 +4,10 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "/Plugin/DynamicWind/Shared/DynamicWindCommon.h"
 
+#ifndef DYNAMIC_WIND_DEBUG_PIPELINE
+#define DYNAMIC_WIND_DEBUG_PIPELINE 0
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 
 RWStructuredBuffer<uint>	SlotBitmapBuffer;
@@ -72,6 +76,12 @@ StructuredBuffer<uint>                  HighWaterBitmap;
 RWBuffer<uint>                          HighWaterOut;
 uint                                    HighWaterNumAssets;
 
+#if DYNAMIC_WIND_DEBUG_PIPELINE
+// Per-asset occupancy audit: a set bit whose slot is not ALIVE is a leaked slot the allocator can never hand out.
+StructuredBuffer<FDynamicWindTrackSlot> HighWaterTrackSlots;
+RWBuffer<uint>                          DebugCounters;
+#endif
+
 [numthreads(64, 1, 1)]
 void HighWaterMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -85,6 +95,10 @@ void HighWaterMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint NumWords = (Asset.NumCommittedSlots + 31u) / 32u;
 
 	uint High = 0u;
+#if DYNAMIC_WIND_DEBUG_PIPELINE
+	uint OccupiedBits = 0u;
+	uint LeakedBits = 0u;
+#endif
 	for (uint Word = 0u; Word < NumWords; ++Word)
 	{
 		const uint Bits = HighWaterBitmap[Asset.SlotBitmapBaseOffset + Word];
@@ -92,7 +106,28 @@ void HighWaterMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			High = Word * 32u + firstbithigh(Bits) + 1u;
 		}
+
+#if DYNAMIC_WIND_DEBUG_PIPELINE
+		OccupiedBits += countbits(Bits);
+		uint RemainingBits = Bits;
+		while (RemainingBits != 0u)
+		{
+			const uint Bit = firstbitlow(RemainingBits);
+			RemainingBits &= RemainingBits - 1u;
+			const FDynamicWindTrackSlot Slot = HighWaterTrackSlots[Asset.SlotPoolBaseOffset + Word * 32u + Bit];
+			if ((Slot.Flags & DYNAMIC_WIND_SLOT_FLAG_ALIVE) == 0u)
+			{
+				++LeakedBits;
+			}
+		}
+#endif
 	}
 
 	HighWaterOut[AssetIndex * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE + DYNAMIC_WIND_PER_ASSET_DEMAND_HIGHWATER] = High;
+
+#if DYNAMIC_WIND_DEBUG_PIPELINE
+	const uint DebugAssetBase = DYNAMIC_WIND_DEBUG_NUM_COUNTERS + AssetIndex * DYNAMIC_WIND_DEBUG_ASSET_STRIDE;
+	DebugCounters[DebugAssetBase + DYNAMIC_WIND_DEBUG_ASSET_OCCUPIED_BITS] = OccupiedBits;
+	DebugCounters[DebugAssetBase + DYNAMIC_WIND_DEBUG_ASSET_LEAKED_BITS] = LeakedBits;
+#endif
 }

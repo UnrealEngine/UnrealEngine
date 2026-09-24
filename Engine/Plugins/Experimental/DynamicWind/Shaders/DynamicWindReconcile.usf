@@ -68,10 +68,15 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	uint Slot = DynamicWindHashLookup(HashTable, Asset.HashBaseOffset, GetHashCapacity(Asset), Key);
 
-	if (Slot == DYNAMIC_WIND_INVALID_SLOT)
+	if (Slot != DYNAMIC_WIND_INVALID_SLOT)
+	{
+		DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_HASH_HITS);
+	}
+	else
 	{
 		if (VisibleInstance.bCanPromote == 0u)
 		{
+			DYNAMIC_WIND_DEBUG_STATE(Idx, InstanceId, DYNAMIC_WIND_DEBUG_STATE_PAIRING_ONLY);
 			return;
 		}
 
@@ -80,6 +85,8 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			// Pool exhausted — record unmet demand (drives elastic growth), drop this instance.
 			InterlockedAdd(PerAssetDemand[AssetIndex * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE + DYNAMIC_WIND_PER_ASSET_DEMAND_UNMET], 1u);
+			DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_ALLOC_FAILED);
+			DYNAMIC_WIND_DEBUG_STATE(Idx, InstanceId, DYNAMIC_WIND_DEBUG_STATE_ALLOC_FAILED);
 			return;
 		}
 
@@ -88,9 +95,24 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		if (InstalledSlot != AllocatedSlot)
 		{
 			DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, AllocatedSlot - Asset.SlotPoolBaseOffset);
+#if DYNAMIC_WIND_DEBUG_PIPELINE
+			// An invalid install means the probe found neither the key nor an empty entry. That path records no
+			// demand, so without this counter the instance silently stays on the cardinal pose.
+			if (InstalledSlot == DYNAMIC_WIND_INVALID_SLOT)
+			{
+				DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_HASH_INSERT_FAILED);
+				DYNAMIC_WIND_DEBUG_STATE(Idx, InstanceId, DYNAMIC_WIND_DEBUG_STATE_HASH_FAILED);
+			}
+			else
+			{
+				DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_HASH_RACE_LOST);
+			}
+#endif
 		}
 		else
 		{
+			DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_ALLOC_OK);
+
 			// Newly-promoted slot — count it (Sweep counts survivors next frame).
 			WaveInterlockedAddScalar(DispatchCounters[DYNAMIC_WIND_COUNTER_ALIVE_SLOTS], 1u);
 
@@ -129,8 +151,12 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 			DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, RelativeSlot);
 			TrackSlots[Slot].Flags = 0u;
 			InterlockedAdd(PerAssetDemand[AssetIndex * DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE + DYNAMIC_WIND_PER_ASSET_DEMAND_UNMET], 1u);
+			DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_TRIM_EVICTED);
+			DYNAMIC_WIND_DEBUG_STATE(Idx, InstanceId, DYNAMIC_WIND_DEBUG_STATE_TRIM_EVICTED);
 			return;
 		}
+
+		DYNAMIC_WIND_DEBUG_STATE(Idx, InstanceId, DYNAMIC_WIND_DEBUG_STATE_TRACKED);
 
 		const uint AnimationIndex = (DYNAMIC_WIND_DIRECTIONALITY_SLICES + RelativeSlot) * 2u;
 

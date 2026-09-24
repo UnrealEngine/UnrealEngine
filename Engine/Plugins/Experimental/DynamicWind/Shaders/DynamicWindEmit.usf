@@ -68,11 +68,11 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const uint GroupIndex    = ThreadId / DYNAMIC_WIND_DIRECTIONALITY_SLICES;
 		const uint CardinalIndex = ThreadId % DYNAMIC_WIND_DIRECTIONALITY_SLICES;
 
+		// Cardinals are emitted even for assets with no track pool (AssetEntryIndex invalid, e.g. a zero
+		// MaxActiveInstances budget): the cardinal state and transform slots belong to the skeleton entry,
+		// and skipping them leaves the batch's transforms unwritten, so the meshes vanish instead of falling
+		// back to global wind.
 		const FDynamicWindHeaderEmitDesc Desc = HeaderEmitDescs[GroupIndex];
-		if (Desc.AssetEntryIndex == 0xFFFFFFFFu)
-		{
-			return;
-		}
 
 #if DIM_CARDINAL_CULL
 		const bool bIsNanite = (Desc.PackedFlags & DYNAMIC_WIND_PACKED_FLAG_IS_NANITE) != 0u;

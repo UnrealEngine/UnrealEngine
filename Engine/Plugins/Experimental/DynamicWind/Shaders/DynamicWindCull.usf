@@ -120,6 +120,8 @@ void ChunkCullMain(uint ChunkId : SV_DispatchThreadID)
 		return;
 	}
 
+	DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_CHUNKS_SURVIVED);
+
 	// Counter doubles as ThreadGroupCountX for the indirect Pass 2.
 	uint WriteIdx;
 	WaveInterlockedAddScalar_(ChunkIndirectArgs[0], 1u, WriteIdx);
@@ -156,6 +158,7 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 	// Filter: is this primitive one of ours? 0xFFFF sentinel = no.
 	if (InstanceData.PrimitiveId >= AssetIndexByPrimitiveSize)
 	{
+		DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_LOOKUP_MISSES);
 		return;
 	}
 	const uint LookupWord = AssetIndexByPrimitive[InstanceData.PrimitiveId >> 1u];
@@ -163,8 +166,11 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 	const uint AssetIndex = (LookupWord >> (LookupLane * 16u)) & 0xFFFFu;
 	if (AssetIndex == 0xFFFFu)
 	{
+		DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_LOOKUP_MISSES);
 		return;
 	}
+
+	DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_CANDIDATES);
 
 #if DYNAMIC_WIND_USE_DEFORMING_HINT
 	// Demotion hint: for Nanite instances, if no view marked this instance as deforming
@@ -189,6 +195,15 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 		}
 		if (!bAnyViewAnimating)
 		{
+#if DYNAMIC_WIND_DEBUG_PIPELINE
+			// Rejected instances fill the tail half of the state buffer, after the visible entries.
+			uint RejectedIndex;
+			InterlockedAdd(DebugCounters[DYNAMIC_WIND_DEBUG_DEFORMING_REJECTED], 1u, RejectedIndex);
+			if (RejectedIndex < MaxVisibleInstances)
+			{
+				DYNAMIC_WIND_DEBUG_STATE(MaxVisibleInstances + RejectedIndex, InstanceId, DYNAMIC_WIND_DEBUG_STATE_DEFORMING_REJECTED);
+			}
+#endif
 			return;
 		}
 	}
@@ -275,8 +290,19 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 	}
 
 
+	DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_VISIBLE);
+	if (bCanPromote)
+	{
+		DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_PROMOTABLE);
+	}
+
 	uint WriteIndex;
 	WaveInterlockedAddScalar_(DispatchCounters[DYNAMIC_WIND_COUNTER_VISIBLE_COUNT], 1u, WriteIndex);
+	if (WriteIndex >= MaxVisibleInstances)
+	{
+		DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_VISIBLE_OVERFLOW);
+	}
+
 	if (WriteIndex < MaxVisibleInstances)
 	{
 		FDynamicWindVisibleInstance Visible;

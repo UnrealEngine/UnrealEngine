@@ -382,11 +382,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDynamicWindFrequencyComplianceNormalizationTes
 
 bool FDynamicWindFrequencyComplianceNormalizationTest::RunTest(const FString& Parameters)
 {
-	IConsoleVariable* Compensation = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.LengthAmplitudeCompensation"));
+	IConsoleVariable* Compensation = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Branch.StiffnessCompensation"));
 	IConsoleVariable* BranchReference = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Branch.LengthReference"));
 	IConsoleVariable* BranchFrequencyMin = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Branch.LengthFrequencyMin"));
 	IConsoleVariable* BranchFrequencyMax = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Branch.LengthFrequencyMax"));
-	if (!TestNotNull(TEXT("Length amplitude compensation exists"), Compensation)
+	if (!TestNotNull(TEXT("Branch stiffness compensation exists"), Compensation)
 		|| !TestNotNull(TEXT("Branch length reference exists"), BranchReference)
 		|| !TestNotNull(TEXT("Branch frequency minimum exists"), BranchFrequencyMin)
 		|| !TestNotNull(TEXT("Branch frequency maximum exists"), BranchFrequencyMax))
@@ -417,7 +417,7 @@ bool FDynamicWindFrequencyComplianceNormalizationTest::RunTest(const FString& Pa
 	FDynamicWindBonePhysicsParameters Base;
 	Base.Frequency = 2.0f;
 	Base.LengthFrequencyVariation = 1.0f;
-	Base.AmplitudeCompensationScale = 0.7f;
+	Base.StiffnessCompensationScale = 0.7f;
 	FDynamicWindBonePhysicsParameters Tip = Base;
 	FDynamicWindBonePhysicsParameters Short = Base;
 	Short.Frequency = 4.0f;
