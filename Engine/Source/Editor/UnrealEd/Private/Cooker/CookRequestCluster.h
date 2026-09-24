@@ -393,10 +393,16 @@ private:
 
 			void AddPlatformDependency(FName DependencyName, int32 PlatformIndex, EInstigator InstigatorType);
 			void AddPlatformDependencyRange(TConstArrayView<FName> Range, int32 PlatformIndex, EInstigator InstigatorType);
-			void ProcessPlatformAttachments(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
-				FFetchPlatformData& FetchPlatformData, FPackagePlatformData& PackagePlatformData,
-				FIncrementalCookAttachments& PlatformAttachments, bool bExploreDependencies);
 			void ProcessPlatformDiscoveredDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform);
+			void DecideWhetherToSkip(int32 PlatformIndex,
+				const ITargetPlatform* TargetPlatform, FFetchPlatformData& FetchPlatformData,
+				FPackagePlatformData& PackagePlatformData, bool& bOutWasSkipped);
+			bool TryProcessOplogDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
+				FPackagePlatformData& PackagePlatformData, FIncrementalCookAttachments& PlatformAttachments,
+				bool bWasSkipped, bool bFailIfUncookable);
+			void ProcessBuildDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
+				FPackagePlatformData& PackagePlatformData, FIncrementalCookAttachments& PlatformAttachments,
+				bool bWasSkipped);
 
 			void SetIncrementallyUnmodified(int32 PlatformIndex, FPackagePlatformData& PackagePlatformData);
 			void SetIncrementallyModified(int32 PlatformIndex, FPackagePlatformData& PackagePlatformData,
