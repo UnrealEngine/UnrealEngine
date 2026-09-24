@@ -793,12 +793,12 @@ void particle_system_component::Enable()
 
 	Enabled.Set(true, this);
 
+	OnRep_Enabled();
+
 	if (AutoPlay.Get())
 	{
 		Play();
 	}
-
-	OnRep_Enabled();
 }
 
 void particle_system_component::Disable()
@@ -1197,7 +1197,7 @@ void particle_system_component::OnRep_Enabled()
 		{
 			NiagaraComponent->DeactivateImmediate();
 		}
-		else if (Enabled.Get() == true)
+		else if (bPlaying)
 		{
 			NiagaraComponent->Activate(true);
 		}

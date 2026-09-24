@@ -333,12 +333,13 @@ namespace verse
 		}
 
 		Enabled.Set(true, this);
+
+		OnRep_Enabled();
+
 		if (AutoPlay.Get())
 		{
 			Play();
 		}
-
-		OnRep_Enabled();
 	}
 
 	void sound_component::Disable()
@@ -699,8 +700,7 @@ namespace verse
 		{
 			PresentedAudioComponent->Deactivate();
 		}
-
-		if (Enabled.Get() == true)
+		else if (bPlaying)
 		{
 			PresentedAudioComponent->Activate();
 		}
@@ -877,7 +877,7 @@ namespace verse
 		}
 		else if (AudioComponent)
 		{
-			// A stopped component follows the entity too: OnRep_Enabled starts playback through Activate, which does not pass through OnPlayStop.
+			// A stopped component follows the entity too, so a later start is already in the right place.
 			SyncAudioComponentTransform();
 		}
 	}
