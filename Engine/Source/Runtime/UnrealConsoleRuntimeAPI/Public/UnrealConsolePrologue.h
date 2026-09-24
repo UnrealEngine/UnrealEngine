@@ -76,8 +76,9 @@ namespace UE::UnrealConsole
 	struct FPrologueParams
 	{
 		// The raw incoming command line. BringUpUnrealConsole augments it (mode-specific: -nullrhi for both,
-		// plus -ddc/-pakdir for Standalone) and publishes it via FCommandLine::Set — so callers pass their
-		// unmodified command line and do NOT Set it themselves.
+		// plus -ddc/-pakdir for Standalone) and publishes it via FCommandLine::Set, so callers pass their
+		// unmodified command line here. A caller that must read the command line earlier publishes it
+		// itself via BuildUnrealConsoleCommandLine and still passes the raw line here.
 		FString CommandLine;
 
 		// Run after CoreUObject is loaded + FCoreDelegates::OnInit broadcast, before Projects/AssetRegistry.
@@ -92,23 +93,39 @@ namespace UE::UnrealConsole
 
 	// Common low-level bring-up shared by the editor fast-boot and the standalone program; mirrors the
 	// equivalent middle of FEngineLoop::PreInit. GThreadPool is created here.
+	/**
+	 * The effective command line for a boot mode. Both modes force -nullrhi (headless, never render);
+	 * the standalone install also layers its pak DDC and content-pak directory.
+	 *
+	 * Split out so a caller that must read the command line before BringUpUnrealConsole - resolving a
+	 * short project name goes through FUProjectDictionary, which reads a file, which notifies the
+	 * loading state, which reads FCommandLine - can publish the same string this would, without the two
+	 * drifting. Such a caller sets it and BringUpUnrealConsole then sets it again, identically.
+	 *
+	 * Publish the whole line, never a provisional one: FApp::CanEverRender caches whether -nullrhi is
+	 * present in a function-local static on first call, so a line missing it poisons that answer for
+	 * the life of the process.
+	 */
+	inline FString BuildUnrealConsoleCommandLine(EUnrealConsoleBootMode Mode, const TCHAR* InCommandLine)
+	{
+		FString CommandLine = InCommandLine;
+		CommandLine += TEXT(" -nullrhi");
+		if (Mode == EUnrealConsoleBootMode::Standalone)
+		{
+			CommandLine += TEXT(" -ddc=(ProjectPak,EnginePak,Local)");
+			const FString InstallPaksDir = FPaths::ConvertRelativePathToFull(
+				FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("../../Programs/UnrealConsole/Content/Paks")));
+			CommandLine += FString::Printf(TEXT(" -pakdir=\"%s\""), *InstallPaksDir);
+		}
+		return CommandLine;
+	}
+
 	inline void BringUpUnrealConsole(EUnrealConsoleBootMode Mode, const FPrologueParams& Params, FPhaseLogger LogPhase)
 	{
-		// Build and publish the effective command line before anything reads FCommandLine (e.g. pak init below).
-		// Both modes force -nullrhi (headless, never render); the standalone install also layers its pak DDC and
-		// content-pak directory. Callers pass their unmodified command line via Params and don't Set it here.
-		{
-			FString CommandLine = Params.CommandLine;
-			CommandLine += TEXT(" -nullrhi");
-			if (Mode == EUnrealConsoleBootMode::Standalone)
-			{
-				CommandLine += TEXT(" -ddc=(ProjectPak,EnginePak,Local)");
-				const FString InstallPaksDir = FPaths::ConvertRelativePathToFull(
-					FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("../../Programs/UnrealConsole/Content/Paks")));
-				CommandLine += FString::Printf(TEXT(" -pakdir=\"%s\""), *InstallPaksDir);
-			}
-			FCommandLine::Set(*CommandLine);
-		}
+		// Publish the effective command line before anything reads FCommandLine (e.g. pak init below).
+		// Callers pass their unmodified command line via Params; one that already published it through
+		// BuildUnrealConsoleCommandLine sets the identical string here.
+		FCommandLine::Set(*BuildUnrealConsoleCommandLine(Mode, *Params.CommandLine));
 
 		// Headless: suppress the OS message box the standalone exe would otherwise pop on a failed check/ensure.
 		// The editor host leaves its own dialog behavior untouched.

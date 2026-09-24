@@ -42,6 +42,13 @@ int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine)
 		UE_LOGF(LogUnrealConsoleBoot, Display, ":::::: [%ls] +%.1fms", Phase, (FPlatformTime::Seconds() - BootStart) * 1000.0);
 	};
 
+	// Publish the command line first. Resolving a short project name below goes through
+	// FUProjectDictionary, which reads a file, which constructs an FScopedLoadingState, which calls
+	// FCommandLine::Get() - fatal while it is unset, and fatal before logging exists, so the process
+	// exits having written nothing. BringUpUnrealConsole sets the identical string again.
+	FCommandLine::Set(*UE::UnrealConsole::BuildUnrealConsoleCommandLine(
+		UE::UnrealConsole::EUnrealConsoleBootMode::EditorHost, InCmdLine));
+
 	// set the GameName - it must be here, not in the shared code, because this is Launch module code that the
 	// shared code can't call
 	{
