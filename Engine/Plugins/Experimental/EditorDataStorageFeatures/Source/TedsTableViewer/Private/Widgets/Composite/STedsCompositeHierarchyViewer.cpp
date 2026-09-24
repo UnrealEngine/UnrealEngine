@@ -110,6 +110,7 @@ namespace UE::Editor::DataStorage
 					.CommonSectionFilters(InArgs._CommonSectionFilters)
 					.Filters(InArgs._Filters)
 					.UseSectionsForCategories(InArgs._UseSectionsForCategories)
+					.HorizontalFilterBoxMaxHeight(InArgs._HorizontalFilterBoxMaxHeight)
 					.OnPostFiltersChanged_Lambda([this]()
 					{
 						if (HierarchyViewer.IsValid() && FilterNode.IsValid())

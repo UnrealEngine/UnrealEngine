@@ -10,6 +10,7 @@ void SVerticalResizeBox::Construct(const FArguments& InArgs)
 	HandleHeight = InArgs._HandleHeight;
 	HandleColor = InArgs._HandleColor;
 	HandleHighlightColor = InArgs._HandleHighlightColor;
+	IsResizable = InArgs._IsResizable;
 	HandleBrush = FSlateColorBrush(FLinearColor::White);
 	ContentHeightChanged = InArgs._ContentHeightChanged;
 
@@ -26,7 +27,7 @@ void SVerticalResizeBox::Construct(const FArguments& InArgs)
 
 FReply SVerticalResizeBox::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && IsResizable.Get())
 	{
 		FVector2f MouseLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		if (MyGeometry.GetLocalSize().Y - MouseLocation.Y < HandleHeight)
@@ -71,7 +72,7 @@ FReply SVerticalResizeBox::OnMouseMove(const FGeometry& MyGeometry, const FPoint
 FCursorReply SVerticalResizeBox::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	FVector2f CursorLocation = MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
-	if (MyGeometry.GetLocalSize().Y - CursorLocation.Y < HandleHeight)
+	if (IsResizable.Get() && MyGeometry.GetLocalSize().Y - CursorLocation.Y < HandleHeight)
 	{
 		return FCursorReply::Cursor(EMouseCursor::ResizeUpDown);
 	}
@@ -83,7 +84,7 @@ int32 SVerticalResizeBox::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 	FLinearColor HandleBoxColor;
 	int32 HandleLayerId = LayerId + 1;
 	FVector2f LocalSize = AllottedGeometry.GetLocalSize();
-	if (IsHovered() && LastMouseLocation.IsSet() && LastMouseLocation.GetValue() >= LocalSize.Y - HandleHeight && LastMouseLocation.GetValue() <= LocalSize.Y)
+	if (IsResizable.Get() && IsHovered() && LastMouseLocation.IsSet() && LastMouseLocation.GetValue() >= LocalSize.Y - HandleHeight && LastMouseLocation.GetValue() <= LocalSize.Y)
 	{
 		HandleBoxColor = HandleHighlightColor.Get();
 	}

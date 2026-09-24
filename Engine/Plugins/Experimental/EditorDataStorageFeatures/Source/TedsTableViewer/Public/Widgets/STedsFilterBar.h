@@ -81,6 +81,9 @@ namespace UE::Editor::DataStorage
 			/** Whether to use submenus or sections for categories in the filter menu */
 			SLATE_ARGUMENT(bool, UseSectionsForCategories)
 			
+			/** If set, the horizontal filter layout starts at this height and can be drag-resized, scrolling once filters wrap past the current height */
+			SLATE_ARGUMENT(TOptional<float>, HorizontalFilterBoxMaxHeight)
+			
 		SLATE_END_ARGS()
 
 		/** Constructs this widget with InArgs */

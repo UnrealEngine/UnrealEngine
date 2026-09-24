@@ -110,6 +110,9 @@ namespace UE::Editor::DataStorage
 		// Whether to use submenus or sections for categories in the filter menu
 		SLATE_ARGUMENT(bool, UseSectionsForCategories)
 		
+		// If set, caps the height of the horizontal filter bar, making it scrollable once filters wrap past this height
+		SLATE_ARGUMENT(TOptional<float>, HorizontalFilterBoxMaxHeight)
+		
 		// Array of boolean option objects used to populate the settings menu
 		SLATE_ARGUMENT(TArray<TSharedPtr<FTedsCompositeHierarchyViewerOption>>, Options)
 

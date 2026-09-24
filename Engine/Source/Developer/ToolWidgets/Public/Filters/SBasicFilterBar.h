@@ -20,6 +20,7 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "SResizeBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Filters/SCustomTextFilterDialog.h"
 #include "SSimpleButton.h"
@@ -109,6 +110,7 @@ public:
 		, _UseSectionsForCategories(false)
 		, _bPinAllFrontendFilters(false)
 		, _bSortFilters(true)
+		, _HorizontalFilterBoxMinHeight(32.f)
 	{}
 
  		/** Delegate for when filters have changed */
@@ -153,6 +155,12 @@ public:
 		/** Whether filters are sorted in the bar or appear in the order they are added */
 		SLATE_ARGUMENT(bool, bSortFilters)
 	
+		/** If set, the horizontal filter layout starts at this height and can be drag-resized, scrolling once filters wrap past the current height */
+		SLATE_ARGUMENT(TOptional<float>, HorizontalFilterBoxMaxHeight)
+
+		/** Minimum height the horizontal filter layout can be drag-resized down to */
+		SLATE_ARGUMENT(float, HorizontalFilterBoxMinHeight)
+
  	SLATE_END_ARGS()
 
  	void Construct( const FArguments& InArgs )
@@ -167,6 +175,8 @@ public:
         bUseSectionsForCategories = InArgs._UseSectionsForCategories;
         bPinAllFrontendFilters = InArgs._bPinAllFrontendFilters;
         bSortFiltersAlphabetically = InArgs._bSortFilters;
+		HorizontalFilterBoxMaxHeight = InArgs._HorizontalFilterBoxMaxHeight;
+		HorizontalFilterBoxMinHeight = InArgs._HorizontalFilterBoxMinHeight;
 
  		// We use a widgetswitcher to allow dynamically swapping between the layouts
  		ChildSlot
@@ -174,8 +184,7 @@ public:
 			SAssignNew(FilterBox, SWidgetSwitcher)
 			+ SWidgetSwitcher::Slot()
 			[
-				SAssignNew(HorizontalFilterBox, SWrapBox)
-				.UseAllottedSize(true)
+				MakeHorizontalFilterBoxContainer()
 			]
 			+ SWidgetSwitcher::Slot()
 			[
@@ -187,14 +196,7 @@ public:
 			]
 		];
  		
- 		if(FilterBarLayout == EFilterBarLayout::Horizontal)
- 		{
- 			FilterBox->SetActiveWidget(HorizontalFilterBox.ToSharedRef());
- 		}
- 		else
- 		{
- 			FilterBox->SetActiveWidget(VerticalFilterBox.ToSharedRef());
- 		}
+ 		FilterBox->SetActiveWidgetIndex(static_cast<int>(FilterBarLayout)); // Horizontal = 0, Vertical = 1
 
  		AttachFilterSearchBox(InArgs._FilterSearchBox);
 
@@ -210,6 +212,58 @@ public:
  			AddFilter(Filter);
  		}
  	}
+
+private:
+
+	/** Builds the horizontal filter layout, wrapped in a scrollable/drag-resizable box if HorizontalFilterBoxMaxHeight is set */
+	TSharedRef<SWidget> MakeHorizontalFilterBoxContainer()
+	{
+		TSharedRef<SWrapBox> WrapBox =
+			SAssignNew(HorizontalFilterBox, SWrapBox)
+			.UseAllottedSize(true);
+
+		if (HorizontalFilterBoxMaxHeight.IsSet())
+		{
+			return SNew(SVerticalResizeBox)
+			.HandleHeight(3.f)
+			.ContentHeight(this, &SBasicFilterBar::GetHorizontalFilterBoxHeight)
+			.ContentHeightChanged(this, &SBasicFilterBar::SetHorizontalFilterBoxHeight)
+			.IsResizable(this, &SBasicFilterBar::CanResizeHorizontalFilterBox)
+			[
+				SNew(SScrollBox)
+				.Orientation(Orient_Vertical)
+				+ SScrollBox::Slot()
+				[
+					WrapBox
+				]
+			];
+		}
+		
+		return WrapBox;
+	}
+
+	bool CanResizeHorizontalFilterBox() const
+	{
+		return HasAnyFilters();
+	}
+	
+	float GetHorizontalFilterBoxHeight() const
+	{
+		const float Ceiling = HorizontalFilterBoxHeight.Get(HorizontalFilterBoxMaxHeight.GetValue());
+		if (HorizontalFilterBox.IsValid())
+		{
+			const float DesiredHeightWithPadding = HorizontalFilterBox->GetDesiredSize().Y + 1.f;
+			return FMath::Min(DesiredHeightWithPadding, Ceiling);
+		}
+		return Ceiling;
+	}
+
+	void SetHorizontalFilterBoxHeight(float NewHeight)
+	{
+		HorizontalFilterBoxHeight = FMath::Max(NewHeight, HorizontalFilterBoxMinHeight);
+	}
+
+public:
 
 	/** Add a custom filter to the FilterBar.
 	 * NOTE: This only adds it to the Add Filter Menu, and does not automatically add it to the filter bar or activate it
@@ -253,14 +307,7 @@ public:
  		HorizontalFilterBox->ClearChildren();
  		VerticalFilterBox->ClearChildren();
  		
- 		if(FilterBarLayout == EFilterBarLayout::Horizontal)
- 		{
- 			FilterBox->SetActiveWidget(HorizontalFilterBox.ToSharedRef());
- 		}
-        else
-        {
-        	FilterBox->SetActiveWidget(VerticalFilterBox.ToSharedRef());
-        }
+ 		FilterBox->SetActiveWidgetIndex(static_cast<int>(FilterBarLayout));
 
  		OnFilterBarLayoutChanging.ExecuteIfBound(FilterBarLayout);
 
@@ -1731,6 +1778,15 @@ protected:
 
 	/** The horizontal wrap box which contains all the filters (used in the horizontal layout) */
 	TSharedPtr<SWrapBox> HorizontalFilterBox;
+
+	/** If set, HorizontalFilterBox grows with content up to this height and can be drag-resized, scrolling once filters wrap past the current height */
+	TOptional<float> HorizontalFilterBoxMaxHeight;
+
+	/** Minimum height HorizontalFilterBox can be drag-resized down to since the scroll bar can only shrink to a certain point */
+	float HorizontalFilterBoxMinHeight = 32.f;
+
+	/** Height of HorizontalFilterBox once manually drag-resized. Reset when there are no filters */
+	TOptional<float> HorizontalFilterBoxHeight;
 	
 	/** The vertical scroll box which contains all the filters (used in the vertical layout) */
 	TSharedPtr<SScrollBox> VerticalFilterBox;

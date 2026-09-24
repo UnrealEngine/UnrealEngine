@@ -24,6 +24,7 @@ namespace UE::Editor::DataStorage
 		Args._FilterBarLayout = InArgs._FilterBarLayout;
 		Args._FilterPillStyle = InArgs._FilterPillStyle;
 		Args._UseSectionsForCategories = InArgs._UseSectionsForCategories;
+		Args._HorizontalFilterBoxMaxHeight = InArgs._HorizontalFilterBoxMaxHeight;
 
 		TSharedRef<STedsFilterBar> STedsFilterBarRef = SharedThis(this);
 		Storage = GetMutableDataStorageFeature<DataStorage::ICoreProvider>(StorageFeatureName);

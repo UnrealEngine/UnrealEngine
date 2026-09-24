@@ -14,15 +14,17 @@ public:
 
 public:
 	SLATE_BEGIN_ARGS(SVerticalResizeBox)
-		: _HandleHeight(5)
-		, _ContentHeight(50)
+		: _HandleHeight(5.f)
+		, _ContentHeight(50.f)
 		, _HandleColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f))
 		, _HandleHighlightColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.5f))
+		, _IsResizable(true)
 	{}
 		SLATE_ARGUMENT(float, HandleHeight)
 		SLATE_ATTRIBUTE(float, ContentHeight)
 		SLATE_ATTRIBUTE(FLinearColor, HandleColor)
 		SLATE_ATTRIBUTE(FLinearColor, HandleHighlightColor)
+		SLATE_ATTRIBUTE(bool, IsResizable)
 		SLATE_EVENT(FOnContentHeightChanged, ContentHeightChanged)
 		SLATE_DEFAULT_SLOT(FArguments, Content);
 	SLATE_END_ARGS();
@@ -49,6 +51,7 @@ private:
 
 	TAttribute<FLinearColor> HandleColor;
 	TAttribute<FLinearColor> HandleHighlightColor;
+	TAttribute<bool> IsResizable;
 	FSlateBrush HandleBrush;
 
 	FOnContentHeightChanged ContentHeightChanged;
