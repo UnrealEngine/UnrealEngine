@@ -2113,6 +2113,12 @@ namespace UnrealBuildTool
 			{
 				// /nologo in the shared file doesn't work to suppress logging.
 				BaseCompileAction.Arguments.Add("/nologo");
+
+				// Nor does /analyze enable static analysis, although the other /analyze: options in the shared file apply once it is enabled.
+				if (!Target.WindowsPlatform.Compiler.IsClang() && Target.StaticAnalyzer == StaticAnalyzer.Default && !CompileEnvironment.bDisableStaticAnalysis)
+				{
+					BaseCompileAction.Arguments.Add("/analyze");
+				}
 			}
 
 			// Remember the architecture
