@@ -436,13 +436,18 @@ bool FInstancedAssetImpl::Query(FInstancedAssetQueryOutput& Output, const FInsta
 	// Generate the instanced asset fragments
 	if (Input.bIsRedirector) // bIsRedirector implies Scene Graph
 	{
-		Output.AddRedirectorFragment(GetRedirectorType());
+		AddRedirectorFragments(Output, Input);
 	}
 	else
 	{
 		QueryInstancedAsset(Output, Input);
 	}
 	return true;
+}
+
+void FInstancedAssetImpl::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+{
+	Output.AddRedirectorFragment(GetRedirectorType());
 }
 
 } // namespace Verse::AssetReflection

@@ -505,6 +505,8 @@ namespace IPropertyReflection
 		 */
 		UE_API virtual EMakeAssetType GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const;
 
+		UE_API virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
+
 	protected:
 		/**
 		 * If access is needed to the asset data, set this flag in the constructor to have the system preload the asset

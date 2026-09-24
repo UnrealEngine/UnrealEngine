@@ -392,6 +392,7 @@ protected:
 	virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const = 0;
 	virtual bool CanReflectWithoutSceneGraph() const { return bCanReflectWithoutSceneGraph; }
 	virtual ERedirectorType GetRedirectorType() const { return RedirectorType; }
+	SOLARIS_API virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const;
 	virtual void QueryInstancedAsset(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const = 0;
 
 	FString AssetTypeName;

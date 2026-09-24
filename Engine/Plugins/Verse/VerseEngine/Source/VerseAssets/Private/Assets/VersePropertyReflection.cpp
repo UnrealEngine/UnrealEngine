@@ -222,6 +222,18 @@ namespace IPropertyReflection
 		return EMakeAssetType::None;
 	}
 
+	void InstancedReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+	{
+		FInstancedAssetImpl::AddRedirectorFragments(Output, Input);
+
+		// Also create an alias for the "_asset" entry.
+		if (GetRedirectorType() == ERedirectorType::ClassAlias
+			&& GetDefaultMakeAssetType(Input.bIsSceneGraphEnabled) == EMakeAssetType::AssetSuffix)
+		{
+			Output.AddRedirectorFragment(ERedirectorType::AssetAlias);
+		}
+	}
+
 	bool InstancedReflection::OptionalParentRemapping(
 		const FInstancedAssetReflectionInput& Input,
 		const uLang::CUTF8String& DefaultQualifier,
