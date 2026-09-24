@@ -257,6 +257,36 @@ void FGameplayTagsToolsetSpec::Define()
 			ExpectException();
 		});
 
+		It(TEXT("Fails to add a tag to a Native source"), [this]()
+		{
+			// Native sources have no ConfigFileName, so a write would fall back to the class
+			// default config file and pollute every later tag list save.
+			const FString DefaultConfigPath =
+				GetDefault<UGameplayTagsList>()->GetDefaultConfigFilename();
+			const bool bDefaultConfigExisted = FPaths::FileExists(DefaultConfigPath);
+			const FDateTime DefaultConfigTimeStamp =
+				IFileManager::Get().GetTimeStamp(*DefaultConfigPath);
+
+			const FName NativeSourceName = FGameplayTagSource::GetNativeName();
+			AddedTagNames.Add(TestTagName);
+			ExceptionHandler->CaptureErrorsIn([this, &NativeSourceName]()
+				{
+					UGameplayTagsToolset::AddTag(
+						TestTagName, DefaultTagComment, NativeSourceName.ToString());
+				});
+			ExpectExceptionContains(TEXT("not a writable tag source"));
+			TestFalse(TEXT("Tag was not added to manager"),
+				UGameplayTagsManager::Get().FindTagNode(FName(*TestTagName)).IsValid());
+			TestTrue(TEXT("Default config file untouched"),
+				IFileManager::Get().GetTimeStamp(*DefaultConfigPath) == DefaultConfigTimeStamp);
+
+			// Don't let a regression leave the poisoned file behind in the workspace.
+			if (!bDefaultConfigExisted && FPaths::FileExists(DefaultConfigPath))
+			{
+				IFileManager::Get().Delete(*DefaultConfigPath);
+			}
+		});
+
 		It(TEXT("Can remove an existing tag"), [this]()
 		{
 			FString TagName = AddTestTag(TEXT(""));

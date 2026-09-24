@@ -528,6 +528,17 @@ public:
 			TagSource = Manager.FindOrAddTagSource(TagSourceName, EGameplayTagSourceType::TagList);
 		}
 
+		// Native and DataTable sources have no backing ini, and saving one would fall back to writing the class default config file
+		if (TagSource
+			&& TagSource->SourceType != EGameplayTagSourceType::DefaultTagList
+			&& TagSource->SourceType != EGameplayTagSourceType::TagList
+			&& TagSource->SourceType != EGameplayTagSourceType::RestrictedTagList)
+		{
+			ReportError(FText::Format(LOCTEXT("AddTagFailure_UnsupportedSource", "Failed to add gameplay tag {0}, {1} is not a writable tag source! Tags can only be added to DefaultTagList, TagList and RestrictedTagList sources."), FText::FromString(NewTag), FText::FromName(TagSourceName)));
+
+			return false;
+		}
+
 		bool bSuccess = false;
 		if (TagSource)
 		{
@@ -553,13 +564,16 @@ public:
 				bSuccess = true;
 			}
 
-			GameplayTagsUpdateSourceControl(ConfigFileName);
+			if (bSuccess)
+			{
+				GameplayTagsUpdateSourceControl(ConfigFileName);
 
-			// Check source control before and after writing, to make sure it gets created or checked out
+				// Check source control before and after writing, to make sure it gets created or checked out
 
-			TagListObj->TryUpdateDefaultConfigFile(ConfigFileName);
-			GameplayTagsUpdateSourceControl(ConfigFileName);
-			GConfig->LoadFile(ConfigFileName);
+				TagListObj->TryUpdateDefaultConfigFile(ConfigFileName);
+				GameplayTagsUpdateSourceControl(ConfigFileName);
+				GConfig->LoadFile(ConfigFileName);
+			}
 		}
 		
 		if (!bSuccess)
