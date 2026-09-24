@@ -34,6 +34,7 @@
 #include "TextureDerivedDataBuildUtils.h"
 #include "TextureFormatManager.h"
 #include "VT/VirtualTextureChunkDDCCache.h"
+#include "VT/VirtualTextureChunkDDCStreaming.h"
 #include "VT/VirtualTextureDataBuilder.h"
 #include "ProfilingDebugging/CookStats.h"
 
@@ -2173,8 +2174,8 @@ void FTextureCacheDerivedDataWorker::DoWork()
 
 	if ( bSucceeded )
 	{
-		// Populate the VT DDC Cache now if we're asynchronously loading to avoid too many high prio/synchronous request on the render thread
-		if (!IsInGameThread() && DerivedData->VTData && !DerivedData->VTData->Chunks.Last().DerivedDataKey.IsEmpty())
+		// Populate the VT DDC Cache now if we're asynchronously loading to avoid too many high prio/synchronous request on the render thread.
+		if (!FVirtualTextureChunkDDCStreamer::IsEnabled() && !IsInGameThread() && DerivedData->VTData && !DerivedData->VTData->Chunks.Last().DerivedDataKey.IsEmpty())
 		{
 			GetVirtualTextureChunkDDCCache()->MakeChunkAvailable_Concurrent(&DerivedData->VTData->Chunks.Last());
 		}

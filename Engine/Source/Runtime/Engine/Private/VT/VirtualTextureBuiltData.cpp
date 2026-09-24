@@ -584,7 +584,11 @@ int64 FVirtualTextureDataChunk::StoreInDerivedDataCache(const FStringView InKey,
 
 	const FSharedString Name = InName;
 	const FCacheKey Key = ConvertLegacyCacheKey(InKey);
-	FValue Value = FValue::Compress(FSharedBuffer::MakeView(BulkData.Lock(LOCK_READ_ONLY), BulkDataSizeInBytes));
+
+	// A VT tile is most commonly 10-20 KB versus the 256 KB default block size.
+	// An uncached tile read generates a full block decompress, so smaller block sizes can reduce the wasted reads.
+	const uint64 BlockSize = 64 * 1024;
+	FValue Value = FValue::Compress(FSharedBuffer::MakeView(BulkData.Lock(LOCK_READ_ONLY), BulkDataSizeInBytes), BlockSize);
 	BulkData.Unlock();
 
 	FRequestOwner AsyncOwner(EPriority::Normal);

@@ -6,6 +6,7 @@
 #include "HAL/PlatformFile.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "VirtualTextureChunkDDCCache.h"
+#include "VirtualTextureChunkDDCStreaming.h"
 #include "VirtualTextureChunkManager.h"
 #include "VT/VirtualTextureBuiltData.h"
 
@@ -550,6 +551,11 @@ FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutComplet
 		IMemoryReadStreamRef Buffer = IMemoryReadStream::CreateFromCopy(P, Size);
 		BulkData.Unlock();
 		return FVTDataAndStatus(EVTRequestPageStatus::Available, Buffer);
+	}
+
+	if (!BulkData.CanLoadFromDisk() && FVirtualTextureChunkDDCStreamer::IsEnabled() && FVirtualTextureChunkDDCStreamer::CanStreamChunk(Chunk))
+	{
+		return GetVirtualTextureChunkDDCStreamer().ReadChunkRange(OutCompletionEvents, Chunk, Name, Offset, Size, Priority);
 	}
 #endif // WITH_EDITOR
 

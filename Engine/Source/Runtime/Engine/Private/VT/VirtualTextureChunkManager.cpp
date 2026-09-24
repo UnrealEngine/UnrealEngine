@@ -13,6 +13,7 @@
 
 #if WITH_EDITOR
 #include "VirtualTextureChunkDDCCache.h"
+#include "VirtualTextureChunkDDCStreaming.h"
 #endif
 
 static bool GVirtualTextureRetryFailedTileReads = true;
@@ -36,6 +37,7 @@ FVirtualTextureChunkStreamingManager::~FVirtualTextureChunkStreamingManager()
 {
 	UploadCache.ReleaseResource(); // Must be called from rendering thread
 #if WITH_EDITOR
+	GetVirtualTextureChunkDDCStreamer().WaitForPendingRequests();
 	GetVirtualTextureChunkDDCCache()->ShutDown();
 #endif
 }
@@ -51,6 +53,8 @@ void FVirtualTextureChunkStreamingManager::UpdateResourceStreaming(float DeltaTi
 			[StreamingManager](FRHICommandListImmediate& RHICmdList)
 			{
 #if WITH_EDITOR
+				// Backstop for frames that gathered tile requests but never reached the flush in RequestTile.
+				GetVirtualTextureChunkDDCStreamer().Flush();
 				GetVirtualTextureChunkDDCCache()->UpdateRequests();
 #endif // WITH_EDITOR
 				StreamingManager->TranscodeCache.RetireOldTasks(RHICmdList, StreamingManager->UploadCache);
@@ -92,6 +96,11 @@ static void GetTileByteRange(FVirtualTextureBuiltData const* VTData, uint8 vLeve
 FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHICommandListBase& RHICmdList, FUploadingVirtualTexture* VTexture, const FVirtualTextureProducerHandle& ProducerHandle, uint8 LayerMask, uint8 vLevel, uint32 vAddress, EVTRequestPagePriority Priority)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VTP_RequestTile);
+
+#if WITH_EDITOR
+	// Requests gathered on an earlier frame have waited long enough, send them before adding to the batch.
+	GetVirtualTextureChunkDDCStreamer().FlushIfNewFrame();
+#endif
 
 	const FVirtualTextureBuiltData* VTData = VTexture->GetVTData();
 	const uint32 TileOffset = VTData->GetTileOffset(vLevel, vAddress, 0);
@@ -194,11 +203,18 @@ IVirtualTextureFinalizer* FVirtualTextureChunkStreamingManager::ProduceTile(FRHI
 
 void FVirtualTextureChunkStreamingManager::GatherProducePageDataTasks(FVirtualTextureProducerHandle const& ProducerHandle, FGraphEventArray& InOutTasks) const
 {
+#if WITH_EDITOR
+	// This gathers every incomplete task for the producer, whatever priority requested it.
+	// A transcode task cannot complete until the DDC request feeding it has been sent, so flush here.
+	GetVirtualTextureChunkDDCStreamer().Flush();
+#endif
 	TranscodeCache.GatherProducePageDataTasks(ProducerHandle, InOutTasks);
 }
 
 void FVirtualTextureChunkStreamingManager::GatherProducePageDataTasks(uint64 RequestHandle, FGraphEventArray& InOutTasks) const
 {
+	// No flush needed here. Only a tile that FVirtualTextureSystem::SubmitRequests() forces to produce reaches this
+	// path. And forcing implies high priority, for which DDC requests are sent immediately rather than batched.
 	FGraphEventRef Event = TranscodeCache.GetTaskEvent(FVTTranscodeTileHandle(RequestHandle));
 	if (Event)
 	{
