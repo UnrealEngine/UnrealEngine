@@ -143,6 +143,14 @@ SAccessibilityScope GetAccessibilityScope(const CDefinition& Definition, const S
                     {
                         Result._Scopes.AddUnique(ModuleScope);
                     }
+
+                    for (const CUTF8String& Path : AccessLevel._UnresolvedScopePaths)
+                    {
+                        if (const CModule* Module = EnclosingScope.GetProgram().FindDefinitionByVersePath<CModule>(Path))
+                        {
+                            Result._Scopes.AddUnique(Module);
+                        }
+                    }
                 }
                 else if (AccessLevel._Kind == SAccessLevel::EKind::EpicInternal)
                 {

@@ -22,6 +22,7 @@ namespace uLang
         UE_API CScopedAccessLevelDefinition(TOptional<CSymbol> ClassName, CScope& EnclosingScope);
 
         TArray<const CScope*> _Scopes;
+        TArray<CUTF8String> _UnresolvedScopePaths;
         bool _IsAnonymous;
 
         // CDefinition interface glue.

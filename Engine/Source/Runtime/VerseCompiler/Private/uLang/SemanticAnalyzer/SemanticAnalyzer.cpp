@@ -1546,7 +1546,7 @@ public:
         return true;
     }
 
-    void GetScopedModulesFromAttribute(const CExpressionBase* scopedAttribute, TArray<const CScope*>& OutScopedModules)
+    void GetScopedModulesFromAttribute(const CExpressionBase* scopedAttribute, SAccessLevel& OutAccess)
     {
         if (const CTypeBase* ResultType = scopedAttribute->GetResultType(*_Program))
         {
@@ -1557,7 +1557,8 @@ public:
                     if (SemanticTypeUtils::IsScopedAccessSpecifier(*ClassType))
                     {
                         const CScopedAccessLevelDefinition& accessLevelDefinition = ClassType->CDefinition::AsChecked<CScopedAccessLevelDefinition>();
-                        OutScopedModules = accessLevelDefinition._Scopes;
+                        OutAccess._Scopes = accessLevelDefinition._Scopes;
+                        OutAccess._UnresolvedScopePaths = accessLevelDefinition._UnresolvedScopePaths;
                     }
                 }
             }
@@ -1672,7 +1673,7 @@ public:
         else if (ScopedCount      ) 
         {
             SAccessLevel Access(SAccessLevel::EKind::Scoped);
-            GetScopedModulesFromAttribute(ScopedAttributes[0], Access._Scopes);
+            GetScopedModulesFromAttribute(ScopedAttributes[0], Access);
             return TOptional<SAccessLevel>{Access};
         }
         else                    
@@ -6806,6 +6807,36 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    using TLogicalScopes = TArrayG<const CLogicalScope*, TInlineElementAllocator<4>>;
+
+    // Every logical scope a path segment names in ParentScope. Empty means it named nothing, more than
+    // one means the path is ambiguous; the caller decides what either of those means.
+    TLogicalScopes FindPathSegmentScopes(const CLogicalScope& ParentScope, const CSymbol& SegmentName)
+    {
+        // This is run quite early, sometimes before interface and class instances have been translated.
+        const CExpressionBase::TMacroSymbols MacroSymbols = { _InnateMacros._interface, _InnateMacros._class, _InnateMacros._struct, _InnateMacros._module, _InnateMacros._enum };
+
+        TLogicalScopes Result;
+        for (CDefinition* Definition : ParentScope.FindDefinitions(SegmentName))
+        {
+            if (Definition->GetKind() != Cases<CDefinition::EKind::Class, CDefinition::EKind::Module, CDefinition::EKind::Enumeration>)
+            {
+                const CExpressionBase* AstNode = Definition->GetAstNode();
+                if (!AstNode || !AstNode->CanBePathSegment(MacroSymbols))
+                {
+                    continue;
+                }
+            }
+
+            if (const CLogicalScope* LogicalScope = Definition->DefinitionAsLogicalScopeNullable())
+            {
+                Result.Add(LogicalScope);
+            }
+        }
+        return Result;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     // Process a path where only the last segment can be anything other than a module.
     // Returns a nullptr in case of failure, in which case a glitch has been added.
     const CLogicalScope* ResolvePathToLogicalScope(const CUTF8String& VersePath, const CAstNode& GlitchAst)
@@ -6817,45 +6848,13 @@ private:
             return nullptr;
         }
 
-        using TLogicalScopes = TArrayG<const CLogicalScope*, TInlineElementAllocator<4>>;
-        TLogicalScopes CurrentScopes;
         const CLogicalScope* ParentScope = GetRootScope();
 
-        // This is run quite early, sometimes before interface and class instances have been translated.  
-        const CExpressionBase::TMacroSymbols MacroSymbols = { _InnateMacros._interface, _InnateMacros._class, _InnateMacros._struct, _InnateMacros._module, _InnateMacros._enum };
         for (CUTF8StringView Segment : PathAnalysis._Segments)
         {
-            CurrentScopes.Empty();
             const CSymbol SegmentName = VerifyAddSymbol(GlitchAst, Segment);
+            const TLogicalScopes CurrentScopes = FindPathSegmentScopes(*ParentScope, SegmentName);
 
-            SmallDefinitionArray Definitions = ParentScope->FindDefinitions(SegmentName);
-            for (int Index = 0; Index < Definitions.Num(); ++Index)
-            {
-                CDefinition* Definition = Definitions[Index];
-                if (Definition->GetKind() == Cases<CDefinition::EKind::Class, CDefinition::EKind::Module, CDefinition::EKind::Enumeration>)
-                {
-                    continue;
-                }
-                if (auto AstNode = Definitions[Index]->GetAstNode())
-                {
-                    if (AstNode->CanBePathSegment(MacroSymbols))
-                    {
-                        continue;
-                    }
-                }
-                Definitions.RemoveAt(Index);
-                --Index;
-            }
-
-            for (CDefinition* Definition : Definitions)
-            {
-                const CLogicalScope* CurrentScope = Definition->DefinitionAsLogicalScopeNullable();
-                if (CurrentScope)
-                {
-                    CurrentScopes.Add(CurrentScope);
-                }
-            }
-        
             if (CurrentScopes.IsEmpty())
             {
                 CUTF8StringBuilder MessageBuilder;
@@ -6923,6 +6922,40 @@ private:
         }
         // Error already reported by ResolvePathToLogicalScope
         return nullptr;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // Resolve a path to a module without creating anything, and without reporting a failure to resolve.
+    // A path naming a class, an enum, nothing at all, or two things at once yields nullptr - all of
+    // those are legitimate for a `scoped` path, because whether it names a module depends on packages
+    // outside this compilation. A malformed path is not legitimate in any compilation, so AnalyzePath
+    // still reports it.
+    const CModule* TryResolvePathToModule(const CUTF8String& VersePath, const CAstNode& GlitchAst)
+    {
+        const SPathAnalysis PathAnalysis = AnalyzePath(VersePath, GlitchAst);
+        if (PathAnalysis._Disposition != SPathAnalysis::EDisposition::Valid)
+        {
+            return nullptr;
+        }
+
+        const CLogicalScope* ParentScope = GetRootScope();
+        for (CUTF8StringView Segment : PathAnalysis._Segments)
+        {
+            const TOptional<CSymbol> SegmentName = _Program->GetSymbols()->Find(Segment);
+            if (!SegmentName.IsSet())
+            {
+                return nullptr;
+            }
+
+            const TLogicalScopes CurrentScopes = FindPathSegmentScopes(*ParentScope, *SegmentName);
+            if (CurrentScopes.Num() != 1)
+            {
+                return nullptr;
+            }
+            ParentScope = CurrentScopes[0];
+        }
+
+        return ParentScope->GetKind() == CScope::EKind::Module ? static_cast<const CModule*>(ParentScope) : nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -7473,7 +7506,14 @@ private:
                 // Figure module from the path expression
                 CExprPath& PathExpr = static_cast<CExprPath&>(*ModuleRefExpr);
                 AnalyzePathLiteral(PathExpr, ExprCtx.WithResultIsImported(_Program->_pathType));
-                Module = ResolvePathToModule(PathExpr._Path, PathExpr);
+
+                // A module this compilation cannot observe is expected in an unpublished multi-module
+                // project, so resolve the path if it is here and record it verbatim if it is not.
+                Module = TryResolvePathToModule(PathExpr._Path, PathExpr);
+                if (!Module)
+                {
+                    AccessLevelDefinition->_UnresolvedScopePaths.AddUnique(PathExpr._Path);
+                }
             }
             else if (ModuleRefExpr->GetNodeType() == EAstNodeType::Identifier_Unresolved)
             {

@@ -36,6 +36,10 @@ namespace uLang
         // Access is considered internal to all listed scopes.
         uLang::TArray<const CScope*> _Scopes;
 
+        // Only used when _Kind == SAccessLevel::EKind::Scoped
+        // Paths that named nothing in this compilation. They grant nothing, but must reach the digest.
+        uLang::TArray<CUTF8String> _UnresolvedScopePaths;
+
         SAccessLevel()
             : _Kind(SAccessLevel::EKind::Internal)
         {}
@@ -48,7 +52,8 @@ namespace uLang
         friend bool operator!=(const SAccessLevel& Lhs, const SAccessLevel& Rhs)
         {
             return Lhs._Kind != Rhs._Kind
-                || Lhs._Scopes != Rhs._Scopes;
+                || Lhs._Scopes != Rhs._Scopes
+                || Lhs._UnresolvedScopePaths != Rhs._UnresolvedScopePaths;
         }
 
         VERSECOMPILER_API CUTF8String AsCode() const;

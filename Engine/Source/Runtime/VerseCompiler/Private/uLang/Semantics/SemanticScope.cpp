@@ -636,24 +636,49 @@ bool OrConstrained(const CModule& Module, TPredicate Predicate)
     return uLang::Invoke(Predicate, ConstrainedDefinition->AsChecked<CModule>());
 }
 
+// A scoped access level grants access to the modules it named. A path that named nothing when the
+// clause was analyzed may name one by the time anything is access-checked, so resolve it here rather
+// than treating that grant as absent.
+bool ScopedAccessLevelGrantsAccess(const SAccessLevel& AccessLevel, const CModule& ReferenceModule, const CSemanticProgram& Program)
+{
+    for (const CScope* Scope : AccessLevel._Scopes)
+    {
+        if (!Scope)
+        {
+            continue;
+        }
+        if (OrConstrained(ReferenceModule, [=](auto&& Module) { return Module.IsSameOrChildOf(Scope); }))
+        {
+            return true;
+        }
+    }
+
+    for (const CUTF8String& Path : AccessLevel._UnresolvedScopePaths)
+    {
+        const CModule* Scope = Program.FindDefinitionByVersePath<CModule>(Path);
+        if (!Scope)
+        {
+            continue;
+        }
+        if (OrConstrained(ReferenceModule, [=](auto&& Module) { return Module.IsSameOrChildOf(Scope); }))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool CheckScopedAccessLevelHelper(const CDefinition& Definition, const SAccessLevel& DefinitionAccessLevel, const CModule& ReferenceModule, uint32_t UploadedAtFNVersion)
 {
     const CScope& DefinitionScope = Definition._EnclosingScope;
+    const CSemanticProgram& Program = DefinitionScope.GetProgram();
 
     // If the definition is scoped, then we need to check each of those to see if they can see the reference scope
-    if (DefinitionAccessLevel._Kind == SAccessLevel::EKind::Scoped)
+    if (DefinitionAccessLevel._Kind == SAccessLevel::EKind::Scoped
+        && ScopedAccessLevelGrantsAccess(DefinitionAccessLevel, ReferenceModule, Program))
     {
-        for (const CScope* Scope : DefinitionAccessLevel._Scopes)
-        {
-            if (!Scope)
-            {
-                continue;
-            }
-            if (OrConstrained(ReferenceModule, [=](auto&& Module) { return Module.IsSameOrChildOf(Scope); }))
-            {
-                return true;
-            }
-        }
+        return true;
     }
 
     const bool bSuppressEnclosingScopedGrant =
@@ -668,19 +693,10 @@ bool CheckScopedAccessLevelHelper(const CDefinition& Definition, const SAccessLe
             if (const CDefinition* ScopeDefinition = S->ScopeAsDefinition())
             {
                 const SAccessLevel& ScopeAccessLevel = ScopeDefinition->DerivedAccessLevel();
-                if (ScopeAccessLevel._Kind == SAccessLevel::EKind::Scoped)
+                if (ScopeAccessLevel._Kind == SAccessLevel::EKind::Scoped
+                    && ScopedAccessLevelGrantsAccess(ScopeAccessLevel, ReferenceModule, Program))
                 {
-                    for (const CScope* TestScope : ScopeAccessLevel._Scopes)
-                    {
-                        if (!TestScope)
-                        {
-                            continue;
-                        }
-                        if (OrConstrained(ReferenceModule, [=](auto&& Module) { return Module.IsSameOrChildOf(TestScope); }))
-                        {
-                            return true;
-                        }
-                    }
+                    return true;
                 }
             }
         }

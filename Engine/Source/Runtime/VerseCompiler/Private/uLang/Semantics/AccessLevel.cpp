@@ -21,6 +21,11 @@ CUTF8String SAccessLevel::AsCode() const
             Builder.AppendFormat("%s%s", Seperator, Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString());
             Seperator = ", ";
         }
+        for (const CUTF8String& Path : _UnresolvedScopePaths)
+        {
+            Builder.AppendFormat("%s%s", Seperator, Path.AsCString());
+            Seperator = ", ";
+        }
 
         Builder.Append("}");
     }

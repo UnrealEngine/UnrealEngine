@@ -801,6 +801,14 @@ private:
             Parent->AppendChild(NewPathLiteral);
         }
 
+        // Dropping a path this compilation could not observe would silently widen access on republish.
+        for (const CUTF8String& Path : ScopedAccessLevel._UnresolvedScopePaths)
+        {
+            TNodeRef<PathLiteral> NewPathLiteral = TNodeRef<PathLiteral>::New(CUTF8String(Path), NullWhence());
+            NewPathLiteral->SetNumNewLinesAfter(0);
+            Parent->AppendChild(NewPathLiteral);
+        }
+
         return true;
     }
 
