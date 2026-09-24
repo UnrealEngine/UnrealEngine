@@ -196,6 +196,9 @@ enum class EReachability : uint8
 	 * from the runtime dependencies reported from SavePackage (Imports, SoftObjectPaths, system-specific extra
 	 * declarations from e.g. OnCookEvent). This is the exact set of packages required by the TargetPlatform's runtime,
 	 * and packages reachable at this level are cooked and staged, unless the package is marked uncookable.
+	 *
+	 * Contract for Reachability and VisitedByCluster: If a PackagePackageData has a bit set for TargetStaged in 
+	 * either of those fields, then the TargetCooked bit is also set in that field.
 	 */
 	TargetStaged = 0x04,
 	MaxBit = TargetStaged,
@@ -234,7 +237,10 @@ struct FPackagePlatformData
 	bool IsReachableAny(EReachability InReachability) const;
 	/** Set the reachability bits. Also sets forced-identical bits based on Cook's RequiredReachability setting. */
 	void AddReachability(UCookOnTheFlyServer& COTFS, EReachability InReachability);
+	/** Clear the given reachability bits. Clearing TargetCooked also clears TargetStaged. */
 	void ClearReachability(EReachability InReachability);
+	/** Assert the TargetStaged-implies-TargetCooked contract. @see UE::Cook::EReachability::TargetStaged. */
+	void CheckReachabilityContract() const;
 
 	/** Query/Modify whether the package has passed through a RequestCluster for ALL of the given Reachability bits. */
 	bool IsVisitedByCluster(EReachability InReachability) const;
@@ -1587,43 +1593,74 @@ struct FPoppedPackageDataScope
 ///////////////////////////////////////////////////////
 
 
+inline void FPackagePlatformData::CheckReachabilityContract() const
+{
+	checkf(!EnumHasAnyFlags((EReachability)Reachability, EReachability::TargetStaged)
+		|| EnumHasAnyFlags((EReachability)Reachability, EReachability::TargetCooked),
+		TEXT("FPackagePlatformData has EReachability::TargetStaged set without EReachability::TargetCooked."));
+	checkf(!EnumHasAnyFlags((EReachability)ReachabilityVisitedByCluster, EReachability::TargetStaged)
+		|| EnumHasAnyFlags((EReachability)ReachabilityVisitedByCluster, EReachability::TargetCooked),
+		TEXT("FPackagePlatformData is visited-by-cluster for EReachability::TargetStaged without ")
+		TEXT("EReachability::TargetCooked."));
+}
+
 inline EReachability FPackagePlatformData::GetReachability() const
 {
+	CheckReachabilityContract();
 	return (EReachability)Reachability;
 }
 
 inline bool FPackagePlatformData::IsReachable(EReachability InReachability) const
 {
+	CheckReachabilityContract();
 	return EnumHasAllFlags((EReachability)Reachability, InReachability);
 }
 
 inline bool FPackagePlatformData::IsReachableAny(EReachability InReachability) const
 {
+	CheckReachabilityContract();
 	return EnumHasAnyFlags((EReachability)Reachability, InReachability);
 }
 
 inline void FPackagePlatformData::ClearReachability(EReachability InReachability)
 {
+	// A package that is no longer cooked cannot still be staged.
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetCooked))
+	{
+		InReachability |= EReachability::TargetStaged;
+	}
 	Reachability &= ~(uint8)InReachability;
 }
 
 inline bool FPackagePlatformData::IsVisitedByCluster(EReachability InReachability) const
 {
+	CheckReachabilityContract();
 	return EnumHasAllFlags((EReachability)ReachabilityVisitedByCluster, InReachability);
 }
 
 inline bool FPackagePlatformData::IsVisitedByClusterAny(EReachability InReachability) const
 {
+	CheckReachabilityContract();
 	return EnumHasAnyFlags((EReachability)ReachabilityVisitedByCluster, InReachability);
 }
 
 inline void FPackagePlatformData::AddVisitedByCluster(EReachability InReachability)
 {
+	// A package cannot be visited for staged for a platform without being visited for cooked for it
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged))
+	{
+		InReachability |= EReachability::TargetCooked;
+	}
 	ReachabilityVisitedByCluster |= (uint8)InReachability;
 }
 
 inline void FPackagePlatformData::ClearVisitedByCluster(EReachability InReachability)
 {
+	// A package that is no longer visited for cooked cannot be considered visited for staged.
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetCooked))
+	{
+		InReachability |= EReachability::TargetStaged;
+	}
 	ReachabilityVisitedByCluster &= ~((uint8)InReachability);
 }
 

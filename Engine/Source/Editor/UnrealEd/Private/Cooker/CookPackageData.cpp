@@ -106,6 +106,11 @@ void FPackagePlatformData::AddReachability(UCookOnTheFlyServer& COTFS, EReachabi
 
 void FPackagePlatformData::AddReachabilityInternal(EReachability InReachability)
 {
+	// A package cannot be staged for a platform without being cooked for it.
+	if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged))
+	{
+		InReachability |= EReachability::TargetCooked;
+	}
 	Reachability |= (uint8)InReachability;
 }
 
