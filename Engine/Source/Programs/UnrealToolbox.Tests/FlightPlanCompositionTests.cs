@@ -374,7 +374,8 @@ namespace UnrealToolbox.Tests
 			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
 			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
-			// Parity with the single-section flight plan as it was: the Perforce connection alone is not enough.
+			// Clearing the suggested root must still prevent confirmation.
+			leg.Root = null;
 			Assert.False(plan.CanConfirm);
 
 			leg.Port = "ssl:perforce:1666";

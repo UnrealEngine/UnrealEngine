@@ -104,6 +104,14 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		{
 			leg.Instance.PropertyChanged += OnLegChanged;
 		}
+		if (retryInputs == null && package is BoardingPass newPass)
+		{
+			IReadOnlyList<DiskUsageRowViewModel> drives = BoardingPassDiskView.EnumerateFixedDrives(null, DriveInfo.GetDrives);
+			foreach (DeployLeg deploy in Legs.Select(leg => leg.Instance).OfType<DeployLeg>())
+			{
+				deploy.SuggestWorkspace(newPass, drives);
+			}
+		}
 		_ = ScheduleInputValidationAsync(300);
 	}
 

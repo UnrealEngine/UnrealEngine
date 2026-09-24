@@ -43,6 +43,8 @@ sealed class DiskUsageRowViewModel
 
 	public string Drive { get; }
 
+	public long FreeBytes => _free;
+
 	long Used => _total - _free;
 
 	public double UsedFraction => _total == 0 ? 0 : (double)Used / _total;

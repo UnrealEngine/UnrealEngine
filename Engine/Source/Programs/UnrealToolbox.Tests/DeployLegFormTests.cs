@@ -7,6 +7,8 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Perforce;
@@ -103,14 +105,15 @@ namespace UnrealToolbox.Tests
 		static DeployLeg Build(
 			IPerforceEnvironment environment,
 			JsonConfig<UnrealOnboardSettings>? store = null,
-			IP4WorkspaceProvider? workspaceProvider = null)
+			IP4WorkspaceProvider? workspaceProvider = null,
+			JsonConfig<PerforceConnectionSettings>? connections = null)
 			=> new DeployLeg(
 				workspaceProvider ?? new FakeP4WorkspaceProvider(),
 				store ?? Settings(),
 				environment,
 				new UnusedHordeToolService(),
 				new UnusedProcessRunner(),
-				NullLogger<DeployLeg>.Instance);
+				NullLogger<DeployLeg>.Instance, connections);
 
 		[Fact]
 		public void The_perforce_connection_seeds_from_the_ambient_environment()
@@ -348,14 +351,22 @@ namespace UnrealToolbox.Tests
 			};
 			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
 			int canExecuteChanges = 0;
-			leg.RefreshWorkspacesCommand.CanExecuteChanged += (sender, args) => Interlocked.Increment(ref canExecuteChanges);
+			TaskCompletionSource reenabled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			leg.RefreshWorkspacesCommand.CanExecuteChanged += (sender, args) =>
+			{
+				if (Interlocked.Increment(ref canExecuteChanges) >= 2 && leg.RefreshWorkspacesCommand.CanExecute(null))
+				{
+					reenabled.TrySetResult();
+				}
+			};
 
 			leg.RefreshWorkspacesCommand.Execute(null);
 			provider.Gate.SetResult();
 			await WaitForWorkspacesAsync(leg, provider, 1);
 
 			// The button's enabled state tracks the load without the view polling for it.
-			Assert.True(Volatile.Read(ref canExecuteChanges) >= 2);
+			await reenabled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(leg.RefreshWorkspacesCommand.CanExecute(null));
 		}
 
 		[Fact]
@@ -497,6 +508,225 @@ namespace UnrealToolbox.Tests
 			leg.RefreshWorkspacesCommand.Execute(null);
 			await WaitForWorkspacesAsync(leg, provider, 3);
 			Assert.Null(leg.WorkspaceRefreshMessage);
+		}
+
+		[Fact]
+		public async Task Suggestions_use_the_pass_machine_and_roomiest_non_system_drive_without_reusing_the_ambient_client()
+		{
+			FakePerforceEnvironment environment = new FakePerforceEnvironment(new Dictionary<string, string>
+			{
+				["P4PORT"] = "ssl:fixture:1666", ["P4USER"] = "fixture-user", ["P4CLIENT"] = "unrelated-existing-workspace"
+			});
+			BoardingPass pass = new BoardingPass("Release BR", "{}", "//Fortnite/Release-44.00");
+			string systemDrive = Path.GetPathRoot(Environment.SystemDirectory)!;
+			DiskUsageRowViewModel[] drives =
+			{
+				new DiskUsageRowViewModel(systemDrive, 10000, 9000, null),
+				new DiskUsageRowViewModel("Y:/", 1000, 200, null),
+				new DiskUsageRowViewModel("Z:/", 1000, 800, null)
+			};
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider();
+			DeployLeg leg = Build(environment, workspaceProvider: provider);
+			leg.SuggestWorkspace(pass, drives);
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.StartsWith("fixture-user_", leg.Client);
+			Assert.Contains(Environment.MachineName, leg.Client);
+			Assert.Contains("Fortnite-Release-44.00", leg.Client);
+			Assert.NotEqual("unrelated-existing-workspace", leg.Client);
+			Assert.StartsWith(Path.Combine("Z:/", "Workspaces", "Fortnite-Release-44.00_"), leg.Root);
+			Assert.Null(WorkspaceValidation.Validate(leg.Client, leg.Root));
+			Assert.True(leg.IsValid);
+			Assert.False(Directory.Exists(leg.Root));
+			FakeP4WorkspaceProvider otherProvider = new FakeP4WorkspaceProvider();
+			DeployLeg other = Build(environment, workspaceProvider: otherProvider);
+			other.SuggestWorkspace(pass, drives);
+			await WaitForWorkspacesAsync(other, otherProvider, 1);
+			Assert.NotEqual(leg.Client, other.Client);
+			Assert.NotEqual(leg.Root, other.Root);
+		}
+
+		[Fact]
+		public async Task Workspace_drive_wins_over_a_roomier_unrelated_drive_and_the_picker_reuses_the_lookup()
+		{
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider(new P4Workspace("existing-client", "d:/p4/Existing", "//Fixture/Main"))
+			{
+				Gate = new TaskCompletionSource()
+			};
+			DeployLeg leg = Build(new FakePerforceEnvironment(new Dictionary<string, string> { ["P4PORT"] = "ssl:fixture:1666" }), workspaceProvider: provider);
+			leg.SuggestWorkspace(new BoardingPass("main", "{}", "//Fixture/Main"), new[]
+			{
+				new DiskUsageRowViewModel("D:/", 1000, 760, null),
+				new DiskUsageRowViewModel("O:/", 1000, 783, null)
+			});
+			Assert.Null(leg.Root);
+			Assert.False(leg.IsValid);
+			provider.Gate.SetResult();
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.StartsWith(Path.Combine("D:/", "Workspaces"), leg.Root);
+			Assert.NotEqual("existing-client", leg.Client);
+			leg.WorkspaceTabIndex = 1;
+			Assert.Equal(1, provider.Calls);
+			Assert.Single(leg.Workspaces);
+		}
+
+		[Theory]
+		[InlineData("X:/chosen-root")]
+		[InlineData("")]
+		public async Task Workspace_drive_lookup_never_overwrites_inputs_edited_while_waiting(string chosenRoot)
+		{
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider(new P4Workspace("existing-client", "D:/p4/Existing", null))
+			{
+				Gate = new TaskCompletionSource()
+			};
+			DeployLeg leg = Build(new FakePerforceEnvironment(new Dictionary<string, string> { ["P4PORT"] = "ssl:fixture:1666" }), workspaceProvider: provider);
+			leg.SuggestWorkspace(new BoardingPass("main", "{}", "//Fixture/Main"),
+				new[] { new DiskUsageRowViewModel("D:/", 1000, 760, null) });
+			leg.Client = "chosen-client";
+			leg.Root = chosenRoot;
+			provider.Gate.SetResult();
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.Equal(chosenRoot, leg.Root);
+			Assert.Equal("chosen-client", leg.Client);
+		}
+
+		[Fact]
+		public async Task Unavailable_workspace_lookup_falls_back_to_free_space_and_preserves_manual_entry()
+		{
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider() { Unavailable = true };
+			DeployLeg leg = Build(new FakePerforceEnvironment(new Dictionary<string, string> { ["P4PORT"] = "ssl:fixture:1666" }), workspaceProvider: provider);
+			leg.SuggestWorkspace(new BoardingPass("main", "{}", "//Fixture/Main"), new[]
+			{
+				new DiskUsageRowViewModel("D:/", 1000, 760, null),
+				new DiskUsageRowViewModel("O:/", 1000, 783, null)
+			});
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.StartsWith(Path.Combine("O:/", "Workspaces"), leg.Root);
+			Assert.Contains("Couldn't refresh", leg.WorkspaceRefreshMessage);
+			leg.Root = "D:/chosen-root";
+			Assert.Equal("D:/chosen-root", leg.Root);
+		}
+
+		[Fact]
+		public void Suggestions_preserve_edits_including_deliberately_empty_fields()
+		{
+			DeployLeg leg = Build(new FakePerforceEnvironment());
+			leg.Client = "chosen-client";
+			leg.Root = Path.Combine(Path.GetTempPath(), "chosen-root");
+			BoardingPass pass = new BoardingPass("main", "{}", "//Fixture/Main");
+			DiskUsageRowViewModel[] drives = { new DiskUsageRowViewModel("Z:/", 1000, 800, null) };
+			leg.SuggestWorkspace(pass, drives);
+			leg.User = "another-user";
+			Assert.Equal("chosen-client", leg.Client);
+			Assert.Equal(Path.Combine(Path.GetTempPath(), "chosen-root"), leg.Root);
+			leg.Client = "";
+			leg.Root = "";
+			leg.SuggestWorkspace(pass, drives);
+			leg.User = "third-user";
+			Assert.Equal("", leg.Client);
+			Assert.Equal("", leg.Root);
+			Assert.False(leg.IsValid);
+		}
+
+		[Fact]
+		public void Missing_drive_information_keeps_manual_entry_available_and_uses_existing_validation()
+		{
+			DeployLeg leg = Build(new FakePerforceEnvironment());
+			leg.SuggestWorkspace(new BoardingPass("***", "{}", ""), Array.Empty<DiskUsageRowViewModel>());
+			Assert.NotNull(leg.Client);
+			Assert.Null(leg.Root);
+			Assert.Equal("Enter a workspace root folder.", leg.ValidationMessage);
+			leg.Root = Path.Combine(Path.GetTempPath(), "manual-root");
+			leg.Port = "ssl:fixture:1666";
+			Assert.True(leg.IsValid);
+		}
+
+		[Fact]
+		public void New_plans_suggest_inputs_while_retries_preserve_even_missing_recorded_inputs()
+		{
+			BoardingPass pass = new BoardingPass("main", "{}", "//Fixture/Main");
+			DeployLeg fresh = Build(new FakePerforceEnvironment());
+			using FlightPlanViewModel plan = new FlightPlanViewModel(new NullUnrealOnboardCoordinator(), "main", pass,
+				new[] { new ResolvedLeg(pass.Legs[0], fresh) });
+			Assert.Contains("Fixture-Main", fresh.Client);
+			DeployLeg restored = Build(new FakePerforceEnvironment());
+			FlightPlanContext previous = new FlightPlanContext();
+			previous.Set(DeployLeg.ClientKey, "recorded-client");
+			using FlightPlanViewModel retry = new FlightPlanViewModel(new NullUnrealOnboardCoordinator(), "retry", pass,
+				new[] { new ResolvedLeg(pass.Legs[0], restored) }, retryInputs: previous);
+			Assert.Equal("recorded-client", restored.Client);
+			Assert.Null(restored.Root);
+			Assert.False(retry.CanLaunch);
+		}
+
+		[AvaloniaFact]
+		public async Task Saved_connection_picker_keeps_the_paired_account_on_refresh_and_preserves_manual_inputs()
+		{
+			JsonConfig<PerforceConnectionSettings> config = new JsonConfig<PerforceConnectionSettings>(
+				new FileReference(Path.Combine(Path.GetTempPath(), $"onboard-connections-{Guid.NewGuid():N}.json")));
+			PerforceConnectionEntry selected = new PerforceConnectionEntry { ServerAndPort = "ssl:chosen:1666", UserName = "chosen-user" };
+			config.Current.Connections.Add(selected);
+			config.Current.Connections.Add(selected);
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider();
+			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider, connections: config);
+			leg.Client = "manual-client";
+			leg.Root = Path.Combine(Path.GetTempPath(), "manual-root");
+			DeployLegView view = new DeployLegView { DataContext = leg };
+			ComboBox picker = Assert.IsType<ComboBox>(view.FindControl<ComboBox>("PerforceConnections"));
+			PerforceConnectionEntry choice = Assert.Single(leg.Connections.Where(connection => connection.ServerAndPort == selected.ServerAndPort));
+			picker.SelectedItem = choice;
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			Assert.Equal((selected.ServerAndPort, selected.UserName), provider.RequestedConnection);
+			Assert.Equal(selected.UserName, leg.User);
+			Assert.Equal("manual-client", leg.Client);
+			Assert.Equal(Path.Combine(Path.GetTempPath(), "manual-root"), leg.Root);
+			Assert.True(Assert.IsType<TextBox>(view.FindControl<TextBox>("PerforceUser")).IsReadOnly);
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspacesAsync(leg, provider, 2);
+			Assert.Equal((selected.ServerAndPort, selected.UserName), provider.RequestedConnection);
+		}
+
+		[Fact]
+		public async Task Switching_saved_connections_during_lookup_loads_the_latest_pair_and_updates_only_the_suggested_name()
+		{
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider() { Gate = new TaskCompletionSource() };
+			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
+			leg.SuggestWorkspace(new BoardingPass("main", "{}", "//Fixture/Main"),
+				new[] { new DiskUsageRowViewModel("Z:/", 1000, 800, null) });
+			string? root = leg.Root;
+			leg.SelectedConnection = new PerforceConnectionEntry { ServerAndPort = "ssl:first:1666", UserName = "first-user" };
+			leg.SelectedConnection = new PerforceConnectionEntry { ServerAndPort = "ssl:second:1666", UserName = "second-user" };
+			Assert.Equal(1, provider.Calls);
+			provider.Gate.SetResult();
+			await WaitForWorkspacesAsync(leg, provider, 2);
+			Assert.Equal(("ssl:second:1666", "second-user"), provider.RequestedConnection);
+			Assert.Equal("Workspaces from ssl:second:1666", leg.WorkspaceSource);
+			Assert.StartsWith("second-user_", leg.Client);
+			Assert.Equal(root, leg.Root);
+		}
+
+		[Fact]
+		public async Task Failed_saved_connection_lookup_retains_rows_and_can_retry_the_selected_account()
+		{
+			P4Workspace workspace = new P4Workspace("original-workspace", "Z:/original", null, "ssl:original:1666", "original-user");
+			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider(workspace);
+			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
+			leg.SelectedConnection = new PerforceConnectionEntry { ServerAndPort = workspace.Port!, UserName = workspace.User! };
+			await WaitForWorkspacesAsync(leg, provider, 1);
+			provider.Unavailable = true;
+			leg.SelectedConnection = new PerforceConnectionEntry { ServerAndPort = "ssl:unavailable:1666", UserName = "selected-user" };
+			await WaitForWorkspacesAsync(leg, provider, 2);
+			Assert.Same(workspace, Assert.Single(leg.Workspaces));
+			Assert.Equal("Workspaces from ssl:original:1666", leg.WorkspaceSource);
+			Assert.Contains("Couldn't refresh", leg.WorkspaceRefreshMessage);
+			provider.Unavailable = false;
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspacesAsync(leg, provider, 3);
+			Assert.Equal(("ssl:unavailable:1666", "selected-user"), provider.RequestedConnection);
+			Assert.Null(leg.WorkspaceRefreshMessage);
+			leg.SelectedWorkspace = workspace;
+			Assert.Null(leg.SelectedConnection);
+			Assert.Equal(workspace.Port, leg.Port);
+			Assert.Equal(workspace.User, leg.User);
 		}
 
 		static async Task WaitForWorkspacesAsync(DeployLeg leg, FakeP4WorkspaceProvider provider, int expectedCalls)

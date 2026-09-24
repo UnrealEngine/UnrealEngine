@@ -63,6 +63,8 @@ namespace UnrealToolbox.Tests
 				.AddSingleton<IProcessRunner, UnusedProcessRunner>()
 				.AddSingleton(new JsonConfig<UnrealOnboardSettings>(new FileReference(
 					Path.Combine(Path.GetTempPath(), $"uc-registration-{Guid.NewGuid():N}.json"))))
+				.AddSingleton(new JsonConfig<PerforceConnectionSettings>(new FileReference(
+					Path.Combine(Path.GetTempPath(), $"uc-registration-connections-{Guid.NewGuid():N}.json"))))
 				.BuildServiceProvider();
 
 		[Fact]

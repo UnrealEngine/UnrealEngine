@@ -21,7 +21,8 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// The form fields are seeded at construction: the tool identity (<see cref="ToolId"/>/
 /// <see cref="PinnedDeploymentId"/>) from the plugin's persisted, editable setting (D-STM-2), the Perforce connection
 /// from the ambient Perforce environment. The read-only username uses the shared Perforce settings so it matches
-/// the account the connection uses, including Perforce's default when P4USER is unset.
+/// the account the connection uses, including Perforce's default when P4USER is unset. New boarding-pass forms
+/// suggest a stream-specific client and folder until the user edits them. Saved connections retain their paired account.
 /// </para>
 /// <para>
 /// The two halves meet at the flight plan's context: <see cref="SeedContext"/> writes the confirmed connection at
@@ -57,6 +58,18 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	bool _workspacesRequested;
 	bool _refreshingWorkspaceList;
 	bool _applyingWorkspace;
+	bool _reloadWorkspaces;
+	bool _applyingSuggestion;
+	bool _clientEdited;
+	bool _rootEdited;
+	string? _suggestedStream;
+	string? _suggestionSuffix;
+	IReadOnlyList<DiskUsageRowViewModel> _suggestionDrives = Array.Empty<DiskUsageRowViewModel>();
+
+	public IReadOnlyList<PerforceConnectionEntry> Connections { get; }
+
+	[ObservableProperty]
+	PerforceConnectionEntry? _selectedConnection;
 
 	// Unset = null (genuinely undefined until provided, or seeded from the ambient P4 environment); the field
 	// hint lives in the view's placeholder, not the data.
@@ -129,7 +142,8 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		IPerforceEnvironment environment,
 		IHordeToolService toolService,
 		IProcessRunner processRunner,
-		ILogger<DeployLeg> logger)
+		ILogger<DeployLeg> logger,
+		JsonConfig<PerforceConnectionSettings>? connections = null)
 	{
 		_workspaceProvider = workspaceProvider;
 		_toolService = toolService;
@@ -142,6 +156,8 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		_port = environment.GetValue("P4PORT");
 		_user = new PerforceSettings(environment).UserName;
 		_client = environment.GetValue("P4CLIENT");
+		Connections = (connections?.Current ?? new PerforceConnectionSettings()).GetConnections(new PerforceSettings(environment))
+			.Where(connection => connection.Validate() == null).ToArray();
 	}
 
 #pragma warning disable CA1822 // Avalonia and registration consumers read this label from the DeployLeg instance.
@@ -170,10 +186,124 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		?? ConnectionValidationMessage
 		?? (!SelectedWorkspaceMatches ? "The selected workspace must keep its existing name and root. Select another workspace or choose Path to enter a new one." : _serverValidationMessage);
 
-	partial void OnClientChanged(string? value) => ClearValidation();
-	partial void OnRootChanged(string? value) => ClearValidation();
+	partial void OnClientChanged(string? value)
+	{
+		_clientEdited |= !_applyingSuggestion;
+		ClearValidation();
+	}
+
+	partial void OnRootChanged(string? value)
+	{
+		_rootEdited |= !_applyingSuggestion;
+		ClearValidation();
+	}
+
 	partial void OnPortChanged(string? value) => InvalidateWorkspaces();
-	partial void OnUserChanged(string? value) => InvalidateWorkspaces();
+
+	partial void OnUserChanged(string? value)
+	{
+		InvalidateWorkspaces();
+		UpdateSuggestedClient();
+	}
+
+	internal void SuggestWorkspace(BoardingPass pass, IReadOnlyList<DiskUsageRowViewModel> drives)
+	{
+		if (_suggestionSuffix != null)
+		{
+			return;
+		}
+		_suggestedStream = WorkspaceNamePart(string.IsNullOrWhiteSpace(pass.Stream) ? pass.Identifier : pass.Stream);
+		_suggestionSuffix = Guid.NewGuid().ToString("N")[..8];
+		_suggestionDrives = drives;
+		UpdateSuggestedClient();
+		if (!_rootEdited && drives.Count > 0 && !string.IsNullOrWhiteSpace(Port) && !_workspacesRequested && !IsLoadingWorkspaces)
+		{
+			_ = LoadWorkspacesAsync();
+		}
+		if (!IsLoadingWorkspaces)
+		{
+			UpdateSuggestedRoot();
+		}
+	}
+
+	void UpdateSuggestedRoot()
+	{
+		if (_rootEdited || _suggestionSuffix == null)
+		{
+			return;
+		}
+		DiskUsageRowViewModel? drive = _suggestionDrives
+			.OrderByDescending(candidate => Workspaces.Any(workspace => Path.IsPathFullyQualified(workspace.Root)
+				&& WorkspaceValidation.SamePath(candidate.Drive, Path.GetPathRoot(workspace.Root))))
+			.ThenBy(candidate => WorkspaceValidation.SamePath(candidate.Drive, Path.GetPathRoot(Environment.SystemDirectory)))
+			.ThenByDescending(candidate => candidate.FreeBytes)
+			.ThenBy(candidate => candidate.Drive, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+		if (drive != null)
+		{
+			_applyingSuggestion = true;
+			try
+			{
+				Root = Path.Combine(drive.Drive, "Workspaces", $"{_suggestedStream}_{_suggestionSuffix}");
+			}
+			finally
+			{
+				_applyingSuggestion = false;
+			}
+		}
+	}
+
+	void UpdateSuggestedClient()
+	{
+		if (_clientEdited || _suggestionSuffix == null)
+		{
+			return;
+		}
+		_applyingSuggestion = true;
+		try
+		{
+			Client = $"{WorkspaceNamePart(User ?? Environment.UserName)}_{WorkspaceNamePart(Environment.MachineName)}_{_suggestedStream}_{_suggestionSuffix}";
+		}
+		finally
+		{
+			_applyingSuggestion = false;
+		}
+	}
+
+	static string WorkspaceNamePart(string value)
+	{
+		string part = new string(value.Select(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.' ? character : '-').ToArray()).Replace("..", "-", StringComparison.Ordinal).Trim('-', '_', '.');
+		return part.Length == 0 ? "Workspace" : part;
+	}
+
+	partial void OnSelectedConnectionChanged(PerforceConnectionEntry? value)
+	{
+		if (value == null)
+		{
+			return;
+		}
+		_applyingWorkspace = true;
+		try
+		{
+			SelectedWorkspace = null;
+			Port = value.ServerAndPort;
+			User = value.UserName;
+		}
+		finally
+		{
+			_applyingWorkspace = false;
+		}
+		ClearValidation();
+		OnPropertyChanged(nameof(IsValid));
+		_workspacesRequested = true;
+		if (IsLoadingWorkspaces)
+		{
+			_reloadWorkspaces = true;
+		}
+		else
+		{
+			_ = LoadWorkspacesAsync();
+		}
+	}
 
 	void InvalidateWorkspaces()
 	{
@@ -181,7 +311,9 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		{
 			return;
 		}
-		_workspacesRequested = Workspaces.Count > 0;
+		_workspacesRequested = false;
+		_reloadWorkspaces = false;
+		SelectedConnection = null;
 		SelectedWorkspace = null;
 		OnPropertyChanged(nameof(IsValid));
 		ClearValidation();
@@ -377,7 +509,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 
 	/// <summary>
 	/// Re-queries this machine's workspaces on demand, so a workspace created or changed elsewhere while the form is
-	/// open shows up without reopening it. Uses the displayed server and reloads the configured account without restarting Toolbox.
+	/// open shows up without reopening it. Uses the selected connection account, or reloads the configured account for a manually entered server.
 	/// </summary>
 	[RelayCommand(CanExecute = nameof(CanRefreshWorkspaces))]
 	void RefreshWorkspaces()
@@ -386,7 +518,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		// this keeps a programmatic call from starting a second concurrent query.
 		if (CanRefreshWorkspaces)
 		{
-			_ = LoadWorkspacesAsync(refreshUser: true);
+			_ = LoadWorkspacesAsync(refreshUser: SelectedConnection == null);
 		}
 	}
 
@@ -402,6 +534,10 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 			_applyingWorkspace = true;
 			try
 			{
+				if (SelectedConnection != null && (SelectedConnection.ServerAndPort != value.Port || SelectedConnection.UserName != value.User))
+				{
+					SelectedConnection = null;
+				}
 				Port = value.Port ?? Port;
 				User = value.User ?? User;
 				Root = value.Root;
@@ -421,6 +557,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		string? port = Port;
 		string? user = User;
 		long started = Environment.TickCount64;
+		_workspacesRequested = true;
 		IsLoadingWorkspaces = true;
 		try
 		{
@@ -483,7 +620,16 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		}
 		finally
 		{
+			if (!_reloadWorkspaces)
+			{
+				UpdateSuggestedRoot();
+			}
 			IsLoadingWorkspaces = false;
+			if (_reloadWorkspaces)
+			{
+				_reloadWorkspaces = false;
+				_ = LoadWorkspacesAsync();
+			}
 		}
 	}
 
