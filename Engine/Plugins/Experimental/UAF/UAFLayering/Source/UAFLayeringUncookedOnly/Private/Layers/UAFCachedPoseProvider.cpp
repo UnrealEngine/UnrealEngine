@@ -3,7 +3,7 @@
 
 #include "Layers/UAFCachedPoseProvider.h"
 
-#include "UAF/AnimNodes/UAFPushCachedPoseNode.h"
+#include "UAF/AnimNodes/UAFReadPoseFromCacheNode.h"
 #include "AnimNodes/UAFLayerAnimNode.h"
 #include "Widgets/SLayerMemberView.h"
 
@@ -16,7 +16,7 @@ URigVMPin* FUAFCachedPoseProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 
 bool FUAFCachedPoseProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
-	TInstancedStruct<UE::UAF::FUAFPushCachedPoseNodeDesc> CachedPoseAnimNodeDesc = TInstancedStruct<UE::UAF::FUAFPushCachedPoseNodeDesc>::Make();
+	TInstancedStruct<UE::UAF::FUAFReadPoseFromCacheNodeDesc> CachedPoseAnimNodeDesc = TInstancedStruct<UE::UAF::FUAFReadPoseFromCacheNodeDesc>::Make();
 	CachedPoseAnimNodeDesc->CachedPoseName = CachedPoseName;
 	
 	OutAnimNodeData = UE::UAF::FUAFAnimNodeDescEx::Make(CachedPoseAnimNodeDesc, ModifierNodes);

@@ -6,7 +6,7 @@
 #include "AnimNodes/UAFNestedLayerInputNode.h"
 #include "UAFLayeringStyle.h"
 #include "Layers/UAFLayer.h"
-#include "UAF/AnimNodes/UAFPushCachedPoseNode.h"
+#include "UAF/AnimNodes/UAFReadPoseFromCacheNode.h"
 #include "Widgets/SLayerMemberView.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
@@ -46,7 +46,7 @@ bool FUAFLayerContentProviderWithInput::CreateInputPoseAnimNodeDesc(const UE::UA
 				return false;
 			}
 
-			TInstancedStruct<UE::UAF::FUAFPushCachedPoseNodeDesc> CachedPoseAnimNodeDesc = TInstancedStruct<UE::UAF::FUAFPushCachedPoseNodeDesc>::Make();
+			TInstancedStruct<UE::UAF::FUAFReadPoseFromCacheNodeDesc> CachedPoseAnimNodeDesc = TInstancedStruct<UE::UAF::FUAFReadPoseFromCacheNodeDesc>::Make();
 			CachedPoseAnimNodeDesc->CachedPoseName = InputCachedPoseName;
 			OutInputPoseNodeDesc = UE::UAF::FUAFAnimNodeDescEx::Make(CachedPoseAnimNodeDesc, {});
 			return true;
