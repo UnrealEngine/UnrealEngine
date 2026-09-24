@@ -513,7 +513,10 @@ namespace
 			return GetUnavailableShowFlagReason(Row);
 
 		case EModeGate::LightingProbes:
-			if (UE_BUILD_SHIPPING || !WITH_EDITORONLY_DATA || !FPlatformProperties::HasEditorOnlyData())
+#if UE_BUILD_SHIPPING || !WITH_EDITORONLY_DATA
+			return FString::Printf(TEXT("Capture: mode '%s' requires editor-only renderer data."), Row.Name);
+#else
+			if (!FPlatformProperties::HasEditorOnlyData())
 			{
 				return FString::Printf(TEXT("Capture: mode '%s' requires editor-only renderer data."), Row.Name);
 			}
@@ -522,6 +525,7 @@ namespace
 				return FString::Printf(TEXT("Capture: mode '%s' requires SM6 lighting-probe shaders."), Row.Name);
 			}
 			return GetUnavailableShowFlagReason(Row);
+#endif
 		}
 
 		return Row.Kind == EDispatchKind::BufferVis
