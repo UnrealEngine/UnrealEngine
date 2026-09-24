@@ -870,7 +870,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 					{
 						FIntegerAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FIntegerAnimationAttribute>(AttributeId);
 						Attr->Value = CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx) ? 1 : 0;
-						break;
+						continue;
 					}
 					else if (CurrPoseData.AttributeData.GetAttributeActive(0, AttributeIdx))
 					{
