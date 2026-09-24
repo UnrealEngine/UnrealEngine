@@ -2,6 +2,8 @@
 
 #include "Animation/AnimSequenceTransformProviderData.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimSequenceTransformProviderBuilder.h"
+#include "Animation/BlendSpace.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/ObjectReader.h"
@@ -294,6 +296,39 @@ bool FAnimSequenceTransformProviderSlotTombstoneTest::RunTest(const FString& Par
 	Instance->RebuildSnapshotDerivedState();
 	TestTrue(TEXT("Re-declaring an authored entry reactivates its slot"), Instance->IsSequenceSlotActive(2) && !Instance->SequenceSlots.GetData(2).bUserAllocated);
 	TestFalse(TEXT("Re-declaring leaves the released slot a tombstone"), Instance->IsSequenceSlotActive(1));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimSequenceTransformProviderBuilderEmptyBlendSpaceTest,
+	"System.Engine.Animation.AnimSequenceTransformProviderData.BuilderEmptyBlendSpace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FAnimSequenceTransformProviderBuilderEmptyBlendSpaceTest::RunTest(const FString& Parameters)
+{
+	// Instances never resolve an empty blend space, so the builder must reject it rather than build an instance with no render proxy.
+	const auto HasEmptyBlendSpaceError = [](const TArray<FText>& Errors)
+	{
+		return Errors.ContainsByPredicate([](const FText& Error)
+		{
+			return Error.ToString().Contains(TEXT("has no samples"));
+		});
+	};
+
+	UAnimSequenceTransformProviderBuilder* Builder = UAnimSequenceTransformProviderBuilder::MakeBuilder(nullptr);
+
+	TArray<FText> Errors;
+	Builder->Validate(Errors);
+	TestFalse(TEXT("No blend space error without blend spaces"), HasEmptyBlendSpaceError(Errors));
+
+	FAnimSequenceTransformProviderBlendSpace EmptyBlendSpace;
+	EmptyBlendSpace.BlendSpace = NewObject<UBlendSpace>();
+	TestTrue(TEXT("Blend space has no samples"), EmptyBlendSpace.BlendSpace->GetBlendSamples().IsEmpty());
+	TestEqual(TEXT("Empty blend space is accepted by AddBlendSpace"), Builder->AddBlendSpace(EmptyBlendSpace), 0);
+
+	TestFalse(TEXT("Builder with an empty blend space does not validate"), Builder->Validate(Errors));
+	TestTrue(TEXT("Builder reports the empty blend space"), HasEmptyBlendSpaceError(Errors));
 
 	return true;
 }

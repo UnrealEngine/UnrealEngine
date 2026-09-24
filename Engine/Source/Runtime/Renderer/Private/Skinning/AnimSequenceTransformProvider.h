@@ -853,6 +853,12 @@ private:
 
 	void UnregisterProxySequenceInternal(FProxyUserData& ProxyUserData, int32 SequenceIndex, int32 NumLODs);
 
+	/**
+	 * Clears pointers that in-flight bounds readbacks hold into registry objects about to be released. INDEX_NONE detaches
+	 * every sequence and the proxy itself; a sequence index keeps the proxy so its stale fit pass still completes.
+	 */
+	void DetachBoundsReadbacks(const FProxyUserData& ProxyUserData, int32 SequenceIndex);
+
 	TMap<FMappingRegistryKey, TUniquePtr<FMapping>> MappingRegistry;
 	TMap<FBoundsShapeRegistryKey, TUniquePtr<FBoundsShapeSet>> BoundsShapeRegistry;
 	TMap<FSequenceBoundsKey, TUniquePtr<FSequenceBounds>> SequenceBoundsRegistry;

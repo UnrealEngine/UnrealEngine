@@ -111,6 +111,12 @@ void UAnimSequenceTransformProviderBuilder::ValidateBlendSpaces(TArray<FText>& O
 		}
 
 		// Matches instance resolution, so a blend space that validates here can always create a render proxy.
+		if (BlendSpace->GetBlendSamples().IsEmpty())
+		{
+			OutErrors.Add(FText::Format(LOCTEXT("EmptyBuilderBlendSpace", "Blend space {0} has no samples."), BlendSpaceIndex));
+			continue;
+		}
+
 		bool bReportedMirrorTable = false;
 		for (const FBlendSample& Sample : BlendSpace->GetBlendSamples())
 		{

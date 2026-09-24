@@ -1133,7 +1133,36 @@ void FAnimSequenceTransformProvider::UnregisterProxySequence(FAnimSequenceTransf
 	FInstancedSkinningSceneExtensionProxy* ExtensionProxy = Proxy->GetSceneExtensionProxy();
 	FProxyUserData* ProxyUserData = static_cast<FProxyUserData*>(ExtensionProxy->GetUserData());
 	check(ProxyUserData);
+	DetachBoundsReadbacks(*ProxyUserData, SequenceIndex);
 	UnregisterProxySequenceInternal(*ProxyUserData, SequenceIndex, ProxyUserData->LODs.Num());
+}
+
+void FAnimSequenceTransformProvider::DetachBoundsReadbacks(const FProxyUserData& ProxyUserData, int32 SequenceIndex)
+{
+	const bool bDetachProxy = SequenceIndex == INDEX_NONE;
+	for (FBoundsReadback& Readback : BoundsReadbacks)
+	{
+		for (FBoundsDispatchRequest& Request : Readback.Requests)
+		{
+			if (Request.ProxyUserData != &ProxyUserData || (!bDetachProxy && Request.SlotIndex != static_cast<uint32>(SequenceIndex)))
+			{
+				continue;
+			}
+
+			// A null instance makes PollBoundsReadbacks drop the result; the fit pass generation is already stale.
+			if (bDetachProxy)
+			{
+				Request.ProxyUserData = nullptr;
+			}
+
+			Request.Mapping = nullptr;
+			Request.Sequence = nullptr;
+			Request.SequenceBounds = nullptr;
+			Request.BoundsShapeSet = nullptr;
+			Request.SequenceObject = nullptr;
+			Request.Instance = nullptr;
+		}
+	}
 }
 
 void FAnimSequenceTransformProvider::UnregisterProxySequenceInternal(
@@ -1270,22 +1299,7 @@ void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProvi
 	FProxyUserData* ProxyUserData = static_cast<FProxyUserData*>(ExtensionProxy->GetUserData());
 	check(ProxyUserData);
 	ExtensionProxy->SetUserData(nullptr);
-
-	for (FBoundsReadback& Readback : BoundsReadbacks)
-	{
-		for (FBoundsDispatchRequest& Request : Readback.Requests)
-		{
-			if (Request.ProxyUserData == ProxyUserData)
-			{
-				Request.ProxyUserData = nullptr;
-				Request.Mapping = nullptr;
-				Request.Sequence = nullptr;
-				Request.SequenceBounds = nullptr;
-				Request.SequenceObject = nullptr;
-				Request.Instance = nullptr;
-			}
-		}
-	}
+	DetachBoundsReadbacks(*ProxyUserData, INDEX_NONE);
 
 	TotalProxyMemory -= ProxyUserData->GetAllocatedSize();
 	DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_RegisteredProxies);
@@ -3037,19 +3051,17 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 	TMap<uint32, TArray<FBoundsDispatchRequest, SceneRenderingAllocator>> Buckets;
 	for (const FBoundsDispatchRequest& Request : Requests)
 	{
+		check(Request.ProxyUserData && Request.Mapping && Request.Sequence && Request.BoundsShapeSet);
 		const uint32 NumDenseBones = Request.BoundsShapeSet->NumDenseBones;
 		if (!ensureMsgf(NumDenseBones > 0 && NumDenseBones <= MaxBoundsGroupSize,
 			TEXT("AnimSequenceTransformProvider bounds mapping has %u dense bones; supported range is 1 to %u"), NumDenseBones, MaxBoundsGroupSize))
 		{
-			if (Request.ProxyUserData)
-			{
-				Request.ProxyUserData->CompleteBoundsFitPass(
-					static_cast<int32>(Request.SlotIndex),
-					Request.Generation,
-					1u,
-					false,
-					Request.bOppositeMirror);
-			}
+			Request.ProxyUserData->CompleteBoundsFitPass(
+				static_cast<int32>(Request.SlotIndex),
+				Request.Generation,
+				1u,
+				false,
+				Request.bOppositeMirror);
 			continue;
 		}
 

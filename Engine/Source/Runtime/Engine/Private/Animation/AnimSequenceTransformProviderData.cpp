@@ -2902,12 +2902,6 @@ void UAnimSequenceTransformProviderDataInstance::PostEditChangeProperty(FPropert
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	RebuildEditedSnapshot();
 }
-
-void UAnimSequenceTransformProviderDataInstance::PostEditUndo()
-{
-	Super::PostEditUndo();
-	RebuildEditedSnapshot();
-}
 #endif
 
 void UAnimSequenceTransformProviderDataInstance::RefreshSnapshotSequenceBounds(bool bResetExistingBounds)
