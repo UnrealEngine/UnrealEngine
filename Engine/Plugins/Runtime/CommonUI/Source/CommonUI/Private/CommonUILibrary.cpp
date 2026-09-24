@@ -42,7 +42,7 @@ bool UCommonUILibrary::RefreshFocusIfLeafmostDescendant(UWidget* ContextWidget)
 			}
 			else
 			{
-				UE_LOGF(LogCommonUI, Warning, "RefreshFocusIfLeafmostDescendant was called on/from a widget(%ls) that was not a descendant of the leaf-most widget.", *ContextWidget->GetName());
+				UE_LOGF(LogCommonUI, Warning, "RefreshFocusIfLeafmostDescendant was called on/from a widget(%ls) that was not the leaf-most activatable widget or a descendant of it.", *ContextWidget->GetName());
 			}
 		}
 	}

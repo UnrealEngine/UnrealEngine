@@ -1840,7 +1840,12 @@ bool FActivatableTreeRoot::IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget
 {
 	if (FActivatableTreeNodePtr PinnedLeaf = LeafmostActiveNode.Pin())
 	{
-		// If your leaf node has an SWidget-level helper, use it; otherwise adapt to UWidget
+		// A node is in its own hierarchy; IsExclusiveParentOfWidget searches descendants only
+		if (PinnedLeaf->GetWidget() == &Widget)
+		{
+			return true;
+		}
+
 		TSharedPtr<SWidget> Cached = Widget.GetCachedWidget();
 		if (Cached.IsValid())
 		{
