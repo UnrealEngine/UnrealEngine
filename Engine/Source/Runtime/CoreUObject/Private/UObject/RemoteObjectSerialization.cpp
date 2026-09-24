@@ -21,8 +21,10 @@
 #include "Templates/Casts.h"
 #include "Async/Async.h"
 #include "UObject/ObjectHandlePrivate.h"
+#include "Containers/StringView.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/StringBuilder.h"
 #include "HAL/FileManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "AutoRTFM.h"
@@ -72,6 +74,10 @@ const UObject* FindImmutableArchetype(const UObject* InObj);
 using FNameIndexType = FRemoteObjectTables::FNameIndexType;
 
 DEFINE_LOG_CATEGORY_STATIC(LogRemoteSerialization, Log, All);
+
+#if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
+UE_TRACE_CHANNEL_DEFINE(RemoteObjectTimeChannel, "Adds per-object cpu timing events for remote object migration serialization.");
+#endif
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectBytes& Chunk)
 {
@@ -1226,6 +1232,7 @@ void SerializeObjectDataInternal(FRemoteObjectData& OutObjectData, TSet<UObject*
 
 	for (UObject* ObjectToSerialize : ObjectsToSerialize)
 	{
+		SCOPED_REMOTEOBJECT_TIMER_TEXT(*WriteToString<128>(GetClassTraceScope(ObjectToSerialize), TEXTVIEW("_RemoteSerialize")));
 		FRemoteObjectDataSizeScope SizeScope(Ar);
 		FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);
 		Ar.SerializeRemoteObject(ObjectToSerialize);
@@ -1465,7 +1472,12 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			{
 				FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(ObjectHeader.RemoteId);
 				OutObjectRemoteIds.Add(SerializedObjectId);
-				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags, MigrationContext, ConstructionOverrides));
+				{
+					// The object doesn't exist yet, so name the scope from the resolved header class rather than
+					// GetClassTraceScope(). Its commandlet-only Blueprint collapsing wouldn't apply on this path.
+					SCOPED_REMOTEOBJECT_TIMER_TEXT(*WriteToString<128>(ObjectHeader.Class->GetFName(), TEXTVIEW("_RemoteConstruct")));
+					OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags, MigrationContext, ConstructionOverrides));
+				}
 			}
 
 			checkf(OutObjectRemoteIds.Num() == ObjectData.SerializedObjectHeaders.Num(), TEXT("The number of constructed object ids (%d) does not match the number of serialized object headers (%d)"), OutObjectRemoteIds.Num(), ObjectData.SerializedObjectHeaders.Num());
@@ -1551,6 +1563,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 				Ar << SerializedDataSize;
 				if (UObject* Object = OutObjects[ObjectIndex])
 				{
+					SCOPED_REMOTEOBJECT_TIMER_TEXT(*WriteToString<128>(GetClassTraceScope(Object), TEXTVIEW("_RemoteDeserialize")));
 					FRemoteObjectReaderScope Scope(Ar, Object);
 					Ar.SerializeRemoteObject(Object);
 					if (RequestedObjectIndex == -1 && RequestedObjectId == FRemoteObjectId(Object))

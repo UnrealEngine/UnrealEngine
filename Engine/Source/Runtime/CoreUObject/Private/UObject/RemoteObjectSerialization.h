@@ -2,12 +2,21 @@
 
 #pragma once
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/RemoteObjectTransfer.h"
 
 namespace UE::RemoteObject::Handle { struct FRemoteObjectStub; }
 
 #ifndef UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
 #define UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) && !NO_LOGGING)
+#endif
+
+// Remote object migration trace. Off by default, enable with -trace=cpu,remoteobjecttime
+#if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
+UE_TRACE_CHANNEL_EXTERN(RemoteObjectTimeChannel)
+#define SCOPED_REMOTEOBJECT_TIMER_TEXT(TimerName) TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL(TimerName, RemoteObjectTimeChannel)
+#else
+#define SCOPED_REMOTEOBJECT_TIMER_TEXT(TimerName)
 #endif
 
 namespace UE::RemoteObject::Serialization
