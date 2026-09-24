@@ -11,11 +11,8 @@
 #include "ToolContextInterfaces.h"
 
 #include "MeshPartition.h"
-#include "MeshPartitionCluster.h"
-#include "MeshPartitionClusterRegistry.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorComponent.h"
-#include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionModifierComponent.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 
@@ -38,225 +35,26 @@ namespace UE::MeshPartition
 
 namespace MeshPartitionSelectModifiersToolLocals
 {
-	/** Nesting depth of a cluster row, which the picker turns into an indent. */
-	constexpr int32 ClusterEntryDepth = 1;
+	/** Reserved SelectionLayer entry targeting the base mesh providers, which belong to no stack layer of their own. */
+	const FName BaseProviderLayerOption(TEXT("<Base Provider>"));
 
-	/** @return The priority layers the target Mesh Partition declares, in stack order. Empty without a target or a definition. */
-	TConstArrayView<FName> GetDeclaredLayers(const USelectModifiersToolProperties& InProperties)
+	/** The target definition's first modifier layer, or the base-provider entry when it declares none. */
+	FName GetFirstDefinitionLayer(const USelectModifiersToolProperties& InProperties)
 	{
-		const UMeshPartitionDefinition* Definition = InProperties.TargetMeshPartition ? InProperties.TargetMeshPartition->GetMeshPartitionDefinition() : nullptr;
-
-		return Definition ? Definition->GetModifierTypePriorities() : TConstArrayView<FName>();
-	}
-
-	void AddEntry(TArray<FModifierSelectionEntry>& InOutEntries, const FModifierSelectionTarget& InTarget, const FText& InDisplayName, const int32 InDepth = 0)
-	{
-		FModifierSelectionEntry& Entry = InOutEntries.AddDefaulted_GetRef();
-
-		Entry.Target = InTarget;
-		Entry.DisplayName = InDisplayName;
-		Entry.Depth = InDepth;
-	}
-
-	/** One cluster offered by the picker, read from the loaded actor when there is one, else from its World Partition descriptor. */
-	struct FTargetCluster
-	{
-		FSoftObjectPath Path;
-		FString Label;
-		FName PriorityLayer;
-		double SubPriority = 0.0;
-		bool bLoaded = true;
-	};
-
-	void AddClusterEntry(TArray<FModifierSelectionEntry>& InOutEntries, const FTargetCluster& InCluster)
-	{
-		FModifierSelectionTarget Target;
-
-		Target.SelectionType = EModifierSelectionType::Cluster;
-		Target.Layer = InCluster.PriorityLayer;
-		Target.ClusterPath = InCluster.Path;
-
-		const FText DisplayName = InCluster.bLoaded
-			? FText::FromString(InCluster.Label)
-			: FText::Format(LOCTEXT("UnloadedClusterRow", "{0} (Not Loaded)"), FText::FromString(InCluster.Label));
-
-		AddEntry(InOutEntries, Target, DisplayName, ClusterEntryDepth);
-	}
-
-	void AddLayerlessEntry(TArray<FModifierSelectionEntry>& InOutEntries, const EModifierSelectionType InSelectionType, const FText& InDisplayName)
-	{
-		FModifierSelectionTarget Target;
-		Target.SelectionType = InSelectionType;
-
-		AddEntry(InOutEntries, Target, InDisplayName);
-	}
-
-	/** @return The loaded clusters targeting InMeshPartition, one entry per distinct cluster (placements collapsed). */
-	TArray<FTargetCluster> GatherTargetClusters(const AMeshPartition& InMeshPartition)
-	{
-		const FClusterRegistry* Registry = UMeshPartitionEditorSubsystem::GetClusterRegistry();
-
-		if (Registry == nullptr)
+		if (InProperties.TargetMeshPartition)
 		{
-			return {};
-		}
-
-		TArray<FTargetCluster> Clusters;
-		TSet<FString> SeenSubPaths;
-
-		for (AMeshPartitionCluster* Cluster : Registry->GetLoadedClusters())
-		{
-			if (Cluster->GetAffectedMeshPartition() != &InMeshPartition)
+			if (const UMeshPartitionDefinition* Definition = InProperties.TargetMeshPartition->GetMeshPartitionDefinition())
 			{
-				continue;
-			}
+				const TArray<FName>& Priorities = Definition->GetModifierTypePriorities();
 
-			const FSoftObjectPath ClusterPath(Cluster);
-
-			bool bAlreadySeen = false;
-			SeenSubPaths.Add(ClusterPath.GetSubPathString(), &bAlreadySeen);
-
-			if (bAlreadySeen)
-			{
-				continue;
-			}
-
-			FTargetCluster& TargetCluster = Clusters.AddDefaulted_GetRef();
-
-			TargetCluster.Path = ClusterPath;
-			TargetCluster.Label = Cluster->GetActorLabel();
-			TargetCluster.PriorityLayer = Cluster->GetPriorityLayer();
-			TargetCluster.SubPriority = Cluster->GetSubPriority();
-		}
-
-		return Clusters;
-	}
-
-	void AddSelectedClusterIfUnloaded(TArray<FTargetCluster>& InOutClusters, const USelectModifiersToolProperties& InProperties)
-	{
-		const FModifierSelectionTarget& SelectionTarget = InProperties.SelectionTarget;
-
-		if (SelectionTarget.SelectionType != EModifierSelectionType::Cluster)
-		{
-			return;
-		}
-
-		const bool bAlreadyExists = InOutClusters.ContainsByPredicate([&SelectionTarget](const FTargetCluster& InCluster)
-		{
-			return FClusterRegistry::RefersToSameCluster(InCluster.Path, SelectionTarget.ClusterPath);
-		});
-
-		if (bAlreadyExists)
-		{
-			return;
-		}
-
-		const FClusterRegistry* Registry = UMeshPartitionEditorSubsystem::GetClusterRegistry();
-
-		if (Registry == nullptr)
-		{
-			return;
-		}
-
-		const ULevel* Level = InProperties.TargetMeshPartition->GetLevel();
-
-		// Loaded but not gathered above means it targets another partition, which is a real reason to drop the row.
-		if (Registry->FindLoadedCluster(Level, SelectionTarget.ClusterPath) != nullptr)
-		{
-			return;
-		}
-
-		const TOptional<FClusterDescInfo> ClusterInfo = Registry->FindClusterInfo(Level, SelectionTarget.ClusterPath);
-
-		if (!ClusterInfo.IsSet())
-		{
-			return;
-		}
-
-		FTargetCluster& TargetCluster = InOutClusters.AddDefaulted_GetRef();
-
-		TargetCluster.Path = SelectionTarget.ClusterPath;
-		TargetCluster.Label = Registry->FindClusterLabel(Level, SelectionTarget.ClusterPath);
-		TargetCluster.PriorityLayer = ClusterInfo->PriorityLayer;
-		TargetCluster.SubPriority = ClusterInfo->SubPriority;
-		TargetCluster.bLoaded = false;
-	}
-
-	TArray<FModifierSelectionEntry> BuildSelectionEntries(const USelectModifiersToolProperties& InProperties)
-	{
-		TArray<FModifierSelectionEntry> Entries;
-
-		if (InProperties.TargetMeshPartition == nullptr)
-		{
-			return Entries;
-		}
-
-		TArray<FTargetCluster> Clusters = GatherTargetClusters(*InProperties.TargetMeshPartition);
-		AddSelectedClusterIfUnloaded(Clusters, InProperties);
-
-		Clusters.Sort([](const FTargetCluster& InLeft, const FTargetCluster& InRight)
-		{
-			if (InLeft.SubPriority != InRight.SubPriority)
-			{
-				return InLeft.SubPriority > InRight.SubPriority;
-			}
-
-			return InLeft.Label < InRight.Label;
-		});
-
-		const TConstArrayView<FName> DeclaredLayers = GetDeclaredLayers(InProperties);
-
-		AddLayerlessEntry(Entries, EModifierSelectionType::Unassigned, LOCTEXT("UnassignedRow", "None"));
-
-		for (const FTargetCluster& Cluster : Clusters)
-		{
-			if (!DeclaredLayers.Contains(Cluster.PriorityLayer))
-			{
-				AddClusterEntry(Entries, Cluster);
-			}
-		}
-
-		for (int32 LayerIndex = DeclaredLayers.Num() - 1; LayerIndex >= 0; --LayerIndex)
-		{
-			const FName& DeclaredLayer = DeclaredLayers[LayerIndex];
-
-			FModifierSelectionTarget LayerTarget;
-			LayerTarget.SelectionType = EModifierSelectionType::PriorityLayer;
-			LayerTarget.Layer = DeclaredLayer;
-
-			AddEntry(Entries, LayerTarget, FText::FromName(DeclaredLayer));
-
-			for (const FTargetCluster& Cluster : Clusters)
-			{
-				if (Cluster.PriorityLayer == DeclaredLayer)
+				if (!Priorities.IsEmpty())
 				{
-					AddClusterEntry(Entries, Cluster);
+					return Priorities[0];
 				}
 			}
 		}
 
-		AddLayerlessEntry(Entries, EModifierSelectionType::BaseProviders, LOCTEXT("BaseProviderRow", "<Base Provider>"));
-
-		return Entries;
-	}
-
-	/** The target to fall back to: the definition's first declared layer, or the base providers when it declares none. */
-	FModifierSelectionTarget GetDefaultSelectionTarget(const USelectModifiersToolProperties& InProperties)
-	{
-		const TConstArrayView<FName> DeclaredLayers = GetDeclaredLayers(InProperties);
-		FModifierSelectionTarget Target;
-
-		if (DeclaredLayers.IsEmpty())
-		{
-			Target.SelectionType = EModifierSelectionType::BaseProviders;
-
-			return Target;
-		}
-
-		Target.SelectionType = EModifierSelectionType::PriorityLayer;
-		Target.Layer = DeclaredLayers[0];
-
-		return Target;
+		return BaseProviderLayerOption;
 	}
 
 	/** Selection test of one of a modifier's (axis-aligned) bounds against the active selection shape. InQueryBounds is
@@ -310,68 +108,30 @@ namespace MeshPartitionSelectModifiersToolLocals
 
 		return Algo::AnyOf(InModifier.ComputeBounds(), IntersectsBounds);
 	}
-
-	/** @return What a target selects, worded to complete "Selected N modifier(s) of ...". */
-	FText DescribeSelectionTarget(const USelectModifiersToolProperties& InProperties, const FModifierSelectionTarget& InTarget)
-	{
-		switch (InTarget.SelectionType)
-		{
-		case EModifierSelectionType::BaseProviders:
-			return LOCTEXT("BaseProviderSelectionTarget", "the base providers");
-
-		case EModifierSelectionType::Cluster:
-		{
-			const FClusterRegistry* Registry = UMeshPartitionEditorSubsystem::GetClusterRegistry();
-			const ULevel* Level = InProperties.TargetMeshPartition ? InProperties.TargetMeshPartition->GetLevel() : nullptr;
-			const FString Label = Registry ? Registry->FindClusterLabel(Level, InTarget.ClusterPath) : FString();
-
-			return FText::Format(LOCTEXT("ClusterSelectionTarget", "cluster '{0}'"),
-								 FText::FromString(Label.IsEmpty() ? InTarget.ClusterPath.GetSubPathString() : Label));
-		}
-
-		case EModifierSelectionType::Unassigned:
-			return LOCTEXT("UnassignedSelectionTarget", "no layer");
-
-		case EModifierSelectionType::PriorityLayer:
-			return FText::Format(LOCTEXT("LayerSelectionTarget", "layer '{0}'"), FText::FromName(InTarget.Layer));
-		}
-
-		return FText::GetEmpty();
-	}
-}
-
-// -------------------------------------------------------------------------------------------------------------------------
-
-bool RefersToSameSelection(const FModifierSelectionTarget& InTarget, const FModifierSelectionTarget& InOtherTarget)
-{
-	if (InTarget.SelectionType != InOtherTarget.SelectionType)
-	{
-		return false;
-	}
-
-	switch (InTarget.SelectionType)
-	{
-	case EModifierSelectionType::Cluster:
-		return FClusterRegistry::RefersToSameCluster(InTarget.ClusterPath, InOtherTarget.ClusterPath);
-
-	case EModifierSelectionType::PriorityLayer:
-		return InTarget.Layer == InOtherTarget.Layer;
-
-	// The base providers and the unassigned bucket have no layer or path of their own, so the type alone names them.
-	case EModifierSelectionType::BaseProviders:
-	case EModifierSelectionType::Unassigned:
-		return true;
-	}
-
-	return false;
 }
 
 // -------------------------------------------------------------------------------------------------------------------------
 // USelectModifiersToolProperties
 
-TArray<FModifierSelectionEntry> USelectModifiersToolProperties::GetSelectionEntries() const
+TArray<FName> USelectModifiersToolProperties::GetLayerOptions() const
 {
-	return MeshPartitionSelectModifiersToolLocals::BuildSelectionEntries(*this);
+	TArray<FName> Options;
+
+	// The base mesh providers report no layer either, so they need a dedicated entry to be distinguishable from "None".
+	Options.AddUnique(MeshPartitionSelectModifiersToolLocals::BaseProviderLayerOption);
+
+	if (TargetMeshPartition)
+	{
+		if (const UMeshPartitionDefinition* Definition = TargetMeshPartition->GetMeshPartitionDefinition())
+		{
+			Options.Append(Definition->GetModifierTypePriorities());
+		}
+	}
+
+	// Always offer "None" so modifiers with no proper layer assigned (GetType() == NAME_None) can be selected.
+	Options.AddUnique(NAME_None);
+
+	return Options;
 }
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -421,13 +181,13 @@ void USelectModifiersTool::Setup()
 
 	InitializeDefaultTarget();
 
-	GetToolManager()->DisplayMessage(LOCTEXT("ToolMessage", "Move the cursor to position the selection shape, then click to select the modifiers of the chosen layer or cluster inside it. Shift + Mouse Wheel resizes the volume."),
+	GetToolManager()->DisplayMessage(LOCTEXT("ToolMessage", "Move the cursor to position the selection shape, then click to select the modifiers of the chosen layer inside it. Shift + Mouse Wheel resizes the volume."),
 									 EToolMessageLevel::UserNotification);
 }
 
 void USelectModifiersTool::Shutdown(EToolShutdownType InShutdownType)
 {
-	// Persist so the next activation reuses the last selection/shape/size (RestoreProperties in Setup reads this back).
+	// Persist so the next activation reuses the last layer/shape/size (RestoreProperties in Setup reads this back).
 	if (Properties)
 	{
 		Properties->SaveProperties(this);
@@ -454,46 +214,12 @@ void USelectModifiersTool::InitializeDefaultTarget()
 		}
 	}
 
-	ResetSelectionTargetIfUnavailable();
-}
+	// Default to the definition's first layer. Also covers a restored layer the current target no longer declares.
+	const TArray<FName> Layers = Properties->GetLayerOptions();
 
-bool USelectModifiersTool::ResetSelectionTargetIfUnavailable()
-{
-	if (!Properties)
+	if (Properties->SelectionLayer.IsNone() || !Layers.Contains(Properties->SelectionLayer))
 	{
-		return false;
-	}
-
-	using namespace MeshPartitionSelectModifiersToolLocals;
-
-	// A target the current partition doesn't offer (repointed partition, deleted cluster, undeclared layer) falls back.
-	const TArray<FModifierSelectionEntry> Entries = BuildSelectionEntries(*Properties);
-	const bool bTargetStillExists = Entries.ContainsByPredicate([this](const FModifierSelectionEntry& InEntry)
-	{
-		return RefersToSameSelection(InEntry.Target, Properties->SelectionTarget);
-	});
-
-	if (bTargetStillExists)
-	{
-		return false;
-	}
-
-	Properties->SelectionTarget = GetDefaultSelectionTarget(*Properties);
-
-	return true;
-}
-
-void USelectModifiersTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)
-{
-	Super::OnPropertyModified(InPropertySet, InProperty);
-
-	if (InProperty && (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(USelectModifiersToolProperties, TargetMeshPartition)))
-	{
-		if (ResetSelectionTargetIfUnavailable())
-		{
-			// The picker caches its rows, so it has to be rebuilt against the new partition to show the fallback.
-			NotifyOfPropertyChangeByTool(Properties);
-		}
+		Properties->SelectionLayer = MeshPartitionSelectModifiersToolLocals::GetFirstDefinitionLayer(*Properties);
 	}
 }
 
@@ -569,41 +295,13 @@ void USelectModifiersTool::SelectModifiersInShape()
 	}
 
 	const FBox QueryBounds = GetQueryBounds();
-	const MeshPartition::FModifierSelectionTarget SelectionTarget = Properties->SelectionTarget;
+	const FName SelectedLayer = Properties->SelectionLayer;
+	const bool bSelectBaseProviders = (SelectedLayer == MeshPartitionSelectModifiersToolLocals::BaseProviderLayerOption);
 	const TArray<MeshPartition::UModifierComponent*> ModifierCandidates = EditorComponent->GetModifiersFiltered(
-		[&SelectionTarget](const MeshPartition::UModifierComponent* InModifier)
+		[bSelectBaseProviders, SelectedLayer](const MeshPartition::UModifierComponent* InModifier)
 		{
-			if (!InModifier->IsRegistered())
-			{
-				return false;
-			}
-
-			if (SelectionTarget.SelectionType == MeshPartition::EModifierSelectionType::BaseProviders)
-			{
-				return InModifier->IsBase();
-			}
-
-			if (InModifier->IsBase())
-			{
-				return false;
-			}
-
-			switch (SelectionTarget.SelectionType)
-			{
-			case MeshPartition::EModifierSelectionType::Cluster:
-				return FClusterRegistry::RefersToSameCluster(InModifier->GetClusterPath(), SelectionTarget.ClusterPath);
-
-			case MeshPartition::EModifierSelectionType::Unassigned:
-				return InModifier->GetResolvedType().IsNone();
-
-			case MeshPartition::EModifierSelectionType::PriorityLayer:
-				return InModifier->GetResolvedType() == SelectionTarget.Layer;
-
-			case MeshPartition::EModifierSelectionType::BaseProviders:
-				break; // Returned above, before the base modifiers are excluded.
-			}
-
-			return false;
+			return InModifier->IsRegistered()
+				&& (bSelectBaseProviders ? InModifier->IsBase() : (!InModifier->IsBase() && (InModifier->GetType() == SelectedLayer)));
 		});
 
 	const FScopedTransaction Transaction(LOCTEXT("SelectModifiersTransaction", "Select Modifiers"));
@@ -658,9 +356,11 @@ void USelectModifiersTool::SelectModifiersInShape()
 		}
 	}
 
-	const FText SelectionDescription = MeshPartitionSelectModifiersToolLocals::DescribeSelectionTarget(*Properties, SelectionTarget);
+	const FText SelectionTarget = bSelectBaseProviders
+		? LOCTEXT("BaseProviderSelectionTarget", "the base providers")
+		: FText::Format(LOCTEXT("LayerSelectionTarget", "layer '{0}'"), FText::FromName(SelectedLayer));
 
-	GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("SelectionResult", "Selected {0} modifier(s) of {1}."), SelectedModifiers.Num(), SelectionDescription),
+	GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("SelectionResult", "Selected {0} modifier(s) of {1}."), SelectedModifiers.Num(), SelectionTarget),
 									 EToolMessageLevel::UserNotification);
 
 	// "Select-then-edit" flow: end the tool once something was selected. A request rather than an immediate EndTool,

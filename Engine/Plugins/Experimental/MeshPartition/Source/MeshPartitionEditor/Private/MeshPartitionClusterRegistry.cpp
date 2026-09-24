@@ -14,25 +14,6 @@ namespace UE::MeshPartition
 {
 FClusterRegistry::FOnClusterResolutionChanged FClusterRegistry::OnClusterResolutionChanged;
 
-namespace MeshPartitionClusterRegistryLocals
-{
-	/** @return The cluster's descriptor in InLevel's world-partition container, for a cluster that isn't loaded. */
-	const FClusterActorDesc* FindClusterDesc(const ULevel* InLevel, const FSoftObjectPath& InClusterPath)
-	{
-		const UWorld* AskingWorld = InLevel ? InLevel->GetWorld() : nullptr;
-		UWorldPartition* WorldPartition = AskingWorld ? AskingWorld->GetWorldPartition() : nullptr;
-
-		if ((WorldPartition == nullptr) || InClusterPath.IsNull())
-		{
-			return nullptr;
-		}
-
-		const FWorldPartitionActorDescInstance* DescInstance = WorldPartition->GetActorDescInstanceByPath(InClusterPath);
-
-		return DescInstance ? FClusterActorDesc::GetFromActorDescInstance(*DescInstance) : nullptr;
-	}
-}
-
 bool FClusterRegistry::RefersToSameCluster(const FSoftObjectPath& InClusterPath, const FSoftObjectPath& InOtherClusterPath)
 {
 	const FString& SubPath = InClusterPath.GetSubPathString();
@@ -76,22 +57,6 @@ AMeshPartitionCluster* FClusterRegistry::FindLoadedCluster(const ULevel* InLevel
 	return nullptr;
 }
 
-TArray<AMeshPartitionCluster*> FClusterRegistry::GetLoadedClusters() const
-{
-	TArray<AMeshPartitionCluster*> Clusters;
-	Clusters.Reserve(LoadedClusters.Num());
-
-	for (const TPair<FString, TWeakObjectPtr<AMeshPartitionCluster>>& LoadedCluster : LoadedClusters)
-	{
-		if (AMeshPartitionCluster* Cluster = LoadedCluster.Value.Get())
-		{
-			Clusters.Add(Cluster);
-		}
-	}
-
-	return Clusters;
-}
-
 TOptional<FClusterDescInfo> FClusterRegistry::FindClusterInfo(const ULevel* InLevel, const FSoftObjectPath& InClusterPath) const
 {
 	// Prefer the loaded actor's info, which includes any unsaved edits
@@ -104,25 +69,17 @@ TOptional<FClusterDescInfo> FClusterRegistry::FindClusterInfo(const ULevel* InLe
 	}
 
 	// Check the world-partition container for an unloaded cluster's ActorDesc
-	if (const FClusterActorDesc* ClusterDesc = MeshPartitionClusterRegistryLocals::FindClusterDesc(InLevel, InClusterPath))
+	const UWorld* AskingWorld = InLevel ? InLevel->GetWorld() : nullptr;
+	UWorldPartition* WorldPartition = AskingWorld ? AskingWorld->GetWorldPartition() : nullptr;
+	if (WorldPartition != nullptr && !InClusterPath.IsNull())
 	{
-		return ClusterDesc->GetInfo();
-	}
-
-	return {};
-}
-
-FString FClusterRegistry::FindClusterLabel(const ULevel* InLevel, const FSoftObjectPath& InClusterPath) const
-{
-	// Prefer the loaded actor's label, which includes an unsaved rename
-	if (const AMeshPartitionCluster* Cluster = FindLoadedCluster(InLevel, InClusterPath))
-	{
-		return Cluster->GetActorLabel();
-	}
-
-	if (const FClusterActorDesc* ClusterDesc = MeshPartitionClusterRegistryLocals::FindClusterDesc(InLevel, InClusterPath))
-	{
-		return ClusterDesc->GetActorLabelOrName().ToString();
+		if (const FWorldPartitionActorDescInstance* DescInstance = WorldPartition->GetActorDescInstanceByPath(InClusterPath))
+		{
+			if (const FClusterActorDesc* ClusterDesc = FClusterActorDesc::GetFromActorDescInstance(*DescInstance))
+			{
+				return ClusterDesc->GetInfo();
+			}
+		}
 	}
 
 	return {};
