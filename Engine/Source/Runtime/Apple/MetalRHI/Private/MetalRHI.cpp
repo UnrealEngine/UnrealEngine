@@ -266,6 +266,8 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		bSupportsBindless = MTLDevice->supportsFamily(MTL::GPUFamilyApple7); 
 	}
 	
+	const bool bForceES3_1 = FParse::Param(FCommandLine::Get(), TEXT("es31"));
+	
 #if PLATFORM_IOS
 	if (!MTLDevice->supportsFamily(MTL::GPUFamilyApple3))
 	{
@@ -317,7 +319,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 
 	const bool bRequestedSM6 = (RequestedFeatureLevel == ERHIFeatureLevel::SM6) || (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(), TEXT("metalmobilesm6")));
 	const bool bRequestedSM5 = (RequestedFeatureLevel == ERHIFeatureLevel::SM5) || (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(), TEXT("metalmobilesm5")));
-	const bool bForceES3_1   = FParse::Param(FCommandLine::Get(), TEXT("es31"));
 
 	// Resolve the concrete shader platform for each feature level on this compile target.
 	#if PLATFORM_TVOS
@@ -428,17 +429,53 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 	}
 	
-    if(bSupportsSM6 && bRequestedSM6)
+	TArray<FString> TargetedShaderFormats;
+	GConfig->GetArray(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("TargetedRHIs"), TargetedShaderFormats, GEngineIni);
+	
+	bool bSM5TargetAvailable = false;
+	bool bES31TargetAvailable = false;
+	
+#if !WITH_EDITOR
+	for (const FString& ShaderFormat : TargetedShaderFormats)
+	{
+		FName ShaderFormatName(*ShaderFormat);
+		EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
+		if (Platform == SP_METAL_SM5)
+		{
+			bSM5TargetAvailable = true;
+		}
+		else if (Platform == SP_METAL_ES3_1)
+		{
+			bES31TargetAvailable = true;
+		}
+	}
+#else
+	bSM5TargetAvailable = true;
+	bES31TargetAvailable = true;
+#endif
+	
+    if (bSupportsSM6 && bRequestedSM6 && !bForceES3_1)
     {
         GMaxRHIFeatureLevel = ERHIFeatureLevel::SM6;
         GMaxRHIShaderPlatform = SP_METAL_SM6;
 		
 		GRHIGlobals.SupportsNative16BitOps = true;
     }
-	else
+	else if(!bForceES3_1 && (bSM5TargetAvailable || bRequestedSM5))
 	{
 		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
 		GMaxRHIShaderPlatform = SP_METAL_SM5;
+	}
+	else if(bES31TargetAvailable)
+	{
+		GMaxRHIFeatureLevel = ERHIFeatureLevel::ES3_1;
+		GMaxRHIShaderPlatform = SP_METAL_ES3_1;
+	}
+	else
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("MetalRHI", "MetalMissingCompatibleShaderPlatform", "Missing compatible shader platform"));
+		FPlatformMisc::RequestExit(true);
+		return;
 	}
 	
 	// Metal always uses AIR. This is used to differentiate standard and preview shaders in the DDC.
