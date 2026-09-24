@@ -277,6 +277,7 @@ struct TStructOpsTypeTraits<FInstancedStruct> : public TStructOpsTypeTraitsBase2
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithIdentical = true,
 		WithExportTextItem = true,
 		WithImportTextItem = true,

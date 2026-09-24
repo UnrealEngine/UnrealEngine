@@ -2741,6 +2741,7 @@ struct TStructOpsTypeTraits<FPostProcessSettings>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };

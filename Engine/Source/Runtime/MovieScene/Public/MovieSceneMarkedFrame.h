@@ -197,6 +197,7 @@ struct TStructOpsTypeTraits<FMovieSceneMarkedFrame> : public TStructOpsTypeTrait
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true
 	};
 };

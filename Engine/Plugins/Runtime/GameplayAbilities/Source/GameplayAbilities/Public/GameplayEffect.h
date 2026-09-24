@@ -398,6 +398,7 @@ struct TStructOpsTypeTraits<FGameplayEffectModifierMagnitude> : public TStructOp
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };
 
@@ -2095,6 +2096,7 @@ struct TStructOpsTypeTraits<FGameplayEffectVersion> : public TStructOpsTypeTrait
 	{
 		WithIdentical = true,
 		WithStructuredSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };
 

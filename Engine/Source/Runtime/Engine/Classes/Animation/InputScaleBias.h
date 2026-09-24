@@ -329,6 +329,7 @@ template<> struct TStructOpsTypeTraits<FInputAlphaBoolBlend> : public TStructOps
 	{
 		WithSerializer = true,
 		WithStructuredSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };
 #endif // WITH_EDITORONLY_DATA

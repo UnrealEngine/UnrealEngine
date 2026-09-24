@@ -378,6 +378,7 @@ template<> struct TStructOpsTypeTraits<FRigVMPropertyBag> : public TStructOpsTyp
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithAddStructReferencedObjects = true,
 	};
 };

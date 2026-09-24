@@ -89,6 +89,7 @@ struct TStructOpsTypeTraits<FMovieSceneTangentData>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithCopy = false,
 		WithIdenticalViaEquality = true,
 	};

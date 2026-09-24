@@ -260,7 +260,8 @@ struct TStructOpsTypeTraits<FPerQualityLevelInt>
 	enum
 	{
 		WithSerializeFromMismatchedTag = true,
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -300,7 +301,8 @@ struct TStructOpsTypeTraits<FPerQualityLevelFloat>
 	enum
 	{
 		WithSerializeFromMismatchedTag = true,
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

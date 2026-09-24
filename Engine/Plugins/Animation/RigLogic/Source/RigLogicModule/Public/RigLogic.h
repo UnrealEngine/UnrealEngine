@@ -115,7 +115,8 @@ struct TStructOpsTypeTraits<FPerPlatformERigLogicCalculationType> : public TStru
 {
 	enum
 	{
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -155,7 +156,8 @@ struct TStructOpsTypeTraits<FPerPlatformERigLogicFloatingPointType> : public TSt
 {
 	enum
 	{
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -195,7 +197,8 @@ struct TStructOpsTypeTraits<FPerPlatformERigLogicFloatingPointModel> : public TS
 {
 	enum
 	{
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

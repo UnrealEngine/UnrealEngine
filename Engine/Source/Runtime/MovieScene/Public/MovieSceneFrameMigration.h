@@ -107,8 +107,15 @@ private:
 template<>
 struct TStructOpsTypeTraits<FMovieSceneFrameRange> : public TStructOpsTypeTraitsBase2<FMovieSceneFrameRange>
 {
-	enum { WithStructuredSerializeFromMismatchedTag = true, WithSerializer = true, WithIdenticalViaEquality = true,
-		   WithExportTextItem = true, WithImportTextItem = true};
+	enum 
+	{ 
+		WithStructuredSerializeFromMismatchedTag = true, 
+		WithSerializer = true, 
+		WithNessCompatibleSerializer = true, 
+		WithIdenticalViaEquality = true,
+		WithExportTextItem = true, 
+		WithImportTextItem = true
+	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 

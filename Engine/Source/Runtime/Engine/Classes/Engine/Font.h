@@ -94,6 +94,7 @@ struct TStructOpsTypeTraits<FFontCharacter> : public TStructOpsTypeTraitsBase2<F
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

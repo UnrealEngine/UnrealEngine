@@ -150,6 +150,7 @@ struct TStructOpsTypeTraits<FNiagaraVariableWithOffset> : public TStructOpsTypeT
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 #if WITH_EDITORONLY_DATA
 		WithPostSerialize = true,
 #endif

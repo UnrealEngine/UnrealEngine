@@ -200,5 +200,6 @@ struct TStructOpsTypeTraits<FAttributeCurve> : public TStructOpsTypeTraitsBase2<
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };

@@ -64,6 +64,7 @@ struct TVector3StructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithStructuredSerializer = true,
 		WithStructuredSerializeFromMismatchedTag = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -82,6 +83,7 @@ struct TIntPointStructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNoInitConstructor = true,
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -106,6 +108,7 @@ struct TIntVectorStructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNoInitConstructor = true,
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -154,6 +157,7 @@ struct TVector2StructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNetSerializer = true,
 		WithNetSharedSerialization = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -173,6 +177,7 @@ struct TVector4StructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNoInitConstructor = true,
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -194,6 +199,7 @@ struct TPlaneStructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNetSerializer = true,
 		WithNetSharedSerialization = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -215,6 +221,7 @@ struct TRotatorStructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNetSerializer = true,
 		WithNetSharedSerialization = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -235,6 +242,7 @@ struct TBox3StructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNoInitConstructor = true,
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -271,6 +279,7 @@ struct TMatrixStructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNoInitConstructor = true,
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -315,6 +324,7 @@ struct TStructOpsTypeTraits<FLinearColor> : public TStructOpsTypeTraitsBase2<FLi
 		WithZeroConstructor = true,
 		WithStructuredSerializer = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -329,6 +339,7 @@ struct TStructOpsTypeTraits<FColor> : public TStructOpsTypeTraitsBase2<FColor>
 		WithNoInitConstructor = true,
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -346,6 +357,7 @@ struct TQuatStructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 		WithNetSharedSerialization = true,
 		WithIdentical = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithSerializeFromMismatchedTag = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -477,6 +489,7 @@ struct TStructOpsTypeTraits<FGuid> : public TStructOpsTypeTraitsBase2<FGuid>
 		WithZeroConstructor = true,
 		WithSerializer = true,
 		WithStructuredSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -551,6 +564,7 @@ struct TStructOpsTypeTraits<FFrameNumber> : public TStructOpsTypeTraitsBase2<FFr
 	{
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithIdenticalViaEquality = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;

@@ -134,6 +134,7 @@ struct TStructOpsTypeTraits<FFontOutlineSettings>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };

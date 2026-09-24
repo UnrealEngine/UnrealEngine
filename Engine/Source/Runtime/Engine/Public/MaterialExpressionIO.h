@@ -109,6 +109,7 @@ struct TStructOpsTypeTraits<FExpressionInput>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -192,6 +193,7 @@ struct TStructOpsTypeTraits<FColorMaterialInput>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
@@ -215,6 +217,7 @@ struct TStructOpsTypeTraits<FScalarMaterialInput>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -279,6 +282,7 @@ struct TStructOpsTypeTraits<FVectorMaterialInput>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -301,6 +305,7 @@ struct TStructOpsTypeTraits<FVector2MaterialInput>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -338,6 +343,7 @@ struct TStructOpsTypeTraits<FMaterialAttributesInput>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

@@ -660,6 +660,7 @@ struct TStructOpsTypeTraits<FStateTreeInstanceData> : public TStructOpsTypeTrait
 		WithIdentical = true,
 		WithAddStructReferencedObjects = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithGetPreloadDependencies = true,
 	};
 };

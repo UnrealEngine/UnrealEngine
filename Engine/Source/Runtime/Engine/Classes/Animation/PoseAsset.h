@@ -304,6 +304,7 @@ struct TStructOpsTypeTraits<FPoseDataContainer> : public TStructOpsTypeTraitsBas
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };

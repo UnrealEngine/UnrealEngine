@@ -450,6 +450,7 @@ template<> struct TStructOpsTypeTraits<FAnimNotifyEvent> : public TStructOpsType
 	enum 
 	{ 
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true
 	};
 };
@@ -528,7 +529,8 @@ template<> struct TStructOpsTypeTraits<FAnimSyncMarker> : public TStructOpsTypeT
 {
 	enum 
 	{ 
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -926,7 +928,11 @@ struct FRawAnimSequenceTrack
 
 template<> struct TStructOpsTypeTraits<FRawAnimSequenceTrack> : public TStructOpsTypeTraitsBase2<FRawAnimSequenceTrack>
 {
-	enum { WithSerializer = true };
+	enum 
+	{ 
+		WithSerializer = true, 
+		WithNessCompatibleSerializer = true 
+	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 

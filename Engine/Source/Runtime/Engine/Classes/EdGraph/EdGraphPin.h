@@ -230,6 +230,7 @@ struct TStructOpsTypeTraits< FEdGraphPinType > : public TStructOpsTypeTraitsBase
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Weak;

@@ -311,6 +311,7 @@ struct TStructOpsTypeTraits<FFontData> : public TStructOpsTypeTraitsBase2<FFontD
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithIdenticalViaEquality = true,
 	};
 };

@@ -443,6 +443,7 @@ struct TStructOpsTypeTraits<FDeprecateSlateVector2D> : public TStructOpsTypeTrai
 	enum
 	{
 		WithStructuredSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithStructuredSerializeFromMismatchedTag = true,
 	};
 };

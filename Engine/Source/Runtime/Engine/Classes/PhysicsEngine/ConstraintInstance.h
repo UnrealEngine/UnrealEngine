@@ -1254,6 +1254,7 @@ struct TStructOpsTypeTraits<FConstraintInstance> : public TStructOpsTypeTraitsBa
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 #if WITH_EDITORONLY_DATA
 		WithPostSerialize = true
 #endif

@@ -277,6 +277,7 @@ struct TStructOpsTypeTraits<FInstancedStructContainer> : public TStructOpsTypeTr
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithIdentical = true,
 		WithAddStructReferencedObjects = true,
 		WithGetPreloadDependencies = true,

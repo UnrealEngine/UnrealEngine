@@ -1020,6 +1020,7 @@ struct TStructOpsTypeTraits<FVMExternalFunctionBindingInfo> : public TStructOpsT
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };
 

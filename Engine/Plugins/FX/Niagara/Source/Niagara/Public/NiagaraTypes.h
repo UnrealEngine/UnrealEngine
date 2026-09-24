@@ -1234,6 +1234,7 @@ struct TStructOpsTypeTraits<FNiagaraTypeDefinition> : public TStructOpsTypeTrait
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithImportTextItem = true,
 	};
 };
@@ -1473,6 +1474,7 @@ struct TStructOpsTypeTraits<FNiagaraVariableBase> : public TStructOpsTypeTraitsB
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 #if WITH_EDITORONLY_DATA
 		WithPostSerialize = true,
 #endif
@@ -1676,6 +1678,7 @@ struct TStructOpsTypeTraits<FNiagaraVariable> : public TStructOpsTypeTraitsBase2
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 #if WITH_EDITORONLY_DATA
 		WithPostSerialize = true,
 #endif

@@ -96,6 +96,7 @@ struct TStructOpsTypeTraits<FHierarchicalSimplification> : public TStructOpsType
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 #endif

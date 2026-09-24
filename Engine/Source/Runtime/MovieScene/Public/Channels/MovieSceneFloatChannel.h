@@ -110,6 +110,7 @@ struct TStructOpsTypeTraits<FMovieSceneFloatValue>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithCopy = false,
 		WithIdenticalViaEquality = true,
 	};
@@ -365,6 +366,7 @@ struct TStructOpsTypeTraits<FMovieSceneFloatChannel> : public TStructOpsTypeTrai
 	{ 
 		WithStructuredSerializeFromMismatchedTag = true, 
 	    WithSerializer = true,
+	    WithNessCompatibleSerializer = true,
 #if WITH_EDITORONLY_DATA
 		WithPostSerialize = true,
 #endif

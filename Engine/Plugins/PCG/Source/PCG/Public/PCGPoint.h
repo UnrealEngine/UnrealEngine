@@ -144,6 +144,7 @@ struct TStructOpsTypeTraits<FPCGPoint> : public TStructOpsTypeTraitsBase2<FPCGPo
 	enum
 	{
 		WithStructuredSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

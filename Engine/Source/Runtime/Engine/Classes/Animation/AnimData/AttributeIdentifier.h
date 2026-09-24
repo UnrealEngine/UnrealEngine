@@ -109,6 +109,7 @@ struct TStructOpsTypeTraits<FAnimationAttributeIdentifier> : public TStructOpsTy
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };
 

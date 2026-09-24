@@ -113,6 +113,7 @@ struct TStructOpsTypeTraits<FMovieSceneDoubleValue>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithCopy = false,
 		WithIdenticalViaEquality = true,
 	};
@@ -413,7 +414,8 @@ struct TStructOpsTypeTraits<FMovieSceneDoubleChannel> : public TStructOpsTypeTra
 	enum 
 	{ 
 		WithStructuredSerializeFromMismatchedTag = true, 
-	    WithSerializer = true
+	    WithSerializer = true,
+	    WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

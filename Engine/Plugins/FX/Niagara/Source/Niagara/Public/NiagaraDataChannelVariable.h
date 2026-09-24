@@ -31,5 +31,6 @@ struct TStructOpsTypeTraits<FNiagaraDataChannelVariable> : public TStructOpsType
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };

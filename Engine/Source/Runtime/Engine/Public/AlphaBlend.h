@@ -252,6 +252,7 @@ template<> struct TStructOpsTypeTraits<FAlphaBlend> : public TStructOpsTypeTrait
 	{
 		WithSerializer = true,
 		WithStructuredSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };

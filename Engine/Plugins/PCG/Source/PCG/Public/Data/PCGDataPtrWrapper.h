@@ -69,6 +69,7 @@ struct TStructOpsTypeTraits<FPCGDataPtrWrapper> : public TStructOpsTypeTraitsBas
 	{
 		WithStructuredSerializeFromMismatchedTag = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithImportTextItem = true
 	};
 };

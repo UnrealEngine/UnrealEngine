@@ -209,6 +209,7 @@ struct TStructOpsTypeTraits<FAnimCurveBase> : public TStructOpsTypeTraitsBase2<F
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };
@@ -251,6 +252,7 @@ struct TStructOpsTypeTraits<FFloatCurve> : public TStructOpsTypeTraitsBase2<FFlo
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };
@@ -295,6 +297,7 @@ struct TStructOpsTypeTraits<FVectorCurve> : public TStructOpsTypeTraitsBase2<FVe
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };
@@ -342,6 +345,7 @@ struct TStructOpsTypeTraits<FTransformCurve> : public TStructOpsTypeTraitsBase2<
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };

@@ -122,6 +122,7 @@ struct TStructOpsTypeTraits<FKeyHandleMap>
 	enum 
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithCopy = false,
 		WithIdenticalViaEquality = true,
 	};

@@ -23,6 +23,7 @@ struct TStructOpsTypeTraitsBase2
 		WithAddStructReferencedObjects = false,                         // struct has an AddStructReferencedObjects function which allows it to add references to the garbage collector.
 		WithSerializer                 = false,                         // struct has a Serialize function for serializing its state to an FArchive.
 		WithStructuredSerializer       = false,                         // struct has a Serialize function for serializing its state to an FStructuredArchive.
+		WithNessCompatibleSerializer   = false,                         // struct has a Serialize function (WithSerializer/WithStructuredSerializer) which has a Ness equivalent (Schema/CustomBinding)
 		WithPostSerialize              = false,                         // struct has a PostSerialize function which is called after it is serialized
 		WithNetSerializer              = false,                         // struct has a NetSerialize function for serializing its state to an FArchive used for network replication.
 		WithNetDeltaSerializer         = false,                         // struct has a NetDeltaSerialize function for serializing differences in state from a previous NetSerialize operation.

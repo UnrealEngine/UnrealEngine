@@ -48,7 +48,7 @@ struct FMaterialOverrideNanite
 
 	/** 
 	 * Stored flag to set whether we apply this override.  
-	 * This is useful when evaluating an override along a hierachy of settings.
+	 * This is useful when evaluating an override along a hierarchy of settings.
 	 * We default to true to always override.
 	 */
 	UPROPERTY()
@@ -84,5 +84,6 @@ struct TStructOpsTypeTraits<FMaterialOverrideNanite> : public TStructOpsTypeTrai
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };

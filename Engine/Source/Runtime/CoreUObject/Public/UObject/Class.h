@@ -1168,6 +1168,7 @@ namespace UE::CoreUObject::Private
 		bool HasDestructor : 1;
 		bool HasSerializer : 1;
 		bool HasStructuredSerializer : 1;
+		bool HasNessCompatibleSerializer : 1;
 		bool HasPostSerialize : 1;
 		bool HasNetSerializer : 1;
 		bool HasNetSharedSerialization : 1;
@@ -1215,6 +1216,7 @@ namespace UE::CoreUObject::Private
 			.HasDestructor								= !(TraitsType::WithNoDestructor || TIsPODType<CppStruct>::Value),
 			.HasSerializer								= TraitsType::WithSerializer,
 			.HasStructuredSerializer					= TraitsType::WithStructuredSerializer,
+			.HasNessCompatibleSerializer				= TraitsType::WithNessCompatibleSerializer,
 			.HasPostSerialize							= TraitsType::WithPostSerialize,
 			.HasNetSerializer							= TraitsType::WithNetSerializer,
 			.HasNetSharedSerialization					= TraitsType::WithNetSharedSerialization,
@@ -1856,6 +1858,12 @@ public:
 		bool HasStructuredSerializer() const
 		{
 			return GetCapabilities().HasStructuredSerializer;
+		}
+
+		/** return true if this struct's Ness serialization is equivalent to native serialization */
+		bool IsNessCompatible() const
+		{
+			return GetCapabilities().HasNessCompatibleSerializer || !(HasSerializer() || HasStructuredSerializer());
 		}
 
 		/**

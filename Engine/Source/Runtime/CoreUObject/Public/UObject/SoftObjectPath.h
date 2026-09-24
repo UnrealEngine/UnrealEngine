@@ -485,6 +485,7 @@ struct TStructOpsTypeTraits<FSoftObjectPath> : public TStructOpsTypeTraitsBase2<
 	{
 		WithZeroConstructor = true,
 		WithStructuredSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithCopy = true,
 		WithIdenticalViaEquality = true,
 		WithExportTextItem = true,
@@ -597,6 +598,7 @@ struct TStructOpsTypeTraits<FSoftClassPath> : public TStructOpsTypeTraitsBase2<F
 	{
 		WithZeroConstructor = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithCopy = true,
 		WithIdenticalViaEquality = true,
 		WithExportTextItem = true,

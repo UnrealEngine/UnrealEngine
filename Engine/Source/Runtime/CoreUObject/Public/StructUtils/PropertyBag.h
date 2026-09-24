@@ -1020,6 +1020,7 @@ template<> struct TStructOpsTypeTraits<FInstancedPropertyBag> : public TStructOp
 	{
 		WithIdentical = true,
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithAddStructReferencedObjects = true,
 		WithGetPreloadDependencies = true,
 	};

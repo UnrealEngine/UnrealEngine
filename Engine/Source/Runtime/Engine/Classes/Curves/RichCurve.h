@@ -186,6 +186,7 @@ struct TStructOpsTypeTraits<FRichCurveKey>
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithCopy = false,
 		WithIdenticalViaEquality = true,
 	};

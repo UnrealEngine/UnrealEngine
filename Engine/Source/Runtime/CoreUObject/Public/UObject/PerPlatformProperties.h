@@ -216,7 +216,8 @@ struct TStructOpsTypeTraits<FPerPlatformInt>
 	enum
 	{
 		WithSerializeFromMismatchedTag = true,
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -258,7 +259,8 @@ struct TStructOpsTypeTraits<FPerPlatformFloat>
 	enum
 	{
 		WithSerializeFromMismatchedTag = true,
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -299,7 +301,8 @@ struct TStructOpsTypeTraits<FPerPlatformBool>
 	enum
 	{
 		WithSerializeFromMismatchedTag = true,
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
@@ -356,7 +359,8 @@ struct TStructOpsTypeTraits<FPerPlatformFrameRate>
 	enum
 	{
 		WithSerializeFromMismatchedTag = false,
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

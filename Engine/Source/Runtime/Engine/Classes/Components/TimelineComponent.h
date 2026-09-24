@@ -424,6 +424,7 @@ template<> struct TStructOpsTypeTraits<FTimeline> : public TStructOpsTypeTraitsB
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 	};
 };

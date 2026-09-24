@@ -84,6 +84,7 @@ template<> struct TStructOpsTypeTraits<FVVector3> : public TStructOpsTypeTraitsB
 		WithIdenticalViaEquality = true,
 #if WITH_EDITOR
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true,
 #endif
 	};

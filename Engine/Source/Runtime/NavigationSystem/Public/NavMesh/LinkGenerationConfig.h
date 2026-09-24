@@ -146,7 +146,8 @@ template<> struct TStructOpsTypeTraits<FNavLinkGenerationJumpConfig> : public TS
 {
 	enum
 	{
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };
 
@@ -270,7 +271,8 @@ template<> struct TStructOpsTypeTraits<FNavLinkGenerationJumpDownConfig> : publi
 {
 	enum
 	{
-		WithSerializer = true
+		WithSerializer = true,
+		WithNessCompatibleSerializer = true,
 	};
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
