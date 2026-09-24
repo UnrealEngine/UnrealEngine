@@ -36,7 +36,7 @@ TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExec
 //      registered nativized callables, but the rig itself runs as bytecode VM.
 //   2: Fully enabled — additionally swaps the entire VM to a nativized asset
 //      when one is available.
-TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("Controls nativization level: 0=disabled, 1=nativized functions only, 2=fully enabled (swap to nativized VM)."));
+TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 2, TEXT("Controls nativization level: 0=disabled, 1=nativized functions only, 2=fully enabled (swap to nativized VM)."));
 
 URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -865,7 +865,7 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 		AccumulatedCycles = 0;
 	}
 #endif
-	
+
 	const bool bSuccess = VM->ExecuteVM(ExtendedExecuteContext, InEventName) != ERigVMExecuteResult::Failed;
 
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
@@ -975,6 +975,14 @@ URigVM* URigVMHost::GetVM()
 		check(VM);
 	}
 	return VM;
+}
+
+void URigVMHost::GetNativizedExecutionStatus(int32& OutNativizedCount, int32& OutTotalCount) const
+{
+	// One unit of execution - this rig's own VM. Read directly rather than through GetVM(), which
+	// initializes on demand and is not const; a rig with no VM yet simply has nothing running.
+	OutTotalCount = 1;
+	OutNativizedCount = (VM && VM->IsNativized()) ? 1 : 0;
 }
 
 URigVM* URigVMHost::GetSourceVM() const
@@ -1196,6 +1204,31 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 
 			LastNativizedVMHash = Hash;
 			WeakNativizedVMClass = InNativizedClass;
+
+			// The only place the decision is observable. A generated class registers itself for the
+			// hash its asset had when the code was generated, so a miss means the asset has moved on
+			// since - and nothing else reports it, the rig just quietly stays on bytecode.
+			// Verbose because most rigs in a project are never nativized, and a miss is normal there.
+			UE_CLOGF(InNativizedClass == nullptr, LogRigVM, Verbose,
+				"%ls: no nativized class registered for canonical VM hash %u; running bytecode.",
+				*GetPathName(), Hash);
+			UE_CLOGF(InNativizedClass != nullptr, LogRigVM, Verbose,
+				"%ls: using nativized class '%ls' for canonical VM hash %u.",
+				*GetPathName(), *InNativizedClass->GetName(), Hash);
+		}
+	}
+
+	// Nativized code reproduces user defined struct layouts in C++. Dropping the class on a layout
+	// change makes both branches below fall back to the bytecode VM rather than reinterpret the
+	// asset's memory through a stale nativized struct.
+	if(InNativizedClass)
+	{
+		if(const URigVMNativized* NativizedCDO = Cast<URigVMNativized>(InNativizedClass->GetDefaultObject()))
+		{
+			if(!NativizedCDO->AreUserDefinedTypeLayoutsValid())
+			{
+				InNativizedClass = nullptr;
+			}
 		}
 	}
 
@@ -1203,6 +1236,10 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	{
 		if((InNativizedClass == nullptr) || !bNativizedVMEnabled)
 		{
+			// Leaving nativized execution has no counterpart to the two decision logs above: the
+			// branch that gets here was reached without consulting a nativized class at all.
+			UE_LOGF(LogRigVM, Verbose, "%ls: leaving nativized execution; running bytecode.", *GetPathName());
+
 			VM = GetSourceVM();
 			GetRigVMExtendedExecuteContext().ResetNumExecutions();
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
@@ -1238,17 +1275,34 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	}
 }
 
+bool URigVMHost::IsNativizationEnabled()
+{
+	return CVarRigVMEnableNativizedVMs->GetInt() > 0;
+}
+
+bool URigVMHost::IsNativizedVMSwapEnabled()
+{
+	return CVarRigVMEnableNativizedVMs->GetInt() > 1;
+}
+
 bool URigVMHost::AreNativizedVMsEnabled() const
 {
 #if WITH_EDITOR
-	return bEnableNativizedVMs && (CVarRigVMEnableNativizedVMs->GetInt() > 1);
+	return bEnableNativizedVMs && IsNativizedVMSwapEnabled();
 #else
-	return CVarRigVMEnableNativizedVMs->GetInt() > 1;
+	return IsNativizedVMSwapEnabled();
 #endif
 }
 
 bool URigVMHost::CanSwapVMToNativized() const
 {
+	// Only the UI asks this, so the project switch belongs here rather than in the swap itself: with
+	// swapping off there is nothing for the Nativized toggle to do, and a dead toggle reads as broken.
+	if (!IsNativizedVMSwapEnabled())
+	{
+		return false;
+	}
+
 	if (VM == nullptr)
 	{
 		return false;

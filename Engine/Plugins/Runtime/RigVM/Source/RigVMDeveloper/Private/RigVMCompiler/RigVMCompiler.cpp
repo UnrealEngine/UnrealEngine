@@ -1456,7 +1456,9 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							{
 								// If a nativized function is registered for this hash, the missing
 								// instructions are expected — the compiler will substitute CallExtern.
-								if (!FRigVMRegistry::Get().FindFunctionByCallableHash(CompilationData->Hash))
+								if (!FRigVMRegistry::Get().FindFunctionByCallableHash(
+									FRigVMRegistry_NoLock::GetNativizedCallableKey(
+										ReferenceNode->GetReferencedFunctionHeader().GetHash(), CompilationData->Hash)))
 								{
 									static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
 									Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
@@ -4840,7 +4842,9 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 			bNativizedCallablesRegistered = true;
 		}
 
-		const uint32 CallableHash = CompiledFunctions.FindChecked(FunctionHash).CompilationData->Hash;
+		const FCompiledFunctionData& CompiledFunction = CompiledFunctions.FindChecked(FunctionHash);
+		const uint32 CallableHash = FRigVMRegistry_NoLock::GetNativizedCallableKey(
+			CompiledFunction.Header.GetHash(), CompiledFunction.CompilationData->Hash);
 		if (const FRigVMFunction* NativizedFn = FRigVMRegistry::Get().FindFunctionByCallableHash(CallableHash))
 		{
 			if (WorkData.bAllowNativization)

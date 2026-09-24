@@ -20,6 +20,7 @@
 #define LOCTEXT_NAMESPACE "SModularRigHierarchyTreeView"
 
 const FName SModularRigHierarchyTreeView::Column_Warnings = TEXT("Warnings");
+const FName SModularRigHierarchyTreeView::Column_Nativized = TEXT("Nativized");
 const FName SModularRigHierarchyTreeView::Column_Connector = TEXT("Connector");
 const FName SModularRigHierarchyTreeView::Column_ModuleName = TEXT("ModuleName");
 const FName SModularRigHierarchyTreeView::Column_ModuleClass = TEXT("ModuleClass");

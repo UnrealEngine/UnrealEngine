@@ -49,6 +49,18 @@ private:
 	/** Creates the widget for the warnings column */
 	TSharedRef<SWidget> CreateWarningsWidget();
 
+	/** Creates the widget for the nativized column */
+	TSharedRef<SWidget> CreateNativizedWidget();
+
+	/** Tints the nativized column's bolt: bright when nativized, muted for the bytecode VM, invisible with no rig to report on */
+	FSlateColor GetNativizedIconColor() const;
+
+	/** Returns the tooltip naming which of the two this row's module executes, or empty if it has no rig */
+	FText GetNativizedTooltip() const;
+
+	/** Whether this row's module executes nativized C++ rather than interpreting bytecode */
+	bool IsModuleNativized() const;
+
 	/** Creates the widget for the connector column, dispatching on whether this row is a single connector, an array connector header, or an array entry */
 	TSharedRef<SWidget> CreateConnectorWidget();
 
@@ -108,6 +120,9 @@ private:
 
 	/** Returns the rig vm asset of the module displayed in this row, or nullptr if no module blueprint can be found */
 	const TScriptInterface<const IRigVMEditorAssetInterface> GetModuleRigVMAsset() const;
+
+	/** Returns the control rig instance running this row's module, or nullptr if the module has not been instanced */
+	UControlRig* GetModuleRig() const;
 
 	/** Returns the view model for the hierarchy view, or nullptr if this row's element is gone */
 	TSharedPtr<UE::ControlRigEditor::FModularRigHierarchyViewModel> GetViewModel() const;

@@ -139,6 +139,30 @@ public:
 	bool DidGenerationFail() const { return bGenerationFailed; }
 
 	/**
+	 * Generates one header per user defined struct and enum the asset touches, each declaring a
+	 * layout compatible nativized C++ type standing in for it.
+	 *
+	 * Nativized code cannot reference a user defined asset's type, so it declares its own and
+	 * reinterprets the asset's memory through it. Each file is named after the nativized type
+	 * name, which is module scoped, so two assets sharing a type write the same file with the
+	 * same content rather than declaring the type twice.
+	 *
+	 * @param InConverter The converter containing parsed bytecode as JSON.
+	 * @return Array of rendered outputs, one per user defined struct and enum.
+	 */
+	UE_API TArray<TSharedPtr<FRigVMCodeOutput>> GenerateUserDefinedTypes(const TSharedPtr<FRigVMCodeConverter>& InConverter);
+
+	/**
+	 * Renders one nativized header per entry of a user defined type array in the JSON.
+	 * Structs and enums differ only in which array and template they use, so they share this.
+	 *
+	 * @param InJsonKey Name of the JSON array to iterate, e.g. UserDefinedEnums.
+	 * @param InTemplateName Template rendered once per entry, e.g. UserDefinedEnumHeader.
+	 */
+	UE_API TArray<TSharedPtr<FRigVMCodeOutput>> GenerateUserDefinedTypesOfKind(
+		const TSharedPtr<FRigVMCodeConverter>& InConverter, const FString& InJsonKey, const FString& InTemplateName);
+
+	/**
 	 * Generates shared (extracted) callable function files (.h/.cpp pairs).
 	 *
 	 * For each callable in the converter's JSON where IsExtracted is true, this method:

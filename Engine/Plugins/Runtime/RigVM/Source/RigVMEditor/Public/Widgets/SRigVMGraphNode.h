@@ -160,6 +160,9 @@ protected:
 	UE_API EOverrideWidgetStatus::Type GetOverrideStatus() const;
 	UE_API FSlateColor GetPreviewHereColor() const;
 
+	/** True if any instruction this node compiled to runs a nativized callable. */
+	UE_API bool IsNodeNativized() const;
+
 	int32 CanReorderExposedPin(const URigVMPin* InPinToReorder, const URigVMPin* InTargetPin, EItemDropZone InDropZone);
 	void OnReorderExposedPin(const URigVMPin* InPinToReorder, const URigVMPin* InTargetPin, EItemDropZone InDropZone);
 
@@ -171,6 +174,7 @@ protected:
 	TSharedPtr<SButton> PreviewHereIndicatorWidget;
 	bool bPreviewHereIndicatorHovered;
 	TSharedPtr<SImage> VisualDebugIndicatorWidget;
+	TSharedPtr<SImage> NativizedIndicatorWidget;
 	TSharedPtr<STextBlock> InstructionCountTextBlockWidget;
 	TSharedPtr<STextBlock> InstructionDurationTextBlockWidget;
 	TSharedPtr<SOverrideStatusWidget> OverrideStatusWidget; 

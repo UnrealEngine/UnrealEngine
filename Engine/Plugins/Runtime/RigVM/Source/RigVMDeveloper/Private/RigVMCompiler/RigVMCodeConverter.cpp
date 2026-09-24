@@ -10,12 +10,15 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Widgets/SRigVMExecutionStackView.h"
 #include "Algo/Sort.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "Engine/UserDefinedEnum.h"
+#include "RigVMPropertyUtils.h"
 
 FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAsset, const FRigVMCodeConversionSettings& InSettings)
 	: EditorAsset(InEditorAsset)
 	, Settings(InSettings)
 {
-	FScopedSlowTask SlowTask(15.f, FText());
+	FScopedSlowTask SlowTask(16.f, FText());
 
 	if (!AcquireFromVM())
 	{
@@ -79,12 +82,17 @@ bool FRigVMCodeConverter::AcquireFromVM()
 	{
 		return false;
 	}
+	// Read before discovery force-creates the registry, so this stays empty when the CVar is off.
 	Json["LocalizedRegistry"] = ToJson(VM->GetLocalizedRegistryAsString());
 
 	// Keys only the per-asset templates read; a shared function has no VM to describe.
-	const uint32 VMHash = VM->GetVMHash();
+	// Prefer the hash the caller captured before generation recompiled the asset: this VM was built
+	// with nativization off and every public function forced to a callable, so its own hash describes
+	// a VM that only exists inside the command and would never be matched at runtime.
+	const uint32 VMHash = Settings.CanonicalVMHash.Get(VM->GetVMHash());
 	Json["VMHash"] = VMHash;
-	UE_LOGF(LogRigVMDeveloper, Display, "Converting VM '%ls' with hash %lu.", *VM->GetPathName(), VMHash);
+	UE_LOGF(LogRigVMDeveloper, Display, "Converting VM '%ls' with hash %lu (%ls).", *VM->GetPathName(), VMHash,
+		Settings.CanonicalVMHash.IsSet() ? TEXT("captured before recompile") : TEXT("read from this VM"));
 
 	return true;
 }
@@ -125,6 +133,19 @@ void FRigVMCodeConverter::RunConversion(FScopedSlowTask& SlowTask)
 
 		Blocks.Add(Branch);
 		RunInstructionBranches.Add({First, Last}, Branch.Index);
+	}
+
+	// Task 0: Discover User Defined Types
+	// Before every producer below, so the canonical to nativized name remap is already in place
+	// by the time any of them emits a type string.
+	if (SlowTask.ShouldCancel())
+	{
+		return;
+	}
+	SlowTask.EnterProgressFrame(0.f, NSLOCTEXT("RigVMCodeConverter", "DiscoveringUserDefinedTypes", "Discovering User Defined Types..."));
+	if (!DiscoverUserDefinedTypes())
+	{
+		return;
 	}
 
 	// Task 1: Parse External Variables
@@ -353,6 +374,23 @@ void FRigVMCodeConverter::RunConversion(FScopedSlowTask& SlowTask)
 		const TArray<const FRigVMFunction*>& Functions = SourceFunctions;
 		for (const FRigVMFunction* Function : Functions)
 		{
+			// A VM describes each unit with the signature it had when the VM was compiled, while generated
+			// C++ calls the unit's current StaticExecute. If a unit has gained or lost a pin since, the
+			// argument list no longer matches and the generated code cannot compile - so refuse here,
+			// where the culprit can still be named, rather than emitting a broken translation unit.
+			if (Function->Factory == nullptr)
+			{
+				const FRigVMFunction* GlobalFunction = Registry.FindFunction(*Function->Name);
+				if (GlobalFunction && (GlobalFunction->Arguments.Num() != Function->Arguments.Num()))
+				{
+					UE_LOGF(LogRigVMDeveloper, Error,
+						"'%ls' was compiled with %d arguments but now takes %d. Recompile and resave the assets providing it, then nativize again.",
+						*Function->Name, Function->Arguments.Num(), GlobalFunction->Arguments.Num());
+					bHasError = true;
+					return;
+				}
+			}
+
 			JsonFunctions.push_back(ToJson(Function));
 		}
 	}
@@ -727,6 +765,11 @@ void FRigVMCodeConverter::RunConversion(FScopedSlowTask& SlowTask)
 			// 2. HeaderHash — identity of the referenced function, independent of its content.
 			JsonCallable["HeaderHash"] = HeaderHashes[CallableIndex];
 
+			// 2a. NativizedCallableHash — what the registry keys this callable on. The pair, like the
+			// file name, so two assets defining byte identical functions stay distinguishable.
+			JsonCallable["NativizedCallableHash"] = FRigVMRegistry_NoLock::GetNativizedCallableKey(
+				Callable->Name.ToString(), Hashes[CallableIndex]);
+
 			// 3. UniqueShortName (FString) — '<ShortName>_<HeaderHash>_<FunctionHash>'
 			JsonCallable["UniqueShortName"] = ToJson(UniqueShortNames[CallableIndex]);
 
@@ -739,7 +782,11 @@ void FRigVMCodeConverter::RunConversion(FScopedSlowTask& SlowTask)
 			// 6. RigVMObjectVersion (int32) — current schema version at generation time
 			JsonCallable["RigVMObjectVersion"] = RigVMObjectVersion;
 
-			// 7. PromotedVariables (array) - external variables handed in as arguments. Carries
+			// 7. IncludePath (FString) - how generated code includes this callable's header
+			JsonCallable["IncludePath"] =
+				ToJson(GetCallableIncludePath(Callable, UniqueShortNames[CallableIndex]));
+
+			// 8. PromotedVariables (array) - external variables handed in as arguments. Carries
 			// the variable's own fields too, so a callsite emitted inside an inline loop can
 			// reach them without indexing back into Variables.
 			inja::json JsonPromotedVariables = inja::json::array();
@@ -868,6 +915,45 @@ void FRigVMCodeConverter::RunConversion(FScopedSlowTask& SlowTask)
 		}
 		Json["Libraries"] = JsonLibraries;
 	}
+
+	// Task 15: Describe User Defined Types
+	// Last, so the descriptors see a fully populated 2D array remap table.
+	if (SlowTask.ShouldCancel())
+	{
+		return;
+	}
+	SlowTask.EnterProgressFrame(1.f, NSLOCTEXT("RigVMCodeConverter", "DescribeUserDefinedTypes", "Describing User Defined Types..."));
+	{
+		inja::json JsonUserDefinedStructs = inja::json::array();
+		for (const UUserDefinedStruct* UserDefinedStruct : UserDefinedStructs)
+		{
+			// Stop rather than skip: a struct with no nativized struct has no header to include, so carrying
+			// on would emit code referencing a type that was never declared. ToJson logged why.
+			inja::json JsonUserDefinedType = ToJson(UserDefinedStruct);
+			if (JsonUserDefinedType.is_null())
+			{
+				return;
+			}
+			JsonUserDefinedStructs.push_back(JsonUserDefinedType);
+		}
+		// Named per kind, not "UserDefinedTypes": the engine already uses that for the superset of
+		// both kinds - see FRigVMUserDefinedTypesInfo, which carries structs and enums.
+		Json["UserDefinedStructs"] = JsonUserDefinedStructs;
+
+		inja::json JsonUserDefinedEnums = inja::json::array();
+		for (const UUserDefinedEnum* UserDefinedEnum : UserDefinedEnums)
+		{
+			// Stop rather than skip, as above: a missing nativized enum leaves emitted code naming a
+			// type that was never declared. ToJson logged why.
+			inja::json JsonUserDefinedEnum = ToJson(UserDefinedEnum);
+			if (JsonUserDefinedEnum.is_null())
+			{
+				return;
+			}
+			JsonUserDefinedEnums.push_back(JsonUserDefinedEnum);
+		}
+		Json["UserDefinedEnums"] = JsonUserDefinedEnums;
+	}
 }
 
 FString FRigVMCodeConverter::GetAssetName() const
@@ -891,6 +977,9 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMGraphVariableDescription& InV
 		JsonVariable["Tooltip"] = ToJson(InVariable.Tooltip);
 	}
 	JsonVariable["NativeType"] = ToJson(SanitizeNativeType(InVariable.CPPType));
+	// External variable binding compares this against the host's declared type as a string, so it
+	// stays canonical even where the C++ type next to it does not.
+	JsonVariable["CanonicalType"] = ToJson(InVariable.CPPType.Replace(TEXT(" "), TEXT("")));
 	if (InVariable.CPPTypeObject)
 	{
 		JsonVariable["NativePath"] = GetNativePath(InVariable.CPPTypeObject);
@@ -1536,12 +1625,212 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMMemoryStorageStruct& InMemory
 	return JsonMemory;
 }
 
+FString FRigVMCodeConverter::GetNativizedTypeName(const UUserDefinedStruct* InUserDefinedStruct) const
+{
+	return FString::Printf(TEXT("F%s_%s_%s_Nativized"),
+		*SanitizeName(Settings.TargetModule),
+		*SanitizeName(InUserDefinedStruct->GetName()),
+		*InUserDefinedStruct->GetCustomGuid().ToString());
+}
+
+FString FRigVMCodeConverter::GetNativizedHeaderBaseName(const UUserDefinedStruct* InUserDefinedStruct) const
+{
+	// Chops the leading F so the header is named for the type it declares.
+	return GetNativizedTypeName(InUserDefinedStruct).RightChop(1);
+}
+
+FString FRigVMCodeConverter::GetNativizedTypeName(const UUserDefinedEnum* InUserDefinedEnum) const
+{
+	// The hash is the one CPPTypeFromEnum builds the canonical name from, so the two names stay
+	// recognizably paired. Enums have no equivalent of the struct's custom GUID.
+	return FString::Printf(TEXT("E%s_%s_%08x_Nativized"),
+		*SanitizeName(Settings.TargetModule),
+		*SanitizeName(InUserDefinedEnum->GetName()),
+		GetTypeHash(InUserDefinedEnum->GetPathName()));
+}
+
+FString FRigVMCodeConverter::GetNativizedHeaderBaseName(const UUserDefinedEnum* InUserDefinedEnum) const
+{
+	// Unlike a struct the E is kept: an enum's reflected name includes its prefix.
+	return GetNativizedTypeName(InUserDefinedEnum);
+}
+
+FString FRigVMCodeConverter::GetUnderlyingTypeName(const UEnum* InEnum)
+{
+	// Read from the asset rather than assumed: it decides the nativized enum's size, and so whether
+	// a struct embedding it lays out correctly. Serialized since FFortniteMainBranchObjectVersion::
+	// EnumUnderlyingType, and FEnumEditorUtils authors every user defined enum as uint8.
+	switch (InEnum->GetUnderlyingType())
+	{
+	case UEnum::EUnderlyingType::int8:   return TEXT("int8");
+	case UEnum::EUnderlyingType::int16:  return TEXT("int16");
+	case UEnum::EUnderlyingType::int32:  return TEXT("int32");
+	case UEnum::EUnderlyingType::int64:  return TEXT("int64");
+	case UEnum::EUnderlyingType::uint8:  return TEXT("uint8");
+	case UEnum::EUnderlyingType::uint16: return TEXT("uint16");
+	case UEnum::EUnderlyingType::uint32: return TEXT("uint32");
+	case UEnum::EUnderlyingType::uint64: return TEXT("uint64");
+	}
+	return TEXT("uint8");
+}
+
+inja::json FRigVMCodeConverter::ToJson(const UUserDefinedStruct* InUserDefinedStruct)
+{
+	TArray<const FProperty*> Fields;
+	for (TFieldIterator<const FProperty> FieldIt(InUserDefinedStruct); FieldIt; ++FieldIt)
+	{
+		Fields.Add(*FieldIt);
+	}
+
+	// A user defined struct links its properties in reverse of the authored order, so sort by
+	// offset: the compiler packs the nativized struct in declaration order, and that has to be memory order.
+	Algo::SortBy(Fields, [](const FProperty* Field) -> int32
+	{
+		return Field->GetOffset_ForInternal();
+	});
+
+	inja::json JsonFields = inja::json::array();
+	TArray<const UUserDefinedStruct*> NestedStructs;
+	TArray<const UUserDefinedEnum*> NestedEnums;
+	for (const FProperty* Field : Fields)
+	{
+		// A field we cannot declare would shift every offset after it, and the nativized struct is used
+		// through a reinterpret cast, so refuse instead of emitting a silently wrong layout.
+		if (CastField<FMapProperty>(Field) || CastField<FSetProperty>(Field) ||
+			CastField<FDelegateProperty>(Field) || CastField<FMulticastDelegateProperty>(Field) ||
+			CastField<FInterfaceProperty>(Field) || CastField<FFieldPathProperty>(Field))
+		{
+			UE_LOGF(LogRigVMDeveloper, Error, "Cannot nativize field '%ls' of user defined struct '%ls': unsupported property type '%ls'.",
+				*Field->GetName(), *InUserDefinedStruct->GetPathName(), *Field->GetClass()->GetName());
+			bHasError = true;
+			return nullptr;
+		}
+
+		// UHT compiles each generated header in a translation unit holding only that header, so a
+		// nested nativized struct has to be declared here rather than through the including file's order.
+		const FProperty* ValueField = Field;
+		while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ValueField))
+		{
+			ValueField = ArrayProperty->Inner;
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(ValueField))
+		{
+			if (const UUserDefinedStruct* NestedStruct = Cast<UUserDefinedStruct>(StructProperty->Struct))
+			{
+				NestedStructs.AddUnique(NestedStruct);
+			}
+		}
+		else if (const UUserDefinedEnum* NestedEnum = Cast<UUserDefinedEnum>(GetEnumForProperty(ValueField)))
+		{
+			NestedEnums.AddUnique(NestedEnum);
+		}
+
+		// Not GetCanonicalTypeForProperty, which the layout check cannot reach from the runtime module:
+		// the two agree on user defined types but not on native byte enums, and a check comparing
+		// against itself can never disagree with the runtime over which of them is right.
+		FName FieldType = NAME_None;
+		UObject* FieldTypeObject = nullptr;
+		RigVMPropertyUtils::GetTypeFromProperty(Field, FieldType, FieldTypeObject);
+
+		inja::json JsonField = inja::json::object();
+		JsonField["Name"] = ToJson(Field->GetName());
+		JsonField["AuthoredName"] = ToJson(InUserDefinedStruct->GetAuthoredNameForField(Field));
+		JsonField["NativeType"] = ToJson(SanitizeNativeType(GetCanonicalTypeForProperty(Field)));
+		JsonField["CanonicalType"] = ToJson(FieldType.ToString());
+		JsonFields.push_back(JsonField);
+	}
+
+	const FString CanonicalTypeName = RigVMTypeUtils::GetUniqueStructTypeName(InUserDefinedStruct);
+
+	inja::json JsonDependencies = inja::json::array();
+	for (const UUserDefinedStruct* NestedStruct : NestedStructs)
+	{
+		JsonDependencies.push_back(ToJson(GetNativizedHeaderBaseName(NestedStruct)));
+	}
+	for (const UUserDefinedEnum* NestedEnum : NestedEnums)
+	{
+		JsonDependencies.push_back(ToJson(GetNativizedHeaderBaseName(NestedEnum)));
+	}
+
+	inja::json JsonUserDefinedType = inja::json::object();
+	JsonUserDefinedType["TypeName"] = ToJson(GetNativizedTypeName(InUserDefinedStruct));
+	// The layout check resolves the asset by its canonical name, so the two must stay distinct
+	// strings - see the self resolution guard in ValidateUserDefinedStructLayout.
+	JsonUserDefinedType["CanonicalTypeName"] = ToJson(CanonicalTypeName);
+	JsonUserDefinedType["HeaderBaseName"] = ToJson(GetNativizedHeaderBaseName(InUserDefinedStruct));
+	JsonUserDefinedType["NativePath"] = GetNativePath(InUserDefinedStruct);
+	JsonUserDefinedType["Dependencies"] = JsonDependencies;
+	JsonUserDefinedType["Fields"] = JsonFields;
+	return JsonUserDefinedType;
+}
+
+inja::json FRigVMCodeConverter::ToJson(const UUserDefinedEnum* InUserDefinedEnum)
+{
+	inja::json JsonEnumerators = inja::json::array();
+	for (int32 Index = 0; Index < InUserDefinedEnum->NumEnums(); Index++)
+	{
+		const FString RawName = InUserDefinedEnum->GetNameStringByIndex(Index);
+
+		// Every user defined enum carries a trailing _MAX it does not let the author edit. Emitting it
+		// would put engine bookkeeping in the generated type, and UHT provides its own.
+		if (RawName.EndsWith(TEXT("_MAX"), ESearchCase::CaseSensitive))
+		{
+			continue;
+		}
+
+		// The raw name is emitted verbatim because ExportText prints an enum by name, so renaming it
+		// would make a nativized rig log differently than the bytecode one for identical data.
+		if (SanitizeName(RawName) != RawName)
+		{
+			UE_LOGF(LogRigVMDeveloper, Error, "Cannot nativize enumerator '%ls' of user defined enum '%ls': the name is not a valid C++ identifier, and changing it would stop values round tripping as text.",
+				*RawName, *InUserDefinedEnum->GetPathName());
+			bHasError = true;
+			return nullptr;
+		}
+
+		inja::json JsonEnumerator = inja::json::object();
+		JsonEnumerator["Name"] = ToJson(RawName);
+		JsonEnumerator["AuthoredName"] = ToJson(InUserDefinedEnum->GetAuthoredNameStringByIndex(Index));
+		JsonEnumerator["Value"] = InUserDefinedEnum->GetValueByIndex(Index);
+		JsonEnumerators.push_back(JsonEnumerator);
+	}
+
+	inja::json JsonUserDefinedEnum = inja::json::object();
+	JsonUserDefinedEnum["TypeName"] = ToJson(GetNativizedTypeName(InUserDefinedEnum));
+	// The layout check resolves the asset by its canonical name, so the two must stay distinct
+	// strings - see the self resolution guard in ValidateUserDefinedEnumLayout.
+	JsonUserDefinedEnum["CanonicalTypeName"] = ToJson(RigVMTypeUtils::CPPTypeFromEnum(InUserDefinedEnum));
+	JsonUserDefinedEnum["HeaderBaseName"] = ToJson(GetNativizedHeaderBaseName(InUserDefinedEnum));
+	JsonUserDefinedEnum["NativePath"] = GetNativePath(InUserDefinedEnum);
+	JsonUserDefinedEnum["UnderlyingType"] = ToJson(GetUnderlyingTypeName(InUserDefinedEnum));
+	JsonUserDefinedEnum["Enumerators"] = JsonEnumerators;
+	return JsonUserDefinedEnum;
+}
+
 inja::json FRigVMCodeConverter::ToJson(const FRigVMPropertyPath& InPropertyPath)
 {
 	inja::json JsonPropertyPath = inja::json::object();
 	JsonPropertyPath["Name"] = ToJson(InPropertyPath.GetName());
 	{
-		FString ParentNativeType = InPropertyPath.GetHeadCPPType();
+		// Not GetHeadCPPType: that reports a user defined struct by asset name, but the segment
+		// types below and the emitted Resolve_ signatures have to agree on one name space.
+		FString ParentNativeType;
+		if (!InPropertyPath.GetSegments().IsEmpty())
+		{
+			const FRigVMPropertyPathSegment& HeadSegment = InPropertyPath.GetSegments()[0];
+			if (HeadSegment.Type == ERigVMPropertyPathSegmentType::StructMember)
+			{
+				const UScriptStruct* OwnerStruct = Cast<UScriptStruct>(HeadSegment.Property->GetOwnerStruct());
+				check(OwnerStruct);
+				ParentNativeType = RigVMTypeUtils::GetUniqueStructTypeName(OwnerStruct);
+			}
+			else
+			{
+				ParentNativeType = GetCanonicalTypeForProperty(HeadSegment.Property);
+			}
+		}
+
 		inja::json JsonSegments = inja::json::array();
 		for (const FRigVMPropertyPathSegment& Segment : InPropertyPath.GetSegments())
 		{
@@ -1580,13 +1869,14 @@ inja::json FRigVMCodeConverter::ToJson(const FRigVMPropertyPath& InPropertyPath)
 					break;
 				}
 			}
-			FString ExtendedNativeType;
-			const FString NativeType = SegmentProperty->GetCPPType(&ExtendedNativeType);
+			const FString NativeType = GetCanonicalTypeForProperty(SegmentProperty);
 
-			JsonSegment["NativeType"] = ToJson(SanitizeNativeType(NativeType + ExtendedNativeType));
-			JsonSegment["ParentType"] = ToJson(ParentNativeType);
+			JsonSegment["NativeType"] = ToJson(SanitizeNativeType(NativeType));
+			// Sanitized at emission rather than when chained below: the Resolve_ signatures spell
+			// this as a C++ type, but the chain has to carry the canonical name forward.
+			JsonSegment["ParentType"] = ToJson(SanitizeNativeType(ParentNativeType));
 			JsonSegments.push_back(JsonSegment);
-			ParentNativeType = NativeType + ExtendedNativeType;
+			ParentNativeType = NativeType;
 		}
 		JsonPropertyPath["Segments"] = JsonSegments;
 	}
@@ -1608,9 +1898,7 @@ inja::json FRigVMCodeConverter::ToJson(ERigVMPinDirection InDirection, const FPr
 	const FStructProperty* StructProperty = CastField<FStructProperty>(InnerProperty);
 	const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(InnerProperty);
 
-	FString ExtendedType;
-	const FString BaseType = InProperty->GetCPPType(&ExtendedType);
-	JsonDescription["NativeType"] = ToJson(SanitizeNativeType(BaseType + ExtendedType));
+	JsonDescription["NativeType"] = ToJson(SanitizeNativeType(GetCanonicalTypeForProperty(InProperty)));
 	GetNativePathForProperty(InProperty, JsonDescription);
 	JsonDescription["IsArray"] = ArrayProperty != nullptr;
 	JsonDescription["IsStruct"] = StructProperty != nullptr;
@@ -1650,8 +1938,10 @@ const FString* FRigVMCodeConverter::FindPromotedVariableArgumentName(const FRigV
 		!PromotedVariablesPerCallable[CallableIndex].Contains(VariableIndex))
 	{
 		// Diagnostic. An inline callable promotes nothing and reaches its variables through the
-		// context, so a miss there is routine - hence Verbose. A miss against no callable at all,
-		// or against one that did promote, is what emits SHARED_FN_EXTERNAL_VAR_NOT_PROMOTED___.
+		// context, so a miss there is routine - hence Verbose. So is a miss outside any callable:
+		// only SharedFnOperand emits SHARED_FN_EXTERNAL_VAR_NOT_PROMOTED___, and top level code
+		// resolves through PropertyMap to the asset's own external variable just below.
+		const bool bIsTopLevel = CallableIndex == INDEX_NONE;
 		const bool bCallableIsValid = PromotedVariablesPerCallable.IsValidIndex(CallableIndex);
 		const int32 NumPromoted = bCallableIsValid ? PromotedVariablesPerCallable[CallableIndex].Num() : 0;
 
@@ -1664,7 +1954,7 @@ const FString* FRigVMCodeConverter::FindPromotedVariableArgumentName(const FRigV
 			}
 		}
 
-		if (!bCallableIsValid || NumPromoted > 0)
+		if (!bIsTopLevel && (!bCallableIsValid || NumPromoted > 0))
 		{
 			UE_LOGF(LogRigVMDeveloper, Warning,
 				"Promoted variable lookup missed: instruction %d, callable %d, register %d, promoted set { %ls}.",
@@ -1890,7 +2180,10 @@ bool FRigVMCodeConverter::ProcessDependency(const UObject* InObject)
 	{
 		return true;
 	}
-	if (!InObject->IsNative())
+	// User defined structs and enums are assets, so they are never native. Each gets a generated
+	// nativized type instead, whose header the templates include rather than this dependency scan.
+	const bool bIsUserDefinedType = InObject->IsA<UUserDefinedStruct>() || InObject->IsA<UUserDefinedEnum>();
+	if (!InObject->IsNative() && !bIsUserDefinedType)
 	{
 		UE_LOGF(LogRigVMDeveloper, Error, "Unsupported non-native dependency: '%ls'", *InObject->GetPathName());
 		bHasError = true;
@@ -1957,6 +2250,173 @@ void FRigVMCodeConverter::ProcessInclude(const FString& InInclude)
 	Includes.AddUnique(InInclude);
 }
 
+FString FRigVMCodeConverter::GetCallableIncludePath(const FRigVMCallableInfo* InCallable, const FString& InUniqueShortName) const
+{
+	const FString BareHeaderName = InUniqueShortName + TEXT("_NativizedFn.h");
+	if (!InCallable)
+	{
+		return BareHeaderName;
+	}
+
+	// The callable's name is '<host object path>:<function name>', so the owning package is
+	// everything before the object name.
+	FString OwningPackagePath = InCallable->Name.ToString();
+	OwningPackagePath.Split(TEXT("."), &OwningPackagePath, nullptr);
+
+	const FString AssetPackagePath = (EditorAsset && EditorAsset->GetObject())
+		? EditorAsset->GetObject()->GetOutermost()->GetName() : FString();
+
+	// Ours to emit: it lands next to the file that includes it, and it has no registry entry yet
+	// anyway - the bare name is both what resolves and what the file will be called.
+	if (AssetPackagePath.IsEmpty() || OwningPackagePath.IsEmpty() || OwningPackagePath == AssetPackagePath)
+	{
+		return BareHeaderName;
+	}
+
+	// Owned elsewhere, so it is already compiled into another module. Ask that module where it put
+	// the header instead of assuming a folder: the registry reports the path actually used, so any
+	// layout the owner chose works and none is baked in here.
+	const FRigVMFunction* RegisteredFunction = FRigVMRegistry_RWLock::Get().FindFunctionByCallableHash(
+		FRigVMRegistry_NoLock::GetNativizedCallableKey(InCallable->Name.ToString(), InCallable->FunctionHash));
+	if (!RegisteredFunction || !RegisteredFunction->Struct)
+	{
+		return BareHeaderName;
+	}
+
+	FString ModuleRelativePath;
+#if WITH_EDITOR
+	RegisteredFunction->Struct->GetStringMetaDataHierarchical(TEXT("ModuleRelativePath"), &ModuleRelativePath);
+#endif
+	if (ModuleRelativePath.IsEmpty())
+	{
+		return BareHeaderName;
+	}
+
+	// A dependent module's include path starts inside Public, so that prefix is not part of the
+	// include. Private is stripped the same way: it cannot be included across modules at all, and
+	// reporting the real relative path says more about why than a bare name would.
+	static const FString PublicPrefix = TEXT("Public/");
+	static const FString PrivatePrefix = TEXT("Private/");
+	if (ModuleRelativePath.StartsWith(PublicPrefix))
+	{
+		return ModuleRelativePath.Mid(PublicPrefix.Len());
+	}
+	if (ModuleRelativePath.StartsWith(PrivatePrefix))
+	{
+		return ModuleRelativePath.Mid(PrivatePrefix.Len());
+	}
+	return ModuleRelativePath;
+}
+
+void FRigVMCodeConverter::AddUserDefinedType(const UObject* InCPPTypeObject)
+{
+	// TArray<T> and T share a CPPTypeObject, so AddUnique collapses them together.
+	if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(InCPPTypeObject))
+	{
+		UserDefinedStructs.AddUnique(UserDefinedStruct);
+	}
+	else if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(InCPPTypeObject))
+	{
+		UserDefinedEnums.AddUnique(UserDefinedEnum);
+	}
+}
+
+bool FRigVMCodeConverter::DiscoverUserDefinedTypes()
+{
+	UserDefinedStructs.Reset();
+	UserDefinedEnums.Reset();
+
+	// The members RunConversion reads allow a source that is not a VM, but every caller today
+	// supplies one. Without a VM there is no registry to walk, so there is nothing to discover -
+	// a compilation-data source would have to be handed its types rather than find them here.
+	if (!VM)
+	{
+		return true;
+	}
+
+	// Forced because the CVar that gates localized registries would otherwise skip creation.
+	if (!VM->CreateLocalizedRegistryIfRequired(true))
+	{
+		UE_LOGF(LogRigVMDeveloper, Error, "Unable to create the localized registry for '%ls'. User defined types cannot be discovered.", *VM->GetPathName());
+		bHasError = true;
+		return false;
+	}
+
+	const FRigVMRegistry_NoLock* LocalizedRegistry = VM->GetLocalizedRegistry();
+	if (!ensureMsgf(LocalizedRegistry, TEXT("FRigVMCodeConverter: Localized registry is null for '%s'"), *VM->GetPathName()))
+	{
+		bHasError = true;
+		return false;
+	}
+
+	for (int32 TypeIndex = 0; TypeIndex < LocalizedRegistry->NumTypes_NoLock(); TypeIndex++)
+	{
+		AddUserDefinedType(LocalizedRegistry->GetType_NoLock(TypeIndex).CPPTypeObject);
+	}
+
+	// The localized registry does not cover every external variable type: one reached only through
+	// property paths is absent from it. The variable descriptions are authoritative, so read those too.
+	for (const FRigVMGraphVariableDescription& Variable : SourceVariables)
+	{
+		AddUserDefinedType(Variable.CPPTypeObject.Get());
+	}
+
+	// A type reached only as another struct's field never enters the registry. Index based so
+	// that structs appended below are expanded in turn, making the closure transitive.
+	for (int32 StructIndex = 0; StructIndex < UserDefinedStructs.Num(); StructIndex++)
+	{
+		for (TFieldIterator<const FProperty> FieldIt(UserDefinedStructs[StructIndex]); FieldIt; ++FieldIt)
+		{
+			const FProperty* Field = *FieldIt;
+			while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Field))
+			{
+				Field = ArrayProperty->Inner;
+			}
+
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Field))
+			{
+				AddUserDefinedType(StructProperty->Struct);
+			}
+			else
+			{
+				AddUserDefinedType(GetEnumForProperty(Field));
+			}
+		}
+	}
+
+	// Sort by path so generated output is stable across runs - registry order is not.
+	const auto ByPathName = [](const UObject* A, const UObject* B) -> bool
+	{
+		return A->GetPathName().Compare(B->GetPathName()) < 0;
+	};
+	Algo::Sort(UserDefinedStructs, ByPathName);
+	Algo::Sort(UserDefinedEnums, ByPathName);
+
+	// Registered here, before any producer runs, so every emitted C++ type picks up the
+	// nativized name while the canonical name stays free to resolve to the asset.
+	for (const UUserDefinedStruct* UserDefinedStruct : UserDefinedStructs)
+	{
+		NativeTypeMap.Add(RigVMTypeUtils::GetUniqueStructTypeName(UserDefinedStruct), GetNativizedTypeName(UserDefinedStruct));
+	}
+	for (const UUserDefinedEnum* UserDefinedEnum : UserDefinedEnums)
+	{
+		NativeTypeMap.Add(RigVMTypeUtils::CPPTypeFromEnum(UserDefinedEnum), GetNativizedTypeName(UserDefinedEnum));
+	}
+
+	for (const UUserDefinedStruct* UserDefinedStruct : UserDefinedStructs)
+	{
+		UE_LOGF(LogRigVMDeveloper, Display, "Discovered user defined struct '%ls' (%ls).",
+			*UserDefinedStruct->GetPathName(), *RigVMTypeUtils::GetUniqueStructTypeName(UserDefinedStruct));
+	}
+	for (const UUserDefinedEnum* UserDefinedEnum : UserDefinedEnums)
+	{
+		UE_LOGF(LogRigVMDeveloper, Display, "Discovered user defined enum '%ls' (%ls).",
+			*UserDefinedEnum->GetPathName(), *RigVMTypeUtils::CPPTypeFromEnum(UserDefinedEnum));
+	}
+
+	return true;
+}
+
 FString FRigVMCodeConverter::SanitizeName(const FString& InString)
 {
 	FString Result = InString;
@@ -1998,6 +2458,13 @@ FString FRigVMCodeConverter::SanitizeNativeType(const FString& InString) const
 	if (const FString* RemappedNativeType = NativeTypeMap.Find(Result))
 	{
 		return *RemappedNativeType;
+	}
+
+	// A remapped element type has to survive being wrapped in an array. The whole string lookup
+	// above still wins, so the 2D array wrappers keep their own remap.
+	if (RigVMTypeUtils::IsArrayType(Result))
+	{
+		return RigVMTypeUtils::ArrayTypeFromBaseType(SanitizeNativeType(RigVMTypeUtils::BaseTypeFromArrayType(Result)));
 	}
 	return Result;
 }
@@ -2090,6 +2557,42 @@ inja::json FRigVMCodeConverter::GetNativePath(const UObject* InObject)
 	return ToJson(PathName);
 }
 
+const UEnum* FRigVMCodeConverter::GetEnumForProperty(const FProperty* InProperty)
+{
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		return EnumProperty->GetEnum();
+	}
+	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
+	{
+		return ByteProperty->Enum;
+	}
+	return nullptr;
+}
+
+FString FRigVMCodeConverter::GetCanonicalTypeForProperty(const FProperty* InProperty)
+{
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+	{
+		return RigVMTypeUtils::GetUniqueStructTypeName(StructProperty->Struct);
+	}
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
+	{
+		return RigVMTypeUtils::ArrayTypeFromBaseType(GetCanonicalTypeForProperty(ArrayProperty->Inner));
+	}
+	// GetCPPType reports a user defined enum as its bare asset name, which names no C++ type and
+	// matches no registry entry. Native enums are left alone deliberately: a byte enum reports
+	// TEnumAsByte<E>, and substituting the bare name there would change the property's size.
+	if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(GetEnumForProperty(InProperty)))
+	{
+		return RigVMTypeUtils::CPPTypeFromEnum(UserDefinedEnum);
+	}
+
+	FString ExtendedType;
+	const FString BaseType = InProperty->GetCPPType(&ExtendedType);
+	return BaseType + ExtendedType;
+}
+
 const FRigVMMemoryStorageStruct* FRigVMCodeConverter::GetMemoryByType(ERigVMMemoryType InMemoryType) const
 {
 	switch (InMemoryType)
@@ -2131,9 +2634,7 @@ FString FRigVMCodeConverter::GetNativeTypeForOperand(const FRigVMOperand& InOper
 		if (InOperand.GetRegisterOffset() != INDEX_NONE)
 		{
 			const FRigVMPropertyPath& PropertyPath = (*ExternalPropertyPaths)[InOperand.GetRegisterOffset()];
-			FString ExtendedType;
-			FString BaseType = PropertyPath.GetTailProperty()->GetCPPType(&ExtendedType);
-			CPPTypeString = BaseType + ExtendedType;
+			CPPTypeString = GetCanonicalTypeForProperty(PropertyPath.GetTailProperty());
 		}
 		else
 		{
@@ -2177,10 +2678,8 @@ FString FRigVMCodeConverter::GetNativeTypeForOperand(const FRigVMOperand& InOper
 				}
 			}
 		}
-		
-		FString ExtendedType;
-		FString BaseType = Property->GetCPPType(&ExtendedType);
-		CPPTypeString = BaseType + ExtendedType;
+
+		CPPTypeString = GetCanonicalTypeForProperty(Property);
 	}
 	return CPPTypeString;
 }

@@ -41,6 +41,7 @@ public:
 
 	static const FName Column_ModuleName;
 	static const FName Column_Warnings;
+	static const FName Column_Nativized;
 	static const FName Column_Connector;
 	static const FName Column_ModuleClass;
 	static const FName Column_ModuleTags;

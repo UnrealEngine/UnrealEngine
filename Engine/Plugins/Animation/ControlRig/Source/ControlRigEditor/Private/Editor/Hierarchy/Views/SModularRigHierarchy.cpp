@@ -9,6 +9,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "ControlRigModularRigCommands.h"
 #include "IContentBrowserSingleton.h"
+#include "RigVMHost.h"
 #include "Dialog/SCustomDialog.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Editor/ControlRigContextMenuContext.h"
@@ -80,6 +81,21 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 		]
 
+	+ SHeaderRow::Column(SModularRigHierarchyTreeView::Column_Nativized)
+		.DefaultLabel(LOCTEXT("NativizedColumnLabel", "Nativized"))
+		.DefaultTooltip(LOCTEXT("NativizedColumnTooltip", "Whether each module runs nativized C++ or the bytecode VM."))
+		.HAlignCell(HAlign_Center)
+		.VAlignCell(VAlign_Center)
+		.HAlignHeader(HAlign_Center)
+		.VAlignHeader(VAlign_Center)
+		.FixedWidth(16.f)
+		[
+			SNew(SImage)
+			.DesiredSizeOverride(FVector2D(10.0, 10.0))
+			.Image(FAppStyle::GetBrush("Icons.Event"))
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		]
+
 	+ SHeaderRow::Column(SModularRigHierarchyTreeView::Column_ModuleName)
 		.ShouldGenerateWidget(true)
 		.DefaultLabel(LOCTEXT("ModuleNameColumnLabel", "Module"))
@@ -126,6 +142,11 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 	
 	const bool bShowModuleTagsColumn = !Settings->ModularRigHierarchyHiddenColums.Contains(SModularRigHierarchyTreeView::Column_ModuleTags);
 	HeaderRowWidget->SetShowGeneratedColumn(SModularRigHierarchyTreeView::Column_ModuleTags, bShowModuleTagsColumn);
+
+	// With nativization off no module can ever run nativized, so the column would report a constant.
+	const bool bShowNativizedColumn = URigVMHost::IsNativizationEnabled()
+		&& !Settings->ModularRigHierarchyHiddenColums.Contains(SModularRigHierarchyTreeView::Column_Nativized);
+	HeaderRowWidget->SetShowGeneratedColumn(SModularRigHierarchyTreeView::Column_Nativized, bShowNativizedColumn);
 
 	ChildSlot
 	[
@@ -315,6 +336,12 @@ void SModularRigHierarchy::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SModularRigHierarchy::AreAnyConnectorVisibilityFlagsSet, EModularRigHierarchyEditorConnectorVisibilityFlags::ShowUnresolvedConnectors)
 	);
+
+	CommandList->MapAction(Commands.ToggleShowNativizedColumn,
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::ToggleNativizedColumnVisibility),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SModularRigHierarchy::IsNativizedColumnVisible)
+	);
 }
 
 FReply SModularRigHierarchy::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -369,6 +396,20 @@ void SModularRigHierarchy::OnHiddenColumnsListChanged()
 
 		TreeView->RequestTreeRefresh();
 	}
+}
+
+void SModularRigHierarchy::ToggleNativizedColumnVisibility()
+{
+	if (HeaderRowWidget.IsValid())
+	{
+		// Persisting is left to OnHiddenColumnsListChanged, which the header row fires from here
+		HeaderRowWidget->SetShowGeneratedColumn(SModularRigHierarchyTreeView::Column_Nativized, !IsNativizedColumnVisible());
+	}
+}
+
+bool SModularRigHierarchy::IsNativizedColumnVisible() const
+{
+	return HeaderRowWidget.IsValid() && HeaderRowWidget->IsColumnGenerated(SModularRigHierarchyTreeView::Column_Nativized);
 }
 
 TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SModularRigHierarchy::GetSelectedItems() const
@@ -480,6 +521,22 @@ TSharedRef<SWidget> SModularRigHierarchy::OnGetOptionsMenu()
 		);
 	}
 	MenuBuilder.EndSection();
+
+	// The nativized column is the only entry in this section, so the section goes with it.
+	if (URigVMHost::IsNativizationEnabled())
+	{
+		MenuBuilder.BeginSection("ColumnOptions", LOCTEXT("ColumnOptions", "Columns"));
+		{
+			MenuBuilder.AddMenuEntry(
+				FControlRigModularRigCommands::Get().ToggleShowNativizedColumn,
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Event"))
+			);
+		}
+		MenuBuilder.EndSection();
+	}
 
 	return MenuBuilder.MakeWidget();
 }

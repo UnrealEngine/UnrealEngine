@@ -248,6 +248,14 @@ public:
 	UFUNCTION()
 	RIGVM_API virtual FString GetRigVMFunctionName(int32 InFunctionIndex) const;
 
+#if WITH_EDITOR
+	// True if the instruction runs a nativized callable rather than the interpreted function it
+	// was written as. Such a callsite compiles to an Execute op naming one of the structs
+	// nativization emits, where an interpreted one would have been an InvokeCallable.
+	// Editor only - the meta this reads is stripped from cooked builds.
+	RIGVM_API bool IsNativizedInstruction(int32 InInstructionIndex) const;
+#endif
+
 	// Returns a memory storage by type
 	RIGVM_API virtual FRigVMMemoryStorageStruct* GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType);
 	RIGVM_API virtual const FRigVMMemoryStorageStruct* GetMemoryByType(const FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType) const;

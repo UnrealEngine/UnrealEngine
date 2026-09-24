@@ -442,6 +442,11 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 {
 	if (VM)
 	{
+#if WITH_EDITOR
+		// Taken before the queue is built so the rig's own per-event work lands in the total.
+		const uint64 ExecutionStartCycles = FPlatformTime::Cycles64();
+#endif
+
 		FRigVMExtendedExecuteContext& ModularRigContext = GetRigVMExtendedExecuteContext();
 		const FControlRigExecuteContext& PublicContext = ModularRigContext.GetPublicDataSafe<FControlRigExecuteContext>();
 		const FRigUnitContext& UnitContext = PublicContext.UnitContext;
@@ -480,6 +485,7 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 		if (EventQueueToRun.IsEmpty() || EventQueueToRun[0] == InEventName)
 		{
 			LastExecutedElements.Reset();
+			AccumulatedExecutionMicroSeconds = 0.0;
 		}
 #endif
 
@@ -491,11 +497,15 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 		}
 
 #if WITH_EDITOR
+		// An evaluation calls this once per event, so accrue here and let the last one publish.
+		AccumulatedExecutionMicroSeconds += static_cast<double>(FPlatformTime::Cycles64() - ExecutionStartCycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
+
 		// copy the elements over while applying a lock
 		if (EventQueueToRun.IsEmpty() || EventQueueToRun.Last() == InEventName)
 		{
 			UE::TWriteScopeLock WriteLock(LastExecutionQueueLock);
 			LastExecutionQueue.Elements = LastExecutedElements;
+			LastExecutionQueue.TotalDurationInMicroSeconds = AccumulatedExecutionMicroSeconds;
 			LastExecutedElements.Reset();
 		}
 #endif
@@ -524,6 +534,67 @@ const TArray<FName>& UModularRig::GetSupportedEvents() const
 	}
 	return SupportedEvents;
 }
+
+void UModularRig::GetNativizedExecutionStatus(int32& OutNativizedCount, int32& OutTotalCount) const
+{
+	OutNativizedCount = 0;
+	OutTotalCount = 0;
+
+	// A module with no rig yet still counts towards the total; omitting it would overstate the result.
+	ForEachModule([&OutNativizedCount, &OutTotalCount](const FRigModuleInstance* InModule) -> bool
+	{
+		if (InModule == nullptr)
+		{
+			return true;
+		}
+
+		// Delegated rather than read off the module's VM, so this never calls GetVM() and constructs
+		// one from what is only a status query.
+		int32 ModuleNativizedCount = 0;
+		int32 ModuleTotalCount = 1;
+		if (const UControlRig* ModuleRig = InModule->GetRig())
+		{
+			ModuleRig->GetNativizedExecutionStatus(ModuleNativizedCount, ModuleTotalCount);
+		}
+
+		OutNativizedCount += ModuleNativizedCount;
+		OutTotalCount += ModuleTotalCount;
+		return true;
+	});
+}
+
+bool UModularRig::CanSwapVMToNativized() const
+{
+	bool bAnyModuleCanSwap = false;
+	ForEachModule([&bAnyModuleCanSwap](const FRigModuleInstance* InModule) -> bool
+	{
+		const UControlRig* ModuleRig = InModule ? InModule->GetRig() : nullptr;
+		if (ModuleRig && ModuleRig->CanSwapVMToNativized())
+		{
+			bAnyModuleCanSwap = true;
+			return false;
+		}
+		return true;
+	});
+	return bAnyModuleCanSwap;
+}
+
+#if WITH_EDITOR
+
+void UModularRig::EnableNativizedVM(bool bEnable)
+{
+	ForEachModule([bEnable](const FRigModuleInstance* InModule) -> bool
+	{
+		if (UControlRig* ModuleRig = InModule ? InModule->GetRig() : nullptr)
+		{
+			ModuleRig->EnableNativizedVM(bEnable);
+		}
+		return true;
+	});
+	Super::EnableNativizedVM(bEnable);
+}
+
+#endif
 
 void UModularRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const
 {

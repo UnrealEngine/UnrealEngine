@@ -1370,28 +1370,38 @@ const FRigVMFunction* FRigVMRegistry_NoLock::FindFunctionByCallableHash_NoLock(u
 	return nullptr;
 }
 
+uint32 FRigVMRegistry_NoLock::GetNativizedCallableKey(const FString& InFunctionHeaderName, uint32 InFunctionHash)
+{
+	// Hashed from the string rather than an FName so the value survives a new session, matching how
+	// the generator derives the header hash half of a callable's file name.
+	return HashCombine(GetTypeHash(InFunctionHeaderName), InFunctionHash);
+}
+
+bool FRigVMRegistry_NoLock::IsNativizedCallableStruct(const UScriptStruct* InScriptStruct)
+{
+#if WITH_EDITOR
+	// GetMetaData returns an empty FString if the key is not present, so IsEmpty() safely
+	// indicates absence.
+	return InScriptStruct && !InScriptStruct->GetMetaData(NativizedCallableHashMetaName).IsEmpty();
+#else
+	return false;
+#endif
+}
+
 int32 FRigVMRegistry_NoLock::RegisterNativizedCallables_NoLock()
 {
 #if WITH_EDITOR
-	static const FName NativizedCallableHashMeta(TEXT("NativizedCallableHash"));
 	int32 Count = 0;
 
 	for (int32 FunctionIndex = 0; FunctionIndex < Functions.Num(); ++FunctionIndex)
 	{
 		const FRigVMFunction& Function = Functions[FunctionIndex];
-		if (Function.Struct == nullptr)
+		if (!IsNativizedCallableStruct(Function.Struct))
 		{
 			continue;
 		}
 
-		// Check for NativizedCallableHash metadata on the USTRUCT.
-		// GetMetaData returns an empty FString if the key is not present,
-		// so IsEmpty() safely indicates absence.
-		const FString& HashStr = Function.Struct->GetMetaData(NativizedCallableHashMeta);
-		if (HashStr.IsEmpty())
-		{
-			continue;
-		}
+		const FString& HashStr = Function.Struct->GetMetaData(NativizedCallableHashMetaName);
 
 		const uint32 CallableHash = static_cast<uint32>(FCString::Strtoui64(*HashStr, nullptr, 10));
 		if (CallableHash == 0)
@@ -2478,6 +2488,16 @@ bool FRigVMRegistry_NoLock::IsAllowedType_NoLock(const UEnum* InEnum) const
 	{
 		return false;
 	}
+
+#if WITH_EDITORONLY_DATA
+	// A nativized enum stands in for a user defined enum asset that is already registered, so
+	// registering it too would offer generated internals as a pin type. Unlike a native struct,
+	// which needs an explicit AllowedStructs opt in, every UEnum is registered unless screened.
+	if(InEnum->HasMetaData(TEXT("RigVMNativized")))
+	{
+		return false;
+	}
+#endif
 
 	return !InEnum->HasAnyFlags(DisallowedFlags()) && InEnum->HasAllFlags(NeededFlags());
 }
