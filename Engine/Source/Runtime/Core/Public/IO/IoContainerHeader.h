@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
 #include "IO/IoContainerId.h"
+#include "IO/IoStatus.h"
 #include "IO/PackageId.h"
 #include "Serialization/MappedName.h"
 #include "UObject/NameBatchSerialization.h"
@@ -125,4 +127,5 @@ struct FIoContainerHeader
 	FIoContainerHeaderSoftPackageReferences SoftPackageReferences;
 
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader);
+	[[nodiscard]] static CORE_API TIoStatusOr<FIoContainerHeader> Trim(const FIoContainerHeader& Header, TConstArrayView<FPackageId> ToKeep);
 };
