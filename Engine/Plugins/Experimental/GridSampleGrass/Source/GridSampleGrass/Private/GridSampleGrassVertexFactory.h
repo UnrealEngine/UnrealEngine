@@ -18,7 +18,17 @@ typedef TUniformBufferRef<FGridSampleGrassVFUniformParameters> FGridSampleGrassV
 /** One packed instance record: uint4, written by GridSampleGrassExpand.usf and read as three vertex attributes. */
 inline constexpr uint32 GridSampleGrassInstanceRecordBytes = 16;
 
-/** Per-instance data is the 16-byte compute-written record, bound as classic instancing streams: mobile has no manual vertex fetch, so the VS does no SRV reads. */
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGridSampleGrassManualFetchVFUniformParameters, )
+	SHADER_PARAMETER(uint32, InstanceOffset)
+	SHADER_PARAMETER(uint32, VertexOffset)
+	SHADER_PARAMETER_SRV(Buffer<uint4>, Instances)
+	SHADER_PARAMETER_SRV(Buffer<float>, Positions)
+	SHADER_PARAMETER_SRV(Buffer<uint>, UVs)
+	SHADER_PARAMETER_SRV(Buffer<float4>, Normals)
+	SHADER_PARAMETER_SRV(Buffer<float4>, Colors)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+/** Mesh and packed instance data, read through vertex streams or manual buffer fetches. */
 class FGridSampleGrassVertexFactory : public FVertexFactory
 {
 	DECLARE_VERTEX_FACTORY_TYPE(FGridSampleGrassVertexFactory);
@@ -42,11 +52,15 @@ public:
 	};
 
 	static bool ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+	static bool UsesManualVertexFetch(EShaderPlatform Platform);
 	static void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
 
 	void SetData(FRHICommandListBase& RHICmdList, const FDataType& InData);
 	void SetUniformBuffer(const FGridSampleGrassVFUniformBufferRef& InUniformBuffer) { UniformBuffer = InUniformBuffer; }
 	FRHIUniformBuffer* GetUniformBuffer() const { return UniformBuffer; }
+	void SetFetchUniformBuffer(const TUniformBufferRef<FGridSampleGrassManualFetchVFUniformParameters>& InBuffer) { FetchUniformBuffer = InBuffer; }
+	FRHIUniformBuffer* GetFetchUniformBuffer() const { return FetchUniformBuffer; }
 
 	//~ Begin FRenderResource Interface
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -55,6 +69,7 @@ public:
 private:
 	FDataType Data;
 	FGridSampleGrassVFUniformBufferRef UniformBuffer;
+	TUniformBufferRef<FGridSampleGrassManualFetchVFUniformParameters> FetchUniformBuffer;
 };
 
 /** Cards share the instance layout, but their normal and vertex color are procedural constants. */

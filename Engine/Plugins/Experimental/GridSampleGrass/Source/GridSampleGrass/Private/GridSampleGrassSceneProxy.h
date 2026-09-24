@@ -313,15 +313,15 @@ namespace GridSampleGrassClumpMesh
 /** Wrapped in FVertexBuffer/FIndexBuffer so vertex streams can reference them. */
 struct FGridSampleGrassClumpBuffers
 {
-	FVertexBuffer PositionBuffer;
-	FVertexBuffer NormalBuffer;
-	FVertexBuffer ColorBuffer;
-	FVertexBuffer UVBuffer;
+	FVertexBufferWithSRV PositionBuffer;
+	FVertexBufferWithSRV NormalBuffer;
+	FVertexBufferWithSRV ColorBuffer;
+	FVertexBufferWithSRV UVBuffer;
 	FIndexBuffer IndexBuffer;
 	uint32 NumVertices = 0;
 	uint32 NumIndices = 0;
 
-	void Create(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, const FGridSampleGrassClumpGeometry& Geometry);
+	void Create(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, const FGridSampleGrassClumpGeometry& Geometry, bool bManualVertexFetch = false);
 	void Release();
 };
 
@@ -440,12 +440,16 @@ private:
 	int32 AtlasTileSizePx = 256;
 
 	void UpdateFrameUniformBuffers(FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode);
+	void UpdateManualFetchBuffers(FRDGBuilder& GraphBuilder);
 	float UpdateDynamicDensityScale(const FSceneView& View);
 
 	/** Clump mesh buffers indexed [Type * GridSampleGrassMeshSlotsPerType + mesh slot]. */
 	TArray<FGridSampleGrassClumpBuffers> ClumpBuffers;
 	/** Same order as BinTable; each bakes its bin's buffer offsets into its stream offsets. */
 	TIndirectArray<FGridSampleGrassVertexFactory> VertexFactories;
+	FShaderResourceViewRHIRef FetchInstanceSRV;
+	FBufferRHIRef FetchHullPositionBuffer;
+	FBufferRHIRef FetchHullUVBuffer;
 	/** Points at this frame's pooled instance buffer RHI. */
 	FVertexBuffer InstanceBufferWrapper;
 	FGridSampleGrassVFUniformBufferRef FrameUniformBuffer;

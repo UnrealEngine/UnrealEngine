@@ -187,7 +187,7 @@ void Build(const FGridSampleGrassTypeDesc& Type, int32 Lod, float InFootprintSca
 
 } // namespace GridSampleGrassClumpMesh
 
-void FGridSampleGrassClumpBuffers::Create(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, const FGridSampleGrassClumpGeometry& Geometry)
+void FGridSampleGrassClumpBuffers::Create(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, const FGridSampleGrassClumpGeometry& Geometry, bool bManualVertexFetch)
 {
 	PositionBuffer.InitResource(RHICmdList);
 	NormalBuffer.InitResource(RHICmdList);
@@ -195,10 +195,18 @@ void FGridSampleGrassClumpBuffers::Create(FRHICommandListBase& RHICmdList, const
 	UVBuffer.InitResource(RHICmdList);
 	IndexBuffer.InitResource(RHICmdList);
 
-	PositionBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVector3f>(RHICmdList, DebugName, MakeConstArrayView(Geometry.Positions));
-	NormalBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FPackedNormal>(RHICmdList, DebugName, MakeConstArrayView(Geometry.Normals));
-	ColorBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FColor>(RHICmdList, DebugName, MakeConstArrayView(Geometry.Colors));
-	UVBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVector2DHalf>(RHICmdList, DebugName, MakeConstArrayView(Geometry.UVs));
+	const EBufferUsageFlags FetchFlags = bManualVertexFetch ? EBufferUsageFlags::ShaderResource : EBufferUsageFlags::None;
+	PositionBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVector3f>(RHICmdList, DebugName, FetchFlags, MakeConstArrayView(Geometry.Positions));
+	NormalBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FPackedNormal>(RHICmdList, DebugName, FetchFlags, MakeConstArrayView(Geometry.Normals));
+	ColorBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FColor>(RHICmdList, DebugName, FetchFlags, MakeConstArrayView(Geometry.Colors));
+	UVBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FVector2DHalf>(RHICmdList, DebugName, FetchFlags, MakeConstArrayView(Geometry.UVs));
+	if (bManualVertexFetch)
+	{
+		PositionBuffer.ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(PositionBuffer.VertexBufferRHI, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32_FLOAT));
+		NormalBuffer.ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(NormalBuffer.VertexBufferRHI, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R8G8B8A8_SNORM));
+		ColorBuffer.ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(ColorBuffer.VertexBufferRHI, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R8G8B8A8));
+		UVBuffer.ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(UVBuffer.VertexBufferRHI, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32_UINT));
+	}
 	TArray<uint16> Indices = Geometry.Indices;
 	Indices.AddZeroed(3);
 	IndexBuffer.IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray<uint16>(RHICmdList, DebugName, MakeConstArrayView(Indices));
@@ -646,6 +654,7 @@ FPrimitiveViewRelevance FGridSampleGrassSceneProxy::GetViewRelevance(const FScen
 void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
 	InstanceBufferWrapper.InitResource(RHICmdList);
+	const bool bManualVertexFetch = FGridSampleGrassVertexFactory::UsesManualVertexFetch(GetScene().GetShaderPlatform());
 
 	ClumpBuffers.SetNum((int32)Config.NumTypes * GridSampleGrassMeshSlotsPerType);
 	for (uint32 TypeIndex = 0; TypeIndex < Config.NumTypes; ++TypeIndex)
@@ -654,7 +663,7 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 		// Always built: the impostor capture reads this clump.
 		FGridSampleGrassClumpGeometry Geometry;
 		GridSampleGrassClumpMesh::Build(Config.Types[TypeIndex], 0, 1.0f, Config.PlacementSeed, Config.CaptureTrianglesPerBlade, GridSampleGrassBladesPerClumpLod0, Geometry);
-		ClumpBuffers[TypeBase + GridSampleGrassMeshSlotCapture].Create(RHICmdList, TEXT("GridSampleGrass.ClumpCapture"), Geometry);
+		ClumpBuffers[TypeBase + GridSampleGrassMeshSlotCapture].Create(RHICmdList, TEXT("GridSampleGrass.ClumpCapture"), Geometry, bManualVertexFetch);
 		for (uint32 RingIndex = 0; RingIndex < Config.NumRings; ++RingIndex)
 		{
 			// Only the ring that owns its own slot builds; the others resolved to a slot already filled.
@@ -666,7 +675,7 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 			const bool bMerged = Config.RingContents[RingIndex] == EGridSampleGrassRingContent::MergedClump;
 			const int32 Lod = bMerged ? 2 : ((Config.RingBladesPerClump[RingIndex] == GridSampleGrassBladesPerClumpLod0) ? 0 : 1);
 			GridSampleGrassClumpMesh::Build(Config.Types[TypeIndex], Lod, Config.RingFootprintScales[RingIndex], Config.PlacementSeed, Config.RingTrianglesPerBlade[RingIndex], Config.RingBladesPerClump[RingIndex], Geometry);
-			ClumpBuffers[TypeBase + Slot].Create(RHICmdList, bMerged ? TEXT("GridSampleGrass.MergedClump") : TEXT("GridSampleGrass.Clump"), Geometry);
+			ClumpBuffers[TypeBase + Slot].Create(RHICmdList, bMerged ? TEXT("GridSampleGrass.MergedClump") : TEXT("GridSampleGrass.Clump"), Geometry, bManualVertexFetch);
 		}
 	}
 
@@ -736,6 +745,9 @@ void FGridSampleGrassSceneProxy::DestroyRenderThreadResources()
 		VertexFactory.ReleaseResource();
 	}
 	VertexFactories.Empty();
+	FetchInstanceSRV.SafeRelease();
+	FetchHullPositionBuffer.SafeRelease();
+	FetchHullUVBuffer.SafeRelease();
 	for (FGridSampleGrassClumpBuffers& Buffers : ClumpBuffers)
 	{
 		Buffers.Release();
@@ -1138,11 +1150,17 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 
 	InstancePooled = GraphBuilder.ConvertToExternalBuffer(Outputs.InstanceBuffer);
 	ArgsPooled = GraphBuilder.ConvertToExternalBuffer(Outputs.IndirectArgsBuffer);
-	GraphBuilder.UseExternalAccessMode(Outputs.InstanceBuffer, ERHIAccess::VertexOrIndexBuffer);
+	const bool bManualVertexFetch = FGridSampleGrassVertexFactory::UsesManualVertexFetch(ShaderPlatform);
+	const ERHIAccess InstanceAccess = bManualVertexFetch ? ERHIAccess::SRVGraphicsNonPixel : ERHIAccess::VertexOrIndexBuffer;
+	GraphBuilder.UseExternalAccessMode(Outputs.InstanceBuffer, InstanceAccess);
 	GraphBuilder.UseExternalAccessMode(Outputs.IndirectArgsBuffer, ERHIAccess::IndirectArgs);
 
 	InstanceBufferWrapper.VertexBufferRHI = InstancePooled->GetRHI();
 	UpdateFrameUniformBuffers(GridArgs.NewOriginCell, DebugMode);
+	if (bManualVertexFetch)
+	{
+		UpdateManualFetchBuffers(GraphBuilder);
+	}
 }
 
 void FGridSampleGrassSceneProxy::UpdateFrameUniformBuffers(FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode)
@@ -1180,6 +1198,41 @@ void FGridSampleGrassSceneProxy::UpdateFrameUniformBuffers(FIntPoint OriginCell,
 	}
 }
 
+void FGridSampleGrassSceneProxy::UpdateManualFetchBuffers(FRDGBuilder& GraphBuilder)
+{
+	const bool bInstanceUnchanged = FetchInstanceSRV && FetchInstanceSRV->GetBuffer() == InstancePooled->GetRHI();
+	const FBufferRHIRef HullPositions = ImpostorState.bValid ? ImpostorState.HullPositionsPooled->GetRHI() : nullptr;
+	const FBufferRHIRef HullUVs = ImpostorState.bValid ? ImpostorState.HullUVsPooled->GetRHI() : nullptr;
+	if (bInstanceUnchanged && FetchHullPositionBuffer == HullPositions && FetchHullUVBuffer == HullUVs)
+	{
+		return;
+	}
+	if (!bInstanceUnchanged)
+	{
+		// The pooled view cache forces raw views; manual fetch uses a typed uint4 view.
+		FetchInstanceSRV = GraphBuilder.RHICmdList.CreateShaderResourceView(InstancePooled->GetRHI(), FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32G32B32A32_UINT));
+	}
+	FetchHullPositionBuffer = HullPositions;
+	FetchHullUVBuffer = HullUVs;
+	FGridSampleGrassManualFetchVFUniformParameters Parameters;
+	Parameters.Instances = FetchInstanceSRV;
+	for (int32 BinIndex = 0; BinIndex < VertexFactories.Num(); ++BinIndex)
+	{
+		const FGridSampleGrassBinInfo& Bin = BinTable[BinIndex];
+		if (Bin.Capacity == 0u || (Bin.bIsCard && !ImpostorState.bValid))
+		{
+			continue;
+		}
+		const FGridSampleGrassClumpBuffers& Buffers = ClumpBuffers[(int32)Bin.TypeIndex * GridSampleGrassMeshSlotsPerType + GetBinMeshSlot(Bin)];
+		Parameters.InstanceOffset = Bin.BaseInstance;
+		Parameters.VertexOffset = Bin.BaseVertex;
+		Parameters.Positions = Bin.bIsCard ? ImpostorState.HullPositionsPooled->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_R32_FLOAT)) : Buffers.PositionBuffer.ShaderResourceViewRHI.GetReference();
+		Parameters.UVs = Bin.bIsCard ? ImpostorState.HullUVsPooled->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_R32_UINT)) : Buffers.UVBuffer.ShaderResourceViewRHI.GetReference();
+		Parameters.Normals = Bin.bIsCard ? GNullColorVertexBuffer.VertexBufferSRV : Buffers.NormalBuffer.ShaderResourceViewRHI;
+		Parameters.Colors = Bin.bIsCard ? GNullColorVertexBuffer.VertexBufferSRV : Buffers.ColorBuffer.ShaderResourceViewRHI;
+		VertexFactories[BinIndex].SetFetchUniformBuffer(TUniformBufferRef<FGridSampleGrassManualFetchVFUniformParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame));
+	}
+}
 
 namespace GridSampleGrassGridmap
 {
@@ -1313,6 +1366,10 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 	FRDGBufferRef BinTableBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("GridSampleGrass.BinTable"), sizeof(FGridSampleGrassBinInfo), NumBins, Config.BinTable.GetData(), NumBins * sizeof(FGridSampleGrassBinInfo));
 
 	FRDGBufferDesc InstanceDesc = FRDGBufferDesc::CreateByteAddressDesc(TotalInstanceCapacity * GridSampleGrassInstanceRecordBytes);
+	if (FGridSampleGrassVertexFactory::UsesManualVertexFetch(Config.ShaderPlatform))
+	{
+		InstanceDesc.Usage &= ~EBufferUsageFlags::StructuredBuffer;
+	}
 	InstanceDesc.Usage |= EBufferUsageFlags::VertexBuffer;
 	FRDGBufferRef InstanceBuffer = GraphBuilder.CreateBuffer(InstanceDesc, TEXT("GridSampleGrass.Instances"));
 
@@ -1639,8 +1696,9 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 	State.HullPositionsPooled = GraphBuilder.ConvertToExternalBuffer(HullPositions);
 	State.HullUVsPooled = GraphBuilder.ConvertToExternalBuffer(HullUVs);
 	GraphBuilder.UseExternalAccessMode(Atlas, ERHIAccess::SRVMask);
-	GraphBuilder.UseExternalAccessMode(HullPositions, ERHIAccess::VertexOrIndexBuffer);
-	GraphBuilder.UseExternalAccessMode(HullUVs, ERHIAccess::VertexOrIndexBuffer);
+	const ERHIAccess HullAccess = FGridSampleGrassVertexFactory::UsesManualVertexFetch(Args.ShaderPlatform) ? ERHIAccess::SRVGraphicsNonPixel : ERHIAccess::VertexOrIndexBuffer;
+	GraphBuilder.UseExternalAccessMode(HullPositions, HullAccess);
+	GraphBuilder.UseExternalAccessMode(HullUVs, HullAccess);
 	State.bValid = true;
 }
 

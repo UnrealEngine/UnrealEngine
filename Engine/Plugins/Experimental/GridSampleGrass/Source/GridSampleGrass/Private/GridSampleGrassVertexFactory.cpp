@@ -6,8 +6,18 @@
 #include "MaterialDomain.h"
 #include "MeshDrawShaderBindings.h"
 #include "MeshMaterialShader.h"
+#include "ShaderPlatformCachedIniValue.h"
+
+static TAutoConsoleVariable<int32> CVarGridSampleGrassManualVertexFetch(
+	TEXT("r.GridSampleGrass.ManualVertexFetch"),
+	1,
+	TEXT("Grass vertex fetch mode.\n")
+	TEXT(" 0: vertex streams\n")
+	TEXT(" 1: manual buffer fetch (default)"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGridSampleGrassVFUniformParameters, "GridSampleGrassVF");
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGridSampleGrassManualFetchVFUniformParameters, "GridSampleGrassManualFetchVF");
 
 class FGridSampleGrassVertexFactoryShaderParameters : public FVertexFactoryShaderParameters
 {
@@ -31,6 +41,11 @@ public:
 	{
 		const FGridSampleGrassVertexFactory* GrassVertexFactory = static_cast<const FGridSampleGrassVertexFactory*>(VertexFactory);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGridSampleGrassVFUniformParameters>(), GrassVertexFactory->GetUniformBuffer());
+		const auto& FetchParameter = Shader->GetUniformBufferParameter<FGridSampleGrassManualFetchVFUniformParameters>();
+		if (FetchParameter.IsBound())
+		{
+			ShaderBindings.Add(FetchParameter, GrassVertexFactory->GetFetchUniformBuffer());
+		}
 	}
 };
 
@@ -50,6 +65,10 @@ bool FGridSampleGrassImpostorVertexFactory::ShouldCompilePermutation(const FVert
 void FGridSampleGrassVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	check(VertexInputStreamType == EVertexInputStreamType::Default);
+	if (UsesManualVertexFetch(GMaxRHIShaderPlatform))
+	{
+		return;
+	}
 
 	// Per-vertex mesh data.
 	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, 0, false));
@@ -71,6 +90,12 @@ void FGridSampleGrassVertexFactory::SetData(FRHICommandListBase& RHICmdList, con
 
 void FGridSampleGrassVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 {
+	if (UsesManualVertexFetch(GetShaderPlatform()))
+	{
+		InitDeclaration(FVertexDeclarationElementList());
+		return;
+	}
+
 	// Every stream is mandatory: the runtime declaration must keep the fixed stream indices GetPSOPrecacheVertexFetchElements declares, or precached PSOs never match.
 	check(Data.PositionComponent.VertexBuffer && Data.NormalComponent.VertexBuffer && Data.ColorComponent.VertexBuffer && Data.TexCoordComponent.VertexBuffer && Data.InstanceBuffer);
 
@@ -105,6 +130,18 @@ void FGridSampleGrassImpostorVertexFactory::ModifyCompilationEnvironment(const F
 {
 	FGridSampleGrassVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_IMPOSTOR"), 1);
+}
+
+void FGridSampleGrassVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_MANUAL_FETCH"), UsesManualVertexFetch(Parameters.Platform));
+}
+
+bool FGridSampleGrassVertexFactory::UsesManualVertexFetch(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> ManualVertexFetch(CVarGridSampleGrassManualVertexFetch.AsVariable());
+	return ManualVertexFetch.Get(Platform) != 0;
 }
 
 IMPLEMENT_VERTEX_FACTORY_TYPE(FGridSampleGrassVertexFactory, "/Plugin/GridSampleGrass/Private/GridSampleGrassVertexFactory.ush",
