@@ -58,6 +58,9 @@ public:
 	/** Shader types of shaders that are inlined in this shader map in the DDC. */
 	LAYOUT_FIELD(TMemoryImageArray<FShaderTypeDependency>, ShaderTypeDependencies);
 
+	/** Layout hash of the parameter metadata the shaders were bound against, which is built at runtime (UE-398434). */
+	LAYOUT_FIELD_INITIALIZED(uint32, ParameterLayoutHash, 0);
+
 	/*
 	* Type layout parameters of the memory image
 	*/
@@ -486,7 +489,7 @@ public:
 	TShaderRef<ShaderType> GetShader() const
 	{
 		check(!GIsThreadedRendering || !IsInGameThread());
-		if (!GIsEditor || RenderingThreadShaderMap)
+		if (RenderingThreadShaderMap)
 		{
 			return RenderingThreadShaderMap->GetShader<ShaderType>();
 		}

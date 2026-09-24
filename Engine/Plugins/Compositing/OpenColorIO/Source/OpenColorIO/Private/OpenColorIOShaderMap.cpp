@@ -94,6 +94,7 @@ uint64 FOpenColorIOShaderMapId::GetOpenColorIOHash() const
 
 	HashState.Update(*ShaderCodeAndConfigHash, ShaderCodeAndConfigHash.Len() * sizeof(FMemoryImageString::ElementType));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
+	HashState.Update((const uint8*)&ParameterLayoutHash, sizeof(ParameterLayoutHash));
 
 	return HashState.Finalize().Hash;
 }
@@ -107,7 +108,8 @@ uint64 FOpenColorIOShaderMapId::GetOpenColorIOHash() const
 bool FOpenColorIOShaderMapId::operator==(const FOpenColorIOShaderMapId& InReferenceSet) const
 {
 	if (  ShaderCodeAndConfigHash != InReferenceSet.ShaderCodeAndConfigHash
-		|| FeatureLevel != InReferenceSet.FeatureLevel)
+		|| FeatureLevel != InReferenceSet.FeatureLevel
+		|| ParameterLayoutHash != InReferenceSet.ParameterLayoutHash)
 	{
 		return false;
 	}
@@ -141,6 +143,9 @@ void FOpenColorIOShaderMapId::AppendKeyString(FUtf8StringBuilderBase& OutKeyStri
 {
 	OutKeyString.Append(ShaderCodeAndConfigHash);
 	OutKeyString.AppendChar('_');
+
+	// Built at runtime, so unlike a static struct it reaches the key only from here (UE-398434).
+	OutKeyString.Appendf(UTF8TEXT("%08X"), ParameterLayoutHash);
 
 	{
 		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FOpenColorIOShaderMapContent>(), LayoutParams);

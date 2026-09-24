@@ -820,6 +820,27 @@ void UOpenColorIOColorTransform::DeclareConstructClasses(TArray<FTopLevelAssetPa
 }
 #endif
 
+#if WITH_EDITORONLY_DATA
+void UOpenColorIOColorTransform::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// An incremental cook cannot see these from this object's data, but the embedded shader maps depend on them.
+	const FPlatformTypeLayoutParameters LayoutParams;
+	const FSHAHash ContentLayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FOpenColorIOShaderMapContent>(), LayoutParams);
+	Context.Update(&ContentLayoutHash, sizeof(ContentLayoutHash));
+
+	const FSHAHash ShaderLayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FOpenColorIOPixelShader>(), LayoutParams);
+	Context.Update(&ShaderLayoutHash, sizeof(ShaderLayoutHash));
+
+	const uint32 ParameterLayoutHash = TShaderParameterStructTypeInfo<FOpenColorIOPixelShaderParameters>::GetStructMetadata()->GetLayoutHash();
+	Context.Update(&ParameterLayoutHash, sizeof(ParameterLayoutHash));
+
+	const FString DerivedDataVersion(OPENCOLORIO_DERIVEDDATA_VER);
+	Context.Update(GetData(DerivedDataVersion), DerivedDataVersion.Len() * sizeof(FString::ElementType));
+}
+#endif // WITH_EDITORONLY_DATA
+
 void UOpenColorIOColorTransform::BeginDestroy()
 {
 	Super::BeginDestroy();
