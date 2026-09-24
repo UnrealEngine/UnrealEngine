@@ -4,6 +4,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "Hash/CityHash.h"
+#include "Misc/OutputDevice.h"
 #include "UObject/OverridableManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/PropertyOptional.h"
@@ -71,6 +72,107 @@ namespace Private
 		TEXT("OverridableSerializationLogic.UseNewIdentifier"),
 		UseNewIdentifier,
 		TEXT("Test the new override ID implementation. 0 = prefer current implementation, 1 = compare both"));
+
+	/** Resolves the object and dot-separated property path arguments shared by the override debug commands. Returns nullptr when resolution fails. */
+	static UObject* ResolveDebugOverrideCommandArgs(const TCHAR* CommandName, const TArray<FString>& Args,
+													FOutputDevice& OutputDevice, FPropertyVisitorPath& OutPropertyPath)
+	{
+		if (Args.Num() < 2)
+		{
+			OutputDevice.Logf(TEXT("%s: expected an object path and a property path (example usage: OverridableSerializationLogic.%s /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor MyProperty)"), CommandName, CommandName);
+			return nullptr;
+		}
+
+		const FString& ObjectPath = Args[0];
+		const FString& PropertyPathString = Args[1];
+
+		UObject* Object = FindFirstObjectSafe<UObject>(*ObjectPath);
+		if (!Object)
+		{
+			OutputDevice.Logf(TEXT("%s: failed to find any objects for path: '%s'"), CommandName, *ObjectPath);
+			return nullptr;
+		}
+
+		if (!FOverridableManager::Get().IsEnabled(Object))
+		{
+			OutputDevice.Logf(TEXT("%s: overridable serialization is not enabled on '%s'"), CommandName, *Object->GetPathName());
+			return nullptr;
+		}
+
+		TArray<FString> PropertyNames;
+		PropertyPathString.ParseIntoArray(PropertyNames, TEXT("."), /*InCullEmpty*/true);
+		if (PropertyNames.IsEmpty())
+		{
+			OutputDevice.Logf(TEXT("%s: empty property path '%s'"), CommandName, *PropertyPathString);
+			return nullptr;
+		}
+
+		// Struct members are traversed so the path can be a dot-separated chain relative to the object's class
+		const UStruct* CurrentStruct = Object->GetClass();
+		for (int32 NameIndex = 0; NameIndex < PropertyNames.Num(); ++NameIndex)
+		{
+			const FProperty* Property = FindFProperty<FProperty>(CurrentStruct, *PropertyNames[NameIndex]);
+			if (!Property)
+			{
+				OutputDevice.Logf(TEXT("%s: failed to find property '%s' in '%s'"), CommandName, *PropertyNames[NameIndex], *CurrentStruct->GetPathName());
+				return nullptr;
+			}
+
+			OutPropertyPath.Push(FPropertyVisitorInfo(Property, CurrentStruct));
+
+			bool bIsLastName = NameIndex == PropertyNames.Num() - 1;
+			if (!bIsLastName)
+			{
+				const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+				if (!StructProperty)
+				{
+					OutputDevice.Logf(TEXT("%s: property '%s' is not a struct, cannot resolve '%s' inside it"), CommandName, *Property->GetPathName(), *PropertyNames[NameIndex + 1]);
+					return nullptr;
+				}
+				CurrentStruct = StructProperty->Struct;
+			}
+		}
+
+		return Object;
+	}
+
+	FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandDebugOverrideProperty(
+		TEXT("OverridableSerializationLogic.DebugOverrideProperty"),
+		TEXT("Overrides a property on an object as if it had been edited (the object must be specified as a name or path, followed by the property path relative to that object, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor MyStructProperty.MyInnerProperty)."),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
+		{
+			FPropertyVisitorPath PropertyPath;
+			UObject* Object = ResolveDebugOverrideCommandArgs(TEXT("DebugOverrideProperty"), Args, OutputDevice, PropertyPath);
+			if (!Object)
+			{
+				return;
+			}
+
+			FOverridableManager::Get().OverrideProperty(Object, PropertyPath);
+			OutputDevice.Logf(TEXT("DebugOverrideProperty: overrode '%s' on '%s'"), *PropertyPath.ToString(), *Object->GetPathName());
+		}));
+
+	FAutoConsoleCommandWithArgsAndOutputDevice CVarCommandDebugClearOverriddenProperty(
+		TEXT("OverridableSerializationLogic.DebugClearOverriddenProperty"),
+		TEXT("Clears the override on a property of an object (the object must be specified as a name or path, followed by the property path relative to that object, e.g., /MyLevel/MyLevel.MyLevel:PersistentLevel.MyActor MyStructProperty.MyInnerProperty)."),
+		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
+		{
+			FPropertyVisitorPath PropertyPath;
+			UObject* Object = ResolveDebugOverrideCommandArgs(TEXT("DebugClearOverriddenProperty"), Args, OutputDevice, PropertyPath);
+			if (!Object)
+			{
+				return;
+			}
+
+			if (FOverridableManager::Get().ClearOverriddenProperty(Object, PropertyPath))
+			{
+				OutputDevice.Logf(TEXT("DebugClearOverriddenProperty: cleared override of '%s' on '%s'"), *PropertyPath.ToString(), *Object->GetPathName());
+			}
+			else
+			{
+				OutputDevice.Logf(TEXT("DebugClearOverriddenProperty: no override to clear for '%s' on '%s'"), *PropertyPath.ToString(), *Object->GetPathName());
+			}
+		}));
 	
 	struct FCapabilitiesAutoInitializer
 	{
