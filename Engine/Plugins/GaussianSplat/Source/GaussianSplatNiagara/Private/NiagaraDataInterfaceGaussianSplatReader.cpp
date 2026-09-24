@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 #include "GaussianSplatCommon.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatRenderResource.h"
@@ -17,7 +17,7 @@
 #include "RenderGraphUtils.h"
 #include "UnifiedBuffer.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceGaussianSplat)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceGaussianSplatReader)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceGaussianSplatReader"
 
@@ -47,7 +47,7 @@ namespace NDIGaussianSplatLocal
 		SHADER_PARAMETER(FVector3f,							SHBias)
 	END_SHADER_PARAMETER_STRUCT()
 
-	const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/NiagaraGaussianSplat/Private/NiagaraDataInterfaceGaussianSplatTemplate.ush");
+	const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/GaussianSplat/Private/NiagaraDataInterfaceGaussianSplatReaderTemplate.ush");
 
 	static const FName NAME_GetNumSplats(TEXT("GetNumSplats"));
 	static const FName NAME_GetBounds(TEXT("GetBounds"));

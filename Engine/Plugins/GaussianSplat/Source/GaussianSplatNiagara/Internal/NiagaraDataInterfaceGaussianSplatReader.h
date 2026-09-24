@@ -3,9 +3,9 @@
 #pragma once
 
 #include "NiagaraDataInterface.h"
-#include "NiagaraDataInterfaceGaussianSplat.generated.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.generated.h"
 
-#define UE_API NIAGARAGAUSSIANSPLAT_API
+#define UE_API GAUSSIANSPLATNIAGARA_API
 
 class UGaussianSplat;
 
@@ -22,8 +22,8 @@ public:
 	// UNiagaraDataInterface Interface Begin
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return true; }
 
-	virtual bool Equals(const UNiagaraDataInterface* Other) const override;
-	virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
+	UE_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
+	UE_API virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
 
 	UE_API virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
 	UE_API virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;

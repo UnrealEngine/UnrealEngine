@@ -3,7 +3,7 @@
 #include "NiagaraGaussianSplatActorFactory.h"
 
 #include "NiagaraComponent.h"
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 #include "GaussianSplat.h"
 #include "NiagaraGaussianSplatActor.h"
 #include "NiagaraGaussianSplatSettings.h"

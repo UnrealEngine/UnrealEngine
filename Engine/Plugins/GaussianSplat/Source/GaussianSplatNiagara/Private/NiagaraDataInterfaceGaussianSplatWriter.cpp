@@ -12,7 +12,7 @@
 
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraComponent.h"
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterInstance.h"
@@ -61,7 +61,7 @@ namespace NDIGaussianSplatWriterLocal
 		SHADER_PARAMETER(FMatrix44f,							WorkingColorSpaceToSRGB)
 	END_SHADER_PARAMETER_STRUCT()
 
-	const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/NiagaraGaussianSplat/Private/NiagaraDataInterfaceGaussianSplatWriterTemplate.ush");
+	const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/GaussianSplat/Private/NiagaraDataInterfaceGaussianSplatWriterTemplate.ush");
 
 	static const FName NAME_GetNumSplats(TEXT("GetNumSplats"));
 	static const FName NAME_GetSHDegree(TEXT("GetSHDegree"));

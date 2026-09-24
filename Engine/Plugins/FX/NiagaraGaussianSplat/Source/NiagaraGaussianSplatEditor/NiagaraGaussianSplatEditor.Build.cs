@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"GaussianSplat",
 					"GaussianSplatEditor",
+					"GaussianSplatNiagara",
 					"NiagaraGaussianSplat",
 					"ToolMenus",
 					"GraphEditor",

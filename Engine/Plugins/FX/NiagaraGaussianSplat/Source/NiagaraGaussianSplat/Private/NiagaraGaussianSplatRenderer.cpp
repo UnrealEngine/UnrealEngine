@@ -7,7 +7,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraGaussianSplatSettings.h"
 #include "NiagaraSystem.h"
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 
 UNiagaraSystem* FNiagaraGaussianSplatRenderer::GetOrLoadViewerSystem()
 {

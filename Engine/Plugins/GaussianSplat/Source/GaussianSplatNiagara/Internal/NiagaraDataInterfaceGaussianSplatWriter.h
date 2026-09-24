@@ -6,7 +6,7 @@
 #include "NiagaraDataInterfaceRW.h"
 #include "NiagaraDataInterfaceGaussianSplatWriter.generated.h"
 
-#define UE_API NIAGARAGAUSSIANSPLAT_API
+#define UE_API GAUSSIANSPLATNIAGARA_API
 
 USTRUCT()
 struct FNiagaraGaussianSplatWriterBounds

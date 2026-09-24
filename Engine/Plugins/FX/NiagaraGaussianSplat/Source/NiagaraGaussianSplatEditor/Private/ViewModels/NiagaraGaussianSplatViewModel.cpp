@@ -6,7 +6,7 @@
 #include "NiagaraComponent.h"
 #include "GaussianSplat.h"
 #include "NiagaraGaussianSplatSettings.h"
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 #include "GaussianSplatComponent.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraGaussianSplatViewModel"

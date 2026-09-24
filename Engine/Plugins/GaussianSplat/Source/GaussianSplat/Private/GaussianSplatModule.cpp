@@ -39,10 +39,33 @@ void FGaussianSplatModule::StartupModule()
 			}
 		}));
 	}
+
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("Niagara")))
+	{
+		FModuleManager::Get().LoadModule(TEXT("GaussianSplatNiagara"));
+	}
+	else
+	{
+		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda(
+			[](FName ModuleName, EModuleChangeReason ChangeReason)
+			{
+				if (ModuleName == TEXT("Niagara") && ChangeReason == EModuleChangeReason::ModuleLoaded)
+				{
+					FModuleManager::Get().LoadModule(TEXT("GaussianSplatNiagara"));
+				}
+			}
+		);
+	}
 }
 
 void FGaussianSplatModule::ShutdownModule()
 {
+	if (ModulesChangedHandle.IsValid())
+	{
+		FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
+		ModulesChangedHandle.Reset();
+	}
+
 	FGaussianSplatRenderResource::ReleaseEmptyResource();
 }
 

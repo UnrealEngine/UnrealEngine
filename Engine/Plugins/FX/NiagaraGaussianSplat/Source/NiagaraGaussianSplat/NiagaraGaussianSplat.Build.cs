@@ -25,11 +25,11 @@ namespace UnrealBuildTool.Rules
 					"GaussianSplat",
 					"GaussianSplatShader",
 					"GaussianSplatSceneViewExtension",
+					"GaussianSplatNiagara",
 
-					// Data interface dependencies
+					// Niagara renderer dependencies
 					"Niagara",
 					"NiagaraCore",
-					"VectorVM",
 					"RenderCore",
 					"RHI"
 				}

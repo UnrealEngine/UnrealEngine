@@ -35,6 +35,18 @@
 			"Name": "GaussianSplatEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "GaussianSplatNiagara",
+			"Type": "Runtime",
+			"LoadingPhase": "None"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Niagara",
+			"Enabled": false,
+			"Optional": true
 		}
 	]
 }
