@@ -93,7 +93,6 @@ namespace ElectraDecodersUtil
 				}
 				while(next8 == 255);
 
-				check(BitReader.GetRemainingByteLength() >= payloadSize);
 				if (BitReader.GetRemainingByteLength() < payloadSize)
 				{
 					return false;
