@@ -101,6 +101,11 @@ void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate)
 	GPreCreateCompiledInClassDefaultObjects = bPreCreate;
 }
 
+bool GetPreCreateCompiledInClassDefaultObjects()
+{
+	return GPreCreateCompiledInClassDefaultObjects;
+}
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 /** Objects to automatically register once the object system is ready.					*/
 struct FPendingRegistrant
