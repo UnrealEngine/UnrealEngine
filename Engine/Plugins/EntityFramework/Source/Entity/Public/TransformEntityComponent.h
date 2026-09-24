@@ -123,6 +123,7 @@ public:
 
 #if WITH_EDITOR
 	ENTITY_API virtual void OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld) override;
+	ENTITY_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 	FTransform GetDependentTransform() const;

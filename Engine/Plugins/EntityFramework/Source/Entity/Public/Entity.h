@@ -7,6 +7,7 @@
 #include "HAL/ConsoleManager.h"
 #include "TagKey.h"
 #include "Templates/NonNullSubclassOf.h"
+#include "UObject/UnrealType.h"
 #include "VersePersistentVarWeakMapKey.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
@@ -599,8 +600,14 @@ public:
 	ENTITY_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
 	ENTITY_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 
-	ENTITY_API virtual void OnPreEditChange();
-	ENTITY_API virtual void OnPostEditChange();
+	struct UE_INTERNAL FChangeInfo
+	{
+		EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified;
+
+		// May be extended with other info as needed
+	};
+	UE_INTERNAL ENTITY_API virtual void OnPreEditChange(const FChangeInfo& Info);
+	UE_INTERNAL ENTITY_API virtual void OnPostEditChange(const FChangeInfo& Info);
 	
 	static FEntityPropertyArrayExternalOverrideHandler* Handler;
 	static void RegisterClassHandlers();

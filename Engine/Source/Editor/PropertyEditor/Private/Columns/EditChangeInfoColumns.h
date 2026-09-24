@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/CommonTypes.h"
+#include "UObject/UnrealType.h" // EPropertyChangeType
+#include "UObject/WeakObjectPtrTemplates.h"
+
+#include "EditChangeInfoColumns.generated.h"
+
+USTRUCT()
+struct UE_EXPERIMENTAL(6.0, "This API may change") FEditChangeInfoObjectColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TWeakObjectPtr<UObject> Object;
+};
+
+USTRUCT()
+struct UE_EXPERIMENTAL(6.0, "This API may change") FEditChangeInfoChangeTypeColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	//~ If we want to make this a UPROPERTY, it would need to be a uint32 because EPropertyChangeType::Type
+	//~  is not a proper enum, so UHT doesn't like it
+	EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified;
+};
+

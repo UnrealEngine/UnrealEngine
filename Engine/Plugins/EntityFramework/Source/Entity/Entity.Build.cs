@@ -55,6 +55,7 @@ public class Entity : ModuleRules
 					"BlueprintGraph",
 					"TedsVerseEntityFields",
 					"TedsVersePathRegistry",
+					"PropertyEditor",
 			});
 
 			// Only enables the integration. If TEDS isn't enabled the integration has nothing to call into.
