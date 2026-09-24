@@ -986,11 +986,12 @@ void FElectraVideoDecoderH265_DX::CopyBufferData(TRefCountPtr<IMF2DBuffer> Buffe
 	{
 		D3D12RHI->RHIVerifyResult(Device, Res, "FElectraVideoDecoderH265_DX::CopyBufferData Map", __FILE__, __LINE__);
 	}
-
-	FElectraMediaDecoderOutputBufferPool_DX12::CopyWithPitchAdjust((uint8*)BufferAddr, BufferPitch, Data, Pitch, DecodedHeight * 3 / 2);
-
-	BufferResource->Unmap(0, nullptr);
-
+	else
+	{
+		FElectraMediaDecoderOutputBufferPool_DX12::CopyWithPitchAdjust((uint8*)BufferAddr, BufferPitch, Data, Pitch, DecodedHeight * 3 / 2);
+		BufferResource->Unmap(0, nullptr);
+	}
+	
 	Buffer2D->Unlock2D();
 
 	Res = BufferFence->Signal(BufferFenceValue);

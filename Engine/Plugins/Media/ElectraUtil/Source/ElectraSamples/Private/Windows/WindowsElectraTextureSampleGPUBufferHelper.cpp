@@ -446,14 +446,20 @@ TRefCountPtr<ID3D12Fence> FElectraMediaDecoderOutputBufferPool_DX12::GetUpdatedB
 	return D3D12BufferFence;
 }
 
-// Helper function to copy simple, linear texture data between differently picthed buffers
+// Helper function to copy simple, linear texture data between differently pitched buffers
 void FElectraMediaDecoderOutputBufferPool_DX12::CopyWithPitchAdjust(uint8* Dst, uint32 DstPitch, const uint8* Src, uint32 SrcPitch, uint32 NumRows)
 {
+	// Check that all parameters are valid.
+	if (!Dst || !Src || !NumRows || !DstPitch || !SrcPitch)
+	{
+		return;
+	}
 	if (DstPitch != SrcPitch)
 	{
+		const uint32 CopyPitch = DstPitch < SrcPitch ? DstPitch : SrcPitch;
 		for(uint32 Y = NumRows; Y > 0; --Y)
 		{
-			FMemory::Memcpy(Dst, Src, SrcPitch);
+			FMemory::Memcpy(Dst, Src, CopyPitch);
 			Src += SrcPitch;
 			Dst += DstPitch;
 		}
