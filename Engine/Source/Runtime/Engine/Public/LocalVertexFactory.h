@@ -25,12 +25,22 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryInstanceDitherParameters, ENGIN
 	SHADER_PARAMETER(FVector4f, InstancingTranslatedWorldViewOriginOne)
 END_SHADER_PARAMETER_STRUCT()
 
+/** Bits of FLocalVertexFactoryUniformShaderParameters::Flags. Must match LOCAL_VF_FLAG_* in LocalVertexFactory.ush. */
+enum class ELocalVertexFactoryFlags : uint32
+{
+	None = 0,
+	GPUSkinPassThrough = 1 << 0,
+	/** Ray tracing hit shaders read SNORM8x4 tangents from the hit group vertex buffer, right after the float3 position. */
+	TangentsInHitGroupVertexBuffer = 1 << 1,
+};
+ENUM_CLASS_FLAGS(ELocalVertexFactoryFlags);
+
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryUniformShaderParameters,ENGINE_API)
 	SHADER_PARAMETER(FIntVector4,VertexFetch_Parameters)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLocalVertexFactoryInstanceDitherParameters, InstanceDitherParameters)
 	SHADER_PARAMETER(int32, PreSkinBaseVertexIndex)
 	SHADER_PARAMETER(uint32,LODLightmapDataIndex)
-	SHADER_PARAMETER(uint32,bIsGPUSkinPassThrough)
+	SHADER_PARAMETER(uint32,Flags)
 	SHADER_PARAMETER_SRV(Buffer<float2>, VertexFetch_TexCoordBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, VertexFetch_PositionBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, VertexFetch_PreSkinPositionBuffer)

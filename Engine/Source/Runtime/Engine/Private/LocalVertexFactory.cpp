@@ -130,7 +130,7 @@ void GetLocalVFUniformShaderParameters(
 
 	UniformParameters.VertexFetch_Parameters = {ColorIndexMask, NumTexCoords, LightMapCoordinateIndex, EffectiveBaseVertexIndex};
 	UniformParameters.PreSkinBaseVertexIndex = EffectivePreSkinBaseVertexIndex;
-	UniformParameters.bIsGPUSkinPassThrough = LocalVertexFactory->IsGPUSkinPassThrough() ? 1 : 0;
+	UniformParameters.Flags = static_cast<uint32>(LocalVertexFactory->IsGPUSkinPassThrough() ? ELocalVertexFactoryFlags::GPUSkinPassThrough : ELocalVertexFactoryFlags::None);
 	UniformParameters.InstanceDitherParameters = MakeNullLocalVertexFactoryInstanceDitherParameters();
 }
 

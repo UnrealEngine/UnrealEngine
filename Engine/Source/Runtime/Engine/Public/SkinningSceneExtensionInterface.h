@@ -26,9 +26,6 @@ ENGINE_API bool IsSkinningRayTracingCacheEnabled();
 struct FSkinningRayTracingSlot
 {
 	const FRayTracingGeometry* Geometry = nullptr;
-
-	/** Local vertex factory uniform buffer override that binds the slot's skinned tangents. */
-	FRHIUniformBuffer* VertexFactoryUniformBuffer = nullptr;
 };
 
 /**
@@ -46,9 +43,11 @@ struct FSkinningRayTracingView
 	TConstArrayView<uint32> InstanceIndices;
 	TConstArrayView<uint32> SlotOffsets;
 
-	/** Buffers read by hit shaders; must be registered with the ray tracing instance collector. */
-	FRDGPooledBuffer* PositionBuffer = nullptr;
-	FRDGPooledBuffer* TangentBuffer = nullptr;
+	/** Skinned vertices (positions and tangents) read by hit shaders; must be registered with the ray tracing instance collector. */
+	FRDGPooledBuffer* VertexBuffer = nullptr;
+
+	/** Local vertex factory uniform buffer override shared by all slots; binds tangents from the hit group vertex buffer. */
+	FRHIUniformBuffer* VertexFactoryUniformBuffer = nullptr;
 
 	int32 LODIndex = INDEX_NONE;
 

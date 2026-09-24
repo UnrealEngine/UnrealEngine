@@ -14,13 +14,12 @@ Buffer<float4> SourceTangents;
 Buffer<uint> Weights;
 Buffer<uint> WeightLookup;
 
-RWBuffer<float> OutPositions;
-RWBuffer<SNORM float4> OutTangents;
+// Per vertex: [float3 Position][SNORM8x4 TangentX][SNORM8x4 TangentZ], read back by LocalVF hit shaders (LOCAL_VF_FLAG_TANGENTS_IN_HIT_GROUP_VERTEX_BUFFER).
+RWBuffer<uint> OutVertices;
 
 uint PrimitiveIndex;
 uint NumVertices;
-uint PositionSlotStride;
-uint TangentSlotStride;
+uint SlotStride;
 uint SlotListOffset;
 uint WeightStride;
 uint MaxInfluences;
@@ -76,6 +75,13 @@ float3 SafeNormalizeTangent(float3 Tangent)
 	return Tangent * rsqrt(max(dot(Tangent, Tangent), 1e-12f));
 }
 
+// Must round trip with UnpackHitGroupTangent in LocalVertexFactory.ush.
+uint PackTangent(float4 Tangent)
+{
+	const uint4 Bytes = asuint(int4(round(clamp(Tangent, -1.0f, 1.0f) * 127.0f))) & 0xFFu;
+	return Bytes.x | (Bytes.y << 8) | (Bytes.z << 16) | (Bytes.w << 24);
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void SkinningRayTracingCacheCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -104,12 +110,10 @@ void SkinningRayTracingCacheCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadI
 		TangentZ.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentZ.xyz, 0.0f)));
 	}
 
-	const uint PositionOffset = Slot * PositionSlotStride + VertexIndex * 3;
-	OutPositions[PositionOffset + 0] = Position.x;
-	OutPositions[PositionOffset + 1] = Position.y;
-	OutPositions[PositionOffset + 2] = Position.z;
-
-	const uint TangentOffset = Slot * TangentSlotStride + VertexIndex * 2;
-	OutTangents[TangentOffset + 0] = TangentX;
-	OutTangents[TangentOffset + 1] = TangentZ;
+	const uint VertexOffset = Slot * SlotStride + VertexIndex * 5;
+	OutVertices[VertexOffset + 0] = asuint(Position.x);
+	OutVertices[VertexOffset + 1] = asuint(Position.y);
+	OutVertices[VertexOffset + 2] = asuint(Position.z);
+	OutVertices[VertexOffset + 3] = PackTangent(TangentX);
+	OutVertices[VertexOffset + 4] = PackTangent(TangentZ);
 }

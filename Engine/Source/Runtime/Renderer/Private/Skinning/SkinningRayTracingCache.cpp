@@ -139,12 +139,10 @@ public:
 		SHADER_PARAMETER_SRV(Buffer<float4>, SourceTangents)
 		SHADER_PARAMETER_SRV(Buffer<uint>, Weights)
 		SHADER_PARAMETER_SRV(Buffer<uint>, WeightLookup)
-		SHADER_PARAMETER_UAV(RWBuffer<float>, OutPositions)
-		SHADER_PARAMETER_UAV(RWBuffer<float4>, OutTangents)
+		SHADER_PARAMETER_UAV(RWBuffer<uint>, OutVertices)
 		SHADER_PARAMETER(uint32, PrimitiveIndex)
 		SHADER_PARAMETER(uint32, NumVertices)
-		SHADER_PARAMETER(uint32, PositionSlotStride)
-		SHADER_PARAMETER(uint32, TangentSlotStride)
+		SHADER_PARAMETER(uint32, SlotStride)
 		SHADER_PARAMETER(uint32, SlotListOffset)
 		SHADER_PARAMETER(uint32, WeightStride)
 		SHADER_PARAMETER(uint32, MaxInfluences)
@@ -182,15 +180,11 @@ END_SHADER_PARAMETER_STRUCT()
 
 namespace UE::SkinningRayTracingCache::Private
 {
-	constexpr EPixelFormat TangentFormat = PF_R8G8B8A8_SNORM;
-	constexpr uint32 TangentBytesPerVertex = 2 * sizeof(uint32);
-	constexpr uint32 PositionBytesPerVertex = sizeof(FVector3f);
+	// Position followed by two SNORM8x4 tangents, matching LocalVF's ELocalVertexFactoryFlags::TangentsInHitGroupVertexBuffer layout.
+	constexpr uint32 BytesPerVertex = sizeof(FVector3f) + 2 * sizeof(uint32);
 
 	// D3D12 binds BLAS vertex buffers to hit groups as raw views, which need 16 byte aligned offsets.
-	constexpr uint32 PositionSlotAlignment = 16;
-
-	// Covers the strictest typed buffer view offset alignment across RHIs (Vulkan minTexelBufferOffsetAlignment).
-	constexpr uint32 TangentSlotAlignment = 256;
+	constexpr uint32 SlotAlignment = 16;
 
 	/** Owned and built by the cache, so it bypasses the geometry manager's build requests and residency eviction. */
 	class FSkinnedRayTracingGeometry final : public FRayTracingGeometry
@@ -238,8 +232,7 @@ struct FSkinningRayTracingCache::FEntry
 	uint32 NumSlots = 0;
 	int32 LODIndex = INDEX_NONE;
 	uint32 NumVertices = 0;
-	uint32 PositionSlotStride = 0;
-	uint32 TangentSlotStride = 0;
+	uint32 SlotStride = 0;
 
 	FShaderResourceViewRHIRef SourcePositions;
 	FShaderResourceViewRHIRef SourceTangents;
@@ -251,14 +244,11 @@ struct FSkinningRayTracingCache::FEntry
 	uint32 WeightSize = 0;
 	bool bVariableInfluences = false;
 
-	TRefCountPtr<FRDGPooledBuffer> PositionBuffer;
-	TRefCountPtr<FRDGPooledBuffer> TangentBuffer;
-	FUnorderedAccessViewRHIRef PositionUAV;
-	FUnorderedAccessViewRHIRef TangentUAV;
+	TRefCountPtr<FRDGPooledBuffer> VertexBuffer;
+	FUnorderedAccessViewRHIRef VertexUAV;
+	TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> UniformBuffer;
 
 	TArray<TUniquePtr<UE::SkinningRayTracingCache::Private::FSkinnedRayTracingGeometry>> Geometries;
-	TArray<FShaderResourceViewRHIRef> TangentSRVs;
-	TArray<TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>> UniformBuffers;
 	TArray<FSkinningRayTracingSlot> Slots;
 
 	// Written on the render thread when a slot's first build is recorded; read by the ray tracing gather.
@@ -514,17 +504,11 @@ TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEnt
 
 	Entry->WeightLookup = WeightLookup ? WeightLookup : Entry->Weights.GetReference();
 
-	Entry->PositionSlotStride = Align(Entry->NumVertices * PositionBytesPerVertex, PositionSlotAlignment) / sizeof(float);
+	Entry->SlotStride = Align(Entry->NumVertices * BytesPerVertex, SlotAlignment) / sizeof(uint32);
+	Entry->VertexBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSlots * Entry->SlotStride), TEXT("SkinningRayTracingCache.Vertices"));
 
-	Entry->PositionBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), NumSlots * Entry->PositionSlotStride), TEXT("SkinningRayTracingCache.Positions"));
-	Entry->TangentSlotStride = Align(Entry->NumVertices * TangentBytesPerVertex, TangentSlotAlignment) / sizeof(uint32);
-	Entry->TangentBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSlots * Entry->TangentSlotStride), TEXT("SkinningRayTracingCache.Tangents"));
-
-	FRHIBuffer* PositionBufferRHI = Entry->PositionBuffer->GetRHI();
-	FRHIBuffer* TangentBufferRHI = Entry->TangentBuffer->GetRHI();
-
-	Entry->PositionUAV = RHICmdList.CreateUnorderedAccessView(PositionBufferRHI, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32_FLOAT));
-	Entry->TangentUAV = RHICmdList.CreateUnorderedAccessView(TangentBufferRHI, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(TangentFormat));
+	FRHIBuffer* VertexBufferRHI = Entry->VertexBuffer->GetRHI();
+	Entry->VertexUAV = RHICmdList.CreateUnorderedAccessView(VertexBufferRHI, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32_UINT));
 
 	FRayTracingGeometryInitializer Initializer;
 	Initializer.IndexBuffer = IndexBuffer->IndexBufferRHI;
@@ -538,9 +522,9 @@ TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEnt
 	for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
 	{
 		FRayTracingGeometrySegment& Segment = Initializer.Segments.AddDefaulted_GetRef();
-		Segment.VertexBuffer = PositionBufferRHI;
+		Segment.VertexBuffer = VertexBufferRHI;
 		Segment.VertexBufferElementType = VET_Float3;
-		Segment.VertexBufferStride = PositionBytesPerVertex;
+		Segment.VertexBufferStride = BytesPerVertex;
 		Segment.MaxVertices = Entry->NumVertices;
 		Segment.FirstPrimitive = Section.BaseIndex / 3;
 		Segment.NumPrimitives = Section.NumTriangles;
@@ -555,19 +539,19 @@ TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEnt
 
 	FLocalVertexFactoryUniformShaderParameters UniformParameters;
 	GetLocalVFUniformShaderParameters(UniformParameters, &LocalVertexFactory, 0, nullptr, 0, 0);
+	UniformParameters.Flags |= static_cast<uint32>(ELocalVertexFactoryFlags::TangentsInHitGroupVertexBuffer);
+	Entry->UniformBuffer = TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
 
 	static const FName DebugName(TEXT("SkinningRayTracingCache"));
 
 	Entry->Geometries.Reserve(NumSlots);
-	Entry->TangentSRVs.Reserve(NumSlots);
-	Entry->UniformBuffers.Reserve(NumSlots);
 	Entry->Slots.Reserve(NumSlots);
 
 	for (uint32 Slot = 0; Slot < NumSlots; ++Slot)
 	{
 		for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
 		{
-			Segment.VertexBufferOffset = Slot * Entry->PositionSlotStride * sizeof(float);
+			Segment.VertexBufferOffset = Slot * Entry->SlotStride * sizeof(uint32);
 		}
 
 		Initializer.DebugName = FDebugName(DebugName, int32(Slot));
@@ -577,20 +561,7 @@ TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEnt
 		Geometry.SetInitializer(Initializer);
 		Geometry.InitResource(RHICmdList);
 
-		FShaderResourceViewRHIRef& TangentSRV = Entry->TangentSRVs.Emplace_GetRef(RHICmdList.CreateShaderResourceView(
-			TangentBufferRHI,
-			FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(TangentFormat)
-				.SetOffsetInBytes(Slot * Entry->TangentSlotStride * sizeof(uint32))
-				.SetNumElements(Entry->NumVertices * 2)));
-
-		UniformParameters.VertexFetch_PackedTangentsBuffer = TangentSRV;
-
-		const TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>& UniformBuffer = Entry->UniformBuffers.Emplace_GetRef(
-			TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame));
-
-		Entry->Slots.Add({ &Geometry, UniformBuffer.GetReference() });
+		Entry->Slots.Add({ &Geometry });
 	}
 
 	OutResult = ECreateResult::Created;
@@ -613,8 +584,8 @@ FSkinningRayTracingView FSkinningRayTracingCache::GetView(int32 PrimitiveIndex, 
 	View.Slots = MakeConstArrayView(Entry.Slots).Left(Entry.NumBuiltSlots.load(std::memory_order_acquire));
 	View.InstanceIndices = Primitive->InstanceIndices;
 	View.SlotOffsets = Primitive->SlotOffsets;
-	View.PositionBuffer = Entry.PositionBuffer.GetReference();
-	View.TangentBuffer = Entry.TangentBuffer.GetReference();
+	View.VertexBuffer = Entry.VertexBuffer.GetReference();
+	View.VertexFactoryUniformBuffer = Entry.UniformBuffer.GetReference();
 	View.LODIndex = Entry.LODIndex;
 	return View;
 }
@@ -679,10 +650,9 @@ void FSkinningRayTracingCache::Render(FRDGBuilder& GraphBuilder, FRDGBufferSRVRe
 			// The entry's primitive list can change before the pass executes, so capture the header owner now.
 			Dispatches.Add({ &Entry, uint32(Entry.Primitives[0]), uint32(SlotList.Num()), 0 });
 
-			FRDGBufferRef PositionBuffer = GraphBuilder.RegisterExternalBuffer(Entry.PositionBuffer);
-			SkinPassParameters->Outputs.Emplace(PositionBuffer, ERHIAccess::UAVCompute);
-			SkinPassParameters->Outputs.Emplace(GraphBuilder.RegisterExternalBuffer(Entry.TangentBuffer), ERHIAccess::UAVCompute);
-			BuildPassParameters->Inputs.Emplace(PositionBuffer, ERHIAccess::SRVCompute);
+			FRDGBufferRef VertexBuffer = GraphBuilder.RegisterExternalBuffer(Entry.VertexBuffer);
+			SkinPassParameters->Outputs.Emplace(VertexBuffer, ERHIAccess::UAVCompute);
+			BuildPassParameters->Inputs.Emplace(VertexBuffer, ERHIAccess::SRVCompute);
 		}
 
 		for (uint32 Slot = Item.FirstSlot; Slot < Item.FirstSlot + Item.NumSlots; ++Slot)
@@ -742,12 +712,10 @@ void FSkinningRayTracingCache::Render(FRDGBuilder& GraphBuilder, FRDGBufferSRVRe
 			Parameters.SourceTangents = Entry.SourceTangents;
 			Parameters.Weights = Entry.Weights;
 			Parameters.WeightLookup = Entry.WeightLookup;
-			Parameters.OutPositions = Entry.PositionUAV;
-			Parameters.OutTangents = Entry.TangentUAV;
+			Parameters.OutVertices = Entry.VertexUAV;
 			Parameters.PrimitiveIndex = Dispatch.PrimitiveIndex;
 			Parameters.NumVertices = Entry.NumVertices;
-			Parameters.PositionSlotStride = Entry.PositionSlotStride;
-			Parameters.TangentSlotStride = Entry.TangentSlotStride;
+			Parameters.SlotStride = Entry.SlotStride;
 			Parameters.WeightStride = Entry.WeightStride;
 			Parameters.MaxInfluences = Entry.MaxInfluences;
 			Parameters.WeightIndexSize = Entry.WeightIndexSize;

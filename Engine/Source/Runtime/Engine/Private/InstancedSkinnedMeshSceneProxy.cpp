@@ -148,18 +148,10 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 	};
 
 	const int32 NumBuiltSlots = CacheView.Slots.Num();
-	const int32 NumBatches = MeshBatches.Num();
-	int32 NumSlotsWithInstances = 0;
 
-	for (int32 Slot = 0; Slot < NumBuiltSlots; ++Slot)
-	{
-		NumSlotsWithInstances += GetSlotInstances(Slot, Slot + 1).IsEmpty() ? 0 : 1;
-	}
-
-	// Each slot binds its skinned tangents through its own vertex factory uniform buffer, so it needs its own copy of the batches.
-	// Reserved up front so the per-slot views stay valid while appending.
-	TArray<FMeshBatch>& SlotMeshBatches = Collector.AllocateMeshBatchArray();
-	SlotMeshBatches.Reserve(NumSlotsWithInstances * NumBatches);
+	// All slots share one set of batches: the cache's vertex factory uniform buffer reads the skinned tangents from each
+	// slot's hit group vertex buffer. The static fallback keeps the unmodified batches.
+	TArray<FMeshBatch>* SlotMeshBatches = nullptr;
 
 	for (int32 Slot = 0; Slot < NumBuiltSlots; ++Slot)
 	{
@@ -170,14 +162,17 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 			continue;
 		}
 
-		const int32 FirstBatch = SlotMeshBatches.Num();
-		SlotMeshBatches.Append(MeshBatches);
-
-		for (int32 BatchIndex = FirstBatch; BatchIndex < SlotMeshBatches.Num(); ++BatchIndex)
+		if (!SlotMeshBatches)
 		{
-			for (FMeshBatchElement& Element : SlotMeshBatches[BatchIndex].Elements)
+			SlotMeshBatches = &Collector.AllocateMeshBatchArray();
+			*SlotMeshBatches = MeshBatches;
+
+			for (FMeshBatch& MeshBatch : *SlotMeshBatches)
 			{
-				Element.VertexFactoryUserData = CacheView.Slots[Slot].VertexFactoryUniformBuffer;
+				for (FMeshBatchElement& Element : MeshBatch.Elements)
+				{
+					Element.VertexFactoryUserData = CacheView.VertexFactoryUniformBuffer;
+				}
 			}
 		}
 
@@ -185,7 +180,7 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 		RayTracingInstance.Geometry = CacheView.Slots[Slot].Geometry;
 		// Batches bind to segments through FMeshBatch::SegmentIndex (not their array position), so sections skipped by
 		// GetRayTracingMeshBatches do not shift the others; this matches the static ray tracing path.
-		RayTracingInstance.MaterialsView = MakeConstArrayView(SlotMeshBatches).Slice(FirstBatch, NumBatches);
+		RayTracingInstance.MaterialsView = *SlotMeshBatches;
 		RayTracingInstance.PrimitiveInstanceIndicesView = SlotInstances;
 		AddInstance(MoveTemp(RayTracingInstance));
 	}
@@ -225,8 +220,7 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 		{
 			if (VisibilityMap & (1u << ViewIndex))
 			{
-				Collector.AddRDGPooledBuffer(ViewIndex, CacheView.PositionBuffer);
-				Collector.AddRDGPooledBuffer(ViewIndex, CacheView.TangentBuffer);
+				Collector.AddRDGPooledBuffer(ViewIndex, CacheView.VertexBuffer);
 			}
 		}
 	}
