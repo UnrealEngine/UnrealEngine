@@ -559,6 +559,8 @@ public:
 
 	void AnyThreadTask()
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(LumenSurfaceCacheCullPrimitivesTask)
+
 		const int32 LastCullingInfoIndex = FMath::Min(FirstCullingInfoIndex + NumCullingInfosPerPacket, PrimitiveCullingInfos.GetMaxIndex());
 
 		for (int32 CullingInfoIndex = FirstCullingInfoIndex; CullingInfoIndex < LastCullingInfoIndex; ++CullingInfoIndex)
@@ -690,6 +692,8 @@ public:
 
 	void AnyThreadTask()
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(LumenSurfaceCacheCullInstancesTask)
+
 		int32 InstanceRangeIndex = Algo::UpperBound(RebasedRangeOffsets, FirstCullingInfoIndex) - 1;
 
 		if (InstanceRangeIndex >= RebasedRangeOffsets.Num() - 1)
@@ -1495,12 +1499,14 @@ void UpdateSurfaceCachePrimitives(
 		}
 
 		ParallelFor(
+			TEXT("LumenSurfaceCacheCullPrimitives_Parallel"),
 			NumPrimitiveTasks,
+			/*MinBatchSize*/ 1,
 			[&PrimitiveTasks](int32 Index)
 			{
 				PrimitiveTasks[Index].AnyThreadTask();
 			},
-			!bExecuteInParallel);
+			bExecuteInParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
 		TArray<FInstanceRange, SceneRenderingAllocator> InstanceRanges;
 		TArray<int32, SceneRenderingAllocator> RebasedRangeOffsets;
@@ -1553,12 +1559,14 @@ void UpdateSurfaceCachePrimitives(
 		}
 
 		ParallelFor(
+			TEXT("LumenSurfaceCacheCullInstances_Parallel"),
 			NumInstanceTasks,
+			/*MinBatchSize*/ 1,
 			[&InstanceTasks](int32 Index)
 			{
 				InstanceTasks[Index].AnyThreadTask();
 			},
-			!bExecuteInParallel);
+			bExecuteInParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
 		TArray<FMeshCardsAdd, SceneRenderingAllocator> MeshCardsAdds;
 
@@ -1682,12 +1690,15 @@ void UpdateSurfaceCacheMeshCards(
 
 	const bool bExecuteInParallel = FApp::ShouldUseThreadingForPerformance() && GLumenSceneParallelUpdate != 0;
 
-	ParallelFor(Tasks.Num(),
+	ParallelFor(
+		TEXT("LumenSurfaceCacheUpdateMeshCards_Parallel"),
+		Tasks.Num(),
+		/*MinBatchSize*/ 1,
 		[&Tasks](int32 Index)
 		{
 			Tasks[Index].AnyThreadTask();
 		},
-		!bExecuteInParallel);
+		bExecuteInParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
 	uint32 TotalSurfaceCacheRequests = 0;
 	for (int32 TaskIndex = 0; TaskIndex < Tasks.Num(); ++TaskIndex)
