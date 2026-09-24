@@ -4,6 +4,7 @@
 
 #include "AI/MassEngineNavigationUtils.h"
 #include "Engine/StaticMesh.h"
+#include "Mass/Commands.h"
 #include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
 #include "Mass/ExecutionContext.h"
@@ -229,33 +230,70 @@ static FConstSharedStruct GetDefaultNavigationRelevantParameters(FMassEntityMana
 	return EntityManager.GetOrCreateConstSharedFragment(Parameters);
 }
 
-// Registers the element of a relevant entity and returns the fragment recording it, with the throttle baseline seeded
-// when the throttle is enabled (the off path ignores those fields).
-static FMassNavigationRelevantFragment RegisterNavigationElement(
+// Registers or updates the element of a relevant entity in place and seeds the throttle baseline when the throttle is enabled.
+static void RegisterNavigationElement(
 	const UObject* EntityManagerOwner,
 	UWorld* World,
 	const FMassEntityHandle EntityHandle,
 	const FMassStaticMeshFragment& MeshFragment,
 	const FTransformFragment& TransformFragment,
 	const FMassNavigationRelevantParameters& Parameters,
-	const double NowSeconds)
+	const double NowSeconds,
+	FMassNavigationRelevantFragment& InOutNavigationRelevantFragment)
 {
 	FNavigationElement Element(*EntityManagerOwner, EntityHandle.AsNumber());
 	ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragment, Parameters);
 
 	// @todo The registration fails while the navigation system is static (UNavigationSystemV1::IsNavigationSystemStatic),
 	//       yet the entity is tagged as evaluated and never retried.
-	FMassNavigationRelevantFragment NavigationRelevantFragment;
-	NavigationRelevantFragment.RegisterOrUpdate(World, MoveTemp(Element));
+	InOutNavigationRelevantFragment.RegisterOrUpdate(World, MoveTemp(Element));
 
 	if (bThrottleNavigationDirtyUpdates)
 	{
 		const FTransform& EntityTransform = TransformFragment.GetTransform();
-		NavigationRelevantFragment.LastDirtiedTransform = EntityTransform;
-		NavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
-		NavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
+		InOutNavigationRelevantFragment.LastDirtiedTransform = EntityTransform;
+		InOutNavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
+		InOutNavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
 	}
-	return NavigationRelevantFragment;
+}
+
+// Queues the element registration of an entity whose navigation fragment is added by a command of the same flush.
+// The command runs in the last group of the flush and skips an entity that is destroyed or lost a required fragment by then.
+static void DeferNavigationElementRegistration(
+	FMassExecutionContext& Context,
+	const FMassEntityHandle EntityHandle,
+	const double NowSeconds)
+{
+	auto RegisterElement = [EntityHandle, NowSeconds](FMassEntityManager& EntityManager)
+		{
+			const UObject* EntityManagerOwner = EntityManager.GetOwner();
+			UWorld* World = EntityManager.GetWorld();
+			if (EntityManagerOwner == nullptr || World == nullptr)
+			{
+				return;
+			}
+
+			FMassNavigationRelevantFragment* NavigationRelevantFragment
+				= EntityManager.GetFragmentDataPtr<FMassNavigationRelevantFragment>(EntityHandle);
+			const FTransformFragment* TransformFragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(EntityHandle);
+			const FMassStaticMeshFragment* MeshFragment = EntityManager.GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>(EntityHandle);
+			const FMassNavigationRelevantParameters* Parameters
+				= EntityManager.GetConstSharedFragmentDataPtr<FMassNavigationRelevantParameters>(EntityHandle);
+
+			// Null for a stale handle as well as for an element the entity no longer carries.
+			if (NavigationRelevantFragment == nullptr
+				|| TransformFragment == nullptr
+				|| MeshFragment == nullptr
+				|| Parameters == nullptr)
+			{
+				return;
+			}
+
+			RegisterNavigationElement(EntityManagerOwner, World, EntityHandle, *MeshFragment, *TransformFragment, *Parameters, NowSeconds
+				, *NavigationRelevantFragment);
+		};
+
+	Context.Defer().PushCommand<FMassDeferredCommand<EMassCommandOperationType::None>>(MoveTemp(RegisterElement));
 }
 } // UE::NavigationRelevant
 
@@ -293,8 +331,9 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 
 	UWorld* World = EntityManagerOwner->GetWorld();
 
-	// The ExecutionFlags gate is decided at graph build, so re-check the precondition the registrations below depend on.
+	// The ExecutionFlags gate is decided at graph build, so re-check the precondition when the registrations below are queued.
 	// Entities are left untagged, so they are retried once a navigation system exists.
+	// The queued registrations run at the flush of this same tick and write to the navigation object repository, not to the navigation system.
 	if (World == nullptr || World->GetNavigationSystem() == nullptr)
 	{
 		return;
@@ -304,7 +343,7 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 	const double NowSeconds = World->GetTimeSeconds();
 
 	NewRelevantEntityQuery.ForEachEntityChunk(ExecutionContext,
-		[EntityManagerOwner, World, ParametersSharedFragment, NowSeconds](FMassExecutionContext& Context)
+		[ParametersSharedFragment, NowSeconds](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
@@ -324,9 +363,10 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 
 				FMassArchetypeSharedFragmentValues SharedValues;
 				SharedValues.Add(ParametersSharedFragment);
-				FMassNavigationRelevantFragment NavigationRelevantFragment = RegisterNavigationElement(EntityManagerOwner, World, EntityHandle
-					, MeshFragment, TransformFragments[EntityIt], ParametersSharedFragment.Get<const FMassNavigationRelevantParameters>(), NowSeconds);
-				Context.Defer().AddFragmentInstancesWithSharedFragments(EntityHandle, MoveTemp(SharedValues), MoveTemp(NavigationRelevantFragment), FMassNavigationEvaluatedTag{});
+				// No fragment payload: the archetype move default-initializes the fragment the registration below fills in.
+				Context.Defer().AddElementsWithSharedFragments<FMassNavigationRelevantFragment, FMassNavigationEvaluatedTag>(EntityHandle
+					, MoveTemp(SharedValues));
+				DeferNavigationElementRegistration(Context, EntityHandle, NowSeconds);
 			}
 		});
 }
@@ -409,7 +449,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 	const FConstSharedStruct ParametersSharedFragment = GetDefaultNavigationRelevantParameters(EntityManager);
 	TArray<FName> EvaluatedEntitySignals;
 	EvaluatedEntityQuery.ForEachEntityChunk(ExecutionContext,
-		[EntityManagerOwner, World, ParametersSharedFragment, NowSeconds, &EntitySignals, &EvaluatedEntitySignals](FMassExecutionContext& Context)
+		[ParametersSharedFragment, NowSeconds, &EntitySignals, &EvaluatedEntitySignals](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
@@ -429,9 +469,8 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 
 				FMassArchetypeSharedFragmentValues SharedValues;
 				SharedValues.Add(ParametersSharedFragment);
-				FMassNavigationRelevantFragment NavigationRelevantFragment = RegisterNavigationElement(EntityManagerOwner, World, Entity
-					, MeshFragment, TransformFragments[EntityIt], ParametersSharedFragment.Get<const FMassNavigationRelevantParameters>(), NowSeconds);
-				Context.Defer().AddFragmentInstancesWithSharedFragments(Entity, MoveTemp(SharedValues), MoveTemp(NavigationRelevantFragment));
+				Context.Defer().AddElementsWithSharedFragments<FMassNavigationRelevantFragment>(Entity, MoveTemp(SharedValues));
+				DeferNavigationElementRegistration(Context, Entity, NowSeconds);
 			}
 		});
 

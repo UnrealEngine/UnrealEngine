@@ -50,8 +50,11 @@
 #include "HasCollisionInterface.h"
 #include "HasDynamicsInterface.h"
 #include "HasUEPhysicsProperties.h"
+#include "Mass/CommandBuffer.h"
+#include "Mass/Commands.h"
 #include "Mass/EntityView.h"
 #include "MassEngineTypes.h"
+#include "MassEntitySubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
 #include "MeshPart.h"
@@ -2201,6 +2204,158 @@ namespace FEntityTest
 
 						TestEqual(TEXT("Removing the entity must release its element"), CountRegisteredNavigationElements(World), NumElementsBeforeSeeding);
 						TestEqual(TEXT("The element must be released exactly once"), RepositoryEnsures.GetCount(), 0);
+					});
+
+				// Both registration paths add the navigation fragment from the Add group and register the element from a command that runs last in the flush.
+				// The add drops an entity destroyed ahead of it, and the registration must skip an entity destroyed after the add.
+				// An element registered on either path would never reach UMassNavigationElementReleaser.
+				// A companion sphere goes through the same flush untouched and must come out registered, which proves the path under test ran.
+				enum class ERegistrationPath : uint8
+				{
+					Producer,
+					SignalEntities,
+				};
+				enum class EDestroyTiming : uint8
+				{
+					BeforeTheFragmentAdd,
+					AfterTheFragmentAdd,
+				};
+				const auto DestroyDuringTheFlushRegistersNoElement = [this](const ERegistrationPath RegistrationPath, const EDestroyTiming DestroyTiming)
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						verse::test_physics_sphere_mesh_component* CompanionMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh)
+							|| !TestNotNull(TEXT("Unable to create companion sphere mesh on server"), CompanionMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+						verse::entity* CompanionEntity = CompanionMesh->GetEntity();
+						UWorld* World = ServerContext.World;
+
+						// Nothing has ticked yet, so the producer evaluates both spheres for the first time in the next tick.
+						if (!RequireNavigationRelevantSphere(Entity) || !RequireNavigationRelevantSphere(CompanionEntity))
+						{
+							return;
+						}
+
+						UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World);
+						if (!TestNotNull(TEXT("Server world should have a Mass entity subsystem"), EntitySubsystem))
+						{
+							return;
+						}
+						FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+
+						const FMassEntityHandle EntityHandle = UE::SceneGraphAPI::Mass::GetEntityView(Entity).GetEntity();
+						if (!TestTrue(TEXT("Sphere entity should have a Mass representation right after spawning")
+							, EntityManager.IsEntityActive(EntityHandle)))
+						{
+							return;
+						}
+
+						if (RegistrationPath == ERegistrationPath::SignalEntities)
+						{
+							// Not relevant when the producer first sees them, so both are tagged as evaluated without a fragment.
+							// The settings change below then routes them through SignalEntities instead of the producer.
+							SphereMesh->SetCanAffectNavigation(Eaccessor{}, false);
+							CompanionMesh->SetCanAffectNavigation(Eaccessor{}, false);
+							TestWorld->TickAll();
+
+							const FMassEntityView EvaluatedView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+							if (!TestTrue(TEXT("Sphere entity should survive the producer tick"), EvaluatedView.IsValid())
+								|| !TestTrue(TEXT("The producer should have evaluated the sphere"), EvaluatedView.HasTag<FMassNavigationEvaluatedTag>())
+								|| !TestNull(TEXT("An irrelevant sphere should have no navigation fragment"), EvaluatedView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()))
+							{
+								return;
+							}
+						}
+
+						const int32 NumElementsBeforeTick = CountRegisteredNavigationElements(World);
+						if (NumElementsBeforeTick == INDEX_NONE)
+						{
+							return;
+						}
+
+						if (RegistrationPath == ERegistrationPath::SignalEntities)
+						{
+							// The writer raises CollisionSettingsChanged synchronously; the update processor consumes it in the tick below.
+							SphereMesh->SetCanAffectNavigation(Eaccessor{}, true);
+							CompanionMesh->SetCanAffectNavigation(Eaccessor{}, true);
+						}
+
+						const auto DestroyEntity = [this, Entity, EntityHandle, DestroyTiming](FMassEntityManager& FlushingEntityManager)
+							{
+								if (!TestTrue(TEXT("The entity must still be alive when the destroy command runs"), FlushingEntityManager.IsEntityActive(EntityHandle)))
+								{
+									return;
+								}
+
+								// Pins the case to the side of the fragment add it is named for.
+								const bool bFragmentAdded
+									= FlushingEntityManager.GetFragmentDataPtr<FMassNavigationRelevantFragment>(EntityHandle) != nullptr;
+								TestEqual(TEXT("The destroy must run on the side of the fragment add the case names")
+									, bFragmentAdded, DestroyTiming == EDestroyTiming::AfterTheFragmentAdd);
+
+								// Hands the handle back to the scene graph first so it keeps no stale one.
+								// The scene graph only queues a destroy, which lands in the next buffer and runs after the registration.
+								// The entity is therefore destroyed synchronously here.
+								UE::SceneGraphAPI::Mass::DestroyMassEntity(Entity);
+								FlushingEntityManager.DestroyEntity(EntityHandle);
+							};
+
+						// The Create group runs before the fragment add.
+						// The ChangeComposition group runs between that add and the registration.
+						if (DestroyTiming == EDestroyTiming::BeforeTheFragmentAdd)
+						{
+							EntityManager.Defer().PushCommand<FMassDeferredCreateCommand>(DestroyEntity);
+						}
+						else
+						{
+							EntityManager.Defer().PushCommand<FMassDeferredChangeCompositionCommand>(DestroyEntity);
+						}
+
+						ResetEnsureState();
+						FEnsureScope RepositoryEnsures(&IsNavigationRepositoryEnsure);
+
+						TestWorld->TickAll();
+
+						TestFalse(TEXT("The entity must be destroyed by the flush"), EntityManager.IsEntityActive(EntityHandle));
+
+						const FMassEntityView CompanionView = UE::SceneGraphAPI::Mass::GetEntityView(CompanionEntity);
+						const FMassNavigationRelevantFragment* CompanionFragment = CompanionView.IsValid()
+							? CompanionView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						TestNotNull(TEXT("The companion must get its navigation fragment from the same flush"), CompanionFragment);
+						if (CompanionFragment != nullptr)
+						{
+							TestTrue(TEXT("The companion must be registered by the same flush"), CompanionFragment->IsRegistered());
+						}
+						TestEqual(TEXT("Only the companion must have registered an element")
+							, CountRegisteredNavigationElements(World), NumElementsBeforeTick + 1);
+						TestEqual(TEXT("The flush must neither double-register nor double-release"), RepositoryEnsures.GetCount(), 0);
+					};
+
+				It("EntityDestroyedBeforeTheProducerFragmentAddRegistersNoElement", [DestroyDuringTheFlushRegistersNoElement]()
+					{
+						DestroyDuringTheFlushRegistersNoElement(ERegistrationPath::Producer, EDestroyTiming::BeforeTheFragmentAdd);
+					});
+
+				It("EntityDestroyedAfterTheProducerFragmentAddRegistersNoElement", [DestroyDuringTheFlushRegistersNoElement]()
+					{
+						DestroyDuringTheFlushRegistersNoElement(ERegistrationPath::Producer, EDestroyTiming::AfterTheFragmentAdd);
+					});
+
+				It("EntityDestroyedBeforeTheSignalFragmentAddRegistersNoElement", [DestroyDuringTheFlushRegistersNoElement]()
+					{
+						DestroyDuringTheFlushRegistersNoElement(ERegistrationPath::SignalEntities, EDestroyTiming::BeforeTheFragmentAdd);
+					});
+
+				It("EntityDestroyedAfterTheSignalFragmentAddRegistersNoElement", [DestroyDuringTheFlushRegistersNoElement]()
+					{
+						DestroyDuringTheFlushRegistersNoElement(ERegistrationPath::SignalEntities, EDestroyTiming::AfterTheFragmentAdd);
 					});
 
 				// The non-throttled update path unregisters an entity that stopped being navigation-relevant; the handle it leaves
