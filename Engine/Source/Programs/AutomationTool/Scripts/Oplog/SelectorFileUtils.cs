@@ -135,7 +135,7 @@ namespace AutomationScripts.Oplog
 		/// selector files, e.g. the per-GFP selectors) apply last, so they carry the latest generation and win
 		/// over the global and item passes. A configured-but-missing file is a build error (load failures
 		/// propagate). Returns an empty resolution when nothing is configured — global, item, and extra all
-		/// empty — (ship dark).
+		/// empty — (ship dark). Policies matching <paramref name="skipPolicy"/> are not applied.
 		/// </summary>
 		public static SelectorResolution ResolveConfigured(
 			ConfigHierarchy gameIni,
@@ -146,7 +146,8 @@ namespace AutomationScripts.Oplog
 			ILogger logger,
 			PluginHierarchy? plugins = null,
 			IReadOnlyList<ScopedSelectorFiles>? itemScopes = null,
-			IReadOnlyList<ResolveScope>? extraScopes = null)
+			IReadOnlyList<ResolveScope>? extraScopes = null,
+			Predicate<SelectorPolicy>? skipPolicy = null)
 		{
 			// Global scope: the +SelectorFile= list, spanning all content. May be empty (item scopes only).
 			var globalFiles = new List<SelectorFile>();
@@ -204,7 +205,7 @@ namespace AutomationScripts.Oplog
 			SelectorClassHierarchyOp? op = oplogEntries?.OfType<SelectorClassHierarchyOp>().FirstOrDefault();
 			SelectorClassHierarchy classes = SelectorClassHierarchy.FromOp(op);
 			IReadOnlySet<string>? engineMounts = plugins != null ? GatherEngineMountPoints(plugins) : null;
-			SelectorResolution resolution = Resolve(graph, scopes, platform, classes, logger, engineMounts);
+			SelectorResolution resolution = Resolve(graph, scopes, platform, classes, logger, engineMounts, skipPolicy);
 			{
 				FileReference reportPath = FileReference.Combine(
 					projectDir, "Saved", "Logs", $"selector_policy_captures_{platform}.json");
@@ -234,7 +235,7 @@ namespace AutomationScripts.Oplog
 		/// authored order, sharing one monotonic generation counter — so a later scope's opinion wins over an
 		/// earlier one (last-writer-wins) exactly as later policies win within a scope. A scope with a
 		/// non-null <see cref="ResolveScope.AllowedNodes"/> masks its policies (seeds and their dependency
-		/// closure) to that node set.
+		/// closure) to that node set. Policies matching <paramref name="skipPolicy"/> are not applied.
 		/// </summary>
 		public static SelectorResolution Resolve(
 			PackageGraph graph,
@@ -242,7 +243,8 @@ namespace AutomationScripts.Oplog
 			UnrealTargetPlatform platform,
 			SelectorClassHierarchy classes,
 			ILogger logger,
-			IReadOnlySet<string>? engineMounts = null)
+			IReadOnlySet<string>? engineMounts = null,
+			Predicate<SelectorPolicy>? skipPolicy = null)
 		{
 			var builders = new Dictionary<string, SelectionBuilder>(StringComparer.OrdinalIgnoreCase);
 			var tagToPackages = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -275,7 +277,10 @@ namespace AutomationScripts.Oplog
 						// Per policy so on-demand opinions respect authored order across
 						// granularities: a later whole-bulk can override an earlier per-payload opinion and
 						// vice versa (last-writer-wins), which is what lets a later policy remove/flip earlier ones
-						ApplyPolicy(graph, policy, platform, classes, generation, fileEngineExclude, scope.AllowedNodes, builders, tagToPackages);
+						if (skipPolicy == null || !skipPolicy(policy))
+						{
+							ApplyPolicy(graph, policy, platform, classes, generation, fileEngineExclude, scope.AllowedNodes, builders, tagToPackages);
+						}
 						generation++;
 					}
 				}
