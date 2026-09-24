@@ -17,6 +17,7 @@
 #
 # Environment overrides:
 #   UBA_STUB_OUTPUT_DIR — optional isolated output directory for regression testing.
+#   UBA_STUB_TEST=1 — also build and run the freestanding last-error regression.
 #   CLANG, CLANGXX, LD, OBJCOPY, LLVMNM, LLVMREADELF  — toolchain paths.
 #     Optional: the script uses the engine's own linux toolchain when present
 #     (LINUX_MULTIARCH_ROOT / UE_SDKS_ROOT / ../AutoSDK / ~/UnrealToolchains)
@@ -389,3 +390,14 @@ with open(bin_path, "wb") as f:
 PY
 
 echo "=== done ==="
+
+if [[ "${UBA_STUB_TEST:-0}" == "1" ]]; then
+    echo "=== test static-stub last-error storage ==="
+    "$CLANGXX" "${CFLAGS_COMMON[@]}" "${CXXFLAGS_STUB[@]}" "${UBA_INCLUDES[@]}" -Wall -Werror \
+        -c "$script_dir/../Test/StaticStub/LastError.cpp" -o "$tmp/stub_test.o"
+    "$LD" -static -z noexecstack -e UbaStaticStubTestStart -o "$out_dir/UbaStaticStubTest" \
+        "$tmp/stub_test.o" "$obj_s" "$obj_cpp" "$obj_filemap" "$obj_hash" "$obj_glibc" \
+        "${shared_core_objs[@]}" "${blake3_objs[@]}"
+    "$out_dir/UbaStaticStubTest"
+    echo "=== static-stub last-error test passed ==="
+fi

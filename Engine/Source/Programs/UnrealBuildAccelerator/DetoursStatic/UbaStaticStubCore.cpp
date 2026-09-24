@@ -421,8 +421,15 @@ extern "C" void  _ZdlPvmSt11align_val_t(void*, size_t, size_t) {}
 
 namespace uba {
 
-// Dead path: stub's 1 GiB reservation always succeeds under Linux over-commit. Abort loudly if reached.
-u32 GetLastError() { STUB_NOT_REACHED("GetLastError"); }
+// Fixed-address snapshot collisions are recoverable. Keep the error after the
+// owner tid in the existing TLS header, outside compiler TLS slots and libc errno.
+static u32& StubLastError()
+{
+	auto* payload = (u8*)__tls_get_addr(nullptr);
+	return *(u32*)(payload - kStubTlsHeaderSize + sizeof(u32));
+}
+u32 GetLastError() { return StubLastError(); }
+void SetLastError(u32 error) { StubLastError() = error; }
 
 u64 GetTime()
 {
@@ -646,8 +653,6 @@ static void* g_shmMem = 0;
 
 namespace uba
 {
-	void SetLastError(u32) {}
-
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool /*allowTerminate*/, u32 terminateCode, void* /*context*/, u32 /*skipCallstackCount*/)
 	{
 		const char tag[] = "[UBA-STUB-ASSERT] ";
