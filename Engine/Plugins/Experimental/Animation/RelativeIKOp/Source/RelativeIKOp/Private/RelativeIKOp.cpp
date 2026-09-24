@@ -1531,9 +1531,9 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 								if (EdgeIndex != INDEX_NONE && EdgeFrameData[EdgeIndex].SourceCollisionDelta>0)
 								{
 									// Found the edge
-									// FVector RelativeScale = NodeFrameData[TargetNodeIdx].TargetOffsetTfm.GetScale3D()/NodeFrameData[TargetNodeIdx].SourceOffsetTfm.GetScale3D();
-									// Dist = FMath::Max(0, Dist - EdgeFrameData[EdgeIndex].SourceCollisionDelta*RelativeScale.Length());
-									Dist = Settings.PushOutBlendIfSourceHasCollision*Dist;
+									FVector SourceRelativeScale = NodeFrameData[TargetNodeIdx].SourceOffsetTfm.GetScale3D()/ NodeFrameData[TargetNodeIdx].TargetOffsetTfm.GetScale3D();
+									Dist = FMath::Max(0, Dist - (1.0-Settings.PushOutBlendIfSourceHasCollision)*(EdgeFrameData[EdgeIndex].SourceCollisionDelta/(SourceRelativeScale*DeltaDir).Length()));
+									// Dist = Settings.PushOutBlendIfSourceHasCollision*Dist;
 								}
 							}
 							UpdateDelta += Dist * DeltaDir;

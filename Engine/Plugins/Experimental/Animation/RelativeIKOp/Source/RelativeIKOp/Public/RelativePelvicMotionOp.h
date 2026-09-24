@@ -106,7 +106,7 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	double InitialAnchorWeight = 0.;
 	
 	// Number of repeat iteration for Ops to converge
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "1", ClampMax = "100"))
 	int32 MaxIterationNumber = 1;
 
 	// Maximum distance for which prop-floor info is baked
@@ -164,7 +164,7 @@ struct FIKRetargetRelativePelvicMotionOpSettings
     
     // Pelvis damping change range is [+-]PelvisDampingRange*(1+PelvisVelocity)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pelvis Damping", meta=(ClampMin = "0", ClampMax = "10"))
-	double PelvisDampingRange = 0.25;
+	double PelvisDampingRange = 0.5;
 
 	// Show init anchor point
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
