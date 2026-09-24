@@ -120,9 +120,7 @@ public:
 		return Super::GetRayTracingPrimitiveFlags();
 	}
 
-	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override
-	{
-	}
+	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 #endif
 
 	virtual bool GetInstanceDrawDistanceMinMax(FVector2f& OutCullRange) const override
@@ -183,4 +181,8 @@ public:
 
 private:
 	FInstancedSkinnedMeshData Data;
+
+#if RHI_RAYTRACING
+	bool bUseRayTracingCache = false;
+#endif
 };

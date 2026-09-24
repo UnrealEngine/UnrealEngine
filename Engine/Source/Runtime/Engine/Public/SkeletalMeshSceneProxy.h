@@ -310,6 +310,15 @@ protected:
 
 	ENGINE_API void DebugDrawStaticShadowIndicators(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const;
 
+#if RHI_RAYTRACING
+	/**
+	 * Mesh batches for every visible section of the LOD, using the ray tracing vertex factory. Overlay batches follow their
+	 * section when requested; dynamic instances must not include them since they exceed the geometry's segment count.
+	 * Outputs nothing for LODs outside [MinLODLevel, NumLODs). Callers are responsible for LOD residency.
+	 */
+	ENGINE_API void GetRayTracingMeshBatches(int32 LODIndex, bool bIncludeOverlays, TArray<FMeshBatch>& OutMeshBatches) const;
+#endif
+
 private:
 	ENGINE_API void CreateBaseMeshBatch(
 		const FSceneView* View, 

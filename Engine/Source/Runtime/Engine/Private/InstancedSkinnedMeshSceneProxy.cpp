@@ -4,6 +4,12 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "Elements/SMInstance/SMInstanceElementData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkinningSceneExtensionInterface.h"
+
+#if RHI_RAYTRACING
+#include "RayTracingInstance.h"
+#include "RayTracingGeometry.h"
+#endif
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 #include "MeshComponentDebugRendering.h"
@@ -87,8 +93,146 @@ FInstancedSkinnedMeshSceneProxy::FInstancedSkinnedMeshSceneProxy(const FInstance
 	bInstancedSkinnedMesh = true;
 	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && (InMeshDesc.bRenderStatic || InRenderData->HasUnifiedBoneMap());
 
+#if RHI_RAYTRACING
+	// The cache skins with the scene extension's transforms, which only address every LOD's vertices under a unified bone map.
+	bUseRayTracingCache = bHasRayTracingRepresentation && bInstancedSkinnedMesh && !bRenderStatic && InRenderData->HasUnifiedBoneMap() && IsSkinningRayTracingCacheEnabled();
+	if (bUseRayTracingCache)
+	{
+		bRayTraceStatic = false;
+	}
+#endif
+
 	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy.Get());
 }
+
+#if RHI_RAYTRACING
+
+void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
+{
+	if (!bUseRayTracingCache)
+	{
+		return;
+	}
+
+	const ISkinningSceneExtension* SkinningExtension = GetScene().GetSkinningSceneExtension();
+	const FSkinningRayTracingView CacheView = SkinningExtension ? SkinningExtension->GetRayTracingView(MeshObject) : FSkinningRayTracingView();
+	const int32 FirstResidentLOD = FMath::Max<int32>(MinLODLevel, RenderData->CurrentFirstLODIdx);
+	const int32 LODIndex = CacheView.IsValid() ? CacheView.LODIndex : FMath::Max(MeshObject->GetRayTracingLOD(), FirstResidentLOD);
+
+	TArray<FMeshBatch>& MeshBatches = Collector.AllocateMeshBatchArray();
+	GetRayTracingMeshBatches(LODIndex, false, MeshBatches);
+
+	if (MeshBatches.IsEmpty())
+	{
+		return;
+	}
+
+	const TConstArrayView<const FSceneView*> Views = Collector.GetViews();
+	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+
+	const auto AddInstance = [&Collector, &Views, VisibilityMap](FRayTracingInstance&& RayTracingInstance)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			if (VisibilityMap & (1u << ViewIndex))
+			{
+				Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+			}
+		}
+	};
+
+	const auto GetSlotInstances = [&CacheView](int32 FirstSlot, int32 EndSlot)
+	{
+		const uint32 First = CacheView.SlotOffsets[FirstSlot];
+		return CacheView.InstanceIndices.Slice(First, CacheView.SlotOffsets[EndSlot] - First);
+	};
+
+	const int32 NumBuiltSlots = CacheView.Slots.Num();
+	const int32 NumBatches = MeshBatches.Num();
+	int32 NumSlotsWithInstances = 0;
+
+	for (int32 Slot = 0; Slot < NumBuiltSlots; ++Slot)
+	{
+		NumSlotsWithInstances += GetSlotInstances(Slot, Slot + 1).IsEmpty() ? 0 : 1;
+	}
+
+	// Each slot binds its skinned tangents through its own vertex factory uniform buffer, so it needs its own copy of the batches.
+	// Reserved up front so the per-slot views stay valid while appending.
+	TArray<FMeshBatch>& SlotMeshBatches = Collector.AllocateMeshBatchArray();
+	SlotMeshBatches.Reserve(NumSlotsWithInstances * NumBatches);
+
+	for (int32 Slot = 0; Slot < NumBuiltSlots; ++Slot)
+	{
+		const TConstArrayView<uint32> SlotInstances = GetSlotInstances(Slot, Slot + 1);
+
+		if (SlotInstances.IsEmpty())
+		{
+			continue;
+		}
+
+		const int32 FirstBatch = SlotMeshBatches.Num();
+		SlotMeshBatches.Append(MeshBatches);
+
+		for (int32 BatchIndex = FirstBatch; BatchIndex < SlotMeshBatches.Num(); ++BatchIndex)
+		{
+			for (FMeshBatchElement& Element : SlotMeshBatches[BatchIndex].Elements)
+			{
+				Element.VertexFactoryUserData = CacheView.Slots[Slot].VertexFactoryUniformBuffer;
+			}
+		}
+
+		FRayTracingInstance RayTracingInstance;
+		RayTracingInstance.Geometry = CacheView.Slots[Slot].Geometry;
+		// Batches bind to segments through FMeshBatch::SegmentIndex (not their array position), so sections skipped by
+		// GetRayTracingMeshBatches do not shift the others; this matches the static ray tracing path.
+		RayTracingInstance.MaterialsView = MakeConstArrayView(SlotMeshBatches).Slice(FirstBatch, NumBatches);
+		RayTracingInstance.PrimitiveInstanceIndicesView = SlotInstances;
+		AddInstance(MoveTemp(RayTracingInstance));
+	}
+
+	const FRayTracingGeometry& StaticGeometry = RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
+
+	if (StaticGeometry.IsEvicted())
+	{
+		// Keeps the fallback referenced so reference based residency streams it back in.
+		Collector.AddReferencedGeometry(StaticGeometry.GetGeometryHandle());
+	}
+	else if (StaticGeometry.IsValid() && !StaticGeometry.HasPendingBuildRequest())
+	{
+		FRayTracingInstance RayTracingInstance;
+		RayTracingInstance.Geometry = &StaticGeometry;
+		RayTracingInstance.MaterialsView = MeshBatches;
+
+		if (CacheView.IsValid())
+		{
+			RayTracingInstance.PrimitiveInstanceIndicesView = GetSlotInstances(NumBuiltSlots, CacheView.SlotOffsets.Num() - 1);
+		}
+		else
+		{
+			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
+			RayTracingInstance.NumTransforms = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetNumInstances() : 0;
+		}
+
+		if (RayTracingInstance.NumTransforms > 0 || !RayTracingInstance.PrimitiveInstanceIndicesView.IsEmpty())
+		{
+			AddInstance(MoveTemp(RayTracingInstance));
+		}
+	}
+
+	if (CacheView.IsValid())
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			if (VisibilityMap & (1u << ViewIndex))
+			{
+				Collector.AddRDGPooledBuffer(ViewIndex, CacheView.PositionBuffer);
+				Collector.AddRDGPooledBuffer(ViewIndex, CacheView.TangentBuffer);
+			}
+		}
+	}
+}
+
+#endif // RHI_RAYTRACING
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 

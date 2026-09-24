@@ -322,10 +322,20 @@ void FSkinningSceneExtension::SetEnabled(bool bEnabled)
 		if (bEnabled)
 		{
 			Buffers = MakeUnique<FBuffers>();
+#if RHI_RAYTRACING
+			if (IsRayTracingAllowed())
+			{
+				RayTracingCache = MakeUnique<FSkinningRayTracingCache>();
+			}
+#endif
 		}
 		else
 		{
 			Buffers = nullptr;
+#if RHI_RAYTRACING
+			// Only reached from InitExtension, before any graph can have recorded cache passes or ray tracing views.
+			RayTracingCache = nullptr;
+#endif
 			BoneMapAllocator.Reset();
 			BoneHierarchyAllocator.Reset();
 			ObjectSpaceAllocator.Reset();
@@ -795,6 +805,17 @@ void FSkinningSceneExtension::UnregisterUniqueAnimationCountOverride(const FSkin
 	UniqueAnimationCountOverrides.Remove(Key);
 }
 
+FSkinningRayTracingView FSkinningSceneExtension::GetRayTracingView(const FSkeletalMeshObject* MeshObject) const
+{
+#if RHI_RAYTRACING
+	if (RayTracingCache)
+	{
+		return RayTracingCache->GetView(MeshObject->SkinningSceneExtensionPrivateData.CachedPrimitiveIndex, MeshObject);
+	}
+#endif
+	return {};
+}
+
 uint32 FSkinningSceneExtension::GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const
 {
 	check(IsInRenderingThread());
@@ -1067,6 +1088,16 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PreSceneUpdate);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
+#if RHI_RAYTRACING
+	if (SceneData->RayTracingCache)
+	{
+		for (FPersistentPrimitiveIndex PersistentIndex : ChangeSet.RemovedPrimitiveIds)
+		{
+			SceneData->RayTracingCache->RemovePrimitive(GraphBuilder, PersistentIndex.Index);
+		}
+	}
+#endif
+
 	SetTaskHandle(FreeBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this, RemovedList = ChangeSet.RemovedPrimitiveIds]
 		{
@@ -1166,6 +1197,17 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
+
+#if RHI_RAYTRACING
+	if (FSkinningRayTracingCache* Cache = SceneData->RayTracingCache.Get())
+	{
+		ChangeSet.PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::Updated, EPrimitiveUpdateDirtyFlags::InstanceData,
+			[Cache](const FPrimitiveUpdateCommand& Command)
+			{
+				Cache->MarkInstancesDirty(Command.GetSceneInfo()->GetPersistentIndex().Index);
+			});
+	}
+#endif
 
 	FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
 
@@ -1381,6 +1423,10 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 						continue;
 					}
 
+#if RHI_RAYTRACING
+					const uint32 PreviousAnimationCount = BatchHeader.UniqueAnimationCount;
+#endif
+
 					if (const uint32* Override = SceneData->UniqueAnimationCountOverrides.Find(BatchPair.Key))
 					{
 						if (*Override != BatchHeader.UniqueAnimationCount)
@@ -1388,6 +1434,10 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 							SceneData->ResizeBatchAnimationCount(Entry, *Override);
 						}
 					}
+
+#if RHI_RAYTRACING
+					const bool bTrackResize = SceneData->RayTracingCache.IsValid() && BatchHeader.UniqueAnimationCount != PreviousAnimationCount;
+#endif
 
 					BatchHeader.CurrentTransformSlot = !BatchHeader.CurrentTransformSlot;
 					BatchHeader.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
@@ -1399,6 +1449,13 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 						Data.CurrentTransformSlot = BatchHeader.CurrentTransformSlot;
 						Data.UpdateCounter        = SceneData->UpdateCounter;
 						HeaderDataUpdateList.Emplace(PrimitiveIndex);
+
+#if RHI_RAYTRACING
+						if (bTrackResize)
+						{
+							ResizedBatchPrimitiveList.Emplace(PrimitiveIndex);
+						}
+#endif
 					}
 				}
 			}
@@ -2102,6 +2159,39 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 	// Wait on dependent tasks before iterating UnbatchedInstancedHeaderDataIndices.
 	TaskHandles[AllocBufferSpaceTask].Wait();
 
+#if RHI_RAYTRACING
+	if (FSkinningRayTracingCache* Cache = SceneData->RayTracingCache.Get())
+	{
+		Cache->UpdatePendingPrimitives(GraphBuilder.RHICmdList);
+
+		const auto UpdateCachePrimitive = [&](int32 PersistentIndex)
+		{
+			const FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex];
+
+			// Instanced skinned mesh proxies opt into the cache by giving up static ray tracing, after checking the CVar and their own eligibility.
+			const FPrimitiveSceneProxy* SceneProxy = Data.PrimitiveSceneInfo ? Data.PrimitiveSceneInfo->Proxy : nullptr;
+			const bool bUsesCache = Data.bIsInstanced && !Data.bIsNanite && SceneProxy && SceneProxy->HasRayTracingRepresentation() && !SceneProxy->IsRayTracingStaticRelevant();
+			const uint32 NumSlots = bUsesCache ? Data.UniqueAnimationCount : 0u;
+			Cache->UpdatePrimitive(GraphBuilder, PersistentIndex, Data.MeshObject, NumSlots, Data.bIsBatched ? &Data.BatchKey : nullptr);
+		};
+
+		for (int32 PersistentIndex : AllocationUpdateList)
+		{
+			UpdateCachePrimitive(PersistentIndex);
+		}
+
+		for (int32 PersistentIndex : ResizedBatchPrimitiveList)
+		{
+			UpdateCachePrimitive(PersistentIndex);
+		}
+
+		Cache->UpdateInstanceGroups([&PrimitiveData = SceneData->Scene.PrimitiveData](int32 PrimitiveIndex)
+		{
+			return FPrimitiveInstanceData::GetDataBuffers(PrimitiveData.InstanceData, FPersistentPrimitiveIndex{ PrimitiveIndex });
+		});
+	}
+#endif
+
 	auto CountIfMoved = [](const FHeaderData& Data, int32& InOutCount)
 	{
 		if (Data.PreviousTransformBufferOffset != INDEX_NONE && Data.PreviousTransformBufferOffset != Data.TransformBufferOffset)
@@ -2259,6 +2349,13 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer);
 		}
 		SceneData->ResolveAttachments(GraphBuilder);
+
+#if RHI_RAYTRACING
+		if (SceneData->RayTracingCache)
+		{
+			SceneData->RayTracingCache->Render(GraphBuilder, Parameters.Headers, Parameters.BoneTransforms);
+		}
+#endif
 	}
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
 }

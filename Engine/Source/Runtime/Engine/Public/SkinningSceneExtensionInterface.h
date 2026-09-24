@@ -10,6 +10,53 @@
 
 class USkinnedAsset;
 class UTransformProviderData;
+class FSkeletalMeshObject;
+class FRayTracingGeometry;
+class FRHIUniformBuffer;
+class FRDGPooledBuffer;
+
+/**
+ * Returns whether the skinning ray tracing cache is enabled (r.Skinning.RayTracingCache), instanced skeletal meshes are
+ * ray traced (r.RayTracing.Geometry.InstancedSkeletalMeshes) and ray tracing is allowed.
+ * Individual meshes may still be ineligible, e.g. without a unified bone map or when rendering static.
+ */
+ENGINE_API bool IsSkinningRayTracingCacheEnabled();
+
+/** Ray tracing geometry skinned for one transform slot (animation index) of an instanced skinned mesh. */
+struct FSkinningRayTracingSlot
+{
+	const FRayTracingGeometry* Geometry = nullptr;
+
+	/** Local vertex factory uniform buffer override that binds the slot's skinned tangents. */
+	FRHIUniformBuffer* VertexFactoryUniformBuffer = nullptr;
+};
+
+/**
+ * Ray tracing cache state of a primitive. Only slots that have been built at least once are exposed; instances of
+ * other slots must fall back to static geometry. Valid for the duration of the ray tracing gather.
+ */
+struct FSkinningRayTracingView
+{
+	TConstArrayView<FSkinningRayTracingSlot> Slots;
+
+	/**
+	 * Primitive instance indices sorted by slot. Instances of built slot S are InstanceIndices[SlotOffsets[S], SlotOffsets[S + 1]);
+	 * the instances needing the static fallback are the tail starting at SlotOffsets[Slots.Num()].
+	 */
+	TConstArrayView<uint32> InstanceIndices;
+	TConstArrayView<uint32> SlotOffsets;
+
+	/** Buffers read by hit shaders; must be registered with the ray tracing instance collector. */
+	FRDGPooledBuffer* PositionBuffer = nullptr;
+	FRDGPooledBuffer* TangentBuffer = nullptr;
+
+	int32 LODIndex = INDEX_NONE;
+
+	bool IsValid() const
+	{
+		return LODIndex != INDEX_NONE;
+	}
+};
 
 /**
  * Identity of a skinning extension transform allocation. Two primitives sharing
@@ -90,4 +137,7 @@ public:
 
 	/** [RenderThread] Read the batch's latest UniqueAnimationCount applied since the last extension update. */
 	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const { return 0; }
+
+	/** [RenderThread / Ray tracing gather] Ray tracing cache state for the primitive owning MeshObject. */
+	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const { return {}; }
 };

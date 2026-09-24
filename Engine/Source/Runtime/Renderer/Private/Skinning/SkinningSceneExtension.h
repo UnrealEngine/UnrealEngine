@@ -9,6 +9,7 @@
 #include "Containers/Ticker.h"
 #include "SceneExtensions.h"
 #include "Skinning/SkinningTransformProvider.h"
+#include "Skinning/SkinningRayTracingCache.h"
 #include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -124,6 +125,7 @@ public:
 	virtual void RegisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key, uint32 NewCount) override;
 	virtual void UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key) override;
 	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const override;
+	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const override;
 	//~ End ISkinningSceneExtension Interface
 
 private:
@@ -304,6 +306,9 @@ private:
 
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
+#if RHI_RAYTRACING
+	TUniquePtr<FSkinningRayTracingCache> RayTracingCache;
+#endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	uint32 UpdateCounter = 0;
 	uint32 LastUpdateFrameNumber = 0;
@@ -353,6 +358,9 @@ private:
 	FSkinningSceneExtension* SceneData = nullptr;
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
+#if RHI_RAYTRACING
+	TArray<int32, FSceneRenderingArrayAllocator> ResizedBatchPrimitiveList;
+#endif
 	const bool bEnableAsync = true;
 	bool bForceFullUpload = false;
 	bool bDefragging = false;

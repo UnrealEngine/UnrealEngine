@@ -1,0 +1,115 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
+
+FCompressedBoneTransformBuffer BoneTransforms;
+ByteAddressBuffer SkinningHeaders;
+Buffer<uint> SlotList;
+
+Buffer<float> SourcePositions;
+Buffer<float4> SourceTangents;
+
+// Byte view of the skin weight data. WeightLookup is only read for variable influence meshes.
+Buffer<uint> Weights;
+Buffer<uint> WeightLookup;
+
+RWBuffer<float> OutPositions;
+RWBuffer<SNORM float4> OutTangents;
+
+uint PrimitiveIndex;
+uint NumVertices;
+uint PositionSlotStride;
+uint TangentSlotStride;
+uint SlotListOffset;
+uint WeightStride;
+uint MaxInfluences;
+uint WeightIndexSize;
+uint WeightSize;
+uint bVariableInfluences;
+
+uint LoadWeightValue(uint ByteOffset, uint ByteSize)
+{
+	uint Value = Weights[ByteOffset];
+
+	if (ByteSize > 1)
+	{
+		Value |= Weights[ByteOffset + 1] << 8;
+	}
+
+	return Value;
+}
+
+float3x4 LoadBlendMatrix(uint TransformOffset, uint VertexIndex)
+{
+	uint StreamOffset = VertexIndex * WeightStride;
+	uint NumInfluences = MaxInfluences;
+
+	if (bVariableInfluences)
+	{
+		const uint OffsetAndCount = WeightLookup[VertexIndex];
+		StreamOffset = OffsetAndCount >> 8;
+		NumInfluences = OffsetAndCount & 0xFF;
+	}
+
+	const uint WeightsOffset = StreamOffset + NumInfluences * WeightIndexSize;
+	const float WeightScale = WeightSize > 1 ? (1.0f / 65535.0f) : (1.0f / 255.0f);
+
+	float3x4 BlendMatrix = (float3x4)0;
+
+	for (uint InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+	{
+		const uint Weight = LoadWeightValue(WeightsOffset + InfluenceIndex * WeightSize, WeightSize);
+
+		if (Weight != 0)
+		{
+			const uint BoneIndex = LoadWeightValue(StreamOffset + InfluenceIndex * WeightIndexSize, WeightIndexSize);
+			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(BoneTransforms, 0, TransformOffset + BoneIndex);
+		}
+	}
+
+	return BlendMatrix;
+}
+
+float3 SafeNormalizeTangent(float3 Tangent)
+{
+	return Tangent * rsqrt(max(dot(Tangent, Tangent), 1e-12f));
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void SkinningRayTracingCacheCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint VertexIndex = DispatchThreadId.x;
+
+	if (VertexIndex >= NumVertices)
+	{
+		return;
+	}
+
+	const uint Slot = SlotList[SlotListOffset + GroupId.y];
+	const FSkinningHeader Header = SkinningHeaders.Load<FSkinningHeader>(PrimitiveIndex * (uint)sizeof(FSkinningHeader));
+
+	float3 Position = float3(SourcePositions[VertexIndex * 3 + 0], SourcePositions[VertexIndex * 3 + 1], SourcePositions[VertexIndex * 3 + 2]);
+	float4 TangentX = SourceTangents[VertexIndex * 2 + 0];
+	float4 TangentZ = SourceTangents[VertexIndex * 2 + 1];
+
+	if (!Header.bIsRefPose)
+	{
+		// Each slot stores its current and previous transforms back to back (instance skinning data is 2 * Slot).
+		const uint TransformOffset = Header.TransformBufferOffset + (2 * Slot + Header.CurrentTransformSlot) * Header.MaxTransformCount;
+		const float3x4 BlendMatrix = LoadBlendMatrix(TransformOffset, VertexIndex);
+
+		Position = mul(BlendMatrix, float4(Position, 1.0f));
+		TangentX.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentX.xyz, 0.0f)));
+		TangentZ.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentZ.xyz, 0.0f)));
+	}
+
+	const uint PositionOffset = Slot * PositionSlotStride + VertexIndex * 3;
+	OutPositions[PositionOffset + 0] = Position.x;
+	OutPositions[PositionOffset + 1] = Position.y;
+	OutPositions[PositionOffset + 2] = Position.z;
+
+	const uint TangentOffset = Slot * TangentSlotStride + VertexIndex * 2;
+	OutTangents[TangentOffset + 0] = TangentX;
+	OutTangents[TangentOffset + 1] = TangentZ;
+}

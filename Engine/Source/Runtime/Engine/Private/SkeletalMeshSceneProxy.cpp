@@ -1300,68 +1300,75 @@ TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometr
 	return {};
 }
 
-void FSkeletalMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
+void FSkeletalMeshSceneProxy::GetRayTracingMeshBatches(int32 LODIndex, bool bIncludeOverlays, TArray<FMeshBatch>& OutMeshBatches) const
 {
+	if (LODIndex < MinLODLevel || LODIndex >= NumLODs || LODSections.IsEmpty())
+	{
+		return;
+	}
+
+	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+
+	if (LODData.GetNumVertices() == 0)
+	{
+		return;
+	}
+
+	const FLODSectionElements& LODSection = LODSections[LODIndex];
+	check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
+
 	const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 	const bool bIgnorePreviewFilter = true;
 
+	for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection, bIgnorePreviewFilter); Iter; ++Iter)
+	{
+		const FSkelMeshRenderSection& Section = Iter.GetSection();
+		const int32 SectionIndex = Iter.GetSectionElementIndex();
+		const FVertexFactory* VertexFactory = MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
+
+		if (!VertexFactory || Section.NumTriangles == 0)
+		{
+			continue;
+		}
+
+		const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
+
+		if (MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) || Section.bDisabled)
+		{
+			continue;
+		}
+
+		FMeshBatch& MeshElement = OutMeshBatches.AddDefaulted_GetRef();
+		GetStaticMeshBatch(LODData, LODIndex, Section, SectionIndex, SectionElementInfo, VertexFactory, PrimitiveDPG, MeshElement);
+
+		IMaterial* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
+
+		if (bIncludeOverlays && SectionOverlayMaterial != nullptr)
+		{
+			FMeshBatch OverlayMeshBatch;
+			GetOverlayMeshBatch(LODData, SectionOverlayMaterial, OutMeshBatches.Last(), OverlayMeshBatch);
+			OutMeshBatches.Add(MoveTemp(OverlayMeshBatch));
+		}
+	}
+}
+
+void FSkeletalMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
+{
 	OutRayTracingInstances.LODs.SetNum(NumLODs);
 
 	for (int32 LODIndex = MinLODLevel; LODIndex < NumLODs; ++LODIndex)
 	{
-		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+		TArray<FMeshBatch> RayTracingMaterials;
+		GetRayTracingMeshBatches(LODIndex, true, RayTracingMaterials);
 
-		if (LODSections.Num() > 0 && LODData.GetNumVertices() > 0)
+		if (RayTracingMaterials.IsEmpty())
 		{
-			const FLODSectionElements& LODSection = LODSections[LODIndex];
-			check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
-
-			TArray<FMeshBatch> RayTracingMaterials;
-
-			for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection, bIgnorePreviewFilter); Iter; ++Iter)
-			{
-				const FSkelMeshRenderSection& Section = Iter.GetSection();
-				const int32 SectionIndex = Iter.GetSectionElementIndex();
-				const FVertexFactory* VertexFactory = MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
-
-				if (!VertexFactory || Section.NumTriangles == 0)
-				{
-					// hide this part
-					continue;
-				}
-
-				const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
-
-				// If hidden skip the draw
-				if (MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) || Section.bDisabled)
-				{
-					continue;
-				}
-
-				FMeshBatch MeshElement;
-				GetStaticMeshBatch(LODData, LODIndex, Section, SectionIndex, SectionElementInfo, VertexFactory, PrimitiveDPG, MeshElement);
-
-				RayTracingMaterials.Add(MeshElement);
-
-				IMaterial* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
-				if (SectionOverlayMaterial != nullptr)
-				{
-					FMeshBatch OverlayMeshBatch;
-					GetOverlayMeshBatch(LODData, SectionOverlayMaterial, MeshElement, OverlayMeshBatch);
-
-					RayTracingMaterials.Add(OverlayMeshBatch);
-				}
-			}
-
-			if (RayTracingMaterials.IsEmpty())
-			{
-				continue;
-			}
-
-			FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs[LODIndex].Instances.AddDefaulted_GetRef();
-			OutRayTracingInstance.Geometry = &LODData.StaticRayTracingGeometry;
-			OutRayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
+			continue;
 		}
+
+		FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs[LODIndex].Instances.AddDefaulted_GetRef();
+		OutRayTracingInstance.Geometry = &RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
+		OutRayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
 	}
 }
 
