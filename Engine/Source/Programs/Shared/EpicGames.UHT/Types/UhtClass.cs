@@ -877,7 +877,8 @@ namespace EpicGames.UHT.Types
 			{
 				foreach (UhtClass verseInterface in _verseInterfaces)
 				{
-					verseInterface.ResolveSuper(resolvePhase);
+					verseInterface.Resolve(resolvePhase);
+					verseInterface.InterfaceClass.Resolve(resolvePhase);
 				}
 			}
 
@@ -1065,12 +1066,21 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Properties:
-					if (ClassType == UhtClassType.Class && IsVerseField)
+
+					// The new VM requires that we propagate properties to sub interfaces
+					if ((ClassType == UhtClassType.Class || ClassType == UhtClassType.Interface) && IsVerseField)
 					{
 						foreach (UhtClass verseInterface in UniqueVerseInterfaces)
 						{
 							foreach (UhtProperty property in verseInterface.InterfaceClass.Properties)
 							{
+
+								// If this property is already cloned, skip since it is just one cloned from
+								// the base interface.
+								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.Cloned))
+								{
+									continue;
+								}
 
 								// Check for duplicate engine name
 								if (FindEngineType(UhtFindOptions.Property | UhtFindOptions.SelfOnly, property.EngineName) != null)
