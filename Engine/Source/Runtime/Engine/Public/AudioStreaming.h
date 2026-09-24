@@ -21,19 +21,32 @@ using FSoundWaveProxyPtr = TSharedPtr<FSoundWaveProxy, ESPMode::ThreadSafe>;
 class FAsyncStreamDerivedChunkWorker : public FNonAbandonableTask
 {
 public:
+	/** How the load finished. Failed and Cancelled both leave the destination chunk data unwritten. */
+	enum class EResult : uint8
+	{
+		Completed,
+		Failed,
+		Cancelled
+	};
+
 	/** Initialization constructor. */
 	FAsyncStreamDerivedChunkWorker(
 		const FString& InDerivedDataKey,
 		void* InDestChunkData,
 		int32 InChunkSize,
-		FThreadSafeCounter* InThreadSafeCounter,
-		TFunction<void(bool)> InOnLoadComplete
+		TFunction<void(EResult)> InOnLoadComplete
 		);
 	
 	/**
 	 * Retrieves the derived chunk from the derived data cache.
 	 */
 	void DoWork();
+
+	/**
+	 * Reports a load that is never going to run, for a task cancelled while it was still queued.
+	 * FAsyncTask::Cancel() only succeeds by retracting the task, so this and DoWork() are mutually exclusive.
+	 */
+	void NotifyCancelled();
 
 	inline TStatId GetStatId() const
 	{
@@ -57,10 +70,8 @@ private:
 	int32 ExpectedChunkSize;
 	/** true if the chunk data was not present in the derived data cache. */
 	bool bRequestFailed;
-	/** Thread-safe counter to decrement when data has been copied. */
-	FThreadSafeCounter* ThreadSafeCounter;
-	/** This function is called when the load is completed */
-	TFunction<void(bool)> OnLoadCompleted;
+	/** This function is called when the load is completed, whatever the outcome. */
+	TFunction<void(EResult)> OnLoadCompleted;
 };
 
 /** Async task to stream chunks from the derived data cache. */

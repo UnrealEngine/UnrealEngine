@@ -345,12 +345,16 @@ void FAudioChunkCache::FCacheElement::WaitForAsyncLoadCompletion(bool bCancel)
 #if WITH_EDITORONLY_DATA
 	if (DDCTask.IsValid() && !DDCTask->IsDone())
 	{
-		if (bCancel)
+		if (bCancel && DDCTask->Cancel())
 		{
-			DDCTask->Cancel();
+			// A successful cancel retracted the task before it ran, so DoWork() never will. Report it here
+			// or the load's callback and in-flight bookkeeping are dropped on the floor.
+			DDCTask->GetTask().NotifyCancelled();
 		}
-
-		DDCTask->EnsureCompletion(false);
+		else
+		{
+			DDCTask->EnsureCompletion(false);
+		}
 	}
 #endif
 
@@ -1906,36 +1910,48 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 		CacheElement->DebugInfo.TimeLoadStartedCycles = FPlatformTime::Cycles64();
 #endif
 
-		TFunction<void(bool)> OnLoadComplete = [OnLoadCompleted, CallbackThread, CacheElement, InKey, ChunkDataSize](bool bRequestFailed)
+		using EDDCLoadResult = FAsyncStreamDerivedChunkWorker::EResult;
+
+		TFunction<void(EDDCLoadResult)> OnLoadComplete = [this, OnLoadCompleted, CallbackThread, CacheElement, InKey, ChunkDataSize, AsyncIOPriority](EDDCLoadResult LoadResult)
 		{
-			// Populate key and DataSize. The async read request was set up to write directly into CacheElement->ChunkData.
-			// The following condition should always be true and there should be no need
-			// to overwrite the Key as it can cause race condition between the callback thread
-			// and other threads trying to search for elements by key.
-			
-			// If this ensure is tripped for some reason, we must find the root cause, not remove the ensure.
-			ensure(CacheElement->Key == InKey);
-			// This can be removed later once we're sure the ensure is never tripped
-			// For now, avoid overwriting when both values are the same to avoid a race condition.
-			if (!(CacheElement->Key == InKey))
+			// A cancelled load never wrote to the element, and the element is on its way out, so leave it alone.
+			if (LoadResult != EDDCLoadResult::Cancelled)
 			{
-				CacheElement->Key = InKey;
+				const bool bRequestFailed = LoadResult == EDDCLoadResult::Failed;
+
+				// Populate key and DataSize. The async read request was set up to write directly into CacheElement->ChunkData.
+				// The following condition should always be true and there should be no need
+				// to overwrite the Key as it can cause race condition between the callback thread
+				// and other threads trying to search for elements by key.
+
+				// If this ensure is tripped for some reason, we must find the root cause, not remove the ensure.
+				ensure(CacheElement->Key == InKey);
+				// This can be removed later once we're sure the ensure is never tripped
+				// For now, avoid overwriting when both values are the same to avoid a race condition.
+				if (!(CacheElement->Key == InKey))
+				{
+					CacheElement->Key = InKey;
+				}
+
+				CacheElement->ChunkDataSize = ChunkDataSize;
+				CacheElement->bIsLoaded = true;
+				if (bRequestFailed)
+				{
+					FMemory::Memzero(CacheElement->ChunkData, CacheElement->ChunkDataSize);
+					UE_LOGF(LogAudio, Warning, "FAudioChunkCache::KickOffAsyncLoad -> DDCTask.OnLoadComplete: Request Failed. ChunkIdx: %d; SoundWave: %ls", InKey.ChunkIndex, *InKey.SoundWaveName.ToString());
+				}
+
+#if DEBUG_STREAM_CACHE
+				CacheElement->DebugInfo.TimeLoadEndedCycles = FPlatformTime::Cycles64();
+				CacheElement->DebugInfo.TimeToLoadMs = FPlatformTime::ToMilliseconds64(CacheElement->DebugInfo.TimeLoadEndedCycles - CacheElement->DebugInfo.TimeLoadStartedCycles);
+#endif
 			}
 
-			CacheElement->ChunkDataSize = ChunkDataSize;
-			CacheElement->bIsLoaded = true;
-			if (bRequestFailed)
-			{
-				FMemory::Memzero(CacheElement->ChunkData, CacheElement->ChunkDataSize);
-				UE_LOGF(LogAudio, Warning, "FAudioChunkCache::KickOffAsyncLoad -> DDCTask.OnLoadComplete: Request Failed. ChunkIdx: %d; SoundWave: %ls", InKey.ChunkIndex, *InKey.SoundWaveName.ToString());
-			}
-			
-#if DEBUG_STREAM_CACHE
-			CacheElement->DebugInfo.TimeLoadEndedCycles = FPlatformTime::Cycles64();
-			CacheElement->DebugInfo.TimeToLoadMs = FPlatformTime::ToMilliseconds64(CacheElement->DebugInfo.TimeLoadEndedCycles - CacheElement->DebugInfo.TimeLoadStartedCycles);
-#endif
-			EAudioChunkLoadResult ChunkLoadResult = bRequestFailed ? EAudioChunkLoadResult::Interrupted : EAudioChunkLoadResult::Completed;
+			const EAudioChunkLoadResult ChunkLoadResult = LoadResult == EDDCLoadResult::Completed ? EAudioChunkLoadResult::Completed : EAudioChunkLoadResult::Interrupted;
 			ExecuteOnLoadCompleteCallback(ChunkLoadResult, OnLoadCompleted, CallbackThread);
+
+			NumberOfLoadsInFlight.Decrement();
+			AddLoadCounters(AsyncIOPriority, -1);
 		};
 
 		NumberOfLoadsInFlight.Increment();
@@ -1945,7 +1961,6 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 			Chunk->DerivedDataKey,
 			CacheElement->ChunkData,
 			ChunkDataSize,
-			&NumberOfLoadsInFlight,
 			MoveTemp(OnLoadComplete)
 		));
 

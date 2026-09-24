@@ -40,14 +40,12 @@ FAsyncStreamDerivedChunkWorker::FAsyncStreamDerivedChunkWorker(
 	const FString& InDerivedDataKey,
 	void* InDestChunkData,
 	int32 InChunkSize,
-	FThreadSafeCounter* InThreadSafeCounter,
-	TFunction<void(bool)> InOnLoadCompleted
+	TFunction<void(EResult)> InOnLoadCompleted
 	)
 	: DerivedDataKey(InDerivedDataKey)
 	, DestChunkData(InDestChunkData)
 	, ExpectedChunkSize(InChunkSize)
 	, bRequestFailed(false)
-	, ThreadSafeCounter(InThreadSafeCounter)
 	, OnLoadCompleted(InOnLoadCompleted)
 {
 }
@@ -78,10 +76,14 @@ void FAsyncStreamDerivedChunkWorker::DoWork()
 		bRequestFailed = true;
 	}
 	FPlatformMisc::MemoryBarrier();
-	ThreadSafeCounter->Decrement();
 
-	OnLoadCompleted(bRequestFailed);
+	OnLoadCompleted(bRequestFailed ? EResult::Failed : EResult::Completed);
 	UE_LOGF(LogAudio, Verbose, "End of Async DDC Chunk Load. DDC Key: %ls", *DerivedDataKey);
+}
+
+void FAsyncStreamDerivedChunkWorker::NotifyCancelled()
+{
+	OnLoadCompleted(EResult::Cancelled);
 }
 
 #endif // #if WITH_EDITORONLY_DATA
