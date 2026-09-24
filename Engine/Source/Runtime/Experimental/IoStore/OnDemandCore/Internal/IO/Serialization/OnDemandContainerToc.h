@@ -198,6 +198,8 @@ private:
 	TUniquePtr<FImpl> Impl;
 };
 
+class FOnDemandTocPatchWriter;
+
 ////////////////////////////////////////////////////////////////////////////////
 namespace V1
 {
@@ -471,6 +473,8 @@ public:
 	UE_API static TIoStatusOr<FOnDemandTocReader> Read(const FString& Filename);
 
 private:
+	friend class UE::IoStore::Serialization::FOnDemandTocPatchWriter;
+
 	FOnDemandTocReader(const FString& Filename, FIoBuffer Buffer);
 	FOnDemandTocReader(const FOnDemandTocReader&) = delete;
 	FOnDemandTocReader& operator=(const FOnDemandTocReader&) = delete;
@@ -483,7 +487,39 @@ private:
 };
 
 } // namespace V2
-	
+
+////////////////////////////////////////////////////////////////////////////////
+class FOnDemandTocPatchWriter
+{
+public:
+	UE_API FOnDemandTocPatchWriter();
+	UE_API FOnDemandTocPatchWriter(FOnDemandTocPatchWriter&&);
+	UE_API ~FOnDemandTocPatchWriter();
+
+	UE_API FOnDemandTocPatchWriter& operator=(FOnDemandTocPatchWriter&&);
+
+	UE_API void					Begin(const V2::FOnDemandTocReader& Reader);
+	UE_API void					BeginContainer(
+									const V2::FOnDemandContainerEntry& ContainerEntry,
+									const V2::FOnDemandContainerTocView& ContainerToc);
+	UE_API void					AddChunkEntry(
+									const FIoChunkId& ChunkId,
+									const V2::FOnDemandChunkEntry& ChunkEntry,
+									TConstArrayView<uint32> BlockSizes,
+									TConstArrayView<FIoBlockHash> BlockHashes);
+	UE_API void					EndContainer();
+
+	UE_API TIoStatusOr<uint64>	Write(FArchive& Ar) const;
+	UE_API TIoStatusOr<uint64>	Write(const FString& Filename) const;
+
+private:
+	FOnDemandTocPatchWriter(const FOnDemandTocPatchWriter&) = delete;
+	FOnDemandTocPatchWriter& operator=(const FOnDemandTocPatchWriter&) = delete;
+
+	struct FImpl;
+	TUniquePtr<FImpl> Impl;
+};
+
 } // UE::IoStore::Serialization
 
 ////////////////////////////////////////////////////////////////////////////////

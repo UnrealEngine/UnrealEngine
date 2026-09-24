@@ -15,6 +15,7 @@
 #include "IO/IoStatus.h"
 #include "Memory/MemoryView.h"
 #include "Misc/DateTime.h"
+#include "Misc/Optional.h"
 #include "Serialization/Archive.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Templates/UniquePtr.h"
@@ -557,6 +558,242 @@ TIoStatusOr<uint64> FOnDemandTocWriter::Write(const FString& Filename)
 	}
 
 	return Impl->Write(*Ar);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+struct FOnDemandTocPatchWriter::FImpl
+{
+	V2::FOnDemandTocHeader					Header;
+	TArray<UTF8CHAR>						StringTable;
+	TArray<V2::FOnDemandContainerEntry>		ContainerEntries;
+	FLargeMemoryWriter						ContainerDataAr;
+	TOptional<V2::FOnDemandContainerEntry>	CurrentContainer;
+	TArray<V2::FOnDemandPartitionEntry>		PartitionEntries;
+	TArray<V2::FOnDemandTagSetEntry>		TagSets;
+	TArray<uint32>							TagSetIndices;
+	FIoBuffer								ContainerHeader;
+	TArray<FIoChunkId>						ChunkIds;
+	TArray<V2::FOnDemandChunkEntry>			ChunkEntries;
+	TArray<uint32>							BlockSizes;
+	TArray<FIoBlockHash>					BlockHashes;
+	bool									bBegun = false;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FOnDemandTocPatchWriter::FOnDemandTocPatchWriter()
+	: Impl(MakeUnique<FImpl>())
+{
+}
+
+FOnDemandTocPatchWriter::FOnDemandTocPatchWriter(FOnDemandTocPatchWriter&& Other)
+	: Impl(MoveTemp(Other.Impl))
+{
+}
+
+FOnDemandTocPatchWriter::~FOnDemandTocPatchWriter()
+{
+}
+
+FOnDemandTocPatchWriter& FOnDemandTocPatchWriter::operator=(FOnDemandTocPatchWriter&& Other)
+{
+	Impl = MoveTemp(Other.Impl);
+	return *this;
+}
+
+void FOnDemandTocPatchWriter::Begin(const V2::FOnDemandTocReader& Reader)
+{
+	check(Impl.IsValid());
+	check(!Impl->bBegun);
+	check(Reader.Header != nullptr && Reader.StringTable != nullptr);
+
+	Impl->Header = *Reader.Header;
+	Impl->StringTable.Append(Reader.StringTable, int32(Impl->Header.StringTableLen));
+	Impl->bBegun = true;
+}
+
+void FOnDemandTocPatchWriter::BeginContainer(
+	const V2::FOnDemandContainerEntry& ContainerEntry,
+	const V2::FOnDemandContainerTocView& ContainerToc)
+{
+	check(Impl.IsValid());
+	check(Impl->bBegun);
+	check(!Impl->CurrentContainer.IsSet());
+
+	Impl->CurrentContainer.Emplace(ContainerEntry);
+	Impl->PartitionEntries	= TArray<V2::FOnDemandPartitionEntry>(ContainerToc.PartitionEntries);
+	Impl->TagSets			= TArray<V2::FOnDemandTagSetEntry>(ContainerToc.TagSets);
+	Impl->TagSetIndices		= TArray<uint32>(ContainerToc.TagSetIndices);
+	Impl->ContainerHeader	= ContainerToc.ContainerHeaderChunk;
+	Impl->ChunkIds.Reset();
+	Impl->ChunkEntries.Reset();
+	Impl->BlockSizes.Reset();
+	Impl->BlockHashes.Reset();
+}
+
+void FOnDemandTocPatchWriter::AddChunkEntry(
+	const FIoChunkId& ChunkId,
+	const V2::FOnDemandChunkEntry& ChunkEntry,
+	TConstArrayView<uint32> InBlockSizes,
+	TConstArrayView<FIoBlockHash> InBlockHashes)
+{
+	check(Impl.IsValid());
+	check(Impl->CurrentContainer.IsSet());
+	check(ChunkId.IsValid());
+	check(InBlockSizes.Num() == InBlockHashes.Num());
+
+	Impl->ChunkIds.Add(ChunkId);
+	V2::FOnDemandChunkEntry& NewEntry = Impl->ChunkEntries.Add_GetRef(ChunkEntry);
+
+	// Single block chunks have the block size and hash encoded in the chunk entry, otherwise the entry
+	// references a range in the container block arrays that has to be remapped to the patched arrays.
+	if (ChunkEntry.BlockInfo.Offset() != ~uint32(0))
+	{
+		const uint32 BlockCount = ChunkEntry.BlockInfo.Count();
+		check(uint32(InBlockSizes.Num()) == BlockCount);
+
+		NewEntry.BlockInfo = V2::FOnDemandChunkBlockInfo::FromOffsetAndCount(uint32(Impl->BlockSizes.Num()), BlockCount);
+		Impl->BlockSizes.Append(InBlockSizes);
+		Impl->BlockHashes.Append(InBlockHashes);
+	}
+	else
+	{
+		check(InBlockSizes.IsEmpty());
+	}
+}
+
+void FOnDemandTocPatchWriter::EndContainer()
+{
+	check(Impl.IsValid());
+	check(Impl->CurrentContainer.IsSet());
+	check(Impl->ChunkIds.Num() == Impl->ChunkEntries.Num());
+	check(Impl->BlockSizes.Num() == Impl->BlockHashes.Num());
+
+	// Sort the entries to enable binary search of chunk IDs.
+	{
+		TArray<int32> EntryIndices;
+		EntryIndices.Reserve(Impl->ChunkIds.Num());
+		for (int32 Idx = 0; Idx < Impl->ChunkIds.Num(); ++Idx)
+		{
+			EntryIndices.Add(Idx);
+		}
+
+		EntryIndices.Sort([this](int32 LHS, int32 RHS)
+		{
+			return Impl->ChunkIds[LHS] < Impl->ChunkIds[RHS];
+		});
+
+		TArray<FIoChunkId>				SortedChunkIds;
+		TArray<V2::FOnDemandChunkEntry>	SortedChunkEntries;
+
+		SortedChunkIds.Reserve(Impl->ChunkIds.Num());
+		SortedChunkEntries.Reserve(Impl->ChunkIds.Num());
+		for (int32 Idx : EntryIndices)
+		{
+			SortedChunkIds.Add(Impl->ChunkIds[Idx]);
+			SortedChunkEntries.Add(Impl->ChunkEntries[Idx]);
+		}
+
+		Impl->ChunkIds		= MoveTemp(SortedChunkIds);
+		Impl->ChunkEntries	= MoveTemp(SortedChunkEntries);
+	}
+
+	V2::FOnDemandContainerEntry& NewEntry	= Impl->ContainerEntries.Add_GetRef(*Impl->CurrentContainer);
+	NewEntry.PartitionCount					= uint32(Impl->PartitionEntries.Num());
+	NewEntry.ChunkCount						= uint32(Impl->ChunkIds.Num());
+	NewEntry.BlockCount						= uint32(Impl->BlockSizes.Num());
+	NewEntry.TagSetCount					= uint32(Impl->TagSets.Num());
+	NewEntry.TagSetIndicesCount				= uint32(Impl->TagSetIndices.Num());
+	NewEntry.ContainerHeaderSize			= IntCastChecked<uint32>(Impl->ContainerHeader.GetSize());
+	FLargeMemoryWriter& ContainerDataAr		= Impl->ContainerDataAr;
+	NewEntry.DataOffset						= IntCastChecked<uint32>(ContainerDataAr.Tell());
+	{
+		SerializeArrayData(ContainerDataAr, Impl->PartitionEntries);
+		SerializeArrayData(ContainerDataAr, Impl->ChunkIds);
+		SerializeArrayData(ContainerDataAr, Impl->ChunkEntries);
+		SerializeArrayData(ContainerDataAr, Impl->BlockSizes);
+		SerializeArrayData(ContainerDataAr, Impl->BlockHashes);
+		SerializeArrayData(ContainerDataAr, Impl->TagSets);
+		SerializeArrayData(ContainerDataAr, Impl->TagSetIndices);
+		ContainerDataAr.Serialize((void*)Impl->ContainerHeader.GetData(), Impl->ContainerHeader.GetSize());
+	}
+	NewEntry.DataSize = IntCastChecked<uint32>(ContainerDataAr.Tell()) - NewEntry.DataOffset;
+
+	Impl->CurrentContainer.Reset();
+	Impl->ContainerHeader = FIoBuffer();
+}
+
+TIoStatusOr<uint64> FOnDemandTocPatchWriter::Write(FArchive& Ar) const
+{
+	if (!Impl.IsValid() || !Impl->bBegun)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Begin must be called before writing a patched TOC"));
+	}
+
+	if (Impl->CurrentContainer.IsSet())
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Cannot write a patched TOC while a container is in progress"));
+	}
+
+	const int64 ArStart = Ar.Tell();
+
+	V2::FOnDemandTocHeader OutHeader = Impl->Header;
+	OutHeader.ContainerCount = uint32(Impl->ContainerEntries.Num());
+
+	Ar.Serialize(&OutHeader, sizeof(V2::FOnDemandTocHeader));
+	Ar.Serialize((void*)Impl->StringTable.GetData(), Impl->StringTable.NumBytes());
+	Ar.Serialize((void*)Impl->ContainerEntries.GetData(), Impl->ContainerEntries.NumBytes());
+	Ar.Serialize(Impl->ContainerDataAr.GetData(), Impl->ContainerDataAr.TotalSize());
+
+	FOnDemandTocFooter Footer;
+	Ar.Serialize(&Footer, sizeof(FOnDemandTocFooter));
+
+	if (Ar.IsError())
+	{
+		return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to write patched TOC"));
+	}
+
+	return uint64(Ar.Tell() - ArStart);
+}
+
+TIoStatusOr<uint64> FOnDemandTocPatchWriter::Write(const FString& Filename) const
+{
+	// Write to a temporary file and move it into place when done to avoid leaving a partially
+	// written TOC behind on failure, the target file may be the TOC being patched.
+	IFileManager&	FileManager = IFileManager::Get();
+	const FString	TempFilename = Filename + TEXT(".tmp");
+
+	TUniquePtr<FArchive> Ar(FileManager.CreateFileWriter(*TempFilename));
+	if (Ar.IsValid() == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::FileOpenFailed)
+			<< TEXT("Failed to open '") << TempFilename << TEXT("'");
+	}
+
+	TIoStatusOr<uint64> Result = Write(*Ar);
+	const bool bClosed = Ar->Close();
+	Ar.Reset();
+
+	if (Result.IsOk() == false)
+	{
+		FileManager.Delete(*TempFilename);
+		return Result;
+	}
+
+	if (bClosed == false)
+	{
+		FileManager.Delete(*TempFilename);
+		return FIoStatusBuilder(EIoErrorCode::WriteError)
+			<< TEXT("Failed to write '") << TempFilename << TEXT("'");
+	}
+
+	if (FileManager.Move(*Filename, *TempFilename, /*bReplace*/ true) == false)
+	{
+		FileManager.Delete(*TempFilename);
+		return FIoStatusBuilder(EIoErrorCode::WriteError)
+			<< TEXT("Failed to move '") << TempFilename << TEXT("' to '") << Filename << TEXT("'");
+	}
+
+	return Result;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
