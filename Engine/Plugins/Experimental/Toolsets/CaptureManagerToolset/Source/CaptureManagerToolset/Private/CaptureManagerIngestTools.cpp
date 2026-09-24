@@ -125,8 +125,8 @@ FCaptureManagerIngestResult UCaptureManagerIngestTools::IngestCalibration(
 	FCaptureManagerIngestResult Result;
 	if (Asset)
 	{
-		Result.bSuccess           = true;
-		Result.FootageCaptureData = Asset;
+		Result.bSuccess             = true;
+		Result.CaptureDataAssetPath = FSoftObjectPath(Asset);
 	}
 	else
 	{

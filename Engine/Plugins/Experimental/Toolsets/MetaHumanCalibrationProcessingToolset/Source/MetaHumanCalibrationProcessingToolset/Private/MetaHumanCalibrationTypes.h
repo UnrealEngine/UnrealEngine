@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "MetaHumanCalibrationTypes.generated.h"
 
@@ -21,10 +22,10 @@ struct FMetaHumanCalibrateResult
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
 	double RMSError = 0.0;
 
-	/** Object path of the created UCameraCalibration asset. May carry a "_1" suffix if a same-named
-	 *  asset already existed (the asset name auto-uniquifies). The asset name is the path leaf. */
+	/** Soft object path of the created UCameraCalibration asset. May carry a "_1" suffix if a same-named
+	 *  asset already existed (the asset name auto-uniquifies). The asset name is the path leaf. Default: empty. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Calibration")
-	FString CalibrationAssetPath;
+	FSoftObjectPath CalibrationAssetPath = FSoftObjectPath();
 };
 
 /**

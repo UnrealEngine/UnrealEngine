@@ -3,19 +3,19 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/SoftObjectPath.h"
 #include "CaptureManagerIngestBlueprintLibrary.h" // FCaptureManagerTakeDirectoryInfo / FCaptureManagerConversionParams (reused)
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "CaptureManagerIngestTools.generated.h"
 
-class UFootageCaptureData;
 class UCaptureManagerIngestAsyncResult;
 
 /**
  * Result of a synchronous ingest operation. Acts as a tool-response envelope: the underlying
  * blueprint library returns a nullable UFootageCaptureData* plus an out error string, neither of
  * which survives serialisation back to the assistant on their own. This struct carries both the
- * success path (asset) and the failure reason (message).
+ * success path (asset path) and the failure reason (message).
  *
  * Used only by the near-instant IngestCalibration tool; the longer-running video/archive ingests
  * return an async UCaptureManagerIngestAsyncResult instead.
@@ -29,9 +29,9 @@ struct FCaptureManagerIngestResult
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Ingest")
 	bool bSuccess = false;
 
-	/** The created FootageCaptureData asset on success; null on failure. */
+	/** Soft object path of the created FootageCaptureData asset on success; empty on failure. Default: empty. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Ingest")
-	TObjectPtr<UFootageCaptureData> FootageCaptureData = nullptr;
+	FSoftObjectPath CaptureDataAssetPath = FSoftObjectPath();
 
 	/** Human-readable error message on failure. Empty on success. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Ingest")
@@ -72,8 +72,9 @@ struct FCaptureManagerScanForTakesResult
 /** 
  * Tools for ingesting Capture Manager take data into the project.
  * Video, stereo, LiveLink Face, and take-archive ingests are long-running operations: those tools
- * return an async UCaptureManagerIngestAsyncResult that completes (with the created asset's object
- * path, or an error) when conversion finishes, keeping the editor responsive in the meantime.
+ * return an async UCaptureManagerIngestAsyncResult that completes with FCaptureManagerTakeIngestResult
+ * containing the created asset's soft object path on success, or an error on failure, when conversion
+ * finishes. The editor remains responsive in the meantime.
  * ScanForTakes and IngestCalibration return synchronously; IngestCalibration is
  * near-instant, while ScanForTakes may take several seconds on large or network-mounted directory
  * trees.
@@ -220,7 +221,7 @@ public:
 	 *                             same filename (e.g. calib.json), use the parent folder name.
 	 *                             Fails with an error if an asset named CalibrationName already exists;
 	 *                             rename or delete the existing asset first.
-	 * @return Result with bSuccess, the created asset, and any error message.
+	 * @return Result with bSuccess, the created asset's soft object path, and any error message.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CaptureManager|Ingest")
 	static FCaptureManagerIngestResult IngestCalibration(

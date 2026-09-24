@@ -4,17 +4,29 @@
 
 #include "CaptureManagerIngestBlueprintLibrary.h" // ECaptureManagerIngestType + ingest delegate types
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "CaptureManagerIngestAsyncResult.generated.h"
 
 class UFootageCaptureData;
 
+/** Result payload of a successful Capture Manager async ingest. */
+USTRUCT(BlueprintType)
+struct FCaptureManagerTakeIngestResult
+{
+	GENERATED_BODY()
+
+	/** Soft object path of the created FootageCaptureData asset. Default: empty. */
+	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Ingest")
+	FSoftObjectPath CaptureDataAssetPath = FSoftObjectPath();
+};
+
 /**
  * Async tool-call result for a Capture Manager ingest.
  *
  * Wraps a single asynchronous ingest started through UCaptureManagerIngestBlueprintLibrary.
- * Completes with the created FootageCaptureData asset's object path on success (so the assistant
- * can chain into property/asset tools), or an error message on failure.
+ * Completes with FCaptureManagerTakeIngestResult containing the created FootageCaptureData asset's
+ * soft object path on success, or the inherited Error string on failure.
  *
  * This object is itself the callback target for the blueprint library's dynamic Success/Failure
  * delegates (DECLARE_DYNAMIC_DELEGATE requires a UObject + named UFUNCTION, not a lambda), so it
@@ -26,19 +38,15 @@ class UCaptureManagerIngestAsyncResult : public UAsyncFunctionResult
 	GENERATED_BODY()
 
 public:
-	/**
-	 * Completes the result with a string value (the created asset's object path on success).
-	 * Inlined here rather than inherited from UAsyncFunctionResultString because that class carries
-	 * no DLL export on its generated constructor, making it unlinkable across module boundaries.
-	 */
-	bool SetValue(const FString& InValue)
+	/** Completes the result with the successful ingest payload. */
+	bool SetValue(FCaptureManagerTakeIngestResult&& InValue)
 	{
-		return MaybeBroadcastSuccessfulCompletion(FString(InValue), Value);
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
 	}
 
-	/** The created FootageCaptureData asset's object path on success; empty on failure. */
+	/** Completed ingest payload on success. Not delivered on failure. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Ingest")
-	FString Value;
+	FCaptureManagerTakeIngestResult Value;
 
 	/**
 	 * Binds the ingest delegates to this object and roots it for the duration of the async call.

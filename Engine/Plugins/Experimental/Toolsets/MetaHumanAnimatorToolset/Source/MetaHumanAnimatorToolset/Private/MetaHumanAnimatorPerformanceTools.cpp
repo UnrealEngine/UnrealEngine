@@ -550,7 +550,7 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     }
 
     Result->AttachPerformance(Performance);
-    Result->Value.PerformanceAssetPath = PerformanceAssetPath;
+    Result->Value.PerformanceAssetPath = FSoftObjectPath(PerformanceAssetPath);
     Performance->SetFootageCaptureData(Footage);
     if (ResolvedType == EDataInputType::DepthFootage)
     {

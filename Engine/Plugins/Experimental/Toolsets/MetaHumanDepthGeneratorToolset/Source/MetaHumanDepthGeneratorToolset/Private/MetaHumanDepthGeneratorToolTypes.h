@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/SoftObjectPath.h"
 #include "MetaHumanCaptureSource.h" // EMetaHumanCaptureDepthPrecisionType / EMetaHumanCaptureDepthResolutionType
 
 #include "MetaHumanDepthGeneratorToolTypes.generated.h"
@@ -84,24 +85,24 @@ struct FMetaHumanDepthGenerationResult
 	GENERATED_BODY()
 
 	/** 
-	 * Object path of the generated depth image-sequence asset. It is referenced by both camera slots,
-	 * which is the intended stereo mirroring. 
+	 * Soft object path of the generated depth image-sequence asset. It is referenced by both camera slots,
+	 * which is the intended stereo mirroring. Default: empty. 
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Depth")
-	FString DepthImageSequenceAssetPath;
+	FSoftObjectPath DepthImageSequenceAssetPath = FSoftObjectPath();
 
-	/** Object path of the generated depth calibration asset now referenced by CaptureData. */
+	/** Soft object path of the generated depth calibration asset now referenced by CaptureData. Default: empty. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Depth")
-	FString DepthCameraCalibrationAssetPath;
+	FSoftObjectPath DepthCameraCalibrationAssetPath = FSoftObjectPath();
 
 	/** 
-	 * Object path of the calibration asset previously referenced by CaptureData. It remains on disk,
+	 * Soft object path of the calibration asset previously referenced by CaptureData. It remains on disk,
 	 * but CaptureData now references the generated duplicate. Empty when the capture referenced no
 	 * calibration before this call. Independent of the CameraCalibration you passed in; that asset is never
-	 * assigned to the capture. 
+	 * assigned to the capture. Default: empty. 
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Depth")
-	FString PreviousCameraCalibrationAssetPath;
+	FSoftObjectPath PreviousCameraCalibrationAssetPath = FSoftObjectPath();
 
 	/** Filesystem directory containing generated depth frames. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Depth")

@@ -396,7 +396,7 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationTools::GenerateCalibration(
 			{
 				FMetaHumanCalibrateResult Payload;
 				Payload.RMSError = RMSError;
-				Payload.CalibrationAssetPath = Created->GetPathName();
+				Payload.CalibrationAssetPath = FSoftObjectPath(Created);
 				ResultRef->SetValue(MoveTemp(Payload));
 			}
 			else

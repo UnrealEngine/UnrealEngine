@@ -469,9 +469,9 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGeneratorTools::GenerateFoota
 				FText::FromString(CaptureName)));
 
 			FMetaHumanDepthGenerationResult Payload;
-			Payload.DepthImageSequenceAssetPath = IsValid(Generated.DepthImageSequence) ? Generated.DepthImageSequence->GetPathName() : FString();
-			Payload.DepthCameraCalibrationAssetPath = IsValid(Generated.CameraCalibration) ? Generated.CameraCalibration->GetPathName() : FString();
-			Payload.PreviousCameraCalibrationAssetPath = PreviousCalibrationPath;
+			Payload.DepthImageSequenceAssetPath = IsValid(Generated.DepthImageSequence) ? FSoftObjectPath(Generated.DepthImageSequence->GetPathName()) : FSoftObjectPath();
+			Payload.DepthCameraCalibrationAssetPath = IsValid(Generated.CameraCalibration) ? FSoftObjectPath(Generated.CameraCalibration->GetPathName()) : FSoftObjectPath();
+			Payload.PreviousCameraCalibrationAssetPath = FSoftObjectPath(PreviousCalibrationPath);
 			Payload.DepthFrameDirectory = Generated.DepthDirectory;
 			Payload.DepthFrameCount = Generated.GeneratedFrameCount;
 			Payload.bAssetsSaved = bSaveAssets;

@@ -34,7 +34,9 @@ void UCaptureManagerIngestAsyncResult::OnIngestSuccess(
 
 	if (FootageCaptureData)
 	{
-		SetValue(FootageCaptureData->GetPathName());
+		FCaptureManagerTakeIngestResult Result;
+		Result.CaptureDataAssetPath = FSoftObjectPath(FootageCaptureData);
+		SetValue(MoveTemp(Result));
 	}
 	else
 	{

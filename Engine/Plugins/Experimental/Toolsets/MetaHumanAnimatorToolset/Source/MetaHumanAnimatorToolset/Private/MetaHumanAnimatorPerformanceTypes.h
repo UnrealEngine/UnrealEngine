@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/SoftObjectPath.h"
 #include "FrameRange.h"
 #include "Misc/Timecode.h"
 #include "MetaHumanPerformance.h"
@@ -403,13 +404,9 @@ struct FMetaHumanPerformanceGenerationResult
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     FString NextAction;
 
-    /** Created Performance asset on success. Use its actual path/name; do not infer it by count-plus-Last under concurrency. */
+    /** Soft object path of the created or processed Performance asset. May remain set on failure when the asset exists. Default: empty. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    TObjectPtr<UMetaHumanPerformance> Performance = nullptr;
-
-    /** Actual object path of the created Performance asset. Empty on failure or when no asset was created. */
-    UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    FString PerformanceAssetPath;
+    FSoftObjectPath PerformanceAssetPath = FSoftObjectPath();
 
     /** Actual resolved type on success and whenever a gate resolved it before failing. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")

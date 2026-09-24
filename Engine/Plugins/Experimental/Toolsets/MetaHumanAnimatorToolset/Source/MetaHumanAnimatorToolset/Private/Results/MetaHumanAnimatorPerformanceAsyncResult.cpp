@@ -431,7 +431,6 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
         ? EAnimationDataStatus::Failed
         : (IsValid(Performance) && Performance->ContainsAnimationDataType(EFrameAnimationDataType::Any) ? EAnimationDataStatus::Produced : EAnimationDataStatus::NoValidAnimationData);
     CompletedValue.TotalDurationSeconds = FPlatformTime::Seconds() - StartTimeSeconds;
-    CompletedValue.Performance = Performance;
 
     // A pipeline that failed during setup can finish without a surviving Performance, so every read
     // below is guarded rather than assuming the success-path invariant holds.
@@ -441,6 +440,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
         return;
     }
 
+    CompletedValue.PerformanceAssetPath = FSoftObjectPath(Performance.Get());
     CompletedValue.ResolvedInputType = Performance->InputType;
 
     // Diagnostics describe the quality of a completed solve, so they are only gathered for one. On a failed or
