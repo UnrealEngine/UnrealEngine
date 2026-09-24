@@ -38,6 +38,20 @@ namespace UE::K2NodeCallFunction::Private
 		return false;
 	}
 
+	// A reference parameter receives the address of the argument's storage and the callee reads it through the
+	// parameter's own property, so a weak object pointer cannot be passed where a strong one is expected or vice versa.
+	static bool NeedsObjectRefTemp(const UEdGraphPin& ParamPin, const UEdGraphPin& ArgumentNet)
+	{
+		const FEdGraphPinType& ParamType = ParamPin.PinType;
+		const FEdGraphPinType& ArgumentType = ArgumentNet.PinType;
+
+		return ParamType.bIsReference
+			&& !ParamType.IsContainer()
+			&& (ParamType.PinCategory == UEdGraphSchema_K2::PC_Object)
+			&& (ArgumentType.PinCategory == UEdGraphSchema_K2::PC_Object)
+			&& (ParamType.bIsWeakPointer != ArgumentType.bIsWeakPointer);
+	}
+
 	// REMOVE IN 5.9
 	// 
 	// IsMutableContainerFunction and IsMutableContainerInput are used to permit connections between mutable array functions and read-only inputs.
@@ -263,6 +277,9 @@ void FKCHandler_CallFunction::CreateFunctionCallStatement(FKismetFunctionContext
 		using CastEntryT = TPair<FBPTerminal*, CastingUtils::FImplicitCastParams>;
 		TArray<CastEntryT> ModifiedCastInputs;
 
+		// Reference arguments passed through a temporary of the parameter's type, paired with that temporary
+		TArray<TPair<FBPTerminal*, FBPTerminal*>> ObjectRefWriteBacks;
+
 		// Check each property
 		bool bMatchedAllParams = true;
 		for (TFieldIterator<FProperty> It(Function); It && (It->PropertyFlags & CPF_Parm); ++It)
@@ -381,6 +398,21 @@ void FKCHandler_CallFunction::CreateFunctionCallStatement(FKismetFunctionContext
 									Context.ImplicitCastMap.Remove(PinMatch);
 
 									RHSTerm = ImplicitCastTerm;
+								}
+
+								if (FBPTerminal* const* ObjectRefTerm = ObjectRefTermMap.Find(PinMatch))
+								{
+									FBlueprintCompiledStatement& CopyInStatement = Context.AppendStatementForNode(Node);
+									CopyInStatement.Type = KCST_Assignment;
+									CopyInStatement.LHS = *ObjectRefTerm;
+									CopyInStatement.RHS.Add(RHSTerm);
+
+									if (!Property->HasAnyPropertyFlags(CPF_ConstParm))
+									{
+										ObjectRefWriteBacks.Emplace(RHSTerm, *ObjectRefTerm);
+									}
+
+									RHSTerm = *ObjectRefTerm;
 								}
 
 								int32 ParameterIndex = RHSTerms.Add(RHSTerm);
@@ -636,6 +668,14 @@ void FKCHandler_CallFunction::CreateFunctionCallStatement(FKismetFunctionContext
 				}
 			}
 
+			for (const TPair<FBPTerminal*, FBPTerminal*>& WriteBack : ObjectRefWriteBacks)
+			{
+				FBlueprintCompiledStatement& CopyOutStatement = Context.AppendStatementForNode(Node);
+				CopyOutStatement.Type = KCST_Assignment;
+				CopyOutStatement.LHS = WriteBack.Key;
+				CopyOutStatement.RHS.Add(WriteBack.Value);
+			}
+
 			// Create the exit from this node if there is one
 			if (bIsLatent)
 			{
@@ -784,6 +824,15 @@ void FKCHandler_CallFunction::RegisterNets(FKismetFunctionContext& Context, UEdG
 			InterfaceTerm->Source = Node;
 
 			InterfaceTermMap.Add(Pin, InterfaceTerm);
+		}
+
+		if (UE::K2NodeCallFunction::Private::NeedsObjectRefTemp(*Pin, *FEdGraphUtilities::GetNetFromPin(Pin)))
+		{
+			FBPTerminal* ObjectRefTerm = Context.CreateLocalTerminal();
+			ObjectRefTerm->CopyFromPin(Pin, Context.NetNameMap->MakeValidName(Pin, TEXT("ObjectRef")));
+			ObjectRefTerm->Source = Node;
+
+			ObjectRefTermMap.Add(Pin, ObjectRefTerm);
 		}
 	}
 

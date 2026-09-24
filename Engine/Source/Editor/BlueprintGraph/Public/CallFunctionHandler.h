@@ -53,4 +53,5 @@ public:
 
 private:
 	TMap<UEdGraphPin*, FBPTerminal*> InterfaceTermMap;
+	TMap<UEdGraphPin*, FBPTerminal*> ObjectRefTermMap;
 };
