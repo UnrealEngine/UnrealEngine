@@ -444,6 +444,17 @@ TConstArrayView<FBoneIndexType> UE::AnimSequenceTransformProvider::GatherLODBone
 	return Scratch;
 }
 
+void UE::AnimSequenceTransformProvider::GetRegisteredLODRange(
+	const USkinnedAsset& SkinnedAsset,
+	const FSkeletalMeshRenderData& RenderData,
+	bool bIsNaniteMesh,
+	int32& OutMinLODIndex,
+	int32& OutEndLODIndex)
+{
+	OutMinLODIndex = bIsNaniteMesh ? 0 : SkinnedAsset.GetMinLodIdx();
+	OutEndLODIndex = bIsNaniteMesh ? 1 : RenderData.LODRenderData.Num();
+}
+
 FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderRenderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimSequenceMirrorSnapshot&& InMirrorSnapshot, bool bInEnablePoseMirroring, EAnimSequenceBoundsQuality InBoundsQuality, UAnimSequenceTransformProviderDataInstance* InBoundsOwner)
 	: Sequences(InSequences)
 	, RenderData(new FAnimSequenceTransformProviderRenderData())
@@ -799,8 +810,9 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 	const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? ASTP_MAX_BONES_PER_GROUP_MESHSPACE : ASTP_MAX_BONES_PER_GROUP;
 	// Checks the LOD range the renderer registers, with the same bone set it evaluates.
 	const bool bIsNaniteMesh = MeshObject && MeshObject->IsNaniteMesh();
-	const int32 MinLODIndex = bIsNaniteMesh ? 0 : SkinnedAsset->GetMinLodIdx();
-	const int32 NumLODs = bIsNaniteMesh ? 1 : RenderData->LODRenderData.Num();
+	int32 MinLODIndex = 0;
+	int32 NumLODs = 0;
+	UE::AnimSequenceTransformProvider::GetRegisteredLODRange(*SkinnedAsset, *RenderData, bIsNaniteMesh, MinLODIndex, NumLODs);
 	const bool bIncludeSocketBones = ExtensionProxy->HasSocketsInBoneMap();
 
 	FBoneLimitKey BoneLimitKey;
@@ -1903,9 +1915,16 @@ void UAnimSequenceTransformProviderDataInstance::InitializeSnapshotFromProvider(
 
 void UAnimSequenceTransformProviderDataInstance::ReconcileSnapshotDeclarationSlots()
 {
+	// Declarations beyond the pool, such as sequences added by an edit, need a slot. Within the pool, a
+	// released slot keeps a null entry and stays a tombstone. No runtime API leaves an inactive slot
+	// holding a sequence, so one that does was authored by an edit (for example, re-growing the list
+	// after it shrank) and is a declaration again.
+	const int32 NumRecordedSlots = SequenceSlots.GetNumTracks();
 	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
-		if (!SequenceSlots.IsActiveIndex(SequenceIndex))
+		const bool bIsNewDeclaration = SequenceIndex >= NumRecordedSlots;
+		const bool bIsAuthoredDeclaration = !SequenceSlots.IsActiveIndex(SequenceIndex) && Sequences[SequenceIndex].Sequence;
+		if (bIsNewDeclaration || bIsAuthoredDeclaration)
 		{
 			FAnimSequenceSlotData SlotData;
 			SlotData.bUserAllocated = false;

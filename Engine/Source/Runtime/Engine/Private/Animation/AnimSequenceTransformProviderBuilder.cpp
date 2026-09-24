@@ -131,10 +131,8 @@ void UAnimSequenceTransformProviderBuilder::ValidateBlendSpaces(TArray<FText>& O
 	}
 }
 
-bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) const
+void UAnimSequenceTransformProviderBuilder::ValidateContents(TArray<FText>& OutErrors) const
 {
-	OutErrors.Reset();
-
 	if (!TargetSkinnedAsset)
 	{
 		OutErrors.Add(LOCTEXT("NoSkinnedAsset", "No skinned asset was supplied."));
@@ -204,53 +202,95 @@ bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) c
 	{
 		OutErrors.Add(LOCTEXT("PerSequenceBoundsWithAdditiveLayer", "PerSequence bounds cannot be used with additive layers. Use Conservative or PerPose bounds."));
 	}
+}
 
-	if (TargetSkinnedAsset)
+bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) const
+{
+	OutErrors.Reset();
+	ValidateContents(OutErrors);
+
+	if (const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset ? TargetSkinnedAsset->GetResourceForRendering() : nullptr)
 	{
-		const bool bMeshSpace = PendingLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer)
-		{
-			return Layer.bMeshSpaceRotation;
-		});
-
-		constexpr int32 MaxBones = ASTP_MAX_BONES_PER_GROUP;
-		constexpr int32 MaxMeshSpaceBones = ASTP_MAX_BONES_PER_GROUP_MESHSPACE;
-		constexpr int32 MaxPerPoseBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
-		const int32 BoneLimit = bMeshSpace ? MaxMeshSpaceBones : MaxBones;
-		const int32 PerPoseBoneLimit = BoundsQuality == EAnimSequenceBoundsQuality::PerPose ? MaxPerPoseBones : BoneLimit;
-		if (const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset->GetResourceForRendering())
-		{
-			// Counts mirror partners the same way proxy creation does, so a build that validates can always render.
-			const FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, TargetSkinnedAsset);
-			TArray<FBoneIndexType> LODBonesScratch;
-			for (int32 LODIndex = TargetSkinnedAsset->GetMinLodIdx(); LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
-			{
-				const int32 NumRequiredBones = UE::AnimSequenceTransformProvider::GatherLODBones(*TargetSkinnedAsset, RenderData->LODRenderData[LODIndex], false, MirrorSnapshot, LODBonesScratch).Num();
-				if (NumRequiredBones > BoneLimit)
-				{
-					OutErrors.Add(FText::Format(
-						LOCTEXT("TooManyBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone limit."),
-						LODIndex,
-						NumRequiredBones,
-						BoneLimit));
-				}
-				else if (BoundsQuality == EAnimSequenceBoundsQuality::PerPose && NumRequiredBones > PerPoseBoneLimit)
-				{
-					OutErrors.Add(FText::Format(
-						LOCTEXT("TooManyPerPoseBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone PerPose bounds limit."),
-						LODIndex,
-						NumRequiredBones,
-						PerPoseBoneLimit));
-				}
-			}
-		}
+		// Without an owner, socket bones are excluded and every non-Nanite LOD is checked. Build checks the owner's settings instead.
+		ValidateBoneLimits(*RenderData, TargetSkinnedAsset->GetMinLodIdx(), RenderData->LODRenderData.Num(), false, OutErrors);
 	}
 
 	return OutErrors.IsEmpty();
 }
 
+void UAnimSequenceTransformProviderBuilder::ValidateBoneLimits(
+	const FSkeletalMeshRenderData& RenderData,
+	int32 MinLODIndex,
+	int32 EndLODIndex,
+	bool bIncludeSocketBones,
+	TArray<FText>& OutErrors) const
+{
+	const bool bMeshSpace = PendingLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer)
+	{
+		return Layer.bMeshSpaceRotation;
+	});
+
+	constexpr int32 MaxBones = ASTP_MAX_BONES_PER_GROUP;
+	constexpr int32 MaxMeshSpaceBones = ASTP_MAX_BONES_PER_GROUP_MESHSPACE;
+	constexpr int32 MaxPerPoseBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
+	const int32 BoneLimit = bMeshSpace ? MaxMeshSpaceBones : MaxBones;
+	const int32 PerPoseBoneLimit = BoundsQuality == EAnimSequenceBoundsQuality::PerPose ? MaxPerPoseBones : BoneLimit;
+
+	// Counts mirror partners the same way proxy creation does.
+	const FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, TargetSkinnedAsset);
+	TArray<FBoneIndexType> LODBonesScratch;
+	for (int32 LODIndex = MinLODIndex; LODIndex < EndLODIndex; ++LODIndex)
+	{
+		const int32 NumRequiredBones = UE::AnimSequenceTransformProvider::GatherLODBones(*TargetSkinnedAsset, RenderData.LODRenderData[LODIndex], bIncludeSocketBones, MirrorSnapshot, LODBonesScratch).Num();
+		if (NumRequiredBones > BoneLimit)
+		{
+			OutErrors.Add(FText::Format(
+				LOCTEXT("TooManyBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone limit."),
+				LODIndex,
+				NumRequiredBones,
+				BoneLimit));
+		}
+		else if (BoundsQuality == EAnimSequenceBoundsQuality::PerPose && NumRequiredBones > PerPoseBoneLimit)
+		{
+			OutErrors.Add(FText::Format(
+				LOCTEXT("TooManyPerPoseBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone PerPose bounds limit."),
+				LODIndex,
+				NumRequiredBones,
+				PerPoseBoneLimit));
+		}
+	}
+}
+
+bool UAnimSequenceTransformProviderBuilder::ValidateOwnerBoneLimits(const UInstancedSkinnedMeshComponent& Owner, TArray<FText>& OutErrors) const
+{
+	const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset->GetResourceForRendering();
+	if (!RenderData)
+	{
+		return true;
+	}
+
+	// Matches IsValidFor: the owner decides whether sockets join the bone map and whether Nanite registers only LOD 0.
+	const bool bIsNaniteMesh = Owner.ShouldNaniteSkin();
+	if (bIsNaniteMesh && (!RenderData->LODRenderData.IsValidIndex(0) || RenderData->LODRenderData[0].RequiredBones.IsEmpty()))
+	{
+		OutErrors.Add(LOCTEXT("MissingNaniteLOD0", "The owner renders with Nanite, which requires LOD 0 render data (set MinLodLevel = 0)."));
+		return false;
+	}
+
+	int32 MinLODIndex = 0;
+	int32 EndLODIndex = 0;
+	UE::AnimSequenceTransformProvider::GetRegisteredLODRange(*TargetSkinnedAsset, *RenderData, bIsNaniteMesh, MinLODIndex, EndLODIndex);
+
+	const int32 NumErrors = OutErrors.Num();
+	ValidateBoneLimits(*RenderData, MinLODIndex, EndLODIndex, Owner.ShouldForceAnimateSockets(), OutErrors);
+	return OutErrors.Num() == NumErrors;
+}
+
 UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilder::Build(UInstancedSkinnedMeshComponent* Owner, TArray<FText>& OutErrors)
 {
-	if (!Validate(OutErrors))
+	OutErrors.Reset();
+	ValidateContents(OutErrors);
+	if (!OutErrors.IsEmpty())
 	{
 		return nullptr;
 	}
@@ -264,6 +304,11 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 	if (Owner->GetSkinnedAsset() != TargetSkinnedAsset)
 	{
 		OutErrors.Add(LOCTEXT("OwnerMeshMismatch", "The owner component uses a different skinned asset."));
+		return nullptr;
+	}
+
+	if (!ValidateOwnerBoneLimits(*Owner, OutErrors))
+	{
 		return nullptr;
 	}
 

@@ -11,6 +11,7 @@ class UAnimSequence;
 class UInstancedSkinnedMeshComponent;
 class UMirrorDataTable;
 class USkinnedAsset;
+class FSkeletalMeshRenderData;
 
 /**
  * Builds an ASTP instance in code or Blueprint without authoring a data asset. Every sequence is
@@ -70,7 +71,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API void SetBoundsQuality(EAnimSequenceBoundsQuality InQuality);
 
-	/** Reports whether the current contents would build. */
+	/**
+	 * Reports whether the current contents would build. Bone limits depend on the owner (socket bones, Nanite), so
+	 * without one they are checked without socket bones across every LOD; Build checks the owner's settings instead.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool Validate(TArray<FText>& OutErrors) const;
 
@@ -81,6 +85,9 @@ public:
 private:
 	int32 FindSequence(const UAnimSequence* Sequence, bool bMirrored) const;
 	void ValidateBlendSpaces(TArray<FText>& OutErrors) const;
+	void ValidateContents(TArray<FText>& OutErrors) const;
+	void ValidateBoneLimits(const FSkeletalMeshRenderData& RenderData, int32 MinLODIndex, int32 EndLODIndex, bool bIncludeSocketBones, TArray<FText>& OutErrors) const;
+	bool ValidateOwnerBoneLimits(const UInstancedSkinnedMeshComponent& Owner, TArray<FText>& OutErrors) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkinnedAsset> TargetSkinnedAsset;

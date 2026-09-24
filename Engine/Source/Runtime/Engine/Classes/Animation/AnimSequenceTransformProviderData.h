@@ -69,6 +69,17 @@ namespace UE::AnimSequenceTransformProvider
 		bool bIncludeSocketBones,
 		const FAnimSequenceMirrorSnapshot& MirrorSnapshot,
 		TArray<FBoneIndexType>& Scratch);
+
+	/**
+	 * Returns the [OutMinLODIndex, OutEndLODIndex) range the renderer registers. Nanite meshes render from
+	 * clusters built against LOD 0's bone set, so only LOD 0 is registered for them.
+	 */
+	ENGINE_API void GetRegisteredLODRange(
+		const USkinnedAsset& SkinnedAsset,
+		const FSkeletalMeshRenderData& RenderData,
+		bool bIsNaniteMesh,
+		int32& OutMinLODIndex,
+		int32& OutEndLODIndex);
 }
 
 class FDataValidationContext;
@@ -1239,7 +1250,12 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
 	TObjectPtr<USkinnedAsset> SkinnedAsset;
 
-	UMirrorDataTable* GetMirrorDataTable() const
+	const UMirrorDataTable* GetMirrorDataTable() const
+	{
+		return MirrorDataTable;
+	}
+
+	UMirrorDataTable* GetMirrorDataTable()
 	{
 		return MirrorDataTable;
 	}
@@ -1332,6 +1348,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAnimSequenceTransformProviderSnapshotTest;
 	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
+	friend class FAnimSequenceTransformProviderSlotTombstoneTest;
 #endif
 };
 
@@ -1565,5 +1582,6 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAnimSequenceTransformProviderSnapshotTest;
 	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
+	friend class FAnimSequenceTransformProviderSlotTombstoneTest;
 #endif
 };

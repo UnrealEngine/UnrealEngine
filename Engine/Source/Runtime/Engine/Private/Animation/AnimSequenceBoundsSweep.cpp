@@ -49,6 +49,7 @@ FAnimSequenceMirrorSnapshot FAnimSequenceMirrorSnapshot::Build(
 		static_cast<uint64>(Snapshot.MirrorAxis.GetValue()));
 	return Snapshot;
 }
+
 int32 FAnimSequenceMirrorSnapshot::FindMirrorMeshBone(
 	const FReferenceSkeleton& MeshRefSkeleton,
 	const FReferenceSkeleton& SkeletonRefSkeleton,

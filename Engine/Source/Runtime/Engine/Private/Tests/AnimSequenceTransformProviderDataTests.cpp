@@ -231,4 +231,71 @@ bool FAnimSequenceTransformProviderMirrorBoundsTest::RunTest(const FString& Para
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimSequenceTransformProviderSlotTombstoneTest,
+	"System.Engine.Animation.AnimSequenceTransformProviderData.SlotTombstones",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FAnimSequenceTransformProviderSlotTombstoneTest::RunTest(const FString& Parameters)
+{
+	UInstancedSkinnedMeshComponent* Owner = NewObject<UInstancedSkinnedMeshComponent>();
+	UAnimSequenceTransformProviderDataInstance* Instance = NewObject<UAnimSequenceTransformProviderDataInstance>(Owner);
+	Instance->Layers = { FAnimSequenceTransformProviderLayer() };
+
+	// Slot 0 is an authored declaration and slot 1 a user allocation that is released below.
+	Instance->Sequences.SetNum(2);
+	FAnimSequenceSlotData DeclarationSlot;
+	DeclarationSlot.bUserAllocated = false;
+	FAnimSequenceSlotData UserSlot;
+	UserSlot.bUserAllocated = true;
+	if (!TestEqual(TEXT("Declaration slot allocates at zero"), Instance->SequenceSlots.AllocateTrack(DeclarationSlot), 0)
+		|| !TestEqual(TEXT("User slot allocates at one"), Instance->SequenceSlots.AllocateTrack(UserSlot), 1))
+	{
+		return false;
+	}
+
+	// A live entry makes the release observable: reconciliation treats an inactive slot with a sequence as authored.
+	Instance->Sequences[1].Sequence = NewObject<UAnimSequence>();
+	TestTrue(TEXT("User slot releases"), Instance->DeallocateSequence(1));
+	TestFalse(TEXT("Released slot is a tombstone"), Instance->IsSequenceSlotActive(1));
+	TestEqual(TEXT("Released slot keeps its index"), Instance->GetSequences().Num(), 2);
+	TestNull(TEXT("Released slot clears its entry"), Instance->GetSequences()[1].Sequence.Get());
+
+	Instance->NextBoundsGeneration = 42u;
+	TArray<uint8> SerializedInstance;
+	FObjectWriter InstanceWriter(Instance, SerializedInstance);
+
+	UInstancedSkinnedMeshComponent* LoadedOwner = NewObject<UInstancedSkinnedMeshComponent>();
+	UAnimSequenceTransformProviderDataInstance* Loaded = NewObject<UAnimSequenceTransformProviderDataInstance>(LoadedOwner);
+	FObjectReader InstanceReader(Loaded, SerializedInstance);
+	Loaded->PostLoad();
+	TestTrue(TEXT("Load keeps the declaration slot"), Loaded->IsSequenceSlotActive(0) && !Loaded->SequenceSlots.GetData(0).bUserAllocated);
+	TestFalse(TEXT("Load keeps the released slot a tombstone"), Loaded->IsSequenceSlotActive(1));
+	TestTrue(TEXT("Load restores the bounds generation counter"), Loaded->NextBoundsGeneration >= 42u);
+
+	// PostDuplicate, editor rebuilds, and undo all reconcile through this path.
+	Instance->RebuildSnapshotDerivedState();
+	TestFalse(TEXT("Rebuild keeps the released slot a tombstone"), Instance->IsSequenceSlotActive(1));
+
+	Instance->Sequences.AddDefaulted();
+	Instance->RebuildSnapshotDerivedState();
+	TestTrue(TEXT("Rebuild allocates a newly declared slot"), Instance->IsSequenceSlotActive(2) && !Instance->SequenceSlots.GetData(2).bUserAllocated);
+	TestFalse(TEXT("New declarations leave the released slot a tombstone"), Instance->IsSequenceSlotActive(1));
+
+	// Shrinking deactivates the trailing declaration but the pool keeps its size, so re-declaring it lands inside the pool.
+	AddExpectedMessage(TEXT("deactivated 1 invalid sequence slots"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	Instance->Sequences.SetNum(2);
+	Instance->RebuildSnapshotDerivedState();
+	TestFalse(TEXT("Shrinking deactivates the removed declaration"), Instance->IsSequenceSlotActive(2));
+
+	FAnimSequenceTransformProviderSequence Redeclared;
+	Redeclared.Sequence = NewObject<UAnimSequence>();
+	Instance->Sequences.Add(Redeclared);
+	Instance->RebuildSnapshotDerivedState();
+	TestTrue(TEXT("Re-declaring an authored entry reactivates its slot"), Instance->IsSequenceSlotActive(2) && !Instance->SequenceSlots.GetData(2).bUserAllocated);
+	TestFalse(TEXT("Re-declaring leaves the released slot a tombstone"), Instance->IsSequenceSlotActive(1));
+
+	return true;
+}
+
 #endif
