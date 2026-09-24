@@ -299,7 +299,8 @@ class FHairVisibilityComposeSamplePS : public FGlobalShader
 	class FDebug : SHADER_PERMUTATION_BOOL("PERMUTATION_DEBUG");
 	class FReadSLWDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_READ_SLW_DEPTH");
 	class FWriteDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_WRITE_DEPTH");
-	using FPermutationDomain = TShaderPermutationDomain<FDebug, FReadSLWDepth, FWriteDepth>;
+	class FWriteColor : SHADER_PERMUTATION_BOOL("PERMUTATION_WRITE_COLOR");
+	using FPermutationDomain = TShaderPermutationDomain<FDebug, FReadSLWDepth, FWriteDepth, FWriteColor>;
 	
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -345,53 +346,67 @@ static void AddHairVisibilityComposeSamplePass(
 
 	TRDGUniformBufferRef<FFogUniformParameters> FogBuffer = CreateFogUniformBuffer(GraphBuilder, View);
 
-	// When bReadSLWDepth == true, the SLW copy pass has been executed, and thus the hair depth has already be written into the scene depth (no need to rewrite it again)
-	const bool bReadSLWDepth = SLWDepthTexture && SLWComposeType != EHairSLWCompositionType::All;
-	const bool bWriteDepth = !bReadSLWDepth;
-
-	FHairVisibilityComposeSamplePS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairVisibilityComposeSamplePS::FParameters>();
-	Parameters->bComposeDofDepth = bDOFEnable ? 1 : 0;
-	Parameters->SLWComposeType = 0;
-	Parameters->HairLightingSampleBuffer = VisibilityData.SampleLightingTexture;
-	Parameters->HairVolumetricScatteringTexture = VisibilityData.VolumetricScatteringFilteredTexture
-		? VisibilityData.VolumetricScatteringFilteredTexture
-		: VisibilityData.VolumetricScatteringTexture ? VisibilityData.VolumetricScatteringTexture : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
-	Parameters->HairDOFDepthTexture = bDOFEnable ? HairDOFDepthTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
-	Parameters->OutputResolution = OutColorTexture->Desc.Extent;
-	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
-	Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
-	Parameters->FogStruct = FogBuffer;
-	Parameters->bHasHoldout = bHasHoldout ? 1u : 0u;
-	Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
-
-	if (bWriteDepth)
+	auto RunPass = [&](bool bWriteColor)
 	{
-		Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
+		// When bReadSLWDepth == true, the SLW copy pass has been executed, and thus the hair depth has already be written into the scene depth (no need to rewrite it again)
+		// However, the currently bound depth texture is the prepass SLW depth (which does not contains hair depth) not the actual scene depth (which contains the hair depth).
+		// In such a case, the hair depth need to be written a second time for having correct dof
+		const bool bReadSLWDepth = SLWDepthTexture && SLWComposeType != EHairSLWCompositionType::All;
+		const bool bWriteDepth = !bReadSLWDepth || !bWriteColor;
+
+		FHairVisibilityComposeSamplePS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairVisibilityComposeSamplePS::FParameters>();
+		Parameters->bComposeDofDepth = bDOFEnable ? 1 : 0;
+		Parameters->SLWComposeType = 0;
+		Parameters->HairLightingSampleBuffer = VisibilityData.SampleLightingTexture;
+		Parameters->HairVolumetricScatteringTexture = VisibilityData.VolumetricScatteringFilteredTexture
+			? VisibilityData.VolumetricScatteringFilteredTexture
+			: VisibilityData.VolumetricScatteringTexture ? VisibilityData.VolumetricScatteringTexture : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
+		Parameters->HairDOFDepthTexture = bDOFEnable ? HairDOFDepthTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
+		Parameters->OutputResolution = OutColorTexture->Desc.Extent;
+		Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
+		Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
+		Parameters->FogStruct = FogBuffer;
+		Parameters->bHasHoldout = bHasHoldout ? 1u : 0u;
+		Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
+
+		if (bWriteDepth)
+		{
+			Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
+		}
+
+		if (bReadSLWDepth)
+		{
+			Parameters->SLWComposeType = SLWComposeType;
+			Parameters->SLWDepthTexture = SLWDepthTexture;
+		}
+
+		const bool bDebugComposition = View.Family->EngineShowFlags.LODColoration;
+		FHairVisibilityComposeSamplePS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FHairVisibilityComposeSamplePS::FDebug>(bDebugComposition);
+		PermutationVector.Set<FHairVisibilityComposeSamplePS::FReadSLWDepth>(bReadSLWDepth);
+		PermutationVector.Set<FHairVisibilityComposeSamplePS::FWriteDepth>(bWriteDepth);
+		PermutationVector.Set<FHairVisibilityComposeSamplePS::FWriteColor>(bWriteColor);
+		TShaderMapRef<FHairVisibilityComposeSamplePS> PixelShader(View.ShaderMap, PermutationVector);
+		InternalCommonDrawPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("HairStrands::ComposeSample(WriteDepth:%s)", bWriteDepth?TEXT("1"):TEXT("0"), bReadSLWDepth?TEXT(",ReadSLW"):TEXT("")),
+			View,
+			OutColorTexture->Desc.Extent,
+			EHairStrandsCommonPassType::Composition,
+			bWriteDepth,
+			bHasHoldout,
+			VisibilityData.TileData,
+			PixelShader,
+			Parameters);
+	};
+
+	RunPass(true);
+	if (SLWDepthTexture)
+	{
+		// Rerun the composition pass to only write depth data into scene depth texture (which is actually the SLW prepass depth output)
+		RunPass(false);
 	}
 
-	if (bReadSLWDepth)
-	{
-		Parameters->SLWComposeType = SLWComposeType;
-		Parameters->SLWDepthTexture = SLWDepthTexture;
-	}
-
-	const bool bDebugComposition = View.Family->EngineShowFlags.LODColoration;
-	FHairVisibilityComposeSamplePS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FHairVisibilityComposeSamplePS::FDebug>(bDebugComposition);
-	PermutationVector.Set<FHairVisibilityComposeSamplePS::FReadSLWDepth>(bReadSLWDepth);
-	PermutationVector.Set<FHairVisibilityComposeSamplePS::FWriteDepth>(bWriteDepth);
-	TShaderMapRef<FHairVisibilityComposeSamplePS> PixelShader(View.ShaderMap, PermutationVector);
-	InternalCommonDrawPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("HairStrands::ComposeSample(WriteDepth:%s)", bWriteDepth?TEXT("1"):TEXT("0"), bReadSLWDepth?TEXT(",ReadSLW"):TEXT("")),
-		View,
-		OutColorTexture->Desc.Extent,
-		EHairStrandsCommonPassType::Composition,
-		bWriteDepth,
-		bHasHoldout,
-		VisibilityData.TileData,
-		PixelShader,
-		Parameters);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
