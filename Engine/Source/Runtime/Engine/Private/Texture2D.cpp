@@ -1634,6 +1634,8 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 	{
 		VirtualTextureStreamingPriority = TextureLODSettings->GetTextureLODGroup(InOwner->LODGroup).VirtualTextureStreamingPriority;
 	}
+
+	bTransparentFallback = TextureLODSettings->GetTextureLODGroup(InOwner->LODGroup).bVirtualTextureTransparentFallback;
 	
 	check(InVTData);
 	VTData = InVTData;
@@ -1712,7 +1714,7 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 	for (uint32 LayerIndex = 0u; LayerIndex < VTData->GetNumLayers(); ++LayerIndex)
 	{
 		ProducerDesc.LayerFormat[LayerIndex] = VTData->LayerTypes[LayerIndex];
-		ProducerDesc.LayerFallbackColor[LayerIndex] = VTData->LayerFallbackColors[LayerIndex];
+		ProducerDesc.LayerFallbackColor[LayerIndex] = bTransparentFallback ? FLinearColor::Transparent : VTData->LayerFallbackColors[LayerIndex];
 		ProducerDesc.PhysicalGroupIndex[LayerIndex] = bSinglePhysicalSpace ? 0 : LayerIndex;
 		ProducerDesc.bIsLayerSRGB[LayerIndex] = bSRGB;
 	}
