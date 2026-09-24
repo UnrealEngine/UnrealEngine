@@ -6,6 +6,7 @@
 #include "AudioInsightsTraceProviderBase.h"
 #include "AudioModulationContributorsDashboardViewFactory.h"
 #include "AudioModulationInsightsCommands.h"
+#include "AudioModulationInsightsSettings.h"
 #include "AudioModulationInsightsStyle.h"
 #include "AudioModulationViewUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -14,7 +15,9 @@
 #include "Internationalization/Text.h"
 #include "Providers/AudioModulationTraceProvider.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "AudioModulationInsights"
 
@@ -45,6 +48,10 @@ namespace AudioModulationInsights
 
 	FAudioModulationDashboardViewFactory::~FAudioModulationDashboardViewFactory()
 	{
+#if WITH_EDITOR
+		UAudioModulationInsightsSettings::OnSettingsChanged.Remove(OnSettingsChangedHandle);
+#endif // WITH_EDITOR
+
 		FAudioModulationInsightsCommands::Unregister();
 	}
 
@@ -226,13 +233,54 @@ namespace AudioModulationInsights
 			FilteredEntriesListView->SetSelectionMode(ESelectionMode::SingleToggle);
 		}
 
+		if (HeaderRowWidget.IsValid())
+		{
+			VisibleColumnsSettingsMenu = MakeShared<UE::Audio::Insights::FVisibleColumnsSettingsMenu<FAudioModulationVisibleColumns>>(HeaderRowWidget.ToSharedRef(), GetDefault<UAudioModulationInsightsSettings>()->ModulatorsVisibleColumns);
+
+			VisibleColumnsSettingsMenu->OnVisibleColumnsSettingsUpdated.AddSPLambda(this, [this]()
+			{
+				// Persist the column visibility state
+				UAudioModulationInsightsSettings* const Settings = GetMutableDefault<UAudioModulationInsightsSettings>();
+				VisibleColumnsSettingsMenu->WriteToSettings(Settings->ModulatorsVisibleColumns);
+				Settings->SavePropertyToConfigFile(GET_MEMBER_NAME_CHECKED(UAudioModulationInsightsSettings, ModulatorsVisibleColumns));
+			});
+
+			SyncVisibleColumnsFromSettings();
+		}
+
+#if WITH_EDITOR
+		// Keep the live views in sync with edits made in the Editor Preferences panel
+		if (!OnSettingsChangedHandle.IsValid())
+		{
+			OnSettingsChangedHandle = UAudioModulationInsightsSettings::OnSettingsChanged.AddSP(this, &FAudioModulationDashboardViewFactory::HandleSettingsChanged);
+		}
+#endif // WITH_EDITOR
+
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
 			.Padding(0.0f, 0.0f, 0.0f, 6.0f)
 			[
-				MakeModulatorTypeFilterWidget()
+				SNew(SHorizontalBox)
+				// Modulator type filter
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeModulatorTypeFilterWidget()
+				]
+
+				// Empty spacing
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+
+				// Settings button
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Bottom)
+				[
+					UE::Audio::Insights::FTraceTableDashboardViewFactory::CreateSettingsButtonWidget()
+				]
 			]
 
 			+ SVerticalBox::Slot()
@@ -329,6 +377,174 @@ namespace AudioModulationInsights
 		};
 		static const TMap<FName, FTraceTableDashboardViewFactory::FColumnData> ColumnData = CreateColumnData();
 		return ColumnData;
+	}
+
+	ETextJustify::Type FAudioModulationDashboardViewFactory::GetColumnJustification(const FName& InColumnId) const
+	{
+		return InColumnId == ModulatorColumnNames::ModulatorNameColumnName ? GetDefault<UAudioModulationInsightsSettings>()->NameJustification.GetValue() : ETextJustify::Left;
+	}
+
+	TOptional<ETextOverflowPolicy> FAudioModulationDashboardViewFactory::GetColumnOverflowPolicy(const FName& InColumnId) const
+	{
+		return IsModulatorEllipsisColumn(InColumnId) ? ETextOverflowPolicy::Ellipsis : TOptional<ETextOverflowPolicy>();
+	}
+
+	TSharedRef<SWidget> FAudioModulationDashboardViewFactory::OnGetSettingsMenuContent()
+	{
+		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, nullptr /*InCommandList*/);
+
+		MenuBuilder.BeginSection("AudioModulationSettingActions", LOCTEXT("AudioModulation_Settings_HeaderText", "Settings"));
+		{
+			// Name Justification toggle
+			MenuBuilder.AddMenuEntry(
+				FUIAction(),
+				SNew(SHorizontalBox)
+
+				// Label
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(0.0f, 4.0f, 5.0f, 0.0f))
+					.Text(LOCTEXT("AudioModulation_NameJustification_Text", "Name Justification"))
+				]
+
+				// Justification control
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(SSegmentedControl<ETextJustify::Type>)
+					.OnValueChanged_Lambda([this](ETextJustify::Type InValue)
+					{
+						UAudioModulationInsightsSettings* const Settings = GetMutableDefault<UAudioModulationInsightsSettings>();
+						Settings->NameJustification = InValue;
+						Settings->SavePropertyToConfigFile(GET_MEMBER_NAME_CHECKED(UAudioModulationInsightsSettings, NameJustification));
+					})
+					.Value_Lambda([]()
+					{
+						return GetDefault<UAudioModulationInsightsSettings>()->NameJustification.GetValue();
+					})
+
+					// Left justify
+					+ SSegmentedControl<ETextJustify::Type>::Slot(ETextJustify::Left)
+					.Text(LOCTEXT("AudioModulation_NameJustification_Left_Text", "Left"))
+					.ToolTip(LOCTEXT("AudioModulation_NameJustification_Left_ToolTipText", "Left-justify names; long names clip on the right."))
+
+					// Right justify
+					+ SSegmentedControl<ETextJustify::Type>::Slot(ETextJustify::Right)
+					.Text(LOCTEXT("AudioModulation_NameJustification_Right_Text", "Right"))
+					.ToolTip(LOCTEXT("AudioModulation_NameJustification_Right_ToolTipText", "Right-justify names so the meaningful tail stays visible when the column is narrow."))
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("AudioModulation_NameJustification_ToolTipText", "Switches text justification of the name columns in the Modulation tables between left and right."),
+				EUserInterfaceActionType::CollapsedButton
+			);
+
+			// Volume Display Mode toggle
+			MenuBuilder.AddMenuEntry(
+				FUIAction(),
+				SNew(SHorizontalBox)
+
+				// Label
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(0.0f, 4.0f, 5.0f, 0.0f))
+					.Text(LOCTEXT("AudioModulation_VolumeDisplayMode_Text", "Volume Display Mode"))
+				]
+
+				// Display mode control
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(SSegmentedControl<EAudioAmplitudeDisplayMode>)
+					.OnValueChanged_Lambda([this](EAudioAmplitudeDisplayMode InValue)
+					{
+						UAudioModulationInsightsSettings* const Settings = GetMutableDefault<UAudioModulationInsightsSettings>();
+						Settings->VolumeDisplayMode = InValue;
+						Settings->SavePropertyToConfigFile(GET_MEMBER_NAME_CHECKED(UAudioModulationInsightsSettings, VolumeDisplayMode));
+
+						RefreshAllTableViews();
+					})
+					.Value_Lambda([]()
+					{
+						return GetDefault<UAudioModulationInsightsSettings>()->VolumeDisplayMode;
+					})
+
+					// Decibels mode
+					+ SSegmentedControl<EAudioAmplitudeDisplayMode>::Slot(EAudioAmplitudeDisplayMode::Decibels)
+					.Text(LOCTEXT("AudioModulation_VolumeDisplayMode_dB_Text", "dB"))
+					.ToolTip(LOCTEXT("AudioModulation_VolumeDisplayMode_dB_ToolTipText", "Displays volume values in decibels."))
+
+					// Linear mode
+					+ SSegmentedControl<EAudioAmplitudeDisplayMode>::Slot(EAudioAmplitudeDisplayMode::Linear)
+					.Text(LOCTEXT("AudioModulation_VolumeDisplayMode_Linear_Text", "Lin"))
+					.ToolTip(LOCTEXT("AudioModulation_VolumeDisplayMode_Linear_ToolTipText", "Displays volume values in linear scale."))
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("AudioModulation_VolumeDisplayMode_ToolTipText", "Switches the volume value display mode of the Destinations table between decibels or linear scale."),
+				EUserInterfaceActionType::CollapsedButton
+			);
+
+			// Modulators visible columns
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("AudioModulation_Settings_ModulatorsVisibleColumns", "Modulators Visible Columns"),
+				LOCTEXT("AudioModulation_Settings_ModulatorsVisibleColumnsTooltip", "Show/hide columns in the main Modulation table"),
+				FNewMenuDelegate::CreateSP(this, &FAudioModulationDashboardViewFactory::BuildVisibleColumnsMenuContent)
+			);
+
+			// Contributors visible columns
+			if (ContributorsDashboard.IsValid())
+			{
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("AudioModulation_Settings_ContributorsVisibleColumns", "Contributors Visible Columns"),
+					LOCTEXT("AudioModulation_Settings_ContributorsVisibleColumnsTooltip", "Show/hide columns in the Contributors table"),
+					FNewMenuDelegate::CreateSP(ContributorsDashboard.ToSharedRef(), &FAudioModulationContributorsDashboardViewFactory::BuildVisibleColumnsMenuContent)
+				);
+			}
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FText FAudioModulationDashboardViewFactory::OnGetSettingsMenuToolTip()
+	{
+		return LOCTEXT("AudioModulation_Settings_TooltipText", "Modulation dashboard settings");
+	}
+
+	TSharedRef<SWidget> FAudioModulationDashboardViewFactory::CreateSettingsButtonWidget()
+	{
+		// The settings button is placed in the modulator type filter row instead of the table toolbar
+		return SNullWidget::NullWidget;
+	}
+
+	void FAudioModulationDashboardViewFactory::OnHiddenColumnsListChanged()
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->OnHiddenColumnsListChanged();
+		}
+	}
+
+	void FAudioModulationDashboardViewFactory::BuildVisibleColumnsMenuContent(FMenuBuilder& OutMenuBuilder)
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->BuildVisibleColumnsMenuContent(OutMenuBuilder);
+		}
+	}
+
+	void FAudioModulationDashboardViewFactory::SyncVisibleColumnsFromSettings()
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->ReadFromSettings(GetDefault<UAudioModulationInsightsSettings>()->ModulatorsVisibleColumns);
+		}
 	}
 
 	TSharedRef<SWidget> FAudioModulationDashboardViewFactory::MakeModulatorTypeFilterWidget()
@@ -587,6 +803,29 @@ namespace AudioModulationInsights
 			ContributorsDashboard->ResetSelectedModulatorId();
 		}
 	}
+
+	void FAudioModulationDashboardViewFactory::RefreshAllTableViews()
+	{
+		RefreshFilteredEntriesListView();
+
+		if (ContributorsDashboard.IsValid())
+		{
+			ContributorsDashboard->RefreshFilteredEntriesListView();
+		}
+	}
+
+#if WITH_EDITOR
+	void FAudioModulationDashboardViewFactory::HandleSettingsChanged()
+	{
+		RefreshAllTableViews();
+		SyncVisibleColumnsFromSettings();
+
+		if (ContributorsDashboard.IsValid())
+		{
+			ContributorsDashboard->SyncVisibleColumnsFromSettings();
+		}
+	}
+#endif // WITH_EDITOR
 
 	void FAudioModulationDashboardViewFactory::BindCommands()
 	{

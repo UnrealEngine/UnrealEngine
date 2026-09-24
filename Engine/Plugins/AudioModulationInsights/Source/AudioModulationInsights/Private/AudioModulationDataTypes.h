@@ -46,6 +46,21 @@ namespace AudioModulationInsights
 		return FText::GetEmpty();
 	}
 
+	// Icon brush names resolved against the "AudioInsights" style set
+	static inline FName GetModulatorTraceTypeIconName(const EModulatorTraceType InModulatorTraceType)
+	{
+		switch (InModulatorTraceType)
+		{
+			case EModulatorTraceType::ControlBus:		return FName("AudioInsights.Icon.Modulation.ControlBus");
+			case EModulatorTraceType::ControlBusMix:	return FName("AudioInsights.Icon.Modulation.ControlBusMix");
+			case EModulatorTraceType::Generator:		return FName("AudioInsights.Icon.Modulation.Generator");
+			case EModulatorTraceType::ParameterPatch:	return FName("AudioInsights.Icon.Modulation.ParameterPatch");
+			case EModulatorTraceType::COUNT:			break;
+		}
+
+		return NAME_None;
+	}
+
 	// Column names used across multiple view factories
 	namespace ModulatorColumnNames
 	{
@@ -55,6 +70,15 @@ namespace AudioModulationInsights
 		const FName ModulatorValueColumnName{"ModulatorValue"};
 		const FName ModulatorAssetColumnName{"Asset"};
 		const FName ModulatorBypassedColumnName{"Bypassed"};
+	}
+
+	namespace ModulationDestinationColumnNames
+	{
+		const FName ModulationDestinationAssetColumnName{"ModulationDestinationAsset"};
+		const FName ModulationDestinationTypeColumnName{"ModulationDestinationType"};
+		const FName ModulationDestinationColumnName{"ModulationDestination"};
+		const FName ModulationDestinationValueColumnName{"ModulationDestinationValue"};
+		const FName ModulationDestinationReferenceColumnName{"ModulationDestinationReference"};
 	}
 
 	namespace ModulatorColors

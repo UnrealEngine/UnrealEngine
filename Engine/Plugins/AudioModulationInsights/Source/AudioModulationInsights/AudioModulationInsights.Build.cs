@@ -19,6 +19,7 @@ public class AudioModulationInsights : ModuleRules
 				"AudioInsights",
 				"AudioMixerCore",
 				"CoreUObject",
+				"DeveloperSettings",
 				"InputCore",
 				"Projects",
 				"Slate",

@@ -3,6 +3,7 @@
 
 #include "AudioInsightsStyle.h"
 #include "AudioModulationInsightsCommands.h"
+#include "AudioModulationInsightsSettings.h"
 #include "AudioModulationInsightsStyle.h"
 #include "AudioModulationViewUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -67,6 +68,21 @@ namespace AudioModulationInsights
 		if (FilteredEntriesListView.IsValid())
 		{
 			FilteredEntriesListView->SetSelectionMode(ESelectionMode::SingleToggle);
+		}
+
+		if (HeaderRowWidget.IsValid())
+		{
+			VisibleColumnsSettingsMenu = MakeShared<UE::Audio::Insights::FVisibleColumnsSettingsMenu<FAudioModulationVisibleColumns>>(HeaderRowWidget.ToSharedRef(), GetDefault<UAudioModulationInsightsSettings>()->ContributorsVisibleColumns);
+
+			VisibleColumnsSettingsMenu->OnVisibleColumnsSettingsUpdated.AddSPLambda(this, [this]()
+			{
+				// Persist the column visibility state
+				UAudioModulationInsightsSettings* const Settings = GetMutableDefault<UAudioModulationInsightsSettings>();
+				VisibleColumnsSettingsMenu->WriteToSettings(Settings->ContributorsVisibleColumns);
+				Settings->SavePropertyToConfigFile(GET_MEMBER_NAME_CHECKED(UAudioModulationInsightsSettings, ContributorsVisibleColumns));
+			});
+
+			SyncVisibleColumnsFromSettings();
 		}
 
 		return TableDashboardWidget;
@@ -223,6 +239,40 @@ namespace AudioModulationInsights
 		}
 
 		return ModulatorColors::Default;
+	}
+
+	ETextJustify::Type FAudioModulationContributorsDashboardViewFactory::GetColumnJustification(const FName& InColumnId) const
+	{
+		return InColumnId == ModulatorColumnNames::ModulatorNameColumnName ? GetDefault<UAudioModulationInsightsSettings>()->NameJustification.GetValue() : ETextJustify::Left;
+	}
+
+	void FAudioModulationContributorsDashboardViewFactory::OnHiddenColumnsListChanged()
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->OnHiddenColumnsListChanged();
+		}
+	}
+
+	void FAudioModulationContributorsDashboardViewFactory::BuildVisibleColumnsMenuContent(FMenuBuilder& OutMenuBuilder)
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->BuildVisibleColumnsMenuContent(OutMenuBuilder);
+		}
+	}
+
+	void FAudioModulationContributorsDashboardViewFactory::SyncVisibleColumnsFromSettings()
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->ReadFromSettings(GetDefault<UAudioModulationInsightsSettings>()->ContributorsVisibleColumns);
+		}
+	}
+
+	TOptional<ETextOverflowPolicy> FAudioModulationContributorsDashboardViewFactory::GetColumnOverflowPolicy(const FName& InColumnId) const
+	{
+		return IsModulatorEllipsisColumn(InColumnId) ? ETextOverflowPolicy::Ellipsis : TOptional<ETextOverflowPolicy>();
 	}
 
 } // namespace AudioModulationInsights

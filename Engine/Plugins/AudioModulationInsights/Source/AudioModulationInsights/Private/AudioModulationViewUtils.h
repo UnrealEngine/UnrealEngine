@@ -32,6 +32,14 @@ namespace AudioModulationInsights
 		return false;
 	}
 
+	inline bool IsModulatorEllipsisColumn(const FName& InColumnId)
+	{
+		using namespace ModulatorColumnNames;
+
+		return InColumnId == ModulatorNameColumnName
+			|| InColumnId == ModulatorTypeColumnName;
+	}
+
 	inline UE::Audio::Insights::FTraceTableDashboardViewFactory::FColumnData MakeIDColumnData()
 	{
 		using namespace UE::Audio::Insights;
@@ -73,16 +81,7 @@ namespace AudioModulationInsights
 			},
 			.GetIconName = [](const IDashboardDataViewEntry& InData)
 			{
-				switch (FAudioModulationDashboardEntry::CastEntry(InData).ModulatorType)
-				{
-					case EModulatorTraceType::ControlBus: return "AudioInsights.Icon.Modulation.ControlBus";
-					case EModulatorTraceType::ControlBusMix: return "AudioInsights.Icon.Modulation.ControlBusMix";
-					case EModulatorTraceType::Generator: return "AudioInsights.Icon.Modulation.Generator";
-					case EModulatorTraceType::ParameterPatch: return "AudioInsights.Icon.Modulation.ParameterPatch";
-					case EModulatorTraceType::COUNT: break;
-				}
-
-				return "";
+				return GetModulatorTraceTypeIconName(FAudioModulationDashboardEntry::CastEntry(InData).ModulatorType);
 			},
 			.bDefaultHidden = false,
 			.FillWidth = 0.15f

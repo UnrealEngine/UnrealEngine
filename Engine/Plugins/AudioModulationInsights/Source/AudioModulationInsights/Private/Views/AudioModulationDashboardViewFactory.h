@@ -2,6 +2,9 @@
 #pragma once
 
 #include "AudioModulationDataTypes.h"
+#include "AudioModulationInsightsSettings.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Settings/VisibleColumnsSettingsMenu.h"
 #include "Templates/SharedPointer.h"
 #include "Views/TableDashboardViewFactory.h"
 
@@ -30,6 +33,12 @@ namespace AudioModulationInsights
 		virtual TSharedPtr<SWidget> OnConstructContextMenu() override;
 		virtual FReply OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const override;
 		virtual void OnSelectionChanged(TSharedPtr<UE::Audio::Insights::IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
+		virtual ETextJustify::Type GetColumnJustification(const FName& InColumnId) const override;
+		virtual TOptional<ETextOverflowPolicy> GetColumnOverflowPolicy(const FName& InColumnId) const override;
+		virtual TSharedRef<SWidget> OnGetSettingsMenuContent() override;
+		virtual FText OnGetSettingsMenuToolTip() override;
+		virtual TSharedRef<SWidget> CreateSettingsButtonWidget() override;
+		virtual void OnHiddenColumnsListChanged() override;
 
 		bool IsModulatorSelected() const;
 		bool IsContributorWindowVisible() const;
@@ -38,7 +47,14 @@ namespace AudioModulationInsights
 		void BindCommands();
 		void FilterByModulatorName();
 		void FilterByModulatorType();
+		void RefreshAllTableViews();
+		void BuildVisibleColumnsMenuContent(FMenuBuilder& OutMenuBuilder);
+		void SyncVisibleColumnsFromSettings();
 		TSharedRef<SWidget> MakeModulatorTypeFilterWidget();
+
+#if WITH_EDITOR
+		void HandleSettingsChanged();
+#endif // WITH_EDITOR
 
 		using FComboBoxSelectionItem = TPair<EModulatorTraceType, FText>;
 		TArray<TSharedPtr<FComboBoxSelectionItem>> ComboBoxModulatorTypes;
@@ -48,7 +64,12 @@ namespace AudioModulationInsights
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<FComboBoxSelectionItem> ComboBoxSelectedModulatorTypes;
 		TSharedPtr<FAudioModulationTraceProvider> AudioModulationProvider;
+		TSharedPtr<UE::Audio::Insights::FVisibleColumnsSettingsMenu<FAudioModulationVisibleColumns>> VisibleColumnsSettingsMenu;
 
 		FModulatorId SelectedModulatorId = InvalidModulatorId;
+
+#if WITH_EDITOR
+		FDelegateHandle OnSettingsChangedHandle;
+#endif // WITH_EDITOR
 	};
 } // namespace AudioModulationInsights
