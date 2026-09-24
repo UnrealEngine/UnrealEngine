@@ -117,8 +117,9 @@ namespace UE::Editor::AssetData
 		// The Verse type query node, cached so it stays alive for this widget.
 		TSharedPtr<DataStorage::QueryStack::FQueryNode> QueryNode;
 
-		// Replaces each Verse type row with its asset's Content Browser row by following the VerseTypeAsset relation.
+		// Follows Asset-tagged edges to the Content Browser rows.
 		TSharedPtr<DataStorage::QueryStack::FRelationRowNode> RedirectNode;
+		TSharedPtr<DataStorage::QueryStack::IRowNode> SelectableTypeRows;
 
 		// The relation type followed to find a Verse type row's asset row.
 		DataStorage::RelationTypeHandle VerseTypeAssetRelation = DataStorage::InvalidRelationTypeHandle;

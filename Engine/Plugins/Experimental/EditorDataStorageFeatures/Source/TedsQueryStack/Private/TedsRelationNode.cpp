@@ -9,9 +9,14 @@ namespace UE::Editor::DataStorage::QueryStack
 {
 	FRelationRowNode::FRelationRowNode(ICoreProvider& Storage, const TSharedPtr<IRowNode>& SourceRowNode,
 		RelationTypeHandle RelationType, ERelationDirection Direction)
+		: FRelationRowNode(Storage, SourceRowNode, RelationType, FOptions{ .Direction = Direction })
+	{
+	}
+
+	FRelationRowNode::FRelationRowNode(ICoreProvider& Storage, const TSharedPtr<IRowNode>& SourceRowNode, RelationTypeHandle RelationType, FOptions Options)
 		: Storage(Storage)
 		, RelationType(RelationType)
-		, Direction(Direction)
+		, Options(MoveTemp(Options))
 		, SourceRowNode(SourceRowNode)
 	{
 		ensureMsgf(Storage.IsValidRelationType(RelationType), TEXT("FRelationRowNode created with an unregistered relation type."));
@@ -39,41 +44,70 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRelationRowNode::Update(FTimespan AllottedTime)
 	{
-		if (CachedSourceRevisionID != SourceRowNode->GetRevision())
+		const bool bSourceChanged = CachedSourceRevisionID != SourceRowNode->GetRevision();
+		if (bSourceChanged || Options.bRefreshOnUpdate)
 		{
-			Rows.Reset();
-
-			// Multiple source rows can relate to the same row; only output it once.
-			TSet<RowHandle> AddedRelatedRows;
-			auto AddRelatedRow = [this, &AddedRelatedRows](RowHandle RelatedRow)
-			{
-				if (Storage.IsRowAvailable(RelatedRow))
-				{
-					bool bAlreadyAdded = false;
-					AddedRelatedRows.Add(RelatedRow, &bAlreadyAdded);
-					if (!bAlreadyAdded)
-					{
-						Rows.Add(RelatedRow, FRowHandleArray::EFlags::IsUnique);
-					}
-				}
-			};
-
+			// Kept local: a fresh array starts sorted and unique, which Reset() would not restore.
+			FRowHandleArray UpdatedRows;
 			if (Storage.IsValidRelationType(RelationType))
 			{
+				TArray<RowHandle> PendingRows;
+				TSet<RowHandle> VisitedRows;
 				for (RowHandle SourceRow : SourceRowNode->GetRows())
 				{
-					if (Direction == ERelationDirection::SubjectToObject)
+					if (Storage.IsRowAssigned(SourceRow))
 					{
-						Storage.ForEachRelationObject(RelationType, SourceRow, AddRelatedRow);
+						bool bAlreadyVisited = false;
+						VisitedRows.Add(SourceRow, &bAlreadyVisited);
+						if (!bAlreadyVisited)
+						{
+							PendingRows.Add(SourceRow);
+							if (Options.bIncludeSourceRows)
+							{
+								UpdatedRows.Add(SourceRow, FRowHandleArray::EFlags::IsUnique);
+							}
+						}
+					}
+				}
+				for (int32 Index = 0; Index < PendingRows.Num(); ++Index)
+				{
+					const RowHandle SourceRow = PendingRows[Index];
+					auto VisitRelatedRow = [this, &UpdatedRows, &PendingRows, &VisitedRows](RowHandle RelatedRow)
+					{
+						if (!Storage.IsRowAssigned(RelatedRow))
+						{
+							return;
+						}
+						bool bAlreadyVisited = false;
+						VisitedRows.Add(RelatedRow, &bAlreadyVisited);
+						if (bAlreadyVisited)
+						{
+							return;
+						}
+						if (Options.bRecursive)
+						{
+							PendingRows.Add(RelatedRow);
+						}
+						UpdatedRows.Add(RelatedRow, FRowHandleArray::EFlags::IsUnique);
+					};
+					if (Options.Direction == ERelationDirection::SubjectToObject)
+					{
+						Storage.ForEachRelationObject(RelationType, SourceRow, VisitRelatedRow);
 					}
 					else
 					{
-						Storage.ForEachRelationSubject(RelationType, SourceRow, AddRelatedRow);
+						Storage.ForEachRelationSubject(RelationType, SourceRow, VisitRelatedRow);
 					}
 				}
 			}
 
-			++Revision;
+			// The first evaluation always publishes so consumers can tell an empty result from a node that never ran.
+			UpdatedRows.Sort();
+			if (Revision == UninitializedRevisionId || !UpdatedRows.IsSame(Rows))
+			{
+				Rows = MoveTemp(UpdatedRows);
+				++Revision;
+			}
 			CachedSourceRevisionID = SourceRowNode->GetRevision();
 		}
 	}

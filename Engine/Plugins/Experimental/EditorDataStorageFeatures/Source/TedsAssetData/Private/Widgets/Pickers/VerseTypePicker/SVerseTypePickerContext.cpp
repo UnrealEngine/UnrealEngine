@@ -138,7 +138,7 @@ namespace UE::Editor::AssetData
 				const FHierarchyHandle ClassHierarchyHandle = Storage->FindHierarchyByName(TypeInfo::ClassHierarchyName);
 				if (Storage->IsRowAvailable(BaseClassRowHandle)
 					&& ensureMsgf(Storage->IsValidHierarchyHandle(ClassHierarchyHandle), TEXT("The class hierarchy '%s' is not registered; the Verse type picker falls back to an empty list"), *TypeInfo::ClassHierarchyName.ToString()))
-				{
+					{
 					FRowHandleArray BaseClassHandleArray;
 					BaseClassHandleArray.Add(BaseClassRowHandle);
 					TSharedPtr<QueryStack::IRowNode> BaseClassRowNode = MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
@@ -154,17 +154,20 @@ namespace UE::Editor::AssetData
 					QueryStack::FExplicitUpdateExecutor(TEXT("SVerseTypePickerContext Query Stack one-shot"), HierarchyNode).Update();
 
 					TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, HierarchyNode };
-					TypeRowsNode = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
-				}
+				TypeRowsNode = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
+			}
 			}
 			if (!TypeRowsNode)
 			{
 				TypeRowsNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
 			}
 
-			// Types whose asset row hasn't been resolved yet are dropped;
-			// resolving consumes a column on the type row, which refreshes RowSource and re-runs the redirect.
-			RedirectNode = MakeShared<QueryStack::FRelationRowNode>(*Storage, TypeRowsNode, VerseTypeAssetRelation);
+			SelectableTypeRows = TypeRowsNode;
+			QueryStack::FRelationRowNode::FOptions AssetOptions
+			{
+				.bRefreshOnUpdate = true,
+			};
+			RedirectNode = MakeShared<QueryStack::FRelationRowNode>(*Storage, TypeRowsNode, VerseTypeAssetRelation, MoveTemp(AssetOptions));
 
 			RowSource = RedirectNode;
 		}

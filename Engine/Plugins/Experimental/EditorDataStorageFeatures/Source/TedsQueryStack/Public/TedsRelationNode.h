@@ -14,9 +14,10 @@ namespace UE::Editor::DataStorage::QueryStack
 {
 	/**
 	 * Query stack node that replaces each row with the row(s) it's related to, following a TEDS relation.
-	 * Source rows without any available related row are dropped, so the output only ever contains related rows.
+	 * Source rows are excluded unless explicitly requested through FOptions.
 	 * Non-exclusive relations fan out: a source row related to multiple rows contributes all of them to the output.
 	 * To map an output row back to its source, query the relation in the reverse direction (The source of truth stays the TEDS relation).
+	 * The output order is unspecified and in particular does not reflect traversal depth.
 	 */
 	class FRelationRowNode final : public IRowNode
 	{
@@ -30,11 +31,21 @@ namespace UE::Editor::DataStorage::QueryStack
 			ObjectToSubject
 		};
 
+		struct FOptions
+		{
+			ERelationDirection Direction = ERelationDirection::SubjectToObject;
+			bool bRecursive = false;
+			bool bIncludeSourceRows = false;
+			/** Refresh relation membership even when the source rows have not changed. */
+			bool bRefreshOnUpdate = false;
+		};
+
 		/**
 		 * Maps each source row to the row(s) it's connected to through the given relation type.
 		 */
 		TEDSQUERYSTACK_API FRelationRowNode(ICoreProvider& Storage, const TSharedPtr<IRowNode>& SourceRowNode,
 			RelationTypeHandle RelationType, ERelationDirection Direction = ERelationDirection::SubjectToObject);
+		TEDSQUERYSTACK_API FRelationRowNode(ICoreProvider& Storage, const TSharedPtr<IRowNode>& SourceRowNode, RelationTypeHandle RelationType, FOptions Options);
 
 		virtual ~FRelationRowNode() override = default;
 
@@ -55,7 +66,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	private:
 		ICoreProvider& Storage;
 		RelationTypeHandle RelationType = InvalidRelationTypeHandle;
-		ERelationDirection Direction = ERelationDirection::SubjectToObject;
+		FOptions Options;
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> SourceRowNode;
 		RevisionId CachedSourceRevisionID = TNumericLimits<RevisionId>::Max();
