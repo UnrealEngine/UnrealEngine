@@ -3741,22 +3741,17 @@ void FEntityPrefabToolkit::CreateFilters(TArray<TSharedPtr<UE::Editor::DataStora
 		TSharedRef<FFilterCategory> CustomFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("CustomComponentFilters", "Custom Components"), LOCTEXT("CustomComponentsFiltersTooltip", "Filter by custom component types"));
 
 		RowHandle ComponentClassRow = DataStorage->LookupMappedRow(UE::Editor::DataStorage::TypeInfo::TypeMappingDomain, FMapKey(verse::component::StaticClass()));
-		FHierarchyHandle ClassHierarchyHandle = DataStorage->FindHierarchyByName(TEXT("ClassHierarchy"));
 
-		if (DataStorage->IsRowAvailable(ComponentClassRow) && DataStorage->IsValidHierarchyHandle(ClassHierarchyHandle))
+		const RelationTypeHandle TypeRelation = DataStorage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+
+		if (DataStorage->IsRowAvailable(ComponentClassRow) && DataStorage->IsValidRelationType(TypeRelation))
 		{
-			auto CreateFilter = [&OutArray, &NativeFiltersCategory, &CustomFiltersCategory](const ICoreProvider& Context, RowHandle, RowHandle TargetRow)
+			auto CreateFilter = [this, &OutArray, &NativeFiltersCategory, &CustomFiltersCategory](RowHandle TypeRow, RowHandle, int32)
 				{
-					if (const FTypedElementClassTypeInfoColumn* ClassTypeInfoColumn = Context.GetColumn<FTypedElementClassTypeInfoColumn>(TargetRow))
+					if (const FTypedElementClassTypeInfoColumn* ClassTypeInfoColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(TypeRow))
 					{
 						if (const UClass* ClassTypeInfo = ClassTypeInfoColumn->TypeInfo.Get())
 						{
-							// Return if the class type is the base component itself (filter by 'has a component' is not very useful)
-							if (ClassTypeInfo == verse::component::StaticClass())
-							{
-								return;
-							}
-					
 							if (const TSubclassOf<verse::component> VerseSubclass = const_cast<UClass*>(ClassTypeInfo))
 							{
 								// Return if the component is an asset child (mesh, particle, sound, etc.) These will congest the filters list
@@ -3792,7 +3787,7 @@ void FEntityPrefabToolkit::CreateFilters(TArray<TSharedPtr<UE::Editor::DataStora
 						}
 					}
 				};
-			DataStorage->WalkDepthFirst(ClassHierarchyHandle, ComponentClassRow, CreateFilter);
+			DataStorage->TraverseDescendants(TypeRelation, ComponentClassRow, CreateFilter);
 		}
 
 		// Common 'Other Filters' 

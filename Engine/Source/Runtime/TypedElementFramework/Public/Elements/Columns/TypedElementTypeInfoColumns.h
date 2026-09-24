@@ -88,3 +88,11 @@ public:
 private:
 	FName Identifier;
 };
+
+namespace UE::Editor::DataStorage::TypeInfo
+{
+	inline const FName TypeMappingDomain = "TypeMappingDomain";
+
+	/** The subject type directly inherits the object type, which is its superclass or one of its implemented interfaces. */
+	inline const FName TypeInheritsFromRelationName = "TypeInheritsFrom";
+}

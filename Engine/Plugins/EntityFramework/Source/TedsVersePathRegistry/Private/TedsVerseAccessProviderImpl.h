@@ -123,8 +123,8 @@ private:
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
-	// Branch 2: type-info rows (carry FTypeInfoTag). Walk-up via ClassHierarchy.
-	// Takes both a TypeInfo row (for ancestor walking via TypeInfo::ClassHierarchyName) and the
+	// Branch 2: type-info rows (carry FTypeInfoTag). Walk-up along the superclass chain of the TypeInheritsFrom relation.
+	// Takes both a TypeInfo row (for the ancestor walk) and the
 	// corresponding VersePath row (which carries the FVerse{Read,Write,Constructor}AccessColumn
 	// data). Either may be InvalidRowHandle -- direct check is skipped when VersePathRow is
 	// invalid, ancestor walk is skipped when TypeInfoRow is invalid.

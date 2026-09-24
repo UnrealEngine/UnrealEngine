@@ -4,6 +4,7 @@
 
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
+#include "DataStorage/MapKey.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -23,7 +24,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
 
-#include "TedsHierarchyNode.h"
+#include "TedsRelationNode.h"
 #include "TedsRowArrayNode.h"
 #include "TedsQueryNode.h"
 #include "TedsRowQueryResultsNode.h"
@@ -216,27 +217,22 @@ namespace UE::Editor::DataStorage::Picker
 
 		if (InArgs._BaseType)
 		{
-			RowHandle BaseClassRowHandle = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType));
-
-			if (Storage->IsRowAvailable(BaseClassRowHandle))
+			const RelationTypeHandle TypeRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+			const RowHandle BaseClassRowHandle = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType));
+			if (Storage->IsValidRelationType(TypeRelation) && Storage->IsRowAvailable(BaseClassRowHandle))
 			{
 				FRowHandleArray BaseClassHandleArray;
 				BaseClassHandleArray.Add(BaseClassRowHandle);
+				const TSharedPtr<QueryStack::IRowNode> BaseClassRowNode = MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
 
-				TSharedPtr<QueryStack::IRowNode> BaseClassRowNode =
-					MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
-				
-				QueryStack::FHierarchyRowNode::EFilterFlags FilterFlags = InArgs._ShowBaseType 
-					? QueryStack::FHierarchyRowNode::EFilterFlags::None
-					: QueryStack::FHierarchyRowNode::EFilterFlags::OnlyIncludeChildRows;
-
-				// Acquire the row list of BaseClass + SubClasses
-				FHierarchyHandle ClassHierarchyHandle = Storage->FindHierarchyByName(TEXT("ClassHierarchy"));
-				HierarchyNode = MakeShared<QueryStack::FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, 
-					QueryStack::FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent, FilterFlags);
-
-				// Do an initial update to populate the node
-				QueryStack::FExplicitUpdateExecutor("STypeListContextView Query Stack one-shot", HierarchyNode).Update();
+				QueryStack::FRelationRowNode::FOptions Options
+				{
+					.Direction = QueryStack::FRelationRowNode::ERelationDirection::ObjectToSubject,
+					.bRecursive = true,
+					.bIncludeSourceRows = InArgs._ShowBaseType,
+					.bRefreshOnUpdate = true,
+				};
+				HierarchyNode = MakeShared<QueryStack::FRelationRowNode>(*Storage, BaseClassRowNode, TypeRelation, MoveTemp(Options));
 			}
 		}
 		

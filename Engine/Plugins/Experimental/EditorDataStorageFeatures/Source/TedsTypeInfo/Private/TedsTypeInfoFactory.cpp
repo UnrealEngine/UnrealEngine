@@ -3,6 +3,7 @@
 #include "TedsTypeInfoFactory.h"
 
 #include "Elements/Columns/TedsTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 
 #include "Modules/ModuleManager.h"
 #include "ClassViewerFilter.h"
@@ -13,10 +14,13 @@
 
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "TedsAlerts.h"
 #include "TedsAlertColumns.h"
 #include "Columns/TedsPropertyNodeColumns.h"
@@ -82,12 +86,18 @@ void UTypeInfoFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvide
 {
 	using namespace UE::Editor::DataStorage;
 
-	const FHierarchyRegistrationParams ClassHierarchyParams
+	const FRelationRegistrationParams TypeRelationParams
 	{
-		.Name = TypeInfo::ClassHierarchyName,
+		.Name = TypeInfo::TypeInheritsFromRelationName,
+		.Traits =
+		{
+			.Subject = { .bExclusive = false, .DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp },
+			.Object = { .bExclusive = false, .DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp },
+			.HierarchyMode = EHierarchyMode::Disabled,
+		},
 	};
 
-	DataStorage.RegisterHierarchy(ClassHierarchyParams);
+	DataStorage.RegisterRelationType(TypeRelationParams);
 
 	const FHierarchyRegistrationParams PropertyHierarchyParams
 	{
@@ -102,27 +112,70 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
+	const RelationTypeHandle TypeRelation = DataStorage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Setup Class Hierarchy Info"),
+			TEXT("Invalidate Type Relations"),
 			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
 				.MakeActivatable(TypeInfo::ClassSetupActionName),
-			[this](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
+			[](IQueryContext& Context, RowHandle Row)
 			{
-				if (const UClass* ClassInfo = ClassTypeColumn.TypeInfo.Get())
+				Context.AddColumns<FTypeInfoRequiresRelationUpdateTag>(Row);
+			})
+			.Where()
+				.All<FClassTypeInfoTag>()
+			.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Setup Type Relations"),
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
+			[TypeRelation](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
+			{
+				const UClass* ClassInfo = ClassTypeColumn.TypeInfo.Get();
+				if (!ClassInfo)
 				{
-					const UClass* ParentClass = ClassInfo->GetSuperClass();
-
-					RowHandle ParentClassRow = Context.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(ParentClass));
-
-					Context.SetParentRow(Row, ParentClassRow);
+					return;
 				}
 
-				Context.RemoveColumns(Row, { FTypeInfoRequiresHierarchyUpdateTag::StaticStruct() });
+				TArray<RowHandle, TInlineAllocator<8>> ParentRows;
+				bool bPendingParent = false;
+				auto AddParent = [&Context, &ParentRows, &bPendingParent, Row](const UClass* ParentClass)
+				{
+					if (!ParentClass)
+					{
+						return;
+					}
+					const RowHandle ParentRow = Context.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(ParentClass));
+					if (Context.IsRowAssigned(ParentRow) && ParentRow != Row)
+					{
+						ParentRows.AddUnique(ParentRow);
+					}
+					else if (Context.IsRowAvailable(ParentRow))
+					{
+						bPendingParent = true;
+					}
+				};
+
+				AddParent(ClassInfo->GetSuperClass());
+				if (const UVerseClass* VerseClass = Cast<UVerseClass>(ClassInfo))
+				{
+					for (const TObjectPtr<UVerseClass>& Interface : VerseClass->DirectInterfaces)
+					{
+						AddParent(Interface.Get());
+					}
+				}
+
+				// A reserved parent keeps the tag so the row is reconciled again once that parent is assigned.
+				Context.SetRelations(TypeRelation, Row, FRowHandleArrayView(ParentRows, FRowHandleArrayView::EFlags::IsUnique));
+				if (!bPendingParent)
+				{
+					Context.RemoveColumns<FTypeInfoRequiresRelationUpdateTag>(Row);
+				}
 			})
-			.AccessesHierarchy(TypeInfo::ClassHierarchyName)
 			.Where()
-				.All<FTypeInfoRequiresHierarchyUpdateTag>()
+				.All<FTypeInfoRequiresRelationUpdateTag>()
 			.Compile());
 
 	// Populate our type info on register if our CVar is enabled
@@ -368,7 +421,7 @@ void UTypeInfoFactory::AddCommonColumns(UE::Editor::DataStorage::ICoreProvider& 
 	DataStorage.AddColumn(TypeRowHandle, FTypedElementLabelColumn{ .Label = InTypeInfo->GetDisplayNameText().ToString() });
 	DataStorage.AddColumn(TypeRowHandle, FTypeInfoObjectPathColumn{ .ObjectPath = InTypeInfo->GetPathName() });
 	DataStorage.AddColumn(TypeRowHandle, FTypeInfoVersePathColumn{ .VersePath = InTypeInfo->GetVersePath().AsText() });
-	DataStorage.AddColumns<FTypeInfoTag, FTypeInfoRequiresHierarchyUpdateTag>(TypeRowHandle);
+	DataStorage.AddColumns<FTypeInfoTag, FTypeInfoRequiresRelationUpdateTag>(TypeRowHandle);
 }
 
 void UTypeInfoFactory::AddStructColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UScriptStruct* InStructInfo)

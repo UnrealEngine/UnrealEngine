@@ -121,7 +121,7 @@ namespace UE::Editor::AssetData
 		TSharedPtr<DataStorage::QueryStack::FRelationRowNode> RedirectNode;
 		TSharedPtr<DataStorage::QueryStack::IRowNode> SelectableTypeRows;
 
-		// The relation type followed to find a Verse type row's asset row.
+		DataStorage::RelationTypeHandle TypeInheritsFromRelation = DataStorage::InvalidRelationTypeHandle;
 		DataStorage::RelationTypeHandle VerseTypeAssetRelation = DataStorage::InvalidRelationTypeHandle;
 
 		TSharedPtr<DataStorage::QueryStack::FRowFilterNode> SearchFilterNode;

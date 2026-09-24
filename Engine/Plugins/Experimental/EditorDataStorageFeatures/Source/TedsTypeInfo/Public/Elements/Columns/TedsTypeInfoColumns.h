@@ -155,9 +155,7 @@ namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::TypeInfo
 {
-	static const FName TypeMappingDomain = "TypeMappingDomain";
 	static const FName TypeTableName = "Type Information";
 	static const FName PropertyTableName = "Property Information";
-	static const FName ClassHierarchyName = "ClassHierarchy";
 	static const FName PropertyHierarchyName = "PropertyHierarchy";
 }

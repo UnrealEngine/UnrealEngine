@@ -875,7 +875,7 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 {
 	using namespace UE::Editor::DataStorage;
 
-	// TypeInfo rows drive the ancestor walk (TypeInfo::ClassHierarchyName)
+	// TypeInfo rows drive the concrete-superclass walk through VerseType inheritance edges,
 	// while VersePath rows carry the FVerse{Read,Write,Constructor}AccessColumn data consulted by
 	// TypeAccessibleAtRow. There is no TEDS relation linking the two today, so callers are
 	// responsible for resolving the VersePath row via FTypeInfoVersePathColumn before invoking.
@@ -937,10 +937,29 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 		return FVerseAccessResult{};
 	}
 
-	const FHierarchyHandle Hierarchy = Storage.FindHierarchyByName(TypeInfo::ClassHierarchyName);
-	for (RowHandle Ancestor = Storage.GetParentRow(Hierarchy, TypeInfoRow);
-		Ancestor != InvalidRowHandle;
-		Ancestor = Storage.GetParentRow(Hierarchy, Ancestor))
+	const RelationTypeHandle TypeRelation = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+	if (!Storage.IsValidRelationType(TypeRelation))
+	{
+		return FVerseAccessResult{};
+	}
+
+	// Only the superclass is a clamp candidate; interface bases share the relation and are recognized by their tag.
+	auto GetSuperClassRow = [&Storage, TypeRelation](RowHandle TypeRow) -> RowHandle
+	{
+		RowHandle SuperClassRow = InvalidRowHandle;
+		Storage.ForEachRelationObject(TypeRelation, TypeRow, [&Storage, &SuperClassRow](RowHandle BaseRow)
+			{
+				if (SuperClassRow == InvalidRowHandle && !Storage.HasColumns<FTypeInfoInterfaceTag>(BaseRow))
+				{
+					SuperClassRow = BaseRow;
+				}
+			});
+		return SuperClassRow;
+	};
+
+	constexpr int32 MaxAncestorWalkDepth = 65536;
+	int32 Depth = 0;
+	for (RowHandle Ancestor = GetSuperClassRow(TypeInfoRow); Ancestor != InvalidRowHandle && Depth < MaxAncestorWalkDepth; Ancestor = GetSuperClassRow(Ancestor), ++Depth)
 	{
 		const FTypeInfoVersePathColumn* AncestorVersePathColumn = Storage.GetColumn<FTypeInfoVersePathColumn>(Ancestor);
 		if (!AncestorVersePathColumn || AncestorVersePathColumn->VersePath.IsEmpty())
@@ -967,6 +986,7 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 			return MakeTypedResult(Storage, EAccessResult::Partial, Ancestor);
 		}
 	}
+	ensureMsgf(Depth < MaxAncestorWalkDepth, TEXT("CheckTypeComposed: superclass chain depth exceeded limit, possible cycle in the TypeInheritsFrom relation."));
 
 	return FVerseAccessResult{};
 }

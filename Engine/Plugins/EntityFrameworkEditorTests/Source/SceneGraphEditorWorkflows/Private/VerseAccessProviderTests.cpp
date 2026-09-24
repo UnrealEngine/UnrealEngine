@@ -145,7 +145,7 @@ namespace FVerseAccessProviderTests
 		RelationTypeHandle SubClassRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle FieldOfRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle FieldValueOfRelation = InvalidRelationTypeHandle;
-		FHierarchyHandle TypeHierarchy;
+		RelationTypeHandle TypeInheritsFromRelation = InvalidRelationTypeHandle;
 
 		TArray<RowHandle> RowsToRemove;
 		TArray<RowHandle> ScopeRowsToRemove;
@@ -981,6 +981,24 @@ namespace FVerseAccessProviderTests
 			return FieldRow;
 		}
 
+		// Replaces the type row's superclass edge and keeps its interface edges, so a test can detach a type from its real base or attach it to a fake one.
+		void SetSuperClassRow(RowHandle TypeRow, RowHandle SuperClassRow)
+		{
+			TArray<RowHandle> BaseRows;
+			Storage->GetRelationObjects(TypeInheritsFromRelation, TypeRow, BaseRows);
+			for (RowHandle BaseRow : BaseRows)
+			{
+				if (!Storage->HasColumns<FTypeInfoInterfaceTag>(BaseRow))
+				{
+					Storage->DestroyRelation(TypeInheritsFromRelation, TypeRow, BaseRow);
+				}
+			}
+			if (SuperClassRow != InvalidRowHandle)
+			{
+				Storage->CreateRelation(TypeInheritsFromRelation, TypeRow, SuperClassRow);
+			}
+		}
+
 	END_DEFINE_SPEC(FVerseAccessProviderTestFixture)
 
 	void FVerseAccessProviderTestFixture::Define()
@@ -1012,20 +1030,20 @@ namespace FVerseAccessProviderTests
 			SubClassRelation = Storage->FindRelationType(VersePathSubClassRelationName);
 			FieldOfRelation = Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
 			FieldValueOfRelation = Storage->FindRelationType(UE::EntityEditor::VerseFields::VerseFieldValueOfRelationName);
-			TypeHierarchy = Storage->FindHierarchyByName(TypeInfo::ClassHierarchyName);
+			TypeInheritsFromRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
 
 			TestTrue(TEXT("Expected VersePathChildOf relation."), ChildOfRelation != InvalidRelationTypeHandle);
 			TestTrue(TEXT("Expected VersePathSubClass relation."), SubClassRelation != InvalidRelationTypeHandle);
 			TestTrue(TEXT("Expected VerseFieldOf relation."), FieldOfRelation != InvalidRelationTypeHandle);
 			TestTrue(TEXT("Expected VerseFieldValueOf relation."), FieldValueOfRelation != InvalidRelationTypeHandle);
-			TestTrue(TEXT("Expected TypeInfo class hierarchy."), Storage->IsValidHierarchyHandle(TypeHierarchy));
+			TestTrue(TEXT("Expected TypeInheritsFrom relation."), TypeInheritsFromRelation != InvalidRelationTypeHandle);
 
 			const bool bRequiredHandlesReady =
 				ChildOfRelation != InvalidRelationTypeHandle
 				&& SubClassRelation != InvalidRelationTypeHandle
 				&& FieldOfRelation != InvalidRelationTypeHandle
 				&& FieldValueOfRelation != InvalidRelationTypeHandle
-				&& Storage->IsValidHierarchyHandle(TypeHierarchy);
+				&& TypeInheritsFromRelation != InvalidRelationTypeHandle;
 			if (!bRequiredHandlesReady)
 			{
 				return;
@@ -1762,7 +1780,7 @@ namespace FVerseAccessProviderTests
 			{
 				return;
 			}
-			Storage->SetParentRow(TypeHierarchy, ValueType.TypeRow, InvalidRowHandle);
+			SetSuperClassRow(ValueType.TypeRow, InvalidRowHandle);
 			UBaseVerseSubobject* DeclaredValue = nullptr;
 			const RowHandle FieldRow = AddFieldWithValue(
 				AddCdoObjectRow(Base), *GetClassDefaultObject(Base), ValueType, FName("HiddenValueType"), &DeclaredValue);
@@ -1801,7 +1819,7 @@ namespace FVerseAccessProviderTests
 			}
 			FRegisteredClass ValueChild = RegisterClassInModule(*ValueChildPrefab, ModuleBRow, EVerseAccessLevel::Private);
 			ValueChild.TypeRow = RegisterTypeForClass(ValueChild);
-			Storage->SetParentRow(TypeHierarchy, ValueChild.TypeRow, ValueType.TypeRow);
+			SetSuperClassRow(ValueChild.TypeRow, ValueType.TypeRow);
 
 			UObject* BaseCDO = GetClassDefaultObject(Base);
 			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
@@ -1839,7 +1857,7 @@ namespace FVerseAccessProviderTests
 			}
 			FRegisteredClass ValueChild = RegisterClassInModule(*ValueChildPrefab, ModuleBRow, EVerseAccessLevel::Private);
 			ValueChild.TypeRow = RegisterTypeForClass(ValueChild);
-			Storage->SetParentRow(TypeHierarchy, ValueChild.TypeRow, ValueType.TypeRow);
+			SetSuperClassRow(ValueChild.TypeRow, ValueType.TypeRow);
 
 			const FVerseAccessResult FullResult = Provider->CanRead(*Storage, Base.VerseRow, ValueType.TypeRow);
 			TestEqual(TEXT("Direct TypeInfo read returns Full."), FullResult.Result, EAccessResult::Full);
@@ -1994,7 +2012,7 @@ namespace FVerseAccessProviderTests
 			UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(AddedEntity, FVerseAccessSpecifier(EVerseAccessLevel::Public));
 			SetFieldReadAccess(EntityField, EVerseAccessLevel::Public);
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Private);
-			Storage->SetParentRow(TypeHierarchy, ValueType.TypeRow, InvalidRowHandle);
+			SetSuperClassRow(ValueType.TypeRow, InvalidRowHandle);
 			const FVerseAccessResult HiddenTypeResult = Provider->CanRead(*Storage,
 				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, EntityValueRow), EntityField);
 			TestEqual(TEXT("The level cannot expose an inaccessible type through a Public field."), HiddenTypeResult.Result, EAccessResult::Hidden);

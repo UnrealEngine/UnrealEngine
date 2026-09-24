@@ -13,11 +13,11 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "TedsHierarchyNode.h"
 #include "TedsQueryNode.h"
 #include "TedsQueryStackExecutor.h"
 #include "TedsRelationNode.h"
@@ -56,12 +56,13 @@ namespace UE::Editor::AssetData
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
 		if (Storage)
 		{
+			TypeInheritsFromRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
 			VerseTypeAssetRelation = Storage->FindRelationType(VerseTypeAssetRelationName);
 		}
 		// Type selection requires the relation; asset values already identify their backing row.
 		if (!ensureMsgf(Storage, TEXT("Cannot create a TEDS VerseAssetPicker context widget before TEDS is initialized"))
-			|| (!bSelectAssetValues && !ensureMsgf(Storage->IsValidRelationType(VerseTypeAssetRelation),
-				TEXT("Cannot create a TEDS VerseAssetPicker context widget before the '%s' relation type is registered"), *VerseTypeAssetRelationName.ToString())))
+			|| (!bSelectAssetValues && !ensureMsgf(Storage->IsValidRelationType(TypeInheritsFromRelation) && Storage->IsValidRelationType(VerseTypeAssetRelation),
+				TEXT("Cannot create a TEDS VerseAssetPicker context widget before the TypeInheritsFrom and VerseTypeAsset relations are registered"))))
 		{
 			ChildSlot
 				[
@@ -94,7 +95,7 @@ namespace UE::Editor::AssetData
 		}
 		else
 		{
-			// Enumerate the Verse type rows; the redirect below follows each row's relation, so nothing needs selecting.
+			// Enumerate the asset-backed Verse type rows; the redirect below follows each row's relation, so nothing needs selecting.
 			{
 				FQueryDescription Query =
 					Select()
@@ -124,39 +125,32 @@ namespace UE::Editor::AssetData
 			}
 			if (CallerRowsNode)
 			{
-				// Make sure that only FVerseAssetTag are selected.
+				// Caller constraints apply to type rows before redirecting to assets.
 				TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, CallerRowsNode };
 				RowSource = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
 			}
 
-			// Restrict to the BaseType subtree by intersecting with the class hierarchy.
+			// Restrict to all superclass and interface paths below BaseType.
 			// Without a BaseType the picker intentionally shows an empty list.
 			TSharedPtr<QueryStack::IRowNode> TypeRowsNode;
-			if (InArgs._BaseType)
-			{
-				const RowHandle BaseClassRowHandle = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType));
-				const FHierarchyHandle ClassHierarchyHandle = Storage->FindHierarchyByName(TypeInfo::ClassHierarchyName);
-				if (Storage->IsRowAvailable(BaseClassRowHandle)
-					&& ensureMsgf(Storage->IsValidHierarchyHandle(ClassHierarchyHandle), TEXT("The class hierarchy '%s' is not registered; the Verse type picker falls back to an empty list"), *TypeInfo::ClassHierarchyName.ToString()))
-					{
+			const RowHandle BaseClassRowHandle = InArgs._BaseType ? Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType)) : InvalidRowHandle;
+			if (Storage->IsRowAvailable(BaseClassRowHandle))
+				{
 					FRowHandleArray BaseClassHandleArray;
 					BaseClassHandleArray.Add(BaseClassRowHandle);
-					TSharedPtr<QueryStack::IRowNode> BaseClassRowNode = MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
+				const TSharedPtr<QueryStack::IRowNode> BaseClassRowNode = MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
 
-					const QueryStack::FHierarchyRowNode::EFilterFlags FilterFlags = InArgs._ShowBaseType
-						? QueryStack::FHierarchyRowNode::EFilterFlags::None
-						: QueryStack::FHierarchyRowNode::EFilterFlags::OnlyIncludeChildRows;
-
-					TSharedPtr<QueryStack::IRowNode> HierarchyNode = MakeShared<QueryStack::FHierarchyRowNode>(*Storage, ClassHierarchyHandle,
-						BaseClassRowNode, QueryStack::FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent, FilterFlags);
-
-					// Do an initial update to populate the node.
-					QueryStack::FExplicitUpdateExecutor(TEXT("SVerseTypePickerContext Query Stack one-shot"), HierarchyNode).Update();
-
-					TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, HierarchyNode };
-				TypeRowsNode = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
-			}
-			}
+				QueryStack::FRelationRowNode::FOptions Options
+				{
+					.Direction = QueryStack::FRelationRowNode::ERelationDirection::ObjectToSubject,
+					.bRecursive = true,
+					.bIncludeSourceRows = InArgs._ShowBaseType,
+					.bRefreshOnUpdate = true,
+				};
+				TSharedPtr<QueryStack::IRowNode> Descendants = MakeShared<QueryStack::FRelationRowNode>(*Storage, BaseClassRowNode, TypeInheritsFromRelation, MoveTemp(Options));
+				TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, Descendants };
+					TypeRowsNode = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
+				}
 			if (!TypeRowsNode)
 			{
 				TypeRowsNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
@@ -458,7 +452,18 @@ namespace UE::Editor::AssetData
 
 	void SVerseTypePickerContext::OnAssetPickerSelectionChanged(RowHandle Row, ESelectInfo::Type SelectInfo)
 	{
-		const RowHandle SelectedRow = bSelectAssetValues ? Row : Storage->GetRelationSubject(VerseTypeAssetRelation, Row);
+		RowHandle SelectedRow = bSelectAssetValues ? Row : InvalidRowHandle;
+		if (!bSelectAssetValues && SelectableTypeRows && Storage->IsRowAssigned(Row))
+		{
+			Storage->ForEachRelationSubject(VerseTypeAssetRelation, Row, [this, Row, &SelectedRow](RowHandle TypeRow)
+			{
+				if (SelectableTypeRows->GetRows().Contains(TypeRow)
+					&& (SelectedRow == InvalidRowHandle || TypeRow != SelectedRow))
+				{
+					SelectedRow = TypeRow;
+				}
+			});
+		}
 		OnSelectionChanged.ExecuteIfBound(SelectedRow, SelectInfo);
 	}
 } // namespace UE::Editor::AssetData

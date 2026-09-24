@@ -23,8 +23,8 @@ namespace UE::Editor::DataStorage
 	class IHierarchyAccessInterface;
 } // UE::Editor::DataStorage
 
-USTRUCT(meta = (DisplayName = "Row requires a pass to assign its type hierarchy info"))
-struct FDataStorageTypeInfoRequiresHierarchyUpdateTag : public FEditorDataStorageTag
+USTRUCT(meta = (DisplayName = "Row requires a pass to assign its type relations"))
+struct FDataStorageTypeInfoRequiresRelationUpdateTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
@@ -85,5 +85,5 @@ private:
 
 namespace UE::Editor::DataStorage
 {
-	using FTypeInfoRequiresHierarchyUpdateTag = FDataStorageTypeInfoRequiresHierarchyUpdateTag;
+	using FTypeInfoRequiresRelationUpdateTag = FDataStorageTypeInfoRequiresRelationUpdateTag;
 }
