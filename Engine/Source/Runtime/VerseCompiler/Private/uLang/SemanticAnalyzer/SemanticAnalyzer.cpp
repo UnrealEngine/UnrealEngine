@@ -11955,11 +11955,51 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // Among the candidates that all name the same type, the one the identifier resolves to: the definition of
+    // the type itself, otherwise the first alias found.
+    const CDefinition& DefinitionToResolveForSameType(const CNormalType& NormalType, const SResolvedDefinitionArray& Definitions)
+    {
+        const CDefinition* FirstAlias = nullptr;
+        for (const SResolvedDefinition& Candidate : Definitions)
+        {
+            const CTypeBase* CandidateType = DefinitionAsType(*Candidate._Definition);
+            if (!CandidateType || &CandidateType->GetNormalType() != &NormalType)
+            {
+                continue;
+            }
+            if (!Candidate._Definition->IsA<CTypeAlias>())
+            {
+                return *Candidate._Definition;
+            }
+            if (!FirstAlias)
+            {
+                FirstAlias = Candidate._Definition;
+            }
+        }
+        return *FirstAlias;
+    }
+
+    // A type alias names the same type as its target. When one lookup finds several definitions that name the
+    // same type, only one of them is a candidate, so the identifier is not reported as ambiguous with itself.
+    SResolvedDefinitionArray RemoveAliasesOfSameType(const SResolvedDefinitionArray& Definitions)
+    {
+        SResolvedDefinitionArray Result;
+        for (const SResolvedDefinition& Candidate : Definitions)
+        {
+            const CTypeBase* CandidateType = DefinitionAsType(*Candidate._Definition);
+            if (!CandidateType || &DefinitionToResolveForSameType(CandidateType->GetNormalType(), Definitions) == Candidate._Definition)
+            {
+                Result.Add(Candidate);
+            }
+        }
+        return Result;
+    }
+
     TSPtr<CExpressionBase> ResolveIdentifierToDefinitions(
         CExprIdentifierUnresolved& Identifier,
-        bool bIsExtensionField, 
-        const SResolvedDefinitionArray& Definitions,
-        TSPtr<CExpressionBase> Context, 
+        bool bIsExtensionField,
+        const SResolvedDefinitionArray& FoundDefinitions,
+        TSPtr<CExpressionBase> Context,
         TSPtr<CExpressionBase>&& Qualifier,
         const SExprCtx& ExprCtx,
         const SExprArgs ExprArgs)
@@ -11967,6 +12007,10 @@ private:
         // The desugarer creates identifiers for infix operator calls that don't have an associated VST node,
         // so we have to use FindMappedVstNode instead of GetMappedVstNode to find an appropriate error context.
         const Vst::Node* VstNode = FindMappedVstNode(Identifier);
+
+        const SResolvedDefinitionArray Definitions = FoundDefinitions.Num() > 1
+            ? RemoveAliasesOfSameType(FoundDefinitions)
+            : FoundDefinitions;
 
         // Handle overloaded functions.
         if (Definitions.Num() > 1)
