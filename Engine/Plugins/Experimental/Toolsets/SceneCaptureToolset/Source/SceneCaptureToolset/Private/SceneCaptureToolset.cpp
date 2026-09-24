@@ -953,6 +953,15 @@ namespace
 		// Preserve tonemapping for post-tonemap buffer channels.
 		EngineShowFlagOverride(ESFIM_Game, ViewFamily.ViewMode, ViewFamily.EngineShowFlags, /*bCanDisableTonemapper=*/false);
 
+		// Match the engine viewport lifecycle: extensions finalize family flags before the view is built.
+		ViewFamily.EngineShowFlags.SetScreenPercentage(ScreenPercentage < 1.0f);
+		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, ScreenPercentage));
+		ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(FSceneViewExtensionContext(ViewFamily.Scene));
+		for (const FSceneViewExtensionRef& Extension : ViewFamily.ViewExtensions)
+		{
+			Extension->SetupViewFamily(ViewFamily);
+		}
+
 		const FCameraMatrices Matrices = BuildCameraMatrices(Camera, ViewRect);
 
 		FSceneViewInitOptions ViewInitOptions;
@@ -964,12 +973,18 @@ namespace
 		ViewInitOptions.BackgroundColor    = FLinearColor::Black;
 
 		FSceneView* NewView = new FSceneView(ViewInitOptions);
+		ViewFamily.Views.Add(NewView);
 
 		// Direct FSceneView construction does not blend world post-process volumes.
 		NewView->StartFinalPostprocessSettings(Camera.Location);
 		NewView->EndFinalPostprocessSettings(ViewInitOptions);
 
-		// DetailLighting, LightingOnly and Reflections also require per-view material override parameters.
+		for (const FSceneViewExtensionRef& Extension : ViewFamily.ViewExtensions)
+		{
+			Extension->SetupView(ViewFamily, *NewView);
+		}
+
+		// Extensions may alter the final show flags. Apply material overrides last, like engine viewports.
 		NewView->SetOverrideParameters(ViewFamily.EngineShowFlags);
 
 		if (Mode.BufferTargetName.IsValid())
@@ -988,21 +1003,6 @@ namespace
 			case EVisualizerRegistry::MegaLights:       NewView->CurrentMegaLightsVisualizationMode       = Mode.VisualizerModeName; break;
 			case EVisualizerRegistry::None:             break;
 			}
-		}
-
-		ViewFamily.Views.Add(NewView);
-
-		// The screen-percentage driver requires this flag when rendering below full resolution.
-		ViewFamily.EngineShowFlags.SetScreenPercentage(ScreenPercentage < 1.0f);
-		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, ScreenPercentage));
-
-		// View extensions initialize per-view renderer data, including Landscape LOD caches.
-		// Omitting them can assert during mesh gathering.
-		ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(FSceneViewExtensionContext(ViewFamily.Scene));
-		for (const FSceneViewExtensionRef& Extension : ViewFamily.ViewExtensions)
-		{
-			Extension->SetupViewFamily(ViewFamily);
-			Extension->SetupView(ViewFamily, *NewView);
 		}
 
 		GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
