@@ -111,10 +111,25 @@ namespace PCGMeshSpawnerDataInterface
 
 		if (const FPCGMeshSelectorSimpleStruct* SelectorSimple = InMeshSelector.GetPtr<FPCGMeshSelectorSimpleStruct>())
 		{
-			OutWeightedPrimitives.Reserve(SelectorSimple->Meshes.Num());
+			TConstArrayView<FSoftObjectPath> MeshesView = SelectorSimple->Meshes;
+			FSoftObjectPath TemplateMesh;
+			if (MeshesView.IsEmpty())
+			{
+				const FPCGMeshDescriptorWrapperBase* TemplateDescriptorPtr = SelectorSimple->TemplateDescriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
+				if (!TemplateDescriptorPtr)
+				{
+					UE_LOGF(LogPCG, Verbose, "Mesh selector has no descriptor");
+					return true;
+				}
+
+				TemplateMesh = TemplateDescriptorPtr->GetMeshPath();
+				MeshesView = MakeConstArrayView(&TemplateMesh, 1);
+			}
+
+			OutWeightedPrimitives.Reserve(MeshesView.Num());
 
 			// Every mesh spawns from the same template descriptor, differing only in which mesh it points at.
-			for (const FSoftObjectPath& MeshPath : SelectorSimple->Meshes)
+			for (const FSoftObjectPath& MeshPath : MeshesView)
 			{
 				FWeightedPrimitive& WeightedPrimitive = OutWeightedPrimitives.Emplace_GetRef();
 				WeightedPrimitive.DescriptorWrapper = SelectorSimple->TemplateDescriptor;

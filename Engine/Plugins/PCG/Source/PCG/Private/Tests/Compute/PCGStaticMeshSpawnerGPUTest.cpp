@@ -351,8 +351,10 @@ bool FPCGStaticMeshSpawnerGPUSimpleTest::RunTest(const FString& Parameters)
 
 	const TArray<TStrongObjectPtr<UStaticMesh>> KeepMeshesResident = PreloadAndCompileMeshes({ CubePath, CylinderPath, PlanePath });
 
-	auto BuildSimple = [](UPCGGraph* Graph, int32 NumPoints, const TArray<FString>& Meshes) -> PCGGPUTestCommon::FParityBuildResult
+	auto BuildSimple = [](UPCGGraph* Graph, int32 NumPoints, const TArray<FString>& Meshes, bool bSetTemplate) -> PCGGPUTestCommon::FParityBuildResult
 	{
+		check(!bSetTemplate || Meshes.Num() == 1);
+
 		TArray<FTransform> Transforms;
 		Transforms.Reserve(NumPoints);
 		for (int32 Index = 0; Index < NumPoints; ++Index)
@@ -367,9 +369,16 @@ bool FPCGStaticMeshSpawnerGPUSimpleTest::RunTest(const FString& Parameters)
 
 		// SetMeshSelector seeds TemplateDescriptor with the spawner's wrapper type, which the selector needs to spawn anything.
 		FPCGMeshSelectorSimpleStruct& Selector = SpawnerSettings->SetMeshSelector<FPCGMeshSelectorSimpleStruct>();
-		for (const FString& Mesh : Meshes)
+		if (bSetTemplate)
 		{
-			Selector.Meshes.Add(FSoftObjectPath(Mesh));
+			Selector.TemplateDescriptor->SetMeshPath(Meshes[0]);
+		}
+		else
+		{
+			for (const FString& Mesh : Meshes)
+			{
+				Selector.Meshes.Add(FSoftObjectPath(Mesh));
+			}
 		}
 
 		SpawnerSettings->OutAttributeName = SelectedMeshAttribute;
@@ -386,14 +395,19 @@ bool FPCGStaticMeshSpawnerGPUSimpleTest::RunTest(const FString& Parameters)
 
 	bool bPassed = true;
 
+	// No entry, single mesh on template descriptor: every point selects that one mesh.
+	bPassed &= PCGGPUTestCommon::RunCPUGPUParityTest(this,
+		[&](UPCGGraph* Graph, UWorld* /*World*/) { return BuildSimple(Graph, 16, { CubePath }, /*bSetTemplate=*/true); },
+		CompareSelectedMeshParity);
+
 	// Single mesh: every point selects that one mesh.
 	bPassed &= PCGGPUTestCommon::RunCPUGPUParityTest(this,
-		[&](UPCGGraph* Graph, UWorld* /*World*/) { return BuildSimple(Graph, 16, { CubePath }); },
+		[&](UPCGGraph* Graph, UWorld* /*World*/) { return BuildSimple(Graph, 16, { CubePath }, /*bSetTemplate=*/false); },
 		CompareSelectedMeshParity);
 
 	// Three equally likely meshes: the GPU uniform selection must reproduce the CPU ground truth per-point.
 	bPassed &= PCGGPUTestCommon::RunCPUGPUParityTest(this,
-		[&](UPCGGraph* Graph, UWorld* /*World*/) { return BuildSimple(Graph, 100, { CubePath, CylinderPath, PlanePath }); },
+		[&](UPCGGraph* Graph, UWorld* /*World*/) { return BuildSimple(Graph, 100, { CubePath, CylinderPath, PlanePath }, /*bSetTemplate=*/false); },
 		CompareSelectedMeshParity);
 
 	return bPassed;

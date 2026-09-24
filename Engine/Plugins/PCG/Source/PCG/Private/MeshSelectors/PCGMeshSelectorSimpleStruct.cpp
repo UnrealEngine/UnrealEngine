@@ -57,13 +57,22 @@ bool FPCGMeshSelectorSimpleStruct::SelectMeshInstances(
 	// Setup
 	if (Context.CurrentPointIndex == 0)
 	{
-		if (!TemplateDescriptor.GetPtr<FPCGMeshDescriptorWrapperBase>())
+		const FPCGMeshDescriptorWrapperBase* TemplateDescriptorPtr = TemplateDescriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
+		if (!TemplateDescriptorPtr)
 		{
 			PCGE_LOG_C(Verbose, LogOnly, &Context, LOCTEXT("NoDescriptor", "Mesh selector has no descriptor"));
 			return true;
 		}
 
-		for (const FSoftObjectPath& MeshPath : Meshes)
+		TConstArrayView<FSoftObjectPath> MeshesView = Meshes;
+		FSoftObjectPath TemplateMesh;
+		if (MeshesView.IsEmpty())
+		{
+			TemplateMesh = TemplateDescriptorPtr->GetMeshPath();
+			MeshesView = MakeConstArrayView(&TemplateMesh, 1);
+		}
+
+		for (const FSoftObjectPath& MeshPath : MeshesView)
 		{
 			if (MeshPath.IsNull())
 			{

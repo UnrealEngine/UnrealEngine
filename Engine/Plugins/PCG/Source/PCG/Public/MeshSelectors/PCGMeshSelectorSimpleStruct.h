@@ -33,11 +33,11 @@ struct FPCGMeshSelectorSimpleStruct : public FPCGMeshSelectorStructBase
 	PCG_API virtual void SetDescriptorTypes(const UScriptStruct* InWrapperStruct) override;
 	// ~End FPCGMeshSelectorStructBase interface
 
-	/** Meshes to pick from. Each point picks one of them, all equally likely. */
+	/** Meshes to pick from. Each point picks one of them, all equally likely. If the list is empty, pick up the one from the descriptor. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector, meta = (GetAllowedClasses = "GetAllowedMeshClasses"))
 	TArray<FSoftObjectPath> Meshes;
 
-	/** Descriptor every spawned instance starts from. The mesh picked from Meshes replaces the one it holds. */
+	/** Descriptor every spawned instance starts from. If there is any mesh in the Meshes list, it will replace the one this descriptor holds. */
 	UPROPERTY(EditAnywhere, Category = MeshSelector, meta = (HideStructType))
 	TInstancedStruct<FPCGMeshDescriptorWrapperBase> TemplateDescriptor;
 };

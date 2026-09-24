@@ -42,7 +42,21 @@ namespace PCGMeshSpawnerKernel
 	{
 		if (const FPCGMeshSelectorSimpleStruct* SelectorSimple = InMeshSelector.GetPtr<FPCGMeshSelectorSimpleStruct>())
 		{
-			OutMeshPaths.Append(SelectorSimple->Meshes);
+			if (SelectorSimple->Meshes.IsEmpty())
+			{
+				const FPCGMeshDescriptorWrapperBase* TemplateDescriptorPtr = SelectorSimple->TemplateDescriptor.GetPtr<FPCGMeshDescriptorWrapperBase>();
+				if (!TemplateDescriptorPtr)
+				{
+					UE_LOGF(LogPCG, Verbose, "Mesh selector has no descriptor");
+					return true;
+				}
+
+				OutMeshPaths.Add(TemplateDescriptorPtr->GetMeshPath());
+			}
+			else
+			{
+				OutMeshPaths.Append(SelectorSimple->Meshes);
+			}
 
 			return true;
 		}
