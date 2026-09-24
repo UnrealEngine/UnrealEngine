@@ -29,13 +29,16 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "MCP/UCHostToolset.h"
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "Templates/Function.h"
+#include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
@@ -164,6 +167,7 @@ namespace
 			Ping,
 			Quit,
 			MountPlugin,
+			CollectGarbage,
 			Help,
 			ListCommandlets,
 			RunCommandlet,
@@ -183,6 +187,11 @@ namespace
 		// MountPlugin
 		FString PluginName;
 		TArray<FString> MountedPaths;
+
+		// CollectGarbage (DurationMs below is shared with RunCommandlet)
+		bool bCollected = false;
+		int32 NumObjectsBefore = 0;
+		int32 NumObjectsAfter = 0;
 
 		// ListCommandlets
 		TArray<FString> CommandletNames;
@@ -229,6 +238,7 @@ namespace
 		{ TEXT("shutdown"),         nullptr,                            nullptr },  // alias — completable but not shown again in help
 		{ TEXT("exit"),             nullptr,                            nullptr },  // alias — same
 		{ TEXT("mount-plugin"),    TEXT("mount-plugin <PluginName>"),  TEXT("Mount a plugin's /<PluginName>/ content directory.") },
+		{ TEXT("gc"),              TEXT("gc"),                         TEXT("Run a full garbage collection (long-lived sessions bring the collector up at startup; commandlet dispatches also collect automatically).") },
 		{ TEXT("listcommandlets"), TEXT("listcommandlets"),            TEXT("List known UCommandlet subclasses discovered via reflection.") },
 		{ TEXT("dump-thumbnail"),  TEXT("dump-thumbnail -AssetPath=<path> -Out=<file>"), TEXT("Extract the stored PNG/JPEG thumbnail bytes for an asset and write them to a file.") },
 		{ TEXT("cmd"),             TEXT("cmd <console command>"),      TEXT("Execute a console command / CVar and print its output (mirrors the ExecConsoleCommand tool).") },
@@ -323,6 +333,28 @@ namespace
 				Result.Error = MoveTemp(Err);
 				Result.PluginName = Name;
 				Result.MountedPaths = MoveTemp(Mounted);
+				return Result;
+			}
+		}
+
+		// gc: explicit full garbage collection. Long-lived sessions (the only place this dispatch
+		// runs) brought the collector up at startup, so this is always real here; commandlet
+		// dispatches below also collect automatically after each run.
+		{
+			const TCHAR* Cmd = *Line;
+			if (FParse::Command(&Cmd, TEXT("gc")))
+			{
+				Result.Kind = FCommandResult::EKind::CollectGarbage;
+				const FUCCollectGarbageResult GcResult = UUnrealConsoleHostToolset::CollectGarbage();
+				Result.bOk = GcResult.bCollected;
+				Result.bCollected = GcResult.bCollected;
+				Result.NumObjectsBefore = GcResult.NumObjectsBefore;
+				Result.NumObjectsAfter = GcResult.NumObjectsAfter;
+				Result.DurationMs = GcResult.DurationMs;
+				if (!GcResult.bCollected)
+				{
+					Result.Error = TEXT("collector not enabled in this session (single-shot mode; only -daemon/-interactive/-mcp bring it up)");
+				}
 				return Result;
 			}
 		}
@@ -541,6 +573,14 @@ namespace
 				*MountedJson);
 		}
 
+		case FCommandResult::EKind::CollectGarbage:
+			if (!Result.bOk)
+			{
+				return FString::Printf(TEXT("{\"ok\":false,\"error\":\"%s\"}\n"), *EscapeForJson(Result.Error));
+			}
+			return FString::Printf(TEXT("{\"ok\":true,\"numObjectsBefore\":%d,\"numObjectsAfter\":%d,\"durationMs\":%.1f}\n"),
+				Result.NumObjectsBefore, Result.NumObjectsAfter, Result.DurationMs);
+
 		case FCommandResult::EKind::Help:
 		{
 			FString Entries;
@@ -636,6 +676,14 @@ namespace
 			}
 			return Out;
 		}
+
+		case FCommandResult::EKind::CollectGarbage:
+			if (!Result.bOk)
+			{
+				return FString::Printf(TEXT("failed  %s\n"), *Result.Error);
+			}
+			return FString::Printf(TEXT("ok  collected: %d -> %d live objects (%.1fms)\n"),
+				Result.NumObjectsBefore, Result.NumObjectsAfter, Result.DurationMs);
 
 		case FCommandResult::EKind::Help:
 		{
@@ -1058,6 +1106,18 @@ int FUnrealConsole::Run()
 		}
 	}
 
+	// Long-lived multi-command sessions get a WORKING garbage collector; single-shot runs keep the
+	// silent no-op. The curated boot deliberately never runs FEngineLoop::PreInit's
+	// CloseDisregardForGC, so GIsInitialLoad stays true and CollectGarbage skips every call — the
+	// right trade for a run-once-and-exit process, which gets nothing from a collector it will
+	// never invoke twice. Sessions that dispatch MANY commands from one process otherwise
+	// accumulate every deleted asset and per-command object for their whole lifetime, so they pay
+	// the (small, CDO-free) bring-up once, here, before the first command.
+	if (FParse::Param(*CommandLine, TEXT("daemon")) || FParse::Param(*CommandLine, TEXT("interactive")) || bMcp)
+	{
+		UUnrealConsoleHostToolset::EnableGarbageCollectionForLongLivedSession();
+	}
+
 	if (FParse::Param(*CommandLine, TEXT("daemon")))
 	{
 		return RunDaemon(CommandLine);
@@ -1398,7 +1458,7 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 		// actual commandlet invocation.
 		if (Result.Kind == FCommandResult::EKind::RunCommandlet)
 		{
-			CollectGarbage(RF_NoFlags);
+			CollectGarbage(RF_Standalone);
 		}
 	}
 
@@ -1512,7 +1572,7 @@ int FUnrealConsole::RunInteractive(const FString& /*StartupCmdLine*/)
 		}
 
 		// collect garbage in case any big churned happened. will be quick if not
-		CollectGarbage(RF_NoFlags);
+		CollectGarbage(RF_Standalone);
 	}
 
 	return 0;

@@ -34,6 +34,28 @@ struct FUCMountPluginResult
 };
 
 USTRUCT(BlueprintType)
+struct FUCCollectGarbageResult
+{
+	GENERATED_BODY()
+
+	/** True when the collector is enabled in this session and the collection ran. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	bool bCollected = false;
+
+	/** Live UObject count immediately before the collection. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	int32 NumObjectsBefore = 0;
+
+	/** Live UObject count after the collection and full purge. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	int32 NumObjectsAfter = 0;
+
+	/** Wall time of the reachability analysis plus purge, in milliseconds. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	float DurationMs = 0.0f;
+};
+
+USTRUCT(BlueprintType)
 struct FUCProcessInfo
 {
 	GENERATED_BODY()
@@ -139,6 +161,31 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static FUCMountPluginResult MountPlugin(const FString& PluginName);
+
+	/**
+	 * Run a full garbage collection (reachability analysis + purge) and return the live-object
+	 * counts around it. Only long-lived sessions (-daemon / -interactive / -mcp) have a working
+	 * collector (see EnableGarbageCollectionForLongLivedSession); in a single-shot run the result
+	 * reports bCollected=false and nothing happens — by design, that process is about to exit
+	 * anyway. Do NOT use SystemLibrary.CollectGarbage from scripts here: it dereferences
+	 * the null GEngine (crash), and even under an engine it only pokes a tick-driven timer no
+	 * tick in this host would observe. BlueprintCallable — alone on this toolset — deliberately:
+	 * it is what exposes the function to the python glue
+	 * (unreal.UnrealConsoleHostToolset.collect_garbage()); the other tools stay MCP-only.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UnrealConsoleHostToolset", meta = (AICallable))
+	static FUCCollectGarbageResult CollectGarbage();
+
+	/**
+	 * One-time garbage-collector bring-up for long-lived sessions; game thread, called by
+	 * FUnrealConsole::Run before dispatching -daemon / -interactive / -mcp (no-op if already
+	 * done). The curated boot deliberately never closes the disregard-for-GC pool —
+	 * GIsInitialLoad stays true and CollectGarbage silently skips — so a single-shot run pays
+	 * nothing. This closes the pool (assembling token streams and rooting the boot set) while
+	 * leaving CDOs lazy, which the matching CoreUObject change makes safe in both the modular and
+	 * monolithic hosts. Not a UFUNCTION: host plumbing, not a tool.
+	 */
+	static void EnableGarbageCollectionForLongLivedSession();
 
 	/**
 	 * Return the names of every UCommandlet subclass that's loaded and

@@ -13,7 +13,10 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
+#include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/UObjectArray.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
 FUCMountPluginResult UUnrealConsoleHostToolset::MountPlugin(const FString& PluginName)
@@ -32,6 +35,58 @@ FUCMountPluginResult UUnrealConsoleHostToolset::MountPlugin(const FString& Plugi
 	const bool bOk = UE::ForeignContent::TryMountPluginByName(Trimmed, Result.Error, &Mounted);
 	Result.bMounted = bOk;
 	Result.MountedPaths = MoveTemp(Mounted);
+	return Result;
+}
+
+void UUnrealConsoleHostToolset::EnableGarbageCollectionForLongLivedSession()
+{
+	// CloseDisregardForGC check()s on a second call; the flag it flips (GIsInitialLoad) is what
+	// CollectGarbage silently early-outs on.
+	if (!GUObjectArray.IsOpenForDisregardForGC())
+	{
+		return;
+	}
+	const double StartTime = FPlatformTime::Seconds();
+	// End "initial load": assemble every class's reference-token stream, root the boot set, and
+	// clear GIsInitialLoad. The curated boot runs in lazy-CDO mode
+	// (SetPreCreateCompiledInClassDefaultObjects(false)), and — with the matching engine change —
+	// stream assembly honors that: it builds each schema purely from property reflection WITHOUT
+	// force-creating the class's CDO. That is what makes this safe in a monolithic build, where
+	// force-creating CDOs would run constructors of classes whose modules the curated boot never
+	// loaded (they reach for absent content or unloaded modules and crash). CDOs stay lazy and are
+	// created on first GetDefault<T>(), after the boot set was rooted, so nothing roots them
+	// directly. They stay reachable from their UClass, which is a GC root by construction
+	// (RF_MarkAsRootSet, see ConstructUClassNoInitHelper) and reports ClassDefaultObject from
+	// AddReferencedObjects. No Slate/DDC pre-init or out-of-lock pre-assembly is needed here
+	// anymore precisely because no constructors run.
+	GUObjectArray.CloseDisregardForGC();
+	UE_LOGF(LogUnrealConsole, Display,
+		"Garbage collection enabled for this long-lived session: token streams assembled, boot set rooted, CDOs left lazy (%.1fms).",
+		(FPlatformTime::Seconds() - StartTime) * 1000.0);
+}
+
+FUCCollectGarbageResult UUnrealConsoleHostToolset::CollectGarbage()
+{
+	FUCCollectGarbageResult Result;
+	if (GUObjectArray.IsOpenForDisregardForGC())
+	{
+		// Single-shot session: the collector was deliberately never brought up (see
+		// EnableGarbageCollectionForLongLivedSession) and ::CollectGarbage would silently skip.
+		// Report honestly instead of pretending a collection happened.
+		return Result;
+	}
+	Result.NumObjectsBefore = GUObjectArray.GetObjectArrayNumMinusAvailable();
+	const double StartTime = FPlatformTime::Seconds();
+	// Global-scope collector, not this method (same name). Keep-standalone, like every editor
+	// collect: an RF_NoFlags collect in an editor-context process also reclaims the UCLASS
+	// OBJECTS of loaded-but-idle modules (only RF_Standalone protects them), after which the
+	// module manager's post-GC cleanup unloads the "empty" DLL and the deferred class registry
+	// dangles — re-touching such a module then re-registers its classes and fatals. Deleted
+	// assets still purge: deletion clears their Standalone flag.
+	::CollectGarbage(RF_Standalone, /*bPerformFullPurge*/ true);
+	Result.DurationMs = float((FPlatformTime::Seconds() - StartTime) * 1000.0);
+	Result.NumObjectsAfter = GUObjectArray.GetObjectArrayNumMinusAvailable();
+	Result.bCollected = true;
 	return Result;
 }
 
@@ -116,9 +171,13 @@ FUCRunCommandletResult UUnrealConsoleHostToolset::RunCommandlet(const FString& C
 	Result.DurationMs = (FPlatformTime::Seconds() - Start) * 1000.0;
 	Result.bOk = (Result.ExitCode == 0);
 
-	// Match the daemon's per-run hygiene: reclaim whatever the commandlet churned
-	// so this long-lived process doesn't bloat across repeated runs.
-	CollectGarbage(RF_NoFlags);
+	// Match the daemon's per-run hygiene: reclaim whatever the commandlet churned so this
+	// long-lived process doesn't bloat across repeated runs. Global-scope collector (this class's
+	// CollectGarbage tool shadows the name); keep-standalone — see that tool for why anything
+	// looser unloads live modules out from under the class registry. Real only in long-lived
+	// sessions (single-shot runs never brought the collector up and this silently skips — fine,
+	// that process is about to exit).
+	::CollectGarbage(RF_Standalone);
 
 	return Result;
 }
@@ -155,7 +214,8 @@ FUCRunCommandletResult UUnrealConsoleHostToolset::RunPython(const FString& Scrip
 	Result.DurationMs = (FPlatformTime::Seconds() - Start) * 1000.0;
 	Result.bOk = (Result.ExitCode == 0);
 
-	CollectGarbage(RF_NoFlags);
+	// See RunCommandlet's collect above.
+	::CollectGarbage(RF_Standalone);
 
 	return Result;
 }
