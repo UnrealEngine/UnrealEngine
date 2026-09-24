@@ -189,4 +189,12 @@ protected:
 namespace LoadingTestsUtils
 {
 	extern bool IsAssetSuitableForTests(const FAssetData& AssetData);
+
+	/**
+	 * Returns false once the platform is low enough on memory that loading more risks the OS killing the process.
+	 * Tests that load large amounts of content can hold a lot of it while loading is in progress, since GC can't
+	 * free what the loader still has in flight, so on memory-constrained platforms they may need to stop early
+	 * rather than run until they get killed.
+	 */
+	extern bool HasMemoryToKeepLoading();
 }

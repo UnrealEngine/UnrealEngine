@@ -2,6 +2,7 @@
 
 #include "Tests/Loading/AsyncLoadingTests_Shared.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMemory.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/RedirectCollector.h"
@@ -173,5 +174,24 @@ namespace LoadingTestsUtils
 		}
 
 		return true;
+	}
+
+	extern bool HasMemoryToKeepLoading()
+	{
+		// Keep a quarter of physical memory free, capped so platforms with a lot of memory don't stop early.
+		// The reserve has to be generous: a single batch of loads can take more than a gigabyte, and mobile
+		// platforms kill the process well before available memory actually reaches zero.
+		constexpr uint64 MaxReserveBytes = 2ull * 1024 * 1024 * 1024;
+		const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
+		const uint64 ReserveBytes = FMath::Min(Stats.TotalPhysical / 4, MaxReserveBytes);
+
+		if (Stats.AvailablePhysical >= ReserveBytes)
+		{
+			return true;
+		}
+
+		UE_LOGF(LogTemp, Display, "Running low on memory: %llu MiB available, keeping at least %llu MiB free",
+			Stats.AvailablePhysical / (1024 * 1024), ReserveBytes / (1024 * 1024));
+		return false;
 	}
 }

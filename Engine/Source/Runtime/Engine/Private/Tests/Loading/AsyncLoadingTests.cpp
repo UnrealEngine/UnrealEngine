@@ -62,6 +62,14 @@ bool FThreadSafeAsyncLoadingTest::RunTest(const FString& Parameters)
 
 	for (int32 BatchStart = 0; BatchStart < PackagesToLoad.Num(); BatchStart += BatchSize)
 	{
+		// Safety net for memory-constrained platforms: if memory still runs low, stop early rather than get killed.
+		// That still leaves plenty of concurrent LoadPackageAsync calls to cover what this test is for.
+		if (!LoadingTestsUtils::HasMemoryToKeepLoading())
+		{
+			UE_LOGF(LogTemp, Display, "Stopping after %d of %d packages to avoid running out of memory", BatchStart, PackagesToLoad.Num());
+			break;
+		}
+
 		const int32 BatchCount = FMath::Min(BatchSize, PackagesToLoad.Num() - BatchStart);
 
 		TArray<int32> RequestIDs;
@@ -76,8 +84,17 @@ bool FThreadSafeAsyncLoadingTest::RunTest(const FString& Parameters)
 
 		FlushAsyncLoading(RequestIDs);
 
-		// Nothing is holding on to what we just loaded, so collect it before starting the next
-		// batch, otherwise the peak grows with the total package count instead of the batch size.
+		// Flushing returns once the requests are complete, but the loader deletes the finished async packages
+		// later, and until it does they keep every package they loaded pinned for GC. Wait for it, otherwise
+		// the whole batch can survive the collection below.
+		const double WaitStartTime = FPlatformTime::Seconds();
+		while (IsAsyncLoading() && FPlatformTime::Seconds() - WaitStartTime < 10.0)
+		{
+			ProcessAsyncLoading(true /*bUseTimeLimit*/, false /*bUseFullTimeLimit*/, 0.01f);
+			FPlatformProcess::SleepNoStats(0.001f);
+		}
+
+		// Release the batch before loading the next one so the peak stays around one batch's worth.
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
 

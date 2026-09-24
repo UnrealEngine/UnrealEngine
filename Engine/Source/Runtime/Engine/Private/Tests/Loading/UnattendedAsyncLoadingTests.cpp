@@ -111,6 +111,16 @@ namespace UnattendedLoadTestImpl
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LoadNextPackage);
 
+			// GC can't free packages the loader still has in flight, and this test can keep a lot of them in flight,
+			// so memory-constrained platforms may not fit every package. Stop feeding new loads once memory runs low;
+			// the ones already in flight still get to finish.
+			if (!LoadingTestsUtils::HasMemoryToKeepLoading())
+			{
+				UE_LOGF(LogTemp, Display, "Stopping after %d packages to avoid running out of memory", ScheduledPackageCount.load(std::memory_order_relaxed));
+				bFinished = true;
+				return;
+			}
+
 			FName PackageName;
 			if (PackagesToLoad.Dequeue(PackageName))
 			{
@@ -181,8 +191,8 @@ namespace UnattendedLoadTestImpl
 			return bFinished;
 		}
 
-		// Number of packages the loader has scheduled so far. Since only one load is ever in flight,
-		// this is also the number of packages that have finished loading, plus at most one.
+		// Number of packages the loader has scheduled so far. The next load starts as soon as the previous one
+		// is serialized, before its game thread work is done, so many more than one can still be in flight.
 		int32 GetScheduledPackageCount() const
 		{
 			return ScheduledPackageCount.load(std::memory_order_relaxed);
@@ -234,9 +244,9 @@ bool FUnattendedLoadingTest::RunTest(const FString& Parameters)
 
 	// For the purpose of this test, we manually tick the GT so it can process postloads
 	// and finalize some package loading steps.
-	// We also collect garbage every so often. Nothing holds on to the packages we load, so without
-	// this the peak memory grows with the total package count rather than staying bounded, which
-	// memory-constrained platforms cannot satisfy.
+	// We also collect garbage every so often to release what we can. That alone doesn't bound memory,
+	// since the loader keeps everything it still has in flight pinned for GC, which is why the loader
+	// checks the remaining memory before starting each load.
 	constexpr int32 PackageCountPerCollect = 256;
 	int32 CollectAtPackageCount = PackageCountPerCollect;
 
