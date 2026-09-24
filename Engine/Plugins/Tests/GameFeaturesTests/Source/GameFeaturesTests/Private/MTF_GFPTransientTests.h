@@ -51,6 +51,16 @@ public:
 	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+/** A descriptor with no explicit initial state resolves through the legacy auto flags, not a forced Active. */
+UCLASS()
+class UMTFGFPTR_LegacyAutoFlagsDriveInitialState : public UMTFGFPTR_TransientTestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 /** Base for tests that drive transient fixtures through the real game-feature lifecycle. */
 UCLASS(Abstract)
 class UMTFGFPTR_LifecycleTestBase : public UMTFGFPTR_TransientTestBase

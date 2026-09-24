@@ -165,6 +165,32 @@ void UMTFGFPTR_TypedDescriptorFieldsReachTheParser::RunTest_Implementation(UModu
 #endif
 }
 
+void UMTFGFPTR_LegacyAutoFlagsDriveInitialState::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	// No explicit initial state, so the auto flags decide it. Clearing auto-load stops the chain at Registered.
+	const FString DescriptorJson = FTransientPluginRegistry::MakeDescriptorJson(MakeGameFeatureDescriptor(), {
+		{ TEXT("BuiltInAutoLoad"), MakeShared<FJsonValueBoolean>(false) } });
+
+	FText Error;
+	TSharedPtr<IPlugin> Fixture = RegisterGameFeatureFixture(NewFixtureName(), DescriptorJson, Error);
+	TEST_REQUIRE_TRUE(*(TEXT("Register succeeds: ") + Error.ToString()), Fixture.IsValid());
+	ON_SCOPE_EXIT
+	{
+		TEST_ASSERT_TRUE(TEXT("Cleanup unregisters the fixture"), FTransientPluginRegistry::Unregister(Fixture, Error));
+	};
+
+	const FString FixtureURL = UGameFeaturesSubsystem::GetPluginURL_FileProtocol(IFileManager::Get().ConvertToRelativePath(*Fixture->GetDescriptorFileName()));
+	const TSharedPtr<const FGameFeaturePluginDetails> Details = UGameFeaturesSubsystem::Get().GetGameFeaturePluginDetails(FixtureURL);
+	TEST_REQUIRE_TRUE(TEXT("Details parse from a descriptor with no explicit initial state"), Details.IsValid());
+
+	// A missing key used to be read as an unknown one, which logged an error and forced Active.
+	TEST_ASSERT_EQUAL_INT(TEXT("Clearing auto-load yields the Registered initial state"), static_cast<int32>(Details->BuiltInAutoState), static_cast<int32>(EBuiltInAutoState::Registered));
+#else
+	MarkSkipped(TEXT("Transient game feature fixtures require WITH_DEV_AUTOMATION_TESTS and a non-Shipping build."));
+#endif
+}
+
 FString UMTFGFPTR_LifecycleTestBase::CreateFixture(const FString& FixtureName, const FString& DescriptorJson)
 {
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING

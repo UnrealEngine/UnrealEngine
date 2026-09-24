@@ -5449,7 +5449,7 @@ EBuiltInAutoState UGameFeaturesSubsystem::DetermineBuiltInInitialFeatureState(UE
 {
 	EBuiltInAutoState InitialState = EBuiltInAutoState::Invalid;
 
-	if (TOptional<FStringView> InitialFeatureStateStr = UE::Json::GetStringField(Descriptor, TEXT("BuiltInInitialFeatureState")).Get({}))
+	if (TOptional<FStringView> InitialFeatureStateStr = UE::Json::GetStringField(Descriptor, TEXT("BuiltInInitialFeatureState")))
 	{
 		if (*InitialFeatureStateStr == TEXT("Installed"))
 		{
