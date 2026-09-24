@@ -88,7 +88,6 @@ void FSceneViewGameState::Destroy()
 	{
 		// Enqueues its own deletion, so it lands before ours.
 		RenderState->Destroy();
-		RenderState = nullptr;
 	}
 
 	// Views the render thread is still working with hold this through FSceneView::State, so deletion has to
