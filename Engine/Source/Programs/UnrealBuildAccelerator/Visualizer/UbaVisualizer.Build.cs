@@ -22,7 +22,8 @@ public class UbaVisualizer : ModuleRules
 		{
 			PublicFrameworks.AddRange([
 				"Cocoa",
-				"AppKit"
+				"AppKit",
+				"QuartzCore"
 			]);
 		}
 

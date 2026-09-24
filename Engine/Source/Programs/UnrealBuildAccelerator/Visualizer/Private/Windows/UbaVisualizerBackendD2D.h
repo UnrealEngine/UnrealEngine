@@ -83,7 +83,7 @@ namespace uba
 				}
 				auto g = MakeGuard([&]() { if (clipRect) renderTarget.PopAxisAlignedClip(); });
 				if (auto layout = owner.GetTextLayout(activeFontHandle, str, (FontHandle)activeFontHandle == activeFont.handleUnderlined))
-					renderTarget.DrawTextLayout(D2D1::Point2F(float(x), float(y)), layout->layout, owner.m_textBrush);
+					renderTarget.DrawTextLayout(D2D1::Point2F(ShiftX(float(x)), float(y)), layout->layout, owner.m_textBrush);
 			}
 			virtual void TextInBar(int x, const RECT& bar, StringView str, const RECT* clip = nullptr) override
 			{
@@ -93,9 +93,13 @@ namespace uba
 				if (!layout) return;
 				owner.MeasureLabelInk(*layout);
 				int y = CenteredTextY(bar, layout->inkTop, layout->inkBottom);
-				PushClip(visible);
-				renderTarget.DrawTextLayout(D2D1::Point2F(float(x), float(y)), layout->layout, owner.m_textBrush);
-				PopClip();
+				// The bar edges move with the scroll offset, the caller's clip does not
+				auto visibleF = D2D1::RectF(ShiftX(float(bar.left)), float(visible.top), ShiftX(float(bar.right)), float(visible.bottom));
+				if (clip) { visibleF.left = Max(visibleF.left, float(clip->left)); visibleF.right = Min(visibleF.right, float(clip->right)); }
+				if (visibleF.right <= visibleF.left) return;
+				renderTarget.PushAxisAlignedClip(visibleF, D2D1_ANTIALIAS_MODE_ALIASED);
+				renderTarget.DrawTextLayout(D2D1::Point2F(ShiftX(float(x)), float(y)), layout->layout, owner.m_textBrush);
+				renderTarget.PopAxisAlignedClip();
 			}
 			virtual void SetSmoothText(bool smooth) override
 			{
@@ -107,7 +111,7 @@ namespace uba
 				auto layout = owner.GetTextLayout(activeFontHandle, str, false, true);
 				if (!layout) return;
 				if (clip) PushClip(*clip);
-				renderTarget.DrawTextLayout(D2D1::Point2F(x, y), layout->layout, owner.m_textBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+				renderTarget.DrawTextLayout(D2D1::Point2F(ShiftX(x), y), layout->layout, owner.m_textBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
 				if (clip) PopClip();
 			}
 			virtual void TextInBarF(float x, float left, float top, float right, float bottom, StringView str, const RECT* clip) override
@@ -115,6 +119,7 @@ namespace uba
 				auto layout = owner.GetTextLayout(activeFontHandle, str, false, true);
 				if (!layout) return;
 				owner.MeasureLabelInk(*layout);
+				x = ShiftX(x); left = ShiftX(left); right = ShiftX(right);
 				auto visible = D2D1::RectF(left, top, right, bottom);
 				if (clip) { visible.left = Max(visible.left, float(clip->left)); visible.top = Max(visible.top, float(clip->top)); visible.right = Min(visible.right, float(clip->right)); visible.bottom = Min(visible.bottom, float(clip->bottom)); }
 				if (visible.right <= visible.left || visible.bottom <= visible.top) return;
@@ -133,35 +138,45 @@ namespace uba
 			}
 			virtual void FillRect(const RECT& r, BrushHandle b) override
 			{
-				D2D1_RECT_F rect = D2D1::RectF(float(r.left), float(r.top), float(r.right), float(r.bottom));
+				D2D1_RECT_F rect = D2D1::RectF(ShiftX(float(r.left)), float(r.top), ShiftX(float(r.right)), float(r.bottom));
 				renderTarget.FillRectangle(rect, (ID2D1SolidColorBrush*)b);
 			}
 			virtual void Rectangle(int left, int top, int right, int bottom) override
 			{
-				D2D1_RECT_F rect = D2D1::RectF(float(left)+0.5f, float(top)+0.5f, float(right)-0.5f, float(bottom)-0.5f);
+				D2D1_RECT_F rect = D2D1::RectF(ShiftX(float(left))+0.5f, float(top)+0.5f, ShiftX(float(right))-0.5f, float(bottom)-0.5f);
 				float strokeWidth = 1.0f;
 				renderTarget.DrawRectangle(rect, (ID2D1SolidColorBrush*)activePen, strokeWidth);
 			}
 			virtual void Line(int fromX, int fromY, int toX, int toY) override
 			{
-				D2D1_POINT_2F p0 = D2D1::Point2F(float(fromX)+0.5f, float(fromY)+0.5f);
-				D2D1_POINT_2F p1 = D2D1::Point2F(float(toX)+0.5f, float(toY)+0.5f);
+				D2D1_POINT_2F p0 = D2D1::Point2F(ShiftX(float(fromX))+0.5f, float(fromY)+0.5f);
+				D2D1_POINT_2F p1 = D2D1::Point2F(ShiftX(float(toX))+0.5f, float(toY)+0.5f);
 				float strokeWidth = 1.0f;
 				renderTarget.DrawLine(p0, p1, (ID2D1SolidColorBrush*)activePen, strokeWidth, nullptr);
 			}
 			virtual void LineF(float fromX, float fromY, float toX, float toY) override
 			{
-				renderTarget.DrawLine(D2D1::Point2F(fromX + 0.5f, fromY + 0.5f), D2D1::Point2F(toX + 0.5f, toY + 0.5f), (ID2D1SolidColorBrush*)activePen);
+				renderTarget.DrawLine(D2D1::Point2F(ShiftX(fromX) + 0.5f, fromY + 0.5f), D2D1::Point2F(ShiftX(toX) + 0.5f, toY + 0.5f), (ID2D1SolidColorBrush*)activePen);
 			}
 			virtual void FillRectF(float left, float top, float right, float bottom, BrushHandle brush, float opacity = 1.0f) override
 			{
 				auto solid = (ID2D1SolidColorBrush*)brush;
 				if (opacity != 1.0f) solid->SetOpacity(opacity);
-				renderTarget.FillRectangle(D2D1::RectF(left, top, right, bottom), solid);
+				renderTarget.FillRectangle(D2D1::RectF(ShiftX(left), top, ShiftX(right), bottom), solid);
 				if (opacity != 1.0f) solid->SetOpacity(1.0f);
 			}
 			virtual void SetTextOpacity(float opacity) override { owner.m_textBrush->SetOpacity(opacity); }
 			virtual void SetSmoothGeometry(bool smooth) override { renderTarget.SetAntialiasMode(smooth ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED); }
+			virtual void SetScrollOffsetX(float offset, int clampLeft) override { scrollOffsetX = offset; scrollClampLeft = float(clampLeft); }
+			// On scaled displays a DIP is more than one pixel, integer scroll positions would step content 1.5-2 pixels
+			// at a time. Snapping the sub-DIP scroll to device pixels keeps edges crisp and motion one pixel at a time.
+			float SnapToPixel(float x) const { float scale = owner.m_textPixelsPerDip; return floorf(x * scale + 0.5f) / scale; }
+			float ShiftX(float x) const
+			{
+				if (scrollOffsetX == 0.0f) return x;
+				float shifted = SnapToPixel(x + scrollOffsetX);
+				return x >= scrollClampLeft ? Max(shifted, scrollClampLeft) : shifted;
+			}
 			virtual void Polyline(u32 cacheId, const Vector<POINT>& points) override
 			{
 				if (points.size() < 2)
@@ -195,7 +210,16 @@ namespace uba
 					}
 					cached.points = points;
 				}
-				renderTarget.DrawGeometry(cached.geometry, (ID2D1SolidColorBrush*)activePen, 1.0f);
+				if (scrollOffsetX != 0.0f)
+				{
+					D2D1::Matrix3x2F transform;
+					renderTarget.GetTransform(&transform);
+					renderTarget.SetTransform(transform * D2D1::Matrix3x2F::Translation(SnapToPixel(scrollOffsetX), 0.0f));
+					renderTarget.DrawGeometry(cached.geometry, (ID2D1SolidColorBrush*)activePen, 1.0f);
+					renderTarget.SetTransform(transform);
+				}
+				else
+					renderTarget.DrawGeometry(cached.geometry, (ID2D1SolidColorBrush*)activePen, 1.0f);
 			}
 			virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) override
 			{
@@ -207,7 +231,7 @@ namespace uba
 					bool first = true;
 					for (u32 j=0; j!=lines[i]; ++j)
 					{
-						D2D1_POINT_2F pf = D2D1::Point2F(float(pointsIt->x), float(pointsIt->y));
+						D2D1_POINT_2F pf = D2D1::Point2F(ShiftX(float(pointsIt->x)), float(pointsIt->y));
 						if (!first)
 							renderTarget.DrawLine(prev, pf, (ID2D1SolidColorBrush*)activePen, strokeWidth, nullptr);
 						first = false;
@@ -287,19 +311,13 @@ namespace uba
 				if (left <= -256 || height <= 0)
 					return;
 
-				int bitmapOffsetX = rect.left - left;
-
-				if (left < clippingRect.left)
-				{
-					int diff = clippingRect.left - left;
-					rect.left = clippingRect.left;
-					width -= diff;
-					bitmapOffsetX += diff;
-				}
-
-				if (width <= 0) return;
-				D2D1_RECT_F destRect = D2D1::RectF(float(rect.left), float(rect.top), float(rect.left + width), float(rect.top + height));
-				D2D1_RECT_F sourceRect = D2D1::RectF(float(bitmapOffsetX), float(bitmapOffsetY), float(bitmapOffsetX + width), float(bitmapOffsetY + height));
+				// Bitmap column 0 lands on imageLeft, the part left of the clipping rect is skipped
+				float imageLeft = ShiftX(float(left));
+				float destLeft = Max(imageLeft, float(clippingRect.left));
+				float destRight = imageLeft + float(width);
+				if (destRight <= destLeft) return;
+				D2D1_RECT_F destRect = D2D1::RectF(destLeft, float(rect.top), destRight, float(rect.top + height));
+				D2D1_RECT_F sourceRect = D2D1::RectF(destLeft - imageLeft, float(bitmapOffsetY), destRight - imageLeft, float(bitmapOffsetY + height));
 
 				ID2D1Bitmap* textBitmap = nullptr;
 				lastSelectedBitmap->GetBitmap(&textBitmap);
@@ -322,6 +340,8 @@ namespace uba
 			Font activeFont;
 			IDWriteTextFormat* activeFontHandle = nullptr;
 			COLORREF activeTextColor = 0;
+			float scrollOffsetX = 0.0f;
+			float scrollClampLeft = 0.0f;
 			ID2D1BitmapRenderTarget* lastSelectedBitmap = 0;
 		};
 

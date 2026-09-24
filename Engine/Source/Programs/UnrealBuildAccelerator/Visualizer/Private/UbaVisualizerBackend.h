@@ -76,6 +76,9 @@ namespace uba
 			}
 			virtual void SetTextOpacity(float opacity) {}
 			virtual void SetSmoothGeometry(bool smooth) {}
+			// Scrolled content is laid out at integer positions. This is the scroll fraction they dropped, backends that
+			// render finer than a point shift x by it. x at or right of clampLeft is not shifted past it (lane edge clamp).
+			virtual void SetScrollOffsetX(float offset, int clampLeft = -0x7fffffff) {}
 			virtual void Rectangle(int left, int top, int right, int bottom) = 0;
 			virtual void Line(int fromX, int fromY, int toX, int toY) = 0;
 			virtual void LineF(float fromX, float fromY, float toX, float toY) { Line(int(fromX), int(fromY), int(toX), int(toY)); }

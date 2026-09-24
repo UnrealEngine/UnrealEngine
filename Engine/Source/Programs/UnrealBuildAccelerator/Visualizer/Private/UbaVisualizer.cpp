@@ -1234,6 +1234,7 @@ namespace uba
 		UpdateLaneGutter();
 		int posY = int(m_scrollPosY) + (IsCompactView() ? GetSummaryHeight() : 0);
 		float scaleX = 50.0f*m_zoomValue*m_config.horizontalScaleValue;
+		const float scrollFractionX = m_scrollPosX - float(int(m_scrollPosX));
 
 		RECT progressRect = clientRect;
 		progressRect.left += m_progressRectLeft;
@@ -1428,7 +1429,7 @@ namespace uba
 				u16 count = 0;
 				while (time < playTimeS && activeProcessCountIndex < m_traceView.activeProcessCounts.size())
 				{
-					int posX = progressRect.left + int(m_scrollPosX + time*timeScale);
+					int posX = progressRect.left + int(m_scrollPosX) + int(time*timeScale);
 					if (posX >= clientRect.right)
 						break;
 
@@ -1474,8 +1475,10 @@ namespace uba
 
 					time += 0.25f;
 				}
+				context.SetScrollOffsetX(scrollFractionX);
 				if (line.size() > 1)
 					context.Polyline(0, line);
+				context.SetScrollOffsetX(0);
 			}
 			posY += GraphHeight;
 		}
@@ -1504,6 +1507,7 @@ namespace uba
 
 			m_activeProcessCountHistory[m_activeProcessCountHistoryIterator++ % sizeof_array(m_activeProcessCountHistory)] = u32(m_trace.m_activeProcesses.size());
 
+			context.SetScrollOffsetX(scrollFractionX);
 			PaintActiveProcesses(context, posY, [&](TraceView::ProcessLocation& processLocation, u32 boxHeight, bool firstWithHeight)
 				{
 					auto& session = m_trace.GetSession(m_traceView, processLocation.sessionIndex);
@@ -1556,6 +1560,7 @@ namespace uba
 						context.SetTextColor(m_textColor);
 					}
 				});
+			context.SetScrollOffsetX(0);
 		}
 
 		int boxHeight = m_config.boxHeight;
@@ -1757,6 +1762,7 @@ namespace uba
 							}
 						};
 
+					context.SetScrollOffsetX(scrollFractionX);
 					if (m_config.showNetworkStats)
 					{
 						drawGraph(1, session.networkSend, 100000000000000ull, Max(1.0, double(session.highestSendPerS)) / graphHeight, m_sendPen, true);
@@ -1778,6 +1784,7 @@ namespace uba
 						for (auto& pair : session.drives)
 							if (pair.second.busyHighest)
 								drawGraph(5u + u32(pair.first), pair.second.busyPercent, 0, -0.01, m_drivePen, false);
+					context.SetScrollOffsetX(0);
 
 				}
 				posY += GraphHeight;
@@ -1836,6 +1843,7 @@ namespace uba
 						u64 firstTime = MsToTime(u64(Max(0.0, double(progressRect.left - posX) / double(scaleX)) * 1000.0));
 						auto first = std::lower_bound(processor.processes.begin(), processor.processes.end(), firstTime, [](const TraceView::Process& p, u64 t) { return p.stop < t; });
 						processLocation.processIndex = u32(first - processor.processes.begin());
+						context.SetScrollOffsetX(scrollFractionX, progressRect.left);
 						for (auto it = first; it != processor.processes.end(); ++it)
 						{
 							auto& process = *it;
@@ -1894,6 +1902,7 @@ namespace uba
 									});
 							}
 						}
+						context.SetScrollOffsetX(0);
 
 						if (!compactFilter && drawProcessorIndex && (!IsCompactView() || shouldDrawText))
 						{
@@ -1963,6 +1972,7 @@ namespace uba
 
 						u32 workIndex = 0;
 						int posX = int(m_scrollPosX) + progressRect.left;
+						context.SetScrollOffsetX(scrollFractionX, progressRect.left);
 						for (auto& work : workTrack.records)
 						{
 							auto inc = MakeGuard([&](){ ++workIndex; });
@@ -2054,6 +2064,7 @@ namespace uba
 									});
 							}
 						}
+						context.SetScrollOffsetX(0);
 					}
 					++trackIndex;
 					posY += processStepY;
@@ -2106,6 +2117,7 @@ namespace uba
 		m_contentHeight = posY - int(m_scrollPosY) + stepY + 14;
 
 		float timelineSelected = m_contextMenuOpen ? 0.0f : m_timelineSelected;
+		bool timelineSelectedScrolls = true; // A pinned time scrolls, the cursor line follows the mouse
 
 		if (m_config.showTimeline && !m_traceView.sessions.empty())
 			PaintTimeline(context);
@@ -2119,6 +2131,7 @@ namespace uba
 			float startOffset = -(m_scrollPosX / timeScale);
 			POINT pos = context.GetCursorClientPos();;
 			timelineSelected = startOffset + float(pos.x - m_progressRectLeft) / timeScale;
+			timelineSelectedScrolls = false;
 		}
 
 		if (timelineSelected != 0)
@@ -2129,7 +2142,9 @@ namespace uba
 
 			// TODO: Draw line up
 			context.SetPen(m_cursorPen);
+			context.SetScrollOffsetX(timelineSelectedScrolls ? scrollFractionX : 0.0f);
 			context.Line(left, IsCompactView() ? GetSummaryHeight() : 2, left, timelineTop);
+			context.SetScrollOffsetX(0);
 			context.SetPen(m_textPen);
 
 			if (timelineSelected >= 0 && !m_menuOpen)
@@ -2499,9 +2514,6 @@ namespace uba
 		context.SetTextColor(m_mutedColor);
 		int top = GetTimelineTop();
 		float timeScale = (m_config.horizontalScaleValue*m_zoomValue)*50.0f;
-		float startOffset = ((m_scrollPosX/timeScale) - float(int(m_scrollPosX/timeScale))) * timeScale;
-		int index = -int(startOffset/timeScale);
-
 		int number = -int(float(m_scrollPosX)/timeScale);
 
 		int textStepSize = int((5.0f / timeScale) + 1) * 5;
@@ -2522,14 +2534,17 @@ namespace uba
 
 		RECT progressRect = { 0, 0, m_clientWidth, m_clientHeight };
 		progressRect.left += m_progressRectLeft;
+		// Same integer mapping as the process bars so ticks and bars can't drift a pixel apart
+		int originX = progressRect.left + int(m_scrollPosX);
 
 		context.SetPen(m_checkboxPen);
+		context.SetScrollOffsetX(m_scrollPosX - float(int(m_scrollPosX)));
 		Vector<u32> lines;
 		Vector<POINT> points;
 
 		while (true)
 		{
-			int pos = progressRect.left + int(startOffset + float(index)*timeScale);
+			int pos = originX + int(float(number)*timeScale);
 			if (pos >= m_clientWidth)
 				break;
 
@@ -2571,7 +2586,6 @@ namespace uba
 			}
 
 			++number;
-			++index;
 		}
 
 		points.push_back({m_contentWidth, top - 25});
@@ -2579,6 +2593,7 @@ namespace uba
 		lines.push_back(2);
 
 		context.PolyPolyline(points.data(), lines.data(), int(lines.size()));
+		context.SetScrollOffsetX(0);
 		context.SetTextColor(m_textColor);
 	}
 

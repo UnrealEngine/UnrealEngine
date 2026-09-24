@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "UbaFile.h"
 #include "UbaVisualizer.h"
@@ -12,16 +13,17 @@ namespace uba { class VisualizerMac; }
 @interface VisualizerCanvasView : NSView <NSMenuDelegate>
 {
     NSTrackingArea* _tracking;
-	NSTimer* _tickTimer;
-	NSTimer* _panelTimer;
+	CADisplayLink* _displayLink;
+	NSTimer* _fallbackTimer;
+	CFTimeInterval _lastFrameTime;
+	double _panelInterval;
+	bool _tickActive;
 	uba::VisualizerMac* _visualizer;
 	bool _mouseInside;
 }
 - (void)startTimer;
 - (void)stopTimer;
-- (void)tick:(NSTimer *)timer;
 - (void)setPanelAnimationInterval:(double)interval;
-- (void)panelTick:(NSTimer*)timer;
 @end
 
 namespace uba
@@ -149,7 +151,8 @@ namespace uba
 				activeTextColorRef = CGColorCreate(owner.colorSpaceRef, comps);
 			}
 			virtual void Text(int x, int y, StringView str, const RECT* clipRect) override { TextF(float(x), float(y), str, clipRect); }
-			virtual void TextF(float x, float y, StringView str, const RECT* clipRect) override
+			virtual void TextF(float x, float y, StringView str, const RECT* clipRect) override { DrawText(ShiftX(x), y, str, clipRect); }
+			void DrawText(float x, float y, StringView str, const RECT* clipRect)
 			{
 				if (!ctx || !str.count || !activeFont.handle) return;
 				CFStringRef text = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(str.data), str.count, kCFStringEncodingUTF8, false);
@@ -181,25 +184,41 @@ namespace uba
 			virtual void TextInBarF(float x, float left, float top, float right, float bottom, StringView str, const RECT* clip) override
 			{
 				if (!ctx || bottom <= top || right <= left) return;
+				left = ShiftX(left); right = ShiftX(right);
 				CGContextSaveGState(ctx);
 				CGContextClipToRect(ctx, CGRectMake(left, top, right - left, bottom - top));
-				TextF(x, top + (bottom - top - activeFont.height) * .5f, str, clip);
+				DrawText(ShiftX(x), top + (bottom - top - activeFont.height) * .5f, str, clip);
 				CGContextRestoreGState(ctx);
 			}
 			void SetTextOpacity(float opacity) override { textOpacity = Max(0.0f, Min(1.0f, opacity)); }
 			void SetSmoothGeometry(bool smooth) override { if (ctx) CGContextSetShouldAntialias(ctx, smooth); }
+			void SetScrollOffsetX(float offset, int clampLeft) override { scrollOffsetX = offset; scrollClampLeft = float(clampLeft); }
+			// Points are two device pixels on retina, integer scroll positions would step content two pixels at a time.
+			// Snapping the sub-point scroll to device pixels keeps edges crisp and motion one pixel at a time.
+			float ShiftX(float x) const
+			{
+				if (scrollOffsetX == 0.0f) return x;
+				float shifted = float(floor((x + scrollOffsetX) * pixelScale + 0.5) / pixelScale);
+				return x >= scrollClampLeft ? Max(shifted, scrollClampLeft) : shifted;
+			}
+			CGRect ShiftRect(float left, float top, float right, float bottom) const
+			{
+				left = ShiftX(left); right = ShiftX(right);
+				return CGRectMake(left, top, right - left, bottom - top);
+			}
+			CGPoint ShiftPoint(const POINT& p) const { return CGPointMake(ShiftX(float(p.x)), p.y); }
 			void FillRectF(float left, float top, float right, float bottom, BrushHandle brush, float opacity = 1.0f) override
 			{
 				if (!ctx || right <= left || bottom <= top || opacity <= 0) return;
 				CGContextSaveGState(ctx); CGContextSetAlpha(ctx, opacity);
 				CGContextSetFillColorWithColor(ctx, (CGColorRef)brush);
-				CGContextFillRect(ctx, CGRectMake(left, top, right - left, bottom - top));
+				CGContextFillRect(ctx, ShiftRect(left, top, right, bottom));
 				CGContextRestoreGState(ctx);
 			}
 			void LineF(float x1, float y1, float x2, float y2) override
 			{
-				CGContextSetLineWidth(ctx, 1.0); CGContextMoveToPoint(ctx, x1, y1);
-				CGContextAddLineToPoint(ctx, x2, y2); CGContextStrokePath(ctx);
+				CGContextSetLineWidth(ctx, 1.0); CGContextMoveToPoint(ctx, ShiftX(x1), y1);
+				CGContextAddLineToPoint(ctx, ShiftX(x2), y2); CGContextStrokePath(ctx);
 			}
 
 			virtual COLORREF GetTextColor() override
@@ -213,21 +232,16 @@ namespace uba
 			virtual void FillRect(const RECT& r, BrushHandle b) override
 			{
 				CGContextSetFillColorWithColor(ctx, (CGColorRef)b);
-				CGRect rect = CGRectMake(r.left, r.top, r.right - r.left, r.bottom - r.top);
-				CGContextFillRect(ctx, rect);
+				CGContextFillRect(ctx, ShiftRect(float(r.left), float(r.top), float(r.right), float(r.bottom)));
 			}
 			virtual void Rectangle(int left, int top, int right, int bottom) override
 			{
-				CGRect rect = CGRectMake(left, top, right - left, bottom - top);
 				CGContextSetLineWidth(ctx, 1.0);
-				CGContextStrokeRect(ctx, rect);
+				CGContextStrokeRect(ctx, ShiftRect(float(left), float(top), float(right), float(bottom)));
 			}
 			virtual void Line(int fromX, int fromY, int toX, int toY) override
 			{
-				CGContextSetLineWidth(ctx, 1.0);
-				CGContextMoveToPoint(ctx, fromX, fromY);
-				CGContextAddLineToPoint(ctx, toX, toY);
-				CGContextStrokePath(ctx);
+				LineF(float(fromX), float(fromY), float(toX), float(toY));
 			}
 			virtual void Polyline(u32 cacheId, const Vector<POINT>& polyLine) override
 			{
@@ -235,7 +249,7 @@ namespace uba
 				points.resize(polyLine.size());
 				u32 i = 0;
 				for (auto& p : polyLine)
-					points[i++] = CGPoint(p.x, p.y);
+					points[i++] = ShiftPoint(p);
 				CGContextBeginPath(ctx);
 				CGContextAddLines(ctx, points.data(), points.size());
 				CGContextStrokePath(ctx);
@@ -248,7 +262,7 @@ namespace uba
 					u32 pointCount = lines[i];
 					p.resize(pointCount);
 					for (u32 j=0; j!=pointCount; ++j, ++points)
-						p[j] = CGPoint(points->x, points->y);
+						p[j] = ShiftPoint(*points);
 					CGContextBeginPath(ctx);
 					CGContextAddLines(ctx, p.data(), p.size());
 					CGContextStrokePath(ctx);
@@ -342,21 +356,18 @@ namespace uba
 				if (left <= -256 || height <= 0)
 					return;
 
-				int bitmapOffsetX = rect.left - left;
-
-				if (left < clippingRect.left)
-				{
-					int diff = clippingRect.left - left;
-					rect.left = clippingRect.left;
-					width -= diff;
-					bitmapOffsetX += diff;
-				}
+				// Bitmap column 0 lands on imageLeft, the part left of the clipping rect is skipped
+				float imageLeft = ShiftX(float(left));
+				float destLeft = Max(imageLeft, float(clippingRect.left));
+				float destWidth = imageLeft + float(width) - destLeft;
+				if (destWidth <= 0)
+					return;
 
 				BlitInfo info
 				{
 					*lastSelectedBitmap,
-					CGRectMake(float(rect.left), float(rect.top + bltOffsetY), float(width), float(height)), // dest
-					CGRectMake(float(bitmapOffsetX), float(bitmapOffsetY), float(width), float(height)), // src
+					CGRectMake(destLeft, float(rect.top + bltOffsetY), destWidth, float(height)), // dest
+					CGRectMake(destLeft - imageLeft, float(bitmapOffsetY), destWidth, float(height)), // src
 				};
 
 				if (info.b.img)
@@ -426,6 +437,9 @@ namespace uba
 			COLORREF activeTextColor;
 			CGColorRef activeTextColorRef = nullptr;
 			float textOpacity = 1.0f;
+			float scrollOffsetX = 0.0f;
+			float scrollClampLeft = 0.0f;
+			CGFloat pixelScale = 2.0;
 			Bitmap* lastSelectedBitmap = 0;
 		};
 
@@ -768,6 +782,8 @@ namespace uba
 			m_clientHeight = size.cy;
 
 			uba::VisualizerBackendMac::PaintContextMac context(backend, ctx, size);
+			if (CGFloat scale = m_view.window.backingScaleFactor; scale > 0)
+				context.pixelScale = scale;
 			RECT r { 0, 0, size.cx, size.cy };
 
 			context.FillRect(r, m_backgroundBrush);
@@ -1000,17 +1016,59 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (void)startTimer {
 	if (_visualizer->m_traceView.finished) return;
-	if (_tickTimer) return;
-	_tickTimer = [NSTimer scheduledTimerWithTimeInterval:(1.0/60.0) target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+	if (_tickActive) return;
+	_tickActive = true;
+	[self updateDisplayLink];
 }
 
 - (void)stopTimer {
-	if (!_tickTimer) return;
-	[_tickTimer invalidate];
-	_tickTimer = nil;
+	if (!_tickActive) return;
+	_tickActive = false;
+	[self updateDisplayLink];
 }
 
-- (void)tick:(NSTimer *)timer {
+// NSTimers are not aligned with vsync and drift against the display refresh (especially 120hz ProMotion),
+// which makes scrolling content step unevenly. A display link fires once per presented frame instead.
+- (void)updateDisplayLink {
+	bool wanted = _tickActive || _panelInterval > 0;
+	if (wanted && !_displayLink)
+	{
+		_displayLink = [self displayLinkWithTarget:self selector:@selector(displayLinkFired:)];
+		[_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+	}
+	if (_displayLink)
+	{
+		float rate = _tickActive || _panelInterval <= 1.0/60.0 ? 60.0f : 30.0f; // Even divisor of 60/120hz displays
+		_displayLink.preferredFrameRateRange = CAFrameRateRangeMake(rate * .5f, rate, rate);
+		_displayLink.paused = !wanted;
+	}
+
+	// Display links stop firing while the window is minimized or occluded, trace data must still be consumed.
+	if (_tickActive && !_fallbackTimer)
+	{
+		_fallbackTimer = [NSTimer timerWithTimeInterval:0.2 target:self selector:@selector(fallbackTick:) userInfo:nil repeats:YES];
+		[[NSRunLoop mainRunLoop] addTimer:_fallbackTimer forMode:NSRunLoopCommonModes];
+	}
+	else if (!_tickActive && _fallbackTimer)
+	{
+		[_fallbackTimer invalidate];
+		_fallbackTimer = nil;
+	}
+}
+
+- (void)displayLinkFired:(CADisplayLink*)link {
+	_lastFrameTime = CACurrentMediaTime();
+	bool redraw = false;
+	if (_tickActive)
+		redraw = _visualizer->Update();
+	if (_panelInterval > 0)
+		redraw = [self panelTick] || redraw;
+	if (redraw)
+		[self setNeedsDisplay:YES];
+}
+
+- (void)fallbackTick:(NSTimer*)timer {
+	if (!_tickActive || CACurrentMediaTime() - _lastFrameTime < 0.2) return;
 	if (_visualizer->Update())
 		[self setNeedsDisplay:YES];
 }
@@ -1066,21 +1124,19 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (void)setPanelAnimationInterval:(double)interval
 {
-	if (_panelTimer && _panelTimer.timeInterval == interval) return;
-	[_panelTimer invalidate]; _panelTimer = nil;
-	if (interval <= 0) return;
-	_panelTimer = [NSTimer timerWithTimeInterval:interval target:self selector:@selector(panelTick:) userInfo:nil repeats:YES];
-	[[NSRunLoop mainRunLoop] addTimer:_panelTimer forMode:NSRunLoopCommonModes];
+	if (_panelInterval == interval) return;
+	_panelInterval = interval;
+	[self updateDisplayLink];
 }
 
-- (void)panelTick:(NSTimer*)timer
+- (bool)panelTick
 {
 	auto now = uba::GetTime();
 	bool feedbackVisible = _visualizer->WantsZoomFeedback();
 	bool changed = _visualizer->AdvanceZoomFeedback(now);
 	if (_visualizer->IsActiveWorkView()) changed = _visualizer->AdvancePanelAnimation(now) || _visualizer->WantsPanelMotion() || changed;
-	if (feedbackVisible || changed) [self setNeedsDisplay:YES];
 	_visualizer->SchedulePanelAnimation(_visualizer->m_panelAnimationActive);
+	return feedbackVisible || changed;
 }
 
 - (void)keyDown:(NSEvent*)event
@@ -1300,7 +1356,7 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 	visualizer.m_usingNamed = false;
 	char fixedPath[512];
 	GetFullPathNameW([filename UTF8String], 512, fixedPath, nullptr);
-	visualizer.m_fileName.Append(fixedPath);
+	visualizer.m_fileName.Clear().Append(fixedPath); // Init already appended a command line file, which also arrives here
 	visualizer.NewTrace(0, false);
     return YES;
 }
