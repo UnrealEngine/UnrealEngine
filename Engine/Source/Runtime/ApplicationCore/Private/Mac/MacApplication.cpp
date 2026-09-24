@@ -1506,23 +1506,12 @@ void FMacApplication::OnWindowDidResize(TSharedRef<FMacWindow> Window, bool bRes
 			MacCursor->SetShouldIgnoreLocking(false);
 		}
 	}
-    
-	if (Window->GetWindowHandle().TargetWindowMode == EWindowMode::Fullscreen)
-	{
-        if (SystemResolutionX != 0 && SystemResolutionY != 0)
-        {
-            // If resolution setting has changed recently, use the target resolution, window size is no longer accurate
-            MessageHandler->OnSizeChanged(Window, SystemResolutionX, SystemResolutionY);
-        }
-        else
-        {
-            MessageHandler->OnSizeChanged(Window, WindowWidth, WindowHeight);
-        }
-	}
-	else
-    {
-        MessageHandler->OnSizeChanged(Window, WindowWidth, WindowHeight);
-	}
+
+	int32 ReportedWidth = (int32)WindowWidth;
+	int32 ReportedHeight = (int32)WindowHeight;
+	// The window size lags behind display mode changes, so exclusive fullscreen reports the display mode.
+	Window->GetExclusiveFullscreenSize(ReportedWidth, ReportedHeight);
+	MessageHandler->OnSizeChanged(Window, ReportedWidth, ReportedHeight);
 	MessageHandler->OnResizingWindow(Window);
 }
 
@@ -2565,17 +2554,17 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 
 			Info.DisplayRect = FPlatformRect
 			(
-				FMath::TruncToInt(Screen->FramePixels.origin.x  + Screen->SafeAreaInsets.left),
-				FMath::TruncToInt(Screen->FramePixels.origin.y + Screen->SafeAreaInsets.top),
-				FMath::TruncToInt(Screen->FramePixels.size.width - Screen->SafeAreaInsets.right),
-				FMath::TruncToInt(Screen->FramePixels.size.height - Screen->SafeAreaInsets.bottom)
+				FMath::TruncToInt(NSMinX(Screen->FramePixels)),
+				FMath::TruncToInt(NSMinY(Screen->FramePixels)),
+				FMath::TruncToInt(NSMaxX(Screen->FramePixels)),
+				FMath::TruncToInt(NSMaxY(Screen->FramePixels))
 			);
 			Info.WorkArea = FPlatformRect
 			(
-				FMath::TruncToInt(Screen->VisibleFramePixels.origin.x),
-				FMath::TruncToInt(Screen->VisibleFramePixels.origin.y),
-				FMath::TruncToInt(Screen->VisibleFramePixels.size.width),
-				FMath::TruncToInt(Screen->VisibleFramePixels.size.height)
+				FMath::TruncToInt(NSMinX(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMinY(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMaxX(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMaxY(Screen->VisibleFramePixels))
 			);
 
 			Info.bIsPrimary = Screen->Screen == [NSScreen mainScreen];

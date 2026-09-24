@@ -31,6 +31,11 @@ public:
 
 	UE_API virtual void ReshapeWindow( int32 X, int32 Y, int32 Width, int32 Height ) override;
 
+	UE_API virtual void AdjustCachedSize(FVector2D& Size) const override;
+
+	/** Returns the captured display's mode size in exclusive fullscreen; leaves the outputs untouched otherwise. */
+	UE_API bool GetExclusiveFullscreenSize(int32& OutWidth, int32& OutHeight) const;
+
 	UE_API virtual bool GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Height ) const override;
 
 	UE_API virtual void MoveWindowTo ( int32 X, int32 Y ) override;

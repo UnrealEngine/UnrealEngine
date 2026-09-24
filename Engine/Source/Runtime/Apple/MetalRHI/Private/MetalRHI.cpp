@@ -1451,11 +1451,12 @@ METAL_INSTANTIATE_CONTEXT_BREADCRUMBS(FMetal4CommandEncoder)
 void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height )
 {
 #if PLATFORM_MAC
-	CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height);
+	const bool bUseHighDPIMode = FPlatformApplicationMisc::IsHighDPIModeEnabled();
+	CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height, bUseHighDPIMode);
 	if (DisplayMode)
 	{
-		Width = CGDisplayModeGetWidth(DisplayMode);
-		Height = CGDisplayModeGetHeight(DisplayMode);
+		Width = bUseHighDPIMode ? CGDisplayModeGetPixelWidth(DisplayMode) : CGDisplayModeGetWidth(DisplayMode);
+		Height = bUseHighDPIMode ? CGDisplayModeGetPixelHeight(DisplayMode) : CGDisplayModeGetHeight(DisplayMode);
 		CGDisplayModeRelease(DisplayMode);
 	}
 #else
@@ -1595,18 +1596,22 @@ bool FMetalDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolu
 	const int32 MaxAllowableResolutionY = 10480;
 	const int32 MinAllowableRefreshRate = 0;
 	const int32 MaxAllowableRefreshRate = 10480;
-	
-	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(kCGDirectMainDisplay, NULL);
+
+	SCOPED_AUTORELEASE_POOL;
+	const bool bUseHighDPIMode = FPlatformApplicationMisc::IsHighDPIModeEnabled();
+
+	// Include Retina modes and their low-resolution duplicates.
+	NSDictionary* Options = bUseHighDPIMode ? @{ (id)kCGDisplayShowDuplicateLowResolutionModes: @YES } : nil;
+	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(kCGDirectMainDisplay, (CFDictionaryRef)Options);
 	if (AllModes)
 	{
 		const int32 NumModes = CFArrayGetCount(AllModes);
-		const int32 Scale = (int32)FMacApplication::GetPrimaryScreenBackingScaleFactor();
-		
+
 		for (int32 Index = 0; Index < NumModes; Index++)
 		{
 			const CGDisplayModeRef Mode = (const CGDisplayModeRef)CFArrayGetValueAtIndex(AllModes, Index);
-			const int32 Width = (int32)CGDisplayModeGetWidth(Mode) / Scale;
-			const int32 Height = (int32)CGDisplayModeGetHeight(Mode) / Scale;
+			const int32 Width = (int32)(bUseHighDPIMode ? CGDisplayModeGetPixelWidth(Mode) : CGDisplayModeGetWidth(Mode));
+			const int32 Height = (int32)(bUseHighDPIMode ? CGDisplayModeGetPixelHeight(Mode) : CGDisplayModeGetHeight(Mode));
 			const int32 RefreshRate = (int32)CGDisplayModeGetRefreshRate(Mode);
 			
 			if (Width >= MinAllowableResolutionX && Width <= MaxAllowableResolutionX && Height >= MinAllowableResolutionY && Height <= MaxAllowableResolutionY)
@@ -1617,6 +1622,16 @@ bool FMetalDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolu
 					if (RefreshRate < MinAllowableRefreshRate || RefreshRate > MaxAllowableRefreshRate)
 					{
 						continue;
+					}
+
+					// Retina modes and their low-resolution duplicates can share a pixel size and refresh rate.
+					for (const FScreenResolutionRHI& CheckResolution : Resolutions)
+					{
+						if (CheckResolution.Width == Width && CheckResolution.Height == Height && CheckResolution.RefreshRate == RefreshRate)
+						{
+							bAddIt = false;
+							break;
+						}
 					}
 				}
 				else

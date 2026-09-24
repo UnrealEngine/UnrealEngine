@@ -256,6 +256,9 @@ public:
 	
 	inline bool IsDisplayReconfiguring() const { return bDisplayReconfiguring; }
 
+	/** Resolution most recently requested through the system resolution setting, or zero before the first request. */
+	FIntPoint GetRequestedSystemResolution() const { return FIntPoint((int32)SystemResolutionX, (int32)SystemResolutionY); }
+
 public:
     virtual IInputInterface* GetInputInterface() override { return this; }
     

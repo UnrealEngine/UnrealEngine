@@ -1681,8 +1681,19 @@ static void EnsureValidFullscreenResolution(const FMonitorInfo& Monitor, uint32&
 	}
 	if (!bFound && !ResArray.IsEmpty())
 	{
-		NewWindowSizeX = ResArray[0].Width;
-		NewWindowSizeY = ResArray[0].Height;
+		const FScreenResolutionRHI* ClosestResolution = &ResArray[0];
+		int64 ClosestDistance = TNumericLimits<int64>::Max();
+		for (const FScreenResolutionRHI& ScreenResolution : ResArray)
+		{
+			const int64 Distance = FMath::Abs((int64)ScreenResolution.Width - (int64)NewWindowSizeX) + FMath::Abs((int64)ScreenResolution.Height - (int64)NewWindowSizeY);
+			if (Distance < ClosestDistance)
+			{
+				ClosestDistance = Distance;
+				ClosestResolution = &ScreenResolution;
+			}
+		}
+		NewWindowSizeX = ClosestResolution->Width;
+		NewWindowSizeY = ClosestResolution->Height;
 	}
 }
 

@@ -1970,25 +1970,32 @@ bool FMacPlatformMisc::IsRunningOnRecommendedMinSpecHardware()
 }
 #endif // WITH_EDITOR
 
-CGDisplayModeRef FMacPlatformMiscEx::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height)
+CGDisplayModeRef FMacPlatformMiscEx::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height, bool bMatchPixelSize)
 {
+	SCOPED_AUTORELEASE_POOL;
+
 	CGDisplayModeRef BestMatchingMode = nullptr;
 	uint32 BestWidth = 0;
 	uint32 BestHeight = 0;
 
-	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(DisplayID, nullptr);
+	// Include Retina modes and their low-resolution duplicates.
+	NSDictionary* Options = bMatchPixelSize ? @{ (id)kCGDisplayShowDuplicateLowResolutionModes: @YES } : nil;
+	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(DisplayID, (CFDictionaryRef)Options);
 	if (AllModes)
 	{
 		const int32 NumModes = CFArrayGetCount(AllModes);
 		for (int32 Index = 0; Index < NumModes; Index++)
 		{
 			CGDisplayModeRef Mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(AllModes, Index);
-			const int32 ModeWidth = (int32)CGDisplayModeGetWidth(Mode);
-			const int32 ModeHeight = (int32)CGDisplayModeGetHeight(Mode);
+			const int32 ModeWidth = (int32)(bMatchPixelSize ? CGDisplayModeGetPixelWidth(Mode) : CGDisplayModeGetWidth(Mode));
+			const int32 ModeHeight = (int32)(bMatchPixelSize ? CGDisplayModeGetPixelHeight(Mode) : CGDisplayModeGetHeight(Mode));
 
 			const bool bIsEqualOrBetterWidth = FMath::Abs((int32)ModeWidth - (int32)Width) <= FMath::Abs((int32)BestWidth - (int32)Width);
 			const bool bIsEqualOrBetterHeight = FMath::Abs((int32)ModeHeight - (int32)Height) <= FMath::Abs((int32)BestHeight - (int32)Height);
-			if (!BestMatchingMode || (bIsEqualOrBetterWidth && bIsEqualOrBetterHeight))
+			// Between modes with the same pixel size, keep the Retina one so the UI scale matches the desktop.
+			const bool bKeepRetinaBest = bMatchPixelSize && BestMatchingMode && ModeWidth == BestWidth && ModeHeight == BestHeight
+				&& CGDisplayModeGetPixelWidth(BestMatchingMode) > CGDisplayModeGetWidth(BestMatchingMode);
+			if (!BestMatchingMode || (bIsEqualOrBetterWidth && bIsEqualOrBetterHeight && !bKeepRetinaBest))
 			{
 				BestWidth = ModeWidth;
 				BestHeight = ModeHeight;
