@@ -242,14 +242,14 @@ inja::json FRigVMCodeEnvironment::cpp_get_default_for_native_type(inja::Renderer
 		Default = *FoundDefault;
 	}
 
-	if (Default.IsEmpty() && Type.StartsWith(TEXT("E"), ESearchCase::CaseSensitive))
+	if (Default.IsEmpty() && Type.StartsWith(TEXT("E"), ESearchCase::CaseSensitive) && Converter)
 	{
 		if (const UEnum* Enum = Converter->FindObjectFromNativePath<UEnum>(Type))
 		{
 			Default = FString::Printf(TEXT("(%s)%d"), *Type, IntCastChecked<int32>(Enum->GetValueByIndex(0)));
 		}
 	}
-	if (Default.IsEmpty() && Type.StartsWith(TEXT("TEnumAsByte<"), ESearchCase::CaseSensitive))
+	if (Default.IsEmpty() && Type.StartsWith(TEXT("TEnumAsByte<"), ESearchCase::CaseSensitive) && Converter)
 	{
 		const FString EnumType = Type.RightChop(12).LeftChop(1);
 		if (const UEnum* Enum = Converter->FindObjectFromNativePath<UEnum>(EnumType))
