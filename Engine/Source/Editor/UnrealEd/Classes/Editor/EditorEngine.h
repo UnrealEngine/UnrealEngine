@@ -3483,8 +3483,11 @@ public:
 		}, TSubsystemClass::StaticClass());
 	}
 
-private:
+protected:
+	/** Protected rather than private to match UEngine::EngineSubsystemCollection, so a subclass can have more direct control of the subsystems */
 	FObjectSubsystemCollection<UEditorSubsystem> EditorSubsystemCollection;
+
+private:
 
 	void BeginEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);
 	void EndEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);

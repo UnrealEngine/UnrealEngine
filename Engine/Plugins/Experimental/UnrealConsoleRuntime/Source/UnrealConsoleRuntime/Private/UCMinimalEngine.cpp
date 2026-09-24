@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UCMinimalEngine.h"
+
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
+#include "Misc/CoreDelegates.h"
+
+UUnrealConsoleMinimalEngine::UUnrealConsoleMinimalEngine(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// UWorld::InitializeNewWorld spawns the world settings actor through this member without
+	// null-checking it or GEngine, and then checks the result, so it is the one class reference
+	// that has to be resolved before any world exists. UEngine::InitializeObjectReferences is
+	// what normally fills it in, from config. The rest of the class references it would resolve
+	// are either null-checked at their use sites or belong to systems this host never starts,
+	// so they are left unset rather than loaded.
+	WorldSettingsClass = AWorldSettings::StaticClass();
+}
+
+void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
+{
+	EngineLoop = InEngineLoop;
+
+	FURL::StaticInit();
+
+	// Rooting precedes the subsystem collection because UEngine::AddReferencedObjects is the
+	// only thing that keeps the collection - and every world context registered later - alive.
+	// WorldList is a TIndirectArray, so the reflection system does not trace it.
+	AddToRoot();
+
+	// Membership limits itself: FSubsystemModuleWatcher skips subsystems whose owning module was
+	// never started, which in a curated module set excludes most of them. Anything created here
+	// runs before config and object references are resolved, exactly as it would under
+	// UEngine::Init, so a subsystem reading those in Initialize is broken there too.
+	EngineSubsystemCollection.Initialize(this);
+
+	// The editor collection, without the rest of InitializeObjectReferences - its other work is
+	// UEngine's special-material and asset-manager pass, which this host replaces with a mock.
+	EditorSubsystemCollection.Initialize(this);
+
+	// The editor world context, mirroring the GIsEditor branch of UEngine::Init. The editor scripting
+	// path depends on it existing rather than on anything in it: UUnrealEditorSubsystem::GetEditorWorld
+	// resolves GEditor->GetEditorWorldContext(false).World(), which check(false)s when no
+	// EWorldType::Editor context is registered at all, and the placement path reads GWorld directly.
+	// Skip InitWorld: initializing here brings up the world subsystems, and under GIsEditor
+	// ULevelInstanceSubsystem loads LevelInstanceEditor, which pulls LevelEditor and MainFrame into a
+	// process with no Slate, during engine init. The consumers this exists for need the context and a
+	// level, not an initialized world - and SpawnActor is already proven against uninitialized ones.
+	FWorldContext& EditorContext = CreateNewWorldContext(EWorldType::Editor);
+	EditorContext.SetCurrentWorld(UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld*/ true,
+		NAME_None, /*InWorldPackage*/ nullptr, /*bAddToRoot*/ true, SP_NumPlatforms,
+		/*InIVS*/ nullptr, /*bInSkipInitWorld*/ true));
+	GWorld = EditorContext.World();
+
+	bIsInitialized = true;
+}
+
+void UUnrealConsoleMinimalEngine::PreExit()
+{
+	// First, exactly as UEngine::PreExit opens: anything registered for engine teardown has to run
+	// before the subsystem collections go away.
+	FCoreDelegates::OnEnginePreExit.Broadcast();
+
+	// Clean the editor world before the exit purge frees it - the same thing UEditorEngine::PreExit
+	// does here. Located by context type rather than through GWorld, because a consumer may have
+	// pointed GWorld at a map it loaded, and cleaning that one would leave ours untouched.
+	//
+	// Deliberately does NOT destroy the context or clear GWorld. The stock engine leaves both standing
+	// through module shutdown - FEngineLoop::Exit never nulls GEngine or GEditor either - and modules
+	// unloading after this still test GEditor and reach for the editor world context, so removing it
+	// while the globals still advertise an editor is worse than leaving it to the purge.
+	for (const FWorldContext& Context : GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::Editor)
+		{
+			if (UWorld* EditorWorldToClean = Context.World())
+			{
+				EditorWorldToClean->ClearWorldComponents();
+				// Init builds it with bInSkipInitWorld and nothing here initializes it; CleanupWorld
+				// warns when called on a world that never had InitWorld.
+				if (EditorWorldToClean->IsInitialized())
+				{
+					EditorWorldToClean->CleanupWorld();
+				}
+			}
+			break;
+		}
+	}
+
+	// Both collections, mirroring what UEditorEngine::PreExit and UEngine::PreExit each tear down.
+	// Neither Super runs here, so skipping either leaves it registered in the subsystem module's
+	// global list after this engine is gone.
+	EditorSubsystemCollection.Deinitialize();
+	EngineSubsystemCollection.Deinitialize();
+}
+
+void UUnrealConsoleMinimalEngine::Tick(float DeltaSeconds, bool bIdleMode)
+{
+}

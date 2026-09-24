@@ -16,6 +16,7 @@
 #include "ContentStreaming.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DerivedDataCache.h"
+#include "Editor.h"
 #include "Elements/Framework/EngineElements.h"
 #include "ForeignContentMount.h"
 #include "GameplayTagsManager.h"
@@ -51,6 +52,8 @@
 #include "ISourceControlProvider.h"
 #include "IModelContextProtocolModule.h"
 #include "MCP/UCMcpIntegration.h"
+#include "UCMinimalEngine.h"
+#include "UCNullEngineLoop.h"
 #include "Serialization/DerivedData.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "ToolsetCore/ToolsetProvider.h"
@@ -359,9 +362,11 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	if (FParse::Param(McpStartupCmdLine, TEXT("mcp")) && !FParse::Param(McpStartupCmdLine, TEXT("interactive")))
 	{
 		FModuleManager::Get().LoadModule(TEXT("HTTPServer"));
-		// ToolsetRegistry only (Engine-free core). ToolsetRegistryEngine — the GEngine-backed
-		// WorldContextObject resolver — is intentionally skipped: this boot never creates GEngine,
-		// so it would resolve nothing; WorldContextObject params on dispatched tools stay unset.
+		// ToolsetRegistry only (Engine-free core). ToolsetRegistryEngine - the GEngine-backed
+		// WorldContextObject resolver - is skipped because no engine exists at this point: the opt-in
+		// -minimalengine path creates one further down, after this block. So WorldContextObject params
+		// on dispatched tools stay unset. That ordering, not an absence of GEngine, is what makes this
+		// skip correct now - creating the engine before this block would let the resolver work.
 		FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
 		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocol"));
 		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocolEngine"));
@@ -482,6 +487,25 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	GCardRepresentationAsyncQueue = new FCardRepresentationAsyncQueue();
 	LOG_TIME("card repr");
 
+	// Opt-in engine object, for the code that dereferences GEngine unconditionally. It goes here
+	// because both paths that build an engine - FEngineLoop::Init and HandleCommandletExecution -
+	// construct and initialize it before broadcasting OnPostEngineInit, and this host has been
+	// firing that broadcast with GEngine null. The loop has static storage duration because UEngine
+	// keeps a raw pointer to it for as long as the engine lives.
+	if (FParse::Param(FCommandLine::Get(), TEXT("minimalengine")))
+	{
+		static FUCNullEngineLoop NullEngineLoop;
+
+		// Both globals, GUnrealEd left null - the same assignment HandleCommandletExecution makes
+		// for every -run= commandlet. GEditor is what the editor-side asserts actually test; the
+		// level-instance editor module is one of them.
+		UUnrealConsoleMinimalEngine* MinimalEngine = NewObject<UUnrealConsoleMinimalEngine>(GetTransientPackage());
+		GEngine = MinimalEngine;
+		GEditor = MinimalEngine;
+		GEngine->Init(&NullEngineLoop);
+		LOG_TIME("minimal engine");
+	}
+
 	FCoreDelegates::GetOnPostEngineInit().Broadcast();
 	LOG_TIME("post-init");
 
@@ -503,6 +527,27 @@ void FUnrealConsole::Shutdown()
 	if (IModelContextProtocolModule* MCP = IModelContextProtocolModule::Get())
 	{
 		MCP->StopServer();
+	}
+
+	// The engine tears down before the app-level delegates, which is the order FEngineLoop::Exit uses:
+	// it reaches GEngine->PreExit() long before AppPreExit() broadcasts OnPreExit. Doing it the other
+	// way round would run every OnPreExit/OnExit listener's teardown while the subsystem collections
+	// and the editor world were still standing, then tear those down afterwards.
+	if (GEngine != nullptr)
+	{
+		// Flush first for the reason FEngineLoop::Exit gives: PreExit shuts systems down, and
+		// in-flight loading afterwards crashes. The later flush below stays for the rest of shutdown.
+		FlushAsyncLoading();
+
+		// Stock Exit broadcasts this immediately before GEngine->PreExit whenever GIsEditor, which
+		// this host sets - and with an engine present GEditor is a real UEditorEngine, so editor-side
+		// listeners have teardown to run before the editor subsystems go away.
+		if (GIsEditor)
+		{
+			FEditorDelegates::OnEditorPreExit.Broadcast();
+		}
+
+		GEngine->PreExit();
 	}
 
 	FCoreDelegates::OnPreExit.Broadcast();
