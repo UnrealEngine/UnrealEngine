@@ -84,16 +84,23 @@ private:
 		
 		FString CacheFilePath;
 		TUniquePtr<IFileHandle> CacheFile;
+		// Opened on construction and held for the lifetime of the session so no other session can write to the file.
 		TUniquePtr<IFileHandle> CacheFileWrite;
 		TArray<FIndexEntry> IndexEntries;
 		TArray<FBlockEntry> Blocks;
 		// When this is set blocks or table of contents are never written.
 		bool bTransientMode = false;
+		// When this is set the file could not be opened for writing, typically because another session owns it. Blocks
+		// are read from it but never written.
+		bool bReadOnlyMode = false;
+		// Set once space for the table of contents has been ensured at the start of the file.
+		bool bTableOfContentsReserved = false;
 		uint32 Version = 0;
 
 	private:
 		static uint32 ReadHeader(IFileHandle* File);
 		static bool WriteHeader(IFileHandle* File, uint32 Version);
+		void EnterTransientMode();
 		void LoadVersion1Index(const FCbPackage& Package);
 		void SaveVersion1Index(FCbWriter& Writer);
 		bool SaveVersion1(IFileHandle* File);

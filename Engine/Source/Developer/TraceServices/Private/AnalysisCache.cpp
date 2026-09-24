@@ -34,51 +34,62 @@ FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
 		bTransientMode = true;
 		return;
 	}
-	
-	// Opening the file we can encounter one of 3 scenarios:
-	// 1. File does not exist, create on first save
-	// 2. File exist, we can read the contents
-	// 3. File exist but we could not open the file for reading. Multiple processes are competing. Put the cache in transient mode
-	if (const int64 FileSize = PlatformFile.FileSize(*CacheFilePath); FileSize > 0)
+
+	// Claim the file for writing for the whole session. Blocks are appended and the table of contents rewritten as the
+	// session goes, so two writers on the same file (in this or another process) would each append their own copy of
+	// every block and overwrite each other's table of contents, orphaning blocks. A session that cannot claim the file
+	// can still read a cache that is already complete, but never writes to it.
+	CacheFileWrite = TUniquePtr<IFileHandle>(PlatformFile.OpenWrite(*CacheFilePath, true, true));
+	const int64 FileSize = CacheFileWrite.IsValid() ? CacheFileWrite->Size() : PlatformFile.FileSize(*CacheFilePath);
+	if (!CacheFileWrite.IsValid())
 	{
-		if (const TUniquePtr<IFileHandle> File(PlatformFile.OpenRead(*CacheFilePath)); File.IsValid())
+		if (FileSize <= 0)
 		{
-			if (const bool Result = Load(); !Result)
-			{
-				UE_LOGF(LogAnalysisCache, Error, "Failed to open cache file table of contents.");
-				bTransientMode = true;
-				//todo: Recover by deleting file?
-			}
-
-			// Additional sanity check. A common error scenario is that Insights crashed after writing block but before
-			// committing them to the table of contents. Detect that scenario here.
-			uint32 MinimalExpectedSizePerVersion[] = {0, ReservedSizeV1, ReservedSizeV2};
-			if (Version < UE_ARRAY_COUNT(MinimalExpectedSizePerVersion) && FileSize > MinimalExpectedSizePerVersion[Version] && Blocks.IsEmpty())
-			{
-				UE_LOGF(LogAnalysisCache, Error, "Cache file has written several blocks but table of contents contains no blocks. This is likely caused by abnormal program termination. Please delete \"%ls\". Putting cache in transient mode.", *CacheFilePath);
-				IndexEntries.Empty();
-				bTransientMode = true;
-				return;
-			}
-
-			UE_LOGF(LogAnalysisCache, VeryVerbose, "Cache contains %d blocks:", Blocks.Num());
-			UE_LOGF(LogAnalysisCache, VeryVerbose, "   %10ls   %10ls   %13ls   %13ls   %13ls", TEXT("Cache index"), TEXT("Block index"), TEXT("Offset"), TEXT("Uncompressed"), TEXT("Compressed"));
-
-			for (const FFileContents::FBlockEntry& Block : Blocks)
-			{
-				UE_LOGF(LogAnalysisCache, VeryVerbose, "   %10d   %10d   %10" UINT64_FMT " kb   %10" UINT64_FMT " kb   %10" UINT64_FMT " kb", GetCacheId(Block.BlockKey), GetBlockIndex(Block.BlockKey), Block.Offset / 1024, Block.UncompressedSize / 1024, Block.CompressedSize / 1024);
-			}
-
-			//todo: At this point we can check the file size and if it doesn't match we can trim unknown segments.
-		}
-		else
-		{
-			// Unable to open for read. Most likely this is because another instance is using the file
 			UE_LOGF(LogAnalysisCache, Warning,
-			       "Unable to read the cache file %ls, possibly already open in another session. Putting cache in transient mode.",
+			       "Unable to open the cache file %ls, possibly already open in another session. Putting cache in transient mode.",
 			       *CacheFilePath);
 			bTransientMode = true;
+			return;
 		}
+
+		UE_LOGF(LogAnalysisCache, Warning,
+		       "Unable to open the cache file %ls for writing, possibly already open in another session. Opening it read-only.",
+		       *CacheFilePath);
+		bReadOnlyMode = true;
+	}
+
+	// An empty file was either just created or left by a session that never wrote to it. The table of contents is
+	// reserved on first write.
+	if (FileSize > 0)
+	{
+		// Load() also puts the cache in transient mode if the file cannot be opened for reading.
+		if (const bool Result = Load(); !Result || bTransientMode)
+		{
+			UE_LOGF(LogAnalysisCache, Error, "Failed to open cache file table of contents.");
+			EnterTransientMode();
+			return;
+		}
+
+		// Additional sanity check. A common error scenario is that Insights crashed after writing block but before
+		// committing them to the table of contents. Detect that scenario here.
+		uint32 MinimalExpectedSizePerVersion[] = {0, ReservedSizeV1, ReservedSizeV2};
+		if (Version < UE_ARRAY_COUNT(MinimalExpectedSizePerVersion) && FileSize > MinimalExpectedSizePerVersion[Version] && Blocks.IsEmpty())
+		{
+			UE_LOGF(LogAnalysisCache, Error, "Cache file has written several blocks but table of contents contains no blocks. This is likely caused by abnormal program termination. Please delete \"%ls\". Putting cache in transient mode.", *CacheFilePath);
+			IndexEntries.Empty();
+			EnterTransientMode();
+			return;
+		}
+
+		UE_LOGF(LogAnalysisCache, VeryVerbose, "Cache contains %d blocks:", Blocks.Num());
+		UE_LOGF(LogAnalysisCache, VeryVerbose, "   %10ls   %10ls   %13ls   %13ls   %13ls", TEXT("Cache index"), TEXT("Block index"), TEXT("Offset"), TEXT("Uncompressed"), TEXT("Compressed"));
+
+		for (const FFileContents::FBlockEntry& Block : Blocks)
+		{
+			UE_LOGF(LogAnalysisCache, VeryVerbose, "   %10d   %10d   %10" UINT64_FMT " kb   %10" UINT64_FMT " kb   %10" UINT64_FMT " kb", GetCacheId(Block.BlockKey), GetBlockIndex(Block.BlockKey), Block.Offset / 1024, Block.UncompressedSize / 1024, Block.CompressedSize / 1024);
+		}
+
+		//todo: At this point we can check the file size and if it doesn't match we can trim unknown segments.
 	}
 
 	// If we haven't established a version use current
@@ -99,6 +110,23 @@ FAnalysisCache::FFileContents::~FFileContents()
 			UE_LOGF(LogAnalysisCache, Error, "Failed to update cache files table of contents.");
 		}
 	}
+
+	// Don't leave behind the empty file created when claiming it if this session never used the cache.
+	if (CacheFileWrite.IsValid() && CacheFileWrite->Size() == 0)
+	{
+		CacheFile.Reset();
+		CacheFileWrite.Reset();
+		FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*CacheFilePath);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+void FAnalysisCache::FFileContents::EnterTransientMode()
+{
+	bTransientMode = true;
+	// Release the file so a session that can use it is not locked out by one that never will.
+	CacheFile.Reset();
+	CacheFileWrite.Reset();
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -459,36 +487,23 @@ uint64 FAnalysisCache::FFileContents::LoadBlock(FMutableMemoryView Block, BlockK
 //////////////////////////////////////////////////////////////////////
 IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForWrite()
 {
-	if (bTransientMode)
+	if (bTransientMode || bReadOnlyMode)
 	{
 		return nullptr;
 	}
-	
-	if (CacheFileWrite.IsValid())
+
+	check(CacheFileWrite.IsValid());
+
+	if (!bTableOfContentsReserved)
 	{
-		return CacheFileWrite.Get();
+		bTableOfContentsReserved = true;
+		if (CacheFileWrite->Size() == 0)
+		{
+			// Save the table of contents to reserve space
+			Save();
+		}
 	}
 
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	const bool bCreated = !PlatformFile.FileExists(*CacheFilePath);
-	
-	CacheFileWrite = TUniquePtr<IFileHandle>(PlatformFile.OpenWrite(*CacheFilePath, true, true));
-	if (!CacheFileWrite.IsValid())
-	{
-		// Unable to open for write. Most likely this is because another instance is using the file
-		UE_LOGF(LogAnalysisCache, Warning,
-			   "Unable to write to the cache file %ls, possibly already open in another session. Putting cache in transient mode.",
-			   *CacheFilePath);
-		bTransientMode = true;
-		return nullptr;
-	}
-
-	if (bCreated)
-	{
-		// Save the table of contents to reserve space
-		Save();
-	}
-	
 	return CacheFileWrite.Get();
 }
 	
