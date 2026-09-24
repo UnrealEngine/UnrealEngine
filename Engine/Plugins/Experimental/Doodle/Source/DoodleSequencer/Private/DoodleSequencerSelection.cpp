@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleSequencerSelection.h"
+#include "DoodleScene.h"
 #include "DoodleSceneProvider.h"
 #include "DoodleSceneProviderRegistry.h"
 #include "Engine/World.h"
@@ -8,35 +9,29 @@
 #include "MovieSceneBindingReferences.h"
 #include "MovieSceneDoodleBinding.h"
 #include "MovieSceneSequence.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::Doodle
 {
-namespace Private
-{
-namespace
-{
-
-bool bEditSelection = false;
-FAutoConsoleVariableRef CVarEditSelection(TEXT("Doodle.Sequencer.EditSelection")
-	, bEditSelection
-	, TEXT("If enabled, selecting doodle bindings in sequencer will open them for edit in the doodle canvas.")
-	, ECVF_Default);
-
-} // Anonymous namespace
-} // Private
 
 FSequencerSelection::FSequencerSelection(const TSharedRef<ISequencer>& InSequencer)
 	: SequencerWeak(InSequencer)
 {
+	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FSequencerSelection::OnObjectPropertyChanged);
 	SelectionChangedHandle = InSequencer->GetSelectionChangedObjectGuids().AddRaw(this, &FSequencerSelection::OnSelectionChangedObjectGuids);
+	GlobalTimeChangedHandle = InSequencer->OnGlobalTimeChanged().AddRaw(this, &FSequencerSelection::OnGlobalTimeChanged);
 	CloseHandle = InSequencer->OnCloseEvent().AddRaw(this, &FSequencerSelection::OnSequencerClosed);
 }
 
 FSequencerSelection::~FSequencerSelection()
 {
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
+
 	if (const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin())
 	{
 		Sequencer->GetSelectionChangedObjectGuids().Remove(SelectionChangedHandle);
+		Sequencer->OnGlobalTimeChanged().Remove(GlobalTimeChangedHandle);
 		Sequencer->OnCloseEvent().Remove(CloseHandle);
 	}
 
@@ -55,18 +50,13 @@ TSharedPtr<ISequencer> FSequencerSelection::GetSequencer() const
 
 void FSequencerSelection::OnSelectionChangedObjectGuids(TArray<FGuid> InSelectedGuids)
 {
-	if (!Private::bEditSelection)
-	{
-		return;
-	}
-
 	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
 	if (!Sequencer.IsValid())
 	{
 		return;
 	}
 
-	TArray<TWeakInterfacePtr<const IDoodleSceneObjectProvider>> ActiveProviders;
+	SelectedBindings.Reset();
 
 	if (const UMovieSceneSequence* const Sequence = Sequencer->GetFocusedMovieSceneSequence())
 	{
@@ -78,10 +68,56 @@ void FSequencerSelection::OnSelectionChangedObjectGuids(TArray<FGuid> InSelected
 				{
 					if (const UMovieSceneDoodleBinding* const DoodleBinding = Cast<UMovieSceneDoodleBinding>(BindingReference.CustomBinding))
 					{
-						ActiveProviders.AddUnique(DoodleBinding);
+						SelectedBindings.AddUnique(DoodleBinding);
 					}
 				}
 			}
+		}
+	}
+
+	UpdateActiveProviders();
+}
+
+void FSequencerSelection::OnGlobalTimeChanged()
+{
+	if (!SelectedBindings.IsEmpty())
+	{
+		UpdateActiveProviders();
+	}
+}
+
+void FSequencerSelection::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (!InObject || SelectedBindings.IsEmpty())
+	{
+		return;
+	}
+
+	if (InObject->IsA<UDoodleSceneObject>() && InPropertyChangedEvent.GetMemberPropertyName() == UDoodleSceneObject::GetGlobalOpacityPropertyName())
+	{
+		UpdateActiveProviders();
+	}
+}
+
+void FSequencerSelection::OnSequencerClosed(TSharedRef<ISequencer> InSequencer)
+{
+	SelectedBindings.Reset();
+	ClearActiveProviders();
+}
+
+void FSequencerSelection::UpdateActiveProviders()
+{
+	TArray<TWeakInterfacePtr<const IDoodleSceneObjectProvider>> ActiveProviders;
+	ActiveProviders.Reserve(SelectedBindings.Num());
+
+	for (const TWeakObjectPtr<const UMovieSceneDoodleBinding>& BindingWeak : SelectedBindings)
+	{
+		// Only allow editing scenes that are visible
+		const UMovieSceneDoodleBinding* const DoodleBinding = BindingWeak.Get();
+		const UDoodleSceneObject* const SceneObject = DoodleBinding ? DoodleBinding->GetSceneObject() : nullptr;
+		if (SceneObject && SceneObject->GetGlobalOpacity() > 0.f)
+		{
+			ActiveProviders.Add(DoodleBinding);
 		}
 	}
 
@@ -94,11 +130,6 @@ void FSequencerSelection::OnSelectionChangedObjectGuids(TArray<FGuid> InSelected
 	// Replace the existing providers for the given scope with these new ones.
 	FSceneProviderRegistry::Get().SetActiveProviders(Scope, ActiveProviders);
 	LastScopeWeak = Scope;
-}
-
-void FSequencerSelection::OnSequencerClosed(TSharedRef<ISequencer> InSequencer)
-{
-	ClearActiveProviders();
 }
 
 void FSequencerSelection::ClearActiveProviders()
