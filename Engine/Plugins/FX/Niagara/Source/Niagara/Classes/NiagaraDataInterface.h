@@ -5,6 +5,7 @@
 #include "NiagaraDataInterfaceBase.h"
 #include "NiagaraScriptBase.h"
 #include "NiagaraShared.h"
+#include "NiagaraSystemRuntimeRequirement.h"
 #include "VectorVM.h"
 #include "NiagaraDataInterface.generated.h"
 
@@ -746,6 +747,11 @@ public:
 	virtual bool RequiresEarlyViewData() const { return false; }
 	virtual bool RequiresRayTracingScene() const { return false; }
 	virtual bool RequiresCurrentFrameNDC() const { return false; }
+
+	/**
+	What this data interface needs from whatever owns the simulation.  Defaults to require nothing.
+	*/
+	virtual ENiagaraSystemRuntimeRequirement GetRuntimeRequirements() const { return ENiagaraSystemRuntimeRequirement::None; }
 
 	//Returns an estimate allocation count for the GPU instance count manager. This is experimental and will likely be modified in the future.
 	virtual uint32 GetGpuCountBufferEstimate() const { return 0; }

@@ -115,6 +115,7 @@ public:
 
 	//UNiagaraDataInterface Interface
 	NIAGARA_API virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) override;
+	virtual ENiagaraSystemRuntimeRequirement GetRuntimeRequirements() const override { return ENiagaraSystemRuntimeRequirement::AttachComponent; }
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return Target==ENiagaraSimTarget::GPUComputeSim; }
 
 	NIAGARA_API virtual int32 PerInstanceDataSize() const override;

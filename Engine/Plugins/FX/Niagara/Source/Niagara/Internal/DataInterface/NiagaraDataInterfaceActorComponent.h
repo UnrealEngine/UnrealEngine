@@ -80,6 +80,7 @@ public:
 	NIAGARA_API class UActorComponent* ResolveComponent(FNiagaraSystemInstance* SystemInstance, const void* PerInstanceData) const;
 
 	//UNiagaraDataInterface Interface
+	virtual ENiagaraSystemRuntimeRequirement GetRuntimeRequirements() const override { return ENiagaraSystemRuntimeRequirement::AttachComponent; }
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return true; }
 
 	NIAGARA_API virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) override;

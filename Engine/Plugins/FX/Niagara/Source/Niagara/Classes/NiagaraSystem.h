@@ -12,6 +12,7 @@
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraScriptRuntimeCookedData.h"
+#include "NiagaraSystemRuntimeRequirement.h"
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
@@ -405,6 +406,8 @@ public:
 
 private:
 	NIAGARA_API bool IsReadyToRunInternal() const;
+
+	NIAGARA_API void ComputeRuntimeRequirements();
 
 public:
 	NIAGARA_API bool IsReadyToRun() const;
@@ -819,6 +822,19 @@ public:
 	inline bool HasAnyGPUEmitters()const{ return bHasAnyGPUEmitters; }
 	inline bool NeedsGPUContextInitForDataInterfaces() const { return bNeedsGPUContextInitForDataInterfaces; }
 
+	/**
+	 * What an owner must provide to drive this system.
+	 */
+	NIAGARA_API ENiagaraSystemRuntimeRequirement GetRuntimeRequirements() const;
+
+	/**
+	 * Compares the provided Capabilities against the system's requirements.
+	 */
+	inline bool SupportsRuntimeRequirements(ENiagaraSystemRuntimeRequirement Capabilities) const
+	{
+		return EnumHasAllFlags(Capabilities, GetRuntimeRequirements());
+	}
+
 	NIAGARA_API FBox GetFixedBounds() const;
 	inline void SetFixedBounds(const FBox& Box) { FixedBounds = Box;  }
 
@@ -1139,6 +1155,8 @@ protected:
 
 	/** Precomputed emitter renderer draw order, since emitters & renderers are not dynamic we can do this. */
 	TArray<int32> RendererDrawOrder;
+
+	ENiagaraSystemRuntimeRequirement CachedRuntimeSystemRequirements = ENiagaraSystemRuntimeRequirement::All;
 
 	TOptional<float> MaxDeltaTime;
 	TArray<FNiagaraDataSetAccessor<ENiagaraExecutionState>> EmitterExecutionStateAccessors;

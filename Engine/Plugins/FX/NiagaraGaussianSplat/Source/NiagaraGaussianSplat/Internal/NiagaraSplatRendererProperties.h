@@ -29,6 +29,7 @@ public:
 	static UE_API void InitCDOPropertiesAfterModuleStartup();
 
 	//~ Begin UNiagaraRendererProperties interface
+	virtual ENiagaraSystemRuntimeRequirement GetRuntimeRequirements() const override { return ENiagaraSystemRuntimeRequirement::AttachComponent; }
 	UE_API virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) override;
 	UE_API virtual FNiagaraBoundsCalculator* CreateBoundsCalculator() override;
 	virtual void GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const override {}

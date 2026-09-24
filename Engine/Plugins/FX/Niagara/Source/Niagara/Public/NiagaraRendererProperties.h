@@ -9,6 +9,7 @@
 #include "NiagaraCommon.h"
 #include "NiagaraMergeable.h"
 #include "NiagaraPlatformSet.h"
+#include "NiagaraSystemRuntimeRequirement.h"
 #include "PSOPrecache.h"
 #include "NiagaraRendererProperties.generated.h"
 
@@ -440,6 +441,11 @@ public:
 	virtual bool NeedsSystemPostTick() const { return false; }
 	/** When true, the renderer will be opted in to get its OnSystemComplete_GameThread overload called */
 	virtual bool NeedsSystemCompletion() const { return false; }
+
+	/**
+	What this renderer needs from whatever owns the simulation.  Defaults to nothing.
+	*/
+	virtual ENiagaraSystemRuntimeRequirement GetRuntimeRequirements() const { return ENiagaraSystemRuntimeRequirement::None; }
 
 	NIAGARA_API bool NeedsPreciseMotionVectors() const;
 	virtual bool UseHeterogeneousVolumes() const { return false; }

@@ -94,6 +94,7 @@ public:
 	// UObject Interface End
 
 	// UNiagaraDataInterface Interface Begin
+	virtual ENiagaraSystemRuntimeRequirement GetRuntimeRequirements() const override { return ENiagaraSystemRuntimeRequirement::AttachComponent; }
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return true; }
 
 	virtual bool Equals(const UNiagaraDataInterface* Other) const override;

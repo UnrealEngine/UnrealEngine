@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Misc/EnumClassFlags.h"
+
+/**
+ * Something an owner can provide to a Niagara simulation, and that a system can require of it.
+ */
+enum class ENiagaraSystemRuntimeRequirement : uint8
+{
+	None = 0,
+
+	/** A USceneComponent that renderers and data interfaces can attach to and read a transform from. */
+	AttachComponent = 1 << 0,
+
+	/** The owner ticks the instance itself, as UNiagaraComponent does for solo mode. The world manager does not. */
+	ComponentTick = 1 << 1,
+
+	All = AttachComponent | ComponentTick,
+};
+ENUM_CLASS_FLAGS(ENiagaraSystemRuntimeRequirement);
+
+/** Names each capability in the set, separated by "; ", or "none" when the set is empty. */
+inline FString LexToString(ENiagaraSystemRuntimeRequirement Capabilities)
+{
+	FString Result;
+
+	if (EnumHasAnyFlags(Capabilities, ENiagaraSystemRuntimeRequirement::AttachComponent))
+	{
+		Result = TEXT("attach component");
+	}
+
+	if (EnumHasAnyFlags(Capabilities, ENiagaraSystemRuntimeRequirement::ComponentTick))
+	{
+		Result += Result.IsEmpty() ? TEXT("component tick") : TEXT("; component tick");
+	}
+
+	return Result.IsEmpty() ? TEXT("none") : Result;
+}

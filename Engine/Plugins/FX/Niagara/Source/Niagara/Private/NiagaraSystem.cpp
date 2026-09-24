@@ -19,6 +19,7 @@
 #include "NiagaraBakerSettings.h"
 #include "NiagaraCompilationTypes.h"
 #include "NiagaraCustomVersion.h"
+#include "NiagaraDataInterface.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEmitter.h"
@@ -1423,6 +1424,7 @@ void UNiagaraSystem::PostEditChangeProperty(struct FPropertyChangedEvent& Proper
 	UpdateHasGPUEmitters();
 	ResolveScalabilitySettings();
 	OnScalabilityChanged().Broadcast();
+	ComputeRuntimeRequirements();
 	
 	UpdateContext.CommitUpdate();
 
@@ -1837,6 +1839,55 @@ bool UNiagaraSystem::IsReadyToRun() const
 		}
 	}
 	return FPlatformProperties::RequiresCookedData() ? bIsReadyToRunCached : IsReadyToRunInternal();
+}
+
+void UNiagaraSystem::ComputeRuntimeRequirements()
+{
+	ENiagaraSystemRuntimeRequirement Required = ENiagaraSystemRuntimeRequirement::None;
+
+	if (HasFixedTickDelta())
+	{
+		Required |= ENiagaraSystemRuntimeRequirement::ComponentTick;
+	}
+
+	for (const FNiagaraEmitterHandle& EmitterHandle : GetEmitterHandles())
+	{
+		if (!EmitterHandle.GetIsEnabled())
+		{
+			continue;
+		}
+
+		EmitterHandle.ForEachEnabledRendererWithIndex(
+			[&Required](const UNiagaraRendererProperties* Renderer, int32)
+			{
+				if (Renderer != nullptr)
+				{
+					Required |= Renderer->GetRuntimeRequirements();
+				}
+			});
+	}
+
+	FNiagaraDataInterfaceUtilities::ForEachDataInterface(
+		this,
+		[&Required](const FNiagaraDataInterfaceUtilities::FDataInterfaceUsageContext& UsageContext)
+		{
+			if (UsageContext.DataInterface != nullptr)
+			{
+				Required |= UsageContext.DataInterface->GetRuntimeRequirements();
+			}
+			return true;
+		});
+
+	CachedRuntimeSystemRequirements = Required;
+}
+
+ENiagaraSystemRuntimeRequirement UNiagaraSystem::GetRuntimeRequirements() const
+{
+	if (bFullyLoaded)
+	{
+		return CachedRuntimeSystemRequirements;
+	}
+	return ENiagaraSystemRuntimeRequirement::All;
 }
 
 void UNiagaraSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -2527,6 +2578,9 @@ void UNiagaraSystem::CacheFromCompiledData()
 
 	// Reset the MaxDeltaTime so we get the most up to date values from the emitters
 	MaxDeltaTime.Reset();
+
+	// cache the runtime requirements as defined by the system's compiled data (interfaces & renderers)
+	ComputeRuntimeRequirements();
 
 #if WITH_EDITORONLY_DATA
 	// Update our system state data (needed for rapid iteration parameter changes)
