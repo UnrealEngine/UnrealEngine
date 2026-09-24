@@ -21,7 +21,7 @@ namespace GaussianSplat
 	UE_API bool IsEnabled();
 }
 
-UCLASS(BlueprintType, MinimalAPI)
+UCLASS(BlueprintType, MinimalAPI, meta = (Valkyrie_DevelopmentStatus = "Experimental"))
 class UGaussianSplat : public UObject
 {
 	GENERATED_BODY()
