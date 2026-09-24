@@ -2548,16 +2548,36 @@ namespace UnrealGameSync
 			return syncPaths;
 		}
 
+		/// <summary>
+		/// Returns the workspace relative path of a file under the workspace root, or null when the file is outside it.
+		/// Equivalent to FileReference.MakeRelativeTo but does not handle .. within the path, simplifying the code.
+		/// </summary>
+		public static string? GetWorkspaceRelativePath(DirectoryReference localRootPath, FileReference fileName)
+		{
+			if (!fileName.IsUnderDirectory(localRootPath))
+			{
+				return null;
+			}
+
+			string fullPath = fileName.FullName;
+
+			int offset = localRootPath.FullName.Length;
+			if (offset < fullPath.Length && fullPath[offset] == Path.DirectorySeparatorChar)
+			{
+				offset++;
+			}
+
+			return (offset >= fullPath.Length) ? "." : fullPath.Substring(offset);
+		}
+
 		public static bool MatchFilter(ProjectInfo project, FileReference fileName, FileFilter filter)
 		{
 			bool match = true;
-			if (fileName.IsUnderDirectory(project.LocalRootPath))
+
+			string? relativePath = GetWorkspaceRelativePath(project.LocalRootPath, fileName);
+			if (relativePath != null && !filter.Matches(relativePath))
 			{
-				string relativePath = fileName.MakeRelativeTo(project.LocalRootPath);
-				if (!filter.Matches(relativePath))
-				{
-					match = false;
-				}
+				match = false;
 			}
 			return match;
 		}
