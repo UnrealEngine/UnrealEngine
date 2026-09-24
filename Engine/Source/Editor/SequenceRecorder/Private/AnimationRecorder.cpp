@@ -34,6 +34,12 @@ static TAutoConsoleVariable<int32> CVarKeepNotifyAndCurvesOnAnimationRecord(
 	TEXT("If nonzero we keep anim notifies, curves and sync markers when animation recording, if 0 we discard them before recording."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarSetRetargetSourceOnAnimationRecord(
+	TEXT("a.SetRetargetSourceOnAnimationRecord"),
+	true,
+	TEXT("If true, the animation recorder will set the RetargetSource on the recorded animation sequence based on the skeletal mesh being recorded."),
+	ECVF_Default);
+
 /////////////////////////////////////////////////////
 
 FAnimationRecorder::FAnimationRecorder()
@@ -326,6 +332,11 @@ void FAnimationRecorder::StartRecord(USkeletalMeshComponent* Component, UAnimSeq
 		{
 			AnimationObject->SetRetargetSourceAsset(nullptr);
 			AnimationObject->UpdateRetargetSourceAssetData();
+		}
+
+		if (CVarSetRetargetSourceOnAnimationRecord.GetValueOnGameThread())
+		{
+			AnimationObject->RetargetSource = Component->GetSkeletalMeshAsset() ? AnimSkeleton->GetRetargetSourceForMesh(Component->GetSkeletalMeshAsset()) : NAME_None;
 		}
 	}
 
