@@ -922,7 +922,10 @@ double FRigMapperSemanticMatcher::ScorePair(
 		OutEvidenceSummary += FString::Printf(TEXT("; target has unmatched %s"), *FString::Join(LeftoverTexts, TEXT(", ")));
 	}
 
-	if (Score <= 0.0)
+	// MatchedCount, not Score: UnmatchedSidePenalty 0.0 (ClampMin, unmarked vs sided) zeros an
+	// otherwise matching pair. That is a configured soft miss, not "no tokens in common", and
+	// GenerateCandidates treats a nonempty RejectionReason as a hard reject.
+	if (MatchedCount == 0)
 	{
 		OutRejectionReason = TEXT("No tokens in common.");
 	}

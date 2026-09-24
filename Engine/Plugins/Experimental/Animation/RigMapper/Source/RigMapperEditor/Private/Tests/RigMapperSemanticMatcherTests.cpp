@@ -226,6 +226,27 @@ bool FRigMapperSemanticMatcherRejectionTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A name with no meaningful tokens scores zero"), Score, 0.0);
 	}
 
+	// UnmatchedSidePenalty 0.0 zeros the score of an unmarked-vs-sided pair that DID match tokens.
+	// That is a configured miss, not a hard reject: RejectionReason must stay empty so
+	// GenerateCandidates can still surface it at MinConfidence 0.0.
+	{
+		FRigMapperSemanticMatcherConfig ZeroPenaltyConfig;
+		ZeroPenaltyConfig.UnmatchedSidePenalty = 0.0;
+		const FRigMapperSemanticMatcher ZeroPenaltyMatcher(ZeroPenaltyConfig);
+
+		FString Evidence;
+		FString Rejection;
+		const double Score = ZeroPenaltyMatcher.ScorePair(
+			ZeroPenaltyMatcher.Tokenize(TEXT("jaw_open_pose")),
+			ZeroPenaltyMatcher.Tokenize(TEXT("CTRL_C_jaw_openExtreme.ty")),
+			Evidence,
+			Rejection);
+
+		TestEqual(TEXT("A zeroed side penalty scores zero"), Score, 0.0);
+		TestTrue(TEXT("A zeroed side penalty is not a hard rejection"), Rejection.IsEmpty());
+		TestFalse(TEXT("Token overlap is still reported"), Evidence.IsEmpty());
+	}
+
 	return true;
 }
 
