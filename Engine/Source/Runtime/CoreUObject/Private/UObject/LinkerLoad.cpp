@@ -56,6 +56,7 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/ThreadHeartBeat.h"
+#include "HAL/ThreadManager.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Serialization/BulkData.h"
 #include "Serialization/AsyncLoadingPrivate.h"
@@ -6006,6 +6007,24 @@ bool FLinkerLoad::IsPackageReferenceAllowed(UPackage* InPackage)
 	return true;
 }
 
+static FString DescribeExportAlreadyCreated(FLinkerLoad& Linker, int32 ExportIndex, const UObject* ObjectFoundByName, const FScopedCreateExportCounter& CreateExportScope)
+{
+	const UObject* ExistingObject = Linker.ExportMap[ExportIndex].Object;
+	const FUObjectSerializeContext* LoadContext = CreateExportScope.LoadContext;
+	return FString::Printf(
+		TEXT("%s already has object %s (flags 0x%08x, internal flags 0x%08x); StaticFind returned %s; thread '%s' holds this linker's mutex: %d; serializing %s; resolving import %s; nested in export %s"),
+		*Linker.GetExportFullName(ExportIndex),
+		*ExistingObject->GetFullName(),
+		(uint32)ExistingObject->GetFlags(),
+		(uint32)ExistingObject->GetInternalFlags(),
+		*GetFullNameSafe(ObjectFoundByName),
+		*FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()),
+		Linker.Mutex.IsLockedByCurrentThread(),
+		*GetFullNameSafe(LoadContext->SerializedObject),
+		LoadContext->SerializedImportLinker ? *LoadContext->SerializedImportLinker->GetImportFullName(LoadContext->SerializedImportIndex) : TEXT("none"),
+		CreateExportScope.PreviousLinker ? *CreateExportScope.PreviousLinker->GetExportFullName(CreateExportScope.PreviousIndex) : TEXT("none"));
+}
+
 UObject* FLinkerLoad::CreateExport( int32 Index )
 {
 	FScopedCreateExportCounter ScopedCounter( this, Index );
@@ -6324,7 +6343,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 		// to the in-memory object and will see a class mismatch. However, our template object should be using the correct class 
 		// so if we find our object in memory and the class matches the template's class, we can safely use that object 
 		// instead of loading the old object and reinstancing it again later.
-		check(Export.Object == nullptr);
+		checkf(Export.Object == nullptr, TEXT("CreateExport: %s"), *DescribeExportAlreadyCreated(*this, Index, ActualObjectWithTheName, ScopedCounter));
 		if (ActualObjectWithTheName)
 		{
 			const UClass* ActualObjectClass = ActualObjectWithTheName->GetClass();
