@@ -1157,6 +1157,8 @@ private:
 	/** Called at the end of CookByTheBook to write aggregated data such as AssetRegistry and shaders. */
 	void CookByTheBookFinished();
 	void CookByTheBookFinishedInternal();
+	/** Called at end of cook to display Staged instigators when RequiredReachability is TargetPlatform. */
+	void DisplayStagedInstigators();
 	/** Called at end of cook: Write which packages were found to be incrementally modified and why. */
 	void WriteIncrementallyModifiedDiagnostics();
 	bool IsForceNoFilterAssetsFromAssetRegistry();

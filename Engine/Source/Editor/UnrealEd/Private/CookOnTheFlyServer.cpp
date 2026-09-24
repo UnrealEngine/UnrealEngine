@@ -9711,6 +9711,78 @@ void UCookOnTheFlyServer::WriteIncrementallyModifiedDiagnostics()
 	IncrementallyModifiedDiagnostics->WriteFinal(DiagnosticsDir);
 }
 
+void UCookOnTheFlyServer::DisplayStagedInstigators()
+{
+	using namespace UE::Cook;
+
+	const TArray<const ITargetPlatform*>& SessionPlatforms = PlatformManager->GetSessionPlatforms();
+	// Reachability is tracked per platform but the instigators are per package, so ask about the session platforms
+	// as a group: a package counts as staged if any session platform staged it.
+	auto IsStaged = [&SessionPlatforms](const FPackageData& PackageData)
+	{
+		for (const ITargetPlatform* TargetPlatform : SessionPlatforms)
+		{
+			const FPackagePlatformData* PlatformData = PackageData.FindPlatformData(TargetPlatform);
+			if (PlatformData && PlatformData->IsReachableAny(EReachability::TargetStaged))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Only packages whose two instigators disagree should be reported; we already logged during SavePackage the
+	// instigator for the case where they agree.
+	TArray<FPackageData*> Mismatched;
+	PackageDatas->LockAndEnumeratePackageDatas(
+		[&SessionPlatforms, &Mismatched](FPackageData* PackageData)
+		{
+			if (!PackageData->HasAnyCookedPlatforms(SessionPlatforms, false /* bIncludeFailed */))
+			{
+				return;
+			}
+			const FInstigator& StagedInstigator = PackageData->GetInstigatorAny(EReachability::TargetStaged);
+			const FInstigator& CookedInstigator = PackageData->GetInstigatorAny(EReachability::TargetCooked);
+			if (StagedInstigator.Category != CookedInstigator.Category
+				|| StagedInstigator.Referencer != CookedInstigator.Referencer)
+			{
+				Mismatched.Add(PackageData);
+			}
+		});
+
+	Mismatched.Sort([](const FPackageData& A, const FPackageData& B)
+	{
+		return A.GetPackageName().Compare(B.GetPackageName()) < 0;
+	});
+
+	for (FPackageData* PackageData : Mismatched)
+	{
+		FName PackageName = PackageData->GetPackageName();
+		if (IsStaged(*PackageData))
+		{
+			UE_LOGF(LogCook, Display, "Staging %ls, StagedInstigator: { %ls }",
+				*PackageName.ToString(),
+				*PackageData->GetInstigatorAny(EReachability::TargetStaged).ToString());
+			continue;
+		}
+
+		const FInstigator& CookedInstigator = PackageData->GetInstigatorAny(EReachability::TargetCooked);
+		const FPackageData* InstigatorPackageData = !CookedInstigator.Referencer.IsNone()
+			? PackageDatas->FindPackageDataByPackageName(CookedInstigator.Referencer)
+			: nullptr;
+		if (InstigatorPackageData && IsStaged(*InstigatorPackageData))
+		{
+			UE_LOGF(LogCook, Display, "Not Staging %ls, CookInstigator suppressed its reference to it.",
+				*PackageName.ToString());
+		}
+		else
+		{
+			UE_LOGF(LogCook, Display, "Not Staging %ls, its CookInstigator was not staged.",
+				*PackageName.ToString());
+		}
+	}
+}
+
 void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 {
 	UE_LOGF(LogCookStatus, Display, "FinishedInternal: Start");
@@ -9727,6 +9799,12 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	check(PackageDatas->GetLoadQueue().IsEmpty());
 	check(PackageDatas->GetSaveQueue().IsEmpty());
 	check(PackageDatas->GetSaveStalledSet().IsEmpty());
+
+	if ((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+		&& RequiredReachability == ERequiredReachability::TargetPlatform)
+	{
+		DisplayStagedInstigators();
+	}
 
 	TArray<FPackageData*> DanglingGenerationHelpers;
 	PackageDatas->LockAndEnumeratePackageDatas([&DanglingGenerationHelpers](FPackageData* PackageData)
