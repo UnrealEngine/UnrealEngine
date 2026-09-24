@@ -53,6 +53,10 @@ public:
 
 	/**
 	 * Open the live Preview tab, or bring it to front if it is already open.
+	 *
+	 * Public because the toolbar entry that invokes it is registered from FRigMapperEditorModule, whose
+	 * tool-menu actions are statics and therefore cannot reach a per-editor-instance FTabManager. Exposing
+	 * this one intent keeps the tab id itself private.
 	 */
 	UE_API void InvokePreviewTab();
 
@@ -83,6 +87,10 @@ private:
 	UE_API void HandleGraphStructureUpdated();
 	UE_API void HandleDefinitionDirtyStateChanged();
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
+
+	// Rebuilds graph, tree and preview after FRigMapperGraphPatchService edits this asset behind the
+	// editor's back. Filters on the patched definition - the delegate is global to the module.
+	UE_API void HandleDefinitionPatched(URigMapperDefinition* InPatchedDefinition);
 	
 	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
 

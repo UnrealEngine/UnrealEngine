@@ -10,6 +10,7 @@
 #include "RigMapperGraph/SRigMapperValidationBanner.h"
 #include "RigMapperEditorModule.h"
 
+#include "CrossRig/RigMapperGraphPatchService.h"
 #include "CrossRig/RigMapperInjectionResolver.h"
 #include "CrossRig/RigMapperPreviewScene.h"
 #include "CrossRig/RigMapperPreviewViewModel.h"
@@ -45,10 +46,7 @@ const TMap<FName, ERigMapperFeatureType> FRigMapperDefinitionEditorToolkit::Prop
 
 void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefinition, EToolkitMode::Type InMode, TSharedPtr<IToolkitHost> InToolkitHost)
 {
-	// Must be assigned before InitAssetEditor below, which synchronously spawns tabs whose spawners all
-	// begin with check(Definition).
 	Definition = InDefinition;
-
 	if (Definition)
 	{
 		URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
@@ -75,8 +73,13 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 		// a stale graph back over the external change.
 		Definition->OnRigMapperDefinitionCreated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated);
 		Definition->OnRigMapperDefinitionUpdated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated);
-	}
 
+		// GraphPatchService edits write the definition without going through this editor. Resync from
+		// the patch too, filtered to this asset, so a bake or JSON import updates the open editor
+		// immediately rather than at the next editor restart.
+		FRigMapperGraphPatchService::OnDefinitionPatched().AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleDefinitionPatched);
+	}
+	
 	/**
 	 * The live preview stands up its own preview world, so it is only built when the definition has a
 	 * graph to compile from. Note the tab itself defaults to closed (see the layout below) but the scene
@@ -169,15 +172,15 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 {
 	if (Definition)
 	{
-		Definition->OnRigMapperDefinitionCreated.RemoveAll(this);
-		Definition->OnRigMapperDefinitionUpdated.RemoveAll(this);
-
 		// Sync graph state back to Definition before closing
 		if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
 		{
 			Graph->ApplyToDefinition();
 			Graph->OnGraphStructureUpdated.RemoveAll(this);
 			Graph->OnDefinitionDirtyStateChanged.RemoveAll(this);
+			Definition->OnRigMapperDefinitionCreated.RemoveAll(this);
+			Definition->OnRigMapperDefinitionUpdated.RemoveAll(this);
+			FRigMapperGraphPatchService::OnDefinitionPatched().RemoveAll(this);
 
 			// Validate new definition
 			FRigMapperValidationContext Context;
@@ -214,9 +217,12 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 		DetailsView->OnFinishedChangingProperties().Clear();
 	}
 
-	// Torn down in this order: the view model deregisters its components from the scene's world, so it
-	// must go first. The scene is globally tickable and could otherwise tick into a half-destroyed view
-	// model before this toolkit is destroyed.
+	/**
+	 * Torn down explicitly, and in this order: the view model deregisters its components from the scene's
+	 * world, so it must go first. Leaving both to destructor order would let the scene - which is
+	 * globally registered as a tickable object and can therefore be ticked once more between the editor
+	 * closing and this toolkit being destroyed - call into a half-destroyed view model.
+	 */
 	if (PreviewScene.IsValid())
 	{
 		PreviewScene->SetViewModel(TWeakPtr<FRigMapperPreviewViewModel>());
@@ -331,9 +337,6 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 	{
 		Graph->OnGraphStructureUpdated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated);
 		Graph->OnDefinitionDirtyStateChanged.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleDefinitionDirtyStateChanged);
-
-		// Edits that landed before this tab spawned (e.g. Populate-from-Mesh from the toolbar) never
-		// broadcast to us, so pull the current state once at bind time.
 		HandleDefinitionDirtyStateChanged();
 	}
 	GraphTab = SNew(SDockTab)
@@ -344,6 +347,42 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 	];
 
 	return GraphTab.ToSharedRef();
+}
+
+
+void FRigMapperDefinitionEditorToolkit::HandleDefinitionPatched(URigMapperDefinition* InPatchedDefinition)
+{
+	// The delegate is global, so every open definition editor hears every patch. Ignore other assets'.
+	if (!InPatchedDefinition || InPatchedDefinition != Definition)
+	{
+		return;
+	}
+
+	/**
+	 * Rebuild the graph FROM the definition, discarding the in-memory graph.
+	 *
+	 * Safe because the patch service is the authority here: it just wrote the definition, so any graph
+	 * state that disagrees is stale by construction. Node positions survive - they live on the persisted
+	 * UEdGraph and are re-read by ConstructNodes. Hash-gated via SyncGraphFromDefinition: a duplicate
+	 * broadcast for a patch already handled by HandleGraphStructureUpdated is a no-op because the
+	 * content hash now matches.
+	 */
+	if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
+	{
+		Graph->SyncGraphFromDefinition();
+	}
+
+	if (StructureView)
+	{
+		StructureView->RebuildTree();
+	}
+
+	// Recompiles the preview's scratch definition from the rebuilt graph, so a patched mapping is visible
+	// on the target rig immediately rather than after the next manual Refresh.
+	if (PreviewViewModel.IsValid())
+	{
+		PreviewViewModel->RefreshFromGraph();
+	}
 }
 
 void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
@@ -398,8 +437,6 @@ void FRigMapperDefinitionEditorToolkit::HandleDefinitionDirtyStateChanged()
 		}
 		else
 		{
-			// Only the unapplied state is driven by this delegate; a validation result on screen is
-			// newer information (SaveAsset_Execute sets it right after applying) and must survive.
 			Banner->ClearUnapplied();
 		}
 	}
@@ -611,10 +648,7 @@ void FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged(ESelectI
 	if (GraphEditor && SelectInfo != ESelectInfo::Direct)
 	{
 		GraphEditor->SelectNodes(SelectedInputs, SelectedFeatures, SelectedOutputs, SelectedNullOutputs);
-
-		// Pushed by hand: SelectNodes holds bSelectingNodes for its duration, so the graph's own selection
-		// event is swallowed and HandleGraphSelectionChanged never runs. Reads the selection back off the
-		// graph so each injection node's feature type comes from the real node rather than being inferred.
+		// Push the resulting selection to the preview, because the graph will not update it automatically.
 		if (PreviewViewModel.IsValid())
 		{
 			PreviewViewModel->SetInjectionSelection(HandleRequestGraphSelection());
@@ -648,8 +682,6 @@ bool FRigMapperDefinitionEditorToolkit::MatchesContext(
 	const FTransactionContext& InContext,
 	const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
 {
-	// The default implementation answers true for every transaction in the editor, so without this
-	// scoping PostUndo would mark the definition out-of-sync for unrelated undos elsewhere.
 	for (const TPair<UObject*, FTransactionObjectEvent>& Pair : TransactionObjectContexts)
 	{
 		for (UObject* Object = Pair.Key; Object != nullptr; Object = Object->GetOuter())
@@ -672,8 +704,6 @@ void FRigMapperDefinitionEditorToolkit::PostUndo(bool bSuccess)
 		{
 			Graph->RebuildNodeMaps();
 			Graph->NotifyGraphChanged();
-			// Recompute from content, do not re-mark. A layout undo must stay Applied; an undo after
-			// save must go Unapplied because the definition was never in the undone transaction.
 			Graph->RecomputeDefinitionOutOfSync();
 		}
 		SelectedGraphNode = nullptr;
