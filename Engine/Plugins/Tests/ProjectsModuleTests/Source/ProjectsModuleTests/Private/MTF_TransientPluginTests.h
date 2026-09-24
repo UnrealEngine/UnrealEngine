@@ -86,6 +86,15 @@ public:
 	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+/** A registration records its descriptor path the same way plugin discovery records a real one. */
+UCLASS()
+class UMTFTransientPlugin_DescriptorPathMatchesDiscovery : public UMTFTransientPluginTest
+{
+	GENERATED_BODY()
+public:
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 /** Real dependency descriptors preserve names/flags and custom JSON, not GFP activation. */
 UCLASS()
 class UMTFTransientPlugin_DependencyMetadataRoundTrips : public UMTFTransientPluginTest

@@ -451,6 +451,31 @@ void UMTFTransientPlugin_AdditionalFieldsPreserveJsonTypes::RunTest_Implementati
 #endif
 }
 
+void UMTFTransientPlugin_DescriptorPathMatchesDiscovery::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	// Compared against a discovered plugin rather than asserting a literal form, so this tracks whatever
+	// discovery does. A mismatch gives one plugin two spellings, which breaks anything matching on its path.
+	TSharedPtr<IPlugin> Discovered = IPluginManager::Get().FindPlugin(TEXT("ProjectsModuleTests"));
+	TEST_REQUIRE_TRUE(TEXT("A discovered plugin is available to compare against"), Discovered.IsValid());
+
+	FText Error;
+	// Registered as the same type as the plugin it is compared against, so the two roots are the same one.
+	TSharedPtr<IPlugin> Plugin = FTransientPluginRegistry::Register(NewPluginName(), MakeLeafDescriptor(), Error, Discovered->GetType());
+	TEST_REQUIRE_TRUE(*(TEXT("Register succeeds: ") + Error.ToString()), Plugin.IsValid());
+	ON_SCOPE_EXIT
+	{
+		TEST_ASSERT_TRUE(TEXT("Cleanup unregisters the fixture"), FTransientPluginRegistry::Unregister(Plugin, Error));
+	};
+
+	TEST_ASSERT_EQUAL_INT(TEXT("A registration spells its descriptor path the way discovery spells a real one"),
+		FPaths::IsRelative(Plugin->GetDescriptorFileName()) ? 1 : 0,
+		FPaths::IsRelative(Discovered->GetDescriptorFileName()) ? 1 : 0);
+#else
+	MarkSkipped(TEXT("Transient plugin tests require WITH_DEV_AUTOMATION_TESTS and a non-Shipping build."));
+#endif
+}
+
 void UMTFTransientPlugin_RegistrationOutlivesPluginListRemoval::RunTest_Implementation(UModularTestSuite* Suite)
 {
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING

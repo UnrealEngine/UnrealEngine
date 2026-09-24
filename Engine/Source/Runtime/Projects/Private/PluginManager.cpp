@@ -911,7 +911,8 @@ TSharedPtr<IPlugin> FTransientPluginRegistry::Register(const FString& PluginName
 	// Never created on disk. The GameFeatures root is required: game-feature classification is a path test
 	const FString GenerationDir = TEXT("__TransientTest_") + Generation;
 	const FString RelativeDir = SubDirectory.IsEmpty() ? GenerationDir : (SubDirectory / GenerationDir);
-	const FString Filename = FPaths::ConvertRelativePathToFull(TransientPluginsRoot(Type) / RelativeDir / (PluginName + TEXT(".uplugin")));
+	// Discovery records a descriptor path as it found it, so a registered definition must not force its own to full.
+	const FString Filename = TransientPluginsRoot(Type) / RelativeDir / (PluginName + TEXT(".uplugin"));
 	TSharedRef<FPlugin> Plugin = MakeShared<FPlugin>(Filename, Descriptor, Type);
 	{
 		FWriteScopeLock Lock(TransientDescriptorLock);
