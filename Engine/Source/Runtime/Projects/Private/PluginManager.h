@@ -9,6 +9,10 @@
 struct FProjectDescriptor;
 class FJsonObject;
 
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+namespace UE::Projects::Testing { class FTransientPluginRegistry; }
+#endif
+
 /**
  * Instance of a plugin in memory
  */
@@ -377,6 +381,10 @@ private:
 private:
 	/** All of the plugins that we know about */
 	FDiscoveredPluginMap AllPlugins;
+
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	friend class UE::Projects::Testing::FTransientPluginRegistry;
+#endif
 
 	/** Plugins that need to be configured to see if they should be enabled */
 	TSet<FString> PluginsToConfigure;

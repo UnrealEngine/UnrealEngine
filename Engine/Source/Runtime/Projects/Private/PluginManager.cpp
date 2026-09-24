@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PluginManager.h"
+#include "Tests/TransientPlugin.h"
 #include "ICoreUObjectPluginManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
@@ -18,6 +19,8 @@
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/PathViews.h"
 #include "Misc/FeedbackContext.h"
 #include "ProjectDescriptor.h"
 #include "Interfaces/IProjectManager.h"
@@ -28,6 +31,7 @@
 #include "Async/ParallelFor.h"
 #include "Misc/ScopeRWLock.h"
 #include "Algo/Accumulate.h"
+#include "Algo/AllOf.h"
 #include "Algo/Find.h"
 #include "Algo/Reverse.h"
 #include "Containers/VersePath.h"
@@ -453,6 +457,14 @@ const FPluginDescriptor& FPlugin::GetDescriptor() const
 
 bool FPlugin::UpdateDescriptor(const FPluginDescriptor& NewDescriptor, FText& OutFailReason)
 {
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	// Writing the descriptor would create the very file these definitions exist to avoid
+	if (UE::Projects::Testing::FTransientPluginRegistry::IsTransientPath(FileName))
+	{
+		OutFailReason = LOCTEXT("TransientDescriptorImmutable", "Transient test plugin definitions have no file to update.");
+		return false;
+	}
+#endif
 	if(!NewDescriptor.UpdatePluginFile(FileName, OutFailReason))
 	{
 		return false;
@@ -573,6 +585,10 @@ void FPluginManager::RefreshPluginsList()
 	// With the map only containing what was already enabled, fill in the rest
 	// of the map (duplicate plugins are skipped using a check to the plugin's `FileName` -- see `CreatePluginObject()`)
 	ReadAllPlugins(AllPlugins, PluginDiscoveryPaths);
+
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+	UE::Projects::Testing::FTransientPluginRegistry::RestoreAfterDiscovery();
+#endif
 
 #if WITH_EDITOR
 	ModuleNameToPluginMap.Reset();
@@ -745,6 +761,195 @@ bool FPluginManager::RemoveFromPluginsList(const FString& PluginFilename, FText*
 
 	return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+namespace UE::Projects::Testing
+{
+namespace
+{
+	const FStringView TransientNamePrefix = TEXTVIEW("__TransientTest_");
+	FRWLock TransientDescriptorLock;
+	TMap<FString, TSharedPtr<const FString, ESPMode::ThreadSafe>> TransientDescriptors;
+	// Game thread only, so unlike the descriptor map above this needs no lock
+	TMap<FString, TSharedRef<FPlugin>> TransientPlugins;
+
+	FString TransientPluginsRoot(EPluginType Type)
+	{
+		switch (Type)
+		{
+		case EPluginType::Engine:
+			return FPaths::EnginePluginsDir();
+		case EPluginType::Enterprise:
+			return FPaths::EnterprisePluginsDir();
+		case EPluginType::Mod:
+			return FPaths::ProjectModsDir();
+		default:
+			return FPaths::ProjectPluginsDir();
+		}
+	}
+
+	FString DescriptorKey(const FString& Filename)
+	{
+		return FPaths::ConvertRelativePathToFull(Filename).ToLower();
+	}
+}
+
+void FTransientPluginRegistry::RestoreAfterDiscovery()
+{
+	check(IsInGameThread());
+	FPluginManager& Manager = static_cast<FPluginManager&>(IPluginManager::Get());
+
+	// The same instance is restored, not a rebuilt one: its identity is the caller's ownership token
+	for (const TPair<FString, TSharedRef<FPlugin>>& Entry : TransientPlugins)
+	{
+		// Match on filename, not name: a plugin on disk may legitimately share the name
+		if (!DiscoveredPluginMapUtils::FindPluginInMap_FromFileName(Manager.AllPlugins, Entry.Value->FileName))
+		{
+			// Same precedence the ordinary add path uses: an incumbent of this name keeps the offered slot.
+			// Only a test could put a plugin of this reserved name on disk, so this stays defensive and uncovered.
+			const DiscoveredPluginMapUtils::EInsertionType Priority = DiscoveredPluginMapUtils::FindPluginInMap(Manager.AllPlugins, Entry.Value->Name)
+				? DiscoveredPluginMapUtils::EInsertionType::AsSuppressedPlugin
+				: DiscoveredPluginMapUtils::EInsertionType::AsOfferedPlugin;
+			DiscoveredPluginMapUtils::InsertPluginIntoMap(Manager.AllPlugins, Entry.Value->Name, Entry.Value, Priority);
+		}
+	}
+}
+
+bool FTransientPluginRegistry::IsTransientPath(const FString& DescriptorFilename)
+{
+	return FPathViews::GetBaseFilename(DescriptorFilename).StartsWith(TransientNamePrefix);
+}
+
+TSharedPtr<const FString, ESPMode::ThreadSafe> FTransientPluginRegistry::ReadDescriptor(const FString& DescriptorFilename)
+{
+	FReadScopeLock Lock(TransientDescriptorLock);
+	return TransientDescriptors.FindRef(DescriptorKey(DescriptorFilename));
+}
+
+TSharedPtr<IPlugin> FTransientPluginRegistry::Register(const FString& PluginName, const FString& DescriptorJson, FText& OutError, EPluginType Type, const FString& SubDirectory)
+{
+	check(IsInGameThread());
+	OutError = FText::GetEmpty();
+
+	if (!PluginName.StartsWith(TEXT("__TransientTest_"), ESearchCase::CaseSensitive) || PluginName.Len() > 128
+		|| !Algo::AllOf(PluginName, [](TCHAR Character) { return FChar::IsAlnum(Character) || Character == TEXT('_'); }))
+	{
+		OutError = LOCTEXT("InvalidTransientName", "Use a unique __TransientTest_ name containing only letters, digits and underscores (maximum 128 characters).");
+		return nullptr;
+	}
+
+	FPluginDescriptor Descriptor;
+	if (!Descriptor.Read(DescriptorJson, OutError))
+	{
+		// The shared reader can reject a valid JSON value with a non-object root without a diagnostic
+		if (OutError.IsEmpty())
+		{
+			OutError = LOCTEXT("InvalidTransientDescriptor", "Failed to read transient plugin descriptor. Expected a valid JSON object.");
+		}
+		return nullptr;
+	}
+
+	if (!Descriptor.bExplicitlyLoaded || Descriptor.EnabledByDefault != EPluginEnabledByDefault::Disabled
+		|| Descriptor.bCanContainContent || Descriptor.bCanContainVerse || Descriptor.bIsPluginExtension
+		|| !Descriptor.Modules.IsEmpty() || !Descriptor.LocalizationTargets.IsEmpty())
+	{
+		OutError = LOCTEXT("UnsupportedTransientDescriptor", "Transient test plugins must be explicitly loaded, disabled by default, and contain no content, Verse, modules, extensions or localization targets.");
+		return nullptr;
+	}
+
+	if (SubDirectory.Contains(TEXT("..")) || !Algo::AllOf(SubDirectory, [](TCHAR Character) { return FChar::IsAlnum(Character) || Character == TEXT('_') || Character == TEXT('/'); }))
+	{
+		OutError = LOCTEXT("InvalidTransientSubDirectory", "A transient plugin subdirectory may only contain letters, digits, underscores and separators.");
+		return nullptr;
+	}
+
+	FPluginManager& Manager = static_cast<FPluginManager&>(IPluginManager::Get());
+
+	// A live registration owns its name even while absent from the plugin list (removal and culling both cause that).
+	for (const TPair<FString, TSharedRef<FPlugin>>& Live : TransientPlugins)
+	{
+		if (Live.Value->Name.Equals(PluginName, ESearchCase::IgnoreCase))
+		{
+			OutError = LOCTEXT("TransientNameStillRegistered", "A transient plugin with this name is still registered.");
+			return nullptr;
+		}
+	}
+
+	for (const FPluginManager::FDiscoveredPluginMap::ElementType& Entry : Manager.AllPlugins)
+	{
+		if (Entry.Key.Equals(PluginName, ESearchCase::IgnoreCase))
+		{
+			// Stricter than a real duplicate's arbitration: a fixture must never shadow a plugin under test.
+			OutError = LOCTEXT("TransientNameConflict", "A plugin with this name already exists; it will not be replaced or adopted.");
+			return nullptr;
+		}
+	}
+
+	// A retired filename must never resolve or mount a later same-name registration
+	const FString Generation = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+
+	// Never created on disk. The GameFeatures root is required: game-feature classification is a path test
+	const FString GenerationDir = TEXT("__TransientTest_") + Generation;
+	const FString RelativeDir = SubDirectory.IsEmpty() ? GenerationDir : (SubDirectory / GenerationDir);
+	const FString Filename = FPaths::ConvertRelativePathToFull(TransientPluginsRoot(Type) / RelativeDir / (PluginName + TEXT(".uplugin")));
+	TSharedRef<FPlugin> Plugin = MakeShared<FPlugin>(Filename, Descriptor, Type);
+	{
+		FWriteScopeLock Lock(TransientDescriptorLock);
+		TransientDescriptors.Add(DescriptorKey(Filename), MakeShared<const FString, ESPMode::ThreadSafe>(DescriptorJson));
+	}
+	TransientPlugins.Add(DescriptorKey(Filename), Plugin);
+
+	// No callbacks, module loading, configuration or mount occurs during publication
+	DiscoveredPluginMapUtils::InsertPluginIntoMap(Manager.AllPlugins, PluginName, Plugin);
+	return Plugin;
+}
+
+bool FTransientPluginRegistry::Unregister(const TSharedPtr<IPlugin>& Plugin, FText& OutError)
+{
+	check(IsInGameThread());
+	OutError = FText::GetEmpty();
+
+	if (!Plugin)
+	{
+		OutError = LOCTEXT("InvalidTransientRegistration", "Invalid transient plugin registration.");
+		return false;
+	}
+
+	FPluginManager& Manager = static_cast<FPluginManager&>(IPluginManager::Get());
+
+	// AllPlugins may legitimately no longer hold it: ordinary removal and refresh culling both reach it
+	TSharedRef<FPlugin>* Found = TransientPlugins.Find(DescriptorKey(Plugin->GetDescriptorFileName()));
+
+	if (!Found || &Found->Get() != Plugin.Get())
+	{
+		OutError = LOCTEXT("StaleTransientRegistration", "This registration is no longer the registered transient plugin instance.");
+		return false;
+	}
+
+	if ((*Found)->bEnabled || (*Found)->bIsMounted || (*Found)->ExplicitlyLoadedLocalizationDataMountedRefCount != 0)
+	{
+		OutError = LOCTEXT("TransientPluginBusy", "Transient plugin is still enabled, mounted or holding localization data.");
+		return false;
+	}
+
+	const TSharedRef<FPlugin> Removing = *Found;
+	{
+		FWriteScopeLock Lock(TransientDescriptorLock);
+		TransientDescriptors.Remove(DescriptorKey(Removing->FileName));
+	}
+	TransientPlugins.Remove(DescriptorKey(Removing->FileName));
+
+	Manager.PluginsToConfigure.Remove(Removing->Name);
+
+	// Unlike disk removal, a reused fixture name would otherwise accumulate here for the life of the process
+	Manager.PluginsEnabledForTarget.Remove(Removing->Name);
+
+	DiscoveredPluginMapUtils::RemovePluginFromMap(Manager.AllPlugins, Removing);
+
+	return true;
+}
+}
+#endif
 
 void FPluginManager::DiscoverAllPlugins()
 {

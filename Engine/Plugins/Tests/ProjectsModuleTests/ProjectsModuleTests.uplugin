@@ -1,0 +1,25 @@
+{
+	"FileVersion": 3,
+	"FriendlyName": "Projects Module Tests",
+	"Description": "MTF companion testing the Projects module: plugin discovery, mounting and transient registration.",
+	"Category": "Testing",
+	"EnabledByDefault": false,
+	"ExplicitlyLoaded": true,
+	"CanContainContent": false,
+	"TestPlugin": true,
+	"TestConfig":
+	{
+		"TestPlugin": "ProjectsModuleTests"
+	},
+	"Modules": [
+		{
+			"Name": "ProjectsModuleTests",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{ "Name": "ModularTestFramework", "Enabled": true }
+	]
+}
