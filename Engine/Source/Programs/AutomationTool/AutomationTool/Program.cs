@@ -326,7 +326,7 @@ namespace AutomationToolDriver
 				{"-Help", "Displays help"},
 				{"-List", "Lists all available commands"},
 				{"-NoKill", "Does not kill any spawned processes on exit"},
-				{"-UTF8Output", ""},
+				{"-UTF8Output", "Deprecated and ignored. UTF-8 output is always enabled"},
 				{"-AllowStdOutLogVerbosity", ""},
 				{"-NoAutoSDK", ""},
 				{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
@@ -457,6 +457,12 @@ namespace AutomationToolDriver
 			Log.IncludeTimestamps = AutomationToolCommandLine.IsSetGlobal("-Timestamps");
 
 			Log.EventParser.AddMatchers(LogMatcherCollections.UBTMatchers);
+
+			// Warned about here rather than at the point of use because it no longer has one.
+			if (AutomationToolCommandLine.IsSetGlobal("-UTF8Output"))
+			{
+				Logger.LogWarning("-UTF8Output is deprecated and can be removed. UTF-8 output is always enabled.");
+			}
 
 			// when running frmo RunUAT.sh (Mac/Linux) we need to install a Ctrl-C handler, or hitting Ctrl-C from a terminal
 			// can leave dotnet process in a zombie state (some order of process destruction is failing)

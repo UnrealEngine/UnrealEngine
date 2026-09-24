@@ -60,7 +60,6 @@ protected:
 		// Only allow UAT to compile scripts dynamically if we pass -development or we have the IsBuildingUAT property set, the latter of which should not allow itself to be set in installed situations.
 		bool bAllowCompile = true;
 		UATCommandLine += (bAllowCompile && (FParse::Param( FCommandLine::Get(), TEXT("development") ) || ChainState.Profile->IsBuildingUAT())) ? TEXT("") : TEXT(" -nocompile");
-		UATCommandLine += TEXT(" -utf8output");
 
 		// specialized command arguments for this particular task
 		UATCommandLine += TEXT(" ");

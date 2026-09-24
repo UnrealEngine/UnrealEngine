@@ -989,7 +989,6 @@ public:
 		Writer.WriteValue("nocompile", !IsBuildingUAT());
 		Writer.WriteValue("nocompileeditor", FApp::IsEngineInstalled());
 		Writer.WriteValue("unrealexe", GetEditorExe());
-		Writer.WriteValue("utf8output", true);
 
 		// client configurations
 		Writer.WriteArrayStart("clientconfig");

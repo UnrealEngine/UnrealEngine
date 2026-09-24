@@ -799,7 +799,6 @@ namespace UnrealBuildTool
 						OutFile.AddUnnamedField(String.Format("-ClientConfig={0}", BuildProduct.Config.ToString()));
 						OutFile.AddUnnamedField(String.Format("-ServerConfig={0}", BuildProduct.Config.ToString()));
 						OutFile.AddUnnamedField("-NoCompileEditor");
-						OutFile.AddUnnamedField("-utf8output");
 						OutFile.AddUnnamedField(String.Format("-Platform={0}", BuildProduct.Platform.ToString()));
 						OutFile.AddUnnamedField(String.Format("-TargetPlatform={0}", BuildProduct.Platform.ToString()));
 						OutFile.AddUnnamedField("-Compressed");

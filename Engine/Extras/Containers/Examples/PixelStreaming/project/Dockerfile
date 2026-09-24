@@ -11,7 +11,7 @@ RUN sed -i 's|"Modules"|"Plugins": [{"Name": "PixelStreaming", "Enabled": true}]
 RUN /home/ue4/UnrealEngine/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun \
 	-clientconfig=Development -serverconfig=Development \
 	-project=/tmp/project/FirstPersonCxx.uproject \
-	-utf8output -nodebuginfo -allmaps -noP4 -cook -build -stage -prereqs -pak -archive \
+	-nodebuginfo -allmaps -noP4 -cook -build -stage -prereqs -pak -archive \
 	-archivedirectory=/tmp/project/dist \
 	-platform=Linux
 

@@ -475,7 +475,6 @@ AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1
 			TelemetryPath = (string)AutomationToolCommandLine.GetValueUnchecked("-Telemetry");
 			Verbose = AutomationToolCommandLine.IsSetGlobal("-Verbose");
 			AllowStdOutLogVerbosity = AutomationToolCommandLine.IsSetGlobal("-AllowStdOutLogVerbosity");
-			UTF8Output = AutomationToolCommandLine.IsSetGlobal("-UTF8Output");
 			UseLocalBuildStorage = AutomationToolCommandLine.IsSetGlobal("-UseLocalBuildStorage");
 			Submit = AutomationToolCommandLine.IsSetGlobal("-Submit");
 			NoSubmit = AutomationToolCommandLine.IsSetGlobal("-NoSubmit");
@@ -549,13 +548,6 @@ AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1
 		{
 			get => bAllowStdOutLogVerbosity.Value; 
 			private set { bAllowStdOutLogVerbosity = value; }
-		}
-		
-		private static bool? bUTF8Output;
-		public static bool UTF8Output
-		{
-			get => bUTF8Output.Value; 
-			private set { bUTF8Output = value; }
 		}
 		
 		private static bool? bUseLocalBuildStorage;

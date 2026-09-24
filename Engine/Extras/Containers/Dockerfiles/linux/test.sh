@@ -23,7 +23,7 @@ function runTests {
 		BuildCookRun \
 		-clientconfig=Shipping -serverconfig=Shipping \
 		-project=/home/ue4/project/FirstPersonCxx.uproject \
-		-utf8output -nodebuginfo -allmaps -noP4 -cook -build -stage -prereqs -pak -archive \
+		-nodebuginfo -allmaps -noP4 -cook -build -stage -prereqs -pak -archive \
 		-archivedirectory=/home/ue4/project/dist \
 		-platform=Linux
 	

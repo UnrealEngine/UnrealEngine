@@ -336,7 +336,7 @@ public:
 		FTurnkeyEditorSupport::SaveAll();
 
 		// basic BuildCookRun params we always want
-		FString BuildCookRunParams = FString::Printf(TEXT("-nop4 -utf8output %s -cook "), GetUATCompilationFlags());
+		FString BuildCookRunParams = FString::Printf(TEXT("-nop4 %s -cook "), GetUATCompilationFlags());
 
 
 		// set locations to engine and project
@@ -792,7 +792,7 @@ public:
 
 		// throw this on the command before the actual automation name (Turnkey, BuildCOokRun, etc) because they are global-to-UAT options, not options for a single command
 		// and may not carry through when Turnkey passes along to the BCR command
-		FString CommandLine = TEXT("-utf8output");
+		FString CommandLine;
 		if (!ProjectPath.IsEmpty())
 		{
 			CommandLine.Appendf(TEXT(" -ScriptsForProject=\"%s\" "), *ProjectPath);
@@ -1160,7 +1160,7 @@ static void TurnkeyInstallSdk(FString IniPlatformName, bool bPreferFull, bool bF
 	{
 		CommandLine.Appendf(TEXT(" -ScriptsForProject=\"%s\" "), *ProjectPath);
 	}
-	CommandLine.Appendf(TEXT("Turnkey -command=VerifySdk -UpdateIfNeeded -platform=%s %s %s -noturnkeyvariables -utf8output -WaitForUATMutex"), *IniPlatformName, *OptionalOptions, *ITurnkeyIOModule::Get().GetUATParams());
+	CommandLine.Appendf(TEXT("Turnkey -command=VerifySdk -UpdateIfNeeded -platform=%s %s %s -noturnkeyvariables -WaitForUATMutex"), *IniPlatformName, *OptionalOptions, *ITurnkeyIOModule::Get().GetUATParams());
 
 	FText TaskName = LOCTEXT("InstallingSdk", "Installing Sdk");
 	FTurnkeyEditorSupport::RunUAT(CommandLine, FText::FromString(IniPlatformName), TaskName, TaskName, FAppStyle::GetBrush(TEXT("MainFrame.PackageProject")), nullptr,
@@ -3368,7 +3368,7 @@ static void PrepForTurnkeyReport(FString& BaseCommandline, FString& ReportFilena
 	FString LogFilename;
 	FString LogAndReportParams = FTurnkeySupportCallbacks::GetLogAndReportCommandline(LogFilename, ReportFilename);
 
-	BaseCommandline = BaseCommandline.Appendf(TEXT("Turnkey -utf8output -WaitForUATMutex -command=VerifySdk %s"), *LogAndReportParams);
+	BaseCommandline = BaseCommandline.Appendf(TEXT("Turnkey -WaitForUATMutex -command=VerifySdk %s"), *LogAndReportParams);
 	// now pass a project to Turnkey
 	if (!ProjectPath.IsEmpty())
 	{
