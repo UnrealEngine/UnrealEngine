@@ -577,7 +577,7 @@ struct FJiraQueryValidatorDefinition : public FValidatorDefinition
 
 	/// JQL executed as the current Jira user. The validator fails (warns) when the query returns at least one issue.
 	/// Skipped when Jira is not connected, when the query fails, or when SubmitTool runs headless (-validate).
-	/// Pair with TaskArea=Session so the query runs once per session rather than on every CL change.
+	/// Jira is queried once per session and the response cached. Pair with TaskArea=Changelist to have description edits requeue it without extra requests.
 	UPROPERTY()
 	FString Jql;
 
@@ -589,13 +589,23 @@ struct FJiraQueryValidatorDefinition : public FValidatorDefinition
 	UPROPERTY()
 	FString IssueMessage = TEXT("$(IssueKey) - $(IssueSummary) ($(IssueStatus)) $(IssueUrl)");
 
-	/// Message when issues are found; $(IssueCountText) is "N" or "more than N" for truncated results.
+	/// Message when outstanding issues remain (matching issues not referenced by AddressedIssuesTagId). $(IssueCountText) is
+	/// their count "N", or the lower bound "at least N" when the response was truncated at MaxResults.
 	UPROPERTY()
-	FString IssuesFoundMessage = TEXT("$(IssueCountText) matching Jira issue(s) found.");
+	FString IssuesFoundMessage = TEXT("$(IssueCountText) outstanding Jira issue(s) found.");
 
 	/// Message when the query succeeds without matching issues.
 	UPROPERTY()
 	FString NoIssuesMessage = TEXT("No matching Jira issues.");
+
+	/// Tag whose values are Jira issue keys addressed by this changelist (e.g. #jira). Issues returned by the query whose key
+	/// matches one of those values are reported but do not fail the validator.
+	UPROPERTY()
+	FString AddressedIssuesTagId = TEXT("#jira");
+
+	/// Message for each issue excluded because the changelist references it; supports the same tokens as IssueMessage plus $(TagId).
+	UPROPERTY()
+	FString AddressedIssueMessage = TEXT("$(IssueKey) is referenced by this changelist's $(TagId) tag and is treated as being resolved by it.");
 };
 
 
