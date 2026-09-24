@@ -147,10 +147,10 @@ namespace UE
 		public bool EnableStereoTestVariants = false;
 
 		/// <summary>
-		/// Used for having the editor and any client communicate
+		/// Used for having the editor and any client communicate. Immutable: every role of this test node must be
+		/// given the same id, and roles are not all re-launched together on a retry.
 		/// </summary>
-		public string SessionID = Guid.NewGuid().ToString();
-		public void GenerateSessionID() { SessionID = Guid.NewGuid().ToString(); }
+		public string SessionID { get; } = Guid.NewGuid().ToString();
 
 
 		/// <summary>
@@ -275,6 +275,9 @@ namespace UE
 				{
 					AppConfig.CommandLine += string.Format(" -ExecCmds=\"Automation StartRemoteSession {0}; {1}\" -TcpMessagingListen={2}:6666 -multihome={3}", SessionID, AutomationTestArgument, HostIP, HostIP);
 				}
+
+				// Roles only find each other if they agree on this, and they are not always rebuilt together on a retry
+				Log.Info("Automation session {SessionID} applied to role {Role}", SessionID, ConfigRole.RoleType);
 			}
 
 			if ((ConfigRole.RoleType.IsEditor() && HasNoOtherRole) || ConfigRole.RoleType.IsClient())
@@ -644,11 +647,6 @@ namespace UE
 			LastAutomationEntryTime = DateTime.MinValue;
 			LogReader = null;
 			TestPassResults = null;
-
-			if (GetCachedConfiguration() is AutomationTestConfig Config)
-			{
-				Config.GenerateSessionID();
-			}
 
 			return base.RestartTest();
 		}
