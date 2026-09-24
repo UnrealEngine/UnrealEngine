@@ -252,9 +252,6 @@
 			static_assert(!std::is_same_v<U, TYPE_OF_NULLPTR>, "Comparing a TNotNull to nullptr is illegal");
 			return Val == Rhs;
 		}
-
-		// Disallow comparison against nullptr
-		bool UEOpEquals(TYPE_OF_NULLPTR Rhs) const = delete;
 	};
 
 	// Allow serialization, if it's supported
