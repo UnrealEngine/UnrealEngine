@@ -122,4 +122,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayTags")
 	static TArray<FString> FindReferencersByTag(const FString& TagName);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

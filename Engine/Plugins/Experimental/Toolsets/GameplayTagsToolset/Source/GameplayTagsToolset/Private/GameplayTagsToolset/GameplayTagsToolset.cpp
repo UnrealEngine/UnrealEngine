@@ -283,3 +283,20 @@ TArray<FString> UGameplayTagsToolset::FindReferencersByTag(const FString& TagNam
 	}
 	return Result;
 }
+
+TArray<FName> UGameplayTagsToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	if (Provider->IsRestricted())
+	{
+		// Each tag mutator rewrites a project tag-source INI, which is outside the content a restricted
+		// host lets its user author. The reads stay available.
+		return {
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, AddTag),
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, RemoveTag),
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, RenameTag),
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, MoveTags)
+		};
+	}
+
+	return {};
+}

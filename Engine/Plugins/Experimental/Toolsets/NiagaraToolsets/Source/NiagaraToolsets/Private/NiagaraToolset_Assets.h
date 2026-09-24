@@ -161,4 +161,8 @@ public:
 		FString ObjectPath,
 		FString NewDescription,
 		ENiagaraToolsetScriptVersionTarget VersionTarget);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

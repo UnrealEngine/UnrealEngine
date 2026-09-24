@@ -652,6 +652,10 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static bool IsPIERunning();
 
+	//~ Begin UToolsetDefinition Interface
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 	friend class FEditorAppToolsetSpec;
 };

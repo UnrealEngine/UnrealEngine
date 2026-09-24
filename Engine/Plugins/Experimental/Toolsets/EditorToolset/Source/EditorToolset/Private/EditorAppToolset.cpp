@@ -2284,3 +2284,20 @@ void UEditorAppToolset::SetEditorMode(const FString& ModeId)
 
 	ModeTools.ActivateMode(Mode, /*bToggle=*/false);
 }
+
+TArray<FName> UEditorAppToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	if (Provider->IsRestricted() || Provider->GetGrantedRoles().Contains(TEXT("VKCreateUGC")))
+	{
+		// A restricted host, or any Valkyrie session, runs the game its own way (Fortnite's Valkyrie
+		// editor plays via PIC and disables PIE outright), so driving editor PIE underneath it does not
+		// produce a session the agent can reason about.
+		return {
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StartPIE),
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StopPIE),
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, IsPIERunning)
+		};
+	}
+
+	return {};
+}
