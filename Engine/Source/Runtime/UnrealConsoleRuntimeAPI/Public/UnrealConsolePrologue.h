@@ -123,7 +123,6 @@ namespace UE::UnrealConsole
 		// Platform + output-device bring-up (project identity is already set by the caller).
 		FMemory::SetupTLSCachesOnCurrentThread();
 		FPlatformMisc::SetUTF8Output();
-		FGenericDataDrivenShaderPlatformInfo::Initialize();
 		FPlatformOutputDevices::SetupOutputDevices();
 		GLog->SetCurrentThreadAsPrimaryThread();
 		GLog->EnableBacklog(true);
@@ -131,9 +130,9 @@ namespace UE::UnrealConsole
 		// stack, so GWarn must point at a real context or the first slow task crashes.
 		GWarn = FPlatformOutputDevices::GetFeedbackContext();
 
-		// Layer pak support over the base platform file. Must precede config init below so config can be read
-		// from the pak. Fatal for the standalone install (content exists only in the pak); non-fatal for the
-		// editor (the in-tree tree always has loose files to fall back on).
+		// Layer pak support over the base platform file. Must precede config init and the data-driven platform
+		// scan below so both can read from the pak. Fatal for the standalone install (content exists only in
+		// the pak); non-fatal for the editor (the in-tree tree always has loose files to fall back on).
 		if (IPlatformFile* PakPlatformFile = FPlatformFileManager::Get().GetPlatformFile(TEXT("PakFile")))
 		{
 			if (PakPlatformFile->Initialize(&FPlatformFileManager::Get().GetPlatformFile(), FCommandLine::Get()))
@@ -149,6 +148,12 @@ namespace UE::UnrealConsole
 				UE_LOGF(LogTemp, Warning, "UnrealConsole: PakFile platform-file layer failed to initialize");
 			}
 		}
+
+		// Scans Engine/Config/**/DataDrivenPlatformInfo.ini via IFileManager exactly once and caches the file
+		// list forever (FDataDrivenPlatformInfoRegistry). Must come after the pak layer above: the standalone
+		// install's Config tree exists only inside the pak, so an earlier scan would permanently cache an empty
+		// platform list and the target platform manager would later report "No target platforms found".
+		FGenericDataDrivenShaderPlatformInfo::Initialize();
 		LogPhase(TEXT("platform setup"));
 
 		FTaskGraphInterface::Startup(FPlatformMisc::NumberOfWorkerThreadsToSpawn());

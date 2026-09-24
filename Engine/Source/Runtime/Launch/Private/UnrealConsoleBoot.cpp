@@ -14,6 +14,7 @@
 
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -77,12 +78,51 @@ int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine)
 		return 1;
 	}
 
-	// register every discovered plugin's binaries directory on the DLL search path BEFORE loading the UnrealConsole runtime 
-	// module, so its DLL (and the plugin DLLs it load-time-links), resolve. 
+	// Plugin discovery reads the current project's AdditionalPluginDirectories (e.g. Lyra's
+	// ext-ue-polyspatial plugins), but it already ran without one: FPluginManager's constructor discovers
+	// on the first IPluginManager use, somewhere in the low-level bring-up above, and this boot never
+	// loads the project descriptor. Load it now and re-discover so those plugins exist for the content
+	// mounts and -EnablePlugins handling in FUnrealConsole::Startup.
+	if (UnrealConsoleHasValidProjectFile())
+	{
+		// FProjectManager::LoadProjectFile pops a modal FMessageDialog on failure, which would hang a boot
+		// that exists to be non-interactive. FMessageDialog only skips it when FApp::IsUnattended() or
+		// GIsRunningUnattendedScript, and neither is implied here - the standalone mode's
+		// WindowsPlatform.DisableMessageBox governs the OS box on check/ensure, not this dialog. The
+		// descriptor failing is recoverable for our purposes, so take the dialog out of the picture rather
+		// than the load. It already logs the reason at Error; the Warning below adds what it costs us.
+		TGuardValue<bool> UnattendedScope(GIsRunningUnattendedScript, true);
+
+		if (IProjectManager::Get().LoadProjectFile(FPaths::GetProjectFilePath()))
+		{
+			IPluginManager::Get().RefreshPluginsList();
+		}
+		else
+		{
+			UE_LOGF(LogUnrealConsoleBoot, Warning, "Project file '%ls' did not load (reason logged above); plugins in its additional plugin directories will not be discovered.",
+				*FPaths::GetProjectFilePath());
+		}
+	}
+	LogTime(TEXT("project plugins"));
+
+	// register every discovered plugin's binaries directory on the DLL search path BEFORE loading the UnrealConsole runtime
+	// module, so its DLL (and the plugin DLLs it load-time-links), resolve.
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
 	{
 		const FString PluginBinaries = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
 		FModuleManager::Get().AddBinariesDirectory(*PluginBinaries, Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project);
+	}
+
+	// The project's own Binaries directory too: UBT routes some project-plugin DLLs there rather than to
+	// the plugin's Binaries (e.g. Lyra's PolySpatial), and both LoadModule resolution and ModuleExists'
+	// manifest lookup need the directory registered.
+	if (FApp::HasProjectName())
+	{
+		const FString ProjectBinaries = FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
+		if (FPaths::DirectoryExists(ProjectBinaries))
+		{
+			FModuleManager::Get().AddBinariesDirectory(*ProjectBinaries, /*bIsGameDirectory*/ true);
+		}
 	}
 	LogTime(TEXT("plugin binaries dirs"));
 
