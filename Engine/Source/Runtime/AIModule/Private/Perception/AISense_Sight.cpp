@@ -92,20 +92,19 @@ EReverseForEachResult ReverseForEach(T& Array, const PREDICATE_CLASS& Predicate)
 //----------------------------------------------------------------------//
 // FAISightTarget
 //----------------------------------------------------------------------//
-const FAISightTarget::FTargetId FAISightTarget::InvalidTargetId = FPerceptionTargetId::Invalid;
+const FAISightTarget::FTargetId FAISightTarget::InvalidTargetId = FAISystem::InvalidUnsignedID;
 
 FAISightTarget::FAISightTarget(AActor* InTarget, FGenericTeamId InTeamId)
-	: PerceptionTarget(FPerceptionTarget::Make(InTarget)), TeamId(InTeamId)
+	: Target(InTarget), TeamId(InTeamId)
 {
-	TargetId = PerceptionTarget.GetId();
-}
-
-FAISightTarget::FAISightTarget(TNotNull<IAIPerceivableInterface*> InPerceivable, FGenericTeamId InTeamId)
-	: PerceptionTarget(FPerceptionTarget::Make(InPerceivable)), TeamId(InTeamId)
-{
-	// The proxy backing a perceivable implements the sight interface on the same UObject; source it here too.
-	WeakSightTargetInterface = Cast<IAISightTargetInterface>(NotNullGet(InPerceivable));
-	TargetId = PerceptionTarget.GetId();
+	if (InTarget)
+	{
+		TargetId = InTarget->GetUniqueID();
+	}
+	else
+	{
+		TargetId = InvalidTargetId;
+	}
 }
 
 //----------------------------------------------------------------------//
@@ -118,34 +117,15 @@ UAISense_Sight::FDigestedSightProperties::FDigestedSightProperties(const UAISens
 	PointOfViewBackwardOffset = SenseConfig.PointOfViewBackwardOffset;
 	NearClippingRadiusSq = FMath::Square(SenseConfig.NearClippingRadius);
 	PeripheralVisionAngleCos = FMath::Cos(FMath::Clamp(FMath::DegreesToRadians(SenseConfig.PeripheralVisionAngleDegrees), 0.f, PI));
-	const float LoseAngleDegrees = (SenseConfig.LosePeripheralVisionAngleDegrees < 0.f)
-		? SenseConfig.PeripheralVisionAngleDegrees
-		: SenseConfig.LosePeripheralVisionAngleDegrees;
-	LosePeripheralVisionAngleCos = FMath::Min(PeripheralVisionAngleCos,
-		FMath::Cos(FMath::Clamp(FMath::DegreesToRadians(LoseAngleDegrees), 0.f, PI)));
 	AffiliationFlags = SenseConfig.DetectionByAffiliation.GetAsFlags();
 	// keep the special value of FAISystem::InvalidRange (-1.f) if it's set.
 	AutoSuccessRangeSqFromLastSeenLocation = (SenseConfig.AutoSuccessRangeFromLastSeenLocation == FAISystem::InvalidRange) ? FAISystem::InvalidRange : FMath::Square(SenseConfig.AutoSuccessRangeFromLastSeenLocation);
 }
 
 UAISense_Sight::FDigestedSightProperties::FDigestedSightProperties()
-	: PeripheralVisionAngleCos(0.f), LosePeripheralVisionAngleCos(0.f), SightRadiusSq(-1.f), AutoSuccessRangeSqFromLastSeenLocation(FAISystem::InvalidRange), LoseSightRadiusSq(-1.f), PointOfViewBackwardOffset(0.0f), NearClippingRadiusSq(0.0f)
+	: PeripheralVisionAngleCos(0.f), SightRadiusSq(-1.f), AutoSuccessRangeSqFromLastSeenLocation(FAISystem::InvalidRange), LoseSightRadiusSq(-1.f), PointOfViewBackwardOffset(0.0f), NearClippingRadiusSq(0.0f)
 {
 	AffiliationFlags = FAISenseAffiliationFilter::DetectAllFlags();
-}
-
-UAISense_Sight::FDigestedSightProperties::FDigestedSightProperties(float InPeripheralVisionAngleDegrees, float InLosePeripheralVisionAngleDegrees, float InSightRadius, float InLoseSightRadius, float InPointOfViewBackwardOffset, float InNearClippingRadius, float InAutoSuccessRangeFromLastSeenLocation, uint8 InAffiliationFlags)
-{
-	SightRadiusSq = FMath::Square(InSightRadius + InPointOfViewBackwardOffset);
-	LoseSightRadiusSq = FMath::Square(InLoseSightRadius + InPointOfViewBackwardOffset);
-	PointOfViewBackwardOffset = InPointOfViewBackwardOffset;
-	NearClippingRadiusSq = FMath::Square(InNearClippingRadius);
-	PeripheralVisionAngleCos = FMath::Cos(FMath::Clamp(FMath::DegreesToRadians(InPeripheralVisionAngleDegrees), 0.f, PI));
-	LosePeripheralVisionAngleCos = FMath::Min(PeripheralVisionAngleCos,
-		FMath::Cos(FMath::Clamp(FMath::DegreesToRadians(InLosePeripheralVisionAngleDegrees), 0.f, PI)));
-	AffiliationFlags = InAffiliationFlags;
-	// keep the special value of FAISystem::InvalidRange (-1.f) if it's set.
-	AutoSuccessRangeSqFromLastSeenLocation = (InAutoSuccessRangeFromLastSeenLocation == FAISystem::InvalidRange) ? FAISystem::InvalidRange : FMath::Square(InAutoSuccessRangeFromLastSeenLocation);
 }
 
 //----------------------------------------------------------------------//
@@ -197,13 +177,13 @@ void UAISense_Sight::PostInitProperties()
 	HighImportanceDistanceSquare = FMath::Square(HighImportanceQueryDistanceThreshold);
 }
 
-bool UAISense_Sight::ShouldAutomaticallySeeTarget(const FDigestedSightProperties& PropDigest, FAISightQuery* SightQuery, FPerceptionListener& Listener, AActor* TargetActor, const FVector& TargetLocation, float& OutStimulusStrength) const
+bool UAISense_Sight::ShouldAutomaticallySeeTarget(const FDigestedSightProperties& PropDigest, FAISightQuery* SightQuery, FPerceptionListener& Listener, AActor* TargetActor, float& OutStimulusStrength) const
 {
 	OutStimulusStrength = 1.0f;
 
 	if ((PropDigest.AutoSuccessRangeSqFromLastSeenLocation != FAISystem::InvalidRange) && (SightQuery->LastSeenLocation != FAISystem::InvalidLocation))
 	{
-		const FVector::FReal DistanceToLastSeenLocationSq = FVector::DistSquared(TargetLocation, SightQuery->LastSeenLocation);
+		const FVector::FReal DistanceToLastSeenLocationSq = FVector::DistSquared(TargetActor->GetActorLocation(), SightQuery->LastSeenLocation);
 		return (DistanceToLastSeenLocationSq <= PropDigest.AutoSuccessRangeSqFromLastSeenLocation);
 	}
 
@@ -382,15 +362,15 @@ float UAISense_Sight::Update()
 		FPerceptionListener& Listener = ListenersMap[SightQuery->ObserverId];
 		FAISightTarget& Target = ObservedTargets[SightQuery->TargetId];
 
-		AActor* TargetActor = Target.PerceptionTarget.GetActor();
-		const bool bHasListener = Listener.Listener.IsValid();
-		ensure(bHasListener);
+		AActor* TargetActor = Target.Target.Get();
+		UAIPerceptionComponent* ListenerPtr = Listener.Listener.Get();
+		ensure(ListenerPtr);
 
 		// @todo figure out what should we do if not valid
-		if (bHasListener && Target.PerceptionTarget.IsValid())
+		if (TargetActor && ListenerPtr)
 		{
 			const FDigestedSightProperties& PropDigest = DigestedProperties[SightQuery->ObserverId];
-			const AActor* ListenerBodyActor = Listener.GetBodyActor();
+			const AActor* ListenerBodyActor = ListenerPtr->GetBodyActor();
 			float StimulusStrength = DefaultStimulusStrength;
 			FVector SeenLocation(0.f);
 			int32 NumberOfLoSChecksPerformed = 0;
@@ -411,8 +391,8 @@ float UAISense_Sight::Update()
 
 				const bool bIsVisible = VisibilityResult == EVisibilityResult::Visible;
 				const bool bWasVisible = SightQuery->GetLastResult();
-				const FVector TargetLocation = Target.GetPerceptionLocation();
-				UpdateQueryVisibilityStatus(*SightQuery, Listener, bIsVisible, SeenLocation, StimulusStrength, Target.PerceptionTarget, TargetLocation);
+				const FVector TargetLocation = TargetActor->GetActorLocation();
+				UpdateQueryVisibilityStatus(*SightQuery, Listener, bIsVisible, SeenLocation, StimulusStrength, *TargetActor, TargetLocation);
 
 				const float SightRadiusSq = bWasVisible ? PropDigest.LoseSightRadiusSq : PropDigest.SightRadiusSq;
 				SightQuery->Importance = CalcQueryImportance(Listener, TargetLocation, SightRadiusSq);
@@ -430,7 +410,7 @@ float UAISense_Sight::Update()
 		{
 			// put this index to "to be removed" array
 			QueryOperations.Add( FQueryOperation(bIsInRangeQuery, EOperationType::Remove, bIsInRangeQuery ? InRangeIndex : OutOfRangeIndex) );
-			if (Target.PerceptionTarget.IsValid() == false)
+			if (TargetActor == nullptr)
 			{
 				InvalidTargets.AddUnique(SightQuery->TargetId);
 			}
@@ -513,8 +493,7 @@ float UAISense_Sight::Update()
 
 		if (InvalidTargets.Num() > 0)
 		{
-			// Actor sources are unregistered by UAIPerceptionSystem::OnPerceptionStimuliSourceEndPlay; a non-actor
-			// perceivable has no EndPlay hook and has to call UnregisterTarget itself. Reaching here means neither did.
+			// this should not be happening since UAIPerceptionSystem::OnPerceptionStimuliSourceEndPlay introduction
 			UE_VLOG(GetPerceptionSystem(), LogAIPerception, Error, TEXT("Invalid sight targets found during UAISense_Sight::Update call"));
 
 			for (const auto& TargetId : InvalidTargets)
@@ -538,20 +517,16 @@ UAISense_Sight::EVisibilityResult UAISense_Sight::ComputeVisibility(UWorld* Worl
 {
 	SCOPE_CYCLE_COUNTER(STAT_AI_Sense_Sight_ComputeVisibility);
 
-	const FVector TargetLocation = Target.GetPerceptionLocation();
-
-	// @Note that automagical "seeing" does not care about sight range nor vision cone.
-	const bool bShouldAutomaticallySeeTarget = ShouldAutomaticallySeeTarget(PropDigest, &SightQuery, Listener, TargetActor, TargetLocation, OutStimulusStrength);
-	if (bShouldAutomaticallySeeTarget)
+	// @Note that automagical "seeing" does not care about sight range nor vision cone
+	if (ShouldAutomaticallySeeTarget(PropDigest, &SightQuery, Listener, TargetActor, OutStimulusStrength))
 	{
 		OutSeenLocation = FAISystem::InvalidLocation;
 		return EVisibilityResult::Visible;
 	}
 
-	const bool bWasSeen = SightQuery.GetLastResult();
-	const float SightRadiusSq = bWasSeen ? PropDigest.LoseSightRadiusSq : PropDigest.SightRadiusSq;
-	const float VisionAngleCos = bWasSeen ? PropDigest.LosePeripheralVisionAngleCos : PropDigest.PeripheralVisionAngleCos;
-	if (!FAISystem::CheckIsTargetInSightCone(Listener.CachedLocation, Listener.CachedDirection, VisionAngleCos, PropDigest.PointOfViewBackwardOffset, PropDigest.NearClippingRadiusSq, SightRadiusSq, TargetLocation))
+	const FVector TargetLocation = TargetActor->GetActorLocation();
+	const float SightRadiusSq = SightQuery.GetLastResult() ? PropDigest.LoseSightRadiusSq : PropDigest.SightRadiusSq;
+	if (!FAISystem::CheckIsTargetInSightCone(Listener.CachedLocation, Listener.CachedDirection, PropDigest.PeripheralVisionAngleCos, PropDigest.PointOfViewBackwardOffset, PropDigest.NearClippingRadiusSq, SightRadiusSq, TargetLocation))
 	{
 		return EVisibilityResult::NotVisible;
 	}
@@ -563,7 +538,6 @@ UAISense_Sight::EVisibilityResult UAISense_Sight::ComputeVisibility(UWorld* Worl
 		Context.SightQueryID = FAISightQueryID(SightQuery);
 		Context.ObserverLocation = Listener.CachedLocation;
 		Context.IgnoreActor = ListenerActor;
-		Context.Observer = Listener.Listener.Get();
 		Context.bWasVisible = &bWasVisible;
 
 		const EVisibilityResult Result = SightTargetInterface->CanBeSeenFrom(Context, OutSeenLocation, OutNumberOfLoSChecksPerformed, OutNumberOfAsyncLosCheckRequested, OutStimulusStrength, &SightQuery.UserData, &OnPendingCanBeSeenQueryProcessedDelegate);
@@ -574,11 +548,10 @@ UAISense_Sight::EVisibilityResult UAISense_Sight::ComputeVisibility(UWorld* Worl
 		}
 		return Result;
 	}
-	else if (TargetActor != nullptr)
+	else
 	{
-		// we need to do tests ourselves -- only possible against an actor, which a trace hit can be attributed to
-		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AILineOfSight), true);
-		Listener.AddLineOfSightExclusions(QueryParams);
+		// we need to do tests ourselves
+		const FCollisionQueryParams QueryParams = FCollisionQueryParams(SCENE_QUERY_STAT(AILineOfSight), true, ListenerActor);
 		if (bUseAsynchronousTraceForDefaultSightQueries)
 		{
 			const FTraceHandle TraceHandle = World->AsyncLineTraceByChannel(EAsyncTraceType::Single, Listener.CachedLocation, TargetLocation, DefaultSightCollisionChannel, QueryParams, FCollisionResponseParams::DefaultResponseParam, &OnPendingTraceQueryProcessedDelegate);
@@ -611,42 +584,37 @@ UAISense_Sight::EVisibilityResult UAISense_Sight::ComputeVisibility(UWorld* Worl
 			}
 		}
 	}
-	else
+}
+
+void UAISense_Sight::UpdateQueryVisibilityStatus(FAISightQuery& SightQuery, FPerceptionListener& Listener, const bool bIsVisible, const FVector& SeenLocation, const float StimulusStrength, AActor* TargetActor, const FVector& TargetLocation) const
+{
+	if (TargetActor)
 	{
-		ensureMsgf(false, TEXT("Sight target %u has neither IAISightTargetInterface nor a backing actor; it cannot be seen."), SightQuery.TargetId.GetValue());
-		return EVisibilityResult::NotVisible;
+		UpdateQueryVisibilityStatus(SightQuery, Listener, bIsVisible, SeenLocation, StimulusStrength, *TargetActor, TargetLocation);
 	}
 }
 
-void UAISense_Sight::UpdateQueryVisibilityStatus(FAISightQuery& SightQuery, FPerceptionListener& Listener, const bool bIsVisible, const FVector& SeenLocation, const float StimulusStrength, const FPerceptionTarget& Target, const FVector& TargetLocation) const
+void UAISense_Sight::UpdateQueryVisibilityStatus(FAISightQuery& SightQuery, FPerceptionListener& Listener, const bool bIsVisible, const FVector& SeenLocation, const float StimulusStrength, AActor& TargetActor, const FVector& TargetLocation) const
 {
 	if (bIsVisible)
 	{
 		const bool bHasValidSeenLocation = SeenLocation != FAISystem::InvalidLocation;
-		const FAIStimulus Stimulus(*this, StimulusStrength, bHasValidSeenLocation ? SeenLocation : SightQuery.LastSeenLocation, Listener.CachedLocation);
-		Listener.RegisterStimulus(Target, Stimulus);
+		Listener.RegisterStimulus(&TargetActor, FAIStimulus(*this, StimulusStrength, bHasValidSeenLocation ? SeenLocation : SightQuery.LastSeenLocation, Listener.CachedLocation));
 		SightQuery.SetLastResult(true);
 		if (bHasValidSeenLocation)
 		{
 			SightQuery.LastSeenLocation = SeenLocation;
 		}
 	}
-	// communicate failure only if we've seen given target before
+	// communicate failure only if we've seen given actor before
 	else if (SightQuery.GetLastResult())
 	{
-		const FAIStimulus Stimulus(*this, 0.f, TargetLocation, Listener.CachedLocation, FAIStimulus::SensingFailed);
-		Listener.RegisterStimulus(Target, Stimulus);
+		Listener.RegisterStimulus(&TargetActor, FAIStimulus(*this, 0.f, TargetLocation, Listener.CachedLocation, FAIStimulus::SensingFailed));
 		SightQuery.SetLastResult(false);
 		SightQuery.LastSeenLocation = FAISystem::InvalidLocation;
 	}
 
-	const AActor* const TargetActor = Target.GetActor();
-	SIGHT_LOG_SEGMENT(Listener.GetBodyActor(), Listener.CachedLocation, TargetLocation, bIsVisible ? FColor::Green : FColor::Red, TEXT("Target: %s"), TargetActor ? *TargetActor->GetName() : TEXT("Perceivable target"));
-}
-
-void UAISense_Sight::UpdateQueryVisibilityStatus(FAISightQuery& SightQuery, FPerceptionListener& Listener, const bool bIsVisible, const FVector& SeenLocation, const float StimulusStrength, AActor& TargetActor, const FVector& TargetLocation) const
-{
-	UpdateQueryVisibilityStatus(SightQuery, Listener, bIsVisible, SeenLocation, StimulusStrength, FPerceptionTarget::Make(&TargetActor), TargetLocation);
+	SIGHT_LOG_SEGMENT(Listener.GetBodyActor(), Listener.CachedLocation, TargetLocation, bIsVisible ? FColor::Green : FColor::Red, TEXT("Target: %s"), *TargetActor.GetName());
 }
 
 void UAISense_Sight::OnPendingCanBeSeenQueryProcessed(const FAISightQueryID& QueryID, const bool bIsVisible, const float StimulusStrength, const FVector& SeenLocation, const TOptional<int32>& UserData)
@@ -687,12 +655,11 @@ void UAISense_Sight::OnPendingTraceQueryProcessed(const FTraceHandle& TraceHandl
 		return;
 	}
 
-	FPerceptionTarget PerceptionTarget;
+	AActor* TargetActor = nullptr;
 	if (const FAISightTarget* Target = ObservedTargets.Find(SightQueriesPending[QueryIdx].TargetId))
 	{
-		PerceptionTarget = Target->PerceptionTarget;
+		TargetActor = Target->Target.Get();
 	}
-	AActor* TargetActor = PerceptionTarget.GetActor();
 	const bool bIsVisible = UE::AISense_Sight::IsTraceConsideredVisible(TraceDatum.OutHits.Num() > 0 ? &TraceDatum.OutHits[0] : nullptr, TargetActor);
 
 	OnPendingQueryProcessed(QueryIdx, bIsVisible, DefaultStimulusStrength, TraceDatum.End, NullOpt, TargetActor);
@@ -711,28 +678,25 @@ void UAISense_Sight::OnPendingQueryProcessed(const int32 SightQueryIndex, const 
 		return;
 	}
 
-	const FAISightTarget* Target = ObservedTargets.Find(SightQuery.TargetId);
-	AActor* TargetActor = InTargetActor.IsSet() ? InTargetActor.GetValue()
-		: (Target ? Target->PerceptionTarget.GetActor() : nullptr);
-
-	const bool bWasVisible = SightQuery.GetLastResult();
-	FPerceptionTarget PerceptionTarget;
-	if (TargetActor != nullptr)
+	AActor* TargetActor = nullptr;
+	if (InTargetActor.IsSet())
 	{
-		PerceptionTarget = Target ? Target->PerceptionTarget : FPerceptionTarget::Make(TargetActor);
+		TargetActor = InTargetActor.GetValue();
 	}
 	else
 	{
-		// Target with no actor: resolve identity through the handle; bail on a stale target.
-		if (Target == nullptr || !Target->PerceptionTarget.IsValid())
-		{
-			return;
-		}
-		PerceptionTarget = Target->PerceptionTarget;
+		const FAISightTarget* Target = ObservedTargets.Find(SightQuery.TargetId);
+		TargetActor = Target ? Target->Target.Get() : nullptr;
 	}
-	// Location comes from the handle so a target never resolves to two different locations across sight paths.
-	const FVector TargetLocation = PerceptionTarget.GetPerceptionLocation();
-	UpdateQueryVisibilityStatus(SightQuery, *Listener, bIsVisible, SeenLocation, StimulusStrength, PerceptionTarget, TargetLocation);
+
+	if (TargetActor == nullptr)
+	{
+		return;
+	}
+
+	const bool bWasVisible = SightQuery.GetLastResult();
+	const FVector TargetLocation = TargetActor->GetActorLocation();
+	UpdateQueryVisibilityStatus(SightQuery, *Listener, bIsVisible, SeenLocation, StimulusStrength, *TargetActor, TargetLocation);
 
 	if (UserData.IsSet())
 	{
@@ -778,16 +742,16 @@ void UAISense_Sight::UnregisterSource(AActor& SourceActor)
 {
 	UE_MT_SCOPED_WRITE_ACCESS(QueriesListAccessDetector);
 
-	const FAISightTarget::FTargetId AsTargetId = FPerceptionTargetId(SourceActor.GetUniqueID());
+	const FAISightTarget::FTargetId AsTargetId = SourceActor.GetUniqueID();
 	FAISightTarget AsTarget;
 
 	if (ObservedTargets.RemoveAndCopyValue(AsTargetId, AsTarget) 
 		&& (SightQueriesInRange.Num() + SightQueriesOutOfRange.Num() + SightQueriesPending.Num()) > 0)
 	{
-		AActor* TargetActor = AsTarget.PerceptionTarget.GetActor();
+		AActor* TargetActor = AsTarget.Target.Get();
 
 		// notify all interested observers that this source is no longer
-		// visible
+		// visible		
 		FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
 		AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 		auto RemoveQuery = [this,&ListenersMap,&AsTargetId,&TargetActor](TArray<FAISightQuery>& SightQueries, const int32 QueryIndex)->EReverseForEachResult
@@ -817,54 +781,12 @@ void UAISense_Sight::UnregisterSource(AActor& SourceActor)
 	}
 }
 
-void UAISense_Sight::UnregisterTarget(const FAISightTarget::FTargetId& AsTargetId)
-{
-	UE_MT_SCOPED_WRITE_ACCESS(QueriesListAccessDetector);
-
-	FAISightTarget AsTarget;
-
-	if (ObservedTargets.RemoveAndCopyValue(AsTargetId, AsTarget)
-		&& (SightQueriesInRange.Num() + SightQueriesOutOfRange.Num() + SightQueriesPending.Num()) > 0)
-	{
-		// notify all interested observers that this target is no longer visible
-		FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
-		AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
-		const FPerceptionTarget AsPerceptionTarget = AsTarget.PerceptionTarget;
-		auto RemoveQuery = [this,&ListenersMap,&AsTargetId,AsPerceptionTarget](TArray<FAISightQuery>& SightQueries, const int32 QueryIndex)->EReverseForEachResult
-		{
-			FAISightQuery* SightQuery = &SightQueries[QueryIndex];
-			if (SightQuery->TargetId == AsTargetId)
-			{
-				if (SightQuery->GetLastResult() && AsPerceptionTarget.IsValid())
-				{
-					FPerceptionListener& Listener = ListenersMap[SightQuery->ObserverId];
-					ensure(Listener.Listener.IsValid());
-
-					const FAIStimulus LostStimulus(*this, 0.f, SightQuery->LastSeenLocation, Listener.CachedLocation, FAIStimulus::SensingFailed);
-					Listener.RegisterStimulus(AsPerceptionTarget, LostStimulus);
-				}
-
-				SightQueries.RemoveAtSwap(QueryIndex, EAllowShrinking::No);
-				return EReverseForEachResult::Modified;
-			}
-			return EReverseForEachResult::UnTouched;
-		};
-		ReverseForEach(SightQueriesInRange, RemoveQuery);
-		if (ReverseForEach(SightQueriesOutOfRange, RemoveQuery) == EReverseForEachResult::Modified)
-		{
-			bSightQueriesOutOfRangeDirty = true;
-		}
-		ReverseForEach(SightQueriesPending, RemoveQuery);
-	}
-}
-
 bool UAISense_Sight::RegisterTarget(AActor& TargetActor, const TFunction<void(FAISightQuery&)>& OnAddedFunc /*= nullptr*/)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AI_Sense_Sight_RegisterTarget);
-
-	// Actor special case: resolve/wire the target from the actor, then defer to the data-first query generation.
-	FAISightTarget* SightTarget = ObservedTargets.Find(FPerceptionTargetId(TargetActor.GetUniqueID()));
-
+	
+	FAISightTarget* SightTarget = ObservedTargets.Find(TargetActor.GetUniqueID());
+	
 	// Check if the target is recycled OR new
 	if (SightTarget == nullptr || SightTarget->GetTargetActor() != &TargetActor)
 	{
@@ -872,14 +794,14 @@ bool UAISense_Sight::RegisterTarget(AActor& TargetActor, const TFunction<void(FA
 
 		SightTarget = &(ObservedTargets.Add(NewSightTarget.TargetId, NewSightTarget));
 
-		// we're looking at components first and only if nothing is found we proceed to check
-		// if the TargetActor implements IAISightTargetInterface. The advantage of doing it in
+		// we're looking at components first and only if nothing is found we proceed to check 
+		// if the TargetActor implements IAISightTargetInterface. The advantage of doing it in 
 		// this order is that you can have components override the original Actor's implementation
 		if (IAISightTargetInterface* InterfaceComponent = TargetActor.FindComponentByInterface<IAISightTargetInterface>())
 		{
 			SightTarget->WeakSightTargetInterface = InterfaceComponent;
 		}
-		else
+		else 
 		{
 			SightTarget->WeakSightTargetInterface = Cast<IAISightTargetInterface>(&TargetActor);
 		}
@@ -888,75 +810,23 @@ bool UAISense_Sight::RegisterTarget(AActor& TargetActor, const TFunction<void(FA
 	// set/update data
 	SightTarget->TeamId = FGenericTeamId::GetTeamIdentifier(&TargetActor);
 
-	return GenerateQueriesForTarget(*SightTarget, OnAddedFunc);
-}
-
-bool UAISense_Sight::RegisterTarget(TNotNull<IAIPerceivableInterface*> Perceivable, const TFunction<void(FAISightQuery&)>& OnAddedFunc /*= nullptr*/)
-{
-	SCOPE_CYCLE_COUNTER(STAT_AI_Sense_Sight_RegisterTarget);
-
-	// Perceivable special case: wire the target from the interface, then defer to data-first generation.
-	const FAISightTarget::FTargetId TargetId = FPerceptionTargetId(CastChecked<UObject>(NotNullGet(Perceivable))->GetUniqueID());
-	if (TargetId == FAISightTarget::InvalidTargetId)
-	{
-		return false;
-	}
-
-	// A perceivable has no actor view, so visibility can only ever resolve through IAISightTargetInterface.
-	// Reject here rather than generating a query per listener that can never be satisfied.
-	if (Cast<IAISightTargetInterface>(NotNullGet(Perceivable)) == nullptr)
-	{
-		ensureMsgf(false, TEXT("Sight target %u does not implement IAISightTargetInterface; it cannot be seen."), TargetId.GetValue());
-		return false;
-	}
-
-	FAISightTarget* SightTarget = ObservedTargets.Find(TargetId);
-	if (SightTarget == nullptr)
-	{
-		FAISightTarget NewSightTarget(Perceivable, Perceivable->GetPerceptionTeamId());
-		SightTarget = &(ObservedTargets.Add(NewSightTarget.TargetId, NewSightTarget));
-	}
-	else
-	{
-		// Refresh the handles in case the perceivable was recycled under the same id. A perceivable row has no
-		// actor view, so clear it in case the id previously belonged to an actor.
-		SightTarget->PerceptionTarget = FPerceptionTarget::Make(Perceivable);
-		SightTarget->WeakSightTargetInterface = Cast<IAISightTargetInterface>(NotNullGet(Perceivable));
-	}
-
-	// set/update data
-	SightTarget->TeamId = Perceivable->GetPerceptionTeamId();
-
-	return GenerateQueriesForTarget(*SightTarget, OnAddedFunc);
-}
-
-bool UAISense_Sight::GenerateQueriesForTarget(FAISightTarget& SightTarget, const TFunction<void(FAISightQuery&)>& OnAddedFunc /*= nullptr*/)
-{
-	const AActor* TargetActor = SightTarget.GetTargetActor();
-	const UObject* const PerceivableObject = Cast<UObject>(SightTarget.PerceptionTarget.GetPerceivable());
-	const FVector TargetLocation = SightTarget.GetPerceptionLocation();
-
+	// generate all pairs and add them to current Sight Queries
 	bool bNewQueriesAdded = false;
 	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
 	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
+	const FVector TargetLocation = TargetActor.GetActorLocation();
 
 	for (AIPerception::FListenerMap::TConstIterator ItListener(ListenersMap); ItListener; ++ItListener)
 	{
 		const FPerceptionListener& Listener = ItListener->Value;
-		if (!Listener.HasSense(GetSenseID()))
-		{
-			continue;
-		}
-		// Skip self-perception: a listener whose body actor is the target, or whose backing object backs the perceivable.
-		if ((TargetActor != nullptr && Listener.GetBodyActor() == TargetActor)
-			|| (PerceivableObject != nullptr && Listener.Listener.GetObject() == PerceivableObject))
+		if (!Listener.HasSense(GetSenseID()) || Listener.GetBodyActor() == &TargetActor)
 		{
 			continue;
 		}
 
 		const FDigestedSightProperties& PropDigest = DigestedProperties[Listener.GetListenerID()];
 		const IGenericTeamAgentInterface* ListenersTeamAgent = Listener.GetTeamAgent();
-		if (RegisterNewQuery(Listener, ListenersTeamAgent, TargetActor, SightTarget.TargetId, TargetLocation, SightTarget.TeamId, PropDigest, OnAddedFunc))
+		if (RegisterNewQuery(Listener, ListenersTeamAgent, TargetActor, SightTarget->TargetId, TargetLocation, PropDigest, OnAddedFunc))
 		{
 			bNewQueriesAdded = true;
 		}
@@ -973,7 +843,7 @@ bool UAISense_Sight::GenerateQueriesForTarget(FAISightTarget& SightTarget, const
 
 void UAISense_Sight::OnNewListenerImpl(const FPerceptionListener& NewListener)
 {
-	IAIPerceptionObserverInterface* NewListenerPtr = NewListener.Listener.Get();
+	UAIPerceptionComponent* NewListenerPtr = NewListener.Listener.Get();
 	check(NewListenerPtr);
 	const UAISenseConfig_Sight* SenseConfig = Cast<const UAISenseConfig_Sight>(NewListenerPtr->GetSenseConfig(GetSenseID()));
 	check(SenseConfig);
@@ -992,24 +862,14 @@ void UAISense_Sight::GenerateQueriesForListener(const FPerceptionListener& Liste
 	// create sight queries with all legal targets
 	for (FTargetsContainer::TConstIterator ItTarget(ObservedTargets); ItTarget; ++ItTarget)
 	{
-		const FAISightTarget& SightTarget = ItTarget->Value;
-		const AActor* TargetActor = SightTarget.GetTargetActor();
-		const UObject* const PerceivableObject = Cast<UObject>(SightTarget.PerceptionTarget.GetPerceivable());
-
-		// A target with no actor must have a live perceivable handle to be seen.
-		if (TargetActor == nullptr && PerceivableObject == nullptr)
-		{
-			continue;
-		}
-		// Skip self-perception: the listener's body actor is the target, or the listener's backing object backs the perceivable.
-		if ((TargetActor != nullptr && TargetActor == Avatar)
-			|| (PerceivableObject != nullptr && PerceivableObject == Listener.Listener.GetObject()))
+		const AActor* TargetActor = ItTarget->Value.GetTargetActor();
+		if (TargetActor == nullptr || TargetActor == Avatar)
 		{
 			continue;
 		}
 
-		const FVector TargetLocation = SightTarget.GetPerceptionLocation();
-		if (RegisterNewQuery(Listener, ListenersTeamAgent, TargetActor, ItTarget->Key, TargetLocation, SightTarget.TeamId, PropertyDigest, OnAddedFunc))
+		const FVector TargetLocation = TargetActor->GetActorLocation();
+		if (RegisterNewQuery(Listener, ListenersTeamAgent, *TargetActor, ItTarget->Key, TargetLocation, PropertyDigest, OnAddedFunc))
 		{
 			bNewQueriesAdded = true;
 		}
@@ -1022,14 +882,9 @@ void UAISense_Sight::GenerateQueriesForListener(const FPerceptionListener& Liste
 	}
 }
 
-bool UAISense_Sight::RegisterNewQuery(const FPerceptionListener& Listener, const IGenericTeamAgentInterface* ListenersTeamAgent, const AActor* TargetActor, const FAISightTarget::FTargetId& TargetId, const FVector& TargetLocation, FGenericTeamId TargetTeamId, const FDigestedSightProperties& PropDigest, const TFunction<void(FAISightQuery&)>& OnAddedFunc)
+bool UAISense_Sight::RegisterNewQuery(const FPerceptionListener& Listener, const IGenericTeamAgentInterface* ListenersTeamAgent, const AActor& TargetActor, const FAISightTarget::FTargetId& TargetId, const FVector& TargetLocation, const FDigestedSightProperties& PropDigest, const TFunction<void(FAISightQuery&)>& OnAddedFunc)
 {
-	// An actor target exposes a team agent we can ask attitude of (faction-aware). A perceivable target carries no
-	// AActor, so gate on team ids directly.
-	const bool bShouldSenseTeam = TargetActor
-		? FAISenseAffiliationFilter::ShouldSenseTeam(ListenersTeamAgent, *TargetActor, PropDigest.AffiliationFlags)
-		: FAISenseAffiliationFilter::ShouldSenseTeam(ListenersTeamAgent ? ListenersTeamAgent->GetGenericTeamId() : Listener.TeamIdentifier, TargetTeamId, PropDigest.AffiliationFlags);
-	if (!bShouldSenseTeam)
+	if (!FAISenseAffiliationFilter::ShouldSenseTeam(ListenersTeamAgent, TargetActor, PropDigest.AffiliationFlags))
 	{
 		return false;
 	}
@@ -1064,12 +919,11 @@ void UAISense_Sight::OnListenerUpdateImpl(const FPerceptionListener& UpdatedList
 	// 2. proceed as if it was a new listener
 
 	// see if this listener is a Target as well
-	const FAISightTarget::FTargetId AsTargetId = FPerceptionTargetId(UpdatedListener.GetBodyActorUniqueID());
+	const FAISightTarget::FTargetId AsTargetId = UpdatedListener.GetBodyActorUniqueID();
 	FAISightTarget* AsTarget = ObservedTargets.Find(AsTargetId);
 	if (AsTarget != nullptr)
 	{
-		// A listener body is an actor, so its target row resolves back to that actor while live.
-		if (AActor* AsTargetActor = AsTarget->PerceptionTarget.GetActor())
+		if (AsTarget->Target.IsValid())
 		{
 			// if still a valid target then backup list of observers for which the listener was visible to restore in the newly created queries
 			TSet<FPerceptionListenerID> LastVisibleObservers;
@@ -1081,7 +935,7 @@ void UAISense_Sight::OnListenerUpdateImpl(const FPerceptionListener& UpdatedList
 				}
 			});
 
-			RegisterTarget(*AsTargetActor, [&LastVisibleObservers](FAISightQuery& Query)
+			RegisterTarget(*(AsTarget->Target.Get()), [&LastVisibleObservers](FAISightQuery& Query)
 			{
 				Query.SetLastResult(LastVisibleObservers.Contains(Query.ObserverId));
 			});
@@ -1223,14 +1077,9 @@ void UAISense_Sight::RemoveAllQueriesToTarget_Internal(const FAISightTarget::FTa
 
 void UAISense_Sight::OnListenerForgetsActor(const FPerceptionListener& Listener, AActor& ActorToForget)
 {
-	// An actor target is keyed by its GetUniqueID(); forget it through the shared TargetId path.
-	OnListenerForgetsTarget(Listener, FPerceptionTargetId(ActorToForget.GetUniqueID()));
-}
-
-void UAISense_Sight::OnListenerForgetsTarget(const FPerceptionListener& Listener, FPerceptionTargetId TargetId)
-{
 	const FPerceptionListenerID ListenerId = Listener.GetListenerID();
-
+	const uint32 TargetId = ActorToForget.GetUniqueID();
+	
 	auto ForgetPreviousResult = [&ListenerId, &TargetId](FAISightQuery& SightQuery)->EForEachResult
 	{
 		if (SightQuery.ObserverId == ListenerId && SightQuery.TargetId == TargetId)

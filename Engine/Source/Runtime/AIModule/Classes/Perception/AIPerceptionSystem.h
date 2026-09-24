@@ -16,7 +16,6 @@
 #include "AIPerceptionSystem.generated.h"
 
 class FGameplayDebuggerCategory;
-class IAIPerceivableInterface;
 class UAIPerceptionComponent;
 class UAISenseEvent;
 
@@ -91,20 +90,8 @@ public:
 
 	inline bool IsSenseInstantiated(const FAISenseID& SenseID) const { return SenseID.IsValid() && Senses.IsValidIndex(SenseID) && Senses[SenseID] != nullptr; }
 
-	/** The instantiated sense for this id, or null if it has not been instantiated. Pair with RegisterSenseClass, which returns the id and instantiates on demand. */
-	inline UAISense* GetSenseInstance(const FAISenseID& SenseID) const { return IsSenseInstantiated(SenseID) ? Senses[SenseID] : nullptr; }
-
-	/** Typed form of GetSenseInstance. Null if the sense is not instantiated or is not of the requested type. */
-	template<typename FSenseClass>
-	FSenseClass* GetSenseInstance() const { return Cast<FSenseClass>(GetSenseInstance(UAISense::GetSenseID<FSenseClass>())); }
-
-	/** Registers listener if not registered. The interface overloads are the implementations; the component
-	 *	overloads forward to them. */
-	AIMODULE_API void UpdateListener(TNotNull<IAIPerceptionObserverInterface*> Listener);
-	AIMODULE_API void UnregisterListener(TNotNull<IAIPerceptionObserverInterface*> Listener);
-	UE_DEPRECATED_FORGAME(6.0, "Use UpdateListener(TNotNull<IAIPerceptionObserverInterface*> Listener).")
+	/** Registers listener if not registered */
 	AIMODULE_API void UpdateListener(UAIPerceptionComponent& Listener);
-	UE_DEPRECATED_FORGAME(6.0, "Use UnregisterListener(TNotNull<IAIPerceptionObserverInterface*> Listener).")
 	AIMODULE_API void UnregisterListener(UAIPerceptionComponent& Listener);
 
 	/** Returns a scoped handle to the listener map. Keep it as a named local for the whole iteration:
@@ -177,7 +164,6 @@ public:
 	AIMODULE_API void UnregisterSource(AActor& SourceActor, const TSubclassOf<UAISense> Sense = {});
 
 	AIMODULE_API void OnListenerForgetsActor(const UAIPerceptionComponent& Listener, AActor& ActorToForget);
-	AIMODULE_API void OnListenerForgetsTarget(TNotNull<const UAIPerceptionComponent*> Listener, FPerceptionTargetId TargetId);
 	AIMODULE_API void OnListenerForgetsAll(const UAIPerceptionComponent& Listener);
 	AIMODULE_API void OnListenerConfigUpdated(FAISenseID SenseID, const UAIPerceptionComponent& Listener);
 
@@ -255,18 +241,18 @@ private:
 	TArray<FPerceptionListenerID> ListenersPendingRemoval;
 
 	/** Listeners whose registration was deferred while iterating; drained by FlushPendingListenerChanges. */
-	TArray<TWeakInterfacePtr<IAIPerceptionObserverInterface>> ListenersPendingRegistration;
+	TArray<TWeakObjectPtr<UAIPerceptionComponent>> ListenersPendingRegistration;
 
 	/** Guards FlushPendingListenerChanges against re-entry from its own add/remove notifications. */
 	bool bFlushingListenerChanges = false;
 
 	/** Adds a listener entry to ListenerContainer and notifies the senses. */
-	void AddListenerToContainer(FPerceptionListenerID ListenerId, TNotNull<IAIPerceptionObserverInterface*> Listener);
+	void AddListenerToContainer(FPerceptionListenerID ListenerId, UAIPerceptionComponent& Listener);
 
 	/** Removes ListenerId from ListenerContainer, notifying the senses. Returns true if an entry was found
-	 *  and removed. When ExpectedListener is non-null, asserts the stored entry is that observer (or has
+	 *  and removed. When ExpectedListener is non-null, asserts the stored entry is that component (or has
 	 *  already been invalidated). */
-	bool RemoveListenerFromContainer(FPerceptionListenerID ListenerId, const IAIPerceptionObserverInterface* ExpectedListener = nullptr);
+	bool RemoveListenerFromContainer(FPerceptionListenerID ListenerId, const UAIPerceptionComponent* ExpectedListener = nullptr);
 
 	/** Applies listener add/removes deferred during iteration; no-op when nothing is pending. */
 	void FlushPendingListenerChanges();

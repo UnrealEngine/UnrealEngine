@@ -16,11 +16,6 @@ namespace UnrealBuildTool.Rules
 					"AIModule",
 				}
 				);
-			
-			if (Target.bBuildDeveloperTools)
-			{
-				PrivateDependencyModuleNames.Add("CQTest");
-			}
 
 			PrecompileForTargets = PrecompileTargetsType.Any;
 

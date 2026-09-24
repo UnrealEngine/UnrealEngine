@@ -59,7 +59,7 @@ UAISense_Touch::UAISense_Touch(const FObjectInitializer& ObjectInitializer) :
 
 void UAISense_Touch::OnNewListenerImpl(const FPerceptionListener& NewListener)
 {
-	IAIPerceptionObserverInterface* ListenerPtr = NewListener.Listener.Get();
+	UAIPerceptionComponent* ListenerPtr = NewListener.Listener.Get();
 	check(ListenerPtr);
 	const UAISenseConfig_Touch* SenseConfig = Cast<const UAISenseConfig_Touch>(ListenerPtr->GetSenseConfig(GetSenseID()));
 	check(SenseConfig);

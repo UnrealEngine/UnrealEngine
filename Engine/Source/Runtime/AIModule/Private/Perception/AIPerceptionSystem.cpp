@@ -7,9 +7,7 @@
 #include "EngineGlobals.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
-#include "Perception/AIPerceivableInterface.h"
 #include "Perception/AIPerceptionComponent.h"
-#include "Perception/AIPerceptionObserverInterface.h"
 #include "Perception/AISenseConfig.h"
 #include "Perception/AISenseEvent.h"
 #include "Perception/AISense_Hearing.h"
@@ -347,21 +345,15 @@ UAIPerceptionSystem* UAIPerceptionSystem::GetCurrent(UWorld& World)
 
 void UAIPerceptionSystem::UpdateListener(UAIPerceptionComponent& Listener)
 {
-	// Forward to the interface implementation - the component is an IAIPerceptionObserverInterface.
-	UpdateListener(static_cast<IAIPerceptionObserverInterface*>(&Listener));
-}
-
-void UAIPerceptionSystem::UpdateListener(TNotNull<IAIPerceptionObserverInterface*> Listener)
-{
 	SCOPE_CYCLE_COUNTER(STAT_AI_PerceptionSys);
 
-	if (!IsValid(Cast<UObject>(NotNullGet(Listener))))
+	if (!IsValid(&Listener))
 	{
 		UnregisterListener(Listener);
 		return;
 	}
 
-	const FPerceptionListenerID ListenerId = Listener->GetListenerId();
+	const FPerceptionListenerID ListenerId = Listener.GetListenerId();
 
 	if (ListenerId != FPerceptionListenerID::InvalidID())
 	{
@@ -379,12 +371,12 @@ void UAIPerceptionSystem::UpdateListener(TNotNull<IAIPerceptionObserverInterface
 	else
 	{
 		const FPerceptionListenerID NewListenerId = FPerceptionListenerID::GetNextID();
-		Listener->StoreListenerId(NewListenerId);
+		Listener.StoreListenerId(NewListenerId);
 
 		if (IsIteratingListeners())
 		{
 			// Defer: adding now could rehash the map under the active iterator.
-			ListenersPendingRegistration.AddUnique(NotNullGet(Listener));
+			ListenersPendingRegistration.AddUnique(&Listener);
 		}
 		else
 		{
@@ -411,22 +403,16 @@ void UAIPerceptionSystem::OnListenerConfigUpdated(FAISenseID SenseID, const UAIP
 	}
 
 	FPerceptionListener& ListenerEntry = ListenerContainer[ListenerId];
-	check(ListenerEntry.Listener.IsValid() && ListenerEntry.Listener.GetObject() == &Listener);
+	check(ListenerEntry.Listener.IsValid() && ListenerEntry.Listener.Get() == &Listener);
 
 	Senses[SenseID]->OnListenerConfigUpdated(ListenerEntry);
 }
 
 void UAIPerceptionSystem::UnregisterListener(UAIPerceptionComponent& Listener)
 {
-	// Forward to the interface implementation - the component is an IAIPerceptionObserverInterface.
-	UnregisterListener(static_cast<IAIPerceptionObserverInterface*>(&Listener));
-}
-
-void UAIPerceptionSystem::UnregisterListener(TNotNull<IAIPerceptionObserverInterface*> Listener)
-{
 	SCOPE_CYCLE_COUNTER(STAT_AI_PerceptionSys);
 
-	const FPerceptionListenerID ListenerId = Listener->GetListenerId();
+	const FPerceptionListenerID ListenerId = Listener.GetListenerId();
 
 	if (ListenerId == FPerceptionListenerID::InvalidID())
 	{
@@ -445,27 +431,27 @@ void UAIPerceptionSystem::UnregisterListener(TNotNull<IAIPerceptionObserverInter
 		}
 
 		// Cancel any deferred registration for this component.
-		ListenersPendingRegistration.RemoveAll([&Listener](const TWeakInterfacePtr<IAIPerceptionObserverInterface>& Pending)
+		ListenersPendingRegistration.RemoveAll([&Listener](const TWeakObjectPtr<UAIPerceptionComponent>& Pending)
 		{
-			return Pending.Get() == NotNullGet(Listener);
+			return Pending.Get() == &Listener;
 		});
 
 		// Mark it unregistered now so a not-yet-inserted (deferred) listener stops being iterated.
-		Listener->StoreListenerId(FPerceptionListenerID::InvalidID());
+		Listener.StoreListenerId(FPerceptionListenerID::InvalidID());
 		return;
 	}
 
 	// Drop any not-yet-flushed registration for this component; it may only be pending (valid id, not in
 	// the map yet) if it was deferred-registered from a scope outside Tick.
-	ListenersPendingRegistration.RemoveAll([&Listener](const TWeakInterfacePtr<IAIPerceptionObserverInterface>& Pending)
+	ListenersPendingRegistration.RemoveAll([&Listener](const TWeakObjectPtr<UAIPerceptionComponent>& Pending)
 	{
-		return Pending.Get() == NotNullGet(Listener);
+		return Pending.Get() == &Listener;
 	});
 
 	// The entry may already be gone (removed by the invalid-listener cleanup loop, or never inserted); the
 	// identity assertion and the found/removed result come from RemoveListenerFromContainer.
-	RemoveListenerFromContainer(ListenerId, NotNullGet(Listener));
-	Listener->StoreListenerId(FPerceptionListenerID::InvalidID());
+	RemoveListenerFromContainer(ListenerId, &Listener);
+	Listener.StoreListenerId(FPerceptionListenerID::InvalidID());
 }
 
 void UAIPerceptionSystem::SnapshotListeners(TArray<FPerceptionListenerSnapshot>& OutSnapshot) const
@@ -495,7 +481,7 @@ void UAIPerceptionSystem::SnapshotListeners(TArray<FPerceptionListenerSnapshot>&
 	}
 }
 
-void UAIPerceptionSystem::AddListenerToContainer(const FPerceptionListenerID ListenerId, TNotNull<IAIPerceptionObserverInterface*> Listener)
+void UAIPerceptionSystem::AddListenerToContainer(const FPerceptionListenerID ListenerId, UAIPerceptionComponent& Listener)
 {
 	// Raw mutation must never happen mid-iteration - callers defer while iterating.
 	ensureMsgf(!IsIteratingListeners(), TEXT("AddListenerToContainer called during listener iteration; registration must defer"));
@@ -507,7 +493,7 @@ void UAIPerceptionSystem::AddListenerToContainer(const FPerceptionListenerID Lis
 	OnNewListener(ListenerContainer[ListenerId]);
 }
 
-bool UAIPerceptionSystem::RemoveListenerFromContainer(const FPerceptionListenerID ListenerId, const IAIPerceptionObserverInterface* ExpectedListener)
+bool UAIPerceptionSystem::RemoveListenerFromContainer(const FPerceptionListenerID ListenerId, const UAIPerceptionComponent* ExpectedListener)
 {
 	// Raw mutation must never happen mid-iteration - callers defer while iterating.
 	ensureMsgf(!IsIteratingListeners(), TEXT("RemoveListenerFromContainer called during listener iteration; removal must defer"));
@@ -544,7 +530,7 @@ void UAIPerceptionSystem::FlushPendingListenerChanges()
 		const TArray<FPerceptionListenerID> RemovalsToProcess = MoveTemp(ListenersPendingRemoval);
 		ListenersPendingRemoval.Reset();
 
-		const TArray<TWeakInterfacePtr<IAIPerceptionObserverInterface>> RegistrationsToProcess = MoveTemp(ListenersPendingRegistration);
+		const TArray<TWeakObjectPtr<UAIPerceptionComponent>> RegistrationsToProcess = MoveTemp(ListenersPendingRegistration);
 		ListenersPendingRegistration.Reset();
 
 		for (const FPerceptionListenerID& ListenerId : RemovalsToProcess)
@@ -552,9 +538,9 @@ void UAIPerceptionSystem::FlushPendingListenerChanges()
 			RemoveListenerFromContainer(ListenerId);
 		}
 
-		for (const TWeakInterfacePtr<IAIPerceptionObserverInterface>& WeakListener : RegistrationsToProcess)
+		for (const TWeakObjectPtr<UAIPerceptionComponent>& WeakListener : RegistrationsToProcess)
 		{
-			IAIPerceptionObserverInterface* ListenerComp = WeakListener.Get();
+			UAIPerceptionComponent* ListenerComp = WeakListener.Get();
 			if (ListenerComp == nullptr)
 			{
 				continue;
@@ -567,7 +553,7 @@ void UAIPerceptionSystem::FlushPendingListenerChanges()
 				continue;
 			}
 
-			AddListenerToContainer(ListenerId, ListenerComp);
+			AddListenerToContainer(ListenerId, *ListenerComp);
 		}
 	}
 }
@@ -662,25 +648,6 @@ void UAIPerceptionSystem::OnListenerForgetsActor(const UAIPerceptionComponent& L
 				if (Sense != nullptr && Sense->NeedsNotificationOnForgetting() && ListenerEntry->HasSense(Sense->GetSenseID()))
 				{
 					Sense->OnListenerForgetsActor(*ListenerEntry, ActorToForget);
-				}
-			}
-		}
-	}
-}
-
-void UAIPerceptionSystem::OnListenerForgetsTarget(TNotNull<const UAIPerceptionComponent*> Listener, FPerceptionTargetId TargetId)
-{
-	const FPerceptionListenerID ListenerId = Listener->GetListenerId();
-
-	if (ListenerId != FPerceptionListenerID::InvalidID())
-	{
-		if (FPerceptionListener* ListenerEntry = ListenerContainer.Find(ListenerId))
-		{
-			for (UAISense* Sense : Senses)
-			{
-				if (Sense != nullptr && Sense->NeedsNotificationOnForgetting() && ListenerEntry->HasSense(Sense->GetSenseID()))
-				{
-					Sense->OnListenerForgetsTarget(*ListenerEntry, TargetId);
 				}
 			}
 		}
