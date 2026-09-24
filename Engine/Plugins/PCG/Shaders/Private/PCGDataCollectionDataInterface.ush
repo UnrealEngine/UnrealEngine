@@ -151,11 +151,11 @@ void StoreBufferInternal_{NameSuffix}_{DataInterfaceName}(uint InAddress, uint I
 
 int GetRemappedAttributeIdInternal_{DataInterfaceName}(int InGraphAttributeId)
 {
-	if (InGraphAttributeId >= {DataInterfaceName}_FirstRemappedAttributeId)
+	// Native attribute IDs never remap; make this constant so native-only readers don't retain the remap buffer binding.
+	if (InGraphAttributeId >= PCG_NUM_RESERVED_ATTRS && InGraphAttributeId >= {DataInterfaceName}_FirstRemappedAttributeId)
 	{
 		// Convert from current compute graph attribute ID present in buffer (required if buffer came from a different upstream compute graph).
-		// Note: InGraphAttributeId should always be >= PCG_NUM_RESERVED_ATTRS, but max() added to appease compilers.
-		return PCG_NUM_RESERVED_ATTRS + {DataInterfaceName}_GraphToBufferAttributeId[max(0, InGraphAttributeId - PCG_NUM_RESERVED_ATTRS)];
+		return PCG_NUM_RESERVED_ATTRS + {DataInterfaceName}_GraphToBufferAttributeId[InGraphAttributeId - PCG_NUM_RESERVED_ATTRS];
 	}
 	else
 	{
