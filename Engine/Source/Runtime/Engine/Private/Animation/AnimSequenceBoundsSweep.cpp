@@ -84,10 +84,13 @@ bool BuildAnimSequencePhysicsBounds(
 	const FReferenceSkeleton& RefSkeleton = SkinnedAsset.GetRefSkeleton();
 	const int32 NumMeshBones = RefSkeleton.GetRawBoneNum();
 	const FAnimSequenceMirrorSnapshot* MirrorSnapshot = Settings.MirrorSnapshot;
-	if (NumMeshBones == 0 || (Settings.bMirrored && (!MirrorSnapshot || !MirrorSnapshot->IsValid())))
+	if (NumMeshBones == 0)
 	{
 		return false;
 	}
+
+	// Without a resolvable mirror table the renderer plays the sequence unmirrored, so sweep that pose instead.
+	const bool bMirrored = Settings.bMirrored && MirrorSnapshot && MirrorSnapshot->IsValid();
 
 	const FBoxSphereBounds AssetBounds = SkinnedAsset.GetBounds();
 	FVector3f BoundsMin(AssetBounds.Origin - AssetBounds.BoxExtent);
@@ -152,7 +155,7 @@ bool BuildAnimSequencePhysicsBounds(
 		}
 
 		const USkeleton* Skeleton = SkinnedAsset.GetSkeleton();
-		if (Settings.bMirrored && Skeleton)
+		if (bMirrored && Skeleton)
 		{
 			// Mirroring a bone reads its partner's pose. Closure bones grow while iterating so partner chains close.
 			const FReferenceSkeleton& SkeletonRefSkeleton = Skeleton->GetReferenceSkeleton();
@@ -184,7 +187,7 @@ bool BuildAnimSequencePhysicsBounds(
 	const TArray<FTransform>& RefPose = RefSkeleton.GetRawRefBonePose();
 	TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseMirrorBones;
 	TCustomBoneIndexArray<FQuat, FCompactPoseBoneIndex> ComponentSpaceRefRotations;
-	if (Settings.bMirrored)
+	if (bMirrored)
 	{
 		TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> SkeletonMirrorBoneIndices;
 		SkeletonMirrorBoneIndices.Reserve(MirrorSnapshot->SkeletonMirrorBoneIndices.Num());
@@ -244,7 +247,7 @@ bool BuildAnimSequencePhysicsBounds(
 			AnimationPoseData.GetPose()[CompactBoneIndices[0]] = AnimatedRoot;
 		}
 
-		if (Settings.bMirrored)
+		if (bMirrored)
 		{
 			FAnimationRuntime::MirrorPose(
 				AnimPose,

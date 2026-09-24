@@ -843,7 +843,7 @@ FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITarg
 	}
 
 	FMemoryHasherBlake3 Writer;
-	FGuid VersionGuid(0xBC5B05C3, 0xB2C3480B, 0x8582B599, 0xE377B44C);
+	FGuid VersionGuid(0x6E2D41A7, 0x93F84C1B, 0xA05E7D32, 0x1C8B9F64);
 	Writer << VersionGuid;
 
 	FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset);

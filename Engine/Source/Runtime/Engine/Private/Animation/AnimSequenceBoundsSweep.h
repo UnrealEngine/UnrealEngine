@@ -22,7 +22,10 @@ struct FAnimSequenceBoundsSweepSettings
 	/** Whether to mirror each sampled pose before evaluating its bounds. */
 	bool bMirrored = false;
 
-	/** Immutable mirror data. Required when bMirrored is true and owned by the caller for the duration of the synchronous sweep. */
+	/**
+	 * Immutable mirror data, owned by the caller for the duration of the synchronous sweep. A missing or invalid snapshot
+	 * sweeps unmirrored even when bMirrored is true, matching how the renderer plays the sequence.
+	 */
 	const FAnimSequenceMirrorSnapshot* MirrorSnapshot = nullptr;
 };
 
