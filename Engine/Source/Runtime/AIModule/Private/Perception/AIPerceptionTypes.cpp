@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Perception/AIPerceptionTypes.h"
-#include "Perception/AIPerceptionComponent.h"
+#include "GameFramework/Actor.h"
+#include "Perception/AIPerceptionObserverInterface.h"
+#include "Perception/AIPerceptionSystem.h"
+#include "Perception/AISense.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIPerceptionTypes)
 
@@ -70,8 +73,8 @@ FPerceptionListener::FPerceptionListener()
 
 }
 
-FPerceptionListener::FPerceptionListener(UAIPerceptionComponent& InListener)
-	: Listener(&InListener)
+FPerceptionListener::FPerceptionListener(TNotNull<IAIPerceptionObserverInterface*> InListener)
+	: Listener(NotNullGet(InListener))
 	, CachedLocation(FVector::ZeroVector)
 	, CachedDirection(FVector::UpVector)
 	, bHasStimulusToProcess(false)
@@ -79,7 +82,7 @@ FPerceptionListener::FPerceptionListener(UAIPerceptionComponent& InListener)
 	, ListenerID(FPerceptionListenerID::InvalidID())
 {
 	UpdateListenerProperties(InListener);
-	ListenerID = InListener.GetListenerId();
+	ListenerID = InListener->GetListenerId();
 }
 
 void FPerceptionListener::CacheLocation()
@@ -90,16 +93,16 @@ void FPerceptionListener::CacheLocation()
 	}
 }
 
-void FPerceptionListener::UpdateListenerProperties(UAIPerceptionComponent& InListener)
+void FPerceptionListener::UpdateListenerProperties(TNotNull<IAIPerceptionObserverInterface*> InListener)
 {
-	verify(&InListener == Listener.Get());
+	verify(NotNullGet(InListener) == Listener.Get());
 
 	// using InListener rather then Listener to avoid slight overhead of TWeakObjectPtr
-	TeamIdentifier = InListener.GetTeamIdentifier();
-	Filter = InListener.GetPerceptionFilter();
+	TeamIdentifier = InListener->GetTeamIdentifier();
+	Filter = InListener->GetPerceptionFilter();
 }
 
-void FPerceptionListener::RegisterStimulus(AActor* Source, const FAIStimulus& Stimulus)
+void FPerceptionListener::RegisterStimulus(const FPerceptionTarget& Source, const FAIStimulus& Stimulus)
 {
 	// Drop stimuli flagged for deferred removal: ProcessStimuli skips this entry, so anything queued now
 	// never drains and would resurface against a later registration of the same component.
@@ -109,47 +112,66 @@ void FPerceptionListener::RegisterStimulus(AActor* Source, const FAIStimulus& St
 		return;
 	}
 
+	IAIPerceptionObserverInterface* PerceptionObserverInterface = Listener.Get();
+	if (!ensureMsgf(PerceptionObserverInterface != nullptr,
+		TEXT("Listener %u lost its observer without unregistering; stimulus dropped."), GetListenerID().Index))
+	{
+		return;
+	}
+
 	bHasStimulusToProcess = true;
-	Listener->RegisterStimulus(Source, Stimulus);
+	PerceptionObserverInterface->RegisterStimulus(Source, Stimulus);
+}
+
+void FPerceptionListener::RegisterStimulus(AActor* Source, const FAIStimulus& Stimulus)
+{
+	RegisterStimulus(FPerceptionTarget::Make(Source), Stimulus);
 }
 
 void FPerceptionListener::ProcessStimuli()
 {
 	ensure(bHasStimulusToProcess);
-	Listener->ProcessStimuli();
+
+	IAIPerceptionObserverInterface* PerceptionObserverInterface = Listener.Get();
+	if (ensureMsgf(PerceptionObserverInterface != nullptr,
+		TEXT("Listener %u lost its observer without unregistering; queued stimuli are dropped."), GetListenerID().Index))
+	{
+		PerceptionObserverInterface->ProcessStimuli();
+	}
+
 	bHasStimulusToProcess = false;
 }
 
-FName FPerceptionListener::GetBodyActorName() const 
+FName FPerceptionListener::GetBodyActorName() const
 {
-	const AActor* OwnerActor = Listener.IsValid() ? Listener->GetBodyActor() : NULL;
+	const AActor* OwnerActor = GetBodyActor();
 	return OwnerActor ? OwnerActor->GetFName() : NAME_None;
 }
 
 uint32 FPerceptionListener::GetBodyActorUniqueID() const
 {
-	const AActor* OwnerActor = Listener.IsValid() ? Listener->GetBodyActor() : nullptr;
+	const AActor* OwnerActor = GetBodyActor();
 	return OwnerActor ? OwnerActor->GetUniqueID() : FAISystem::InvalidUnsignedID;
 }
 
-const AActor* FPerceptionListener::GetBodyActor() const 
-{ 
-	return Listener.IsValid() ? Listener->GetBodyActor() : NULL; 
+const AActor* FPerceptionListener::GetBodyActor() const
+{
+	const IAIPerceptionObserverInterface* PercComponent = Listener.Get();
+	return PercComponent ? PercComponent->GetSelfAsTarget().GetActor() : nullptr;
+}
+
+void FPerceptionListener::AddLineOfSightExclusions(FCollisionQueryParams& OutParams) const
+{
+	if (const IAIPerceptionObserverInterface* PercComponent = Listener.Get())
+	{
+		PercComponent->AddLineOfSightExclusions(OutParams);
+	}
 }
 
 const IGenericTeamAgentInterface* FPerceptionListener::GetTeamAgent() const
 {
-	const UAIPerceptionComponent* PercComponent = Listener.Get();
-	if (PercComponent == NULL)
-	{	// This could be NULL if the Listener is pending kill; in order to get the pointer ANYWAY, we'd need to use
-		// Listener.Get(true) instead.  This issue was hit when using KillPawns cheat at the same moment that pawns
-		// were spawning into the world.
-		return NULL;
-	}
-
-	const AActor* OwnerActor = PercComponent->GetOwner();
-	const IGenericTeamAgentInterface* OwnerTeamAgent = Cast<const IGenericTeamAgentInterface>(OwnerActor);
-	return OwnerTeamAgent != NULL ? OwnerTeamAgent : Cast<const IGenericTeamAgentInterface>(PercComponent->GetBodyActor());
+	const IAIPerceptionObserverInterface* Observer = Listener.Get();
+	return Observer ? Observer->GetTeamAgent() : nullptr;
 }
 
 

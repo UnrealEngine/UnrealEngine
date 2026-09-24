@@ -36,6 +36,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", config, meta=(UIMin = 0.0, ClampMin = 0.0, UIMax = 180.0, ClampMax = 180.0, DisplayName="Peripheral Vision Half Angle", Units="Degrees"))
 	float PeripheralVisionAngleDegrees;
 
+	/** 
+	 * How far to the side AI can keep seeing a target it has ALREADY seen, in degrees, measured the same way
+	 * as PeripheralVisionAngleDegrees.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", config, meta=(UIMin = -1.0, ClampMin = -1.0, UIMax = 180.0, ClampMax = 180.0, DisplayName="Lose Peripheral Vision Half Angle", Units="Degrees"))
+	float LosePeripheralVisionAngleDegrees = -1.f;
+
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", config)
 	FAISenseAffiliationFilter DetectionByAffiliation;

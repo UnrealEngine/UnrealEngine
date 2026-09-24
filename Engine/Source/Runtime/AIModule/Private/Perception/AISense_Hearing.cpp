@@ -89,7 +89,7 @@ void UAISense_Hearing::ReportNoiseEvent(UObject* WorldContextObject, FVector Noi
 
 void UAISense_Hearing::OnNewListenerImpl(const FPerceptionListener& NewListener)
 {
-	UAIPerceptionComponent* ListenerPtr = NewListener.Listener.Get();
+	IAIPerceptionObserverInterface* ListenerPtr = NewListener.Listener.Get();
 	check(ListenerPtr);
 	const UAISenseConfig_Hearing* SenseConfig = Cast<const UAISenseConfig_Hearing>(ListenerPtr->GetSenseConfig(GetSenseID()));
 	check(SenseConfig);
