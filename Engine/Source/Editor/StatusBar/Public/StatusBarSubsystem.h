@@ -189,6 +189,20 @@ public:
 		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
 
 	/**
+	 * Pushes a new status bar message that runs an action when clicked.
+	 * The message is displayed as a hyperlink, and its text is shown as-is rather than parsed as markup.
+	 *
+	 * @param StatusBarName The name of the status bar to push messages to
+	 * @param InMessage The message to display
+	 * @param InHintText Optional hint text. Highlighted to stand out
+	 * @param InIconBrush Custom icon brush. Pass nullptr to use the default help icon
+	 * @param InIconColor Color/opacity for the icon, supports dynamic attributes for pulsing effects
+	 * @param InOnMessageClicked The action to run when the message is clicked
+	 * @return A handle to the message for clearing it later
+	 */
+	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText, const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked);
+
+	/**
 	 * Removes a message from the status bar.  When messages are removed the previous message on the stack (if any) is displayed
 	 *
 	 * @param StatusBarName	The name of the status bar to remove from

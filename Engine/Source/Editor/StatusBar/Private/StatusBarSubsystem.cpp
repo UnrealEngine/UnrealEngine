@@ -739,11 +739,16 @@ FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBa
 FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
 	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
 {
+	return PushStatusBarMessage(StatusBarName, InMessage, InHintText, InIconBrush, InIconColor, FSimpleDelegate());
+}
+
+FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText, const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked)
+{
 	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
 	{
 		FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
 
-		StatusBar->PushMessage(NewHandle, InMessage, InHintText, InIconBrush, InIconColor);
+		StatusBar->PushMessage(NewHandle, InMessage, InHintText, InIconBrush, InIconColor, InOnMessageClicked);
 
 		return NewHandle;
 	}

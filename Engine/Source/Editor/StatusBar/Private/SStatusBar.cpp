@@ -6,6 +6,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Framework/Text/RichTextMarkupProcessing.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -30,7 +31,7 @@
 
 namespace StatusBarNotificationConstants
 {
-	// Delay before a progress notification becomes visible. This is to avoid the status bar to animate and flicker from short lived notifications. 
+	// Delay before a progress notification becomes visible. This is to avoid the status bar to animate and flicker from short lived notifications.
 	const double NotificationDelay = 3.0;
 }
 
@@ -659,11 +660,12 @@ FStatusBarMessage::FStatusBarMessage(const TAttribute<FText>& InMessageText, con
 {}
 
 FStatusBarMessage::FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle,
-	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
+	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked)
 	: MessageText(InMessageText)
 	, HintText(InHintText)
 	, IconBrush(InIconBrush)
 	, IconColor(InIconColor)
+	, OnMessageClicked(InOnMessageClicked)
 	, Handle(InHandle)
 {}
 
@@ -675,7 +677,12 @@ void SStatusBar::PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<
 void SStatusBar::PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
 	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
 {
-	MessageStack.Emplace(InMessage, InHintText, InHandle, InIconBrush, InIconColor);
+	PushMessage(InHandle, InMessage, InHintText, InIconBrush, InIconColor, FSimpleDelegate());
+}
+
+void SStatusBar::PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText, const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked)
+{
+	MessageStack.Emplace(InMessage, InHintText, InHandle, InIconBrush, InIconColor, InOnMessageClicked);
 }
 
 void SStatusBar::PopMessage(FStatusBarMessageHandle InHandle)
@@ -763,7 +770,38 @@ TSharedPtr<SDockTab> SStatusBar::GetParentTab() const
 	return ParentTab.Pin();
 }
 
+static FText MakeMessageText(const FStatusBarMessage& InMessage)
+{
+	if (!InMessage.OnMessageClicked.IsBound())
+	{
+		return InMessage.MessageText.Get();
+	}
+
+	// A clickable message becomes a hyperlink run so the decorator can route the click back to it. Its text is
+	// escaped rather than parsed as markup, since a caller reporting arbitrary text would otherwise break the run.
+	FString EscapedMessage = InMessage.MessageText.Get().ToString();
+	FDefaultRichTextMarkupWriter::EscapeText(EscapedMessage);
+
+	return FText::Format(LOCTEXT("StatusBarMessageHyperlinkFormat", "<a id=\"message\">{0}</>"), FText::FromString(EscapedMessage));
+}
+
 FText SStatusBar::GetStatusBarMessage() const
+{
+	FText FullMessage;
+	if (MessageStack.Num() > 0)
+	{
+		const FStatusBarMessage& MessageData = MessageStack.Top();
+
+		const FText Message = MakeMessageText(MessageData);
+		const FText& HintText = MessageData.HintText.Get();
+
+		FullMessage = HintText.IsEmpty() ? Message : FText::Format(LOCTEXT("StatusBarMessageFormat", "{0} <StatusBar.Message.InHintText>{1}</>"), Message, HintText);
+	}
+
+	return FullMessage;
+}
+
+FText SStatusBar::GetStatusBarMessageToolTip() const
 {
 	FText FullMessage;
 	if (MessageStack.Num() > 0)
@@ -773,10 +811,18 @@ FText SStatusBar::GetStatusBarMessage() const
 		const FText& Message = MessageData.MessageText.Get();
 		const FText& HintText = MessageData.HintText.Get();
 
-		FullMessage = HintText.IsEmpty() ? Message : FText::Format(LOCTEXT("StatusBarMessageFormat", "{0} <StatusBar.Message.InHintText>{1}</>"), Message, HintText);
+		FullMessage = HintText.IsEmpty() ? Message : FText::Format(LOCTEXT("StatusBarMessageToolTipFormat", "{0} {1}"), Message, HintText);
 	}
 
 	return FullMessage;
+}
+
+void SStatusBar::OnStatusBarMessageClicked(const FSlateHyperlinkRun::FMetadata& InMetadata)
+{
+	if (MessageStack.Num() > 0)
+	{
+		MessageStack.Top().OnMessageClicked.ExecuteIfBound();
+	}
 }
 
 TSharedRef<SWidget> SStatusBar::MakeStatusBarToolBarWidget()
@@ -792,7 +838,7 @@ TSharedRef<SWidget> SStatusBar::MakeStatusMessageWidget()
 	return 
 		SNew(SHorizontalBox)
 		// Allow the user to mouse over the status bar to read all of it in case it's too long
-		.ToolTipText(this, &SStatusBar::GetStatusBarMessage)
+		.ToolTipText(this, &SStatusBar::GetStatusBarMessageToolTip)
 		// Default visibility is SelfHitTestInvisible. We want it to be hittestable so we can
 		//  show the tooltip when mousing over any part of the bar.
 		.Visibility(EVisibility::Visible)
@@ -814,6 +860,7 @@ TSharedRef<SWidget> SStatusBar::MakeStatusMessageWidget()
 			.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("StatusBar.Message.MessageText"))
 			.Text(this, &SStatusBar::GetStatusBarMessage)
 			.DecoratorStyleSet(&FAppStyle::Get())
+			+ SRichTextBlock::HyperlinkDecorator(TEXT("message"), this, &SStatusBar::OnStatusBarMessageClicked)
 		];
 }
 
