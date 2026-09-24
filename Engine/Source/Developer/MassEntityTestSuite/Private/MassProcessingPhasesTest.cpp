@@ -2363,6 +2363,83 @@ struct FSamePhaseChainBoundTest : FReportingPhasesTestBase
 IMPLEMENT_AI_LATENT_TEST(FSamePhaseChainBoundTest, "System.Mass.ProcessingPhases.SamePhaseChainBound");
 
 /**
+ * A blocking execution (the processing queue on with EBlockMainThread::Yes, which is also the shape of every drained or followed-up request)
+ * runs the phase to completion inside the ExecutePhase call, and the coordinator promises the caller's completion event covers the phase's work.
+ * That promise is only worth anything if the event is resolvable the moment the call returns:
+ * a waiter that checks it right after (a chained request's signal, a same-tick test verification) must not need a worker thread to run first.
+ * Driven directly from the game thread rather than through the tick-task fixture, so nothing but the call itself can resolve the event.
+ */
+struct FBlockingExecutionCompletesEventInlineTest : FReportingPhasesTestBase
+{
+	using Super = FReportingPhasesTestBase;
+
+	TGuardConsoleVariable<bool> ForcedProcessingQueue{ TEXT("mass.UseProcessingQueue"), true };
+	TGuardConsoleVariable<bool> ForcedFullyParallel{ TEXT("mass.FullyParallel"), true };
+
+	/** Enough repetitions that a worker winning the sub-microsecond race on most of them still leaves the leak visible. */
+	static constexpr int32 NumExecutions = 256;
+	int32 NumIncompleteOnReturn = 0;
+	int32 PrePhysicsEndCount = 0;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		// a processor keeps the execution on the real processing-queue path rather than the empty-phase shortcut
+		PhasesConfig[int32(EMassProcessingPhase::PrePhysics)].ProcessorCDOs.Add(GetMutableDefault<UMassTestStaticCounterProcessor>());
+		return true;
+	}
+
+	virtual bool TrySetUp() override
+	{
+		if (Super::TrySetUp() == false)
+		{
+			return false;
+		}
+
+		PhaseManager->SetBlockMainThreadDuringProcessing(true);
+
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+		Coordinator.GetOnPhaseEnd(Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics)).AddLambda([this](const float)
+			{
+				++PrePhysicsEndCount;
+			});
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		if (bSetUpComplete == false)
+		{
+			return true;
+		}
+
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+		const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+		for (int32 ExecutionIndex = 0; ExecutionIndex < NumExecutions; ++ExecutionIndex)
+		{
+			const FGraphEventRef ExecutionEvent = FGraphEvent::CreateGraphEvent();
+			Coordinator.ExecutePhase(PrePhysicsHandle, DeltaTime, ExecutionEvent, ENamedThreads::GameThread);
+			// a task event closes synchronously here unless the call above chained something still pending into it
+			ExecutionEvent->DispatchSubsequents();
+			if (ExecutionEvent->IsComplete() == false)
+			{
+				++NumIncompleteOnReturn;
+				// hygiene: never leave the event dangling into the next execution or the next test
+				FTaskGraphInterface::Get().WaitUntilTaskCompletes(ExecutionEvent);
+			}
+		}
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+		AITEST_EQUAL_LATENT("Every blocking execution is expected to have run the phase to completion within the call", PrePhysicsEndCount, NumExecutions);
+		AITEST_EQUAL_LATENT("A blocking execution's completion event is expected to be complete when ExecutePhase returns", NumIncompleteOnReturn, 0);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FBlockingExecutionCompletesEventInlineTest, "System.Mass.ProcessingPhases.BlockingExecutionCompletesEventInline");
+
+/**
  * ExecutePhaseDeferred is documented callable from any thread;
  * every other call site in this suite is a game-thread phase delegate.
  * This one requests from a worker task, then drives the canonical phases and expects the request to execute at the first boundary.

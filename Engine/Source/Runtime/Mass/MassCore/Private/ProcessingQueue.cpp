@@ -106,6 +106,21 @@ namespace UE::Mass
 		Execute_GetEventRef(MoveTemp(ProcessingContext), CurrentThread, EBlockMainThread::Yes, OnDoneNotification, OnPreCommandFlushNotification);
 	}
 
+	namespace Private
+	{
+		/**
+		 * The event a run-to-completion execution returns: valid, so callers keep the "work requested" path, and already complete,
+		 * so anything chained onto it resolves the moment the call returns. A no-op task dispatched to a worker would also be valid,
+		 * but it completes only once a worker wakes and runs it - long enough for a same-frame waiter to observe an unresolved event.
+		 */
+		FGraphEventRef MakeCompletedEvent()
+		{
+			FGraphEventRef CompletedEvent = FGraphEvent::CreateGraphEvent();
+			CompletedEvent->DispatchSubsequents();
+			return CompletedEvent;
+		}
+	}
+
 	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, ENamedThreads::Type CurrentThread, EBlockMainThread BlockMainThread
 		, TFunction<void()> OnDoneNotification, TFunction<void()> OnPreCommandFlushNotification)
 	{
@@ -196,14 +211,7 @@ namespace UE::Mass
 			}
 
 			FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
-			FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-				[]()
-				{
-					// Return a dummy event that is valid so the phase manager
-					// doesn't take the bWorkRequested=false path.
-				});
-
-			return DummyEvent;
+			return Private::MakeCompletedEvent();
 		}
 		else
 		{
@@ -270,14 +278,7 @@ namespace UE::Mass
 		}
 
 		FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
-		FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-			[]()
-			{
-				// Return a dummy event that is valid so the phase manager
-				// doesn't take the bWorkRequested=false path.
-			});
-
-		return DummyEvent;
+		return Private::MakeCompletedEvent();
 #endif
 	}
 
