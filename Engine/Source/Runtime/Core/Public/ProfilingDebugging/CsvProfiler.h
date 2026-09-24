@@ -532,7 +532,8 @@ public:
 	CORE_API TSharedFuture<FString> EndCapture(FGraphEventRef EventToSignal = {});
 
 	/**
-	 * End Capture and write the file out without waiting a frame for the render thread to catch up.
+	 * End Capture and write the file out immediately without waiting a frame for the render thread to catch up.
+	 * Does not handle Exit on completion (e.g via -ExitAfterCsvProfiling) or repeats
 	 * Use only if absolutely required. Intended for callers that cannot pump another frame, where the alternative is truncating the capture.
 	 */
 	CORE_API void EndCaptureForceFlush();

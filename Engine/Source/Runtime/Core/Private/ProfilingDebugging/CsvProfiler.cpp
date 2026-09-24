@@ -4403,8 +4403,8 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 	{
 		OutputFilename.Reset();
 
-		// Handle repeats
-		if (GCsvRepeatCount != 0 && GCsvRepeatFrameCount > 0 && !IsEngineExitRequested())
+		// Handle repeats. Ignored if bForceEndCapture is specified to ensure CSV profiling ends fully as requested
+		if (GCsvRepeatCount != 0 && GCsvRepeatFrameCount > 0 && !bForceEndCapture && !IsEngineExitRequested())
 		{
 			if (GCsvRepeatCount > 0)
 			{
@@ -4420,7 +4420,8 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 		}
 	}
 
-	if (bCaptureEnded && !IsEngineExitRequested() && (GCsvExitOnCompletion || FParse::Param(FCommandLine::Get(), TEXT("ExitAfterCsvProfiling"))))
+	// Request exit if requested. Note: we don't do this on a bForceEndCapture. As per the header doc, it explicitly doesn't handle Exit on completion.
+	if (bCaptureEnded && !bForceEndCapture && !IsEngineExitRequested() && (GCsvExitOnCompletion || FParse::Param(FCommandLine::Get(), TEXT("ExitAfterCsvProfiling"))))
 	{
 		bool bForceExit = !!CVarCsvForceExit.GetValueOnGameThread();
 		FPlatformMisc::RequestExit(bForceExit, TEXT("CsvProfiler.ExitAfterCsvProfiling"));
