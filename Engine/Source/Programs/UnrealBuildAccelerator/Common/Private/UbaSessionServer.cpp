@@ -455,7 +455,9 @@ namespace uba
 
 				if (racingProcess.IsCancelled())
 				{
-					remoteProcess.m_racingProcess = {};
+					// HandleProcessFinished copies m_racingProcess under this lock, resetting it unlocked can make that copy AddRef a released process
+					SCOPED_CRITICAL_SECTION(rpi.server->m_remoteProcessAndSessionLock, lock);
+					ProcessHandle released = std::move(remoteProcess.m_racingProcess);
 					return;
 				}
 
@@ -1756,9 +1758,11 @@ namespace uba
 			ubaPath.Append(m_sessionLogDir);
 
 			ClientSession* session = nullptr;
+			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock); // m_clientSessions can grow while we iterate
 			for (auto& s : m_clientSessions)
 				if (s->clientId == clientId)
 					session = s;
+			lock.Leave();
 			if (session)
 				ubaPath.Append(session->name);
 			else
@@ -2423,7 +2427,9 @@ namespace uba
 		if (session.enabled)
 			++m_availableRemoteSlotCount;
 		process.m_clientId = ~0u;
+		SCOPED_FUTEX(process.m_receivedFilesLock, filesLock);
 		auto receivedFiles = std::move(process.m_receivedFiles);
+		filesLock.Leave();
 		cs2.Leave();
 
 		Timer writeFilesTimer;
@@ -2675,8 +2681,14 @@ namespace uba
 			}
 
 			auto& remoteProcess = *(RemoteProcess*)h.m_process;
+			SCOPED_FUTEX(remoteProcess.m_receivedFilesLock, filesLock);
 			auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
+			filesLock.Leave();
+
+			SCOPED_WRITE_LOCK(remoteProcess.m_writtenFilesLock, writtenLock);
 			remoteProcess.m_writtenFiles.clear();
+			writtenLock.Leave();
+
 			if (isFirstGet)
 				remoteProcess.m_logLines = std::move(prevLogLines);
 
@@ -2750,7 +2762,9 @@ namespace uba
 		Timer writeFilesTimer; // TODO: This should be added somewhere
 
 		auto& remoteProcess = *(RemoteProcess*)h.m_process;
+		SCOPED_FUTEX(remoteProcess.m_receivedFilesLock, filesLock);
 		auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
+		filesLock.Leave();
 		if (!WriteReceivedFiles(receivedFiles, remoteProcess, writeFilesTimer, connectionInfo))
 			return false;
 
@@ -3062,7 +3076,9 @@ namespace uba
 			m_trace.ProcessExited(process->m_processId, process->m_exitCode, writer.GetData(), writer.GetPosition(), Vector<ProcessLogLine>());
 		}
 
+		SCOPED_FUTEX(process->m_receivedFilesLock, filesLock);
 		auto receivedFiles = std::move(process->m_receivedFiles);
+		filesLock.Leave();
 
 		process->m_done.Set();
 
