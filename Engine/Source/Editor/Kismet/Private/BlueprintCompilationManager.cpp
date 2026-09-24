@@ -234,7 +234,12 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	// Map to old default values, useful for providing access to this data throughout
 	// the compilation process:
 	TMap<TObjectPtr<UBlueprint>, TObjectPtr<UObject>> OldCDOs;
-	
+
+	// Deferred-clear count for OldCDOs, which keeps old CDOs referenced across the collection that follows a
+	// compile. That collection runs with Lock released, so a compile on another thread can finish in the same
+	// window and must not drop the keep-alive; only the last one out clears. Guarded by Lock.
+	int32 OldCDOsRetainCount = 0;
+
 	// Blueprints that should be saved after the compilation pass is complete:
 	TArray<UBlueprint*> CompiledBlueprintsToSave;
 
@@ -245,6 +250,48 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	// Used to avoid reinstantiation on the GT while compiling on the loading thread
 	FCriticalSection Lock;
 #endif
+};
+
+// Defers clearing OldCDOs until the last concurrent compile finishes - see OldCDOsRetainCount.
+struct FOldCDORetentionScope
+{
+	UE_NONCOPYABLE(FOldCDORetentionScope);
+
+	explicit FOldCDORetentionScope(FBlueprintCompilationManagerImpl& InImpl)
+		: Impl(InImpl)
+	{
+#if WITH_EDITOR
+		FScopeLock ScopeLock(&Impl.Lock);
+#endif
+		++Impl.OldCDOsRetainCount;
+	}
+
+	~FOldCDORetentionScope()
+	{
+		Release();
+	}
+
+	/** Drops this operation's claim, clearing OldCDOs if it was the last. Idempotent. */
+	void Release()
+	{
+		if (bReleased)
+		{
+			return;
+		}
+		bReleased = true;
+
+#if WITH_EDITOR
+		FScopeLock ScopeLock(&Impl.Lock);
+#endif
+		if (--Impl.OldCDOsRetainCount == 0)
+		{
+			Impl.OldCDOs.Empty();
+		}
+	}
+
+private:
+	FBlueprintCompilationManagerImpl& Impl;
+	bool bReleased = false;
 };
 
 // free function that we use to cross a module boundary (from CoreUObject to here)
@@ -347,6 +394,10 @@ void FBlueprintCompilationManagerImpl::CompileSynchronouslyImpl(const FBPCompile
 #if WITH_EDITOR
 	FScopeLock ScopeLock(&Lock);
 #endif
+
+	// Holds OldCDOs alive across the CollectGarbage below, which runs with Lock released.
+	FOldCDORetentionScope OldCDORetention(*this);
+
 	Request.BPToCompile->bQueuedForCompilation = true;
 
 	const bool bIsRegeneratingOnLoad		= (Request.CompileOptions & EBlueprintCompileOptions::IsRegeneratingOnLoad				) != EBlueprintCompileOptions::None;
@@ -419,7 +470,21 @@ void FBlueprintCompilationManagerImpl::CompileSynchronouslyImpl(const FBPCompile
 		GEditor->BroadcastBlueprintReinstanced();
 	}
 	
+	// Everything past this point - garbage collection, the changed/compiled broadcasts and the save - runs
+	// arbitrary editor and project code that can issue a blocking sync load. So make a copy of the important
+	// thread-unsafe data and release the lock to avoid any deadlock.
+	TArray<UBlueprint*> LocalCompiledBlueprintsToSave;
+	if (!bRegenerateSkeletonOnly)
+	{
+		LocalCompiledBlueprintsToSave = MoveTemp(CompiledBlueprintsToSave);
+		CompiledBlueprintsToSave.Reset();
+	}
+
 	ensure(Request.BPToCompile->bQueuedForCompilation == false);
+
+#if WITH_EDITOR
+	ScopeLock.Unlock();
+#endif
 
 	if (!bSkipGarbageCollection)
 	{
@@ -457,7 +522,7 @@ void FBlueprintCompilationManagerImpl::CompileSynchronouslyImpl(const FBPCompile
 	}
 
 	TArray<UPackage*> PackagesToSave;
-	if (CompiledBlueprintsToSave.Num() > 0 && !bRegenerateSkeletonOnly)
+	if (LocalCompiledBlueprintsToSave.Num() > 0)
 	{
 		if (!bSkipSaving)
 		{
@@ -465,7 +530,7 @@ void FBlueprintCompilationManagerImpl::CompileSynchronouslyImpl(const FBPCompile
 			const bool bSaveBlueprintsAfterCompile = Settings->SaveOnCompile == SoC_Always;
             const bool bSaveBlueprintAfterCompileSucceeded = Settings->SaveOnCompile == SoC_SuccessOnly;
 			
-			for (UBlueprint* BP : CompiledBlueprintsToSave)
+			for (UBlueprint* BP : LocalCompiledBlueprintsToSave)
 			{
 				// The status of the blueprint might have changed during PostCDOCompiled
 				if(bSaveBlueprintsAfterCompile || (bSaveBlueprintAfterCompileSucceeded && BP->Status == BS_UpToDate))
@@ -475,15 +540,11 @@ void FBlueprintCompilationManagerImpl::CompileSynchronouslyImpl(const FBPCompile
 			}
 
 		}
-		CompiledBlueprintsToSave.Empty();
 	}
 
-	// We've done our GC, so release old CDO references
-	OldCDOs.Empty();
+	// We've done our GC, so release old CDO references.
+	OldCDORetention.Release();
 
-#if WITH_EDITOR
-	ScopeLock.Unlock();
-#endif
 	// We need to save outside the compilation lock because saving can require some additional loading.
 	if (PackagesToSave.Num())
 	{
@@ -4483,11 +4544,19 @@ void FBlueprintCompilationManager::FlushCompilationQueue(FUObjectSerializeContex
 	if(BPCMImpl)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Blueprints"));
-		BPCMImpl->FlushCompilationQueueImpl(false, nullptr, nullptr, InLoadContext);
 
 		// We can't support save on compile or keeping old CDOs from GCing when reinstancing is deferred:
-		BPCMImpl->CompiledBlueprintsToSave.Empty();
-		BPCMImpl->OldCDOs.Empty();
+		FOldCDORetentionScope OldCDORetention(*BPCMImpl);
+
+		BPCMImpl->FlushCompilationQueueImpl(false, nullptr, nullptr, InLoadContext);
+
+		// FlushCompilationQueueImpl has already released Lock; retake it, this is manager state.
+		{
+#if WITH_EDITOR
+			FScopeLock ScopeLock(&BPCMImpl->Lock);
+#endif
+			BPCMImpl->CompiledBlueprintsToSave.Empty();
+		}
 	}
 }
 
@@ -4495,11 +4564,11 @@ void FBlueprintCompilationManager::FlushCompilationQueueAndReinstance(const bool
 {
 	if(BPCMImpl)
 	{
+		FOldCDORetentionScope OldCDORetention(*BPCMImpl);
+
 		TMap<UClass*, TMap<UObject*, UObject*>> OldToNewTemplates;
 		BPCMImpl->FlushCompilationQueueImpl(false, nullptr, nullptr, nullptr, bFindAndReplaceCDOReferences ? &OldToNewTemplates : nullptr);
 		BPCMImpl->FlushReinstancingQueueImpl(bFindAndReplaceCDOReferences, bFindAndReplaceCDOReferences ? &OldToNewTemplates : nullptr);
-
-		BPCMImpl->OldCDOs.Empty();
 	}
 }
 
