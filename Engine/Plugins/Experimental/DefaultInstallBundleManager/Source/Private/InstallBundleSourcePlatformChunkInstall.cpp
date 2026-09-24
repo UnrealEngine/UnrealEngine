@@ -515,22 +515,22 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 	LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Requesting Bundle %ls", *Context.BundleName.ToString());
 
 	// sanity check the request
-	bool bFailed = false;
+	bool bNotFound = false;
 	const FBundleInfo* BundleInfo = BundleInfoMap.Find(Context.BundleName);
 	if (BundleInfo == nullptr)
 	{
 		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is unknown", *Context.BundleName.ToString());
-		bFailed = true;
+		bNotFound = true;
 	}
 	else if (!NamedChunks.Contains(BundleInfo->NamedChunk))
 	{
 		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls is not named chunk", *Context.BundleName.ToString());
-		bFailed = true;
+		bNotFound = true;
 	}
 	else if (ContentRequests.ContainsByPredicate([BundleName = Context.BundleName](const FContentRequestRef& ContentRequest) { return ContentRequest->BundleName == BundleName; }))
 	{
 		LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Error, "Bundle %ls install already in progress (named chunk: %ls)", *Context.BundleName.ToString(), *BundleInfo->NamedChunk.ToString());
-		bFailed = true;
+		bNotFound = true;
 	}
 	else if (PlatformChunkInstall->GetNamedChunkLocation(BundleInfo->NamedChunk) == EChunkLocation::LocalFast)
 	{
@@ -569,15 +569,16 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 		else
 		{
 			LOG_SOURCE_CHUNKINSTALL_OVERRIDE(Context.LogVerbosityOverride, Display, "Bundle %ls failed to start", *Context.BundleName.ToString());
-			bFailed = true;
+			bNotFound = true;
 		}
 	}
 	
-	if (bFailed)
+	if (bNotFound)
 	{
 		// send the failure callback immediately
 		FInstallBundleSourceUpdateContentResultInfo ResultInfo;
 		ResultInfo.BundleName = Context.BundleName;
+		// if the bundle is not found, we trivially succeed
 		ResultInfo.Result = EInstallBundleResult::OK;
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
@@ -716,7 +717,7 @@ void FInstallBundleSourcePlatformChunkInstall::OnNamedChunkInstall( const FNamed
 			// send the completion callback
 			FInstallBundleSourceUpdateContentResultInfo ResultInfo;
 			ResultInfo.BundleName = Request->BundleName;
-			ResultInfo.Result = EInstallBundleResult::OK;
+			ResultInfo.Result = Param.bHasSucceeded ? EInstallBundleResult::OK : EInstallBundleResult::InstallError;
 			if (Param.bIsInstalled && Param.bHasSucceeded && Request->ContentPaths.Num() > 0)
 			{
 				ResultInfo.ContentPaths = Request->ContentPaths;
