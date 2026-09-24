@@ -1472,7 +1472,7 @@ namespace UnrealBuildTool
 				LinkArguments.Add("-lm");
 				LinkArguments.Add("-lc");
 				LinkArguments.Add("-lpthread"); // pthread_mutex_trylock is missing from libc stubs
-				LinkArguments.Add("-lgcc_s");
+				LinkArguments.Add(LinkEnvironment.bUseStaticCRT ? "-lgcc_eh" : "-lgcc_s"); // -nodefaultlibs bypasses the driver's static-runtime selection.
 				LinkArguments.Add("-lgcc");
 			}
 
