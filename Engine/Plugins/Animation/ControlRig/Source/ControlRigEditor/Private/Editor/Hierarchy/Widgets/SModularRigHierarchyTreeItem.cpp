@@ -14,9 +14,11 @@
 #include "Layout/WidgetPath.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Rigs/RigHierarchyController.h"
+#include "RigVMCore/RigVM.h"
 #include "RigVMCore/RigVMVariant.h"
 #include "RigVMEditorAsset.h"
 #include "ScopedTransaction.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -151,6 +153,9 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 	const TSharedPtr<FModularRigHierarchyTreeElement> Element = WeakRigTreeElement.Pin();
 	const bool bIsArrayElement = Element.IsValid() && Element->IsArrayElement();
 
+	// Connector and array rows borrow their module's name, so they would repeat its state per row.
+	const bool bIsModuleRow = Element.IsValid() && Element->IsPrimary() && !Element->GetKey().IsEmpty();
+
 	TSharedRef<SWidget> ColumnWidget = SNullWidget::NullWidget;
 	if (ColumnName == SModularRigHierarchyTreeView::Column_ModuleName)
 	{
@@ -160,6 +165,10 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 	else if (ColumnName == SModularRigHierarchyTreeView::Column_Warnings)
 	{
 		ColumnWidget = bIsArrayElement ? SNullWidget::NullWidget : CreateWarningsWidget();
+	}
+	else if (ColumnName == SModularRigHierarchyTreeView::Column_Nativized)
+	{
+		ColumnWidget = bIsModuleRow ? CreateNativizedWidget() : SNullWidget::NullWidget;
 	}
 	else if (ColumnName == SModularRigHierarchyTreeView::Column_Connector)
 	{
@@ -306,6 +315,60 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 		];
 
 	return Widget;
+}
+
+TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateNativizedWidget()
+{
+	// Tinted rather than hidden when interpreted, so the cell keeps a tooltip either way.
+	const TSharedRef<SWidget> Widget = SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
+		.Padding(0.f)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SImage)
+			.Image(FAppStyle::Get().GetBrush("Icons.Event"))
+			.ColorAndOpacity(this, &SModularRigHierarchyTreeItem::GetNativizedIconColor)
+			.ToolTipText(this, &SModularRigHierarchyTreeItem::GetNativizedTooltip)
+			.DesiredSizeOverride(FVector2D(16, 16))
+		];
+
+	return Widget;
+}
+
+FSlateColor SModularRigHierarchyTreeItem::GetNativizedIconColor() const
+{
+	if (!GetModuleRig())
+	{
+		return FLinearColor::Transparent;
+	}
+
+	return IsModuleNativized() ? FStyleColors::AccentYellow : FStyleColors::White25;
+}
+
+FText SModularRigHierarchyTreeItem::GetNativizedTooltip() const
+{
+	if (!GetModuleRig())
+	{
+		return FText::GetEmpty();
+	}
+
+	return IsModuleNativized() ?
+		LOCTEXT("NativizedModuleTooltip", "This module runs nativized C++.") :
+		LOCTEXT("InterpretedModuleTooltip", "This module runs the bytecode VM.");
+}
+
+bool SModularRigHierarchyTreeItem::IsModuleNativized() const
+{
+	int32 NativizedCount = 0;
+	int32 TotalCount = 0;
+	if (const UControlRig* ModuleRig = GetModuleRig())
+	{
+		// Not GetVM(), which constructs one on demand - this runs per frame from a Slate attribute.
+		ModuleRig->GetNativizedExecutionStatus(NativizedCount, TotalCount);
+	}
+
+	return NativizedCount > 0;
 }
 
 TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateConnectorWidget()
@@ -922,16 +985,21 @@ const UModularRig* SModularRigHierarchyTreeItem::GetModularRig() const
 	return ViewModel.IsValid() ? ViewModel->GetModularRig() : nullptr;
 }
 
-const TScriptInterface<const IRigVMEditorAssetInterface> SModularRigHierarchyTreeItem::GetModuleRigVMAsset() const
+UControlRig* SModularRigHierarchyTreeItem::GetModuleRig() const
 {
 	const UModularRig* ModularRig = GetModularRig();
 
-	const FRigModuleInstance* Module = ModularRig && WeakRigTreeElement.IsValid() ? 
+	const FRigModuleInstance* Module = ModularRig && WeakRigTreeElement.IsValid() ?
 		ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()) :
 		nullptr;
 
-	const UControlRig* ModuleRig = Module ? Module->GetRig() : nullptr;
-	
+	return Module ? Module->GetRig() : nullptr;
+}
+
+const TScriptInterface<const IRigVMEditorAssetInterface> SModularRigHierarchyTreeItem::GetModuleRigVMAsset() const
+{
+	const UControlRig* ModuleRig = GetModuleRig();
+
 	if (ModuleRig &&
 		ModuleRig->GetClass()->ClassGeneratedBy &&
 		ModuleRig->GetClass()->ClassGeneratedBy->Implements<URigVMEditorAssetInterface>())

@@ -143,6 +143,21 @@ struct FRigVMNativizedMemoryStruct
 	virtual void GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const {}
 };
 
+/** One field of a generated nativized struct, checked against the user defined struct asset. */
+struct FRigVMNativizedStructField
+{
+	const TCHAR* Name;
+	int32 Offset;
+	const TCHAR* Type;
+};
+
+/** One enumerator of a generated nativized enum, checked against the user defined enum asset. */
+struct FRigVMNativizedEnumEnumerator
+{
+	const TCHAR* Name;
+	int64 Value;
+};
+
 UCLASS(MinimalAPI, BlueprintType, Abstract)
 class URigVMNativized : public URigVM
 {
@@ -156,6 +171,38 @@ public:
 	UE_API static UClass* FindClassForHash(uint32 InVMHash);
 	UE_API static void RegisterClassForHash(uint32 InVMHash, UClass* InClass);
 	UE_API static TMap<uint32, UClass*>& GetNativizedClassMap();
+
+	/** Returns false when a user defined struct or enum this VM nativized has changed since generation. */
+	virtual bool AreUserDefinedTypeLayoutsValid() const { return true; }
+
+	/**
+	 * Compares a generated nativized struct against the asset it stands in for.
+	 * Pass sizeof/alignof/STRUCT_OFFSET of the nativized struct, never values captured during generation:
+	 * FName and pointer sizes differ between editor and target builds, so baked numbers would
+	 * disagree with a correct nativized struct. Field types are the exception and must be captured,
+	 * since they are what a size and offset comparison cannot see change.
+	 */
+	UE_API static bool ValidateUserDefinedStructLayout(const TCHAR* InAssetPath, const TCHAR* InCanonicalTypeName, int32 InSize, int32 InAlignment, TConstArrayView<FRigVMNativizedStructField> InFields);
+
+	/**
+	 * Compares a generated nativized enum against the asset it stands in for.
+	 * Enumerators are matched by name as well as by value, because ExportText prints an enum by
+	 * name: a renamed enumerator would make a nativized rig round trip text differently than the
+	 * bytecode one for identical data. Pass sizeof of the nativized enum rather than a size
+	 * captured during generation, as for ValidateUserDefinedStructLayout.
+	 */
+	UE_API static bool ValidateUserDefinedEnumLayout(const TCHAR* InAssetPath, const TCHAR* InCanonicalTypeName, int32 InSize, TConstArrayView<FRigVMNativizedEnumEnumerator> InEnumerators);
+
+	/**
+	 * Stores the serialized localized registry rather than applying it now. A nativized class
+	 * builds its default object while its module loads, and a registry naming a user defined type
+	 * cannot be read then: the archive resolves types with FindObject, and no /Game package is
+	 * loaded that early. ApplyPendingLocalizedRegistry reads it once that is no longer true.
+	 */
+	UE_API void SetLocalizedRegistryFromStringDeferred(const FString& InData);
+
+	/** Reads a registry stored by SetLocalizedRegistryFromStringDeferred. Does nothing afterwards. */
+	UE_API void ApplyPendingLocalizedRegistry();
 
 	// URigVM interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
@@ -176,6 +223,7 @@ public:
 	virtual bool ContainsEntry(const FName& InEntryName) const override { return GetEntryNames().Contains(InEntryName); }
 	virtual int32 FindEntry(const FName& InEntryName) const override { return GetEntryNames().Find(InEntryName); }
 	virtual const TArray<FName>& GetEntryNames() const override { static const TArray<FName> EmptyEntries; return EmptyEntries; }
+
 
 	UE_DEPRECATED(5.8, "Please, use with FRigVMNativizedContext param")
 	[[nodiscard]] virtual bool SetInstructionIndex(FRigVMExtendedExecuteContext& Context, FRigVMExecuteContext& PublicData, int32 InInstructionIndex) const override
@@ -238,6 +286,9 @@ public:
 	virtual void SetExternalVariablesInstanceData(FRigVMExtendedExecuteContext& Context, const TArray<FRigVMExternalVariable>& InExternalVariables, bool bAllowNullMemory = false) override {};
 
 protected:
+
+	/** Serialized localized registry waiting for ApplyPendingLocalizedRegistry. */
+	FString PendingLocalizedRegistry;
 
 	template<typename ExecuteContextType = FRigVMExecuteContext>
 	ExecuteContextType& GetPublicContext(FRigVMExtendedExecuteContext& Context, int32 InNumberInstructions, int32 InNumberCallables, const FName& InEntryName)

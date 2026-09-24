@@ -2023,12 +2023,10 @@ bool IRigVMEditorAssetInterface::IsEditingLocked() const
 	}
 #endif
 	
-	if (const URigVM* VM = Host->GetVM())
-	{
-		return VM->IsNativized();
-	}
-	
-	return false;
+	int32 NativizedCount = 0;
+	int32 TotalCount = 0;
+	Host->GetNativizedExecutionStatus(NativizedCount, TotalCount);
+	return NativizedCount > 0;
 }
 
 bool IRigVMEditorAssetInterface::CanSetEditingLocked() const
@@ -2087,6 +2085,19 @@ FText IRigVMEditorAssetInterface::GetEditingLockedTooltip() const
 	}
 #endif
 	
+	int32 NativizedCount = 0;
+	int32 TotalCount = 0;
+	Host->GetNativizedExecutionStatus(NativizedCount, TotalCount);
+
+	// More than one unit of execution means the rig delegates to sub-rigs, whose own VMs are what run.
+	if (TotalCount > 1)
+	{
+		return FText::Format(
+			LOCTEXT("EditingLockedNativizedModulesTooltip", "This asset's modules use nativized C++ if on ({0} of {1} nativized)."),
+			FText::AsNumber(NativizedCount),
+			FText::AsNumber(TotalCount));
+	}
+
 	return LOCTEXT("EditingLockedNativizedTooltip", "This asset is using a nativized VM if on.");
 }
 

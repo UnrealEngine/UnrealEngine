@@ -20,6 +20,27 @@
 
 #define LOCTEXT_NAMESPACE "SModularRigEventQueueView"
 
+namespace
+{
+	// Rolling mean: a single frame's spike would otherwise make the readout unusable.
+	double AggregateRollingAverage(TArray<double>& InOutFrames, double InSample)
+	{
+		static constexpr int32 MaxFrames = 100;
+		if (InOutFrames.Num() == MaxFrames)
+		{
+			InOutFrames.RemoveAt(0, EAllowShrinking::No);
+		}
+		InOutFrames.Add(InSample);
+
+		double Sum = 0.0;
+		for (const double& Frame : InOutFrames)
+		{
+			Sum += Frame;
+		}
+		return Sum / static_cast<double>(InOutFrames.Num());
+	}
+}
+
 //////////////////////////////////////////////////////////////
 /// FModularRigEventEntry
 ///////////////////////////////////////////////////////////
@@ -44,18 +65,8 @@ void FModularRigEventEntry::UpdateDurationMicroSeconds(double InDurationMicroSec
 	{
 		return;
 	}
-		
-	if (MicroSecondsFrames.Num() == 100)
-	{
-		MicroSecondsFrames.RemoveAt(0, EAllowShrinking::No);
-	}
-	MicroSecondsFrames.Add(InDurationMicroSeconds);
 
-	for (const double& Frame : MicroSecondsFrames)
-	{
-		MicroSeconds += Frame;
-	}
-	MicroSeconds /= static_cast<double>(MicroSecondsFrames.Num());
+	MicroSeconds = AggregateRollingAverage(MicroSecondsFrames, InDurationMicroSeconds);
 }
 
 //////////////////////////////////////////////////////////////
@@ -280,6 +291,44 @@ void SModularRigEventQueueView::Construct( const FArguments& InArgs, TSharedRef<
 				.OnSelectionChanged(this, &SModularRigEventQueueView::OnSelectionChanged)
 			]
 		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.VAlign(VAlign_Bottom)
+		.Padding(0.0f)
+		[
+			SNew(SBorder)
+			.Padding(2.0f)
+			.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
+			.BorderBackgroundColor(FLinearColor(0.6f, 0.6f, 0.6f, 1.0f))
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(6.0f, 1.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ModularRigEventQueueTotalLabel", "Total"))
+					.Font(IDetailLayoutBuilder::GetDetailFontBold())
+				]
+				+SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				[
+					SNew(SSpacer)
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(20.0f, 1.0f, 6.0f, 1.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Right)
+				[
+					SNew(STextBlock)
+					.Text(this, &SModularRigEventQueueView::GetTotalDurationText)
+					.Font(IDetailLayoutBuilder::GetDetailFontBold())
+				]
+			]
+		]
 	];
 
 	if (TSharedPtr<IControlRigBaseEditor> Editor = WeakEditor.Pin())
@@ -374,6 +423,7 @@ bool SModularRigEventQueueView::PopulateEventQueueView(const UModularRig* InModu
 		if (Hash != LastHash)
 		{
 			Events.Reset();
+			TotalMicroSecondsFrames.Reset();
 
 			for (int32 Index = 0; Index < Queue.Elements.Num(); Index++)
 			{
@@ -391,6 +441,7 @@ bool SModularRigEventQueueView::PopulateEventQueueView(const UModularRig* InModu
 			}
 
 			LastHash = Hash;
+			TotalMicroSeconds = AggregateRollingAverage(TotalMicroSecondsFrames, Queue.TotalDurationInMicroSeconds);
 			return true;
 		}
 		else
@@ -400,10 +451,20 @@ bool SModularRigEventQueueView::PopulateEventQueueView(const UModularRig* InModu
 				const int32 QueueIndex = Events[Index]->EventIndex;
 				Events[Index]->UpdateDurationMicroSeconds(Queue.Elements[QueueIndex].DurationInMicroSeconds);
 			}
+			TotalMicroSeconds = AggregateRollingAverage(TotalMicroSecondsFrames, Queue.TotalDurationInMicroSeconds);
 		}
 	}
 
 	return false;
+}
+
+FText SModularRigEventQueueView::GetTotalDurationText() const
+{
+	if (TotalMicroSecondsFrames.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+	return FText::FromString(FString::Printf(TEXT("%.02f µs"), TotalMicroSeconds));
 }
 
 void SModularRigEventQueueView::RefreshTreeView(const UModularRig* InModularRig)

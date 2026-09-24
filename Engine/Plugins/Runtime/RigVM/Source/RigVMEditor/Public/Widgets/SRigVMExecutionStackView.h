@@ -61,6 +61,8 @@ public:
 	FRigVMCallstack Callstack;
 	ERigVMOpCode OpCode;
 	FString Label;
+	// True when this instruction runs a nativized callable rather than the interpreted function.
+	bool bIsNativized = false;
 	TArray<TSharedPtr<FRigStackEntry>> Children;
 	TOptional<TArray<TSharedPtr<FRigStackEntry>>> FilteredChildren;
 	mutable TOptional<bool> ShowAsFadedOut;

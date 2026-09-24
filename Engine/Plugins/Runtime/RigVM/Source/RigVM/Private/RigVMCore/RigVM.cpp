@@ -892,6 +892,36 @@ FString URigVM::GetRigVMFunctionName(int32 InFunctionIndex) const
 	return GetFunctionNames()[InFunctionIndex].ToString();
 }
 
+#if WITH_EDITOR
+bool URigVM::IsNativizedInstruction(int32 InInstructionIndex) const
+{
+	const FRigVMByteCode& ByteCode = GetByteCode();
+	const FRigVMInstructionArray InstructionArray = ByteCode.GetInstructions();
+	if (!InstructionArray.IsValidIndex(InInstructionIndex))
+	{
+		return false;
+	}
+
+	const FRigVMInstruction& Instruction = InstructionArray[InInstructionIndex];
+	if (Instruction.OpCode != ERigVMOpCode::Execute)
+	{
+		return false;
+	}
+
+	// The op carries only a function index, so resolve the name back to its struct - the function
+	// table itself may not have been resolved yet.
+	const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
+	const TArray<FName>& FunctionNames = GetFunctionNames();
+	if (!FunctionNames.IsValidIndex(Op.CallableIndex))
+	{
+		return false;
+	}
+
+	const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*FunctionNames[Op.CallableIndex].ToString());
+	return Function && FRigVMRegistry::IsNativizedCallableStruct(Function->Struct);
+}
+#endif
+
 FRigVMMemoryStorageStruct* URigVM::GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType/*, bool bCreateIfNeeded*/)
 {
 	FRigVMMemoryStorageStruct* MemoryStorage = nullptr;

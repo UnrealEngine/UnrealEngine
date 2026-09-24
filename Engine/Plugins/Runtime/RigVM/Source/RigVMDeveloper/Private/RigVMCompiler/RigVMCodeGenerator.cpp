@@ -6,6 +6,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PackageName.h"
+#include "RigVMCore/RigVMFunction.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -168,7 +171,6 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 		
 		FString AssetPathName;
 		FRigVMCodeConversionSettings Settings;
-		Settings.TargetModule = TEXT("MyModule"); 
 	 	Settings.OutputFolder = TEXT("/Temp");
 		Settings.bWriteFiles = false;
 
@@ -180,7 +182,7 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 			}
 			else if(Arg.Len() > 7 && Arg.StartsWith(TEXT("module="), ESearchCase::IgnoreCase))
 			{
-				Settings.TargetModule = Arg.Mid(7); // remove asset= from the start. 
+				Settings.TargetModule = Arg.Mid(7); // remove module= from the start.
 			}
 			else if(Arg.Len() > 9 && Arg.StartsWith(TEXT("language="), ESearchCase::IgnoreCase))
 			{
@@ -221,7 +223,10 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 			}
 		}
 
-		if (AssetPathName.IsEmpty())
+		// TargetModule is required rather than defaulted: it becomes the module's API macro and
+		// scopes the generated user defined type names, so a stand-in value emits an undefined
+		// macro and generated code that cannot compile.
+		if (AssetPathName.IsEmpty() || Settings.TargetModule.IsEmpty())
 		{
 			PrintHelp();
 			return;
@@ -258,6 +263,15 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 		{
 			UE_LOGF(LogRigVMDeveloper, Error, "The Asset '%ls' is not a RigVM editor asset.", *AssetPathName);
 			return;
+		}
+
+		// The identity the generated class registers under, so it has to be the hash the asset has when
+		// it runs normally - the recompiles below deliberately compile it differently. bCreateIfNeeded
+		// so an asset not yet compiled this session compiles while the settings are still normal.
+		TOptional<uint32> CanonicalVMHash;
+		if (const URigVM* AssetVM = EditorAsset->GetVM(true))
+		{
+			CanonicalVMHash = AssetVM->GetCanonicalVMHash();
 		}
 
 		// Temporarily disable nativization and force a recompile to ensure
@@ -309,6 +323,8 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 			UE::RigVM::CodeGeneration::Private::ReportNativizationBlockers(EditorAsset, AssetPathName);
 			return;
 		}
+
+		Settings.CanonicalVMHash = CanonicalVMHash;
 
 		const TSharedPtr<FRigVMCodeConverter> Converter = MakeShared<FRigVMCodeConverter>(EditorAsset, Settings);
 
@@ -472,11 +488,90 @@ TSharedPtr<FRigVMCodeOutput> FRigVMCodeGenerator::Generate(const TSharedPtr<FRig
 	return InConverter->Render(InCodeTemplate);
 }
 
+/** The plugin whose directory contains InPath, or null. Innermost wins, so nested plugins resolve. */
+static TSharedPtr<IPlugin> FindPluginContainingPath(const FString& InPath)
+{
+	FString Path = FPaths::ConvertRelativePathToFull(InPath);
+	FPaths::NormalizeDirectoryName(Path);
+
+	TSharedPtr<IPlugin> InnermostPlugin;
+	int32 InnermostBaseDirLen = 0;
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
+	{
+		FString BaseDir = FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir());
+		FPaths::NormalizeDirectoryName(BaseDir);
+
+		const bool bContainsPath = Path.Equals(BaseDir, ESearchCase::IgnoreCase) ||
+			Path.StartsWith(BaseDir + TEXT("/"), ESearchCase::IgnoreCase);
+		if (bContainsPath && BaseDir.Len() > InnermostBaseDirLen)
+		{
+			InnermostPlugin = Plugin;
+			InnermostBaseDirLen = BaseDir.Len();
+		}
+	}
+	return InnermostPlugin;
+}
+
+/**
+ * Warns when the output lands in a plugin that declares no module. Nothing downstream reports it:
+ * the files are written, and the build simply never sees them, so the rig keeps running as bytecode
+ * with no indication that nativizing it did nothing.
+ */
+static void WarnIfOutputPluginCannotCompile(const FRigVMCodeConversionSettings& InSettings)
+{
+	if (InSettings.OutputFolder.IsEmpty())
+	{
+		return;
+	}
+
+	const TSharedPtr<IPlugin> OutputPlugin = FindPluginContainingPath(InSettings.OutputFolder);
+	if (!OutputPlugin.IsValid())
+	{
+		return;
+	}
+
+	// Two independent ways to say the same thing, and either is enough: NoCode is the author's
+	// declaration, an empty Modules array is the structural fact. Naming which one fired tells the
+	// reader which line of the descriptor to go and change.
+	const FPluginDescriptor& Descriptor = OutputPlugin->GetDescriptor();
+	const bool bDeclaredNoCode = Descriptor.bNoCode;
+	const bool bHasNoModules = Descriptor.Modules.IsEmpty();
+	if (!bDeclaredNoCode && !bHasNoModules)
+	{
+		return;
+	}
+
+	const FString Reason = bDeclaredNoCode
+		? (bHasNoModules ? TEXT("is marked \"NoCode\" and declares no module")
+			: TEXT("is marked \"NoCode\""))
+		: TEXT("declares no module");
+
+	UE_LOGF(LogRigVMDeveloper, Warning,
+		"Plugin '%ls' %ls, so nothing compiles the code generated into '%ls'. Declare module '%ls' in "
+		"'%ls.uplugin', drop the \"NoCode\" flag, and add a matching '%ls.Build.cs'. Until the plugin "
+		"changes, the next compilation ignores these nativized rigs, functions and types and every rig "
+		"keeps running as bytecode.",
+		*OutputPlugin->GetName(), *Reason, *InSettings.OutputFolder, *InSettings.TargetModule,
+		*OutputPlugin->GetName(), *InSettings.TargetModule);
+}
+
 TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateAll(const TSharedPtr<FRigVMCodeConverter>& InConverter)
 {
 	TArray<TSharedPtr<FRigVMCodeOutput>> Outputs;
 
 	bGenerationFailed = false;
+
+	// Up front and unconditionally: where the output goes is a setup fact, not an outcome, and gating
+	// it on success hid it from the run that most needs it.
+	if (InConverter.IsValid())
+	{
+		WarnIfOutputPluginCannotCompile(InConverter->Settings);
+	}
+
+	// Nativized user defined types first: both the shared functions and the per-asset files
+	// declare members of those types.
+	TArray<TSharedPtr<FRigVMCodeOutput>> UserDefinedTypeOutputs = GenerateUserDefinedTypes(InConverter);
+	Outputs.Append(MoveTemp(UserDefinedTypeOutputs));
 
 	// Generate shared callable functions first (inner callables before outer)
 	// so they are available when outer callables or per-asset files reference them.
@@ -489,6 +584,13 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateAll(const TSha
 	{
 		// Skip SharedFn* templates — they are rendered per-callable by GenerateSharedFunctions.
 		if (CodeTemplate->Name.StartsWith(TEXT("SharedFn")))
+		{
+			SlowTask.EnterProgressFrame(1.f);
+			continue;
+		}
+		// Skip the nativized type templates - they are rendered per type by GenerateUserDefinedTypes.
+		if (CodeTemplate->Name.Equals(TEXT("UserDefinedTypeHeader")) ||
+			CodeTemplate->Name.Equals(TEXT("UserDefinedEnumHeader")))
 		{
 			SlowTask.EnterProgressFrame(1.f);
 			continue;
@@ -559,6 +661,115 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateAll(const TSha
 					CreatedOutputs.Num(), *InConverter->Settings.OutputFolder);
 			}
 		}
+	}
+
+	return Outputs;
+}
+
+TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateUserDefinedTypes(const TSharedPtr<FRigVMCodeConverter>& InConverter)
+{
+	TArray<TSharedPtr<FRigVMCodeOutput>> Outputs;
+	Outputs.Append(GenerateUserDefinedTypesOfKind(InConverter, TEXT("UserDefinedStructs"), TEXT("UserDefinedTypeHeader")));
+	Outputs.Append(GenerateUserDefinedTypesOfKind(InConverter, TEXT("UserDefinedEnums"), TEXT("UserDefinedEnumHeader")));
+	return Outputs;
+}
+
+TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateUserDefinedTypesOfKind(
+	const TSharedPtr<FRigVMCodeConverter>& InConverter, const FString& InJsonKey, const FString& InTemplateName)
+{
+	TArray<TSharedPtr<FRigVMCodeOutput>> Outputs;
+
+	if (!InConverter.IsValid() || InConverter->HasError())
+	{
+		return Outputs;
+	}
+
+	const inja::json& FullJson = InConverter->GetJson();
+	const std::string JsonKey = StringCast<ANSICHAR>(*InJsonKey).Get();
+	if (!FullJson.contains(JsonKey) || FullJson[JsonKey].empty())
+	{
+		return Outputs;
+	}
+
+	const TSharedPtr<FRigVMCodeTemplate>& HeaderTemplate = GetTemplate(InTemplateName);
+	if (!HeaderTemplate.IsValid())
+	{
+		// A discovered type with no template would leave the generated code naming a struct that
+		// was never declared, so this is fatal rather than a reason to carry on.
+		UE_LOGF(LogRigVMDeveloper, Error,
+			"%ls template not found - cannot emit the nativized user defined types this asset needs.", *InTemplateName);
+		bGenerationFailed = true;
+		return Outputs;
+	}
+	HeaderTemplate->LoadIfRequired();
+
+	const FRigVMCodeConversionSettings& ConvSettings = InConverter->Settings;
+	const FString TemplateFolder = FPaths::GetPath(HeaderTemplate->FilePath);
+	const inja::json& UserDefinedTypesArray = FullJson[JsonKey];
+
+	FScopedSlowTask SlowTask(static_cast<float>(UserDefinedTypesArray.size()), FText());
+
+	for (int32 Index = 0; Index < static_cast<int32>(UserDefinedTypesArray.size()); ++Index)
+	{
+		const inja::json& UserDefinedType = UserDefinedTypesArray[Index];
+		const std::string HeaderBaseNameStd = UserDefinedType.value("HeaderBaseName", std::string());
+		const FString HeaderBaseName = FString(UTF8_TO_TCHAR(HeaderBaseNameStd.c_str()));
+
+		const FString Message = FString::Printf(TEXT("Generating nativized user defined type '%s'..."), *HeaderBaseName);
+		UE_LOGF(LogRigVMDeveloper, Display, "%ls", *Message);
+		SlowTask.EnterProgressFrame(0.f, FText::FromString(Message));
+
+		// The template resolves its subject through this index rather than a narrowed array,
+		// so the rest of the JSON stays available to it.
+		inja::json UserDefinedTypeJson = FullJson;
+		UserDefinedTypeJson["CurrentUserDefinedTypeIndex"] = Index;
+		UserDefinedTypeJson["CodeGenVersion"] = static_cast<int32>(CurrentCodeGenVersion);
+
+		TSharedPtr<FRigVMCodeOutput> Output = MakeShared<FRigVMCodeOutput>();
+		Output->Name = HeaderBaseName + TEXT(".h");
+		Output->OutputFolder = ConvSettings.OutputFolder;
+		Output->FilePath = FPaths::Combine(ConvSettings.OutputFolder, Output->Name);
+
+		FRigVMCodeEnvironment Environment(TemplateFolder, InConverter.Get());
+
+		const std::string Content = StringCast<ANSICHAR>(*HeaderTemplate->GetContent()).Get();
+		const std::string_view ContentView(Content.c_str(), Content.length());
+
+#if PLATFORM_EXCEPTIONS_DISABLED
+		Output->Content = FRigVMCodeConverter::FromJson(Environment.render(ContentView, UserDefinedTypeJson));
+#else
+		try
+		{
+			Output->Content = FRigVMCodeConverter::FromJson(Environment.render(ContentView, UserDefinedTypeJson));
+		}
+		catch (inja::RenderError& e)
+		{
+			Output->ErrorMessage = FRigVMCodeConverter::FromJson(e.message);
+			Output->Content.Reset();
+			UE_LOGF(LogRigVMDeveloper, Error,
+				"Render error in nativized user defined type '%ls': '%ls', line %d, column %d",
+				*HeaderBaseName, *Output->ErrorMessage,
+				static_cast<int32>(e.location.line), static_cast<int32>(e.location.column));
+		}
+		catch (inja::InjaError& e)
+		{
+			Output->ErrorMessage = FRigVMCodeConverter::FromJson(e.message);
+			Output->Content.Reset();
+			UE_LOGF(LogRigVMDeveloper, Error,
+				"Template error in nativized user defined type '%ls': '%ls'",
+				*HeaderBaseName, *Output->ErrorMessage);
+		}
+#endif
+
+		// Deliberately not written here: GenerateAll owns the write phase, so a type that renders
+		// while a later callable fails leaves nothing on disk to mistake for a finished run.
+		if (!Output->Content.IsSet())
+		{
+			bGenerationFailed = true;
+		}
+
+		Outputs.Add(Output);
+		SlowTask.EnterProgressFrame(1.f);
 	}
 
 	return Outputs;
@@ -674,6 +885,37 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateSharedFunction
 
 		if (!AssetPackagePath.IsEmpty() && !OwningPackagePath.IsEmpty() && OwningPackagePath != AssetPackagePath)
 		{
+			// Ask the registry first: it answers "is this compiled into this editor", which is what the
+			// generated #include binds to, and unlike a file test it does not only see this run's output
+			// folder. No version check needed - the struct is linked, so a mismatch fails the build.
+			// Keyed on the same pair as UniqueShortName, so a byte identical function owned by another
+			// asset does not answer for this one.
+			const uint32 NativizedCallableHash = Callable.value("NativizedCallableHash", 0u);
+			const FRigVMFunction* RegisteredFunction = NativizedCallableHash != 0
+				? FRigVMRegistry_RWLock::Get().FindFunctionByCallableHash(NativizedCallableHash) : nullptr;
+			if (RegisteredFunction != nullptr)
+			{
+				// Name the module it came from, so a later include failure points at the module whose
+				// layout decided the path rather than at this asset.
+				FString OwningModule;
+				if (const UScriptStruct* RegisteredStruct = RegisteredFunction->Struct)
+				{
+					OwningModule = FPackageName::GetShortName(RegisteredStruct->GetPackage()->GetName());
+				}
+
+				const std::string IncludePathStd = Callable.value("IncludePath", std::string());
+				UE_LOGF(LogRigVMDeveloper, Display,
+					UTF8TEXT("  Skipping '%ls' - owned by '%ls', already nativized into module '%ls'; "
+						"including it as '%ls'."),
+					*UniqueShortName, *OwningPackagePath, *OwningModule,
+					UTF8_TO_TCHAR(IncludePathStd.c_str()));
+				SlowTask.EnterProgressFrame(1.f);
+				continue;
+			}
+
+			// The registry cannot answer for a function with promoted variables: the template
+			// withholds NativizedCallableHash from those on purpose, so they are never registered.
+			// Fall back to the files, which is also where an older schema is still detectable.
 			// UniqueShortName carries both hashes, so a file under that name necessarily holds the
 			// content this asset's bytecode expects - the name is the whole content check. What the
 			// name cannot express is a file emitted by an older generator or schema, so confirm the

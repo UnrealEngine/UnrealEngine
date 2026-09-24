@@ -331,7 +331,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RigVM")
 	UE_API URigVM* GetVM();
-	
+
+	/**
+	 * How much of this rig executes nativized C++ rather than interpreting bytecode. Asked of the rig
+	 * because one that delegates to sub-rigs never runs its own VM, and counts let a caller tell
+	 * "all of it" from "some of it".
+	 */
+	UE_API virtual void GetNativizedExecutionStatus(int32& OutNativizedCount, int32& OutTotalCount) const;
 
 #if WITH_EDITOR
 	const FRigVMLog* GetLog() const { return RigVMLog; }
@@ -384,8 +390,19 @@ public:
 
 	UE_API virtual void PostInitInstanceIfRequired();
 	UE_API void SwapVMToNativizedIfRequired(UClass* InNativizedClass = nullptr);
+	/** Whether generated C++ may be used at all, project wide. Below this nothing is ever nativized. */
+	static UE_API bool IsNativizationEnabled();
+
+	/**
+	 * Whether a rig may swap its whole VM for a generated class, rather than only calling nativized
+	 * functions from bytecode. Ignores any rig's own toggle, so it can gate that toggle's visibility.
+	 */
+	static UE_API bool IsNativizedVMSwapEnabled();
+
 	UE_API bool AreNativizedVMsEnabled() const;
-	UE_API bool CanSwapVMToNativized() const;
+
+	/** Whether nativized C++ is available to run in place of bytecode; a modular rig answers for its modules. */
+	UE_API virtual bool CanSwapVMToNativized() const;
 
 #if WITH_EDITORONLY_DATA
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
@@ -425,7 +442,8 @@ public:
 	TScriptInterface<IRigVMRuntimeAssetInterface> GetGeneratedByAsset() const { return GeneratedBy; }
 
 #if WITH_EDITOR
-	UE_API void EnableNativizedVM(bool bEnable = true);
+	/** Turns nativized execution on or off for this rig and anything it delegates execution to. */
+	UE_API virtual void EnableNativizedVM(bool bEnable = true);
 #endif
 	
 protected:

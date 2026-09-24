@@ -2,6 +2,7 @@
 
 #include "RigVMCompiler/RigVMCodeEnvironment.h"
 #include "RigVMCompiler/RigVMCodeConverter.h"
+#include "RigVMDeveloperModule.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
 #include "Misc/StringOutputDevice.h"
 #include "Spatial/FastWinding.h"
@@ -256,6 +257,29 @@ inja::json FRigVMCodeEnvironment::cpp_get_default_for_native_type(inja::Renderer
 			Default = FString::Printf(TEXT("(%s)%d"), *EnumType, IntCastChecked<int32>(Enum->GetValueByIndex(0)));
 		}
 	}
+	// A nativized enum is not a UEnum yet - it is the code we are emitting - so the lookups above
+	// cannot resolve it. Its first enumerator is already in the descriptor, so read it from there.
+	if (Default.IsEmpty() && Type.StartsWith(TEXT("E"), ESearchCase::CaseSensitive) && Converter)
+	{
+		const inja::json& Json = Converter->GetJson();
+		if (Json.contains("UserDefinedEnums"))
+		{
+			const std::string TypeStd = StringCast<ANSICHAR>(*Type).Get();
+			for (const inja::json& UserDefinedEnum : Json["UserDefinedEnums"])
+			{
+				if (UserDefinedEnum.value("TypeName", std::string()) != TypeStd)
+				{
+					continue;
+				}
+				const inja::json& Enumerators = UserDefinedEnum["Enumerators"];
+				if (!Enumerators.empty())
+				{
+					Default = FString::Printf(TEXT("(%s)%" INT64_FMT), *Type, Enumerators[0].value("Value", int64(0)));
+				}
+				break;
+			}
+		}
+	}
 	if (Default.IsEmpty() && Type.EndsWith(TEXT("*"), ESearchCase::CaseSensitive))
 	{
 		Default = TEXT("nullptr");
@@ -501,7 +525,21 @@ inja::json FRigVMCodeEnvironment::cpp_get_initialize_code_for_property(inja::Ren
 
 			if (!Enum->IsNative())
 			{
-				return false;
+				// A user defined enum's enumerator names are path qualified
+				// (/Game/X.MyEnum::NewEnumerator0), so GenerateFullEnumName below cannot name anything
+				// in C++. The nativized enum declares the asset's values, so bake the value and cast.
+				// CheckAuthoredName because the exported default may be the authored name rather than
+				// the raw one; the index avoids reading a legitimate -1 as a lookup failure.
+				const int32 EnumeratorIndex = Enum->GetIndexByNameString(InDefaultValue, EGetByNameFlags::CheckAuthoredName);
+				if (EnumeratorIndex == INDEX_NONE)
+				{
+					UE_LOGF(LogRigVMDeveloper, Warning, "Cannot resolve default value '%ls' on user defined enum '%ls'; leaving it default initialized.",
+						*InDefaultValue, *Enum->GetPathName());
+					return false;
+				}
+
+				OutLines.Add(FString::Printf(TEXT("%s = (%s)%" INT64_FMT ";"), *InPath, *InNativeType, Enum->GetValueByIndex(EnumeratorIndex)));
+				return true;
 			}
 
 			FString FullName = Enum->GenerateFullEnumName(*InDefaultValue);

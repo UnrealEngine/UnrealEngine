@@ -54,6 +54,9 @@ public:
 	/** Toggle visibility of unresolved connectors */
 	TSharedPtr< FUICommandInfo > ToggleShowUnresolvedContectors;
 
+	/** Toggle visibility of the nativized column */
+	TSharedPtr< FUICommandInfo > ToggleShowNativizedColumn;
+
 	/**
 	 * Initialize commands
 	 */

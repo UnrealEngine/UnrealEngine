@@ -99,6 +99,12 @@ private:
 	/** Returns true if any of the provided connector visiblity flags are set */
 	bool AreAnyConnectorVisibilityFlagsSet(const EModularRigHierarchyEditorConnectorVisibilityFlags ConnectorVisibilityFlags) const;
 
+	/** Shows or hides the column marking which modules run nativized C++, retaining the choice in the editor settings */
+	void ToggleNativizedColumnVisibility();
+
+	/** Returns true if the nativized column is currently shown */
+	bool IsNativizedColumnVisible() const;
+
 	TSharedPtr< SWidget > CreateContextMenuWidget();
 
 	//~ Begin FSelfRegisteringEditorUndoClient interface

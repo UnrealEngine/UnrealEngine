@@ -392,9 +392,27 @@ public:
 	 */
 	UE_API int32 RegisterNativizedCallables_NoLock();
 
-	UE_API virtual void RebuildRegistry_NoLock(); 
+	/**
+	 * True if the struct was emitted by RigVM nativization. Tests the same meta that
+	 * RegisterNativizedCallables_NoLock keys its lookup on, so it answers for a struct that has
+	 * not been registered yet. Always false outside the editor, where meta is stripped.
+	 */
+	static UE_API bool IsNativizedCallableStruct(const UScriptStruct* InScriptStruct);
+
+	UE_API virtual void RebuildRegistry_NoLock();
 
 	static inline const FLazyName TemplateNameMetaName = FLazyName(TEXT("TemplateName"));
+
+	// Written by the codegen templates onto every nativized callable struct.
+	static inline const FLazyName NativizedCallableHashMetaName = FLazyName(TEXT("NativizedCallableHash"));
+
+	/**
+	 * The key a nativized callable is registered and looked up under. Both halves are needed: two
+	 * library assets can define byte identical functions, which nativization emits as a file each.
+	 * @param InFunctionHeaderName FRigVMGraphFunctionHeader::GetHash() - host path and function name.
+	 * @param InFunctionHash       The function's compilation hash.
+	 */
+	static UE_API uint32 GetNativizedCallableKey(const FString& InFunctionHeaderName, uint32 InFunctionHash);
 
 	static UE_API void OnEngineInit();
 

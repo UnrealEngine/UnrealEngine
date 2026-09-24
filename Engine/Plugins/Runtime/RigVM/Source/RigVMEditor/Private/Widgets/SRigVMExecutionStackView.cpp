@@ -13,6 +13,7 @@
 #include "RigVMBlueprintGeneratedClass.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "DetailLayoutBuilder.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -137,6 +138,11 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 			InStackEntry->EntryType == ERigStackEntry::Callable
 		) ? EVisibility::Visible : EVisibility::Collapsed;
 
+	// Collapsed rather than tinted when interpreted: unlike the Module Hierarchy's dedicated
+	// column, this shares a row with the label, so a bolt on every instruction would be noise.
+	const EVisibility NativizedVisibility =
+		InStackEntry->bIsNativized ? EVisibility::Visible : EVisibility::Collapsed;
+
 	STableRow<TSharedPtr<FRigStackEntry>>::Construct(
 		STableRow<TSharedPtr<FRigStackEntry>>::FArguments()
 		.Content()
@@ -168,7 +174,21 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 					SNew(SImage)
 					.Image(Icon)
 				]
-				
+
+				+ SHorizontalBox::Slot()
+				.MaxWidth(16.f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.Visibility(NativizedVisibility)
+					.Image(FAppStyle::Get().GetBrush("Icons.Event"))
+					.ColorAndOpacity(FStyleColors::AccentYellow)
+					.DesiredSizeOverride(FVector2D(16, 16))
+					.ToolTipText(LOCTEXT("NativizedInstructionTooltip", "This instruction runs nativized C++ rather than the bytecode VM."))
+				]
+
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.f)
 				.AutoWidth()
@@ -848,7 +868,10 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 
 		for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 		{
-			TSharedPtr<FRigStackEntry>& NewEntry = InstructionToEntry.FindChecked(InstructionIndex); 
+			TSharedPtr<FRigStackEntry>& NewEntry = InstructionToEntry.FindChecked(InstructionIndex);
+			// Both label modes above funnel through here, so the flag is set once for either.
+			NewEntry->bIsNativized = URigVMHost::IsNativizationEnabled() && InVM && InVM->IsNativizedInstruction(InstructionIndex);
+
 			if (BlockIndexPerInstruction[InstructionIndex] != INDEX_NONE)
 			{
 				BlockToEntry.FindChecked(Blocks[BlockIndexPerInstruction[InstructionIndex]])->Children.Add(NewEntry);

@@ -1838,12 +1838,39 @@ FGraphAppearanceInfo FRigVMEditorBase::GetGraphAppearance(UEdGraph* InGraph) con
 				AppearanceInfo.InstructionText = FText::FromString(TEXT("Rewind Debug in Progress."));
 			} else
 #endif
-			if(RigVMHost->GetVM() && RigVMHost->GetVM()->IsNativized())
+			// Braced because the trace branch above ends in a dangling else when RIGVM_TRACE_ENABLED
+			// is on, and that else has to take this whole block rather than its first statement.
 			{
-				AppearanceInfo.InstructionFade = 1;
-				AppearanceInfo.InstructionText = FText::FromString(
-					FString::Printf(TEXT("Running a nativized VM (U%s)."), *RigVMHost->GetVM()->GetClass()->GetName())
-				);
+				// Asked of the rig, not its VM: a modular rig never runs its own VM. Skipped when
+				// nativization is off, so a VM left nativized from before cannot keep advertising.
+				int32 NativizedCount = 0;
+				int32 TotalCount = 0;
+				if (URigVMHost::IsNativizationEnabled())
+				{
+					RigVMHost->GetNativizedExecutionStatus(NativizedCount, TotalCount);
+				}
+				if(NativizedCount > 0)
+				{
+					AppearanceInfo.InstructionFade = 1;
+					if(TotalCount == 1 && RigVMHost->GetVM())
+					{
+						AppearanceInfo.InstructionText = FText::FromString(
+							FString::Printf(TEXT("Running a nativized VM (U%s)."), *RigVMHost->GetVM()->GetClass()->GetName())
+						);
+					}
+					else if(NativizedCount == TotalCount)
+					{
+						AppearanceInfo.InstructionText = FText::FromString(
+							FString::Printf(TEXT("Running nativized C++ (all %d modules)."), TotalCount)
+						);
+					}
+					else
+					{
+						AppearanceInfo.InstructionText = FText::FromString(
+							FString::Printf(TEXT("Running nativized C++ for %d of %d modules."), NativizedCount, TotalCount)
+						);
+					}
+				}
 			}
 
 			if(RigVMHost->VMRuntimeSettings.bEnableProfiling)
