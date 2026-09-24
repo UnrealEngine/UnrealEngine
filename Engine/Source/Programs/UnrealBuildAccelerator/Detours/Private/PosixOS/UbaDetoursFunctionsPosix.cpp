@@ -296,11 +296,12 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 		if (res == 0)
 		{
 			DirectoryTableEntryInformation entryInfo;
-			if (Rpc_GetEntryInformation(entryInfo, fi.fileNameKey, ToView(fi.originalName)))
+			StringKey identityKey;
+			if (Rpc_GetEntryInformation(entryInfo, fi.fileNameKey, ToView(fi.originalName), false, true, nullptr, &identityKey))
 			{
 				attr->st_mode = (mode_t)entryInfo.attributes;
 				attr->st_dev = entryInfo.volumeSerial;
-				attr->st_ino = (decltype(attr->st_ino))fi.fileNameKey.a;
+				attr->st_ino = (decltype(attr->st_ino))identityKey.a;
 				attr->st_mtimespec = ToTimeSpec(entryInfo.lastWrite);
 				attr->st_ctimespec = attr->st_mtimespec;
 				attr->st_atimespec = attr->st_mtimespec;

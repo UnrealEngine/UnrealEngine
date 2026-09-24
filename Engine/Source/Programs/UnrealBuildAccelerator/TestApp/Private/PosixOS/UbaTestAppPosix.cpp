@@ -312,6 +312,33 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	if (VEq(arg,nL,"stat"))      { struct stat st; return stat(v, &st) == 0 ? 0 : VErr("stat %s", v); }
+	if (VEq(arg,nL,"fileidentity"))
+	{
+		char target[512], alias[512];
+		VSplit(v, target, sizeof(target), alias, sizeof(alias));
+		struct stat expected, followed, leaf;
+		if (stat(target, &expected) != 0 || stat(alias, &followed) != 0 || lstat(alias, &leaf) != 0)
+			return VErr("fileidentity stat %s,%s", target, alias);
+		auto sameIdentity = [](const struct stat& a, const struct stat& b)
+		{
+			return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+		};
+		if (!sameIdentity(expected, followed))
+			return VErr("fileidentity stat differs for %s,%s", target, alias);
+		if (S_ISLNK(leaf.st_mode) ? sameIdentity(expected, leaf) : !sameIdentity(expected, leaf))
+			return VErr("fileidentity lstat differs for %s,%s", target, alias);
+		for (const char* path : {target, alias})
+		{
+			int fd = open(path, O_RDONLY);
+			if (fd < 0) return VErr("fileidentity open %s", path);
+			struct stat opened;
+			int result = fstat(fd, &opened);
+			close(fd);
+			if (result != 0 || !sameIdentity(expected, opened))
+				return VErr("fileidentity fstat differs for %s", path);
+		}
+		return 0;
+	}
 	if (VEq(arg,nL,"notexists")) { struct stat st; return stat(v, &st) != 0 ? 0 : VErr("notexists %s", v); }
 	if (VEq(arg,nL,"isdir"))     { struct stat st; return (stat(v, &st) == 0 && S_ISDIR(st.st_mode)) ? 0 : VErr("isdir %s", v); }
 	if (VEq(arg,nL,"isfile"))    { struct stat st; return (stat(v, &st) == 0 && S_ISREG(st.st_mode)) ? 0 : VErr("isfile %s", v); }

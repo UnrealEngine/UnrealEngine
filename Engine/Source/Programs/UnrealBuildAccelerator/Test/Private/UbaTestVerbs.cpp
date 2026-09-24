@@ -739,6 +739,14 @@ namespace uba
 	VN(SymlinkBasic,                TC("write=tgt,abc symlink=tgt,lnk islink=lnk readlink=lnk,tgt"))
 	VN(SymlinkReadThrough,          TC("write=tgt,abc symlink=tgt,lnk read=lnk,abc size=lnk,3"))
 	VN(SymlinkLstatVsStat,          TC("write=tgt,1 symlink=tgt,lnk islink=lnk isfile=tgt isfile=lnk"))
+	VN(SymlinkIdentityFile,         TC("write=tgt,abc symlink=tgt,lnk fileidentity=tgt,lnk"))
+	VN(SymlinkIdentityChain,        TC("write=tgt,abc symlink=tgt,mid symlink=mid,lnk fileidentity=tgt,lnk"))
+	VN(SymlinkIdentityDirectory,    TC("mkdir=dir symlink=dir,lnk fileidentity=dir,lnk"))
+	VN(SymlinkIdentityParent,       TC("mkdir=dir write=dir/file,abc symlink=dir,lnk fileidentity=dir/file,lnk/file"))
+	VN(SymlinkIdentityInput,
+		TC("write=tgt,abc symlink=tgt,lnk"),
+		TC("fileidentity=tgt,lnk"))
+	VN(SymlinkIdentityVfs,          TC("mkdir=src write=src/tgt,abc symlink=tgt,src/lnk bindmount=src,/uba_identity fileidentity=/uba_identity/tgt,/uba_identity/lnk"))
 	VN(SymlinkReadlink,             TC("symlink=some_target_path,rl readlink=rl,some_target_path"))
 	VN(SymlinkAbsoluteTarget,       TC("write=tgt,abs mkdir=sub symlink=../tgt,sub/lnk read=sub/lnk,abs"))
 	VN(SymlinkRelativeTarget,       TC("mkdir=peer write=peer/data,rel symlink=peer/data,beside read=beside,rel"))

@@ -1384,7 +1384,8 @@ namespace uba
 		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 		// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
 		DirectoryTableEntryInformation info;
-		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir, followSymlink))
+		StringKey identityKey;
+		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir, followSymlink, nullptr, &identityKey))
 		{
 			outAttr.exists = false;
 			outAttr.lastError = ErrorFileNotFound;
@@ -1447,7 +1448,8 @@ namespace uba
 		// st_ino from pathKey (XXH3-128), not info.fileIndex — info.fileIndex collides across unrelated paths
 		// (kernel inode reuse + dirtable caching). mkfs.erofs hardlink-dedups on (st_dev, st_ino), so collisions
 		// corrupt EROFS dirent topology. Same precedent: UbaDetoursFunctionsPosix.cpp:691 vfs-parent dirs.
-		outAttr.data.st_ino = (decltype(outAttr.data.st_ino))fileNameKey.a;
+		// Followed symlinks share their target's identity; lstat keeps the link's own key.
+		outAttr.data.st_ino = (decltype(outAttr.data.st_ino))identityKey.a;
 		outAttr.data.st_size = fileSize;
 #if !UBA_STUB_BUILD
 		// getuid/getgid are libc; freestanding stub uses 0/0 (some tools like
