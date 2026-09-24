@@ -60,6 +60,9 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	public IReadOnlyList<ResolvedLeg> Legs { get; }
 	public IReadOnlyList<BoardingPassParameterViewModel> Parameters { get; }
 	public bool HasParameters => Parameters.Count > 0;
+	public string LaunchButtonText => Legs.Any(leg => leg.Instance is DeployLeg { IsWorkspaceReuseBlocked: true })
+		? "Resolve opened files"
+		: Legs.Any(leg => leg.Instance is DeployLeg { IsReusingWorkspace: true }) ? "Reuse workspace and launch" : "Launch";
 
 	/// <summary>Confirm is allowed once every section holds enough to run.</summary>
 	public bool CanConfirm => !_closed && !IsValidating && Package != null && Legs.Count > 0
@@ -102,6 +105,10 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		}
 		foreach (ResolvedLeg leg in Legs)
 		{
+			if (leg.Instance is DeployLeg deploy)
+			{
+				deploy.TargetStream = (package as BoardingPass)?.Stream;
+			}
 			leg.Instance.PropertyChanged += OnLegChanged;
 		}
 		if (retryInputs == null && package is BoardingPass newPass)
@@ -119,9 +126,17 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 	// any of a section's fields can move its validity, and the notification itself is the only part ILeg enforces.
 	void OnLegChanged(object? sender, PropertyChangedEventArgs e)
 	{
+		if (e.PropertyName is nameof(DeployLeg.IsReusingWorkspace) or nameof(DeployLeg.IsWorkspaceReuseBlocked))
+		{
+			OnPropertyChanged(nameof(LaunchButtonText));
+		}
 		if (sender is ILeg leg && leg.IsInputProperty(e.PropertyName))
 		{
 			_inputRevision++;
+			_ = ScheduleInputValidationAsync(300);
+		}
+		else if (e.PropertyName == nameof(DeployLeg.WorkspaceCheck) && sender is DeployLeg { WorkspaceCheck: null })
+		{
 			_ = ScheduleInputValidationAsync(300);
 		}
 		OnPropertyChanged(nameof(CanConfirm));
@@ -224,6 +239,7 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		_inputCheckPassed = false;
 		IsValidating = true;
 		int revision = _inputRevision;
+		P4Workspace?[] reviewedWorkspaces = Legs.Select(leg => (leg.Instance as DeployLeg)?.WorkspaceCheck?.Workspace).ToArray();
 		CancellationToken ct = _lifetime.Token;
 		try
 		{
@@ -262,6 +278,15 @@ partial class FlightPlanViewModel : ObservableObject, IDisposable
 		}
 		if (!CanConfirm || revision != _inputRevision)
 		{
+			return;
+		}
+
+		if (!reviewedWorkspaces.SequenceEqual(Legs.Select(leg => (leg.Instance as DeployLeg)?.WorkspaceCheck?.Workspace)))
+		{
+			_inputCheckPassed = true;
+			InputValidationMessage = "Workspace details changed. Review the updated settings, then launch again.";
+			OnPropertyChanged(nameof(CanLaunch));
+			OnPropertyChanged(nameof(ShowValidationRetry));
 			return;
 		}
 

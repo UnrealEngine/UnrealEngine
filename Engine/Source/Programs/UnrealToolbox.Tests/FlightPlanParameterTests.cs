@@ -19,6 +19,7 @@ using CommunityToolkit.Mvvm.Input;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using FluentAvalonia.Styling;
+using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealToolbox;
 using UnrealToolbox.Plugins.UnrealOnboard;
@@ -816,6 +817,173 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(coordinator.Enqueued);
 		}
 
+
+		[AvaloniaFact]
+		public async Task Workspace_review_shows_all_three_states_and_blocks_launch_until_opened_files_are_resolved()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			P4Workspace sameStream = new P4Workspace(leg.Client!, leg.Root!, leg.TargetStream, leg.Port, leg.User);
+			P4Workspace differentStream = sameStream with { Stream = "//Fixture/Previous" };
+			FlightPlanView view = new FlightPlanView { DataContext = plan };
+			Window window = Show(view);
+			window.Width = 460;
+			try
+			{
+				Button launch = Assert.IsType<Button>(view.FindControl<Button>("LaunchButton"));
+				FAInfoBar notice = Assert.Single(view.GetVisualDescendants().OfType<FAInfoBar>(), infoBar => infoBar.Name == "WorkspaceReuseNotice");
+				provider.Result = new P4WorkspaceValidation(null, sameStream);
+				await plan.CheckInputsAsync();
+				window.UpdateLayout();
+				Assert.Null(leg.SelectedWorkspace);
+				Assert.True(notice.IsOpen);
+				Assert.False(notice.IsClosable);
+				Assert.Equal(FAInfoBarSeverity.Warning, notice.Severity);
+				Assert.True(launch.IsEnabled);
+				Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Reuse workspace and launch");
+				Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == sameStream.Name && text.IsEffectivelyVisible);
+				Assert.False(leg.IsChangingWorkspaceStream);
+
+				provider.Result = new P4WorkspaceValidation(null, differentStream);
+				await plan.CheckInputsAsync();
+				Assert.True(leg.IsChangingWorkspaceStream);
+				Assert.Equal("//Fixture/Previous", leg.CurrentWorkspaceStream);
+				Assert.True(launch.IsEnabled);
+
+				provider.Result = new P4WorkspaceValidation(null, differentStream, true);
+				await plan.ConfirmAsync();
+				window.UpdateLayout();
+				Assert.True(leg.IsWorkspaceReuseBlocked);
+				Assert.Contains(launch.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Resolve opened files");
+				Assert.False(launch.IsEnabled);
+				Assert.Contains("has opened files", leg.WorkspaceReuseMessage);
+				Assert.Equal(FAInfoBarSeverity.Error, notice.Severity);
+				Assert.True(notice.Bounds.Width > 0 && notice.Bounds.Width <= window.Width);
+				Assert.All(notice.GetVisualDescendants().OfType<TextBlock>(), text => Assert.Equal(Avalonia.Media.TextWrapping.Wrap, text.TextWrapping));
+				Assert.Empty(coordinator.Enqueued);
+
+				leg.SelectedWorkspace = differentStream;
+				provider.Result = new P4WorkspaceValidation(null, differentStream);
+				await plan.CheckInputsAsync();
+				Assert.True(launch.IsEnabled);
+				Assert.Equal(FAInfoBarSeverity.Warning, notice.Severity);
+				await plan.ConfirmAsync();
+				Assert.Single(coordinator.Enqueued);
+			}
+			finally
+			{
+				window.Close();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Changed_workspace_details_require_review_before_launch(bool previouslyExisted)
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			P4Workspace workspace = new P4Workspace(leg.Client!, leg.Root!, leg.TargetStream, leg.Port, leg.User);
+			provider.Result = new P4WorkspaceValidation(null, previouslyExisted ? workspace : null);
+			await plan.CheckInputsAsync();
+			Assert.True(plan.CanLaunch);
+
+			provider.Result = new P4WorkspaceValidation(null, workspace with { Stream = "//Fixture/Previous" });
+			await plan.ConfirmAsync();
+			Assert.Empty(coordinator.Enqueued);
+			Assert.True(leg.IsChangingWorkspaceStream);
+			Assert.Contains("Workspace details changed", plan.InputValidationMessage);
+			Assert.True(plan.CanLaunch);
+
+			await plan.ConfirmAsync();
+			Assert.Single(coordinator.Enqueued);
+		}
+
+		[Theory]
+		[InlineData(StringComparison.OrdinalIgnoreCase, false)]
+		[InlineData(StringComparison.Ordinal, true)]
+		public async Task Reuse_notice_uses_the_servers_stream_case_rules(StringComparison comparison, bool changesStream)
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel plan = MakePlan(out _, out DeployLeg leg, out _, workspaces: provider);
+			provider.Result = new P4WorkspaceValidation(null, new P4Workspace(leg.Client!, leg.Root!, "//fixture/main"), StreamComparison: comparison);
+			await plan.CheckInputsAsync();
+			Assert.Equal(changesStream, leg.IsChangingWorkspaceStream);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Refresh_rechecks_an_unchanged_selection_and_restores_the_reuse_notice(bool hasOpenedFiles)
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel plan = MakePlan(out _, out DeployLeg leg, out _, workspaces: provider);
+			P4Workspace workspace = new P4Workspace(leg.Client!, leg.Root!, "//Fixture/Previous", leg.Port, leg.User);
+			provider.Workspaces = new[] { workspace };
+			provider.Result = new P4WorkspaceValidation(null, workspace, hasOpenedFiles);
+			leg.SelectedWorkspace = workspace;
+			await plan.CheckInputsAsync();
+			Assert.True(leg.IsReusingWorkspace);
+
+			int checksBeforeRefresh = provider.Calls;
+			leg.RefreshWorkspacesCommand.Execute(null);
+			await WaitForWorkspaceLoadAsync(leg);
+			await WaitForInputCheckAsync(plan);
+			Assert.True(provider.Calls > checksBeforeRefresh);
+			Assert.True(leg.IsReusingWorkspace);
+			Assert.Equal(hasOpenedFiles, leg.IsWorkspaceReuseBlocked);
+			Assert.Equal(!hasOpenedFiles, plan.CanLaunch);
+		}
+
+		[Fact]
+		public async Task Retried_journeys_check_the_boarding_pass_target_stream_before_reusing_the_workspace()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			FlightPlanContext saved = new FlightPlanContext();
+			leg.SeedContext(saved);
+			defaults.Dispose();
+			// Require retry construction to supply the boarding pass stream.
+			leg.TargetStream = null;
+			provider.Result = new P4WorkspaceValidation(null, new P4Workspace(leg.Client!, leg.Root!, "//Fixture/Previous"), true);
+			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, defaults.Identifier, defaults.Package, defaults.Legs, retryInputs: saved);
+			await retry.CheckInputsAsync();
+			Assert.Equal(Assert.IsType<BoardingPass>(defaults.Package).Stream, provider.TargetStream);
+			Assert.True(retry.IsRetry);
+			Assert.True(leg.IsWorkspaceReuseBlocked);
+			await retry.ConfirmAsync();
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Editing_inputs_clears_the_reuse_notice_and_discards_a_late_blocked_result()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { IgnoreCancellation = true };
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			provider.Result = new P4WorkspaceValidation(null, new P4Workspace(leg.Client!, leg.Root!, "//Fixture/Previous"));
+			await plan.CheckInputsAsync();
+			Assert.True(leg.IsReusingWorkspace);
+
+			provider.Result = provider.Result with { HasOpenedFiles = true };
+			TaskCompletionSource gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			provider.Gate = gate;
+			provider.ValidationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task previous = plan.CheckInputsAsync();
+			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			leg.Client = "new-workspace";
+			leg.Root = Path.Combine(_directory.FullName, "new-workspace");
+			Assert.False(leg.IsReusingWorkspace);
+			Assert.Equal("Launch", plan.LaunchButtonText);
+			provider.Gate = null;
+			provider.Result = new P4WorkspaceValidation(null);
+			await plan.CheckInputsAsync();
+			gate.SetResult();
+			await previous.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.False(leg.IsReusingWorkspace);
+			Assert.True(plan.CanLaunch);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
 		static async Task WaitForWorkspaceLoadAsync(DeployLeg leg)
 		{
 			TaskCompletionSource completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -874,6 +1042,8 @@ namespace UnrealToolbox.Tests
 			public TaskCompletionSource ValidationStarted { get; set; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			public bool Unavailable { get; set; }
 			public bool IgnoreCancellation { get; set; }
+			public P4WorkspaceValidation? Result { get; set; }
+			public string? TargetStream { get; private set; }
 			readonly ConcurrentQueue<(string? Port, string? User, string Client, string Root)> _requests = new();
 			public int Calls => _requests.Count;
 			public (string? Port, string? User, string Client, string Root) Request => _requests.LastOrDefault();
@@ -887,9 +1057,11 @@ namespace UnrealToolbox.Tests
 				return new P4WorkspaceList(Workspaces, port, user);
 			}
 
-			public async Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+			public async Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
 			{
 				_requests.Enqueue((port, user, client, root));
+				TargetStream = targetStream;
+				P4WorkspaceValidation? result = Result;
 				TaskCompletionSource? gate = Gate;
 				ValidationStarted.TrySetResult();
 				if (gate != null)
@@ -900,7 +1072,7 @@ namespace UnrealToolbox.Tests
 				{
 					throw new IOException("Fixture connection unavailable.");
 				}
-				return WorkspaceValidation.ValidateExisting(client, root, Workspaces);
+				return result ?? new P4WorkspaceValidation(WorkspaceValidation.ValidateExisting(client, root, Workspaces));
 			}
 		}
 
@@ -911,8 +1083,8 @@ namespace UnrealToolbox.Tests
 
 		sealed class EmptyWorkspaces : IP4WorkspaceProvider
 		{
-			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
-				=> Task.FromResult<string?>(null);
+			public Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceValidation(null));
 
 			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));

@@ -74,11 +74,11 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 		}
 	}
 
-	public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
+	public Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
 		// Native connection creation cannot be cancelled. The core retains ownership until it can dispose the connection.
-		=> ValidateWorkspaceCoreAsync(port, user, client, root, ct).WaitAsync(ct);
+		=> ValidateWorkspaceCoreAsync(port, user, client, root, targetStream, ct).WaitAsync(ct);
 
-	async Task<string?> ValidateWorkspaceCoreAsync(string? port, string? user, string client, string root, CancellationToken ct)
+	async Task<P4WorkspaceValidation> ValidateWorkspaceCoreAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
 	{
 		try
 		{
@@ -88,8 +88,45 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 			InfoRecord info = await connection.GetInfoAsync(InfoOptions.ShortOutput, ct);
 			string? effectiveUser = info.UserName ?? connection.Settings.UserName;
 			List<ClientsRecord> clients = await connection.GetClientsAsync(ClientsOptions.All, effectiveUser, ct);
-			return WorkspaceValidation.ValidateExisting(client, root, clients.Where(workspace => IsLocal(workspace, info.ClientHost))
-				.Select(workspace => new P4Workspace(workspace.Name, workspace.Root, workspace.Stream)).ToArray());
+			StringComparison identityComparison = info.CaseHandling is "insensitive" or "hybrid" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+			string? message = WorkspaceValidation.ValidateExisting(client, root, clients.Where(workspace => IsLocal(workspace, info.ClientHost))
+				.Select(workspace => new P4Workspace(workspace.Name, workspace.Root, workspace.Stream)).ToArray(), identityComparison);
+			if (message != null)
+			{
+				return new P4WorkspaceValidation(message);
+			}
+
+			ClientsRecord? existing = clients.FirstOrDefault(workspace => string.Equals(workspace.Name, client, identityComparison));
+			if (existing == null)
+			{
+				List<ClientsRecord> matching = await connection.GetClientsAsync(ClientsOptions.All, client, -1, null, null, ct);
+				existing = matching.FirstOrDefault(workspace => string.Equals(workspace.Name, client, identityComparison));
+			}
+			if (existing == null)
+			{
+				return new P4WorkspaceValidation(null);
+			}
+			if (!IsLocal(existing, info.ClientHost) || !string.Equals(existing.Owner, effectiveUser, identityComparison))
+			{
+				return new P4WorkspaceValidation("This workspace belongs to another user or machine. Choose one of your workspaces on this machine, or use a new workspace name.");
+			}
+			if (!string.IsNullOrEmpty(existing.ServerId) && !string.Equals(existing.ServerId, info.ServerId, StringComparison.Ordinal))
+			{
+				return new P4WorkspaceValidation("This workspace is assigned to a different Perforce server. Connect to its server or use a new workspace name.");
+			}
+			if (!WorkspaceValidation.SamePath(root, existing.Root))
+			{
+				return new P4WorkspaceValidation("This workspace already has a different root. Use its existing root or choose a new workspace name.");
+			}
+
+			P4Workspace workspace = new P4Workspace(existing.Name, existing.Root, existing.Stream, connection.Settings.ServerAndPort, effectiveUser);
+			bool hasOpenedFiles = false;
+			if (!string.Equals(existing.Stream ?? "", targetStream ?? "", identityComparison))
+			{
+				hasOpenedFiles = await connection.OpenedAsync(OpenedOptions.AllWorkspaces | OpenedOptions.ShortOutput,
+					-1, existing.Name, null, 1, FileSpecList.Any, ct).AnyAsync(ct);
+			}
+			return new P4WorkspaceValidation(null, workspace, hasOpenedFiles, identityComparison);
 		}
 		catch (OperationCanceledException)
 		{
@@ -98,7 +135,7 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 		catch (Exception ex)
 		{
 			_logger.LogInformation(ex, "Unable to check the local Perforce workspaces.");
-			return "Could not verify the workspace. Check the Perforce server, user and sign-in, then check again.";
+			return new P4WorkspaceValidation("Could not verify the workspace. Check the Perforce server, user and sign-in, then check again.");
 		}
 	}
 

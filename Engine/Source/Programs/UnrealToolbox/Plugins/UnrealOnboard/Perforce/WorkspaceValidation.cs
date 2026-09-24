@@ -72,11 +72,11 @@ static class WorkspaceValidation
 				|| name[..3].Equals("LPT", StringComparison.OrdinalIgnoreCase));
 	}
 
-	public static string? ValidateExisting(string client, string root, IReadOnlyList<P4Workspace> workspaces)
+	public static string? ValidateExisting(string client, string root, IReadOnlyList<P4Workspace> workspaces, StringComparison clientComparison = StringComparison.OrdinalIgnoreCase)
 	{
 		foreach (P4Workspace workspace in workspaces)
 		{
-			if (string.Equals(workspace.Name, client, StringComparison.OrdinalIgnoreCase))
+			if (string.Equals(workspace.Name, client, clientComparison))
 			{
 				if (!SamePath(root, workspace.Root))
 				{

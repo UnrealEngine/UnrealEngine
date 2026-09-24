@@ -10,6 +10,6 @@ interface IP4WorkspaceProvider
 {
 	Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct);
 
-	/// <summary>Returns a validation message for the user's local workspace roots, or null when valid.</summary>
-	Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct);
+	/// <summary>Checks workspace roots and reports existing workspace reuse and opened files before a stream change.</summary>
+	Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct);
 }

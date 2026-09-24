@@ -26,7 +26,7 @@ namespace UnrealToolbox.Tests
 			TaskCompletionSource<IPerforceConnection> connectionReady = new TaskCompletionSource<IPerforceConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
 			FakeConnection connection = new FakeConnection();
 			P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance, (_, _) => connectionReady.Task);
-			Task<string?> checking = provider.ValidateWorkspaceAsync(null, null, "workspace", WorkspaceRoot, cancellation.Token);
+			Task<P4WorkspaceValidation> checking = provider.ValidateWorkspaceAsync(null, null, "workspace", WorkspaceRoot, null, cancellation.Token);
 			Assert.False(checking.IsCompleted);
 
 			cancellation.Cancel();
@@ -51,10 +51,10 @@ namespace UnrealToolbox.Tests
 			{
 				Info = infoUser == null ? Record(("clientHost", "HOST")) : Record(("userName", infoUser), ("clientHost", "HOST"))
 			};
-			string? message = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, CancellationToken.None);
-			Assert.Null(message);
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, null, CancellationToken.None);
+			Assert.True(result.IsValid);
 			Assert.Equal(("ssl:chosen:1666", "user"), connection.RequestedConnection);
-			IReadOnlyList<string> arguments = Assert.Single(connection.Commands, entry => entry.Command == "clients").Arguments;
+			IReadOnlyList<string> arguments = Assert.Single(connection.Commands, entry => entry.Command == "clients" && entry.Arguments.Contains("-u")).Arguments;
 			Assert.Contains("-a", arguments);
 			Assert.Equal(expectedUser, arguments.SkipWhile(argument => argument != "-u").Skip(1).FirstOrDefault());
 			Assert.DoesNotContain("-E", arguments);
@@ -70,14 +70,14 @@ namespace UnrealToolbox.Tests
 			{
 				Clients = WorkspaceRecord(host)
 			};
-			string? message = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, CancellationToken.None);
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, null, CancellationToken.None);
 			if (conflicts)
 			{
-				Assert.Contains("overlaps workspace 'other-workspace'", message);
+				Assert.Contains("overlaps workspace 'other-workspace'", result.Message);
 			}
 			else
 			{
-				Assert.Null(message);
+				Assert.True(result.IsValid);
 			}
 		}
 
@@ -112,6 +112,152 @@ namespace UnrealToolbox.Tests
 			await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetWorkspacesAsync(null, null, CancellationToken.None));
 		}
 
+
+		[Theory]
+		[InlineData("//Fixture/Main", "//Fixture/Main", 3, true, false)]
+		[InlineData("//Fixture/Main", "//Fixture/Release", 0, true, true)]
+		[InlineData("//Fixture/Main", "//Fixture/Release", 3, false, true)]
+		[InlineData(null, "//Fixture/Main", 1, false, true)]
+		[InlineData("//Fixture/Main", null, 1, false, true)]
+		public async Task Reuse_checks_opened_files_only_for_the_named_workspace_when_the_stream_changes(
+			string? currentStream, string? targetStream, int openedCount, bool allowed, bool queriesOpened)
+		{
+			FakeConnection connection = new FakeConnection
+			{
+				Clients = ExistingWorkspaceRecord(currentStream),
+				Opened = Enumerable.Range(0, openedCount).SelectMany(index => Record(("depotFile", $"//Fixture/Main/File{index}.txt"),
+					("user", "user"), ("client", "workspace"), ("action", "edit"))).ToArray()
+			};
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+				"workspace", WorkspaceRoot, targetStream, CancellationToken.None);
+
+			Assert.Equal(allowed, result.IsValid);
+			Assert.Null(result.Message);
+			Assert.Equal("workspace", result.Workspace?.Name);
+			Assert.Equal(WorkspaceRoot, result.Workspace?.Root);
+			Assert.Equal(currentStream, result.Workspace?.Stream);
+			Assert.Equal(queriesOpened && openedCount > 0, result.HasOpenedFiles);
+			if (queriesOpened)
+			{
+				IReadOnlyList<string> arguments = Assert.Single(connection.Commands, entry => entry.Command == "opened").Arguments;
+				Assert.Contains("-Cworkspace", arguments);
+				Assert.Contains("-m1", arguments);
+				Assert.Contains("-a", arguments);
+				Assert.DoesNotContain(arguments, argument => argument.StartsWith("-u", StringComparison.Ordinal));
+			}
+			else
+			{
+				Assert.DoesNotContain(connection.Commands, entry => entry.Command == "opened");
+			}
+		}
+
+		[Theory]
+		[InlineData("insensitive", true)]
+		[InlineData("hybrid", true)]
+		[InlineData("sensitive", false)]
+		public async Task Stream_case_handling_matches_the_server(string caseHandling, bool allowed)
+		{
+			FakeConnection connection = new FakeConnection
+			{
+				Info = Record(("userName", "user"), ("clientHost", "HOST"), ("caseHandling", caseHandling)),
+				Clients = ExistingWorkspaceRecord("//Fixture/Main"),
+				Opened = Record(("depotFile", "//Fixture/Main/File.txt"), ("user", "user"), ("client", "workspace"), ("action", "edit"))
+			};
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+				"workspace", WorkspaceRoot, "//fixture/main", CancellationToken.None);
+			Assert.Equal(allowed, result.IsValid);
+			Assert.Equal(!allowed, connection.Commands.Any(entry => entry.Command == "opened"));
+		}
+
+		[Theory]
+		[InlineData("insensitive", true)]
+		[InlineData("hybrid", true)]
+		[InlineData("sensitive", false)]
+		public async Task Client_name_matching_and_root_validation_follow_the_server_case_rules(string caseHandling, bool reuses)
+		{
+			FakeConnection connection = new FakeConnection
+			{
+				Info = Record(("userName", "user"), ("clientHost", "HOST"), ("caseHandling", caseHandling)),
+				Clients = ExistingWorkspaceRecord("//Fixture/Main")
+			};
+			string root = reuses ? WorkspaceRoot : WorkspaceRoot + "-different";
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+				"Workspace", root, "//Fixture/Main", CancellationToken.None);
+			Assert.True(result.IsValid);
+			Assert.Equal(reuses, result.Workspace != null);
+			Assert.DoesNotContain(connection.Commands, entry => entry.Command == "opened");
+		}
+
+		[Fact]
+		public async Task An_unavailable_opened_file_check_does_not_allow_a_stream_change()
+		{
+			FakeConnection connection = new FakeConnection { Clients = ExistingWorkspaceRecord("//Fixture/Main"), OpenedUnavailable = true };
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+				"workspace", WorkspaceRoot, "//Fixture/Release", CancellationToken.None);
+			Assert.False(result.IsValid);
+			Assert.Contains("Could not verify", result.Message);
+		}
+
+		[Theory]
+		[InlineData("someone-else", "HOST")]
+		[InlineData("user", "OTHER-HOST")]
+		public async Task A_typed_name_cannot_silently_repurpose_another_user_or_machines_workspace(string owner, string host)
+		{
+			FakeConnection connection = new FakeConnection { MatchingClients = ExistingWorkspaceRecord("//Fixture/Main", owner, host) };
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+				"workspace", WorkspaceRoot, "//Fixture/Release", CancellationToken.None);
+			Assert.False(result.IsValid);
+			Assert.Contains("another user or machine", result.Message);
+			Assert.DoesNotContain(connection.Commands, entry => entry.Command == "opened");
+		}
+
+		[Theory]
+		[InlineData(null, "edge", false, true)]
+		[InlineData("", "edge", false, true)]
+		[InlineData("edge", "edge", false, true)]
+		[InlineData("other-edge", "edge", false, false)]
+		[InlineData("other-edge", "edge", true, false)]
+		[InlineData("edge", null, false, false)]
+		public async Task Reuse_requires_the_workspaces_assigned_server_before_checking_opened_files(
+			string? workspaceServer, string? connectedServer, bool exactNameLookup, bool allowed)
+		{
+			byte[] workspace = ExistingWorkspaceRecord("//Fixture/Main", serverId: workspaceServer);
+			FakeConnection connection = new FakeConnection
+			{
+				Info = connectedServer == null ? Record(("userName", "user"), ("clientHost", "HOST"))
+					: Record(("userName", "user"), ("clientHost", "HOST"), ("ServerID", connectedServer)),
+				Clients = exactNameLookup ? Array.Empty<byte>() : workspace,
+				MatchingClients = exactNameLookup ? workspace : Array.Empty<byte>()
+			};
+			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+				"workspace", WorkspaceRoot, "//Fixture/Release", CancellationToken.None);
+			Assert.Equal(allowed, result.IsValid);
+			Assert.Equal(allowed, connection.Commands.Any(entry => entry.Command == "opened"));
+			if (!allowed)
+			{
+				Assert.Contains("different Perforce server", result.Message);
+				Assert.Null(result.Workspace);
+			}
+		}
+
+		static byte[] ExistingWorkspaceRecord(string? stream, string owner = "user", string host = "HOST", string? serverId = null)
+		{
+			List<(string, string)> fields = new List<(string, string)>
+			{
+				("client", "workspace"), ("Owner", owner), ("Host", host), ("Root", WorkspaceRoot), ("Update", "0"), ("Access", "0"),
+				("Options", "noallwrite noclobber nocompress unlocked nomodtime normdir"), ("SubmitOptions", "submitunchanged"), ("LineEnd", "local")
+			};
+			if (stream != null)
+			{
+				fields.Add(("Stream", stream));
+			}
+			if (serverId != null)
+			{
+				fields.Add(("ServerID", serverId));
+			}
+			return Record(fields.ToArray());
+		}
+
 		static P4WorkspaceProvider Provider(FakeConnection connection)
 			=> new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance, (port, user) =>
 			{
@@ -135,6 +281,9 @@ namespace UnrealToolbox.Tests
 			public Tracer Tracer => PerforceConnection.DefaultTracer;
 			public byte[] Info { get; set; } = Record(("userName", "user"), ("clientHost", "HOST"), ("ServerID", "edge"));
 			public byte[] Clients { get; set; } = Array.Empty<byte>();
+			public byte[]? MatchingClients { get; set; }
+			public byte[] Opened { get; set; } = Array.Empty<byte>();
+			public bool OpenedUnavailable { get; set; }
 			public List<(string Command, IReadOnlyList<string> Arguments)> Commands { get; } = new List<(string, IReadOnlyList<string>)>();
 			public (string? Port, string? User) RequestedConnection { get; set; }
 			public TaskCompletionSource Disposed { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -145,7 +294,8 @@ namespace UnrealToolbox.Tests
 				byte[] response = command switch
 				{
 					"info" => Info,
-					"clients" => Clients,
+					"clients" => arguments.Contains("-E") ? MatchingClients ?? Clients : Clients,
+					"opened" => OpenedUnavailable ? throw new InvalidOperationException("Fixture opened query unavailable.") : Opened,
 					_ => throw new InvalidOperationException("Unexpected Perforce command: " + command)
 				};
 				return new FakeOutput(response);

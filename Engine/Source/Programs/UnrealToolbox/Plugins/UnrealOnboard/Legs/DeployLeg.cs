@@ -80,6 +80,32 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	string? _user;
 
 	[ObservableProperty]
+	string? _targetStream;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(IsReusingWorkspace))]
+	[NotifyPropertyChangedFor(nameof(IsChangingWorkspaceStream))]
+	[NotifyPropertyChangedFor(nameof(IsWorkspaceReuseBlocked))]
+	[NotifyPropertyChangedFor(nameof(WorkspaceReuseTitle))]
+	[NotifyPropertyChangedFor(nameof(WorkspaceReuseMessage))]
+	[NotifyPropertyChangedFor(nameof(CurrentWorkspaceStream))]
+	P4WorkspaceValidation? _workspaceCheck;
+
+	public bool IsReusingWorkspace => WorkspaceCheck?.Workspace != null;
+	public bool IsChangingWorkspaceStream => WorkspaceCheck?.Workspace is P4Workspace workspace
+		&& !string.Equals(workspace.Stream ?? "", TargetStream ?? "", WorkspaceCheck.StreamComparison);
+	public bool IsWorkspaceReuseBlocked => WorkspaceCheck?.HasOpenedFiles == true;
+	public string CurrentWorkspaceStream => WorkspaceCheck?.Workspace?.Stream ?? "No stream (classic workspace)";
+	public string TargetWorkspaceStream => string.IsNullOrEmpty(TargetStream) ? "No stream (classic workspace)" : TargetStream;
+	public string WorkspaceReuseTitle => IsWorkspaceReuseBlocked ? "Resolve opened files before switching"
+		: IsChangingWorkspaceStream ? "This workspace will change streams" : "This workspace will be reused";
+	public string WorkspaceReuseMessage => IsWorkspaceReuseBlocked
+		? "This workspace has opened files. Submit them, or shelve and then revert them, before switching streams. You can also choose another workspace."
+		: IsChangingWorkspaceStream
+			? "Onboard will switch this workspace to the target stream and update its contents. Local files may be replaced, moved or removed."
+			: "Onboard will update its contents to match this boarding pass. Local files may be replaced, moved or removed.";
+
+	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(IsValid))]
 	[NotifyPropertyChangedFor(nameof(ValidationMessage))]
 	string? _client;
@@ -172,9 +198,8 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	public bool IsValid => WorkspaceValidation.Validate(Client, Root) == null && ConnectionValidationMessage == null && SelectedWorkspaceMatches;
 
 	public bool IsInputProperty(string? propertyName) => string.IsNullOrEmpty(propertyName)
-		|| propertyName is nameof(Port) or nameof(User) or nameof(Client) or nameof(Root) or nameof(SelectedWorkspace) or nameof(ToolId) or nameof(PinnedDeploymentId);
+		|| propertyName is nameof(Port) or nameof(User) or nameof(Client) or nameof(Root) or nameof(SelectedWorkspace) or nameof(TargetStream) or nameof(ToolId) or nameof(PinnedDeploymentId);
 
-	string? _serverValidationMessage;
 	string? ConnectionValidationMessage => string.IsNullOrWhiteSpace(Port)
 		? "Enter a Perforce server or select a workspace."
 		: string.IsNullOrWhiteSpace(User) ? "Refresh the workspace list to load your configured Perforce user." : null;
@@ -184,7 +209,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 
 	public string? ValidationMessage => WorkspaceValidation.Validate(Client, Root)
 		?? ConnectionValidationMessage
-		?? (!SelectedWorkspaceMatches ? "The selected workspace must keep its existing name and root. Select another workspace or choose Path to enter a new one." : _serverValidationMessage);
+		?? (!SelectedWorkspaceMatches ? "The selected workspace must keep its existing name and root. Select another workspace or choose Path to enter a new one." : WorkspaceCheck?.Message);
 
 	partial void OnClientChanged(string? value)
 	{
@@ -199,6 +224,12 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 	}
 
 	partial void OnPortChanged(string? value) => InvalidateWorkspaces();
+
+	partial void OnTargetStreamChanged(string? value)
+	{
+		ClearValidation();
+		OnPropertyChanged(nameof(TargetWorkspaceStream));
+	}
 
 	partial void OnUserChanged(string? value)
 	{
@@ -321,7 +352,7 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 
 	void ClearValidation()
 	{
-		_serverValidationMessage = null;
+		WorkspaceCheck = null;
 		OnPropertyChanged(nameof(ValidationMessage));
 	}
 
@@ -335,12 +366,13 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		string? user = User;
 		string client = Client!;
 		string root = Root!;
-		string? message;
+		string? targetStream = TargetStream;
+		P4WorkspaceValidation result;
 		try
 		{
 			bool isFile = await Task.Run(() => File.Exists(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))), ct).WaitAsync(ct);
-			message = isFile ? "Choose a folder, not an existing file."
-				: await _workspaceProvider.ValidateWorkspaceAsync(port, user, client, root, ct);
+			result = isFile ? new P4WorkspaceValidation("Choose a folder, not an existing file.")
+				: await _workspaceProvider.ValidateWorkspaceAsync(port, user, client, root, targetStream, ct);
 		}
 		catch (OperationCanceledException)
 		{
@@ -349,21 +381,16 @@ sealed partial class DeployLeg : ObservableObject, ILeg
 		catch (Exception ex)
 		{
 			_logger.LogInformation(ex, "Unable to validate the Onboard workspace.");
-			message = "Could not verify the workspace. Check the Perforce server, user and sign-in, then check again.";
+			result = new P4WorkspaceValidation("Could not verify the workspace. Check the Perforce server, user and sign-in, then check again.");
 		}
 		ct.ThrowIfCancellationRequested();
-		if (Port != port || User != user || Client != client || Root != root)
+		if (Port != port || User != user || Client != client || Root != root || TargetStream != targetStream)
 		{
 			return false;
 		}
-		if (message != null)
-		{
-			_serverValidationMessage = message;
-			OnPropertyChanged(nameof(ValidationMessage));
-			return false;
-		}
-		ClearValidation();
-		return true;
+		WorkspaceCheck = result;
+		OnPropertyChanged(nameof(ValidationMessage));
+		return result.IsValid;
 	}
 
 	/// <inheritdoc/>

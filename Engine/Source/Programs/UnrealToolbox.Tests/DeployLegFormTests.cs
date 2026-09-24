@@ -55,8 +55,8 @@ namespace UnrealToolbox.Tests
 
 			public FakeP4WorkspaceProvider(params P4Workspace[] workspaces) => _workspaces = workspaces;
 
-			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
-				=> Task.FromResult<string?>(null);
+			public Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceValidation(null));
 
 
 			public async Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)

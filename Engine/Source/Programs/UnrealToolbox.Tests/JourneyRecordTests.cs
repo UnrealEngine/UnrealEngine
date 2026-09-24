@@ -29,8 +29,8 @@ namespace UnrealToolbox.Tests
 	{
 		sealed class FakeWorkspaceProvider : IP4WorkspaceProvider
 		{
-			public Task<string?> ValidateWorkspaceAsync(string? port, string? user, string client, string root, CancellationToken ct)
-				=> Task.FromResult<string?>(null);
+			public Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceValidation(null));
 
 			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));

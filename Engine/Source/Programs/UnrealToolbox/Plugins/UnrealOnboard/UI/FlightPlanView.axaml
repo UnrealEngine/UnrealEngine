@@ -116,7 +116,7 @@
         <Button Grid.Column="2" x:Name="LaunchButton" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanLaunch}" Classes="accent">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <ui:FASymbolIcon Symbol="Send" FontSize="14"/>
-            <TextBlock Text="Launch"/>
+            <TextBlock Text="{Binding LaunchButtonText}"/>
           </StackPanel>
         </Button>
       </Grid>
