@@ -135,6 +135,10 @@ namespace HordeServer.Agents.Fleet
 					{
 						await CalculateSizeAndScaleAsync(input.Pool, input.Agents, innerCt);
 					}
+					catch (OperationCanceledException) when (innerCt.IsCancellationRequested)
+					{
+						throw;
+					}
 					catch (Exception e)
 					{
 						_logger.LogError(e, "Failed to scale pool {PoolId}", input.Pool.Id);
@@ -268,6 +272,10 @@ namespace HordeServer.Agents.Fleet
 						scaleInTime = _clock.UtcNow;
 					}
 				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
 			}
 			catch (Exception ex)
 			{
