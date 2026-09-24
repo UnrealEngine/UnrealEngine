@@ -266,6 +266,8 @@ $ bCompileAgainstCoreUObject (Boolean): Enabled for all builds that include the 
 
 $ bEnableConstInitUObject (Boolean): Enable compilation of UClass and related reflection objects as statically initialized global variables.
 
+$ bWithGCBarrier (Boolean): Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in order to catch references that change while it is running. Off for everything but the editor unless a target opts in, because the barriers sit in low level UObject code (FObjectPtr) that every target pays for. bWithGCBarrier does not enable incremental reachability: gc.AllowIncrementalReachability still has to turn it on at runtime.
+
 $ bCompileAgainstApplicationCore (Boolean): Enabled for builds that need to initialize the ApplicationCore module. Command line utilities do not normally need this.
 
 $ bEnableTrace (Boolean): Enabled for builds that want to use against the Trace module for profiling and diagnostics.
