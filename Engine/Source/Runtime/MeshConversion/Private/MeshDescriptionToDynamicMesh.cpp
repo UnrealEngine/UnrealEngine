@@ -237,7 +237,8 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 	// This is because this attribute is technically defined on the wrong element type, and assumes that when
 	// defined that the polygonization and the underlying triangulation is one and the same. Instead, it should
 	// be defined as a triangle attribute to match its purpose of grouping triangles into polygon islands.
-	if (NumTriangles == NumPolygons)
+	const bool bIsPolygonMesh = NumTriangles != NumPolygons;
+	if (!bIsPolygonMesh)
 	{
 		PolyGroups = MeshIn->PolygonAttributes().GetAttributesRef<int>(ExtendedMeshAttribute::PolyTriGroups);
 	}
@@ -304,10 +305,10 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 				{
 					GroupID = PolyGroups.Get(PolygonID, 0);
 				}
-				else
+				else if (bIsPolygonMesh)
 				{
-					// Use the polygon id. If the mesh does not have polygons and is purely triangulated, this then copies the
-					// same triangulation association back to the mesh description.
+					// Use the polygon id, in case the mesh is polygonized. For purely triangulated meshes, we leave the ID at zero to be in 
+					// the default group.
 					GroupID = PolygonID.GetValue() + 1; // Shift IDs up by 1 to leave ID 0 as a default/unassigned group 
 				}
 				break;
