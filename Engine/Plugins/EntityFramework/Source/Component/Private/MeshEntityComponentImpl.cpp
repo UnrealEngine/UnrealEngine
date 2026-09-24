@@ -93,7 +93,9 @@ void FMeshEntityComponentImpl::RegisterRenderProxyUpdate()
 	if (ensure(ExecutionSubSystem))
 	{
 		UpdateRenderProxySignal = ExecutionSubSystem->GetEndFrame()->RegisterSyncNode(FName("RenderProxyUpdate"), true);
-		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxy(DeltaTime); }, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
+		FUpdateDependencies RenderProxyDeps;
+		RenderProxyDeps.SignaledBy.Add(UpdateRenderProxySignal);
+		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxy(DeltaTime); }, RenderProxyDeps);
 
 		// Gate the transform update on the transform-changed connector through a signal propagation dependency (no graph merge),
 		// anchored to the EndFrame window so a signal raised at any earlier point of the frame is consumed this frame.
