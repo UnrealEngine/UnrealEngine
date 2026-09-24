@@ -27,6 +27,7 @@ Name | Description
 `mongoIndexBuildProgressInterval` | `string`<br>Interval at which an in-progress index build reports elapsed time - and the server's view of the build where it exposes one - to the database audit log, which the audit channel also echoes to the server log. Large collections can take hours to index; without this a build is indistinguishable from a hang. Zero disables progress reporting; start and completion are always reported.
 `mongoIndexAutoResolveDuplicates` | `boolean`<br>Whether a unique index build which fails on duplicate documents automatically moves all but the newest duplicate of each key to a sibling .DuplicateQuarantine collection and retries the build. When disabled, the failure is reported through the server status service and the duplicates must be removed manually.
 `mongoDiagnosticsInterval` | `string`<br>Interval between database diagnostics passes: statistics, performance and activity entries in the server log, and telemetry emission when  is set. One instance cluster-wide emits per interval. Zero disables the cadence; the database status endpoint still reports live statistics on demand.
+`mongoOperationTelemetryInterval` | `string`<br>Interval over which each instance aggregates its database operations per caller, route, collection and command before emitting them, with any new slow operations, as telemetry when is set. Every instance emits its own. The number of distinct aggregates per interval is bounded, so a shorter interval keeps more operations attributed to their route under load, at the cost of more telemetry rows. Zero disables the emission.
 `mongoSlowOperationTime` | `string`<br>Database operations running longer than this are reported to the database audit log as warnings. Detection samples $currentOp once a minute, from one instance cluster-wide. Zero disables the check.
 `mongoOperationComments` | `boolean`<br>Whether database operations issued while serving a request are stamped with a comment naming the authenticated user or service account, the route, and the trace id, making them attributable in currentOp and the slow-operation warnings. Stamping only activates after a startup probe confirms the database accepts operation comments.
 `mongoTelemetryEnabled` | `boolean`<br>Whether database diagnostics (statistics, per-collection statistics, per-caller operation aggregates, slow operations) are emitted as telemetry events through the analytics pipeline. Off by default because the analytics pipeline forwards events to every enabled sink and these events attribute database load to individual users; enable it in environments where a sink (e.g. ClickHouse) is meant to receive them. Audit logging and the database status endpoint are unaffected by this setting.
@@ -139,15 +140,53 @@ Name | Description
 
 Name | Description
 ---- | -----------
+`analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
-`analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
 `exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
+`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 `symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
-`experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
+
+## AnalyticsServerConfig
+
+Server configuration for the analytics system
+
+Name | Description
+---- | -----------
+`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>Settings for the various telemetry sinks
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## TelemetrySinkConfig
+
+Telemetry sinks
+
+Name | Description
+---- | -----------
+`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>Settings for the Epic telemetry sink
+`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>Settings for the MongoDB telemetry sink
+
+## EpicTelemetryConfig
+
+Configuration for the telemetry sink
+
+Name | Description
+---- | -----------
+`url` | `string`<br>Base URL for the telemetry server
+`appId` | `string`<br>Application name to send in the event messages
+`exclude` | `string[]`<br>Names of events which should not be sent to this sink, eg. "Horde.DatabaseStats"
+`enabled` | `boolean`<br>Whether to enable this sink
+
+## MongoTelemetryConfig
+
+Configuration for the telemetry sink
+
+Name | Description
+---- | -----------
+`retainDays` | `number`<br>Number of days worth of telmetry events to keep
+`enabled` | `boolean`<br>Whether to enable this sink
 
 ## BuildServerConfig
 
@@ -340,47 +379,17 @@ Name | Description
 `ComputeQueueAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 `LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 
-## AnalyticsServerConfig
-
-Server configuration for the analytics system
-
-Name | Description
----- | -----------
-`sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>Settings for the various telemetry sinks
-`enabled` | `boolean`<br>Whether the plugin should be enabled or not
-
-## TelemetrySinkConfig
-
-Telemetry sinks
-
-Name | Description
----- | -----------
-`epic` | [EpicTelemetryConfig](#epictelemetryconfig)<br>Settings for the Epic telemetry sink
-`mongo` | [MongoTelemetryConfig](#mongotelemetryconfig)<br>Settings for the MongoDB telemetry sink
-
-## EpicTelemetryConfig
-
-Configuration for the telemetry sink
-
-Name | Description
----- | -----------
-`url` | `string`<br>Base URL for the telemetry server
-`appId` | `string`<br>Application name to send in the event messages
-`exclude` | `string[]`<br>Names of events which should not be sent to this sink, eg. "Horde.DatabaseStats"
-`enabled` | `boolean`<br>Whether to enable this sink
-
-## MongoTelemetryConfig
-
-Configuration for the telemetry sink
-
-Name | Description
----- | -----------
-`retainDays` | `number`<br>Number of days worth of telmetry events to keep
-`enabled` | `boolean`<br>Whether to enable this sink
-
 ## ExamplePluginServerConfig
 
 Server configuration for the ExamplePlugin
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## ExperimentalServerConfig
+
+Server configuration for the experimental plugin
 
 Name | Description
 ---- | -----------
@@ -538,11 +547,3 @@ Name | Description
 `actions` | `string[]`<br>Actions to include
 `excludeActions` | `string[]`<br>Actions to exclude from the inherited actions
 `extends` | `string[]`<br>Other profiles to extend from
-
-## ExperimentalServerConfig
-
-Server configuration for the experimental plugin
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>Whether the plugin should be enabled or not
