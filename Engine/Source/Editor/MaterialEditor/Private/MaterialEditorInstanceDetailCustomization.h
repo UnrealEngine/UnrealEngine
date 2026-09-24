@@ -71,6 +71,9 @@ private:
 	/** Returns true if the Specular Profile options should be displayed */
 	EVisibility ShouldShowSpecularProfile() const;
 
+	/** Returns true if any row in the Material Property Overrides group is overridden and would be visible */
+	bool HasVisibleMaterialPropertyOverride() const;
+
 	//Functions supporting copy/paste of entire parameter groups.
 
 	/**

@@ -270,6 +270,7 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 							MaterialEditorInstance->PostEditChange();
 							FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 							}))
+					.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsPhysMatOverrideEnabled)))
 					.OverrideResetToDefault(ResetPhysMatPropertyOverride);
 			}
 		}
@@ -301,10 +302,6 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 		}
 
 		{
-			// Add the material property override group
-			static FName GroupName(TEXT("MaterialPropertyOverrideGroup"));
-			IDetailGroup& MaterialPropertyOverrideGroup = DefaultCategory.AddGroup(GroupName, LOCTEXT("MaterialPropertyOverrideGroup", "Material Property Overrides"), false, false);
-			
 			// Hide the originals, these will be recreated manually
 			DetailLayout.HideProperty("bOverrideSubsurfaceProfile");
 			DetailLayout.HideProperty("SubsurfaceProfile");
@@ -313,45 +310,56 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 			DetailLayout.HideProperty("bOverrideToonProfile");
 			DetailLayout.HideProperty("ToonProfile");
 			DetailLayout.HideProperty("BasePropertyOverrides");
+			DetailLayout.HideProperty("NaniteOverrideMaterial");
 
-			// Set up the override logic for the subsurface profile
+			// Don't create an empty group when only overridden parameters are shown and nothing in it is overridden
+			if (!MaterialEditorInstance->bShowOnlyOverrides || HasVisibleMaterialPropertyOverride())
 			{
-				TAttribute<bool> IsParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideSubsurfaceProfile; }));
+				// Add the material property override group
+				static FName GroupName(TEXT("MaterialPropertyOverrideGroup"));
+				IDetailGroup& MaterialPropertyOverrideGroup = DefaultCategory.AddGroup(GroupName, LOCTEXT("MaterialPropertyOverrideGroup", "Material Property Overrides"), false, false);
 
-				IDetailPropertyRow& PropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("SubsurfaceProfile"));
-				PropertyRow
-					.EditCondition(IsParamEnabled, 
-						FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
-							MaterialEditorInstance->bOverrideSubsurfaceProfile = (uint32)NewValue;
-							MaterialEditorInstance->PostEditChange();
-							FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+				// Set up the override logic for the subsurface profile
+				{
+					TAttribute<bool> IsParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideSubsurfaceProfile; }));
+
+					IDetailPropertyRow& PropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("SubsurfaceProfile"));
+					PropertyRow
+						.EditCondition(IsParamEnabled,
+							FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
+								MaterialEditorInstance->bOverrideSubsurfaceProfile = (uint32)NewValue;
+								MaterialEditorInstance->PostEditChange();
+								FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+						}))
+						.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile)));
+				}
+
+				// Set up the override logic for the specular and toon profiles
+				if (Substrate::IsSubstrateEnabled())
+				{
+					TAttribute<bool> IsSpecProfileParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideSpecularProfile; }));
+
+					IDetailPropertyRow& SpecProfilePropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("SpecularProfile"));
+					SpecProfilePropertyRow
+					.EditCondition(IsSpecProfileParamEnabled,
+									FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
+										MaterialEditorInstance->bOverrideSpecularProfile = (uint32)NewValue;
+										MaterialEditorInstance->PostEditChange();
+										FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 					}))
-					.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile)));
+					.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSpecularProfile)));
+
+					TAttribute<bool> IsToonProfileParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideToonProfile; }));
+				}
+
+				// Append the base property overrides to the Material Property Override Group
+				CreateBasePropertyOverrideWidgets(DetailLayout, MaterialPropertyOverrideGroup);
+
+				// Append the nanite material override.
+				TAttribute<bool> IsNaniteOverrideEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this]() { return (bool)MaterialEditorInstance->bNaniteOverride; }));
+				IDetailPropertyRow& NaniteOverridePropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("NaniteOverrideMaterial"));
+				NaniteOverridePropertyRow.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsNaniteOverrideEnabled)));
 			}
-
-			// Set up the override logic for the specular and toon profiles
-			if (Substrate::IsSubstrateEnabled())
-			{
-				TAttribute<bool> IsSpecProfileParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideSpecularProfile; }));
-
-				IDetailPropertyRow& SpecProfilePropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("SpecularProfile"));
-				SpecProfilePropertyRow
-				.EditCondition(IsSpecProfileParamEnabled,
-								FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
-									MaterialEditorInstance->bOverrideSpecularProfile = (uint32)NewValue;
-									MaterialEditorInstance->PostEditChange();
-									FEditorSupportDelegates::RedrawAllViewports.Broadcast();
-				}))
-				.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSpecularProfile)));
-
-				TAttribute<bool> IsToonProfileParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideToonProfile; }));
-			}
-			
-			// Append the base property overrides to the Material Property Override Group
-			CreateBasePropertyOverrideWidgets(DetailLayout, MaterialPropertyOverrideGroup);
-
-			// Append the nanite material override.
-			IDetailPropertyRow& NaniteOverridePropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("NaniteOverrideMaterial"));
 
 			// Add the usage flag overrides
 			CreateUsageFlagOverrideWidgets(DetailLayout, DefaultCategory);
@@ -777,6 +785,11 @@ EVisibility FMaterialInstanceParameterDetails::ShouldShowMaterialRefractionSetti
 
 EVisibility FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile() const
 {
+	if (MaterialEditorInstance->bShowOnlyOverrides && !MaterialEditorInstance->bOverrideSubsurfaceProfile)
+	{
+		return EVisibility::Collapsed;
+	}
+
 	FMaterialShadingModelField ShadingModels = MaterialEditorInstance->SourceInstance->GetShadingModels();
 
 	return UseSubsurfaceProfile(ShadingModels) ? EVisibility::Visible : EVisibility::Collapsed;
@@ -784,8 +797,47 @@ EVisibility FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile() con
 
 EVisibility FMaterialInstanceParameterDetails::ShouldShowSpecularProfile() const
 {
+	if (MaterialEditorInstance->bShowOnlyOverrides && !MaterialEditorInstance->bOverrideSpecularProfile)
+	{
+		return EVisibility::Collapsed;
+	}
+
 	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->NumSpecularProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetSpecularProfileOverride_Internal() != nullptr);
 	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+bool FMaterialInstanceParameterDetails::HasVisibleMaterialPropertyOverride() const
+{
+	// Mirrors the per-row visibility of the rows added to the Material Property Overrides group
+	if (ShouldShowSubsurfaceProfile() == EVisibility::Visible
+		|| (Substrate::IsSubstrateEnabled() && ShouldShowSpecularProfile() == EVisibility::Visible)
+		|| MaterialEditorInstance->bNaniteOverride)
+	{
+		return true;
+	}
+
+	FMaterialInstanceBasePropertyOverrides const& Overrides = MaterialEditorInstance->BasePropertyOverrides;
+	if (Overrides.bOverride_OpacityMaskClipValue
+		|| Overrides.bOverride_BlendMode
+		|| Overrides.bOverride_TranslucencyLightingMode
+		|| Overrides.bOverride_TwoSided
+		|| Overrides.bOverride_DitheredLODTransition
+		|| Overrides.bOverride_OutputTranslucentVelocity
+		|| Overrides.bOverride_bHasPixelAnimation
+		|| Overrides.bOverride_bEnableTessellation
+		|| Overrides.bOverride_DisplacementScaling
+		|| Overrides.bOverride_bEnableDisplacementFade
+		|| Overrides.bOverride_DisplacementFadeRange
+		|| Overrides.bOverride_MaxWorldPositionOffsetDisplacement
+		|| Overrides.bOverride_CastDynamicShadowAsMasked
+		|| Overrides.bOverride_CompatibleWithLumenCardSharing)
+	{
+		return true;
+	}
+
+	// These two rows have extra visibility conditions
+	return IsOverriddenAndVisibleShadingModels(TAttribute<bool>((bool)Overrides.bOverride_ShadingModel)) == EVisibility::Visible
+		|| IsOverriddenAndVisibleSubstrateOnly(TAttribute<bool>((bool)Overrides.bOverride_bIsThinSurface)) == EVisibility::Visible;
 }
 
 void FMaterialInstanceParameterDetails::OnCopyParameterValues(const TArray<int32> ParameterGroupIndices)
@@ -959,6 +1011,20 @@ bool FMaterialInstanceParameterDetails::CanPasteParameterValues(const TArray<int
 
 void FMaterialInstanceParameterDetails::CreateLightmassOverrideWidgets(IDetailLayoutBuilder& DetailLayout)
 {
+	// Don't create an empty group when only overridden parameters are shown and no Lightmass setting is overridden.
+	if (MaterialEditorInstance->bShowOnlyOverrides)
+	{
+		FLightmassParameterizedMaterialSettings const& Settings = MaterialEditorInstance->LightmassSettings;
+		const bool bAnyOverridden = Settings.CastShadowAsMasked.bOverride
+			|| Settings.EmissiveBoost.bOverride
+			|| Settings.DiffuseBoost.bOverride
+			|| Settings.ExportResolutionScale.bOverride;
+		if (!bAnyOverridden)
+		{
+			return;
+		}
+	}
+
 	IDetailCategoryBuilder& DetailCategory = DetailLayout.EditCategory(NAME_None);
 
 	static FName GroupName(TEXT("LightmassSettings"));
@@ -1043,12 +1109,12 @@ void FMaterialInstanceParameterDetails::CreateLightmassOverrideWidgets(IDetailLa
 		.OverrideResetToDefault(ResetDiffuseBoostPropertyOverride);
 
 	FIsResetToDefaultVisible IsExportResolutionScalePropertyResetVisible = FIsResetToDefaultVisible::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
-		return MaterialEditorInstance->Parent != nullptr ? MaterialEditorInstance->LightmassSettings.ExportResolutionScale.ParameterValue != MaterialEditorInstance->Parent->GetDiffuseBoost() : false;
+		return MaterialEditorInstance->Parent != nullptr ? MaterialEditorInstance->LightmassSettings.ExportResolutionScale.ParameterValue != MaterialEditorInstance->Parent->GetExportResolutionScale() : false;
 	});
 	FResetToDefaultHandler ResetExportResolutionScalePropertyHandler = FResetToDefaultHandler::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
 		if (MaterialEditorInstance->Parent != nullptr)
 		{
-			MaterialEditorInstance->LightmassSettings.ExportResolutionScale.ParameterValue = MaterialEditorInstance->Parent->GetDiffuseBoost();
+			MaterialEditorInstance->LightmassSettings.ExportResolutionScale.ParameterValue = MaterialEditorInstance->Parent->GetExportResolutionScale();
 		}
 	});
 	FResetToDefaultOverride ResetExportResolutionScalePropertyOverride = FResetToDefaultOverride::Create(IsExportResolutionScalePropertyResetVisible, ResetExportResolutionScalePropertyHandler);
@@ -1069,6 +1135,27 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 {
 	if (MaterialEditorInstance->PostProcessOverrides.bIsOverrideable)
 	{
+		// Matches the test UMaterialEditorInstanceConstant::CopyToSourceInstance uses to decide what gets written
+		auto IsUserSceneTextureInputOverridden = [](FEditorUserSceneTextureOverride const& Input)
+		{
+			return Input.Value != NAME_None && Input.Value != Input.Key;
+		};
+		FMaterialEditorPostProcessOverrides const& Overrides = MaterialEditorInstance->PostProcessOverrides;
+		const bool bAnyUserSceneTextureInputOverridden = Overrides.UserSceneTextureInputs.ContainsByPredicate(IsUserSceneTextureInputOverridden);
+
+		// Don't create an empty category when only overridden parameters are shown and nothing in it is overridden
+		if (MaterialEditorInstance->bShowOnlyOverrides)
+		{
+			const bool bAnyOverridden = Overrides.bOverrideBlendableLocation
+				|| Overrides.bOverrideBlendablePriority
+				|| bAnyUserSceneTextureInputOverridden
+				|| Overrides.UserSceneTextureOutput != NAME_None;
+			if (!bAnyOverridden)
+			{
+				return;
+			}
+		}
+
 		FName PostProcessCategoryName = TEXT("PostProcessOverrides");
 		IDetailCategoryBuilder& PostProcessCategory = DetailLayout.EditCategory(PostProcessCategoryName, LOCTEXT("MICPostProcessOverridesTitle", "Post Process Overrides"));
 		PostProcessCategory.InitiallyCollapsed(true);
@@ -1129,7 +1216,7 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 			.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOverridePriorityEnabled)))
 			.OverrideResetToDefault(ResetBlendablePriorityPropertyOverride);
 
-		if (MaterialEditorInstance->PostProcessOverrides.UserSceneTextureInputs.Num())
+		if (MaterialEditorInstance->PostProcessOverrides.UserSceneTextureInputs.Num() && (!MaterialEditorInstance->bShowOnlyOverrides || bAnyUserSceneTextureInputOverridden))
 		{
 			static FName GroupName(TEXT("UserSceneTextures"));
 			IDetailGroup& UserSceneTexturesGroup = PostProcessCategory.AddGroup(GroupName, LOCTEXT("UserSceneTextureInputsGroup", "User Scene Texture Inputs"), false, true);
@@ -1142,6 +1229,13 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 				TSharedPtr<IPropertyHandle> UserSceneTextureValueProperty = UserSceneTextureItemProperty->GetChildHandle("Value");
 
 				IDetailPropertyRow& PropertyRow = UserSceneTexturesGroup.AddPropertyRow(UserSceneTextureValueProperty.ToSharedRef());
+
+				TAttribute<bool> IsInputOverridden = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this, UserSceneTextureIndex, IsUserSceneTextureInputOverridden]
+				{
+					TArray<FEditorUserSceneTextureOverride> const& Inputs = MaterialEditorInstance->PostProcessOverrides.UserSceneTextureInputs;
+					return Inputs.IsValidIndex(UserSceneTextureIndex) && IsUserSceneTextureInputOverridden(Inputs[UserSceneTextureIndex]);
+				}));
+				PropertyRow.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsInputOverridden)));
 
 				PropertyRow.CustomWidget()
 					.NameContent()
@@ -1157,7 +1251,9 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 			}
 		}
 
-		PostProcessCategory.AddProperty(UserSceneTextureOutputProperty);
+		TAttribute<bool> IsOutputOverridden = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this] { return MaterialEditorInstance->PostProcessOverrides.UserSceneTextureOutput != NAME_None; }));
+		PostProcessCategory.AddProperty(UserSceneTextureOutputProperty)
+			.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOutputOverridden)));
 	}
 }
 
@@ -1310,7 +1406,7 @@ EVisibility FMaterialInstanceParameterDetails::IsOverriddenAndVisibleShadingMode
 		bShouldBeVisible = IsOverridden.Get();
 	}
 	// If Substrate is enabled, only allows ShadingModel to be visible if the parent allows it
-	if (Substrate::IsSubstrateEnabled())
+	if (bShouldBeVisible && Substrate::IsSubstrateEnabled())
 	{
 		const UMaterial* ParentMaterial = MaterialEditorInstance->Parent ? MaterialEditorInstance->Parent->GetMaterial() : nullptr;
 		bShouldBeVisible = ParentMaterial ? ParentMaterial->SupportsShadingModelOverride() : false;
@@ -1320,7 +1416,11 @@ EVisibility FMaterialInstanceParameterDetails::IsOverriddenAndVisibleShadingMode
 
 EVisibility FMaterialInstanceParameterDetails::IsOverriddenAndVisibleSubstrateOnly(TAttribute<bool> IsOverridden) const
 {
-	return Substrate::IsSubstrateEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		return EVisibility::Collapsed;
+	}
+	return IsOverriddenAndVisible(IsOverridden);
 }
 
 /** Helper function used by some parameters to verify that they are allowed to be overridden. This
@@ -1379,6 +1479,33 @@ IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CompatibleWithLumenCardSharing, false)
 
 void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& CategoryBuilder)
 {
+	// Should we hide the 'used with' Cascade flags
+	const bool bShowCascadeFlags = FModuleManager::Get().ModuleExists(TEXT("CascadeEditor"));
+	auto IsUsageHidden = [bShowCascadeFlags](const int32 UsageIndex)
+	{
+		return !bShowCascadeFlags && (UsageIndex == MATUSAGE_ParticleSprites || UsageIndex == MATUSAGE_BeamTrails || UsageIndex == MATUSAGE_MeshParticles);
+	};
+
+	// Don't create an empty group when only overridden parameters are shown and no visible usage flag is overridden.
+	// Toggling bShowOnlyOverrides or an override bit refreshes the layout, which re-evaluates this.
+	if (MaterialEditorInstance->bShowOnlyOverrides)
+	{
+		const uint32 OverriddenUsageFlags = MaterialEditorInstance->BasePropertyOverrides.bOverride_UsageFlags;
+		bool bAnyVisibleUsageOverridden = false;
+		for (int32 UsageIndex = 0; UsageIndex < MATUSAGE_MAX; UsageIndex++)
+		{
+			if (!IsUsageHidden(UsageIndex) && (OverriddenUsageFlags & (1u << UsageIndex)) != 0)
+			{
+				bAnyVisibleUsageOverridden = true;
+				break;
+			}
+		}
+		if (!bAnyVisibleUsageOverridden)
+		{
+			return;
+		}
+	}
+
 	static FName GroupName(TEXT("UsageFlagOverrideGroup"));
 	IDetailGroup& Group = CategoryBuilder.AddGroup(GroupName, LOCTEXT("UsageFlagOverrideGroup", "Usage Flag Overrides"), false, false);
 	TSharedRef<IPropertyHandle> ParentProperty = DetailLayout.GetProperty("BasePropertyOverrides");
@@ -1390,12 +1517,9 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 	const bool bIsWidgetDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
 	const FText DisabledToolTipText = LOCTEXT("DisableUsageOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this usage flag would result in the generation of additional shader permutations.");
 
-	// Should we hide the 'used with' Cascade flags
-	const bool bShowCascadeFlags = FModuleManager::Get().ModuleExists(TEXT("CascadeEditor"));
-
 	for (int32 UsageIndex = 0; UsageIndex < MATUSAGE_MAX; UsageIndex++)
 	{
-		if (!bShowCascadeFlags && (UsageIndex == MATUSAGE_ParticleSprites || UsageIndex == MATUSAGE_BeamTrails || UsageIndex == MATUSAGE_MeshParticles))
+		if (IsUsageHidden(UsageIndex))
 		{
 			continue;
 		}
@@ -1403,10 +1527,18 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 		const FText UsageName = FText::FromString(UMaterialInterface::GetUsageName((EMaterialUsage)UsageIndex));
 		const FText UsageToolTip = bIsWidgetDisabled ? DisabledToolTipText : FText::FromString(UsageEnum->GetMetaData(TEXT("ToolTip"), UsageIndex));
 
+		TAttribute<bool> IsUsageOverridden = TAttribute<bool>::CreateLambda([OverrideProperty, UsageIndex]
+		{
+			uint32 Value = 0;
+			OverrideProperty->GetValue(Value);
+			return (Value & (1u << UsageIndex)) != 0;
+		});
+
 		Group.AddWidgetRow()
 		.FilterString(UsageName)
 		.PropertyHandleList({UsageProperty})
 		.IsEnabled(!bIsWidgetDisabled)
+		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsUsageOverridden)))
 		.NameContent()
 		[
 			SNew(STextBlock)
@@ -1440,12 +1572,7 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 			})
 		]
 		.EditCondition(
-			TAttribute<bool>::CreateLambda([OverrideProperty, UsageIndex]
-			{
-				uint32 Value = 0;
-				OverrideProperty->GetValue(Value);
-				return (Value & (1u << UsageIndex)) != 0;
-			}),
+			IsUsageOverridden,
 			FOnBooleanValueChanged::CreateLambda([OverrideProperty, UsageIndex, bIsWidgetDisabled](bool bNewValue)
 			{
 				// Edit condition doesn't have a disabled flag and doesn't respect the row setting. So ignore changes when we are disabled.
