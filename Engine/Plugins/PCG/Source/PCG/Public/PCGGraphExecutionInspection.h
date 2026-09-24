@@ -32,7 +32,7 @@ struct FPCGInspectionData : public FGCObject
 class FPCGGraphExecutionInspection
 {
 public:
-	friend struct FPCGComponentInstanceData;
+	friend class UPCGComponentBase;
 
 	/* Retrieves the executed nodes information */
 	struct FNodeExecutedNotificationData

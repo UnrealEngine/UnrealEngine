@@ -51,7 +51,6 @@
 #include "ScopedTransaction.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/Transactor.h"
-#include "Misc/ITransactionObjectAnnotation.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"
 #include "WorldPartition/WorldPartition.h"
@@ -77,11 +76,6 @@ namespace PCGComponent
 		TEXT("pcg.Advanced.ConvertToPointDataInPostProcessGraph"),
 		false,
 		TEXT("At the end of execution, generated output data will be converted from UPCGPointArrayData to UPCGPointData."));
-
-	static TAutoConsoleVariable<bool> CVarDeletePreviewResourcesWhenUnloading(
-		TEXT("pcg.Advanced.DeletePreviewResourcesWhenUnloading"),
-		true,
-		TEXT("Delete generated preview resources (actors) when PCG Component gets unloaded."));
 
 #if WITH_EDITOR
 	static TAutoConsoleVariable<bool> CVarEnableLocalRefreshForPCGComponentDependencies(
@@ -1507,19 +1501,11 @@ void UPCGComponent::BeginPlay()
 	Super::BeginPlay();
 
 #if WITH_EDITOR
-	// Disable auto-refreshing on preview actors until we have something more robust on the execution side.
-	if (GetOwner() && GetOwner()->bIsEditorPreviewActor)
+	if (IsOwnedByEditorPreviewActor())
 	{
 		return;
 	}
 #endif
-
-	// Register itself to the PCGSubsystem, to map the component to all its corresponding PartitionActors if it is partition among other things.
-	if (GetSubsystem())
-	{
-		ensure(!bGenerated || LastGeneratedBounds.IsValid);
-		GetSubsystem()->RegisterOrUpdateExecutionSource(this);
-	}
 
 	// Procedural instances are never persisted so always require generation.
 	const bool bAlreadyGenerated = bGenerated && !bProceduralInstancesInUse;
@@ -1533,158 +1519,12 @@ void UPCGComponent::BeginPlay()
 	}
 }
 
-void UPCGComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UPCGComponent::OnComponentDestroyedBeforeUnregister()
 {
-	// General comment: we shouldn't usually be cleaning up resources in the EndPlay call.
-	// There might be an exception currently with unregistering of Local components (UE-215065) which needs fixing.
-	
-	// Always try to unregister itself, if it doesn't exist, it will early out. 
-	// Just making sure that we don't left some resources registered while dead.
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
+	if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner()))
 	{
-		Subsystem->CancelGeneration(this);
-		Subsystem->UnregisterExecutionSource(this);
+		PartitionActor->RemoveLocalComponent(this);
 	}
-
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	ContainerHelper.EndPlay();
-
-	Super::EndPlay(EndPlayReason);
-}
-
-void UPCGComponent::OnUnregister()
-{
-#if WITH_EDITOR
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
-	{
-		// Track if Component got unregistered through unloading (not property changes / blueprint construction)
-		bUnregisteredThroughLoading = Subsystem->IsComponentBeingUnloaded(this);
-
-		if (!PCGHelpers::IsRuntimeOrPIE())
-		{
-			Subsystem->CancelGeneration(this);
-		}
-
-		// Always unregister here if we are being unloaded (we are not being re-registered)
-		if (bUnregisteredThroughLoading)
-		{
-			Subsystem->UnregisterExecutionSource(this, /*bForce=*/true);
-		}
-	}
-
-	// We shouldn't cleanup resources in OnUnregister in most persistent cases.
-	// This specific case is to handle World Partition unloading of actors where our actor might have a PCG Component which generated some Preview Resources.
-	// In this case we do want to release those resources and the actors they might hold on to. If we don't those actors become orphaned and we might end up with duplicates when reloading the component.
-	TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
-	{
-		FPCGManagedResourceContainerHelper ContainerHelper(this);
-		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
-		if (ensure(ContainerHelper.AreResourcesAccessible()))
-		{
-			const bool bCleanupPersistentResources = bUnregisteredThroughLoading && PCGComponent::CVarDeletePreviewResourcesWhenUnloading.GetValueOnAnyThread() && CurrentEditingMode == EPCGEditorDirtyMode::Preview;
-
-			for (UPCGManagedResource* ManagedResource : ContainerHelper.GetConstManagedResourcesNoLock())
-			{
-				if (ManagedResource)
-				{
-					// Make sure resource is indeed a transient/preview resource
-					const bool bReleasePersistent = bCleanupPersistentResources &&
-						!ManagedResource->IsMarkedTransientOnLoad() &&
-						!ContainerHelper.GetConstLoadedPreviewResourcesNoLock().Contains(ManagedResource);
-
-					if (bReleasePersistent || ManagedResource->ReleaseOnTeardown())
-					{
-						ManagedResource->Release(/*bHardRelease=*/true, ActorsToDelete);
-					}
-				}
-			}
-		}
-	}
-
-	if (!ActorsToDelete.IsEmpty())
-	{
-		// Dispatch delete of actors to next tick
-		::ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakWorld = TWeakObjectPtr<UWorld>(GetWorld()), InActorsToDelete = MoveTemp(ActorsToDelete)]()
-		{
-			LLM_SCOPE_BYTAG(PCG);
-
-			if (UWorld* World = WeakWorld.Get())
-			{
-				UPCGActorHelpers::DeleteActors(World, InActorsToDelete.Array());
-			}
-		});
-	}
-#endif // WITH_EDITOR
-
-	Super::OnUnregister();
-}
-
-void UPCGComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::OnComponentDestroyed);
-#if WITH_EDITOR
-	// BeginDestroy is not called immediately when a component is destroyed. Therefore callbacks are not cleaned
-	// until GC is ran, and can stack up with BP reconstruction scripts. Force the removal of callbacks here. If the component
-	// is dead, we don't want to react to callbacks anyway.
-	if (GraphInstance)
-	{
-		GraphInstance->OnGraphChangedDelegate.RemoveAll(this);
-		GraphInstance->TeardownCallbacks();
-	}
-
-	// Ignore cases where the component is destroyed but generated content should not be deleted (e.g. construction scripts, WP unload, etc.).
-	const UWorld* World = GetWorld();
-	const bool bShouldDestroyResources = World
-		&& World->WorldType == EWorldType::Editor
-		&& !World->IsBeingCleanedUp()
-		&& !PCGHelpers::IsRuntimeOrPIE()
-		&& !IsRunningCommandlet()
-		&& !GIsTransacting
-		&& !GIsReconstructingBlueprintInstances
-		&& !bUnregisteredThroughLoading
-		&& !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_BeginDestroyed);
-
-	if (bShouldDestroyResources)
-	{
-		Modify();
-
-		// Releasing resources must stay out of the transaction buffer.
-		TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
-
-		CancelGeneration();
-
-		FPCGManagedResourceContainerHelper ContainerHelper(this);
-		if (ContainerHelper.AreResourcesAccessible())
-		{
-			ContainerHelper.Cleanup(/*bReleaseManagedResources=*/true);
-		}
-	}
-#endif // WITH_EDITOR
-
-	// Bookkeeping local components that might be deleted by the user.
-	// Making sure that the corresponding partition actor doesn't keep a dangling references
-	if (APCGPartitionActor* PAOwner = Cast<APCGPartitionActor>(GetOwner()))
-	{
-		PAOwner->RemoveLocalComponent(this);
-	}
-
-#if WITH_EDITOR
-	// Don't do the unregister in OnUnregister, because we have flows where the component gets Unregistered/Registered without getting destroyed.
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
-	{
-		if (!PCGHelpers::IsRuntimeOrPIE())
-		{
-			Subsystem->UnregisterExecutionSource(this);
-		}
-
-		if (IsCreatedByConstructionScript())
-		{
-			Subsystem->SetConstructionScriptSourceComponent(this);
-		}
-	}
-#endif // WITH_EDITOR
-
-	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
 
 void UPCGComponent::Serialize(FArchive& Ar)
@@ -1692,18 +1532,6 @@ void UPCGComponent::Serialize(FArchive& Ar)
 	LLM_SCOPE_BYTAG(PCG);
 
 #if WITH_EDITOR
-	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResourcesCopy;
-	FPCGDataCollection GeneratedGraphOutputCopy;
-
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	if (!Ar.IsLoading() && CurrentEditingMode == EPCGEditorDirtyMode::Preview)
-	{
-		ContainerHelper.BeginPreviewSave(GeneratedResourcesCopy);
-
-		GeneratedGraphOutputCopy = GeneratedGraphOutput;
-		GeneratedGraphOutput = LoadedPreviewGeneratedGraphOutput;
-	}
-
 	// When duplicating for PIE, we need to Update the RuntimeGridDescriptorHash before duplication for unsaved changes
 	if (Ar.IsSaving() && (Ar.GetPortFlags() & PPF_DuplicateForPIE))
 	{
@@ -1735,15 +1563,6 @@ void UPCGComponent::Serialize(FArchive& Ar)
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
-
-
-#if WITH_EDITOR
-	if (!Ar.IsLoading() && CurrentEditingMode == EPCGEditorDirtyMode::Preview)
-	{
-		ContainerHelper.EndPreviewSave(GeneratedResourcesCopy);
-		GeneratedGraphOutput = GeneratedGraphOutputCopy;
-	}
-#endif // WITH_EDITOR
 }
 
 void UPCGComponent::PostLoad()
@@ -1758,27 +1577,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!GeneratedResources_DEPRECATED.IsEmpty())
 	{
 		ContainerHelper.SetManagedResources(MoveTemp(GeneratedResources_DEPRECATED));
+
+		// Debug resources are transient and will generate null entries on save, clean them up here
+		ContainerHelper.RemoveManagedResourceNoLock(nullptr);
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Debug resources are transient and will generate null entries on save, clean them up here
-	ContainerHelper.RemoveManagedResourceNoLock(nullptr);
-
 	// Force dirty to be false on load. We should never refresh on load.
 	bDirtyGenerated = false;
-
-	// We can never be generated if we have no graph
-	if (!GetGraph())
-	{
-		bGenerated = false;
-	} // We can never be generated if we are a CDO
-	else if (IsTemplate())
-	{
-		// It is possible to create a Blueprint from an Actor containing a generated PCG Component.
-		// Eventually this shouldn't be possible but for data that has already been saved, we fix it up here.
-		bGenerated = false;
-		GeneratedGraphOutput.Reset();
-	}
 
 	// Components marked as partitioned in non-WP worlds from BEFORE partitioning was supported in non-WP worlds can leak resources. To fix this, we can just unset 'bIsComponentPartitioned'.
 	if (bDisableIsComponentPartitionedOnLoad)
@@ -1826,7 +1632,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	GenerationRadii.ApplyDeprecation();
 
-	SetupCallbacksOnCreation();
+	UpdateTrackingCache();
+	BindGraphInstanceCallbacks();
 
 	// Always set the editing mode to Preview when we're in GenerateAtRuntime mode
 	CurrentEditingMode = IsManagedByRuntimeGenSystem() ? EPCGEditorDirtyMode::Preview : SerializedEditingMode;
@@ -1881,19 +1688,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
-void UPCGComponent::SetupCallbacksOnCreation()
-{
-	UpdateTrackingCache();
-
-	if (GraphInstance)
-	{
-		// We might have already connected in PostInitProperties
-		// To be sure, remove it and re-add it.
-		GraphInstance->OnGraphChangedDelegate.RemoveAll(this);
-		GraphInstance->OnGraphChangedDelegate.AddUObject(this, &UPCGComponent::OnGraphChanged);
-	}
-}
-
 bool UPCGComponent::CanEditChange(const FProperty* InProperty) const
 {
 	// Can't change anything if the component is local
@@ -1903,24 +1697,7 @@ bool UPCGComponent::CanEditChange(const FProperty* InProperty) const
 
 void UPCGComponent::BeginDestroy()
 {
-	GeneratedGraphOutput.Reset();
 	PerPinGeneratedOutput.Reset();
-
-#if WITH_EDITOR
-	// BeginDestroy will end up calling OnComponentDestroyed and in this specific case we don't want to rename our Outputs to transient package.
-	// Known case where GeneratedGraphOutput can be non empty here is the editor exit purge.
-	if (GraphInstance)
-	{
-		GraphInstance->OnGraphChangedDelegate.RemoveAll(this);
-	}
-
-	// For the special case where a component is part of a reconstruction script (from a BP),
-	// but gets destroyed immediately, we need to force the unregistering. 
-	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
-	{
-		PCGSubsystem->UnregisterExecutionSource(this, /*bForce=*/true);
-	}
-#endif // WITH_EDITOR
 
 	Super::BeginDestroy();
 }
@@ -1946,45 +1723,6 @@ bool UPCGComponent::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlat
 
 	const UPCGGraph* PCGGraph = GetGraph();
 	return !PCGGraph || PCGGraph->NeedsLoadForTargetPlatform(TargetPlatform);
-}
-
-void UPCGComponent::PostInitProperties()
-{
-	LLM_SCOPE_BYTAG(PCG);
-
-#if WITH_EDITOR
-	GraphInstance->OnGraphChangedDelegate.AddUObject(this, &UPCGComponent::OnGraphChanged);
-#endif // WITH_EDITOR
-
-	Super::PostInitProperties();
-}
-
-void UPCGComponent::OnRegister()
-{
-	LLM_SCOPE_BYTAG(PCG);
-	Super::OnRegister();
-
-#if WITH_EDITOR
-	bUnregisteredThroughLoading = false;
-
-	// Disable auto-refreshing on preview actors until we have something more robust on the execution side.
-	if (GetOwner() && GetOwner()->bIsEditorPreviewActor)
-	{
-		return;
-	}
-
-	// We can't register to the subsystem in OnRegister if we are at runtime because
-	// the landscape can be not loaded yet.
-	// It will be done in BeginPlay at runtime.
-	if (!PCGHelpers::IsRuntimeOrPIE() && GetSubsystem())
-	{
-		if (UWorld* World = GetWorld())
-		{
-			ensure(!bGenerated || LastGeneratedBounds.IsValid);
-			GetSubsystem()->RegisterOrUpdateExecutionSource(this, bGenerated);
-		}
-	}
-#endif //WITH_EDITOR
 }
 
 TStructOnScope<FActorComponentInstanceData> UPCGComponent::GetComponentInstanceData() const
@@ -2289,7 +2027,7 @@ void UPCGComponent::PostEditImport()
 	LLM_SCOPE_BYTAG(PCG);
 	Super::PostEditImport();
 
-	SetupCallbacksOnCreation();
+	UpdateTrackingCache();
 }
 
 void UPCGComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -2313,38 +2051,10 @@ void UPCGComponent::UpdateRuntimeGridDescriptorHash()
 	}
 }
 
-bool UPCGComponent::Modify(const bool bAlwaysMarkDirty)
-{
-	const bool bResult = Super::Modify(bAlwaysMarkDirty);
-
-	// UActorComponent::Modify forwards BP construction-script components to the owner, which would skip recording the component.
-	// Implementation Note: SaveObject is idempotent, so this should be okay.
-	SaveToTransactionBuffer(this, /*bMarkDirty=*/false);
-
-	return bResult;
-}
-
-TSharedPtr<ITransactionObjectAnnotation> UPCGComponent::FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const
-{
-	return InCreationMode == ETransactionAnnotationCreationMode::DefaultInstance ? PCG::Transaction::CreateAnnotation() : PCG::Transaction::CreateAnnotation(*this);
-}
-
-void UPCGComponent::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
-{
-	PCG::Transaction::RestoreFromAnnotation(*this, TransactionAnnotation);
-
-	// UObject::PostEditUndo(annotation) calls UObject::PostEditUndo() qualified (no virtual dispatch). Invoke PCGComponent's directly.
-	UPCGComponent::PostEditUndo();
-}
-
 void UPCGComponent::PreEditUndo()
 {
 	Super::PreEditUndo();
 
-	// Here we will keep a copy of flags that we require to keep through the undo
-	// so we can have a consistent state
-	LastGeneratedBoundsPriorToUndo = LastGeneratedBounds;
-	
 	// Capture CurrentEditingMode before it potentially changes due to undo/redo so we can compare against in PostEditUndo.
 	// This only applies to non-BP PCGComponents because PreEditUndo/PostEditUndo will not be called in BP paths.
 	LastEditingModePriorToUndo = CurrentEditingMode;
@@ -2367,28 +2077,8 @@ void UPCGComponent::PreEditUndo()
 	}
 }
 
-void UPCGComponent::PostEditUndo()
+void UPCGComponent::RefreshAfterUndo()
 {
-	LastGeneratedBounds = LastGeneratedBoundsPriorToUndo;
-
-	// Undo could have restored references to resources that got cleaned up, so drop any dead entries.
-	{
-		FPCGManagedResourceContainerHelper ContainerHelper(this);
-		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
-		if (ContainerHelper.AreResourcesAccessible())
-		{
-			const TArray<TObjectPtr<UPCGManagedResource>>& ManagedResources = ContainerHelper.GetConstManagedResourcesNoLock();
-			for (int32 ResourceIndex = ManagedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
-			{
-				const UPCGManagedResource* Resource = ManagedResources[ResourceIndex];
-				if (!IsValid(Resource) || Resource->GetOuter() != this)
-				{
-					ContainerHelper.RemoveManagedResourceAtNoLock(ResourceIndex);
-				}
-			}
-		}
-	}
-
 	// Handle undo/redo of CurrentEditingMode
 	if (LastEditingModePriorToUndo != CurrentEditingMode)
 	{
@@ -2412,8 +2102,6 @@ void UPCGComponent::PostEditUndo()
 		// from the undo/redo buffer, the refresh will be forced which will reset the state.
 		Refresh(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
 	}
-
-	Super::PostEditUndo();
 }
 
 bool UPCGComponent::UpdateTrackingCache(TArray<FPCGSelectionKey>* OptionalChangedKeys)
@@ -2521,7 +2209,7 @@ void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, const bool 
 void UPCGComponent::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefresh)
 {
 	// Disable auto-refreshing on preview actors until we have something more robust on the execution side.
-	if (GetOwner() && GetOwner()->bIsEditorPreviewActor)
+	if (IsOwnedByEditorPreviewActor())
 	{
 		return;
 	}
@@ -3307,38 +2995,13 @@ void UPCGComponent::SetEditingMode(EPCGEditorDirtyMode InEditingMode, EPCGEditor
 }
 
 #if WITH_EDITOR
-bool UPCGComponent::DeletePreviewResources()
-{
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	return ContainerHelper.DeletePreviewResources();
-}
-
-void UPCGComponent::MarkResourcesAsTransientOnLoad()
-{
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	ContainerHelper.MarkResourcesAsTransientOnLoad();
-
-	// Force duplicate owner for PIE so that transient changes are reflected in game
-	if (AActor* Owner = GetOwner())
-	{
-		Owner->bForceDuplicateInPIE = true;
-	}
-}
-
 void UPCGComponent::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 {
 	// Changing the transient state can and will play with packages and those changes are not meant to be tracked by the transaction buffer.
 	// Instead, UPCGComponent will react to CurrentEditingMode changes between PreEditUndo/PostEditUndo and call ChangeTransientState accordingly to reflect the change to CurrentEditingMode.
 	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	bool bShouldMarkDirty = ContainerHelper.ChangeTransientState(NewEditingMode);
-
-	if (NewEditingMode != EPCGEditorDirtyMode::Preview)
-	{
-		bShouldMarkDirty |= (LoadedPreviewGeneratedGraphOutput != GeneratedGraphOutput);
-		LoadedPreviewGeneratedGraphOutput.Reset();
-	}
+	bool bShouldMarkDirty = ChangeGeneratedContentTransientState(NewEditingMode);
 
 	if (IsLocalComponent())
 	{
@@ -3460,26 +3123,18 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 		//
 		// SourceComponent: The previous instance (same as ConstructionSourceComponent on a regular edit but an annotated Component when in a Undo/Redo operation)
 		// We will transfer/copy properties from this component that should reflect undo redo (annotation)
-		const UPCGComponent* ConstructionSourceComponent = SourceComponent;
-#if WITH_EDITOR
-		if (UPCGSubsystem* Subsystem = PCGComponent->GetSubsystem())
-		{
-			UPCGComponent* FoundConstructionSourceComponent = nullptr;
-			if(Subsystem->RemoveAndCopyConstructionScriptSourceComponent(Component->GetOwner(), Component->GetFName(), FoundConstructionSourceComponent))
-			{
-				ConstructionSourceComponent = FoundConstructionSourceComponent;
-			}
-		}
+		const UPCGComponentBase* ConstructionSourceComponent = PCGComponent->FindConstructionScriptSourceComponent(SourceComponent);
 
+#if WITH_EDITOR
 		// Any members:
-		// 
+		//
 		// - UPROPERTY() with no specifiers
 		// - Transient UPROPERTY
 		// - non UPROPERTY
-		// 
+		//
 		// are NOT copied over when re-running the construction script and need to be handled by the instance data so we reapply them here.
 		PCGComponent->bForceGenerateOnBPAddedToWorld = bForceGenerateOnBPAddedToWorld;
-		PCGComponent->PreviousEditingMode = PreviousEditingMode;	
+		PCGComponent->PreviousEditingMode = PreviousEditingMode;
 		PCGComponent->CurrentEditingMode = CurrentEditingMode;
 		PCGComponent->bGeneratedOffline = bGeneratedOffline;
 
@@ -3495,117 +3150,20 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 		CopyToTrackingKeys(StaticallyTrackedKeysToSettings, PCGComponent->ChangeTracker.StaticallyTrackedKeysToSettings);
 		CopyToTrackingKeys(DynamicallyTrackedKeysToSettings, PCGComponent->ChangeTracker.DynamicallyTrackedKeysToSettings);
 
-#endif
-
-		if (ConstructionSourceComponent)
+		if (const UPCGComponent* LegacyConstructionSourceComponent = Cast<UPCGComponent>(ConstructionSourceComponent))
 		{
-			const FPCGManagedResourceConstContainerHelper ConstructionContainerHelper(ConstructionSourceComponent);
-
-			// Critical: LastGeneratedBounds
-			PCGComponent->LastGeneratedBounds = ConstructionSourceComponent->LastGeneratedBounds;
-
-			// Duplicate generated resources + retarget them
-#if WITH_EDITOR
-			TMap<TObjectPtr<UPCGManagedResource>, TObjectPtr<UPCGManagedResource>> GeneratedResourceMapping;
-#endif
-			TArray<TObjectPtr<UPCGManagedResource>> DuplicatedResources;
-			for (const TObjectPtr<UPCGManagedResource>& Resource : ConstructionContainerHelper.GetConstManagedResourcesNoLock())
-			{
-				if (Resource)
-				{
-					UPCGManagedResource* DuplicatedResource = CastChecked<UPCGManagedResource>(StaticDuplicateObject(Resource, PCGComponent, FName()));
-					DuplicatedResource->PostApplyToComponent();
-					DuplicatedResources.Add(DuplicatedResource);
-
-#if WITH_EDITOR
-					GeneratedResourceMapping.Add(Resource, DuplicatedResource);
-#endif
-				}
-			}
-
-			if (DuplicatedResources.Num() > 0)
-			{
-				PCGComponent->SetManagedResources(MoveTemp(DuplicatedResources));
-			}
-
-#if WITH_EDITOR
 			// bDirtyGenerated is transient.
-			PCGComponent->bDirtyGenerated = ConstructionSourceComponent->bDirtyGenerated;
-
-			TArray<TObjectPtr<UPCGManagedResource>> DuplicateLoadedPreviewResources;
-			for (const TObjectPtr<UPCGManagedResource>& Resource : ConstructionContainerHelper.GetConstLoadedPreviewResourcesNoLock())
-			{
-				if (Resource)
-				{
-					UPCGManagedResource* DuplicatedResource = nullptr;
-					if (TObjectPtr<UPCGManagedResource>* FoundDuplicate = GeneratedResourceMapping.Find(Resource))
-					{
-						DuplicatedResource = *FoundDuplicate;
-					}
-					else
-					{
-						DuplicatedResource = CastChecked<UPCGManagedResource>(StaticDuplicateObject(Resource, PCGComponent, FName()));
-						DuplicatedResource->PostApplyToComponent();
-					}
-					DuplicateLoadedPreviewResources.Add(DuplicatedResource);
-				}
-			}
-
-			if (DuplicateLoadedPreviewResources.Num() > 0)
-			{
-				FPCGManagedResourceContainerHelper ContainerHelper(PCGComponent);
-				ContainerHelper.SetLoadedPreviewResourcesNoLock(MoveTemp(DuplicateLoadedPreviewResources));
-			}
-
-			PCGComponent->LoadedPreviewGeneratedGraphOutput = ConstructionSourceComponent->LoadedPreviewGeneratedGraphOutput;
-
-			for (FPCGTaggedData& LoadedPreviewTaggedData : PCGComponent->LoadedPreviewGeneratedGraphOutput.TaggedData)
-			{
-				if (LoadedPreviewTaggedData.Data)
-				{
-					LoadedPreviewTaggedData.Data = CastChecked<UPCGData>(StaticDuplicateObject(LoadedPreviewTaggedData.Data.Get(), PCGComponent));
-				}
-			}
-
-			PCGComponent->bWasGeneratedThisSession = ConstructionSourceComponent->bWasGeneratedThisSession;
-
-			PCGComponent->ExecutionInspection.InspectionCounter = ConstructionSourceComponent->ExecutionInspection.InspectionCounter;
+			PCGComponent->bDirtyGenerated = LegacyConstructionSourceComponent->bDirtyGenerated;
 			PCGComponent->TrackingPriority = PCGComponent::RoundTrackingPriority(PCGComponent->TrackingPriority);
+		}
 #endif
-		}
-
-#if WITH_EDITOR
-		// Reconnect callbacks
-		if (PCGComponent->GraphInstance)
-		{
-			PCGComponent->GraphInstance->SetupCallbacks();
-			PCGComponent->GraphInstance->OnGraphChangedDelegate.RemoveAll(PCGComponent);
-			PCGComponent->GraphInstance->OnGraphChangedDelegate.AddUObject(PCGComponent, &UPCGComponent::OnGraphChanged);
-		}
-#endif // WITH_EDITOR
-
-		bool bDoActorMapping = PCGComponent->bGenerated || PCGHelpers::IsRuntimeOrPIE();
 
 		// If the generation mode or the policy class is changed, we won't receive a PostEditChange event, because this is a BP. Since it will not trigger a policy update, do it here.
 		PCGComponent->RefreshSchedulingPolicy();
 
-		// Also remap
-		UPCGSubsystem* Subsystem = PCGComponent->GetSubsystem();
-		if (Subsystem && ConstructionSourceComponent)
-		{
-			Subsystem->RemapExecutionSource(ConstructionSourceComponent, PCGComponent, bDoActorMapping);
-		}
+		PCGComponent->CompleteReconstruction(ConstructionSourceComponent);
 
 #if WITH_EDITOR
-		// Disconnect callbacks on source.
-		if (ConstructionSourceComponent)
-		{
-			if (ConstructionSourceComponent->GraphInstance)
-			{
-				ConstructionSourceComponent->GraphInstance->TeardownCallbacks();
-			}
-		}
-
 		// Make sure to apply latest editing mode
 		PCGComponent->ChangeTransientState(PCGComponent->CurrentEditingMode);
 
@@ -3618,12 +3176,6 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 			PCGComponent->Refresh();
 		}
 #endif // WITH_EDITOR
-
-		// Copy over the source data container
-		if (ConstructionSourceComponent)
-		{
-			PCGComponent->SourceDataContainer = ConstructionSourceComponent->SourceDataContainer;
-		}
 	}
 }
 

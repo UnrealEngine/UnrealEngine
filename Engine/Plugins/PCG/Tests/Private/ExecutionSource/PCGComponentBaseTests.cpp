@@ -13,10 +13,20 @@
 //
 // Managed resources:
 //  - ManagedResources:          actors are tagged and wrapped in one resource; components share one default list
+//  - ManagedComponentImport:    a pasted component list finds its actor through the base component and forgets foreign components
 //
 // Retained output:
 //  - RetainedOutput::Steal:     transient data is taken over in place, flattened and re-outered, then released to transient on clear
 //  - RetainedOutput::Duplicate: data used multiple times or owned elsewhere is duplicated (reason axis)
+//
+// Lifecycle:
+//  - Reconstruction:            the replacing component inherits duplicated resources, deduplicated loaded preview resources, duplicated
+//                               preview output, bounds and session flag; graph notifications move to it and fire exactly once
+//  - Undo:                      pre-undo bounds win and dead or foreign resources brought back by the undo are dropped before the leaf reacts
+//  - PreviewSave:               saving in preview mode writes the loaded content and leaves the live preview content untouched
+//
+// Undo, PreviewSave and the preview/callback half of Reconstruction need WITH_EDITOR; PCGTests builds without it, so they only run in an
+// editor-enabled test build.
 // =============================================================================
 
 #include "TestHarness.h"
@@ -26,7 +36,9 @@
 #include "PCGCommon.h"
 #include "PCGComponentBase.h"
 #include "PCGContext.h"
+#include "PCGGraph.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGParamData.h"
 #include "PCGTestsCommon.h"
 #include "Helpers/PCGHelpers.h"
@@ -34,6 +46,8 @@
 
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
+#include "Serialization/ObjectReader.h"
+#include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
 
 class FPCGComponentBaseTest : public PCGTests::FPCGBaseTestWithBasicContext
@@ -63,18 +77,18 @@ public:
 	// Readback
 	// ------------------------------------------------------------------
 
-	int32 CountManagedResources() const
+	static int32 CountManagedResources(const UPCGComponentBase* InComponent)
 	{
 		int32 Count = 0;
-		Leaf->ForEachConstManagedResource([&Count](const UPCGManagedResource*) { ++Count; });
+		InComponent->ForEachConstManagedResource([&Count](const UPCGManagedResource*) { ++Count; });
 		return Count;
 	}
 
 	template <typename T>
-	const T* FindManagedResource() const
+	static T* FindManagedResource(UPCGComponentBase* InComponent)
 	{
-		const T* Found = nullptr;
-		Leaf->ForEachConstManagedResource([&Found](const UPCGManagedResource* Resource)
+		T* Found = nullptr;
+		InComponent->ForEachManagedResource([&Found](UPCGManagedResource* Resource)
 		{
 			if (!Found)
 			{
@@ -98,7 +112,7 @@ protected:
 
 TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::ManagedResources", "[PCG][ComponentBase][Resources]")
 {
-	REQUIRE(CountManagedResources() == 0);
+	REQUIRE(CountManagedResources(Leaf) == 0);
 
 	SECTION("Actors are tagged and wrapped in one resource owned by the component")
 	{
@@ -111,9 +125,9 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::ManagedResources", 
 		}
 
 		CHECK(GeneratedActor->Tags.Contains(PCGHelpers::DefaultPCGActorTag));
-		REQUIRE(CountManagedResources() == 1);
+		REQUIRE(CountManagedResources(Leaf) == 1);
 
-		const UPCGManagedActors* ActorsResource = FindManagedResource<UPCGManagedActors>();
+		const UPCGManagedActors* ActorsResource = FindManagedResource<UPCGManagedActors>(Leaf);
 		REQUIRE(ActorsResource != nullptr);
 		CHECK(ActorsResource->GetOuter() == Leaf);
 		CHECK(ActorsResource->GetConstGeneratedActors().Num() == 1);
@@ -138,9 +152,9 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::ManagedResources", 
 
 		CHECK(GeneratedComponentA->ComponentHasTag(PCGHelpers::DefaultPCGTag));
 		CHECK(GeneratedComponentB->ComponentHasTag(PCGHelpers::DefaultPCGTag));
-		CHECK(CountManagedResources() == 1);
+		CHECK(CountManagedResources(Leaf) == 1);
 
-		const UPCGManagedComponentList* ComponentList = FindManagedResource<UPCGManagedComponentList>();
+		const UPCGManagedComponentList* ComponentList = FindManagedResource<UPCGManagedComponentList>(Leaf);
 		REQUIRE(ComponentList != nullptr);
 		CHECK(ComponentList->GetOuter() == Leaf);
 		CHECK(ComponentList->GeneratedComponents.Num() == 2);
@@ -202,3 +216,139 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::RetainedOutput::Dup
 		CHECK(Data->GetOuter() == OriginalOuter);
 	}
 }
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::ManagedComponentImport", "[PCG][ComponentBase][Resources]")
+{
+	UActorComponent* OwnedComponent = NewObject<USceneComponent>(Actor);
+	Actor->AddOwnedComponent(OwnedComponent);
+	UActorComponent* ForeignComponent = NewObject<USceneComponent>(NewObject<AActor>());
+
+	UPCGManagedComponentList* ComponentList = NewObject<UPCGManagedComponentList>(Leaf);
+	ComponentList->GeneratedComponents = { OwnedComponent, ForeignComponent };
+
+	// Paste/duplicate import resolves the owning actor through the PCG component and keeps only that actor's components.
+	ComponentList->PostEditImport();
+
+	REQUIRE(ComponentList->GeneratedComponents.Num() == 1);
+	CHECK(ComponentList->GeneratedComponents[0].Get() == OwnedComponent);
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Reconstruction", "[PCG][ComponentBase][Lifecycle]")
+{
+	UPCGGraph* Graph = NewObject<UPCGGraph>();
+	Leaf->GetGraphInstance()->SetGraph(Graph);
+
+	Leaf->AddActorsToManagedResources({ NewObject<AActor>() });
+	Leaf->AddComponentsToManagedResources({ NewObject<USceneComponent>(Actor) });
+	UPCGManagedActors* SourceActorsResource = FindManagedResource<UPCGManagedActors>(Leaf);
+	REQUIRE(SourceActorsResource != nullptr);
+
+	Leaf->LastGeneratedBounds = FBox(FVector(-10.0), FVector(10.0));
+
+#if WITH_EDITOR
+	Leaf->bWasGeneratedThisSession = true;
+	FPCGManagedResourceContainerHelper(Leaf).SetLoadedPreviewResourcesNoLock({ SourceActorsResource });
+	const FPCGTaggedData SourcePreviewOutput = MakeOutputData(/*bIsUsedMultipleTimes=*/false, Leaf);
+	Leaf->LoadedPreviewGeneratedGraphOutput.TaggedData.Add(SourcePreviewOutput);
+#endif
+
+	UPCGComponentBaseTestLeaf* Replacement = NewObject<UPCGComponentBaseTestLeaf>(Actor);
+	Replacement->GetGraphInstance()->SetGraph(Graph);
+
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/false);
+		Replacement->CompleteReconstruction(Leaf);
+		ExpectNoErrorsOrWarnings(LogCapture);
+	}
+
+	CHECK(Replacement->LastGeneratedBounds == Leaf->LastGeneratedBounds);
+
+	// Resources are re-created under the replacement and keep pointing at the generated objects.
+	CHECK(CountManagedResources(Replacement) == 2);
+	const UPCGManagedActors* ActorsResource = FindManagedResource<UPCGManagedActors>(Replacement);
+	REQUIRE(ActorsResource != nullptr);
+	CHECK(ActorsResource != SourceActorsResource);
+	CHECK(ActorsResource->GetOuter() == Replacement);
+	CHECK(ActorsResource->GetConstGeneratedActors() == SourceActorsResource->GetConstGeneratedActors());
+
+#if WITH_EDITOR
+	// A loaded preview resource that is also generated maps onto the same duplicate instead of a second copy.
+	const TArray<TObjectPtr<UPCGManagedResource>>& LoadedPreviewResources = FPCGManagedResourceConstContainerHelper(Replacement).GetConstLoadedPreviewResourcesNoLock();
+	REQUIRE(LoadedPreviewResources.Num() == 1);
+	CHECK(LoadedPreviewResources[0].Get() == ActorsResource);
+
+	REQUIRE(Replacement->LoadedPreviewGeneratedGraphOutput.TaggedData.Num() == 1);
+	const UPCGData* PreviewOutput = Replacement->LoadedPreviewGeneratedGraphOutput.TaggedData[0].Data;
+	REQUIRE(PreviewOutput != nullptr);
+	CHECK(PreviewOutput != SourcePreviewOutput.Data);
+	CHECK(PreviewOutput->GetOuter() == Replacement);
+
+	CHECK(Replacement->GetExecutionState().WasGeneratedThisSession());
+
+	// Graph notifications now reach the replacement, exactly once despite the rebinding, and no longer reach the replaced instance.
+	CHECK(Graph->OnGraphChangedDelegate.IsBoundToObject(Replacement->GetGraphInstance()));
+	CHECK_FALSE(Graph->OnGraphChangedDelegate.IsBoundToObject(Leaf->GetGraphInstance()));
+
+	Replacement->NumGraphChangedNotifications = 0;
+	Replacement->GetGraphInstance()->OnGraphChangedDelegate.Broadcast(Replacement->GetGraphInstance(), EPCGChangeType::Structural);
+	CHECK(Replacement->NumGraphChangedNotifications == 1);
+#endif
+}
+
+#if WITH_EDITOR
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Undo", "[PCG][ComponentBase][Lifecycle]")
+{
+	const FBox BoundsBeforeUndo(FVector(-5.0), FVector(5.0));
+	Leaf->LastGeneratedBounds = BoundsBeforeUndo;
+
+	Leaf->PreEditUndo();
+
+	// Stand in for the transaction buffer restoring an older snapshot: stale bounds, plus resources that died or belong to another component.
+	UPCGManagedActors* KeptResource = NewObject<UPCGManagedActors>(Leaf);
+	UPCGManagedActors* ForeignResource = NewObject<UPCGManagedActors>(NewObject<UPCGComponentBaseTestLeaf>(Actor));
+	UPCGManagedActors* DeadResource = NewObject<UPCGManagedActors>(Leaf);
+	DeadResource->MarkAsGarbage();
+	Leaf->SetManagedResources({ KeptResource, ForeignResource, DeadResource });
+	Leaf->LastGeneratedBounds = FBox(FVector(-100.0), FVector(100.0));
+
+	Leaf->PostEditUndo();
+
+	CHECK(Leaf->LastGeneratedBounds == BoundsBeforeUndo);
+	CHECK(Leaf->BoundsAtRefreshAfterUndo == BoundsBeforeUndo);
+	CHECK(CountManagedResources(Leaf) == 1);
+	CHECK(FindManagedResource<UPCGManagedActors>(Leaf) == KeptResource);
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::PreviewSave", "[PCG][ComponentBase][Lifecycle]")
+{
+	// Loaded content: one resource and one output. Preview generation added a second resource and replaced the output.
+	UPCGManagedActors* PersistentResource = NewObject<UPCGManagedActors>(Leaf);
+	UPCGManagedActors* PreviewResource = NewObject<UPCGManagedActors>(Leaf);
+	Leaf->AddToManagedResources(PersistentResource);
+	Leaf->AddToManagedResources(PreviewResource);
+	FPCGManagedResourceContainerHelper(Leaf).SetLoadedPreviewResourcesNoLock({ PersistentResource });
+
+	const FPCGTaggedData PersistentOutput = MakeOutputData(/*bIsUsedMultipleTimes=*/false, Leaf);
+	const FPCGTaggedData PreviewOutput = MakeOutputData(/*bIsUsedMultipleTimes=*/false, Leaf);
+	Leaf->LoadedPreviewGeneratedGraphOutput.TaggedData.Add(PersistentOutput);
+	Leaf->GetMutableGeneratedGraphOutput().TaggedData.Add(PreviewOutput);
+	Leaf->bIsInPreviewMode = true;
+
+	TArray<uint8> Bytes;
+	FObjectWriter Writer(Leaf, Bytes);
+
+	// The live component keeps its preview content.
+	CHECK(CountManagedResources(Leaf) == 2);
+	REQUIRE(Leaf->GetGeneratedGraphOutput().TaggedData.Num() == 1);
+	CHECK(Leaf->GetGeneratedGraphOutput().TaggedData[0].Data == PreviewOutput.Data);
+
+	// What was written is the loaded content.
+	UPCGComponentBaseTestLeaf* Loaded = NewObject<UPCGComponentBaseTestLeaf>(Actor);
+	FObjectReader Reader(Loaded, Bytes);
+
+	CHECK(CountManagedResources(Loaded) == 1);
+	CHECK(FindManagedResource<UPCGManagedActors>(Loaded) == PersistentResource);
+	REQUIRE(Loaded->GetGeneratedGraphOutput().TaggedData.Num() == 1);
+	CHECK(Loaded->GetGeneratedGraphOutput().TaggedData[0].Data == PersistentOutput.Data);
+}
+#endif // WITH_EDITOR

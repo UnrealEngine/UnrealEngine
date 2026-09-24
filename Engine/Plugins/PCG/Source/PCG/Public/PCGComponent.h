@@ -133,7 +133,6 @@ public:
 	/** ~Begin UObject interface */
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
-	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsEditorOnly() const override;
 	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
@@ -147,10 +146,6 @@ public:
 
 	//~Begin UActorComponent Interface
 	UE_API virtual void BeginPlay() override;
-	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	UE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
-	UE_API virtual void OnRegister() override;
-	UE_API virtual void OnUnregister() override;
 
 protected:
 	friend struct FPCGComponentInstanceData;
@@ -158,6 +153,8 @@ protected:
 
 	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~End UActorComponent Interface
+
+	UE_API virtual void OnComponentDestroyedBeforeUnregister() override;
 
 public:
 	UE_API UPCGData* GetPCGData() const;
@@ -559,9 +556,6 @@ protected:
 private:
 	/** Track if component should disable 'bIsComponentPartitioned'. Used to deprecate partitioned components in non-WP levels before support for partitioning in non-WP levels. */
 	bool bDisableIsComponentPartitionedOnLoad = false;
-
-	/** Track if component was unregistered while in a loading scope. */
-	bool bUnregisteredThroughLoading = false;
 #endif // WITH_EDITORONLY_DATA
 	
 	UPROPERTY()
@@ -595,27 +589,17 @@ private:
 	UE_API bool MoveResourcesToNewActor(const FPCGMoveResourceParams& Params, bool bCreateChild);
 
 	UE_API void RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
-	UE_API void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
+	UE_API virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType) override;
 
 #if WITH_EDITOR
-
-public:
-	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
-
-private:
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PreEditUndo() override;
-	UE_API virtual void PostEditUndo() override;
-	UE_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 
 protected:
-	UE_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+	UE_API virtual void RefreshAfterUndo() override;
 
 private:
-	/** Sets up actor, tracking, landscape and graph callbacks */
-	UE_API void SetupCallbacksOnCreation();
-
 	/** Returns true if something changed in the tracking. */
 	UE_API bool UpdateTrackingCache(TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
 
@@ -630,9 +614,6 @@ private:
 
 	/** Compare the temp map to the stored map for dynamic tracking and register/unregister accordingly. If it is a local component, it will push the info to the original. */
 	UE_API void UpdateDynamicTracking();
-
-	UE_API void MarkResourcesAsTransientOnLoad();
-	UE_API bool DeletePreviewResources();
 
 	static UE_API TArray<TSoftObjectPtr<AActor>> GetManagedActorPaths(AActor* InActor);
 
@@ -695,10 +676,6 @@ private:
 	/** Whether procedural ISM components were used/generated in the last execution. */
 	UPROPERTY()
 	bool bProceduralInstancesInUse = false;
-
-#if WITH_EDITOR
-	FBox LastGeneratedBoundsPriorToUndo = FBox(EForceInit::ForceInit);
-#endif
 
 #if WITH_EDITORONLY_DATA
 	FPCGChangeTracker ChangeTracker;

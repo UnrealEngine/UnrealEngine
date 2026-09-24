@@ -78,6 +78,12 @@ FPCGTaskId FPCGComponentBaseTestLeafExecutionState::GetGenerationTaskId() const
 	return Component->GetGenerationTaskId();
 }
 
+bool FPCGComponentBaseTestLeafExecutionState::IsInPreviewMode() const
+{
+	check(Component);
+	return Component->bIsInPreviewMode;
+}
+
 IPCGGraphExecutionSource* FPCGComponentBaseTestLeafExecutionState::GetOriginalSource() const
 {
 	check(Component);

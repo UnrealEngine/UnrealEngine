@@ -530,7 +530,7 @@ void FPCGTrackingManager::UnregisterPartitionedExecutionSource(IPCGGraphExecutio
 
 #if WITH_EDITOR
 		// Avoid removing graph instances when we are being unloaded (non-destructive)
-		if (!PCGComponent->bUnregisteredThroughLoading)
+		if (!PCGComponent->WasUnregisteredThroughUnloading())
 #endif
 		{
 			for (APCGPartitionActor* Actor : PartitionActorsToCleanUp)

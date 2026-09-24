@@ -331,7 +331,7 @@ UPCGSubsystem* UPCGSubsystem::GetActiveEditorInstance()
 	return nullptr;
 }
 
-void UPCGSubsystem::SetConstructionScriptSourceComponent(UPCGComponent* InComponent)
+void UPCGSubsystem::SetConstructionScriptSourceComponent(UPCGComponentBase* InComponent)
 {
 	if (InComponent)
 	{
@@ -342,12 +342,12 @@ void UPCGSubsystem::SetConstructionScriptSourceComponent(UPCGComponent* InCompon
 	}
 }
 
-bool UPCGSubsystem::RemoveAndCopyConstructionScriptSourceComponent(AActor* InComponentOwner, FName InComponentName, UPCGComponent*& OutSourceComponent)
+bool UPCGSubsystem::RemoveAndCopyConstructionScriptSourceComponent(AActor* InComponentOwner, FName InComponentName, UPCGComponentBase*& OutSourceComponent)
 {
 	OutSourceComponent = nullptr;
 	if (FConstructionScriptSourceComponents* Found = PerActorConstructionScriptSourceComponents.Find(InComponentOwner))
 	{
-		TObjectKey<UPCGComponent> FoundComponent;
+		TObjectKey<UPCGComponentBase> FoundComponent;
 		if (Found->RemoveAndCopyValue(InComponentName, FoundComponent))
 		{
 			OutSourceComponent = FoundComponent.ResolveObjectPtrEvenIfGarbage();

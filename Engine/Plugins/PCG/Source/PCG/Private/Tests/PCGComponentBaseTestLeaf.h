@@ -31,6 +31,7 @@ public:
 	virtual bool IsGenerated() const override;
 	virtual FBox GetGeneratedBounds() const override;
 	virtual FPCGTaskId GetGenerationTaskId() const override;
+	virtual bool IsInPreviewMode() const override;
 	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
 	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override;
 	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
@@ -77,9 +78,34 @@ public:
 	//~End IPCGGraphExecutionSource interface
 
 	using UPCGComponentBase::ClearGraphGeneratedOutput;
+	using UPCGComponentBase::CompleteReconstruction;
+	using UPCGComponentBase::LastGeneratedBounds;
 	using UPCGComponentBase::RetainGeneratedOutputData;
+	using UPCGComponentBase::SetManagedResources;
+#if WITH_EDITOR
+	using UPCGComponentBase::bWasGeneratedThisSession;
+#endif
+#if WITH_EDITORONLY_DATA
+	using UPCGComponentBase::LoadedPreviewGeneratedGraphOutput;
+#endif
 
 	FPCGDataCollection& GetMutableGeneratedGraphOutput() { return GeneratedGraphOutput; }
+
+	/** Stands in for an editing mode; the base only reads it through the execution state. */
+	bool bIsInPreviewMode = false;
+
+	int32 NumGraphChangedNotifications = 0;
+
+#if WITH_EDITOR
+	/** Bounds seen by RefreshAfterUndo, to verify the shared state is restored before the leaf reacts. */
+	FBox BoundsAtRefreshAfterUndo = FBox(EForceInit::ForceInit);
+#endif
+
+protected:
+	virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType) override { ++NumGraphChangedNotifications; }
+#if WITH_EDITOR
+	virtual void RefreshAfterUndo() override { BoundsAtRefreshAfterUndo = LastGeneratedBounds; }
+#endif
 
 private:
 	FPCGComponentBaseTestLeafExecutionState ExecutionState;

@@ -23,6 +23,7 @@ class FPCGGenSourceManager;
 class FPCGRuntimeGenScheduler;
 class FViewport;
 class UPCGComponent;
+class UPCGComponentBase;
 class UPCGComputeGraph;
 class UPCGData;
 class UPCGGraph;
@@ -122,8 +123,8 @@ public:
 	/** Returns PIE world if it is active, otherwise returns editor world. */
 	static PCG_API UPCGSubsystem* GetActiveEditorInstance();
 
-	PCG_API void SetConstructionScriptSourceComponent(UPCGComponent* InComponent);
-	PCG_API bool RemoveAndCopyConstructionScriptSourceComponent(AActor* InComponentOwner, FName InComponentName, UPCGComponent*& OutSourceComponent);
+	PCG_API void SetConstructionScriptSourceComponent(UPCGComponentBase* InComponent);
+	PCG_API bool RemoveAndCopyConstructionScriptSourceComponent(AActor* InComponentOwner, FName InComponentName, UPCGComponentBase*& OutSourceComponent);
 
 	/** Returns true if the Component is being unloaded through World Partition editor unloading or if the level the component is part of is being removed from world */
 	PCG_API bool IsComponentBeingUnloaded(UActorComponent* InActorComponent) const;
@@ -451,7 +452,7 @@ private:
 
 	int32 NumLevelUnloadingActors = 0;
 
-	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;
+	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponentBase>>;
 	TMap<TObjectKey<AActor>, FConstructionScriptSourceComponents> PerActorConstructionScriptSourceComponents;
 
 	PCG_API static TSet<UWorld*> DisablePartitionActorCreationForWorld;
