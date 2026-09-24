@@ -2,6 +2,8 @@
 
 #include "SAnimationBlendSpaceGridWidget.h"
 
+#include "Containers/ArrayView.h"
+
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/BlendSpace1D.h"
@@ -69,6 +71,24 @@ static const float CriticalTriangulationArea = 5e-4f;
 // Identifies the clipboard contents as being a blend sample
 static const FString BlendSampleClipboardHeaderAsset = TEXT("COPY_BLENDSAMPLE_ASSET");
 static const FString BlendSampleClipboardHeaderGraph = TEXT("COPY_BLENDSAMPLE_GRAPH");
+
+//======================================================================================================================
+// The runtime data of a blend space stores indices into its sample list, and an asset can hold the
+// two out of step. Returns true when every index in InSampleIndices addresses a sample.
+static bool AreSampleIndicesValid(
+	const TArray<FBlendSample>& InSamples,
+	TConstArrayView<int32>      InSampleIndices)
+{
+	for (const int32 SampleIndex : InSampleIndices)
+	{
+		if (!InSamples.IsValidIndex(SampleIndex))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 
 //======================================================================================================================
 // Paint a filled triangle
@@ -703,6 +723,11 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 			{
 				float Weight = PreviewedSample.TotalWeight;
 				int32 SampleIndex = PreviewedSample.SampleDataIndex;
+				if (!Samples.IsValidIndex(SampleIndex))
+				{
+					continue;
+				}
+
 				FVector2D Point = SampleValueToScreenPosition(Samples[SampleIndex].SampleValue);
 
 				float MaxWeightWidth = 48;
@@ -869,7 +894,8 @@ void SBlendSpaceGridWidget::PaintGridSampleWeights(
 		{
 			float SampleWeight = EditorElement.Weights[ElementIndex];
 			int32 SampleIndex = EditorElement.Indices[ElementIndex];
-			if (SampleWeight <= 0 || SampleIndex < 0)
+
+			if (SampleWeight <= 0 || !Samples.IsValidIndex(SampleIndex))
 			{
 				continue;
 			}
@@ -924,8 +950,14 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 		const FBlendSpaceData& BlendSpaceData = BlendSpace->GetBlendSpaceData();
 		for (const FBlendSpaceSegment& Segment : BlendSpaceData.Segments)
 		{
+			if (!AreSampleIndicesValid(Samples, Segment.SampleIndices))
+			{
+				continue;
+			}
+
 			int32 SampleIndex = Segment.SampleIndices[0];
 			int32 SampleIndex1 = Segment.SampleIndices[1];
+
 			TArray<FVector2D> Points;
 			Points.Add(SampleValueToScreenPosition(Samples[SampleIndex].SampleValue));
 			Points.Add(SampleValueToScreenPosition(Samples[SampleIndex1].SampleValue));
@@ -937,6 +969,11 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 		const float CriticalDot = FMath::Cos(FMath::DegreesToRadians(CriticalTriangulationAngle));
 		for (const FBlendSpaceTriangle& Triangle : BlendSpaceData.Triangles)
 		{
+			if (!AreSampleIndicesValid(Samples, Triangle.SampleIndices))
+			{
+				continue;
+			}
+
 			FLinearColor TriangleFillColor = TriangulationCurrentColor.GetSpecifiedColor();
 			FLinearColor TriangleLineColor = TriangulationColor.GetSpecifiedColor();
 			TriangleFillColor.A = 0.03f; // Alpha for tinting the triangulation background
@@ -1040,9 +1077,9 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 		for (const FBlendSampleData& PreviewedSample : PreviewedSamples)
 		{
 			float Weight = PreviewedSample.TotalWeight;
-			if (Weight)
+			int32 SampleIndex = PreviewedSample.SampleDataIndex;
+			if (Weight && Samples.IsValidIndex(SampleIndex))
 			{
-				int32 SampleIndex = PreviewedSample.SampleDataIndex;
 				FVector2D Point = SampleValueToScreenPosition(Samples[SampleIndex].SampleValue);
 				PolygonPoints.Push(Point);
 			}
