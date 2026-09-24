@@ -97,7 +97,7 @@ protected:
 	bool VerifyValidBlendProviderType(FText& OutErrorMessage) const;
 
 	// True when LayerCachedPoseName is bound or has a non-empty constant value.
-	// Signals that the content node should be wrapped with a CachePose modifier on compile.
+	// Signals that the content node should be wrapped with a WritePoseToCache modifier on compile.
 	bool RequiresCachedPoseModifier() const;
 
 	// True when both AdditiveLayerCachedPoseName and AdditiveCounterCachedPoseName are bound or have non-empty constants. 

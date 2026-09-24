@@ -7,19 +7,18 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
-#include "UAF/AnimOps/UAFCachePoseAnimOp.h"
+#include "UAF/AnimOps/UAFPopAndCachePoseAnimOp.h"
 #include "UAF/AnimOps/UAFPushCachedPoseAnimOp.h"
 
-#include "UAFCachePoseNode.generated.h"
+#include "UAFWritePoseToCacheNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
 namespace UE::UAF
 {
 	// Anim node that caches the current pose under a name so it can be read back later in the same eval pass.
-	// Per default, removes the cached pose from the eval stack unless bPushBackOntoStack is true.
-	USTRUCT(DisplayName = "Cache Pose")
-	struct FUAFCachePoseNodeDesc : public FUAFModifierAnimNodeDesc
+	USTRUCT(DisplayName = "Write Pose To Cache")
+	struct FUAFWritePoseToCacheNodeDesc : public FUAFModifierAnimNodeDesc
 	{
 		GENERATED_BODY()
 
@@ -28,17 +27,18 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableName CachedPoseName;
 
-		// If true, keeps the source pose available downstream by pushing it back onto the stack after caching.
-		UPROPERTY(EditAnywhere, Category = Properties)
-		bool bPushBackOntoStack = false;
+		// If true, keeps the source pose available downstream by pushing a reference to the cached pose onto the stack after caching.
+		// Hidden from editor, as manually created node trees always will need to keep the pose available downstream.
+		UPROPERTY()
+		bool bAutoPushCachedPoseReference = true;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 
-	class FUAFCachePoseNode : public FUAFModifierAnimNode
+	class FUAFWritePoseToCacheNode : public FUAFModifierAnimNode
 	{
 	public:
-		UE_API FUAFCachePoseNode(FUAFAnimGraphUpdateContext& Context, const FUAFCachePoseNodeDesc& InDesc);
+		UE_API FUAFWritePoseToCacheNode(FUAFAnimGraphUpdateContext& Context, const FUAFWritePoseToCacheNodeDesc& InDesc);
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
@@ -47,8 +47,8 @@ namespace UE::UAF
 
 	private:
 		// Caches the source pose under the desc's name.
-		FUAFCachePoseAnimOp CachePoseAnimOp;
-		// Pushes the cached pose back onto the stack. Only included when bPushBackOntoStack is true.
+		FUAFPopAndCachePoseAnimOp CachePoseAnimOp;
+		// Pushes the cached pose back onto the stack. Only included when bAutoPushCachedPoseReference is true.
 		FUAFPushCachedPoseAnimOp PushCachedPoseAnimOp;
 
 		TArray<FUAFAnimOp*> CachePoseOps;

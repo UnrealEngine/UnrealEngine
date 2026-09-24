@@ -7,9 +7,9 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
-#include "UAF/AnimOps/UAFCachePoseAnimOp.h"
 #include "UAF/AnimOps/UAFDuplicatePoseAnimOp.h"
 #include "UAF/AnimOps/UAFMakeDynamicAdditiveAnimOp.h"
+#include "UAF/AnimOps/UAFPopAndCachePoseAnimOp.h"
 #include "UAF/AnimOps/UAFPushCachedPoseAnimOp.h"
 #include "UAF/AnimOps/UAFSwapPoseAnimOp.h"
 
@@ -82,7 +82,7 @@ namespace UE::UAF
 		// Builds the dynamic additive (source - base), consuming both inputs and producing the additive on the stack.
 		FUAFMakeDynamicAdditiveAnimOp MakeDynamicAdditiveAnimOp;
 		// Pops the additive off the stack and stores it in the cache under the desc's additive name.
-		FUAFCachePoseAnimOp CacheAdditivePoseAnimOp;
+		FUAFPopAndCachePoseAnimOp CacheAdditivePoseAnimOp;
 
 		// Chain dispatched as a single post-anim-op
 		TArray<FUAFAnimOp*> MakeAndCacheAnimOps;

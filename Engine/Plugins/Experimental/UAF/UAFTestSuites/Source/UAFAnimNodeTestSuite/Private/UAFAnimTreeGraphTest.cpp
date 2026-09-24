@@ -20,10 +20,10 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/UAFApplyAdditiveNode.h"
 #include "UAF/AnimNodes/UAFAssetPlayerNode.h"
-#include "UAF/AnimNodes/UAFCachePoseNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
+#include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAFAnimTreeTestUtils.h"
 #include "UObject/Package.h"
 
@@ -65,9 +65,9 @@ namespace UE::UAF::AnimNode::Tests
 
 	static TInstancedStruct<FUAFModifierAnimNodeDesc> MakeCachePose(bool bPushBack)
 	{
-		FUAFCachePoseNodeDesc Desc;
-		Desc.bPushBackOntoStack = bPushBack;
-		return TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFCachePoseNodeDesc>(Desc);
+		FUAFWritePoseToCacheNodeDesc Desc;
+		Desc.bAutoPushCachedPoseReference = bPushBack;
+		return TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFWritePoseToCacheNodeDesc>(Desc);
 	}
 
 	/** The baked descriptor held in one of Desc's child node entries. */
@@ -187,8 +187,8 @@ namespace UE::UAF::AnimNode::Tests
 		TestTrue(TEXT("Scale Play Rate exposes its inherited Input"),
 			HasChildNodeEntries(FUAFScalePlayRateNodeDesc::StaticStruct(), { InputName }));
 
-		TestTrue(TEXT("Cache Pose exposes its inherited Input"),
-			HasChildNodeEntries(FUAFCachePoseNodeDesc::StaticStruct(), { InputName }));
+		TestTrue(TEXT("Write Pose To Cache exposes its inherited Input"),
+			HasChildNodeEntries(FUAFWritePoseToCacheNodeDesc::StaticStruct(), { InputName }));
 
 		TestTrue(TEXT("Sequence Player has no child node entries"),
 			HasChildNodeEntries(FUAFSequencePlayerNodeDesc::StaticStruct(), {}));
@@ -379,7 +379,7 @@ namespace UE::UAF::AnimNode::Tests
 		{
 			FTestAnimTree Tree;
 			UUAFAnimTreeEdGraphNode* First = AddNode(*Tree.Graph, FUAFScalePlayRateNodeDesc());
-			UUAFAnimTreeEdGraphNode* Second = AddNode(*Tree.Graph, FUAFCachePoseNodeDesc());
+			UUAFAnimTreeEdGraphNode* Second = AddNode(*Tree.Graph, FUAFWritePoseToCacheNodeDesc());
 
 			const FName InputName = GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input);
 			Link(*First, Second->GetInputPin(InputName));
@@ -468,7 +468,7 @@ namespace UE::UAF::AnimNode::Tests
 			const FGraphBuildResult Result = PasteText(*Tree.Graph, FVector2f::ZeroVector, ExportedText);
 			TestEqual(TEXT("The base and both modifiers each became a node"), Result.CreatedNodes.Num(), 3);
 			TestTrue(TEXT("The outermost modifier is reported as the root"),
-				Result.RootNode != nullptr && Result.RootNode->NodeData.GetScriptStruct() == FUAFCachePoseNodeDesc::StaticStruct());
+				Result.RootNode != nullptr && Result.RootNode->NodeData.GetScriptStruct() == FUAFWritePoseToCacheNodeDesc::StaticStruct());
 		}
 
 		// Pasting a bare descriptor, the form FInstancedStruct exports, makes a single node.

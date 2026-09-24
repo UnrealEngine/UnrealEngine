@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AnimOps/UAFCachePoseAnimOp.h"
+#include "UAF/AnimOps/UAFPopAndCachePoseAnimOp.h"
 
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 
 namespace UE::UAF
 {
-	FUAFCachePoseAnimOp::FUAFCachePoseAnimOp()
+	FUAFPopAndCachePoseAnimOp::FUAFPopAndCachePoseAnimOp()
 	: FUAFAnimOp(1,0)
 	{
-		InitializeAs<FUAFCachePoseAnimOp>();
+		InitializeAs<FUAFPopAndCachePoseAnimOp>();
 	}
 
-	void FUAFCachePoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
+	void FUAFPopAndCachePoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CachedPoseName", CachedPoseName);
 
@@ -29,7 +29,7 @@ namespace UE::UAF
 		}
 	}
 
-	void FUAFCachePoseAnimOp::SetCachedPoseName(const FName InPoseName)
+	void FUAFPopAndCachePoseAnimOp::SetCachedPoseName(const FName InPoseName)
 	{
 		CachedPoseName = InPoseName;
 	}
