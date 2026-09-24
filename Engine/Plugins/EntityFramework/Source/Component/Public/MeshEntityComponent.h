@@ -248,6 +248,7 @@ namespace verse {
 		bool GetAffectedByLightingChannel2() const { return AffectedByLightingChannel2.Get(); }
 		UE_API FLightingChannels GetLightingChannels() const;
 		bool GetVisibleInReflections() const { return VisibleInReflections.Get(); }
+		bool GetVisibleInRayTracing() const { return VisibleInRayTracing.Get(); }
 		Edetail_mode GetDetailMode() const { return DetailMode.Get(); }
 
 		UE_API void SetTranslucencySortPriority(int64 InTranslucencySortPriority);
@@ -268,6 +269,7 @@ namespace verse {
 		UE_API void SetAffectedByLightingChannel1(bool InAffectedByLightingChannel1);
 		UE_API void SetAffectedByLightingChannel2(bool InAffectedByLightingChannel2);
 		UE_API void SetVisibleInReflections(bool InVisibleInReflections);
+		UE_API void SetVisibleInRayTracing(bool InVisibleInRayTracing);
 		UE_API void SetDetailMode(Edetail_mode InDetailMode);
 
 		// FN1 Internal Extensions END
@@ -415,6 +417,7 @@ namespace verse {
 		verse::TPtr<bool> AffectedByLightingChannel1;
 		verse::TPtr<bool> AffectedByLightingChannel2;
 		verse::TPtr<bool> VisibleInReflections;
+		verse::TPtr<bool> VisibleInRayTracing;
 		verse::TPtr<Edetail_mode> DetailMode;
 		static FDelegateHandle OnScalabilityChangedHandle;
 

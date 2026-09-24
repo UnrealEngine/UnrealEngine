@@ -53,6 +53,26 @@ static void TestHiddenInGameMapping(FAutomationTestBase& Test,
 	Test.TestFalse(DescName + TEXT(": clearing HiddenInGame clears bIsHidden on a reused desc"), Desc.bIsHidden);
 }
 
+template <typename DescType>
+static void TestVisibleInRayTracingMapping(FAutomationTestBase& Test,
+	const FString& DescName,
+	void (*Initialize)(const FMassStaticMeshFragment&, const FMassVisualizationMeshFragment&, const FTransformFragment&, DescType&))
+{
+	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
+	const FTransformFragment TransformFragment;
+
+	FMassVisualizationMeshFragment MeshFragment;
+	DescType Desc;
+
+	MeshFragment.VisibleInRayTracing = false;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestFalse(DescName + TEXT(": clearing VisibleInRayTracing clears bVisibleInRayTracing"), Desc.bVisibleInRayTracing);
+
+	MeshFragment.VisibleInRayTracing = true;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestTrue(DescName + TEXT(": setting VisibleInRayTracing sets bVisibleInRayTracing on a reused desc"), Desc.bVisibleInRayTracing);
+}
+
 } // namespace MeshVisibilityFlagsTests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshVisibilityHiddenInGameDescTest, MESH_VISIBILITY_TEST_ROOT ".HiddenInGameReachesProxyDesc", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -63,6 +83,18 @@ bool FMeshVisibilityHiddenInGameDescTest::RunTest(const FString& Parameters)
 
 	TestHiddenInGameMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
 	TestHiddenInGameMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshVisibilityRayTracingDescTest, MESH_VISIBILITY_TEST_ROOT ".VisibleInRayTracingReachesProxyDesc", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMeshVisibilityRayTracingDescTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshVisibilityFlagsTests;
+
+	TestVisibleInRayTracingMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
+	TestVisibleInRayTracingMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
 
 	return true;
 }

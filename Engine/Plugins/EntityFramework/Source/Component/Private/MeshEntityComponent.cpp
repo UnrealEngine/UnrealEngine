@@ -1606,6 +1606,15 @@ namespace verse {
 		}
 	}
 
+	void mesh_component::SetVisibleInRayTracing(bool InVisibleInRayTracing)
+	{
+		if (VisibleInRayTracing.Get() != InVisibleInRayTracing)
+		{
+			VisibleInRayTracing.Set(InVisibleInRayTracing, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
 	void mesh_component::SetDetailMode(Edetail_mode InDetailMode)
 	{
 		if (DetailMode.Get() != InDetailMode)

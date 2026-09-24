@@ -376,6 +376,7 @@ bool FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<vers
 	MeshFragment.CustomDepthStencilValue = Component->GetCustomDepthStencilValue();
 	MeshFragment.LightingChannels = Component->GetLightingChannels();
 	MeshFragment.VisibleInReflections = Component->GetVisibleInReflections();
+	MeshFragment.VisibleInRayTracing = Component->GetVisibleInRayTracing();
 
 	// Materials information
 	FMassOverrideMaterialsFragment OverrideMaterialsFragment;

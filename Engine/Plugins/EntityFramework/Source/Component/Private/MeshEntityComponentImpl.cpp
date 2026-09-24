@@ -379,6 +379,7 @@ void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.CustomDepthStencilValue = MeshComponent->GetCustomDepthStencilValue();
 	SceneProxyDesc.LightingChannels = MeshComponent->GetLightingChannels();
 	SceneProxyDesc.bVisibleInReflections = MeshComponent->GetVisibleInReflections();
+	SceneProxyDesc.bVisibleInRayTracing = MeshComponent->GetVisibleInRayTracing();
 
 	if (MeshComponent->GetNeverDistanceCull())
 	{

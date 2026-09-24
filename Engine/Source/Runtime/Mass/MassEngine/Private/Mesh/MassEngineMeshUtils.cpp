@@ -191,6 +191,7 @@ namespace UE::MassEngine::Mesh
 		StaticMeshSceneProxyDesc.CustomDepthStencilValue = (int32)MeshFragment.CustomDepthStencilValue;
 		StaticMeshSceneProxyDesc.LightingChannels = MeshFragment.LightingChannels;
 		StaticMeshSceneProxyDesc.bVisibleInReflections = MeshFragment.VisibleInReflections;
+		StaticMeshSceneProxyDesc.bVisibleInRayTracing = MeshFragment.VisibleInRayTracing;
 		// bIsHidden rather than bIsVisible: FPrimitiveSceneProxy applies it to DrawInGame alone,
 		// so editor views keep drawing a hidden-in-game mesh as they do for a component.
 		StaticMeshSceneProxyDesc.bIsHidden = MeshFragment.HiddenInGame;

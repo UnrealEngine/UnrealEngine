@@ -283,6 +283,12 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+    @doc("If true, this component will be visible in hardware ray tracing effects (ray traced reflections, shadows, hardware Lumen and the path tracer). Software Lumen and screen space effects ignore this flag")
+    @category("Epic Internal")
+    var VisibleInRayTracing<native><epic_internal>:logic = true
+
+    @editable:
+        EpicOnly := true
     @doc("Minimum scalability `r.DetailMode` tier required to render this mesh. If the current scalability tier is lower than this value, no render scene proxy is created. Re-evaluated automatically when the player's quality settings change.")
     @category("Epic Internal")
     @experimental
