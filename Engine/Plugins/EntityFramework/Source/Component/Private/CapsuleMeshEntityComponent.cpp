@@ -375,8 +375,7 @@ namespace verse
 
 			if (UBodySetup* BodySetup = GeneratedMesh->GetBodySetup())
 			{
-				BodySetup->AggGeom.EmptyElements();
-				FKSphylElem& SphylElem = BodySetup->AggGeom.SphylElems.AddDefaulted_GetRef();
+				FKSphylElem& SphylElem = BodySetup->AggGeom.SphylElems.IsEmpty() ? BodySetup->AggGeom.SphylElems.AddDefaulted_GetRef() : BodySetup->AggGeom.SphylElems[0];
 				SphylElem.Radius = FMath::Max(_Radius.Get(), MinCapsuleRadius);
 				SphylElem.Length = FMath::Max(_Height.Get(), 0.0);
 				SphylElem.Center = Offset;
