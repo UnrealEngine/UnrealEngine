@@ -15,6 +15,7 @@ enum class EMegaFiltersPassType : uint32
 {
 	Default,
 	MegaLights,
+	SuperResolution,
 	MAX
 };
 
