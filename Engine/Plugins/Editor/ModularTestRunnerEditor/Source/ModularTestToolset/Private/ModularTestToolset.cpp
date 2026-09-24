@@ -458,3 +458,8 @@ FString UModularTestToolset::CreateTest(const FString&, const FString&, const FS
 FString UModularTestToolset::CreateTestSuite(const FString&, const FString&, const FString&) { return FString(); }
 
 #endif // WITH_MODULAR_TEST_RUNNER
+
+bool UModularTestToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

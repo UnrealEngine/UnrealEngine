@@ -205,6 +205,10 @@ public:
 		const FString& RelativeToName,
 		bool bAbove);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 	/** Looks up the variable's GUID by friendly name. Returns true on success. Raises a script
 	 *  error and returns false if the variable doesn't exist. */

@@ -161,4 +161,8 @@ public:
 	 *  @param bShowLabels Draw widget names and state labels next to each outline. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CommonUIToolset|Visualization")
 	static void SetTreeVisualization(bool bEnabled, bool bIncludeInactive = false, bool bShowLabels = true);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

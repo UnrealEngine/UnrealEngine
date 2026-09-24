@@ -211,4 +211,8 @@ public:
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "ChaosClothAsset")
 	static TArray<FClothSimulationLiveStats> GetLiveClothSimulationStats();
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

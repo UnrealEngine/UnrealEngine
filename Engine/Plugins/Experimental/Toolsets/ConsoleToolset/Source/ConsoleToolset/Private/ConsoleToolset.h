@@ -62,6 +62,10 @@ public:
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Execute"), Category = "ConsoleToolset")
 	static TArray<FString> RunConsoleCommand(const FString& Command);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 	static TSharedPtr<FJsonObject> CVarToJson(IConsoleObject* CVar);
 };

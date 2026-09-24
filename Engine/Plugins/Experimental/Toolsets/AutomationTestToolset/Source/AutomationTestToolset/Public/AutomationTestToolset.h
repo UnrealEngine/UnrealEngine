@@ -233,6 +233,10 @@ public:
 	/** Whether workers have been found and the test list is populated. */
 	bool IsControllerReady() const { return bControllerReady; }
 
+	//~ Begin IToolsetProvider Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End IToolsetProvider Interface
+
 private:
 
 	friend class UAutomationTestToolsetTestBridge;

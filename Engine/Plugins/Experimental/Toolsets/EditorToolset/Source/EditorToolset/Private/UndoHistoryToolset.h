@@ -192,4 +192,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UndoHistory")
 	static FUndoHistoryTransactionDetails GetTransactionDetails(const FGuid& TransactionId, int32 MaxObjects = 25);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

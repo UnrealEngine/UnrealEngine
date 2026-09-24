@@ -866,3 +866,8 @@ bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorToolsetFormFie
 
 	return bAllSuccess;
 }
+
+bool USlateInspectorToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

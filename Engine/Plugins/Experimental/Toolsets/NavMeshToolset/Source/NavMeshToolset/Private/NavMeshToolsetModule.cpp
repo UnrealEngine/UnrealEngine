@@ -33,4 +33,11 @@ void FNavMeshToolsetModule::ShutdownModule()
 #endif
 }
 
+// Defined here rather than in a NavMeshToolset_*.cpp because those only compile with Recast, while
+// the class (and this virtual) exists on every target.
+bool UNavMeshToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}
+
 IMPLEMENT_MODULE(FNavMeshToolsetModule, NavMeshToolset);

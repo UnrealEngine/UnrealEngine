@@ -263,3 +263,8 @@ TSharedPtr<FJsonObject> UConsoleToolset::CVarToJson(IConsoleObject* CVar)
 	}
 	return CVarData;
 }
+
+bool UConsoleToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

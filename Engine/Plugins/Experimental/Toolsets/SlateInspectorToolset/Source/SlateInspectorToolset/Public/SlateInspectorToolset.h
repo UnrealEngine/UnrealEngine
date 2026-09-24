@@ -259,6 +259,10 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool FillForm(const TArray<FSlateInspectorToolsetFormField>& Fields);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 
 	/** Resolve a ref to a widget, logging a warning if it fails. */

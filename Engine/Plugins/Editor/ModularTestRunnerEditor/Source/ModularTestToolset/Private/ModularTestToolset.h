@@ -126,4 +126,8 @@ public:
 	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
 	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "ModularTestFramework")
 	static MODULARTESTTOOLSET_API FString CreateTestSuite(const FString& TestCompanionPluginName, const FString& NewSuiteClassName, const FString& DisplayName);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

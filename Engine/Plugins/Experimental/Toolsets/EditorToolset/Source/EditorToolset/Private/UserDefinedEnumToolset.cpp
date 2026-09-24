@@ -210,3 +210,8 @@ FUserDefinedEnumerator UUserDefinedEnumToolset::MakeEntry(const UUserDefinedEnum
 	Entry.DisplayName = Enum->GetDisplayNameTextByIndex(Index).ToString();
 	return Entry;
 }
+
+bool UUserDefinedEnumToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

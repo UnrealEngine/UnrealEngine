@@ -127,6 +127,10 @@ public:
 		const FString& CategoryName,
 		const FString& SectionName);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 	friend class FConfigSettingsToolsetSpec;
 

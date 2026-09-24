@@ -162,4 +162,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EnvironmentQueryToolset")
 	static UEnvQueryTest* GetTestInstance(UEnvironmentQueryGraphNode* Test);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

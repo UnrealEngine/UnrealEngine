@@ -23,4 +23,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "PCG|Graph")
 	static UPCGExecuteGraphInstanceAsyncResult* RunPCGInstantGraph(UPCGGraph* Graph, const TMap<FString, FString>& Params);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

@@ -1143,3 +1143,8 @@ TArray<FTextureGraphIssue> UTextureGraphTools::GetGraphIssues(UTextureGraph* Gra
 
 	return Result;
 }
+
+bool UTextureGraphTools::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

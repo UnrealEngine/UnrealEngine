@@ -59,6 +59,9 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Util")
 	static UBlueprint* ConstructNiagaraBPWrapperFromComponent(const FString& NewAssetPath, UNiagaraComponent* Component, UClass* ParentClass);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 
 private:
 

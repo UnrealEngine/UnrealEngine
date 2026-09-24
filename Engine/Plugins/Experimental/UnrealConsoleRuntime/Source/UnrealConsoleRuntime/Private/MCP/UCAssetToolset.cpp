@@ -365,3 +365,8 @@ FUCMutationResult UUnrealConsoleAssetToolset::DeleteAsset(const FString& AssetPa
 	}
 	return Out;
 }
+
+bool UUnrealConsoleAssetToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

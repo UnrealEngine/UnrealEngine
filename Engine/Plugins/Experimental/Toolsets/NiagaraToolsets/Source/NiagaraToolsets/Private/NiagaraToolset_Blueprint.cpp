@@ -463,5 +463,9 @@ UFunction* UNiagaraToolset_Blueprint::GetSetVariablesFunctionForType(const FNiag
 	return nullptr;
 }
 
+bool UNiagaraToolset_Blueprint::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}
 
  #undef LOCTEXT_NAMESPACE

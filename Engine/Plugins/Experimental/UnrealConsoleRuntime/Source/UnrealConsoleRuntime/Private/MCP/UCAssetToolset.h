@@ -211,4 +211,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static FUCMutationResult DeleteAsset(const FString& AssetPath);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

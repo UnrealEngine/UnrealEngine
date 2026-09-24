@@ -309,4 +309,8 @@ public:
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Templates")
 	static bool AssignDataflowTemplate(UObject* Asset, const FString& TemplateId);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

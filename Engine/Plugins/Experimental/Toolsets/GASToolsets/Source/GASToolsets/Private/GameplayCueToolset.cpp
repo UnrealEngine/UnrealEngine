@@ -371,3 +371,8 @@ TArray<FString> UGameplayCueToolset::FindCueTagsWithoutNotifies()
 	Unimplemented.Sort();
 	return Unimplemented;
 }
+
+bool UGameplayCueToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

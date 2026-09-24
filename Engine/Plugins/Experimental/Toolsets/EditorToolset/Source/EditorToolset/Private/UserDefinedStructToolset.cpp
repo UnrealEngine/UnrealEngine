@@ -563,3 +563,8 @@ void UUserDefinedStructToolset::AddVariableWithSpec(
 		return;
 	}
 }
+
+bool UUserDefinedStructToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

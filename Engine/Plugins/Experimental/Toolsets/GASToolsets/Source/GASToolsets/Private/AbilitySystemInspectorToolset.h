@@ -131,4 +131,8 @@ public:
 	static TArray<FString> GetActiveTags(AActor* Actor);
 
 	friend class FAbilitySystemInspectorToolsetSpec;
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

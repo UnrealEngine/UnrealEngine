@@ -381,3 +381,8 @@ bool UConfigSettingsToolset::ResetSectionToDefaults(
 	}
 	return Section->ResetDefaults();
 }
+
+bool UConfigSettingsToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

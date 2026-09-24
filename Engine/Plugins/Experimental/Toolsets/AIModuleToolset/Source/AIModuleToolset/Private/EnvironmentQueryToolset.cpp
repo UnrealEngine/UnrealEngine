@@ -441,3 +441,8 @@ UEnvQueryTest* UEnvironmentQueryToolset::GetTestInstance(UEnvironmentQueryGraphN
 {
 	return Test ? Cast<UEnvQueryTest>(Test->NodeInstance) : nullptr;
 }
+
+bool UEnvironmentQueryToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

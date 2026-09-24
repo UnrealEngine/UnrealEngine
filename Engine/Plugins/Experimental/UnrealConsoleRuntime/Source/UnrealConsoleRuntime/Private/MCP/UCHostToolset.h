@@ -188,4 +188,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static FUCExecConsoleCommandResult ExecConsoleCommand(const FString& Command);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

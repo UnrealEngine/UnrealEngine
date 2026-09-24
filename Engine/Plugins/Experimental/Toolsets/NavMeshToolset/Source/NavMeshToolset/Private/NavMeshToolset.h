@@ -299,4 +299,7 @@ public:
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"))
 	static NAVMESHTOOLSET_API FNavMeshToolsetActorNavInfo GetActorNavInfo(AActor* Actor, bool bIncludeNonDefaultProperties = true);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

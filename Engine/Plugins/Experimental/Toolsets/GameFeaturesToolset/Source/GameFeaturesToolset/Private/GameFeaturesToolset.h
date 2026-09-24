@@ -205,4 +205,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
 	static FGameFeaturePluginDetailsToolsetInfo RemoveGameFeaturePluginMetadataValue(const FString& PluginName, const FString& Key);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

@@ -213,28 +213,16 @@ void FFileSystemToolsetSpec::Define()
 
 	Describe("Restricted mode", [this]()
 	{
-		It("Hides every tool only for restricted providers.", [this]()
+		It("Hides the whole toolset only for restricted providers.", [this]()
 		{
 			const UFileSystemToolset* Definition = GetDefault<UFileSystemToolset>();
 			const TStrongObjectPtr<UFileSystemToolsetTestPermissionProvider> Provider(
 				NewObject<UFileSystemToolsetTestPermissionProvider>());
-			TestTrue(TEXT("Unrestricted provider hides no tools"), IToolsetProvider::Execute_GetToolsToHide(Definition, Provider.Get()).IsEmpty());
+			TestFalse(TEXT("Unrestricted provider keeps the toolset"), IToolsetProvider::Execute_IsToolsetHidden(Definition, Provider.Get()));
 			Provider->bRestricted = true;
-			const TArray<FName> HiddenTools = IToolsetProvider::Execute_GetToolsToHide(Definition, Provider.Get());
-			int32 CallableToolCount = 0;
-			for (TFieldIterator<UFunction> Function(UFileSystemToolset::StaticClass()); Function; ++Function)
-			{
-				const TValueOrError<bool, FString> Callable = UToolsetDefinition::IsFunctionAICallable(*Function);
-				if (Callable.HasValue() && Callable.GetValue())
-				{
-					++CallableToolCount;
-					TestTrue(*FString::Printf(TEXT("%s is hidden"), *Function->GetName()), HiddenTools.Contains(Function->GetFName()));
-				}
-			}
-			TestTrue(TEXT("Callable tools found"), CallableToolCount > 0);
-			TestEqual(TEXT("Every callable tool is hidden exactly once"), HiddenTools.Num(), CallableToolCount);
+			TestTrue(TEXT("Restricted provider hides the toolset"), IToolsetProvider::Execute_IsToolsetHidden(Definition, Provider.Get()));
 			Provider->bRestricted = false;
-			TestTrue(TEXT("Leaving restricted mode restores all tools"), IToolsetProvider::Execute_GetToolsToHide(Definition, Provider.Get()).IsEmpty());
+			TestFalse(TEXT("Leaving restricted mode restores the toolset"), IToolsetProvider::Execute_IsToolsetHidden(Definition, Provider.Get()));
 		});
 
 		It("Removes tools from schemas and rejects registry calls until restrictions are removed.", [this]()

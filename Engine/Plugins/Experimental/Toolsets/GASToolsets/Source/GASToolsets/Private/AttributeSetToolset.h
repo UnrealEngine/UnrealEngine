@@ -70,4 +70,8 @@ public:
 	static TArray<FGameplayAttributeInfo> ListAttributes(const FString& ClassName);
 
 	friend class FAttributeSetToolsetSpec;
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

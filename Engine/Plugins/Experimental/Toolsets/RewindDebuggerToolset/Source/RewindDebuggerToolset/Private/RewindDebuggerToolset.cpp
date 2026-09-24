@@ -616,3 +616,8 @@ FString URewindDebuggerToolset::GetTraceEventDetails(const FString& Source, cons
 	return SerializeJsonObject(Root);
 }
 
+bool URewindDebuggerToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}
+

@@ -40,6 +40,10 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "LiveCodingToolset")
 	static LIVECODINGTOOLSET_API void EnableLiveCoding();
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+	
 private:
 	friend struct LiveCodingToolsetTest;
 

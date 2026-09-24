@@ -282,6 +282,10 @@ public:
 	 * Uses the same per-directory scan as ListCapabilities.
 	 */
 	static UE_API UE::AgentPluginToolset::FAgentPluginDirectoryPreview PreviewAgentPluginDirectory(const FString& AgentPluginDirectory, TFunction<bool()>&& IsCanceled = {});
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };
 
 #undef UE_API

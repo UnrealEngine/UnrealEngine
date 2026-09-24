@@ -504,3 +504,8 @@ TArray<FString> USourceControlToolset::GetCheckedOutAssets()
 	}
 	return Result;
 }
+
+bool USourceControlToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

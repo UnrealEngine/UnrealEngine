@@ -568,4 +568,9 @@ UK2Node_FunctionEntry* USequencerDirectorToolset::CreateConditionEndpoint(
 	return FunctionEntry;
 }
 
+bool USequencerDirectorToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}
+
 #undef LOCTEXT_NAMESPACE

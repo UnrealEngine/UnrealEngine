@@ -68,4 +68,8 @@ public:
 	 *  @param Seq The record's sequence number. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateNav|Query")
 	static FFocusPathResult GetFocusEventDetail(int64 Seq);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

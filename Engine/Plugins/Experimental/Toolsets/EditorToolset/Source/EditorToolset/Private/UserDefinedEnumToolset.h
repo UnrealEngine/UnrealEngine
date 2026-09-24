@@ -112,6 +112,10 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedEnumToolset")
 	static void SetBitflags(UUserDefinedEnum* Enum, bool bEnabled);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 	/** Number of user-authored enumerators, excluding the implicit _MAX entry. */
 	static int32 NumEnumerators(const UUserDefinedEnum* Enum);

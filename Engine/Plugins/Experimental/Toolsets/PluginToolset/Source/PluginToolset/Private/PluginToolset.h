@@ -334,6 +334,10 @@ public:
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static void RemovePluginDependency(const FString& PluginName, const FString& DependencyName);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 	friend class FPluginToolsetSpec;
 

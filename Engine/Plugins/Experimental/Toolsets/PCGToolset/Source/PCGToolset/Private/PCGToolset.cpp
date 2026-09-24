@@ -1393,3 +1393,8 @@ bool UPCGToolset::RemoveCommentBox(UPCGGraph* Graph, const FString& CommentId)
 	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
 	return true;
 }
+
+bool UPCGToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

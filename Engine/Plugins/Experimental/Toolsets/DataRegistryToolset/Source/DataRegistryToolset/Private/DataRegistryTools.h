@@ -151,4 +151,8 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "DataRegistry")
 	static TMap<FString, FInstancedStruct> GetItems(
 		const FString& RegistryName, const TArray<FString>& ItemNames);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

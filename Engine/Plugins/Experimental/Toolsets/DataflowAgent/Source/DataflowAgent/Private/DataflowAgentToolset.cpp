@@ -1381,3 +1381,8 @@ bool UDataflowAgentToolset::AssignDataflowTemplate(UObject* Asset, const FString
 	Asset->MarkPackageDirty();
 	return true;
 }
+
+bool UDataflowAgentToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

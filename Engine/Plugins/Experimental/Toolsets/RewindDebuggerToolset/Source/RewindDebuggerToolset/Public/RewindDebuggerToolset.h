@@ -140,4 +140,8 @@ public:
 	static REWINDDEBUGGERTOOLSET_API FString GetTraceEventDetails(
 		const FString& Source,
 		const FString& EventId);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

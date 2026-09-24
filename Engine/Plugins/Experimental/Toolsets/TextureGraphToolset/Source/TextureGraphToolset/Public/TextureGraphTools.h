@@ -372,4 +372,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "TextureGraph|Validate")
 	static TEXTUREGRAPHTOOLSET_API TArray<FTextureGraphIssue> GetGraphIssues(UTextureGraph* Graph);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

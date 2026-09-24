@@ -264,3 +264,8 @@ UAsyncFunctionResultString* ULiveCodingToolset::CompileLiveCoding()
 
 	return AsyncResult;
 }
+
+bool ULiveCodingToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

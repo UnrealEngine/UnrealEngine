@@ -685,3 +685,8 @@ FAutomationTestRunResults UAutomationTestToolset::BuildRunResults(const IAutomat
 	RunResults.Total = RunResults.Tests.Num();
 	return RunResults;
 }
+
+bool UAutomationTestToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

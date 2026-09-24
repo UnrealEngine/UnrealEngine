@@ -204,3 +204,8 @@ FUCShutdownResult UUnrealConsoleHostToolset::Shutdown()
 	Result.Message = TEXT("Engine exit requested; process will terminate momentarily.");
 	return Result;
 }
+
+bool UUnrealConsoleHostToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

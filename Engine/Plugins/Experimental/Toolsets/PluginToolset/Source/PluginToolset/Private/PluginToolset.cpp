@@ -564,3 +564,8 @@ void UPluginToolset::RemovePluginDependency(const FString& PluginName, const FSt
 
 	UE::PluginToolset::Private::UpdateDescriptorInternal(*Plugin, UpdatedDescriptor);
 }
+
+bool UPluginToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

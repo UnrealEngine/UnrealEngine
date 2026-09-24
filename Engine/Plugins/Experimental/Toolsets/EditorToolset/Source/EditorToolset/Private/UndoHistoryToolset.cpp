@@ -262,3 +262,8 @@ FUndoHistoryTransactionDetails UUndoHistoryToolset::GetTransactionDetails(const 
 
 	return Result;
 }
+
+bool UUndoHistoryToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

@@ -856,3 +856,8 @@ void UBehaviorTreeToolset::SetNodeBlackboardKey(UBTNode* Node, FName SelectorPro
 
 	Tree->MarkPackageDirty();
 }
+
+bool UBehaviorTreeToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

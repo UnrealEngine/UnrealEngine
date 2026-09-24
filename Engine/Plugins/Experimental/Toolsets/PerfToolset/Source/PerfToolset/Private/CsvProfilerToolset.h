@@ -311,4 +311,8 @@ public:
 		const FString& StatNameFilter = TEXT(""),
 		int32 FrameStart = 0,
 		int32 FrameEnd = -1);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

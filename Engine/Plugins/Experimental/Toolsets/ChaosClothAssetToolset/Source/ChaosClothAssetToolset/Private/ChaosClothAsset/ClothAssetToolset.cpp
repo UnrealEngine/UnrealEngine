@@ -335,3 +335,8 @@ TArray<FClothSimulationLiveStats> UChaosClothAssetToolset::GetLiveClothSimulatio
 
 	return Result;
 }
+
+bool UChaosClothAssetToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

@@ -550,3 +550,8 @@ UGameFeaturesToolset::RemoveGameFeaturePluginMetadataValue(const FString& Plugin
 		Descriptor.AdditionalFieldsToRemove.Add(Key);
 	});
 }
+
+bool UGameFeaturesToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

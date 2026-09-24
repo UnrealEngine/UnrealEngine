@@ -424,3 +424,8 @@ void UCommonUIToolset::SetTreeVisualization(bool bEnabled, bool bIncludeInactive
 		UKismetSystemLibrary::RaiseScriptError(Error);
 	}
 }
+
+bool UCommonUIToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

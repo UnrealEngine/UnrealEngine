@@ -275,4 +275,8 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void SetNodeBlackboardKey(UBTNode* Node, FName SelectorPropertyName, FName KeyName);
+
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
 };

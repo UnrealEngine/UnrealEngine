@@ -426,26 +426,10 @@ bool UToolCallAsyncResultFileSystemDirectoryList::SetValue(const FFileSystemDire
 	return MaybeBroadcastSuccessfulCompletion(FFileSystemDirectoryListResult(InValue), Value);
 }
 
-TArray<FName> UFileSystemToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+bool UFileSystemToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
-	if (!Provider->IsRestricted())
-	{
-		return {};
-	}
-
 	// Native paths bypass asset permissions, including for read-only tools.
-	return {
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ResolvePath),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadTextFile),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadImageFile),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ListDirectory),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, WriteTextFile),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, EditTextByAnchor),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, EditTextByLineRange),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, DownloadUrl),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, DeleteFile),
-		GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, CreateDirectory)
-	};
+	return Provider->IsRestricted();
 }
 
 FString UFileSystemToolset::ResolvePath(const FString& Path)

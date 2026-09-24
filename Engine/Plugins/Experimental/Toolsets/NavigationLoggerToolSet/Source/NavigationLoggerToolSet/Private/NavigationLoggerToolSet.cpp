@@ -159,3 +159,8 @@ FFocusPathResult UNavigationLoggerToolSet::GetFocusEventDetail(int64 Seq)
 	return FFocusPathResult{};
 #endif
 }
+
+bool UNavigationLoggerToolSet::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

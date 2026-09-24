@@ -509,3 +509,8 @@ FCsvProfilerTopStatsResult UCsvProfilerToolset::TopStats(
 
 	return Result;
 }
+
+bool UCsvProfilerToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

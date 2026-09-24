@@ -245,3 +245,8 @@ TMap<FString, FInstancedStruct> UDataRegistryTools::GetItems(
 
 	return Result;
 }
+
+bool UDataRegistryTools::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}

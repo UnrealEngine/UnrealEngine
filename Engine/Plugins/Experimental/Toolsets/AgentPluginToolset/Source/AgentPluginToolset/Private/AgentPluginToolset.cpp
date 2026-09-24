@@ -1309,3 +1309,8 @@ UE::AgentPluginToolset::FAgentPluginDirectoryPreview UAgentPluginToolset::Previe
 	}
 	return Preview;
 }
+
+bool UAgentPluginToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
+}
