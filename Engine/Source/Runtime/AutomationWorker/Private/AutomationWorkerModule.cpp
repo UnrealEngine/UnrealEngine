@@ -195,7 +195,7 @@ void FAutomationWorkerModule::ReportNetworkCommandComplete()
 	if (GIsAutomationTesting)
 	{
 		SendMessage(
-			FMessageEndpoint::MakeMessage<FAutomationWorkerRequestNextNetworkCommand>(ExecutionCount),
+			FMessageEndpoint::MakeMessage<FAutomationWorkerRequestNextNetworkCommand>(ExecutionCount, CurrentDispatchId),
 			FAutomationWorkerRequestNextNetworkCommand::StaticStruct(),
 			TestRequesterAddress);
 		if (StopTestEvent.IsBound())
@@ -213,6 +213,7 @@ void FAutomationWorkerModule::SendTestResultReply(bool bSuccess, const FAutomati
 
 	Message->TestName = TestName;
 	Message->ExecutionCount = ExecutionCount;
+	Message->DispatchId = CurrentDispatchId;
 	Message->State = bSuccess ? EAutomationState::Success : EAutomationState::Fail;
 	Message->Duration = ExecutionInfo.Duration;
 	// Prune log entries if it is a success to reduce foot print.
@@ -255,6 +256,7 @@ void FAutomationWorkerModule::ResetTestState()
 {
 	TestRequesterAddress.Invalidate();
 	ExecutionCount = INDEX_NONE;
+	CurrentDispatchId = 0;
 	TestName.Empty();
 	FullTestPath.Empty();
 	BeautifiedTestName.Empty();
@@ -425,7 +427,11 @@ void FAutomationWorkerModule::HandleNextNetworkCommandReplyMessage( const FAutom
 
 void FAutomationWorkerModule::HandlePingMessage( const FAutomationWorkerPing& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
-	SendMessage(FMessageEndpoint::MakeMessage<FAutomationWorkerPong>(), FAutomationWorkerPong::StaticStruct(), Context->GetSender());
+	// Report what we are running, so the controller can tell a worker that took its request from one that never started it.
+	FAutomationWorkerPong* PongMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerPong>();
+	PongMessage->CurrentDispatchId = CurrentDispatchId;
+	PongMessage->bReportsDispatchId = true;
+	SendMessage(PongMessage, PongMessage->StaticStruct(), Context->GetSender());
 }
 
 
@@ -526,6 +532,7 @@ void FAutomationWorkerModule::HandleScreenShotComparisonReport(const FAutomation
 	FAutomationWorkerImageComparisonResults* Message = FMessageEndpoint::MakeMessage<FAutomationWorkerImageComparisonResults>();
 
 	Message->ScreenshotPath = Results.ScreenshotPath;
+	Message->DispatchId = CurrentDispatchId;
 	Message->UniqueId = Results.UniqueId;
 	Message->bNew = Results.bWasNew;
 	Message->bSimilar = Results.bWasSimilar;
@@ -572,6 +579,7 @@ void FAutomationWorkerModule::HandleScreenShotAndTraceCapturedWithName(const TAr
 		Message->ScreenImage = CompressedBitmap;
 		Message->FrameTrace = CapturedFrameTrace;
 		Message->Metadata = Metadata;
+		Message->DispatchId = CurrentDispatchId;
 
 		UE_LOGF(LogAutomationWorker, Log, "Sending screenshot %ls to %ls", *Message->ScreenShotName, *TestRequesterAddress.ToString());
 
@@ -702,23 +710,22 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 	UE_LOGF(LogAutomationWorker, Log, "Received RunTests %ls from %ls", *Message.BeautifiedTestName, *Context->GetSender().ToString());
 
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Worker"));
-	
+
 	if (TestRequesterAddress.IsValid() && !TestName.IsEmpty())
 	{
-		if (TestRequesterAddress == Context->GetSender())
-		{
-			UE_LOGF(LogAutomationWorker, Log, "Worker is already running test '%ls' from %ls. Request is ignored.", *BeautifiedTestName, *TestRequesterAddress.ToString());
-			return;
-		}
-
-		FString LogMessage = FString::Format(TEXT("Worker is already running test '{0}' from {1}. '{2}' won't be run."), 
-			{ *BeautifiedTestName, *TestRequesterAddress.ToString(), *Message.BeautifiedTestName });
+		// Reply even to the controller already waiting on us. Returning silently leaves it a test that can never start, reply or time out.
+		FString LogMessage = TestRequesterAddress == Context->GetSender()
+			? FString::Format(TEXT("Worker is already running test '{0}'. '{1}' won't be run."),
+				{ *BeautifiedTestName, *Message.BeautifiedTestName })
+			: FString::Format(TEXT("Worker is already running test '{0}' from {1}. '{2}' won't be run."),
+				{ *BeautifiedTestName, *TestRequesterAddress.ToString(), *Message.BeautifiedTestName });
 		UE_LOGF(LogAutomationWorker, Warning, "%ls", *LogMessage);
 
 		// Let the sender know it won't happen
 		FAutomationWorkerRunTestsReply* OutMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
 		OutMessage->TestName = Message.TestName;
 		OutMessage->ExecutionCount = Message.ExecutionCount;
+		OutMessage->DispatchId = Message.DispatchId;
 		OutMessage->State = EAutomationState::Skipped;
 		OutMessage->Entries.Add(FAutomationExecutionEntry(FAutomationEvent(EAutomationEventType::Error, LogMessage)));
 		OutMessage->ErrorTotal = 1;
@@ -734,6 +741,7 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 	if (Executor.IsValid())
 	{
 		ExecutionCount = Message.ExecutionCount;
+		CurrentDispatchId = Message.DispatchId;
 		TestName = Message.TestName;
 		BeautifiedTestName = Message.BeautifiedTestName;
 		FullTestPath = Message.FullTestPath;
@@ -747,6 +755,8 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 
 		TriggerSectionNotifications();
 
+		// Unlike StartTestByName below there is nothing to check here: the executor reports completion asynchronously, so an executor that
+		// accepts a test and never completes it is indistinguishable from a slow one, and every pong will truthfully say we are running it.
 		GIsAutomationTesting = true;
 		CurrentExecutor = Executor;
 		Executor->ExecuteTest(Message.FullTestPath,
@@ -776,6 +786,7 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 		FAutomationWorkerRunTestsReply* OutMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
 		OutMessage->TestName = Message.TestName;
 		OutMessage->ExecutionCount = Message.ExecutionCount;
+		OutMessage->DispatchId = Message.DispatchId;
 		OutMessage->State = EAutomationState::Skipped;
 		OutMessage->Entries.Add(FAutomationExecutionEntry(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Skipping test: %s"), *SkipReason))));
 		SendMessage(OutMessage, OutMessage->StaticStruct(), Context->GetSender());
@@ -784,6 +795,7 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 	}
 
 	ExecutionCount = Message.ExecutionCount;
+	CurrentDispatchId = Message.DispatchId;
 	TestName = Message.TestName;
 	BeautifiedTestName = Message.BeautifiedTestName;
 	FullTestPath = Message.FullTestPath;
@@ -809,6 +821,36 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 	}
 
 	FAutomationTestFramework::Get().StartTestByName(Message.TestName, Message.RoleIndex, Message.FullTestPath);
+
+	// StartTestByName reports nothing back and bails on a name it cannot resolve, so GIsAutomationTesting is what says whether it took.
+	// Left set, the state above makes ReportTestComplete a permanent no-op and this worker refuses every later request.
+	if (!GIsAutomationTesting)
+	{
+		FString LogMessage = FString::Format(TEXT("Test '{0}' did not start and will be reported as failed."), { *Message.BeautifiedTestName });
+		UE_LOGF(LogAutomationWorker, Warning, "%ls", *LogMessage);
+
+		// Deliver this the way a completed test does. A local run is waiting on the delegate and never receives a reply message, and
+		// ResetTestState below unbinds it, so sending only a message would lose the failure entirely.
+		if (StopTestEvent.IsBound())
+		{
+			FAutomationTestExecutionInfo ExecutionInfo;
+			ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Error, LogMessage));
+			StopTestEvent.Execute(false, Message.TestName, ExecutionInfo);
+		}
+		else
+		{
+			FAutomationWorkerRunTestsReply* OutMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
+			OutMessage->TestName = Message.TestName;
+			OutMessage->ExecutionCount = Message.ExecutionCount;
+			OutMessage->DispatchId = Message.DispatchId;
+			OutMessage->State = EAutomationState::Fail;
+			OutMessage->Entries.Add(FAutomationExecutionEntry(FAutomationEvent(EAutomationEventType::Error, LogMessage)));
+			OutMessage->ErrorTotal = 1;
+			SendMessage(OutMessage, OutMessage->StaticStruct(), Context->GetSender());
+		}
+
+		ResetTestState();
+	}
 }
 
 void FAutomationWorkerModule::TriggerSectionNotifications()

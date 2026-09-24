@@ -261,6 +261,14 @@ public:
 	UPROPERTY(Config)
 	float GameInstanceLostTimerSeconds;
 
+	/** How many consecutive pongs may say a device is not running a test before its result is given up on (default=10)*/
+	UPROPERTY(Config)
+	int32 LostResultPongCount;
+
+	/** How often to ping devices dropped after a timeout, to see whether they are answering again (default=30sec)*/
+	UPROPERTY(Config)
+	float RetiredDeviceProbeIntervalSeconds;
+
 	/** Path to where telemetry files are saved (default=<project>/Saved/Automation/Telemetry/)*/
 	UPROPERTY(Config)
 	FString TelemetryDirectory;

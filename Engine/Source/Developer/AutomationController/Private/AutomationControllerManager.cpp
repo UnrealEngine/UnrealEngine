@@ -205,6 +205,16 @@ FAutomationControllerManager::FAutomationControllerManager()
 		GameInstanceLostTimerSeconds = Settings->GameInstanceLostTimerSeconds;
 	}
 
+	if (Settings->LostResultPongCount > 0)
+	{
+		LostResultPongCount = Settings->LostResultPongCount;
+	}
+
+	if (Settings->RetiredDeviceProbeIntervalSeconds > 0.0f)
+	{
+		RetiredDeviceProbeIntervalSeconds = Settings->RetiredDeviceProbeIntervalSeconds;
+	}
+
 	bKeepPIEOpen = Settings->bKeepPIEOpen;
 	bSortTestsByFailure = Settings->bSortTestsByFailure;
 	bPruneLogsOnSuccess = Settings->bPruneLogsOnSuccess;
@@ -277,6 +287,7 @@ void FAutomationControllerManager::RequestAvailableWorkers(const FGuid& SessionI
 	//invalidate previous tests
 	++ExecutionCount;
 	DeviceClusterManager.Reset();
+	WorkersReportingDispatchId.Reset();
 
 	ControllerResetDelegate.Broadcast();
 
@@ -520,13 +531,30 @@ void FAutomationControllerManager::Tick()
 
 void FAutomationControllerManager::ReportImageComparisonResult(const FAutomationWorkerImageComparisonResults& Result)
 {
-	// Find the game session instance info
-	int32 ClusterIndex;
-	int32 DeviceIndex;
-	verify(DeviceClusterManager.FindDevice(Result.InstanceId, ClusterIndex, DeviceIndex));
+	// Attach to the test the screenshot was taken for: comparisons resolve asynchronously, so the device's current test may not be it, and
+	// the device can have gone offline entirely. The request carries everything needed, so it is resolved without the device.
+	const int32 RunningIndex = FindTestRunningIndex(Result.DispatchId);
 
-	// Get the current test.
-	TSharedPtr<IAutomationReport> Report = DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
+	int32 ClusterIndex = INDEX_NONE;
+	TSharedPtr<IAutomationReport> Report;
+	if (RunningIndex != INDEX_NONE)
+	{
+		ClusterIndex = TestRunningArray[RunningIndex].ClusterIndex;
+		Report = TestRunningArray[RunningIndex].OwnerReport;
+	}
+	else
+	{
+		// Older workers cannot name the request, so they keep the previous device-keyed behaviour.
+		int32 DeviceIndex = INDEX_NONE;
+		if (Result.DispatchId != 0 || !DeviceClusterManager.FindDevice(Result.InstanceId, ClusterIndex, DeviceIndex))
+		{
+			UE_LOGF(LogAutomationController, Warning, "Discarding an image comparison that belongs to no test the controller is running");
+			return;
+		}
+
+		Report = DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
+	}
+
 	if (Report.IsValid())
 	{
 		// Record the artifacts for the test.
@@ -597,6 +625,7 @@ void FAutomationControllerManager::ProcessComparisonQueue()
 				Result.ReportApprovedFilePath,
 				Result.ReportIncomingFilePath
 			);
+			ResultMessage.DispatchId = Entry->DispatchId;
 
 			// Send the message back to the automation worker letting it know the results of the comparison test.
 			{
@@ -897,8 +926,14 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 	int32 NumDevicesInCluster = DeviceClusterManager.GetNumDevicesInCluster( ClusterIndex );
 	for ( int32 DeviceIndex = 0; DeviceIndex < NumDevicesInCluster; ++DeviceIndex )
 	{
+		// A retired device is neither available nor something to wait on; counting it as working below would stall completion forever.
+		if ( !DeviceClusterManager.DeviceEnabled(ClusterIndex, DeviceIndex) )
+		{
+			continue;
+		}
+
 		// If this device is idle
-		if ( !DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex).IsValid() && DeviceClusterManager.DeviceEnabled(ClusterIndex, DeviceIndex) )
+		if ( !DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex).IsValid() )
 		{
 			// Get the next test that should be worked on
 			TSharedPtr< IAutomationReport > NextTest = ReportManager.GetNextReportToExecute(bAllTestsCompleted, ClusterIndex, CurrentTestPass, NumDevicesInCluster);
@@ -913,15 +948,17 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 					TestsRunThisPass.Add(NextTest);
 
 					// If we now have enough devices reserved for the test, run it!
-					TArray<FMessageAddress> DeviceAddresses = DeviceClusterManager.GetDevicesReservedForTest(ClusterIndex, NextTest);
-					if (DeviceAddresses.Num() == NextTest->GetNumParticipantsRequired())
+					// By index so each participant carries its own device; one shared identity sends liveness, results and retirement to the wrong one.
+					TArray<int32> ReservedDeviceIndices = DeviceClusterManager.GetDeviceIndicesReservedForTest(ClusterIndex, NextTest);
+					if (ReservedDeviceIndices.Num() == NextTest->GetNumParticipantsRequired())
 					{
 						TArray<FString> GameInstances;
 
 						// Send it to each device
-						for (int32 AddressIndex = 0; AddressIndex < DeviceAddresses.Num(); ++AddressIndex)
+						for (int32 AddressIndex = 0; AddressIndex < ReservedDeviceIndices.Num(); ++AddressIndex)
 						{
-							const FAutomationDeviceInfo& DeviceInfo = DeviceClusterManager.GetDeviceInfo(ClusterIndex, DeviceIndex);
+							const int32 ParticipantDeviceIndex = ReservedDeviceIndices[AddressIndex];
+							const FAutomationDeviceInfo& DeviceInfo = DeviceClusterManager.GetDeviceInfo(ClusterIndex, ParticipantDeviceIndex);
 							FAutomationTestResults TestResults;
 							TestResults.GameInstance = DeviceInfo.Instance.ToString();
 							TestResults.State = EAutomationState::InProcess;
@@ -929,18 +966,20 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 							NextTest->SetResults(ClusterIndex, CurrentTestPass, TestResults);
 
 							// Mark the device as busy
-							FMessageAddress DeviceAddress = DeviceAddresses[AddressIndex];
+							FMessageAddress DeviceAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, ParticipantDeviceIndex);
 
 							// Send the test to the device for execution!
 							UE_LOGF(LogAutomationController, Log, "Sending RunTest %ls to %ls", *NextTest->GetDisplayName(), *DeviceAddress.ToString());
 
+							const uint32 DispatchId = ++NextDispatchId;
+
 							SendMessage(
-								FMessageEndpoint::MakeMessage<FAutomationWorkerRunTests>(ExecutionCount, AddressIndex, NextTest->GetCommand(), NextTest->GetDisplayName(), NextTest->GetFullTestPath(), bSendAnalytics, bPruneLogsOnSuccess),
+								FMessageEndpoint::MakeMessage<FAutomationWorkerRunTests>(ExecutionCount, AddressIndex, NextTest->GetCommand(), NextTest->GetDisplayName(), NextTest->GetFullTestPath(), bSendAnalytics, bPruneLogsOnSuccess, DispatchId),
 								FAutomationWorkerRunTests::StaticStruct(),
 								DeviceAddress);
 
-							// Add a test so we can check later if the device is still active
-							TestRunningArray.Add(FTestRunningInfo(DeviceAddress, DeviceInfo.Instance));
+							// Track the request, keeping the report it was sent for so results land on the right test whatever the device holds by then.
+							TestRunningArray.Add(FTestRunningInfo(DeviceAddress, DeviceInfo.Instance, NextTest, DispatchId, ClusterIndex));
 						}
 
 						UE_LOGF(LogAutomationController, Display, AutomationTestStarting, *NextTest->GetDisplayName(), *NextTest->GetFullTestPath());
@@ -980,11 +1019,14 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 
 		if ( CurrentTest->GetNumDevicesRunningTest() != CurrentTest->GetNumParticipantsRequired() )
 		{
-			if ( GetNumDevicesInCluster(ClusterIndex) < CurrentTest->GetNumParticipantsRequired() )
+			// Counted against the devices that can actually take work, as the selection loop skips retired ones. Counting those too
+			// would leave the test reserved on the devices it did get, never dispatched, and never released.
+			const int32 AvailableDevices = DeviceClusterManager.GetNumActiveDevicesInCluster(ClusterIndex);
+			if ( AvailableDevices < CurrentTest->GetNumParticipantsRequired() )
 			{
 				FAutomationTestResults TestResults;
 				TestResults.State = EAutomationState::Skipped;
-				TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Warning, FString::Printf(TEXT("Skipped because the test needed %d devices to participate, Only had %d available."), CurrentTest->GetNumParticipantsRequired(), DeviceClusterManager.GetNumDevicesInCluster(ClusterIndex))));
+				TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Warning, FString::Printf(TEXT("Skipped because the test needed %d devices to participate, Only had %d available."), CurrentTest->GetNumParticipantsRequired(), AvailableDevices)));
 
 				CurrentTest->SetResults(ClusterIndex, CurrentTestPass, TestResults);
 				CollectTestResults(CurrentTest, TestResults);
@@ -1265,7 +1307,25 @@ void FAutomationControllerManager::SetControllerStatus(EAutomationControllerModu
 	}
 }
 
-void FAutomationControllerManager::RemoveTestRunning(const FGuid& OwnerInstanceId)
+int32 FAutomationControllerManager::FindTestRunningIndex(uint32 InDispatchId) const
+{
+	if (InDispatchId == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
+	{
+		if ( TestRunningArray[Index].DispatchId == InDispatchId )
+		{
+			return Index;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+void FAutomationControllerManager::RemoveTestRunningByInstance(const FGuid& OwnerInstanceId)
 {
 	for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
 	{
@@ -1274,6 +1334,16 @@ void FAutomationControllerManager::RemoveTestRunning(const FGuid& OwnerInstanceI
 			TestRunningArray.RemoveAt(Index);
 			break;
 		}
+	}
+}
+
+void FAutomationControllerManager::RemoveTestRunning(uint32 InDispatchId)
+{
+	// Keyed on the request: a device can hold a second one by the time the first replies, and removing by device drops the wrong entry.
+	const int32 Index = FindTestRunningIndex(InDispatchId);
+	if (Index != INDEX_NONE)
+	{
+		TestRunningArray.RemoveAt(Index);
 	}
 }
 
@@ -1308,6 +1378,8 @@ void FAutomationControllerManager::UpdateTests()
 	// then otherwise might add a delta to the ping time that causes the test to look like it's timed out.
 	if (TickDelta < kIgnoreAsFrameHitchDelta)
 	{
+		ProbeRetiredDevices(TickDelta);
+
 		CheckTestTimer += TickDelta;
 		if (CheckTestTimer > CheckTestIntervalSeconds)
 		{
@@ -1315,14 +1387,19 @@ void FAutomationControllerManager::UpdateTests()
 			{
 				TestRunningArray[Index].LastPingTime += CheckTestTimer;
 
-				if (TestRunningArray[Index].LastPingTime > GameInstanceLostTimerSeconds)
+				// Derived, not latched, so a pong reporting the worker running it takes the conclusion back.
+				const bool bResultLost = TestRunningArray[Index].NotRunningPongCount > LostResultPongCount;
+				if (TestRunningArray[Index].LastPingTime > GameInstanceLostTimerSeconds || bResultLost)
 				{
-					// Find the game session instance info
-					int32 ClusterIndex;
-					int32 DeviceIndex;
-					verify(DeviceClusterManager.FindDevice(TestRunningArray[Index].OwnerInstanceId, ClusterIndex, DeviceIndex));
-					//verify this device thought it was busy
-					TSharedPtr <IAutomationReport> Report = DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
+					// An offline worker is removed from its cluster but its requests are not, so the device may be gone. The verdict is written
+					// either way; only the device work below needs it present.
+					int32 FoundClusterIndex = INDEX_NONE;
+					int32 DeviceIndex = INDEX_NONE;
+					const bool bDeviceKnown = DeviceClusterManager.FindDevice(TestRunningArray[Index].OwnerInstanceId, FoundClusterIndex, DeviceIndex);
+					const int32 ClusterIndex = TestRunningArray[Index].ClusterIndex;
+
+					// The request records its own report, which stays right even if the device has moved on.
+					TSharedPtr <IAutomationReport> Report = TestRunningArray[Index].OwnerReport;
 					check(Report.IsValid());
 
 					bHasErrors = true;
@@ -1332,13 +1409,21 @@ void FAutomationControllerManager::UpdateTests()
 
 					FAutomationTestResults TestResults;
 					TestResults.State = EAutomationState::Fail;
-					TestResults.GameInstance = DeviceClusterManager.GetClusterGameInstanceId(ClusterIndex, DeviceIndex).ToString();
-					FString DeviceName = DeviceClusterManager.GetClusterDeviceName(ClusterIndex, DeviceIndex);
-					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Error, TEXT("Timeout waiting for device")));
+					FString DeviceName = TEXT("unknown");
+					if (bDeviceKnown)
+					{
+						TestResults.GameInstance = DeviceClusterManager.GetClusterGameInstanceId(FoundClusterIndex, DeviceIndex).ToString();
+						DeviceName = DeviceClusterManager.GetClusterDeviceName(FoundClusterIndex, DeviceIndex);
+					}
+					// ReportAutomationResult below logs these against the test, so they are not logged again here.
+					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Error, !bDeviceKnown
+						? TEXT("Device went offline before reporting a result")
+						: bResultLost
+							? (TestRunningArray[Index].bStartConfirmed
+								? TEXT("Device ran the test but its result never arrived")
+								: TEXT("Device never ran the test and reported no result"))
+							: FString::Printf(TEXT("Timeout waiting for device after %.1f seconds"), GameInstanceLostTimerSeconds)));
 					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Device: %s"), *DeviceName)));
-
-					UE_LOGF(LogAutomationController, Error, "Marking test as failed after timeout waiting for device; LastPingTime was greater than %.1f", GameInstanceLostTimerSeconds);
-					UE_LOGF(LogAutomationController, Display, "Device: %ls", *DeviceName);
 
 					// Set the results
 					Report->SetResults(ClusterIndex, CurrentTestPass, TestResults);
@@ -1346,11 +1431,21 @@ void FAutomationControllerManager::UpdateTests()
 
 					const FAutomationTestResults& FinalResults = Report->GetResults(ClusterIndex, CurrentTestPass);
 
+					// Report the verdict as the reply path does; without it the failure reaches the json report but never the log.
+					ReportAutomationResult(Report, ClusterIndex, CurrentTestPass);
+
 					// Gather all of the data relevant to this test for our json reporting.
 					CollectTestResults(Report, FinalResults);
 
-					// Disable the device in the cluster so it is not used again
-					DeviceClusterManager.DisableDevice(ClusterIndex, DeviceIndex);
+					// Drop the test either way, as a device left holding one is never selectable again. Only retire one that stopped answering.
+					if (bDeviceKnown)
+					{
+						DeviceClusterManager.SetTest(FoundClusterIndex, DeviceIndex, NULL);
+						if (!bResultLost)
+						{
+							DeviceClusterManager.DisableDevice(FoundClusterIndex, DeviceIndex);
+						}
+					}
 
 					// Remove the running test
 					TestRunningArray.RemoveAt(Index--);
@@ -1478,10 +1573,81 @@ void FAutomationControllerManager::HandleFindWorkersResponseMessage(const FAutom
 	SetControllerStatus(EAutomationControllerModuleState::Ready);
 }
 
+void FAutomationControllerManager::ProbeRetiredDevices( const double DeltaSeconds )
+{
+	// Nothing else pings a retired device, so without this one that recovers stays silent and can never be brought back.
+	if (!IsDistributingTests())
+	{
+		return;
+	}
+
+	TimeSinceRetiredDeviceProbe += DeltaSeconds;
+	if (TimeSinceRetiredDeviceProbe < RetiredDeviceProbeIntervalSeconds)
+	{
+		return;
+	}
+
+	TimeSinceRetiredDeviceProbe = 0;
+
+	for ( int32 ClusterIndex = 0; ClusterIndex < DeviceClusterManager.GetNumClusters(); ++ClusterIndex )
+	{
+		const int32 NumDevices = DeviceClusterManager.GetNumDevicesInCluster(ClusterIndex);
+		for ( int32 DeviceIndex = 0; DeviceIndex < NumDevices; ++DeviceIndex )
+		{
+			if (!DeviceClusterManager.DeviceEnabled(ClusterIndex, DeviceIndex))
+			{
+				SendMessage(
+					FMessageEndpoint::MakeMessage<FAutomationWorkerPing>(),
+					FAutomationWorkerPing::StaticStruct(),
+					DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex));
+			}
+		}
+	}
+}
+
 void FAutomationControllerManager::HandlePongMessage( const FAutomationWorkerPong& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
 	DeviceClusterManager.UpdateDeviceFromMessage(Context->GetSender(), Message);
 	AddPingResult(Message.InstanceId);
+
+	// From the worker's own declaration, not from seeing it run something: one whose first request was lost never runs anything.
+	if (Message.bReportsDispatchId)
+	{
+		WorkersReportingDispatchId.Add(Context->GetSender());
+	}
+
+	// A request the worker keeps saying it is not running has no result coming, and its pings hold the lost-instance timeout off.
+	const bool bWorkerReportsRequests = WorkersReportingDispatchId.Contains(Context->GetSender());
+	for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
+	{
+		FTestRunningInfo& RunningInfo = TestRunningArray[Index];
+		if (RunningInfo.DispatchId == Message.CurrentDispatchId)
+		{
+			RunningInfo.bStartConfirmed = true;
+			RunningInfo.NotRunningPongCount = 0;
+		}
+		else if (bWorkerReportsRequests && RunningInfo.OwnerMessageAddress == Context->GetSender())
+		{
+			RunningInfo.NotRunningPongCount++;
+		}
+	}
+
+	// Back to work only when a build that can answer reports itself idle: zero means idle or busy for one that cannot, and handing it
+	// another test puts two on it at once. Gated on distribution, as the run state goes Ready mid-run once nothing is dispatched.
+	if (Message.bReportsDispatchId && Message.CurrentDispatchId == 0 && IsDistributingTests())
+	{
+		int32 ClusterIndex = INDEX_NONE;
+		int32 DeviceIndex = INDEX_NONE;
+		if (DeviceClusterManager.FindDevice(Message.InstanceId, ClusterIndex, DeviceIndex)
+			&& DeviceClusterManager.EnableDevice(ClusterIndex, DeviceIndex))
+		{
+			// Nothing else ever restores a cluster bit, so the device would be available but never asked to do anything.
+			ClusterDistributionMask |= (1 << ClusterIndex);
+
+			const FString DeviceName = DeviceClusterManager.GetClusterDeviceName(ClusterIndex, DeviceIndex);
+			UE_LOGF(LogAutomationController, Display, "Returning idle device %ls to service after it answered a ping again.", *DeviceName);
+		}
+	}
 }
 
 void FAutomationControllerManager::HandleReceivedScreenShot(const FAutomationWorkerScreenImage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
@@ -1540,6 +1706,7 @@ void FAutomationControllerManager::HandleReceivedScreenShot(const FAutomationWor
 	TSharedRef<FComparisonEntry> Comparison = MakeShareable(new FComparisonEntry());
 	Comparison->Sender = Context->GetSender();
 	Comparison->InstanceId = Message.InstanceId;
+	Comparison->DispatchId = Message.DispatchId;
 	Comparison->PendingComparison = ScreenshotManager->CompareScreenshotAsync(IncomingFileName, Message.Metadata, EScreenShotCompareOptions::DiscardImage);
 
 	ComparisonQueue.Enqueue(Comparison);
@@ -1625,11 +1792,28 @@ void FAutomationControllerManager::HandleRequestNextNetworkCommandMessage(const 
 		int32 ClusterIndex;
 		int32 DeviceIndex;
 
-		verify(DeviceClusterManager.FindDevice(Message.InstanceId, ClusterIndex, DeviceIndex));
+		// A worker that went offline is removed from its cluster, so a message still in flight from it cannot assume it is there.
+		if (!DeviceClusterManager.FindDevice(Message.InstanceId, ClusterIndex, DeviceIndex))
+		{
+			return;
+		}
 
-		// Verify this device thought it was busy
-		TSharedPtr<IAutomationReport> Report = DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
-		check(Report.IsValid());
+		// Count this against the test it came from; crediting whatever the device holds now would advance a test on an unrelated response.
+		const int32 RunningIndex = FindTestRunningIndex(Message.DispatchId);
+		if (Message.DispatchId != 0 && RunningIndex == INDEX_NONE)
+		{
+			UE_LOGF(LogAutomationController, Warning, "Ignoring a network command response for a test the controller is no longer running");
+			return;
+		}
+
+		// A worker that cannot name the request falls back to the device's current test, as this did before.
+		TSharedPtr<IAutomationReport> Report = RunningIndex != INDEX_NONE
+			? TestRunningArray[RunningIndex].OwnerReport
+			: DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
+		if (!Report.IsValid())
+		{
+			return;
+		}
 
 		// Increment network command responses
 		bool bAllResponsesReceived = Report->IncrementNetworkCommandResponses();
@@ -1775,6 +1959,15 @@ void FAutomationControllerManager::HandleRunTestsReplyMessage(const FAutomationW
 	// If we should commit these results
 	if ( Message.ExecutionCount == ExecutionCount )
 	{
+		// ExecutionCount is the same for every test in a run, so only DispatchId says which request this answers. Older workers leave it unset.
+		const int32 RunningIndex = FindTestRunningIndex(Message.DispatchId);
+		if (Message.DispatchId != 0 && RunningIndex == INDEX_NONE)
+		{
+			// Already given up on: committing would write onto whatever the device holds now, and freeing it would take a live test away.
+			UE_LOGF(LogAutomationController, Warning, "Discarding a result for '%ls' that arrived after the controller stopped waiting for it", *Message.TestName);
+			return;
+		}
+
 		FAutomationTestResults TestResults;
 
 		TestResults.State = Message.State;
@@ -1784,12 +1977,18 @@ void FAutomationControllerManager::HandleRunTestsReplyMessage(const FAutomationW
 		int32 ClusterIndex;
 		int32 DeviceIndex;
 
-		verify(DeviceClusterManager.FindDevice(Message.InstanceId, ClusterIndex, DeviceIndex));
+		// A worker that went offline is removed from its cluster, so a message still in flight from it cannot assume it is there.
+		if (!DeviceClusterManager.FindDevice(Message.InstanceId, ClusterIndex, DeviceIndex))
+		{
+			return;
+		}
 		TestResults.GameInstance = DeviceClusterManager.GetClusterGameInstanceId(ClusterIndex, DeviceIndex).ToString();
 		TestResults.SetEvents(Message.Entries, Message.WarningTotal, Message.ErrorTotal);
 
-		// Verify this device thought it was busy
-		TSharedPtr<IAutomationReport> Report = DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
+		// The request's own report owns these results. Workers that cannot name the request keep the previous device-keyed behaviour.
+		TSharedPtr<IAutomationReport> Report = RunningIndex != INDEX_NONE
+			? TestRunningArray[RunningIndex].OwnerReport
+			: DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
 		if (Report.IsValid())
 		{
 			Report->SetResults(ClusterIndex, CurrentTestPass, TestResults);
@@ -1802,12 +2001,22 @@ void FAutomationControllerManager::HandleRunTestsReplyMessage(const FAutomationW
 			CollectTestResults(Report, FinalResults);
 		}
 
-		// Device is now good to go
-		DeviceClusterManager.SetTest(ClusterIndex, DeviceIndex, NULL);
+		// Device is now good to go, unless it has already moved on to something else
+		if (DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex) == Report)
+		{
+			DeviceClusterManager.SetTest(ClusterIndex, DeviceIndex, NULL);
+		}
 	}
 
 	// Remove the running test
-	RemoveTestRunning(Message.InstanceId);
+	if (Message.DispatchId != 0)
+	{
+		RemoveTestRunning(Message.DispatchId);
+	}
+	else
+	{
+		RemoveTestRunningByInstance(Message.InstanceId);
+	}
 }
 
 void FAutomationControllerManager::HandleWorkerOfflineMessage( const FAutomationWorkerWorkerOffline& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )

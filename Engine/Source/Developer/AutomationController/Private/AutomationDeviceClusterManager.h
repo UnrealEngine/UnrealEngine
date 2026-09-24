@@ -98,6 +98,15 @@ public:
 	TArray<FMessageAddress> GetDevicesReservedForTest(const int32 ClusterIndex, TSharedPtr <IAutomationReport> Report);
 
 	/**
+	 * Gets the index of each device reserved for a test, for callers needing each device's own information and not just its address.
+	 *
+	 * @param ClusterIndex The cluster to look in.
+	 * @param Report The test the devices are reserved for.
+	 * @return The index within the cluster of every device holding that test.
+	 */
+	TArray<int32> GetDeviceIndicesReservedForTest(const int32 ClusterIndex, TSharedPtr <IAutomationReport> Report);
+
+	/**
 	 * Returns the current test this device should be running.
 	 *
 	 * @param ClusterIndex Index of the device cluster.
@@ -130,6 +139,15 @@ public:
 	 * @param DeviceIndex The index of the device within OutClusterIndex.
 	 */
 	void DisableDevice( const int32 ClusterIndex, const int32 DeviceIndex );
+
+	/**
+	 * Return a retired device to service, clearing the test it held. Selection needs both, so one left holding a test is never given work.
+	 *
+	 * @param ClusterIndex The index of the platform this device was in.
+	 * @param DeviceIndex The index of the device within OutClusterIndex.
+	 * @return True if the device had been disabled and is available again.
+	 */
+	bool EnableDevice( const int32 ClusterIndex, const int32 DeviceIndex );
 
 	/**
 	 * Check if a device is enabled.

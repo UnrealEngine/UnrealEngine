@@ -168,6 +168,9 @@ private:
 	/** Identifier for the controller to know if the results should be discarded or not. */
 	uint32 ExecutionCount;
 
+	/** DispatchId of the request being run, echoed on the reply and reported in each pong. */
+	uint32 CurrentDispatchId = 0;
+
 	/** Execute one of the tests by request of the controller. */
 	FString TestName;
 

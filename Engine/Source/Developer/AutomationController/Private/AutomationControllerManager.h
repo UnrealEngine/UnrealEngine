@@ -322,11 +322,21 @@ protected:
 	void ProcessResults();
 
 	/**
-	 * Removes the test info.
+	 * Removes the test info for a request. Keyed on the request, as the device may be holding a later one by now.
 	 *
-	 * @param OwnerInstanceId Instance identifier of the test to remove.
+	 * @param InDispatchId Identifier of the request whose tracking should be dropped.
 	 */
-	void RemoveTestRunning(const FGuid& OwnerInstanceId);
+	void RemoveTestRunning(uint32 InDispatchId);
+
+	/**
+	 * Removes the test info for a device. Only for workers too old to name the request; prefer RemoveTestRunning.
+	 *
+	 * @param OwnerInstanceId Instance identifier of the device whose tracking should be dropped.
+	 */
+	void RemoveTestRunningByInstance(const FGuid& OwnerInstanceId);
+
+	/** Finds the running test a DispatchId belongs to, or INDEX_NONE if it has already been dealt with. */
+	int32 FindTestRunningIndex(uint32 InDispatchId) const;
 
 	/** Changes the controller state. */
 	void SetControllerStatus( EAutomationControllerModuleState::Type AutomationTestState );
@@ -374,6 +384,12 @@ private:
 
 	/** Handles FAutomationWorkerRequestTestsReplyComplete messages. */
 	void HandleRequestTestsReplyCompleteMessage(const FAutomationWorkerRequestTestsReplyComplete& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	/** Pings devices retired by a timeout, so one that starts answering again can be returned to service. */
+	void ProbeRetiredDevices( const double DeltaSeconds );
+
+	/** True while a pass still has clusters to distribute work to. */
+	bool IsDistributingTests() const { return ClusterDistributionMask != 0; }
 
 	/** Handles FAutomationWorkerRunTestsReply messages. */
 	void HandleRunTestsReplyMessage( const FAutomationWorkerRunTestsReply& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context );
@@ -433,6 +449,23 @@ private:
 	/** The time to wait before considering a game instance as lost in seconds */
 	float GameInstanceLostTimerSeconds = 300.0f;
 
+	/** Consecutive pongs saying a worker is not running a request before its result is given up on. In pongs, not seconds, so a stalled
+	    worker sending none is never accused */
+	int32 LostResultPongCount = 10;
+
+	/** Workers that declared they report the request they are running, keyed by address so participants cannot vouch for each other. A
+	    build that cannot report must not have its silence read as a dropped request */
+	TSet<FMessageAddress> WorkersReportingDispatchId;
+
+	/** Supplies FAutomationWorkerRunTests::DispatchId. Pre-incremented, so a real dispatch is never zero */
+	uint32 NextDispatchId = 0;
+
+	/** How often to ping retired devices to see whether they are answering again, in seconds */
+	float RetiredDeviceProbeIntervalSeconds = 30.0f;
+
+	/** Time since retired devices were last pinged */
+	double TimeSinceRetiredDeviceProbe = 0;
+
 	/** Whether tick is still executing tests for different clusters */
 	uint32 ClusterDistributionMask;
 
@@ -457,10 +490,15 @@ private:
 	/** A data holder to keep track of how long tests have been running. */
 	struct FTestRunningInfo
 	{
-		FTestRunningInfo( FMessageAddress InMessageAddress, FGuid InInstanceId):
+		FTestRunningInfo( FMessageAddress InMessageAddress, FGuid InInstanceId, TSharedPtr<IAutomationReport> InReport, uint32 InDispatchId, int32 InClusterIndex):
 			OwnerMessageAddress( InMessageAddress),
 			OwnerInstanceId( InInstanceId ),
-			LastPingTime( 0.f )
+			LastPingTime( 0.f ),
+			OwnerReport( InReport ),
+			DispatchId( InDispatchId ),
+			ClusterIndex( InClusterIndex ),
+			bStartConfirmed( false ),
+			NotRunningPongCount( 0 )
 		{
 		}
 		/** The test runners message address */
@@ -469,6 +507,16 @@ private:
 		FGuid OwnerInstanceId;
 		/** The time since we had a ping from the instance*/
 		double LastPingTime;
+		/** The report this request was sent for, which owns its results rather than whatever the device holds now */
+		TSharedPtr<IAutomationReport> OwnerReport;
+		/** Identifies this request, echoed by the worker so its reply and progress can be matched to it */
+		uint32 DispatchId;
+		/** The cluster dispatched to, so results can still be recorded if the device is gone by then */
+		int32 ClusterIndex;
+		/** True once a pong reported the worker running this request. Only affects how a failure is worded */
+		bool bStartConfirmed;
+		/** Consecutive pongs reporting the worker not running this request. A count, not a latched verdict, so it can be taken back */
+		int32 NotRunningPongCount;
 	};
 
 	/** A array of running tests. */
@@ -511,6 +559,8 @@ private:
 	{
 		FMessageAddress Sender;
 		FGuid InstanceId;
+		/** The request the screenshot was taken for, as the device may be on another test by the time this resolves */
+		uint32 DispatchId = 0;
 		TFuture<FImageComparisonResult> PendingComparison;
 	};
 

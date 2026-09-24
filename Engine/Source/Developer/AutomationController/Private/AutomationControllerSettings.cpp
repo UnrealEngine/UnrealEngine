@@ -17,7 +17,10 @@ UAutomationControllerSettings::UAutomationControllerSettings(const FObjectInitia
 	, bSortTestsByFailure(false)
 	, bPruneLogsOnSuccess(true)
 	, bTreatLogWarningsAsTestErrors(true)
+	, CheckTestIntervalSeconds(1.0f)
 	, GameInstanceLostTimerSeconds(300.0f)
+	, LostResultPongCount(10)
+	, RetiredDeviceProbeIntervalSeconds(30.0f)
 	, bResetTelemetryStorageOnNewSession(false)
 {
 }

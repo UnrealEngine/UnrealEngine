@@ -171,6 +171,14 @@ USTRUCT()
 struct FAutomationWorkerPong : public FAutomationWorkerMessageBase
 {
 	GENERATED_USTRUCT_BODY()
+
+	/** DispatchId of the request the worker is running, or zero when idle. A pong proves the worker answers, not that it took the request. */
+	UPROPERTY()
+	uint32 CurrentDispatchId = 0;
+
+	/** Always set by a worker that fills in CurrentDispatchId. Without it, an idle worker and one too old to answer look identical. */
+	UPROPERTY()
+	bool bReportsDispatchId = false;
 };
 
 
@@ -337,11 +345,16 @@ struct FAutomationWorkerRunTests : public FAutomationWorkerMessageBase
 	UPROPERTY()
 	bool bPruneLogsOnSuccess;
 
+	/** Identifies this request, echoed in the reply and in every pong while it runs. ExecutionCount only changes once per run, so it
+	    cannot tell two requests apart. Zero means the sender did not set one. */
+	UPROPERTY()
+	uint32 DispatchId = 0;
+
 	/** Default constructor. */
 	FAutomationWorkerRunTests( ) :ExecutionCount(0), RoleIndex(0), bSendAnalytics(false), bPruneLogsOnSuccess(false) { }
 
 	/** Creates and initializes a new instance. */
-	FAutomationWorkerRunTests( uint32 InExecutionCount, int32 InRoleIndex, FString InTestName, FString InBeautifiedTestName, FString InFullTestPath, bool InSendAnalytics, bool InPruneLogsOnSuccess)
+	FAutomationWorkerRunTests( uint32 InExecutionCount, int32 InRoleIndex, FString InTestName, FString InBeautifiedTestName, FString InFullTestPath, bool InSendAnalytics, bool InPruneLogsOnSuccess, uint32 InDispatchId)
 		: ExecutionCount(InExecutionCount)
 		, RoleIndex(InRoleIndex)
 		, TestName(InTestName)
@@ -349,6 +362,7 @@ struct FAutomationWorkerRunTests : public FAutomationWorkerMessageBase
 		, FullTestPath(InFullTestPath)
 		, bSendAnalytics(InSendAnalytics)
 		, bPruneLogsOnSuccess(InPruneLogsOnSuccess)
+		, DispatchId(InDispatchId)
 	{ }
 };
 
@@ -384,6 +398,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Message")
 	uint32 ExecutionCount = 0;
 
+	/** DispatchId of the request this replies to. ExecutionCount cannot say, as it only changes once per run. Zero means unset. */
+	UPROPERTY()
+	uint32 DispatchId = 0;
+
 	/** */
 	UPROPERTY(EditAnywhere, Category="Message")
 	EAutomationState State = EAutomationState::NotRun;
@@ -401,12 +419,17 @@ struct FAutomationWorkerRequestNextNetworkCommand : public FAutomationWorkerMess
 	UPROPERTY(EditAnywhere, Category="Message")
 	uint32 ExecutionCount;
 
+	/** DispatchId this response belongs to, so it counts against that test and not whatever the device holds by now. */
+	UPROPERTY()
+	uint32 DispatchId = 0;
+
 	/** Default constructor. */
 	FAutomationWorkerRequestNextNetworkCommand() : ExecutionCount(0) { }
 
 	/** Creates and initializes a new instance. */
-	FAutomationWorkerRequestNextNetworkCommand(uint32 InExecutionCount)
+	FAutomationWorkerRequestNextNetworkCommand(uint32 InExecutionCount, uint32 InDispatchId)
 		: ExecutionCount(InExecutionCount)
+		, DispatchId(InDispatchId)
 	{ }
 };
 
@@ -757,6 +780,10 @@ struct FAutomationWorkerScreenImage : public FAutomationWorkerMessageBase
 
 	UPROPERTY(EditAnywhere, Category="Message")
 	FAutomationScreenshotMetadata Metadata;
+
+	/** DispatchId this screenshot was taken for, so its artifact attaches to that test and not a later one. */
+	UPROPERTY()
+	uint32 DispatchId = 0;
 };
 
 
@@ -770,6 +797,10 @@ struct FAutomationWorkerImageComparisonResults : public FAutomationWorkerMessage
 	GENERATED_USTRUCT_BODY()
 
 public:
+
+	/** DispatchId of the request the compared screenshot was taken for. */
+	UPROPERTY()
+	uint32 DispatchId = 0;
 
 	FAutomationWorkerImageComparisonResults(FGuid InInstanceId = FGuid{})
 		: FAutomationWorkerMessageBase{InInstanceId}

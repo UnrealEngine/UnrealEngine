@@ -290,6 +290,22 @@ TArray<FMessageAddress> FAutomationDeviceClusterManager::GetDevicesReservedForTe
 }
 
 
+TArray<int32> FAutomationDeviceClusterManager::GetDeviceIndicesReservedForTest(const int32 ClusterIndex, TSharedPtr <IAutomationReport> Report)
+{
+	TArray<int32> DeviceIndices;
+
+	check((ClusterIndex >= 0) && (ClusterIndex < Clusters.Num()));
+	for (int32 DeviceIndex = 0; DeviceIndex < Clusters[ClusterIndex].Devices.Num(); ++DeviceIndex)
+	{
+		if (Clusters[ClusterIndex].Devices[DeviceIndex].Report == Report)
+		{
+			DeviceIndices.Add(DeviceIndex);
+		}
+	}
+	return DeviceIndices;
+}
+
+
 TSharedPtr <IAutomationReport> FAutomationDeviceClusterManager::GetTest(const int32 ClusterIndex, const int32 DeviceIndex) const
 {
 	//verify cluster/device index
@@ -329,6 +345,23 @@ void FAutomationDeviceClusterManager::DisableDevice( const int32 ClusterIndex, c
 	check((ClusterIndex >= 0) && (ClusterIndex < Clusters.Num()));
 	check((DeviceIndex >= 0) && (DeviceIndex < Clusters[ClusterIndex].Devices.Num()));
 	Clusters[ClusterIndex].Devices[DeviceIndex].IsDeviceAvailable = false;
+}
+
+
+bool FAutomationDeviceClusterManager::EnableDevice( const int32 ClusterIndex, const int32 DeviceIndex )
+{
+	//verify cluster/device index
+	check((ClusterIndex >= 0) && (ClusterIndex < Clusters.Num()));
+	check((DeviceIndex >= 0) && (DeviceIndex < Clusters[ClusterIndex].Devices.Num()));
+	if (Clusters[ClusterIndex].Devices[DeviceIndex].IsDeviceAvailable)
+	{
+		return false;
+	}
+
+	// Match the state a freshly discovered device starts in; left attached, the device is available but never selectable.
+	Clusters[ClusterIndex].Devices[DeviceIndex].Report.Reset();
+	Clusters[ClusterIndex].Devices[DeviceIndex].IsDeviceAvailable = true;
+	return true;
 }
 
 
