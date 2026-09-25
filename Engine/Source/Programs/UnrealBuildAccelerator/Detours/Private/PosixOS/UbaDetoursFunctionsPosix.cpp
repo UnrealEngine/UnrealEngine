@@ -3512,7 +3512,7 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 	case 161: // SYS_chroot  (path)
 		return Shared_chroot((const char*)a1);
 
-	case 435: // SYS_clone3 — a1=`struct clone_args*`, flags=first u64. Inlined (no template — stub's linker can't capture instantiations).
+	case 435: // SYS_clone3 — a1=`struct clone_args*`, flags=first u64.
 		{
 			constexpr uint64_t kCloneNsMask =
 				0x00020000ULL | // CLONE_NEWNS
@@ -3527,151 +3527,43 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 			if (!(flags & kCloneNsMask))
 				return Shared_fork();
 
-			u32 childProcessId = ~0u; // NS case — inline Shared_fork-equivalent with real clone3
-
-			StringBuffer<256> comId;
-			StringBuffer<512> logFile;
+			struct Clone3Context { void* a1; void* a2; void* a3; void* a4; void* a5; void* a6; };
+			Clone3Context context {a1, a2, a3, a4, a5, a6};
+			return Shared_fork([](void* data, u32& hostPid) -> long
 			{
-				RPC_MESSAGE(ForkProcess, forkProcess);
-				for (auto& kv : g_fileHandles)
+				auto& request = *(Clone3Context*)data;
+				// Preserve the existing namespace syscall policy; Shared_fork owns all RPC and child setup.
+				int childPidfd = -1;
+				long pid;
+				size_t userSize = (size_t)(uintptr_t)request.a2;
+				if (g_parentInNonInitNs && request.a1 && userSize >= 16 && userSize <= 256)
 				{
-					if (u32 closeId = kv.second.fileObject->closeId)
-					{
-						writer.WriteU32(closeId);
-						DEBUG_LOG("AddRef closeId: %u", closeId);
-					}
+					alignas(8) char argsBuf[256];
+					memset(argsBuf, 0, sizeof(argsBuf));
+					memcpy(argsBuf, request.a1, userSize);
+					*(uint64_t*)(argsBuf + 0) |= 0x1000ULL; // CLONE_PIDFD
+					*(uint64_t*)(argsBuf + 8) = (uint64_t)(uintptr_t)&childPidfd;
+					pid = TRUE_WRAPPER(syscall)(435, argsBuf, (long)userSize, request.a3, request.a4, request.a5, request.a6);
 				}
-				writer.WriteU32(0);
-				BinaryReader reader = writer.Flush();
-				childProcessId = reader.ReadU32();
-				if (!childProcessId)
-					return -1;
-				comId.AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
-				reader.ReadString(logFile);
-			}
+				else
+					pid = TRUE_WRAPPER(syscall)(435, request.a1, request.a2, request.a3, request.a4, request.a5, request.a6);
 
-			// Non-init PID NS: OR CLONE_PIDFD so we can recover host-NS pid from /proc/self/fdinfo/<pidfd>.
-			int childPidfd = -1;
-			long pid;
-			size_t userSize = (size_t)(uintptr_t)a2;
-			if (g_parentInNonInitNs && a1 && userSize >= 16 && userSize <= 256)
-			{
-				alignas(8) char argsBuf[256];
-				memset(argsBuf, 0, sizeof(argsBuf));
-				memcpy(argsBuf, a1, userSize);
-				*(uint64_t*)(argsBuf + 0) |= 0x1000ULL; // CLONE_PIDFD
-				*(uint64_t*)(argsBuf + 8) = (uint64_t)(uintptr_t)&childPidfd;
-				pid = TRUE_WRAPPER(syscall)(number, argsBuf, (long)userSize, a3, a4, a5, a6);
-			}
-			else
-				pid = TRUE_WRAPPER(syscall)(number, a1, a2, a3, a4, a5, a6);
-
-			__asm__ volatile("" ::: "memory"); // without this barrier bash sometimes fails to start downstream after fork
-
-			if (pid < 0)
-			{
-				u32 forkError = u32(errno); // libc syscall() returns -1 and sets errno.
-				if (childPidfd >= 0)
+				int error = pid < 0 ? errno : 0;
+				if (childPidfd >= 0 && pid != 0)
 				{
-					int err = 0; Real_close(err, childPidfd);
+					if (pid > 0)
+						hostPid = GetHostPidFromPidfd(childPidfd);
+					int closeError = 0;
+					Real_close(closeError, childPidfd);
 				}
-				SendStartProcess(childProcessId, 0, false, forkError);
-				DEBUG_LOG("         Process clone3 failed (error: %u)", forkError);
-				return -1;
-			}
-
-			if (pid == 0)
-			{
-				// Keep the kernel-cleared parent-death signal: the session reaper owns
-				// cleanup when intermediate parents exit before their helpers.
-
-				#if UBA_DEBUG_LOG_ENABLED
-				g_debugLogPath.Clear().Append(logFile);
-				int err = 0;
-				g_debugFile = (FileHandle)Real_open(err, logFile.data, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
-				#endif
-
-				DEBUG_LOG(TC("FORKED pid: %i (clone3-NS)"), Real_getpid());
-
-				// Parse "<u64-uid>+<u32-offset>" — same as Shared_fork, inline.
-				const char* plusIndex = comId.First('+');
-				if (!plusIndex)
+				// Shared_fork reports raw errors to the host; this wrapper exposes libc's errno convention.
+				if (pid < 0)
 				{
-					DEBUG_LOG(TC("clone3-NS: missing separator in comId: %s"), comId.data);
-					Real_exit_group(2346);
+					errno = error;
+					return -error;
 				}
-				u64 comIdUid = 0;
-				for (const char* p = comId.data; p < plusIndex; ++p)
-				{
-					if (*p < '0' || *p > '9')
-					{
-						DEBUG_LOG(TC("clone3-NS: bad uid digit in comId: %s"), comId.data);
-						Real_exit_group(2346);
-					}
-					comIdUid = comIdUid * 10u + (u64)(*p - '0');
-				}
-				u32 comIdOffset = 0;
-				for (const char* p = plusIndex + 1; *p >= '0' && *p <= '9'; ++p)
-					comIdOffset = comIdOffset * 10u + (u32)(*p - '0');
-
-				if (comIdUid != g_comMappingHandle)
-				{
-					DEBUG_LOG(TC("clone3-NS: communication mapping changed from %llu to %llu"), g_comMappingHandle, comIdUid);
-					Real_exit_group(2346);
-				}
-				u8* oldMapping = (u8*)g_cancelEvent;
-				u8* rptr = g_comFd == -1 ? nullptr : FileMapping_MapFromFd(g_comFd, CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
-				if (!rptr)
-				{
-					DEBUG_LOG(TC("clone3-NS: mmap failed for %llu using inherited fd %d (errno %u)"), comIdUid, g_comFd, GetLastError());
-					Real_exit_group(2346);
-				}
-
-				g_messageMappingMem = rptr;
-				g_cancelEvent = ((SharedEvent*)rptr);
-				g_readEvent   = ((SharedEvent*)rptr) + 1;
-				g_writeEvent  = ((SharedEvent*)rptr) + 2;
-				g_messageMappingMem += sizeof(SharedEvent) * 3;
-				if (oldMapping && oldMapping != rptr)
-					FileMapping_UnmapPlaceholder(oldMapping, CommunicationMemSize, CommunicationMemSize, nullptr, 0);
-
-				for (auto it=g_fileHandles.begin(); it!=g_fileHandles.end();)
-				{
-					if (it->second.fileObject->closeId == 0)
-						it = g_fileHandles.erase(it);
-					else
-						++it;
-				}
-
-				{
-					u64 emptyset = 0; // reset signal mask in the child (same as Shared_fork)
-					#if defined(__x86_64__)
-					register long r10 __asm__("r10") = 8;
-					register long _r asm("rax");
-					__asm__ volatile(
-						"syscall"
-						: "=a"(_r)
-						: "0"((long)14), "D"((long)2), "S"((long)&emptyset), "d"((long)0), "r"(r10)
-						: "rcx", "r11", "memory");
-					#endif
-				}
-
-				return 0;
-			}
-
-			if (pid > 0)
-			{
-				u32 hostPid = (u32)pid;
-				if (childPidfd >= 0)
-				{
-					if (u32 hp = GetHostPidFromPidfd(childPidfd))
-						hostPid = hp;
-					int err = 0; Real_close(err, childPidfd);
-				}
-				SendStartProcess(childProcessId, hostPid, true, 0);
-				DEBUG_LOG("         Process forked (child pid: %lld, hostPid: %u) (clone3-NS)", (long long)pid, hostPid);
-			}
-			return pid;
+				return pid;
+			}, &context);
 		}
 
 	case 436: // SYS_close_range

@@ -967,7 +967,7 @@ namespace uba
 		writer.Flush();
 	}
 
-	pid_t Shared_fork()
+	pid_t Shared_fork(ForkFunction forkFunction, void* context)
 	{
 		u32 childProcessId = ~0u;
 		StringBuffer<256> comId;
@@ -994,7 +994,9 @@ namespace uba
 		// clone3(CLONE_PIDFD) + /proc/self/fdinfo readback recovers the kernel-canonical pid.
 		pid_t pid;
 		u32 hostPid = 0;
-		if (g_parentInNonInitNs)
+		if (forkFunction)
+			pid = (pid_t)forkFunction(context, hostPid);
+		else if (g_parentInNonInitNs)
 		{
 			int childPidfd = -1;
 			long forkRet = Real_clone3_pidfd(&childPidfd);

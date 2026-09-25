@@ -50,6 +50,8 @@ namespace uba
 	VN(Basics,                  TC("write=a.txt,hello read=a.txt,hello size=a.txt,5 stat=a.txt isfile=a.txt unlink=a.txt notexists=a.txt"))
 	#if PLATFORM_LINUX
 	VN(SessionTagOwner, TC("sessiontagowner=1"))
+	VN(CloneNamespace, TC("clonenamespace=success stat=/etc/hosts"))
+	VN(CloneNamespaceFailure, TC("clonenamespace=failure stat=/etc/hosts spawn=stat=/etc/hosts"))
 	VN(SessionTagInherited, TC("sessiontag=inherit"))
 	VN(SessionTagEmptySpawn, TC("sessiontag=empty"))
 	VN(SessionTagEmptyExec, TC("sessiontag=exec"))

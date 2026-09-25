@@ -899,6 +899,67 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"clonenamespace"))
+	{
+		// clone_args VER0. Exercise the namespace path without nsjail or an SDK header dependency.
+		struct { uint64_t flags, pidfd, childTid, parentTid, exitSignal, stack, stackSize, tls; } args = {};
+		args.flags = 0x10000000 | 0x04000000; // CLONE_NEWUSER | CLONE_NEWUTS
+		args.exitSignal = SIGCHLD;
+		bool failure = strcmp(v, "failure") == 0;
+		if (failure)
+		{
+			// Reject before creating a child. Subsequent RPCs and a spawn must still work.
+			errno = 0;
+			long pid = syscall(435, &args, 8, 0, 0, 0, 0);
+			if (pid == -1 && errno == ENOSYS)
+			{
+				printf("SKIP clone3 invalid size: syscall unavailable\n");
+				return 0;
+			}
+			return pid == -1 && errno == EINVAL ? 0 : VErr("clone3 invalid size returned %ld", pid);
+		}
+		char hostname[256];
+		if (gethostname(hostname, sizeof(hostname))) return VErr("clone3 gethostname");
+		int fd = open("clone-output", O_WRONLY|O_CREAT|O_TRUNC, 0600);
+		if (fd < 0) return VErr("clone3 output open");
+		alarm(15);
+		long pid = syscall(435, &args, sizeof(args), 0, 0, 0, 0);
+		if (pid < 0)
+		{
+			int error = errno;
+			close(fd);
+			alarm(0);
+			// Restricted workers may disallow user namespaces or clone3 entirely.
+			if (error == EPERM || error == ENOSYS)
+			{
+				printf("SKIP clone3 namespace creation: errno=%d\n", error);
+				return 0;
+			}
+			return VErr("clone3 failed with errno=%d", error);
+		}
+		if (!pid)
+		{
+			struct stat st;
+			// Both processes issue detoured I/O. The child also releases an inherited closeId.
+			if (sethostname("uba-clone", 9) || stat("/etc/hosts", &st) || write(fd, "child", 5) != 5)
+				_exit(90);
+			if (close(fd)) _exit(91);
+			_exit(0);
+		}
+		struct stat st;
+		bool ok = stat("/etc/hosts", &st) == 0;
+		int status = 0;
+		pid_t waited;
+		do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+		ok = close(fd) == 0 && ok;
+		alarm(0);
+		char after[256];
+		if (!ok || waited != pid || !WIFEXITED(status) || WEXITSTATUS(status) ||
+			gethostname(after, sizeof(after)) || strcmp(hostname, after))
+			return VErr("clone3 bookkeeping or namespace isolation failed: status=%d", status);
+		printf("PASS clone3 namespace child I/O and parent isolation\n");
+		return VRunVerb("read=clone-output,child");
+	}
 	if (VEq(arg,nL,"parentdeathowner"))
 	{
 		const char* tag = getenv("UBA_SESSION_PROCESS");

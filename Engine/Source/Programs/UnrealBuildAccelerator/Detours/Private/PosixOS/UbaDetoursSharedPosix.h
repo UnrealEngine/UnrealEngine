@@ -264,7 +264,10 @@ namespace uba
 	DirectoryTable* StubAllocDirectoryTable(MemoryBlock& mb);
 	#endif
 
-	pid_t Shared_fork();
+	// The callback returns 0/child PID or raw -errno and can provide the host PID.
+	// Libc-backed callbacks retain errno for the caller; Shared_fork returns -1 on failure.
+	using ForkFunction = long (*)(void* context, u32& hostPid);
+	pid_t Shared_fork(ForkFunction forkFunction = nullptr, void* context = nullptr);
 }
 
 // Global scope: callers in UbaDetoursFunctionsPosix.cpp use unqualified name.
