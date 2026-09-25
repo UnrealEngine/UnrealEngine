@@ -925,6 +925,9 @@ namespace MegaLights
 		FForwardLightingParameters::ModifyCompilationEnvironment(Platform, OutEnvironment);
 		ShaderPrint::ModifyCompilationEnvironment(Platform, OutEnvironment);
 
+		OutEnvironment.SetDefine(TEXT("USE_IES_PROFILE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
+
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 	}
 
