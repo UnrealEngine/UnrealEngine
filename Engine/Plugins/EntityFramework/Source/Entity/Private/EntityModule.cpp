@@ -188,7 +188,8 @@ void FEntityModule::RegisterPredictsTypes()
 			UE::Net::FNetRefHandle NetRefHandle = FindNetRefHandle(Obj, World);
 
 			uint8 bHasNetRefHandle = NetRefHandle.IsValid();
-			uint8 bHasStableName = Obj->IsNameStableForNetworking();
+			// Full name: a stable name under a spawned outer is not a path a client can find.
+			uint8 bHasStableName = Obj->IsFullNameStableForNetworking();
 			if (!(bHasNetRefHandle || bHasStableName))
 			{
 				return;
@@ -214,7 +215,8 @@ void FEntityModule::RegisterPredictsTypes()
 			{
 				return {FIrisRelevancyInfo::EStatus::NeverRelevant};
 			}
-			if (Obj->IsNameStableForNetworking())
+			// Full name: an object under a spawned outer goes only to the clients Iris replicates it to.
+			if (Obj->IsFullNameStableForNetworking())
 			{
 				return {FIrisRelevancyInfo::EStatus::AlwaysRelevant};
 			}

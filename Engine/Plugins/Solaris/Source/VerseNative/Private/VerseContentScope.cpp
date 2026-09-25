@@ -3,6 +3,7 @@
 #include "VerseContentScope.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Containers/Set.h"
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
 #include "UObject/GCObject.h"
@@ -201,6 +202,13 @@ private:
 	void TerminateTaskGroup()
 	{
 #if WITH_VERSE_BPVM
+		// During the exit purge the task group has already been destroyed, so only drop the pointer.
+		if (GExitPurge)
+		{
+			TaskGroup = nullptr;
+			return;
+		}
+
 		if (TaskGroup != nullptr)
 		{
 			TaskGroup->TerminateAll();
