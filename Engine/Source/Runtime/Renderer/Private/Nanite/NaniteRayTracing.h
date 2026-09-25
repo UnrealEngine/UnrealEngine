@@ -96,7 +96,7 @@ namespace Nanite
 		public:
 			FClusterStreamOutBuffers(uint32 MaxClusters);
 
-			void Initialize(FRDGBuilder& GraphBuilder);
+			void Initialize(FRDGBuilder& GraphBuilder, uint32 InMaxGeometryIndex, uint32 InMaxUniqueGeometryCount);
 			void RequestScratch(FRDGBuilder& GraphBuilder, uint32 Size);
 			void RequestStaging(FRDGBuilder& GraphBuilder, uint32 Size);
 			void Cleanup();
@@ -118,9 +118,15 @@ namespace Nanite
 			FRDGBufferRef StagingBuffer;
 
 		private:
+
+			uint32 MaxGeometryIndex = 0;
+			uint32 MaxUniqueGeometryCount = 1;
+
 			// Keep consistent sizes for these buffers frame to frame to avoid thrashing the buffer pool
 			uint32 ScratchSize = 0;
 			uint32 StagingSize = 0;
+
+			bool bUpdateClusterBuildOpSize = true;
 		};
 
 		void ProcessPendingSegmentMappingUploads(FRDGBuilder& GraphBuilder);
@@ -129,6 +135,8 @@ namespace Nanite
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASCacheIfNeeded(FRDGBuilder& GraphBuilder);
+
+		void UpdateCLASMaxSize();
 
 		void StreamOutClusters(
 			FRDGBuilder& GraphBuilder,
@@ -231,6 +239,9 @@ namespace Nanite
 		TSet<uint32> PendingSegmentMappingUpload;
 		uint32 PendingSegmentMappingUploadCount = 0;
 
+		uint32 MaxGeometryIndex = 0;
+		uint32 MaxUniqueGeometryCount = 1;
+
 		TRefCountPtr<FRDGPooledBuffer> ReferenceErrorsBuffer;
 
 		TRefCountPtr<FRDGPooledBuffer> CLASResourceAddressesBuffer;
@@ -250,7 +261,10 @@ namespace Nanite
 
 		TSharedPtr<FNaniteRayTracingBLASCache> BLASCache;
 
-		uint32 CLASMaxSize = 0;		// Max driver-reported CLAS size
+		uint32 CLASMaxSize = 0; // Max driver-reported CLAS size
+		uint32 CLASMaxSizeMaxGeometryIndex = 0;
+		uint32 CLASMaxSizeMaxUniqueGeometryCount = 1;
+
 		uint32 CLASPoolAllocationSize = 0;
 		uint32 CLASPoolSize = 0;
 		uint32 CLASBufferAllocatedSize = 0;
