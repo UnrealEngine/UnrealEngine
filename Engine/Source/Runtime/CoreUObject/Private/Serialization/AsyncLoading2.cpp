@@ -8030,6 +8030,49 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 	return true;
 }
 
+/**
+ * Resolves a linker resource to an object that already exists in memory by walking its outer chain.
+ * Unlike FLinkerLoad::CreateImport, this never loads packages nor creates exports in other linkers.
+ */
+static UObject* FindExistingLinkerLoadResource(FLinkerLoad& Linker, FPackageIndex Index)
+{
+	if (Index.IsNull())
+	{
+		return nullptr;
+	}
+	if (Index.IsExport())
+	{
+		return Linker.ExportMap[Index.ToExport()].Object;
+	}
+
+	const FObjectImport& Import = Linker.ImportMap[Index.ToImport()];
+	if (Import.XObject)
+	{
+		return Import.XObject;
+	}
+	if (Import.ObjectName.IsNone())
+	{
+		return nullptr;
+	}
+
+	UObject* Outer = nullptr;
+	if (!Import.OuterIndex.IsNull())
+	{
+		Outer = FindExistingLinkerLoadResource(Linker, Import.OuterIndex);
+		if (!Outer)
+		{
+			return nullptr;
+		}
+	}
+
+	UObject* Object = StaticFindObjectFast(nullptr, Outer, Import.ObjectName, EFindObjectFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
+	if (Object && Object->GetClass()->GetFName() != Import.ClassName)
+	{
+		return nullptr;
+	}
+	return Object;
+}
+
 bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadState)
 {
 	check(AsyncPackageLoadingState >= EAsyncPackageLoadingState2::WaitingForImportDependencies);
@@ -8115,7 +8158,21 @@ bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadS
 				UE_ASYNC_PACKAGE_LOG(VeryVerbose, Desc, "ResolveLinkerLoadImports", "Resolved import %d: %ls", ImportIndex, *FromImportStore->GetPathName());
 			}
 
-			if (FromImportStore == nullptr)
+			if (!LinkerImport.XObject)
+			{
+				UObject* ExistingObject = FindExistingLinkerLoadResource(*LinkerLoadState->Linker, FPackageIndex::FromImport(ImportIndex));
+				if (ExistingObject)
+				{
+					LinkerImport.XObject = ExistingObject;
+					LinkerImport.SourceIndex = ExistingObject->GetLinkerIndex();
+					LinkerImport.SourceLinker = ExistingObject->GetLinker();
+
+					UE_ASYNC_PACKAGE_LOG(Verbose, Desc, "ResolveLinkerLoadImports", "Import %d %ls not found in import store, found in memory: %ls (public: %d)",
+						ImportIndex, *LinkerLoadState->Linker->GetImportFullName(ImportIndex), *GetFullNameSafe(ExistingObject), ExistingObject && ExistingObject->HasAnyFlags(RF_Public));
+				}
+			}
+
+			if (LinkerImport.XObject == nullptr)
 			{
 				UE_ASYNC_PACKAGE_LOG(Verbose, Desc, "ResolveLinkerLoadImports", "Could not resolve import %d", ImportIndex);
 			}
