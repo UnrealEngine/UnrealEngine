@@ -3141,6 +3141,10 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 
 				if(RigDragDropOp->IsDraggingSingleConnector() || RigDragDropOp->IsDraggingSingleSocket())
 				{
+					if(RigDragDropOp->IsDraggingSingleConnector() && TargetKey.GetElement().Type == ERigElementType::Connector)
+					{
+						return InvalidDropZone;
+					}
 					if(const FModularRigResolveResult* ResolveResult = DragRigResolveResults.Find(DraggedKey.GetElement()))
 					{
 						if(!ResolveResult->ContainsMatch(TargetKey.GetElement()))
@@ -3267,6 +3271,10 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 			{
 				if(DraggedKey.Type == ERigElementType::Connector)
 				{
+					if(TargetItem->Key.GetElement().Type == ERigElementType::Connector)
+					{
+						return InvalidDropZone;
+					}
 					if(const FModularRigResolveResult* ResolveResult = DragRigResolveResults.Find(DraggedKey))
 					{
 						if(!ResolveResult->ContainsMatch(TargetItem->Key.GetElement()))
@@ -4538,6 +4546,12 @@ FReply SRigHierarchy::ResolveConnector(const FRigElementKey& DraggedKey, const F
 
 FReply SRigHierarchy::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys)
 {
+	// Module assets don't run the connection rules on drag and drop, which would otherwise exclude connectors as targets
+	if (TargetKeys.ContainsByPredicate([](const FRigElementKey& TargetKey) { return TargetKey.Type == ERigElementType::Connector; }))
+	{
+		return FReply::Unhandled();
+	}
+
 	if (FControlRigAssetInterfacePtr Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface())
 	{
 		if (const URigHierarchy* DebuggedHierarchy = GetHierarchy())
