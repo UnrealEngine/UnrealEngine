@@ -1197,9 +1197,18 @@ void FAnimInstanceProxy::RecalcRequiredBones(USkeletalMeshComponent* Component, 
 	// If this instance can accept input poses, initialise the input pose container
 	if (DefaultLinkedInstanceInputNode)
 	{
-		DefaultLinkedInstanceInputNode->CachedInputPose.SetBoneContainer(RequiredBones.Get());
-		
-		// SetBoneContainer allocates space for bone data but leaves it uninitalized.
+		// The bone container is invalid when the component requires no bones (e.g. its root bone is hidden).
+		// Evaluation is skipped in that state, and the next recalculation with valid bones sets the container.
+		if (RequiredBones->IsValid())
+		{
+			DefaultLinkedInstanceInputNode->CachedInputPose.SetBoneContainer(RequiredBones.Get());
+		}
+		else
+		{
+			DefaultLinkedInstanceInputNode->CachedInputPose.Empty();
+		}
+
+		// SetBoneContainer allocates space for bone data but leaves it uninitialized.
 		DefaultLinkedInstanceInputNode->bIsCachedInputPoseInitialized = false;
 	}
 
