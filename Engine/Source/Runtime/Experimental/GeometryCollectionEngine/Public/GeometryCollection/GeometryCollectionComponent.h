@@ -1709,10 +1709,22 @@ private:
 	FTransform3f GetCurrentTransform(int32 Index) const;
 	void ComputeCurrentGlobalsMatrices(TArray<FTransform3f>& OutTransforms) const;
 
+	// whether RestTransforms holds an override that can stand in for the rest collection's transforms
+	bool HasMatchingRestTransformCount() const;
+
+	// whether a RestTransforms override that no longer matches the rest collection may be cleared right now
+	bool CanClearStaleRestTransforms() const;
+
+#if WITH_EDITOR
+	// drops a RestTransforms override saved before FixRestTransformsInGeometryCollectionComponent that no longer matches the rest collection
+	void ClearOutdatedRestTransforms();
+#endif
+
 	uint8 bInitializedRemovalDynamicAttribute : 1;
 	uint8 bEnableBoneSelection : 1;
 	uint8 IsObjectDynamic : 1;
 	uint8 IsObjectLoading : 1;
+	uint8 bRestTransformsNeedVersionFixup : 1;
 
 	int ViewLevel;
 
