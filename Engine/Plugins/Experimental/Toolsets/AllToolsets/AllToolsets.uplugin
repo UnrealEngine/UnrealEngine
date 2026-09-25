@@ -83,6 +83,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "InputToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "LiveCodingToolset",
 			"Enabled": true
 		},
