@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -12,6 +13,23 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	/// <summary>
+	/// How the struct property appeared in the code
+	/// </summary>
+	public enum UhtStructCppForm
+	{
+
+		/// <summary>
+		/// Structure name
+		/// </summary>
+		Struct,
+
+		/// <summary>
+		/// Verse tuple
+		/// </summary>
+		Tuple,
+	}
+
 	/// <summary>
 	/// FStructProperty
 	/// </summary>
@@ -45,15 +63,35 @@ namespace EpicGames.UHT.Types
 		public UhtScriptStruct ScriptStruct { get; set; }
 
 		/// <summary>
+		/// The form that the struct property appeared in the code
+		/// </summary>
+		[UhtElement]
+		public UhtStructCppForm CppForm { get; init; }
+
+		/// <summary>
 		/// Construct property
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
+		/// <param name="cppForm">The form the struct appeared in code</param>
 		/// <param name="scriptStruct">USTRUCT being referenced</param>
-		public UhtStructProperty(UhtPropertySettings propertySettings, UhtScriptStruct scriptStruct) : base(propertySettings)
+		public UhtStructProperty(UhtPropertySettings propertySettings, UhtStructCppForm cppForm, UhtScriptStruct scriptStruct) : base(propertySettings)
 		{
+			CppForm = cppForm;
 			ScriptStruct = scriptStruct;
 			HeaderFile.AddReferencedHeader(scriptStruct);
-			PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+			switch (cppForm)
+			{
+				case UhtStructCppForm.Struct:
+					PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+					break;
+
+				case UhtStructCppForm.Tuple:
+					PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+					break;
+
+				default:
+					throw new NotImplementedException();
+			}
 
 			UpdateCaps();
 		}
@@ -141,7 +179,19 @@ namespace EpicGames.UHT.Types
 					break;
 
 				default:
-					builder.Append($"{ScriptStruct.FullyQualifiedSourceName}");
+					switch (CppForm)
+					{
+						case UhtStructCppForm.Struct:
+							builder.Append($"{ScriptStruct.FullyQualifiedSourceName}");
+							break;
+
+						case UhtStructCppForm.Tuple:
+							builder.Append(TypeTokens);
+							break;
+
+						default:
+							throw new NotImplementedException();
+					}
 					break;
 			}
 			return builder;
@@ -205,7 +255,9 @@ namespace EpicGames.UHT.Types
 		{
 			if (other is UhtStructProperty otherObject)
 			{
-				return ScriptStruct == otherObject.ScriptStruct;
+				return
+					ScriptStruct == otherObject.ScriptStruct &&
+					CppForm == otherObject.CppForm;
 			}
 			return false;
 		}
@@ -279,6 +331,17 @@ namespace EpicGames.UHT.Types
 				.Require(')');
 			innerDefaultValue.Append("()");
 			return true;
+		}
+
+		/// <inheritdoc/>
+		public override void UpdateAnonymousType(UhtType anonymousType)
+		{
+			UhtScriptStruct? scriptStruct = anonymousType as UhtScriptStruct;
+			if (scriptStruct == null)
+			{
+				throw new UhtIceException("Attempt to update the struct but the supplied type isn't a struct");
+			}
+			ScriptStruct = scriptStruct;
 		}
 
 		#region Structure default value sanitizers
@@ -527,7 +590,8 @@ namespace EpicGames.UHT.Types
 		/// <param name="scriptStruct">USTRUCT being referenced</param>
 		/// <param name="templateWrapperName">The name of wrapping template type</param>
 		/// <param name="templateArgumentStruct">The path name of the type being managed by the template</param>
-		public UhtTemplateStructProperty(UhtPropertySettings propertySettings, UhtScriptStruct scriptStruct, string templateWrapperName, UhtScriptStruct templateArgumentStruct) : base(propertySettings, scriptStruct)
+		public UhtTemplateStructProperty(UhtPropertySettings propertySettings, UhtScriptStruct scriptStruct, string templateWrapperName, UhtScriptStruct templateArgumentStruct) 
+			: base(propertySettings, UhtStructCppForm.Struct, scriptStruct)
 		{
 			TemplateWrapperName = templateWrapperName;
 			TemplateArgumentStruct = templateArgumentStruct;
@@ -684,7 +748,7 @@ namespace EpicGames.UHT.Types
 			}
 			identifier.RedirectTypeIdentifier(args.Config);
 
-			UhtStructProperty instancedStructProperty = new(propertySettings, args.Session.FStateTreePropertyRef!);
+			UhtStructProperty instancedStructProperty = new(propertySettings, UhtStructCppForm.Struct, args.Session.FStateTreePropertyRef!);
 
 			// TStateTreePropertyRef supports UStructs, UClasses, enums and primitive types.
 			UhtType? foundType = propertySettings.Outer.FindSourceType(UhtFindOptions.TypesMask, identifier);

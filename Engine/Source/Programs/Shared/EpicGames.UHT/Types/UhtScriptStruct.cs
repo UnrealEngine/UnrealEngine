@@ -788,6 +788,11 @@ namespace EpicGames.UHT.Types
 		/// Mark the verse structure as persona constructible.
 		/// </summary>
 		VersePersonaConstructible = 1 << 6,
+
+		/// <summary>
+		/// The structure should be marked as a tuple in the UE declaration
+		/// </summary>
+		VerseTuple = 1 << 7,
 	}
 
 	/// <summary>

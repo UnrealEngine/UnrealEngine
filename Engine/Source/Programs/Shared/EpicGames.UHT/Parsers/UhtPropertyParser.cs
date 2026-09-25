@@ -1034,7 +1034,7 @@ namespace EpicGames.UHT.Parsers
 			}
 			else if (type is UhtScriptStruct scriptStruct)
 			{
-				property = new UhtStructProperty(propertySettings, scriptStruct);
+				property = new UhtStructProperty(propertySettings, UhtStructCppForm.Struct, scriptStruct);
 			}
 			else if (type is UhtFunction function)
 			{

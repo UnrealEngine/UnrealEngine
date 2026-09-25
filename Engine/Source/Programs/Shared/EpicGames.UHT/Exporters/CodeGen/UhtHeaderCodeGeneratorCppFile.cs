@@ -1003,6 +1003,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					verseClassFlags |= (uint)EVerseClassFlags.PersonaConstructible;
 				}
+				if (scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple))
+				{
+					verseClassFlags |= (uint)EVerseClassFlags.Tuple;
+				}
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
