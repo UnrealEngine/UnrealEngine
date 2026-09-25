@@ -1,0 +1,48 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "HAL/Platform.h" // IWYU pragma: keep
+
+#ifndef UE_WITH_UMG_DEBUGGING
+#define UE_WITH_UMG_DEBUGGING !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#endif
+
+#if UE_WITH_UMG_DEBUGGING
+
+#include "Delegates/Delegate.h"
+
+class UUserWidget;
+
+namespace UE::UMG
+{
+/**
+ * Debug-only broadcasts UUserWidget raises at lifetime milestones, for tooling such as the UMGToolSet
+ * widget lifetime log. Compiled out of Shipping and Test, so nothing shipped may depend on them.
+ */
+class FDebugging
+{
+public:
+	/** Grows instead of the delegate signature, so subscribers keep compiling when more context is added. */
+	struct FUserWidgetLifetimeArgs
+	{
+		UUserWidget* UserWidget = nullptr;
+	};
+
+	DECLARE_EVENT_OneParam(FDebugging, FUserWidgetLifetimeEvent, const FUserWidgetLifetimeArgs&);
+
+	/** NativeConstruct ran: the widget entered the Slate hierarchy. */
+	static UMG_API FUserWidgetLifetimeEvent OnUserWidgetConstructed;
+	static UMG_API void BroadcastUserWidgetConstructed(UUserWidget* UserWidget);
+
+	/** NativeDestruct ran: the widget left the Slate hierarchy. */
+	static UMG_API FUserWidgetLifetimeEvent OnUserWidgetDestructed;
+	static UMG_API void BroadcastUserWidgetDestructed(UUserWidget* UserWidget);
+
+	/** OnWidgetRebuilt ran: the widget's Slate tree was built. Precedes each Constructed. */
+	static UMG_API FUserWidgetLifetimeEvent OnUserWidgetRebuilt;
+	static UMG_API void BroadcastUserWidgetRebuilt(UUserWidget* UserWidget);
+};
+}
+
+#endif // UE_WITH_UMG_DEBUGGING
