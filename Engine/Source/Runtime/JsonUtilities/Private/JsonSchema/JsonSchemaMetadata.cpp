@@ -11,6 +11,7 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StrProperty.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 
@@ -639,6 +640,48 @@ namespace UE::JsonSchema::Metadata
 		}
 	}
 
+	// Unlike a UFunction parameter, a plain USTRUCT member has no "unset" state a caller must fill
+	// in: once the struct exists, every member already holds a well-defined value from the struct's
+	// own default constructor. Reflect that real value as the schema default, sourced directly from
+	// a default-constructed instance rather than from any UHT-captured metadata string (struct
+	// members have no such metadata -- that capture only ever happens for UFunction parameters).
+	void SetStructPropertyDefaultInPropertyMetadata(
+		const UScriptStruct* OwnerStruct, const FProperty* Property, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const TSharedRef<FJsonObject>& OutPropertyMetadata)
+	{
+		const FStructOnScope DefaultInstance(OwnerStruct);
+		if (!DefaultInstance.IsValid())
+		{
+			return;
+		}
+		const void* ValuePtr = Property->ContainerPtrToValuePtr<void>(DefaultInstance.GetStructMemory());
+
+		// A registered converter may have replaced this property's schema type; let it override the
+		// default too.
+		if (PropertyFilter.CustomCb && PropertyFilter.CustomCb->IsBound())
+		{
+			FString DefaultValueString;
+			Property->ExportTextItem_Direct(DefaultValueString, ValuePtr, nullptr, nullptr, PPF_None);
+			if (PropertyFilter.CustomCb->Execute(Property, DefaultValueString, OutPropertyMetadata))
+			{
+				return;
+			}
+		}
+
+		if (TSharedPtr<FJsonValue> DefaultValue = FJsonObjectConverter::UPropertyToJsonValue(const_cast<FProperty*>(Property), ValuePtr))
+		{
+			// An empty object/soft reference round-trips through ExportTextItem as the literal text
+			// "None" -- normalize it to a real JSON null, matching how an empty reference is
+			// represented everywhere else in the generated schema (e.g. an unset TOptional reference).
+			FString StringValue;
+			if (Property->IsA<FObjectPropertyBase>() && DefaultValue->TryGetString(StringValue) && StringValue == TEXT("None"))
+			{
+				DefaultValue = MakeShared<FJsonValueNull>();
+			}
+			OutPropertyMetadata->SetField(TEXT("default"), DefaultValue);
+		}
+	}
+
 	TSharedRef<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter)
 	{
 		const TSharedRef<FJsonObject> PropertyMetadata = MakeShared<FJsonObject>();
@@ -681,10 +724,22 @@ namespace UE::JsonSchema::Metadata
 		}
 #endif
 
-		// If function, add any parameter defaults.
-		if (const UFunction* PropertyOwnerFunction = Cast<UFunction>(Property->GetOwnerStruct()))
+		// GetOwnerStruct() walks up through any owning FField, so it also resolves for a container's
+		// inner/key/value property (FArrayProperty::Inner, FMapProperty/FSetProperty's key/value) --
+		// but that property's offset is relative to one container element, not to the owner's memory.
+		// Only handle genuine direct members, whose own Owner is the UStruct/UFunction itself.
+		if (Property->GetOwnerVariant().IsUObject())
 		{
-			SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyFilter, PropertyMetadata);
+			// If function, add any parameter defaults. Otherwise, if this is a plain USTRUCT member,
+			// reflect its real default-constructed value instead.
+			if (const UFunction* PropertyOwnerFunction = Cast<UFunction>(Property->GetOwnerStruct()))
+			{
+				SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyFilter, PropertyMetadata);
+			}
+			else if (const UScriptStruct* OwnerStruct = Cast<UScriptStruct>(Property->GetOwnerStruct()))
+			{
+				SetStructPropertyDefaultInPropertyMetadata(OwnerStruct, Property, PropertyFilter, PropertyMetadata);
+			}
 		}
 
 		return PropertyMetadata;
