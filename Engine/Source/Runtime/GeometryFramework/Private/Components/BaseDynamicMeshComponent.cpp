@@ -53,12 +53,30 @@ void UBaseDynamicMeshComponent::SetViewModeOverridesEnabled(bool bEnabled)
 }
 
 
+void UBaseDynamicMeshComponent::UpdateProxyRenderState()
+{
+	if (FBaseDynamicMeshSceneProxy* Proxy = GetBaseSceneProxy())
+	{
+		Proxy->UpdateComponentRenderState_GameThread();
+	}
+}
+
+void UBaseDynamicMeshComponent::SetWireframeColor(const FLinearColor& NewColor)
+{
+	if (WireframeColor != NewColor)
+	{
+		WireframeColor = NewColor;
+		UpdateProxyRenderState();
+	}
+}
+
 void UBaseDynamicMeshComponent::SetOverrideRenderMaterial(UMaterialInterface* Material)
 {
 	if (OverrideRenderMaterial != Material)
 	{
 		OverrideRenderMaterial = Material;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
@@ -68,6 +86,7 @@ void UBaseDynamicMeshComponent::ClearOverrideRenderMaterial()
 	{
 		OverrideRenderMaterial = nullptr;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
@@ -81,6 +100,7 @@ void UBaseDynamicMeshComponent::SetSecondaryRenderMaterial(UMaterialInterface* M
 	{
 		SecondaryRenderMaterial = Material;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
@@ -90,6 +110,7 @@ void UBaseDynamicMeshComponent::ClearSecondaryRenderMaterial()
 	{
 		SecondaryRenderMaterial = nullptr;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
@@ -99,6 +120,7 @@ void UBaseDynamicMeshComponent::SetOverrideWireframeRenderMaterial(UMaterialInte
 	{
 		WireframeMaterialOverride = Material;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
@@ -108,6 +130,7 @@ void UBaseDynamicMeshComponent::ClearOverrideWireframeRenderMaterial()
 	{
 		WireframeMaterialOverride = nullptr;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
@@ -117,6 +140,7 @@ void UBaseDynamicMeshComponent::SetOverrideSecondaryWireframeRenderMaterial(UMat
 	{
 		SecondaryWireframeMaterialOverride = Material;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
@@ -126,12 +150,17 @@ void UBaseDynamicMeshComponent::ClearOverrideSecondaryWireframeRenderMaterial()
 	{
 		SecondaryWireframeMaterialOverride = nullptr;
 		NotifyMaterialSetUpdated();
+		UpdateProxyRenderState();
 	}
 }
 
 void UBaseDynamicMeshComponent::SetSecondaryBuffersVisibility(bool bSecondaryVisibility)
 {
-	bDrawSecondaryBuffers = bSecondaryVisibility;
+	if (bDrawSecondaryBuffers != bSecondaryVisibility)
+	{
+		bDrawSecondaryBuffers = bSecondaryVisibility;
+		UpdateProxyRenderState();
+	}
 }
 
 bool UBaseDynamicMeshComponent::GetSecondaryBuffersVisibility() const
@@ -269,6 +298,20 @@ FMaterialRelevance UBaseDynamicMeshComponent::GetMaterialRelevance(EShaderPlatfo
 	if (SecondaryRenderMaterial)
 	{
 		Result |= SecondaryRenderMaterial->GetRelevance_Concurrent(InShaderPlatform);
+	}
+	// Per-slot overlay materials, if any are set, are already accounted for by the UMeshComponent
+	// implementation above (FMeshComponentHelper::GetMaterialRelevance). The global OverlayMaterial needs
+	// handling here for two reasons:
+	// 1. That helper skips the global OverlayMaterial when the per-slot overlay array is empty (its
+	//    all-slots-overridden check treats an empty array as fully overridden), so with no per-slot
+	//    overlays set, a translucent global overlay would get no translucency relevance and its overlay
+	//    pass would never be rendered.
+	// 2. The dynamic mesh scene proxies do not implement per-slot overlay rendering yet - they always
+	//    render the global OverlayMaterial when one is set - so its relevance is required even in the
+	//    all-slots-overridden case where the helper would deliberately skip it.
+	if (const UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial())
+	{
+		Result |= OverlayMaterialInterface->GetRelevance_Concurrent(InShaderPlatform);
 	}
 	return Result;
 }

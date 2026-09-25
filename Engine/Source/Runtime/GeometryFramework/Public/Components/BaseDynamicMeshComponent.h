@@ -241,6 +241,10 @@ protected:
 		unimplemented();
 	}
 
+	/**
+	 * Push the current rendering state (wireframe/color/material settings, etc) to the active scene proxy, if there is one. 
+	 */
+	GEOMETRYFRAMEWORK_API void UpdateProxyRenderState();
 
 
 	//===============================================================================================================
@@ -249,16 +253,25 @@ protected:
 	//
 public:
 	/**
-	 * If true, render the Wireframe on top of the Shaded Mesh
+	 * If true, render the Wireframe on top of the Shaded Mesh.
+	 * Use SetEnableWireframeRenderPass() to change this at runtime from C++; writing the field directly
+	 * will not update the scene proxy until the render state is next recreated.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dynamic Mesh Component|Rendering", meta = (DisplayName = "Wireframe Overlay") )
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetEnableWireframeRenderPass, Category = "Dynamic Mesh Component|Rendering", meta = (DisplayName = "Wireframe Overlay") )
 	bool bExplicitShowWireframe = false;
 
 	/**
 	 * Configure whether wireframe rendering is enabled or not
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
-	virtual void SetEnableWireframeRenderPass(bool bEnable) { bExplicitShowWireframe = bEnable; }
+	virtual void SetEnableWireframeRenderPass(bool bEnable)
+	{
+		if (bExplicitShowWireframe != bEnable)
+		{
+			bExplicitShowWireframe = bEnable;
+			UpdateProxyRenderState();
+		}
+	}
 
 	/**
 	 * @return true if wireframe rendering pass is enabled
@@ -267,10 +280,18 @@ public:
 	virtual bool GetEnableWireframeRenderPass() const { return bExplicitShowWireframe; }
 
 	/**
-	 * Constant Color used when Override Color Mode is set to Constant
+	 * Color used for the Wireframe Overlay rendering.
+	 * Use SetWireframeColor() to change this at runtime from C++; writing the field directly will not
+	 * update the scene proxy until the render state is next recreated.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dynamic Mesh Component|Rendering", meta = (DisplayName = "Wireframe Color"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetWireframeColor, Category = "Dynamic Mesh Component|Rendering", meta = (DisplayName = "Wireframe Color"))
 	FLinearColor WireframeColor = FLinearColor(0, 0.5f, 1.f);
+
+	/**
+	 * Configure the color used for the Wireframe Overlay rendering
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
+	GEOMETRYFRAMEWORK_API virtual void SetWireframeColor(const FLinearColor& NewColor);
 
 
 	//===============================================================================================================

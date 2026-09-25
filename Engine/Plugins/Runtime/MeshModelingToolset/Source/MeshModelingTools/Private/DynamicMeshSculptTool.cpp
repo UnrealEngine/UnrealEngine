@@ -243,7 +243,7 @@ void UDynamicMeshSculptTool::Setup()
 	// register watchers
 	ShowWireframeWatcher.Initialize(
 		[this]() { return ViewProperties->bShowWireframe; },
-		[this](bool bNewValue) { DynamicMeshComponent->bExplicitShowWireframe = bNewValue; }, ViewProperties->bShowWireframe);
+		[this](bool bNewValue) { DynamicMeshComponent->SetEnableWireframeRenderPass(bNewValue); }, ViewProperties->bShowWireframe);
 	MaterialModeWatcher.Initialize(
 		[this]() { return ViewProperties->MaterialMode; },
 		[this](EMeshEditingMaterialModes NewMode) { UpdateMaterialMode(NewMode); }, EMeshEditingMaterialModes::ExistingMaterial);
@@ -278,7 +278,7 @@ void UDynamicMeshSculptTool::Setup()
 		[this]() { return GizmoProperties->Rotation; },
 		[this](FQuat NewRotation) { UpdateGizmoFromProperties(); }, GizmoProperties->Rotation);
 
-	DynamicMeshComponent->bExplicitShowWireframe = ViewProperties->bShowWireframe;
+	DynamicMeshComponent->SetEnableWireframeRenderPass(ViewProperties->bShowWireframe);
 
 	// create proxy for plane gizmo, but not gizmo itself, as it only appears in FixedPlane brush mode
 	// listen for changes to the proxy and update the plane when that happens

@@ -292,7 +292,7 @@ bool UPreviewMesh::CalculateTangents()
 void UPreviewMesh::EnableWireframe(bool bEnable)
 {
 	check(DynamicMeshComponent);
-	DynamicMeshComponent->bExplicitShowWireframe = bEnable;
+	DynamicMeshComponent->SetEnableWireframeRenderPass(bEnable);
 }
 
 void UPreviewMesh::SetShadowsEnabled(bool bEnable)

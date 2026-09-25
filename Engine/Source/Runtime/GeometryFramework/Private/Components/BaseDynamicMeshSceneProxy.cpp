@@ -11,6 +11,7 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Engine/Engine.h"		// for GEngine definition
+#include "UnrealEngine.h"		// for GetCachedScalabilityCVars
 #include "MeshCardRepresentation.h"
 #include "MeshCardBuild.h"
 #include "DistanceFieldAtlas.h"
@@ -37,6 +38,22 @@ namespace UE::DynamicMesh
 	{
 		return CVarDynamicMeshComponent_AllowMeshCardGeneration.GetValueOnAnyThread() && FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel));
 	}
+
+	static FBaseDynamicMeshSceneProxy::FComponentRenderState MakeComponentRenderState(const UBaseDynamicMeshComponent* Component)
+	{
+		FBaseDynamicMeshSceneProxy::FComponentRenderState State;
+		State.OverrideRenderMaterial = Component->HasOverrideRenderMaterial(0) ? Component->GetOverrideRenderMaterial(0) : nullptr;
+		State.SecondaryRenderMaterial = Component->GetSecondaryRenderMaterial();
+		State.WireframeMaterialOverride = Component->HasOverrideWireframeRenderMaterial() ? Component->GetOverrideWireframeRenderMaterial() : nullptr;
+		State.SecondaryWireframeMaterialOverride = Component->HasOverrideSecondaryWireframeRenderMaterial() ? Component->GetOverrideSecondaryWireframeRenderMaterial() : nullptr;
+		State.OverlayMaterial = Component->GetOverlayMaterial();
+		State.OverlayMaterialMaxDrawDistance = Component->GetOverlayMaterialMaxDrawDistance();
+		State.WireframeColor = Component->WireframeColor;
+		State.ColorMode = Component->ColorMode;
+		State.bExplicitShowWireframe = Component->GetEnableWireframeRenderPass();
+		State.bDrawSecondaryBuffers = Component->GetSecondaryBuffersVisibility();
+		return State;
+	}
 }
 
 FBaseDynamicMeshSceneProxy::FBaseDynamicMeshSceneProxy(UBaseDynamicMeshComponent* Component)
@@ -56,7 +73,10 @@ FBaseDynamicMeshSceneProxy::FBaseDynamicMeshSceneProxy(UBaseDynamicMeshComponent
 	}
 
 	MeshRenderBufferSetConverter.bUsePerTriangleNormals = Component->GetFlatShadingEnabled();
-	
+
+	// safe to write directly here, the proxy has not been passed to the render thread yet
+	ComponentRenderState = UE::DynamicMesh::MakeComponentRenderState(Component);
+
 	SetCollisionData();
 
 	FMaterialRelevance MaterialRelevance = Component->GetMaterialRelevance(GetScene().GetShaderPlatform());
@@ -84,6 +104,19 @@ FBaseDynamicMeshSceneProxy::~FBaseDynamicMeshSceneProxy()
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FBaseDynamicMeshSceneProxy::UpdateComponentRenderState_GameThread()
+{
+	check(IsInGameThread());
+	FComponentRenderState NewState = UE::DynamicMesh::MakeComponentRenderState(ParentBaseComponent);
+	ENQUEUE_RENDER_COMMAND(FBaseDynamicMeshSceneProxyUpdateRenderState)(
+		[this, NewState](FRHICommandListImmediate& RHICmdList)
+	{
+		ComponentRenderState = NewState;
+		// Recache the mesh draw commands built from this state (see DrawStaticElements)
+		GetScene().UpdateCachedRenderStates(this);
+	});
+}
 
 FMeshRenderBufferSet* FBaseDynamicMeshSceneProxy::AllocateNewRenderBufferSet()
 {
@@ -194,7 +227,7 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
 	bool bIsWireframeViewMode = (AllowDebugViewmodes() && EngineShowFlags.Wireframe);
-	bool bWantWireframeOnShaded = ParentBaseComponent->GetEnableWireframeRenderPass();
+	bool bWantWireframeOnShaded = ComponentRenderState.bExplicitShowWireframe;
 	bool bWireframe = bIsWireframeViewMode || bWantWireframeOnShaded;
 	const bool bProxyIsSelected = IsSelected();
 
@@ -218,9 +251,9 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	FMaterialRenderProxy* WireframeMaterialProxy = nullptr;
 	if (bWireframe)
 	{
-		if(ParentBaseComponent->HasOverrideWireframeRenderMaterial())
+		if (ComponentRenderState.WireframeMaterialOverride != nullptr)
 		{
-			WireframeMaterialProxy = ParentBaseComponent->GetOverrideWireframeRenderMaterial()->GetRenderProxy();
+			WireframeMaterialProxy = ComponentRenderState.WireframeMaterialOverride->GetRenderProxy();
 		}
 		else
 		{
@@ -228,7 +261,7 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 			if (WireframeMaterial != nullptr)
 			{
 				FLinearColor UseWireframeColor = (bProxyIsSelected && (bWantWireframeOnShaded == false || bIsWireframeViewMode))  ?
-					GEngine->GetSelectedMaterialColor() : ParentBaseComponent->WireframeColor;
+					GEngine->GetSelectedMaterialColor() : ComponentRenderState.WireframeColor;
 				FColoredMaterialRenderProxy* WireframeMaterialInstance = new FColoredMaterialRenderProxy(
 					WireframeMaterial->GetRenderProxy(), UseWireframeColor);
 				Collector.RegisterOneFrameMaterialProxy(WireframeMaterialInstance);
@@ -245,9 +278,9 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	// If engine show flags aren't setting vertex color, also check if the component requested custom vertex color modes for the dynamic mesh
 	if (!ForceOverrideMaterialProxy)
 	{
-		const bool bVertexColor = ParentBaseComponent->ColorMode == EDynamicMeshComponentColorOverrideMode::VertexColors ||
-			ParentBaseComponent->ColorMode == EDynamicMeshComponentColorOverrideMode::Polygroups ||
-			ParentBaseComponent->ColorMode == EDynamicMeshComponentColorOverrideMode::Constant;
+		const bool bVertexColor = ComponentRenderState.ColorMode == EDynamicMeshComponentColorOverrideMode::VertexColors ||
+			ComponentRenderState.ColorMode == EDynamicMeshComponentColorOverrideMode::Polygroups ||
+			ComponentRenderState.ColorMode == EDynamicMeshComponentColorOverrideMode::Constant;
 		if (bVertexColor)
 		{
 			ForceOverrideMaterialProxy = UBaseDynamicMeshComponent::GetDefaultVertexColorMaterial_RenderThread()->GetRenderProxy();
@@ -258,17 +291,46 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 
 
 	FMaterialRenderProxy* SecondaryMaterialProxy = ForceOverrideMaterialProxy;
-	if (ParentBaseComponent->HasSecondaryRenderMaterial() && ForceOverrideMaterialProxy == nullptr)
+	if (ComponentRenderState.SecondaryRenderMaterial != nullptr && ForceOverrideMaterialProxy == nullptr)
 	{
-		SecondaryMaterialProxy = ParentBaseComponent->GetSecondaryRenderMaterial()->GetRenderProxy();
+		SecondaryMaterialProxy = ComponentRenderState.SecondaryRenderMaterial->GetRenderProxy();
 	}
-	bool bDrawSecondaryBuffers = ParentBaseComponent->GetSecondaryBuffersVisibility();
+	bool bDrawSecondaryBuffers = ComponentRenderState.bDrawSecondaryBuffers;
+
+	FMaterialRenderProxy* OverlayMaterialProxy = nullptr;
+	if (bIsWireframeViewMode == false && ComponentRenderState.OverlayMaterialMaxDrawDistance >= 0.0f)
+	{
+		if (ComponentRenderState.OverlayMaterial != nullptr)
+		{
+			OverlayMaterialProxy = ComponentRenderState.OverlayMaterial->GetRenderProxy();
+		}
+	}
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		if (VisibilityMap & (1 << ViewIndex))
 		{
 			const FSceneView* View = Views[ViewIndex];
+
+			// Distance-cull the overlay per view, matching the static draw path culling of overlay mesh
+			// batches (see FRelevancePacket in SceneVisibility.cpp): a positive max draw distance is scaled
+			// by the view distance scalability scale and the FOV-derived distance scale, and zero means
+			// no distance limit
+			FMaterialRenderProxy* UseOverlayMaterialProxy = OverlayMaterialProxy;
+			if (UseOverlayMaterialProxy != nullptr && EngineShowFlags.DistanceCulledPrimitives == false)
+			{
+				const float OverlayMaxDrawDistance = ComponentRenderState.OverlayMaterialMaxDrawDistance;
+				if (OverlayMaxDrawDistance > 0.0f && OverlayMaxDrawDistance != FLT_MAX)
+				{
+					const float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale
+						* GetCachedScalabilityCVars().CalculateFieldOfViewDistanceScale(View->DesiredFOV);
+					const float DistanceSquared = static_cast<float>((GetBounds().Origin - View->ViewMatrices.GetViewOrigin()).SizeSquared());
+					if (DistanceSquared > FMath::Square(OverlayMaxDrawDistance * MaxDrawDistanceScale))
+					{
+						UseOverlayMaterialProxy = nullptr;
+					}
+				}
+			}
 
 			// Draw the mesh.
 			for (FMeshRenderBufferSet* BufferSet : Buffers)
@@ -277,9 +339,9 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 				if (!MaterialProxy)
 				{
 					UMaterialInterface* UseMaterial = BufferSet->Material;
-					if (ParentBaseComponent->HasOverrideRenderMaterial(0))
+					if (ComponentRenderState.OverrideRenderMaterial != nullptr)
 					{
-						UseMaterial = ParentBaseComponent->GetOverrideRenderMaterial(0);
+						UseMaterial = ComponentRenderState.OverrideRenderMaterial;
 					}
 					MaterialProxy = UseMaterial->GetRenderProxy();
 				}
@@ -328,13 +390,46 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 						{
 							DrawBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, UseSecondaryMaterialProxy, /*bWireframe*/false, DepthPriority, ViewIndex, DynamicPrimitiveUniformBuffer);
 						}
-						FMaterialRenderProxy* UseSecondaryMaterialProxyWireFrame = ParentBaseComponent->HasOverrideSecondaryWireframeRenderMaterial() ? 
-							ParentBaseComponent->GetOverrideSecondaryWireframeRenderMaterial()->GetRenderProxy() : UseSecondaryMaterialProxy;
+						FMaterialRenderProxy* UseSecondaryMaterialProxyWireFrame = (ComponentRenderState.SecondaryWireframeMaterialOverride != nullptr) ?
+							ComponentRenderState.SecondaryWireframeMaterialOverride->GetRenderProxy() : UseSecondaryMaterialProxy;
 						DrawBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, UseSecondaryMaterialProxyWireFrame, /*bWireframe*/true, DepthPriority, ViewIndex, DynamicPrimitiveUniformBuffer);
 					}
 					else
 					{
 						DrawBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, UseSecondaryMaterialProxy, /*bWireframe*/false, DepthPriority, ViewIndex, DynamicPrimitiveUniformBuffer);
+					}
+				}
+
+			}
+
+			// Render the visible buffers a second time with the overlay material, if one is set. This is a
+			// separate pass over the buffer sets so that every overlay batch is submitted after every base
+			// batch: MeshIdInPrimitive (used to sort the overlay on top of the base mesh in the translucent
+			// pass) is assigned by FMeshElementCollector::AddMesh in submission order.
+			if (UseOverlayMaterialProxy != nullptr)
+			{
+				FDynamicPrimitiveUniformBuffer& OverlayPrimitiveUniformBuffer = Collector.AllocateOneFrameResource<FDynamicPrimitiveUniformBuffer>();
+				FPrimitiveUniformShaderParametersBuilder OverlayBuilder;
+				BuildUniformShaderParameters(OverlayBuilder);
+				OverlayPrimitiveUniformBuffer.Set(Collector.GetRHICommandList(), OverlayBuilder);
+
+				for (FMeshRenderBufferSet* BufferSet : Buffers)
+				{
+					if (BufferSet->TriangleCount == 0)
+					{
+						continue;
+					}
+
+					// lock buffers so that they aren't modified while we are submitting them
+					FScopeLock BuffersLock(&BufferSet->BuffersLock);
+
+					if (BufferSet->IndexBuffer.Indices.Num() > 0)
+					{
+						DrawOverlayBatch(Collector, *BufferSet, BufferSet->IndexBuffer, UseOverlayMaterialProxy, DepthPriority, ViewIndex, OverlayPrimitiveUniformBuffer);
+					}
+					if (bDrawSecondaryBuffers && BufferSet->SecondaryIndexBuffer.Indices.Num() > 0)
+					{
+						DrawOverlayBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, UseOverlayMaterialProxy, DepthPriority, ViewIndex, OverlayPrimitiveUniformBuffer);
 					}
 				}
 			}
@@ -426,7 +521,7 @@ void FBaseDynamicMeshSceneProxy::GetCollisionDynamicMeshElements(TArray<FMeshRen
 
 			if((bDrawSimpleCollision || bDrawSimpleWireframeCollision))
 			{
-				if (ParentBaseComponent->GetBodySetup())
+				if (bHasBodySetup)
 				{
 					// Avoid zero scaling, otherwise GeomTransform below will assert
 					if (FMath::Abs(GetLocalToWorld().Determinant()) > UE_SMALL_NUMBER)
@@ -463,25 +558,30 @@ void FBaseDynamicMeshSceneProxy::GetCollisionDynamicMeshElements(TArray<FMeshRen
 
 }
 
-void FBaseDynamicMeshSceneProxy::DrawBatch(FMeshElementCollector& Collector, const FMeshRenderBufferSet& RenderBuffers, const FDynamicMeshIndexBuffer32& IndexBuffer, FMaterialRenderProxy* UseMaterial, bool bWireframe, ESceneDepthPriorityGroup DepthPriority, int ViewIndex, FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const
+void FBaseDynamicMeshSceneProxy::InitializeMeshBatch(FMeshBatch& Mesh, const FMeshRenderBufferSet& RenderBuffers, const FDynamicMeshIndexBuffer32& IndexBuffer, FMaterialRenderProxy* UseMaterial, ESceneDepthPriorityGroup DepthPriority, FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const
 {
-	FMeshBatch& Mesh = Collector.AllocateMesh();
 	FMeshBatchElement& BatchElement = Mesh.Elements[0];
 	BatchElement.IndexBuffer = &IndexBuffer;
-	Mesh.bWireframe = bWireframe;
-	Mesh.bDisableBackfaceCulling = bTwoSided;
-	Mesh.VertexFactory = &RenderBuffers.VertexFactory;
-	Mesh.MaterialRenderProxy = UseMaterial;
-
 	BatchElement.PrimitiveUniformBufferResource = &DynamicPrimitiveUniformBuffer.UniformBuffer;
-
 	BatchElement.FirstIndex = 0;
 	BatchElement.NumPrimitives = IndexBuffer.Indices.Num() / 3;
 	BatchElement.MinVertexIndex = 0;
 	BatchElement.MaxVertexIndex = RenderBuffers.PositionVertexBuffer.GetNumVertices() - 1;
+
+	Mesh.bDisableBackfaceCulling = bTwoSided;
+	Mesh.VertexFactory = &RenderBuffers.VertexFactory;
+	Mesh.MaterialRenderProxy = UseMaterial;
 	Mesh.ReverseCulling = IsLocalToWorldDeterminantNegative();
 	Mesh.Type = PT_TriangleList;
 	Mesh.DepthPriorityGroup = DepthPriority;
+}
+
+void FBaseDynamicMeshSceneProxy::DrawBatch(FMeshElementCollector& Collector, const FMeshRenderBufferSet& RenderBuffers, const FDynamicMeshIndexBuffer32& IndexBuffer, FMaterialRenderProxy* UseMaterial, bool bWireframe, ESceneDepthPriorityGroup DepthPriority, int ViewIndex, FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const
+{
+	FMeshBatch& Mesh = Collector.AllocateMesh();
+	InitializeMeshBatch(Mesh, RenderBuffers, IndexBuffer, UseMaterial, DepthPriority, DynamicPrimitiveUniformBuffer);
+
+	Mesh.bWireframe = bWireframe;
 	// if this is a wireframe draw pass then we do not want to apply View Mode Overrides
 	Mesh.bCanApplyViewModeOverrides = (bWireframe) ? false : this->bEnableViewModeOverrides;
 
@@ -498,7 +598,26 @@ void FBaseDynamicMeshSceneProxy::DrawBatch(FMeshElementCollector& Collector, con
 		VirtualMesh.RuntimeVirtualTextureMaterialType = (uint32)MaterialType;
 		Collector.AddMesh(ViewIndex, VirtualMesh);
 	}
-	
+
+	Collector.AddMesh(ViewIndex, Mesh);
+}
+
+void FBaseDynamicMeshSceneProxy::DrawOverlayBatch(FMeshElementCollector& Collector, const FMeshRenderBufferSet& RenderBuffers, const FDynamicMeshIndexBuffer32& IndexBuffer, FMaterialRenderProxy* UseMaterial, ESceneDepthPriorityGroup DepthPriority, int ViewIndex, FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const
+{
+	FMeshBatch& Mesh = Collector.AllocateMesh();
+	InitializeMeshBatch(Mesh, RenderBuffers, IndexBuffer, UseMaterial, DepthPriority, DynamicPrimitiveUniformBuffer);
+
+	Mesh.bWireframe = false;
+	Mesh.bCanApplyViewModeOverrides = false;
+
+	// batch flags matching the overlay mesh batch setup in FStaticMeshSceneProxy
+	Mesh.bOverlayMaterial = true;
+	Mesh.CastShadow = false;
+	Mesh.bSelectable = false;
+
+	// Note: MeshIdInPrimitive (used to sort the overlay on top of the base mesh in the translucent pass)
+	// is assigned by FMeshElementCollector::AddMesh in submission order, so this relies on the overlay
+	// batches being added after all base mesh batches (see GetDynamicMeshElements).
 	Collector.AddMesh(ViewIndex, Mesh);
 }
 
@@ -534,7 +653,7 @@ bool FBaseDynamicMeshSceneProxy::AllowStaticDrawPath(const FSceneView* View) con
 		return true;
 	}
 	const FEngineShowFlags& EngineShowFlags = View->Family->EngineShowFlags;
-	bool bWantWireframeOnShaded = ParentBaseComponent->GetEnableWireframeRenderPass();
+	bool bWantWireframeOnShaded = ComponentRenderState.bExplicitShowWireframe;
 	bool bWireframe = EngineShowFlags.Wireframe || bWantWireframeOnShaded;
 	if (bWireframe)
 	{
@@ -549,7 +668,7 @@ bool FBaseDynamicMeshSceneProxy::AllowStaticDrawPath(const FSceneView* View) con
 		return false;
 	}
 	bool bIsSelected = IsSelected();
-	bool bColorOverrides = (bIsSelected && EngineShowFlags.VertexColors) || (ParentBaseComponent->ColorMode != EDynamicMeshComponentColorOverrideMode::None);
+	bool bColorOverrides = (bIsSelected && EngineShowFlags.VertexColors) || (ComponentRenderState.ColorMode != EDynamicMeshComponentColorOverrideMode::None);
 	return !bColorOverrides;
 }
 
@@ -563,20 +682,16 @@ void FBaseDynamicMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterfac
 		return;
 	}
 
-	UMaterialInterface* UseSecondaryMaterial = nullptr;
-	if (ParentBaseComponent->HasSecondaryRenderMaterial())
-	{
-		UseSecondaryMaterial = ParentBaseComponent->GetSecondaryRenderMaterial();
-	}
-	bool bDrawSecondaryBuffers = ParentBaseComponent->GetSecondaryBuffersVisibility();
-
 	ESceneDepthPriorityGroup DepthPriority = SDPG_World;
-	
+
+	// negative max draw distance disables overlay rendering
+	const bool bDrawOverlayMaterial = (ComponentRenderState.OverlayMaterial != nullptr) && (ComponentRenderState.OverlayMaterialMaxDrawDistance >= 0.0f);
+
 	const int32 NumRuntimeVirtualTextureTypes = RuntimeVirtualTextureMaterialTypes.Num();
 
 	TArray<FMeshRenderBufferSet*> Buffers;
 	GetActiveRenderBufferSets(Buffers);
-	PDI->ReserveMemoryForMeshes(Buffers.Num() * (1 + NumRuntimeVirtualTextureTypes));
+	PDI->ReserveMemoryForMeshes(Buffers.Num() * ((bDrawOverlayMaterial ? 2 : 1) + NumRuntimeVirtualTextureTypes));
 
 	// Draw the mesh.
 	int32 SectionIndexCounter = 0;
@@ -588,9 +703,9 @@ void FBaseDynamicMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterfac
 		}
 
 		UMaterialInterface* UseMaterial = BufferSet->Material;
-		if (ParentBaseComponent->HasOverrideRenderMaterial(0))
+		if (ComponentRenderState.OverrideRenderMaterial != nullptr)
 		{
-			UseMaterial = ParentBaseComponent->GetOverrideRenderMaterial(0);
+			UseMaterial = ComponentRenderState.OverrideRenderMaterial;
 		}
 		FMaterialRenderProxy* MaterialProxy = UseMaterial->GetRenderProxy();
 
@@ -643,6 +758,22 @@ void FBaseDynamicMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterfac
 		}
 
 		PDI->DrawMesh(MeshBatch, FLT_MAX);
+
+		// render the mesh a second time with the overlay material blended on top, if one is set
+		// (see the matching overlay mesh batch setup in FStaticMeshSceneProxy::DrawStaticElements)
+		if (bDrawOverlayMaterial)
+		{
+			FMeshBatch OverlayMeshBatch(MeshBatch);
+			OverlayMeshBatch.bOverlayMaterial = true;
+			OverlayMeshBatch.CastShadow = false;
+			OverlayMeshBatch.bSelectable = false;
+			OverlayMeshBatch.bCanApplyViewModeOverrides = false;
+			OverlayMeshBatch.MaterialRenderProxy = ComponentRenderState.OverlayMaterial->GetRenderProxy();
+			// make sure the overlay is always rendered on top of the base mesh batches
+			OverlayMeshBatch.MeshIdInPrimitive += Buffers.Num();
+			// Reuse the mesh ScreenSize as the cull distance for the overlay (matching the static mesh scene proxy)
+			PDI->DrawMesh(OverlayMeshBatch, ComponentRenderState.OverlayMaterialMaxDrawDistance);
+		}
 	}
 
 }
@@ -655,11 +786,13 @@ void FBaseDynamicMeshSceneProxy::SetCollisionData()
 	bHasCollisionData = true;
 	bOwnerIsNull = ParentBaseComponent->GetOwner() == nullptr;
 	bHasComplexMeshData = false;
+	bHasBodySetup = false;
 	if (UBodySetup* BodySetup = ParentBaseComponent->GetBodySetup())
 	{
+		bHasBodySetup = true;
 		CollisionTraceFlag = BodySetup->GetCollisionTraceFlag();
 		CachedAggGeom = BodySetup->AggGeom;
-		
+
 		if (IInterface_CollisionDataProvider* CDP = Cast<IInterface_CollisionDataProvider>(ParentBaseComponent))
 		{
 			bHasComplexMeshData = CDP->ContainsPhysicsTriMeshData(BodySetup->bMeshCollideAll);
@@ -697,20 +830,20 @@ void FBaseDynamicMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstan
 
 	// will use this material instead of any others below, if it becomes non-null
 	UMaterialInterface* ForceOverrideMaterial = nullptr;
-	const bool bVertexColor = ParentBaseComponent->ColorMode == EDynamicMeshComponentColorOverrideMode::VertexColors ||
-		ParentBaseComponent->ColorMode == EDynamicMeshComponentColorOverrideMode::Polygroups ||
-		ParentBaseComponent->ColorMode == EDynamicMeshComponentColorOverrideMode::Constant;
+	const bool bVertexColor = ComponentRenderState.ColorMode == EDynamicMeshComponentColorOverrideMode::VertexColors ||
+		ComponentRenderState.ColorMode == EDynamicMeshComponentColorOverrideMode::Polygroups ||
+		ComponentRenderState.ColorMode == EDynamicMeshComponentColorOverrideMode::Constant;
 	if (bVertexColor)
 	{
 		ForceOverrideMaterial = UBaseDynamicMeshComponent::GetDefaultVertexColorMaterial_RenderThread();
 	}
 
 	UMaterialInterface* UseSecondaryMaterial = ForceOverrideMaterial;
-	if (ParentBaseComponent->HasSecondaryRenderMaterial() && ForceOverrideMaterial == nullptr)
+	if (ComponentRenderState.SecondaryRenderMaterial != nullptr && ForceOverrideMaterial == nullptr)
 	{
-		UseSecondaryMaterial = ParentBaseComponent->GetSecondaryRenderMaterial();
+		UseSecondaryMaterial = ComponentRenderState.SecondaryRenderMaterial;
 	}
-	bool bDrawSecondaryBuffers = ParentBaseComponent->GetSecondaryBuffersVisibility();
+	bool bDrawSecondaryBuffers = ComponentRenderState.bDrawSecondaryBuffers;
 
 	// is it safe to share this between primary and secondary raytracing batches?
 	FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer = Collector.AllocateOneFrameResource<FDynamicPrimitiveUniformBuffer>();
@@ -722,9 +855,9 @@ void FBaseDynamicMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstan
 	for (FMeshRenderBufferSet* BufferSet : Buffers)
 	{
 		UMaterialInterface* UseMaterial = BufferSet->Material;
-		if (ParentBaseComponent->HasOverrideRenderMaterial(0))
+		if (ComponentRenderState.OverrideRenderMaterial != nullptr)
 		{
-			UseMaterial = ParentBaseComponent->GetOverrideRenderMaterial(0);
+			UseMaterial = ComponentRenderState.OverrideRenderMaterial;
 		}
 		if (ForceOverrideMaterial)
 		{

@@ -535,8 +535,8 @@ void UEditUVIslandsTool::PrecomputeTopology()
 
 void UEditUVIslandsTool::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	//DynamicMeshComponent->bExplicitShowWireframe = TransformProps->bShowWireframe;
-	DynamicMeshComponent->bExplicitShowWireframe = false;
+	//DynamicMeshComponent->SetEnableWireframeRenderPass(TransformProps->bShowWireframe);
+	DynamicMeshComponent->SetEnableWireframeRenderPass(false);
 
 	SelectionMechanic->Render(RenderAPI);
 }

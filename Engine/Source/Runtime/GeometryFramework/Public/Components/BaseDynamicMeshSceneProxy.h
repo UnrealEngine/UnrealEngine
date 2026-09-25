@@ -26,6 +26,7 @@ class FDynamicPrimitiveUniformBuffer;
 class FMaterialRenderProxy;
 class UMaterialInterface;
 class FCardRepresentationData;
+struct FMeshBatch;
 
 
 
@@ -40,7 +41,35 @@ class FBaseDynamicMeshSceneProxy : public FPrimitiveSceneProxy
 	using FIndex2i = UE::Geometry::FIndex2i;
 	using FIndex3i = UE::Geometry::FIndex3i;
 public:
+	// Should only be accessed from the game thread (eg when initializing/updating render buffers).
+	// Draw functions running on the render thread must use ComponentRenderState instead.
 	UBaseDynamicMeshComponent* ParentBaseComponent;
+
+	/**
+	 * Mirror of the UBaseDynamicMeshComponent rendering state read by the draw functions, so that
+	 * the render thread never reads the component directly. Copied from the component on proxy
+	 * creation, and refreshed via UpdateComponentRenderState_GameThread() when the component
+	 * changes state without recreating its proxy.
+	 */
+	struct FComponentRenderState
+	{
+		UMaterialInterface* OverrideRenderMaterial = nullptr;
+		UMaterialInterface* SecondaryRenderMaterial = nullptr;
+		UMaterialInterface* WireframeMaterialOverride = nullptr;
+		UMaterialInterface* SecondaryWireframeMaterialOverride = nullptr;
+		UMaterialInterface* OverlayMaterial = nullptr;
+		float OverlayMaterialMaxDrawDistance = 0.0f;
+		FLinearColor WireframeColor = FLinearColor(0.0f, 0.5f, 1.0f);
+		EDynamicMeshComponentColorOverrideMode ColorMode = EDynamicMeshComponentColorOverrideMode::None;
+		bool bExplicitShowWireframe = false;
+		bool bDrawSecondaryBuffers = true;
+	};
+
+	/**
+	 * Re-copy the component rendering state mirrored in ComponentRenderState. Must be called on the
+	 * game thread; the new state is applied to the proxy via a render command.
+	 */
+	GEOMETRYFRAMEWORK_API void UpdateComponentRenderState_GameThread();
 
 	/**
 	* Utility to initialize and update the mesh render buffers from a mesh with overlays
@@ -50,6 +79,10 @@ public:
 
 
 protected:
+	// Mirrored component rendering state used by the draw functions. Written on the render thread
+	// (initialized on proxy creation, updated by UpdateComponentRenderState_GameThread commands).
+	FComponentRenderState ComponentRenderState;
+
 	// Set of currently-allocated RenderBuffers. We own these pointers and must clean them up.
 	// Must guard access with AllocatedSetsLock!!
 	TSet<FMeshRenderBufferSet*> AllocatedBufferSets;
@@ -271,6 +304,18 @@ public:
 	// Whether to allow use of the static draw path. If false, the dynamic draw path will be used instead.
 	GEOMETRYFRAMEWORK_API virtual bool AllowStaticDrawPath(const FSceneView* View) const;
 
+private:
+	/**
+	 * Fill the FMeshBatch fields shared by all of the single-frame batches drawn for a FMeshRenderBufferSet
+	 */
+	void InitializeMeshBatch(FMeshBatch& Mesh,
+		const FMeshRenderBufferSet& RenderBuffers,
+		const FDynamicMeshIndexBuffer32& IndexBuffer,
+		FMaterialRenderProxy* UseMaterial,
+		ESceneDepthPriorityGroup DepthPriority,
+		FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const;
+
+public:
 	/**
 	 * Draw a single-frame FMeshBatch for a FMeshRenderBufferSet
 	 */
@@ -279,6 +324,18 @@ public:
 		const FDynamicMeshIndexBuffer32& IndexBuffer,
 		FMaterialRenderProxy* UseMaterial,
 		bool bWireframe,
+		ESceneDepthPriorityGroup DepthPriority,
+		int ViewIndex,
+		FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const;
+
+	/**
+	 * Draw a single-frame FMeshBatch for a FMeshRenderBufferSet with the component's Overlay Material,
+	 * ie the mesh rendered a second time with the overlay blended on top (see UMeshComponent::OverlayMaterial)
+	 */
+	GEOMETRYFRAMEWORK_API void DrawOverlayBatch(FMeshElementCollector& Collector,
+		const FMeshRenderBufferSet& RenderBuffers,
+		const FDynamicMeshIndexBuffer32& IndexBuffer,
+		FMaterialRenderProxy* UseMaterial,
 		ESceneDepthPriorityGroup DepthPriority,
 		int ViewIndex,
 		FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const;
@@ -362,6 +419,8 @@ private:
 	bool bOwnerIsNull = true;
 	/** Whether the collision data has been set up for rendering */
 	bool bHasCollisionData = false;
+	/** Whether the component had a BodySetup when the collision data was cached */
+	bool bHasBodySetup = false;
 	/** Whether a complex collision mesh is available */
 	bool bHasComplexMeshData = false;
 	/** Collision trace flags */

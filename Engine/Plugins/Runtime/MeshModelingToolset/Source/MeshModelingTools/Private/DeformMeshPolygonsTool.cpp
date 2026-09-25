@@ -1610,7 +1610,7 @@ void UDeformMeshPolygonsTool::Render(IToolsContextRenderAPI* RenderAPI)
 	GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(CameraState);
 	GetActiveQuickTransformer()->UpdateCameraState(CameraState);
 
-	DynamicMeshComponent->bExplicitShowWireframe = TransformProps->bShowWireframe;
+	DynamicMeshComponent->SetEnableWireframeRenderPass(TransformProps->bShowWireframe);
 	FDynamicMesh3* TargetMesh                    = DynamicMeshComponent->GetMesh();
 
 	PolyEdgesRenderer.BeginFrame(RenderAPI, CameraState);

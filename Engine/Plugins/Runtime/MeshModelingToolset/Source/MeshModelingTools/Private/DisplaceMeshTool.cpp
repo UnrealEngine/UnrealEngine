@@ -1012,7 +1012,7 @@ void UDisplaceMeshTool::Setup()
 	DynamicMeshComponent->SetupAttachment(PreviewMeshActor->GetRootComponent());
 	DynamicMeshComponent->RegisterComponent();
 	DynamicMeshComponent->SetWorldTransform((FTransform)UE::ToolTarget::GetLocalToWorldTransform(Target));
-	DynamicMeshComponent->bExplicitShowWireframe = CommonProperties->bShowWireframe;
+	DynamicMeshComponent->SetEnableWireframeRenderPass(CommonProperties->bShowWireframe);
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(DynamicMeshComponent, Target);
 
 	// transfer materials
@@ -1307,7 +1307,7 @@ void UDisplaceMeshTool::OnPropertyModified(UObject* PropertySet, FProperty* Prop
 		}
 		else if (PropName == GET_MEMBER_NAME_CHECKED(UDisplaceMeshCommonProperties, bShowWireframe))
 		{
-			DynamicMeshComponent->bExplicitShowWireframe = CommonProperties->bShowWireframe;
+			DynamicMeshComponent->SetEnableWireframeRenderPass(CommonProperties->bShowWireframe);
 		}
 		else if (PropName == GET_MEMBER_NAME_CHECKED(UDisplaceMeshSineWaveProperties, SineWaveFrequency))
 		{
