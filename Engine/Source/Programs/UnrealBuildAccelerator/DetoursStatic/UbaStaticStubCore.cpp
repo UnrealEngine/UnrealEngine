@@ -51,6 +51,7 @@ STUB_STR(s_envPrefix,    "UBA_COMID=");
 STUB_STR(s_envLogPrefix, "UBA_LOGFILE=");
 STUB_STR(s_envCwdPrefix, "UBA_CWD=");
 STUB_STR(s_envRemotePrefix, "UBA_REMOTE=");
+STUB_STR(s_envOwnerPrefix, "UBA_SESSION_PROCESS=");
 STUB_STR(s_msgNoEnv,    "[uba_stub] no UBA_COMID; pass-through\n");
 STUB_STR(s_msgBadVal,   "[uba_stub] UBA_COMID malformed (expected <uid>+<offset>)\n");
 STUB_STR(s_msgOpenFail, "[uba_stub] shm openat failed\n");
@@ -1732,19 +1733,18 @@ void DetourCore(char** envp)
 		g_altStackTop  = g_altStackBase + kAltStackBytes;
 	}
 
-	// PR_SET_PDEATHSIG=SIGHUP (catchable, NOT SIGKILL) so a dying child still runs SYS_exit_group → MessageType_Exit. Under SIGKILL the exit handshake is dropped.
-	(void)RawSyscall6(157 /* SYS_prctl */, 1 /* PR_SET_PDEATHSIG */, 1 /* SIGHUP */, 0, 0, 0, 0);
-
-	// Single envp pass: UBA_COMID, UBA_LOGFILE, UBA_CWD, UBA_REMOTE.
+	// Single envp pass: UBA_COMID, UBA_LOGFILE, UBA_CWD, UBA_REMOTE, UBA_SESSION_PROCESS.
 	const char* value   = 0;
 	const char* logPath = 0;
 	const char* cwdPath = 0;
+	const char* ownerTag = 0;
 	for (char** p = envp; *p; ++p)
 	{
 		if      (!value           && StubStartsWith(*p, s_envPrefix))       value   = *p + sizeof(s_envPrefix)       - 1;
 		else if (!logPath         && StubStartsWith(*p, s_envLogPrefix))    logPath = *p + sizeof(s_envLogPrefix)    - 1;
 		else if (!cwdPath         && StubStartsWith(*p, s_envCwdPrefix))    cwdPath = *p + sizeof(s_envCwdPrefix)    - 1;
 		else if (!g_runningRemote && StubStartsWith(*p, s_envRemotePrefix)) g_runningRemote = true;
+		else if (!ownerTag        && StubStartsWith(*p, s_envOwnerPrefix))  ownerTag = *p + sizeof(s_envOwnerPrefix) - 1;
 	}
 
 	// Mirror LD_PRELOAD (UbaDetoursMainPosix.cpp:170): chdir into UBA_CWD so AT_FDCWD-relative paths resolve against the session's intended dir, not parent's.
@@ -1761,6 +1761,13 @@ void DetourCore(char** envp)
 	}
 
 	if (!value) { StubWrite(2, s_msgNoEnv, sizeof(s_msgNoEnv) - 1); return; }
+
+	// Match preload policy: intermediate parents may exit before their helpers.
+	// The owner's orphan reaper still covers the whole process tree.
+	u64 ownerPid = 0;
+	if (ownerTag && ParseU64Dec(&ownerTag, &ownerPid) && ownerPid > 0
+		&& (*ownerTag == ':' || !*ownerTag) && ownerPid == (u64)RawSyscall0(110 /* SYS_getppid */))
+		(void)RawSyscall6(157 /* SYS_prctl */, 1 /* PR_SET_PDEATHSIG */, 1 /* SIGHUP */, 0, 0, 0, 0);
 
 	// Parse "<uid>+<offset>".
 	u64 uid = 0, offset = 0;
