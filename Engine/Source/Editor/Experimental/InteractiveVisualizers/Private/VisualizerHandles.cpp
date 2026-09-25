@@ -2,6 +2,7 @@
 
 #include "VisualizerHandles.h"
 
+#include "HAL/IConsoleManager.h"
 #include "PrimitiveDrawInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
@@ -13,6 +14,13 @@ namespace UE::InteractiveVisualizers
 
 namespace VisualizerHandlesLocals
 {
+	bool bEnableManipulators = false;
+	FAutoConsoleVariableRef CVarEnableManipulators(
+		TEXT("Editor.ITFVisualizer.EnableManipulators"),
+		bEnableManipulators,
+		TEXT("If false, ITF visualizers draw no manipulator handles and none can be picked.\n")
+	);
+
 	constexpr double HandleSelectedRingScale = 2.0;
 	constexpr int32 HandleSelectedRingSides = 24;
 
@@ -71,6 +79,11 @@ namespace VisualizerHandlesLocals
 		return Metrics;
 	}
 
+}
+
+bool AreVisualizerManipulatorsEnabled()
+{
+	return VisualizerHandlesLocals::bEnableManipulators;
 }
 
 FColor GetVisualizerHandleColor(EVisualizerHandleState State)

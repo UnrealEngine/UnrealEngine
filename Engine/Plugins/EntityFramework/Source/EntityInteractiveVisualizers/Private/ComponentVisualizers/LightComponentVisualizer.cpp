@@ -3,8 +3,7 @@
 #include "ComponentVisualizers/LightComponentVisualizer.h"
 
 #include "CapsuleLightEntityComponent.h"
-#include "ComponentVisualizers/LightTransformers.h"
-#include "ComponentVisualizers/VersePropertyAccessors.h"
+#include "ComponentVisualizers/VerseHandleProperties.h"
 #include "Components/RectLightComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "DirectionalLightEntityComponent.h"
@@ -51,16 +50,49 @@ namespace LightComponentVisualizerLocals
 	constexpr float DirectionalArrowSize = 20.0f;
 
 	// Fixed rather than scaled by the attenuation radius, so the toggle stays the same object to click.
-	constexpr float CastShadowsArrowLength = 200.0f;
-	constexpr float CastShadowsArrowSize = 20.0f;
+	constexpr double CastShadowsArrowLength = 200.0;
+	constexpr double CastShadowsArrowSize = 20.0;
 
 	constexpr FColor CastShadowsEnabledColor(255, 220, 130);
 	constexpr FColor CastShadowsDisabledColor(110, 110, 110);
 
-	// Fractions of the distance the handle sits at, so guides scale with whatever shape they belong to.
-	constexpr double HandleTrajectoryDashScale = 0.03;
+	/** Reach a light falls back to when its optional _AttenuationRadius holds none. */
+	constexpr double DefaultAttenuationRadius = 1000.0;
 
-	constexpr double HandleTrajectoryOvershootScale = 0.25;
+	/** The UIMin/UIMax on ULocalLightComponent::AttenuationRadius; the property has no hard clamp. */
+	constexpr double MinDraggableAttenuationRadius = 8.0;
+	constexpr double MaxDraggableAttenuationRadius = 16384.0;
+
+	/** The UIMin/UIMax shared by the point and rect light source dimensions. */
+	constexpr double MinDraggableSourceSize = 0.0;
+	constexpr double MaxDraggableSourceSize = 1000.0;
+
+	/** URectLightComponent::SetBarnDoorLength's own floor. */
+	constexpr double MinDraggableBarnDoorLength = 0.1;
+
+	/** The verse default, used as a floor so a rectangle dragged to nothing cannot freeze the flap. */
+	constexpr double DefaultBarnDoorLength = 20.0;
+
+	constexpr double MinBarnDoorAngleDegrees = 0.0;
+	constexpr double MaxBarnDoorAngleDegrees = 90.0;
+
+	/** Verse authoring range; the renderer's wider 88.9 clamp is only a safety limit. */
+	constexpr double MinOuterConeAngleDegrees = 1.0;
+	constexpr double MaxOuterConeAngleDegrees = 80.0;
+	constexpr double MinInnerConeAngleDegrees = 0.0;
+	constexpr double MaxInnerConeAngleDegrees = 80.0;
+
+	/** Placement floor only: on the axis a cone handle coincides with the attenuation one and loses the pick. */
+	constexpr double MinConeHandleAngleDegrees = 2.0;
+
+	/** Held off the origin, so a source shape dragged to zero still leaves something to grab. */
+	constexpr double MinSourceHandleOffset = 2.0;
+
+	/** A handle on a half extent: the drawn shape grows from both sides, so the value moves twice as fast. */
+	constexpr double HalfExtentValuePerUnitOffset = 2.0;
+
+	/** Floors the depth a unit of flap length contributes, so a flap opened flat leaves its handle in front of the source. */
+	constexpr double MinBarnDoorDepthPerUnitLength = 0.25;
 
 	template <typename TLight>
 	double GetAttenuationRadiusOrDefault(TLight& Light)
@@ -68,97 +100,144 @@ namespace LightComponentVisualizerLocals
 		return Light.GetAttenuationRadius(Eaccessor{}).Get(DefaultAttenuationRadius);
 	}
 
-	const FVerseBoolAccessor& GetCastShadowsAccessor()
+	/** Held at the inner cone angle, so a drag cannot push past it and drag it down in turn. */
+	double GetMinDraggableOuterConeAngleDegrees(verse::spot_light_component& Spot)
 	{
-		// The storage field, not the accessor-backed alias that shares its display name.
-		static const FVerseBoolAccessor Property(TEXT("_CastShadows"));
-		return Property;
+		return FMath::Max(MinOuterConeAngleDegrees, Spot.GetInnerConeAngleDegrees(Eaccessor{}));
 	}
 
-	bool DoesCastShadows(const verse::light_component& Light)
+	double GetMaxDraggableInnerConeAngleDegrees(verse::spot_light_component& Spot)
 	{
-		return GetCastShadowsAccessor().Read(Light).Get(true);
+		return FMath::Min(MaxInnerConeAngleDegrees, Spot.GetOuterConeAngleDegrees(Eaccessor{}));
 	}
 
-	/** Every arc here sweeps from the light's forward axis, so only the radial direction varies. */
-	FLightManipulatorGuideArc MakeGuideArc(const FVector& CenterLocal, const FVector& OutwardAxisLocal, double Radius, double MinAngleDegrees, double MaxAngleDegrees)
-	{
-		return FLightManipulatorGuideArc
-		{
-			.CenterLocal = CenterLocal,
-			.AxisULocal = FVector::XAxisVector,
-			.AxisVLocal = OutwardAxisLocal,
-			.Radius = Radius,
-			.MinAngleDegrees = MinAngleDegrees,
-			.MaxAngleDegrees = MaxAngleDegrees
-		};
-	}
-
-	/** Runs past the handle by a fixed fraction, so there is always visible travel to aim at. */
-	FLightManipulatorGuideLine MakeGuideLine(const FVector& StartLocal, const FVector& HandleLocal)
-	{
-		return FLightManipulatorGuideLine
-		{
-			.StartLocal = StartLocal,
-			.EndLocal = StartLocal + (1.0 + HandleTrajectoryOvershootScale) * (HandleLocal - StartLocal)
-		};
-	}
-
-	/** Every local light declares an attenuation radius and places its handle the same way. */
-	FLightManipulatorHandleDesc DescribeAttenuationRadiusHandle(double AttenuationRadius)
-	{
-		const FVector LocalPosition = GetAttenuationRadiusHandleLocal(AttenuationRadius);
-
-		return FLightManipulatorHandleDesc
-		{
-			.Placement =
-			{
-				.LocalPosition = LocalPosition,
-				.OutwardAxisLocal = FVector::XAxisVector
-			},
-			.GuideLine = MakeGuideLine(FVector::ZeroVector, LocalPosition)
-		};
-	}
-
-	/**
-	 * The angle the flap is actually drawn at. Past the renderer's clamp the flap stops opening, so a handle
-	 * placed on the authored angle would drift off the geometry it belongs to.
-	 */
+	/** Past the renderer's clamp the flap stops opening, so a handle placed on the authored angle would drift off it. */
 	double GetDrawnBarnDoorAngleDegrees(verse::rect_light_component& Rect)
 	{
 		return FMath::Clamp<double>(Rect.GetBarnDoorAngleDegrees(Eaccessor{}), MinBarnDoorAngleDegrees, GetRectLightBarnDoorMaxAngle());
 	}
 
-	/** One decimal: whole units look stuck on a slow drag, full precision is unreadable. */
-	FText FormatHandleValue(double Value)
+	/** Depth of the frustum's outer rectangle, per unit of flap length. */
+	double GetBarnDoorDepthPerUnitLength(verse::rect_light_component& Rect)
 	{
-		FNumberFormattingOptions Options;
-		Options.MinimumFractionalDigits = 1;
-		Options.MaximumFractionalDigits = 1;
+		const double DrawnAngleRadians = FMath::DegreesToRadians(GetDrawnBarnDoorAngleDegrees(Rect));
 
-		return FText::AsNumber(Value, &Options);
+		return FMath::Max(FMath::Cos(DrawnAngleRadians), MinBarnDoorDepthPerUnitLength);
 	}
 
 	/** Every local light declares one, under the same name. */
 	FText MakeAttenuationRadiusToolTip(double AttenuationRadius)
 	{
-		return FText::Format(LOCTEXT("AttenuationRadiusToolTip", "Attenuation Radius: {0}"), FormatHandleValue(AttenuationRadius));
+		return FText::Format(LOCTEXT("AttenuationRadiusToolTip", "Attenuation Radius: {0}"), FormatVisualizerHandleValue(AttenuationRadius));
 	}
 
-	/** A source dimension measured outwards from the light's origin along one axis. */
-	FLightManipulatorHandleDesc DescribeSourceHandle(double Offset, const FVector& OutwardAxisLocal)
+	/** Shared by the sphere and the capsule. */
+	FText MakeSourceRadiusToolTip(double SourceRadius)
 	{
-		const FVector LocalPosition = GetSourceHandleLocal(Offset, OutwardAxisLocal);
+		return FText::Format(LOCTEXT("SourceRadiusToolTip", "Source Radius: {0}"), FormatVisualizerHandleValue(SourceRadius));
+	}
 
-		return FLightManipulatorHandleDesc
-		{
-			.Placement =
+	FVisualizerScalarPropertyRef MakeAttenuationRadiusProperty()
+	{
+		return MakeVerseScalarProperty(
+			TEXT("_AttenuationRadius"),
+			{ .MinValue = MinDraggableAttenuationRadius, .MaxValue = MaxDraggableAttenuationRadius, .ValueWhenUnset = DefaultAttenuationRadius },
+			LOCTEXT("SetAttenuationRadius", "Set Attenuation Radius"));
+	}
+
+	FVisualizerScalarPropertyRef MakeSourceExtentProperty(const TCHAR* VersePropertyName, const FText& TransactionLabel)
+	{
+		return MakeVerseScalarProperty(
+			VersePropertyName,
+			{ .MinValue = MinDraggableSourceSize, .MaxValue = MaxDraggableSourceSize },
+			TransactionLabel);
+	}
+
+	FVisualizerScalarPropertyRef MakeOuterConeAngleProperty()
+	{
+		return MakeVerseScalarProperty(
+			TEXT("_OuterConeAngleDegrees"),
 			{
-				.LocalPosition = LocalPosition,
-				.OutwardAxisLocal = OutwardAxisLocal
+				.MaxValue = MaxOuterConeAngleDegrees,
+				.GetMinValue = [](UObject& Object) { return GetMinDraggableOuterConeAngleDegrees(*CastChecked<verse::spot_light_component>(&Object)); }
 			},
-			.GuideLine = MakeGuideLine(FVector::ZeroVector, LocalPosition)
-		};
+			LOCTEXT("SetOuterConeAngle", "Set Outer Cone Angle"));
+	}
+
+	FVisualizerScalarPropertyRef MakeInnerConeAngleProperty()
+	{
+		return MakeVerseScalarProperty(
+			TEXT("_InnerConeAngleDegrees"),
+			{
+				.MinValue = MinInnerConeAngleDegrees,
+				.GetMaxValue = [](UObject& Object) { return GetMaxDraggableInnerConeAngleDegrees(*CastChecked<verse::spot_light_component>(&Object)); }
+			},
+			LOCTEXT("SetInnerConeAngle", "Set Inner Cone Angle"));
+	}
+
+	FVisualizerFlagPropertyRef MakeCastShadowsProperty()
+	{
+		// The storage field, not the accessor-backed alias that shares its display name.
+		return MakeVerseFlagProperty(TEXT("_CastShadows"), true, LOCTEXT("ToggleCastShadows", "Toggle Cast Shadows"));
+	}
+
+	FVisualizerScalarPropertyRef MakeBarnDoorLengthProperty()
+	{
+		return MakeVerseScalarProperty(
+			TEXT("_BarnDoorLength"),
+			{
+				.MinValue = MinDraggableBarnDoorLength,
+				.GetMaxValue = [](UObject& Object)
+				{
+					// A flap longer than the rectangle it hangs from stops reading as a barn door.
+					verse::rect_light_component& Target = *CastChecked<verse::rect_light_component>(&Object);
+					return FMath::Max3(DefaultBarnDoorLength, Target.GetSourceWidth(Eaccessor{}), Target.GetSourceHeight(Eaccessor{}));
+				}
+			},
+			LOCTEXT("SetBarnDoorLength", "Set Barn Door Length"));
+	}
+
+	FVisualizerScalarPropertyRef MakeBarnDoorAngleProperty()
+	{
+		return MakeVerseScalarProperty(
+			TEXT("_BarnDoorAngleDegrees"),
+			{ .MinValue = MinBarnDoorAngleDegrees, .MaxValue = MaxBarnDoorAngleDegrees },
+			LOCTEXT("SetBarnDoorAngle", "Set Barn Door Angle"));
+	}
+
+	FVisualizerHandlePreset MakeAttenuationRadiusHandle(UE::Editor::DataStorage::RowHandle Row, double AttenuationRadius, const FVisualizerScalarPropertyRef& Property)
+	{
+		return MakeDistanceHandle(
+			Row,
+			{
+				.Value = AttenuationRadius,
+				.OutwardAxisLocal = FVector::XAxisVector,
+				.Display = { .ToolTip = MakeAttenuationRadiusToolTip(AttenuationRadius) }
+			},
+			Property);
+	}
+
+	/** ToolTip reports Value, which is the full dimension rather than the extent the handle may sit on. */
+	FVisualizerHandlePreset MakeSourceExtentHandle(
+		UE::Editor::DataStorage::RowHandle Row,
+		double Value,
+		const FText& ToolTip,
+		double ValuePerUnitOffset,
+		const FVector& AnchorLocal,
+		const FVector& OutwardAxisLocal,
+		const FVisualizerScalarPropertyRef& Property)
+	{
+		return MakeDistanceHandle(
+			Row,
+			{
+				.Value = Value,
+				.AnchorLocal = AnchorLocal,
+				.OutwardAxisLocal = OutwardAxisLocal,
+				.ValuePerUnitOffset = ValuePerUnitOffset,
+				.MinOffsetForPlacement = MinSourceHandleOffset,
+				.Display = { .ToolTip = ToolTip }
+			},
+			Property);
 	}
 }
 
@@ -239,7 +318,6 @@ FTransform FLightComponentVisualizerBase::GetTargetLocalToWorld() const
 
 UE::Geometry::FAxisAlignedBox3d FLightComponentVisualizerBase::GetTargetBounds() const
 {
-	// Local-space bounds enclosing the light's extent. Only consumed by transform/pivot code, which is inactive for a light that provides no ISelector.
 	if (verse::light_component* Light = ResolveLightComponent())
 	{
 		const double Radius = GetBoundingRadius(*Light);
@@ -257,52 +335,17 @@ bool AreLightManipulatorsEnabled()
 	return LightComponentVisualizerLocals::bEnableLightManipulators;
 }
 
-void DrawLightManipulatorGuide(FPrimitiveDrawInterface& PDI, const FTransform& LightToWorld, const FLightManipulatorHandleDesc& Desc)
-{
-	using namespace LightComponentVisualizerLocals;
-
-	if (Desc.GuideArc.IsSet())
-	{
-		const FLightManipulatorGuideArc& Arc = Desc.GuideArc.GetValue();
-		const double DashLength = HandleTrajectoryDashScale * Arc.Radius;
-
-		if (DashLength > 0.0)
-		{
-			DrawDashedArc(
-				PDI,
-				LightToWorld.TransformPosition(Arc.CenterLocal),
-				LightToWorld.TransformVectorNoScale(Arc.AxisULocal),
-				LightToWorld.TransformVectorNoScale(Arc.AxisVLocal),
-				Arc.Radius,
-				FMath::DegreesToRadians(Arc.MinAngleDegrees),
-				FMath::DegreesToRadians(Arc.MaxAngleDegrees),
-				VisualizerHandleGuideColor,
-				DashLength,
-				SDPG_Foreground);
-		}
-	}
-	else if (Desc.GuideLine.IsSet())
-	{
-		const FLightManipulatorGuideLine& Line = Desc.GuideLine.GetValue();
-
-		// Sized from where the handle sits rather than the whole run, so the overshoot cannot change dash density.
-		const double DashLength = HandleTrajectoryDashScale * FVector::Dist(Desc.Placement.LocalPosition, Line.StartLocal);
-
-		if (DashLength > 0.0)
-		{
-			DrawDashedLine(
-				&PDI,
-				LightToWorld.TransformPosition(Line.StartLocal),
-				LightToWorld.TransformPosition(Line.EndLocal),
-				VisualizerHandleGuideColor,
-				DashLength,
-				SDPG_Foreground);
-		}
-	}
-}
-
 //////////////////////////////////////////////////////////////////////////
 // Spot
+FSpotLightComponentVisualizer::FSpotLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow)
+	: TLightManipulatorVisualizer(InRow)
+	, AttenuationRadiusProperty(LightComponentVisualizerLocals::MakeAttenuationRadiusProperty())
+	, OuterConeAngleProperty(LightComponentVisualizerLocals::MakeOuterConeAngleProperty())
+	, InnerConeAngleProperty(LightComponentVisualizerLocals::MakeInnerConeAngleProperty())
+	, CastShadowsProperty(LightComponentVisualizerLocals::MakeCastShadowsProperty())
+{
+}
+
 void FSpotLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const
 {
 	using namespace LightComponentVisualizerLocals;
@@ -336,7 +379,7 @@ void FSpotLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IToo
 		InnerConeColor,
 		SDPG_World);
 
-	DrawManipulators(PDI, RenderAPI, LightToWorld);
+	Handles.DrawManipulators(PDI, RenderAPI);
 }
 
 double FSpotLightComponentVisualizer::GetBoundingRadius(verse::light_component& Light) const
@@ -354,248 +397,84 @@ verse::spot_light_component* FSpotLightComponentVisualizer::ResolveSpotLightComp
 	return UE::InteractiveVisualizers::ResolveObjectFromRow<verse::spot_light_component>(Row);
 }
 
-double FSpotLightComponentVisualizer::GetHandleSign(EManipulatorHandle Handle)
-{
-	return (Handle == EManipulatorHandle::OuterCone_2 || Handle == EManipulatorHandle::InnerCone_2) ? -1.0 : 1.0;
-}
-
-FSpotLightComponentVisualizer::EManipulatorHandle FSpotLightComponentVisualizer::GetHandleGroupKey(EManipulatorHandle Handle) const
-{
-	switch (Handle)
-	{
-	case EManipulatorHandle::OuterCone_2:
-		return EManipulatorHandle::OuterCone_1;
-
-	case EManipulatorHandle::InnerCone_2:
-		return EManipulatorHandle::InnerCone_1;
-
-	default:
-		// Naming only the followers, because a handle added later stands alone until it is given a group.
-		return Handle;
-	}
-}
-
-TLightManipulatorVisualizer<ESpotLightManipulatorHandle>::EHandleActionType FSpotLightComponentVisualizer::ActionHandleType(EManipulatorHandle Handle) const
-{
-	return (Handle == EManipulatorHandle::CastShadows) ? EHandleActionType::Click : EHandleActionType::Drag;
-}
-
-void FSpotLightComponentVisualizer::OnActionHandleClicked(EManipulatorHandle Handle)
-{
-	using namespace LightComponentVisualizerLocals;
-
-	if (Handle != EManipulatorHandle::CastShadows)
-	{
-		return;
-	}
-
-	verse::spot_light_component* Spot = ResolveSpotLightComponent();
-	if (Spot == nullptr)
-	{
-		return;
-	}
-
-	SetVersePropertyTransacted(*Spot, GetCastShadowsAccessor(), !DoesCastShadows(*Spot),
-		LOCTEXT("ToggleCastShadows", "Toggle Cast Shadows"));
-}
-
-UE::InteractiveVisualizers::FVisualizerHandleStyle FSpotLightComponentVisualizer::GetHandleStyle(EManipulatorHandle Handle, UE::InteractiveVisualizers::EVisualizerHandleState State) const
-{
-	using namespace LightComponentVisualizerLocals;
-
-	UE::InteractiveVisualizers::FVisualizerHandleStyle Style =
-		UE::InteractiveVisualizers::GetVisualizerHandleStyle(State);
-
-	verse::spot_light_component* Spot = ResolveSpotLightComponent();
-
-	// Hover and selection feedback stays on the shared palette so every handle reads the same way.
-	if (Handle == EManipulatorHandle::CastShadows
-		&& State == UE::InteractiveVisualizers::EVisualizerHandleState::Normal
-		&& Spot != nullptr)
-	{
-		Style.Color = DoesCastShadows(*Spot) ? CastShadowsEnabledColor : CastShadowsDisabledColor;
-	}
-
-	return Style;
-}
-
-TOptional<FText> FSpotLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
+void FSpotLightComponentVisualizer::DescribeHandles(FHandleEntries& OutEntries) const
 {
 	using namespace LightComponentVisualizerLocals;
 
 	verse::spot_light_component* Spot = ResolveSpotLightComponent();
 	if (Spot == nullptr)
 	{
-		return {};
-	}
-
-	// Read live, not from DescribeHandle: the caption reports the property, not where the handle sits.
-	switch (Handle)
-	{
-	case EManipulatorHandle::OuterCone_1:
-	case EManipulatorHandle::OuterCone_2:
-		return FText::Format(
-			LOCTEXT("OuterConeAngleToolTip", "Outer Cone Angle: {0}\u00B0"),
-			FormatHandleValue(Spot->GetOuterConeAngleDegrees(Eaccessor{})));
-
-	case EManipulatorHandle::InnerCone_1:
-	case EManipulatorHandle::InnerCone_2:
-		return FText::Format(
-			LOCTEXT("InnerConeAngleToolTip", "Inner Cone Angle: {0}\u00B0"),
-			FormatHandleValue(Spot->GetInnerConeAngleDegrees(Eaccessor{})));
-
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Spot));
-
-	case EManipulatorHandle::CastShadows:
-		// The action, not the state: the arrow already carries the state in its color.
-		return DoesCastShadows(*Spot)
-			? LOCTEXT("DisableCastShadowsToolTip", "Disable Cast Shadows")
-			: LOCTEXT("EnableCastShadowsToolTip", "Enable Cast Shadows");
-	}
-
-	checkNoEntry();
-	return {};
-}
-
-void FSpotLightComponentVisualizer::DrawHandle(
-	FPrimitiveDrawInterface& PDI,
-	IToolsContextRenderAPI& RenderAPI,
-	const FTransform& HandleToWorld,
-	EManipulatorHandle Handle,
-	const UE::InteractiveVisualizers::FVisualizerHandle& Placement,
-	UE::InteractiveVisualizers::EVisualizerHandleState State) const
-{
-	using namespace LightComponentVisualizerLocals;
-
-	if (Handle != EManipulatorHandle::CastShadows)
-	{
-		FHandleSelector::DrawHandle(PDI, RenderAPI, HandleToWorld, Handle, Placement, State);
 		return;
-	}
-
-	// The arrow is the whole handle, so it carries its own state color rather than sitting under a glyph.
-	const FTransform ArrowToWorld = FTransform(Placement.LocalPosition) * HandleToWorld;
-
-	DrawDirectionalArrow(
-		&PDI,
-		ArrowToWorld.ToMatrixNoScale(),
-		GetHandleStyle(Handle, State).Color,
-		CastShadowsArrowLength,
-		CastShadowsArrowSize,
-		SDPG_Foreground);
-}
-
-TOptional<FLightManipulatorHandleDesc> FSpotLightComponentVisualizer::DescribeHandle(EManipulatorHandle Handle) const
-{
-	using namespace LightComponentVisualizerLocals;
-
-	verse::spot_light_component* Spot = ResolveSpotLightComponent();
-	if (Spot == nullptr)
-	{
-		return {};
 	}
 
 	const double AttenuationRadius = GetAttenuationRadiusOrDefault(*Spot);
+	const double OuterConeAngleDegrees = Spot->GetOuterConeAngleDegrees(Eaccessor{});
+	const double InnerConeAngleDegrees = Spot->GetInnerConeAngleDegrees(Eaccessor{});
 
-	switch (Handle)
-	{
-	case EManipulatorHandle::OuterCone_1:
-	case EManipulatorHandle::OuterCone_2:
-	{
-		const double ConeAngleDegrees = Spot->GetOuterConeAngleDegrees(Eaccessor{});
-		const FVector OutwardAxisLocal = GetHandleSign(Handle) * FVector::YAxisVector;
-
-		return FLightManipulatorHandleDesc
+	// On the spherical cap the visualizer draws. The inner pair is perpendicular to the outer, so they never overlap.
+	AppendAngleHandles(ESpotLightHandleKind::OuterCone, Row,
 		{
-			.Placement =
-			{
-				.LocalPosition = GetConeHandleLocal(ConeAngleDegrees, AttenuationRadius, OutwardAxisLocal),
-				.OutwardAxisLocal = OutwardAxisLocal
-			},
-			.GuideArc = MakeGuideArc(FVector::ZeroVector, OutwardAxisLocal, AttenuationRadius, ConeAngleDegrees, MaxOuterConeAngleDegrees)
-		};
-	}
+			.AngleDegrees = OuterConeAngleDegrees,
+			.Radius = AttenuationRadius,
+			.MinAngleForPlacementDegrees = MinConeHandleAngleDegrees,
+			.GuideMinDegrees = GetMinDraggableOuterConeAngleDegrees(*Spot),
+			.GuideMaxDegrees = MaxOuterConeAngleDegrees,
+			.Display = { .ToolTip = FText::Format(LOCTEXT("OuterConeAngleToolTip", "Outer Cone Angle: {0}\u00B0"), FormatVisualizerHandleValue(OuterConeAngleDegrees)) }
+		},
+		MakeMirroredHandleAxes(FVector::YAxisVector),
+		OuterConeAngleProperty,
+		OutEntries);
 
-	case EManipulatorHandle::InnerCone_1:
-	case EManipulatorHandle::InnerCone_2:
-	{
-		// Perpendicular to the outer pair's diameter, so the two pairs never overlap.
-		const double ConeAngleDegrees = Spot->GetInnerConeAngleDegrees(Eaccessor{});
-		const FVector OutwardAxisLocal = GetHandleSign(Handle) * FVector::ZAxisVector;
-
-		// The guide stops at the outer cone angle, which is where the drag actually stops.
-		return FLightManipulatorHandleDesc
+	AppendAngleHandles(ESpotLightHandleKind::InnerCone, Row,
 		{
-			.Placement =
-			{
-				.LocalPosition = GetConeHandleLocal(ConeAngleDegrees, AttenuationRadius, OutwardAxisLocal),
-				.OutwardAxisLocal = OutwardAxisLocal
-			},
-			.GuideArc = MakeGuideArc(FVector::ZeroVector, OutwardAxisLocal, AttenuationRadius, ConeAngleDegrees, GetMaxDraggableInnerConeAngleDegrees(*Spot))
-		};
-	}
+			.AngleDegrees = InnerConeAngleDegrees,
+			.Radius = AttenuationRadius,
+			.MinAngleForPlacementDegrees = MinConeHandleAngleDegrees,
+			.GuideMinDegrees = MinInnerConeAngleDegrees,
+			.GuideMaxDegrees = GetMaxDraggableInnerConeAngleDegrees(*Spot),
+			.Display = { .ToolTip = FText::Format(LOCTEXT("InnerConeAngleToolTip", "Inner Cone Angle: {0}\u00B0"), FormatVisualizerHandleValue(InnerConeAngleDegrees)) }
+		},
+		MakeMirroredHandleAxes(FVector::ZAxisVector),
+		InnerConeAngleProperty,
+		OutEntries);
 
-	case EManipulatorHandle::AttenuationRadius:
-		return DescribeAttenuationRadiusHandle(AttenuationRadius);
-
-	case EManipulatorHandle::CastShadows:
+	OutEntries.Add(FHandleEntry
 	{
-		// Shares its start with the attenuation handle, which keeps that point because a point beats a segment.
-		const FVector StartLocal = GetAttenuationRadiusHandleLocal(AttenuationRadius);
+		.Id = { ESpotLightHandleKind::AttenuationRadius },
+		.Preset = MakeAttenuationRadiusHandle(Row, AttenuationRadius, AttenuationRadiusProperty)
+	});
 
-		return FLightManipulatorHandleDesc
+	// Shares its start with the attenuation handle, which keeps that point because a point beats a segment.
+	const FVector StartLocal = AttenuationRadius * FVector::XAxisVector;
+	FVisualizerHandlePreset CastShadowsHandle = MakeFlagHandle(Row,
 		{
-			.Placement =
-			{
-				.LocalPosition = StartLocal,
-				.OutwardAxisLocal = FVector::XAxisVector,
-				.LocalEndPosition = StartLocal + CastShadowsArrowLength * FVector::XAxisVector
-			}
-		};
-	}
-	}
+			.LocalPosition = StartLocal,
+			.LocalEndPosition = StartLocal + CastShadowsArrowLength * FVector::XAxisVector,
+			.OutwardAxisLocal = FVector::XAxisVector
+		},
+		CastShadowsProperty);
+	CastShadowsHandle.Glyph.Emplace<FVisualizerHandleGlyphArrow>(FVisualizerHandleGlyphArrow{ .Length = CastShadowsArrowLength, .HeadSize = CastShadowsArrowSize });
 
-	checkNoEntry();
-	return {};
-}
+	const bool bCastShadows = ReadFlagOrDefault(*CastShadowsProperty, *Spot);
+	CastShadowsHandle.Style.NormalColor = bCastShadows ? CastShadowsEnabledColor : CastShadowsDisabledColor;
 
-TSharedPtr<UE::InteractiveVisualizers::ITransformer> FSpotLightComponentVisualizer::MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const
-{
-	verse::spot_light_component* Spot = ResolveSpotLightComponent();
-	if (Spot == nullptr)
-	{
-		return {};
-	}
+	// The action, not the state: the arrow already carries the state in its color.
+	CastShadowsHandle.ToolTip = bCastShadows
+		? LOCTEXT("DisableCastShadowsToolTip", "Disable Cast Shadows")
+		: LOCTEXT("EnableCastShadowsToolTip", "Enable Cast Shadows");
 
-	// Captured here rather than per frame, so the attenuation radius cannot shift mid-drag.
-	const double ConeRadius = LightComponentVisualizerLocals::GetAttenuationRadiusOrDefault(*Spot);
-
-	// The outward axis carries the grabbed handle's sign, so transformers need no handle identity.
-	switch (Handle)
-	{
-	case EManipulatorHandle::OuterCone_1:
-	case EManipulatorHandle::OuterCone_2:
-		return MakeOuterConeAngleTransformer(Row, ConeRadius, Placement.OutwardAxisLocal);
-
-	case EManipulatorHandle::InnerCone_1:
-	case EManipulatorHandle::InnerCone_2:
-		return MakeInnerConeAngleTransformer(Row, ConeRadius, Placement.OutwardAxisLocal);
-
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusTransformer(Row);
-
-	case EManipulatorHandle::CastShadows:
-		// Action handles are never selected, so this is unreachable for them.
-		return {};
-	}
-
-	checkNoEntry();
-	return {};
+	OutEntries.Add(FHandleEntry{ .Id = { ESpotLightHandleKind::CastShadows }, .Preset = MoveTemp(CastShadowsHandle) });
 }
 
 //////////////////////////////////////////////////////////////////////////
 // Sphere
+FSphereLightComponentVisualizer::FSphereLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow)
+	: TLightManipulatorVisualizer(InRow)
+	, AttenuationRadiusProperty(LightComponentVisualizerLocals::MakeAttenuationRadiusProperty())
+	, SourceRadiusProperty(LightComponentVisualizerLocals::MakeSourceExtentProperty(TEXT("_SourceRadius"), LOCTEXT("SetSourceRadius", "Set Source Radius")))
+{
+}
+
 void FSphereLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const
 {
 	using namespace LightComponentVisualizerLocals;
@@ -609,7 +488,7 @@ void FSphereLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IT
 	DrawAttenuationSphere(PDI, LightToWorld, GetAttenuationRadiusOrDefault(*Sphere));
 	DrawSourceCapsule(PDI, LightToWorld, Sphere->GetSourceRadius(Eaccessor{}), /*SourceLength*/ 0.0);
 
-	DrawManipulators(PDI, RenderAPI, LightToWorld);
+	Handles.DrawManipulators(PDI, RenderAPI);
 }
 
 double FSphereLightComponentVisualizer::GetBoundingRadius(verse::light_component& Light) const
@@ -627,72 +506,42 @@ verse::sphere_light_component* FSphereLightComponentVisualizer::ResolveSphereLig
 	return UE::InteractiveVisualizers::ResolveObjectFromRow<verse::sphere_light_component>(Row);
 }
 
-TOptional<FLightManipulatorHandleDesc> FSphereLightComponentVisualizer::DescribeHandle(EManipulatorHandle Handle) const
+void FSphereLightComponentVisualizer::DescribeHandles(FHandleEntries& OutEntries) const
 {
 	using namespace LightComponentVisualizerLocals;
 
 	verse::sphere_light_component* Sphere = ResolveSphereLightComponent();
 	if (Sphere == nullptr)
 	{
-		return {};
+		return;
 	}
 
-	switch (Handle)
+	const double SourceRadius = Sphere->GetSourceRadius(Eaccessor{});
+
+	OutEntries.Add(FHandleEntry
 	{
-	case EManipulatorHandle::AttenuationRadius:
-		return DescribeAttenuationRadiusHandle(GetAttenuationRadiusOrDefault(*Sphere));
+		.Id = ESphereLightHandle::AttenuationRadius,
+		.Preset = MakeAttenuationRadiusHandle(Row, GetAttenuationRadiusOrDefault(*Sphere), AttenuationRadiusProperty)
+	});
 
-	case EManipulatorHandle::SourceRadius:
-		// Off the forward axis, so it never fights the attenuation handle for the pick.
-		return DescribeSourceHandle(Sphere->GetSourceRadius(Eaccessor{}), FVector::YAxisVector);
-	}
-
-	checkNoEntry();
-	return {};
-}
-
-TOptional<FText> FSphereLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
-{
-	using namespace LightComponentVisualizerLocals;
-
-	verse::sphere_light_component* Sphere = ResolveSphereLightComponent();
-	if (Sphere == nullptr)
+	// Off the forward axis, so it never fights the attenuation handle for the pick.
+	OutEntries.Add(FHandleEntry
 	{
-		return {};
-	}
-
-	switch (Handle)
-	{
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Sphere));
-
-	case EManipulatorHandle::SourceRadius:
-		return FText::Format(
-			LOCTEXT("SourceRadiusToolTip", "Source Radius: {0}"),
-			FormatHandleValue(Sphere->GetSourceRadius(Eaccessor{})));
-	}
-
-	checkNoEntry();
-	return {};
-}
-
-TSharedPtr<UE::InteractiveVisualizers::ITransformer> FSphereLightComponentVisualizer::MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const
-{
-	switch (Handle)
-	{
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusTransformer(Row);
-
-	case EManipulatorHandle::SourceRadius:
-		return MakeSourceRadiusTransformer(Row, Placement.OutwardAxisLocal);
-	}
-
-	checkNoEntry();
-	return {};
+		.Id = ESphereLightHandle::SourceRadius,
+		.Preset = MakeSourceExtentHandle(Row, SourceRadius, MakeSourceRadiusToolTip(SourceRadius), 1.0, FVector::ZeroVector, FVector::YAxisVector, SourceRadiusProperty)
+	});
 }
 
 //////////////////////////////////////////////////////////////////////////
 // Capsule
+FCapsuleLightComponentVisualizer::FCapsuleLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow)
+	: TLightManipulatorVisualizer(InRow)
+	, AttenuationRadiusProperty(LightComponentVisualizerLocals::MakeAttenuationRadiusProperty())
+	, SourceRadiusProperty(LightComponentVisualizerLocals::MakeSourceExtentProperty(TEXT("_SourceRadius"), LOCTEXT("SetSourceRadius", "Set Source Radius")))
+	, SourceLengthProperty(LightComponentVisualizerLocals::MakeSourceExtentProperty(TEXT("_SourceLength"), LOCTEXT("SetSourceLength", "Set Source Length")))
+{
+}
+
 void FCapsuleLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const
 {
 	using namespace LightComponentVisualizerLocals;
@@ -706,7 +555,7 @@ void FCapsuleLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, I
 	DrawAttenuationSphere(PDI, LightToWorld, GetAttenuationRadiusOrDefault(*Capsule));
 	DrawSourceCapsule(PDI, LightToWorld, Capsule->GetSourceRadius(Eaccessor{}), Capsule->GetSourceLength(Eaccessor{}));
 
-	DrawManipulators(PDI, RenderAPI, LightToWorld);
+	Handles.DrawManipulators(PDI, RenderAPI);
 }
 
 double FCapsuleLightComponentVisualizer::GetBoundingRadius(verse::light_component& Light) const
@@ -724,86 +573,57 @@ verse::capsule_light_component* FCapsuleLightComponentVisualizer::ResolveCapsule
 	return UE::InteractiveVisualizers::ResolveObjectFromRow<verse::capsule_light_component>(Row);
 }
 
-TOptional<FLightManipulatorHandleDesc> FCapsuleLightComponentVisualizer::DescribeHandle(EManipulatorHandle Handle) const
+void FCapsuleLightComponentVisualizer::DescribeHandles(FHandleEntries& OutEntries) const
 {
 	using namespace LightComponentVisualizerLocals;
 
 	verse::capsule_light_component* Capsule = ResolveCapsuleLightComponent();
 	if (Capsule == nullptr)
 	{
-		return {};
+		return;
 	}
 
 	const double SourceRadius = Capsule->GetSourceRadius(Eaccessor{});
+	const double SourceLength = Capsule->GetSourceLength(Eaccessor{});
 
-	switch (Handle)
+	OutEntries.Add(FHandleEntry
 	{
-	case EManipulatorHandle::AttenuationRadius:
-		return DescribeAttenuationRadiusHandle(GetAttenuationRadiusOrDefault(*Capsule));
-
-	case EManipulatorHandle::SourceRadius:
-		return DescribeSourceHandle(SourceRadius, FVector::YAxisVector);
-
-	case EManipulatorHandle::SourceLength:
-		// On the drawn capsule's tip, so the handle tracks the cap rather than sitting inside it.
-		return DescribeSourceHandle(0.5 * Capsule->GetSourceLength(Eaccessor{}) + SourceRadius, FVector::ZAxisVector);
-	}
-
-	checkNoEntry();
-	return {};
-}
-
-TOptional<FText> FCapsuleLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
-{
-	using namespace LightComponentVisualizerLocals;
-
-	verse::capsule_light_component* Capsule = ResolveCapsuleLightComponent();
-	if (Capsule == nullptr)
+		.Id = ECapsuleLightHandle::AttenuationRadius,
+		.Preset = MakeAttenuationRadiusHandle(Row, GetAttenuationRadiusOrDefault(*Capsule), AttenuationRadiusProperty)
+	});
+	OutEntries.Add(FHandleEntry
 	{
-		return {};
-	}
+		.Id = ECapsuleLightHandle::SourceRadius,
+		.Preset = MakeSourceExtentHandle(Row, SourceRadius, MakeSourceRadiusToolTip(SourceRadius), 1.0, FVector::ZeroVector, FVector::YAxisVector, SourceRadiusProperty)
+	});
 
-	switch (Handle)
+	// Anchored on the cap, so the handle tracks the drawn capsule's tip rather than sitting inside it.
+	OutEntries.Add(FHandleEntry
 	{
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Capsule));
-
-	case EManipulatorHandle::SourceRadius:
-		return FText::Format(
-			LOCTEXT("SourceRadiusToolTip", "Source Radius: {0}"),
-			FormatHandleValue(Capsule->GetSourceRadius(Eaccessor{})));
-
-	case EManipulatorHandle::SourceLength:
-		// The length, not the half-length plus radius the handle sits at.
-		return FText::Format(
-			LOCTEXT("SourceLengthToolTip", "Source Length: {0}"),
-			FormatHandleValue(Capsule->GetSourceLength(Eaccessor{})));
-	}
-
-	checkNoEntry();
-	return {};
-}
-
-TSharedPtr<UE::InteractiveVisualizers::ITransformer> FCapsuleLightComponentVisualizer::MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const
-{
-	switch (Handle)
-	{
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusTransformer(Row);
-
-	case EManipulatorHandle::SourceRadius:
-		return MakeSourceRadiusTransformer(Row, Placement.OutwardAxisLocal);
-
-	case EManipulatorHandle::SourceLength:
-		return MakeSourceLengthTransformer(Row, Placement.OutwardAxisLocal);
-	}
-
-	checkNoEntry();
-	return {};
+		.Id = ECapsuleLightHandle::SourceLength,
+		.Preset = MakeSourceExtentHandle(
+			Row,
+			SourceLength,
+			FText::Format(LOCTEXT("SourceLengthToolTip", "Source Length: {0}"), FormatVisualizerHandleValue(SourceLength)),
+			HalfExtentValuePerUnitOffset,
+			SourceRadius * FVector::ZAxisVector,
+			FVector::ZAxisVector,
+			SourceLengthProperty)
+	});
 }
 
 //////////////////////////////////////////////////////////////////////////
 // Rect
+FRectLightComponentVisualizer::FRectLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow)
+	: TLightManipulatorVisualizer(InRow)
+	, AttenuationRadiusProperty(LightComponentVisualizerLocals::MakeAttenuationRadiusProperty())
+	, SourceWidthProperty(LightComponentVisualizerLocals::MakeSourceExtentProperty(TEXT("_SourceWidth"), LOCTEXT("SetSourceWidth", "Set Source Width")))
+	, SourceHeightProperty(LightComponentVisualizerLocals::MakeSourceExtentProperty(TEXT("_SourceHeight"), LOCTEXT("SetSourceHeight", "Set Source Height")))
+	, BarnDoorLengthProperty(LightComponentVisualizerLocals::MakeBarnDoorLengthProperty())
+	, BarnDoorAngleProperty(LightComponentVisualizerLocals::MakeBarnDoorAngleProperty())
+{
+}
+
 void FRectLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const
 {
 	using namespace LightComponentVisualizerLocals;
@@ -863,7 +683,7 @@ void FRectLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IToo
 		FVector(0.0, -HalfW, -HalfH), FVector(0.0, HalfW, -HalfH),
 		FVector(BarnDepth, HalfW + BarnExtent, -HalfH - BarnExtent), FVector(BarnDepth, -HalfW - BarnExtent, -HalfH - BarnExtent));
 
-	DrawManipulators(PDI, RenderAPI, LightToWorld);
+	Handles.DrawManipulators(PDI, RenderAPI);
 }
 
 double FRectLightComponentVisualizer::GetBoundingRadius(verse::light_component& Light) const
@@ -881,142 +701,81 @@ verse::rect_light_component* FRectLightComponentVisualizer::ResolveRectLightComp
 	return UE::InteractiveVisualizers::ResolveObjectFromRow<verse::rect_light_component>(Row);
 }
 
-TOptional<FLightManipulatorHandleDesc> FRectLightComponentVisualizer::DescribeHandle(EManipulatorHandle Handle) const
+void FRectLightComponentVisualizer::DescribeHandles(FHandleEntries& OutEntries) const
 {
 	using namespace LightComponentVisualizerLocals;
 
 	verse::rect_light_component* Rect = ResolveRectLightComponent();
 	if (Rect == nullptr)
 	{
-		return {};
+		return;
 	}
 
-	switch (Handle)
+	const double SourceWidth = Rect->GetSourceWidth(Eaccessor{});
+	const double SourceHeight = Rect->GetSourceHeight(Eaccessor{});
+	const double BarnDoorLength = Rect->GetBarnDoorLength(Eaccessor{});
+
+	OutEntries.Add(FHandleEntry
 	{
-	case EManipulatorHandle::AttenuationRadius:
-		return DescribeAttenuationRadiusHandle(GetAttenuationRadiusOrDefault(*Rect));
-
-	case EManipulatorHandle::SourceWidth:
-		return DescribeSourceHandle(0.5 * Rect->GetSourceWidth(Eaccessor{}), FVector::YAxisVector);
-
-	case EManipulatorHandle::SourceHeight:
-		return DescribeSourceHandle(0.5 * Rect->GetSourceHeight(Eaccessor{}), FVector::ZAxisVector);
-
-	case EManipulatorHandle::BarnDoorLength:
+		.Id = ERectLightHandle::AttenuationRadius,
+		.Preset = MakeAttenuationRadiusHandle(Row, GetAttenuationRadiusOrDefault(*Rect), AttenuationRadiusProperty)
+	});
+	OutEntries.Add(FHandleEntry
 	{
-		// Hung from the flap opposite the width handle, so the two cannot meet on a rectangle with no width.
-		const FVector HingeLocal = -0.5 * Rect->GetSourceWidth(Eaccessor{}) * FVector::YAxisVector;
-		const FVector FlapDirectionLocal = GetRadialHandleOffsetLocal(GetDrawnBarnDoorAngleDegrees(*Rect), 1.0, -FVector::YAxisVector);
-		const FVector LocalPosition = HingeLocal + Rect->GetBarnDoorLength(Eaccessor{}) * FlapDirectionLocal;
+		.Id = ERectLightHandle::SourceWidth,
+		.Preset = MakeSourceExtentHandle(
+			Row,
+			SourceWidth,
+			FText::Format(LOCTEXT("SourceWidthToolTip", "Source Width: {0}"), FormatVisualizerHandleValue(SourceWidth)),
+			HalfExtentValuePerUnitOffset,
+			FVector::ZeroVector,
+			FVector::YAxisVector,
+			SourceWidthProperty)
+	});
+	OutEntries.Add(FHandleEntry
+	{
+		.Id = ERectLightHandle::SourceHeight,
+		.Preset = MakeSourceExtentHandle(
+			Row,
+			SourceHeight,
+			FText::Format(LOCTEXT("SourceHeightToolTip", "Source Height: {0}"), FormatVisualizerHandleValue(SourceHeight)),
+			HalfExtentValuePerUnitOffset,
+			FVector::ZeroVector,
+			FVector::ZAxisVector,
+			SourceHeightProperty)
+	});
 
-		return FLightManipulatorHandleDesc
-		{
-			.Placement =
+	// Centre of the frustum's outer rectangle, on the forward axis at the flaps' depth.
+	OutEntries.Add(FHandleEntry
+	{
+		.Id = ERectLightHandle::BarnDoorLength,
+		.Preset = MakeDistanceHandle(Row,
 			{
-				.LocalPosition = LocalPosition,
-				.OutwardAxisLocal = FlapDirectionLocal
+				.Value = BarnDoorLength,
+				.OutwardAxisLocal = FVector::XAxisVector,
+				.ValuePerUnitOffset = 1.0 / GetBarnDoorDepthPerUnitLength(*Rect),
+				.Display = { .ToolTip = FText::Format(LOCTEXT("BarnDoorLengthToolTip", "Barn Door Length: {0}"), FormatVisualizerHandleValue(BarnDoorLength)) }
 			},
-			.GuideLine = MakeGuideLine(HingeLocal, LocalPosition)
-		};
-	}
+			BarnDoorLengthProperty)
+	});
 
-	case EManipulatorHandle::BarnDoorAngle:
+	// On the near height flap, swinging about that flap's hinge. The guide stops where the flap does.
+	OutEntries.Add(FHandleEntry
 	{
-		// On the height pair's far flap, for the same reason, and swinging about that flap's hinge.
-		const double AngleDegrees = GetDrawnBarnDoorAngleDegrees(*Rect);
-		const double BarnDoorLength = Rect->GetBarnDoorLength(Eaccessor{});
-		const FVector OutwardAxisLocal = -FVector::ZAxisVector;
-		const FVector HingeLocal = -0.5 * Rect->GetSourceHeight(Eaccessor{}) * FVector::ZAxisVector;
-
-		// The guide stops where the flap does, so it shows travel the handle can actually make.
-		return FLightManipulatorHandleDesc
-		{
-			.Placement =
+		.Id = ERectLightHandle::BarnDoorAngle,
+		.Preset = MakeAngleHandle(Row,
 			{
-				.LocalPosition = HingeLocal
-					+ GetRadialHandleOffsetLocal(AngleDegrees, BarnDoorLength, OutwardAxisLocal),
-				.OutwardAxisLocal = OutwardAxisLocal
+				.AngleDegrees = GetDrawnBarnDoorAngleDegrees(*Rect),
+				.AnchorLocal = -0.5 * SourceHeight * FVector::ZAxisVector,
+				.TowardsAxisLocal = -FVector::ZAxisVector,
+				.Radius = BarnDoorLength,
+				.GuideMinDegrees = MinBarnDoorAngleDegrees,
+				.GuideMaxDegrees = GetRectLightBarnDoorMaxAngle(),
+				// The authored angle, not the drawn one: a drag can write past where the renderer stops opening the flap.
+				.Display = { .ToolTip = FText::Format(LOCTEXT("BarnDoorAngleToolTip", "Barn Door Angle: {0}\u00B0"), FormatVisualizerHandleValue(Rect->GetBarnDoorAngleDegrees(Eaccessor{}))) }
 			},
-			.GuideArc = MakeGuideArc(HingeLocal, OutwardAxisLocal, BarnDoorLength, AngleDegrees, GetRectLightBarnDoorMaxAngle())
-		};
-	}
-	}
-
-	checkNoEntry();
-	return {};
-}
-
-TOptional<FText> FRectLightComponentVisualizer::GetHandleToolTipText(EManipulatorHandle Handle) const
-{
-	using namespace LightComponentVisualizerLocals;
-
-	verse::rect_light_component* Rect = ResolveRectLightComponent();
-	if (Rect == nullptr)
-	{
-		return {};
-	}
-
-	switch (Handle)
-	{
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusToolTip(GetAttenuationRadiusOrDefault(*Rect));
-
-	case EManipulatorHandle::SourceWidth:
-		// The full dimension, not the half-extent the handle sits at.
-		return FText::Format(
-			LOCTEXT("SourceWidthToolTip", "Source Width: {0}"),
-			FormatHandleValue(Rect->GetSourceWidth(Eaccessor{})));
-
-	case EManipulatorHandle::SourceHeight:
-		return FText::Format(
-			LOCTEXT("SourceHeightToolTip", "Source Height: {0}"),
-			FormatHandleValue(Rect->GetSourceHeight(Eaccessor{})));
-
-	case EManipulatorHandle::BarnDoorLength:
-		return FText::Format(
-			LOCTEXT("BarnDoorLengthToolTip", "Barn Door Length: {0}"),
-			FormatHandleValue(Rect->GetBarnDoorLength(Eaccessor{})));
-
-	case EManipulatorHandle::BarnDoorAngle:
-		// The authored angle, not the drawn one: a drag can write past where the renderer stops opening the flap.
-		return FText::Format(
-			LOCTEXT("BarnDoorAngleToolTip", "Barn Door Angle: {0}\u00B0"),
-			FormatHandleValue(Rect->GetBarnDoorAngleDegrees(Eaccessor{})));
-	}
-
-	checkNoEntry();
-	return {};
-}
-
-TSharedPtr<UE::InteractiveVisualizers::ITransformer> FRectLightComponentVisualizer::MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const
-{
-	verse::rect_light_component* Rect = ResolveRectLightComponent();
-	if (Rect == nullptr)
-	{
-		return {};
-	}
-
-	switch (Handle)
-	{
-	case EManipulatorHandle::AttenuationRadius:
-		return MakeAttenuationRadiusTransformer(Row);
-
-	case EManipulatorHandle::SourceWidth:
-		return MakeSourceWidthTransformer(Row, Placement.OutwardAxisLocal);
-
-	case EManipulatorHandle::SourceHeight:
-		return MakeSourceHeightTransformer(Row, Placement.OutwardAxisLocal);
-
-	case EManipulatorHandle::BarnDoorLength:
-		return MakeBarnDoorLengthTransformer(Row, Placement.OutwardAxisLocal);
-
-	case EManipulatorHandle::BarnDoorAngle:
-		// Captured here rather than per frame, so the flap cannot lengthen under the swing.
-		return MakeBarnDoorAngleTransformer(Row, Rect->GetBarnDoorLength(Eaccessor{}), Placement.OutwardAxisLocal);
-	}
-
-	checkNoEntry();
-	return {};
+			BarnDoorAngleProperty)
+	});
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1030,13 +789,11 @@ void FDirectionalLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PD
 		return;
 	}
 
-	// Arrow along the light's forward (+X) axis to show emission direction.
 	DrawDirectionalArrow(&PDI, LightToWorld.ToMatrixNoScale(), DirectionalArrowColor, DirectionalArrowLength, DirectionalArrowSize, SDPG_World);
 }
 
 double FDirectionalLightComponentVisualizer::GetBoundingRadius(verse::light_component& /*Light*/) const
 {
-	// Directional lights have no attenuation; bound the debug arrow so pivot math (if ever enabled) stays sane.
 	return LightComponentVisualizerLocals::DirectionalArrowLength;
 }
 

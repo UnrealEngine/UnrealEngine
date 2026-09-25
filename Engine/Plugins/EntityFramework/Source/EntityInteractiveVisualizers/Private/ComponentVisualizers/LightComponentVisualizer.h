@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DataStorage/Handles.h"
-#include "VisualizerHandles.h"
+#include "VisualizerHandleSet.h"
 #include "VisualizerInterfaces.h"
 
 class FCanvas;
@@ -22,67 +22,6 @@ namespace verse
 
 namespace UE::InteractiveVisualizers::Entity
 {
-
-enum class ESpotLightManipulatorHandle
-{
-	OuterCone_1,
-	OuterCone_2,
-	InnerCone_1,
-	InnerCone_2,
-	AttenuationRadius,
-	CastShadows
-};
-
-enum class ESphereLightManipulatorHandle
-{
-	AttenuationRadius,
-	SourceRadius
-};
-
-enum class ECapsuleLightManipulatorHandle
-{
-	AttenuationRadius,
-	SourceRadius,
-	SourceLength
-};
-
-enum class ERectLightManipulatorHandle
-{
-	AttenuationRadius,
-	SourceWidth,
-	SourceHeight,
-	BarnDoorLength,
-	BarnDoorAngle
-};
-
-/** Travel a handle has left along a circle. Angles are measured from AxisULocal towards AxisVLocal. */
-struct FLightManipulatorGuideArc
-{
-	FVector CenterLocal = FVector::ZeroVector;
-
-	FVector AxisULocal = FVector::XAxisVector;
-	FVector AxisVLocal = FVector::YAxisVector;
-
-	double Radius = 0.0;
-	double MinAngleDegrees = 0.0;
-	double MaxAngleDegrees = 0.0;
-};
-
-/** Travel a handle has left along a straight run. */
-struct FLightManipulatorGuideLine
-{
-	FVector StartLocal = FVector::ZeroVector;
-	FVector EndLocal = FVector::ZeroVector;
-};
-
-struct FLightManipulatorHandleDesc
-{
-	UE::InteractiveVisualizers::FVisualizerHandle Placement;
-
-	//At most one guide is ever set
-	TOptional<FLightManipulatorGuideArc> GuideArc;
-	TOptional<FLightManipulatorGuideLine> GuideLine;
-};
 
 class FLightComponentVisualizerBase : public UE::InteractiveVisualizers::IVisualizer
 {
@@ -114,214 +53,148 @@ protected:
 /** Global Light Manipulators activation flag */
 bool AreLightManipulatorsEnabled();
 
-void DrawLightManipulatorGuide(FPrimitiveDrawInterface& PDI, const FTransform& LightToWorld, const FLightManipulatorHandleDesc& Desc);
-
-/** Base light manipulator class */
+/** Light with manipulators. Lights are opt-in on top of the global toggle. */
 template <typename HandleIdType>
-class TLightManipulatorVisualizer
-	: public FLightComponentVisualizerBase
-	, public UE::InteractiveVisualizers::TVisualizerHandleSelector<HandleIdType>
+class TLightManipulatorVisualizer : public FLightComponentVisualizerBase
 {
 public:
-	using FLightComponentVisualizerBase::FLightComponentVisualizerBase;
-	using FHandleSelector = UE::InteractiveVisualizers::TVisualizerHandleSelector<HandleIdType>;
+	using FHandleEntry = UE::InteractiveVisualizers::TVisualizerHandleEntry<HandleIdType>;
+	using FHandleEntries = UE::InteractiveVisualizers::TVisualizerHandleEntries<HandleIdType>;
+
+	UE_NONCOPYABLE(TLightManipulatorVisualizer);
+
+	explicit TLightManipulatorVisualizer(UE::Editor::DataStorage::RowHandle InRow)
+		: FLightComponentVisualizerBase(InRow)
+		, Handles(*this, [this](FHandleEntries& OutEntries) { DescribeHandles(OutEntries); })
+	{
+		Handles.SetEnabledGate([]() { return AreLightManipulatorsEnabled(); });
+	}
 
 	//~ Begin IVisualizer Interface
 	virtual UE::InteractiveVisualizers::ISelector* GetSelector() override
 	{
-		if (!AreLightManipulatorsEnabled())
+		if (!Handles.AreManipulatorsEnabled())
 		{
-			this->Clear();
+			Handles.Clear();
 			return nullptr;
 		}
 
-		return this;
+		return &Handles;
 	}
 	//~ End IVisualizer Interface
 
 protected:
-	//~ Begin TVisualizerHandleSelector Interface
-	virtual TOptional<UE::InteractiveVisualizers::FVisualizerHandle> GetHandlePlacement(HandleIdType Handle) const override
-	{
-		if (const TOptional<FLightManipulatorHandleDesc> Desc = DescribeHandle(Handle); Desc.IsSet())
-		{
-			return Desc->Placement;
-		}
+	virtual void DescribeHandles(FHandleEntries& OutEntries) const = 0;
 
-		return {};
-	}
+	UE::InteractiveVisualizers::TVisualizerHandleSet<HandleIdType> Handles;
+};
 
-	virtual FTransform GetHandleToWorld() const override { return GetTargetLocalToWorld(); }
-	//~ End TVisualizerHandleSelector Interface
-
-	/** Sole authority: drawing, picking and transform targets all read this. Unset once the light has gone. */
-	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(HandleIdType Handle) const = 0;
-
-	/** Main Draw manipulator function. Draw guides first, then draw handles */
-	void DrawManipulators(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld) const
-	{
-		if (!AreLightManipulatorsEnabled())
-		{
-			return;
-		}
-
-		for (const HandleIdType Handle : this->GetHandleIds())
-		{
-			if (!this->IsHandleEngaged(Handle))
-			{
-				continue;
-			}
-
-			if (const TOptional<FLightManipulatorHandleDesc> Desc = DescribeHandle(Handle); Desc.IsSet())
-			{
-				DrawLightManipulatorGuide(PDI, LightToWorld, Desc.GetValue());
-			}
-		}
-
-		this->DrawHandles(PDI, RenderAPI);
-	}
+enum class ESpotLightHandleKind : uint8
+{
+	OuterCone,
+	InnerCone,
+	AttenuationRadius,
+	CastShadows
 };
 
 /** verse::spot_light_component */
-class FSpotLightComponentVisualizer final : public TLightManipulatorVisualizer<ESpotLightManipulatorHandle>
+class FSpotLightComponentVisualizer final : public TLightManipulatorVisualizer<UE::InteractiveVisualizers::TIndexedHandleId<ESpotLightHandleKind>>
 {
 public:
-	using TLightManipulatorVisualizer::TLightManipulatorVisualizer;
-
-	using EManipulatorHandle = ESpotLightManipulatorHandle;
+	explicit FSpotLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow);
 
 protected:
-	//~ Begin TVisualizerHandleSelector Interface
-	virtual TArrayView<const EManipulatorHandle> GetHandleIds() const override { return AllHandles; }
-	virtual TSharedPtr<UE::InteractiveVisualizers::ITransformer> MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const override;
-	virtual EManipulatorHandle GetHandleGroupKey(EManipulatorHandle Handle) const override;
-	virtual EHandleActionType ActionHandleType(EManipulatorHandle Handle) const override;
-	virtual void OnActionHandleClicked(EManipulatorHandle Handle) override;
-	virtual UE::InteractiveVisualizers::FVisualizerHandleStyle GetHandleStyle(EManipulatorHandle Handle, UE::InteractiveVisualizers::EVisualizerHandleState State) const override;
-	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
-	virtual void DrawHandle(
-		FPrimitiveDrawInterface& PDI,
-		IToolsContextRenderAPI& RenderAPI,
-		const FTransform& HandleToWorld,
-		EManipulatorHandle Handle,
-		const UE::InteractiveVisualizers::FVisualizerHandle& Placement,
-		UE::InteractiveVisualizers::EVisualizerHandleState State) const override;
-	//~ End TVisualizerHandleSelector Interface
-
-	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(EManipulatorHandle Handle) const override;
-
+	virtual void DescribeHandles(FHandleEntries& OutEntries) const override;
 	virtual void DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const override;
 	virtual double GetBoundingRadius(verse::light_component& Light) const override;
 
 private:
-	static constexpr EManipulatorHandle AllHandles[] =
-	{
-		EManipulatorHandle::OuterCone_1,
-		EManipulatorHandle::OuterCone_2,
-		EManipulatorHandle::InnerCone_1,
-		EManipulatorHandle::InnerCone_2,
-		EManipulatorHandle::AttenuationRadius,
-		EManipulatorHandle::CastShadows
-	};
-
-	static double GetHandleSign(EManipulatorHandle Handle);
-
 	verse::spot_light_component* ResolveSpotLightComponent() const;
+
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef AttenuationRadiusProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef OuterConeAngleProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef InnerConeAngleProperty;
+	const UE::InteractiveVisualizers::FVisualizerFlagPropertyRef CastShadowsProperty;
+};
+
+enum class ESphereLightHandle : uint8
+{
+	AttenuationRadius,
+	SourceRadius
 };
 
 /** verse::sphere_light_component */
-class FSphereLightComponentVisualizer final : public TLightManipulatorVisualizer<ESphereLightManipulatorHandle>
+class FSphereLightComponentVisualizer final : public TLightManipulatorVisualizer<ESphereLightHandle>
 {
 public:
-	using TLightManipulatorVisualizer::TLightManipulatorVisualizer;
-
-	using EManipulatorHandle = ESphereLightManipulatorHandle;
+	explicit FSphereLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow);
 
 protected:
-	//~ Begin TVisualizerHandleSelector Interface
-	virtual TArrayView<const EManipulatorHandle> GetHandleIds() const override { return AllHandles; }
-	virtual TSharedPtr<UE::InteractiveVisualizers::ITransformer> MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const override;
-	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
-	//~ End TVisualizerHandleSelector Interface
-
-	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(EManipulatorHandle Handle) const override;
-
+	virtual void DescribeHandles(FHandleEntries& OutEntries) const override;
 	virtual void DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const override;
 	virtual double GetBoundingRadius(verse::light_component& Light) const override;
 
 private:
-	static constexpr EManipulatorHandle AllHandles[] =
-	{
-		EManipulatorHandle::AttenuationRadius,
-		EManipulatorHandle::SourceRadius
-	};
-
 	verse::sphere_light_component* ResolveSphereLightComponent() const;
+
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef AttenuationRadiusProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef SourceRadiusProperty;
+};
+
+enum class ECapsuleLightHandle : uint8
+{
+	AttenuationRadius,
+	SourceRadius,
+	SourceLength
 };
 
 /** verse::capsule_light_component */
-class FCapsuleLightComponentVisualizer final : public TLightManipulatorVisualizer<ECapsuleLightManipulatorHandle>
+class FCapsuleLightComponentVisualizer final : public TLightManipulatorVisualizer<ECapsuleLightHandle>
 {
 public:
-	using TLightManipulatorVisualizer::TLightManipulatorVisualizer;
-
-	using EManipulatorHandle = ECapsuleLightManipulatorHandle;
+	explicit FCapsuleLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow);
 
 protected:
-	//~ Begin TVisualizerHandleSelector Interface
-	virtual TArrayView<const EManipulatorHandle> GetHandleIds() const override { return AllHandles; }
-	virtual TSharedPtr<UE::InteractiveVisualizers::ITransformer> MakeHandleTransformer(EManipulatorHandle Handle,
-		const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const override;
-	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
-	//~ End TVisualizerHandleSelector Interface
-
-	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(EManipulatorHandle Handle) const override;
-
+	virtual void DescribeHandles(FHandleEntries& OutEntries) const override;
 	virtual void DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const override;
 	virtual double GetBoundingRadius(verse::light_component& Light) const override;
 
 private:
-	static constexpr EManipulatorHandle AllHandles[] =
-	{
-		EManipulatorHandle::AttenuationRadius,
-		EManipulatorHandle::SourceRadius,
-		EManipulatorHandle::SourceLength
-	};
-
 	verse::capsule_light_component* ResolveCapsuleLightComponent() const;
+
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef AttenuationRadiusProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef SourceRadiusProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef SourceLengthProperty;
+};
+
+enum class ERectLightHandle : uint8
+{
+	AttenuationRadius,
+	SourceWidth,
+	SourceHeight,
+	BarnDoorLength,
+	BarnDoorAngle
 };
 
 /** verse::rect_light_component */
-class FRectLightComponentVisualizer final : public TLightManipulatorVisualizer<ERectLightManipulatorHandle>
+class FRectLightComponentVisualizer final : public TLightManipulatorVisualizer<ERectLightHandle>
 {
 public:
-	using TLightManipulatorVisualizer::TLightManipulatorVisualizer;
-
-	using EManipulatorHandle = ERectLightManipulatorHandle;
+	explicit FRectLightComponentVisualizer(UE::Editor::DataStorage::RowHandle InRow);
 
 protected:
-	//~ Begin TVisualizerHandleSelector Interface
-	virtual TArrayView<const EManipulatorHandle> GetHandleIds() const override { return AllHandles; }
-	virtual TSharedPtr<UE::InteractiveVisualizers::ITransformer> MakeHandleTransformer(EManipulatorHandle Handle, const UE::InteractiveVisualizers::FVisualizerHandle& Placement) const override;
-	virtual TOptional<FText> GetHandleToolTipText(EManipulatorHandle Handle) const override;
-	//~ End TVisualizerHandleSelector Interface
-
-	virtual TOptional<FLightManipulatorHandleDesc> DescribeHandle(EManipulatorHandle Handle) const override;
-
+	virtual void DescribeHandles(FHandleEntries& OutEntries) const override;
 	virtual void DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const override;
 	virtual double GetBoundingRadius(verse::light_component& Light) const override;
 
 private:
-	static constexpr EManipulatorHandle AllHandles[] =
-	{
-		EManipulatorHandle::AttenuationRadius,
-		EManipulatorHandle::SourceWidth,
-		EManipulatorHandle::SourceHeight,
-		EManipulatorHandle::BarnDoorLength,
-		EManipulatorHandle::BarnDoorAngle
-	};
-
 	verse::rect_light_component* ResolveRectLightComponent() const;
+
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef AttenuationRadiusProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef SourceWidthProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef SourceHeightProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef BarnDoorLengthProperty;
+	const UE::InteractiveVisualizers::FVisualizerScalarPropertyRef BarnDoorAngleProperty;
 };
 
 /** verse::directional_light_component */
