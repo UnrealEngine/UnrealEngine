@@ -2613,67 +2613,7 @@ UBA_EXPORT int UBA_WRAPPER(utimensat)(int dirfd, const char* pathname, const str
 UBA_EXPORT int UBA_WRAPPER(symlink)(const char* symlinkContent, const char* symlinkFile)
 {
 	UBA_INIT_DETOUR(symlink, symlinkContent, symlinkFile);
-
-	StringBuffer<> symlinkFilePath;
-	FixPath(symlinkFilePath, symlinkFile);
-	DevirtualizePath(symlinkFilePath);
-
-	StringBuffer<MaxPath> symlinkContentPath; // MaxPath: targets routinely exceed StringBuffer<>'s 512 default
-	if (IsAbsolutePath(symlinkContent))
-		FixPath(symlinkContentPath, symlinkContent);
-	else
-		FixPath(symlinkContentPath, ToView(symlinkContent), ToView(symlinkFilePath).GetPath(true));
-
-	DevirtualizePath(symlinkContentPath);
-	if (IsAbsolutePath(symlinkContent))
-		symlinkContent = symlinkContentPath.data;
-
-	if (!CanDetour2(symlinkContentPath) && !CanDetour2(symlinkFilePath))
-	{
-		DEBUG_LOG_TRUE("symlink", "(file: %s content: %s)", symlinkFile, symlinkContent);
-		return Real_symlink(errno,symlinkContent, symlinkFile);
-	}
-
-	StringKey contentPathKey = ToFilenameKey(symlinkContentPath);
-	StringKey filePathKey = ToFilenameKey(symlinkFilePath);
-
-	{
-		DirectoryTableEntryInformation existing;
-		if (Rpc_GetEntryInformation(existing, filePathKey, symlinkFilePath, false, /*followSymlink=*/false))
-		{
-			errno = EEXIST; // POSIX: linkpath already exists
-			DEBUG_LOG_DETOURED("symlink", "(file: %s content: %s) -> -1 (EEXIST)", symlinkFilePath.data, symlinkContent);
-			return -1;
-		}
-	}
-
-	// Register the SYMLINK in the dirtable, not its target. POSIX: mode bits ignored — mode=S_IFLNK|0777, size=target length.
-	DirectoryTableEntryInformation info;
-	info.attributes = S_IFLNK | 0777;
-	info.size = u64(strlen(symlinkContent));
-	info.lastWrite = 0; // host's symlink() doesn't let us set mtime; refresh later if needed
-
-	RPC_MESSAGE(Symlink, symlink)
-	writer.WriteStringKey(filePathKey);
-	writer.WriteString(symlinkFilePath);
-	writer.WriteStringKey(contentPathKey);
-	writer.WriteString(symlinkContentPath);
-	writer.WriteString(symlinkContent);
-	writer.WriteFileSize(info.size);
-	writer.WriteFileTime(info.lastWrite);
-	writer.WriteFileAttributes(info.attributes);
-	BinaryReader reader = writer.Flush();
-	bool success = reader.ReadBool();
-	u32 error = reader.ReadU32();
-	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
-	RPC_MESSAGE_END
-
-	g_directoryTable->ParseDirectoryTable(directoryTableSize);
-
-	errno = error;
-	int res = success ? 0 : -1;
-	DEBUG_LOG_TRUE("symlink", "(file: %s content: %s) -> %i (%s)", symlinkFilePath.data, symlinkContent, res, StrError(res, error));
-	return res;
+	return Shared_symlinkat("symlink", symlinkContent, AT_FDCWD, symlinkFile, errno);
 }
 
 UBA_EXPORT ssize_t UBA_WRAPPER(pread)(int __fd, void * __buf, size_t __nbyte, off_t __offset)

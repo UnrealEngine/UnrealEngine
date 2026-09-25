@@ -553,6 +553,91 @@ namespace uba
 	}
 #endif // PLATFORM_LINUX
 
+	int Shared_symlinkat(const char* funcName, const char* symlinkContent, int dirfd, const char* linkpath, int& error)
+	{
+		if (!symlinkContent || !linkpath)
+			return Real_symlinkat(error, symlinkContent, dirfd, linkpath);
+		if (!*symlinkContent || !*linkpath) { error = ENOENT; return -1; }
+		StringBuffer<> resolved;
+		const char* symlinkFile = ResolvePath(dirfd, linkpath, resolved);
+		if (!symlinkFile)
+			return Real_symlinkat(error, symlinkContent, dirfd, linkpath);
+
+		StringBuffer<> symlinkFilePath;
+		if (!FixPath(symlinkFilePath, symlinkFile)) { error = ENAMETOOLONG; return -1; }
+		DevirtualizePath(symlinkFilePath);
+
+		StringBuffer<MaxPath> symlinkContentPath; // MaxPath: targets routinely exceed StringBuffer<>'s 512 default
+		if (IsAbsolutePath(symlinkContent))
+			FixPath(symlinkContentPath, symlinkContent);
+		else
+			FixPath(symlinkContentPath, ToView(symlinkContent), ToView(symlinkFilePath).GetPath(true));
+
+		DevirtualizePath(symlinkContentPath);
+		if (IsAbsolutePath(symlinkContent))
+			symlinkContent = symlinkContentPath.data;
+
+		if (!CanDetour2(symlinkContentPath) && !CanDetour2(symlinkFilePath))
+		{
+			DEBUG_LOG_TRUE(funcName, "(file: %s content: %s)", symlinkFile, symlinkContent);
+			return Real_symlink(error, symlinkContent, symlinkFilePath.data);
+		}
+
+		StringKey contentPathKey = ToFilenameKey(symlinkContentPath);
+		StringKey filePathKey = ToFilenameKey(symlinkFilePath);
+
+		{
+			DirectoryTableEntryInformation existing;
+			if (Rpc_GetEntryInformation(existing, filePathKey, symlinkFilePath, false, /*followSymlink=*/false))
+			{
+				error = EEXIST; // POSIX: linkpath already exists
+				DEBUG_LOG_DETOURED(funcName, "(file: %s content: %s) -> -1 (EEXIST)", symlinkFilePath.data, symlinkContent);
+				return -1;
+			}
+		}
+
+		// Validate against the shared view; remote parent directories need not exist on disk.
+		StringView parent = ToView(symlinkFilePath).GetPath();
+		if (parent.count)
+		{
+			DirectoryTableEntryInformation directory;
+			if (!Rpc_GetEntryInformation(directory, ToFilenameKey(parent), parent, false, true))
+			{
+				error = ENOENT;
+				return -1;
+			}
+			if (!S_ISDIR(directory.attributes)) { error = ENOTDIR; return -1; }
+		}
+
+		// Register the SYMLINK in the dirtable, not its target. POSIX: mode bits ignored — mode=S_IFLNK|0777, size=target length.
+		DirectoryTableEntryInformation info;
+		info.attributes = S_IFLNK | 0777;
+		info.size = u64(strlen(symlinkContent));
+		info.lastWrite = 0; // host's symlink() doesn't let us set mtime; refresh later if needed
+
+		RPC_MESSAGE(Symlink, symlink)
+		writer.WriteStringKey(filePathKey);
+		writer.WriteString(symlinkFilePath);
+		writer.WriteStringKey(contentPathKey);
+		writer.WriteString(symlinkContentPath);
+		writer.WriteString(symlinkContent);
+		writer.WriteFileSize(info.size);
+		writer.WriteFileTime(info.lastWrite);
+		writer.WriteFileAttributes(info.attributes);
+		BinaryReader reader = writer.Flush();
+		bool success = reader.ReadBool();
+		u32 responseError = reader.ReadU32();
+		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+		RPC_MESSAGE_END
+
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
+
+		error = int(responseError);
+		int res = success ? 0 : -1;
+		DEBUG_LOG_TRUE(funcName, "(file: %s content: %s) -> %i (%s)", symlinkFilePath.data, symlinkContent, res, StrError(res, error));
+		return res;
+	}
+
 	int Shared_chdir(const char* func, const char* path, int& error, bool knownDirectory)
 	{
 		if (!path || !*path)

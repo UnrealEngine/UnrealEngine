@@ -827,6 +827,8 @@ static void WriteJmp14(u8* dst, u64 target)
 #define SYS_nr_fchdir		81
 #define SYS_nr_readlink		89
 #define SYS_nr_openat		257
+#define SYS_nr_symlink		88
+#define SYS_nr_symlinkat	266
 #define SYS_nr_mkdirat		258
 #define SYS_nr_newfstatat	262
 #define SYS_nr_unlinkat		263
@@ -1065,6 +1067,21 @@ u64 SyscallDispatch(u64* saved)
 			case SharedReadlinkAction::Error:       saved[15] = (u64)(s64)-1;   saved[14] = 0; saved[13] = (u64)err;   break;
 			case SharedReadlinkAction::Passthrough: { long r = Real_readlinkat(errno, dfd, path, outBuf, bufsiz); WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : r); break; }
 			}
+			break;
+		}
+		case SYS_nr_symlink:
+		case SYS_nr_symlinkat:
+		{
+			handled = 1;
+			bool at = trap == SYS_nr_symlinkat;
+			const char* target = (const char*)a1;
+			int fd = at ? (int)a2 : AT_FDCWD;
+			const char* path = (const char*)(at ? a3 : a2);
+			int error = 0;
+			int rc = __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE)
+				? Shared_symlinkat(at ? "symlinkat" : "symlink", target, fd, path, error)
+				: Real_symlinkat(error, target, fd, path);
+			WriteSavedFromKernelRet(saved, rc < 0 ? -(s64)error : 0);
 			break;
 		}
 		case SYS_nr_mkdirat:
