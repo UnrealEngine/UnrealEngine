@@ -32,6 +32,7 @@ PredictsDebugNameID<epic_internal><native>(ID:int, Name:string)<transacts>:void
 PredictsDebugFindNamedID<epic_internal><native>(Name:string)<transacts><decides>:int
 
 PredictsDebugReplicateToClients<epic_internal><native>()<transacts>:void
+PredictsDebugCallPendingNextTickFunctions<epic_internal><native>()<transacts>:void
 PredictsDebugUseReachabilityBasedReplication<epic_internal><native>()<transacts>:void
 PredictsDebugSetClientCallLimits<epic_internal><native>(TimeoutSeconds:float, MaxLoopIterations:int)<transacts>:void
 PredictsDebugSetCircuitBreakerParams<epic_internal><native>(Capacity:float, LeakRate:float)<transacts>:void

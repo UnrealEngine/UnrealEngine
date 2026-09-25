@@ -191,6 +191,11 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugReplicateToClien
 	VersePredicts().DebugReplicateToClients();
 }
 
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugCallPendingNextTickFunctions()
+{
+	VersePredicts().DebugCallPendingNextTickFunctions();
+}
+
 
 static TOptional<FVersePredictsID> DebugLookupObjectID(const FVerseValue& SomeValue)
 {

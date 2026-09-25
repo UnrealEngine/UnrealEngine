@@ -407,9 +407,13 @@ void FVersePredictsReplication::ServerReplicateToClients()
 	};
 
 	bool bSentAnything{false};
-	for (FOutgoingPayload& Payload : OutgoingPayloads)
+	for (TArray<FOutgoingPayload>::TIterator PayloadIt{OutgoingPayloads.CreateIterator()}; PayloadIt; ++PayloadIt)
 	{
-		bSentAnything |= SendChunk(Payload);
+		bSentAnything |= SendChunk(*PayloadIt);
+		if (PayloadIt->IsEmpty())
+		{
+			PayloadIt.RemoveCurrentSwap(EAllowShrinking::No);
+		}
 	}
 
 	if (!bSentAnything)

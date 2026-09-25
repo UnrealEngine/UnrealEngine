@@ -73,6 +73,9 @@ public:
 	static void PredictsDebugReplicateToClients();
 
 	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugCallPendingNextTickFunctions();
+
+	UFUNCTION(Verse = (verse_callable))
 	static void PredictsDebugUseReachabilityBasedReplication();
 
 	UFUNCTION(Verse = (verse_callable))
