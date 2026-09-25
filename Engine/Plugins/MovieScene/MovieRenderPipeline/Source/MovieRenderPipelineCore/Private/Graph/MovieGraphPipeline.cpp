@@ -41,6 +41,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPipeline)
 
+namespace UE::MovieGraph
+{
+	FOnPreOutputImageData& OnPreOutputImageData()
+	{
+		static FOnPreOutputImageData Delegate;
+		return Delegate;
+	}
+}
+
+
 namespace UE::MovieGraph::Private
 {
 	/** Formats a byte count as a human-readable size (e.g. "1.50 GiB") for the memory report log lines. */
@@ -1732,6 +1742,13 @@ void UMovieGraphPipeline::ProcessOutstandingFinishedFrames()
 				UMovieGraphFileOutputNode* CDO = LayerOutputNode->GetClass()->GetDefaultObject<UMovieGraphFileOutputNode>();
 				MaskData.FindOrAdd(CDO).Add(LayerIdentifier);
 			}
+		}
+
+		// Let listeners transform the frame once before it is passed to the output nodes below.
+		// See FOnPreOutputImageData.
+		if (UE::MovieGraph::OnPreOutputImageData().IsBound())
+		{
+			UE::MovieGraph::OnPreOutputImageData().Broadcast(this, OutputFrame.ImageOutputData);
 		}
 
 		// Now that we've looped through the above, we have the total list of which output formats are being used by the graph for
