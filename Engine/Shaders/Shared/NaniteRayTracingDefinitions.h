@@ -135,6 +135,7 @@ struct FGeometryClusterCutRequest
 	UINT32_TYPE HierarchyOffset;
 	UINT32_TYPE BaseAddressIndex;
 	UINT32_TYPE RuntimeResourceID;
+	UINT32_TYPE MaxClusters;
 };
 
 struct FAllocateClustersRequest
