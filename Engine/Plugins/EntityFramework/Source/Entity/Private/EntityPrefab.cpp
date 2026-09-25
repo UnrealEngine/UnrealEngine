@@ -130,6 +130,12 @@ namespace EntityPrefabInternal
 			return;
 		}
 
+		if (!Storage->HasColumns<FVersePathAccessAuthoredTag>(PrefabRow))
+		{
+			// Neither axis was authored; nothing the user set to persist.
+			return;
+		}
+
 		const FVersePathReadAccessColumn* ReadCol =
 			Storage->GetColumn<FVersePathReadAccessColumn>(PrefabRow);
 		const FVersePathConstructorAccessColumn* ConstructCol =

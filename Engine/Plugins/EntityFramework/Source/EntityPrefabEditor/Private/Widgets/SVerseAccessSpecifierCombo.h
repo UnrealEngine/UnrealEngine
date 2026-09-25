@@ -80,9 +80,8 @@ public:
 		SLATE_ARGUMENT(UE::Editor::DataStorage::RowHandle, VerseRow)
 		SLATE_ARGUMENT(EVerseAccessSpecifierComboVerb, Verb)
 		/** Prefab the row belongs to. Used to seed FScopedTransaction's Modify() so the
-		 *  edit shows up as an undoable change on the prefab asset. May be null when the
-		 *  combo is used outside the prefab editor, in which case writes still go through
-		 *  but no transaction is opened. */
+		 *  edit shows up as an undoable change on the prefab asset. Null makes the combo
+		 *  read-only, since there is then nothing to persist a write into. */
 		SLATE_ARGUMENT(TWeakObjectPtr<UEntityPrefab>, Prefab)
 	SLATE_END_ARGS()
 
@@ -118,6 +117,15 @@ private:
 
 	/** True when the row or one of its VersePathChildOf ancestors carries FVersePathEpicInternalTag. */
 	bool ScopeAllowsEpicInternal() const;
+
+	/** True when Storage/VerseRow resolve to a usable row. */
+	bool HasVerseRow() const;
+
+	/** 
+	 * The combo is disabled when there isn't a usable TEDS row or a Prefab since a write would
+	 * then have nowhere to be stored. 
+	 * A cooked prefab is the the no-Prefab case - it isn't editable but shows access value. */
+	bool IsEditable() const;
 
 	/** Combo callbacks. */
 	TSharedRef<SWidget> OnGenerateOptionWidget(TSharedPtr<EVerseAccessLevel> Value) const;

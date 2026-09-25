@@ -77,6 +77,7 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		[
 			SAssignNew(ComboBox, SComboBox<TSharedPtr<EVerseAccessLevel>>)
+			.IsEnabled(this, &SVerseAccessSpecifierCombo::IsEditable)
 			.OptionsSource(&Options)
 			.InitiallySelectedItem(InitialSelection)
 			.ReselectionTriggersOnSelectionChanged(true)
@@ -169,7 +170,7 @@ void SVerseAccessSpecifierCombo::SetCurrentValue(EVerseAccessLevel NewValue)
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (Storage == nullptr || !Storage->IsRowAvailable(VerseRow))
+	if (!IsEditable())
 	{
 		return;
 	}
@@ -212,6 +213,16 @@ void SVerseAccessSpecifierCombo::SetCurrentValue(EVerseAccessLevel NewValue)
 	}
 
 	Storage->AddColumn<FVersePathAccessAuthoredTag>(VerseRow);
+}
+
+bool SVerseAccessSpecifierCombo::HasVerseRow() const
+{
+	return Storage != nullptr && Storage->IsRowAvailable(VerseRow);
+}
+
+bool SVerseAccessSpecifierCombo::IsEditable() const
+{
+	return HasVerseRow() && WeakPrefab.IsValid();
 }
 
 bool SVerseAccessSpecifierCombo::ScopeAllowsEpicInternal() const
@@ -275,6 +286,12 @@ FText SVerseAccessSpecifierCombo::GetSelectionLabel() const
 
 EVisibility SVerseAccessSpecifierCombo::GetUnspecifiedWarningVisibility() const
 {
+	// The user cannot act on the warning when the combo itself is disabled.
+	if (!IsEditable())
+	{
+		return EVisibility::Collapsed;
+	}
+
 	return !GetCurrentValue().IsSet()
 		? EVisibility::Visible
 		: EVisibility::Collapsed;

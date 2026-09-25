@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityClassTypeActions.h"
 #include "EntityPrefabThumbnailRenderer.h"
@@ -21,6 +22,8 @@
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
+#include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/UnrealType.h"
@@ -83,6 +86,54 @@ namespace UE::EntityPrefabEditorModule::Local
 		}
 	}));
 
+	// Mirrors the legacy path, where the generated code's access specifiers were derived from the
+	// package's flags.
+	UE::Editor::DataStorage::FVersePathClassRowParams MakeDerivedParamsForPrefab(const UEntityPrefab& Prefab)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		FVersePathClassRowParams Params;
+		Params.ConstructorAccess = EVerseAccessLevel::Public;
+
+		const UPackage* Package = Prefab.GetOutermost();
+		const EAssetAccessSpecifier AccessSpecifier = Package
+			? Package->GetAssetAccessSpecifier()
+			: EAssetAccessSpecifier::Public;
+		switch (AccessSpecifier)
+		{
+		case EAssetAccessSpecifier::EpicInternal:
+			Params.ReadAccess = EVerseAccessLevel::EpicInternal;
+			break;
+
+		case EAssetAccessSpecifier::Private:
+			{
+				Params.ReadAccess = EVerseAccessLevel::Scoped;
+
+				// The grant path is the class's own enclosing module, i.e. CreateVersePathClassRow's
+				// NormalizedPath with its last segment stripped; ApplyAccessGrants resolves this to the
+				// same row that EnsureAncestorChain wires up as the class row's VersePathChildOf parent.
+				const UClass* Class = Prefab.GeneratedClass.Get();
+				const UE::Core::FVersePath ClassVersePath = Class ? Class->GetVersePath() : UE::Core::FVersePath();
+				if (ClassVersePath.IsValid())
+				{
+					const FString NormalizedClassPath = NormalizeVersePathForLookup(ClassVersePath.ToString());
+					const int32 SeparatorIndex = FindLastVersePathSeparator(NormalizedClassPath);
+					if (SeparatorIndex != INDEX_NONE)
+					{
+						Params.ReadGrantPaths.Add(NormalizedClassPath.Left(SeparatorIndex));
+					}
+				}
+			}
+			break;
+
+		case EAssetAccessSpecifier::Public:
+		default:
+			Params.ReadAccess = EVerseAccessLevel::Public;
+			break;
+		}
+		return Params;
+	}
+
 	UE::Editor::DataStorage::FVersePathClassRowParams MakeParamsForPrefab(const UEntityPrefab& Prefab)
 	{
 		using namespace UE::Editor::DataStorage;
@@ -93,8 +144,7 @@ namespace UE::EntityPrefabEditorModule::Local
 		const TOptional<EVerseAccessLevel> ConstructLevel = ConstructAccess.GetAccess();
 		if (!ReadLevel.IsSet() && !ConstructLevel.IsSet())
 		{
-			// Nothing authored yet, so the row takes the defaults.
-			return FVersePathClassRowParams{};
+			return MakeDerivedParamsForPrefab(Prefab);
 		}
 
 		FVersePathClassRowParams Params;
@@ -276,6 +326,42 @@ void FEntityPrefabEditorModule::OnInMemoryAssetDeleted(UObject* Object)
 void FEntityPrefabEditorModule::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& Event)
 {
 	using namespace UE::Editor::DataStorage;
+
+	if (UEntityPrefab* ChangedPrefab = Cast<UEntityPrefab>(Object))
+	{
+		// An Asset State change (SetAssetAccessSpecifier) is announced only by a bare PostEditChange,
+		// so an unauthored row derived from the package flag is re-derived here.
+		if (Event.Property || !ChangedPrefab->GeneratedClass)
+		{
+			return;
+		}
+
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!Storage)
+		{
+			return;
+		}
+
+		const UE::Core::FVersePath ClassVersePath = ChangedPrefab->GeneratedClass->GetVersePath();
+		if (!ClassVersePath.IsValid())
+		{
+			return;
+		}
+		const FString ClassPath = NormalizeVersePathForLookup(ClassVersePath.ToString());
+		const RowHandle ClassRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(ClassPath));
+
+		// An authored row keeps the user's explicit choice over the package flag.
+		if (ClassRow == InvalidRowHandle
+			|| !Storage->IsRowAvailable(ClassRow)
+			|| Storage->HasColumns<FVersePathAccessAuthoredTag>(ClassRow))
+		{
+			return;
+		}
+
+		const FVersePathClassRowParams Params = UE::EntityPrefabEditorModule::Local::MakeParamsForPrefab(*ChangedPrefab);
+		CreateVersePathClassRow(*Storage, *ChangedPrefab->GeneratedClass.Get(), Params);
+		return;
+	}
 
 	// A null property is the undo/redo path; the sync is idempotent, so resync on it too.
 	const FName PropertyName = Event.Property ? Event.Property->GetFName() : NAME_None;

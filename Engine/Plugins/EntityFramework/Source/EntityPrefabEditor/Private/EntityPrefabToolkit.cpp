@@ -2534,11 +2534,11 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 	// row for their lifetime; the row is not expected to change while the tab is open.
 	const UE::Editor::DataStorage::RowHandle VerseRow = GetVerseRowForOpenedPrefab();
 	const bool bHasVerseRow = (DataStorage != nullptr && DataStorage->IsRowAvailable(VerseRow));
-	const EVisibility AccessRowVisibility = bHasVerseRow ? EVisibility::Visible : EVisibility::Collapsed;
 	const bool bHasConstructAccess = (bHasVerseRow && RowHasConstructorAccess(VerseRow));
-	const EVisibility ConstructAccessRowVisibility = bHasConstructAccess
-		? EVisibility::Visible
-		: EVisibility::Collapsed;
+
+	// Read and Construct Access rows share one condition: both are meaningless without a prefab class.
+	// GetEditingObject() doesn't change for the lifetime of this tab, so this doesn't need to be live.
+	const EVisibility AccessRowVisibility = (GetPrefabGeneratedClass() != nullptr) ? EVisibility::Visible : EVisibility::Collapsed;
 
 	// Scope-list rows only appear when (a) the row supports the verb and (b) the current
 	// access value for that verb is Scoped. When the row isn't supported the conditions
@@ -2569,6 +2569,9 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 	// write site. The widgets receive a WeakObjectPtr<UEntityPrefab> argument so they can
 	// reach the prefab without a callback hop through the toolkit.
 	const TWeakObjectPtr<UEntityPrefab> WeakPrefab = Cast<UEntityPrefab>(GetEditingObject());
+
+	// Mirrors SVerseAccessSpecifierCombo::IsEditable.
+	const bool bCanEditAccess = bHasVerseRow && WeakPrefab.IsValid();
 
 	return SNew(SDockTab)
 		.Label(LOCTEXT("PrefabEditor_ClassSettingsTitle", "Class Settings"))
@@ -2802,6 +2805,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.Padding(ValueContentPadding)
 									[
 										SNew(SVerseScopeGrantsList)
+										.IsEnabled(bCanEditAccess)
 										.Storage(DataStorage)
 										.VerseRow(VerseRow)
 										.Verb(EVerseAccessSpecifierComboVerb::Read)
@@ -2817,7 +2821,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 							[
 								SNew(SBox)
 								.Padding(LabelGridLinePadding)
-								.Visibility(ConstructAccessRowVisibility)
+								.Visibility(AccessRowVisibility)
 								[
 									SNew(SBorder)
 									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
@@ -2840,7 +2844,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 							[
 								SNew(SBox)
 								.Padding(ValueGridLinePadding)
-								.Visibility(ConstructAccessRowVisibility)
+								.Visibility(AccessRowVisibility)
 								[
 									SNew(SBorder)
 									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
@@ -2893,6 +2897,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.Padding(ValueContentPadding)
 									[
 										SNew(SVerseScopeGrantsList)
+										.IsEnabled(bCanEditAccess)
 										.Storage(DataStorage)
 										.VerseRow(VerseRow)
 										.Verb(EVerseAccessSpecifierComboVerb::Construct)
