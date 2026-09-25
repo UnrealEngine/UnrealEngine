@@ -132,11 +132,17 @@ namespace uba
 		if (!pathname || !StartsWith(pathname, "/proc/self/fd/"))
 			return pathname;
 		const char* digits = pathname + 14;
-		StringBuffer<16> fdStr;
-		fdStr.Append(digits);
-		u32 fd;
-		if (!fdStr.Parse(fd))
+		if (!*digits || (digits[0] == '0' && digits[1]))
 			return pathname;
+		// The static stub has no libc-backed Parse; proc fd names are canonical decimal ints.
+		u32 fd = 0;
+		for (const char* p = digits; *p; ++p)
+		{
+			u32 digit = u32(*p - '0');
+			if (digit > 9 || fd > (0x7fffffffU - digit) / 10)
+				return pathname;
+			fd = fd * 10 + digit;
+		}
 		ScopedReadLock lock(g_fileHandlesLock);
 		auto findIt = g_fileHandles.find(int(fd));
 		if (findIt == g_fileHandles.end())

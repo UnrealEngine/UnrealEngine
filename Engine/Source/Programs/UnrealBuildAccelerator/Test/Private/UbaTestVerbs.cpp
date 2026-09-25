@@ -50,6 +50,8 @@ namespace uba
 	VN(Basics,                  TC("write=a.txt,hello read=a.txt,hello size=a.txt,5 stat=a.txt isfile=a.txt unlink=a.txt notexists=a.txt"))
 	#if PLATFORM_LINUX
 	VN(FortifiedReadlink, TC("mkdir=chkdir symlink=/missing-target,chkdir/link readlinkchk=chkdir/link,/missing-target"))
+	VN(ProcFdReadlink, TC("write=file,payload mkdir=dir procfdlink=file procfdlink=dir"))
+	VN(ProcFdReadlinkInput, TC("write=file,payload mkdir=dir"), TC("procfdlink=file procfdlink=dir"))
 	#endif
 	#if PLATFORM_LINUX
 	UBA_TEST_LOCAL_AND_REMOTE(Verb, ExitInputStream)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)

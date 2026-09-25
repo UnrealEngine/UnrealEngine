@@ -951,6 +951,32 @@ static int VRunVerb(const char* arg)
 		return strcmp(buf, expect) == 0 ? 0 : VErr("readlink %s got=%s want=%s", p, buf, expect);
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"procfdlink"))
+	{
+		int fd = open(v, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return VErr("procfdlink open %s", v);
+		auto fail = [&](const char* reason) { close(fd); return VErr("procfdlink %s: %s", v, reason); };
+		char cwd[1024], expected[2048];
+		if (!getcwd(cwd, sizeof(cwd))) return fail("getcwd");
+		snprintf(expected, sizeof(expected), "%s/%s", cwd, v);
+		char paths[7][64];
+		snprintf(paths[0], sizeof(paths[0]), "/proc/self/fd/%d", fd);
+		snprintf(paths[1], sizeof(paths[1]), "/proc/self/fd/0%d", fd);
+		snprintf(paths[2], sizeof(paths[2]), "/proc/self/fd/+%d", fd);
+		snprintf(paths[3], sizeof(paths[3]), "/proc/self/fd/%dx", fd);
+		snprintf(paths[4], sizeof(paths[4]), "/proc/self/fd/%llu", (unsigned long long)fd + (1ull << 32));
+		strcpy(paths[5], "/proc/self/fd/2147483648");
+		strcpy(paths[6], "/proc/self/fd/-1");
+		for (int i = 0; i != 7; ++i)
+			for (int at = 0; at != 2; ++at)
+			{
+				char buffer[2048];
+				ssize_t size = at ? readlinkat(AT_FDCWD, paths[i], buffer, sizeof(buffer)) : readlink(paths[i], buffer, sizeof(buffer));
+				if (i ? size != -1 || errno != ENOENT : size != ssize_t(strlen(expected)) || memcmp(buffer, expected, strlen(expected)))
+					return fail(paths[i]);
+			}
+		return close(fd) == 0 ? 0 : VErr("procfdlink close");
+	}
 	if (VEq(arg,nL,"readlinkchk"))
 	{
 		char path[UBA_TEST_MAX_PATH], expected[UBA_TEST_MAX_PATH];
