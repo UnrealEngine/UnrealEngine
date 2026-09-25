@@ -171,6 +171,12 @@ uint32 FTcpMessageTransportConnection::Run()
 		// Try sending the header if needed, and receiving messages and detect if they fail or if another connection error is reported.
 		if ((!SendHeader() || !ReceiveMessages() || Socket->GetConnectionState() == SCS_ConnectionError) && bRun)
 		{
+			// Losing a connection costs every message in flight, so report why at a verbosity that reaches a normal log.
+			ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+			const ESocketErrors LastError = SocketSubsystem->GetLastErrorCode();
+			UE_LOGF(LogTcpMessaging, Warning, "Lost connection to '%ls' after %llu bytes received, last socket error %ls (%d).",
+				*RemoteEndpoint.ToString(), TotalBytesReceived, SocketSubsystem->GetSocketError(LastError), (int32)LastError);
+
 			// Disconnected. Reconnect if requested.
 			const float Delay = ConnectionRetryDelay;
 			if (Delay > 0)
