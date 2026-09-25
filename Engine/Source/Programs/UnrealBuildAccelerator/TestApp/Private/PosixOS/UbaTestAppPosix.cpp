@@ -1361,6 +1361,12 @@ static int VRunVerb(const char* arg)
 // UbaTestSession.h
 int main(int argc, char* argv[])
 {
+	// Native fixture for watchdog tests that need a real exec environment without detours.
+	if (argc == 2 && strcmp(argv[1], "-orphanwait") == 0)
+	{
+		sleep(30);
+		return 0;
+	}
 	bool runningRemote = false;
 	char* tmp = getenv("UBA_REMOTE");
 	if (tmp && tmp[0] == '1')

@@ -1377,10 +1377,10 @@ namespace uba
 		}
 	}
 
-	// Args: $1=host_pid  $2=cgroup_path  $3=host_pgid (empty when shared)  $4=already waited natively.
+	// Args: $1=host_pid  $2=cgroup_path  $3=host_pgid (empty when shared).
 	// /proc walk catches setsid/nsjail descendants that kill(-pgid) misses; three passes catch grandchildren.
 	static const char kWatchdogScript[] =
-		"while [ -z \"$4\" ] && kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
+		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
 		"if [ -n \"$2\" ] && [ -d \"$2\" ]; then "
 		"  printf 1 > \"$2/cgroup.kill\" 2>/dev/null; "
 		"  rmdir \"$2\" 2>/dev/null; "
@@ -1402,17 +1402,53 @@ namespace uba
 		"  done; "
 		"fi";
 
-	static void WatchCloseInheritedFds(int keep)
+	// Post-fork helpers use raw syscalls and stack storage, avoiding inherited libc locks.
+	static bool WatchHasTag(u32 pid, const char* tag, size_t tagLen)
 	{
-		// Post-fork: raw syscalls and stack storage avoid inherited allocator/libc locks.
-		long low = keep > 0 ? RawSyscallDirect(436 /* close_range */, 0, keep - 1, 0).r1 : 0;
-		long high = RawSyscallDirect(436, keep < 0 ? 0 : long(keep) + 1, 0xffffffffu, 0).r1;
-		if (low == 0 && high == 0)
-			return;
-		// Leave room for the /proc scan even if the inherited descriptor table was full.
-		for (int fd = 0; fd != 3; ++fd)
-			if (fd != keep) RawSyscallDirect(SYS_close, fd, 0, 0);
-		long scanFd = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)"/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC).r1;
+		char path[64];
+		char* out = path;
+		for (const char* p = "/proc/"; *p;) *out++ = *p++;
+		char digits[10];
+		u32 count = 0;
+		do { digits[count++] = char('0' + pid % 10); pid /= 10; } while (pid);
+		while (count) *out++ = digits[--count];
+		for (const char* p = "/environ"; (*out++ = *p++);) {}
+		long fd = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)path, O_RDONLY | O_CLOEXEC).r1;
+		if (fd < 0) return false;
+		constexpr char prefix[] = "UBA_SESSION_PROCESS=";
+		constexpr size_t prefixLen = sizeof(prefix) - 1;
+		char buffer[4096];
+		size_t position = 0;
+		bool matches = true, found = false;
+		for (;;)
+		{
+			long bytes = RawSyscallDirect(SYS_read, fd, (long)buffer, sizeof(buffer)).r1;
+			if (bytes == -EINTR) continue;
+			if (bytes <= 0) break;
+			for (long i = 0; i < bytes; ++i)
+			{
+				char c = buffer[i];
+				if (!c)
+				{
+					if (matches && position == prefixLen + tagLen) { found = true; break; }
+					position = 0; matches = true;
+					continue;
+				}
+				char expected = position < prefixLen ? prefix[position] :
+					(position < prefixLen + tagLen ? tag[position - prefixLen] : 0);
+				matches &= c == expected;
+				++position;
+			}
+			if (found) break;
+		}
+		RawSyscallDirect(SYS_close, fd, 0, 0);
+		return found;
+	}
+
+	template<typename Func>
+	static void WatchVisitNumeric(const char* path, const Func& visit)
+	{
+		long scanFd = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)path, O_RDONLY | O_DIRECTORY | O_CLOEXEC).r1;
 		if (scanFd < 0) return;
 		char buffer[8192];
 		for (;;)
@@ -1427,20 +1463,91 @@ namespace uba
 				memcpy(&length, buffer + offset + 16, sizeof(length));
 				if (length < 20 || offset + length > bytes) break;
 				const char* name = buffer + offset + 19;
-				u32 fd = 0;
+				u32 value = 0;
 				bool valid = false;
 				for (u32 i = 0; i < u32(length - 19); ++i)
 				{
 					if (!name[i]) { valid = i != 0; break; }
-					if (name[i] < '0' || name[i] > '9' || fd > 214748364u) break;
-					fd = fd * 10 + u32(name[i] - '0');
-					if (fd > 0x7fffffff) break;
+					if (name[i] < '0' || name[i] > '9' || value > 214748364u) break;
+					value = value * 10 + u32(name[i] - '0');
+					if (value > 0x7fffffff) break;
 				}
-				if (valid && fd != u32(scanFd) && fd != u32(keep)) RawSyscallDirect(SYS_close, fd, 0, 0);
+				if (valid) visit(value, int(scanFd));
 				offset += length;
 			}
 		}
 		RawSyscallDirect(SYS_close, scanFd, 0, 0);
+	}
+
+	static void WatchCloseInheritedFds(int keep)
+	{
+		long low = keep > 0 ? RawSyscallDirect(436 /* close_range */, 0, keep - 1, 0).r1 : 0;
+		long high = RawSyscallDirect(436, keep < 0 ? 0 : long(keep) + 1, 0xffffffffu, 0).r1;
+		if (low == 0 && high == 0)
+			return;
+		// Leave room for the /proc scan even if the inherited descriptor table was full.
+		for (int fd = 0; fd != 3; ++fd)
+			if (fd != keep) RawSyscallDirect(SYS_close, fd, 0, 0);
+		WatchVisitNumeric("/proc/self/fd", [keep](u32 fd, int scanFd)
+		{
+			if (int(fd) != keep && int(fd) != scanFd) RawSyscallDirect(SYS_close, fd, 0, 0);
+		});
+	}
+
+	static void WatchSleep(u32 milliseconds)
+	{
+		timespec delay {long(milliseconds / 1000), long(milliseconds % 1000) * 1000000};
+		while (RawSyscallDirect(SYS_nanosleep, (long)&delay, (long)&delay, 0).r1 == -EINTR) {}
+	}
+
+	static bool WatchKillCgroup()
+	{
+		if (!g_orphanReaperCgroup[0]) return false;
+		char path[sizeof(g_orphanReaperCgroup) + 16];
+		char* out = path;
+		for (const char* p = g_orphanReaperCgroup; *p;) *out++ = *p++;
+		for (const char* p = "/cgroup.kill"; (*out++ = *p++);) {}
+		long fd = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)path, O_WRONLY | O_CLOEXEC).r1;
+		if (fd < 0) return false;
+		long result;
+		do { result = RawSyscallDirect(SYS_write, fd, (long)"1", 1).r1; } while (result == -EINTR);
+		RawSyscallDirect(SYS_close, fd, 0, 0);
+		if (result != 1) return false;
+		for (u32 i = 0; i != 5; ++i)
+		{
+			if (RawSyscallDirect(SYS_unlinkat, AT_FDCWD, (long)g_orphanReaperCgroup, AT_REMOVEDIR).r1 == 0) break;
+			WatchSleep(20);
+		}
+		return true;
+	}
+
+	static void WatchKillTagged(const char* tag, size_t tagLen)
+	{
+		u32 self = u32(RawSyscallDirect(SYS_getpid, 0, 0, 0).r1);
+		for (u32 pass = 0; pass != 3; ++pass)
+		{
+			bool killed = false;
+			WatchVisitNumeric("/proc", [&](u32 pid, int)
+			{
+				if (pid <= 1 || pid == self) return;
+				// Pin the target before reading its tag. Never signal a reused PID after ESRCH.
+				long handle = RawSyscallDirect(__NR_pidfd_open, pid, 0, 0).r1;
+				if (handle == -ESRCH) return;
+				if (WatchHasTag(pid, tag, tagLen))
+				{
+					long result = handle >= 0 ? RawSyscallDirect(424 /* pidfd_send_signal */, handle, SIGKILL, 0, 0).r1 :
+						RawSyscallDirect(SYS_kill, pid, SIGKILL, 0).r1;
+					// Some filters permit pidfd_open but deny signalling. Recheck before using
+					// the same numeric-kill fallback required on kernels without pidfds.
+					if (handle >= 0 && (result == -ENOSYS || result == -EPERM) && WatchHasTag(pid, tag, tagLen))
+						result = RawSyscallDirect(SYS_kill, pid, SIGKILL, 0).r1;
+					killed |= result == 0;
+				}
+				if (handle >= 0) RawSyscallDirect(SYS_close, handle, 0, 0);
+			});
+			if (!killed) break;
+			WatchSleep(100);
+		}
 	}
 
 	static void WatchWaitForParent(int parentFd, pid_t parentPid)
@@ -1486,6 +1593,8 @@ namespace uba
 
 		pid_t parentPid = getpid();
 		pid_t parentPgid = isForeground ? 0 : getpgrp();
+		char hostStr[16];
+		size_t hostLen = size_t(snprintf(hostStr, sizeof(hostStr), "%d", int(parentPid)));
 
 		// Acquire before fork so the handle identifies this owner even if it exits immediately.
 		int parentFd = nativeWait ? int(RawSyscallDirect(__NR_pidfd_open, parentPid, 0, 0).r1) : -1;
@@ -1497,20 +1606,29 @@ namespace uba
 		}
 		if (watcher == 0)
 		{
-			setpgid(0, 0); // leave host's pgid so kill(-pgid) below can't hit us
-			prctl(PR_SET_NAME, (unsigned long)"uba-orphankill", 0, 0, 0);
+			RawSyscallDirect(SYS_setpgid, 0, 0, 0); // leave the host's group before cleanup
+			RawSyscallDirect(SYS_prctl, PR_SET_NAME, (long)"uba-orphankill", 0);
+			WatchCloseInheritedFds(parentFd);
+			if (nativeWait)
+			{
+				WatchWaitForParent(parentFd, parentPid);
+				if (!WatchKillCgroup())
+				{
+					if (parentPgid) RawSyscallDirect(SYS_kill, -parentPgid, SIGKILL, 0);
+					WatchKillTagged(hostStr, hostLen);
+				}
+				RawSyscallDirect(SYS_exit_group, 0, 0, 0);
+				__builtin_unreachable();
+			}
 
-			char hostStr[16], pgidStr[16];
-			snprintf(hostStr, sizeof(hostStr), "%d", (int)parentPid);
+			char pgidStr[16];
 			// An empty pgid disables the group kill; "0" would mean the watchdog's own group.
 			if (parentPgid)
 				snprintf(pgidStr, sizeof(pgidStr), "%d", (int)parentPgid);
 			else
 				pgidStr[0] = 0;
 			const char* cgroupArg = g_orphanReaperCgroup[0] ? g_orphanReaperCgroup : "";
-			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, (char*)(nativeWait ? "1" : ""), nullptr };
-			WatchCloseInheritedFds(parentFd);
-			if (nativeWait) WatchWaitForParent(parentFd, parentPid);
+			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, nullptr };
 			execve("/bin/sh", argv, ::environ);
 			_exit(127);
 		}

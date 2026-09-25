@@ -75,7 +75,8 @@ namespace uba
 	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);
 
 	#if !PLATFORM_WINDOWS
-	// Native waiting on Linux retains the forked address space; opt in only during early executable startup.
+	// Native waiting and cleanup on Linux need no helper executables. The watcher retains the forked
+	// address space; opt in only during early executable startup. Embedded callers keep shell behavior.
 	void SetupOrphanReaper(bool nativeWait = false); // Fork sidecar surviving host death; kills every descendant (cgroup.kill on Linux, ps-sid walk on macOS).
 	void CancelProcessTree(int leaderPid); // Synchronous SIGKILL of leader + every descendant via kill(-pgid) + /proc walk by UBA_SESSION_PROCESS.
 	#if PLATFORM_LINUX

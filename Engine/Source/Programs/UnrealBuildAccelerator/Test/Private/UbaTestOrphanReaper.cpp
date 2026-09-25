@@ -105,7 +105,7 @@ namespace uba
 		return TestOrphanReaperFds(logger, true);
 	}
 
-	static bool TestOrphanReaperWait(LoggerWithWriter& logger, int deniedSyscall)
+	static bool TestOrphanReaperWait(LoggerWithWriter& logger, int deniedSyscall, bool nativeCleanup = false, int deniedError = ENOSYS)
 	{
 		// Adopt and reap only this test's orphaned children; restore the caller's policy.
 		int wasSubreaper = 0;
@@ -122,12 +122,33 @@ namespace uba
 		{
 			close(control[0]);
 			if (setsid() < 0) _exit(20);
+			if (nativeCleanup)
+			{
+				// This fork owns no cgroup. Select the /proc fallback even on delegated test hosts.
+				const_cast<char*>(GetOrphanReaperCgroup())[0] = 0;
+				sock_filter filter[] = {
+					BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 0),
+					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_execve, 0, 1),
+					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_execveat, 0, 1),
+					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+					#ifdef SYS_mkdir
+					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mkdir, 0, 1),
+					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+					#endif
+					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mkdirat, 0, 1),
+					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+				};
+				sock_fprog program { u16(sizeof_array(filter)), filter };
+				if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program)) _exit(28);
+			}
 			if (deniedSyscall)
 			{
 				sock_filter filter[] = {
 					BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 0),
 					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, u32(deniedSyscall), 0, 1),
-					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
+					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | u32(deniedError)),
 					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
 				};
 				sock_fprog program { u16(sizeof_array(filter)), filter };
@@ -179,11 +200,62 @@ namespace uba
 			if (children.watcher > 1)
 				while (waitpid(-children.watcher, nullptr, 0) > 0 || errno == EINTR) {}
 		});
+		pid_t tagged[2] {}, unrelated[3] {};
+		auto stopTagged = MakeGuard([&]()
+		{
+			for (pid_t pid : {tagged[0], tagged[1], unrelated[0], unrelated[1], unrelated[2]})
+				if (pid > 1)
+				{
+					kill(pid, SIGKILL);
+					while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+				}
+		});
 		pollfd ready {control[0], POLLIN, 0};
 		CHECK_TRUE(poll(&ready, 1, 3000) == 1);
 		CHECK_TRUE(recv(control[0], &children, sizeof(children), MSG_WAITALL) == sizeof(children));
 		CHECK_TRUE(children.watcher > 1 && children.worker > 1);
-		Sleep(300); // Give the baseline time to exec its polling shell.
+		if (nativeCleanup)
+		{
+			char testApp[1024] {};
+			CHECK_TRUE(readlink("/proc/self/exe", testApp, sizeof(testApp) - 16) > 0);
+			char* name = strrchr(testApp, '/');
+			CHECK_TRUE(name != nullptr);
+			strcpy(name + 1, "UbaTestApp");
+			// Procfs exposes the exec environment, not later setenv calls. Put the large
+			// fixture's tag beyond 8KiB and across a 4KiB read boundary.
+			char padding[32760];
+			memset(padding, 'x', sizeof(padding));
+			padding[0] = 'P'; padding[1] = '='; padding[sizeof(padding) - 1] = 0;
+			for (u32 i = 0; i != 5; ++i)
+			{
+				char tag[64];
+				snprintf(tag, sizeof(tag), "%sUBA_SESSION_PROCESS=%d%s", i == 2 ? "X" : "", int(owner), i == 3 ? ":other" : i == 4 ? "0" : "");
+				pid_t& pid = i < 2 ? tagged[i] : unrelated[i - 2];
+				pid = fork();
+				CHECK_TRUE(pid >= 0);
+				if (!pid)
+				{
+					close(control[0]);
+					if (setsid() < 0) _exit(30);
+					char* args[] = {testApp, (char*)"-orphanwait", nullptr};
+					char* env[] = {i == 1 ? padding : tag, i == 1 ? tag : nullptr, nullptr};
+					execve(testApp, args, env);
+					_exit(31);
+				}
+				// Require exec and setsid to finish before allowing owner exit.
+				bool started = false;
+				for (u32 attempt = 0; attempt != 300; ++attempt)
+				{
+					char path[64], executable[1024] {};
+					snprintf(path, sizeof(path), "/proc/%d/exe", int(pid));
+					if (readlink(path, executable, sizeof(executable) - 1) > 0 && strcmp(executable, testApp) == 0 && getsid(pid) == pid)
+					{ started = true; break; }
+					Sleep(10);
+				}
+				CHECK_TRUE(started);
+			}
+		}
+		Sleep(300); // Give the watchdog time to start before checking its executable.
 		char path[96], selfExe[512] = {}, watcherExe[512] = {};
 		CHECK_TRUE(readlink("/proc/self/exe", selfExe, sizeof(selfExe) - 1) > 0);
 		snprintf(path, sizeof(path), "/proc/%d/exe", int(children.watcher));
@@ -208,7 +280,7 @@ namespace uba
 		}
 		CHECK_TRUE(ownerExited);
 		pid_t watcherPid = children.watcher;
-		for (u32 i = 0; i != 1500 && (children.worker || children.watcher); ++i)
+		for (u32 i = 0; i != 1500 && (children.worker || children.watcher || tagged[0] || tagged[1]); ++i)
 		{
 			int status;
 			if (children.worker && waitpid(children.worker, &status, WNOHANG) == children.worker)
@@ -219,10 +291,23 @@ namespace uba
 			if (children.watcher && waitpid(children.watcher, &status, WNOHANG) == children.watcher)
 			{
 				children.watcher = 0;
-				CHECK_TRUE(WIFEXITED(status));
+				CHECK_TRUE(WIFEXITED(status) && (!nativeCleanup || WEXITSTATUS(status) == 0));
 			}
-			if (children.worker || children.watcher) Sleep(10);
+			for (pid_t& pid : tagged)
+				if (pid && waitpid(pid, &status, WNOHANG) == pid)
+				{
+					pid = 0;
+					CHECK_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+				}
+			if (children.worker || children.watcher || tagged[0] || tagged[1]) Sleep(10);
 		}
+		CHECK_TRUE(!tagged[0] && !tagged[1]);
+		for (pid_t pid : unrelated)
+			if (pid > 1)
+			{
+				int status;
+				CHECK_TRUE(waitpid(pid, &status, WNOHANG) == 0);
+			}
 		CHECK_TRUEF(!children.worker && !children.watcher, TC("Watchdog %d did not finish owner cleanup (denied syscall=%d)"), int(watcherPid), deniedSyscall);
 		return true;
 	}
@@ -241,5 +326,26 @@ namespace uba
 	{
 		return TestOrphanReaperWait(logger, SYS_ppoll);
 	}
+
+	UBA_TEST(OrphanReaper, NativeCleanup)
+	{
+		return TestOrphanReaperWait(logger, 0, true);
+	}
+
+	UBA_TEST(OrphanReaper, NativeCleanupNoPidfd)
+	{
+		return TestOrphanReaperWait(logger, 434 /* pidfd_open */, true);
+	}
+
+	UBA_TEST(OrphanReaper, NativeCleanupNoPidfdSignal)
+	{
+		return TestOrphanReaperWait(logger, 424 /* pidfd_send_signal */, true);
+	}
+
+	UBA_TEST(OrphanReaper, NativeCleanupFilteredPidfdSignal)
+	{
+		return TestOrphanReaperWait(logger, 424 /* pidfd_send_signal */, true, EPERM);
+	}
+
 }
 #endif
