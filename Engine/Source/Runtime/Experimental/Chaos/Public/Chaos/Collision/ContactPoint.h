@@ -150,6 +150,10 @@ namespace Chaos
 		FVec3f InitialShapeContactPoints[2];	// ShapeContactPoints when the constraint was first initialized. Used to track reusablility
 	};
 
+	// Note: Up to N manifold points are stored inline in every collision constraint. So a single added byte
+	// costs N bytes. Raise this upper bound deliberately.
+	static_assert(sizeof(FManifoldPoint) <= 108, "Unexpected size for FManifoldPoint");
+
 	/**
 	 * World-space contact point data
 	 */

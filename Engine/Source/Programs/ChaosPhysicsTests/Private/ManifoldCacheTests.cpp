@@ -1,0 +1,1135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Chaos/Box.h"
+#include "Chaos/Collision/CollisionConstraintAllocator.h"
+#include "Chaos/Collision/CollisionContext.h"
+#include "Chaos/Collision/CollisionVisitor.h"
+#include "Chaos/Collision/ContactPoint.h"
+#include "Chaos/Collision/PBDCollisionConstraint.h"
+#include "Chaos/Core.h"
+#include "Chaos/ImplicitObjectScaled.h"
+#include "Chaos/MidPhaseModification.h"
+#include "Chaos/PBDCollisionConstraints.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
+#include "Chaos/PBDRigidsSOAs.h"
+#include "Chaos/ShapeInstance.h"
+#include "Chaos/SimCallbackObject.h"
+#include "Chaos/Sphere.h"
+#include "ChaosTestHarness.h"
+#include "ChaosTestScene.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
+#include "HAL/IConsoleManager.h"
+#include "Math/NumericLimits.h"
+#include "Math/Transform.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/ScopedCVar.h"
+#include "PBDRigidsSolver.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+
+namespace Chaos
+{
+	namespace Collisions
+	{
+		// Forward declare this function for testing.
+		void ConstructSphereBoxOneShotManifold(
+			const FSphere& Sphere,
+			const FRigidTransform3& SphereTransform,
+			const FImplicitBox3& Box,
+			const FRigidTransform3& BoxTransform,
+			const FReal Dt,
+			FPBDCollisionConstraint& Constraint);
+	} // namespace Collisions
+} // namespace Chaos
+
+namespace Chaos::Tests
+{
+	namespace
+	{
+		constexpr FRealSingle Tolerance = UE_KINDA_SMALL_NUMBER;
+		// The retention scale the tests create constraints with (the default of "p.Chaos.Collision.ManifoldCache.RetentionScale")
+		constexpr FRealSingle RetentionScale = 0.02f;
+
+		static_assert(Chaos_Collision_ManifoldCacheMaxPoints == 4, "The eviction and frozen normal scenarios below are written for a four point cache");
+
+		// A bounded shape's size metric in the retention formula: half the diagonal of its local-space AABB.
+		// The same rule applies to every shape type, so a sphere of radius r contributes sqrt(3) * r.
+		FRealSingle HalfAabbDiagonal(const FVec3& AabbExtents)
+		{
+			return FRealSingle(0.5 * AabbExtents.Length());
+		}
+
+		// A sphere and a box particle with a collision constraint
+		class FManifoldCacheTestScene
+		{
+		public:
+			FManifoldCacheTestScene(const FReal SphereRadius, const FVec3& BoxHalfExtents)
+				: Particles(UniqueIndices)
+			{
+				SphereImplicit = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), SphereRadius);
+				BoxImplicit = MakeImplicitObjectPtr<TBox<FReal, 3>>(-BoxHalfExtents, BoxHalfExtents);
+				ParticleHandles = Particles.CreateDynamicParticles(2);
+				ParticleHandles[0]->SetGeometry(SphereImplicit);
+				ParticleHandles[1]->SetGeometry(BoxImplicit);
+			}
+
+			FShapeInstance* GetSphereShape() { return ParticleHandles[0]->ShapeInstances()[0].Get(); }
+			FShapeInstance* GetBoxShape() { return ParticleHandles[1]->ShapeInstances()[0].Get(); }
+
+			const TSphere<FReal, 3>& GetSphereGeometry() const { return SphereImplicit->GetObjectChecked<TSphere<FReal, 3>>(); }
+			const FImplicitBox3& GetBoxGeometry() const { return BoxImplicit->GetObjectChecked<TBox<FReal, 3>>(); }
+
+			// Create the constraint and enable manifold caching (same as when "p.Chaos.Collision.ManifoldCache.Enabled" is set,
+			// with InRetentionScale standing in for "p.Chaos.Collision.ManifoldCache.RetentionScale")
+			void MakeConstraint(const FReal CullDistance, const bool bEnableManifoldCache = true, const FRealSingle InRetentionScale = RetentionScale)
+			{
+				const bool bUseManifold = true;
+				Constraint = FPBDCollisionConstraint();
+				FPBDCollisionConstraint::Make(
+					ParticleHandles[0], SphereImplicit, GetSphereShape(), nullptr, FRigidTransform3::Identity,
+					ParticleHandles[1], BoxImplicit, GetBoxShape(), nullptr, FRigidTransform3::Identity,
+					CullDistance, bUseManifold, EContactShapesType::SphereBox, Constraint);
+
+				if (bEnableManifoldCache)
+				{
+					Constraint.InitManifoldCache(InRetentionScale);
+				}
+			}
+
+			// One tick with the narrow phase running on the pair
+			void Step(const FRigidTransform3& SphereTransform, const FRigidTransform3& BoxTransform)
+			{
+				const FReal Dt = FReal(1.0 / 60.0);
+				Constraint.SetShapeWorldTransforms(SphereTransform, BoxTransform);
+				Constraint.ResetActiveManifoldContacts();
+				Collisions::ConstructSphereBoxOneShotManifold(GetSphereGeometry(), SphereTransform, GetBoxGeometry(), BoxTransform, Dt, Constraint);
+				Constraint.UpdateManifoldCache();
+			}
+
+			// One tick where the narrow phase is skipped for the pair (e.g. bounds culled): cache
+			// maintenance still runs on the current transforms
+			void StepWithoutNarrowPhase(const FRigidTransform3& SphereTransform, const FRigidTransform3& BoxTransform)
+			{
+				Constraint.SetShapeWorldTransforms(SphereTransform, BoxTransform);
+				Constraint.UpdateManifoldCache();
+			}
+
+			// One tick where hand-built candidates stand in for the narrow phase output
+			void StepWithCandidates(const FRigidTransform3& SphereTransform, const FRigidTransform3& BoxTransform, const TArrayView<const FContactPoint>& Candidates)
+			{
+				Constraint.SetShapeWorldTransforms(SphereTransform, BoxTransform);
+				Constraint.SetOneShotManifoldContacts(Candidates);
+				Constraint.UpdateManifoldCache();
+			}
+
+			FParticleUniqueIndicesMultithreaded UniqueIndices;
+			FPBDRigidsSOAs Particles;
+			TArray<FPBDRigidParticleHandle*> ParticleHandles;
+			FImplicitObjectPtr SphereImplicit;
+			FImplicitObjectPtr BoxImplicit;
+			FPBDCollisionConstraint Constraint;
+		};
+
+		FContactPoint MakeCandidate(const FVec3& ShapeContactPoint0, const FVec3& ShapeContactPoint1, const FVec3& ShapeContactNormal, const FReal Phi)
+		{
+			FContactPoint ContactPoint;
+			ContactPoint.ShapeContactPoints[0] = ShapeContactPoint0;
+			ContactPoint.ShapeContactPoints[1] = ShapeContactPoint1;
+			ContactPoint.ShapeContactNormal = ShapeContactNormal;
+			ContactPoint.Phi = Phi;
+			ContactPoint.FaceIndex = INDEX_NONE;
+			ContactPoint.ContactType = EContactPointType::VertexPlane;
+			return ContactPoint;
+		}
+
+		FVec3 GetWorldNormal(const FPBDCollisionConstraint& Constraint, const int32 PointIndex)
+		{
+			// This is how the solver and the contact modification callbacks derive the world normal
+			return Constraint.GetShapeWorldTransform1().TransformVectorNoScale(FVec3(Constraint.GetManifoldPoints()[PointIndex].ContactPoint.ShapeContactNormal));
+		}
+
+		FRealSingle ComputeRetentionThreshold(const FImplicitObjectPtr& SphereImplicit, const FImplicitObjectPtr& BoxImplicit, const FRealSingle SphereOverride = 0, const FRealSingle BoxOverride = 0)
+		{
+			FParticleUniqueIndicesMultithreaded UniqueIndices;
+			FPBDRigidsSOAs Particles(UniqueIndices);
+			TArray<FPBDRigidParticleHandle*> ParticleHandles = Particles.CreateDynamicParticles(2);
+			ParticleHandles[0]->SetGeometry(SphereImplicit);
+			ParticleHandles[1]->SetGeometry(BoxImplicit);
+			ParticleHandles[0]->ShapeInstances()[0]->SetManifoldCacheRetentionOverride(SphereOverride);
+			ParticleHandles[1]->ShapeInstances()[0]->SetManifoldCacheRetentionOverride(BoxOverride);
+
+			FPBDCollisionConstraint Constraint;
+			FPBDCollisionConstraint::Make(
+				ParticleHandles[0], SphereImplicit, ParticleHandles[0]->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+				ParticleHandles[1], BoxImplicit, ParticleHandles[1]->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+				7.0, true, EContactShapesType::SphereBox, Constraint);
+			Constraint.InitManifoldCache(RetentionScale);
+
+			return Constraint.GetUseManifoldCache() ? Constraint.GetManifoldCacheRetentionThreshold() : 0.0f;
+		}
+
+		// Disables every midphase on the ticks where bDisableMidPhases is set, so collision detection skips a pair
+		// without either body moving
+		class FManifoldCacheMidPhaseDisableCallback final : public TSimCallbackObject<FSimCallbackNoInput, FSimCallbackNoOutput, ESimCallbackOptions::MidPhaseModification>
+		{
+		public:
+			bool bDisableMidPhases = false;
+
+		private:
+			virtual void OnMidPhaseModification_Internal(FMidPhaseModifierAccessor& Modifier) override
+			{
+				if (bDisableMidPhases)
+				{
+					Modifier.VisitMidPhases([](FMidPhaseModifier& MidPhase)
+					{
+						MidPhase.Disable();
+					});
+				}
+			}
+		};
+
+		// The scene's single constraint, whether or not it was active on the last tick
+		const FPBDCollisionConstraint* FindConstraintIncludingExpired(FPBDCollisionConstraints& Collisions)
+		{
+			const FPBDCollisionConstraint* Found = nullptr;
+			Collisions.GetConstraintAllocator().VisitConstCollisions([&Found](const FPBDCollisionConstraint& Constraint)
+			{
+				Found = &Constraint;
+				return ECollisionVisitorResult::Stop;
+			}, ECollisionVisitorFlags::VisitAllCurrentAndExpired);
+			return Found;
+		}
+	}
+
+	// The cache is opt-in. This pins the shipping default of the cvar so that a change of default has to be
+	// deliberate. The disabled behaviour itself is covered by the one shot manifold test below.
+	TEST_CASE("ManifoldCache - Disabled by default", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		IConsoleVariable* EnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Collision.ManifoldCache.Enabled"));
+		REQUIRE(EnabledCVar != nullptr);
+		CHECK_FALSE(EnabledCVar->GetBool());
+	}
+
+	// A constraint without manifold caching behaves as a one shot manifold: a step with no detected
+	// contact produces an empty manifold
+	TEST_CASE("ManifoldCache - Constraint without a cache is a one shot manifold", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.MakeConstraint(1.0, /*bEnableManifoldCache*/ false);
+		CHECK_FALSE(Scene.Constraint.GetUseManifoldCache());
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+		const FRigidTransform3 SphereTouching(FVec3(0, 0, 149), FRotation3::FromIdentity());		// Phi = -1
+		const FRigidTransform3 SphereSeparated(FVec3(0, 0, 153), FRotation3::FromIdentity());	// Phi = 3 > CullDistance
+
+		Scene.Step(SphereTouching, BoxTransform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 1);
+
+		Scene.Step(SphereSeparated, BoxTransform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+	}
+
+	// The CVars reach new constraints through the solver: every tick copies them into the collision detector
+	// settings, and the mid-phase initializes the cache on constraint creation when the enable setting is on,
+	// using the retention scale setting for shapes without an override
+	TEST_CASE("ManifoldCache - CVars configure the cache on new constraints", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+
+		const bool bEnabled = GENERATE(false, true);
+		CAPTURE(bEnabled);
+		const FRealSingle ScaleFromCVar = 0.05f;
+		FScopedCVar<bool> EnabledScope(TEXT("p.Chaos.Collision.ManifoldCache.Enabled"), bEnabled);
+		FScopedCVar<float> RetentionScaleScope(TEXT("p.Chaos.Collision.ManifoldCache.RetentionScale"), ScaleFromCVar);
+
+		// A 50 cm sphere sunk 1 cm into the top face of a kinematic box. The sphere is the smaller shape, so its
+		// contribution is the pair's retention threshold
+		const FReal SphereRadius = 50.0;
+		FChaosTestScene Scene;
+		Scene.AddKinematicBox(TEXT("Floor"), FTransform3d(FVector3d(0, 0, -50)), FVector3d(500, 500, 50));
+		Scene.AddDynamicSphere(TEXT("Sphere"), FTransform3d(FVector3d(0, 0, 49)), SphereRadius);
+		Scene.TickSolver(1.0f / 60.0f);
+
+		const FPBDCollisionConstraints& Collisions = Scene.GetSolver()->GetEvolution()->GetCollisionConstraints();
+		REQUIRE(Collisions.NumConstraints() == 1);
+		const FPBDCollisionConstraint& Constraint = Collisions.GetConstConstraint(0);
+		CHECK(Constraint.GetUseManifoldCache() == bEnabled);
+		if (bEnabled)
+		{
+			CHECK_THAT(Constraint.GetManifoldCacheRetentionThreshold(), Catch::Matchers::WithinAbs(ScaleFromCVar * HalfAabbDiagonal(FVec3(2.0 * SphereRadius)), Tolerance));
+		}
+	}
+
+	// Both CVars apply to a constraint when it is created. Changing either one at runtime destroys the existing
+	// collisions on the next tick (see OnCollisionConfigCVarChanged in PBDRigidsSolver.cpp), so the pair is rebuilt
+	// in the new mode instead of keeping a cache the setting no longer asks for
+	TEST_CASE("ManifoldCache - Changing a CVar rebuilds existing constraints", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+
+		FScopedCVar<bool> EnabledScope(TEXT("p.Chaos.Collision.ManifoldCache.Enabled"), true);
+
+		// A 50 cm sphere sunk 1 cm into the top face of a kinematic box. The sphere is put back in place with zero
+		// velocity before every tick so the pair stays in contact with the same geometry on every tick.
+		const float Dt = 1.0f / 60.0f;
+		const FReal SphereRadius = 50.0;
+		const FVec3 SpherePosition(0, 0, 49);
+		FChaosTestScene Scene;
+		Scene.SetGravity(FVector3d(0));
+		Scene.AddKinematicBox(TEXT("Floor"), FTransform3d(FVector3d(0, 0, -50)), FVector3d(500, 500, 50));
+		FSingleParticlePhysicsProxy* SphereProxy = Scene.AddDynamicSphere(TEXT("Sphere"), FTransform3d(SpherePosition), SphereRadius);
+		const FPBDCollisionConstraints& Collisions = Scene.GetSolver()->GetEvolution()->GetCollisionConstraints();
+
+		const auto ResetSphere = [SphereProxy, &SpherePosition]()
+		{
+			SphereProxy->GetGameThreadAPI().SetX(SpherePosition);
+			SphereProxy->GetGameThreadAPI().SetR(FRotation3::FromIdentity());
+			SphereProxy->GetGameThreadAPI().SetV(FVec3(0));
+			SphereProxy->GetGameThreadAPI().SetW(FVec3(0));
+		};
+
+		// Tick 1: a cached constraint with one point
+		ResetSphere();
+		Scene.TickSolver(Dt);
+		REQUIRE(Collisions.NumConstraints() == 1);
+		CHECK(Collisions.GetConstConstraint(0).GetUseManifoldCache());
+		CHECK(Collisions.GetConstConstraint(0).NumManifoldPoints() == 1);
+		CHECK(Collisions.GetConstConstraint(0).IsInitialContact());
+
+		// Tick 2: the cache is turned off before the tick. The cached constraint is destroyed and the pair gets a
+		// plain constraint, which starts over as an initial contact. The inner scope carries its own tag: releasing
+		// a temp value removes every entry with the same tag, and the outer scope's value must survive.
+		{
+			FScopedCVar<bool> DisabledScope(TEXT("p.Chaos.Collision.ManifoldCache.Enabled"), false, FName(TEXT("ManifoldCacheTestDisable")));
+			ResetSphere();
+			Scene.TickSolver(Dt);
+			REQUIRE(Collisions.NumConstraints() == 1);
+			CHECK_FALSE(Collisions.GetConstConstraint(0).GetUseManifoldCache());
+			CHECK(Collisions.GetConstConstraint(0).IsInitialContact());
+		}
+
+		// Tick 3: releasing the inner scope restored the enabled value, which counts as a change too. The pair is
+		// rebuilt with a cache
+		ResetSphere();
+		Scene.TickSolver(Dt);
+		REQUIRE(Collisions.NumConstraints() == 1);
+		CHECK(Collisions.GetConstConstraint(0).GetUseManifoldCache());
+		CHECK(Collisions.GetConstConstraint(0).IsInitialContact());
+
+		// Tick 4: no change. The constraint persists and the contact is no longer initial
+		ResetSphere();
+		Scene.TickSolver(Dt);
+		REQUIRE(Collisions.NumConstraints() == 1);
+		CHECK(Collisions.GetConstConstraint(0).GetUseManifoldCache());
+		CHECK_FALSE(Collisions.GetConstConstraint(0).IsInitialContact());
+
+		// Tick 5: a retention scale change rebuilds the pair as well, and the new threshold comes from the new scale
+		{
+			const FRealSingle NewScale = 0.05f;
+			FScopedCVar<float> RetentionScaleScope(TEXT("p.Chaos.Collision.ManifoldCache.RetentionScale"), NewScale);
+			ResetSphere();
+			Scene.TickSolver(Dt);
+			REQUIRE(Collisions.NumConstraints() == 1);
+			CHECK(Collisions.GetConstConstraint(0).IsInitialContact());
+			CHECK_THAT(Collisions.GetConstConstraint(0).GetManifoldCacheRetentionThreshold(), Catch::Matchers::WithinAbs(NewScale * HalfAabbDiagonal(FVec3(2.0 * SphereRadius)), Tolerance));
+		}
+	}
+
+	// A cached manifold persists only across consecutive ticks on which the constraint was active. When collision
+	// detection skips the pair for a tick, the cached point and the saved contact data are cleared, so the next
+	// contact starts as an initial contact and cannot inherit a friction anchor from before the gap.
+	TEST_CASE("ManifoldCache - Cached points do not survive an inactive tick", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+
+		FScopedCVar<bool> EnabledScope(TEXT("p.Chaos.Collision.ManifoldCache.Enabled"), true);
+
+		// A 50 cm sphere sunk 1 cm into the top face of a kinematic box. The sphere is put back in place with zero
+		// velocity before every tick so the contact geometry is the same on every tick that runs collision detection.
+		const float Dt = 1.0f / 60.0f;
+		const FVec3 SpherePosition(0, 0, 49);
+		FChaosTestScene Scene;
+		Scene.SetGravity(FVector3d(0));
+		Scene.AddKinematicBox(TEXT("Floor"), FTransform3d(FVector3d(0, 0, -50)), FVector3d(500, 500, 50));
+		FSingleParticlePhysicsProxy* SphereProxy = Scene.AddDynamicSphere(TEXT("Sphere"), FTransform3d(SpherePosition), 50.0);
+		FManifoldCacheMidPhaseDisableCallback* MidPhaseCallback = Scene.GetSolver()->CreateAndRegisterSimCallbackObject_External<FManifoldCacheMidPhaseDisableCallback>();
+		FPBDCollisionConstraints& Collisions = Scene.GetSolver()->GetEvolution()->GetCollisionConstraints();
+
+		const auto ResetSphere = [SphereProxy, &SpherePosition]()
+		{
+			SphereProxy->GetGameThreadAPI().SetX(SpherePosition);
+			SphereProxy->GetGameThreadAPI().SetR(FRotation3::FromIdentity());
+			SphereProxy->GetGameThreadAPI().SetV(FVec3(0));
+			SphereProxy->GetGameThreadAPI().SetW(FVec3(0));
+		};
+
+		// Tick 1: contact. The constraint is active with one cached point, and the contact is new.
+		ResetSphere();
+		Scene.TickSolver(Dt);
+		REQUIRE(Collisions.NumConstraints() == 1);
+		const FPBDCollisionConstraint* Constraint = FindConstraintIncludingExpired(Collisions);
+		REQUIRE(Constraint != nullptr);
+		REQUIRE(Constraint->GetUseManifoldCache());
+		REQUIRE(Constraint->NumManifoldPoints() == 1);
+		CHECK(Constraint->IsInitialContact());
+		CHECK(Constraint->GetManifoldPoint(0).Flags.bInitialContact);
+		CHECK_FALSE(Constraint->GetManifoldPoint(0).Flags.bHasStaticFrictionAnchor);
+
+		// Tick 2: collision detection skips the pair. The constraint is inactive but stays in memory with its cached point.
+		ResetSphere();
+		MidPhaseCallback->bDisableMidPhases = true;
+		Scene.TickSolver(Dt);
+		MidPhaseCallback->bDisableMidPhases = false;
+		CHECK(Collisions.NumConstraints() == 0);
+		REQUIRE(FindConstraintIncludingExpired(Collisions) == Constraint);
+		CHECK(Constraint->NumManifoldPoints() == 1);
+
+		// Tick 3: contact again with the tick 1 geometry. The manifold is rebuilt from scratch: the contact is initial
+		// and the saved contact data from tick 1 is gone, so the new point cannot carry a friction anchor from before the gap.
+		ResetSphere();
+		Scene.TickSolver(Dt);
+		REQUIRE(Collisions.NumConstraints() == 1);
+		REQUIRE(FindConstraintIncludingExpired(Collisions) == Constraint);
+		REQUIRE(Constraint->NumManifoldPoints() == 1);
+		CHECK(Constraint->IsInitialContact());
+		CHECK(Constraint->GetManifoldPoint(0).Flags.bInitialContact);
+		CHECK_FALSE(Constraint->GetManifoldPoint(0).Flags.bHasStaticFrictionAnchor);
+	}
+
+	// A cached point survives a tick on which the narrow phase reports no candidates, as long as it
+	// stays within the retention envelope.
+	TEST_CASE("ManifoldCache - Retains a point across a zero candidate step", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		CHECK(Scene.Constraint.GetUseManifoldCache());
+		CHECK(Scene.Constraint.GetManifoldCacheRetentionThreshold() == 5.0f);
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+
+		// Touching: the narrow phase produces one candidate (Phi = -1)
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 149), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(-1.0, Tolerance));
+
+		// Separated by 3: beyond the cull distance (no candidate) but within the retention
+		// threshold, so the cached point survives with an updated separation
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 153), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(3.0, Tolerance));
+		CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(3.0, Tolerance));
+	}
+
+	// A cached point is dropped when the separation along its stored normal exceeds the threshold
+	TEST_CASE("ManifoldCache - Drops a point beyond the normal separation", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 149), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// Separation 4.9 < threshold (5): retained
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 154.9), FRotation3::FromIdentity()), BoxTransform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// Separation 5.0 = threshold: retained. A point is dropped only when it exceeds the threshold
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 155.0), FRotation3::FromIdentity()), BoxTransform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// Separation 5.1 > threshold: dropped
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 155.1), FRotation3::FromIdentity()), BoxTransform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+
+		// With no manifold point left the constraint reports the sentinel separation, which is what
+		// the mid-phase compares against the cull distance to deactivate the pair
+		CHECK(Scene.Constraint.GetPhi() == TNumericLimits<FReal>::Max());
+	}
+
+	// A cached point is dropped when it drifts laterally (perpendicular to its stored normal)
+	// beyond the threshold. The sphere slides at constant height, so the separation stays at -1
+	// and only the lateral offset changes.
+	TEST_CASE("ManifoldCache - Drops a point on lateral drift", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 149), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+
+		SECTION("Pure lateral drift")
+		{
+			// Lateral offset 4.9 < threshold (5): retained with the separation unchanged
+			Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(4.9, 0, 149), FRotation3::FromIdentity()), BoxTransform);
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+			CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(-1.0, Tolerance));
+
+			// Lateral offset 5.1 > threshold: dropped
+			Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(5.1, 0, 149), FRotation3::FromIdentity()), BoxTransform);
+			CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+		}
+
+		SECTION("Normal and lateral offsets are tested separately")
+		{
+			// Separation 4 and lateral offset 4 are each within the threshold although the offset
+			// vector between the anchors is 5.66 long: retained
+			Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(4, 0, 154), FRotation3::FromIdentity()), BoxTransform);
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+			CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(4.0, Tolerance));
+		}
+	}
+
+	// The stored normal is frozen in world space when the point is written: it does not rotate with
+	// either body, and stays fixed until the cached point is overwritten or dropped
+	TEST_CASE("ManifoldCache - Frozen normal does not rotate with the bodies", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 149), FRotation3::FromIdentity()), FRigidTransform3::Identity);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(GetWorldNormal(Scene.Constraint, 0).Z, Catch::Matchers::WithinAbs(1.0, Tolerance));
+
+		// Rotate both bodies a little. If the normal rotated with the box, the observed world normal
+		// would gain a Y component of ~sin(2deg) = 0.035. The angles are bounded by the lateral
+		// envelope: the box rotation moves the box-side anchor by 100 * sin(angle) and the sphere
+		// rotation moves the sphere-side anchor by 50 * sin(angle), and the combined lateral offset
+		// must stay below the threshold (5) for the point to survive
+		const FReal Angle = FMath::DegreesToRadians(2.0);
+		const FRigidTransform3 RotatedSphereTransform(FVec3(0, 0, 149), FRotation3::FromAxisAngle(FVec3(0, 1, 0), Angle));
+		const FRigidTransform3 RotatedBoxTransform(FVec3(0), FRotation3::FromAxisAngle(FVec3(1, 0, 0), Angle));
+		Scene.StepWithoutNarrowPhase(RotatedSphereTransform, RotatedBoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+
+		const FVec3 WorldNormal = GetWorldNormal(Scene.Constraint, 0);
+		CHECK_THAT(WorldNormal.X, Catch::Matchers::WithinAbs(0.0, Tolerance));
+		CHECK_THAT(WorldNormal.Y, Catch::Matchers::WithinAbs(0.0, Tolerance));
+		CHECK_THAT(WorldNormal.Z, Catch::Matchers::WithinAbs(1.0, Tolerance));
+	}
+
+	// Per-point disable and solve-enable flags (set by contact modification) are per-tick transient
+	// state: a disabled cached point stays in the cache and is envelope-managed, but the
+	// next tick's maintenance re-enables it so the modifier can re-decide on its flags.
+	TEST_CASE("ManifoldCache - Maintenance re-enables retained points", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+		const FRigidTransform3 SphereTouching(FVec3(0, 0, 149), FRotation3::FromIdentity());	// Phi = -1
+
+		Scene.Step(SphereTouching, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// A modification callback disables the point after this tick's maintenance
+		Scene.Constraint.DisableManifoldPoint(0);
+		Scene.Constraint.SetManifoldPointPositionSolveEnabled(0, false);
+		Scene.Constraint.SetManifoldPointVelocitySolveEnabled(0, false);
+		Scene.Constraint.SetManifoldPointFrictionEnabled(0, false);
+		CHECK(Scene.Constraint.GetManifoldPoints()[0].Flags.bDisabled);
+
+		// Next tick, with the narrow phase not producing any new contacts the point is retained and
+		// re-enabled
+		Scene.StepWithoutNarrowPhase(SphereTouching, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_FALSE(Scene.Constraint.GetManifoldPoints()[0].Flags.bDisabled);
+		CHECK_FALSE(Scene.Constraint.GetManifoldPoints()[0].Flags.bDisablePositionSolve);
+		CHECK_FALSE(Scene.Constraint.GetManifoldPoints()[0].Flags.bDisableVelocitySolve);
+		CHECK_FALSE(Scene.Constraint.GetManifoldPoints()[0].Flags.bDisableFriction);
+		CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-1.0, Tolerance));
+
+		// A disabled point is still envelope-managed: it is dropped when the surfaces separate
+		// beyond the retention threshold, exactly like an enabled point
+		Scene.Constraint.DisableManifoldPoint(0);
+		Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(0, 0, 156), FRotation3::FromIdentity()), BoxTransform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+	}
+
+	// A retained point re-enters AssignSavedManifoldPoints like a freshly detected point: maintenance drops the
+	// friction anchor and initial depth carried over from the previous solve, so they can only come back from saved
+	// contact data that still matches.
+	TEST_CASE("ManifoldCache - Maintenance resets a retained point's friction anchor", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+		const FRigidTransform3 SphereTouching(FVec3(0, 0, 149), FRotation3::FromIdentity());	// Phi = -1
+
+		Scene.Step(SphereTouching, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// The previous solve left a friction anchor away from the contact point and an initial depth on the point
+		{
+			FManifoldPoint& SolvedPoint = Scene.Constraint.GetManifoldPoints()[0];
+			const FVec3f AnchorOffset(2.0f, 0.0f, 0.0f);
+			SolvedPoint.ShapeAnchorPoints[0] = SolvedPoint.ContactPoint.ShapeContactPoints[0] + AnchorOffset;
+			SolvedPoint.ShapeAnchorPoints[1] = SolvedPoint.ContactPoint.ShapeContactPoints[1] + AnchorOffset;
+			SolvedPoint.InitialPhi = -0.5f;
+			SolvedPoint.Flags.bHasStaticFrictionAnchor = true;
+		}
+
+		// Next tick, with no new candidate, the point is retained without that history
+		Scene.StepWithoutNarrowPhase(SphereTouching, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		const FManifoldPoint& RetainedPoint = Scene.Constraint.GetManifoldPoints()[0];
+		CHECK_FALSE(RetainedPoint.Flags.bHasStaticFrictionAnchor);
+		CHECK_THAT((RetainedPoint.ShapeAnchorPoints[0] - RetainedPoint.ContactPoint.ShapeContactPoints[0]).Size(), Catch::Matchers::WithinAbs(0.0, Tolerance));
+		CHECK_THAT((RetainedPoint.ShapeAnchorPoints[1] - RetainedPoint.ContactPoint.ShapeContactPoints[1]).Size(), Catch::Matchers::WithinAbs(0.0, Tolerance));
+		CHECK_THAT(RetainedPoint.InitialPhi, Catch::Matchers::WithinAbs(0.0, Tolerance));
+	}
+
+	// The material follows the manifold in cached mode as it does in one shot mode: a merged candidate on a new face
+	// changes the constraint's material face index and marks the material for a fresh lookup
+	TEST_CASE("ManifoldCache - Merged contacts update the material face index", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+		REQUIRE(Scene.Constraint.GetUseManifoldCache());
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+		const FRigidTransform3 SphereTouching(FVec3(0, 0, 149), FRotation3::FromIdentity());
+		const FVec3 Normal(0, 0, 1);
+		const FVec3 SphereAnchor(0, 0, -50);
+		const FVec3 BoxAnchor(0, 0, 100);
+
+		FContactPoint FaceThree = MakeCandidate(SphereAnchor, BoxAnchor, Normal, -1.0);
+		FaceThree.FaceIndex = 3;
+		Scene.StepWithCandidates(SphereTouching, BoxTransform, MakeArrayView(&FaceThree, 1));
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		// GetCollisionMaterial is deprecated in favour of per-property getters, none of which exposes the face index
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CHECK(Scene.Constraint.GetCollisionMaterial().FaceIndex == 3);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		// The same anchor on another face replaces the cached point and moves the material with it
+		FContactPoint FaceFive = MakeCandidate(SphereAnchor, BoxAnchor, Normal, -1.0);
+		FaceFive.FaceIndex = 5;
+		Scene.StepWithCandidates(SphereTouching, BoxTransform, MakeArrayView(&FaceFive, 1));
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CHECK(Scene.Constraint.GetCollisionMaterial().FaceIndex == 5);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	// The face index check runs after maintenance: when the first cached point is dropped, the material follows the
+	// point that is first in the manifold afterwards
+	TEST_CASE("ManifoldCache - Material face index follows the first point after a drop", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+		REQUIRE(Scene.Constraint.GetUseManifoldCache());
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+		const FRigidTransform3 SphereTouching(FVec3(0, 0, 149), FRotation3::FromIdentity());
+
+		// Two points beyond each other's match radius. Their normals point opposite ways so that lifting the sphere
+		// separates the first point beyond the threshold while the second reads as deeper penetration. The candidate
+		// depth only decides admission (it must be inside the cull distance); maintenance recomputes it from the anchors.
+		FContactPoint FaceThree = MakeCandidate(FVec3(0, 0, -50), FVec3(0, 0, 100), FVec3(0, 0, 1), -1.0);
+		FaceThree.FaceIndex = 3;
+		FContactPoint FaceFive = MakeCandidate(FVec3(10, 0, -50), FVec3(10, 0, 100), FVec3(0, 0, -1), -1.0);
+		FaceFive.FaceIndex = 5;
+		const FContactPoint Candidates[] = { FaceThree, FaceFive };
+		Scene.StepWithCandidates(SphereTouching, BoxTransform, MakeArrayView(Candidates));
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CHECK(Scene.Constraint.GetCollisionMaterial().FaceIndex == 3);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		// Lift by 6.5: the first point's separation becomes 5.5 (dropped), the second's -5.5 (retained)
+		Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(0, 0, 155.5), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.FaceIndex == 5);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CHECK(Scene.Constraint.GetCollisionMaterial().FaceIndex == 5);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	// A candidate within the match radius of a cached point overwrites that point's geometry (it does not add a duplicate)
+	TEST_CASE("ManifoldCache - Match update preserves the point", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 149), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(-1.0, Tolerance));
+
+		// New detection at a slightly different depth: matches the cached point and overwrites its geometry
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 148.5), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(-1.5, Tolerance));
+
+		Scene.Step(FRigidTransform3(FVec3(0, 0, 149.5), FRotation3::FromIdentity()), BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(-0.5, Tolerance));
+
+		// New detection with the sphere rotated about X. The narrow phase reports the sphere-side
+		// anchor in the sphere's frame, so the anchor moves by 2 * 50 * sin(2deg) = 3.5 < threshold (5):
+		// the candidate still matches the cached point and overwrites its anchor
+		const FRigidTransform3 RotatedSphereTransform(FVec3(0, 0, 149), FRotation3::FromAxisAngle(FVec3(1, 0, 0), FMath::DegreesToRadians(4.0)));
+		Scene.Step(RotatedSphereTransform, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		const FVec3f ExpectedAnchor = FVec3f(RotatedSphereTransform.InverseTransformPositionNoScale(FVec3(0, 0, 99)));
+		CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].Equals(ExpectedAnchor, Tolerance));
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(-1.0, Tolerance));
+	}
+
+	// A candidate is matched against the cached anchors on the first shape within the retention threshold.
+	// Within that radius it overwrites the nearest cached point. Beyond it, it is added as a new point.
+	TEST_CASE("ManifoldCache - Match radius decides between replacing and adding a point", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(20.0);	// Large cull distance so the candidates below are not pre-culled
+
+		// Each candidate reads a separation of Phi with no lateral offset at the identity transforms,
+		// so maintenance retains every point and the point count reflects the merge alone
+		const FVec3 Normal(0, 0, 1);
+		const FReal Phi = -1.0;
+		auto MakeConsistentCandidate = [Normal, Phi](const FVec3& SphereAnchor)
+		{
+			return MakeCandidate(SphereAnchor, SphereAnchor - Phi * Normal, Normal, Phi);
+		};
+
+		const FVec3 CachedAnchor(0, 0, -50);
+		{
+			const FContactPoint Candidates[] = { MakeConsistentCandidate(CachedAnchor) };
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(Candidates));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		}
+
+		SECTION("A candidate within the match radius replaces the cached point")
+		{
+			// Anchor distance 4.9 < threshold (5)
+			const FVec3 NearAnchor = CachedAnchor + FVec3(4.9, 0, 0);
+			const FContactPoint Candidates[] = { MakeConsistentCandidate(NearAnchor) };
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(Candidates));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+			CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].Equals(FVec3f(NearAnchor), Tolerance));
+		}
+
+		SECTION("A candidate beyond the match radius is added as a second point")
+		{
+			// Anchor distance 5.1 > threshold (5)
+			const FVec3 FarAnchor = CachedAnchor + FVec3(5.1, 0, 0);
+			const FContactPoint Candidates[] = { MakeConsistentCandidate(FarAnchor) };
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(Candidates));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+			CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].Equals(FVec3f(CachedAnchor), Tolerance));
+			CHECK(Scene.Constraint.GetManifoldPoints()[1].ContactPoint.ShapeContactPoints[0].Equals(FVec3f(FarAnchor), Tolerance));
+		}
+	}
+
+	// Candidates with separation greater than the retention threshold are not admitted to the cache
+	TEST_CASE("ManifoldCache - Admission rejects candidates beyond the threshold", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(20.0);	// Large cull distance so the candidates below are not pre-culled
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+
+		// Candidate at separation 5.1 > threshold (5): rejected
+		{
+			const FContactPoint Candidates[] = { MakeCandidate(FVec3(0, 0, -50), FVec3(0, 0, 100), FVec3(0, 0, 1), 5.1) };
+			Scene.StepWithCandidates(FRigidTransform3(FVec3(0, 0, 155.1), FRotation3::FromIdentity()), BoxTransform, MakeArrayView(Candidates));
+			CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+		}
+
+		// Candidate at separation 4.9 < threshold: admitted
+		{
+			const FContactPoint Candidates[] = { MakeCandidate(FVec3(0, 0, -50), FVec3(0, 0, 100), FVec3(0, 0, 1), 4.9) };
+			Scene.StepWithCandidates(FRigidTransform3(FVec3(0, 0, 154.9), FRotation3::FromIdentity()), BoxTransform, MakeArrayView(Candidates));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+			CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.Phi, Catch::Matchers::WithinAbs(4.9, Tolerance));
+		}
+	}
+
+	// When one more candidate than the cache holds arrives, the deepest of all points is always
+	// retained and the retained set prefers larger planar coverage.
+	TEST_CASE("ManifoldCache - Eviction retains the deepest point and is deterministic", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		// Small threshold so the spread-out candidates below never match-update each other
+		const FRealSingle Threshold = 1.0f;
+
+		const FVec3 BoxAnchor = FVec3(0, 0, 100);
+		const FVec3 Normal = FVec3(0, 0, 1);
+
+		// Four cached points: A is the deepest and is also the point whose eviction would maximize
+		// the retained area. It must survive still. D is a shallow interior point.
+		const FContactPoint CandidateA = MakeCandidate(FVec3(2, 2, -50), BoxAnchor, Normal, -5.0);	// deepest, interior
+		const FContactPoint CandidateB = MakeCandidate(FVec3(10, 0, -50), BoxAnchor, Normal, -1.0);
+		const FContactPoint CandidateC = MakeCandidate(FVec3(0, 10, -50), BoxAnchor, Normal, -1.0);
+		const FContactPoint CandidateD = MakeCandidate(FVec3(0, 0, -50), BoxAnchor, Normal, -1.0);
+		// One more candidate than the cache holds, far from all cached anchors, so it must evict one of them
+		const FContactPoint CandidateE = MakeCandidate(FVec3(10, 10, -50), BoxAnchor, Normal, -1.0);
+		const FContactPoint Candidates[] = { CandidateA, CandidateB, CandidateC, CandidateD, CandidateE };
+
+		auto RunMergeSequence = [Candidates](FPBDCollisionConstraint& Constraint)
+		{
+			Constraint.SetShapeWorldTransforms(FRigidTransform3::Identity, FRigidTransform3::Identity);
+			Constraint.ResetActiveManifoldContacts();
+			Constraint.SetOneShotManifoldContacts(MakeArrayView(Candidates));
+		};
+
+		auto GetAnchors = [](const FPBDCollisionConstraint& Constraint) -> TArray<FVec3f>
+		{
+			TArray<FVec3f> Anchors;
+			for (const FManifoldPoint& Point : Constraint.GetManifoldPoints())
+			{
+				Anchors.Add(Point.ContactPoint.ShapeContactPoints[0]);
+			}
+			return Anchors;
+		};
+
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(Threshold);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(Threshold);
+		Scene.MakeConstraint(20.0);
+		RunMergeSequence(Scene.Constraint);
+
+		CHECK(Scene.Constraint.NumManifoldPoints() == Chaos_Collision_ManifoldCacheMaxPoints);
+		const TArray<FVec3f> Anchors = GetAnchors(Scene.Constraint);
+
+		// The deepest point (A) must be retained
+		CHECK(Anchors.Contains(FVec3f(CandidateA.ShapeContactPoints[0])));
+		// The candidate always ends up in the cache when the merge reaches eviction
+		CHECK(Anchors.Contains(FVec3f(CandidateE.ShapeContactPoints[0])));
+		// The interior point (D) is the unique area-maximizing eviction
+		CHECK_FALSE(Anchors.Contains(FVec3f(CandidateD.ShapeContactPoints[0])));
+		CHECK(Anchors.Contains(FVec3f(CandidateB.ShapeContactPoints[0])));
+		CHECK(Anchors.Contains(FVec3f(CandidateC.ShapeContactPoints[0])));
+
+		// Determinism check: an identical merge sequence on a fresh constraint produces the identical
+		// point set, slot for slot
+		FManifoldCacheTestScene Scene2(50.0, FVec3(100, 100, 100));
+		Scene2.GetSphereShape()->SetManifoldCacheRetentionOverride(Threshold);
+		Scene2.GetBoxShape()->SetManifoldCacheRetentionOverride(Threshold);
+		Scene2.MakeConstraint(20.0);
+		RunMergeSequence(Scene2.Constraint);
+
+		const TArray<FVec3f> Anchors2 = GetAnchors(Scene2.Constraint);
+		REQUIRE(Anchors.Num() == Anchors2.Num());
+		for (int32 AnchorIndex = 0; AnchorIndex < Anchors.Num(); ++AnchorIndex)
+		{
+			CHECK(Anchors[AnchorIndex] == Anchors2[AnchorIndex]);
+		}
+	}
+
+	// Dropping a cached point must not disturb the frozen normals of the points that survive it.
+	// The normals live in a side array kept index-parallel to the manifold points, and a drop shifts
+	// every later entry down by one - so if the two arrays ever fell out of step, survivor i would
+	// silently report survivor i+1's normal. Four points with distinct, non-parallel normals make that
+	// mix-up observable at every slot.
+	//
+	// The drop is driven by geometry. A point is dropped when its separation along its own frozen
+	// normal exceeds the threshold. Each point is admitted at a different starting separation, so a
+	// single sphere translation along +Z carries them across the threshold in a fixed order - which
+	// lets one step drop exactly the intended leading points while the rest survive with a wide margin.
+	TEST_CASE("ManifoldCache - Dropping a point keeps the survivors' frozen normals", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		// Small threshold so the spread-out anchors never match-update each other, and so a modest
+		// translation is enough to push a point out of the envelope
+		const FRealSingle Threshold = 1.0f;
+
+		// Slot 0 is +Z; slots 1..3 tilt toward +X, +Y and -X. All share n.z = 0.8, so a +Z translation
+		// of dz raises every tilted point's separation by 0.8 dz and slot 0's by dz, and adds a lateral
+		// drift of only 0.6 dz to the tilted points - well inside the threshold for the steps used here.
+		const FVec3 Normals[4] =
+		{
+			FVec3(0, 0, 1),
+			FVec3(0.6, 0, 0.8),
+			FVec3(0, 0.6, 0.8),
+			FVec3(-0.6, 0, 0.8),
+		};
+		const FVec3 Anchors[4] =
+		{
+			FVec3(-10, -10, -50),
+			FVec3( 10, -10, -50),
+			FVec3( 10,  10, -50),
+			FVec3(-10,  10, -50),
+		};
+
+		// Starting separations, descending by slot. At the identity transforms the separation is
+		// dot(p0 - p1, n), so placing p1 = p0 - s0 n gives slot i a starting separation of s0[i].
+		// Slot 0 sits closest to the threshold and is always the first to go.
+		const FReal StartingSeparations[4] = { 0.9, 0.5, 0.0, -0.5 };
+
+		// Admit all four at the identity transforms. Each point's normal is frozen in world space at that
+		// moment, so the world normal it must keep reporting is the one it was admitted with.
+		auto AdmitFour = [Threshold, &Anchors, &Normals, &StartingSeparations](FManifoldCacheTestScene& Scene)
+		{
+			Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(Threshold);
+			Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(Threshold);
+			Scene.MakeConstraint(20.0);
+
+			FContactPoint Candidates[4];
+			for (int32 SlotIndex = 0; SlotIndex < 4; ++SlotIndex)
+			{
+				const FVec3 Anchor1 = Anchors[SlotIndex] - StartingSeparations[SlotIndex] * Normals[SlotIndex];
+				Candidates[SlotIndex] = MakeCandidate(Anchors[SlotIndex], Anchor1, Normals[SlotIndex], StartingSeparations[SlotIndex]);
+			}
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(Candidates));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 4);
+		};
+
+		// Look up which slot a surviving point came from by its anchor, then check it still reports that slot's normal
+		auto CheckSurvivorsKeepTheirNormals = [&Anchors, &Normals](const FPBDCollisionConstraint& Constraint, const TArray<int32>& ExpectedSurvivingSlots)
+		{
+			REQUIRE(Constraint.NumManifoldPoints() == ExpectedSurvivingSlots.Num());
+			for (int32 PointIndex = 0; PointIndex < Constraint.NumManifoldPoints(); ++PointIndex)
+			{
+				const FVec3f Anchor = Constraint.GetManifoldPoints()[PointIndex].ContactPoint.ShapeContactPoints[0];
+				int32 AdmittedSlot = INDEX_NONE;
+				for (int32 SlotIndex = 0; SlotIndex < 4; ++SlotIndex)
+				{
+					if (Anchor.Equals(FVec3f(Anchors[SlotIndex]), Tolerance))
+					{
+						AdmittedSlot = SlotIndex;
+					}
+				}
+				REQUIRE(AdmittedSlot != INDEX_NONE);
+				CHECK(ExpectedSurvivingSlots.Contains(AdmittedSlot));
+
+				const FVec3 WorldNormal = GetWorldNormal(Constraint, PointIndex);
+				CHECK(WorldNormal.Equals(Normals[AdmittedSlot], Tolerance));
+			}
+		};
+
+		// Step the sphere to a translation with no narrow phase, so only cache maintenance runs
+		auto Translate = [](FManifoldCacheTestScene& Scene, const FVec3& SphereTranslation)
+		{
+			Scene.StepWithoutNarrowPhase(FRigidTransform3(SphereTranslation, FRotation3::FromIdentity()), FRigidTransform3::Identity);
+		};
+
+		// Separations after a +Z translation of dz: slot 0 = 0.9 + dz; slots 1..3 = s0 + 0.8 dz.
+		// A drop compacts the array, so every check below also proves the survivors shifted down intact.
+
+		SECTION("Drop the first point")
+		{
+			// dz = 0.5: slot 0 -> 1.4 (dropped); slot 1 -> 0.9, slot 2 -> 0.4, slot 3 -> -0.1 (retained)
+			FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+			AdmitFour(Scene);
+			Translate(Scene, FVec3(0, 0, 0.5));
+			CheckSurvivorsKeepTheirNormals(Scene.Constraint, { 1, 2, 3 });
+		}
+
+		SECTION("Drop the first two points in one step")
+		{
+			// dz = 1.0: slot 0 -> 1.9, slot 1 -> 1.3 (both dropped); slot 2 -> 0.8, slot 3 -> 0.3 (retained).
+			// Two removals in one maintenance pass exercise the shift-down twice in a row.
+			FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+			AdmitFour(Scene);
+			Translate(Scene, FVec3(0, 0, 1.0));
+			CheckSurvivorsKeepTheirNormals(Scene.Constraint, { 2, 3 });
+		}
+
+		SECTION("Drop all but the last point")
+		{
+			// dz = 1.3: slots 0..2 -> 2.2, 1.54, 1.04 (dropped); slot 3 -> 0.54 (retained).
+			// The lone survivor must be the original last slot, carried down to index 0 with its own normal.
+			FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+			AdmitFour(Scene);
+			Translate(Scene, FVec3(0, 0, 1.3));
+			CheckSurvivorsKeepTheirNormals(Scene.Constraint, { 3 });
+		}
+
+		SECTION("Drop points across successive steps")
+		{
+			// Drop one point per step. Each later drop happens on an array that has already been
+			// compacted, so the side array must have been compacted in step with it every time.
+			FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+			AdmitFour(Scene);
+			Translate(Scene, FVec3(0, 0, 0.5));
+			CheckSurvivorsKeepTheirNormals(Scene.Constraint, { 1, 2, 3 });
+			Translate(Scene, FVec3(0, 0, 1.0));
+			CheckSurvivorsKeepTheirNormals(Scene.Constraint, { 2, 3 });
+			Translate(Scene, FVec3(0, 0, 1.3));
+			CheckSurvivorsKeepTheirNormals(Scene.Constraint, { 3 });
+		}
+	}
+
+	// The retention threshold is the pair-min over the two shapes' contributions: an explicit
+	// per-shape override when set, otherwise RetentionScale x shape size metric
+	TEST_CASE("ManifoldCache - Retention threshold overrides and formula", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		const FReal SphereRadius = 50.0;
+		const FVec3 BoxHalfExtents = FVec3(100, 100, 100);
+
+		// Both shapes overridden: the pair threshold is the smaller override.
+		// Representative pair thresholds for a small sphere against a large box.
+		SECTION("Both shapes overridden")
+		{
+			const FRealSingle BallOverride = 6.09599888f;
+			const FRealSingle ChassisOverride = 6.506811984f;
+
+			FManifoldCacheTestScene Scene(SphereRadius, BoxHalfExtents);
+			Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(BallOverride);
+			Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(ChassisOverride);
+			Scene.MakeConstraint(7.0);
+
+			CHECK(Scene.Constraint.GetUseManifoldCache());
+			CHECK(Scene.Constraint.GetManifoldCacheRetentionThreshold() == BallOverride);
+		}
+
+		// One override against a large shape: the override wins (minimum threshold chosen)
+		SECTION("One override against a large shape")
+		{
+			const FRealSingle BallOverride = 6.09599888f;
+
+			FManifoldCacheTestScene Scene(SphereRadius, FVec3(10000, 10000, 100));
+			Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(BallOverride);
+			Scene.MakeConstraint(7.0);
+
+			CHECK(Scene.Constraint.GetUseManifoldCache());
+			CHECK(Scene.Constraint.GetManifoldCacheRetentionThreshold() == BallOverride);
+		}
+
+		// No overrides: the formula applies to both shapes.
+		// Every bounded shape's size metric is half its local-space AABB diagonal.
+		SECTION("No overrides")
+		{
+			FManifoldCacheTestScene Scene(SphereRadius, BoxHalfExtents);
+			Scene.MakeConstraint(7.0);
+
+			const FRealSingle ExpectedSphereContribution = RetentionScale * HalfAabbDiagonal(FVec3(2.0 * SphereRadius));
+			const FRealSingle ExpectedBoxContribution = RetentionScale * HalfAabbDiagonal(2.0 * BoxHalfExtents);
+			const FRealSingle ExpectedThreshold = FMath::Min(ExpectedSphereContribution, ExpectedBoxContribution);
+
+			CHECK(Scene.Constraint.GetUseManifoldCache());
+			CHECK_THAT(Scene.Constraint.GetManifoldCacheRetentionThreshold(), Catch::Matchers::WithinAbs(ExpectedThreshold, Tolerance));
+		}
+
+		// The formula scale is the retention scale passed when the constraint is created (the midphase passes
+		// "p.Chaos.Collision.ManifoldCache.RetentionScale", see the CVar test above)
+		SECTION("Formula scale is the creation-time retention scale")
+		{
+			const FRealSingle OverriddenRetentionScale = 0.05f;
+
+			FManifoldCacheTestScene Scene(SphereRadius, BoxHalfExtents);
+			Scene.MakeConstraint(7.0, /*bEnableManifoldCache*/ true, OverriddenRetentionScale);
+
+			CHECK_THAT(Scene.Constraint.GetManifoldCacheRetentionThreshold(), Catch::Matchers::WithinAbs(OverriddenRetentionScale * HalfAabbDiagonal(FVec3(2.0 * SphereRadius)), Tolerance));
+		}
+
+		// Unsupported pair types do not enable manifold caching (for now we support sphere pairs only)
+		SECTION("Unsupported pair type")
+		{
+			FParticleUniqueIndicesMultithreaded UniqueIndices;
+			FPBDRigidsSOAs Particles(UniqueIndices);
+			TArray<FPBDRigidParticleHandle*> ParticleHandles = Particles.CreateDynamicParticles(2);
+			FImplicitObjectPtr BoxImplicit0 = MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(-100), FVec3(100));
+			FImplicitObjectPtr BoxImplicit1 = MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(-100), FVec3(100));
+			ParticleHandles[0]->SetGeometry(BoxImplicit0);
+			ParticleHandles[1]->SetGeometry(BoxImplicit1);
+
+			const bool bUseManifold = true;
+			FPBDCollisionConstraint Constraint;
+			FPBDCollisionConstraint::Make(
+				ParticleHandles[0], BoxImplicit0, ParticleHandles[0]->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+				ParticleHandles[1], BoxImplicit1, ParticleHandles[1]->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+				7.0, bUseManifold, EContactShapesType::BoxBox, Constraint);
+			Constraint.InitManifoldCache(RetentionScale);
+
+			CHECK_FALSE(Constraint.GetUseManifoldCache());
+		}
+	}
+
+	// The retention formula is invariant to the shape's center
+	TEST_CASE("ManifoldCache - Retention formula is pivot invariant", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		const FReal SphereRadius = 50.0;
+		const FVec3 BoxHalfExtents = FVec3(100, 100, 100);
+
+		// A large override on the partner shape so the pair-min reads the formula shape's contribution
+		const FRealSingle LargePartnerOverride = 100.0f;
+
+		// Sphere: authored centered vs authored at (30, -20, 10). Both must contribute exactly
+		// RetentionScale x half the AABB diagonal
+		SECTION("Sphere")
+		{
+			FImplicitObjectPtr CenteredSphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), SphereRadius);
+			FImplicitObjectPtr OffCenterSphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(30, -20, 10), SphereRadius);
+			FImplicitObjectPtr Box = MakeImplicitObjectPtr<TBox<FReal, 3>>(-BoxHalfExtents, BoxHalfExtents);
+
+			const FRealSingle CenteredThreshold = ComputeRetentionThreshold(CenteredSphere, Box, 0, LargePartnerOverride);
+			const FRealSingle OffCenterThreshold = ComputeRetentionThreshold(OffCenterSphere, Box, 0, LargePartnerOverride);
+
+			CHECK_THAT(CenteredThreshold, Catch::Matchers::WithinAbs(RetentionScale * HalfAabbDiagonal(FVec3(2.0 * SphereRadius)), Tolerance));
+			CHECK(CenteredThreshold == OffCenterThreshold);
+		}
+
+		// Box: authored centered on the origin vs authored with its min corner at the origin (same
+		// extents). Both must contribute exactly RetentionScale x half the AABB diagonal
+		SECTION("Box")
+		{
+			FImplicitObjectPtr Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), SphereRadius);
+			FImplicitObjectPtr CenteredBox = MakeImplicitObjectPtr<TBox<FReal, 3>>(-BoxHalfExtents, BoxHalfExtents);
+			FImplicitObjectPtr TranslatedBox = MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(0), 2.0 * BoxHalfExtents);
+
+			const FRealSingle CenteredThreshold = ComputeRetentionThreshold(Sphere, CenteredBox, LargePartnerOverride, 0);
+			const FRealSingle TranslatedThreshold = ComputeRetentionThreshold(Sphere, TranslatedBox, LargePartnerOverride, 0);
+
+			CHECK_THAT(CenteredThreshold, Catch::Matchers::WithinAbs(RetentionScale * HalfAabbDiagonal(2.0 * BoxHalfExtents), Tolerance));
+			CHECK(CenteredThreshold == TranslatedThreshold);
+		}
+	}
+
+	// Scaled and instanced sphere wrappers contribute half the diagonal of their effective (scaled) AABB
+	TEST_CASE("ManifoldCache - Retention formula uses a wrapped sphere's effective bounds", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		const FReal EffectiveRadius = 50.0;
+		const FRealSingle LargePartnerOverride = 100.0f;
+		FImplicitObjectPtr Box = MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(-100), FVec3(100));
+
+		// Scaled sphere: inner radius 25 authored off-center, uniform scale 2 -> effective radius 50, AABB extents 100
+		SECTION("Scaled sphere")
+		{
+			FSpherePtr InnerSphere(new TSphere<FReal, 3>(FVec3(10, 0, 0), 25.0));
+			FImplicitObjectPtr ScaledSphere = MakeImplicitObjectPtr<TImplicitObjectScaled<TSphere<FReal, 3>>>(InnerSphere, FVec3(2));
+
+			const FRealSingle Threshold = ComputeRetentionThreshold(ScaledSphere, Box, 0, LargePartnerOverride);
+			CHECK_THAT(Threshold, Catch::Matchers::WithinAbs(RetentionScale * HalfAabbDiagonal(FVec3(2.0 * EffectiveRadius)), Tolerance));
+		}
+
+		// Instanced sphere: radius 50 authored off-center -> effective radius 50, AABB extents 100
+		SECTION("Instanced sphere")
+		{
+			FSpherePtr InnerSphere(new TSphere<FReal, 3>(FVec3(5, 5, 5), 50.0));
+			FImplicitObjectPtr InstancedSphere = MakeImplicitObjectPtr<TImplicitObjectInstanced<TSphere<FReal, 3>>>(InnerSphere);
+
+			const FRealSingle Threshold = ComputeRetentionThreshold(InstancedSphere, Box, 0, LargePartnerOverride);
+			CHECK_THAT(Threshold, Catch::Matchers::WithinAbs(RetentionScale * HalfAabbDiagonal(FVec3(2.0 * EffectiveRadius)), Tolerance));
+		}
+	}
+} // namespace Chaos::Tests

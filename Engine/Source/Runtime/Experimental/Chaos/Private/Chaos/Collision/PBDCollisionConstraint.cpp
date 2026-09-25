@@ -203,7 +203,10 @@ namespace Chaos
 	}
 
 	FPBDCollisionConstraint::FPBDCollisionConstraint()
-		: CollisionMargins{ 0, 0 }
+		: ManifoldPoints()
+		, SavedManifoldPoints()
+		, ManifoldPointResults()
+		, CollisionMargins{ 0, 0 }
 		, ImplicitTransform{ FRigidTransform3(), FRigidTransform3() }
 		, Particle{ nullptr, nullptr }
 		, Implicit{ nullptr, nullptr }
@@ -212,24 +215,23 @@ namespace Chaos
 		, AccumulatedImpulse(0)
 		, CullDistance(TNumericLimits<FRealSingle>::Max())
 		, RelativeMovement(0)
-		, ContainerCookie()
 		, CollisionTolerance(0)
+		, ContainerCookie()
+		, ManifoldCacheRetentionThreshold(0)
 		, ClosestManifoldPointIndex(INDEX_NONE)
+		, Stiffness(1)
+		, MinInitialPhi(0)
+		, InitialOverlapDepenetrationVelocity(-1.0f)
+		, CCDTimeOfImpact(0)
 		, ShapeWorldTransforms{ FRigidTransform3(), FRigidTransform3() }
 		, ExpectedNumManifoldPoints(0)
 		, LastShapeWorldPositionDelta()
 		, LastShapeWorldRotationDelta()
 		, GJKWarmStartData()
 		, Material()
-		, Stiffness(1)
+		, SolverBodies{ nullptr, nullptr }
 		, Flags()
 		, ShapesType(EContactShapesType::Unknown)
-		, SavedManifoldPoints()
-		, ManifoldPoints()
-		, MinInitialPhi(0)
-		, InitialOverlapDepenetrationVelocity(-1.0f)
-		, CCDTimeOfImpact(0)
-		, SolverBodies{ nullptr, nullptr }
 		, CCDEnablePenetration(0)
 		, CCDTargetPenetration(0)
 	{
@@ -244,7 +246,10 @@ namespace Chaos
 		const FImplicitObject* Implicit1,
 		const FPerShapeData* Shape1,
 		const FBVHParticles* Simplicial1)
-		: CollisionMargins{ 0, 0 }
+		: ManifoldPoints()
+		, SavedManifoldPoints()
+		, ManifoldPointResults()
+		, CollisionMargins{ 0, 0 }
 		, ImplicitTransform{ FRigidTransform3(), FRigidTransform3() }
 		, Particle{ Particle0, Particle1 }
 		, Implicit{ Implicit0, Implicit1 }
@@ -253,24 +258,23 @@ namespace Chaos
 		, AccumulatedImpulse(0)
 		, CullDistance(TNumericLimits<FRealSingle>::Max())
 		, RelativeMovement(0)
-		, ContainerCookie()
 		, CollisionTolerance(0)
+		, ContainerCookie()
+		, ManifoldCacheRetentionThreshold(0)
 		, ClosestManifoldPointIndex(INDEX_NONE)
+		, Stiffness(1)
+		, MinInitialPhi(0)
+		, InitialOverlapDepenetrationVelocity(-1.0f)
+		, CCDTimeOfImpact(0)
 		, ShapeWorldTransforms{ FRigidTransform3(), FRigidTransform3() }
 		, ExpectedNumManifoldPoints(0)
 		, LastShapeWorldPositionDelta()
 		, LastShapeWorldRotationDelta()
 		, GJKWarmStartData()
 		, Material()
-		, Stiffness(1)
+		, SolverBodies{ nullptr, nullptr }
 		, Flags()
 		, ShapesType(EContactShapesType::Unknown)
-		, SavedManifoldPoints()
-		, ManifoldPoints()
-		, MinInitialPhi(0)
-		, InitialOverlapDepenetrationVelocity(-1.0f)
-		, CCDTimeOfImpact(0)
-		, SolverBodies{ nullptr, nullptr }
 		, CCDEnablePenetration(0)
 		, CCDTargetPenetration(0)
 	{
@@ -336,7 +340,6 @@ namespace Chaos
 
 		// Are we allowing manifolds?
 		Flags.bUseManifold = bInUseManifold;
-		Flags.bUseIncrementalManifold = false;
 
 		// The initial overlap depenetration velocity is that max of the two body settings. I.e., if either body wants to depenetrate, they will.
 		const FRealSingle InitialOverlapDepenetrationVelocity0 = FConstGenericParticleHandle(GetParticle0())->InitialOverlapDepenetrationVelocity();
@@ -357,12 +360,6 @@ namespace Chaos
 		if (bChaos_Collision_AllowGlobalInitialPhi && !Flags.bIsQuadratic0 && !Flags.bIsQuadratic1 && (!bDynamic0 || !bDynamic1))
 		{
 			Flags.bUsePerContactInitialPhi = false;
-		}
-
-		// Only levelsets use incremental collision manifolds
-		if (bInUseManifold && ((ImplicitType0 == ImplicitObjectType::LevelSet) || (ImplicitType1 == ImplicitObjectType::LevelSet)))
-		{
-			Flags.bUseIncrementalManifold = true;
 		}
 	}
 
@@ -558,7 +555,9 @@ namespace Chaos
 	{
 		// We need to update the friction anchors based on how much the user moved the particle, but
 		// it's easier to just reset the friction state altogether, and possibly the expected behaviour anyway
-		ResetManifold();
+		// NOTE: a particle moved by the user also invalidates any cached manifold, so we force clear the points.
+		ResetSavedManifoldPoints();
+		ForceResetActiveManifoldContacts();
 	}
 
 	FVec3 FPBDCollisionConstraint::CalculateWorldContactLocation() const
@@ -780,9 +779,7 @@ namespace Chaos
 		else 
 		{
 			// We are not using manifolds - reuse the first and only point
-			ManifoldPoints.SetNum(1);
-
-			InitManifoldPoint(0, ContactPoint);
+			SetSingleManifoldPoint(ContactPoint);
 
 			ClosestManifoldPointIndex = 0;
 		}
@@ -791,17 +788,316 @@ namespace Chaos
 	void FPBDCollisionConstraint::ResetManifold()
 	{
 		ResetSavedManifoldPoints();
-		ResetActiveManifoldContacts();
+		ForceResetActiveManifoldContacts();
 	}
 
 	void FPBDCollisionConstraint::ResetActiveManifoldContacts()
 	{
+		if (Flags.bUseManifoldCache)
+		{
+			// In cached manifold mode the ManifoldPoints array is persisted across frames (see
+			// MergeManifoldCacheContact/UpdateManifoldCache for the array update).
+			// Here, reset only the per-frame transient state.
+			ClosestManifoldPointIndex = INDEX_NONE;
+			ManifoldPointResults.Reset();
+			ExpectedNumManifoldPoints = 0;
+			Flags.bWasManifoldRestored = false;
+			Flags.bCanRestoreManifold = false;
+		}
+		else
+		{
+			ForceResetActiveManifoldContacts();
+		}
+	}
+
+	void FPBDCollisionConstraint::ForceResetActiveManifoldContacts()
+	{
 		ClosestManifoldPointIndex = INDEX_NONE;
-		ManifoldPoints.Reset();
+		ResetManifoldPoints();
 		ManifoldPointResults.Reset();
 		ExpectedNumManifoldPoints = 0;
 		Flags.bWasManifoldRestored = false;
 		Flags.bCanRestoreManifold = false;
+	}
+
+	// Enable cached manifold mode for this constraint if the shape pair supports it, and compute the pair's retention
+	// threshold from the shapes' retention overrides, or from their size metrics scaled by RetentionScale where no override
+	// is set (see "p.Chaos.Collision.ManifoldCache.RetentionScale").
+	void FPBDCollisionConstraint::InitManifoldCache(const FRealSingle RetentionScale)
+	{
+		// Note: exclude probes from manifold caching
+		if (!Flags.bUseManifold || BoundsTestFlags.bIsProbe)
+		{
+			return;
+		}
+
+		// for now only support sphere interactions
+		switch (ShapesType)
+		{
+		case EContactShapesType::SphereSphere:
+		case EContactShapesType::SphereBox:
+		case EContactShapesType::SphereConvex:
+		case EContactShapesType::SpherePlane:
+			break;
+		default:
+			return;
+		}
+
+		// The retention threshold is the smaller of the two shapes' contributions. A shape
+		// contributes its explicit override if one was set. Otherwise a value is derived from its size.
+		FRealSingle Threshold = TNumericLimits<FRealSingle>::Max();
+		for (int32 ShapeIndex = 0; ShapeIndex < 2; ++ShapeIndex)
+		{
+			const FShapeInstance* ShapeInstance = Shape[ShapeIndex];
+			FRealSingle Contribution = 0;
+			const FRealSingle Override = (ShapeInstance != nullptr) ? ShapeInstance->GetManifoldCacheRetentionOverride() : FRealSingle(0);
+			if (Override > 0)
+			{
+				Contribution = Override;
+			}
+			else
+			{
+				const FImplicitObject* Geometry = (ShapeInstance != nullptr) ? static_cast<const FImplicitObject*>(ShapeInstance->GetGeometry()) : Implicit[ShapeIndex];
+
+				// We use the shape's approximate bounding sphere radius r such that the automatically computed retention
+				// threshold t = g * r denotes the arc length swept by the shape's outermost point under g radians of
+				// rotation about the shape's center, where g is RetentionScale (see "p.Chaos.Collision.ManifoldCache.RetentionScale").
+				// For a shape pair, the minimum of both retention thresholds is used as the effective threshold during
+				// cached manifold point updates.
+				const FRealSingle SizeMetric = (Geometry == nullptr || !Geometry->HasBoundingBox()) ? TNumericLimits<FRealSingle>::Max() : FRealSingle(FReal(0.5) * Geometry->BoundingBox().Extents().Length());
+
+				Contribution = (SizeMetric < TNumericLimits<FRealSingle>::Max()) ? (RetentionScale * SizeMetric) : SizeMetric;
+			}
+			Threshold = FMath::Min(Threshold, Contribution);
+		}
+
+		// Reject degenerate thresholds (zero-size shapes, or two unbounded shapes)
+		if ((Threshold > 0) && (Threshold < TNumericLimits<FRealSingle>::Max()))
+		{
+			Flags.bUseManifoldCache = true;
+			ManifoldCacheRetentionThreshold = Threshold;
+
+			// Allocate normals array if not yet done.
+			ManifoldPointCacheNormals.Reset(Chaos_Collision_ManifoldCacheMaxPoints);
+			ManifoldPointCacheNormals.SetNumZeroed(ManifoldPoints.Num());
+		}
+	}
+
+	// Merges a contact point into the manifold cache.
+	// A point beyond the retention threshold is rejected and creates no manifold point. Otherwise it overwrites
+	// the nearest cached point within the threshold, appends when a slot is free, or evicts the cached point
+	// whose removal keeps the deepest point and the largest contact area. At most
+	// Chaos_Collision_ManifoldCacheMaxPoints points are kept.
+	// Note: ClosestManifoldPointIndex is not maintained here. The narrow phase merges all of its contacts
+	// first and UpdateManifoldCache then recomputes it. Until then GetPhi() and GetClosestManifoldPoint() will not
+	// return accurate results.
+	// Returns true if the point was incorporated into the manifold cache.
+	bool FPBDCollisionConstraint::MergeManifoldCacheContact(const FContactPointf& ContactPoint)
+	{
+		const FRealSingle Threshold = ManifoldCacheRetentionThreshold;
+
+		// A candidate beyond the retention threshold is not admitted and creates no manifold point.
+		// Admitting it would either exceed the point cap or evict a retained point for a contact that
+		// the next call to UpdateManifoldCache would drop again.
+		if (ContactPoint.Phi > Threshold)
+		{
+			return false;
+		}
+
+		const FVec3f FrozenWorldNormal = FVec3f(ShapeWorldTransforms[1].TransformVectorNoScale(FVec3(ContactPoint.ShapeContactNormal)));
+
+		// Match & update: find the cached point nearest the candidate in the first shape's local
+		// space. If it is within the match radius, the candidate overwrites that point's geometry
+		// rather than adding a duplicate.
+		const FRealSingle ThresholdSq = Threshold * Threshold;
+		int32 NearestPointIndex = INDEX_NONE;
+		FRealSingle NearestDistanceSq = TNumericLimits<FRealSingle>::Max();
+		for (int32 PointIndex = 0; PointIndex < ManifoldPoints.Num(); ++PointIndex)
+		{
+			const FRealSingle DistanceSq = (ManifoldPoints[PointIndex].ContactPoint.ShapeContactPoints[0] - ContactPoint.ShapeContactPoints[0]).SizeSquared();
+			if (DistanceSq < NearestDistanceSq)
+			{
+				NearestDistanceSq = DistanceSq;
+				NearestPointIndex = PointIndex;
+			}
+		}
+		if ((NearestPointIndex != INDEX_NONE) && (NearestDistanceSq < ThresholdSq))
+		{
+			InitManifoldPoint(NearestPointIndex, ContactPoint);
+			SetManifoldPointCacheNormal(NearestPointIndex, FrozenWorldNormal);
+			check(IsManifoldPointCacheValid());
+			return true;
+		}
+
+		// Append if we have space
+		if (ManifoldPoints.Num() < Chaos_Collision_ManifoldCacheMaxPoints)
+		{
+			const int32 NewPointIndex = AddManifoldPoint(ContactPoint);
+			SetManifoldPointCacheNormal(NewPointIndex, FrozenWorldNormal);
+			check(IsManifoldPointCacheValid());
+			return true;
+		}
+
+		// Eviction: the cache is full and the candidate matched no point, so it replaces one of the
+		// cached points. The deepest-penetrating point of all points must be retained.
+		// From the remaining we keep the points who span the largest planar area.
+		int32 DeepestPointIndex = INDEX_NONE;	// INDEX_NONE means the candidate is the deepest
+		FRealSingle DeepestPhi = ContactPoint.Phi;
+		for (int32 PointIndex = 0; PointIndex < ManifoldPoints.Num(); ++PointIndex)
+		{
+			if (ManifoldPoints[PointIndex].ContactPoint.Phi < DeepestPhi)
+			{
+				DeepestPhi = ManifoldPoints[PointIndex].ContactPoint.Phi;
+				DeepestPointIndex = PointIndex;
+			}
+		}
+
+		// Area of an unordered set of 4 points: the largest cross product magnitude over the
+		// three ways of pairing the points into two "diagonal" segments.
+		const auto CalculateQuadAreaProxy = [](const FVec3f Points[4]) -> FRealSingle
+		{
+			const FRealSingle AreaSqA = FVec3f::CrossProduct(Points[1] - Points[0], Points[3] - Points[2]).SizeSquared();
+			const FRealSingle AreaSqB = FVec3f::CrossProduct(Points[2] - Points[0], Points[3] - Points[1]).SizeSquared();
+			const FRealSingle AreaSqC = FVec3f::CrossProduct(Points[3] - Points[0], Points[2] - Points[1]).SizeSquared();
+			return FMath::Max3(AreaSqA, AreaSqB, AreaSqC);
+		};
+
+		check(ManifoldPoints.Num() >= Chaos_Collision_ManifoldCacheMaxPoints);
+
+		int32 EvictPointIndex = INDEX_NONE;
+		FRealSingle BestAreaProxy = -TNumericLimits<FRealSingle>::Max();
+		FVec3f ShapeContactPoints[Chaos_Collision_ManifoldCacheMaxPoints];
+		for (int32 PointIndex = 0; PointIndex < Chaos_Collision_ManifoldCacheMaxPoints; ++PointIndex)
+		{
+			ShapeContactPoints[PointIndex] = ManifoldPoints[PointIndex].ContactPoint.ShapeContactPoints[0];
+		}
+
+		for (int32 CandidateEvictIndex = 0; CandidateEvictIndex < Chaos_Collision_ManifoldCacheMaxPoints; ++CandidateEvictIndex)
+		{
+			if (CandidateEvictIndex == DeepestPointIndex)
+			{
+				continue;
+			}
+
+			// The retained set: the candidate plus the three cached points we are not evicting
+			FVec3f RetainedPoints[Chaos_Collision_ManifoldCacheMaxPoints];
+			int32 NumRetainedPoints = 0;
+			RetainedPoints[NumRetainedPoints++] = ContactPoint.ShapeContactPoints[0];
+			for (int32 PointIndex = 0; PointIndex < Chaos_Collision_ManifoldCacheMaxPoints; ++PointIndex)
+			{
+				if (PointIndex != CandidateEvictIndex)
+				{
+					RetainedPoints[NumRetainedPoints++] = ShapeContactPoints[PointIndex];
+				}
+			}
+
+			const FRealSingle AreaProxy = CalculateQuadAreaProxy(RetainedPoints);
+			if (AreaProxy > BestAreaProxy)
+			{
+				BestAreaProxy = AreaProxy;
+				EvictPointIndex = CandidateEvictIndex;
+			}
+		}
+
+		// At most one of the four slots is protected, so we always find a slot to evict
+		check(EvictPointIndex != INDEX_NONE);
+		InitManifoldPoint(EvictPointIndex, ContactPoint);
+		SetManifoldPointCacheNormal(EvictPointIndex, FrozenWorldNormal);
+		check(IsManifoldPointCacheValid());
+		return true;
+	}
+
+	// Update the manifold cache by initializing newly added contacts and dropping contacts if the shapes
+	// have moved too far apart along the contact normal or laterally (the retention envelope, defined by
+	// the constraint's ManifoldCacheRetentionThreshold).
+	// Note: A call to this function is required before calling GetPhi() or GetClosestManifoldPoint() if the
+	// cache has ben changed via MergeManifoldCacheContact() since the last manifold cache update. Otherwise, the
+	// value returned by GetPhi() or GetClosestManifoldPoint() will be incorrect.
+	void FPBDCollisionConstraint::UpdateManifoldCache()
+	{
+		check(IsManifoldPointCacheValid());
+
+		if (!Flags.bUseManifoldCache)
+		{
+			return;
+		}
+
+		const FRealSingle Threshold = ManifoldCacheRetentionThreshold;
+		const FRealSingle ThresholdSq = Threshold * Threshold;
+
+		// Reset closest manifold point index here and recompute it below during cache update.
+		ClosestManifoldPointIndex = INDEX_NONE;
+		FRealSingle MinPhi = TNumericLimits<FRealSingle>::Max();
+
+		int32 PointIndex = 0;
+		while (PointIndex < ManifoldPoints.Num())
+		{
+			FManifoldPoint& ManifoldPoint = ManifoldPoints[PointIndex];
+
+			// Points injected outside the merge path (e.g., added by a modification callback) freeze
+			// their world-space normal the first time they are maintained
+			if (GetManifoldPointCacheNormal(PointIndex).IsZero())
+			{
+				SetManifoldPointCacheNormal(PointIndex, FVec3f(ShapeWorldTransforms[1].TransformVectorNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal))));
+			}
+
+			// Recompute the separation along the frozen world-space normal from the current shape
+			// transforms, and the lateral offset perpendicular to it.
+			const FVec3f WorldNormal = GetManifoldPointCacheNormal(PointIndex);
+			const FVec3 WorldContact0 = FVec3(ShapeWorldTransforms[0].TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[0])));
+			const FVec3 WorldContact1 = FVec3(ShapeWorldTransforms[1].TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[1])));
+			const FVec3 WorldContactDelta = WorldContact0 - WorldContact1;
+			const FReal Separation = FVec3::DotProduct(WorldContactDelta, WorldNormal);
+			const FVec3 LateralDelta = WorldContactDelta - Separation * WorldNormal;
+
+			// Drop the point when the surfaces have moved apart beyond the retention envelope,
+			// either along the stored normal or laterally.
+			if ((Separation > Threshold) || (LateralDelta.SizeSquared() > ThresholdSq))
+			{
+				RemoveManifoldPointAt(PointIndex);
+				continue;
+			}
+
+			ManifoldPoint.ContactPoint.Phi = FRealSingle(Separation);
+
+			// Keep the observed world-space normal by recalculating the stored shape-local normal.
+			ManifoldPoint.ContactPoint.ShapeContactNormal = FVec3f(ShapeWorldTransforms[1].InverseTransformVectorNoScale(FVec3(WorldNormal)));
+
+			// Reset the per-point state left by the previous solve or a modification callback. A retained point then
+			// enters AssignSavedManifoldPoints like a freshly detected one: its friction anchor and initial depth come
+			// from the saved contact data when that still matches, and from the current contact otherwise.
+			ManifoldPoint.ShapeAnchorPoints[0] = ManifoldPoint.ContactPoint.ShapeContactPoints[0];
+			ManifoldPoint.ShapeAnchorPoints[1] = ManifoldPoint.ContactPoint.ShapeContactPoints[1];
+			ManifoldPoint.InitialPhi = FRealSingle(0);
+			ManifoldPoint.Flags.bDisabled = false;
+			ManifoldPoint.Flags.bDisablePositionSolve = false;
+			ManifoldPoint.Flags.bDisableVelocitySolve = false;
+			ManifoldPoint.Flags.bDisableFriction = false;
+			ManifoldPoint.Flags.bHasStaticFrictionAnchor = false;
+
+			if (Separation < MinPhi)
+			{
+				MinPhi = FRealSingle(Separation);
+				ClosestManifoldPointIndex = PointIndex;
+			}
+
+			++PointIndex;
+		}
+
+		// After the manifold update the results array will be rebuilt downstream by the solver. Reset it here.
+		ManifoldPointResults.Reset();
+
+		// If we have a new face we may need to change the material. This runs after the maintenance above because
+		// a dropped point can change which point is first in the manifold.
+		// @todo(chaos): support per-manifold point materials?
+		if (NumManifoldPoints() > 0)
+		{
+			if (ManifoldPoints[0].ContactPoint.FaceIndex != Material.FaceIndex)
+			{
+				Material.FaceIndex = ManifoldPoints[0].ContactPoint.FaceIndex;
+				Flags.bMaterialSet = false;
+			}
+		}
 	}
 
 	bool FPBDCollisionConstraint::TryRestoreManifold()
@@ -1205,7 +1501,7 @@ namespace Chaos
 				const FRealSingle ExactDistanceToleranceSq = FMath::Square(Chaos_Manifold_FrictionExactPositionTolerance);
 				const FRealSingle NearDistanceToleranceSq = FMath::Square(Chaos_Manifold_FrictionNearPositionTolerance);
 
-				// Ignore popints farther than NearDistanceTolerance
+				// Ignore points farther than NearDistanceTolerance
 				FRealSingle BestDistanceSq = NearDistanceToleranceSq;
 
 				int32 MatchAllowedPointIndex = INDEX_NONE;
@@ -1292,7 +1588,7 @@ namespace Chaos
 					ManifoldPoints[PointIndex].Flags.bInitialContact = false;
 				}
 				// Nothing to do if no saved friction point because we already set the anchor to the most recently detected contact point
-				// (See InitManifoldPoint, And TryRestoreManifold)
+				// (See InitManifoldPoint, TryRestoreManifold and UpdateManifoldCache)
 			}
 		}
 	}

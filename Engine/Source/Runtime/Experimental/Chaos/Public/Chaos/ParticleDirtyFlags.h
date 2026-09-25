@@ -784,6 +784,7 @@ struct FCollisionData
 	FCollisionFilterData SimData;
 
 	void* UserData;
+	UE_INTERNAL FRealSingle ManifoldCacheRetentionOverride = 0; // Note: Ideally placed in FShapeInstance but placed here to utilize unused padding in the struct, keeping FShapeInstance's size unaffected.
 	EChaosCollisionTraceFlag CollisionTraceType;
 	uint8 bSimCollision : 1;
 	uint8 bQueryCollision : 1;
