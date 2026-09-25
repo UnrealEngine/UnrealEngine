@@ -119,13 +119,6 @@ static TAutoConsoleVariable<float> CVarLumenPTRayHitRayNormalBias(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenPTLightEndBias(
-	TEXT("r.LumenPT.LightEndBias"),
-	1.0f,
-	TEXT("Bias for the end of a shadow ray. Can be used to fix self-occlusion artifacts between a light and nearby geometry like an enclosure mesh."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<bool> CVarLumenPTScreenTraces(
 	TEXT("r.LumenPT.ScreenTraces"),
 	true,
@@ -748,7 +741,6 @@ void LumenPT::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 	RayTracingParameters.GBufferRayBias.Y = CVarLumenPTGBufferRayNormalBias.GetValueOnRenderThread();
 	RayTracingParameters.RayHitRayBias.X = CVarLumenPTRayHitRayBias.GetValueOnRenderThread();
 	RayTracingParameters.RayHitRayBias.Y = CVarLumenPTRayHitRayNormalBias.GetValueOnRenderThread();
-	RayTracingParameters.LightEndBias = CVarLumenPTLightEndBias.GetValueOnRenderThread();
 #endif
 }
 
