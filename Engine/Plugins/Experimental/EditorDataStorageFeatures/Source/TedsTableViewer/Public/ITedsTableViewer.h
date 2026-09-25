@@ -43,6 +43,10 @@ namespace UE::Editor::DataStorage
     	// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
     	// This usually means a new column for column-based views
     	virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory) = 0;
+    	
+    	// Overload of AddCustomRowWidget to add a custom per-row widget to the table viewer with the added 
+    	// option to give ordering information (place at the front or end)
+    	virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory, const bool bPlaceAtFront) = 0;
 
     	// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes
     	virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) = 0;

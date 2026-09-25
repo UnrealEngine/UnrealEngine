@@ -282,6 +282,11 @@ namespace UE::Editor::DataStorage
 	{
 		HierarchyViewer->AddCustomRowWidget(InColumn);
 	}
+	
+	void STedsCompositeHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn, const bool bPlaceAtFront)
+	{
+		HierarchyViewer->AddCustomRowWidget(InColumn, bPlaceAtFront);
+	}
 
 	void STedsCompositeHierarchyViewer::ForEachSelectedRow(TFunctionRef<void(RowHandle)> InCallback) const
 	{

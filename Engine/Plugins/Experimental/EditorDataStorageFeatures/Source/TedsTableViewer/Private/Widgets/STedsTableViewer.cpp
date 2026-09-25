@@ -390,7 +390,12 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{
-		Model->AddCustomRowWidget(InColumn);
+		AddCustomRowWidget(InColumn, true);
+	}
+	
+	void STedsTableViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn, const bool bPlaceAtFront)
+	{
+		Model->AddCustomRowWidget(InColumn, bPlaceAtFront);
 		RefreshColumnWidgets();
 	}
 

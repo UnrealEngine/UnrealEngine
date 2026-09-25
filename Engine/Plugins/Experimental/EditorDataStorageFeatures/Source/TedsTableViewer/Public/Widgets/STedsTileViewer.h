@@ -122,6 +122,11 @@ namespace UE::Editor::DataStorage
 
 		// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
 		TEDSTABLEVIEWER_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn) override;
+		
+		// Overload of AddCustomRowWidget to add a custom per-row widget to the table viewer with the added 
+		// option to give ordering information (place at the front or end)
+		TEDSTABLEVIEWER_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory, 
+			const bool bPlaceAtFront) override;
 
 	protected:
 		

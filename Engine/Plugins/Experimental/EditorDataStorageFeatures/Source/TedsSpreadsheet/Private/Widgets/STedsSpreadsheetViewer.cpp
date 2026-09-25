@@ -214,10 +214,10 @@ namespace UE::Editor::DataStorage
 	{
 		STedsTableViewer::SetColumns(Columns);
 
-		//TODO: when we have sophisticated ordering, replace this so all custom columns don't just go to the front
-		for (int32 Index = CustomColumns.Num() - 1; Index >= 0; --Index)
+		//TODO: when we have sophisticated ordering, replace this so all custom columns don't just go behind any TEDS columns
+		for (const TSharedRef<FTedsTableViewerColumn>& Column : CustomColumns)
 		{
-			STedsTableViewer::AddCustomRowWidget(CustomColumns[Index]);
+			STedsTableViewer::AddCustomRowWidget(Column, /*bPlaceAtFront*/ false);
 		}
 
 		HandleModelChanged();
@@ -225,8 +225,21 @@ namespace UE::Editor::DataStorage
 
 	void STedsSpreadsheetViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory)
 	{
-		CustomColumns.Add(InRowWidgetFactory);
-		STedsTableViewer::AddCustomRowWidget(InRowWidgetFactory);
+		AddCustomRowWidget(InRowWidgetFactory, true);
+	}
+	
+	void STedsSpreadsheetViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory, const bool bPlaceAtFront)
+	{
+		if (bPlaceAtFront)
+		{
+			CustomColumns.Insert(InRowWidgetFactory, 0);
+		}
+		else
+		{
+			CustomColumns.Add(InRowWidgetFactory);
+		}
+		
+		STedsTableViewer::AddCustomRowWidget(InRowWidgetFactory, bPlaceAtFront);
 	}
 
 	void STedsSpreadsheetViewer::HandleModelChanged()

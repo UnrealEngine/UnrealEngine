@@ -170,6 +170,7 @@ namespace UE::Editor::DataStorage
 
 		// Add a column the spreadsheet doesn't derive from a TEDS column
 		UE_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory) override;
+		UE_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InRowWidgetFactory, const bool bPlaceAtFront) override;
 
 		// If the cell with the given key is selected
 		UE_API bool IsCellSelected(const FCellKey& Cell) const;

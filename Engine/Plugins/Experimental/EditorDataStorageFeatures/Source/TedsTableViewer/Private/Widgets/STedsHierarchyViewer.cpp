@@ -437,7 +437,12 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{
-		Model->AddCustomRowWidget(InColumn);
+		AddCustomRowWidget(InColumn, true);
+	}
+	
+	void SHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn, const bool bPlaceAtFront)
+	{
+		Model->AddCustomRowWidget(InColumn, bPlaceAtFront);
 		RefreshColumnWidgets();
 	}
 
