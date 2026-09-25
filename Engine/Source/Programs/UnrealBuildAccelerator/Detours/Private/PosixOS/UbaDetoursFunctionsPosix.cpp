@@ -2616,6 +2616,14 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* symlinkContent, const char* syml
 	return Shared_symlinkat("symlink", symlinkContent, AT_FDCWD, symlinkFile, errno);
 }
 
+#if PLATFORM_LINUX
+UBA_EXPORT int UBA_WRAPPER(symlinkat)(const char* target, int dirfd, const char* linkpath)
+{
+	UBA_INIT_DETOUR(symlinkat, target, dirfd, linkpath);
+	return Shared_symlinkat("symlinkat", target, dirfd, linkpath, errno);
+}
+#endif
+
 UBA_EXPORT ssize_t UBA_WRAPPER(pread)(int __fd, void * __buf, size_t __nbyte, off_t __offset)
 {
 	return Real_pread(errno,__fd, __buf, __nbyte, __offset);
@@ -3461,6 +3469,13 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 		DEBUG_LOG_TRUE("syscall.fcntl", "fd=%d cmd=%d -> %ld", fd, cmd, res);
 		return res;
 	}
+
+#ifdef SYS_symlink
+	case SYS_symlink:
+		return Shared_symlinkat("syscall(symlink)", (const char*)a1, AT_FDCWD, (const char*)a2, errno);
+#endif
+	case SYS_symlinkat:
+		return Shared_symlinkat("syscall(symlinkat)", (const char*)a1, (int)(intptr_t)a2, (const char*)a3, errno);
 
 	case 425: // SYS_io_uring_setup
 		errno = ENOSYS;

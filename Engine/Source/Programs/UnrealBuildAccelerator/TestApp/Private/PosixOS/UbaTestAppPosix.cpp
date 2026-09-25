@@ -917,6 +917,79 @@ static int VRunVerb(const char* arg)
 	// Match uba::MaxPath on Linux/Mac. Same cap as UBA's path buffers — anything longer asserts in UBA.
 	#define UBA_TEST_MAX_PATH 2048
 	if (VEq(arg,nL,"symlink"))   { char t[UBA_TEST_MAX_PATH], l[UBA_TEST_MAX_PATH]; VSplit(v, t, UBA_TEST_MAX_PATH, l, UBA_TEST_MAX_PATH); return symlink(t, l) == 0 ? 0 : VErr("symlink %s,%s", t, l); }
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"symlinkcreate"))
+	{
+		// libc symlinkat, syscall(SYS_symlinkat), or syscall(SYS_symlink); optional fixture root.
+		char api[16], root[1024]; VSplit(v, api, sizeof(api), root, sizeof(root));
+		bool libc = strcmp(api, "libc") == 0, legacy = strcmp(api, "legacy") == 0;
+		if (!libc && !legacy && strcmp(api, "syscall")) return VErr("symlinkcreate unknown API %s", api);
+		#ifndef SYS_symlink
+		if (legacy) return VErr("SYS_symlink unavailable");
+		#endif
+		std::string base = *root ? root : ".";
+		char cwd[UBA_TEST_MAX_PATH];
+		if (!getcwd(cwd, sizeof(cwd))) return VErr("symlinkcreate getcwd");
+		std::string absolute = base[0] == '/' ? base : (base == "." ? std::string(cwd) : std::string(cwd) + "/" + base);
+		int dir = open((base + "/dir").c_str(), O_RDONLY | O_DIRECTORY);
+		int file = open((base + "/file").c_str(), O_RDONLY);
+		const char* caseName = "setup";
+		auto finish = [&](const char* failure)
+		{
+			if (dir >= 0) close(dir);
+			if (file >= 0) close(file);
+			return failure ? VErr("symlinkcreate %s %s: %s", api, caseName, failure) : 0;
+		};
+		if (dir < 0 || file < 0) return finish("open fixtures");
+		const struct { const char* name; std::string target, path; int fd, error; } cases[] = {
+			{ "cwd", "file", base + "/created", AT_FDCWD, 0 },
+			{ "dirfd", "../file", "dirfd", dir, 0 },
+			{ "absolute", std::string(cwd) + "/file", absolute + "/absolute", legacy ? AT_FDCWD : -1, 0 },
+			{ "parent", "../file", base + "/alias/parent", AT_FDCWD, 0 },
+			{ "dangling", "missing", base + "/created-dangling", AT_FDCWD, 0 },
+			{ "existing-file", "missing", base + "/file", AT_FDCWD, EEXIST },
+			{ "existing-link", "missing", base + "/alias", AT_FDCWD, EEXIST },
+			{ "existing-dangling", "file", base + "/dangling", AT_FDCWD, EEXIST },
+			{ "missing-parent", "file", base + "/missing/new", AT_FDCWD, ENOENT },
+			{ "file-parent", "file", base + "/file/new", AT_FDCWD, ENOTDIR },
+			{ "invalid-fd", "file", "new", -1, EBADF },
+			{ "file-fd", "file", "new", file, ENOTDIR },
+			{ "empty-target", "", base + "/empty-target", AT_FDCWD, ENOENT },
+			{ "empty-path", "file", "", AT_FDCWD, ENOENT },
+		};
+		for (const auto& c : cases)
+		{
+			if (legacy && c.fd != AT_FDCWD) continue;
+			caseName = c.name;
+			errno = 0;
+			long rc;
+			#ifdef SYS_symlink
+			if (legacy) rc = syscall(SYS_symlink, c.target.c_str(), c.path.c_str());
+			else
+			#endif
+			if (libc) rc = symlinkat(c.target.c_str(), c.fd, c.path.c_str());
+			else rc = syscall(SYS_symlinkat, c.target.c_str(), c.fd, c.path.c_str());
+			if (rc != (c.error ? -1 : 0) || (c.error && errno != c.error))
+			{
+				VErr("symlinkcreate %s %s rc=%ld errno=%d want=%d", api, c.name, rc, errno, c.error);
+				return finish("return value/errno");
+			}
+			if (c.error) continue;
+			std::string path = c.fd == dir ? base + "/dir/" + c.path : c.path;
+			char content[UBA_TEST_MAX_PATH];
+			ssize_t len = readlink(path.c_str(), content, sizeof(content));
+			if (len != ssize_t(c.target.size()) || memcmp(content, c.target.data(), c.target.size())) return finish("readlink contents");
+			struct stat st;
+			if (lstat(path.c_str(), &st) || !S_ISLNK(st.st_mode) || st.st_size != len) return finish("lstat metadata");
+			if (strcmp(c.name, "dangling") == 0) continue;
+			int fd = open(path.c_str(), O_RDONLY);
+			if (fd < 0) return finish("open through link");
+			len = read(fd, content, sizeof(content)); close(fd);
+			if (len != 7 || memcmp(content, "payload", 7)) return finish("read through link");
+		}
+		return finish(nullptr);
+	}
+	#endif
 	if (VEq(arg,nL,"symlinkrep"))
 	{
 		// linkname,N,pattern — symlink to (pattern repeated N times). Tests long readlink targets.

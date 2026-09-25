@@ -742,6 +742,20 @@ namespace uba
 	VN(SymlinkReadThrough,          TC("write=tgt,abc symlink=tgt,lnk read=lnk,abc size=lnk,3"))
 	VN(SymlinkLstatVsStat,          TC("write=tgt,1 symlink=tgt,lnk islink=lnk isfile=tgt isfile=lnk"))
 	#if PLATFORM_LINUX
+	VN(SymlinkCreateLibc,
+		TC("mkdir=dir write=file,payload symlink=dir,alias symlink=missing,dangling symlinkcreate=libc"),
+		TC("readlink=created,file read=created,payload read=dir/dirfd,payload read=dir/parent,payload read=absolute,payload islink=created-dangling read=file,payload notexists=empty-target notexists=new"))
+	VN(SymlinkCreateSyscall,
+		TC("mkdir=dir write=file,payload symlink=dir,alias symlink=missing,dangling symlinkcreate=syscall"),
+		TC("readlink=created,file read=created,payload read=dir/dirfd,payload read=dir/parent,payload read=absolute,payload islink=created-dangling read=file,payload notexists=empty-target notexists=new"))
+	VN(SymlinkCreateLibcVfs, TC("write=file,payload mkdir=src mkdir=src/dir write=src/file,payload symlink=dir,src/alias symlink=missing,src/dangling bindmount=src,/uba_symlink_create symlinkcreate=libc,/uba_symlink_create"))
+	VN(SymlinkCreateSyscallVfs, TC("write=file,payload mkdir=src mkdir=src/dir write=src/file,payload symlink=dir,src/alias symlink=missing,src/dangling bindmount=src,/uba_symlink_create symlinkcreate=syscall,/uba_symlink_create"))
+	#ifdef SYS_symlink
+	VN(SymlinkCreateLegacy,
+		TC("mkdir=dir write=file,payload symlink=dir,alias symlink=missing,dangling symlinkcreate=legacy"),
+		TC("readlink=created,file read=created,payload read=dir/parent,payload read=absolute,payload islink=created-dangling read=file,payload notexists=empty-target notexists=new"))
+	VN(SymlinkCreateLegacyVfs, TC("write=file,payload mkdir=src mkdir=src/dir write=src/file,payload symlink=dir,src/alias symlink=missing,src/dangling bindmount=src,/uba_symlink_create symlinkcreate=legacy,/uba_symlink_create"))
+	#endif
 	VN(SymlinkStatxFile,           TC("write=tgt,abc symlink=tgt,lnk statxcheck=tgt,ff statxcheck=lnk,fl"))
 	VN(SymlinkStatxChain,          TC("write=tgt,abc symlink=tgt,mid symlink=mid,lnk statxcheck=lnk,fl"))
 	VN(SymlinkStatxDirectory,      TC("mkdir=dir symlink=dir,lnk statxcheck=dir,dd statxcheck=lnk,dl"))
