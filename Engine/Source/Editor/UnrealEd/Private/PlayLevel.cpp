@@ -129,6 +129,7 @@
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "TickableEditorObject.h"
 #include "IOutOfDateAssetCompilation.h"
+#include "Null/NullPlatformApplicationMisc.h"
 
 DEFINE_LOG_CATEGORY(LogPlayLevel);
 
@@ -3354,6 +3355,10 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 	if (!bHasCustomWindow)
 	{
 		FText ViewportName = GeneratePIEViewportWindowTitle(InNetMode, InSessionParams, InWorldContext.PIEInstance, InWorldContext.PIEFixedTickSeconds, bVRPreview);
+
+		// With the null application (e.g. -RenderOffScreen) there is no real display to keep the window on and this can also avoid issues with the size being adjusted based on title bar/border
+		const bool bSaneWindowPlacement = !bCenterNewWindowOverride && !FNullPlatformApplicationMisc::IsUsingNullApplication();
+
 		PieWindow = SNew(SWindow)
 			.Title(ViewportName)
 			.Tag("PIEWindow")
@@ -3361,7 +3366,7 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 			.ClientSize(FVector2D(WindowSize.X, WindowSize.Y))	
 			.AutoCenter(bCenterNewWindowOverride ? EAutoCenter::PreferredWorkArea : EAutoCenter::None)
 			.UseOSWindowBorder(bUseOSWndBorder)
-			.SaneWindowPlacement(!bCenterNewWindowOverride)
+			.SaneWindowPlacement(bSaneWindowPlacement)
 			.SizingRule(ESizingRule::UserSized)
 			.AdjustInitialSizeAndPositionForDPIScale(false);
 
