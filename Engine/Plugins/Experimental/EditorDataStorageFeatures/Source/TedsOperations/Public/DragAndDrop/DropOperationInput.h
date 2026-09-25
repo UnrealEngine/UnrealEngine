@@ -70,7 +70,7 @@ namespace UE::Editor::DataStorage::Operations
 {
 /** Holds the target row of the drop operation (e.g. a level). */	
 using FDropTargetColumn = FDropOperationTargetColumn;
-/** Informs the operation to create a preview. */
+/** Informs the operation to create a preview, or that the operation is a preview update. */
 using FDropPreviewTag = FDropOperationPreviewTag;
 /** Holds the name that should be used by the operation. */
 using FDropNameColumn = FDropOperationNameColumn;

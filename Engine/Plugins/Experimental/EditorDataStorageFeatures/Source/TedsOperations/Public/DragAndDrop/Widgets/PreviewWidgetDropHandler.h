@@ -38,7 +38,7 @@ protected:
 
 	UE_API virtual int32 ExecutePreviewDrop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::FRowHandleArrayView InputRows);
 	
-protected:
+private:
 	DataStorage::FRowHandleArray PreviewInputRows;
 
 	TArray<FTypedElementHandle> PreviewElements;

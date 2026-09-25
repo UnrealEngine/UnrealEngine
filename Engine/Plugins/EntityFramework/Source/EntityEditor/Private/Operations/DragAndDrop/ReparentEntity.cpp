@@ -109,8 +109,12 @@ static TOptional<FResult> ReparentEntity(ICoreProvider& Storage, RowHandle Input
 		return {};
 	}
 
-	// Dropping on the entity's current parent is a no-op
-	if (TargetEntity != nullptr && !bWouldReparent)
+	const FDropTransformColumn* TransformColumn = Storage.GetColumn<FDropTransformColumn>(InputRow);
+
+	// See if there's nothing to do
+	if (TargetEntity != nullptr && !bWouldReparent
+		// Even if there's no actual reparenting, we still support transforming as part of the operation
+		&& !TransformColumn)
 	{
 		if (OutDescription)
 		{
@@ -155,12 +159,18 @@ static TOptional<FResult> ReparentEntity(ICoreProvider& Storage, RowHandle Input
 		return {};
 	}
 	
-	if (const FDropTransformColumn* Column = Storage.GetColumn<FDropTransformColumn>(InputRow))
+	if (TransformColumn)
 	{
 		if (verse::transform_component* Component = UE::SceneGraphAPI::GetOrCreateComponentByType<verse::transform_component>(SourceEntity))
 		{
-			ETransformElements TransformedElements = GetChangedTransformElements(Component->GetGlobalFTransform(), Column->Value);
-			UE::SceneGraphAPI::SetGlobalTransformOnComponent(Component, Column->Value, TransformedElements);
+			bool bInteractive = Storage.HasColumns<FDropPreviewTag>(InputRow)
+				// We do an ensure here because preview update operations currently don't involve a reparent, so if this triggers,
+				//  either there is a bug, or there is another legitimate path through this op that touches previews aside from 
+				//  drop item drags, and we need to make sure that the interactive update is safe for it in a non-reparent case.
+				&& ensure(!bWouldReparent);
+
+			ETransformElements TransformedElements = GetChangedTransformElements(Component->GetGlobalFTransform(), TransformColumn->Value);
+			UE::SceneGraphAPI::SetGlobalTransformOnComponent(Component, TransformColumn->Value, TransformedElements, bInteractive);
 		}
 	}
 

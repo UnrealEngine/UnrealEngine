@@ -183,9 +183,15 @@ void FPreviewWidgetDropHandler::CreatePreviews(DataStorage::ICoreProvider& Stora
 		Storage.RemoveColumn<FDropTypedElementResultColumn>(InputRow);
 	}
 
-	// Create rows that hold our created previews for updates.
-	DropSystem.CreateInputRows(PreviewInputRows, Created.GetRows(), InvalidRowHandle, false);	
-	
+	// Cache the rows we will use for preview update operations
+	DropSystem.CreateInputRows(PreviewInputRows, Created.GetRows(), InvalidRowHandle, false);
+	// Tag them with FDropPreviewTag to indicate that these are preview update operations (e.g. 
+	//  the handler can avoid reinitializing the entities for these)
+	for (RowHandle PreviewInputRow : PreviewInputRows.GetRows())
+	{
+		Storage.AddColumn<FDropPreviewTag>(PreviewInputRow);
+	}
+
 	PreviewWidgetDropHandler_Private::UpdateOutliner();
 }
 
