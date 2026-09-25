@@ -332,8 +332,15 @@ namespace uba
 				if (realpathRetries-- == 0)
 					return false;
 				StringBuffer<MaxPath> raw;
-				if (!dirTable.GetRealPath(raw, originalEntryName.data))
+				// NOFOLLOW still resolves symlinked parents, but must leave the leaf for the lookup below.
+				StringView resolveName = followSymlink ? ToView(originalEntryName) : ToView(originalEntryName).GetPath();
+				path.Clear().Append(resolveName);
+				if (!path.count)
+					path.Append(PathSeparator);
+				if (!dirTable.GetRealPath(raw, path.data))
 					return false;
+				if (!followSymlink)
+					raw.Append(originalEntryName.data + resolveName.count);
 				path.Clear();
 				FixPath(path, raw); // GetRealPath leaves `..` unresolved; normalize for the key
 

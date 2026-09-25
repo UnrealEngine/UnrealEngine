@@ -2097,7 +2097,7 @@ namespace uba
 		DevirtualizePath(fixedFile);
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, (flags & AT_SYMLINK_NOFOLLOW) == 0))
 		{
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s) -> 0 (DIRTABLE exists)", path, fixedFile.data);
 			return 0;
@@ -2144,7 +2144,7 @@ namespace uba
 		DevirtualizePath(fixedFile);
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, (flags & AT_SYMLINK_NOFOLLOW) == 0))
 		{
 			SharedStatxFromEntry(sxOut, info);
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",
@@ -2158,7 +2158,7 @@ namespace uba
 	}
 #endif
 
-	// followSymlink unused — Rpc_GetEntryInformation resolves chains. Kept for symmetry with libc API.
+	// Preserve lstat/newfstatat's leaf-symlink semantics in the directory-table lookup.
 	inline int SharedStatPath(const char* funcName, const char* path, struct stat* sbOut, bool followSymlink)
 	{
 		int flags = followSymlink ? 0 : AT_SYMLINK_NOFOLLOW;
@@ -2180,7 +2180,7 @@ namespace uba
 
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, followSymlink))
 		{
 			SynthStatFromEntry(sbOut, info);
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",

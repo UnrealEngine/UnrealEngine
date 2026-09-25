@@ -1014,9 +1014,10 @@ u64 SyscallDispatch(u64* saved)
 		case SYS_nr_faccessat2:
 		{
 			handled = 1;
+			int flags = trap == SYS_nr_faccessat2 ? (int)a4 : 0;
 			int r = __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE)
-				? Shared_faccessat("faccessat", (int)a1, (const char*)a2, (int)a3, (int)a4)
-				: Real_faccessat(errno, (int)a1, (const char*)a2, (int)a3, (int)a4);
+				? Shared_faccessat("faccessat", (int)a1, (const char*)a2, (int)a3, flags)
+				: Real_faccessat(errno, (int)a1, (const char*)a2, (int)a3, flags);
 			WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : 0);
 			break;
 		}
