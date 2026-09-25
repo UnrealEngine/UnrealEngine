@@ -31,6 +31,12 @@ void SLinkableScrollBar::SetState(float InOffsetFraction, float InThumbSizeFract
 	
 	SScrollBar::SetState(InOffsetFraction, InThumbSizeFraction, bCallOnUserScrolled);
 	
+	// a full thumb means this bar has no scroll range, so its offset is not a position worth propagating
+	if (Track->GetThumbSizeFraction() >= 1.f - UE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
 	const float NewDistanceFromTop = FMath::Clamp(Track->DistanceFromTop(), 0.f, 1.f);
 	const float NewDistanceFromBottom = FMath::Clamp(Track->DistanceFromBottom(), 0.f, 1.f);
 	
