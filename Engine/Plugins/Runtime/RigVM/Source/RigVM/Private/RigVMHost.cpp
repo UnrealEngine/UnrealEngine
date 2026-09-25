@@ -36,7 +36,7 @@ TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExec
 //      registered nativized callables, but the rig itself runs as bytecode VM.
 //   2: Fully enabled — additionally swaps the entire VM to a nativized asset
 //      when one is available.
-TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 2, TEXT("Controls nativization level: 0=disabled, 1=nativized functions only, 2=fully enabled (swap to nativized VM)."));
+TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("Controls nativization level: 0=disabled, 1=nativized functions only, 2=fully enabled (swap to nativized VM)."));
 
 URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

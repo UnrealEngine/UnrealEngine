@@ -36,6 +36,18 @@ class FArchive;
 class UObject;
 struct FRigVMInstructionArray;
 
+/** Advances the public instruction index, bailing out when a debugger breakpoint halts execution.
+ *  Only the editor can halt: URigVM::SetInstructionIndex fails solely on a breakpoint, and
+ *  ERigVMExecuteResult::Halted is declared only under WITH_EDITOR. The call itself has to happen in
+ *  every configuration though, because assigning the index is its other job. */
+#if WITH_EDITOR
+#define RIGVMNATIVIZED_SET_INSTRUCTION_INDEX(InContext, InInstructionIndex) \
+	do { if (!SetInstructionIndex(InContext, InInstructionIndex)) { return ERigVMExecuteResult::Halted; } } while (0)
+#else
+#define RIGVMNATIVIZED_SET_INSTRUCTION_INDEX(InContext, InInstructionIndex) \
+	do { (void)SetInstructionIndex(InContext, InInstructionIndex); } while (0)
+#endif
+
 /** Macro providing TArray forwarding API for generated array wrapper structs.
  *  UHT reflection requires each nativized array type to be a distinct USTRUCT,
  *  so this macro injects the standard TArray interface (operator[], Num, iterators, etc.)
