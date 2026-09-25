@@ -15,17 +15,16 @@ void AddDynamicMeshSelectableVertexVisibilityPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectableVisibilityInputs& InVisibilityInputs,
 	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
-	FRDGBufferRef InVertexPositionPerPoint,
 	FRDGBufferRef OutVisibleSelectableMask)
 {
 	check(IsInRenderingThread());
 
 	check(InVisibilityBuffer.IsValid());
-	check(InVertexPositionPerPoint != nullptr);
+	check(InVisibilityBuffer.VertexPositionPerPoint != nullptr);
 
 	const FIntRect& RegionRect = InVisibilityInputs.RegionRect;
 
-	const uint32 NumPoints = (uint32)(InVertexPositionPerPoint->GetSize() / sizeof(FVector3f));
+	const uint32 NumPoints = (uint32)(InVisibilityBuffer.VertexPositionPerPoint->GetSize() / sizeof(FVector3f));
 	if (RegionRect.Width() <= 0 || RegionRect.Height() <= 0 || InVisibilityInputs.NumSelectables == 0 || NumPoints == 0)
 	{
 		return;
@@ -41,7 +40,7 @@ void AddDynamicMeshSelectableVertexVisibilityPass(
 	Parameters->RegionMin = RegionRect.Min;
 	Parameters->RegionSize = RegionRect.Size();
 
-	Parameters->VertexPositionPerPoint = InOutGraphBuilder.CreateSRV(InVertexPositionPerPoint, PF_R32_FLOAT);
+	Parameters->VertexPositionPerPoint = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.VertexPositionPerPoint, PF_R32_FLOAT);
 
 	Parameters->VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
 

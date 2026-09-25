@@ -21,7 +21,6 @@ void AddDynamicMeshSelectableVertexVisibilityPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectableVisibilityInputs& InVisibilityInputs,
 	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
-	FRDGBufferRef InVertexPositionPerPoint,
 	FRDGBufferRef OutVisibleSelectableMask);
 
 }

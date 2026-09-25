@@ -166,12 +166,11 @@ using FDeriveVisibilityPositionsFunc = TFunction<FDynamicMeshSelectableVisibilit
 	};
 }
 
-[[nodiscard]] static FAddSelectableVisibilityPassesFunc MakeVertexModeVisibilityPassesFunc(
-	const FDynamicMeshSelectableDerivedBufferRef& InVertexPositionPerPoint)
+[[nodiscard]] static FAddSelectableVisibilityPassesFunc MakeVertexModeVisibilityPassesFunc()
 {
 	check(IsInRenderingThread());
 
-	return [InVertexPositionPerPoint](
+	return [](
 		FRDGBuilder& InOutGraphBuilder,
 		const FDynamicMeshSelectableVisibilityInputs& InVisibilityInputs,
 		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
@@ -179,14 +178,13 @@ using FDeriveVisibilityPositionsFunc = TFunction<FDynamicMeshSelectableVisibilit
 	{
 		check(IsInRenderingThread());
 
-		FRDGBufferRef VertexPositionPerPoint = RegisterDerivedBuffer(InOutGraphBuilder, InVertexPositionPerPoint);
-		if (VertexPositionPerPoint == nullptr)
+		if (InVisibilityBuffer.VertexPositionPerPoint == nullptr)
 		{
 			return;
 		}
 
 		AddDynamicMeshSelectableVertexVisibilityPass(
-			InOutGraphBuilder, InVisibilityInputs, InVisibilityBuffer, VertexPositionPerPoint, OutVisibleSelectableMask);
+			InOutGraphBuilder, InVisibilityInputs, InVisibilityBuffer, OutVisibleSelectableMask);
 	};
 }
 
@@ -846,8 +844,7 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 				MeshRenderData->VertexPositionsPerTriangleCorner.ToSharedRef(),
 				MeshRenderData->VertexPositionsPerSelectableVertex, nullptr);
 
-			ModeRenderData->AddSelectableVisibilityPassesFunc = MakeVertexModeVisibilityPassesFunc(
-				MeshRenderData->VertexPositionsPerSelectableVertex.ToSharedRef());
+			ModeRenderData->AddSelectableVisibilityPassesFunc = MakeVertexModeVisibilityPassesFunc();
 
 			ModeRenderData->AddOverlayPassesFunc = MakeVertexModeOverlayPassesFunc(
 				MeshRenderData->VertexPositionsPerSelectableVertex.ToSharedRef(),
@@ -1018,8 +1015,7 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 				MeshRenderData->VertexPositionsPerTriangleCorner.ToSharedRef(),
 				MeshRenderData->VertexPositionsPerSelectablePolygroupCorner, nullptr);
 
-			ModeRenderData->AddSelectableVisibilityPassesFunc = MakeVertexModeVisibilityPassesFunc(
-				MeshRenderData->VertexPositionsPerSelectablePolygroupCorner.ToSharedRef());
+			ModeRenderData->AddSelectableVisibilityPassesFunc = MakeVertexModeVisibilityPassesFunc();
 
 			ModeRenderData->AddOverlayPassesFunc = MakeVertexModeOverlayPassesFunc(
 				MeshRenderData->VertexPositionsPerSelectablePolygroupCorner.ToSharedRef(),
