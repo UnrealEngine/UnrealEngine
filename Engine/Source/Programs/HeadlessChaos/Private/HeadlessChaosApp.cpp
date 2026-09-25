@@ -522,24 +522,24 @@ class UEGTestPrinter : public ::testing::EmptyTestEventListener
 {
     virtual void OnTestStart(const ::testing::TestInfo& TestInfo)
     {
-        UE_LOGF(LogHeadlessChaos, Verbose, "Test %ls.%ls Starting", *FString(TestInfo.test_case_name()), *FString(TestInfo.name()));
+        UE_LOGF(LogHeadlessChaos, Verbose, "Test %s.%s Starting", TestInfo.test_case_name(), TestInfo.name());
     }
 
     virtual void OnTestPartResult(const ::testing::TestPartResult& TestPartResult)
     {
         if (TestPartResult.failed())
         {
-            UE_LOGF(LogHeadlessChaos, Error, "FAILED in %ls:%d\n%ls", *FString(TestPartResult.file_name()), TestPartResult.line_number(), *FString(TestPartResult.summary()))
+            UE_LOGF(LogHeadlessChaos, Error, "FAILED in %s:%d\n%s", TestPartResult.file_name(), TestPartResult.line_number(), TestPartResult.summary())
         }
         else
         {
-            UE_LOGF(LogHeadlessChaos, Verbose, "Succeeded in %ls:%d\n%ls", *FString(TestPartResult.file_name()), TestPartResult.line_number(), *FString(TestPartResult.summary()))
+            UE_LOGF(LogHeadlessChaos, Verbose, "Succeeded in %s:%d\n%s", TestPartResult.file_name(), TestPartResult.line_number(), TestPartResult.summary())
         }
     }
 
     virtual void OnTestEnd(const ::testing::TestInfo& TestInfo)
     {
-        UE_LOGF(LogHeadlessChaos, Verbose, "Test %ls.%ls Ending", *FString(TestInfo.test_case_name()), *FString(TestInfo.name()));
+        UE_LOGF(LogHeadlessChaos, Verbose, "Test %s.%s Ending", TestInfo.test_case_name(), TestInfo.name());
     }
 };
 

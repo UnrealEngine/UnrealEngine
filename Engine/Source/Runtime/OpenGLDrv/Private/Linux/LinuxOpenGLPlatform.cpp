@@ -742,29 +742,29 @@ bool PlatformInitOpenGL()
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, MajorVersion) != 0)
 		{
-			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, %d) failed: %ls", MajorVersion, UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, %d) failed: %s", MajorVersion, SDL_GetError());
 		}
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, MinorVersion) != 0)
 		{
-			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, %d) failed: %ls", MinorVersion, UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, %d) failed: %s", MinorVersion, SDL_GetError());
 		}
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, DebugFlag) != 0)
 		{
-			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, %d) failed: %ls", DebugFlag, UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, %d) failed: %s", DebugFlag, SDL_GetError());
 		}
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) != 0)
 		{
-			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) failed: %ls", UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) failed: %s", SDL_GetError());
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo")))
 		{
 			if (SDL_GL_SetAttribute(SDL_GL_STEREO, 1) != 0)
 			{
-				UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_STEREO, 1) failed: %ls", UTF8_TO_TCHAR(SDL_GetError()));
+				UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_STEREO, 1) failed: %s", SDL_GetError());
 			}
 		}
 

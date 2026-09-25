@@ -549,7 +549,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::FindPipeline(EVulkanPipelineBinary
 
 	if (bInvalidEntry)
 	{
-		UE_LOGF(LogVulkanRHI, Verbose, "FVulkanPipelineBinaryCacheManager: stored binaries were rejected, recapturing %s entry", TCHAR_TO_ANSI(GVulkanPipelineBinaryCacheNames[(int32)CacheType]));
+		UE_LOGF(LogVulkanRHI, Verbose, "FVulkanPipelineBinaryCacheManager: stored binaries were rejected, recapturing %ls entry", GVulkanPipelineBinaryCacheNames[(int32)CacheType]);
 		FRWScopeLock WriteLock(Cache.Lock, SLT_Write);
 		TUniquePtr<FCacheEntry> RemovedEntry;
 		if (Cache.Entries.RemoveAndCopyValue(PipelineKey, RemovedEntry))
@@ -950,7 +950,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::CreateAndCapture(FCache& Cache, co
 
 	if (BinaryHandles.Num() == 0)
 	{
-		UE_LOGF(LogVulkanRHI, Verbose, "FVulkanPipelineBinaryCacheManager: no binaries captured for a %s pipeline", TCHAR_TO_ANSI(GVulkanPipelineBinaryCacheNames[(int32)(&Cache - Caches)]));
+		UE_LOGF(LogVulkanRHI, Verbose, "FVulkanPipelineBinaryCacheManager: no binaries captured for a %ls pipeline", GVulkanPipelineBinaryCacheNames[(int32)(&Cache - Caches)]);
 		return OutPipeline;
 	}
 

@@ -1453,7 +1453,7 @@ void FChaosVisualDebuggerTrace::TraceArchiveHeader()
 
 void FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(TConstArrayView<FString> EnabledDataChannelsOverrideList)
 {
-	UE_LOGF(LogChaos, Log, "[%ls] Channel list override provided - Enabling [%d] Requested channels...", ANSI_TO_TCHAR(__FUNCTION__), EnabledDataChannelsOverrideList.Num());
+	UE_LOGF(LogChaos, Log, "[%s] Channel list override provided - Enabling [%d] Requested channels...", __FUNCTION__, EnabledDataChannelsOverrideList.Num());
 
 	using namespace Chaos::VisualDebugger;
 	FChaosVDDataChannelsManager::Get().EnumerateDataChannels([&EnabledDataChannelsOverrideList](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)
@@ -1467,7 +1467,7 @@ void FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(TConstArrayVi
 				const bool bChannelShouldBeEnabled = EnabledDataChannelsOverrideList.Contains(ChannelIdAsString);
 				LockedChannel->SetChannelEnabled(bChannelShouldBeEnabled);
 
-				UE_LOGF(LogChaos, Log, "[%ls] Setting enabled state for channel [%ls] to [%ls]...", ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
+				UE_LOGF(LogChaos, Log, "[%s] Setting enabled state for channel [%ls] to [%ls]...", __FUNCTION__, *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
 			}
 		}
 		return true;

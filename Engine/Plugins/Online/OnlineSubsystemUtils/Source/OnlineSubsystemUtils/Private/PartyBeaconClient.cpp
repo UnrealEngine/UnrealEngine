@@ -292,7 +292,7 @@ bool APartyBeaconClient::RequestAddOrUpdateReservation(const FString& ConnectInf
 	}
 	else
 	{
-		UE_LOGF(LogPartyBeacon, Warning, "%ls - Failure to init client beacon with %ls.", ANSI_TO_TCHAR(__FUNCTION__ ), *ConnectURL.ToString());
+		UE_LOGF(LogPartyBeacon, Warning, "%s - Failure to init client beacon with %ls.", __FUNCTION__, *ConnectURL.ToString());
 		RequestType = EClientRequestType::NonePending;
 	}
 
@@ -345,7 +345,7 @@ void APartyBeaconClient::OnConnected()
 	{
 		if (RequestType == EClientRequestType::AddOrUpdateReservation)
 		{
-			UE_LOGF(LogPartyBeacon, Verbose, "%ls - Party beacon connection established, sending add or update reservation request.", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogPartyBeacon, Verbose, "%s - Party beacon connection established, sending add or update reservation request.", __FUNCTION__);
 			ServerAddOrUpdateReservationRequest(DestSessionId, PendingReservation);
 			bPendingReservationSent = true;
 		}

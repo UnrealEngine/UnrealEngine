@@ -244,7 +244,7 @@ void UnFbx::FFbxImporter::ImportTexturesFromNode(FbxNode* Node)
 void LogPropertyAndChild(FbxSurfaceMaterial& FbxMaterial, const FbxProperty &Property)
 {
 	FbxString PropertyName = Property.GetHierarchicalName();
-	UE_LOGF(LogFbxMaterialImport, Display, "Property Name [%ls]", UTF8_TO_TCHAR(PropertyName.Buffer()));
+	UE_LOGF(LogFbxMaterialImport, Display, "Property Name [%s]", PropertyName.Buffer());
 	int32 TextureCount = Property.GetSrcObjectCount<FbxTexture>();
 	if (TextureCount > 0)
 	{
@@ -253,7 +253,7 @@ void LogPropertyAndChild(FbxSurfaceMaterial& FbxMaterial, const FbxProperty &Pro
 			FbxFileTexture* TextureObj = Property.GetSrcObject<FbxFileTexture>(TextureIndex);
 			if (TextureObj != nullptr)
 			{
-				UE_LOGF(LogFbxMaterialImport, Display, "Texture Path [%ls]", UTF8_TO_TCHAR(TextureObj->GetFileName()));
+				UE_LOGF(LogFbxMaterialImport, Display, "Texture Path [%s]", TextureObj->GetFileName());
 			}
 		}
 	}
@@ -282,7 +282,7 @@ bool UnFbx::FFbxImporter::CreateAndLinkExpressionForMaterialProperty(
 		UnsupportedTextureCount += FbxProperty.GetSrcObjectCount<FbxProceduralTexture>();
 		if (UnsupportedTextureCount>0)
 		{
-			UE_LOGF(LogFbxMaterialImport, Warning,"Layered or procedural Textures are not supported (material %ls)",UTF8_TO_TCHAR(FbxMaterial.GetName()));
+			UE_LOGF(LogFbxMaterialImport, Warning,"Layered or procedural Textures are not supported (material %s)",FbxMaterial.GetName());
 		}
 		else
 		{
@@ -321,7 +321,7 @@ bool UnFbx::FFbxImporter::CreateAndLinkExpressionForMaterialProperty(
 							bIsVirtualTexture = false;
 
 							FString TextureName = UnrealTexture->GetName();
-							UE_LOGF(LogFbxMaterialImport, Warning, "Texture %ls could not be imported as a Virtual Texture because the project renderer settings disable virtual textures in OpacityMask property (material %ls).", *TextureName, UTF8_TO_TCHAR(FbxMaterial.GetName()));
+							UE_LOGF(LogFbxMaterialImport, Warning, "Texture %ls could not be imported as a Virtual Texture because the project renderer settings disable virtual textures in OpacityMask property (material %s).", *TextureName, FbxMaterial.GetName());
 						}
 
 						// and link it to the material 
@@ -498,7 +498,7 @@ bool UnFbx::FFbxImporter::LinkMaterialProperty(
 		int32 LayeredTextureCount = FbxProperty.GetSrcObjectCount<FbxLayeredTexture>();
 		if (LayeredTextureCount > 0)
 		{
-			UE_LOGF(LogFbxMaterialImport, Warning, "Layered Textures are not supported (material %ls)", UTF8_TO_TCHAR(FbxMaterial.GetName()));
+			UE_LOGF(LogFbxMaterialImport, Warning, "Layered Textures are not supported (material %s)", FbxMaterial.GetName());
 		}
 		else
 		{
@@ -809,7 +809,7 @@ UMaterialInterface* UnFbx::FFbxImporter::CreateUnrealMaterial(const FbxSurfaceMa
 			const FbxProperty &FirstProperty = FbxMaterial.GetFirstProperty();
 			if (FirstProperty.IsValid())
 			{
-				UE_LOGF(LogFbxMaterialImport, Display, "Creating Material [%ls]", UTF8_TO_TCHAR(FbxMaterial.GetName()));
+				UE_LOGF(LogFbxMaterialImport, Display, "Creating Material [%s]", FbxMaterial.GetName());
 				LogPropertyAndChild(FbxMaterial, FirstProperty);
 				UE_LOGF(LogFbxMaterialImport, Display, "-------------------------------");
 			}

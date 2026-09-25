@@ -5248,7 +5248,7 @@ void FRecastTileGenerator::ComputeRasterizationMasks(FNavMeshBuildContext& Build
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastComputeRasterizationMasks);
 
-	UE_LOGF(LogNavigationDataBuild, VeryVerbose, "      %ls", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogNavigationDataBuild, VeryVerbose, "      %s", __FUNCTION__);
 
 	for (const FRecastAreaNavModifierElement& ModifierElement : Modifiers)
 	{
@@ -7048,7 +7048,7 @@ void FRecastNavMeshGenerator::TickAsyncBuild(float DeltaSeconds)
 					{
 						const uint32 TileIndex = DetourMesh->decodePolyIdTile((dtTileRef)TileRef);
 						const uint32 Salt = DetourMesh->decodePolyIdSalt((dtTileRef)TileRef);
-						UE_LOGF(LogNavigation, VeryVerbose, "%ls Adding to RecentlyBuiltTiles TileId: %d Salt: %d TileRef: 0x%llx", ANSI_TO_TCHAR(__FUNCTION__), TileIndex, Salt, (dtTileRef)TileRef);
+						UE_LOGF(LogNavigation, VeryVerbose, "%s Adding to RecentlyBuiltTiles TileId: %d Salt: %d TileRef: 0x%llx", __FUNCTION__, TileIndex, Salt, (dtTileRef)TileRef);
 					}
 				}
 			});

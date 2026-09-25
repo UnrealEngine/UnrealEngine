@@ -417,13 +417,13 @@ bool FOnlineSubsystemGDK::Init()
 				const char* HttpRequestBody = nullptr;
 				HCHttpCallRequestGetRequestBodyString(args.call, &HttpRequestBody);
 
-				UE_LOG_ONLINE(Verbose, TEXT("[URL]: %s %s"), UTF8_TO_TCHAR(HttpMethod), UTF8_TO_TCHAR(HttpUrl));
+				UE_LOG_ONLINE(Verbose, TEXT("[URL]: %hs %hs"), HttpMethod, HttpUrl);
 				if (HttpRequestBody)
 				{
-					UE_LOG_ONLINE(Verbose, TEXT("[RequestBody]: %s"), UTF8_TO_TCHAR(HttpRequestBody));
+					UE_LOG_ONLINE(Verbose, TEXT("[RequestBody]: %hs"), HttpRequestBody);
 				}
 				UE_LOG_ONLINE(Verbose, TEXT(""));
-				UE_LOG_ONLINE(Verbose, TEXT("[Response]: %s"), UTF8_TO_TCHAR(args.fullResponseFormatted));
+				UE_LOG_ONLINE(Verbose, TEXT("[Response]: %hs"), args.fullResponseFormatted);
 				UE_LOG_ONLINE(Verbose, TEXT(""));
 			}
 			, nullptr);

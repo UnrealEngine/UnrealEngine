@@ -532,7 +532,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		{
 			// Ignore (leave TilesToSave empty so no tiles are saved).
 			// Navmesh data are stored in ANavigationDataChunkActor.
-			UE_LOGF(LogNavigation, VeryVerbose, "%ls Ar.IsSaving() no tiles are being saved because bIsWorldPartitioned=true in %ls.", ANSI_TO_TCHAR(__FUNCTION__), *NavMeshOwner->GetFullName());
+			UE_LOGF(LogNavigation, VeryVerbose, "%s Ar.IsSaving() no tiles are being saved because bIsWorldPartitioned=true in %ls.", __FUNCTION__, *NavMeshOwner->GetFullName());
 		}
 		else
 		{

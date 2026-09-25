@@ -1271,7 +1271,7 @@ static bool VerifyCompiledShader(GLuint Shader, const ANSICHAR* GlslCode, bool I
 #if DEBUG_GL_SHADERS
 		if (GlslCode)
 		{
-			UE_LOGF(LogRHI, Warning, "Shader:\n%ls", ANSI_TO_TCHAR(GlslCode));
+			UE_LOGF(LogRHI, Warning, "Shader:\n%s", GlslCode);
 
 			const ANSICHAR *Temp = GlslCode;
 

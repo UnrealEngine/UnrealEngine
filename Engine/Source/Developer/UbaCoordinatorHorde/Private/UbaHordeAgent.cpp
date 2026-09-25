@@ -207,7 +207,7 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 
 		TArray<UTF8CHAR> LocatorData(BlobRequest.Locator.GetData(), BlobRequest.Locator.Len());
 		LocatorData.Add(UTF8CHAR('\0'));
-		UE_LOGF(LogUbaHordeAgent, Verbose, "Response [ReadBlob]: Locator=%ls, Offset=%d, Length=%d", UTF8_TO_TCHAR(LocatorData.GetData()), BlobRequest.Offset, BlobRequest.Length);
+		UE_LOGF(LogUbaHordeAgent, Verbose, "Response [ReadBlob]: Locator=%s, Offset=%d, Length=%d", LocatorData.GetData(), BlobRequest.Offset, BlobRequest.Length);
 
 		FArchive* Archive = FindOrAddBlobFile(BlobRequest);
 		if (Archive == nullptr)
@@ -331,8 +331,8 @@ void FUbaHordeAgent::Poll(bool LogReports, FString* OutResponseText)
 		{
 			AgentMessage::FException Ex;
 			ChildChannel->ReadException(Ex);
-			UE_LOGF(LogUbaHorde, Log, "EXCEPTION Message: %ls", *FString(Ex.Message));
-			UE_LOGF(LogUbaHorde, Log, "EXCEPTION Description: %ls", *FString(Ex.Description));
+			UE_LOGF(LogUbaHorde, Log, "EXCEPTION Message: %.*s", Ex.Message.Len(), Ex.Message.GetData());
+			UE_LOGF(LogUbaHorde, Log, "EXCEPTION Description: %.*s", Ex.Description.Len(), Ex.Description.GetData());
 		}
 		break;
 

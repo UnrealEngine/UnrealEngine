@@ -237,8 +237,8 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(TNotNull<USma
 	{
 		FSmartObjectCollectionEntry* Entry = CollectionEntries.FindByPredicate(UE::SmartObject::FEntryFinder(SOComponent->GetRegisteredHandle()));
 		
-		UE_CVLOG_UELOGF(Entry == nullptr, Owner, LogSmartObject, Warning, "%ls: Attempting to add '%ls' to collection '%ls', but it already seems registered with a different container. Adding a single SmartObjectComponent to multiple collections is not supported."
-			, ANSI_TO_TCHAR(__FUNCTION__), *SOComponent->GetPathName(SOComponent->GetOwner()), *GetPathNameSafe(Owner));
+		UE_CVLOG_UELOGF(Entry == nullptr, Owner, LogSmartObject, Warning, "%s: Attempting to add '%ls' to collection '%ls', but it already seems registered with a different container. Adding a single SmartObjectComponent to multiple collections is not supported."
+			, __FUNCTION__, *SOComponent->GetPathName(SOComponent->GetOwner()), *GetPathNameSafe(Owner));
 
 		bOutAlreadyInCollection = (Entry != nullptr);
 		return Entry;
@@ -769,19 +769,19 @@ void ASmartObjectPersistentCollection::AppendToCollection(const TConstArrayView<
 			else if (InComponents.IsValidIndex(ComponentIndex + 1) 
 				&& MakeArrayView(&InComponents[ComponentIndex + 1], InComponents.Num() - (ComponentIndex + 1)).Find(Component) != INDEX_NONE)
 			{
-				UE_VLOG_UELOGF(Owner, LogSmartObject, Warning, "%ls: found '%ls' duplicates while adding component array to %ls."
-					, ANSI_TO_TCHAR(__FUNCTION__), *Component->GetPathName(Component->GetOwner()), *GetPathName());
+				UE_VLOG_UELOGF(Owner, LogSmartObject, Warning, "%s: found '%ls' duplicates while adding component array to %ls."
+					, __FUNCTION__, *Component->GetPathName(Component->GetOwner()), *GetPathName());
 			}
 			else if (SmartObjectContainer.CollectionEntries.ContainsByPredicate(UE::SmartObject::FEntryFinder(Component->GetRegisteredHandle())))
 			{
 				// When populated by World building commandlet same actor can be loaded multiple time so simply use a verbose log when it happens
-				UE_VLOG_UELOGF(Owner, LogSmartObject, Verbose, "%ls: Attempting to add '%ls' to collection '%ls', but it has already been added previously."
-					, ANSI_TO_TCHAR(__FUNCTION__), *Component->GetPathName(Component->GetOwner()), *GetPathName());
+				UE_VLOG_UELOGF(Owner, LogSmartObject, Verbose, "%s: Attempting to add '%ls' to collection '%ls', but it has already been added previously."
+					, __FUNCTION__, *Component->GetPathName(Component->GetOwner()), *GetPathName());
 			}
 			else
 			{
-				UE_VLOG_UELOGF(Owner, LogSmartObject, Warning, "%ls: Attempting to add '%ls' to collection '%ls', but it has already been added to a different container."
-					, ANSI_TO_TCHAR(__FUNCTION__), *Component->GetPathName(Component->GetOwner()), *GetPathName());
+				UE_VLOG_UELOGF(Owner, LogSmartObject, Warning, "%s: Attempting to add '%ls' to collection '%ls', but it has already been added to a different container."
+					, __FUNCTION__, *Component->GetPathName(Component->GetOwner()), *GetPathName());
 			}
 		}
 	}

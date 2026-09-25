@@ -1142,7 +1142,7 @@ public:
 				InName.ToString(NameString);
 				checkSlow(FCString::Stricmp(NameString, UTF8_TO_TCHAR(InternedString)) == 0);
 
-				UE_LOGF(LogMemoryImage, Verbose, "FHashedName: \"%ls\", \"%ls\", %016llX", NameString, UTF8_TO_TCHAR(InHashedString), InHash);
+				UE_LOGF(LogMemoryImage, Verbose, "FHashedName: \"%ls\", \"%s\", %016llX", NameString, InHashedString, InHash);
 
 				Entry = &Entries.Add(InHash);
 				Entry->String = InternedString;

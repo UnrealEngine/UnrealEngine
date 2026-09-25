@@ -82,7 +82,7 @@ void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FProcessing
 #if WITH_MASSENTITY_DEBUG
 	if (Processors.Find(nullptr) != INDEX_NONE)
 	{
-		UE_LOGF(LogMass, Error, "%ls input Processors contains nullptr. Bailing out.", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogMass, Error, "%s input Processors contains nullptr. Bailing out.", __FUNCTION__);
 		return;
 	}
 #endif // WITH_MASSENTITY_DEBUG

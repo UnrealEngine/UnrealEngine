@@ -846,14 +846,14 @@ EPartyReservationResult::Type APartyBeaconHost::UpdatePartyReservation(const FPa
 
 							if (NewReservationIdx != ExistingReservationIdx)
 							{
-								UE_LOGF(LogPartyBeacon, Verbose, "%ls - Call to UpdatePartyLeader resulted in reservation index of party leader %ls changing from %d to %d.", ANSI_TO_TCHAR(__FUNCTION__), *ReservationUpdateRequest.PartyLeader->ToString(), ExistingReservationIdx, NewReservationIdx);
+								UE_LOGF(LogPartyBeacon, Verbose, "%s - Call to UpdatePartyLeader resulted in reservation index of party leader %ls changing from %d to %d.", __FUNCTION__, *ReservationUpdateRequest.PartyLeader->ToString(), ExistingReservationIdx, NewReservationIdx);
 								ExistingReservationIdx = NewReservationIdx;
 							}
 						}
 						// Existing reservation was removed.
 						else
 						{
-							UE_LOGF(LogPartyBeacon, Warning, "%ls - Call to UpdatePartyLeader resulted in removal of reservation with %ls as the party leader.", ANSI_TO_TCHAR(__FUNCTION__), *ReservationUpdateRequest.PartyLeader->ToString());
+							UE_LOGF(LogPartyBeacon, Warning, "%s - Call to UpdatePartyLeader resulted in removal of reservation with %ls as the party leader.", __FUNCTION__, *ReservationUpdateRequest.PartyLeader->ToString());
 							break;
 						}
 					}
@@ -1172,8 +1172,8 @@ void APartyBeaconHost::ProcessReservationRequest(APartyBeaconClient* Client, con
 
 void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationUpdateRequest, bool bIsRemovingMember)
 {
-	UE_LOGF(LogPartyBeacon, Verbose, "%ls - %ls SessionId %ls PartyLeader: %ls PartySize: %d from (%ls)",
-		ANSI_TO_TCHAR(__FUNCTION__), 
+	UE_LOGF(LogPartyBeacon, Verbose, "%s - %ls SessionId %ls PartyLeader: %ls PartySize: %d from (%ls)",
+		__FUNCTION__, 
 		Client ? *Client->GetName() : TEXT("NULL"),
 		*SessionId,
 		ReservationUpdateRequest.PartyLeader.IsValid() ? *ReservationUpdateRequest.PartyLeader->ToString() : TEXT("INVALID"),

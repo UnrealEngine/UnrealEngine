@@ -532,7 +532,7 @@ bool UDNA::Init(const FString& DNAFilename, const FDNAConfig& InDNAConfig)
 
 	if (!rl4::Status::isOk())
 	{
-		UE_LOGF(LogDNA, Warning, "%ls", ANSI_TO_TCHAR(rl4::Status::get().message));
+		UE_LOGF(LogDNA, Warning, "%s", rl4::Status::get().message);
 	}
 
 #if WITH_EDITORONLY_DATA

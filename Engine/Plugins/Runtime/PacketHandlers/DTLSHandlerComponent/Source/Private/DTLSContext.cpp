@@ -136,11 +136,11 @@ static int DTLSCertVerifyCallback(X509_STORE_CTX* Context, void* UserData)
 
 static void DTLSInfoCallback(const SSL* SSLPtr, int InfoType, int Value)
 {
-	UE_LOGF(LogDTLSHandler, Verbose, "SSL Info State: %ls", ANSI_TO_TCHAR(SSL_state_string_long(SSLPtr)));
+	UE_LOGF(LogDTLSHandler, Verbose, "SSL Info State: %s", SSL_state_string_long(SSLPtr));
 	
 	if (InfoType & SSL_CB_ALERT)
 	{
-		UE_LOGF(LogDTLSHandler, Warning, "    Alert: %ls Desc: %ls", ANSI_TO_TCHAR(SSL_alert_type_string_long(Value)), ANSI_TO_TCHAR(SSL_alert_desc_string_long(Value)));
+		UE_LOGF(LogDTLSHandler, Warning, "    Alert: %s Desc: %s", SSL_alert_type_string_long(Value), SSL_alert_desc_string_long(Value));
 	}
 }
 
@@ -165,7 +165,7 @@ static unsigned int DTLSPSKClientCallback(SSL* SSLPtr, const char* Hint, char* I
 			check(KeyView.Num() <= (int32)MaxPSKLength);
 			FMemory::Memcpy(PSK, KeyView.GetData(), KeyView.Num());
 
-			UE_LOGF(LogDTLSHandler, Log, "DTLSPSKClientCallback: Key successfully set, Identity: %ls", ANSI_TO_TCHAR(Identity));
+			UE_LOGF(LogDTLSHandler, Log, "DTLSPSKClientCallback: Key successfully set, Identity: %s", Identity);
 		
 			return KeyView.Num();
 		}
@@ -196,7 +196,7 @@ static unsigned int DTLSPSKServerCallback(SSL* SSLPtr, const char* Identity, uns
 
 				if (FCStringAnsi::Strcmp(Identity, IdentityAnsi.Get()) != 0)
 				{
-					UE_LOGF(LogDTLSHandler, Error, "DTLSPSKServerCallback: Unexpected identity: %ls Expected: %ls", ANSI_TO_TCHAR(Identity), *PSKIdentity);
+					UE_LOGF(LogDTLSHandler, Error, "DTLSPSKServerCallback: Unexpected identity: %s Expected: %ls", Identity, *PSKIdentity);
 					return 0;
 				}
 			}

@@ -37,13 +37,13 @@ void UMIDIDeviceController::StartupDevice( const int32 InitDeviceID, const int32
 			// Is the device already in use?  If so, spit out a warning
 			if(PMDeviceInfo->opened != 0)
 			{
-				UE_LOGF(LogMIDIDevice, Warning, "Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%ls) is already in use.", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name));
+				UE_LOGF(LogMIDIDevice, Warning, "Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%s) is already in use.", PMDeviceID, PMDeviceInfo->name);
 			}
 
 			// Make sure the device is setup for input/output
 			if( PMDeviceInfo->input == 0 )
 			{
-				UE_LOGF(LogMIDIDevice, Warning, "Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%ls) does is not setup to transmit MIDI data.", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name));
+				UE_LOGF(LogMIDIDevice, Warning, "Warning while creating a MIDI device controller:  PortMidi reports that device ID %i (%s) does is not setup to transmit MIDI data.", PMDeviceID, PMDeviceInfo->name);
 			}
 
 			// @todo midi: Add options for timing/latency (see timeproc, and pm_Synchronize)
@@ -63,7 +63,7 @@ void UMIDIDeviceController::StartupDevice( const int32 InitDeviceID, const int32
 			{
 				this->PMMIDIInputStream = nullptr;
 				const FString ErrorText = MIDIDeviceInternal::ParsePmError(PMError);
-				UE_LOGF(LogMIDIDevice, Error, "Unable to open input connection to MIDI device ID %i (%ls) (PortMidi error: %ls).", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name), *ErrorText);
+				UE_LOGF(LogMIDIDevice, Error, "Unable to open input connection to MIDI device ID %i (%s) (PortMidi error: %ls).", PMDeviceID, PMDeviceInfo->name, *ErrorText);
 			}
 		}
 		else

@@ -209,7 +209,7 @@ void VerifyLightmassIni(const ANSICHAR* Code,const ANSICHAR* Filename,uint32 Lin
 {
 	if (FApp::IsUnattended())
 	{
-		UE_LOGF(LogLightmassSolver, Fatal,"%ls failed \n at %ls:%u",ANSI_TO_TCHAR(Code),ANSI_TO_TCHAR(Filename),Line);
+		UE_LOGF(LogLightmassSolver, Fatal,"%s failed \n at %s:%u",Code,Filename,Line);
 	}
 	else
 	{

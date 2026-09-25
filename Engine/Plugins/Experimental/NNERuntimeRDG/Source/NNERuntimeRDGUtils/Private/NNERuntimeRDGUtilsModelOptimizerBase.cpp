@@ -33,7 +33,7 @@ bool FModelValidatorONNX::ValidateModel(TConstArrayView<uint8> InputModel) const
 	}
 	catch (onnx::checker::ValidationError& e)
 	{
-		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Input model is invalid : %ls.", ANSI_TO_TCHAR(e.what()));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Input model is invalid : %s.", e.what());
 		return false;
 	}
 #endif

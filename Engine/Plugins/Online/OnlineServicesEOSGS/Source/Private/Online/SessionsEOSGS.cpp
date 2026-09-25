@@ -423,7 +423,7 @@ TOptional<FOnlineError> FSessionsEOSGS::CheckState(const FCreateSession::Params&
 
 		if (Length < EOS_SESSIONMODIFICATION_MIN_SESSIONIDOVERRIDE_LENGTH || Length > EOS_SESSIONMODIFICATION_MAX_SESSIONIDOVERRIDE_LENGTH)
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[%ls] Could not create session with SessionIdOverride [%ls] of size [%d]. SessionIdOverride size must be between [%d] and [%d] characters long", UTF8_TO_TCHAR(__FUNCTION__), *Params.SessionIdOverride, Length, EOS_SESSIONMODIFICATION_MIN_SESSIONIDOVERRIDE_LENGTH, EOS_SESSIONMODIFICATION_MAX_SESSIONIDOVERRIDE_LENGTH);
+			UE_LOGF(LogOnlineServices, Warning, "[%s] Could not create session with SessionIdOverride [%ls] of size [%d]. SessionIdOverride size must be between [%d] and [%d] characters long", __FUNCTION__, *Params.SessionIdOverride, Length, EOS_SESSIONMODIFICATION_MIN_SESSIONIDOVERRIDE_LENGTH, EOS_SESSIONMODIFICATION_MAX_SESSIONIDOVERRIDE_LENGTH);
 
 			return TOptional<FOnlineError>(Errors::InvalidParams());
 		}
@@ -1209,7 +1209,7 @@ TFuture<TOnlineResult<FJoinSession>> FSessionsEOSGS::JoinSessionImpl(const FJoin
 		// If no result is found, the id might be expired, which we should notify
 		if (FOnlineSessionIdRegistryEOSGS::GetRegistered(Services.GetServicesProvider()).IsSessionIdExpired(Params.SessionId))
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[%ls] SessionId parameter [%ls] is expired. Please call FindSessions to get an updated list of available sessions ", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+			UE_LOGF(LogOnlineServices, Warning, "[%s] SessionId parameter [%ls] is expired. Please call FindSessions to get an updated list of available sessions ", __FUNCTION__, *ToLogString(Params.SessionId));
 		}
 
 		Promise.EmplaceValue(GetSessionByIdResult.GetErrorValue());
@@ -1257,7 +1257,7 @@ TFuture<TOnlineResult<FJoinSession>> FSessionsEOSGS::JoinSessionImpl(const FJoin
 				// If no result is found, the id might be expired, which we should notify
 				if (FOnlineSessionIdRegistryEOSGS::GetRegistered(Services.GetServicesProvider()).IsSessionIdExpired(Params.SessionId))
 				{
-					UE_LOGF(LogOnlineServices, Warning, "[%ls] SessionId parameter [%ls] is expired. Please call FindSessions to get an updated list of available sessions ", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+					UE_LOGF(LogOnlineServices, Warning, "[%s] SessionId parameter [%ls] is expired. Please call FindSessions to get an updated list of available sessions ", __FUNCTION__, *ToLogString(Params.SessionId));
 				}
 
 				Promise.EmplaceValue(MoveTemp(GetSessionByIdResult.GetErrorValue()));
@@ -1299,7 +1299,7 @@ TOptional<FOnlineError> FSessionsEOSGS::CheckState(const FJoinSession::Params& P
 		const FSessionEOSGS& SessionEOSGS = FSessionEOSGS::Cast(*FoundSession);
 		if (!FoundSession->GetSessionInfo().bIsLANSession && !SessionEOSGS.SessionDetailsHandle.IsValid())
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[%ls] Could not join session with invalid session details handle in session with id [%ls]", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+			UE_LOGF(LogOnlineServices, Warning, "[%s] Could not join session with invalid session details handle in session with id [%ls]", __FUNCTION__, *ToLogString(Params.SessionId));
 
 			return TOptional<FOnlineError>(Errors::InvalidState());
 		}

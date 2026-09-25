@@ -10,14 +10,14 @@ void UZoneGraphDisturbanceAnnotationBPLibrary::TriggerDanger(UObject* WorldConte
 {
 	if (!WorldContextObject)
 	{
-		UE_LOGF(LogZoneGraphAnnotations, Error, "%ls: WorldContextObject not set.", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogZoneGraphAnnotations, Error, "%s: WorldContextObject not set.", __FUNCTION__);
 		return;
 	}
 	
 	UZoneGraphAnnotationSubsystem* ZoneGraphAnnotation = UWorld::GetSubsystem<UZoneGraphAnnotationSubsystem>(WorldContextObject->GetWorld());
 	if (!ZoneGraphAnnotation)
 	{
-		UE_LOGF(LogZoneGraphAnnotations, Error, "%ls: Expecting ZoneGraphAnnotationSubsystem to be present.", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogZoneGraphAnnotations, Error, "%s: Expecting ZoneGraphAnnotationSubsystem to be present.", __FUNCTION__);
 		return;
 	}
 

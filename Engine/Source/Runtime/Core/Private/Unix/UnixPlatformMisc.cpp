@@ -968,8 +968,8 @@ bool FPlatformProcCPUInfo::ParseCPUInfoEntries(const ANSICHAR *Filename, TArray<
 	if (!FsFile)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogCore, Warning, "Unable to fopen('%ls'): errno=%d (%ls)",
-			UTF8_TO_TCHAR(Filename), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogCore, Warning, "Unable to fopen('%s'): errno=%d (%s)",
+			Filename, ErrNo, strerror(ErrNo));
 	}
 	else
 	{
@@ -1505,7 +1505,7 @@ bool FUnixPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& 
 	else
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogCore, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogCore, Warning, "Unable to statfs('%ls'): errno=%d (%s)", *InPath, ErrNo, strerror(ErrNo));
 	}
 	return (Err == 0);
 }
@@ -1786,7 +1786,7 @@ namespace
 			if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
 			{
 				int ErrNo = errno;
-				UE_LOGF(LogHAL, Warning, "prctl failed to set PR_SET_NO_NEW_PRIVS '%ls'", ANSI_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogHAL, Warning, "prctl failed to set PR_SET_NO_NEW_PRIVS '%s'", strerror(ErrNo));
 
 				return false;
 			}
@@ -1794,7 +1794,7 @@ namespace
 			if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &SysFiltersSetup))
 			{
 				int ErrNo = errno;
-				UE_LOGF(LogHAL, Warning, "prctl failed to set SECCOMP_MODE_FILTER '%ls'", ANSI_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogHAL, Warning, "prctl failed to set SECCOMP_MODE_FILTER '%s'", strerror(ErrNo));
 
 				return false;
 			}

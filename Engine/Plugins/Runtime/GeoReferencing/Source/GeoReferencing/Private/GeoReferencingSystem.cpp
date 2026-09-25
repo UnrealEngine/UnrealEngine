@@ -787,17 +787,16 @@ void AGeoReferencingSystem::ApplySettings()
 
 static void ProjLog(void* app_data, int level, const char* message)
 {
-	FUTF8ToTCHAR Message (message);
 	switch (level)
 	{
 	case PJ_LOG_ERROR:
-		UE_LOGF(LogGeoReferencing, Error, "%ls", Message.Get());
+		UE_LOGF(LogGeoReferencing, Error, "%s", message);
 		break;
 	case PJ_LOG_DEBUG:
-		UE_LOGF(LogGeoReferencing, Verbose, "%ls", Message.Get());
+		UE_LOGF(LogGeoReferencing, Verbose, "%s", message);
 		break;
 	case PJ_LOG_TRACE:
-		UE_LOGF(LogGeoReferencing, VeryVerbose, "%ls", Message.Get());
+		UE_LOGF(LogGeoReferencing, VeryVerbose, "%s", message);
 		break;
 	}
 }

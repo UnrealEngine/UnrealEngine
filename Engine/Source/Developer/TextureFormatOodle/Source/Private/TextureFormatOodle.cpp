@@ -335,8 +335,8 @@ struct FOodleTextureVTable
 		{
 			const char * OodleErrStr = (*fp_OodleTex_Err_GetName)(OodleErr);
 
-			UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture %ls loaded but failed in LogVersion with error %d=%ls", *DynamicLibName,
-				(int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
+			UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture %ls loaded but failed in LogVersion with error %d=%s", *DynamicLibName,
+				(int)OodleErr, OodleErrStr );
 
 			//don't change Version after Init, not thread safe (FName is not atomic)
 			//Version = FName("invalid"); // so we can't be found in later searches
@@ -1329,12 +1329,12 @@ public:
 
 		if ( GlobalFormatConfig.GetLocalDebugConfig().LogVerbosity >= 2 || (GlobalFormatConfig.GetLocalDebugConfig().LogVerbosity && bIsLargeMip) )
 		{
-			UE_LOGF(LogTextureFormatOodle, Display, "Oodle%ls %ls encode %i x %i x %i to format %ls%ls (%ls) lambda=%i effort=%i ",
+			UE_LOGF(LogTextureFormatOodle, Display, "Oodle%ls %ls encode %i x %i x %i to format %ls%ls (%s) lambda=%i effort=%i ",
 				*CompressOodleTextureVersion.ToString(),
 				RDOLambda ? TEXT("RDO") : TEXT("non-RDO"), InImage.SizeX, InImage.SizeY, InImage.NumSlices, 
 				*TextureFormatName.ToString(),
 				bIsVT ? TEXT(" VT") : TEXT(""),
-				*FString((VTable->fp_OodleTex_BC_GetName)(OodleBCN)),
+				(VTable->fp_OodleTex_BC_GetName)(OodleBCN),
 				RDOLambda, (int)EffortLevel);
 		}
 
@@ -1350,8 +1350,8 @@ public:
 		{
 			// BC4,5,6 should always be encoded to linear gamma
 			
-			UE_LOGF(LogTextureFormatOodle, Display, "Image format %ls (Oodle %ls) encoded with non-Linear Gamma", \
-				*TextureFormatName.ToString(), *FString((VTable->fp_OodleTex_BC_GetName)(OodleBCN)) );
+			UE_LOGF(LogTextureFormatOodle, Display, "Image format %ls (Oodle %s) encoded with non-Linear Gamma", \
+				*TextureFormatName.ToString(), (VTable->fp_OodleTex_BC_GetName)(OodleBCN) );
 		}
 
 		ERawImageFormat::Type ImageFormat;
@@ -1797,7 +1797,7 @@ public:
 							else
 							{
 								const char * OodleErrStr = (VTable->fp_OodleTex_Err_GetName)(OodleErr);
-								UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture encode failed!? %d=%ls", (int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
+								UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture encode failed!? %d=%s", (int)OodleErr, OodleErrStr );
 							}
 						}
 						return;

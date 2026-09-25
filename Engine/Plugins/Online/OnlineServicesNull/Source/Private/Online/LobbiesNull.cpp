@@ -76,7 +76,7 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesNull::CreateLobby(FCreateLobby::Param
 		TOnlineResult<FGetPresenceLobby> GetPresenceLobbyResult = GetPresenceLobby({ Params.LocalAccountId });
 		if (GetPresenceLobbyResult.IsOk())
 		{
-			UE_LOGF(LogTemp, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogTemp, Warning, "[%s] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", __FUNCTION__);
 			Op->SetError(Errors::InvalidState());
 			return Op->GetHandle();
 		}
@@ -132,7 +132,7 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesNull::JoinLobby(FJoinLobby::Params&& Pa
 		TOnlineResult<FGetPresenceLobby> GetPresenceLobbyResult = GetPresenceLobby({ Params.LocalAccountId });
 		if (GetPresenceLobbyResult.IsOk())
 		{
-			UE_LOGF(LogTemp, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogTemp, Warning, "[%s] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", __FUNCTION__);
 			Op->SetError(Errors::InvalidState());
 			return Op->GetHandle();
 		}

@@ -102,12 +102,12 @@ FJouleVizServer::FJouleVizServer(TSharedPtr<JOULE::FJouleVizCapture> InCapture)
 
 	if (!HtmlPath.IsEmpty() && FFileHelper::LoadFileToString(ViewerHtml, *HtmlPath))
 	{
-		JOULE_LOG(Display, Viz, "Loaded viewer.html (%d bytes) from %hs", ViewerHtml.Len(), TCHAR_TO_UTF8(*HtmlPath));
+		JOULE_LOG(Display, Viz, "Loaded viewer.html (%d bytes) from %ls", ViewerHtml.Len(), *HtmlPath);
 	}
 	else
 	{
-		JOULE_LOG(Display, Viz, "FAILED to load viewer.html (last tried '%hs') -- serving a placeholder page",
-			TCHAR_TO_UTF8(*HtmlPath));
+		JOULE_LOG(Display, Viz, "FAILED to load viewer.html (last tried '%ls') -- serving a placeholder page",
+			*HtmlPath);
 		ViewerHtml = TEXT("<!doctype html><html><body style=\"font:14px monospace;background:#111;color:#ddd;")
 			TEXT("padding:2rem\">JOULE viewer.html resource could not be located.</body></html>");
 	}
@@ -256,7 +256,7 @@ FJouleVizServer::FJouleVizServer(TSharedPtr<JOULE::FJouleVizCapture> InCapture)
 		})));
 
 	Http.StartAllListeners();
-	JOULE_LOG(Display, Viz, "Serving capture at %hs", TCHAR_TO_UTF8(*GetUrl()));
+	JOULE_LOG(Display, Viz, "Serving capture at %ls", *GetUrl());
 }
 
 FJouleVizServer::~FJouleVizServer()

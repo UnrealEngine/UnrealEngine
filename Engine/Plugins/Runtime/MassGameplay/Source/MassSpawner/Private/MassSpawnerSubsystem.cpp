@@ -124,7 +124,7 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> UMassSpawnerSubsystem::Do
 
 	if (NumToSpawn <= 0)
 	{
-		UE_VLOG(this, LogMassSpawner, Warning, TEXT("%s: Trying to spawn %d entities. Ignoring."), ANSI_TO_TCHAR(__FUNCTION__), NumToSpawn);
+		UE_VLOG(this, LogMassSpawner, Warning, TEXT("%hs: Trying to spawn %d entities. Ignoring."), __FUNCTION__, NumToSpawn);
 		return {};
 	}
 

@@ -169,7 +169,7 @@ int32 FTurnBasedMatchIOS::GetPlayerIndexForPlayer(NSString* PlayerID) const
 			return playerIndex;
 		}
 	}
-	UE_LOGF(LogTurnBasedInterfaceIOS, Warning, "Failed to find participant %ls in match", StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(PlayerID.UTF8String)).Get());
+	UE_LOGF(LogTurnBasedInterfaceIOS, Warning, "Failed to find participant %s in match", reinterpret_cast<const UTF8CHAR*>(PlayerID.UTF8String));
 	return 0;
 }
 

@@ -1479,7 +1479,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 					return;
 				}
 
-				UE_LOGF(LogPlayFabParty, Log, "PlayFabCore login operation SUCCEEDED for XBOX user. PlayerID -> %ls", *FString(LoginResult->playFabId));
+				UE_LOGF(LogPlayFabParty, Log, "PlayFabCore login operation SUCCEEDED for XBOX user. PlayerID -> %s", LoginResult->playFabId);
 
 				PFPartyManagerPtr->XboxUserIdToPlayFabEntityHandleMap.Add(PFPartyManagerPtr->LocalUserXuid, EntityHandle);
 				PFPartyManagerPtr->LocalUserLoginState = EPlayFabPartyLoginState::LoggedIn;

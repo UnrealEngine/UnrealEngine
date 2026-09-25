@@ -224,7 +224,7 @@ namespace UE::Online {
 		}
 		else
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] No data found for user [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] No data found for user [%ls].", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 			return TOnlineResult<FGetPresenceSession>({ Errors::InvalidState() });
 		}
 	}
@@ -240,7 +240,7 @@ namespace UE::Online {
 		}
 		else
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] No data found for user [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] No data found for user [%ls].", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 			return TOnlineResult<FIsPresenceSession>({ Errors::InvalidState() });
 		}
 	}
@@ -287,7 +287,7 @@ namespace UE::Online {
 		}
 		else
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] No session found for name [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *Params.LocalName.ToString());
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] No session found for name [%ls].", __FUNCTION__, *Params.LocalName.ToString());
 			return TOnlineResult<FGetMutableSessionByName>(Errors::NotFound());
 		}
 	}
@@ -301,7 +301,7 @@ namespace UE::Online {
 		}
 		else
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] No session found for id [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] No session found for id [%ls].", __FUNCTION__, *ToLogString(Params.SessionId));
 			return TOnlineResult<FGetMutableSessionById>(Errors::NotFound());
 		}
 	}
@@ -319,13 +319,13 @@ namespace UE::Online {
 			}
 			else
 			{
-				UE_LOGF(LogOnlineServices, Verbose, "[%ls] No invite found for invite id [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionInviteId));
+				UE_LOGF(LogOnlineServices, Verbose, "[%s] No invite found for invite id [%ls].", __FUNCTION__, *ToLogString(Params.SessionInviteId));
 				return TOnlineResult<FGetSessionInviteById>(Errors::NotFound());
 			}
 		}
 		else
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] No invite data found for account id [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] No invite data found for account id [%ls].", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 			return TOnlineResult<FGetSessionInviteById>(Errors::InvalidState());
 		}
 	}
@@ -440,7 +440,7 @@ namespace UE::Online {
 
 		if (Params.SessionSettings.NumMaxConnections == 0)
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] NumMaxConnections invalid, can't be 0.", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] NumMaxConnections invalid, can't be 0.", __FUNCTION__);
 			return Errors::InvalidParams();
 		}
 
@@ -459,7 +459,7 @@ namespace UE::Online {
 		TOnlineResult<FGetSessionByName> GetSessionByNameResult = GetSessionByName({ Params.SessionName });
 		if (GetSessionByNameResult.IsOk())
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] Another session with the name [%ls] already exists.", UTF8_TO_TCHAR(__FUNCTION__), *Params.SessionName.ToString());
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] Another session with the name [%ls] already exists.", __FUNCTION__, *Params.SessionName.ToString());
 			return TOptional<FOnlineError>(Errors::InvalidState());
 		}
 
@@ -470,7 +470,7 @@ namespace UE::Online {
 				TOnlineResult<FGetPresenceSession> GetPresenceSessionResult = GetPresenceSession({ Params.LocalAccountId });
 				if (GetPresenceSessionResult.IsOk())
 				{
-					UE_LOGF(LogOnlineServices, Verbose, "[%ls] Could not create session with bPresenceEnabled set to true when another already exists [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *Entry.Key.ToString());
+					UE_LOGF(LogOnlineServices, Verbose, "[%s] Could not create session with bPresenceEnabled set to true when another already exists [%ls].", __FUNCTION__, *Entry.Key.ToString());
 					return Errors::InvalidState();
 				}
 			}
@@ -505,7 +505,7 @@ namespace UE::Online {
 		{
 			if (Params.Mutations.NumMaxConnections.GetValue() == 0)
 			{
-				UE_LOGF(LogOnlineServices, Verbose, "[%ls] NumMaxConnections invalid, can't be 0.", UTF8_TO_TCHAR(__FUNCTION__));
+				UE_LOGF(LogOnlineServices, Verbose, "[%s] NumMaxConnections invalid, can't be 0.", __FUNCTION__);
 				return Errors::InvalidParams();
 			}
 		}
@@ -577,7 +577,7 @@ namespace UE::Online {
 
 		if (Params.MaxResults == 0)
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] MaxResults can't be 0", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] MaxResults can't be 0", __FUNCTION__);
 			return TOptional<FOnlineError>(Errors::InvalidParams());
 		}
 
@@ -603,7 +603,7 @@ namespace UE::Online {
 	{
 		if (CurrentSessionSearchPromisesUserMap.Contains(Params.LocalAccountId))
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] Search already in progress", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] Search already in progress", __FUNCTION__);
 			return Errors::AlreadyPending();
 		}
 
@@ -675,7 +675,7 @@ namespace UE::Online {
 		{
 			if (GetSessionByNameResult.GetOkValue().Session->GetSessionId() != Params.SessionId)
 			{
-				UE_LOGF(LogOnlineServices, Verbose, "[%ls] Another session with the name [%ls] already exists.", UTF8_TO_TCHAR(__FUNCTION__), *Params.SessionName.ToString());
+				UE_LOGF(LogOnlineServices, Verbose, "[%s] Another session with the name [%ls] already exists.", __FUNCTION__, *Params.SessionName.ToString());
 				return TOptional<FOnlineError>(Errors::InvalidState());
 			}
 		}
@@ -683,7 +683,7 @@ namespace UE::Online {
 		TOnlineResult<FGetSessionById> GetSessionByIdResult = GetSessionById({ Params.SessionId });
 		if (GetSessionByIdResult.IsError())
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] Session [%ls] not found. Please call FindSessions to get an updated list of available sessions. Invites should be cached before joining ", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] Session [%ls] not found. Please call FindSessions to get an updated list of available sessions. Invites should be cached before joining ", __FUNCTION__, *ToLogString(Params.SessionId));
 			return TOptional<FOnlineError>(GetSessionByIdResult.GetErrorValue());
 		}
 
@@ -693,13 +693,13 @@ namespace UE::Online {
 
 		if (FoundSession->GetSessionMembers().Contains(Params.LocalAccountId))
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] User [%ls] already in session [%ls]", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId), *ToLogString(Params.SessionId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] User [%ls] already in session [%ls]", __FUNCTION__, *ToLogString(Params.LocalAccountId), *ToLogString(Params.SessionId));
 			return TOptional<FOnlineError>(Errors::AccessDenied());
 		}
 
 		if (!FoundSession->IsJoinable())
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] Session [%ls] not joinable ", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] Session [%ls] not joinable ", __FUNCTION__, *ToLogString(Params.SessionId));
 			return TOptional<FOnlineError>(Errors::AccessDenied());
 		}
 		
@@ -710,7 +710,7 @@ namespace UE::Online {
 				TOnlineResult<FGetPresenceSession> GetPresenceSessionResult = GetPresenceSession({ Params.LocalAccountId });
 				if (GetPresenceSessionResult.IsOk())
 				{
-					UE_LOGF(LogOnlineServices, Verbose, "[%ls] Could not join session with bPresenceEnabled set to true when another presence session already exists [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *Entry.Key.ToString());
+					UE_LOGF(LogOnlineServices, Verbose, "[%s] Could not join session with bPresenceEnabled set to true when another presence session already exists [%ls].", __FUNCTION__, *Entry.Key.ToString());
 					return TOptional<FOnlineError>(Errors::InvalidState());
 				}
 			}
@@ -836,7 +836,7 @@ namespace UE::Online {
 
 		if (Params.TargetUsers.IsEmpty())
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] TargetUsers array is empty", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] TargetUsers array is empty", __FUNCTION__);
 			return TOptional<FOnlineError>(Errors::InvalidParams());
 		}
 
@@ -881,13 +881,13 @@ namespace UE::Online {
 		{
 			if (!UserMap->Contains(Params.SessionInviteId))
 			{
-				UE_LOGF(LogOnlineServices, Verbose, "[%ls] No invite found for invite id [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionInviteId));
+				UE_LOGF(LogOnlineServices, Verbose, "[%s] No invite found for invite id [%ls].", __FUNCTION__, *ToLogString(Params.SessionInviteId));
 				return TOptional<FOnlineError>(Errors::NotFound());
 			}
 		}
 		else
 		{
-			UE_LOGF(LogOnlineServices, Verbose, "[%ls] No invite data found for account id [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+			UE_LOGF(LogOnlineServices, Verbose, "[%s] No invite data found for account id [%ls].", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 			return TOptional<FOnlineError>(Errors::InvalidState());
 		}
 

@@ -411,7 +411,7 @@ EOS_PlayerDataStorage_EReadResult EOS_CALL FUserFileEOSGS::OnReadFileDataStatic(
 		FileContents.Reserve(Data->TotalFileSizeBytes);
 		FileContents.Append((uint8*)Data->DataChunk, Data->DataChunkLengthBytes);
 
-		UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_ReadFile Progress Filename=[%ls] %d/%d", UTF8_TO_TCHAR(Data->Filename), FileContents.Num(), Data->TotalFileSizeBytes);
+		UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_ReadFile Progress Filename=[%s] %d/%d", Data->Filename, FileContents.Num(), Data->TotalFileSizeBytes);
 	}
 
 	return EOS_PlayerDataStorage_EReadResult::EOS_RR_ContinueReading;
@@ -419,7 +419,7 @@ EOS_PlayerDataStorage_EReadResult EOS_CALL FUserFileEOSGS::OnReadFileDataStatic(
 
 void EOS_CALL FUserFileEOSGS::OnReadFileCompleteStatic(const EOS_PlayerDataStorage_ReadFileCallbackInfo* Data)
 {
-	UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_ReadFile Complete Filename=[%ls]", UTF8_TO_TCHAR(Data->Filename));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_ReadFile Complete Filename=[%s]", Data->Filename);
 
 	FUserFileReadFileClientData* ClientData = (FUserFileReadFileClientData*)Data->ClientData;
 	check(ClientData);
@@ -445,7 +445,7 @@ EOS_PlayerDataStorage_EWriteResult EOS_CALL FUserFileEOSGS::OnWriteFileDataStati
 	const uint32_t BytesWrittenTotal = BytesWrittenBefore + BytesToWrite;
 	ClientData->BytesWritten = BytesWrittenTotal;
 
-	UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_WriteFile Progress Filename=[%ls] %d/%d", UTF8_TO_TCHAR(Data->Filename), BytesWrittenTotal, FileContents.Num());
+	UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_WriteFile Progress Filename=[%s] %d/%d", Data->Filename, BytesWrittenTotal, FileContents.Num());
 
 	const bool bDone = BytesWrittenTotal == FileContents.Num();
 	if (bDone)
@@ -460,7 +460,7 @@ EOS_PlayerDataStorage_EWriteResult EOS_CALL FUserFileEOSGS::OnWriteFileDataStati
 
 void EOS_CALL FUserFileEOSGS::OnWriteFileCompleteStatic(const EOS_PlayerDataStorage_WriteFileCallbackInfo* Data)
 {
-	UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_WriteFile Complete Filename=[%ls]", UTF8_TO_TCHAR(Data->Filename));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "EOS_PlayerDataStorage_WriteFile Complete Filename=[%s]", Data->Filename);
 
 	FUserFileWriteFileClientData* ClientData = (FUserFileWriteFileClientData*)Data->ClientData;
 	check(ClientData);
@@ -471,7 +471,7 @@ void EOS_CALL FUserFileEOSGS::OnWriteFileCompleteStatic(const EOS_PlayerDataStor
 
 void EOS_CALL FUserFileEOSGS::OnFileTransferProgressStatic(const EOS_PlayerDataStorage_FileTransferProgressCallbackInfo* Data)
 {
-	UE_LOGF(LogOnlineServices, VeryVerbose, "FUserFileEOSGS TransferProgress Filename=[%ls] %d/%d", UTF8_TO_TCHAR(Data->Filename), Data->BytesTransferred, Data->TotalFileSizeBytes);
+	UE_LOGF(LogOnlineServices, VeryVerbose, "FUserFileEOSGS TransferProgress Filename=[%s] %d/%d", Data->Filename, Data->BytesTransferred, Data->TotalFileSizeBytes);
 }
 
 /* UE::Online */ }

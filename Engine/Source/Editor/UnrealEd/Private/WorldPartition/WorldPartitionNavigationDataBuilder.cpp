@@ -442,7 +442,7 @@ bool UWorldPartitionNavigationDataBuilder::GenerateNavigationData(UWorldPartitio
 			if (CellBounds.GetExtent().X < 1.f || CellBounds.GetExtent().Y < 1.f)
 			{
 				// Safety, since we reduce by 1.f below.
-				UE_LOGF(LogWorldPartitionNavigationDataBuilder, Warning, "%ls: grid cell too small.", ANSI_TO_TCHAR(__FUNCTION__));
+				UE_LOGF(LogWorldPartitionNavigationDataBuilder, Warning, "%s: grid cell too small.", __FUNCTION__);
 				return false;
 			}
 

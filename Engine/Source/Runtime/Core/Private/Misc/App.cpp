@@ -371,7 +371,7 @@ void FApp::PrintStartupLogMessages()
 	UE_LOGF(LogInit, Log, "ExecutableName: %ls", FPlatformProcess::ExecutableName(false));
 	UE_LOGF(LogInit, Log, "Build: %ls", FApp::GetBuildVersion());
 
-	UE_LOGF(LogInit, Log, "Platform=%ls", ANSI_TO_TCHAR(FPlatformProperties::PlatformName()));
+	UE_LOGF(LogInit, Log, "Platform=%s", FPlatformProperties::PlatformName());
 	UE_LOGF(LogInit, Log, "MachineId=%ls", *FPlatformMisc::GetLoginId());
 	UE_LOGF(LogInit, Log, "DeviceId=%ls", *FPlatformMisc::GetDeviceId());
 
@@ -397,7 +397,7 @@ void FApp::PrintStartupLogMessages()
 
 	// Print compiler version info
 #if defined(__clang__)
-	UE_LOGF(LogInit, Log, "Compiled with Clang: %ls", ANSI_TO_TCHAR(__clang_version__));
+	UE_LOGF(LogInit, Log, "Compiled with Clang: %s", __clang_version__);
 #elif defined(__INTEL_COMPILER)
 	UE_LOGF(LogInit, Log, "Compiled with ICL: %d", __INTEL_COMPILER);
 #elif defined( _MSC_VER )

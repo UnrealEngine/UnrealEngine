@@ -39,7 +39,7 @@ FClientApiWrapper::~FClientApiWrapper()
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
 		UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
-		UE_LOGF(LogSubmitToolP4, Error, "%ls", ANSI_TO_TCHAR(ErrorMsg.Text()));
+		UE_LOGF(LogSubmitToolP4, Error, "%s", ErrorMsg.Text());
 	}
 }
 
@@ -158,7 +158,7 @@ int32 FConnectionPool::CreateConnection()
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
 		UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
-		UE_LOGF(LogSubmitToolP4, Error, "%ls", ANSI_TO_TCHAR(ErrorMsg.Text()));
+		UE_LOGF(LogSubmitToolP4, Error, "%s", ErrorMsg.Text());
 		bConnectionFailed = true;
 		return -1;
 	}

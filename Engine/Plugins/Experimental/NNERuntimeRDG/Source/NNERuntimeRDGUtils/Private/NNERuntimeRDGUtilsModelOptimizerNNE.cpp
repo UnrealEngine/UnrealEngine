@@ -353,20 +353,20 @@ namespace ModelOptimizerNNEHelper
 
 				if (!GetTensorInfoFromONNXInitializer(*Initializer, InitializerShape, InitializerDataType, Data))
 				{
-					UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Tensor data could not be loaded for weights of output node '%ls'", ANSI_TO_TCHAR(Output.name().c_str()));
+					UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Tensor data could not be loaded for weights of output node '%s'", Output.name().c_str());
 					return false;
 				}
 
 				if (DataType != InitializerDataType)
 				{
-					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Initializer type does not match output type for output tensor %ls.", ANSI_TO_TCHAR(Output.name().c_str()));
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Initializer type does not match output type for output tensor %s.", Output.name().c_str());
 					return false;
 				}
 
 
 				if (Shape != InitializerShape)
 				{
-					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Initializer shape does not match output shape for output tensor %ls.", ANSI_TO_TCHAR(Output.name().c_str()));
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Initializer shape does not match output shape for output tensor %s.", Output.name().c_str());
 					return false;
 				}
 
@@ -509,7 +509,7 @@ namespace ModelOptimizerNNEHelper
 				{
 					if (!GetTensorInfoFromONNXInitializer(*Initializer, Shape, DataType, Data))
 					{
-						UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Tensor data could not be loaded for weight '%ls' in node '%ls' of type '%ls'", ANSI_TO_TCHAR(TensorName.c_str()), *NNEOpName, *NNEOpType);
+						UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Tensor data could not be loaded for weight '%s' in node '%ls' of type '%ls'", TensorName.c_str(), *NNEOpName, *NNEOpType);
 						return false;
 					}
 					TConstArrayView<uint8> DataView = Data.GetArrayView();
@@ -520,7 +520,7 @@ namespace ModelOptimizerNNEHelper
 					const onnx::ValueInfoProto* ValueInfoProto = GetValueInfoProtoFromGraphProto(Graph, TensorName);
 					if (!ValueInfoProto)
 					{
-						UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Could not find Tensor ValueInfoProto or Initializer in graph for input '%ls' in node '%ls' of type '%ls'", ANSI_TO_TCHAR(TensorName.c_str()), *NNEOpName, *NNEOpType);
+						UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Could not find Tensor ValueInfoProto or Initializer in graph for input '%s' in node '%ls' of type '%ls'", TensorName.c_str(), *NNEOpName, *NNEOpType);
 						return false;
 					}
 
@@ -540,7 +540,7 @@ namespace ModelOptimizerNNEHelper
 				const onnx::ValueInfoProto* ValueInfoProto = GetValueInfoProtoFromGraphProto(Graph, TensorName);
 				if (!ValueInfoProto)
 				{
-					UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Could not find Tensor ValueInfoProto in graph for output '%ls' in node '%ls' of type '%ls'", ANSI_TO_TCHAR(TensorName.c_str()), *NNEOpName, *NNEOpType);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Could not find Tensor ValueInfoProto in graph for output '%s' in node '%ls' of type '%ls'", TensorName.c_str(), *NNEOpName, *NNEOpType);
 					return false;
 				}
 				ENNETensorDataType DataType;

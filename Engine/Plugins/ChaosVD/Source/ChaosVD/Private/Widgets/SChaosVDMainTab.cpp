@@ -156,7 +156,7 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 			.Text(LOCTEXT("MainTabStatusBarError", " There was an issue trying to get the status bar ready. The status bar will not be available"))
 		];
 
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to obtain the status bar subsystem - The status bar will not be available", ANSI_TO_TCHAR(__FUNCTION__));		
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed to obtain the status bar subsystem - The status bar will not be available", __FUNCTION__);		
 	}
 
 	GenerateMainWindowMenu();
@@ -824,7 +824,7 @@ void SChaosVDMainTab::LoadCVDFile(const FString& InFilename, EChaosVDLoadRecorde
 	}
 	else
 	{
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Invalid file extension | Only UTrace files are supported | Filename [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *InFilename)			
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Invalid file extension | Only UTrace files are supported | Filename [%ls]", __FUNCTION__, *InFilename)			
 	}
 }
 
@@ -838,7 +838,7 @@ void SChaosVDMainTab::LoadCVDFiles(TConstArrayView<FString> InFilenames, EChaosV
 		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
 		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;
 	
-		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Single source mode was selected with multiple files. Overriding mode to Multi Source...", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Single source mode was selected with multiple files. Overriding mode to Multi Source...", __FUNCTION__);
 	}
 
 	for (const FString& Filename : InFilenames)

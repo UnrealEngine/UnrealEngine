@@ -296,13 +296,13 @@ DEFINE_LOG_CATEGORY_STATIC( LogSDL3, Log, All );
 
 static void SDLCALL SDLLogOutputFunction(void *userdata, int category, SDL_LogPriority priority, const char *message)
 {
-	UE_LOGF(LogSDL3, Log, "%ls", UTF8_TO_TCHAR(message));
+	UE_LOGF(LogSDL3, Log, "%s", message);
 }
 
 static int UEX11ErrorHandler(const char *errortext, int error_code, int request_code, int minor_code, void *userdata)
 {
-	UE_LOGF(LogInit, Warning, "X11 Error: %ls.  Error Code: %d.  Request Code: %d.  Minor Code: %d.",
-		UTF8_TO_TCHAR(errortext),
+	UE_LOGF(LogInit, Warning, "X11 Error: %s.  Error Code: %d.  Request Code: %d.  Minor Code: %d.",
+		errortext,
 		error_code,
 		request_code,
 		minor_code);
@@ -430,8 +430,8 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
 		if (SdlVideoDriver)
 		{
-			UE_LOGF(LogInit, Log, "Using SDL video driver '%ls'",
-				UTF8_TO_TCHAR(SdlVideoDriver)
+			UE_LOGF(LogInit, Log, "Using SDL video driver '%s'",
+				SdlVideoDriver
 			);
 
 			if (!strcmp(SdlVideoDriver, "x11"))
@@ -878,7 +878,7 @@ void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 	}
 	if (SDL_WasInit(SDL_INIT_VIDEO) && !SDL_SetClipboardText(TCHAR_TO_UTF8(Str)))
 	{
-		UE_LOGF(LogInit, Warning, "Error copying clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogInit, Warning, "Error copying clipboard contents: %s\n", SDL_GetError());
 	}
 }
 
@@ -894,7 +894,7 @@ void FLinuxPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 
 	if (!ClipContent)
 	{
-		UE_LOGF(LogInit, Fatal, "Error pasting clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogInit, Fatal, "Error pasting clipboard contents: %s\n", SDL_GetError());
 		// unreachable
 		Result = TEXT("");
 	}

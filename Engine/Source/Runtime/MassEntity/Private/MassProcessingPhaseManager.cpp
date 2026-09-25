@@ -270,7 +270,7 @@ void FMassProcessingPhaseManager::Start(UWorld& World)
 	}
 	else
 	{
-		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Error, "Called %ls while missing the EntitySubsystem", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_MASS_DEBUG_LOGF(Owner.Get(), LogMass, Error, "Called %s while missing the EntitySubsystem", __FUNCTION__);
 	}
 }
 

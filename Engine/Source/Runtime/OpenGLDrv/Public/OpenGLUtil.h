@@ -87,7 +87,7 @@ extern bool PlatformOpenGLThreadHasRenderingContext();
 			, Line(InLine)
 		{
 #if ENABLE_VERIFY_GL_TRACE
-			UE_LOGF(LogRHI, Log, "log before %ls(%d): %ls", InFilename, InLine, ANSI_TO_TCHAR(InFunctionName));
+			UE_LOGF(LogRHI, Log, "log before %ls(%d): %s", InFilename, InLine, InFunctionName);
 #endif
 			CheckForErrors(0);
 		}
@@ -95,7 +95,7 @@ extern bool PlatformOpenGLThreadHasRenderingContext();
 		~FOpenGLErrorScope()
 		{
 #if ENABLE_VERIFY_GL_TRACE
-			UE_LOGF(LogRHI, Log, "log after  %ls(%d): %ls", Filename, Line, ANSI_TO_TCHAR(FunctionName));
+			UE_LOGF(LogRHI, Log, "log after  %ls(%d): %s", Filename, Line, FunctionName);
 
 #endif
 

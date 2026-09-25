@@ -227,7 +227,7 @@ void SJOULEDebugPanel::OnCaptureSelected(TSharedPtr<JOULE::FJouleVizCapture> Ite
 	}
 
 	const FString Url = Server->GetUrl();
-	JOULE_LOG(Display, Panel, "Opening capture viewer at %hs", TCHAR_TO_UTF8(*Url));
+	JOULE_LOG(Display, Panel, "Opening capture viewer at %ls", *Url);
 
 	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
 	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
@@ -246,8 +246,8 @@ void SJOULEDebugPanel::OnCaptureSelected(TSharedPtr<JOULE::FJouleVizCapture> Ite
 		.ShowErrorMessage(false)
 		.SupportsTransparency(false)
 		.ShowInitialThrobber(false)
-		.OnLoadCompleted(FSimpleDelegate::CreateLambda([Url]() { JOULE_LOG(Display, Panel, "Viewer loaded: %hs", TCHAR_TO_UTF8(*Url)); }))
-		.OnLoadError(FSimpleDelegate::CreateLambda([Url]() { JOULE_LOG(Display, Panel, "Viewer load ERROR: %hs", TCHAR_TO_UTF8(*Url)); }));
+		.OnLoadCompleted(FSimpleDelegate::CreateLambda([Url]() { JOULE_LOG(Display, Panel, "Viewer loaded: %ls", *Url); }))
+		.OnLoadError(FSimpleDelegate::CreateLambda([Url]() { JOULE_LOG(Display, Panel, "Viewer load ERROR: %ls", *Url); }));
 
 	BrowserContainer->SetContent(Viewer);
 	Viewer->LoadURL(Url);

@@ -968,15 +968,15 @@ void USocialParty::HandleUpdatePartyConfigComplete(const FUniqueNetId& LocalUser
 {
 	if (!OssParty.IsValid())
 	{
-		UE_LOGF(LogParty, Error, "[%ls] Invalid OssParty value. Party %ls", ANSI_TO_TCHAR(__FUNCTION__), *PartyId.ToDebugString());
+		UE_LOGF(LogParty, Error, "[%s] Invalid OssParty value. Party %ls", __FUNCTION__, *PartyId.ToDebugString());
 		return;
 	}
 
 	if (Result == EUpdateConfigCompletionResult::Succeeded)
 	{
 		CurrentConfig = *OssParty->GetConfiguration();
-		UE_LOGF(LogParty, Verbose, "[%ls] Success updating Party Config for %ls - OssParty Configuration:%ls",
-			ANSI_TO_TCHAR(__FUNCTION__),
+		UE_LOGF(LogParty, Verbose, "[%s] Success updating Party Config for %ls - OssParty Configuration:%ls",
+			__FUNCTION__,
 			*PartyId.ToDebugString(),
 			*::ToDebugString(CurrentConfig)
 		);
@@ -986,8 +986,8 @@ void USocialParty::HandleUpdatePartyConfigComplete(const FUniqueNetId& LocalUser
 	else
 	{	
 		const FPartyConfiguration& OssConfig = *OssParty->GetConfiguration();
-		UE_LOGF(LogParty, Error, "[%ls] Failed to update Party Config for %ls - Current Configuration:%ls Oss Configuration:%ls Result:%ls",
-			ANSI_TO_TCHAR(__FUNCTION__),
+		UE_LOGF(LogParty, Error, "[%s] Failed to update Party Config for %ls - Current Configuration:%ls Oss Configuration:%ls Result:%ls",
+			__FUNCTION__,
 			*PartyId.ToDebugString(),
 			*::ToDebugString(CurrentConfig),
 			*::ToDebugString(OssConfig),

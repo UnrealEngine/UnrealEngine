@@ -65,7 +65,7 @@ static void* GetDllHandleImpl(NSString* DylibPath, NSString* ExecutableFolder)
 	
 	if (!Handle && FParse::Param(FCommandLine::Get(), TEXT("dllerrors")))
 	{
-		UE_LOGF(LogMac, Warning, "dlopen failed: %ls", ANSI_TO_TCHAR(dlerror()));
+		UE_LOGF(LogMac, Warning, "dlopen failed: %s", dlerror());
 	}
 		
 	return Handle;
@@ -609,7 +609,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 
 	if (PosixSpawnErrNo != 0)
 	{
-		UE_LOGF(LogHAL, Warning, "FMacPlatformProcess::CreateProc: posix_spawn(\"%ls\") failed (%d, %ls)", *ProcessPath, PosixSpawnErrNo, UTF8_TO_TCHAR(strerror(PosixSpawnErrNo)));
+		UE_LOGF(LogHAL, Warning, "FMacPlatformProcess::CreateProc: posix_spawn(\"%ls\") failed (%d, %s)", *ProcessPath, PosixSpawnErrNo, strerror(PosixSpawnErrNo));
 		return FProcHandle();
 	}
 
@@ -808,8 +808,8 @@ bool FProcState::IsRunning()
 					if (errno != EINTR)
 					{
 						int ErrNo = errno;
-						UE_LOGF(LogHAL, Fatal, "FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)",
-							static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+						UE_LOGF(LogHAL, Fatal, "FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)",
+							static_cast< int32 >(GetProcessId()), ErrNo, strerror(ErrNo));
 						break;	// exit the loop if for some reason Fatal log (above) returns
 					}
 				}
@@ -869,8 +869,8 @@ void FProcState::Wait()
 			if (errno != EINTR)
 			{
 				int ErrNo = errno;
-				UE_LOGF(LogHAL, Fatal, "FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)",
-					static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogHAL, Fatal, "FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)",
+					static_cast< int32 >(GetProcessId()), ErrNo, strerror(ErrNo));
 				break;	// exit the loop if for some reason Fatal log (above) returns
 			}
 		}
@@ -949,7 +949,7 @@ void FMacPlatformProcess::TerminateProc( FProcHandle& ProcessHandle, bool KillTr
 			if (kill(ProcessID, SIGSTOP) == -1 && errno != ESRCH)
 			{
 				const int ErrNo = errno;
-				UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to root pid %d failed (%d, %ls)", ProcessID, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to root pid %d failed (%d, %s)", ProcessID, ErrNo, strerror(ErrNo));
 			}
 
 			// Two passes: the first finds the initial tree, the second catches anything forked
@@ -980,7 +980,7 @@ void FMacPlatformProcess::TerminateProc( FProcHandle& ProcessHandle, bool KillTr
 							if (kill(Proc.Key, SIGSTOP) == -1 && errno != ESRCH)
 							{
 								const int ErrNo = errno;
-								UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to pid %d failed (%d, %ls)", Proc.Key, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+								UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to pid %d failed (%d, %s)", Proc.Key, ErrNo, strerror(ErrNo));
 							}
 						}
 					}
@@ -993,7 +993,7 @@ void FMacPlatformProcess::TerminateProc( FProcHandle& ProcessHandle, bool KillTr
 				if (kill(ToKill[Index], SIGTERM) == -1 && errno != ESRCH)
 				{
 					const int ErrNo = errno;
-					UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGTERM to pid %d failed (%d, %ls)", ToKill[Index], ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+					UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGTERM to pid %d failed (%d, %s)", ToKill[Index], ErrNo, strerror(ErrNo));
 				}
 			}
 
@@ -1003,7 +1003,7 @@ void FMacPlatformProcess::TerminateProc( FProcHandle& ProcessHandle, bool KillTr
 				if (kill(ToKill[Index], SIGCONT) == -1 && errno != ESRCH)
 				{
 					const int ErrNo = errno;
-					UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGCONT to pid %d failed (%d, %ls)", ToKill[Index], ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+					UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGCONT to pid %d failed (%d, %s)", ToKill[Index], ErrNo, strerror(ErrNo));
 				}
 			}
 

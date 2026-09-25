@@ -1247,7 +1247,7 @@ void FPackageStoreOptimizer::FindScriptObjects()
 			FScriptCellData* ScriptImport = ScriptCellsMap.Find(GlobalImportIndex);
 			if (ScriptImport)
 			{
-				UE_LOGF(LogPackageStoreOptimizer, Fatal, "Import name hash collision \"%ls\" and \"%ls\"", *VersePath.AsString(), *FString(ScriptImport->VersePath));
+				UE_LOGF(LogPackageStoreOptimizer, Fatal, "Import name hash collision \"%ls\" and \"%s\"", *VersePath.AsString(), *ScriptImport->VersePath);
 			}
 
 			ScriptImport = &ScriptCellsMap.Add(GlobalImportIndex);

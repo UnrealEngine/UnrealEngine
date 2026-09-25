@@ -541,8 +541,8 @@ private:
 		if (FPlatformProcess::ReadPipeToArray(ReadPipeStdErrParent, Bytes) && Bytes.Num() > 0)
 		{
 			Bytes.Add(0); // null-terminate for UTF8_TO_TCHAR (a chunk may hold a partial line; fine for a log)
-			UE_LOGF(LogMCPClientToolset, Verbose, "stdio MCP server (stderr): %ls",
-				UTF8_TO_TCHAR(reinterpret_cast<const ANSICHAR*>(Bytes.GetData())));
+			UE_LOGF(LogMCPClientToolset, Verbose, "stdio MCP server (stderr): %s",
+				reinterpret_cast<const ANSICHAR*>(Bytes.GetData()));
 		}
 	}
 

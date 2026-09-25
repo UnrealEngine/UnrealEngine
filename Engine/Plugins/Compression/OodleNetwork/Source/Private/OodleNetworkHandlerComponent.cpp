@@ -179,8 +179,8 @@ TAutoConsoleVariable<FString> CVarOodleClientEnableMode(
 // @todo #JohnB: Remove after Oodle update, and after checking with Luigi
 static OO_BOOL STDCALL UEOodleDisplayAssert(const char* File, const int Line, const char* Function, const char* Message)
 {
-	UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Oodle Assert: File: %ls, Line: %i, Function: %ls, Message: %ls", UTF8_TO_TCHAR(File),
-			Line, UTF8_TO_TCHAR(Function), UTF8_TO_TCHAR(Message));
+	UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Oodle Assert: File: %s, Line: %i, Function: %s, Message: %s", File,
+			Line, Function, Message);
 
 	// @todo #JohnB: Get a good repro for this, and test it
 

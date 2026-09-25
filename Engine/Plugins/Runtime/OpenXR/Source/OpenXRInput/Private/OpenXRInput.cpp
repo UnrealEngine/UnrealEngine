@@ -405,7 +405,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 				FOpenXRPath Path = FOpenXRPath(PathChars);
 				if (XR_NULL_PATH == Path.ToXRPath())
 				{
-					UE_LOGF(LogHMD, Warning, "BuildActions tried to AddProfile: '%ls' Path: '%ls', but it looks like the path creation failed. Profile not added. Look above for path related error messages.", ANSI_TO_TCHAR(Profile), ANSI_TO_TCHAR(PathChars));
+					UE_LOGF(LogHMD, Warning, "BuildActions tried to AddProfile: '%s' Path: '%s', but it looks like the path creation failed. Profile not added. Look above for path related error messages.", Profile, PathChars);
 					return;
 				}
 				Profiles.Add(Profile, FInteractionProfile(Path, HasHaptics));

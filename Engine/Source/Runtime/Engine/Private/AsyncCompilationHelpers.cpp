@@ -457,7 +457,7 @@ namespace AsyncCompilationHelpers
 
 			TotalCount += StackData->Count;
 			TotalCycles += StackData->Cycles;
-			UE_LOGF(LogAsyncCompilation, Display, "Async Compilation Stall Stack: (Count: %llu, Time: %ls)\n%ls", StackData->Count, *FPlatformTime::PrettyTime(FPlatformTime::ToSeconds64(StackData->Cycles)), ANSI_TO_TCHAR(HumanReadableString));
+			UE_LOGF(LogAsyncCompilation, Display, "Async Compilation Stall Stack: (Count: %llu, Time: %ls)\n%s", StackData->Count, *FPlatformTime::PrettyTime(FPlatformTime::ToSeconds64(StackData->Cycles)), HumanReadableString);
 		}
 
 		if (TotalCount)

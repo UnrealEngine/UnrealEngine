@@ -4225,7 +4225,7 @@ namespace Audio
 				}
 				for (auto i : CmdsCounts)
 				{
-					UE_LOGF(LogAudioMixer, Display, "Commands %ls:%d", StringCast<TCHAR>(i.Key).Get(), i.Value);
+					UE_LOGF(LogAudioMixer, Display, "Commands %s:%d", i.Key, i.Value);
 				}
 			}
 #endif //!UE_BUILD_SHIPPING						
@@ -4538,7 +4538,7 @@ namespace Audio
 			const SIZE_T StackTraceSize = 65536;
 			ANSICHAR StackTrace[StackTraceSize] = { 0 };
 			FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, InThreadId);
-			UE_LOGF(LogAudioMixer, Warning, "***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%ls", InThreadId, ANSI_TO_TCHAR(StackTrace));
+			UE_LOGF(LogAudioMixer, Warning, "***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%s", InThreadId, StackTrace);
 		}
 	}
 

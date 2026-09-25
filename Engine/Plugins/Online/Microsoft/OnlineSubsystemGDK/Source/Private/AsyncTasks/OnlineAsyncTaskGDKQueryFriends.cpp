@@ -747,7 +747,7 @@ void FOnlineAsyncTaskGDKQueryFriendSessionDetails::ProcessResults()
 
 					UE_LOG_ONLINE(VeryVerbose, TEXT("Found Friend User Activity:"));
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  OwnerXboxUserId: %lld"), UserActivity.xuid);
-					UE_LOG_ONLINE(VeryVerbose, TEXT("  ConnectString: %ls"), UTF8_TO_TCHAR(UserActivity.connectionString));
+					UE_LOG_ONLINE(VeryVerbose, TEXT("  ConnectString: %hs"), UserActivity.connectionString);
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  JoinRestriction: %ld"), EnumToUnderlyingType(UserActivity.joinRestriction));
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  CurrentPlayers: %lld"), UserActivity.currentPlayers);
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  MaxPlayers: %lld"), UserActivity.maxPlayers);
@@ -764,7 +764,7 @@ void FOnlineAsyncTaskGDKQueryFriendSessionDetails::ProcessResults()
 					UE_LOG_ONLINE(VeryVerbose, TEXT("Found Friend User Activity:"));
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  OwnerXboxUserId: %lld"), UserActivity.OwnerXuid);
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  bIsClosed: %d"), UserActivity.Closed);
-					UE_LOG_ONLINE(VeryVerbose, TEXT("  HandleId: %ls"), UTF8_TO_TCHAR(UserActivity.HandleId));
+					UE_LOG_ONLINE(VeryVerbose, TEXT("  HandleId: %hs"), UserActivity.HandleId);
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  JoinRestriction: %ld"), EnumToUnderlyingType(UserActivity.JoinRestriction));
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  MembersCount: %d"), UserActivity.MembersCount);
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  MaxMembersCount: %d"), UserActivity.MaxMembersCount);

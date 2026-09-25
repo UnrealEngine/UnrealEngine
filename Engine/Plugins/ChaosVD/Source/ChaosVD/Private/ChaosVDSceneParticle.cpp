@@ -484,7 +484,7 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 	// This should not happen in theory, but there might be some valid situations where it does. Adding an ensure to catch them and then evaluate if it is really an issue (if it is not I will remove the ensure later on). 
 	if (!ensure(ObjectsToGenerateNum == OutExtractedGeometryDataHandles.Num()))
 	{
-		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Geometry objects being generated doesn't match the number of objects in the implicit object | Expected [%d] | Being generated [%d] | Particle Actor [%ls]", ANSI_TO_TCHAR(__FUNCTION__), ObjectsToGenerateNum, OutExtractedGeometryDataHandles.Num(), *GetDisplayName());
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Geometry objects being generated doesn't match the number of objects in the implicit object | Expected [%d] | Being generated [%d] | Particle Actor [%ls]", __FUNCTION__, ObjectsToGenerateNum, OutExtractedGeometryDataHandles.Num(), *GetDisplayName());
 	}
 
 	// Figure out what geometry was removed, and destroy their components as needed. Also, if a geometry is already generated an active, remove it from the geometry to generate list
@@ -500,7 +500,7 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 
 			if (!ExtractedGeometryDataHandle)
 			{
-				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh data instance for [%ls] | Invalid Source geometry", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed To Create mesh data instance for [%ls] | Invalid Source geometry", __FUNCTION__, *GetDisplayName());
 				continue;
 			}
 
@@ -515,14 +515,14 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 
 			if (!MeshDataInstance)
 			{
-				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh data instance for [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed To Create mesh data instance for [%ls]", __FUNCTION__, *GetDisplayName());
 				continue;
 			}
 
 			IChaosVDGeometryComponent* CreatedMeshComponent = Cast<IChaosVDGeometryComponent>(MeshDataInstance->GetMeshComponent());
 			if (!CreatedMeshComponent)
 			{
-				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh component for [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed To Create mesh component for [%ls]", __FUNCTION__, *GetDisplayName());
 				continue;
 			}
 

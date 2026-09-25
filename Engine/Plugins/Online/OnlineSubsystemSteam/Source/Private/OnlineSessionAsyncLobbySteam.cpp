@@ -384,7 +384,7 @@ bool FillSessionFromLobbyData(FOnlineSubsystemSteam* SteamSubsystem, const FUniq
 			else
 			{
 				bSuccess = false;
-				UE_LOG_ONLINE_SESSION(Warning, TEXT("Failed to parse setting from key %s value %s"), ANSI_TO_TCHAR(Key), ANSI_TO_TCHAR(Value));
+				UE_LOG_ONLINE_SESSION(Warning, TEXT("Failed to parse setting from key %hs value %hs"), Key, Value);
 			}
 		}
 	}

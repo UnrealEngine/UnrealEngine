@@ -574,7 +574,7 @@ static bool ASTCEnc_Compress(
 	char const* ThunkError = Thunk->Create(CreateParams, &Context);
 	if (ThunkError)
 	{
-		UE_LOGF(LogTextureFormatASTC, Error, "Failed to create astcenc thunk: %ls", ANSI_TO_TCHAR(ThunkError));
+		UE_LOGF(LogTextureFormatASTC, Error, "Failed to create astcenc thunk: %s", ThunkError);
 		Thunk->Destroy(Context);
 		return false;
 	}
@@ -612,7 +612,7 @@ static bool ASTCEnc_Compress(
 	{
 		if (Results[TaskIndex])
 		{
-			UE_LOGF(LogTextureFormatASTC, Error, "Astcenc Thunk DoWork has failed: %ls", ANSI_TO_TCHAR(Results[TaskIndex]));
+			UE_LOGF(LogTextureFormatASTC, Error, "Astcenc Thunk DoWork has failed: %s", Results[TaskIndex]);
 			bSucceeded = false;
 			break;
 		}
@@ -907,7 +907,7 @@ public:
 
 		if (Error)
 		{
-			UE_LOGF(LogTextureFormatASTC, Error, "Failed to decode astc image: %ls - texture %.*ls", ANSI_TO_TCHAR(Error), InTextureName.Len(), InTextureName.GetData());
+			UE_LOGF(LogTextureFormatASTC, Error, "Failed to decode astc image: %s - texture %.*ls", Error, InTextureName.Len(), InTextureName.GetData());
 			return false;
 		}
 

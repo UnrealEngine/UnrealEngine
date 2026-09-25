@@ -59,7 +59,7 @@ void FDumpTransitionsHelper::DumpResourceTransition(const FName& ResourceName, c
 
 		FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 2);
 		UE_LOGF(LogRHI, Log, "%ls transition to: %ls", *ResourceDumpName.ToString(), *GetRHIAccessName(TransitionType));
-		UE_LOGF(LogRHI, Log, "%ls", ANSI_TO_TCHAR(DumpCallstack));
+		UE_LOGF(LogRHI, Log, "%s", DumpCallstack);
 	}
 }
 

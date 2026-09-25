@@ -771,7 +771,7 @@ void FSocialUserList::UpdateListInternal()
 				{
 					SCOPED_NAMED_EVENT(STAT_SocialUserList_Sort, FColor::Orange);
 
-					UE_LOGF(LogParty, VeryVerbose, "%ls sorting list of [%d] users", ANSI_TO_TCHAR(__FUNCTION__), NumUsers);
+					UE_LOGF(LogParty, VeryVerbose, "%s sorting list of [%d] users", __FUNCTION__, NumUsers);
 
 					if (IsSortDataCacheEnabled())
 					{

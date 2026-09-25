@@ -299,14 +299,14 @@ void UMassCrowdSubsystem::RebuildLaneData()
 {
 	if (ZoneGraphSubsystem == nullptr)
 	{
-		UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "%ls called before ZoneGraphSubsystem is set. Nothing to do.", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "%s called before ZoneGraphSubsystem is set. Nothing to do.", __FUNCTION__);
 		return;
 	};
 
 	UWorld* World = GetWorld();
 	if (World != nullptr && World->IsGameWorld())
 	{
-		UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "%ls is not supported on game world since data is in use.", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG_UELOGF(this, LogMassNavigation, Warning, "%s is not supported on game world since data is in use.", __FUNCTION__);
 		return;
 	}
 

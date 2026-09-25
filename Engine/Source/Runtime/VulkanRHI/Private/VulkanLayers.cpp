@@ -96,10 +96,10 @@ public:
 				OutLayerProperties[i].LayerProperties = TempLayerProperties[i];
 				OutLayerProperties[i].ExtensionProperties = FVulkanInstanceExtension::GetDriverSupportedInstanceExtensions(TempLayerProperties[i].layerName);
 
-				UE_LOGF(LogVulkanRHI, Display, "Intance Layer %ls provides %d extensions:", ANSI_TO_TCHAR(TempLayerProperties[i].layerName), (int)OutLayerProperties[i].ExtensionProperties.Num());
+				UE_LOGF(LogVulkanRHI, Display, "Intance Layer %s provides %d extensions:", TempLayerProperties[i].layerName, (int)OutLayerProperties[i].ExtensionProperties.Num());
 				for (VkExtensionProperties ep : OutLayerProperties[i].ExtensionProperties)
 				{
-					UE_LOGF(LogVulkanRHI, Display, "  %ls", ANSI_TO_TCHAR(ep.extensionName));
+					UE_LOGF(LogVulkanRHI, Display, "  %s", ep.extensionName);
 				}
 			}
 		}
@@ -143,10 +143,10 @@ public:
 				OutLayerProperties[i].LayerProperties = TempLayerProperties[i];
 				OutLayerProperties[i].ExtensionProperties = FVulkanDeviceExtension::GetDriverSupportedDeviceExtensions(Gpu, TempLayerProperties[i].layerName);
 
-				UE_LOGF(LogVulkanRHI, Display, "Device Layer %ls provides %d extensions:", ANSI_TO_TCHAR(TempLayerProperties[i].layerName), (int)OutLayerProperties[i].ExtensionProperties.Num());
+				UE_LOGF(LogVulkanRHI, Display, "Device Layer %s provides %d extensions:", TempLayerProperties[i].layerName, (int)OutLayerProperties[i].ExtensionProperties.Num());
 				for (VkExtensionProperties ep : OutLayerProperties[i].ExtensionProperties)
 				{
-					UE_LOGF(LogVulkanRHI, Display, "  %ls", ANSI_TO_TCHAR(ep.extensionName));
+					UE_LOGF(LogVulkanRHI, Display, "  %s", ep.extensionName);
 				}
 			}
 		}
@@ -244,7 +244,7 @@ static TArray<const ANSICHAR*> SetupLayers(SetupHelperType& VulkanSetupHelper, T
 	UE_LOGF(LogVulkanRHI, Display, "Found %d available %ls layers %ls", LayerProperties.Num(), VulkanSetupHelper.HelperTypeName, LayerProperties.Num() ? TEXT(":") : TEXT("!"));
 	for (const FLayerWithExtensions& Prop : LayerProperties)
 	{
-		UE_LOGF(LogVulkanRHI, Display, "  * %ls", ANSI_TO_TCHAR(Prop.LayerProperties.layerName));
+		UE_LOGF(LogVulkanRHI, Display, "  * %s", Prop.LayerProperties.layerName);
 	}
 
 	// Check for layers added outside the RHI (eg plugins)
@@ -252,7 +252,7 @@ static TArray<const ANSICHAR*> SetupLayers(SetupHelperType& VulkanSetupHelper, T
 	{
 		if (!AddRequestedLayer(VulkanBridgeLayer, LayerProperties, UEExtensions, OutLayers))
 		{
-			UE_LOGF(LogVulkanRHI, Warning, "Unable to find VulkanExternalExtensions %ls layer '%ls'", VulkanSetupHelper.HelperTypeName, ANSI_TO_TCHAR(VulkanBridgeLayer));
+			UE_LOGF(LogVulkanRHI, Warning, "Unable to find VulkanExternalExtensions %ls layer '%s'", VulkanSetupHelper.HelperTypeName, VulkanBridgeLayer);
 		}
 	}
 
@@ -262,7 +262,7 @@ static TArray<const ANSICHAR*> SetupLayers(SetupHelperType& VulkanSetupHelper, T
 	{
 		if (!AddRequestedLayer(PlatformLayer, LayerProperties, UEExtensions, OutLayers))
 		{
-			UE_LOGF(LogVulkanRHI, Warning, "Unable to find platform %ls layer '%ls'", VulkanSetupHelper.HelperTypeName, ANSI_TO_TCHAR(PlatformLayer));
+			UE_LOGF(LogVulkanRHI, Warning, "Unable to find platform %ls layer '%s'", VulkanSetupHelper.HelperTypeName, PlatformLayer);
 		}
 	}
 
@@ -441,7 +441,7 @@ void FVulkanIntanceSetupHelper::AddDebugLayers(const TArray<FLayerWithExtensions
 			}
 			else
 			{
-				UE_LOGF(LogVulkanRHI, Warning, "Unable to find Vulkan instance layer %ls", ANSI_TO_TCHAR(VkApiDumpName));
+				UE_LOGF(LogVulkanRHI, Warning, "Unable to find Vulkan instance layer %s", VkApiDumpName);
 			}
 		}
 	}

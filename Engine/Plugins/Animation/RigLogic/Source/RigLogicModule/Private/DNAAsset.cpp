@@ -374,7 +374,7 @@ bool UDNAAsset::Init(const FString& DNAFilename)
 
 	if (!rl4::Status::isOk())
 	{
-		UE_LOGF(LogDNAAsset, Warning, "%ls", ANSI_TO_TCHAR(rl4::Status::get().message));
+		UE_LOGF(LogDNAAsset, Warning, "%s", rl4::Status::get().message);
 	}
 
 #if WITH_EDITORONLY_DATA

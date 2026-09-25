@@ -134,11 +134,11 @@ void UBehaviorTreeComponent::SetComponentTickEnabled(bool bEnabled)
 
 void UBehaviorTreeComponent::StartLogic()
 {
-	UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%hs"), __FUNCTION__);
 
 	if (TreeHasBeenStarted())
 	{
-		UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%s: Skipping, logic already started."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%hs: Skipping, logic already started."), __FUNCTION__);
 		return;
 	}
 
@@ -154,13 +154,13 @@ void UBehaviorTreeComponent::StartLogic()
 	}
 	else
 	{
-		UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%s: Could not find BehaviorTree asset to run."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%hs: Could not find BehaviorTree asset to run."), __FUNCTION__);
 	}
 }
 
 void UBehaviorTreeComponent::RestartLogic()
 {
-	UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%hs"), __FUNCTION__);
 	RestartTree();
 }
 
@@ -447,7 +447,7 @@ void UBehaviorTreeComponent::StopTree(EBTStopMode::Type StopMode)
 
 void UBehaviorTreeComponent::RestartTree(EBTRestartMode RestartMode /*= EBTRestartMode::SkipReAddedNodes*/)
 {
-	UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_VLOG(GetOwner(), LogBehaviorTree, Log, TEXT("%hs"), __FUNCTION__);
 	
 	if (!bIsRunning)
 	{

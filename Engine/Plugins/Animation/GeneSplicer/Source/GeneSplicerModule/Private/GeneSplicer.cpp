@@ -12,7 +12,7 @@ static void GeneSplicerLogOnError()
 {
 	if (!gs4::Status::isOk()) 
 	{
-		UE_LOGF(LogGeneSplicer, Error, "%ls", ANSI_TO_TCHAR(gs4::Status::get().message));
+		UE_LOGF(LogGeneSplicer, Error, "%s", gs4::Status::get().message);
 	}
 }
 

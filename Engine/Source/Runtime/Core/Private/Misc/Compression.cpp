@@ -370,9 +370,9 @@ static bool appUncompressMemoryZLIB( void* UncompressedBuffer, int64 Uncompresse
 	}
 
 	// These warnings will be compiled out in shipping.
-	UE_CLOGF(Result == Z_MEM_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_MEM_ERROR, not enough memory! (%ls)", UTF8_TO_TCHAR(stream.msg));
-	UE_CLOGF(Result == Z_BUF_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_BUF_ERROR, not enough room in the output buffer! (%ls)", UTF8_TO_TCHAR(stream.msg));
-	UE_CLOGF(Result == Z_DATA_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete! (%ls)", UTF8_TO_TCHAR(stream.msg));
+	UE_CLOGF(Result == Z_MEM_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_MEM_ERROR, not enough memory! (%s)", stream.msg);
+	UE_CLOGF(Result == Z_BUF_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_BUF_ERROR, not enough room in the output buffer! (%s)", stream.msg);
+	UE_CLOGF(Result == Z_DATA_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete! (%s)", stream.msg);
 
 	bool bOperationSucceeded = (Result == Z_OK);
 

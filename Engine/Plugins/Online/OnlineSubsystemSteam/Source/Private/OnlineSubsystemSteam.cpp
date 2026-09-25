@@ -79,7 +79,7 @@ static void __cdecl SteamworksWarningMessageHook(int Severity, const char *Messa
 		case 1: MessageType = TEXT("warning"); break;
 		default: MessageType = TEXT("notification"); break;  // Unknown severity; new SDK?
 	}
-	UE_LOG_ONLINE(Warning, TEXT("Steamworks SDK %s: %s"), MessageType, UTF8_TO_TCHAR(Message));
+	UE_LOG_ONLINE(Warning, TEXT("Steamworks SDK %s: %hs"), MessageType, Message);
 }
 
 /** 

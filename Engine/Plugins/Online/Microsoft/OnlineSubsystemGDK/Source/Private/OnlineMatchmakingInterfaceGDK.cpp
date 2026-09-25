@@ -312,7 +312,7 @@ void FOnlineMatchmakingInterfaceGDK::OnMatchmakingStatusChanged(const FName Sess
 
 				GDKSubsystem->GetSessionMessageRouter()->AddOnSessionChangedDelegate(SessionInterface->GetMpsdImpl()->OnSessionChangedDelegate, TargetSessionReference);
 
-				UE_LOG_ONLINE(Log, TEXT("Session Found: %ls %ls"), UTF8_TO_TCHAR(TargetSessionReference->SessionTemplateName), UTF8_TO_TCHAR(TargetSessionReference->SessionName));
+				UE_LOG_ONLINE(Log, TEXT("Session Found: %hs %hs"), TargetSessionReference->SessionTemplateName, TargetSessionReference->SessionName);
 
 				const bool bSessionIsMatchmakingResult = true;
 				const bool bInSetActivity = true;

@@ -272,9 +272,9 @@ void FOnlineAsyncTaskGDKQueryReceipts::Tick()
 					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %u"), TEXT("Quantity"), Quantity);
 					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %lld"), TEXT("AcquiredDate"), AcquiredDate);
 					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %d"), TEXT("ProductKind"), EnumToUnderlyingType(Product.productKind));
-					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %s"), TEXT("StoreId"), UTF8_TO_TCHAR(Product.storeId));
-					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %s"), TEXT("Title"), UTF8_TO_TCHAR(Product.title));
-					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %s"), TEXT("Url"), UTF8_TO_TCHAR(Product.linkUri));
+					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %hs"), TEXT("StoreId"), Product.storeId);
+					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %hs"), TEXT("Title"), Product.title);
+					UE_LOG_ONLINE(Log, TEXT("ReceiptItemDetails: %s = %hs"), TEXT("Url"), Product.linkUri);
 					UE_LOG_ONLINE(Log, TEXT("End ReceiptItemDetails"));
 
 					FPurchaseReceipt::FReceiptOfferEntry OfferEntry(FString(), ProductId, Quantity);

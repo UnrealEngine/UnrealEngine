@@ -98,8 +98,8 @@ void UNavRelevantComponent::UpdateNavigationBounds()
 UObject* UNavRelevantComponent::GetNavigationParent() const
 {
 	UE_CLOGF(!bNavParentCacheInitialized, LogNavigation, Error, 
-		"%ls called before initialization of the navigation parent cache for [%ls]. This might cause improper registration in the NavOctree and must be fixed.", 
-		ANSI_TO_TCHAR(__FUNCTION__),
+		"%s called before initialization of the navigation parent cache for [%ls]. This might cause improper registration in the NavOctree and must be fixed.", 
+		__FUNCTION__,
 		*GetFullName());
 
 	return CachedNavParent;

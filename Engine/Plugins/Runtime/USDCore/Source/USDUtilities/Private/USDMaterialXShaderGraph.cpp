@@ -214,7 +214,7 @@ void FUsdMaterialXShaderGraph::CreateMaterial(const pxr::UsdShadeMaterial& UsdSh
 		SurfaceMaterial->validate(&ErrorMessage);
 		if (!ErrorMessage.empty())
 		{
-			USD_LOG_ERROR(TEXT("USD MaterialX: %s."), UTF8_TO_TCHAR(ErrorMessage.c_str()));
+			USD_LOG_ERROR(TEXT("USD MaterialX: %hs."), ErrorMessage.c_str());
 			Document->removeNode(UsdShadeMaterial.GetPrim().GetName().GetString());
 			SurfaceMaterial = nullptr;
 		}
@@ -237,7 +237,7 @@ void FUsdMaterialXShaderGraph::CreateMaterial(const pxr::UsdShadeMaterial& UsdSh
 			VolumeMaterial->validate(&ErrorVolumeMessage);
 			if (!ErrorVolumeMessage.empty())
 			{
-				USD_LOG_ERROR(TEXT("USD MaterialX: %s."), UTF8_TO_TCHAR(ErrorVolumeMessage.c_str()));
+				USD_LOG_ERROR(TEXT("USD MaterialX: %hs."), ErrorVolumeMessage.c_str());
 				Document->removeNode(VolumeMaterialName);
 				VolumeMaterial = nullptr;
 			}
@@ -448,7 +448,7 @@ void FUsdMaterialXShaderGraph::SetInputValue(mx::InputPtr Input, const pxr::UsdS
 	}
 	else
 	{
-		USD_LOG_WARNING(TEXT("Couldn't find a value type for (%s)."), UTF8_TO_TCHAR(InputType.c_str()));
+		USD_LOG_WARNING(TEXT("Couldn't find a value type for (%hs)."), InputType.c_str());
 	}
 }
 
@@ -645,7 +645,7 @@ mx::NodeDefPtr FUsdMaterialXShaderGraph::GetNodeDef(const pxr::UsdShadeConnectio
 
 	if (!NodeDef)
 	{
-		USD_LOG_WARNING(TEXT("Couldn't find a nodedef for (%s)."), UTF8_TO_TCHAR(NodeDefTokenId.GetString().c_str()));
+		USD_LOG_WARNING(TEXT("Couldn't find a nodedef for (%hs)."), NodeDefTokenId.GetString().c_str());
 	}
 
 	return NodeDef;

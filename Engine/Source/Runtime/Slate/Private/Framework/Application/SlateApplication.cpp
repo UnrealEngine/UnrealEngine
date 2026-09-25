@@ -2872,7 +2872,7 @@ void FSlateApplication::TryDumpNavigationConfig(TSharedPtr<FNavigationConfig> In
 		FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 0);
 		UE_LOGF(LogSlate, Log, "--- Navigation Config Changing Callstack ---");
 		UE_LOGF(LogSlate, Log, "Script Stack:\n%ls", *ScriptStack);
-		UE_LOGF(LogSlate, Log, "Callstack:\n%ls", ANSI_TO_TCHAR(DumpCallstack));
+		UE_LOGF(LogSlate, Log, "Callstack:\n%s", DumpCallstack);
 	}
 }
 #endif // WITH_SLATE_DEBUGGING

@@ -213,7 +213,7 @@ bool GetOpenVDBGridInfo(TArray64<uint8>& SourceFile, bool bCreateStrings, TArray
 	}
 	catch (const openvdb::Exception& Exception)
 	{
-		UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Error, "Failed to read file due to exception: %ls", *FString(Exception.what()));
+		UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Error, "Failed to read file due to exception: %s", Exception.what());
 		return false;
 	}
 
@@ -338,7 +338,7 @@ public:
 		}
 		catch (const openvdb::Exception& Exception)
 		{
-			UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Error, "Failed to read file due to exception: %ls", *FString(Exception.what()));
+			UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Error, "Failed to read file due to exception: %s", Exception.what());
 			return false;
 		}
 

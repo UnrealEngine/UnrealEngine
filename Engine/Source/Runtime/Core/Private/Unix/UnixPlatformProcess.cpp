@@ -155,7 +155,7 @@ void* FUnixPlatformProcess::GetDllHandle( const TCHAR* Filename )
 
 	if (!Handle)
 	{
-		UE_LOGF(LogCore, Warning, "dlopen failed: %ls", UTF8_TO_TCHAR(dlerror()) );
+		UE_LOGF(LogCore, Warning, "dlopen failed: %s", dlerror() );
 	}
 
 	return Handle;
@@ -425,7 +425,7 @@ bool FUnixPlatformProcess::SetProcessLimits(EProcessResource::Type Resource, uin
 	if (setrlimit(NativeResource, &NativeLimit) != 0)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "setrlimit(%d, limit_cur=%ld, limit_max=%ld) failed with error %d (%ls)\n", NativeResource, NativeLimit.rlim_cur, NativeLimit.rlim_max, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogHAL, Warning, "setrlimit(%d, limit_cur=%ld, limit_max=%ld) failed with error %d (%s)\n", NativeResource, NativeLimit.rlim_cur, NativeLimit.rlim_max, ErrNo, strerror(ErrNo));
 		return false;
 	}
 
@@ -453,8 +453,8 @@ const TCHAR* FUnixPlatformProcess::ExecutablePath()
 		if (readlink( "/proc/self/exe", SelfPath, UE_ARRAY_COUNT(SelfPath) - 1) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Fatal, "readlink() failed with errno = %d (%ls)", ErrNo,
-				StringCast< TCHAR >(strerror(ErrNo)).Get());
+			UE_LOGF(LogHAL, Fatal, "readlink() failed with errno = %d (%s)", ErrNo,
+				strerror(ErrNo));
 			return CachedResult;
 		}
 		SelfPath[UE_ARRAY_COUNT(SelfPath) - 1] = 0;
@@ -476,8 +476,8 @@ const TCHAR* FUnixPlatformProcess::ExecutableName(bool bRemoveExtension)
 		if (readlink( "/proc/self/exe", SelfPath, UE_ARRAY_COUNT(SelfPath) - 1) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Fatal, "readlink() failed with errno = %d (%ls)", ErrNo,
-				StringCast< TCHAR >(strerror(ErrNo)).Get());
+			UE_LOGF(LogHAL, Fatal, "readlink() failed with errno = %d (%s)", ErrNo,
+				strerror(ErrNo));
 			return CachedResult;
 		}
 		SelfPath[UE_ARRAY_COUNT(SelfPath) - 1] = 0;
@@ -546,7 +546,7 @@ FString FPipeHandle::Read()
 	}
 	else
 	{
-		UE_LOGF(LogHAL, Fatal, "ioctl(..., FIONREAD, ...) failed with errno=%d (%ls)", errno, StringCast< TCHAR >(strerror(errno)).Get());
+		UE_LOGF(LogHAL, Fatal, "ioctl(..., FIONREAD, ...) failed with errno=%d (%s)", errno, strerror(errno));
 	}
 
 	return Output;
@@ -602,8 +602,8 @@ bool FUnixPlatformProcess::CreatePipe(void*& ReadPipe, void*& WritePipe, bool bW
 	if (-1 == pipe(PipeFd))
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "pipe() failed with errno = %d (%ls)", ErrNo, 
-			StringCast< TCHAR >(strerror(ErrNo)).Get());
+		UE_LOGF(LogHAL, Warning, "pipe() failed with errno = %d (%s)", ErrNo, 
+			strerror(ErrNo));
 		return false;
 	}
 
@@ -755,8 +755,8 @@ struct FChildWaiterThread : public FRunnable
 				if (errno != EINTR)
 				{
 					int ErrNo = errno;
-					UE_LOGF(LogHAL, Fatal, "FChildWaiterThread::Run(): waitid for pid %d failed (errno=%d, %ls)", 
-							 static_cast< int32 >(ChildPid), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+					UE_LOGF(LogHAL, Fatal, "FChildWaiterThread::Run(): waitid for pid %d failed (errno=%d, %s)", 
+							 static_cast< int32 >(ChildPid), ErrNo, strerror(ErrNo));
 					break;	// exit the loop if for some reason Fatal log (above) returns
 				}
 			}
@@ -804,10 +804,10 @@ namespace UnixPlatformProcess
 		if (UNLIKELY(stat(AbsoluteFilenameUTF8, &FilePerms) == -1))
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not stat '%ls', errno=%d (%ls)",
+			UE_LOGF(LogHAL, Warning, "UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not stat '%ls', errno=%d (%s)",
 				*AbsoluteFilename,
 				ErrNo,
-				UTF8_TO_TCHAR(strerror(ErrNo))
+				strerror(ErrNo)
 				);
 		}
 		else
@@ -820,10 +820,10 @@ namespace UnixPlatformProcess
 				if (chmod(AbsoluteFilenameUTF8, FilePerms.st_mode | S_IXUSR) == -1)
 				{
 					int ErrNo = errno;
-					UE_LOGF(LogHAL, Warning, "UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not chmod +x '%ls', errno=%d (%ls)",
+					UE_LOGF(LogHAL, Warning, "UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not chmod +x '%ls', errno=%d (%s)",
 						*AbsoluteFilename,
 						ErrNo,
-						UTF8_TO_TCHAR(strerror(ErrNo))
+						strerror(ErrNo)
 						);
 
 					// at this point, assume that execution will fail
@@ -1139,9 +1139,9 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		if (errno != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not get child's priority, errno=%d (%ls)",
+			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not get child's priority, errno=%d (%s)",
 				ErrNo,
-				UTF8_TO_TCHAR(strerror(ErrNo))
+				strerror(ErrNo)
 			);
 			
 			// proceed anyway...
@@ -1153,9 +1153,9 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		if (getrlimit(RLIMIT_NICE, &PrioLimits) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not get priority limits (RLIMIT_NICE), errno=%d (%ls)",
+			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not get priority limits (RLIMIT_NICE), errno=%d (%s)",
 				ErrNo,
-				UTF8_TO_TCHAR(strerror(ErrNo))
+				strerror(ErrNo)
 			);
 
 			// proceed anyway...
@@ -1188,10 +1188,10 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		if (setpriority(PRIO_PROCESS, ChildPid, NewPrio) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not change child's priority (nice value) from %d to %d, errno=%d (%ls)",
+			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not change child's priority (nice value) from %d to %d, errno=%d (%s)",
 				TheirCurrentPrio, NewPrio,
 				ErrNo,
-				UTF8_TO_TCHAR(strerror(ErrNo))
+				strerror(ErrNo)
 			);
 		}
 		else
@@ -1414,8 +1414,8 @@ bool FProcState::IsRunning()
 					if (errno != EINTR)
 					{
 						int ErrNo = errno;
-						UE_LOGF(LogHAL, Fatal, "FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)", 
-							static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+						UE_LOGF(LogHAL, Fatal, "FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)", 
+							static_cast< int32 >(GetProcessId()), ErrNo, strerror(ErrNo));
 						break;	// exit the loop if for some reason Fatal log (above) returns
 					}
 				}
@@ -1475,8 +1475,8 @@ void FProcState::Wait()
 			if (errno != EINTR)
 			{
 				int ErrNo = errno;
-				UE_LOGF(LogHAL, Fatal, "FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)", 
-					static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogHAL, Fatal, "FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)", 
+					static_cast< int32 >(GetProcessId()), ErrNo, strerror(ErrNo));
 				break;	// exit the loop if for some reason Fatal log (above) returns
 			}
 		}
@@ -2317,8 +2317,8 @@ bool FUnixPlatformProcess::Daemonize()
 	if (daemon(1, 1) == -1)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "daemon(1, 1) failed with errno = %d (%ls)", ErrNo,
-			StringCast< TCHAR >(strerror(ErrNo)).Get());
+		UE_LOGF(LogHAL, Warning, "daemon(1, 1) failed with errno = %d (%s)", ErrNo,
+			strerror(ErrNo));
 		return false;
 	}
 
@@ -2683,7 +2683,7 @@ void FUnixPlatformProcess::SetThreadNiceValue(uint32_t ThreadId, int32 NiceValue
 			// Unfortunately this is going to be a frequent occurence given that by default Unix doesn't allow raising priorities.
 			// NOTE: In WSL run "sudo prlimit --nice=40 --pid $$" to promote current shell to change nice values.
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Error, "Can't set nice to %d. Reason = %ls. Do you have CAP_SYS_NICE capability?", NiceValue, ANSI_TO_TCHAR(strerror(ErrNo)));
+			UE_LOGF(LogHAL, Error, "Can't set nice to %d. Reason = %s. Do you have CAP_SYS_NICE capability?", NiceValue, strerror(ErrNo));
 		}
 	}
 }

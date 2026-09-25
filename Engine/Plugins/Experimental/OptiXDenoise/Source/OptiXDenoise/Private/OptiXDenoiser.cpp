@@ -23,7 +23,7 @@ namespace UE::OptiXDenoiser
 	{
 		if (Level < LOG_CALLBACK_LEVEL)
 		{
-			UE_LOGF(LogOptiXDenoise, Log, "[%d][%ls]: %ls", Level, *FString(ANSI_TO_TCHAR(Tag)), *FString(ANSI_TO_TCHAR(Message)));
+			UE_LOGF(LogOptiXDenoise, Log, "[%d][%s]: %s", Level, Tag, Message);
 
 		}
 	}

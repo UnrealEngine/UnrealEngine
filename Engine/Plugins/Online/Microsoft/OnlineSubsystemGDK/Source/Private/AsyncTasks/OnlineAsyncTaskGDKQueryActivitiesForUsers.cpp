@@ -64,7 +64,7 @@ void FOnlineAsyncTaskGDKQueryActivitiesForUsers::ProcessResults()
 				UE_LOG_ONLINE(VeryVerbose, TEXT("Found User Activity:"));
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  OwnerXuid: %" UINT64_FMT), UserActivity.OwnerXuid);
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  bIsClosed: %d"), UserActivity.Closed);
-				UE_LOG_ONLINE(VeryVerbose, TEXT("  HandleId: %ls"), UTF8_TO_TCHAR(UserActivity.HandleId));
+				UE_LOG_ONLINE(VeryVerbose, TEXT("  HandleId: %hs"), UserActivity.HandleId);
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  JoinRestriction: %d"), EnumToUnderlyingType(UserActivity.JoinRestriction));
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  MembersCount: %d"), UserActivity.MembersCount);
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  MaxMembersCount: %d"), UserActivity.MaxMembersCount);

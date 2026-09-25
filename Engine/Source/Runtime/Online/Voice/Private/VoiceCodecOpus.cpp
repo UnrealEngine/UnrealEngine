@@ -206,7 +206,7 @@ FVoiceEncoderOpus::~FVoiceEncoderOpus()
 
 bool FVoiceEncoderOpus::Init(int32 InSampleRate, int32 InNumChannels, EAudioEncodeHint EncodeHint)
 {
-	UE_LOGF(LogVoiceEncode, Display, "EncoderVersion: %ls", ANSI_TO_TCHAR(opus_get_version_string()));
+	UE_LOGF(LogVoiceEncode, Display, "EncoderVersion: %s", opus_get_version_string());
 
 	if (InSampleRate != 8000 &&
 		InSampleRate != 12000 &&
@@ -267,7 +267,7 @@ bool FVoiceEncoderOpus::Init(int32 InSampleRate, int32 InNumChannels, EAudioEnco
 	}
 	else
 	{
-		UE_LOGF(LogVoiceEncode, Warning, "Failed to init Opus Encoder: %ls", ANSI_TO_TCHAR(opus_strerror(EncError)));
+		UE_LOGF(LogVoiceEncode, Warning, "Failed to init Opus Encoder: %s", opus_strerror(EncError));
 		Destroy();
 	}
 
@@ -328,7 +328,7 @@ int32 FVoiceEncoderOpus::Encode(const uint8* RawPCMData, uint32 RawDataSize, uin
 		if (CompressedLength < 0)
 		{
 			const char* ErrorStr = opus_strerror(CompressedLength);
-			UE_LOGF(LogVoiceEncode, Warning, "Failed to encode: [%d] %ls", CompressedLength, ANSI_TO_TCHAR(ErrorStr));
+			UE_LOGF(LogVoiceEncode, Warning, "Failed to encode: [%d] %s", CompressedLength, ErrorStr);
 
 			// Mark header as nothing encoded
 			OutCompressedData[0] = 0;
@@ -497,7 +497,7 @@ FVoiceDecoderOpus::~FVoiceDecoderOpus()
 
 bool FVoiceDecoderOpus::Init(int32 InSampleRate, int32 InNumChannels)
 {
-	UE_LOGF(LogVoiceDecode, Display, "DecoderVersion: %ls", ANSI_TO_TCHAR(opus_get_version_string()));
+	UE_LOGF(LogVoiceDecode, Display, "DecoderVersion: %s", opus_get_version_string());
 
 	if (InSampleRate != 8000 &&
 		InSampleRate != 12000 &&
@@ -538,7 +538,7 @@ bool FVoiceDecoderOpus::Init(int32 InSampleRate, int32 InNumChannels)
 	}
 	else
 	{
-		UE_LOGF(LogVoiceDecode, Warning, "Failed to init Opus Decoder: %ls", ANSI_TO_TCHAR(opus_strerror(DecError)));
+		UE_LOGF(LogVoiceDecode, Warning, "Failed to init Opus Decoder: %s", opus_strerror(DecError));
 		Destroy();
 	}
 
@@ -672,7 +672,7 @@ void FVoiceDecoderOpus::Decode(const uint8* InCompressedData, uint32 CompressedD
 						if (NumDecompressedSamples < 0)
 						{
 							const char* ErrorStr = opus_strerror(NumDecompressedSamples);
-							UE_LOGF(LogVoiceDecode, Warning, "Failed to decode: [%d] %ls", NumDecompressedSamples, ANSI_TO_TCHAR(ErrorStr));
+							UE_LOGF(LogVoiceDecode, Warning, "Failed to decode: [%d] %s", NumDecompressedSamples, ErrorStr);
 						}
 						else
 						{

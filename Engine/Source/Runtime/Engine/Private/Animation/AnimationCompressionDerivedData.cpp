@@ -291,7 +291,7 @@ void FAnimationSequenceAsyncCacheTask::LaunchCompressionTask(const UE::FSharedSt
 				TArray64<uint8> RecordData;
 				FMemoryWriter64 Ar(RecordData, /*bIsPersistent*/ true);
 				CompressedData->SerializeCompressedData(Ar, true, const_cast<UAnimSequence*>(AnimSequence), nullptr, CompressibleAnimPtr->BoneCompressionSettings, CompressibleAnimPtr->CurveCompressionSettings);
-				UE_LOGF(LogAnimationCompression, Display, "Storing compressed animation data for %ls, at %ls/%ls", *Name, *FString(Key.Bucket.ToString()), *LexToString(Key.Hash));
+				UE_LOGF(LogAnimationCompression, Display, "Storing compressed animation data for %ls, at %.*s/%ls", *Name, Key.Bucket.ToString().Len(), Key.Bucket.ToString().GetData(), *LexToString(Key.Hash));
 				UE::DerivedData::GetCache().PutValue({ {Name, Key, UE::DerivedData::FValue::Compress(MakeSharedBufferFromArray(MoveTemp(RecordData)))} }, Owner);
 
 				COOK_STAT(Timer.AddMiss(int64(Ar.Tell())));

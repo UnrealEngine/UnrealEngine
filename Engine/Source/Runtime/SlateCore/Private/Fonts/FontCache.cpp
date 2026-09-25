@@ -1896,9 +1896,9 @@ void FSlateFontCache::ConditionalDumpFontCacheStats() const
 		for (const TPair<FFontCacheStatsKey, int>& Kvp : Stats)
 		{
 			FT_Face FT_face = Kvp.Key.FontFace.Pin().Get()->GetFace();
-			UE_LOGF(LogSlate, Log, "%ls %ls | %d | %d | %ls | %ls | %.2f || %d |",
-				*FString(FT_face->family_name),
-				*FString(FT_face->style_name),
+			UE_LOGF(LogSlate, Log, "%s %s | %d | %d | %ls | %ls | %.2f || %d |",
+				FT_face->family_name,
+				FT_face->style_name,
 				Kvp.Key.FontRenderSize,
 				Kvp.Key.OutlineRenderSize,
 				Kvp.Key.OutlineMiteredCorners ? *FString("true") : *FString("false"),

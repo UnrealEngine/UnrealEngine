@@ -474,7 +474,7 @@ void FConsoleSlateDebugger::OptionallyDumpCallStack()
 
 	for (int i = 0; i < Stack.Num(); i++)
 	{
-		UE_LOGF(LogSlateDebugger, Log, "%ls", ANSI_TO_TCHAR(Stack[i].FunctionName));
+		UE_LOGF(LogSlateDebugger, Log, "%s", Stack[i].FunctionName);
 
 		//ANSICHAR HumanReadableString[1024];
 		//if (FPlatformStackWalk::SymbolInfoToHumanReadableString(Stack[i], HumanReadableString, 1024))

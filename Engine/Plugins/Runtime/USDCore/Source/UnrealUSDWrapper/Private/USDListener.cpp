@@ -56,11 +56,11 @@ namespace UE::USDListener::Private
 			UE_LOGF(
 				LogUsd,
 				Log,
-				"%ls\t\t'%ls': From '%ls' to '%ls'",
+				"%ls\t\t'%ls': From '%s' to '%s'",
 				*Indent,
 				*FieldToken,
-				UTF8_TO_TCHAR(OldValueString.c_str()),
-				UTF8_TO_TCHAR(NewValueString.c_str())
+				OldValueString.c_str(),
+				NewValueString.c_str()
 			);
 		}
 
@@ -78,16 +78,16 @@ namespace UE::USDListener::Private
 			UE_LOGF(
 				LogUsd,
 				Log,
-				"%ls\t\t'%ls': change type '%ls'",
+				"%ls\t\t'%s': change type '%ls'",
 				*Indent,
-				UTF8_TO_TCHAR(SubLayerChange.first.c_str()),
+				SubLayerChange.first.c_str(),
 				SubLayerChangeTypeStr[static_cast<int>(SubLayerChange.second)]
 			);
 		}
 
-		UE_LOGF(LogUsd, Log, "%ls\tOldPath: '%ls'", *Indent, UTF8_TO_TCHAR(Entry.oldPath.GetString().c_str()));
+		UE_LOGF(LogUsd, Log, "%ls\tOldPath: '%s'", *Indent, Entry.oldPath.GetString().c_str());
 
-		UE_LOGF(LogUsd, Log, "%ls\tOldIdentifier: '%ls'", *Indent, UTF8_TO_TCHAR(Entry.oldIdentifier.c_str()));
+		UE_LOGF(LogUsd, Log, "%ls\tOldIdentifier: '%s'", *Indent, Entry.oldIdentifier.c_str());
 
 		UE_LOGF(LogUsd, Log, "%ls\tFlags:", *Indent);
 		TArray<FString> FlagsToLog;
@@ -145,12 +145,12 @@ namespace UE::USDListener::Private
 			UE_LOGF(
 				LogUsd,
 				Log,
-				"%ls\t\tfield '%ls' typename '%ls': From '%ls' to '%ls'",
+				"%ls\t\tfield '%ls' typename '%ls': From '%s' to '%s'",
 				*Indent,
 				*AttributeChange.Field,
 				AttributeChange.OldValue.IsEmpty() ? *AttributeChange.NewValue.GetTypeName() : *AttributeChange.OldValue.GetTypeName(),
-				UTF8_TO_TCHAR(pxr::TfStringify(AttributeChange.OldValue.GetUsdValue()).c_str()),
-				UTF8_TO_TCHAR(pxr::TfStringify(AttributeChange.NewValue.GetUsdValue()).c_str())
+				pxr::TfStringify(AttributeChange.OldValue.GetUsdValue()).c_str(),
+				pxr::TfStringify(AttributeChange.NewValue.GetUsdValue()).c_str()
 			);
 		}
 
@@ -311,11 +311,11 @@ namespace UE::USDListener::Private
 		std::vector<std::pair<pxr::SdfLayerHandle, pxr::SdfChangeList>> ChangeListVec = Notice.GetChangeListVec();
 		for (const std::pair<pxr::SdfLayerHandle, pxr::SdfChangeList>& Pair : ChangeListVec)
 		{
-			UE_LOGF(LogUsd, Log, "\tLayer: '%ls'", UTF8_TO_TCHAR(Pair.first->GetIdentifier().c_str()));
+			UE_LOGF(LogUsd, Log, "\tLayer: '%s'", Pair.first->GetIdentifier().c_str());
 
 			for (const std::pair<pxr::SdfPath, pxr::SdfChangeList::Entry>& ObjectPair : Pair.second.GetEntryList())
 			{
-				UE_LOGF(LogUsd, Log, "\t\tObject: '%ls'", UTF8_TO_TCHAR(ObjectPair.first.GetString().c_str()));
+				UE_LOGF(LogUsd, Log, "\t\tObject: '%s'", ObjectPair.first.GetString().c_str());
 
 				const int32 IndentLevel = 3;
 				LogChangeListEntry(ObjectPair.second, IndentLevel);

@@ -259,7 +259,7 @@ bool FSocketSubsystemAndroid::GetLocalAdapterAddresses(TArray<TSharedPtr<FIntern
 		else
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogSockets, Warning, "ioctl( ,SIOGCIFCONF, ) failed, errno=%d (%ls)", ErrNo, ANSI_TO_TCHAR(strerror(ErrNo)));
+			UE_LOGF(LogSockets, Warning, "ioctl( ,SIOGCIFCONF, ) failed, errno=%d (%s)", ErrNo, strerror(ErrNo));
 			bSuccess = false;
 		}
 

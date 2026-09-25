@@ -266,11 +266,11 @@ void UMassEntitySettings::AddToActiveProcessorsList(TSubclassOf<UMassProcessor> 
 	{
 		if (ProcessorClass == UMassCompositeProcessor::StaticClass())
 		{
-			UE_MASS_DEBUG_LOGF(this, LogMass, Log, "%ls adding MassCompositeProcessor to the global processor list is unsupported", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_MASS_DEBUG_LOGF(this, LogMass, Log, "%s adding MassCompositeProcessor to the global processor list is unsupported", __FUNCTION__);
 		}
 		else if (ProcessorClass->HasAnyClassFlags(CLASS_Abstract))
 		{
-			UE_MASS_DEBUG_LOGF(this, LogMass, Log, "%ls unable to add %ls due to it being an abstract class", ANSI_TO_TCHAR(__FUNCTION__), *ProcessorClass->GetName());
+			UE_MASS_DEBUG_LOGF(this, LogMass, Log, "%s unable to add %ls due to it being an abstract class", __FUNCTION__, *ProcessorClass->GetName());
 		}
 		else if (ProcessorCDOs.Find(ProcessorCDO) != INDEX_NONE)
 		{

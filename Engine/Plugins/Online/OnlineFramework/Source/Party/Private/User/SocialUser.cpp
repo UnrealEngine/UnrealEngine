@@ -680,7 +680,7 @@ void USocialUser::TryBroadcastInitializationComplete()
 			else
 			{
 				//ensureAlwaysMsgf(!IsLocalUser(), TEXT("%s LocalUser %s does not have UserInfo!"), ANSI_TO_TCHAR(__FUNCTION__), *ToDebugString());
-				UE_LOGF(LogParty, Warning, "%ls User %ls does not have UserInfo!", ANSI_TO_TCHAR(__FUNCTION__), *ToDebugString());
+				UE_LOGF(LogParty, Warning, "%s User %ls does not have UserInfo!", __FUNCTION__, *ToDebugString());
 
 				// User is invalid with no open queries
 				// Assume that this means the sought user doesn't exist
@@ -1240,13 +1240,13 @@ FUserPlatform USocialUser::GetCurrentPlatform() const
 		}
 		else
 		{
-			UE_LOGF(LogOnline, VeryVerbose, "%ls - No Presence found for user, searching Party...", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnline, VeryVerbose, "%s - No Presence found for user, searching Party...", __FUNCTION__);
 			if (USocialParty* Party = GetOwningToolkit().GetSocialManager().GetPersistentParty())
 			{
 				if (UPartyMember* PartyMember = Party->GetPartyMember(GetUserId(ESocialSubsystem::Primary)))
 				{
 					const FUserPlatform& PartyMemberPlatform = PartyMember->GetRepData().GetPlatformDataPlatform();
-					UE_LOGF(LogOnline, VeryVerbose, "%ls - Party Member Found for user! RepDataPlatform: %ls", ANSI_TO_TCHAR(__FUNCTION__), *PartyMemberPlatform.ToString());
+					UE_LOGF(LogOnline, VeryVerbose, "%s - Party Member Found for user! RepDataPlatform: %ls", __FUNCTION__, *PartyMemberPlatform.ToString());
 					if (PartyMemberPlatform.IsValid())
 					{
 						PlatformString = PartyMemberPlatform;
@@ -1288,10 +1288,10 @@ FString USocialUser::GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRu
 	switch (DisplayRule)
 	{
 	case EPlatformIconDisplayRule::Always:
-		UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning Platform Tag %ls due to ALWAYS", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), *MarkupTag);
+		UE_LOGF(LogOnline, VeryVerbose, "    %s - User: %ls - Returning Platform Tag %ls due to ALWAYS", __FUNCTION__, *GetDisplayName(), *MarkupTag);
 		return MarkupTag;
 	case EPlatformIconDisplayRule::AlwaysIfDifferent:
-		UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - CrossplayLocalPlatform? %d Returning %ls due to ALWAYSIFDIFFERENT", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), UserPlatform.IsCrossplayWithLocalPlatform(), UserPlatform.IsCrossplayWithLocalPlatform() ? *MarkupTag : TEXT(""));
+		UE_LOGF(LogOnline, VeryVerbose, "    %s - User: %ls - CrossplayLocalPlatform? %d Returning %ls due to ALWAYSIFDIFFERENT", __FUNCTION__, *GetDisplayName(), UserPlatform.IsCrossplayWithLocalPlatform(), UserPlatform.IsCrossplayWithLocalPlatform() ? *MarkupTag : TEXT(""));
 		if (!UserPlatform.IsCrossplayWithLocalPlatform())
 		{
 			OutLegacyString = TEXT("");
@@ -1311,7 +1311,7 @@ FString USocialUser::GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRu
 		{
 			if (!Party->IsCurrentlyCrossplaying())
 			{
-				UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning nothing due to Not Being In Crossplay with WHENINCROSSPLAYPARTY specified", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogOnline, VeryVerbose, "    %s - User: %ls - Returning nothing due to Not Being In Crossplay with WHENINCROSSPLAYPARTY specified", __FUNCTION__, *GetDisplayName());
 				OutLegacyString = TEXT("");
 				return TEXT("");
 			}
@@ -1322,11 +1322,11 @@ FString USocialUser::GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRu
 	if (DisplayRule == EPlatformIconDisplayRule::AlwaysWhenInCrossplayParty ||
 		(DisplayRule == EPlatformIconDisplayRule::AlwaysIfDifferentWhenInCrossplayParty && bIsCrossplayWithMe))
 	{
-		UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning Platform Tag %ls, DisplayRule: %d, bIsCrossplayWithMe: %d", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), *MarkupTag, (int32)DisplayRule, bIsCrossplayWithMe);
+		UE_LOGF(LogOnline, VeryVerbose, "    %s - User: %ls - Returning Platform Tag %ls, DisplayRule: %d, bIsCrossplayWithMe: %d", __FUNCTION__, *GetDisplayName(), *MarkupTag, (int32)DisplayRule, bIsCrossplayWithMe);
 		return MarkupTag;
 	}
 
-	UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning nothing, likely due to AlwaysIfDifferentWhenInCrossplayParty and not being different, being in a Crossplay Party, and not being Different", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+	UE_LOGF(LogOnline, VeryVerbose, "    %s - User: %ls - Returning nothing, likely due to AlwaysIfDifferentWhenInCrossplayParty and not being different, being in a Crossplay Party, and not being Different", __FUNCTION__, *GetDisplayName());
 	OutLegacyString = TEXT("");
 	return TEXT("");
 }
@@ -1857,7 +1857,7 @@ void USocialUser::DismissRequestToJoinParty() const
 
 void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod, FString Metadata)
 {
-	UE_LOGF(LogParty, VeryVerbose, "%ls - User [%ls] sent a join request to [%ls] with result[%ls]", ANSI_TO_TCHAR(__FUNCTION__), *LocalUserId.ToDebugString(), *PartyLeaderId.ToDebugString(), ToString(Result));
+	UE_LOGF(LogParty, VeryVerbose, "%s - User [%ls] sent a join request to [%ls] with result[%ls]", __FUNCTION__, *LocalUserId.ToDebugString(), *PartyLeaderId.ToDebugString(), ToString(Result));
 
 	if (Result == ERequestToJoinPartyCompletionResult::Succeeded)
 	{

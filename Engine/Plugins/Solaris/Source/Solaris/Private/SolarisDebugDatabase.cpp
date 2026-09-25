@@ -463,7 +463,7 @@ void FSolarisClientDebugData::LogMemoryStats(const TCHAR* OwnerPath) const
 	UE_LOGF(
 		LogSolarisDebugDatabase,
 		Verbose,
-		"VerseDebugDataClientBreakdown\t%s\tTotal=%" SIZE_T_FMT "\tClient=%" SIZE_T_FMT
+		"VerseDebugDataClientBreakdown\t%ls\tTotal=%" SIZE_T_FMT "\tClient=%" SIZE_T_FMT
 		"\tSnippetPaths=%" SIZE_T_FMT "\tSnippetPathText=%" SIZE_T_FMT
 		"\tCollisionLookup=%" SIZE_T_FMT "\tCollisionFunctionNameText=%" SIZE_T_FMT
 		"\tFunctions=%" SIZE_T_FMT
@@ -472,7 +472,7 @@ void FSolarisClientDebugData::LogMemoryStats(const TCHAR* OwnerPath) const
 		"\tNumSnippets=%d\tNumFunctions=%d"
 		"\tNumSmallTracepoints=%d\tNumLargeTracepoints=%d\tNumCollisionFunctions=%d"
 		"\tMaxByteCodeOffset=%u\tMaxSnippetIndex=%u\tMaxRow=%u\tMaxColumn=%u",
-		TCHAR_TO_UTF8(OwnerPath ? OwnerPath : TEXT("")),
+		OwnerPath ? OwnerPath : TEXT(""),
 		Stats.GetTotalBytes(),
 		Stats.ClientBytes,
 		Stats.SnippetPathsBytes,

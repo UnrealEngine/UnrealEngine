@@ -184,8 +184,8 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 	UBehaviorTreeComponent* BTComponent = MyOwner ? MyOwner->FindComponentByClass<UBehaviorTreeComponent>() : NULL;
 	if (!BTComponent)
 	{
-		UE_LOGF(LogBehaviorTree, Warning, "%ls [%ls]: Unable to find behavior tree to notify about finished query!"
-			, ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(MyOwner));
+		UE_LOGF(LogBehaviorTree, Warning, "%s [%ls]: Unable to find behavior tree to notify about finished query!"
+			, __FUNCTION__, *GetNameSafe(MyOwner));
 		return;
 	}
 
@@ -196,8 +196,8 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 	FBTUseSOTaskMemory* MyMemory = reinterpret_cast<FBTUseSOTaskMemory*>(RawMemory);
 	if (MyMemory->EQSRequestID != QueryResult.QueryID)
 	{
-		UE_VLOG_UELOGF(BTComponent, LogBehaviorTree, Log, "%ls [%ls] ignoring EQS result due to QueryID mismatch."
-			, ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(MyOwner));
+		UE_VLOG_UELOGF(BTComponent, LogBehaviorTree, Log, "%s [%ls] ignoring EQS result due to QueryID mismatch."
+			, __FUNCTION__, *GetNameSafe(MyOwner));
 
 		check(MyMemory->EQSRequestID != INDEX_NONE)
 
@@ -205,8 +205,8 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 	}
 	else if (QueryResult.IsAborted())
 	{
-		UE_VLOG_UELOGF(BTComponent, LogBehaviorTree, Log, "%ls [%ls] observed EQS query finished as Aborted. Aborting the BT node as well."
-			, ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(MyOwner));
+		UE_VLOG_UELOGF(BTComponent, LogBehaviorTree, Log, "%s [%ls] observed EQS query finished as Aborted. Aborting the BT node as well."
+			, __FUNCTION__, *GetNameSafe(MyOwner));
 
 		FinishLatentTask(*BTComponent, EBTNodeResult::Aborted);
 		return;

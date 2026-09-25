@@ -70,7 +70,7 @@ namespace
 		if (timer_gettime(TimerId, &HeartBeatTime) == -1)
 		{
 			int Errno = errno;
-			UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_gettime() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
+			UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_gettime() errno=%d (%s)", Errno, strerror(Errno));
 		}
 
 		return HeartBeatTime.it_value;
@@ -105,7 +105,7 @@ void FUnixSignalGameHitchHeartBeat::Init()
 	if (!bActionCreated)
 	{
 		const int Errno = errno;
-		UE_LOGF(LogUnixHeartBeat, Warning, "Failed to sigaction() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
+		UE_LOGF(LogUnixHeartBeat, Warning, "Failed to sigaction() errno=%d (%s)", Errno, strerror(Errno));
 	}
 
 	struct sigevent SignalEvent;
@@ -117,7 +117,7 @@ void FUnixSignalGameHitchHeartBeat::Init()
 	if (!bTimerCreated)
 	{
 		const int Errno = errno;
-		UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_create() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
+		UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_create() errno=%d (%s)", Errno, strerror(Errno));
 	}
 
 	float CmdLine_HitchDurationS = 0.0;
@@ -212,7 +212,7 @@ void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
 			if (timer_settime(TimerId, 0, &HeartBeatTime, nullptr) == -1)
 			{
 				int Errno = errno;
-				UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_settime() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
+				UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_settime() errno=%d (%s)", Errno, strerror(Errno));
 			}
 		}
 	}
@@ -253,7 +253,7 @@ void FUnixSignalGameHitchHeartBeat::SuspendHeartBeat()
 			if (timer_settime(TimerId, 0, &DisarmTime, nullptr) == -1)
 			{
 				int Errno = errno;
-				UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_settime() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
+				UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_settime() errno=%d (%s)", Errno, strerror(Errno));
 			}
 		};
 

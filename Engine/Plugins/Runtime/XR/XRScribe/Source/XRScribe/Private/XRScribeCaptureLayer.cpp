@@ -53,7 +53,7 @@ static void GetProcAddrHelper(PFN_xrGetInstanceProcAddr GetProcAddr, XrInstance 
 	
 	if (GetResult != XrResult::XR_SUCCESS)
 	{
-		UE_LOGF(LogXRScribeCapture, Warning, "Failed to obtain proc address for %ls", ANSI_TO_TCHAR(FuncName));
+		UE_LOGF(LogXRScribeCapture, Warning, "Failed to obtain proc address for %s", FuncName);
 	}
 }
 

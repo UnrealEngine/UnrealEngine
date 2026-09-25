@@ -81,22 +81,22 @@ namespace Mdl
 			{
 				case mi::base::MESSAGE_SEVERITY_FATAL:
 					Messages.Emplace(MDLImporterLogging::EMessageSeverity::Error, FString(UTF8_TO_TCHAR(Message)));
-					UE_LOGF(LogMDLImporter, Fatal, "topic: %ls, %ls", UTF8_TO_TCHAR(ModuleCategory), UTF8_TO_TCHAR(Message));
+					UE_LOGF(LogMDLImporter, Fatal, "topic: %s, %s", ModuleCategory, Message);
 					break;
 				case mi::base::MESSAGE_SEVERITY_ERROR:
 					Messages.Emplace(MDLImporterLogging::EMessageSeverity::Error, FString(UTF8_TO_TCHAR(Message)));
-					UE_LOGF(LogMDLImporter, Error, "topic: %ls, %ls", UTF8_TO_TCHAR(ModuleCategory), UTF8_TO_TCHAR(Message));
+					UE_LOGF(LogMDLImporter, Error, "topic: %s, %s", ModuleCategory, Message);
 					break;
 				case mi::base::MESSAGE_SEVERITY_WARNING:
 					Messages.Emplace(MDLImporterLogging::EMessageSeverity::Warning, FString(UTF8_TO_TCHAR(Message)));
-					UE_LOGF(LogMDLImporter, Warning, "topic: %ls, %ls", UTF8_TO_TCHAR(ModuleCategory), UTF8_TO_TCHAR(Message));
+					UE_LOGF(LogMDLImporter, Warning, "topic: %s, %s", ModuleCategory, Message);
 					break;
 				case mi::base::MESSAGE_SEVERITY_INFO:
-					UE_LOGF(LogMDLImporter, Log, "topic: %ls, %ls", UTF8_TO_TCHAR(ModuleCategory), UTF8_TO_TCHAR(Message));
+					UE_LOGF(LogMDLImporter, Log, "topic: %s, %s", ModuleCategory, Message);
 					break;
 				case mi::base::MESSAGE_SEVERITY_VERBOSE:
 				case mi::base::MESSAGE_SEVERITY_DEBUG:
-					UE_LOGF(LogMDLImporter, Verbose, "topic: %ls, %ls", UTF8_TO_TCHAR(ModuleCategory), UTF8_TO_TCHAR(Message));
+					UE_LOGF(LogMDLImporter, Verbose, "topic: %s, %s", ModuleCategory, Message);
 					break;
 				default:
 					break;
@@ -146,8 +146,8 @@ namespace Mdl
 			}
 			else
 			{
-				UE_LOGF(LogMDLImporter, Error, "Error: Library version %ls does not match header version %ls.",
-				       ANSI_TO_TCHAR(Version->get_product_version()), ANSI_TO_TCHAR(MI_NEURAYLIB_PRODUCT_VERSION_STRING));
+				UE_LOGF(LogMDLImporter, Error, "Error: Library version %s does not match header version %s.",
+				       Version->get_product_version(), MI_NEURAYLIB_PRODUCT_VERSION_STRING);
 			}
 
 			return false;
@@ -370,12 +370,12 @@ namespace Mdl
 		mi::base::Handle<const mi::neuraylib::IVersion> Version(NeurayHandle->get_api_component<const mi::neuraylib::IVersion>());
 
 		UE_LOGF(LogMDLImporter, Log, "MDL SDK header version          = %ls", TEXT(MI_NEURAYLIB_PRODUCT_VERSION_STRING));
-		UE_LOGF(LogMDLImporter, Log, "MDL SDK library product name    = %ls", UTF8_TO_TCHAR(Version->get_product_name()));
-		UE_LOGF(LogMDLImporter, Log, "MDL SDK library product version = %ls", UTF8_TO_TCHAR(Version->get_product_version()));
-		UE_LOGF(LogMDLImporter, Log, "MDL SDK library build number    = %ls", UTF8_TO_TCHAR(Version->get_build_number()));
-		UE_LOGF(LogMDLImporter, Log, "MDL SDK library build date      = %ls", UTF8_TO_TCHAR(Version->get_build_date()));
-		UE_LOGF(LogMDLImporter, Log, "MDL SDK library build platform  = %ls", UTF8_TO_TCHAR(Version->get_build_platform()));
-		UE_LOGF(LogMDLImporter, Log, "MDL SDK library version string  = \"%ls\"", UTF8_TO_TCHAR(Version->get_string()));
+		UE_LOGF(LogMDLImporter, Log, "MDL SDK library product name    = %s", Version->get_product_name());
+		UE_LOGF(LogMDLImporter, Log, "MDL SDK library product version = %s", Version->get_product_version());
+		UE_LOGF(LogMDLImporter, Log, "MDL SDK library build number    = %s", Version->get_build_number());
+		UE_LOGF(LogMDLImporter, Log, "MDL SDK library build date      = %s", Version->get_build_date());
+		UE_LOGF(LogMDLImporter, Log, "MDL SDK library build platform  = %s", Version->get_build_platform());
+		UE_LOGF(LogMDLImporter, Log, "MDL SDK library version string  = \"%s\"", Version->get_string());
 
 		mi::base::Uuid NeurayIdLibArray  = Version->get_neuray_iid();
 		mi::base::Uuid NeurayIdInterface = mi::neuraylib::INeuray::IID();

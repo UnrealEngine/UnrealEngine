@@ -33,7 +33,7 @@ void USocialToolkit::CanReceiveInviteFrom(USocialUser& User, const FUserPlatform
 					FUniqueNetIdRepl SocialUserPlatformId = User.GetUserId(ESocialSubsystem::Platform);
 					if (ensure(SocialUserPlatformId.IsValid() && (SocialUserPlatformId.GetType() == GDK_SUBSYSTEM)))
 					{
-						UE_LOGF(LogParty, Log, "%ls Inviter=[%ls] InviterPlatformId=[%ls] checking XBL invite permissions", ANSI_TO_TCHAR(__FUNCTION__), *User.ToDebugString(), *SocialUserPlatformId->ToDebugString());
+						UE_LOGF(LogParty, Log, "%s Inviter=[%ls] InviterPlatformId=[%ls] checking XBL invite permissions", __FUNCTION__, *User.ToDebugString(), *SocialUserPlatformId->ToDebugString());
 
 						// GDK user, so check with the "other GDK user" api
 						const FUniqueNetIdRef& SocialUserPlatformNetIdRef = SocialUserPlatformId.GetUniqueNetId().ToSharedRef();
@@ -59,13 +59,13 @@ void USocialToolkit::CanReceiveInviteFrom(USocialUser& User, const FUserPlatform
 					}
 					else
 					{
-						UE_LOGF(LogParty, Warning, "%ls SocialUserPlatformId=[%ls] ExternalAccountTypes match, but NetId unexpected", ANSI_TO_TCHAR(__FUNCTION__), *SocialUserPlatformId.ToDebugString());
+						UE_LOGF(LogParty, Warning, "%s SocialUserPlatformId=[%ls] ExternalAccountTypes match, but NetId unexpected", __FUNCTION__, *SocialUserPlatformId.ToDebugString());
 					}
 				}
 				else if (LocalExternalAccountType != InviterExternalAccountType
 					&& USocialSettingsXbl::ShouldApplyPlatformInvitePermissionsCrossplay())
 				{
-					UE_LOGF(LogParty, Log, "%ls Inviter=[%ls] checking crossplay invite permissions", ANSI_TO_TCHAR(__FUNCTION__), *User.ToDebugString());
+					UE_LOGF(LogParty, Log, "%s Inviter=[%ls] checking crossplay invite permissions", __FUNCTION__, *User.ToDebugString());
 
 					// Crossplay user, so check with crossplay api
 					const XblAnonymousUserType UserType = User.IsFriend(ESocialSubsystem::Primary) ? XblAnonymousUserType::CrossNetworkFriend : XblAnonymousUserType::CrossNetworkUser;
@@ -91,17 +91,17 @@ void USocialToolkit::CanReceiveInviteFrom(USocialUser& User, const FUserPlatform
 			}
 			else
 			{
-				UE_LOGF(LogParty, Warning, "%ls LocalUserPlatformId=[%ls] invalid", ANSI_TO_TCHAR(__FUNCTION__), *LocalUserPlatformId.ToDebugString());
+				UE_LOGF(LogParty, Warning, "%s LocalUserPlatformId=[%ls] invalid", __FUNCTION__, *LocalUserPlatformId.ToDebugString());
 			}
 		}
 		else
 		{
-			UE_LOGF(LogParty, Warning, "%ls UserInterface=nullptr", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogParty, Warning, "%s UserInterface=nullptr", __FUNCTION__);
 		}
 	}
 	else
 	{
-		UE_LOGF(LogParty, Warning, "%ls OssGDK=nullptr", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogParty, Warning, "%s OssGDK=nullptr", __FUNCTION__);
 	}
 
 	if (!bQueryStarted)

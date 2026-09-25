@@ -89,10 +89,10 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 		if (SymbolFileFD == -1)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: open() failed on path %ls errno=%d (%ls)",
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: open() failed on path %ls errno=%d (%s)",
 				*ModuleSymbolPath,
 				ErrNo,
-				UTF8_TO_TCHAR(strerror(ErrNo)));
+				strerror(ErrNo));
 		}
 		else
 		{
@@ -143,9 +143,9 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 				if (BytesRead == -1)
 				{
 					int ErrNo = errno;
-					UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: read() failed, errno=%d (%ls)",
+					UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: read() failed, errno=%d (%s)",
 						ErrNo,
-						UTF8_TO_TCHAR(strerror(ErrNo)));
+						strerror(ErrNo));
 				}
 			}
 			else

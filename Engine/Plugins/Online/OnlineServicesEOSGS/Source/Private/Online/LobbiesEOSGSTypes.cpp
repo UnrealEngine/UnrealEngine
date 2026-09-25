@@ -188,22 +188,22 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>> FLobbyDetailsEOS::Crea
 	EOS_EResult EOSResult = EOS_Lobby_CopyLobbyDetailsHandle(Prerequisites->LobbyInterfaceHandle, &Options, &LobbyDetailsHandle);
 	if (EOSResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromLobbyId] EOS_Lobby_CopyLobbyDetailsHandle Failed: User[%ls], Lobby[%ls], Result[%ls]",
-			*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyIdEOS), *ToLogString(EOSResult));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromLobbyId] EOS_Lobby_CopyLobbyDetailsHandle Failed: User[%ls], Lobby[%s], Result[%ls]",
+			*ToLogString(LocalAccountId), LobbyIdEOS, *ToLogString(EOSResult));
 		return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(Errors::FromEOSResult(EOSResult));
 	}
 
 	TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsInfoEOS>> LobbyDetailsInfoResult = FLobbyDetailsInfoEOS::Create(LobbyDetailsHandle);
 	if (LobbyDetailsInfoResult.IsError())
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromLobbyId] FLobbyDetailsInfoEOS::Create Failed: User[%ls], Lobby[%ls], Result[%ls]",
-			*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyIdEOS), *ToLogString(EOSResult));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromLobbyId] FLobbyDetailsInfoEOS::Create Failed: User[%ls], Lobby[%s], Result[%ls]",
+			*ToLogString(LocalAccountId), LobbyIdEOS, *ToLogString(EOSResult));
 		EOS_LobbyDetails_Release(LobbyDetailsHandle);
 		return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MoveTemp(LobbyDetailsInfoResult.GetErrorValue()));
 	}
 
-	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromLobbyId] Succeeded: User[%ls], Lobby[%ls]",
-		*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyIdEOS));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromLobbyId] Succeeded: User[%ls], Lobby[%s]",
+		*ToLogString(LocalAccountId), LobbyIdEOS);
 	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MakeShared<FLobbyDetailsEOS>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Active, LobbyDetailsHandle));
 }
 
@@ -230,22 +230,22 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>> FLobbyDetailsEOS::Crea
 	EOS_EResult EOSResult = EOS_Lobby_CopyLobbyDetailsHandleByInviteId(Prerequisites->LobbyInterfaceHandle, &Options, &LobbyDetailsHandle);
 	if (EOSResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromInviteId] EOS_Lobby_CopyLobbyDetailsHandleByInviteId Failed: User[%ls], InviteId[%ls], Result[%ls]",
-			*ToLogString(LocalAccountId), UTF8_TO_TCHAR(InviteId), *ToLogString(EOSResult));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromInviteId] EOS_Lobby_CopyLobbyDetailsHandleByInviteId Failed: User[%ls], InviteId[%s], Result[%ls]",
+			*ToLogString(LocalAccountId), InviteId, *ToLogString(EOSResult));
 		return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(Errors::FromEOSResult(EOSResult));
 	}
 
 	TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsInfoEOS>> LobbyDetailsInfoResult = FLobbyDetailsInfoEOS::Create(LobbyDetailsHandle);
 	if (LobbyDetailsInfoResult.IsError())
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromInviteId] FLobbyDetailsInfoEOS::Create Failed: User[%ls], InviteId[%ls], Result[%ls]",
-			*ToLogString(LocalAccountId), UTF8_TO_TCHAR(InviteId), *LobbyDetailsInfoResult.GetErrorValue().GetLogString());
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::CreateFromInviteId] FLobbyDetailsInfoEOS::Create Failed: User[%ls], InviteId[%s], Result[%ls]",
+			*ToLogString(LocalAccountId), InviteId, *LobbyDetailsInfoResult.GetErrorValue().GetLogString());
 		EOS_LobbyDetails_Release(LobbyDetailsHandle);
 		return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MoveTemp(LobbyDetailsInfoResult.GetErrorValue()));
 	}
 
-	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromInviteId] Succeeded: User[%ls], InviteId[%ls], Lobby[%ls]",
-		*ToLogString(LocalAccountId), UTF8_TO_TCHAR(InviteId), UTF8_TO_TCHAR(LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS()));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromInviteId] Succeeded: User[%ls], InviteId[%s], Lobby[%s]",
+		*ToLogString(LocalAccountId), InviteId, LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS());
 	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MakeShared<FLobbyDetailsEOS>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Invite, LobbyDetailsHandle));
 }
 
@@ -278,8 +278,8 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>> FLobbyDetailsEOS::Crea
 		return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MoveTemp(LobbyDetailsInfoResult.GetErrorValue()));
 	}
 
-	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromUiEventId] Succeeded: User[%ls], Lobby[%ls]",
-		*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS()));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromUiEventId] Succeeded: User[%ls], Lobby[%s]",
+		*ToLogString(LocalAccountId), LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS());
 	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MakeShared<FLobbyDetailsEOS>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::UiEvent, LobbyDetailsHandle));
 }
 
@@ -313,8 +313,8 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>> FLobbyDetailsEOS::Crea
 		return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MoveTemp(LobbyDetailsInfoResult.GetErrorValue()));
 	}
 
-	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromSearchResult] Succeeded: User[%ls], Lobby[%ls]",
-		*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS()));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::CreateFromSearchResult] Succeeded: User[%ls], Lobby[%s]",
+		*ToLogString(LocalAccountId), LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS());
 	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>>(MakeShared<FLobbyDetailsEOS>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Search, LobbyDetailsHandle));
 }
 
@@ -342,8 +342,8 @@ TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::Ge
 {
 	if (!Prerequisites->ResolverInterface)
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbySnapshot] Failed: Resolver interface missing. Lobby[%ls]",
-			UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbySnapshot] Failed: Resolver interface missing. Lobby[%s]",
+			GetInfo()->GetLobbyIdEOS());
 		return MakeFulfilledPromise<TDefaultErrorResultInternal<FLobbyServiceSnapshot>>(Errors::MissingInterface()).GetFuture();
 	}
 
@@ -399,8 +399,8 @@ TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::Ge
 	{
 		if (MemberProductUserIds->Num() != ResolvedAccountIds.Num())
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbySnapshot] ResolveAccountIds Failed: Expected Count[%d], Received Count[%d], Lobby[%ls]",
-				MemberProductUserIds->Num(), ResolvedAccountIds.Num(), UTF8_TO_TCHAR(StrongThis->GetInfo()->GetLobbyIdEOS()));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbySnapshot] ResolveAccountIds Failed: Expected Count[%d], Received Count[%d], Lobby[%s]",
+				MemberProductUserIds->Num(), ResolvedAccountIds.Num(), StrongThis->GetInfo()->GetLobbyIdEOS());
 			Promise.EmplaceValue(Errors::Unknown());
 			return;
 		}
@@ -448,8 +448,8 @@ TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::Ge
 				EOS_EResult EOSResult = EOS_LobbyDetails_CopyAttributeByIndex(StrongThis->LobbyDetailsHandle, &CopyAttributeByIndexOptions, &LobbyAttribute);
 				if (EOSResult != EOS_EResult::EOS_Success)
 				{
-					UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbySnapshot] EOS_LobbyDetails_CopyAttributeByIndex Failed: Lobby[%ls], Result[%ls]",
-						UTF8_TO_TCHAR(StrongThis->GetInfo()->GetLobbyIdEOS()), *LexToString(EOSResult));
+					UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbySnapshot] EOS_LobbyDetails_CopyAttributeByIndex Failed: Lobby[%s], Result[%ls]",
+						StrongThis->GetInfo()->GetLobbyIdEOS(), *LexToString(EOSResult));
 					Promise.EmplaceValue(Errors::FromEOSResult(EOSResult));
 					return;
 				}
@@ -459,8 +459,8 @@ TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::Ge
 			}
 		}
 
-		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::GetLobbySnapshot] Succeeded: Lobby[%ls]",
-			UTF8_TO_TCHAR(StrongThis->GetInfo()->GetLobbyIdEOS()));
+		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::GetLobbySnapshot] Succeeded: Lobby[%s]",
+			StrongThis->GetInfo()->GetLobbyIdEOS());
 		Promise.EmplaceValue(MoveTemp(LobbyServiceSnapshot));
 	});
 
@@ -499,8 +499,8 @@ TDefaultErrorResultInternal<FLobbyMemberServiceSnapshot> FLobbyDetailsEOS::GetLo
 			EOS_EResult EOSResult = EOS_LobbyDetails_CopyMemberAttributeByIndex(LobbyDetailsHandle, &CopyMemberAttributeByIndexOptions, &LobbyAttribute);
 			if (EOSResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbyMemberSnapshot] EOS_LobbyDetails_CopyMemberAttributeByIndex Failed: Member[%ls], Lobby[%ls], Result[%ls]",
-					*ToLogString(MemberAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *LexToString(EOSResult));
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::GetLobbyMemberSnapshot] EOS_LobbyDetails_CopyMemberAttributeByIndex Failed: Member[%ls], Lobby[%s], Result[%ls]",
+					*ToLogString(MemberAccountId), GetInfo()->GetLobbyIdEOS(), *LexToString(EOSResult));
 				return TDefaultErrorResultInternal<FLobbyMemberServiceSnapshot>(Errors::FromEOSResult(EOSResult));
 			}
 
@@ -509,8 +509,8 @@ TDefaultErrorResultInternal<FLobbyMemberServiceSnapshot> FLobbyDetailsEOS::GetLo
 		}
 	}
 
-	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::GetLobbyMemberSnapshot] Succeeded: Member[%ls], Lobby[%ls]",
-		*ToLogString(MemberAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::GetLobbyMemberSnapshot] Succeeded: Member[%ls], Lobby[%s]",
+		*ToLogString(MemberAccountId), GetInfo()->GetLobbyIdEOS());
 	return TDefaultErrorResultInternal<FLobbyMemberServiceSnapshot>(MoveTemp(LobbyMemberServcieSnapshot));
 }
 
@@ -533,8 +533,8 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 	EOS_EResult EOSResult = EOS_Lobby_UpdateLobbyModification(Prerequisites->LobbyInterfaceHandle, &ModificationOptions, &LobbyModificationHandle);
 	if (EOSResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_Lobby_UpdateLobbyModification Failed: User[%ls], Lobby[%ls], Result[%ls]",
-			*ToLogString(LocalAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *LexToString(EOSResult));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_Lobby_UpdateLobbyModification Failed: User[%ls], Lobby[%s], Result[%ls]",
+			*ToLogString(LocalAccountId), GetInfo()->GetLobbyIdEOS(), *LexToString(EOSResult));
 		return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
 	}
 
@@ -549,8 +549,8 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 		EOSResult = EOS_LobbyModification_SetPermissionLevel(LobbyModificationHandle, &SetPermissionOptions);
 		if (EOSResult != EOS_EResult::EOS_Success)
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_SetPermissionLevel Failed: User[%ls], Lobby[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *LexToString(EOSResult));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_SetPermissionLevel Failed: User[%ls], Lobby[%s], Result[%ls]",
+				*ToLogString(LocalAccountId), GetInfo()->GetLobbyIdEOS(), *LexToString(EOSResult));
 			return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
 		}
 	}
@@ -605,8 +605,8 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 		EOSResult = EOS_LobbyModification_AddAttribute(LobbyModificationHandle, &AddAttributeOptions);
 		if (EOSResult != EOS_EResult::EOS_Success)
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_AddAttribute Failed: User[%ls], Lobby[%ls], Key[%ls], Value[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *UpdatedAttribute.Key.ToString().ToLower(), *ToLogString(UpdatedAttribute.Value.Value), *LexToString(EOSResult));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_AddAttribute Failed: User[%ls], Lobby[%s], Key[%ls], Value[%ls], Result[%ls]",
+				*ToLogString(LocalAccountId), GetInfo()->GetLobbyIdEOS(), *UpdatedAttribute.Key.ToString().ToLower(), *ToLogString(UpdatedAttribute.Value.Value), *LexToString(EOSResult));
 			return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
 		}
 	}
@@ -624,8 +624,8 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 		EOSResult = EOS_LobbyModification_RemoveAttribute(LobbyModificationHandle, &RemoveAttributeOptions);
 		if (EOSResult != EOS_EResult::EOS_Success)
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_RemoveAttribute Failed: User[%ls], Lobby[%ls], Key[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *RemovedAttribute.ToString().ToLower(), *LexToString(EOSResult));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_RemoveAttribute Failed: User[%ls], Lobby[%s], Key[%ls], Result[%ls]",
+				*ToLogString(LocalAccountId), GetInfo()->GetLobbyIdEOS(), *RemovedAttribute.ToString().ToLower(), *LexToString(EOSResult));
 			return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
 		}
 	}
@@ -644,8 +644,8 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 		EOSResult = EOS_LobbyModification_AddMemberAttribute(LobbyModificationHandle, &AddMemberAttributeOptions);
 		if (EOSResult != EOS_EResult::EOS_Success)
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyMemberDataUpdateFromLocalChanges] EOS_LobbyModification_AddMemberAttribute Failed: User[%ls], Lobby[%ls], Key[%ls], Value[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *UpdatedAttribute.Key.ToString().ToLower(), *ToLogString(UpdatedAttribute.Value.Value), *LexToString(EOSResult));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyMemberDataUpdateFromLocalChanges] EOS_LobbyModification_AddMemberAttribute Failed: User[%ls], Lobby[%s], Key[%ls], Value[%ls], Result[%ls]",
+				*ToLogString(LocalAccountId), GetInfo()->GetLobbyIdEOS(), *UpdatedAttribute.Key.ToString().ToLower(), *ToLogString(UpdatedAttribute.Value.Value), *LexToString(EOSResult));
 			return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
 		}
 	}
@@ -663,8 +663,8 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 		EOSResult = EOS_LobbyModification_RemoveMemberAttribute(LobbyModificationHandle, &RemoveMemberAttributeOptions);
 		if (EOSResult != EOS_EResult::EOS_Success)
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyMemberDataUpdateFromLocalChanges] EOS_LobbyModification_RemoveMemberAttribute Failed: User[%ls], Lobby[%ls], Key[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *RemovedAttribute.ToString().ToLower(), *LexToString(EOSResult));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyMemberDataUpdateFromLocalChanges] EOS_LobbyModification_RemoveMemberAttribute Failed: User[%ls], Lobby[%s], Key[%ls], Result[%ls]",
+				*ToLogString(LocalAccountId), GetInfo()->GetLobbyIdEOS(), *RemovedAttribute.ToString().ToLower(), *LexToString(EOSResult));
 			return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
 		}
 	}
@@ -683,13 +683,13 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 	{
 		if (Data->ResultCode != EOS_EResult::EOS_Success && Data->ResultCode != EOS_EResult::EOS_NoChange)
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_Lobby_UpdateLobby Failed: User[%ls], Lobby[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyInfo->GetLobbyIdEOS()), *LexToString(Data->ResultCode));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_Lobby_UpdateLobby Failed: User[%ls], Lobby[%s], Result[%ls]",
+				*ToLogString(LocalAccountId), LobbyInfo->GetLobbyIdEOS(), *LexToString(Data->ResultCode));
 		}
 		else
 		{
-			UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] Succeeded: User[%ls], Lobby[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyInfo->GetLobbyIdEOS()), *LexToString(Data->ResultCode));
+			UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] Succeeded: User[%ls], Lobby[%s], Result[%ls]",
+				*ToLogString(LocalAccountId), LobbyInfo->GetLobbyIdEOS(), *LexToString(Data->ResultCode));
 		}
 
 		Promise.EmplaceValue(Data->ResultCode);
@@ -737,8 +737,8 @@ FLobbyDetailsInfoEOS::FLobbyDetailsInfoEOS(FLobbyDetailsInfoPtr&& InLobbyDetails
 
 	if (!BucketId.IsValid())
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsInfoEOS] Failed: Unable to parse lobby bucket id. Lobby[%ls], Bucket[%ls]",
-			UTF8_TO_TCHAR(LobbyDetailsInfo->LobbyId), UTF8_TO_TCHAR(LobbyDetailsInfo->BucketId));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyDetailsInfoEOS] Failed: Unable to parse lobby bucket id. Lobby[%s], Bucket[%s]",
+			LobbyDetailsInfo->LobbyId, LobbyDetailsInfo->BucketId);
 	}
 }
 
@@ -866,8 +866,8 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> FLobbyDataEOS::C
 			return;
 		}
 
-		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDataEOS::Create] Succeeded: Lobby[%ls]",
-			UTF8_TO_TCHAR(LobbyDetails->GetInfo()->GetLobbyIdEOS()));
+		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDataEOS::Create] Succeeded: Lobby[%s]",
+			LobbyDetails->GetInfo()->GetLobbyIdEOS());
 		Promise.EmplaceValue(MakeShared<FLobbyDataEOS>(
 			NewLobbyClientData,
 			LobbyDetails->GetInfo(),
@@ -956,16 +956,16 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> FLobbyDataRegist
 		TSharedPtr<FLobbyDataRegistryEOS> StrongThis = WeakThis.Pin();
 		if (!StrongThis.IsValid())
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataRegistryEOS::FindOrCreateFromLobbyDetails] Failed: FLobbyDataRegistryEOS has been destroyed. User[%ls], Lobby[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyDetails->GetInfo()->GetLobbyIdEOS()), *Result.GetErrorValue().GetLogString());
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataRegistryEOS::FindOrCreateFromLobbyDetails] Failed: FLobbyDataRegistryEOS has been destroyed. User[%ls], Lobby[%s], Result[%ls]",
+				*ToLogString(LocalAccountId), LobbyDetails->GetInfo()->GetLobbyIdEOS(), *Result.GetErrorValue().GetLogString());
 			Promise.EmplaceValue(Errors::NotFound());
 			return;
 		}
 
 		if (Result.IsError())
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataRegistryEOS::FindOrCreateFromLobbyDetails] FLobbyDataEOS::Create Failed: User[%ls], Lobby[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(LobbyDetails->GetInfo()->GetLobbyIdEOS()), *Result.GetErrorValue().GetLogString());
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyDataRegistryEOS::FindOrCreateFromLobbyDetails] FLobbyDataEOS::Create Failed: User[%ls], Lobby[%s], Result[%ls]",
+				*ToLogString(LocalAccountId), LobbyDetails->GetInfo()->GetLobbyIdEOS(), *Result.GetErrorValue().GetLogString());
 			Promise.EmplaceValue(MoveTemp(Result.GetErrorValue()));
 			return;
 		}
@@ -1017,8 +1017,8 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyInviteDataEOS>>> FLobbyInvi
 	TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEOS>> LobbyDetailsResult = FLobbyDetailsEOS::CreateFromInviteId(Prerequisites, LocalAccountId, InviteIdEOS);
 	if (LobbyDetailsResult.IsError())
 	{
-		UE_LOGF(LogOnlineServices, Warning, "[FLobbyInviteDataEOS::CreateFromInviteId] FLobbyDetailsEOS::CreateFromInviteId Failed: User[%ls], InviteId[%ls], Result[%ls]",
-			*ToLogString(LocalAccountId), UTF8_TO_TCHAR(InviteIdEOS), *LobbyDetailsResult.GetErrorValue().GetLogString());
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbyInviteDataEOS::CreateFromInviteId] FLobbyDetailsEOS::CreateFromInviteId Failed: User[%ls], InviteId[%s], Result[%ls]",
+			*ToLogString(LocalAccountId), InviteIdEOS, *LobbyDetailsResult.GetErrorValue().GetLogString());
 
 		return MakeFulfilledPromise<TDefaultErrorResultInternal<TSharedRef<FLobbyInviteDataEOS>>>(MoveTemp(LobbyDetailsResult.GetErrorValue())).GetFuture();
 	}
@@ -1034,8 +1034,8 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyInviteDataEOS>>> FLobbyInvi
 	{
 		if (Result.IsError())
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyInviteDataEOS::CreateFromInviteId] FLobbyDataEOS::FindOrCreateFromLobbyDetails Failed: User[%ls], InviteId[%ls], Lobby[%ls], Result[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(InviteId->Get()), UTF8_TO_TCHAR(LobbyDetails->GetInfo()->GetLobbyIdEOS()), *Result.GetErrorValue().GetLogString());
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyInviteDataEOS::CreateFromInviteId] FLobbyDataEOS::FindOrCreateFromLobbyDetails Failed: User[%ls], InviteId[%s], Lobby[%s], Result[%ls]",
+				*ToLogString(LocalAccountId), InviteId->Get(), LobbyDetails->GetInfo()->GetLobbyIdEOS(), *Result.GetErrorValue().GetLogString());
 
 			Promise.EmplaceValue(MoveTemp(Result.GetErrorValue()));
 			return;
@@ -1045,15 +1045,15 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyInviteDataEOS>>> FLobbyInvi
 		const FAccountId SenderAccountId = FindAccountId(LocalAccountId.GetOnlineServicesType(), Sender);
 		if (!SenderAccountId.IsValid())
 		{
-			UE_LOGF(LogOnlineServices, Warning, "[FLobbyInviteDataEOS::CreateFromInviteId] Failed: Unable to find account id for sender. User[%ls], InviteId[%ls], Lobby[%ls]",
-				*ToLogString(LocalAccountId), UTF8_TO_TCHAR(InviteId->Get()), UTF8_TO_TCHAR(LobbyDetails->GetInfo()->GetLobbyIdEOS()));
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbyInviteDataEOS::CreateFromInviteId] Failed: Unable to find account id for sender. User[%ls], InviteId[%s], Lobby[%s]",
+				*ToLogString(LocalAccountId), InviteId->Get(), LobbyDetails->GetInfo()->GetLobbyIdEOS());
 
 			Promise.EmplaceValue(Errors::InvalidState());
 			return;
 		}
 
-		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyInviteDataEOS::CreateFromInviteId] Succeeded: User[%ls], Sender[%ls], InviteId[%ls], Lobby[%ls]",
-			*ToLogString(LocalAccountId), *ToLogString(SenderAccountId), UTF8_TO_TCHAR(InviteId->Get()), *Result.GetOkValue()->GetLobbyIdString());
+		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyInviteDataEOS::CreateFromInviteId] Succeeded: User[%ls], Sender[%ls], InviteId[%s], Lobby[%ls]",
+			*ToLogString(LocalAccountId), *ToLogString(SenderAccountId), InviteId->Get(), *Result.GetOkValue()->GetLobbyIdString());
 		Promise.EmplaceValue(MakeShared<FLobbyInviteDataEOS>(InviteId, LocalAccountId, SenderAccountId, LobbyDetails, Result.GetOkValue()));
 	});
 
@@ -1178,8 +1178,8 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbySearchEOS>>> FLobbySearchEO
 			EOSResult = EOS_LobbySearch_SetParameter(SearchHandle->Get(), &SetParameterOptions);
 			if (EOSResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOGF(LogOnlineServices, Warning, "[FLobbySearchEOS::Create] EOS_LobbySearch_SetParameter Failed: User[%ls], Key[%ls], Result[%ls]",
-					*ToLogString(Params.LocalAccountId), UTF8_TO_TCHAR(EOS_LOBBY_SEARCH_BUCKET_ID), *LexToString(EOSResult));
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbySearchEOS::Create] EOS_LobbySearch_SetParameter Failed: User[%ls], Key[%s], Result[%ls]",
+					*ToLogString(Params.LocalAccountId), EOS_LOBBY_SEARCH_BUCKET_ID, *LexToString(EOSResult));
 				return MakeFulfilledPromise<TDefaultErrorResultInternal<TSharedRef<FLobbySearchEOS>>>(Errors::FromEOSResult(EOSResult)).GetFuture();
 			}
 		}

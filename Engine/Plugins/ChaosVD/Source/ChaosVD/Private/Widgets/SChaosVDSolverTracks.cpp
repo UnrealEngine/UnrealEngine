@@ -68,7 +68,7 @@ void SChaosVDSolverTracks::Construct(const FArguments& InArgs, TWeakPtr<FChaosVD
 	}
 	else
 	{
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Solver tracks constructed with an invalid player controller. The solver tracks widget will not be functional", ANSI_TO_TCHAR(__FUNCTION__))	
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Solver tracks constructed with an invalid player controller. The solver tracks widget will not be functional", __FUNCTION__)	
 	}
 	
 	if (UChaosVDSolverTrackSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDSolverTrackSettings>())

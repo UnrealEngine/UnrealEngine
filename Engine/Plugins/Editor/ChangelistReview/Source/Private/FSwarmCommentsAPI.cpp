@@ -810,7 +810,7 @@ FString FSwarmCommentsAPI::RetrieveSwarmURL(const FString& Username)
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
 		UE_LOGF(LogSourceControl, Error, "P4ERROR: Invalid connection to server.");
-		UE_LOGF(LogSourceControl, Error, "%ls", ANSI_TO_TCHAR(ErrorMsg.Text()));
+		UE_LOGF(LogSourceControl, Error, "%s", ErrorMsg.Text());
 		return {};
 	}
 

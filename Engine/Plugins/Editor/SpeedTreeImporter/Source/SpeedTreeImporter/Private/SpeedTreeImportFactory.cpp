@@ -2004,7 +2004,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 		SpeedTree::CCore SpeedTree;
 		if (!SpeedTree.LoadTree(Buffer, BufferEnd - Buffer, false, false, SpeedTreeImportData->TreeScale))
 		{
-			UE_LOGF(LogSpeedTreeImport, Error, "%ls", ANSI_TO_TCHAR(SpeedTree.GetError( )));
+			UE_LOGF(LogSpeedTreeImport, Error, "%s", SpeedTree.GetError( ));
 		}
 		else
 		{

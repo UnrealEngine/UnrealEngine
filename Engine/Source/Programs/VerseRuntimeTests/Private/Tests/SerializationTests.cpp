@@ -508,8 +508,8 @@ AUTORTFM_DISABLE void TestSerialization(FRunningContext Context, VCell* Cell)
 	{
 		FAnsiStringView InputText((char*)Buffer.GetData(), Buffer.Num());
 		FAnsiStringView OutputText((char*)DupBuffer.GetData(), DupBuffer.Num());
-		UE_LOGF(LogVerseVM, Display, "Input:  %ls", *FString(InputText));
-		UE_LOGF(LogVerseVM, Display, "Output: %ls", *FString(OutputText));
+		UE_LOGF(LogVerseVM, Display, "Input:  %.*s", InputText.Len(), InputText.GetData());
+		UE_LOGF(LogVerseVM, Display, "Output: %.*s", OutputText.Len(), OutputText.GetData());
 
 		V_DIE("Buffers should be the same");
 	}

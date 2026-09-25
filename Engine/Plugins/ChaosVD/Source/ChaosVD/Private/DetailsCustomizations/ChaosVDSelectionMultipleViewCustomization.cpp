@@ -21,7 +21,7 @@ void FChaosVDSelectionMultipleViewCustomization::CustomizeDetails(IDetailLayoutB
 
 	if (!ensure(StructsBeingCustomized.Num() == 1))
 	{
-		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] [%d] objects were selectioned but this customization panel only support single object selection.", ANSI_TO_TCHAR(__FUNCTION__), StructsBeingCustomized.Num())
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] [%d] objects were selectioned but this customization panel only support single object selection.", __FUNCTION__, StructsBeingCustomized.Num())
 	}
 
 	if (StructsBeingCustomized.IsEmpty())

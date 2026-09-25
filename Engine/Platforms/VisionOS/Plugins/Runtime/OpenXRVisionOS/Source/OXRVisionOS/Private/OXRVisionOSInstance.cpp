@@ -678,7 +678,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 		return XrResult::XR_ERROR_VALIDATION_FAILURE;
 	}	
 
-	UE_LOGF(LogHMD, Verbose, "XrSuggestInteractionProfileBindings profile: %ls", ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+	UE_LOGF(LogHMD, Verbose, "XrSuggestInteractionProfileBindings profile: %s", PathToString(SuggestedBindings->interactionProfile));
 
 	CreateInteractionProfiles();
 
@@ -687,7 +687,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 	if (InteractionProfilePairs == nullptr)
 	{
 		// We are successfully ignoring this interaction profile.
-		UE_LOGF(LogOXRVisionOS, Verbose, "  Ignoring %ls because OXRVisionOS does not support it", ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+		UE_LOGF(LogOXRVisionOS, Verbose, "  Ignoring %s because OXRVisionOS does not support it", PathToString(SuggestedBindings->interactionProfile));
 		return XrResult::XR_SUCCESS;
 	}
 
@@ -712,7 +712,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 		const EOXRVisionOSControllerButton* Source = InteractionProfilePairs->Find(Binding.binding);
 		if (Source == nullptr)
 		{
-			UE_LOGF(LogOXRVisionOS, Warning, "Unsupported path %ls in profile %ls", ANSI_TO_TCHAR(PathToString(Binding.binding)), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+			UE_LOGF(LogOXRVisionOS, Warning, "Unsupported path %s in profile %s", PathToString(Binding.binding), PathToString(SuggestedBindings->interactionProfile));
 			return XrResult::XR_ERROR_PATH_UNSUPPORTED;
 		}
 		else
@@ -731,7 +731,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 
 			if (IsFirstInputProfilePreferred(SuggestedBindings->interactionProfile, CurrentTopLevelPathInteractionProfile))
 			{
-				UE_LOGF(LogOXRVisionOS, Log, "TopLevelPath %ls set to InteractionProfile %ls", ANSI_TO_TCHAR(PathToString(TopLevelPath)), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+				UE_LOGF(LogOXRVisionOS, Log, "TopLevelPath %s set to InteractionProfile %s", PathToString(TopLevelPath), PathToString(SuggestedBindings->interactionProfile));
 				TopLevelPathInteractionProfileMap[TopLevelPath] = SuggestedBindings->interactionProfile;
 			}
 		}

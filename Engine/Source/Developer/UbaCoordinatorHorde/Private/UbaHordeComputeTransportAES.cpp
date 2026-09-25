@@ -57,7 +57,7 @@ struct FUbaHordeComputeTransportAES::FOpenSSLContext
 		// Flush any potential OpenSSL error codes that were left in the queue before this context was established
 		while (unsigned long ErrorCode = ERR_get_error())
 		{
-			UE_LOGF(LogUbaHorde, Warning, "Unhandled OpenSSL error (%lu) left in queue: %ls", ErrorCode, ANSI_TO_TCHAR(ERR_error_string(ErrorCode, nullptr)));
+			UE_LOGF(LogUbaHorde, Warning, "Unhandled OpenSSL error (%lu) left in queue: %s", ErrorCode, ERR_error_string(ErrorCode, nullptr));
 		}
 	}
 
@@ -75,7 +75,7 @@ struct FUbaHordeComputeTransportAES::FOpenSSLContext
 		if (ReturnCode != 1)
 		{
 			const unsigned long ErrorCode = ERR_get_error();
-			UE_LOGF(LogUbaHorde, Warning, "%ls() failed with return code (%d) and error code (%lu): %ls", CommandName, ReturnCode, ErrorCode, ANSI_TO_TCHAR(ERR_error_string(ErrorCode, nullptr)));
+			UE_LOGF(LogUbaHorde, Warning, "%ls() failed with return code (%d) and error code (%lu): %s", CommandName, ReturnCode, ErrorCode, ERR_error_string(ErrorCode, nullptr));
 			bHasErrors = true;
 			return false;
 		}

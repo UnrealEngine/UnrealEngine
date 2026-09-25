@@ -88,7 +88,7 @@ void PrintIREEError(const FString& InMessage, iree_status_t InStatus)
 	void* ErrorString = FMemory::Malloc(TrueLength + 1);
 	((char*)ErrorString)[TrueLength] = (char)0;
 	iree_status_format(InStatus, TrueLength, (char*)ErrorString, &TrueLength);
-	UE_LOGF(LogNNERuntimeIREE, Error, "%ls: %ls", *InMessage, *FString(StringCast<TCHAR>(static_cast<const ANSICHAR*>(ErrorString)).Get()));
+	UE_LOGF(LogNNERuntimeIREE, Error, "%ls: %s", *InMessage, static_cast<const ANSICHAR*>(ErrorString));
 	FMemory::Free(ErrorString);
 }
 
@@ -245,7 +245,7 @@ static void DumpTaskTopology(iree_host_size_t TopologyId, const iree_task_topolo
 	{
 		const iree_task_topology_group_t* Group = &Topology->groups[j];
 
-		UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "# group[%d]: '%ls'", Group->group_index, UTF8_TO_TCHAR(Group->name));
+		UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "# group[%d]: '%s'", Group->group_index, Group->name);
 		UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#      processor: %u", Group->processor_index);
 
 		if (Group->ideal_thread_affinity.id_assigned)

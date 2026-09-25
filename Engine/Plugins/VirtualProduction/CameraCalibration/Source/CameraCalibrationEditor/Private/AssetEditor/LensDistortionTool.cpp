@@ -862,7 +862,7 @@ void ULensDistortionTool::CalibrateLens()
 			catch (const std::exception& Exception)
 			{
 				Result.ErrorMessage = FText::FromString(FString::Printf(TEXT("Calibration solver reported the error: %s"), ANSI_TO_TCHAR(Exception.what())));
-				UE_LOGF(LogCameraCalibrationEditor, Error, "LensDistortionTool: Solver crashed with std::exception: %ls", ANSI_TO_TCHAR(Exception.what()));
+				UE_LOGF(LogCameraCalibrationEditor, Error, "LensDistortionTool: Solver crashed with std::exception: %s", Exception.what());
 			}
 			catch (...)
 			{

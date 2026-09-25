@@ -198,7 +198,7 @@ bool SetupMetricsStreamersForDevice(const FIntelDevice & Device, TArray<zet_metr
 				Result = zetMetricGetProperties(MetricsInGroup[MetricIndex], &MetricProperties);
 				INTEL_RETURN_FALSE_IF_NOT_SUCCESS(Result, "Could not get properties for metric %u in group %u on device!", MetricIndex, GroupIndex);
 
-				UE_LOGF(LogRHI, Log, "Found metric property: %ls", ANSI_TO_TCHAR(MetricProperties.name));
+				UE_LOGF(LogRHI, Log, "Found metric property: %s", MetricProperties.name);
 				// Loop over all the metrics we need to function
 				// In theory, we could be OK without some of these but it's easy to make it generic for now
 				for (uint8 MetricToLookForIndex = 0; MetricToLookForIndex < MAX_METRICS; MetricToLookForIndex++)

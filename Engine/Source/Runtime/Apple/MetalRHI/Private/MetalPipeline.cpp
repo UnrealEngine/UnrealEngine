@@ -1171,7 +1171,7 @@ static void InitializeMetalPipelineCache(FMetalDevice& Device)
 	if (GPSOCacheMode != CacheMode::Ignore)
 	{
 		NS::URL* url = PipelineCacheSaveLocation();
-        UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: pso cache save location will be: %ls", *FString(url->fileSystemRepresentation()));
+        UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: pso cache save location will be: %s", url->fileSystemRepresentation());
         
         MTL::BinaryArchiveDescriptor* archDesc = MTL::BinaryArchiveDescriptor::alloc()->init();
         check(archDesc);
@@ -1182,7 +1182,7 @@ static void InitializeMetalPipelineCache(FMetalDevice& Device)
 		GPSOBinaryArchive = MTLDevice->newBinaryArchive(archDesc, &err);
 		if (err)
 		{
-			UE_LOGF(LogMetal, Error, "Error adding Pipeline Functions to Binary Archive: %ls", *FString(url->fileSystemRepresentation()));
+			UE_LOGF(LogMetal, Error, "Error adding Pipeline Functions to Binary Archive: %s", url->fileSystemRepresentation());
 		}
         archDesc->release();
 	}
@@ -1270,7 +1270,7 @@ void MetalConsoleCommandSavePipelineFileCache()
 		if (GPSOBinaryArchive && (GPSOCacheMode == CacheMode::Recreate || GPSOCacheMode == CacheMode::Append))
 		{
 			NS::URL* url = PipelineCacheSaveLocation();
-			UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialize harvested PSOs to: %ls", *FString(url->fileSystemRepresentation()));
+			UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialize harvested PSOs to: %s", url->fileSystemRepresentation());
             UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialized PSO Count: %d", GPSOHarvestCount);
             
 			NS::Error* err = nullptr;

@@ -201,16 +201,16 @@ namespace UE::ApvMedia
 		switch (verbosity)
 		{
 		case OAPV_LOG_ERROR:
-			UE_LOGF(LogApvMedia, Error, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Error, "OpenApv: %s", message);
 			break;
 		case OAPV_LOG_WARNING:
-			UE_LOGF(LogApvMedia, Warning, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Warning, "OpenApv: %s", message);
 			break;
 		case OAPV_LOG_INFO:
-			UE_LOGF(LogApvMedia, Log, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Log, "OpenApv: %s", message);
 			break;
 		case OAPV_LOG_DEBUG:
-			UE_LOGF(LogApvMedia, Verbose, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Verbose, "OpenApv: %s", message);
 			break;
 		}
 	}
@@ -283,8 +283,8 @@ namespace UE::ApvMedia
 		else
 		{
 			UE_LOGF(LogApvMedia, Log,
-				"ApvDecoderContext: created OpenApv decoder (v%ls) with %d worker threads",
-				StringCast<TCHAR>(oapv_version(nullptr)).Get(), DecoderDescriptor.threads);
+				"ApvDecoderContext: created OpenApv decoder (v%s) with %d worker threads",
+				oapv_version(nullptr), DecoderDescriptor.threads);
 		}
 		
 		mid = oapvm_create(&Err);

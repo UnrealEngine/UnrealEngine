@@ -1277,7 +1277,7 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 							{
 								if (((Bitfield >> i) & 1) == 0)
 								{
-									UE_LOGF(LogHMD, Log, "- %ls", StringCast<TCHAR>(ProblematicExtensionList[i]).Get());
+									UE_LOGF(LogHMD, Log, "- %s", ProblematicExtensionList[i]);
 								}
 							}
 						}

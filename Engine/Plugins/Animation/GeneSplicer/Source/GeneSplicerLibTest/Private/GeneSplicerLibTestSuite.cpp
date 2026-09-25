@@ -11,24 +11,24 @@ class FGeneSplicerLibTestPrinter
 {
 	virtual void OnTestStart(const ::testing::TestInfo& InTestInfo) override
 	{
-		UE_LOGF(LogGeneSplicerLibTest, Verbose, "Test %ls.%ls Starting", *FString(InTestInfo.test_suite_name()), *FString(InTestInfo.name()));
+		UE_LOGF(LogGeneSplicerLibTest, Verbose, "Test %s.%s Starting", InTestInfo.test_suite_name(), InTestInfo.name());
 	}
 
 	virtual void OnTestPartResult(const ::testing::TestPartResult& InTestPartResult) override
 	{
 		if (InTestPartResult.failed())
 		{
-			UE_LOGF(LogGeneSplicerLibTest, Error, "FAILED in %ls:%d\n%ls", *FString(InTestPartResult.file_name()), InTestPartResult.line_number(), *FString(InTestPartResult.summary()));
+			UE_LOGF(LogGeneSplicerLibTest, Error, "FAILED in %s:%d\n%s", InTestPartResult.file_name(), InTestPartResult.line_number(), InTestPartResult.summary());
 		}
 		else
 		{
-			UE_LOGF(LogGeneSplicerLibTest, Verbose, "Succeeded in %ls:%d\n%ls", *FString(InTestPartResult.file_name()), InTestPartResult.line_number(), *FString(InTestPartResult.summary()));
+			UE_LOGF(LogGeneSplicerLibTest, Verbose, "Succeeded in %s:%d\n%s", InTestPartResult.file_name(), InTestPartResult.line_number(), InTestPartResult.summary());
 		}
 	}
 
 	virtual void OnTestEnd(const ::testing::TestInfo& InTestInfo) override
 	{
-		UE_LOGF(LogGeneSplicerLibTest, Verbose, "Test %ls.%ls Ending", *FString(InTestInfo.test_suite_name()), *FString(InTestInfo.name()));
+		UE_LOGF(LogGeneSplicerLibTest, Verbose, "Test %s.%s Ending", InTestInfo.test_suite_name(), InTestInfo.name());
 	}
 };
 

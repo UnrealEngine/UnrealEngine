@@ -138,7 +138,7 @@ void FUbaControllerModule::CreateWorkingDirectory() const
 	const TUniquePtr<FArchive> MarkerFile(FileManager.CreateFileWriter(*MarkerFilePath));
 	if (!MarkerFile)
 	{
-		UE_LOGF(LogUbaController, Warning, "%ls => Failed to create process marker file => %ls", ANSI_TO_TCHAR(__FUNCTION__), *MarkerFilePath);
+		UE_LOGF(LogUbaController, Warning, "%s => Failed to create process marker file => %ls", __FUNCTION__, *MarkerFilePath);
 	}
 }
 
@@ -150,7 +150,7 @@ void FUbaControllerModule::CleanWorkingDirectory() const
 	{
 		if (!FileManager.DeleteDirectory(*WorkingDirectory, false, true))
 		{
-			UE_LOGF(LogUbaController, Log, "%ls => Failed to delete current working Directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *WorkingDirectory);
+			UE_LOGF(LogUbaController, Log, "%s => Failed to delete current working Directory => %ls", __FUNCTION__, *WorkingDirectory);
 		}
 	}
 	if (UE::GetMultiprocessId() != 0) // Only director is allowed to clean stale WorkingDirectories
@@ -191,8 +191,8 @@ void FUbaControllerModule::CleanWorkingDirectory() const
 			// case and preserve the marker file, we take the simpler route of allowing the next process to finish
 			// the job on the now-unmarked directory.
 			UE_LOGF(LogUbaController, Display,
-				"%ls => No process marker file found, deleting partially deleted working directory => %ls",
-				ANSI_TO_TCHAR(__FUNCTION__), *SubDirectory);
+				"%s => No process marker file found, deleting partially deleted working directory => %ls",
+				__FUNCTION__, *SubDirectory);
 		}
 		else if (FPlatformProcess::IsApplicationRunning(ProcessId))
 		{
@@ -201,13 +201,13 @@ void FUbaControllerModule::CleanWorkingDirectory() const
 		else
 		{
 			UE_LOGF(LogUbaController, Display,
-				"%ls => Deleting working directory left behind by exited process %d => %ls",
-				ANSI_TO_TCHAR(__FUNCTION__), ProcessId, *SubDirectory);
+				"%s => Deleting working directory left behind by exited process %d => %ls",
+				__FUNCTION__, ProcessId, *SubDirectory);
 		}
 		if (!FileManager.DeleteDirectory(*SubDirectory, false, true))
 		{
-			UE_LOGF(LogUbaController, Log, "%ls => Failed to delete stale working Directory => %ls",
-				ANSI_TO_TCHAR(__FUNCTION__), *SubDirectory);
+			UE_LOGF(LogUbaController, Log, "%s => Failed to delete stale working Directory => %ls",
+				__FUNCTION__, *SubDirectory);
 		}
 	}
 }

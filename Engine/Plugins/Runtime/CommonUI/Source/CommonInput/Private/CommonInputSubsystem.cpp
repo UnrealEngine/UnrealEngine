@@ -426,7 +426,7 @@ void UCommonInputSubsystem::RecalculateCurrentInputType()
 			FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 0);
 			UE_LOGF(LogCommonInput, Log, "--- Input Changing Callstack ---");
 			UE_LOGF(LogCommonInput, Log, "Script Stack:\n%ls", *ScriptStack);
-			UE_LOGF(LogCommonInput, Log, "Callstack:\n%ls", ANSI_TO_TCHAR(DumpCallstack));
+			UE_LOGF(LogCommonInput, Log, "Callstack:\n%s", DumpCallstack);
 		}
 #endif // !UE_BUILD_SHIPPING
 		

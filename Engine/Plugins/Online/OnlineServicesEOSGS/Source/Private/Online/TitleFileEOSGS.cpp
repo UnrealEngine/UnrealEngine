@@ -237,19 +237,19 @@ EOS_TitleStorage_EReadResult EOS_CALL FTitleFileEOSGS::OnReadFileDataStatic(cons
 		FileContents.Reserve(Data->TotalFileSizeBytes);
 		FileContents.Append((uint8*)Data->DataChunk, Data->DataChunkLengthBytes);
 
-		UE_LOGF(LogOnlineServices, VeryVerbose, "FTitleFileEOSGS::ReadFile ReadProgress Filename=[%ls] %d/%d", UTF8_TO_TCHAR(Data->Filename), FileContents.Num(), Data->TotalFileSizeBytes);
+		UE_LOGF(LogOnlineServices, VeryVerbose, "FTitleFileEOSGS::ReadFile ReadProgress Filename=[%s] %d/%d", Data->Filename, FileContents.Num(), Data->TotalFileSizeBytes);
 	}
 
 	return EOS_TitleStorage_EReadResult::EOS_TS_RR_ContinueReading;
 }
 void EOS_CALL FTitleFileEOSGS::OnFileTransferProgressStatic(const EOS_TitleStorage_FileTransferProgressCallbackInfo* Data)
 {
-	UE_LOGF(LogOnlineServices, VeryVerbose, "FTitleFileEOSGS::ReadFile TransferProgress Filename=[%ls] %d/%d", UTF8_TO_TCHAR(Data->Filename), Data->BytesTransferred, Data->TotalFileSizeBytes);
+	UE_LOGF(LogOnlineServices, VeryVerbose, "FTitleFileEOSGS::ReadFile TransferProgress Filename=[%s] %d/%d", Data->Filename, Data->BytesTransferred, Data->TotalFileSizeBytes);
 }
 
 void EOS_CALL FTitleFileEOSGS::OnReadFileCompleteStatic(const EOS_TitleStorage_ReadFileCallbackInfo* Data)
 {
-	UE_LOGF(LogOnlineServices, VeryVerbose, "FTitleFileEOSGS::ReadFile Complete Filename=[%ls]", UTF8_TO_TCHAR(Data->Filename));
+	UE_LOGF(LogOnlineServices, VeryVerbose, "FTitleFileEOSGS::ReadFile Complete Filename=[%s]", Data->Filename);
 
 	FTitleFileReadFileClientData* ClientData = (FTitleFileReadFileClientData*)Data->ClientData;
 	check(ClientData);

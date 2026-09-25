@@ -187,7 +187,7 @@ void UMassAgentComponent::UnregisterWithAgentSubsystem()
 	{
 		if (UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(World))
 		{
-			UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%hs"), __FUNCTION__);
 			AgentSubsystem->ShutdownAgentComponent(*this);
 			MASSAGENT_CHECK(State == EAgentComponentState::None ||
 				State == EAgentComponentState::PuppetPaused ||
@@ -207,7 +207,7 @@ void UMassAgentComponent::UnregisterWithAgentSubsystem()
 
 void UMassAgentComponent::OnUnregister()
 {
-	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%hs"), __FUNCTION__);
 	UnregisterWithAgentSubsystem();
 
 	Super::OnUnregister();
@@ -410,7 +410,7 @@ void UMassAgentComponent::EntityCreationAborted()
 
 void UMassAgentComponent::SwitchToState(EAgentComponentState NewState)
 {
-	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("Entity[%s] %s From:%s To:%s%s"), *AgentHandle.DebugGetDescription(), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State), *UEnum::GetValueAsString(NewState)
+	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("Entity[%s] %hs From:%s To:%s%s"), *AgentHandle.DebugGetDescription(), __FUNCTION__, *UEnum::GetValueAsString(State), *UEnum::GetValueAsString(NewState)
 		, bRegistrationPaused ? TEXT(" (registration paused)") : TEXT(""));
 	State = NewState;
 	DebugCheckStateConsistency();
@@ -506,7 +506,7 @@ void UMassAgentComponent::Enable()
 {
 	if (IsRegistered() == false)
 	{
-		UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%hs"), __FUNCTION__);
 		RegisterComponent();
 	}
 }
@@ -515,7 +515,7 @@ void UMassAgentComponent::Disable()
 {
 	if (IsRegistered())
 	{
-		UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%hs"), __FUNCTION__);
 		UnregisterComponent();
 	}
 }
@@ -523,7 +523,7 @@ void UMassAgentComponent::Disable()
 /* This method is evil and if it get called before while spawning the AgentHandle is not set yet and some early code was destroying actor after a certain time even if the kill entity did not worked. */
 void UMassAgentComponent::KillEntity(const bool bDestroyActor)
 {
-	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%hs"), __FUNCTION__);
 
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
@@ -625,7 +625,7 @@ void UMassAgentComponent::ClearReplicatedPuppetHandle()
 
 	if (UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(GetWorld()))
 	{
-		UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%hs"), __FUNCTION__);
 		AgentSubsystem->UnregisterAgentComponent(*this);
 	}
 	ClearEntityHandleInternal();

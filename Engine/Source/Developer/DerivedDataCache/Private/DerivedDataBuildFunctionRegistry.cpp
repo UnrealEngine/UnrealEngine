@@ -80,9 +80,9 @@ void FBuildFunctionRegistry::AddFunctionNoLock(IBuildFunctionFactory* Factory)
 	const FUtf8SharedString& FunctionName = Function.GetName();
 	const uint32 FunctionHash = GetTypeHash(FunctionName);
 	UE_CLOGF(!Function.GetVersion().IsValid(), LogDerivedDataBuild, Error,
-		"Version of zero is not allowed in build function with the name %ls.", *WriteToString<32>(FunctionName));
+		"Version of zero is not allowed in build function with the name %s.", *FunctionName);
 	UE_CLOGF(Functions.FindByHash(FunctionHash, FunctionName), LogDerivedDataBuild, Error,
-		"More than one build function has been registered with the name %ls.", *WriteToString<32>(FunctionName));
+		"More than one build function has been registered with the name %s.", *FunctionName);
 	Functions.EmplaceByHash(FunctionHash, FunctionName, Factory);
 }
 

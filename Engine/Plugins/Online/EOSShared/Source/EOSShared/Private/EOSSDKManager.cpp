@@ -253,7 +253,7 @@ EOS_EResult FEOSSDKManager::Initialize()
 	}
 	else
 	{
-		UE_LOGF(LogEOSShared, Log, "%s Initializing EOSSDK Version:%ls", __FUNCTION__, UTF8_TO_TCHAR(EOS_GetVersion()));
+		UE_LOGF(LogEOSShared, Log, "%s Initializing EOSSDK Version:%s", __FUNCTION__, EOS_GetVersion());
 
 		FString ProductName = GetProductName();
 		constexpr FAsciiSet ValidProductNameChars("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._ !?&()+-:");

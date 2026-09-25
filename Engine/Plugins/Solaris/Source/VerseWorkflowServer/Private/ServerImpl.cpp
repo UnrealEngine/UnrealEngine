@@ -41,7 +41,7 @@ void FServerImpl::Configure(ISender* InSender)
 
 uLang::TOptional<uLang::CUTF8String> FServerImpl::OnLogMessage(const VerseWorkflowProtocol::SLogMessageParams& Params, AsyncHandlerArgs& Args) const
 {
-	UE_LOGF(LogVerseWorkflowServerImpl, Display, "OnLogMessage: %ls", StringCast<TCHAR>(*(Params.Message)).Get());
+	UE_LOGF(LogVerseWorkflowServerImpl, Display, "OnLogMessage: %s", *(Params.Message));
 	return uLang::EResult::Unspecified; // Since this is a one-way request no response is required
 }
 

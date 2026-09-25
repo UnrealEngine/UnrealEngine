@@ -148,7 +148,7 @@ TOnlineResult<FGetPresenceLobby> FLobbiesCommon::GetPresenceLobby(FGetPresenceLo
 {
 	if (!Params.LocalAccountId.IsValid())
 	{
-		UE_LOGF(LogTemp, Verbose, "[%ls] Value of Params.LocalAccountId invalid.", UTF8_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogTemp, Verbose, "[%s] Value of Params.LocalAccountId invalid.", __FUNCTION__);
 		return TOnlineResult<FGetPresenceLobby>(Errors::InvalidParams());
 	}
 
@@ -166,18 +166,18 @@ TOnlineResult<FGetPresenceLobby> FLobbiesCommon::GetPresenceLobby(FGetPresenceLo
 				}
 			}
 			
-			UE_LOGF(LogTemp, Verbose, "[%ls] Presence Lobby was not found among Joined Lobbies", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogTemp, Verbose, "[%s] Presence Lobby was not found among Joined Lobbies", __FUNCTION__);
 			return TOnlineResult<FGetPresenceLobby>({ Errors::NotFound() });
 		}
 		else
 		{
-			UE_LOGF(LogTemp, Verbose, "[%ls] GetJoinedLobbies was not successful", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogTemp, Verbose, "[%s] GetJoinedLobbies was not successful", __FUNCTION__);
 			return TOnlineResult<FGetPresenceLobby>(GetJoinedLobbiesResult.GetErrorValue());
 		}
 	}
 	else
 	{
-		UE_LOGF(LogTemp, Verbose, "[%ls] No data found for user [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+		UE_LOGF(LogTemp, Verbose, "[%s] No data found for user [%ls].", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 		return TOnlineResult<FGetPresenceLobby>({ Errors::InvalidState() });
 	}
 }
@@ -186,13 +186,13 @@ TOnlineResult<FIsPresenceLobby> FLobbiesCommon::IsPresenceLobby(FIsPresenceLobby
 {
 	if (!Params.LocalAccountId.IsValid())
 	{
-		UE_LOGF(LogTemp, Verbose, "[%ls] Value of Params.LocalAccountId invalid.", UTF8_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogTemp, Verbose, "[%s] Value of Params.LocalAccountId invalid.", __FUNCTION__);
 		return TOnlineResult<FIsPresenceLobby>(Errors::InvalidParams());
 	}
 	
 	if (!Params.LobbyId.IsValid())
 	{
-		UE_LOGF(LogTemp, Verbose, "[%ls] Value of Params.LobbyId invalid.", UTF8_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogTemp, Verbose, "[%s] Value of Params.LobbyId invalid.", __FUNCTION__);
 		return TOnlineResult<FIsPresenceLobby>(Errors::InvalidParams());
 	}
 
@@ -202,7 +202,7 @@ TOnlineResult<FIsPresenceLobby> FLobbiesCommon::IsPresenceLobby(FIsPresenceLobby
 	}
 	else
 	{
-		UE_LOGF(LogTemp, Verbose, "[%ls] No data found for user [%ls].", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+		UE_LOGF(LogTemp, Verbose, "[%s] No data found for user [%ls].", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 		return TOnlineResult<FIsPresenceLobby>({ Errors::InvalidState() });
 	}
 }

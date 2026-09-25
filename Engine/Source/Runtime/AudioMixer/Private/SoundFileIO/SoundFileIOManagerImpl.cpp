@@ -433,7 +433,7 @@ namespace Audio
 						}
 						else
 						{
-							UE_LOGF(LogAudioMixer, Error, "LibSoundFile unable to read invalid chunk: %ls", *FString((ANSICHAR*)ChunkLookup.ChunkId));
+							UE_LOGF(LogAudioMixer, Error, "LibSoundFile unable to read invalid chunk: %s", (ANSICHAR*)ChunkLookup.ChunkId);
 							return ESoundFileError::Type::INVALID_CHUNK;
 						}
 					}
@@ -466,7 +466,7 @@ namespace Audio
 				}
 				else
 				{
-					UE_LOGF(LogAudioMixer, VeryVerbose, "Wrote ChunkId: %ls, chunk DataLength: %d", *FString((ANSICHAR*)ChunkInfo.GetPtr()->ChunkId), ChunkInfo.GetPtr()->DataLength);
+					UE_LOGF(LogAudioMixer, VeryVerbose, "Wrote ChunkId: %s, chunk DataLength: %d", (ANSICHAR*)ChunkInfo.GetPtr()->ChunkId, ChunkInfo.GetPtr()->DataLength);
 
 					// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
 					SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
@@ -518,7 +518,7 @@ namespace Audio
 			else
 			{
 				int32 DataLength = ChunkInfo.DataLength;
-				UE_LOGF(LogAudioMixer, VeryVerbose, "Wrote ChunkId: %ls, chunk DataLength: %d", *FString((ANSICHAR*)&ChunkInfo.ChunkId), DataLength);
+				UE_LOGF(LogAudioMixer, VeryVerbose, "Wrote ChunkId: %s, chunk DataLength: %d", (ANSICHAR*)&ChunkInfo.ChunkId, DataLength);
 
 				// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
 				SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);

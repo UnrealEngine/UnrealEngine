@@ -494,16 +494,16 @@ static void PrintIBuildOutputMessages(const UE::DerivedData::FBuildOutput& InBui
 		case EBuildOutputMessageLevel::Error:
 			// We drop errors to warnings so that they don't stop e.g. a cook from occurring as the cook is likely still
 			// usable
-			UE_LOGF(LogTexture, Warning, "[Error] %ls (Build of '%ls' by %ls.)",
-				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
+			UE_LOGF(LogTexture, Warning, "[Error] %.*s (Build of '%ls' by %s.)",
+				Message.Message.Len(), Message.Message.GetData(), *Name, *Function);
 			break;
 		case EBuildOutputMessageLevel::Warning:
-			UE_LOGF(LogTexture, Warning, "%ls (Build of '%ls' by %ls.)",
-				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
+			UE_LOGF(LogTexture, Warning, "%.*s (Build of '%ls' by %s.)",
+				Message.Message.Len(), Message.Message.GetData(), *Name, *Function);
 			break;
 		case EBuildOutputMessageLevel::Display:
-			UE_LOGF(LogTexture, Display, "%ls (Build of '%ls' by %ls.)",
-				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
+			UE_LOGF(LogTexture, Display, "%.*s (Build of '%ls' by %s.)",
+				Message.Message.Len(), Message.Message.GetData(), *Name, *Function);
 			break;
 		default:
 			checkNoEntry();
@@ -518,14 +518,14 @@ static void PrintIBuildOutputMessages(const UE::DerivedData::FBuildOutput& InBui
 		case EBuildOutputLogLevel::Error:
 			// We drop errors to warnings so that they don't stop e.g. a cook from occurring as the cook is likely still
 			// usable
-			UE_LOGF(LogTexture, Warning, "[Error] %ls: %ls (Build of '%ls' by %ls.)",
-				*WriteToString<64>(Log.Category), *WriteToString<256>(Log.Message),
-				*Name, *WriteToString<32>(Function));
+			UE_LOGF(LogTexture, Warning, "[Error] %.*s: %.*s (Build of '%ls' by %s.)",
+				Log.Category.Len(), Log.Category.GetData(), Log.Message.Len(), Log.Message.GetData(),
+				*Name, *Function);
 			break;
 		case EBuildOutputLogLevel::Warning:
-			UE_LOGF(LogTexture, Warning, "%ls: %ls (Build of '%ls' by %ls.)",
-				*WriteToString<64>(Log.Category), *WriteToString<256>(Log.Message),
-				*Name, *WriteToString<32>(Function));
+			UE_LOGF(LogTexture, Warning, "%.*s: %.*s (Build of '%ls' by %s.)",
+				Log.Category.Len(), Log.Category.GetData(), Log.Message.Len(), Log.Message.GetData(),
+				*Name, *Function);
 			break;
 		default:
 			checkNoEntry();
@@ -535,8 +535,8 @@ static void PrintIBuildOutputMessages(const UE::DerivedData::FBuildOutput& InBui
 
 	if (InBuildOutput.HasError())
 	{
-		UE_LOGF(LogTexture, Warning, "Failed to build derived data for build of '%ls' by %ls.",
-			*Name, *WriteToString<32>(Function));
+		UE_LOGF(LogTexture, Warning, "Failed to build derived data for build of '%ls' by %s.",
+			*Name, *Function);
 		return;
 	}
 }
@@ -603,7 +603,7 @@ struct FParentBuildPlumbing
 						const UE::DerivedData::FValueWithId& ParentBuildValue = InParentBuild.Output.Get().GetValue(InBuildValueKey.Id);
 						if (ParentBuildValue.IsNull())
 						{
-							UE_LOGF(LogTexture, Warning, "Failed to resolve texture build parent input metadata for key: %ls", *WriteToString<128>(InOurKey));
+							UE_LOGF(LogTexture, Warning, "Failed to resolve texture build parent input metadata for key: %.*s", InOurKey.Len(), InOurKey.GetData());
 							Status = UE::DerivedData::EStatus::Error;
 							return;
 						}
@@ -654,7 +654,7 @@ struct FParentBuildPlumbing
 			const UE::DerivedData::FValueWithId& ParentBuildValue = InParentBuild.Output.Get().GetValue(InBuildValueKey.Id);
 			if (!ParentBuildValue || !ParentBuildValue.HasData())
 			{
-				UE_LOGF(LogTexture, Warning, "Missing parent input data for key: %ls / %ls -- valid %d hasdata %d", *WriteToString<128>(InOurKey), *WriteToString<128>(InBuildValueKey.Id), ParentBuildValue.IsValid(), ParentBuildValue.HasData());
+				UE_LOGF(LogTexture, Warning, "Missing parent input data for key: %.*s / %ls -- valid %d hasdata %d", InOurKey.Len(), InOurKey.GetData(), *WriteToString<128>(InBuildValueKey.Id), ParentBuildValue.IsValid(), ParentBuildValue.HasData());
 				Status = UE::DerivedData::EStatus::Error;
 				return;
 			}
@@ -761,7 +761,7 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogTexture, Warning, "Failed to resolve texture build metadata for key: %ls", *WriteToString<128>(Key));
+					UE_LOGF(LogTexture, Warning, "Failed to resolve texture build metadata for key: %.*s", Key.Len(), Key.GetData());
 					Status = EStatus::Error;
 				}
 			});
@@ -2291,14 +2291,14 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 			FSharedImageRef CPUCopy = new FSharedImage();
 			if (CPUCopy->ImageInfoFromCompactBinary(FCbObject(MetadataValue.GetData().Decompress())) == false)
 			{
-				UE_LOGF(LogTexture, Error, "Invalid CPUCopyImageInfo in build output '%ls' by %ls.", *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+				UE_LOGF(LogTexture, Error, "Invalid CPUCopyImageInfo in build output '%ls' by %s.", *BuildOutput.GetName(), *BuildOutput.GetFunction());
 				return false;
 			}
 
 			const FValueWithId& DataValue = BuildOutput.GetValue(FValueId::FromName(ANSITEXTVIEW("CPUCopyRawData")));
 			if (DataValue.IsValid() == false)
 			{
-				UE_LOGF(LogTexture, Error, "Missing CPUCopyRawData in build output '%ls' by %ls.", *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+				UE_LOGF(LogTexture, Error, "Missing CPUCopyRawData in build output '%ls' by %s.", *BuildOutput.GetName(), *BuildOutput.GetFunction());
 				return false;
 			}
 
@@ -2361,7 +2361,7 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 		const FValueWithId& MipTailValue = BuildOutput.GetValue(FValueId::FromName(ANSITEXTVIEW("MipTail")));
 		if (!MipTailValue)
 		{
-			UE_LOGF(LogTexture, Error, "Missing texture mip tail for build of '%ls' by %ls.", *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+			UE_LOGF(LogTexture, Error, "Missing texture mip tail for build of '%ls' by %s.", *BuildOutput.GetName(), *BuildOutput.GetFunction());
 			return false;
 		}
 		MipTailData = MipTailValue.GetData().Decompress();
@@ -2414,7 +2414,7 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 			const FValueWithId& MipValue = BuildOutput.GetValue(MipId);
 			if (!MipValue)
 			{
-				UE_LOGF(LogTexture, Error, "Missing streaming texture mip %d for build of '%ls' by %ls.", MipIndex, *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+				UE_LOGF(LogTexture, Error, "Missing streaming texture mip %d for build of '%ls' by %s.", MipIndex, *BuildOutput.GetName(), *BuildOutput.GetFunction());
 				return false;
 			}
 
@@ -2427,7 +2427,7 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 				ON_SCOPE_EXIT{ NewMip->BulkData.Unlock(); };
 				if (!MipValue.GetData().TryDecompressTo(MakeMemoryView(MipData, MipSize)))
 				{
-					UE_LOGF(LogTexture, Error, "Failed to decompress streaming texture mip %d for build of '%ls' by %ls.", MipIndex, *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+					UE_LOGF(LogTexture, Error, "Failed to decompress streaming texture mip %d for build of '%ls' by %s.", MipIndex, *BuildOutput.GetName(), *BuildOutput.GetFunction());
 					return false;
 				}
 			}

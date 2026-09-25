@@ -242,7 +242,7 @@ static void InitCpuThermalSensor()
 				FCStringAnsi::Sprintf(AndroidCpuThermalSensorFileBuf, "/sys/devices/virtual/thermal/thermal_zone%u/temp", Counter);
 			}
 
-			UE_LOGF(LogAndroid, Display, "Detected thermal sensor `%ls` at /sys/devices/virtual/thermal/thermal_zone%u/temp", ANSI_TO_TCHAR(Buf), Counter);
+			UE_LOGF(LogAndroid, Display, "Detected thermal sensor `%s` at /sys/devices/virtual/thermal/thermal_zone%u/temp", Buf, Counter);
 			++Counter;
 		}
 		else
@@ -269,7 +269,7 @@ static void InitCpuThermalSensor()
 
 	if (CPUSensorIndex != INVALID_INDEX)
 	{
-		UE_LOGF(LogAndroid, Display, "Selecting thermal sensor located at `%ls`", ANSI_TO_TCHAR(AndroidCpuThermalSensorFileBuf));
+		UE_LOGF(LogAndroid, Display, "Selecting thermal sensor located at `%s`", AndroidCpuThermalSensorFileBuf);
 	}
 	else
 	{
@@ -494,7 +494,7 @@ void InitializeJavaEventReceivers()
 			jmethodID Method = JEnv->GetStaticMethodID(Clazz, MethodName, "(Landroid/app/Activity;)V");
 			if (Method == 0)
 			{
-				UE_LOGF(LogAndroid, Error, "Can't find method %ls of class %ls", ANSI_TO_TCHAR(MethodName), ANSI_TO_TCHAR(ClazzName));
+				UE_LOGF(LogAndroid, Error, "Can't find method %s of class %s", MethodName, ClazzName);
 			}
 			CheckJNIExceptions();
 			return Method;
@@ -505,12 +505,12 @@ void InitializeJavaEventReceivers()
 			JavaEventReceiver.Clazz = AndroidJavaEnv::FindJavaClassGlobalRef(JavaEventReceiver.ClazzName);
 			if (JavaEventReceiver.Clazz == nullptr)
 			{
-				UE_LOGF(LogAndroid, Error, "Can't find class for %ls", ANSI_TO_TCHAR(JavaEventReceiver.ClazzName));
+				UE_LOGF(LogAndroid, Error, "Can't find class for %s", JavaEventReceiver.ClazzName);
 				continue;
 			}
 			if (JNI_OK != JEnv->RegisterNatives(JavaEventReceiver.Clazz, &JavaEventReceiver.Jnim, 1))
 			{
-				UE_LOGF(LogAndroid, Error, "RegisterNatives failed for %ls on %ls", ANSI_TO_TCHAR(JavaEventReceiver.ClazzName), ANSI_TO_TCHAR(JavaEventReceiver.Jnim.name));
+				UE_LOGF(LogAndroid, Error, "RegisterNatives failed for %s on %s", JavaEventReceiver.ClazzName, JavaEventReceiver.Jnim.name);
 				CheckJNIExceptions();
 			}
 			JavaEventReceiver.StartReceiver = GetStaticMethod("startReceiver", JavaEventReceiver.Clazz, JavaEventReceiver.ClazzName);
@@ -1226,7 +1226,7 @@ void DefaultCrashHandler(const FAndroidCrashContext& Context)
 
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, Context.Context);
-		UE_LOGF(LogAndroid, Error, "\n%ls\n", ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogAndroid, Error, "\n%s\n", StackTrace);
 
 		if (GLog)
 		{
@@ -2427,7 +2427,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 			
 			for (int32 i = 0; i < ExtensionProps.Num(); ++i)
 			{
-				UE_LOGF(LogAndroid, Log, "Checking extension: %ls.", ANSI_TO_TCHAR(ExtensionProps[i].extensionName));
+				UE_LOGF(LogAndroid, Log, "Checking extension: %s.", ExtensionProps[i].extensionName);
 				if (!FCStringAnsi::Strcmp(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, ExtensionProps[i].extensionName))
 				{
 					bHasVKGoogleDisplayTiming = true;
@@ -3517,7 +3517,7 @@ bool FAndroidMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& Total
 	else
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogAndroid, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *GExternalFilePath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogAndroid, Warning, "Unable to statfs('%ls'): errno=%d (%s)", *GExternalFilePath, ErrNo, strerror(ErrNo));
 	}
 
 	return (Err == 0);

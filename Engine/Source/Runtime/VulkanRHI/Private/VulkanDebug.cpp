@@ -108,7 +108,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeve
 
 	if (!CallbackData->pMessageIdName)
 	{
-		VULKAN_REPORT_LOG("*** [%ls:%ls(NULL)%d] %ls", Severity, Type, CallbackData->messageIdNumber, ANSI_TO_TCHAR(CallbackData->pMessage));
+		VULKAN_REPORT_LOG("*** [%ls:%ls(NULL)%d] %s", Severity, Type, CallbackData->messageIdNumber, CallbackData->pMessage);
 		ensure(0);
 		return VK_FALSE;
 	}
@@ -165,7 +165,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeve
 
 	if (bPrintMessage)
 	{
-		VULKAN_REPORT_LOG("*** [%ls:%ls(%ls)] %ls", Severity, Type, ANSI_TO_TCHAR(CallbackData->pMessageIdName), ANSI_TO_TCHAR(CallbackData->pMessage));
+		VULKAN_REPORT_LOG("*** [%ls:%ls(%s)] %s", Severity, Type, CallbackData->pMessageIdName, CallbackData->pMessage);
 		if (bUniqueMessages)
 		{
 			SeenCodes[(int32)MsgBucket].Add(CRC);

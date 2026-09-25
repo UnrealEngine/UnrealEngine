@@ -771,7 +771,7 @@ bool UnFbx::FFbxImporter::BuildStaticMeshFromGeometry(FbxNode* Node, UStaticMesh
 				// Skip invalid edges, i.e. one of the ends is invalid, or degenerated ones
 				if(EdgeStartVertexIndex == -1 || EdgeEndVertexIndex == -1 || EdgeStartVertexIndex == EdgeEndVertexIndex)
 				{
-					UE_LOGF(LogFbx, Warning, "Skipping invalid edge on mesh %ls", *FString(Mesh->GetName()));
+					UE_LOGF(LogFbx, Warning, "Skipping invalid edge on mesh %s", Mesh->GetName());
 					continue;
 				}
 				FVertexID EdgeVertexStart(EdgeStartVertexIndex + VertexOffset);

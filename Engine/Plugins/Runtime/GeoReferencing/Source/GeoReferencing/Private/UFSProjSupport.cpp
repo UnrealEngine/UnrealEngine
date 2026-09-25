@@ -149,8 +149,6 @@ int FUFSProj::Unlink(PJ_CONTEXT* ctx, const char* filename, void* user_data)
 /** Return TRUE if file could be renamed  */
 int FUFSProj::Rename(PJ_CONTEXT* ctx, const char* oldPath, const char* newPath, void* user_data)
 {
-	FUTF8ToTCHAR OldFilePath(oldPath);
-	FUTF8ToTCHAR NewFilePath(newPath);
-	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::rename '%ls' -> '%ls'", OldFilePath.Get(), NewFilePath.Get());
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::rename '%s' -> '%s'", oldPath, newPath);
 	return FALSE;
 }

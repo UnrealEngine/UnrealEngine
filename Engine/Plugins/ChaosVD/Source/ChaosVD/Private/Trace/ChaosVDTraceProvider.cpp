@@ -349,8 +349,8 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 					if (DataProcessorPtr->ShouldAlwaysSkip())
 					{
 						UE_LOGF(LogChaosVDEditor, Log,
-							"[%ls] Silently skipping [%ls] — processor opted out via ShouldAlwaysSkip().",
-							ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
+							"[%s] Silently skipping [%ls] — processor opted out via ShouldAlwaysSkip().",
+							__FUNCTION__, *UnprocessedData->TypeName);
 						UnprocessedDataByID.Remove(DataID);
 						DataProcessedSoFarCounter++;
 						return true;
@@ -365,8 +365,8 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 							// Treat deliberately-skipped data as a clean success so the rest of the load continues normally.
 							TypesSkippedInSafeMode.Add(UnprocessedData->TypeName);
 							UE_LOGF(LogChaosVDEditor, Log,
-								"[%ls] Skipping non-backwards-compatible data type [%ls]  - Safe Loading Mode is enabled. See CVD General Settings to change this.",
-								ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
+								"[%s] Skipping non-backwards-compatible data type [%ls]  - Safe Loading Mode is enabled. See CVD General Settings to change this.",
+								__FUNCTION__, *UnprocessedData->TypeName);
 							UnprocessedDataByID.Remove(DataID);
 							DataProcessedSoFarCounter++;
 							return true;
@@ -381,8 +381,8 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 								UnsafeTypesProcessed.Add(UnprocessedData->TypeName);
 
 								UE_LOGF(LogChaosVDEditor, Log,
-									"[%ls] Processing non-backwards-compatible data type [%ls] with Safe Loading Mode disabled. Enable Safe Loading Mode in CVD General Settings if CVD crashes unexpectedly.",
-									ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
+									"[%s] Processing non-backwards-compatible data type [%ls] with Safe Loading Mode disabled. Enable Safe Loading Mode in CVD General Settings if CVD crashes unexpectedly.",
+									__FUNCTION__, *UnprocessedData->TypeName);
 							}
 						}
 					}
@@ -395,7 +395,7 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 					}
 					else
 					{
-						UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Failed to serialize Binary Data with ID [%d] | Type [%ls]", ANSI_TO_TCHAR(__FUNCTION__), DataID, *UnprocessedData->TypeName);
+						UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Failed to serialize Binary Data with ID [%d] | Type [%ls]", __FUNCTION__, DataID, *UnprocessedData->TypeName);
 						TypesFailedToSerialize.Add(UnprocessedData->TypeName);
 						DataProcessedSoFarCounter++;
 					}

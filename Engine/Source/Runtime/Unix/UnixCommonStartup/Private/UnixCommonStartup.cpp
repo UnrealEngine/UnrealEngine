@@ -55,7 +55,7 @@ namespace UnixStdinTerminal
 
 			CmdBuffer[CmdBufferLen] = 0;
 
-			UE_LOGF(LogCore, Log, "Execute Command:'%ls'\n", ANSI_TO_TCHAR(CmdBuffer));
+			UE_LOGF(LogCore, Log, "Execute Command:'%s'\n", CmdBuffer);
 			GEngine->DeferredCommands.Add(ANSI_TO_TCHAR(CmdBuffer));
 		}
 

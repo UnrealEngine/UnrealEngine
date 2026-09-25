@@ -29,7 +29,7 @@ static void ASanErrorCallback(const char* ErrorStr)
 		UE_LOGF(LogASan, Warning, "Critical error raised prior to ASan error; engine memory may be unstable in this state!");
 	}
 	/* Marking the end of sanitizer report for Gauntlet. */
-	UE_LOGF(LogASan, Fatal, "ASan Error: %ls\nEnd of Address Sanitizer report", ANSI_TO_TCHAR(ErrorStr));
+	UE_LOGF(LogASan, Fatal, "ASan Error: %s\nEnd of Address Sanitizer report", ErrorStr);
 }
 
 #endif

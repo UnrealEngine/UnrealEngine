@@ -255,7 +255,7 @@ void FGDKPlatformChunkInstall::AsyncInit( TFunction<void(bool/*bSuccess*/)> OnIn
 #if !USE_GDK_PACKAGE_MANIFEST_INIT
 void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& Details)
 {
-	UE_LOGF(LogChunkInstaller, Display, "Enumerating package %ls (%d.%d.%d.%d) %ls", UTF8_TO_TCHAR(Details.packageIdentifier), Details.version.major, Details.version.minor, Details.version.build, Details.version.revision, Details.installing ? TEXT(" - installing") : TEXT("") );
+	UE_LOGF(LogChunkInstaller, Display, "Enumerating package %s (%d.%d.%d.%d) %ls", Details.packageIdentifier, Details.version.major, Details.version.minor, Details.version.build, Details.version.revision, Details.installing ? TEXT(" - installing") : TEXT("") );
 	FScopeLock Lock(&ChunkDataLock);
 
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XPackageEnumerateChunkAvailability / XPackageEnumerateFeatures / XPackageGetUserLocale are not safe to call on a time-sensitive thread
@@ -429,7 +429,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 	const TArray<FName>& ManifestLanguages = IGDKPackageManifestModule::Get().GetLanguages();
 	const TArray<FName>& ManifestTags = IGDKPackageManifestModule::Get().GetTags();
 
-	UE_LOGF(LogChunkInstaller, Display, "Enumerating package %ls", UTF8_TO_TCHAR(PackageIdentifier) );
+	UE_LOGF(LogChunkInstaller, Display, "Enumerating package %s", PackageIdentifier );
 	FScopeLock Lock(&ChunkDataLock);
 
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XPackageFindChunkAvailability / XPackageGetUserLocale are not safe to call on a time-sensitive thread

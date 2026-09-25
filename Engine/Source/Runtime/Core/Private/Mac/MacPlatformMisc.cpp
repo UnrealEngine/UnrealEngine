@@ -581,7 +581,7 @@ void FMacPlatformMisc::PlatformInit()
 {
 	UE_LOGF(LogInit, Log, "macOS %ls (%ls)", *GMacAppInfo.OSVersion, *GMacAppInfo.OSBuild);
 	UE_LOGF(LogInit, Log, "Model: %ls", *GMacAppInfo.MachineModel);
-	UE_LOGF(LogInit, Log, "CPU: %ls", UTF8_TO_TCHAR(GMacAppInfo.MachineCPUString));
+	UE_LOGF(LogInit, Log, "CPU: %s", GMacAppInfo.MachineCPUString);
 
 	// At the point, the log system is booted and the log file is likely created and the actual pathname used set. (Until the file is opened for writing, the name is subject to change)
 	FString LogPath = FGenericPlatformOutputDevices::GetAbsoluteLogFilename();
@@ -1704,7 +1704,7 @@ bool FMacPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
 	else
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogMac, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogMac, Warning, "Unable to statfs('%ls'): errno=%d (%s)", *InPath, ErrNo, strerror(ErrNo));
 	}
 	return (Err == 0);
 }
@@ -2580,11 +2580,11 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 		stat(GMacAppInfo.CrashReportClient, &Stat);
 		if (!S_ISREG(Stat.st_mode))
 		{
-			UE_LOGF(LogMac, Error, "Unable to locate CrashReporterClient: %ls", UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
+			UE_LOGF(LogMac, Error, "Unable to locate CrashReporterClient: %s", GMacAppInfo.CrashReportClient);
 		}
 		else if ((Stat.st_mode & S_IXUSR) == 0)
 		{
-			UE_LOGF(LogMac, Error, "Unable to execute CrashReporterClient, please run: chmod u+x %ls", UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
+			UE_LOGF(LogMac, Error, "Unable to execute CrashReporterClient, please run: chmod u+x %s", GMacAppInfo.CrashReportClient);
 		}
 		else
 		{
@@ -2609,7 +2609,7 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 
 			if (Status != 0)
 			{
-				UE_LOGF(LogMac, Error, "FMacPlatformMisc::GenerateCrashInfoAndLaunchReporter: posix_spawn() failed (%d, %ls)", Status, UTF8_TO_TCHAR(strerror(Status)));
+				UE_LOGF(LogMac, Error, "FMacPlatformMisc::GenerateCrashInfoAndLaunchReporter: posix_spawn() failed (%d, %s)", Status, strerror(Status));
 			}
 		}
 	}

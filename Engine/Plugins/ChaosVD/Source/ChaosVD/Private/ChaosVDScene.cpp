@@ -150,7 +150,7 @@ void FChaosVDScene::UpdateFromRecordedSolverStageData(const int32 SolverID, cons
 	}
 	else
 	{
-		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to playback a solver frame from an invalid solver container", ANSI_TO_TCHAR(__FUNCTION__));	
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Attempted to playback a solver frame from an invalid solver container", __FUNCTION__);	
 	}
 
 	if (!SolverSceneData)
@@ -285,7 +285,7 @@ void FChaosVDScene::HandleEnterNewGameFrame(int32 FrameNumber, const TArray<int3
 	{
 		if (!AvailableSolversSet.Contains(RemoveIterator.Key()))
 		{
-			UE_LOGF(LogChaosVDEditor, Log, "[%ls] Removing Solver [%d] as it is no longer present in the recording", ANSI_TO_TCHAR(__FUNCTION__), RemoveIterator.Key());
+			UE_LOGF(LogChaosVDEditor, Log, "[%s] Removing Solver [%d] as it is no longer present in the recording", __FUNCTION__, RemoveIterator.Key());
 
 			if (AChaosVDSolverInfoActor* SolverInfoActor = RemoveIterator.Value())
 			{

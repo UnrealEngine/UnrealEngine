@@ -100,7 +100,7 @@ private:
 	void OnLogMessage(const std::string& message) override
 	{
 		//unimplemented();
-		UE_LOGF(LogPixelStreamingWebRTC, Verbose, "%ls", *FString(message.c_str()));
+		UE_LOGF(LogPixelStreamingWebRTC, Verbose, "%s", message.c_str());
 	}
 };
 

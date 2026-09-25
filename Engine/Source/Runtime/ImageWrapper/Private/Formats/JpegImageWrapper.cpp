@@ -451,7 +451,7 @@ void FJpegImageWrapper::UncompressTurbo(const ERGBFormat InFormat, int32 InBitDe
 
 	if (tjDecompress2(Decompressor, CompressedData.GetData(), CompressedData.Num(), RawData.GetData(), Width, 0, Height, PixelFormat, Flags) != 0)
 	{
-		UE_LOGF(LogImageWrapper, Error, "JPEG Decompress Error - %ls", ANSI_TO_TCHAR(tj3GetErrorStr(Decompressor)));
+		UE_LOGF(LogImageWrapper, Error, "JPEG Decompress Error - %s", tj3GetErrorStr(Decompressor));
 		SetError(TEXT("tjDecompress2 failed"));
 		RawData.Empty();
 		return;

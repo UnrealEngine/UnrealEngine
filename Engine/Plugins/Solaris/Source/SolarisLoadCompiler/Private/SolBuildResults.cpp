@@ -84,16 +84,16 @@ void FSolBuildResults::HandleBuildStatistic(const uLang::SBuildEventInfo& EventI
 			Entry.Value          = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->Value));
 			Entry.SourceFilePath = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->SourceFilePath));
 			UE_LOGF(LogVerseExportMetadata, Verbose,
-				"[SolBuildResults] ExportedMetadata parsed & emplaced: Category='%ls' Key='%ls' Value='%ls' SrcPath='%ls' (ExportedMetadata.Num after add=%d)",
-				*FString(Entry.Category), *FString(Entry.Key), *FString(Entry.Value), *FString(Entry.SourceFilePath),
+				"[SolBuildResults] ExportedMetadata parsed & emplaced: Category='%s' Key='%s' Value='%s' SrcPath='%s' (ExportedMetadata.Num after add=%d)",
+				*Entry.Category, *Entry.Key, *Entry.Value, *Entry.SourceFilePath,
 				BuildStatistics.ExportedMetadata.Num() + 1);
 			BuildStatistics.ExportedMetadata.Emplace(MoveTemp(Entry));
 		}
 		else
 		{
 			UE_LOGF(LogVerseExportMetadata, Warning,
-				"[SolBuildResults] ExportedMetadata event malformed (FromEventString returned empty): payload='%ls'",
-				*FString(FULangConversionUtils::ULangStrToFUtf8StringView(EventInfo.String)));
+				"[SolBuildResults] ExportedMetadata event malformed (FromEventString returned empty): payload='%s'",
+				EventInfo.String.AsCString());
 		}
 		break;
 	}
@@ -115,8 +115,8 @@ void FSolBuildResults::HandleBuildStatistic(const uLang::SBuildEventInfo& EventI
 		}
 		else
 		{
-			UE_LOGF(LogSolBuildResults, Warning, "DeprecatedTypeMarker event malformed (FromEventString returned empty): payload='%ls'",
-				*FString(FULangConversionUtils::ULangStrToFUtf8StringView(EventInfo.String)));
+			UE_LOGF(LogSolBuildResults, Warning, "DeprecatedTypeMarker event malformed (FromEventString returned empty): payload='%s'",
+				EventInfo.String.AsCString());
 		}
 		break;
 	}

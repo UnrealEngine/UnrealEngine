@@ -113,8 +113,8 @@ public:
 			int Result = fsync(FileHandle);
 			if (Result < 0)
 			{
-				UE_LOGF(LogApplePlatformFile, Error, "Failed to properly flush writable file with errno: %d: %ls",
-					errno, UTF8_TO_TCHAR(strerror(errno)));
+				UE_LOGF(LogApplePlatformFile, Error, "Failed to properly flush writable file with errno: %d: %s",
+					errno, strerror(errno));
 			}
 			
 			AppleCloseCommon(FileHandle);
@@ -1052,8 +1052,8 @@ void AppleCloseCommon(int32 FileHandle)
 	else
 	{
 		TRACE_PLATFORMFILE_FAIL_CLOSE(FileHandle);
-		UE_LOGF(LogInit, Warning, "Failed to properly close file with errno: %d: %ls",
-			errno, UTF8_TO_TCHAR(strerror(errno)));
+		UE_LOGF(LogInit, Warning, "Failed to properly close file with errno: %d: %s",
+			errno, strerror(errno));
 	}
 }
 

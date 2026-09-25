@@ -756,11 +756,11 @@ void FPngImageWrapper::user_warning_fn(png_structp png_ptr, png_const_charp warn
 	// extremely common in the wild, so manually detect and downgrade the verbosity of that
 	if (FPlatformString::Strncmp(warning_msg, "iCCP:", 5) == 0)
 	{
-		UE_LOGF(LogImageWrapper, Verbose, "PNG Warning(%ls) %ls", LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), ANSI_TO_TCHAR(warning_msg));
+		UE_LOGF(LogImageWrapper, Verbose, "PNG Warning(%ls) %s", LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), warning_msg);
 	}
 	else
 	{
-		UE_LOGF(LogImageWrapper, Warning, "PNG Warning(%ls) %ls", LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), ANSI_TO_TCHAR(warning_msg));
+		UE_LOGF(LogImageWrapper, Warning, "PNG Warning(%ls) %s", LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), warning_msg);
 	}
 }
 

@@ -104,7 +104,7 @@ bool FDirectoryWatchRequestLinux::Init(const FString& InDirectory, uint32 Flags)
 			}
 			else
 			{
-				UE_LOGF(LogDirectoryWatcher, Error, "Failed to init inotify (errno=%d, %ls)", errno, UTF8_TO_TCHAR(strerror(errno)));
+				UE_LOGF(LogDirectoryWatcher, Error, "Failed to init inotify (errno=%d, %s)", errno, strerror(errno));
 			}
 			return false;
 		}
@@ -276,8 +276,8 @@ void FDirectoryWatchRequestLinux::WatchDirectoryTree(const FString & RootAbsolut
 				}
 				else
 				{
-					UE_LOGF(LogDirectoryWatcher, Warning, "inotify_add_watch cannot watch folder %ls (errno = %d, %ls)",
-							*FolderName, errno, UTF8_TO_TCHAR(strerror(errno)));
+					UE_LOGF(LogDirectoryWatcher, Warning, "inotify_add_watch cannot watch folder %ls (errno = %d, %s)",
+							*FolderName, errno, strerror(errno));
 				}
 			}
 			else
@@ -334,8 +334,8 @@ void FDirectoryWatchRequestLinux::UnwatchDirectoryTree(const FString& RootAbsolu
 				// with an EINVAL when removing a watch on a deleted file.
 				if (RetVal == -1 && errno != EINVAL)
 				{
-					UE_LOGF(LogDirectoryWatcher, Warning, "inotify_rm_watch cannot remove descriptor %d for folder '%ls' (errno = %d, %ls)",
-							WatchDescriptor, *WatchInfo.FolderName, errno, ANSI_TO_TCHAR(strerror(errno)));
+					UE_LOGF(LogDirectoryWatcher, Warning, "inotify_rm_watch cannot remove descriptor %d for folder '%ls' (errno = %d, %s)",
+							WatchDescriptor, *WatchInfo.FolderName, errno, strerror(errno));
 				}
 			}
 		}
@@ -385,8 +385,8 @@ void FDirectoryWatchRequestLinux::ProcessNotifyChanges(const FString& FolderName
 	FFileChangeData::EFileChangeAction Action = FFileChangeData::FCA_Unknown;
 	FString AffectedFile = FolderName / UTF8_TO_TCHAR(Event->name);
 
-	UE_LOGF(LogDirectoryWatcher, VeryVerbose, "Event: WatchDescriptor %d, mask 0x%08x, EventPath: '%ls' Event Name: '%ls' Len: %u %ls",
-		WatchDescriptor, Event->mask, *FolderName, UTF8_TO_TCHAR(Event->name), Event->len, *INotifyFlagsToStr(Event->mask));
+	UE_LOGF(LogDirectoryWatcher, VeryVerbose, "Event: WatchDescriptor %d, mask 0x%08x, EventPath: '%ls' Event Name: '%s' Len: %u %ls",
+		WatchDescriptor, Event->mask, *FolderName, Event->name, Event->len, *INotifyFlagsToStr(Event->mask));
 
 	if ((Event->mask & IN_CREATE) || (Event->mask & IN_MOVED_TO))
 	{
@@ -473,8 +473,8 @@ void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges()
 		// If the non-blocking read() found no events to read, then it returns -1 with errno set to EAGAIN.
 		if (Len == -1 && errno != EAGAIN)
 		{
-			UE_LOGF(LogDirectoryWatcher, Error, "FDirectoryWatchRequestLinux::ProcessAllINotifyChanges() read() error (errno = %d, %ls)",
-				errno, ANSI_TO_TCHAR(strerror(errno)));
+			UE_LOGF(LogDirectoryWatcher, Error, "FDirectoryWatchRequestLinux::ProcessAllINotifyChanges() read() error (errno = %d, %s)",
+				errno, strerror(errno));
 			break;
 		}
 

@@ -44,7 +44,7 @@ void* FAndroidPlatformProcess::GetDllHandle(const TCHAR* Filename)
 	}
 	if (!Handle)
 	{
-		UE_LOGF(LogAndroid, Warning, "dlopen failed: %ls", ANSI_TO_TCHAR(dlerror()));
+		UE_LOGF(LogAndroid, Warning, "dlopen failed: %s", dlerror());
 	}
 	return Handle;
 }

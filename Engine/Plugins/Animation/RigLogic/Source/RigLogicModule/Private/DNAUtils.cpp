@@ -96,7 +96,7 @@ static TSharedPtr<IDNAReader> LoadDNAFromStreamImpl(dna::BoundedIOStream* Stream
 	DNAStreamReader->read();
 	if (!dna::Status::isOk())
 	{
-		UE_LOGF(LogDNAReader, Error, "%ls", ANSI_TO_TCHAR(dna::Status::get().message));
+		UE_LOGF(LogDNAReader, Error, "%s", dna::Status::get().message);
 		return nullptr;
 	}
 

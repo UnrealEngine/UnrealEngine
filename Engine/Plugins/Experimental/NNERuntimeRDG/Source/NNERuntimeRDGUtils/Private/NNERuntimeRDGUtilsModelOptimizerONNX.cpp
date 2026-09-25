@@ -214,7 +214,7 @@ public:
 		}
 		catch (onnx::InferenceError& e)
 		{
-			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Shape inference failed with : %ls.", ANSI_TO_TCHAR(e.what()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Shape inference failed with : %s.", e.what());
 		}
 #endif
 		

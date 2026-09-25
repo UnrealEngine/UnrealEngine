@@ -674,7 +674,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 		FT_Error Error = FT_Render_Glyph(Slot, bIsMonochromeRendered ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL);
 		if (Error != 0)
 		{
-			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %ls %ls (from outline path)", Error, Slot->glyph_index, UTF8_TO_TCHAR(Face->family_name), UTF8_TO_TCHAR(Face->style_name));
+			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %s %s (from outline path)", Error, Slot->glyph_index, Face->family_name, Face->style_name);
 			return false;
 		}
 	}
@@ -684,7 +684,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 		FT_Error Error = FT_Render_Glyph(Slot, bIsMonochromeRendered ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL);
 		if (Error != 0)
 		{
-			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %ls %ls (from standard path)", Error, Slot->glyph_index, UTF8_TO_TCHAR(Face->family_name), UTF8_TO_TCHAR(Face->style_name));
+			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %s %s (from standard path)", Error, Slot->glyph_index, Face->family_name, Face->style_name);
 			return false;
 		}
 

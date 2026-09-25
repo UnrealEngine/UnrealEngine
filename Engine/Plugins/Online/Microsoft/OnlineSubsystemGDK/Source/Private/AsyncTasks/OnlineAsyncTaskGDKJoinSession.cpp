@@ -247,7 +247,7 @@ void FOnlineAsyncTaskGDKJoinSession::Retry()
 			HRESULT Result = XblMultiplayerSearchHandleGetId(StaticCastSharedPtr<FOnlineSessionInfoMpsdGDK>(NamedSession->SessionInfo)->GetGDKMultiplayerSearchHandle(), &HandleID);
 			if (Result == S_OK)
 			{
-				UE_LOG_ONLINE_SESSION(Warning, TEXT("Attempting to find session by search handle %s"), UTF8_TO_TCHAR(HandleID));
+				UE_LOG_ONLINE_SESSION(Warning, TEXT("Attempting to find session by search handle %hs"), HandleID);
 				AsyncBlock.callback = [](XAsyncBlock* LambdaAsyncBlock)
 				{
 					FOnlineAsyncTaskGDKJoinSession* Owner = static_cast<FOnlineAsyncTaskGDKJoinSession*>(LambdaAsyncBlock->context);

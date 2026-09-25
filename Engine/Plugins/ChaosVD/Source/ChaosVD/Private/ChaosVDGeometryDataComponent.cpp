@@ -181,7 +181,7 @@ void FChaosVDGeometryComponentUtils::UpdateCollisionDataFromShapeArray(TArrayVie
 	else if (InInstanceHandle->bFailedToUpdateShapeInstanceData)
 	{
 		InInstanceHandle->bFailedToUpdateShapeInstanceData = false;
-		UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Recovered from failing to find shape instance data at Index [%d] | Particle ID[%d] | Available Shape instance Data Num [%d] | This geometry will be shown again...", ANSI_TO_TCHAR(__FUNCTION__), InstanceState.ImplicitObjectInfo.ShapeInstanceIndex, InInstanceHandle->GetOwningParticleID(), InShapeArray.Num());
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Recovered from failing to find shape instance data at Index [%d] | Particle ID[%d] | Available Shape instance Data Num [%d] | This geometry will be shown again...", __FUNCTION__, InstanceState.ImplicitObjectInfo.ShapeInstanceIndex, InInstanceHandle->GetOwningParticleID(), InShapeArray.Num());
 	}
 
 	FChaosVDShapeCollisionData CollisionDataToUpdate = InShapeArray[InstanceState.ImplicitObjectInfo.ShapeInstanceIndex];

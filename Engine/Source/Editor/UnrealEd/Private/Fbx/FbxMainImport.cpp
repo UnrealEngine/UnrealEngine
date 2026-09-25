@@ -1131,7 +1131,7 @@ bool FFbxImporter::OpenFile(FString Filename)
 	if( !bImportStatus )  // Problem with the file to be imported
 	{
 		UE_LOGF(LogFbx, Error,"Call to FbxImporter::Initialize() failed.");
-		UE_LOGF(LogFbx, Warning, "Error returned: %ls", UTF8_TO_TCHAR(Importer->GetStatus().GetErrorString()));
+		UE_LOGF(LogFbx, Warning, "Error returned: %s", Importer->GetStatus().GetErrorString());
 
 		if (Importer->GetStatus().GetCode() == FbxStatus::eInvalidFileVersion )
 		{

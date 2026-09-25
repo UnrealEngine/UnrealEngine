@@ -219,8 +219,8 @@ namespace UE::ApvMedia
 		else
 		{
 			UE_LOGF(LogApvMedia, Log,
-				"ApvEncoderContext: created OpenApv encoder (v%ls) with %d worker threads",
-				StringCast<TCHAR>(oapv_version(nullptr)).Get(), EncoderDescriptor.threads);
+				"ApvEncoderContext: created OpenApv encoder (v%s) with %d worker threads",
+				oapv_version(nullptr), EncoderDescriptor.threads);
 		}
 
 		mid = oapvm_create(&Err);

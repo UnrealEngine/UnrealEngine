@@ -96,7 +96,7 @@ public:
 
 		if (GetTestStateTime() >= MaxStateChangeWait)
 		{
-			UE_LOGF(LogICVFXTest, Warning, "AutoTest InitialLoad %ls: waited for state change for %f seconds, bindings may be missing, validate current state.", ANSI_TO_TCHAR(__func__), MaxStateChangeWait);
+			UE_LOGF(LogICVFXTest, Warning, "AutoTest InitialLoad %s: waited for state change for %f seconds, bindings may be missing, validate current state.", __func__, MaxStateChangeWait);
 			Controller->SetTestState(EICVFXAutoTestState::Soak);
 		}
 	}
@@ -141,11 +141,11 @@ public:
 		const float SoakTime = ICVFXTest::CVarSoakTime->GetFloat();
 		if (SoakTime > 0.0f)
 		{
-			UE_LOGF(LogICVFXTest, Display, "AutoTest Soak %ls: soak time started for %f seconds...", ANSI_TO_TCHAR(__func__), SoakTime);
+			UE_LOGF(LogICVFXTest, Display, "AutoTest Soak %s: soak time started for %f seconds...", __func__, SoakTime);
 		}
 		else
 		{
-			UE_LOGF(LogICVFXTest, Display, "AutoTest Soak %ls: soaking indefinitely until soak time is set >0...", ANSI_TO_TCHAR(__func__));
+			UE_LOGF(LogICVFXTest, Display, "AutoTest Soak %s: soaking indefinitely until soak time is set >0...", __func__);
 		}
 	}
 
@@ -186,7 +186,7 @@ public:
 
 		Controller->GoToTestLocation(0);
 
-		UE_LOGF(LogICVFXTest, Display, "AutoTest TraverseTestLocations %ls: started for %f seconds...", ANSI_TO_TCHAR(__func__), Controller->TimePerTestLocation)
+		UE_LOGF(LogICVFXTest, Display, "AutoTest TraverseTestLocations %s: started for %f seconds...", __func__, Controller->TimePerTestLocation)
 	}
 
 	virtual void Tick(float TimeDelta) override
@@ -245,7 +245,7 @@ public:
 		{
 			CsvProfilerDelegateHandle = CsvProfiler->OnCSVProfileFinished().AddLambda([this](const FString& Filename)
 			{
-				UE_LOGF(LogICVFXTest, Display, "AutoTest %ls: OnCSVProfileFinished: CsvProfiler finished...", ANSI_TO_TCHAR(__func__));
+				UE_LOGF(LogICVFXTest, Display, "AutoTest %s: OnCSVProfileFinished: CsvProfiler finished...", __func__);
 				bWaitingOnFPSChart = false;
 			});
 
@@ -377,11 +377,11 @@ FICVFXAutoTestState& UICVFXTestControllerAutoTest::SetTestState(const EICVFXAuto
 
 	if (CurrentState == NewState)
 	{
-		UE_LOGF(LogICVFXTest, Display, "AutoTest %ls: reloading %ls", ANSI_TO_TCHAR(__func__), *EndingStateStr);
+		UE_LOGF(LogICVFXTest, Display, "AutoTest %s: reloading %ls", __func__, *EndingStateStr);
 	}
 	else
 	{
-		UE_LOGF(LogICVFXTest, Display, "AutoTest %ls: %ls -> %ls", ANSI_TO_TCHAR(__func__), *EndingStateStr, *StartingStateStr);
+		UE_LOGF(LogICVFXTest, Display, "AutoTest %s: %ls -> %ls", __func__, *EndingStateStr, *StartingStateStr);
 	}
 
 	// End current test state
@@ -540,7 +540,7 @@ void UICVFXTestControllerAutoTest::EndICVFXTest(const int32 ExitCode /*= 0*/)
 {
 	if (CurrentState != EICVFXAutoTestState::Shutdown)
 	{
-		UE_LOGF(LogICVFXTest, Warning, "AutoTest %ls: called outside Shutdown test state, something went wrong.", ANSI_TO_TCHAR(__func__));
+		UE_LOGF(LogICVFXTest, Warning, "AutoTest %s: called outside Shutdown test state, something went wrong.", __func__);
 		static_cast<FICVFXAutoTestState_Shutdown&>(SetTestState(EICVFXAutoTestState::Shutdown)).SetTestExitCode(ExitCode);
 		return;
 	}
@@ -587,7 +587,7 @@ void UICVFXTestControllerAutoTest::OnInit()
 	SoakTimeSink = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(SoakTimeDelegate);
 
 	// Set and start the InitialLoad test state
-	UE_LOGF(LogICVFXTest, Display, "AutoTest %ls: setting test state to InitialLoad", ANSI_TO_TCHAR(__func__));
+	UE_LOGF(LogICVFXTest, Display, "AutoTest %s: setting test state to InitialLoad", __func__);
 	CurrentState = EICVFXAutoTestState::InitialLoad;
 	GetTestState().Start(EICVFXAutoTestState::MAX);
 }
@@ -598,7 +598,7 @@ void UICVFXTestControllerAutoTest::OnPreMapChange()
 
 	if (CurrentState != EICVFXAutoTestState::InitialLoad)
 	{
-		UE_LOGF(LogICVFXTest, Display, "AutoTest %ls: setting test state to InitialLoad", ANSI_TO_TCHAR(__func__));
+		UE_LOGF(LogICVFXTest, Display, "AutoTest %s: setting test state to InitialLoad", __func__);
 		SetTestState(EICVFXAutoTestState::InitialLoad);
 	}
 }
@@ -615,13 +615,13 @@ void UICVFXTestControllerAutoTest::OnTick(float TimeDelta)
 		if (CurrentState == EICVFXAutoTestState::Finished || CurrentState == EICVFXAutoTestState::Shutdown)
 		{
 			// Treat timeouts during finalization/shutdown as warnings
-			UE_LOGF(LogICVFXTest, Warning, "AutoTest %ls: '%ls' test state timed out after %f seconds", ANSI_TO_TCHAR(__func__), *GetStateName(CurrentState), StateTimeouts[(uint8)CurrentState]);
+			UE_LOGF(LogICVFXTest, Warning, "AutoTest %s: '%ls' test state timed out after %f seconds", __func__, *GetStateName(CurrentState), StateTimeouts[(uint8)CurrentState]);
 			EndICVFXTest();
 		}
 		else
 		{
 			// Treat all other timeouts as errors
-			UE_LOGF(LogICVFXTest, Error, "AutoTest %ls: '%ls' test state timed out after %f seconds", ANSI_TO_TCHAR(__func__), *GetStateName(CurrentState), StateTimeouts[(uint8)CurrentState]);
+			UE_LOGF(LogICVFXTest, Error, "AutoTest %s: '%ls' test state timed out after %f seconds", __func__, *GetStateName(CurrentState), StateTimeouts[(uint8)CurrentState]);
 			EndICVFXTest(1);
 		}
 	}
@@ -673,6 +673,6 @@ void UICVFXTestControllerAutoTest::OnSoakTimeChanged()
 
 	if (CurrentState == EICVFXAutoTestState::Soak)
 	{
-		UE_LOGF(LogICVFXTest, Display, "AutoTest Soak %ls: soak time changed to %f seconds...", ANSI_TO_TCHAR(__func__), ICVFXTest::CVarSoakTime->GetFloat());
+		UE_LOGF(LogICVFXTest, Display, "AutoTest Soak %s: soak time changed to %f seconds...", __func__, ICVFXTest::CVarSoakTime->GetFloat());
 	}
 }

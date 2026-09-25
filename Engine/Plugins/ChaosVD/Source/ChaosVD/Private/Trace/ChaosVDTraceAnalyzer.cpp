@@ -284,7 +284,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			{
 				// This can happen during live debugging as we miss some of the events at the beginning.
 				// Loading a trace file that was recorded as part of a live session, will have the same issue.
-				UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] FailedToProcess Binary Data with ID [%d]", ANSI_TO_TCHAR(__FUNCTION__), DataID);
+				UE_LOGF(LogChaosVDEditor, Verbose, "[%s] FailedToProcess Binary Data with ID [%d]", __FUNCTION__, DataID);
 			}
 
 			break;

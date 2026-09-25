@@ -970,7 +970,7 @@ void ULensDistortionSolverOpenCV::InitCameraExtrinsics(
 		}
 		catch (const cv::Exception& e)
 		{
-			UE_LOGF(LogCameraCalibrationSolver, Warning, "solvePnP exception: %ls, using identity pose", ANSI_TO_TCHAR(e.what()));
+			UE_LOGF(LogCameraCalibrationSolver, Warning, "solvePnP exception: %s, using identity pose", e.what());
 			cv::Mat RotationMatrix = cv::Mat::eye(3, 3, CV_64F);
 			cv::Rodrigues(RotationMatrix, Rotation);
 			Translation.setTo(cv::Scalar::all(0));
@@ -2243,7 +2243,7 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFrom3DPoints(
 	}
 	catch (const cv::Exception& e)
 	{
-		UE_LOGF(LogCameraCalibrationSolver, Warning, "cv::calibrateCamera failed for 3D point initialization: %ls", ANSI_TO_TCHAR(e.what()));
+		UE_LOGF(LogCameraCalibrationSolver, Warning, "cv::calibrateCamera failed for 3D point initialization: %s", e.what());
 		
 		// Fallback to basic initialization
 		const double Fx = ImageSize.width;

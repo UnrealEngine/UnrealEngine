@@ -978,7 +978,7 @@ bool UnFbx::FFbxImporter::RetrievePoseFromBindPose(const TArray<FbxNode*>& NodeA
 				if(CurrentPose->IsValidBindPoseVerbose(Current, pMissingAncestors, pMissingDeformers, pMissingDeformersAncestors, pWrongMatrices, 0.0001, &Status))
 				{
 					PoseArray.Add(CurrentPose);
-					UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %ls", *PoseName, *FString(Current->GetName()));
+					UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %s", *PoseName, Current->GetName());
 					break;
 				}
 				else
@@ -1000,7 +1000,7 @@ bool UnFbx::FFbxImporter::RetrievePoseFromBindPose(const TArray<FbxNode*>& NodeA
 					if(CurrentPose->IsValidBindPose(Current))
 					{
 						PoseArray.Add(CurrentPose);
-						UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %ls", *PoseName, *FString(Current->GetName()));
+						UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %s", *PoseName, Current->GetName());
 						break;
 					}
 					else
@@ -1023,14 +1023,14 @@ bool UnFbx::FFbxImporter::RetrievePoseFromBindPose(const TArray<FbxNode*>& NodeA
 						if(ParentNode && CurrentPose->IsValidBindPose(ParentNode))
 						{
 							PoseArray.Add(CurrentPose);
-							UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %ls", *PoseName, *FString(Current->GetName()));
+							UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %s", *PoseName, Current->GetName());
 							break;
 						}
 						else
 						{
 							FString ErrorString = Status.GetErrorString();
 							if (!GIsAutomationTesting)
-								UE_LOGF(LogFbx, Warning, "Not valid bind pose for Pose (%ls) - Node %ls : %ls", *PoseName, *FString(Current->GetName()), *ErrorString);
+								UE_LOGF(LogFbx, Warning, "Not valid bind pose for Pose (%ls) - Node %s : %ls", *PoseName, Current->GetName(), *ErrorString);
 						}
 					}
 				}
@@ -3456,7 +3456,7 @@ bool UnFbx::FFbxImporter::FillSkelMeshImporterFromFbx( FSkeletalMeshImportData& 
 
 	if (!Mesh->IsTriangleMesh())
 	{
-		UE_LOGF(LogFbx, Log, "Triangulating skeletal mesh %ls", UTF8_TO_TCHAR(Node->GetName()));
+		UE_LOGF(LogFbx, Log, "Triangulating skeletal mesh %s", Node->GetName());
 		
 		const bool bReplace = true;
 		FbxNodeAttribute* ConvertedNode = GeometryConverter->Triangulate(Mesh, bReplace);

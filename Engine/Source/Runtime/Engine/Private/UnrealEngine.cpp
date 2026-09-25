@@ -5668,7 +5668,7 @@ static void BufferOverflowFunction(SIZE_T BufferSize, const ANSICHAR* Buffer)
 	{
 		LocalBuffer[i] = Buffer[i];
 	}
-	UE_LOGF(LogEngine, Log, "BufferOverflowFunction BufferSize=%d LocalBuffer=%ls",(int32)BufferSize, ANSI_TO_TCHAR(LocalBuffer));
+	UE_LOGF(LogEngine, Log, "BufferOverflowFunction BufferSize=%d LocalBuffer=%s",(int32)BufferSize, LocalBuffer);
 }
 
 #if UE_ALLOW_EXEC_COMMANDS

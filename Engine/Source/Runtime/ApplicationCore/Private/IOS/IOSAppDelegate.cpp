@@ -135,7 +135,7 @@ static void SignalHandler(int32 Signal, struct __siginfo* Info, void* Context)
 		
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, (ucontext_t*)Context);
-		UE_LOGF(LogIOS, Error, "%ls", ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogIOS, Error, "%s", StackTrace);
 		FMemory::Free(StackTrace);
 		
 		GError->HandleError();

@@ -563,8 +563,8 @@ bool FEncryptionContextOpenSSL::DigestVerify_RS256(const TArrayView<const uint8>
 	if (VerifyResult != 1)
 	{
 		UE_LOGF(LogPlatformCryptoOpenSSL, Error,
-			"[FEncryptionContextOpenSSL::DigestVerify_RS256] Signature is invalid: (%lu): %ls.",
-				ERR_get_error(), UTF8_TO_TCHAR(ERR_error_string(ERR_get_error(), nullptr)));
+			"[FEncryptionContextOpenSSL::DigestVerify_RS256] Signature is invalid: (%lu): %s.",
+				ERR_get_error(), ERR_error_string(ERR_get_error(), nullptr));
 	}
 
 	return VerifyResult == 1;

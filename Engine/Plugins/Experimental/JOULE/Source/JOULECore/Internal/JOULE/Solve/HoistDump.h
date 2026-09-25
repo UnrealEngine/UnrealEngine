@@ -377,13 +377,13 @@ namespace JOULE
 		std::ofstream Out(TCHAR_TO_UTF8(*Path));
 		if (!Out)
 		{
-			JOULE_LOG(Display, Hoist, "Reject dump FAILED to open %hs", TCHAR_TO_UTF8(*Path));
+			JOULE_LOG(Display, Hoist, "Reject dump FAILED to open %ls", *Path);
 			return;
 		}
 
 		Out << Json;
 
-		JOULE_LOG(Display, Hoist, "Reject dump -> %hs (%d parent tris, %d island tris, %d cell(s), %d component(s), %d loop(s))",
-			TCHAR_TO_UTF8(*Path), Parent.NumFaces(), Island.NumFaces(), static_cast<int>(Cells.size()), NumComp, static_cast<int>(Loops.size()));
+		JOULE_LOG(Display, Hoist, "Reject dump -> %ls (%d parent tris, %d island tris, %d cell(s), %d component(s), %d loop(s))",
+			*Path, Parent.NumFaces(), Island.NumFaces(), static_cast<int>(Cells.size()), NumComp, static_cast<int>(Loops.size()));
 	}
 }

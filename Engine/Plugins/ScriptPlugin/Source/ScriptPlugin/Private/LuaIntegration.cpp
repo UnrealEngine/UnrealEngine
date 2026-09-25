@@ -33,7 +33,7 @@ bool FLuaUtils::CallFunction(lua_State* LuaState, const ANSICHAR* FunctionName)
 	const int NumResults = 0;
 	if (lua_pcall(LuaState, NumArgs, NumResults, 0) != 0)
 	{
-		UE_LOGF(LogScriptPlugin, Warning, "Cannot call Lua function %ls: %ls", ANSI_TO_TCHAR(FunctionName), ANSI_TO_TCHAR(lua_tostring(LuaState, -1)));
+		UE_LOGF(LogScriptPlugin, Warning, "Cannot call Lua function %s: %s", FunctionName, lua_tostring(LuaState, -1));
 		bResult = false;
 	}
 	return bResult;
@@ -561,7 +561,7 @@ static void* LuaAlloc(void *Ud, void *Ptr, size_t OldSize, size_t NewSize)
 
 static int32 LuaPanic(lua_State *lua_State)
 {
-	UE_LOGF(LogScriptPlugin, Error, "PANIC: unprotected error in call to Lua API(%ls)", ANSI_TO_TCHAR(lua_tostring(lua_State, -1)));
+	UE_LOGF(LogScriptPlugin, Error, "PANIC: unprotected error in call to Lua API(%s)", lua_tostring(lua_State, -1));
 	return 0;
 }
 
@@ -631,7 +631,7 @@ bool FLuaContext::Initialize(const FString& Code, UObject* Owner)
 	}
 	else
 	{
-		UE_LOGF(LogScriptPlugin, Warning, "Cannot load Lua script for %ls: %ls", *Owner->GetPathName(), ANSI_TO_TCHAR(lua_tostring(LuaState, -1)));
+		UE_LOGF(LogScriptPlugin, Warning, "Cannot load Lua script for %ls: %s", *Owner->GetPathName(), lua_tostring(LuaState, -1));
 	}
 	return bResult;
 }

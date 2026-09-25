@@ -377,7 +377,7 @@ void SChaosVDSceneQueryDataInspector::HandleQueryStepSelectionUpdated(int32 NewS
 	// If we reach this point no need to clear the inspector, we have valid data. This is can be caused by the timeline widget going over as we no longer restrict th button actions
 	if (!QueryDataBeingInspected->SQVisitData.IsValidIndex(NewStepIndex))
 	{
-		UE_LOGF(LogChaosVDEditor, VeryVerbose, "[%ls] Attempted to process and invalid SQ Visit index | Input Index [%d] | Available SQ Visit Data Num [%d]", ANSI_TO_TCHAR(__FUNCTION__), NewStepIndex, QueryDataBeingInspected->SQVisitData.Num())
+		UE_LOGF(LogChaosVDEditor, VeryVerbose, "[%s] Attempted to process and invalid SQ Visit index | Input Index [%d] | Available SQ Visit Data Num [%d]", __FUNCTION__, NewStepIndex, QueryDataBeingInspected->SQVisitData.Num())
 		return;
 	}
 
@@ -553,7 +553,7 @@ void SChaosVDSceneQueryDataInspector::HandleSubQueryNameSelected(TSharedPtr<FNam
 
 	ClearInspector();
 
-	UE_LOGF(LogChaosVDEditor, Error,"[%ls] Failed to find selected subquery.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogChaosVDEditor, Error,"[%s] Failed to find selected subquery.", __FUNCTION__);
 }
 
 void SChaosVDSceneQueryDataInspector::ClearInspector()

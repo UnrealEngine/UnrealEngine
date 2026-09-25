@@ -138,7 +138,7 @@ namespace
 
 		if (!bSuccess)
 		{
-			UE_LOG_ONLINE(Warning, TEXT("Unknown or unsupported data type from Rail key data %s %s"), ANSI_TO_TCHAR(RailKey), ANSI_TO_TCHAR(RailValue));
+			UE_LOG_ONLINE(Warning, TEXT("Unknown or unsupported data type from Rail key data %hs %hs"), RailKey, RailValue);
 		}
 
 		return bSuccess;
@@ -166,12 +166,12 @@ namespace
 				}
 				else
 				{
-					UE_LOG_ONLINE(Warning, TEXT("Failed to convert metadata %s %s"), ANSI_TO_TCHAR(KeyValuePair.key.c_str()), ANSI_TO_TCHAR(KeyValuePair.value.c_str()));
+					UE_LOG_ONLINE(Warning, TEXT("Failed to convert metadata %hs %hs"), KeyValuePair.key.c_str(), KeyValuePair.value.c_str());
 				}
 			}
 			else
 			{
-				UE_LOG_ONLINE(Warning, TEXT("FillMetadataFromRail Key %s returned Result: %d"), ANSI_TO_TCHAR(KeyValuePair.key.c_str()), static_cast<uint32>(KeyValuePair.error_code));
+				UE_LOG_ONLINE(Warning, TEXT("FillMetadataFromRail Key %hs returned Result: %d"), KeyValuePair.key.c_str(), static_cast<uint32>(KeyValuePair.error_code));
 			}
 		}
 	}
@@ -192,7 +192,7 @@ namespace
 				}
 				else
 				{
-					UE_LOG_ONLINE(Warning, TEXT("Failed to convert metadata %s %s"), ANSI_TO_TCHAR(KeyValuePair.key.c_str()), ANSI_TO_TCHAR(KeyValuePair.value.c_str()));
+					UE_LOG_ONLINE(Warning, TEXT("Failed to convert metadata %hs %hs"), KeyValuePair.key.c_str(), KeyValuePair.value.c_str());
 				}
 			}
 		}
@@ -547,7 +547,7 @@ bool FOnlineAsyncTaskRailSetUserMetadata::GenerateRailMetadata(FMetadataProperti
 					{
 						ToRailString(KeyStr, RailKey.key);
 						ToRailString(SettingStr, RailKey.value);
-						UE_LOG_ONLINE(Verbose, TEXT("SetMetadata Rail [%s] %s"), ANSI_TO_TCHAR(RailKey.key.c_str()), ANSI_TO_TCHAR(RailKey.value.c_str()));
+						UE_LOG_ONLINE(Verbose, TEXT("SetMetadata Rail [%hs] %hs"), RailKey.key.c_str(), RailKey.value.c_str());
 						OutRailKeyValuePairs.push_back(RailKey);
 					}
 					else
@@ -717,7 +717,7 @@ void FOnlineAsyncTaskRailSetSessionMetadata::Initialize()
 							rail::RailKeyValue RailKey;
 							ToRailString(Key, RailKey.key);
 							RailKey.value = rail::RailString();
-							UE_LOG_ONLINE(Verbose, TEXT("Clearing previous key %s"), ANSI_TO_TCHAR(RailKey.key.c_str()));
+							UE_LOG_ONLINE(Verbose, TEXT("Clearing previous key %hs"), RailKey.key.c_str());
 							RailKeyValuePairs.push_back(RailKey);
 							TaskResult.FinalData.Add(Key, FString());
 						}

@@ -86,7 +86,7 @@ uint32 TcpConsoleListener::Run()
 					{
 						RecvBuffer[BufferIdx--] = 0;
 					}
-					UE_LOGF(LogTemp, Display, "Received TCP console command '%ls'", *FString(UTF8_TO_TCHAR(RecvBuffer)));
+					UE_LOGF(LogTemp, Display, "Received TCP console command '%s'", (const ANSICHAR*)RecvBuffer);
 					EnqueueConsoleCommand(RecvBuffer);
 				}
 				else

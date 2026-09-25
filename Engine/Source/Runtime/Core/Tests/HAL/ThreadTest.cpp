@@ -23,7 +23,7 @@ namespace
 		FThread Thread(TEXT("Test.Thread.TestIsJoinableAfterCreation"), []() { /*NOOP*/ });
 		CHECK_MESSAGE(TEXT("FThread must be joinable after construction"), Thread.IsJoinable());
 		Thread.Join();
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 
 	void TestIsJoinableAfterCompletion()
@@ -33,7 +33,7 @@ namespace
 		while (!bDone); // wait for completion //-V529
 		CHECK_MESSAGE(TEXT("FThread must still be joinable after completion"), Thread.IsJoinable());
 		Thread.Join();
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 
 	void TestIsNotJoinableAfterJoining()
@@ -41,7 +41,7 @@ namespace
 		FThread Thread(TEXT("Test.Thread.TestIsNotJoinableAfterJoining"), []() { /*NOOP*/ });
 		Thread.Join();
 		CHECK_FALSE_MESSAGE(TEXT("FThread must not be joinable after joining"), Thread.IsJoinable());
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 
 #if 0 // detaching is not implemented
@@ -68,7 +68,7 @@ namespace
 			bReady = true; // make sure `Detach` is called before thread function exit
 			CHECK_FALSE_MESSAGE(TEXT("FThread must not be joinable after detaching"), Thread.IsJoinable());
 		}
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 #endif
 
@@ -91,7 +91,7 @@ namespace
 			CHECK_MESSAGE(TEXT("Move-constructed FThread from joinable thread must be joinable"), Thread.IsJoinable());
 			Thread.Join();
 		}
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 
 	void TestThreadSingleton()
@@ -142,7 +142,7 @@ namespace
 			CHECK_MESSAGE(TEXT("Thread singletons should be uninitialized by default"), FThreadSingletonFirst::TryGet() == nullptr);
 			CHECK_MESSAGE(TEXT("Thread singletons should be uninitialized by default"), FThreadSingletonSecond::TryGet() == nullptr);
 		}
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 
 	void TestMovability()
@@ -181,7 +181,7 @@ namespace
 			Dst = MoveTemp(Src);
 			Dst.Join();
 		}
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 
 	// An example of possible implementation of Consumer/Producer idiom
@@ -240,7 +240,7 @@ namespace
 		//	The thread 0x96e0 has exited with code 0 (0x0).
 		//	Quit
 	
-		UE_LOGF(LogTemp, Log, "%ls completed", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogTemp, Log, "%s completed", __FUNCTION__);
 	}
 }
 

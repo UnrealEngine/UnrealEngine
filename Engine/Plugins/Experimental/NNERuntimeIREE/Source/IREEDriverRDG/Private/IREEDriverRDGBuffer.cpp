@@ -19,7 +19,7 @@ public:
 	static iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, iree_hal_memory_type_t MemoryType, iree_hal_memory_access_t AllowedAccess, iree_hal_buffer_usage_t AllowedUsage, iree_device_size_t AllocationSize, iree_device_size_t ByteOffset, iree_device_size_t ByteLength, const TRefCountPtr<FRDGPooledBuffer>& PooledBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls PooledBuffer Size %d", StringCast<TCHAR>(__FUNCTION__).Get(), PooledBuffer->Desc.GetSize());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s PooledBuffer Size %d", __FUNCTION__, PooledBuffer->Desc.GetSize());
 #endif
 		check(DeviceAllocator);
 		check(PooledBuffer.IsValid());
@@ -46,7 +46,7 @@ public:
 	static iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, iree_hal_memory_type_t MemoryType, iree_hal_memory_access_t AllowedAccess, iree_hal_buffer_usage_t AllowedUsage, iree_device_size_t AllocationSize, iree_device_size_t ByteOffset, iree_device_size_t ByteLength, FRDGBuilder* GraphBuilder, FRDGBufferRef RDGBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls RDGBuffer Size %d", StringCast<TCHAR>(__FUNCTION__).Get(), RDGBuffer->Desc.GetSize());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s RDGBuffer Size %d", __FUNCTION__, RDGBuffer->Desc.GetSize());
 #endif
 		check(DeviceAllocator);
 		check(GraphBuilder);
@@ -124,7 +124,7 @@ private:
 	static void Recycle(iree_hal_buffer_t *BaseBuffer)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls Buffer 0x%x %ls Size %d", StringCast<TCHAR>(__FUNCTION__).Get(), BaseBuffer, (IsTransient(BaseBuffer) ? TEXT("RDGBuffer") : TEXT("PooledBuffer")), BaseBuffer->allocation_size);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s Buffer 0x%x %ls Size %d", __FUNCTION__, BaseBuffer, (IsTransient(BaseBuffer) ? TEXT("RDGBuffer") : TEXT("PooledBuffer")), BaseBuffer->allocation_size);
 #endif
 		iree_hal_buffer_recycle(BaseBuffer);
 	}
@@ -132,7 +132,7 @@ private:
 	static void Destroy(iree_hal_buffer_t *BaseBuffer)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls Buffer 0x%x %ls Size %d", StringCast<TCHAR>(__FUNCTION__).Get(), BaseBuffer, (IsTransient(BaseBuffer) ? TEXT("RDGBuffer") : TEXT("PooledBuffer")), BaseBuffer->allocation_size);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s Buffer 0x%x %ls Size %d", __FUNCTION__, BaseBuffer, (IsTransient(BaseBuffer) ? TEXT("RDGBuffer") : TEXT("PooledBuffer")), BaseBuffer->allocation_size);
 #endif
 		FBuffer* Buffer = Cast(BaseBuffer);
 
@@ -157,7 +157,7 @@ private:
 	static iree_status_t MapRange(iree_hal_buffer_t *BaseBuffer, iree_hal_mapping_mode_t MappingMode, iree_hal_memory_access_t MemoryAccess, iree_device_size_t LocalByteOffset, iree_device_size_t LocalByteLength, iree_hal_buffer_mapping_t* Mapping)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls Buffer 0x%x mm %d ma %d offset %d length %d", StringCast<TCHAR>(__FUNCTION__).Get(), BaseBuffer, (int32)MappingMode, (int32)MemoryAccess, (int32)LocalByteOffset, (int32)LocalByteLength);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s Buffer 0x%x mm %d ma %d offset %d length %d", __FUNCTION__, BaseBuffer, (int32)MappingMode, (int32)MemoryAccess, (int32)LocalByteOffset, (int32)LocalByteLength);
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "Memory mapping functionality not available since required GPU-CPU synchronisation not supported by NNERuntimeIREERdg");
 	}
@@ -165,7 +165,7 @@ private:
 	static iree_status_t UnmapRange(iree_hal_buffer_t *BaseBuffer, iree_device_size_t LocalByteOffset, iree_device_size_t LocalByteLength, iree_hal_buffer_mapping_t* Mapping)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls Buffer 0x%x", StringCast<TCHAR>(__FUNCTION__).Get(), BaseBuffer);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s Buffer 0x%x", __FUNCTION__, BaseBuffer);
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "Memory mapping functionality not available since required GPU-CPU synchronisation not supported by NNERuntimeIREERdg");
 	}
@@ -173,7 +173,7 @@ private:
 	static iree_status_t InvalidateRange(iree_hal_buffer_t *BaseBuffer, iree_device_size_t LocalByteOffset, iree_device_size_t LocalByteLength)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s", __FUNCTION__);
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "Memory mapping functionality not available since required GPU-CPU synchronisation not supported by NNERuntimeIREERdg");
 	}
@@ -181,7 +181,7 @@ private:
 	static iree_status_t FlushRange(iree_hal_buffer_t *BaseBuffer, iree_device_size_t LocalByteOffset, iree_device_size_t LocalByteLength)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s", __FUNCTION__);
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "Memory mapping functionality not available since required GPU-CPU synchronisation not supported by NNERuntimeIREERdg");
 	}

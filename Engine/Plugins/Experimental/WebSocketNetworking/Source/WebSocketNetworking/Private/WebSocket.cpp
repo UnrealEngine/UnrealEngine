@@ -14,7 +14,7 @@ THIRD_PARTY_INCLUDES_END
 static int unreal_networking_client(struct lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len);
 static void lws_debugLogS(int level, const char *line)
 {
-	UE_LOGF(LogWebSocketNetworking, Log, "client: %ls", ANSI_TO_TCHAR(line));
+	UE_LOGF(LogWebSocketNetworking, Log, "client: %s", line);
 }
 
 #else

@@ -534,11 +534,11 @@ void FExrImageWrapper::Uncompress(const ERGBFormat InFormat, const int32 InBitDe
 			}
 		}
 				
-		UE_LOGF(LogImageWrapper, Verbose, "Reading EXR with Channel Names: %ls %ls %ls %ls", 
-			ANSI_TO_TCHAR(ChannelNames[0]),
-			ANSI_TO_TCHAR(ChannelNames[1]),
-			ANSI_TO_TCHAR(ChannelNames[2]),
-			ANSI_TO_TCHAR(ChannelNames[3]));
+		UE_LOGF(LogImageWrapper, Verbose, "Reading EXR with Channel Names: %s %s %s %s", 
+			ChannelNames[0],
+			ChannelNames[1],
+			ChannelNames[2],
+			ChannelNames[3]);
 	}
 
 	check(ChannelCount == 1 || ChannelCount == 4);

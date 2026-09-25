@@ -245,12 +245,12 @@ static bool TryReadTextureSourceFromCompactBinary(FCbFieldView Source, UE::Deriv
 	FSharedBuffer InputBuffer = Context.FindInput(Source.GetName());
 	if (!InputBuffer)
 	{
-		UE_LOGF(LogTextureBuildFunction, Error, "Missing input '%ls'.", *WriteToString<64>(Source.GetName()));
+		UE_LOGF(LogTextureBuildFunction, Error, "Missing input '%.*s'.", Source.GetName().Len(), Source.GetName().GetData());
 		return false;
 	}
 	if ( InputBuffer.GetSize() == 0 )
 	{
-		UE_LOGF(LogTextureBuildFunction, Error, "Input size zero '%ls'.", *WriteToString<64>(Source.GetName()));
+		UE_LOGF(LogTextureBuildFunction, Error, "Input size zero '%.*s'.", Source.GetName().Len(), Source.GetName().GetData());
 		return false;
 	}
 
@@ -813,8 +813,8 @@ void GenericTextureTilingBuildFunction(UE::DerivedData::FBuildContext& Context, 
 	ChildBuildData.NumEncodedMips = ChildBuildData.TextureDescription.GetNumEncodedMips(&ChildBuildData.TextureExtendedData);
 	ChildBuildData.NumStreamingMips = ChildBuildData.TextureDescription.GetNumStreamingMips(&ChildBuildData.TextureExtendedData, ChildBuildData.EngineParameters);
 
-	UE_LOGF(LogTextureBuildFunction, Display, "Tiling %ls with %ls -> %d source mip(s) with a tail of %d...", 
-		*Context.GetName(), StringCast<TCHAR>(*BuildFunctionName).Get(), ChildBuildData.TextureDescription.NumMips, ChildBuildData.TextureExtendedData.NumMipsInTail);
+	UE_LOGF(LogTextureBuildFunction, Display, "Tiling %ls with %s -> %d source mip(s) with a tail of %d...", 
+		*Context.GetName(), *BuildFunctionName, ChildBuildData.TextureDescription.NumMips, ChildBuildData.TextureExtendedData.NumMipsInTail);
 
 	//
 	// Careful - the linear build might have a different streaming mip count than we output due to mip tail
@@ -896,7 +896,7 @@ void GenericTextureDecodeBuildFunction(UE::DerivedData::FBuildContext& Context, 
 		}
 	}
 
-	UE_LOGF(LogTextureBuildFunction, Display, "Decoding %ls with %ls...", *Context.GetName(), StringCast<TCHAR>(*BuildFunctionName).Get());
+	UE_LOGF(LogTextureBuildFunction, Display, "Decoding %ls with %s...", *Context.GetName(), *BuildFunctionName);
 
 
 	if (!BaseTextureFormat->CanDecodeFormat(ChildBuildInputs.TextureDescription.PixelFormat))
@@ -956,8 +956,8 @@ void GenericTextureDetileBuildFunction(UE::DerivedData::FBuildContext& Context, 
 		return;
 	}
 
-	UE_LOGF(LogTextureBuildFunction, Display, "De-Tiling %ls with %ls -> %d source mip(s) with a tail of %d...", 
-		*Context.GetName(), StringCast<TCHAR>(*BuildFunctionName).Get(), ChildBuildInputs.TextureDescription.NumMips, ChildBuildInputs.TextureExtendedData.NumMipsInTail);
+	UE_LOGF(LogTextureBuildFunction, Display, "De-Tiling %ls with %s -> %d source mip(s) with a tail of %d...", 
+		*Context.GetName(), *BuildFunctionName, ChildBuildInputs.TextureDescription.NumMips, ChildBuildInputs.TextureExtendedData.NumMipsInTail);
 
 	FEncodedTextureDescription::FUniqueBufferMipChain LinearMips;
 	Tiler->DetileMipChain(LinearMips, ChildBuildInputs.MipBuffers, ChildBuildInputs.TextureDescription, ChildBuildInputs.TextureExtendedData, *Context.GetName());

@@ -336,7 +336,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 		if (SDL_GL_LoadLibrary(NULL))
 		{
-			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Unable to dynamically load libGL: %ls", ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Unable to dynamically load libGL: %s", SDL_GetError());
 		}
 
 		if (glCreateShader == nullptr)
@@ -354,22 +354,22 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, InMajorVersion))
 		{
-			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL major version: %ls", ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL major version: %s", SDL_GetError());
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, InMinorVersion))
 		{
-			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL minor version: %ls", ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL minor version: %s", SDL_GetError());
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG))
 		{
-			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL flags: %ls", ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL flags: %s", SDL_GetError());
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE))
 		{
-			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL mask/profile: %ls", ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL mask/profile: %s", SDL_GetError());
 		}
 
 		// Create a dummy context to verify opengl support.

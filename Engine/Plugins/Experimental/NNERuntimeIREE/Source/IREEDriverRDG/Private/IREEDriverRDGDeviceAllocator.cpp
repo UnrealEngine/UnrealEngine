@@ -61,7 +61,7 @@ private:
 	static void Destroy(iree_hal_allocator_t *BaseAllocator)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s", __FUNCTION__);
 #endif
 		FDeviceAllocator* Allocator = Cast(BaseAllocator);
 
@@ -76,7 +76,7 @@ private:
 	static iree_allocator_t GetHostAllocator(const iree_hal_allocator_t* BaseAllocator)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s", __FUNCTION__);
 #endif
  		return Cast(BaseAllocator)->HostAllocator;
 	}
@@ -84,7 +84,7 @@ private:
 	static iree_status_t Trim(iree_hal_allocator_t* BaseAllocator)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s", __FUNCTION__);
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
@@ -92,14 +92,14 @@ private:
 	static void QueryStatistics(iree_hal_allocator_t* BaseAllocator, iree_hal_allocator_statistics_t* OutStatistics)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s", __FUNCTION__);
 #endif
 	}
 
 	static iree_status_t QueryMemoryHeaps(iree_hal_allocator_t* BaseAllocator, iree_host_size_t Capacity, iree_hal_allocator_memory_heap_t* Heaps, iree_host_size_t* OutCount)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%s", __FUNCTION__);
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
@@ -116,7 +116,7 @@ private:
 		iree_string_view_t usage_str = iree_hal_buffer_usage_format(Params->usage, &temp1);
 		iree_string_view_t access_str = iree_hal_memory_access_format(Params->access, &temp2);
 
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls type %s usage %s access %s allocationSize %lu", StringCast<TCHAR>(__FUNCTION__).Get(), memory_type_str.data, usage_str.data, access_str.data, *AllocationSize);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s type %s usage %s access %s allocationSize %lu", __FUNCTION__, memory_type_str.data, usage_str.data, access_str.data, *AllocationSize);
 #endif
 
 		// All buffers can be allocated on the heap.
@@ -184,7 +184,7 @@ private:
 		iree_string_view_t usage_str = iree_hal_buffer_usage_format(Params->usage, &temp1);
 		iree_string_view_t access_str = iree_hal_memory_access_format(Params->access, &temp2);
 
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls type %s usage %s access %s AllocationSize %d", StringCast<TCHAR>(__FUNCTION__).Get(), memory_type_str.data, usage_str.data, access_str.data, AllocationSize);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s type %s usage %s access %s AllocationSize %d", __FUNCTION__, memory_type_str.data, usage_str.data, access_str.data, AllocationSize);
 #endif
 
 		iree_status_t Status = iree_ok_status();
@@ -228,7 +228,7 @@ private:
 		iree_string_view_t usage_str = iree_hal_buffer_usage_format(Params->usage, &temp1);
 		iree_string_view_t access_str = iree_hal_memory_access_format(Params->access, &temp2);
 
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls %ls type %s usage %s access %s AllocationSize %d", StringCast<TCHAR>(__FUNCTION__).Get(), TEXT("PooledBuffer"), memory_type_str.data, usage_str.data, access_str.data, AllocationSize);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s %ls type %s usage %s access %s AllocationSize %d", __FUNCTION__, TEXT("PooledBuffer"), memory_type_str.data, usage_str.data, access_str.data, AllocationSize);
 #endif
 
 		// Coerce options into those required by the current device.
@@ -255,7 +255,7 @@ private:
 		iree_string_view_t usage_str = iree_hal_buffer_usage_format(Params->usage, &temp1);
 		iree_string_view_t access_str = iree_hal_memory_access_format(Params->access, &temp2);
 
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls type %s usage %s access %s size %d", StringCast<TCHAR>(__FUNCTION__).Get(), memory_type_str.data, usage_str.data, access_str.data, ExternalBuffer->size);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s type %s usage %s access %s size %d", __FUNCTION__, memory_type_str.data, usage_str.data, access_str.data, ExternalBuffer->size);
 #endif
 
 		FDeviceAllocator* Allocator = Cast(BaseAllocator);
@@ -278,7 +278,7 @@ private:
 		iree_string_view_t usage_str = iree_hal_buffer_usage_format(Params->usage, &temp1);
 		iree_string_view_t access_str = iree_hal_memory_access_format(Params->access, &temp2);
 
-		UE_LOGF(LogIREEDriverRDG, Display, "%ls type %s usage %s access %s size %d", StringCast<TCHAR>(__FUNCTION__).Get(), memory_type_str.data, usage_str.data, access_str.data, ExternalBuffer->size);
+		UE_LOGF(LogIREEDriverRDG, Display, "%s type %s usage %s access %s size %d", __FUNCTION__, memory_type_str.data, usage_str.data, access_str.data, ExternalBuffer->size);
 #endif
 
 		// Coerce options into those required by the current device.

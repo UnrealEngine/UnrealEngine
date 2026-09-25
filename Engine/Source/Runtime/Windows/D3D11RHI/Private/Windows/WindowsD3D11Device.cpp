@@ -176,13 +176,13 @@ static bool CheckD3D11StoredMessages()
 					case D3D11_MESSAGE_SEVERITY_CORRUPTION:
 					case D3D11_MESSAGE_SEVERITY_ERROR:
 						{
-							UE_LOGF(LogD3D11RHI, Error, "[D3DDebug] %ls", ANSI_TO_TCHAR(d3dMessage->pDescription));
+							UE_LOGF(LogD3D11RHI, Error, "[D3DDebug] %s", d3dMessage->pDescription);
 							bResult = true;
 							break;
 						}
 					case D3D11_MESSAGE_SEVERITY_WARNING:
 						{
-							UE_LOGF(LogD3D11RHI, Warning, "[D3DDebug] %ls", ANSI_TO_TCHAR(d3dMessage->pDescription));
+							UE_LOGF(LogD3D11RHI, Warning, "[D3DDebug] %s", d3dMessage->pDescription);
 							if (bBreakOnWarning)
 							{
 								bResult = true;
@@ -191,7 +191,7 @@ static bool CheckD3D11StoredMessages()
 						}
 					default:
 						{
-							UE_LOGF(LogD3D11RHI, Log, "[D3DDebug] %ls", ANSI_TO_TCHAR(d3dMessage->pDescription));
+							UE_LOGF(LogD3D11RHI, Log, "[D3DDebug] %s", d3dMessage->pDescription);
 						}
 					}
 				}

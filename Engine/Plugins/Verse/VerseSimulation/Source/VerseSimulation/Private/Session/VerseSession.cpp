@@ -46,7 +46,7 @@ Esession_environment session::GetEnvironment() const
 {
 	if (!bHasReceivedEnvironment)
 	{
-		UE_LOGF(LogVerseSimulation, Error, "%ls Tried to get the current Verse session environment but it has not been set yet.", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogVerseSimulation, Error, "%s Tried to get the current Verse session environment but it has not been set yet.", __FUNCTION__);
 	}
 	
 	return Environment;

@@ -62,7 +62,7 @@ public:
 		{
 			CallstackText[0] = 0;
 			FPlatformStackWalk::ProgramCounterToHumanReadableString(CallstackIndex - TypedHandleRefTrackingSkipCount, Callstack[CallstackIndex], CallstackText, UE_ARRAY_COUNT(CallstackText));
-			UE_LOGF(LogCore, Error, "%ls", ANSI_TO_TCHAR(CallstackText));
+			UE_LOGF(LogCore, Error, "%s", CallstackText);
 		}
 	}
 

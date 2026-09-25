@@ -733,8 +733,8 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 	if (munmap(Ptr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Ptr, Size,
-			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
+		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%s)", Ptr, Size,
+			ErrNo, strerror(ErrNo));
 	}
 #endif // USE_MALLOC_BINNED2
 }
@@ -837,8 +837,8 @@ void* LLMAlloc(size_t Size)
 	if (Ptr == MAP_FAILED)
 	{
 		const int ErrNo = errno;
-		UE_LOGF(LogHAL, Error, "mmap(Size=%llu) failed with errno = %d (%ls)", Size,
-			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
+		UE_LOGF(LogHAL, Error, "mmap(Size=%llu) failed with errno = %d (%s)", Size,
+			ErrNo, strerror(ErrNo));
 	}
 	else
 	{
@@ -854,8 +854,8 @@ void LLMFree(void* Addr, size_t Size)
     if (Addr != nullptr && munmap(Addr, Size) != 0)
     {
         const int ErrNo = errno;
-        UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Addr, Size,
-               ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
+        UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%s)", Addr, Size,
+               ErrNo, strerror(ErrNo));
     }
 }
 

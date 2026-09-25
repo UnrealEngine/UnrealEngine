@@ -47,7 +47,7 @@ FRgbaInputFile::FRgbaInputFile(const FString& FilePath)
 	}
 	catch (std::exception const& Exception)
 	{
-		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot load EXR file: %ls", StringCast<TCHAR>(Exception.what()).Get());
+		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot load EXR file: %s", Exception.what());
 		InputFile = nullptr;
 	}
 }
@@ -61,7 +61,7 @@ FRgbaInputFile::FRgbaInputFile(const FString& FilePath, uint16 ThreadCount)
 	}
 	catch (std::exception const& Exception)
 	{
-		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot load EXR file: %ls", StringCast<TCHAR>(Exception.what()).Get());
+		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot load EXR file: %s", Exception.what());
 		InputFile = nullptr;
 	}
 }
@@ -244,9 +244,9 @@ void FRgbaInputFile::ReadPixels(int32 StartY, int32 EndY)
 	}
 	catch (std::exception const& Exception)
 	{
-		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot read EXR file: %ls (%ls)",
-			ANSI_TO_TCHAR(((Imf::RgbaInputFile*)InputFile)->fileName()),
-			StringCast<TCHAR>(Exception.what()).Get());
+		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot read EXR file: %s (%s)",
+			((Imf::RgbaInputFile*)InputFile)->fileName(),
+			Exception.what());
 	}
 }
 
@@ -572,8 +572,8 @@ void FTiledRgbaOutputFile::CreateOutputFile(const FString& FilePath,
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls (%ls)",
-				*FilePath, StringCast<TCHAR>(Exception.what()).Get());
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls (%s)",
+				*FilePath, Exception.what());
 		}
 	}
 	else
@@ -620,8 +620,8 @@ void FTiledRgbaOutputFile::WriteTile(int32 TileX, int32 TileY, int32 MipLevel)
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls",
-				StringCast<TCHAR>(Exception.what()).Get());
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %s",
+				Exception.what());
 		}
 	}
 	else
@@ -681,8 +681,8 @@ void FTiledOutputFile::CreateOutputFile(const FString& FilePath,
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls (%ls)",
-				*FilePath, StringCast<TCHAR>(Exception.what()).Get());
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls (%s)",
+				*FilePath, Exception.what());
 		}
 	}
 	else
@@ -748,8 +748,8 @@ void FTiledOutputFile::WriteTile(int32 TileX, int32 TileY, int32 MipLevel)
 			}
 			catch (std::exception const& Exception)
 			{
-				UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls",
-					StringCast<TCHAR>(Exception.what()).Get());
+				UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %s",
+					Exception.what());
 			}
 		}
 		else
@@ -782,8 +782,8 @@ void FTiledOutputFile::WriteTiles(int32 TileX1, int32 TileX2, int32 TileY1, int3
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls",
-				StringCast<TCHAR>(Exception.what()).Get());
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %s",
+				Exception.what());
 		}
 	}
 	else

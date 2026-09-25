@@ -135,7 +135,7 @@ public:
 			}
 			else
 			{
-				UE_LOGF(LogParty, Warning, "%ls - PlatformDescription: %llx (%ls) - PrimaryUserInterface: %llx", ANSI_TO_TCHAR(__FUNCTION__), PlatformDescription, PlatformDescription ? *PlatformDescription->Name : TEXT("N/A"), PrimaryUserInterface.Get());
+				UE_LOGF(LogParty, Warning, "%s - PlatformDescription: %llx (%ls) - PrimaryUserInterface: %llx", __FUNCTION__, PlatformDescription, PlatformDescription ? *PlatformDescription->Name : TEXT("N/A"), PrimaryUserInterface.Get());
 			}
 		}
 		else
@@ -254,7 +254,7 @@ TSharedRef<ISocialUserList> USocialToolkit::CreateUserList(const FSocialUserList
 
 	if (FoundUserList && (*FoundUserList).IsValid())
 	{
-		UE_LOGF(LogParty, Verbose, "%ls Found Userlist %ls while creating Userlist %ls with the same list config.", ANSI_TO_TCHAR(__FUNCTION__), *(*FoundUserList).Pin()->GetListConfig().Name, *ListConfig.Name);
+		UE_LOGF(LogParty, Verbose, "%s Found Userlist %ls while creating Userlist %ls with the same list config.", __FUNCTION__, *(*FoundUserList).Pin()->GetListConfig().Name, *ListConfig.Name);
 		return (*FoundUserList).Pin().ToSharedRef();
 	}
 	
@@ -1397,7 +1397,7 @@ void USocialToolkit::HandleBlockPlayerComplete(int32 LocalUserNum, bool bWasSucc
 
 					if (BlockedPlayerInfoPtr)
 					{
-						UE_LOGF(LogParty, Log, "%ls Block player %ls complete, Establishing Oss info...", ANSI_TO_TCHAR(__FUNCTION__), *BlockedUserId.ToDebugString());
+						UE_LOGF(LogParty, Log, "%s Block player %ls complete, Establishing Oss info...", __FUNCTION__, *BlockedUserId.ToDebugString());
 						User.EstablishOssInfo(*BlockedPlayerInfoPtr, SubsystemType);
 						OnUserBlocked().Broadcast(User, SubsystemType, true);
 					}
@@ -1533,7 +1533,7 @@ void USocialToolkit::HandlePartyRequestToJoinReceived(const FUniqueNetId& LocalU
 				}
 				else
 				{
-					UE_LOGF(LogParty, VeryVerbose, "%ls - Join request from blocked user [%ls] ignored", ANSI_TO_TCHAR(__FUNCTION__), *User.GetUserId(ESocialSubsystem::Primary).ToDebugString());
+					UE_LOGF(LogParty, VeryVerbose, "%s - Join request from blocked user [%ls] ignored", __FUNCTION__, *User.GetUserId(ESocialSubsystem::Primary).ToDebugString());
 				}
 			});
 	}

@@ -271,7 +271,7 @@ void FFastBuildControllerModule::CleanWorkingDirectory()
 	{
 		if (!FileManager.DeleteDirectory(*WorkingDirectory, false, true))
 		{
-			UE_LOGF(LogFastBuildController, Log, "%ls => Failed to delete current working Directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
+			UE_LOGF(LogFastBuildController, Log, "%s => Failed to delete current working Directory => %ls", __FUNCTION__, *RootWorkingDirectory);
 		}
 	}
 
@@ -279,7 +279,7 @@ void FFastBuildControllerModule::CleanWorkingDirectory()
 	{
 		if (!FileManager.DeleteDirectory(*IntermediateShadersDirectory, false, true))
 		{
-			UE_LOGF(LogFastBuildController, Log, "%ls => Failed to delete directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *IntermediateShadersDirectory);
+			UE_LOGF(LogFastBuildController, Log, "%s => Failed to delete directory => %ls", __FUNCTION__, *IntermediateShadersDirectory);
 		}	
 	}
 }

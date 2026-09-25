@@ -261,16 +261,16 @@ void FBuildWorkerProgram::BuildComplete(FBuildCompleteParams&& Params) const
 		switch (Message.Level)
 		{
 		case EBuildOutputMessageLevel::Error:
-			UE_LOGF(LogDerivedDataBuildWorker, Error, "%ls (Build of '%ls' by %ls.)",
-				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
+			UE_LOGF(LogDerivedDataBuildWorker, Error, "%.*s (Build of '%ls' by %s.)",
+				Message.Message.Len(), Message.Message.GetData(), *Name, *Function);
 			break;
 		case EBuildOutputMessageLevel::Warning:
-			UE_LOGF(LogDerivedDataBuildWorker, Warning, "%ls (Build of '%ls' by %ls.)",
-				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
+			UE_LOGF(LogDerivedDataBuildWorker, Warning, "%.*s (Build of '%ls' by %s.)",
+				Message.Message.Len(), Message.Message.GetData(), *Name, *Function);
 			break;
 		case EBuildOutputMessageLevel::Display:
-			UE_LOGF(LogDerivedDataBuildWorker, Display, "%ls (Build of '%ls' by %ls.)",
-				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
+			UE_LOGF(LogDerivedDataBuildWorker, Display, "%.*s (Build of '%ls' by %s.)",
+				Message.Message.Len(), Message.Message.GetData(), *Name, *Function);
 			break;
 		default:
 			checkNoEntry();
@@ -314,8 +314,8 @@ void FBuildWorkerProgram::BuildComplete(FBuildCompleteParams&& Params) const
 				}
 			}
 			UE_LOGF(LogDerivedDataBuildWorker, Error,
-				"Failed to store build output %ls for build of '%ls' by %ls.",
-				*WriteToString<48>(Value.GetRawHash()), *Name, *WriteToString<32>(Function));
+				"Failed to store build output %ls for build of '%ls' by %s.",
+				*WriteToString<48>(Value.GetRawHash()), *Name, *Function);
 		}
 	}
 
@@ -329,8 +329,8 @@ void FBuildWorkerProgram::BuildComplete(FBuildCompleteParams&& Params) const
 	else
 	{
 		UE_LOGF(LogDerivedDataBuildWorker, Error,
-			"Failed to store build output to '%ls' for build of '%ls' by %ls.",
-			*OutputPath, *Name, *WriteToString<32>(Function));
+			"Failed to store build output to '%ls' for build of '%ls' by %s.",
+			*OutputPath, *Name, *Function);
 	}
 }
 
@@ -345,8 +345,8 @@ bool FBuildWorkerProgram::ResolveInputExists(const FBuildAction& Action) const
 		{
 			bValid = false;
 			UE_LOGF(LogDerivedDataBuildWorker, Error,
-				"Input '%ls' with raw hash %ls is missing for build of '%ls' by %ls.", *WriteToString<64>(Key),
-				*WriteToString<48>(RawHash), *Action.GetName(), *WriteToString<32>(Action.GetFunction()));
+				"Input '%.*s' with raw hash %ls is missing for build of '%ls' by %s.", Key.Len(), Key.GetData(),
+				*WriteToString<48>(RawHash), *Action.GetName(), *Action.GetFunction());
 		}
 	});
 	return bValid;
@@ -370,8 +370,8 @@ void FBuildWorkerProgram::ResolveInputData(const FBuildAction& Action, IRequestO
 		{
 			Status = EStatus::Error;
 			UE_LOGF(LogDerivedDataBuildWorker, Error,
-				"Input '%ls' with raw hash %ls is missing for build of '%ls' by %ls.", *WriteToString<64>(Key),
-				*WriteToString<48>(RawHash), *Action.GetName(), *WriteToString<32>(Action.GetFunction()));
+				"Input '%.*s' with raw hash %ls is missing for build of '%ls' by %s.", Key.Len(), Key.GetData(),
+				*WriteToString<48>(RawHash), *Action.GetName(), *Action.GetFunction());
 		}
 	});
 	OnResolved({Inputs, Status});

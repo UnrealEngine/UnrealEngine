@@ -365,11 +365,11 @@ void FOnlineAsyncTaskSteamCreateServer::Tick()
 		if (Session != nullptr && SteamGameServerPtr != nullptr)
 		{
 			bool bWantsDedicated = Session->SessionSettings.bIsDedicated;
-			UE_LOG_ONLINE_SESSION(Verbose, TEXT("Starting Steam game server. Dedicated? %d Game Dir is: %s Product Name is: %s\nGame Desc is: %s"),
+			UE_LOG_ONLINE_SESSION(Verbose, TEXT("Starting Steam game server. Dedicated? %d Game Dir is: %hs Product Name is: %hs\nGame Desc is: %hs"),
 				bWantsDedicated,
-				ANSI_TO_TCHAR((UE_PROJECT_STEAMGAMEDIR)),
-				ANSI_TO_TCHAR((UE_PROJECT_STEAMPRODUCTNAME)),
-				ANSI_TO_TCHAR((UE_PROJECT_STEAMGAMEDESC)));
+				(UE_PROJECT_STEAMGAMEDIR),
+				(UE_PROJECT_STEAMPRODUCTNAME),
+				(UE_PROJECT_STEAMGAMEDESC));
 
 			SteamGameServerPtr->SetModDir(UE_PROJECT_STEAMGAMEDIR);
 			SteamGameServerPtr->SetProduct(UE_PROJECT_STEAMPRODUCTNAME);
@@ -744,7 +744,7 @@ bool FPendingSearchResultSteam::FillSessionFromServerRules()
  */ 
 void FPendingSearchResultSteam::RulesResponded(const char *pchRule, const char *pchValue)
 {
-	UE_LOG_ONLINE_SESSION(Warning, TEXT("Rules response %s %s"), UTF8_TO_TCHAR(pchRule), UTF8_TO_TCHAR(pchValue));
+	UE_LOG_ONLINE_SESSION(Warning, TEXT("Rules response %hs %hs"), pchRule, pchValue);
 	ParentQuery->ElapsedTime = 0.0f;
 	ServerRules.Add(UTF8_TO_TCHAR(pchRule), UTF8_TO_TCHAR(pchValue));
 }
@@ -1091,7 +1091,7 @@ void FOnlineAsyncTaskSteamFindServerBase::Tick()
 #if DEBUG_STEAM_FILTERS
 		for (int32 FilterIdx=0; FilterIdx<NumFilters; FilterIdx++)
 		{
-			UE_LOG_ONLINE_SESSION(Verbose, TEXT(" \"%s\" \"%s\" "), UTF8_TO_TCHAR(Filters[FilterIdx].m_szKey), UTF8_TO_TCHAR(Filters[FilterIdx].m_szValue));
+			UE_LOG_ONLINE_SESSION(Verbose, TEXT(" \"%hs\" \"%hs\" "), Filters[FilterIdx].m_szKey, Filters[FilterIdx].m_szValue);
 		}
 #endif
 

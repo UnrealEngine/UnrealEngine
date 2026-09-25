@@ -207,7 +207,7 @@ bool FModelInstanceORTRunSync<ModelInterface, TensorBinding>::Init(TConstArrayVi
 #if WITH_EDITOR
 	catch (const Ort::Exception& Exception)
 	{
-		UE_LOGF(LogNNERuntimeORT, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
+		UE_LOGF(LogNNERuntimeORT, Error, "%s", Exception.what());
 		return false;
 	}
 	catch (...)
@@ -437,7 +437,7 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 #if WITH_EDITOR
 	catch (const Ort::Exception& Exception)
 	{
-		UE_LOGF(LogNNERuntimeORT, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
+		UE_LOGF(LogNNERuntimeORT, Error, "%s", Exception.what());
 		return ModelInterface::ERunSyncStatus::Fail;
 	}
 	catch (...)
@@ -713,7 +713,7 @@ bool FModelInstanceORTDmlRDG::Init()
 #if WITH_EDITOR
 	catch (const Ort::Exception& Exception)
 	{
-		UE_LOGF(LogNNERuntimeORT, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
+		UE_LOGF(LogNNERuntimeORT, Error, "%s", Exception.what());
 		return false;
 	}
 	catch (...)
@@ -1095,7 +1095,7 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 #if WITH_EDITOR
 				catch (const Ort::Exception& Exception)
 				{
-					UE_LOGF(LogNNERuntimeORT, Error, "ORT Exception: %ls", UTF8_TO_TCHAR(Exception.what()));
+					UE_LOGF(LogNNERuntimeORT, Error, "ORT Exception: %s", Exception.what());
 				}
 				catch (...)
 				{

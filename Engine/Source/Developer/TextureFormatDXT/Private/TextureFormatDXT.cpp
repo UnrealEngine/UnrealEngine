@@ -112,7 +112,7 @@ struct FNVErrorHandler : public nvtt::ErrorHandler
 
 	virtual void error(nvtt::Error e)
 	{
-		UE_LOGF(LogTextureFormatDXT, Warning, "nvtt::compress() failed with error '%ls'", ANSI_TO_TCHAR(nvtt::errorString(e)));
+		UE_LOGF(LogTextureFormatDXT, Warning, "nvtt::compress() failed with error '%s'", nvtt::errorString(e));
 		bSuccess = false;
 	}
 

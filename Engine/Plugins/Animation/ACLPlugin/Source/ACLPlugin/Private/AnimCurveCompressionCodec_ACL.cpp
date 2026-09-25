@@ -218,7 +218,7 @@ bool UAnimCurveCompressionCodec_ACL::Compress(const FCompressibleAnimData& AnimS
 		// this is a problem that needs to be fixed. This will allow the editor to continue working with the default values we'll output
 		// but cooking will fail preventing us from running with invalid state.
 
-		UE_LOGF(LogAnimationCompression, Error, "ACL failed to compress curves: %ls [%ls]", ANSI_TO_TCHAR(CompressionResult.c_str()), *AnimSeq.FullName);
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to compress curves: %s [%ls]", CompressionResult.c_str(), *AnimSeq.FullName);
 
 		// We reset the tracks to the identity, getting rid of any potentially invalid data.
 		ResetTracksToIdentity(Tracks);

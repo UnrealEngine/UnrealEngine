@@ -1350,11 +1350,11 @@ void FCurlHttpRequest::LogCurlErrors()
 {
 	if (CurlAddToMultiResult != CURLM_OK)
 	{
-		UE_LOGF(LogHttp, Warning, "%p: request failed, libcurl multi error: %d (%ls)", this, (int32)CurlAddToMultiResult, ANSI_TO_TCHAR(curl_multi_strerror(CurlAddToMultiResult)));
+		UE_LOGF(LogHttp, Warning, "%p: request failed, libcurl multi error: %d (%s)", this, (int32)CurlAddToMultiResult, curl_multi_strerror(CurlAddToMultiResult));
 	}
 	else if (CurlCompletionResult != CURLE_OK)
 	{
-		UE_LOGF(LogHttp, Warning, "%p: request failed, libcurl error: %d (%ls)", this, (int32)CurlCompletionResult, ANSI_TO_TCHAR(curl_easy_strerror(CurlCompletionResult)));
+		UE_LOGF(LogHttp, Warning, "%p: request failed, libcurl error: %d (%s)", this, (int32)CurlCompletionResult, curl_easy_strerror(CurlCompletionResult));
 	}
 
 	const bool bAborted = (bCanceled || bTimedOut || bActivityTimedOut);

@@ -155,7 +155,7 @@ void FOnlineAsyncTaskGDKGetLeaderboard::Finalize()
 
 				FVariantData StatValue = ConvertLeaderboardRowDataToRequestedType(UTF8_TO_TCHAR(GDKRow.columnValues[j]), GDKColumn.statType, ReadObject->ColumnMetadata[j].DataType);
 
-				UE_LOG_ONLINE_LEADERBOARD(Log, TEXT("Stat %s for user %s has value %s"), UTF8_TO_TCHAR(GDKColumn.statName), UTF8_TO_TCHAR(GDKRow.gamertag), *StatValue.ToString());
+				UE_LOG_ONLINE_LEADERBOARD(Log, TEXT("Stat %hs for user %hs has value %s"), GDKColumn.statName, GDKRow.gamertag, *StatValue.ToString());
 
 				NewStatsRow.Columns.Add(FString(LeaderboardResult->columns[j].statName), StatValue);
 			}

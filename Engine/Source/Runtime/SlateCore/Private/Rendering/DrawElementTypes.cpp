@@ -51,8 +51,8 @@ static bool IsResourceObjectValid(UObject*& InObject)
 	// a fully freed/unmapped backing page. Such case must be fixed upstream by ensuring the FSlateBrush isn't dangling.
 	if (!IsValidChecked(InObject) || InObject->IsUnreachable() || InObject->HasAnyFlags(RF_BeginDestroyed))
 	{
-		UE_LOGF(LogSlate, Warning, "[%ls] Attempted to access resource for %ls which is pending kill, unreachable or pending destroy - Platform=%ls",
-			ANSI_TO_TCHAR(__FUNCTION__), *InObject->GetName(), ANSI_TO_TCHAR(FPlatformProperties::PlatformName()));
+		UE_LOGF(LogSlate, Warning, "[%s] Attempted to access resource for %ls which is pending kill, unreachable or pending destroy - Platform=%s",
+			__FUNCTION__, *InObject->GetName(), FPlatformProperties::PlatformName());
 		return false;
 	}
 

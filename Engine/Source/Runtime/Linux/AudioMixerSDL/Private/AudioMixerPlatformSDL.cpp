@@ -79,7 +79,7 @@ namespace Audio
 		}
 
 		const char* DriverName = SDL_GetCurrentAudioDriver();
-		UE_LOGF(LogAudioMixerSDL, Display, "Initialized SDL using %ls platform API backend.", ANSI_TO_TCHAR(DriverName));
+		UE_LOGF(LogAudioMixerSDL, Display, "Initialized SDL using %s platform API backend.", DriverName);
 
 		if (IAudioMixer::ShouldRecycleThreads())
 		{
@@ -253,7 +253,7 @@ namespace Audio
 			if (!AudioStream)
 			{
 				const char* ErrorText = SDL_GetError();
-				UE_LOGF(LogAudioMixerSDL, Error, "%ls", ANSI_TO_TCHAR(ErrorText));
+				UE_LOGF(LogAudioMixerSDL, Error, "%s", ErrorText);
 				return false;
 			}
 

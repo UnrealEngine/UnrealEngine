@@ -1540,7 +1540,7 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 		}
 		else if (!bSuppressErrors)
 		{
-			UE_LOGF(LogTestPAL, Error, "Replay file contains unknown operation '%ls', skipping.", ANSI_TO_TCHAR(OpBuffer));
+			UE_LOGF(LogTestPAL, Error, "Replay file contains unknown operation '%s', skipping.", OpBuffer);
 		}
 
 		++OperationNumber;
@@ -1925,7 +1925,7 @@ struct FThreadStackTest : public FRunnable
 		ANSICHAR StackTrace[StackTraceSize] = {0};
 		FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, ThreadId);
 
-		UE_LOGF(LogTestPAL, Warning, "***** ThreadStackWalkAndDump for ThreadId(%llu) ******\n%ls", ThreadId, ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogTestPAL, Warning, "***** ThreadStackWalkAndDump for ThreadId(%llu) ******\n%s", ThreadId, StackTrace);
 
 		const SIZE_T BackTraceSize = 100;
 		uint64 BackTrace[BackTraceSize];
@@ -1944,7 +1944,7 @@ struct FThreadStackTest : public FRunnable
 			ANSICHAR TempString[1024] = {0};
 			FPlatformStackWalk::ProgramCounterToHumanReadableString(i, BackTrace[i], TempString, UE_ARRAY_COUNT(TempString));
 
-			UE_LOGF(LogTestPAL, Warning, "%ls", ANSI_TO_TCHAR(TempString));
+			UE_LOGF(LogTestPAL, Warning, "%s", TempString);
 		}
 
 		return 0;
@@ -2429,37 +2429,37 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 
 	UE_LOGF(LogTestPAL, Warning, "");
 	UE_LOGF(LogTestPAL, Warning, "Available test cases:");
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test process handling API", ANSI_TO_TCHAR( ARG_PROC_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test TerminateProc with KillTree=true (spawns a child which spawns a grandchild, then verifies both are killed)", ANSI_TO_TCHAR( ARG_PROC_KILLTREE_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test OpenProcess handle lifecycle (IsProcRunning, TerminateProc, WaitForProc via OpenProcess)", ANSI_TO_TCHAR( ARG_PROC_OPENPROCESS_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test case-insensitive file operations", ANSI_TO_TCHAR( ARG_CASE_SENSITIVITY_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test message box bug (too long strings)", ANSI_TO_TCHAR( ARG_MESSAGEBOX_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test directory watcher", ANSI_TO_TCHAR( ARG_DIRECTORY_WATCHER_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test per-thread singletons", ANSI_TO_TCHAR( ARG_THREAD_SINGLETON_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test (some) system information", ANSI_TO_TCHAR( ARG_SYSINFO_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test crash handling (pass '-logfatal' for testing Fatal logs)", ANSI_TO_TCHAR( ARG_CRASH_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test ensure handling (including ensureAlways and repeated ensures)", ANSI_TO_TCHAR( ARG_ENSURE_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test passing %%*s in a format string", ANSI_TO_TCHAR( ARG_STRINGPRECISION_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test APIs for dealing with dynamic libraries", ANSI_TO_TCHAR( ARG_DSO_TEST ));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test GMalloc->GetAllocationSize()", UTF8_TO_TCHAR(ARG_GET_ALLOCATION_SIZE_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test malloc for thread-safety and performance.", UTF8_TO_TCHAR(ARG_MALLOC_THREADING_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test by replaying a saved malloc history saved by -mallocsavereplay. Possible options: -replayfile=File, -stopafter=N (operation), -suppresserrors", UTF8_TO_TCHAR(ARG_MALLOC_REPLAY));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test thread priorities.", UTF8_TO_TCHAR(ARG_THREAD_PRIO_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test inline callstacks through ensures and a final crash.", UTF8_TO_TCHAR(ARG_INLINE_CALLSTACK_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test string allocations.", UTF8_TO_TCHAR(ARG_STRINGS_ALLOCATION_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test CreateGuid.", UTF8_TO_TCHAR(ARG_CREATEGUID_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test ThreadWalkStackAndDump and CaptureThreadBackTrace.", UTF8_TO_TCHAR(ARG_THREADSTACK_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test ExecProcess. Possible options: [-exe=executable] [-params=parameters]", UTF8_TO_TCHAR(ARG_EXEC_PROCESS_TEST));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test replacing open files. Start the instance with %ls and pass -file argument so it runs and keeps it open. This file is intended to be the target for '%ls' test.", 
-		UTF8_TO_TCHAR(ARG_CMDLINE_FILE_KEEP_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_KEEP_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_REPLACE_OPEN));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test replacing open files. Run instance with %ls giving it a -filesource and -filetarget arguments. Target file (expected to be kept open by '%ls' test) will be replaced with the source.",
-		UTF8_TO_TCHAR(ARG_CMDLINE_FILE_REPLACE_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_REPLACE_OPEN), UTF8_TO_TCHAR(ARG_CMDLINE_FILE_KEEP_OPEN));
-	UE_LOGF(LogTestPAL, Warning, "  %ls: test replacing memory-mapped files within the same process. Creates a temp file, maps it into the memory, then attempts to replace with a new one.", UTF8_TO_TCHAR(ARG_CMDLINE_FILE_DELETE_MAPPED));
+	UE_LOGF(LogTestPAL, Warning, "  %s: test process handling API", ARG_PROC_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test TerminateProc with KillTree=true (spawns a child which spawns a grandchild, then verifies both are killed)", ARG_PROC_KILLTREE_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test OpenProcess handle lifecycle (IsProcRunning, TerminateProc, WaitForProc via OpenProcess)", ARG_PROC_OPENPROCESS_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test case-insensitive file operations", ARG_CASE_SENSITIVITY_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test message box bug (too long strings)", ARG_MESSAGEBOX_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test directory watcher", ARG_DIRECTORY_WATCHER_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test per-thread singletons", ARG_THREAD_SINGLETON_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test (some) system information", ARG_SYSINFO_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test crash handling (pass '-logfatal' for testing Fatal logs)", ARG_CRASH_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test ensure handling (including ensureAlways and repeated ensures)", ARG_ENSURE_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test passing %%*s in a format string", ARG_STRINGPRECISION_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test APIs for dealing with dynamic libraries", ARG_DSO_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test GMalloc->GetAllocationSize()", ARG_GET_ALLOCATION_SIZE_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test malloc for thread-safety and performance.", ARG_MALLOC_THREADING_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test by replaying a saved malloc history saved by -mallocsavereplay. Possible options: -replayfile=File, -stopafter=N (operation), -suppresserrors", ARG_MALLOC_REPLAY);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test thread priorities.", ARG_THREAD_PRIO_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test inline callstacks through ensures and a final crash.", ARG_INLINE_CALLSTACK_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test string allocations.", ARG_STRINGS_ALLOCATION_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test CreateGuid.", ARG_CREATEGUID_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test ThreadWalkStackAndDump and CaptureThreadBackTrace.", ARG_THREADSTACK_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test ExecProcess. Possible options: [-exe=executable] [-params=parameters]", ARG_EXEC_PROCESS_TEST);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test replacing open files. Start the instance with %s and pass -file argument so it runs and keeps it open. This file is intended to be the target for '%s' test.", 
+		ARG_CMDLINE_FILE_KEEP_OPEN, ARG_CMDLINE_FILE_KEEP_OPEN, ARG_CMDLINE_FILE_REPLACE_OPEN);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test replacing open files. Run instance with %s giving it a -filesource and -filetarget arguments. Target file (expected to be kept open by '%s' test) will be replaced with the source.",
+		ARG_CMDLINE_FILE_REPLACE_OPEN, ARG_CMDLINE_FILE_REPLACE_OPEN, ARG_CMDLINE_FILE_KEEP_OPEN);
+	UE_LOGF(LogTestPAL, Warning, "  %s: test replacing memory-mapped files within the same process. Creates a temp file, maps it into the memory, then attempts to replace with a new one.", ARG_CMDLINE_FILE_DELETE_MAPPED);
 
 	if (PLATFORM_LINUX)
 	{
-		UE_LOGF(LogTestPAL, Warning, "  %ls: test WaitAndFork", UTF8_TO_TCHAR(ARG_FORK_TEST));
-		UE_LOGF(LogTestPAL, Warning, "  %ls: test CmdlineParse", UTF8_TO_TCHAR(ARG_CMDLINE_PARSE_TEST));
+		UE_LOGF(LogTestPAL, Warning, "  %s: test WaitAndFork", ARG_FORK_TEST);
+		UE_LOGF(LogTestPAL, Warning, "  %s: test CmdlineParse", ARG_CMDLINE_PARSE_TEST);
 	}
 
 	UE_LOGF(LogTestPAL, Warning, "");

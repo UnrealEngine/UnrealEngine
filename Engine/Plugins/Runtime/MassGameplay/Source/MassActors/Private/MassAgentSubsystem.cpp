@@ -138,8 +138,8 @@ void UMassAgentSubsystem::UpdateAgentComponent(const UMassAgentComponent& AgentC
 
 	if (!ensureMsgf(AgentComp.GetEntityHandle().IsValid(), TEXT("Caling %s is valid only for already registered MassAgentComponents"), ANSI_TO_TCHAR(__FUNCTION__)))
 	{
-		UE_VLOG(this, LogMassActor, Warning, TEXT("%s: called while the given agent component has not been registered yet (Owner: %s)")
-			, ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(AgentComp.GetOwner()));
+		UE_VLOG(this, LogMassActor, Warning, TEXT("%hs: called while the given agent component has not been registered yet (Owner: %s)")
+			, __FUNCTION__, *GetNameSafe(AgentComp.GetOwner()));
 		return;
 	}
 
@@ -155,8 +155,8 @@ void UMassAgentSubsystem::UpdateAgentComponent(const UMassAgentComponent& AgentC
 	const FMassArchetypeHandle CurrentArchetypeHandle = EntityManager->GetArchetypeForEntity(Entity);
 	if (CurrentArchetypeHandle == EntityTemplate.GetArchetype())
 	{
-		UE_VLOG(this, LogMassActor, Log, TEXT("%s called for %s but no archetype changes have been found")
-			, ANSI_TO_TCHAR(__FUNCTION__), *AgentActor->GetName());
+		UE_VLOG(this, LogMassActor, Log, TEXT("%hs called for %s but no archetype changes have been found")
+			, __FUNCTION__, *AgentActor->GetName());
 	}
 	else
 	{

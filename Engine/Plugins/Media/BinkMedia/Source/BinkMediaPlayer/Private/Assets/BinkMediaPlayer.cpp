@@ -358,7 +358,7 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 
 		if(!bnk) 
 		{
-			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! BinkHLOpen failed. URL: %ls Error: %ls", *Url, UTF8_TO_TCHAR(BinkGetError()));
+			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! BinkHLOpen failed. URL: %ls Error: %s", *Url, BinkGetError());
 			return false;
 		}
 

@@ -1050,7 +1050,7 @@ bool FWebMMediaPlayer::MkvRead()
 			}
 			else
 			{
-				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported video track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
+				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported video track %d: %s", i, Track->GetCodecId());
 				continue;
 			}
 		}
@@ -1062,13 +1062,13 @@ bool FWebMMediaPlayer::MkvRead()
 			}
 			else
 			{
-				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported audio track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
+				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported audio track %d: %s", i, Track->GetCodecId());
 				continue;
 			}
 		}
 		else
 		{
-			UE_LOGF(LogWebMMedia, Warning, "File contains unsupported track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
+			UE_LOGF(LogWebMMedia, Warning, "File contains unsupported track %d: %s", i, Track->GetCodecId());
 			continue;
 		}
 	}

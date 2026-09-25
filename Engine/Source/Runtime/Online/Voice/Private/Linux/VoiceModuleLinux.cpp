@@ -146,7 +146,7 @@ bool FVoiceCaptureSDL::Init(const FString& DeviceName, int32 SampleRate, int32 N
 	AudioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &DesiredAudioSpec, &VoiceCallbackWrapper, this);
 	if (AudioStream == nullptr)
 	{
-		UE_LOGF(LogVoiceCapture, Error, "Unable to open Audio Stream: %ls", ANSI_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogVoiceCapture, Error, "Unable to open Audio Stream: %s", SDL_GetError());
 		return false;
 	}
 

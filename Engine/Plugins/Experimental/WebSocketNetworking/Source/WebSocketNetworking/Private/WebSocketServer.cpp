@@ -45,7 +45,7 @@ static int unreal_networking_server(struct lws* wsi, enum lws_callback_reasons r
 	#if !UE_BUILD_SHIPPING
 inline void lws_debugLog(int level, const char* line)
 {
-	UE_LOGF(LogWebSocketNetworking, Log, "websocket server: %ls", ANSI_TO_TCHAR(line));
+	UE_LOGF(LogWebSocketNetworking, Log, "websocket server: %s", line);
 }
 	#endif // UE_BUILD_SHIPPING
 

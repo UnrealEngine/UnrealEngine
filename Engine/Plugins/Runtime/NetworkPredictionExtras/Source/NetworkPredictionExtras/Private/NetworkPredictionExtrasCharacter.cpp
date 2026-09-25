@@ -202,7 +202,7 @@ void ANetworkPredictionExtrasCharacter::PrintDebug()
 		StackTrace[0] = 0;
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 1);
-		UE_LOGF(LogNetworkPrediction, Log, "Call Stack:\n%ls", ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogNetworkPrediction, Log, "Call Stack:\n%s", StackTrace);
 		FMemory::SystemFree(StackTrace);
 	}
 }

@@ -412,7 +412,7 @@ namespace
 			}
 			else
 			{
-				UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(MaterialXMessage.c_str()));
+				UE_LOGF(LogInterchangeImport, Error, "%s", MaterialXMessage.c_str());
 			}
 			return false;
 		}
@@ -440,7 +440,7 @@ namespace
 					}
 					else
 					{
-						UE_LOGF(LogInterchangeImport, Error, "<%ls> has no matching NodeDef, aborting import...", UTF8_TO_TCHAR(Node->getName().c_str()));
+						UE_LOGF(LogInterchangeImport, Error, "<%s> has no matching NodeDef, aborting import...", Node->getName().c_str());
 					}
 					return false;
 				}
@@ -456,7 +456,7 @@ namespace
 					}
 					else
 					{
-						UE_LOGF(LogInterchangeImport, Error, "<%ls> has no matching TypeDef, aborting import...", UTF8_TO_TCHAR(Node->getName().c_str()));
+						UE_LOGF(LogInterchangeImport, Error, "<%s> has no matching TypeDef, aborting import...", Node->getName().c_str());
 					}
 					return false;
 				}
@@ -499,7 +499,7 @@ bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeC
 			}
 			else
 			{
-				UE_LOGF(LogInterchangeImport, Error, "Couldn't load MaterialX libraries from %ls", UTF8_TO_TCHAR(MaterialXFolder.asString().c_str()));
+				UE_LOGF(LogInterchangeImport, Error, "Couldn't load MaterialX libraries from %s", MaterialXFolder.asString().c_str());
 			}
 			return false;
 		}
@@ -533,7 +533,7 @@ bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeC
 		}
 		else
 		{
-			UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
+			UE_LOGF(LogInterchangeImport, Error, "%s", Exception.what());
 		}
 	}
 
@@ -600,7 +600,7 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 		}
 		else
 		{
-			UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
+			UE_LOGF(LogInterchangeImport, Error, "%s", Exception.what());
 		}
 	}
 

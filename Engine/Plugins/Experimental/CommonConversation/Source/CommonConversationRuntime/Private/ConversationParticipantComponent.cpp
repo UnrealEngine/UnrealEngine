@@ -387,7 +387,7 @@ void UConversationParticipantComponent::OnRep_ConversationsActive(int32 OldConve
 
 void UConversationParticipantComponent::OnEnterConversationState()
 {
-	UE_LOGF(LogCommonConversationRuntime, Verbose, "[%ls]: %ls has entered the conversation state.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(GetOwner()));
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "[%s]: %ls has entered the conversation state.", __FUNCTION__, *GetNameSafe(GetOwner()));
 }
 
 #if WITH_SERVER_CODE
@@ -406,7 +406,7 @@ void UConversationParticipantComponent::OnServerConversationEnded(UConversationI
 
 void UConversationParticipantComponent::OnLeaveConversationState()
 {
-	UE_LOGF(LogCommonConversationRuntime, Verbose, "[%ls]: %ls has exited the conversation state.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(GetOwner()));
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "[%s]: %ls has exited the conversation state.", __FUNCTION__, *GetNameSafe(GetOwner()));
 }
 
 void UConversationParticipantComponent::OnConversationUpdated(const FClientConversationMessagePayload& Message)

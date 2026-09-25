@@ -214,7 +214,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 
 TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh, const bool bKeepCopyOfData, const bool bKeepCopyOfCacheData)
 {
-	UE_LOGF(LogNavigation, Verbose, "%ls Attaching to NavMesh - %ls", ANSI_TO_TCHAR(__FUNCTION__), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "%s Attaching to NavMesh - %ls", __FUNCTION__, *NavigationDataName.ToString());
 	
 	TArray<FNavTileRef> Result;
 	Result.Reserve(Tiles.Num());
@@ -373,7 +373,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 
 TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh, const bool bTakeDataOwnership, const bool bTakeCacheDataOwnership)
 {
-	UE_LOGF(LogNavigation, Verbose, "%ls Detaching from %ls", ANSI_TO_TCHAR(__FUNCTION__), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "%s Detaching from %ls", __FUNCTION__, *NavigationDataName.ToString());
 
 	TArray<FNavTileRef> Result;
 	Result.Reserve(Tiles.Num());
@@ -495,7 +495,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 void URecastNavMeshDataChunk::MoveTiles(FPImplRecastNavMesh& NavMeshImpl, const FIntPoint& Offset, const FVector::FReal RotationDeg, const FVector2D& RotationCenter)
 {
 #if WITH_RECAST	
-	UE_LOGF(LogNavigation, Verbose, "%ls Moving %i tiles on navmesh %ls.", ANSI_TO_TCHAR(__FUNCTION__), Tiles.Num(), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "%s Moving %i tiles on navmesh %ls.", __FUNCTION__, Tiles.Num(), *NavigationDataName.ToString());
 
 	dtNavMesh* NavMesh = NavMeshImpl.DetourNavMesh;
 	if (NavMesh != nullptr)
@@ -537,7 +537,7 @@ void URecastNavMeshDataChunk::MoveTiles(FPImplRecastNavMesh& NavMeshImpl, const 
 		}
 	}
 
-	UE_LOGF(LogNavigation, Verbose, "%ls Moving done.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogNavigation, Verbose, "%s Moving done.", __FUNCTION__);
 #endif// WITH_RECAST
 }
 

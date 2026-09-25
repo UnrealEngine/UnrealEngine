@@ -558,9 +558,9 @@ namespace UE::Zen {
 			UE_LOGF(
 				LogZenHttp,
 				Error,
-				"Error while connecting to %ls: %ls",
+				"Error while connecting to %ls: %s",
 				*Domain,
-				ANSI_TO_TCHAR(curl_easy_strerror(Result))
+				curl_easy_strerror(Result)
 			);
 		}
 	}

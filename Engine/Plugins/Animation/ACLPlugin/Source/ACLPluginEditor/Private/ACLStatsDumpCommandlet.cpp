@@ -1293,7 +1293,7 @@ struct CompressAnimationsFunctor
 				const acl::error_result Error = acl::write_track_list(Context.ACLTracks, Settings, TCHAR_TO_ANSI(*UEOutputPath));
 				if (Error.any())
 				{
-					UE_LOGF(LogAnimationCompression, Warning, "Failed to write ACL clip file: %ls", ANSI_TO_TCHAR(Error.c_str()));
+					UE_LOGF(LogAnimationCompression, Warning, "Failed to write ACL clip file: %s", Error.c_str());
 				}
 			}
 

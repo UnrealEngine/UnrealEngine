@@ -86,8 +86,8 @@ void FBuildSchedulerTypeQueue::AddQueueNoLock(IBuildSchedulerTypeQueue* Queue)
 	else if (Queues.FindByHash(TypeNameHash, TypeName))
 	{
 		UE_LOGF(LogDerivedDataBuild, Error,
-			"More than one build scheduler type queue has been registered with the type name %ls.",
-			*WriteToString<64>(TypeName));
+			"More than one build scheduler type queue has been registered with the type name %s.",
+			*TypeName);
 	}
 	else
 	{

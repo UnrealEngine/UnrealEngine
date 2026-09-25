@@ -286,7 +286,7 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 	if (GLatentActionDurationLoggingThreshold > 0.0 && Duration >= GLatentActionDurationLoggingThreshold)
 	{
 
-		UE_LOGF(LogScript, Warning, "%ls took longer than %f ms when updating %d latent actions!  Dumping all actions that took longer than %f ms.", ANSI_TO_TCHAR(__FUNCTION__), GLatentActionDurationLoggingThreshold * 1000.0, GLatentActionStats.Num(), GLatentActionMinDurationToLog * 1000.0);
+		UE_LOGF(LogScript, Warning, "%s took longer than %f ms when updating %d latent actions!  Dumping all actions that took longer than %f ms.", __FUNCTION__, GLatentActionDurationLoggingThreshold * 1000.0, GLatentActionStats.Num(), GLatentActionMinDurationToLog * 1000.0);
 
 		GLatentActionStats.Sort([](const auto& Lhs, const auto& Rhs) { return Lhs.Duration > Rhs.Duration; });
 

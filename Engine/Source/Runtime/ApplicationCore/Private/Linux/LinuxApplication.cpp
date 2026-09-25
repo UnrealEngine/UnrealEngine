@@ -2280,7 +2280,7 @@ void FLinuxApplication::AddGameController(SDL_JoystickID Id)
 	auto Controller = SDL_OpenGamepad(Id);
 	if (Controller == nullptr)
 	{
-		UE_LOGF(LogLinux, Warning, "Could not open gamecontroller %i: %ls", Id, UTF8_TO_TCHAR(SDL_GetError()) );
+		UE_LOGF(LogLinux, Warning, "Could not open gamecontroller %i: %s", Id, SDL_GetError() );
 		return;
 	}
 
@@ -2295,7 +2295,7 @@ void FLinuxApplication::AddGameController(SDL_JoystickID Id)
 
 	int32 FirstUnusedIndex = FMath::CountTrailingZeros(~UsedBits);
 
-	UE_LOGF(LogLinux, Verbose, "Adding controller %i '%ls'", FirstUnusedIndex, UTF8_TO_TCHAR(SDL_GetGamepadName(Controller)));
+	UE_LOGF(LogLinux, Verbose, "Adding controller %i '%s'", FirstUnusedIndex, SDL_GetGamepadName(Controller));
 	auto& ControllerState = ControllerStates.Add(Id);
 	ControllerState.Controller = Controller;
 
@@ -2328,7 +2328,7 @@ void FLinuxApplication::RemoveGameController(SDL_JoystickID Id)
 	}
 
 	SDLControllerState& ControllerState = ControllerStates[Id];
-	UE_LOGF(LogLinux, Verbose, "Removing controller %i '%ls'", ControllerState.DeviceId.GetId(), UTF8_TO_TCHAR(SDL_GetGamepadName(ControllerState.Controller)));
+	UE_LOGF(LogLinux, Verbose, "Removing controller %i '%s'", ControllerState.DeviceId.GetId(), SDL_GetGamepadName(ControllerState.Controller));
 
 	SDL_CloseGamepad(ControllerState.Controller);
 

@@ -439,7 +439,7 @@ XrResult FOXRVisionOSSession::XrAttachSessionActionSets(
 
 		if (IPB != nullptr)
 		{
-			UE_LOGF(LogOXRVisionOS, Verbose, "XrAttachSessionActionSets found interaction profile %ls and will bind inputs using it.", ANSI_TO_TCHAR(Instance->PathToString(IPB->InteractionProfilePath)));
+			UE_LOGF(LogOXRVisionOS, Verbose, "XrAttachSessionActionSets found interaction profile %s and will bind inputs using it.", Instance->PathToString(IPB->InteractionProfilePath));
 			bBoundAnInteractionProfile = true;
 
 			for (TSharedPtr<FOXRVisionOSActionSet, ESPMode::ThreadSafe>& ActionSet : ActionSets)
@@ -457,12 +457,12 @@ XrResult FOXRVisionOSSession::XrAttachSessionActionSets(
 							XrPath TopLevelPathInteractionProfile = Instance->TopLevelPathToInteractionProfile(TopLevelBindingPath);
 							if (InteractionProfilePath == TopLevelPathInteractionProfile)
 							{
-								UE_LOGF(LogOXRVisionOS, Verbose, "  Binding %ls to %ls", ANSI_TO_TCHAR(Instance->PathToString(Binding.Path)), OXRVisionOS::OXRVisionOSControllerButtonToTCHAR(Binding.Button));
+								UE_LOGF(LogOXRVisionOS, Verbose, "  Binding %s to %ls", Instance->PathToString(Binding.Path), OXRVisionOS::OXRVisionOSControllerButtonToTCHAR(Binding.Button));
 								Action->BindSource(Binding.Path, Binding.Button);
 							}
 							else
 							{
-								UE_LOGF(LogOXRVisionOS, Verbose, "  NOT binding %ls to %ls because this is not the best interaction profile", ANSI_TO_TCHAR(Instance->PathToString(Binding.Path)), OXRVisionOS::OXRVisionOSControllerButtonToTCHAR(Binding.Button));
+								UE_LOGF(LogOXRVisionOS, Verbose, "  NOT binding %s to %ls because this is not the best interaction profile", Instance->PathToString(Binding.Path), OXRVisionOS::OXRVisionOSControllerButtonToTCHAR(Binding.Button));
 							}
 						}
 					}

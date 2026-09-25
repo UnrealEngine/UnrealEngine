@@ -651,7 +651,7 @@ void UDataLayerEditorSubsystem::ApplyContext(AActor* InActor, bool bInForceTryAp
 
 void UDataLayerEditorSubsystem::OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor)
 {
-	UE_CLOGF(!InWorld, LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!InWorld, LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(InWorld))
 	{
 		switch (InType)
@@ -1616,7 +1616,7 @@ void UDataLayerEditorSubsystem::ToggleDataLayersVisibility(const TArray<UDataLay
 
 void UDataLayerEditorSubsystem::MakeAllDataLayersVisible()
 {
-	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([this](UDataLayerInstance* DataLayerInstance)
@@ -1718,7 +1718,7 @@ TArray<UDataLayerInstance*> UDataLayerEditorSubsystem::GetAllDataLayers()
 bool UDataLayerEditorSubsystem::ResetUserSettings()
 {
 	bool bChanged = false;
-	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([this, &bChanged](UDataLayerInstance* DataLayerInstance)
@@ -1808,7 +1808,7 @@ TArray<UDataLayerInstance*> UDataLayerEditorSubsystem::GetDataLayerInstances(con
 
 void UDataLayerEditorSubsystem::AddAllDataLayersTo(TArray<TWeakObjectPtr<UDataLayerInstance>>& OutDataLayers) const
 {
-	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([&OutDataLayers](UDataLayerInstance* DataLayerInstance)
@@ -1823,7 +1823,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 {
 	UDataLayerInstance* NewDataLayerInstance = nullptr;
 
-	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 
 	if (AWorldDataLayers* WorldDataLayers = Parameters.WorldDataLayers != nullptr ? Parameters.WorldDataLayers.Get() : (GetWorld() ? GetWorld()->GetWorldDataLayers() : nullptr))
 	{
@@ -1906,7 +1906,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 
 void UDataLayerEditorSubsystem::DeleteDataLayers(const TArray<UDataLayerInstance*>& DataLayersToDelete)
 {
-	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 	
 	TArray<UDataLayerInstance*> DeletedDataLayerInstances;
 	for (UDataLayerInstance* DataLayerToDelete : DataLayersToDelete)
@@ -1937,7 +1937,7 @@ void UDataLayerEditorSubsystem::DeleteDataLayers(const TArray<UDataLayerInstance
 
 void UDataLayerEditorSubsystem::DeleteDataLayer(UDataLayerInstance* DataLayerToDelete)
 {
-	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 
 	if (!DataLayerToDelete)
 	{
@@ -2260,7 +2260,7 @@ void UDataLayerEditorSubsystem::OnDataLayerEditorLoadingStateChanged(bool bIsFro
 
 void UDataLayerEditorSubsystem::BroadcastDataLayerEditorLoadingStateChanged(bool bIsFromUserChange)
 {
-	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%s - Failed because world in null.", __FUNCTION__);
 	DataLayerEditorLoadingStateChanged.Broadcast(bIsFromUserChange);
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{

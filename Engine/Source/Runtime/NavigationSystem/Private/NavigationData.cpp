@@ -620,7 +620,7 @@ void ANavigationData::RebuildAll()
 		}
 	}
 	
-	UE_LOGF(LogNavigationDataBuild, Display, "   %ls load time: %.2fs", ANSI_TO_TCHAR(__FUNCTION__), (FPlatformTime::Seconds() - LoadTime));
+	UE_LOGF(LogNavigationDataBuild, Display, "   %s load time: %.2fs", __FUNCTION__, (FPlatformTime::Seconds() - LoadTime));
 
 	PostLoadPreRebuild();
 	

@@ -1413,7 +1413,7 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 		else
 		{
 			UE_LOGF(LogSourceControl, Error, "P4ERROR: Invalid connection to server.");
-			UE_LOGF(LogSourceControl, Error, "%ls", ANSI_TO_TCHAR(ErrorMessage.Text()));
+			UE_LOGF(LogSourceControl, Error, "%s", ErrorMessage.Text());
 		}
 	}
 	else

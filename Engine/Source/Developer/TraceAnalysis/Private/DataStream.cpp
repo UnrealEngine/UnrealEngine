@@ -246,7 +246,7 @@ bool FDirectSocketStream::CreateSocket(uint16 Port)
 #endif
 	if (ErrorCode)
 	{
-		UE_LOGF(LogTraceData, Error, "Failed to open acceptor: '%ls'", ANSI_TO_TCHAR(ErrorCode.message().c_str()));
+		UE_LOGF(LogTraceData, Error, "Failed to open acceptor: '%s'", ErrorCode.message().c_str());
 		return false;
 	}
 
@@ -260,14 +260,14 @@ bool FDirectSocketStream::CreateSocket(uint16 Port)
 	Acceptor.bind(Endpoint, ErrorCode);
 	if (ErrorCode)
 	{
-		UE_LOGF(LogTraceData, Error, "Failed to bind socket on port %u: '%ls'", Port, ANSI_TO_TCHAR(ErrorCode.message().c_str()));
+		UE_LOGF(LogTraceData, Error, "Failed to bind socket on port %u: '%s'", Port, ErrorCode.message().c_str());
 		return false;
 	}
 
 	Acceptor.listen(MaxQueuedConnections, ErrorCode);
 	if (ErrorCode)
 	{
-		UE_LOGF(LogTraceData, Error, "Failed to listen on port %u: '%ls'", Port, ANSI_TO_TCHAR(ErrorCode.message().c_str()));
+		UE_LOGF(LogTraceData, Error, "Failed to listen on port %u: '%s'", Port, ErrorCode.message().c_str());
 		return false;
 	}
 

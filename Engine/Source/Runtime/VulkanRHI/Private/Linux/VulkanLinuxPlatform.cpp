@@ -58,7 +58,7 @@ static uint32_t GetVulkanInstanceVersion(void* VulkanLoader, const ANSICHAR* Loa
 		{
 			return MAX_uint32;
 		}
-		UE_LOGF(LogVulkanRHI, Display, "Installed Vulkan Loader Path: %ls", ANSI_TO_TCHAR(LoaderPath));
+		UE_LOGF(LogVulkanRHI, Display, "Installed Vulkan Loader Path: %s", LoaderPath);
 		FullPath = LoaderPath;
 	}
 	FullPath += "/";

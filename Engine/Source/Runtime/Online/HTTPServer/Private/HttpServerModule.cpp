@@ -132,26 +132,26 @@ TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFail
 			// if it fully initialized/successfully bound and actually started listening)
 			if (ExistingListener->Get()->IsListening())
 			{
-				UE_LOGF(LogHttpServerModule, Verbose, "[%ls] found an existing, active listener for port %d", ANSI_TO_TCHAR(__FUNCTION__), Port);
+				UE_LOGF(LogHttpServerModule, Verbose, "[%s] found an existing, active listener for port %d", __FUNCTION__, Port);
 				return ExistingListener->Get()->GetRouter();
 			}
 			else
 			{
 				// get rid of it and create a new one for now
-				UE_LOGF(LogHttpServerModule, Error, "[%ls] the existing listener for port %d is not listening/bound and listeners are still enabled",
-					ANSI_TO_TCHAR(__FUNCTION__), Port);
+				UE_LOGF(LogHttpServerModule, Error, "[%s] the existing listener for port %d is not listening/bound and listeners are still enabled",
+					__FUNCTION__, Port);
 				Impl->Listeners.Remove(Port);
 			}
 		}
 		else
 		{
-			UE_LOGF(LogHttpServerModule, Verbose, "[%ls] found an existing listener for port %d but listeners are currently disabled", ANSI_TO_TCHAR(__FUNCTION__), Port);
+			UE_LOGF(LogHttpServerModule, Verbose, "[%s] found an existing listener for port %d but listeners are currently disabled", __FUNCTION__, Port);
 			return ExistingListener->Get()->GetRouter();
 		}
 	}
 
 	// Otherwise create a new one
-	UE_LOGF(LogHttpServerModule, VeryVerbose, "[%ls] creating a new listener for port %d", ANSI_TO_TCHAR(__FUNCTION__), Port);
+	UE_LOGF(LogHttpServerModule, VeryVerbose, "[%s] creating a new listener for port %d", __FUNCTION__, Port);
 	TSharedPtr<FHttpListener> NewListener = MakeShared<FHttpListener>(Port);
 
 	// Try to start this listener now
@@ -159,7 +159,7 @@ TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFail
 	{
 		if (!NewListener->StartListening())
 		{
-			UE_LOGF(LogHttpServerModule, Warning, "[%ls] failed to start listening on port %d! (bFailOnBindFailure? %ls)", ANSI_TO_TCHAR(__FUNCTION__), Port, *LexToString(bFailOnBindFailure));
+			UE_LOGF(LogHttpServerModule, Warning, "[%s] failed to start listening on port %d! (bFailOnBindFailure? %ls)", __FUNCTION__, Port, *LexToString(bFailOnBindFailure));
 			bFailedToListen = true;
 		}
 	}

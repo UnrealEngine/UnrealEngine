@@ -199,7 +199,7 @@ bool FOnlineTitleFileEOS::EnumerateFiles(const FPagedQuery& Page)
 					if (FileMetadata && FileMetadata->Filename)
 					{
 						QueryFileSet.Emplace(FCloudFileHeader(ANSI_TO_TCHAR(FileMetadata->Filename), ANSI_TO_TCHAR(FileMetadata->Filename), FileMetadata->FileSizeBytes));
-						UE_LOG_ONLINE_TITLEFILE(VeryVerbose, TEXT("Metadata for (%s), size %d"), ANSI_TO_TCHAR(FileMetadata->Filename), FileMetadata->FileSizeBytes);
+						UE_LOG_ONLINE_TITLEFILE(VeryVerbose, TEXT("Metadata for (%hs), size %d"), FileMetadata->Filename, FileMetadata->FileSizeBytes);
 					}
 					EOS_TitleStorage_FileMetadata_Release(FileMetadata);
 				}
@@ -248,7 +248,7 @@ bool FOnlineTitleFileEOS::ReadFile(const FString& FileName)
 
 	CallbackObj->SetNested1CallbackLambda([this](const EOS_TitleStorage_ReadFileDataCallbackInfo* Data)
 	{
-		UE_LOG_ONLINE_TITLEFILE(VeryVerbose, TEXT("Read file data (%s) %d bytes"), ANSI_TO_TCHAR(Data->Filename), Data->DataChunkLengthBytes);
+		UE_LOG_ONLINE_TITLEFILE(VeryVerbose, TEXT("Read file data (%hs) %d bytes"), Data->Filename, Data->DataChunkLengthBytes);
 		FEOSTitleFile* TitleFile = FileSet.Find(FString(ANSI_TO_TCHAR(Data->Filename)));
 		if (TitleFile != nullptr)
 		{
@@ -277,13 +277,13 @@ bool FOnlineTitleFileEOS::ReadFile(const FString& FileName)
 			}
 			else
 			{
-				UE_LOG_ONLINE_TITLEFILE(Warning, TEXT("EOS_TitleStorage_ReadFile() read size exceeded specified file size (%s)"), ANSI_TO_TCHAR(Data->Filename));
+				UE_LOG_ONLINE_TITLEFILE(Warning, TEXT("EOS_TitleStorage_ReadFile() read size exceeded specified file size (%hs)"), Data->Filename);
 				return EOS_TitleStorage_EReadResult::EOS_TS_RR_FailRequest;
 			}
 		}
 		else
 		{
-			UE_LOG_ONLINE_TITLEFILE(Warning, TEXT("EOS_TitleStorage_ReadFile() unknown file cancelling transfer request (%s)"), ANSI_TO_TCHAR(Data->Filename));
+			UE_LOG_ONLINE_TITLEFILE(Warning, TEXT("EOS_TitleStorage_ReadFile() unknown file cancelling transfer request (%hs)"), Data->Filename);
 		}
 
 		return EOS_TitleStorage_EReadResult::EOS_TS_RR_CancelRequest;
@@ -291,7 +291,7 @@ bool FOnlineTitleFileEOS::ReadFile(const FString& FileName)
 
 	CallbackObj->SetNested2CallbackLambda([this](const EOS_TitleStorage_FileTransferProgressCallbackInfo* Data)
 	{
-		UE_LOG_ONLINE_TITLEFILE(VeryVerbose, TEXT("File transfer progress (%s) %d bytes"), ANSI_TO_TCHAR(Data->Filename), Data->BytesTransferred);
+		UE_LOG_ONLINE_TITLEFILE(VeryVerbose, TEXT("File transfer progress (%hs) %d bytes"), Data->Filename, Data->BytesTransferred);
 		TriggerOnReadFileProgressDelegates(FString(ANSI_TO_TCHAR(Data->Filename)), Data->BytesTransferred);
 	});
 
@@ -325,7 +325,7 @@ bool FOnlineTitleFileEOS::ReadFile(const FString& FileName)
 		else
 		{
 			bWasSuccessful = false;
-			UE_LOG_ONLINE_TITLEFILE(Warning, TEXT("EOS_TitleStorage_ReadFile() unknown transfer request (%s)"), ANSI_TO_TCHAR(Data->Filename));
+			UE_LOG_ONLINE_TITLEFILE(Warning, TEXT("EOS_TitleStorage_ReadFile() unknown transfer request (%hs)"), Data->Filename);
 		}
 
 		TriggerOnReadFileCompleteDelegates(bWasSuccessful, FString(ANSI_TO_TCHAR(Data->Filename)));

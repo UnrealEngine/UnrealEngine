@@ -125,7 +125,7 @@ bool FCUDAModule::IsDeviceIndexRHISelected(int DeviceIndex)
 #endif
 	if (DriverLibrary == nullptr || &DriverApiPtrs == nullptr)
 	{
-		UE_LOGF(LogCUDA, Warning, "Failed to check IsRHISelectedDevice at %ls:%u", ANSI_TO_TCHAR(__FILE__), __LINE__);
+		UE_LOGF(LogCUDA, Warning, "Failed to check IsRHISelectedDevice at %s:%u", __FILE__, __LINE__);
 		return false;
 	}
 #ifdef _MSC_VER
@@ -190,7 +190,7 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 			HRESULT Result = NativeD3D11Device->QueryInterface(__uuidof(IDXGIDevice), (void**)DXGIDevice.GetInitReference());
 			if (FAILED(Result))
 			{
-				UE_LOGF(LogCUDA, Error, "Failed to get DXGIDevice when trying to resolve to CUDA device at %ls:%u \n with error %u", ANSI_TO_TCHAR(__FILE__), __LINE__, Result);
+				UE_LOGF(LogCUDA, Error, "Failed to get DXGIDevice when trying to resolve to CUDA device at %s:%u \n with error %u", __FILE__, __LINE__, Result);
 				return false;
 			}
 

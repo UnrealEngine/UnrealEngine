@@ -1083,7 +1083,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 	{
 		if (Processor == nullptr)
 		{
-			UE_LOGF(LogMassDependencies, Warning, "%ls nullptr found in Processors collection being processed", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogMassDependencies, Warning, "%s nullptr found in Processors collection being processed", __FUNCTION__);
 			continue;
 		}
 

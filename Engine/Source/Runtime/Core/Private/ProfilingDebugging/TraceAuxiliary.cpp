@@ -3087,7 +3087,7 @@ static bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAd
 
 	if (access(*BinPath, F_OK) < 0)
 	{
-		UE_LOGF(LogCore, Display, "UTS: The Unreal Trace Server binary is not available ('%ls')", ANSI_TO_TCHAR(*BinPath));
+		UE_LOGF(LogCore, Display, "UTS: The Unreal Trace Server binary is not available ('%s')", *BinPath);
 		return false;
 	}
 

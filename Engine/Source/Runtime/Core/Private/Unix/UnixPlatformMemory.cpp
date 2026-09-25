@@ -419,8 +419,8 @@ static void MarkMappedMemoryMergable(void* Pointer, SIZE_T Size)
 		if (Ret != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Fatal, "madvise(addr=%p, length=%zu, advice=MADV_MERGEABLE) failed with errno = %d (%ls)",
-				Pointer, Size, ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
+			UE_LOGF(LogHAL, Fatal, "madvise(addr=%p, length=%zu, advice=MADV_MERGEABLE) failed with errno = %d (%s)",
+				Pointer, Size, ErrNo, strerror(ErrNo));
 			// unreachable
 		}
 	}
@@ -1309,8 +1309,8 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 	if (SharedMemoryFd == -1)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "shm_open(name='%ls', flags=0x%x, mode=0x%x) failed with errno = %d (%ls)", *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
-			StringCast< TCHAR >(strerror(ErrNo)).Get());
+		UE_LOGF(LogHAL, Warning, "shm_open(name='%ls', flags=0x%x, mode=0x%x) failed with errno = %d (%s)", *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
+			strerror(ErrNo));
 		return NULL;
 	}
 
@@ -1321,8 +1321,8 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 		if (Res != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%zu) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo,
-				StringCast< TCHAR >(strerror(ErrNo)).Get());
+			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%zu) failed with errno = %d (%s)", SharedMemoryFd, Size, ErrNo,
+				strerror(ErrNo));
 			shm_unlink(NameUTF8.Get());
 			return NULL;
 		}
@@ -1344,8 +1344,8 @@ FPlatformMemory::FSharedMemoryRegion* FUnixPlatformMemory::MapNamedSharedMemoryR
 	if (Ptr == MAP_FAILED)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%zu, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo,
-			StringCast< TCHAR >(strerror(ErrNo)).Get());
+		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%zu, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%s)", Size, MmapProtFlags, SharedMemoryFd, ErrNo,
+			strerror(ErrNo));
 
 		if (bCreate)
 		{
@@ -1370,8 +1370,8 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%zu) failed with errno = %d (%ls)", UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo,
-				StringCast< TCHAR >(strerror(ErrNo)).Get());
+			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%zu) failed with errno = %d (%s)", UnixRegion->GetAddress(), UnixRegion->GetSize(), ErrNo,
+				strerror(ErrNo));
 		}
 
 		if (close(UnixRegion->GetFileDescriptor()) == -1)
@@ -1379,8 +1379,8 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "close(fd=%d) failed with errno = %d (%ls)", UnixRegion->GetFileDescriptor(), ErrNo, 
-				StringCast< TCHAR >(strerror(ErrNo)).Get());
+			UE_LOGF(LogHAL, Warning, "close(fd=%d) failed with errno = %d (%s)", UnixRegion->GetFileDescriptor(), ErrNo, 
+				strerror(ErrNo));
 		}
 
 		if (UnixRegion->NeedsToUnlinkRegion())
@@ -1391,8 +1391,8 @@ bool FUnixPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Mem
 				bAllSucceeded = false;
 
 				int ErrNo = errno;
-				UE_LOGF(LogHAL, Warning, "shm_unlink(name='%ls') failed with errno = %d (%ls)", UnixRegion->GetName(), ErrNo, 
-					StringCast< TCHAR >(strerror(ErrNo)).Get());
+				UE_LOGF(LogHAL, Warning, "shm_unlink(name='%ls') failed with errno = %d (%s)", UnixRegion->GetName(), ErrNo, 
+					strerror(ErrNo));
 			}
 		}
 
@@ -1471,8 +1471,8 @@ void LLMFree(void* Addr, size_t Size)
 	if (Addr != nullptr && munmap(Addr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Addr, Size,
-			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
+		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%s)", Addr, Size,
+			ErrNo, strerror(ErrNo));
 	}
 }
 

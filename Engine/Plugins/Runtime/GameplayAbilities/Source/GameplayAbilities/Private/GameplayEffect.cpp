@@ -2893,8 +2893,8 @@ void FActiveGameplayEffect::PostReplicatedAdd(const struct FActiveGameplayEffect
 		IsValid(InArray.Owner) ? InArray.Owner->GetOwnerActor() : nullptr,
 		LogGameplayEffects,
 		Verbose,
-		"%ls (Non-Auth): %ls. Pending( OnActive: %d WhileActive: %d )",
-		ANSI_TO_TCHAR(__func__),
+		"%s (Non-Auth): %ls. Pending( OnActive: %d WhileActive: %d )",
+		__func__,
 		*GetDebugString(),
 		bPendingRepOnActiveGC,
 		bPendingRepWhileActiveGC);

@@ -846,19 +846,19 @@ void ULandscapeSplinesComponent::CopyToSplineComponent(USplineComponent* SplineC
 	{
 		if (!ensure(NumIterations < MAX_ITERATIONS))
 		{
-			UE_LOGF(LogLandscape, Error, "%ls Reached Max Iterations. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%s Reached Max Iterations. Exiting.", __FUNCTION__);
 			break;
 		}
 		
 		if (!ensure(CurrentSegment != nullptr))
 		{
-			UE_LOGF(LogLandscape, Error, "%ls Current Segment is nullptr. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%s Current Segment is nullptr. Exiting.", __FUNCTION__);
 			break;
 		}
 
 		if (!ensure(!VisitedSegments.Contains(CurrentSegment)))
 		{
-			UE_LOGF(LogLandscape, Error, "%ls Current Segment was already visited. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%s Current Segment was already visited. Exiting.", __FUNCTION__);
 			break;
 		}
 
@@ -948,7 +948,7 @@ void ULandscapeSplinesComponent::CopyToSplineComponent(USplineComponent* SplineC
 				}
 			}
 			
-			UE_LOGF(LogLandscape, Verbose, "%ls Could not find next segment or all segments have been traversed.", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Verbose, "%s Could not find next segment or all segments have been traversed.", __FUNCTION__);
 			break;
 		}
 

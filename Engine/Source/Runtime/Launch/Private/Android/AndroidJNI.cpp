@@ -665,7 +665,7 @@ void EngineCrashHandler(const FGenericCrashContext& GenericContext)
 
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, Context.Context);
-		UE_LOGF(LogEngine, Error, "\n%ls\n", ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogEngine, Error, "\n%s\n", StackTrace);
 
 		if (GLog)
 		{

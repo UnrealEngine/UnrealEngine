@@ -912,7 +912,7 @@ bool UnFbx::FFbxImporter::ValidateAnimStack(TArray<FbxNode*>& SortedLinks, TArra
 	// set current anim stack
 	Scene->SetCurrentAnimationStack(CurAnimStack);
 
-	UE_LOGF(LogFbx, Log, "Parsing AnimStack %ls",UTF8_TO_TCHAR(CurAnimStack->GetName()));
+	UE_LOGF(LogFbx, Log, "Parsing AnimStack %s",CurAnimStack->GetName());
 
 	bool bValidAnimStack = true;
 

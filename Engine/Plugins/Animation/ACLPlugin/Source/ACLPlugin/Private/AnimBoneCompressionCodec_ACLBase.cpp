@@ -375,7 +375,7 @@ bool UAnimBoneCompressionCodec_ACLBase::Compress(const FCompressibleAnimData& Co
 		// this is a problem that needs to be fixed. This will allow the editor to continue working with the bind pose we'll output
 		// but cooking will fail preventing us from running with invalid state.
 
-		UE_LOGF(LogAnimationCompression, Error, "ACL failed to compress anim sequence: %ls [%ls]", ANSI_TO_TCHAR(CompressionResult.c_str()), *CompressibleAnimData.FullName);
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to compress anim sequence: %s [%ls]", CompressionResult.c_str(), *CompressibleAnimData.FullName);
 
 		// We reset the tracks to the identity, getting rid of any potentially invalid data.
 		// By setting them to the identity along with their default value as well, bind pose stripping will

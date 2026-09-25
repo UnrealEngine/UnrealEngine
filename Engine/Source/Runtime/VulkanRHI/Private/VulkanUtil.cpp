@@ -567,12 +567,12 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 
 					UE_LOGF(LogVulkanRHI, Error, 
 						"\nDEVICE FAULT REPORT:\n"
-						"* Description: %ls\n"
+						"* Description: %s\n"
 						"* Address Info: %ls\n"
 						"* Vendor Info: %ls\n"
 						"* Vendor Binary Size: %llu\n",
 
-						StringCast<TCHAR>((UTF8CHAR*)FaultInfo.description).Get(), *ReportAddrToStr(), *ReportVendorToStr(), FaultCounts.vendorBinarySize
+						(UTF8CHAR*)FaultInfo.description, *ReportAddrToStr(), *ReportVendorToStr(), FaultCounts.vendorBinarySize
 					);
 				}
 			}

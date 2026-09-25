@@ -158,7 +158,7 @@ protected:
 		// Move the thread to the specified processors if requested
 		if (!*OutThreadCreated)
 		{
-			UE_LOGF(LogHAL, Log, "Failed to create thread! (err=%d, %ls)", ThreadErrno, UTF8_TO_TCHAR(strerror(ThreadErrno)));
+			UE_LOGF(LogHAL, Log, "Failed to create thread! (err=%d, %s)", ThreadErrno, strerror(ThreadErrno));
 		}
 
 		return *OutThreadCreated;
@@ -287,7 +287,7 @@ public:
 		{
 			int JoinResult = pthread_join(Thread, nullptr);
 
-			UE_CLOGF(JoinResult != 0, LogHAL, Warning, "Failed to join thread %u (%ls). (err=%d, %ls)", ThreadID, *ThreadName, JoinResult, UTF8_TO_TCHAR(strerror(JoinResult)));
+			UE_CLOGF(JoinResult != 0, LogHAL, Warning, "Failed to join thread %u (%ls). (err=%d, %s)", ThreadID, *ThreadName, JoinResult, strerror(JoinResult));
 
 			bDidExitOK = (JoinResult == 0);
 			bThreadStartedAndNotCleanedUp = false;
@@ -304,7 +304,7 @@ public:
 		{
 			int JoinResult = pthread_join(Thread, nullptr);
 
-			UE_CLOGF(JoinResult != 0, LogHAL, Warning, "Failed to join thread %u (%ls). (err=%d, %ls)", ThreadID, *ThreadName, JoinResult, UTF8_TO_TCHAR(strerror(JoinResult)));
+			UE_CLOGF(JoinResult != 0, LogHAL, Warning, "Failed to join thread %u (%ls). (err=%d, %s)", ThreadID, *ThreadName, JoinResult, strerror(JoinResult));
 
 			bThreadStartedAndNotCleanedUp = false;
 		}

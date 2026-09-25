@@ -32,14 +32,14 @@ void UMIDIDeviceInputController::StartupDevice(const int32 InitDeviceID, const i
 			// Is the device already in use?  If so, spit out a warning
 			if(PMDeviceInfo->opened != 0)
 			{
-				UE_LOGF(LogMIDIDevice, Warning, "Failed to bind to MIDI device '%ls' (ID: %i): Device is already in use", ANSI_TO_TCHAR(PMDeviceInfo->name), PMDeviceID);
+				UE_LOGF(LogMIDIDevice, Warning, "Failed to bind to MIDI device '%s' (ID: %i): Device is already in use", PMDeviceInfo->name, PMDeviceID);
 				return;
 			}
 
 			// Make sure the device is setup for input/output
 			if(PMDeviceInfo->input == 0)
 			{
-				UE_LOGF(LogMIDIDevice, Warning, "Failed to bind to MIDI device '%ls' (ID: %i): Device not setup to receive MIDI", ANSI_TO_TCHAR(PMDeviceInfo->name), PMDeviceID);
+				UE_LOGF(LogMIDIDevice, Warning, "Failed to bind to MIDI device '%s' (ID: %i): Device not setup to receive MIDI", PMDeviceInfo->name, PMDeviceID);
 				return;
 			}
 			
@@ -61,7 +61,7 @@ void UMIDIDeviceInputController::StartupDevice(const int32 InitDeviceID, const i
 			{
 				this->PMMIDIStream = nullptr;
 				const FString ErrorText = MIDIDeviceInternal::ParsePmError(PMError);
-				UE_LOGF(LogMIDIDevice, Error, "Unable to open input connection to MIDI device ID %i (%ls) (PortMidi error: %ls).", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name), *ErrorText);
+				UE_LOGF(LogMIDIDevice, Error, "Unable to open input connection to MIDI device ID %i (%s) (PortMidi error: %ls).", PMDeviceID, PMDeviceInfo->name, *ErrorText);
 			}
 		}
 		else

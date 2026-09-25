@@ -3071,14 +3071,12 @@ void FSwitchboardListener::HandleRunningProcesses(TArray<TSharedPtr<FRunningProc
 				{
 					if (Process->Stdout.Num() > 0)
 					{
-						FUTF8ToTCHAR StdoutConv(reinterpret_cast<const ANSICHAR*>(Process->Stdout.GetData()), Process->Stdout.Num());
-						UE_LOGF(LogSwitchboard, Display, "Stdout:\n%.*ls", StdoutConv.Length(), StdoutConv.Get());
+						UE_LOGF(LogSwitchboard, Display, "Stdout:\n%.*s", Process->Stdout.Num(), reinterpret_cast<const ANSICHAR*>(Process->Stdout.GetData()));
 					}
 
 					if (Process->Stderr.Num() > 0)
 					{
-						FUTF8ToTCHAR StderrConv(reinterpret_cast<const ANSICHAR*>(Process->Stderr.GetData()), Process->Stderr.Num());
-						UE_LOGF(LogSwitchboard, Display, "Stderr:\n%.*ls", StderrConv.Length(), StderrConv.Get());
+						UE_LOGF(LogSwitchboard, Display, "Stderr:\n%.*s", Process->Stderr.Num(), reinterpret_cast<const ANSICHAR*>(Process->Stderr.GetData()));
 					}
 				}
 

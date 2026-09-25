@@ -611,7 +611,7 @@ bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 	}
 	else
 	{
-		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentAsStreamedFile failed to get file size errno: %d: %ls", errno, UTF8_TO_TCHAR(strerror(errno)));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentAsStreamedFile failed to get file size errno: %d: %s", errno, strerror(errno));
 		StreamedContentSource.Emplace<FInvalidStreamSource>();
 		ContentBytesLength = 0;
 		return false;

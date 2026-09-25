@@ -291,7 +291,7 @@ void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount, 
 	TSharedPtr<FPackageData> Package = FindDLCByStoreId( Details.storeId );
 	if (!Package.IsValid())
 	{
-		UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLC with StoreId %ls because it isn't referenced in DLCPackages config array", UTF8_TO_TCHAR(Details.storeId));
+		UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLC with StoreId %s because it isn't referenced in DLCPackages config array", Details.storeId);
 		return;
 	}
 
@@ -1527,7 +1527,7 @@ bool FGDKPlatformDLC::AsyncDownloadPackage( TSharedPtr<FPackageData> Package )
 			}
 
 			// the download was successfully started. we must have a valid license for this before we can mount it
-			UE_LOGF(LogPlatformDLC, Log, "Downloading package %ls for DLC %ls", UTF8_TO_TCHAR(PackageIdentifier), *Package->DLCName.ToString() );
+			UE_LOGF(LogPlatformDLC, Log, "Downloading package %s for DLC %ls", PackageIdentifier, *Package->DLCName.ToString() );
 			{
 				FScopeLock Lock(&PackageDataLock);
 				Package->OnDownloading(PackageIdentifier);

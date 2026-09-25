@@ -897,7 +897,7 @@ void FDatasmithFBXFileImporter::ExtractAnimations(FbxNode* Node)
 	FDatasmithFBXSceneAnimBlock* AllCurves = new(Animation->Blocks) FDatasmithFBXSceneAnimBlock;
 	AllCurves->Name = Animation->Name + FString(TEXT("Block_0"));
 
-	UE_LOGF(LogDatasmithFBXImport, Verbose, "Extracting animation curves for node %ls", UTF8_TO_TCHAR(Node->GetName()));
+	UE_LOGF(LogDatasmithFBXImport, Verbose, "Extracting animation curves for node %s", Node->GetName());
 
 	// Iterate over animation stacks and layers, but basically ignore that structure since VRED always emits everything
 	// into AnimStack1/Layer0 anyway

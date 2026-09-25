@@ -589,7 +589,7 @@ void FD3D12RootSignature::Init(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& InDesc
 	const HRESULT SerializeHR = D3DX12SerializeVersionedRootSignature(&InDesc, MaxRootSignatureVersion, RootSignatureBlob.GetInitReference(), Error.GetInitReference());
 	if (Error.GetReference())
 	{
-		UE_LOGF(LogD3D12RHI, Fatal, "D3DX12SerializeVersionedRootSignature failed with error %ls", ANSI_TO_TCHAR(Error->GetBufferPointer()));
+		UE_LOGF(LogD3D12RHI, Fatal, "D3DX12SerializeVersionedRootSignature failed with error %s", (const ANSICHAR*)Error->GetBufferPointer());
 	}
 	VERIFYD3D12RESULT(SerializeHR);
 

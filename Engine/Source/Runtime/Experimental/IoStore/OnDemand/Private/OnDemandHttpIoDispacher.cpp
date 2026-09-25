@@ -2219,7 +2219,7 @@ FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstA
 	UE_LOGF(LogHttpIoDispatcher, Log, "Registered new host group '%ls'", *HostGroupName.ToString());
 	for (const FAnsiString& HostName : Registration.HostGroup.GetHostUrls())
 	{
-		UE_LOGF(LogHttpIoDispatcher, Log, "\t* %ls", *FString(HostName));
+		UE_LOGF(LogHttpIoDispatcher, Log, "\t* %s", *HostName);
 	}
 
 	if (HostGroupRegisterd.IsBound())

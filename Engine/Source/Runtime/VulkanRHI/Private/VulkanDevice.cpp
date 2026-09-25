@@ -284,7 +284,7 @@ FVulkanPhysicalDeviceProperties::FVulkanPhysicalDeviceProperties(VkPhysicalDevic
 	VulkanRHI::vkGetPhysicalDeviceProperties2(InPhysicalDevice, &Core10);
 
 	// Print relevant information in the logs
-	UE_LOGF(LogVulkanRHI, Display, "- DeviceName: %ls", ANSI_TO_TCHAR(GetCore10().deviceName));
+	UE_LOGF(LogVulkanRHI, Display, "- DeviceName: %s", GetCore10().deviceName);
 	UE_LOGF(LogVulkanRHI, Display, "- API=%d.%d.%d (0x%x) Driver=0x%x VendorId=0x%x", VK_VERSION_MAJOR(GetCore10().apiVersion), VK_VERSION_MINOR(GetCore10().apiVersion), VK_VERSION_PATCH(GetCore10().apiVersion), GetCore10().apiVersion, GetCore10().driverVersion, GetCore10().vendorID);
 	UE_LOGF(LogVulkanRHI, Display, "- DeviceID=0x%x Type=%ls", GetCore10().deviceID, VK_TYPE_TO_STRING(VkPhysicalDeviceType, GetCore10().deviceType));
 	UE_LOGF(LogVulkanRHI, Display, "- Max Descriptor Sets Bound %d", GetCore10().limits.maxBoundDescriptorSets);
@@ -575,13 +575,13 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	UE_LOGF(LogVulkanRHI, Display, "Using %d device layers%ls", DeviceLayers.Num(), DeviceLayers.Num() ? TEXT(":") : TEXT("."));
 	for (const ANSICHAR* Layer : DeviceLayers)
 	{
-		UE_LOGF(LogVulkanRHI, Display, "* %ls", ANSI_TO_TCHAR(Layer));
+		UE_LOGF(LogVulkanRHI, Display, "* %s", Layer);
 	}
 
 	UE_LOGF(LogVulkanRHI, Display, "Using %d device extensions:", DeviceExtensions.Num());
 	for (const ANSICHAR* Extension : DeviceExtensions)
 	{
-		UE_LOGF(LogVulkanRHI, Display, "* %ls", ANSI_TO_TCHAR(Extension));
+		UE_LOGF(LogVulkanRHI, Display, "* %s", Extension);
 	}
 
 	GVulkanDelayAcquireImage = DelayAcquireBackBuffer();
@@ -667,7 +667,7 @@ void FVulkanDevice::SetupDrawMarkers()
 				{
 					bTraceToolFound = true;
 				}
-				UE_LOGF(LogVulkanRHI, Display, "Tool \"%ls\" version %ls PurposeFlags=0x%x", ANSI_TO_TCHAR(Tool.name), ANSI_TO_TCHAR(Tool.version), Tool.purposes);
+				UE_LOGF(LogVulkanRHI, Display, "Tool \"%s\" version %s PurposeFlags=0x%x", Tool.name, Tool.version, Tool.purposes);
 			}
 		}
 

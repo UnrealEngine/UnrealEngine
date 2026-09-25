@@ -426,11 +426,11 @@ static bool VerifyLinkedProgram(GLuint Program)
 				CompileLog = (ANSICHAR *)FMemory::Malloc(LogLength);
 				glGetProgramInfoLog(Program, LogLength, NULL, CompileLog);
 			}
-			UE_LOGF(LogRHI, Error, "Failed to link program. Current total programs: %d program binary bytes, last gl error 0x%X, drvalloc %d\n  log:\n%ls",
+			UE_LOGF(LogRHI, Error, "Failed to link program. Current total programs: %d program binary bytes, last gl error 0x%X, drvalloc %d\n  log:\n%s",
 				GNumPrograms,
 				LastGLError,
 				GCurrentDriverProgramBinaryAllocation,
-				ANSI_TO_TCHAR(CompileLog));
+				CompileLog);
 
 			if (LogLength > 1)
 			{
@@ -889,10 +889,10 @@ static bool VerifyShaderCompilation(GLuint Resource, const ANSICHAR* GlslCodeStr
 
 				if (GlslCodeString)
 				{
-					UE_LOGF(LogRHI,Error,"Shader:\n%ls", ANSI_TO_TCHAR(GlslCodeString));
+					UE_LOGF(LogRHI,Error,"Shader:\n%s", GlslCodeString);
 				}
 
-				UE_LOGF(LogRHI,Error,"Failed to compile shader. Compile log:\n%ls", ANSI_TO_TCHAR(CompileLog));
+				UE_LOGF(LogRHI,Error,"Failed to compile shader. Compile log:\n%s", CompileLog);
 				if (LogLength > 1)
 				{
 					FMemory::Free(CompileLog);
@@ -2580,10 +2580,10 @@ static void VerifyUniformBufferLayouts(GLuint Program)
 			if(ReferencedByCS) {ReferencedBy += TEXT("C");}
 		}
 #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
-		UE_LOGF(LogRHI, Log, "  [%d] uniform block (%ls) = %ls, %d active uniforms, %d bytes {",
+		UE_LOGF(LogRHI, Log, "  [%d] uniform block (%ls) = %s, %d active uniforms, %d bytes {",
 			BlockIndex,
 			*ReferencedBy,
-			ANSI_TO_TCHAR(Buffer),
+			Buffer,
 			ActiveUniforms,
 			BlockBytes
 			);
@@ -2618,11 +2618,11 @@ static void VerifyUniformBufferLayouts(GLuint Program)
 				glGetActiveUniform(Program, UniformIndex , BufferSize, &Length, &Size, &Type, Buffer);
 
 #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
-				UE_LOGF(LogRHI, Log, "    [%d] +%d %ls %ls %d elements %d array stride",
+				UE_LOGF(LogRHI, Log, "    [%d] +%d %ls %s %d elements %d array stride",
 					UniformIndex,
 					ActiveUniformOffsets[i],
 					GetGLUniformTypeString(ActiveUniformTypes[i]),
-					ANSI_TO_TCHAR(Buffer),
+					Buffer,
 					ActiveUniformSizes[i],
 					ActiveUniformArrayStrides[i]
 				);
@@ -2695,15 +2695,15 @@ FOpenGLLinkedProgram::FOpenGLLinkedProgram(FOpenGLVertexShader* VertexShader, FO
 #if DEBUG_GL_SHADERS
 		//if (VertexShader)
 		{
-			UE_LOGF(LogRHI, Error, "Vertex Shader:\n%ls", ANSI_TO_TCHAR(VertexShader->GlslCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Vertex Shader:\n%s", VertexShader->GlslCode.GetData());
 		}
 		//if (PixelShader)
 		{
-			UE_LOGF(LogRHI, Error, "Pixel Shader:\n%ls", ANSI_TO_TCHAR(PixelShader->GlslCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Pixel Shader:\n%s", PixelShader->GlslCode.GetData());
 		}
 		if (GeometryShader)
 		{
-			UE_LOGF(LogRHI, Error, "Geometry Shader:\n%ls", ANSI_TO_TCHAR(GeometryShader->GlslCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Geometry Shader:\n%s", GeometryShader->GlslCode.GetData());
 		}
 #endif //DEBUG_GL_SHADERS
 		RHIGetPanicDelegate().ExecuteIfBound(FName("FailedProgramLink"));
@@ -2759,7 +2759,7 @@ FOpenGLLinkedProgram::FOpenGLLinkedProgram(FOpenGLComputeShader* ComputeShader)
 	if (!VerifyLinkedProgram(Program))
 	{
 #if DEBUG_GL_SHADERS
-		UE_LOGF(LogRHI, Error, "Compute Shader:\n%ls", ANSI_TO_TCHAR(ComputeShader->GlslCode.GetData()));
+		UE_LOGF(LogRHI, Error, "Compute Shader:\n%s", ComputeShader->GlslCode.GetData());
 #endif //DEBUG_GL_SHADERS
 		checkf(false, TEXT("Compute shader failed to compile & link."));
 
@@ -2930,11 +2930,11 @@ static FOpenGLProgramBinary ExternalProgramCompile(const FOpenGLProgramKey& Prog
 #if DEBUG_GL_SHADERS
 		if (VSCode.Num())
 		{
-			UE_LOGF(LogRHI, Error, "Vertex Shader:\n%ls", ANSI_TO_TCHAR(VSCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Vertex Shader:\n%s", VSCode.GetData());
 		}
 		if (PSCode.Num())
 		{
-			UE_LOGF(LogRHI, Error, "Pixel Shader:\n%ls", ANSI_TO_TCHAR(PSCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Pixel Shader:\n%s", PSCode.GetData());
 		}
 #endif //DEBUG_GL_SHADERS
 	}

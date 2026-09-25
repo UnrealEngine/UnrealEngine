@@ -1272,7 +1272,7 @@ void ARecastNavMesh::CheckToDiscardSubLevelNavData(const UNavigationSystemBase& 
 			// They will be handled at load-time when running.
 			&& (IsRunningCommandlet() == false))
 		{
-			UE_LOGF(LogNavigation, Verbose, "%ls Discarding %ls due to it not being part of PersistentLevel.", ANSI_TO_TCHAR(__FUNCTION__), *GetFullNameSafe(this));
+			UE_LOGF(LogNavigation, Verbose, "%s Discarding %ls due to it not being part of PersistentLevel.", __FUNCTION__, *GetFullNameSafe(this));
 
 			// Marking self for deletion 
 			CleanUpAndMarkPendingKill();
@@ -4337,7 +4337,7 @@ void ARecastNavMesh::FillNavigationDataChunkActor(const FBox& QueryBounds, ANavi
 		return;
 	}
 
-	UE_LOGF(LogNavigation, Verbose, "%ls Bounds pos: (%ls)  size: (%ls).", ANSI_TO_TCHAR(__FUNCTION__), *QueryBounds.GetCenter().ToString(), *QueryBounds.GetSize().ToString());
+	UE_LOGF(LogNavigation, Verbose, "%s Bounds pos: (%ls)  size: (%ls).", __FUNCTION__, *QueryBounds.GetCenter().ToString(), *QueryBounds.GetSize().ToString());
 
 	const TArray<FBox> Boxes({ QueryBounds });
 	TArray<FNavTileRef> TileRefs;

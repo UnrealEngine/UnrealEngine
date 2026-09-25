@@ -44,7 +44,7 @@ public:
 	virtual ~FVHACDLogger() {};
 	virtual void Log(const char * const msg) override
 	{
-		UE_LOGF(LogConvexDecompTool, Log, "VHACD: %ls", ANSI_TO_TCHAR(msg));
+		UE_LOGF(LogConvexDecompTool, Log, "VHACD: %s", msg);
 	}
 };
 static FVHACDLogger VHACDLogger;

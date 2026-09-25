@@ -263,7 +263,7 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 	if (MergeResult.any())
 	{
 		// Free our duplicate compressed clips
-		UE_LOGF(LogAnimationCompression, Error, "ACL failed to merge databases: %ls [%ls]", ANSI_TO_TCHAR(MergeResult.c_str()), *GetPathName());
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to merge databases: %s [%ls]", MergeResult.c_str(), *GetPathName());
 		return;
 	}
 
@@ -303,7 +303,7 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 			ACLAllocatorImpl.deallocate(CompressedTracks, CompressedTracks->get_size());
 		}
 
-		UE_LOGF(LogAnimationCompression, Error, "ACL failed to split database: %ls [%ls]", ANSI_TO_TCHAR(SplitResult.c_str()), *GetPathName());
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to split database: %s [%ls]", SplitResult.c_str(), *GetPathName());
 
 		ReleaseResidency();
 		return;
@@ -324,7 +324,7 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 		if (StripResult.any())
 		{
 			// We failed to strip our tier but the split database is still usable, don't fail anything
-			UE_LOGF(LogAnimationCompression, Warning, "ACL failed to strip lowest database tier: %ls [%ls]", ANSI_TO_TCHAR(StripResult.c_str()), *GetPathName());
+			UE_LOGF(LogAnimationCompression, Warning, "ACL failed to strip lowest database tier: %s [%ls]", StripResult.c_str(), *GetPathName());
 		}
 		else
 		{

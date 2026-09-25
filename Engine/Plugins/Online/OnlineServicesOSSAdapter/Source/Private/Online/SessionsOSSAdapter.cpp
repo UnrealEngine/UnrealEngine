@@ -772,7 +772,7 @@ TFuture<TOnlineResult<FJoinSession>> FSessionsOSSAdapter::JoinSessionImpl(const 
 			// If no result is found, the id might be expired, which we should notify
 			if (GetSessionIdRegistry().IsHandleExpired(Params.SessionId))
 			{
-				UE_LOGF(LogOnlineServices, Warning, "[%ls] SessionId parameter [%ls] is expired. Please call FindSessions to get an updated list of available sessions ", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+				UE_LOGF(LogOnlineServices, Warning, "[%s] SessionId parameter [%ls] is expired. Please call FindSessions to get an updated list of available sessions ", __FUNCTION__, *ToLogString(Params.SessionId));
 			}
 
 			Promise.EmplaceValue(MoveTemp(GetSessionByIdResult.GetErrorValue()));
@@ -830,7 +830,7 @@ TOptional<FOnlineError> FSessionsOSSAdapter::CheckState(const FJoinSession::Para
 	const FUniqueNetIdRef LocalAccountId = Services.Get<FAuthOSSAdapter>()->GetUniqueNetId(Params.LocalAccountId).ToSharedRef();
 	if (!LocalAccountId->IsValid())
 	{
-		UE_LOGF(LogOnlineServices, Verbose, "[%ls] UniqueId not found for LocalAccountId %ls", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+		UE_LOGF(LogOnlineServices, Verbose, "[%s] UniqueId not found for LocalAccountId %ls", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 		
 		return TOptional<FOnlineError>(Errors::InvalidUser());
 	}
@@ -938,7 +938,7 @@ TOptional<FOnlineError> FSessionsOSSAdapter::CheckState(const FSendSessionInvite
 	const FUniqueNetIdRef LocalAccountId = Services.Get<FAuthOSSAdapter>()->GetUniqueNetId(Params.LocalAccountId).ToSharedRef();
 	if (!LocalAccountId->IsValid())
 	{
-		UE_LOGF(LogOnlineServices, Verbose, "[%ls] UniqueId not found for LocalAccountId %ls", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.LocalAccountId));
+		UE_LOGF(LogOnlineServices, Verbose, "[%s] UniqueId not found for LocalAccountId %ls", __FUNCTION__, *ToLogString(Params.LocalAccountId));
 
 		return TOptional<FOnlineError>(Errors::InvalidUser());
 	}

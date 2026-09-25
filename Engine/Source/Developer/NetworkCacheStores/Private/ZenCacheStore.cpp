@@ -654,8 +654,8 @@ private:
 		FUtf8StringView DetailsMessage = DetailsObject[ANSITEXTVIEW("Message")].AsString();
 		if (DetailsObject && !DetailsMessage.IsEmpty())
 		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed with message '%ls' for '%ls' from '%ls'",
-				*CacheStore.GetName(), *WriteToString<64>(DetailsMessage), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed with message '%.*s' for '%ls' from '%ls'",
+				*CacheStore.GetName(), DetailsMessage.Len(), DetailsMessage.GetData(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 		}
 		else
 		{
@@ -1109,8 +1109,8 @@ private:
 		FUtf8StringView DetailsMessage = DetailsObjectView[ANSITEXTVIEW("Message")].AsString();
 		if (DetailsObjectView && !DetailsMessage.IsEmpty())
 		{
-			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed for '%ls' from '%ls' with message '%ls'",
-				*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name, *WriteToString<64>(DetailsMessage));
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed for '%ls' from '%ls' with message '%.*s'",
+				*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name, DetailsMessage.Len(), DetailsMessage.GetData());
 		}
 		else
 		{

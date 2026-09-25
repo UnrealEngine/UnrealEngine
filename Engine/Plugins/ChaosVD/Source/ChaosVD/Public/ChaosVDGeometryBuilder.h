@@ -439,7 +439,7 @@ bool FChaosVDGeometryBuilder::InitializeMeshComponent(AActor* Owner, ComponentTy
 {
 	if (!ensure(MeshComponent))
 	{
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh component | Component Is Null. ", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed To Create mesh component | Component Is Null. ", __FUNCTION__);
 		return false;
 	}
 
@@ -458,7 +458,7 @@ bool FChaosVDGeometryBuilder::InitializeMeshComponent(AActor* Owner, ComponentTy
 	}
 	else
 	{
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Register Component | Owner Is Null. ", ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed To Register Component | Owner Is Null. ", __FUNCTION__);
 		return false;
 	}
 

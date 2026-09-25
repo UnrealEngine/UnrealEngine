@@ -124,7 +124,7 @@ namespace Chaos::VisualDebugger
 		}
 		else
 		{
-			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to created a mesh using a generator without attributes. CVD Meshes requiere attributes, this should have not happened.", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogChaosVDEditor, Warning, "[%s] Attempted to created a mesh using a generator without attributes. CVD Meshes requiere attributes, this should have not happened.", __FUNCTION__);
 			return;
 		}
 
@@ -203,7 +203,7 @@ void FChaosVDGeometryBuilder::Initialize(const TWeakPtr<FChaosVDScene>& ChaosVDS
 		const TSharedPtr<FChaosVDGeometryBuilder> GeometryBuilder = WeakThis.Pin();
 		if (!GeometryBuilder)
 		{
-			UE_LOGF(LogChaosVDEditor, Verbose, " [%ls] Failed to update mesh for Handle | Geometry Key [%u] | Geometry Builder is invalid", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+			UE_LOGF(LogChaosVDEditor, Verbose, " [%s] Failed to update mesh for Handle | Geometry Key [%u] | Geometry Builder is invalid", __FUNCTION__, GeometryKey);
 
 			// If the builder is no longer valid, just consume the request
 			return true;
@@ -227,7 +227,7 @@ void FChaosVDGeometryBuilder::Initialize(const TWeakPtr<FChaosVDScene>& ChaosVDS
 		const TSharedPtr<FChaosVDGeometryBuilder> GeometryBuilder = WeakThis.Pin();
 		if (!GeometryBuilder)
 		{
-			UE_LOGF(LogChaosVDEditor, Verbose, " [%ls] Failed to Create Material for Mesh | Geometry builder is no longer valid ", ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogChaosVDEditor, Verbose, " [%s] Failed to Create Material for Mesh | Geometry builder is no longer valid ", __FUNCTION__);
 
 			// If the builder is no longer valid, just consume the request
 			return true;
@@ -310,7 +310,7 @@ void FChaosVDGeometryBuilder::DeInitialize()
 	
 	if (TasksFailedToCancelNum > 0)
 	{
-		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to cancel [%d] tasks", ANSI_TO_TCHAR(__FUNCTION__), TasksFailedToCancelNum);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Failed to cancel [%d] tasks", __FUNCTION__, TasksFailedToCancelNum);
 	}
 	
 	GeometryBeingGeneratedByKey.Reset();
@@ -703,7 +703,7 @@ bool FChaosVDGeometryBuilder::ApplyMeshToComponentFromKey(TWeakObjectPtr<UMeshCo
 	bool bApplyMeshRequestProcessed = false;
 	if (!MeshComponent.IsValid())
 	{
-		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to apply geometry with key [%d] | Mesh Component is invalid", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Failed to apply geometry with key [%d] | Mesh Component is invalid", __FUNCTION__, GeometryKey);
 
 		// If the component is no longer valid, just consume the request
 		bApplyMeshRequestProcessed = true;
@@ -715,7 +715,7 @@ bool FChaosVDGeometryBuilder::ApplyMeshToComponentFromKey(TWeakObjectPtr<UMeshCo
 	{
 		// If the component is valid but not of the correct type, just consume the request and log the error
 
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to apply geometry with key [%d] | Mesh component is not a ChaosVDGeometryDataComponent", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed to apply geometry with key [%d] | Mesh component is not a ChaosVDGeometryDataComponent", __FUNCTION__, GeometryKey);
 
 		bApplyMeshRequestProcessed = true;
 		return bApplyMeshRequestProcessed;
@@ -734,7 +734,7 @@ bool FChaosVDGeometryBuilder::ApplyMeshToComponentFromKey(TWeakObjectPtr<UMeshCo
 	}
 	else
 	{
-		UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Failed to apply geometry with key [%u] | Geometry was not ready", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Failed to apply geometry with key [%u] | Geometry was not ready", __FUNCTION__, GeometryKey);
 	}
 
 	return bApplyMeshRequestProcessed;
@@ -1036,13 +1036,13 @@ void FChaosVDGeometryBuilder::AddMeshComponentWaitingForGeometry(uint32 Geometry
 {
 	if (!MeshComponent.IsValid())
 	{
-		UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Failed to add mesh component update for geometry key [%d] | Mesh component is invalid", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Failed to add mesh component update for geometry key [%d] | Mesh component is invalid", __FUNCTION__, GeometryKey);
 		return;
 	}
 
 	if (!ensure(MeshComponentsWaitingForGeometry.IsValid()))
 	{
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to add mesh component update for geometry key [%d] | WaitingListObject is invalid", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed to add mesh component update for geometry key [%d] | WaitingListObject is invalid", __FUNCTION__, GeometryKey);
 		return;
 	}
 
@@ -1053,13 +1053,13 @@ void FChaosVDGeometryBuilder::RemoveMeshComponentWaitingForGeometry(uint32 Geome
 {
 	if (!MeshComponent.IsValid())
     {
-    	UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Failed to remove mesh component update for geometry key [%d] | Mesh component is invalid", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+    	UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Failed to remove mesh component update for geometry key [%d] | Mesh component is invalid", __FUNCTION__, GeometryKey);
     	return;
     }
 
 	if (!ensure(MeshComponentsWaitingForGeometry.IsValid()))
 	{
-		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to remove mesh component update for geometry key [%d] | WaitingListObject is invalid", ANSI_TO_TCHAR(__FUNCTION__), GeometryKey);
+		UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed to remove mesh component update for geometry key [%d] | WaitingListObject is invalid", __FUNCTION__, GeometryKey);
 		return;
 	}
 

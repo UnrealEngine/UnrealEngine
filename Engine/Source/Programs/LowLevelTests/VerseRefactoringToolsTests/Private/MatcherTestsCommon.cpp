@@ -53,7 +53,7 @@ namespace Private
 		uLang::CUTF8String Message(Format, Args);
 		va_end(Args);
 
-		UE_LOGF(LogVerseMatcher, Error, "%ls", UTF8_TO_TCHAR(*Message));
+		UE_LOGF(LogVerseMatcher, Error, "%s", Message.AsCString());
 
 		return (Severity == uLang::EAssertSeverity::Fatal || FPlatformMisc::IsDebuggerPresent())
 			? uLang::EErrorAction::Break

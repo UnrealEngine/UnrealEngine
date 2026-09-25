@@ -118,8 +118,7 @@ static void SetMaxHostConnections(int32 InMaxHostConnections)
 	const CURLMcode SetOptResult = curl_multi_setopt(FCurlHttpManager::GMultiHandle, CURLMOPT_MAX_HOST_CONNECTIONS, static_cast<long>(EffectiveMaxHostConnections));
 	if (SetOptResult != CURLM_OK)
 	{
-		FUTF8ToTCHAR Converter(curl_multi_strerror(SetOptResult));
-		UE_LOGF(LogHttp, Warning, "SetMaxHostConnections: Failed to set to %d, error %d ('%ls')", EffectiveMaxHostConnections, (int32)SetOptResult, Converter.Get());
+		UE_LOGF(LogHttp, Warning, "SetMaxHostConnections: Failed to set to %d, error %d ('%s')", EffectiveMaxHostConnections, (int32)SetOptResult, curl_multi_strerror(SetOptResult));
 		return;
 	}
 
@@ -141,8 +140,7 @@ static void SetMaxConnects()
 	const CURLMcode SetOptResult = curl_multi_setopt(FCurlHttpManager::GMultiHandle, CURLMOPT_MAXCONNECTS, MaxConnects);
 	if (SetOptResult != CURLM_OK)
 	{
-		FUTF8ToTCHAR Converter(curl_multi_strerror(SetOptResult));
-		UE_LOGF(LogHttp, Warning, "SetMaxConnects: Failed to set to %ld, error %d ('%ls')", MaxConnects, (int32)SetOptResult, Converter.Get());
+		UE_LOGF(LogHttp, Warning, "SetMaxConnects: Failed to set to %ld, error %d ('%s')", MaxConnects, (int32)SetOptResult, curl_multi_strerror(SetOptResult));
 	}
 }
 
@@ -176,12 +174,12 @@ void FCurlHttpManager::InitCurl()
 		curl_version_info_data * VersionInfo = curl_version_info(CURLVERSION_NOW);
 		if (VersionInfo)
 		{
-			UE_LOGF(LogInit, Log, "Using libcurl %ls", ANSI_TO_TCHAR(VersionInfo->version));
-			UE_LOGF(LogInit, Log, " - built for %ls", ANSI_TO_TCHAR(VersionInfo->host));
+			UE_LOGF(LogInit, Log, "Using libcurl %s", VersionInfo->version);
+			UE_LOGF(LogInit, Log, " - built for %s", VersionInfo->host);
 
 			if (VersionInfo->features & CURL_VERSION_SSL)
 			{
-				UE_LOGF(LogInit, Log, " - supports SSL with %ls", ANSI_TO_TCHAR(VersionInfo->ssl_version));
+				UE_LOGF(LogInit, Log, " - supports SSL with %s", VersionInfo->ssl_version);
 			}
 			else
 			{
@@ -191,7 +189,7 @@ void FCurlHttpManager::InitCurl()
 
 			if (VersionInfo->features & CURL_VERSION_LIBZ)
 			{
-				UE_LOGF(LogInit, Log, " - supports HTTP deflate (compression) using libz %ls", ANSI_TO_TCHAR(VersionInfo->libz_version));
+				UE_LOGF(LogInit, Log, " - supports HTTP deflate (compression) using libz %s", VersionInfo->libz_version);
 			}
 
 			UE_LOGF(LogInit, Log, " - other features:");
@@ -234,8 +232,8 @@ void FCurlHttpManager::InitCurl()
 		CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(CVarHttpCurlMaxTotalConnections.GetValueOnAnyThread()));
 		if (SetOptResult != CURLM_OK)
 		{
-			UE_LOGF(LogInit, Warning, "Failed to set libcurl max total connections options (%d), error %d ('%ls')",
-				CVarHttpCurlMaxTotalConnections.GetValueOnAnyThread(), static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
+			UE_LOGF(LogInit, Warning, "Failed to set libcurl max total connections options (%d), error %d ('%s')",
+				CVarHttpCurlMaxTotalConnections.GetValueOnAnyThread(), static_cast<int32>(SetOptResult), curl_multi_strerror(SetOptResult));
 		}
 
 		// Support of customization by game settings
