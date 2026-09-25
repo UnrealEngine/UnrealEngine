@@ -8,6 +8,7 @@
 #define UE_API UAF_API
 
 class USkeletalMesh;
+struct FAnimNextGraphLODPose;
 
 namespace UE::UAF
 {
@@ -129,6 +130,20 @@ namespace UE::UAF
 			const FNamedSetSchema& SourceNamedSet,
 			const FNamedSetSchema& TargetNamedSet,
 			FPoseValueBundleRetargetData& OutData);
+
+		/**
+		 * Retargets original LOD bones into the target pose.
+		 * @param RetargetData     Pairs built by BuildRetargetData.
+		 * @param SourcePose       Original source LOD pose.
+		 * @param TargetRefPose    Target bind pose and LOD mapping.
+		 * @param OutPose          Receives corrected bones. Must contain target defaults.
+		 * @return False if the input is unsupported, leaving OutPose unchanged.
+		 */
+		static UE_API bool RetargetTranslation(
+			const FPoseValueBundleRetargetData& RetargetData,
+			const FAnimNextGraphLODPose& SourcePose,
+			const FReferencePose& TargetRefPose,
+			FPoseValueBundle& OutPose);
 
 		/**
 		 * Translation retarget a pose in place.

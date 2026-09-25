@@ -8,6 +8,77 @@
 
 namespace UE::UAF
 {
+	template<typename AttributeType>
+	static void CopyNonBoneValuesByName(const FPoseValueBundle& Input, FPoseValueBundle& Output)
+	{
+		const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
+		TBoundValueMap<AttributeType>* OutputBound = Output.GetBoundValueMaps().Find<AttributeType>(MappingKey);
+		TUnboundValueMap<AttributeType>* OutputUnbound = Output.GetUnboundValueMaps().Find<AttributeType>();
+
+		// Input values replace target defaults before bound input takes priority.
+		if (OutputBound != nullptr && OutputUnbound != nullptr)
+		{
+			const FTypedSetSchema& OutputSet = OutputBound->GetTypedSet();
+			for (auto It = OutputUnbound->CreateConstIterator(); It; ++It)
+			{
+				const FAttributeSetIndex OutputIndex = OutputSet.FindIndex(It.GetName());
+				if (OutputIndex.IsValid())
+				{
+					OutputBound->SetValue(OutputIndex, *It.GetValue());
+				}
+			}
+		}
+
+		if (const TBoundValueMap<AttributeType>* InputBound = Input.GetBoundValueMaps().Find<AttributeType>(MappingKey))
+		{
+			const FTypedSetSchema& InputSet = InputBound->GetTypedSet();
+			const int32 NumValues = FMath::Min(InputBound->Num(), InputSet.Num());
+			for (int32 Index = 0; Index < NumValues; ++Index)
+			{
+				const FAttributeSetIndex InputIndex(Index);
+				const FName Name = InputSet.GetName(InputIndex);
+				const AttributeType Value = InputBound->GetValue(InputIndex);
+				const FAttributeSetIndex OutputIndex = OutputBound != nullptr
+					? OutputBound->GetTypedSet().FindIndex(Name) : FAttributeSetIndex();
+				if (OutputIndex.IsValid())
+				{
+					OutputBound->SetValue(OutputIndex, Value);
+				}
+				else
+				{
+					if (OutputUnbound == nullptr)
+					{
+						OutputUnbound = Output.GetUnboundValueMaps().FindOrAdd<AttributeType>();
+					}
+					if (AttributeType* ExistingValue = OutputUnbound->Find(Name))
+					{
+						*ExistingValue = Value;
+					}
+					else
+					{
+						OutputUnbound->Add(Name, Value);
+					}
+				}
+			}
+		}
+	}
+
+	void CopyNonBoneValues(const FPoseValueBundle& Input, FPoseValueBundle& Output)
+	{
+		if (&Input == &Output)
+		{
+			return;
+		}
+
+		// Keep all unbound data without changing its type or allocator.
+		Output.GetUnboundValueMaps() = Input.GetUnboundValueMaps();
+		CopyNonBoneValuesByName<FFloatAnimationAttribute>(Input, Output);
+		CopyNonBoneValuesByName<FTransformAnimationAttribute>(Input, Output);
+		CopyNonBoneValuesByName<FIntegerAnimationAttribute>(Input, Output);
+		CopyNonBoneValuesByName<FVectorAnimationAttribute>(Input, Output);
+		CopyNonBoneValuesByName<FQuaternionAnimationAttribute>(Input, Output);
+	}
+
 	template<class BoneContainerType>
 	static void ConvertBonesImpl(const BoneContainerType& Input, FPoseValueBundle& Output)
 	{

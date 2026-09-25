@@ -20,8 +20,8 @@ class FPoseValueBundleSnapshot;
 
 /**
  * FUAFUseExternalPoseAnimOp
- * A leaf AnimOp that pushes a cached pose value bundle onto the evaluation stack, converting
- * LOD pose inputs into pose value bundles first.
+ * A leaf AnimOp that pushes a cached pose value bundle onto the evaluation stack.
+ * When preserving the source pose for retargeting, pushes borrowed source schema defaults instead.
  * The cached pointers are set by FUAFUseExternalPoseNode during PreUpdate because variable
  * access is only available during the update phase, not during the evaluation phase.
  * If no data is available, an empty bundle (reference pose) is pushed instead.
@@ -42,14 +42,31 @@ struct FUAFUseExternalPoseAnimOp : public FUAFAnimOp
 	 */
 	const FAnimNextGraphLODPose* CachedLODPose = nullptr;
 	const TReferencePose<FDefaultAllocator, FDefaultSetAllocator>* TargetRefPose = nullptr;
+	const FNamedSetSchema* SourceNamedSet = nullptr;
+	bool bPreserveSourcePose = false;
 
-	/** An owned pose, read back through GetPose() so a foreign schema is rejected. */
+	/** Borrowed snapshot, validated against the target schema and named set during evaluation. */
 	const FPoseValueBundleSnapshot* CachedPoseSnapshot = nullptr;
+
+	UE_API bool CanRemapTo(const USkeletalMesh* TargetMesh) const;
 
 	/** Converts an FAnimNextGraphLODPose into a FPoseValueBundleStack, with optional skeleton remapping. */
 	static void ConvertLODPoseToValueBundle(const FAnimNextGraphLODPose& InputPose,
 		const TReferencePose<FDefaultAllocator, FDefaultSetAllocator>* TargetRefPose,
 		FPoseValueBundleStack& OutValueBundle);
+};
+
+// Ensures a failed retarget cannot expose source bone indices to the target.
+USTRUCT()
+struct FUAFRemapExternalPoseAnimOp : public FUAFAnimOp
+{
+	GENERATED_BODY()
+	UAF_DECLARE_ANIMOP(FUAFRemapExternalPoseAnimOp)
+
+	UE_API FUAFRemapExternalPoseAnimOp();
+	UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+
+	const FUAFUseExternalPoseAnimOp* InputOp = nullptr;
 };
 
 } // namespace UE::UAF
