@@ -242,6 +242,20 @@ int GlibcFstatat(long arg1, long arg2, void* arg3, void* arg4, int arg5)
 static bool InitDone() { return __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE) != 0; }
 
 extern "C" __attribute__((used))
+int GlibcSymlink(const char* target, const char* path)
+{
+	if (!InitDone()) return Real_symlinkat(errno, target, AT_FDCWD, path);
+	return Shared_symlinkat("symlink", target, AT_FDCWD, path, errno);
+}
+
+extern "C" __attribute__((used))
+int GlibcSymlinkat(const char* target, int dirfd, const char* path)
+{
+	if (!InitDone()) return Real_symlinkat(errno, target, dirfd, path);
+	return Shared_symlinkat("symlinkat", target, dirfd, path, errno);
+}
+
+extern "C" __attribute__((used))
 int GlibcUnlink(const char* path)
 {
 	if (!InitDone()) return Real_unlinkat(errno, AT_FDCWD, path, 0);
@@ -308,8 +322,6 @@ UBA_GLIBC_ABORT(Statx, statx) // TODO: add when on the test path
 
 UBA_GLIBC_ABORT(Link, link)
 UBA_GLIBC_ABORT(Linkat, linkat)
-UBA_GLIBC_ABORT(Symlink, symlink)
-UBA_GLIBC_ABORT(Symlinkat, symlinkat)
 UBA_GLIBC_ABORT(Readlink, readlink)
 UBA_GLIBC_ABORT(Readlinkat, readlinkat)
 UBA_GLIBC_ABORT(Truncate, truncate)

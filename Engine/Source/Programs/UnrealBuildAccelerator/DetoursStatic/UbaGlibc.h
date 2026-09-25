@@ -70,8 +70,8 @@ extern "C" int  GlibcRenameat(int olddirfd, const char* oldpath, int newdirfd, c
 extern "C" int  GlibcRenameat2(int olddirfd, const char* oldpath, int newdirfd, const char* newpath, unsigned int flags);
 extern "C" __attribute__((noreturn)) void GlibcLink(void);
 extern "C" __attribute__((noreturn)) void GlibcLinkat(void);
-extern "C" __attribute__((noreturn)) void GlibcSymlink(void);
-extern "C" __attribute__((noreturn)) void GlibcSymlinkat(void);
+extern "C" int GlibcSymlink(const char* target, const char* path);
+extern "C" int GlibcSymlinkat(const char* target, int dirfd, const char* path);
 extern "C" __attribute__((noreturn)) void GlibcReadlink(void);
 extern "C" __attribute__((noreturn)) void GlibcReadlinkat(void);
 extern "C" __attribute__((noreturn)) void GlibcTruncate(void);
