@@ -4,6 +4,7 @@
 
 #include "AutoRTFM.h"
 #include "E2E/MTFOpMacros.h"
+#include "Engine/World.h"
 #include "VerseContentScope.h"
 #include "VerseTask.h"
 
@@ -14,6 +15,24 @@ MTF_DEFINE_SERVER_OPERATION(UMTFVerseTaskOps, bool, StartVerseTask, const FMTFOb
 MTF_DEFINE_SERVER_OPERATION(UMTFVerseTaskOps, bool, IsVerseTaskComplete)
 
 MTF_DEFINE_SERVER_OPERATION(UMTFVerseTaskOps, FMTFVerseTaskResult, GetVerseTaskResult)
+
+void UMTFVerseTaskOps::ReleaseContentScope()
+{
+	// Deferred rather than dropped: letting the last reference go terminates inside the scope's destructor, which on a
+	// GC purge runs the task-group teardown from a UObject destructor instead of the path every other owner uses.
+	if (ContentScope.IsValid())
+	{
+		verse::FContentScopeGuard::ScheduleTerminateContentScope(MoveTemp(ContentScope).ToSharedRef());
+		ContentScope.Reset();
+	}
+}
+
+void UMTFVerseTaskOps::BeginDestroy()
+{
+	ReleaseContentScope();
+
+	Super::BeginDestroy();
+}
 
 void UMTFVerseTaskOps::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
@@ -32,7 +51,25 @@ bool UMTFVerseTaskOps::StartVerseTask_Impl(const FMTFObjectHandle& Component, FN
 		return false;
 	}
 
-	verse::FTransientContentScopeGuard ScopeGuard(ResolvedComponent);
+	// A transient guard terminates the scope when it pops, which cancels every task the scope owns and clears the timer a suspended task would resume on - so Sleep, Await and race can never complete. Keep the scope on the handler and push a plain guard only while the task is entered.
+	// The outer has to outlive the task: drivers destroy the handler actor in teardown, and a dead outer makes the task suspend instead of resuming.
+	UWorld* const TaskWorld = ResolvedComponent->GetWorld();
+	UObject* const ScopeOuter = TaskWorld != nullptr ? static_cast<UObject*>(TaskWorld) : ResolvedComponent;
+
+	// This handler outlives a single test, so a scope built for an outer the suite has since travelled away from would
+	// hand the next task a dead one. A collected outer reads back null, which must not be allowed to match a null outer.
+	const bool bScopeMatchesOuter = ContentScope.IsValid()
+		&& ContentScope->ShouldExecuteCodeWithThisScope()
+		&& ContentScope->GetWorldContext() != nullptr
+		&& ContentScope->GetWorldContext() == ScopeOuter;
+
+	if (!bScopeMatchesOuter)
+	{
+		ReleaseContentScope();
+		ContentScope = verse::MakeContentScope(ScopeOuter);
+	}
+
+	verse::FContentScopeGuard ScopeGuard(ContentScope.ToSharedRef());
 
 	FVerseTask NewTask;
 	if (!DispatchStart(ResolvedComponent, TaskName, NewTask))

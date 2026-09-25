@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "StructUtils/InstancedStruct.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMCoroutine.h"
 
 #include "E2E/MTFObjectHandle.h"
@@ -34,6 +35,8 @@ class UMTFVerseTaskOps : public UMTFServerOpHandler
 	GENERATED_BODY()
 
 public:
+	MODULARTESTVERSE_API virtual void BeginDestroy() override;
+
 	static MODULARTESTVERSE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	UFUNCTION(BlueprintCallable, Category = "MTF|VerseTask")
@@ -51,9 +54,15 @@ protected:
 	virtual FMTFVerseTaskResult MarshalResult(const FVerseTask& Task, FName TaskName);
 
 private:
+	// Terminates the scope through the deferred path instead of letting the last reference drop inside a GC purge.
+	void ReleaseContentScope();
+
 	bool StartVerseTask_Impl(const FMTFObjectHandle& Component, FName TaskName);
 	bool IsVerseTaskComplete_Impl();
 	FMTFVerseTaskResult GetVerseTaskResult_Impl();
+
+	// Outlives each op so a suspended task's scope is not terminated when StartVerseTask returns.
+	TSharedPtr<verse::FContentScope> ContentScope;
 
 	FVerseTask CurrentTask;
 	FName CurrentTaskName;
