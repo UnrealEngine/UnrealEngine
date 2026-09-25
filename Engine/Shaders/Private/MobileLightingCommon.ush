@@ -14,6 +14,7 @@
 #include "ClearCoatCommon.ush"
 #include "DeferredLightingCommon.ush"
 #include "SHCommon.ush"
+#include "TranslucencyVolumeEncoding.ush"
 
 #if MOBILE_SSR_ENABLED && !(MOBILE_QL_FORCE_FULLY_ROUGH || MATERIAL_FULLY_ROUGH)
 	#if MOBILE_DEFERRED_SHADING
@@ -231,15 +232,10 @@ FTranslucencyLightingVector GetTranslucencyLightingVector(FDeferredLightData Lig
 	}
 
 	float3 Lighting = LightData.Color / PI * Attenuation;
-	FTwoBandSHVectorRGB SHLighting = MulSH(SHBasisFunction(NormalizedLightVector), Lighting);
 
-	Out.AmbientLightingVector = float4(SHLighting.R.V.x, SHLighting.G.V.x, SHLighting.B.V.x, 1.0f);
-
-	float3 LuminanceWeights = LuminanceFactors();
-	float3 Coefficient0 = float3(SHLighting.R.V.y, SHLighting.G.V.y, SHLighting.B.V.y);
-	float3 Coefficient1 = float3(SHLighting.R.V.z, SHLighting.G.V.z, SHLighting.B.V.z);
-	float3 Coefficient2 = float3(SHLighting.R.V.w, SHLighting.G.V.w, SHLighting.B.V.w);
-	Out.DirectionalLightingVector = float3(dot(Coefficient0, LuminanceWeights), dot(Coefficient1, LuminanceWeights), dot(Coefficient2, LuminanceWeights));
+	float3 Ambient;
+	EncodeTranslucencyVolumeSH(MulSH(SHBasisFunction(NormalizedLightVector), Lighting), Ambient, Out.DirectionalLightingVector);
+	Out.AmbientLightingVector = float4(Ambient, 1.0f);
 
 	return Out;
 }
