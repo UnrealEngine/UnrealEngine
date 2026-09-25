@@ -80,7 +80,9 @@ struct FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseMutable
 };
 
 /**
- * Changes the default parent for an item - this removes all other current parents.
+ * Changes the default parent for an item. If the item doesn't have the parent yet, this removes
+ * all other current parents. If it already has the parent, the parent becomes the default and
+ * the other parents are kept as inactive parents, so they remain available as spaces.
  */
 USTRUCT(meta=(DisplayName="Set Default Parent", Keywords="Children,Parent,Constraint,Space,SetParent,AddParent", Varying))
 struct FRigUnit_SetDefaultParent : public FRigUnit_DynamicHierarchyBaseMutable
