@@ -3692,20 +3692,10 @@ struct FAssetMsg
 	{ \
 		static_assert(TIsArrayOrRefOfTypeByPredicate<decltype(Format), TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 		static_assert((ELogVerbosity::Verbosity & ELogVerbosity::VerbosityMask) < ELogVerbosity::NumVerbosity && ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
-		CA_CONSTANT_IF((ELogVerbosity::Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && (ELogVerbosity::Warning & ELogVerbosity::VerbosityMask) <= FLogCategory##CategoryName::CompileTimeVerbosity) \
+		if (UE_LOG_ACTIVE(CategoryName, Verbosity)) \
 		{ \
-			UE_LOG_EXPAND_IS_FATAL(Verbosity, UE_EMPTY, if (!CategoryName.IsSuppressed(ELogVerbosity::Verbosity))) \
-			{ \
-				::UE::Core::Private::RecordAssetLog(CategoryName.GetCategoryName(), ELogVerbosity::Verbosity, ::UE::FAssetLog(Asset), FString::Printf(Format, ##__VA_ARGS__), __FILE__, __LINE__); \
-				UE_LOG_EXPAND_IS_FATAL(Verbosity, \
-					{ \
-						UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE(); \
-						FDebug::AssertFailed("", __FILE__, __LINE__, TEXT("%s: %s"), *FAssetMsg::FormatPathForAssetLog(Asset), *FString::Printf(Format, ##__VA_ARGS__)); \
-						CA_ASSUME(false); \
-					}, \
-					UE_EMPTY \
-				) \
-			} \
+			::UE::Core::Private::RecordAssetLog(CategoryName.GetCategoryName(), ELogVerbosity::Verbosity, ::UE::FAssetLog(Asset), FString::Printf(Format, ##__VA_ARGS__), __FILE__, __LINE__); \
+			UE_LOG_EXPAND_IS_FATAL(Verbosity, CA_ASSUME(false), UE_EMPTY); \
 		} \
 	}
 #endif // NO_LOGGING

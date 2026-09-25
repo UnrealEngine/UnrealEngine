@@ -2,22 +2,29 @@
 
 #pragma once
 #include "HAL/Platform.h"
+#include "Templates/Function.h"
 
-class FCheckScopeOutputDeviceError;
+namespace UE::Assert { struct FAssertHandlerArgs; }
 
-///@brief Scope that captures failed `check` calls
+/// @brief Scope that captures failed `check` calls on the current thread
+/// @note Captures failed check/verify macros and FDebug::DebuggableAssertFailed[V] but not FDebug::AssertFailed[V]
 struct FCheckScope
 {
 	CORE_API FCheckScope();
 
-	///@brief Only catches failed `check` calls that contain Msg
-	///@param Msg string to look for in the `check` message
+	/// @brief Only counts failed `check` calls that contain Msg in their expression or message
+	/// @param Msg string to look for in the `check` expression or message
 	CORE_API explicit FCheckScope(const ANSICHAR* Msg);
 	CORE_API ~FCheckScope();
 
-	CORE_API int GetCount();
+	CORE_API int32 GetCount();
+
+	FCheckScope(const FCheckScope&) = delete;
+	FCheckScope(FCheckScope&&) = delete;
+	FCheckScope& operator=(const FCheckScope&) = delete;
+	FCheckScope& operator=(FCheckScope&&) = delete;
+
 private:
-	FCheckScopeOutputDeviceError* DeviceError;
-	bool bIgnoreDebugger;
-	bool bCriticalError;
+	TUniqueFunction<bool(const UE::Assert::FAssertHandlerArgs&)> OldHandler;
+	int32 Count = 0;
 };

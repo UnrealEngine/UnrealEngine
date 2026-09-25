@@ -22,7 +22,7 @@ void UE::Core::Private::OnInvalidSetNum(unsigned long long NewNum)
 
 static bool ReportInvalidContainerIndex(long long Index, long long Num, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format)
 {
-	return FDebug::CheckVerifyFailedImpl("(Index >= 0) & (Index < ArrayNum)", File, Line, ProgramCounter, Format, Index, Num);
+	return FDebug::DebuggableAssertFailed("(Index >= 0) & (Index < ArrayNum)", File, Line, ProgramCounter, Format, Index, Num);
 }
 
 bool FORCENOINLINE UE::Core::Private::OnInvalidArrayIndex(int32 Index, int32 Num, const ANSICHAR* File, int32 Line)
@@ -47,7 +47,7 @@ bool FORCENOINLINE UE::Core::ArrayView::Private::OnInvalidArrayViewIndex(int64 I
 
 static bool ReportInvalidArrayRange(long long Index, long long Count, long long Num, const ANSICHAR* File, int32 Line, void* ProgramCounter)
 {
-	return FDebug::CheckVerifyFailedImpl(
+	return FDebug::DebuggableAssertFailed(
 		"(Count >= 0) & (Index >= 0) & (Index + Count <= ArrayNum)", File, Line, ProgramCounter,
 		TEXT("Array range out of bounds: index %lld and length %lld into an array of size %lld"),
 		Index, Count, Num);
@@ -65,7 +65,7 @@ bool FORCENOINLINE UE::Core::Private::OnInvalidArrayRange(int64 Index, int64 Cou
 
 static bool ReportInvalidArrayAddress(const void* Addr, const void* Data, long long Max, long long Num, SIZE_T ElementSize, const ANSICHAR* File, int32 Line, void* ProgramCounter)
 {
-	return FDebug::CheckVerifyFailedImpl(
+	return FDebug::DebuggableAssertFailed(
 		"Addr < GetData() || Addr >= (GetData() + ArrayMax)", File, Line, ProgramCounter,
 		TEXT("Attempting to use a container element (%p) which already comes from the container being modified (%p, ArrayMax: %lld, ArrayNum: %lld, SizeofElement: %zu)!"),
 		Addr, Data, Max, Num, ElementSize);

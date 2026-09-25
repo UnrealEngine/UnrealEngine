@@ -49,7 +49,7 @@
 #endif
 
 
-namespace 
+namespace
 {
 	// used to track state of assets/ensures
 	bool bHasAsserted = false;
@@ -58,7 +58,7 @@ namespace
 
 	// Lock used to synchronize the fail debug calls.
 	// Using FWordMutex because it is zero-initialized and has no destructor.
-	static UE::FWordMutex FailDebugMutex;
+	UE::FWordMutex FailDebugMutex;
 
 	struct FTempCommandLineScope
 	{
@@ -91,36 +91,51 @@ namespace
 #define FILE_LINE_DESC_ANSI " [File:%hs] [Line: %i] "
 
 /*
+	GErrorHist is the hand-off point shared by these flows:
+	* Whatever detects the failure formats into GErrorHist via StaticFailDebug[V].
+	* Whatever reports the failure hands GErrorHist to GError.
+
 	Ensure behavior
 
-	* ensure() macro calls OptionallyLogFormattedEnsureMessageReturningFalse 
-	* OptionallyLogFormattedEnsureMessageReturningFalse calls EnsureFailed()
-	* EnsureFailed() -
-		* Formats the ensure failure and calls StaticFailDebugV to populate the global error info (without callstack)
+	* ensure()/ensureAlways() call UE::Assert::Private::EnsureFailedOnce/Always -> EnsureFailedImpl
+	* ensureMsgf()/ensureAlwaysMsgf() call UE::Assert::Private::CheckEnsureFailed to check whether to report,
+	  then call UE::Assert::Private::EnsureFailed -> EnsureFailedV
+	* Both gate on ShouldReportEnsure followed by ClaimEnsure, then call ReportEnsureFailed, which formats
+	  the message and calls FDebug::EnsureFailed(), which:
+		* Calls StaticFailDebugV to populate GErrorHist (without callstack)
 		* Prints the script callstack (if any)
-		* Halts if a debugger is attached 
-		* If not, logs the callstack and attempts to submit an error report
-	* execution continues as normal, (on some platforms this can take ~30 secs to perform)
+		* Logs the callstack and attempts to submit an error report
+	* ReportEnsureFailed returns true only if a debugger is attached and breaking is enabled,
+	  and the macro then executes PLATFORM_BREAK()
+	* Execution continues as normal (on some platforms this can take ~30 secs to perform)
 
 	Check behavior
 
-	* check() macro calls LogAssertFailedMessage
-	* LogAssertFailedMessage formats the assertion message and calls StaticFailDebugV
-	* StaticFailDebugV populates global error info with the failure message and if supported (AllowsCallStackDumpDuringAssert) the callstack
-	* If a debugger is attached execution halts
-	* If not FDebug::AssertFailed is called
-	* FDebug::AssertFailed logs the assert message and description to GError
-	* At this point behavior depends on the platform-specific error output device implementation
+	* check()/verify() and checkf()/verifyf() each wrap UE_CHECK_EX, differing only in which reporting
+	  expression they hand it: UE::Assert::Private::DebuggableAssertFailed with or without a message.
+	  Those capture PLATFORM_RETURN_ADDRESS() and forward to FDebug::DebuggableAssertFailedV
+	* FDebug::DebuggableAssertFailedV first offers the failure to the thread_local handler from SetAssertHandler,
+	  if any, and returns false to continue execution if the handler returns true
+	* Otherwise FDebug::DebuggableAssertFailedV calls StaticFailDebugV, which populates GErrorHist with the
+	  failure message and, where AllowsCallStackDumpDuringAssert(), the callstack
+	* It then flushes the log and, if no debugger is attached, hands GErrorHist to GError via
+	  FDebug::ProcessFatalError
+	* If a debugger is attached it returns true instead, and UE_CHECK_EX executes PLATFORM_BREAK()
+	* Once GError has been given the error, behavior depends on the platform-specific error output
+	  device implementation
 		* Desktop platforms (Windows, Mac, Linux) will generally throw an exception and in the handler attempt to submit a crash report and exit
 		* Console platforms will generally dump the info to the log and abort()
 
 	Fatal-error behavior
 
-	* The UE_LOGF macro calls FMsg::Logf which checks for "Fatal" verbosity
-	* FMsg::Logf formats the failure message and calls StaticFailDebugV
-	* StaticFailDebugV populates global error info with the failure message and if supported (AllowsCallStackDumpDuringAssert) the callstack
-	* FDebug::AssertFailed is then called, and from this point behavior is identical to an assert but with a different message
+	* UE_LOGF/UE_LOGFMT with "Fatal" verbosity, UE::Logging::DynamicLog, UE::DispatchDynamicLogRecord,
+	  eventually format the failure message and call StaticFailDebug[V], populating GErrorHist as above
+	* FDebug::ProcessFatalError is then called, and from this point behavior is identical to an assert
+	  but with a different message
+	* Fatal logs terminate the process and never return
 
+	FDebug::AssertFailed[V] reproduce the check flow for callers reporting their own assertions,
+	but do not offer the caller a chance to break and ignore the assert handler: they always terminate.
 */
 
 /** 
@@ -193,25 +208,6 @@ void PrintScriptCallstack()
 	if(GPrintScriptCallStackFn)
 	{
 		GPrintScriptCallStackFn();
-	}
-}
-
-static void AssertFailedImplV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, va_list Args)
-{
-	FTempCommandLineScope TempCommandLine;
-
-	// This is not perfect because another thread might crash and be handled before this assert
-	// but this static variable will report the crash as an assert. Given complexity of a thread
-	// aware solution, this should be good enough. If crash reports are obviously wrong we can
-	// look into fixing this.
-	bHasAsserted = true;
-
-	if (GError)
-	{
-		TCHAR DescriptionString[4096];
-		FCString::GetVarArgs(DescriptionString, UE_ARRAY_COUNT(DescriptionString), Format, Args);
-		GError->SetErrorProgramCounter(ProgramCounter);
-		GError->Logf(TEXT("Assertion failed: %hs" FILE_LINE_DESC_ANSI "\n%s\n"), Expr, File, Line, DescriptionString);
 	}
 }
 
@@ -462,27 +458,6 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 }
 
 #if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-//
-// Failed assertion handler.
-//warning: May be called at library startup time.
-//
-
-FORCENOINLINE void FDebug::LogAssertFailedMessageImpl(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Fmt, ...)
-{
-	va_list Args;
-	va_start(Args, Fmt);
-	LogAssertFailedMessageImplV(Expr, File, Line, ProgramCounter, Fmt, Args);
-	va_end(Args);
-}
-
-void FDebug::LogAssertFailedMessageImplV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Fmt, va_list Args)
-{
-	// Ignore this assert if we're already forcibly shutting down because of a critical error.
-	if( !GIsCriticalError )
-	{
-		StaticFailDebugV(TEXT("Assertion failed: "), Expr, File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, Fmt, Args);
-	}
-}
 
 thread_local TFunction<bool(const FEnsureHandlerArgs& Args)> EnsureHandler = nullptr;
 
@@ -498,27 +473,34 @@ TFunction<bool(const FEnsureHandlerArgs& Args)> GetEnsureHandler()
 	return EnsureHandler;
 }
 
+namespace UE::Assert
+{
+
+thread_local TUniqueFunction<bool(const FAssertHandlerArgs& Args)> AssertHandler = nullptr;
+
+TUniqueFunction<bool(const FAssertHandlerArgs& Args)> SetAssertHandler(TUniqueFunction<bool(const FAssertHandlerArgs& Args)> Handler)
+{
+	TUniqueFunction<bool(const FAssertHandlerArgs& Args)> OldHandler = MoveTemp(AssertHandler);
+	AssertHandler = MoveTemp(Handler);
+	return OldHandler;
+}
+
+} // UE::Assert
+
 static TAutoConsoleVariable<int32> CVarEnsureMaxReportsPerCallsite(
 	TEXT("core.EnsureMaxReportsPerCallsite"),
 	8,
 	TEXT("Max crash-dump reports a single ensure callsite (file+line) generates per run. Default 8; set 0 for unlimited. Stops a runaway ensure from hanging the machine by repeatedly spawning CrashReportClient memory captures."),
 	ECVF_Default);
 
-/**
- * Called when an 'ensure' assertion fails; gathers stack data and generates and error report.
- *
- * @param	Expr	Code expression ANSI string (#code)
- * @param	File	File name ANSI string (__FILE__)
- * @param	Line	Line number (__LINE__)
- * @param	Msg		Informative error message text
- * @param	NumStackFramesToIgnore	Number of stack frames to ignore in the callstack
- */
-FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Msg)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Msg)
 {
 	if (UNLIKELY(EnsureHandler && EnsureHandler({ Expr, Msg })))
 	{
 		return;
 	}
+
 	FTempCommandLineScope TempCommandLine;
 
 	// if time isn't ready yet, we better not continue
@@ -535,12 +517,10 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 #endif
 
 	// You can set bShouldCrash to true to cause a regular assertion to trigger (stopping program execution) when an ensure() error occurs
-	const bool bShouldCrash = false;		// By default, don't crash on ensure()
-	if( bShouldCrash )
+	const bool bShouldCrash = false; // By default, don't crash on ensure()
+	if (bShouldCrash)
 	{
-		// Just trigger a regular assertion which will crash via GError->Logf()
-		FDebug::LogAssertFailedMessageImpl( Expr, File, Line, ProgramCounter, TEXT("%s"), Msg );
-		return;
+		FDebug::AssertFailed(Expr, File, Line, ProgramCounter, TEXT("%s"), Msg);
 	}
 
 	// Cap crash-dump reports per ensure callsite so a runaway ensure can't hang the box by re-capturing the same site thousands of times.
@@ -752,159 +732,119 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 	FPlatformAtomics::InterlockedDecrement(&ActiveEnsureCount);
 }
 
-bool FORCENOINLINE FDebug::CheckVerifyFailedImpl(
-	const ANSICHAR* Expr,
-	const ANSICHAR* File,
-	int32 Line,
-	void* ProgramCounter,
-	const TCHAR* Format,
-	...)
+AUTORTFM_OPEN
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool UE::Assert::Private::DebuggableAssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line)
+{
+	return FDebug::DebuggableAssertFailed(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), TEXT(""));
+}
+
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool UE::Assert::Private::DebuggableAssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format, ...)
 {
 	va_list Args;
-
 	va_start(Args, Format);
-	FDebug::LogAssertFailedMessageImplV(Expr, File, Line, ProgramCounter, Format, Args);
+	const bool bBreak = FDebug::DebuggableAssertFailedV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
 	va_end(Args);
+	return bBreak;
+}
+
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool FDebug::DebuggableAssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	const bool bBreak = DebuggableAssertFailedV(Expr, File, Line, ProgramCounter, Format, Args);
+	va_end(Args);
+	return bBreak;
+}
+
+AUTORTFM_OPEN
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool FDebug::DebuggableAssertFailedV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, va_list Args)
+{
+	if (UNLIKELY(UE::Assert::AssertHandler))
+	{
+		TStringBuilder<1024> Message;
+		va_list HandlerArgs;
+		va_copy(HandlerArgs, Args);
+		Message.AppendV(Format, HandlerArgs);
+		va_end(HandlerArgs);
+		if (UE::Assert::AssertHandler({Expr, File, Line, *Message}))
+		{
+			return false;
+		}
+	}
+
+	// Ignore this assert if we're already forcibly shutting down because of a critical error.
+	if (!GIsCriticalError)
+	{
+		StaticFailDebugV(TEXT("Assertion failed: "), Expr, File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, Format, Args);
+	}
 
 	if (GLog)
 	{
-		// Flushing the logs here increases the likelihood that recent messages will be written to the log file, stdout and the debugger console.
-		// Without this, some of the recent messages may not be reported when debugger stops due to an assertion failure.
+		// Flushing the logs here increases the likelihood that recent messages will be written to the log file, stdout, and the debugger console.
+		// Without this, recent messages may not be reported when debugger stops due to an assertion failure.
 		GLog->Flush();
 	}
 
 	if (!FPlatformMisc::IsDebuggerPresent())
 	{
 		FPlatformMisc::PromptForRemoteDebugging(false);
-
-		va_start(Args, Format);
-		AssertFailedImplV(Expr, File, Line, ProgramCounter, Format, Args);
-		va_end(Args);
-
-		return false;
+		FDebug::ProcessFatalError(ProgramCounter);
 	}
 
-#if UE_BUILD_SHIPPING
-	return true;
-#else
-	return !GIgnoreDebugger;
-#endif
-}
-
-bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2V(
-	const ANSICHAR* Expr,
-	const ANSICHAR* File,
-	int32 Line,
-	const TCHAR* Format,
-	va_list Args)
-{
-	va_list Args2;
-	va_copy(Args2, Args);
-	FDebug::LogAssertFailedMessageImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args2);
-	va_end(Args2);
-
-	if (GLog)
-	{
-		// Flushing the logs here increases the likelihood that recent messages will be written to the log file, stdout and the debugger console.
-		// Without this, some of the recent messages may not be reported when debugger stops due to an assertion failure.
-		GLog->Flush();
-	}
-
-	if (!FPlatformMisc::IsDebuggerPresent())
-	{
-		FPlatformMisc::PromptForRemoteDebugging(false);
-
-		AssertFailedImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
-
-		return false;
-	}
-
-#if UE_BUILD_SHIPPING
-	return true;
-#else
-	return !GIgnoreDebugger;
-#endif
-}
-
-bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2(
-	const ANSICHAR* Expr,
-	const ANSICHAR* File,
-	int32 Line,
-	const TCHAR* Format,
-	...)
-{
-	va_list Args;
-	va_start(Args, Format);
-	bool bResult = CheckVerifyFailedImpl2V(Expr, File, Line, Format, Args);
-	va_end(Args);
-
-	return bResult;
-}
-
-bool FORCENOINLINE FDebug::CheckVerifyFailedNoFormat(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line)
-{
-	return CheckVerifyFailedImpl(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), TEXT(""));
+	return UE_IF(UE_BUILD_SHIPPING, true, !GIgnoreDebugger);
 }
 
 #endif // DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 
-void VARARGS FDebug::AssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format/* = TEXT("")*/, ...)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void FDebug::AssertFailedV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, va_list Args)
+{
+	StaticFailDebugV(TEXT("Assertion failed: "), Expr, File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, Format, Args);
+
+	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
+	FDebug::ProcessFatalError(ProgramCounter);
+}
+
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void VARARGS FDebug::AssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, ...)
 {
 	va_list Args;
 	va_start(Args, Format);
-	AssertFailedImplV(Expr, File, Line, nullptr, Format, Args);
-	va_end(Args);
+	AssertFailedV(Expr, File, Line, ProgramCounter, Format, Args);
 }
 
-void FDebug::AssertFailedV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format, va_list Args)
-{
-	AssertFailedImplV(Expr, File, Line, nullptr, Format, Args);
-}
-
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
 void FDebug::ProcessFatalError(void* ProgramCounter)
 {
+	FTempCommandLineScope TempCommandLine;
+
 	// This is not perfect because another thread might crash and be handled before this assert
 	// but this static variable will report the crash as an assert. Given complexity of a thread
 	// aware solution, this should be good enough. If crash reports are obviously wrong we can
 	// look into fixing this.
 	bHasAsserted = true;
 
-	GError->SetErrorProgramCounter(ProgramCounter);
-	GError->Logf(TEXT("%s"), GErrorHist);
-}
-
-#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-FORCENOINLINE bool VARARGS FDebug::OptionallyLogFormattedEnsureMessageReturningFalseImpl( bool bLog, const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* FormattedMsg, ... )
-{
-	va_list Args;
-	va_start(Args, FormattedMsg);
-	OptionallyLogFormattedEnsureMessageReturningFalseImpl(bLog, Expr, File, Line, ProgramCounter, FormattedMsg, Args);
-	va_end(Args);
-
-	return false;
-}
-
-namespace AssertionMacros_Private
-{
-	const int32 FormatBufferSize = 65535;
-	TCHAR FormatBuffer[FormatBufferSize];
-	UE::FWordMutex FormatMutex;
-}
-
-FORCENOINLINE bool FDebug::OptionallyLogFormattedEnsureMessageReturningFalseImpl(bool bLog, const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* FormattedMsg, va_list Args)
-{
-	if (bLog)
+	if (GError)
 	{
-		UE::TUniqueLock Lock(AssertionMacros_Private::FormatMutex);
-		FCString::GetVarArgs(AssertionMacros_Private::FormatBuffer, AssertionMacros_Private::FormatBufferSize, FormattedMsg, Args);
-		EnsureFailed(Expr, File, Line, ProgramCounter, AssertionMacros_Private::FormatBuffer);
+		GError->SetErrorProgramCounter(ProgramCounter);
+		GError->Logf(TEXT("%s"), GErrorHist);
+	}
+	else
+	{
+		GIsCriticalError = 1;
+		FPlatformMisc::LowLevelOutputDebugString(GErrorHist);
 	}
 
-	return false;
+	FPlatformMisc::RequestExit(/*bForce*/ true, TEXT("FDebug::ProcessFatalError"));
+	for (;;);
 }
-#endif
 
-void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...)
 {
 	va_list Args;
 	va_start(Args, Format);
@@ -915,7 +855,8 @@ void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLow
 	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
 }
 
-void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...)
 {
 	va_list Args;
 	va_start(Args, Format);
@@ -926,7 +867,8 @@ void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLow
 	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
 }
 
-void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...)
 {
 	va_list Args;
 	va_start(Args, Format);
@@ -973,9 +915,34 @@ FORCENOINLINE void FDebug::DumpStackTraceToLog(const TCHAR* Heading, const ELogV
 }
 
 #if DO_ENSURE && !USING_CODE_ANALYSIS
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS CheckVerifyImpl(const ANSICHAR* File, int32 Line, void* ProgramCounter, const ANSICHAR* Expr, const TCHAR* Format, va_list Args)
+namespace UE::Assert::Private
 {
-	FDebug::OptionallyLogFormattedEnsureMessageReturningFalse(true, Expr, File, Line, ProgramCounter, Format, Args);
+	static const int32 FormatBufferSize = 65535;
+	static TCHAR FormatBuffer[FormatBufferSize];
+	static FWordMutex FormatMutex;
+}
+
+static bool ShouldReportEnsure(bool bAlways, const std::atomic<uint8>& bExecuted)
+{
+	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
+	return ((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != EnsureSerial)
+		&& FPlatformMisc::IsEnsureAllowed();
+}
+
+static bool ClaimEnsure(bool bAlways, std::atomic<uint8>& bExecuted)
+{
+	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
+	return bExecuted.exchange(EnsureSerial, std::memory_order_release) != EnsureSerial || (bAlways && GEnsureAlwaysEnabled);
+}
+
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+static bool ReportEnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, va_list Args)
+{
+	{
+		UE::TUniqueLock Lock(UE::Assert::Private::FormatMutex);
+		FCString::GetVarArgs(UE::Assert::Private::FormatBuffer, UE::Assert::Private::FormatBufferSize, Format, Args);
+		FDebug::EnsureFailed(Expr, File, Line, ProgramCounter, UE::Assert::Private::FormatBuffer);
+	}
 
 	if (!FPlatformMisc::IsDebuggerPresent())
 	{
@@ -984,61 +951,50 @@ bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS CheckVerifyImpl(const ANSICHAR*
 	}
 
 #if UE_BUILD_SHIPPING
-	return true;
+	return GEnsureBreakEnabled;
 #else
-	return !GIgnoreDebugger;
+	return GEnsureBreakEnabled && !GIgnoreDebugger;
 #endif
 }
 
-static bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailedImpl(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr, void* ProgramCounter)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+static bool EnsureFailedImpl(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr, void* ProgramCounter)
 {
-	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
-	if (((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != EnsureSerial) && FPlatformMisc::IsEnsureAllowed())
-	{
-		if (bExecuted.exchange(EnsureSerial, std::memory_order_release) == EnsureSerial && !bAlways)
-		{
-			return false;
-		}
-
-		va_list Args = {};
-		const bool bResult = CheckVerifyImpl(File, Line, ProgramCounter, Expr, TEXT(""), Args);
-		return bResult && GEnsureBreakEnabled;
-	}
-
-	return false;
+	va_list Args{};
+	return ShouldReportEnsure(bAlways, bExecuted)
+		&& ClaimEnsure(bAlways, bExecuted)
+		&& ReportEnsureFailed(Expr, File, Line, ProgramCounter, TEXT(""), Args);
 }
 
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailedOnce(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool UE::Assert::Private::EnsureFailedOnce(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
 {
-	return CheckEnsureFailedImpl(/*bAlways*/ false, bExecuted, File, Line, Expr, PLATFORM_RETURN_ADDRESS());
+	return EnsureFailedImpl(/*bAlways*/ false, bExecuted, File, Line, Expr, PLATFORM_RETURN_ADDRESS());
 }
 
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailedAlways(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool UE::Assert::Private::EnsureFailedAlways(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
 {
-	return CheckEnsureFailedImpl(/*bAlways*/ true, bExecuted, File, Line, Expr, PLATFORM_RETURN_ADDRESS());
+	return EnsureFailedImpl(/*bAlways*/ true, bExecuted, File, Line, Expr, PLATFORM_RETURN_ADDRESS());
 }
 
 // Check done separately so we don't evaluate the var args if we're not expecting to process the ensure
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(const FStaticEnsureRecord* Ensure)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool UE::Assert::Private::CheckEnsureFailed(const FStaticEnsureRecord* Ensure)
 {
-	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
-	return ((Ensure->bAlways && GEnsureAlwaysEnabled) || Ensure->bExecuted.load(std::memory_order_relaxed) != EnsureSerial) && FPlatformMisc::IsEnsureAllowed();
+	return ShouldReportEnsure(Ensure->bAlways, Ensure->bExecuted);
 }
 
 AUTORTFM_OPEN
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION EnsureFailedV(const UE::Assert::Private::FStaticEnsureRecord* Ensure, void* ProgramCounter, va_list Args)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+static bool EnsureFailedV(const UE::Assert::Private::FStaticEnsureRecord* Ensure, void* ProgramCounter, va_list Args)
 {
-	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
-	if (Ensure->bExecuted.exchange(EnsureSerial, std::memory_order_release) == EnsureSerial && !(Ensure->bAlways && GEnsureAlwaysEnabled))
-	{
-		return false;
-	}
-
-	const bool bResult = CheckVerifyImpl(Ensure->File, Ensure->Line, ProgramCounter, Ensure->Expression, Ensure->Format, Args);
-	return bResult && GEnsureBreakEnabled;
+	return ClaimEnsure(Ensure->bAlways, Ensure->bExecuted)
+		&& ReportEnsureFailed(Ensure->Expression, Ensure->File, Ensure->Line, ProgramCounter, Ensure->Format, Args);
 }
 
-bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(const FStaticEnsureRecord* Ensure, ...)
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+bool VARARGS UE::Assert::Private::EnsureFailed(const FStaticEnsureRecord* Ensure, ...)
 {
 	va_list Args;
 	va_start(Args, Ensure);

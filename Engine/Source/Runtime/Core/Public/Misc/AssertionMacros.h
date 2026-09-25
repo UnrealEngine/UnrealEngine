@@ -9,6 +9,7 @@
 #include "Misc/VarArgs.h"
 #include "String/FormatStringSan.h"
 #include "Templates/EnableIf.h"
+#include "Templates/FunctionFwd.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
@@ -41,6 +42,7 @@ namespace ELogVerbosity
  */
 extern "C" CORE_API void PrintScriptCallstack();
 
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 
 struct FEnsureHandlerArgs
 {
@@ -48,29 +50,54 @@ struct FEnsureHandlerArgs
 	const TCHAR* Message;
 };
 
-template <typename FuncType> class TFunction;
-
 /** 
- * Sets the thead_local ensure handler callback
+ * Sets the thread_local ensure handler callback
  * returning true skips the regular ensure handling logic
  * returns the previous handler which maybe nullptr
  **/
 CORE_API TFunction<bool(const FEnsureHandlerArgs& Args)> SetEnsureHandler(TFunction<bool(const FEnsureHandlerArgs& Args)> EnsureHandler);
 CORE_API TFunction<bool(const FEnsureHandlerArgs& Args)> GetEnsureHandler();
 
+namespace UE::Assert
+{
+
+struct FAssertHandlerArgs
+{
+	const ANSICHAR* Expression;
+	const ANSICHAR* File;
+	int32 Line;
+	const TCHAR* Message;
+};
+
+/**
+ * Sets the thread_local assert handler callback and returns the previous handler, which may be null.
+ *
+ * Returning true from the handler skips the regular assert handling and continues execution after the failed assert.
+ * This exists to allow tests to verify that an assert fails, and continuing past a failed assert is otherwise unsafe.
+ *
+ * The handler is only invoked for failed check/verify macros and callers of FDebug::DebuggableAssertFailed[V].
+ * It is never invoked for FDebug::AssertFailed[V], which always terminates, or for other fatal errors.
+ */
+UE_INTERNAL CORE_API TUniqueFunction<bool(const FAssertHandlerArgs& Args)> SetAssertHandler(TUniqueFunction<bool(const FAssertHandlerArgs& Args)> AssertHandler);
+
+} // UE::Assert
+
+#endif // DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
+
 /**
  * FDebug
- * These functions offer debugging and diagnostic functionality and its presence 
- * depends on compiler switches.
- **/
+ * These functions offer debugging and diagnostic functionality and their presence depends on compiler switches.
+ */
 struct FDebug
 {
-	/** Logs final assert message and exits the program. */
-	static CORE_API void VARARGS AssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format = TEXT(""), ...);
-	static CORE_API void AssertFailedV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format, va_list Args);
+	/** Reports the assert message and exits the program. */
+	[[noreturn]] static CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void VARARGS AssertFailed(
+		const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format = TEXT(""), ...);
+	[[noreturn]] AUTORTFM_OPEN static CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void AssertFailedV(
+		const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, va_list Args);
 
-	/** Triggers a fatal error, using the error formatted to GErrorHist via a previous call to FMsg*/
-	static CORE_API void ProcessFatalError(void* ProgramCounter);
+	/** Triggers a fatal error, reporting the existing error formatted into GErrorHist. */
+	[[noreturn]] static CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void ProcessFatalError(void* ProgramCounter);
 
 	// returns true if an assert has occurred
 	static CORE_API bool HasAsserted();
@@ -88,83 +115,42 @@ struct FDebug
 	AUTORTFM_OPEN static CORE_API void DumpStackTraceToLog(const TCHAR* Heading, const ELogVerbosity::Type LogVerbosity);
 
 #if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-public:
-	static CORE_API bool VARARGS CheckVerifyFailedImpl(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, ...);
-	static CORE_API bool VARARGS CheckVerifyFailedImpl2(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
-	static CORE_API bool CheckVerifyFailedNoFormat(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line);
-private:
-	static CORE_API void VARARGS LogAssertFailedMessageImpl(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Fmt, ...);
-	static CORE_API void LogAssertFailedMessageImplV(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Fmt, va_list Args);
-	AUTORTFM_OPEN static CORE_API bool CheckVerifyFailedImpl2V(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format, va_list Args);
+	/** Reports a failed assert and returns whether the caller should break into the debugger. */
+	[[nodiscard]] static CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool VARARGS DebuggableAssertFailed(
+		const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, ...);
+	[[nodiscard]] AUTORTFM_OPEN static CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool DebuggableAssertFailedV(
+		const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, va_list Args);
 
-public:
-//	/**
-//	 * Called when a 'check/verify' assertion fails.
-//	 */
-//	template <typename FmtType, typename... Types>
-//	static void UE_DEBUG_SECTION CheckVerifyFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const FmtType& Format, Types... Args);
-	
 	/**
-	 * Called when an 'ensure' assertion fails; gathers stack data and generates and error report.
+	 * Called when an 'ensure' assertion fails; gathers stack data and generates an error report.
 	 *
-	 * @param	Expr	Code expression ANSI string (#code)
-	 * @param	File	File name ANSI string (__FILE__)
-	 * @param	Line	Line number (__LINE__)
-	 * @param	Msg		Informative error message text
-	 * @param	NumStackFramesToIgnore	Number of stack frames to ignore in the ensure message
+	 * @param Expr   Failing expression as a string (#code)
+	 * @param File   File (__FILE__)
+	 * @param Line   Line (__LINE__)
+	 * @param ProgramCounter   Address of the code where the ensure failed (PLATFORM_RETURN_ADDRESS())
+	 * @param Msg   Informative error message text
 	 * 
 	 * Don't change the name of this function, it's used to detect ensures by the crash reporter.
 	 */
-	AUTORTFM_OPEN static CORE_API void EnsureFailed( const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Msg );
+	AUTORTFM_OPEN static CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void EnsureFailed(
+		const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Msg);
+#endif // DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 
-private:
-	static CORE_API bool VARARGS OptionallyLogFormattedEnsureMessageReturningFalseImpl(bool bLog, const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* FormattedMsg, ...);
-	static CORE_API bool OptionallyLogFormattedEnsureMessageReturningFalseImpl(bool bLog, const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* FormattedMsg, va_list Args);
-
-public:
 	/**
-	 * Logs an error if bLog is true, and returns false.  Takes a formatted string.
+	 * Logs a message to the provided log category.
 	 *
-	 * @param	bLog	Log if true.
-	 * @param	Expr	Code expression ANSI string (#code)
-	 * @param	File	File name ANSI string (__FILE__)
-	 * @param	Line	Line number (__LINE__)
-	 * @param	FormattedMsg	Informative error message text with variable args
+	 * If a callstack is included (detected by lines starting with 0x) it will be logged in the standard
+	 * Unreal Engine format of [Callstack] Address FunctionInfo [File]
 	 *
-	 * @return false in all cases.
-	 *
-	 * Note: this crazy name is to ensure that the crash reporter recognizes it, which checks for functions in the callstack starting with 'EnsureNotFalse'.
+	 * @param LogName   Log category name. If NAME_None then uses LowLevelOutputDebugStringf.
+	 * @param File   File (__FILE__)
+	 * @param Line   Line (__LINE__)
+	 * @param Heading   Informative heading displayed above the message and callstack
+	 * @param Message   Multi-line message containing a callstack
+	 * @param Verbosity   Verbosity level at which to log the message
 	 */
-
-	/** Failed assertion handler.  Warning: May be called at library startup time. */
-	template <typename FmtType, typename... Types>
-	static FORCEINLINE bool OptionallyLogFormattedEnsureMessageReturningFalse(bool bLog, const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const FmtType& FormattedMsg, Types... Args)
-	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
-		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to ensureMsgf");
-
-		return OptionallyLogFormattedEnsureMessageReturningFalseImpl(bLog, Expr, File, Line, ProgramCounter, (const TCHAR*)FormattedMsg, Args...);
-	}
-
-	static FORCEINLINE bool OptionallyLogFormattedEnsureMessageReturningFalse(bool bLog, const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* FormattedMsg, va_list Args)
-	{
-		return OptionallyLogFormattedEnsureMessageReturningFalseImpl(bLog, Expr, File, Line, ProgramCounter, FormattedMsg, Args);
-	}
-
-#endif // DO_CHECK || DO_GUARD_SLOW
-
-	/**
-	* Logs an a message to the provided log channel. If a callstack is included (detected by lines starting with 0x) if will be logged in the standard Unreal 
-	* format of [Callstack] Address FunctionInfo [File]
-	*
-	* @param	LogName		Log channel. If NAME_None then LowLevelOutputDebugStringf is used
-	* @param	File		File name ANSI string (__FILE__)
-	* @param	Line		Line number (__LINE__)
-	* @param	Heading		Informative heading displayed above the message callstack
-	* @param	Message		Multi-line message with a callstack
-	*
-	*/
-	static CORE_API void LogFormattedMessageWithCallstack(const FName& LogName, const ANSICHAR* File, int32 Line, const TCHAR* Heading, const TCHAR* Message, ELogVerbosity::Type Verbosity);
+	static CORE_API void LogFormattedMessageWithCallstack(
+		const FName& LogName, const ANSICHAR* File, int32 Line, const TCHAR* Heading, const TCHAR* Message, ELogVerbosity::Type Verbosity);
 };
 
 /*----------------------------------------------------------------------------
@@ -175,31 +161,6 @@ public:
 // "check" expressions are only evaluated if enabled.
 // "verify" expressions are always evaluated, but only cause an error if enabled.
 //
-
-//#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-//	template <typename FmtType, typename... Types>
-//	void FORCENOINLINE UE_DEBUG_SECTION FDebug::CheckVerifyFailed(
-//		const ANSICHAR* Expr,
-//		const ANSICHAR* File,
-//		int32 Line,
-//		void* ProgramCounter,
-//		const FmtType& Format,
-//		Types... Args)
-//	{
-//		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
-//		static_assert(TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to CheckVerifyFailed()");
-//		return CheckVerifyFailedImpl(Expr, File, Line, ProgramCounter, (const TCHAR*)Format, Args...);
-//	}
-//#endif
-
-// MSVC (v19.00.24215.1 at time of writing) ignores no-inline attributes on
-// lambdas. This can be worked around by calling the lambda from inside this
-// templated (and correctly non-inlined) function.
-template <typename RetType=void, class InnerType, typename... ArgTypes>
-RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgTypes const&... Args)
-{
-	return Inner(Args...);
-}
 
 #if !UE_BUILD_SHIPPING
 #define UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE() \
@@ -228,25 +189,11 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 	#define check(expr)				UE_CHECK_IMPL(expr)
 #endif
 
-	// Technically we could use just the _F version (lambda-based) for asserts
-	// both with and without formatted messages. However MSVC emits extra
-	// unnecessary instructions when using a lambda; hence the Exec() impl.
 	#define UE_CHECK_IMPL(expr) \
 		{ \
-			if(UNLIKELY(!(expr))) \
-			{ \
-				if (FDebug::CheckVerifyFailedNoFormat(#expr, __FILE__, __LINE__)) \
-				{ \
-					PLATFORM_BREAK(); \
-				} \
-				CA_ASSUME(false); \
-			} \
-			else \
-			{ \
-				CA_ASSUME(true); \
-			} \
+			UE_CHECK_EX(expr, ::UE::Assert::Private::DebuggableAssertFailed(#expr, __FILE__, __LINE__)); \
 		}
-	
+
 	/**
 	 * verifyf, checkf: Same as verify, check but with printf style additional parameters
 	 * Read about __VA_ARGS__ (variadic macros) on http://gcc.gnu.org/onlinedocs/gcc-3.4.4/cpp.pdf.
@@ -260,19 +207,8 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 
 	#define UE_CHECK_F_IMPL(expr, format, ...) \
 		{ \
-			if(UNLIKELY(!(expr))) \
-			{ \
-				UE_VALIDATE_FORMAT_STRING(format, ##__VA_ARGS__); \
-				if (FDebug::CheckVerifyFailedImpl2(#expr, __FILE__, __LINE__, format, ##__VA_ARGS__)) \
-				{ \
-					PLATFORM_BREAK(); \
-				} \
-				CA_ASSUME(false); \
-			} \
-			else \
-			{ \
-				CA_ASSUME(true); \
-			} \
+			UE_VALIDATE_FORMAT_STRING(format, ##__VA_ARGS__); \
+			UE_CHECK_EX(expr, ::UE::Assert::Private::DebuggableAssertFailed(#expr, __FILE__, __LINE__, format, ##__VA_ARGS__)); \
 		}
 
 	/**
@@ -317,7 +253,9 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 	 * Like check(Expression) but executes OnFailed when the expression evaluates to false.
 	 *
 	 * Intended for assert-like behavior with custom failure reporting, e.g., to reduce code size.
-	 * If OnFailed evaluates to true then PLATFORM_BREAK() is executed.
+	 * Use when failure reporting may return. If the return value evaluates to true then PLATFORM_BREAK() is executed.
+	 * Declare a function invoked by OnFailed as [[nodiscard]] to avoid accidental usage with UE_CHECK_EX_NORETURN.
+	 * Configurations that have DO_CHECK=0 do not evaluate Expression or OnFailed.
 	 */
 	#define UE_CHECK_EX(Expression, OnFailed) \
 		do \
@@ -337,6 +275,29 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 		} \
 		while (false)
 
+	/**
+	 * Like check(Expression) but executes OnFailed when the expression evaluates to false.
+	 *
+	 * Intended for assert-like behavior with custom failure reporting, e.g., to reduce code size.
+	 * Use when the failure reporting will never return. Relies on OnFailed to guarantee this.
+	 * Declare a function invoked by OnFailed as [[noreturn]] to generate less code.
+	 * Configurations that have DO_CHECK=0 do not evaluate Expression or OnFailed.
+	 */
+	#define UE_CHECK_EX_NORETURN(Expression, OnFailed) \
+		do \
+		{ \
+			if (UNLIKELY(!(Expression))) \
+			{ \
+				OnFailed; \
+				CA_ASSUME(false); \
+			} \
+			else \
+			{ \
+				CA_ASSUME(true); \
+			} \
+		} \
+		while (false)
+
 #else // DO_CHECK
 	#define checkCode(...)
 	#define check(expr)					{ CA_ASSUME(expr); }
@@ -347,7 +308,8 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 	#define verify(expr)				{ if(UNLIKELY(!(expr))){ CA_ASSUME(false); } }
 	#define verifyf(expr, format, ...)	{ if(UNLIKELY(!(expr))){ CA_ASSUME(false); } }
 	#define unimplemented()				{ CA_ASSUME(false); }
-	#define UE_CHECK_EX(Expression, OnFailed)	do { CA_ASSUME(Expression); } while (false)
+	#define UE_CHECK_EX(Expression, OnFailed)			do { CA_ASSUME(Expression); } while (false)
+	#define UE_CHECK_EX_NORETURN(Expression, OnFailed)	do { CA_ASSUME(Expression); } while (false)
 #endif // DO_CHECK
 
 //
@@ -362,6 +324,14 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 	#define checkfSlow(expr, format, ...)	{ CA_ASSUME(expr); }
 	#define verifySlow(expr)				{ if(UNLIKELY(!(expr))) { CA_ASSUME(false); } }
 #endif
+
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
+namespace UE::Assert::Private
+{
+	[[nodiscard]] AUTORTFM_OPEN CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool DebuggableAssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line);
+	[[nodiscard]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool VARARGS DebuggableAssertFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
+} // UE::Assert::Private
+#endif // DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 
 /**
  * ensure() can be used to test for *non-fatal* errors at runtime
@@ -392,7 +362,7 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 #if DO_ENSURE && !USING_CODE_ANALYSIS // The Visual Studio 2013 analyzer doesn't understand these complex conditionals
 	namespace UE::Assert::Private
 	{
-	
+
 	/** Data about an ensure that is constant for every occurrence. */
 	struct FStaticEnsureRecord
 	{
@@ -404,11 +374,11 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 		mutable std::atomic<uint8> bExecuted = 0;
 	};
 
-	AUTORTFM_OPEN CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailedOnce(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
-	AUTORTFM_OPEN CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailedAlways(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
+	AUTORTFM_OPEN CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool EnsureFailedOnce(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
+	AUTORTFM_OPEN CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool EnsureFailedAlways(std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
 
-	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION CheckEnsureFailed(const FStaticEnsureRecord* Ensure);
-	CORE_API bool UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS EnsureFailed(const FStaticEnsureRecord* Ensure, ...);
+	[[nodiscard]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool CheckEnsureFailed(const FStaticEnsureRecord* Ensure);
+	[[nodiscard]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION bool VARARGS EnsureFailed(const FStaticEnsureRecord* Ensure, ...);
 
 	} // UE::Assert::Private
 
@@ -443,7 +413,7 @@ RetType UE_COLD UE_MINSIZE UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inn
 		( \
 			LIKELY(!!(InExpression)) || \
 			( \
-				UE_IF(Always, ::UE::Assert::Private::CheckEnsureFailedAlways, ::UE::Assert::Private::CheckEnsureFailedOnce)( \
+				UE_IF(Always, ::UE::Assert::Private::EnsureFailedAlways, ::UE::Assert::Private::EnsureFailedOnce)( \
 					::bGEnsureHasExecuted<FileLineHashForEnsure(__FILE__, __LINE__)>, \
 					__FILE__, \
 					__LINE__, \
@@ -591,17 +561,10 @@ namespace UEAsserts_Private
 
 namespace UE::Assert::Private
 {
-	CORE_API void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
-	CORE_API void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...);
-	CORE_API void UE_COLD UE_MINSIZE UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...);
+	CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
+	CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...);
+	CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...);
 } // UE::Assert::Private
-
-template <typename... ArgTypes>
-UE_DEPRECATED(5.7, "Use LowLevelFatalError.")
-UE_REWRITE void LowLevelFatalErrorHandler(const ANSICHAR* File, int32 Line, const TCHAR* Format = TEXT(""), ArgTypes... Args)
-{
-	UE::Assert::Private::ProcessLowLevelFatalError(File, Line, Format, Args...);
-}
 
 #define LowLevelFatalError(Format, ...) \
 	{ \

@@ -36,8 +36,8 @@ void FMacErrorOutputDevice::Serialize( const TCHAR* Msg, ELogVerbosity::Type Ver
 			UE_LOGFMT(LogMac, Error, "appError called: {Msg}", Msg );
 		}
 
-		// CheckVerifyFailedImpl writes GErrorHist including a callstack and then calls GError->Logf with only the
-		// assertion expression and description. Keep GErrorHist intact if it begins with Msg.
+		// The assert path writes GErrorHist, including a callstack, and then passes GErrorHist itself to
+		// GError->Logf, so Msg normally already is GErrorHist. Keep GErrorHist intact if it begins with Msg.
 		if (FCString::Strncmp(GErrorHist, Msg, FMath::Min<int32>(UE_ARRAY_COUNT(GErrorHist), FCString::Strlen(Msg))))
 		{
 			FCString::Strncpy(GErrorHist, Msg, UE_ARRAY_COUNT(GErrorHist) - 5);

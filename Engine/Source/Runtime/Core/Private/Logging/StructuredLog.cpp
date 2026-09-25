@@ -1573,6 +1573,17 @@ inline static void DispatchLogRecord(const FLogRecord& Record)
 #endif
 }
 
+[[noreturn]] static void DispatchFatalLogRecord(const FLogRecord& Record, void* const ProgramCounter)
+{
+	TUtf8StringBuilder<512> Message;
+	Record.FormatMessageTo(Message);
+
+	StaticFailDebug(TEXT("Fatal error:"), Record.GetFile(), Record.GetLine(), ProgramCounter, *Message);
+
+	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
+	FDebug::ProcessFatalError(ProgramCounter);
+}
+
 #if !NO_LOGGING
 
 template <typename StaticLogRecordType>
@@ -1617,18 +1628,9 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLog
 
 #endif // !NO_LOGGING
 
-[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
+[[noreturn]] FORCENOINLINE void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
-	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
-	TUtf8StringBuilder<512> Message;
-	Record.FormatMessageTo(Message);
-
-	StaticFailDebug(TEXT("Fatal error:"), Log.File, Log.Line, PLATFORM_RETURN_ADDRESS(), *Message);
-
-	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
-	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
-
-	for (;;);
+	DispatchFatalLogRecord(CreateLogRecord(Category, Log, Fields, FieldCount), PLATFORM_RETURN_ADDRESS());
 }
 
 void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log)
@@ -1638,18 +1640,9 @@ void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogReco
 	FatalLogWithFieldArray(Category, Log, &EmptyField, 0);
 }
 
-[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
+[[noreturn]] FORCENOINLINE void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
-	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
-	TUtf8StringBuilder<512> Message;
-	Record.FormatMessageTo(Message);
-
-	StaticFailDebug(TEXT("Fatal error:"), Log.File, Log.Line, PLATFORM_RETURN_ADDRESS(), *Message);
-
-	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
-	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
-
-	for (;;);
+	DispatchFatalLogRecord(CreateLogRecord(Category, Log, Fields, FieldCount), PLATFORM_RETURN_ADDRESS());
 }
 
 void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log)
@@ -1756,7 +1749,7 @@ template CORE_API void BasicLog<ELogVerbosity::VeryVerbose>(FStaticBasicLogRecor
 template CORE_API void BasicLog<ELogVerbosity::SetColor   >(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
 
 AUTORTFM_OPEN
-static void BasicFatalLogV(FStaticBasicLogRecordParam Log, void* ProgramCounter, va_list Args)
+[[noreturn]] static void BasicFatalLogV(FStaticBasicLogRecordParam Log, void* ProgramCounter, va_list Args)
 {
 	StaticFailDebugV(TEXT("Fatal error:"), Log.File, Log.Line, ProgramCounter, Log.Format, Args);
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
@@ -1768,10 +1761,9 @@ FORCENOINLINE void BasicFatalLog(FStaticBasicLogRecordParam Log, const FLogCateg
 	va_list Args;
 	va_start(Args, Category);
 	BasicFatalLogV(Log, PLATFORM_RETURN_ADDRESS(), Args);
-	va_end(Args);
 }
 
-void DynamicBasicLogV(
+FORCENOINLINE void DynamicBasicLogV(
 	const ANSICHAR* const File,
 	const int32 Line,
 	const FLogCategoryBase* const Category,
@@ -1824,7 +1816,7 @@ FORCENOINLINE void DynamicBasicLog(const ANSICHAR* File, int32 Line, const FLogC
 namespace UE
 {
 
-void DispatchDynamicLogRecord(const FLogRecord& Record)
+FORCENOINLINE void DispatchDynamicLogRecord(const FLogRecord& Record)
 {
 	// Try to find the category if the pointer on the record is null.
 	const FLogCategoryBase* Category = Record.GetCategory();
@@ -1856,6 +1848,11 @@ void DispatchDynamicLogRecord(const FLogRecord& Record)
 		RecordCopy->SetCategory(Category);
 	}
 	const FLogRecord& RecordToDispatch = RecordCopy.Get(Record);
+
+	if ((RecordToDispatch.GetVerbosity() & ELogVerbosity::VerbosityMask) == ELogVerbosity::Fatal)
+	{
+		Logging::Private::DispatchFatalLogRecord(RecordToDispatch, PLATFORM_RETURN_ADDRESS());
+	}
 
 #if LOGTRACE_ENABLED
 	if (Category && UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))

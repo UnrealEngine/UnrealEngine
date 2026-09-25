@@ -1889,13 +1889,10 @@ static void OODLE_CALLBACK TFO_WaitJob(OO_U64 JobHandle, void* UserPtr)
 	delete Task;
 }
 
-static OO_BOOL OODLE_CALLBACK TFO_OodleAssert(const char* file, const int line, const char* function, const char* message)
+UE_COLD static OO_BOOL OODLE_CALLBACK TFO_OodleAssert(const char* file, const int line, const char* function, const char* message)
 { 
-	// AssertFailed exits the program
-	FDebug::AssertFailed(message, file, line);
-
-	// return true to issue a debug break at the execution site
-	return true;
+	// AssertFailed exits the program. It breaks into an attached debugger itself before reporting.
+	FDebug::AssertFailed(message, file, line, PLATFORM_RETURN_ADDRESS());
 }
 
 static void OODLE_CALLBACK TFO_OodleLog(int verboseLevel, const char* file, int line, const char* InFormat, ...)

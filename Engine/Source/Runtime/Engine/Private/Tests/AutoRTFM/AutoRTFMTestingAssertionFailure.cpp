@@ -5,9 +5,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-void AutoRTFM::Testing::AssertionFailure(const char* Expression, const char* File, int Line)
+UE_COLD void AutoRTFM::Testing::AssertionFailure(const char* Expression, const char* File, int Line)
 {
-	FDebug::AssertFailed(Expression, File, Line);
+	FDebug::AssertFailed(Expression, File, Line, PLATFORM_RETURN_ADDRESS());
 }
 
 #endif

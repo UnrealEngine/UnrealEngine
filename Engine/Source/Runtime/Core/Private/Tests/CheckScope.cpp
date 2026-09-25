@@ -2,95 +2,38 @@
 
 #include "Tests/CheckScope.h"
 #include "Containers/StringConv.h"
-#include "CoreGlobals.h"
-#include "Misc/OutputDeviceError.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/CString.h"
 
-class FCheckScopeOutputDeviceError : public FOutputDeviceError
+FCheckScope::FCheckScope(const ANSICHAR* ExpectedMsg)
 {
-public:
-	FCheckScopeOutputDeviceError(FOutputDeviceError* Error, const ANSICHAR* Msg)
-		: DeviceError(Error)
-		, ExpectedMsg(Msg)
-		, Count(0)
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
+	OldHandler = UE::Assert::SetAssertHandler([this, ExpectedMsg](const UE::Assert::FAssertHandlerArgs& Args) -> bool
 	{
-	}
-
-	virtual void HandleError() override
-	{
-		if (DeviceError)
-		{
-			DeviceError->HandleError();
-		}
-	}
-
-	void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
-	{
-		if (ExpectedMsg)
-		{
-			auto Str = StringCast<TCHAR>(ExpectedMsg);
-			auto Found = FPlatformString::Strstr(V, Str.Get());
-			if (Found)
-			{
-				++Count;
-			}
-		}
-		else
+		if (!ExpectedMsg ||
+			FCStringAnsi::Strstr(Args.Expression, ExpectedMsg) ||
+			FCString::Strstr(Args.Message, StringCast<TCHAR>(ExpectedMsg).Get()))
 		{
 			++Count;
 		}
-	}
-
-	void SetDeviceError(FOutputDeviceError* Error)
-	{
-		DeviceError = Error;
-	}
-
-	FOutputDeviceError* GetDeviceError() const
-	{
-		return DeviceError;
-	}
-
-	int GetCount() { return Count; }
-
-private:
-	FOutputDeviceError* DeviceError;
-	const ANSICHAR* ExpectedMsg;
-	int Count;
-};
-
-FCheckScope::FCheckScope(const ANSICHAR* Msg)
-	: DeviceError(new FCheckScopeOutputDeviceError(GError, Msg))
-#if !UE_BUILD_SHIPPING
-	, bIgnoreDebugger(GIgnoreDebugger)
-#else
-	, bIgnoreDebugger(false)
+		return true;
+	});
 #endif
-	, bCriticalError(GIsCriticalError)
-{
-#if !UE_BUILD_SHIPPING
-	GIgnoreDebugger = true;
-#endif
-	GError = DeviceError;
-	GIsCriticalError = true; //set to true to disable printf of error message which causes Horde to flag the lines as an error
 }
 
 FCheckScope::FCheckScope()
-	: FCheckScope(nullptr)	
+	: FCheckScope(nullptr)
 {
 }
 
 FCheckScope::~FCheckScope()
 {
-#if !UE_BUILD_SHIPPING
-	GIgnoreDebugger = bIgnoreDebugger;
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
+	UE::Assert::SetAssertHandler(MoveTemp(OldHandler));
 #endif
-	GError = DeviceError->GetDeviceError();
-	GIsCriticalError = bCriticalError;
-	delete DeviceError;
 }
 
-int
-FCheckScope::GetCount()
+int32 FCheckScope::GetCount()
 {
-	return DeviceError->GetCount();
+	return Count;
 }

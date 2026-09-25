@@ -54,8 +54,8 @@ void FWindowsErrorOutputDevice::Serialize( const TCHAR* Msg, ELogVerbosity::Type
 			UE_LOGF(LogWindows, Error, "Windows GetLastError: %ls (%i)", FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError), LastError);
 		}
 
-		// CheckVerifyFailedImpl writes GErrorHist including a callstack and then calls GError->Logf with only the
-		// assertion expression and description. Keep GErrorHist intact if it begins with Msg.
+		// The assert path writes GErrorHist, including a callstack, and then passes GErrorHist itself to
+		// GError->Logf, so Msg normally already is GErrorHist. Keep GErrorHist intact if it begins with Msg.
 		if (FCString::Strncmp(GErrorHist, Msg, FMath::Min<int32>(UE_ARRAY_COUNT(GErrorHist), FCString::Strlen(Msg))))
 		{
 			FCString::Strncpy(GErrorHist, Msg, UE_ARRAY_COUNT(GErrorHist) - 5);
