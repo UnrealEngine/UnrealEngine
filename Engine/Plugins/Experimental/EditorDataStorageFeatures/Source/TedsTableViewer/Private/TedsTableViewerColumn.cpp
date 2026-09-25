@@ -11,11 +11,18 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Styling/AppStyle.h"
+#include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "TedsTableViewerUtils.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace UE::Editor::DataStorage
@@ -179,6 +186,36 @@ namespace UE::Editor::DataStorage
 				.Text(DefaultHeaderText);
 		}
 
+		// A custom header can bring its own tooltip, which stands in for the description generated from the columns. Text is
+		// restyled to match the rest of the tooltip while content built from widgets is embedded as it is. The header's own
+		// tooltip is cleared either way, as the two would otherwise take turns depending on where the cursor sat.
+		FText HeaderDescription;
+		TSharedPtr<SWidget> HeaderTooltipContent;
+		if (const TSharedPtr<SWidget> TooltipOwner = FindTooltipOwner(Widget.ToSharedRef()))
+		{
+			if (const TSharedPtr<IToolTip> HeaderTooltip = TooltipOwner->GetToolTip())
+			{
+				// SetToolTipText funnels through MakeToolTip, so text arrives as an SToolTip carrying that text while a
+				// tooltip assembled from widgets carries none.
+				const TSharedRef<SWidget> HeaderTooltipWidget = HeaderTooltip->AsWidget();
+				if (HeaderTooltipWidget->GetType() == TEXT("SToolTip"))
+				{
+					HeaderDescription = StaticCastSharedRef<SToolTip>(HeaderTooltipWidget)->GetTextTooltip();
+				}
+
+				// The content sits inside the tooltip's own border, so embedding it doesn't bring a second background with it.
+				if (HeaderDescription.IsEmpty())
+				{
+					HeaderTooltipContent = HeaderTooltip->GetContentWidget();
+
+					// Detached before it is reparented, as a tooltip kept alive elsewhere would otherwise still list it as a child.
+					HeaderTooltip->ResetContentWidget();
+				}
+
+				TooltipOwner->SetToolTipText(FText::GetEmpty());
+			}
+		}
+
 		const bool* bAllowSorting;
 		const bool* bColumnInitialSortIsAscending;
 		const bool* bUseDisplayNameTooltipPtr;
@@ -195,25 +232,184 @@ namespace UE::Editor::DataStorage
 			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bUseDisplayNameTooltip");
 			bUseDisplayNameTooltipPtr = MetaDataEntryView.TryGetExact<bool>();
 		}
+		// Controls only whether the backing column types are named, as those are of interest to a developer rather than
+		// to whoever is reading the table.
 		const bool bUseDisplayNameTooltip = bUseDisplayNameTooltipPtr ? *bUseDisplayNameTooltipPtr : true;
 
-		FText TooltipFText;
-		if (bUseDisplayNameTooltip)
+		constexpr float SorterArrowWidth = 12.0f;
+		constexpr float LabelledDescriptionIndent = 10.0f;
+		constexpr float TypeNameSpacing = 6.0f;
+		constexpr float ParagraphSpacing = 6.0f;
+		constexpr float SectionSpacing = 6.0f;
+		constexpr float DescriptionWrapWidth = 360.0f;
+
+		const bool bHeaderSuppliedDescription = !HeaderDescription.IsEmpty() || HeaderTooltipContent.IsValid();
+
+		// A lone description needs no label, as the header it hangs off already names it. Several run together as one block
+		// without one, and the backing type is the point of the tooltip for a developer however many there are.
+		const bool bLabelDescriptions = !bUseDisplayNameTooltip || (!bHeaderSuppliedDescription && ColumnTypes.Num() > 1);
+		const float DescriptionIndent = bLabelDescriptions ? LabelledDescriptionIndent : 0.0f;
+
+		// Laid out as widgets so a description wraps against its own indent, which a single block of tooltip text can't
+		// do as it wraps everything back to the left edge.
+		TSharedRef<SVerticalBox> TooltipBox = SNew(SVerticalBox);
+		if (!HeaderDescription.IsEmpty())
 		{
-			TooltipFText = DefaultHeaderText;
+			TooltipBox->AddSlot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, ParagraphSpacing)
+				[
+					SNew(STextBlock)
+						.Text(HeaderDescription)
+						.ColorAndOpacity(FStyleColors::Foreground)
+						.WrapTextAt(DescriptionWrapWidth)
+				];
 		}
-		else
+		else if (HeaderTooltipContent.IsValid())
 		{
-			FString TooltipText = TEXT("Data Storage columns:");
-			for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+			TooltipBox->AddSlot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, ParagraphSpacing)
+				[
+					HeaderTooltipContent.ToSharedRef()
+				];
+		}
+
+		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+		{
+			if (const UScriptStruct* ColumnStruct = ColumnType.Get())
 			{
-				if (ColumnType.IsValid())
+				if (bLabelDescriptions)
 				{
-					TooltipText += TEXT("\n    ");
-					ColumnType->AppendName(TooltipText);
+					TSharedRef<SHorizontalBox> NameLine = SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+									.Text(ColumnStruct->GetDisplayNameText())
+									.Font(FAppStyle::GetFontStyle("BoldFont"))
+									.ColorAndOpacity(FStyleColors::White)
+							];
+
+					// The C++ name rides alongside the display name rather than replacing it, so the same label reads for a
+					// developer and for whoever is reading the table.
+					if (!bUseDisplayNameTooltip)
+					{
+						NameLine->AddSlot()
+							.AutoWidth()
+							.VAlign(VAlign_Bottom)
+							.Padding(TypeNameSpacing, 0.0f, 0.0f, 0.0f)
+							[
+								SNew(STextBlock)
+									.Text(FText::FromString(ColumnStruct->GetStructCPPName()))
+									.Font(FAppStyle::GetFontStyle("SmallFont"))
+									.ColorAndOpacity(FStyleColors::Foreground)
+							];
+					}
+
+					TooltipBox->AddSlot()
+						.AutoHeight()
+						[
+							NameLine
+						];
+				}
+
+				if (!bHeaderSuppliedDescription)
+				{
+					const FText ColumnDescription = ColumnUtils::GetColumnDescription(
+						ColumnStruct, ColumnUtils::EDescriptionLineBreaks::Collapse);
+					if (!ColumnDescription.IsEmpty())
+					{
+						TooltipBox->AddSlot()
+							.AutoHeight()
+							.Padding(DescriptionIndent, 0.0f, 0.0f, ParagraphSpacing)
+							[
+								SNew(STextBlock)
+									.Text(ColumnDescription)
+									.ColorAndOpacity(FStyleColors::Foreground)
+									.WrapTextAt(DescriptionWrapWidth - DescriptionIndent)
+							];
+					}
 				}
 			}
-			TooltipFText = FText::FromString(MoveTemp(TooltipText));
+		}
+
+		// Taken from the constructed sorters rather than from the columns' sortable properties, so the list is what the
+		// header cycles through even where a sorter wasn't built from a property.
+		bool bSortableHeadingAdded = false;
+		for (int32 SorterIndex = 0; SorterIndex < ColumnSorters.Num(); ++SorterIndex)
+		{
+			const TSharedPtr<const FColumnSorterInterface>& Sorter = ColumnSorters[SorterIndex];
+			if (FText ShortName = Sorter.IsValid() ? Sorter->GetShortName() : FText::GetEmpty(); !ShortName.IsEmpty())
+			{
+				// Added on the first named sorter, as a column can hold sorters that have no name to list.
+				if (!bSortableHeadingAdded)
+				{
+					bSortableHeadingAdded = true;
+
+					if (TooltipBox->NumSlots() > 0)
+					{
+						TooltipBox->AddSlot()
+							.AutoHeight()
+							.Padding(0.0f, 0.0f, 0.0f, SectionSpacing)
+							[
+								SNew(SSeparator)
+									.Orientation(Orient_Horizontal)
+									.Thickness(1.0f)
+							];
+					}
+
+					TooltipBox->AddSlot()
+						.AutoHeight()
+						[
+							SNew(STextBlock)
+								.Text(NSLOCTEXT("TedsTableViewColumn", "SortableBy", "Sortable by:"))
+								.Font(FAppStyle::GetFontStyle("BoldFont"))
+								.ColorAndOpacity(FStyleColors::White)
+						];
+				}
+
+				TooltipBox->AddSlot()
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								// The arrow sits in a gutter every entry reserves, so the names line up whichever one is active.
+								SNew(SBox)
+									.WidthOverride(SorterArrowWidth)
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									[
+										SNew(SImage)
+											.ColorAndOpacity(FSlateColor::UseForeground())
+											.Image(TAttribute<const FSlateBrush*>::CreateRaw(
+												this, &FTedsTableViewerColumn::GetSorterArrowBrush))
+											.Visibility(TAttribute<EVisibility>::CreateRaw(
+												this, &FTedsTableViewerColumn::GetSorterArrowVisibility, SorterIndex))
+									]
+							]
+						+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+									.Text(MoveTemp(ShortName))
+									.Font(TAttribute<FSlateFontInfo>::CreateRaw(
+										this, &FTedsTableViewerColumn::GetSorterFont, SorterIndex))
+							]
+					];
+			}
+		}
+
+		// Left unset where there turned out to be nothing to say, as an empty tooltip still opens an empty box.
+		TSharedPtr<IToolTip> TooltipWidget;
+		if (TooltipBox->NumSlots() > 0)
+		{
+			TooltipWidget = SNew(SToolTip)
+				[
+					TooltipBox
+				];
 		}
 
 		InitialSortMode = EColumnSortMode::Ascending;
@@ -225,7 +421,7 @@ namespace UE::Editor::DataStorage
 		SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(ColumnName)
 			.FillWidth(1)
 			.HeaderComboVisibility(EHeaderComboVisibility::OnHover)
-			.DefaultTooltip(TooltipFText)
+			.DefaultTooltip(DefaultHeaderText)
 			.DefaultLabel(DefaultHeaderText)
 			.SortMode_Raw(this, &FTedsTableViewerColumn::GetSortMode)
 			.SortPriority_Raw(this, &FTedsTableViewerColumn::GetSortPriority)
@@ -254,6 +450,11 @@ namespace UE::Editor::DataStorage
 							.Visibility_Raw(this, &FTedsTableViewerColumn::GetSortTextVisibility)
 					]
 			];
+
+		if (TooltipWidget.IsValid())
+		{
+			Column.ToolTip(TooltipWidget);
+		}
 
 		if (const FHeaderWidgetSizeColumn* HeaderProperties = Storage->GetColumn<FHeaderWidgetSizeColumn>(UiRowHandle))
 		{
@@ -321,6 +522,7 @@ namespace UE::Editor::DataStorage
 	{
 		SorterShortName = FText::GetEmpty();
 		ColumnSorterIndex = 0;
+		ActiveSorterIndex = INDEX_NONE;
 		bIsSorted = false;
 		SortPriority = EColumnSortPriority::None;
 	}
@@ -569,6 +771,57 @@ namespace UE::Editor::DataStorage
 		return SorterShortName;
 	}
 
+	int32 FTedsTableViewerColumn::GetActiveSorterIndex() const
+	{
+		return bIsSorted ? ActiveSorterIndex : INDEX_NONE;
+	}
+
+	FSlateFontInfo FTedsTableViewerColumn::GetSorterFont(int32 SorterIndex) const
+	{
+		return FAppStyle::GetFontStyle(SorterIndex == GetActiveSorterIndex() ? "BoldFont" : "NormalFont");
+	}
+
+	const FSlateBrush* FTedsTableViewerColumn::GetSorterArrowBrush() const
+	{
+		const FTableColumnHeaderStyle& HeaderStyle =
+			FAppStyle::Get().GetWidgetStyle<FTableColumnHeaderStyle>("TableView.Header.Column");
+		const bool bIsSecondary = SortPriority == EColumnSortPriority::Secondary;
+
+		const FSlateBrush* Brush = nullptr;
+		if (GetSortMode() == EColumnSortMode::Ascending)
+		{
+			Brush = bIsSecondary ? &HeaderStyle.SortSecondaryAscendingImage : &HeaderStyle.SortPrimaryAscendingImage;
+		}
+		else
+		{
+			Brush = bIsSecondary ? &HeaderStyle.SortSecondaryDescendingImage : &HeaderStyle.SortPrimaryDescendingImage;
+		}
+		return Brush;
+	}
+
+	EVisibility FTedsTableViewerColumn::GetSorterArrowVisibility(int32 SorterIndex) const
+	{
+		// Hidden rather than collapsed so the names stay aligned whichever entry the arrow is on.
+		return SorterIndex == GetActiveSorterIndex() ? EVisibility::Visible : EVisibility::Hidden;
+	}
+
+	TSharedPtr<SWidget> FTedsTableViewerColumn::FindTooltipOwner(const TSharedRef<SWidget>& Widget)
+	{
+		TSharedPtr<SWidget> Owner;
+		if (const TSharedPtr<IToolTip> Tooltip = Widget->GetToolTip(); Tooltip.IsValid() && !Tooltip->IsEmpty())
+		{
+			Owner = Widget;
+		}
+		else if (FChildren* Children = Widget->GetChildren())
+		{
+			for (int32 ChildIndex = 0; ChildIndex < Children->Num() && !Owner.IsValid(); ++ChildIndex)
+			{
+				Owner = FindTooltipOwner(Children->GetChildAt(ChildIndex));
+			}
+		}
+		return Owner;
+	}
+
 	void FTedsTableViewerColumn::OnSortCallback(
 		EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection)
 	{
@@ -578,7 +831,8 @@ namespace UE::Editor::DataStorage
 
 			SortPriority = (InSortPriority == EColumnSortPriority::Secondary) ? EColumnSortPriority::Secondary : EColumnSortPriority::Primary;
 
-			TSharedPtr<const FColumnSorterInterface> Sorter = ColumnSorters[ColumnSorterIndex >> 1];
+			ActiveSorterIndex = static_cast<int32>(ColumnSorterIndex >> 1);
+			TSharedPtr<const FColumnSorterInterface> Sorter = ColumnSorters[ActiveSorterIndex];
 
 			if (ColumnSorters.Num() > 1)
 			{

@@ -11,6 +11,10 @@ namespace UE::Editor::DataStorage::ColumnUtils
 	namespace Private
 	{
 		static const FName NAME_DynamicTemplateMetadata("EditorDataStorage_DynamicColumnTemplate");
+
+#if WITH_METADATA
+		static const FName NAME_ToolTipMetadata("Tooltip");
+#endif
 	}
 	
 	void SetColumnValue(void* ColumnData, const UScriptStruct* ColumnType, FName ArgumentName, const FString& ArgumentValue)
@@ -52,5 +56,61 @@ namespace UE::Editor::DataStorage::ColumnUtils
 	{
 		const UTedsDynamicColumn* DynamicColumn = Cast<const UTedsDynamicColumn>(InColumn);
 		return DynamicColumn != nullptr ? DynamicColumn->GetIdentifier() : FName();
+	}
+
+	FText GetColumnDescription(const UScriptStruct* InColumn, EDescriptionLineBreaks LineBreaks)
+	{
+		FText Description;
+#if WITH_METADATA
+		// A column generated at runtime has no metadata of its own, and metadata isn't inherited, so the description has to
+		// come from the template it was generated from. That template is its super struct.
+		const UScriptStruct* DescribedColumn = InColumn;
+		if (IsDerivedFromDynamicTemplate(DescribedColumn))
+		{
+			DescribedColumn = Cast<UScriptStruct>(DescribedColumn->GetSuperStruct());
+		}
+
+		// A field with no comment answers with a name derived from its type, so the absence has to be caught before asking.
+		if (DescribedColumn != nullptr && DescribedColumn->HasMetaData(Private::NAME_ToolTipMetadata))
+		{
+			const FText FoundDescription = DescribedColumn->GetToolTipText();
+			if (LineBreaks == EDescriptionLineBreaks::Preserve)
+			{
+				return FoundDescription;
+			}
+			else
+			{
+				TArray<FString> Lines;
+				const FString RawDescription = FoundDescription.ToString();
+				RawDescription.ParseIntoArrayLines(Lines, /*InCullEmpty*/ false);
+
+				TStringBuilder<512> Collapsed;
+				bool bParagraphBreakPending = false;
+				for (const FString& Line : Lines)
+				{
+					const FStringView Trimmed = FStringView(Line).TrimStartAndEnd();
+					if (Trimmed.IsEmpty())
+					{
+						bParagraphBreakPending = Collapsed.Len() > 0;
+					}
+					else
+					{
+						if (bParagraphBreakPending)
+						{
+							Collapsed << TEXT("\n\n");
+							bParagraphBreakPending = false;
+						}
+						else if (Collapsed.Len() > 0)
+						{
+							Collapsed << TEXT(" ");
+						}
+						Collapsed << Trimmed;
+					}
+				}
+				Description = FText::FromString(FString(Collapsed.ToView()));
+			}
+		}
+#endif
+		return Description;
 	}
 } // namespace UE::Editor::DataStorage::ColumnUtils

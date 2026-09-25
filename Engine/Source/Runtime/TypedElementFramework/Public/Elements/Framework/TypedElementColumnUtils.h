@@ -51,6 +51,23 @@ namespace UE::Editor::DataStorage::ColumnUtils
 
 	/** Utility function to get the identifier for a dynamic column, NAME_None if invalid */
 	TYPEDELEMENTFRAMEWORK_API FName GetDynamicColumnIdentifier(const UScriptStruct* InColumn);
+
+	/** What to do with the line breaks a doc comment picked up from the way its source file was formatted. */
+	enum class EDescriptionLineBreaks : uint8
+	{
+		/** Collapse them into spaces, so the text can be wrapped to whatever width it ends up being shown at. */
+		Collapse,
+		/** Leave the comment exactly as it was written. */
+		Preserve
+	};
+
+	/**
+	 * The description a column carries in its doc comment. A comment arrives wrapped to the column limit of the file it was
+	 * written in, which is rarely the width it ends up being shown at, so LineBreaks says whether those breaks are collapsed.
+	 * A blank line is the author separating paragraphs and is kept either way. A column generated from a dynamic template is
+	 * described by that template, since a generated type has no comment of its own. Empty text for a column without one.
+	 */
+	TYPEDELEMENTFRAMEWORK_API FText GetColumnDescription(const UScriptStruct* InColumn, EDescriptionLineBreaks LineBreaks);
 }
 
 // Deprecated old namespace with an alias to the new namespace

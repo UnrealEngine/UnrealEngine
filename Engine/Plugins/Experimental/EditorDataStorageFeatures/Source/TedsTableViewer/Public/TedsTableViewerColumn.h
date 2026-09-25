@@ -4,6 +4,7 @@
 
 #include "DataStorage/Handles.h"
 #include "Elements/Framework/TypedElementMetaData.h"
+#include "Fonts/SlateFontInfo.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Templates/SharedPointer.h"
@@ -112,6 +113,21 @@ namespace UE::Editor::DataStorage
 		EVisibility GetSortTextVisibility() const;
 		FText GetSortText() const;
 
+		/** The index into ColumnSorters of the sorter the column is sorted on, or INDEX_NONE while it isn't sorted. */
+		int32 GetActiveSorterIndex() const;
+		/** Bound per entry in the header tooltip's sorter list, so the entry in use is emphasized as the column is resorted. */
+		FSlateFontInfo GetSorterFont(int32 SorterIndex) const;
+		/** The arrow the header row shows for the column's sort direction, reused to mark the entry in the tooltip. */
+		const FSlateBrush* GetSorterArrowBrush() const;
+		EVisibility GetSorterArrowVisibility(int32 SorterIndex) const;
+
+		/**
+		 * The widget carrying the first tooltip found at or under Widget, or null when none of them has one. A header
+		 * widget is handed over wrapped in a container and any decorators it asked for, so its tooltip is not on the
+		 * widget the column holds.
+		 */
+		static TSharedPtr<SWidget> FindTooltipOwner(const TSharedRef<SWidget>& Widget);
+
 		// The ID of the column
 		FName ColumnName;
 
@@ -149,6 +165,9 @@ namespace UE::Editor::DataStorage
 		FSortHandler SortDelegates;
 		FText SorterShortName;
 		uint32 ColumnSorterIndex = 0;
+		// Which sorter the column is currently sorted on. Recorded rather than derived from ColumnSorterIndex, which has already
+		// moved on to the next step of the rotation by the time anything asks.
+		int32 ActiveSorterIndex = INDEX_NONE;
 		EColumnSortMode::Type InitialSortMode = EColumnSortMode::Ascending;
 		EColumnSortPriority::Type SortPriority = EColumnSortPriority::None;
 		bool bIsSorted = false;

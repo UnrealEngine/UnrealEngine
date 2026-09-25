@@ -44,18 +44,26 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	// TEDS UI TODO: Maybe the widget can specify a user facing name derived from the matched columns instead of trying to find the longest matching name
 	FName FindLongestMatchingName(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes, int32 DefaultNameIndex)
 	{
-		switch (ColumnTypes.Num())
+		// The name identifies the column in saved layouts, so it can't follow the order the columns happened to be matched in.
+		TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<8>> SortedColumnTypes(ColumnTypes.GetData(), ColumnTypes.Num());
+		SortedColumnTypes.Sort(
+			[](const TWeakObjectPtr<const UScriptStruct>& Lhs, const TWeakObjectPtr<const UScriptStruct>& Rhs)
+			{
+				return Lhs->GetName() < Rhs->GetName();
+			});
+
+		switch (SortedColumnTypes.Num())
 		{
 		case 0:
 			return FName(TEXT("Column"), DefaultNameIndex);
 		case 1:
-			return FName(ColumnTypes[0]->GetDisplayNameText().ToString());
+			return FName(SortedColumnTypes[0]->GetDisplayNameText().ToString());
 		default:
 			{
-				FText LongestMatchText = ColumnTypes[0]->GetDisplayNameText();
+				FText LongestMatchText = SortedColumnTypes[0]->GetDisplayNameText();
 				FStringView LongestMatch = LongestMatchText.ToString();
-				const TWeakObjectPtr<const UScriptStruct>* ItEnd = ColumnTypes.end();
-				const TWeakObjectPtr<const UScriptStruct>* It = ColumnTypes.begin();
+				const TWeakObjectPtr<const UScriptStruct>* It = SortedColumnTypes.GetData();
+				const TWeakObjectPtr<const UScriptStruct>* ItEnd = It + SortedColumnTypes.Num();
 				++It; // Skip the first entry as that's already set.
 				for (; It != ItEnd; ++It)
 				{
@@ -85,7 +93,7 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 					else
 					{
 						// There are not enough characters in the string that match. Just return the name of the first column
-						return FName(ColumnTypes[0]->GetDisplayNameText().ToString());
+						return FName(SortedColumnTypes[0]->GetDisplayNameText().ToString());
 					}
 				}
 				return FName(LongestMatch);

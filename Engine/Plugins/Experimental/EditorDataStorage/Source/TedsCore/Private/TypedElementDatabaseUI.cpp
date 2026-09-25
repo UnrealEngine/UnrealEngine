@@ -2,6 +2,8 @@
 
 #include "TypedElementDatabaseUI.h"
 
+#include <limits>
+
 #include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
@@ -51,6 +53,43 @@ namespace Internal
 		}
 
 		return false;
+	}
+
+	// Restores the order in which the widget factory declared its columns. The matching functions sort their results so matched columns
+	// can be struck off the requested list in a single pass, but that order reaches the user through the widget's display name, its
+	// column tooltip and the order its sorters rotate in. Conditions that declare no columns have no order to restore, so those keep
+	// the order the caller sorted them into.
+	void SortMatchedColumnsByDeclaredOrder(TArray<TWeakObjectPtr<const UScriptStruct>>& MatchedColumns,
+		const UE::Editor::DataStorage::Queries::FConditions& Conditions)
+	{
+		using FDeclaredIndexAndColumn = TPair<int32, TWeakObjectPtr<const UScriptStruct>>;
+
+		TConstArrayView<TWeakObjectPtr<const UScriptStruct>> DeclaredColumns = Conditions.GetColumns();
+
+		// A dynamic column resolves against the template it derives from, and a column the conditions don't mention sorts to the back.
+		TArray<FDeclaredIndexAndColumn, TInlineAllocator<8>> ColumnsByDeclaredIndex;
+		ColumnsByDeclaredIndex.Reserve(MatchedColumns.Num());
+		for (const TWeakObjectPtr<const UScriptStruct>& MatchedColumn : MatchedColumns)
+		{
+			const int32 DeclaredIndex = DeclaredColumns.IndexOfByPredicate(
+				[&MatchedColumn](const TWeakObjectPtr<const UScriptStruct>& DeclaredColumn)
+				{
+					return CheckSingleColumnMatch(DeclaredColumn.Get(), MatchedColumn.Get());
+				});
+			ColumnsByDeclaredIndex.Emplace(DeclaredIndex == INDEX_NONE ? std::numeric_limits<int32>::max() : DeclaredIndex, MatchedColumn);
+		}
+
+		ColumnsByDeclaredIndex.StableSort(
+			[](const FDeclaredIndexAndColumn& Lhs, const FDeclaredIndexAndColumn& Rhs)
+			{
+				return Lhs.Key < Rhs.Key;
+			});
+
+		MatchedColumns.Reset();
+		for (const FDeclaredIndexAndColumn& ColumnByDeclaredIndex : ColumnsByDeclaredIndex)
+		{
+			MatchedColumns.Add(ColumnByDeclaredIndex.Value);
+		}
 	}
 
 	// Custom deleter for a widget constructor since we allocate using FMemory::Malloc and then pass ownership to a TSharedPtr
@@ -1072,6 +1111,8 @@ bool UEditorDataStorageUi::CreateWidgetConstructors_LongestMatch(const TArray<UE
 				--ColumnsEnd;
 			}
 			
+			Internal::SortMatchedColumnsByDeclaredOrder(RequestedColumnsThatMatched, Conditions);
+
 			if (!ConstructionFunction(*FactoryIt, MoveTemp(RequestedColumnsThatMatched)))
 			{
 				return false;
@@ -1117,6 +1158,8 @@ void UEditorDataStorageUi::CreateWidgetConstructors_ExactMatch(const TArray<UE::
 			
 			Algo::SortBy(MatchedColumns, [](const TWeakObjectPtr<const UScriptStruct>& Column) { return Column.Get(); });
 			MatchedColumns.SetNum(Algo::Unique(MatchedColumns), EAllowShrinking::No);
+			Internal::SortMatchedColumnsByDeclaredOrder(MatchedColumns, Conditions);
+
 			if (MatchedColumns.Num() == Columns.Num())
 			{
 				Columns.Reset();
