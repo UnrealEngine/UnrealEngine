@@ -68,18 +68,18 @@ class UGameFeaturesToolset : public UToolsetDefinition
 public:
 
 	/**
-	 * Lists all enabled Game Feature Plugins  sorted by name. Enabled plugins are the only plugins
-	 * known by the Game Features system beyond identifying if a plugin is a Game Feature Plugin.
+	 * Lists enabled Game Feature Plugins that the Game Features system has registered, sorted by
+	 * name. The project's policy can keep an enabled plugin from registering;
+	 * ListDiscoveredGameFeaturePlugins still includes those.
 	 * Use the Plugins toolset to do general plugin enable/disable tasks.
-	 * @return Sorted names of all enabled Game Feature Plugins.
+	 * @return Sorted names of registered, enabled Game Feature Plugins.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static TArray<FString> ListEnabledGameFeaturePlugins();
 
 	/**
-	 * Lists all discovered Game Feature Plugins sorted by name. This includes enabled and disabled 
-	 * plugins. Only enabled plugins are known by the Game Features system beyond identifying if a
-	 * plugin is a Game Feature Plugin.
+	 * Lists all discovered Game Feature Plugins sorted by name. This includes disabled plugins and
+	 * plugins the Game Features system has not registered, which the other tools cannot resolve.
 	 * Use the Plugins toolset to do general plugin enable/disable tasks.
 	 * @return Sorted names of all discovered Game Feature Plugins.
 	 */

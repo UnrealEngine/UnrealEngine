@@ -304,10 +304,23 @@ namespace UE::GameFeaturesToolset::Private
 
 TArray<FString> UGameFeaturesToolset::ListEnabledGameFeaturePlugins()
 {
+	using namespace UE::GameFeaturesToolset::Private;
+	UGameFeaturesSubsystem* Subsystem = GEngine ?
+		GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr;
+	if (!Subsystem)
+	{
+		RaiseError(TEXT("GameFeaturesSubsystem not available. Ensure GameFeatures plugin is enabled."));
+		return TArray<FString>();
+	}
+
 	TArray<FString> Names;
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
 	{
-		if (UGameFeaturesSubsystem::IsGameFeaturePlugin(Plugin))
+		// The project policy can disallow an enabled plugin, and the subsystem never registers a
+		// plugin it disallows, so none of the other tools could resolve it by name.
+		FString UnusedURL;
+		if (UGameFeaturesSubsystem::IsGameFeaturePlugin(Plugin)
+			&& Subsystem->GetPluginURLByName(Plugin->GetName(), UnusedURL))
 		{
 			Names.Add(Plugin->GetName());
 		}
