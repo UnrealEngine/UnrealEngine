@@ -663,16 +663,6 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		}
 	}
 
-	// Since the replicated FunctionLocator references the SuperFunction, we must lookup the actual function to call from the target object to properly support BP derived functions.
-	// Reject the function if we cannot find it or the target object is of a unexpected type.
-	const UFunction* ActualFunction = Object->FindFunction(Function->GetFName());
-	if (ActualFunction == nullptr || !Object->IsA(Function->GetOwnerClass()))
-	{
-		UE_LOGF(LogIrisRpc, Verbose, "Rejected RPC function %ls due to target object %ls not being an instance of the function's class %ls.",
-			ToCStr(Function->GetName()), *Object->GetFullName(), *GetNameSafe(Function->GetOwnerClass()));
-		return;
-	}
-
 	// Setup function parameters
 	uint8* FunctionParameters = nullptr;
 	if (Function->ParmsSize > 0)
@@ -706,6 +696,14 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		}
 		
 		FReplicationStateOperations::Dequantize(Context, FunctionParameters, QuantizedBlobState.GetStateBuffer(), BlobDescriptor);
+	}
+
+	// Since the replicated FunctionLocator references the SuperFunction, we must lookup the actual function to call from the target object to properly support BP derived functions.
+	// See: JIRA: UE-220400
+	const UFunction* ActualFunction = Object->FindFunction(Function->GetFName());
+	if (ActualFunction == nullptr)
+	{
+		ActualFunction = Function;
 	}
 
 	// Forward function
@@ -761,22 +759,8 @@ bool FNetRPC::IsServerAllowedToExecuteRPC(FNetSerializationContext& Context) con
 
 	const uint32 OwningConnectionId = ReplicationSystem->GetOwningNetConnection(Handle);
 	const uint32 ExecutingConnectionId = Context.GetLocalConnectionId();
-	if (OwningConnectionId != ExecutingConnectionId)
-	{
-		return false;
-	}
-
-	// A distinct target must be a subobject of the owned root
-	if (TargetObjectReference.IsValid() && TargetObjectReference != NetObjectReference)
-	{
-		const FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
-		if (NetRefHandleManager.GetRootObjectOfAnyObject(Handle) != NetRefHandleManager.GetRootObjectOfSubObject(TargetObjectReference.GetRefHandle()))
-		{
-			return false;
-		}
-	}
-
-	return true;
+	const bool bTargetIsOwnedByConnection = OwningConnectionId == ExecutingConnectionId;
+	return bTargetIsOwnedByConnection;
 }
 
 static bool NetRPC_GetFunctionLocator(const UReplicationSystem* ReplicationSystem, const FNetObjectReference& ObjectReference, const UFunction* Function, FNetRPC::FFunctionLocator& OutFunctionLocator, const FReplicationStateMemberFunctionDescriptor*& OutFunctionDescriptor)
