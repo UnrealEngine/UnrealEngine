@@ -1854,6 +1854,29 @@ bool IsBlueprintAuthoredField(const FFieldVariant& InField)
 	return OwnerClass && IsBlueprintGeneratedClass(OwnerClass);
 }
 
+bool IsMulticastDelegate(const UFunction* InDelegateSignature)
+{
+	// This flag is for the native C++ multicast delegate macros
+	if (InDelegateSignature->HasAnyFunctionFlags(FUNC_MulticastDelegate))
+	{
+		return true;
+	}
+
+	// A Blueprint event dispatcher carries no such flag, so ask whether it declares a multicast property bound to it
+	if (const UClass* OwnerClass = InDelegateSignature->GetOwnerClass())
+	{
+		for (TFieldIterator<const FMulticastDelegateProperty> PropIt(OwnerClass, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::IncludeDeprecated); PropIt; ++PropIt)
+		{
+			if (PropIt->SignatureFunction == InDelegateSignature)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 bool IsDeprecatedClass(const UClass* InClass, FString* OutDeprecationMessage)
 {
 	if (InClass->HasAnyClassFlags(CLASS_Deprecated))

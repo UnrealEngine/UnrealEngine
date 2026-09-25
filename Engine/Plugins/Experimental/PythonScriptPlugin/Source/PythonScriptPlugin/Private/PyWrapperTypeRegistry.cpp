@@ -2891,6 +2891,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 			}
 			PythonCallableForDelegateFunc->FunctionFlags = (PythonCallableForDelegateFunc->FunctionFlags | FUNC_Native) & ~(FUNC_Delegate | FUNC_MulticastDelegate);
 			PythonCallableForDelegateFunc->SetNativeFunc(&UPythonCallableForDelegate::CallPythonNative);
+
+			// The argument reading process is different based on the Native flag, and having these populated reads them from the bytecode instead of the broadcast
+			PythonCallableForDelegateFunc->Script.Empty();
+			PythonCallableForDelegateFunc->ScriptAndPropertyObjectReferences.Empty();
+
 			PythonCallableForDelegateFunc->StaticLink(true);
 			PythonCallableForDelegateClass->AddFunctionToFunctionMap(PythonCallableForDelegateFunc, PythonCallableForDelegateFunc->GetFName());
 			PythonCallableForDelegateClass->SetSuperStruct(UPythonCallableForDelegate::StaticClass());
@@ -2903,7 +2908,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 			return PythonCallableForDelegateClass;
 		};
 
-	if (InDelegateSignature->HasAnyFunctionFlags(FUNC_MulticastDelegate))
+	if (PyGenUtil::IsMulticastDelegate(InDelegateSignature))
 	{
 		GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperMulticastDelegate);
 		GeneratedWrappedType->PyType.tp_base = &PyWrapperMulticastDelegateType;
@@ -2989,14 +2994,12 @@ bool FPyWrapperTypeRegistry::HasWrappedDelegateType(const UFunction* InDelegateS
 
 PyTypeObject* FPyWrapperTypeRegistry::GetWrappedDelegateType(const UFunction* InDelegateSignature) const
 {
-	PyTypeObject* PyType = InDelegateSignature->HasAnyFunctionFlags(FUNC_MulticastDelegate) ? &PyWrapperMulticastDelegateType : &PyWrapperDelegateType;
-
 	if (PyTypeObject* DelegatePyType = PythonWrappedDelegates.FindRef(InDelegateSignature))
 	{
-		PyType = DelegatePyType;
+		return DelegatePyType;
 	}
 
-	return PyType;
+	return PyGenUtil::IsMulticastDelegate(InDelegateSignature) ? &PyWrapperMulticastDelegateType : &PyWrapperDelegateType;
 }
 
 void FPyWrapperTypeRegistry::GatherWrappedTypesForPropertyReferences(const FProperty* InProp, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences) const

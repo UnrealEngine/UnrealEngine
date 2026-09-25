@@ -1137,6 +1137,9 @@ namespace PyGenUtil
 	/** Is the given property, parameter or function authored in a Blueprint? */
 	bool IsBlueprintAuthoredField(const FFieldVariant& InField);
 
+	/** Is the given delegate used as a multicast delegate? */
+	bool IsMulticastDelegate(const UFunction* InDelegateSignature);
+
 	/** Is the given class marked as deprecated? */
 	bool IsDeprecatedClass(const UClass* InClass, FString* OutDeprecationMessage = nullptr);
 
