@@ -374,7 +374,11 @@ namespace UE::Dataflow::InstanceUtils
 	DATAFLOWENGINE_API TArray<FName> GetTerminalNodeNames(const UDataflow* DataflowAsset);
 
 	// Register tags for an asset using Dataflow
+	UE_DEPRECATED(6.0, "BoundAsset is not needed, use GetAssetRegistryTagsWithContext instead")
 	DATAFLOWENGINE_API void GetAssetRegistryTags(const UObject* BoundAsset, FAssetRegistryTagsContext& Context);
+
+	// Register tags for an asset using Dataflow
+	DATAFLOWENGINE_API void GetAssetRegistryTagsWithContext(FAssetRegistryTagsContext Context);
 
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

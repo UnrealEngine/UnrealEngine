@@ -517,9 +517,6 @@ const TManagedArray<FVector3f>* UFleshAsset::FindPositions() const
 
 void UFleshAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	// Dataflow specific tags
-	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
-
 	Super::GetAssetRegistryTags(Context);
 }
 

@@ -351,9 +351,6 @@ void UChaosClothAssetBase::PostLoad()
 
 void UChaosClothAssetBase::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	// Dataflow specific tags
-	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
-
 #if WITH_EDITORONLY_DATA
 	if (AssetImportData)
 	{

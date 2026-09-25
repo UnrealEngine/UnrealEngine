@@ -60,6 +60,7 @@
 #include "Widgets/Images/SImage.h"
 #include "AssetViewWidgets.h"
 #include "ISettingsModule.h"
+#include "UObject/AssetRegistryTagsContext.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditor"
 
@@ -368,6 +369,11 @@ void FDataflowEditorModule::StartupModule()
 	UE::Dataflow::Private::RegisterPlaneRenderableTypes();
 	UE::Dataflow::Private::RegisterPhysicsAssetRenderableTypes();
 
+	if (!OnGetExtraObjectTagsWithContextHandle.IsValid())
+	{
+		OnGetExtraObjectTagsWithContextHandle = UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&UE::Dataflow::InstanceUtils::GetAssetRegistryTagsWithContext);
+	}
+
 	// register an browser extension to show when an asset is bound to a dataflow asset
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser")))
 	{
@@ -436,6 +442,9 @@ void FDataflowEditorModule::ShutdownModule()
 			ContentBrowserModule->RemoveAssetViewExtraStateGenerator(AssetViewExtraStateGeneratorHandle);
 		}
 	}
+
+	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.Remove(OnGetExtraObjectTagsWithContextHandle);
+	OnGetExtraObjectTagsWithContextHandle.Reset();
 
 	FEditorModeRegistry::Get().UnregisterMode(UDataflowEditorMode::EM_DataflowEditorModeId);
 

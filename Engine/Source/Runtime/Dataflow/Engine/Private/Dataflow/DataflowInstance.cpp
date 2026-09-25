@@ -12,9 +12,6 @@
 
 namespace UE::Dataflow::InstanceUtils
 {
-	static const FName DataflowAssetPropertyName("DataflowAsset");
-	static const FName DataflowTerminalPropertyName("DataflowTerminal");
-
 	UDataflowAttachment* GetDataflowAttachment(const UObject* InAsset)
 	{
 		if (const IInterface_AssetUserData* UserDataInterface = Cast<IInterface_AssetUserData>(InAsset))
@@ -83,22 +80,7 @@ namespace UE::Dataflow::InstanceUtils
 
 	bool HasValidDataflowAsset(UObject* Obj)
 	{
-		if (Obj)
-		{
-			// first check if the object implements IDataflowGeneratedAssetInterface
-			if (const IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Obj))
-			{
-				return true;
-			}
-			// Legacy - check if the class contains a dataflow asset and terminal node name properties
-			if (UClass* Class = Obj->GetClass())
-			{
-				return Class->FindPropertyByName(DataflowAssetPropertyName)
-					&& Class->FindPropertyByName(DataflowTerminalPropertyName);
-			}
-		}
-		return false;
-
+		return (GetDataflowInterfaceFromObject(Obj) != nullptr);
 	}
 
 	template<typename TDataflowType, typename TObjectType>
@@ -113,20 +95,6 @@ namespace UE::Dataflow::InstanceUtils
 			if (const IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Obj))
 			{
 				DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset();
-			}
-		}
-
-		// legacy checks for properties
-		if (!DataflowObject && Obj)
-		{
-			// last search if the object has a property named DataflowAsset
-			// @TODO(dataflow)  we should retire this code path eventually in favor of using the interface solution 
-			if (const UClass* Class = Obj->GetClass())
-			{
-				if (FProperty* Property = Class->FindPropertyByName(DataflowAssetPropertyName))
-				{
-					DataflowObject = *Property->ContainerPtrToValuePtr<TDataflowType*>(Obj);
-				}
 			}
 		}
 		return DataflowObject;
@@ -164,16 +132,6 @@ namespace UE::Dataflow::InstanceUtils
 			{
 				return Interface->GetDataflowInstance().GetDataflowTerminal();
 			}
-
-			// last search if the object has a property named DataflowTerminal
-			// @TODO(dataflow)  we should retire this code path eventually in favor of using the interface solution 
-			if (UClass* Class = Obj->GetClass())
-			{
-				if (FProperty* Property = Class->FindPropertyByName(DataflowTerminalPropertyName))
-				{
-					return *Property->ContainerPtrToValuePtr<FName>(Obj);
-				}
-			}
 		}
 		return NAME_None;
 	}
@@ -197,15 +155,35 @@ namespace UE::Dataflow::InstanceUtils
 		return TerminalNodeNames;
 	}
 
-	void GetAssetRegistryTags(const UObject* BoundAsset, FAssetRegistryTagsContext& Context)
+	void GetAssetRegistryTagsWithContext(FAssetRegistryTagsContext Context)
 	{
-		const UDataflow* DataflowObject = UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(BoundAsset);
+		static const FName HasDataflowRegistryTag = TEXT("HasDataflow");
+		static const FName IsDataflowEmbeddedRegistryTag = TEXT("IsDataflowEmbedded");
 
-		const bool bHasDataflow = (DataflowObject != nullptr);
-		Context.AddTag(UObject::FAssetRegistryTag(TEXT("HasDataflow"), bHasDataflow ? TEXT("True") : TEXT("False"), UObject::FAssetRegistryTag::TT_Alphabetical));
+		const UDataflow* DataflowObject = nullptr;
+		if (const IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Context.GetObject()))
+		{
+			DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset();
+		}
 
-		const bool bIsDataflowEmbedded = DataflowObject ? (!DataflowObject->IsAsset()) : false;
-		Context.AddTag(UObject::FAssetRegistryTag(TEXT("IsDataflowEmbedded"), bIsDataflowEmbedded ? TEXT("True") : TEXT("False"), UObject::FAssetRegistryTag::TT_Alphabetical));
+		if (DataflowObject)
+		{
+			Context.AddTag(UObject::FAssetRegistryTag(HasDataflowRegistryTag, TEXT("True"), UObject::FAssetRegistryTag::TT_Alphabetical));
+			Context.AddTag(UObject::FAssetRegistryTag(IsDataflowEmbeddedRegistryTag, !DataflowObject->IsAsset() ? TEXT("True") : TEXT("False"), UObject::FAssetRegistryTag::TT_Alphabetical));
+		}
+		else
+		{
+			// this delegate is the authority on those tags : clear anything an asset may have set manually
+			Context.RemoveTag(HasDataflowRegistryTag);
+			Context.RemoveTag(IsDataflowEmbeddedRegistryTag);
+		}
+	}
+
+	// Deprecated 6.0
+	void GetAssetRegistryTags(const UObject* /*BoundAsset*/, FAssetRegistryTagsContext& Context)
+	{
+		// BoundAsset was never needed in the first place, since the Context already contains the object we are interested in
+		GetAssetRegistryTagsWithContext(Context);
 	}
 
 }
