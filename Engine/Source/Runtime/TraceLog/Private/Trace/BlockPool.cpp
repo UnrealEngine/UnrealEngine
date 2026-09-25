@@ -44,9 +44,11 @@ static const uint32						GPoolInitPageSize	= GPoolBlockSize << 6;
 T_ALIGN static volatile uint32			GPoolTotalAllocated;// = 0
 static uint32							GPoolMaxSize		= ~0; // Starts unlimited, written by initialization
 T_ALIGN static FWriteBuffer* volatile	GPoolFreeList;		// = nullptr;
+T_ALIGN static volatile uint32			GPoolPopLock;		// = 0
 T_ALIGN static UPTRINT volatile			GPoolFutex;			// = 0
 T_ALIGN static FPoolPage* volatile		GPoolPageList;		// = nullptr;
 static const uint32						GPoolLimitTimeoutMs	= 4 * 1000;
+static const uint32						GPoolPopLockSpinLimit = 1024; // Attempts before treating the free list as empty
 #undef T_ALIGN
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -143,6 +145,38 @@ FWriteBuffer* Writer_GetPanicPool()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static FWriteBuffer* Writer_PopBlockFromFreeList()
+{
+	// Pops are serialised by GPoolPopLock so that the head cannot be popped and
+	// pushed back between reading its NextBuffer and the exchange that follows.
+	// Pushes only prepend and remain lock-free. The lock is held for a handful of
+	// instructions so failing to take it promptly means the holder has been
+	// descheduled. Rather than wait on it, report the free list as empty and let
+	// the caller map a new page.
+	for (uint32 Attempt = 0; !AtomicCompareExchangeAcquire(&GPoolPopLock, 1u, 0u); ++Attempt)
+	{
+		if (Attempt >= GPoolPopLockSpinLimit)
+		{
+			return nullptr;
+		}
+		PlatformYield();
+	}
+
+	FWriteBuffer* Owned = AtomicLoadAcquire(&GPoolFreeList);
+	for (; Owned != nullptr; Owned = AtomicLoadAcquire(&GPoolFreeList))
+	{
+		FWriteBuffer* OwnedNext = AtomicLoadRelaxed(&(Owned->NextBuffer));
+		if (AtomicCompareExchangeAcquire(&GPoolFreeList, OwnedNext, Owned))
+		{
+			break;
+		}
+	}
+
+	AtomicStoreRelease(&GPoolPopLock, 0u);
+	return Owned;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FWriteBuffer* Writer_AllocateBlockFromPool()
 {
 	int32 ThrottleRestore = -1;
@@ -168,16 +202,10 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 		ApplyThrottle();
 
 		// First we'll try one from the free list
-		FWriteBuffer* Owned = AtomicLoadAcquire(&GPoolFreeList);
-		if (Owned != nullptr)
+		FWriteBuffer* Owned = nullptr;
+		if (AtomicLoadRelaxed(&GPoolFreeList) != nullptr)
 		{
-			FWriteBuffer* OwnedNext = AtomicLoadRelaxed(&(Owned->NextBuffer));
-
-			if (!AtomicCompareExchangeAcquire(&GPoolFreeList, OwnedNext, Owned))
-			{
-				PlatformYield();
-				continue;
-			}
+			Owned = Writer_PopBlockFromFreeList();
 		}
 
 		// If we didn't fetch the sentinal then we've taken a block we can use
@@ -208,7 +236,7 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 			continue;
 		}
 
-		// The free list is empty. Map some more memory.
+		// The free list is empty, or cannot be popped right now. Map some more memory.
 		UPTRINT Futex = AtomicLoadRelaxed(&GPoolFutex);
 		if (Futex || !AtomicCompareExchangeAcquire(&GPoolFutex, Futex + 1, Futex))
 		{
