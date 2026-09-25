@@ -1140,7 +1140,12 @@ namespace uba
 		char path[32];
 		const char prefix[] = "/proc/self/fdinfo/";
 		u32 idx = 0;
+		#if UBA_STUB_BUILD
+		// The injected blob can be only 8-byte aligned. Avoid an aligned vector load of the prefix.
+		for (u32 k = 0; k < sizeof(prefix) - 1; ++k) ((volatile char*)path)[idx++] = prefix[k];
+		#else
 		for (u32 k = 0; k < sizeof(prefix) - 1; ++k) path[idx++] = prefix[k];
+		#endif
 		char tmp[12]; u32 t = 0;
 		int n = pidfd;
 		if (n == 0) { tmp[t++] = '0'; }

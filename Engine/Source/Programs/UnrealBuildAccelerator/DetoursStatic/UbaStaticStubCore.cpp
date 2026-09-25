@@ -85,7 +85,7 @@ struct UbaStubExitSlot { volatile u64 addr; volatile u64 guard; };
 static UbaStubExitSlot g_runtimeExit = { 0xDEADBEEFEEEEE500ULL, 0xCAFEBABE87654321ULL };
 #define g_runtimeExitAddr (g_runtimeExit.addr)
 
-// vfork redirected to plain SYS_fork (CoW) so child doesn't share parent pages.
+// vfork uses private-VM clone so child detours do not mutate parent pages.
 struct UbaStubVforkSlot { volatile u64 addr; volatile u64 guard; };
 static UbaStubVforkSlot g_vforkSyscall = { 0xDEADBEEF7AC0FFEEULL, 0xBADCAFE0BADCAFE1ULL };
 #define g_vforkSyscallAddr (g_vforkSyscall.addr)
@@ -1430,18 +1430,110 @@ static void InstallExitHook(void)
 	STUB_INIT_LOG(m, sizeof(m) - 1);
 }
 
-// C entry for the asm vfork bridge; runs on alt-stack. Returns kernel-style pid (0/child-pid/-1).
-extern "C" __attribute__((used, visibility("hidden")))
-long StaticForkForBridge(void)
+struct GoForkRequest
 {
-	return (long)Shared_fork();
+	u64 trap, arg1, arg2, arg3;
+	long error = -EIO; // Shared_fork can fail before calling the kernel adapter.
+};
+
+static long ForkGoProcess(void* context, u32& hostPid)
+{
+	auto& request = *(GoForkRequest*)context;
+	constexpr u64 cloneVm = 0x100, cloneVfork = 0x4000, clonePidfd = 0x1000;
+	constexpr u64 cloneParentSetTid = 0x100000, cloneNewPid = 0x20000000;
+	// Linux clone_args, through VER2. Go supplies VER0 or VER2.
+	struct CloneArgs
+	{
+		u64 flags, pidfd, childTid, parentTid, exitSignal, stack, stackSize, tls;
+		u64 setTid, setTidSize, cgroup;
+	} args = {};
+	bool useClone3 = request.trap == SYS_nr_clone3;
+	u64 argsSize = request.arg2;
+	int temporaryPidfd = -1;
+	int* pidfd = nullptr;
+	bool ownsPidfd = false;
+	long result;
+	if (useClone3)
+	{
+		if (argsSize > 4096) return -E2BIG;
+		if (argsSize < 64) return -EINVAL;
+		if (!request.arg1) return -EFAULT;
+		// Match clone3's extensible-struct rule: unknown trailing bytes must be zero.
+		const u8* source = (const u8*)request.arg1;
+		for (u64 i = sizeof(args); i < argsSize; ++i)
+			if (source[i]) return -E2BIG;
+		memcpy(&args, source, argsSize < sizeof(args) ? argsSize : sizeof(args));
+		if (args.stack || args.stackSize) return -EINVAL; // COW fork must retain this call stack.
+		args.flags &= ~(cloneVm | cloneVfork);
+		if (args.flags & clonePidfd) pidfd = (int*)args.pidfd;
+	}
+	else if (request.trap == SYS_nr_clone)
+	{
+		if (request.arg2) return -EINVAL;
+		args.flags = request.arg1 & ~(cloneVm | cloneVfork | 255ULL);
+		args.exitSignal = request.arg1 & 255;
+		if (args.flags & clonePidfd)
+		{
+			pidfd = (int*)request.arg3;
+			args.pidfd = request.arg3;
+		}
+		if (args.flags & cloneParentSetTid) args.parentTid = request.arg3;
+		// These outputs alias in clone(2); preserve its rejection of this combination.
+		if ((args.flags & (clonePidfd | cloneParentSetTid)) == (clonePidfd | cloneParentSetTid))
+			return -EINVAL;
+	}
+	else
+		return -ENOSYS;
+
+	bool needsHostPid = g_parentInNonInitNs || (args.flags & cloneNewPid);
+	if (needsHostPid && !(args.flags & clonePidfd))
+	{
+		// Temporary pidfd is only for namespace PID translation. A pidfd requested
+		// by Go belongs to Go and must remain open for waitid(P_PIDFD).
+		args.flags |= clonePidfd;
+		args.pidfd = (u64)&temporaryPidfd;
+		pidfd = &temporaryPidfd;
+		ownsPidfd = true;
+	}
+	if (useClone3 || (ownsPidfd && (args.flags & cloneParentSetTid)))
+		result = RawSyscall3(SYS_nr_clone3, (s64)&args, (s64)(argsSize < sizeof(args) && useClone3 ? argsSize : sizeof(args)), 0);
+	else
+		result = RawSyscall6(SYS_nr_clone, (s64)(args.flags | args.exitSignal), 0,
+			(s64)((args.flags & clonePidfd) ? args.pidfd : args.parentTid), 0, 0, 0);
+	if (result > 0 && needsHostPid && pidfd && *pidfd >= 0)
+	{
+		hostPid = GetHostPidFromPidfd(*pidfd);
+		if (ownsPidfd)
+		{
+			int error = 0;
+			Real_close(error, *pidfd);
+		}
+	}
+	return result;
+}
+
+// C entry for the asm vfork bridge; runs on alt-stack and returns raw -errno.
+extern "C" __attribute__((used, visibility("hidden")))
+long StaticForkForBridge(u64 trap, u64 arg1, u64 arg2, u64 arg3)
+{
+	GoForkRequest request {trap, arg1, arg2, arg3};
+	long pid = Shared_fork([](void* context, u32& hostPid) -> long
+	{
+		long result = ForkGoProcess(context, hostPid);
+		if (result < 0)
+			((GoForkRequest*)context)->error = result;
+		return result;
+	}, &request);
+	// Shared_fork exposes libc's -1 convention; the Go ABI needs the original -errno.
+	return pid < 0 ? request.error : pid;
 }
 
 // Declared in UbaStaticStub.S.
 extern "C" void VforkBridge(void);
 
-// Patch syscall.rawVforkSyscall.abi0's prologue with a 14-byte JMP to VforkBridge. Bridge swaps clone3+CLONE_VM|CLONE_VFORK for plain SYS_fork (CoW; child
-// chdir doesn't poison parent). Skipped if the patcher didn't bake an address (binary doesn't pull in os/exec).
+// Patch syscall.rawVforkSyscall.abi0's prologue with a 14-byte JMP to VforkBridge.
+// Use COW while retaining clone's PIDFD, exit signal and namespace flags.
+// Skipped if the binary does not pull in os/exec.
 static void InstallVforkHook(void)
 {
 	u64 vfa = g_vforkSyscallAddr;
@@ -1459,7 +1551,7 @@ static void InstallVforkHook(void)
 	WriteJmp14((u8*)vfa, (u64)(void*)VforkBridge);
 	(void)RawSyscall3(SYS_mprotect, (s64)page, (s64)(PAGE_SIZE * 2), PROT_READ | PROT_EXEC);
 
-	static const char m[] __attribute__((section(".text"))) = "[uba_stub] vfork hook installed (clone3->fork)\n";
+	static const char m[] __attribute__((section(".text"))) = "[uba_stub] vfork hook installed (private-VM clone)\n";
 	STUB_INIT_LOG(m, sizeof(m) - 1);
 }
 
