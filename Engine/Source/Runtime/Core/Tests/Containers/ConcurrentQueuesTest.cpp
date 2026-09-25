@@ -495,10 +495,12 @@ namespace ClosableMpscQueueTests
 		{
 			bool bRes = false;
 
-			// `acquire` to make it "happen-before" reading `bIsComplete` and `release` to "synchronise-with" reading from other threads
-			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_acq_rel) >= 0);
-			// `acquire` to "synchronise-with" the consumer
-			if (!bIsComplete.load(std::memory_order_acquire))
+			// `seq_cst`: producers write `SubscribingThreadsNum` then read `bIsComplete`, while the consumer writes `bIsComplete` then reads
+			// `SubscribingThreadsNum` (Dekker's pattern). Anything weaker allows both sides to read stale values (store buffering, e.g.
+			// `ldapr` on arm64), letting the consumer drain the queue before this producer's item is enqueued
+			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_seq_cst) >= 0);
+			// `seq_cst` to pair with the consumer's Dekker handshake in `Close`, and to "synchronise-with" the consumer
+			if (!bIsComplete.load(std::memory_order_seq_cst))
 			{
 				ensureAlways(Queue.Enqueue(MoveTemp(Value)));
 				bRes = true;
@@ -515,8 +517,9 @@ namespace ClosableMpscQueueTests
 			// `seq_cst` to make it "happen-before" reading `SubscribingThreadsNum`, and to "synchronise-with" reading from other threads
 			bIsComplete.store(true, std::memory_order_seq_cst);
 
-			// `acquire` to "synchronise-with" other threads and to make it "happen-before" dequeueing
-			while (SubscribingThreadsNum.load(std::memory_order_acquire) != 0)
+			// `seq_cst` to pair with the producers' Dekker handshake in `Enqueue`, to "synchronise-with" other threads and to make it
+			// "happen-before" dequeueing
+			while (SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0)
 			{
 				FPlatformProcess::Yield();
 			}
@@ -543,10 +546,12 @@ namespace ClosableMpscQueueTests
 		{
 			bool bRes = false;
 
-			// `acquire` to make it "happen-before" reading `bIsComplete` and `release` to "synchronise-with" reading from other threads
-			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_acq_rel) >= 0);
-			// `acquire` to "synchronise-with" the consumer
-			if (!bIsComplete.load(std::memory_order_acquire))
+			// `seq_cst`: producers write `SubscribingThreadsNum` then read `bIsComplete`, while the consumer writes `bIsComplete` then reads
+			// `SubscribingThreadsNum` (Dekker's pattern). Anything weaker allows both sides to read stale values (store buffering, e.g.
+			// `ldapr` on arm64), letting the consumer drain the queue before this producer's item is enqueued
+			verify(SubscribingThreadsNum.fetch_add(1, std::memory_order_seq_cst) >= 0);
+			// `seq_cst` to pair with the consumer's Dekker handshake in `Close`, and to "synchronise-with" the consumer
+			if (!bIsComplete.load(std::memory_order_seq_cst))
 			{
 				Queue.Enqueue(MoveTemp(Value));
 				bRes = true;
@@ -563,8 +568,9 @@ namespace ClosableMpscQueueTests
 			// `seq_cst` to make it "happen-before" reading `SubscribingThreadsNum`, and to "synchronise-with" reading from other threads
 			bIsComplete.store(true, std::memory_order_seq_cst);
 
-			// `acquire` to "synchronise-with" other threads and to make it "happen-before" dequeueing
-			while (SubscribingThreadsNum.load(std::memory_order_acquire) != 0)
+			// `seq_cst` to pair with the producers' Dekker handshake in `Enqueue`, to "synchronise-with" other threads and to make it
+			// "happen-before" dequeueing
+			while (SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0)
 			{
 				FPlatformProcess::Yield();
 			}
