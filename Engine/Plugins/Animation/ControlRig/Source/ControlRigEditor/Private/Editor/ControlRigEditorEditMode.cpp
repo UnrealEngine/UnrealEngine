@@ -11,6 +11,8 @@
 #include "Settings/ControlRigSettings.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "SkeletalDebugRendering.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 FControlRigEditorEditMode::FControlRigEditorEditMode()
 {
@@ -56,6 +58,11 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 		HierarchyForSelection = EditorAsset->GetHierarchy();
 	}
 
+	// persona only draws the hierarchy bones if the preview component has a skeletal mesh
+	const USkeletalMeshComponent* PreviewMeshComponent = Cast<USkeletalMeshComponent>(GetHostingSceneComponent(ControlRig));
+	const USkeletalMesh* PreviewMesh = PreviewMeshComponent ? PreviewMeshComponent->GetSkeletalMeshAsset() : nullptr;
+	const bool bPersonaDrawsBones = PreviewMesh && !PreviewMesh->IsCompiling();
+
 	// maintain 3 masks for drawing bones depending on viewport settings, selected and affected states
 	TBitArray<> BonesToDraw(false, Hierarchy->Num());
 	TBitArray<> SelectedBones(false, Hierarchy->Num());
@@ -77,8 +84,8 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 			continue;
 		}
 
-		// Only draw procedurally generated bones, other bones are painted by persona
-		const bool bPaintedByPersona = !Hierarchy->IsProcedural(BoneElement);
+		// Only draw procedurally generated bones, other bones are painted by persona (unless there's no mesh)
+		const bool bPaintedByPersona = bPersonaDrawsBones && !Hierarchy->IsProcedural(BoneElement);
 		if (bPaintedByPersona)
 		{
 			continue;
