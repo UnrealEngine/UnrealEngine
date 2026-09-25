@@ -169,6 +169,7 @@ namespace Nanite
 			TSet<FPrimitiveSceneInfo*> Primitives;
 			uint32 RuntimeResourceID;
 			uint32 HierarchyOffset;
+			uint32 AssemblyTransformOffset;
 			uint32 NumClusters;
 			uint32 NumNodes;
 			uint32 NumVertices;
