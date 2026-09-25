@@ -364,11 +364,11 @@ TArray<bool> UInputToolset::IsInputApplied(const TArray<FInputToolsetEntry>& Ent
 	{
 		if (Entry.Action)
 		{
-			HeldStates.Add(Subsystem->HasContinuousInputInjectionForAction(Entry.Action));
+			HeldStates.Add(Subsystem ? Subsystem->HasContinuousInputInjectionForAction(Entry.Action) : false);
 		}
 		else
 		{
-			HeldStates.Add(Input->IsPressed(Entry.Key));
+			HeldStates.Add(Input ? Input->IsPressed(Entry.Key) : false);
 		}
 	}
 	return HeldStates;
