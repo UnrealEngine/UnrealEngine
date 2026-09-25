@@ -206,12 +206,12 @@ namespace Metasound
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatTestingNodeConfiguration::OverrideDefaultInterface(
 	const FMetasoundFrontendClass& InNodeClass) const
 {
-	return  TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(Metasound::FCatTestingNodePrivate::MakeClassInterface(ToType)));
+	return  TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(Metasound::FCatTestingNodePrivate::MakeClassInterface(Format)));
 }
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatTestingNodeConfiguration::GetOperatorData() const
 {
-	return MakeShared<Metasound::FCatTestingNodePrivate::FCatTestingOperatorData>(ToType);
+	return MakeShared<Metasound::FCatTestingNodePrivate::FCatTestingOperatorData>(Format);
 }
 
 #undef LOCTEXT_NAMESPACE // "MetasoundStandardNodes_CatMixerNode"

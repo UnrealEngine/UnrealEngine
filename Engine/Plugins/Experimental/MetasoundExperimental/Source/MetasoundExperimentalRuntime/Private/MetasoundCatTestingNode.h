@@ -14,8 +14,8 @@ struct FMetaSoundCatTestingNodeConfiguration : public FMetaSoundFrontendNodeConf
 
 	FMetaSoundCatTestingNodeConfiguration() =  default;
 
-	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions"))
-	FName ToType = TEXT("Mono");
+	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
+	FName Format = TEXT("Cat:Mono1Dot0");
 
 	/* Get the current interface for the class based upon the node extension */
 	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;
