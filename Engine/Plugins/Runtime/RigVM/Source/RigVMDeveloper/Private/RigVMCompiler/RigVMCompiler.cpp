@@ -86,7 +86,7 @@ FAutoConsoleVariable CVarRigVMWarnAboutDuplicateEvents(
 
 TAutoConsoleVariable<bool> CVarRigVMReturnNodeExitsFunction(
 	TEXT("RigVM.Compiler.ReturnNodeExitsFunction"),
-	true,
+	false,
 	TEXT("When true, reaching a mutable function's Return node exits the function, so nodes after it (such as the remaining pins of a Sequence) are skipped. When false, the Return node only collects the outputs and execution continues. Requires the functions to be recompiled.")
 );
 
