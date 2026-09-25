@@ -13,6 +13,7 @@
 #include "ModuleDescriptor.h"
 #include "Modules/ModuleManager.h"
 #include "MTFPluginMountGameFeatureObserver.h"
+#include "MTFProgressNotification.h"
 #include "MTFResolutionPreference.h"
 #include "MTFResolverWaterfall.h"
 
@@ -801,7 +802,7 @@ namespace UE::MTF
 			TArray<FModularTestUnloadPluginResult> AllResults;
 			TFunction<void(TArray<FModularTestUnloadPluginResult>)> OnComplete;
 			TFunction<bool()> IsCancelled;
-			TUniquePtr<FAsyncTaskNotification> Notification;
+			FMTFProgressScope ProgressScope;
 			int32 CurrentIndex = 0;
 			int32 NumPending = 0;
 		};
@@ -810,30 +811,19 @@ namespace UE::MTF
 		{
 			if (State->IsCancelled && State->IsCancelled())
 			{
-				if (State->Notification)
-				{
-					State->Notification->SetProgressText(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Canceled", "Canceled"));
-					State->Notification->SetComplete(false);
-				}
+				State->ProgressScope.Complete(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Canceled", "Unloading Test Plugins: Canceled"), /*bSuccess*/ false);
 				State->OnComplete(MoveTemp(State->AllResults));
 				return;
 			}
 
 			if (State->CurrentIndex >= State->PluginsToUnloadPerResolver.Num())
 			{
-				if (State->Notification)
-				{
-					State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Complete", "{0} {0}|plural(one=module,other=modules) unloaded"), State->AllResults.Num()));
-					State->Notification->SetComplete(true);
-				}
+				State->ProgressScope.Complete(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Complete", "Unloading Test Plugins: {0} {0}|plural(one=module,other=modules) unloaded"), State->AllResults.Num()), /*bSuccess*/ true);
 				State->OnComplete(MoveTemp(State->AllResults));
 				return;
 			}
 
-			if (State->Notification)
-			{
-				State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.PendingModules", "{0} {0}|plural(one=module,other=modules) unloaded, {1} pending..."), State->AllResults.Num(), State->NumPending));
-			}
+			State->ProgressScope.SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.PendingModules", "Unloading Test Plugins: {0} {0}|plural(one=module,other=modules) unloaded, {1} pending..."), State->AllResults.Num(), State->NumPending));
 
 			const TTuple<TSharedRef<IModularTestResolver>, TArray<TSharedRef<IModularTestResolvedPluginHandle>>>& PluginsToUnloadForResolver = State->PluginsToUnloadPerResolver[State->CurrentIndex];
 
@@ -946,11 +936,10 @@ namespace UE::MTF
 				OnComplete(MoveTemp(UnloadedPluginNames), MoveTemp(UnloadResults));
 			};
 
+		// A stage started after its operation was canceled would otherwise open a fresh toast only to close it as a failure.
+		if (!(State->IsCancelled && State->IsCancelled()))
 		{
-			FAsyncTaskNotificationConfig NotificationConfig;
-			NotificationConfig.TitleText = NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Title", "Unloading Test Plugins");
-			NotificationConfig.bKeepOpenOnFailure = true;
-			State->Notification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+			State->ProgressScope = FMTFProgressScope::Acquire(NSLOCTEXT("ModularTestFramework", "UnmountTestCompanions.Title", "Unloading Test Plugins"));
 		}
 
 		Private::AdvanceUnmountTestCompanions(State);

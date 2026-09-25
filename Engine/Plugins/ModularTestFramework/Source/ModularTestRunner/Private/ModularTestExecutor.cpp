@@ -29,8 +29,6 @@
 #include "IAutomationControllerModule.h"
 #include "IAutomationControllerManager.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/App.h"
-#include "Misc/AsyncTaskNotification.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -64,16 +62,6 @@ namespace
 	constexpr double ToastElapsedMinSeconds = 5.0;
 
 	constexpr int32 ToastActivityMaxChars = 96;
-
-	// Each SetProgressText queues its own game-thread ticker carrying a text snapshot, so pushing one per tick
-	// builds a backlog that keeps replaying stale lines long after the run ends. Cap the refresh instead.
-	constexpr double ToastRefreshSeconds = 0.25;
-
-	bool CanRenderRunNotification()
-	{
-		// Without a Slate app FAsyncTaskNotification falls back to the logging impl, which prints every progress update; headless belongs to the log heartbeat.
-		return FApp::CanEverRender() && !IsRunningCommandlet();
-	}
 
 	void LogModularTestResult(const FString& TestName, const TCHAR* Outcome, double DurationSeconds)
 	{
@@ -353,7 +341,7 @@ void FModularTestExecutor::TickLiveFeedback()
 		Activity = Status.CurrentTestPath.IsEmpty() ? Status.PhaseDisplayName : Status.CurrentTestPath;
 	}
 
-	if (RunNotification.IsValid() && !Activity.IsEmpty() && CanRenderRunNotification())
+	if (RunNotification.IsValid() && !Activity.IsEmpty())
 	{
 		FString TimeText;
 
@@ -367,16 +355,7 @@ void FModularTestExecutor::TickLiveFeedback()
 		const FString ActivityText = Activity.Len() > ToastActivityMaxChars ? FString(TEXT("...")) + Activity.Right(ToastActivityMaxChars - 3) : Activity;
 
 		const FString ProgressText = FString::Printf(TEXT("(%d/%d) %ls%ls"), FMath::Min(Status.CompletedTests, Status.TotalTests), Status.TotalTests, *ActivityText, *TimeText);
-
-		const bool bTextChanged = ProgressText != LastToastProgressText;
-		const bool bRefreshWindowElapsed = NowSeconds - LastToastPushSeconds >= ToastRefreshSeconds;
-
-		if (bTextChanged && bRefreshWindowElapsed)
-		{
-			LastToastProgressText = ProgressText;
-			LastToastPushSeconds = NowSeconds;
-			RunNotification->SetProgressText(FText::FromString(ProgressText));
-		}
+		RunNotification.SetProgressText(FText::FromString(ProgressText));
 	}
 
 	// The heartbeat reports a wait; a skip cascade has none.
@@ -854,7 +833,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	if (!bRunStarted)
 	{
 		// A tally here means a dispatch bypassed the runner and is backing out the prior run's deferred close, knob release included.
-		if (bTallyEmitted)
+		if (bTallyEmitted && !bRunAbandoned)
 		{
 			UE::MTF::ReleaseAppliedRunOverrides();
 		}
@@ -872,15 +851,26 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 		UE_LOGF(LogModularTest, Display, "[Executor] Starting %d test(s)", RunApplicableTestCount);
 
-		// No LogCategory: the notification impl echoes every SetProgressText to the log, once per refresh.
-		FAsyncTaskNotificationConfig NotificationConfig;
-		NotificationConfig.TitleText = LOCTEXT("RunTitle", "Modular tests");
-		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), RunApplicableTestCount);
-		RunNotification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+		bRunDispatchQueued = false;
+		const FText RunStartingText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), RunApplicableTestCount);
+		if (RunNotification.IsValid())
+		{
+			RunNotification.SetProgressText(RunStartingText);
+		}
+		else
+		{
+			// A dispatch that bypassed RunTests (e.g. the Session Frontend after a mount) has no toast handed over.
+			RunNotification = UE::MTF::FMTFProgressScope::Acquire(RunStartingText);
+			if (RunNotification.IsOwner())
+			{
+				RunNotification.SetCancelHandler([]()
+				{
+					FModularTestRunner::CancelTests();
+				});
+			}
+		}
 
 		bFinalTeardownPending = false;
-		LastToastProgressText.Reset();
-		LastToastPushSeconds = 0.0;
 
 		bLiveRunCompletedEmitted = false;
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunStarted, FString(), FString(), FString(), FString(), 0.0, EModularTestPhaseOutcome::Completed);
@@ -1292,6 +1282,10 @@ void FModularTestExecutor::Cleanup()
 
 	TeardownCurrentHotBucket();
 
+	// A run RunTests queued that never reached its first dispatch still owes the UI its run boundary.
+	const bool bCanceledBeforeFirstDispatch = bRunDispatchQueued;
+	bRunDispatchQueued = false;
+
 	if (RunNotification.IsValid())
 	{
 		// A run whose tally emitted at its natural end was not cancelled: its outcome is read after the synchronous
@@ -1302,7 +1296,7 @@ void FModularTestExecutor::Cleanup()
 		}
 		else
 		{
-			RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
+			RunNotification.Complete(LOCTEXT("RunCanceled", "Run canceled"), /*bSuccess*/ false);
 			RunNotification.Reset();
 		}
 	}
@@ -1323,14 +1317,15 @@ void FModularTestExecutor::Cleanup()
 
 	// bTallyEmitted also closes a run destroyed after its summary but before the deferred final report ran; that
 	// run finished its tests, so it reports its real outcome. A mid-run destruction or a tally forced by the
-	// controller disabling reads cancelled.
-	if ((bRunStarted || bTallyEmitted) && !bLiveRunCompletedEmitted)
+	// controller disabling reads cancelled. A run canceled before its first dispatch still has a start time:
+	// registration seeds RunStartTime (SeedRunStartTime) before RunTests queues the dispatch.
+	if ((bRunStarted || bTallyEmitted || bCanceledBeforeFirstDispatch) && !bLiveRunCompletedEmitted)
 	{
 		bLiveRunCompletedEmitted = true;
 
 		const bool bNaturalEnd = bTallyEmitted && !bTallyFromControllerDisable;
 		const bool bHasFailures = HasRunFailures();
-		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
+		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (bHasFailures || DispatchedNothing() ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
 
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
 	}
@@ -1340,7 +1335,10 @@ void FModularTestExecutor::Cleanup()
 	bFinalTeardownPending = false;
 
 	// Cleanup runs after the deferred teardown report on every ending - completion, cancel, destruction - so the run's knobs cover all its work.
-	UE::MTF::ReleaseAppliedRunOverrides();
+	if (!bRunAbandoned)
+	{
+		UE::MTF::ReleaseAppliedRunOverrides();
+	}
 
 	UnbindOnTestsComplete();
 }
@@ -2168,6 +2166,9 @@ void FModularTestExecutor::HandleOnTestsComplete()
 	}
 	bTallyEmitted = true;
 	bRunStarted = false;
+
+	// A run that completes with zero dispatches never reaches the run-start block that normally clears this.
+	bRunDispatchQueued = false;
 	DispatchedPathsThisPass.Reset();
 	LastExclusionSignature.Reset();
 
@@ -2293,13 +2294,22 @@ void FModularTestExecutor::CompleteRunNotification()
 	const int32 SuitePhaseFailed = NumLifecycleFailed + NumSuiteTeardownFailed;
 	const bool bRunSucceeded = !HasRunFailures();
 
+	// RunTests hands over its toast before the first dispatch, so a run the controller ends without dispatching anything
+	// reaches here too; a green all-zero tally would read as a pass.
+	if (DispatchedNothing())
+	{
+		RunNotification.Complete(LOCTEXT("RunNoTests", "No tests were run"), /*bSuccess*/ false);
+		RunNotification.Reset();
+		return;
+	}
+
 	const FText XPassText = NumXPass > 0 ? FText::Format(LOCTEXT("RunCompleteXPassSegment", ", {0} xpass"), NumXPass) : FText::GetEmpty();
 	const FText PhaseFailedText = SuitePhaseFailed > 0 ? FText::Format(LOCTEXT("RunCompletePhaseFailedSegment", ", {0} suite phases failed"), SuitePhaseFailed) : FText::GetEmpty();
 	const FText DiscoveryFailedText = DiscoveryFailedCompanions.IsEmpty() ? FText::GetEmpty() : FText::Format(LOCTEXT("RunCompleteDiscoveryFailedSegment", ", {0} companions failed discovery"), DiscoveryFailedCompanions.Num());
 	const FText ElapsedText = FText::FromString(FString::Printf(TEXT("%.1f"), FPlatformTime::Seconds() - RunStartTime));
 	const FText CompletionText = FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} warn, {2} failed, {3} skipped{4}{5}{7} ({6}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, XPassText, PhaseFailedText, ElapsedText, DiscoveryFailedText);
 
-	RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), CompletionText, bRunSucceeded);
+	RunNotification.Complete(CompletionText, bRunSucceeded);
 	RunNotification.Reset();
 }
 
@@ -2307,7 +2317,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 {
 	// A dispatch racing this deferred close re-enters the run-start block first and clears bTallyEmitted; the new
 	// run then owns the live ticker, the toast and the RunCompleted boundary, so the stale close backs out whole.
-	if (!bTallyEmitted)
+	if (!bTallyEmitted || bRunAbandoned)
 	{
 		return;
 	}
@@ -2350,7 +2360,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 		// A tally the controller-disable fallback forced is an abort snapshot, so its counters cannot claim completion.
 		if (bTallyFromControllerDisable)
 		{
-			RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
+			RunNotification.Complete(LOCTEXT("RunCanceled", "Run canceled"), /*bSuccess*/ false);
 			RunNotification.Reset();
 		}
 		else
@@ -2363,7 +2373,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 	{
 		bLiveRunCompletedEmitted = true;
 
-		const EModularTestPhaseOutcome RunOutcome = bTallyFromControllerDisable ? EModularTestPhaseOutcome::Cancelled : (bHasFailures ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed);
+		const EModularTestPhaseOutcome RunOutcome = bTallyFromControllerDisable ? EModularTestPhaseOutcome::Cancelled : (bHasFailures || DispatchedNothing() ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed);
 
 		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
 	}
@@ -2387,6 +2397,53 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code %u.", ExitCode);
 		FPlatformMisc::RequestExitWithStatus(true, ExitCode);
 	}
+}
+
+void FModularTestExecutor::OnRunDispatchQueued(UE::MTF::FMTFProgressScope&& RunProgressScope)
+{
+	RunNotification = MoveTemp(RunProgressScope);
+	bRunDispatchQueued = true;
+}
+
+bool FModularTestExecutor::IsRunDispatchQueued() const
+{
+	return bRunDispatchQueued;
+}
+
+bool FModularTestExecutor::DispatchedNothing() const
+{
+	return CompletedPassCount == 0 && DispatchedPathsThisRun.IsEmpty();
+}
+
+void FModularTestExecutor::AbandonRun()
+{
+	const bool bNaturalEnd = bTallyEmitted && !bTallyFromControllerDisable;
+
+	if (RunNotification.IsValid())
+	{
+		if (bNaturalEnd)
+		{
+			CompleteRunNotification();
+		}
+		else
+		{
+			RunNotification.Complete(LOCTEXT("RunCanceled", "Run canceled"), /*bSuccess*/ false);
+			RunNotification.Reset();
+		}
+	}
+
+	if ((bRunStarted || bRunDispatchQueued || bTallyEmitted) && !bLiveRunCompletedEmitted)
+	{
+		bLiveRunCompletedEmitted = true;
+		const EModularTestPhaseOutcome RunOutcome = bNaturalEnd ? (HasRunFailures() || DispatchedNothing() ? EModularTestPhaseOutcome::Failed : EModularTestPhaseOutcome::Completed) : EModularTestPhaseOutcome::Cancelled;
+		EmitLivePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString(), FString(), FPlatformTime::Seconds() - RunStartTime, RunOutcome);
+	}
+
+	bRunDispatchQueued = false;
+	bRunAbandoned = true;
+
+	FTSTicker::RemoveTicker(LiveTickerHandle);
+	LiveTickerHandle.Reset();
 }
 
 bool FModularTestExecutor::IsRunStarted() const

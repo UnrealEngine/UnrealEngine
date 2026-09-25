@@ -19,6 +19,7 @@ class FTestItemBase;
 struct FItemDetailsVisitor;
 struct FModularTestPhaseEvent;
 struct FModularTestUnmountParentResult;
+struct FScopedSlowTask;
 
 class FModularTestViewModel : public TSharedFromThis<FModularTestViewModel>
 {
@@ -140,6 +141,11 @@ private:
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
+
+	/** Polls the mount dialog's Cancel button, and catches a union whose discovery was canceled elsewhere, whose completion never fires. */
+	void WatchMountedUnion(TWeakPtr<FScopedSlowTask> WeakSlowTask, int32 UnionGeneration);
+	void HandleMountedUnionCanceled();
+	void HandleTestsCanceled();
 	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons);
 	void ResetMountingItems();
 	void ApplyUnmountFailures(const TMap<FString, FModularTestUnmountParentResult>& FailuresByRefString);
@@ -178,6 +184,15 @@ private:
 	bool bRefreshingFromRegistry = false;
 	bool bRegistryInvalidatedDuringRefresh = false;
 	bool bMountedUnionInFlight = false;
+	bool bDispatchingRunTests = false;
+
+	// Lets a union's cancel watcher stand down once a newer union owns the mount state.
+	int32 MountedUnionGeneration = 0;
+
+	// Set when the runner reports a cancel while the union still owns the active discovery; without it, a union that ends
+	// unseen was superseded. The union's dialog lives exactly as long as its discovery keeps its completion.
+	bool bMountedUnionCanceled = false;
+	TWeakPtr<FScopedSlowTask> MountedUnionSlowTask;
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;

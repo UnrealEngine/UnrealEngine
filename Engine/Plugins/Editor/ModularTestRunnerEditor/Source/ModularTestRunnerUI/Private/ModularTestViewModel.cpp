@@ -231,6 +231,7 @@ FModularTestViewModel::~FModularTestViewModel()
 	FModularTestLiveEvents::Get().OnPhaseEvent.RemoveAll(this);
 
 	FModularTestConfigRegistry::Get().OnConfigsInvalidated().RemoveAll(this);
+	FModularTestRunner::OnTestsCanceled().RemoveAll(this);
 
 	// A window closed mid-run takes its timeout intent with it; nothing else ever releases once the owner is gone, and that leak is the worse failure.
 	ReleaseAdvancedRunOptionOverrides();
@@ -244,6 +245,7 @@ void FModularTestViewModel::Initialize()
 	FAutomationTestFramework::Get().OnTestEndEvent.AddSP(this, &FModularTestViewModel::OnTestEnd);
 	FModularTestLiveEvents::Get().OnPhaseEvent.AddSP(this, &FModularTestViewModel::HandlePhaseEvent);
 	FModularTestConfigRegistry::Get().OnConfigsInvalidated().AddSP(this, &FModularTestViewModel::HandleConfigsInvalidated);
+	FModularTestRunner::OnTestsCanceled().AddSP(this, &FModularTestViewModel::HandleTestsCanceled);
 
 	// A persisted choice must apply before the first discovery; with none, mirror what the runtime already resolves and leave the override unset so the cmdline keeps deciding it.
 	EMTFBackend PersistedBackend = EMTFBackend::InProcess;
@@ -396,9 +398,23 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 
 void FModularTestViewModel::HandlePhaseEvent(const FModularTestPhaseEvent& Event)
 {
-	if (Event.Type == EModularTestPhaseEventType::RunCompleted)
+	// A boundary raised inside DispatchRun's RunTests is either the prior run's, settled as its registration is torn down, or
+	// the dispatched run's own synchronous refusal, which DispatchRun already handles from the cleared parent records.
+	if (Event.Type == EModularTestPhaseEventType::RunCompleted && !bDispatchingRunTests)
 	{
 		bRunBoundarySeen = true;
+
+		// A run canceled before the automation session began never gets OnAfterAllTests, so this boundary has to release its gate.
+		if (Running && !IsBeforeAllTestsCalled)
+		{
+			Running = false;
+			bOverrideReleaseArmed = true;
+
+			if (PendingRuns.Num() > 0 || bMountRegistrationDeferred)
+			{
+				bQueueAdvanceArmed = true;
+			}
+		}
 
 		if (bOverrideReleaseArmed)
 		{
@@ -755,14 +771,18 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 	// The local resolver completes synchronously, blocking the game thread before the row's Mounting state can paint;
 	// the undelayed dialog is created and painted up front because no progress ticks happen during the block.
 	TSharedPtr<FScopedSlowTask> SlowTask = MakeShared<FScopedSlowTask>(1.0f, SlowTaskLabel);
-	SlowTask->MakeDialog();
+	SlowTask->MakeDialog(/*bShowCancelButton*/true);
 	SlowTask->EnterProgressFrame(1.0f);
+	TWeakPtr<FScopedSlowTask> WeakSlowTask = SlowTask;
+	MountedUnionSlowTask = SlowTask;
 
 	FModularTestRunParams Params;
 	Params.PluginNames = MountedRefs;
 
 	// The completion can land async, so the window is closed by the callback rather than a scope guard.
 	bMountedUnionInFlight = true;
+	bMountedUnionCanceled = false;
+	const int32 UnionGeneration = ++MountedUnionGeneration;
 
 	FModularTestRunner::RegisterWithAutomation(MoveTemp(Params),
 		[WeakThis = AsWeak(), SlowTask = MoveTemp(SlowTask)](TArray<FString> RegisteredParents) mutable
@@ -791,6 +811,101 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 
 			SlowTask.Reset();
 		});
+
+	// A synchronous completion may have already closed the dialog.
+	if (WeakSlowTask.IsValid())
+	{
+		WatchMountedUnion(MoveTemp(WeakSlowTask), UnionGeneration);
+	}
+}
+
+void FModularTestViewModel::WatchMountedUnion(TWeakPtr<FScopedSlowTask> WeakSlowTask, int32 UnionGeneration)
+{
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this, WeakSlowTask = MoveTemp(WeakSlowTask), UnionGeneration](float DeltaSeconds) -> bool
+	{
+		if (UnionGeneration != MountedUnionGeneration)
+		{
+			return false;
+		}
+
+		TSharedPtr<FScopedSlowTask> SlowTask = WeakSlowTask.Pin();
+		if (!SlowTask.IsValid())
+		{
+			// The dialog closed without the completion clearing the flag, so the union was canceled or superseded from outside this window.
+			if (bMountedUnionInFlight)
+			{
+				if (bMountedUnionCanceled)
+				{
+					HandleMountedUnionCanceled();
+					return false;
+				}
+
+				// This window's mounts still stand, so re-registering them is left to the deferred refresh, which waits for
+				// the runner to go idle rather than rebuilding under whatever the superseding host started.
+				bMountedUnionInFlight = false;
+				ResetMountingItems();
+				OnDataChanged.Broadcast();
+				HandleConfigsInvalidated();
+			}
+			return false;
+		}
+
+		if (SlowTask->ShouldCancel())
+		{
+			// The dialog is owned by the completion that the cancel discards, so dropping this pin closes it.
+			SlowTask.Reset();
+			FModularTestRunner::CancelTests();
+			HandleMountedUnionCanceled();
+			return false;
+		}
+
+		return true;
+	}), 0.1f);
+}
+
+void FModularTestViewModel::HandleTestsCanceled()
+{
+	// CancelTests broadcasts before tearing anything down, so a union superseded earlier has already lost its dialog.
+	if (bMountedUnionInFlight && MountedUnionSlowTask.IsValid())
+	{
+		bMountedUnionCanceled = true;
+	}
+}
+
+void FModularTestViewModel::HandleMountedUnionCanceled()
+{
+	bMountedUnionInFlight = false;
+
+	// A canceled union takes the parents registered before it down too, so rebuild from what the runner still holds.
+	MountedRefs.Reset();
+	TArray<FString> RegisteredParents;
+	for (const FModularTestRegisteredParentRecord& Record : FModularTestRunner::GetRegisteredParentRecords())
+	{
+		MountedRefs.AddUnique(Record.Ref);
+		RegisteredParents.Add(Record.ParentName);
+	}
+
+	ResetMountingItems();
+
+	// An outside cancel is only noticed on the watcher's next tick, and a run may have been dispatched in between; a rebuild
+	// would swap the tree out from under it, so it is left to the deferred refresh, which waits for the run to finish.
+	if (Running)
+	{
+		OnDataChanged.Broadcast();
+		HandleConfigsInvalidated();
+		return;
+	}
+
+	// The union's invalidation broadcasts were dropped while it was in flight, so re-read as its completion would.
+	ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
+
+	RebuildTree(RegisteredParents, UE::MTF::GetCompanionSkipReasons(), UE::MTF::GetCompanionFailureReasons());
+
+	// The advance loop refuses to dispatch past an in-flight discovery, so parked runs re-arm here as on completion.
+	if (PendingRuns.Num() > 0)
+	{
+		ScheduleQueueAdvance();
+	}
 }
 
 void FModularTestViewModel::ResetMountingItems()
@@ -1476,7 +1591,10 @@ void FModularTestViewModel::DispatchRun(FModularTestRunParams&& Params, ModularT
 
 	Running = true;
 	IsBeforeAllTestsCalled = false;
-	FModularTestRunner::RunTests(MoveTemp(Params));
+	{
+		TGuardValue<bool> DispatchingRunTestsScope(bDispatchingRunTests, true);
+		FModularTestRunner::RunTests(MoveTemp(Params));
+	}
 
 	// Surviving registration records are the one synchronous mark RunTests leaves; every refusal resets them.
 	// A refusal after deferred discovery is not detectable here: that tab stays closable by hand,
@@ -1488,6 +1606,13 @@ void FModularTestViewModel::DispatchRun(FModularTestRunParams&& Params, ModularT
 		// Nothing fires OnAfterAllTests for a run that never started, so the run gate must reopen here and the pushed overrides must not outlive the refusal.
 		Running = false;
 		ReleaseAdvancedRunOptionOverrides();
+
+		// A prior run's boundary settled inside this RunTests was dropped above, so an advance armed for it is released here.
+		if (bQueueAdvanceArmed)
+		{
+			bQueueAdvanceArmed = false;
+			ScheduleQueueAdvance();
+		}
 		return;
 	}
 

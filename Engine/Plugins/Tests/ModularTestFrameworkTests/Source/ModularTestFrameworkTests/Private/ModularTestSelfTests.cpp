@@ -46,6 +46,7 @@
 #include "ModularTestSuite.h"
 #include "ModularTestErrorCapture.h"
 #include "MTFPluginMount.h"
+#include "MTFProgressNotification.h"
 #include "MTFResolverWaterfall.h"
 #include "E2E/E2EAcceptanceTests.h"
 #include "E2E/ModularTestE2ESuite.h"
@@ -4665,6 +4666,75 @@ void USelfTest_TestConfig_Spec::Define()
 
 			FMTFWaitHeartbeat Unbounded(TEXT("no timeouts"), 0.0, 1000.0);
 			TEST_ASSERT_TRUE(TEXT("Unbounded waits always heartbeat"), Unbounded.Tick(1010.0));
+		});
+	});
+
+	Describe(TEXT("ProgressNotification"), [this]()
+	{
+		It(TEXT("ProgressNotification_NestedScopesShareTheOwnersToast"), [this]()
+		{
+			using UE::MTF::FMTFProgressScope;
+
+			UE::MTF::FMTFProgressNotificationTestScope TestScope;
+			TEST_ASSERT_FALSE(TEXT("The test scope hides this run's own toast"), FMTFProgressScope::IsNotificationActive());
+
+			FMTFProgressScope Owner = FMTFProgressScope::Acquire(FText::FromString(TEXT("Owner")));
+			TEST_ASSERT_TRUE(TEXT("The first scope owns the toast"), Owner.IsOwner());
+
+			{
+				FMTFProgressScope Nested = FMTFProgressScope::Acquire(FText::FromString(TEXT("Nested")));
+				TEST_ASSERT_FALSE(TEXT("A scope acquired while a toast is open joins it"), Nested.IsOwner());
+
+				Nested.Complete(FText::FromString(TEXT("Nested done")), /*bSuccess*/ true);
+				TEST_ASSERT_TRUE(TEXT("A joined scope's Complete leaves the toast open"), FMTFProgressScope::IsNotificationActive());
+			}
+			TEST_ASSERT_TRUE(TEXT("Releasing a joined scope leaves the toast open"), FMTFProgressScope::IsNotificationActive());
+
+			Owner.Complete(FText::FromString(TEXT("Owner done")), /*bSuccess*/ true);
+			TEST_ASSERT_FALSE(TEXT("The owner's Complete closes the toast"), FMTFProgressScope::IsNotificationActive());
+
+			FMTFProgressScope Next = FMTFProgressScope::Acquire(FText::FromString(TEXT("Next")));
+			TEST_ASSERT_TRUE(TEXT("A scope acquired after the close opens a new toast"), Next.IsOwner());
+
+			Next.Reset();
+			TEST_ASSERT_FALSE(TEXT("Releasing an owner without Complete closes the toast"), FMTFProgressScope::IsNotificationActive());
+		});
+
+		It(TEXT("ProgressNotification_CancelRunsHandlersOnceAndLatches"), [this]()
+		{
+			using UE::MTF::FMTFProgressScope;
+
+			UE::MTF::FMTFProgressNotificationTestScope TestScope;
+
+			FMTFProgressScope Owner = FMTFProgressScope::Acquire(FText::FromString(TEXT("Owner")));
+			FMTFProgressScope Nested = FMTFProgressScope::Acquire(FText::FromString(TEXT("Nested")));
+
+			int32 OwnerCancelCount = 0;
+			int32 NestedCancelCount = 0;
+			Owner.SetCancelHandler([&OwnerCancelCount]()
+			{
+				++OwnerCancelCount;
+			});
+
+			// The runner's real shape: its cancel handler releases scopes, including the one that registered it.
+			Nested.SetCancelHandler([&NestedCancelCount, &Nested]()
+			{
+				++NestedCancelCount;
+				Nested.Reset();
+			});
+
+			Nested.RequestCancel();
+			TEST_ASSERT_EQUAL_INT(TEXT("The owner's handler ran"), OwnerCancelCount, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The joined scope's handler ran"), NestedCancelCount, 1);
+			TEST_ASSERT_FALSE(TEXT("A handler can release its own scope"), Nested.IsValid());
+			TEST_ASSERT_TRUE(TEXT("Cancel latches on the shared toast"), Owner.IsCancelRequested());
+			TEST_ASSERT_TRUE(TEXT("Cancel alone leaves closing to the owner"), FMTFProgressScope::IsNotificationActive());
+
+			Owner.RequestCancel();
+			TEST_ASSERT_EQUAL_INT(TEXT("Handlers run once per toast"), OwnerCancelCount, 1);
+
+			Owner.Reset();
+			TEST_ASSERT_FALSE(TEXT("The owner's release closes the canceled toast"), FMTFProgressScope::IsNotificationActive());
 		});
 	});
 

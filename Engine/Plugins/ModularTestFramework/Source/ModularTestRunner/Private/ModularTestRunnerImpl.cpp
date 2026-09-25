@@ -15,13 +15,16 @@
 #include "ModularTest.h"
 #include "ModularTestSuite.h"
 #include "ModularTestExecutor.h"
+#include "ModularTestLiveEvents.h"
 #include "E2E/ModularTestE2ESuite.h"
 #include "E2E/MTFEnv.h"
 #include "MTFPluginMount.h"
+#include "MTFProgressNotification.h"
 #include "MTFResolverWaterfall.h"
 #include "Templates/SubclassOf.h"
 #include "IModularTestResolver.h"
 #include "IModularTestDiscoveryProvider.h"
+#include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "GameFeaturesSubsystem.h"
 #include "Interfaces/IPluginManager.h"
@@ -29,10 +32,13 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Optional.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "HAL/IConsoleManager.h"
 #include "IAutomationControllerModule.h"
 #include "String/Find.h"
+
+#define LOCTEXT_NAMESPACE "ModularTestRunner"
 
 namespace UE::MTF::Private
 {
@@ -45,7 +51,14 @@ struct FDiscoveryState
 	TFunction<void(TArray<FString>)> OnComplete;
 	TMap<FString, FModularTestConfig> Configs;
 	FModularTestResolvedNameCache ResolvedNameCache;
+	FMTFProgressScope ProgressScope;
 	bool bCancelled = false;
+
+	// Set by RunTests: a cancel before dispatch must then close the run it started.
+	bool bDispatchesRun = false;
+
+	// Set by UnmountPlugins: its unmount must still finish, with nothing re-registered, if this re-registration is canceled.
+	bool bCompletesOnCancel = false;
 };
 
 static TSharedPtr<FDiscoveryState> GActiveDiscovery;
@@ -53,6 +66,98 @@ static TSharedPtr<FDiscoveryState> GActiveDiscovery;
 static TSharedPtr<FModularTestExecutor> GRegisteredExecutor;
 
 static TArray<FModularTestRegisteredParentRecord> GRegisteredParentRecords;
+
+// Staged by an operation that owns its own toast (RunTests, UnmountPlugins) immediately before its RegisterWithAutomation
+// call, which consumes it on entry: that discovery joins the operation's toast and carries its cancel semantics. Consumed
+// rather than scoped, so a registration started from a synchronous completion is an operation of its own.
+struct FOuterOperation
+{
+	bool bDispatchesRun = false;
+	bool bCompletesOnCancel = false;
+};
+static TOptional<FOuterOperation> GStagedOuterOperation;
+
+// Run progress surfaces close on RunCompleted, which otherwise only an executor run emits.
+static void EmitRunBoundaryWithoutExecutorRun(EModularTestPhaseOutcome Outcome)
+{
+	FModularTestPhaseEvent RunCompletedEvent;
+	RunCompletedEvent.Type = EModularTestPhaseEventType::RunCompleted;
+	RunCompletedEvent.Outcome = Outcome;
+	FModularTestLiveEvents::Get().EmitPhaseEvent(RunCompletedEvent);
+}
+
+// A canceled discovery's callbacks keep its state alive until they next check bCancelled, so release what it owns
+// now: its OnComplete can hold a run's toast, which would otherwise stay open and absorb the next operation's progress.
+static void CancelActiveDiscovery()
+{
+	if (GActiveDiscovery.IsValid())
+	{
+		const bool bDispatchesRun = GActiveDiscovery->bDispatchesRun;
+		TFunction<void(TArray<FString>)> OnCompleteStillOwed = GActiveDiscovery->bCompletesOnCancel ? MoveTemp(GActiveDiscovery->OnComplete) : nullptr;
+
+		// Canceled, not failed: a superseded operation's toast must not linger as a failure awaiting acknowledgment.
+		// An operation that still finishes is not canceled, so its toast carries on.
+		if (!OnCompleteStillOwed)
+		{
+			GActiveDiscovery->ProgressScope.MarkCanceled();
+		}
+
+		GActiveDiscovery->bCancelled = true;
+		GActiveDiscovery->OnComplete = nullptr;
+		GActiveDiscovery->ProgressScope.Reset();
+		GActiveDiscovery.Reset();
+
+		if (bDispatchesRun)
+		{
+			EmitRunBoundaryWithoutExecutorRun(EModularTestPhaseOutcome::Cancelled);
+		}
+
+		// Deferred a tick: it is caller code that can register again, which must not run inside the teardown that canceled it.
+		if (OnCompleteStillOwed)
+		{
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([OnCompleteStillOwed = MoveTemp(OnCompleteStillOwed)](float DeltaTime)
+			{
+				OnCompleteStillOwed({});
+				return false;
+			}));
+		}
+	}
+}
+
+static void ReleasePriorRegistration()
+{
+	if (GRegisteredExecutor.IsValid())
+	{
+		if (GRegisteredExecutor->IsRunActive() || GRegisteredExecutor->IsRunDispatchQueued())
+		{
+			UE_LOGF(LogModularTest, Warning,
+				"[ModularTestRunner] RegisterWithAutomation called while a prior executor run is still active - abandoning prior run.");
+		}
+
+		// Settled now rather than at the executor's destruction, which the automation worker can defer: a run boundary
+		// emitted after this point would read as the next run's.
+		GRegisteredExecutor->AbandonRun();
+
+		// Unbinds explicitly: mid-dispatch the automation worker still holds the executor, so dropping this reference alone
+		// would leave it bound to OnTestsComplete. The parent records describe the registration being released.
+		FModularTestRunner::UnregisterFromAutomation();
+	}
+
+	if (GActiveDiscovery.IsValid())
+	{
+		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling in-flight discovery for new RegisterWithAutomation call.");
+		CancelActiveDiscovery();
+	}
+}
+
+static void BindCancelToRunner(FMTFProgressScope& ProgressScope)
+{
+	ProgressScope.SetCancelHandler([]()
+	{
+		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancel requested from the progress notification.");
+		FModularTestRunner::CancelTests();
+	});
+}
 
 enum class ESortVisitState : uint8
 {
@@ -198,6 +303,13 @@ static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCH
 	}
 }
 
+// Mirrors MaybeExitOnEmptyTests' failure rule, so an empty run's toast closes red exactly when its exit code would be 1.
+static bool IsEmptyRunFailure(bool bRunAll)
+{
+	const bool bRequestedCompanionsMissing = !bRunAll && (!UE::MTF::GetCompanionSkipReasons().IsEmpty() || !UE::MTF::GetCompanionFailureReasons().IsEmpty());
+	return bRequestedCompanionsMissing || !FModularTestRegistry::Get().GetDiscoveryErrors().IsEmpty();
+}
+
 TUniquePtr<FModularTestFilter> FModularTestRunParams::CreateNameFilter(const FString& TestNameFilter, bool bIsRunAll)
 {
 	const FModularTestFilter::FPredicate FilterDelegate = FModularTestFilter::FPredicate::CreateLambda([Filter = TestNameFilter, bIsRunAll](const FModularTestFilterCandidate& Candidate)
@@ -251,7 +363,8 @@ TUniquePtr<FModularTestFilter> FModularTestRunParams::CreateNameFilter(const FSt
 
 bool FModularTestRunner::IsRunning()
 {
-	return UE::MTF::Private::GRegisteredExecutor.IsValid() && UE::MTF::Private::GRegisteredExecutor->IsRunActive();
+	// The wait for the first dispatch counts: a registration started in it would tear down the queued run.
+	return UE::MTF::Private::GRegisteredExecutor.IsValid() && (UE::MTF::Private::GRegisteredExecutor->IsRunActive() || UE::MTF::Private::GRegisteredExecutor->IsRunDispatchQueued());
 }
 
 FModularTestLiveStatus FModularTestRunner::GetLiveRunStatus()
@@ -269,13 +382,23 @@ bool FModularTestRunner::IsDiscovering()
 	return UE::MTF::Private::GActiveDiscovery.IsValid();
 }
 
+FSimpleMulticastDelegate& FModularTestRunner::OnTestsCanceled()
+{
+	static FSimpleMulticastDelegate TestsCanceledDelegate;
+	return TestsCanceledDelegate;
+}
+
 void FModularTestRunner::CancelTests()
 {
+	OnTestsCanceled().Broadcast();
+
 	if (UE::MTF::Private::GActiveDiscovery.IsValid())
 	{
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling in-flight discovery.");
-		UE::MTF::Private::GActiveDiscovery->bCancelled = true;
-		UE::MTF::Private::GActiveDiscovery.Reset();
+		UE::MTF::Private::CancelActiveDiscovery();
+
+		// The registration this discovery replaced was already torn down when it started, so its parent records are stale.
+		UE::MTF::Private::GRegisteredParentRecords.Reset();
 	}
 
 	// Abort any in-flight FAutomation dispatch before tearing down the executor. Without this,
@@ -289,7 +412,17 @@ void FModularTestRunner::CancelTests()
 	if (UE::MTF::Private::GRegisteredExecutor.IsValid())
 	{
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling executor test run.");
+		const bool bRunDispatchQueued = UE::MTF::Private::GRegisteredExecutor->IsRunDispatchQueued();
 		UE::MTF::Private::GRegisteredExecutor->CancelCurrentRun();
+
+		// StopTests cannot reach the automation command RunTests queued, so a cancel before its first dispatch must drop
+		// the executor: left registered, it would still receive that dispatch, with OnTestsComplete unbound. The parent
+		// records stay, as after a mid-run cancel: the companions are still mounted and UnmountPlugins plans from them.
+		if (bRunDispatchQueued)
+		{
+			UE::MTF::Private::GRegisteredExecutor->UnbindOnTestsComplete();
+			UE::MTF::Private::GRegisteredExecutor.Reset();
+		}
 	}
 	else
 	{
@@ -631,6 +764,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No tests discovered"));
+		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
 		if (State->OnComplete)
 		{
 			State->OnComplete({});
@@ -647,6 +781,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No test buckets built"));
+		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
 		if (State->OnComplete)
 		{
 			State->OnComplete({});
@@ -783,6 +918,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No tests to run after filter"));
+		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
 		if (State->OnComplete)
 		{
 			State->OnComplete({});
@@ -817,6 +953,8 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 			TSharedPtr<IPlugin> FoundPlugin = IPluginManager::Get().FindPlugin(PluginName);
 			return FoundPlugin.IsValid() ? FoundPlugin->GetDescriptor().VersePath : FString();
 		});
+
+	State->ProgressScope.Complete(FText::Format(LOCTEXT("TestsRegistered", "{0} {0}|plural(one=test,other=tests) registered"), TotalTests + TotalSuitePhases), /*bSuccess*/true);
 
 	TFunction<void(TArray<FString>)> OnComplete = MoveTemp(State->OnComplete);
 	UE::MTF::Private::GActiveDiscovery.Reset();
@@ -1068,7 +1206,17 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 	const bool bHasPluginNames = !Params.PluginNames.IsEmpty();
 	const int32 RunCount = Params.RunCount;
 
-	RegisterWithAutomation(MoveTemp(Params), [bRunAll, bHasPluginNames, RunCount](TArray<FString> DispatchPluginNames)
+	// Retire the prior operation first so this run opens its own toast rather than joining the one being replaced.
+	UE::MTF::Private::ReleasePriorRegistration();
+
+	// Owns its own toast from discovery through the final tally, never joining another operation's; handed to the executor once dispatch is queued.
+	TSharedRef<UE::MTF::FMTFProgressScope> ProgressScope = MakeShared<UE::MTF::FMTFProgressScope>(UE::MTF::FMTFProgressScope::AcquireNew(LOCTEXT("PreparingRun", "Preparing test run...")));
+	UE::MTF::Private::BindCancelToRunner(*ProgressScope);
+
+	UE::MTF::Private::FOuterOperation RunOperation;
+	RunOperation.bDispatchesRun = true;
+	UE::MTF::Private::GStagedOuterOperation = RunOperation;
+	RegisterWithAutomation(MoveTemp(Params), [bRunAll, bHasPluginNames, RunCount, ProgressScope](TArray<FString> DispatchPluginNames)
 	{
 		// If RegisterWithAutomation bailed (no tests discovered / filtered out), the executor
 		// was reset and there's nothing to dispatch. RegisterWithAutomation already handled
@@ -1077,6 +1225,7 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 		{
 			// A refused run has no executor teardown to release the knobs its registration applied.
 			UE::MTF::ReleaseAppliedRunOverrides();
+			ProgressScope->Complete(LOCTEXT("NoTestsToRun", "No tests to run"), !IsEmptyRunFailure(bRunAll));
 			return;
 		}
 
@@ -1114,6 +1263,10 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 				// Requesting no flag class stops every other registered test's GetTests() from running; MTF's executor tests enumerate unfiltered.
 				Controller->SetRequestedTestFlags(EAutomationTestFlags::None);
 			}
+
+			// The controller still has to find a worker and fetch its test list before the first dispatch, which can take a while.
+			ProgressScope->SetProgressText(LOCTEXT("WaitingForTestsToStart", "Waiting for the tests to start..."));
+			UE::MTF::Private::GRegisteredExecutor->OnRunDispatchQueued(MoveTemp(*ProgressScope));
 		}
 
 		if (!bExecOk)
@@ -1125,7 +1278,12 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 			UE_LOGF(LogModularTest, Error,
 				"[ModularTestRunner] GEngine->Exec('%ls') returned false; dispatch did not run. Tearing down executor and aborting run.",
 				*Cmd);
+			ProgressScope->Complete(LOCTEXT("DispatchFailed", "Failed to start the test run"), /*bSuccess*/false);
 			FModularTestRunner::CancelTests();
+
+			// No executor run ever started, so nothing else closes the run's progress surfaces.
+			UE::MTF::Private::EmitRunBoundaryWithoutExecutorRun(EModularTestPhaseOutcome::Failed);
+
 			// Fully unregister so interactive UI callers polling IsRunning() see a clean idle state,
 			// not a stuck registered-but-never-dispatched executor. Next RunTests call re-registers fresh.
 			FModularTestRunner::UnregisterFromAutomation();
@@ -1139,21 +1297,11 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 
 void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TFunction<void(TArray<FString>)> OnComplete)
 {
-	if (UE::MTF::Private::GRegisteredExecutor.IsValid())
-	{
-		if (UE::MTF::Private::GRegisteredExecutor->IsRunActive())
-		{
-			UE_LOGF(LogModularTest, Warning,
-				"[ModularTestRunner] RegisterWithAutomation called while a prior executor run is still active - abandoning prior run.");
-		}
-		UE::MTF::Private::GRegisteredExecutor.Reset();
-	}
+	// Taken on entry, so no registration this call goes on to trigger can consume it.
+	const TOptional<UE::MTF::Private::FOuterOperation> OuterOperation = MoveTemp(UE::MTF::Private::GStagedOuterOperation);
+	UE::MTF::Private::GStagedOuterOperation.Reset();
 
-	if (UE::MTF::Private::GActiveDiscovery.IsValid())
-	{
-		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling in-flight discovery for new RegisterWithAutomation call.");
-		UE::MTF::Private::GActiveDiscovery->bCancelled = true;
-	}
+	UE::MTF::Private::ReleasePriorRegistration();
 
 	// A cancelled or replaced registration can leave knobs applied with no executor teardown to release them.
 	UE::MTF::ReleaseAppliedRunOverrides();
@@ -1169,6 +1317,18 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 	TSharedRef<UE::MTF::Private::FDiscoveryState> State = MakeShared<UE::MTF::Private::FDiscoveryState>();
 	State->Params = MoveTemp(Params);
 	State->OnComplete = MoveTemp(OnComplete);
+	State->bDispatchesRun = OuterOperation.IsSet() && OuterOperation->bDispatchesRun;
+	State->bCompletesOnCancel = OuterOperation.IsSet() && OuterOperation->bCompletesOnCancel;
+	State->ProgressScope = OuterOperation.IsSet()
+		? UE::MTF::FMTFProgressScope::Acquire(LOCTEXT("DiscoveringTests", "Discovering tests..."))
+		: UE::MTF::FMTFProgressScope::AcquireNew(LOCTEXT("DiscoveringTests", "Discovering tests..."));
+
+	// A joined scope (RunTests, UnmountPlugins) leaves cancellation to the operation that owns the toast.
+	if (State->ProgressScope.IsOwner())
+	{
+		UE::MTF::Private::BindCancelToRunner(State->ProgressScope);
+	}
+
 	UE::MTF::Private::GActiveDiscovery = State;
 
 	UE::MTF::Private::WaitForResolversReady(
@@ -1187,6 +1347,7 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 						UE::MTF::Private::GActiveDiscovery.Reset();
 						UE::MTF::Private::GRegisteredParentRecords.Reset();
 						MaybeExitOnEmptyTests(State->Params, TEXT("No test companions found"));
+						State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
 						if (State->OnComplete)
 						{
 							State->OnComplete({});
@@ -1320,7 +1481,10 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 
 	TSharedRef<FModularTestUnmountPlan> SharedPlan = MakeShared<FModularTestUnmountPlan>(MoveTemp(Plan));
 
-	auto UnmountDroppedAndReport = [SharedPlan, RetainedHandles = MoveTemp(RetainedHandles), OnComplete = MoveTemp(OnComplete)](TArray<FString> RegisteredParents) mutable
+	// No cancel handler: an unmount abandoned partway would leave companions half-unloaded and OnComplete never called.
+	TSharedRef<UE::MTF::FMTFProgressScope> ProgressScope = MakeShared<UE::MTF::FMTFProgressScope>(UE::MTF::FMTFProgressScope::AcquireNew(LOCTEXT("UnmountingPlugins", "Unmounting test plugins...")));
+
+	auto UnmountDroppedAndReport = [SharedPlan, RetainedHandles = MoveTemp(RetainedHandles), OnComplete = MoveTemp(OnComplete), ProgressScope](TArray<FString> RegisteredParents) mutable
 	{
 		TArray<TSharedRef<IModularTestResolvedPluginHandle>> CompanionsToUnmount;
 		TMap<FString, FModularTestUnresolvedPluginRef> ResolvedToUnresolvedNames;
@@ -1334,7 +1498,7 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 		}
 
 		UE::MTF::UnmountTestCompanions(CompanionsToUnmount,
-			[SharedPlan, RegisteredParents = MoveTemp(RegisteredParents), RetainedHandles = MoveTemp(RetainedHandles), ResolvedToUnresolvedNames = MoveTemp(ResolvedToUnresolvedNames), OnComplete = MoveTemp(OnComplete)](TArray<FString> HandledPlugins, TArray<FModularTestUnloadPluginResult> RawUnloadResults) mutable
+			[SharedPlan, RegisteredParents = MoveTemp(RegisteredParents), RetainedHandles = MoveTemp(RetainedHandles), ResolvedToUnresolvedNames = MoveTemp(ResolvedToUnresolvedNames), OnComplete = MoveTemp(OnComplete), ProgressScope](TArray<FString> HandledPlugins, TArray<FModularTestUnloadPluginResult> RawUnloadResults) mutable
 			{
 				// Store any error information in the result data
 				// Note: Logging the error/success happened within UnmountTestCompanions
@@ -1363,6 +1527,9 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 
 				RetainedHandles.Reset();
 
+				const bool bAllUnloaded = !RawUnloadResults.ContainsByPredicate([](const FModularTestUnloadPluginResult& UnloadResult) { return UnloadResult.UnloadedNameOrError.HasError(); });
+				ProgressScope->Complete(bAllUnloaded ? LOCTEXT("UnmountComplete", "Test plugins unmounted") : LOCTEXT("UnmountFailed", "Some test plugins failed to unmount"), bAllUnloaded);
+
 				FModularTestUnmountResult Result;
 				Result.ParentResults = MoveTemp(SharedPlan->ParentResults);
 				Result.RegisteredParents = MoveTemp(RegisteredParents);
@@ -1389,6 +1556,9 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 	FModularTestRunParams Params;
 	Params.PluginNames = SharedPlan->RemainingUnion;
 
+	UE::MTF::Private::FOuterOperation UnmountOperation;
+	UnmountOperation.bCompletesOnCancel = true;
+	UE::MTF::Private::GStagedOuterOperation = UnmountOperation;
 	RegisterWithAutomation(MoveTemp(Params), MoveTemp(UnmountDroppedAndReport));
 }
 
@@ -1401,5 +1571,7 @@ bool FModularTestRunner::IsPositiveTagFilterForTest(const FString& TagFilterExpr
 {
 	return IsPositiveTagFilter(TagFilterExpression);
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif // WITH_MODULAR_TEST_RUNNER

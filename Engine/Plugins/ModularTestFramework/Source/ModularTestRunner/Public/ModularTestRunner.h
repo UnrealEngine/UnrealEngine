@@ -216,6 +216,9 @@ struct FModularTestRunner
 
 	MODULARTESTRUNNER_API static void CancelTests();
 
+	/** Broadcast at the start of every CancelTests, whatever triggered it, so a host can tell a cancel of its operation from a supersede. */
+	MODULARTESTRUNNER_API static FSimpleMulticastDelegate& OnTestsCanceled();
+
 	/** Unregister all adapters and the executor from FAutomationTestFramework. */
 	MODULARTESTRUNNER_API static void UnregisterFromAutomation();
 
@@ -231,7 +234,7 @@ struct FModularTestRunner
 	/** True when the expression cannot match an untagged test, i.e. it selects on tags rather than merely excluding. */
 	MODULARTESTRUNNER_API static bool IsPositiveTagFilterForTest(const FString& TagFilterExpression);
 
-	/** Returns true if an executor test run is active (from first ExecuteTest dispatch until
+	/** Returns true if an executor test run is active (from the moment RunTests queues its dispatch until
 	 *  OnTestsComplete). External consumers (UI, tooling) poll this for completion. */
 	MODULARTESTRUNNER_API static bool IsRunning();
 

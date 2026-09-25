@@ -11,13 +11,13 @@
 #include "ModularTest.h"
 #include "ModularTestLiveStatus.h"
 #include "ModularTestScheduler.h"
+#include "MTFProgressNotification.h"
 
 class UModularTest;
 class UModularTestSuite;
 class FControlFlow;
 class FControlFlowNode;
 class FErrorLogCapture;
-class FAsyncTaskNotification;
 
 using FControlFlowNodeRef = TSharedRef<FControlFlowNode>;
 
@@ -69,9 +69,22 @@ public:
 	bool IsRunStarted() const;
 
 	/** True from the first ExecuteTest dispatch until HandleOnTestsComplete has run. FModularTestRunner::IsRunning()
-	 *  keys off this, so it reads false while the final suite teardown still runs; GetLiveStatus keeps reporting
-	 *  running through that window via bFinalTeardownPending. */
+	 *  keys off this and IsRunDispatchQueued, so it reads false while the final suite teardown still runs; GetLiveStatus
+	 *  keeps reporting running through that window via bFinalTeardownPending. */
 	bool IsRunActive() const;
+
+	/** Called by FModularTestRunner::RunTests once its automation dispatch is queued. Takes over the run's progress
+	 *  toast, which then covers the wait for the first dispatch and closes with the final tally. */
+	void OnRunDispatchQueued(UE::MTF::FMTFProgressScope&& RunProgressScope);
+
+	/** True from OnRunDispatchQueued until the first dispatch, Cleanup, AbandonRun, or a tally reached without any dispatch. */
+	bool IsRunDispatchQueued() const;
+
+	/** For a registration being replaced while the automation worker may still hold this executor: closes the run's toast and
+	 *  emits its run boundary now (its real outcome after a natural tally, canceled otherwise), rather than from a Cleanup or
+	 *  deferred final report that could land after the next run starts. Always marks the executor abandoned, so its later
+	 *  Cleanup and deferred final report leave the process-wide overrides and exit request to the replacing registration. */
+	void AbandonRun();
 
 	/** Seeds RunStartTime so the end-of-run elapsed-time print is bounded even if
 	 *  OnTestsComplete fires before any ExecuteTest dispatch. Does not flip bRunStarted -
@@ -117,6 +130,9 @@ private:
 	 *  Shared by the lazy bucket-swap pre-check and the SuiteSetup lifecycle flow.
 	 *  bOutSkipFromFailure reports whether the cascade is failure-rooted rather than by-design. */
 	bool ShouldSkipEntireBucket(const struct FModularTestBucket& Bucket, bool& bOutSkipFromFailure) const;
+
+	/** True when the run ended without dispatching anything; such a run reports as failed, not as an all-zero pass. */
+	bool DispatchedNothing() const;
 
 	/** Counts entries whose suite can run in this process - suite setups and teardowns are tests here, mirroring
 	 *  GetTests' per-entry filter. Drives the run's progress totals. */
@@ -252,7 +268,7 @@ private:
 	 *  SuiteSetup starts. Run-level events pass empty strings. */
 	void EmitLivePhaseEvent(EModularTestPhaseEventType Type, const FString& PhaseDisplayName, const FString& PluginName, const FString& BucketKey, const FString& SuiteDisplayName, double DurationSeconds, EModularTestPhaseOutcome Outcome);
 
-	/** Runs on the 1 Hz core ticker and once per test completion: sole writer of the run toast's progress text, plus a log heartbeat for a long-running phase. */
+	/** Runs on the 1 Hz core ticker and once per test completion: writes the run toast's per-test progress text, plus a log heartbeat for a long-running phase. */
 	void TickLiveFeedback();
 
 	FString LivePhaseDisplayName;
@@ -270,6 +286,10 @@ private:
 	// Emit-once guard: the normal end-of-run report and the cancel path both close the run.
 	bool bLiveRunCompletedEmitted = false;
 
+	// Set by AbandonRun: the run is settled, and the process-wide overrides and exit request now belong to the registration
+	// that replaced this one, so the deferred final report and Cleanup must not act on them.
+	bool bRunAbandoned = false;
+
 	FTSTicker::FDelegateHandle LiveTickerHandle;
 	double LiveHeartbeatPhaseStartSeconds = 0.0;
 	double LiveHeartbeatNextSeconds = 0.0;
@@ -278,10 +298,9 @@ private:
 	mutable double LiveStatusBuiltSeconds = 0.0;
 	mutable bool bLiveStatusCacheValid = false;
 
-	// Run progress surface: an editor toast, or LogModularTest lines when headless.
-	TUniquePtr<FAsyncTaskNotification> RunNotification;
-	FString LastToastProgressText;
-	double LastToastPushSeconds = 0.0;
+	// The run's share of the progress toast; draws nothing when headless, where TickLiveFeedback's log heartbeat reports progress.
+	UE::MTF::FMTFProgressScope RunNotification;
+	bool bRunDispatchQueued = false;
 
 	// The final suite teardown runs after the tally, so the run stays live and the toast closes at the run boundary;
 	// retiring at the tally hides the progress surface while real work is still running.

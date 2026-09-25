@@ -6,10 +6,9 @@
 #include "Features/IModularFeatures.h"
 #include "IModularTestResolver.h"
 #include "Internationalization/Internationalization.h"
-#include "Misc/AsyncTaskNotification.h"
+#include "MTFProgressNotification.h"
 #include "Templates/Invoke.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/UniquePtr.h"
 
 namespace UE::MTF::Private
 {
@@ -35,7 +34,8 @@ struct TResolverWaterfallState
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete;
 	TFunction<bool()> IsCancelled;
 	TOptional<EModularTestResolutionPreference> ResolutionPreference;
-	TUniquePtr<FAsyncTaskNotification> Notification;
+	FText StageText;
+	FMTFProgressScope ProgressScope;
 };
 
 // Surfaces an input's deferred error as its terminal result once no resolver will get another chance to claim it.
@@ -58,11 +58,7 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 	{
 		FlushDeferredErrors<HandleType>(*State);
 
-		if (State->Notification)
-		{
-			State->Notification->SetProgressText(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Canceled", "Canceled"));
-			State->Notification->SetComplete(false);
-		}
+		State->ProgressScope.Complete(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Canceled", "{0}: Canceled"), State->StageText), /*bSuccess*/false);
 		State->OnComplete(MoveTemp(State->AllResults));
 		return;
 	}
@@ -71,19 +67,12 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 	{
 		FlushDeferredErrors<HandleType>(*State);
 
-		if (State->Notification)
-		{
-			State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Complete", "{0} {0}|plural(one=module,other=modules) resolved"), State->AllResults.Num()));
-			State->Notification->SetComplete(true);
-		}
+		State->ProgressScope.Complete(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Complete", "{0}: {1} {1}|plural(one=module,other=modules) resolved"), State->StageText, State->AllResults.Num()), /*bSuccess*/true);
 		State->OnComplete(MoveTemp(State->AllResults));
 		return;
 	}
 
-	if (State->Notification)
-	{
-		State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.PendingModules", "{0} {0}|plural(one=module,other=modules) resolved, {1} pending..."), State->AllResults.Num(), State->PendingInputs.Num()));
-	}
+	State->ProgressScope.SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.PendingModules", "{0}: {1} {1}|plural(one=module,other=modules) resolved, {2} pending..."), State->StageText, State->AllResults.Num(), State->PendingInputs.Num()));
 
 	IModularTestResolver* Resolver = State->Resolvers[State->CurrentIndex];
 	Invoke(State->InvokeResolver, Resolver, State->PendingInputs,
@@ -137,12 +126,11 @@ void RunResolverWaterfall(
 	State->IsCancelled = MoveTemp(IsCancelled);
 	State->ResolutionPreference = ResolutionPreference;
 
-	if (!WaterfallTitle.IsEmpty())
+	// A stage started after its operation was canceled would otherwise open a fresh toast only to close it as a failure.
+	if (!WaterfallTitle.IsEmpty() && !(State->IsCancelled && State->IsCancelled()))
 	{
-		FAsyncTaskNotificationConfig NotificationConfig;
-		NotificationConfig.TitleText = WaterfallTitle;
-		NotificationConfig.bKeepOpenOnFailure = true;
-		State->Notification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+		State->StageText = WaterfallTitle;
+		State->ProgressScope = FMTFProgressScope::Acquire(WaterfallTitle);
 	}
 
 	AdvanceResolverWaterfall<HandleType>(State);
