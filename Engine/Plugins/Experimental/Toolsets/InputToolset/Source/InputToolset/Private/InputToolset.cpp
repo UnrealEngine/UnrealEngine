@@ -339,7 +339,7 @@ TArray<bool> UInputToolset::IsInputApplied(const TArray<FInputToolsetEntry>& Ent
 
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	APlayerController* PC = LocalPlayer ? LocalPlayer->GetPlayerController(nullptr) : nullptr;
-	UPlayerInput* Input = PC ? PC->PlayerInput : nullptr;
+	UPlayerInput* Input = PC ? PC->PlayerInput.Get() : nullptr;
 	if (!Input && Entries.ContainsByPredicate([](const FInputToolsetEntry& Entry) { return !Entry.Action; }))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("The local player has no player input."));
