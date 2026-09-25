@@ -31,6 +31,7 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <wait.h>
 #include <signal.h>
 #include <sys/mount.h>
+#include <sys/prctl.h>
 extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc wrapper
 extern "C" ssize_t __readlink_chk(const char*, char*, size_t, size_t);
 extern "C" ssize_t __readlinkat_chk(int, const char*, char*, size_t, size_t);
@@ -898,6 +899,68 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"parentdeathowner"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		int signal = 0;
+		return tag && atoi(tag) == getppid() && prctl(PR_GET_PDEATHSIG, &signal) == 0 && signal == SIGHUP
+			? 0 : VErr("session-owner parent-death signal: %d", signal);
+	}
+	if (VEq(arg,nL,"parentexitflush"))
+	{
+		bool exec = strcmp(v, "exec") == 0;
+		if (!exec && strcmp(v, "fork") != 0) return VErr("parentexitflush mode");
+		int fd = open("early-parent-input", O_WRONLY|O_CREAT|O_TRUNC, 0600);
+		if (fd < 0) return VErr("parentexitflush create");
+		ssize_t n = write(fd, "x", 1);
+		close(fd);
+		if (n != 1) return VErr("parentexitflush write");
+		int ready[2];
+		if (pipe(ready)) return VErr("parentexitflush pipe");
+		alarm(15);
+		char childArg[128], app[1024] {};
+		snprintf(childArg, sizeof(childArg), "parentexitflushchild=%d,%d", ready[1], getpid());
+		if (exec)
+		{
+			ssize_t length = readlink("/proc/self/exe", app, sizeof(app) - 1);
+			if (length <= 0 || length >= ssize_t(sizeof(app) - 1)) return VErr("parentexitflush readlink");
+		}
+		pid_t pid = fork();
+		if (pid < 0) return VErr("parentexitflush fork");
+		if (!pid)
+		{
+			close(ready[0]);
+			if (!exec) return VRunVerb(childArg);
+			char* args[] = {app, childArg, nullptr};
+			execve(app, args, environ);
+			_exit(90);
+		}
+		close(ready[1]);
+		char value;
+		do { n = read(ready[0], &value, 1); } while (n < 0 && errno == EINTR);
+		close(ready[0]);
+		_exit(n == 1 && value == 'r' ? 0 : 91); // Exit only after the child's fork/exec setup completes.
+	}
+	if (VEq(arg,nL,"parentexitflushchild"))
+	{
+		int ready, parent;
+		if (sscanf(v, "%d,%d", &ready, &parent) != 2) return VErr("parentexitflushchild args");
+		alarm(15);
+		if (write(ready, "r", 1) != 1) _exit(92);
+		close(ready);
+		while (getppid() == parent) usleep(1000);
+		for (unsigned i = 0; i < 30000; ++i)
+		{
+			int fd = open("early-parent-input", O_RDONLY);
+			if (fd < 0) _exit(93);
+			close(fd);
+		}
+		int fd = open("late-child-output", O_WRONLY|O_CREAT|O_TRUNC, 0600);
+		if (fd < 0) _exit(94);
+		ssize_t n = write(fd, "done", 4);
+		close(fd);
+		_exit(n == 4 ? 0 : 95);
+	}
 	if (VEq(arg,nL,"exitinputstress"))
 	{
 		char path[512], delay[32]; VSplit(v, path, sizeof(path), delay, sizeof(delay));

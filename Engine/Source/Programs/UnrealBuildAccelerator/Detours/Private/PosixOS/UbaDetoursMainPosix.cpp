@@ -57,7 +57,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		RawSyscallDirect(SYS_rt_sigprocmask, SIG_SETMASK, (long)&emptyset, 0, 8);
 	}
 
-	prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0); // Catchable so child runs UBA's exit handshake; UbaNinja's reaper handles the orphan case.
+	// Set parent-death handling after reading the session owner below.
 	#elif PLATFORM_MAC
 	// macOS has no PR_SET_PDEATHSIG equivalent — kqueue NOTE_EXIT on getppid() then _exit so a killed UbaHost cleans up the spawned compile tree instead of orphaning to launchd.
 	{
@@ -226,6 +226,12 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	const char* sessionPidStr = getenv("UBA_SESSION_PROCESS");
 	UBA_ASSERT(sessionPidStr);
 	g_sessionPid = atoi(sessionPidStr);
+	#if PLATFORM_LINUX
+	// Intermediate parents (such as mold's fast-exit parent) may exit before
+	// their helpers finish. The owner's orphan reaper still covers the tree.
+	if (g_sessionPid > 0 && getppid() == g_sessionPid)
+		prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0);
+	#endif
 
 	g_rulesIndex = strtoul(getenv("UBA_RULES"), nullptr, 10);
 	g_rules = GetApplicationRules()[g_rulesIndex].rules;

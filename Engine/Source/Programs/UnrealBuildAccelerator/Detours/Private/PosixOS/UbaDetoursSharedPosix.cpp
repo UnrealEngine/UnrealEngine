@@ -1033,7 +1033,8 @@ namespace uba
 
 		if (pid == 0)
 		{
-			Real_prctl_pdeathsig();
+			// Keep the kernel-cleared parent-death signal: the session reaper owns
+			// cleanup when intermediate parents exit before their helpers.
 
 			#if UBA_DEBUG_LOG_ENABLED
 			g_debugLogPath.Clear().Append(logFile);

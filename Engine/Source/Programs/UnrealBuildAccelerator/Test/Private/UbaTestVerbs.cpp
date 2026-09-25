@@ -77,6 +77,38 @@ namespace uba
 	VN(ProcFdReadlinkInput, TC("write=file,payload mkdir=dir"), TC("procfdlink=file procfdlink=dir"))
 	#endif
 	#if PLATFORM_LINUX
+	VN(ParentDeathOwner, TC("parentdeathowner=1"))
+	static bool TestParentExitInputFlush(LoggerWithWriter& logger, const tchar* workingDir, const RunProcessFunction& runProcess, bool exec)
+	{
+		StringBuffer<> app;
+		GetTestAppPath(logger, app);
+		ProcessStartInfo info;
+		info.application = app.data;
+		info.arguments = exec ? TC("parentexitflush=exec") : TC("parentexitflush=fork");
+		info.workingDir = workingDir;
+		info.trackInputs = true;
+		ProcessHandle process = runProcess(info);
+		CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()));
+		CHECK_TRUE(process.GetExitCode() == 0);
+		CHECK_TRUE(RunV(logger, workingDir, runProcess, TC("read=late-child-output,done")));
+		const auto& data = process.GetTrackedInputs();
+		CHECK_TRUE(data.size() > 65536); // The child must finish multiple input batches after its parent exits.
+		BinaryReader reader(data);
+		while (reader.GetLeft())
+		{
+			StringBuffer<MaxPath> path;
+			CHECK_TRUE(reader.TryReadString(path));
+		}
+		return true;
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, ParentExitInputFlush)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return TestParentExitInputFlush(logger, workingDir, runProcess, false);
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, ParentExitExecInputFlush)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return TestParentExitInputFlush(logger, workingDir, runProcess, true);
+	}
 	UBA_TEST_LOCAL_AND_REMOTE(Verb, ExitInputStream)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
 	{
 		StringBuffer<> app;
