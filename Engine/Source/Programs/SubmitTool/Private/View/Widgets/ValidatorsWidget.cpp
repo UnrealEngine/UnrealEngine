@@ -10,6 +10,9 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Input/SButton.h"
@@ -80,6 +83,98 @@ namespace ValidatorSorting
 		}
 
 		return Pinned->Definition->bRequireCompleteWhenOptional ? 1 : 2;
+	}
+};
+
+namespace ValidatorStatusDisplay
+{
+	// Shared by the Status text, the row's status stripe and its icon so the three always agree.
+	static FLinearColor GetStateColor(const FValidatorBase& InValidator)
+	{
+		switch (InValidator.GetValidatorState())
+		{
+		case EValidationStates::Failed:
+		case EValidationStates::Timeout:
+			return InValidator.Definition->IsRequired ? FAppStyle::GetColor("ValidatorStateFail") : FAppStyle::GetColor("ValidatorStateWarning");
+		case EValidationStates::Valid:
+		case EValidationStates::Skipped:
+		case EValidationStates::Not_Applicable:
+			return FAppStyle::GetColor("ValidatorStateSuccess");
+		case EValidationStates::Running:
+			return FAppStyle::GetColor("ValidatorStateWarning");
+		case EValidationStates::Disabled:
+			return FAppStyle::GetColor("ValidatorStateDisabled");
+		case EValidationStates::Not_Run:
+		default:
+			return FAppStyle::GetColor("ValidatorStateNormal");
+		}
+	}
+
+	// A shape per state, so the status reads without relying on red vs green alone.
+	static const FSlateBrush* GetStateIcon(EValidationStates InState)
+	{
+		switch (InState)
+		{
+		case EValidationStates::Failed:
+		case EValidationStates::Timeout:        return FAppStyle::Get().GetBrush("Icons.X");
+		case EValidationStates::Valid:          return FAppStyle::Get().GetBrush("Icons.Check");
+		case EValidationStates::Running:        return FAppStyle::Get().GetBrush("Icons.Refresh");
+		case EValidationStates::Skipped:
+		case EValidationStates::Not_Applicable:
+		case EValidationStates::Disabled:       return FAppStyle::Get().GetBrush("Icons.Minus");
+		case EValidationStates::Queued:
+		case EValidationStates::Not_Run:
+		default:                                return FAppStyle::Get().GetBrush("Icons.FilledCircle");
+		}
+	}
+
+	// e.g. "1 failed, 2 running, 7 valid". Buckets follow the auto-sort order and empty ones are left out.
+	static FString BuildSectionSummary(const TArray<TWeakPtr<const FValidatorBase>>& InValidators)
+	{
+		int32 Failed = 0, Running = 0, Queued = 0, NotRun = 0, Valid = 0, Skipped = 0, NotApplicable = 0, Disabled = 0;
+
+		for (const TWeakPtr<const FValidatorBase>& Validator : InValidators)
+		{
+			const TSharedPtr<const FValidatorBase> Pinned = Validator.Pin();
+			if (!Pinned.IsValid())
+			{
+				continue;
+			}
+
+			switch (Pinned->GetValidatorState())
+			{
+			case EValidationStates::Failed:
+			case EValidationStates::Timeout:        ++Failed; break;
+			case EValidationStates::Running:        ++Running; break;
+			case EValidationStates::Queued:         ++Queued; break;
+			case EValidationStates::Valid:          ++Valid; break;
+			case EValidationStates::Skipped:        ++Skipped; break;
+			case EValidationStates::Not_Applicable: ++NotApplicable; break;
+			case EValidationStates::Disabled:       ++Disabled; break;
+			case EValidationStates::Not_Run:
+			default:                                ++NotRun; break;
+			}
+		}
+
+		TArray<FString> Parts;
+		auto AddPart = [&Parts](int32 InCount, const TCHAR* InLabel)
+		{
+			if (InCount > 0)
+			{
+				Parts.Add(FString::Printf(TEXT("%d %s"), InCount, InLabel));
+			}
+		};
+
+		AddPart(Failed, TEXT("failed"));
+		AddPart(Running, TEXT("running"));
+		AddPart(Queued, TEXT("queued"));
+		AddPart(NotRun, TEXT("not run"));
+		AddPart(Valid, TEXT("valid"));
+		AddPart(Skipped, TEXT("skipped"));
+		AddPart(NotApplicable, TEXT("not applicable"));
+		AddPart(Disabled, TEXT("disabled"));
+
+		return FString::Join(Parts, TEXT(", "));
 	}
 };
 
@@ -300,6 +395,20 @@ void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InV
 				SNew(STextBlock)
 					.Text_Lambda([DisplayName = InDisplayName] {return FText::FromName(DisplayName); })
 			]
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				// Every inactive validator is Not Applicable, so a breakdown there adds nothing.
+				SNew(STextBlock)
+					.Visibility_Lambda([this, InDisplayName] { return InDisplayName.IsEqual(ActiveSection) ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Text_Lambda([this, DisplayName = InDisplayName]
+						{
+							const FString Summary = ValidatorStatusDisplay::BuildSectionSummary(Validators.FindOrAdd(DisplayName));
+							return Summary.IsEmpty() ? FText::GetEmpty() : FText::FromString(FString::Printf(TEXT("(%s)"), *Summary));
+						})
+			]
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			[
@@ -460,7 +569,19 @@ public:
 			InOwnerTable
 		);
 	}
-	
+
+	virtual const FSlateBrush* GetBorder() const override
+	{
+		// STableRow only draws its hovered brush when selection is allowed, and this list uses ESelectionMode::None. Hover is checked before the base
+		// class so it still shows if selection is ever enabled.
+		if (IsHovered())
+		{
+			return FAppStyle::Get().GetBrush("ValidatorRow.Hovered");
+		}
+
+		return FSuperRowType::GetBorder();
+	}
+
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
 		TSharedRef<SBorder> box = SNew(SBorder)
@@ -563,6 +684,36 @@ public:
 			{
 				box->SetContent(Name);
 			}
+
+			// The Status column sits far to the right, so repeat the status next to the name as a full-height stripe plus an icon.
+			return SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor_Lambda([this] { return ValidatorStatusDisplay::GetStateColor(*Node.Pin()); })
+					.Padding(0.f)
+					[
+						SNew(SBox)
+						.WidthOverride(3.f)
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.f, 0.f, 4.f, 0.f)
+				[
+					SNew(SImage)
+					.DesiredSizeOverride(FVector2D(12.f, 12.f))
+					.Image_Lambda([this] { return ValidatorStatusDisplay::GetStateIcon(Node.Pin()->GetValidatorState()); })
+					.ColorAndOpacity_Lambda([this] { return ValidatorStatusDisplay::GetStateColor(*Node.Pin()); })
+				]
+				+SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				[
+					box
+				];
 		}
 		else if (InColumnName == ValidatorsColumns::Required)
 		{
@@ -597,24 +748,7 @@ public:
 					SNew(STextBlock)
 					.Cursor(EMouseCursor::Hand)
 					.Text_Lambda([this]() { return FText::FromString(Node.Pin()->GetStatusText()); })
-					.ColorAndOpacity_Lambda([this]{
-						switch(Node.Pin()->GetValidatorState())
-						{
-						case EValidationStates::Failed:
-						case EValidationStates::Timeout:
-							return Node.Pin()->Definition->IsRequired ? FAppStyle::GetColor("ValidatorStateFail") : FAppStyle::GetColor("ValidatorStateWarning");
-						case EValidationStates::Valid:
-						case EValidationStates::Skipped:
-						case EValidationStates::Not_Applicable:
-							return FAppStyle::GetColor("ValidatorStateSuccess");
-						case EValidationStates::Running:
-							return FAppStyle::GetColor("ValidatorStateWarning");
-						case EValidationStates::Disabled:
-							return FAppStyle::GetColor("ValidatorStateDisabled");
-						case EValidationStates::Not_Run:
-						default:
-							return FAppStyle::GetColor("ValidatorStateNormal");
-						}})
+					.ColorAndOpacity_Lambda([this] { return ValidatorStatusDisplay::GetStateColor(*Node.Pin()); })
 				]
 			);
 		}

@@ -2,6 +2,7 @@
 
 #include "View/SubmitToolStyle.h"
 
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleMacros.h"
@@ -115,6 +116,9 @@ FSubmitToolStyle::FSubmitToolStyle() : FSlateStyleSet(StyleName)
 	Set("ValidatorStateSuccess", FStyleColors::Success.GetSpecifiedColor());
 	Set("ValidatorStateDisabled", FStyleColors::AccentGray.GetSpecifiedColor());
 	Set("ValidatorStateNormal", FStyleColors::AccentBlue.GetSpecifiedColor());
+
+	// Neutral on purpose, so it doesn't compete with the ValidatorState* colors in the Status column.
+	Set("ValidatorRow.Hovered", new FSlateRoundedBoxBrush(FStyleColors::SelectHover, 2.0f, FLinearColor(1.0f, 1.0f, 1.0f, 0.15f), 1.0f));
 	static const FSlateColor& TabFlashColor = MakeShared<FLinearColor>(COLOR("18A0FBFF"));
 	FLinearColor DockColor_Active(FColor(62, 62, 62));
 	
