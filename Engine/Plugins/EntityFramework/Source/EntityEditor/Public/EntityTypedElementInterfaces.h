@@ -4,6 +4,7 @@
 
 #include "Elements/Framework/TypedElementSelectionSet.h" // FTypedElementSelectionCustomization
 #include "Elements/Framework/TypedElementAssetEditorToolkitHostMixin.h"
+#include "Elements/Framework/TypedElementViewportInteraction.h"
 #include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "Elements/Interfaces/TypedElementAssetDataInterface.h"
 #include "Elements/Interfaces/TypedElementDetailsInterface.h"
@@ -157,6 +158,23 @@ public:
 	ENTITYEDITOR_API virtual TSharedPtr<FWorldElementPasteImporter> GetPasteImporter() override;
 	ENTITYEDITOR_API virtual bool IsElementInConvexVolume(const FTypedElementHandle& Handle, const FConvexVolume& InVolume, bool bMustEncompassEntireElement = false) override;
 	ENTITYEDITOR_API virtual bool IsElementInBox(const FTypedElementHandle& Handle, const FBox& InBox, bool bMustEncompassEntireElement = false) override;
+};
+
+/**
+ * Handles gizmo movement of verse entities to avoid full reinitialization during a gizmo drag.
+ */
+class FEntityElementEditorViewportInteractionCustomization : public FTypedElementViewportInteractionCustomization
+{
+public:
+	ENTITYEDITOR_API virtual void GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle,
+		const UE::Widget::EWidgetMode InWidgetMode,
+		const EAxisList::Type InDragAxis,
+		const FInputDeviceState& InInputState,
+		const FTransform& InDeltaTransform,
+		const FVector& InPivotLocation) override;
+	ENTITYEDITOR_API virtual void GizmoManipulationStopped(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle,
+		const UE::Widget::EWidgetMode InWidgetMode,
+		const ETypedElementViewportInteractionGizmoManipulationType InManipulationType) override;
 };
 
 /**

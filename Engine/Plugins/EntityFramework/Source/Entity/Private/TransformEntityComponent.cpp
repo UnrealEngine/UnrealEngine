@@ -1328,6 +1328,31 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 	}
 }
 
+#if WITH_EDITOR
+void UE::SceneGraphAPI::NotifyTransformEditComplete(TNotNull<verse::transform_component*> TransformComp)
+{
+	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
+	{
+		FName UEVerseLocalTransformName = ::Verse::Names::VersePropToUEFName(TEXT("LocalTransformInternal"));
+		FProperty* TransformProperty = verse::transform_component::StaticClass()->FindPropertyByName(UEVerseLocalTransformName);
+		if (!ensureMsgf(TransformProperty, TEXT("Expecting to have a LocalTransform property")))
+		{
+			return;
+		}
+
+		FEditPropertyChain Chain;
+		Chain.AddTail(TransformProperty);
+		TransformComp->PreEditChange(Chain);
+
+		FPropertyChangedEvent Event(TransformProperty);
+		FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
+		TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
+
+		TransformComp->MarkPackageDirty();
+	}
+}
+#endif // WITH_EDITOR
+
 void UE::SceneGraphAPI::SetOriginOnTransformComponent(TNotNull<verse::transform_component*> TransformComp, TInterfaceInstance<verse::origin> NewOrigin)
 {
 #if WITH_EDITOR

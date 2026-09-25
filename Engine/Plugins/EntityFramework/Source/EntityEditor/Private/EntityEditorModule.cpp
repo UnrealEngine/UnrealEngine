@@ -53,6 +53,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "LevelEditorMenuContext.h"
+#include "LevelEditorViewport.h" // FLevelEditorViewportClient
 #include "LevelEntity.h"
 #include "Origin.h"
 #include "SceneGraphUtil.h"
@@ -1110,6 +1111,44 @@ void FEntityEditorModule::PlugIntoTypedElementSelection()
 
 	// Keep the level editor scope root pointing at the current level's level_entity as maps change.
 	LevelEditorMapChangedHandle = LevelEditorModule.OnMapChanged().AddRaw(this, &FEntityEditorModule::OnLevelEditorMapChanged);
+
+	// Hook in our gizmo customization. This has to be done per viewport client, so we have to do this
+	//  whenever new viewports are created.
+	if (GEditor)
+	{
+		RegisterGizmoCustomization();
+		LevelViewportClientListChangedHandle = GEditor->OnLevelViewportClientListChanged().AddRaw(this, &FEntityEditorModule::RegisterGizmoCustomization);
+	}
+}
+
+void FEntityEditorModule::RegisterGizmoCustomization()
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	const TArray<FLevelEditorViewportClient*>& CurrentViewportClients = GEditor->GetLevelViewportClients();
+
+	// It's not that important because a re-registration just stomps the existing one, but we keep a set of clients
+	//  for which we've already registered to avoid redoing it.
+	// Remove entries in the set for clients that are no longer in list.
+	ViewportClientsWithGizmoCustomization = ViewportClientsWithGizmoCustomization.Intersect(TSet<FLevelEditorViewportClient*>(CurrentViewportClients));
+
+	// Add customization for any clients that we don't already have in our set
+	for (FLevelEditorViewportClient* ViewportClient : CurrentViewportClients)
+	{
+		if (!ViewportClient)
+		{
+			continue;
+		}
+		bool bAlreadyInSet = false;
+		ViewportClientsWithGizmoCustomization.Add(ViewportClient, &bAlreadyInSet);
+		if (!bAlreadyInSet)
+		{
+			ViewportClient->RegisterInterfaceCustomizationByTypeName(UE::EntityTypedElementSupport::NAME_Entity, MakeUnique<FEntityElementEditorViewportInteractionCustomization>());
+		}
+	}
 }
 
 void FEntityEditorModule::PlugIntoPropertyMatrix()
@@ -1252,6 +1291,20 @@ void FEntityEditorModule::ShutdownModule()
 			LevelEditorModule->OnMapChanged().Remove(LevelEditorMapChangedHandle);
 		}
 	}
+
+	if (GEditor)
+	{
+		GEditor->OnLevelViewportClientListChanged().Remove(LevelViewportClientListChangedHandle);
+
+		for (FLevelEditorViewportClient* ViewportClient : ViewportClientsWithGizmoCustomization)
+		{
+			if (ViewportClient)
+			{
+				ViewportClient->UnregisterInterfaceCustomizationByTypeName(UE::EntityTypedElementSupport::NAME_Entity);
+			}
+		}
+	}
+	ViewportClientsWithGizmoCustomization.Empty();
 
 	if (DropOntoContentBrowserHandle.IsValid())
 	{

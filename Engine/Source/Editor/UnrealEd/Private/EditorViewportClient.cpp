@@ -7202,6 +7202,16 @@ FMatrix FEditorViewportClient::CalcViewRotationMatrix(const FRotator& InViewRota
 	}
 }
 
+void FEditorViewportClient::RegisterInterfaceCustomizationByTypeName(const FName InElementTypeName, TUniquePtr<FTypedElementViewportInteractionCustomization>&& InInterfaceCustomization)
+{
+	ViewportInteraction->RegisterInterfaceCustomizationByTypeName(InElementTypeName, MoveTemp(InInterfaceCustomization));
+}
+
+void FEditorViewportClient::UnregisterInterfaceCustomizationByTypeName(const FName InElementTypeName)
+{
+	ViewportInteraction->UnregisterInterfaceCustomizationByTypeName(InElementTypeName);
+}
+
 void FEditorViewportClient::EnableOverrideEngineShowFlags(TUniqueFunction<void(FEngineShowFlags&)> OverrideFunc)
 {
 	OverrideShowFlagsFunc = MoveTemp(OverrideFunc);

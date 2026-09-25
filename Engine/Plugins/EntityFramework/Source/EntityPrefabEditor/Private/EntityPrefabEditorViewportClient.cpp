@@ -13,6 +13,7 @@
 #include "Elements/Component/ComponentElementData.h"
 #include "Entity.h"
 #include "EntityProxyActor.h"
+#include "EntityTypedElementInterfaces.h"
 #include "EntityTypedElementSupport.h"
 #include "EngineUtils.h"
 #include "HitProxies.h"
@@ -455,6 +456,12 @@ void FEntityPrefabEditorViewportClient::InitializeViewportInteraction()
 		TUniquePtr<FEntityComponentElementEditorViewportInteractionCustomization> ComponentCustomization = MakeUnique<FEntityComponentElementEditorViewportInteractionCustomization>();
 		ComponentCustomization->SetToolkitHost(ModeTools->GetToolkitHost().Get());
 		ViewportInteraction->RegisterInterfaceCustomizationByTypeName(NAME_Components, MoveTemp(ComponentCustomization));	// Note: using NAME_Components to catch UEntityProxyActorComponent, not NAME_Component
+	}
+
+	{
+		TUniquePtr<FEntityElementEditorViewportInteractionCustomization> EntityCustomization = MakeUnique<FEntityElementEditorViewportInteractionCustomization>();
+		EntityCustomization->SetToolkitHost(ModeTools->GetToolkitHost().Get());
+		ViewportInteraction->RegisterInterfaceCustomizationByTypeName(UE::EntityTypedElementSupport::NAME_Entity, MoveTemp(EntityCustomization));
 	}
 }
 

@@ -14,6 +14,7 @@
 extern ENTITYEDITOR_API int32 GbEnableAssetComponentSupport;
 
 class FVerseClassComboEntry;
+class FLevelEditorViewportClient;
 class FPlacementModeID;
 class FEntityContextMenu;
 class FEntitySubobjectContextMenu;
@@ -103,6 +104,8 @@ private:
 	void SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHandle RootEntityRow);
 	void OnLevelEditorMapChanged(UWorld* World, EMapChangeType ChangeType);
 
+	void RegisterGizmoCustomization();
+
 	FDelegateHandle EditorInitializedHandle;
 	FDelegateHandle LevelEditorCreatedHandle;
 	FDelegateHandle PlacementCategoryRefreshHandle;
@@ -112,6 +115,9 @@ private:
 	FDelegateHandle ObjectsReplacedHandle;
 	FDelegateHandle TedsUiOverrideChangedHandle;
 	FDelegateHandle LevelEditorMapChangedHandle;
+	FDelegateHandle LevelViewportClientListChangedHandle;
+
+	TSet<FLevelEditorViewportClient*> ViewportClientsWithGizmoCustomization;
 
 	void HandleDetailsPanelRowExtension(
 		const FOnGenerateGlobalRowExtensionArgs& InArgs,

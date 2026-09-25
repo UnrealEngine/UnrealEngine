@@ -51,6 +51,9 @@ public:
 	UE_API virtual void MirrorElement(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const FVector& InMirrorScale, const FVector& InPivotLocation);
 	UE_API virtual bool GetFocusBounds(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, FBoxSphereBounds& OutBounds);
 	UE_API virtual bool GetScaleForGizmo(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, FVector& OutScale);
+
+	// Reusable part of GizmoManipulationDeltaUpdate
+	static UE_API FTransform ApplyGizmoDeltaTransform(const FTransform& InWorldTransform, const FTransform& InDeltaTransform, const FVector& InPivotLocation);
 };
 
 /**

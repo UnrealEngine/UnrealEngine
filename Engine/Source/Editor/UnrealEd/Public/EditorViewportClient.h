@@ -41,6 +41,7 @@ class FEdMode;
 class FMouseDeltaTracker;
 class FPreviewScene;
 struct FTypedElementHandle;
+class FTypedElementViewportInteractionCustomization;
 class IAssetFactoryInterface;
 class SEditorViewport;
 class UActorFactory;
@@ -1056,6 +1057,15 @@ public:
 	 * Computes a matrix to use for viewport location and rotation
 	 */
 	UNREALED_API virtual FMatrix CalcViewRotationMatrix(const FRotator& InViewRotation) const;
+
+	/**
+	* Registers an interface customization for gizmo/viewport interaction for the specified typed element type.
+	*/
+	UE_EXPERIMENTAL(6.0, "This API may change")
+	UNREALED_API void RegisterInterfaceCustomizationByTypeName(const FName InElementTypeName, TUniquePtr<FTypedElementViewportInteractionCustomization>&& InInterfaceCustomization);
+
+	UE_EXPERIMENTAL(6.0, "This API may change")
+	UNREALED_API void UnregisterInterfaceCustomizationByTypeName(const FName InElementTypeName);
 
 protected:
 

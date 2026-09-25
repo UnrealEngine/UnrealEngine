@@ -345,6 +345,14 @@ namespace UE::SceneGraphAPI
 		const ETransformElements TransformedElements = ETransformElements::All,
 		bool bInteractive = false);
 
+#if WITH_EDITOR
+	/**
+	 * Fires the PreEditChange/PostEditChangeChainProperty pair for a transform_component's local transform,
+	 *  despite the transform not changing. This can be used after an interactive change (which avoids entity
+	 *  reinitialization) to do the appropriate reinitialization at the end.
+	 */
+	ENTITY_API void NotifyTransformEditComplete(TNotNull<verse::transform_component*> TransformComp);
+#endif // WITH_EDITOR
 
 	/**
 	 * Sets the origin on the specified transform component.

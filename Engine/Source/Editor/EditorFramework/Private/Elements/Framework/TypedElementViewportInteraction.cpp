@@ -56,48 +56,57 @@ void FTypedElementViewportInteractionCustomization::GizmoManipulationStarted(con
 	InElementWorldHandle.NotifyMovementStarted();
 }
 
+FTransform FTypedElementViewportInteractionCustomization::ApplyGizmoDeltaTransform(const FTransform& InWorldTransform, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
+{
+	FTransform ElementWorldTransform = InWorldTransform;
+
+	// Apply delta rotation around the pivot location
+	{
+		const FQuat DeltaRotation = InDeltaTransform.GetRotation();
+		if (!DeltaRotation.Rotator().IsZero())
+		{
+			const FQuat ActorQ =  ElementWorldTransform.GetRotation();
+			const FQuat ResultQ = DeltaRotation * ActorQ;
+			ElementWorldTransform.SetRotation(ResultQ.GetNormalized());
+
+			FVector ElementLocation = ElementWorldTransform.GetTranslation();
+			ElementLocation -= InPivotLocation;
+			ElementLocation = FRotationMatrix::Make(DeltaRotation).TransformPosition(ElementLocation);
+			ElementLocation += InPivotLocation;
+			ElementWorldTransform.SetTranslation(ElementLocation);
+		}
+	}
+
+	// Apply delta translation
+	{
+		const FVector DeltaTranslation = InDeltaTransform.GetTranslation();
+		ElementWorldTransform.SetTranslation(ElementWorldTransform.GetTranslation() + DeltaTranslation);
+	}
+
+	// Apply delta scaling around the pivot location
+	{
+		const FVector DeltaScale3D = InDeltaTransform.GetScale3D();
+		if (!DeltaScale3D.IsNearlyZero(0.000001f))
+		{
+			ElementWorldTransform.SetScale3D(ElementWorldTransform.GetScale3D() + DeltaScale3D);
+
+			FVector ElementLocation = ElementWorldTransform.GetTranslation();
+			ElementLocation -= InPivotLocation;
+			ElementLocation += FScaleMatrix::Make(DeltaScale3D).TransformPosition(ElementLocation);
+			ElementLocation += InPivotLocation;
+			ElementWorldTransform.SetTranslation(ElementLocation);
+		}
+	}
+
+	return ElementWorldTransform;
+}
+
 void FTypedElementViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
 	FTransform ElementWorldTransform;
 	if (InElementWorldHandle.GetWorldTransform(ElementWorldTransform))
 	{
-		// Apply delta rotation around the pivot location
-		{
-			const FQuat DeltaRotation = InDeltaTransform.GetRotation();
-			if (!DeltaRotation.Rotator().IsZero())
-			{
-				const FQuat ActorQ =  ElementWorldTransform.GetRotation();
-				const FQuat ResultQ = DeltaRotation * ActorQ;
-				ElementWorldTransform.SetRotation(ResultQ.GetNormalized());
-
-				FVector ElementLocation = ElementWorldTransform.GetTranslation();
-				ElementLocation -= InPivotLocation;
-				ElementLocation = FRotationMatrix::Make(DeltaRotation).TransformPosition(ElementLocation);
-				ElementLocation += InPivotLocation;
-				ElementWorldTransform.SetTranslation(ElementLocation);
-			}
-		}
-
-		// Apply delta translation
-		{
-			const FVector DeltaTranslation = InDeltaTransform.GetTranslation();
-			ElementWorldTransform.SetTranslation(ElementWorldTransform.GetTranslation() + DeltaTranslation);
-		}
-
-		// Apply delta scaling around the pivot location
-		{
-			const FVector DeltaScale3D = InDeltaTransform.GetScale3D();
-			if (!DeltaScale3D.IsNearlyZero(0.000001f))
-			{
-				ElementWorldTransform.SetScale3D(ElementWorldTransform.GetScale3D() + DeltaScale3D);
-
-				FVector ElementLocation = ElementWorldTransform.GetTranslation();
-				ElementLocation -= InPivotLocation;
-				ElementLocation += FScaleMatrix::Make(DeltaScale3D).TransformPosition(ElementLocation);
-				ElementLocation += InPivotLocation;
-				ElementWorldTransform.SetTranslation(ElementLocation);
-			}
-		}
+		ElementWorldTransform = ApplyGizmoDeltaTransform(ElementWorldTransform, InDeltaTransform, InPivotLocation);
 
 		InElementWorldHandle.SetWorldTransform(ElementWorldTransform);
 		InElementWorldHandle.NotifyMovementOngoing();

@@ -29,6 +29,7 @@
 #include "IForwardsSelectionToTypedElement.h"
 #include "LevelEntity.h" // TODO: remove when not using actor proxy
 #include "MeshEntityComponent.h"
+#include "Misc/ITransaction.h" // GUndo usage
 #include "PhysicsEntityComponent.h"
 #include "PrimitiveSceneProxy.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
@@ -1257,6 +1258,63 @@ void UEntityElementWorldInterface::NotifyMovementEnded(const FTypedElementHandle
 	}
 
 	// TODO: Actors do more here, including PostEditMove and marking the package as dirty.
+}
+
+void FEntityElementEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle,
+	const UE::Widget::EWidgetMode InWidgetMode,
+	const EAxisList::Type InDragAxis,
+	const FInputDeviceState& InInputState,
+	const FTransform& InDeltaTransform,
+	const FVector& InPivotLocation)
+{
+	verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementWorldHandle);
+	verse::transform_component* TransformComponent = Entity ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	if (!TransformComponent)
+	{
+		FTypedElementViewportInteractionCustomization::GizmoManipulationDeltaUpdate(InElementWorldHandle, InWidgetMode, InDragAxis, InInputState, InDeltaTransform, InPivotLocation);
+		return;
+	}
+
+	if (GUndo && !GUndo->ContainsObject(TransformComponent))
+	{
+		// It's tempting to do this in GizmoManipulationStarted with a bAlwaysMarkModified=false, but that currently
+		//  happens to not always be called inside a transaction in the legacy gizmo case.
+		TransformComponent->Modify();
+	}
+
+	FTransform ElementWorldTransform = ApplyGizmoDeltaTransform(TransformComponent->GetGlobalFTransform(), InDeltaTransform, InPivotLocation);
+
+	// Only override the elements of the transform that actually changed
+	const ETransformElements ChangedElements = GetChangedTransformElements(TransformComponent->GetGlobalFTransform(), ElementWorldTransform);
+	if (ChangedElements != ETransformElements::None)
+	{
+		// Avoid reinitialization, which will happen in GizmoManipulationStopped via NotifyTransformEditComplete
+		constexpr bool bInteractive = true;
+
+		UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, ElementWorldTransform, ChangedElements, bInteractive);
+	}
+
+	InElementWorldHandle.NotifyMovementOngoing();
+}
+
+void FEntityElementEditorViewportInteractionCustomization::GizmoManipulationStopped(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle,
+	const UE::Widget::EWidgetMode InWidgetMode,
+	const ETypedElementViewportInteractionGizmoManipulationType InManipulationType)
+{
+	FTypedElementViewportInteractionCustomization::GizmoManipulationStopped(InElementWorldHandle, InWidgetMode, InManipulationType);
+
+	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
+	{
+		// Don't need to issue the notification if we clicked the gizmo without actually dragging it
+		return;
+	}
+
+	verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementWorldHandle);
+	verse::transform_component* TransformComponent = Entity ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	if (TransformComponent)
+	{
+		UE::SceneGraphAPI::NotifyTransformEditComplete(TransformComponent);
+	}
 }
 
 bool UEntityElementWorldInterface::CanDeleteElement(const FTypedElementHandle& InElementHandle)
