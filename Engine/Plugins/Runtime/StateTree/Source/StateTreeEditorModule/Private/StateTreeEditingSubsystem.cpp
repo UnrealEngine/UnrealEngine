@@ -9,6 +9,7 @@
 #include "StateTreeCompilerManager.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorResult.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorDataExtension.h"
@@ -48,15 +49,20 @@ bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateT
 
 bool UStateTreeEditingSubsystem::K2_CompileStateTree(UStateTree* InStateTree)
 {
+	return K2_CompileStateTreeWithResult(InStateTree).bSuccess;
+}
+
+FStateTreeEditorResult UStateTreeEditingSubsystem::K2_CompileStateTreeWithResult(UStateTree* InStateTree)
+{
 	if (InStateTree == nullptr)
 	{
-		return false;
+		return FStateTreeEditorResult::MakeFailure(NSLOCTEXT("StateTreeEditor", "CompileNoAsset", "No StateTree asset was given."));
 	}
 
 	FStateTreeCompilerLog CompilerLog;
 	const bool bSuccess = CompileStateTree(InStateTree, CompilerLog);
-	// TODO: Check if CompilerLog needs to be added to the engine log if compilation fails
-	return bSuccess;
+
+	return FStateTreeEditorResult::MakeFromLog(bSuccess, CompilerLog);
 }
 
 bool UStateTreeEditingSubsystem::NeedsRecompile(TNotNull<const UStateTree*> InStateTree)

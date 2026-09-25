@@ -15,6 +15,7 @@ class SWidget;
 class FStateTreeViewModel;
 class FUICommandList;
 struct FStateTreeCompilerLog;
+struct FStateTreeEditorResult;
 
 UCLASS(MinimalAPI)
 class UStateTreeEditingSubsystem : public UEditorSubsystem
@@ -48,8 +49,16 @@ public:
 	static UE_API bool CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog);
 
 	/** Compile the state tree asset. */
-	UFUNCTION(BlueprintCallable, Category = "StateTree", Meta = (DisplayName = "Compile", ScriptName = "Compile"))
+	UE_DEPRECATED(5.9, "Use K2_CompileStateTreeWithResult, which reports the compiler's messages.")
+	UFUNCTION(BlueprintCallable, Category = "StateTree", Meta = (DisplayName = "Compile (Deprecated)", ScriptName = "Compile", DeprecatedFunction, DeprecationMessage = "Use Compile With Result, which reports the compiler's messages."))
 	UE_API bool K2_CompileStateTree(UStateTree* InStateTree);
+
+	/**
+	 * Compile the state tree asset.
+	 * @return the compiler's verdict and diagnostics. Failure always includes a message, including for a null asset.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", Meta = (DisplayName = "Compile With Result", ScriptName = "CompileWithResult"))
+	UE_API FStateTreeEditorResult K2_CompileStateTreeWithResult(UStateTree* InStateTree);
 
 	/** Whether the state tree asset is dirty and requires a compilation. */
 	static UE_API bool NeedsRecompile(TNotNull<const UStateTree*> InStateTree);
