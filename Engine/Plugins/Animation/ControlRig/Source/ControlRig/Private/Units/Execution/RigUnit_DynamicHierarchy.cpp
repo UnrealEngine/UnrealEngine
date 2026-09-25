@@ -130,10 +130,48 @@ FRigUnit_SetDefaultParent_Execute()
 		return;
 	}
 
+	const FRigElementKey ChildKey = ChildElement->GetKey();
+	const FRigElementKey ParentKey = ParentElement->GetKey();
+
+	bool bIsExistingParent = false;
+	FName ParentLabel = NAME_None;
+	TArray<FRigElementKeyWithLabel> OtherParents;
+	if(const FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(ChildElement))
+	{
+		for(const FRigElementParentConstraintTopology& ParentConstraint : ExecuteContext.Hierarchy->GetRigElementParentConstraintsTopology(MultiParentElement))
+		{
+			const FRigElementKey ConstraintParentKey = ParentConstraint.GetParentElementKey();
+			if(ConstraintParentKey == ParentKey)
+			{
+				bIsExistingParent = true;
+				ParentLabel = ParentConstraint.GetDisplayLabel();
+			}
+			else
+			{
+				OtherParents.Emplace(ConstraintParentKey, ParentConstraint.GetDisplayLabel());
+			}
+		}
+	}
+
 	FRigHierarchyEnableControllerBracket EnableController(ExecuteContext.Hierarchy, true);
 	if(URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true))
 	{
-		Controller->AddParent(ChildElement->GetKey(), ParentElement->GetKey(), 1.0, true, ERemoveAllParents::Yes, NAME_None, false);
+		if(bIsExistingParent)
+		{
+			// AddParent rejects a parent the child already has, and there is no way to reorder the
+			// constraints, so they are rebuilt with the existing parent first. The other parents stay
+			// available as spaces.
+			Controller->RemoveAllParents(ChildKey, true, false);
+			Controller->AddParent(ChildKey, ParentKey, 1.f, true, ParentLabel, false);
+			for(const FRigElementKeyWithLabel& OtherParent : OtherParents)
+			{
+				Controller->AddParent(ChildKey, OtherParent.Key, 0.f, true, OtherParent.Label, false);
+			}
+		}
+		else
+		{
+			Controller->AddParent(ChildKey, ParentKey, 1.0, true, ERemoveAllParents::Yes, NAME_None, false);
+		}
 	}
 }
 
