@@ -181,6 +181,11 @@ public:
 		Action->PostCreationDelegate = MoveTemp(PostCreationDelegate);
 		ActionMenuBuilder.AddAction(Action);
 	}
+
+	virtual EMaterialValueType GetMaterialPinValueType(UEdGraphPin const* MaterialPin) const override
+	{
+		return UMaterialGraphSchema::GetMaterialIOValueType(MaterialPin);
+	}
 };
 
 static FEditorMaterialGraphProviderImpl GMaterialGraphProviderImpl;

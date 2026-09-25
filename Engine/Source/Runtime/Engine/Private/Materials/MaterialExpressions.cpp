@@ -333,6 +333,7 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "Editor/IEditorMiscProvider.h"
 #include "Editor/IEditorMaterialGraphProvider.h"
 #else
@@ -23459,9 +23460,33 @@ void UMaterialExpressionConvert::DeletePin(EEdGraphPinDirection PinDirection, in
 
 void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName)
 {
-	// Helper Lambda to Create a Make Node of a specified ConvertType
-	auto CreateMakeNode = [this, &ActionMenuBuilder, &CategoryName](EMaterialExpressionConvertType ConvertType)
+	UEdGraphPin const* FromPin = ActionMenuBuilder.FromPin;
+	const EMaterialValueType FromPinType = FromPin ? GEditorMaterialGraphProvider->GetMaterialPinValueType(FromPin) : EMaterialValueType{};
+
+	// Mirrors FMaterialEditorUtilities::HasCompatibleConnection for a preset with a single input type and a single output type
+	auto CanConnectToFromPin = [FromPin, FromPinType](EMaterialValueType InputType, EMaterialValueType OutputType)
 	{
+		if (!FromPin)
+		{
+			return true;
+		}
+		if (FromPinType == 0)
+		{
+			return false;
+		}
+		return FromPin->Direction == EGPD_Output
+			? CanConnectMaterialValueTypes(InputType, FromPinType)
+			: CanConnectMaterialValueTypes(FromPinType, OutputType);
+	};
+
+	// Helper Lambda to Create a Make Node of a specified ConvertType
+	auto CreateMakeNode = [this, &ActionMenuBuilder, &CategoryName, &CanConnectToFromPin](EMaterialExpressionConvertType ConvertType)
+	{
+		if (!CanConnectToFromPin(MCT_Float1, MaterialExpressionConvertType::ToMaterialValueType(ConvertType)))
+		{
+			return;
+		}
+
 		const int32 NumComponents = MaterialExpressionConvertType::GetComponentCount(ConvertType);
 		const FText ActionName = FText::Format(LOCTEXT("Convert_MakeNode_Name", "Make Vector{0}"), NumComponents);
 		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_MakeNode_Tooltip", "Adds a Make Vector{0} Node"), NumComponents);
@@ -23505,8 +23530,13 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 	CreateMakeNode(EMaterialExpressionConvertType::Vector4);
 
 	// Helper Lambda to Create a Break Node of a specified ConvertType
-	auto CreateBreakNode = [this, &ActionMenuBuilder, &CategoryName](EMaterialExpressionConvertType ConvertType)
+	auto CreateBreakNode = [this, &ActionMenuBuilder, &CategoryName, &CanConnectToFromPin](EMaterialExpressionConvertType ConvertType)
 	{
+		if (!CanConnectToFromPin(MaterialExpressionConvertType::ToMaterialValueType(ConvertType), MCT_Float1))
+		{
+			return;
+		}
+
 		const int32 NumComponents = MaterialExpressionConvertType::GetComponentCount(ConvertType);
 		const FText ActionName = FText::Format(LOCTEXT("Convert_BreakNode_Name", "Break Float{0}"), NumComponents);
 		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_BreakNode_Tooltip", "Adds a Break Float{0} Node"), NumComponents);
