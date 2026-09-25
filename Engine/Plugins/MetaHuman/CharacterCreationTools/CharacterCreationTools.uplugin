@@ -43,6 +43,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "IKRig",
+			"Enabled": true
+		},
+		{
 			"Name": "MetaHumanCollections",
 			"Enabled": true
 		},

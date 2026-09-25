@@ -20,6 +20,7 @@ public class CharacterEditTools : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"IKRig",
 			"SlateCore",
 		});
 	}
