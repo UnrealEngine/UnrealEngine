@@ -11,12 +11,8 @@
 
 namespace rl4 {
 
-// Shared by the DNA factory path and the snapshot load() path. PSDNet::calculate(lod) does, per LOD list:
-//   - inputLODs[lod]:  clampBuffer[idx] = clamp(inputs[idx]); both buffers sized getControlInputCount().
-//   - outputLODs[lod]: psds[outputIndex - psdMinIndex] then, for i in [psd.offset, psd.offset + psd.size),
-//                      clampBuffer[inputIndicesPerPSD[i]]; finally writes inputs[outputIndex].
-// On the factory path the builder derives psds/offsets from consistent data but the index VALUES (raw
-// psdCols) still need bounding; on the restore path everything is deserialized raw.
+// Shared by the DNA factory path and the snapshot load() path. On the factory path the builder derives psds/offsets
+// from consistent data but the index VALUES still need bounding; on the restore path everything is deserialized raw.
 struct PSDNetValidator {
     static bool validate(const Matrix<std::uint16_t>& inputLODs,
                          const Matrix<std::uint16_t>& outputLODs,
@@ -33,9 +29,8 @@ struct PSDNetValidator {
             return false;
         }
 
-        // Each PSD's [offset, offset + size) walks inputIndicesPerPSD; the range must stay within it (offset + size
-        // computed in size_t cannot overflow for uint16-derived members, but the deserialized offset/size are
-        // std::size_t and independent, so bound the sum explicitly against the container).
+        // Each PSD's [offset, offset + size) walks inputIndicesPerPSD; offset and size are independent deserialized
+        // size_t values, so bound the sum against the container without trusting either.
         for (const auto& psd : psds) {
             if ((psd.offset > inputIndicesPerPSD.size()) || (psd.size > (inputIndicesPerPSD.size() - psd.offset))) {
                 return false;
@@ -58,9 +53,8 @@ struct PSDNetValidator {
             }
         }
 
-        // Per-LOD output indices subscript psds[outputIndex - psdMinIndex] and write inputs[outputIndex]. psdMinIndex
-        // is the base of the PSD control section; every output index must fall in [psdMinIndex, psdMaxIndex], map to a
-        // valid psds entry, and stay within the control buffer.
+        // Output indices subscript psds[outputIndex - psdMinIndex] and write inputs[outputIndex]; each must fall in
+        // [psdMinIndex, psdMaxIndex], map to a psds entry, and stay within the control buffer.
         for (std::size_t lod = 0ul; lod < lodCount; ++lod) {
             for (const auto outputIndex : outputLODs[lod]) {
                 if ((outputIndex < psdMinIndex) || (outputIndex > psdMaxIndex)) {

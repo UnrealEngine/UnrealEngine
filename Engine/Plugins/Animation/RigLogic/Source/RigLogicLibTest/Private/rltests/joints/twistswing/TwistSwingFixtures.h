@@ -55,14 +55,12 @@ extern const pma::Matrix<std::uint16_t> twistInputIndices;
 
 namespace input {
 
-// Calculation input values
 extern const Vector<float> values;
 
 }  // namespace input
 
 namespace output {
 
-// Calculation output values
 extern const Vector<Matrix<float>> valuesPerLODPerConfig;
 
 }  // namespace output
@@ -81,12 +79,8 @@ public:
         return 12u;
     }
 
-    // The storage-builder test downcasts the built evaluator to the exact adapter instantiation
-    // its type list names (radians, xyz); pin the metadata accordingly - FakeReader's
-    // value-initialized default unit (degrees) would make the builder pick the <degrees, xyz>
-    // adapter instead, turning that downcast into a mismatched-dynamic-type cast (UBSan vptr
-    // finding). xyz deliberately: it is the only rotation order guaranteed compiled in on every
-    // consumer, so the factory can always construct the asserted type.
+    // The storage-builder test downcasts the built evaluator to the <radians, xyz> adapter its type list names; the
+    // FakeReader default (degrees) would select another type; xyz is the only order compiled in on every consumer.
     dna::RotationUnit getRotationUnit() const override {
         return dna::RotationUnit::radians;
     }

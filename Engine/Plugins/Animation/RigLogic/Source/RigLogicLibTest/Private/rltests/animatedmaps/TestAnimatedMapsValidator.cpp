@@ -7,10 +7,6 @@
 #include "riglogic/conditionaltable/ConditionalTable.h"
 #include "riglogic/riglogic/RigMetadata.h"
 
-// Exercises the shared AnimatedMaps validator (DNA factory path + snapshot load() path). Build minimal valid
-// index arrays, then perturb one input per test and assert rejection. The validator operates on raw arrays so
-// the factory can validate before consuming them.
-
 namespace animatedmapsvalidatortest {
 
 rl4::RigMetadata makeMetadata(rl4::MemoryResource* memRes,
@@ -29,9 +25,7 @@ rl4::Vector<T> makeVector(const T (&values)[N], rl4::MemoryResource* memRes) {
     return rl4::Vector<T>{values, values + N, memRes};
 }
 
-// Builds a well-formed 2-row ConditionalTable through the public ctor (which computes rowCount / interval-skip /
-// range maps consistently, so it is always structurally valid). inputIndices {0,1} < inputCount, outputIndices
-// {0,1} < outputCount.
+// The public ctor derives rowCount / interval-skip / range maps, so the table is always structurally valid.
 rl4::ConditionalTable makeConditionalTable(rl4::MemoryResource* memRes, std::uint16_t inputCount, std::uint16_t outputCount) {
     const std::uint16_t inputIndices[] = {0u, 1u};
     const std::uint16_t outputIndices[] = {0u, 1u};
@@ -135,9 +129,6 @@ TEST(AnimatedMapsValidatorTest, RejectsOutputIndexBeyondAnimatedMapCount) {
     auto meta = animatedmapsvalidatortest::makeMetadata(&memRes, 2u, 4u, 2u);
     ASSERT_FALSE(rl4::AnimatedMapsValidator::validate(lods, in, out, 2u, meta));
 }
-
-// Restore-path overload: (lods, ConditionalTable, metadata). Bounds the LOD row-counts and delegates the table's
-// index + structural checks to ConditionalTableValidator (whose own deep-structural cases live in its own test).
 
 TEST(AnimatedMapsValidatorTest, RestoreAcceptsWellFormedTable) {
     pma::AlignedMemoryResource memRes;

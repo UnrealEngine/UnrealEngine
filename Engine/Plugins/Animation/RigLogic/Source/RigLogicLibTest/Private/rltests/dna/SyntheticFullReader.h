@@ -1,10 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Twin of tools/SyntheticFullReader.h (kept separate so tools/ and tests/ build independently; the
-// tools copy is a standalone dna::Reader while this one layers over FakeReader). Keep the rigs' DATA in
-// sync - the tools copy is what rlsyntheticdna serializes into examples/Synthetic.dna, while this copy is
-// what TestSyntheticDNACoverage.cpp pins the coverage contract against, so a drift between them silently
-// decouples the asset from its contract.
+// Twin of tools/SyntheticFullReader.h (separate so tools/ and tests/ build independently). Keep the rig data
+// identical: the tools copy becomes examples/Synthetic.dna, this copy pins its coverage contract; drift decouples them.
 
 #pragma once
 
@@ -14,23 +11,11 @@
 
 namespace dna {
 
-// The single source of truth for examples/Synthetic.dna: a minimal synthetic rig whose data activates every
-// RigLogic subsystem (all nine evaluator kinds build Concrete) under both the EulerAngles and Quaternions
-// configurations. rlsyntheticdna serializes it; TestSyntheticDNACoverage.cpp pins the contract.
+// A minimal synthetic rig whose data activates every RigLogic subsystem (all nine evaluator kinds build Concrete)
+// under both the EulerAngles and Quaternions configurations.
 //
 // Control input buffer layout (getControlInputCount() == 16):
 //   raw [0,4) | psd [4,6) | ml [6,14) | rbf [14,16)
-//
-// Rig shape:
-//   4 LODs, 4 joints (joint1 quaternion-representation, the rest euler) in 2 joint groups -> both the
-//   BPCM and quaternion evaluators build from the same data; twist+swing setup (merged, same input quad)
-//   drives joint3; ML joints (quaternion-space params) drive joint2 from ML controls; ML behavior is one
-//   explicit 5-op-set graph Gather -> MLP(net0) -> WeightedSum -> MLP(net1, per-LOD row counts) ->
-//   Scatter with mesh-region masks on both MLPs (an explicit ext layer also dodges the DNA writer's
-//   legacy 3-set heuristic that would silently drop it); two RBF solvers (Additive/Euclidean/fixed
-//   radius and Interpolative/Quaternion/automatic radius) share two poses; 2 blend shape channels read
-//   the PSD outputs (which also makes PSDNet's per-LOD lists non-empty); 2 animated maps include a
-//   two-row interval group on map0.
 class SyntheticFullReader : public FakeReader {
 public:
     ~SyntheticFullReader();
@@ -39,10 +24,8 @@ public:
         return {text, std::strlen(text)};
     }
 
-    // ---- Header ----
-    // FakeReader reports file format 2.3; BinaryStreamWriter::setFrom copies that into the output header
-    // and then silently omits every layer newer than it (RBF ext needs 2.5, ML ext 2.6). Report the
-    // newest format so all layers serialize.
+    // FakeReader reports format 2.3, which BinaryStreamWriter::setFrom copies into the output header and then silently
+    // omits every layer newer than it (RBF ext needs 2.5, ML ext 2.6); report the newest format so all layers serialize.
     std::uint16_t getFileFormatGeneration() const override {
         return 2u;
     }
@@ -51,7 +34,6 @@ public:
         return 8u;
     }
 
-    // ---- Descriptor ----
     StringView getName() const override {
         return sv("SampleRig");
     }
@@ -70,7 +52,6 @@ public:
         return 4u;
     }
 
-    // ---- Definition: controls ----
     std::uint16_t getGUIControlCount() const override {
         return 2u;
     }
@@ -91,7 +72,6 @@ public:
         return (index < 4u) ? sv(names[index]) : StringView{};
     }
 
-    // ---- Definition: joints ----
     std::uint16_t getJointCount() const override {
         return 4u;
     }
@@ -116,7 +96,6 @@ public:
         return (index < 4u) ? parents[index] : std::uint16_t{};
     }
 
-    // ---- Definition: blend shape channels ----
     std::uint16_t getBlendShapeChannelCount() const override {
         return 2u;
     }
@@ -136,7 +115,6 @@ public:
         return (lod < 2u) ? ConstArrayView<std::uint16_t>{full, 2ul} : ConstArrayView<std::uint16_t>{coarse, 1ul};
     }
 
-    // ---- Definition: animated maps ----
     std::uint16_t getAnimatedMapCount() const override {
         return 2u;
     }
@@ -156,7 +134,6 @@ public:
         return (lod < 2u) ? ConstArrayView<std::uint16_t>{full, 2ul} : ConstArrayView<std::uint16_t>{coarse, 1ul};
     }
 
-    // ---- Definition: meshes ----
     std::uint16_t getMeshCount() const override {
         return 1u;
     }
@@ -174,7 +151,7 @@ public:
         return {v, 1ul};
     }
 
-    // ---- Definition: neutral joint values (SoA, jointCount floats each; rotations in degrees) ----
+    // Neutral joint values: SoA, jointCount floats each; rotations in degrees.
     ConstArrayView<float> getNeutralJointTranslationXs() const override {
         static const float v[] = {0.0f, 1.0f, 2.0f, 3.0f};
         return {v, 4ul};
@@ -205,9 +182,8 @@ public:
         return {v, 4ul};
     }
 
-    // ---- Behavior: GUI-to-raw mapping (identity, gui i -> raw i; plus a constant row pinning raw3 -
-    // the w component of the quaternion quad raw[0,4) - to 1 across the whole GUI range, so the neutral
-    // pose is the identity quaternion instead of the zero quaternion, whose normalization is NaN) ----
+    // Identity mapping gui i -> raw i, plus a constant row pinning raw3 (the w of the quaternion quad raw[0,4)) to 1
+    // across the whole GUI range, so the neutral pose is the identity quaternion rather than the zero quaternion (NaN).
     ConstArrayView<std::uint16_t> getGUIToRawInputIndices() const override {
         static const std::uint16_t v[] = {0u, 1u, 0u};
         return {v, 3ul};
@@ -238,7 +214,7 @@ public:
         return {v, 3ul};
     }
 
-    // ---- Behavior: PSDs (psd4 = raw0*raw1, psd5 = raw2*raw3; row indices are absolute) ----
+    // psd4 = raw0*raw1, psd5 = raw2*raw3; row indices are absolute.
     std::uint16_t getPSDCount() const override {
         return 2u;
     }
@@ -258,8 +234,7 @@ public:
         return {v, 4ul};
     }
 
-    // ---- Behavior: joints ----
-    // Attr space is 9 per joint (tx..sz). Variable attrs = the union of driven attrs per LOD.
+    // Attr space is 9 per joint (tx..sz); variable attrs are the union of driven attrs per LOD.
     ConstArrayView<std::uint16_t> getJointVariableAttributeIndices(std::uint16_t lod) const override {
         static const std::uint16_t lod01[] = {3u, 4u, 5u, 9u, 12u, 13u, 14u, 18u, 19u, 20u, 21u, 22u, 23u, 30u, 31u, 32u};
         static const std::uint16_t lod2[] = {3u, 4u, 5u, 9u, 12u, 13u, 14u, 18u, 19u, 20u, 21u, 22u, 23u};
@@ -277,10 +252,8 @@ public:
         return 2u;
     }
 
-    // Group 0: euler-representation joint0 rotation rows -> BPCM only.
-    // Group 1: quaternion-representation joint1 - one translation row (BPCM) + a contiguous rx,ry,rz
-    // triple (quaternion evaluator). LOD row counts are prefixes and deliberately shrink at coarse LODs
-    // to exercise unaligned block-walk boundaries.
+    // Group 0: euler joint0 rotation rows (BPCM only). Group 1: quaternion joint1, one translation row (BPCM) plus a
+    // contiguous rx,ry,rz triple (quaternion evaluator); row counts shrink at coarse LODs to hit unaligned block walks.
     ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override {
         static const std::uint16_t g0[] = {3u, 3u, 2u, 2u};
         static const std::uint16_t g1[] = {4u, 4u, 4u, 1u};
@@ -312,8 +285,7 @@ public:
         return (jointGroupIndex == 0u) ? ConstArrayView<std::uint16_t>{g0, 1ul} : ConstArrayView<std::uint16_t>{g1, 1ul};
     }
 
-    // ---- Behavior: blend shape channels (inputs are the PSD outputs, which also feeds PSDNet's
-    // per-LOD registered-control lists) ----
+    // Inputs are the PSD outputs, which also makes PSDNet's per-LOD registered-control lists non-empty.
     ConstArrayView<std::uint16_t> getBlendShapeChannelLODs() const override {
         static const std::uint16_t v[] = {2u, 2u, 1u, 1u};
         return {v, 4ul};
@@ -329,8 +301,7 @@ public:
         return {v, 2ul};
     }
 
-    // ---- Behavior: animated maps (rows 0-1 form an interval group on map0: same input/output pair,
-    // adjacent ranges; row 2 drives map1) ----
+    // Rows 0-1 form an interval group on map0 (same input/output pair, adjacent ranges); row 2 drives map1.
     ConstArrayView<std::uint16_t> getAnimatedMapLODs() const override {
         static const std::uint16_t v[] = {3u, 3u, 1u, 1u};
         return {v, 4ul};
@@ -366,7 +337,6 @@ public:
         return {v, 3ul};
     }
 
-    // ---- Machine learned behavior: ML controls ----
     std::uint16_t getMLControlCount() const override {
         return 8u;
     }
@@ -378,7 +348,6 @@ public:
         return (index < 8u) ? sv(names[index]) : StringView{};
     }
 
-    // ---- Machine learned behavior: neural nets (read through the MLP ops' params) ----
     std::uint16_t getNeuralNetworkCount() const override {
         return 2u;
     }
@@ -473,10 +442,8 @@ public:
         return (neuralNetIndex == 0u) ? ConstArrayView<float>{net0, 48ul} : ConstArrayView<float>{identity8, 64ul};
     }
 
-    // ---- Machine learned behavior ext: the op-set graph ----
-    // 5 sets, one op each: Gather -> MLP(net0) -> WeightedSum -> MLP(net1) -> Scatter. The Gather/Scatter
-    // sets fold into their dependents and are deleted at build; a 5-set shape also cannot match the DNA
-    // writer's 3-set legacy heuristic, so the ext layer always survives serialization.
+    // 5 op sets, one op each: Gather -> MLP(net0) -> WeightedSum -> MLP(net1) -> Scatter. Gather/Scatter fold into their
+    // dependents at build; a 5-set shape also cannot match the DNA writer's 3-set heuristic, so the ext layer survives.
     std::uint16_t getMLTypeCount() const override {
         return 1u;
     }
@@ -571,11 +538,8 @@ public:
         return {zero, 1ul};
     }
 
-    // ---- Machine learned behavior ext: ML joints (drive joint2, quaternion-space ML data) ----
-    // Inputs are control-buffer indices in the ML section; outputs are absolute joint-attribute indices
-    // in the ML model's 10-attrs-per-joint space (JointRotationType = Quaternion): joint2 tx,ty,tz at
-    // 20-22 and qx,qy,qz,qw at 23-26. The rotation quad's control indices (9-12) are consecutive from
-    // the retained base, as the adapter's span-4 read requires.
+    // ML joints drive joint2. Inputs are ML-section control indices; outputs index the ML model's 10-attrs-per-joint
+    // space (tx,ty,tz at 20-22, qx..qw at 23-26). The rotation quad's control indices (9-12) must be consecutive (span-4).
     ConstArrayView<std::uint16_t> getMLJointsInputIndices() const override {
         static const std::uint16_t v[] = {6u, 7u, 8u, 9u, 10u, 11u, 12u};
         return {v, 7ul};
@@ -591,15 +555,13 @@ public:
         return {v, 10ul};
     }
 
-    // TranslationType Vector, RotationType Quaternion, ScaleType Vector; coord sys right/up/front,
-    // rotation signs positive, sequence xyz - all matching the DNA's own descriptor, so the
-    // change-of-basis transformers stay Noop (isCoordSysTransformed == false).
+    // Vector translation, Quaternion rotation, Vector scale; coord sys right/up/front, positive signs, xyz sequence -
+    // all matching the DNA's own descriptor, so the change-of-basis transformers stay Noop.
     ConstArrayView<std::uint16_t> getMLJointsParameterValues() const override {
         static const std::uint16_t v[] = {0u, 1u, 0u, 1u, 2u, 4u, 1u, 1u, 1u, 0u};
         return {v, 10ul};
     }
 
-    // ---- Joint behavior metadata: per-joint representations ----
     TranslationRepresentation getJointTranslationRepresentation(std::uint16_t /*unused*/) const override {
         return TranslationRepresentation::Vector;
     }
@@ -612,7 +574,7 @@ public:
         return ScaleRepresentation::Vector;
     }
 
-    // ---- Twist/swing (identical input quads -> merged into one setup carrying both halves) ----
+    // Identical input quads, so twist and swing merge into one setup carrying both halves.
     std::uint16_t getTwistCount() const override {
         return 1u;
     }
@@ -659,8 +621,7 @@ public:
         return {v, 1ul};
     }
 
-    // ---- RBF (two solvers over the same two poses: Additive/Euclidean/fixed radius and
-    // Interpolative/Quaternion/automatic radius) ----
+    // Two solvers over the same two poses: Additive/Euclidean/fixed radius and Interpolative/Quaternion/automatic radius.
     std::uint16_t getRBFPoseCount() const override {
         return 2u;
     }

@@ -4,6 +4,7 @@
 
 #include "gstests/FixtureReader.h"
 #include "gstests/Fixtures.h"
+#include "gstests/StreamBytes.h"
 #include "gstests/splicedata/MockedArchetypeReader.h"
 #include "gstests/splicedata/MockedRegionAffiliationReader.h"
 
@@ -86,23 +87,5 @@ struct WidenSkinBlock {
         weights[0u][blockIndex] = TiledMatrix2D<16u>{weights[0u][blockIndex].rowCount(), columns, memRes};
     }
 };
-
-// Everything written to the stream so far. Tests that tamper with a dumped pool search this for the bytes to rewrite,
-// then seek the same stream to the offset they found.
-inline std::vector<char> streamContents(MemoryStream* stream) {
-#if defined(__GNUC__) && !defined(__clang__)
-    #pragma GCC diagnostic push
-    #pragma GCC diagnostic ignored "-Wuseless-cast"
-#endif
-    std::vector<char> bytes(static_cast<std::size_t>(stream->size()));
-#if defined(__GNUC__) && !defined(__clang__)
-    #pragma GCC diagnostic pop
-#endif
-    stream->seek(0u);
-    if (!bytes.empty()) {
-        stream->read(bytes.data(), bytes.size());
-    }
-    return bytes;
-}
 
 }  // namespace gs4

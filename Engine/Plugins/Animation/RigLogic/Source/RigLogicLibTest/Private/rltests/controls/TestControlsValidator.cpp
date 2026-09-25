@@ -8,11 +8,6 @@
 #include "riglogic/controls/ControlsValidator.h"
 #include "riglogic/riglogic/RigMetadata.h"
 
-// Exercises the shared Controls validator (DNA factory path + snapshot load() path). Builds a minimal
-// well-formed GUI-to-raw mapping and initial-values set, then perturbs one input per test and asserts rejection.
-// Bounds: inputIndices index the GUI control buffer (guiControlCount); outputIndices and initialValues indices
-// index the control input buffer (controlInputCount = raw + psd + ml + rbf).
-
 namespace controlsvalidatortest {
 
 rl4::RigMetadata makeMetadata(rl4::MemoryResource* memRes, std::uint16_t guiControlCount, std::uint16_t rawControlCount) {
@@ -27,7 +22,6 @@ rl4::Vector<T> makeVector(const T (&values)[N], rl4::MemoryResource* memRes) {
     return rl4::Vector<T>{values, values + N, memRes};
 }
 
-// A single-row GUI-to-raw mapping mapping GUI control `inputIndex` to raw control `outputIndex`.
 rl4::ConditionalTable makeMapping(std::uint16_t inputIndex,
                                   std::uint16_t outputIndex,
                                   std::uint16_t inputCount,

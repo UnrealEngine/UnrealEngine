@@ -136,26 +136,20 @@ InterpolativeRBFSolver::InterpolativeRBFSolver(const RBFSolverRecipe& recipe, Me
     coefficients{memRes} {
     const auto targetCount = targets.size();
     coefficients = Matrix<float>{targetCount, Vector<float>{targetCount, 0.0f, memRes}, memRes};
-    // This can also be optimized, we do not need the actual matrix what we are looking for the inverse matrix
-    // We need to include the diagonal itself, since we can't guarantee that the weight
-    // function returns 1.0 for nodes of the same coordinates.
+    // The diagonal is computed too: the weight function need not return 1.0 for identical coordinates.
 
     for (std::size_t i = {}; i < targetCount; ++i) {
-        // matrix is symmetrical so we only need to calculate right side of the matrix and we ll copy it onto the left
+        // Symmetric: compute the upper triangle and mirror it.
         ArrayView<float> outputWeights{coefficients[i].data() + i, coefficients[i].size() - i};
         const auto& curTarget = targets[i];
         ConstArrayView<AlignedVector<float>> targetView{targets.data() + i, targets.size() - i};
         if (targetView.size() > 0ul) {
             getDistanceWeight(targetView, curTarget, outputWeights, radius);
         }
-        // copying
         for (std::size_t j = i + 1ul; j < targetCount; ++j) {
             coefficients[j][i] = coefficients[i][j];
         }
     }
-    // there are optimized ways of getting inverse of symmetrical matrix
-    // but since this is not in a hot path rather one time call i am not sure if it is
-    // worth it
     invert(coefficients);
 }
 

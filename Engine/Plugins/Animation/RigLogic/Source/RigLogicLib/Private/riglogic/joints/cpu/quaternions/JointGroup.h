@@ -47,10 +47,8 @@ struct JointGroup {
     }
 };
 
-// Validates each quaternion joint-group's deserialized LOD-region sizes and output indices against the group's own
-// owned buffers before evaluation walks them. BoundedInputArchive bounds allocation sizes, not these scalars, so a
-// crafted snapshot could otherwise drive the kernel loops past the buffers. Returns false on any inconsistency so
-// the evaluator's load fails the restore (nullptr + status). Always holds for in-process storage.
+// Bounds each group's deserialized LOD regions and indices against its own buffers before the kernel walks them;
+// BoundedInputArchive caps allocation sizes, not these scalars. False fails the restore. Always holds in-process.
 template<typename T, typename TF512, typename TF256, typename TF128>
 struct StorageValidator {
 
@@ -61,22 +59,18 @@ struct StorageValidator {
             const std::size_t outputCount = group.outputIndices.size();
             const std::size_t paddedRowCount = group.rowCount;
             const std::size_t valueCount = group.values.template size<T>();
-            // The kernel strides the value buffer by jointGroup.colCount per block (QuaternionCalculationStrategy)
-            // while colCount below is inputIndices.size(); a snapshot whose colCount field disagrees would advance
-            // the value pointer past the validated extent. The builder sets colCount to inputIndices.size() exactly.
+            // The kernel strides the value buffer by group.colCount per block; if it disagrees with
+            // inputIndices.size() the value pointer runs past the validated extent.
             if (static_cast<std::size_t>(group.colCount) != colCount) {
                 return false;
             }
-            // rowCount is the block-padded row count (roundUp(outputIndices.size(), PadTo)); the kernel walks the
-            // outputIndices pointer up to the per-LOD sizePaddedToLastFullBlock and strides the value buffer by
-            // colCount per padded block, so both the padded LOD bounds and the value buffer are gated by it. It must
-            // be at least the real (unpadded) output count so the padding never shrinks below the live rows.
+            // rowCount is the block-padded row count gating both the padded LOD bounds and the value buffer;
+            // it must never fall below the live (unpadded) rows.
             if (paddedRowCount < outputCount) {
                 return false;
             }
-            // The kernel reads colCount * paddedRowCount value floats (colCount per padded output row); pin the
-            // value buffer to that extent so a crafted rowCount/colCount cannot drive the value pointer past it.
-            // Division form: the product of two snapshot-derived terms could wrap size_t on 32-bit targets.
+            // The kernel reads colCount * paddedRowCount value floats; division form because the product of two
+            // snapshot-derived terms could wrap size_t on 32-bit targets.
             if ((colCount != 0ul) && (paddedRowCount > (valueCount / colCount))) {
                 return false;
             }
@@ -104,26 +98,22 @@ struct StorageValidator {
                     (region.inputLODs.sizeAlignedTo8 > colCount)) {
                     return false;
                 }
-                // The unpadded LOD size gates the scatter into the joint output buffer and the outputIndices reads
-                // that reach live rows; it must stay within the real outputIndices extent.
+                // The unpadded LOD size gates the output scatter and live outputIndices reads.
                 if (region.outputLODs.size > outputCount) {
                     return false;
                 }
-                // The kernel loops advance the output cursor (and the value pointer with it) in WHOLE blocks
-                // and overshoot an unaligned boundary by up to a block, so every bound below is on the walk the
-                // kernel actually performs (see blockWalkEnd), never on the raw boundary fields - a crafted
-                // boundary strictly within an extent can still drive the cursor past it.
+                // The kernel loops advance in whole blocks and overshoot an unaligned boundary by up to a block,
+                // so every bound below is on the walk actually performed, never on the raw boundary fields.
                 const std::uint64_t fullStep = TF256::size() * 4ull;
                 const std::uint64_t halfStep = TF128::size() * 4ull;
-                // Unlike BPCM, the quaternion outputIndices buffer is NOT padded (exactly outputCount entries),
-                // and the first loop reads FULL blocks of it unmasked - its end cursor must stay within outputCount.
+                // Unlike BPCM, outputIndices is not padded (exactly outputCount entries) and the first loop
+                // reads full blocks of it unmasked.
                 const std::uint64_t secondLast = region.outputLODs.sizePaddedToSecondLastFullBlock;
                 const std::uint64_t loop1End = (secondLast > 0u) ? (((secondLast + fullStep - 1u) / fullStep) * fullStep) : 0u;
                 if (loop1End > outputCount) {
                     return false;
                 }
-                // The masked-block loop reads the live remainder (size % fullStep, whole quaternions) of
-                // outputIndices at each block-strided cursor position; its last read must fit outputCount too.
+                // The masked-block loop reads the live remainder (whole quaternions) at each block-strided cursor.
                 const std::uint64_t paddedLast = region.outputLODs.sizePaddedToLastFullBlock;
                 if (paddedLast > loop1End) {
                     const std::uint64_t loop2End = loop1End + (((paddedLast - loop1End) + fullStep - 1u) / fullStep) * fullStep;
@@ -132,8 +122,7 @@ struct StorageValidator {
                         return false;
                     }
                 }
-                // The value pointer advances colCount per walked row across all three loops; the whole walk must
-                // stay within the block-padded row count that pins the value buffer above.
+                // The value pointer advances colCount per walked row across all three loops.
                 if (blockWalkEnd(region, fullStep, halfStep) > paddedRowCount) {
                     return false;
                 }

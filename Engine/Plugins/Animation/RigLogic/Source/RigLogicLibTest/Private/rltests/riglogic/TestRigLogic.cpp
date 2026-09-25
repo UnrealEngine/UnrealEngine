@@ -37,12 +37,10 @@ protected:
 }  // namespace
 
 TEST_F(RigLogicTest, EvaluateRigInstance) {
-    // Try both approaches
     const float guiControls[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f};
     auto guiBuffer = rigInstance->getGUIControlValues();
     extd::copy(rl4::ConstArrayView<float>{guiControls, 9ul}, guiBuffer);
     rigLogic->mapGUIToRawControls(rigInstance.get());
-    // Regardless that this overwrites the computed gui to raw values
     float rawControls[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f};
     auto rawBuffer = rigInstance->getRawControlValues();
     extd::copy(rl4::ConstArrayView<float>{rawControls, 9ul}, rawBuffer);
@@ -59,8 +57,7 @@ TEST_F(RigLogicTest, AccessJointVariableAttributeIndices) {
         auto actual = rigLogic->getJointVariableAttributeIndices(lod);
         auto expected = rl4::ConstArrayView<std::uint16_t>{rltests::decoded::jointVariableIndices[0ul][lod]};
         ASSERT_EQ(actual.size(), expected.size());
-        // Since implementation relies on std::set which has different implementations across compilers we cannot guarantee order
-        // of elements
+        // Element order is unspecified (built from a std::set, whose iteration order differs across compilers).
         for (const auto attrIndex : expected) {
             ASSERT_NE(std::find(actual.begin(), actual.end(), attrIndex), actual.end());
         }
@@ -127,7 +124,7 @@ TEST_F(RigLogicTest, RestoreRejectsCorruptMagic) {
     rigLogic->dump(dumpedState.get());
     dumpedState->seek(0);
 
-    // Read the full valid dump back into a buffer, then flip a byte in the 4-byte magic prefix.
+    // bytes[0] lies in the 4-byte magic prefix.
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wuseless-cast"
@@ -152,8 +149,7 @@ TEST_F(RigLogicTest, RestoreRejectsVersionMismatch) {
     rigLogic->dump(dumpedState.get());
     dumpedState->seek(0);
 
-    // The 2-byte major format version follows the 4-byte magic; corrupting it simulates a snapshot produced by a different
-    // library version.
+    // Bytes 4-5 are the 2-byte major format version that follows the 4-byte magic.
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wuseless-cast"
@@ -175,10 +171,8 @@ TEST_F(RigLogicTest, RestoreRejectsVersionMismatch) {
 }
 
 TEST_F(RigLogicTest, RestoreRejectsOversizedLengthPrefix) {
-    // A valid header followed by a body whose first length prefix is absurdly large must be rejected by
-    // the bounding archive instead of driving a multi-GB allocation. Reuse a real dump's 8-byte header
-    // (4-byte magic + 2-byte major + 2-byte minor) so the header validation passes, then fill the body
-    // with 0xFF so the first deserialized container length reads as ~4 billion.
+    // A valid 8-byte header (magic + major + minor) followed by an absurdly large length prefix must be rejected by the
+    // bounding archive instead of driving a multi-GB allocation.
     auto dumpedState = pma::makeScoped<trio::MemoryStream>();
     rigLogic->dump(dumpedState.get());
     dumpedState->seek(0);
@@ -189,10 +183,8 @@ TEST_F(RigLogicTest, RestoreRejectsOversizedLengthPrefix) {
 
     auto poisonedStream = pma::makeScoped<trio::MemoryStream>();
     poisonedStream->write(header, headerSize);
-    // The body must be large enough that the fixed-size configuration and metadata fields are followed by
-    // an in-stream 0xFFFFFFFF container-length prefix (rather than a past-EOF read that clamps to zero),
-    // so the bounding archive sees an oversized length and flags it as malformed.
-    // -1 is the all-bits-set (0xFF) byte; written as -1 to avoid a signed-char constant-truncation warning.
+    // The body must outlast the fixed-size configuration and metadata fields so an in-stream 0xFFFFFFFF length prefix
+    // follows them (a past-EOF read clamps to zero). -1 is the 0xFF byte, spelled to avoid a signed-char truncation warning.
     const rl4::Vector<char> body(4096ul, static_cast<char>(-1), &memRes);
     poisonedStream->write(body.data(), body.size());
     poisonedStream->seek(0);
@@ -201,9 +193,9 @@ TEST_F(RigLogicTest, RestoreRejectsOversizedLengthPrefix) {
 }
 
 TEST_F(RigLogicTest, RestoreRejectsInvalidConfigurationFlagByte) {
-    // The Configuration flags stream as single bytes; forming a bool from a byte other than 0/1 is UB, so
-    // the deserializer must reject such a byte, never load it. Locate the loadJoints byte without
-    // hardcoding the layout: two dumps differing ONLY in loadJoints first diverge exactly there.
+    // Configuration flags stream as single bytes and forming a bool from a byte other than 0/1 is UB, so the deserializer
+    // must reject such a byte. The loadJoints byte is found without hardcoding the layout: two dumps differing only in
+    // loadJoints first diverge exactly there.
     auto dumpedState = pma::makeScoped<trio::MemoryStream>();
     rigLogic->dump(dumpedState.get());
     dumpedState->seek(0);
@@ -244,10 +236,8 @@ TEST_F(RigLogicTest, RestoreRejectsInvalidConfigurationFlagByte) {
 }
 
 TEST_F(RigLogicTest, DumpRestoreRoundTripAcrossLoadFlagCombinations) {
-    // Every subsystem-skip combination must survive dump -> restore -> dump byte-identically: a disabled
-    // subsystem dumps a Null shell, and restore() must accept this library's own product. Pins the
-    // loadJoints=false shape (empty neutral-joint buffer next to the DNA's real jointAttributeCount) that
-    // the joints validator used to reject (found by rlfuzz).
+    // Every subsystem-skip combination must survive dump -> restore -> dump byte-identically: a disabled subsystem dumps
+    // a Null shell, and restore() must accept this library's own product.
     for (std::uint8_t skips = 0u; skips < 64u; ++skips) {
         rl4::Configuration config{};
         config.loadJoints = (skips & 0x01u) == 0u;

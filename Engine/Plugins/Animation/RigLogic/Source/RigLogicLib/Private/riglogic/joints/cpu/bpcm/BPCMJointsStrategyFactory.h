@@ -128,10 +128,8 @@ struct JointGroupLinearStrategyFactory {
     }
 };
 
-// The two kernel arms live in dedicated TUs, each pinning its FP contraction mode:
-//   BPCMJointsBuilderPrecise.cpp - strict contraction, always compiled.
-//   BPCMJointsBuilderFast.cpp    - relaxed contraction, the only TU allowed to instantiate
-//                                  Fast-tagged kernels (the tags keep the symbols distinct).
+// Each arm lives in its own TU pinning its FP contraction mode; BPCMJointsBuilderFast.cpp is the only TU allowed to
+// instantiate Fast-tagged kernels.
 UniqueInstance<JointGroupLinearCalculationStrategy>::PointerType createPreciseLinearStrategy(const Configuration& config,
                                                                                              tdm::rot_seq rotationSequence,
                                                                                              const tdm::rot_sign& rotationSigns,

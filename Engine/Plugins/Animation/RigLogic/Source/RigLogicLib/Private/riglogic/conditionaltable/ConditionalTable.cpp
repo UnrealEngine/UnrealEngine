@@ -25,9 +25,8 @@ namespace {
 const float clampMin = 0.0f;
 const float clampMax = 1.0f;
 
-// The number of fully-populated rows: every row below this bound has a valid entry in each of the parallel
-// arrays that the forward/reverse evaluation subscribes to. Computed once at build time so the evaluation
-// paths can treat all stored row indices as in-bounds by construction, without per-row range checks.
+// Every row below this bound has a valid entry in each parallel array, so the evaluation paths subscript
+// stored row indices without per-row range checks.
 std::size_t computeRowCount(ConstArrayView<std::uint16_t> inputIndices,
                             ConstArrayView<std::uint16_t> outputIndices,
                             ConstArrayView<float> fromValues,
@@ -36,8 +35,7 @@ std::size_t computeRowCount(ConstArrayView<std::uint16_t> inputIndices,
                             ConstArrayView<float> cutValues) {
     const std::size_t rows = std::min(
         {inputIndices.size(), outputIndices.size(), fromValues.size(), toValues.size(), slopeValues.size(), cutValues.size()});
-    // Row indices are stored and evaluated as uint16_t, so saturate instead of letting the caller's narrowing cast wrap
-    // (65536 rows would otherwise truncate to 0 and silently present a fully-populated table as empty).
+    // Rows are indexed as uint16_t: saturate rather than let the narrowing cast wrap (65536 rows would read as empty).
     return std::min(rows, static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max()));
 }
 
@@ -45,7 +43,6 @@ Vector<std::uint16_t> buildIntervalSkipMap(ConstArrayView<std::uint16_t> inputIn
                                            ConstArrayView<std::uint16_t> outputIndices,
                                            std::size_t rowCount,
                                            MemoryResource* memRes) {
-    // rowCount is computeRowCount()'s min over all six parallel arrays, so every subscript below is in bounds.
     Vector<std::uint16_t> intervalsRemaining{rowCount, {}, memRes};
     for (std::size_t i = {}; i < rowCount;) {
         std::uint16_t intervalCount = 1u;
@@ -136,9 +133,7 @@ ConditionalTable::ConditionalTable(Vector<std::uint16_t>&& inputIndices_,
 }
 
 std::uint16_t ConditionalTable::getRowCount() const {
-    // The validated row count, not inputIndices.size(): rowCount is the min over all six parallel arrays (and is
-    // saturated to uint16), so it is the only value the forward/reverse paths treat as fully populated. Returning the
-    // raw container size could both overstate the valid rows and wrap the narrowing cast above 65535.
+    // Not inputIndices.size(): only rowCount is guaranteed fully populated.
     return rowCount;
 }
 
@@ -189,8 +184,7 @@ void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std
 
     const std::uint16_t effectiveRowCount = std::min(requestedRowCount, rowCount);
     auto isValidOutput = [this, outputs, effectiveRowCount](std::uint16_t row) {
-        // LOD filter: rows at or beyond the active LOD's row count do not participate. Subscripting below is
-        // safe by construction, as every stored row is bounded by the member rowCount (see computeRowCount).
+        // LOD filter: rows at or beyond the active LOD's row count do not participate.
         if (row >= effectiveRowCount) {
             return false;
         }
@@ -205,19 +199,9 @@ void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std
     };
 
     auto findRangeWithMostSolutions = [isValidOutput](ConstArrayView<Range> ranges) {
-        // In reverse mapping, there is some ambiguity about finding out which row was utilized to calculate an output,
-        // as by looking purely at the values, the same output value can be mapped back to different input values through
-        // multiple rows in some cases.
-        // To resolve this ambiguity and get the original input values back, the whole table is partitioned into groups,
-        // where a group is made up of all the rows that rely on the same input index.
-        // Within a single group, rows are further partitioned into even smaller groups based on the range (from, to) of
-        // input values that they accept.
-        // When a single group (containing all rows that map back to the same input index) is being reverse mapped, each
-        // from-to range, within the group is checked for how many valid solutions they generate by the rows they contain.
-        // The from-to range with the largest number of valid solutions is chosen as the most likely candidate that was
-        // used in the original forward mapping, and so the reverse calculation is performed on the first row that gives
-        // a valid input value back within this winning range (rows retain their relative order within these groups, so
-        // because the first matching row is picked as the winner in forward calculations, the same is done in reverse).
+        // Reverse mapping is ambiguous: one output value can map back through several rows. Rows sharing an input
+        // index are grouped by (from, to) range; the range with the most valid solutions wins, and its first valid row
+        // is solved - rows keep their relative order, matching the forward pass, which also picks the first match.
         std::size_t maxSolutionIndex = {};
         std::size_t maxSolutionCount = {};
         for (std::size_t i = {}; i < ranges.size(); ++i) {
@@ -234,8 +218,6 @@ void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std
 
     auto solveInput = [this, inputs, outputs, effectiveRowCount](ConstArrayView<std::uint16_t> rows) {
         for (auto row : rows) {
-            // LOD filter: skip rows beyond the active LOD's row count. Subscripting is safe by construction,
-            // as every stored row is bounded by the member rowCount (see computeRowCount).
             if (row < effectiveRowCount) {
                 const std::uint16_t inIndex = inputIndices[row];
                 const std::uint16_t outIndex = outputIndices[row];
@@ -255,9 +237,8 @@ void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std
     };
 
     for (const auto& map : rangeMaps) {
-        // buildRangeMap produces a dense array indexed by input control index, so any input index that no row
-        // uses yields a legitimately empty range map; findRangeWithMostSolutions returns 0 for it, so guard
-        // against subscripting ranges[0] on an empty map.
+        // rangeMaps is dense over input indices, so an input no row uses has an empty map; findRangeWithMostSolutions
+        // returns 0 for it, which would subscript ranges[0].
         if (map.ranges.empty()) {
             continue;
         }

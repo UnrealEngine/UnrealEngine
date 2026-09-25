@@ -57,14 +57,12 @@ extern const Matrix<LODRegion> lodRegions;
 
 namespace input {
 
-// Calculation input values
 extern const Vector<float> values;
 
 }  // namespace input
 
 namespace output {
 
-// Calculation output values
 extern const Vector<Matrix<float>> valuesPerLOD;
 
 }  // namespace output

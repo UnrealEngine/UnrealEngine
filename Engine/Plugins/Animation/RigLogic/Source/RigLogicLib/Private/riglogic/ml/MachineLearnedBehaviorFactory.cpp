@@ -60,9 +60,8 @@ MachineLearnedBehavior::Pointer MachineLearnedBehaviorFactory::create(const Conf
         return moduleFactory.create(std::move(evaluator), memRes);
     }
 
-    // Unlike the DNA overload above, no null check is needed: the CPU factory's nullptr returns are
-    // all DNA-validation failures, and with a null reader it returns an empty evaluator (populated
-    // later by load() during restore) before any of that DNA code runs.
+    // No null check needed here, unlike the DNA overload: the CPU factory returns nullptr only on DNA-validation
+    // failures, and with a null reader it returns an empty evaluator populated later by load().
     return moduleFactory.create(createMLEvaluator(config, meta, nullptr, memRes), memRes);
 }
 

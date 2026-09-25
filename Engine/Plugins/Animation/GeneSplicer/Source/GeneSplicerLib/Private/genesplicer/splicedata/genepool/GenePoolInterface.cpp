@@ -186,7 +186,14 @@ GenePoolInterface* GenePoolInterface::create(const Reader* deltaArchetype,
     }
     for (std::size_t i = 0; i < dnaCount; i++) {
         if (!compatible(deltaArchetype, dnas[i])) {
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 7)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wformat-truncation"
+#endif
             status.set(GenePool::DNAMismatch, i);
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 7)
+    #pragma GCC diagnostic pop
+#endif
             PolyAllocator<NullGenePoolImpl> alloc{memRes};
             return alloc.newObject(memRes);
         }

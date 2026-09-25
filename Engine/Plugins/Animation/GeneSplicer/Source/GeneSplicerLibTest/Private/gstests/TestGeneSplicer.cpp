@@ -144,16 +144,20 @@ TEST_P(TestGeneSplicer, EmptyValueBlockNamedByOutputOffsetsRejected) {
 
     std::vector<char> buffer = streamContents(stream.get());
 
-    // A used output position holds ceil(inputCount / 16) == 1 block row, dnaCount columns and dnaCount stored blocks.
-    // Matching all three fields pins the search to a joint's value matrix rather than any incidental run of bytes.
-    const auto dnaCount = static_cast<char>(dnaRawPtrs.size());
-    const std::array<char, 24> header{{0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, dnaCount, 0, 0, 0, 0, 0, 0, 0, dnaCount}};
+    // A used output position holds ceil(inputCount / 16) == 1 block row, dnaCount columns and dnaCount stored blocks:
+    // two StoredIndex dimensions followed by the values array length. Matching all three fields pins the search to a
+    // joint's value matrix rather than any incidental run of bytes.
+    std::vector<char> header;
+    appendUInt64(header, 1u);
+    appendUInt64(header, dnaRawPtrs.size());
+    appendUInt64(header, dnaRawPtrs.size());
 
     // Zero only the row count of the first used block. Every array length in the blob is left intact, so no length
     // check can catch this - the declared shape is the only thing that changed.
     auto found = std::search(buffer.begin(), buffer.end(), header.begin(), header.end());
     ASSERT_NE(found, buffer.end());
-    const std::array<char, 8> zeroRows{{0, 0, 0, 0, 0, 0, 0, 0}};
+    std::vector<char> zeroRows;
+    appendUInt64(zeroRows, 0u);
     stream->seek(static_cast<std::uint64_t>(std::distance(buffer.begin(), found)));
     stream->write(zeroRows.data(), zeroRows.size());
 
@@ -407,6 +411,45 @@ TEST_P(TestGeneSplicer, MaskedPoolWithZeroCountBaseArchetypeMesh) {
     for (std::uint16_t meshIdx = 0u; meshIdx < zeroOutput->getMeshCount(); ++meshIdx) {
         EXPECT_EQ(zeroOutput->getVertexPositionCount(meshIdx), 0u);
         EXPECT_EQ(zeroOutput->getSkinWeightsCount(meshIdx), 0u);
+    }
+}
+
+// A joint group whose LOD array is SHORTER than the descriptor's LOD count.
+class ShortJointGroupLODsReader : public FixtureReader {
+public:
+    explicit ShortJointGroupLODsReader(std::uint16_t dnaIdx) :
+        FixtureReader{dnaIdx} {
+    }
+
+    std::uint16_t getLODCount() const override {
+        return 4u;  // canonical LOD arrays hold 3 entries
+    }
+};
+
+TEST_P(TestGeneSplicer, ShortJointGroupLODArrayRefusedOnEveryEntryPoint) {
+    auto craftedArchetype = makeScoped<ShortJointGroupLODsReader>(static_cast<std::uint16_t>(FixtureReader::archetype));
+    auto crafted = makeScoped<ShortJointGroupLODsReader>(static_cast<std::uint16_t>(0u));
+    const Reader* craftedDNAs[] = {crafted.get()};
+
+    // As a pool member with a clean archetype, and as the archetype itself.
+    auto memberPool = GenePool{archetype.get(), craftedDNAs, 1u, GenePoolMask::All, &memRes};
+    // Both readers hold three-entry LOD arrays, so the pairwise gate is satisfied; the per-reader gate refuses the member
+    // for declaring four LODs over them.
+    ASSERT_EQ(Status::get(), GenePool::InvalidGenePool);
+    ASSERT_TRUE(PImplExtractor<GenePool>::get(memberPool)->getIsNullGenePool());
+    auto archetypePool = GenePool{craftedArchetype.get(), craftedDNAs, 1u, GenePoolMask::All, &memRes};
+    ASSERT_EQ(Status::get(), GenePool::InvalidGenePool);
+    ASSERT_TRUE(PImplExtractor<GenePool>::get(archetypePool)->getIsNullGenePool());
+
+    SpliceData craftedSpliceData{&memRes};
+    craftedSpliceData.setBaseArchetype(craftedArchetype.get());
+    ASSERT_EQ(Status::get(), SpliceData::InvalidBaseArchetype);
+
+    // The output reader copies whatever it is given and fills its LOD caches lazily; querying every declared LOD must
+    // stay in bounds even though the arrays are short.
+    auto outputReader = ScopedPtr<GeneSplicerDNAReader>(GeneSplicerDNAReader::create(craftedArchetype.get(), &memRes));
+    for (std::uint16_t lod = 0u; lod < craftedArchetype->getLODCount(); ++lod) {
+        (void)outputReader->getJointVariableAttributeIndices(lod);
     }
 }
 

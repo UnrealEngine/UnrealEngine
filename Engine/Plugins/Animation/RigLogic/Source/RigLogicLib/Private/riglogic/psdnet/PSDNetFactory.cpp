@@ -39,7 +39,7 @@ PSDNet::Pointer PSDNetFactory::create(const Configuration& config, RigMetadata* 
                               static_cast<std::size_t>(meta->mlControlCount) + static_cast<std::size_t>(meta->rbfControlCount);
     auto instanceFactory = [controlCount](MemoryResource* instanceMemRes) {
         return UniqueInstance<PSDNetImplOutputInstance, PSDNetOutputInstance>::with(instanceMemRes)
-            .create(static_cast<std::uint16_t>(controlCount), instanceMemRes);
+            .create(controlCount, instanceMemRes);
     };
     return UniqueInstance<PSDNetImpl, PSDNet>::with(memRes).create(instanceFactory, memRes);
 }
@@ -76,9 +76,8 @@ PSDNet::Pointer PSDNetFactory::create(const Configuration& config,
     if (psdControlCount > 0u) {
         maxPSD = minPSD + psdControlCount - 1ul;
     }
-    // minPSD/maxPSD travel as uint16 from here on (the validator and PSDNetImpl), but raw and PSD control
-    // counts are independent uint16 DNA scalars whose sum can exceed the type - a wrapped bound would
-    // disagree with the size_t bound the entry filter below uses. Reject rather than truncate.
+    // minPSD/maxPSD travel as uint16 from here on, but raw and PSD control counts are independent uint16 DNA scalars
+    // whose sum can exceed the type; reject rather than truncate.
     if (maxPSD > static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max())) {
         return nullptr;
     }
@@ -139,8 +138,7 @@ PSDNet::Pointer PSDNetFactory::create(const Configuration& config,
         outputIndices.erase(std::unique(outputIndices.begin(), outputIndices.end()), outputIndices.end());
     }
 
-    // inputIndicesPerPSD holds raw psdCols values that become runtime subscripts, and the per-LOD lists are
-    // derived from them - validate before handing off.
+    // inputIndicesPerPSD holds raw psdCols values that become runtime subscripts.
     if (!PSDNetValidator::validate(inputLODs,
                                    outputLODs,
                                    inputIndicesPerPSD,
@@ -153,7 +151,7 @@ PSDNet::Pointer PSDNetFactory::create(const Configuration& config,
 
     auto instanceFactory = [controlCount](MemoryResource* instanceMemRes) {
         return UniqueInstance<PSDNetImplOutputInstance, PSDNetOutputInstance>::with(instanceMemRes)
-            .create(static_cast<std::uint16_t>(controlCount), instanceMemRes);
+            .create(controlCount, instanceMemRes);
     };
 
     return UniqueInstance<PSDNetImpl, PSDNet>::with(memRes).create(std::move(inputLODs),

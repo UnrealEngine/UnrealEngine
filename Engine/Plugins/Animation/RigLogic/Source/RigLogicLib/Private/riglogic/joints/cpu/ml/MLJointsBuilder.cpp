@@ -108,9 +108,8 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
     isRestore = false;
     const auto reader = source.getReader();
     const auto lodCount = reader->getLODCount();
-    // The rotation unit persists into the snapshot as a discriminator RigMetadata::validate() range-checks on
-    // restore, so an out-of-range value here would make create() accept a rig whose own dump() restore() then
-    // rejects. Normalize like the rest of the create path: radians only when it says radians.
+    // The rotation unit persists into the snapshot as a discriminator RigMetadata::validate() range-checks on restore, so
+    // an out-of-range value here would make create() accept a rig whose own dump() restore() rejects. Normalize it.
     rotationUnit =
         (reader->getRotationUnit() == dna::RotationUnit::radians) ? dna::RotationUnit::radians : dna::RotationUnit::degrees;
 
@@ -121,8 +120,7 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
     auto findMLRotationType = [this, reader]() {
         const auto paramKeys = reader->getMLJointsParameterKeys();
         const auto paramValues = reader->getMLJointsParameterValues();
-        // Keys and values are independent DNA arrays; iterating keys alone dereferences past a shorter
-        // (or empty) values array, so every parameter scan walks only the paired prefix.
+        // Keys and values are independent DNA arrays; every parameter scan walks only the paired prefix.
         const auto paramCount = std::min(paramKeys.size(), paramValues.size());
         for (std::size_t i = {}; i < paramCount; ++i) {
             if (paramKeys[i] == static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationType)) {
@@ -192,8 +190,7 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
     const bool isCoordinateSystemSpecified = [reader]() {
         const auto paramKeys = reader->getMLJointsParameterKeys();
         const auto paramValues = reader->getMLJointsParameterValues();
-        // Paired-prefix rule as above: a key in the unpaired tail has no value, and certifying it here
-        // would make the transform below run on the readers' zero-initialized defaults.
+        // A key in the unpaired tail has no value; certifying it would run the transform on zero-initialized defaults.
         const auto pairedKeys = paramKeys.first(std::min(paramKeys.size(), paramValues.size()));
         bool isCoordSysSpecified = true;
         const std::uint16_t expectedKeys[] = {
@@ -335,9 +332,8 @@ struct MLJointsEvaluatorFactory {
                                         tdm::rot_sign dstSigns,
                                         MemoryResource* memRes) {
 
-        // isCoordSysTransformed selects the transformer templates, so it must be known BEFORE the evaluator is built.
-        // It is passed in, not recomputed from changeOfBasis/srcSeq/srcSigns: on restore those are still at ctor
-        // defaults here (load() streams them in later). The DNA path derives it from real values; restore, from meta.
+        // isCoordSysTransformed selects the transformer templates and is passed in, not recomputed from changeOfBasis/
+        // srcSeq/srcSigns: on restore those are still at ctor defaults here (load() streams them in later).
         if (targetRotationType == mlRotationType) {
             if (isCoordSysTransformed) {
                 if (targetRotationType == RotationType::EulerAngles) {
@@ -1393,9 +1389,8 @@ JointsEvaluator::Pointer MLJointsBuilder::build() {
         assert(inputIndices.size() == outputIndices.size());
         bool empty = true;
         for (std::size_t lod = {}; lod < inputIndices.size(); ++lod) {
-            // fillStorage() routes rotation attributes into their own index arrays, so a rotation-only ML
-            // rig leaves inputIndices/outputIndices empty at every LOD - probing those two alone would
-            // silently discard all of its ML joint data as a Null evaluator.
+            // fillStorage() routes rotation attributes into their own arrays, so a rotation-only rig leaves inputIndices/
+            // outputIndices empty at every LOD; probing those two alone would discard its ML data as a Null evaluator.
             empty = empty && inputIndices[lod].empty() && outputIndices[lod].empty() && inputRotationBaseIndices[lod].empty() &&
                     outputRotationBaseIndices[lod].empty();
         }
@@ -1407,10 +1402,8 @@ JointsEvaluator::Pointer MLJointsBuilder::build() {
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    // MLJointsEvaluator<...>'s templates are selected from mlRotationType, rotationUnit and isCoordSysTransformed. The
-    // DNA path derives all three via fillStorage(); on restore fillStorage() never runs, so recover them from this
-    // subsystem's own record (written below). Without this, restore rebuilt the Noop template and produced wrong
-    // outputs for coord-system-transformed / quaternion-converted ML-joint rigs.
+    // The evaluator templates are selected from mlRotationType, rotationUnit and isCoordSysTransformed; the DNA path
+    // derives them in fillStorage(), which restore never runs, so restore recovers them from this subsystem's record.
     bool isCoordSysTransformed = !(changeOfBasis == tdm::fmat3::identity() && srcSeq == dstSeq && srcSigns == dstSigns);
     if (isRestore) {
         // Range-validated by RigMetadata::validate() before any factory runs.
@@ -1419,14 +1412,10 @@ JointsEvaluator::Pointer MLJointsBuilder::build() {
         isCoordSysTransformed = (meta->mlJointsCoordSysTransformed != 0u);
     }
 
-    // Validation runs only on the DNA build path (type == Auto): the restore path builds an empty shell whose
-    // matrices are streamed and validated later by MLJointsEvaluator::load(), so validating them now would
-    // spuriously fail. A null return fails the whole RigLogic::create() (distinct from the JointsNullEvaluator
-    // below, which means an unsupported rotation configuration).
-    // The rotation spans must match the adapter MLJointsEvaluatorFactory selects: NoopAdapter (same rotation
-    // type on both sides) does quaternion math even for an Euler/Euler rig, hence the quaternion span; a
-    // converting adapter spans each side's own type (a RotationType's enumerator value is its component
-    // count); the unique-rotation span is Euler only for a coord-sys-transformed Euler source.
+    // Validate only on the DNA path (type == Auto): the restore shell's matrices are streamed and validated by
+    // MLJointsEvaluator::load(). A null return fails the whole create(), unlike the JointsNullEvaluator below.
+    // Spans must match the adapter the factory selects: NoopAdapter does quaternion math even for Euler/Euler, hence the
+    // quaternion span; a converting adapter spans each side's own type; unique-rotation is Euler only when transformed.
     const bool sameRotationType = (mlRotationType == targetRotationType);
     const auto spanOf = [](RotationType rotation) { return static_cast<std::size_t>(rotation); };
     const std::size_t inputRotationSpan = sameRotationType ? spanOf(RotationType::Quaternions) : spanOf(mlRotationType);
@@ -1468,14 +1457,12 @@ JointsEvaluator::Pointer MLJointsBuilder::build() {
                                                 memRes);
 
     if (evaluator == nullptr) {
-        // Unsupported rotation configuration: a Null record, which carries no discriminator words (the reader keys
-        // off the record's own word count, so this needs no symmetry with the Concrete branch below).
+        // Unsupported rotation configuration: a Null record carries no discriminator words (the reader keys off word count).
         meta->evaluators.mlJoints = EvaluatorType::Null;
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    // Persist the template-selecting discriminators so restore rebuilds the identical evaluator (the DNA
-    // path derives them in fillStorage(), which restore never runs).
+    // Persist the template-selecting discriminators so restore rebuilds the identical evaluator.
     meta->evaluators.mlJoints = EvaluatorType::Concrete;
     meta->mlJointsRotationType = mlRotationType;
     meta->mlJointsRotationUnit = rotationUnit;

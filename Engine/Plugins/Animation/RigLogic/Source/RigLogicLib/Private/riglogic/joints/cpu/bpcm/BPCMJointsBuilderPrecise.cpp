@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// FPModel::Precise instantiations of the BPCM calculation strategies. Strict FP semantics
-// are pinned with TRiMD's scoped pragmas so this arm stays bit-reproducible under any host
-// build system (GCC defaults to -ffp-contract=fast at -O levels). The pragmas must be in
+// FPModel::Precise instantiations of the BPCM strategies. Strict FP is pinned with TRiMD's scoped pragmas so this
+// arm stays bit-reproducible under any host build (GCC defaults to -ffp-contract=fast); the pragmas must be in
 // effect while the kernel templates are parsed, hence the include split.
 
 // TRIMD_ENABLE_FAST_FP only unlocks TRiMD's scoped FP pragma machinery (strict and

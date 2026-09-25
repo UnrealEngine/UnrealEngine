@@ -12,13 +12,9 @@
 
 namespace {
 
-// Synthetic.dna's coverage contract: SyntheticFullReader is the single source of truth for
-// examples/Synthetic.dna (rlsyntheticdna serializes it), and everything seeded from that asset — the fuzz
-// corpus, the nightly fuzz smoke, the examples — reaches only the subsystems it activates. These tests
-// pin the contract to "all of them", so the asset's coverage can never silently rot when the reader or
-// the factories change. The reader is round-tripped through the binary DNA format first, because the
-// contract must hold for the serialized asset, not the in-memory reader (the format silently drops
-// anything it cannot represent).
+// Everything seeded from examples/Synthetic.dna (fuzz corpus, examples) reaches only the subsystems it activates, so
+// these tests pin that to "all of them". The reader is round-tripped through the binary DNA format first because the
+// contract must hold for the serialized asset, not the in-memory reader (the format drops what it cannot represent).
 class SyntheticDNACoverageTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -115,9 +111,8 @@ public:
     }
 };
 
-// ML-joints parameter keys and values are independent DNA arrays; a file with more keys than values used
-// to make every parameter scan (MLJointsBuilder's four lambdas, and the DNA library's own denormalization)
-// dereference past the values array. The scans must walk only the paired prefix.
+// ML-joints parameter keys and values are independent DNA arrays; every parameter scan (MLJointsBuilder's lambdas and
+// the DNA library's own denormalization) must walk only the paired prefix, never past the values array.
 class MismatchedMLJointsParamsReader : public dna::SyntheticFullReader {
 public:
     dna::ConstArrayView<std::uint16_t> getMLJointsParameterValues() const override {
@@ -126,9 +121,8 @@ public:
     }
 };
 
-// The same truncated values as MismatchedMLJointsParamsReader, but with the keys array truncated to
-// the identical prefix - the well-formed twin the mismatched reader must be indistinguishable from,
-// since keys in the unpaired tail have no values and must not certify a coordinate system.
+// The well-formed twin of MismatchedMLJointsParamsReader (keys truncated to the same prefix); the two must be
+// indistinguishable, since keys in the unpaired tail have no values and must not certify a coordinate system.
 class PairedPrefixMLJointsParamsReader : public dna::SyntheticFullReader {
 public:
     dna::ConstArrayView<std::uint16_t> getMLJointsParameterKeys() const override {
@@ -142,9 +136,8 @@ public:
     }
 };
 
-// A net whose layers produce zero outputs (empty biases) alongside a full Scatter index list: the
-// factory's defaultValues buffer is sized by the net's output count, while the scatter list is an
-// independent DNA array, so getDefaultValues must walk only the span both cover.
+// A net with zero outputs (empty biases) next to a full Scatter list: defaultValues is sized by the net's output count
+// while the scatter list is an independent DNA array, so getDefaultValues must walk only the span both cover.
 class ZeroOutputNetReader : public dna::SyntheticFullReader {
 public:
     dna::ConstArrayView<float> getNeuralNetworkLayerBiases(std::uint16_t neuralNetIndex,
@@ -156,9 +149,8 @@ public:
     }
 };
 
-// Joint group LOD row counts are raw DNA values that nothing forces to be non-increasing; a count above
-// the group's LOD-0 row count must not drive QuaternionJointsBuilder::setLODs past the filtered
-// output-index array during fillStorage - the storage validator only runs after the builder.
+// Joint group LOD row counts are raw DNA values nothing forces to be non-increasing; a count above the LOD-0 row count
+// must not drive QuaternionJointsBuilder::setLODs past the filtered output-index array (the storage validator runs later).
 class IncreasingJointGroupLODsReader : public dna::SyntheticFullReader {
 public:
     dna::ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override {

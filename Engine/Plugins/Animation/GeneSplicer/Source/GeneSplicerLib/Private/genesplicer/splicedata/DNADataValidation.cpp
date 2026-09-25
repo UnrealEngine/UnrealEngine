@@ -243,8 +243,13 @@ bool skinWeightLayoutsCompatible(const GenePoolInterface* lhs, const GenePoolInt
         for (std::size_t vtxIdx = 0u; vtxIdx < lhsRows.rowCount(); vtxIdx++) {
             const auto lhsRow = lhsRows[vtxIdx];
             const auto rhsRow = rhsRows[vtxIdx];
-            if ((lhsRow.size() != rhsRow.size()) || !std::equal(lhsRow.begin(), lhsRow.end(), rhsRow.begin())) {
+            if (lhsRow.size() != rhsRow.size()) {
                 return false;
+            }
+            for (std::size_t i = 0u; i < lhsRow.size(); i++) {
+                if (lhsRow[i] != rhsRow[i]) {
+                    return false;
+                }
             }
         }
         // A loaded pool's block dimensions are fields of their own, so equal joint layouts do not imply equal block

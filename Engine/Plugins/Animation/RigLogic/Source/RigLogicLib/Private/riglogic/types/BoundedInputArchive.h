@@ -19,11 +19,9 @@
 
 namespace rl4 {
 
-// A binary input archive that checks every deserialized container length against the stream size before
-// allocating. A length larger than the stream is treated as corruption: boundSize() returns 0 and sets the
-// malformed flag, so a truncated or tampered snapshot fails cleanly (isOk() == false) instead of trying a
-// huge allocation. dna::FilteredBinaryInputArchive already does this on the DNA load path; this extends the
-// same check to the dump()/restore() snapshot path.
+// Checks every deserialized container length against the stream size before allocating: a larger length is
+// corruption, so boundSize() returns 0 and sets malformed, and a truncated or tampered snapshot fails cleanly
+// (isOk() == false) instead of attempting a huge allocation.
 class BoundedInputArchive : public terse::ExtendableBinaryInputArchive<BoundedInputArchive,
                                                                        BoundedIOStream,
                                                                        std::uint32_t,

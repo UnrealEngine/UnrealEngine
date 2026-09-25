@@ -6,7 +6,6 @@
 #include "riglogic/joints/JointsValidator.h"
 #include "riglogic/riglogic/RigMetadata.h"
 
-// Exercises the Joints snapshot validator (restore path only - the DNA path builds these containers in JointsFactory).
 // Joints::load() deserializes all members raw, and getJointIndicesForLOD/getVariableAttributeIndices are reachable
 // from the public API with an unclamped lod, so both matrices must cover the rig's LOD count in BOTH directions.
 
@@ -19,7 +18,6 @@ rl4::RigMetadata makeMetadata(rl4::MemoryResource* memRes, std::uint16_t lodCoun
     return meta;
 }
 
-// Two LODs, attribute indices {0,1} < jointAttributeCount, neutralValues exactly jointAttributeCount wide.
 rl4::Matrix<std::uint16_t> makeIndexMatrix(rl4::MemoryResource* memRes, std::size_t lodCount) {
     rl4::Matrix<std::uint16_t> matrix{memRes};
     matrix.resize(lodCount);
@@ -95,10 +93,8 @@ TEST(JointsValidatorTest, AcceptsEmptyNeutralValuesForDegenerateRig) {
     ASSERT_TRUE(rl4::JointsValidator::validate(neutral, attrs, joints, meta, true));
 }
 
-// With live LODs the exemption must NOT apply: create() always sizes the neutral buffer to cover the
-// attribute count (jointCount * attrsPerJoint >= its uint16 narrowing), so an empty buffer next to
-// validated attribute indices only occurs in a hostile payload - and the public contract points those
-// indices into this buffer.
+// With live LODs the exemption must NOT apply: create() always sizes the neutral buffer to cover the attribute count,
+// so an empty buffer beside validated attribute indices (which point into it) only occurs in a hostile payload.
 TEST(JointsValidatorTest, RejectsEmptyNeutralValuesWithLiveIndices) {
     pma::AlignedMemoryResource memRes;
     auto neutral = jointsvalidatortest::makeNeutralValues(&memRes, 0ul);
@@ -108,10 +104,8 @@ TEST(JointsValidatorTest, RejectsEmptyNeutralValuesWithLiveIndices) {
     ASSERT_FALSE(rl4::JointsValidator::validate(neutral, attrs, joints, meta, true));
 }
 
-// The loadJoints=false Null shell on a DNA that HAS joints: the factory early-out sizes both matrices to
-// lodCount (all rows empty), leaves the neutral buffer empty, and the metadata keeps the DNA's real
-// jointAttributeCount. dump() produces exactly this shape, so rejecting it makes restore() refuse this
-// library's own snapshot (found by rlfuzz; pins the loadJoints gate on the neutral-buffer floor).
+// The loadJoints=false Null shell on a DNA that HAS joints: both matrices sized to lodCount with empty rows, neutral
+// buffer empty, metadata keeping the DNA's real jointAttributeCount. dump() emits this shape; restore() must accept it.
 TEST(JointsValidatorTest, AcceptsNullShellWhenJointsNotLoaded) {
     pma::AlignedMemoryResource memRes;
     auto neutral = jointsvalidatortest::makeNeutralValues(&memRes, 0ul);

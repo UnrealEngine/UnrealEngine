@@ -11,16 +11,15 @@
 
 namespace rl4 {
 
-// Shared by the DNA builder path and the snapshot load() path. Input indices address the control input
-// buffer, output indices the joint attribute output buffer; both bounds come from the rig metadata.
+// Shared by the DNA builder and snapshot load() paths. Input indices address the control input buffer,
+// output indices the joint attribute output buffer.
 struct TwistSwingValidator {
     static bool validate(const Vector<TwistSwingSetup>& setups, const RigMetadata& metadata) {
         const std::size_t controlInputCount =
             static_cast<std::size_t>(metadata.rawControlCount) + static_cast<std::size_t>(metadata.psdControlCount) +
             static_cast<std::size_t>(metadata.mlControlCount) + static_cast<std::size_t>(metadata.rbfControlCount);
-        // calculate() selects a twist-separation function from a fixed 3-entry table indexed by the setup's twist
-        // axis (dna::TwistAxis has exactly X/Y/Z), then CALLS through it. An out-of-range axis is an out-of-bounds
-        // read of a function pointer followed by an indirect call, so bound it before that table is ever indexed.
+        // calculate() indexes a fixed 3-entry function-pointer table by twist axis and calls through it; an
+        // out-of-range axis is an out-of-bounds read followed by an indirect call.
         constexpr std::size_t twistAxisCount = 3ul;
         for (const auto& setup : setups) {
             if ((static_cast<std::size_t>(setup.swingTwistAxis) >= twistAxisCount) ||
@@ -36,9 +35,8 @@ struct TwistSwingValidator {
             if (!swingInputValid || !twistInputValid || !swingOutputValid || !twistOutputValid) {
                 return false;
             }
-            // The twist output pass blends invTwist, which only the input quads populate (merged setups
-            // legitimately carry twist outputs with just the swing quad); blend weights with no quad at all
-            // would blend an uninitialized rotation.
+            // invTwist is populated only by an input quad (merged setups legitimately carry twist outputs with
+            // just the swing quad); twist blend weights with no quad at all would blend an uninitialized rotation.
             if (!setup.twistBlendWeights.empty() && setup.swingInputIndices.empty() && setup.twistInputIndices.empty()) {
                 return false;
             }

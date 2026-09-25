@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// FPModel::Precise instantiations of the machine learned behavior operation set kernels.
-// See BPCMJointsBuilderPrecise.cpp for the rationale.
-
 // TRIMD_ENABLE_FAST_FP only unlocks TRiMD's scoped FP pragma machinery (strict and
 // relaxed); it does not itself relax FP semantics
 #ifndef TRIMD_ENABLE_FAST_FP

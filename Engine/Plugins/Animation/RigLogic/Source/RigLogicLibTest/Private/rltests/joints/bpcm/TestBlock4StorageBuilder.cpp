@@ -79,7 +79,7 @@ using Block4StorageValueTypeList = ::testing::Types<
                trimd::sse::F128,
                TCalculationType<rl4::CalculationType::SSE>,
                rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
-#endif  // RL_BUILD_WITH_AVX || RL_BUILD_WITH_SSE
+#endif  // RL_BUILD_WITH_SSE
 #if defined(RL_BUILD_WITH_NEON)
     std::tuple<StorageValueType, trimd::neon::F128, TCalculationType<rl4::CalculationType::NEON>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,

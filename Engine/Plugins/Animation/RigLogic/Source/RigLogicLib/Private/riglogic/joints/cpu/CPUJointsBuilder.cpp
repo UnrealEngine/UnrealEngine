@@ -81,8 +81,7 @@ JointsEvaluator::Pointer CPUJointsBuilder::build() {
     auto quaternionEvaluator = quaternionBuilder->build();
     auto twistSwingEvaluator = twistSwingBuilder->build();
     auto mlEvaluator = mlBuilder->build();
-    // A null sub-evaluator signals DNA validation failure (distinct from a JointsNullEvaluator for an absent
-    // feature); propagate the null so RigLogic::create() fails the whole build.
+    // A null sub-evaluator signals DNA validation failure (a JointsNullEvaluator is an absent feature); fail the build.
     if (!bpcmEvaluator || !quaternionEvaluator || !twistSwingEvaluator || !mlEvaluator) {
         return nullptr;
     }

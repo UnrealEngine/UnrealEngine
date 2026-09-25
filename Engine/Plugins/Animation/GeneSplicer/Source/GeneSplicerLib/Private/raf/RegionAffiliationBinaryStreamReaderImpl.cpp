@@ -2,6 +2,7 @@
 
 #include "raf/RegionAffiliationBinaryStreamReaderImpl.h"
 
+#include "raf/BoundedInputArchive.h"
 #include "raf/RegionAffiliation.h"
 #include "raf/TypeDefs.h"
 
@@ -36,8 +37,15 @@ void RegionAffiliationBinaryStreamReaderImpl::read() {
         status.set(IOError, Status::get().message);
         return;
     }
-    terse::BinaryInputArchive<BoundedIOStream> archive{stream};
+    BoundedInputArchive archive{stream};
     archive >> regionAffiliation;
+
+    // The archive's verdict comes first: a container clamped by boundSize() is the root cause of any short read that
+    // follows it, so the file is invalid data rather than an I/O failure.
+    if (!archive.isOk()) {
+        status.set(InvalidDataError);
+        return;
+    }
 
     if (!Status::isOk()) {
         return;

@@ -123,8 +123,6 @@ void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::fillStorage(const Join
         const auto twistBlendWeights = reader->getTwistBlendWeights(ti);
         const auto twistTwistAxis = reader->getTwistSetupTwistAxis(ti);
 
-        // Same as the swing branch above: TwistSwingValidator owns this shape and tolerates an empty input quad.
-
         auto fillSetup =
             [this, twistInputIndices, twistOutputIndices, twistBlendWeights, twistTwistAxis](TwistSwingSetup& setup) {
                 setup.twistTwistAxis = twistTwistAxis;
@@ -318,8 +316,7 @@ JointsEvaluator::Pointer TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::bu
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    // A violation returns a genuine null (distinct from the JointsNullEvaluator above, which means an
-    // unsupported configuration), failing the whole RigLogic::create().
+    // A violation returns a genuine null, failing RigLogic::create(); JointsNullEvaluator means unsupported config.
     if (!TwistSwingValidator::validate(setups, *meta)) {
         return nullptr;
     }

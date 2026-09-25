@@ -19,11 +19,8 @@
 
 namespace {
 
-/*
- * Per-arm SIMD width sets, mirroring what RuntimeTemplateInstantiator passes for each
- * calculation type. The fixture storage uses per-group block heights, so the strategies
- * under test are the multi-width ones that dispatch on JointGroup::blockHeight.
- */
+// Per-arm SIMD width sets as RuntimeTemplateInstantiator passes them; the fixture storage uses per-group block heights,
+// so the strategies under test are the multi-width ones dispatching on JointGroup::blockHeight.
 #if defined(RL_BUILD_WITH_AVX)
 struct AVXWidths {
     using TF512 = trimd::fallback::T512<trimd::avx::F256>;

@@ -21,15 +21,10 @@ const sc::StatusCode StreamReader::InvalidDataError{202, "Invalid data in DNA"};
 const sc::StatusCode StreamReader::InvalidConfigError{
     203,
     "The coordinate system (x=%s, y=%s, z=%s) set in configuration is not valid."};
-const sc::StatusCode StreamReader::MappingSizeMismatchError{
-    204,
-    "DNA %s mapping is malformed: source side has %zu entries but target side has %zu."};
-
 sc::StatusProvider StreamReaderStatus::status{StreamReader::SignatureMismatchError,
                                               StreamReader::VersionMismatchError,
                                               StreamReader::InvalidDataError,
-                                              StreamReader::InvalidConfigError,
-                                              StreamReader::MappingSizeMismatchError};
+                                              StreamReader::InvalidConfigError};
 
 }  // namespace dna
 

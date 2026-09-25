@@ -4,6 +4,7 @@
 
 #include "genesplicer/types/Aliases.h"
 #include "genesplicer/types/BlockStorage.h"
+#include "genesplicer/types/StoredIndex.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 
 #include <cstddef>
@@ -38,9 +39,22 @@ struct BlendShapeDeltas {
         return BlockSize;
     }
 
+    // bucketOffsets values and bucketDNABlockOffsets are indices, stored as StoredIndex so the blob keeps one width on
+    // every host (see StoredIndex.h).
     template<class Archive>
-    void serialize(Archive& archive) {
-        archive(bucketOffsets, bucketVertexIndices, bucketDNABlockOffsets, archBlocks, dnaIndices, dnaBlocks);
+    void save(Archive& archive) {
+        bucketOffsets.saveAsIndices(archive);
+        archive(bucketVertexIndices);
+        StoredIndices::save(archive, bucketDNABlockOffsets);
+        archive(archBlocks, dnaIndices, dnaBlocks);
+    }
+
+    template<class Archive>
+    void load(Archive& archive) {
+        bucketOffsets.loadAsIndices(archive);
+        archive(bucketVertexIndices);
+        StoredIndices::load(archive, bucketDNABlockOffsets);
+        archive(archBlocks, dnaIndices, dnaBlocks);
     }
 
     void shrinkToFit() {

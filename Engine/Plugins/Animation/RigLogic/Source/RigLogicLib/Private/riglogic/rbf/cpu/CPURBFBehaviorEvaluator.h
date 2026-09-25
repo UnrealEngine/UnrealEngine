@@ -95,7 +95,6 @@ public:
             const std::uint16_t pi = poseIndices[i];
             const auto& inputControlIndices = poseInputControlIndices[pi];
             const auto& outputControlIndices = poseOutputControlIndices[pi];
-            // Indices and weights run parallel, guaranteed by RBFBehaviorValidator on both the factory and load paths.
             const auto& outputControlWeights = poseOutputControlWeights[pi];
 
             float inputWeight = 1.0f;
@@ -144,8 +143,8 @@ public:
         archive(lods);
         std::size_t solverCount = {};
         archive(solverCount);
-        // solverCount is a raw scalar, not a terse container length, so BoundedInputArchive does not gate it -
-        // bound it manually or a huge value makes reserve() throw out of restore().
+        // solverCount is a raw scalar, not a container length, so BoundedInputArchive does not gate it; bound it before
+        // reserve().
         solverCount = archive.boundSize(solverCount);
         solvers.reserve(solverCount);
 
@@ -154,9 +153,8 @@ public:
         for (std::size_t i = 0u; i < solverCount; ++i) {
             dna::RBFSolverType solverType;
             archive(solverType);
-            // An out-of-range solver type would leave solvers[] short and the load below dereferencing past the
-            // end. Default to Additive so the stream stays aligned; the caller's RBFBehaviorValidator rejects any
-            // structural inconsistency after load.
+            // An out-of-range solver type would leave solvers[] short and the load below dereferencing past the end;
+            // default to Additive so the stream stays aligned and let the validator reject the rig.
             if (solverType == dna::RBFSolverType::Interpolative) {
                 solvers.push_back(UniqueInstance<InterpolativeRBFSolver, RBFSolver>::with(memRes).create(memRes));
             } else {

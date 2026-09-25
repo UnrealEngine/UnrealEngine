@@ -1,10 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// FPModel::Precise instantiations of the quaternion joints calculation strategies.
-// See BPCMJointsBuilderPrecise.cpp for the rationale.
-
-// TRIMD_ENABLE_FAST_FP only unlocks TRiMD's scoped FP pragma machinery (strict and
-// relaxed); it does not itself relax FP semantics
+// TRIMD_ENABLE_FAST_FP only unlocks TRiMD's scoped FP pragma machinery; it does not itself relax FP semantics
 #ifndef TRIMD_ENABLE_FAST_FP
     #define TRIMD_ENABLE_FAST_FP
 #endif

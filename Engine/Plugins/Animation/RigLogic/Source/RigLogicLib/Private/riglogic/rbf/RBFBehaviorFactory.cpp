@@ -15,8 +15,7 @@ namespace rl4 {
 
 namespace {
 
-// RBF storage is always float (T is the runtime-selected storage type, unused here),
-// and the solvers run at up to 256-bit width.
+// RBF storage is always float (T, the runtime storage type, is unused) and the solvers run at up to 256-bit width.
 template<typename T, typename TF512, typename TF256, typename TF128>
 struct RBFEvaluatorFactory {
     RBFBehaviorEvaluator::Pointer operator()(RigMetadata* meta, const dna::Reader* reader, MemoryResource* memRes) {

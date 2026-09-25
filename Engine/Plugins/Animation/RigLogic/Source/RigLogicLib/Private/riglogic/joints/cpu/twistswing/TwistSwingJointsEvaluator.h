@@ -109,8 +109,8 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
     for (const auto& setup : setups) {
         tdm::fquat invTwist;
 
-        // Both portions are populated only when twist and swing share input control indices; otherwise just one
-        // is. A populated portion carries a full input quad (validated at load()); empty means "not populated".
+        // Both portions are populated only when twist and swing share input indices; otherwise just one.
+        // A populated portion carries a full input quad; empty means not populated.
         if (!setup.swingInputIndices.empty()) {
             const tdm::fquat swingInput{inputBuffer[setup.swingInputIndices[0]],
                                         inputBuffer[setup.swingInputIndices[1]],
@@ -121,7 +121,6 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
             const tdm::fquat swing = swingInput * invTwist;
             const tdm::fquat invSwing = tdm::inverse(swing);
 
-            // One output quad per blend weight (validated at load()).
             const std::size_t swingCount = setup.swingBlendWeights.size();
             for (std::size_t si = {}; si < swingCount; ++si) {
                 const float swingBlendWeight = setup.swingBlendWeights[si];
@@ -134,12 +133,8 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
         }
 
         if (!setup.twistInputIndices.empty() && setup.swingInputIndices.empty()) {
-            // 1. When swing and twist input indices are the same, both twist and swing setups are merged
-            // into a single setup instance. In this case, twist needs no recalculation, since both
-            // twist and swing rely on the same input joint.
-            // 2. When swing and twist input indices are different, they will be on separate setup instances,
-            // in which case the swing portion will remain empty (when twist data exists), so this part needs
-            // to be executed. This is the "fromEnd" case calculation.
+            // A merged setup (shared inputs) reuses the swing-derived twist; a twist-only setup computes it
+            // from its own input (the "fromEnd" case).
             const tdm::fquat twistInput{inputBuffer[setup.twistInputIndices[0]],
                                         inputBuffer[setup.twistInputIndices[1]],
                                         inputBuffer[setup.twistInputIndices[2]],
@@ -148,7 +143,6 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
             invTwist = twist;  // No actual inversion is needed here
         }
 
-        // One output quad per blend weight, guaranteed by TwistSwingValidator on both the build and load paths.
         const std::size_t twistCount = setup.twistBlendWeights.size();
         for (std::size_t ti = {}; ti < twistCount; ++ti) {
             const float twistBlendWeight = setup.twistBlendWeights[ti];

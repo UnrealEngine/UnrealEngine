@@ -53,9 +53,8 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
                           std::uint16_t lod,
                           std::uint16_t jointGroupIndex) const {
     assert(strategy != nullptr);
-    // Unclamped public-API path (RigLogic::calculateJoints with an explicit group index), and a hostile
-    // snapshot can make the advertised jointGroupCount exceed the deserialized container - so this is
-    // reachable with well-behaved callers and must be a guard, not an assert.
+    // Reachable by well-behaved callers (unclamped public-API group index), and a hostile snapshot can advertise more
+    // groups than were deserialized, so this must be a guard, not an assert.
     if (jointGroupIndex >= jointGroups.size()) {
         return;
     }
@@ -68,14 +67,12 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
 void Evaluator::load(BoundedInputArchive& archive) {
     archive(storage);
     const SerializationContext* context = static_cast<SerializationContext*>(archive.getUserData());
-    // Validate deserialized offsets/extents before StorageSnapshot forms raw pointers (see StorageValidator).
     if (!RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageValidator, bool>(
             *context->config,
             storage,
             *context->metadata,
             context->config->rotationType)) {
         archive.markMalformed();
-        // On load failure, clear joint groups metadata
         jointGroups.clear();
         return;
     }

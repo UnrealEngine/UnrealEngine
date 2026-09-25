@@ -155,9 +155,8 @@ void JointBehaviorFilter::copyInputIndices(std::uint16_t jointGroupIndex, ArrayV
 
 void JointBehaviorFilter::copyOutputIndices(std::uint16_t jointGroupIndex, ArrayView<std::uint16_t> dest) const {
     const auto outputIndices = reader->getJointGroupOutputIndices(jointGroupIndex);
-    // dest is sized from a separately computed row count while this writes the ENABLED entries of an
-    // independently read array - the two can disagree, so stop at dest.size(). No validator guards the
-    // filter; it reads the DNA reader directly.
+    // dest is sized from a separately computed row count and can disagree with the reader's array, so stop at
+    // dest.size(); nothing validates the filter's input - it reads the DNA reader directly.
     std::uint16_t* pDst = dest.data();
     const std::uint16_t* const pEnd = dest.data() + dest.size();
     for (auto outputIndex : outputIndices) {
@@ -176,8 +175,7 @@ void JointBehaviorFilter::copyValues(std::uint16_t jointGroupIndex, ArrayView<fl
     const auto rowCount = outputIndices.size();
     const auto colCount = reader->getJointGroupInputIndices(jointGroupIndex).size();
     const auto safeRowCount = (colCount == 0u) ? std::size_t{} : std::min(rowCount, values.size() / colCount);
-    // safeRowCount bounds the SOURCE walk; dest needs its own bound (same disagreement as copyOutputIndices
-    // above) - stop once a full column-row no longer fits.
+    // safeRowCount bounds only the source walk; dest can disagree, so stop once a full row no longer fits.
     float* pDst = dest.data();
     const float* const pEnd = dest.data() + dest.size();
     for (std::size_t row = {}; row < safeRowCount; ++row) {

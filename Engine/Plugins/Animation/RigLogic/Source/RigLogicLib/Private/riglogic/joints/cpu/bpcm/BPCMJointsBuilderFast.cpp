@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// FPModel::Fast instantiations of the BPCM calculation strategies. Only the kernel-defining
-// headers live inside the relaxed-FP region; the FPModel tags keep these symbols distinct
-// from the Precise arm's. On MSVC this TU must be compiled with /fp:fast (pragmas can
-// restrict but not relax contraction) - without it the Fast arm reports unavailable via the
-// _M_FP_FAST check below and callers fall back to Precise.
+// FPModel::Fast instantiations of the BPCM strategies; the FPModel tags keep these symbols distinct from the
+// Precise arm's. On MSVC this TU must be compiled with /fp:fast (pragmas can restrict but not relax contraction);
+// without it the Fast arm reports unavailable and callers fall back to Precise.
 
 #ifdef RL_BUILD_WITH_FAST
 

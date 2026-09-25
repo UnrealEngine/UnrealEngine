@@ -25,13 +25,8 @@ struct QuaternionConsistencyTestParams {
     rl4::FloatingPointModel floatingPointModel;
 };
 
-/*
- * Runs the full builder + evaluator chain for each built calculation type and floating point
- * model, comparing the calculation results against the canonical, layout-independent expected
- * outputs. The Fast floating point model rows silently degrade to Precise when the binary is
- * built without RL_BUILD_WITH_FAST or the runtime environment cannot provide the relaxed
- * kernels, so they are valid (if then redundant) in every configuration.
- */
+// Runs the full builder + evaluator chain per built calculation type and floating point model against the
+// layout-independent expected outputs. Fast rows silently degrade to Precise where the relaxed kernels are unavailable.
 class QuaternionCalculationTypeConsistencyTest : public ::testing::TestWithParam<QuaternionConsistencyTestParams> {
 protected:
     static bool isSupportedAtRuntime(rl4::CalculationType calculationType) {
@@ -103,11 +98,8 @@ TEST_P(QuaternionCalculationTypeConsistencyTest, CalculationOutputsMatchCanonica
     for (std::uint16_t lod = {}; lod < rltests::qs::unoptimized::lodCount; ++lod) {
         std::fill(outputBuffer.begin(), outputBuffer.end(), 0.0f);
         joints->calculate(inputInstance.get(), &outputInstance, lod);
-        // The canonical expected euler outputs are stored in radians (they were generated with
-        // the QuaternionsToEulerAngles<tdm::frad, ...> adapter), while the builder selects the
-        // adapter matching the reader's rotation unit (degrees) - so convert the outputs back
-        // to radians for comparison, keeping the threshold meaningful in the radian domain.
-        // The evaluator outputs only rotations, so every value is an angle.
+        // Expected euler outputs are in radians while the builder picks the adapter matching the reader's unit
+        // (degrees); convert back to radians so the threshold stays meaningful. Every output value is an angle.
         const auto& expected = expectedPerLOD[lod];
         ASSERT_LE(expected.size(), outputBuffer.size());
         rl4::Vector<float> actual{outputBuffer.begin(), extd::advanced(outputBuffer.begin(), expected.size()), &memRes};

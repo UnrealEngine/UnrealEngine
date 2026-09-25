@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// FPModel::Fast instantiations of the machine learned behavior operation set kernels.
-// See BPCMJointsBuilderFast.cpp for the rationale and the MSVC /fp:fast requirement.
-
 #ifdef RL_BUILD_WITH_FAST
 
     #ifndef TRIMD_ENABLE_FAST_FP

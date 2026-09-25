@@ -72,9 +72,8 @@ struct VectorizationParameters {
     std::uint32_t stride;
 };
 
-// Number of storage rows the kernel loads when evaluating a view of `viewRows` rows out of a
-// joint group padded to `paddedRows`, at the given block height (mirrors the full-block /
-// masked-block / half-block loop structure of processJointGroupBlock4 and PaddedBlockView).
+// Storage rows the kernel loads for a view of viewRows out of a group padded to paddedRows; must mirror the
+// full-block / masked-block / half-block loop structure of processJointGroupBlock4 and PaddedBlockView.
 static std::uint32_t touchedRowCount(std::uint32_t viewRows, std::uint32_t paddedRows, std::uint32_t blockHeight) {
     if (viewRows == 0u) {
         return 0u;
@@ -92,11 +91,9 @@ template<typename T, typename TF512, typename TF256, typename TF128>
 struct DetectVectorizationParameters {
 
     VectorizationParameters operator()(ConstArrayView<LODRegion> lods, std::uint32_t unpaddedRowCount) {
-        // Pick the block height minimizing the estimated cost summed over all LODs. The kernel
-        // is bandwidth-bound, so cost is dominated by the storage rows streamed (LODs shrink
-        // the live rows, not the layout). Sub-8-lane blocks additionally pay an instruction
-        // penalty (measured: quarter width must at least halve the rows touched to win).
-        // Ties resolve to the widest block.
+        // Pick the block height minimizing estimated cost over all LODs: the kernel is bandwidth-bound, so cost is rows
+        // streamed, plus an instruction penalty for sub-8-lane blocks (measured: quarter width must at least halve the
+        // rows touched to win). Ties resolve to the widest block.
         static constexpr std::uint32_t eightLaneBlockHeight = 16u;
         using TFWidest = TBPCMVec<TF512, TF256, TF128>;
         std::uint32_t blockHeight = BlockHeight<TF128>();
@@ -222,18 +219,15 @@ void BPCMJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
 
         const auto padding = extd::roundUp(optimizedRowCount, vecParams.padTo) - optimizedRowCount;
         const auto paddedRowCount = optimizedRowCount + padding;
-        // Compute padding and actual matrix size after optimization is done
         storage.jointGroups[i].valuesSize = optimizedColCount * paddedRowCount;
         storage.inputIndices.resize(storage.inputIndices.size() + inputIndices.size());
         storage.outputIndices.resize(storage.outputIndices.size() + paddedRowCount);
 
-        // Needs to use the original unpadded rowcount with the number of optimized columns (that were eliminated)
+        // Source extent is the unpadded row count by the optimized column count
         const Extent srcDims{optimizedRowCount, optimizedColCount};
         const Extent dstDims{paddedRowCount, optimizedColCount};
-        // With per-group block heights, a preceding group may end on a boundary too small for
-        // this group's vector width. Rounding the offset up to the half-block element count
-        // keeps every aligned kernel load within the group aligned (for both float and
-        // half-float storage); a no-op when all groups share one block height.
+        // With per-group block heights a preceding group may end on a boundary too small for this group's vector width;
+        // rounding the offset up to the half-block element count keeps every aligned kernel load within the group aligned.
         valueOffset = extd::roundUp(valueOffset, vecParams.blockHeight / 2u);
         storage.jointGroups[i].valuesOffset = valueOffset;
         valueOffset += RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, MatrixOptimizer, std::uint32_t>(
@@ -314,7 +308,6 @@ void BPCMJointsBuilder::setOutputRotationIndices(const JointBehaviorFilter& sour
                                         config.rotationPruningThreshold,
                                         config.scalePruningThreshold);
 
-        // Remap output indices from 9-attribute joints to 10-attribute joints rx -> qx
         remapOutputIndicesForQuaternions(outputRotationIndices.begin(), outputRotationIndices.end());
 // Given any rotation indices (qx, qy, qz), return only qx indices for all joints in the group
 #if !defined(__clang__) && defined(__GNUC__)
@@ -337,7 +330,6 @@ void BPCMJointsBuilder::setOutputRotationIndices(const JointBehaviorFilter& sour
                        std::back_inserter(outputRotationBaseIndices),
                        [](std::uint16_t outputIndex) { return static_cast<std::uint16_t>((outputIndex / 10) * 10 + 3); });
         deduplicate(outputRotationBaseIndices);
-        // Copy remapped qx indices into destination storage
         std::copy(outputRotationBaseIndices.begin(),
                   outputRotationBaseIndices.end(),
                   std::back_inserter(storage.outputRotationIndices));
@@ -354,19 +346,26 @@ void BPCMJointsBuilder::setOutputRotationLODs(ConstArrayView<LODRegion> lods,
                                               std::uint16_t jointGroupIndex) {
     const auto offset = static_cast<std::uint32_t>(jointGroupIndex * lodCount);
     for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
-        const auto oldLODRowCount = lods[lod].outputLODs.size;
+        // LOD row counts are raw DNA values; clamp to the rotation rows that exist.
+        const auto oldLODRowCount = std::min(static_cast<std::size_t>(lods[lod].outputLODs.size), outputRotationIndices.size());
         if (oldLODRowCount == 0) {
             storage.outputRotationLODs[offset + lod] = 0;
             continue;
         }
 
-        assert(oldLODRowCount <= outputRotationIndices.size());
-        const auto qxRotationIndexAtOldLODRowCount = (outputRotationIndices[oldLODRowCount - 1ul] / 10) * 10 + 3;
-        auto start = extd::advanced(storage.outputRotationIndices.begin(), outputOffset);
-        auto it = std::find(start, storage.outputRotationIndices.end(), qxRotationIndexAtOldLODRowCount);
-        assert(it != storage.outputRotationIndices.end());
-        const auto newLODRowCount = static_cast<std::uint16_t>(std::distance(start, it) + 1);
-        storage.outputRotationLODs[offset + lod] = newLODRowCount;
+        // The rotation LOD is a prefix of the per-joint qx list, so it must reach the deepest-stored joint among ALL
+        // rows the LOD drives; joint rows may interleave, so the last row's joint alone is not enough.
+        const auto start = extd::advanced(storage.outputRotationIndices.begin(), outputOffset);
+        const auto end = storage.outputRotationIndices.end();
+        std::size_t newLODRowCount = {};
+        for (std::size_t row = {}; row < oldLODRowCount; ++row) {
+            const auto qxRotationIndex = static_cast<std::uint16_t>((outputRotationIndices[row] / 10) * 10 + 3);
+            const auto it = std::find(start, end, qxRotationIndex);
+            if (it != end) {
+                newLODRowCount = std::max(newLODRowCount, static_cast<std::size_t>(std::distance(start, it) + 1));
+            }
+        }
+        storage.outputRotationLODs[offset + lod] = static_cast<std::uint16_t>(newLODRowCount);
     }
     storage.jointGroups[jointGroupIndex].outputRotationLODsOffset = offset;
 }
@@ -405,8 +404,8 @@ JointsEvaluator::Pointer BPCMJointsBuilder::build() {
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }
 
-    // Same StorageValidator as the restore path, before StorageSnapshot forms raw JointGroupView pointers from the
-    // offsets. Precise tag: validation does no FP math, and the block strides it checks are tag-invariant.
+    // Same StorageValidator as the restore path. Precise tag: validation does no FP math and the block strides it
+    // checks are tag-invariant.
     if (!RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageValidator, bool>(config,
                                                                                                   storage,
                                                                                                   *meta,

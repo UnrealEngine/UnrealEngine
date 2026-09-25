@@ -71,6 +71,13 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
                           std::uint16_t mlTypeIndex,
                           std::uint16_t mlOperationSetIndex,
                           std::uint16_t mlOperationIndex) const {
+    // Bound the caller-supplied selectors of the public single-op API against every container they index.
+    if ((mlTypeIndex >= mlOperations.size()) || (mlOperationSetIndex >= mlOperations[mlTypeIndex].size()) ||
+        (mlTypeIndex >= lods.size()) || (mlOperationSetIndex >= lods[mlTypeIndex].size()) ||
+        (lod >= lods[mlTypeIndex][mlOperationSetIndex].indicesPerLOD.size()) ||
+        (mlOperationIndex >= lods[mlTypeIndex][mlOperationSetIndex].count)) {
+        return;
+    }
     auto* out = static_cast<OutputInstance*>(intermediateOutputs);
     const auto masks = out->getMaskBuffer();
     auto inputBuffer = inputs->getInputBuffer();
@@ -122,8 +129,7 @@ void Evaluator::load(BoundedInputArchive& archive) {
     auto memRes = mlOperations.get_allocator().getMemoryResource();
 
     // mlTypeCount / mlSetCount are raw scalars, not container lengths, so BoundedInputArchive does not gate them; cap
-    // each against the stream size (>= 4 bytes per type/set (each is a uint32 count word)) so a hostile snapshot cannot drive
-    // resize() into a bad_alloc.
+    // each against the stream size so a hostile snapshot cannot drive resize() into a bad_alloc.
     std::uint32_t mlTypeCount = {};
     archive(mlTypeCount);
     mlTypeCount = static_cast<std::uint32_t>(archive.boundSize(mlTypeCount));

@@ -6,6 +6,7 @@
 #include "riglogic/riglogic/Configuration.h"
 
 #include <cstdint>
+#include <limits>
 
 namespace rl4 {
 
@@ -20,9 +21,8 @@ enum class EvaluatorType : std::uint16_t {
     Concrete
 };
 
-// One evaluator kind per subsystem, as plain named fields. A snapshot is restorable only by the exact
-// library version that wrote it, so no self-describing records are needed - a field per subsystem makes
-// stream desyncs structurally impossible and dump() trivially reproduces what restore() read.
+// A field per subsystem, no self-describing records: a snapshot is restorable only by the exact library version
+// that wrote it, and fixed fields make stream desyncs structurally impossible.
 struct EvaluatorTypes {
     EvaluatorType mlBehavior = EvaluatorType::Auto;
     EvaluatorType rbfBehavior = EvaluatorType::Auto;
@@ -70,15 +70,24 @@ struct RigMetadata {
     std::uint16_t swingCount;
     // Which evaluator each subsystem built (create) or must rebuild (restore).
     EvaluatorTypes evaluators;
-    // ML-joints template discriminators, derived from the DNA in fillStorage(), which the restore path
-    // never runs. They live here because restore() runs the factories BEFORE any evaluator blob streams,
-    // and MLJointsBuilder::build() needs them to select the concrete template the blob is loaded into.
-    // The defaults are valid values so validate() can range-check them unconditionally.
+    // ML-joints template discriminators, derived from the DNA in fillStorage(), which restore never runs; restore()
+    // runs the factories before any evaluator blob streams, and MLJointsBuilder::build() selects the template from
+    // these. The defaults are valid values so validate() can range-check them unconditionally.
     RotationType mlJointsRotationType;
     dna::RotationUnit mlJointsRotationUnit;
     std::uint16_t mlJointsCoordSysTransformed;
 
+    // Returns nullptr when jointCount x attrsPerJoint exceeds the uint16 joint output index space.
     static Pointer create(const Configuration& config, const dna::Reader* reader, MemoryResource* memRes) {
+        const auto numAttrsPerJoint =
+            (static_cast<std::uint8_t>(config.translationType) + static_cast<std::uint8_t>(config.rotationType) +
+             static_cast<std::uint8_t>(config.scaleType));
+        const std::size_t attributeCount =
+            static_cast<std::size_t>(reader->getJointCount()) * static_cast<std::size_t>(numAttrsPerJoint);
+        if (attributeCount > static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max())) {
+            return nullptr;
+        }
+
         Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes);
         meta->coordinateSystem = reader->getCoordinateSystem();
         meta->rotationSequence = reader->getRotationSequence();
@@ -88,10 +97,7 @@ struct RigMetadata {
         meta->rawControlCount = reader->getRawControlCount();
         meta->psdControlCount = reader->getPSDCount();
         meta->jointGroupCount = reader->getJointGroupCount();
-        const auto numAttrsPerJoint =
-            (static_cast<std::uint8_t>(config.translationType) + static_cast<std::uint8_t>(config.rotationType) +
-             static_cast<std::uint8_t>(config.scaleType));
-        meta->jointAttributeCount = static_cast<std::uint16_t>(reader->getJointCount() * numAttrsPerJoint);
+        meta->jointAttributeCount = static_cast<std::uint16_t>(attributeCount);
         meta->blendShapeCount = reader->getBlendShapeChannelCount();
         meta->animatedMapCount = reader->getAnimatedMapCount();
         meta->mlControlCount = reader->getMLControlCount();
@@ -153,16 +159,15 @@ struct RigMetadata {
                 mlJointsCoordSysTransformed);
     }
 
-    // The per-instance control input buffer holds the raw, PSD, ML and RBF control sections back to back; this is
-    // its total length and the authoritative bound for any DNA-derived index into that buffer.
+    // Total length of the per-instance control input buffer (raw, PSD, ML and RBF sections back to back); the
+    // authoritative bound for any DNA-derived index into it.
     std::size_t getControlInputCount() const {
         return static_cast<std::size_t>(rawControlCount) + static_cast<std::size_t>(psdControlCount) +
                static_cast<std::size_t>(mlControlCount) + static_cast<std::size_t>(rbfControlCount);
     }
 
-    // Structural self-check for the deserialized metadata, called by restore() before any factory reads it. The
-    // rotation enums select calculation-strategy templates, so an out-of-range value picks a template whose
-    // behaviour does not match the stored data.
+    // Called by restore() before any factory reads the metadata: the rotation enums select calculation-strategy
+    // templates, so an out-of-range value picks a template that does not match the stored data.
     bool validate(InitializationMethod method) const {
         // tdm::rot_seq has exactly six orderings; anything else falls through the strategy factory's #ifdef chain.
         switch (rotationSequence) {
@@ -183,8 +188,6 @@ struct RigMetadata {
         if (!isValidDirection(rotationSigns.x) || !isValidDirection(rotationSigns.y) || !isValidDirection(rotationSigns.z)) {
             return false;
         }
-        // The ML-joints discriminators select evaluator templates (MLJointsBuilder casts them straight into
-        // RotationType / RotationUnit); their defaults are valid, so range-check unconditionally.
         if ((mlJointsRotationType != RotationType::EulerAngles) && (mlJointsRotationType != RotationType::Quaternions)) {
             return false;
         }
@@ -194,8 +197,8 @@ struct RigMetadata {
         if (mlJointsCoordSysTransformed > 1u) {
             return false;
         }
-        // On restore every evaluator kind is a deserialized scalar and must be one a factory can rebuild;
-        // Auto only exists pre-factory on the create path (create() checks structure before the factories run).
+        // On restore every evaluator kind is deserialized and must be one a factory can rebuild; Auto exists only
+        // pre-factory on the create path.
         if (method == InitializationMethod::Create) {
             return true;
         }

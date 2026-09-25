@@ -378,6 +378,35 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, SetFrom) {
     ASSERT_ELEMENTS_EQ(actualValues, expectedValues, expectedStreamSize);
 }
 
+TEST(RegionAffiliationBinaryStreamReaderTest, ContainerLengthBeyondStreamRefused) {
+    // Every container length in the binary format is read and allocated for before any validation runs, so a stream
+    // a few dozen bytes long can declare a multi-GB container. The stream opens with 3 signature bytes and 4 version
+    // bytes, then the vertexRegions length as a big-endian uint32_t: claim 65541 meshes, more than the stream has
+    // bytes. The reader must refuse the file as invalid data and keep none of it. (A length in the billions would
+    // show the same refusal, but on a machine with enough memory the unbounded reader survives that allocation
+    // too, so the count is kept small enough that what differs is the verdict, not whether the process dies.)
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    auto writer = pma::makeScoped<raf::RegionAffiliationBinaryStreamWriter>(stream.get());
+    writer->setRegionName(0u, "R1");
+    const std::uint16_t regionIndices[] = {0u};
+    const float affiliations[] = {1.0f};
+    writer->setVertexRegionIndices(0u, 0u, regionIndices, 1u);
+    writer->setVertexRegionAffiliation(0u, 0u, affiliations, 1u);
+    writer->write();
+    ASSERT_GT(stream->size(), 11u);
+    ASSERT_LT(stream->size(), 65541u);
+
+    const char oversized[] = {0, 1, 0, 5};
+    stream->seek(7u);
+    stream->write(oversized, sizeof(oversized));
+    stream->seek(0u);
+
+    auto reader = pma::makeScoped<raf::RegionAffiliationBinaryStreamReader>(stream.get());
+    reader->read();
+    ASSERT_EQ(raf::Status::get(), raf::RegionAffiliationStreamReader::InvalidDataError);
+    ASSERT_EQ(reader->getMeshCount(), 0u);
+}
+
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif

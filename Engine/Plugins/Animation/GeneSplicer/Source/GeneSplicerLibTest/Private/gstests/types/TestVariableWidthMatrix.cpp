@@ -1,14 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "genesplicer/splicedata/GenePoolMask.h"
+#include "genesplicer/splicedata/genepool/stream/FilteredInputArchive.h"
+#include "genesplicer/splicedata/genepool/stream/FilteredOutputArchive.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 #include "gstests/Defs.h"
+#include "gstests/StreamBytes.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -191,6 +197,119 @@ TEST_F(TestVariableWidthMatrix, Clear) {
     ASSERT_EQ(matrix.rowCount(), 3u);
     matrix.clear();
     ASSERT_EQ(matrix.rowCount(), 0u);
+}
+
+TEST_F(TestVariableWidthMatrix, StoresRowIndicesAsUInt64) {
+    // rowIndices are std::size_t in memory but each occupies 8 bytes in a dump on every host; the values keep their own
+    // width (here uint16_t), so the layout is: rowIndices length, rowIndices, values length, values.
+    matrix = VariableWidthMatrix<value_type>{&memRes};
+    const value_type row0[] = {5u, 6u};
+    const value_type row1[] = {7u};
+    matrix.appendRow(const_slice_type{row0, 2u});
+    matrix.appendRow(const_slice_type{row1, 1u});
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    FilteredOutputArchive output{stream.get(), GenePoolMask::All, &memRes};
+    output(matrix);
+
+    std::vector<char> expected;
+    appendUInt64(expected, 3u);
+    appendUInt64(expected, 0u);
+    appendUInt64(expected, 2u);
+    appendUInt64(expected, 3u);
+    appendUInt64(expected, 3u);
+    const char values[] = {0, 5, 0, 6, 0, 7};
+    expected.insert(expected.end(), values, values + sizeof(values));
+    ASSERT_EQ(streamContents(stream.get()), expected);
+
+    stream->seek(0u);
+    FilteredInputArchive input{stream.get(), GenePoolMask::All, &memRes};
+    VariableWidthMatrix<value_type> loaded{&memRes};
+    input(loaded);
+    ASSERT_TRUE(input.isOk());
+    ASSERT_TRUE(loaded.hasValidRowRange());
+    ASSERT_EQ(loaded.rowCount(), 2u);
+    ASSERT_ELEMENTS_AND_SIZE_EQ(loaded[0], matrix[0]);
+    ASSERT_ELEMENTS_AND_SIZE_EQ(loaded[1], matrix[1]);
+}
+
+TEST_F(TestVariableWidthMatrix, StoresUInt32ValuesAtTheirOwnWidth) {
+    // On a 32-bit host std::size_t is std::uint32_t, so a value_type check would widen these values to 8 bytes there
+    // and the blob would again differ between hosts. Values must keep their own width; only the row indices widen.
+    VariableWidthMatrix<std::uint32_t> matrix32{&memRes};
+    const std::uint32_t row0[] = {5u, 6u};
+    matrix32.appendRow(ConstArrayView<std::uint32_t>{row0, 2u});
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    FilteredOutputArchive output{stream.get(), GenePoolMask::All, &memRes};
+    output(matrix32);
+
+    std::vector<char> expected;
+    appendUInt64(expected, 2u);
+    appendUInt64(expected, 0u);
+    appendUInt64(expected, 2u);
+    appendUInt64(expected, 2u);
+    const char values[] = {0, 0, 0, 5, 0, 0, 0, 6};
+    expected.insert(expected.end(), values, values + sizeof(values));
+    ASSERT_EQ(streamContents(stream.get()), expected);
+
+    stream->seek(0u);
+    FilteredInputArchive input{stream.get(), GenePoolMask::All, &memRes};
+    VariableWidthMatrix<std::uint32_t> loaded{&memRes};
+    input(loaded);
+    ASSERT_TRUE(input.isOk());
+    ASSERT_TRUE(loaded.hasValidRowRange());
+    ASSERT_EQ(loaded.rowCount(), 1u);
+    ASSERT_ELEMENTS_AND_SIZE_EQ(loaded[0], matrix32[0]);
+}
+
+TEST_F(TestVariableWidthMatrix, StoresSizeTValuesAsUInt64OnRequest) {
+    // A VariableWidthMatrix<std::size_t> (BlendShapeDeltas::bucketOffsets) holds indices as values too; its owner asks
+    // for them to be stored at 8 bytes as well.
+    VariableWidthMatrix<std::size_t> offsets{&memRes};
+    const std::size_t row0[] = {0u, 4u};
+    offsets.appendRow(ConstArrayView<std::size_t>{row0, 2u});
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    FilteredOutputArchive output{stream.get(), GenePoolMask::All, &memRes};
+    offsets.saveAsIndices(output);
+
+    std::vector<char> expected;
+    appendUInt64(expected, 2u);
+    appendUInt64(expected, 0u);
+    appendUInt64(expected, 2u);
+    appendUInt64(expected, 2u);
+    appendUInt64(expected, 0u);
+    appendUInt64(expected, 4u);
+    ASSERT_EQ(streamContents(stream.get()), expected);
+
+    stream->seek(0u);
+    FilteredInputArchive input{stream.get(), GenePoolMask::All, &memRes};
+    VariableWidthMatrix<std::size_t> loaded{&memRes};
+    loaded.loadAsIndices(input);
+    ASSERT_TRUE(input.isOk());
+    ASSERT_TRUE(loaded.hasValidRowRange());
+    ASSERT_EQ(loaded.rowCount(), 1u);
+    ASSERT_ELEMENTS_AND_SIZE_EQ(loaded[0], offsets[0]);
+}
+
+TEST_F(TestVariableWidthMatrix, StoredRowIndexBeyondHostIndexFailsRowRangeCheck) {
+    // A 32-bit host clamps a stored row index above 2^32 - 1 instead of truncating it, so the row range check refuses
+    // the matrix; truncation would turn 2^32 + 1 into 1 and make this single-value blob look well-formed. A 64-bit host
+    // keeps the index intact and refuses it the same way.
+    std::vector<char> bytes;
+    appendUInt64(bytes, 2u);
+    appendUInt64(bytes, 0u);
+    appendUInt64(bytes, (std::uint64_t{1u} << 32u) + 1u);
+    appendUInt64(bytes, 1u);
+    bytes.push_back(0);
+    bytes.push_back(9);
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    stream->write(bytes.data(), bytes.size());
+    stream->seek(0u);
+
+    FilteredInputArchive input{stream.get(), GenePoolMask::All, &memRes};
+    VariableWidthMatrix<value_type> loaded{&memRes};
+    input(loaded);
+    ASSERT_TRUE(input.isOk());
+    ASSERT_FALSE(loaded.hasValidRowRange());
 }
 
 }  // namespace gs4

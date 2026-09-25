@@ -1198,15 +1198,20 @@ TEST_F(TestGenePool, MeshBlockRowCountMismatchRejected) {
     GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size())}.dump(stream.get());
     std::vector<char> buffer = streamContents(stream.get());
 
-    // rows == 2 (blocks) immediately followed by columns == dnaCount, both big-endian uint64_t. That adjacency is
-    // what identifies a mesh matrix header; if the layout drifts the search fails loudly.
-    const auto dnaCount = static_cast<char>(readers.size());
-    const std::array<char, 16> header{{0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, dnaCount}};
+    // rows == 2 (blocks), columns == dnaCount, then the values length 2 * dnaCount, every field a uint64_t. Every
+    // canonical mesh emits this header, so the first match is some mesh's matrix - any mesh will do - while the third
+    // field keeps an incidental byte run from matching. If the layout drifts the search fails loudly.
+    std::vector<char> header;
+    appendUInt64(header, 2u);
+    appendUInt64(header, readers.size());
+    appendUInt64(header, 2u * readers.size());
     auto found = std::search(buffer.begin(), buffer.end(), header.begin(), header.end());
     ASSERT_NE(found, buffer.end());
 
     // Claim a single row of (2 * dnaCount) columns: same element count, but one row instead of two.
-    const std::array<char, 16> swapped{{0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, static_cast<char>(2 * readers.size())}};
+    std::vector<char> swapped;
+    appendUInt64(swapped, 1u);
+    appendUInt64(swapped, 2u * readers.size());
     stream->seek(static_cast<std::uint64_t>(std::distance(buffer.begin(), found)));
     stream->write(swapped.data(), swapped.size());
 
@@ -1266,20 +1271,22 @@ TEST_F(TestGenePool, BlendShapeRowIndicesNotMonotonicRejected) {
     std::vector<char> buffer = streamContents(stream.get());
 
     // vertexIndices is a Vector<VariableWidthMatrix<uint32_t>> serialized as: mesh count, then per mesh the rowIndices
-    // array (length, then one std::size_t per entry) followed by the values array. Every integer is a big-endian
-    // uint64_t, so the section opens with meshCount, then rowIndices length (blendShapeCount + 1), then rowIndices[0]
-    // which is always 0. That triple identifies the matrix; if the layout drifts the search fails loudly.
-    const std::array<char, 24> header{{0, 0, 0, 0, 0, 0, 0, static_cast<char>(canonical::meshCount),
-                                       0, 0, 0, 0, 0, 0, 0, static_cast<char>(canonical::blendShapeCount + 1),
-                                       0, 0, 0, 0, 0, 0, 0, 0}};
+    // array (length, then one StoredIndex per entry) followed by the values array. The section therefore opens with
+    // the meshCount length, the rowIndices length (blendShapeCount + 1), then rowIndices[0] which is always 0. That
+    // triple identifies the matrix; if the layout drifts the search fails loudly.
+    std::vector<char> header;
+    appendUInt64(header, canonical::meshCount);
+    appendUInt64(header, canonical::blendShapeCount + 1u);
+    appendUInt64(header, 0u);
     auto found = std::search(buffer.begin(), buffer.end(), header.begin(), header.end());
     ASSERT_NE(found, buffer.end());
 
     // Overwrite rowIndices[1] (the entry right after the zero) with a value above the final row index, breaking the
     // monotonic partition while leaving all array lengths untouched.
-    const auto rowIndexOneOffset = static_cast<std::size_t>(std::distance(buffer.begin(), found)) + 24u;
-    ASSERT_LE(rowIndexOneOffset + 8u, buffer.size());
-    const std::array<char, 8> nonMonotonic{{0, 0, 0, 0, 0, 0, static_cast<char>(-1), static_cast<char>(-1)}};  // 0xFF 0xFF
+    const auto rowIndexOneOffset = static_cast<std::size_t>(std::distance(buffer.begin(), found)) + header.size();
+    std::vector<char> nonMonotonic;
+    appendUInt64(nonMonotonic, 0xFFFFu);
+    ASSERT_LE(rowIndexOneOffset + nonMonotonic.size(), buffer.size());
     stream->seek(static_cast<std::uint64_t>(rowIndexOneOffset));
     stream->write(nonMonotonic.data(), nonMonotonic.size());
 
@@ -1300,14 +1307,19 @@ TEST_F(TestGenePool, MeshBlockShapeExceedingValuesRejected) {
     GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size())}.dump(stream.get());
     std::vector<char> buffer = streamContents(stream.get());
 
-    // Same mesh-matrix header as MeshBlockRowCountMismatchRejected: rows == 2 (blocks) followed by columns == dnaCount.
-    const auto dnaCount = static_cast<char>(readers.size());
-    const std::array<char, 16> header{{0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, dnaCount}};
+    // Same mesh-matrix header as MeshBlockRowCountMismatchRejected: rows == 2 (blocks), columns == dnaCount, values
+    // length 2 * dnaCount.
+    std::vector<char> header;
+    appendUInt64(header, 2u);
+    appendUInt64(header, readers.size());
+    appendUInt64(header, 2u * readers.size());
     auto found = std::search(buffer.begin(), buffer.end(), header.begin(), header.end());
     ASSERT_NE(found, buffer.end());
 
     // Keep rows == 2 but claim 200 columns. values still holds 2 * dnaCount blocks, so rowAt(1) points past the end.
-    const std::array<char, 16> inflated{{0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, static_cast<char>(-56)}};  // 200 columns
+    std::vector<char> inflated;
+    appendUInt64(inflated, 2u);
+    appendUInt64(inflated, 200u);
     stream->seek(static_cast<std::uint64_t>(std::distance(buffer.begin(), found)));
     stream->write(inflated.data(), inflated.size());
 

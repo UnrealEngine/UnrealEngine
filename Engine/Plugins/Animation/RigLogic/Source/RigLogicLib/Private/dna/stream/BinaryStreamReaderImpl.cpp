@@ -193,7 +193,10 @@ void BinaryStreamReaderImpl::read() {
     }
 
     // Cache must be populated after coordinate system conversion since some data that is about to be cached needs conversion
-    cache.populate(this);
+    if (!cache.populate(this)) {
+        status.set(InvalidDataError);
+        return;
+    }
 }
 
 }  // namespace dna

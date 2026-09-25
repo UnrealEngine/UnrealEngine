@@ -6,11 +6,6 @@
 #include "riglogic/blendshapes/BlendShapesValidator.h"
 #include "riglogic/riglogic/RigMetadata.h"
 
-// Exercises the shared BlendShapes validator (DNA factory path + snapshot load() path). Build minimal valid index
-// arrays, then perturb one input per test and assert rejection. BlendShapesImpl::calculate() uses lods[lod] as its
-// loop bound while scattering into the output buffer, so an under-sized LOD table turns an out-of-bounds read into
-// an out-of-bounds write - hence the LOD count must match metadata exactly, in both directions.
-
 namespace blendshapesvalidatortest {
 
 rl4::RigMetadata makeMetadata(rl4::MemoryResource* memRes,

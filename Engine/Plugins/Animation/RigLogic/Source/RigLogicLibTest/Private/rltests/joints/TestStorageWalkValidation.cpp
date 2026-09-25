@@ -7,10 +7,8 @@
 #include "riglogic/joints/cpu/quaternions/JointGroup.h"
 #include "riglogic/riglogic/RigMetadata.h"
 
-// Regression coverage for the block-walk validation of deserialized LOD boundaries.
-// The kernels advance their output cursor (and value pointer) in WHOLE blocks and overshoot an unaligned
-// boundary by up to a block, so a boundary that satisfies a raw <= extent comparison can still drive the
-// value pointer past the buffer. The validators must bound the walk the kernel performs, not the fields.
+// The kernels advance their output cursor and value pointer in WHOLE blocks, overshooting an unaligned boundary by up
+// to a block: a boundary passing a raw <= extent check can still run past the buffer, so validators bound the walk.
 
 namespace storagewalktest {
 
@@ -27,8 +25,6 @@ rl4::RigMetadata makeMetadata(rl4::MemoryResource* memRes, std::uint16_t lodCoun
     return meta;
 }
 
-// One quaternion joint group: colCount inputs, outputCount live output indices, value buffer pinned to
-// paddedRowCount * colCount, and a single LOD whose region the test crafts.
 rl4::JointGroup makeQuaternionGroup(rl4::MemoryResource* memRes,
                                     std::uint32_t colCount,
                                     std::uint32_t outputCount,

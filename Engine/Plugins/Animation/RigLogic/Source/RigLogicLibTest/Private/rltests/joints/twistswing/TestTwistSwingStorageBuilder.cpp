@@ -84,9 +84,8 @@ protected:
         builder.allocateStorage(filter);
         builder.fillStorage(filter);
         auto joints = builder.build();
-        // On configurations that cannot construct the asserted adapter (e.g. the required
-        // rotation order compiled out), build() falls back to JointsNullEvaluator - the downcast
-        // below would then read another type's memory. Fail loudly instead.
+        // Where the asserted adapter cannot be constructed (rotation order compiled out) build() falls back to
+        // JointsNullEvaluator and the downcast below would read another type's memory; fail loudly instead.
         ASSERT_EQ(meta->evaluators.twistSwingJoints, rl4::EvaluatorType::Concrete);
         rl4::TwistSwingJointsEvaluator<T, TF256, TF128, TRotationAdapter>::Accessor::assertRawDataEqual(
             *static_cast<TSJEvaluator*>(joints.get()));

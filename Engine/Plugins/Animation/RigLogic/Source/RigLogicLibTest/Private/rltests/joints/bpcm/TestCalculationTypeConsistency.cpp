@@ -25,14 +25,8 @@ struct CalculationTypeTestParams {
     rl4::FloatingPointModel floatingPointModel;
 };
 
-/*
- * FakeReader defaults are unusable for full evaluator runs: it reports a joint count of zero
- * (the composite CPU joints evaluator sizes its output buffers from reader->getJointCount(),
- * so the kernels would write out of bounds), and a zero-initialized rotation sign triple
- * (tdm::rot_dir is +/-1, so value-initialized signs multiply every euler angle by zero and
- * collapse all quaternion outputs to identity). Derive the joint count from the canonical
- * expected outputs and report all-positive rotation signs, matching the fixture data.
- */
+// FakeReader defaults are unusable here: a zero joint count sizes the composite evaluator's output buffers to nothing
+// (kernels write out of bounds) and zero-initialized rotation signs collapse every quaternion output to identity.
 class ConsistencyTestReader : public block8::CanonicalReader {
 public:
     std::uint16_t getJointCount() const override {
@@ -49,20 +43,14 @@ public:
     }
 
     dna::RotationSequence getRotationSequence() const override {
-        // The canonical expected quaternion outputs are generated for the xyz rotation sequence -
-        // the only order guaranteed compiled in on every consumer, so the builder can always
-        // construct the matching EulerAnglesToQuaternions adapter.
+        // The expected quaternion outputs are generated for xyz - the only rotation order guaranteed compiled in on
+        // every consumer, so the builder can always construct the matching adapter.
         return dna::RotationSequence::xyz;
     }
 };
 
-/*
- * Unlike the Block-N strategy and storage builder tests (which validate against pre-baked,
- * block-height-specific storage layouts), this test runs the full builder + evaluator chain
- * for each built calculation type and compares the calculation results against the canonical,
- * layout-independent expected outputs. This is what provides output coverage for calculation
- * types whose optimized storage layout has no dedicated fixture set (e.g. AVX-512F).
- */
+// Runs the full builder + evaluator chain per built calculation type against the layout-independent expected outputs,
+// covering calculation types whose optimized storage layout has no dedicated fixture set (e.g. AVX-512F).
 class BPCMCalculationTypeConsistencyTest : public ::testing::TestWithParam<CalculationTypeTestParams> {
 protected:
     static bool isSupportedAtRuntime(rl4::CalculationType calculationType) {
@@ -138,12 +126,8 @@ TEST_P(BPCMCalculationTypeConsistencyTest, CalculationOutputsMatchCanonicalResul
 
 namespace {
 
-/*
- * The Fast floating point model rows silently degrade to Precise when the binary is built
- * without RL_BUILD_WITH_FAST or the CPU lacks FMA support, so they are valid (if then
- * redundant) in every configuration. Outputs must match the canonical results within the
- * same tolerance either way - FMA contraction only changes results at ulp scale.
- */
+// Fast floating point rows silently degrade to Precise when built without RL_BUILD_WITH_FAST or the CPU lacks FMA, so
+// they are valid in every configuration; outputs must match within the same tolerance - FMA only changes ulp-scale.
 const CalculationTypeTestParams calculationTypeTestParams[] = {
     {rl4::CalculationType::Scalar, rl4::RotationType::EulerAngles, rl4::FloatingPointModel::Precise},
     {rl4::CalculationType::Scalar, rl4::RotationType::EulerAngles, rl4::FloatingPointModel::Fast},

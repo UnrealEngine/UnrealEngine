@@ -7,9 +7,6 @@
 #include "riglogic/joints/cpu/twistswing/TwistSwingValidator.h"
 #include "riglogic/riglogic/RigMetadata.h"
 
-// Exercises the shared TwistSwing validator (DNA builder path + snapshot load() path). Build one minimal valid
-// setup, then perturb one field per test and assert rejection.
-
 namespace twistswingvalidatortest {
 
 rl4::RigMetadata makeMetadata(rl4::MemoryResource* memRes, std::uint16_t controlCount, std::uint16_t jointAttributeCount) {

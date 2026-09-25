@@ -10,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 
-// *INDENT-OFF*
 namespace rl4 {
 
 /*
@@ -359,4 +358,3 @@ struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuat
 };
 
 }  // namespace rl4
-// *INDENT-ON*

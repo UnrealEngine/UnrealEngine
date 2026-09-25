@@ -9,11 +9,9 @@
 #include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/system/simd/SIMD.h"
 
-// Exercises the load-time snapshot validators directly: build minimal valid storage, then perturb one field per
-// test and assert rejection. The scalar variant is always compiled, so no SSE/AVX/NEON build is needed.
+// The scalar variant is always compiled, so no SSE/AVX/NEON build is needed.
 
-// Named (not anonymous) so the file-local helpers do not collide with identically-named helpers in sibling validator
-// test files when the CI jumbo/unity build concatenates them into one translation unit.
+// Named so the file-local helpers do not collide with sibling validator tests' helpers in the CI jumbo build.
 namespace storagevalidatortest {
 
 using TestTF512 = trimd::fallback::T512<trimd::scalar::F256>;
@@ -30,12 +28,9 @@ rl4::RigMetadata makeMetadata(rl4::MemoryResource* memRes, std::uint16_t lodCoun
     return meta;
 }
 
-// Minimal single-group BPCM storage the validator accepts.
 rl4::bpcm::JointStorage makeValidBPCMStorage(rl4::MemoryResource* memRes) {
-    // One group: 2 columns, 3 rows, 1 LOD, no rotations.
-    // Builder-shaped: rows block-padded (3 live rows padded to 4, the TF128 walk half block) and the
-    // LOD boundary computed by PaddedBlockView - the validator bounds the kernel block-strided walk,
-    // which an unpadded row count or a hand-rolled unaligned boundary would (correctly) fail.
+    // 2 columns, 3 live rows padded to 4 (the TF128 half block), 1 LOD, no rotations. Builder-shaped on purpose: the
+    // validator bounds the kernel's block-strided walk, which an unpadded row count or unaligned boundary would fail.
     rl4::bpcm::JointStorage storage{memRes};
     storage.values.fp32.resize(2ul * 4ul);  // colCount * paddedRowCount
     storage.inputIndices.resize(2ul);       // colCount

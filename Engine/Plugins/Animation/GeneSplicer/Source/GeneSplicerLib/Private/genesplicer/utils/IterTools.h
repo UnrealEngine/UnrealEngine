@@ -12,6 +12,9 @@
 #include <cstddef>
 #include <iterator>
 #include <type_traits>
+#if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938) && (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
+    #include <span>
+#endif
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -35,10 +38,11 @@ typename TIterator::difference_type advanceWhile(TIterator& it, const TIterator&
 
 // Copies at most size elements. The destination capacity is the bound that matters: callers pair a source range with a
 // buffer sized from a DIFFERENT deserialized field (see constructWithPadding, which pads from xs but copies each of
-// xs/ys/zs), so a source longer than the destination is reachable from crafted input. The checked-iterator forms below
-// only trap on MSVC < 19.38 - and trapping is a crash, not a defence - so truncate explicitly on every toolchain
-// instead of relying on them. The range is measured and then copied, so it has to be multi-pass: forward iterators or
-// stronger (every caller passes pointers or contiguous-container iterators), never single-pass input iterators.
+// xs/ys/zs), so a source longer than the destination is reachable from crafted input. Truncate explicitly on every
+// toolchain: the MSVC checked-iterator forms below only trap - a crash, not a defence - and are kept because MSVC < 19.38
+// debug builds reject (C4996) an unchecked pointer destination outright. The range is measured and then copied, so it
+// has to be multi-pass: forward iterators or stronger (every caller passes pointers or contiguous-container iterators),
+// never single-pass input iterators.
 template<class TForwardIterator, class TOutputIterator>
 inline void safeCopy(const TForwardIterator& start, const TForwardIterator& end, TOutputIterator destination, std::size_t size) {
     static_assert(
@@ -46,9 +50,20 @@ inline void safeCopy(const TForwardIterator& start, const TForwardIterator& end,
         "safeCopy traverses the source twice and needs a forward iterator");
     const auto available = static_cast<std::size_t>(std::distance(start, end));
     const auto count = (available < size) ? available : size;
-    std::copy(start,
-              advanced(start, static_cast<typename std::iterator_traits<TForwardIterator>::difference_type>(count)),
-              destination);
+    // An empty destination is a null pointer, which MSVC's checked iterator rejects even for a zero-length copy.
+    if (count == 0u) {
+        return;
+    }
+    const auto last = advanced(start, static_cast<typename std::iterator_traits<TForwardIterator>::difference_type>(count));
+#if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938)
+    #if (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
+    std::copy(start, last, std::span{destination, count}.begin());
+    #else
+    std::copy(start, last, stdext::make_checked_array_iterator(destination, count));
+    #endif
+#else
+    std::copy(start, last, destination);
+#endif
 }
 
 }  // namespace gs4

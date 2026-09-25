@@ -6,6 +6,7 @@
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/types/Aliases.h"
 #include "genesplicer/types/Alignment.h"
+#include "genesplicer/types/StoredIndex.h"
 #include "genesplicer/utils/IterTools.h"
 
 #ifdef _MSC_VER
@@ -100,7 +101,9 @@ public:
         return values.size();
     }
 
-    // Deserialized dimensions must fit the independent value buffer without overflowing their product.
+    // Deserialized dimensions must fit the independent value buffer without overflowing their product. load() cannot
+    // refuse a blob, so every owner's isValid() checks this before the matrix is indexed (NeutralMeshPool,
+    // NeutralJointPool, SkinWeightPool, JointBehaviorPool).
     bool hasValidShape() const noexcept {
         return (rows == 0u) || (columns <= (values.size() / rows));
     }
@@ -117,9 +120,21 @@ public:
         return values.get_allocator();
     }
 
+    // Dimensions are stored as StoredIndex so the blob keeps one width on every host (see StoredIndex.h).
     template<class Archive>
-    void serialize(Archive& archive) {
-        archive(rows, columns, values);
+    void save(Archive& archive) {
+        const StoredIndex storedRows{rows};
+        const StoredIndex storedColumns{columns};
+        archive(storedRows, storedColumns, values);
+    }
+
+    template<class Archive>
+    void load(Archive& archive) {
+        StoredIndex storedRows{};
+        StoredIndex storedColumns{};
+        archive(storedRows, storedColumns, values);
+        rows = fromStoredIndex<index_type>(storedRows);
+        columns = fromStoredIndex<index_type>(storedColumns);
     }
 
 private:
@@ -298,6 +313,11 @@ public:
         return x;
     }
 
+    // Same contract as Matrix2D::hasValidShape(): z * y * x must fit the value buffer, checked without overflow.
+    bool hasValidShape() const noexcept {
+        return (z == 0u) || (y == 0u) || (x <= ((values.size() / z) / y));
+    }
+
     std::size_t size() const noexcept {
         return z * y * x;
     }
@@ -324,9 +344,24 @@ public:
         return values.get_allocator();
     }
 
+    // Dimensions are stored as StoredIndex so the blob keeps one width on every host (see StoredIndex.h).
     template<class Archive>
-    void serialize(Archive& archive) {
-        archive(values, z, y, x);
+    void save(Archive& archive) {
+        const StoredIndex storedZ{z};
+        const StoredIndex storedY{y};
+        const StoredIndex storedX{x};
+        archive(values, storedZ, storedY, storedX);
+    }
+
+    template<class Archive>
+    void load(Archive& archive) {
+        StoredIndex storedZ{};
+        StoredIndex storedY{};
+        StoredIndex storedX{};
+        archive(values, storedZ, storedY, storedX);
+        z = fromStoredIndex<index_type>(storedZ);
+        y = fromStoredIndex<index_type>(storedY);
+        x = fromStoredIndex<index_type>(storedX);
     }
 
 private:

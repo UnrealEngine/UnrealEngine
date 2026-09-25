@@ -16,16 +16,7 @@ namespace rbf {
 
 namespace cpu {
 
-// Shared by the DNA factory path and the snapshot load() path. calculate() dereferences deserialized
-// indices at several levels:
-//   - lods.indicesPerLOD[lod] holds solver indices; each subscripts solvers[], the per-solver index matrices, and the
-//     per-solver output-instance buffers (sized from inputCountPerSolver/targetCountPerSolver).
-//   - solverRawControlOutputIndices[s] / solverRawControlInputIndices[s] scatter to / gather from rawControls (the
-//     control input buffer). rawControlInputCount must also fit the per-solver input buffer.
-//   - solverPoseIndices[s] holds pose indices; each subscripts the three parallel pose matrices; poseCount must fit
-//     the per-solver output-weights buffer (targetCountPerSolver[s]).
-//   - poseInputControlIndices[p] / poseOutputControlIndices[p] gather from / scatter to rawControls, and
-//     poseOutputControlIndices[p] runs parallel to poseOutputControlWeights[p] (equal length required).
+// Shared by the DNA factory path and the snapshot load() path; bounds every deserialized index calculate() dereferences.
 // Bounds are metadata-authoritative for the control buffer (getControlInputCount()) and structural for everything else.
 struct RBFBehaviorValidator {
     static bool validate(const LODSpec<std::uint16_t>& lods,
@@ -48,9 +39,8 @@ struct RBFBehaviorValidator {
             (targetCountPerSolver.size() < solverCount)) {
             return false;
         }
-        // The output-instance ctor sizes its buffers by walking targetCountPerSolver.size() while reading
-        // inputCountPerSolver[solverIndex] in lockstep, so independent floors above are not enough - the two must be
-        // equal or that walk reads past the shorter one.
+        // The output-instance ctor walks targetCountPerSolver.size() while reading inputCountPerSolver[solverIndex] in
+        // lockstep, so the two must be equal, not merely floored.
         if (inputCountPerSolver.size() != targetCountPerSolver.size()) {
             return false;
         }
@@ -61,9 +51,8 @@ struct RBFBehaviorValidator {
             return false;
         }
 
-        // calculate(lod) walks lods.indicesPerLOD[lod]; each entry is a solver index. Exactly lodCount rows are
-        // required: lodCount is deserialized independently of this matrix, so a ceiling alone would let a too-short
-        // matrix leave indicesPerLOD[lod] out of bounds for the higher LODs.
+        // lodCount is deserialized independently of indicesPerLOD, so a ceiling alone would leave indicesPerLOD[lod] out
+        // of bounds for the higher LODs; require exactly lodCount rows.
         if (lods.indicesPerLOD.size() != static_cast<std::size_t>(metadata.lodCount)) {
             return false;
         }
@@ -94,8 +83,8 @@ struct RBFBehaviorValidator {
 
         for (std::size_t s = {}; s < solverCount; ++s) {
             const RBFSolver& solver = *solvers[s];
-            // Solver enums select function pointers; an out-of-range weight function yields a null getDistanceWeight
-            // (crash in solve()), so validate the enum range that has no safe switch default.
+            // Enums select function pointers; an out-of-range weight function yields a null getDistanceWeight with no
+            // safe switch default.
             if (!isValidWeightFunction(solver.getWeightFunction())) {
                 return false;
             }
@@ -122,10 +111,8 @@ struct RBFBehaviorValidator {
                 }
             }
 
-            // The solver's target set is deserialized independently of targetCountPerSolver[s], yet solve()
-            // writes ti < targets.size() into output-instance buffers sized targetCountPerSolver[s], and
-            // normalizeAndCutOff reads targetScale up to that buffer width - bound each in its write direction
-            // (== for well-formed rigs).
+            // The target set is deserialized independently of targetCountPerSolver[s]: solve() writes ti < targets.size()
+            // into buffers sized targetCount, and normalizeAndCutOff reads targetScale up to that width.
             const auto solverTargets = solver.getTargets();
             if (solverTargets.size() > targetCount) {
                 return false;
@@ -133,21 +120,18 @@ struct RBFBehaviorValidator {
             if (solver.getTargetScales().size() < targetCount) {
                 return false;
             }
-            // getDistance reads target[i]/input[i] up to the input width (Euclidean) or per-quaternion subviews
-            // (Quaternion/Twist/Swing); each target must be at least as wide as the input buffer it is compared against.
+            // getDistance reads target[i]/input[i] up to the input width; each target must be at least that wide.
             for (const auto& target : solverTargets) {
                 if (target.size() < inputCount) {
                     return false;
                 }
             }
-            // Quaternion-family distance/convert paths stride the input buffer in blocks of four; a width that is not a
-            // multiple of four would over-read the final quaternion subview.
+            // Quaternion-family paths stride the input in blocks of four; any other width over-reads the final subview.
             if (usesQuaternionInput(solver.getDistanceMethod()) && ((inputCount % 4u) != 0u)) {
                 return false;
             }
 
-            // Pose indices subscript the pose matrices; poseCount(solver) drives reads of outputWeightsBuffer, sized
-            // targetCountPerSolver[s].
+            // Pose indices subscript the pose matrices; their count drives reads of outputWeightsBuffer, sized targetCount.
             const auto& poseIndices = solverPoseIndices[s];
             if (poseIndices.size() > targetCount) {
                 return false;

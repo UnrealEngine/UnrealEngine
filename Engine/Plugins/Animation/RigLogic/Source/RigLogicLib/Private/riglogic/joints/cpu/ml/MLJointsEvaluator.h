@@ -18,10 +18,7 @@ namespace rl4 {
 
 namespace ml {
 
-// Euler-angle rotation data occupies 3 buffer components; quaternion data occupies 4. Each adapter/transformer template
-// therefore reads/writes a rotation span the validator must match exactly, or it would spuriously reject well-formed
-// Euler-input rigs. These traits recover that span from the concrete template so the load() path mirrors the DNA path.
-// A RotationType's enumerator value is its component count (EulerAngles = 3, Quaternions = 4).
+// Rotation component span each adapter/transformer reads/writes (a RotationType's enumerator value is its component count).
 template<class TRotationAdapter>
 struct MLRotationAdapterSpans {
     // Default (NoopAdapter): quaternion in, quaternion out.

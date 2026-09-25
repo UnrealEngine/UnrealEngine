@@ -44,11 +44,9 @@ struct LODRegion {
     }
 };
 
-// The final output-cursor position of the kernels' block-strided walk over one LOD region. Each of the three
-// kernel loops advances the cursor by a WHOLE step while `cursor < boundary`, so an unaligned boundary is
-// overshot by up to a step - validators must bound buffers by this walk, not by the raw boundary fields,
-// which a crafted snapshot can satisfy while still driving the kernel past them. 64-bit so the round-ups
-// cannot wrap on hostile 32-bit boundary values; both steps are compile-time lane counts, never zero.
+// Final output-cursor position of the kernels' block-strided walk over one LOD region: each loop advances by a WHOLE
+// step while cursor < boundary, so an unaligned boundary is overshot by up to a step and validators must bound by this
+// walk, not the raw fields. 64-bit so hostile 32-bit values cannot wrap; both steps are lane counts, never zero.
 inline std::uint64_t blockWalkEnd(const LODRegion& region, std::uint64_t fullStep, std::uint64_t halfStep) {
     std::uint64_t cursor = 0u;
     if (region.outputLODs.sizePaddedToSecondLastFullBlock > cursor) {

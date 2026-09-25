@@ -104,9 +104,8 @@ public:
             solverOutputIndices.erase(std::unique(solverOutputIndices.begin(), solverOutputIndices.end()),
                                       solverOutputIndices.end());
 
-            // Reject rather than narrow: the uint16 cast would wrap, and targetCount drives a
-            // targetCount x targetCount coefficient allocation - an inflated value is both an OOB-index source
-            // and a quadratic-allocation DoS.
+            // Reject rather than narrow: the uint16 cast would wrap, and targetCount drives a targetCount x targetCount
+            // coefficient allocation.
             if (poseIndices.size() > static_cast<std::size_t>(reader->getRBFPoseCount())) {
                 return nullptr;
             }
@@ -120,10 +119,8 @@ public:
             recipe.targetValues = reader->getRBFSolverRawControlValues(solverIndex);
             recipe.targetScales = targetScales;
 
-            // The solver derives its own target count as targetValues.size() / rawControlCount, and the
-            // Interpolative ctor allocates targetCount x targetCount floats - long before RBFBehaviorValidator
-            // (further down) could reject a mismatch. At the uint16 ceiling that is ~17 GB and bad_alloc escapes
-            // the status-code API. Equality is what the validator demands later anyway.
+            // The solver derives its target count as targetValues.size() / rawControlCount and the Interpolative ctor
+            // allocates targetCount^2 floats before the validator runs; at the uint16 ceiling bad_alloc escapes the API.
             const std::size_t derivedTargetCount =
                 (recipe.rawControlCount == 0u) ? 0ul : (recipe.targetValues.size() / recipe.rawControlCount);
             if (derivedTargetCount != static_cast<std::size_t>(targetCount)) {

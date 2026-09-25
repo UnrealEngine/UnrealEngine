@@ -996,14 +996,12 @@ const Matrix<LODRegion> lodRegions = {
 
 namespace input {
 
-// Calculation input values
 const Vector<float> values = {1.0f, 2.0f, 3.0f, 4.0f, 0.0f, 6.0f, 7.0f, 8.0f, 9.0f, 0.0f, 11.0f, 12.0f, 13.0f};
 
 }  // namespace input
 
 namespace output {
 
-// Expected output results for each LOD
 const Vector<Matrix<float>> valuesPerLOD =
     {
         {// Quaternion outputs (generated for the xyz rotation sequence)

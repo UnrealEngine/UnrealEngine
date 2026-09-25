@@ -31,7 +31,6 @@ std::uint32_t QuaternionJointsEvaluator::getJointDeltaValueCountForLOD(std::uint
 }
 
 void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
-    // Container-bounded iteration; see the canonical note in BPCMJointsEvaluator.cpp.
     for (const auto& jointGroup : jointGroups) {
         if (jointGroup.rowCount != 0u) {
             strategy->calculate(jointGroup, inputs->getInputBuffer(), outputs->getOutputBuffer(), lod);
@@ -43,7 +42,7 @@ void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs,
                                           JointsOutputInstance* outputs,
                                           std::uint16_t lod,
                                           std::uint16_t jointGroupIndex) const {
-    // Unclamped public-API path; see the canonical note in BPCMJointsEvaluator.cpp.
+    // jointGroupIndex is unclamped public-API input.
     if (jointGroupIndex >= jointGroups.size()) {
         return;
     }
@@ -55,7 +54,6 @@ void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs,
 
 void QuaternionJointsEvaluator::load(BoundedInputArchive& archive) {
     archive(jointGroups);
-    // Validate deserialized LOD sub-sizes/indices before evaluation walks them (see StorageValidator).
     const SerializationContext* context = static_cast<SerializationContext*>(archive.getUserData());
     if (!RuntimeTemplateInstantiator::invoke<FloatingPointModel::Precise, StorageValidator, bool>(*context->config,
                                                                                                   jointGroups,

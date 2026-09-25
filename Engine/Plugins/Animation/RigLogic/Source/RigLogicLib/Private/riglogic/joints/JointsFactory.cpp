@@ -116,8 +116,7 @@ static Matrix<std::uint16_t> copyVariableAttributeIndices(const Configuration& c
                     const auto remapped = static_cast<std::uint16_t>(remappedBaseIndex + translationOffset + (relAttrIndex % 3));
                     variableAttributeIndices[lod].push_back(remapped);
                 } else if (relAttrIndex < 6) {
-                    // Even if only a single rotation attribute is variable by DNA definition, when working with quaternions
-                    // all four attributes must be provided
+                    // A quaternion needs all four attributes even when the DNA marks a single rotation attribute variable
                     if (!markers[jointIndex]) {
                         const auto attrBase = static_cast<std::uint16_t>(remappedBaseIndex + rotationOffset);
                         std::uint16_t attrIndices[4] = {attrBase,
@@ -157,18 +156,20 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
                                       const dna::Reader* reader,
                                       Controls* controls,
                                       MemoryResource* memRes) {
-    // Must agree with the restore-path overload's early-out, or restore() would reject a snapshot this library
-    // just produced. Both test the metadata the snapshot carries: jointAttributeCount is jointCount *
-    // attrsPerJoint, so it is zero exactly when getJointCount() is.
+    // Must agree with the restore overload's early-out or restore() would reject a snapshot this library produced;
+    // jointAttributeCount is jointCount * attrsPerJoint, so it is zero exactly when getJointCount() is.
     if (!config.loadJoints || (meta->lodCount == 0u) || (meta->jointAttributeCount == 0u)) {
-        // Skipping the four sub-builders skips their evaluator records - left at Auto they would fail
-        // restore()'s metadata validation.
+        // Skipped sub-builders write no evaluator records; left at Auto they would fail restore()'s metadata validation.
         meta->evaluators.bpcmJoints = EvaluatorType::Null;
         meta->evaluators.quaternionJoints = EvaluatorType::Null;
         meta->evaluators.twistSwingJoints = EvaluatorType::Null;
         meta->evaluators.mlJoints = EvaluatorType::Null;
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
         return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
+    }
+
+    if (!JointsValidator::validate(reader)) {
+        return nullptr;
     }
 
     JointBehaviorFilter filter{reader, memRes};
@@ -190,8 +191,8 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
     auto neutralValues = copyNeutralValues(config, meta, reader, memRes);
     auto variableAttributeIndices = copyVariableAttributeIndices(config, reader, memRes);
     auto jointIndices = copyJointIndices(config, reader, memRes);
-    // copyVariableAttributeIndices' EulerAngles branch copies DNA attribute indices verbatim; run the same
-    // validator as the restore path so create() never hands out out-of-bounds indices.
+    // The EulerAngles branch copies DNA attribute indices verbatim; validate so create() never hands out
+    // out-of-bounds indices.
     if (!JointsValidator::validate(neutralValues, variableAttributeIndices, jointIndices, *meta, config.loadJoints)) {
         return nullptr;
     }
@@ -204,9 +205,7 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
 
 Joints::Pointer JointsFactory::create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes) {
     if (!config.loadJoints || (meta->lodCount == 0u) || (meta->jointAttributeCount == 0u)) {
-        // Keep the kinds consistent with the Null shell built here, so the next dump() reproduces this
-        // snapshot (a snapshot claiming Concrete alongside an early-out condition desyncs the stream and
-        // is rejected by the isOk() gate either way).
+        // Kinds must match the Null shell built here so the next dump() reproduces this snapshot.
         meta->evaluators.bpcmJoints = EvaluatorType::Null;
         meta->evaluators.quaternionJoints = EvaluatorType::Null;
         meta->evaluators.twistSwingJoints = EvaluatorType::Null;
@@ -218,8 +217,7 @@ Joints::Pointer JointsFactory::create(const Configuration& config, RigMetadata* 
     auto builder = JointsBuilder::create(config, meta, memRes);
     builder->computeStorageRequirements();
     auto evaluator = builder->build();
-    // A null evaluator here is a should-not-happen structural failure; propagate it so restore() rejects
-    // the snapshot before anything dereferences it.
+    // A null evaluator is a structural failure; propagate so restore() rejects the snapshot before it is dereferenced.
     if (!evaluator) {
         return nullptr;
     }

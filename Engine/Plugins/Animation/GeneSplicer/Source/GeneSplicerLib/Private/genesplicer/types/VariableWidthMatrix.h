@@ -3,6 +3,7 @@
 #pragma once
 
 #include "genesplicer/TypeDefs.h"
+#include "genesplicer/types/StoredIndex.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -227,9 +228,33 @@ public:
         return Iterator{values.data(), std::prev(rowIndices.end())};
     }
 
+    // Row indices are stored as StoredIndex so the blob keeps one width on every host (see StoredIndex.h); values
+    // keep their own width.
     template<class Archive>
-    void serialize(Archive& archive) {
-        archive(rowIndices, values);
+    void save(Archive& archive) {
+        StoredIndices::save(archive, rowIndices);
+        archive(values);
+    }
+
+    template<class Archive>
+    void load(Archive& archive) {
+        StoredIndices::load(archive, rowIndices);
+        archive(values);
+    }
+
+    // For a matrix whose values are std::size_t indices themselves (BlendShapeDeltas::bucketOffsets), so they must be
+    // stored as StoredIndex too. Separate entry points rather than a value_type check: on a 32-bit host std::size_t is
+    // the same type as std::uint32_t, and a check would widen every uint32_t-valued matrix as well.
+    template<class Archive>
+    void saveAsIndices(Archive& archive) {
+        StoredIndices::save(archive, rowIndices);
+        StoredIndices::save(archive, values);
+    }
+
+    template<class Archive>
+    void loadAsIndices(Archive& archive) {
+        StoredIndices::load(archive, rowIndices);
+        StoredIndices::load(archive, values);
     }
 
 private:

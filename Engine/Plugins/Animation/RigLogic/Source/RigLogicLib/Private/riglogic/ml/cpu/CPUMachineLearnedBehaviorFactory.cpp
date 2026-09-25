@@ -158,9 +158,8 @@ static Vector<float> getDefaultValues(const dna::Reader* reader,
 
     if (static_cast<RotationType>(rotationType) == RotationType::Quaternions) {
         const auto mlJointsCount = std::min(mlJointsInputIndices.size(), mlJointsOutputIndices.size());
-        // defaultValues holds outputCount entries while the scatter indices are an independent DNA array
-        // that can be longer (a mutated net can produce zero outputs alongside a full scatter list), so
-        // walk only the span both cover - the same bound execute()'s scatter phase applies.
+        // defaultValues holds outputCount entries while the scatter indices are an independent DNA array that can be
+        // longer; walk only the span both cover, as execute()'s scatter does.
         const auto scatterCount = std::min(outputControlIndices.size(), static_cast<std::size_t>(outputCount));
         for (std::size_t opIdx = {}; opIdx < scatterCount; ++opIdx) {
             for (std::size_t ii = {}; ii < mlJointsCount; ++ii) {
@@ -248,10 +247,8 @@ static void createNeuralNet(NeuralNet& neuralNet,
     neuralNet.maskIndex = findMaskIndex();
 
     Vector<std::uint32_t> lods{lodCount, {}, memRes};
-    // The per-LOD row counts below are read as params.subview(layerIdx * lodCount, lodCount) for layerIdx up to
-    // layerCount. params, layerCount and lodCount are independent DNA fields and ArrayView::subview only asserts its
-    // bounds, so require the full span up front rather than trusting it: a short params otherwise over-reads the heap
-    // on the last layers. When it does not hold, fall through to the per-layer outputCount default.
+    // params, layerCount and lodCount are independent DNA fields and ArrayView::subview only asserts its bounds, so
+    // require the full layerCount * lodCount span up front; otherwise fall back to the per-layer outputCount.
     bool hasPerLODRowCounts = false;
     if (params.size() > 1ul) {
         params = params.subview(1ul, params.size() - 1ul);
@@ -260,7 +257,6 @@ static void createNeuralNet(NeuralNet& neuralNet,
 
     neuralNet.layers.reserve(layerCount);
 
-    // Build layer descriptors, assign flat-buffer offsets, compute total size.
     std::size_t totalFlatSize = {};
     for (std::uint16_t layerIdx = {}; layerIdx < layerCount; ++layerIdx) {
         const auto biases = reader->getNeuralNetworkLayerBiases(neuralNetIndex, layerIdx);
@@ -286,11 +282,9 @@ static void createNeuralNet(NeuralNet& neuralNet,
         neuralNet.layers.push_back(std::move(layer));
     }
 
-    // Allocate the flat buffer once - all layers share this single allocation.
     neuralNet.flatData.resize<T>(totalFlatSize);
     T* flat = neuralNet.flatData.template data<T>();
 
-    // Write optimized weight/bias data directly into the flat buffer.
     for (std::uint16_t layerIdx = {}; layerIdx < layerCount; ++layerIdx) {
         const auto& layer = neuralNet.layers[layerIdx];
         const auto weights = reader->getNeuralNetworkLayerWeights(neuralNetIndex, layerIdx);
@@ -316,10 +310,8 @@ struct MLPOperationSetBuilder {
         data.type = OperationSetType::MLP;
 
         static constexpr std::uint32_t kNoMask = static_cast<std::uint32_t>(-1);
-        // Skipped ops (non-MLP type or layer-less nets) are kept as inert, layer-less placeholder entries so
-        // that op indices remain aligned with the DNA (LOD lists and cross-op dependency indices reference
-        // original op indices, and bufferSizes/outputCounts keep their zeroed slots the same way).
-        // execute() skips layer-less ops, so placeholders contribute nothing at runtime.
+        // Skipped ops (non-MLP or layer-less) stay as inert layer-less placeholders so op indices remain aligned with the
+        // DNA (LOD lists and dependency indices reference original op indices); execute() skips them.
         auto pushPlaceholder = [&data, memRes]() {
             MLPOperationData placeholder{memRes};
             placeholder.neuralNet.maskIndex = kNoMask;
@@ -348,7 +340,6 @@ struct MLPOperationSetBuilder {
 
             MLPOperationData entry{memRes};
 
-            // Cross-set dependencies are stored as packed (opSetIdx, opIdx) dependency pairs.
             const auto depSetIndices =
                 reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
             const auto depOpIndices = reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
@@ -365,14 +356,12 @@ struct MLPOperationSetBuilder {
 
             const auto outputCount = static_cast<std::uint16_t>(entry.neuralNet.layers.back().weights.original.rows);
 
-            // Precompute per-LOD output count from last layer's row sizes (avoids chasing 4-pointer deep structure in the hot
-            // loop).
+            // Precomputed so the hot loop does not chase the layer structure.
             const auto& lastRows = entry.neuralNet.layers.back().weights.rows;
             entry.outputCountsPerLOD.resize(lastRows.size());
             if (entry.outputControlIndices.empty()) {
-                // Only allow operations in the final operation set to specify the output count per LOD. Not doing this would
-                // require handling on the inputs as well, e.g. limiting the output count of intermediate MLP would require input
-                // count of weighted sum to be limited as well.
+                // Only scatter ops may vary output count per LOD; trimming an intermediate MLP would require trimming its
+                // weighted-sum consumer's input count too.
                 std::fill(entry.outputCountsPerLOD.begin(), entry.outputCountsPerLOD.end(), outputCount);
             } else {
                 for (std::size_t li = {}; li < lastRows.size(); ++li) {
@@ -388,7 +377,6 @@ struct MLPOperationSetBuilder {
             bufferSizes[mlTypeIndex][mlOperationSetIndex][opIdx] = static_cast<std::uint16_t>(maxSize * 2u);
             outputCounts[mlTypeIndex][mlOperationSetIndex][opIdx] = outputCount;
 
-            // Per-dependency output counts (used for gather-from-buffer inputs)
             entry.outputCounts.resize(entry.inputDeps.size());
             for (std::size_t di = {}; di < entry.inputDeps.size(); ++di) {
                 const auto& depOutputCounts = outputCounts[mlTypeIndex];
@@ -463,8 +451,7 @@ struct WeightedSumOperationSetBuilder {
             data.wsOps.push_back(std::move(entry));
         }
 
-        // Select BlockSize = floor(maxOutputCount / F256::size()) * F256::size(), capped at 64.
-        // Encode into type field so OperationSetFactory selects the right WeightedSumOperationSet<BlockSize>.
+        // BlockSize = floor(maxOutputCount / F256::size()) * F256::size(), capped at 64, encoded in the type field.
         const auto blockSize =
             std::min<std::size_t>(64ul, static_cast<std::size_t>(maxOutputCount) / trimd::F256::size() * trimd::F256::size());
         switch (blockSize) {
@@ -530,7 +517,6 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
         bufferSizes[mlTypeIndex].resize(mlOperationSetCount);
         outputCounts[mlTypeIndex].resize(mlOperationSetCount);
 
-        // Build OperationSetData for each set (one per mlOperationSetIndex, empty if skipped).
         Vector<OperationSetData> mlTypeOpSets{memRes};
         mlTypeOpSets.reserve(mlOperationSetCount);
 
@@ -608,7 +594,6 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
             }
         }
 
-        // Remove empty sets and remap cross-set dependency indices.
         Vector<std::uint16_t> deletedOperationSets{memRes};
         if (mlOperationSetCount > 0u) {
             for (std::uint16_t opSetIdx = mlOperationSetCount; opSetIdx-- > 0u;) {
@@ -636,7 +621,6 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
             }
         }
 
-        // Construct OperationSet instances from built data.
         mlOperations[mlTypeIndex].reserve(mlTypeOpSets.size());
         for (auto& data : mlTypeOpSets) {
             mlOperations[mlTypeIndex].push_back(createOperationSet(config, std::move(data), memRes));

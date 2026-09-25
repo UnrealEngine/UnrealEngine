@@ -126,7 +126,6 @@ struct JointGroupQuaternionStrategyFactory {
     }
 };
 
-// Precise/Fast kernel arms in dedicated TUs; see BPCMJointsStrategyFactory.h.
 UniqueInstance<JointGroupQuaternionCalculationStrategy>::PointerType createPreciseQuaternionStrategy(
     const Configuration& config,
     tdm::rot_seq rotationSequence,

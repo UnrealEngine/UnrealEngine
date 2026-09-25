@@ -22,10 +22,9 @@ OutputInstance::OutputInstance(const Vector<Matrix<std::uint16_t>>& bufferSizes,
     workBufferOffsetsPerOperationSet{memRes},
     maskBuffer{memRes} {
 
-    // All ops across all type/set/op dimensions share one contiguous workBuffer; workBufferPtrs[typeIdx][flatIdx]
-    // points into it, flatIdx = workBufferOffsetsPerOperationSet[typeIdx][opSetIdx] + opIdx (the offsets are the
-    // running operation counts per set). workBufferHalfSizes = bufferSize/2 for ping-pong layer evaluation.
-    std::uint32_t totalSize = {};
+    // All ops share one contiguous workBuffer; workBufferPtrs[typeIdx][flatIdx] points into it, with
+    // flatIdx = workBufferOffsetsPerOperationSet[typeIdx][opSetIdx] + opIdx (running op counts per set).
+    std::size_t totalSize = {};
     const auto mlTypeCount = bufferSizes.size();
     for (std::size_t typeIdx = {}; typeIdx < mlTypeCount; ++typeIdx) {
         for (std::size_t opSetIdx = {}; opSetIdx < bufferSizes[typeIdx].size(); ++opSetIdx) {
@@ -48,10 +47,10 @@ OutputInstance::OutputInstance(const Vector<Matrix<std::uint16_t>>& bufferSizes,
         workBufferOffsetsPerOperationSet[typeIdx].resize(mlSetCount + 1u);
         workBufferOffsetsPerOperationSet[typeIdx][0] = 0u;
         for (std::size_t opSetIdx = {}; opSetIdx < mlSetCount; ++opSetIdx) {
-            workBufferOffsetsPerOperationSet[typeIdx][opSetIdx + 1u] = static_cast<std::uint16_t>(
+            workBufferOffsetsPerOperationSet[typeIdx][opSetIdx + 1u] = static_cast<std::uint32_t>(
                 workBufferOffsetsPerOperationSet[typeIdx][opSetIdx] + bufferSizes[typeIdx][opSetIdx].size());
         }
-        const auto totalOps = workBufferOffsetsPerOperationSet[typeIdx][mlSetCount];
+        const auto totalOps = static_cast<std::size_t>(workBufferOffsetsPerOperationSet[typeIdx][mlSetCount]);
         workBufferPtrs[typeIdx].resize(totalOps);
         workBufferHalfSizes[typeIdx].resize(totalOps);
 
@@ -59,7 +58,7 @@ OutputInstance::OutputInstance(const Vector<Matrix<std::uint16_t>>& bufferSizes,
             const auto opCount = bufferSizes[typeIdx][opSetIdx].size();
             for (std::size_t opIdx = {}; opIdx < opCount; ++opIdx) {
                 const auto size = bufferSizes[typeIdx][opSetIdx][opIdx];
-                const auto flatIdx = workBufferOffsetsPerOperationSet[typeIdx][opSetIdx] + opIdx;
+                const auto flatIdx = static_cast<std::size_t>(workBufferOffsetsPerOperationSet[typeIdx][opSetIdx]) + opIdx;
                 workBufferPtrs[typeIdx][flatIdx] = cursor;
                 workBufferHalfSizes[typeIdx][flatIdx] = static_cast<std::uint16_t>(size / 2u);
                 cursor += size;

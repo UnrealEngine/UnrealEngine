@@ -97,7 +97,6 @@ inline void getTwist(ArrayView<float> q) {
     constexpr auto notTwistIndex1 = (twistIndex + 2u) % 3u;
     q[notTwistIndex0] = 0.0f;
     q[notTwistIndex1] = 0.0f;
-    // normalize
     float magnitude = std::sqrt(q[twistIndex] * q[twistIndex] + q[3] * q[3]);
     q[twistIndex] /= magnitude;
     q[3] /= magnitude;
@@ -254,11 +253,9 @@ DistanceWeightFun getDistanceWeightFun(RBFFunctionType weightMethod, RBFDistance
         return DistanceWeightFunctor<D<Quaternion>, W<Quintic>>();
     }
 
-    // Neither switch above has a default, so an out-of-range weightMethod lands here. An empty function made the
-    // Interpolative ctor throw bad_function_call out of a status-code API (RBFBehaviorValidator range-checks the
-    // enum only AFTER the solvers are constructed) - fall back to the default weight; the validator still rejects
-    // the rig.
-    assert(false);  // Should not reach this
+    // Neither switch has a default, so an out-of-range weightMethod lands here; an empty function would make the
+    // Interpolative ctor throw bad_function_call before the validator rejects the enum, so fall back to a default weight.
+    assert(false);
     return DistanceWeightFunctor<D<Quaternion>, W<Gaussian>>();
 }
 
@@ -268,10 +265,8 @@ InputConvertFun getInputConvertFun(RBFDistanceMethod distanceMethod) {
     case RBFDistanceMethod::Quaternion:
     case RBFDistanceMethod::Euclidean:
         return [](ArrayView<float> input) { return input; };
-    // The quaternion-family converters consume the input in blocks of four, derived by division rather than
-    // assumed: this runs during solver construction, BEFORE RBFBehaviorValidator can reject a bad
-    // rawControlCount, and assert/subview bounds vanish in release. A trailing partial quaternion is left
-    // untouched; the validator still rejects the rig afterwards.
+    // The quaternion count is derived by division, not assumed: this runs during solver construction, before the
+    // validator can reject a bad rawControlCount; a trailing partial quaternion is left untouched.
     case RBFDistanceMethod::TwistAngle:
         return [](ArrayView<float> input) {
             const std::size_t quaternionCount = input.size() / 4ul;
@@ -329,10 +324,8 @@ RBFSolver::RBFSolver(const RBFSolverRecipe& recipe, MemoryResource* memRes) :
     normalizeMethod{recipe.normalizeMethod},
     twistAxis{recipe.twistAxis} {
 
-    // No divisibility precondition: targetValues and rawControlCount are independent inputs, and the truncating
-    // division below handles a non-multiple by simply dropping the partial trailing target.
-    // Targets are addressed by a uint16_t index throughout, so saturate rather than let the narrowing wrap: a quotient
-    // of 65536 would otherwise truncate to 0 and silently drop every target instead of keeping the representable ones.
+    // targetValues and rawControlCount are independent inputs; truncating division drops a partial trailing target.
+    // Targets are indexed by uint16_t, so saturate rather than let the narrowing wrap a quotient of 65536 to 0.
     const auto targetCount =
         (recipe.rawControlCount == 0u)
             ? static_cast<std::uint16_t>(0)

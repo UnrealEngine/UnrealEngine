@@ -25,10 +25,8 @@ namespace rl4 {
 
 namespace bpcm {
 
-// The vector type the calculation strategy actually runs with: the widest NATIVE one from
-// {TF512, TF256, TF128} (RTI passes trimd::fallback wrappers in the slots a backend has no native
-// width for, detected via std::is_same). The builder and the validator below must mirror this
-// choice - the kernel's block strides derive from it.
+// The vector type the strategy runs with: the widest NATIVE one of {TF512, TF256, TF128} (RTI passes trimd::fallback
+// wrappers for widths a backend lacks). Builder and validator must mirror this choice; block strides derive from it.
 template<typename TF512, typename TF256, typename TF128>
 using TBPCMVec = typename std::conditional<
     std::is_same<TF512, trimd::fallback::T512<TF256>>::value,
@@ -36,22 +34,15 @@ using TBPCMVec = typename std::conditional<
     TF512>::type;
 
 struct JointStorage {
-    // All non-zero values
     FloatArray values;
-    // Sub-matrix col -> input vector
     AlignedVector<std::uint16_t> inputIndices;
-    // Sub-matrix row -> output vector
     AlignedVector<std::uint16_t> outputIndices;
-    // Output index boundaries for each LOD
     Vector<LODRegion> lodRegions;
-    // Rotation indices (the start index for each rotation, used for conversion to quaternions)
+    // Start index of each rotation triple, for conversion to quaternions
     Vector<std::uint16_t> outputRotationIndices;
-    // Rotation index boundaries for each LOD
     Vector<std::uint16_t> outputRotationLODs;
-    // Delineate storage into joint-groups
     Vector<JointGroup> jointGroups;
-    // Total unpadded output row count over all joint groups, per LOD
-    // (evaluation of a LOD with no output rows can be skipped entirely)
+    // Unpadded output rows per LOD over all groups; a LOD with none is skipped entirely
     Vector<std::uint32_t> outputRowsPerLOD;
 
     explicit JointStorage(MemoryResource* memRes) :
@@ -90,10 +81,8 @@ struct JointGroupView {
     LODRegion* lods;
 };
 
-// Validates every joint-group's deserialized offsets/extents against the storage containers before StorageSnapshot
-// forms raw JointGroupView pointers from them. BoundedInputArchive bounds allocation sizes, not these scalars, so a
-// crafted snapshot could otherwise produce out-of-bounds pointers dereferenced during evaluation. Returns false on
-// any inconsistency so Evaluator::load fails the restore (nullptr + status). Always holds for in-process storage.
+// Checks every group's deserialized offsets/extents against the containers before StorageSnapshot forms raw pointers
+// from them: BoundedInputArchive bounds allocation sizes, not these scalars. Always holds for in-process storage.
 template<typename T, typename TF512, typename TF256, typename TF128>
 struct StorageValidator {
 
@@ -102,8 +91,7 @@ struct StorageValidator {
         if (groupCount == 0ul) {
             return true;
         }
-        // Each group owns lodCount regions (builder advances the LOD offset uniformly), so it is derivable from
-        // container sizes rather than a trusted scalar.
+        // Each group owns lodCount regions, so lodCount is derivable from container sizes rather than a trusted scalar.
         if ((storage.lodRegions.size() % groupCount) != 0ul) {
             return false;
         }
@@ -116,10 +104,8 @@ struct StorageValidator {
             return false;
         }
         const std::size_t rotationLODCount = storage.outputRotationLODs.size() / groupCount;
-        // The quaternion-output adapters index outputRotationLODs[lod] up to metadata.lodCount; the Noop adapter
-        // used for Euler rigs never reads the rotation containers, so emptiness is legitimate ONLY there. Gate on
-        // the adapter selector (like the strategy factory, anything but EulerAngles means quaternion output),
-        // because the per-group checks below all no-op on empty containers.
+        // Quaternion-output adapters index outputRotationLODs[lod] up to metadata.lodCount; the Noop adapter for Euler
+        // rigs never reads the rotation containers, so emptiness is legitimate only there (per-group checks no-op on empty).
         if (rotationType != RotationType::EulerAngles) {
             if (rotationLODCount < static_cast<std::size_t>(metadata.lodCount)) {
                 return false;
@@ -133,10 +119,8 @@ struct StorageValidator {
         for (const auto& group : storage.jointGroups) {
             const std::size_t colCount = group.colCount;
             const std::size_t rowCount = group.rowCount;
-            // Offset + extent must fit the container. Written as subtraction/division rather than addition/
-            // multiplication so the checks hold at any size_t width: on a 32-bit target two uint32_t terms can wrap a
-            // size_t, and a wrapped product/sum would compare small and let a crafted snapshot pass.
-            // The strategy reads at most colCount * rowCount values (rowCount is block-padded), regardless of layout.
+            // Subtraction/division rather than addition/multiplication so a 32-bit size_t cannot wrap two uint32_t terms
+            // and let a crafted snapshot pass. The strategy reads at most colCount * rowCount values (rowCount is padded).
             if (static_cast<std::size_t>(group.valuesOffset) > valueCount) {
                 return false;
             }
@@ -144,8 +128,7 @@ struct StorageValidator {
             if ((colCount != 0ul) && ((rowCount > (valuesAvailable / colCount)))) {
                 return false;
             }
-            // Rows without columns: the builder never emits such a group, and colCount == 0 skips the
-            // values-extent check above, leaving rowCount unconstrained by it.
+            // colCount == 0 skips the values-extent check, leaving rowCount unconstrained; the builder never emits such a group.
             if ((colCount == 0ul) && (rowCount != 0ul)) {
                 return false;
             }
@@ -157,8 +140,8 @@ struct StorageValidator {
                 (rowCount > (storage.outputIndices.size() - group.outputIndicesOffset))) {
                 return false;
             }
-            // Input index values gather from the control input buffer (raw+psd+ml+rbf); the kernel reads
-            // inputs[inputIndices[col]] for col up to the (block-aligned) per-LOD sizes, all <= colCount.
+            // Input indices gather from the control input buffer (raw+psd+ml+rbf); the kernel reads them for col up to
+            // the per-LOD sizes, all <= colCount.
             const std::uint16_t* inIndices = storage.inputIndices.data() + group.inputIndicesOffset;
             for (std::size_t col = 0ul; col < colCount; ++col) {
                 if (static_cast<std::size_t>(inIndices[col]) >= controlInputCount) {
@@ -180,9 +163,8 @@ struct StorageValidator {
                 (rotationLODCount > (storage.outputRotationLODs.size() - group.outputRotationLODsOffset))) {
                 return false;
             }
-            // Rotation indices are deduplicated per group (no fixed count); the adapter walks
-            // outputRotationIndices[row] for row < outputRotationLODs[lod]. Bound the offset, then each LOD's row
-            // count against the indices remaining after it.
+            // Rotation indices are deduplicated per group (no fixed count); the adapter walks outputRotationIndices[row] for
+            // row < outputRotationLODs[lod], so bound the offset, then each LOD's row count against the remaining indices.
             if (static_cast<std::size_t>(group.outputRotationIndicesOffset) > storage.outputRotationIndices.size()) {
                 return false;
             }
@@ -197,19 +179,16 @@ struct StorageValidator {
                     maxRotationRows = rotationLODs[lod];
                 }
             }
-            // The rotation adapter writes outputs[rotationStartIndex + 0..3] for each rotation row any LOD reaches,
-            // so every reachable rotation index value must leave room for all four quaternion components in the
-            // joint output buffer (jointAttributeCount). rotationStartIndex is uint16, so + 3 cannot overflow size_t.
+            // The adapter writes outputs[rotationStartIndex + 0..3] for every rotation row any LOD reaches, so each must
+            // leave room for four components in the joint output buffer. rotationStartIndex is uint16, so + 3 cannot overflow.
             const std::uint16_t* rotationIndices = storage.outputRotationIndices.data() + group.outputRotationIndicesOffset;
             for (std::size_t row = 0ul; row < maxRotationRows; ++row) {
                 if ((static_cast<std::size_t>(rotationIndices[row]) + 3ul) >= metadata.jointAttributeCount) {
                     return false;
                 }
             }
-            // The group's deserialized blockHeight SELECTS the kernel width (see
-            // MultiWidthJointGroupLinearCalculationStrategy): any unrecognized value - including a
-            // hostile one - falls through to the TF128 kernel, so the walk bound below must mirror
-            // that same selection rather than assume the widest native vector.
+            // Any unrecognized blockHeight - including a hostile one - falls through to the TF128 kernel in the strategy,
+            // so the walk bound must mirror that selection rather than assume the widest native vector.
             std::uint64_t halfStep = TF128::size();
             if (group.blockHeight == 2u * static_cast<std::uint32_t>(TF512::size())) {
                 halfStep = TF512::size();
@@ -225,20 +204,16 @@ struct StorageValidator {
                     (region.inputLODs.sizeAlignedTo8 > colCount)) {
                     return false;
                 }
-                // The kernel's unrolled column loops step WHOLE 4/8-column groups while below these
-                // boundaries, so an unaligned boundary is overshot by up to a step - reading inputIndices
-                // and up to a step of value columns past the extents (the column-side twin of the row walk
-                // above). The builder derives them as size rounded DOWN, so both invariants hold for it.
+                // The kernel's unrolled column loops step whole 4/8-column groups below these boundaries, so an unaligned
+                // boundary is overshot by up to a step past the extents. The builder rounds them DOWN from size.
                 if (((region.inputLODs.sizeAlignedTo4 % 4u) != 0u) || (region.inputLODs.sizeAlignedTo4 > region.inputLODs.size)) {
                     return false;
                 }
                 if (((region.inputLODs.sizeAlignedTo8 % 8u) != 0u) || (region.inputLODs.sizeAlignedTo8 > region.inputLODs.size)) {
                     return false;
                 }
-                // The kernel advances the output cursor (and the value pointer, colCount floats per row) in
-                // WHOLE blocks and overshoots an unaligned boundary by up to a block (see blockWalkEnd), so
-                // bound the walk's end - not the raw boundary fields - by the padded row extent that pins
-                // both the outputIndices reads and the value buffer.
+                // Bound the walk's end, not the raw boundary fields, by the padded row extent that pins both the
+                // outputIndices reads and the value buffer.
                 if (blockWalkEnd(region, fullStep, halfStep) > static_cast<std::uint64_t>(rowCount)) {
                     return false;
                 }

@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <type_traits>
 
-// *INDENT-OFF*
 namespace rl4 {
 
 namespace bpcm {
@@ -458,4 +457,3 @@ struct MultiWidthJointGroupLinearCalculationStrategy : public JointGroupLinearCa
 }  // namespace bpcm
 
 }  // namespace rl4
-// *INDENT-ON*

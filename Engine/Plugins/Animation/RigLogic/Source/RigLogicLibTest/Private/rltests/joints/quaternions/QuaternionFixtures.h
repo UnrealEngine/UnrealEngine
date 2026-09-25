@@ -71,14 +71,12 @@ struct Values<std::uint16_t> {
 
 namespace input {
 
-// Calculation input values
 extern const Vector<float> values;
 
 }  // namespace input
 
 namespace output {
 
-// Calculation output values
 extern const Vector<Matrix<float>> valuesPerLODPerConfig;
 
 }  // namespace output
@@ -100,16 +98,14 @@ public:
     }
 
     std::uint16_t getRawControlCount() const override {
-        // controlInputCount = raw + psd + ml + rbf is the bound the StorageValidator checks every deserialized
-        // input index against on the build() path. This fixture's authored input indices reach 10, so report a
-        // raw control count that covers them (>= 11).
+        // controlInputCount (raw + psd + ml + rbf) bounds every deserialized input index on the build() path; the
+        // authored input indices reach 10, so the raw count must cover them (>= 11).
         return static_cast<std::uint16_t>(16);
     }
 
     std::uint16_t getJointCount() const override {
-        // RigMetadata derives jointAttributeCount = getJointCount() * numAttrsPerJoint (>= 9), the bound the
-        // StorageValidator checks every deserialized output index against on the build() path. This fixture's
-        // authored output indices reach 306, so report a joint count whose attribute span (>= 307) covers them.
+        // jointAttributeCount = getJointCount() * numAttrsPerJoint (>= 9) bounds every deserialized output index on the
+        // build() path; the authored output indices reach 306, so the attribute span must cover them (>= 307).
         return static_cast<std::uint16_t>(35);
     }
 

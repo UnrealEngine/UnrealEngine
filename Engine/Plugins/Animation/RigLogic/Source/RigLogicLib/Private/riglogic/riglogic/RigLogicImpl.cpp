@@ -55,16 +55,16 @@ RigLogic::~RigLogic() = default;
 RigLogic* RigLogic::create(const dna::Reader* reader, const Configuration& config, MemoryResource* memRes) {
     const ActiveFeatures activeFeatures = getActiveFeatures(config);
     auto meta = RigMetadata::create(config, reader, memRes);
-    // Same structural check the restore path applies, for the same reason (the rotation enums select
-    // calculation-strategy templates) and applied here too so both entry points agree on what a valid rig is - a DNA
-    // create() accepts must produce a snapshot restore() also accepts.
+    if (!meta) {
+        return nullptr;
+    }
+    // Same check as restore(): a DNA create() accepts must produce a snapshot restore() also accepts.
     if (!meta->validate(InitializationMethod::Create)) {
         return nullptr;
     }
 
     auto controls = ControlsFactory::create(config, meta.get(), reader, memRes);
-    // A factory returns null when its DNA-derived data fails validation. Controls is checked up front because
-    // the systems below consume it (controls->registerControls).
+    // Checked first: the systems below consume it (registerControls).
     if (!controls) {
         return nullptr;
     }
@@ -77,9 +77,8 @@ RigLogic* RigLogic::create(const dna::Reader* reader, const Configuration& confi
     // Must be created after controls are registered by the earlier systems
     auto psds = PSDNetFactory::create(config, meta.get(), reader, controls.get(), memRes);
 
-    // Reject the whole rig rather than construct an evaluator that would dereference out-of-bounds indices at
-    // runtime. Every factory validates its DNA-derived data and returns nullptr on violation (controls is checked
-    // up front above, before the systems that consume it).
+    // Every factory returns nullptr when its DNA-derived data fails validation; reject the whole rig rather than
+    // construct an evaluator that would dereference out-of-bounds indices at runtime.
     if (!mlBehavior || !rbfBehavior || !joints || !blendShapes || !animatedMaps || !psds) {
         return nullptr;
     }
@@ -109,8 +108,7 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
 
     BoundedInputArchive archive{source};
 
-    // Validate the snapshot header before deserializing anything. A mismatch means the stream is not a snapshot from this library
-    // version (or is corrupt).
+    // Header mismatch: not a snapshot from this library version, or corrupt.
     std::uint32_t magic = {};
     std::uint16_t versionMajor = {};
     std::uint16_t versionMinor = {};
@@ -120,8 +118,6 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
         return nullptr;
     }
 
-    // Every Configuration field is a deserialized scalar here, and several select behavior templates
-    // downstream, so out-of-range enum values must be rejected before any factory consumes them.
     Configuration config;
     archive >> config;
     if (!archive.isOk() || !config.validate()) {
@@ -132,14 +128,11 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
 
     RigMetadata::Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes);
     archive >> *meta;
-    // The factories below select calculation-strategy templates from the metadata scalars, so check them
-    // before anything reads them.
     if (!archive.isOk() || !meta->validate(InitializationMethod::Restore)) {
         return nullptr;
     }
 
-    // Expose config + metadata to the subsystem load() calls below. Must come after metadata is deserialized so
-    // evaluators validating against it see populated values.
+    // After metadata is deserialized, so load() validators see populated values.
     SerializationContext context{&config, meta.get()};
     archive.setUserData(&context);
 
@@ -150,8 +143,7 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
     auto blendShapes = BlendShapesFactory::create(config, meta.get(), memRes);
     auto animatedMaps = AnimatedMapsFactory::create(config, meta.get(), memRes);
     auto psds = PSDNetFactory::create(config, meta.get(), memRes);
-    // A restore-path factory hands back null only for a should-not-happen structural failure; reject the
-    // snapshot before the streaming below dereferences the evaluators.
+    // Restore-path factories return null only on structural failure; bail before the streaming below dereferences them.
     if (!controls || !mlBehavior || !rbfBehavior || !joints || !blendShapes || !animatedMaps || !psds) {
         return nullptr;
     }

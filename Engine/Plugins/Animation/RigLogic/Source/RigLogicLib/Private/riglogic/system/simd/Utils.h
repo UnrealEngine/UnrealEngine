@@ -29,9 +29,6 @@ static_assert(static_cast<std::uint8_t>(FloatingPointModel::Fast) == static_cast
 struct ActiveFeatures {
     CalculationType calculationType;
     FloatingPointType floatingPointType;
-    // `Fast` means the binary was built with RL_BUILD_WITH_FAST and the configuration opted
-    // in: route to the Fast-tagged kernel instantiations. Same ISA as the selected
-    // calculation type - only FP semantics differ. `Precise` is the bit-reproducible baseline.
     FloatingPointModel floatingPointModel;
 };
 
@@ -163,10 +160,8 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
 
 struct RuntimeTemplateInstantiator {
 
-    // The dispatch ladder, generic over the floating point model tag M (always explicit at
-    // call sites). The tag only mangles symbols so both arms coexist in one binary; for that
-    // to hold, invoke with M == Fast must only be instantiated from TUs compiled with
-    // relaxed-FP flags (see BPCMJointsBuilderFast.cpp).
+    // M only mangles symbols so both FP arms coexist in one binary; for that to hold, invoke<Fast> must
+    // only be instantiated from TUs compiled with relaxed-FP flags.
     template<FloatingPointModel M, template<class...> class TClass, class TReturnType, typename... Args>
     static TReturnType invoke(const ActiveFeatures& features, Args&&... args) {
         static constexpr trimd::FPModel TM = static_cast<trimd::FPModel>(M);
@@ -240,9 +235,8 @@ struct RuntimeTemplateInstantiator {
         }
     }
 
-    // Convenience overload for one-shot call sites that only hold a Configuration. Call sites
-    // dispatching multiple times should resolve `getActiveFeatures` once and use the overload
-    // above, so every decision is made from the same snapshot.
+    // Sites dispatching more than once must resolve getActiveFeatures once and use the overload above,
+    // so every decision is made from the same snapshot.
     template<FloatingPointModel M, template<class...> class TClass, class TReturnType, typename... Args>
     static TReturnType invoke(const Configuration& config, Args&&... args) {
         return invoke<M, TClass, TReturnType>(getActiveFeatures(config), std::forward<Args>(args)...);

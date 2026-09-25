@@ -159,13 +159,8 @@ public:
         for (std::uint16_t i = {}; i < source->getJointGroupCount(); ++i) {
             const auto outputIndices = source->getJointGroupOutputIndices(i);
             const auto lodSizes = source->getJointGroupLODs(i);
-            assert(lodSizes.size() == lodCount);
-            for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
-                if (lod >= lodSizes.size()) {
-                    break;
-                }
-                // In this case, each LOD has a distinct set of indices, so the LOD and Index parameters
-                // are the same for all LODs
+            const auto lodLimit = std::min(static_cast<std::size_t>(lodCount), lodSizes.size());
+            for (std::size_t lod = {}; lod < lodLimit; ++lod) {
                 const auto rowLimit = std::min(static_cast<std::size_t>(lodSizes[lod]), outputIndices.size());
                 for (std::size_t oi = {}; oi < rowLimit; ++oi) {
                     distinctIndicesPerLOD[lod].emplace(outputIndices[oi]);
