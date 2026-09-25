@@ -5,6 +5,7 @@
 #include "Containers/VersePath.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/Class.h"
+#include "Misc/AssetAccessRestrictions.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "Misc/MessageDialog.h"
@@ -1446,9 +1447,9 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 				{
 					const FNameBuilder DepPackageNameBuilder(DependencyPackageName);
 					const FStringView DependencyMountPoint = FPathViews::GetMountPointNameFromPath(DepPackageNameBuilder);
-					if (DependencyMountPoint.Equals(NewPackageMountPoint, ESearchCase::IgnoreCase))
+					if (UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFrom(FName(NewPackageMountPoint), FName(DependencyMountPoint)))
 					{
-						// Dependency is under the same mount point as the new asset location
+						// The new asset location is allowed to reference private content in the dependency's mount point
 						continue;
 					}
 				}
@@ -1501,7 +1502,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 			{
 				const FNameBuilder ReferencingPackageName(It);
 				const FStringView ReferencingPackagMountPoint = FPathViews::GetMountPointNameFromPath(ReferencingPackageName);
-				if (!ReferencingPackagMountPoint.Equals(NewPackageMountPoint, ESearchCase::IgnoreCase))
+				if (!UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFrom(FName(ReferencingPackagMountPoint), FName(NewPackageMountPoint)))
 				{
 					ReferencingAssetInDifferentMountPoint = It;
 					break;
@@ -1534,7 +1535,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 
 				const FNameBuilder ReferencingPackageNameBuilder(ReferencingPackageName);
 				const FStringView ReferencingPackagMountPoint = FPathViews::GetMountPointNameFromPath(ReferencingPackageNameBuilder);
-				if (!NewPackageMountPoint.Equals(ReferencingPackagMountPoint, ESearchCase::IgnoreCase))
+				if (!UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFrom(FName(ReferencingPackagMountPoint), FName(NewPackageMountPoint)))
 				{
 					ReferencingAssetInDifferentMountPoint = ReferencingPackageName;
 					break;

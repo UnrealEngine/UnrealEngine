@@ -6,6 +6,7 @@
 #include "Algo/TopologicalSort.h"
 #endif// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 #include "AssetRegistry/AssetData.h"
+#include "Misc/AssetAccessRestrictions.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Stats/StatsMisc.h"
@@ -5997,7 +5998,7 @@ bool FLinkerLoad::IsPackageReferenceAllowed(UPackage* InPackage)
 		{
 			FName MountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(LinkerRoot->GetFName()).ToView());
 			FName ImportMountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(InPackage->GetFName()).ToView());
-			if (MountPointName != ImportMountPointName)
+			if (!UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFrom(MountPointName, ImportMountPointName))
 			{
 				return false;
 			}

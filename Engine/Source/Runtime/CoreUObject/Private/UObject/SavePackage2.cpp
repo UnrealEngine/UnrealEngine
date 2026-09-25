@@ -17,6 +17,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "IO/IoDispatcher.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/AssetAccessRestrictions.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
@@ -1121,7 +1122,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 			}
 		}
 
-		// Enforce that Private content can only be directly referenced by something within the same Mount Point
+		// Enforce that Private content can only be directly referenced by something allowed to reference it
 		// This only applies to direct imports. Transitive imports (A -> PackageB.B, B -> B.Class -> PackageC) are
 		// allowed even for private content.
 		if (!SaveContext.IsCooking() && (ImportPackage->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private) && DirectImports.Contains(Import))
@@ -1132,7 +1133,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 
 			if (!MountPointName.IsNone() && !ImportMountPointName.IsNone())
 			{
-				if (MountPointName != ImportMountPointName)
+				if (!UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFrom(MountPointName, ImportMountPointName))
 				{
 					PrivateContentObjects.Add(Import);
 				}

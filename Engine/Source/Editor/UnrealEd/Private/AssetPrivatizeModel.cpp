@@ -47,8 +47,8 @@ bool FPendingPrivateAsset::IsReferenceIllegal(const FName& InReference)
 
 	if (TargetAssetAccessSpecifier == EAssetAccessSpecifier::Private)
 	{
-		// A reference is illegal if it refers to a private asset that is not in the same mount point
-		return true;
+		// A reference is illegal if ReferenceMountPointName isn't allowed to reference Private content in OwningPackageMountPointName
+		return !UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFrom(ReferenceMountPointName, OwningPackageMountPointName);
 	}
 	else if (TargetAssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
 	{

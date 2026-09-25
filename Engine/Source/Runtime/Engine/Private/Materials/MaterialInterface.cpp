@@ -56,6 +56,7 @@
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
+#include "Misc/AssetAccessRestrictions.h"
 #include "Misc/PackageName.h"
 #endif
 
@@ -2367,9 +2368,9 @@ void UMaterialInterface::StripUnusedDefaultTextures(const bool bInKeepProjectPri
 
 				if (!OwnMountPointName.IsNone() && !TextureMountPointName.IsNone())
 				{
-					if (OwnMountPointName != TextureMountPointName)
+					if (!UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFrom(OwnMountPointName, TextureMountPointName))
 					{
-						// Private package, different mount points -> remove texture
+						// Private package that this mount point may not reference -> remove texture
 						bRemoveTexture = true;
 					}
 				}
