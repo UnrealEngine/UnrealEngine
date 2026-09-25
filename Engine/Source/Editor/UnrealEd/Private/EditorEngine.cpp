@@ -336,9 +336,10 @@ void InitSelectionSets()
 
 void DestroySelectionSets()
 {
-	// We may be destroyed after the UObject system has already shutdown, 
-	// which would mean that these instances will be garbage
-	if (UObjectInitialized())
+	// We may be destroyed after the UObject system has already shutdown, which would mean that these instances 
+	// will be garbage - we may also be called without InitSelectionSets() having been called, so check one of the 
+	// pointers that is set up in InitSelectionSets()
+	if (UObjectInitialized() && GActorSelection != nullptr)
 	{
 		GActorSelection->RemoveFromRoot();
 		GComponentSelection->RemoveFromRoot();
