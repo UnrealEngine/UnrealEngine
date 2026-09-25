@@ -97,7 +97,6 @@ namespace ClothingAssetUtils
 	 * @param UpdatedLODIndex The Skeletal Mesh LOD that has just been updated. Only LOD from above this one will receive new bias mapping if they exist.
 	 * @param SectionIndex The Skeletal Mesh section index to update.
 	 * @param bSmoothTransition Whether to create a smooth transition area between skinned render vertices and deformed render vertices using the vertex mapping blend weight.
-	 * @param bUseMultipleInfluences Whether to use multiple simulation mesh triangles to set the deformer influences of the render vertices. 
 	 * @param SkinningKernelRadius The radius from which to search for the closest simulation mesh triangles.
 	 */
 	UE_API void UpdateLODBiasMappings(
@@ -106,11 +105,20 @@ namespace ClothingAssetUtils
 		const int32 UpdatedLODIndex,
 		const int32 SectionIndex, 
 		const bool bSmoothTransition = true,
-		const bool bUseMultipleInfluences = false,
 		const float SkinningKernelRadius = 20.f);
 
-	UE_DEPRECATED(5.7, "Unused low level function, will be removed or re-added as a member to FSkelMeshSection.")
-	UE_API void ClearSectionClothingData(FSkelMeshSection& Section);
+	UE_DEPRECATED(6.0, "Use the overload without bUseMultipleInfluences. The number of influences per vertex now follows the target section's existing mapping.")
+	inline void UpdateLODBiasMappings(
+		const UClothingAssetBase& Asset,
+		const USkeletalMesh* SkeletalMesh,
+		const int32 UpdatedLODIndex,
+		const int32 SectionIndex,
+		const bool bSmoothTransition,
+		const bool bUseMultipleInfluences,
+		const float SkinningKernelRadius = 20.f)
+	{
+		UpdateLODBiasMappings(Asset, SkeletalMesh, UpdatedLODIndex, SectionIndex, bSmoothTransition, SkinningKernelRadius);
+	}
 #endif
 }
 

@@ -55,9 +55,7 @@ void RestoreAllClothingSections(USkeletalMesh* SkelMesh, uint32 LODIndex, uint32
 			{
 				if(Section.HasClothingData())
 				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					ClothingAssetUtils::ClearSectionClothingData(Section);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					Section.ClearClothingData();
 					if (FSkelMeshSourceSectionUserData* UserSectionData = LodModel.UserSectionsData.Find(Section.OriginalDataSectionIndex))
 					{
 						UserSectionData->CorrespondClothAssetIndex = INDEX_NONE;

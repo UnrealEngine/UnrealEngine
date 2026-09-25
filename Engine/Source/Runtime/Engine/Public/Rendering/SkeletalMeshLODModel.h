@@ -177,6 +177,17 @@ struct FSkelMeshSection
 	}
 
 	/**
+	* Clear the clothing asset binding and all cloth mapping data of this section
+	*/
+	inline void ClearClothingData()
+	{
+		ClothingData.AssetGuid = FGuid();
+		ClothingData.AssetLodIndex = INDEX_NONE;
+		CorrespondClothAssetIndex = INDEX_NONE;
+		ClothMappingDataLODs.Empty();
+	}
+
+	/**
 	* Calculate max # of bone influences used by this skel mesh section
 	*/
 	ENGINE_API void CalcMaxBoneInfluences();

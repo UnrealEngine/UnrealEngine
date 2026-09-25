@@ -741,6 +741,9 @@ static void SkinVertexSection(
 	const int32 NumSoftVertices = Section.GetNumVertices();
 	if (NumSoftVertices > 0)
 	{
+		constexpr int32 ClothLODBias = 0;  // Use base Cloth LOD mapping data (biased mappings are only required for GPU skinning of raytraced elements)
+		const int32 NumClothInfluencesPerVertex = bLODUsesCloth && Section.HasClothingData() ?
+			Section.ClothMappingDataLODs[ClothLODBias].Num() / NumSoftVertices : 0;
 		INC_DWORD_STAT_BY(STAT_CPUSkinVertices,NumSoftVertices);
 		for(int32 VertexIndex = VertexBufferBaseIndex;VertexIndex < NumSoftVertices;VertexIndex++,DestVertex++)
 		{
@@ -769,10 +772,9 @@ static void SkinVertexSection(
 			}
 
 			const FMeshToMeshVertData* ClothVertData = nullptr;
-			if (bLODUsesCloth)
+			if (NumClothInfluencesPerVertex > 0)
 			{
-				constexpr int32 ClothLODBias = 0;  // Use base Cloth LOD mapping data (biased mappings are only required for GPU skinning of raytraced elements)
-				ClothVertData = &Section.ClothMappingDataLODs[ClothLODBias][VertexIndex];
+				ClothVertData = &Section.ClothMappingDataLODs[ClothLODBias][VertexIndex * NumClothInfluencesPerVertex];
 				FPlatformMisc::Prefetch(ClothVertData, PLATFORM_CACHE_LINE_SIZE);	// Prefetch next cloth vertex
 			}
 
@@ -942,7 +944,7 @@ static void SkinVertexSection(
 			VectorResetFloatRegisters(); // Need to call this to be able to use regular floating point registers again after Pack().
 
 			// Apply cloth. This code has been adapted from GpuSkinVertexFactory.usf
-			if (ClothVertData != nullptr && ClothVertData->SourceMeshVertIndices[3] < FIXED_VERTEX_INDEX)
+			if (ClothVertData && (NumClothInfluencesPerVertex > 1 || ClothVertData->SourceMeshVertIndices[3] < FIXED_VERTEX_INDEX))  // Multiple influences test their fixed flags individually
 			{
 				struct ClothCPU
 				{
@@ -966,61 +968,92 @@ static void SkinVertexSection(
 						return FVector(0, 0, 1);
 					}
 
-					FORCEINLINE static FVector ClothingPosition(const FMeshToMeshVertData& InClothVertData, const FClothSimulData& InClothSimData, const FVector& InWorldScaleAbs)
+					// Interpolate the position and tangent endpoints on the source triangle, offset along its normals
+					FORCEINLINE static void ClothingPositions(const FMeshToMeshVertData& InClothVertData, const FClothSimulData& InClothSimData, const FVector& InWorldScaleAbs, FVector& OutPosition, FVector& OutNormalPosition, FVector& OutTangentPosition)
 					{
-						return    InClothVertData.PositionBaryCoordsAndDist.X * (GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[0]) + GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[0]) * InClothVertData.PositionBaryCoordsAndDist.W * InWorldScaleAbs.X)
-								+ InClothVertData.PositionBaryCoordsAndDist.Y * (GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[1]) + GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[1]) * InClothVertData.PositionBaryCoordsAndDist.W * InWorldScaleAbs.Y)
-								+ InClothVertData.PositionBaryCoordsAndDist.Z * (GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[2]) + GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[2]) * InClothVertData.PositionBaryCoordsAndDist.W * InWorldScaleAbs.Z);
-					}
+						const FVector A = GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[0]);
+						const FVector B = GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[1]);
+						const FVector C = GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[2]);
 
-					FORCEINLINE static void ClothingTangents(const FMeshToMeshVertData& InClothVertData, const FClothSimulData& InClothSimData, const FVector& InSimulatedPosition, const FMatrix& InWorldToLocal, const FVector& InWorldScaleAbs, FVector& OutTangentX, FVector& OutTangentZ)
-					{
-						FVector A = GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[0]);
-						FVector B = GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[1]);
-						FVector C = GetClothSimulPosition(InClothSimData, InClothVertData.SourceMeshVertIndices[2]);
+						const FVector NA = GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[0]);
+						const FVector NB = GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[1]);
+						const FVector NC = GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[2]);
 
-						FVector NA = GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[0]);
-						FVector NB = GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[1]);
-						FVector NC = GetClothSimulNormal(InClothSimData, InClothVertData.SourceMeshVertIndices[2]);
+						OutPosition = InClothVertData.PositionBaryCoordsAndDist.X * (A + NA * InClothVertData.PositionBaryCoordsAndDist.W * InWorldScaleAbs.X) +
+							InClothVertData.PositionBaryCoordsAndDist.Y * (B + NB * InClothVertData.PositionBaryCoordsAndDist.W * InWorldScaleAbs.Y) +
+							InClothVertData.PositionBaryCoordsAndDist.Z * (C + NC * InClothVertData.PositionBaryCoordsAndDist.W * InWorldScaleAbs.Z);
 
-						FVector NormalPosition = InClothVertData.NormalBaryCoordsAndDist.X*(A + NA*InClothVertData.NormalBaryCoordsAndDist.W * InWorldScaleAbs.X)
-												+ InClothVertData.NormalBaryCoordsAndDist.Y*(B + NB*InClothVertData.NormalBaryCoordsAndDist.W * InWorldScaleAbs.Y)
-												+ InClothVertData.NormalBaryCoordsAndDist.Z*(C + NC*InClothVertData.NormalBaryCoordsAndDist.W * InWorldScaleAbs.Z);
+						OutNormalPosition = InClothVertData.NormalBaryCoordsAndDist.X * (A + NA * InClothVertData.NormalBaryCoordsAndDist.W * InWorldScaleAbs.X)
+												+ InClothVertData.NormalBaryCoordsAndDist.Y * (B + NB * InClothVertData.NormalBaryCoordsAndDist.W * InWorldScaleAbs.Y)
+												+ InClothVertData.NormalBaryCoordsAndDist.Z * (C + NC * InClothVertData.NormalBaryCoordsAndDist.W * InWorldScaleAbs.Z);
 
-						FVector TangentPosition = InClothVertData.TangentBaryCoordsAndDist.X*(A + NA*InClothVertData.TangentBaryCoordsAndDist.W * InWorldScaleAbs.X)
-												+ InClothVertData.TangentBaryCoordsAndDist.Y*(B + NB*InClothVertData.TangentBaryCoordsAndDist.W * InWorldScaleAbs.Y)
-												+ InClothVertData.TangentBaryCoordsAndDist.Z*(C + NC*InClothVertData.TangentBaryCoordsAndDist.W * InWorldScaleAbs.Z);
-
-						OutTangentX = (TangentPosition - InSimulatedPosition).GetUnsafeNormal();
-						OutTangentZ = (NormalPosition - InSimulatedPosition).GetUnsafeNormal();
-
-						// cloth data are all in world space so need to change into local space
-						OutTangentX = InWorldToLocal.TransformVector(OutTangentX);
-						OutTangentZ = InWorldToLocal.TransformVector(OutTangentZ);
+						OutTangentPosition = InClothVertData.TangentBaryCoordsAndDist.X * (A + NA * InClothVertData.TangentBaryCoordsAndDist.W * InWorldScaleAbs.X)
+												+ InClothVertData.TangentBaryCoordsAndDist.Y * (B + NB * InClothVertData.TangentBaryCoordsAndDist.W * InWorldScaleAbs.Y)
+												+ InClothVertData.TangentBaryCoordsAndDist.Z * (C + NC * InClothVertData.TangentBaryCoordsAndDist.W * InWorldScaleAbs.Z);
 					}
 				};
 
-				// build sim position (in world space)
-				FVector SimulatedPositionWorld = ClothCPU::ClothingPosition(*ClothVertData, *ClothSimData, WorldScaleAbs);
+				// Simulated position and tangent endpoints (in world space)
+				FVector SimulatedPositionWorld;
+				FVector NormalPositionWorld;
+				FVector TangentPositionWorld;
+				float VertexBlend = 0.0f;
+				if (NumClothInfluencesPerVertex == 1)
+				{
+					ClothCPU::ClothingPositions(*ClothVertData, *ClothSimData, WorldScaleAbs, SimulatedPositionWorld, NormalPositionWorld, TangentPositionWorld);
+					VertexBlend = ClothBlendWeight * (1.0f - (ClothVertData->SourceMeshVertIndices[3] / 65535.0f));
+				}
+				else
+				{
+					// Weighted average over the influences that are not fixed
+					SimulatedPositionWorld = FVector::ZeroVector;
+					NormalPositionWorld = FVector::ZeroVector;
+					TangentPositionWorld = FVector::ZeroVector;
+					float SumWeights = 0.0f;
+					float SumClothBlendWeights = 0.0f;
+					for (int32 InfluenceIndex = 0; InfluenceIndex < NumClothInfluencesPerVertex; ++InfluenceIndex)
+					{
+						const FMeshToMeshVertData& Influence = ClothVertData[InfluenceIndex];
+						if (Influence.SourceMeshVertIndices[3] < FIXED_VERTEX_INDEX)
+						{
+							FVector InfluencePosition;
+							FVector InfluenceNormalPosition;
+							FVector InfluenceTangentPosition;
+							ClothCPU::ClothingPositions(Influence, *ClothSimData, WorldScaleAbs, InfluencePosition, InfluenceNormalPosition, InfluenceTangentPosition);
+							SumWeights += Influence.Weight;
+							SumClothBlendWeights += 1.0f - (Influence.SourceMeshVertIndices[3] / 65535.0f);
+							SimulatedPositionWorld += Influence.Weight * InfluencePosition;
+							NormalPositionWorld += Influence.Weight * InfluenceNormalPosition;
+							TangentPositionWorld += Influence.Weight * InfluenceTangentPosition;
+						}
+					}
 
-				// transform back to local space
-				FVector3f SimulatedPosition = (FVector4f)WorldToLocal.TransformPosition(SimulatedPositionWorld);
+					if (SumWeights > UE_KINDA_SMALL_NUMBER)
+					{
+						const float InvSumWeights = 1.0f / SumWeights;
+						SimulatedPositionWorld *= InvSumWeights;
+						NormalPositionWorld *= InvSumWeights;
+						TangentPositionWorld *= InvSumWeights;
+						VertexBlend = ClothBlendWeight * SumClothBlendWeights / (float)NumClothInfluencesPerVertex;
+					}
+				}
 
-				const float VertexBlend = ClothBlendWeight * (1.0f - (ClothVertData->SourceMeshVertIndices[3] / 65535.0f));
-				
-				// Lerp between skinned and simulated position
-				DestVertex->Position = FMath::Lerp(DestVertex->Position, SimulatedPosition, VertexBlend);
+				if (VertexBlend > 0.0f)
+				{
+					// transform back to local space
+					const FVector3f SimulatedPosition = (FVector4f)WorldToLocal.TransformPosition(SimulatedPositionWorld);
+					const FVector TangentX = WorldToLocal.TransformVector((TangentPositionWorld - SimulatedPositionWorld).GetUnsafeNormal());
+					const FVector TangentZ = WorldToLocal.TransformVector((NormalPositionWorld - SimulatedPositionWorld).GetUnsafeNormal());
 
-				// recompute tangent & normal
-				FVector TangentX;
-				FVector TangentZ;
-				ClothCPU::ClothingTangents(*ClothVertData, *ClothSimData, SimulatedPositionWorld, WorldToLocal, WorldScaleAbs, TangentX, TangentZ);
+					// Lerp between skinned and simulated position
+					DestVertex->Position = FMath::Lerp(DestVertex->Position, SimulatedPosition, VertexBlend);
 
-				// Lerp between skinned and simulated tangents
-				FVector SkinnedTangentX = DestVertex->TangentX.ToFVector();
-				FVector4 SkinnedTangentZ = DestVertex->TangentZ.ToFVector4();
-				DestVertex->TangentX = (TangentX * VertexBlend) + (SkinnedTangentX * (1.0f - VertexBlend));
-				DestVertex->TangentZ = FVector4((TangentZ * VertexBlend) + (SkinnedTangentZ * (1.0f - VertexBlend)), SkinnedTangentZ.W);
+					// Lerp between skinned and simulated tangents
+					const FVector SkinnedTangentX = DestVertex->TangentX.ToFVector();
+					const FVector4 SkinnedTangentZ = DestVertex->TangentZ.ToFVector4();
+					DestVertex->TangentX = (TangentX * VertexBlend) + (SkinnedTangentX * (1.0f - VertexBlend));
+					DestVertex->TangentZ = FVector4((TangentZ * VertexBlend) + (SkinnedTangentZ * (1.0f - VertexBlend)), SkinnedTangentZ.W);
+				}
 			}
 
 			// Copy UVs.

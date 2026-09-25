@@ -264,7 +264,6 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 	const int32 UpdatedLODIndex,
 	const int32 SectionIndex,
 	const bool bSmoothTransition,
-	const bool bUseMultipleInfluences,
 	const float SkinningKernelRadius)
 {
 	check(SkeletalMesh);
@@ -337,6 +336,13 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 			return ClothingMeshUtils::ClothMeshDesc(SimPositions, SimIndices);  // Calculate averaged normals
 		};
 
+	// Bias mappings must share the stride of the section's same LOD mapping, as the render buffer indexes them by it
+	auto UsesMultipleInfluences = [](const FSkelMeshSection& Section) -> bool
+		{
+			constexpr int32 ClothLODBias = 0;
+			return Section.ClothMappingDataLODs[ClothLODBias].Num() > Section.SoftVertices.Num();
+		};
+
 	// Get the min and max LODs that might be affected by LOD bias and update other sections' bias with this LOD section
 	int32 MinLOD = 0;
 	int32 MaxLOD = 0;
@@ -397,7 +403,7 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 				SourceMesh,
 				MaxDistances,
 				bSmoothTransition,
-				bUseMultipleInfluences,
+				UsesMultipleInfluences(Section),
 				SkinningKernelRadius);
 
 			UE_LOGF(LogClothingAsset, Verbose, "Added deformer data for [%ls/%ls], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
@@ -419,6 +425,7 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 
 		// Prepare the deformer target (render) mesh descriptor
 		const ClothingMeshUtils::ClothMeshDesc TargetMesh = PrepareDeformerTargetDescriptor(UpdatedLODIndex, SectionIndex);
+		const bool bUseMultipleInfluences = UsesMultipleInfluences(Section);
 
 		// Iterate through all the LOD that could be rendered and need this source LOD to be raytraced
 		for (int32 LODIndex = 0; LODIndex < UpdatedLODIndex; ++LODIndex)
@@ -475,16 +482,6 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 				LODIndex);
 		}
 	}
-}
-
-// UE_DEPRECATED(5.7, "Unused low level function, will be removed or re-added as a member to FSkelMeshSection.")
-void ClothingAssetUtils::ClearSectionClothingData(FSkelMeshSection& Section)
-{
-	Section.ClothingData.AssetGuid = FGuid();
-	Section.ClothingData.AssetLodIndex = INDEX_NONE;
-	Section.CorrespondClothAssetIndex = INDEX_NONE;
-
-	Section.ClothMappingDataLODs.Empty();
 }
 
 void ClothingAssetUtils::ClearLODBiasMappings(USkeletalMesh& SkeletalMesh, const int32 UpdatedLodIndex, const int32 SectionIndex)
@@ -754,7 +751,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			InMeshLodIndex,
 			InSectionIndex,
 			ClothLodData.bSmoothTransition,
-			ClothLodData.bUseMultipleInfluences,
 			ClothLodData.SkinningKernelRadius);
 	}
 
@@ -800,7 +796,6 @@ void UClothingAssetCommon::UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh)
 							LODIndex,
 							SectionIndex,
 							ClothLodData.bSmoothTransition,
-							ClothLodData.bUseMultipleInfluences,
 							ClothLodData.SkinningKernelRadius);
 					}
 				}
