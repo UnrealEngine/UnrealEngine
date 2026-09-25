@@ -10,6 +10,7 @@
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformProcess.h"
 #include "IO/IoChunkEncoding.h"
+#include "IO/IoElasticBlockCache.h"
 #include "IO/IoStatus.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/PlatformIoDispatcher.h"
@@ -459,6 +460,14 @@ FIoFileBlockCache::~FIoFileBlockCache()
 void FIoFileBlockCache::Initialize(uint64 InCacheBlockSize, uint64 InCacheSize)
 {
 	CacheBlockSize					= InCacheBlockSize;
+
+#if PLATFORM_SUPPORTS_ELASTIC_IO_CACHE
+	if (FIoElasticBlockCache::Get().Initialize(InCacheBlockSize).IsOk())
+	{
+		return;
+	}
+#endif
+
 	const uint64 CacheBlockCount	= InCacheSize / InCacheBlockSize;
 	if (CacheBlockCount > 0)
 	{
@@ -482,6 +491,21 @@ void FIoFileBlockCache::Initialize(uint64 InCacheBlockSize, uint64 InCacheSize)
 
 bool FIoFileBlockCache::Get(FIoFileBlockRequest& FileBlockRequest)
 {
+#if PLATFORM_SUPPORTS_ELASTIC_IO_CACHE
+	if (FIoElasticBlockCache::Get().IsValid())
+	{
+		check(FileBlockRequest.BlockKey.IsValid());
+		check(FileBlockRequest.Buffer);
+		if (FIoElasticBlockCache::Get().Read(FileBlockRequest.BlockKey.GetHash(), reinterpret_cast<uint8*>(FileBlockRequest.Buffer)))
+		{
+			Stats.OnFileBlockCacheHit(CacheBlockSize);
+			return true;
+		}
+		Stats.OnFileBlockCacheMiss(CacheBlockSize);
+		return false;
+	}
+#endif
+
 	if (CacheMemory == nullptr)
 	{
 		return false;
@@ -515,7 +539,24 @@ bool FIoFileBlockCache::Get(FIoFileBlockRequest& FileBlockRequest)
 
 void FIoFileBlockCache::Put(FIoFileBlockRequest& FileBlockRequest)
 {
-	bool bIsCacheableBlock = CacheMemory != nullptr && (GIoDispatcherCacheFullyUsedBlocks != 0 || FileBlockRequest.BytesUsed < FileBlockRequest.Size);
+	const bool bIsRetainableBlock = GIoDispatcherCacheFullyUsedBlocks != 0 || FileBlockRequest.BytesUsed < FileBlockRequest.Size;
+
+#if PLATFORM_SUPPORTS_ELASTIC_IO_CACHE
+	if (FIoElasticBlockCache::Get().IsValid())
+	{
+		if (bIsRetainableBlock)
+		{
+			check(FileBlockRequest.Buffer);
+			if (FIoElasticBlockCache::Get().Write(FileBlockRequest.BlockKey.GetHash(), reinterpret_cast<const uint8*>(FileBlockRequest.Buffer)))
+			{
+				Stats.OnFileBlockCacheStore(CacheBlockSize);
+			}
+		}
+		return;
+	}
+#endif
+
+	bool bIsCacheableBlock = CacheMemory != nullptr && bIsRetainableBlock;
 	if (!bIsCacheableBlock)
 	{
 		return;
