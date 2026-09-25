@@ -919,24 +919,17 @@ namespace UnrealToolbox
 				{
 					try
 					{
-						if (stagingLease != null && stagingDir != null)
+						await using (stagingLease)
 						{
-							SelfUpdateState.CleanupStagingDirectory(stagingDir, _logger);
+							if (stagingLease != null && stagingDir != null)
+							{
+								SelfUpdateState.CleanupStagingDirectory(stagingDir, _logger);
+							}
 						}
 					}
-					finally
+					catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 					{
-						if (stagingLease != null)
-						{
-							try
-							{
-								await stagingLease.DisposeAsync();
-							}
-							catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-							{
-								_logger.LogWarning(exception, "Unable to close self-update staging lease");
-							}
-						}
+						_logger.LogWarning(exception, "Unable to close self-update staging lease");
 					}
 					if (stagingLease != null && stagingDir != null)
 					{
