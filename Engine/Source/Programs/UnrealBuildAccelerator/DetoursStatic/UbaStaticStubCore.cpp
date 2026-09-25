@@ -1042,6 +1042,27 @@ u64 SyscallDispatch(u64* saved)
 				break;
 			}
 			u64 outLen = 0; int err = 0;
+			// Keep non-directory descriptor errors independent of the worker's backing paths.
+			if (*path && *path != '/' && dfd != AT_FDCWD && bufsiz)
+			{
+				ScopedReadLock lock(g_fileHandlesLock);
+				auto it = g_fileHandles.find(dfd);
+				if (it != g_fileHandles.end() && it->second.fileObject && !it->second.fileObject->isDirectory)
+				{
+					WriteSavedFromKernelRet(saved, -ENOTDIR);
+					break;
+				}
+			}
+			StringBuffer<> resolvedTemp;
+			const char* resolved = *path ? ResolvePath(dfd, path, resolvedTemp) : nullptr;
+			if (!resolved)
+			{
+				long r = Real_readlinkat(errno, dfd, path, outBuf, bufsiz);
+				WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : r);
+				break;
+			}
+			path = resolved;
+			dfd = AT_FDCWD;
 			switch (Shared_prepareReadlink("readlinkat", path, outBuf, bufsiz, outLen, err))
 			{
 			case SharedReadlinkAction::Synthesized: saved[15] = (u64)outLen;    saved[14] = 0; saved[13] = 0;          break;
