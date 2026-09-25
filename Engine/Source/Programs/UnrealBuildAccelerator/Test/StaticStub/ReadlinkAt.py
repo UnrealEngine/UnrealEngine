@@ -23,6 +23,7 @@ def main():
     subprocess.run([str(args.go.resolve()), "build", "-ldflags=-s -w", "-o", str(root / "probe"),
                     str(Path(__file__).with_suffix(".go"))], env=env, check=True)
     (root / "file").write_text("payload")
+    (root / "resource").write_text("sibling resource")
     (root / "dir").mkdir()
     (root / "dir/child").write_text("child")
     for name, target in (("ref", "cwd-target"), ("dir/ref", "../file"),
@@ -30,14 +31,14 @@ def main():
         (root / name).symlink_to(target)
     results = []
     for mode in ("native", "local", "agent"):
-        command = [str(root / "probe")]
+        command = [str(root / "probe"), str(root / "probe")]
         if mode != "native":
             command = [str(args.uba.resolve()), f"-dir={root / ('store-' + mode)}",
                        f"-workdir={root}", mode, *command]
         log_path = root / (mode + ".log")
         with log_path.open("w") as log:
             proc = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=90)
-        passed = proc.returncode == 0 and "PASS static readlink/readlinkat: 140 checks" in log_path.read_text()
+        passed = proc.returncode == 0 and "PASS static readlink/readlinkat: 150 checks" in log_path.read_text()
         results.append({"mode": mode, "command": command, "exit": proc.returncode, "passed": passed})
         print(f"{'PASS' if passed else 'FAIL'} {mode}: {log_path}", flush=True)
     (root / "results.json").write_text(json.dumps(results, indent=2) + "\n")

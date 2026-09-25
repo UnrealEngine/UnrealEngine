@@ -251,6 +251,12 @@ namespace uba
 
 		if (Equals(pathname, "/proc/self/exe"))
 		{
+			#if UBA_STUB_BUILD
+			// The kernel sees the patched copy. Self-locating tools need the original install path.
+			if (g_virtualApplication.count > 0)
+				return copyOut(g_virtualApplication.data, g_virtualApplication.count);
+			return SharedReadlinkAction::Passthrough;
+			#else
 			// Local: kernel-resolved binary path so self-locating launchers find sibling resources.
 			// Remote: agent's /proc/self/exe is staging path; use g_virtualApplication instead.
 			// VFS-overlay: kernel path is host-real (bind mounts are virtual), but tools chase
@@ -274,6 +280,7 @@ namespace uba
 #endif
 			}
 			return copyOut(g_virtualApplication.data, g_virtualApplication.count);
+			#endif
 		}
 
 		if (Equals(pathname, "/proc/self/cwd"))
@@ -1198,7 +1205,7 @@ namespace uba
 		u16 vfsSize = 0;
 		const u8* vfsBytes = nullptr;
 		#if UBA_STUB_BUILD
-		char virtualApp[512];     u64 virtualAppLen     = 0; (void)virtualApp; (void)virtualAppLen; // g_virtualApplication intentionally NOT populated — see comment in else-branch below
+		char virtualApp[512];     u64 virtualAppLen     = 0;
 		char virtualWorkDir[512]; u64 virtualWorkDirLen = 0;
 		#endif
 
@@ -1310,9 +1317,18 @@ namespace uba
 		}
 		#endif
 		#else
-		// Stub: manual workdir populate. g_virtualApplication is intentionally NOT populated — populating it crashes early-init Go compile edges
-		// (SIGSEGV in testfs.a / starlark_fmt.a / allowlists.a) even though the populate code is structurally identical to g_virtualWorkingDir's.
+		// Populate the existing application buffer with byte stores during early Go initialization.
 		(void)vfsBytes;
+		{
+			auto& app = g_virtualApplication;
+			if (virtualAppLen >= app.capacity)
+				FatalError(1341, TC("Static application path exceeds buffer capacity"));
+			volatile char* dest = app.data;
+			for (u32 i = 0; i < virtualAppLen; ++i)
+				dest[i] = virtualApp[i];
+			dest[virtualAppLen] = 0;
+			app.count = u32(virtualAppLen);
+		}
 		{
 			auto& wd = g_virtualWorkingDir;
 			u32 n = (u32)virtualWorkDirLen;

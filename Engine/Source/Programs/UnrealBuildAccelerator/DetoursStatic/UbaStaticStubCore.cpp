@@ -1037,16 +1037,6 @@ u64 SyscallDispatch(u64* saved)
 				WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : r);
 				break;
 			}
-			// g_virtualApplication empty (stub) ⇒ Shared_prepareReadlink would synthesize 0-byte /proc/self/exe — confuses Go's os.Executable().
-			if (path && g_virtualApplication.count == 0
-				&& path[0] == '/' && path[1] == 'p' && path[2] == 'r' && path[3] == 'o' && path[4] == 'c' && path[5] == '/'
-				&& path[6] == 's' && path[7] == 'e' && path[8] == 'l' && path[9] == 'f' && path[10] == '/'
-				&& path[11] == 'e' && path[12] == 'x' && path[13] == 'e' && path[14] == 0)
-			{
-				long r = Real_readlinkat(errno, dfd, path, outBuf, bufsiz);
-				WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : r);
-				break;
-			}
 			u64 outLen = 0; int err = 0;
 			// Keep non-directory descriptor errors independent of the worker's backing paths.
 			if (*path && *path != '/' && dfd != AT_FDCWD && bufsiz)
