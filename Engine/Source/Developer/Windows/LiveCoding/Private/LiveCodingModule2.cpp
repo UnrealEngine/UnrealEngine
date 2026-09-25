@@ -1239,7 +1239,8 @@ bool FLiveCodingModule::CreateAgent()
 	// on Live++'s direct path and never start UBT. Adding or removing physical source files
 	// requires a normal rebuild and restart. -SkipBuild performs target setup and code
 	// generation without racing Live++ by compiling or linking the target.
-	FString UnrealBuildToolPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe"));
+	FString DotNetExecutablePath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/ThirdParty/DotNet/10.0/win-x64/dotnet.exe"));
+	FString UnrealBuildToolPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"));
 	FString UnrealBuildToolWorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Source"));
 	const TCHAR* TargetName = FPlatformMisc::GetUBTTargetName();
 #if IS_MONOLITHIC
@@ -1249,9 +1250,9 @@ bool FLiveCodingModule::CreateAgent()
 	}
 #endif
 	// Live++ passes this string directly to CreateProcess as the complete command line.
-	// Include argv[0], otherwise UBT's target name is consumed as the executable token.
-	FString UnrealBuildToolCommandLine = FString::Printf(TEXT("\"%s\" %s %s %s -SkipBuild -NoHotReload -NoHotReloadFromIDE"),
-		*UnrealBuildToolPath, TargetName, FPlatformMisc::GetUBTPlatform(), LexToString(FApp::GetBuildConfiguration()));
+	// Include dotnet.exe as argv[0] and UnrealBuildTool.dll as argv[1], otherwise the arguments shift and dotnet tries to run the target name.
+	FString UnrealBuildToolCommandLine = FString::Printf(TEXT("\"%s\" \"%s\" %s %s %s -SkipBuild -NoHotReload -NoHotReloadFromIDE"),
+		*DotNetExecutablePath, *UnrealBuildToolPath, TargetName, FPlatformMisc::GetUBTPlatform(), LexToString(FApp::GetBuildConfiguration()));
 #ifdef BLANKPROGRAM_LIVE_CODING_SMOKE_TEST
 	UnrealBuildToolCommandLine += TEXT(" -LiveCodingSmokeTest");
 #endif
@@ -1261,17 +1262,17 @@ bool FLiveCodingModule::CreateAgent()
 		UnrealBuildToolCommandLine += FString::Printf(TEXT(" -Project=\"%s\""), *ProjectFile);
 	}
 	FTCHARToUTF8 UnrealBuildToolCommandLineUtf8(*UnrealBuildToolCommandLine);
-	if (FPaths::FileExists(UnrealBuildToolPath))
+	if (FPaths::FileExists(DotNetExecutablePath) && FPaths::FileExists(UnrealBuildToolPath))
 	{
-		ProjectPreferences.hotReload.preBuild.executable = *UnrealBuildToolPath;
+		ProjectPreferences.hotReload.preBuild.executable = *DotNetExecutablePath;
 		ProjectPreferences.hotReload.preBuild.workingDirectory = *UnrealBuildToolWorkingDirectory;
 		ProjectPreferences.hotReload.preBuild.commandLineOptions = UnrealBuildToolCommandLineUtf8.Get();
 		ProjectPreferences.hotReload.preBuild.isEnabled = true;
-		UE_LOGF(LogLiveCoding, Display, "Live++ UHT pre-build: '%ls' %ls", *UnrealBuildToolPath, *UnrealBuildToolCommandLine);
+		UE_LOGF(LogLiveCoding, Display, "Live++ UHT pre-build: '%ls' %ls", *DotNetExecutablePath, *UnrealBuildToolCommandLine);
 	}
 	else
 	{
-		UE_LOGF(LogLiveCoding, Warning, "Live++ cannot regenerate reflected code because UnrealBuildTool was not found at '%ls'.", *UnrealBuildToolPath);
+		UE_LOGF(LogLiveCoding, Warning, "Live++ cannot regenerate reflected code because bundled .NET ('%ls') or UnrealBuildTool ('%ls') was not found.", *DotNetExecutablePath, *UnrealBuildToolPath);
 	}
 
 	// Unreal starts and synchronizes the Broker above, and all Epic binaries share one directory.
