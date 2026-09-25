@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
@@ -11,6 +12,7 @@ class FName;
 class FUICommandList;
 class SEditorViewport;
 class UUnrealEdViewportToolbarContext;
+struct FToolMenuContext;
 
 namespace UE::Doodle
 {
@@ -30,11 +32,11 @@ class FEditorViewportIntegration : public TSharedFromThis<FEditorViewportIntegra
 	};
 
 public:
-	/** Adds the open doodle canvas to the viewport toolbar with the given name */
-	void AddExtension(FName InViewportToolbarName);
+	/** Starts adding the open doodle canvas entry to every viewport toolbar that is not disallowed, as they get generated */
+	void Register();
 
-	/** Removes the open doodle canvas from the viewport toolbar with the given name */
-	void RemoveExtension(FName InViewportToolbarName);
+	/** Stops extending viewport toolbars and removes the open doodle canvas entry from the toolbars extended so far */
+	void Unregister();
 
 	/** Close all active canvases */
 	void CloseAllActiveCanvases();
@@ -51,6 +53,15 @@ public:
 	//~ End FGCObject
 
 private:
+	/** Called before any tool menu widget is generated. Extends the menu if it is an allowed viewport toolbar */
+	void OnPreGenerateMenuWidget(const FName InMenuName, const FToolMenuContext& InMenuContext);
+
+	/** Adds the open doodle canvas to the viewport toolbar with the given name */
+	void AddExtension(FName InViewportToolbarName);
+
+	/** Removes the open doodle canvas from the viewport toolbar with the given name */
+	void RemoveExtension(FName InViewportToolbarName);
+
 	/** Makes context-sensitive command list for the open doodle canvas command */
 	TSharedRef<FUICommandList> MakeCommandList(UUnrealEdViewportToolbarContext* InContext);
 
@@ -77,6 +88,11 @@ private:
 
 	/** Contexts we created ourselves. Referenced here to keep them from being collected */
 	TArray<TObjectPtr<UUnrealEdViewportToolbarContext>> OwnedContexts;
+
+	/** Names of the viewport toolbars that have been extended */
+	TArray<FName> ExtendedToolbarNames;
+
+	FDelegateHandle PreGenerateWidgetHandle;
 };
 
 } // UE::Doodle

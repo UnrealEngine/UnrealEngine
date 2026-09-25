@@ -32,7 +32,6 @@ namespace Private
 namespace
 {
 
-const FLazyName LevelEditorViewportToolbarName = "LevelEditor.ViewportToolbar";
 const FLazyName DebugCanvasTabId = "DoodleDebugCanvasTab";
 
 } // Anonymous namespace
@@ -47,7 +46,7 @@ void FEditorModule::StartupModule()
 	RegisterDebugCanvasTab();
 
 	EditorViewportIntegration = MakeShared<FEditorViewportIntegration>();
-	EditorViewportIntegration->AddExtension(Private::LevelEditorViewportToolbarName);
+	EditorViewportIntegration->Register();
 
 	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda(
 		[this](double)
@@ -84,7 +83,7 @@ void FEditorModule::ShutdownModule()
 		FShareTargetRegistry::TearDown();
 	}
 
-	EditorViewportIntegration->RemoveExtension(Private::LevelEditorViewportToolbarName);
+	EditorViewportIntegration->Unregister();
 	EditorViewportIntegration->CloseAllActiveCanvases();
 	EditorViewportIntegration.Reset();
 

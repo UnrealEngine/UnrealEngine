@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorViewportIntegration.h"
+#include "Algo/Contains.h"
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "DoodleEditorCommands.h"
@@ -28,6 +29,30 @@ namespace
 // Section name to add to the toolbar
 const FLazyName ViewportDoodleSectionName = "DoodleSection";
 const FLazyName ViewportDoodleEntryName = "DoodleEntry";
+
+// Viewport toolbars that should not be extended with the doodle entry
+const FLazyName DisallowedViewportToolbarNames[] =
+{
+	"LevelEditor.PIEViewportToolbar",
+	"MaterialEditor.ViewportToolbar",
+};
+
+// Returns true if the given toolbar menu name is a viewport toolbar that is allowed.
+bool IsAllowedViewportToolbar(FName InMenuName, const FToolMenuContext& InMenuContext)
+{
+	if (Algo::ContainsBy(DisallowedViewportToolbarNames, InMenuName, &FLazyName::Resolve))
+	{
+		return false;
+	}
+
+	if (!InMenuContext.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		return false;
+	}
+
+	const UToolMenu* const Menu = UToolMenus::Get()->FindMenu(InMenuName);
+	return Menu && (Menu->MenuType == EMultiBoxType::ToolBar || Menu->MenuType == EMultiBoxType::SlimHorizontalToolBar);
+}
 
 // Determines the size mode to use for the given viewport
 ESizeMode GetViewportSizeMode(TWeakPtr<SEditorViewport> InViewportWeak)
@@ -71,6 +96,43 @@ ESizeMode GetViewportSizeMode(TWeakPtr<SEditorViewport> InViewportWeak)
 
 } // Anonymous namespace
 } // Private
+
+void FEditorViewportIntegration::Register()
+{
+	UToolMenus* const ToolMenus = UToolMenus::Get();
+	if (!ensure(ToolMenus) || PreGenerateWidgetHandle.IsValid())
+	{
+		return;
+	}
+
+	PreGenerateWidgetHandle = ToolMenus->OnPreGenerateWidget.AddSP(this, &FEditorViewportIntegration::OnPreGenerateMenuWidget);
+}
+
+void FEditorViewportIntegration::Unregister()
+{
+	if (UToolMenus* const ToolMenus = UToolMenus::TryGet())
+	{
+		ToolMenus->OnPreGenerateWidget.Remove(PreGenerateWidgetHandle);
+	}
+	PreGenerateWidgetHandle.Reset();
+
+	for (const FName& ToolbarName : ExtendedToolbarNames)
+	{
+		RemoveExtension(ToolbarName);
+	}
+	ExtendedToolbarNames.Empty();
+}
+
+void FEditorViewportIntegration::OnPreGenerateMenuWidget(const FName InMenuName, const FToolMenuContext& InMenuContext)
+{
+	if (ExtendedToolbarNames.Contains(InMenuName) || !Private::IsAllowedViewportToolbar(InMenuName, InMenuContext))
+	{
+		return;
+	}
+
+	AddExtension(InMenuName);
+	ExtendedToolbarNames.Add(InMenuName);
+}
 
 void FEditorViewportIntegration::AddExtension(FName InViewportToolbarName)
 {
