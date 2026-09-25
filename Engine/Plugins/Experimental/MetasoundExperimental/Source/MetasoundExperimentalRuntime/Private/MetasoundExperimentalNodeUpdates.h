@@ -16,6 +16,21 @@ namespace Metasound::Experimental
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}
 
+	namespace ConfigurableClampNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
+	namespace ConfigurableMaxNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
+	namespace ConfigurableMinNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
 	namespace ConfigurableTriggerAnyNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();

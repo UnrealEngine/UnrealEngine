@@ -169,17 +169,17 @@ namespace MetasoundNodeTestsPrivate
 
 				// Clamp fuzzes its In/Min/Max inputs. The audio variant pins "In" to the sine and fuzzes Min/Max as noise buffers,
 				// which puts the clamp range in an arbitrary order per sample. Both nodes still see the identical range.
-				{ TEXT("ClampInt32"), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-				{ TEXT("ClampFloat"), AtVersion({ "Clamp", "Clamp", "Float" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-				{ TEXT("ClampAudio"), AtVersion({ "Clamp", "Clamp", "Audio" }, 1, 0), AtVersion({ "Clamp", "Clamp", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
+				{ TEXT("ClampInt32"), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Clamp", "" }), "Type", "Int32"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ClampFloat"), AtVersion({ "Clamp", "Clamp", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Clamp", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ClampAudio"), AtVersion({ "Clamp", "Clamp", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Clamp", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
 
 				// Min and Max take two operands "A" and "B". The audio variants pin "A" to the sine and fuzz "B".
-				{ TEXT("MinInt32"), AtVersion({ "Min", "Min", "Int32" }, 1, 0), AtVersion({ "Min", "Min", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-				{ TEXT("MinFloat"), AtVersion({ "Min", "Min", "Float" }, 1, 0), AtVersion({ "Min", "Min", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-				{ TEXT("MinAudio"), AtVersion({ "Min", "Min", "Audio" }, 1, 0), AtVersion({ "Min", "Min", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
-				{ TEXT("MaxInt32"), AtVersion({ "Max", "Max", "Int32" }, 1, 0), AtVersion({ "Max", "Max", "Int32" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-				{ TEXT("MaxFloat"), AtVersion({ "Max", "Max", "Float" }, 1, 0), AtVersion({ "Max", "Max", "Float" }, 1, 0), 0.f, EEquivalenceInput::Fuzz },
-				{ TEXT("MaxAudio"), AtVersion({ "Max", "Max", "Audio" }, 1, 0), AtVersion({ "Max", "Max", "Audio" }, 1, 0), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
+				{ TEXT("MinInt32"), AtVersion({ "Min", "Min", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Min", "" }), "Type", "Int32"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MinFloat"), AtVersion({ "Min", "Min", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Min", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MinAudio"), AtVersion({ "Min", "Min", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Min", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
+				{ TEXT("MaxInt32"), AtVersion({ "Max", "Max", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Max", "" }), "Type", "Int32"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MaxFloat"), AtVersion({ "Max", "Max", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Max", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("MaxAudio"), AtVersion({ "Max", "Max", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Max", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
 
 				// Math nodes are version 1.1, namespace "UE", primary input "PrimaryOperand", output "Out". The int32 fuzz range
 				// is bounded (see TTestTypeFuzzValue<int32>) so these binary ops cannot overflow or divide by zero. Audio variants
