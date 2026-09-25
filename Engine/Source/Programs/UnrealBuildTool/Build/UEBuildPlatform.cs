@@ -892,9 +892,61 @@ namespace UnrealBuildTool
 				Platform == UnrealTargetPlatform.Win64 ? "Windows" : Platform.ToString(), "Build", "PGO");
 
 		/// <summary>
+		/// The architecture suffix this target's binary filenames carry, or "" where the platform omits it.
+		/// </summary>
+		private static string GetPGOArchitectureSuffix(ReadOnlyTargetRules Target)
+			=> UnrealArchitectureConfig.ForPlatform(Target.Platform).RequiresArchitectureFilenames(Target.Architectures)
+				? Target.Architectures.ToString()
+				: "";
+
+		/// <summary>
+		/// The most specific PGO profile-data basename: {Name}-{Platform}-{Config}, carrying the architecture suffix
+		/// where the platform uses per-architecture filenames.
+		/// </summary>
+		private static string GetPGOFilenamePrefix(ReadOnlyTargetRules Target, UnrealTargetPlatform Platform)
+			=> $"{Target.Name}-{Platform}-{Target.Configuration}{GetPGOArchitectureSuffix(Target)}";
+
+		/// <summary>
+		/// The PGO profile-data files in this folder whose names end with the given architecture suffix, or - for an
+		/// empty suffix - whose names end with no supported architecture's suffix.
+		/// </summary>
+		private static List<FileReference> GetPGOProfilesWithSuffix(DirectoryReference Directory, string Extension, string Suffix, ReadOnlyTargetRules Target)
+		{
+			if (!DirectoryReference.Exists(Directory))
+			{
+				return [];
+			}
+
+			UnrealArchitectureConfig Config = UnrealArchitectureConfig.ForPlatform(Target.Platform);
+			List<string> OtherSuffixes = [.. Config.AllSupportedArchitectures.Architectures
+				.Select(Architecture => new UnrealArchitectures(Architecture))
+				.Where(Architectures => Config.RequiresArchitectureFilenames(Architectures))
+				.Select(Architectures => Architectures.ToString())
+				.Where(Other => !Other.Equals(Suffix, StringComparison.Ordinal))];
+
+			return [.. DirectoryReference.EnumerateFiles(Directory, $"*{Extension}")
+				.Where(Profile => Suffix.Length > 0
+					? Profile.GetFileNameWithoutExtension().EndsWith(Suffix, StringComparison.Ordinal)
+					: !OtherSuffixes.Any(Other => Profile.GetFileNameWithoutExtension().EndsWith(Other, StringComparison.Ordinal)))];
+		}
+
+		/// <summary>
+		/// Returns architecture-matching profiles, or unsuffixed profiles if none match.
+		/// </summary>
+		private static List<FileReference> GetReusablePGOProfiles(DirectoryReference Directory, string Extension, ReadOnlyTargetRules Target)
+		{
+			string Suffix = GetPGOArchitectureSuffix(Target);
+			List<FileReference> Profiles = GetPGOProfilesWithSuffix(Directory, Extension, Suffix, Target);
+			return Profiles.Count == 0 && Suffix.Length > 0
+				? GetPGOProfilesWithSuffix(Directory, Extension, "", Target)
+				: Profiles;
+		}
+
+		/// <summary>
 		/// The single usable PGO profile-data file for this target, or null if none resolves. Searches the platform's
-		/// own PGO folder (and the IOS folder for IOS-group platforms), trying {Name}-{Platform}-{Config},
-		/// {Name}-{Config}, {Name}-{Platform}, {Name}, "profile", then a lone profile in the folder.
+		/// own PGO folder (and the IOS folder for IOS-group platforms), trying the architecture-suffixed
+		/// {Name}-{Platform}-{Config} and {Name}, then {Name}-{Platform}-{Config}, {Name}-{Config}, {Name}-{Platform},
+		/// {Name}, "profile", then a lone unmatched profile this target may reuse.
 		/// </summary>
 		private static FileReference? FindPGOProfileData(ReadOnlyTargetRules Target, ILogger Logger)
 		{
@@ -914,11 +966,6 @@ namespace UnrealBuildTool
 				return Item.Exists ? File : null;
 			}
 
-			static List<FileReference> LooseProfiles(DirectoryReference Directory, string Extension)
-				=> DirectoryReference.Exists(Directory)
-					? [.. DirectoryReference.EnumerateFiles(Directory, $"*{Extension}")]
-					: [];
-
 			bool bMsvcPGO = IsMsvcPGO(Target);
 			string Ext = bMsvcPGO ? ".pgd" : ".profdata";
 
@@ -932,20 +979,25 @@ namespace UnrealBuildTool
 			foreach (UnrealTargetPlatform Platform in SearchPlatforms(Target))
 			{
 				DirectoryReference Dir = GetPGODirectory(Target, Platform);
-				IEnumerable<string> Filenames = [
+				// The undecorated configuration drops the platform and configuration from its binary names.
+				string Suffix = GetPGOArchitectureSuffix(Target);
+				List<string> Filenames = Suffix.Length > 0
+					? [GetPGOFilenamePrefix(Target, Platform), $"{Target.Name}{Suffix}"]
+					: [];
+				Filenames.AddRange([
 					$"{Target.Name}-{Platform}-{Target.Configuration}",
 					$"{Target.Name}-{Target.Configuration}",
 					$"{Target.Name}-{Platform}",
 					Target.Name,
 					"profile"
-				];
+				]);
 				if (Filenames.Select(Name => FileReference.Combine(Dir, $"{Name}{Ext}")).FirstOrDefault(File => ExistingFile(File) != null) is FileReference Found)
 				{
 					return Found;
 				}
 
-				// Also check for a single unmatched profile in this folder (e.g. a Test config reusing Shipping data).
-				List<FileReference> Loose = LooseProfiles(Dir, Ext);
+				// Allow reuse of a single unmatched profile across configurations.
+				List<FileReference> Loose = GetReusablePGOProfiles(Dir, Ext, Target);
 				if (Loose.Count == 1)
 				{
 					Logger.LogInformation("Using unmatched PGO profile data {ProfileFile} for {TargetName} {Platform} {Configuration}.", Loose.First(), Target.Name, Target.Platform, Target.Configuration);
@@ -964,7 +1016,7 @@ namespace UnrealBuildTool
 		private static List<FileReference> GetPGOProfileDataFiles(ReadOnlyTargetRules Target, FileReference? ResolvedFile)
 		{
 			FileReference Primary = ResolvedFile
-				?? FileReference.Combine(GetPGODirectory(Target, Target.Platform), $"{Target.Name}-{Target.Platform}-{Target.Configuration}{(IsMsvcPGO(Target) ? ".pgd" : ".profdata")}");
+				?? FileReference.Combine(GetPGODirectory(Target, Target.Platform), $"{GetPGOFilenamePrefix(Target, Target.Platform)}{(IsMsvcPGO(Target) ? ".pgd" : ".profdata")}");
 			if (!IsMsvcPGO(Target) || !String.IsNullOrEmpty(Target.WindowsPlatform.PreMergedPgdFilename) || !DirectoryReference.Exists(Primary.Directory))
 			{
 				return [Primary];
@@ -1021,9 +1073,9 @@ namespace UnrealBuildTool
 				string Ext = IsMsvcPGO(ReadOnlyTarget) ? ".pgd" : ".profdata";
 				DirectoryReference Dir = GetPGODirectory(ReadOnlyTarget, ReadOnlyTarget.Platform);
 				int Count = DirectoryReference.Exists(Dir) ? DirectoryReference.EnumerateFiles(Dir, $"*{Ext}").Count() : 0;
-				string DowngradeReason = Count <= 1
+				string DowngradeReason = Count == 0
 					? $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but no profile data was found in \"{Dir}\"."
-					: $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but {Count} {Ext} files were found in \"{Dir}\" with none matching \"{Target.Name}-{Target.Platform}-{Target.Configuration}{Ext}\"; name one to match or remove the extras.";
+					: $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\", but no usable profile was found. Found {Count} {Ext} files in \"{Dir}\". Provide a profile compatible with the target architecture, named \"{GetPGOFilenamePrefix(ReadOnlyTarget, Target.Platform)}{Ext}\", or ensure exactly one compatible profile is available for reuse.";
 
 				DowngradePGOToLTCG(Target, DowngradeReason);
 				return;
