@@ -2199,8 +2199,7 @@ void RasterizeVolumesIntoFrustumVoxelGrid(
 			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 			// GPU-Scene keys primitive data by the persistent primitive id.
 			const int32 PrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
-			const FBoxSphereBounds LocalBoxSphereBounds = PrimitiveSceneProxy->GetLocalBounds();
-			const FBoxSphereBounds PrimitiveBounds = PrimitiveSceneProxy->GetBounds();
+			const FBoxSphereBounds PrimitiveBounds = HeterogeneousVolumeInterface->GetBounds();
 			const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialRenderProxy);
 
 			FRasterizeBottomLevelFrustumGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterizeBottomLevelFrustumGridCS::FParameters>();
@@ -2222,8 +2221,7 @@ void RasterizeVolumesIntoFrustumVoxelGrid(
 				PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 				PassParameters->WorldToLocal = FMatrix44f(PassParameters->LocalToWorld.Inverse());
 
-				FMatrix LocalToInstance = InstanceToLocal.Inverse();
-				FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(FTransform(LocalToInstance));
+				FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 				PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 				PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 				PassParameters->PrimitiveId = PrimitiveId;
@@ -2680,8 +2678,7 @@ void RasterizeVolumesIntoOrthoVoxelGrid(
 				const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 				// GPU-Scene keys primitive data by the persistent primitive id.
 				const int32 PrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
-				const FBoxSphereBounds LocalBoxSphereBounds = PrimitiveSceneProxy->GetLocalBounds();
-				const FBoxSphereBounds PrimitiveBounds = PrimitiveSceneProxy->GetBounds();
+				const FBoxSphereBounds PrimitiveBounds = HeterogeneousVolumeInterface->GetBounds();
 				const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialRenderProxy);
 
 				FRasterizeBottomLevelOrthoGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterizeBottomLevelOrthoGridCS::FParameters>();
@@ -2703,8 +2700,7 @@ void RasterizeVolumesIntoOrthoVoxelGrid(
 					PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 					PassParameters->WorldToLocal = FMatrix44f(PassParameters->LocalToWorld.Inverse());
 
-					FMatrix LocalToInstance = InstanceToLocal.Inverse();
-					FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+					FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 					PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 					PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 					PassParameters->PrimitiveId = PrimitiveId;

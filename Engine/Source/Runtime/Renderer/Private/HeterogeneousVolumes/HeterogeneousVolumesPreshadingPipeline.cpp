@@ -1366,9 +1366,7 @@ void BuildPreshadingUniformBufferParameters(
 	PreshadingUniformBufferParameters.LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 	PreshadingUniformBufferParameters.WorldToLocal = PreshadingUniformBufferParameters.LocalToWorld.Inverse();
 
-	FMatrix LocalToInstance = InstanceToLocal.Inverse();
-	const FBoxSphereBounds LocalBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds();
-	FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+	FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 	PreshadingUniformBufferParameters.LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 	PreshadingUniformBufferParameters.LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 
@@ -1412,9 +1410,7 @@ void BuildPreshadingUniformBuffer(
 		PreshadingUniformBufferParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 		PreshadingUniformBufferParameters->WorldToLocal = PreshadingUniformBufferParameters->LocalToWorld.Inverse();
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		const FBoxSphereBounds LocalBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds();
-		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PreshadingUniformBufferParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PreshadingUniformBufferParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 
@@ -1474,7 +1470,6 @@ void BuildMajorantTexture(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	const FBoxSphereBounds LocalBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1516,7 +1511,6 @@ void BuildMajorantTexture(
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
 		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1579,7 +1573,6 @@ void BuildMajorantTexture(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	const FBoxSphereBounds LocalBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1616,7 +1609,6 @@ void BuildMajorantTexture(
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
 		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1682,7 +1674,6 @@ void BuildPreshadingGrid(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	const FBoxSphereBounds LocalBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1712,7 +1703,6 @@ void BuildPreshadingGrid(
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
 		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1794,7 +1784,6 @@ void BuildPreshadingGrid(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	const FBoxSphereBounds LocalBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1825,7 +1814,6 @@ void BuildPreshadingGrid(
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
 		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1882,7 +1870,6 @@ void RenderWithPreshading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output

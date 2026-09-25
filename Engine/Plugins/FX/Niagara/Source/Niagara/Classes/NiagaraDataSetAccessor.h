@@ -173,6 +173,18 @@ struct FNiagaraDataSetReaderFloat
 		}
 	}
 
+	inline TType GetAbsMax() const
+	{
+		TType Value;
+		for (int i = 0; i < FNiagaraDataSetAccessorTypeInfo<TType>::NumElements; ++i)
+		{
+			float MinElement, MaxElement;
+			GetMinMaxElement(i, MinElement, MaxElement);
+			reinterpret_cast<float*>(&Value)[i] = FMath::Max(FMath::Abs(MinElement), FMath::Abs(MaxElement));
+		}
+		return Value;
+	}
+
 private:
 	bool bIsValid = false;
 	bool bIsFloat = true;

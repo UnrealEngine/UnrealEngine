@@ -243,7 +243,6 @@ void RenderExistenceMaskWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	FIntVector ExistenceTextureResolution,
 	// Output
 	FRDGTextureRef& ExistenceMaskTexture
@@ -290,8 +289,7 @@ void RenderExistenceMaskWithLiveShading(
 		PassParameters->bJitter = 0;
 		PassParameters->StochasticFilteringMode = static_cast<int32>(HeterogeneousVolumes::GetStochasticFilteringMode());
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
@@ -543,7 +541,6 @@ void RenderAmbientOcclusionWithLiveShadingAsFixedPoint(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Intermediary data
 	FRDGTextureRef ExistenceMaskTexture,
 	FIntVector AmbientOcclusionTextureResolution,
@@ -595,8 +592,7 @@ void RenderAmbientOcclusionWithLiveShadingAsFixedPoint(
 		PassParameters->bJitter = 0;
 		PassParameters->StochasticFilteringMode = static_cast<int32>(HeterogeneousVolumes::GetStochasticFilteringMode());
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
@@ -735,7 +731,6 @@ void RenderAmbientOcclusionWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Output
 	FRDGTextureRef& AmbientOcclusionTexture
 )
@@ -775,7 +770,6 @@ void RenderAmbientOcclusionWithLiveShading(
 			HeterogeneousVolumeInterface,
 			DefaultMaterialRenderProxy,
 			PersistentPrimitiveIndex,
-			LocalBoxSphereBounds,
 			// Mask
 			AmbientOcclusionTextureResolution,
 			ExistenceMaskTexture
@@ -803,7 +797,6 @@ void RenderAmbientOcclusionWithLiveShading(
 		HeterogeneousVolumeInterface,
 		DefaultMaterialRenderProxy,
 		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
 		DilatedExistenceMaskTexture,
 		AmbientOcclusionTextureResolution,
 		// Output

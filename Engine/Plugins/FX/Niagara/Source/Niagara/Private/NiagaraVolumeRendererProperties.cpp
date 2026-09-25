@@ -182,52 +182,52 @@ FNiagaraRenderer* UNiagaraVolumeRendererProperties::CreateEmitterRenderer(ERHIFe
 	return NewRenderer;
 }
 
-//class FNiagaraBoundsCalculatorVolumes : public FNiagaraBoundsCalculator
-//{
-//public:
-//	FNiagaraBoundsCalculatorVolumes(const FNiagaraDataSetAccessor<FNiagaraPosition>& InPositionAccessor, const FNiagaraDataSetAccessor<FVector3f>& InVolumeWorldSpaceSizeAccessor)
-//		: PositionAccessor(InPositionAccessor)
-//		, VolumeWorldSpaceSizeAccessor(InVolumeWorldSpaceSizeAccessor)
-//	{}
-//
-//	FNiagaraBoundsCalculatorVolumes() = delete;
-//	virtual ~FNiagaraBoundsCalculatorVolumes() = default;
-//
-//	virtual void InitAccessors(const FNiagaraDataSetCompiledData* CompiledData) override {}
-//	virtual FBox CalculateBounds(const FTransform& SystemTransform, const FNiagaraDataSet& DataSet, const int32 NumInstances) const override
-//	{
-//		if (!NumInstances || !PositionAccessor.IsValid())
-//		{
-//			return FBox(ForceInit);
-//		}
-//
-//		FNiagaraPosition BoundsMin(ForceInitToZero);
-//		FNiagaraPosition BoundsMax(ForceInitToZero);
-//		PositionAccessor.GetReader(DataSet).GetMinMax(BoundsMin, BoundsMax);
-//		FBox Bounds(BoundsMin, BoundsMax);
-//
-//		if (VolumeWorldSpaceSizeAccessor.IsValid())
-//		{
-//			Bounds = Bounds.ExpandBy(VolumeSizeAccessor.GetReader(DataSet).GetMax().GetAbsMax());
-//		}
-//		return Bounds;
-//	}
-//
-//protected:
-//	const FNiagaraDataSetAccessor<FNiagaraPosition>&	PositionAccessor;
-//	const FNiagaraDataSetAccessor<FVector3f>&			VolumeWorldSpaceSizeAccessor;
-//};
+class FNiagaraBoundsCalculatorVolumes : public FNiagaraBoundsCalculator
+{
+public:
+	FNiagaraBoundsCalculatorVolumes(const FNiagaraDataSetAccessor<FNiagaraPosition>& InPositionAccessor, const FNiagaraDataSetAccessor<FVector3f>& InVolumeWorldSpaceSizeAccessor, const FNiagaraDataSetAccessor<FVector3f>& InScaleAccessor)
+		: PositionAccessor(InPositionAccessor)
+		, VolumeWorldSpaceSizeAccessor(InVolumeWorldSpaceSizeAccessor)
+		, ScaleAccessor(InScaleAccessor)
+	{}
+
+	FNiagaraBoundsCalculatorVolumes() = delete;
+	virtual ~FNiagaraBoundsCalculatorVolumes() = default;
+
+	virtual void InitAccessors(const FNiagaraDataSetCompiledData* CompiledData) override {}
+	virtual FBox CalculateBounds(const FTransform& SystemTransform, const FNiagaraDataSet& DataSet, const int32 NumInstances) const override
+	{
+		if (!NumInstances || !PositionAccessor.IsValid())
+		{
+			return FBox(ForceInit);
+		}
+
+		FNiagaraPosition BoundsMin(ForceInitToZero);
+		FNiagaraPosition BoundsMax(ForceInitToZero);
+		PositionAccessor.GetReader(DataSet).GetMinMax(BoundsMin, BoundsMax);
+		FBox Bounds(BoundsMin, BoundsMax);
+
+		// Bindings that resolve to emitter / user parameters are not readable from here, they fall back to the attribute default and rely on manual bounds.
+		const FVector3f MaxSize = VolumeWorldSpaceSizeAccessor.IsValid() ? VolumeWorldSpaceSizeAccessor.GetReader(DataSet).GetAbsMax() : UNiagaraVolumeRendererProperties::GetDefaultVolumeWorldSpaceSize().GetAbs();
+		const FVector3f MaxScale = ScaleAccessor.IsValid() ? ScaleAccessor.GetReader(DataSet).GetAbsMax() : UNiagaraVolumeRendererProperties::GetDefaultVolumeScale().GetAbs();
+		// Volumes are rotated, so the furthest a corner can reach along any world axis is half the box diagonal rather than half the largest edge.
+		return Bounds.ExpandBy((MaxSize * MaxScale * 0.5f).Size());
+	}
+
+protected:
+	const FNiagaraDataSetAccessor<FNiagaraPosition>&	PositionAccessor;
+	const FNiagaraDataSetAccessor<FVector3f>&			VolumeWorldSpaceSizeAccessor;
+	const FNiagaraDataSetAccessor<FVector3f>&			ScaleAccessor;
+};
 
 FNiagaraBoundsCalculator* UNiagaraVolumeRendererProperties::CreateBoundsCalculator()
 {
-	//-TODO: Dynamic Bounds Calculation
-	//if (GetCurrentSourceMode() == ENiagaraRendererSourceDataMode::Emitter)
-	//{
-	//	return nullptr;
-	//}
+	if (GetCurrentSourceMode() == ENiagaraRendererSourceDataMode::Emitter)
+	{
+		return nullptr;
+	}
 
-	//return new FNiagaraBoundsCalculatorVolumes(PositionDataSetAccessor, DecalSizeDataSetAccessor);
-	return nullptr;
+	return new FNiagaraBoundsCalculatorVolumes(PositionDataSetAccessor, VolumeWorldSpaceSizeAccessor, ScaleDataSetAccessor);
 }
 
 void UNiagaraVolumeRendererProperties::GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const
@@ -315,24 +315,6 @@ void UNiagaraVolumeRendererProperties::GetRendererTooltipWidgets(const FNiagaraE
 void UNiagaraVolumeRendererProperties::GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutErrors, TArray<FNiagaraRendererFeedback>& OutWarnings, TArray<FNiagaraRendererFeedback>& OutInfo) const
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
-
-	if ( const FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData() )
-	{
-		if (SourceMode == ENiagaraRendererSourceDataMode::Particles && EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim)
-		{
-			OutErrors.Emplace(
-				LOCTEXT("GPUNotSupportedDesc", "Volume renderer does not support reading from GPU particles."),
-				LOCTEXT("GPUNotSupportedSummary", "GPU particles not support.")
-				//LOCTEXT("GPUNotSupportedFix", "Switch emitter to CPU particles."),
-				//FNiagaraRendererFeedbackFix::CreateLambda(
-				//	[this]()
-				//	{
-				//		const_cast<UNiagaraRibbonRendererProperties*>(this)->MultiPlaneCount = FMath::Clamp(this->MultiPlaneCount - 1, 1, 16);
-				//	}
-				//),
-			);
-		}
-	}
 
 	if (MaterialParameters.HasAnyBindings())
 	{

@@ -57,16 +57,38 @@ namespace NiagaraRendererVolumesLocal
 		float					LightingDownsampleFactor = UNiagaraVolumeRendererProperties::GetDefaultLightingDownsampleFactor();
 	};
 
-	struct FHeterogeneousVolumeInstances
+	static FIntVector CalculateVoxelResolution(const FVector3f& InWorldSpaceSize, int32 ResolutionMaxAxis)
 	{
-		struct FInstance
-		{
-			FBoxSphereBounds	LocalBounds;
-			FMatrix				LocalToWorld;
-		};
+		const FVector3f WorldSpaceSize = InWorldSpaceSize.GetAbs();
+		const float WorldSpaceSizeMax = WorldSpaceSize.GetMax();
+		const FVector3f ResolutionFactor = WorldSpaceSizeMax > 0.0f ? WorldSpaceSize * (1.0f / WorldSpaceSizeMax) : FVector3f::ZeroVector;
+		const FVector3f Resolution = ResolutionFactor * float(ResolutionMaxAxis);
+		return FIntVector(
+			FMath::Max(FMath::CeilToInt(Resolution.X), 1),
+			FMath::Max(FMath::CeilToInt(Resolution.Y), 1),
+			FMath::Max(FMath::CeilToInt(Resolution.Z), 1)
+		);
+	}
 
-		TArray<FInstance>	Instances;
-	};
+	static FHeterogeneousVolumeData& AddVolumeInstance(FMeshElementCollector& Collector, FMeshBatch& Mesh, const FNiagaraSceneProxy* SceneProxy, const FVolumeDynamicData& VolumeDynamicData, const FVector3f& WorldSpaceSize, int32 ResolutionMaxAxis)
+	{
+		FHeterogeneousVolumeData& VolumeData = Collector.AllocateOneFrameResource<FHeterogeneousVolumeData>(SceneProxy);
+		VolumeData.VoxelResolution = CalculateVoxelResolution(WorldSpaceSize, ResolutionMaxAxis);
+		VolumeData.StepFactor = VolumeDynamicData.StepFactor;
+		VolumeData.ShadowStepFactor = VolumeDynamicData.ShadowStepFactor;
+		VolumeData.ShadowBiasFactor = VolumeDynamicData.ShadowBiasFactor;
+		VolumeData.LightingDownsampleFactor = VolumeDynamicData.LightingDownsampleFactor;
+
+		FMeshBatchElement& BatchElement = Mesh.Elements.AddDefaulted_GetRef();
+		BatchElement.IndexBuffer		= nullptr;
+		BatchElement.FirstIndex			= 0;
+		BatchElement.MinVertexIndex		= 0;
+		BatchElement.MaxVertexIndex		= 3;
+		BatchElement.NumPrimitives		= 2;
+		BatchElement.BaseVertexIndex	= 0;
+		BatchElement.UserData			= &VolumeData;
+		return VolumeData;
+	}
 }
 
 FNiagaraRendererVolumes::FNiagaraRendererVolumes(ERHIFeatureLevel::Type FeatureLevel, const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter)
@@ -157,13 +179,8 @@ FNiagaraDynamicDataBase* FNiagaraRendererVolumes::GenerateDynamicData(const FNia
 
 	if (SourceMode != ENiagaraRendererSourceDataMode::Emitter)
 	{
-		if (SimTarget == ENiagaraSimTarget::GPUComputeSim)
-		{
-			return nullptr;
-		}
-
 		FNiagaraDataBuffer* DataToRender = Emitter->GetParticleData().GetCurrentData();
-		if (!DataToRender || DataToRender->GetNumInstances() == 0)
+		if (!DataToRender || DataToRender->GetNumInstances() == 0 || SimTarget != ENiagaraSimTarget::CPUSim)
 		{
 			return nullptr;
 		}
@@ -271,66 +288,6 @@ void FNiagaraRendererVolumes::GetDynamicMeshElements(const TArray<const FSceneVi
 				continue;
 			}
 
-			FHeterogeneousVolumeInstances* VolumeInstances = &Collector.AllocateOneFrameResource<FHeterogeneousVolumeInstances>();
-			if (SourceMode == ENiagaraRendererSourceDataMode::Particles)
-			{
-				const FNiagaraDataSet* DataSet = ParticleDataBuffer->GetOwner();
-
-				FNiagaraDataSetReaderFloat<FNiagaraPosition>	PositionReader = PositionDataSetAccessor.GetReader(*DataSet);
-				FNiagaraDataSetReaderFloat<FQuat4f>				RotationReader = RotationDataSetAccessor.GetReader(*DataSet);
-				FNiagaraDataSetReaderFloat<FVector3f>			ScaleReader = ScaleDataSetAccessor.GetReader(*DataSet);
-				FNiagaraDataSetReaderInt32<int32>				RendererVisibilityTagReader = RendererVisibilityTagAccessor.GetReader(*DataSet);
-				FNiagaraDataSetReaderInt32<int32>				VolumeResolutionMaxAxisReader = VolumeResolutionMaxAxisAccessor.GetReader(*DataSet);
-				FNiagaraDataSetReaderFloat<FVector3f>			VolumeWorldSpaceSizeReader = VolumeWorldSpaceSizeAccessor.GetReader(*DataSet);
-
-				const bool bUseLocalSpace = UseLocalSpace(SceneProxy);
-				const FMatrix LocalToWorld = SceneProxy->GetLocalToWorld();
-				const FVector LWCTileOffset = FVector(SceneProxy->GetLWCRenderTile()) * FLargeWorldRenderScalar::GetTileSize();
-
-				VolumeInstances->Instances.Reserve(ParticleDataBuffer->GetNumInstances());
-				for (uint32 i=0; i < ParticleDataBuffer->GetNumInstances(); ++i)
-				{
-					const FVector	Position = FVector(PositionReader.GetSafe(i, VolumeDynamicData->DefaultPosition));
-					const FQuat		Rotation = FQuat(RotationReader.GetSafe(i, VolumeDynamicData->DefaultRotation).GetNormalized());
-					const FVector	Scale = FVector(ScaleReader.GetSafe(i, VolumeDynamicData->DefaultScale));
-					const int32		VisibilityTag = RendererVisibilityTagReader.GetSafe(i, VolumeDynamicData->DefaultRendererVisibilityTag);
-					const int32		ResolutionMaxAxis = VolumeResolutionMaxAxisReader.GetSafe(i, VolumeDynamicData->DefaultVolumeResolutionMaxAxis);
-					const FVector3f	WorldSpaceSize = VolumeWorldSpaceSizeReader.GetSafe(i, VolumeDynamicData->DefaultVolumeWorldSpaceSize);
-
-					if (VisibilityTag != RendererVisibilityTag || FMath::IsNearlyZero(Scale.SquaredLength()))
-					{
-						continue;
-					}
-					
-					FMatrix InstanceToWorld = FScaleMatrix::Make(Scale) * FQuatRotationTranslationMatrix::Make(Rotation, Position);
-					if ( bUseLocalSpace )
-					{
-						InstanceToWorld = LocalToWorld * InstanceToWorld;
-					}
-					else
-					{
-						InstanceToWorld.SetOrigin(InstanceToWorld.GetOrigin() + LWCTileOffset);
-					}
-
-					//-TODO: Push per instance data in here
-					FHeterogeneousVolumeInstances::FInstance& VolumeInstance = VolumeInstances->Instances.AddDefaulted_GetRef();
-					VolumeInstance.LocalBounds	= SceneProxy->GetLocalBounds();
-					VolumeInstance.LocalToWorld	= InstanceToWorld;
-				}
-			}
-			else
-			{
-				//-TODO: Matches current behavior but should pull emitter bounds / position binding location
-				FHeterogeneousVolumeInstances::FInstance& VolumeInstance = VolumeInstances->Instances.AddDefaulted_GetRef();
-				VolumeInstance.LocalBounds	= SceneProxy->GetLocalBounds();
-				VolumeInstance.LocalToWorld	= SceneProxy->GetLocalToWorld();
-			}
-
-			if (VolumeInstances->Instances.Num() == 0)
-			{
-				continue;
-			}
-
 			FMeshBatch& Mesh				= Collector.AllocateMesh();
 			Mesh.VertexFactory				= &VertexFactory;
 			Mesh.MaterialRenderProxy		= VolumeDynamicData->Material;
@@ -341,34 +298,62 @@ void FNiagaraRendererVolumes::GetDynamicMeshElements(const TArray<const FSceneVi
 			Mesh.bDisableBackfaceCulling	= true;
 			Mesh.bCanApplyViewModeOverrides = true;
 			Mesh.bUseWireframeSelectionColoring = SceneProxy->IsSelected();
+			Mesh.Elements.Reset();
 
-			FMeshBatchElement& BatchElement	= Mesh.Elements[0];
-			BatchElement.IndexBuffer		= nullptr;
-			BatchElement.FirstIndex			= 0;
-			BatchElement.MinVertexIndex		= 0;
-			BatchElement.MaxVertexIndex		= 3;
-			BatchElement.NumPrimitives		= 2;
-			BatchElement.BaseVertexIndex	= 0;
-			
-			FHeterogeneousVolumeData* HeterogeneousVolumeData = &Collector.AllocateOneFrameResource<FHeterogeneousVolumeData>(SceneProxy);
+			if (SourceMode == ENiagaraRendererSourceDataMode::Particles)
+			{
+				const FNiagaraDataSet* DataSet = ParticleDataBuffer->GetOwner();
 
-			FVector3f WorldSpaceSize = VolumeDynamicData->VolumeWorldSpaceSize;
-			float WorldSpaceSizeMaxInv = WorldSpaceSize.GetMax() > 0.0 ? 1.0 / WorldSpaceSize.GetMax() : 0.0;
-			FVector3f ResolutionFactor = WorldSpaceSize * WorldSpaceSizeMaxInv;
+				FNiagaraDataSetReaderFloat<FNiagaraPosition>	PositionReader = PositionDataSetAccessor.GetReader(ParticleDataBuffer);
+				FNiagaraDataSetReaderFloat<FQuat4f>				RotationReader = RotationDataSetAccessor.GetReader(ParticleDataBuffer);
+				FNiagaraDataSetReaderFloat<FVector3f>			ScaleReader = ScaleDataSetAccessor.GetReader(ParticleDataBuffer);
+				FNiagaraDataSetReaderInt32<int32>				RendererVisibilityTagReader = RendererVisibilityTagAccessor.GetReader(ParticleDataBuffer);
+				FNiagaraDataSetReaderInt32<int32>				VolumeResolutionMaxAxisReader = VolumeResolutionMaxAxisAccessor.GetReader(ParticleDataBuffer);
+				FNiagaraDataSetReaderFloat<FVector3f>			VolumeWorldSpaceSizeReader = VolumeWorldSpaceSizeAccessor.GetReader(ParticleDataBuffer);
 
-			FVector3f VolumeResolutionV3f = ResolutionFactor * VolumeDynamicData->VolumeResolutionMaxAxis;
+				const bool bUseLocalSpace = UseLocalSpace(SceneProxy);
+				const FMatrix LocalToWorld = SceneProxy->GetLocalToWorld();
+				const FMatrix WorldToLocal = LocalToWorld.Inverse();
+				const FVector LWCTileOffset = FVector(SceneProxy->GetLWCRenderTile()) * FLargeWorldRenderScalar::GetTileSize();
 
-			FIntVector VolumeResolution = FIntVector(
-				FMath::CeilToInt(VolumeResolutionV3f.X),
-				FMath::CeilToInt(VolumeResolutionV3f.Y),
-				FMath::CeilToInt(VolumeResolutionV3f.Z));
+				Mesh.Elements.Reserve(ParticleDataBuffer->GetNumInstances());
+				for (uint32 i=0; i < ParticleDataBuffer->GetNumInstances(); ++i)
+				{
+					const FVector	Position = FVector(PositionReader.GetSafe(i, VolumeDynamicData->DefaultPosition));
+					const FQuat		Rotation = FQuat(RotationReader.GetSafe(i, VolumeDynamicData->DefaultRotation).GetNormalized());
+					const FVector	Scale = FVector(ScaleReader.GetSafe(i, VolumeDynamicData->DefaultScale));
+					const int32		VisibilityTag = RendererVisibilityTagReader.GetSafe(i, VolumeDynamicData->DefaultRendererVisibilityTag);
+					const int32		ResolutionMaxAxis = VolumeResolutionMaxAxisReader.GetSafe(i, VolumeDynamicData->DefaultVolumeResolutionMaxAxis);
+					const FVector3f	WorldSpaceSize = VolumeWorldSpaceSizeReader.GetSafe(i, VolumeDynamicData->DefaultVolumeWorldSpaceSize).GetAbs();
 
-			HeterogeneousVolumeData->VoxelResolution = VolumeResolution;
-			HeterogeneousVolumeData->StepFactor = VolumeDynamicData->StepFactor;
-			HeterogeneousVolumeData->ShadowStepFactor = VolumeDynamicData->ShadowStepFactor;
-			HeterogeneousVolumeData->ShadowBiasFactor = VolumeDynamicData->ShadowBiasFactor;
-			HeterogeneousVolumeData->LightingDownsampleFactor = VolumeDynamicData->LightingDownsampleFactor;
-			BatchElement.UserData = HeterogeneousVolumeData;
+					if (VisibilityTag != RendererVisibilityTag || Scale.GetAbsMin() < UE_SMALL_NUMBER || WorldSpaceSize.IsNearlyZero())
+					{
+						continue;
+					}
+
+					FMatrix InstanceToLocal = FScaleMatrix::Make(Scale) * FQuatRotationTranslationMatrix::Make(Rotation, Position);
+					if (!bUseLocalSpace)
+					{
+						InstanceToLocal.SetOrigin(InstanceToLocal.GetOrigin() + LWCTileOffset);
+						InstanceToLocal = InstanceToLocal * WorldToLocal;
+					}
+
+					const FVector HalfExtent = FVector(WorldSpaceSize) * 0.5;
+
+					FHeterogeneousVolumeData& VolumeData = AddVolumeInstance(Collector, Mesh, SceneProxy, *VolumeDynamicData, WorldSpaceSize, ResolutionMaxAxis);
+					VolumeData.SetInstanceBounds(InstanceToLocal, FBoxSphereBounds(FBox(-HalfExtent, HalfExtent)));
+				}
+			}
+			else
+			{
+				//-TODO: Matches current behavior but should pull emitter bounds / position binding location
+				AddVolumeInstance(Collector, Mesh, SceneProxy, *VolumeDynamicData, VolumeDynamicData->VolumeWorldSpaceSize, VolumeDynamicData->VolumeResolutionMaxAxis);
+			}
+
+			if (Mesh.Elements.IsEmpty())
+			{
+				continue;
+			}
 
 			Collector.AddMesh(ViewIndex, Mesh);
 		}

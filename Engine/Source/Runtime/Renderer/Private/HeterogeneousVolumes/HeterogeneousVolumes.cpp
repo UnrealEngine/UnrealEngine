@@ -1230,7 +1230,6 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 					const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolume->GetPrimitiveSceneProxy();
 					const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 					const FPersistentPrimitiveIndex PrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
-					const FBoxSphereBounds LocalBoxSphereBounds = HeterogeneousVolume->GetLocalBounds();
 
 					RDG_EVENT_SCOPE(GraphBuilder, "%s [%d]", *HeterogeneousVolume->GetReadableName(), VolumeIndex);
 
@@ -1268,7 +1267,6 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 							HeterogeneousVolume,
 							MaterialRenderProxy,
 							PrimitiveId,
-							LocalBoxSphereBounds,
 							// Transmittance accleration
 							LightingCacheTexture,
 							// Output
@@ -1290,7 +1288,6 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 							HeterogeneousVolume,
 							MaterialRenderProxy,
 							PrimitiveId,
-							LocalBoxSphereBounds,
 							// Transmittance accleration
 							LightingCacheTexture,
 							// Output

@@ -809,7 +809,6 @@ static void RenderLightingCacheWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Output
 	FRDGTextureRef LightingCacheTexture
 )
@@ -841,7 +840,6 @@ static void RenderLightingCacheWithLiveShading(
 			HeterogeneousVolumeInterface,
 			DefaultMaterialRenderProxy,
 			PersistentPrimitiveIndex,
-			LocalBoxSphereBounds,
 			LightingCacheResolution,
 			// Output
 			ExistenceMaskTexture
@@ -864,8 +862,7 @@ static void RenderLightingCacheWithLiveShading(
 	FMatrix LocalToWorld = HeterogeneousVolumeInterface->GetLocalToWorld();
 	FMatrix InstanceToWorld = InstanceToLocal * LocalToWorld;
 	FMatrix WorldToInstance = InstanceToWorld.Inverse();
-	FMatrix LocalToInstance = InstanceToLocal.Inverse();
-	FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+	FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 
 	FRenderLightingCacheWithLiveShadingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightingCacheWithLiveShadingCS::FParameters>();
 	{
@@ -1214,8 +1211,7 @@ static void ScreenTileClassification(
 		PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 		PassParameters->WorldToLocal = PassParameters->LocalToWorld.Inverse();
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds().TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 
@@ -1263,7 +1259,6 @@ void RenderSingleScatteringWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	FRDGTextureRef AmbientOcclusionTexture,
@@ -1348,8 +1343,7 @@ void RenderSingleScatteringWithLiveShading(
 		PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 		PassParameters->WorldToLocal = PassParameters->LocalToWorld.Inverse();
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
@@ -1516,7 +1510,6 @@ static void RenderWithTransmittanceVolumePipeline(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	FRDGTextureRef AmbientOcclusionTexture,
@@ -1579,7 +1572,6 @@ static void RenderWithTransmittanceVolumePipeline(
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
 				PersistentPrimitiveIndex,
-				LocalBoxSphereBounds,
 				// Output
 				LightingCacheTexture
 			);
@@ -1606,7 +1598,6 @@ static void RenderWithTransmittanceVolumePipeline(
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
 				PersistentPrimitiveIndex,
-				LocalBoxSphereBounds,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1639,7 +1630,6 @@ static void RenderWithTransmittanceVolumePipeline(
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
 				PersistentPrimitiveIndex,
-				LocalBoxSphereBounds,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1665,7 +1655,6 @@ static void RenderWithInscatteringVolumePipeline(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	FRDGTextureRef AmbientOcclusionTexture,
@@ -1732,7 +1721,6 @@ static void RenderWithInscatteringVolumePipeline(
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
 				PersistentPrimitiveIndex,
-				LocalBoxSphereBounds,
 				// Output
 				LightingCacheTexture
 			);
@@ -1772,7 +1760,6 @@ static void RenderWithInscatteringVolumePipeline(
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
 				PersistentPrimitiveIndex,
-				LocalBoxSphereBounds,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1805,7 +1792,6 @@ static void RenderWithInscatteringVolumePipeline(
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
 				PersistentPrimitiveIndex,
-				LocalBoxSphereBounds,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1831,7 +1817,6 @@ void RenderWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output
@@ -1852,7 +1837,6 @@ void RenderWithLiveShading(
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
 		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
 		// Output
 		AmbientOcclusionTexture
 	);
@@ -1871,7 +1855,6 @@ void RenderWithLiveShading(
 			HeterogeneousVolumeInterface,
 			MaterialRenderProxy,
 			PersistentPrimitiveIndex,
-			LocalBoxSphereBounds,
 			// Transmittance acceleration
 			LightingCacheTexture,
 			AmbientOcclusionTexture,
@@ -1896,7 +1879,6 @@ void RenderWithLiveShading(
 			HeterogeneousVolumeInterface,
 			MaterialRenderProxy,
 			PersistentPrimitiveIndex,
-			LocalBoxSphereBounds,
 			// Transmittance acceleration
 			LightingCacheTexture,
 			AmbientOcclusionTexture,
@@ -2229,6 +2211,27 @@ void CollectHeterogeneousVolumeMeshBatchesForLightWithShadowIndex(
 	}
 }
 
+struct FVolumetricMeshBatchVolume
+{
+	const FVolumetricMeshBatch* MeshBatch;
+	int32 VolumeIndex;
+};
+
+// Each mesh batch element is an independent volume, so shadows must be built and combined per element rather than per batch.
+void CollectHeterogeneousVolumes(const TSet<FVolumetricMeshBatch>& HeterogeneousVolumesMeshBatches, TArray<FVolumetricMeshBatchVolume>& OutHeterogeneousVolumes)
+{
+	for (const FVolumetricMeshBatch& MeshBatch : HeterogeneousVolumesMeshBatches)
+	{
+		for (int32 VolumeIndex = 0; VolumeIndex < MeshBatch.Mesh->Elements.Num(); ++VolumeIndex)
+		{
+			if (MeshBatch.Mesh->Elements[VolumeIndex].UserData != nullptr)
+			{
+				OutHeterogeneousVolumes.Add(FVolumetricMeshBatchVolume{ &MeshBatch, VolumeIndex });
+			}
+		}
+	}
+}
+
 bool RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
@@ -2252,6 +2255,7 @@ bool RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 	bool bUseCameraSceneDepth,
 	// Volume
 	const FVolumetricMeshBatch& VolumetricMeshBatch,
+	int32 VolumeIndex,
 	// Dispatch
 	FIntVector& GroupCount,
 	// Output
@@ -2299,9 +2303,6 @@ bool RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 			PassParameters->ShadowToTranslatedWorld[i] = ShadowToTranslatedWorld[i];
 		}
 
-		// TODO: Instancing support
-		int32 VolumeIndex = 0;
-
 		// Object data
 		const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface = (IHeterogeneousVolumeInterface*)VolumetricMeshBatch.Mesh->Elements[VolumeIndex].UserData;
 		FMatrix InstanceToLocal = HeterogeneousVolumeInterface->GetInstanceToLocal();
@@ -2309,8 +2310,7 @@ bool RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 		PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 		PassParameters->WorldToLocal = PassParameters->LocalToWorld.Inverse();
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetLocalBounds().TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = VolumetricMeshBatch.Proxy->GetPrimitiveSceneInfo();
@@ -2487,7 +2487,10 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 	TSet<FVolumetricMeshBatch> GlobalHeterogeneousVolumesMeshBatches;
 	FBoxSphereBounds::Builder GlobalWorldVolumeBoundsBuilder;
 	CollectHeterogeneousVolumeMeshBatchesForLightWithShadowIndex(LightSceneInfo, VisibleLightInfo, GlobalCascadeShadowIndex, View, GlobalHeterogeneousVolumesMeshBatches, GlobalWorldVolumeBoundsBuilder);
-	if (GlobalHeterogeneousVolumesMeshBatches.IsEmpty() || !GlobalWorldVolumeBoundsBuilder.IsValid())
+
+	TArray<FVolumetricMeshBatchVolume> HeterogeneousVolumeList;
+	CollectHeterogeneousVolumes(GlobalHeterogeneousVolumesMeshBatches, HeterogeneousVolumeList);
+	if (HeterogeneousVolumeList.IsEmpty() || !GlobalWorldVolumeBoundsBuilder.IsValid())
 	{
 		return false;
 	}
@@ -2884,35 +2887,67 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 	LODInfo.bIsPerspective = (LightType == LightType_Spot);
 
 	// Iterate over shadow-casting volumes
-	bool bHasShadowCastingVolume = false;
-	if (!GlobalHeterogeneousVolumesMeshBatches.IsEmpty())
+	MaxSampleCount = HeterogeneousVolumes::GetShadowMaxSampleCount();
+	int32 VolumetricShadowLinkedListElementCount = ShadowMapResolution.X * ShadowMapResolution.Y * MaxSampleCount;
+	if (bIsMultiProjection)
 	{
-		auto VolumeMeshBatchItr = GlobalHeterogeneousVolumesMeshBatches.begin();
+		VolumetricShadowLinkedListElementCount *= NumShadowMatrices;
+	}
+	VolumetricShadowLinkedListBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMLinkedListPackedData), VolumetricShadowLinkedListElementCount),
+		TEXT("HeterogeneousVolume.VolumetricShadowLinkedListBuffer")
+	);
+	//ClearVolumetricShadowMap(GraphBuilder, Scene, View, ShadowMapResolution, GroupCount, VolumetricShadowLinkedListBuffer);
 
-		MaxSampleCount = HeterogeneousVolumes::GetShadowMaxSampleCount();
-		int32 VolumetricShadowLinkedListElementCount = ShadowMapResolution.X * ShadowMapResolution.Y * MaxSampleCount;
-		if (bIsMultiProjection)
-		{
-			VolumetricShadowLinkedListElementCount *= NumShadowMatrices;
-		}
-		VolumetricShadowLinkedListBuffer = GraphBuilder.CreateBuffer(
+	FRDGTextureDesc Desc = SceneTextures.Color.Target->Desc;
+	Desc.Format = PF_FloatRGBA;
+	if (CVarHeterogeneousVolumesShadowsPrecision.GetValueOnRenderThread() == 1)
+	{
+		Desc.Format = PF_A32B32G32R32F;
+	}
+	Desc.Flags &= ~(TexCreate_FastVRAM);
+	Desc.Extent = FIntPoint(ShadowMapResolution.X * GroupCount.Z, ShadowMapResolution.Y);
+	BeerShadowMapTexture = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolumes.Light.BeerShadowMapTexture"));
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BeerShadowMapTexture), FLinearColor::Transparent);
+
+	bool bUseCameraSceneDepth = false;
+	RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
+		GraphBuilder,
+		SceneTextures,
+		Scene,
+		View,
+		// Light Info
+		LightType,
+		LightSceneInfo,
+		VisibleLightInfo,
+		// Shadow Info
+		HeterogeneousVolumes::GetShadowType(),
+		LODInfo,
+		TranslatedWorldOrigin,
+		NumShadowMatrices,
+		TranslatedWorldToShadow,
+		ShadowToTranslatedWorld,
+		ShadowMapResolution,
+		MaxSampleCount,
+		MaxShadowTraceDistance,
+		bUseCameraSceneDepth,
+		// Volume
+		*HeterogeneousVolumeList[0].MeshBatch,
+		HeterogeneousVolumeList[0].VolumeIndex,
+		// Dispatch
+		GroupCount,
+		// Output
+		BeerShadowMapTexture,
+		VolumetricShadowLinkedListBuffer
+	);
+
+	for (int32 VolumeIt = 1; VolumeIt < HeterogeneousVolumeList.Num(); ++VolumeIt)
+	{
+		FRDGBufferRef VolumetricShadowLinkedListBuffer1 = GraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMLinkedListPackedData), VolumetricShadowLinkedListElementCount),
-			TEXT("HeterogeneousVolume.VolumetricShadowLinkedListBuffer")
+			TEXT("HeterogeneousVolume.VolumetricShadowLinkedListBuffer1")
 		);
-		//ClearVolumetricShadowMap(GraphBuilder, Scene, View, ShadowMapResolution, GroupCount, VolumetricShadowLinkedListBuffer);
 
-		FRDGTextureDesc Desc = SceneTextures.Color.Target->Desc;
-		Desc.Format = PF_FloatRGBA;
-		if (CVarHeterogeneousVolumesShadowsPrecision.GetValueOnRenderThread() == 1)
-		{
-			Desc.Format = PF_A32B32G32R32F;
-		}
-		Desc.Flags &= ~(TexCreate_FastVRAM);
-		Desc.Extent = FIntPoint(ShadowMapResolution.X * GroupCount.Z, ShadowMapResolution.Y);
-		BeerShadowMapTexture = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolumes.Light.BeerShadowMapTexture"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BeerShadowMapTexture), FLinearColor::Transparent);
-
-		bool bUseCameraSceneDepth = false;
 		RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 			GraphBuilder,
 			SceneTextures,
@@ -2934,93 +2969,56 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 			MaxShadowTraceDistance,
 			bUseCameraSceneDepth,
 			// Volume
-			*VolumeMeshBatchItr,
+			*HeterogeneousVolumeList[VolumeIt].MeshBatch,
+			HeterogeneousVolumeList[VolumeIt].VolumeIndex,
 			// Dispatch
 			GroupCount,
 			// Output
 			BeerShadowMapTexture,
-			VolumetricShadowLinkedListBuffer
+			VolumetricShadowLinkedListBuffer1
 		);
 
-		++VolumeMeshBatchItr;
-		for (; VolumeMeshBatchItr != GlobalHeterogeneousVolumesMeshBatches.end(); ++VolumeMeshBatchItr)
+		if (HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap)
 		{
-			FRDGBufferRef VolumetricShadowLinkedListBuffer1 = GraphBuilder.CreateBuffer(
+			FRDGBufferRef VolumetricShadowLinkedListBuffer2 = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMLinkedListPackedData), VolumetricShadowLinkedListElementCount),
-				TEXT("HeterogeneousVolume.VolumetricShadowLinkedListBuffer1")
+				TEXT("HeterogeneousVolume.VolumetricShadowLinkedListBuffer2")
 			);
 
-			RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
+			CombineVolumetricShadowMap(
 				GraphBuilder,
-				SceneTextures,
-				Scene,
 				View,
-				// Light Info
+				GroupCount,
 				LightType,
-				LightSceneInfo,
-				VisibleLightInfo,
-				// Shadow Info
-				HeterogeneousVolumes::GetShadowType(),
-				LODInfo,
-				TranslatedWorldOrigin,
-				NumShadowMatrices,
-				TranslatedWorldToShadow,
-				ShadowToTranslatedWorld,
 				ShadowMapResolution,
 				MaxSampleCount,
-				MaxShadowTraceDistance,
-				bUseCameraSceneDepth,
-				// Volume
-				*VolumeMeshBatchItr,
-				// Dispatch
-				GroupCount,
-				// Output
-				BeerShadowMapTexture,
-				VolumetricShadowLinkedListBuffer1
-			);
-
-			if (HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap)
-			{
-				FRDGBufferRef VolumetricShadowLinkedListBuffer2 = GraphBuilder.CreateBuffer(
-					FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMLinkedListPackedData), VolumetricShadowLinkedListElementCount),
-					TEXT("HeterogeneousVolume.VolumetricShadowLinkedListBuffer2")
-				);
-
-				CombineVolumetricShadowMap(
-					GraphBuilder,
-					View,
-					GroupCount,
-					LightType,
-					ShadowMapResolution,
-					MaxSampleCount,
-					VolumetricShadowLinkedListBuffer,
-					VolumetricShadowLinkedListBuffer1,
-					VolumetricShadowLinkedListBuffer2
-				);
-
-				VolumetricShadowLinkedListBuffer = VolumetricShadowLinkedListBuffer2;
-			}
-		}
-
-		if (HeterogeneousVolumes::GetDebugMode() &&
-			HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap)
-		{
-			FString LightName;
-			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
-			RDG_EVENT_SCOPE(GraphBuilder, "%s", *LightName);
-
-			// Create debug beer shadow map texture
-			ConvertVolumetricShadowMapToBeerLawShadowMap(
-				GraphBuilder,
-				SceneTextures,
-				View,
-				LightName,
-				ShadowMapResolution,
-				GroupCount,
 				VolumetricShadowLinkedListBuffer,
-				BeerShadowMapTexture
+				VolumetricShadowLinkedListBuffer1,
+				VolumetricShadowLinkedListBuffer2
 			);
+
+			VolumetricShadowLinkedListBuffer = VolumetricShadowLinkedListBuffer2;
 		}
+	}
+
+	if (HeterogeneousVolumes::GetDebugMode() &&
+		HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap)
+	{
+		FString LightName;
+		FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
+		RDG_EVENT_SCOPE(GraphBuilder, "%s", *LightName);
+
+		// Create debug beer shadow map texture
+		ConvertVolumetricShadowMapToBeerLawShadowMap(
+			GraphBuilder,
+			SceneTextures,
+			View,
+			LightName,
+			ShadowMapResolution,
+			GroupCount,
+			VolumetricShadowLinkedListBuffer,
+			BeerShadowMapTexture
+		);
 	}
 
 	return true;
@@ -3292,7 +3290,12 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 		FRDGTextureRef BeerShadowMapTexture = GraphBuilder.CreateTexture(Desc, TEXT("BeerShadowMapTexture"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BeerShadowMapTexture), FLinearColor::Transparent);
 
-		auto VolumeMeshBatchItr = HeterogeneousVolumesMeshBatches.begin();
+		TArray<FVolumetricMeshBatchVolume> HeterogeneousVolumeList;
+		CollectHeterogeneousVolumes(HeterogeneousVolumesMeshBatches, HeterogeneousVolumeList);
+		if (HeterogeneousVolumeList.IsEmpty())
+		{
+			return;
+		}
 		int32 MaxSampleCount = HeterogeneousVolumes::GetShadowMaxSampleCount();
 		int32 VolumetricShadowLinkedListElementCount = ShadowMapResolution.X * ShadowMapResolution.Y * MaxSampleCount;
 
@@ -3341,7 +3344,8 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 			HeterogeneousVolumes::GetMaxTraceDistance(),
 			bUseCameraSceneDepth,
 			// Volume
-			*VolumeMeshBatchItr,
+			*HeterogeneousVolumeList[0].MeshBatch,
+			HeterogeneousVolumeList[0].VolumeIndex,
 			// Dispatch
 			GroupCount,
 			// Output
@@ -3350,8 +3354,7 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 		);
 
 		// Iterate over volumes, combining each into the existing shadow map
-		++VolumeMeshBatchItr;
-		for (; VolumeMeshBatchItr != HeterogeneousVolumesMeshBatches.end(); ++VolumeMeshBatchItr)
+		for (int32 VolumeIt = 1; VolumeIt < HeterogeneousVolumeList.Num(); ++VolumeIt)
 		{
 			FRDGBufferRef VolumetricShadowLinkedListBuffer1 = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMLinkedListPackedData), VolumetricShadowLinkedListElementCount),
@@ -3379,7 +3382,8 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 				HeterogeneousVolumes::GetMaxTraceDistance(),
 				bUseCameraSceneDepth,
 				// Volume
-				*VolumeMeshBatchItr,
+				*HeterogeneousVolumeList[VolumeIt].MeshBatch,
+				HeterogeneousVolumeList[VolumeIt].VolumeIndex,
 				// Dispatch
 				GroupCount,
 				// Output

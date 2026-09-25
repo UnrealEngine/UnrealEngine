@@ -22,6 +22,7 @@ public:
 	// Instance-Space
 	virtual const FMatrix& GetInstanceToLocal() const = 0;
 	virtual const FMatrix GetInstanceToWorld() const = 0;
+	virtual FBoxSphereBounds GetInstanceBounds() const = 0;
 
 	// Volume
 	virtual FIntVector GetVoxelResolution() const = 0;
@@ -79,14 +80,24 @@ public:
 	{}
 	virtual ~FHeterogeneousVolumeData() = default;
 
+	void SetInstanceBounds(const FMatrix& InInstanceToLocal, const FBoxSphereBounds& InInstanceBounds)
+	{
+		InstanceToLocal = InInstanceToLocal;
+		InstanceBounds = InInstanceBounds;
+		InstanceLocalBounds = InInstanceBounds.TransformBy(InInstanceToLocal);
+		InstanceWorldBounds = InstanceLocalBounds.TransformBy(PrimitiveSceneProxy->GetLocalToWorld());
+		bHasInstanceBounds = true;
+	}
+
 	virtual const FPrimitiveSceneProxy* GetPrimitiveSceneProxy() const { return PrimitiveSceneProxy; }
 
 	// Local-space
-	virtual const FBoxSphereBounds& GetBounds() const { return PrimitiveSceneProxy->GetBounds(); }
-	virtual const FBoxSphereBounds& GetLocalBounds() const { return PrimitiveSceneProxy->GetLocalBounds(); }
+	virtual const FBoxSphereBounds& GetBounds() const { return bHasInstanceBounds ? InstanceWorldBounds : PrimitiveSceneProxy->GetBounds(); }
+	virtual const FBoxSphereBounds& GetLocalBounds() const { return bHasInstanceBounds ? InstanceLocalBounds : PrimitiveSceneProxy->GetLocalBounds(); }
 	virtual const FMatrix& GetLocalToWorld() const { return PrimitiveSceneProxy->GetLocalToWorld(); }
 	virtual const FMatrix& GetInstanceToLocal() const { return InstanceToLocal; }
 	virtual const FMatrix GetInstanceToWorld() const { return InstanceToLocal * PrimitiveSceneProxy->GetLocalToWorld(); }
+	virtual FBoxSphereBounds GetInstanceBounds() const { return bHasInstanceBounds ? InstanceBounds : GetLocalBounds().TransformBy(InstanceToLocal.Inverse()); }
 
 	// Volume
 	virtual FIntVector GetVoxelResolution() const { return VoxelResolution; }
@@ -105,6 +116,10 @@ public:
 
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy;
 	FMatrix InstanceToLocal;
+	FBoxSphereBounds InstanceBounds = FBoxSphereBounds(ForceInit);
+	FBoxSphereBounds InstanceLocalBounds = FBoxSphereBounds(ForceInit);
+	FBoxSphereBounds InstanceWorldBounds = FBoxSphereBounds(ForceInit);
+	bool bHasInstanceBounds = false;
 	FIntVector VoxelResolution;
 	float MinimumVoxelSize;
 	float StepFactor;

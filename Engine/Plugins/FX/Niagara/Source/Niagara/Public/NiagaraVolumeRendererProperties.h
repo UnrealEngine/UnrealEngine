@@ -53,7 +53,7 @@ public:
 	virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) override;
 	virtual class FNiagaraBoundsCalculator* CreateBoundsCalculator() override;
 	virtual void GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const override;
-	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const override { return true; };
+	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const override { return InSimTarget == ENiagaraSimTarget::CPUSim || SourceMode == ENiagaraRendererSourceDataMode::Emitter; };
 #if WITH_EDITORONLY_DATA
 	virtual const TArray<FNiagaraVariable>& GetOptionalAttributes() override;
 	virtual void GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const override;
@@ -94,9 +94,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Volume Rendering")
 	FNiagaraParameterBinding MaterialParameterBinding;
 
-	/** Whether or not to draw a single element for the Emitter or to draw the particles.*/
-	//-TODO: Unhind when particle support is added
-	//UPROPERTY(EditAnywhere, Category = "Volume Rendering")
+	/**
+	 * Whether or not to draw a single element for the Emitter or to draw the particles.
+	 * Particles mode costs a full heterogeneous volume render per particle, so only use it with small particle counts.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Volume Rendering")
 	ENiagaraRendererSourceDataMode SourceMode = ENiagaraRendererSourceDataMode::Emitter;
 
 	/** If a render visibility tag is present, particles whose tag matches this value will be visible in this renderer. */
@@ -116,18 +118,15 @@ public:
 	float ShadowBiasFactor = 0.5f;
 
 	/** Position binding for the center of the volume. */
-	//-TODO: Unhind when binding is supported
-	//UPROPERTY(EditAnywhere, Category = "Bindings")
+	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding PositionBinding;
 
 	/** Rotation binding for the volume. */
-	//-TODO: Unhind when binding is supported
-	//UPROPERTY(EditAnywhere, Category = "Bindings")
+	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding RotationBinding;
 
 	/** Scale binding for the volume. */
-	//-TODO: Unhind when binding is supported
-	//UPROPERTY(EditAnywhere, Category = "Bindings")
+	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding ScaleBinding;
 
 	/** Visibility tag binding, when valid the returned values is compared with RendererVisibility. */

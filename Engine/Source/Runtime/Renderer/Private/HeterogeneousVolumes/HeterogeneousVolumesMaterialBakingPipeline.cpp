@@ -115,7 +115,6 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -159,8 +158,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 		PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 		PassParameters->WorldToLocal = PassParameters->LocalToWorld.Inverse();
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
@@ -213,7 +211,6 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -257,8 +254,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 		PassParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
 		PassParameters->WorldToLocal = PassParameters->LocalToWorld.Inverse();
 
-		FMatrix LocalToInstance = InstanceToLocal.Inverse();
-		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
+		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;

@@ -730,7 +730,6 @@ void RenderWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output
@@ -753,7 +752,6 @@ void RenderWithPreshading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output
@@ -963,7 +961,6 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -986,7 +983,6 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -1030,7 +1026,6 @@ void RenderExistenceMaskWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	FIntVector ExistenceMaskTextureResolution,
 	// Output
 	FRDGTextureRef& ExistenceMaskTexture
@@ -1070,7 +1065,6 @@ void RenderAmbientOcclusionWithLiveShading(
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
 	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
-	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Output
 	FRDGTextureRef& AmbientOcclusionTexture
 );
