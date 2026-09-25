@@ -2,6 +2,7 @@
 
 #include "ComponentEditorModule.h"
 
+#include "AssetComponentEditorUtilities/DecalAssetComponentEditorUtilities.h"
 #include "AssetComponentEditorUtilities/MeshAssetComponentEditorUtilities.h"
 #include "AssetComponentEditorUtilities/ParticleSystemAssetComponentEditorUtilities.h"
 #include "AssetComponentEditorUtilities/SoundAssetComponentEditorUtilities.h"
@@ -36,7 +37,7 @@ void FComponentEditorModule::StartupModule()
 	RegisterEditorUtilities(verse::mesh_component::StaticClass(), USkeletalMesh::StaticClass(), MakeShared<FMeshAssetComponentEditorUtilities>());
 	RegisterEditorUtilities(verse::particle_system_component::StaticClass(), UNiagaraSystem::StaticClass(), MakeShared<FParticleSystemAssetComponentEditorUtilities>());
 	RegisterEditorUtilities(verse::sound_component::StaticClass(), UMetaSoundSource::StaticClass(), MakeShared<FSoundAssetComponentEditorUtilities>());
-	RegisterEditorUtilities(verse::decal_component::StaticClass(), UMaterialInterface::StaticClass(), MakeShared<FSoundAssetComponentEditorUtilities>());
+	RegisterEditorUtilities(verse::decal_component::StaticClass(), UMaterialInterface::StaticClass(), MakeShared<FDecalAssetComponentEditorUtilities>());
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	auto RegisterCustomClassLayout = [this, &PropertyEditorModule](FName ClassName, FOnGetDetailCustomizationInstance DetailLayoutDelegate, FRegisterCustomClassLayoutParams Params = FRegisterCustomClassLayoutParams())

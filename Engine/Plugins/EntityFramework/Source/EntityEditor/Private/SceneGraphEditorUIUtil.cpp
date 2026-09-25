@@ -524,6 +524,19 @@ void UE::SceneGraphEditorUIUtil::DisplayEntityErrorNotification(const FText& Not
 	Notification->ExpireAndFadeout();
 }
 
+void UE::SceneGraphEditorUIUtil::ShowFailureNotification(const FText& InText)
+{
+	FNotificationInfo Info(InText);
+	Info.ExpireDuration = 8.0f;
+
+	// AddNotification returns null when notifications are unavailable (e.g. unattended editor sessions).
+	const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+	if (Notification.IsValid())
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_Fail);
+	}
+}
+
 void UE::SceneGraphEditorUIUtil::NotifyOfFailedExport(TArrayView<const TNotNull<const verse::entity*>> InFailedEntities, const FText& InOperationName)
 {
 	using namespace SceneGraphEditorUIUtilLocals;

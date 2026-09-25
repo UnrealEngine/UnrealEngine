@@ -20,16 +20,20 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"AssetRegistry",
 					"Component",
 					"Core",
 					"CoreUObject",
+					"DeveloperSettings",
 					"Engine",
 					"Entity",
 					"EntityLevel",
 					"LevelEditor",
 					"Solaris",
+					"SolarisEditor",
 					"EntityEditor",
 					"EpicGamesTemporary",
+					"MetasoundEditor",
 					"MetasoundEngine",
 					"Niagara",
 					"TypedElementFramework",

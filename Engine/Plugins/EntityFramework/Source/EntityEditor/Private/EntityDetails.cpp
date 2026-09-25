@@ -9,6 +9,8 @@
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor/EditorEngine.h" // FAssetReferenceFilterContext
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "EntityTypedElementSupport.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
@@ -29,6 +31,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SToolTip.h"
 #include "PropertyPath.h"
+#include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -40,6 +43,7 @@
 #include "TagRegistrationHandler.h"
 #include "TransformEntityComponent.h"
 #include "SubobjectEditorExtensionContext.h"
+#include "UObject/UObjectIterator.h"
 #include "VerseTagClipboard.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -1286,6 +1290,61 @@ namespace UE::EntityDetails
 		return TedsContextData && UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *TedsContextData);
 	}
 
+	// Adds the asset component class to every entity that allows it, replacing an existing component of the same base class. Returns true if any entity changed.
+	static bool AddOrReplaceAssetComponent(TConstArrayView<verse::entity*> InEntities, const TSubclassOf<verse::component> InAssetComponentBaseClass, const TSubclassOf<verse::component> InAssetComponentClass, const TWeakPtr<SSubobjectEditor>& InEditor)
+	{
+		FScopedTransaction Transaction(LOCTEXT("AddOrReplaceComponentTransaction", "Add component"));
+
+		bool bHandled = false;
+		for (verse::entity* Entity : InEntities)
+		{
+			verse::component* TargetComponent = Entity->GetComponentByType(InAssetComponentBaseClass);
+
+			FEntityOwnedComponentClassFilter ClassFilter = TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent) : FEntityOwnedComponentClassFilter(Entity);
+
+			if (!ClassFilter.IsClassAllowed(InAssetComponentClass))
+			{
+				continue;
+			}
+
+			const bool bIsReplacement = TargetComponent != nullptr;
+			if (bIsReplacement)
+			{
+				// The component's typed element only dies at GC, and the Prefab Editor viewport dereferences selected components on
+				// its next draw, so the element is removed from every selection set before the component is destroyed.
+				if (const FTypedElementHandle ComponentHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(TargetComponent, /*bAllowCreate*/false))
+				{
+					const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions().SetAllowHidden(true).SetWarnIfLocked(false);
+
+					for (TObjectIterator<UTypedElementSelectionSet> SelectionSetIt; SelectionSetIt; ++SelectionSetIt)
+					{
+						SelectionSetIt->DeselectElement(ComponentHandle, SelectionOptions);
+					}
+				}
+
+				UE::SceneGraphAPI::DestroyComponent(Entity, TargetComponent);
+			}
+
+			UE::SceneGraphAPI::CreateComponent(Entity, InAssetComponentClass);
+
+			bHandled = true;
+		}
+
+		if (bHandled)
+		{
+			if (const TSharedPtr<SSubobjectEditor> PinnedEditor = InEditor.Pin())
+			{
+				PinnedEditor->UpdateTree();
+			}
+		}
+		else
+		{
+			Transaction.Cancel();
+		}
+
+		return bHandled;
+	}
+
 	TSharedRef<SWidget> FEntityDetailsSCSEditorUICustomization::ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const
 	{
 		// Track this editor so TEDS observer changes can refresh it
@@ -1341,7 +1400,8 @@ namespace UE::EntityDetails
 		};
 
 		return SNew(SDropTarget)
-			.bOnlyRecognizeOnDragEnter(false)
+			.bOnlyRecognizeOnDragEnter(true)
+			.bUseAllowDropCache(true)
 			.Visibility_Lambda([RepresentsEntity]()
 			{
 				if (FSlateApplication::Get().IsDragDropping() && RepresentsEntity())
@@ -1360,13 +1420,13 @@ namespace UE::EntityDetails
 					}
 
 					TSharedPtr<FAssetDragDropOp> AssetDragOperation = StaticCastSharedPtr<FAssetDragDropOp>(InDragOperation);
-					if (AssetDragOperation->GetAssets().Num() != 1)
+					const TArray<FAssetData>& Assets = AssetDragOperation->GetAssets();
+					if (Assets.Num() == 1 && FAssetComponentHelpers::IsAssetComponentAssetClassPath(Assets[0].AssetClassPath))
 					{
-						return false;
+						return true;
 					}
 
-					const FAssetData& AssetData = AssetDragOperation->GetAssets()[0];
-					return FAssetComponentHelpers::IsAssetComponentAssetClassPath(AssetData.AssetClassPath);
+					return FAssetComponentHelpers::FindAssetComponentBaseClassForConvertibleAssets(Assets) != nullptr;
 				}
 				return false;
 			})
@@ -1376,12 +1436,26 @@ namespace UE::EntityDetails
 				if (RepresentsEntity(&Entities) && ensure(!Entities.IsEmpty()))
 				{
 					TSharedPtr<FAssetDragDropOp> AssetDragOperation = InDragEvent.GetOperationAs<FAssetDragDropOp>();
-					if (AssetDragOperation.IsValid() == false || AssetDragOperation->GetAssets().Num() != 1)
+					if (AssetDragOperation.IsValid() == false)
 					{
 						return;
 					}
 
-					const FAssetData& AssetData = AssetDragOperation->GetAssets()[0];
+					const TArray<FAssetData>& Assets = AssetDragOperation->GetAssets();
+					if (const TSubclassOf<verse::component> ConvertibleBaseClass = FAssetComponentHelpers::FindAssetComponentBaseClassForConvertibleAssets(Assets))
+					{
+						AssetDragOperation->SetToolTip(FText::Format(LOCTEXT("DragConvertToolTipFormat", "Create a {0} from {1} {1}|plural(one=asset,other=assets) and add it to the selected {2}|plural(one=entity,other=entities)."),
+							UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(ConvertibleBaseClass), Assets.Num(), Entities.Num()),
+						FAppStyle::Get().GetBrush("Icons.Plus"));
+						return;
+					}
+
+					if (Assets.Num() != 1)
+					{
+						return;
+					}
+
+					const FAssetData& AssetData = Assets[0];
 					if (FAssetComponentHelpers::IsAssetComponentAssetClassPath(AssetData.AssetClassPath) == false)
 					{
 						return;
@@ -1472,12 +1546,36 @@ namespace UE::EntityDetails
 				if (RepresentsEntity(&Entities) && ensure(!Entities.IsEmpty()))
 				{
 					TSharedPtr<FAssetDragDropOp> AssetDragOperation = InDropEvent.GetOperationAs<FAssetDragDropOp>();
-					if (AssetDragOperation.IsValid() == false || AssetDragOperation->GetAssets().Num() != 1)
+					if (AssetDragOperation.IsValid() == false)
 					{
 						return FReply::Unhandled();
 					}
 
-					const FAssetData& AssetData = AssetDragOperation->GetAssets()[0];
+					const TArray<FAssetData>& Assets = AssetDragOperation->GetAssets();
+					if (const TSubclassOf<verse::component> ConvertibleBaseClass = FAssetComponentHelpers::FindAssetComponentBaseClassForConvertibleAssets(Assets))
+					{
+						FAssetComponentHelpers::ConvertDroppedAssets(ConvertibleBaseClass, Assets, [RepresentsEntity, PassesAssetReferenceFilter, ConvertibleBaseClass, Editor](const FAssetData& InConvertedAsset, const TSubclassOf<verse::component> InAssetComponentClass)
+						{
+							// The conversion may have reinstanced the entities, so they are resolved from the panel again rather than captured at drop time.
+							// The reference filter runs on the created preset, since that is the asset the new component ends up referencing.
+							TArray<verse::entity*, TInlineAllocator<1>> LiveEntities;
+							FText ReferenceFilterFailureReason;
+							if (!RepresentsEntity(&LiveEntities) || !PassesAssetReferenceFilter(LiveEntities, InConvertedAsset, ReferenceFilterFailureReason) || !AddOrReplaceAssetComponent(LiveEntities, ConvertibleBaseClass, InAssetComponentClass, Editor))
+							{
+								const FText ComponentName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(ConvertibleBaseClass);
+								UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNotAdded", "'{0}' was created but could not be added as a {1} to the selected entities."), FText::FromName(InConvertedAsset.AssetName), ComponentName));
+							}
+						});
+
+						return FReply::Handled();
+					}
+
+					if (Assets.Num() != 1)
+					{
+						return FReply::Unhandled();
+					}
+
+					const FAssetData& AssetData = Assets[0];
 					if (FAssetComponentHelpers::IsAssetComponentAssetClassPath(AssetData.AssetClassPath) == false)
 					{
 						return FReply::Unhandled();
@@ -1501,48 +1599,7 @@ namespace UE::EntityDetails
 						return FReply::Unhandled();
 					}
 
-					bool bHandled = false;
-					for (verse::entity* Entity : Entities)
-					{
-						verse::component* TargetComponent = Entity->GetComponentByType(AssetComponentBaseClass);
-
-						FEntityOwnedComponentClassFilter ClassFilter =
-							TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent) : FEntityOwnedComponentClassFilter(Entity);
-						if (!ClassFilter.IsClassAllowed(AssetComponentClass))
-						{
-							continue;
-						}
-						else if (TargetComponent != nullptr)
-						{
-							{
-								const FScopedTransaction Transaction(LOCTEXT("ReplaceComponentTransaction", "Replace component in entity"));
-								UE::SceneGraphAPI::DestroyComponent(Entity, TargetComponent);
-								UE::SceneGraphAPI::CreateComponent(Entity, AssetComponentClass);
-							}
-
-							if (const TSharedPtr<SSubobjectEditor> PinnedEditor = Editor.Pin())
-							{
-								PinnedEditor->UpdateTree();
-							}
-							bHandled = true;
-							continue;
-						}
-						else
-						{
-							{
-								const FScopedTransaction Transaction(LOCTEXT("AddComponentTransaction", "Add component to entity"));
-								UE::SceneGraphAPI::CreateComponent(Entity, AssetComponentClass);
-							}
-
-							if (const TSharedPtr<SSubobjectEditor> PinnedEditor = Editor.Pin())
-							{
-								PinnedEditor->UpdateTree();
-							}
-							bHandled = true;
-							continue;
-						}
-					}
-					return bHandled ? FReply::Handled() : FReply::Unhandled();
+					return AddOrReplaceAssetComponent(Entities, AssetComponentBaseClass, AssetComponentClass, Editor) ? FReply::Handled() : FReply::Unhandled();
 				}
 				return FReply::Unhandled();
 			});

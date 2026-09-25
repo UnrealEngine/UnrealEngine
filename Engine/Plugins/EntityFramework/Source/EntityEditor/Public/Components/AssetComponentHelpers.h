@@ -2,12 +2,15 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "VerseClassTypeRegistry.h"
 
 class UClass;
+struct FAssetData;
 
 namespace verse
 {
@@ -32,6 +35,15 @@ public:
 	/* Returns true if the utility supports child asset classes */
 	virtual bool SupportsAssetChildClasses() const = 0;
 
+	/** Returns true if the dropped assets can be converted into an asset handled by this component type (e.g. sound waves wrapped into a MetaSound preset). */
+	virtual bool CanConvertDroppedAssets(TConstArrayView<FAssetData> InAssets) const = 0;
+
+	/**
+	 * Converts dropped assets accepted by CanConvertDroppedAssets into an asset handled by this component type, possibly prompting the user,
+	 * and invokes InOnConverted with the resulting asset. InOnConverted is not invoked when the user cancels or the conversion fails.
+	 */
+	virtual void ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData&)> InOnConverted) const = 0;
+
 	virtual ~IAssetComponentEditorUtilities() { }
 };
 
@@ -42,6 +54,8 @@ public:
 	virtual bool ShouldDisplayThumbnail() const override { return false; }
 	virtual FName GetAssetPropertyName() const override { return NAME_None; }
 	virtual bool SupportsAssetChildClasses() const override { return false; }
+	virtual bool CanConvertDroppedAssets(TConstArrayView<FAssetData> InAssets) const override { return false; }
+	virtual void ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData&)> InOnConverted) const override { }
 };
 
 /** Defines utility methods for working with asset components and asset component classes */
@@ -96,6 +110,19 @@ public:
 
 	/** Checks the available asset component classes for a component that references the asset represented by the supplied asset path. */
 	ENTITYEDITOR_API static TSubclassOf<verse::component> FindAssetComponentChildClassForAssetPath(const FTopLevelAssetPath& InAssetPath);
+
+	/**
+	 * Returns the asset component base class whose editor utilities can convert the supplied dropped assets into an asset they handle, otherwise returns nullptr.
+	 * Assets an asset component already handles directly are never treated as convertible.
+	 */
+	ENTITYEDITOR_API static TSubclassOf<verse::component> FindAssetComponentBaseClassForConvertibleAssets(TConstArrayView<FAssetData> InAssets);
+
+	/**
+	 * Converts the supplied dropped assets through the editor utilities of the given asset component base class (see IAssetComponentEditorUtilities::ConvertDroppedAssets),
+	 * then invokes InOnConverted with the converted asset and its generated component class once that class is listed. The conversion may rebuild Verse and reinstance
+	 * entities, so callers must re-resolve any entity captured at drop time. InOnConverted is not invoked when the user cancels, the conversion fails or no class is generated.
+	 */
+	ENTITYEDITOR_API static void ConvertDroppedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted);
 
 private:
 	struct FAssetComponentData

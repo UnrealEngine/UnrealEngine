@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundEditorSubsystem.h"
 
+#include "Algo/Transform.h"
 #include "AudioPropertiesSheetAssetBase.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "MetasoundDataReference.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorGraph.h"
@@ -15,13 +17,19 @@
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundFactory.h"
+#include "MetasoundFrontendLiteral.h"
 #include "MetasoundSettings.h"
+#include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
+#include "MetasoundWave.h"
+#include "Misc/PackageName.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
 #include "Sound/SoundSourceBusSend.h"
 #include "Sound/SoundSubmixSend.h"
+#include "Sound/SoundWave.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Package.h"
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 
@@ -383,6 +391,49 @@ void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UMetaSoundEdi
 	}
 }
 
+UMetaSoundSource* UMetaSoundEditorSubsystem::CreateSourcePresetAssetWithDialog(const FString& InBasePackageName, UMetaSoundSource& InTemplate) const
+{
+	FString PackageName;
+	FString AssetName;
+	IAssetTools::Get().CreateUniqueAssetName(InBasePackageName, FString(), PackageName, AssetName);
+
+	const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
+
+	// Cooked templates cannot be duplicated, so the asset starts empty and is configured from the template afterwards (see InitPresetAsset).
+	UObject* NewAsset = nullptr;
+	if (InTemplate.GetPackage()->bIsCookedForEditor)
+	{
+		UMetaSoundSourceFactory* const Factory = NewObject<UMetaSoundSourceFactory>();
+		NewAsset = IAssetTools::Get().CreateAssetWithDialog(AssetName, PackagePath, Factory->GetSupportedClass(), Factory);
+	}
+	else
+	{
+		NewAsset = IAssetTools::Get().DuplicateAssetWithDialogAndTitle(AssetName, PackagePath, &InTemplate, LOCTEXT("CreateSourcePresetDialogTitle", "Create MetaSound Preset"));
+	}
+
+	return Cast<UMetaSoundSource>(NewAsset);
+}
+
+void UMetaSoundEditorSubsystem::InitPresetAsset(UMetaSoundSource& InPreset, UMetaSoundSource& InTemplate)
+{
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> PresetTemplate = TInstancedStruct<FMetaSoundFrontendDocumentTemplate>::Make<FMetaSoundFrontendPresetTemplate>();
+	PresetTemplate.GetMutable<FMetaSoundFrontendPresetTemplate>().Parent = &InTemplate;
+
+	InitAsset(InPreset, FInitAssetArgs
+	{
+		.Template = MoveTemp(PresetTemplate),
+		.SelectedObjects = { &InTemplate }
+	});
+
+	RegisterGraphWithFrontend(InPreset);
+
+	// Duplicating an editable template carries the sound wave settings over; a preset created from a cooked template starts empty and must copy them explicitly.
+	if (InTemplate.GetPackage()->bIsCookedForEditor)
+	{
+		SetSoundWaveSettingsFromTemplate(InPreset, InTemplate);
+	}
+}
+
 bool UMetaSoundEditorSubsystem::IsPageAuditionPlatformCookTarget(FName InPageName) const
 {
 	if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
@@ -637,6 +688,57 @@ void UMetaSoundEditorSubsystem::SetSoundWaveSettingsFromTemplate(USoundWave& New
 	}
 
 	return;
+}
+
+bool UMetaSoundEditorSubsystem::SetWaveAssetInputDefault(UMetaSoundSource& InMetaSound, TConstArrayView<USoundWave*> InSoundWaves) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend;
+
+	if (InSoundWaves.IsEmpty())
+	{
+		return false;
+	}
+
+	const FName WaveTypeName = GetMetasoundDataTypeName<FWaveAsset>();
+	const FName WaveArrayTypeName = CreateArrayTypeNameFromElementTypeName(WaveTypeName);
+
+	FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(TScriptInterface<IMetaSoundDocumentInterface>(&InMetaSound));
+	const TArray<FMetasoundFrontendClassInput>& Inputs = Builder.GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs;
+
+	const auto FindInputOfType = [&Inputs](FName InTypeName)
+	{
+		return Inputs.FindByPredicate([InTypeName](const FMetasoundFrontendClassInput& InInput) { return InInput.TypeName == InTypeName; });
+	};
+
+	const FMetasoundFrontendClassInput* Input = FindInputOfType(WaveArrayTypeName);
+	const bool bIsArrayInput = Input != nullptr;
+	if (!bIsArrayInput)
+	{
+		Input = FindInputOfType(WaveTypeName);
+	}
+
+	if (Input == nullptr)
+	{
+		return false;
+	}
+
+	FMetasoundFrontendLiteral WaveLiteral;
+	if (bIsArrayInput)
+	{
+		TArray<UObject*> WaveObjects;
+		WaveObjects.Reserve(InSoundWaves.Num());
+
+		Algo::Transform(InSoundWaves, WaveObjects, [](USoundWave* InSoundWave) -> UObject* { return InSoundWave; });
+
+		WaveLiteral.Set(MoveTemp(WaveObjects));
+	}
+	else
+	{
+		WaveLiteral.Set(InSoundWaves[0]);
+	}
+
+	return Builder.SetGraphInputDefault(Input->Name, MoveTemp(WaveLiteral));
 }
 
 #undef LOCTEXT_NAMESPACE // "MetaSoundEditor"

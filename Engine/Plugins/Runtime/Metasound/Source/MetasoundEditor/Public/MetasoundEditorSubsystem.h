@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/ArrayView.h"
 #include "EditorSubsystem.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "MetasoundBuilderBase.h"
@@ -18,6 +19,8 @@ class UMetaSoundBuilderBase;
 class UMetaSoundEditorBuilderListener;
 class UMetasoundEditorGraphMember;
 class UMetasoundEditorGraphMemberDefaultLiteral;
+class UMetaSoundSource;
+class USoundWave;
 
 struct FMetaSoundPageSettings;
 
@@ -98,6 +101,14 @@ public:
 	UE_DEPRECATED(5.8, "Use overload that is passed optional initialization arguments. Call SetSoundWaveSettingsFromTemplate directly if desired.")
 	UE_API void InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound = nullptr, const bool bClearDocument = false);
 
+	// Prompts for a save location (starting from InBasePackageName, made unique) and creates a MetaSound Source asset intended as a preset of InTemplate.
+	// Cooked templates cannot be duplicated, so the asset is created empty from the factory; call InitPresetAsset afterwards to configure it from the template.
+	// Returns null when the user cancels the dialog or creation fails.
+	UE_INTERNAL UE_API UMetaSoundSource* CreateSourcePresetAssetWithDialog(const FString& InBasePackageName, UMetaSoundSource& InTemplate) const;
+
+	// Initializes InPreset as a preset of InTemplate and registers its graph. For cooked templates, also copies the template's sound wave settings (see SetSoundWaveSettingsFromTemplate).
+	UE_INTERNAL UE_API void InitPresetAsset(UMetaSoundSource& InPreset, UMetaSoundSource& InTemplate);
+
 	// Returns whether or not a page with the given name both exists and is set as
 	// a valid, cooked target for the currently set audition platform in editor.
 	UE_API bool IsPageAuditionPlatformCookTarget(FName InPageName) const;
@@ -147,6 +158,10 @@ public:
 
 	// Copy over sound wave settings such as attenuation, modulation, and sound class from the template sound wave to the MetaSound
 	UE_API void SetSoundWaveSettingsFromTemplate(USoundWave& NewMetasound, const USoundWave& TemplateSoundWave) const;
+
+	// Assigns the sound waves to the MetaSound's WaveAsset array graph input (or the first wave to a single WaveAsset input), found by type rather than name.
+	// Returns false when the view is empty, the graph exposes neither input type, or setting the input default fails.
+	UE_INTERNAL UE_API bool SetWaveAssetInputDefault(UMetaSoundSource& InMetaSound, TConstArrayView<USoundWave*> InSoundWaves) const;
 
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();

@@ -52,6 +52,9 @@ namespace UE::SceneGraphEditorUIUtil
 	 */
 	ENTITYEDITOR_API void DisplayEntityErrorNotification(const FText& NotificationTitle, const FText& NotificationSubText);
 
+	/** Shows a failure editor notification. */
+	ENTITYEDITOR_API void ShowFailureNotification(const FText& InText);
+
 	/**
 	  * Uses DisplayEntityErrorNotification to display a standard "entities could not be {operation}" warning notification.
 	  *

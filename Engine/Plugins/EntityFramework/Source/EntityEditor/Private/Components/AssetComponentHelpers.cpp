@@ -2,6 +2,7 @@
 
 #include "Components/AssetComponentHelpers.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -9,8 +10,12 @@
 #include "EntityEditorModule.h"
 #include "EntityTypeRegistry.h"
 #include "Modules/ModuleManager.h"
+#include "SceneGraphEditorUIUtil.h"
+#include "SceneGraphEditorUtil.h"
 #include "VerseClassTypeRegistry.h"
 #include "VerseVM/VVMNames.h"
+
+#define LOCTEXT_NAMESPACE "AssetComponentHelpers"
 
 FTopLevelAssetPath FAssetComponentEditorUtilities::GetAssetPathFromComponentChildClass(const TSubclassOf<verse::component> InComponentClass) const
 {
@@ -185,6 +190,73 @@ TSubclassOf<verse::component> FAssetComponentHelpers::FindAssetComponentChildCla
 	return AssetComponentClass;
 }
 
+TSubclassOf<verse::component> FAssetComponentHelpers::FindAssetComponentBaseClassForConvertibleAssets(TConstArrayView<FAssetData> InAssets)
+{
+	if (GbEnableAssetComponentSupport == 0)
+	{
+		return nullptr;
+	}
+
+	// Assets an asset component already handles directly (e.g. MetaSound sources, which derive from USoundWave) drop without conversion.
+	if (Algo::AnyOf(InAssets, [](const FAssetData& InAsset) { return IsAssetComponentAssetClassPath(InAsset.AssetClassPath); }))
+	{
+		return nullptr;
+	}
+
+	const auto CanConvertAssets = [&InAssets](const FAssetComponentData& InAssetComponentData)
+	{
+		return InAssetComponentData.EditorUtilities->CanConvertDroppedAssets(InAssets);
+	};
+
+	const FAssetComponentData* const AssetComponentData = GetInstance().RegisteredAssetComponentData.FindByPredicate(CanConvertAssets);
+
+	return AssetComponentData != nullptr ? AssetComponentData->GetAssetComponentBaseClass() : nullptr;
+}
+
+void FAssetComponentHelpers::ConvertDroppedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted)
+{
+	const FAssetComponentData* const AssetComponentData = GetInstance().GetDataForAssetComponentBaseClass(InAssetComponentBaseClass);
+	if (AssetComponentData == nullptr)
+	{
+		return;
+	}
+
+	AssetComponentData->EditorUtilities->ConvertDroppedAssets(InAssets, [InAssetComponentBaseClass, OnConverted = MoveTemp(InOnConverted)](const FAssetData& InConvertedAsset)
+	{
+		const TSubclassOf<verse::component> AssetComponentClass = FindAssetComponentChildClassForAssetData(InConvertedAsset);
+		if (AssetComponentClass.Get() != nullptr)
+		{
+			OnConverted(InConvertedAsset, AssetComponentClass);
+
+			return;
+		}
+
+		// A conversion that rebuilt Verse leaves the generated component class unlisted until FVerseClassTypeRegistry rebuilds its list, which it
+		// does after every completed build, so the next list-changed broadcast either contains the class or the class was never generated.
+		const TSharedRef<FDelegateHandle> SubscriptionHandle = MakeShared<FDelegateHandle>();
+		*SubscriptionHandle = FEntityComponentTypeRegistry::Get().GetOnVerseClassTypeListChanged().AddLambda([InAssetComponentBaseClass, OnConverted, InConvertedAsset, SubscriptionHandle]()
+		{
+			// Remove() unbinds this lambda and destroys its captures immediately, so everything used afterwards is copied to locals first.
+			const FAssetData ConvertedAsset = InConvertedAsset;
+			const TSubclassOf<verse::component> AssetComponentBaseClass = InAssetComponentBaseClass;
+			const TFunction<void(const FAssetData&, TSubclassOf<verse::component>)> OnConvertedCopy = OnConverted;
+
+			FEntityComponentTypeRegistry::Get().GetOnVerseClassTypeListChanged().Remove(*SubscriptionHandle);
+
+			const TSubclassOf<verse::component> RefreshedAssetComponentClass = FindAssetComponentChildClassForAssetData(ConvertedAsset);
+			if (RefreshedAssetComponentClass.Get() == nullptr)
+			{
+				const FText ComponentName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(AssetComponentBaseClass);
+				UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentClassMissing", "No {1} class was generated for '{0}'. Build Verse Code and drop the asset again."), FText::FromName(ConvertedAsset.AssetName), ComponentName));
+			}
+			else
+			{
+				OnConvertedCopy(ConvertedAsset, RefreshedAssetComponentClass);
+			}
+		});
+	});
+}
+
 TSubclassOf<verse::component> FAssetComponentHelpers::GetAssetComponentChildClassForAssetPathFromCache(const FTopLevelAssetPath& InAssetPath) const
 {
 	TSubclassOf<verse::component> AssetComponentClass;
@@ -350,3 +422,5 @@ bool FAssetComponentHelpers::FAssetComponentData::IsAssetChildClass(const FTopLe
 	}
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE
