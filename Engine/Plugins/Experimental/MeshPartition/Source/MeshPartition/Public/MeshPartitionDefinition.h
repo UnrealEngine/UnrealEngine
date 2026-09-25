@@ -192,6 +192,7 @@ public:
 	float GetChannelTexelSize() const { return ChannelTexelSize; }
 	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
 	EChannelCollectionUVLayoutMethod GetChannelUVLayoutMethod() const { return ChannelUVLayoutMethod; }
+	void SetChannelUVLayoutMethod(EChannelCollectionUVLayoutMethod InChannelUVLayoutMethod) { ChannelUVLayoutMethod = InChannelUVLayoutMethod; }
 	UE_EXPERIMENTAL(5.8, "VEUV layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithm evolves.")
 	float GetChannelVEUVSamplesPerSquareMeter() const { return ChannelVEUVSamplesPerSquareMeter; }
 	UE_EXPERIMENTAL(5.8, "VEUV layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithm evolves.")
