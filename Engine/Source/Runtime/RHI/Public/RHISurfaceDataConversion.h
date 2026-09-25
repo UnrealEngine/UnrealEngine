@@ -493,6 +493,24 @@ inline void ConvertRawR16FDataToFLinearColor(uint32 Width, uint32 Height, uint8 
 	}
 }
 
+inline void ConvertRawR32FDataToFLinearColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out)
+{
+	// The value stays in red rather than being splatted to greyscale like the 16-bit variants
+	// above, since a single-channel 32-bit float surface carries a scalar, not a luminance.
+	for (uint32 Y = 0; Y < Height; Y++)
+	{
+		float * SrcPtr = (float *)(In + Y * SrcPitch);
+		FLinearColor* DestPtr = Out + Y * Width;
+
+		for (uint32 X = 0; X < Width; X++)
+		{
+			*DestPtr = FLinearColor(SrcPtr[0], 0.f, 0.f, 1.f);
+			++SrcPtr;
+			++DestPtr;
+		}
+	}
+}
+
 inline void ConvertRawR8G8B8A8DataToFLinearColor(uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out)
 {
 	// Read the data out of the buffer, converting it from ABGR to ARGB.
@@ -813,18 +831,7 @@ bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint
 	}
 	else if (Format == PF_R32_FLOAT)
 	{
-		// Read the data out of the buffer, converting it to FLinearColor.
-		for (uint32 Y = 0; Y < Height; Y++)
-		{
-			float * SrcPtr = (float *)(In + Y * SrcPitch);
-			FLinearColor* DestPtr = Out + Y * Width;
-			for (uint32 X = 0; X < Width; X++)
-			{
-				*DestPtr = FLinearColor( SrcPtr[0], 0.f, 0.f, 1.f );
-				++SrcPtr;
-				++DestPtr;
-			}
-		}
+		ConvertRawR32FDataToFLinearColor(Width, Height, In, SrcPitch, Out);
 		return true;
 	}
 	else
