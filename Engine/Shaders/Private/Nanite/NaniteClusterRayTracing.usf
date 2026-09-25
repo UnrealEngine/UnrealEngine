@@ -329,6 +329,13 @@ struct FTraversalCallback
 
 		bool bVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_RAYTRACING_LEAF);
 
+		if (Cluster.bVoxel || Cluster.bCurve)
+		{
+			// dont include degenerate CLAS in the BLAS since it seems to cause issues in the builder
+			// currently voxel and curve clusters generate such CLAS (see StreamOutClusterCS)
+			bVisible = false;
+		}
+
 		BRANCH
 		if (bVisible)
 		{
@@ -541,7 +548,14 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 		}*/
 
 		const FClusterStreamOutRequest RequestData = StreamOutRequests[RequestIndex];
-		const FCluster Cluster = GetCluster(RequestData.GPUPageIndex, RequestData.ClusterIndex);
+		FCluster Cluster = GetCluster(RequestData.GPUPageIndex, RequestData.ClusterIndex);
+
+		if (Cluster.bVoxel || Cluster.bCurve)
+		{
+			// TODO: Handle voxels / curves or skip building/allocating these CLAS since they won't contain any geometry
+			Cluster.NumVerts = 0;
+			Cluster.NumTris = 0;
+		}
 
 		for (uint VertexIndex = 0; VertexIndex < Cluster.NumVerts; ++VertexIndex)
 		{
@@ -577,12 +591,6 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 
 		BuildDesc.VertexBuffer = VertexBufferAddress + RequestData.VertexBufferOffset;
 		BuildDesc.VertexBufferStride = 12; // TODO
-
-		if (Cluster.bVoxel || Cluster.bCurve)
-		{
-			// TODO: Handle voxels / curves
-			BuildDesc.VertexCount = 0;
-		}
 
 		if (false)
 		{
@@ -663,7 +671,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		const uint CLASIndex = RequestData.BaseCLASIndex + ClusterIndex;
 		check(CLASIndex < NumCLAS);
 
-		uint CLASSize = CLASSizes[CLASIndex];
+		const uint CLASSize = max(1, CLASSizes[CLASIndex]);
 		check(CLASSize <= AllocationSize);
 
 		if (AllocationOffset + CLASSize > AllocationSize)
@@ -719,7 +727,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		const uint CLASIndex = RequestData.BaseCLASIndex + ClusterIndex;
 		check(CLASIndex < NumCLAS);
 
-		const uint CLASSize = CLASSizes[CLASIndex];
+		const uint CLASSize = max(1, CLASSizes[CLASIndex]);
 		check(CLASSize <= AllocationSize);
 
 		if (AllocationIndex == -1 || AllocationOffset + CLASSize > AllocationSize)
