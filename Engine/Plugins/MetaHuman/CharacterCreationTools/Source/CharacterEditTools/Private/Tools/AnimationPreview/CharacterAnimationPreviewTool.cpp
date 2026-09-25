@@ -316,6 +316,15 @@ void UCharacterAnimationPreviewTool::SetAnimation(UAnimSequenceBase* InPrimaryAn
 	NotifyChanged();
 }
 
+#if WITH_EDITOR
+bool UCharacterAnimationPreviewTool::ShouldFilterAnimation(const FAssetData& InAssetData) const
+{
+	const USkeletalMesh* DrivingMesh = IsValid(Config) ? Config->DrivingSkeletalMesh.Get() : nullptr;
+	const USkeleton* DrivingSkeleton = DrivingMesh ? DrivingMesh->GetSkeleton() : nullptr;
+	return DrivingSkeleton && DrivingSkeleton->ShouldFilterAsset(InAssetData);
+}
+#endif
+
 void UCharacterAnimationPreviewTool::PlayAnimation()
 {
 	CaptureTransport();

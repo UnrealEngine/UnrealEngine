@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
 #include "Tools/AnimationPreview/ICharacterAnimationPreviewTarget.h"
 #include "Tools/CharacterEditToolBase.h"
 #include "Templates/SubclassOf.h"
@@ -147,6 +148,12 @@ private:
 	void ApplyTransport();
 	UCharacterAnimationPreviewAnimInstance* GetPreviewAnimInstance() const;
 
+#if WITH_EDITOR
+	/** Asset picker filter for the animation properties: hides animations the driving skeleton cannot play. */
+	UFUNCTION()
+	bool ShouldFilterAnimation(const FAssetData& InAssetData) const;
+#endif
+
 	UPROPERTY(Transient, NonTransactional)
 	TObjectPtr<UCharacterAnimationPreviewConfig> Config;
 
@@ -160,10 +167,10 @@ private:
 	TObjectPtr<UIKRetargeter> Retargeter;
 
 	/** Defines the timeline. Editing a selection restarts it from the beginning in the playback direction without changing the transport. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Transient, NonTransactional, Category = "Animation", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Transient, NonTransactional, Category = "Animation", meta = (AllowPrivateAccess = "true", GetAssetFilter = "ShouldFilterAnimation"))
 	TObjectPtr<UAnimSequenceBase> PrimaryAnimation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Transient, NonTransactional, Category = "Animation", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Transient, NonTransactional, Category = "Animation", meta = (AllowPrivateAccess = "true", GetAssetFilter = "ShouldFilterAnimation"))
 	TObjectPtr<UAnimSequenceBase> SecondaryAnimation;
 
 	/** Unsigned speed; playback direction is owned by the transport. */
@@ -177,12 +184,25 @@ private:
 	UPROPERTY(Transient, NonTransactional)
 	TScriptInterface<ICharacterAnimationPreviewTarget> PreviewTarget;
 
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Debug")
 	bool bInitialized = false;
+
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Debug")
 	bool bIsPreviewTargetBound = false;
+
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Debug")
 	bool bIsPlaying = false;
+
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Debug")
 	bool bIsPaused = true;
+
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Debug")
 	bool bIsScrubbing = false;
+
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Debug")
 	float PlayRate = 1.0f;
+
+	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "Debug")
 	float CurrentPlayTime = 0.0f;
 };
 
