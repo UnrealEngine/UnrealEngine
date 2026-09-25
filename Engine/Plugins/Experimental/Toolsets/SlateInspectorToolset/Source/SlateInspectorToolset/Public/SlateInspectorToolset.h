@@ -180,7 +180,8 @@ public:
 	/** Hover over a Slate widget, triggering any hover state or tooltip.
 	 * Returns false without hovering when the target point is covered or the widget is unarranged.
 	 * Unlike the other action tools, Hover moves the OS cursor, since hover state only lasts while
-	 * the pointer stays over the widget.
+	 * the pointer stays over the widget. On Mac, Click, Drag and Scroll move it too and leave it
+	 * on the target, because Mac only routes pointer input to the window under the real cursor.
 	 * @param Ref     Slate widget ref.
 	 * @param Params  Position to hover; omitted fields keep their defaults. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SlateInspectorToolset")

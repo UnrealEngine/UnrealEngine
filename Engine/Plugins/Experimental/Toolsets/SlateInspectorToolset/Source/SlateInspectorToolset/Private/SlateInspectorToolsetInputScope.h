@@ -61,6 +61,9 @@ private:
  * reattaches a platform cursor that someone else detached. If synthetic input inside the scope
  * reattaches the platform cursor, SetCursorPos stops writing and the destructor leaves it alone,
  * so the OS cursor still never moves.
+ *
+ * On Mac the scope never detaches, and SetCursorPos moves the OS cursor and leaves it there; see
+ * UE::SlateInspectorToolset::Private::MovePlatformCursorForPointerInput for why.
  */
 class FScopedSlateDetachedCursor
 {
@@ -69,8 +72,9 @@ public:
 	FScopedSlateDetachedCursor();
 	~FScopedSlateDetachedCursor();
 
-	/** Moves Slate's pointer; does nothing while the platform cursor is attached. Use this rather
-	 *  than FSlateApplication::SetCursorPos inside the scope. */
+	/** Moves Slate's pointer; does nothing while the platform cursor is attached, except on Mac,
+	 *  where it moves the OS cursor. Use this rather than FSlateApplication::SetCursorPos inside
+	 *  the scope. */
 	void SetCursorPos(const FVector2D& Position) const;
 
 	FScopedSlateDetachedCursor(const FScopedSlateDetachedCursor&) = delete;
@@ -84,3 +88,19 @@ private:
 	/** True only when this scope detached the cursor and owns re-attaching it. */
 	bool bDetached = false;
 };
+
+namespace UE::SlateInspectorToolset::Private
+{
+
+/**
+ * On Mac, moves the OS cursor to ScreenPosition and leaves it there; elsewhere does nothing.
+ * Call before hit-testing a synthetic pointer action.
+ *
+ * On Mac, FSlateApplication::LocateWindowUnderMouse only searches the window the platform reports
+ * under the real cursor, and Cocoa refreshes that report from mouse events some time after the
+ * cursor moves. Synthetic input therefore only reaches a window the OS cursor is already parked
+ * over, which is why this never moves the cursor back.
+ */
+void MovePlatformCursorForPointerInput(const FVector2D& ScreenPosition);
+
+} // namespace UE::SlateInspectorToolset::Private

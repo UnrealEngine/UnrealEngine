@@ -380,6 +380,7 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	FScopedSlateInputRedirect InputRedirect(Widget);
 
 	const FVector2D ScreenPoint = UE::SlateInspectorToolset::Private::WidgetScreenPointAt(Widget, Position);
+	UE::SlateInspectorToolset::Private::MovePlatformCursorForPointerInput(ScreenPoint);
 
 	// Capture is released above before this test, so it reflects where the click will land.
 	FString MissReason;
@@ -389,7 +390,7 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 		return false;
 	}
 
-	// Move Slate's pointer without moving the OS cursor.
+	// Move Slate's pointer without moving the OS cursor, except on Mac.
 	FScopedSlateDetachedCursor DetachedCursor;
 
 	DetachedCursor.SetCursorPos(ScreenPoint);
@@ -679,6 +680,7 @@ bool USlateInspectorToolset::Hover(const FString& Ref, const FSlateInspectorTool
 	FScopedSlateInputRedirect InputRedirect(Widget.ToSharedRef());
 
 	const FVector2D ScreenPoint = UE::SlateInspectorToolset::Private::WidgetScreenPointAt(Widget.ToSharedRef(), Params.Position);
+	UE::SlateInspectorToolset::Private::MovePlatformCursorForPointerInput(ScreenPoint);
 
 	FString MissReason;
 	if (!UE::SlateInspectorToolset::Private::PointReachesWidget(Widget.ToSharedRef(), ScreenPoint, MissReason))
@@ -805,6 +807,7 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 	FScopedSlateInputRedirect InputRedirect(Widget.ToSharedRef());
 
 	const FVector2D ScreenPoint = UE::SlateInspectorToolset::Private::WidgetScreenPointAt(Widget.ToSharedRef(), Params.Position);
+	UE::SlateInspectorToolset::Private::MovePlatformCursorForPointerInput(ScreenPoint);
 
 	FString MissReason;
 	if (!UE::SlateInspectorToolset::Private::PointReachesWidget(Widget.ToSharedRef(), ScreenPoint, MissReason))
@@ -813,7 +816,7 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 		return false;
 	}
 
-	// Move Slate's pointer without moving the OS cursor.
+	// Move Slate's pointer without moving the OS cursor, except on Mac.
 	FScopedSlateDetachedCursor DetachedCursor;
 
 	const FModifierKeysState ModifierKeys = Params.Modifiers.ToModifierKeysState();
@@ -1162,6 +1165,8 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 		? StartPosition
 		: UE::SlateInspectorToolset::Private::WidgetScreenPointAt(EndWidget.ToSharedRef(), Params.EndPosition));
 
+	UE::SlateInspectorToolset::Private::MovePlatformCursorForPointerInput(StartPosition);
+
 	// Check the source before pressing, so nothing is picked up from the wrong widget.
 	FString MissReason;
 	if (!UE::SlateInspectorToolset::Private::PointReachesWidget(StartWidget.ToSharedRef(), StartPosition, MissReason))
@@ -1194,7 +1199,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 		}
 	}
 
-	// Move Slate's pointer without moving the OS cursor.
+	// Move Slate's pointer without moving the OS cursor, except on Mac.
 	FScopedSlateDetachedCursor DetachedCursor;
 
 	const FModifierKeysState ModifierKeys = Params.Modifiers.ToModifierKeysState();

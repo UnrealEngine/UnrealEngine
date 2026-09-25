@@ -89,7 +89,9 @@ FScopedSlateInputRedirect::~FScopedSlateInputRedirect()
 
 FScopedSlateDetachedCursor::FScopedSlateDetachedCursor()
 {
-	if (!FSlateApplication::IsInitialized())
+	// Mac hit-tests against the window under the OS cursor, so it has to keep moving that cursor;
+	// see MovePlatformCursorForPointerInput.
+	if (PLATFORM_MAC || !FSlateApplication::IsInitialized())
 	{
 		return;
 	}
@@ -126,8 +128,23 @@ FScopedSlateDetachedCursor::~FScopedSlateDetachedCursor()
 
 void FScopedSlateDetachedCursor::SetCursorPos(const FVector2D& Position) const
 {
-	if (FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
+	if (FSlateApplication::IsInitialized() && (PLATFORM_MAC || !FSlateApplication::Get().IsUsingPlatformCursorForCursorUser()))
 	{
 		FSlateApplication::Get().SetCursorPos(Position);
 	}
 }
+
+namespace UE::SlateInspectorToolset::Private
+{
+
+void MovePlatformCursorForPointerInput(const FVector2D& ScreenPosition)
+{
+#if PLATFORM_MAC
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetCursorPos(ScreenPosition);
+	}
+#endif
+}
+
+} // namespace UE::SlateInspectorToolset::Private
