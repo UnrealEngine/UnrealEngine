@@ -189,7 +189,7 @@ struct TWriteBarrier
 		}
 	}
 
-	AUTORTFM_OPEN constexpr void SetNonCellNorPlaceholderTransactionally(VValue)
+	AUTORTFM_OPEN void SetNonCellNorPlaceholderTransactionally(VValue)
 		requires bIsVValue;
 
 	void SetNonCellNorPlaceholderTrailed(FAllocationContext, FTrail&, VValue)
@@ -352,17 +352,10 @@ V_FORCEINLINE void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, 
 }
 
 template <typename T>
-V_FORCEINLINE constexpr void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
+V_FORCEINLINE void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
 	requires bIsVValue
 {
-	UE_IF_CONSTEVAL
-	{
-		Value = NewValue;
-	}
-	else
-	{
-		AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
-	}
+	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
 }
 
 } // namespace Verse

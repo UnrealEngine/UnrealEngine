@@ -820,7 +820,7 @@ struct FReferencerInformationList
 
 // Macro for defining verse only properties that are the given type with BPVM and another with the new VM
 #if WITH_VERSE_VM
-#define UE_VERSE_FIELD(T, Name, Initializer) Verse::VRestValue Name {0}
+#define UE_VERSE_FIELD(T, Name, Initializer) ::Verse::VRestValue Name {0}
 #else
 #define UE_VERSE_FIELD(T, Name, Initializer) UE_REMOVE_OPTIONAL_PARENS(T) Name UE_REMOVE_OPTIONAL_PARENS(Initializer)
 #endif
