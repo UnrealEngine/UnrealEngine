@@ -9,7 +9,7 @@
 #include "ShaderParameters.h"
 #include "ShaderParameterStruct.h"
 #include "MeshPassProcessor.h"
-#include "MeshPassProcessor.inl"
+#include "MeshPassProcessor.inl" // IWYU pragma: keep
 #include "ScenePrivate.h"
 #include "RenderCore.h"
 #include "SimpleMeshDrawCommandPass.h"

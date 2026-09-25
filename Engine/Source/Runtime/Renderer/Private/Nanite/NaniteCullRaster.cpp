@@ -8086,4 +8086,4 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 
 } // namespace Nanite
 
-#include "NaniteCurveRaster.inl"
+#include "NaniteCurveRaster.inl" // IWYU pragma: keep

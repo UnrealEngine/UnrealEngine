@@ -48,7 +48,7 @@
 #include "VolumeLighting.h"
 #include "PipelineStateCache.h"
 #include "VisualizeTexture.h"
-#include "MeshPassProcessor.inl"
+#include "MeshPassProcessor.inl" // IWYU pragma: keep
 #include "SkyAtmosphereRendering.h"
 #include "VolumetricCloudRendering.h"
 #include "TranslucentLightingViewState.h"
