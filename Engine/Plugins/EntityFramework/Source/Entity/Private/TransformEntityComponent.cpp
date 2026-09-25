@@ -17,6 +17,10 @@
 #include "Utils/ContentScopeRepository.h"
 #include "VerseVM/VVMNames.h"
 
+#if WITH_EDITOR
+#include "EditChangeInfoUtil.h"
+#endif // WITH_EDITOR
+
 #include "Entity.gen.h"
 #include "SceneGraph.transform_component.gen.ipp"
 #include "SceneGraph.origin.gen.ipp"
@@ -1034,11 +1038,13 @@ FTransform UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*>
 	return FTransform::Identity;
 }
 
-void UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewGlobalTransform, const ETransformElements TransformedElements /*= ETransformElements::All*/)
+void UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewGlobalTransform,
+	const ETransformElements TransformedElements /*= ETransformElements::All*/,
+	bool bInteractive /*= false*/)
 {
 	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
 	{
-		SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements);
+		SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements, bInteractive);
 	}
 	else if (verse::entity* Parent = Entity->GetParentNative())
 	{
@@ -1060,11 +1066,13 @@ FTransform UE::SceneGraphAPI::GetLocalFTransform(TNotNull<const verse::entity*> 
 	return FTransform::Identity;
 }
 
-void UE::SceneGraphAPI::SetLocalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewLocalTransform, const ETransformElements TransformedElements /*= ETransformElements::All*/)
+void UE::SceneGraphAPI::SetLocalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewLocalTransform,
+	const ETransformElements TransformedElements /*= ETransformElements::All*/,
+	bool bInteractive /*= false*/)
 {
 	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
 	{
-		SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements);
+		SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements, bInteractive);
 	}
 	else
 	{
@@ -1128,7 +1136,8 @@ verse::transform_component* UE::SceneGraphAPI::AddTransformComponent(TNotNull<ve
 void UE::SceneGraphAPI::SetGlobalTransformOnComponent(
 	TNotNull<verse::transform_component*> TransformComp, 
 	const FTransform& NewTransform, 
-	const ETransformElements TransformedElements /*= ETransformElements::All*/)
+	const ETransformElements TransformedElements /*= ETransformElements::All*/,
+	bool bInteractive /*= false*/)
 {
 #if WITH_EDITOR
 	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
@@ -1138,7 +1147,7 @@ void UE::SceneGraphAPI::SetGlobalTransformOnComponent(
 		FTransform NewLocalTransform = NewTransform.GetRelativeTransform(DependentTransform);
 		NewLocalTransform.NormalizeRotation();
 	
-		SetLocalTransformOnComponent(TransformComp, NewLocalTransform, TransformedElements);
+		SetLocalTransformOnComponent(TransformComp, NewLocalTransform, TransformedElements, bInteractive);
 	}
 	else
 #endif // WITH_EDITOR
@@ -1183,7 +1192,8 @@ void UE::SceneGraphAPI::SetGlobalTransformOnComponentDirect(
 void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 	TNotNull<verse::transform_component*> TransformComp, 
 	const FTransform& NewLocalTransform, 
-	const ETransformElements TransformedElements /*= ETransformElements::All*/)
+	const ETransformElements TransformedElements /*= ETransformElements::All*/,
+	bool bInteractive /*= false*/)
 {
 #if WITH_EDITOR
 	if (SceneGraphUtil::IsAuthoringEntityData(TransformComp))
@@ -1195,6 +1205,23 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 		{
 			return;
 		}
+
+		const EPropertyChangeType::Type ChangeType = bInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::Unspecified;
+
+		// If interactive, we need to get ChangeType to PreEditChange as well, which requires a change info row.
+		const UE::Editor::DataStorage::RowHandle ChangeInfoRow = bInteractive ? UE::Editor::EditChangeInfoUtil::CreateChangeRow(TransformComp)
+			: UE::Editor::DataStorage::InvalidRowHandle;
+		if (ChangeInfoRow != UE::Editor::DataStorage::InvalidRowHandle)
+		{
+			UE::Editor::EditChangeInfoUtil::SetChangeType(ChangeInfoRow, ChangeType);
+		}
+		ON_SCOPE_EXIT
+		{
+			if (ChangeInfoRow != UE::Editor::DataStorage::InvalidRowHandle)
+			{
+				UE::Editor::EditChangeInfoUtil::ReleaseChangeRow(ChangeInfoRow);
+			}
+		};
 
 		// Adjusting the transform in-editor will modify the transform of this entity along with any child entities with a transform component
 		// This is only required for live edit to propagate the world transform, changing the parent does not need to save anything new in the child entities!
@@ -1227,7 +1254,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 				verse::FScopeSuspendAutomaticPropertyEvents Scope;
 				TransformComp->SetLocalFTransform(NewLocalTransform);
 			}
-			FPropertyChangedEvent Event(TransformProperty);
+			FPropertyChangedEvent Event(TransformProperty, ChangeType);
 			FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
 			TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
 		}
@@ -1248,7 +1275,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 					verse::FScopeSuspendAutomaticPropertyEvents Scope;
 					TransformComp->SetLocalFTransform(LocalTransform);
 				}
-				FPropertyChangedEvent Event(TranslationProperty);
+				FPropertyChangedEvent Event(TranslationProperty, ChangeType);
 				FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
 				TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
 			}
@@ -1268,7 +1295,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 					verse::FScopeSuspendAutomaticPropertyEvents Scope;
 					TransformComp->SetLocalFTransform(LocalTransform);
 				}
-				FPropertyChangedEvent Event(RotationProperty);
+				FPropertyChangedEvent Event(RotationProperty, ChangeType);
 				FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
 				TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
 			}
@@ -1288,7 +1315,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 					verse::FScopeSuspendAutomaticPropertyEvents Scope;
 					TransformComp->SetLocalFTransform(LocalTransform);
 				}
-				FPropertyChangedEvent Event(ScaleProperty);
+				FPropertyChangedEvent Event(ScaleProperty, ChangeType);
 				FPropertyChangedChainEvent ChangedChainEvent(Chain, Event);
 				TransformComp->PostEditChangeChainProperty(ChangedChainEvent);
 			}

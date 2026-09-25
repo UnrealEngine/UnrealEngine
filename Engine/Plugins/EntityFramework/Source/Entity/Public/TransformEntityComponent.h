@@ -241,8 +241,11 @@ namespace UE::SceneGraphAPI
 	 * @param Entity to set the global transform on
 	 * @param NewGlobalTransform the new transform value
 	 * @param TransformedElements the elements of the transform to set/override
+	 * @param bInteractive If true, the Pre/PostEditChange events are marked as interactive, avoiding reinitialization
 	 */
-	ENTITY_API void SetGlobalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewGlobalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+	ENTITY_API void SetGlobalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewGlobalTransform, 
+		const ETransformElements TransformedElements = ETransformElements::All, 
+		bool bInteractive = false);
 
 	/**
 	 * Returns the local transform of this entity. In the case the entity does not have a transform_component, 
@@ -260,8 +263,11 @@ namespace UE::SceneGraphAPI
 	 * @param Entity to set the local transform on
 	 * @param NewLocalTransform the new local transform from its parent/origin
 	 * @param TransformedElements the elements of the transform to set/override
+	 * @param bInteractive If true, the Pre/PostEditChange events are marked as interactive, avoiding reinitialization
 	 */
-	ENTITY_API void SetLocalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewLocalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+	ENTITY_API void SetLocalFTransform(TNotNull<verse::entity*> Entity, const FTransform& NewLocalTransform,
+		const ETransformElements TransformedElements = ETransformElements::All,
+		bool bInteractive = false);
 
 	/**
 	 * Returns the origin of the entity's transform if it in the case it is different from its parent
@@ -305,8 +311,11 @@ namespace UE::SceneGraphAPI
 	 * @param TransformComp to set the transform on
 	 * @param NewGlobalTransform the new transform value
 	 * @param TransformedElements the elements of the transform to set/overrides
+	 * @param bInteractive If true, the Pre/PostEditChange events are marked as interactive, avoiding reinitialization
 	 */
-	ENTITY_API void SetGlobalTransformOnComponent(TNotNull<verse::transform_component*> TransformComp, const FTransform& NewGlobalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+	ENTITY_API void SetGlobalTransformOnComponent(TNotNull<verse::transform_component*> TransformComp, const FTransform& NewGlobalTransform,
+		const ETransformElements TransformedElements = ETransformElements::All, 
+		bool bInteractive = false);
 
 	/**
 	 * Set the transform on the specify component. The transform is expected to be global,
@@ -330,8 +339,11 @@ namespace UE::SceneGraphAPI
 	 * @param TransformComp to set the transform on
 	 * @param NewLocalTransform the new initial offset value
 	 * @param TransformedElements the elements of the transform to set/overrides
+	 * @param bInteractive If true, the Pre/PostEditChange events are marked as interactive, avoiding reinitialization
 	 */
-	ENTITY_API void SetLocalTransformOnComponent(TNotNull<verse::transform_component*> TransformComp, const FTransform& NewLocalTransform, const ETransformElements TransformedElements = ETransformElements::All);
+	ENTITY_API void SetLocalTransformOnComponent(TNotNull<verse::transform_component*> TransformComp, const FTransform& NewLocalTransform,
+		const ETransformElements TransformedElements = ETransformElements::All,
+		bool bInteractive = false);
 
 
 	/**
