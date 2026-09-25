@@ -361,7 +361,10 @@ void* FGenericPlatformMallocCrash::Malloc( SIZE_T Size, uint32 Alignment )
 				PtrInfo->Size = Size32;
 				PtrInfo->Ptr = LargeMemoryPool+ReturnMemoryPoolOffset+sizeof(FPtrInfo);
 
+				// Linux only, On Android this log could end up deadlocking the crash handler if the crashing thread itself holds any log lock.
+#if PLATFORM_LINUX
 				FPlatformMisc::LowLevelOutputDebugStringf( TEXT( "Malloc Size=%d LargeMemoryPoolOffset=%d \n" ), Size32, LargeMemoryPoolOffset );
+#endif
 				return (void*)PtrInfo->Ptr;
 			}
 			else
@@ -416,10 +419,13 @@ void* FGenericPlatformMallocCrash::Realloc( void* Ptr, SIZE_T NewSize, uint32 Al
 			Result = Malloc( NewSize, REQUIRED_ALIGNMENT );
 			FMemory::Memcpy( Result, Ptr, FMath::Min(NewSize,PtrSize) );
 			
+			// AJB - Linux only, On Android this log could end up deadlocking the crash handler if the crashing thread itself holds any log lock.
+#if PLATFORM_LINUX
 			if( PtrSize > 32768 )
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf( TEXT( "Realloc PtrSize=%u NewSize=%u PooledPtr=0x%016llx\n" ), (uint32)PtrSize, (uint32)NewSize, (uint64)Ptr );
 			}
+#endif
 
 			Free( Ptr );
 		}
