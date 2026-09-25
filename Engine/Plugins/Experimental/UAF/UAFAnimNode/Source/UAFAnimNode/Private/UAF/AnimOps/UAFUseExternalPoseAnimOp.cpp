@@ -122,12 +122,13 @@ void FUAFRemapExternalPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 	}
 	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
 
+	const FAnimNextGraphLODPose* const InputPose = InputOp != nullptr ? InputOp->CachedLODPose : nullptr;
 	const FNamedSetSchema& TargetSet = Evaluator.GetActiveEvaluationContext().GetNamedSet();
 	const bool bMissingSourceSchema = InputOp != nullptr && InputOp->bPreserveSourcePose
-		&& InputOp->CachedLODPose != nullptr && InputOp->SourceNamedSet == nullptr;
+		&& InputPose != nullptr && InputOp->SourceNamedSet == nullptr;
 	const bool bUnconsumedSource = InputOp != nullptr && InputOp->bPreserveSourcePose
 		&& InputOp->SourceNamedSet != nullptr
-		&& InputOp->CachedLODPose != nullptr && InputOp->CachedLODPose->LODPose.IsValid()
+		&& InputPose != nullptr && InputPose->LODPose.IsValid()
 		&& &InputRef->Get() == &InputOp->SourceNamedSet->GetDefaultAttributeValues();
 	if (&InputRef->Get().GetNamedSet() == &TargetSet && !bMissingSourceSchema && !bUnconsumedSource)
 	{
@@ -139,12 +140,12 @@ void FUAFRemapExternalPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 	if (bUnconsumedSource && &InputRef->Get().GetNamedSet() == &TargetSet)
 	{
 		// The source already uses the target set. Restore its animation without remapping.
-		FUAFUseExternalPoseAnimOp::ConvertLODPoseToValueBundle(*InputOp->CachedLODPose, nullptr, OutputBundle);
+		FUAFUseExternalPoseAnimOp::ConvertLODPoseToValueBundle(*InputPose, nullptr, OutputBundle);
 	}
-	else if (InputOp != nullptr && InputOp->CanRemapTo(TargetMesh))
+	else if (InputPose != nullptr && InputOp->CanRemapTo(TargetMesh))
 	{
 		// Failed methods leave the source untouched. Reuse the original remap.
-		FUAFUseExternalPoseAnimOp::ConvertLODPoseToValueBundle(*InputOp->CachedLODPose, InputOp->TargetRefPose, OutputBundle);
+		FUAFUseExternalPoseAnimOp::ConvertLODPoseToValueBundle(*InputPose, InputOp->TargetRefPose, OutputBundle);
 	}
 	else
 	{
