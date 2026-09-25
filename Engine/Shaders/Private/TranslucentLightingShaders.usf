@@ -89,14 +89,9 @@ void WriteToSliceMainGS(triangle FWriteToSliceVertexOutput Input[3], inout Trian
 	OutStream.Append(Vertex2);
 }
 
-float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord, uint CascadeIndex)
-{
-	return View.TranslucencyLightingVolumeMin[CascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[CascadeIndex].w;
-}
-
 float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord)
 {
-	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
+	return GetTranslatedWorldPositionFromVolumeCoord(VolumeCoord, VolumeCascadeIndex);
 }
 
 #ifdef DilateMarkedVoxelsCS
@@ -166,7 +161,7 @@ void GatherMarkedVoxelsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	uint PackedVoxelIndex;
 	InterlockedAdd(RWVoxelAllocator[0], 1, PackedVoxelIndex);
-	RWVoxelData[PackedVoxelIndex] = (VolumeCoord.x) | (VolumeCoord.y << 10) | (VolumeCoord.z << 20);
+	RWVoxelData[PackedVoxelIndex] = PackTranslucencyVolumeVoxelCoord(VolumeCoord);
 }
 
 #endif // GatherMarkedVoxelsCS

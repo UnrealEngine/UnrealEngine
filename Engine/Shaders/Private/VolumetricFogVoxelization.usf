@@ -79,17 +79,6 @@ struct FVoxelizeVolumePrimitiveGSToPS
 	uint SliceIndex : SV_RenderTargetArrayIndex;
 };
 
-int ComputeZSliceFromDepth(float SceneDepth)
-{
-	return (int)(log2(SceneDepth * VolumetricFog.GridZParams.x + VolumetricFog.GridZParams.y) * VolumetricFog.GridZParams.z);
-}
-
-float ComputeDepthFromZSlice(float ZSlice)
-{
-	float SliceDepth = (exp2(ZSlice / VolumetricFog.GridZParams.z) - VolumetricFog.GridZParams.y) / VolumetricFog.GridZParams.x;
-	return SliceDepth;
-}
-
 #define PRIMITIVE_SPHERE_MODE 0
 #define OBJECT_BOX_MODE 1
 
@@ -110,7 +99,7 @@ void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout Triangl
 	ResolvedView = ResolveView();
 #endif
 
-	int GridSizeZ = VolumetricFog.ViewGridSize.z;
+	int GridSizeZ = VolumetricFog.ViewGridSizeInt.z;
 	float4 PrimitiveVolumeBounds = VertexFactoryGetTranslatedPrimitiveVolumeBounds(Inputs[0].FactoryInterpolants);
 	float3 ViewSpacePrimitiveVolumeOrigin = mul(float4(PrimitiveVolumeBounds.xyz, 1), ResolvedView.TranslatedWorldToView).xyz;
 
@@ -121,8 +110,8 @@ void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout Triangl
 
 	float QuadDepth = ViewSpacePrimitiveVolumeOrigin.z;
 
-	int FurthestSliceIndexUnclamped = ComputeZSliceFromDepth(QuadDepth + PrimitiveVolumeBounds.w);
-	int ClosestSliceIndexUnclamped = ComputeZSliceFromDepth(QuadDepth - PrimitiveVolumeBounds.w);
+	int FurthestSliceIndexUnclamped = (int)ComputeZSliceFromDepth(VolumetricFog.GridZParams, QuadDepth + PrimitiveVolumeBounds.w);
+	int ClosestSliceIndexUnclamped = (int)ComputeZSliceFromDepth(VolumetricFog.GridZParams, QuadDepth - PrimitiveVolumeBounds.w);
 
 	// Clamp to valid range, start at first slice for the current pass
 	int ClosestSliceIndex = max(ClosestSliceIndexUnclamped, 0) + MAX_SLICES_PER_VOXELIZATION_PASS * VoxelizationPassIndex;
@@ -164,7 +153,7 @@ void VoxelizeGS(triangle FVoxelizeVolumePrimitiveVSToGS Inputs[3], inout Triangl
 		// Clone the triangle to each slice
 		for (int SliceIndex = ClosestSliceIndex; SliceIndex <= FurthestSliceIndex; SliceIndex++)
 		{
-			float SliceDepth = ComputeDepthFromZSlice(SliceIndex + VoxelizeVolumePass.FrameJitterOffset0.z);
+			float SliceDepth = ComputeDepthFromZSlice(VolumetricFog.GridZParams, SliceIndex + VoxelizeVolumePass.FrameJitterOffset0.z);
 			float SliceDepthOffset = abs(SliceDepth - ViewSpacePrimitiveVolumeOrigin.z);
 
 			BRANCH
