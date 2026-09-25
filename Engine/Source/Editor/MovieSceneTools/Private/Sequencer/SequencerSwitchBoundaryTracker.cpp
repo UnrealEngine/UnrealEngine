@@ -621,6 +621,7 @@ void FSequencerSwitchBoundaryTracker::UntrackSection(UMovieSceneSection* InSecti
 		SwitchKeyMovedSections.Remove(Key);
 		AuthoredBoundaryFrames.Remove(Key);
 		BoundaryPairValues.Remove(Key);
+		KeyDragStarts.Remove(Key);
 	}
 }
 
@@ -642,6 +643,12 @@ void FSequencerSwitchBoundaryTracker::UntrackAll()
 	SwitchKeyMovedSections.Reset();
 	AuthoredBoundaryFrames.Empty();
 	BoundaryPairValues.Empty();
+	KeyDragStarts.Empty();
+	for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
+	{
+		Interface->OnSwitchDragEnded();
+	}
+	bWasDraggingSwitchKeys = false;
 }
 
 void FSequencerSwitchBoundaryTracker::RebindAndResnapshot()
@@ -679,6 +686,15 @@ void FSequencerSwitchBoundaryTracker::RebindAndResnapshot()
 	// treats a stale record as authored (the adapters' FrameHasAnyCompanionKey guard still covers the worst case).
 	AuthoredBoundaryFrames.Empty();
 	BoundaryPairValues.Empty();
+
+	// Same reasoning for the per-key drag-start map + adapter keep-world scratch: a post-undo drag must not read a
+	// drag-start frame captured before the undo.
+	KeyDragStarts.Empty();
+	for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
+	{
+		Interface->OnSwitchDragEnded();
+	}
+	bWasDraggingSwitchKeys = false;
 }
 
 void FSequencerSwitchBoundaryTracker::OnSectionSignatureChanged(TWeakObjectPtr<UMovieSceneSection> InSection)
@@ -886,10 +902,23 @@ void FSequencerSwitchBoundaryTracker::Tick()
 	// lands where Section->Modify() is disallowed, whereas by now the edit's transaction has closed.
 	FlushPendingCompensations();
 
+	// A switch-key drag has fully ended once no move happened this burst AND no transaction is open (the interactive drag
+	// holds one across mouse moves and pauses, closing on release); drop the per-key drag-start map + adapter keep-world
+	// scratch so the next drag starts fresh and neither map leaks across a session. The no-move check keeps a continuous
+	// drag (a move every frame) from ever clearing mid-drag, independent of the transaction model.
+	if (bWasDraggingSwitchKeys && SwitchKeyMovedSections.IsEmpty() && !(GEditor && GEditor->IsTransactionActive()))
+	{
+		KeyDragStarts.Reset();
+		for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
+		{
+			Interface->OnSwitchDragEnded();
+		}
+		bWasDraggingSwitchKeys = false;
+	}
+
 	// A switch-key move only owns Route B for the burst that produced it; that burst ends at this flush. Reset the
 	// claim so a later standalone companion edit (no switch-key move) compensates as usual.
 	SwitchKeyMovedSections.Reset();
-	bNotifiedDragBeginThisBurst = false;
 
 	// Prune sections whose UObject has gone away. Drop every per-section map keyed by this section - a section GC'd
 	// without an explicit UntrackSection would otherwise leak its frozen pair values under a stale FObjectKey.
@@ -899,6 +928,7 @@ void FSequencerSwitchBoundaryTracker::Tick()
 		{
 			PendingSections.Remove(It.Key());
 			BoundaryPairValues.Remove(It.Key());
+			KeyDragStarts.Remove(It.Key());
 			It.RemoveCurrent();
 		}
 	}
@@ -978,6 +1008,7 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 	{
 		SwitchKeyMovedSections.Add(FObjectKey(InSection));
 		PendingCompensations.Remove(FObjectKey(InSection));
+		bWasDraggingSwitchKeys = true;
 	}
 
 	// Fires inside the tool's key-move transaction, so the reconcile shares its undo and the rig re-evaluates with
@@ -999,6 +1030,9 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 	// event adopt the swept key's value. Resolved once for the same reason as AuthoredFrames; only its arrays mutate below.
 	FSwitchBoundaryPairValues& CarriedPair = BoundaryPairValues.FindOrAdd(FObjectKey(InSection)).FindOrAdd(IdKey);
 
+	// Per switch key on this channel: current frame -> its stable drag-start frame (re-keyed as each key moves below).
+	TMap<FFrameNumber, FFrameNumber>& KeyStarts = KeyDragStarts.FindOrAdd(FObjectKey(InSection)).FindOrAdd(IdKey);
+
 	// New-drag detection: a continuous drag re-broadcasts contiguous positions. If the incoming Frame doesn't continue the
 	// recorded anchor, the user grabbed a different key (or this is the first grab).
 	const bool bNewGrab = !InMovedItems.IsEmpty()
@@ -1008,18 +1042,6 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 	{
 		CarriedPair = FSwitchBoundaryPairValues();
 		AuthoredFrames.Reset();
-	}
-
-	// Drag begin: drop the adapters' per-drag keep-world scratch once per burst so it does not accumulate across drags. The
-	// bNewGrab gate keeps a continuing drag's scratch (incl. a mid-drag pause); the per-burst flag stops simultaneous
-	// multi-select keys from wiping each other's fresh scratch.
-	if (bNewGrab && !bNotifiedDragBeginThisBurst)
-	{
-		for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
-		{
-			Interface->OnSwitchDragBegin();
-		}
-		bNotifiedDragBeginThisBurst = true;
 	}
 
 	// Snapshot the boundary's own pair (T at InFrame, T-1 at InFrame-1) into OutPair by GetCompanionChannels order.
@@ -1125,14 +1147,22 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 		const bool bOldFrameAuthored    = AuthoredFrames.Contains(MoveEventItem.Frame);
 		const bool bDestinationOccupied = AnyCompanionChannelHasKeyAtFrame(FloatChannels, DoubleChannels, MoveEventItem.NewFrame);
 
+		// This key's stable drag-start (missing = a fresh grab starting here); re-keyed to NewFrame after the move so the
+		// next event continues it. Lets adapters keep keep-world scratch per switch key rather than per channel.
+		const FFrameNumber* FoundStart = KeyStarts.Find(MoveEventItem.Frame);
+		const FFrameNumber DragStartFrame = FoundStart ? *FoundStart : MoveEventItem.Frame;
+
 		// Every switch-key move recompensates at the new boundary (constraint and space alike) - even a plain move, since the
 		// now-active parent/offset can differ there. RecompensateTraversedFrames detects swept keys itself.
 		if (Sequencer)
 		{
 			CurrentBoundary->Owner->RecompensateTraversedFrames(
-				*CurrentBoundary, MoveEventItem.Frame, MoveEventItem.NewFrame, bOldFrameAuthored, CarriedPair, Sequencer);
+				*CurrentBoundary, MoveEventItem.Frame, MoveEventItem.NewFrame, bOldFrameAuthored, DragStartFrame, CarriedPair, Sequencer);
 			bDidRecompensate = true;
 		}
+
+		KeyStarts.Remove(MoveEventItem.Frame);
+		KeyStarts.Add(MoveEventItem.NewFrame, DragStartFrame);
 
 		// The boundary left the old frame; it now sits on authored content only when it landed on existing keys.
 		AuthoredFrames.Remove(MoveEventItem.Frame);

@@ -31,21 +31,19 @@ public:
 	virtual void CompensateAtBoundary(const FSwitchBoundaryChannel& InBoundary, FFrameNumber InBoundaryTime,
 		bool bCompPreviousTick, const TSharedPtr<ISequencer>& InSequencer) override;
 	virtual void RecompensateTraversedFrames(const FSwitchBoundaryChannel& InBoundary,
-		FFrameNumber InOldFrame, FFrameNumber InNewFrame, bool bOldFrameAuthored,
+		FFrameNumber InOldFrame, FFrameNumber InNewFrame, bool bOldFrameAuthored, FFrameNumber InDragStartFrame,
 		const FSwitchBoundaryPairValues& InCarriedPair, const TSharedPtr<ISequencer>& InSequencer) override;
 
-	virtual void OnSwitchDragBegin() override;
+	virtual void OnSwitchDragEnded() override;
 
 private:
-	// Keep-world scratch (modes 1/2), keyed by child hash: distinguishes distinct constraints dragged together. Two switch
-	// keys of the SAME constraint (On/Off) share an entry (as does the tracker's per-boundary pair).
+	// Keep-world scratch (modes 1/2/3), keyed by (child hash, drag-start frame) so each switch key - even two on one
+	// constraint (On/Off) - keeps its own state. The drag-start frame is supplied by the tracker, stable across the drag.
 	struct FKeepWorldScratch
 	{
-		TOptional<FFrameNumber> Anchor;            // last InNewFrame; mismatch with InOldFrame means a new drag
-		TOptional<FFrameNumber> DragStartFrame;    // switch frame at the drag's first event (hold-key frame)
 		bool bDragStartAuthored = false;           // drag started on an authored frame
 		TOptional<FTransform> DragStartWorld;      // child's world at the drag-start frame
 		TMap<FFrameNumber, FTransform> OriginalWorlds; // swept keys' pre-compensation worlds
 	};
-	TMap<int32, FKeepWorldScratch> KeepWorldScratch;
+	TMap<TTuple<int32, FFrameNumber>, FKeepWorldScratch> KeepWorldScratch;
 };
