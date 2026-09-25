@@ -1467,7 +1467,10 @@ public:
 		Handle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(Command);
 	}
 	/** Destructor, removes the console variable sink **/
-	virtual ~FAutoConsoleVariableSink() = default;
+	virtual ~FAutoConsoleVariableSink()
+	{
+		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(Handle);
+	}
 
 	FConsoleCommandDelegate Command;
 	FConsoleVariableSinkHandle Handle;
