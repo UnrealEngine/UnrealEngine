@@ -3,6 +3,7 @@
 // Freestanding C++ core for the static-detour stub. Called from DetourInit (asm).
 // Constraints: no libc, raw SYSCALL only. String literals via STUB_STR so `objcopy -O binary --only-section=.text` captures them.
 
+#include "UbaWatchDogPosix.h"
 #include <stddef.h>
 
 #include "UbaBase.h"
@@ -1762,12 +1763,9 @@ void DetourCore(char** envp)
 
 	if (!value) { StubWrite(2, s_msgNoEnv, sizeof(s_msgNoEnv) - 1); return; }
 
-	// Match preload policy: intermediate parents may exit before their helpers.
-	// The owner's orphan reaper still covers the whole process tree.
 	u64 ownerPid = 0;
-	if (ownerTag && ParseU64Dec(&ownerTag, &ownerPid) && ownerPid > 0
-		&& (*ownerTag == ':' || !*ownerTag) && ownerPid == (u64)RawSyscall0(110 /* SYS_getppid */))
-		(void)RawSyscall6(157 /* SYS_prctl */, 1 /* PR_SET_PDEATHSIG */, 1 /* SIGHUP */, 0, 0, 0, 0);
+	if (ownerTag && ParseU64Dec(&ownerTag, &ownerPid) && (*ownerTag == ':' || !*ownerTag))
+		WatchSessionParent(ownerPid);
 
 	// Parse "<uid>+<offset>".
 	u64 uid = 0, offset = 0;

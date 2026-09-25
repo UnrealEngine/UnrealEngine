@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaOrphanReaperPosix.h"
 #include "UbaTest.h"
 #include "UbaEnvironment.h"
 #include "UbaEvent.h"

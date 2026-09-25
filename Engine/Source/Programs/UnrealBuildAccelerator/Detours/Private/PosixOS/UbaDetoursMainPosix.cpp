@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaWatchDogPosix.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDefinitions.h"
 #include "UbaDetoursShared.h"
@@ -12,14 +13,9 @@ namespace uba { extern bool g_parentInNonInitNs; extern bool g_readIntermediateF
 
 #include <dlfcn.h>
 #if PLATFORM_LINUX
-#include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <signal.h>
 #include "UbaLinuxRawSyscall.h"
-#endif
-#if PLATFORM_MAC
-#include <pthread.h>
-#include <sys/event.h>
 #endif
 #if UBA_USE_NATIVE_MAC_SEMAPHORES
 #include <mach/mach.h>
@@ -59,33 +55,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 	// Set parent-death handling after reading the session owner below.
 	#elif PLATFORM_MAC
-	// macOS has no PR_SET_PDEATHSIG equivalent — kqueue NOTE_EXIT on getppid() then _exit so a killed UbaHost cleans up the spawned compile tree instead of orphaning to launchd.
-	{
-		int kq = kqueue();
-		if (kq != -1)
-		{
-			struct kevent ke;
-			EV_SET(&ke, getppid(), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
-			if (kevent(kq, &ke, 1, NULL, 0, NULL) == 0)
-			{
-				pthread_t t;
-				if (pthread_create(&t, NULL, [](void* arg) -> void*
-					{
-						int kqLocal = (int)(intptr_t)arg;
-						struct kevent ev;
-						kevent(kqLocal, NULL, 0, &ev, 1, NULL);
-						close(kqLocal);
-						_exit(1340);
-						return NULL;
-					}, (void*)(intptr_t)kq) == 0)
-					pthread_detach(t);
-				else
-					close(kq);
-			}
-			else
-				close(kq);
-		}
-	}
+	WatchParentExit();
 	#endif
 
 	InitSharedVariables();
@@ -227,10 +197,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	UBA_ASSERT(sessionPidStr);
 	g_sessionPid = atoi(sessionPidStr);
 	#if PLATFORM_LINUX
-	// Intermediate parents (such as mold's fast-exit parent) may exit before
-	// their helpers finish. The owner's orphan reaper still covers the tree.
-	if (g_sessionPid > 0 && getppid() == g_sessionPid)
-		prctl(PR_SET_PDEATHSIG, SIGHUP, 0, 0, 0);
+	WatchSessionParent(g_sessionPid);
 	#endif
 
 	g_rulesIndex = strtoul(getenv("UBA_RULES"), nullptr, 10);

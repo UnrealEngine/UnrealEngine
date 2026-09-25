@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaWatchDogPosix.h"
 #include "UbaDetoursSharedPosix.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursFileMappingTable.h"
@@ -111,7 +112,7 @@ namespace uba
 	bool g_isUsingLocalBinary;
 
 	#if PLATFORM_LINUX
-	static char g_sessionProcessTag[96]; // Captured once; survives caller environment changes and fork.
+	static WatchDogSessionTag g_sessionProcessTag;
 	#endif
 
 	u32 g_virtualUid = 1000;
@@ -911,7 +912,7 @@ namespace uba
 
 		#if PLATFORM_LINUX
 		// The session identity belongs to UBA. Tools may clear envp or replace its UBA variables.
-		const char* sessionProc = g_sessionProcessTag;
+		const char* sessionProc = g_sessionProcessTag.Get();
 		#else
 		const char* sessionProc = EnvLookup(envp, "UBA_SESSION_PROCESS=");
 		#endif
@@ -1280,17 +1281,8 @@ namespace uba
 	void Shared_Init(char** envp)
 	{
 		#if PLATFORM_LINUX
-		if (const char* tag = EnvLookup(envp, "UBA_SESSION_PROCESS="))
-		{
-			u32 count = 0;
-			while (tag[count] && count + 1 < sizeof(g_sessionProcessTag))
-			{
-				g_sessionProcessTag[count] = tag[count];
-				++count;
-			}
-			if (tag[count]) Real_exit_group(2351); // Never propagate a truncated owner identity.
-			g_sessionProcessTag[count] = 0;
-		}
+		if (!g_sessionProcessTag.Assign(EnvLookup(envp, "UBA_SESSION_PROCESS=")))
+			Real_exit_group(2351);
 		#endif
 
 		#if !UBA_STUB_BUILD

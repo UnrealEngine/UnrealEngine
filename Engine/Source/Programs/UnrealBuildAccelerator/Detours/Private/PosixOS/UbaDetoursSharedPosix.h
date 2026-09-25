@@ -235,7 +235,7 @@ namespace uba
 		const TrueSnapshot& trueSnapshot);
 
 	// PID-NS-aware fork helpers. Inside a non-init NS, getpid() returns NS-local pid the host can't waitpid() — gated by g_parentInNonInitNs.
-	// Real_fork / Real_getpid / Real_clone3_pidfd / Real_prctl_pdeathsig live inline in UbaDetoursRealPosix.h.
+	// Real_fork / Real_getpid / Real_clone3_pidfd live inline in UbaDetoursRealPosix.h.
 	u32   GetHostPidFromPidfd(int pidfd);  // parse /proc/self/fdinfo/<pidfd> NSpid: line; 0 on fail
 	bool  CheckParentInNonInitPidNs();     // true iff /proc/self/status NSpid: line has >1 value
 	extern bool g_parentInNonInitNs;

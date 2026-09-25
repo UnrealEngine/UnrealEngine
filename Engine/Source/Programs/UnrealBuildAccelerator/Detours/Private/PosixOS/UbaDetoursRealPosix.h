@@ -530,15 +530,6 @@ inline int Real_getpid()
 #endif
 }
 
-inline int Real_prctl_pdeathsig()
-{
-#if PLATFORM_LINUX
-	return (int)RawSyscallDirect(SYS_prctl, /*PR_SET_PDEATHSIG*/ 1, /*SIGHUP*/ 1, 0).r1;
-#else
-	return 0; // Mac has no PR_SET_PDEATHSIG analogue
-#endif
-}
-
 // CLONE_PIDFD clone3 for host-pid tracking (see UbaDetoursSharedPosix.h). Linux 5.5+; -1 on Mac.
 inline long Real_clone3_pidfd(int* outPidfd)
 {

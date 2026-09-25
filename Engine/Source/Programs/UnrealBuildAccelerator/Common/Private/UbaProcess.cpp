@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaOrphanReaperPosix.h"
 #include "UbaProcess.h"
 #include "UbaApplicationRules.h"
 #include "UbaDefinitions.h"
@@ -27,7 +28,6 @@
 // Linux uses PR_SET_CHILD_SUBREAPER
 // Mac has to roll it's own solution
 #if PLATFORM_LINUX
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -1499,11 +1499,6 @@ namespace uba
 		writer.WriteU32(m_session.GetFileMappingSize());
 		return true;
 	}
-
-	#if PLATFORM_LINUX
-	// This process will become the parent of a process if it becomes orphaned
-	void SetSubReaper() { static bool subreaper = []() { prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); return true; }(); }
-	#endif
 
 	#if PLATFORM_WINDOWS
 	bool ProcessImpl::ResolveIsArmBinary(ProcessImpl& process)
@@ -2978,14 +2973,7 @@ namespace uba
 				detoursVar = temp.Append("DYLD_INSERT_LIBRARIES=").Append(detoursLib).ToStringAndClear();
 #endif
 
-				temp.Append("UBA_SESSION_PROCESS=");
-				#if PLATFORM_LINUX
-				const char* sessionTag = GetOrphanReaperTag();
-				if (*sessionTag) temp.Append(sessionTag);
-				else temp.AppendValue(getpid());
-				#else
-				temp.AppendValue(getpid());
-				#endif
+				AppendOrphanReaperEnvironment(temp);
 				processVar = temp.ToStringAndClear();
 
 
@@ -3120,23 +3108,7 @@ namespace uba
 			#endif
 
 		#if PLATFORM_LINUX
-			// Add wrapper to session cgroup so the host-exit watchdog's cgroup.kill reaches every descendant atomically.
-			if (const char* cgroup = GetOrphanReaperCgroup(); cgroup && *cgroup)
-			{
-				char path[700];
-				int n = snprintf(path, sizeof(path), "%s/cgroup.procs", cgroup);
-				if (n > 0 && n < (int)sizeof(path))
-				{
-					int fd = ::open(path, O_WRONLY | O_CLOEXEC);
-					if (fd >= 0)
-					{
-						char buf[16];
-						int m = snprintf(buf, sizeof(buf), "%d\n", (int)processID);
-						if (m > 0) (void)::write(fd, buf, size_t(m));
-						::close(fd);
-					}
-				}
-			}
+			AddProcessToOrphanReaper(processID);
 		#endif
 
 			pipeGuard1.Execute();

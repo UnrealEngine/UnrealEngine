@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaOrphanReaperPosix.h"
 #include "UbaNinjaParser.h"
 #include "UbaCacheClient.h"
 #include "UbaCacheServer.h"
