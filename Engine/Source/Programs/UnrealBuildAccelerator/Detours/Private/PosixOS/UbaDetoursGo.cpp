@@ -948,6 +948,14 @@ extern "C" u64 GoSyscallHandlerInline(u64* saved)
 	case SYS_unlinkat:
 		handled = GoHandleUnlinkat((int)a1, (const char*)a2, (int)a3, &result, &errOut);
 		break;
+	case SYS_symlink:
+		result = Shared_symlinkat("symlink(go)", (const char*)a1, AT_FDCWD, (const char*)a2, errOut);
+		handled = true;
+		break;
+	case SYS_symlinkat:
+		result = Shared_symlinkat("symlinkat(go)", (const char*)a1, (int)a2, (const char*)a3, errOut);
+		handled = true;
+		break;
 	case SYS_close:
 		handled = GoHandleClose((int)a1, &result, &errOut);
 		break;
@@ -1051,6 +1059,10 @@ __asm__(
 "    cmpq  $263, %rax\n"          // SYS_unlinkat
 "    je    .Lhrs6_slow\n"
 "    cmpq  $332, %rax\n"          // SYS_statx
+"    je    .Lhrs6_slow\n"
+"    cmpq  $88,  %rax\n"          // SYS_symlink
+"    je    .Lhrs6_slow\n"
+"    cmpq  $266, %rax\n"          // SYS_symlinkat
 "    je    .Lhrs6_slow\n"
 "\n"
 "    # Fast path: translate Go register ABI → Linux syscall ABI and execute.\n"
