@@ -135,6 +135,11 @@ void FMessageLogModule::OpenMessageLog(const FName& LogName)
 	{
 		return;
 	}
+	// There's no Slate application in commandlets/-NullRHI, and the root window check below doesn't apply on Mac
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
 	// only open the message log if we have a window created for the tab manager & our delegate allows it
 	if(bCanDisplayMessageLog
 #if !PLATFORM_MAC
