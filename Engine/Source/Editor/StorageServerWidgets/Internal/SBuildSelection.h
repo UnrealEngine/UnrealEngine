@@ -100,6 +100,9 @@ class SBuildSelection : public SCompoundWidget
 	/**
 	 * Returns true while either the initial population of namespaces / buckets
 	 * has not yet completed, or while a user-instigated Refresh() is in flight.
+	 * Returns false when the initial population cannot run because the build
+	 * service connection failed (see HasConnectionFailure()), so that refresh-style
+	 * actions become available to retry. Safe to call from any thread.
 	 * Callers gating UI on this should disable refresh-style actions while it
 	 * returns true.
 	 */
@@ -192,6 +195,13 @@ private:
 	// the href URL from the rich-text <a> run's metadata.
 	static void OnSupportLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata);
 
+	// True when the build service connection failed before the initial population could run and
+	// no user-instigated Refresh() is in flight. The namespace refresh is only started after a
+	// successful connection, so without this the footer would report "Loading..." forever while
+	// the login panel says "Not Connected". Reads only atomics and ConnectionStateSource, so it is
+	// safe from any thread, which keeps IsRefreshing() safe from any thread too.
+	bool HasConnectionFailure() const;
+
 	FReply ExploreDestination_OnClicked();
 	void DownloadSelectedArtifactsInSelectedBuildGroup();
 	bool DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents = FString(), TArray<FString>&& PartNames = TArray<FString>());
@@ -205,6 +215,9 @@ private:
 	TUniquePtr<FUProjectDictionary> UserSelectedProjectDictionary;
 
 	FString BranchName;
+	// Branch this tool was built from (from Build.version), used as the fallback stream when the
+	// saved or requested BranchName is not offered by the build service.
+	FString BuiltFromBranch;
 	int EffectiveCompatibleChangelist = 0;
 
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ProjectWidget;
@@ -259,6 +272,11 @@ private:
 	// callback we pass to RefreshNamespacesAndBuckets. Atomic for the same
 	// reason as the flag above.
 	std::atomic<bool> bUserRefreshInFlight = false;
+
+	// The service instance whose connection state HasConnectionFailure() reads. Captured once in
+	// Construct() rather than re-evaluating the BuildServiceInstance attribute, whose getter is
+	// not thread-safe; the instance's own connection state is atomic.
+	TWeakPtr<UE::Zen::Build::FBuildServiceInstance> ConnectionStateSource;
 
 	// Current failure messages shown in the build-list footer. Empty when there is
 	// no current failure. Written only on the game thread (inside ExecuteOnGameThread

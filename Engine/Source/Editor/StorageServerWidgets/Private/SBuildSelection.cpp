@@ -220,21 +220,22 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	FBuildVersion CurrentBuildVersion;
 	if (FBuildVersion::TryRead(FBuildVersion::GetDefaultFileName(), CurrentBuildVersion))
 	{
-		BranchName = SanitizeBranch(CurrentBuildVersion.BranchName);
+		BuiltFromBranch = SanitizeBranch(CurrentBuildVersion.BranchName);
 
 		EffectiveCompatibleChangelist = CurrentBuildVersion.GetEffectiveCompatibleChangelist();
 	}
 
-	// If the tool was launched with an explicit branch, use it to set the branch name
-	// regardless of past settings.
+	// Precedence: an explicit -Branch on the command line, then the stream the user picked last time, and only on a
+	// first run the branch this tool was built from. Seeding from the build version first would ignore the saved
+	// selection on every launch, since the tool nearly always ships with a branch name. RebuildLists() falls back
+	// to BuiltFromBranch again if the chosen name is not among the streams the service offers.
 	if (FParse::Value(FCommandLine::Get(), TEXT("-Branch"), BranchName))
 	{
 		BranchName = SanitizeBranch(BranchName);
 	}
-
-	if (BranchName.IsEmpty())
+	else if (!ReadSetting(TEXT("Branch"), BranchName) || BranchName.IsEmpty())
 	{
-		ReadSetting(TEXT("Branch"), BranchName);
+		BranchName = BuiltFromBranch;
 	}
 	
 	FString IncludePreflightsString;
@@ -245,6 +246,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 
 	if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
+		ConnectionStateSource = ServiceInstance;
 		ServiceInstance->OnRefreshNamespacesAndBucketsComplete().AddSPLambda(this, [this](const FIoStatus& Status)
 			{
 				FText FailureMessage = Status.IsOk()
@@ -296,7 +298,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 					.Radius(8.0f)
 					.Visibility_Lambda([this]()
 					{
-						const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty();
+						const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty() || HasConnectionFailure();
 						const bool bLoading = !bHasFailure && (IsRefreshing() || BuildListRefreshesInProgress);
 						return bLoading ? EVisibility::Visible : EVisibility::Collapsed;
 					})
@@ -311,7 +313,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 					.AutoWrapText(true)
 					.ColorAndOpacity_Lambda([this]() -> FSlateColor
 					{
-						const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty();
+						const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty() || HasConnectionFailure();
 						return bHasFailure ? FSlateColor(FStyleColors::Error) : FSlateColor::UseForeground();
 					})
 					.Text_Lambda([this]() -> FText
@@ -326,6 +328,10 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 						if (!BuildListFailureMessage.IsEmpty())
 						{
 							return BuildListFailureMessage;
+						}
+						if (HasConnectionFailure())
+						{
+							return LOCTEXT("BuildSelection_NotConnected", "Not connected. Use the connect link above to sign in and load builds.");
 						}
 						// IsRefreshing() covers the initial namespace/bucket fetch (and user-
 						// instigated refreshes); BuildListRefreshesInProgress covers the build-
@@ -353,7 +359,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 				.AutoWrapText(true)
 				.Visibility_Lambda([this]()
 				{
-					const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty();
+					const bool bHasFailure = !NamespacesRefreshFailureMessage.IsEmpty() || !BuildListFailureMessage.IsEmpty() || HasConnectionFailure();
 					return (bHasFailure && !FailureSupportMessage.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				+ SRichTextBlock::HyperlinkDecorator(TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateStatic(&SBuildSelection::OnSupportLinkClicked))
@@ -464,8 +470,21 @@ void SBuildSelection::Refresh(TUniqueFunction<void()> OnComplete)
 
 bool SBuildSelection::IsRefreshing() const
 {
-	return !bHasCompletedInitialRefresh.load(std::memory_order_relaxed)
-		|| bUserRefreshInFlight.load(std::memory_order_relaxed);
+	// A failed connection means the initial population will not run until the user reconnects, so it is not "still loading".
+	const bool bInitialRefreshPending = !bHasCompletedInitialRefresh.load(std::memory_order_relaxed) && !HasConnectionFailure();
+	return bInitialRefreshPending || bUserRefreshInFlight.load(std::memory_order_relaxed);
+}
+
+bool SBuildSelection::HasConnectionFailure() const
+{
+	// A user-instigated Refresh() after a failed connection should read as loading, not as the stale failure,
+	// until its completion flips bHasCompletedInitialRefresh and the footer shows the real result.
+	if (bHasCompletedInitialRefresh.load(std::memory_order_relaxed) || bUserRefreshInFlight.load(std::memory_order_relaxed))
+	{
+		return false;
+	}
+	const TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = ConnectionStateSource.Pin();
+	return ServiceInstance.IsValid() && ServiceInstance->GetConnectionState() == UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionFailed;
 }
 
 void SBuildSelection::OnSupportLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata)
@@ -590,8 +609,11 @@ void SBuildSelection::RebuildLists()
 		const uint32 SegmentIndexPlatform = 3;
 		const uint32 SegmentIndexNum = 4;
 
-		// Stream list generation and selection conforming
-		int32 DefaultStreamIndex = 0;
+		// Stream list generation and selection conforming. Prefer the requested/saved branch, then the branch this
+		// tool was built from, then whatever stream comes first, so a saved stream that is no longer offered does not
+		// leave an arbitrary stream selected on every launch.
+		int32 RequestedStreamIndex = INDEX_NONE;
+		int32 BuiltFromStreamIndex = INDEX_NONE;
 		TMultiMap<FStringView, TArray<FStringView>> NamespacesToBucketSegmentViews;
 		for (const TPair<FString, FString>& NamespaceAndBucket : NamespacesAndBuckets)
 		{
@@ -603,10 +625,15 @@ void SBuildSelection::RebuildLists()
 				int32 CurrentIndex = Streams.AddUnique(FString(BucketSegmentViews[SegmentIndexStream]));
 				if (!BranchName.IsEmpty() && (Streams[CurrentIndex] == BranchName))
 				{
-					DefaultStreamIndex = CurrentIndex;
+					RequestedStreamIndex = CurrentIndex;
+				}
+				if (!BuiltFromBranch.IsEmpty() && (Streams[CurrentIndex] == BuiltFromBranch))
+				{
+					BuiltFromStreamIndex = CurrentIndex;
 				}
 			}
 		}
+		const int32 DefaultStreamIndex = RequestedStreamIndex != INDEX_NONE ? RequestedStreamIndex : (BuiltFromStreamIndex != INDEX_NONE ? BuiltFromStreamIndex : 0);
 		FString DefaultStreamValue = Streams.Num() > 0 ? Streams[DefaultStreamIndex] : TEXT("");
 		ConvertToSharedPtrs(Streams, StreamList);
 		// Must search to find DefaultStreamIndex because it will have re-sorted in ConverToSharedPtrs
@@ -616,7 +643,9 @@ void SBuildSelection::RebuildLists()
 			});
 		if (!SelectedStream && DefaultStreamListItem)
 		{
-			SetSelectedStream(*DefaultStreamListItem);
+			// Applying the default must not persist it: when the saved stream is not in this list (different
+			// host, or a stream that no longer exists) the fallback would otherwise overwrite the user's choice.
+			SelectedStream = *DefaultStreamListItem;
 		}
 		ConformSelection(SelectedStream, StreamList);
 
