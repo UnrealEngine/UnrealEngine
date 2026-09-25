@@ -377,6 +377,14 @@ namespace Audio
 			VolumeMod.Init(MixerDevice->DeviceID, FName("Volume"), false /* bInIsBuffered */, true /* bInValueLinear */);
 			WetLevelMod.Init(MixerDevice->DeviceID, FName("Volume"), false /* bInIsBuffered */, true /* bInValueLinear */);
 			DryLevelMod.Init(MixerDevice->DeviceID, FName("Volume"), false /* bInIsBuffered */, true /* bInValueLinear */);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			const uint32 SubmixTraceId = GetTypeHash(SubmixPathName);
+
+			VolumeMod.SetTraceOwnerInfo(EModulationDestinationOwnerType::Submix, SubmixTraceId, SubmixPathName, TEXT("Volume"));
+			WetLevelMod.SetTraceOwnerInfo(EModulationDestinationOwnerType::Submix, SubmixTraceId, SubmixPathName, TEXT("WetLevel"));
+			DryLevelMod.SetTraceOwnerInfo(EModulationDestinationOwnerType::Submix, SubmixTraceId, SubmixPathName, TEXT("DryLevel"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 
 		if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))

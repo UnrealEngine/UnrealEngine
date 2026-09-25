@@ -20,6 +20,17 @@ void FSourceEffectChorus::Init(const FSoundEffectSourceInitData& InitData)
 		DryMod.Init(DeviceId, bIsBuffered);
 		SpreadMod.Init(DeviceId, bIsBuffered);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const FString OwnerName = ProcPreset->GetPathName();
+
+		DepthMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("Depth"));
+		FeedbackMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("Feedback"));
+		FrequencyMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("Frequency"));
+		WetMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("Wet"));
+		DryMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("Dry"));
+		SpreadMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("Spread"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		auto TransformObjectPtrSet = [](const TSet<TObjectPtr<USoundModulatorBase>>& InPtrs)
 		{
 			TSet<USoundModulatorBase*> Objects;

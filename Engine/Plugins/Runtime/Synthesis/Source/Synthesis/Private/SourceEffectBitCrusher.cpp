@@ -16,6 +16,13 @@ void FSourceEffectBitCrusher::Init(const FSoundEffectSourceInitData& InitData)
 		BitMod.Init(InitData.AudioDeviceId, FName("BitDepth"), false /* bInIsBuffered */);
 		SampleRateMod.Init(InitData.AudioDeviceId, FName("SampleRate"), false /* bInIsBuffered */);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		const FString OwnerName = ProcPreset->GetPathName();
+
+		BitMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("BitDepth"));
+		SampleRateMod.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, InitData.PlayOrder, OwnerName, TEXT("SampleRate"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		auto TransformObjectPtrSet = [](const TSet<TObjectPtr<USoundModulatorBase>>& InPtrs)
 		{
 			TSet<USoundModulatorBase*> Objects;

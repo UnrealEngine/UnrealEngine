@@ -32,9 +32,14 @@ void FSourceEffectEQ::UpdateBandCount(int32 NumBands)
 		}
 	}
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	const USoundEffectPreset* const OwnerPreset = Preset.Get();
+	const FString OwnerName = OwnerPreset ? OwnerPreset->GetPathName() : FString();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	// These arrays are only touched on the audio render thread (here, ProcessAudio, and the deferred EffectCommand
 	// setters); TArray relocation preserves each destination's registration (its move ctor moves the handle set).
-	auto GrowMods = [this, NumBands](TArray<Audio::FModulationDestination>& Mods, FName ParamName)
+	auto GrowMods = [&](TArray<Audio::FModulationDestination>& Mods, FName ParamName, const TCHAR* const InDestinationLabel)
 	{
 		if (Mods.Num() < NumBands)
 		{
@@ -42,13 +47,20 @@ void FSourceEffectEQ::UpdateBandCount(int32 NumBands)
 			for (; i < Mods.Num(); ++i)
 			{
 				Mods[i].Init(AudioDeviceId, ParamName, false /* bInIsBuffered */);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				if (OwnerPreset)
+				{
+					Mods[i].SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::SourceEffect, GetInitializedData().PlayOrder, OwnerName, FString::Printf(TEXT("Band %d %s"), i, InDestinationLabel));
+				}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 			}
 		}
 	};
 
-	GrowMods(FrequencyMods, FName("BandFilterFrequency"));
-	GrowMods(BandwidthMods, FName("Bandwidth"));
-	GrowMods(GainMods, FName("EQGain"));
+	GrowMods(FrequencyMods, FName("BandFilterFrequency"), TEXT("Frequency"));
+	GrowMods(BandwidthMods, FName("Bandwidth"), TEXT("Bandwidth"));
+	GrowMods(GainMods, FName("EQGain"), TEXT("Gain"));
 }
 
 void FSourceEffectEQ::OnPresetChanged()
