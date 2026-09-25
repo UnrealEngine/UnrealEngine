@@ -26,5 +26,9 @@ public:
 	virtual void GetExtensionTools(const FExtensionToolQueryInfo& QueryInfo, TArray<FExtensionToolDescription>& ToolsOut) override;
 	virtual bool GetExtensionExtendedInfo(FModelingModeExtensionExtendedInfo& InfoOut) override;
 	virtual bool GetExtensionToolTargets(TArray<TSubclassOf<UToolTargetFactory>>& ToolTargetFactoriesOut) override;
+
+private:
+	// Captured at registration: the UObject system is torn down before modules are unloaded, so StaticStruct() is not usable in ShutdownModule().
+	TArray<FName> PropertiesToUnregisterOnShutdown;
 };
 } // namespace UE::MeshPartition

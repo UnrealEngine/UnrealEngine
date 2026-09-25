@@ -6,6 +6,7 @@
 #include "BaseTools/SingleClickTool.h"
 #include "InteractiveToolBuilder.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h" // IHoverBehaviorTarget, IMouseWheelBehaviorTarget
+#include "UObject/SoftObjectPath.h"
 
 #include "MeshPartitionSelectModifiersTool.generated.h"
 
@@ -28,6 +29,59 @@ enum class EMeshPartitionSelectionShape : uint8
 	Sphere = 1,
 	Cylinder = 2,
 };
+
+// -------------------------------------------------------------------------------------------------------------------------
+
+/** What a selection entry targets: one priority layer, one cluster, or one of the two pseudo-layers. */
+UENUM()
+enum class EModifierSelectionType : uint8
+{
+	/** Every modifier resolving to Layer, which includes the members of any cluster filed under it. */
+	PriorityLayer = 0,
+	/** Every modifier belonging to the cluster at ClusterPath. */
+	Cluster = 1,
+	/** The section base meshes, which belong to no layer of their own. */
+	BaseProviders = 2,
+	/** Modifiers resolving to no layer at all. */
+	Unassigned = 3,
+};
+
+// -------------------------------------------------------------------------------------------------------------------------
+
+/** What the selection tool selects, and the form that persists across tool activations. */
+USTRUCT()
+struct FModifierSelectionTarget
+{
+	GENERATED_BODY()
+
+	/** Which of the fields below apply. */
+	UPROPERTY()
+	MeshPartition::EModifierSelectionType SelectionType = MeshPartition::EModifierSelectionType::PriorityLayer;
+
+	/** The priority layer for PriorityLayer, or the cluster's own layer for Cluster. Unset otherwise. */
+	UPROPERTY()
+	FName Layer;
+
+	/** The selected cluster, for Cluster only. Matched with FClusterRegistry::RefersToSameCluster, never by label. */
+	UPROPERTY()
+	FSoftObjectPath ClusterPath;
+};
+
+// -------------------------------------------------------------------------------------------------------------------------
+
+/** One row of the selection picker: what it selects, how it reads, and how deeply it nests (0 = layer, 1 = cluster). */
+struct FModifierSelectionEntry
+{
+	FModifierSelectionTarget Target;
+	FText DisplayName;
+	int32 Depth = 0;
+};
+
+/**
+* @return Whether both targets select the same thing. Clusters compare by path rather than label, so relabeling one
+*         doesn't lose a persisted selection.
+*/
+UE_API bool RefersToSameSelection(const FModifierSelectionTarget& InTarget, const FModifierSelectionTarget& InOtherTarget);
 
 // -------------------------------------------------------------------------------------------------------------------------
 
@@ -55,10 +109,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Target, meta = (TransientToolProperty))
 	TObjectPtr<MeshPartition::AMeshPartition> TargetMeshPartition = nullptr;
 
-	/** Which layer of the stack (modifier priority type) to select. Options come from the target's definition, plus
-	    "None" for modifiers with no layer assigned and BaseProviderLayerOption for the section base meshes. */
-	UPROPERTY(EditAnywhere, Category = Target, meta = (GetOptions = "GetLayerOptions"))
-	FName SelectionLayer;
+	/** Which stack layer or cluster to select. Edited through FModifierSelectionTargetCustomization, which lists the
+	    layers with their clusters nested beneath them. */
+	UPROPERTY(EditAnywhere, Category = Target, meta = (DisplayName = "Layer or Cluster"))
+	MeshPartition::FModifierSelectionTarget SelectionTarget;
 
 	/** Shape of the selection volume. */
 	UPROPERTY(EditAnywhere, Category = Selection)
@@ -76,17 +130,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditCondition = "SelectionShape == EMeshPartitionSelectionShape::Cylinder", UIMin = "1.0", ClampMin = "1.0"))
 	double CylinderHeight = 5000.0;
 
-	/** Returns the layer names declared by the target Mesh Partition's definition, plus the "None" and BaseProviderLayerOption
-	    pseudo-layers (drives the SelectionLayer dropdown). */
-	UFUNCTION()
-	UE_API TArray<FName> GetLayerOptions() const;
+	/** @return Every row the picker offers for the target Mesh Partition, rebuilt on each call since clusters stream in and out. */
+	UE_API TArray<FModifierSelectionEntry> GetSelectionEntries() const;
 };
 
 // -------------------------------------------------------------------------------------------------------------------------
 
 /**
 * Selection tool for Mesh Terrain Mode: draws a world-axis-aligned selection volume (box, sphere or cylinder) that
-* follows the mouse cursor and, on click, selects every modifier of the chosen stack layer whose bounds intersect it.
+* follows the mouse cursor and, on click, selects every modifier of the chosen stack layer or cluster whose bounds
+* intersect it.
 */
 UCLASS(MinimalAPI)
 class USelectModifiersTool : public USingleClickTool, public IHoverBehaviorTarget, public IMouseWheelBehaviorTarget
@@ -108,6 +161,7 @@ public:
 	UE_API virtual void Setup() override;
 	UE_API virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
+	UE_API virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
@@ -137,11 +191,17 @@ protected:
 	/** World-space AABB enclosing the current selection shape (the broad-phase query bounds). */
 	UE_API FBox GetQueryBounds() const;
 
-	/** Perform the selection for the current shape + layer. */
+	/** Perform the selection for the current shape + selection target. */
 	UE_API void SelectModifiersInShape();
 
-	/** Pick the first AMeshPartition in the world and seed Properties (target + default layer). */
+	/** Pick the first AMeshPartition in the world and seed Properties (target + selection entry). */
 	UE_API void InitializeDefaultTarget();
+
+	/**
+	* Fall back to the default target when the target Mesh Partition doesn't offer the current one.
+	* @return Whether SelectionTarget was changed.
+	*/
+	UE_API bool ResetSelectionTargetIfUnavailable();
 
 private:
 	UPROPERTY()
