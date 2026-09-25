@@ -1194,6 +1194,15 @@ const UScriptStruct* UEditorDataStorage::GetParentChangedColumnType(UE::Editor::
 	return nullptr;
 }
 
+const UScriptStruct* UEditorDataStorage::GetUnresolvedParentColumnType(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->GetUnresolvedParentColumnType();
+	}
+	return nullptr;
+}
+
 void UEditorDataStorage::ResolveHierarchy(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle)
 {
 	Environment->GetHierarchyRegistrar().ResolveHierarchy(*this, InHierarchyHandle);

@@ -456,6 +456,9 @@ public:
 	// Gets the column type that is added to a row for a frame when the parent changes (if specified in RegisterHierarchy)
 	virtual const UScriptStruct* GetParentChangedColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
 	
+	// Gets the column type indicating a row has an Unresolved Parent pending for this hierarchy
+	virtual const UScriptStruct* GetUnresolvedParentColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
+	
 	// Try to resolve every row that has an Unresolved Parent for the given hierarchy (@see SetUnresolvedParent)
 	// Unresolved hierarchies are evaluated by a processor every frame to see if the parent is known, but this function can be manually called
 	// to immediately try to resolve all rows for a particular hierarchy

@@ -416,6 +416,9 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 	const UScriptStruct* EditorObjectHierarchyChildTag = DataStorage.IsValidHierarchyHandle(EditorObjectHierarchy)
 		? DataStorage.GetChildTagType(EditorObjectHierarchy)
 		: nullptr;
+	const UScriptStruct* EditorObjectHierarchyUnresolvedParentTag = DataStorage.IsValidHierarchyHandle(EditorObjectHierarchy)
+		? DataStorage.GetUnresolvedParentColumnType(EditorObjectHierarchy)
+		: nullptr;
 
 	// Unloaded actors within a hierarchy can get orphaned by having a mix of loaded and unloaded parents,
 	// here we can ensure that if it is orphaned, it gets cleaned up
@@ -456,7 +459,7 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 			.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 			.Where()
 				.All<FActorDescTag>()
-				.None(EditorObjectHierarchyChildTag)
+				.None({EditorObjectHierarchyChildTag, EditorObjectHierarchyUnresolvedParentTag})
 			.Compile());
 	}
 }
