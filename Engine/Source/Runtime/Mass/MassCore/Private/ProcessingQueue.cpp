@@ -4,6 +4,7 @@
 #include "Algo/Compare.h"
 #include "Containers/BitArray.h"
 #include "Containers/Queue.h"
+#include "HAL/IConsoleManager.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/Processor.h"
 #include "Mass/TypeManager.h"
@@ -25,6 +26,17 @@ namespace UE::Mass::Tweakables
 {
 	// Defined in MassProcessingQueueTypes.cpp; startup-only (ECVF_ReadOnly).
 	extern bool bForceInlineProcessorExecution;
+
+	// These change how the async runner treats main thread critical path processors
+	bool bCriticalPathHighPriority = true;
+	bool bCriticalPathMainThreadOnly = false;
+
+	FAutoConsoleVariableRef ProcessingQueueCVars[] = {
+		{TEXT("mass.ProcessingQueue.CriticalPathHighPriority"), bCriticalPathHighPriority,
+			TEXT("When true, main-thread critical-path processors that run async are run at high priority.")},
+		{TEXT("mass.ProcessingQueue.CriticalPathMainThreadOnly"), bCriticalPathMainThreadOnly,
+			TEXT("When true, main-thread critical-path processors only run on the main thread even if they could run async. ")},
+	};
 }
 
 #if MASS_CONCURRENCY_STATS
@@ -466,6 +478,11 @@ namespace UE::Mass
 		}
 		else
 		{
+			const LowLevelTasks::ETaskPriority Priority = AssignedProcessor && AssignedProcessor->bIsMainThreadCritical
+				&& UE::Mass::Tweakables::bCriticalPathHighPriority
+				? LowLevelTasks::ETaskPriority::High
+				: LowLevelTasks::ETaskPriority::Normal;
+
 			UE::Tasks::FTask WorkerTask = UE::Tasks::Launch(TEXT("Mass Processor Worker Task"),
 				[this, &ExecutionContext, AssignedProcessor]()
 				{
@@ -477,7 +494,7 @@ namespace UE::Mass
 						ProcessorWorker.ExecuteProcessor();
 					}
 				},
-				LowLevelTasks::ETaskPriority::Normal);
+				Priority);
 
 			// Nest the worker under the currently-executing task
 			UE::Tasks::AddNested(WorkerTask);
@@ -599,6 +616,10 @@ namespace UE::Mass
 
 	void FProcessingQueue::Run(FMassExecutionContext& ExecutionContext)
 	{
+		// Sampled once so a mid-run toggle can't flip which runner owns the critical path partway through.
+		// Leaving the list alone is all it takes: the main-thread runner drains the list itself.
+		const bool bClaimCriticalPath = !UE::Mass::Tweakables::bCriticalPathMainThreadOnly;
+
 		FChangeListener ChangeListener(QueueChangeTracker);
 		for (;;)
 		{
@@ -607,7 +628,9 @@ namespace UE::Mass
 			{
 				// Critical-path processors first: the main thread can't finish until they do, so they gate the
 				// whole queue's completion in a way the rest of the async work doesn't.
-				FQueuedProcessor* QueuedProcessor = GetNextReadySharedProcessor(RemainingMainThreadCriticalProcessorIndices);
+				FQueuedProcessor* QueuedProcessor = bClaimCriticalPath
+					? GetNextReadySharedProcessor(RemainingMainThreadCriticalProcessorIndices)
+					: nullptr;
 				if (!QueuedProcessor)
 				{
 					QueuedProcessor = GetNextReadySharedProcessor(RemainingProcessorIndices);
