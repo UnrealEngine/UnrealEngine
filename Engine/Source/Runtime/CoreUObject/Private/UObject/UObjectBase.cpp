@@ -941,6 +941,10 @@ void RegisterModularObjectsProcessing()
 		FModuleManager::Get().OnCheckLiveObjectsInModulesCallback().BindStatic(CheckLiveObjectsInModules);
 		FModuleManager::Get().OnLibraryUnmount().AddStatic(RemoveCppStructOps);
 
+		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([]()
+		{
+			FModuleManager::Get().OnPreObjectCleanup();
+		});
 		FCoreUObjectDelegates::GarbageCollectComplete.AddLambda([]()
 		{
 			FModuleManager::Get().OnObjectCleanup();

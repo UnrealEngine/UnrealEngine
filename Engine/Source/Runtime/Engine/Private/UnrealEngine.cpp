@@ -2356,6 +2356,13 @@ void UEngine::PerformGarbageCollectionAndCleanupActors()
 	}
 }
 
+#if UE_MERGED_MODULES
+namespace UE::Engine::Private
+{
+	static bool AreModulesUsedByLeakedWorlds(TConstArrayView<FName> ModuleNames);
+}
+#endif // UE_MERGED_MODULES
+
 //
 // Initialize the engine.
 //
@@ -2364,6 +2371,10 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	TRACE_CPUPROFILER_EVENT_SCOPE(UEngine::Init);
 	UE_LOGF(LogEngine, Log, "Initializing Engine...");
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("Engine Initialized"), STAT_EngineStartup, STATGROUP_LoadTime);
+
+#if UE_MERGED_MODULES
+	FModuleManager::Get().OnCheckLeakedModulesCallback().BindStatic(&UE::Engine::Private::AreModulesUsedByLeakedWorlds);
+#endif // UE_MERGED_MODULES
 
 	// Start capturing errors and warnings
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -2729,6 +2740,10 @@ void UEngine::ReleaseAudioDeviceManager()
 void UEngine::PreExit()
 {
 	FCoreDelegates::OnEnginePreExit.Broadcast();
+
+#if UE_MERGED_MODULES
+	FModuleManager::Get().OnCheckLeakedModulesCallback().Unbind();
+#endif // UE_MERGED_MODULES
 
 #if UE_NET_TRACE_ENABLED
 	FNetTrace::SetTraceVerbosity(0);
@@ -17024,6 +17039,63 @@ bool UEngine::IsWorldDuplicate(const UWorld* const InWorld)
 	return false;
 }
 
+#if UE_MERGED_MODULES
+namespace UE::Engine::Private
+{
+	/** Native modules whose classes are instantiated inside worlds that failed to be garbage collected, per leaked world */
+	static TMap<FObjectKey, TSet<FName>> GModulesUsedByLeakedWorlds;
+
+	/** Records the modules used by a world that CheckAndHandleStaleWorldObjectReferences found leaked, once per world */
+	static void RecordModulesUsedByLeakedWorld(UWorld* LeakedWorld)
+	{
+		const FObjectKey WorldKey(LeakedWorld);
+		if (GModulesUsedByLeakedWorlds.Contains(WorldKey))
+		{
+			return;
+		}
+
+		TSet<FName>& Modules = GModulesUsedByLeakedWorlds.Add(WorldKey);
+		ForEachObjectWithOuter(LeakedWorld, [&Modules](UObject* Object)
+		{
+			// Every native class in the hierarchy pins its module, including the native bases of Blueprint classes
+			for (const UClass* Class = Object->GetClass(); Class != nullptr; Class = Class->GetSuperClass())
+			{
+				if (Class->HasAnyClassFlags(CLASS_Native))
+				{
+					Modules.Add(FPackageName::GetShortFName(Class->GetOutermost()->GetFName()));
+				}
+			}
+		}, EGetObjectsFlags::IncludeNestedObjects);
+
+		UE_LOGF(LogLoad, Warning, "Leaked world %ls uses classes from %d native modules, their libraries will not be unloaded while it exists", *LeakedWorld->GetPathName(), Modules.Num());
+	}
+
+	/** Bound to FModuleManager: true when any of the modules is used by a leaked world that still exists */
+	static bool AreModulesUsedByLeakedWorlds(TConstArrayView<FName> ModuleNames)
+	{
+		for (auto It = GModulesUsedByLeakedWorlds.CreateIterator(); It; ++It)
+		{
+			const UObject* LeakedWorld = It.Key().ResolveObjectPtrEvenIfGarbage();
+			if (LeakedWorld == nullptr)
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+
+			for (FName ModuleName : ModuleNames)
+			{
+				if (It.Value().Contains(ModuleName))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+}
+#endif // UE_MERGED_MODULES
+
 void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CheckAndHandleStaleWorldObjectReferences);
@@ -17041,6 +17113,9 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 			{
 				LeakedObjects.Add(World);
 				LeakedPackages.Add(World->GetPackage());
+#if UE_MERGED_MODULES
+				UE::Engine::Private::RecordModulesUsedByLeakedWorld(World);
+#endif // UE_MERGED_MODULES
 			}
 		}
 	}

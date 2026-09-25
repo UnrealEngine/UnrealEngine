@@ -596,6 +596,17 @@ public:
 	}
 
 	/**
+	 * Gets a delegate that is executed before unloading a merged library, to check whether any of its modules has classes
+	 * instantiated in a world that is known to have leaked. Returns true when the library must stay loaded.
+	 *
+	 * @return The delegate.
+	 */
+	TDelegateRegistration<bool(TConstArrayView<FName>)>& OnCheckLeakedModulesCallback()
+	{
+		return CheckLeakedModulesCallback;
+	}
+
+	/**
 	 * Gets a delegate that is executed when a module containing UObjects has been loaded.
 	 *
 	 * The first parameter is the name of script package associated with the module.
@@ -700,6 +711,9 @@ public:
 	void UnloadAllModulesInMergedLibrary(FStringView LibraryName);
 
 #endif // UE_MERGED_MODULES && !UE_BUILD_SHIPPING
+
+	/** Signal that garbage collection is about to run: remove the objects of libraries pending unload */
+	CORE_API void OnPreObjectCleanup();
 
 	/** Signal that objects used by an unloading dynamic library should be cleaned up now */
 	CORE_API void OnObjectCleanup();
@@ -816,6 +830,9 @@ private:
 	/** Delegate called to check whether any module to delay-unload still has live objects. */
 	TDelegate<bool(TConstArrayView<FName>)> CheckLiveObjectsInModulesCallback;
 
+	/** Delegate called to check whether any module to unload is used by a world that is known to have leaked. */
+	TDelegate<bool(TConstArrayView<FName>)> CheckLeakedModulesCallback;
+
 	/** When module manager is linked against an application that supports UObjects, this delegate will be primed
 		at startup to provide information about whether a UObject package is loaded into memory. */
 	FIsPackageLoadedCallback IsPackageLoaded;
@@ -841,6 +858,9 @@ private:
 
 	/** Merged libraries that should be unloaded after the next object cleanup, with their associated modules */
 	TMap<FString, TArray<FName>> DelayUnloadLibraries;
+
+	/** Delay unload entries whose objects were already removed, no longer reusable */
+	TSet<FString> CommittedDelayUnloadLibraries;
 
 	/** Dependency map for merged libraries, for use with shared merged libraries */
 	mutable TMap<FString, TArray<FString>> LibraryDependencies;

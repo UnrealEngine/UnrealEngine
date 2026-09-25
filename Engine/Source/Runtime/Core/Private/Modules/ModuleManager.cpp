@@ -564,8 +564,42 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 	// One key per physical library, regardless of the path spelling used by the caller
 	const FString LibraryKey = NormalizeLibraryPath(LibraryToLoad);
 
+	// A pending library can only be reused while its objects are intact
+	const auto Reclaim = [this](const FString& Key) -> bool
+	{
+		if (CommittedDelayUnloadLibraries.Contains(Key))
+		{
+			UE_LOGF(LogModuleManager, Error, "InternalLoadLibrary: library '%ls' is pending unload with its objects removed and cannot be reused", *Key);
+			return false;
+		}
+
+		DelayUnloadLibraries.Remove(Key);
+		return true;
+	};
+
+	// The plugin manager normally handles dependencies, but merged libraries introduce indirect dependencies.
+	// If we load plugin A that's merged with B, and B depends on C in another library...
+	// ... then we need to load C first, but the plugin manager cannot know that.
+	TArray<FName> Dependencies = GetAllSharedLibrariesForLibrary(LibraryToLoad);
+	for (FName Dependency : Dependencies)
+	{
+		const FString DependencyKey = NormalizeLibraryPath(Dependency.ToString());
+		if (LibraryHandles.Find(DependencyKey) == nullptr)
+		{
+			UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: loading dependency '%ls'", *Dependency.ToString());
+			InternalLoadLibrary(NAME_None, Dependency.ToString());
+		}
+		else if (!Reclaim(DependencyKey))
+		{
+			return nullptr;
+		}
+	}
+
 	// Stop any delay unload for that library, and match the handle for the code module to the library path.
-	DelayUnloadLibraries.Remove(LibraryKey);
+	if (!Reclaim(LibraryKey))
+	{
+		return nullptr;
+	}
 	if (void** ExistingHandle = LibraryHandles.Find(LibraryKey))
 	{
 		if (*ExistingHandle != nullptr)
@@ -576,19 +610,6 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 
 		UE_LOGF(LogModuleManager, Warning, "InternalLoadLibrary: got null handle for '%ls'", *LibraryKey);
 		LibraryHandles.Remove(LibraryKey);
-	}
-
-	// The plugin manager normally handles dependencies, but merged libraries introduce indirect dependencies.
-	// If we load plugin A that's merged with B, and B depends on C in another library...
-	// ... then we need to load C first, but the plugin manager cannot know that.
-	TArray<FName> Dependencies = GetAllSharedLibrariesForLibrary(LibraryToLoad);
-	for (FName Dependency : Dependencies)
-	{
-		if (LibraryHandles.Find(NormalizeLibraryPath(Dependency.ToString())) == nullptr)
-		{
-			UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: loading dependency '%ls'", *Dependency.ToString());
-			InternalLoadLibrary(NAME_None, Dependency.ToString());
-		}
 	}
 
 #endif // UE_MERGED_MODULES
@@ -693,18 +714,15 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 
 	const TArray<FName> DependentLibraries = GetLoadedLibrariesForSharedLibrary(LibraryToUnload, false);
 
-	if (ModuleCount == 0 && CanUnloadLibrary() && !DependentLibraries.IsEmpty())
+	if (ModuleCount == 0 && !DependentLibraries.IsEmpty())
 	{
 		UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: library '%ls' has no loaded modules but is still used by %d loaded libraries", *LibraryToUnload, DependentLibraries.Num());
 	}
 	else if (ModuleCount == 0 && CanUnloadLibrary())
 	{
-		UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: preparing unload for library '%ls'", *LibraryToUnload);
-
 		TArray<FName> UnloadedModules;
 
-		// Identify modules to unload by their statically linked identifier & their library path,
-		// then remove statically linked initializer info - if it exists it means the module needs cleanup
+		// Identify modules to unload by their statically linked identifier & their library path
 		for (TPair<FName, FInitializeStaticallyLinkedModule> OtherModuleNameAndInfo : StaticallyLinkedModuleInitializers)
 		{
 			TMap<FName, FString> OtherModulesPathMap;
@@ -720,17 +738,17 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 			}
 		}
 
-		for (FName UnloadedModule : UnloadedModules)
+		if (CheckLeakedModulesCallback.IsBound() && CheckLeakedModulesCallback.Execute(UnloadedModules))
 		{
-			StaticallyLinkedModuleInitializers.Remove(UnloadedModule);
+			UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: not unloading library '%ls', its modules are used by a leaked world", *LibraryToUnload);
 		}
+		else
+		{
+			UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: preparing unload for library '%ls'", *LibraryToUnload);
 
-		// Mark for delay unload to run after GC is done.
-		DelayUnloadLibraries.Add(LibraryToUnload, UnloadedModules);
-
-		// If the module to unload has UObjects in it, then the UObject system need be informed.
-		// UObjects should be removed and garbage collection should run.
-		OnModulesUnloadCallback.Broadcast(UnloadedModules);
+			// Mark for delay unload; objects will be removed in OnPreObjectCleanup
+			DelayUnloadLibraries.Add(LibraryToUnload, UnloadedModules);
+		}
 	}
 
 	// Some merged libraries are shared, meaning they are potentially depended on by multiple merged libraries; unload any that's unused.
@@ -904,6 +922,31 @@ void FModuleManager::UnloadAllModulesInMergedLibrary(FStringView LibraryName)
 
 #endif	// !IS_MONOLITHIC
 
+void FModuleManager::OnPreObjectCleanup()
+{
+#if UE_MERGED_MODULES
+	const TMap<FString, TArray<FName>> PendingLibraries = DelayUnloadLibraries;
+	for (const TPair<FString, TArray<FName>>& LibraryAndModules : PendingLibraries)
+	{
+		if (!DelayUnloadLibraries.Contains(LibraryAndModules.Key) || CommittedDelayUnloadLibraries.Contains(LibraryAndModules.Key))
+		{
+			continue;
+		}
+
+		CommittedDelayUnloadLibraries.Add(LibraryAndModules.Key);
+
+		// Remove statically linked initializer info - if it exists it means the module needs cleanup
+		for (FName UnloadedModule : LibraryAndModules.Value)
+		{
+			StaticallyLinkedModuleInitializers.Remove(UnloadedModule);
+		}
+
+		// UObjects should be removed so the garbage collection that follows purges them
+		OnModulesUnloadCallback.Broadcast(LibraryAndModules.Value);
+	}
+#endif // UE_MERGED_MODULES
+}
+
 void FModuleManager::OnObjectCleanup()
 {
 #if UE_MERGED_MODULES
@@ -915,6 +958,12 @@ void FModuleManager::OnObjectCleanup()
 	// See FModuleManager::InternalFreeLibrary for a detailed rundown of the library unload process.
 	for (auto LibraryAndModulesIterator = DelayUnloadLibraries.CreateIterator(); LibraryAndModulesIterator; ++LibraryAndModulesIterator)
 	{
+		// Queued after this GC started, objects are still intact
+		if (!CommittedDelayUnloadLibraries.Contains(LibraryAndModulesIterator.Key()))
+		{
+			continue;
+		}
+
 		// Check that no live object still exists for the modules in this merged library
 		if (ensure(CheckLiveObjectsInModulesCallback.IsBound()) && !CheckLiveObjectsInModulesCallback.Execute(LibraryAndModulesIterator.Value()))
 		{
@@ -940,6 +989,7 @@ void FModuleManager::OnObjectCleanup()
 				LibraryHandles.Remove(LibraryAndModulesIterator.Key());
 			}
 
+			CommittedDelayUnloadLibraries.Remove(LibraryAndModulesIterator.Key());
 			LibraryAndModulesIterator.RemoveCurrent();
 		}
 	}
