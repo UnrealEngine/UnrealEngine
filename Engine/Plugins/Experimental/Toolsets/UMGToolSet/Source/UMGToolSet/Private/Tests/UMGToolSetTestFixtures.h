@@ -31,15 +31,6 @@ class UTestDerivedUIComponent : public UTestBaseUIComponent
 };
 
 /**
- * Bare concrete UserWidget for the lifetime logger tests.
- */
-UCLASS()
-class UUMGTestLifetimeWidget : public UUserWidget
-{
-	GENERATED_BODY()
-};
-
-/**
  * Test parent widget with BindWidget properties for generic testing.
  * Used by BindWidget and CompileErrors test groups to validate toolset
  * behavior with parent classes that have BindWidget requirements,

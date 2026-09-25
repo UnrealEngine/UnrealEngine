@@ -3,7 +3,6 @@
 #include "UMGToolSetModule.h"
 #include "Misc/CoreDelegates.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
-#include "UMGDebugToolSet.h"
 #include "UMGToolSet.h"
 
 #define LOCTEXT_NAMESPACE "UMGToolSet"
@@ -25,12 +24,10 @@ void FUMGToolSetModule::ShutdownModule()
 void FUMGToolSetModule::OnAllModuleLoadingPhasesComplete()
 {
 	UToolsetRegistry::RegisterToolsetClass(UUMGToolSet::StaticClass());
-	UToolsetRegistry::RegisterToolsetClass(UUMGDebugToolSet::StaticClass());
 }
 
 void FUMGToolSetModule::OnPreExit()
 {
-	UToolsetRegistry::UnregisterToolsetClass(UUMGDebugToolSet::StaticClass());
 	UToolsetRegistry::UnregisterToolsetClass(UUMGToolSet::StaticClass());
 }
 
