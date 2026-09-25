@@ -2911,6 +2911,25 @@ void FExecutionResultTestFixture::Define()
 			}
 			SOL_TEST_EQUAL(RetVal, -1);
 		});
+
+		It("should reinstall its content scope when cancelled", [this] {
+			// This test sets up and tears down its own content scope.
+			TransientContentScopeGuard.Reset();
+			TSharedRef<verse::FContentScope> ContentScope = verse::MakeContentScope(NewObject<verse::my_class>(GetTransientPackage()));
+
+			// Spawn a task with a content scope installed, then uninstall it.
+			FVerseTask Task;
+			{
+				verse::FContentScopeGuard ScopeGuard(ContentScope);
+				Task = verse::SuspendsLoop::G(EXEC_CONTEXT);
+			}
+
+			// Cancel the task, whose `defer` will spawn another task and then call WaitTicks.
+			// This will crash if there is no content scope installed.
+			Task.Cancel(EXEC_CONTEXT);
+
+			verse::FContentScopeGuard::ScheduleTerminateContentScope(ContentScope);
+		});
 	});
 
 	Describe("a task handle (UHT)", [this] {

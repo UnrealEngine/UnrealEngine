@@ -669,7 +669,7 @@ protected:
 			TArray<Verse::TWriteBarrier<Verse::VUniqueString>> ArgNames = MapNamedArgs(Context, NamedArgs, ArgValues, NamedArgValues);
 			OpResult = Function->Spawn(Context, MoveTemp(ArgValues), MoveTemp(ArgNames), MoveTemp(NamedArgValues));
 		});
-		return FVerseTask(Context, OpResult.Value.DynamicCast<Verse::VTask>());
+		return FVerseTask(Context, OpResult.Value.DynamicCast<Verse::VTask>(), verse::FContentScopeGuard::GetActiveScope());
 	}
 
 	template <typename ReturnType, typename... ParamTypes>

@@ -17,3 +17,8 @@ SuspendsLoop := module:
                 Property1 := I.Property1 + 1
         I.Property1
 
+    G<native_callable>()<suspends>:void =
+        defer:
+            spawn{CoroUtils.WaitTicks(1)}
+        CoroUtils.WaitTicks(1)
+

@@ -21,6 +21,4 @@ void test_native_defers::AddReferencedObjects(UObject* InThis, FReferenceCollect
     This->Task.AddReferencedObjects(Collector);
 }
 
-void VerseTestScriptCmd::CancelAndForget(FVerseTask Task) { Task.Cancel(FExecutionContext::GetActiveContext()); }
-
 } // namespace verse

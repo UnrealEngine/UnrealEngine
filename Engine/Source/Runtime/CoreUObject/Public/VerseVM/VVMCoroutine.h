@@ -43,6 +43,7 @@ public:
 	TObjectPtr<verse::task> _Task = nullptr;
 #else
 	Verse::TWriteBarrier<Verse::VTask> _Task;
+	TSharedPtr<verse::FContentScope> _Scope;
 #endif
 
 	FVerseTask() = default;
@@ -57,6 +58,12 @@ public:
 	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task)
 		: _Task(Context, Task)
 	{
+	}
+
+	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task, TSharedPtr<verse::FContentScope> Scope)
+		: FVerseTask(Context, Task)
+	{
+		_Scope = MoveTemp(Scope);
 	}
 #endif
 
@@ -89,7 +96,7 @@ public:
 	template <typename TFunc>
 	AUTORTFM_OPEN void Await(verse::FExecutionContext ExecContext, TFunc&& F);
 
-	V_AUTORTFM_OPEN void Cancel(verse::FExecutionContext ExecContext);
+	void Cancel(verse::FExecutionContext ExecContext);
 
 	template <typename TResult>
 	V_AUTORTFM_OPEN TResult GetResult();
@@ -389,9 +396,16 @@ void FVerseTask::Await(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_E
 
 inline void FVerseTask::Cancel(verse::FExecutionContext ExecContext)
 {
-	ExecContext.GetContext().EnterVM([&] {
-		_Task->Cancel(ExecContext.GetContext(), nullptr);
-	});
+	if (_Scope->ShouldExecuteCodeWithThisScope())
+	{
+		verse::FContentScopeGuard Guard(_Scope.ToSharedRef());
+
+		AutoRTFM::Open([&] {
+			ExecContext.GetContext().EnterVM([&] {
+				_Task->Cancel(ExecContext.GetContext(), nullptr);
+			});
+		});
+	}
 }
 
 template <typename TResult>

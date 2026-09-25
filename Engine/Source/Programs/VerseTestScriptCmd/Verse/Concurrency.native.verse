@@ -9,5 +9,3 @@ test_native_defers<public><native> := class<abstract>:
     CancelTask<public>()<suspends>:void=
         CancelTask_Native()
     CancelTask_Native<public><native>():void
-
-CancelAndForget<public><native>(Task:task(t) where t:type):void
