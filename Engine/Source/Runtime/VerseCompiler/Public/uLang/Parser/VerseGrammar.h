@@ -2043,6 +2043,8 @@ private:
 		// IndCmt := "<#>" {Text} Ind {Text|Line} Ded
 		ULANG_ASSERT(Cursor[0] == '<' && Cursor[1] == '#' && Cursor[2] == '>');
 		Next(3);
+		// Count nested indented comments toward the recursive-lookahead depth budget.
+		TScopedGuard CommentDepthGuard(CommentDepth, CommentDepth + 1);
 		CaptureType Capture;
 		ULANG_GRAMMAR_RUN(Text<EPlace::LineCmt>(Capture));
 		if (Ending())
