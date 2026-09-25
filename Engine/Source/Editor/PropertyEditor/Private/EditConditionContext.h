@@ -14,6 +14,13 @@ class IEditConditionContext
 public:
 	virtual FName GetContextName() const = 0;
 
+	/**
+	 * Whether the data backing this context can currently be resolved.
+	 * Returns false when the owning objects have been destroyed but the UI has not been rebuilt yet,
+	 * in which case evaluation fails quietly instead of logging errors.
+	 */
+	virtual bool IsSourceDataValid() const { return true; }
+
 	virtual TOptional<bool> GetBoolValue(const FString& PropertyName, TWeakObjectPtr<UFunction> CachedFunction = nullptr) const = 0;
 	virtual TOptional<int64> GetIntegerValue(const FString& PropertyName, TWeakObjectPtr<UFunction> CachedFunction = nullptr) const = 0;
 	virtual TOptional<double> GetNumericValue(const FString& PropertyName, TWeakObjectPtr<UFunction> CachedFunction = nullptr) const = 0;
@@ -45,6 +52,8 @@ public:
 	virtual ~FEditConditionContext() = default;
 
 	virtual FName GetContextName() const override;
+
+	virtual bool IsSourceDataValid() const override;
 
 	virtual TOptional<bool> GetBoolValue(const FString& PropertyName, TWeakObjectPtr<UFunction> CachedFunction = nullptr) const override;
 	virtual TOptional<int64> GetIntegerValue(const FString& PropertyName, TWeakObjectPtr<UFunction> CachedFunction = nullptr) const override;

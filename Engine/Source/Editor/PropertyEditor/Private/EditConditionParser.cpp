@@ -843,6 +843,13 @@ TValueOrError<bool, FText> FEditConditionParser::Evaluate(const FEditConditionEx
 		return MakeError(LOCTEXT("Evaluate.InternalError", "Internal Error: Invalid call timing."));
 	}
 	
+	// The objects backing the context can be destroyed before the UI rebuilds (e.g. during interactive
+	// tool shutdown). Operand resolution would fail on every property, so fail quietly without logging.
+	if (!Context.IsSourceDataValid())
+	{
+		return MakeError(LOCTEXT("Evaluate.StaleSourceData", "EditCondition was not evaluated because the source data backing it is no longer valid."));
+	}
+
 	FExpressionResult Result = ExpressionParser::Evaluate(Expression.Tokens, OperatorJumpTable, &Context);
 	if (Result.HasValue())
 	{

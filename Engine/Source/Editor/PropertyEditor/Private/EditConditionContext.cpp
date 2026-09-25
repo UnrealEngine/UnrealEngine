@@ -26,6 +26,37 @@ FName FEditConditionContext::GetContextName() const
 	return PinnedNode->GetProperty()->GetOwnerStruct()->GetFName();
 }
 
+bool FEditConditionContext::IsSourceDataValid() const
+{
+	const TSharedPtr<FPropertyNode> PinnedNode = PropertyNode.Pin();
+	if (!PinnedNode.IsValid())
+	{
+		return false;
+	}
+
+	// A displayed property always has a complex parent; a missing one means the node
+	// has been detached from its tree and the UI is pending a rebuild.
+	const FComplexPropertyNode* ComplexParentNode = PinnedNode->FindComplexParent();
+	if (ComplexParentNode == nullptr)
+	{
+		return false;
+	}
+
+	if (const FObjectPropertyNode* ObjectNode = PinnedNode->FindObjectItemParent())
+	{
+		const int32 NumObjects = ObjectNode->GetNumObjects();
+		for (int32 ObjectIndex = 0; ObjectIndex < NumObjects; ++ObjectIndex)
+		{
+			if (ObjectNode->GetUObject(ObjectIndex) == nullptr)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 const FBoolProperty* FEditConditionContext::GetSingleBoolProperty(const TSharedPtr<FEditConditionExpression>& Expression) const
 {
 	TSharedPtr<FPropertyNode> PinnedNode = PropertyNode.Pin();
