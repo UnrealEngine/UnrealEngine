@@ -12,6 +12,8 @@
 #include <iphlpapi.h>
 #pragma comment(lib, "Iphlpapi.lib")
 #elif PLATFORM_LINUX
+#include "UbaLinuxRawSyscall.h"
+#include <sys/syscall.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -1400,6 +1402,44 @@ namespace uba
 		"  done; "
 		"fi";
 
+	static void WatchCloseInheritedFds()
+	{
+		// Post-fork: raw syscalls and stack storage avoid inherited allocator/libc locks.
+		if (RawSyscallDirect(436 /* close_range */, 0, 0xffffffffu, 0).r1 == 0)
+			return;
+		// Leave room for the /proc scan even if the inherited descriptor table was full.
+		for (int fd = 0; fd != 3; ++fd) RawSyscallDirect(SYS_close, fd, 0, 0);
+		long scanFd = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)"/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC).r1;
+		if (scanFd < 0) return;
+		char buffer[8192];
+		for (;;)
+		{
+			long bytes = RawSyscallDirect(SYS_getdents64, scanFd, (long)buffer, sizeof(buffer)).r1;
+			if (bytes == -EINTR) continue;
+			if (bytes <= 0) break;
+			for (long offset = 0; offset + 20 <= bytes;)
+			{
+				// Linux dirent64: reclen at16, name at19.
+				u16 length;
+				memcpy(&length, buffer + offset + 16, sizeof(length));
+				if (length < 20 || offset + length > bytes) break;
+				const char* name = buffer + offset + 19;
+				u32 fd = 0;
+				bool valid = false;
+				for (u32 i = 0; i < u32(length - 19); ++i)
+				{
+					if (!name[i]) { valid = i != 0; break; }
+					if (name[i] < '0' || name[i] > '9' || fd > 214748364u) break;
+					fd = fd * 10 + u32(name[i] - '0');
+					if (fd > 0x7fffffff) break;
+				}
+				if (valid && fd != u32(scanFd)) RawSyscallDirect(SYS_close, fd, 0, 0);
+				offset += length;
+			}
+		}
+		RawSyscallDirect(SYS_close, scanFd, 0, 0);
+	}
+
 	// True when we are the foreground process group of our controlling terminal, and so the target of its
 	// ctrl-c. /dev/tty resolves the terminal even when stdin and stdout are redirected to files.
 	static bool IsTerminalForegroundGroup()
@@ -1442,6 +1482,7 @@ namespace uba
 				pgidStr[0] = 0;
 			const char* cgroupArg = g_orphanReaperCgroup[0] ? g_orphanReaperCgroup : "";
 			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, nullptr };
+			WatchCloseInheritedFds();
 			execve("/bin/sh", argv, ::environ);
 			_exit(127);
 		}
