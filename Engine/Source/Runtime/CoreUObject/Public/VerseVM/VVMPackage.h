@@ -27,7 +27,7 @@ enum class EDigestVariant : uint8
 	PublicOnly = 1,
 };
 
-struct FVersionedDigest
+struct AUTORTFM_DISABLE FVersionedDigest
 {
 	TWriteBarrier<VArray> Code;
 	uint32 EffectiveVerseVersion;

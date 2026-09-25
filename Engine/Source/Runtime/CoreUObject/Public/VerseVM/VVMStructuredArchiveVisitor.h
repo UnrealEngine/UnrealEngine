@@ -61,7 +61,14 @@ struct FStructuredArchiveVisitor
 			Visit(ScratchValue, ElementName);
 			if (IsLoading() || IsModifying())
 			{
-				Value.Set(Context, ScratchValue);
+				if (AutoRTFM::IsClosed())
+				{
+					Value.SetTransactionally(Context, ScratchValue);
+				}
+				else
+				{
+					Value.Set(Context, ScratchValue);
+				}
 			}
 		}
 		else if constexpr (!TWriteBarrier<T>::bIsAux)
@@ -70,7 +77,14 @@ struct FStructuredArchiveVisitor
 			Visit(ScratchValue, ElementName);
 			if (IsLoading() || IsModifying())
 			{
-				Value.Set(Context, ScratchValue ? &ScratchValue->StaticCast<T>() : nullptr);
+				if (AutoRTFM::IsClosed())
+				{
+					Value.SetTransactionally(Context, ScratchValue ? &ScratchValue->StaticCast<T>() : nullptr);
+				}
+				else
+				{
+					Value.Set(Context, ScratchValue ? &ScratchValue->StaticCast<T>() : nullptr);
+				}
 			}
 		}
 		else

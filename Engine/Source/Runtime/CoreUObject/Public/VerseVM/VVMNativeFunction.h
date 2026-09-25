@@ -548,6 +548,16 @@ struct FVerseFunction
 
 	FVerseFunction(EDefaultConstructVerseFunction) {}
 
+	FVerseFunction(const FVerseFunction& Other)
+	{
+		Function.SetTransactionally(Verse::FAccessContextPromise(), Other.Function.Get());
+	}
+	FVerseFunction& operator=(const FVerseFunction& Other)
+	{
+		Function.SetTransactionally(Verse::FAccessContextPromise(), Other.Function.Get());
+		return *this;
+	}
+
 	FVerseFunction(verse::FExecutionContext ExecContext, UObject* InContext, FUtf8StringView DecoratedFunctionName)
 	{
 		Verse::FAllocationContext Context = ExecContext.GetContext();
@@ -557,7 +567,7 @@ struct FVerseFunction
 			return UVerseClass::LoadField(Context, InContext, Name);
 		});
 		checkSlow(LoadResult.IsReturn()); // Loading a field containing Verse function should never result in a runtime error.
-		Function.Set(Context, LoadResult.Value.StaticCast<Verse::VFunction>());
+		Function.SetTransactionally(Context, LoadResult.Value.StaticCast<Verse::VFunction>());
 	}
 
 	FVerseFunction(verse::FExecutionContext ExecContext, FUtf8StringView VersePackageName, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedFunctionName)
@@ -572,7 +582,7 @@ struct FVerseFunction
 		});
 		if (LookupResult)
 		{
-			Function.Set(Context, *LookupResult);
+			Function.SetTransactionally(Context, *LookupResult);
 		}
 	}
 

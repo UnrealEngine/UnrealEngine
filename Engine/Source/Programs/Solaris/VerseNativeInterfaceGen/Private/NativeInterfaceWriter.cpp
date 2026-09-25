@@ -966,7 +966,7 @@ void FNativeInterfaceWriter::WriteDataMember(const uLang::CDataDefinition& DataM
 	// Generate the VNI definition
 	if (!bUseVerseBPVM && !bIsNativeRepresentation)
 	{
-		InteropBlock.WriteFormattedLine("::Verse::VRestValue %s{0};", CppName);
+		InteropBlock.WriteFormattedLine("FVerseValue %s{FVerseValue::EConstruct::UninitializedValue};", CppName);
 	}
 	else
 	{
