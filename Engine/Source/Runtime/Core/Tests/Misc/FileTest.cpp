@@ -366,7 +366,7 @@ TEST_CASE_NAMED(FFileCompetingCaseDirectoriesTest, "System::Core::Misc::FileComp
 		PlatformFile.IterateDirectory(*ParentDir, [&NumRealSubDirs](const TCHAR*, bool bIsDir) { if (bIsDir) { ++NumRealSubDirs; } return true; });
 		if (NumRealSubDirs < 2) //-V547
 		{
-			WARN("Filesystem is case-insensitive; competing-case directories cannot coexist. Skipping.");
+			INFO("Filesystem is case-insensitive; competing-case directories cannot coexist. Skipping.");
 			return;
 		}
 
