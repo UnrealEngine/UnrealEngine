@@ -145,12 +145,30 @@ struct FNavigationBarStyle : public FSlateWidgetStyle
 
 	static const FNavigationBarStyle& GetDefault();
 
-
 	/** The background of the entire navigation bar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateBrush BackgroundBrush;
 	FNavigationBarStyle& SetBackgroundBrush(const FSlateBrush& InBrush) { BackgroundBrush = InBrush; return *this; }
 
+	/** The icon of the button that navigates backward through history. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateBrush BackwardHistoryBrush;
+	FNavigationBarStyle& SetBackwardHistoryBrush(const FSlateBrush& InBrush) { BackwardHistoryBrush = InBrush; return *this; }
+
+	/** The icon of the button that navigates forward through history. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateBrush ForwardHistoryBrush;
+	FNavigationBarStyle& SetForwardHistoryBrush(const FSlateBrush& InBrush) { ForwardHistoryBrush = InBrush; return *this; }
+
+	/** The style of the buttons that navigate backward and forward through history. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FButtonStyle HistoryButtonStyle;
+	FNavigationBarStyle& SetHistoryButtonStyle(const FButtonStyle& InStyle) { HistoryButtonStyle = InStyle; return *this; }
+
+	/** The icon placed between crumbs that aren't in a parent-child relationship. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateBrush NavigationJumpBrush;
+	FNavigationBarStyle& SetNavigationJumpBrush(const FSlateBrush& InBrush) { NavigationJumpBrush = InBrush; return *this; }
 
 	/** The default style of a crumb. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -181,6 +199,10 @@ struct FNavigationBarStyle : public FSlateWidgetStyle
 	void UnlinkColors()
 	{
 		BackgroundBrush.UnlinkColors();
+		BackwardHistoryBrush.UnlinkColors();
+		ForwardHistoryBrush.UnlinkColors();
+		HistoryButtonStyle.UnlinkColors();
+		NavigationJumpBrush.UnlinkColors();
 
 		NormalCrumb.UnlinkColors();
 		SelectedCrumb.UnlinkColors();

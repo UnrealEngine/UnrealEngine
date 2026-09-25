@@ -3,6 +3,7 @@
 #include "NavigationBreadcrumb.h"
 
 #include "Styling/StyleDefaults.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -240,9 +241,9 @@ void SBreadcrumb::OnPreviousChanged()
 	bPierceMode = false;
 	bHasDirectorySteps = false;
 
-	// TODO: Better/svg-based joins
 	if (EnumHasAllFlags(Previous.Relation.Type, EPathRelation::Child))
 	{
+		// TODO: Better/svg-based joins
 		SeparatorSlot->AttachWidget(
 			SNew(STextBlock)
 			.Text(INVTEXT("/"))
@@ -252,9 +253,9 @@ void SBreadcrumb::OnPreviousChanged()
 	else if (Previous.Crumb.IsValid())
 	{
 		SeparatorSlot->AttachWidget(
-			SNew(STextBlock)
-			.Text(INVTEXT("->"))
-			.TextStyle(&Style->DelimiterText)
+			SNew(SImage)
+			.Image(&Style->NavigationJumpBrush)
+			.ColorAndOpacity(Style->DelimiterText.ColorAndOpacity)
 		);
 	}
 

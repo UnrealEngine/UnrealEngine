@@ -35,10 +35,10 @@ FNavigationBarStyle::FNavigationBarStyle()
 	: BackgroundBrush(FSlateColorBrush(FStyleColors::Background))
 {
 	SelectedCrumb
-		.SetNormalBrush(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 2.0f, FStyleColors::PrimaryPress, 2.0f))
-		.SetHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 2.0f, FStyleColors::Primary, 2.0f))
-		.SetActiveBrush(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 2.0f, FStyleColors::PrimaryPress, 2.0f))
-		.SetPiercedBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f, FStyleColors::PrimaryPress, 2.0f))
+		.SetNormalBrush(FSlateRoundedBoxBrush(FStyleColors::Secondary, 2.0f, FStyleColors::Secondary, 2.0f))
+		.SetHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Hover, 2.0f, FStyleColors::Hover, 2.0f))
+		.SetActiveBrush(FSlateRoundedBoxBrush(FStyleColors::Secondary, 2.0f, FStyleColors::Secondary, 2.0f))
+		.SetPiercedBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f, FStyleColors::Secondary, 2.0f))
 		.SetNormalForegroundColor(FStyleColors::ForegroundHover)
 		.SetHoveredForegroundColor(FStyleColors::ForegroundHover)
 		.SetActiveForegroundColor(FStyleColors::ForegroundHover)
@@ -46,8 +46,8 @@ FNavigationBarStyle::FNavigationBarStyle()
 		.SetHoveredDirectoryColor(FStyleColors::Foreground)
 		.SetActiveDirectoryColor(FStyleColors::Foreground)
 		.SetPiercedNormalStepBrush(FSlateRoundedBoxBrush(FStyleColors::Transparent, 2.0f))
-		.SetPiercedHoveredStepBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 2.0f))
-		.SetPiercedActiveStepBrush(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 2.0f))
+		.SetPiercedHoveredStepBrush(FSlateRoundedBoxBrush(FStyleColors::Secondary, 2.0f))
+		.SetPiercedActiveStepBrush(FSlateRoundedBoxBrush(FStyleColors::Secondary, 2.0f))
 		.SetPiercedNormalStepColor(FStyleColors::ForegroundHover)
 		.SetPiercedHoveredStepColor(FStyleColors::ForegroundHover)
 		.SetPiercedActiveStepColor(FStyleColors::ForegroundHover);
@@ -65,6 +65,10 @@ FNavigationBarStyle::FNavigationBarStyle()
 void FNavigationBarStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 {
 	OutBrushes.Add(&BackgroundBrush);
+	OutBrushes.Add(&BackwardHistoryBrush);
+	OutBrushes.Add(&ForwardHistoryBrush);
+	HistoryButtonStyle.GetResources(OutBrushes);
+	OutBrushes.Add(&NavigationJumpBrush);
 	
 	NameText.GetResources(OutBrushes);
 	DirectoryText.GetResources(OutBrushes);

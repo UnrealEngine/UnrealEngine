@@ -2,6 +2,7 @@
 
 #include "TedsNavigationContextStyle.h"
 
+#include "Styling/AppStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Widgets/NavigationBarStyle.h"
@@ -54,9 +55,14 @@ TSharedRef<FSlateStyleSet> FTedsNavigationContextStyle::Create()
 {
 	TSharedRef<FSlateStyleSet> Style = MakeShareable(new FSlateStyleSet(GetStyleSetName()));
 
-	// The navigation bar style seeds its own reasonable defaults (procedural rounded-box brushes),
-	// so register those. This is the seam where the brushes could later be swapped for image assets.
-	Style->Set(NavigationBarStyleName, FNavigationBarStyle::GetDefault());
+	FNavigationBarStyle NavigationBarStyle = FNavigationBarStyle::GetDefault();
+	NavigationBarStyle
+		.SetBackwardHistoryBrush(*FAppStyle::Get().GetBrush("Icons.ArrowLeft"))
+		.SetForwardHistoryBrush(*FAppStyle::Get().GetBrush("Icons.ArrowRight"))
+		.SetHistoryButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+		.SetNavigationJumpBrush(*FAppStyle::Get().GetBrush("Icons.ChevronRight"));
+
+	Style->Set(NavigationBarStyleName, NavigationBarStyle);
 
 	return Style;
 }

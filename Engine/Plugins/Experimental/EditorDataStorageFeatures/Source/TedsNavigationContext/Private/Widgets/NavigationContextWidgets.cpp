@@ -12,6 +12,7 @@
 #include "TedsNavigationContextStyle.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TedsSlateMetaData.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
@@ -205,19 +206,29 @@ void SNavigationBar::Construct(const FArguments& InArgs)
 				.AutoWidth()
 				[
 					SNew(SButton)
-					.Text(INVTEXT("<"))
+					.ButtonStyle(&Style->HistoryButtonStyle)
 					.ToolTipText(LOCTEXT("NavBack", "Go Back"))
 					.IsEnabled(this, &SNavigationBar::CanGoBack)
 					.OnClicked(this, &SNavigationBar::OnGoBack)
+					[
+						SNew(SImage)
+						.Image(&Style->BackwardHistoryBrush)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
 					SNew(SButton)
-					.Text(INVTEXT(">"))
+					.ButtonStyle(&Style->HistoryButtonStyle)
 					.ToolTipText(LOCTEXT("NavForward", "Go Forward"))
 					.IsEnabled(this, &SNavigationBar::CanGoForward)
 					.OnClicked(this, &SNavigationBar::OnGoForward)
+					[
+						SNew(SImage)
+						.Image(&Style->ForwardHistoryBrush)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
 				]
 			]
 			+ SHorizontalBox::Slot()
