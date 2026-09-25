@@ -317,8 +317,8 @@ void SRigHierarchy::BindCommands()
 		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleCopyItems),
 		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanCopyOrPasteItems));
 
-	CommandList->MapAction(Commands.CopyItemNames,
-		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleCopyItemNames),
+	CommandList->MapAction(Commands.CopyRigElementKeys,
+		FExecuteAction::CreateSP(this, &SRigHierarchy::HandleCopyRigElementKeys),
 		FCanExecuteAction::CreateSP(this, &SRigHierarchy::CanCopyOrPasteItems));
 
 	CommandList->MapAction(Commands.PasteItems,
@@ -1680,7 +1680,7 @@ void SRigHierarchy::CreateContextMenu()
 
 					FToolMenuSection& CopyPasteSection = InMenu->AddSection(TEXT("Copy&Paste"), LOCTEXT("Copy&PasteHeader", "Copy & Paste"));
 					CopyPasteSection.AddMenuEntry(Commands.CopyItems);
-					CopyPasteSection.AddMenuEntry(Commands.CopyItemNames);
+					CopyPasteSection.AddMenuEntry(Commands.CopyRigElementKeys);
 					CopyPasteSection.AddMenuEntry(Commands.PasteItems);
 					CopyPasteSection.AddMenuEntry(Commands.PasteLocalTransforms);
 					CopyPasteSection.AddMenuEntry(Commands.PasteGlobalTransforms);
@@ -2866,24 +2866,25 @@ void SRigHierarchy::HandleCopyItems()
 	}
 }
 
-void SRigHierarchy::HandleCopyItemNames()
+void SRigHierarchy::HandleCopyRigElementKeys()
 {
 	if (URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		URigHierarchyController* Controller = Hierarchy->GetController(true);
-		check(Controller);
-
 		const TArray<FRigElementKey> Selection = Hierarchy->GetSelectedKeys();
-		
-		TArray<FString> ItemNamesArray;
-		Algo::Transform(Selection, ItemNamesArray,
-			[](const FRigElementKey& ElementKey)
+
+		// Format as array to enable pasting into TArray<FRigElementKey> properties in details panels
+		FRigElementKey DefaultKey;
+		TArray<FString> ExportedItems;
+		Algo::Transform(Selection, ExportedItems,
+			[&DefaultKey](const FRigElementKey& ElementKey)
 			{
-				return ElementKey.Name.ToString();
-			});		
-		
-		const FString ItemNames = FString::Join(ItemNamesArray, TEXT(","));
-		FPlatformApplicationMisc::ClipboardCopy(*ItemNames);
+				FString ItemText;
+				FRigElementKey::StaticStruct()->ExportText(ItemText, &ElementKey, &DefaultKey, nullptr, PPF_None, nullptr);
+				return ItemText;
+			});
+
+		FString ClipboardText = FString::Printf(TEXT("(%s)"), *FString::Join(ExportedItems, TEXT(",")));
+		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
 	}
 }
 

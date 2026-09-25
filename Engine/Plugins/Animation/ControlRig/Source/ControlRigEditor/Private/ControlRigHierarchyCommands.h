@@ -54,8 +54,8 @@ public:
 	/** Copy the selected items. */
 	TSharedPtr< FUICommandInfo > CopyItems;
 
-	/** Copy the names of selected items. */
-	TSharedPtr< FUICommandInfo > CopyItemNames;
+	/** Copy the rig element keys of selected items. */
+	TSharedPtr< FUICommandInfo > CopyRigElementKeys;
 
 	/** Paste the selected items. */
 	TSharedPtr< FUICommandInfo > PasteItems;
