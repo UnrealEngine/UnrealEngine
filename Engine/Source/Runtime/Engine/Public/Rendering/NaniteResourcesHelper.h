@@ -262,6 +262,14 @@ namespace Nanite
 #endif
 				bool bUsageSetSuccessfully = false;
 
+				// Check usage before caching a reference to the expression data: SetMaterialUsage can rebuild (and free) it.
+				Entry.bHasInvalidUsage = (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_Nanite) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
+
+				if (Private::IsMaterialSkeletalMesh(*Component))
+				{
+					Entry.bHasInvalidUsage |= (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
+				}
+
 				const FMaterialCachedExpressionData& CachedMaterialData = Material->GetCachedExpressionData();
 				Entry.bHasVertexInterpolator = CachedMaterialData.bHasVertexInterpolator;
 				Entry.bHasPerInstanceRandomID = CachedMaterialData.bHasPerInstanceRandom;
@@ -272,13 +280,6 @@ namespace Nanite
 				Entry.bHasTessellationEnabled = Material->IsTessellationEnabled();
 				Entry.bHasUnsupportedBlendMode = !IsSupportedBlendMode(BlendMode);
 				Entry.bHasUnsupportedShadingModel = !IsSupportedShadingModel(Material->GetShadingModels());
-				Entry.bHasInvalidUsage = (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_Nanite) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
-
-				if (Private::IsMaterialSkeletalMesh(*Component))
-				{
-					Entry.bHasInvalidUsage |= (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
-				}
-
 				Audit.bHasMasked |= (BlendMode == BLEND_Masked);
 				// Only treat the section as Nanite-translucent when the blend mode is actually supported (which is gated
 				// by r.Nanite.AllowTranslucency). Otherwise the translucent material falls through as an unsupported
