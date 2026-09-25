@@ -29,6 +29,19 @@ inline void PippenNormalizeSlashes(char* Str, size_t Len)
 	}
 }
 
+// Library-side min/max.
+template <typename T>
+inline constexpr T PippenMin(T A, T B)
+{
+	return B < A ? B : A;
+}
+
+template <typename T>
+inline constexpr T PippenMax(T A, T B)
+{
+	return A < B ? B : A;
+}
+
 // Owns malloc'd, forward-slash-normalized copies of a caller-supplied file
 // list.
 struct NormalizedFileList

@@ -78,6 +78,10 @@ typedef struct PippenApplyCreateParameters
 	// a repair only patch.
 	bool ValidateUnchangedData;
 
+	// How many whole-section backup reads Pippen will issue for a single section before it gives up
+	// and fails with PippenApplyRunResult_BackupReadCorrupt. 0 is treated as 1. Default 3.
+	uint32_t MaxSectionBackupReadAttempts;
+
 	// Pippen allows multiple sections to be processing at the same time, this is the max limit.
 	uint8_t MaxOutstandingSections;
 } PippenApplyCreateParameters;
@@ -213,9 +217,9 @@ typedef enum PippenApplyRunResult
 	PippenApplyRunResult_BackupReadCorrupt
 	/*
 		A whole-section backup read completed but the section still didn't match
-		the expected "new" hash. Pippen issues at most one whole-section backup
-		read per section; if that read is also bad, the backup source is treated
-		as corrupt and the patch fails.
+		the expected "new" hash, and this happened
+		PippenApplyCreateParameters::MaxSectionBackupReadAttempts times for the
+		same section. The backup source is treated as corrupt and the patch fails.
 	*/
 } PippenApplyRunResult;
 

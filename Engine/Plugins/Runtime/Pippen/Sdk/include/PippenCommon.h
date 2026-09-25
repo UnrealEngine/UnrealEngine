@@ -8,7 +8,7 @@
 
 // This is the version that this header is for. Compare at runtime against
 // PippenApplyGetVersion()/PippenGenerateGetVersion() to ensure correct lib/header linkage.
-#define PIPPEN_HEADER_LIB_VERSION 3
+#define PIPPEN_HEADER_LIB_VERSION 4
 
 typedef void* PippenFileHandle;
 
@@ -44,9 +44,12 @@ typedef enum PippenCompressors
 } PippenCompressors;
 
 // Opens a file on disk with the given create behavior and read/write access. Returns 0 if the open fails for any reason.
-typedef PippenFileHandle (PippenFileOpenFn)(void* FileContextPtr, const char* Utf8FileName, PippenFileCreateBehavior CreateBehavior, bool NeedsReadAccess, bool NeedsWriteAccess);
+// OutFileMissing may be null. When provided it must be set on every call: true if the open failed because the file (or
+// its directory) does not exist, false otherwise.
+typedef PippenFileHandle (PippenFileOpenFn)(void* FileContextPtr, const char* Utf8FileName, PippenFileCreateBehavior CreateBehavior, bool NeedsReadAccess, bool NeedsWriteAccess, bool* OutFileMissing);
 
-// Returns false if the deletion failed.
+// Returns false if file still exists upon return. Meaning - if the file was already deleted,
+// don't return false.
 typedef bool (PippenFileDeleteFn)(void* FileContextPtr, const char* Utf8FileName);
 
 typedef void (PippenFileCloseFn)(void* FileContextPtr, PippenFileHandle Handle);

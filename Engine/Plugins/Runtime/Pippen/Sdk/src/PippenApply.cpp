@@ -684,8 +684,8 @@ struct FileSectionContext
 	Atomic32 CompletedBackupReads;
 	bool BackupReadFailed = false;
 
-	// A whole section backup read is only ever issued once per section.
-	bool SectionBackupReadIssued = false;
+	// Whole-section backup reads issued for this section so far.
+	uint32_t SectionBackupReadAttempts = 0;
 
 	uint32_t IoOutstandingCount = 0;
 	Atomic32 IoCompleteCount = {};
@@ -1006,8 +1006,16 @@ static void RemovePatchFile_MainThread(PippenApplyContext* Context, uint32_t Fil
 	}
 }
 
-static OpenPatchFile* GetPatchFile_MainThread(PippenApplyContext* Context, uint32_t FileIndex)
+// MustExist: open read-only and never create the file. If a file is being deleted and was already
+// deleted in a previous run we don't want to error, and we also don't want to create the file again
+// only to delete it again moments later.
+static OpenPatchFile* GetPatchFile_MainThread(PippenApplyContext* Context, uint32_t FileIndex, bool MustExist = false, bool* OutFileMissing = nullptr)
 {
+	if (OutFileMissing)
+	{
+		*OutFileMissing = false;
+	}
+
 	OpenPatchFile* PatchFile = PatchFileLowerBound(&Context->OpenFiles, FileIndex);
 	if (PatchFile != Context->OpenFiles.End() &&
 		PatchFile->FileIndex == FileIndex)
@@ -1020,14 +1028,20 @@ static OpenPatchFile* GetPatchFile_MainThread(PippenApplyContext* Context, uint3
 	// The file isn't already open so we need to open it.
 	char* PatchFileName = AllocatePatchFileName(Context->InstallDirectory, Context->StringTableBase + Context->PatchFiles[FileIndex].FileNameStringTableIndex);
 
-	// \todo if the file is being deleted and has no exports we can avoid opening it entirely.
-	// Right now if resuming we'll create and then delete (if we've already deleted it previously)
-
-	PippenFileHandle OldFile = HAL.FileOpenFn(Context->Options.FileContextPtr, PatchFileName, PippenFileOpenAlways, true, true);
+	bool FileMissing = false;
+	PippenFileHandle OldFile = HAL.FileOpenFn(Context->Options.FileContextPtr, PatchFileName,
+		MustExist ? PippenFileOpenExisting : PippenFileOpenAlways, true, !MustExist, &FileMissing);
+	if (OutFileMissing)
+	{
+		*OutFileMissing = FileMissing;
+	}
 	if (!OldFile)
 	{
-		// Can't open our install for edit!
-		REPORT_CONTEXT("Failed to open install file %s", PatchFileName);
+		if (!MustExist)
+		{
+			// Can't open our install for edit!
+			REPORT_CONTEXT("Failed to open install file %s", PatchFileName);
+		}
 		free(PatchFileName);
 		return nullptr;
 	}
@@ -1659,7 +1673,7 @@ static void ReadThreadFn(void* ThreadParam)
 					char* PayloadFileName = AllocatePayloadFileName(JobContext->PayloadBaseFileName, Job.WorkingChunk->PayloadFileIndex);
 					Report(JobContext->Options.LogContextPtr, "Opening %s for read at %'llu count %'llu", PayloadFileName, Job.Offset, Job.Count);
 
-					Job.FileHandle = HAL.FileOpenFn(JobContext->Options.FileContextPtr, PayloadFileName, PippenFileOpenExisting, true, Job.Context->Options.Truncate);
+					Job.FileHandle = HAL.FileOpenFn(JobContext->Options.FileContextPtr, PayloadFileName, PippenFileOpenExisting, true, Job.Context->Options.Truncate, nullptr);
 
 					if (!Job.FileHandle)
 					{
@@ -2747,7 +2761,7 @@ static void ProcessFileSection_MainThread(
 					SectionContext.State = ESectionState::Failed;
 				}
 				SectionContext.ForceBackupRead = false;
-				SectionContext.SectionBackupReadIssued = true;
+				SectionContext.SectionBackupReadAttempts++;
 				return;
 			}
 
@@ -2758,16 +2772,21 @@ static void ProcessFileSection_MainThread(
 			{
 				REPORT_CONTEXT_REF("[%d] Bad write hash: Expected 0x%016llx, got 0x%016llx, size %'d offset 0x%016llx", SectionIndex, NewHashXx64, AssembledHash, SectionContext.WriteBufferFillLevel, SectionContext.SectionOffsetInFile);
 
-				// The assembled section doesn't match the expected "new" hash and
-				// needs to be pulled from backup -- but only once. If we already
-				// pulled the whole section from backup and it still doesn't match,
-				// the backup source is corrupt.
-				if (SectionContext.SectionBackupReadIssued)
+				// The assembled section doesn't match the expected "new" hash and needs to be
+				// pulled from backup. Too many failed attempts fails the patch.
+				uint32_t MaxAttempts = Context.Options.MaxSectionBackupReadAttempts;
+				if (SectionContext.SectionBackupReadAttempts >= MaxAttempts)
 				{
-					REPORT_CONTEXT_REF("[%d] Section still bad after whole-section backup read -- backup is corrupt.", SectionIndex);
+					REPORT_CONTEXT_REF("[%d] Section still bad after %u whole-section backup read(s) -- backup is corrupt.",
+						SectionIndex, SectionContext.SectionBackupReadAttempts);
 					Context.Error = PippenApplyRunResult_BackupReadCorrupt;
 					SectionContext.State = ESectionState::Failed;
 					return;
+				}
+				if (SectionContext.SectionBackupReadAttempts)
+				{
+					REPORT_CONTEXT_REF("[%d] Whole-section backup read %u of %u returned bad data, retrying.",
+						SectionIndex, SectionContext.SectionBackupReadAttempts, MaxAttempts);
 				}
 
 				if (!ReadBackupData_EntireSection_MainThread(&Context, &SectionContext))
@@ -2776,7 +2795,7 @@ static void ProcessFileSection_MainThread(
 					SectionContext.State = ESectionState::Failed;
 					return;
 				}
-				SectionContext.SectionBackupReadIssued = true;
+				SectionContext.SectionBackupReadAttempts++;
 
 				// Otherwise we sit in this state waiting on the backup read to complete.
 				return;
@@ -3329,7 +3348,7 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 
 	// We need to break up the output file into sections that we evaluate in order to try and linearize
 	// the read/writes as much as possible.
-	PippenFileHandle MainPatchFileHandle = HAL.FileOpenFn(InOptions.FileContextPtr, InPatchFilename, PippenFileOpenExisting, true, false);
+	PippenFileHandle MainPatchFileHandle = HAL.FileOpenFn(InOptions.FileContextPtr, InPatchFilename, PippenFileOpenExisting, true, false, nullptr);
 	if (!MainPatchFileHandle)
 	{
 		return PippenApplyCreateResult_OpenFailed;
@@ -3465,6 +3484,12 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 		{
 			// Don't let users disable this for a repair patch.
 			Context->Options.ValidateUnchangedData = true;
+		}
+
+		// A section that fails its hash always gets at least one whole-section backup read.
+		if (Context->Options.MaxSectionBackupReadAttempts == 0)
+		{
+			Context->Options.MaxSectionBackupReadAttempts = 1;
 		}
 
 		Context->PayloadBaseFileName = AllocatePayloadBaseFileName(InPatchFilename);
@@ -3807,6 +3832,7 @@ void PippenGetDefaultApplyCreateParameters(PippenApplyCreateParameters* OutOptio
 		memset(OutOptions, 0, sizeof(PippenApplyCreateParameters));
 		OutOptions->MaxOutstandingSections = 8;
 		OutOptions->ValidateUnchangedData = true;
+		OutOptions->MaxSectionBackupReadAttempts = 3;
 		
 		PippenGetDefaultThreadPackParameters(&OutOptions->ThreadOptions);
 	}
@@ -4076,10 +4102,36 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 			return FinishAbort_MainThread(Context);
 		}
 
+		bool DeletingFile = ((uint8_t)Context.PatchFiles[Context.CurrentFileIndex].Flags & (uint8_t)EPatchInPlaceFileFlags::Deleting) != 0;
+
 		uint64_t CurrentFileSize;
 		PippenFileHandle CurrentFileHandle;
 		{
-			OpenPatchFile* PatchFile = GetPatchFile_MainThread(ContextPtr, Context.CurrentFileIndex);
+			// A file we are deleting is only opened to harvest its exports, so it must already exist
+			// and is never created. If it is gone, a previous run already finished it: its exports
+			// (if any) arrived with the resume data, and anything still missing falls back to a
+			// backup read. There is nothing left to do, so skip it.
+			bool FileMissing = false;
+			OpenPatchFile* PatchFile = GetPatchFile_MainThread(ContextPtr, Context.CurrentFileIndex, DeletingFile, &FileMissing);
+			if (!PatchFile && DeletingFile)
+			{
+				const char* FileName = Context.StringTableBase + Context.PatchFiles[Context.CurrentFileIndex].FileNameStringTableIndex;
+				if (FileMissing)
+				{
+					REPORT_CONTEXT_REF("Skipping already deleted file: %s/%s", Context.InstallDirectory, FileName);
+
+					const uint32_t SectionCount = Context.PatchFiles[Context.CurrentFileIndex].SectionCount;
+					for (uint32_t SectionIndex = 0; SectionIndex < SectionCount; SectionIndex++)
+					{
+						Context.FileSectionsContexts[Context.FileBaseSectionIndex + SectionIndex].State = ESectionState::Complete;
+					}
+					Context.FileBaseSectionIndex += SectionCount;
+					Context.FileCompletedSectionCount = 0;
+					continue;
+				}
+
+				REPORT_CONTEXT_REF("Failed to open install file for deletion: %s/%s", Context.InstallDirectory, FileName);
+			}
 			if (!PatchFile)
 			{
 				// Failed to open the file, we're boned. Since we only have one file in flight,
@@ -4271,8 +4323,9 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 		Context.FileBaseSectionIndex += Context.PatchFiles[Context.CurrentFileIndex].SectionCount;
 		Context.FileCompletedSectionCount = 0;
 			
-		// Set the eof.
-		if (!HAL.FileTruncateFn(Context.Options.FileContextPtr, CurrentFileHandle, Context.PatchFiles[Context.CurrentFileIndex].NewFileSize))
+		// Set the eof. A file we are about to delete was opened read-only and needs no truncate.
+		if (!DeletingFile &&
+			!HAL.FileTruncateFn(Context.Options.FileContextPtr, CurrentFileHandle, Context.PatchFiles[Context.CurrentFileIndex].NewFileSize))
 		{
 			// this is probably an application error - but we don't really have a way to fix it other than "try again".
 			// \todo what to do here?
@@ -4284,7 +4337,7 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 		RemovePatchFile_MainThread(ContextPtr, Context.CurrentFileIndex);
 
 		// We delete after we're done harvesting any exports.
-		if ((uint8_t)Context.PatchFiles[Context.CurrentFileIndex].Flags & (uint8_t)EPatchInPlaceFileFlags::Deleting)
+		if (DeletingFile)
 		{
 			char* PatchFileName = AllocatePatchFileName(Context.InstallDirectory, Context.StringTableBase + Context.PatchFiles[Context.CurrentFileIndex].FileNameStringTableIndex);
 
@@ -4681,7 +4734,7 @@ bool PippenSavePatchDescriptors(const char* InPatchFilename, const PippenSaveDes
 		
 		if (Succeeded)
 		{
-			File = HAL.FileOpenFn(InOptions->FileContextPtr, PathAndFileName, PippenFileCreateAlways, false, true);
+			File = HAL.FileOpenFn(InOptions->FileContextPtr, PathAndFileName, PippenFileCreateAlways, false, true, nullptr);
 			if (!File)
 			{
 				REPORT_CONTEXT("Unable to open output file %s", PathAndFileName);
@@ -4834,7 +4887,7 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 		char* OpenFileName = AllocatePayloadFileName(Context->PayloadBaseFileName, PayloadFileIndex);
 		REPORT_CONTEXT("Opening %s", OpenFileName);
 
-		PippenFileHandle File = HAL.FileOpenFn(InOptions->FileContextPtr, OpenFileName, PippenFileOpenExisting, true, true);
+		PippenFileHandle File = HAL.FileOpenFn(InOptions->FileContextPtr, OpenFileName, PippenFileOpenExisting, true, true, nullptr);
 		if (!File)
 		{
 			REPORT_CONTEXT("Failed to open %s", OpenFileName);
@@ -4971,7 +5024,7 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 	PippenFileHandle MainPatchFile = nullptr;
 	if (Succeeded)
 	{
-		MainPatchFile = HAL.FileOpenFn(InOptions->FileContextPtr, InPatchFilename, PippenFileCreateAlways, false, true);
+		MainPatchFile = HAL.FileOpenFn(InOptions->FileContextPtr, InPatchFilename, PippenFileCreateAlways, false, true, nullptr);
 		if (!MainPatchFile)
 		{
 			REPORT_CONTEXT("Failed to open metadata file for write.");
