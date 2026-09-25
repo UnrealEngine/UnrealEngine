@@ -1043,15 +1043,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendProlog(StringBuilder builder, UhtClass classObj/*, List<UhtFunction> classbackFunctions*/)
+		private StringBuilder AppendProlog(StringBuilder builder, UhtClass classObj)
 		{
 			using (UhtPreprocessorDefine macro = _defineFactory.Make(builder, classObj.PrologLineNumber, UhtSuffix.Prolog))
-			{
-				//if (callbackFunctions.Count > 0)
-				//{
-				//	builder.Append('\t').AppendMacroName(this, classObj, EventParamsMacroSuffix).Append(" \\\r\n");
-				//}
-			}
 			return builder;
 		}
 

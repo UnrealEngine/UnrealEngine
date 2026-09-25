@@ -840,7 +840,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.AppendConditionalMetaData(scriptStruct, UhtNames.TypeId, context, properties, 1);
 
 				// Properties
-				AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
+				UhtCodeGeneratorProperty.AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
@@ -993,7 +993,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// Populate the elements of the static structure
 			{
-				AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
+				UhtCodeGeneratorProperty.AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
 
 				// NOTE: This is temporary while the new VM doesn't match the value in the old VM
 				string? verseDefaultName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes) : null;
@@ -1291,7 +1291,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// Declare properties
 			// ROBM: NOTE: This should already create property linked lists in the constinit case, but the head of the list is usually a field in a UStruct
-			AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
+			UhtCodeGeneratorProperty.AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
 
 			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit) && partial.Functions.Count > 0)
 			{
@@ -1302,7 +1302,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("};\r\n\r\n");
 
 			// Define properties
-			AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
+			UhtCodeGeneratorProperty.AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
 			builder.Append("\r\n");
 
 			// Wrappers
@@ -1443,7 +1443,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.AppendConditionalMetaData(function, UhtNames.TypeId, context, properties, 1);
 
-				AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
+				UhtCodeGeneratorProperty.AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
 
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
@@ -1469,7 +1469,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// Statics definition
 			{
-				AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
+				UhtCodeGeneratorProperty.AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
 
 				string functionEngineName = isVerseNativeCallable ? function.BaseOverrideFunction.GetEncodedVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes) : function.EngineName;
 
@@ -1670,204 +1670,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					emitter.Set(property.DefineScope);
 					builder.Append($"{tabs.Tabs}").AppendFullDecl(property, UhtPropertyTextType.ExportMember, false).Append(";\r\n");
 				}
-			}
-			return builder;
-		}
-
-		private StringBuilder AppendPropertiesDecl(StringBuilder builder, UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
-		{
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				if (properties.IsEmpty)
-				{
-					builder.Append($"{tabs.Tabs}static consteval FProperty* GetFirstProperty() {{ return nullptr; }}\r\n");
-				}
-				else
-				{
-					builder.AppendInstances(properties, (builder, property, propertyIndex) =>
-					{
-						context.PropertyIndex = propertyIndex;
-						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#if WITH_VERSE_VM");
-							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
-							{
-								context.LegacyMode = UhtLegacyMode.LegacyProperty;
-								builder.AppendConstInitDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-							}
-							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-							UhtProperty.AppendConstInitDecl(builder, property, identifier, tabs, "VRestValueProperty");
-							builder.AppendLine("#else");
-						}
-						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
-						builder.AppendConstInitDecl(property, context, identifier, tabs);
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#endif");
-						}
-					});
-
-					// declare consteval function to provide first property for constructor unconditionally - body will be empty if there are no properties
-					builder.Append($"{tabs.Tabs}static consteval FProperty* GetFirstProperty();\r\n");
-
-					// for properties which have more than one 'next' property depending on preprocessor definitions, define a function to return the correct property
-					builder.AppendInstances(properties, (builder, property, propertyIndex) =>
-					{
-						builder.AppendNextFunction(propertyNexts!, propertyIndex, tabs);
-					});
-				}
-			}
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				builder.AppendInstances(properties,
-					builder => { },
-					(builder, property, _) =>
-					{
-						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#if WITH_VERSE_VM");
-							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
-							{
-								context.LegacyMode = UhtLegacyMode.LegacyProperty;
-								builder.AppendParamsDecl(property, context, identifier.AppendSuffix("_Legacy"), tabs);
-							}
-							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-							UhtProperty.AppendParamsDecl(builder, identifier, tabs, "FVerseValuePropertyParams");
-							builder.AppendLine("#else");
-						}
-						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
-						builder.AppendParamsDecl(property, context, identifier, tabs);
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#endif");
-						}
-					},
-					builder => builder.Append($"{tabs.Tabs}static const UECodeGen_Private::FPropertyParamsBase* const PropPointers[];\r\n")
-					);
-			}
-
-			return builder;
-		}
-
-		private StringBuilder AppendPropertiesDefs(StringBuilder builder, UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
-		{
-			if (properties.IsEmpty)
-			{
-				return builder;
-			}
-
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				builder.AppendInstances(properties, (builder, property, propertyIndex) =>
-				{
-					context.PropertyIndex = propertyIndex;
-					UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-					UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
-					if (emitMode != UhtVerseValueEmitMode.AsIs)
-					{
-						builder.AppendLine("#if WITH_VERSE_VM");
-						if (emitMode == UhtVerseValueEmitMode.WithLegacy)
-						{
-							context.LegacyMode = UhtLegacyMode.LegacyProperty;
-							builder.AppendConstInitDef(property, context, identifier.AppendSuffix("_Legacy"), (builder) => property.AppendConstInitPtr(builder, identifier, tabs, ""), "0", tabs);
-							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-							UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
-							context.LegacyMode = UhtLegacyMode.LegacyProperty;
-							property.AppendConstInitPtr(builder, identifier.AppendSuffix("_Legacy"), 0, ", ");
-							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-							UhtProperty.AppendConstInitDefEnd(builder, property, context);
-						}
-						else
-						{
-							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-							UhtProperty.AppendConstInitDefStart(builder, property, context, identifier, null, null, tabs, "VRestValueProperty");
-							builder.Append("nullptr, ");
-							UhtProperty.AppendConstInitDefEnd(builder, property, context);
-						}
-						builder.AppendLine("#else");
-					}
-					context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
-					builder.AppendConstInitDef(property, context, identifier, null, null, tabs);
-					if (emitMode != UhtVerseValueEmitMode.AsIs)
-					{
-						builder.AppendLine("#endif");
-					}
-				});
-
-				builder.AppendNextFunction(propertyNexts!, -1, tabs);
-			}
-			if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-				builder.AppendInstances(properties, 
-					(builder, property, _) =>
-					{
-						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#if WITH_VERSE_VM");
-							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
-							{
-								context.LegacyMode = UhtLegacyMode.LegacyProperty;
-								builder.AppendParamsDef(property, context, identifier.AppendSuffix("_Legacy"), "0", tabs);
-								context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-								UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseLegacyValue", true);
-								UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
-							}
-							else
-							{
-								context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-								UhtProperty.AppendParamsDefStart(builder, property, context, identifier, null, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseValue", true);
-								UhtProperty.AppendParamsDefEnd(builder, property, context, identifier);
-							}
-							builder.AppendLine("#else");
-						}
-						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
-						builder.AppendParamsDef(property, context, identifier, null, tabs);
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#endif");
-						}
-					});
-
-				builder.AppendInstances(properties, 
-					builder => builder.Append($"{tabs.Tabs}const UECodeGen_Private::FPropertyParamsBase* const UHT_STATICS::PropPointers[] = {{\r\n"),
-					(builder, property, _) =>
-					{
-						UhtCppIdentifier identifier = UhtNames.GetPropertyIdentifier(property);
-						UhtVerseValueEmitMode emitMode = property.VerseValueEmitMode;
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#if WITH_VERSE_VM");
-							if (emitMode == UhtVerseValueEmitMode.WithLegacy)
-							{
-								context.LegacyMode = UhtLegacyMode.LegacyProperty;
-								builder.AppendParamsPtr(property, context, identifier.AppendSuffix("_Legacy"), tabs + 1);
-							}
-							context.LegacyMode = UhtLegacyMode.LegacyRestValue;
-							UhtProperty.AppendParamsPtr(builder, identifier, tabs + 1);
-							builder.AppendLine("#else");
-						}
-						context.LegacyMode = UhtLegacyMode.NotLegacyProperty;
-						builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1);
-						if (emitMode != UhtVerseValueEmitMode.AsIs)
-						{
-							builder.AppendLine("#endif");
-						}
-					},
-					builder =>
-					{
-						builder.Append($"{tabs.Tabs}}};\r\n");
-						builder.Append($"{tabs.Tabs}static_assert(UE_ARRAY_COUNT(UHT_STATICS::PropPointers) < 2048);\r\n");
-					});
 			}
 			return builder;
 		}
@@ -2853,7 +2655,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.AppendConditionalMetaData(classObj, UhtNames.TypeId, context, properties, 1);
 
-				AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
+				UhtCodeGeneratorProperty.AppendPropertiesDecl(builder, context, properties, propertyNexts.Nexts, 1);
 
 				if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport))
 				{
@@ -3013,7 +2815,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// Define the statics object
 			{
-				AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
+				UhtCodeGeneratorProperty.AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
 
 				// Dependent singletons
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
