@@ -201,7 +201,7 @@ namespace MeshReflection
 			NewProp.Type            = uLang::CUTF8String("mesh_part");
 			NewProp.Name            = FULangConversionUtils::FStringToULangStr(MeshPartStringName);
 			NewProp.Value           = uLang::CUTF8String("%s{}", *MeshPartClassName);
-			NewProp.AccessLevel     = Verse::AssetReflection::EAccessLevel::Public;
+			NewProp.AccessLevel     = Verse::AssetReflection::EAccessLevel::EpicInternal;
 			NewProp.bIsVar          = false;
 			NewProp.bIsReplicated   = false;
 			NewProp.bIsExperimental = true;
