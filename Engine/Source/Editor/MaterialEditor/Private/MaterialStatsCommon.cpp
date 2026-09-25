@@ -714,6 +714,39 @@ void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatfo
 	OutInfo.LWCUsage.StrDescription = LWCMessage;
 	OutInfo.LWCUsage.StrDescriptionLong = LWCMessage;
 
+	// Estimated share of the material's math that resolved to half precision, counted in scalar components rather than
+	// in operations, so a float3 multiply weighs three times a scalar one.
+	uint32 NumHalfComponents = 0;
+	uint32 NumFullComponents = 0;
+	MaterialResource->GetEstimatedPrecisionUsage(NumHalfComponents, NumFullComponents);
+
+	// Either full precision mode makes the MaterialFloat types compile as plain float, so whatever the translator resolved
+	// to half never reaches the shader as half and the share below would only mislead.
+	const EMaterialFloatPrecisionMode FloatPrecisionMode = MaterialResource->GetMaterialFloatPrecisionMode();
+	bool bFullFloatPrecision = false;
+	bool bFullPrecisionInMaterial = false;
+	FMaterial::GetOutputPrecision(ShaderPlatform, FloatPrecisionMode, bFullFloatPrecision, bFullPrecisionInMaterial);
+
+	const uint32 NumTotalComponents = NumHalfComponents + NumFullComponents;
+	if (bFullFloatPrecision || bFullPrecisionInMaterial)
+	{
+		OutInfo.HalfPrecisionUsage.StrDescription = TEXT("Float Precision Mode = Full");
+		OutInfo.HalfPrecisionUsage.StrDescriptionLong = FloatPrecisionMode == MFPM_Default
+			? TEXT("Float Precision Mode = Full: MaterialFloat types are defined as plain float, so there is no half precision usage.  The mode comes from the project setting, as the material's Mode is 'Default'")
+			: TEXT("Float Precision Mode = Full: MaterialFloat types are defined as plain float, so there is no half precision usage.  The mode is set on the material (Details > Mobile > Float Precision Mode)");
+	}
+	else if (NumTotalComponents > 0)
+	{
+		const float HalfPercent = 100.0f * (float)NumHalfComponents / (float)NumTotalComponents;
+		OutInfo.HalfPrecisionUsage.StrDescription = FString::Printf(TEXT("%.1f%%"), HalfPercent);
+		OutInfo.HalfPrecisionUsage.StrDescriptionLong = FString::Printf(TEXT("%.1f%% half precision math: %u of %u scalar component operations"), HalfPercent, NumHalfComponents, NumTotalComponents);
+	}
+	else
+	{
+		OutInfo.HalfPrecisionUsage.StrDescription = TEXT("N/A");
+		OutInfo.HalfPrecisionUsage.StrDescriptionLong = TEXT("No precision-resolved math to report (the legacy translator does not produce this estimate)");
+	}
+
 	if (MaterialResource->GetGameThreadShaderMap())
 	{
 		// Add number of preshaders and stats

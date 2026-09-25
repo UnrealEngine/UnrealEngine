@@ -2640,15 +2640,12 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			FFileHelper::SaveStringToFile(*MaterialUsh, *(MaterialDebugDir / TEXT("Material.ush")));
 		}
 
-		if (const UMaterialInterface* MaterialInterface = Material->GetMaterialInterface())
+		if (const FMaterialInsights* Insights = Material->GetMaterialInsights())
 		{
-			if (const FMaterialInsights* Insights = MaterialInterface->MaterialInsight.Get())
+			if (!Insights->IRString.IsEmpty())
 			{
-				if (!Insights->IRString.IsEmpty())
-				{
-					IFileManager::Get().MakeDirectory(*MaterialDebugDir, true);
-					FFileHelper::SaveStringToFile(Insights->IRString, *(MaterialDebugDir / TEXT("MaterialIR.txt")));
-				}
+				IFileManager::Get().MakeDirectory(*MaterialDebugDir, true);
+				FFileHelper::SaveStringToFile(Insights->IRString, *(MaterialDebugDir / TEXT("MaterialIR.txt")));
 			}
 		}
 	}

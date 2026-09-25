@@ -51,6 +51,26 @@ static TAutoConsoleVariable<int32> CVarMaterialPrecisionBackwardProp(
 	TEXT("     cost reduction, but may require explicit markup in many places to counteract it."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMaterialPrecisionTexCoordFull(
+	TEXT("r.Material.Translator.PrecisionTexCoordFull"),
+	1,
+	TEXT("Whether the new material translator attempts to force texture coordinate math to full precision.\n")
+	TEXT("  0: Off.  Texture coordinates resolve like any other math.\n")
+	TEXT("  1: On (Default).  Texture coordinates propagate full precision backwards through the expression tree.\n")
+	TEXT("     In practice, TexCoord and World Position (used for spatially derived texture coordinates) are already\n")
+	TEXT("     full precision, making this often have no effect on the generated HLSL, as these leaf values will have\n")
+	TEXT("     propagated full precision forward.  However, more exotic TexCoord math (for example, based on normals)\n")
+	TEXT("     can end up half, and this more conservative setting forces cases like those to full precision as well.\n"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarMaterialPrecisionFmodMaxHalfConstant(
+	TEXT("r.Material.Translator.PrecisionFmodMaxHalfConstant"),
+	256.0f,
+	TEXT("Largest constant fmod/modulo divisor for which the new material translator may demote the result of an\n")
+	TEXT("unbounded (e.g. Time or world position dependent) input to half precision.  Default 256.  A non-constant\n")
+	TEXT("divisor has no statically known range, and is treated as unbounded, regardless of this CVar."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("r.Material.Translator.DebugDump"),
 	0,
@@ -320,9 +340,67 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 // Precision resolution
 //////////////////////////////////////////////////////////////////////////////////////////
 
-// Returns true for operators whose mathematical output range is intrinsically bounded regardless of input magnitude,
-// and therefore safe to demote to half even when the input came from a Time-dependent (unbounded) subexpression.
-static bool IsBoundedOutputOperator(const MIR::FValue* Value)
+// How an operator constrains the output range of an otherwise unbounded (e.g. Time-dependent) subexpression.
+enum class EBoundedOutputKind : uint8
+{
+	// The output magnitude still grows with the input, so Unbounded keeps propagating through this value.
+	Unbounded,
+
+	// The output range is statically known and narrow enough to hold in half: the value absorbs Unbounded and
+	// is demoted to half.
+	BoundedHalf,
+
+	// The output range is statically known but too wide to hold in half at useful resolution: the value still
+	// absorbs Unbounded (a finite range means downstream math no longer needs the unbounded treatment) but stays
+	// at full precision itself.
+	BoundedFull,
+};
+
+// Returns the largest absolute component value of a constant, or max float if not a constant, with the assumption
+// that dynamic values could have arbitrary range.
+static float GetConstantMaxMagnitude(const MIR::FValue* Value)
+{
+	if (const MIR::FComposite* Composite = Value->As<MIR::FComposite>())
+	{
+		float MaxMagnitude = 0.0f;
+		for (const MIR::FValue* Component : Composite->GetComponents())
+		{
+			MaxMagnitude = FMath::Max(MaxMagnitude, GetConstantMaxMagnitude(Component));
+		}
+		return MaxMagnitude;
+	}
+
+	if (const MIR::FConstant* Constant = Value->As<MIR::FConstant>())
+	{
+		switch (Constant->Type.GetPrimitive().ScalarKind)
+		{
+			case MIR::EScalarKind::Integer:	return FMath::Abs(static_cast<float>(Constant->Integer));
+			case MIR::EScalarKind::Float:	return FMath::Abs(Constant->Float);
+			case MIR::EScalarKind::Double:	return FMath::Abs(static_cast<float>(Constant->Double));
+			default: break;
+		}
+	}
+
+	return TNumericLimits<float>::Max();
+}
+
+// Classifies the output range of fmod / modulo, whose bound is the divisor rather than a fixed range like sin/cos/frac/step.
+static EBoundedOutputKind GetFmodOutputKind(const MIR::FValue* Divisor)
+{
+	if (!Divisor || !Divisor->IsConstant())
+	{
+		return EBoundedOutputKind::Unbounded;
+	}
+
+	const float MaxHalfConstant = CVarMaterialPrecisionFmodMaxHalfConstant.GetValueOnAnyThread();
+	return GetConstantMaxMagnitude(Divisor) <= MaxHalfConstant ? EBoundedOutputKind::BoundedHalf : EBoundedOutputKind::BoundedFull;
+}
+
+// Returns how an operator bounds its output, for operators whose mathematical output range is constrained regardless of
+// input magnitude, and therefore able to absorb an input that came from a Time-dependent (unbounded) subexpression.
+// Everything but fmod / modulo has a fixed range that always fits half; those two are bounded by their divisor and so
+// are classified from it.
+static EBoundedOutputKind GetBoundedOutputKind(const MIR::FValue* Value)
 {
 	if (const MIR::FOperator* Operator = Value->As<MIR::FOperator>())
 	{
@@ -332,16 +410,17 @@ static bool IsBoundedOutputOperator(const MIR::FValue* Value)
 			case MIR::UO_Frac:
 			case MIR::UO_Saturate:
 			case MIR::UO_Sin:
-			case MIR::BO_Fmod:
-			case MIR::BO_Modulo:
 			case MIR::BO_Step:
 			case MIR::TO_Smoothstep:
-				return true;
+				return EBoundedOutputKind::BoundedHalf;
+			case MIR::BO_Fmod:
+			case MIR::BO_Modulo:
+				return GetFmodOutputKind(Operator->BArg);
 			default:
-				return false;
+				return EBoundedOutputKind::Unbounded;
 		}
 	}
-	return false;
+	return EBoundedOutputKind::Unbounded;
 }
 
 // Whether the operand at OperandIndex on Value should suppress precision propagation.  TO_Select's first operand
@@ -427,12 +506,23 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 		}
 	}
 
-	if (bIsUnbounded && IsBoundedOutputOperator(Value))
+	// Whether this value absorbed Time-dependence into a range that fits half precision.  Only meaningful once
+	// Analysis_BoundedOutput has been set below.
+	bool bBoundedOutputFitsHalf = false;
+
+	if (bIsUnbounded)
 	{
 		// Bounded ops absorb Time-dependence, and set the the Analysis_BoundedOutput flag to suppress precision
-		// narrowing casts that would otherwise be emitted for operands.
-		Value->Flags |= MIR::EValueFlags::Analysis_BoundedOutput;
-		bIsUnbounded = false;
+		// narrowing casts that would otherwise be emitted for operands.  Note that absorbing the flag and being
+		// demoted to half are separate decisions: an fmod by a large constant bounds the range (so it absorbs)
+		// without that range being representable in half (so it stays full, see BoundedFull below).
+		const EBoundedOutputKind BoundedOutputKind = GetBoundedOutputKind(Value);
+		if (BoundedOutputKind != EBoundedOutputKind::Unbounded)
+		{
+			Value->Flags |= MIR::EValueFlags::Analysis_BoundedOutput;
+			bIsUnbounded = false;
+			bBoundedOutputFitsHalf = (BoundedOutputKind == EBoundedOutputKind::BoundedHalf);
+		}
 	}
 
 	if (bIsUnbounded)
@@ -469,11 +559,17 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 		return;
 	}
 
-	// Values that just absorbed Time-dependence are automatically demoted to half.  If the user wants these ops to stay
-	// full, they can explicitly mark them as Full to prevent this behavior, exiting the function before this point.
+	// Values that just absorbed Time-dependence are automatically demoted to half, unless the range they absorbed into
+	// is too wide for half to represent usefully (an fmod / modulo by a large constant divisor), in which case the value
+	// keeps the flag but stays full.  If the user wants a bounded op to stay full regardless, they can explicitly mark it
+	// as Full, exiting the function before this point.  Either way operand precision inheritance is skipped: the range
+	// the op imposes on its output, not its inputs, is what decides the result precision.
 	if (Value->HasFlags(MIR::EValueFlags::Analysis_BoundedOutput))
 	{
-		Value->Flags |= MIR::EValueFlags::Analysis_Half;
+		if (bBoundedOutputFitsHalf)
+		{
+			Value->Flags |= MIR::EValueFlags::Analysis_Half;
+		}
 		return;
 	}
 
@@ -609,6 +705,14 @@ static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 		return false;
 	}
 
+	if (Value->HasFlags(MIR::EValueFlags::Analysis_BoundedOutput) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half))
+	{
+		// A bounded-output op the forward pass deliberately left Full: either the author marked it Full, or the range it
+		// bounded an unbounded input into is too wide for half (fmod by a large constant divisor).  Both are decisions
+		// about what this value can represent, so they're a barrier like other explicit markup.
+		return false;
+	}
+
 	if (GetAggregateSubscriptWithPrecisionMarkup(Value))
 	{
 		// A read out of an aggregate attribute that declares a precision is pinned by that declaration, and so is a
@@ -663,6 +767,43 @@ static bool BackwardPass_VotesOnOperands(const MIR::FValue* Value)
 			return false;
 		default:
 			return true;
+	}
+}
+
+// Stamps a Full vote onto the texture coordinate operands of a texture fetch, so the whole subexpression feeding
+// the coordinate is promoted to full precision by default (unless user markup overrides it).
+static void BackwardPass_SeedTexCoordFull(MIR::FValue* Value)
+{
+	// The analytical derivatives are included alongside the coordinate itself.  MipValue is excluded -- it's a mip index, not a coordinate.
+	MIR::FValue* Coords[3] = {};
+
+	if (const MIR::FTextureRead* TextureRead = Value->As<MIR::FTextureRead>())
+	{
+		Coords[0] = TextureRead->TexCoord;
+		Coords[1] = TextureRead->TexCoordDdx;
+		Coords[2] = TextureRead->TexCoordDdy;
+	}
+	else if (const MIR::FVTPageTableRead* PageTableRead = Value->As<MIR::FVTPageTableRead>())
+	{
+		// Virtual texture fetches resolve their physical address on the page table read, so that's where the
+		// authored coordinate lands; the FTextureRead that samples the physical page hangs off it.
+		Coords[0] = PageTableRead->TexCoord;
+		Coords[1] = PageTableRead->TexCoordDdx;
+		Coords[2] = PageTableRead->TexCoordDdy;
+	}
+	else
+	{
+		return;
+	}
+
+	for (MIR::FValue* Coord : Coords)
+	{
+		// Constants adopt the precision of whatever they're used with, and non-float coordinates (integer texel
+		// loads, or the LWC coordinate FApplyAddressMode demotes) have no half form to be promoted out of.
+		if (Coord && Coord->Type.IsFloat() && !Coord->IsConstant())
+		{
+			Coord->PrecisionFlags |= MIR::EPrecisionFlags::BackwardVotedFull;
+		}
 	}
 }
 
@@ -1913,9 +2054,9 @@ struct MIR::Internal::FModuleAnalyzer
 		return Module->IsValid();
 	}
 
-		// Collects every value reachable from the entry-point outputs in forward dependency order (operands before
-		// the values that use them). The result is shared by the backward precision pass (which walks it in reverse)
-		// and the texture-read reconcile pass (which walks it forward). This way the traversal is only built once
+	// Collects every value reachable from the entry-point outputs in forward dependency order (operands before
+	// the values that use them). The result is shared by the backward precision pass (which walks it in reverse)
+	// and the texture-read reconcile pass (which walks it forward). This way the traversal is only built once
 	// TODO:  Could potentially build this array in the original analysis pass, to save a bit of perf.
 	void CollectForwardDependencies(TArray<MIR::FValue*>& OutOrder) const
 	{
@@ -1974,51 +2115,57 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 	}
 
-		// Module-wide backward precision propagation pass. Walks the IR in reverse order from entry-point outputs
-		// and lets each consumer's resolved precision pull its operands' precision in the same direction: a Half
-		// consumer demotes still-unconstrained operands to Half, a Full consumer promotes them.  Acts as a no-op
-		// on values with explicit user precision markup, Time-dependent values (forced Full), "leaf" kinds whose
-		// precision is implicitly determined, and uniform expressions.  Currently gated by CVar
-		// r.Material.Translator.PrecisionBackwardProp for tech art evaluation purposes, with three modes -- disabled,
-		// full only, and full plus half propagation.  TODO:  finalize on one mode, for consistency!
-		// OrderedValues is the forward dependency ordering from CollectForwardDependencies, walked in reverse here
+	// Module-wide backward precision propagation pass. Walks the IR in reverse order from entry-point outputs
+	// (and potentially texture coordinate sinks if r.Material.Translator.PrecisionTexCoordFull is set)
+	// and lets each consumer's resolved precision pull its operands' precision in the same direction: a Half
+	// consumer demotes still-unconstrained operands to Half, a Full consumer promotes them.  Acts as a no-op
+	// on values with explicit user precision markup, Time-dependent values (forced Full), "leaf" kinds whose
+	// precision is implicitly determined, and uniform expressions.  Currently gated by CVar
+	// r.Material.Translator.PrecisionBackwardProp for tech art evaluation purposes, with three modes -- disabled,
+	// full only, and full plus half propagation.  TODO:  finalize on one mode, for consistency!
+	// OrderedValues is the forward dependency ordering from CollectForwardDependencies, walked in reverse here
 	void PerformBackwardPrecisionPropagation(const TArray<MIR::FValue*>& OrderedValues)
 	{
 		const int32 Mode = CVarMaterialPrecisionBackwardProp.GetValueOnAnyThread();
-		if (!Module || Mode <= 0)
+		const bool bTexCoordFull = CVarMaterialPrecisionTexCoordFull.GetValueOnAnyThread() != 0;
+		if (!Module || (Mode <= 0 && !bTexCoordFull))
 		{
 			return;
 		}
 
+		// Mode 0: consumer-driven propagation off entirely.  The walk still runs when the texture coordinate seed
+		//         is enabled, in which case texture fetches are the only vote sources in the module.
 		// Mode 1: Full consumers promote their operands, Half consumers leave operands alone.
 		// Mode 2: Full promotes AND Half demotes (full bidirectional propagation).
+		const bool bConsumerPropagation = (Mode > 0);
 		const bool bAllowHalfDemotion = (Mode >= 2);
 
 		// Walk sinks-first, leaves-last. OrderedValues is in forward dependency order, so iterate it in reverse
-		// Each step has two phases:
+		// Each step has three phases:
 		//    (a) If this value is adjustable, look at the vote flags stamped onto its PrecisionFlags
 		//        by already-processed consumers and update Analysis_Half.  Full wins on conflict,
 		//        matching the forward pass's bias.
-		//    (b) Stamp a BackwardVotedHalf / BackwardVotedFull bit (based on this value's current/just-
+		//    (b) If this value is a texture fetch, stamp BackwardVotedFull on its coordinate operands.
+		//    (c) Stamp a BackwardVotedHalf / BackwardVotedFull bit (based on this value's current/just-
 		//        updated Analysis_Half) onto each of its float operands. Operands already processed
 		//        won't re-decide; only operands further down the dependency order will read the bit.
 		//
 		// Propagation only originates at nodes carrying user intent (explicit precision markup or material
-		// outputs), and cascades from there.
+		// outputs) or at a texture fetch's coordinate operands, and cascades from there.
 		constexpr MIR::EPrecisionFlags VotedHalf = MIR::EPrecisionFlags::BackwardVotedHalf;
 		constexpr MIR::EPrecisionFlags VotedFull = MIR::EPrecisionFlags::BackwardVotedFull;
 
 		// Precision seed mask consulted by the seed gate inside the loop. A value participates as a vote source
 		// only if any of these bits is set on its PrecisionFlags:
-		//   - FullRequested: explicit Full markup (and the Full half of mixed Half+Full markup) -- always.
+		//   - FullRequested: explicit Full markup (and the Full half of mixed Half+Full markup).
 		//   - HalfRequested: explicit Half markup, only honored in Mode 2 (Half demotion enabled).
 		//   - MaterialOutput: this value is the Arg of an FSetMaterialOutput, stamped at emit time.
 		//   - BackwardVotedFull / BackwardVotedHalf (the latter only honored in Mode 2): an upstream
 		//     seed touched this value during this pass, so it cascades the propagation one more level.
+		// The first three are consumer-driven and drop out in Mode 0.  BackwardVotedFull handles texture coordinates.
 		const MIR::EPrecisionFlags SeedOrVoteMask =
-			MIR::EPrecisionFlags::FullRequested
-			| MIR::EPrecisionFlags::MaterialOutput
-			| VotedFull
+			VotedFull
+			| (bConsumerPropagation ? (MIR::EPrecisionFlags::FullRequested | MIR::EPrecisionFlags::MaterialOutput) : MIR::EPrecisionFlags::None)
 			| (bAllowHalfDemotion ? (MIR::EPrecisionFlags::HalfRequested | VotedHalf) : MIR::EPrecisionFlags::None);
 
 		for (int32 OrderIndex = OrderedValues.Num() - 1; OrderIndex >= 0; --OrderIndex)
@@ -2037,6 +2184,14 @@ struct MIR::Internal::FModuleAnalyzer
 				}
 				// If neither bit is set (or VotedHalf is set but Mode 1 ignores it), Value had no live
 				// float consumer asking for a different precision -- leave the forward decision in place.
+			}
+
+			if (bTexCoordFull)
+			{
+				// Texture fetches seed a Full vote onto their coordinate operands when r.Material.Translator.PrecisionTexCoordFull=1,
+				// not gated by BackwardPass_VotesOnOperands.  The operands are further down the dependency order, so they're visited
+				// later in this same reverse walk and will both consume the vote and cascade it.
+				BackwardPass_SeedTexCoordFull(Value);
 			}
 
 			if (!BackwardPass_VotesOnOperands(Value))
@@ -2090,6 +2245,63 @@ struct MIR::Internal::FModuleAnalyzer
 				Operand->PrecisionFlags |= VoteBit;
 			}
 		}
+	}
+
+	// Stamps EValueFlags::Analysis_HalfOperand on every value whose operand list carries half precision, and sums the
+	// resolved precision of the material's math into the compilation output, for the editor's stats grid.
+	//
+	// The counts are in scalar components (a float3 multiply counts three, a scalar add one) rather than in instructions,
+	// so the ratio approximates the share of the material's ALU width that runs at half precision instead of just how
+	// many nodes did.  Only counts operators on float or double, and ignores preshaders that run on the CPU.  This is a
+	// very rough estimate, as it doesn't count math outside what MIR generates, such as framework, custom HLSL, or
+	// utility functions called by expressions.  However, most of that is stuff the user can't influence, so it could
+	// be seen as a "feature" that it only measures generated code the user can affect.
+	void CountPrecisionUsage(const TArray<MIR::FValue*>& OrderedValues)
+	{
+		uint32 NumHalfComponents = 0;
+		uint32 NumFullComponents = 0;
+
+		for (MIR::FValue* Value : OrderedValues)
+		{
+			// Resolve whether any operand already carries half precision.  Done for every value, not just the operators
+			// counted below, because the flag's consumers query it on any kind of instruction they emit.
+			for (const MIR::FValue* Use : Value->GetUses())
+			{
+				// Non-float operands (bools, ints, doubles, textures, samplers, ...) carry no half precision, and
+				// constants adopt the precision of the expression they land in rather than contributing one of their own.
+				if (!Use || !Use->Type.IsFloat() || Use->IsConstant())
+				{
+					continue;
+				}
+
+				if (Use->HasFlags(MIR::EValueFlags::Analysis_Half))
+				{
+					Value->SetFlags(MIR::EValueFlags::Analysis_HalfOperand);
+					break;
+				}
+			}
+
+			if (!Value->IsA(MIR::VK_Operator) || !Value->Type.IsAnyFloat() || Value->HasFlags(MIR::EValueFlags::Preshader))
+			{
+				continue;
+			}
+
+			// An operator runs at half only when Analysis_Half is set AND one of its operands already resolved half.
+			const bool bRunsAtHalfPrecision = Value->HasFlags(MIR::EValueFlags::Analysis_Half | MIR::EValueFlags::Analysis_HalfOperand);
+
+			const uint32 NumComponents = (uint32)Value->Type.GetPrimitive().NumComponents();
+			if (bRunsAtHalfPrecision)
+			{
+				NumHalfComponents += NumComponents;
+			}
+			else
+			{
+				NumFullComponents += NumComponents;
+			}
+		}
+
+		Module->GetCompilationOutput().NumHalfPrecisionMathComponents = NumHalfComponents;
+		Module->GetCompilationOutput().NumFullPrecisionMathComponents = NumFullComponents;
 	}
 
 		// Reconciles each LDR-classified texture binding's declared element-type precision (Texture2D<min16float4> vs Texture2D)
@@ -2455,6 +2667,12 @@ struct MIR::Internal::FModuleAnalyzer
 
 		// Reconcile each LDR texture binding's declared element-type precision with the resolved precision of its sample sites, so the emitted _Prec/non-_Prec call always agrees with the Texture2D<...> element type
 		ReconcileTextureReadPrecision(OrderedValues);
+
+		// Precision is final here (forward pass, backward propagation and texture read reconciliation are all done), so
+		// the per-value Analysis_HalfOperand flag can be resolved and the half/full math mix summed for the editor's
+		// stats grid.  Must stay after every pass that can move Analysis_Half, and before the flag's consumers
+		// (FinalizeConnectionInsightPrecision below, and the HLSL translator).
+		CountPrecisionUsage(OrderedValues);
 
 		// With precision analysis done, update bIsHalf from each producing value's Analysis_Half flag,
 		// so the graph editor can color half-precision wires.

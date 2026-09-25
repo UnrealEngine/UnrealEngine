@@ -544,16 +544,8 @@ FMaterialInsightsResult ExtractMaterialInsights(
 				continue;
 			}
 
-			UMaterialInterface* ResourceMI = Resource->GetMaterialInterface();
-			if (!ResourceMI)
-			{
-				FMaterialInsightFailure& Failure = Result.Failed.AddDefaulted_GetRef();
-				Failure.Path = Path;
-				Failure.Reason = TEXT("no_material_resource_material_interface");
-				continue;
-			}
-
-			const FMaterialInsights* Insights = ResourceMI->MaterialInsight.Get();
+			// GetMaterialExpressionSource above translated this resource, which is what captures its insights.
+			const FMaterialInsights* Insights = Resource->GetMaterialInsights();
 			if (!Insights)
 			{
 				FMaterialInsightFailure& Failure = Result.Failed.AddDefaulted_GetRef();

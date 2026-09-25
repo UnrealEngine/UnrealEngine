@@ -127,12 +127,7 @@ public:
 	virtual FString GetMaterialUsageDescription() const override { return FString::Printf(TEXT("FMatExpressionPreview %s"), Expression.IsValid() ? *Expression->GetName() : TEXT("NULL")); }
 	virtual bool IsPreview() const override { return true; }
 
-	/**
-	 * FMatExpressionPreview points to the the main material that owns the previewed expression, not a separate material
-	 * this resource owns.  Translating this thumbnail preview shouldn't write to insights, as that would be overwriting
-	 * the main material's full graph insights, blanking wire colors not reachable from the node until the next editing
-	 * action that refreshes the UX.
-	 */ 
+	/** Thumbnail previews exist one per previewed graph node, and nothing reads insights off them. */
 	virtual bool ShouldWriteMaterialInsights() const override { return false; }
 
 	virtual bool IsTwoSided() const override { return false; }
@@ -451,10 +446,18 @@ public:
 private:
 	/**
 	 * Recompiles the working material (regenerating its FMaterialInsights) and repaints wire colors, in response to
-	 * an external dependency change (e.g. a material function this material uses was re-Applied).  Runs from Tick via
-	 * bPendingInsightRefresh so multiple notifications coalesce.
+	 * something outside the graph invalidating what was captured: an external dependency change (e.g. a material function
+	 * this material uses was re-Applied), or a material quality level change.  Runs from Tick via bPendingInsightRefresh
+	 * so multiple notifications coalesce.
 	 */
-	void RefreshInsightsFromDependencyChange();
+	void RefreshMaterialInsights();
+
+	/**
+	 * Watches GetCachedScalabilityCVars().MaterialQualityLevel and requests an insights refresh when it changes.  There is
+	 * no engine delegate for this: SetMaterialQualityLevel only broadcasts SceneMaterialsModifiedEvent, which misses the
+	 * scalability settings UI and console paths, so polling from Tick is necessary to catch everything.
+	 */
+	void CheckMaterialQualityLevelChanged();
 
 public:
 
@@ -485,8 +488,11 @@ public:
 	/** Set to true when modifications have been made to the material */
 	bool bMaterialDirty;
 
-	/** Set by NotifyExternalMaterialChange; consumed on the next Tick to refresh insights/wire colors from a dependency change. */
+	/** Set by NotifyExternalMaterialChange and CheckMaterialQualityLevelChanged; consumed on the next Tick to refresh insights/wire colors. */
 	bool bPendingInsightRefresh = false;
+
+	/** Material quality level observed on the previous Tick, used by CheckMaterialQualityLevelChanged to detect a change. */
+	EMaterialQualityLevel::Type LastObservedMaterialQualityLevel = EMaterialQualityLevel::Num;
 
 	/** Set to true if stats should be displayed from the preview material. */
 	bool bStatsFromPreviewMaterial;
@@ -1039,6 +1045,11 @@ private:
 	void OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 
 	/**
+	 * Re-reads the graph's pin markup from the newly previewed shader platform's insights.
+	 */
+	void OnPreviewShaderPlatformChanged(EShaderPlatform NewShaderPlatform);
+
+	/**
 	 * Perform a deep copy of all expressions within the given graph.
 	 *
 	 * @param	CopyGraph, graph whose expression's need a deep copy
@@ -1228,6 +1239,9 @@ private:
 	/** Delegate handles for FWorldDelegates registrations. */
 	FDelegateHandle OnWorldCleanupDelegateHandle;
 	FDelegateHandle OnPostWorldCleanupDelegateHandle;
+
+	/** Delegate handle for the editor's preview shader platform change delegate, points to OnPreviewShaderPlatformChanged. */
+	FDelegateHandle PreviewShaderPlatformChangedHandle;
 
 	/** The text for the number of shaders in the material. */
 	TSharedPtr<STextBlock> NumShadersText;

@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/MemStack.h"
+#include "RHIShaderPlatform.h"
 #include "Shader/ShaderTypes.h"
 
 struct FExpressionInput;
@@ -110,7 +111,4 @@ struct FMaterialInsights
 	FString NewHLSLCode;
 
     FMaterialInsights();
-
-	/// Clears all insight data.
-    void Empty();
 };

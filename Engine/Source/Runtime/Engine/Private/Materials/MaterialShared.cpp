@@ -3734,6 +3734,22 @@ void FMaterial::CacheGivenTypes(const TArray<const FVertexFactoryType*>& VFTypes
 	}
 }
 
+// Whether translating a material for ShaderPlatform should capture insights for the editor UI.
+//
+// Feature levels compiled for all materials are the editor's own plus, while a preview platform is active, the previewed
+// one.  Check if the ShaderPlatform passed in matches one of those platforms, going through GShaderPlatformForFeatureLevel
+// to remap from feature level to platform.  The goal is to avoid generating Insights for platforms compiled for stats only.
+static bool ShouldCaptureMaterialInsights(EShaderPlatform ShaderPlatform)
+{
+	bool bShouldCapture = false;
+	UMaterialInterface::IterateOverActiveFeatureLevels([&bShouldCapture, ShaderPlatform](ERHIFeatureLevel::Type FeatureLevel)
+	{
+		bShouldCapture |= (GShaderPlatformForFeatureLevel[FeatureLevel] == ShaderPlatform);
+	});
+
+	return bShouldCapture;
+}
+
 bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStaticParameterSet& InStaticParameters, const ITargetPlatform* InTargetPlatform, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
 	FTranslateMaterialParams Params;
@@ -3749,13 +3765,14 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 	Params.OutCompileErrors = &CompileErrors;
 	Params.OutErrorExpressions = &ErrorExpressions;
 
-	// MaterialInsights is an editor-only diagnostic payload. Skip during cook, and skip for resources that don't own
-	// their interface's insights (e.g. FMatExpressionPreview).
-	UMaterialInterface* Interface = GetMaterialInterface();
-	if (Interface != nullptr && !IsRunningCookCommandlet() && ShouldWriteMaterialInsights())
+	// MaterialInsights is an editor-only diagnostic payload, kept on the resource that produced it.  Skip during cook, skip
+	// for resources that are never inspected (preview thumbnails), and skip shader platforms the editor has no way to display
+	// (see ShouldCaptureMaterialInsights), typically those compiled only for stats.
+	if (GetMaterialInterface() != nullptr && !IsRunningCookCommandlet() && ShouldWriteMaterialInsights() && ShouldCaptureMaterialInsights(GetShaderPlatform()))
 	{
-		Interface->MaterialInsight.Reset(new FMaterialInsights);
-		Params.TargetInsights = Interface->MaterialInsight.Get();
+		// Discard whatever the previous translation captured; these insights describe this translation only.
+		MaterialInsights = MakePimpl<FMaterialInsights>();
+		Params.TargetInsights = MaterialInsights.Get();
 	}
 
 	return TranslateMaterialToHLSL(Params, OutCompilationOutput, OutMaterialEnvironment);
@@ -4640,6 +4657,17 @@ void FMaterialResource::GetEstimatedLWCFuncUsages(FLWCUsagesArray& UsagesVS, FLW
 	if (const FMaterialShaderMap* ShaderMap = GetGameThreadShaderMap())
 	{
 		ShaderMap->GetEstimatedLWCFuncUsages(UsagesVS, UsagesPS, UsagesCS);
+	}
+}
+
+void FMaterialResource::GetEstimatedPrecisionUsage(uint32& OutHalfComponents, uint32& OutFullComponents) const
+{
+	OutHalfComponents = 0;
+	OutFullComponents = 0;
+
+	if (const FMaterialShaderMap* ShaderMap = GetGameThreadShaderMap())
+	{
+		ShaderMap->GetEstimatedPrecisionUsage(OutHalfComponents, OutFullComponents);
 	}
 }
 

@@ -54,12 +54,17 @@ enum class EValueFlags : uint16
 	// Analysis resolved precision -- if set, half precision, otherwise full precision.
 	Analysis_Half = 1 << 7,
 
+	// Analysis result: at least one of this value's operands resolved to half precision (EValueFlags::Analysis_Half).
+	// Stamped by the analyzer's final precision walk (CountPrecisionUsage), so consumers can read it instead of
+	// re-deriving it from the operand list.
+	Analysis_HalfOperand = 1 << 8,
+
 	// Analysis marker for an operation whose output range is intrinsically bounded (e.g. sin/cos return
-	// [-1, 1], frac / fmod return a bounded fraction). Set when the operation absorbs a Time-dependent
-	// input (the bounded result fits in half precision even though the input does not).  The translator
-	// uses this to specify that precision-narrowing casts should apply on the result assignment, and
-	// not on the operands, so the operation itself runs at full precision.
-	Analysis_BoundedOutput = 1 << 8,
+	// [-1, 1], frac / fmod return a bounded fraction). Set when the operation absorbs a Time or world position
+	// dependent input, meaning the result has a statically known range even though the input does not.  That
+	// absorption is where Unbounded propagation stops, and usually triggers an automatic cast to half, with an
+	// exception for fmod / modulo ops with a large or dynamic divisor that would lose too much precision as half.
+	Analysis_BoundedOutput = 1 << 9,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);

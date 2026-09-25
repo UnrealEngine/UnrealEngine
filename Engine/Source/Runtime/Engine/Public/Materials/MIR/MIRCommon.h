@@ -158,6 +158,9 @@ enum class EPrecisionFlags : uint8
 	// to the frame delta (~0.016s at 60 fps), which is lost within a few seconds at half precision, and world position.  Propagated by
 	// the analyzer until a bounded-output operator is reached, at which point EValueFlags::Analysis_BoundedOutput is set, indicating
 	// that the instruction in question should run on its inputs at full precision, but its output can be demoted to half precision.
+	// fmod / modulo are the exception to "regardless of the input magnitude": their output range is their divisor, so they only stop
+	// the propagation when that divisor is a constant, and only demote to half when it is within
+	// r.Material.Translator.PrecisionFmodMaxHalfConstant (see GetFmodOutputKind in MIRModuleAnalyzer.cpp).
 	// The flag is seeded on the leaf externs that produce these values (see EmitGameTime/EmitRealTime/EmitWorldPosition in
 	// MaterialExpressionsToMIRCommon.cpp).  If the user wants to prevent the resulting auto-demotion at a bounded-output operator,
 	// they can manually override precision on the relevant node.

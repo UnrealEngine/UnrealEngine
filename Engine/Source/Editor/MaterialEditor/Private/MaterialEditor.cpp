@@ -777,6 +777,9 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 	bPreviewStaticSwitches = false;
 	bPreviewFeaturesChanged = true;
 
+	// Seed the quality level watcher so opening the editor doesn't read as a change and force a recompile on the first Tick.
+	LastObservedMaterialQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+
 	// Register our commands. This will only register them if not previously registered
 	FGraphEditorCommands::Register();
 	FMaterialEditorCommands::Register();
@@ -1028,6 +1031,9 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 	OnWorldCleanupDelegateHandle = FWorldDelegates::OnWorldCleanup.AddSP(this, &FMaterialEditor::OnWorldCleanup);
 	OnPostWorldCleanupDelegateHandle = FWorldDelegates::OnPostWorldCleanup.AddSP(this, &FMaterialEditor::OnPostWorldCleanup);
 
+	// Follow the editor's preview shader platform, so the graph can update wire markup based on the active platform.
+	PreviewShaderPlatformChangedHandle = CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().AddSP(this, &FMaterialEditor::OnPreviewShaderPlatformChanged);
+
 	if (OriginalMaterial->bUsedAsSpecialEngineMaterial)
 	{
 		FSuppressableWarningDialog::FSetupInfo Info(
@@ -1128,6 +1134,12 @@ FMaterialEditor::~FMaterialEditor()
 	{
 		FWorldDelegates::OnPostWorldCleanup.Remove(OnPostWorldCleanupDelegateHandle);
 		OnPostWorldCleanupDelegateHandle.Reset();
+	}
+
+	if (PreviewShaderPlatformChangedHandle.IsValid())
+	{
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewShaderPlatformChangedHandle);
+		PreviewShaderPlatformChangedHandle.Reset();
 	}
 
 	// Notify other editors if this material editor has a post process named output, which may affect their preview
@@ -2096,10 +2108,12 @@ FLinearColor FMaterialEditor::GetWorldCentricTabColorScale() const
 
 void FMaterialEditor::Tick( float InDeltaTime )
 {
+	CheckMaterialQualityLevelChanged();
+
 	if (bPendingInsightRefresh)
 	{
 		bPendingInsightRefresh = false;
-		RefreshInsightsFromDependencyChange();
+		RefreshMaterialInsights();
 	}
 
 	UpdateMaterialPlatformStats();
@@ -8696,6 +8710,14 @@ void FMaterialEditor::OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool
 	MaterialStatsManager->SignalMaterialChanged();
 }
 
+void FMaterialEditor::OnPreviewShaderPlatformChanged(EShaderPlatform NewShaderPlatform)
+{
+	if (Material != nullptr && Material->MaterialGraph != nullptr)
+	{
+		Material->MaterialGraph->UpdatePinTypes();
+	}
+}
+
 bool FMaterialEditor::CheckExpressionRemovalWarnings(const TArray<UEdGraphNode*>& NodesToRemove)
 {
 	FString FunctionWarningString;
@@ -9201,7 +9223,20 @@ void FMaterialEditor::NotifyExternalMaterialChange()
 	bPendingInsightRefresh = true;
 }
 
-void FMaterialEditor::RefreshInsightsFromDependencyChange()
+void FMaterialEditor::CheckMaterialQualityLevelChanged()
+{
+	const EMaterialQualityLevel::Type CurrentQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+	if (CurrentQualityLevel == LastObservedMaterialQualityLevel)
+	{
+		return;
+	}
+
+	LastObservedMaterialQualityLevel = CurrentQualityLevel;
+
+	bPendingInsightRefresh = true;
+}
+
+void FMaterialEditor::RefreshMaterialInsights()
 {
 	if (!Material)
 	{

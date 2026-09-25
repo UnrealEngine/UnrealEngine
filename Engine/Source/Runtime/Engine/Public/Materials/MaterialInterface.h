@@ -69,7 +69,6 @@ struct FParameterChannelNames;
 enum EShaderPlatform : uint16;
 struct FSubstrateCompilationConfig;
 class UMaterialExpressionCustomOutput;
-struct FMaterialInsights;
 struct FStreamingRenderAssetPrimitiveInfo;
 
 typedef TArray<FMaterialResource*> FMaterialResourceDeferredDeletionArray;
@@ -1594,10 +1593,6 @@ public:
 	/** Helper function for building a Range from a given Shader Platform */
 	static FInt32Range BuildShaderPlatformRange(TOptional<EShaderPlatform> InShaderPlatform);
 	
-#if WITH_EDITOR
-	TUniquePtr<FMaterialInsights> MaterialInsight;
-#endif // WITH_EDITOR
-
 protected:
 	/** Returns a bitfield indicating which feature levels should be compiled for rendering. GMaxRHIFeatureLevel is always present */
 	ENGINE_API uint32 GetFeatureLevelsToCompileForRendering() const;

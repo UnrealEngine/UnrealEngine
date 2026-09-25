@@ -2760,8 +2760,8 @@ FString FHLSLMaterialTranslator::GetMaterialShaderCode()
 	MaterialSourceTemplateParams.Add({ TEXT("line_number"), FString::Printf(TEXT("%u"), MaterialTemplateLineNumberNew) });
 
 	// Copy generated code chunks to the insights object.
-	// MaterialInsight is not allocated during cook, so skip the copy when it is absent.
-	if (FMaterialInsights* const Insights = Material->GetMaterialInterface()->MaterialInsight.Get())
+	// Insights are not captured during cook, or for shader platforms the editor can't display, so skip the copy when absent.
+	if (FMaterialInsights* const Insights = Material->GetMaterialInsights())
 	{
 		Insights->Legacy_ShaderStringParameters = MaterialSourceTemplateParams;
 	}

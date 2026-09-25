@@ -405,24 +405,67 @@ struct FEntryPointCodeGen
 	bool bLastInstructionWasSetMaterialOutput{};
 
 	// Tracks whether the instruction currently being emitted was resolved to half precision.  Set by LowerInstruction at entry to the
-	// precision of the instruction being lowered, restored on exit.  LowerValue reads this to decide whether to insert a precision
-	// narrowing cast around any full-precision operand it emits.
+	// precision of the instruction being lowered, restored on exit.  Together with bCurrentConsumerHasHalfOperand below it forms the
+	// operand precision scope (IsCurrentOperandScopeHalf) that LowerValue reads to decide whether to insert a precision narrowing
+	// cast around any full-precision operand it emits.
 	bool bCurrentConsumerHalf{};
 
-	// Tracks whether the instruction currently being emitted was marked Analysis_BoundedOutput by the analyzer (e.g. sin/cos/frac/fmod
-	// that absorbed a Time-dependent operand). When set, the operand cast emitted by LowerValue is suppressed so the operand stays at
-	// its (Full) precision inside the op, and the precision narrowing happens only for the LHS on assignment.  Without this, sin(Time)
-	// marked Half would emit as sin(MaterialFloat(time)), truncating GameTime to half before the sin runs.
-	bool bCurrentConsumerBoundedOutput{};
+	// Tracks whether any operand of the instruction currently being emitted already resolved to half (see MIR::EValueFlags::Analysis_HalfOperand).
+	// A half instruction only narrows its operands when one of them is already half; with all-full operands the operation is emitted at
+	// full precision and the cast is applied on the result instead.
+	bool bCurrentConsumerHasHalfOperand{};
 
 	// When non-null, LowerBlock skips any instruction not present in this set.
 	// Used to emit only the subgraph reachable from a selected set of output values.
 	TSet<MIR::FValue const*> const* ReachableFilter = nullptr;
 
-	FEntryPointCodeGen(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration)
+	// When non-null, every emitted LWC helper (WS*) call is tallied here for the editor's material stats grid.
+	FMaterialCompilationOutput* LWCUsageOutput = nullptr;
+
+	FEntryPointCodeGen(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput = nullptr)
 	: Module { Module }
 	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
+	, LWCUsageOutput { LWCUsageOutput }
 	{}
+
+	// Records one emitted LWC helper call against the stage currently being generated, mirroring FHLSLMaterialTranslator::AddLWCFuncUsage
+	// so both translators feed the stats grid the same way: a tally of the WS* calls that actually reach the generated HLSL, counted once
+	// per emission (so a value inlined at three use sites counts three times, which is what the shader pays).  Previous-frame code is
+	// skipped for parity with the legacy translator, which treats it as non-actionable.
+	void AddLWCFuncUsage(ELWCFunctionKind Kind, uint32 Count = 1)
+	{
+		if (!LWCUsageOutput || bCompilingPreviousFrame)
+		{
+			return;
+		}
+
+		switch (CurrentStage)
+		{
+			case MIR::Stage_Vertex:  LWCUsageOutput->EstimatedLWCFuncUsagesVS[(int)Kind] += Count; break;
+			case MIR::Stage_Pixel:   LWCUsageOutput->EstimatedLWCFuncUsagesPS[(int)Kind] += Count; break;
+			case MIR::Stage_Compute: LWCUsageOutput->EstimatedLWCFuncUsagesCS[(int)Kind] += Count; break;
+			default: break;
+		}
+	}
+
+	// Maps an operator resolved to the LWC path (one of its arguments is double, so LowerOperator emits a WS* call) to the stat kind for that
+	// call.  Mirrors the WS* names chosen in LowerOperator; helpers without a dedicated kind (WSFmodDemote, WSMin, WSDot, the comparisons, ...)
+	// fall into Other, matching the legacy translator.
+	static ELWCFunctionKind GetLWCFuncKindForOperator(const MIR::FOperator* Operator)
+	{
+		switch (Operator->Op)
+		{
+			case MIR::BO_Add: return ELWCFunctionKind::Add;
+			case MIR::BO_Subtract: return ELWCFunctionKind::Subtract;
+			case MIR::BO_Divide: return ELWCFunctionKind::Divide;
+			case MIR::BO_Multiply: return ELWCFunctionKind::MultiplyVectorVector;
+			case MIR::BO_MatrixMultiply:
+				return (Operator->AArg->Type.IsMatrix() && Operator->BArg && Operator->BArg->Type.IsMatrix())
+					? ELWCFunctionKind::MultiplyMatrixMatrix
+					: ELWCFunctionKind::MultiplyVectorMatrix;
+			default: return ELWCFunctionKind::Other;
+		}
+	}
 
 	// Generates the HLSL reachable through ReachableValues, or the full entry point when null.
 	FResult GenerateEntryPoint(int32 ModuleEntryPointIndex, bool bPreviousFrame = false, TSet<MIR::FValue const*> const* ReachableValues = nullptr)
@@ -569,25 +612,26 @@ struct FEntryPointCodeGen
 		// The previous values are restored on return so nested inlined calls work correctly.
 		//
 		// Constants have no precision opinion of their own.  Instead, they need to inherit precision from the parent instruction
-		// referencing them, and so bCurrentConsumerHalf is deliberately not set for those.
+		// referencing them, and so the scope is deliberately left untouched for those.
 		const bool PrevConsumerHalf = bCurrentConsumerHalf;
-		const bool PrevConsumerBoundedOutput = bCurrentConsumerBoundedOutput;
+		const bool PrevConsumerHasHalfOperand = bCurrentConsumerHasHalfOperand;
 		if (!MIR::ConsumerImposesPrecisionOnOperands(Instr))
 		{
 			// Texture reads define their result precision through the sample function they call, not through their operands.
 			// Force a full precision consumer scope (rather than inheriting the caller's) so a texture read by a half
 			// consumer emits its UVs without an unwanted half precision cast.
 			bCurrentConsumerHalf = false;
+			bCurrentConsumerHasHalfOperand = false;
 		}
 		else if (!Instr->IsConstant())
 		{
 			bCurrentConsumerHalf = Instr->HasFlags(MIR::EValueFlags::Analysis_Half);
+			bCurrentConsumerHasHalfOperand = Instr->HasFlags(MIR::EValueFlags::Analysis_HalfOperand);
 		}
-		bCurrentConsumerBoundedOutput = Instr->HasFlags(MIR::EValueFlags::Analysis_BoundedOutput);
 		ON_SCOPE_EXIT
 		{
 			bCurrentConsumerHalf = PrevConsumerHalf;
-			bCurrentConsumerBoundedOutput = PrevConsumerBoundedOutput;
+			bCurrentConsumerHasHalfOperand = PrevConsumerHasHalfOperand;
 		};
 
 		switch (Instr->Kind)
@@ -669,17 +713,22 @@ struct FEntryPointCodeGen
 		EmitTypeAtPrecision(Instr->Type, Instr->HasFlags(MIR::EValueFlags::Analysis_Half));
 	}
 
-	// Determines whether a Value operand requires a precision-narrowing cast wrap.  Cast is needed only when a full operand
-	// feeds a half consumer (the half->full direction is an implicit free promote in HLSL).  Constants are skipped because
-	// numeric literals adopt the destination precision via HLSL's normal conversion rules.  BoundedOutput consumers suppress
-	// the cast entirely so the narrowing falls on the result via LHS narrowing rather than truncating the input.
+	// The precision the operands of the instruction currently being emitted are actually read at.  A half instruction only
+	// casts its operands to half when one of them is already half.  With all-full operands it runs at full precision instead
+	// and narrows only its result.  The goal is to achieve slightly more conservative precision behavior, but for binary
+	// operations, this can be a net performance win, as casts themselves cost ALU, and 2 full casts + 1 half op
+	// could cost more than 1 full op + 1 full cast.
+	bool IsCurrentOperandScopeHalf() const
+	{
+		return bCurrentConsumerHalf && bCurrentConsumerHasHalfOperand;
+	}
+
+	// Determines whether a Value operand requires a precision-narrowing cast wrap.  A cast is only needed when a full operand
+	// is read by a half operand scope (the half->full direction is an implicit free promote in HLSL).  Constants are skipped
+	// because numeric literals adopt the destination precision via HLSL's normal conversion rules.
 	bool ValueReferenceNeedsPrecisionCast(const MIR::FValue* Value) const
 	{
-		if (!bCurrentConsumerHalf)
-		{
-			return false;
-		}
-		if (bCurrentConsumerBoundedOutput)
+		if (!IsCurrentOperandScopeHalf())
 		{
 			return false;
 		}
@@ -689,6 +738,12 @@ struct FEntryPointCodeGen
 		}
 		if (Value->IsConstant())
 		{
+			return false;
+		}
+		if (EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::Unbounded))
+		{
+			// An unbounded operand (expression involving Time, world position, ...) has no half representation, so it is
+			// never narrowed, even alongside half operands.
 			return false;
 		}
 		TOptional<MIR::FPrimitive> Primitive = Value->Type.AsPrimitive();
@@ -771,6 +826,7 @@ struct FEntryPointCodeGen
 			case MIR::EScalarKind::Double:
 			{
 				FLargeWorldRenderScalar ConstantLWC(Constant->Double);
+				AddLWCFuncUsage(ELWCFunctionKind::Constructor);
 				Printer << TEXTVIEW("MakeLWCScalar(") << ConstantLWC.GetTile() << TEXTVIEW(", ") << ConstantLWC.GetOffset() << TEXTVIEW(")");
 				break;
 			}
@@ -968,6 +1024,8 @@ struct FEntryPointCodeGen
 		check(GlobalComponentOffset / 4 >= HalfHead);
 		const uint32 BufferSlotIndex = GlobalComponentOffset / 4 - HalfHead;
 		const TCHAR* UBName = GetMaterialUBName();
+
+		AddLWCFuncUsage(ELWCFunctionKind::Constructor);
 
 		if (UsedComponents == 1)
 		{
@@ -1175,7 +1233,9 @@ struct FEntryPointCodeGen
 
 			if (ArgPrimitiveType.IsDouble())
 			{
-				// Cast from LWC
+				// Cast from LWC - every branch below wraps the operand in a single WSDemote.
+				AddLWCFuncUsage(ELWCFunctionKind::Demote);
+
 				if (PrimitiveType.IsBoolean())
 				{
 					// Cast to bool requires a comparison with zero, outside the WSDemote
@@ -1195,7 +1255,9 @@ struct FEntryPointCodeGen
 			}
 			else if (PrimitiveType.IsDouble())
 			{
-				// Cast to LWC
+				// Cast to LWC - every branch below wraps the operand in a single WSPromote.
+				AddLWCFuncUsage(ELWCFunctionKind::Promote);
+
 				if (ArgPrimitiveType.IsBoolean())
 				{
 					// Cast from bool requires a select between 1.0f and 0.0f, inside the WSPromote
@@ -1349,8 +1411,8 @@ struct FEntryPointCodeGen
 		
 		if (bSameComponents && !PrimitiveType.IsDouble())
 		{
-			// Constants use the precision of their instruction scope, rather than their local flag.
-			const bool bIsHalf = Composite->IsConstant() ? bCurrentConsumerHalf : Composite->HasFlags(MIR::EValueFlags::Analysis_Half);
+			// Constants use the precision their instruction scope reads operands at, rather than their local flag.
+			const bool bIsHalf = Composite->IsConstant() ? IsCurrentOperandScopeHalf() : Composite->HasFlags(MIR::EValueFlags::Analysis_Half);
 
 			Printer << TEXTVIEW("(");
 			EmitTypeAtPrecision(Composite->Type, bIsHalf);
@@ -1359,6 +1421,7 @@ struct FEntryPointCodeGen
 		else if (bSameComponents && PrimitiveType.IsRowVector() && IsScalarToLWCVectorCast(Components[0]))
 		{
 			// Cast scalar to float vector, then promote, for example:  "WSPromote((float3)1.0f)"
+			AddLWCFuncUsage(ELWCFunctionKind::Promote);
 			Printer << TEXTVIEW("WSPromote") << TEXTVIEW("((float") << PrimitiveType.NumColumns << TEXTVIEW(")");
 			if (const MIR::FScalar* Scalar = Components[0]->As<MIR::FScalar>())
 			{
@@ -1397,11 +1460,13 @@ struct FEntryPointCodeGen
 			if (bAllTileValuesZero)
 			{
 				// Vector representable as regular floats (all tile values zero), call WSPromote on the offset vector
+				AddLWCFuncUsage(ELWCFunctionKind::Promote);
 				Printer << TEXTVIEW("WSPromote(");
 			}
 			else
 			{
 				// Vector needs tile values, call LWC constructor and generate tile vector, before generating offset vector below
+				AddLWCFuncUsage(ELWCFunctionKind::Constructor);
 				Printer << TEXTVIEW("MakeLWCVector") << Components.Num() << TEXTVIEW("(float") << Components.Num() << BeginArgs;
 				for (int32 Index = 0; Index < Components.Num(); Index++)
 				{
@@ -1424,6 +1489,7 @@ struct FEntryPointCodeGen
 			{
 				if (PrimitiveType.IsRowVector())
 				{
+					AddLWCFuncUsage(ELWCFunctionKind::Constructor);
 					Printer << TEXTVIEW("MakeWSVector") << BeginArgs;
 				}
 				else
@@ -1435,8 +1501,8 @@ struct FEntryPointCodeGen
 			}
 			else
 			{
-				// Constants use the precision of their instruction scope, rather than their local flag.
-				const bool bIsHalf = Composite->IsConstant() ? bCurrentConsumerHalf : Composite->HasFlags(MIR::EValueFlags::Analysis_Half);
+				// Constants use the precision their instruction scope reads operands at, rather than their local flag.
+				const bool bIsHalf = Composite->IsConstant() ? IsCurrentOperandScopeHalf() : Composite->HasFlags(MIR::EValueFlags::Analysis_Half);
 
 				EmitTypeAtPrecision(Composite->Type, bIsHalf);
 				Printer << BeginArgs;
@@ -1483,20 +1549,8 @@ struct FEntryPointCodeGen
 			PrintMaterialPropertyName(Printer, SetMaterialOutput->Property);
 		}
 
-		// Override the consumer precision to match the material output's specified precision.  The SetMaterialOutput instruction
-		// itself is void, and so LowerInstruction doesn't have access to an LHS type to fetch precision from.
-		const bool PrevConsumerHalf = bCurrentConsumerHalf;
-		if (SetMaterialOutput->Property < MP_MaterialAttributes)
-		{
-			if (const FMaterialAggregateAttribute* AttrInfo = MaterialAttributesAggregate::GetAttribute(SetMaterialOutput->Property))
-			{
-				bCurrentConsumerHalf = (AttrInfo->Precision == EMaterialAttributePrecision::Half);
-			}
-		}
-
 		Printer << TEXTVIEW(" = ") << LowerValue(SetMaterialOutput->Arg);
 
-		bCurrentConsumerHalf = PrevConsumerHalf;
 		bLastInstructionWasSetMaterialOutput = true;
 	}
 
@@ -1506,6 +1560,7 @@ struct FEntryPointCodeGen
 		if (Operator->Op == MIR::UO_LWCTile)
 		{
 			// Given input float3, generate LWC3 type with the given tile value and zero offset.
+			AddLWCFuncUsage(ELWCFunctionKind::Constructor);
 			Printer << TEXTVIEW("MakeLWCVector3(") << LowerValue(Operator->AArg) << TEXTVIEW(", 0)");
 			return;
 		}
@@ -1583,6 +1638,9 @@ struct FEntryPointCodeGen
 			FStringView OpString;
 			if (bIsDouble)
 			{
+				// Exactly one WS* call is emitted per double operator (bIsDouble forces the call form above), so tally it here.
+				AddLWCFuncUsage(GetLWCFuncKindForOperator(Operator));
+
 				// "Demotes LWC" indicates the given operator returns a non-LWC float, even if the input is LWC.  Besides that, comparison
 				// operators all return bool, instead of LWC, and a couple specific operators require specific inputs to always be non-LWC
 				// (second argument of Fmod, and third argument of Lerp).
@@ -1784,6 +1842,8 @@ struct FEntryPointCodeGen
 				FStringView LwcComponentsStr[] = { TEXTVIEW("WSGetX("), TEXTVIEW("WSGetY("), TEXTVIEW("WSGetZ("), TEXTVIEW("WSGetW(") };
 				check(Subscript->Index < ArgVectorType->NumComponents() && Subscript->Index < 4);
 
+				AddLWCFuncUsage(ELWCFunctionKind::Other);
+
 				Printer << LwcComponentsStr[Subscript->Index] << LowerValue(Subscript->Arg) << TEXTVIEW(")");
 			}
 			else
@@ -1827,7 +1887,9 @@ struct FEntryPointCodeGen
 
 		if (ArgPrimitiveType.IsDouble())
 		{
-			// Cast from LWC
+			// Cast from LWC - every branch below wraps the operand in a single WSDemote.
+			AddLWCFuncUsage(ELWCFunctionKind::Demote);
+
 			if (PrimitiveType.IsBoolean())
 			{
 				// Cast to bool requires a comparison with zero, outside the WSDemote
@@ -1847,7 +1909,9 @@ struct FEntryPointCodeGen
 		}
 		else if (PrimitiveType.IsDouble())
 		{
-			// Cast to LWC
+			// Cast to LWC - every branch below wraps the operand in a single WSPromote.
+			AddLWCFuncUsage(ELWCFunctionKind::Promote);
+
 			if (ArgPrimitiveType.IsBoolean())
 			{
 				// Cast from bool requires a select between 1.0f and 0.0f, inside the WSPromote
@@ -1910,6 +1974,8 @@ struct FEntryPointCodeGen
 		// The coordinate width selects the WSApplyAddressMode overload. ConvertTexCoordForSampling only routes two and
 		// three component coordinates here, as there is no four component overload for a cube array coordinate.
 		const int32 NumComponents = ApplyAddressMode->Type.GetPrimitive().NumColumns;
+
+		AddLWCFuncUsage(ELWCFunctionKind::Other);
 
 		Printer << TEXTVIEW("WSApplyAddressMode(") << LowerValue(ApplyAddressMode->Arg);
 		Printer << TEXTVIEW(", ") << AddressModeToString(ApplyAddressMode->AddressX);
@@ -2397,6 +2463,8 @@ struct FEntryPointCodeGen
 			if (PartialDerivative->Arg->Type.IsDouble())
 			{
 				// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
+				AddLWCFuncUsage(ELWCFunctionKind::Other);		// WSDdxDemote / WSDdyDemote
+				AddLWCFuncUsage(ELWCFunctionKind::Promote);
 				Printer << (PartialDerivative->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("WSPromote(WSDdxDemote(") : TEXTVIEW("WSPromote(WSDdyDemote(")) << LowerValue(PartialDerivative->Arg) << TEXTVIEW("))");
 			}
 			else
@@ -2497,6 +2565,7 @@ struct FEntryPointCodeGen
 				if (ParamType.IsDouble())
 				{
 					// LWC types get two values: first the value demoted to float, then the raw LWC value
+					AddLWCFuncUsage(ELWCFunctionKind::Demote);
 					Printer << TEXTVIEW("WSDemote(") << LowerValue(Call->Arguments[i]) << TEXTVIEW("), ");
 				}
 
@@ -2840,14 +2909,14 @@ struct FEntryPointCodeGen
 	}
 
 	// Matches legacy by keeping WPO out of the shared vertex attribute evaluation.
-	static FString GenerateWorldPositionOffsetGetterBody(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, MIR::FValue const* WorldPositionOffset, bool bPreviousFrame)
+	static FString GenerateWorldPositionOffsetGetterBody(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, MIR::FValue const* WorldPositionOffset, bool bPreviousFrame, FMaterialCompilationOutput* LWCUsageOutput)
 	{
 		if (!WorldPositionOffset)
 		{
 			return FString(TEXT("return float3(0, 0, 0)"));
 		}
 
-		FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration };
+		FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput };
 		CodeGen.GenerateGetterBody(WorldPositionOffset, MIR::Stage_Vertex, bPreviousFrame);
 		return MoveTemp(CodeGen.Printer.Buffer);
 	}
@@ -2910,9 +2979,9 @@ struct FEntryPointCodeGen
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
 {
-	FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration };
+	FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput };
 	FEntryPointCodeGen::FResult Result;
 
 	// World position offset gets its own function body rather than riding along in the vertex attribute blob, so that
@@ -2933,8 +3002,8 @@ static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, F
 	}
 
 	MIR::FValue const* WorldPositionOffset = WorldPositionOffsetOutput ? WorldPositionOffsetOutput->Arg : nullptr;
-	OutParameters.Add(TEXT("get_material_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, false));
-	OutParameters.Add(TEXT("get_material_previous_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, true));
+	OutParameters.Add(TEXT("get_material_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, false, LWCUsageOutput));
+	OutParameters.Add(TEXT("get_material_previous_world_position_offset_raw"), FEntryPointCodeGen::GenerateWorldPositionOffsetGetterBody(Module, MaterialAggregatesRequiringDeclaration, WorldPositionOffset, true, LWCUsageOutput));
 
 	TSet<MIR::FValue const*> ReachableVertexValues;
 	TSet<MIR::FValue const*> const* ReachableVertexFilter = nullptr;
@@ -2965,8 +3034,27 @@ static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, F
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
 }
 
-static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
 {
+	// The custom output getters below emit WS* helpers outside FEntryPointCodeGen, so they're tallied here instead.
+	// A getter runs in the stage its output frequency names, so attribute per-vertex outputs to VS and the rest to PS.
+	auto AddCustomOutputLWCFuncUsage = [LWCUsageOutput](MIR::EMaterialOutputFrequency Frequency, ELWCFunctionKind Kind)
+	{
+		if (!LWCUsageOutput)
+		{
+			return;
+		}
+
+		if (Frequency == MIR::EMaterialOutputFrequency::PerVertex)
+		{
+			LWCUsageOutput->EstimatedLWCFuncUsagesVS[(int)Kind] += 1;
+		}
+		else
+		{
+			LWCUsageOutput->EstimatedLWCFuncUsagesPS[(int)Kind] += 1;
+		}
+	};
+
 	// Generate the added fields of the structs FMaterialVertexParameters and FMaterialPixelParameters. Custom outputs
 	// land in whichever of the two matches their frequency and are computed and set by the function that calculates
 	// all material outputs (e.g. BaseColor). The arrays declared below are vertex-stage only.
@@ -3039,7 +3127,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 
 				Printer.Buffer.LeftChopInline(1); // GetterCG body has its own indentation; undo the tab OpenBlock added
 
-				FEntryPointCodeGen GetterCG(Module, MaterialAggregatesRequiringDeclaration);
+				FEntryPointCodeGen GetterCG(Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 				GetterCG.GenerateGetterBody(Output.ExpressionGetterArg, Stage);
 				Printer.Buffer.Append(GetterCG.Printer.Buffer);
 			}
@@ -3054,6 +3142,10 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 				const MIR::FType ReturnType = Output.Type.GetPrimitive().ToScalarKind(bIsLWC ? MIR::EScalarKind::Float : MIR::EScalarKind::Double);
 				const FStringView WrapperSuffix = bIsLWC ? TEXTVIEW("") : TEXTVIEW("_LWC");
 				const FStringView ConversionName = bIsLWC ? TEXTVIEW("WSDemote") : TEXTVIEW("WSPromote");
+
+				// The native getter above stays at native precision, so this wrapper is the getters' only conversion:
+				// exactly one WSDemote for an LWC output, one WSPromote for a non-LWC one.
+				AddCustomOutputLWCFuncUsage(Output.Frequency, bIsLWC ? ELWCFunctionKind::Demote : ELWCFunctionKind::Promote);
 
 				Printer << ReturnType << TEXTVIEW(" Get") << Output.Name << WrapperSuffix << Signature << OpenBlock;
 				Printer << TEXTVIEW("return ") << ConversionName << TEXTVIEW("(Get") << Output.Name << NativeSuffix << TEXTVIEW("(Parameters))") << EndOfStatement;
@@ -3695,8 +3787,8 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 	TArray<const UMaterialAggregate*> MaterialAggregatesRequiringDeclaration;
 	MaterialAggregatesRequiringDeclaration.Add(MaterialAttributesAggregate::Get());
 
-	GenerateStageEntryPoints(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
-	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
+	GenerateStageEntryPoints(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
+	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	MIR::MaterialCache::GenerateHLSL(Material, Module, OutShaderParameters);

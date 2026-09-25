@@ -12,6 +12,7 @@
 #include "Containers/ArrayView.h"
 #include "Misc/Guid.h"
 #include "Engine/EngineTypes.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
 #include "Misc/SecureHash.h"
@@ -81,6 +82,7 @@ class FMeshMaterialShaderMapLayout;
 struct FMaterialShaderTypes;
 struct FMaterialShaders;
 struct FMaterialCachedExpressionData;
+struct FMaterialInsights;
 class FShaderCompileJobStatus;
 class FShaderMapLayout;
 namespace MIR { struct FDebugDumpIRState; }
@@ -962,6 +964,8 @@ public:
 		NumUsedCustomInterpolatorScalars(0),
 		NumVirtualTextureFeedbackRequests(0),
 		NumPreshaderOutputs(0),
+		NumHalfPrecisionMathComponents(0),
+		NumFullPrecisionMathComponents(0),
 #endif
 		SubstrateMaterialCompilationOutput(),
 		UsedDBufferTextures(0),
@@ -1098,6 +1102,10 @@ public:
 
 	/** Number of output values for new translator.  Zero for the legacy translator -- use UniformPreshaders.Num() instead. */
 	LAYOUT_FIELD_EDITORONLY(uint16, NumPreshaderOutputs);
+
+	/** Estimated half / full precision math usage, counted in scalar components. */
+	LAYOUT_FIELD_EDITORONLY(uint32, NumHalfPrecisionMathComponents);
+	LAYOUT_FIELD_EDITORONLY(uint32, NumFullPrecisionMathComponents);
 
 	/** The Substrate material layout */
 	LAYOUT_FIELD(FSubstrateMaterialCompilationOutput, SubstrateMaterialCompilationOutput);
@@ -1954,6 +1962,13 @@ public:
 	}
 	ENGINE_API void GetEstimatedLWCFuncUsageComplexity(uint32& LWCComplexityVS, uint32& LWCComplexityPS, uint32& LWCComplexityCS) const;
 
+	/** Estimated math precision mix, in scalar components.  Always zero when the material was built by the legacy translator. */
+	void GetEstimatedPrecisionUsage(uint32& OutHalfComponents, uint32& OutFullComponents) const
+	{
+		OutHalfComponents = GetContent()->MaterialCompilationOutput.NumHalfPrecisionMathComponents;
+		OutFullComponents = GetContent()->MaterialCompilationOutput.NumFullPrecisionMathComponents;
+	}
+
 	/** Only the legacy translator emits these; use FMaterial::GetPreshaderStats for a count that covers both translators. */
 	uint32 GetNumPreshaders() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet.UniformPreshaders.Num(); }
 #endif
@@ -2687,7 +2702,7 @@ public:
 
 	virtual bool IsPreview() const { return false; }
 
-	/** Whether translating this resource should (re)populate the editor FMaterialInsights on the material it references. */
+	/** Whether translating this resource should (re)populate the editor FMaterialInsights held by this resource. */
 	virtual bool ShouldWriteMaterialInsights() const { return true; }
 
 	ENGINE_API const FMaterialCachedExpressionData& GetCachedExpressionData() const;
@@ -2698,6 +2713,12 @@ public:
 #if WITH_EDITOR
 
 	virtual bool IsUsedForMaterialStats() const { return false; }
+
+	/**
+	 * Returns the insights captured by this resource's last translation, or null if it has never been translated with
+	 * insights enabled (see ShouldWriteMaterialInsights) or a translation is still in flight after a recompile.
+	 */
+	FMaterialInsights* GetMaterialInsights() const { return MaterialInsights.Get(); }
 
 	/**
 	* Called when compilation of an FMaterial finishes, after the GameThreadShaderMap is set and the render command to set the RenderThreadShaderMap is queued
@@ -3078,7 +3099,7 @@ public:
 	virtual const FMaterialLayersFunctions* GetMaterialLayers() const { return nullptr; }
 
 	/** Get the float precision mode for the material and shader taking into account any project wide precision values */
-	static void GetOutputPrecision(EShaderPlatform ShaderPlatform, EMaterialFloatPrecisionMode FloatPrecisionMode, bool& bFullFloatPrecision, bool& bFullPrecisionInMaterial);
+	ENGINE_API static void GetOutputPrecision(EShaderPlatform ShaderPlatform, EMaterialFloatPrecisionMode FloatPrecisionMode, bool& bFullFloatPrecision, bool& bFullPrecisionInMaterial);
 
 protected:
 	UE_DEPRECATED(6.0, "Renamed to GetShaderMapForCurrentThread, which is now public.")
@@ -3196,6 +3217,8 @@ private:
 	TRefCountPtr<FSharedShaderCompilerEnvironment> RenderingThreadPendingCompilerEnvironment;
 
 	FString DebugGroupName;
+
+	TPimplPtr<FMaterialInsights> MaterialInsights;
 #endif // WITH_EDITOR
 
 	/** 
@@ -3349,6 +3372,7 @@ public:
 	ENGINE_API uint32 GetEstimatedNumVirtualTextureLookups() const;
 	using FLWCUsagesArray = TStaticArray<uint16, (int)ELWCFunctionKind::Max>;
 	ENGINE_API void GetEstimatedLWCFuncUsages(FLWCUsagesArray& UsagesVS, FLWCUsagesArray& UsagesPS, FLWCUsagesArray& UsagesCS) const;
+	ENGINE_API void GetEstimatedPrecisionUsage(uint32& OutHalfComponents, uint32& OutFullComponents) const;
 #endif
 	ENGINE_API uint32 GetNumVirtualTextureStacks() const;
 

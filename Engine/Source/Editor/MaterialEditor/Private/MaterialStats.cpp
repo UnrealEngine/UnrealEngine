@@ -22,6 +22,7 @@
 #include "IMaterialEditor.h"
 #include "MaterialEditorSettings.h"
 #include "ShaderCompiler.h"
+#include "UnrealEngine.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"
@@ -32,6 +33,7 @@
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "MaterialStats"
 
@@ -483,12 +485,24 @@ bool FShaderPlatformSettings::CachePendingShaders()
 
 FMaterialStats::~FMaterialStats()
 {
+	if (PreviewShaderPlatformChangedHandle.IsValid())
+	{
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewShaderPlatformChangedHandle);
+		PreviewShaderPlatformChangedHandle.Reset();
+	}
+
 	SaveSettings();
 }
 
 void FMaterialStats::Initialize(IMaterialEditor* InMaterialEditor, const bool bShowMaterialInstancesMenu, const bool bAllowIgnoringCompilationErrors)
 {
 	MaterialEditor = InMaterialEditor;
+
+	// The HLSL window shows the code of the previewed shader platform, so re-extract it whenever that platform changes.
+	PreviewShaderPlatformChangedHandle = CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().AddSP(this, &FMaterialStats::OnPreviewShaderPlatformChanged);
+
+	// Seed the quality level watcher so the first Update() doesn't read as a change.
+	LastObservedMaterialQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 
 	StatsGrid = MakeShareable(new FMaterialStatsGrid(AsShared()));
 
@@ -1111,6 +1125,10 @@ FString FMaterialStats::GetShadersStats() const
 
 void FMaterialStats::Update()
 {
+	// Ahead of the early-outs below so the watcher keeps tracking the quality level even while the stats and code view
+	// tabs are closed, and so it doesn't report a stale change the next time one is opened.
+	CheckMaterialQualityLevelChanged();
+
 	const bool bNeedsUpdate = IsShowingStats() || IsCodeViewWindowActive();
 
 	// don't update materials if we don't need to verify derived MI's
@@ -2119,6 +2137,27 @@ void FMaterialStats::ComputeGridWarnings()
 	}
 }
 
+void FMaterialStats::OnPreviewShaderPlatformChanged(EShaderPlatform NewShaderPlatform)
+{
+	// UEditorEngine::SetPreviewPlatform recaches material shaders before broadcasting this, so the newly previewed
+	// platform's HLSL and insights are already captured or cached by the time we read them back here.
+	ExtractHLSLCode();
+}
+
+void FMaterialStats::CheckMaterialQualityLevelChanged()
+{
+	const EMaterialQualityLevel::Type CurrentQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+	if (CurrentQualityLevel == LastObservedMaterialQualityLevel)
+	{
+		return;
+	}
+
+	LastObservedMaterialQualityLevel = CurrentQualityLevel;
+
+	// Same treatment as the preview platform change handled above.
+	ExtractHLSLCode();
+}
+
 void FMaterialStats::ExtractHLSLCode()
 {
 	HLSLCode = TEXT("");
@@ -2130,10 +2169,16 @@ void FMaterialStats::ExtractHLSLCode()
 		return;
 	}
 
+	// Follow the editor's preview platform, so the code shown is the variant of the material the editor is previewing.
+	const EShaderPlatform ShaderPlatform = GEditor ? GEditor->GetActiveShaderPlatform() : GMaxRHIShaderPlatform;
+
+	// The resource is absent while the preview platform's shaders are still being cached; the tab refreshes when they land.
+	FMaterialResource* MaterialResource = MaterialInterface != nullptr ? MaterialInterface->GetMaterialResource(ShaderPlatform) : nullptr;
+
 	FString FullSource;
-	if (MaterialInterface != nullptr && MaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform)->GetMaterialExpressionSource(FullSource))
+	if (MaterialResource != nullptr && MaterialResource->GetMaterialExpressionSource(FullSource))
 	{
-		if (const FMaterialInsights* Insights = MaterialInterface->MaterialInsight.Get())
+		if (const FMaterialInsights* Insights = MaterialResource->GetMaterialInsights())
 		{
 			MaterialIR = Insights->IRString;
 

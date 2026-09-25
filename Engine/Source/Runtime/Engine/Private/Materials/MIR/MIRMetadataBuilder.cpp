@@ -213,15 +213,8 @@ static bool TryGetPrecisionFromConsumer(const MIR::FValue* Consumer, bool& bOutI
 		return true;
 	}
 
-	// A bounded-output op (a sin/cos/frac/fmod that absorbed an unbounded operand) runs its inputs at full precision
-	// and narrows only its own result, so a half result here does not mean the operand is read as half.
-	if (Consumer->HasFlags(MIR::EValueFlags::Analysis_BoundedOutput))
-	{
-		bOutIsHalf = false;
-		return true;
-	}
-
-	bOutIsHalf = Consumer->HasFlags(MIR::EValueFlags::Analysis_Half);
+	// A half consumer only reads its operands as half when at least one of its operands is already half.
+	bOutIsHalf = Consumer->HasFlags(MIR::EValueFlags::Analysis_Half | MIR::EValueFlags::Analysis_HalfOperand);
 	return true;
 }
 

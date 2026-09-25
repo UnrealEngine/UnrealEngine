@@ -90,6 +90,7 @@ enum class EShaderInfoType
 	ShaderCount,
 	PreShaderCount,
 	LWCUsage,
+	HalfPrecisionUsage,
 	GenericShaderStatistics,
 };
 
@@ -278,6 +279,15 @@ public:
 	void AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex) override;
 };
 
+/** this row will display the estimated share of half precision math in the material for a specified platform */
+class FStatsGridRow_HalfPrecisionUsage : public FStatsGridRow
+{
+public:
+	void CreateRow(TSharedPtr<FMaterialStats> StatsManager) override;
+
+	void AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex) override;
+};
+
 /** class that models the logical material stats grid */
 class FMaterialStatsGrid
 {
@@ -306,6 +316,7 @@ class FMaterialStatsGrid
 		Shaders,
 		PreShaders,
 		LWCUsage,
+		HalfPrecisionUsage,
 
 		VertexShader,
 		FragmentShader,

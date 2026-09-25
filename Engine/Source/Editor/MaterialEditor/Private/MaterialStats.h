@@ -30,6 +30,7 @@ struct FShaderStatsInfo
 	FContent ShaderCount;
 	FContent PreShaderCount;
 	FContent LWCUsage;
+	FContent HalfPrecisionUsage;
 	FString StrShaderErrors;
 
 	void Reset()
@@ -61,6 +62,9 @@ struct FShaderStatsInfo
 		LWCUsage.StrDescription = TEXT("Compiling...");
 		LWCUsage.StrDescriptionLong = TEXT("Compiling...");
 
+		HalfPrecisionUsage.StrDescription = TEXT("Compiling...");
+		HalfPrecisionUsage.StrDescriptionLong = TEXT("Compiling...");
+
 		StrShaderErrors.Empty();
 	}
 
@@ -89,6 +93,9 @@ struct FShaderStatsInfo
 
 		PreShaderCount.StrDescription.Empty();
 		PreShaderCount.StrDescriptionLong.Empty();
+
+		HalfPrecisionUsage.StrDescription.Empty();
+		HalfPrecisionUsage.StrDescriptionLong.Empty();
 
 		StrShaderErrors.Empty();
 	}
@@ -380,6 +387,12 @@ class FMaterialStats : public FGCObject, public TSharedFromThis<FMaterialStats>
 
 	TSharedPtr<FHLSLSyntaxHighlighterMarshaller> SyntaxHighlighter;
 
+	/** handle to the editor's preview shader platform change delegate, which the HLSL code view follows */
+	FDelegateHandle PreviewShaderPlatformChangedHandle;
+
+	/** material quality level observed on the previous Update(), used by CheckMaterialQualityLevelChanged to spot a change */
+	EMaterialQualityLevel::Type LastObservedMaterialQualityLevel = EMaterialQualityLevel::Num;
+
 private:
 	/** adds a specified platform in the grid widget for analysis; usually called from BuildShaderPlatformDB() */
 	TSharedPtr<FShaderPlatformSettings> AddShaderPlatform(const EPlatformCategoryType PlatformType, const EShaderPlatform PlatformID, const FName PlatformName, const bool bAllowCodeView, const FString& Description, const bool bAlwaysOn = false);
@@ -443,6 +456,12 @@ private:
 
 	/** extracts the HLSL code for analyzed material */
 	void ExtractHLSLCode();
+
+	/** re-extracts the HLSL code when the editor starts previewing a different shader platform */
+	void OnPreviewShaderPlatformChanged(EShaderPlatform NewShaderPlatform);
+
+	/** re-extracts the HLSL code when the material quality level changes (polled since the engine has no delegate) */
+	void CheckMaterialQualityLevelChanged();
 
 	/** use FMaterialStatsUtils::CreateMaterialStats() to create an instance of this class */
 	FMaterialStats() {}

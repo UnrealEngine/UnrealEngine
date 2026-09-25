@@ -33,6 +33,13 @@ public:
 
 	virtual bool IsUsedForMaterialStats() const override { return true; }
 
+	/**
+	 * The stats grid allocates one of these per (platform, quality level, derived material instance) just to report
+	 * shader counts, and nothing reads insights back off them -- the code view reads the resource it took the full
+	 * source from, which is a real material resource, not one of these.
+	 */
+	virtual bool ShouldWriteMaterialInsights() const override { return false; }
+
 	/** this will enable shader source extraction and pass paths to (eventual) offline shader compilers */
 	UE_API virtual void SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const override;
 };

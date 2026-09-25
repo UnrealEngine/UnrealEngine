@@ -96,7 +96,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x3DAA105A, 0xCEE24308, 0x90F79C02, 0x94BBF178);
+static FGuid const GMaterialIRTranslationDDCVersion(0x4B1E7AC9, 0x3D62F805, 0x9A07C41E, 0xE28B5D36);
 
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
@@ -587,6 +587,9 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 		.Material = Material,
 		.StaticParameters = Params.StaticParameters,
 		.TargetPlatform = Params.TargetPlatform,
+		// LWC usage stats are stored to OutCompilationOutput, rather than the module's own output, as TranslateMaterialToMIR already
+		// copied the latter out above, and this copy is the one serialized to DDC and read back by the material stats grid.
+		.LWCUsageOutput = &OutCompilationOutput,
 	};
 	Translation.Run(ShaderStringParameters, *OutMaterialEnvironment);
 

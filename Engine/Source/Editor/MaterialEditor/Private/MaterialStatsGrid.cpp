@@ -487,6 +487,35 @@ void FStatsGridRow_LWCUsage::AddPlatform(TSharedPtr<FMaterialStats> StatsManager
 /*end FStatsGridRow_LWCUsage functions*/
 /*==============================================================================================================*/
 
+/*==============================================================================================================*/
+/* FStatsGridRow_HalfPrecisionUsage functions*/
+
+void FStatsGridRow_HalfPrecisionUsage::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
+{
+	// static string in the descriptor column
+	TSharedPtr<FGridCell> HeaderCell = MakeShareable(new FGridCell_StaticString(TEXT("Half Math Ops"),
+		TEXT("Percentage of translator generated component-wise math ops that run at half precision.\nIgnores math in custom HLSL and utility functions, among other things.")));
+	HeaderCell->SetColor(FStyleColors::Foreground);
+	HeaderCell->SetContentBold(true);
+	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
+
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
+	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
+
+	FillPlatformCellsHelper(StatsManager);
+}
+
+void FStatsGridRow_HalfPrecisionUsage::AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex)
+{
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::HalfPrecisionUsage, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+
+	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
+	AddCell(ColumnName, Cell);
+}
+
+/*end FStatsGridRow_HalfPrecisionUsage functions*/
+/*==============================================================================================================*/
+
 /***********************************************************************************************************************/
 /*FShaderStatsGrid functions*/
 
@@ -685,6 +714,7 @@ void FMaterialStatsGrid::BuildRowIds()
 		BuildKeyAndInsert(ERowType::Shaders);
 		BuildKeyAndInsert(ERowType::PreShaders);
 		BuildKeyAndInsert(ERowType::LWCUsage);
+		BuildKeyAndInsert(ERowType::HalfPrecisionUsage);
 	}
 }
 
@@ -769,6 +799,11 @@ void FMaterialStatsGrid::BuildStaticRows()
 		TSharedPtr<FStatsGridRow> Row = MakeShareable(new FStatsGridRow_LWCUsage());
 		Row->CreateRow(StatsManager);
 		StaticRows.Add(ERowType::LWCUsage, Row);
+	}
+	{
+		TSharedPtr<FStatsGridRow> Row = MakeShareable(new FStatsGridRow_HalfPrecisionUsage());
+		Row->CreateRow(StatsManager);
+		StaticRows.Add(ERowType::HalfPrecisionUsage, Row);
 	}
 }
 
@@ -1122,6 +1157,9 @@ FString FGridCell_ShaderValue::InternalGetContent(bool bLongContent)
 
 		case EShaderInfoType::LWCUsage:
 			return bLongContent ? InstanceData.ShaderStatsInfo.LWCUsage.StrDescriptionLong : InstanceData.ShaderStatsInfo.LWCUsage.StrDescription;
+
+		case EShaderInfoType::HalfPrecisionUsage:
+			return bLongContent ? InstanceData.ShaderStatsInfo.HalfPrecisionUsage.StrDescriptionLong : InstanceData.ShaderStatsInfo.HalfPrecisionUsage.StrDescription;
 	}
 
 	return TEXT("");

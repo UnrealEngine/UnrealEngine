@@ -48,7 +48,6 @@
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Package.h"
 #include "ShaderCompiler.h"
-#include "Materials/MaterialInsights.h"
 #include "UnrealEngine.h"
 #include "UObject/ObjectEditorOptionalSupport.h"
 #include "UObject/ICookInfo.h"
@@ -2045,7 +2044,6 @@ uint32 UMaterialInterface::GetFeatureLevelsToCompileForRendering() const
 {
 	return FeatureLevelsToForceCompile | GetFeatureLevelsToCompileForAllMaterials();
 }
-
 
 void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 {
