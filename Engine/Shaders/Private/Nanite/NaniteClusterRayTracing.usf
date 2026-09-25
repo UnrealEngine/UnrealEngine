@@ -634,7 +634,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 	const FAllocateClustersRequest RequestData = AllocateClustersRequests[RequestIndex];
 
 	// count number of allocations required
-	uint NumRequiredBlocks = RequestData.NumClusters > 0 ? 1 : 0;
+	int NumRequiredBlocks = RequestData.NumClusters > 0 ? 1 : 0;
 	uint AllocationOffset = 0;
 
 	for (uint ClusterIndex = 0; ClusterIndex < RequestData.NumClusters; ++ClusterIndex)
@@ -655,6 +655,8 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		AllocationOffset += CLASSize;
 		AllocationOffset = ((AllocationOffset + CLASAlignment - 1) / CLASAlignment) * CLASAlignment;
 	}
+
+	checkSlow(NumRequiredBlocks >= 0);
 
 	FNaniteRayTracingPageData PageData = RWPageDataBuffer.Load<FNaniteRayTracingPageData>(RequestData.GPUPageIndex * uint(sizeof(FNaniteRayTracingPageData)));
 
@@ -689,7 +691,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 
 	// Calculate destination address of each cluster
 
-	uint AllocationIndex = uint(-1);
+	int AllocationIndex = -1;
 
 	for (uint ClusterIndex = 0; ClusterIndex < RequestData.NumClusters; ++ClusterIndex)
 	{
@@ -699,30 +701,30 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		const uint CLASSize = CLASSizes[CLASIndex];
 		check(CLASSize <= AllocationSize);
 
-		if (AllocationIndex == uint(-1) || AllocationOffset + CLASSize > AllocationSize)
+		if (AllocationIndex == -1 || AllocationOffset + CLASSize > AllocationSize)
 		{
+			check(FreeAllocationIndex > 0);
+			
 			// need new allocation
-			AllocationIndex = FreeAllocationIndex > 0 ? RWAllocator[FreeAllocationIndex] : uint(-1);
+			AllocationIndex = RWAllocator[FreeAllocationIndex];
 			AllocationOffset = 0;
 
 			--FreeAllocationIndex;
 		}
 
-		GPU_VIRTUAL_ADDRESS DstAddress = 0;
-		
-		if (AllocationIndex != uint(-1))
-		{
-			DstAddress = BaseAddress + AllocationIndex * AllocationSize + AllocationOffset;
+		check(AllocationIndex >= 0);
 
-			uint MoveIndex;
-			WaveInterlockedAddScalar_(RWMoveCount[0], 1, MoveIndex);
+		const GPU_VIRTUAL_ADDRESS DstAddress = BaseAddress + AllocationIndex * AllocationSize + AllocationOffset;
+		check(DstAddress != 0);
 
-			RWSrcAddresses[MoveIndex] = CLASAddresses[CLASIndex];
-			RWDstAddresses[MoveIndex] = DstAddress;
+		uint MoveIndex;
+		WaveInterlockedAddScalar_(RWMoveCount[0], 1, MoveIndex);
 
-			AllocationOffset += CLASSize;
-			AllocationOffset = ((AllocationOffset + CLASAlignment - 1) / CLASAlignment) * CLASAlignment;
-		}
+		RWSrcAddresses[MoveIndex] = CLASAddresses[CLASIndex];
+		RWDstAddresses[MoveIndex] = DstAddress;
+
+		AllocationOffset += CLASSize;
+		AllocationOffset = ((AllocationOffset + CLASAlignment - 1) / CLASAlignment) * CLASAlignment;
 
 		FNaniteRayTracingASData CLASData;
 		CLASData.Address = DstAddress;
