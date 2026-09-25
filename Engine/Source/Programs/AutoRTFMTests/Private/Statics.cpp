@@ -15,6 +15,109 @@
 #include <mutex>
 #include <thread>
 
+namespace
+{
+struct FLocalTLSTag {};
+struct FNamespaceTLSTag {};
+
+template <typename Tag>
+struct AUTORTFM_ENABLE FTransactionalTLS
+{
+	FTransactionalTLS()
+		: bWasClosedAtConstruction(AutoRTFM::IsClosed())
+		, bWasTransactionalAtConstruction(AutoRTFM::IsTransactional())
+		, Value(7)
+	{
+		++ConstructorCount;
+	}
+
+	~FTransactionalTLS()
+	{
+		++DestructorCount;
+	}
+
+	static int ConstructorCount;
+	static int DestructorCount;
+	bool bWasClosedAtConstruction;
+	bool bWasTransactionalAtConstruction;
+	int Value;
+};
+
+template <typename Tag> int FTransactionalTLS<Tag>::ConstructorCount = 0;
+template <typename Tag> int FTransactionalTLS<Tag>::DestructorCount = 0;
+
+using FLocalTransactionalTLS = FTransactionalTLS<FLocalTLSTag>;
+using FNamespaceTransactionalTLS = FTransactionalTLS<FNamespaceTLSTag>;
+
+AUTORTFM_ENABLE FORCENOINLINE static FLocalTransactionalTLS& GetLocalTransactionalTLS()
+{
+	static thread_local FLocalTransactionalTLS LocalTLS;
+	return LocalTLS;
+}
+
+// This is deliberately a namespace TLS object: its first access enters the
+// ABI-generated dispatcher rather than a static-local initializer directly.
+thread_local FNamespaceTransactionalTLS GTransactionalTLS;
+}
+
+TEST_CASE("Statics.TLS.InitializationIsOpenAndThreadLocal")
+{
+	// Use a fresh worker so this function-local TLS instance is first accessed
+	// from inside the abort lambda. Namespace TLS may be eagerly constructed as
+	// the worker starts, so its independent counters cannot disguise a local
+	// guard reentry.
+	const int ConstructorsBeforeLocalWorker = FLocalTransactionalTLS::ConstructorCount;
+	const int DestructorsBeforeLocalWorker = FLocalTransactionalTLS::DestructorCount;
+	std::thread LocalWorker([&]
+	{
+		const int ConstructorsBeforeLocalAbort = FLocalTransactionalTLS::ConstructorCount;
+		AutoRTFM::Testing::Abort([]
+		{
+			FLocalTransactionalTLS& LocalTLS = GetLocalTransactionalTLS();
+			REQUIRE(false == LocalTLS.bWasClosedAtConstruction);
+			REQUIRE(false == LocalTLS.bWasTransactionalAtConstruction);
+			REQUIRE(7 == LocalTLS.Value);
+			LocalTLS.Value = 99;
+			AutoRTFM::AbortTransaction();
+		});
+
+		// Aborting does not undo open initialization, and a retry/access must not
+		// construct a second instance. The write following initialization did roll
+		// back, however.
+		FLocalTransactionalTLS& LocalTLS = GetLocalTransactionalTLS();
+		REQUIRE(7 == LocalTLS.Value);
+		REQUIRE(ConstructorsBeforeLocalAbort + 1 == FLocalTransactionalTLS::ConstructorCount);
+	});
+	LocalWorker.join();
+	REQUIRE(ConstructorsBeforeLocalWorker + 1 == FLocalTransactionalTLS::ConstructorCount);
+	REQUIRE(DestructorsBeforeLocalWorker + 1 == FLocalTransactionalTLS::DestructorCount);
+
+	// Namespace TLS may be eagerly initialized by the platform before main, but
+	// accesses from a transaction must still roll back and remain thread-local.
+	AutoRTFM::Testing::Commit([]
+	{
+		++GTransactionalTLS.Value;
+	});
+	REQUIRE(8 == GTransactionalTLS.Value);
+
+	// A second thread gets its own namespace instance and destroys it once when
+	// it exits. Join before reading the counters, so this intentionally needs no
+	// atomics.
+	const int ConstructorsBeforeWorker = FNamespaceTransactionalTLS::ConstructorCount;
+	const int DestructorsBeforeWorker = FNamespaceTransactionalTLS::DestructorCount;
+	std::thread Worker([]
+	{
+		AutoRTFM::Testing::Commit([]
+		{
+			REQUIRE(7 == GTransactionalTLS.Value);
+			++GTransactionalTLS.Value;
+		});
+	});
+	Worker.join();
+	REQUIRE(ConstructorsBeforeWorker + 1 == FNamespaceTransactionalTLS::ConstructorCount);
+	REQUIRE(DestructorsBeforeWorker + 1 == FNamespaceTransactionalTLS::DestructorCount);
+}
+
 TEST_CASE("Statics.Int")
 {
 	auto GetAndIncrement = [] AUTORTFM_ENABLE
