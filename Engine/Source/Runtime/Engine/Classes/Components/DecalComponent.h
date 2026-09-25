@@ -65,6 +65,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Decal)
 	uint8 bDestroyOwnerAfterFade : 1;
 
+	/** If this is True, this decal won't be visible when the view actor is the component's owner, directly or indirectly. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
+	uint8 bOwnerNoSee : 1;
+
+	/** If this is True, this decal will only be visible when the view actor is the component's owner, directly or indirectly. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
+	uint8 bOnlyOwnerSee : 1;
+
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Decal")
 	ENGINE_API float GetFadeStartDelay() const;
 
@@ -111,6 +119,14 @@ public:
 	/** Sets the decal color. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Decal")
 	ENGINE_API void SetDecalColor(const FLinearColor& Color);
+
+	/** Changes the value of bOwnerNoSee. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Decal")
+	ENGINE_API void SetOwnerNoSee(bool bNewOwnerNoSee);
+
+	/** Changes the value of bOnlyOwnerSee. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Decal")
+	ENGINE_API void SetOnlyOwnerSee(bool bNewOnlyOwnerSee);
 
 	/** setting decal material on decal component. This will force the decal to reattach */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Components|Decal")

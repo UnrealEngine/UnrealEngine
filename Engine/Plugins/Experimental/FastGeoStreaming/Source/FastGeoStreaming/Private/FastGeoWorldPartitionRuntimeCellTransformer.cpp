@@ -1318,6 +1318,12 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has the 'Simulation Generates Hit Events' flag set"), *FastGeo::GetComponentShortName(PrimitiveComponent)); }};
 	}
 
+	UDecalComponent* DecalComponent = Cast<UDecalComponent>(InComponent);
+	if (DecalComponent && (DecalComponent->bOnlyOwnerSee || DecalComponent->bOwnerNoSee))
+	{
+		return { EFastGeoTransform::Reject, [DecalComponent] { return FString::Printf(TEXT("Decal component %s has the 'Only Owner See' or 'Owner No See' flag set"), *FastGeo::GetComponentShortName(DecalComponent)); } };
+	}
+
 	bool bIsSceneComponentVisible = SceneComponent->IsVisible() && !SceneComponent->GetOwner()->IsHidden();
 	bool bIsPrimitiveVisible = PrimitiveComponent && (PrimitiveComponent->bCastHiddenShadow || PrimitiveComponent->bAffectIndirectLightingWhileHidden || PrimitiveComponent->bRayTracingFarField);
 	bool bShouldAddToRenderScene = bIsSceneComponentVisible || bIsPrimitiveVisible;

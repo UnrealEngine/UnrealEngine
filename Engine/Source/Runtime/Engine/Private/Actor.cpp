@@ -2609,7 +2609,7 @@ void AActor::NotifyHit(class UPrimitiveComponent* MyComp, AActor* Other, class U
 	ReceiveHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
 }
 
-/** marks all PrimitiveComponents for which their Owner is relevant for visibility as dirty because the Owner of some Actor in the chain has changed
+/** marks all PrimitiveComponents and DecalComponents for which their Owner is relevant for visibility as dirty because the Owner of some Actor in the chain has changed
  * @param TheActor the actor to mark components dirty for
  */
 static void MarkOwnerRelevantComponentsDirty(AActor* TheActor)
@@ -2620,6 +2620,12 @@ static void MarkOwnerRelevantComponentsDirty(AActor* TheActor)
 		if (Primitive && Primitive->IsRegistered() && (Primitive->bOnlyOwnerSee || Primitive->bOwnerNoSee))
 		{
 			Primitive->MarkRenderStateDirty();
+		}
+
+		UDecalComponent* Decal = Cast<UDecalComponent>(Component);
+		if (Decal && Decal->IsRegistered() && (Decal->bOnlyOwnerSee || Decal->bOwnerNoSee))
+		{
+			Decal->MarkRenderStateDirty();
 		}
 	}
 

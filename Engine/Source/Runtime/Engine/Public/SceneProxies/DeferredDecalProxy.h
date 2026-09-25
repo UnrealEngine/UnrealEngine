@@ -49,6 +49,15 @@ private:
 	/** Whether or not the decal should be drawn in the editor. */
 	bool DrawInEditor;
 
+	/** Mirrors UDecalComponent::bOnlyOwnerSee. */
+	bool bOnlyOwnerSee = false;
+
+	/** Mirrors UDecalComponent::bOwnerNoSee. */
+	bool bOwnerNoSee = false;
+
+	/** Unique IDs of the actors which directly or indirectly own the component. Only populated when bOnlyOwnerSee or bOwnerNoSee is set. */
+	TArray<uint32> Owners;
+
 	FBoxSphereBounds Bounds;
 
 public:

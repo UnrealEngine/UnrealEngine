@@ -40,6 +40,8 @@ static TAutoConsoleVariable<float> CVarDecalFadeDurationScale(
 FDeferredDecalProxy::FDeferredDecalProxy(const UDecalComponent* InComponent)
 	: DrawInGame(InComponent->GetVisibleFlag() && !InComponent->bHiddenInGame)
 	, DrawInEditor(InComponent->GetVisibleFlag())
+	, bOnlyOwnerSee(InComponent->bOnlyOwnerSee)
+	, bOwnerNoSee(InComponent->bOwnerNoSee)
 	, InvFadeDuration(-1.0f)
 	, InvFadeInDuration(1.0f)
 	, FadeStartDelayNormalized(1.0f)
@@ -79,6 +81,14 @@ FDeferredDecalProxy::FDeferredDecalProxy(const UDecalComponent* InComponent)
 #if WITH_EDITOR
 		DrawInEditor &= !InComponent->GetOwner()->IsHiddenEd();
 #endif
+
+		if (bOnlyOwnerSee || bOwnerNoSee)
+		{
+			for (const AActor* CurrentOwner = InComponent->GetOwner(); CurrentOwner; CurrentOwner = CurrentOwner->GetOwner())
+			{
+				Owners.Add(CurrentOwner->GetUniqueID());
+			}
+		}
 	}
 }
 
@@ -222,6 +232,17 @@ bool FDeferredDecalProxy::IsShown( const FSceneView* View ) const
 			|| ( !View->bIsGameView && View->Family->EngineShowFlags.Game && !DrawInEditor )
 #endif
 			)
+		{
+			return false;
+		}
+
+		const bool bOwnersContain = View->ViewActor.IsPartOf(Owners);
+		if (bOnlyOwnerSee && !bOwnersContain)
+		{
+			return false;
+		}
+
+		if (bOwnerNoSee && bOwnersContain)
 		{
 			return false;
 		}
@@ -370,6 +391,24 @@ void UDecalComponent::SetDecalColor(const FLinearColor& InColor)
 	DecalColor = InColor;
 
 	MarkRenderStateDirty();
+}
+
+void UDecalComponent::SetOwnerNoSee(bool bNewOwnerNoSee)
+{
+	if (bOwnerNoSee != bNewOwnerNoSee)
+	{
+		bOwnerNoSee = bNewOwnerNoSee;
+		MarkRenderStateDirty();
+	}
+}
+
+void UDecalComponent::SetOnlyOwnerSee(bool bNewOnlyOwnerSee)
+{
+	if (bOnlyOwnerSee != bNewOnlyOwnerSee)
+	{
+		bOnlyOwnerSee = bNewOnlyOwnerSee;
+		MarkRenderStateDirty();
+	}
 }
 
 void UDecalComponent::SetDecalMaterial(class UMaterialInterface* NewDecalMaterial)
