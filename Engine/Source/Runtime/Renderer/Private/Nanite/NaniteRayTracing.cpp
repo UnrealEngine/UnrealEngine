@@ -2145,6 +2145,12 @@ namespace Nanite
 		for (auto& PageInfo : PendingUninstalledPages)
 		{
 			InstalledPages.Remove(PageInfo.GPUPageIndex);
+
+			// Invalidate any cached BLASes associated with these pages
+			if (BLASCache)
+			{
+				BLASCache->InvalidateEntry(PageInfo.RuntimeResourceID);
+			}
 		}
 
 		PendingUninstalledPages.Reset();
@@ -2157,6 +2163,12 @@ namespace Nanite
 			PageInfo.RuntimeResourceID = InstalledPage.Value.RuntimeResourceID;
 
 			PendingInstalledPages.Add(PageInfo);
+
+			// Invalidate any cached BLASes associated with these pages
+			if (BLASCache)
+			{
+				BLASCache->InvalidateEntry(PageInfo.RuntimeResourceID);
+			}
 		}
 
 		InstalledPages.Reset();
