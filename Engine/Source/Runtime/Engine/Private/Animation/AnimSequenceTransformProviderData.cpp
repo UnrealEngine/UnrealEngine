@@ -988,6 +988,7 @@ void UAnimSequenceTransformProviderData::ForEachReferencingProvider(
 		Action(Provider);
 
 		// The action mutates the data the derived data key is built from, so the cook has to be retriggered.
+		Provider->CookedPlatformKeyHashes.Reset();
 		Provider->BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 	}
 
@@ -1238,6 +1239,7 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 		Layers.SetNum(ASTP_MAX_ANIM_SEQUENCE_LAYERS);
 	}
 
+	CookedPlatformKeyHashes.Reset();
 	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 
 	if (bIsInstance)

@@ -1010,12 +1010,13 @@ void UAnimSequenceTransformProviderData::FinishCacheDerivedData()
 void UAnimSequenceTransformProviderData::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
-	BeginCacheDerivedData(TargetPlatform);
+	CookedPlatformKeyHashes.Add(TargetPlatform, BeginCacheDerivedData(TargetPlatform));
 }
 
 bool UAnimSequenceTransformProviderData::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+	const FIoHash* CookedKeyHash = CookedPlatformKeyHashes.Find(TargetPlatform);
+	const FIoHash KeyHash = CookedKeyHash ? *CookedKeyHash : CreateDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
 	{
 		return true;
@@ -1044,6 +1045,7 @@ void UAnimSequenceTransformProviderData::ClearAllCachedCookedPlatformData()
 	 * then they must still be running, and we would crash when attempting to delete them.
 	 */
 	check(CacheTasksByKeyHash.IsEmpty());
+	CookedPlatformKeyHashes.Reset();
 
 	DataByPlatformKeyHash.Empty();
 	Super::ClearAllCachedCookedPlatformData();

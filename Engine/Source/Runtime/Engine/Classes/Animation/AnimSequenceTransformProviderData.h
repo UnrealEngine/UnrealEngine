@@ -1317,6 +1317,7 @@ private:
 	FIoHash DataKeyHash;
 	TMap<FIoHash, TUniquePtr<FAnimSequenceTransformProviderCachedData>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<FAnimSequenceTransformProviderBuildAsyncCacheTask>> CacheTasksByKeyHash;
+	TMap<const ITargetPlatform*, FIoHash> CookedPlatformKeyHashes;
 #endif
 
 	struct FBoneLimitKey

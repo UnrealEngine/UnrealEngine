@@ -3512,16 +3512,9 @@ void FAnimSequenceTransformProvider::TryEnqueueBoundsRequest(
 	const FProxyUserData::FLOD& BoundsLOD = ProxyUserData.LODs[LODIndex];
 	const bool bMirrored = (ProxyUserData.SequenceMirrored.IsValidIndex(SequenceIndex)
 		&& ProxyUserData.SequenceMirrored[SequenceIndex]) != bOppositeMirror;
-	if (bMirrored && !BoundsLOD.bHasValidMirrorData)
-	{
-		// Completion only accepts in-flight fits, and this fit can never be dispatched.
-		FitState.InFlightSampleStep = 1u;
-		FitState.Stage = EBoundsFitStage::InFlight;
-		ProxyUserData.CompleteBoundsFitPass(SequenceIndex, BoundsGeneration, 1u, false, bOppositeMirror);
-		return;
-	}
 
-	if (bMirrored && !BoundsLOD.BoneMapBufferAllocation.IsValid())
+	// Without mirror data the pose plays unmirrored and the dispatch packs no mirror axis, so only a real mirror sweep reads the mirror table.
+	if (bMirrored && BoundsLOD.bHasValidMirrorData && !BoundsLOD.BoneMapBufferAllocation.IsValid())
 	{
 		return;
 	}
