@@ -1395,7 +1395,7 @@ namespace uba
 		"  printf 1 > \"$2/cgroup.kill\" 2>/dev/null; "
 		"  rmdir \"$2\" 2>/dev/null; "
 		"else "
-		"  if [ -n \"$3\" ]; then kill -KILL -- -\"$3\" 2>/dev/null; fi; "
+		"  if [ -n \"$3\" ]; then kill -s KILL -- -\"$3\" 2>/dev/null; fi; "
 		"  self=$$; pass=0; "
 		"  while [ $pass -lt 3 ]; do "
 		"    killed=0; "

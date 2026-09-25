@@ -124,7 +124,7 @@ namespace uba
 		{
 			close(control[0]);
 			if (setsid() < 0) _exit(20);
-			if (nativeCleanup)
+			if (nativeCleanup || !nativeWait)
 			{
 				// This fork owns no cgroup. Select the /proc fallback even on delegated test hosts.
 				const_cast<char*>(GetOrphanReaperCgroup())[0] = 0;
@@ -179,7 +179,7 @@ namespace uba
 			if (children.worker == 0)
 			{
 				close(control[1]);
-				if (!nativeWait)
+				if (!nativeWait && nativeCleanup)
 				{
 					// Exercise shell tag cleanup independently of its existing group-kill syntax.
 					char tag[128];
@@ -376,6 +376,12 @@ namespace uba
 	UBA_TEST(OrphanReaper, ShellCleanup)
 	{
 		return TestOrphanReaperWait(logger, 0, true, ENOSYS, false);
+	}
+
+	UBA_TEST(OrphanReaper, ShellGroupCleanup)
+	{
+		// No cgroup or tagged worker: cleanup must use the owner's process group.
+		return TestOrphanReaperWait(logger, 0, false, ENOSYS, false);
 	}
 
 	UBA_TEST(OrphanReaper, LifetimeTagNoRandom)
