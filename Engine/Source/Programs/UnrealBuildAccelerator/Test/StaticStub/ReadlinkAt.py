@@ -27,7 +27,8 @@ def main():
     (root / "dir").mkdir()
     (root / "dir/child").write_text("child")
     for name, target in (("ref", "cwd-target"), ("dir/ref", "../file"),
-                         ("dir/chain", "ref"), ("dir/dangling", "missing")):
+                         ("dir/chain", "ref"), ("dir/dangling", "missing"),
+                         ("alias", "dir"), ("alias2", "alias")):
         (root / name).symlink_to(target)
     results = []
     for mode in ("native", "local", "agent"):
@@ -38,7 +39,7 @@ def main():
         log_path = root / (mode + ".log")
         with log_path.open("w") as log:
             proc = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=90)
-        passed = proc.returncode == 0 and "PASS static readlink/readlinkat: 150 checks" in log_path.read_text()
+        passed = proc.returncode == 0 and "PASS static readlink/readlinkat: 210 checks" in log_path.read_text()
         results.append({"mode": mode, "command": command, "exit": proc.returncode, "passed": passed})
         print(f"{'PASS' if passed else 'FAIL'} {mode}: {log_path}", flush=True)
     (root / "results.json").write_text(json.dumps(results, indent=2) + "\n")

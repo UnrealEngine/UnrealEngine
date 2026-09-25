@@ -317,21 +317,17 @@ namespace uba
 			{
 				StringBuffer<> devirtualized(fixedPath);
 				DevirtualizePath(devirtualized);
-				FileAttributes fileAttr;
-				Shared_GetFileAttributes(fileAttr, devirtualized, /*followSymlink=*/false);
-				if (fileAttr.exists)
+				DirectoryTableEntryInformation info;
+				StringKey key = ToFilenameKey(devirtualized);
+				if (Rpc_GetEntryInformation(info, key, devirtualized, false, /*followSymlink=*/false))
 				{
 				#if UBA_SUPPORT_SYMLINKS
-					if (IsSymlink(fileAttr.data.st_mode))
+					if (IsSymlink(info.attributes))
 					{
-						DirTableOffset offset;
-						StringKey key = ToFilenameKey(devirtualized);
-						if (Rpc_GetEntryOffset(offset, key, devirtualized, false))
-						{
-							StringBuffer<MaxPath> target;
-							if (g_directoryTable->GetEntrySymlink(target, offset))
-								return copyOut(target.data, target.count);
-						}
+						// Keep the resolved parent lookup while preserving the symlink leaf.
+						StringBuffer<MaxPath> target;
+						if (g_directoryTable->GetEntrySymlink(target, info.dirTableOffset))
+							return copyOut(target.data, target.count);
 					}
 				#endif
 					error = EINVAL;

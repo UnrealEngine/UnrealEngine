@@ -761,6 +761,14 @@ namespace uba
 		TC("fileidentity=tgt,lnk"))
 	VN(SymlinkIdentityVfs,          TC("mkdir=src write=src/tgt,abc symlink=tgt,src/lnk bindmount=src,/uba_identity fileidentity=/uba_identity/tgt,/uba_identity/lnk"))
 	VN(SymlinkReadlink,             TC("symlink=some_target_path,rl readlink=rl,some_target_path"))
+	#if PLATFORM_LINUX
+	VN(SymlinkReadlinkParent, TC("mkdir=dir write=dir/file,abc symlink=file,dir/ref symlink=dir,alias readlink=alias/ref,file readlinkchk=alias/ref,file"))
+	VN(SymlinkReadlinkParentLeaf, TC("mkdir=dir touch=dir/file symlink=missing,dir/dangling symlink=dangling,dir/chain symlink=dir,alias symlink=alias,alias2 readlink=alias2/chain,dangling readlinkchk=alias2/dangling,missing readlinkerr=alias2/file,EINVAL"))
+	VN(SymlinkReadlinkParentInput,
+		TC("mkdir=dir symlink=missing,dir/ref symlink=dir,alias"),
+		TC("readlink=alias/ref,missing readlinkchk=alias/ref,missing"))
+	VN(SymlinkReadlinkParentVfs, TC("mkdir=src mkdir=src/dir symlink=missing,src/dir/ref symlink=dir,src/alias bindmount=src,/uba_readlink_parent readlink=/uba_readlink_parent/alias/ref,missing readlinkchk=/uba_readlink_parent/alias/ref,missing"))
+	#endif
 	VN(SymlinkAbsoluteTarget,       TC("write=tgt,abs mkdir=sub symlink=../tgt,sub/lnk read=sub/lnk,abs"))
 	VN(SymlinkRelativeTarget,       TC("mkdir=peer write=peer/data,rel symlink=peer/data,beside read=beside,rel"))
 	VN(SymlinkParentTraversal,      TC("mkdir=outer write=outer/file,parent mkdir=outer/inside symlink=../file,outer/inside/up read=outer/inside/up,parent"))
