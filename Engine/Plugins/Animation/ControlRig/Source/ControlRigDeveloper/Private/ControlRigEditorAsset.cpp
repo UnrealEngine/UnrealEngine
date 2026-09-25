@@ -2814,6 +2814,22 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors()
 	PropagateHierarchyFromBPToInstances();
 }
 
+// Whether the module's settings can be read yet. A module that has not loaded, or whose defaults are still
+// being serialized, reports no exposed connectors at all rather than failing.
+static bool AreModuleSettingsLoaded(const FControlRigAssetStrongReference& InModuleSource)
+{
+	const UObject* SettingsOwner = nullptr;
+	if (const TSubclassOf<UControlRig> BlueprintClass = InModuleSource.GetBlueprintClass())
+	{
+		SettingsOwner = BlueprintClass->GetDefaultObject(false);
+	}
+	else
+	{
+		SettingsOwner = InModuleSource.GetControlRigAsset();
+	}
+	return SettingsOwner != nullptr && !SettingsOwner->HasAnyFlags(RF_NeedLoad);
+}
+
 void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleReference* InModule, bool bPropagateHierarchy)
 {
 	if(!IsModularRig())
@@ -2828,7 +2844,16 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 	}
 	
 	const bool bRemoveAllConnectors = !GetModularRigModel().FindModule(InModule->Name);
-	
+
+	// Reconciling against a module we cannot read would treat every one of its connectors as deleted and drop
+	// the connections authored on them. The unforced load declines during async loading - in every cook, and
+	// while the editor loads a map - so leave the rig as saved and let a later refresh that can read the module do the work.
+	const FControlRigAssetStrongReference ModuleSource = InModule->ControlRigAssetReference.LoadStrongReference();
+	if (!bRemoveAllConnectors && !AreModuleSettingsLoaded(ModuleSource))
+	{
+		return;
+	}
+
 	if (URigHierarchyController* Controller = GetHierarchyController())
 	{
 		FControlRigAssetStrongReference RigSource = GetControlRigAssetReference();
@@ -2846,7 +2871,7 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 			// connectors result in the right namespace metadata etc
 			FRigVMExtendedExecuteContext& Context = RigSource.GetRigVMExtendedExecuteContext();
 			FControlRigExecuteContext& PublicContext = Context.GetPublicDataSafe<FControlRigExecuteContext>();
-			const TArray<FRigModuleConnector>& ExpectedConnectors = InModule->ControlRigAssetReference.LoadStrongReference().GetRigModuleSettings().ExposedConnectors;
+			const TArray<FRigModuleConnector>& ExpectedConnectors = ModuleSource.GetRigModuleSettings().ExposedConnectors;
 
 			// Batch the rename under one mutation guard + notify deferral: otherwise each
 			// Controller::RenameElement privatizes the topology and a downstream CopyHierarchy
@@ -2885,6 +2910,7 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 					GetHierarchy()->Modify();
 					(void)Controller->RemoveElement(ConnectorKey);
 					GetArrayConnectionMap().Remove(ConnectorKey);
+					GetModularRigModel().Connections.RemoveConnection(ConnectorKey);
 				}
 			}
 
@@ -2911,6 +2937,26 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 						// copy the connector settings
 						FRigConnectorElement* ExistingConnector = GetHierarchy()->FindChecked<FRigConnectorElement>(CombinedConnectorKey);
 						ExistingConnector->Settings = Connector.Settings;
+
+						// The connector may have stopped being an array, in which case the targets stored
+						// before the change outnumber what it can hold now. Keep the first one - that is
+						// already the only target FindTargetFromConnector reports to the rig - and drop the
+						// rest, so the model agrees with the settings we just copied.
+						if(!ExistingConnector->IsArrayConnector())
+						{
+							FModularRigConnections& Connections = GetModularRigModel().Connections;
+							const TArray<FRigElementKey> Targets = Connections.FindTargetsFromConnector(CombinedConnectorKey);
+							if(Targets.Num() > 1)
+							{
+								UE_LOGF(LogControlRig, Warning,
+									"Connector %ls is no longer an array - keeping its first target %ls and discarding %d other(s).",
+									*CombinedConnectorKey.ToString(), *Targets[0].ToString(), Targets.Num() - 1);
+
+								// AddConnection replaces the existing entry and keeps the reverse map in step.
+								Connections.AddConnection(CombinedConnectorKey, {Targets[0]});
+								GetArrayConnectionMap().Add(CombinedConnectorKey, {{Targets[0]}});
+							}
+						}
 					}
 				}
 			}
