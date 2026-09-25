@@ -552,6 +552,53 @@ static int VRunVerb(const char* arg)
 		closedir(d); // closes fd too per POSIX
 		return found ? 0 : VErr("fdopendir_readdir %s missing in %s", wantName, p);
 	}
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"sessiontagcheck"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		return tag && *tag && strcmp(tag, v) == 0 ? 0 : VErr("session tag changed: expected %s, got %s", v, tag ? tag : "<missing>");
+	}
+	if (VEq(arg,nL,"sessiontag"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		if (!tag || !*tag) return VErr("missing initial session tag");
+		char check[128], app[1024] {};
+		if (snprintf(check, sizeof(check), "sessiontagcheck=%s", tag) >= int(sizeof(check))) return VErr("session tag too long");
+		ssize_t length = readlink("/proc/self/exe", app, sizeof(app) - 1);
+		if (length <= 0 || length >= ssize_t(sizeof(app) - 1)) return VErr("sessiontag readlink errno=%d", errno);
+		char* args[] = {app, check, nullptr};
+		char* empty[] = {nullptr};
+		char* spoofed[] = {(char*)"UBA_SESSION_PROCESS=1:unrelated", nullptr};
+		char** env = empty;
+		if (strcmp(v, "inherit") == 0) env = environ;
+		else if (strcmp(v, "spoof") == 0) env = spoofed;
+		else if (strcmp(v, "mutate") == 0)
+		{
+			if (setenv("UBA_SESSION_PROCESS", "1:unrelated", 1) != 0) return VErr("sessiontag setenv");
+			env = environ;
+		}
+		else if (strcmp(v, "clear") == 0)
+		{
+			if (clearenv() != 0) return VErr("sessiontag clearenv");
+		}
+		else if (strcmp(v, "empty") != 0 && strcmp(v, "exec") != 0) return VErr("unknown sessiontag mode %s", v);
+		pid_t pid;
+		if (strcmp(v, "exec") == 0)
+		{
+			pid = fork();
+			if (pid < 0) return VErr("sessiontag fork errno=%d", errno);
+			if (pid == 0) { execve(app, args, env); _exit(99); }
+		}
+		else
+		{
+			int error = posix_spawn(&pid, app, nullptr, nullptr, args, env);
+			if (error) return VErr("sessiontag posix_spawn=%d", error);
+		}
+		int status;
+		while (waitpid(pid, &status, 0) == -1) if (errno != EINTR) return VErr("sessiontag waitpid errno=%d", errno);
+		return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : VErr("sessiontag %s child status=%d", v, status);
+	}
+	#endif
 	if (VEq(arg,nL,"sleep"))
 	{
 		int ms = atoi(v); struct timespec ts{ ms/1000, (ms%1000)*1000000 };

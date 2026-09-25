@@ -110,6 +110,10 @@ namespace uba
 	bool g_isDetouring;
 	bool g_isUsingLocalBinary;
 
+	#if PLATFORM_LINUX
+	static char g_sessionProcessTag[96]; // Captured once; survives caller environment changes and fork.
+	#endif
+
 	u32 g_virtualUid = 1000;
 	u32 g_virtualGid = 1000;
 
@@ -905,10 +909,12 @@ namespace uba
 		if (g_storeIntermediateFilesCompressed)
 			envvars.push_back("UBA_STORE_COMPRESSED=1");
 
-		// EnvLookup against envp[] instead of getenv() so this code works in
-		// the static stub (no libc). LD_PRELOAD also forwards through envp,
-		// so behaviour is identical.
+		#if PLATFORM_LINUX
+		// The session identity belongs to UBA. Tools may clear envp or replace its UBA variables.
+		const char* sessionProc = g_sessionProcessTag;
+		#else
 		const char* sessionProc = EnvLookup(envp, "UBA_SESSION_PROCESS=");
+		#endif
 		envvars.push_back((sessionProcess = temp.Append("UBA_SESSION_PROCESS=").Append(sessionProc ? sessionProc : "").ToStringAndClear()).data());
 
 		if (!hasLdPreload)
@@ -1272,6 +1278,20 @@ namespace uba
 	// Mirror of HandleInit() in UbaProcess.cpp — field mismatch desynchronises the stream and every later RPC reads corrupt data.
 	void Shared_Init(char** envp)
 	{
+		#if PLATFORM_LINUX
+		if (const char* tag = EnvLookup(envp, "UBA_SESSION_PROCESS="))
+		{
+			u32 count = 0;
+			while (tag[count] && count + 1 < sizeof(g_sessionProcessTag))
+			{
+				g_sessionProcessTag[count] = tag[count];
+				++count;
+			}
+			if (tag[count]) Real_exit_group(2351); // Never propagate a truncated owner identity.
+			g_sessionProcessTag[count] = 0;
+		}
+		#endif
+
 		#if !UBA_STUB_BUILD
 		extern bool g_isInitialized;
 		UBA_ASSERTF(!g_isInitialized, "Already initialized");
