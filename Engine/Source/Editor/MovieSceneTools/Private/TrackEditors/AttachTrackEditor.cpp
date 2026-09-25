@@ -507,10 +507,6 @@ UObject* GetConstraintObject(TSharedPtr<ISequencer> InSequencer, const FMovieSce
 
 	if (RuntimeObjects.Num() >= 1 && RuntimeObjects[0].IsValid())
 	{
-		if (AActor* Actor = Cast<AActor>(RuntimeObjects[0].Get()))
-		{
-			return Actor->GetRootComponent();
-		}
 		return RuntimeObjects[0].Get();
 	}
 
@@ -678,7 +674,7 @@ struct FWorldTransformEvaluator : ITransformEvaluator
 				return;
 			}
 			
-			FTransform ComponentTransform = SceneComponent->GetComponentTransform();
+			FTransform ComponentTransform = SceneComponent->GetRelativeTransform();
 			ActorEval.SetSubtype<FTransform>(ComponentTransform);
 
 			FGuid ObjectHandle = Sequencer->GetHandleToObject(SceneComponent, false);
@@ -693,12 +689,9 @@ struct FWorldTransformEvaluator : ITransformEvaluator
 
 			TransformEvals.Add(ActorEval);
 
+			SocketName = SceneComponent->GetAttachSocketName();
 			SceneComponent = SceneComponent->GetAttachParent();
-			if (SceneComponent)
-			{
-				SocketName = SceneComponent->GetAttachSocketName();
-			}
-		} 
+		}
 		while (SceneComponent);
 	}
 
@@ -1228,7 +1221,7 @@ FKeyPropertyResult F3DAttachTrackEditor::AddKeyInternal( FFrameNumber KeyTime, c
 	// It's possible that the objects bound to this parent binding ID are null, in which case there will be no compensation
 	UObject* ParentObject = GetConstraintObject(GetSequencer(), ConstraintBindingID);	
 
-	FWorldTransformEvaluator ParentTransformEval(SharedThis(this), ParentObject, SocketName);
+	FWorldTransformEvaluator ParentTransformEval(SharedThis(this), ParentObject, SocketName, ComponentName);
 
 	TOptional<TArrayView<FMovieSceneDoubleChannel*>> ParentChannels;
 
