@@ -180,7 +180,7 @@ void UE::MeshPartition::FToggleableConstraintNameCustomization::ReinitializeOpti
 
 	// Call the GetOptions function to get our options
 	ChannelOptions.Reset();
-	FString GetOptionsFunctionName = StructHandle->GetProperty()->GetMetaData("GetOptions");
+	FString GetOptionsFunctionName = StructHandle->GetMetaData("GetOptions");
 	if (ensureMsgf(!GetOptionsFunctionName.IsEmpty(), TEXT("Need a GetOptions MetaData tag on a "
 		"FToggleableConstraintNameCustomization pointing to a function that gives valid options.")))
 	{
