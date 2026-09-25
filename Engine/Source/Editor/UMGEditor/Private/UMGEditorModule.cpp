@@ -54,6 +54,12 @@
 #include "Extensions/UIComponentContainerDesignerExtension.h"
 #include "UIComponentUtils.h"
 #include "UIComponentClipboardExtension.h"
+#include "Debugging/SWidgetLifetimeLogWindow.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -94,6 +100,8 @@ public:
 			FDesignerCommands::Register();
 			FBindWidgetCommands::Register();
 		}
+
+		RegisterWidgetLifetimeLogTab();
 
 		MenuExtensibilityManager = MakeShared<FExtensibilityManager>();
 		ToolBarExtensibilityManager = MakeShared<FExtensibilityManager>();
@@ -163,6 +171,8 @@ public:
 		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 		UE::Editor::PIE::OnStart.RemoveAll(this);
 		UE::Editor::PIE::OnEnd.RemoveAll(this);
+
+		UnregisterWidgetLifetimeLogTab();
 
 		FModuleManager::Get().OnModulesChanged().Remove(ModuleChangedHandle);
 
@@ -400,6 +410,40 @@ private:
 			}
 		}
 		bOnPostEngineInitHandled = true;
+	}
+
+	void RegisterWidgetLifetimeLogTab()
+	{
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+			UE::UMGEditor::WidgetLifetimeLogTabId,
+			FOnSpawnTab::CreateRaw(this, &FUMGEditorModule::SpawnWidgetLifetimeLogTab))
+			.SetDisplayName(LOCTEXT("WidgetLifetimeLogTabTitle", "Widget Lifetime Log"))
+			.SetTooltipText(LOCTEXT("WidgetLifetimeLogTabTooltip", "Live log of user widgets entering and leaving the Slate hierarchy"))
+			.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsDebugCategory());
+	}
+
+	void UnregisterWidgetLifetimeLogTab()
+	{
+		if (!FSlateApplication::IsInitialized())
+		{
+			return;
+		}
+
+		// An open tab outlives its spawner, and its window code lives in this module.
+		if (TSharedPtr<SDockTab> LiveTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(UE::UMGEditor::WidgetLifetimeLogTabId)))
+		{
+			LiveTab->RequestCloseTab();
+		}
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(UE::UMGEditor::WidgetLifetimeLogTabId);
+	}
+
+	TSharedRef<SDockTab> SpawnWidgetLifetimeLogTab(const FSpawnTabArgs&)
+	{
+		return SNew(SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SWidgetLifetimeLogWindow)
+			];
 	}
 
 	void OnStartPIE(const bool bIsSimulating)

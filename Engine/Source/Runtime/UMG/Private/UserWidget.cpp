@@ -5,6 +5,7 @@
 #include "Blueprint/ResolveUserWidgetClassDelegate.h"
 #include "Blueprint/UserWidgetVariantResolver.h"
 #include "Blueprint/UserWidgetVariantSubsystem.h"
+#include "Debugging/UMGDebugging.h"
 #include "Engine/GameInstance.h"
 #include "Rendering/DrawElements.h"
 #include "Sound/SoundBase.h"
@@ -1323,6 +1324,10 @@ TSharedRef<SWidget> UUserWidget::RebuildWidget()
 
 void UUserWidget::OnWidgetRebuilt()
 {
+#if UE_WITH_UMG_DEBUGGING
+	UE::UMG::FDebugging::BroadcastUserWidgetRebuilt(this);
+#endif
+
 	// When a user widget is rebuilt we can safely initialize the navigation now since all the slate
 	// widgets should be held onto by a smart pointer at this point.
 	BuildNavigation();
@@ -2025,6 +2030,10 @@ void UUserWidget::NativeConstruct()
 		}
 	}
 
+#if UE_WITH_UMG_DEBUGGING
+	UE::UMG::FDebugging::BroadcastUserWidgetConstructed(this);
+#endif
+
 	Construct();
 	UpdateCanTick();
 }
@@ -2038,6 +2047,9 @@ void UUserWidget::NativeDestruct()
 	StopListeningForPlayerControllerChanges();
 	
 	OnNativeDestruct.Broadcast(this);
+#if UE_WITH_UMG_DEBUGGING
+	UE::UMG::FDebugging::BroadcastUserWidgetDestructed(this);
+#endif
 
 	Destruct();
 
