@@ -105,8 +105,10 @@ namespace uba
 		return TestOrphanReaperFds(logger, true);
 	}
 
-	static bool TestOrphanReaperWait(LoggerWithWriter& logger, int deniedSyscall, bool nativeCleanup = false, int deniedError = ENOSYS)
+	static bool TestOrphanReaperWait(LoggerWithWriter& logger, int deniedSyscall, bool nativeCleanup = false, int deniedError = ENOSYS, bool nativeWait = true, bool noRandom = false)
 	{
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
 		// Adopt and reap only this test's orphaned children; restore the caller's policy.
 		int wasSubreaper = 0;
 		CHECK_TRUE(prctl(PR_GET_CHILD_SUBREAPER, &wasSubreaper) == 0);
@@ -117,7 +119,7 @@ namespace uba
 		auto closeControl = MakeGuard([&]() { close(control[0]); if (control[1] >= 0) close(control[1]); });
 		pid_t owner = fork();
 		CHECK_TRUE(owner >= 0);
-		struct Children { pid_t watcher; pid_t worker; } children {};
+		struct Children { pid_t watcher; pid_t worker; char tag[96]; } children {};
 		if (owner == 0)
 		{
 			close(control[0]);
@@ -129,9 +131,9 @@ namespace uba
 				sock_filter filter[] = {
 					BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 0),
 					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_execve, 0, 1),
-					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+					BPF_STMT(BPF_RET | BPF_K, nativeWait ? SECCOMP_RET_ERRNO | EPERM : SECCOMP_RET_ALLOW),
 					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_execveat, 0, 1),
-					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+					BPF_STMT(BPF_RET | BPF_K, nativeWait ? SECCOMP_RET_ERRNO | EPERM : SECCOMP_RET_ALLOW),
 					#ifdef SYS_mkdir
 					BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mkdir, 0, 1),
 					BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
@@ -154,7 +156,17 @@ namespace uba
 				sock_fprog program { u16(sizeof_array(filter)), filter };
 				if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program)) _exit(21);
 			}
-			SetupOrphanReaper(true);
+			if (*GetOrphanReaperTag()) _exit(29); // A fork must not reuse its parent's owner tag.
+			rlimit originalLimit {};
+			if (noRandom)
+			{
+				if (getrlimit(RLIMIT_NOFILE, &originalLimit)) _exit(32);
+				rlimit limit = originalLimit; limit.rlim_cur = 0;
+				if (setrlimit(RLIMIT_NOFILE, &limit)) _exit(33);
+			}
+			SetupOrphanReaper(nativeWait);
+			if (noRandom && setrlimit(RLIMIT_NOFILE, &originalLimit)) _exit(34);
+			snprintf(children.tag, sizeof(children.tag), "%s", GetOrphanReaperTag());
 			char path[96], pids[64] = {};
 			snprintf(path, sizeof(path), "/proc/self/task/%d/children", int(getpid()));
 			int fd = open(path, O_RDONLY);
@@ -167,6 +179,16 @@ namespace uba
 			if (children.worker == 0)
 			{
 				close(control[1]);
+				if (!nativeWait)
+				{
+					// Exercise shell tag cleanup independently of its existing group-kill syntax.
+					char tag[128];
+					snprintf(tag, sizeof(tag), "UBA_SESSION_PROCESS=%s", children.tag);
+					char* args[] = {testApp.data, (char*)"-orphanwait", nullptr};
+					char* env[] = {tag, nullptr};
+					execve(testApp.data, args, env);
+					_exit(35);
+				}
 				for (;;) pause(); // same owner group, to exercise existing cleanup after the wait
 			}
 			if (const char* cgroup = GetOrphanReaperCgroup(); *cgroup)
@@ -200,10 +222,10 @@ namespace uba
 			if (children.watcher > 1)
 				while (waitpid(-children.watcher, nullptr, 0) > 0 || errno == EINTR) {}
 		});
-		pid_t tagged[2] {}, unrelated[3] {};
+		pid_t tagged[2] {}, unrelated[4] {};
 		auto stopTagged = MakeGuard([&]()
 		{
-			for (pid_t pid : {tagged[0], tagged[1], unrelated[0], unrelated[1], unrelated[2]})
+			for (pid_t pid : {tagged[0], tagged[1], unrelated[0], unrelated[1], unrelated[2], unrelated[3]})
 				if (pid > 1)
 				{
 					kill(pid, SIGKILL);
@@ -214,22 +236,24 @@ namespace uba
 		CHECK_TRUE(poll(&ready, 1, 3000) == 1);
 		CHECK_TRUE(recv(control[0], &children, sizeof(children), MSG_WAITALL) == sizeof(children));
 		CHECK_TRUE(children.watcher > 1 && children.worker > 1);
+		char* suffix = nullptr;
+		CHECK_TRUE(strtol(children.tag, &suffix, 10) == owner && *suffix == ':' && suffix[1]);
+		if (noRandom)
+			for (const char* p = suffix + 1; *p; ++p) CHECK_TRUE(*p >= '0' && *p <= '9');
 		if (nativeCleanup)
 		{
-			char testApp[1024] {};
-			CHECK_TRUE(readlink("/proc/self/exe", testApp, sizeof(testApp) - 16) > 0);
-			char* name = strrchr(testApp, '/');
-			CHECK_TRUE(name != nullptr);
-			strcpy(name + 1, "UbaTestApp");
 			// Procfs exposes the exec environment, not later setenv calls. Put the large
 			// fixture's tag beyond 8KiB and across a 4KiB read boundary.
 			char padding[32760];
 			memset(padding, 'x', sizeof(padding));
 			padding[0] = 'P'; padding[1] = '='; padding[sizeof(padding) - 1] = 0;
-			for (u32 i = 0; i != 5; ++i)
+			for (u32 i = 0; i != 6; ++i)
 			{
-				char tag[64];
-				snprintf(tag, sizeof(tag), "%sUBA_SESSION_PROCESS=%d%s", i == 2 ? "X" : "", int(owner), i == 3 ? ":other" : i == 4 ? "0" : "");
+				char tag[160];
+				if (i == 3 || i == 4)
+					snprintf(tag, sizeof(tag), "UBA_SESSION_PROCESS=%d%s", int(owner), i == 3 ? ":other" : "");
+				else
+					snprintf(tag, sizeof(tag), "%sUBA_SESSION_PROCESS=%s%s", i == 2 ? "X" : "", children.tag, i == 5 ? "0" : "");
 				pid_t& pid = i < 2 ? tagged[i] : unrelated[i - 2];
 				pid = fork();
 				CHECK_TRUE(pid >= 0);
@@ -237,9 +261,9 @@ namespace uba
 				{
 					close(control[0]);
 					if (setsid() < 0) _exit(30);
-					char* args[] = {testApp, (char*)"-orphanwait", nullptr};
+					char* args[] = {testApp.data, (char*)"-orphanwait", nullptr};
 					char* env[] = {i == 1 ? padding : tag, i == 1 ? tag : nullptr, nullptr};
-					execve(testApp, args, env);
+					execve(testApp.data, args, env);
 					_exit(31);
 				}
 				// Require exec and setsid to finish before allowing owner exit.
@@ -248,7 +272,7 @@ namespace uba
 				{
 					char path[64], executable[1024] {};
 					snprintf(path, sizeof(path), "/proc/%d/exe", int(pid));
-					if (readlink(path, executable, sizeof(executable) - 1) > 0 && strcmp(executable, testApp) == 0 && getsid(pid) == pid)
+					if (readlink(path, executable, sizeof(executable) - 1) > 0 && strcmp(executable, testApp.data) == 0 && getsid(pid) == pid)
 					{ started = true; break; }
 					Sleep(10);
 				}
@@ -260,14 +284,14 @@ namespace uba
 		CHECK_TRUE(readlink("/proc/self/exe", selfExe, sizeof(selfExe) - 1) > 0);
 		snprintf(path, sizeof(path), "/proc/%d/exe", int(children.watcher));
 		CHECK_TRUE(readlink(path, watcherExe, sizeof(watcherExe) - 1) > 0);
-		CHECK_TRUEF(strcmp(selfExe, watcherExe) == 0, TC("Watchdog uses a helper executable while owner is alive (denied syscall=%d)"), deniedSyscall);
+		CHECK_TRUE((strcmp(selfExe, watcherExe) == 0) == nativeWait);
 		snprintf(path, sizeof(path), "/proc/%d/task/%d/children", int(children.watcher), int(children.watcher));
 		int fd = open(path, O_RDONLY);
 		CHECK_TRUE(fd >= 0);
 		char byte;
 		ssize_t bytes = read(fd, &byte, 1);
 		close(fd);
-		CHECK_TRUE(bytes == 0);
+		if (nativeWait) CHECK_TRUE(bytes == 0);
 		CHECK_TRUE(send(control[0], "x", 1, MSG_NOSIGNAL) == 1);
 		// Leave the owner unreaped: the pidfd and getppid fallback must both notice exit.
 		bool ownerExited = false;
@@ -279,6 +303,8 @@ namespace uba
 			Sleep(10);
 		}
 		CHECK_TRUE(ownerExited);
+		// The embedded shell's existing kill -0 wait requires the owner to be reaped.
+		if (!nativeWait) CHECK_TRUE(waitpid(owner, nullptr, 0) == owner);
 		pid_t watcherPid = children.watcher;
 		for (u32 i = 0; i != 1500 && (children.worker || children.watcher || tagged[0] || tagged[1]); ++i)
 		{
@@ -345,6 +371,91 @@ namespace uba
 	UBA_TEST(OrphanReaper, NativeCleanupFilteredPidfdSignal)
 	{
 		return TestOrphanReaperWait(logger, 424 /* pidfd_send_signal */, true, EPERM);
+	}
+
+	UBA_TEST(OrphanReaper, ShellCleanup)
+	{
+		return TestOrphanReaperWait(logger, 0, true, ENOSYS, false);
+	}
+
+	UBA_TEST(OrphanReaper, LifetimeTagNoRandom)
+	{
+		// Deny all new FDs during setup, including /dev/urandom and pidfd_open.
+		return TestOrphanReaperWait(logger, 0, false, ENOSYS, true, true);
+	}
+
+	UBA_TEST(OrphanReaper, CancelLifetimeTag)
+	{
+		int wasSubreaper = 0;
+		CHECK_TRUE(prctl(PR_GET_CHILD_SUBREAPER, &wasSubreaper) == 0);
+		CHECK_TRUE(prctl(PR_SET_CHILD_SUBREAPER, 1) == 0);
+		auto restore = MakeGuard([&]() { prctl(PR_SET_CHILD_SUBREAPER, wasSubreaper); });
+		StringBuffer<> app;
+		GetTestAppPath(logger, app);
+		int control[2];
+		CHECK_TRUE(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, control) == 0);
+		auto closeControl = MakeGuard([&]() { close(control[0]); close(control[1]); });
+		pid_t children[2] {};
+		char tag[128];
+		snprintf(tag, sizeof(tag), "UBA_SESSION_PROCESS=%s", GetOrphanReaperTag());
+		pid_t leader = fork();
+		CHECK_TRUE(leader >= 0);
+		if (!leader)
+		{
+			// Keep the leader in our group so kill(-leader) cannot mask the tag walk.
+			for (u32 i = 0; i != 2; ++i)
+			{
+				children[i] = fork();
+				if (children[i] < 0) _exit(40);
+				if (!children[i])
+				{
+					if (setsid() < 0) _exit(41);
+					char* args[] = {app.data, (char*)"-orphanwait", nullptr};
+					char* env[] = {i ? (char*)"UBA_SESSION_PROCESS=1:unrelated" : tag, nullptr};
+					execve(app.data, args, env);
+					_exit(42);
+				}
+			}
+			if (send(control[1], children, sizeof(children), MSG_NOSIGNAL) != sizeof(children)) _exit(43);
+			for (;;) pause();
+		}
+		auto cleanup = MakeGuard([&]()
+		{
+			if (leader > 1) { kill(leader, SIGKILL); while (waitpid(leader, nullptr, 0) < 0 && errno == EINTR) {} }
+			for (pid_t pid : children)
+				if (pid > 1) { kill(pid, SIGKILL); while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {} }
+		});
+		pollfd ready {control[0], POLLIN, 0};
+		CHECK_TRUE(poll(&ready, 1, 3000) == 1);
+		CHECK_TRUE(recv(control[0], children, sizeof(children), MSG_WAITALL) == sizeof(children));
+		for (pid_t pid : children)
+		{
+			CHECK_TRUE(pid > 1);
+			bool started = false;
+			for (u32 i = 0; i != 300; ++i)
+			{
+				char path[64], executable[1024] {};
+				snprintf(path, sizeof(path), "/proc/%d/exe", int(pid));
+				if (readlink(path, executable, sizeof(executable) - 1) > 0 && strcmp(executable, app.data) == 0 && getsid(pid) == pid)
+				{ started = true; break; }
+				Sleep(10);
+			}
+			CHECK_TRUE(started);
+		}
+		CancelProcessTree(leader);
+		CHECK_TRUE(waitpid(leader, nullptr, 0) == leader);
+		leader = 0;
+		bool killed = false;
+		for (u32 i = 0; i != 300; ++i)
+		{
+			int status;
+			if (waitpid(children[0], &status, WNOHANG) == children[0])
+			{ children[0] = 0; killed = WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL; break; }
+			Sleep(10);
+		}
+		CHECK_TRUE(killed);
+		CHECK_TRUE(waitpid(children[1], nullptr, WNOHANG) == 0);
+		return true;
 	}
 
 }

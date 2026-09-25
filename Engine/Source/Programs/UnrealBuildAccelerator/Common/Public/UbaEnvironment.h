@@ -81,6 +81,7 @@ namespace uba
 	void CancelProcessTree(int leaderPid); // Synchronous SIGKILL of leader + every descendant via kill(-pgid) + /proc walk by UBA_SESSION_PROCESS.
 	#if PLATFORM_LINUX
 	const char* GetOrphanReaperCgroup(); // Cgroup v2 path created by SetupOrphanReaper; empty when delegation unavailable.
+	const char* GetOrphanReaperTag(); // This process's PID+nonce tag; empty before SetupOrphanReaper (including after fork).
 	#endif
 	#endif // !PLATFORM_WINDOWS
 

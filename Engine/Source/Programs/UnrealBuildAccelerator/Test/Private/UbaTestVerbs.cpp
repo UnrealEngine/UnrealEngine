@@ -49,12 +49,29 @@ namespace uba
 
 	VN(Basics,                  TC("write=a.txt,hello read=a.txt,hello size=a.txt,5 stat=a.txt isfile=a.txt unlink=a.txt notexists=a.txt"))
 	#if PLATFORM_LINUX
+	VN(SessionTagOwner, TC("sessiontagowner=1"))
 	VN(SessionTagInherited, TC("sessiontag=inherit"))
 	VN(SessionTagEmptySpawn, TC("sessiontag=empty"))
 	VN(SessionTagEmptyExec, TC("sessiontag=exec"))
 	VN(SessionTagSpoofed, TC("sessiontag=spoof"))
 	VN(SessionTagMutated, TC("sessiontag=mutate"))
 	VN(SessionTagCleared, TC("sessiontag=clear"))
+	static bool TestSessionTagRootEnvironment(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool remote)
+	{
+		const char* previous = getenv("UBA_SESSION_PROCESS");
+		TString saved = previous ? previous : "";
+		auto restore = MakeGuard([&]() { if (previous) setenv("UBA_SESSION_PROCESS", saved.c_str(), 1); else unsetenv("UBA_SESSION_PROCESS"); });
+		CHECK_TRUE(setenv("UBA_SESSION_PROCESS", "1:unrelated", 1) == 0);
+		return remote ? RunRemote(logger, testRootDir, RunVerbSessionTagOwner) : RunLocal(logger, testRootDir, RunVerbSessionTagOwner);
+	}
+	UBA_TEST(Verb, SessionTagRootEnvironment)
+	{
+		return TestSessionTagRootEnvironment(logger, testRootDir, false);
+	}
+	UBA_TEST(Verb, SessionTagRootEnvironmentRemote)
+	{
+		return TestSessionTagRootEnvironment(logger, testRootDir, true);
+	}
 	VN(FortifiedReadlink, TC("mkdir=chkdir symlink=/missing-target,chkdir/link readlinkchk=chkdir/link,/missing-target"))
 	VN(ProcFdReadlink, TC("write=file,payload mkdir=dir procfdlink=file procfdlink=dir"))
 	VN(ProcFdReadlinkInput, TC("write=file,payload mkdir=dir"), TC("procfdlink=file procfdlink=dir"))

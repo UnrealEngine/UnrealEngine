@@ -13,6 +13,8 @@
 #pragma comment(lib, "Iphlpapi.lib")
 #elif PLATFORM_LINUX
 #include "UbaLinuxRawSyscall.h"
+#include "UbaTimer.h"
+#include "UbaHash.h"
 #include <sys/syscall.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -1192,8 +1194,11 @@ namespace uba
 
 	#if PLATFORM_LINUX
 	static char g_orphanReaperCgroup[512];
+	static char g_orphanReaperTag[96];
+	static pid_t g_orphanReaperOwner;
 
 	const char* GetOrphanReaperCgroup() { return g_orphanReaperCgroup; }
+	const char* GetOrphanReaperTag() { return g_orphanReaperOwner == getpid() ? g_orphanReaperTag : ""; }
 
 	static bool TaskHasSessionTag(pid_t p, const char* tag, size_t tagLen)
 	{
@@ -1221,9 +1226,14 @@ namespace uba
 	// Two passes catch fork()s racing with the walk. Caller handles the leader.
 	static void KillDescendantsViaProc(pid_t rootPid)
 	{
-		char hostTag[16];
-		int hostTagLenI = snprintf(hostTag, sizeof(hostTag), "%d", (int)::getpid());
-		size_t hostTagLen = (hostTagLenI > 0) ? (size_t)hostTagLenI : 0;
+		char legacyTag[16];
+		const char* hostTag = GetOrphanReaperTag();
+		if (!*hostTag)
+		{
+			snprintf(legacyTag, sizeof(legacyTag), "%d", int(getpid()));
+			hostTag = legacyTag;
+		}
+		size_t hostTagLen = strlen(hostTag);
 
 		pid_t stack[1024];
 		u32 stackSize = 0;
@@ -1377,7 +1387,7 @@ namespace uba
 		}
 	}
 
-	// Args: $1=host_pid  $2=cgroup_path  $3=host_pgid (empty when shared).
+	// Args: $1=host_pid  $2=cgroup_path  $3=host_pgid (empty when shared)  $4=owner_tag.
 	// /proc walk catches setsid/nsjail descendants that kill(-pgid) misses; three passes catch grandchildren.
 	static const char kWatchdogScript[] =
 		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
@@ -1393,7 +1403,7 @@ namespace uba
 		"      p=${d#/proc/}; "
 		"      [ \"$p\" = \"$self\" ] && continue; "
 		// Wrap pipe in (...) 2>/dev/null so the shell's own redirect-failure message is suppressed too.
-		"      if ( tr '\\0' '\\n' < \"$d/environ\" | grep -q \"^UBA_SESSION_PROCESS=$1$\" ) 2>/dev/null; then "
+		"      if ( tr '\\0' '\\n' < \"$d/environ\" | grep -Fqx \"UBA_SESSION_PROCESS=$4\" ) 2>/dev/null; then "
 		"        kill -KILL \"$p\" 2>/dev/null && killed=1; "
 		"      fi; "
 		"    done; "
@@ -1583,6 +1593,19 @@ namespace uba
 
 	void SetupOrphanReaper(bool nativeWait)
 	{
+		pid_t parentPid = getpid();
+		if (g_orphanReaperOwner != parentPid)
+		{
+			// Initialize before launching work; a forked host starts its own lifetime.
+			Guid nonce;
+			if (CreateGuid(nonce))
+				snprintf(g_orphanReaperTag, sizeof(g_orphanReaperTag), "%d:%s", int(parentPid), GuidToString(nonce).str);
+			else
+				snprintf(g_orphanReaperTag, sizeof(g_orphanReaperTag), "%d:%llu", int(parentPid), (unsigned long long)GetTime());
+			g_orphanReaperOwner = parentPid;
+			g_orphanReaperCgroup[0] = 0; // Do not retain a fork parent's cgroup if creation fails.
+		}
+
 		// Leaving the terminal's process group would break ctrl-c, so a foreground build forgoes the
 		// group kill and relies on cgroup.kill or the /proc walk instead.
 		bool isForeground = IsTerminalForegroundGroup();
@@ -1591,10 +1614,10 @@ namespace uba
 
 		TryCreateSessionCgroup();
 
-		pid_t parentPid = getpid();
 		pid_t parentPgid = isForeground ? 0 : getpgrp();
 		char hostStr[16];
-		size_t hostLen = size_t(snprintf(hostStr, sizeof(hostStr), "%d", int(parentPid)));
+		snprintf(hostStr, sizeof(hostStr), "%d", int(parentPid));
+		size_t tagLen = strlen(g_orphanReaperTag);
 
 		// Acquire before fork so the handle identifies this owner even if it exits immediately.
 		int parentFd = nativeWait ? int(RawSyscallDirect(__NR_pidfd_open, parentPid, 0, 0).r1) : -1;
@@ -1615,7 +1638,7 @@ namespace uba
 				if (!WatchKillCgroup())
 				{
 					if (parentPgid) RawSyscallDirect(SYS_kill, -parentPgid, SIGKILL, 0);
-					WatchKillTagged(hostStr, hostLen);
+					WatchKillTagged(g_orphanReaperTag, tagLen);
 				}
 				RawSyscallDirect(SYS_exit_group, 0, 0, 0);
 				__builtin_unreachable();
@@ -1628,7 +1651,7 @@ namespace uba
 			else
 				pgidStr[0] = 0;
 			const char* cgroupArg = g_orphanReaperCgroup[0] ? g_orphanReaperCgroup : "";
-			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, nullptr };
+			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, g_orphanReaperTag, nullptr };
 			execve("/bin/sh", argv, ::environ);
 			_exit(127);
 		}

@@ -553,6 +553,18 @@ static int VRunVerb(const char* arg)
 		return found ? 0 : VErr("fdopendir_readdir %s missing in %s", wantName, p);
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"sessiontagowner"))
+	{
+		const char* tag = getenv("UBA_SESSION_PROCESS");
+		char* suffix = nullptr;
+		long owner = tag ? strtol(tag, &suffix, 10) : 0;
+		if (owner != getppid() || !suffix || *suffix != ':' || !suffix[1]) return VErr("invalid owner lifetime tag: %s", tag ? tag : "<missing>");
+		int count = 0;
+		for (char** entry = environ; *entry; ++entry) if (strncmp(*entry, "UBA_SESSION_PROCESS=", 20) == 0) ++count;
+		if (count != 1) return VErr("duplicate session tags: %d", count);
+		printf("session owner: %s\n", tag);
+		return 0;
+	}
 	if (VEq(arg,nL,"sessiontagcheck"))
 	{
 		const char* tag = getenv("UBA_SESSION_PROCESS");

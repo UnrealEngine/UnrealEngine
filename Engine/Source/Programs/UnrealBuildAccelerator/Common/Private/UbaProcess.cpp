@@ -2917,7 +2917,11 @@ namespace uba
 			while (*it)
 			{
 				const char* s = it;
-				envvars.push_back(s);
+				#if PLATFORM_LINUX
+				// Detoured roots must use this owner's tag, not an inherited UBA session.
+				if (!m_detourEnabled || strncmp(s, "UBA_SESSION_PROCESS=", 20) != 0)
+				#endif
+					envvars.push_back(s);
 				it += TStrlen(s) + 1;
 			}
 
@@ -2974,7 +2978,15 @@ namespace uba
 				detoursVar = temp.Append("DYLD_INSERT_LIBRARIES=").Append(detoursLib).ToStringAndClear();
 #endif
 
-				processVar = temp.Append("UBA_SESSION_PROCESS=").AppendValue(getpid()).ToStringAndClear();
+				temp.Append("UBA_SESSION_PROCESS=");
+				#if PLATFORM_LINUX
+				const char* sessionTag = GetOrphanReaperTag();
+				if (*sessionTag) temp.Append(sessionTag);
+				else temp.AppendValue(getpid());
+				#else
+				temp.AppendValue(getpid());
+				#endif
+				processVar = temp.ToStringAndClear();
 
 
 				comIdVar = temp.Append("UBA_COMID=").AppendValue(communicationHandle.internal).Append('+').AppendValue(communicationOffset).ToStringAndClear();
