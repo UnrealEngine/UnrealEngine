@@ -487,7 +487,7 @@ public:
 	FHttpOperation* GetOperation() const { return Operation; }
 
 private:
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		++Operation->AttemptCount;
 		return &BodyReceiver;
@@ -609,7 +609,7 @@ private:
 
 	// IHttpReceiver Interface
 
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		{
 			TUniqueLock Lock(MonitorMutex);

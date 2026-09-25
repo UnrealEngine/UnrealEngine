@@ -269,7 +269,7 @@ public:
 	 * Receiver must remain valid until OnComplete is called or until it returns another receiver
 	 * to be used for subsequent events.
 	 */
-	virtual void Send(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
+	virtual void Send(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
 
 	/**
 	 * Asynchronously send the request on the client that it was created from.
@@ -281,7 +281,7 @@ public:
 	 *
 	 * Response must be kept alive until OnComplete is called. Cancel to complete immediately.
 	 */
-	virtual void SendAsync(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
+	virtual void SendAsync(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
 
 protected:
 	friend Http::Private::THttpDestroyer<IHttpRequest>;
@@ -426,14 +426,14 @@ public:
 	 *
 	 * Returns the receiver to use for the next part of the response and can return itself.
 	 */
-	virtual IHttpReceiver* OnCreate(IHttpResponse& Response) { return this; }
+	virtual TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& Response) { return this; }
 
 	/**
 	 * Invoked when every header has been received for the response.
 	 *
 	 * Returns the receiver to use for the next part of the response and can return itself.
 	 */
-	virtual IHttpReceiver* OnHeaders(IHttpResponse& Response) { return this; }
+	virtual TNotNull<IHttpReceiver*> OnHeaders(IHttpResponse& Response) { return this; }
 
 	/**
 	 * Invoked when a part of the body has been received.
@@ -443,7 +443,7 @@ public:
 	 *
 	 * Returns the receiver to use for the next part of the response and can return itself.
 	 */
-	virtual IHttpReceiver* OnBody(IHttpResponse& Response, FMemoryView& Data) { return this; }
+	virtual TNotNull<IHttpReceiver*> OnBody(IHttpResponse& Response, FMemoryView& Data) { return this; }
 
 	/**
 	 * Invoked when the response is complete. Always invoked exactly once for each response.
@@ -464,7 +464,7 @@ class FHttpByteArrayReceiver final : public IHttpReceiver
 public:
 	explicit DEVHTTP_API FHttpByteArrayReceiver(TArray64<uint8>& OutArray, IHttpReceiver* Next = nullptr);
 
-	DEVHTTP_API IHttpReceiver* OnBody(IHttpResponse& Response, FMemoryView& Data) final;
+	DEVHTTP_API TNotNull<IHttpReceiver*> OnBody(IHttpResponse& Response, FMemoryView& Data) final;
 	IHttpReceiver* OnComplete(IHttpResponse& Response) final { return Next; }
 
 private:

@@ -268,7 +268,7 @@ namespace UE::FileSystemToolset::Private
 		}
 
 	private:
-		virtual IHttpReceiver* OnCreate(IHttpResponse& InResponse) override
+		virtual TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& InResponse) override
 		{
 			Monitor = InResponse.GetMonitor();
 			AddActiveDownloadMonitor(Monitor);
@@ -295,7 +295,7 @@ namespace UE::FileSystemToolset::Private
 			return this;
 		}
 
-		virtual IHttpReceiver* OnHeaders(IHttpResponse& InResponse) override
+		virtual TNotNull<IHttpReceiver*> OnHeaders(IHttpResponse& InResponse) override
 		{
 			if (ExceedsDeclaredDownloadResponseLimit(InResponse.GetContentLength()))
 			{
@@ -305,7 +305,7 @@ namespace UE::FileSystemToolset::Private
 			return this;
 		}
 
-		virtual IHttpReceiver* OnBody(IHttpResponse& InResponse, FMemoryView& Data) override
+		virtual TNotNull<IHttpReceiver*> OnBody(IHttpResponse& InResponse, FMemoryView& Data) override
 		{
 			if (Data.GetSize() > MAX_int64 || ExceedsDownloadResponseLimit(Bytes.Num(), static_cast<int64>(Data.GetSize())))
 			{

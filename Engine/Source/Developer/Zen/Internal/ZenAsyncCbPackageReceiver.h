@@ -36,7 +36,7 @@ public:
 protected:
 	// IHttpReceiver Interface
 
-	ZEN_API IHttpReceiver* OnCreate(IHttpResponse& LocalResponse);
+	ZEN_API TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse);
 	ZEN_API IHttpReceiver* OnComplete(IHttpResponse& LocalResponse);
 
 protected:

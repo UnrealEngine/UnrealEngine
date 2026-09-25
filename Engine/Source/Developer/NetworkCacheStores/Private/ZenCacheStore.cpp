@@ -1634,7 +1634,7 @@ public:
 	}
 
 private:
-	IHttpReceiver* OnCreate(IHttpResponse& Response) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& Response) final
 	{
 		return &BodyReceiver;
 	}
@@ -1695,7 +1695,7 @@ private:
 
 	// IHttpReceiver Interface
 
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		Monitor = LocalResponse.GetMonitor();
 		Owner->Begin(this);
@@ -1791,7 +1791,7 @@ private:
 
 	// IHttpReceiver Interface
 
-	IHttpReceiver* OnCreate(IHttpResponse& LocalResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& LocalResponse) final
 	{
 		{
 			TUniqueLock Lock(MonitorMutex);

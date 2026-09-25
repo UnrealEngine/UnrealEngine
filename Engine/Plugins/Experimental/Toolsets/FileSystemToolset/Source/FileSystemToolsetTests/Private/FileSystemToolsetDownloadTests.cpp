@@ -89,8 +89,8 @@ namespace UE::FileSystemToolset::Tests::Download
 		virtual void SetMethod(UE::EHttpMethod InMethod) override { Method = InMethod; }
 		virtual void SetBody(const FCompositeBuffer& Body) override {}
 		virtual void AddHeader(FAnsiStringView Name, FAnsiStringView Value) override {}
-		virtual void Send(UE::IHttpReceiver* Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override { SendAsync(Receiver, OutResponse); }
-		virtual void SendAsync(UE::IHttpReceiver* Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override;
+		virtual void Send(TNotNull<UE::IHttpReceiver*> Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override { SendAsync(Receiver, OutResponse); }
+		virtual void SendAsync(TNotNull<UE::IHttpReceiver*> Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override;
 
 	protected:
 		virtual void Destroy() override { delete this; }
@@ -120,21 +120,18 @@ namespace UE::FileSystemToolset::Tests::Download
 		TArray<uint8> ResponseBytes;
 	};
 
-	void FFakeDownloadHttpRequest::SendAsync(UE::IHttpReceiver* Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse)
+	void FFakeDownloadHttpRequest::SendAsync(TNotNull<UE::IHttpReceiver*> Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse)
 	{
 		const FUTF8ToTCHAR ConvertedUrl(*Url, Url.Len());
 		Client.bRequestSent = true;
 		Client.RequestedUrl = FString::ConstructFromPtrSize(ConvertedUrl.Get(), ConvertedUrl.Length());
 		Client.RequestedMethod = Method;
 		OutResponse = UE::THttpUniquePtr<UE::IHttpResponse>(new FFakeDownloadHttpResponse(Url, Method));
-		UE::IHttpReceiver* CurrentReceiver = Receiver->OnCreate(*OutResponse);
-		CurrentReceiver = CurrentReceiver ? CurrentReceiver->OnHeaders(*OutResponse) : nullptr;
+		TNotNull<UE::IHttpReceiver*> CurrentReceiver = Receiver->OnCreate(*OutResponse);
+		CurrentReceiver = CurrentReceiver->OnHeaders(*OutResponse);
 		FMemoryView ResponseBody = MakeMemoryView(ResponseBytes);
-		CurrentReceiver = CurrentReceiver ? CurrentReceiver->OnBody(*OutResponse, ResponseBody) : nullptr;
-		if (CurrentReceiver)
-		{
-			CurrentReceiver->OnComplete(*OutResponse);
-		}
+		CurrentReceiver = CurrentReceiver->OnBody(*OutResponse, ResponseBody);
+		CurrentReceiver->OnComplete(*OutResponse);
 	}
 
 	struct FDownloadSuccessState

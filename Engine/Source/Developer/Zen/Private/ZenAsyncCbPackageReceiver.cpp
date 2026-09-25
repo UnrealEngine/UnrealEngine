@@ -34,7 +34,7 @@ void FAsyncCbPackageReceiver::SendAsync()
 	Request->SendAsync(this, Response);
 }
 
-IHttpReceiver* FAsyncCbPackageReceiver::OnCreate(IHttpResponse& LocalResponse)
+TNotNull<IHttpReceiver*> FAsyncCbPackageReceiver::OnCreate(IHttpResponse& LocalResponse)
 {
 	return &BaseReceiver;
 }

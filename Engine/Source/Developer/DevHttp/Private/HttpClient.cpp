@@ -390,7 +390,7 @@ FHttpByteArrayReceiver::FHttpByteArrayReceiver(TArray64<uint8>& OutArray, IHttpR
 	Array.Reset();
 }
 
-IHttpReceiver* FHttpByteArrayReceiver::OnBody(IHttpResponse& Response, FMemoryView& Data)
+TNotNull<IHttpReceiver*> FHttpByteArrayReceiver::OnBody(IHttpResponse& Response, FMemoryView& Data)
 {
 	if (Array.IsEmpty())
 	{

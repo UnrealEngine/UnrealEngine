@@ -252,8 +252,8 @@ public:
 	void SetBody(const FCompositeBuffer& Body) final;
 	void AddHeader(FAnsiStringView Name, FAnsiStringView Value) final;
 
-	void Send(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
-	void SendAsync(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
+	void Send(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
+	void SendAsync(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
 
 	void OnComplete(CURLcode Code);
 
@@ -267,7 +267,7 @@ private:
 
 	void SetDefaultOptions();
 
-	FCurlHttpResponse* CreateResponse(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse);
+	FCurlHttpResponse* CreateResponse(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse);
 
 	static size_t CurlRead(void* Ptr, size_t SizeInBlocks, size_t BlockSizeInBytes, void* Param);
 	static size_t CurlSeek(void* Param, curl_off_t Offset, int Origin);
@@ -299,7 +299,7 @@ ENUM_CLASS_FLAGS(ECurlHttpResponseState);
 class FCurlHttpResponse final : public IHttpResponse, public IHttpResponseMonitor, private FInheritedContextBase
 {
 public:
-	FCurlHttpResponse(CURL* Curl, EHttpMethod Method, FAnsiStringView Uri, IHttpReceiver* Receiver);
+	FCurlHttpResponse(CURL* Curl, EHttpMethod Method, FAnsiStringView Uri, TNotNull<IHttpReceiver*> Receiver);
 
 	bool Create();
 
@@ -846,7 +846,7 @@ void FCurlHttpRequest::AddHeader(const FAnsiStringView Name, const FAnsiStringVi
 	Headers.AddHeader(*WriteToAnsiString<256>(Name, ANSITEXTVIEW(": "), Value));
 }
 
-void FCurlHttpRequest::Send(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
+void FCurlHttpRequest::Send(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
 {
 	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
 		LexToString(Method), Uri, "Send");
@@ -856,7 +856,7 @@ void FCurlHttpRequest::Send(IHttpReceiver* Receiver, THttpUniquePtr<IHttpRespons
 	}
 }
 
-void FCurlHttpRequest::SendAsync(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
+void FCurlHttpRequest::SendAsync(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
 {
 	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
 		LexToString(Method), Uri, "SendAsync");
@@ -869,7 +869,7 @@ void FCurlHttpRequest::SendAsync(IHttpReceiver* Receiver, THttpUniquePtr<IHttpRe
 	}
 }
 
-FCurlHttpResponse* FCurlHttpRequest::CreateResponse(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
+FCurlHttpResponse* FCurlHttpRequest::CreateResponse(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse)
 {
 	BodyOffset = 0;
 
@@ -898,7 +898,9 @@ FCurlHttpResponse* FCurlHttpRequest::CreateResponse(IHttpReceiver* Receiver, THt
 
 	if (LocalResponse->Create())
 	{
-		verify(!Response.exchange(LocalResponse, std::memory_order_release));
+		UE_CLOGFMT(Response.exchange(LocalResponse, std::memory_order_release),
+			LogHttp, Fatal, "{Method} {Uri}: CreateResponse called for a request that has a response.",
+			LexToString(Method), Uri);
 		return LocalResponse;
 	}
 	LocalResponse->SetComplete(CURLE_OK);
@@ -909,6 +911,10 @@ void FCurlHttpRequest::OnComplete(CURLcode Code)
 {
 	if (FCurlHttpResponse* LocalResponse = Response.exchange(nullptr, std::memory_order_acquire))
 	{
+		UE_CLOGFMT(Curl != LocalResponse->GetCurl(), LogHttp, Fatal,
+			"{Method} {Uri}: OnComplete for request {Request:#018x} with Curl {Curl:#018x} found response {Response:#018x} "
+			"with Curl {ResponseCurl:#018x} was reused while in flight.",
+			LexToString(Method), Uri, uint64(this), uint64(Curl), uint64(LocalResponse), uint64(LocalResponse->GetCurl()));
 		LocalResponse->SetComplete(Code);
 	}
 }
@@ -1019,7 +1025,7 @@ int FCurlHttpRequest::SslCertVerify(int PreverifyOk, X509_STORE_CTX* Context)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FCurlHttpResponse::FCurlHttpResponse(CURL* InCurl, EHttpMethod InMethod, FAnsiStringView InUri, IHttpReceiver* InReceiver)
+FCurlHttpResponse::FCurlHttpResponse(CURL* InCurl, EHttpMethod InMethod, FAnsiStringView InUri, TNotNull<IHttpReceiver*> InReceiver)
 	: Method(InMethod)
 	, Curl(InCurl)
 	, Receiver(InReceiver)
@@ -1030,7 +1036,6 @@ FCurlHttpResponse::FCurlHttpResponse(CURL* InCurl, EHttpMethod InMethod, FAnsiSt
 	AddRef();
 
 	Uri = InUri;
-	checkf(Receiver, TEXT("Receiver must not be null for %s"), *WriteToString<256>(*this));
 
 	curl_easy_setopt(Curl, CURLOPT_ERRORBUFFER, ErrorBuffer);
 	curl_easy_setopt(Curl, CURLOPT_DEBUGDATA, this);
@@ -1045,12 +1050,11 @@ bool FCurlHttpResponse::Create()
 {
 	for (TGuardValue GuardReceiverFunction(ReceiverFunction, EHttpReceiverFunction::OnCreate);;)
 	{
-		IHttpReceiver* NewReceiver = Receiver->OnCreate(*this);
+		TNotNull<IHttpReceiver*> NewReceiver = Receiver->OnCreate(*this);
 		if (Receiver == NewReceiver)
 		{
 			break;
 		}
-		checkf(NewReceiver, TEXT("Receiver must not be null for %s"), *WriteToString<256>(*this));
 		Receiver = NewReceiver;
 	}
 	return !IsCanceled();
@@ -1117,12 +1121,11 @@ bool FCurlHttpResponse::WriteHeader(FAnsiStringView Header)
 		}
 		for (TGuardValue GuardReceiverFunction(ReceiverFunction, EHttpReceiverFunction::OnHeaders);;)
 		{
-			IHttpReceiver* NewReceiver = Receiver->OnHeaders(*this);
+			TNotNull<IHttpReceiver*> NewReceiver = Receiver->OnHeaders(*this);
 			if (Receiver == NewReceiver)
 			{
 				break;
 			}
-			checkf(NewReceiver, TEXT("Receiver must not be null for %s"), *WriteToString<256>(*this));
 			Receiver = NewReceiver;
 		}
 	}
@@ -1148,11 +1151,11 @@ bool FCurlHttpResponse::WriteBody(FMemoryView Body)
 	while (!Body.IsEmpty() && !IsCanceled())
 	{
 		const FMemoryView InitialBody = Body;
-		IHttpReceiver* NewReceiver;
+		TNotNull<IHttpReceiver*> NewReceiver = [this, &Body]
 		{
 			TGuardValue GuardReceiverFunction(ReceiverFunction, EHttpReceiverFunction::OnBody);
-			NewReceiver = Receiver->OnBody(*this, Body);
-		}
+			return Receiver->OnBody(*this, Body);
+		}();
 		if (Receiver == NewReceiver)
 		{
 			checkf(Body.IsEmpty() || Body == InitialBody,
@@ -1161,7 +1164,6 @@ bool FCurlHttpResponse::WriteBody(FMemoryView Body)
 		}
 		checkf(Body.IsEmpty() || Body.GetDataEnd() == InitialBody.GetDataEnd(),
 			TEXT("Receiver must consume the body sequentially for %s"), *WriteToString<256>(*this));
-		checkf(NewReceiver, TEXT("Receiver must not be null for %s"), *WriteToString<256>(*this));
 		Receiver = NewReceiver;
 	}
 
@@ -1170,6 +1172,10 @@ bool FCurlHttpResponse::WriteBody(FMemoryView Body)
 
 void FCurlHttpResponse::SetComplete(CURLcode Code)
 {
+	UE_CLOGFMT(ReferenceCount.load(std::memory_order_relaxed) == 0, LogHttp, Fatal,
+		"{Method} {Uri}: SetComplete called on destroyed response {Response:#018x} with Curl {Curl:#018x}.",
+		LexToString(Method), Uri, uint64(this), uint64(Curl));
+
 	Error = ErrorBuffer;
 	if (IsCanceled())
 	{

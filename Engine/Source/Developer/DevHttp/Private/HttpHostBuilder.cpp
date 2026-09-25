@@ -41,7 +41,7 @@ public:
 	}
 
 private:
-	IHttpReceiver* OnCreate(IHttpResponse& Response) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& Response) final
 	{
 		return this;
 	}
@@ -87,7 +87,7 @@ public:
 	}
 	
 private:
-	IHttpReceiver* OnCreate(IHttpResponse& InResponse) final
+	TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& InResponse) final
 	{
 		return this;
 	}
