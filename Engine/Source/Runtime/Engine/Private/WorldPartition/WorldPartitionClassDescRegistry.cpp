@@ -16,6 +16,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Interfaces/IPluginManager.h"
+#include "Serialization/CustomVersion.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -342,7 +343,7 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescsInternal(const TArray<F
 	}
 
 	// Register current class descriptors
-	Algo::ForEach(Assets, [this, &AssetRegistry](FAssetData& AssetData)
+	Algo::ForEach(Assets, [this](FAssetData& AssetData)
 	{
 		// Asset could have been invalidated if a redirector chain wasn't properly resolved, etc.
 		if (AssetData.IsValid())
@@ -353,25 +354,14 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescsInternal(const TArray<F
 			// Lookup for an already registered class
 			if (!ClassByPath.Contains(FTopLevelAssetPath(AssetData.ToSoftObjectPath().ToString())))
 			{
-				bool bOldAsset = false;
-				FAssetPackageData PackageData;
-				if (AssetRegistry.TryGetAssetPackageData(AssetData.PackageName, PackageData) == UE::AssetRegistry::EExists::Exists)
+				// Version from the payload header, since package data of cooked packages is unavailable while the asset registry is gathering.
+				bool bOldAsset = true;
+				FCustomVersionContainer CustomVersions;
+				const bool bHasCustomVersions = FWorldPartitionActorDescUtils::GetActorDescriptorCustomVersionsFromAssetData(AssetData, CustomVersions);
+				if (bHasCustomVersions)
 				{
-					for (const UE::AssetRegistry::FPackageCustomVersion& CustomVersion : PackageData.GetCustomVersions())
-					{
-						if(CustomVersion.Key == FFortniteMainBranchObjectVersion::GUID)
-						{
-							if (CustomVersion.Version < FFortniteMainBranchObjectVersion::WorldPartitionActorClassDescSerialize)
-							{
-								bOldAsset = true;
-							}
-							break;
-						}
-					}
-				}
-				else
-				{
-					bOldAsset = true;
+					const FCustomVersion* FortniteMainBranchVersion = CustomVersions.GetVersion(FFortniteMainBranchObjectVersion::GUID);
+					bOldAsset = !FortniteMainBranchVersion || (FortniteMainBranchVersion->Version < FFortniteMainBranchObjectVersion::WorldPartitionActorClassDescSerialize);
 				}
 
 				if (TUniquePtr<FWorldPartitionActorDesc> ClassDesc = !bOldAsset ? FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData) : nullptr; ClassDesc.IsValid())
@@ -381,6 +371,9 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescsInternal(const TArray<F
 				}
 				else
 				{
+					const TCHAR* Reason = !bOldAsset ? TEXT("invalid descriptor") : (bHasCustomVersions ? TEXT("saved before class descriptors") : TEXT("missing or unreadable descriptor tags"));
+					UE_LOGF(LogWorldPartition, Log, "No class descriptor for '%ls' (%ls), using nearest registered ancestor", *AssetData.ToSoftObjectPath().ToString(), Reason);
+
 					// For missing class descriptors, register a null entry so we won't be trying to register them again for future objects
 					ClassByPath.Add(FTopLevelAssetPath(FTopLevelAssetPath(AssetData.ToSoftObjectPath().ToString())), nullptr);
 				}

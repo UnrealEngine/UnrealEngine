@@ -14,6 +14,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/CoreRedirects.h"
 #include "Misc/Base64.h"
+#include "Serialization/CustomVersion.h"
+#include "Serialization/MemoryReader.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
@@ -85,6 +87,20 @@ FName FWorldPartitionActorDescUtils::ActorMetaDataTagName()
 bool FWorldPartitionActorDescUtils::IsValidActorDescriptorFromAssetData(const FAssetData& InAssetData)
 {
 	return InAssetData.FindTag(NAME_ActorMetaDataClass) && InAssetData.FindTag(NAME_ActorMetaData);
+}
+
+bool FWorldPartitionActorDescUtils::GetActorDescriptorCustomVersionsFromAssetData(const FAssetData& InAssetData, FCustomVersionContainer& OutCustomVersions)
+{
+	FString ActorMetaDataStr;
+	TArray<uint8> SerializedData;
+	if (!InAssetData.GetTagValue(NAME_ActorMetaData, ActorMetaDataStr) || !FBase64::Decode(ActorMetaDataStr, SerializedData))
+	{
+		return false;
+	}
+
+	FMemoryReader MetadataAr(SerializedData, true);
+	OutCustomVersions.Serialize(MetadataAr);
+	return !MetadataAr.IsError();
 }
 
 UClass* FWorldPartitionActorDescUtils::GetActorNativeClassFromAssetData(const FAssetData& InAssetData)

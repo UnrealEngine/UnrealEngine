@@ -8,6 +8,7 @@
 
 class AActor;
 struct FAssetData;
+class FCustomVersionContainer;
 class FWorldPartitionActorDescInstance;
 
 struct FWorldPartitionActorDescUtils
@@ -38,6 +39,12 @@ struct FWorldPartitionActorDescUtils
 	 * @return				Whether the provideed asset data contains a valid actor descriptor or not.
 	 */
 	static ENGINE_API bool IsValidActorDescriptorFromAssetData(const FAssetData& InAssetData);
+
+	/**
+	 * Reads the custom versions the actor descriptor payload was serialized with, without creating the descriptor.
+	 * @return False if the ActorMetaData tag is missing or its custom versions header can't be read.
+	 */
+	static ENGINE_API bool GetActorDescriptorCustomVersionsFromAssetData(const FAssetData& InAssetData, FCustomVersionContainer& OutCustomVersions);
 
 	/** 
 	 * Retrieve the actor's native class from the asset data.
