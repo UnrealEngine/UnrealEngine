@@ -23,6 +23,10 @@ namespace UE
 
 namespace UE::UAF
 {
+	// Copies all unbound data and remaps floats, transforms, integers, vectors and quaternions.
+	// Output must be initialized. Bound input wins. Bound bones are not changed.
+	UE_API void CopyNonBoneValues(const FPoseValueBundle& Input, FPoseValueBundle& Output);
+
 	// Converts bones between the FLODPose and the FPoseValueBundle representations
 	UE_API void ConvertBones(const FLODPoseHeap& Input, FPoseValueBundle& Output);
 	UE_API void ConvertBones(const FLODPoseStack& Input, FPoseValueBundle& Output);

@@ -3,18 +3,46 @@
 #include "UAF/AnimOps/UAFTranslationRetargetAnimOp.h"
 
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "Graph/AnimNext_LODPose.h"
+#include "UAF/ValueRuntime/InteropUtils.h"
 
 namespace UE::UAF
 {
-	FUAFTranslationRetargetAnimOp::FUAFTranslationRetargetAnimOp()
-		: FUAFAnimOp(1, 1)
+	// Preserve source attribute defaults and curve precedence without allocating source bone values.
+	static void CopySourceNonBoneValues(const FAnimNextGraphLODPose& SourcePose, const FNamedSetSchema& SourceSet, FPoseValueBundle& OutPose)
 	{
-		InitializeAs<FUAFTranslationRetargetAnimOp>();
+		FPoseValueBundleStack Values(SourceSet);
+		const bool bAdditive = SourcePose.LODPose.IsAdditive();
+		Values.SetValueSpace(FValueSpace(EValueSpaceType::Local, bAdditive));
+		FBoundMapCollection& BoundMaps = Values.GetBoundValueMaps();
+		if (bAdditive)
+		{
+			for (auto It = SourceSet.CreateTypedSetIterator(); It; ++It)
+			{
+				const FTypedSetSchema& TypedSet = *It;
+				if (TypedSet.GetType() != FBoneTransformAnimationAttribute::StaticStruct())
+				{
+					BoundMaps.Add(FAttributeMappingKey::MakeFromTo(TypedSet.GetType()))->FillWithIdentity(true);
+				}
+			}
+		}
+		else
+		{
+			const FPoseValueBundle& Defaults = SourceSet.GetDefaultAttributeValues();
+			for (auto It = Defaults.GetBoundValueMaps().CreateConstIterator(); It; ++It)
+			{
+				if (It.GetAttributeType() != FBoneTransformAnimationAttribute::StaticStruct())
+				{
+					BoundMaps.Append(It.GetMap()->Duplicate(Values.GetAllocator()));
+				}
+			}
+			Values.GetUnboundValueMaps() = Defaults.GetUnboundValueMaps();
+		}
+		ConvertCurves(SourcePose.Curves, Values);
+		CopyNonBoneValues(Values, OutPose);
 	}
 
-	FUAFTranslationRetargetAnimOp::FUAFTranslationRetargetAnimOp(const FReferencePose* const* InSourceRefPose)
-		: FUAFAnimOp(1, 1)
-		, SourceRefPosePtr(InSourceRefPose)
+	FUAFTranslationRetargetAnimOp::FUAFTranslationRetargetAnimOp()
 	{
 		InitializeAs<FUAFTranslationRetargetAnimOp>();
 	}
@@ -23,42 +51,55 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimOp_TranslationRetarget, FColor::Green);
 
-		const FReferencePose* SourceRefPose = SourceRefPosePtr != nullptr ? *SourceRefPosePtr : nullptr;
-		if (SourceRefPose == nullptr)
+		if (SourcePose == nullptr || !SourcePose->LODPose.IsValid() || SourcePose->LODPose.IsMeshSpaceAdditive())
 		{
-			// No source this frame, pass the pose through unchanged
 			return;
 		}
+		const FReferencePose* SourceRefPose = SourcePose->LODPose.RefPose;
 
-		// TODO: Retarget before remapping. The input pose on the stack is already remapped into the target
-		// bone set by the time we run, but the remap can turn the root into a model-space transform, which
-		// local retargeting then has to skip. Doing this now needs a LOD-pose-specific path, so defer it
-		// until input poses are value bundles and the LOD pose path is gone.
 		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
 		if (InputRef->Get().IsEmpty())
 		{
 			return;
 		}
 
-		// Only retarget poses in the active named set. LOD pose inputs are converted into it, bundle inputs keep their own set and are skipped.
-		const FNamedSetSchema& NamedSet = InputRef->Get().GetNamedSet();
-		if (&NamedSet != &Evaluator.GetActiveEvaluationContext().GetNamedSet())
+		const FUAFAnimOpValueEvaluationContext& Context = Evaluator.GetActiveEvaluationContext();
+		const FNamedSetSchema& TargetNamedSet = Context.GetNamedSet();
+		const FReferencePose* EffectiveTargetRefPose = TargetRefPose;
+		if (EffectiveTargetRefPose == nullptr && Context.GetSkeletalMesh() != nullptr
+			&& SourceRefPose->SkeletalMesh.Get() == Context.GetSkeletalMesh())
+		{
+			EffectiveTargetRefPose = SourceRefPose;
+		}
+		if (EffectiveTargetRefPose == nullptr || EffectiveTargetRefPose->SkeletalMesh.Get() != Context.GetSkeletalMesh())
 		{
 			return;
 		}
 
-		// Rebuild the cached pairs only when the source or target changes
-		if (!RetargetData.IsBuiltFor(*SourceRefPose, NamedSet))
+		if (!RetargetData.IsBuiltFor(*SourceRefPose, TargetNamedSet))
 		{
-			FPoseValueBundleRetargetingTools::BuildRetargetData(*SourceRefPose, NamedSet, RetargetData);
+			FPoseValueBundleRetargetingTools::BuildRetargetData(*SourceRefPose, TargetNamedSet, RetargetData);
 		}
 
-		const bool bIsAdditive = InputRef->Get().IsAdditive();
-		FPoseValueBundleRetargetingTools::RetargetTranslation(RetargetData, bIsAdditive, InputRef->GetMutable());
+		FPoseValueBundleStack Output(TargetNamedSet);
+		Output.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose->LODPose.IsAdditive()));
+		if (FPoseValueBundleRetargetingTools::RetargetTranslation(RetargetData, *SourcePose, *EffectiveTargetRefPose, Output))
+		{
+			const FPoseValueBundle& Input = InputRef->Get();
+			if (&Input == &Input.GetNamedSet().GetDefaultAttributeValues())
+			{
+				CopySourceNonBoneValues(*SourcePose, Input.GetNamedSet(), Output);
+			}
+			else
+			{
+				CopyNonBoneValues(Input, Output);
+			}
+			*InputRef = FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Output));
+		}
 	}
 
-	TUniquePtr<FUAFAnimOp> FUAFTranslationRetargetMethodDesc::CreateOp(const FReferencePose* const* InSourceRefPose) const
+	TUniquePtr<FUAFRetargetAnimOp> FUAFTranslationRetargetMethodDesc::CreateOp() const
 	{
-		return MakeUnique<FUAFTranslationRetargetAnimOp>(InSourceRefPose);
+		return MakeUnique<FUAFTranslationRetargetAnimOp>();
 	}
 } // namespace UE::UAF

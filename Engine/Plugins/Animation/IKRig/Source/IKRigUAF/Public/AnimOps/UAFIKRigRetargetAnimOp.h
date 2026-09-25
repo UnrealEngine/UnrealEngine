@@ -39,13 +39,13 @@ namespace UE::UAF
 	 * in the target set instead, keeping input values by name.
 	 */
 	USTRUCT()
-	struct FUAFIKRigRetargetAnimOp : public FUAFAnimOp
+	struct FUAFIKRigRetargetAnimOp : public FUAFRetargetAnimOp
 	{
 		GENERATED_BODY()
 		UAF_DECLARE_ANIMOP(FUAFIKRigRetargetAnimOp)
 
 		UE_API FUAFIKRigRetargetAnimOp();
-		UE_API FUAFIKRigRetargetAnimOp(const FReferencePose* const* InSourceRefPose, UIKRetargeter* InRetargeter);
+		UE_API explicit FUAFIKRigRetargetAnimOp(UIKRetargeter* InRetargeter);
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
@@ -84,10 +84,6 @@ namespace UE::UAF
 		void GatherSourcePose(const FReferenceSkeleton& InSourceRefSkeleton, const FPoseValueBundle& InInputPose);
 		void WriteRetargetedPose(const TArray<FTransform>& InTargetGlobalPose, FPoseValueBundle& OutPose) const;
 
-		// Address of the owning node's ref-pose slot. The node writes the slot during its update,
-		// before evaluation. Evaluation only reads through it.
-		const FReferencePose* const* SourceRefPosePtr = nullptr;
-
 		TStrongObjectPtr<UIKRetargeter> Retargeter;
 
 		FIKRetargetProcessor Processor;
@@ -110,7 +106,7 @@ namespace UE::UAF
 		TMap<FName, float> InputCurveValues;
 
 		// Variable values in the retargeter asset's bag layout, seeded by InitRuntimeVariables and
-		// refreshed every PreUpdate by EvaluateVariableBindings (game thread) before evaluation.
+		// refreshed during update before evaluation.
 		FInstancedPropertyBag RuntimeVariables;
 
 		friend struct FUAFIKRigRetargetMethodDesc;
@@ -144,7 +140,7 @@ namespace UE::UAF
 		UE_API FUAFIKRigRetargetMethodDesc();
 
 		// FUAFRetargetMethodDesc impl
-		UE_API virtual TUniquePtr<FUAFAnimOp> CreateOp(const FReferencePose* const* InSourceRefPose) const override;
+		UE_API virtual TUniquePtr<FUAFRetargetAnimOp> CreateOp() const override;
 		UE_API virtual void EvaluateVariableBindings(const FUAFAnimGraphUpdateContext& InContext, FUAFAnimOp* InOp) const override;
 
 #if WITH_EDITORONLY_DATA

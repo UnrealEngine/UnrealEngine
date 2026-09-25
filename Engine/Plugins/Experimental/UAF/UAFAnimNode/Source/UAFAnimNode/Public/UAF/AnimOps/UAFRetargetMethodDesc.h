@@ -3,17 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimOps/UAFRetargetAnimOp.h"
 
 #include "UAFRetargetMethodDesc.generated.h"
 
 namespace UE::UAF
 {
 	class FUAFAnimGraphUpdateContext;
-
-	template <typename AllocatorType, typename SetAllocator>
-	struct TReferencePose;
-	using FReferencePose = TReferencePose<FDefaultAllocator, FDefaultSetAllocator>;
 
 	/**
 	 * FUAFRetargetMethodDesc
@@ -30,13 +26,10 @@ namespace UE::UAF
 		virtual ~FUAFRetargetMethodDesc() = default;
 
 		/**
-		 * Creates the method's op. The op consumes one pose and produces one pose in the active named set.
-		 * A null op (the base implementation) selects plain remapping.
-		 * @param InSourceRefPose    Address of the node's source bind pose pointer, which the node refreshes
-		 *                           every frame. Ops keep this address and read through it during evaluation,
-		 *                           they must not copy the pointed-to value.
+		 * Creates an op that retargets source input into the active target set.
+		 * Failed ops leave input unchanged for fallback remapping. Null selects plain remapping.
 		 */
-		virtual TUniquePtr<FUAFAnimOp> CreateOp(const FReferencePose* const* InSourceRefPose) const
+		virtual TUniquePtr<FUAFRetargetAnimOp> CreateOp() const
 		{
 			return nullptr;
 		}
@@ -46,6 +39,9 @@ namespace UE::UAF
 		 * the op's runtime variable storage. Called by the owning node every PreUpdate because variable
 		 * access is only available during the update phase.
 		 */
-		virtual void EvaluateVariableBindings(const FUAFAnimGraphUpdateContext& InContext, FUAFAnimOp* InOp) const {}
+		virtual void EvaluateVariableBindings(const FUAFAnimGraphUpdateContext& InContext, FUAFAnimOp* InOp) const
+		{
+		}
+
 	};
 }

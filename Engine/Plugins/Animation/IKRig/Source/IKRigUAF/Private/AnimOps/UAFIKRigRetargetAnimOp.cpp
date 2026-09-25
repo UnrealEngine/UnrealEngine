@@ -7,12 +7,14 @@
 #include "CoreGlobals.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineLogs.h"
+#include "Graph/AnimNext_LODPose.h"
 #include "ReferencePose.h"
 #include "Retargeter/IKRetargeter.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/InteropUtils.h"
 
 namespace UE::UAF
 {
@@ -141,14 +143,12 @@ namespace UE::UAF
 	}
 
 	FUAFIKRigRetargetAnimOp::FUAFIKRigRetargetAnimOp()
-		: FUAFIKRigRetargetAnimOp(nullptr, nullptr)
+		: FUAFIKRigRetargetAnimOp(nullptr)
 	{
 	}
 
-	FUAFIKRigRetargetAnimOp::FUAFIKRigRetargetAnimOp(const FReferencePose* const* InSourceRefPose, UIKRetargeter* InRetargeter)
-		: FUAFAnimOp(1, 1)
-		, SourceRefPosePtr(InSourceRefPose)
-		, Retargeter(InRetargeter)
+	FUAFIKRigRetargetAnimOp::FUAFIKRigRetargetAnimOp(UIKRetargeter* InRetargeter)
+		: Retargeter(InRetargeter)
 	{
 		InitializeAs<FUAFIKRigRetargetAnimOp>();
 	}
@@ -294,9 +294,25 @@ namespace UE::UAF
 		SCOPED_NAMED_EVENT(AnimOp_IKRigRetarget, FColor::Purple);
 
 		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+		if (InputRef == nullptr)
+		{
+			return;
+		}
+
+		// IK consumes source bundle values. Prepare them before any pass-through exit.
+		if (SourcePose != nullptr && SourcePose->LODPose.IsValid()
+			&& &InputRef->Get() == &InputRef->Get().GetNamedSet().GetDefaultAttributeValues())
+		{
+			checkf(!SourcePose->LODPose.IsMeshSpaceAdditive(), TEXT("IK Rig Retarget: Expected local-space source input."));
+			FPoseValueBundleStack SourceValues(InputRef->Get().GetNamedSet());
+			SourceValues.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose->LODPose.IsAdditive()));
+			ConvertBones(SourcePose->LODPose, SourceValues);
+			ConvertCurves(SourcePose->Curves, SourceValues);
+			*InputRef = FPoseValueBundleCoWRef::MakeFrom(MoveTemp(SourceValues));
+		}
 
 		// Empty or additive bundles pass through unretargeted, an additive delta is not a pose the IK retargeter can work on.
-		if (InputRef == nullptr || InputRef->Get().IsEmpty() || InputRef->Get().IsAdditive())
+		if (InputRef->Get().IsEmpty() || InputRef->Get().IsAdditive())
 		{
 			return;
 		}
@@ -314,7 +330,8 @@ namespace UE::UAF
 		}
 
 		// Source topology: the mesh from the node's refreshed ref pose
-		const FReferencePose* SourceRefPose = SourceRefPosePtr != nullptr ? *SourceRefPosePtr : nullptr;
+		const FReferencePose* SourceRefPose = SourcePose != nullptr && SourcePose->LODPose.IsValid()
+			? SourcePose->LODPose.RefPose : nullptr;
 		const USkeletalMesh* SourceMesh = SourceRefPose != nullptr ? SourceRefPose->SkeletalMesh.Get() : nullptr;
 		const FReferenceSkeleton* SourceRefSkeleton = SourceMesh != nullptr ? &SourceMesh->GetRefSkeleton() : nullptr;
 
@@ -369,8 +386,15 @@ namespace UE::UAF
 			return;
 		}
 
-		// Bound curve values for the processor's override/curve consumers
+		// Bound curves take priority over unbound curves.
 		InputCurveValues.Reset();
+		if (const TUnboundValueMap<FFloatAnimationAttribute>* UnboundCurves = InputPose.GetUnboundValueMaps().Find<FFloatAnimationAttribute>())
+		{
+			for (auto It = UnboundCurves->CreateConstIterator(); It; ++It)
+			{
+				InputCurveValues.Add(It.GetName(), It.GetValue()->Value);
+			}
+		}
 		if (const TBoundValueMap<FFloatAnimationAttribute>* InputCurves = InputPose.FindFloatCurves())
 		{
 			const FTypedSetSchema& CurveSet = InputCurves->GetTypedSet();
@@ -416,11 +440,7 @@ namespace UE::UAF
 
 		using namespace IKRigRetargetAnimOp::Private;
 		CopyValuesByName<FBoneTransformAnimationAttribute>(InputPose, OutputPose);
-		CopyValuesByName<FFloatAnimationAttribute>(InputPose, OutputPose);
-		CopyValuesByName<FTransformAnimationAttribute>(InputPose, OutputPose);
-		CopyValuesByName<FIntegerAnimationAttribute>(InputPose, OutputPose);
-		CopyValuesByName<FVectorAnimationAttribute>(InputPose, OutputPose);
-		CopyValuesByName<FQuaternionAnimationAttribute>(InputPose, OutputPose);
+		CopyNonBoneValues(InputPose, OutputPose);
 		WriteRetargetedPose(TargetGlobalPose, OutputPose);
 
 		*InputRef = FPoseValueBundleCoWRef::MakeFrom(MoveTemp(OutputBundle));
@@ -492,17 +512,16 @@ namespace UE::UAF
 		}
 	}
 
-	TUniquePtr<FUAFAnimOp> FUAFIKRigRetargetMethodDesc::CreateOp(const FReferencePose* const* InSourceRefPose) const
+	TUniquePtr<FUAFRetargetAnimOp> FUAFIKRigRetargetMethodDesc::CreateOp() const
 	{
-		// CreateOp runs on the game thread, so the op never resolves assets on an evaluation
-		// thread. Returns null, and therefore plain remapping, when no retargeter is set.
+		// No retargeter selects plain remapping.
 		UIKRetargeter* ResolvedRetargeter = IKRetargeter.GetValue<UIKRetargeter>(nullptr);
 		if (ResolvedRetargeter == nullptr && !IKRetargeter.HasBinding())
 		{
 			return nullptr;
 		}
 
-		TUniquePtr<FUAFIKRigRetargetAnimOp> Op = MakeUnique<FUAFIKRigRetargetAnimOp>(InSourceRefPose, ResolvedRetargeter);
+		TUniquePtr<FUAFIKRigRetargetAnimOp> Op = MakeUnique<FUAFIKRigRetargetAnimOp>(ResolvedRetargeter);
 		InitRuntimeVariables(*Op);
 		return Op;
 	}

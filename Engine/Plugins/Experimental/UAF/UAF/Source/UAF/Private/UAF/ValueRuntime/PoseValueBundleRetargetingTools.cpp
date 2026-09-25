@@ -5,9 +5,13 @@
 #include "AnimationRuntime.h"
 #include "Animation/Skeleton.h"
 #include "Misc/MemStack.h"
+#include "Engine/SkeletalMesh.h"
+#include "Graph/AnimNext_LODPose.h"
+#include "RemapPoseDataPool.h"
 #include "ReferencePose.h"
 #include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/InteropUtils.h"
 
 namespace UE::UAF
 {
@@ -442,5 +446,77 @@ namespace UE::UAF
 		{
 			BoneTransforms->SetValue(FAttributeSetIndex(BoneIndex), Bones[BoneIndex]);
 		}
+	}
+
+	bool FPoseValueBundleRetargetingTools::RetargetTranslation(
+		const FPoseValueBundleRetargetData& RetargetData,
+		const FAnimNextGraphLODPose& SourcePose,
+		const FReferencePose& TargetRefPose,
+		FPoseValueBundle& OutPose)
+	{
+		const FLODPoseHeap& SourceBones = SourcePose.LODPose;
+		TBoundValueMap<FBoneTransformAnimationAttribute>* TargetBones = OutPose.FindBoneTransforms();
+		if (!SourceBones.IsValid() || SourceBones.LODLevel < 0 || SourceBones.IsMeshSpaceAdditive()
+			|| !TargetRefPose.IsValid() || TargetBones == nullptr || OutPose.IsAdditive() != SourceBones.IsAdditive()
+			|| OutPose.GetValueSpace().GetType() != EValueSpaceType::Local
+			|| !RetargetData.IsBuiltFor(SourceBones.GetRefPose(), OutPose.GetNamedSet())
+			|| OutPose.GetNamedSet().GetDefaultRetargetModes().IsEmpty())
+		{
+			return false;
+		}
+
+		const FReferencePose& SourceRefPose = SourceBones.GetRefPose();
+		const bool bNeedsRemap = FRemapPoseDataPool::NeedsRemapping(SourceRefPose, TargetRefPose);
+		const int32 TargetLOD = bNeedsRemap ? TargetRefPose.GetSourceLODLevel() : SourceBones.LODLevel;
+		if (!SourceRefPose.LODNumBones.IsValidIndex(SourceBones.LODLevel)
+			|| !TargetRefPose.LODNumBones.IsValidIndex(TargetLOD)
+			|| TargetRefPose.LODBoneIndexToSkeletonBoneIndexMapPerLOD.IsEmpty()
+			|| !SourceRefPose.LODBoneIndexToParentLODBoneIndexMapPerLOD.IsValidIndex(SourceRefPose.IsFastPath() ? 0 : SourceBones.LODLevel)
+			|| !TargetRefPose.LODBoneIndexToMeshBoneIndexMapPerLOD.IsValidIndex(TargetRefPose.IsFastPath() ? 0 : TargetLOD))
+		{
+			return false;
+		}
+		const int32 NumSourceBones = SourceBones.GetNumBones();
+		const int32 NumTargetBones = TargetRefPose.GetNumBonesForLOD(TargetLOD);
+		if (NumSourceBones > SourceBones.LocalTransformsView.Num()
+			|| NumSourceBones > SourceRefPose.LODBoneIndexToParentLODBoneIndexMapPerLOD[SourceRefPose.IsFastPath() ? 0 : SourceBones.LODLevel].Num()
+			|| NumTargetBones > TargetRefPose.LODBoneIndexToSkeletonBoneIndexMapPerLOD[0].Num()
+			|| NumTargetBones > TargetRefPose.LODBoneIndexToMeshBoneIndexMapPerLOD[TargetRefPose.IsFastPath() ? 0 : TargetLOD].Num())
+		{
+			return false;
+		}
+
+		const FRemapPoseData* RemapData = nullptr;
+		if (bNeedsRemap)
+		{
+			const USkeletalMesh* SourceMesh = SourceRefPose.SkeletalMesh.Get();
+			const USkeletalMesh* TargetMesh = TargetRefPose.SkeletalMesh.Get();
+			if (SourceMesh == nullptr || SourceMesh->GetSkeleton() == nullptr || TargetMesh == nullptr
+				|| SourceBones.LODLevel >= SourceMesh->GetLODNum() || TargetLOD >= TargetMesh->GetLODNum())
+			{
+				return false;
+			}
+			RemapData = &FRemapPoseDataPool::Get().GetRemapData(SourceRefPose, TargetRefPose);
+		}
+
+		FMemMark Mark(FMemStack::Get());
+		if (RemapData != nullptr)
+		{
+			FLODPoseStack RemappedPose(TargetRefPose, TargetLOD, /*bSetRefPose=*/true, SourceBones.IsAdditive());
+			RemappedPose.Flags = SourceBones.Flags;
+			// The remapper's SoA path assumes nonempty buffers. Empty LODs keep their defaults.
+			if (NumSourceBones > 0 && NumTargetBones > 0)
+			{
+				RemapData->RemapBones(SourceBones, RemappedPose);
+			}
+			ConvertBones(RemappedPose, OutPose);
+		}
+		else
+		{
+			ConvertBones(SourceBones, OutPose);
+		}
+
+		RetargetTranslation(RetargetData, SourceBones.IsAdditive(), OutPose);
+		return true;
 	}
 } // namespace UE::UAF

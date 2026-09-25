@@ -6,9 +6,10 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/Attributes/EngineAttributes.h"
-#include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UAF/ValueRuntime/IVirtualValueBundle.h"
 #include "UAFAssetInstance.h"
 
@@ -38,29 +39,32 @@ FUAFUseExternalPoseNode::FUAFUseExternalPoseNode(FUAFAnimGraphUpdateContext& Con
 	NodeDesc = &InData;
 
 	ExternalPoseOp.SetDebugOwner(this);
+	RemapPoseOp.SetDebugOwner(this);
+	RemapPoseOp.InputOp = &ExternalPoseOp;
 
 	// A single method authored on the node, an unset method means plain remapping
-	TUniquePtr<FUAFAnimOp> InitialRetargetOp;
+	TUniquePtr<FUAFRetargetAnimOp> InitialRetargetOp;
 	if (const FUAFRetargetMethodDesc* MethodDesc = InData.RetargetMethod.GetPtr())
 	{
-		InitialRetargetOp = MethodDesc->CreateOp(&SourceRefPose);
+		InitialRetargetOp = MethodDesc->CreateOp();
 	}
 
 	// A null op selects the plain remapping path
 	ApplyRetargetMethodOp(MoveTemp(InitialRetargetOp));
 }
 
-void FUAFUseExternalPoseNode::ApplyRetargetMethodOp(TUniquePtr<FUAFAnimOp>&& Op)
+void FUAFUseExternalPoseNode::ApplyRetargetMethodOp(TUniquePtr<FUAFRetargetAnimOp>&& Op)
 {
 	RetargetMethodOp = MoveTemp(Op);
+	ExternalPoseOp.bPreserveSourcePose = RetargetMethodOp.IsValid();
+	PostAnimOps.Reset();
 
 	if (RetargetMethodOp.IsValid())
 	{
-		// Chain the method op behind the input op
-		RetargetMethodOp->SetDebugOwner(this);
-		PostAnimOps.Reset();
 		PostAnimOps.Add(&ExternalPoseOp);
+		RetargetMethodOp->SetDebugOwner(this);
 		PostAnimOps.Add(RetargetMethodOp.Get());
+		PostAnimOps.Add(&RemapPoseOp);
 		PostAnimOpsView = FUAFAnimOpArrayView::Make(PostAnimOps);
 		SetPostAnimOp(&PostAnimOpsView);
 	}
@@ -70,13 +74,26 @@ void FUAFUseExternalPoseNode::ApplyRetargetMethodOp(TUniquePtr<FUAFAnimOp>&& Op)
 	}
 }
 
+void FUAFUseExternalPoseNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(static_cast<FUAFUseExternalPoseNode*>(This)->SourceSchema);
+}
+
 void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	// Clear cached pointers each frame, only valid for one evaluation cycle
+	// Clear borrowed pointers before releasing the previous frame's provider.
 	ExternalPoseOp.CachedPoseSnapshot = nullptr;
 	ExternalPoseOp.CachedLODPose = nullptr;
 	ExternalPoseOp.TargetRefPose = nullptr;
-	SourceRefPose = nullptr;
+	ExternalPoseOp.SourceNamedSet = nullptr;
+	SourceSchema = nullptr;
+
+	const FUAFRetargetMethodDesc* RetargetDesc = NodeDesc->RetargetMethod.GetPtr();
+	if (RetargetMethodOp.IsValid())
+	{
+		RetargetMethodOp->SetInputPose(nullptr, nullptr);
+	}
+	CachedInputBundle.SetAsRefPose();
 
 	FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 	if (!VariablesOwner)
@@ -84,20 +101,18 @@ void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		return;
 	}
 
-	if (const FUAFRetargetMethodDesc* MethodDesc = NodeDesc->RetargetMethod.GetPtr())
+	if (RetargetDesc != nullptr)
 	{
-		// A variable-bound method may not have resolved at construction, retry creation every
-		// update. Still before this frame's PostUpdate, so SetPostAnimOp inside
-		// ApplyRetargetMethodOp is legal
+		// Retry creation when variable bindings become available.
 		if (!RetargetMethodOp.IsValid())
 		{
-			ApplyRetargetMethodOp(MethodDesc->CreateOp(&SourceRefPose));
+			ApplyRetargetMethodOp(RetargetDesc->CreateOp());
 		}
 
 		// Resolve the method's variable bindings, variable access is update-phase only
 		if (RetargetMethodOp.IsValid())
 		{
-			MethodDesc->EvaluateVariableBindings(Context, RetargetMethodOp.Get());
+			RetargetDesc->EvaluateVariableBindings(Context, RetargetMethodOp.Get());
 		}
 	}
 
@@ -121,10 +136,9 @@ void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	}
 
 	// Cache the input pose here, variable access is update-phase only.
-	FUAFValueBundle InputBundle;
-	if (VariablesOwner->GetVariable<FUAFValueBundle>(NodeDesc->InputPose, InputBundle) == EPropertyBagResult::Success)
+	if (VariablesOwner->GetVariable<FUAFValueBundle>(NodeDesc->InputPose, CachedInputBundle) == EPropertyBagResult::Success)
 	{
-		if (const IVirtualValueBundle* Impl = InputBundle.GetImpl())
+		if (const IVirtualValueBundle* Impl = CachedInputBundle.GetImpl())
 		{
 			// Concrete values are validated against the active schema during evaluation.
 			// Providers without a value bundle still use the legacy LOD pose path.
@@ -145,7 +159,30 @@ void FUAFUseExternalPoseNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	// Retargeting (when enabled) works against the source skeleton's bind pose
 	if (ExternalPoseOp.CachedLODPose != nullptr)
 	{
-		SourceRefPose = ExternalPoseOp.CachedLODPose->LODPose.RefPose;
+		const FReferencePose* SourceRefPose = ExternalPoseOp.CachedLODPose->LODPose.RefPose;
+		if (RetargetMethodOp.IsValid() && SourceRefPose != nullptr)
+		{
+			if (const USkeletalMesh* SourceMesh = SourceRefPose->SkeletalMesh.Get())
+			{
+				UAbstractSkeletonSetBinding* SetBinding = nullptr;
+				UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
+				AbstractSkeleton::FUtils::GetOrCreateDefaultBindings(const_cast<USkeleton*>(SourceMesh->GetSkeleton()), SetBinding, LabelBinding);
+				if (SetBinding != nullptr)
+				{
+					// Requery the cache so binding edits take effect on the next update.
+					SourceSchema = SetBinding->GetOrAddAttributeSchema(SourceMesh);
+					if (SourceSchema != nullptr)
+					{
+						ExternalPoseOp.SourceNamedSet = SourceSchema->FindNamedSet(NAME_None);
+					}
+				}
+			}
+		}
+	}
+
+	if (RetargetMethodOp.IsValid())
+	{
+		RetargetMethodOp->SetInputPose(ExternalPoseOp.CachedLODPose, ExternalPoseOp.TargetRefPose);
 	}
 }
 

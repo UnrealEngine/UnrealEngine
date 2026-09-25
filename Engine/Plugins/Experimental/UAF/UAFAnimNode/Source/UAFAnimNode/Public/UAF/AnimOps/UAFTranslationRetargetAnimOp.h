@@ -15,18 +15,17 @@ namespace UE::UAF
 	/**
 	 * FUAFTranslationRetargetAnimOp
 	 *
-	 * Translation retargets the input pose in place using the per-bone retarget modes baked
+	 * Translation retargets the input pose using the per-bone retarget modes baked
 	 * into the active named set. Passes the pose through unchanged when the source skeleton's
 	 * bind pose is not available.
 	 */
 	USTRUCT()
-	struct FUAFTranslationRetargetAnimOp : public FUAFAnimOp
+	struct FUAFTranslationRetargetAnimOp : public FUAFRetargetAnimOp
 	{
 		GENERATED_BODY()
 		UAF_DECLARE_ANIMOP(FUAFTranslationRetargetAnimOp)
 
 		UE_API FUAFTranslationRetargetAnimOp();
-		UE_API explicit FUAFTranslationRetargetAnimOp(const FReferencePose* const* InSourceRefPose);
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
@@ -35,8 +34,6 @@ namespace UE::UAF
 		// Cached retargeting pairs, rebuilt only when the source or target changes
 		FPoseValueBundleRetargetData RetargetData;
 
-		// Address of the owning node's source bind pose pointer, which it refreshes every frame. Non-owning.
-		const FReferencePose* const* SourceRefPosePtr = nullptr;
 	};
 
 	/**
@@ -50,7 +47,7 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		UE_API virtual TUniquePtr<FUAFAnimOp> CreateOp(const FReferencePose* const* InSourceRefPose) const override;
+		UE_API virtual TUniquePtr<FUAFRetargetAnimOp> CreateOp() const override;
 	};
 }
 

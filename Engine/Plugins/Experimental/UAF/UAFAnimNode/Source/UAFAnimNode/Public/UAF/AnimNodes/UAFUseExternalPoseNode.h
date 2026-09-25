@@ -3,11 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ReferencePose.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "StructUtils/InstancedStruct.h"
-#include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
 #include "UAF/AnimOps/UAFUseExternalPoseAnimOp.h"
@@ -17,6 +15,8 @@
 #include "UAFUseExternalPoseNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
+
+class UUAFAttributeSchema;
 
 namespace UE::UAF
 {
@@ -50,7 +50,11 @@ struct FUAFUseExternalPoseNode : public FUAFAnimNode
 	UE_API FUAFUseExternalPoseNode(FUAFAnimGraphUpdateContext& Context, const FUAFUseExternalPoseNodeDesc& InData);
 
 	// FUAFAnimNode interface
-	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override { return nullptr; }
+	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override
+	{
+		return nullptr;
+	}
+	static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 	UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
 #if UAF_TRACE_ENABLED
@@ -60,20 +64,20 @@ struct FUAFUseExternalPoseNode : public FUAFAnimNode
 
 private:
 	/** Sets the chained retarget method op (nullptr means plain remapping) and refreshes the post-anim-op chain. */
-	void ApplyRetargetMethodOp(TUniquePtr<FUAFAnimOp>&& Op);
+	void ApplyRetargetMethodOp(TUniquePtr<FUAFRetargetAnimOp>&& Op);
 
 	/** The AnimOp that pushes the cached bundle onto the eval stack. */
 	FUAFUseExternalPoseAnimOp ExternalPoseOp;
+	FUAFRemapExternalPoseAnimOp RemapPoseOp;
 
-	/**
-	 * Source bind pose pointer for the retarget method op, refreshed every frame in PreUpdate.
-	 * TODO: Remove this pointer once input poses are value bundles and the LOD pose path is gone. The op
-	 * can then read the source named set from its input bundle and the target one from the evaluation context.
-	 */
-	const FReferencePose* SourceRefPose = nullptr;
+	// Keeps the provider alive while the ops borrow its pose data.
+	FUAFValueBundle CachedInputBundle;
+
+	// Keeps the source named set alive during evaluation.
+	TObjectPtr<UUAFAttributeSchema> SourceSchema;
 
 	/** The retarget method op created from the desc, nullptr means plain remapping. */
-	TUniquePtr<FUAFAnimOp> RetargetMethodOp;
+	TUniquePtr<FUAFRetargetAnimOp> RetargetMethodOp;
 
 	/**
 	 * The authored node desc, outlives this instance per the FUAFAnimNodeDesc contract.
@@ -82,7 +86,7 @@ private:
 	const FUAFUseExternalPoseNodeDesc* NodeDesc = nullptr;
 
 	/** Op chain storage when a retarget op is chained. */
-	TArray<FUAFAnimOp*, TInlineAllocator<2>> PostAnimOps;
+	TArray<FUAFAnimOp*, TInlineAllocator<3>> PostAnimOps;
 	FUAFAnimOpArrayView PostAnimOpsView;
 };
 
