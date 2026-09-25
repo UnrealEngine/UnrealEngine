@@ -92,6 +92,7 @@ void FArrayProperty::PostDuplicate(const FField& InField)
 {
 	const FArrayProperty& Source = static_cast<const FArrayProperty&>(InField);
 	Inner = CastFieldChecked<FProperty>(FField::Duplicate(Source.Inner, this));
+	ArrayFlags = Source.ArrayFlags;
 	Super::PostDuplicate(InField);
 }
 

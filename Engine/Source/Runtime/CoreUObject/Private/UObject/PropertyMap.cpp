@@ -209,6 +209,7 @@ void FMapProperty::PostDuplicate(const FField& InField)
 	KeyProp = CastFieldChecked<FProperty>(FField::Duplicate(Source.KeyProp, this));
 	ValueProp = CastFieldChecked<FProperty>(FField::Duplicate(Source.ValueProp, this));
 	MapLayout = Source.MapLayout;
+	MapFlags = Source.MapFlags;
 	Super::PostDuplicate(InField);
 }
 
