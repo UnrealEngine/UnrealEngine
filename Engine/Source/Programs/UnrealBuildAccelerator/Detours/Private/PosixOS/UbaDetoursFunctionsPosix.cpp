@@ -416,7 +416,7 @@ int LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int fl
 		{
 			trueStatCalled = true;
 			return (int)Real_statx(errno, AT_FDCWD, path, flags, mask, statxbuf);
-		});
+		}, (flags & AT_SYMLINK_NOFOLLOW) == 0);
 	if (trueStatCalled)
 		return res;
 	if (res != 0)

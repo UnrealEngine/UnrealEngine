@@ -739,6 +739,17 @@ namespace uba
 	VN(SymlinkBasic,                TC("write=tgt,abc symlink=tgt,lnk islink=lnk readlink=lnk,tgt"))
 	VN(SymlinkReadThrough,          TC("write=tgt,abc symlink=tgt,lnk read=lnk,abc size=lnk,3"))
 	VN(SymlinkLstatVsStat,          TC("write=tgt,1 symlink=tgt,lnk islink=lnk isfile=tgt isfile=lnk"))
+	#if PLATFORM_LINUX
+	VN(SymlinkStatxFile,           TC("write=tgt,abc symlink=tgt,lnk statxcheck=tgt,ff statxcheck=lnk,fl"))
+	VN(SymlinkStatxChain,          TC("write=tgt,abc symlink=tgt,mid symlink=mid,lnk statxcheck=lnk,fl"))
+	VN(SymlinkStatxDirectory,      TC("mkdir=dir symlink=dir,lnk statxcheck=dir,dd statxcheck=lnk,dl"))
+	VN(SymlinkStatxDangling,       TC("symlink=missing,lnk statxcheck=lnk,ml statxcheck=missing,mm"))
+	VN(SymlinkStatxParent,         TC("mkdir=dir write=dir/tgt,abc symlink=tgt,dir/ref symlink=dir,alias statxcheck=alias/tgt,ff statxcheck=alias/ref,fl"))
+	VN(SymlinkStatxInput,
+		TC("mkdir=dir write=dir/tgt,abc symlink=tgt,dir/ref symlink=missing,dir/dangling symlink=dir,alias"),
+		TC("statxcheck=alias/ref,fl statxcheck=alias/dangling,ml"))
+	VN(SymlinkStatxProc,           TC("statxcheck=/proc/self,dl"))
+	#endif
 	VN(SymlinkIdentityFile,         TC("write=tgt,abc symlink=tgt,lnk fileidentity=tgt,lnk"))
 	VN(SymlinkIdentityChain,        TC("write=tgt,abc symlink=tgt,mid symlink=mid,lnk fileidentity=tgt,lnk"))
 	VN(SymlinkIdentityDirectory,    TC("mkdir=dir symlink=dir,lnk fileidentity=dir,lnk"))

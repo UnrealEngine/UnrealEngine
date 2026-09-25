@@ -312,6 +312,37 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	if (VEq(arg,nL,"stat"))      { struct stat st; return stat(v, &st) == 0 ? 0 : VErr("stat %s", v); }
+	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"statxcheck"))
+	{
+		char path[512], kinds[8];
+		VSplit(v, path, sizeof(path), kinds, sizeof(kinds)); // Followed and nofollow types: file, directory, link, missing.
+		if (strlen(kinds) != 2) return VErr("statxcheck requires two expected types");
+		int fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (fd < 0) return VErr("statxcheck open directory");
+		for (int dirfd : {AT_FDCWD, fd})
+			for (int nofollow = 0; nofollow != 2; ++nofollow)
+				for (int raw = 0; raw != 2; ++raw)
+				{
+					int flags = nofollow ? AT_SYMLINK_NOFOLLOW : 0;
+					struct statx st = {};
+					int result = raw ? (int)syscall(SYS_statx, dirfd, path, flags, STATX_TYPE, &st)
+						: statx(dirfd, path, flags, STATX_TYPE, &st);
+					int error = errno;
+					char kind = kinds[nofollow];
+					int expected = kind == 'f' ? S_IFREG : kind == 'd' ? S_IFDIR : kind == 'l' ? S_IFLNK : 0;
+					bool passed = kind == 'm' ? result == -1 && error == ENOENT
+						: result == 0 && (st.stx_mask & STATX_TYPE) && (st.stx_mode & S_IFMT) == expected;
+					if (!passed)
+					{
+						close(fd);
+						return VErr("statxcheck %s dirfd=%d nofollow=%d syscall=%d: result=%d errno=%d mode=%o expected=%c",
+							path, dirfd, nofollow, raw, result, error, st.stx_mode, kind);
+					}
+				}
+		return close(fd) == 0 ? 0 : VErr("statxcheck close directory");
+	}
+	#endif
 	if (VEq(arg,nL,"fileidentity"))
 	{
 		char target[512], alias[512];
