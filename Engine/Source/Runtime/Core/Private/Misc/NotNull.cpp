@@ -7,13 +7,13 @@
 
 #if UE_ENABLE_NOTNULL_WRAPPER && DO_CHECK
 
-FORCENOINLINE void UE::Core::Private::ReportNotNullPtr()
+FORCENOINLINE void UE::NotNull::Private::ReportNotNullPtr()
 {
 	UE_LOGF(LogCore, Fatal, "Null assigned to TNotNull");
 	for (;;);
 }
 
-FORCENOINLINE void UE::Core::Private::CheckLoadingNotNullPtr(FArchive& Ar)
+FORCENOINLINE void UE::NotNull::Private::CheckLoadingNotNullPtr(FArchive& Ar)
 {
 	if (Ar.IsLoading())
 	{

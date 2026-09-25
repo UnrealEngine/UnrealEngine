@@ -56,7 +56,7 @@
 	template <typename T>
 	struct TNotNull;
 
-	namespace UE::Core::Private
+	namespace UE::NotNull::Private
 	{
 #if DO_CHECK
 		template <typename T, typename = void>
@@ -139,10 +139,10 @@
 	}
 
 	template <typename T>
-	struct TNotNull : UE::Core::Private::TNotNullBase<T>
+	struct TNotNull : UE::NotNull::Private::TNotNullBase<T>
 	{
 	private:
-		using Super = UE::Core::Private::TNotNullBase<T>;
+		using Super = UE::NotNull::Private::TNotNullBase<T>;
 		friend Super;
 
 		T Val;
@@ -159,16 +159,16 @@
 
 		// Allow direct construction of the inner value
 		template <typename... ArgTypes>
-			requires (std::is_constructible_v<T, ArgTypes...> && !UE::Core::Private::TIsTNotNullParam_V<std::decay_t<ArgTypes>...>)
+			requires (std::is_constructible_v<T, ArgTypes...> && !UE::NotNull::Private::TIsTNotNullParam_V<std::decay_t<ArgTypes>...>)
 		explicit(!TIsImplicitlyConstructible_V<T, ArgTypes...>) TNotNull(ArgTypes&&... Args)
 			: Val((ArgTypes&&)Args...)
 		{
 #if DO_CHECK
-			if constexpr (UE::Core::Private::TSupportsNotOperator_V<T>)
+			if constexpr (UE::NotNull::Private::TSupportsNotOperator_V<T>)
 			{
 				if (!Val)
 				{
-					UE::Core::Private::ReportNotNullPtr();
+					UE::NotNull::Private::ReportNotNullPtr();
 				}
 			}
 #endif
@@ -262,11 +262,11 @@
 		{
 			Ar << (T&)Val;
 #if DO_CHECK
-			if constexpr (UE::Core::Private::TSupportsNotOperator_V<T>)
+			if constexpr (UE::NotNull::Private::TSupportsNotOperator_V<T>)
 			{
 				if (!(T&)Val)
 				{
-					UE::Core::Private::CheckLoadingNotNullPtr(Ar);
+					UE::NotNull::Private::CheckLoadingNotNullPtr(Ar);
 				}
 			}
 #endif
@@ -275,11 +275,11 @@
 		{
 			decltype(auto) Result = Ar << (T&)Val;
 #if DO_CHECK
-			if constexpr (UE::Core::Private::TSupportsNotOperator_V<T>)
+			if constexpr (UE::NotNull::Private::TSupportsNotOperator_V<T>)
 			{
 				if (!(T&)Val)
 				{
-					UE::Core::Private::CheckLoadingNotNullPtr(Ar);
+					UE::NotNull::Private::CheckLoadingNotNullPtr(Ar);
 				}
 			}
 #endif
