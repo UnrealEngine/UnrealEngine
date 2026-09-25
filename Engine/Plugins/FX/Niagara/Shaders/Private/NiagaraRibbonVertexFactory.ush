@@ -227,7 +227,7 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if NUM_TEX_COORD_INTERPOLATORS
-	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2] : TEXCOORD1;
+	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2] : MATERIAL_TEXCOORD0;
 #endif
 
 #if USE_PARTICLE_POSITION

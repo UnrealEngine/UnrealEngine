@@ -161,7 +161,7 @@ struct FVertexFactoryInterpolantsVSToPS
 
 #if NUM_TEX_COORD_INTERPOLATORS
 	// Pack interpolators to reduce the number of semantics used
-	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS+1)/2]	: TEXCOORD0;
+	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS+1)/2]	: MATERIAL_TEXCOORD0;
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA

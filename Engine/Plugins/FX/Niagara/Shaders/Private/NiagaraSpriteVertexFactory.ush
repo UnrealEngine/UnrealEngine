@@ -141,7 +141,7 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if NUM_TEX_COORD_INTERPOLATORS
-	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2]	: TEXCOORD1;
+	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2]	: MATERIAL_TEXCOORD0;
 #endif
 
 	//Not sure this is actually being used now and it's awkward to slot in now we're supporting custom UVs so I'm just giving this its own interpolant.
