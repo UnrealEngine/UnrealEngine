@@ -42,13 +42,13 @@ namespace ELogVerbosity
  */
 extern "C" CORE_API void PrintScriptCallstack();
 
-#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-
 struct FEnsureHandlerArgs
 {
 	const ANSICHAR* Expression;
 	const TCHAR* Message;
 };
+
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 
 /** 
  * Sets the thread_local ensure handler callback
