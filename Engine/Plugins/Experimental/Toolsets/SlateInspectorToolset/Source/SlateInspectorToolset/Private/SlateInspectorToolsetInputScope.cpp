@@ -86,3 +86,48 @@ FScopedSlateInputRedirect::~FScopedSlateInputRedirect()
 
 	CursorUser->SetCursorVisibility(bSavedCursorVisible);
 }
+
+FScopedSlateDetachedCursor::FScopedSlateDetachedCursor()
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	// Leave a cursor user that is already on a faux cursor alone (e.g. CommonInput in PIE), so the
+	// destructor does not force the platform cursor back and desync whoever swapped it.
+	if (!FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
+	{
+		return;
+	}
+
+	// Save the pointer position before detaching; afterwards synthetic input moves Slate's tracked
+	// position and the platform cursor position is no longer readable.
+	SavedPosition = FSlateApplication::Get().GetCursorPos();
+
+	FSlateApplication::Get().UsePlatformCursorForCursorUser(false);
+	bDetached = true;
+}
+
+FScopedSlateDetachedCursor::~FScopedSlateDetachedCursor()
+{
+	// Synthetic input inside the scope may have reattached the platform cursor already; restoring
+	// the position then would move the OS cursor.
+	if (!bDetached || !FSlateApplication::IsInitialized() || FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
+	{
+		return;
+	}
+
+	// Restore Slate's pointer position before reattaching the platform cursor, so the write goes
+	// to the faux cursor and the OS cursor never moves.
+	FSlateApplication::Get().SetCursorPos(SavedPosition);
+	FSlateApplication::Get().UsePlatformCursorForCursorUser(true);
+}
+
+void FScopedSlateDetachedCursor::SetCursorPos(const FVector2D& Position) const
+{
+	if (FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
+	{
+		FSlateApplication::Get().SetCursorPos(Position);
+	}
+}

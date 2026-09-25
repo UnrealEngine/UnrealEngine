@@ -223,7 +223,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), true);
+				FSlateInspectorToolsetClickParams Params;
+				Params.bDoubleClick = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -238,7 +240,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("right"));
+				FSlateInspectorToolsetClickParams Params;
+				Params.Button = TEXT("right");
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -247,6 +251,69 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	{
 		const bool bClicked = USlateInspectorToolset::Click(TEXT("nonexistent_ref"));
 		ASSERT_THAT(IsTrue(!bClicked));
+	}
+
+	TEST_METHOD(Click_OutOfRangePositionRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				FSlateInspectorToolsetClickParams Params;
+				Params.Position.X = 1.5f;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
+				ASSERT_THAT(IsTrue(!bClicked));
+				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 0));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("Position"))));
+			});
+	}
+
+	TEST_METHOD(LastRefusal_UnchangedByReadOnlyTools)
+	{
+		const FString Before = USlateInspectorToolset::LastRefusal();
+		USlateInspectorToolset::Snapshot(TEXT("nonexistent_ref"));
+		USlateInspectorToolset::GetUMGInfo(TEXT("nonexistent_ref"));
+		USlateInspectorToolset::HitTest(TEXT("nonexistent_ref"));
+		ASSERT_THAT(AreEqual(Before, USlateInspectorToolset::LastRefusal()));
+
+		USlateInspectorToolset::Click(TEXT("nonexistent_ref"));
+		ASSERT_THAT(IsTrue(Before != USlateInspectorToolset::LastRefusal()));
+	}
+
+	TEST_METHOD(Scroll_ZeroTicksRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				FSlateInspectorToolsetScrollParams Params;
+				Params.Ticks = 0;
+				ASSERT_THAT(IsTrue(!USlateInspectorToolset::Scroll(ButtonRef, Params)));
+			});
+	}
+
+	TEST_METHOD(Drag_BySelfWithoutMoveRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				const bool bDragged = USlateInspectorToolset::Drag(ButtonRef, FString());
+				ASSERT_THAT(IsTrue(!bDragged));
+				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 0));
+			});
 	}
 
 	TEST_METHOD(Click_WithShiftModifier)
@@ -259,9 +326,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bShift = true;
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
+				FSlateInspectorToolsetClickParams Params;
+				Params.Modifiers.bShift = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 1));
 			});
@@ -277,9 +344,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bCtrl = true;
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
+				FSlateInspectorToolsetClickParams Params;
+				Params.Modifiers.bCtrl = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -294,11 +361,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bShift = true;
-				Modifiers.bCtrl = true;
-				Modifiers.bAlt = true;
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
+				FSlateInspectorToolsetClickParams Params;
+				Params.Modifiers.bShift = true;
+				Params.Modifiers.bCtrl = true;
+				Params.Modifiers.bAlt = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -332,9 +399,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString FirstRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				const FString SecondRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Second Button"));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bShift = true;
-				const bool bDragged = USlateInspectorToolset::Drag(FirstRef, SecondRef, Modifiers);
+				FSlateInspectorToolsetDragParams Params;
+				Params.Modifiers.bShift = true;
+				const bool bDragged = USlateInspectorToolset::Drag(FirstRef, SecondRef, Params);
 				ASSERT_THAT(IsTrue(bDragged));
 			});
 	}

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Input/Events.h"
+#include "SlateInspectorToolsetTypes.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "Widgets/SWidget.h"
@@ -65,31 +66,6 @@ struct FSlateInspectorToolsetUMGInfoResult
 	/** Enclosing UUserWidget chain, innermost first. */
 	UPROPERTY(BlueprintReadOnly, Category = "SlateInspectorToolset")
 	TArray<FSlateInspectorToolsetUMGOuter> OuterUserWidgets;
-};
-
-/** Modifier keys held during an input simulation (click, drag, etc.). */
-USTRUCT(BlueprintType)
-struct FSlateInspectorToolsetModifierKeys
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
-	bool bShift = false;
-
-	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
-	bool bCtrl = false;
-
-	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
-	bool bAlt = false;
-
-	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
-	bool bCmd = false;
-
-	/** Convert to Slate's FModifierKeysState. */
-	FModifierKeysState ToModifierKeysState() const
-	{
-		return FModifierKeysState(bShift, bShift, bCtrl, bCtrl, bAlt, bAlt, bCmd, bCmd, false);
-	}
 };
 
 /** Describes a single form field for the FillForm tool. */
@@ -180,26 +156,62 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API FString ListObservers();
 
-	/** Screenshot a Slate widget or the active editor window. Prefer this over
+	/** Screenshot a Slate widget or an editor window. Prefer this over
 	 * SceneTools.take_screenshot for Editor UI; use SceneTools only for 3D viewport.
-	 * @param Ref  Slate widget ref. Empty = active window. */
+	 * Pass a window ref from Windows("list") to capture a specific window; with no ref
+	 * it captures the active window, falling back to the main editor window when nothing
+	 * is active. An empty image means the capture failed; the log names the reason.
+	 * @param Ref  Slate widget or window ref. Empty = active window, else main window. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API FToolsetImage Screenshot(const FString& Ref);
 
 	// -- Action tools --
 
 	/** Click a Slate widget identified by its ref.
-	 * @param Ref         Slate widget ref.
-	 * @param Button      "left", "right", or "middle".
-	 * @param DoubleClick True for double-click.
-	 * @param Modifiers   Modifier keys held during the click. */
+	 * Returns false without clicking when the target point would not receive the event --
+	 * something is on top of it, or the widget has no arranged size. The log and LastRefusal()
+	 * name the reason. True means the event was delivered to the widget's branch, not that the
+	 * widget handled it.
+	 * @param Ref     Slate widget ref.
+	 * @param Params  Button, double-click, modifiers and position; omitted fields keep their defaults. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
-	static SLATEINSPECTORTOOLSET_API bool Click(const FString& Ref, const FString& Button = TEXT("left"), bool DoubleClick = false, const FSlateInspectorToolsetModifierKeys& Modifiers = FSlateInspectorToolsetModifierKeys());
+	static SLATEINSPECTORTOOLSET_API bool Click(const FString& Ref, const FSlateInspectorToolsetClickParams& Params = FSlateInspectorToolsetClickParams());
 
 	/** Hover over a Slate widget, triggering any hover state or tooltip.
-	 * @param Ref  Slate widget ref. */
+	 * Returns false without hovering when the target point is covered or the widget is unarranged.
+	 * Unlike the other action tools, Hover moves the OS cursor, since hover state only lasts while
+	 * the pointer stays over the widget.
+	 * @param Ref     Slate widget ref.
+	 * @param Params  Position to hover; omitted fields keep their defaults. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SlateInspectorToolset")
-	static SLATEINSPECTORTOOLSET_API bool Hover(const FString& Ref);
+	static SLATEINSPECTORTOOLSET_API bool Hover(const FString& Ref, const FSlateInspectorToolsetHoverParams& Params = FSlateInspectorToolsetHoverParams());
+
+	/** Report whether a widget is reachable by pointer input, without changing anything.
+	 * Returns JSON {reached, samples, reachedSamples, x, y, reason}, using the same hit test Click,
+	 * Hover, Drag and Scroll refuse on; `reason` names the obstruction.
+	 * Grid > 1 samples a Grid x Grid lattice inset inside the widget instead of a single point.
+	 * `reachedSamples` counts the samples that hit, and x/y locate the first sample that missed.
+	 * @param Ref     Slate widget ref.
+	 * @param Params  Position and grid size; omitted fields keep their defaults. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
+	static SLATEINSPECTORTOOLSET_API FString HitTest(const FString& Ref, const FSlateInspectorToolsetHitTestParams& Params = FSlateInspectorToolsetHitTestParams());
+
+	/** Scroll the mouse wheel over a Slate widget.
+	 * Hit-tested like Click; returns false without scrolling if the point is covered or unarranged.
+	 * @param Ref     Slate widget ref to scroll over. The event routes to whatever is under that
+	 *                point handles scrolling, which is usually an ancestor of the ref.
+	 * @param Params  Ticks, modifiers and position; omitted fields keep their defaults. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
+	static SLATEINSPECTORTOOLSET_API bool Scroll(const FString& Ref, const FSlateInspectorToolsetScrollParams& Params = FSlateInspectorToolsetScrollParams());
+
+	/** Why the last action tool refused, as JSON {seq, tool, target, reason}; seq is 0 when nothing
+	 * has refused this session. seq increments on each refusal, so sample it before an action and
+	 * compare afterwards to tell a new refusal from one already read.
+	 * Only Click, Hover, Scroll, Drag, Type, Focus and SelectOption record refusals, and they record
+	 * one every time they return false unless Slate is not running. Read-only tools such as Snapshot
+	 * and HitTest never change it. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateInspectorToolset")
+	static SLATEINSPECTORTOOLSET_API FString LastRefusal();
 
 	/** Type text into a Slate text input widget. Focuses the widget first,
 	 * then sends one key event per character.
@@ -233,18 +245,37 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool SelectOption(const FString& Ref, const FString& Value);
 
-	/** Drag from one Slate widget to another (mouse down, move, release).
-	 * @param StartRef   Slate widget ref for the drag source.
-	 * @param EndRef     Slate widget ref for the drop target.
-	 * @param Modifiers  Modifier keys held during the drag. */
+	/** Drag from one Slate widget to another (mouse down, stepped move, release).
+	 * Both ends are hit-tested first; returns false without dragging if either is covered
+	 * or unarranged.
+	 * The pointer is stepped along the path, so drag detection fires partway and the target
+	 * receives OnDragOver, including once at the drop point.
+	 * Start and end positions are normalized within each widget and default to the center. Use them to
+	 * aim at edge-band drop zones, e.g. EndPosition.Y = 0.1 to drop against the target's top edge.
+	 * Leave EndRef empty and pass MoveBy to drag StartRef by a distance instead of onto another
+	 * widget, e.g. splitters, sliders, scrollbars and divider grips. EndPosition is then ignored,
+	 * and a zero MoveBy is refused since the drag would not move.
+	 * @param StartRef  Slate widget ref for the drag source.
+	 * @param EndRef    Slate widget ref for the drop target; empty means "drag StartRef itself".
+	 * @param Params    Modifiers, start/end positions and MoveBy; omitted fields keep their defaults. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
-	static SLATEINSPECTORTOOLSET_API bool Drag(const FString& StartRef, const FString& EndRef, const FSlateInspectorToolsetModifierKeys& Modifiers = FSlateInspectorToolsetModifierKeys());
+	static SLATEINSPECTORTOOLSET_API bool Drag(const FString& StartRef, const FString& EndRef,
+		const FSlateInspectorToolsetDragParams& Params = FSlateInspectorToolsetDragParams());
 
-	/** List, select, or close top-level Slate editor windows.
-	 * @param Action  "list" returns JSON array, "select" brings to front, "close" destroys.
-	 * @param Index   Window index for select/close. */
+	/** List, select, close or resize top-level Slate editor windows.
+	 * "list" returns a JSON array of {index, ref, title, active, regular, x, y, width, height}.
+	 * Pass the ref to Screenshot or Snapshot to target that window; the index is positional
+	 * and changes as windows open and close, the ref does not.
+	 * "resize" and "maximize" also work under -RenderOffScreen.
+	 * @param Action  "list" returns JSON array, "select" brings to front, "close" destroys,
+	 *                "resize" applies Width/Height, "maximize" fills the primary work area.
+	 * @param Index   Window index for select/close/resize/maximize. Ignored when Ref is given.
+	 * @param Width   New width in screen pixels, for "resize".
+	 * @param Height  New height in screen pixels, for "resize".
+	 * @param Ref     Window ref from "list"; takes precedence over Index. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SlateInspectorToolset")
-	static SLATEINSPECTORTOOLSET_API FString Windows(const FString& Action = TEXT("list"), int32 Index = -1);
+	static SLATEINSPECTORTOOLSET_API FString Windows(const FString& Action = TEXT("list"), int32 Index = -1,
+		int32 Width = 0, int32 Height = 0, const FString& Ref = TEXT(""));
 
 	/** Check if text is present or absent in the Slate widget tree.
 	 * Non-blocking: checks once and returns immediately. Poll to wait.
@@ -268,12 +299,21 @@ private:
 	/** Resolve a ref to a widget, logging a warning if it fails. */
 	static TSharedPtr<SWidget> ResolveRefOrWarn(const FString& Ref);
 
-	/** Get the absolute screen-space center of a widget. */
-	static FVector2D GetWidgetScreenCenter(TSharedRef<SWidget> Widget);
+	/** Resolve a ref for an action tool, recording a refusal for LastRefusal() if it fails. */
+	static TSharedPtr<SWidget> ResolveRefOrRefuse(const FString& Tool, const FString& Ref);
+
+	/** Log a refusal and store it for LastRefusal(). */
+	static void RecordRefusal(const FString& Tool, const FString& Target, const FString& Reason);
 
 	/** Map a button name ("left", "right", "middle") to an FKey. */
 	static FKey ParseMouseButtonKey(const FString& Button);
 
-	/** Simulate a mouse click at a widget's screen-space center. */
-	static bool SimulateClick(TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick, const FModifierKeysState& ModifierKeys = FModifierKeysState());
+	/**
+	 * Simulate a mouse click at a normalized point inside a widget; (0.5, 0.5) is its center.
+	 * @param Tool    Tool name recorded if the click is refused, e.g. "click" or "select".
+	 * @param Target  Ref recorded as the target if the click is refused.
+	 */
+	static bool SimulateClick(const FString& Tool, const FString& Target, TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick,
+		const FModifierKeysState& ModifierKeys = FModifierKeysState(),
+		const FSlateInspectorToolsetNormalizedPoint& Position = FSlateInspectorToolsetNormalizedPoint());
 };

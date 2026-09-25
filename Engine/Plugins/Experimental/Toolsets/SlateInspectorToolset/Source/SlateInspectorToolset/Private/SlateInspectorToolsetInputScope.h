@@ -46,3 +46,41 @@ private:
 	/** Cursor visibility saved before releasing capture. */
 	bool bSavedCursorVisible = true;
 };
+
+/**
+ * RAII scope that lets synthetic input move Slate's pointer without moving the OS cursor.
+ *
+ * Swaps the cursor user's ICursor for FFauxSlateCursor via
+ * FSlateApplication::UsePlatformCursorForCursorUser, so SetCursorPos updates Slate's pointer
+ * state (hover, menu placement, drag-and-drop) while the platform cursor stays put.
+ * On exit, Slate's pointer is restored to where it was on entry, and the next tick synthesizes a
+ * move there. Hover and tooltip state set inside the scope is therefore dropped on that tick,
+ * which is why Hover moves the OS cursor instead of using this scope. User mouse movement during
+ * the scope is not tracked; the next real move re-syncs it.
+ * If the cursor user is already on a faux cursor on entry, the scope does nothing, so it never
+ * reattaches a platform cursor that someone else detached. If synthetic input inside the scope
+ * reattaches the platform cursor, SetCursorPos stops writing and the destructor leaves it alone,
+ * so the OS cursor still never moves.
+ */
+class FScopedSlateDetachedCursor
+{
+public:
+
+	FScopedSlateDetachedCursor();
+	~FScopedSlateDetachedCursor();
+
+	/** Moves Slate's pointer; does nothing while the platform cursor is attached. Use this rather
+	 *  than FSlateApplication::SetCursorPos inside the scope. */
+	void SetCursorPos(const FVector2D& Position) const;
+
+	FScopedSlateDetachedCursor(const FScopedSlateDetachedCursor&) = delete;
+	FScopedSlateDetachedCursor& operator=(const FScopedSlateDetachedCursor&) = delete;
+
+private:
+
+	/** Where the pointer really is, so Slate can be re-synced to it on the way out. */
+	FVector2D SavedPosition = FVector2D::ZeroVector;
+
+	/** True only when this scope detached the cursor and owns re-attaching it. */
+	bool bDetached = false;
+};

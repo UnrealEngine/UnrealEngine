@@ -8,7 +8,7 @@
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace SlateInspectorToolsetPrivate
+namespace UE::SlateInspectorToolset::Private
 {
 
 /**
@@ -65,7 +65,7 @@ TOptional<FSlateInspectorToolsetUMGInfo> FSlateInspectorToolsetUMGResolver::Reso
 	Info.SourceObject = SourceObject;
 
 	// Walk the outer chain, recording each enclosing UUserWidget innermost first.
-	UClass* UserWidgetClass = SlateInspectorToolsetPrivate::FindUserWidgetClass();
+	UClass* UserWidgetClass = UE::SlateInspectorToolset::Private::FindUserWidgetClass();
 	for (UObject* OuterUserWidget = (SourceObject && UserWidgetClass) ? SourceObject->GetTypedOuter(UserWidgetClass) : nullptr;
 		OuterUserWidget != nullptr;
 		OuterUserWidget = OuterUserWidget->GetTypedOuter(UserWidgetClass))
