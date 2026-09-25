@@ -27,8 +27,8 @@ inline const char* ToString(EContextStatus Status)
 			return "Retrying";
 		case EContextStatus::Completing:
 			return "Completing";
-		case EContextStatus::NonTransactionalScope:
-			return "NonTransactionalScope";
+		case EContextStatus::InStaticLocalInitializer:
+			return "InStaticLocalInitializer";
 	}
 }
 

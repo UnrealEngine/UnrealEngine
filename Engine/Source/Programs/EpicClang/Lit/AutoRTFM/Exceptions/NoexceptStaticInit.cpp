@@ -19,7 +19,7 @@
 // To avoid this, the frontend scans the basic blocks emitted between
 // BeginStaticInitMarker and EndStaticInitMarker for invokes whose unwind dest
 // doesn't carry an end_mode, and splices a manual landingpad / cleanuppad block
-// running end_mode before the original noexcept terminate handler onto each.
+// running end_mode onto each.
 //
 // LLVM passes are disabled so the per-invoke cleanup block emitted by
 // the frontend is observable.
@@ -39,15 +39,15 @@ struct FInitializer
 
 // The constructor invoke inside the static-init body must have a
 // landingpad/cleanuppad on its unwind edge that runs end_mode(_, 3)
-// (mode 3 = open) before the catch-all terminate handler.
+// (mode 3 = open) before propagating to terminate.
 //
 // CHECK:               call ptr @autortfm_begin_mode(i32 3)
 // CHECK:               invoke {{.*}}FThrowingCtor
 //
 // LINUX:               landingpad { ptr, i32 }{{$}}
-// LINUX-NEXT:                  catch ptr null
+// LINUX-NEXT:                  cleanup
 // LINUX:               call void @autortfm_end_mode({{.*}}, i32 3)
-// LINUX:               call void @__clang_call_terminate(
+// LINUX:               resume
 //
 // WIN:                 cleanuppad
 // WIN:                 call void @autortfm_end_mode({{.*}}, i32 3)

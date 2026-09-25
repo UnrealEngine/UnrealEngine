@@ -13,7 +13,7 @@
 // innermost EH scope (i.e. throughout the body of a noexcept function).
 // The frontend's BeginCallSiteMarker/EndCallSiteMarker pair detects this
 // demotion and manually emits a landingpad / cleanuppad block that runs
-// end_mode before the noexcept catch-all terminate handler.
+// end_mode and then propagates to the noexcept terminate handler.
 //
 // LLVM passes are disabled so the per-invoke cleanup blocks emitted by
 // the frontend are directly observable. (At -O2, LLVM aggressively
@@ -29,23 +29,23 @@
 // CHECK-LABEL: define {{.*}} @SequentialInternal
 //
 // Each internal invoke is followed by a dedicated cleanup block that
-// runs end_mode(_, 4) before its catch-all noexcept terminate handler.
-// The exact basic-block layout is opaque, but we should see three
-// landingpad/cleanuppad + end_mode + terminate pairs.
+// runs end_mode(_, 4) before propagating to the noexcept terminate
+// handler. The exact basic-block layout is opaque, but we should see
+// three landingpad/cleanuppad + end_mode pairs.
 //
 // LINUX-COUNT-3:       invoke void @{{.*}}Internal
 // LINUX:               landingpad { ptr, i32 }{{$}}
-// LINUX-NEXT:                  catch ptr null
+// LINUX-NEXT:                  cleanup
 // LINUX:               call void @autortfm_end_mode({{.*}}, i32 4)
-// LINUX:               call void @__clang_call_terminate(
+// LINUX:               resume
 // LINUX:               landingpad { ptr, i32 }{{$}}
-// LINUX-NEXT:                  catch ptr null
+// LINUX-NEXT:                  cleanup
 // LINUX:               call void @autortfm_end_mode({{.*}}, i32 4)
-// LINUX:               call void @__clang_call_terminate(
+// LINUX:               resume
 // LINUX:               landingpad { ptr, i32 }{{$}}
-// LINUX-NEXT:                  catch ptr null
+// LINUX-NEXT:                  cleanup
 // LINUX:               call void @autortfm_end_mode({{.*}}, i32 4)
-// LINUX:               call void @__clang_call_terminate(
+// LINUX:               resume
 //
 // WIN-COUNT-3:         invoke void @{{.*}}Internal
 // WIN:                 cleanuppad

@@ -378,7 +378,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		case EContextStatus::Aborting:
 		case EContextStatus::Retrying:
 		case EContextStatus::Completing:
-		case EContextStatus::NonTransactionalScope:
+		case EContextStatus::InStaticLocalInitializer:
 			// This context is currently either in a non-transactional callback,
 			// or within a static initializer. In this situation a new transaction
 			// *is not* a typical nested transaction - the inner transaction acts

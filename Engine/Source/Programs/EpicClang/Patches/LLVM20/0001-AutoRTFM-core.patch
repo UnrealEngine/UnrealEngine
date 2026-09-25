@@ -22,11 +22,9 @@ Subject: AutoRTFM core
  clang/lib/Analysis/CFG.cpp                    |  6 +-
  clang/lib/CodeGen/BackendUtil.cpp             | 14 +++
  clang/lib/CodeGen/CGCall.cpp                  | 33 +++++++
- clang/lib/CodeGen/CGDeclCXX.cpp               | 29 ++++++
+ clang/lib/CodeGen/CGDeclCXX.cpp               | 20 ++++
  clang/lib/CodeGen/CMakeLists.txt              |  2 +
  clang/lib/CodeGen/CodeGenModule.cpp           |  5 +
- clang/lib/CodeGen/ItaniumCXXABI.cpp           | 11 ++-
- clang/lib/CodeGen/MicrosoftCXXABI.cpp         | 12 +++
  clang/lib/Driver/ToolChain.cpp                |  3 +-
  clang/lib/Driver/ToolChains/Clang.cpp         |  5 +
  clang/lib/Frontend/InitPreprocessor.cpp       |  3 +
@@ -57,7 +55,7 @@ Subject: AutoRTFM core
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  .../Instrumentation/MemorySanitizer.cpp       |  2 +-
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 56 files changed, 813 insertions(+), 21 deletions(-)
+ 54 files changed, 782 insertions(+), 20 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
 --- a/clang/include/clang/AST/ASTContext.h
@@ -739,7 +737,7 @@ diff --git a/clang/lib/CodeGen/CGDeclCXX.cpp b/clang/lib/CodeGen/CGDeclCXX.cpp
 +  //   autortfm_post_static_local_initializer()
 +  // so the init runs in open mode at runtime (not in the enclosing
 +  // function's transactional context) and the runtime sees the
-+  // entering/leaving transitions for NonTransactionalScope state.
++  // entering/leaving transitions for InStaticLocalInitializer state.
 +  //
 +  // The wrap is implemented in clang/AutoRTFM/CodeGen.cpp; the prologue
 +  // / epilogue calls below are no-ops when D is not a block-scope
@@ -766,36 +764,6 @@ diff --git a/clang/lib/CodeGen/CGDeclCXX.cpp b/clang/lib/CodeGen/CGDeclCXX.cpp
  }
  
  /// Create a stub function, suitable for being passed to atexit,
-@@ -1094,6 +1114,10 @@ CodeGenFunction::GenerateCXXGlobalInitFunc(llvm::Function *Fn,
-     // Emit an artificial location for this function.
-     auto AL = ApplyDebugLocation::CreateArtificial(*this);
- 
-+    // The ABI-generated namespace/TLS dispatcher owns one open-mode region
-+    // around its guard and calls. TLS variable bodies add only their status
-+    // hooks, so the two levels do not create duplicate mode brackets.
-+    clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker;
-     llvm::BasicBlock *ExitBlock = nullptr;
-     if (Guard.isValid()) {
-       // If we have a guard variable, check whether we've already performed
-@@ -1106,6 +1130,9 @@ CodeGenFunction::GenerateCXXGlobalInitFunc(llvm::Function *Fn,
-       EmitCXXGuardedInitBranch(Uninit, InitBlock, ExitBlock,
-                                GuardKind::TlsGuard, nullptr);
-       EmitBlock(InitBlock);
-+      // The guard-hit edge goes directly to exit. Open only the path that
-+      // actually initializes, otherwise the marker stack would leak there.
-+      AutoRTFMMarker = clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(*this);
-       // Mark as initialized before initializing anything else. If the
-       // initializers use previously-initialized thread_local vars, that's
-       // probably supposed to be OK, but the standard doesn't say.
-@@ -1133,6 +1160,8 @@ CodeGenFunction::GenerateCXXGlobalInitFunc(llvm::Function *Fn,
- 
-     Scope.ForceCleanup();
- 
-+    clang::AutoRTFM::CodeGen::EndGlobalInitMarker(*this, AutoRTFMMarker);
-+
-     if (ExitBlock) {
-       Builder.CreateBr(ExitBlock);
-       EmitBlock(ExitBlock);
 diff --git a/clang/lib/CodeGen/CMakeLists.txt b/clang/lib/CodeGen/CMakeLists.txt
 --- a/clang/lib/CodeGen/CMakeLists.txt
 +++ b/clang/lib/CodeGen/CMakeLists.txt
@@ -837,102 +805,6 @@ diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModu
  }
  
  void CodeGenModule::addUsedGlobal(llvm::GlobalValue *GV) {
-diff --git a/clang/lib/CodeGen/ItaniumCXXABI.cpp b/clang/lib/CodeGen/ItaniumCXXABI.cpp
---- a/clang/lib/CodeGen/ItaniumCXXABI.cpp
-+++ b/clang/lib/CodeGen/ItaniumCXXABI.cpp
-@@ -24,6 +24,7 @@
- #include "CodeGenFunction.h"
- #include "CodeGenModule.h"
- #include "TargetInfo.h"
-+#include "clang/AutoRTFM/CodeGen.h"
- #include "clang/AST/Attr.h"
- #include "clang/AST/Mangle.h"
- #include "clang/AST/StmtCXX.h"
-@@ -2782,6 +2783,7 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
-   // initialization do not restart initialization.
- 
-   // Variables used when coping with thread-safe statics and exceptions.
-+  clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker;
-   if (threadsafe) {
-     // Call __cxa_guard_acquire.
-     llvm::Value *V
-@@ -2796,7 +2798,13 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
-     CGF.EHStack.pushCleanup<CallGuardAbort>(EHCleanup, guard);
- 
-     CGF.EmitBlock(InitBlock);
--  } else if (!D.isLocalVarDecl()) {
-+    // The guard-acquire failure edge bypasses this block, so it stays in the
-+    // caller's mode. The successful ABI path, including its cleanup, is open.
-+    AutoRTFMMarker = clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
-+  } else {
-+    AutoRTFMMarker = clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
-+  }
-+  if (!threadsafe && !D.isLocalVarDecl()) {
-     // For non-local variables, store 1 into the first byte of the guard
-     // variable before the object initialization begins so that references
-     // to the variable during initialization don't restart initialization.
-@@ -2822,6 +2830,7 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
-                         guardAddr.withElementType(CGM.Int8Ty));
-   }
- 
-+  clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
-   CGF.EmitBlock(EndBlock);
- }
- 
-diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
---- a/clang/lib/CodeGen/MicrosoftCXXABI.cpp
-+++ b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
-@@ -20,6 +20,7 @@
- #include "CodeGenModule.h"
- #include "CodeGenTypes.h"
- #include "TargetInfo.h"
-+#include "clang/AutoRTFM/CodeGen.h"
- #include "clang/AST/Attr.h"
- #include "clang/AST/CXXInheritance.h"
- #include "clang/AST/Decl.h"
-@@ -2481,8 +2482,13 @@ static void emitDynamicTlsInitializationCall(CodeGenFunction &CGF,
-   llvm::FunctionCallee Initializer = getDynTlsOnDemandInitFn(CGF.CGM);
-   llvm::Function *InitializerFunction =
-       cast<llvm::Function>(Initializer.getCallee());
-+  // The slow path can synchronously enter a dynamic TLS initializer. Do not
-+  // touch the steady-state guard-hit path, but make that call run open.
-+  clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker =
-+      clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF);
-   llvm::CallInst *CallVal = CGF.Builder.CreateCall(InitializerFunction);
-   CallVal->setCallingConv(InitializerFunction->getCallingConv());
-+  clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
- 
-   CGF.Builder.CreateBr(ContinueBB);
- }
-@@ -2714,10 +2720,13 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
-     // Set our bit in the guard variable and emit the initializer and add a global
-     // destructor if appropriate.
-     CGF.EmitBlock(InitBlock);
-+    clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker =
-+        clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
-     Builder.CreateStore(Builder.CreateOr(LI, Bit), GuardAddr);
-     CGF.EHStack.pushCleanup<ResetGuardBit>(EHCleanup, GuardAddr, GuardNum);
-     CGF.EmitCXXGlobalVarDeclInit(D, GV, PerformInit);
-     CGF.PopCleanupBlock();
-+    clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
-     Builder.CreateBr(EndBlock);
- 
-     // Continue.
-@@ -2761,11 +2770,14 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
- 
-     // Ok, we ended up getting selected as the initializing thread.
-     CGF.EmitBlock(InitBlock);
-+    clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker =
-+        clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
-     CGF.EHStack.pushCleanup<CallInitThreadAbort>(EHCleanup, GuardAddr);
-     CGF.EmitCXXGlobalVarDeclInit(D, GV, PerformInit);
-     CGF.PopCleanupBlock();
-     CGF.EmitNounwindRuntimeCall(getInitThreadFooterFn(CGM),
-                                 GuardAddr.getPointer());
-+    clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
-     Builder.CreateBr(EndBlock);
- 
-     CGF.EmitBlock(EndBlock);
 diff --git a/clang/lib/Driver/ToolChain.cpp b/clang/lib/Driver/ToolChain.cpp
 --- a/clang/lib/Driver/ToolChain.cpp
 +++ b/clang/lib/Driver/ToolChain.cpp

@@ -107,12 +107,10 @@ void EndCallSiteMarker(
 
 // State for an in-progress static-local-init wrap.
 struct StaticInitMarker {
-    // Alloca holding the begin_mode handle. Null when this marker only owns
-    // the static-initializer runtime hooks.
+    // Alloca holding the begin_mode handle. Null if no wrap was emitted.
     llvm::Value* HandleSlot = nullptr;
-    // True iff this marker emitted a begin_mode/end_mode bracket.
-    bool HasModeBracket = false;
-    // True iff this Marker represents an active wrap.
+    // True iff this Marker represents an active wrap (i.e. Begin emitted
+    // the prologue and pushed a cleanup).
     bool Active = false;
     // True iff the pushed EHCleanup will be silently demoted by Clang
     // because the innermost EH scope at push time was Terminate (e.g.
@@ -129,30 +127,21 @@ struct StaticInitMarker {
     llvm::BasicBlock* StartBlock = nullptr;
 };
 
-// Brackets a static-local initializer with the static-initializer hooks and
-// an open-mode region. For a dynamic TLS initializer, only emits the hooks:
-// its ABI dispatch function owns the surrounding open-mode region. Both forms
-// are suppressed for internal-mode declarations. Returns an inactive marker
-// for other declarations or when AutoRTFM is disabled.
+// If `D` is a static-local and AutoRTFM is enabled, emits the prologue
+// (autortfm_pre_static_local_initializer + autortfm_begin_mode(open) +
+// handle alloca + EH cleanup push) and returns an active
+// StaticInitMarker for every caller mode except internal (i.e. enable,
+// disable, and open all get wrapped). Internal-mode callers are
+// AutoRTFM runtime plumbing and are left unwrapped. Returns an inactive
+// marker when AutoRTFM is disabled, `D` is not a static-local, or the
+// caller mode is internal.
 StaticInitMarker BeginStaticInitMarker(
     clang::CodeGen::CodeGenFunction& CGF,
     const clang::VarDecl& D);
 
-// Brackets a TLS ABI initialization path and its guard handling in an open-mode
-// region. `D` identifies a guarded variable and is used to reject ordinary
-// statics and internal-mode callers; a null D identifies the TLS dispatcher.
-// This deliberately has no static-init hooks; TLS variable initializer bodies
-// emit those individually.
-StaticInitMarker BeginGlobalInitMarker(
-    clang::CodeGen::CodeGenFunction& CGF, const clang::VarDecl* D = nullptr);
-void EndGlobalInitMarker(
-    clang::CodeGen::CodeGenFunction& CGF,
-    const StaticInitMarker& Marker);
-
-// Emits the normal-path epilogue for a wrap started by
-// BeginStaticInitMarker: post-static-initializer hook, then end_mode when
-// the marker owns a mode bracket, then pops its EH cleanup. No-op if `Marker`
-// is inactive.
+// Emits the normal-path epilogue (autortfm_end_mode +
+// autortfm_post_static_local_initializer + pop EH cleanup) for a wrap
+// started by BeginStaticInitMarker. No-op if `Marker` is inactive.
 void EndStaticInitMarker(
     clang::CodeGen::CodeGenFunction& CGF,
     const StaticInitMarker& Marker);

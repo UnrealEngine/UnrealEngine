@@ -21,7 +21,7 @@ extern "C"
 		autortfm_status_aborting,
 		autortfm_status_retrying,
 		autortfm_status_completing,
-		autortfm_status_non_transactional_scope,
+		autortfm_status_in_static_local_initializer,
 	} autortfm_context_status;
 
 	// An enumerator of AutoRTFM sanitizer modes.
