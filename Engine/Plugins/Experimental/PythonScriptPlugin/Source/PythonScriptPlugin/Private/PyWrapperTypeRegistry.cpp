@@ -156,6 +156,13 @@ void SetMakeFunction(FPyWrapperStructMetaData& MetaData, UFunction* MakeFunc)
 {
 	check(MetaData.Struct != nullptr && MakeFunc != nullptr);
 
+	// CustomThunk functions expect to pop data off the BP stack, so cannot be called from Python
+	// Silently fallback to the generic make function
+	if (MakeFunc->HasMetaData(PyGenUtil::CustomThunkMetaDataKey))
+	{
+		return;
+	}
+
 	MetaData.MakeFunc.SetFunction(MakeFunc);
 
 	const bool bHasValidReturn =
@@ -183,6 +190,13 @@ void SetMakeFunction(FPyWrapperStructMetaData& MetaData, UFunction* MakeFunc)
 void SetBreakFunction(FPyWrapperStructMetaData& MetaData, UFunction* BreakFunc)
 {
 	check(MetaData.Struct != nullptr && BreakFunc != nullptr);
+
+	// CustomThunk functions expect to pop data off the BP stack, so cannot be called from Python
+	// Silently fallback to the generic break function
+	if (BreakFunc->HasMetaData(PyGenUtil::CustomThunkMetaDataKey))
+	{
+		return;
+	}
 
 	MetaData.BreakFunc.SetFunction(BreakFunc);
 

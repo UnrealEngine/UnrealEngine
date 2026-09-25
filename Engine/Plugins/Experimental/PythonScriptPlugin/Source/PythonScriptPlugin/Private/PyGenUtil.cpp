@@ -2741,7 +2741,12 @@ void PythonizeStructValueImpl(const UScriptStruct* InStruct, const void* InStruc
 		const FString MakeBreakName = InStruct->GetMetaData(InKey);
 		if (!MakeBreakName.IsEmpty())
 		{
-			return FindObject<UFunction>(nullptr, *MakeBreakName, EFindObjectFlags::ExactClass);
+			// Mirror SetMakeFunction/SetBreakFunction, which fall back to the generic make/break for CustomThunk functions
+			if (const UFunction* MakeBreakFunc = FindObject<UFunction>(nullptr, *MakeBreakName, EFindObjectFlags::ExactClass);
+				MakeBreakFunc && !MakeBreakFunc->HasMetaData(CustomThunkMetaDataKey))
+			{
+				return MakeBreakFunc;
+			}
 		}
 		return nullptr;
 	};
