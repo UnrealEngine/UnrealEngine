@@ -22,6 +22,7 @@ class FPackageReloadedEvent;
 class IPlugin;
 class UBlueprint;
 class UContentBrowserFileDataSource;
+class UPackage;
 class UToolMenu;
 
 struct FAssetData;
@@ -232,6 +233,8 @@ private:
 	void OnPrepareToCleanseEditorObject(UObject* InObject);
 
 	void OnPIEEnd(const bool bIsSimulating);
+
+	void OnUnloadPackages(const TSet<UPackage*> PackagesToUnload);
 
 	void PopulatePythonFileContextMenu(UToolMenu* InMenu);
 

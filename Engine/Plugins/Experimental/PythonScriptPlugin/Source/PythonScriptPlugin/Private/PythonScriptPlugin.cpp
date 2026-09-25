@@ -49,6 +49,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "EditorSupportDelegates.h"
+#include "PackageTools_Private.h"
 #include "EditorUtilities/EditorPythonExecuter.h"
 #include "DesktopPlatformModule.h"
 #include "Styling/AppStyle.h"
@@ -1300,6 +1301,7 @@ bool FPythonScriptPlugin::InitializePython()
 #if WITH_EDITOR
 		FEditorSupportDelegates::PrepareToCleanseEditorObject.AddRaw(this, &FPythonScriptPlugin::OnPrepareToCleanseEditorObject);
 		UE::Editor::PIE::OnPreEnd.AddRaw(this, &FPythonScriptPlugin::OnPIEEnd);
+		UE::UnrealEd::PackageTools_Private::OnUnloadPackagesDelegate.AddRaw(this, &FPythonScriptPlugin::OnUnloadPackages);
 #endif	// WITH_EDITOR
 	}
 
@@ -1607,6 +1609,7 @@ void FPythonScriptPlugin::ShutdownPython()
 
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
 	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+	UE::UnrealEd::PackageTools_Private::OnUnloadPackagesDelegate.RemoveAll(this);
 #endif	// WITH_EDITOR
 
 #if WITH_EDITOR
@@ -2425,6 +2428,23 @@ void FPythonScriptPlugin::OnPIEEnd(const bool bIsSimulating)
 	if (ObjectsToPurge.Num() > 0)
 	{
 		FPyReferenceCollector::Get().PurgeUnrealObjectReferences(ObjectsToPurge, /*bIncludeInnerObjects*/true);
+	}
+}
+
+void FPythonScriptPlugin::OnUnloadPackages(const TSet<UPackage*> PackagesToUnload)
+{
+	// Purge Python references to the packages and their objects before UnloadPackages runs GC, otherwise FPyReferenceCollector keeps these instances alive.
+	// This covers direct usage of UnloadPackages (including from Python, where it would always fail due to the Python reference to the package),
+	// as well as worlds that PrepareToCleanseEditorObject never sees (eg, a world asset created or loaded by a script that isn't the editor world).
+	TArray<const UObject*> PackagesToPurge;
+	PackagesToPurge.Reserve(PackagesToUnload.Num());
+	for (const UPackage* Package : PackagesToUnload)
+	{
+		PackagesToPurge.Add(Package);
+	}
+	if (PackagesToPurge.Num() > 0)
+	{
+		FPyReferenceCollector::Get().PurgeUnrealObjectReferences(PackagesToPurge, /*bIncludeInnerObjects*/true);
 	}
 }
 
