@@ -21,6 +21,17 @@ enum class EBoneMatchTimeMode : uint8
 	InBetween
 };
 
+// What the rotation axes of a bone match align.
+UENUM()
+enum class EBoneMatchRotationReference : uint8
+{
+	// The matched bone, the same bone the location axes align.
+	MatchedBone,
+	// The root motion, whichever bone the section extracts it from, so the section continues
+	// the underlying pose's heading while the matched bone still sets the location.
+	RootMotion,
+};
+
 USTRUCT()
 struct FMovieSceneBoneMatchData
 {
@@ -59,6 +70,9 @@ struct FMovieSceneBoneMatchData
 	UPROPERTY(EditAnywhere, Category="Bone Matching")
 	bool bMatchRotationZ = true;
 
+	UPROPERTY(EditAnywhere, Category="Bone Matching")
+	EBoneMatchRotationReference RotationReference = EBoneMatchRotationReference::MatchedBone;
+
 	UPROPERTY()
 	bool bIsValid = false;
 
@@ -85,7 +99,8 @@ struct FMovieSceneBoneMatchData
 			&& A.bMatchLocationZ == B.bMatchLocationZ
 			&& A.bMatchRotationX == B.bMatchRotationX
 			&& A.bMatchRotationY == B.bMatchRotationY
-			&& A.bMatchRotationZ == B.bMatchRotationZ;
+			&& A.bMatchRotationZ == B.bMatchRotationZ
+			&& A.RotationReference == B.RotationReference;
 	}
 
 	friend bool operator!=(const FMovieSceneBoneMatchData& A, const FMovieSceneBoneMatchData& B)

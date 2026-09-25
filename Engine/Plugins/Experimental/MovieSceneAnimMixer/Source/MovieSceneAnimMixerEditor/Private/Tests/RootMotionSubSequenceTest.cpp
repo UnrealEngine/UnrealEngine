@@ -64,8 +64,11 @@ static constexpr EAutomationTestFlags GRootMotionSubSequenceTestFlags =
  * Builds an animation whose root bone travels a fixed distance along X and ends where it started
  * in every other respect, so that looping it accumulates a predictable amount of displacement and
  * a mis-timed bake shows up as a wrong per-loop delta rather than as noise.
+ *
+ * FirstBoneRotation turns bone 1 in component space throughout, which points that bone somewhere the
+ * root does not. Bone 1's parent must be the root.
  */
-static UAnimSequence* MakeRootMotionAnimSequence(USkeleton* Skeleton, float DurationSeconds, float TravelDistance)
+static UAnimSequence* MakeRootMotionAnimSequence(USkeleton* Skeleton, float DurationSeconds, float TravelDistance, const FQuat& FirstBoneRotation = FQuat::Identity)
 {
 	constexpr int32 Fps = 30;
 
@@ -113,8 +116,17 @@ static UAnimSequence* MakeRootMotionAnimSequence(USkeleton* Skeleton, float Dura
 				Offset.Z = 2.0f * FMath::Sin(Alpha * 2.0f * PI + 0.11f * BoneIndex);
 			}
 
+			FQuat BoneRotation = RefTransform.GetRotation();
+			if (BoneIndex == 1)
+			{
+				// Expressed in the parent's frame so the turn is about component up, whatever way the
+				// root's reference pose is oriented.
+				const FQuat ParentRotation = RefSkeleton.GetRefBonePose()[RefSkeleton.GetParentIndex(BoneIndex)].GetRotation();
+				BoneRotation = ParentRotation.Inverse() * FirstBoneRotation * ParentRotation * BoneRotation;
+			}
+
 			PosKeys.Add(FVector3f(RefTransform.GetTranslation() + Offset));
-			RotKeys.Add(FQuat4f(RefTransform.GetRotation()));
+			RotKeys.Add(FQuat4f(BoneRotation));
 			ScaleKeys.Add(FVector3f(RefTransform.GetScale3D()));
 		}
 
@@ -454,10 +466,11 @@ struct FRootMotionSubSequenceFixture
 	UMovieSceneSkeletalAnimationSection* AddFollowingSection(
 		EMovieSceneRootMotionTransformMode Mode,
 		int32 RowIndex = 0,
-		bool bOverlapFirstSection = false)
+		bool bOverlapFirstSection = false,
+		const FQuat& FirstBoneRotation = FQuat::Identity)
 	{
 		UAnimSequence* Anim = MakeRootMotionAnimSequence(
-			Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset()->GetSkeleton(), 1.0f, TravelDistance);
+			Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset()->GetSkeleton(), 1.0f, TravelDistance, FirstBoneRotation);
 
 		const int32 FirstEnd = TicksPerLoop * NumLoops;
 		const int32 Start = bOverlapFirstSection ? FirstEnd - TicksPerLoop * 2 : FirstEnd;
@@ -2105,6 +2118,98 @@ bool FRootMotionSubSequenceBoneMatchTest::RunTest(const FString&)
 			*SubMatch.MatchTransform.GetTranslation().ToString()),
 		SubMatch.MatchTransform.GetTranslation().Equals(RootMatch.MatchTransform.GetTranslation(), 0.05));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRootMotionSubSequenceBoneMatchRotationReferenceTest,
+	"MovieScene.AnimMixer.RootMotionSubSequence.BoneMatchRotationReference",
+	UE::MovieScene::Tests::GRootMotionSubSequenceTestFlags)
+
+bool FRootMotionSubSequenceBoneMatchRotationReferenceTest::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	// The target's matched bone points 40 degrees away from where the underlying pose's does while
+	// both roots face the same way, like a foot that is turned out differently in two clips. Matching
+	// yaw on the bone turns the section by that difference; matching yaw on the root motion keeps the
+	// underlying heading. Either way the bone's location still lands on the underlying bone.
+	constexpr double BoneYawDegrees = 40.0;
+	constexpr double YawToleranceDegrees = 0.5;
+	constexpr double LocationTolerance = 0.05;
+
+	FRootMotionSubSequenceFixture Fixture;
+	if (!Fixture.SetupInner() || !Fixture.StartPlayer())
+	{
+		AddError(FString::Printf(TEXT("Setup failed: %s"), *Fixture.FailureReason));
+		return true;
+	}
+	Fixture.RebuildCache();
+
+	const FReferenceSkeleton& RefSkeleton =
+		Fixture.Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset()->GetSkeleton()->GetReferenceSkeleton();
+	if (RefSkeleton.GetNum() < 2)
+	{
+		AddError(TEXT("The test mesh needs a bone below the root."));
+		return true;
+	}
+
+	UMovieSceneSkeletalAnimationSection* Target = Fixture.AddFollowingSection(
+		EMovieSceneRootMotionTransformMode::BoneMatch, 1, true,
+		FQuat(FVector::UpVector, FMath::DegreesToRadians(BoneYawDegrees)));
+	if (!Target)
+	{
+		AddError(TEXT("The target section could not be built."));
+		return true;
+	}
+
+	AnimMixerBoneMatching::FBoneMatchingContext Context;
+	Context.Linker = Fixture.Player->GetEvaluationTemplate().GetEntitySystemLinker();
+	Context.SequenceRef = Fixture.GetMixerSequenceRef();
+	Context.MixerTrack = Fixture.MixerTrack;
+
+	auto ComputeMatch = [&](EBoneMatchRotationReference RotationReference, AnimMixerBoneMatching::FBoneMatchDiagnostics& OutDiagnostics)
+	{
+		FMovieSceneBoneMatchData Settings;
+		Settings.BoneName = RefSkeleton.GetBoneName(1);
+		Settings.MatchTimeMode = EBoneMatchTimeMode::AtStartOfSelectedSection;
+		Settings.bMatchLocationX = true;
+		Settings.bMatchLocationY = true;
+		Settings.bMatchRotationZ = true;
+		Settings.RotationReference = RotationReference;
+		return AnimMixerBoneMatching::ComputeBoneMatch(Target, Settings, Context, &OutDiagnostics);
+	};
+
+	auto TestBoneLocationMatched = [&](const TCHAR* What, const FMovieSceneBoneMatchData& Match, const AnimMixerBoneMatching::FBoneMatchDiagnostics& Diagnostics)
+	{
+		// At runtime the section's root becomes raw root * MatchTransform.
+		const FTransform MatchedBone = Diagnostics.SectionBoneRelativeToRoot * (Diagnostics.SectionRootCS * Match.MatchTransform);
+		const FVector Delta = MatchedBone.GetTranslation() - Diagnostics.UnderlyingBoneCS.GetTranslation();
+		TestTrue(
+			FString::Printf(TEXT("%s: the matched bone lands on the underlying bone in X and Y (off by %s)"), What, *Delta.ToString()),
+			FMath::Abs(Delta.X) <= LocationTolerance && FMath::Abs(Delta.Y) <= LocationTolerance);
+	};
+
+	AnimMixerBoneMatching::FBoneMatchDiagnostics BoneDiagnostics;
+	const FMovieSceneBoneMatchData BoneMatch = ComputeMatch(EBoneMatchRotationReference::MatchedBone, BoneDiagnostics);
+	AnimMixerBoneMatching::FBoneMatchDiagnostics RootDiagnostics;
+	const FMovieSceneBoneMatchData RootMatch = ComputeMatch(EBoneMatchRotationReference::RootMotion, RootDiagnostics);
+
+	if (!TestTrue(TEXT("Both matches are valid"), BoneMatch.bIsValid && RootMatch.bIsValid))
+	{
+		Fixture.Teardown();
+		return true;
+	}
+
+	TestNearlyEqual(TEXT("Matched Bone turns the section by the bone's heading difference"),
+		BoneMatch.MatchTransform.Rotator().Yaw, -BoneYawDegrees, YawToleranceDegrees);
+	TestNearlyEqual(TEXT("Root Motion keeps the underlying heading"),
+		RootMatch.MatchTransform.Rotator().Yaw, 0.0, YawToleranceDegrees);
+	TestBoneLocationMatched(TEXT("Matched Bone"), BoneMatch, BoneDiagnostics);
+	TestBoneLocationMatched(TEXT("Root Motion"), RootMatch, RootDiagnostics);
+
+	Fixture.Teardown();
 	return true;
 }
 

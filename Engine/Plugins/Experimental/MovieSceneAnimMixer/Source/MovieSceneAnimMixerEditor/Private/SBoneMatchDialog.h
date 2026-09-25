@@ -73,6 +73,7 @@ private:
 	bool bMatchRotationX = false;
 	bool bMatchRotationY = false;
 	bool bMatchRotationZ = true;
+	EBoneMatchRotationReference RotationReference = EBoneMatchRotationReference::MatchedBone;
 
 	// Reference section options
 	TArray<TWeakObjectPtr<UMovieSceneSection>> ReferenceSections;

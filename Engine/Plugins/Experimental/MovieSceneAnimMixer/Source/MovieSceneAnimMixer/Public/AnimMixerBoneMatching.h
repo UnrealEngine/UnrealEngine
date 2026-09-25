@@ -28,17 +28,45 @@ struct FBoneMatchingContext
 	FFrameTime CurrentTime;
 };
 
+// Every input ComputeBoneMatch derives from its two bakes, as it used them. "Root" transforms are the
+// root motion; "bone relative to root" transforms are the matched bone walked up to the root of a pose
+// whose root motion was extracted; "CS" transforms combine the two.
+struct FBoneMatchDiagnostics
+{
+	FFrameTime MatchTime;
+
+	// Everything below the target section, capped at its row, with root motion conversion applied.
+	bool bUnderlyingValid = false;
+	FTransform UnderlyingRootMotionTransform = FTransform::Identity;
+	FTransform UnderlyingAnimSpaceRoot = FTransform::Identity;
+	FTransform UnderlyingAnimSpaceAccumulated = FTransform::Identity;
+	FTransform UnderlyingBoneRelativeToRoot = FTransform::Identity;
+	FTransform UnderlyingBoneCS = FTransform::Identity;
+
+	// The target section alone, without root motion conversion.
+	bool bSectionValid = false;
+	FTransform SectionRootCS = FTransform::Identity;
+	FTransform SectionBoneRelativeToRoot = FTransform::Identity;
+	FTransform SectionBoneCS = FTransform::Identity;
+};
+
 // Compute the bone match transform for a target section.
 // Evaluates the ECS at the resolved match time to get both the underlying
 // pose (everything except the target, capped at the target's priority) and
 // the target section's isolated pose, then computes the selective per-axis
 // match offset between them.
 //
-// Returns a copy of Settings with MatchTransform, bIsValid, and bIsDirty updated.
+// Returns a copy of Settings with MatchTransform, bIsValid, and bIsDirty updated. When OutDiagnostics
+// is set it receives the inputs the match was computed from, including when the bakes were empty.
 MOVIESCENEANIMMIXER_API FMovieSceneBoneMatchData ComputeBoneMatch(
 	UMovieSceneSection* TargetSection,
 	const FMovieSceneBoneMatchData& Settings,
-	const FBoneMatchingContext& Context);
+	const FBoneMatchingContext& Context,
+	FBoneMatchDiagnostics* OutDiagnostics = nullptr);
+
+// Transform of BoneName walked up the pose's parent chain to its root, as bone matching reads it.
+// Returns identity if the pose is invalid or does not contain the bone.
+MOVIESCENEANIMMIXER_API FTransform ExtractBoneComponentSpaceTransform(const UE::UAF::FLODPose& Pose, FName BoneName);
 
 // Returns true when an edit to UpdatedSection could affect Other's bone match
 // transform. Considers UpdatedSection's row index (must sit at or below Other's,
