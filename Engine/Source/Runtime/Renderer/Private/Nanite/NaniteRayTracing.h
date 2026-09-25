@@ -176,7 +176,7 @@ namespace Nanite
 			uint32 NumTriangles;
 			uint32 NumMaterials;
 			uint32 NumSegments;
-			uint32 NumAssemblyParts;
+			uint32 NumAssemblyTransforms;
 
 			uint32 NumResidentClusters;
 			uint32 NumResidentClustersUpdate;

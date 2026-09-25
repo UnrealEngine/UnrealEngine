@@ -389,7 +389,7 @@ FResourceMeshInfo FGroomSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
-	OutInfo.NumAssemblyParts = Resources->NumAssemblyTransforms;
+	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 	OutInfo.NumSegments = MaterialSections.Num(); 
 	OutInfo.SegmentMapping.Init(INDEX_NONE, MaterialMaxIndex + 1);
