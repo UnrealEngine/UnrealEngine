@@ -76,8 +76,9 @@ public:
 	/** Embedding dimension. */
 	virtual int32 GetDimension() const = 0;
 
-	/** Serialize the full index to a byte array. */
-	virtual TArray<uint8> Serialize() const = 0;
+	/** Serialize the full index to a byte array. 64-bit: a flat index holds one float32 per
+	 *  dimension per vector, so the blob passes 2GB in the low millions of assets. */
+	virtual TArray64<uint8> Serialize() const = 0;
 
 	/** Whether this index supports quantization. If true, can static_cast to IQuantizedVectorIndex. */
 	virtual bool SupportsQuantization() const { return false; }

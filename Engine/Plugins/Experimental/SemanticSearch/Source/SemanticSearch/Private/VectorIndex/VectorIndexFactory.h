@@ -13,7 +13,7 @@ namespace UE::SemanticSearch
 TSharedPtr<IVectorIndex> CreateVectorIndex(ESemanticSearchIndexType Type, int32 Dimension, const USemanticSearchSettings* Settings);
 
 /** Deserialize a full index (with vectors) from bytes. Returns nullptr on failure. */
-TSharedPtr<IVectorIndex> DeserializeVectorIndex(ESemanticSearchIndexType Type, TConstArrayView<uint8> Data, int32 Dimension);
+TSharedPtr<IVectorIndex> DeserializeVectorIndex(ESemanticSearchIndexType Type, TConstArrayView64<uint8> Data, int32 Dimension);
 
 /** Deserialize a trained-but-empty codebook. Returns nullptr for Flat or on failure. */
 TSharedPtr<IVectorIndex> DeserializeCodebook(ESemanticSearchIndexType Type, TConstArrayView<uint8> Data, int32 Dimension);

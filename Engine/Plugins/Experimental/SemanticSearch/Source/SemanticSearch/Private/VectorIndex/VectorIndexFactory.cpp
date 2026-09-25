@@ -30,7 +30,7 @@ TSharedPtr<IVectorIndex> CreateVectorIndex(ESemanticSearchIndexType Type, int32 
 	}
 }
 
-TSharedPtr<IVectorIndex> DeserializeVectorIndex(ESemanticSearchIndexType Type, TConstArrayView<uint8> Data, int32 Dimension)
+TSharedPtr<IVectorIndex> DeserializeVectorIndex(ESemanticSearchIndexType Type, TConstArrayView64<uint8> Data, int32 Dimension)
 {
 	switch (Type)
 	{

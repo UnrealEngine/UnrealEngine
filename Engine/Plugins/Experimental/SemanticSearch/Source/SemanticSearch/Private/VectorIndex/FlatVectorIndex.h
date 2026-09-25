@@ -43,12 +43,12 @@ public:
 		TFunction<void(TArray<FSearchResult>&&)> Continuation) const override;
 	virtual int64 GetCount() const override;
 	virtual int32 GetDimension() const override { return Dimension; }
-	virtual TArray<uint8> Serialize() const override;
+	virtual TArray64<uint8> Serialize() const override;
 	virtual bool Contains(int64 ID) const override;
 	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const override;
 	virtual int64 EstimateMemoryBytes() const override;
 	/** Deserialize a full flat index. */
-	static TUniquePtr<FFlatVectorIndex> Deserialize(TConstArrayView<uint8> Data, int32 ExpectedDimension);
+	static TUniquePtr<FFlatVectorIndex> Deserialize(TConstArrayView64<uint8> Data, int32 ExpectedDimension);
 
 private:
 	FFlatVectorIndex(int32 InDimension, faiss::IndexIDMap2* InIndex);

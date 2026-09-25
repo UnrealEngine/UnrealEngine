@@ -196,7 +196,8 @@ struct FCommandQueueData
 struct FHybridIndexHeader
 {
 	static constexpr uint32 Magic = 0x48594258;   // "HYBX"
-	static constexpr uint32 Version = 1;
+	// 2: vector blob widened to TArray64, so its length prefix is 8 bytes rather than 4.
+	static constexpr uint32 Version = 2;
 };
 
 FHybridSearchIndex& FHybridSearchIndex::Get()
@@ -1691,14 +1692,14 @@ TArray64<uint8> FHybridSearchIndex::SerializeIndexForSave(const TMap<int64, FIoH
 	if (bInit && VectorIndex)
 	{
 		int32 VectorDim = VectorIndex->GetDimension();
-		TArray<uint8> VectorData = VectorIndex->Serialize();
+		TArray64<uint8> VectorData = VectorIndex->Serialize();
 		Ar << VectorDim;
 		Ar << VectorData;
 	}
 	else
 	{
 		int32 VectorDim = 0;
-		TArray<uint8> VectorData;
+		TArray64<uint8> VectorData;
 		Ar << VectorDim;
 		Ar << VectorData;
 	}
@@ -1811,7 +1812,7 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 	Ar << SavedCodebookHash;
 
 	int32 VectorDim = 0;
-	TArray<uint8> VectorData;
+	TArray64<uint8> VectorData;
 	Ar << VectorDim;
 	Ar << VectorData;
 

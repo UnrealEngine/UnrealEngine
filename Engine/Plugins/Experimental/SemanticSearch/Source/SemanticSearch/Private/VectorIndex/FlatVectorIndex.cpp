@@ -177,20 +177,20 @@ int64 FFlatVectorIndex::EstimateMemoryBytes() const
 	return Count * Dimension * sizeof(float) + Count * 24;
 }
 
-TArray<uint8> FFlatVectorIndex::Serialize() const
+TArray64<uint8> FFlatVectorIndex::Serialize() const
 {
 
 	faiss::VectorIOWriter Writer;
 	faiss::write_index(IndexWithIDs, &Writer);
 
-	TArray<uint8> Result;
+	TArray64<uint8> Result;
 	Result.Append(
 		reinterpret_cast<const uint8*>(Writer.data.data()),
-		static_cast<int32>(Writer.data.size()));
+		static_cast<int64>(Writer.data.size()));
 	return Result;
 }
 
-TUniquePtr<FFlatVectorIndex> FFlatVectorIndex::Deserialize(TConstArrayView<uint8> Data, int32 ExpectedDimension)
+TUniquePtr<FFlatVectorIndex> FFlatVectorIndex::Deserialize(TConstArrayView64<uint8> Data, int32 ExpectedDimension)
 {
 	faiss::VectorIOReader Reader;
 	Reader.data.assign(Data.GetData(), Data.GetData() + Data.Num());
