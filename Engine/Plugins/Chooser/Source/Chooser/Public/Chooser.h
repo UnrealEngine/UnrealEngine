@@ -75,7 +75,11 @@ public:
 	
 	static CHOOSER_API const FName PropertyNamesTag;
 	static CHOOSER_API const FString PropertyTagDelimiter;
-
+	
+	// Broadcast by chooser editors after columns/rows change, so all editor widgets will update
+	// only used on Root Chooser (nested choosers will all trigger Root Chooser delegates)
+	FSimpleMulticastDelegate ColumnsChanged;
+	FSimpleMulticastDelegate RowsChanged;
 		
 	void SetEnableDebugTesting(bool bValue)
 	{
