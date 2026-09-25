@@ -143,5 +143,57 @@ public class SingleInstanceMutexTests
 		}
 	}
 
+	[TestMethod]
+	public async Task DisposingGlobalMutexReleasesOwnershipBeforeReturningAsync()
+	{
+		for (int iteration = 0; iteration < 32; iteration++)
+		{
+			string mutexName = $"EpicGames.Core.Tests.DisposeMutex-{Guid.NewGuid():N}";
+			// Keep the named object alive and observe it directly. AcquireAsync accepts abandonment.
+			using Mutex observer = new(false, mutexName);
+			IDisposable mutex = await SingleInstanceMutex.AcquireAsync(mutexName, TestContext.CancellationToken);
+			mutex.Dispose();
+
+			bool acquired = false;
+			try
+			{
+#pragma warning disable CA1849 // Check immediate availability and release on this same thread.
+				acquired = observer.WaitOne(0);
+#pragma warning restore CA1849
+				Assert.IsTrue(acquired, "Dispose returned before releasing the mutex.");
+			}
+			catch (AbandonedMutexException)
+			{
+				acquired = true;
+				Assert.Fail("Dispose abandoned the mutex instead of releasing it.");
+			}
+			finally
+			{
+				if (acquired)
+				{
+					observer.ReleaseMutex();
+				}
+			}
+		}
+	}
+
+	[TestMethod]
+	public async Task DisposingAcquiredGlobalMutexTwiceIsHarmlessAsync()
+	{
+		using IDisposable mutex = await SingleInstanceMutex.AcquireAsync($"EpicGames.Core.Tests.DisposeTwice-{Guid.NewGuid():N}", TestContext.CancellationToken);
+
+		// The using declaration disposes it again at scope exit.
+		mutex.Dispose();
+	}
+
+	[TestMethod]
+	public void DisposingUnacquiredGlobalMutexTwiceIsHarmless()
+	{
+		using SingleInstanceMutex mutex = new();
+
+		// The using declaration disposes it again at scope exit.
+		mutex.Dispose();
+	}
+
 	public TestContext TestContext { get; set; }
 }

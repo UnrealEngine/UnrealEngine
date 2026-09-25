@@ -24,6 +24,11 @@ namespace EpicGames.Core
 		private readonly SingleThreadTaskScheduler _scheduler = new();
 
 		/// <summary>
+		/// Whether disposal has started.
+		/// </summary>
+		private bool _disposed;
+
+		/// <summary>
 		/// Release the mutex and dispose of the object
 		/// </summary>
 		public void Dispose()
@@ -38,16 +43,24 @@ namespace EpicGames.Core
 		/// <param name="disposing">Whether the object should be disposed</param>
 		protected virtual void Dispose(bool disposing)
 		{
-			if (disposing)
+			if (disposing && !_disposed)
 			{
-				RunActionOnScheduler(() =>
+				_disposed = true;
+				try
 				{
-					_globalMutex?.ReleaseMutex();
-					return true;
-				});
-				_globalMutex?.Dispose();
-				_globalMutex = null;
-				_scheduler.Dispose();
+					// Release on the owning thread before closing the handle or stopping the scheduler.
+					RunActionOnScheduler(() =>
+					{
+						_globalMutex?.ReleaseMutex();
+						return true;
+					}).GetAwaiter().GetResult();
+				}
+				finally
+				{
+					_globalMutex?.Dispose();
+					_globalMutex = null;
+					_scheduler.Dispose();
+				}
 			}
 		}
 
