@@ -120,13 +120,15 @@ struct ISwitchBoundaryInterface
 	/**
 	 * When the switch key moved InOldFrame -> InNewFrame, re-project the stationary keys it swept over into the
 	 * now-active space instead of dropping them. InCarriedPair supplies the boundary's genuine pair values.
+	 * InDragStartFrame is the frame this switch key sat on when its drag began (stable across the drag), so keep-world
+	 * scratch can be kept per switch key - two keys on one channel (a constraint On+Off) do not share state.
 	 */
 	virtual void RecompensateTraversedFrames(const FSwitchBoundaryChannel& InBoundary,
-		FFrameNumber InOldFrame, FFrameNumber InNewFrame, bool bOldFrameAuthored,
+		FFrameNumber InOldFrame, FFrameNumber InNewFrame, bool bOldFrameAuthored, FFrameNumber InDragStartFrame,
 		const FSwitchBoundaryPairValues& InCarriedPair, const TSharedPtr<ISequencer>& InSequencer) = 0;
 
-	/** A new switch-key drag started; adapters drop any per-drag transient (keep-world) scratch. Default: no-op. */
-	virtual void OnSwitchDragBegin() {}
+	/** A switch-key drag finished (or state was invalidated by undo/teardown); adapters drop their per-drag keep-world scratch. */
+	virtual void OnSwitchDragEnded() {}
 };
 
 /**
@@ -240,6 +242,12 @@ private:
 	 */
 	TMap<FObjectKey, TMap<TTuple<const void*, FName, int32>, FSwitchBoundaryPairValues>> BoundaryPairValues;
 
+	/**
+	 * Per switch key: current frame -> the frame it sat on when its drag began. Re-keyed as the key moves, so each key
+	 * (even two on one channel, a constraint On+Off) carries a stable drag-start that adapters key their keep-world scratch by.
+	 */
+	TMap<FObjectKey, TMap<TTuple<const void*, FName, int32>, TMap<FFrameNumber, FFrameNumber>>> KeyDragStarts;
+
 	/** The owning sequencer's Curve Editor, or null when it is closed/unavailable. Used to read/restore selection. */
 	TSharedPtr<FCurveEditor> ResolveCurveEditor() const;
 
@@ -249,6 +257,6 @@ private:
 	/** Guards the synchronous, in-transaction reactions from re-entering when their own key writes broadcast events. */
 	bool bReacting = false;
 
-	/** Set on the first new-grab of a drag burst so simultaneous multi-select keys clear the adapters' scratch only once. */
-	bool bNotifiedDragBeginThisBurst = false;
+	/** True once a switch-key move has been processed; drives the drag-end cleanup of KeyDragStarts + adapter scratch in Tick. */
+	bool bWasDraggingSwitchKeys = false;
 };

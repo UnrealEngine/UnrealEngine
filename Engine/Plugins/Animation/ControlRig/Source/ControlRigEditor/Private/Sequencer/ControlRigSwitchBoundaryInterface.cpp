@@ -74,7 +74,7 @@ namespace
 	}
 }
 
-void FSpaceSwitchBoundaryInterface::OnSwitchDragBegin()
+void FSpaceSwitchBoundaryInterface::OnSwitchDragEnded()
 {
 	KeepWorldScratch.Reset();
 }
@@ -207,7 +207,7 @@ void FSpaceSwitchBoundaryInterface::CompensateAtBoundary(const FSwitchBoundaryCh
 }
 
 void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBoundaryChannel& InBoundary,
-	FFrameNumber InOldFrame, FFrameNumber InNewFrame, bool bOldFrameAuthored,
+	FFrameNumber InOldFrame, FFrameNumber InNewFrame, bool bOldFrameAuthored, FFrameNumber InDragStartFrame,
 	const FSwitchBoundaryPairValues& InCarriedPair, const TSharedPtr<ISequencer>& InSequencer)
 {
 	if (InOldFrame == InNewFrame || !InSequencer)
@@ -234,26 +234,13 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 	// Shared CVAR, same as constraints: 0 = impose offset, 1 = keep swept world, 2 = keep world + hold key, 3 = 2 + boundary keeps existing world.
 	const int32 Mode = GetSwitchBoundaryOccupiedLandingMode();
 
-	// Mode 2/3 keep-world scratch (hold key), keyed by control name (see the struct decl for the same-control caveat).
-	FKeepWorldScratch* Scratch = (Mode == 2 || Mode == 3) ? &KeepWorldScratch.FindOrAdd(InBoundary.ControlName) : nullptr;
-	if (Scratch)
+	// Mode 2/3 keep-world scratch (hold key), keyed by (control, drag-start) so two keys on one control keep separate state.
+	FKeepWorldScratch* Scratch = (Mode == 2 || Mode == 3) ? &KeepWorldScratch.FindOrAdd(MakeTuple(InBoundary.ControlName, InDragStartFrame)) : nullptr;
+	if (Scratch && !Scratch->DragStartWorld.IsSet())
 	{
-		// New drag of this key (anchor no longer continues): reset its scratch.
-		if (Scratch->Anchor.IsSet() && Scratch->Anchor.GetValue() != InOldFrame)
-		{
-			Scratch->DragStartFrame.Reset();
-			Scratch->bDragStartAuthored = false;
-			Scratch->DragStartWorld.Reset();
-		}
-		if (!Scratch->DragStartFrame.IsSet())
-		{
-			Scratch->DragStartFrame = InOldFrame;
-			// Whether the drag started on an authored frame (the remove branch below skips deleting the user's key there).
-			Scratch->bDragStartAuthored = bOldFrameAuthored;
-			// The drag-start world, for the hold key.
-			Scratch->DragStartWorld = CaptureControlWorldAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, InOldFrame);
-		}
-		Scratch->Anchor = InNewFrame;
+		// First event of this key's drag (InDragStartFrame == InOldFrame here): capture the hold-key world and authored flag.
+		Scratch->bDragStartAuthored = bOldFrameAuthored;
+		Scratch->DragStartWorld = CaptureControlWorldAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, InDragStartFrame);
 	}
 
 	TArray<FMovieSceneFloatChannel*> FloatChannels;
@@ -387,9 +374,9 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 	}
 
 	// Mode 2/3: also restore a hold key at the drag-start frame with the control's original world, if the drag net-swept a key.
-	if (Scratch && Scratch->DragStartFrame.IsSet())
+	if (Scratch)
 	{
-		const FFrameNumber StartFrame = Scratch->DragStartFrame.GetValue();
+		const FFrameNumber StartFrame = InDragStartFrame;
 		const FFrameNumber Lo = FMath::Min(StartFrame, InNewFrame);
 		const FFrameNumber Hi = FMath::Max(StartFrame, InNewFrame);
 		// Net-swept = a companion key strictly between the drag-start and current boundary (excluding the sub-tick pair).
@@ -458,7 +445,7 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 	}
 
 	// Re-solve tangents on every channel we rewrote (deferred/boundary re-keys in modes 1/2/3, and the mode 2/3 hold key).
-	if (DeferredSweptFrames.Num() > 0 || (Scratch && Scratch->DragStartFrame.IsSet()))
+	if (DeferredSweptFrames.Num() > 0 || Scratch)
 	{
 		for (FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel) { Channel->AutoSetTangents(); } }
 		for (FMovieSceneDoubleChannel* Channel : DoubleChannels) { if (Channel) { Channel->AutoSetTangents(); } }
