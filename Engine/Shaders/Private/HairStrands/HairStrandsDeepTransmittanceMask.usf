@@ -57,7 +57,7 @@ float3 GetTranslatedWorldPosition(float2 UV, float SceneDepth)
 // Defines
 
 // Need to match FDeepShadowData::MaxMacroGroupCount in HairRendering.h
-#if SHADER_TRANSMITTANCE_DEEPSHADOW || SHADER_TRANSMITTANCE_VOXEL 
+#if SHADER_TRANSMITTANCE_DEEPSHADOW || (SHADER_TRANSMITTANCE_VOXEL && !SHADER_VOLUMETRIC_SHADOW)
 	#if PERMUTATION_GROUP_SIZE == 64
 		#define TRANSMITTANCE_GROUP_SIZE 64
 	#elif PERMUTATION_GROUP_SIZE == 32
@@ -277,6 +277,14 @@ DEFINE_HAIR_BLUE_NOISE_JITTER_FUNCTION
 #include "HairStrandsScreenTracing.ush"
 uint bUseScreenTrace;
 
+#if SHADER_VOLUMETRIC_SHADOW
+#include "HairStrandsTileCommon.ush"
+uint				TransmittanceSampleCount;
+int2				TileCountXY;
+Buffer<uint>		TileCountBuffer;
+Buffer<uint2>		TileDataBuffer;
+#endif
+
 float3 InternalGetHairVoxelJitter(uint2 PixelCoord, uint SampleIndex, uint MaxSampleCount, uint TimeIndex, uint JitterMode)
 {
 	// Blue noise is cheaper to compute and h
@@ -287,6 +295,24 @@ float3 InternalGetHairVoxelJitter(uint2 PixelCoord, uint SampleIndex, uint MaxSa
 	#endif
 
 	return JitterMode > 0 ? RandomSample : float3(0,0,0);
+}
+
+FHairTraversalSettings GetTransmittanceTraversalSettings(float3 SampleRandom, float PixelRadius, bool bDebugEnabled)
+{
+	// Cone opening - Area light transmission is disabled as it is too noisy for now
+	const float TanLightAngle = 0; // Settings.bIsDirectional ? 0 : LightRadius / length(Settings.TranslatedLightPosition - TranslatedWorldPosition);
+	const float DistanceThreshold = 100000;
+
+	FHairTraversalSettings TraversalSettings = InitHairTraversalSettings(true /*bAnisotropic*/);
+	TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Transmittance;
+	TraversalSettings.CountThreshold = GetOpaqueVoxelValue();
+	TraversalSettings.DistanceThreshold = DistanceThreshold;
+	TraversalSettings.bDebugEnabled = bDebugEnabled;
+	TraversalSettings.SteppingScale = VirtualVoxel.SteppingScale_Transmittance;
+	TraversalSettings.Random = SampleRandom;
+	TraversalSettings.TanConeAngle = TanLightAngle;
+	TraversalSettings.PixelRadius = PixelRadius;
+	return TraversalSettings;
 }
 
 #if HAIR_VOLUMETRIC_SCATTERING
@@ -335,19 +361,6 @@ FHairVolumetricCollision SampleTransmittanceVolumetricCollision(
 		Random,
 		TraversalSettings);
 }
-#else // HAIR_VOLUMETRIC_SCATTERING_REFERENCE
-// The collision is sampled once per pixel by HairStrandsVolumetricScattering.usf and connected to the lights by the pixel's first node only
-FHairVolumetricCollision LoadTransmittanceVolumetricCollision(
-	const uint2 PixelCoord,
-	float3 TranslatedWorldPosition,
-	bool bFirstNode)
-{
-	if (!bFirstNode)
-	{
-		return (FHairVolumetricCollision)0;
-	}
-	return LoadHairVolumetricCollision(HairStrands.HairVolumetricCollisionTexture, PixelCoord, TranslatedWorldPosition);
-}
 #endif // HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 #endif // HAIR_VOLUMETRIC_SCATTERING
 
@@ -358,15 +371,12 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 	float3 TranslatedWorldPosition,
 	uint MacroGroupId,
 	FTransmittanceSettings Settings,
-#if HAIR_VOLUMETRIC_SCATTERING
+#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 	const FHairSample Sample,
 	const FHairVolumetricCollision VolumetricCollision,
 #endif
 	bool bDebugEnabled)
 {
-	// Cone opening - Area light transmission is disabled as it is too noisy for now
-	const float TanLightAngle = 0; // Settings.bIsDirectional ? 0 : LightRadius / length(Settings.TranslatedLightPosition - TranslatedWorldPosition);
-
 	const FVirtualVoxelNodeDesc NodeDesc = UnpackVoxelNode(VirtualVoxel.NodeDescBuffer[MacroGroupId], VirtualVoxel.PageResolution);
 
 	FVirtualVoxelCommonDesc CommonDesc;
@@ -376,10 +386,9 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 	CommonDesc.PageResolutionLog2	= VirtualVoxel.PageResolutionLog2;
 
 	// Compute the number of hair count between light & shading point
-	const float DistanceThreshold = 100000;
 	float AvgHairCount = 0;
 	float AvgHairVisility = 0;
-#if HAIR_VOLUMETRIC_SCATTERING
+#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 	FHairTraversalSettings VolumetricShadowSettings = InitHairTraversalSettings();
 #endif
 	#if PERMUTATION_SUPERSAMPLING
@@ -396,17 +405,12 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 		const float3 DepthBias = NodeDesc.VoxelWorldSize * (VirtualVoxel.DepthBiasScale_Transmittance * Settings.LightDirection + PositionBiasScale*(SampleRandom*2-1));
 		const float3 SampleTranslatedWorldPosition = TranslatedWorldPosition + DepthBias;
 
-		FHairTraversalSettings TraversalSettings = InitHairTraversalSettings(true /*bAnisotropic*/);
-		TraversalSettings.DensityScale = VirtualVoxel.DensityScale_Transmittance;
-		TraversalSettings.CountThreshold = GetOpaqueVoxelValue();
-		TraversalSettings.DistanceThreshold = DistanceThreshold;
-		TraversalSettings.bDebugEnabled = bDebugEnabled;
-		TraversalSettings.SteppingScale = VirtualVoxel.SteppingScale_Transmittance;
-		TraversalSettings.Random = SampleRandom;
-		TraversalSettings.TanConeAngle = TanLightAngle;
-		TraversalSettings.PixelRadius = PixelRadius;
-	#if HAIR_VOLUMETRIC_SCATTERING
+		FHairTraversalSettings TraversalSettings = GetTransmittanceTraversalSettings(SampleRandom, PixelRadius, bDebugEnabled);
+	#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 		VolumetricShadowSettings = TraversalSettings;
+	#elif HAIR_VOLUMETRIC_SCATTERING
+		// The direct term exp(-(HairCount - 1)) is below 1% past 6 hairs. 
+		TraversalSettings.CountThreshold = 6;
 	#endif
 
 		const FHairTraversalResult Result = ComputeHairCountVirtualVoxel(
@@ -435,6 +439,7 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 
 	FHairTransmittanceMask Out = InitHairTransmittanceMask(AvgHairCount, AvgHairVisility);
 	#if HAIR_VOLUMETRIC_SCATTERING
+	#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 	FHairVolumeContext Context;
 	Context.GBuffer = HairSampleToGBufferData(Sample);
 	Context.CommonDesc = CommonDesc;
@@ -451,6 +456,8 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 		Settings.TranslatedLightPosition,
 		VolumetricShadowSettings,
 		GetHairVolumetricScatteringSettings());
+	#endif
+	// The screen-space volumetric shadow pass below adds the inscattering.
 	Out.bHasVolumetricScattering = true;
 	#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 	Out.bInlineVolumetricScattering = true;
@@ -458,6 +465,112 @@ FHairTransmittanceMask ComputeTransmittanceVoxel(
 	#endif
 	return Out;
 }
+
+#if SHADER_VOLUMETRIC_SHADOW
+
+// Connect the pixel's volumetric collision to the lights(s) for the first node, then write the in-scattering into the transmittance mask.
+[numthreads(HAIR_TILE_SIZE, HAIR_TILE_SIZE, 1)]
+void MainCS(uint2 GroupId : SV_GroupID, uint2 GroupThreadId : SV_GroupThreadID)
+{
+#if HAIR_VOLUMETRIC_SCATTERING && !HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+	const uint TileIndex1D = GroupId.x + GroupId.y * TileCountXY.x;
+	if (TileIndex1D >= TileCountBuffer[HAIRTILE_HAIR_ALL])
+	{
+		return;
+	}
+
+	const int2 ViewRectMax = View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw;
+	const uint2 PixelCoord = uint2(View.ViewRectMinAndSize.xy) + TileDataBuffer[TileIndex1D] * HAIR_TILE_SIZE + GroupThreadId;
+	if (any(int2(PixelCoord) >= ViewRectMax))
+	{
+		return;
+	}
+
+	const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0)));
+	if (NodeDesc.Count == 0)
+	{
+		return;
+	}
+
+	const uint SampleIndex		= NodeDesc.Offset;
+	const FHairSample Sample	= UnpackHairSample(HairStrands.HairSampleData[SampleIndex]);
+	const uint MacroGroupIndex	= clamp(Sample.MacroGroupId, 0, MAX_HAIR_MACROGROUP_COUNT - 1);
+	const float SceneDepth		= ConvertFromDeviceZ(Sample.Depth);
+	const float2 UV				= (PixelCoord.xy + float2(0.5f, 0.5f)) / float2(View.BufferSizeAndInvSize.xy);
+	const float PixelRadius		= ConvertGivenDepthRadiusForProjectionType(VirtualVoxel.HairCoveragePixelRadiusAtDepth1, SceneDepth);
+	float3 TranslatedWorldPosition = GetTranslatedWorldPosition(UV, SceneDepth);
+	if (View.StereoPassIndex == 1)
+	{
+		TranslatedWorldPosition += VirtualVoxel.TranslatedWorldOffsetStereoCorrection;
+	}
+
+	const FHairVolumetricCollision Collision = LoadHairVolumetricCollision(HairStrands.HairVolumetricCollisionTexture, PixelCoord, TranslatedWorldPosition);
+	if (!Collision.bIsValid)
+	{
+		return;
+	}
+
+	FVirtualVoxelCommonDesc CommonDesc;
+	CommonDesc.PageCountResolution	= VirtualVoxel.PageCountResolution;
+	CommonDesc.PageTextureResolution= VirtualVoxel.PageTextureResolution;
+	CommonDesc.PageResolution		= VirtualVoxel.PageResolution;
+	CommonDesc.PageResolutionLog2	= VirtualVoxel.PageResolutionLog2;
+
+	FHairVolumeContext Context;
+	Context.GBuffer = HairSampleToGBufferData(Sample);
+	Context.CommonDesc = CommonDesc;
+	Context.NodeDesc = UnpackVoxelNode(VirtualVoxel.NodeDescBuffer[MacroGroupIndex], VirtualVoxel.PageResolution);
+	Context.PageIndexBuffer = VirtualVoxel.PageIndexBuffer;
+	Context.PageTexture = VirtualVoxel.PageTexture;
+	Context.PageAttributeTexture = VirtualVoxel.PageAttributeTexture;
+	Context.AlbedoLUTTexture = HairAlbedoLUTTexture;
+	Context.AlbedoLUTSampler = HairScatteringLUTSampler;
+
+	const float3 SampleRandom = InternalGetHairVoxelJitter(PixelCoord, TransmittanceSampleCount - 1, TransmittanceSampleCount, View.StateFrameIndexMod8, VirtualVoxel.JitterMode);
+	const FHairTraversalSettings ShadowSettings = GetTransmittanceTraversalSettings(SampleRandom, PixelRadius, false);
+
+	const uint MaxVisibilityNodeCount = HairStrands.HairSampleCount[0];
+#if PERMUTATION_ONE_PASS
+	const uint2 LocalPixelPos = PixelCoord - View.ViewRectMinAndSize.xy;
+	const FCulledLightsGridHeader CulledLightGridHeader = VirtualShadowMapGetLightsGridHeader(LocalPixelPos, SceneDepth);
+	const uint LightCount = min(GetPackedShadowMaskMaxLightCount(), CulledLightGridHeader.NumLights);
+#else
+	const uint LightCount = 1;
+#endif
+
+	LOOP
+	for (uint LightIndex = 0; LightIndex < LightCount; ++LightIndex)
+	{
+		const uint OutputIndex = SampleIndex + MaxVisibilityNodeCount * LightIndex;
+
+		FPackedHairTransmittanceMask PackedMask = OutTransmittanceMask[OutputIndex];
+		if ((PackedMask.y & HAIR_TRANSMITTANCE_VOLUMETRIC_SCATTERING_FLAG) == 0)
+		{
+			continue;
+		}
+
+	#if PERMUTATION_ONE_PASS
+		const float3 TranslatedLightPosition = UnpackLightTranslatedWorldPosition(VirtualShadowMapGetLocalLightData(CulledLightGridHeader, LightIndex));
+	#else
+		const float3 TranslatedLightPosition = GetTranslatedLightPosition(TranslatedLightPosition_LightDirection, TranslatedWorldPosition);
+	#endif
+
+		FHairTransmittanceMask Mask = InitHairTransmittanceMask();
+		Mask.VolumetricScattering = ShadowHairVolumetricCollision(
+			Collision,
+			Context,
+			TranslatedLightPosition,
+			ShadowSettings,
+			GetHairVolumetricScatteringSettings());
+		Mask.bHasVolumetricScattering = true;
+
+		PackedMask.y = PackTransmittanceVolumetricScattering(Mask);
+		OutTransmittanceMask[OutputIndex] = PackedMask;
+	}
+#endif // HAIR_VOLUMETRIC_SCATTERING && !HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+}
+
+#else // SHADER_VOLUMETRIC_SHADOW
 
 [numthreads(TRANSMITTANCE_GROUP_SIZE, 1, 1)]
 void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
@@ -492,13 +605,8 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	const FCulledLightsGridHeader CulledLightGridHeader = VirtualShadowMapGetLightsGridHeader(LocalPixelPos, SceneDepth);
 	const uint LightCount = min(GetPackedShadowMaskMaxLightCount(), CulledLightGridHeader.NumLights);
 
-#if HAIR_VOLUMETRIC_SCATTERING
-	#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 	const FHairVolumetricCollision VolumetricCollision = SampleTransmittanceVolumetricCollision(PixelCoord, PixelRadius, TranslatedWorldPosition, MacroGroupIndex, Sample);
-	#else
-	const bool bFirstNode = SampleIndex == DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0))).Offset;
-	const FHairVolumetricCollision VolumetricCollision = LoadTransmittanceVolumetricCollision(PixelCoord, TranslatedWorldPosition, bFirstNode);
-	#endif
 #endif
 
 	LOOP
@@ -544,7 +652,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 			TranslatedWorldPosition,
 			MacroGroupIndex, 
 			Settings, 
-		#if HAIR_VOLUMETRIC_SCATTERING
+		#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 			Sample,
 			VolumetricCollision,
 		#endif
@@ -552,6 +660,14 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 		OutTransmittanceMask[OutputIndex] = PackHairTransmittanceMask(Out);
 	}
+
+#if HAIR_VOLUMETRIC_SCATTERING
+	// If the light is missing, have a null transmittance mask
+	if (LightCount < GetPackedShadowMaskMaxLightCount())
+	{
+		OutTransmittanceMask[SampleIndex + MaxVisibilityNodeCount * LightCount] = InitNullPackedHairTransmittanceMask();
+	}
+#endif
 }
 #else // PERMUTATION_ONE_PASS
 {
@@ -603,13 +719,8 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		Settings.Random = GetHairVoxelJitter(PixelCoord.xy, View.StateFrameIndexMod8, VirtualVoxel.JitterMode);
 
 		const float PixelRadius = ConvertGivenDepthRadiusForProjectionType(VirtualVoxel.HairCoveragePixelRadiusAtDepth1, SceneDepth);
-	#if HAIR_VOLUMETRIC_SCATTERING
-		#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+	#if HAIR_VOLUMETRIC_SCATTERING_REFERENCE
 		const FHairVolumetricCollision VolumetricCollision = SampleTransmittanceVolumetricCollision(PixelCoord, PixelRadius, TranslatedWorldPosition, MacroGroupIndex, Sample);
-		#else
-		const bool bFirstNode = SampleIndex == DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(PixelCoord, 0))).Offset;
-		const FHairVolumetricCollision VolumetricCollision = LoadTransmittanceVolumetricCollision(PixelCoord, TranslatedWorldPosition, bFirstNode);
-		#endif
 		const FHairTransmittanceMask Out = ComputeTransmittanceVoxel(PixelCoord, PixelRadius, SceneDepth, TranslatedWorldPosition, MacroGroupIndex, Settings, Sample, VolumetricCollision, bDebugEnabled);
 	#else
 		const FHairTransmittanceMask Out = ComputeTransmittanceVoxel(PixelCoord, PixelRadius, SceneDepth, TranslatedWorldPosition, MacroGroupIndex, Settings, bDebugEnabled);
@@ -626,6 +737,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	}
 }
 #endif // PERMUTATION_ONE_PASS
+#endif // SHADER_VOLUMETRIC_SHADOW
 #endif // SHADER_TRANSMITTANCE_VOXEL
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

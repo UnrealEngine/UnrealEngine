@@ -329,6 +329,12 @@ void HairTransmittanceCS(
 			TraversalSettings.Random = GetHairVoxelJitter(PixelCoord.xy, View.StateFrameIndexMod8, VirtualVoxel.JitterMode);
 			TraversalSettings.TanConeAngle = 0 /*TanLightAngle*/;
 
+			FHairTraversalSettings DirectTraversalSettings = TraversalSettings;
+		#if HAIR_VOLUMETRIC_SCATTERING && !HAIR_VOLUMETRIC_SCATTERING_REFERENCE
+			// The direct term exp(-(HairCount - 1)) is below 1% past 6 hairs.
+			DirectTraversalSettings.CountThreshold = 6;
+		#endif
+
 			FHairTraversalResult Result = ComputeHairCountVirtualVoxel(
 				SampleTranslatedWorldPosition,
 				TranslatedLightPosition,
@@ -337,7 +343,7 @@ void HairTransmittanceCS(
 				VirtualVoxel.PageIndexBuffer,
 				VirtualVoxel.PageTexture,
 				VirtualVoxel.PageAttributeTexture,
-				TraversalSettings);
+				DirectTraversalSettings);
 
 			if (bUseScreenTrace)
 			{

@@ -242,6 +242,52 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FHairStrandsVoxelTransmittanceMaskCS, "/Engine/Private/HairStrands/HairStrandsDeepTransmittanceMask.usf", "MainCS", SF_Compute);
 
+// Screen-space trace to connect each pixel's volumetric sample to the light (runs per light).
+class FHairStrandsVoxelVolumetricShadowCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FHairStrandsVoxelVolumetricShadowCS);
+	SHADER_USE_PARAMETER_STRUCT(FHairStrandsVoxelVolumetricShadowCS, FGlobalShader);
+
+	class FTraversal : SHADER_PERMUTATION_INT("PERMUTATION_TRAVERSAL", 2);
+	class FOnePass : SHADER_PERMUTATION_BOOL("PERMUTATION_ONE_PASS");
+	using FPermutationDomain = TShaderPermutationDomain<FTraversal, FOnePass>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, VirtualVoxel)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+		SHADER_PARAMETER(FVector4f, TranslatedLightPosition_LightDirection)
+		SHADER_PARAMETER(uint32, TransmittanceSampleCount)
+		SHADER_PARAMETER(FIntPoint, TileCountXY)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, TileCountBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, TileDataBuffer)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, HairAlbedoLUTTexture)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutTransmittanceMask)
+		RDG_BUFFER_ACCESS(TileIndirectArgs, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform) && IsHairStrandsVolumetricMultipleScatteringEnabled();
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SHADER_TRANSMITTANCE_VOXEL"), 1);
+		OutEnvironment.SetDefine(TEXT("SHADER_VOLUMETRIC_SHADOW"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FHairStrandsVoxelVolumetricShadowCS, "/Engine/Private/HairStrands/HairStrandsDeepTransmittanceMask.usf", "MainCS", SF_Compute);
+
 // Transmittance mask using voxel volume
 static FHairStrandsTransmittanceMaskData AddHairStrandsVoxelTransmittanceMaskPass(
 	FRDGBuilder& GraphBuilder,
@@ -263,18 +309,14 @@ static FHairStrandsTransmittanceMaskData AddHairStrandsVoxelTransmittanceMaskPas
 
 	FHairStrandsTransmittanceMaskData Out;
 	Out.TransmittanceMask = CreateHairStrandsTransmittanceMaskBuffer(GraphBuilder, NumElements);
+	
+	FRDGTextureRef AlbedoLUT = GetHairStrandsVolumetricScatteringAlbedoLUT(GraphBuilder, View);
 
 	FHairStrandsVoxelTransmittanceMaskCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandsVoxelTransmittanceMaskCS::FParameters>();
 	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	Parameters->SceneTextures = SceneTextures;
 	Parameters->OutTransmittanceMask = GraphBuilder.CreateUAV(Out.TransmittanceMask, FHairStrandsTransmittanceMaskData::Format);
-	if (IsHairStrandsVolumetricMultipleScatteringEnabled())
-	{
-		// The producer only writes the samples it visits, and a stray present bit on an unwritten in-scattering word would
-		// switch that sample to the volumetric decode
-		AddClearUAVPass(GraphBuilder, Parameters->OutTransmittanceMask, 0u);
-	}
-	Parameters->HairAlbedoLUTTexture = GetHairStrandsVolumetricScatteringAlbedoLUT(GraphBuilder, View);
+	Parameters->HairAlbedoLUTTexture = AlbedoLUT;
 	if (PassType == EHairTransmittancePassType::OnePass)
 	{
 		check(VirtualShadowMapArray != nullptr);
@@ -324,6 +366,42 @@ static FHairStrandsTransmittanceMaskData AddHairStrandsVoxelTransmittanceMaskPas
 		Parameters,
 		IndirectArgsBuffer,
 		0);
+
+	if (IsHairStrandsVolumetricMultipleScatteringEnabled())
+	{
+		FHairStrandsVoxelVolumetricShadowCS::FPermutationDomain ShadowPermutationVector;
+		ShadowPermutationVector.Set<FHairStrandsVoxelVolumetricShadowCS::FTraversal>(bIsMipTraversal ? 1 : 0);
+		ShadowPermutationVector.Set<FHairStrandsVoxelVolumetricShadowCS::FOnePass>(PassType == EHairTransmittancePassType::OnePass);
+		TShaderMapRef<FHairStrandsVoxelVolumetricShadowCS> ShadowComputeShader(View.ShaderMap, ShadowPermutationVector);
+		
+		const FHairStrandsTiles::ETileType TileType = FHairStrandsTiles::ETileType::HairAll;
+		const FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
+
+		check(VisibilityData.TileData.IsValid());
+		FHairStrandsVoxelVolumetricShadowCS::FParameters* ShadowParameters = GraphBuilder.AllocParameters<FHairStrandsVoxelVolumetricShadowCS::FParameters>();
+		ShadowParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+		ShadowParameters->HairStrands = Parameters->HairStrands;
+		ShadowParameters->VirtualVoxel = Parameters->VirtualVoxel;
+		ShadowParameters->VirtualShadowMap = Parameters->VirtualShadowMap;
+		ShadowParameters->ForwardLightStruct = Parameters->ForwardLightStruct;
+		ShadowParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+		ShadowParameters->TranslatedLightPosition_LightDirection = Parameters->TranslatedLightPosition_LightDirection;
+		ShadowParameters->TransmittanceSampleCount = bIsSuperSampled ? 8u : 1u;
+		ShadowParameters->TileCountXY = VisibilityData.TileData.TileCountXY;
+		ShadowParameters->TileCountBuffer = VisibilityData.TileData.TileCountSRV;
+		ShadowParameters->TileDataBuffer = VisibilityData.TileData.GetTileBufferSRV(TileType);
+		ShadowParameters->HairAlbedoLUTTexture = AlbedoLUT;
+		ShadowParameters->OutTransmittanceMask = GraphBuilder.CreateUAV(Out.TransmittanceMask, FHairStrandsTransmittanceMaskData::Format);
+		ShadowParameters->TileIndirectArgs = VisibilityData.TileData.TileIndirectDispatchBuffer;
+		
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("HairStrands::TransmittanceMask(VolumetricShadow,%s)", PassType == EHairTransmittancePassType::OnePass ? TEXT("OnePass") : TEXT("PerLight")),
+			ShadowComputeShader,
+			ShadowParameters,
+			ShadowParameters->TileIndirectArgs,
+			FHairStrandsTiles::GetIndirectDispatchArgOffset(TileType));
+	}
 
 	return Out;
 }

@@ -172,9 +172,11 @@ FHairVolumetricCollisionDistance SampleHairVolumetricCollisionDistance(
 				Random = RescaleRandomNumber(Random, ReplaceProbability, 1);
 			}
 			
-			// TODO: Might be able to tune this to early out faster
-			if (Transmittance < 0.01) 
+			if (Transmittance < 0.2)
 			{
+				// Assume the ray collides, and renormalize by (1 - Transmittance) (like Russian Roulette).
+				// This lets us exit out quite early without having any noticeable visual bias
+				Transmittance = 0;
 				break;
 			}
 		}
