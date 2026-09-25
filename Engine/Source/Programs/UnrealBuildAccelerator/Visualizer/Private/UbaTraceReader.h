@@ -220,6 +220,7 @@ namespace uba
 		Vector<tchar*> strings;
 		Vector<ActiveProcessCount> activeProcessCounts;
 		Map<u64, StatusUpdate> statusMap;
+		TString title; // Latest TraceType_TitleUpdate. Empty if trace has no title
 		Map<u32, CacheWrite> cacheWrites;
 		Map<u32, Table> tables;
 		u64 realStartTime = 0;

@@ -2761,6 +2761,14 @@ namespace uba
 						commonKnownInputsFile = valueStart;
 						return true;
 					}
+					if (key.Equals(TCV("title")))
+					{
+						StringView title = ToView(valueStart);
+						if (title.count >= 2 && (title.data[0] == '"' || title.data[0] == '\'') && title.data[title.count - 1] == title.data[0])
+							title = StringView(title.data + 1, title.count - 2);
+						m_session.GetTrace().TitleUpdate(title);
+						return true;
+					}
 					if (key.Equals(TCV("cacheroots")))
 					{
 						insideArray = InsideArray_CacheRoots;

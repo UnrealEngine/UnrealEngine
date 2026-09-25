@@ -180,8 +180,10 @@ namespace uba
 	int Visualizer::GetPanelHeaderHeight()
 	{
 		int height = m_defaultFont.height + 16;
+		int lineCount = m_traceView.title.empty() ? 0 : 1;
 		auto horde = m_traceView.statusMap.find((10ull << 32) | 6);
-		if (horde != m_traceView.statusMap.end() && !horde->second.text.empty()) height += PanelStatusTopPadding + m_defaultFont.height + 3;
+		if (horde != m_traceView.statusMap.end() && !horde->second.text.empty()) ++lineCount;
+		if (lineCount) height += PanelStatusTopPadding + lineCount * (m_defaultFont.height + 3);
 		return height;
 	}
 
@@ -393,6 +395,12 @@ namespace uba
 		PaintSummaryButtons(context);
 		int y = primary + PanelStatusTopPadding;
 		m_statusLinks.clear();
+		if (!m_traceView.title.empty())
+		{
+			RECT line{10, y, m_clientWidth - 10, y + m_defaultFont.height + 3};
+			context.SetTextColor(m_textColor); context.Text(10, y, m_traceView.title, &line);
+			y = line.bottom;
+		}
 		auto horde = m_traceView.statusMap.find((10ull << 32) | 6);
 		if (horde != m_traceView.statusMap.end() && !horde->second.text.empty())
 		{

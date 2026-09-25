@@ -851,6 +851,13 @@ namespace uba
 		writer.Write7BitEncoded(stringId);
 	}
 
+	void Trace::TitleUpdate(StringView title)
+	{
+		u64 payload = GetStringWriteSize(title.data, title.count);
+		BEGIN_TRACE_ENTRY(TitleUpdate, payload);
+		writer.WriteString(title);
+	}
+
 	void Trace::DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes)
 	{
 		u64 payload = 1 + 1 + Get7BitEncodedCount(readCount) + Get7BitEncodedCount(readBytes) + Get7BitEncodedCount(writeCount) + Get7BitEncodedCount(writeBytes);

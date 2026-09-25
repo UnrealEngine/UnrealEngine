@@ -689,6 +689,12 @@ extern "C"
 		server->GetTrace().StatusUpdate(statusRow, statusColumn, ToView(statusText), statusType, statusLink ? ToView(statusLink) : StringView());
 	}
 
+	void SessionServer_UpdateTitle(uba::SessionServer* server, const uba::tchar* title)
+	{
+		using namespace uba;
+		server->GetTrace().TitleUpdate(title ? ToView(title) : StringView());
+	}
+
 	void SessionServer_AddProcessBreadcrumbs(uba::SessionServer* server, uba::u32 processId, const uba::tchar* breadcrumbs, bool deleteOld)
 	{
 		server->AddProcessBreadcrumbs(processId, breadcrumbs, deleteOld);

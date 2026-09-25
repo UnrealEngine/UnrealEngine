@@ -125,6 +125,8 @@ namespace uba
 		int height = GetSummaryPrimaryHeight() + 4;
 		if (m_config.showStatus)
 		{
+			if (!m_traceView.title.empty())
+				height += m_defaultFont.height + 2;
 			u32 lastRow = ~0u;
 			for (auto& kv : m_traceView.statusMap)
 				if (!m_traceView.IsCacheStatusRow(kv.first) && !kv.second.text.empty() && u32(kv.first >> 32) != lastRow)
@@ -292,6 +294,15 @@ namespace uba
 			// jump whenever a longer row appears or disappears. Wider diagnostic
 			// table columns retain their recorded positions.
 			const int statusValueX = 5 + 9 * m_defaultFont.height;
+
+			if (!m_traceView.title.empty())
+			{
+				int x = 5 + m_defaultFont.height;
+				RECT r{x, y, m_clientWidth - 5, y + m_defaultFont.height + 2};
+				context.SetTextColor(m_textColor);
+				context.TextInBar(x, r, m_traceView.title, &r);
+				y = r.bottom;
+			}
 
 			u32 lastRow = ~0u;
 			for (auto& kv : m_traceView.statusMap)

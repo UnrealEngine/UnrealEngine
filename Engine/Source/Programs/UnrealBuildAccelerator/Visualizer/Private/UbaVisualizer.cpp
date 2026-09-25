@@ -790,6 +790,9 @@ namespace uba
 
 		Font& activeFont = context.GetFont();
 
+		if (!IsCompactView() && m_config.showStatus && !m_traceView.title.empty())
+			posY += activeFont.height + 2;
+
 		if (!IsCompactView() && m_config.showProgress && m_traceView.progressProcessesTotal)
 			posY += activeFont.height + 2;
 
@@ -1274,6 +1277,9 @@ namespace uba
 				int posX = 5 + indent*m_defaultFont.height;
 				drawStatusText(text, type, posX, clientRect.right, moveY, underlined);
 			};
+
+		if (!IsCompactView() && m_config.showStatus && !m_traceView.title.empty())
+			drawIndentedText(m_traceView.title, LogEntryType_Info, 1, true);
 
 		if (!IsCompactView() && m_config.showProgress && m_traceView.progressProcessesTotal)
 		{

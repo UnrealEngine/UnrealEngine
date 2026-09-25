@@ -64,6 +64,7 @@ namespace uba
 			free((void*)s);
 		strings.clear();
 		statusMap.clear();
+		title.clear();
 		cacheWrites.clear();
 		cacheActivityObserved = false;
 		processCancellationObserved = false;
@@ -1511,6 +1512,11 @@ namespace uba
 			status.text = out.strings[stringIndex];
 			status.type = LogEntryType_Info;
 			if (key == ((1ull << 32) | 6)) { StringBuffer<> text; out.cacheActivityObserved |= out.GetCacheStatus(text); }
+			break;
+		}
+		case TraceType_TitleUpdate:
+		{
+			out.title = reader.ReadString();
 			break;
 		}
 		case TraceType_TableUpdate:

@@ -381,6 +381,7 @@ namespace uba
 
 #if 0
 // Example of yaml file with processes that can be queued up in scheduler
+// title - At the top level, a title written to the trace and shown by UbaVisualizer. Optional. Surrounding quotes are stripped
 // id - Not used right now. Number does not matter because id will be a rolling number
 // app - Application to execute
 // arg - Arguments to application
@@ -393,6 +394,7 @@ namespace uba
 // knowninputsfile - At the top level, a file containing absolute input paths every helper should prefetch.
 //                   On a process, a file containing that process's known input paths. One path per line. Optional.
 
+title: UnrealPak Win64 Development
 knowninputsfile: E:\dev\fn\Engine\Intermediate\Build\CommonKnownInputs.txt
 processes:
   - id: 0

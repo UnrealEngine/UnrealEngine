@@ -59,6 +59,7 @@ namespace uba
 		UBA_TRACE_TYPE(StatusUpdate2) \
 		UBA_TRACE_TYPE(TableUpdate) \
 		UBA_TRACE_TYPE(ProcessRace) \
+		UBA_TRACE_TYPE(TitleUpdate) \
 
 	enum TraceType : u8
 	{
@@ -67,7 +68,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 56;
+	static constexpr u32 TraceVersion = 57;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -127,6 +128,7 @@ namespace uba
 		void StatusUpdate(u32 statusRow, u32 statusColumn, StringView statusText, LogEntryType statusType, StringView statusLink = {});
 		u32  StringAdd(StringView string);
 		void StatusUpdate2(u32 statusRow, u32 statusColumn, u32 stringId);
+		void TitleUpdate(StringView title); // Title of the whole trace. Can be called multiple times, last one wins
 		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
 		void SchedulerUpdate(bool spawnPaused);
