@@ -2528,8 +2528,11 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty*
 			if (const URigVMPin* ModelPin = Graph->GetModel()->FindPin(InPin->GetName()))
 			{
 				URigVMController* Controller = Graph->GetController();
-				const FRigVMExternalVariable ExternalVariable = Controller->GetVariableByProperty(InVariableToDrop);
-				ensure(ExternalVariable.GetProperty() == InVariableToDrop);
+				FRigVMExternalVariable ExternalVariable = Controller->GetVariableByProperty(InVariableToDrop);
+				if (!ExternalVariable.IsValid(true /* allow nullptr */))
+				{
+					ExternalVariable = Controller->GetVariableByName(InVariableToDrop->GetFName());
+				}
 				return RequestVariableDropOnPin(InGraph, ExternalVariable, InPin, FDeprecateSlateVector2D(InDropPosition), FDeprecateSlateVector2D(InScreenPosition));
 			}
 		}
