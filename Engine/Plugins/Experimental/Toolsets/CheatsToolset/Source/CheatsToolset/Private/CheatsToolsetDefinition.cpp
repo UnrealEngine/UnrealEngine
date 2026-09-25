@@ -336,3 +336,8 @@ UFunction* UCheatsToolset::ResolveCheat(
 
 	return nullptr;
 }
+
+bool UCheatsToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted() || Provider->GetGrantedRoles().Contains(TEXT("VKCreateUGC"));
+}

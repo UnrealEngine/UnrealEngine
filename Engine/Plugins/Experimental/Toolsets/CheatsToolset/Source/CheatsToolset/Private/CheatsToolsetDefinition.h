@@ -60,6 +60,10 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Cheats")
 	static void CallCheat(const FString& CheatName, const FString& Args);
 
+	//~ Begin UToolsetDefinition Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End UToolsetDefinition Interface
+
 private:
 	/**
 	 * The core of ListCheats: enumerates the manager's exec cheats plus those of its registered
