@@ -46,22 +46,7 @@ public:
 #endif
 
 	FVerseTask() = default;
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	FVerseTask(const FVerseTask& Other)
-	{
-		_Task.SetTransactionally(Verse::FAccessContextPromise(), Other._Task.Get());
-	}
-	FVerseTask& operator=(const FVerseTask& Other)
-	{
-		_Task.SetTransactionally(Verse::FAccessContextPromise(), Other._Task.Get());
-		return *this;
-	}
-#endif
-
-	FVerseTask(std::nullptr_t)
-	{
-	}
+	FVerseTask(std::nullptr_t) {}
 
 #if WITH_VERSE_BPVM
 	FVerseTask(verse::task* Task)
@@ -70,8 +55,8 @@ public:
 	}
 #else
 	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task)
+		: _Task(Context, Task)
 	{
-		_Task.SetTransactionally(Context, Task);
 	}
 #endif
 
@@ -209,26 +194,9 @@ public:
 #endif // WITH_VERSE_BPVM
 
 	TVerseCall() = default;
-
-#if WITH_VERSE_BPVM
 	TVerseCall(const TVerseCall&) = default;
-#else
-	TVerseCall(const TVerseCall& Other)
-		: _Scope(Other._Scope)
-	{
-		_Task.SetTransactionally(Verse::FAccessContextPromise(), Other._Task.Get());
-	}
-	TVerseCall& operator=(const TVerseCall& Other)
-	{
-		_Task.SetTransactionally(Verse::FAccessContextPromise(), Other._Task.Get());
-		_Scope = Other._Scope;
-		return *this;
-	}
-#endif
 
-	TVerseCall(std::nullptr_t)
-	{
-	}
+	TVerseCall(std::nullptr_t) {}
 
 #if WITH_VERSE_BPVM
 	// Non-const copy constructor prevents the RetVal constructor from being used for copies.
@@ -261,7 +229,7 @@ public:
 			}
 #endif
 		});
-		_Task.SetTransactionally(Context, Task);
+		_Task.Set(Context, Task);
 		_Scope = verse::FContentScopeGuard::GetActiveScope();
 	}
 
@@ -353,7 +321,7 @@ protected:
 #else
 	void Reset()
 	{
-		_Task.ResetTransactionally();
+		_Task.Reset();
 		_Scope.Reset();
 	}
 #endif

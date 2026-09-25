@@ -36,12 +36,12 @@ using FRegisters = TArray<TTuple<TWriteBarrier<VUniqueString>, VValue>>;
 
 struct FFrame
 {
-	AUTORTFM_DISABLE explicit FFrame(FAccessContext Context, VUniqueString& Name)
+	explicit FFrame(FAccessContext Context, VUniqueString& Name)
 		: Name{Context, &Name}
 	{
 	}
 
-	AUTORTFM_DISABLE explicit FFrame(FAccessContext Context, VUniqueString& Name, VUniqueString& FilePath, FRegisters Registers)
+	explicit FFrame(FAccessContext Context, VUniqueString& Name, VUniqueString& FilePath, FRegisters Registers)
 		: Name{Context, &Name}
 		, FilePath{Context, &FilePath}
 		, Registers{::MoveTemp(Registers)}

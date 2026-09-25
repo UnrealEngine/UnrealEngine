@@ -20,7 +20,7 @@ template <EWriteMode WriteMode>
 void VBuffer::SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
 	checkSlow(GetArrayType() == EArrayType::VValue);
-	if constexpr (WriteMode == EWriteMode::Transactional)
+	if (IsTransactional<WriteMode>())
 	{
 		GetData<TWriteBarrier<VValue>>()[Index].SetTransactionally(Context, Value);
 	}
@@ -69,7 +69,7 @@ inline VValue VArrayBase::GetValue(uint32 Index) const
 	}
 }
 
-template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
+template <EWriteMode WriteMode /* = EWriteMode::Default */>
 inline void VArrayBase::ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity)
 {
 	if (GetArrayType() != EArrayType::VValue)
@@ -93,6 +93,7 @@ inline void VArrayBase::ConvertDataToVValues(FAllocationContext Context, uint32 
 template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
 inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
+	static_assert(WriteMode != EWriteMode::Default, "Use EWriteMode::NonTransactional or EWriteMode::Transactional");
 	checkSlow(Index < Capacity());
 	EArrayType ArrayType = GetArrayType();
 	if (ArrayType == EArrayType::VValue)

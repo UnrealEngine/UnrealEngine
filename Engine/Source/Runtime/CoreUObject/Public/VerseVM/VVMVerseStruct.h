@@ -124,12 +124,12 @@ public:
 	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VClass> Class;
 
-	Verse::VRestValue Shape{Verse::VRestValue::UnreachableIfClosed, 0};
+	Verse::VRestValue Shape{0};
 
 	/** GC schema if needed, finalized in AssembleReferenceTokenStream */
 	UE::GC::FSchemaOwner ReferenceSchema;
 
-	AUTORTFM_DISABLE COREUOBJECT_API void ResetUHTNative();
+	COREUOBJECT_API void ResetUHTNative();
 	AUTORTFM_DISABLE void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
 	static COREUOBJECT_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);

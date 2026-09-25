@@ -24,11 +24,21 @@ struct FTrail;
 // (reverts to its original value on transaction abort) or not.
 enum class EWriteMode
 {
+	// Transactional write if called from the closed, otherwise non-transactional.
+	Default,
 	// Non-transactional write regardless of AutoRTFM mode.
 	NonTransactional,
 	// Transactional write regardless of AutoRTFM mode.
 	Transactional,
 };
+
+// Returns true if WriteMode is EWriteMode::Transactional, or WriteMode is EWriteMode::Default
+// and is called from the closed.
+template <EWriteMode WriteMode>
+inline bool IsTransactional()
+{
+	return WriteMode == EWriteMode::Transactional || (WriteMode == EWriteMode::Default && AutoRTFM::IsClosed());
+}
 
 // This class is a smart pointer that runs a GC write barrier whenever the stored pointer is changed
 // Fundamental law of concurrent GC: when thoust mutated the heap thou shalt run the barrier template
@@ -40,7 +50,7 @@ enum class EWriteMode
 // We also run the barrier during TWriteBarrier construction since a white (= otherwise unreachable) cell might have been assigned
 // New cells are allocated black (marked, reachable) so we are not worried about those here
 template <typename T>
-struct AUTORTFM_DISABLE TWriteBarrier
+struct TWriteBarrier
 {
 	static constexpr bool bCanSetTransactionally = std::is_base_of_v<VValue, T> || std::is_base_of_v<TAux<void>, T> || std::is_base_of_v<VCell, T>;
 	static constexpr bool bIsVValue = std::is_same_v<T, VValue> || std::is_same_v<T, VInt>;
@@ -50,8 +60,7 @@ struct AUTORTFM_DISABLE TWriteBarrier
 	using TConstValue = typename std::conditional_t<bValueIsTPtr, const T*, T>;
 	using TEncodedValue = typename std::conditional<bIsVValue, uint64, T*>::type;
 
-	AUTORTFM_ENABLE V_FORCEINLINE TWriteBarrier() = default;
-	AUTORTFM_ENABLE V_FORCEINLINE ~TWriteBarrier() = default;
+	V_FORCEINLINE TWriteBarrier() = default;
 
 	/// Making use of this constructor is potentially expensive because it could involve a TLS lookup.
 	V_FORCEINLINE TWriteBarrier(const TWriteBarrier& Other)
@@ -65,6 +74,25 @@ struct AUTORTFM_DISABLE TWriteBarrier
 		return *this;
 	}
 
+	bool Equals(const TWriteBarrier& Other) const
+	{
+		return Value == Other.Value;
+	}
+
+	// Needed to allow for `TWriteBarrier` to be usable with `TMap`.
+	bool operator==(const TWriteBarrier& Other) const
+	{
+		return Equals(Other);
+	}
+
+	// Allows `TMap::RemoveByHash` to match a `VCell*` with a `TWriteBarrier<VCell>`, or a
+	// `VValue` with a `TWriteBarrier<VValue>`, which lets us remove elements from a container
+	// without constructing an extraneous write barrier.
+	bool operator==(TConstValue Other) const
+	{
+		return Value == Other;
+	}
+
 	V_FORCEINLINE TWriteBarrier(FAccessContext Context, TValue Value)
 	{
 		Set(Context, Value);
@@ -76,49 +104,56 @@ struct AUTORTFM_DISABLE TWriteBarrier
 		Set(Context, &Value);
 	}
 
-	AUTORTFM_ENABLE friend bool operator==(const TWriteBarrier& A, const TWriteBarrier& B)
-	{
-		return A.Value == B.Value;
-	}
-	AUTORTFM_ENABLE friend bool operator==(const TWriteBarrier& A, TConstValue B)
-	{
-		return A.Value == B;
-	}
-
 	AUTORTFM_OPEN void ResetTransactionally()
 		requires bCanSetTransactionally;
 
-	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	V_FORCEINLINE void Reset()
 	{
-		if constexpr (WriteMode == EWriteMode::Transactional)
+		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
+		if (IsTransactional<WriteMode>())
 		{
-			ResetTransactionally();
+			V_DIE_UNLESS(bCanSetTransactionally);
+			if constexpr (bCanSetTransactionally)
+			{
+				ResetTransactionally();
+			}
 		}
 		else
 		{
-			Value = {};
+			UE_AUTORTFM_OPEN
+			{
+				Value = {};
+			};
 		}
 	}
 
 	AUTORTFM_OPEN void SetTransactionally(FAccessContext Context, TValue NewValue)
 		requires bCanSetTransactionally;
 
-	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	V_FORCEINLINE void Set(FAccessContext Context, TValue NewValue)
 	{
-		if constexpr (WriteMode == EWriteMode::Transactional)
+		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
+		if (IsTransactional<WriteMode>())
 		{
-			SetTransactionally(Context, NewValue);
+			V_DIE_UNLESS(bCanSetTransactionally);
+			if constexpr (bCanSetTransactionally)
+			{
+				SetTransactionally(Context, NewValue);
+			}
 		}
 		else
 		{
-			RunBarrier(Context, NewValue);
-			Value = NewValue;
+			UE_AUTORTFM_OPEN
+			{
+				RunBarrier(Context, NewValue);
+				Value = NewValue;
+			};
 		}
 	}
 
-	AUTORTFM_ENABLE V_FORCEINLINE void SetTransactionally(FAccessContext Context, T& NewValue)
+	V_FORCEINLINE void SetTransactionally(FAccessContext Context, T& NewValue)
 		requires bValueIsTPtr
 	{
 		SetTransactionally(Context, &NewValue);
@@ -137,7 +172,21 @@ struct AUTORTFM_DISABLE TWriteBarrier
 	{
 		checkSlow(!NewValue.IsCell());
 		checkSlow(!NewValue.IsPlaceholder());
-		Value = NewValue;
+		UE_IF_CONSTEVAL
+		{
+			Value = NewValue;
+		}
+		else
+		{
+			if (AutoRTFM::IsClosed())
+			{
+				SetNonCellNorPlaceholderTransactionally(NewValue);
+			}
+			else
+			{
+				Value = NewValue;
+			}
+		}
 	}
 
 	AUTORTFM_OPEN constexpr void SetNonCellNorPlaceholderTransactionally(VValue)
@@ -146,27 +195,27 @@ struct AUTORTFM_DISABLE TWriteBarrier
 	void SetNonCellNorPlaceholderTrailed(FAllocationContext, FTrail&, VValue)
 		requires bIsVValue;
 
-	AUTORTFM_ENABLE TValue Get() const { return Value; }
+	TValue Get() const { return Value; }
 	template <typename TResult = TValue>
-	AUTORTFM_ENABLE std::enable_if_t<bIsVValue, TResult> Follow() const { return Get().Follow(); }
+	std::enable_if_t<bIsVValue, TResult> Follow() const { return Get().Follow(); }
 
 	// nb: operators "*" and "->" disabled for TWriteBarrier<VValue>;
 	//     use Get() + VValue member functions to check/access boxed values
 
-	AUTORTFM_ENABLE T* operator->() const
+	T* operator->() const
 		requires bValueIsTPtr
 	{
 		return Value;
 	}
 
 	template <typename TResult = T>
-	AUTORTFM_ENABLE T& operator*() const
+	T& operator*() const
 		requires bValueIsTPtr
 	{
 		return *Value;
 	}
 
-	AUTORTFM_ENABLE explicit operator bool() const { return !!Value; }
+	explicit operator bool() const { return !!Value; }
 
 	friend uint32 GetTypeHash(const TWriteBarrier<T>& WriteBarrier)
 	{
@@ -189,7 +238,7 @@ private:
 	TValue Value{};
 
 	template <typename ContextType>
-	FORCENOINLINE static void RunBarrierSlow(ContextType Context, TValue Value)
+	AUTORTFM_OPEN FORCENOINLINE static void RunBarrierSlow(ContextType Context, TValue Value)
 	{
 		if constexpr (bIsAux)
 		{
@@ -284,7 +333,7 @@ static constexpr AutoRTFM::EWriteFlags AutoRTFMWriteFlagsFor = Detail::TAutoRTFM
 // the AutoRTFM::EWriteFlags::CustomRollback flag. This flag is used exclusively
 // by TWriteBarrier so that write-barriers are performed for rollbacks of the
 // TWriteBarrier value.
-AUTORTFM_DISABLE COREUOBJECT_API void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
+COREUOBJECT_API void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
 
 template <typename T>
 inline void TWriteBarrier<T>::ResetTransactionally()
@@ -298,6 +347,7 @@ V_FORCEINLINE void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, 
 	requires bCanSetTransactionally
 {
 	RunBarrier(Context, NewValue);
+
 	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
 }
 
@@ -342,9 +392,4 @@ inline void FReferenceCollector::AddReferencedVerseValue(Verse::TWriteBarrier<VC
 		HandleVCellReference(Cell, ReferencingObject, ReferencingProperty);
 	}
 }
-
-// clang-format off
-Expose_TNameOf(Verse::TWriteBarrier<Verse::VCell>)
-Expose_TNameOf(Verse::TWriteBarrier<Verse::VValue>)
-// clang-format on
 #endif // WITH_VERSE_VM

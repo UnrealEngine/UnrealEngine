@@ -27,7 +27,7 @@ struct FSolarisPersistentMapReferences
 	TSolarisCaseSensitiveMap<FSolarisPersistentMapReference> Inner;
 };
 #else
-struct AUTORTFM_DISABLE FSolarisPersistentMapReference
+struct FSolarisPersistentMapReference
 {
 	Verse::TWriteBarrier<Verse::VPersistentMap> Container;
 };

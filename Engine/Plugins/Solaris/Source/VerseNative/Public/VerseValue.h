@@ -13,6 +13,8 @@
 #include "VerseString.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMNativeType.h"
+template<class T> inline constexpr bool CheckFullyIncluded = true;
+template<class U> inline constexpr bool CheckFullyIncluded<TNonNullPtr<U>> = (sizeof(U), true); // forces U to be complete
 #endif
 
 // Forward declarations.
@@ -161,26 +163,18 @@ private:
 		return !Value.Get().IsUninitialized();
 	}
 
-	FVerseValue(const FVerseValue& Other)
-	{
-		Value.SetTransactionally(Verse::FAccessContextPromise(), Other.Value.Get());
-	}
-	FVerseValue& operator=(const FVerseValue& Other)
-	{
-		Value.SetTransactionally(Verse::FAccessContextPromise(), Other.Value.Get());
-		return *this;
-	}
-
 	explicit FVerseValue(Verse::VValue InValue)
 	{
-		Value.SetTransactionally(Verse::FAccessContextPromise(), InValue);
+		Verse::FAccessContext Context = Verse::FAccessContextPromise{};
+		Value.Set(Context, InValue);
 	}
 
 	template<typename ValueType>
 	explicit FVerseValue(ValueType&& InValue)
 	{
+		static_assert(CheckFullyIncluded<ValueType>); // This is only here to force compile errors if type is unknown in order to match WITH_VERSE_BPVM path
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-		Value.SetTransactionally(Context, ConvertToVValue(Context, Forward<ValueType>(InValue)));
+		Value.Set(Context, ConvertToVValue(Context, Forward<ValueType>(InValue)));
 	}
 
 	AUTORTFM_OPEN bool operator==(const FVerseValue& Other) const
@@ -221,10 +215,7 @@ private:
 
 	Verse::VValue GetValue() const { return Value.Get(); }
 
-	void SetValue(Verse::FAccessContext Context, Verse::VValue InValue)
-	{
-		Value.SetTransactionally(Context, InValue);
-	}
+	void SetValue(Verse::FAccessContext Context, Verse::VValue InValue) { Value.Set(Context, InValue); }
 
 	bool IsUObject() const
 	{

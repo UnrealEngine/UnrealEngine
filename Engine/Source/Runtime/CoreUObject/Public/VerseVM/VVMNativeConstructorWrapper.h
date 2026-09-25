@@ -45,7 +45,6 @@ struct AUTORTFM_DISABLE VNativeConstructorWrapper : VCell
 
 	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
 	bool CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase = nullptr);
-	static void InitializeProperty(FAllocationContext Context, const VShape::VEntry& Field, void* Data);
 
 	bool IsFieldCreated(uint32 FieldIndex)
 	{

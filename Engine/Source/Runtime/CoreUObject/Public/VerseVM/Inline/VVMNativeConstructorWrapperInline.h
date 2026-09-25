@@ -16,6 +16,7 @@
 
 namespace Verse
 {
+
 inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache)
 {
 	bool bNewField = EmergentTypeOffset != Cache.NextEmergentTypeOffset;
@@ -31,8 +32,16 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
 				if (Field.IsProperty())
 				{
-					void* Data = NativeStruct.GetData(*NativeStruct.GetEmergentType()->CppClassInfo);
-					InitializeProperty(Context, Field, Data);
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
+						void* Data = NativeStruct.GetData(*NativeStruct.GetEmergentType()->CppClassInfo);
+						Field.UProperty->InitializeValue_InContainer(Data);
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 			}
 			break;
@@ -48,7 +57,15 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
 				if (Field.IsProperty())
 				{
-					InitializeProperty(Context, Field, UEObject);
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
+						Field.UProperty->InitializeValue_InContainer(UEObject);
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 			}
 			break;
@@ -88,8 +105,16 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 
 				if (Field.IsProperty())
 				{
-					void* Data = NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo);
-					InitializeProperty(Context, Field, Data);
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
+						void* Data = NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo);
+						Field.UProperty->InitializeValue_InContainer(Data);
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 				return true;
 			}
@@ -125,7 +150,15 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 
 				if (Field.IsProperty())
 				{
-					InitializeProperty(Context, Field, UEObject);
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
+						Field.UProperty->InitializeValue_InContainer(UEObject);
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 				return true;
 			}
@@ -133,27 +166,6 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 	}
 	V_DIE("Could not create field for imported class/struct!");
 	return false;
-}
-
-inline void VNativeConstructorWrapper::InitializeProperty(FAllocationContext Context, const VShape::VEntry& Field, void* Data)
-{
-	if (CVarUObjectLeniency.GetValueOnAnyThread())
-	{
-		Field.UProperty->InitializeValue_InContainer(Data);
-		if (Field.Type == EFieldType::FVerseProperty)
-		{
-			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
-		}
-	}
-	else
-	{
-		FOpResult Result = Context.Close([&Field, Data] { Field.UProperty->InitializeValue_InContainer(Data); });
-		V_DIE_UNLESS(Result.IsReturn());
-		if (Field.Type == EFieldType::FVerseProperty)
-		{
-			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->ResetTransactionally(0);
-		}
-	}
 }
 
 inline VValue VNativeConstructorWrapper::WrappedObject() const

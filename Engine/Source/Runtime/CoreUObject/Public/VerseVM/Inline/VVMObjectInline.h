@@ -75,7 +75,7 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEn
 	}
 }
 
-template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
+template <EWriteMode WriteMode /* = EWriteMode::Default */>
 inline FOpResult VObject::SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value)
 {
 	const VEmergentType* EmergentType = GetEmergentType();

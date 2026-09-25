@@ -681,8 +681,9 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 		if (Class)
 		{
 			// Don't instance overridden fields. These will be overwritten by this class's default initializers.
+			Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 			Verse::VArchetype& Archetype = *Class->Archetype;
-			Verse::VShape& VerseShape = const_cast<Verse::VRestValue&>(Shape).GetChecked().StaticCast<Verse::VShape>();
+			Verse::VShape& VerseShape = const_cast<Verse::VRestValue&>(Shape).Get(Context).StaticCast<Verse::VShape>();
 			for (uint32 Index = 0; Index < Archetype.NumEntries; ++Index)
 			{
 				Verse::VArchetype::VEntry& ArchetypeEntry = Archetype.Entries[Index];

@@ -79,7 +79,7 @@ public:
 	int32 Index;
 	Verse::TWriteBarrier<Verse::VValue> Value;
 	TArray<Verse::TWriteBarrier<Verse::VValue>> ValueArray;
-	Verse::VRestValue RestValue{Verse::VRestValue::UnreachableIfClosed, 0};
+	Verse::VRestValue RestValue{0};
 	TObjectPtr<UObject> ObjectPtr;
 
 	static std::atomic<int32> CreatedCount;

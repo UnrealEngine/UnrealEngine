@@ -26,27 +26,10 @@ AUTORTFM_DISABLE uint32 GetTypeHash(VRestValue RestValue);
 ///
 /// VRestValue thus represents either a fresh unbound placeholder encoded as a VValue::Root, which it will
 /// convert into an allocated VPlaceholder on-demand, or some other VValue, which it will follow on-demand.
-struct AUTORTFM_DISABLE VRestValue
+struct VRestValue
 {
 	VRestValue(const VRestValue&) = default;
 	VRestValue& operator=(const VRestValue&) = default;
-
-	enum EConstruct
-	{
-		UnreachableIfClosed
-	};
-	AUTORTFM_ENABLE explicit constexpr VRestValue(EConstruct, uint16 SplitDepth)
-	{
-		UE_IF_CONSTEVAL
-		{
-			ResetTransactionally(SplitDepth);
-		}
-		else
-		{
-			AutoRTFM::UnreachableIfClosed();
-			Reset(SplitDepth);
-		}
-	}
 
 	explicit constexpr VRestValue(uint16 SplitDepth)
 	{
@@ -63,18 +46,18 @@ struct AUTORTFM_DISABLE VRestValue
 		SetNonCellNorPlaceholder(VValue::Root(SplitDepth));
 	}
 
-	AUTORTFM_ENABLE constexpr void ResetTransactionally(uint16 SplitDepth)
+	void ResetTransactionally(uint16 SplitDepth)
 	{
 		SetNonCellNorPlaceholderTransactionally(VValue::Root(SplitDepth));
 	}
 
-	void ResetTrailed(FAllocationContext Context, FTrail& Trail, uint16 SplitDepth)
+	AUTORTFM_DISABLE void ResetTrailed(FAllocationContext Context, FTrail& Trail, uint16 SplitDepth)
 	{
 		SetNonCellNorPlaceholderTrailed(Context, Trail, VValue::Root(SplitDepth));
 	}
 
 	template <EWriteMode WriteMode>
-	void Set(FAccessContext Context, VValue NewValue)
+	AUTORTFM_DISABLE void Set(FAccessContext Context, VValue NewValue)
 	{
 		if constexpr (WriteMode == EWriteMode::Transactional)
 		{
@@ -94,58 +77,56 @@ struct AUTORTFM_DISABLE VRestValue
 
 	void SetTransactionally(FAccessContext, VValue);
 
-	void SetTrailed(FAllocationContext, FTrail&, VValue);
+	AUTORTFM_DISABLE void SetTrailed(FAllocationContext, FTrail&, VValue);
 
 	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
 	{
 		Value.SetNonCellNorPlaceholder(NewValue);
 	}
 
-	AUTORTFM_ENABLE constexpr void SetNonCellNorPlaceholderTransactionally(VValue NewValue)
+	void SetNonCellNorPlaceholderTransactionally(VValue NewValue)
 	{
 		Value.SetNonCellNorPlaceholderTransactionally(NewValue);
 	}
 
-	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
+	AUTORTFM_DISABLE void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
 	{
 		Value.SetNonCellNorPlaceholderTrailed(Context, Trail, NewValue);
 	}
 
-	AUTORTFM_ENABLE bool IsRoot() const
+	bool IsRoot() const
 	{
 		return Value.Get().IsRoot();
 	}
 
-	AUTORTFM_ENABLE bool CanDefQuickly() const
+	bool CanDefQuickly() const
 	{
 		return IsRoot();
 	}
+
+	VValue Get(FAllocationContext Context);
 
 	VValue GetRaw()
 	{
 		return Value.Get();
 	}
 
-	AUTORTFM_ENABLE VValue GetChecked()
-	{
-		V_DIE_IF(CanDefQuickly());
-		return Value.Follow();
-	}
+	AUTORTFM_DISABLE COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
 
-	VValue Get(FAllocationContext Context);
+	VValue GetTransactionally(FAllocationContext Context);
 
-	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
 
 	bool IsUninitialized() const
 	{
 		return Value.Get().IsUninitialized();
 	}
 
-	AUTORTFM_ENABLE bool operator==(const VRestValue& Other) const;
+	bool operator==(const VRestValue& Other) const;
 
-	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr) const;
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr) const;
 
 	template <typename TVisitor>
 	friend void Visit(TVisitor& Visitor, VRestValue& InValue)

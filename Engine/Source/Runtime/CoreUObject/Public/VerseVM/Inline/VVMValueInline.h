@@ -25,7 +25,18 @@ V_FORCEINLINE VValue VRestValue::Get(FAllocationContext Context)
 {
 	if (UNLIKELY(Value.Get().IsRoot()))
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		return GetSlow(Context);
+	}
+	return Value.Get().Follow();
+}
+
+V_FORCEINLINE VValue VRestValue::GetTransactionally(FAllocationContext Context)
+{
+	if (UNLIKELY(Value.Get().IsRoot()))
+	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		return GetSlowTransactionally(Context);
 	}
 	return Value.Get().Follow();
 }

@@ -9,18 +9,21 @@
 namespace Verse
 {
 template <typename DerivedType>
-struct AUTORTFM_DISABLE TIntrusiveTree
+struct TIntrusiveTree
 {
 	TWriteBarrier<DerivedType> Parent;
 	TWriteBarrier<DerivedType> LastChild;
 	TWriteBarrier<DerivedType> Prev;
 	TWriteBarrier<DerivedType> Next;
 
-	TIntrusiveTree(FAccessContext Context, DerivedType* Parent, EWriteMode WriteMode = EWriteMode::NonTransactional)
+	TIntrusiveTree(FAccessContext Context, DerivedType* Parent, EWriteMode WriteMode = EWriteMode::Default)
 		: Parent(Context, Parent)
 	{
 		switch (WriteMode)
 		{
+			case EWriteMode::Default:
+				AttachToParent<EWriteMode::Default>(Context);
+				break;
 			case EWriteMode::NonTransactional:
 				AttachToParent<EWriteMode::NonTransactional>(Context);
 				break;

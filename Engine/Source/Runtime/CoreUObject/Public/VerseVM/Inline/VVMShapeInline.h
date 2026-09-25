@@ -102,7 +102,7 @@ inline bool VShape::FFieldsMapKeyFuncs::Matches(KeyInitType A, const VUniqueStri
 
 inline uint32 VShape::FFieldsMapKeyFuncs::GetKeyHash(KeyInitType Key)
 {
-	return GetTypeHash(*Key);
+	return GetTypeHash(Key);
 }
 
 inline uint32 VShape::FFieldsMapKeyFuncs::GetKeyHash(const VUniqueString& Key)
