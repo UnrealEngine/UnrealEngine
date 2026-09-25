@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
@@ -51,26 +52,28 @@ namespace UnrealToolbox
 					}
 				}
 
-				phase = "self-update initialization";
-				if (ShouldCreateSelfUpdateState(args, OperatingSystem.IsWindows()))
+				return RunWithUpdateTimeoutFallback(() =>
 				{
-					Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
-				}
-
-				for (; ; )
-				{
-					phase = "self-update promotion and launch";
-					if (Update != null && TryLaunchLatest(Update, diagnostics))
+					phase = "self-update initialization";
+					if (ShouldCreateSelfUpdateState(args, OperatingSystem.IsWindows()))
 					{
-						return 0;
+						Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
 					}
 
-					int result = RealMain(args, deployConfig, diagnostics, ref phase);
-					if (!ShouldRestartForUpdate(Update?.IsUpdatePending() ?? false, ConsumeUpdateRestartRequest()))
-					{
-						return result;
-					}
-				}
+					return RunWithSelfUpdate(
+						() =>
+						{
+							phase = "self-update promotion and launch";
+							return Update != null && TryLaunchLatest(Update, diagnostics);
+						},
+						() => RealMain(args, deployConfig, diagnostics, ref phase),
+						() => ShouldRestartForUpdate(Update?.IsUpdatePending() ?? false, ConsumeUpdateRestartRequest()),
+						() =>
+						{
+							phase = "relaunching current application";
+							return Update?.LaunchCurrent() == true;
+						});
+				}, () => SelfUpdateState.TryLaunchWithoutUpdate("Unreal Toolbox", args));
 			}
 			catch (Exception exception)
 			{
@@ -81,6 +84,50 @@ namespace UnrealToolbox
 			finally
 			{
 				diagnostics.Dispose();
+			}
+		}
+
+		internal static int RunWithUpdateTimeoutFallback(Func<int> run, Func<bool> launchWithoutUpdate)
+		{
+			try
+			{
+				return run();
+			}
+			catch (SelfUpdateMutexTimeoutException exception)
+			{
+				Log.Logger.LogWarning(exception, "Self-update is busy. Restarting Unreal Toolbox with updates disabled for this launch");
+				if (!launchWithoutUpdate())
+				{
+					throw;
+				}
+				return 0;
+			}
+		}
+
+		internal static int RunWithSelfUpdate(Func<bool> tryLaunchLatest, Func<int> runApplication, Func<bool> shouldRestart, Func<bool> launchCurrent)
+		{
+			int? completedResult = null;
+			for (; ; )
+			{
+				if (tryLaunchLatest())
+				{
+					return 0;
+				}
+				if (completedResult.HasValue)
+				{
+					// Avalonia cannot be initialized again after the first application lifetime.
+					if (!launchCurrent())
+					{
+						throw new InvalidOperationException("Unable to restart Unreal Toolbox after the pending update became unavailable.");
+					}
+					return 0;
+				}
+
+				completedResult = runApplication();
+				if (!shouldRestart())
+				{
+					return completedResult.Value;
+				}
 			}
 		}
 

@@ -11,8 +11,19 @@ using System.Text.Json;
 
 namespace UnrealToolbox
 {
+	sealed class SelfUpdateMutexTimeoutException : TimeoutException
+	{
+		public SelfUpdateMutexTimeoutException()
+			: base("Timed out waiting for another Unreal Toolbox process to finish updating.")
+		{
+		}
+	}
+
 	class SelfUpdateState
 	{
+		const string UpdateMutexName = "UnrealToolbox-Update";
+		const byte PublishedStagingLeaseMarker = 1;
+
 		class JsonState
 		{
 			public string? LaunchApp { get; set; }
@@ -22,9 +33,12 @@ namespace UnrealToolbox
 
 		readonly string? _currentVersion;
 		readonly DirectoryReference _baseDir;
-		readonly JsonConfig<JsonState> _config;
+		JsonConfig<JsonState> _config;
+		string? _promotedUpdateVersion;
 		readonly string[] _args;
 		readonly bool _isLaunchApp;
+		readonly string _updateMutexName;
+		readonly TimeSpan _updateMutexTimeout;
 
 		public string? CurrentVersionString
 			=> _currentVersion;
@@ -40,30 +54,57 @@ namespace UnrealToolbox
 
 		public string? UpdateVersion
 		{
-			get => _config.Current.UpdateVersion;
-			set => UpdateState(x => x.UpdateVersion = value);
+			get => _config.Current.UpdateVersion ?? _promotedUpdateVersion;
+			set
+			{
+				using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
+				WaitForUpdateMutex(mutex);
+				ReloadState();
+				UpdateState(x => x.UpdateVersion = value);
+			}
 		}
 
 		public SelfUpdateState(DirectoryReference baseDir, string[] args)
+			: this(baseDir, args, UpdateMutexName, TimeSpan.FromSeconds(30))
 		{
+		}
+
+		internal SelfUpdateState(DirectoryReference baseDir, string[] args, string updateMutexName, TimeSpan updateMutexTimeout, string? currentVersion = null)
+		{
+			_updateMutexName = updateMutexName;
+			_updateMutexTimeout = updateMutexTimeout;
+			using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
+			WaitForUpdateMutex(mutex);
+
 			_baseDir = baseDir;
 			_config = new JsonConfig<JsonState>(FileReference.Combine(baseDir, "Update.json"));
 			_config.LoadSettings();
 			_args = args;
 
 			FileReference currentAssembly = new FileReference(Assembly.GetExecutingAssembly().Location);
-			_currentVersion = ReadVersion(currentAssembly.Directory);
+			_currentVersion = currentVersion ?? ReadVersion(currentAssembly.Directory);
 
 			_isLaunchApp = !currentAssembly.IsUnderDirectory(_baseDir);
-			if (_isLaunchApp && !String.Equals(_config.Current.LaunchApp, currentAssembly.FullName, StringComparison.OrdinalIgnoreCase))
-			{
-				UpdateState(x => x.LaunchApp = currentAssembly.FullName);
-			}
 		}
 
 		public bool IsUpdatePending()
-			=> !String.IsNullOrEmpty(_config.Current.UpdateVersion);
+			=> !String.IsNullOrEmpty(UpdateVersion);
 
+		void ReloadState()
+		{
+			// Other processes can publish or promote an update while this instance is running.
+			JsonConfig<JsonState> config = new JsonConfig<JsonState>(FileReference.Combine(_baseDir, "Update.json"));
+			config.LoadSettings();
+			string? pendingVersion = _config.Current.UpdateVersion;
+			if (!String.IsNullOrEmpty(pendingVersion) && String.Equals(pendingVersion, config.Current.LatestVersion, StringComparison.OrdinalIgnoreCase))
+			{
+				// The resident still needs to restart after another launcher promotes its pending update.
+				_promotedUpdateVersion = pendingVersion;
+			}
+			_config = config;
+		}
+
+		// Call only after acquiring the update mutex and loading the latest state.
 		void UpdateState(Action<JsonState> update)
 		{
 			JsonState curState = _config.Current;
@@ -77,20 +118,255 @@ namespace UnrealToolbox
 			_config.UpdateSettings(newState);
 		}
 
+		public bool ShouldStageUpdate(string updateVersion, string? version, CancellationToken cancellationToken = default)
+		{
+			using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
+			WaitForUpdateMutex(mutex, cancellationToken);
+			ReloadState();
+			return IsDeploymentNeeded(updateVersion, version);
+		}
+
+		bool IsDeploymentNeeded(string updateVersion, string? version)
+			=> !String.Equals(updateVersion, _config.Current.LatestVersion, StringComparison.OrdinalIgnoreCase)
+				&& !String.Equals(updateVersion, _config.Current.UpdateVersion, StringComparison.OrdinalIgnoreCase)
+				&& ShouldUpdateTo(version);
+
+		public bool TryPublishUpdate(DirectoryReference stagingDir, string updateVersion, string? version, CancellationToken cancellationToken)
+			=> TryPublishUpdate(stagingDir, updateVersion, version, DirectoryReference.Move, cancellationToken);
+
+		internal bool TryPublishUpdate(DirectoryReference stagingDir, string updateVersion, string? version,
+			Action<DirectoryReference, DirectoryReference> moveDirectory, CancellationToken cancellationToken)
+		{
+			DirectoryReference retiredDir = new DirectoryReference(stagingDir.FullName + ".old");
+			bool published = false;
+			try
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
+				WaitForUpdateMutex(mutex, cancellationToken);
+				cancellationToken.ThrowIfCancellationRequested();
+				ReloadState();
+				if (!IsDeploymentNeeded(updateVersion, version))
+				{
+					return false;
+				}
+
+				JsonState previousState = _config.Current;
+				bool retired = false;
+				bool installed = false;
+				try
+				{
+					// Publish only complete payloads. Retain the previous payload until metadata commits.
+					UpdateState(x => x.UpdateVersion = null);
+					if (DirectoryReference.Exists(UpdateDir))
+					{
+						moveDirectory(UpdateDir, retiredDir);
+						retired = true;
+					}
+					moveDirectory(stagingDir, UpdateDir);
+					installed = true;
+					UpdateState(x => x.UpdateVersion = updateVersion);
+					published = true;
+					return true;
+				}
+				catch
+				{
+					try
+					{
+						if (installed)
+						{
+							moveDirectory(UpdateDir, stagingDir);
+						}
+						if (retired)
+						{
+							moveDirectory(retiredDir, UpdateDir);
+						}
+						_config.UpdateSettings(previousState);
+					}
+					catch (Exception recoveryException)
+					{
+						Log.Logger.LogWarning(recoveryException, "Unable to restore the previous pending self-update. Retained payload: {RetiredDir}", retiredDir);
+					}
+					throw;
+				}
+			}
+			finally
+			{
+				if (published)
+				{
+					CleanupStagingDirectory(retiredDir, Log.Logger);
+				}
+			}
+		}
+
+		internal FileStream CreateStagingLease(out DirectoryReference stagingDir)
+		{
+			DirectoryReference.CreateDirectory(_baseDir);
+			stagingDir = new DirectoryReference(UpdateDir.FullName + $"-{Guid.NewGuid():N}");
+			// Keep this sibling file open across extraction and publication, including asynchronous work.
+			return FileReference.Open(new FileReference(stagingDir.FullName + ".lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+		}
+
+		internal static void MarkStagingPublished(FileStream lease, ILogger logger)
+		{
+			try
+			{
+				lease.WriteByte(PublishedStagingLeaseMarker);
+				lease.Flush(flushToDisk: true);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				logger.LogWarning(exception, "Unable to mark published self-update staging for cleanup");
+			}
+		}
+
+		internal void CleanupAbandonedStagingDirectories(ILogger logger, CancellationToken cancellationToken)
+		{
+			try
+			{
+				if (!DirectoryReference.Exists(_baseDir))
+				{
+					return;
+				}
+				foreach (FileReference leaseFile in DirectoryReference.EnumerateFiles(_baseDir, "Update-*.lock"))
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					string name = leaseFile.GetFileNameWithoutExtension();
+					if (!name.StartsWith("Update-", StringComparison.Ordinal) || !Guid.TryParseExact(name.AsSpan(7), "N", out _))
+					{
+						continue;
+					}
+
+					DirectoryReference stagingDir = DirectoryReference.Combine(_baseDir, name);
+					try
+					{
+						// Only an existing, exclusively opened lease proves that its owner is gone.
+						using FileStream lease = FileReference.Open(leaseFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+						bool published = lease.Length == 1 && lease.ReadByte() == PublishedStagingLeaseMarker;
+						CleanupStagingDirectory(new DirectoryReference(stagingDir.FullName + ".dead"), logger);
+						CleanupStagingDirectory(new DirectoryReference(stagingDir.FullName + ".old.dead"), logger);
+						// Unmarked .old directories may be the only payload retained after failed rollback.
+						if (published)
+						{
+							CleanupStagingDirectory(new DirectoryReference(stagingDir.FullName + ".old"), logger);
+						}
+						CleanupStagingDirectory(stagingDir, logger);
+					}
+					catch (IOException)
+					{
+						continue; // An active attempt or another cleanup may own this lease.
+					}
+					catch (UnauthorizedAccessException exception)
+					{
+						logger.LogWarning(exception, "Unable to access self-update staging lease {File}", leaseFile);
+						continue;
+					}
+					DeleteStagingLeaseIfClean(stagingDir, logger);
+				}
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				logger.LogWarning(exception, "Unable to clean abandoned self-update staging directories");
+			}
+		}
+
+		internal static void DeleteStagingLeaseIfClean(DirectoryReference stagingDir, ILogger logger)
+		{
+			try
+			{
+				// Retain the marker when deletion fails so a later check can retry safely.
+				if (!DirectoryReference.Exists(stagingDir)
+					&& !DirectoryReference.Exists(new DirectoryReference(stagingDir.FullName + ".dead"))
+					&& !DirectoryReference.Exists(new DirectoryReference(stagingDir.FullName + ".old"))
+					&& !DirectoryReference.Exists(new DirectoryReference(stagingDir.FullName + ".old.dead")))
+				{
+					FileReference.Delete(new FileReference(stagingDir.FullName + ".lock"));
+				}
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				logger.LogWarning(exception, "Unable to remove self-update staging lease {Directory}", stagingDir);
+			}
+		}
+
+		internal static void CleanupStagingDirectory(DirectoryReference directory, ILogger logger)
+		{
+			try
+			{
+				if (DirectoryReference.Exists(directory))
+				{
+					DirectoryReference deadDir = directory;
+					if (!directory.FullName.EndsWith(".dead", StringComparison.Ordinal))
+					{
+						deadDir = new DirectoryReference(directory.FullName + ".dead");
+						DirectoryReference.Move(directory, deadDir);
+					}
+					FileUtils.ForceDeleteDirectory(deadDir);
+				}
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Unable to remove self-update staging directory {Directory}", directory);
+			}
+		}
+
 		public static SelfUpdateState? TryCreate(string appName, string[] args)
 		{
-			DirectoryReference? localAppData = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
-			if (localAppData == null)
-			{
-				return null;
-			}
+			DirectoryReference? baseDir = GetBaseDir(appName);
+			return baseDir == null ? null : new SelfUpdateState(baseDir, args);
+		}
 
-			DirectoryReference baseDir = DirectoryReference.Combine(localAppData, "Epic Games", appName);
-			return new SelfUpdateState(baseDir, args);
+		static DirectoryReference? GetBaseDir(string appName)
+		{
+			DirectoryReference? localAppData = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
+			return localAppData == null ? null : DirectoryReference.Combine(localAppData, "Epic Games", appName);
+		}
+
+		public static bool TryLaunchWithoutUpdate(string appName, string[] args)
+		{
+			DirectoryReference? baseDir = GetBaseDir(appName);
+			return baseDir != null && TryLaunchWithoutUpdate(baseDir, new FileReference(Assembly.GetExecutingAssembly().Location), args, Launch);
+		}
+
+		internal static bool TryLaunchWithoutUpdate(DirectoryReference baseDir, FileReference currentAssembly, string[] args, Func<string, string[], bool> launch)
+		{
+			try
+			{
+				FileReference executable = currentAssembly;
+				if (currentAssembly.IsUnderDirectory(baseDir))
+				{
+					// The mutex is unavailable. Read committed metadata without transaction recovery or writes.
+					using FileStream stream = FileReference.Open(FileReference.Combine(baseDir, "Update.json"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+					JsonState? state = JsonSerializer.Deserialize<JsonState>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true, AllowTrailingCommas = true });
+					if (String.IsNullOrEmpty(state?.LaunchApp) || !Path.IsPathFullyQualified(state.LaunchApp))
+					{
+						return false;
+					}
+					executable = new FileReference(state.LaunchApp);
+				}
+				if (executable.IsUnderDirectory(baseDir) || !FileReference.Exists(executable))
+				{
+					return false;
+				}
+
+				// Bypass updating only in the recovery process, so it cannot repeat this timeout.
+				string[] launchArgs = args.Any(arg => arg.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)) ? args : args.Append("-NoUpdate").ToArray();
+				return launch(executable.FullName, launchArgs);
+			}
+			catch (Exception exception)
+			{
+				Log.Logger.LogWarning(exception, "Unable to launch Unreal Toolbox without self-update after an update mutex timeout");
+				return false;
+			}
 		}
 
 		public bool TryLaunchLatest()
 		{
+			using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
+			WaitForUpdateMutex(mutex);
+			ReloadState();
+			_promotedUpdateVersion = null;
+
 			if (_isLaunchApp)
 			{
 				string launchApp = Assembly.GetExecutingAssembly().Location;
@@ -100,6 +376,12 @@ namespace UnrealToolbox
 				}
 
 				string? updateVersion = _config.Current.UpdateVersion;
+				if (!String.IsNullOrEmpty(updateVersion) && !DirectoryReference.Exists(UpdateDir))
+				{
+					Log.Logger.LogWarning("Discarding pending self-update {UpdateVersion} because its directory is missing", updateVersion);
+					UpdateState(x => x.UpdateVersion = null);
+					updateVersion = null;
+				}
 				if (!String.IsNullOrEmpty(updateVersion))
 				{
 					UpdateState(x => x.LatestVersion = null);
@@ -130,6 +412,39 @@ namespace UnrealToolbox
 			}
 			return false;
 		}
+
+		void WaitForUpdateMutex(SingleInstanceMutex mutex, CancellationToken cancellationToken = default)
+		{
+			if (!cancellationToken.CanBeCanceled)
+			{
+				if (!mutex.Wait(_updateMutexTimeout))
+				{
+					throw new SelfUpdateMutexTimeoutException();
+				}
+				return;
+			}
+
+			// The mutex must be acquired and released on this thread. Bound each wait so shutdown can cancel it.
+			long startTimestamp = Stopwatch.GetTimestamp();
+			TimeSpan remaining = _updateMutexTimeout;
+			do
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				TimeSpan waitTime = remaining > TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : remaining;
+				if (mutex.Wait(waitTime > TimeSpan.Zero ? waitTime : TimeSpan.Zero))
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					return;
+				}
+				remaining = _updateMutexTimeout - Stopwatch.GetElapsedTime(startTimestamp);
+			} while (remaining > TimeSpan.Zero);
+
+			cancellationToken.ThrowIfCancellationRequested();
+			throw new SelfUpdateMutexTimeoutException();
+		}
+
+		public bool LaunchCurrent()
+			=> Launch(Assembly.GetExecutingAssembly().Location, _args);
 
 		void ClearLatestDir()
 		{
@@ -532,40 +847,30 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task StageDeploymentAsync(SelfUpdateState selfUpdate, IToolDeployment deployment, string? fromVersion, CancellationToken cancellationToken)
+		Task StageDeploymentAsync(SelfUpdateState selfUpdate, IToolDeployment deployment, string? fromVersion, CancellationToken cancellationToken)
+			=> StageDeploymentAsync(selfUpdate, deployment.Id.ToString(), deployment.Version, fromVersion,
+				(directory, token) => deployment.Content.ExtractAsync(directory.ToDirectoryInfo(), new ExtractOptions(), _logger, token), cancellationToken);
+
+		internal async Task StageDeploymentAsync(SelfUpdateState selfUpdate, string updateVersion, string? version, string? fromVersion,
+			Func<DirectoryReference, CancellationToken, Task> extractAsync, CancellationToken cancellationToken)
 		{
-			string updateVersion = deployment.Id.ToString();
-			if (!String.Equals(updateVersion, selfUpdate.LatestVersion, StringComparison.OrdinalIgnoreCase) 
-				&& !String.Equals(updateVersion, selfUpdate.UpdateVersion, StringComparison.OrdinalIgnoreCase)
-				&& selfUpdate.ShouldUpdateTo(deployment.Version))
+			cancellationToken.ThrowIfCancellationRequested();
+			selfUpdate.CleanupAbandonedStagingDirectories(_logger, cancellationToken);
+			if (selfUpdate.ShouldStageUpdate(updateVersion, version, cancellationToken))
 			{
+				DirectoryReference? stagingDir = null;
+				FileStream? stagingLease = null;
 				long downloadStartTimestamp = Stopwatch.GetTimestamp();
 				try
 				{
-					using (ToolboxSentry.Operation? operation = _sentry.StartChild("self_update.persist"))
-					{
-						try
-						{
-							selfUpdate.UpdateVersion = null;
-							operation?.SetOutcome("success");
-						}
-						catch (Exception ex)
-						{
-							operation?.Fail(ex, capture: false);
-							throw;
-						}
-					}
-
-					DirectoryReference updateDir = selfUpdate.UpdateDir;
-					DirectoryReference.CreateDirectory(updateDir);
-
-					FileUtils.ForceDeleteDirectoryContents(updateDir);
+					stagingLease = selfUpdate.CreateStagingLease(out stagingDir);
+					DirectoryReference.CreateDirectory(stagingDir);
 
 					using (ToolboxSentry.Operation? operation = _sentry.StartChild("payload.acquire_extract"))
 					{
 						try
 						{
-							await deployment.Content.ExtractAsync(updateDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
+							await extractAsync(stagingDir, cancellationToken);
 							operation?.SetOutcome("success");
 						}
 						catch (Exception ex)
@@ -579,11 +884,12 @@ namespace UnrealToolbox
 						}
 					}
 
+					bool published;
 					using (ToolboxSentry.Operation? operation = _sentry.StartChild("self_update.persist"))
 					{
 						try
 						{
-							selfUpdate.UpdateVersion = updateVersion;
+							published = selfUpdate.TryPublishUpdate(stagingDir, updateVersion, version, cancellationToken);
 							operation?.SetOutcome("success");
 						}
 						catch (Exception ex)
@@ -592,8 +898,12 @@ namespace UnrealToolbox
 							throw;
 						}
 					}
-					_logger.LogInformation("Extracted {UpdateVersion} to {UpdateDir}", updateVersion, updateDir);
-					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, true, fromVersion, deployment.Version, GetElapsedMilliseconds(downloadStartTimestamp), ToolboxTelemetryErrorKind.None);
+					if (published)
+					{
+						SelfUpdateState.MarkStagingPublished(stagingLease, _logger);
+						_logger.LogInformation("Extracted {UpdateVersion} to {UpdateDir}", updateVersion, selfUpdate.UpdateDir);
+					}
+					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, true, fromVersion, version, GetElapsedMilliseconds(downloadStartTimestamp), ToolboxTelemetryErrorKind.None);
 				}
 				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 				{
@@ -601,9 +911,37 @@ namespace UnrealToolbox
 				}
 				catch (Exception ex)
 				{
-					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, false, fromVersion, deployment.Version, GetElapsedMilliseconds(downloadStartTimestamp), ClassifySelfUpdateError(ex));
+					RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Download, false, fromVersion, version, GetElapsedMilliseconds(downloadStartTimestamp), ClassifySelfUpdateError(ex));
 					_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 					throw;
+				}
+				finally
+				{
+					try
+					{
+						if (stagingLease != null && stagingDir != null)
+						{
+							SelfUpdateState.CleanupStagingDirectory(stagingDir, _logger);
+						}
+					}
+					finally
+					{
+						if (stagingLease != null)
+						{
+							try
+							{
+								await stagingLease.DisposeAsync();
+							}
+							catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+							{
+								_logger.LogWarning(exception, "Unable to close self-update staging lease");
+							}
+						}
+					}
+					if (stagingLease != null && stagingDir != null)
+					{
+						SelfUpdateState.DeleteStagingLeaseIfClean(stagingDir, _logger);
+					}
 				}
 			}
 

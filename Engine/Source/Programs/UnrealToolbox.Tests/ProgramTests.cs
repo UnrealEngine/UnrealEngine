@@ -163,12 +163,958 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UnavailableUpdateAfterRestartPreparationLaunchesAFreshProcess(bool consumedByAnotherLauncher)
+		{
+			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
+			Program.ConsumeUpdateRestartRequest();
+			try
+			{
+				SelfUpdateState state = CreateIsolatedUpdateState(updateRoot);
+				Directory.CreateDirectory(state.UpdateDir.FullName);
+				File.WriteAllText(Path.Combine(state.UpdateDir.FullName, "payload.txt"), "staged deployment");
+				state.UpdateVersion = "staged";
+				NullToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+				await using SelfUpdateService service = new SelfUpdateService(new NullHordeClientProvider(), new SelfUpdateDeploySettings(),
+					NullLogger<SelfUpdateService>.Instance, telemetry, new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal"));
+				Assert.True(await service.PrepareRestartAsync(state.IsUpdatePending, () => Program.RequestUpdateRestart(), CancellationToken.None));
+
+				int updaterAttempts = 0;
+				int applicationRuns = 0;
+				int freshLaunches = 0;
+				bool disposed = false;
+				int result = Program.RunWithSelfUpdate(
+					() => ++updaterAttempts > 1 && state.TryLaunchLatest(),
+					() =>
+					{
+						Assert.Equal(1, ++applicationRuns);
+						Program.RunApplicationLifetime(() => { }, () =>
+						{
+							disposed = true;
+							if (consumedByAnotherLauncher)
+							{
+								Directory.Move(state.UpdateDir.FullName, state.LatestDir.FullName);
+								File.WriteAllText(Path.Combine(updateRoot.FullName, "Update.json"), """{"latestVersion":"staged"}""");
+							}
+							else
+							{
+								Directory.Delete(state.UpdateDir.FullName, recursive: true);
+							}
+						}, () => Task.CompletedTask);
+						return 0;
+					},
+					() => Program.ShouldRestartForUpdate(state.IsUpdatePending(), Program.ConsumeUpdateRestartRequest()),
+					() =>
+					{
+						Assert.True(disposed);
+						freshLaunches++;
+						return true;
+					});
+
+				Assert.Equal(0, result);
+				Assert.Equal(2, updaterAttempts);
+				Assert.Equal(1, applicationRuns);
+				Assert.Equal(1, freshLaunches);
+				Assert.False(state.IsUpdatePending());
+			}
+			finally
+			{
+				Program.ConsumeUpdateRestartRequest();
+				updateRoot.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SuccessfulUpdaterLaunchDoesNotLaunchAnExtraProcess(bool afterApplication)
+		{
+			int updaterAttempts = 0;
+			int applicationRuns = 0;
+			int result = Program.RunWithSelfUpdate(
+				() => ++updaterAttempts == (afterApplication ? 2 : 1),
+				() => { applicationRuns++; return 0; },
+				() => true,
+				() => throw new InvalidOperationException("A successful updater must not also launch the current application."));
+
+			Assert.Equal(0, result);
+			Assert.Equal(afterApplication ? 1 : 0, applicationRuns);
+			Assert.Equal(afterApplication ? 2 : 1, updaterAttempts);
+		}
+
+		[Fact]
+		public void PendingUpdateWithoutExplicitRestartPreservesApplicationExit()
+		{
+			int updaterAttempts = 0;
+			int result = Program.RunWithSelfUpdate(
+				() => { updaterAttempts++; return false; },
+				() => 7,
+				() => Program.ShouldRestartForUpdate(updatePending: true, restartRequested: false),
+				() => throw new InvalidOperationException("An ordinary exit must not restart the application."));
+
+			Assert.Equal(7, result);
+			Assert.Equal(1, updaterAttempts);
+		}
+
+		[Fact]
+		public void FailedFreshProcessRestartDoesNotReinitializeTheApplication()
+		{
+			int applicationRuns = 0;
+			Assert.Throws<InvalidOperationException>(() => Program.RunWithSelfUpdate(
+				() => false,
+				() => { Assert.Equal(1, ++applicationRuns); return 0; },
+				() => true,
+				() => false));
+			Assert.Equal(1, applicationRuns);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UpdateMutexTimeoutPreservesMetadataAndPayload(bool duringConstruction)
+		{
+			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
+			try
+			{
+				string mutexName = $"UnrealToolbox-Test-{Guid.NewGuid()}";
+				TimeSpan timeout = TimeSpan.FromMilliseconds(50);
+				DirectoryReference baseDir = new DirectoryReference(updateRoot.FullName);
+				SelfUpdateState state = new SelfUpdateState(baseDir, Array.Empty<string>(), mutexName, timeout);
+				string configFile = Path.Combine(updateRoot.FullName, "Update.json");
+				const string Metadata = """{"latestVersion":"current","updateVersion":"staged"}""";
+				File.WriteAllText(configFile, Metadata);
+				Directory.CreateDirectory(state.LatestDir.FullName);
+				Directory.CreateDirectory(state.UpdateDir.FullName);
+				string currentPayload = Path.Combine(state.LatestDir.FullName, "payload.txt");
+				string stagedPayload = Path.Combine(state.UpdateDir.FullName, "payload.txt");
+				File.WriteAllText(currentPayload, "current deployment");
+				File.WriteAllText(stagedPayload, "staged deployment");
+
+				using SingleInstanceMutex owner = new SingleInstanceMutex(mutexName);
+				Assert.True(owner.Wait(TimeSpan.Zero));
+				Task<Exception?> attempt = Task.Run(() => Record.Exception(() =>
+				{
+					if (duringConstruction)
+					{
+						_ = new SelfUpdateState(baseDir, Array.Empty<string>(), mutexName, timeout);
+					}
+					else
+					{
+						state.TryLaunchLatest();
+					}
+				}));
+				Assert.True(attempt.Wait(TimeSpan.FromSeconds(5)));
+				Assert.IsType<SelfUpdateMutexTimeoutException>(attempt.Result);
+				Assert.Equal(Metadata, File.ReadAllText(configFile));
+				Assert.Equal("current deployment", File.ReadAllText(currentPayload));
+				Assert.Equal("staged deployment", File.ReadAllText(stagedPayload));
+			}
+			finally
+			{
+				updateRoot.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StaleResidentPreservesPromotedMetadataWhenPublishingNextUpdate(bool useVersionSetter)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			Assert.False(fixture.CreateState().TryLaunchLatest());
+			string promotedMetadata = File.ReadAllText(fixture.ConfigPath);
+			using System.Text.Json.JsonDocument promoted = System.Text.Json.JsonDocument.Parse(promotedMetadata);
+			string? launchApp = promoted.RootElement.GetProperty("launchApp").GetString();
+			Assert.False(String.IsNullOrEmpty(launchApp));
+			await using SelfUpdateService service = fixture.CreateService();
+			if (useVersionSetter)
+			{
+				StagingFixture.WritePayload(resident.UpdateDir, "C");
+				resident.UpdateVersion = "C";
+			}
+			else
+			{
+				await service.StageDeploymentAsync(resident, "C", "3.0.0", "1.0.0", (directory, _) =>
+				{
+					StagingFixture.WritePayload(directory, "C");
+					return Task.CompletedTask;
+				}, CancellationToken.None);
+			}
+			SelfUpdateState reloaded = fixture.CreateState();
+			Assert.Equal("B", reloaded.LatestVersion);
+			Assert.Equal("C", reloaded.UpdateVersion);
+			Assert.Equal("B", StagingFixture.ReadPayload(reloaded.LatestDir));
+			Assert.Equal("C", StagingFixture.ReadPayload(reloaded.UpdateDir));
+			using System.Text.Json.JsonDocument published = System.Text.Json.JsonDocument.Parse(File.ReadAllText(fixture.ConfigPath));
+			Assert.Equal(launchApp, published.RootElement.GetProperty("launchApp").GetString());
+		}
+
+		[Fact]
+		public async Task PromotionDuringExtractionUsesOnlyTheCompletePendingPayload()
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			await using SelfUpdateService service = fixture.CreateService();
+			TaskCompletionSource<DirectoryReference> started = new TaskCompletionSource<DirectoryReference>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task staging = service.StageDeploymentAsync(resident, "C", "3.0.0", "1.0.0", async (directory, token) =>
+			{
+				StagingFixture.WritePayload(directory, "partial C");
+				started.SetResult(directory);
+				await finish.Task.WaitAsync(token);
+				StagingFixture.WritePayload(directory, "complete C");
+			}, CancellationToken.None);
+			bool assertionFailed = false;
+			try
+			{
+				DirectoryReference stagingDir = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.NotEqual(resident.UpdateDir, stagingDir);
+				Assert.Equal(fixture.Root.FullName, Path.GetDirectoryName(stagingDir.FullName));
+				Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+				await using SelfUpdateService otherService = fixture.CreateService();
+				await otherService.StageDeploymentAsync(fixture.CreateState(), "B", "2.0.0", "1.0.0", (_, _) =>
+					throw new InvalidOperationException("Already pending B must not be extracted."), CancellationToken.None);
+				Assert.Equal("partial C", StagingFixture.ReadPayload(stagingDir));
+				Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+				SelfUpdateState launcher = fixture.CreateState();
+				Assert.False(launcher.TryLaunchLatest());
+				Assert.Equal("B", launcher.LatestVersion);
+				Assert.Equal("B", StagingFixture.ReadPayload(launcher.LatestDir));
+				Assert.Equal("partial C", StagingFixture.ReadPayload(stagingDir));
+				Assert.False(Directory.Exists(launcher.UpdateDir.FullName));
+				finish.SetResult();
+				await staging.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal("complete C", StagingFixture.ReadPayload(resident.UpdateDir));
+				Assert.Equal("B", fixture.CreateState().LatestVersion);
+				Assert.False(Directory.Exists(stagingDir.FullName));
+				Assert.False(File.Exists(stagingDir.FullName + ".lock"));
+			}
+			catch
+			{
+				assertionFailed = true;
+				throw;
+			}
+			finally
+			{
+				finish.TrySetResult();
+				Exception? cleanupFailure = await Record.ExceptionAsync(() => staging);
+				if (!assertionFailed && cleanupFailure != null)
+				{
+					System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
+				}
+			}
+		}
+
+		[Fact]
+		public async Task RefreshedEligibilitySkipsPromotedDeploymentAndPreservesResidentRestart()
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			Assert.False(fixture.CreateState().TryLaunchLatest());
+			Assert.True(resident.ShouldUpdateTo("2.0.0"));
+			Assert.False(resident.ShouldStageUpdate("B", "2.0.0"));
+			Assert.Equal("B", resident.LatestVersion);
+			Assert.Equal("B", resident.UpdateVersion);
+			await using SelfUpdateService service = fixture.CreateService();
+			await service.StageDeploymentAsync(resident, "B", "2.0.0", "1.0.0", (_, _) =>
+				throw new InvalidOperationException("An already promoted deployment must not be extracted."), CancellationToken.None);
+			Assert.Equal("B", StagingFixture.ReadPayload(resident.LatestDir));
+			Assert.False(Directory.Exists(resident.UpdateDir.FullName));
+			Assert.Null(fixture.CreateState().UpdateVersion);
+			int restartRequests = 0;
+			Assert.True(await service.PrepareRestartAsync(resident.IsUpdatePending, () => restartRequests++, CancellationToken.None));
+			Assert.Equal(1, restartRequests);
+			Assert.True(Program.ShouldRestartForUpdate(resident.IsUpdatePending(), restartRequested: true));
+			Assert.False(resident.TryLaunchLatest());
+			Assert.False(resident.IsUpdatePending());
+			Assert.Null(resident.UpdateVersion);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PublicationRechecksDeploymentPublishedByAnotherResident(bool promote)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			await using SelfUpdateService service = fixture.CreateService();
+			DirectoryReference? privateDirectory = null;
+			await service.StageDeploymentAsync(resident, "C", "3.0.0", "1.0.0", (directory, _) =>
+			{
+				privateDirectory = directory;
+				StagingFixture.WritePayload(directory, "losing C");
+				SelfUpdateState other = fixture.CreateState();
+				DirectoryReference otherDirectory = DirectoryReference.Combine(new DirectoryReference(fixture.Root.FullName), "other-publisher");
+				StagingFixture.WritePayload(otherDirectory, "winning C");
+				Assert.True(other.TryPublishUpdate(otherDirectory, "C", "3.0.0", CancellationToken.None));
+				if (promote)
+				{
+					Assert.False(other.TryLaunchLatest());
+				}
+				return Task.CompletedTask;
+			}, CancellationToken.None);
+			SelfUpdateState reloaded = fixture.CreateState();
+			Assert.Equal("winning C", StagingFixture.ReadPayload(promote ? reloaded.LatestDir : reloaded.UpdateDir));
+			Assert.Equal("C", promote ? reloaded.LatestVersion : reloaded.UpdateVersion);
+			Assert.NotNull(privateDirectory);
+			Assert.False(Directory.Exists(privateDirectory.FullName));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FailedOrCanceledExtractionPreservesPendingUpdateAndCleansPrivatePayload(bool cancel)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			string originalMetadata = File.ReadAllText(fixture.ConfigPath);
+			await using SelfUpdateService service = fixture.CreateService();
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			DirectoryReference? privateDirectory = null;
+			Exception? failure = await Record.ExceptionAsync(() => service.StageDeploymentAsync(resident, "C", "3.0.0", "1.0.0", (directory, token) =>
+			{
+				privateDirectory = directory;
+				StagingFixture.WritePayload(directory, "partial C");
+				if (cancel)
+				{
+					cancellation.Cancel();
+					return Task.CompletedTask;
+				}
+				throw new IOException("Extraction failed.");
+			}, cancellation.Token));
+			if (cancel)
+			{
+				Assert.IsAssignableFrom<OperationCanceledException>(failure);
+			}
+			else
+			{
+				Assert.IsType<IOException>(failure);
+			}
+			Assert.Equal(originalMetadata, File.ReadAllText(fixture.ConfigPath));
+			Assert.Equal("B", fixture.CreateState().UpdateVersion);
+			Assert.Equal("A", StagingFixture.ReadPayload(resident.LatestDir));
+			Assert.Equal("B", StagingFixture.ReadPayload(resident.UpdateDir));
+			Assert.NotNull(privateDirectory);
+			Assert.False(Directory.Exists(privateDirectory.FullName));
+			Assert.False(File.Exists(privateDirectory.FullName + ".lock"));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void StagingMutexTimeoutPreservesMetadataAndBothPayloads(bool useVersionSetter)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			SelfUpdateState resident = fixture.CreateState();
+			string originalMetadata = File.ReadAllText(fixture.ConfigPath);
+			DirectoryReference stagingDir = DirectoryReference.Combine(new DirectoryReference(fixture.Root.FullName), "private-C");
+			StagingFixture.WritePayload(stagingDir, "C");
+			using SingleInstanceMutex owner = new SingleInstanceMutex(fixture.MutexName);
+			Assert.True(owner.Wait(TimeSpan.Zero));
+			Task<Exception?> attempt = Task.Run(() => Record.Exception(() =>
+			{
+				if (useVersionSetter)
+				{
+					resident.UpdateVersion = "C";
+				}
+				else
+				{
+					resident.TryPublishUpdate(stagingDir, "C", "3.0.0", cancellation.Token);
+				}
+			}));
+			Assert.True(attempt.Wait(TimeSpan.FromSeconds(5)));
+			Assert.IsType<SelfUpdateMutexTimeoutException>(attempt.Result);
+			Assert.Equal(originalMetadata, File.ReadAllText(fixture.ConfigPath));
+			Assert.Equal("A", StagingFixture.ReadPayload(resident.LatestDir));
+			Assert.Equal("B", StagingFixture.ReadPayload(resident.UpdateDir));
+			Assert.Equal("C", StagingFixture.ReadPayload(stagingDir));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FailedPublicationRestoresPreviousPendingPayload(bool failRetirement)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			DirectoryReference stagingDir = DirectoryReference.Combine(new DirectoryReference(fixture.Root.FullName), "private-C");
+			DirectoryReference retiredDir = new DirectoryReference(stagingDir.FullName + ".old");
+			if (failRetirement)
+			{
+				StagingFixture.WritePayload(stagingDir, "C");
+				StagingFixture.WritePayload(retiredDir, "unrelated obstruction");
+			}
+
+			Assert.ThrowsAny<IOException>(() => resident.TryPublishUpdate(stagingDir, "C", "3.0.0", CancellationToken.None));
+
+			SelfUpdateState reloaded = fixture.CreateState();
+			Assert.Equal("A", reloaded.LatestVersion);
+			Assert.Equal("B", reloaded.UpdateVersion);
+			Assert.Equal("A", StagingFixture.ReadPayload(reloaded.LatestDir));
+			Assert.Equal("B", StagingFixture.ReadPayload(reloaded.UpdateDir));
+			using System.Text.Json.JsonDocument metadata = System.Text.Json.JsonDocument.Parse(File.ReadAllText(fixture.ConfigPath));
+			Assert.Equal("old-launcher", metadata.RootElement.GetProperty("launchApp").GetString());
+			if (failRetirement)
+			{
+				Assert.Equal("C", StagingFixture.ReadPayload(stagingDir));
+				Assert.Equal("unrelated obstruction", StagingFixture.ReadPayload(retiredDir));
+			}
+			else
+			{
+				Assert.False(Directory.Exists(retiredDir.FullName));
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FinalPublicationWriteFailureRestoresPreviousUpdateOrPreservesOriginalFailure(bool failRollback)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			using FileStream lease = resident.CreateStagingLease(out DirectoryReference stagingDir);
+			DirectoryReference retiredDir = new DirectoryReference(stagingDir.FullName + ".old");
+			StagingFixture.WritePayload(stagingDir, "C");
+			string obstruction = fixture.ConfigPath + ".incoming";
+			IOException rollbackFailure = new IOException("Rollback move failed.");
+			bool rollbackAttempted = false;
+			Exception? failure = Record.Exception(() => resident.TryPublishUpdate(stagingDir, "C", "3.0.0", (source, target) =>
+			{
+				if (source == resident.UpdateDir && target == stagingDir)
+				{
+					rollbackAttempted = true;
+					Directory.Delete(obstruction);
+					if (failRollback)
+					{
+						throw rollbackFailure;
+					}
+				}
+				DirectoryReference.Move(source, target);
+				if (source == stagingDir && target == resident.UpdateDir)
+				{
+					Directory.CreateDirectory(obstruction);
+				}
+			}, CancellationToken.None));
+
+			Assert.NotNull(failure);
+			Assert.True(failure is IOException or UnauthorizedAccessException);
+			Assert.NotSame(rollbackFailure, failure);
+			Assert.Contains("FileTransaction", failure.StackTrace, StringComparison.Ordinal);
+			Assert.True(rollbackAttempted);
+			Assert.Equal("A", StagingFixture.ReadPayload(resident.LatestDir));
+			if (failRollback)
+			{
+				lease.Dispose();
+				resident.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+				Assert.Equal("B", StagingFixture.ReadPayload(retiredDir));
+				Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+			}
+			else
+			{
+				SelfUpdateState reloaded = fixture.CreateState();
+				Assert.Equal("A", reloaded.LatestVersion);
+				Assert.Equal("B", reloaded.UpdateVersion);
+				Assert.Equal("B", StagingFixture.ReadPayload(reloaded.UpdateDir));
+				Assert.Equal("C", StagingFixture.ReadPayload(stagingDir));
+				Assert.False(Directory.Exists(retiredDir.FullName));
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UpdateMutexContentionLaunchesFallbackWithoutRepeatingApplication(bool duringConstruction)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState resident = fixture.CreateState();
+			int applicationRuns = 0;
+			int fallbackLaunches = 0;
+			int updaterAttempts = 0;
+			using SingleInstanceMutex owner = new SingleInstanceMutex(fixture.MutexName);
+			Assert.True(owner.Wait(TimeSpan.Zero));
+			Task<int> attempt = Task.Run(() => Program.RunWithUpdateTimeoutFallback(() =>
+			{
+				if (duringConstruction)
+				{
+					fixture.CreateState();
+					throw new InvalidOperationException("Construction should time out while the update mutex is held.");
+				}
+				return Program.RunWithSelfUpdate(
+					() => ++updaterAttempts > 1 && resident.TryLaunchLatest(),
+					() => { applicationRuns++; return 0; },
+					() => true,
+					() => throw new InvalidOperationException("Mutex contention should use the timeout fallback."));
+			}, () => { fallbackLaunches++; return true; }));
+			Assert.True(attempt.Wait(TimeSpan.FromSeconds(5)));
+			Assert.Equal(0, attempt.Result);
+			Assert.Equal(duringConstruction ? 0 : 1, applicationRuns);
+			Assert.Equal(1, fallbackLaunches);
+			Assert.Equal("A", StagingFixture.ReadPayload(resident.LatestDir));
+			Assert.Equal("B", StagingFixture.ReadPayload(resident.UpdateDir));
+		}
+
+		[Fact]
+		public void UpdateTimeoutFallbackOnlyHandlesMutexTimeoutAndPreservesFailedFallbackException()
+		{
+			TimeoutException unrelated = new TimeoutException("Unrelated timeout.");
+			Assert.Same(unrelated, Record.Exception(() => Program.RunWithUpdateTimeoutFallback(() => throw unrelated,
+				() => throw new InvalidOperationException("Unrelated timeouts must not launch a fallback."))));
+			SelfUpdateMutexTimeoutException contention = new SelfUpdateMutexTimeoutException();
+			int attempts = 0;
+			Assert.Same(contention, Record.Exception(() => Program.RunWithUpdateTimeoutFallback(() => throw contention,
+				() => { attempts++; return false; })));
+			Assert.Equal(1, attempts);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void UpdateTimeoutFallbackSelectsExternalLauncherAndPreservesArguments(bool fromLatest, bool alreadyDisabled)
+		{
+			DirectoryInfo root = Directory.CreateTempSubdirectory("UnrealToolbox-Fallback-");
+			try
+			{
+				DirectoryReference baseDir = new DirectoryReference(Path.Combine(root.FullName, "update-base"));
+				Directory.CreateDirectory(baseDir.FullName);
+				string installedPath = Path.Combine(root.FullName, "installed.dll");
+				File.WriteAllText(installedPath, "fixture");
+				FileReference currentAssembly = new FileReference(fromLatest ? Path.Combine(baseDir.FullName, "Latest", "app.dll") : installedPath);
+				File.WriteAllText(Path.Combine(baseDir.FullName, "Update.json"), System.Text.Json.JsonSerializer.Serialize(new { launchApp = installedPath }));
+				string[] args = alreadyDisabled ? new[] { "-Settings", "-nOuPdAtE" } : new[] { "-Settings" };
+				int launches = 0;
+				Assert.True(SelfUpdateState.TryLaunchWithoutUpdate(baseDir, currentAssembly, args, (path, forwardedArgs) =>
+				{
+					launches++;
+					Assert.Equal(installedPath, path);
+					Assert.Equal(alreadyDisabled ? args : new[] { "-Settings", "-NoUpdate" }, forwardedArgs);
+					return true;
+				}));
+				Assert.Equal(1, launches);
+			}
+			finally
+			{
+				root.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData("missing")]
+		[InlineData("relative")]
+		[InlineData("inside")]
+		[InlineData("malformed")]
+		[InlineData("absent")]
+		public void UpdateTimeoutFallbackRejectsInvalidSavedLaunchers(string invalidKind)
+		{
+			DirectoryInfo root = Directory.CreateTempSubdirectory("UnrealToolbox-Fallback-");
+			try
+			{
+				DirectoryReference baseDir = new DirectoryReference(Path.Combine(root.FullName, "update-base"));
+				Directory.CreateDirectory(baseDir.FullName);
+				FileReference currentAssembly = FileReference.Combine(baseDir, "Latest", "app.dll");
+				string launcher = invalidKind switch
+				{
+					"relative" => "app.dll",
+					"inside" => Path.Combine(baseDir.FullName, "resident.dll"),
+					_ => Path.Combine(root.FullName, "missing.dll")
+				};
+				if (invalidKind == "inside")
+				{
+					File.WriteAllText(launcher, "fixture");
+				}
+				if (invalidKind != "absent")
+				{
+					File.WriteAllText(Path.Combine(baseDir.FullName, "Update.json"), invalidKind == "malformed" ? "{" : System.Text.Json.JsonSerializer.Serialize(new { launchApp = launcher }));
+				}
+				bool launched = false;
+				Assert.False(SelfUpdateState.TryLaunchWithoutUpdate(baseDir, currentAssembly, Array.Empty<string>(),
+					(_, _) => { launched = true; return true; }));
+				Assert.False(launched);
+			}
+			finally
+			{
+				root.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData(".dead")]
+		[InlineData(".old.dead")]
+		public async Task NextUpdateCheckReclaimsAbandonedLeaseBackedPayloads(string suffix)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = fixture.CreateState();
+			DirectoryReference stagingDir;
+			using (FileStream lease = state.CreateStagingLease(out stagingDir))
+			{
+				StagingFixture.WritePayload(new DirectoryReference(stagingDir.FullName + suffix), "abandoned payload");
+			}
+			await using SelfUpdateService service = fixture.CreateService();
+			await service.StageDeploymentAsync(state, "B", "2.0.0", "1.0.0", (_, _) =>
+				throw new InvalidOperationException("An unchanged pending deployment must not be extracted."), CancellationToken.None);
+			Assert.False(Directory.Exists(stagingDir.FullName + suffix));
+			Assert.False(File.Exists(stagingDir.FullName + ".lock"));
+			Assert.Equal("A", StagingFixture.ReadPayload(state.LatestDir));
+			Assert.Equal("B", StagingFixture.ReadPayload(state.UpdateDir));
+		}
+
+		[Fact]
+		public void StagingSweepPreservesRecoveryPayloadsAndUnmarkedDirectories()
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = fixture.CreateState();
+			DirectoryReference stagingDir;
+			using (FileStream lease = state.CreateStagingLease(out stagingDir))
+			{
+				StagingFixture.WritePayload(new DirectoryReference(stagingDir.FullName + ".old"), "recovery payload");
+			}
+			DirectoryReference unmarked = new DirectoryReference(state.UpdateDir.FullName + $"-{Guid.NewGuid():N}");
+			DirectoryReference unrelated = new DirectoryReference(state.UpdateDir.FullName + "-not-a-guid");
+			StagingFixture.WritePayload(unmarked, "legacy staging");
+			StagingFixture.WritePayload(new DirectoryReference(unmarked.FullName + ".dead"), "unmarked tombstone");
+			StagingFixture.WritePayload(unrelated, "unrelated payload");
+			File.WriteAllText(unrelated.FullName + ".lock", "unrelated marker");
+
+			state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+
+			Assert.Equal("recovery payload", StagingFixture.ReadPayload(new DirectoryReference(stagingDir.FullName + ".old")));
+			Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+			Assert.Equal("legacy staging", StagingFixture.ReadPayload(unmarked));
+			Assert.Equal("unmarked tombstone", StagingFixture.ReadPayload(new DirectoryReference(unmarked.FullName + ".dead")));
+			Assert.Equal("unrelated payload", StagingFixture.ReadPayload(unrelated));
+			Assert.Equal("unrelated marker", File.ReadAllText(unrelated.FullName + ".lock"));
+			Assert.Equal("A", StagingFixture.ReadPayload(state.LatestDir));
+			Assert.Equal("B", StagingFixture.ReadPayload(state.UpdateDir));
+		}
+
+		[Fact]
+		public async Task SuccessfulPublicationRetainsCleanupMarkerUntilOldPayloadCanBeRemoved()
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = fixture.CreateState();
+			await using SelfUpdateService service = fixture.CreateService();
+			DirectoryReference? stagingDir = null;
+			await service.StageDeploymentAsync(state, "C", "3.0.0", "1.0.0", (directory, _) =>
+			{
+				stagingDir = directory;
+				StagingFixture.WritePayload(directory, "C");
+				File.WriteAllText(directory.FullName + ".old.dead", "cleanup obstruction");
+				return Task.CompletedTask;
+			}, CancellationToken.None);
+
+			Assert.NotNull(stagingDir);
+			DirectoryReference retiredDir = new DirectoryReference(stagingDir.FullName + ".old");
+			Assert.Equal("C", fixture.CreateState().UpdateVersion);
+			Assert.Equal("C", StagingFixture.ReadPayload(state.UpdateDir));
+			Assert.Equal("B", StagingFixture.ReadPayload(retiredDir));
+			Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+			state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+			Assert.Equal("B", StagingFixture.ReadPayload(retiredDir));
+			Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+			Assert.Equal("cleanup obstruction", File.ReadAllText(stagingDir.FullName + ".old.dead"));
+
+			File.Delete(stagingDir.FullName + ".old.dead");
+			await service.StageDeploymentAsync(state, "C", "3.0.0", "1.0.0", (_, _) =>
+				throw new InvalidOperationException("The committed deployment must not be extracted again."), CancellationToken.None);
+			Assert.False(Directory.Exists(retiredDir.FullName));
+			Assert.False(File.Exists(stagingDir.FullName + ".lock"));
+			Assert.Equal("A", StagingFixture.ReadPayload(state.LatestDir));
+			Assert.Equal("C", StagingFixture.ReadPayload(state.UpdateDir));
+			Assert.Equal("C", fixture.CreateState().UpdateVersion);
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData("00")]
+		[InlineData("02")]
+		[InlineData("0100")]
+		[InlineData("0101")]
+		public void UnknownStagingMarkerPreservesRecoveryPayloadAndLease(string markerHex)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = fixture.CreateState();
+			DirectoryReference stagingDir;
+			using (FileStream lease = state.CreateStagingLease(out stagingDir))
+			{
+				lease.Write(Convert.FromHexString(markerHex));
+				StagingFixture.WritePayload(new DirectoryReference(stagingDir.FullName + ".old"), "recovery payload");
+			}
+			state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+			Assert.Equal("recovery payload", StagingFixture.ReadPayload(new DirectoryReference(stagingDir.FullName + ".old")));
+			Assert.Equal(Convert.FromHexString(markerHex), File.ReadAllBytes(stagingDir.FullName + ".lock"));
+		}
+
+		[Fact]
+		public void InaccessibleStagingLeaseDoesNotPreventLaterPublishedCleanup()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows read-only file access behavior.");
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = fixture.CreateState();
+			for (int index = 0; index < 2; index++)
+			{
+				using FileStream lease = state.CreateStagingLease(out DirectoryReference stagingDir);
+				StagingFixture.WritePayload(new DirectoryReference(stagingDir.FullName + ".old"), "retired payload");
+				SelfUpdateState.MarkStagingPublished(lease, NullLogger<SelfUpdateService>.Instance);
+			}
+			List<FileReference> leaseFiles = new List<FileReference>(DirectoryReference.EnumerateFiles(new DirectoryReference(fixture.Root.FullName), "Update-*.lock"));
+			Assert.Equal(2, leaseFiles.Count);
+			string inaccessibleLease = leaseFiles[0].FullName;
+			string laterLease = leaseFiles[1].FullName;
+			string inaccessibleStaging = inaccessibleLease.Substring(0, inaccessibleLease.Length - ".lock".Length);
+			string laterStaging = laterLease.Substring(0, laterLease.Length - ".lock".Length);
+			File.SetAttributes(inaccessibleLease, FileAttributes.ReadOnly);
+			try
+			{
+				Assert.Throws<UnauthorizedAccessException>(() =>
+				{
+					using FileStream blocked = File.Open(inaccessibleLease, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+				});
+				List<FileReference> enumeration = new List<FileReference>(DirectoryReference.EnumerateFiles(new DirectoryReference(fixture.Root.FullName), "Update-*.lock"));
+				Assert.Equal(inaccessibleLease, enumeration[0].FullName);
+				state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+				Assert.Equal("retired payload", StagingFixture.ReadPayload(new DirectoryReference(inaccessibleStaging + ".old")));
+				Assert.True(File.Exists(inaccessibleLease));
+				Assert.False(Directory.Exists(laterStaging + ".old"));
+				Assert.False(File.Exists(laterLease));
+			}
+			finally
+			{
+				File.SetAttributes(inaccessibleLease, FileAttributes.Normal);
+			}
+		}
+
+		[Fact]
+		public void StagingLeaseProtectsAttemptBeforeItsDirectoryExists()
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = fixture.CreateState();
+			DirectoryReference stagingDir;
+			using (FileStream lease = state.CreateStagingLease(out stagingDir))
+			{
+				Assert.False(Directory.Exists(stagingDir.FullName));
+				state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+				Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+				StagingFixture.WritePayload(stagingDir, "live extraction");
+				state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+				Assert.Equal("live extraction", StagingFixture.ReadPayload(stagingDir));
+			}
+			state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+			Assert.False(Directory.Exists(stagingDir.FullName));
+			Assert.False(File.Exists(stagingDir.FullName + ".lock"));
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData(".dead")]
+		[InlineData(".old.dead")]
+		public void UnfinishedStagingCleanupRetainsLeaseForNextSweep(string suffix)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = fixture.CreateState();
+			DirectoryReference stagingDir;
+			using (FileStream lease = state.CreateStagingLease(out stagingDir))
+			{
+				StagingFixture.WritePayload(new DirectoryReference(stagingDir.FullName + suffix), "cleanup pending");
+			}
+			SelfUpdateState.DeleteStagingLeaseIfClean(stagingDir, NullLogger<SelfUpdateService>.Instance);
+			Assert.True(File.Exists(stagingDir.FullName + ".lock"));
+			state.CleanupAbandonedStagingDirectories(NullLogger<SelfUpdateService>.Instance, CancellationToken.None);
+			Assert.False(File.Exists(stagingDir.FullName + ".lock"));
+			Assert.False(Directory.Exists(stagingDir.FullName + suffix));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CancellationInterruptsUpdateMutexWaitWithoutMutatingPendingDeployment(bool publish)
+		{
+			using StagingFixture fixture = new StagingFixture();
+			SelfUpdateState state = new SelfUpdateState(new DirectoryReference(fixture.Root.FullName), Array.Empty<string>(),
+				fixture.MutexName, TimeSpan.FromSeconds(30), currentVersion: "1.0.0");
+			DirectoryReference stagingDir = DirectoryReference.Combine(new DirectoryReference(fixture.Root.FullName), "private-C");
+			StagingFixture.WritePayload(stagingDir, "C");
+			string originalMetadata = File.ReadAllText(fixture.ConfigPath);
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			using ManualResetEventSlim attempting = new ManualResetEventSlim();
+			using SingleInstanceMutex owner = new SingleInstanceMutex(fixture.MutexName);
+			Assert.True(owner.Wait(TimeSpan.Zero));
+			Task<Exception?> attempt = Task.Run(() => Record.Exception(() =>
+			{
+				attempting.Set();
+				if (publish)
+				{
+					state.TryPublishUpdate(stagingDir, "C", "3.0.0", cancellation.Token);
+				}
+				else
+				{
+					state.ShouldStageUpdate("C", "3.0.0", cancellation.Token);
+				}
+			}));
+			try
+			{
+				Assert.True(attempting.Wait(TimeSpan.FromSeconds(5)));
+				Assert.False(attempt.Wait(TimeSpan.FromMilliseconds(100)));
+				cancellation.Cancel();
+				Assert.True(attempt.Wait(TimeSpan.FromSeconds(3)), "Cancellation must finish while the update mutex is still held.");
+				Assert.IsAssignableFrom<OperationCanceledException>(attempt.Result);
+				Assert.Equal(originalMetadata, File.ReadAllText(fixture.ConfigPath));
+				Assert.Equal("A", StagingFixture.ReadPayload(state.LatestDir));
+				Assert.Equal("B", StagingFixture.ReadPayload(state.UpdateDir));
+				Assert.Equal("C", StagingFixture.ReadPayload(stagingDir));
+			}
+			finally
+			{
+				cancellation.Cancel();
+				owner.Release();
+				attempt.GetAwaiter().GetResult();
+			}
+		}
+
+		static SelfUpdateState CreateIsolatedUpdateState(DirectoryInfo updateRoot)
+			=> new SelfUpdateState(new DirectoryReference(updateRoot.FullName), Array.Empty<string>(),
+				$"UnrealToolbox-Test-{updateRoot.Name}", TimeSpan.FromSeconds(5));
+
+		sealed class StagingFixture : IDisposable
+		{
+			public DirectoryInfo Root { get; } = Directory.CreateTempSubdirectory("UnrealToolbox-Staging-");
+			public string MutexName { get; } = $"UnrealToolbox-Test-{Guid.NewGuid()}";
+			public string ConfigPath => Path.Combine(Root.FullName, "Update.json");
+
+			public StagingFixture()
+			{
+				File.WriteAllText(ConfigPath, """{"latestVersion":"A","updateVersion":"B","launchApp":"old-launcher"}""");
+				SelfUpdateState state = CreateState();
+				WritePayload(state.LatestDir, "A");
+				WritePayload(state.UpdateDir, "B");
+			}
+
+			public SelfUpdateState CreateState()
+				=> new SelfUpdateState(new DirectoryReference(Root.FullName), Array.Empty<string>(), MutexName, TimeSpan.FromMilliseconds(100), currentVersion: "1.0.0");
+
+			public SelfUpdateService CreateService()
+			{
+				NullToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+				return new SelfUpdateService(new NullHordeClientProvider(), new SelfUpdateDeploySettings(), NullLogger<SelfUpdateService>.Instance,
+					telemetry, new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.0.0", "internal"));
+			}
+
+			public static void WritePayload(DirectoryReference directory, string contents)
+			{
+				Directory.CreateDirectory(directory.FullName);
+				File.WriteAllText(Path.Combine(directory.FullName, "payload.txt"), contents);
+			}
+
+			public static string ReadPayload(DirectoryReference directory) => File.ReadAllText(Path.Combine(directory.FullName, "payload.txt"));
+
+			public void Dispose() => Root.Delete(recursive: true);
+		}
+
 		[Fact]
 		public void CloseCommandDoesNotInitializeOrLaunchTheUpdater()
 		{
 			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-Close" }, isWindows: true));
 			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-cLoSe" }, isWindows: true));
 			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isWindows: true));
+		}
+
+		[Fact]
+		public void MissingStagedUpdatePreservesTheCurrentDeployment()
+		{
+			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
+			try
+			{
+				File.WriteAllText(Path.Combine(updateRoot.FullName, "Update.json"), """{"latestVersion":"current","updateVersion":"missing"}""");
+				SelfUpdateState state = CreateIsolatedUpdateState(updateRoot);
+				Directory.CreateDirectory(state.LatestDir.FullName);
+				string payload = Path.Combine(state.LatestDir.FullName, "payload.txt");
+				File.WriteAllText(payload, "current deployment");
+
+				Assert.False(state.TryLaunchLatest());
+
+				Assert.Equal("current deployment", File.ReadAllText(payload));
+				Assert.Equal("current", state.LatestVersion);
+				Assert.False(state.IsUpdatePending());
+				SelfUpdateState reloaded = CreateIsolatedUpdateState(updateRoot);
+				Assert.Equal("current", reloaded.LatestVersion);
+				Assert.False(reloaded.IsUpdatePending());
+			}
+			finally
+			{
+				updateRoot.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LaunchersRefreshStateBeforePromotingTheSameUpdate(bool concurrently)
+		{
+			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
+			try
+			{
+				SelfUpdateState first = CreateIsolatedUpdateState(updateRoot);
+				Directory.CreateDirectory(first.UpdateDir.FullName);
+				File.WriteAllText(Path.Combine(first.UpdateDir.FullName, "payload.txt"), "new deployment");
+				first.UpdateVersion = "new";
+				SelfUpdateState second = CreateIsolatedUpdateState(updateRoot);
+
+				if (concurrently)
+				{
+					bool[] launched = await Task.WhenAll(Task.Run(first.TryLaunchLatest), Task.Run(second.TryLaunchLatest));
+					Assert.All(launched, result => Assert.False(result));
+				}
+				else
+				{
+					Assert.False(first.TryLaunchLatest());
+					Assert.False(second.TryLaunchLatest());
+				}
+
+				Assert.Equal("new deployment", File.ReadAllText(Path.Combine(first.LatestDir.FullName, "payload.txt")));
+				Assert.False(Directory.Exists(first.UpdateDir.FullName));
+				Assert.Equal("new", first.LatestVersion);
+				Assert.Equal("new", second.LatestVersion);
+				Assert.False(first.IsUpdatePending());
+				Assert.False(second.IsUpdatePending());
+				SelfUpdateState reloaded = CreateIsolatedUpdateState(updateRoot);
+				Assert.Equal("new", reloaded.LatestVersion);
+				Assert.False(reloaded.IsUpdatePending());
+			}
+			finally
+			{
+				updateRoot.Delete(recursive: true);
+			}
+		}
+
+		[Fact]
+		public void DeletedUpdateMetadataDoesNotPromoteCachedState()
+		{
+			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
+			try
+			{
+				SelfUpdateState state = CreateIsolatedUpdateState(updateRoot);
+				Directory.CreateDirectory(state.UpdateDir.FullName);
+				string payload = Path.Combine(state.UpdateDir.FullName, "payload.txt");
+				File.WriteAllText(payload, "uncommitted deployment");
+				state.UpdateVersion = "stale";
+				File.Delete(Path.Combine(updateRoot.FullName, "Update.json"));
+
+				Assert.False(state.TryLaunchLatest());
+
+				Assert.Equal("uncommitted deployment", File.ReadAllText(payload));
+				Assert.False(Directory.Exists(state.LatestDir.FullName));
+				Assert.False(state.IsUpdatePending());
+				Assert.Null(state.LatestVersion);
+			}
+			finally
+			{
+				updateRoot.Delete(recursive: true);
+			}
 		}
 
 		[Theory]
@@ -213,7 +1159,7 @@ namespace UnrealToolbox.Tests
 			Program.ConsumeUpdateRestartRequest();
 			try
 			{
-				SelfUpdateState updateState = new SelfUpdateState(new DirectoryReference(updateRoot.FullName), Array.Empty<string>());
+				SelfUpdateState updateState = CreateIsolatedUpdateState(updateRoot);
 				Directory.CreateDirectory(updateState.UpdateDir.FullName);
 				File.WriteAllText(Path.Combine(updateState.UpdateDir.FullName, "Version.json"), """{"version":"1.2.4"}""");
 				updateState.UpdateVersion = "deployment-1.2.4";
@@ -264,7 +1210,7 @@ namespace UnrealToolbox.Tests
 			Program.ConsumeUpdateRestartRequest();
 			try
 			{
-				SelfUpdateState updateState = new SelfUpdateState(new DirectoryReference(updateRoot.FullName), Array.Empty<string>());
+				SelfUpdateState updateState = CreateIsolatedUpdateState(updateRoot);
 				Directory.CreateDirectory(updateState.UpdateDir.FullName);
 				File.WriteAllText(Path.Combine(updateState.UpdateDir.FullName, "Version.json"), """{"version":"1.2.4"}""");
 				updateState.UpdateVersion = "deployment-1.2.4";
@@ -291,7 +1237,7 @@ namespace UnrealToolbox.Tests
 				}
 
 				Assert.False(Program.ShouldRestartForUpdate(updateState.IsUpdatePending(), Program.ConsumeUpdateRestartRequest()));
-				SelfUpdateState nextLaunchState = new SelfUpdateState(new DirectoryReference(updateRoot.FullName), Array.Empty<string>());
+				SelfUpdateState nextLaunchState = CreateIsolatedUpdateState(updateRoot);
 				Assert.True(nextLaunchState.IsUpdatePending());
 				Assert.Equal("deployment-1.2.4", nextLaunchState.UpdateVersion);
 				Assert.Equal("1.2.4", App.GetAppVersion(nextLaunchState.UpdateDir.FullName, null));
