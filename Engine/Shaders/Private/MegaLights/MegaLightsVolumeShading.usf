@@ -170,8 +170,8 @@ void VolumeShadeLightSamplesCS(
 
 #if RESAMPLE_VOLUME
 		{
-			const float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
-			const float3 ResampleUV = ComputeFroxelGridUVFromNDC(ResampleVolumeViewSize, ResampleVolumeZParams, NDCPosition);
+			const float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
+			const float3 ResampleUV = ComputeFroxelGridUVFromClipPos(ResampleVolumeViewSize, ResampleVolumeZParams, ClipPos);
 			VolumeCoord = floor(saturate(ResampleUV) * ResampleVolumeViewSize);
 
 			bShadeSamples &= ResampleUV.z <= 1.0f;
