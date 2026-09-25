@@ -15,6 +15,7 @@
 #include "ToolSceneQueriesUtil.h"
 #include "Selection/DynamicMeshPolygroupTransformer.h"
 #include "Selection/DynamicMeshSelectables.h"
+#include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 #include "Selection/DynamicMeshSelectionVisualizer.h"
 #include "Selection/ToolSelectionUtil.h"
 #include "ToolDataVisualizer.h"
@@ -79,6 +80,7 @@ void FBaseDynamicMeshSelector::InvalidateOnMeshChange(FDynamicMeshChangeInfo Cha
 	if (bTopologyMayHaveChanged)
 	{
 		GroupTopology.Reset();
+		ResetVisibilityBufferCache();
 	}
 
 	if (Selectables.IsValid())
@@ -109,6 +111,7 @@ void FBaseDynamicMeshSelector::Shutdown()
 		PathFinder.Reset();
 		CachedVolumeDistanceToSelection.Reset();
 		Selectables.Reset();
+		ResetVisibilityBufferCache();
 	}
 	TargetMesh = nullptr;
 }
@@ -132,6 +135,7 @@ bool FBaseDynamicMeshSelector::Sleep()
 	PathFinder.Reset();
 	CachedVolumeDistanceToSelection.Reset();
 	Selectables.Reset();
+	ResetVisibilityBufferCache();
 
 	return true;
 }
@@ -1004,6 +1008,24 @@ FDynamicMeshSelectables& FBaseDynamicMeshSelector::GetSelectables()
 	return *Selectables;
 }
 
+TSharedRef<FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> FBaseDynamicMeshSelector::GetVisibilityBufferCache()
+{
+	if (VisibilityBufferCache.IsValid() == false)
+	{
+		VisibilityBufferCache = MakeShared<FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe>();
+	}
+
+	return VisibilityBufferCache.ToSharedRef();
+}
+
+void FBaseDynamicMeshSelector::ResetVisibilityBufferCache()
+{
+	if (VisibilityBufferCache.IsValid())
+	{
+		VisibilityBufferCache->Reset();
+	}
+}
+
 TScriptInterface<IGeometrySelectionVisualizer> FBaseDynamicMeshSelector::CreateVisualizer(UObject* Outer, UWorld* World)
 {
 	if (FDynamicMeshSelectables::IsGPUSupported() == false)
@@ -1015,7 +1037,7 @@ TScriptInterface<IGeometrySelectionVisualizer> FBaseDynamicMeshSelector::CreateV
 	SelectablesChangedHandle = GetSelectables().OnChanged().AddUObject(
 		Visualizer, &UDynamicMeshSelectionVisualizer::HandleSelectablesChanged);
 
-	Visualizer->Initialize(World);
+	Visualizer->Initialize(World, GetVisibilityBufferCache());
 
 	return TScriptInterface<IGeometrySelectionVisualizer>(Visualizer);
 }

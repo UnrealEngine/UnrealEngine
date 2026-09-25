@@ -25,7 +25,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTriangleVisibilityPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectionTriangleVisibilityVS::FParameters, VertexShader)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectionTriangleVisibilityPS::FParameters, PixelShader)
 
-	RDG_BUFFER_ACCESS(TrianglePositions, ERHIAccess::VertexOrIndexBuffer)
+	RDG_BUFFER_ACCESS(VertexPositionsPerTriangleCorner, ERHIAccess::VertexOrIndexBuffer)
 
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -35,7 +35,8 @@ END_SHADER_PARAMETER_STRUCT()
 using namespace DynamicMeshSelectionTriangleVisibilityPassLocals;
 
 FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityPass(
-	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InTrianglePositions)
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InVertexPositionsPerTriangleCorner,
+	FDynamicMeshSelectionSurfaceDepth& OutSurfaceDepth)
 {
 	FDynamicMeshSelectionVisibilityBuffer Result;
 	if (InVisibilityInputs.PixelSpace.IsValid() == false)
@@ -43,14 +44,14 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 		return Result;
 	}
 
-	if (InTrianglePositions == nullptr)
+	if (InVertexPositionsPerTriangleCorner == nullptr)
 	{
 		return Result;
 	}
 
-	check(InTrianglePositions->GetSize() % (3u * sizeof(FVector3f)) == 0);
+	check(InVertexPositionsPerTriangleCorner->GetSize() % (3u * sizeof(FVector3f)) == 0);
 
-	Result.TrianglePositions = InTrianglePositions;
+	Result.VertexPositionsPerTriangleCorner = InVertexPositionsPerTriangleCorner;
 	Result.LocalToClip = InVisibilityInputs.LocalToClip;
 	Result.LocalViewOrigin = InVisibilityInputs.LocalViewOrigin;
 	Result.LocalViewDirection = InVisibilityInputs.LocalViewDirection;
@@ -64,13 +65,13 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 			TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("DynamicMeshSelection.TriangleIndex"));
 
-	Result.Depth = InOutGraphBuilder.CreateTexture(
+	OutSurfaceDepth.Depth = InOutGraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
 			TargetSize, PF_DepthStencil, FClearValueBinding::DepthFar,
 			TexCreate_DepthStencilTargetable | TexCreate_ShaderResource),
 		TEXT("DynamicMeshSelection.SurfaceDepth"));
 
-	Result.DepthGradient = InOutGraphBuilder.CreateTexture(
+	OutSurfaceDepth.DepthGradient = InOutGraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
 			TargetSize, PF_G32R32F, FClearValueBinding::Black,
 			TexCreate_RenderTargetable | TexCreate_ShaderResource),
@@ -81,24 +82,24 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 	FTriangleVisibilityPassParameters* Parameters = InOutGraphBuilder.AllocParameters<FTriangleVisibilityPassParameters>();
 	Parameters->VertexShader.LocalToClip = InVisibilityInputs.LocalToClip;
 	Parameters->PixelShader.FrontFaceSign = InVisibilityInputs.LocalToWorld.RotDeterminant() < 0.0 ? -1.0f : 1.0f;
-	Parameters->TrianglePositions = InTrianglePositions;
+	Parameters->VertexPositionsPerTriangleCorner = InVertexPositionsPerTriangleCorner;
 
 	Parameters->RenderTargets[0] = FRenderTargetBinding(Result.TriangleIndex, ERenderTargetLoadAction::ELoad);
-	Parameters->RenderTargets[1] = FRenderTargetBinding(Result.DepthGradient, ERenderTargetLoadAction::EClear);
+	Parameters->RenderTargets[1] = FRenderTargetBinding(OutSurfaceDepth.DepthGradient, ERenderTargetLoadAction::EClear);
 	Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(
-		Result.Depth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction,
+		OutSurfaceDepth.Depth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction,
 		FExclusiveDepthStencil::DepthWrite_StencilNop);
 
 	TShaderMapRef<FDynamicMeshSelectionTriangleVisibilityVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	TShaderMapRef<FDynamicMeshSelectionTriangleVisibilityPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
-	const uint32 NumTriangles = (uint32)(InTrianglePositions->GetSize() / (3u * sizeof(FVector3f)));
+	const uint32 NumTriangles = (uint32)(InVertexPositionsPerTriangleCorner->GetSize() / (3u * sizeof(FVector3f)));
 
 	InOutGraphBuilder.AddPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.TriangleVisibility"),
 		Parameters,
 		ERDGPassFlags::Raster,
-		[Parameters, VertexShader, PixelShader, InTrianglePositions, NumTriangles, TargetSize](FRHICommandList& InOutCommandList)
+		[Parameters, VertexShader, PixelShader, InVertexPositionsPerTriangleCorner, NumTriangles, TargetSize](FRHICommandList& InOutCommandList)
 		{
 			InOutCommandList.SetViewport(0.0f, 0.0f, 0.0f, (float)TargetSize.X, (float)TargetSize.Y, 1.0f);
 
@@ -120,7 +121,7 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 			SetShaderParameters(InOutCommandList, VertexShader, VertexShader.GetVertexShader(), Parameters->VertexShader);
 			SetShaderParameters(InOutCommandList, PixelShader, PixelShader.GetPixelShader(), Parameters->PixelShader);
 
-			InOutCommandList.SetStreamSource(0, InTrianglePositions->GetRHI(), 0);
+			InOutCommandList.SetStreamSource(0, InVertexPositionsPerTriangleCorner->GetRHI(), 0);
 			InOutCommandList.DrawPrimitive(0, NumTriangles, 1);
 		});
 
@@ -142,7 +143,7 @@ FDynamicMeshSelectableOcclusionParameters GetDynamicMeshSelectableOcclusionParam
 	Parameters.LocalViewDirection = InVisibilityBuffer.LocalViewDirection;
 	Parameters.RelativeCoplanarTolerance = RelativeCoplanarTolerance;
 	Parameters.ProjectedTriangleTolerancePixels = ProjectedTriangleTolerancePixels;
-	Parameters.TrianglePositions = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.TrianglePositions, PF_R32_FLOAT);
+	Parameters.VertexPositionsPerTriangleCorner = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.VertexPositionsPerTriangleCorner, PF_R32_FLOAT);
 	return Parameters;
 }
 

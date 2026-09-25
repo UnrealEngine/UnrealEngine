@@ -11,12 +11,12 @@ float3 Occlusion_LocalViewOrigin;
 float3 Occlusion_LocalViewDirection;
 float Occlusion_RelativeCoplanarTolerance;
 float Occlusion_ProjectedTriangleTolerancePixels;
-Buffer<float> Occlusion_TrianglePositions;
+Buffer<float> Occlusion_VertexPositionsPerTriangleCorner;
 
 float3 LoadTrianglePosition(uint InTriangleCorner)
 {
 	const uint Offset = InTriangleCorner * 3u;
-	return float3(Occlusion_TrianglePositions[Offset], Occlusion_TrianglePositions[Offset + 1u], Occlusion_TrianglePositions[Offset + 2u]);
+	return float3(Occlusion_VertexPositionsPerTriangleCorner[Offset], Occlusion_VertexPositionsPerTriangleCorner[Offset + 1u], Occlusion_VertexPositionsPerTriangleCorner[Offset + 2u]);
 }
 
 bool TryProjectToViewPixelPosition(float3 InPosition, out float2 OutPixelPosition)

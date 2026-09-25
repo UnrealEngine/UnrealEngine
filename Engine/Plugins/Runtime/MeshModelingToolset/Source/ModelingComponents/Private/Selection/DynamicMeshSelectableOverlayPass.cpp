@@ -86,6 +86,7 @@ static bool TryMakeCommonParameters(
 	}
 
 	check(InOverlayInputs.VisibilityBuffer.IsValid());
+	check(InOverlayInputs.SurfaceDepth.IsValid());
 	check(InOverlayInputs.SceneDepth != nullptr);
 
 	const FDynamicMeshSelectionPixelSpace& PixelSpace = InOverlayInputs.VisibilityBuffer.PixelSpace;
@@ -132,8 +133,8 @@ static bool TryMakeCommonParameters(
 	}
 
 	OutCommon.VisibilityTriangleIndex = InOverlayInputs.VisibilityBuffer.TriangleIndex;
-	OutCommon.VisibilityDepth = InOverlayInputs.VisibilityBuffer.Depth;
-	OutCommon.VisibilityDepthGradient = InOverlayInputs.VisibilityBuffer.DepthGradient;
+	OutCommon.VisibilityDepth = InOverlayInputs.SurfaceDepth.Depth;
+	OutCommon.VisibilityDepthGradient = InOverlayInputs.SurfaceDepth.DepthGradient;
 	OutCommon.SceneDepth = InOverlayInputs.SceneDepth;
 
 	return true;

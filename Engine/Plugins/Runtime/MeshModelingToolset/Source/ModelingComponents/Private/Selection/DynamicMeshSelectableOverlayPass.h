@@ -23,6 +23,7 @@ struct FDynamicMeshSelectableOverlayInputs
 	FGeometrySelectionVisualizerStyle Style;
 
 	FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer;
+	FDynamicMeshSelectionSurfaceDepth SurfaceDepth;
 	FRDGBufferRef VisibleSelectableMask = nullptr;
 
 	FRDGTextureRef SceneDepth = nullptr;

@@ -23,12 +23,23 @@ struct FDynamicMeshSelectionTriangleVisibilityInputs
 	FDynamicMeshSelectionPixelSpace PixelSpace;
 };
 
+struct FDynamicMeshSelectionSurfaceDepth
+{
+	FRDGTextureRef Depth = nullptr;
+	FRDGTextureRef DepthGradient = nullptr;
+
+	bool IsValid() const
+	{
+		return Depth != nullptr && DepthGradient != nullptr;
+	}
+};
+
 struct FDynamicMeshSelectionVisibilityBuffer
 {
 	FRDGTextureRef TriangleIndex = nullptr;
-	FRDGTextureRef Depth = nullptr;
-	FRDGTextureRef DepthGradient = nullptr;
-	FRDGBufferRef TrianglePositions = nullptr;
+	FRDGBufferRef VertexPositionsPerTriangleCorner = nullptr;
+	FRDGBufferRef VertexPositionPerPoint = nullptr;
+	FRDGBufferRef VertexPositionPairPerLine = nullptr;
 
 	FMatrix44f LocalToClip = FMatrix44f::Identity;
 
@@ -40,13 +51,13 @@ struct FDynamicMeshSelectionVisibilityBuffer
 
 	bool IsValid() const
 	{
-		return TriangleIndex != nullptr && Depth != nullptr && DepthGradient != nullptr && TrianglePositions != nullptr
-			&& PixelSpace.IsValid();
+		return TriangleIndex != nullptr && VertexPositionsPerTriangleCorner != nullptr && PixelSpace.IsValid();
 	}
 };
 
 FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityPass(
-	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InTrianglePositions);
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InVertexPositionsPerTriangleCorner,
+	FDynamicMeshSelectionSurfaceDepth& OutSurfaceDepth);
 
 FDynamicMeshSelectableOcclusionParameters GetDynamicMeshSelectableOcclusionParameters(
 	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer);

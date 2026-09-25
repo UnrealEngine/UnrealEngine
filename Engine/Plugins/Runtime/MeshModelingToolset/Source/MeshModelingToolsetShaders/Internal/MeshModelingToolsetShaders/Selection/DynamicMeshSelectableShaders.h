@@ -67,7 +67,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, )
 	SHADER_PARAMETER(float, RelativeCoplanarTolerance)
 	SHADER_PARAMETER(float, ProjectedTriangleTolerancePixels)
 
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, TrianglePositions)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, VertexPositionsPerTriangleCorner)
 END_SHADER_PARAMETER_STRUCT()
 
 class FDynamicMeshSelectableVertexVisibilityCS : public FGlobalShader
