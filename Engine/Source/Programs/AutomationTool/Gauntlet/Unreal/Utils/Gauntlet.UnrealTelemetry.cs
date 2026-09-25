@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using AutomationTool;
 using UnrealBuildTool;
 using UnrealBuildBase;
+using EpicGames.Horde.Utilities;
 
 namespace Gauntlet
 {
@@ -112,6 +113,50 @@ namespace Gauntlet
 					Log.Error("Telemetry - Failed to parse Measurement value('{0}') in CSV file '{1}'.", Measurement, File);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Submit time of the given changelist, or null (after a warning) when Perforce is unavailable or the describe fails
+		/// </summary>
+		static public DateTime? GetChangelistDateTime(int Changelist)
+		{
+			try
+			{
+				// P4Enabled throws when UAT has not initialized it, so it belongs inside the try
+				if (!CommandUtils.P4Enabled)
+				{
+					Log.Warning("Telemetry - Cannot look up the submit time of CL {0}: Perforce is disabled (run with -p4).", Changelist);
+					return null;
+				}
+				P4Connection.DescribeRecord Record = new P4Connection.DescribeRecord();
+				CommandUtils.P4.DescribeChangelist(Changelist, out Record, false);
+
+				Regex Regx = new Regex(@" on ([0-9/]+ [0-9:]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+				Match DateMatch = Regx.Match(Record.Header);
+				return DateTime.Parse(DateMatch.Groups[1].Value);
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("Telemetry - Cannot look up the submit time of CL {0}: {1}", Changelist, Ex.Message);
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Link to the running Horde step (or job), or empty when not running under Horde
+		/// </summary>
+		static public string GetHordeJobLink()
+		{
+			Uri HordeUrl = HordeEnvVars.HordeUrl;
+			string JobId = HordeEnvVars.JobId;
+			if (HordeUrl == null || string.IsNullOrWhiteSpace(JobId))
+			{
+				return string.Empty;
+			}
+			string StepId = HordeEnvVars.StepId;
+			return string.IsNullOrWhiteSpace(StepId)
+				? HordeRoutes.JobPath(HordeUrl, JobId).ToString()
+				: HordeRoutes.StepPath(HordeUrl, JobId, StepId).ToString();
 		}
 
 		public enum CSVColumns
@@ -270,7 +315,7 @@ namespace Gauntlet
 
 			Context.SetProperty("Branch", BranchString);
 			Context.SetProperty("Changelist", ChangelistString);
-			Context.SetProperty("ChangelistDateTime", GetChangelistDateTime(int.Parse(ChangelistString)));
+			// "ChangelistDateTime" is derived from "Changelist" by the database config, which never creates a build row it cannot date
 
 			Context.SetProperty("JobLink", JobLink);
 
@@ -315,28 +360,6 @@ namespace Gauntlet
 			}
 
 			return 0;
-		}
-
-		/// <summary>
-		/// Get the DateTime of the given changelist
-		/// </summary>
-		/// <param name="Changelist"></param>
-		/// <returns></returns>
-		private DateTime GetChangelistDateTime(int Changelist)
-		{
-			try
-			{
-				P4Connection.DescribeRecord Record = new P4Connection.DescribeRecord();
-				P4.DescribeChangelist(Changelist, out Record, false);
-
-				Regex Regx = new Regex(@" on ([0-9/]+ [0-9:]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-				Match DateMatch = Regx.Match(Record.Header);
-				return DateTime.Parse(DateMatch.Groups[1].Value);
-			}
-			catch
-			{
-				return DateTime.Now;
-			}
 		}
 
 	}

@@ -87,8 +87,33 @@ namespace EpicConfig
 				Data.Measurement.ToString(),
 				Data.Unit,
 				Data.Baseline.ToString(),
-				Context.GetProperty("JobLink").ToString()
+				GetJobLink(Context)
 			};
+		}
+		/// <summary>
+		/// Submit time from "ChangelistDateTime", else looked up from "Changelist"; null when neither yields one
+		/// </summary>
+		private static DateTime? GetChangelistDateTime(ITelemetryContext Context)
+		{
+			if (Context.GetProperty("ChangelistDateTime") is DateTime Value)
+			{
+				return Value;
+			}
+			string Changelist = Context.GetProperty("Changelist")?.ToString();
+			if (!int.TryParse(Changelist, out int ChangelistNumber))
+			{
+				Log.Warning("Telemetry - '{0}' is not a changelist number, so its submit time cannot be looked up.", Changelist);
+				return null;
+			}
+			return UnrealAutomationTelemetry.GetChangelistDateTime(ChangelistNumber);
+		}
+		/// <summary>
+		/// Link the rows to the running Horde step when the context carries no "JobLink"
+		/// </summary>
+		private static string GetJobLink(ITelemetryContext Context)
+		{
+			string JobLink = Context.GetProperty("JobLink")?.ToString();
+			return string.IsNullOrEmpty(JobLink) ? UnrealAutomationTelemetry.GetHordeJobLink() : JobLink;
 		}
 		/// <summary>
 		/// Get Build Table name
@@ -105,21 +130,36 @@ namespace EpicConfig
 		/// <param name="Context"></param>
 		public override bool PreSubmitQuery(IDatabaseDriver<Gauntlet.TelemetryData> Driver, IEnumerable<Gauntlet.TelemetryData> DataRows, ITelemetryContext Context)
 		{
-			string Changelist = Context.GetProperty("Changelist").ToString();
-			string ChangelistDateTime = ((DateTime)Context.GetProperty("ChangelistDateTime")).ToString("yyyy-MM-dd HH:mm:ss");
-			string Stream = Context.GetProperty("Branch").ToString();
-			string Project = Context.GetProperty("ProjectName").ToString();
+			string Changelist = Context.GetProperty("Changelist")?.ToString();
+			string Stream = Context.GetProperty("Branch")?.ToString();
+			string Project = Context.GetProperty("ProjectName")?.ToString();
+			string BuildRowMatch = $"changelist = '{Changelist}' AND stream = '{Stream}' AND project = '{Project}'";
+			string SelectBuildRow = $"SELECT id FROM `{DatabaseName}`.{BuildTableName} WHERE {BuildRowMatch};";
 
-			string SqlQuery = @$"INSERT INTO `{DatabaseName}`.{BuildTableName} (changelist, changelistDateTime, stream, project)
+			// A build row is never updated once written, so an unknown submit time may only reuse an existing row, never create one
+			DateTime? SubmitTime = GetChangelistDateTime(Context);
+			string SqlQuery = SelectBuildRow;
+			if (SubmitTime.HasValue)
+			{
+				string ChangelistDateTime = SubmitTime.Value.ToString("yyyy-MM-dd HH:mm:ss");
+				SqlQuery = @$"INSERT INTO `{DatabaseName}`.{BuildTableName} (changelist, changelistDateTime, stream, project)
 									SELECT '{Changelist}', '{ChangelistDateTime}', '{Stream}', '{Project}' FROM DUAL
-										WHERE NOT EXISTS (SELECT 1 FROM `{DatabaseName}`.{BuildTableName} WHERE changelist = '{Changelist}' AND stream = '{Stream}' AND project = '{Project}');
-									SELECT id FROM `{DatabaseName}`.{BuildTableName} WHERE changelist = '{Changelist}' AND stream = '{Stream}' AND project = '{Project}';";
+										WHERE NOT EXISTS (SELECT 1 FROM `{DatabaseName}`.{BuildTableName} WHERE {BuildRowMatch});
+									{SelectBuildRow}";
+			}
 
 			DataSet Set = Driver.ExecuteQuery(SqlQuery);
 			// Get value from first row from first column
 			if (Set.Tables.Count == 0 || Set.Tables[0].Rows.Count == 0)
 			{
-				Log.Error("No data return from {0} insert Query.", BuildTableName);
+				if (SubmitTime.HasValue)
+				{
+					Log.Error("No data return from {0} insert Query.", BuildTableName);
+				}
+				else
+				{
+					Log.Error("Telemetry - CL {0} has no {1} row and its submit time is unknown, so this run's telemetry is not published.", Changelist, BuildTableName);
+				}
 				return false;
 			}
 			BuildID = (int)Set.Tables[0].Rows[0][0];
