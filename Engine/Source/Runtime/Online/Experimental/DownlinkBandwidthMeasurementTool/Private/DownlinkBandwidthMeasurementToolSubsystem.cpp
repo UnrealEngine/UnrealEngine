@@ -3,6 +3,8 @@
 #include "DownlinkBandwidthMeasurementToolSubsystem.h"
 #include "Misc/App.h"
 #include "BandwidthDebugDelegates.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -59,6 +61,13 @@ namespace BWMT
 		TEXT("net.BWMT.MeasurementURL"),
 		GMeasurementURL,
 		TEXT("The CDN URL to download from when measuring bandwidth."),
+		ECVF_Default);
+
+	static bool GAllowMeasurementInPIE = false;
+	static FAutoConsoleVariableRef CVarBWMTAllowMeasurementInPIE(
+		TEXT("net.BWMT.AllowInPIE"),
+		GAllowMeasurementInPIE,
+		TEXT("If true, the Bandwidth Measurement Tool can run measurements in Play In Editor sessions."),
 		ECVF_Default);
 }
 
@@ -223,6 +232,17 @@ void UDownlinkBandwidthMeasurementToolSubsystem::BeginMeasurement()
 		return;
 	}
 
+	if (!BWMT::GAllowMeasurementInPIE)
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		const FWorldContext* WorldContext = GameInstance ? GameInstance->GetWorldContext() : nullptr;
+		if (WorldContext && WorldContext->WorldType == EWorldType::PIE)
+		{
+			UE_LOGF(LogDownlinkBandwidthMeasurementTool, Log, "Bandwidth Measurement attempted in a PIE session and net.BWMT.AllowInPIE is false. No Measurement will be performed.");
+			return;
+		}
+	}
+
 	if (IsBandwidthBeingMeasured() || !BWMT::GEnableMeasurementTool)
 	{
 		// We already have a measurement being performed
@@ -307,25 +327,31 @@ void UDownlinkBandwidthMeasurementToolSubsystem::CreateRequestTraffic()
 			}));
 
 		HttpRequest->OnProcessRequestComplete().BindLambda(
-			[this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bProcessedSuccessfully)
+			[WeakThis = TWeakObjectPtr<UDownlinkBandwidthMeasurementToolSubsystem>(this)](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bProcessedSuccessfully)
 			{
-				if (IsBandwidthBeingMeasured())
+				UDownlinkBandwidthMeasurementToolSubsystem* StrongThis = WeakThis.Get();
+				if (!StrongThis)
 				{
-					TelemetryData.FinishRequestCount.fetch_add(1);
+					return;
+				}
+
+				if (StrongThis->IsBandwidthBeingMeasured())
+				{
+					StrongThis->TelemetryData.FinishRequestCount.fetch_add(1);
 
 					if (bProcessedSuccessfully)
 					{
-						TelemetryData.CompleteRequestCount.fetch_add(1);
+						StrongThis->TelemetryData.CompleteRequestCount.fetch_add(1);
 
-						if (bReadyToMeasureAfterWarmupPeriod.load())
+						if (StrongThis->bReadyToMeasureAfterWarmupPeriod.load())
 						{
-							TelemetryData.PostWarmupCompleteRequestCount.fetch_add(1);
+							StrongThis->TelemetryData.PostWarmupCompleteRequestCount.fetch_add(1);
 						}
 					}
 
-					if (TelemetryData.FinishRequestCount.load() >= static_cast<uint64>(ActiveRequests.Num()))
+					if (StrongThis->TelemetryData.FinishRequestCount.load() >= static_cast<uint64>(StrongThis->ActiveRequests.Num()))
 					{
-						bHasTheLastRequestFinishedEarly.store(true);
+						StrongThis->bHasTheLastRequestFinishedEarly.store(true);
 					}
 				}
 			});
@@ -358,6 +384,9 @@ void UDownlinkBandwidthMeasurementToolSubsystem::StopMeasuring()
 
 	for (TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& HttpRequest : ActiveRequests)
 	{
+		// Cancelled requests still complete on a later HTTP manager tick, which must not count toward the next measurement.
+		HttpRequest->OnProcessRequestComplete().Unbind();
+
 		if (HttpRequest->GetStatus() == EHttpRequestStatus::Processing)
 		{
 			HttpRequest->CancelRequest();
