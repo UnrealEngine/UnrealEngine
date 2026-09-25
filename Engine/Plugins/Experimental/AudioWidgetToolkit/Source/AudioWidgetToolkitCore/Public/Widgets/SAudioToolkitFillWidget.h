@@ -1,0 +1,114 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Settings/AudioToolkitFillPainterSettings.h"
+#include "Settings/AudioToolkitFillWidgetSettings.h"
+#include "Widgets/SLeafWidget.h"
+
+#define UE_API AUDIOWIDGETTOOLKITCORE_API
+
+class FMenuBuilder;
+
+namespace UE::Audio::WidgetToolkit
+{
+	class IAudioToolkitProceduralFill;
+
+	/**
+	 * A stretchable fill layer painted through the shared fill painter: the composite widgets' background and value layers, and the standalone fill widget.
+	 * Supports solid, gradient, brush, and injected procedural fills, with optional rounded corners.
+	 * Reports a zero desired size, so it sizes purely from its parent slot.
+	 */
+	class UE_API SAudioToolkitFillWidget : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SAudioToolkitFillWidget)
+			: _Color(FillWidgetSettingsDefaults::GetDefaultColor())
+			, _CornerRadius(FillWidgetSettingsDefaults::CornerRadius)
+			, _FillAmount(FillWidgetSettingsDefaults::FillAmount)
+			, _FillMode(EAudioWidgetToolkitFillMode::Solid)
+			, _FillOrientation(Orient_Vertical)
+			, _GradientEndpoint(1.0f)
+			, _GradientMode(EAudioWidgetToolkitGradientMode::Auto)
+			, _ShowFill(FillPainterSettingsDefaults::bShowFill)
+		{}
+			// Style
+			SLATE_ARGUMENT(FSlateBrush, Brush)
+			SLATE_ATTRIBUTE(FLinearColor, Color)
+			SLATE_ATTRIBUTE(float, CornerRadius)
+			SLATE_ATTRIBUTE(float, FillAmount)
+			SLATE_ATTRIBUTE(EAudioWidgetToolkitFillMode, FillMode)
+			SLATE_ATTRIBUTE(TEnumAsByte<EOrientation>, FillOrientation)
+			SLATE_ATTRIBUTE(float, GradientEndpoint)
+			SLATE_ATTRIBUTE(EAudioWidgetToolkitGradientMode, GradientMode)
+			SLATE_ATTRIBUTE(TArray<FAudioWidgetToolkitGradientStop>, GradientStops) // A bound getter must supply stops pre-sorted in ascending Position order.
+			SLATE_ATTRIBUTE(bool, ShowFill)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs);
+
+		// Pushes the style fields from a settings struct.
+		// Only overwrites settings that are not bound attributes.
+		void SetSettings(const FAudioToolkitFillWidgetSettings& InSettings);
+
+		// Updates the fill from a settings struct.
+		// Only overwrites settings that are not bound attributes.
+		void SetFillPainterSettings(const FAudioToolkitFillPainterSettings& InFillPainterSettings);
+
+		// Appends this widget's editable options to a context menu, skipping caller-bound settings. Sections are the caller's responsibility.
+		void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder);
+
+		// Sets the fill color (solid mode).
+		// No-op while the color is caller-bound.
+		void SetColor(const FLinearColor& InColor);
+
+		// Sets the 0..1 portion of the travel the fill covers.
+		// No-op while the fill amount is caller-bound.
+		void SetFillAmount(const float InFillAmount);
+
+		// Sets the fill orientation.
+		// No-op while the orientation is caller-bound.
+		void SetFillOrientation(const EOrientation InFillOrientation);
+
+		// Sets the corner radius of the fill's rounded silhouette, in slate units.
+		// No-op while the radius is caller-bound.
+		void SetCornerRadius(const float InCornerRadius);
+
+		// Marks the background as animated (e.g. a material rather than a solid fill/static texture), so the widget repaints continuously.
+		void SetAnimatedFill(const bool bInAnimatedFill);
+
+		// Injects the procedural fill content, driven on a timer while FillMode is Procedural.
+		// Null disengages it.
+		void SetProceduralFill(const TSharedPtr<IAudioToolkitProceduralFill>& InProceduralFill);
+
+		FLinearColor GetColor() const;
+		EAudioWidgetToolkitFillMode GetFillMode() const;
+		bool IsShowingFill() const;
+
+		// SWidget interface overrides
+		virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
+		virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+		virtual bool ComputeVolatility() const override;
+
+	private:
+		// Context-menu handler.
+		void HandleColorChanged(const FLinearColor InNewColor);
+
+		// Procedural fill: the content is owned by the injected implementation; the widget only drives it on a timer.
+		EActiveTimerReturnType UpdateProceduralTexture(const double InCurrentTime, const float InDeltaTime);
+		bool ShouldRunProceduralTimer() const;
+		void UpdateProceduralTimer();
+		void StartProceduralTimer();
+		void StopProceduralTimer();
+
+		FAudioToolkitFillWidgetSettingsSlate Settings;
+
+		TSharedPtr<IAudioToolkitProceduralFill> ProceduralFill;
+		TSharedPtr<FActiveTimerHandle> ProceduralTimerHandle;
+		mutable FIntPoint CachedPixelSize = FIntPoint::ZeroValue;
+
+		bool bAnimatedFill = false;
+	};
+}
+
+#undef UE_API
