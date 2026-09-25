@@ -21,5 +21,13 @@ public class OnlineServicesEpicCommon : ModuleRules
 				"OnlineServicesInterface"
 			}
 		);
+
+		if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			// IOS/IOSEOSAuthLoginOptions.cpp includes eos_ios.h, which imports UIKit.
+			bRequiresPlatformSDK = true;
+			PublicWeakFrameworks.Add("AuthenticationServices");
+			PrivateDependencyModuleNames.Add("ApplicationCore");
+		}
 	}
 }

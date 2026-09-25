@@ -34,6 +34,12 @@ struct FEOSExternalAuthTranslationTraits
 	EOS_ELinkAccountFlags LinkAccountFlags = EOS_ELinkAccountFlags::EOS_LA_NoFlags;
 };
 
+/** Platform-specific state held for the duration of an EOS_Auth_Login call. No-op by default. */
+struct FEOSAuthLoginPlatformScope
+{
+	void Reset() {}
+};
+
 class FEOSAuthLoginOptionsCommon : public EOS_Auth_LoginOptions
 {
 public:
@@ -43,6 +49,13 @@ public:
 	ONLINESERVICESEPICCOMMON_API FEOSAuthLoginOptionsCommon& operator=(FEOSAuthLoginOptionsCommon&&);
 
 	EOS_ELinkAccountFlags GetLinkAccountFlags() const { return LinkAccountFlags; }
+
+	/**
+	 * Call before passing these options to EOS_Auth_Login and keep the result alive until the login callback fires.
+	 * FPlatformLoginScope and BeginPlatformLogin are hidden by platform subclasses that need to change platform state while the login is in progress.
+	 */
+	using FPlatformLoginScope = FEOSAuthLoginPlatformScope;
+	FPlatformLoginScope BeginPlatformLogin() const { return {}; }
 
 protected:
 	ONLINESERVICESEPICCOMMON_API FEOSAuthLoginOptionsCommon();

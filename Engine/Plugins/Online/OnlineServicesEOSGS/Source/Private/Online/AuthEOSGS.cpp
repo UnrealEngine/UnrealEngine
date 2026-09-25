@@ -875,31 +875,13 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 	TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> Future = Promise.GetFuture();
     
 	FEOSAuthLoginOptions LoginOptions = MoveTemp(LoginOptionsResult.GetOkValue());
-    
-#if PLATFORM_IOS
-	const EDeviceScreenOrientation OriginalDeviceOrientation = FPlatformMisc::GetAllowedDeviceOrientation();
-	// TODO move this into ASWebAuthenticationSession callbacks when they become available.
-	if (LoginOptions.Credentials->Type == EOS_ELoginCredentialType::EOS_LCT_AccountPortal)
-	{
-		FPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation::FullSensor);
-	}
-#endif
+	FEOSAuthLoginOptions::FPlatformLoginScope PlatformLoginScope = LoginOptions.BeginPlatformLogin();
 
 	EOS_Async(EOS_Auth_Login, AuthHandle, MoveTemp(LoginOptions),
-	[this, bIsPersistentAuthLogin, PlatformUserId = LoginParams.PlatformUserId, LinkAccountFlags, bAutoLinkAccount = LoginParams.bAutoLinkAccount, Promise = MoveTemp(Promise)
-#if PLATFORM_IOS
-		, OriginalDeviceOrientation
-#endif
-	](const EOS_Auth_LoginCallbackInfo* Data) mutable -> void
+	[this, bIsPersistentAuthLogin, PlatformUserId = LoginParams.PlatformUserId, LinkAccountFlags, bAutoLinkAccount = LoginParams.bAutoLinkAccount, Promise = MoveTemp(Promise), PlatformLoginScope = MoveTemp(PlatformLoginScope)](const EOS_Auth_LoginCallbackInfo* Data) mutable -> void
 	{
-#if PLATFORM_IOS
-        // TODO move this into ASWebAuthenticationSession callbacks when they become available.
-		if (FPlatformMisc::GetAllowedDeviceOrientation() != OriginalDeviceOrientation)
-		{
-			FPlatformMisc::SetAllowedDeviceOrientation(OriginalDeviceOrientation);
-		}
-#endif
-        
+		PlatformLoginScope.Reset();
+
 		UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginEASImpl] EOS_Auth_Login Result: [%ls]", *LexToString(Data->ResultCode));
 
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
