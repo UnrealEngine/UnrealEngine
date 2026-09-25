@@ -986,40 +986,47 @@ namespace verse {
 	// Registered per slot, so a wrapper in several slots balances out on the matching unregister.
 	void mesh_component::RegisterAsMaterialSnapshotConsumer()
 	{
+		UnregisterAsMaterialSnapshotConsumer();
+		RegisteredMaterialSnapshots.Reserve(Materials.Num());
 		for (const TObjectPtr<material>& Material : Materials)
 		{
 			if (Material)
 			{
 				Material->RegisterSnapshotConsumer();
+				RegisteredMaterialSnapshots.Add(Material.Get());
 			}
 		}
 	}
 
 	void mesh_component::UnregisterAsMaterialSnapshotConsumer()
 	{
-		for (const TObjectPtr<material>& Material : Materials)
+		for (const TWeakObjectPtr<material>& Material : RegisteredMaterialSnapshots)
 		{
-			if (Material)
+			if (material* RegisteredMaterial = Material.GetEvenIfUnreachable())
 			{
-				Material->UnregisterSnapshotConsumer();
+				RegisteredMaterial->UnregisterSnapshotConsumer();
 			}
 		}
+		RegisteredMaterialSnapshots.Reset();
 	}
 
 	void mesh_component::RegisterAsMeshSnapshotConsumer()
 	{
+		UnregisterAsMeshSnapshotConsumer();
 		if (Mesh.Get().IsInitialized())
 		{
 			Mesh.Get()->RegisterSnapshotConsumer();
+			RegisteredMeshSnapshot = Mesh.Get().Get();
 		}
 	}
 
 	void mesh_component::UnregisterAsMeshSnapshotConsumer()
 	{
-		if (Mesh.Get().IsInitialized())
+		if (mesh* RegisteredMesh = RegisteredMeshSnapshot.GetEvenIfUnreachable())
 		{
-			Mesh.Get()->UnregisterSnapshotConsumer();
+			RegisteredMesh->UnregisterSnapshotConsumer();
 		}
+		RegisteredMeshSnapshot.Reset();
 	}
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 

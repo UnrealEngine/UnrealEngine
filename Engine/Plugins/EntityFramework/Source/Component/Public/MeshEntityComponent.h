@@ -346,15 +346,19 @@ namespace verse {
 
 		// Slot materials can get snapshotted once per materials change, so the component registers as a snapshot consumer
 		// (verse::material::RegisterSnapshotConsumer) of each cached wrapper.
-		// The Materials cache is the record, bracketed by OnMaterialsChanging and OnMaterialsChanged; BeginDestroy unregisters the final contents.
+		// Bracketed by OnMaterialsChanging and OnMaterialsChanged; BeginDestroy unregisters the final set.
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		void RegisterAsMaterialSnapshotConsumer();
 		void UnregisterAsMaterialSnapshotConsumer();
 
 		// The resolved mesh is baked into FMassStaticMeshFragment at initialization; a later path change on the wrapper is reported like the materials above.
-		// Mesh is immutable, so no record of the wrapper is kept: registration pairs OnInitializedInternal with OnUninitializingInternal.
+		// Registration pairs OnInitializedInternal with OnUninitializingInternal.
 		void RegisterAsMeshSnapshotConsumer();
 		void UnregisterAsMeshSnapshotConsumer();
+
+		// What was actually registered; not a reference reinstancing can swap.
+		TArray<TWeakObjectPtr<material>> RegisteredMaterialSnapshots;
+		TWeakObjectPtr<mesh> RegisteredMeshSnapshot;
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 		UE_API void FindOverlaps(float);
