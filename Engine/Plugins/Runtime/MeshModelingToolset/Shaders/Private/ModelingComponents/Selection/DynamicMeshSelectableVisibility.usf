@@ -4,11 +4,12 @@
 #include "DynamicMeshSelectionTriangleVisibility.ush"
 #include "DynamicMeshSelectableOcclusion.ush"
 
-int2 RegionMin;
-int2 RegionSize;
+int2 Region_Min;
+int2 Region_Size;
 
 uint NumPoints;
 uint NumSelectables;
+uint bIncludeOccluded;
 
 Buffer<float> VertexPositionPerPoint;
 
@@ -19,13 +20,18 @@ RWStructuredBuffer<uint> OutVisibleSelectableMask;
 static const int OccluderSearchRadius = 1;
 static const uint MaxOccluderCandidates = 9u;
 
+bool IsRegionCovered(int2 InPixel)
+{
+	return all(InPixel >= Region_Min) && all(InPixel < Region_Min + Region_Size);
+}
+
 float3 LoadPointPosition(uint InPointIndex)
 {
 	const uint Offset = InPointIndex * 3u;
 	return float3(VertexPositionPerPoint[Offset], VertexPositionPerPoint[Offset + 1u], VertexPositionPerPoint[Offset + 2u]);
 }
 
-bool IsPointVisible(float3 InPosition, float2 InPixelPosition, int2 InCenterPosition)
+bool IsPointOccluded(float3 InPosition, float2 InPixelPosition, int2 InCenterPosition)
 {
 	uint TestedTriangles[MaxOccluderCandidates];
 	uint NumTestedTriangles = 0u;
@@ -59,12 +65,12 @@ bool IsPointVisible(float3 InPosition, float2 InPixelPosition, int2 InCenterPosi
 
 			if (IsOccludedByTriangle(TriangleIndex, InPosition, InPixelPosition))
 			{
-				return false;
+				return true;
 			}
 		}
 	}
 
-	return true;
+	return false;
 }
 
 [numthreads(THREAD_GROUP_SIZE, 1, 1)]
@@ -90,12 +96,12 @@ void SelectableVertexVisibilityCS(uint3 InDispatchThreadId : SV_DispatchThreadID
 	}
 
 	const int2 CenterPosition = int2(floor(PixelPosition));
-	if (any(CenterPosition < RegionMin) || any(CenterPosition >= RegionMin + RegionSize))
+	if (!IsRegionCovered(CenterPosition))
 	{
 		return;
 	}
 
-	if (IsPointVisible(Position, PixelPosition, CenterPosition))
+	if (bIncludeOccluded != 0u || !IsPointOccluded(Position, PixelPosition, CenterPosition))
 	{
 		InterlockedOr(OutVisibleSelectableMask[SelectableIndex >> 5u], 1u << (SelectableIndex & 31u));
 	}

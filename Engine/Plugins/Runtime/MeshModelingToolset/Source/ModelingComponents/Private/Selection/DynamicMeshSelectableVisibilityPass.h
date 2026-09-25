@@ -14,7 +14,9 @@ struct FDynamicMeshSelectableVisibilityInputs
 {
 	int32 NumSelectables = 0;
 
-	FIntRect RegionRect;
+	FIntRect RegionBounds;
+
+	bool bIncludeOccluded = false;
 };
 
 void AddDynamicMeshSelectableVertexVisibilityPass(

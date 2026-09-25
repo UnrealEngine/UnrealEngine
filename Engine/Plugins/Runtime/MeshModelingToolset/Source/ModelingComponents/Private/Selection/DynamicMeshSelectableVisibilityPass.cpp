@@ -22,10 +22,10 @@ void AddDynamicMeshSelectableVertexVisibilityPass(
 	check(InVisibilityBuffer.IsValid());
 	check(InVisibilityBuffer.VertexPositionPerPoint != nullptr);
 
-	const FIntRect& RegionRect = InVisibilityInputs.RegionRect;
+	const FIntRect& RegionBounds = InVisibilityInputs.RegionBounds;
 
 	const uint32 NumPoints = (uint32)(InVisibilityBuffer.VertexPositionPerPoint->GetSize() / sizeof(FVector3f));
-	if (RegionRect.Width() <= 0 || RegionRect.Height() <= 0 || InVisibilityInputs.NumSelectables == 0 || NumPoints == 0)
+	if (RegionBounds.Width() <= 0 || RegionBounds.Height() <= 0 || InVisibilityInputs.NumSelectables == 0 || NumPoints == 0)
 	{
 		return;
 	}
@@ -33,12 +33,12 @@ void AddDynamicMeshSelectableVertexVisibilityPass(
 	FDynamicMeshSelectableVertexVisibilityCS::FParameters* Parameters =
 		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableVertexVisibilityCS::FParameters>();
 	Parameters->Occlusion = GetDynamicMeshSelectableOcclusionParameters(InOutGraphBuilder, InVisibilityBuffer);
+	Parameters->Region.Min = RegionBounds.Min;
+	Parameters->Region.Size = RegionBounds.Size();
 
 	Parameters->NumPoints = NumPoints;
 	Parameters->NumSelectables = (uint32)InVisibilityInputs.NumSelectables;
-
-	Parameters->RegionMin = RegionRect.Min;
-	Parameters->RegionSize = RegionRect.Size();
+	Parameters->bIncludeOccluded = InVisibilityInputs.bIncludeOccluded ? 1u : 0u;
 
 	Parameters->VertexPositionPerPoint = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.VertexPositionPerPoint, PF_R32_FLOAT);
 

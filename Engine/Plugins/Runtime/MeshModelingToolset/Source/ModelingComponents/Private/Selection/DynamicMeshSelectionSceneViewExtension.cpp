@@ -233,8 +233,8 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	{
 		FDynamicMeshSelectableVisibilityInputs SelectableInputs;
 		SelectableInputs.NumSelectables = ModeRenderData.NumSelectables;
-		SelectableInputs.RegionRect = FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size());
-		SelectableInputs.RegionRect.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels() * 0.5f));
+		SelectableInputs.RegionBounds = FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size());
+		SelectableInputs.RegionBounds.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels() * 0.5f));
 
 		OverlayInputs.VisibleSelectableMask = InOutGraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(ModeRenderData.NumSelectables, 32))),

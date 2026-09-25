@@ -70,6 +70,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, VertexPositionsPerTriangleCorner)
 END_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, )
+	SHADER_PARAMETER(FIntPoint, Min)
+	SHADER_PARAMETER(FIntPoint, Size)
+END_SHADER_PARAMETER_STRUCT()
+
 class FDynamicMeshSelectableVertexVisibilityCS : public FGlobalShader
 {
 	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableVertexVisibilityCS, MESHMODELINGTOOLSETSHADERS_API);
@@ -80,12 +85,11 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, Region)
 
 		SHADER_PARAMETER(uint32, NumPoints)
 		SHADER_PARAMETER(uint32, NumSelectables)
-
-		SHADER_PARAMETER(FIntPoint, RegionMin)
-		SHADER_PARAMETER(FIntPoint, RegionSize)
+		SHADER_PARAMETER(uint32, bIncludeOccluded)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, VertexPositionPerPoint)
 
