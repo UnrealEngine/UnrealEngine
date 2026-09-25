@@ -787,6 +787,25 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 
 		public void CopyTo(long offset, int length, byte[][] destination, int chunkShift, long destinationOffset)
 		{
+			if (length == 0)
+			{
+				return;
+			}
+			int within = (int)(offset & ((1L << _chunkShift) - 1));
+			int destinationWithin = (int)(destinationOffset & ((1L << chunkShift) - 1));
+			byte[] chunk = _chunks[checked((int)(offset >> _chunkShift))];
+			byte[] target = destination[checked((int)(destinationOffset >> chunkShift))];
+			// Most records fit within both chunks; avoid the crossing loop for those copies.
+			if (length <= chunk.Length - within && length <= target.Length - destinationWithin)
+			{
+				chunk.AsSpan(within, length).CopyTo(target.AsSpan(destinationWithin));
+				return;
+			}
+			CopyAcrossChunks(offset, length, destination, chunkShift, destinationOffset);
+		}
+
+		private void CopyAcrossChunks(long offset, int length, byte[][] destination, int chunkShift, long destinationOffset)
+		{
 			while (length != 0)
 			{
 				int within = (int)(offset & ((1L << _chunkShift) - 1));
