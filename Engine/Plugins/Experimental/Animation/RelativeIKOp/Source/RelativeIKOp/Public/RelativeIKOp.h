@@ -401,7 +401,7 @@ private:
 	void InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor);
 	
 	// Setup pin bone transforms for pins that are relative ik targets
-	void PreupdateTargetPins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
+	void PreupdatePins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
 	
 	// Apply (user) edge weights
 	void ApplyEdgeWeights(const FRelativeBodyGraphData& GraphData);

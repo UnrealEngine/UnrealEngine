@@ -47,6 +47,10 @@ struct FPinBoneSettings
 	// Runtime overrideable property for force fixed props
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach")
 	bool bPropIsForceFixed = false;
+	
+	// Runtime overrideable offset for props (be careful to use this setting, better combo with PropIsForceFixed checked.)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach")
+	FVector RuntimeOffsetAdjust = FVector::ZeroVector;
     	
 	// Runtime overrideable weight (weight = 0 -> pin, weight = 1 -> relative ik)
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach", meta=(ClampMin = "0.0", ClampMax = "1"))
@@ -73,8 +77,12 @@ struct FRelativePinBoneData
 	FTransform TargetLocalRefTfm = FTransform::Identity;
 	FQuat RefRotDelta = FQuat::Identity;
 	
+	FVector RuntimeOffsetAdjust = FVector::ZeroVector;
+	
 	// Data for (runtime) attached component info
 	bool bAttached = false;
+	bool bIsForceFixed = false;
+	
 	FVector VolumeOffset = FVector::ZeroVector;
 	FQuat VolumeRotation = FQuat::Identity;
 	FVector VolumeExtents = FVector::OneVector;

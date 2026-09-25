@@ -178,21 +178,15 @@ void FIKRetargetRelativeIKOp::Run(
 	if (!bUseBakedData)
 	{
 		// Allow runtime settings to force pins fixed
-		for (int32 PinSettingsIdx=0; PinSettingsIdx < SettingsPinIndex.Num(); ++PinSettingsIdx)
+		for (int32 PinIdx = 0; PinIdx < PinBoneData.Num(); ++PinIdx)
 		{
-			const FPinBoneSettings& PinSetting = Settings.PinPropBones[PinSettingsIdx];
-			const int32 PinIdx = SettingsPinIndex[PinSettingsIdx];
-			if (PinIdx == INDEX_NONE)
-			{
-				continue;
-			}
+			FRelativePinBoneData& PinData = PinBoneData[PinIdx];
 			const int32 NodeIdx = PinNodeFrameIndex[PinIdx];
 			if (NodeIdx == INDEX_NONE)
 			{
 				continue;
 			}
-			
-			RuntimeGraphData.Nodes[NodeIdx].bForceFixed = PinSetting.bPropIsForceFixed;
+			RuntimeGraphData.Nodes[NodeIdx].bForceFixed = PinData.bIsForceFixed;
 		}								
 	}
 	
@@ -206,7 +200,7 @@ void FIKRetargetRelativeIKOp::Run(
 	TArray<FIKRigGoal>& IKGoals = GoalContainer.GetGoalArray();
 
 	// Setup pinned prop bones in target using pin bone settings
-	PreupdateTargetPins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
+	PreupdatePins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
 	
 	// TODO: Potentially enable/re-write this to solve from prev goal positions
 	// PreupdateTargetOverlayTransforms(TargetPoseOverlay, IKGoals);
@@ -354,7 +348,7 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	if (!Settings.bApplyPostSolvePinning)
+	if (!bIsInitialized || !Settings.bApplyPostSolvePinning)
 	{
 		return;
 	}
@@ -362,24 +356,27 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 	for (int32 PinIdx = 0; PinIdx < PinBoneData.Num(); ++PinIdx)
 	{
 		FRelativePinBoneData& PinData = PinBoneData[PinIdx];
-		const int32 NodeIdx = (PinNodeFrameIndex.IsValidIndex(PinIdx)) ? PinNodeFrameIndex[PinIdx] : INDEX_NONE;
-
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
-		bool bDryRun = Settings.bDryRun && Settings.bDebugDraw;
+		if (TargetBoneIdx == INDEX_NONE)
+		{
+			continue;
+		}
 		
+		const int32 NodeIdx = (PinNodeFrameIndex.IsValidIndex(PinIdx)) ? PinNodeFrameIndex[PinIdx] : INDEX_NONE;
+		bool bDryRun = Settings.bDryRun && Settings.bDebugDraw;
 		int32 TargetIdx = NodeTargetContainer.FindTargetIndex(NodeIdx);
+		FTransform PinTfm = TargetPoseOverlay[TargetBoneIdx];
 		if (!bDryRun && TargetIdx != INDEX_NONE)
 		{
 			double AttachScale = NodeFrameData[NodeIdx].BaseAttachScale + NodeDeltaData[NodeIdx].AccumDeltaScale;
-			FTransform PinTfm = TargetPoseOverlay[TargetBoneIdx];
 			PinTfm.SetScale3D(FVector(AttachScale));
-			OutTargetGlobalPose[TargetBoneIdx] = PinTfm;
 		}
-		else
+		else if (!PinData.bIsForceFixed)
 		{
 			const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
-			OutTargetGlobalPose[TargetBoneIdx] = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
+			PinTfm = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
 		}
+		OutTargetGlobalPose[TargetBoneIdx] = PinTfm;
 	}
 }
 
@@ -498,6 +495,9 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 		PinData.SourceLocalRefTfm = PropBoneParentRefPoseGlobal.GetRelativeTransform(PropBoneRefPoseGlobal);
 		PinData.TargetLocalRefTfm = TargetBoneParentRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.RefRotDelta = TargetBoneRefPoseGlobal.GetRotation() * PropBoneRefPoseGlobal.GetRotation().Inverse();
+		
+		PinData.bIsForceFixed = PinBoneInfo.bPropIsForceFixed;
+		PinData.RuntimeOffsetAdjust = PinBoneInfo.RuntimeOffsetAdjust;
 		
 		SettingsPinIndex[SettingIdx] = PinBoneData.Num();
 		PinBoneData.Add(PinData);
@@ -831,7 +831,7 @@ void FIKRetargetRelativeIKOp::MakeEndEffectorChainPair(TArray<TPair<FName, const
 	}
 }
 
-void FIKRetargetRelativeIKOp::PreupdateTargetPins(
+void FIKRetargetRelativeIKOp::PreupdatePins(
 	FPoseOverlay& OutPoseOverlay,
 	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& SourcePose)
@@ -844,23 +844,25 @@ void FIKRetargetRelativeIKOp::PreupdateTargetPins(
 		{
 			continue;
 		}
-		
-		// Will calculate non-target pins in ApplyAfterParent
-		int32 PropTargetIdx = NodeTargetContainer.FindTargetIndex(NodeIdx);
-		if (PropTargetIdx == INDEX_NONE)
-		{
-			continue;
-		}
-		
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
 		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
 		FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, Processor, SourcePose, OutPoseOverlay.GetBasePose());
+        // We update all pins now in preupdate pins			
 		// TODO: Should we separately handle scale later (or put this in general computation)?
 		if (!Settings.bDryRun)
 		{
-			const double AttachScale = NodeFrameData[NodeIdx].BaseAttachScale + NodeDeltaData[NodeIdx].AccumDeltaScale;
-			PinTransform.AddToTranslation(NodeDeltaData[NodeIdx].AccumDeltaPos);
-			PinTransform.SetScale3D(FVector(AttachScale));
+			int32 PropTargetIdx = NodeTargetContainer.FindTargetIndex(NodeIdx);
+			if (PropTargetIdx != INDEX_NONE)
+			{
+				const double AttachScale = NodeFrameData[NodeIdx].BaseAttachScale + NodeDeltaData[NodeIdx].AccumDeltaScale;
+				PinTransform.AddToTranslation(NodeDeltaData[NodeIdx].AccumDeltaPos);
+				PinTransform.SetScale3D(FVector(AttachScale));
+			}
+			
+			if (!bUseBakedData)
+			{
+				PinTransform.AddToTranslation(PinData.RuntimeOffsetAdjust);
+			}
 		}
 		OutPoseOverlay.OverlayTransform(TargetBoneIdx) = PinTransform;
 	}
@@ -1777,6 +1779,8 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 		PinBoneData[PinIdx].VolumeOffset = FVector::ZeroVector;
 		PinBoneData[PinIdx].VolumeExtents = FVector::OneVector;
 		PinBoneData[PinIdx].PropPhysicsAsset = nullptr;
+		PinBoneData[PinIdx].bIsForceFixed = false;
+		PinBoneData[PinIdx].RuntimeOffsetAdjust = FVector::ZeroVector;
 		
 		// TODO: Also a hack to assume scales are same, but probably fine for our cases
 		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(PinBoneData[PinIdx].SourceBoneIndex, FTransform::Identity);
@@ -1804,6 +1808,9 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 		PinBoneData[PinIdx].VolumeRotation = BoundsTfm.GetRotation();
 		PinBoneData[PinIdx].VolumeOffset = BoundsTfm.GetTranslation();
 		PinBoneData[PinIdx].VolumeExtents = Bounds.BoxExtent;
+		
+		PinBoneData[PinIdx].bIsForceFixed = Settings.PinPropBones[SettingsIdx].bPropIsForceFixed;
+		PinBoneData[PinIdx].RuntimeOffsetAdjust = Settings.PinPropBones[SettingsIdx].RuntimeOffsetAdjust;
 		
 		if (const USkeletalMeshComponent* SkelMesh = Cast<USkeletalMeshComponent>(Component))
 		{
