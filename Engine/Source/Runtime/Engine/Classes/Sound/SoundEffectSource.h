@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioMixerTraceConfig.h"
 #include "CoreMinimal.h"
 #include "IAudioExtensionPlugin.h"
 #include "IAudioModulation.h"
@@ -91,6 +92,11 @@ struct FSoundEffectSourceInitData
 
 	// The audio device ID of the audio device instance this source instance was created from
 	uint32 AudioDeviceId = uint32(INDEX_NONE);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	// Owning source play order
+	uint32 PlayOrder = uint32(INDEX_NONE);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 };
 
 /** Data required to update the source effect. */

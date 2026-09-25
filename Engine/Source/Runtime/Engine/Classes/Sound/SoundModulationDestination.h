@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioMixerTraceConfig.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "DSP/BufferVectorOperations.h"
@@ -157,10 +158,62 @@ struct FSoundModulationDefaultRoutingSettings : public FSoundModulationDefaultSe
 
 namespace Audio
 {
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	// Type of owner a modulation destination applies its modulators to
+	// Mirrors EModulationDestinationTraceType: Engine/Plugins/AudioModulationInsights/Source/AudioModulationInsights/Private/AudioModulationDataTypes.h
+	enum class EModulationDestinationOwnerType : uint8
+	{
+		MixerSource,
+		Submix,
+		VirtualLoop,
+		SourceEffect,
+		MetaSoundNode,
+		BlueprintDestination,
+
+		COUNT
+	};
+
+	// Identity, bookkeeping, and emission of AudioInsights modulation destination trace messages
+	struct FModulationDestinationTraceEmitter
+	{
+		// Process-unique id keying the trace messages (0 = identity unset, emitter stays silent)
+		uint32 DestinationId = 0u;
+
+		// Static owner identity carried by the activate trace message
+		EModulationDestinationOwnerType OwnerType = EModulationDestinationOwnerType::COUNT;
+		uint32 OwnerId = 0u;
+		FString OwnerName;
+		FString DestinationLabel;
+
+		// Display state carried by the activate trace message
+		FDeviceId DeviceId = FDeviceId(INDEX_NONE);
+		FString UnitDisplayName;
+		bool bIsValueNormalized = false;
+
+		// Last absolute time an activate trace message was emitted
+		double LastActivateTimeSeconds = -1.0;
+
+		// Whether an activate trace message was emitted (gates the deactivate trace message)
+		bool bHasTracedActivate = false;
+
+		/** Assigns a process-unique trace id and static owner identity used by AudioInsights trace events.
+		 * InDestinationLabel distinguishes destinations sharing a parameter (e.g. submix Volume/WetLevel/DryLevel).
+		 */
+		ENGINE_API void SetOwnerInfo(const EModulationDestinationOwnerType InOwnerType, const uint32 InOwnerId, FString InOwnerName, FString InDestinationLabel);
+
+		// Emits the activate/update trace messages when tracing is enabled and the identity is set
+		// Empty modulator ids instead close the traced row until a modulator returns
+		ENGINE_API void TraceActivateAndUpdate(TArrayView<const uint32> InModulatorIds, const float InValue);
+
+		// Emits the deactivate trace message when an activate trace message was emitted
+		ENGINE_API void TraceDeactivateIfNeeded();
+	};
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	struct FModulationDestination
 	{
 		public:
-			FModulationDestination() = default;
+			ENGINE_API FModulationDestination();
 
 			ENGINE_API FModulationDestination(const FModulationDestination& InModulationDestination);
 			ENGINE_API FModulationDestination(FModulationDestination&& InModulationDestination);
@@ -182,6 +235,24 @@ namespace Audio
 			 * bInValueNormalized - Whether or not to keep the output value in normalized, unitless [0.0f, 1.0f] space
 			 */
 			ENGINE_API void Init(FDeviceId InDeviceId, FName InParameterName, bool bInIsBuffered = false, bool bInValueNormalized = false);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			/** Assigns a process-unique trace id and static owner identity used by AudioInsights trace events.
+			 * InDestinationLabel distinguishes destinations sharing a parameter (e.g. submix Volume/WetLevel/DryLevel).
+			 */
+			ENGINE_API void SetTraceOwnerInfo(const EModulationDestinationOwnerType InOwnerType, const uint32 InOwnerId, FString InOwnerName, FString InDestinationLabel);
+
+			// Sets whether trace messages report the traced value as normalized [0.0f, 1.0f] for display
+			ENGINE_API void SetTraceValueNormalized(const bool bInValueNormalized);
+
+			/** Emits the activate/update trace messages for owners that never run ProcessControl.
+			 * Const as the only mutation is trace bookkeeping in the shared destination data.
+			 */
+			ENGINE_API void TraceActivateAndUpdate(TArrayView<const uint32> InModulatorIds, const float InValue) const;
+
+			// Emits the deactivate trace message for owners that release their modulators without re-init
+			ENGINE_API void TraceDeactivate();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			/** returns whether or not destination references an active modulator */
 			ENGINE_API bool IsActive() const;
@@ -227,7 +298,13 @@ namespace Audio
 
 				FModulationParameter Parameter;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				FModulationDestinationTraceEmitter TraceEmitter;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				mutable FCriticalSection HandleCritSection;
+
+				ENGINE_API ~FModulationDestinationData();
 
 				FModulationDestinationData& operator=(const FModulationDestinationData& InDestInfo);
 				FModulationDestinationData& operator=(FModulationDestinationData&& InDestInfo);

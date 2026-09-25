@@ -1205,6 +1205,10 @@ namespace Audio
 		SourceInfo.DebugName = FString();
 #endif //AUDIO_MIXER_ENABLE_DEBUG_MODE
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		SourceInfo.WaveDataPathName = FString();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		SourceInfo.NumInputChannels = 0;
 		SourceInfo.NumPostEffectChannels = 0;
 
@@ -1321,6 +1325,10 @@ namespace Audio
 		InitData.AudioClock = MixerDevice->GetAudioTime();
 		InitData.AudioDeviceId = MixerDevice->DeviceID;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		InitData.PlayOrder = InitParams.PlayOrder;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		TArray<TSoundEffectSourcePtr> SourceEffectChain;
 		BuildSourceEffectChain(SourceId, InitData, InitParams.SourceEffectChain, SourceEffectChain);
 
@@ -1423,6 +1431,15 @@ namespace Audio
 			SourceInfo.PitchModulation = MoveTemp(PitchModulation);
 			SourceInfo.LowpassModulation = MoveTemp(LowpassModulation);
 			SourceInfo.HighpassModulation = MoveTemp(HighpassModulation);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			SourceInfo.WaveDataPathName = InitParams.WaveDataPathName;
+
+			SourceInfo.VolumeModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, InitParams.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Volume"));
+			SourceInfo.PitchModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, InitParams.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Pitch"));
+			SourceInfo.LowpassModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, InitParams.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Lowpass"));
+			SourceInfo.HighpassModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, InitParams.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Highpass"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			// Pass required info to clock manager
 			const FQuartzQuantizedRequestData& QuantData = InitParams.QuantizedRequestData;
@@ -2208,6 +2225,13 @@ namespace Audio
 				SourceInfo.PitchModulation = MoveTemp(PitchModulation);
 				SourceInfo.LowpassModulation = MoveTemp(LowpassModulation);
 				SourceInfo.HighpassModulation = MoveTemp(HighpassModulation);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				SourceInfo.VolumeModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, SourceInfo.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Volume"));
+				SourceInfo.PitchModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, SourceInfo.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Pitch"));
+				SourceInfo.LowpassModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, SourceInfo.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Lowpass"));
+				SourceInfo.HighpassModulation.SetTraceOwnerInfo(EModulationDestinationOwnerType::MixerSource, SourceInfo.PlayOrder, SourceInfo.WaveDataPathName, TEXT("Highpass"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 			}, AUDIO_MIXER_THREAD_COMMAND_STRING("SetModulationRouting()")
 		);
 	}
@@ -3852,6 +3876,10 @@ namespace Audio
 						if (bReset)
 						{
 							InitData.NumSourceChannels = SourceInfo.NumInputChannels;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+							InitData.PlayOrder = SourceInfo.PlayOrder;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 							// First reset the source effect chain
 							ResetSourceEffectChain(SourceId);

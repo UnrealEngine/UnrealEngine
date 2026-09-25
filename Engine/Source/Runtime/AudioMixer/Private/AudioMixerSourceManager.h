@@ -159,6 +159,9 @@ namespace Audio
 		float EnvelopeFollowerAttackTime = 10.0f;
 		float EnvelopeFollowerReleaseTime = 100.0f;
 		FString DebugName;
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FString WaveDataPathName;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		USpatializationPluginSourceSettingsBase* SpatializationPluginSettings = nullptr;
 		UOcclusionPluginSourceSettingsBase* OcclusionPluginSettings = nullptr;
 		UReverbPluginSourceSettingsBase* ReverbPluginSettings = nullptr;
@@ -634,6 +637,10 @@ namespace Audio
 			uint8 bIsDebugMode : 1;
 			FString DebugName;
 #endif // AUDIO_MIXER_ENABLE_DEBUG_MODE
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			FString WaveDataPathName;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			FString GetDebugName() const
 			{
 #if AUDIO_MIXER_ENABLE_DEBUG_MODE

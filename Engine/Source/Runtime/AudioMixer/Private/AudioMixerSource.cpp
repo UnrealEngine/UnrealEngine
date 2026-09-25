@@ -594,6 +594,10 @@ namespace Audio
 			}
 #endif
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			InitParams.WaveDataPathName = WaveData->GetPathName();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			UE_CLOGF(Audio::MatchesLogFilter(WaveInstance->GetFName()), LogAudioTiming, Verbose,
 				"FMixerSource::Init Name=%ls,BufferType=%d,CachedRealtimeFirstBuffer=0x%p",*WaveInstance->GetName(),
 					(int32)MixerBuffer->GetType(),WaveData->CachedRealtimeFirstBuffer);

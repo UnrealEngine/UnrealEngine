@@ -2,14 +2,11 @@
 
 #pragma once
 
+#include "AudioMixerTraceConfig.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Internationalization.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Trace/Trace.h"
-
-#ifndef	UE_AUDIO_PROFILERTRACE_ENABLED
-	#define UE_AUDIO_PROFILERTRACE_ENABLED UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 #if	UE_AUDIO_PROFILERTRACE_ENABLED
 	#define AUDIO_MIXER_TRACE_CPUPROFILER_EVENT_SCOPE(Name) TRACE_CPUPROFILER_EVENT_SCOPE(Name)
