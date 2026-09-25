@@ -225,12 +225,16 @@ namespace UE::Mutable::Private
 			MaterialSwitch,
 			MaterialConditional,
 			MaterialVariation,
-			MaterialParameter,
+			MaterialConvert,
 			MaterialExternal,
 			MaterialSkeletalMeshObjectBreak,
 			MaterialSkeletalMeshBreak,
 			MaterialModify,
-			
+
+			MaterialObject,
+			MaterialObjectParameter,
+			MaterialObjectReference,
+
 			ImageMaterialBreak,
 			ScalarMaterialBreak,
 			ColorMaterialBreak,

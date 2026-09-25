@@ -20,7 +20,6 @@
 #include "MuT/ASTOpImageResize.h"
 #include "MuT/ASTOpMaterialModify.h"
 #include "MuT/ASTOpMaterialToMutable.h"
-#include "MuT/ASTOpObjectLoad.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
@@ -34,7 +33,7 @@
 #include "MuT/NodeMaterialConditional.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialTable.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialConvert.h"
 #include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeImageFormat.h"
@@ -96,8 +95,8 @@ namespace UE::Mutable::Private
 			GenerateMaterial_Table(InOptions, Result, static_cast<const NodeMaterialTable*>(Node));
 			break;
 
-		case Node::EType::MaterialParameter:
-			GenerateMaterial_Parameter(InOptions, Result, static_cast<const NodeMaterialParameter*>(Node));
+		case Node::EType::MaterialConvert:
+			GenerateMaterial_Convert(InOptions, Result, static_cast<const NodeMaterialConvert*>(Node));
 			break;
 
 		case Node::EType::MaterialExternal:
@@ -343,47 +342,11 @@ namespace UE::Mutable::Private
 	}
 
 
-	void CodeGenerator::GenerateMaterial_Parameter(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result, const NodeMaterialParameter* InNode)
+	void CodeGenerator::GenerateMaterial_Convert(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result, const NodeMaterialConvert* InNode)
 	{
-		Ptr<ASTOpParameter> MaterialOp;
-
-		Ptr<ASTOpParameter>* Found = nullptr;
-		{
-			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(InNode);
-			if (!Found)
-			{
-				MaterialOp = new ASTOpParameter();
-				MaterialOp->Type = EOpType::SO_PARAMETER;
-
-				MaterialOp->Parameter.Name = InNode->Name;
-				bool bParseOk = FGuid::Parse(InNode->UID, MaterialOp->Parameter.UID);
-				check(bParseOk);
-				MaterialOp->Parameter.Type = EParameterType::Material;
-				MaterialOp->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
-
-				FirstPass.ParameterNodes.GenericParametersCache.Add(InNode, MaterialOp);
-			}
-			else
-			{
-				MaterialOp = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (const Ptr<NodeRange>& RangeNode : InNode->Ranges)
-			{
-				FRangeGenerationResult RangeResult;
-				GenerateRange(RangeResult, InOptions.GenericOptions, RangeNode);
-				MaterialOp->Ranges.Emplace(MaterialOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
-			}
-		}
-
-		// The parameter yields a soft object, so it has to be loaded before it can be turned into a material.
-		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
-		LoadOp->SoftObject = MaterialOp;
+		FMaterialObjectGenerationResult ObjectResult;
+		GenerateMaterialObject(ObjectResult, InOptions.GenericOptions, InNode->Object);
+		const Ptr<ASTOp> LoadOp = ObjectResult.MaterialObjectOp;
 
 		Ptr<ASTOpMaterialToMutable> ToMutableOp = new ASTOpMaterialToMutable();
 		ToMutableOp->Object = LoadOp;

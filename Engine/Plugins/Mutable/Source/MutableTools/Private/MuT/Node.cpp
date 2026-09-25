@@ -128,7 +128,7 @@
 #include "MuT/NodeMaterialSwitch.h"
 #include "MuT/NodeMaterialConditional.h"
 #include "MuT/NodeMaterialVariation.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialConvert.h"
 #include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeScalarExternal.h"
@@ -138,6 +138,9 @@
 #include "MuT/NodeSkeletalMeshObjectReference.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
+#include "MuT/NodeMaterialObject.h"
+#include "MuT/NodeMaterialObjectParameter.h"
+#include "MuT/NodeMaterialObjectReference.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
@@ -366,11 +369,15 @@ namespace UE::Mutable::Private
 	FNodeType NodeMaterialSwitch::StaticType = FNodeType(Node::EType::MaterialSwitch, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialConditional::StaticType = FNodeType(Node::EType::MaterialConditional, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialVariation::StaticType = FNodeType(Node::EType::MaterialVariation, NodeMaterial::GetStaticType());
-	FNodeType NodeMaterialParameter::StaticType = FNodeType(Node::EType::MaterialParameter, NodeMaterial::GetStaticType());
+	FNodeType NodeMaterialConvert::StaticType = FNodeType(Node::EType::MaterialConvert, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialExternal::StaticType = FNodeType(Node::EType::MaterialExternal, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialSkeletalMeshObjectBreak::StaticType = FNodeType(Node::EType::MaterialSkeletalMeshObjectBreak, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialSkeletalMeshBreak::StaticType = FNodeType(Node::EType::MaterialSkeletalMeshBreak, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialModify::StaticType = FNodeType(Node::EType::MaterialModify, NodeMaterial::GetStaticType());
+
+	FNodeType NodeMaterialObject::StaticType = FNodeType(Node::EType::MaterialObject, Node::GetStaticType());
+	FNodeType NodeMaterialObjectParameter::StaticType = FNodeType(Node::EType::MaterialObjectParameter, NodeMaterialObject::GetStaticType());
+	FNodeType NodeMaterialObjectReference::StaticType = FNodeType(Node::EType::MaterialObjectReference, NodeMaterialObject::GetStaticType());
 	
 	FNodeType NodeImageMaterialBreak::StaticType = FNodeType(Node::EType::ImageMaterialBreak, NodeImage::GetStaticType());
 	FNodeType NodeScalarMaterialBreak::StaticType = FNodeType(Node::EType::ScalarMaterialBreak, NodeScalar::GetStaticType());

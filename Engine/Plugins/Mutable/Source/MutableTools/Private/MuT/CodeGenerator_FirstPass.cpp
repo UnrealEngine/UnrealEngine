@@ -20,7 +20,8 @@
 #include "MuT/NodeMaterialConditional.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialExternal.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialConvert.h"
+#include "MuT/NodeMaterialObject.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMaterialSwitch.h"
@@ -310,7 +311,11 @@ namespace UE::Mutable::Private
 		{
 			// Do nothing.
 		}
-		else if (Root->GetType()->IsA(NodeMaterialParameter::GetStaticType()))
+		else if (Root->GetType()->IsA(NodeMaterialConvert::GetStaticType()))
+		{
+			// Do nothing.
+		}
+		else if (Root->GetType()->IsA(NodeMaterialObject::GetStaticType()))
 		{
 			// Do nothing.
 		}

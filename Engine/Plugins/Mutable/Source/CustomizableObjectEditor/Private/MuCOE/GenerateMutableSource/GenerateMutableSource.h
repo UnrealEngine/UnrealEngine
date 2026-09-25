@@ -29,7 +29,7 @@
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMaterialConstant.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeExternal.h"
 #include "MuT/Table.h"
 #include "MuR/Skeleton.h"
@@ -652,7 +652,7 @@ struct FMutableGraphGenerationContext
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter>> GeneratedSkeletalMeshParameters;
 
 	/** Key is the Node Uid and the parameter name. */
-	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialObjectParameter>> GeneratedMaterialParameters;
 	
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter>> GeneratedAnimClassParameters;

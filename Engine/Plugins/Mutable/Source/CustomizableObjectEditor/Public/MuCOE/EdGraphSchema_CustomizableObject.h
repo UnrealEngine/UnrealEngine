@@ -48,6 +48,7 @@ public:
 	static UE_API const FName PC_Enum;
 	static UE_API const FName PC_Stack;
 	static UE_API const FName PC_Material;
+	static UE_API const FName PC_Material_Object;
 	static UE_API const FName PC_Wildcard;
 	static UE_API const FName PC_PoseAsset;
 	static UE_API const FName PC_Transform;

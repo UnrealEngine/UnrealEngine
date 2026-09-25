@@ -4,6 +4,7 @@
 
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceImage.h"
+#include "GenerateMutableSourceMaterialObject.h"
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "EdGraph/EdGraphPin.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -13,6 +14,7 @@
 #include "MuCOE/Nodes/CONodeBoolLogicOp.h"
 #include "MuCOE/Nodes/CONodeBoolPerPlatform.h"
 #include "MuCOE/Nodes/CONodeBoolNot.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMaterialParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "MuCOE/Nodes/CONodeBoolIsNull.h"
@@ -197,6 +199,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 			if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GeneratedNode = GenerateMutableSourceImage(LinkedNodePin, GenerationContext, -1))
 			{
 				check(GeneratedNode->GetType()->Type == UE::Mutable::Private::Node::EType::ImageObjectParameter);
+				Result->Parameter = GeneratedNode;
+			}
+		}
+		// Material Parameter
+		else if (LinkedNodePin->GetOwningNode()->IsA(UCustomizableObjectNodeMaterialParameter::StaticClass()))
+		{
+			check(LinkedNodePin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material_Object);
+
+			if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialObject> GeneratedNode = UE::Mutable::Private::GenerateMutableSourceMaterialObject(LinkedNodePin, GenerationContext))
+			{
+				check(GeneratedNode->GetType()->Type == UE::Mutable::Private::Node::EType::MaterialObjectParameter);
 				Result->Parameter = GeneratedNode;
 			}
 		}

@@ -268,6 +268,27 @@ namespace UE::Mutable::Private
 						break;
 					}
 				
+				case EDataType::StrongObject:
+				case EDataType::SoftObject:
+					{
+						if (Item.bEvaluate)
+						{
+							if (bool* Result = ResultsBool.Find(Item))
+							{
+								FStackValue Value;
+								Value.Set<bool>(*Result);
+
+								Stack.Push(Value);
+							}
+							else
+							{
+								bExecute = true;
+							}
+						}
+
+						break;
+					}
+
 				case EDataType::ExtensionData:
 				case EDataType::Color:
 				case EDataType::Projector:
@@ -283,8 +304,6 @@ namespace UE::Mutable::Private
 				case EDataType::Matrix:
 				case EDataType::LOD:
 				case EDataType::PrimitiveExpr:
-				case EDataType::StrongObject:
-				case EDataType::SoftObject:
 					break;
 
 				default:

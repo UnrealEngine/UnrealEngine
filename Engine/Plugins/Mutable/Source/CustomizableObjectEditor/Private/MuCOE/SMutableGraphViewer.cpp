@@ -90,6 +90,9 @@
 #include "MuT/NodeMatrixConditional.h"
 #include "MuT/NodeMatrixSwitch.h"
 #include "MuT/NodeSkeletalMeshObjectReference.h"
+#include "MuT/NodeMaterialConvert.h"
+#include "MuT/NodeMaterialObjectParameter.h"
+#include "MuT/NodeMaterialObjectReference.h"
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -309,11 +312,15 @@ static const char* MutableNodeNames[] =
 	"MaterialSwitch",
 	"MaterialConditional",
 	"MaterialVariation",
-	"MaterialParameter",
+	"MaterialConvert",
 	"MaterialExternal",
 	"MaterialSkeletalMeshObjectBreak",
 	"MaterialSkeletalMeshBreak",
 	"MaterialModify",
+
+	"MaterialObject",
+	"MaterialObjectParameter",
+	"MaterialObjectReference",
 
 	"ImageMaterialBreak",
 	"ScalarMaterialBreak",
@@ -1233,7 +1240,26 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 	
-	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialParameter::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialConvert::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMaterialConvert* NodeMaterialConvert = StaticCast<UE::Mutable::Private::NodeMaterialConvert*>(ParentNode);
+		AddChildFunc(NodeMaterialConvert->Object.get(), TEXT("MATERIAL OBJECT"));
+		for (const TPair<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>>& ImageParameter : NodeMaterialConvert->ImageParametersToCompile)
+		{
+			AddChildFunc(ImageParameter.Value.get(), FString::Printf(TEXT("IMAGE [%s] LAYER [%i]"), *ImageParameter.Key.ParameterName.ToString(), ImageParameter.Key.LayerIndex));
+		}
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialObjectParameter::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeMaterialObjectParameter* NodeMaterialObjectParameter = StaticCast<UE::Mutable::Private::NodeMaterialObjectParameter*>(ParentNode);
+		for (int32 RangeIndex = 0; RangeIndex < NodeMaterialObjectParameter->Ranges.Num(); RangeIndex++)
+		{
+			AddChildFunc(NodeMaterialObjectParameter->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
+		}
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialObjectReference::GetStaticType())
 	{
 		// Nothing to show
 	}

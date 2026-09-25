@@ -336,6 +336,7 @@ const FName UEdGraphSchema_CustomizableObject::PC_Bool("bool");
 const FName UEdGraphSchema_CustomizableObject::PC_Enum("enum");
 const FName UEdGraphSchema_CustomizableObject::PC_Stack("stack");
 const FName UEdGraphSchema_CustomizableObject::PC_Material("materialAsset");
+const FName UEdGraphSchema_CustomizableObject::PC_Material_Object("passThroughParameterMaterial");
 const FName UEdGraphSchema_CustomizableObject::PC_Wildcard("wildcard");
 const FName UEdGraphSchema_CustomizableObject::PC_PoseAsset("poseAsset");
 const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
@@ -350,7 +351,7 @@ const FName UEdGraphSchema_CustomizableObject::PSC_Material_Overlay("overlayMate
 
 // Add more pin types to this array if needed
 const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Object, PC_Component, PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture,
-	PC_Texture_Passthrough, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_Primitive };
+	PC_Texture_Passthrough, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_Material_Object, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_Primitive };
 
 
 // Node categories
@@ -834,6 +835,10 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		UCONodeBoolIsNull* TextureObjectIsNullNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolIsNull>();
 		TextureObjectIsNullNode->PinType = PC_Texture_Object;
 		AddNewNodeActionFiltered(TextureObjectIsNullNode, ContextMenuBuilder, GetPinCategoryFriendlyName(TextureObjectIsNullNode->PinType), GeneralGrouping, Filter);
+
+		UCONodeBoolIsNull* MaterialObjectIsNullNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolIsNull>();
+		MaterialObjectIsNullNode->PinType = PC_Material_Object;
+		AddNewNodeActionFiltered(MaterialObjectIsNullNode, ContextMenuBuilder, GetPinCategoryFriendlyName(MaterialObjectIsNullNode->PinType), GeneralGrouping, Filter);
 	}
 	
 	
@@ -1085,6 +1090,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UMaterialInterface::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_Material, Color);
+			PinCategoryColors.Add(PC_Material_Object, Color);
 		}
 		
 		{
@@ -1841,6 +1847,10 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Material");
 	}
+	else if (PinCategory == PC_Material_Object)
+	{
+		return TEXT("Passthrough Material");
+	}
 	else if (PinCategory == PC_Wildcard)
 	{
 		return TEXT("Wildcard");
@@ -1945,6 +1955,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCate
 	{
 		return LOCTEXT("Passthrough_Texture_Pin_FriendlyName", "Texture");
 	}
+	else if (PinCategory == PC_Material_Object)
+	{
+		return LOCTEXT("Passthrough_Material_Pin_FriendlyName", "Material");
+	}
 	else
 	{
 		return GetPinCategoryFriendlyName(PinCategory);
@@ -2042,6 +2056,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("Material_Asset_Pin_Category", "Material");
 	}
+	else if (PinCategory == PC_Material_Object)
+	{
+		return LOCTEXT("Passthrough_Material_Pin_Category", "Material Object");
+	}
 	else if (PinCategory == PC_Wildcard)
 	{
 		return LOCTEXT("Wildcard_Pin_Category", "Wildcard");
@@ -2102,6 +2120,7 @@ bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 		PinCategory == PC_Texture_Object ||
 		PinCategory == PC_SkeletalMesh_Passthrough ||
 		PinCategory == PC_SkeletalMesh_Object ||
+		PinCategory == PC_Material_Object ||
 		PinCategory == PC_AnimClass_Passthrough;
 }
 

@@ -126,7 +126,10 @@ namespace UE::Mutable::Private
 	class NodeMaterialSwitch;
 	class NodeMaterialConditional;
 	class NodeMaterialVariation;
-	class NodeMaterialParameter;
+	class NodeMaterialConvert;
+	class NodeMaterialObject;
+	class NodeMaterialObjectParameter;
+	class NodeMaterialObjectReference;
 	class NodeMeshApplyPose;
 	class NodeMeshClipDeform;
 	class NodeMeshClipMorphPlane;
@@ -796,7 +799,7 @@ namespace UE::Mutable::Private
 		void GenerateMaterial_Conditional(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialConditional* node);
 		void GenerateMaterial_Table(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialTable* node);
 		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
-		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
+		void GenerateMaterial_Convert(const FMaterialGenerationOptions&, FMaterialGenerationResult& Result, const NodeMaterialConvert*);
 		void GenerateMaterial_External(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialExternal* node);
     	void GenerateMaterial_BreakSkeletalMeshObject(const FMaterialGenerationOptions&, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshObjectBreak* InNode);
     	void GenerateMaterial_BreakSkeletalMesh(const FMaterialGenerationOptions&, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshBreak* InNode);
@@ -1056,6 +1059,27 @@ namespace UE::Mutable::Private
 		void GenerateSkeletalMeshObject_Reference(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshObjectReference*);
     	void GenerateSkeletalMeshObject_Switch(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectSwitch*);
     	void GenerateSkeletalMeshObject_Conditional(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConditional*);
+
+    	//-----------------------------------------------------------------------------------------
+    	// Material Object
+
+    	struct FMaterialObjectGenerationResult
+    	{
+    		Ptr<ASTOp> MaterialObjectOp;
+    	};
+
+    	typedef TMap<FGeneratedCacheKey, FMaterialObjectGenerationResult> FGeneratedMaterialObjectsMap;
+
+    	struct FGeneratedMaterialObjects
+    	{
+    		UE::FMutex Mutex;
+    		FGeneratedMaterialObjectsMap Map;
+    	};
+    	FGeneratedMaterialObjects GeneratedMaterialObjects;
+
+    	void GenerateMaterialObject(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const Ptr<const NodeMaterialObject>&);
+    	void GenerateMaterialObject_Parameter(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const NodeMaterialObjectParameter*);
+    	void GenerateMaterialObject_Reference(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const NodeMaterialObjectReference*);
 
     	//-----------------------------------------------------------------------------------------
     	// Anim Class

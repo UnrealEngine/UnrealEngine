@@ -6,6 +6,7 @@
 #include "Interfaces/ITextureFormat.h"
 
 #include "GenerateMutableSourceExternal.h"
+#include "GenerateMutableSourceMaterialObject.h"
 #include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
 #include "GenerateMutableSourceSkeletalMeshObject.h"
@@ -40,7 +41,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuT/NodeMaterialTable.h"
 #include "MuT/NodeMaterialVariation.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialConvert.h"
 #include "MuT/NodeMaterialModify.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
@@ -57,34 +58,22 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> GenerateMutableSourceMaterialParameter(const UEdGraphPin* Pin,
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConvert> GenerateMutableSourceMaterialParameter(const UEdGraphPin* Pin,
 	FMutableGraphGenerationContext& GenerationContext)
 {
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
 
 	CheckNode(*Pin, GenerationContext);
-	
+
 	UCustomizableObjectNodeParameter* ParameterNode = CastChecked<UCustomizableObjectNodeParameter>(Pin->GetOwningNode());
 
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> Result;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConvert> Result;
 
-	const FGeneratedParameterKey Key = { ParameterNode->NodeGuid, ParameterNode->GetParameterName(&GenerationContext.MacroNodesStack) };
-	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>* GeneratedMaterialParameter = GenerationContext.GeneratedMaterialParameters.Find(Key))
-	{
-		return GeneratedMaterialParameter->get();
-	}
-	
 	if (const UCustomizableObjectNodeMaterialParameter* MaterialParameterNode = Cast<UCustomizableObjectNodeMaterialParameter>(ParameterNode))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> MaterialNode = new UE::Mutable::Private::NodeMaterialParameter();
-		MaterialNode->Name = MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
-		MaterialNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
-		
-		GenerationContext.MaterialParameterDefaultValues.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), UE::Mutable::Private::LoadObject(MaterialParameterNode->DefaultValue));
-		GenerationContext.ParameterUIDataMap.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			MaterialParameterNode->ParamUIMetadata,
-			EMutableParameterType::Material));
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConvert> MaterialNode = new UE::Mutable::Private::NodeMaterialConvert();
+		MaterialNode->Object = UE::Mutable::Private::GenerateMutableSourceMaterialObjectParameter(*MaterialParameterNode, GenerationContext);
 
 		Result = MaterialNode;
 	}
@@ -97,8 +86,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> GenerateM
 	{
 		Result->SetMessageContext(ParameterNode);
 	}
-	
-	GenerationContext.GeneratedMaterialParameters.Add(Key, Result);
+
 	GenerationContext.GeneratedNodes.Add(ParameterNode);
 	
 	return Result;
@@ -650,7 +638,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 	else if (const UCustomizableObjectNodeMaterialParameter* MaterialParameterNode = Cast<UCustomizableObjectNodeMaterialParameter>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> MaterialNode = GenerateMutableSourceMaterialParameter(Pin, GenerationContext);
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConvert> MaterialNode = GenerateMutableSourceMaterialParameter(Pin, GenerationContext);
 
 		// Store the parameter that needs to be processed
 		const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();

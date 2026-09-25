@@ -60,6 +60,7 @@
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeSurfaceModifier.h"
@@ -277,8 +278,17 @@ namespace UE::Mutable::Private
 			FImageGenerationOptions ObjectOptions(-1, -1);
 			ObjectOptions.GenericOptions = Options;
 			GenerateImage(ObjectOptions, ObjectResult, ImageObjectParameter);
-			
+
 			OutResult.Op = ObjectResult.op;
+		}
+
+		else if (InNode->GetType()->IsA(NodeMaterialObjectParameter::GetStaticType()))
+		{
+			const NodeMaterialObjectParameter* MaterialObjectParameter = static_cast<const NodeMaterialObjectParameter*>(InNode.get());
+			FMaterialObjectGenerationResult ObjectResult;
+			GenerateMaterialObject(ObjectResult, Options, MaterialObjectParameter);
+
+			OutResult.Op = ObjectResult.MaterialObjectOp;
 		}
 		else
 		{

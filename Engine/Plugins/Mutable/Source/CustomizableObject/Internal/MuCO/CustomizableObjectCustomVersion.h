@@ -295,15 +295,17 @@ struct FCustomizableObjectCustomVersion
 		SkeletalMeshObjectMakeLODSettingsAsset, // Skeletal Mesh Object Make node LOD settings moved from FMutableLODSettings to a USkeletalMeshLODSettings asset.
 
 		MoveSkeletonToSkeletalMeshDependencies,
-		
+
 		SkeletalMeshTransformWithBoneTransformsPose,
+		
+		UVDensities,
 
 		FloatArithmeticOpMultipleInputs, // The Float Arithmetic Operation node accepts any number of input pins.
 
 		MergedBoolAndOrNodes, // The Bool AND and Bool OR nodes became the Bool Logic Operation node.
-		
-		UVDensities,
-		
+
+		MaterialObjectPin, // Added the Material Object output pin to the Material Constant and Material Parameter nodes.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

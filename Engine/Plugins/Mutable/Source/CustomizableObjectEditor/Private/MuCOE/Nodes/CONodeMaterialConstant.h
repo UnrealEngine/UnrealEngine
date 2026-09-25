@@ -34,6 +34,9 @@ public:
 
 	UPROPERTY()
 	FEdGraphPinReference MaterialPin;
+
+	UPROPERTY()
+	FEdGraphPinReference MaterialObjectPin;
 };
 
 #undef UE_API

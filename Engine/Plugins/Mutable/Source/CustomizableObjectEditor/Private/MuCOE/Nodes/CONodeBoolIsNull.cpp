@@ -3,6 +3,7 @@
 #include "CONodeBoolIsNull.h"
 
 #include "CustomizableObjectNodeExposePin.h"
+#include "CustomizableObjectNodeMaterialParameter.h"
 #include "CustomizableObjectNodeReroute.h"
 #include "CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "CustomizableObjectNodeTexture.h"
@@ -50,8 +51,9 @@ bool UCONodeBoolIsNull::CanConnect(const UEdGraphPin* InInputPin, const UEdGraph
 	{
 		const FName OtherPinCategory = InOutputPin->PinType.PinCategory;
 		
-		if (ConnectedNode->IsA(UCustomizableObjectNodeSkeletalMeshParameter::StaticClass()) || 
-			ConnectedNode->IsA(UCustomizableObjectNodeTextureParameter::StaticClass()))
+		if (ConnectedNode->IsA(UCustomizableObjectNodeSkeletalMeshParameter::StaticClass()) ||
+			ConnectedNode->IsA(UCustomizableObjectNodeTextureParameter::StaticClass()) ||
+			ConnectedNode->IsA(UCustomizableObjectNodeMaterialParameter::StaticClass()))
 		{
 			bOutIsOtherNodeBlocklisted = false;
 			bOutArePinsCompatible = OtherPinCategory == PinType;
