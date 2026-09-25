@@ -86,6 +86,8 @@ public:
 	TSharedPtr<FUICommandList> CommandList;
 
 	TSharedPtr<FChooserTableViewModel> ChooserViewModel;
+	// root chooser whose refresh delegates this widget is bound to
+	TWeakObjectPtr<UChooserTable> BoundChooser;
 	TArray<TSharedPtr<FChooserTableRow>> TableRows;
 };
 

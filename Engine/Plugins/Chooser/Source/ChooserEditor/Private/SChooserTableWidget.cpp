@@ -230,21 +230,11 @@ namespace UE::ChooserEditor
 
 		BindCommands(InArgs._Commands);
 
-		ChooserViewModel->RefreshTableRowsDelegate = FRefreshTable::CreateLambda([WeakPtr = AsWeak()]()
-		{
-			if (TSharedPtr<SWidget> Ptr = WeakPtr.Pin())
-			{
-				StaticCastSharedPtr<SChooserTableWidget>(Ptr)->UpdateTableRows();
-			}
-		});
-
-		ChooserViewModel->RefreshTableColumnsDelegate = FRefreshTable::CreateLambda([WeakPtr = AsWeak()]()
-		{
-			if (TSharedPtr<SWidget> Ptr = WeakPtr.Pin())
-			{
-				StaticCastSharedPtr<SChooserTableWidget>(Ptr)->UpdateTableColumns();
-			}
-		});
+		// bind to the root chooser so that all editors open on the same asset refresh when any of them makes changes
+		UChooserTable* RootChooser = ChooserViewModel->GetRootChooser();
+		BoundChooser = RootChooser;
+		RootChooser->RowsChanged.AddSP(this, &SChooserTableWidget::UpdateTableRows);
+		RootChooser->ColumnsChanged.AddSP(this, &SChooserTableWidget::UpdateTableColumns);
 
 		ChooserViewModel->SelectRowsDelegate = FSelectRows::CreateLambda([WeakPtr = AsWeak()](TConstArrayView<int32> Rows)
 		{
@@ -311,6 +301,11 @@ namespace UE::ChooserEditor
 
 	SChooserTableWidget::~SChooserTableWidget()
 	{
+		if (UChooserTable* RootChooser = BoundChooser.Get())
+		{
+			RootChooser->RowsChanged.RemoveAll(this);
+			RootChooser->ColumnsChanged.RemoveAll(this);
+		}
 	}
 
 

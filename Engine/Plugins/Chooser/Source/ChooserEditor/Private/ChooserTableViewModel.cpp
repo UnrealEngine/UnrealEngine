@@ -126,7 +126,6 @@ void FChooserTableViewModel::OnObjectsTransacted(UObject* Object, const FTransac
 		if (GetChooser() == RowDetails->Chooser)
 		{
 			QueueRowTransaction(RowDetails);
-			
 		}
 	}
 }
@@ -377,7 +376,7 @@ int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 
 void FChooserTableViewModel::UpdateTableColumns()
 {
-	RefreshTableColumnsDelegate.ExecuteIfBound();
+	RootChooser->ColumnsChanged.Broadcast();
 }
 
 void FChooserTableViewModel::QueueRowTransaction(UChooserRowDetails* RowDetails)
@@ -510,7 +509,7 @@ void FChooserTableViewModel::RefreshRowSelectionDetails()
 
 void FChooserTableViewModel::UpdateTableRows()
 {
-	RefreshTableRowsDelegate.ExecuteIfBound();
+	RootChooser->RowsChanged.Broadcast();
 }
 
 void FChooserTableViewModel::DeleteColumn(int32 Index)

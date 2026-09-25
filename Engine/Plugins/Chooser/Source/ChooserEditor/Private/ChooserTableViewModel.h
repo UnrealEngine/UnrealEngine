@@ -38,7 +38,6 @@ namespace UE::ChooserEditor
 	class SNestedChooserTree;
 	struct FChooserTableRow;
 
-	DECLARE_DELEGATE(FRefreshTable);
 	DECLARE_DELEGATE_OneParam(FSelectRows, TConstArrayView<int32>);
 
 	class FChooserTableViewModel : public IChooserTableViewModel, public IChooserTableWidgetInterface, public FSelfRegisteringEditorUndoClient
@@ -174,8 +173,6 @@ namespace UE::ChooserEditor
 		
 		FOpenObject OpenObjectDelegate;
 		FShowDetails ShowDetailsDelegate;
-		FRefreshTable RefreshTableColumnsDelegate;
-		FRefreshTable RefreshTableRowsDelegate;
 		FSelectRows SelectRowsDelegate;
 		
 		UChooserTable* CopyColumnInternal(int32 ColumnIndex);
