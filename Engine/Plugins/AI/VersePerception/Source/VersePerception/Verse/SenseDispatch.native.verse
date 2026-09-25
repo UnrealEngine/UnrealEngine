@@ -1,0 +1,59 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Native }
+using { /Verse.org/SceneGraph }
+using { /Verse.org/Simulation }
+
+@doc("Raise a detector's dispatch-queue wake event so its OnSimulate drain loop resumes. Declared <reads> so a transactional producer may call it: event.Signal carries no_rollback and is illegal from <transacts>, so the native body performs the Signal outside the effect checker's view.")
+@experimental
+@available{MinUploadedAtFNVersion := 4300}
+SignalWake<native><internal>(Wake:event())<reads>:void
+
+@doc("Per-detector queue of (Receiver, Event) deliveries. Enqueue from a detection callback (in-transaction); Drain from OnSimulate (out-of-transaction).")
+@experimental
+@available{MinUploadedAtFNVersion := 4300}
+sense_dispatch_queue<internal> := class:
+    # (Receiver, Event) pairs awaiting delivery.
+    var Pending<private>:[]tuple(entity, scene_event) = array{}
+
+    # A plain event suffices: the loop only awaits, and the raise happens in C++.
+    WakeEvent<private>:event() = event(){}
+    
+    # Latches a wake raised while the loop was awake, so none is lost between WaitForWork and the
+    # next Await.
+    var Woken<private>:logic = false
+
+    @doc("Queue an event for delivery to Receiver on the next drain, and wake the owning detector's OnSimulate loop. Transactional: safe to call from a detection callback inside its enclosing transaction (a var write rolls back with the transaction if it aborts).")
+    Enqueue<internal>(Receiver:entity, Event:scene_event)<transacts>:void =
+        set Pending = Pending + array{(Receiver, Event)}
+        Wake()
+
+    @doc("Raise the owning detector's OnSimulate loop. Enqueue calls this; owners also call it directly for non-delivery work that must run outside a transaction (touch's listener reconcile).")
+    Wake<internal>()<transacts>:void =
+        set Woken = true
+        SignalWake(WakeEvent)
+
+    @doc("Park until woken, then yield one tick. The Sleep is load-bearing: Signal resumes awaiting tasks synchronously inside the signaller's transaction, and everything the caller does next (SendDown, collide-event Subscribe/Cancel) is no_rollback. Woken is cleared BEFORE the Sleep so a wake arriving during the yield is not swallowed.")
+    WaitForWork<internal>()<suspends>:void =
+        if (not Woken?):
+            WakeEvent.Await()
+        set Woken = false
+        Sleep(0.0)
+
+    @doc("Drop every undelivered event without sending it. For end-of-simulation, where the queued receivers belong to a session that is going away.")
+    Clear<internal>():void =
+        set Pending = array{}
+
+    @doc("Drop every queued delivery for one receiver, leaving other receivers' deliveries in place. For a receiver whose last subscription has been cancelled, so it is not handed events queued before the cancel.")
+    RemoveFor<internal>(Receiver:entity)<transacts>:void =
+        var Kept:[]tuple(entity, scene_event) = array{}
+        for (Delivery : Pending):
+            if (not (Delivery(0) = Receiver)):
+                set Kept = Kept + array{Delivery}
+        set Pending = Kept
+
+    @doc("Deliver every queued event via Receiver.SendDown, then clear the queue. Call from OnSimulate (a <suspends> context, outside any transaction) because SendDown is not <transacts>.")
+    Drain<internal>():void =
+        for (Delivery : Pending):
+            Delivery(0).SendDown(Delivery(1))
+        set Pending = array{}
