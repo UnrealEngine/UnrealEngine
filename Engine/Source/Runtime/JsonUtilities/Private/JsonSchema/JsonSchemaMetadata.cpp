@@ -317,6 +317,13 @@ namespace UE::JsonSchema::Metadata
 		// This is an struct property. This needs to become a JSON object.
 		if (const UScriptStruct* ScriptStruct = StructProperty->Struct)
 		{
+			// An unlinked struct has no valid size or layout to construct an instance from.
+			if (ScriptStruct->GetStructureSize() <= 0)
+			{
+				return false;
+			}
+			const_cast<UScriptStruct*>(ScriptStruct)->PrepareCppStructOps();
+
 			const int32 StructMemorySize = ScriptStruct->GetStructureSize();
 			uint8* StructMemory = static_cast<uint8*>(FMemory_Alloca_Aligned(StructMemorySize,
 				ScriptStruct->GetMinAlignment()));
@@ -649,6 +656,12 @@ namespace UE::JsonSchema::Metadata
 		const UScriptStruct* OwnerStruct, const FProperty* Property, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const TSharedRef<FJsonObject>& OutPropertyMetadata)
 	{
+		// An unlinked struct has no valid size or layout to construct an instance from.
+		if (OwnerStruct->GetStructureSize() <= 0)
+		{
+			return;
+		}
+		const_cast<UScriptStruct*>(OwnerStruct)->PrepareCppStructOps();
 		const FStructOnScope DefaultInstance(OwnerStruct);
 		if (!DefaultInstance.IsValid())
 		{
