@@ -416,9 +416,9 @@ void Main(
 	ApplyPixelDepthOffsetForMobileBasePass(MaterialParameters, PixelMaterialInputs, OutDepth);
 #endif
 	  
-// Adreno's GLSL compiler asserts (!KILLSeen && "Bary after KILL instruction") when a barycentric-interpolated read is scheduled after the opacity-mask discard 
-// On GLES, defer the masked/LOD clip to the end of the shader so the KILL is emitted after every interpolant read and no barycentric fetch can follow it. 
-#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && !COMPILER_GLSL_ES3_1
+// Adreno's shader compiler asserts (!KILLSeen && "Bary after KILL instruction") when an interpolant read is scheduled after discard.
+// On GLES and Vulkan ES3.1, defer masked/LOD clipping until after the interpolant reads.
+#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && !(COMPILER_GLSL_ES3_1 || VULKAN_PROFILE)
 	//Clip if the blend mode requires it.
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 #endif
@@ -1355,8 +1355,8 @@ void Main(
 	#endif
 #endif
 
-#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && COMPILER_GLSL_ES3_1
-	// On GLES the masked/LOD clip only happens here so the KILL is emitted after every interpolant is read
+#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && (COMPILER_GLSL_ES3_1 || VULKAN_PROFILE)
+	// On GLES and Vulkan ES3.1, KILL must follow the interpolant reads.
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 #endif
 
