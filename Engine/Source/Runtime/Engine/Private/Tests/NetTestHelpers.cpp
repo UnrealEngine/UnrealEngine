@@ -871,12 +871,70 @@ FScopedCVarOverrideFloat::~FScopedCVarOverrideFloat()
 
 //------------------------------------------------------------------------
 
+static TAutoConsoleVariable<int32> CVarNetTestUseInMemoryTransport(
+	TEXT("net.Test.UseInMemoryTransport"),
+	1,
+	TEXT("When enabled, net test worlds route the GameNetDriver through the in-memory loopback transport for deterministic packet delivery. Set to 0 to run over real UDP loopback sockets."));
+
+FScopedGameNetDriverOverride::FScopedGameNetDriverOverride()
+{
+	if (GEngine == nullptr || CVarNetTestUseInMemoryTransport.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+
+	// Proxy drivers must swap together with the game driver or the kernel and in-memory port namespaces mix
+	const TPair<FName, FName> InMemoryDriverClasses[] = {
+		{ NAME_GameNetDriver, FName("/Script/OnlineSubsystemUtils.InMemoryNetDriver") },
+		{ FName("ProxyNetDriver"), FName("/Script/MultiServerReplication.InMemoryProxyNetDriver") },
+		{ FName("ProxyBackendNetDriver"), FName("/Script/MultiServerReplication.InMemoryProxyBackendNetDriver") },
+	};
+
+	for (FNetDriverDefinition& Definition : GEngine->NetDriverDefinitions)
+	{
+		for (const TPair<FName, FName>& Override : InMemoryDriverClasses)
+		{
+			if (Definition.DefName == Override.Key)
+			{
+				// DriverClassNameFallback stays untouched so a missing driver class falls back to the real driver
+				SavedDriverClassNames.Emplace(Definition.DefName, Definition.DriverClassName);
+				Definition.DriverClassName = Override.Value;
+				break;
+			}
+		}
+	}
+}
+
+FScopedGameNetDriverOverride::~FScopedGameNetDriverOverride()
+{
+	if (SavedDriverClassNames.IsEmpty() || GEngine == nullptr)
+	{
+		return;
+	}
+
+	for (FNetDriverDefinition& Definition : GEngine->NetDriverDefinitions)
+	{
+		for (const TPair<FName, FName>& Saved : SavedDriverClassNames)
+		{
+			if (Definition.DefName == Saved.Key)
+			{
+				Definition.DriverClassName = Saved.Value;
+				break;
+			}
+		}
+	}
+}
+
+//------------------------------------------------------------------------
+
 FScopedTestSettings::FScopedTestSettings()
 	: AddressResolutionDisabled(TEXT("net.IpConnectionDisableResolution"), 1)
 	, BandwidthThrottlingDisabled(TEXT("net.DisableBandwithThrottling"), 1)
 	, RepGraphBandwidthThrottlingDisabled(TEXT("Net.RepGraph.DisableBandwithLimit"), 1)
 	, RandomNetUpdateDelayDisabled(TEXT("net.DisableRandomNetUpdateDelay"), 1)
 	, GameplayDebuggerDisabled(TEXT("GameplayDebugger.AutoCreateGameplayDebuggerManager"), 0)
+	, SendTasksDisabled(TEXT("net.IpConnectionUseSendTasks"), 0)
+	, ReceiveThreadDisabled(TEXT("net.IpNetDriverUseReceiveThread"), 0)
 #if WITH_EDITOR
 	, ClientsShareAudioDevice(TEXT("au.ForcePieClientsToShareAudio"), 1)
 #endif

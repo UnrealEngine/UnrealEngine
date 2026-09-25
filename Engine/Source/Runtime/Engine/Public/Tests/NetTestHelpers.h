@@ -100,6 +100,24 @@ private:
 };
 
 /**
+ * Scoped override that swaps the GameNetDriver and proxy driver definitions to the in-memory loopback transport.
+ */
+class [[nodiscard]] FScopedGameNetDriverOverride
+{
+public:
+	ENGINE_API FScopedGameNetDriverOverride();
+	ENGINE_API ~FScopedGameNetDriverOverride();
+
+	FScopedGameNetDriverOverride(FScopedGameNetDriverOverride&&) = delete;
+	FScopedGameNetDriverOverride(const FScopedGameNetDriverOverride&) = delete;
+	FScopedGameNetDriverOverride& operator=(FScopedGameNetDriverOverride&&) = delete;
+	FScopedGameNetDriverOverride& operator=(const FScopedGameNetDriverOverride&) = delete;
+
+private:
+	TArray<TPair<FName, FName>> SavedDriverClassNames;
+};
+
+/**
 * Sets and restores  cvars needed to use FNetTestWorldInstances within a scope.
 * Meant to be used within a single function.
 */
@@ -120,9 +138,13 @@ private:
 	FScopedCVarOverrideInt RepGraphBandwidthThrottlingDisabled;
 	FScopedCVarOverrideInt RandomNetUpdateDelayDisabled;
 	FScopedCVarOverrideInt GameplayDebuggerDisabled;
+	FScopedCVarOverrideInt SendTasksDisabled;
+	FScopedCVarOverrideInt ReceiveThreadDisabled;
 #if WITH_EDITOR
 	FScopedCVarOverrideInt ClientsShareAudioDevice;
 #endif
+
+	FScopedGameNetDriverOverride GameNetDriverOverride;
 
 	FDelegateHandle NetDriverCreatedHandle;
 };
