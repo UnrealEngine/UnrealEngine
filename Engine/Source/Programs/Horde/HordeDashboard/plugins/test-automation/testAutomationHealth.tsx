@@ -1062,7 +1062,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                         style={{ display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 0 }}>
 
                 <Stack grow style={{width: '100%', minHeight: 0}}>
-                    <TestIssuesSplitPanel handler={handler} status={testStatus}  />
+                    <TestIssuesSplitPanel handler={handler} status={testStatus} heightStorageKey="health-pivot" />
                 </Stack>
 
                     </PivotItem>

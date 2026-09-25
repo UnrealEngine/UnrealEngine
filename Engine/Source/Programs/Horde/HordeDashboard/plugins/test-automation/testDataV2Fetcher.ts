@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestAuditsV2, getTestDataV2, getTestIssues, GetTestIssuesResponse, GetTestMetadataResponse, GetTestNameResponse, getTestNamesV2, getTestPhaseOutcomesCrossStream, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, getTestRecipesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, patchTestIssueLink, PatchTestIssueRequest, patchTestIssueUnlink, PhaseSessionDetailsResponse, postTestAuditV2, TestAuditPost, TestAuditResponse, TestData, TestOutcome, TestRecipeResponse, TestSessionDetailsResponse } from "./api";
+import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestAuditsV2, getTestDataV2, getTestIssue, getTestIssues, GetTestIssuesResponse, GetTestMetadataResponse, GetTestNameResponse, getTestMetadataV2, getTestNamesV2, getTestPhaseOutcomesCrossStream, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, getTestRecipesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, patchTestIssueLink, PatchTestIssueRequest, patchTestIssueUnlink, PhaseSessionDetailsResponse, postTestAuditV2, TestAuditPost, TestAuditResponse, TestData, TestOutcome, TestRecipeResponse, TestSessionDetailsResponse } from "./api";
 import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef, PhaseSessionResult, TestPhaseRef, TestMetaStatus, TestSessionDetails, TestPhaseStatus, DeviceRef, TestVersionFetcher, TestRecipeRef, TestAudit, TestAuditRecords } from "./testData"
 import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from "./testIssue"
 import { EventEntry } from "./testEventsModel";
@@ -305,6 +305,16 @@ export class TestDataV2 implements TestVersionFetcher {
         return await getJobStepTestDataV2(jobId, stepId)
     }
 
+    async fetchTestNames(testIds: string[]): Promise<TestNameRef[]> {
+        const responses = await getTestNamesV2(testIds);
+        return responses.map(r => this.createTestNameRef(r));
+    }
+
+    async fetchTestPhaseNames(testIds: string[]): Promise<Map<string, TestPhaseRef[]>> {
+        const responses = await getTestPhasesV2(testIds);
+        return new Map(responses.map(test => [test.testId, test.phases.map(p => this.createPhaseRef(p))]));
+    }
+
     async fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKeys: string[], weeks: number): Promise<boolean> {
 
         const streamId = streamRef.id;
@@ -470,6 +480,24 @@ export class TestDataV2 implements TestVersionFetcher {
 
     }
 
+    async fetchTestIssue(storage: ITestIssueData, issueId: string): Promise<TestIssueProxy | undefined> {
+
+        const response = await getTestIssue(issueId);
+        const item = this.createTestIssueInternal(response);
+
+        // reuse the known proxy so views keep pointing at a live object
+        const known = storage.getTestIssue(issueId) as TestIssueProxyV2 | undefined;
+        if (known) {
+            known.reload(item);
+            known.indexToStorage(storage);
+            return known;
+        }
+
+        const issue = new TestIssueProxyV2(item);
+        issue.indexToStorage(storage);
+        return issue;
+    }
+
     async postNewTestIssue(storage: ITestIssueData, issue: TestIssue) {
         if (!!issue.id) {
             console.error(`Test issue is not new, an id was already set: ${issue.id}`);
@@ -491,9 +519,17 @@ export class TestDataV2 implements TestVersionFetcher {
         const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute))
 
         const response = await getTestPhaseOutcomesCrossStream(streamId, phase.id, minQueryDate.toISOString());
+        const relevant = response.filter(item => streamId === item.streamId && item.phaseId === phase.id);
 
-        return response
-            .filter(item => streamId === item.streamId && item.phaseId === phase.id && this.metadataRefMap.has(item.metaId))
+        // metadataRefMap is otherwise only primed by browsing a stream's own tests, so fetch unseen ids directly
+        const missingMetaIds = Array.from(new Set(relevant.map(item => item.metaId).filter(id => !this.metadataRefMap.has(id))));
+        if (missingMetaIds.length) {
+            const metadataResponses = await getTestMetadataV2(missingMetaIds);
+            metadataResponses.forEach(entry => this.createMetadataRef(entry));
+        }
+
+        return relevant
+            .filter(item => this.metadataRefMap.has(item.metaId))
             .map(item => {
                 const output = new TestPhaseOutcomeChain(streamId, phase, this.metadataRefMap.get(item.metaId)!);
                 item.chain?.forEach(chain => output.addEntry(chain.streamId, chain.outcome, chain.errorFingerprint, chain.commitId, chain.testDataId));

@@ -1,20 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CommandBar, CommandBarButton, FontIcon, HoverCard, HoverCardType, ICommandBarItemProps, IconButton, IContextualMenuItem, IPlainCardProps, Label, Link, MessageBar, MessageBarType, mergeStyles, Spinner, SpinnerSize, Stack, Text, DirectionalHint } from "@fluentui/react";
+import { CommandBar, CommandBarButton, DefaultButton, FontIcon, HoverCard, HoverCardType, ICommandBarItemProps, IconButton, IContextualMenuItem, IPlainCardProps, Label, Link, MessageBar, MessageBarType, mergeStyles, Modal, PrimaryButton, Spinner, SpinnerSize, Stack, Text, TextField, DirectionalHint } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MetadataRef, TestPhaseRef, TestPhaseStatus } from "./testData";
 import { TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { EditableTextField, getPhaseOutcomeColor, getStatusColors, getPhaseOutcomeRate } from "./testAutomationCommon";
+import { DomainNameColors, EditableTextField, getPhaseOutcomeColor, getStatusColors, getPhaseOutcomeRate } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
+import { getHordeStyling } from "horde/styles/Styles";
 import { TestPhaseOutcome } from "./api";
 import { PhaseEventsPane } from "./testAutomationEvents";
 import { JobContext } from "./phaseCompare";
 import { ChangeButton } from "horde/components/ChangeButton";
 import { getHordeTheme } from "horde/styles/theme";
 import { TestIssueContext, issueStyles, getCustomClasses, sectionTitleBackground, sectionTitleEdge } from "./testAutomationIssueContext";
-import { ConfirmChangeIssueModal, AssociateExternalIssueModal, NavigateToIssueFn, TestIssueStatus, TestIssueDisplayName, TestIssueSummary, TestIssueRelatedHint } from "./testAutomationIssueList";
+import { ConfirmChangeIssueModal, AssociateExternalIssueModal, NavigateToIssueFn, TestIssueStatus, TestIssueDisplayName, TestIssueDisplayNameSimple, TestIssueSummary, TestIssueRelatedHint } from "./testAutomationIssueList";
 
 const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onIssueChange?: (issue?: TestIssueType) => void }> = observer(({ issue, statusContext, onIssueChange }) => {
     const [externalAssociationShown, setExternalAssociationShown] = useState<boolean>(false);
@@ -844,4 +845,270 @@ export const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusConte
                     <TestIssuePhaseResults issue={issue} statusContext={statusContext} onIssueSelect={onIssueSelect} key={`i=${issue.key}`}/>
                 </Stack>
             </Stack>
+});
+
+export const getProjectSeedStreams = (): string[] => {
+    return projectStore.projects
+        .map(p => p.streams?.find(s => s.name === "Main")?.id ?? p.streams?.at(0)?.id)
+        .filter((id): id is string => !!id);
+};
+
+const getStreamName = (streamId: string): string => {
+    return projectStore.projects.flatMap(p => p.streams ?? []).find(s => s.id === streamId)?.name ?? streamId;
+};
+
+// slimmed down AssociateExternalIssueModal without its TestIssueContext needs, for TestIssueDetailsCompact
+const AssociateExternalIssueModalCompact: React.FC<{ issue: TestIssueProxy, onClose: () => void }> = ({ issue, onClose }) => {
+    const [issueKey, setIssueKey] = useState(issue.externalIssueKey ?? "");
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState<string | undefined>();
+    const { hordeClasses } = getHordeStyling();
+    const provider = dashboard.externalIssueService?.name;
+
+    const associate = async () => {
+        let key = issueKey.trim();
+        if (key.toLowerCase().startsWith("http")) {
+            try {
+                const path = new URL(key).pathname.split("/");
+                key = path.length > 1 ? path[path.length - 1] : "";
+            } catch {
+                key = "";
+            }
+        }
+        if (!key || !key.match(/^[A-Z]{2,}-\d+$/)) {
+            setError(`Please provide a valid ${provider} issue key, for example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`);
+            return;
+        }
+        setSubmitting(true);
+        issue.externalIssueKey = key;
+        const saved = await issue.commit();
+        setSubmitting(false);
+        if (!saved) {
+            setError("Failed to save the association. The change is kept locally, retry to save it.");
+            return;
+        }
+        onClose();
+    };
+
+    return <Modal className={hordeClasses.modal} isOpen={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 500, top: "24px", position: "absolute" } }} onDismiss={onClose}>
+        <Stack horizontal verticalAlign="center" styles={{ root: { padding: 8 } }}>
+            <Stack.Item grow><Text variant="mediumPlus">{provider}: Associate Issue</Text></Stack.Item>
+            <IconButton iconProps={{ iconName: 'Cancel' }} ariaLabel="Close popup modal" onClick={onClose} />
+        </Stack>
+        {!!error &&
+            <MessageBar messageBarType={MessageBarType.error} onDismiss={() => setError(undefined)} isMultiline={false}>{error}</MessageBar>
+        }
+        <Stack tokens={{ childrenGap: 16 }} styles={{ root: { padding: "12px 16px" } }}>
+            <TextField label={`${provider} Issue Key`} placeholder={`Example: UE-12345 or ${dashboard.externalIssueService?.url}/browse/UE-12345`} autoComplete="off"
+                value={issueKey} onChange={(_, v) => setIssueKey(v ?? "")} />
+            <Stack horizontal tokens={{ childrenGap: 12 }} horizontalAlign="end">
+                <PrimaryButton text="Associate" disabled={submitting} onClick={associate} />
+                <DefaultButton text="Cancel" disabled={submitting} onClick={onClose} />
+            </Stack>
+        </Stack>
+    </Modal>;
+};
+
+// what we know about a phase's reproduction: its identity plus everywhere it's currently failing
+export type PhaseInfo = {
+    ref: TestPhaseRef;
+    streams: Set<string>;
+    sessionId?: string;
+    outcome: TestPhaseOutcome;
+    metas: Set<MetadataRef>;
+};
+
+// compact TestIssueDetails without a TestIssueContext, for pages with no single stream/test to scope one to
+export const TestIssueDetailsCompact: React.FC<{ issue: TestIssueProxy, testNames: Map<string, string>, phases: Map<string, PhaseInfo>, streamsResolved: boolean }> = observer(({ issue, testNames, phases, streamsResolved }) => {
+
+    const [saveError, setSaveError] = useState<string | undefined>();
+    const [externalAssociationShown, setExternalAssociationShown] = useState(false);
+    const [confirmRemoveExternalShown, setConfirmRemoveExternalShown] = useState(false);
+
+    const theme = getHordeTheme();
+    const customClasses = getCustomClasses();
+
+    const testIds = useMemo(() => Array.from(new Set(issue.phases?.map(p => p.testId) ?? [])), [issue]);
+
+    // no TestIssueContext to derive this from, so mirror getPhaseCount: phases still reproducing right now
+    const phaseCount = useMemo(() => Array.from(phases.values()).filter(info => info.streams.size > 0).length, [phases]);
+
+    // colors phase/project tags the same way PhaseResultDetails does, scoped to just what we're showing here
+    const streamColors = useMemo(() => {
+        const colors = new DomainNameColors();
+        const streamIds = Array.from(new Set(Array.from(phases.values()).flatMap(info => Array.from(info.streams))));
+        const projectNames = streamIds.map(id => projectStore.projectByStreamId(id)?.name).filter((n): n is string => !!n);
+        colors.setDomain(projectNames.concat(streamIds.map(id => getStreamName(id))));
+        return colors;
+    }, [phases]);
+
+    // no stream context of our own, so fall back to a project seed stream
+    useEffect(() => {
+        if (!issue.externalIssueKey || !dashboard.externalIssueService) {
+            return;
+        }
+        const streamId = phases.values().next().value?.streams.values().next().value ?? getProjectSeedStreams().at(0);
+        if (!streamId) {
+            return;
+        }
+        testIssueHandler.queryExternalIssues(streamId, [issue.externalIssueKey])
+            .catch(reason => console.error(`Failed to query external issue state: ${reason}`));
+    }, [issue, issue.externalIssueKey, phases]);
+
+    // mirrors TestIssueDetails' commit helper, minus statusContext pause/resume
+    const commitIssue = useCallback((apply: () => void, whatFailed: string) => {
+        apply();
+        setSaveError(undefined);
+        return issue.commit()
+            .then(saved => { if (!saved) setSaveError(`Failed to ${whatFailed}. The change is kept locally, retry to save it.`); })
+            .catch(reason => setSaveError(`Failed to ${whatFailed}: ${reason}. The change is kept locally, retry to save it.`));
+    }, [issue]);
+
+    const externalList: IContextualMenuItem[] = [];
+    if (dashboard.externalIssueService) {
+        if (issue.externalIssueKey) {
+            externalList.push({
+                key: 'external_issue_view',
+                text: `View Issue`,
+                iconProps: { iconName: "Share" },
+                href: `${dashboard.externalIssueService.url}/browse/${issue.externalIssueKey}`,
+                target: "_blank",
+                style: { color: "unset", height: 25 }
+            });
+            externalList.push({
+                key: 'external_issue_remove',
+                iconProps: { iconName: "Delete" },
+                text: `Remove`,
+                style: { height: 25 },
+                onClick: () => setConfirmRemoveExternalShown(true)
+            });
+        }
+        externalList.push({
+            key: 'external_issue_associate',
+            iconProps: { iconName: "Link" },
+            text: `Associate Issue`,
+            style: { height: 25 },
+            onClick: () => setExternalAssociationShown(true)
+        });
+    }
+
+    const externalItems: ICommandBarItemProps[] = !externalList.length ? [] : [
+        {
+            key: 'external_items',
+            text: dashboard.externalIssueService?.name ?? "???",
+            style: { height: 19, fontSize: 11 },
+            iconProps: { iconName: "Tag" },
+            subMenuProps: { items: externalList }
+        }
+    ];
+
+    return <Stack style={{ padding: 12 }}>
+        {externalAssociationShown &&
+            <AssociateExternalIssueModalCompact issue={issue} onClose={() => setExternalAssociationShown(false)} />
+        }
+        {confirmRemoveExternalShown &&
+            <ConfirmChangeIssueModal
+                title={`Remove ${dashboard.externalIssueService?.name ?? "???"}`}
+                text='Are you sure you want to remove this association?'
+                textButton="Remove"
+                onClick={() => commitIssue(() => { issue.externalIssueKey = undefined }, "remove the association")}
+                onClose={() => setConfirmRemoveExternalShown(false)}
+            />
+        }
+        <Stack tokens={{ childrenGap: 8 }}>
+            <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 10 }} style={{ paddingBottom: 3, borderBottom: `1px solid ${theme.palette.neutralLight}` }}>
+                <Stack style={{ minWidth: 60 }}>
+                    <TestIssueStatus issue={issue} phaseCount={streamsResolved ? phaseCount : undefined} />
+                </Stack>
+                <TestIssueDisplayNameSimple issue={issue} />
+                {!!externalItems.length &&
+                    <CommandBar className={customClasses.actionBarAlt} styles={{ root: { height: 19, padding: 0, backgroundColor: "unset" } }} items={externalItems} onReduceData={() => undefined} />
+                }
+                <Stack grow />
+            </Stack>
+            {!!saveError &&
+                <MessageBar messageBarType={MessageBarType.error} isMultiline={false} onDismiss={() => setSaveError(undefined)}>
+                    {saveError}
+                </MessageBar>
+            }
+            <EditableTextField key={`s-${issue.key}-${issue.updated}`} label="Summary" text={issue.summary}
+                onChange={(value) => commitIssue(() => { issue.summary = value }, "save the summary")}
+                placeholder="add a summary" disableMarkdown={true} />
+            <EditableTextField key={`n-${issue.key}-${issue.updated}`} label="Notes" text={issue.notes}
+                onChange={(value) => commitIssue(() => { issue.notes = value }, "save the notes")}
+                placeholder="add notes" multiline={true} />
+            {!!testIds.length &&
+                <Stack tokens={{ childrenGap: 4 }} style={{ paddingTop: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: 600 }}>Failing Tests:</Text>
+                    {!streamsResolved
+                        ? <Spinner size={SpinnerSize.small} />
+                        : !Array.from(phases.values()).some(info => info.streams.size)
+                            ? <Text style={{ fontSize: 11 }}>Not reproduced anymore</Text>
+                            : <Stack tokens={{ childrenGap: 6 }}>
+                                {testIds.map(testId => {
+                                    const phaseIds = (issue.phases ?? []).filter(p => p.testId === testId).map(p => p.phaseId);
+                                    return <Stack key={testId} tokens={{ childrenGap: 3 }} style={{ ...issueStyles.phaseTag, marginBottom: 4 }}>
+                                        <Text style={{ fontSize: 11, fontWeight: 600 }}>{testNames.get(testId) ?? testId}</Text>
+                                        <Stack tokens={{ childrenGap: 4 }} style={{ paddingLeft: 12 }}>
+                                            {phaseIds.map(phaseId => {
+                                                const info = phases.get(phaseId);
+                                                const phaseName = info?.ref.name ?? phaseId;
+                                                const outcome = info?.outcome ?? TestPhaseOutcome.Unknown;
+                                                const outcomeIcon = <Stack style={{ borderRadius: 3, background: getPhaseOutcomeColor(outcome), userSelect: 'none', flexShrink: 0 }} title={outcome}>
+                                                    <FontIcon style={{ fontSize: 14, color: getPhaseOutcomeColor(outcome) }} iconName="SquareShapeSolid" />
+                                                </Stack>;
+                                                // truncates from the left, keeping the tail of the name visible, like PhaseResultDetails
+                                                const nameStyle: React.CSSProperties = {
+                                                    fontSize: 11, minWidth: 0, maxWidth: '93%',
+                                                    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                                                    direction: 'rtl', textAlign: 'right'
+                                                };
+                                                // no reproducing stream for this phase, skip it
+                                                if (!info?.streams.size) {
+                                                    return null;
+                                                }
+                                                const streamsByProject = Array.from(info.streams).reduce((map, streamId) => {
+                                                    const projectName = projectStore.projectByStreamId(streamId)?.name ?? "";
+                                                    const list = map.get(projectName) ?? [];
+                                                    list.push(streamId);
+                                                    map.set(projectName, list);
+                                                    return map;
+                                                }, new Map<string, string[]>());
+                                                const metaValues = Array.from(new Set(Array.from(info.metas).map(m => m.getValue('Platform') || m.getValues().at(0))));
+                                                return <Stack key={phaseId} horizontal wrap verticalAlign="center" tokens={{ childrenGap: 5 }}>
+                                                    {outcomeIcon}
+                                                    {info.sessionId && info.ref.key
+                                                        ? <Link style={nameStyle} href={`/test-automation?session=${info.sessionId}&phase=${info.ref.key}`} target="_blank" title="Open phase details">
+                                                            {phaseName}
+                                                        </Link>
+                                                        : <Text style={nameStyle} title={phaseName}>{phaseName}</Text>
+                                                    }
+                                                    {Array.from(streamsByProject).map(([projectName, projectStreams]) =>
+                                                        <Stack key={projectName} horizontal className={mergeStyles(issueStyles.linkTagSmall)}
+                                                            style={{ padding: '2px 1px', borderColor: streamColors.get(projectName) }}>
+                                                            <span style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+                                                                <span>{projectName}&nbsp;</span>
+                                                                {projectStreams.map(streamId =>
+                                                                    <span key={streamId} style={{ ...issueStyles.linkTagSmall, padding: '1px 2px', marginLeft: 2, borderColor: streamColors.get(getStreamName(streamId)) }}>
+                                                                        {getStreamName(streamId)}
+                                                                    </span>
+                                                                )}
+                                                            </span>
+                                                        </Stack>
+                                                    )}
+                                                    {!!metaValues.length &&
+                                                        <Text style={{ fontSize: 11, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 200 }}
+                                                            title={metaValues.join(', ')}>{metaValues.join(', ')}</Text>
+                                                    }
+                                                </Stack>;
+                                            })}
+                                        </Stack>
+                                    </Stack>;
+                                })}
+                            </Stack>
+                    }
+                </Stack>
+            }
+        </Stack>
+    </Stack>
 });

@@ -605,9 +605,10 @@ export const issueBadgeBackground = (item: TestIssueType, phaseCount?: number) =
     return statusColor.get(StatusColor.User2);
 }
 
-export const TestIssueStatus: React.FC<{ issue: TestIssueType, statusContext?: TestIssueContext }> = observer(({ issue, statusContext }) => {
+export const TestIssueStatus: React.FC<{ issue: TestIssueType, statusContext?: TestIssueContext, phaseCount?: number }> = observer(({ issue, statusContext, phaseCount: phaseCountOverride }) => {
 
-    const phaseCount = useMemo(() => statusContext?.getPhaseCount(issue), [issue, issue.updated, statusContext, statusContext?.updated]);
+    const contextPhaseCount = useMemo(() => statusContext?.getPhaseCount(issue), [issue, issue.updated, statusContext, statusContext?.updated]);
+    const phaseCount = phaseCountOverride ?? contextPhaseCount;
 
     issue.subscribeUpdated();
     testIssueHandler.subscribeToExternalIssuesUpdate();

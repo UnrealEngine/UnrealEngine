@@ -5,7 +5,8 @@ import { Stack } from "@fluentui/react";
 import { AuditLine, AuditLogPanel, ItemAuditLogConfig } from "horde/components/AuditLog";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
-import { getTestAuditLogHistoryV2, getTestNamesV2 } from "./api";
+import { getTestAuditLogHistoryV2 } from "./api";
+import { testNameHandler } from "./testData";
 
 class TestAuditLogLine extends AuditLine {
 
@@ -18,14 +19,9 @@ export const TestAuditLogView: React.FC = () => {
    
    useEffect(() => {
       if (testId) {
-         getTestNamesV2([testId]).then((response) => 
-            {
-               if (response.length) {
-                  setTestName(response[0].name);
-               } else {
-                  setTestName(testId);
-               }
-            });
+         testNameHandler.queryTestNames([testId]).then((names) => {
+            setTestName(names.get(testId)?.name ?? testId);
+         });
       }
    }, [testId]);
 

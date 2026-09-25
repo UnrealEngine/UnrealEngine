@@ -41,6 +41,12 @@ export interface TestVersionFetcher {
     /// fetch test data and run the test session details
     fetchTestData(testDataId: TestDataId): Promise<TestSessionDetails | undefined>;
 
+    /// resolve test names by id, independent of any stream context
+    fetchTestNames(testIds: string[]): Promise<TestNameRef[]>;
+
+    /// resolve test phase names by test id, independent of any stream context
+    fetchTestPhaseNames(testIds: string[]): Promise<Map<string, TestPhaseRef[]>>;
+
     /// fetch test phase sessions and populate test status phase session
     fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKeys: string[], weeks: number): Promise<boolean>;
 
@@ -58,6 +64,9 @@ export interface TestVersionFetcher {
 
     /// fetch test issues associated with a list of tests or phases, returning the ids it indexed
     fetchTestIssues(storage: ITestIssueData, weeks: number, testRefs?: TestNameRef[], phaseRefs?: TestPhaseRef[], fingerprints?: string[]): Promise<string[]>;
+
+    /// fetch a single, already-known test issue by id and index it - unlike fetchTestIssues, not time-windowed
+    fetchTestIssue(storage: ITestIssueData, issueId: string): Promise<TestIssueProxy | undefined>;
 
     /// post a new test issue
     postNewTestIssue(storage: ITestIssueData, issue: TestIssue): Promise<TestIssueProxy | undefined>;
@@ -84,6 +93,45 @@ export class TestDataVersionRegistrar {
     }
 
 }
+
+// resolves test/phase names by id across the registered fetchers, with no stream context required
+class TestNameHandler {
+
+    async queryTestNames(testIds: string[]): Promise<Map<string, TestNameRef>> {
+        const toFetch = testIds.filter(id => !this._names.has(id));
+        if (toFetch.length) {
+            for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+                try {
+                    const refs = await fetcherVersion.fetchTestNames(toFetch);
+                    refs.forEach(ref => this._names.set(ref.id, ref));
+                } catch (reason) {
+                    console.debug(`Failed to fetch test names from version ${fetcherVersion.version}: ${reason}`);
+                }
+            }
+        }
+        return new Map(testIds.filter(id => this._names.has(id)).map(id => [id, this._names.get(id)!]));
+    }
+
+    async queryTestPhaseNames(testIds: string[]): Promise<Map<string, TestPhaseRef[]>> {
+        const toFetch = testIds.filter(id => !this._phases.has(id));
+        if (toFetch.length) {
+            for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+                try {
+                    const phases = await fetcherVersion.fetchTestPhaseNames(toFetch);
+                    phases.forEach((refs, testId) => this._phases.set(testId, refs));
+                } catch (reason) {
+                    console.debug(`Failed to fetch test phase names from version ${fetcherVersion.version}: ${reason}`);
+                }
+            }
+        }
+        return new Map(testIds.filter(id => this._phases.has(id)).map(id => [id, this._phases.get(id)!]));
+    }
+
+    private _names: Map<string, TestNameRef> = new Map();
+    private _phases: Map<string, TestPhaseRef[]> = new Map();
+}
+
+export const testNameHandler = new TestNameHandler();
 
 export class PhaseSessionResult {
     constructor(id: string, start: Date, duration: number, commitId: string, commitOrder: number, sessionId: string, phaseRef: string, metadataId: string, streamId: string, outcome: TestPhaseOutcome) {

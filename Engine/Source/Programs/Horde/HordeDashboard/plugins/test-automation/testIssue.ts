@@ -357,6 +357,24 @@ class TestIssueHandler implements ITestIssueData {
         return indexed;
     }
 
+    // fetch and index a single test issue by id, not time-windowed like query()
+    async queryTestIssue(issueId: TestIssueId): Promise<TestIssueProxy | undefined> {
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            try {
+                const issue = await fetcherVersion.fetchTestIssue(this, issueId);
+                if (issue) {
+                    this.setIndexUpdated();
+                    return issue;
+                }
+            } catch (reason) {
+                console.debug(`Failed to fetch test issue ${issueId} from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+
+        return undefined;
+    }
+
     async post(issue: TestIssue, test: TestNameRef) {
         const version = test.version;
 
