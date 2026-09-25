@@ -222,11 +222,11 @@ void FTaskTable::AddDefaultColumns()
 		const TCHAR* HierarchyColumnName = nullptr;
 		AddHierarchyColumn(HierarchyColumnIndex, HierarchyColumnName);
 
-		const TSharedRef<FTableColumn>& ColumnRef = GetColumns()[0];
-		ColumnRef->SetInitialWidth(100.0f);
-		ColumnRef->SetShortName(LOCTEXT("TaskColumnName", "Hierarchy"));
-		ColumnRef->SetTitleName(LOCTEXT("TaskColumnTitle", "Task Hierarchy"));
-		ColumnRef->SetDescription(LOCTEXT("TaskColumnDesc", "Hierarchy of the task's tree"));
+		FTableColumn& HierarchyColumn = *GetColumns()[0];
+		HierarchyColumn.SetInitialWidth(100.0f);
+		HierarchyColumn.SetShortName(LOCTEXT("TaskColumnName", "Tasks"));
+		HierarchyColumn.SetTitleName(LOCTEXT("TaskColumnTitle", "Task Hierarchy"));
+		HierarchyColumn.SetDescription(LOCTEXT("TaskColumnDesc", "Hierarchy of the task's tree"));
 	}
 
 	int32 ColumnIndex = 0;

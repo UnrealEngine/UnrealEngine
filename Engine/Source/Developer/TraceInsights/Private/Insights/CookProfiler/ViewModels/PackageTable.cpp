@@ -127,11 +127,11 @@ void FPackageTable::AddDefaultColumns()
 		const TCHAR* HierarchyColumnName = nullptr;
 		AddHierarchyColumn(HierarchyColumnIndex, HierarchyColumnName);
 
-		const TSharedRef<FTableColumn>& ColumnRef = GetColumns()[0];
-		ColumnRef->SetInitialWidth(200.0f);
-		ColumnRef->SetShortName(LOCTEXT("PackageColumnName", "Hierarchy"));
-		ColumnRef->SetTitleName(LOCTEXT("PackageColumnTitle", "Package Hierarchy"));
-		ColumnRef->SetDescription(LOCTEXT("PackageColumnDesc", "Hierarchy of the package's tree"));
+		FTableColumn& HierarchyColumn = *GetColumns()[0];
+		HierarchyColumn.SetInitialWidth(200.0f);
+		HierarchyColumn.SetShortName(LOCTEXT("PackageColumnName", "Packages"));
+		HierarchyColumn.SetTitleName(LOCTEXT("PackageColumnTitle", "Package Hierarchy"));
+		HierarchyColumn.SetDescription(LOCTEXT("PackageColumnDesc", "Hierarchy of the package's tree"));
 	}
 
 	int32 ColumnIndex = 0;
