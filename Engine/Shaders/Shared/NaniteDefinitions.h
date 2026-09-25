@@ -141,11 +141,22 @@
 #define NANITE_CLUSTER_FLAG_STREAMING_LEAF					0x2		// Cluster is a leaf in the current streaming state
 #define NANITE_CLUSTER_FLAG_FULL_LEAF						0x4		// Cluster is a leaf when fully streamed in
 #define NANITE_CLUSTER_FLAG_ROOT_GROUP						0x8		// Cluster is in a group that is fully inside the root pages
+#define NANITE_CLUSTER_FLAG_RAYTRACING_LEAF					0x10	// Cluster is a leaf in the current ray tracing cut because its children don't have valid CLAS.
+
+#define NANITE_CLUSTER_RAYTRACING_LEAF_STORAGE_BIT			9		// storage bit position in Flags_NumClusterBoneInfluences dword
+
+#define NANITE_HIERARCHY_RAYTRACING_LOADED_BIT				(NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS + NANITE_MAX_CLUSTERS_PER_GROUP_BITS)
 
 #define NANITE_MAX_TRANSCODE_GROUPS_PER_PAGE				128
 
 #define NANITE_NUM_PACKED_CLUSTER_FLOAT4S					8
 #define NANITE_GPU_PAGE_HEADER_SIZE							16
+
+// Keep in sync with FPageDiskHeader
+#define NANITE_PAGE_DISK_HEADER_SIZE                       (5*4)
+
+// Keep in sync with FClusterDiskHeader
+#define NANITE_CLUSTER_DISK_HEADER_SIZE                    (10*4)
 
 #define NANITE_MAX_COORDINATE_VALUE							1e12f	// Should be large enough for all practical purposes, while still leaving enough headroom to avoid overflows.
 																	// At 1e12, even x^3 fits comfortable in float range.

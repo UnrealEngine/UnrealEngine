@@ -196,6 +196,12 @@ struct FTraversalCallback
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)
 	{
+		if (HierarchyNodeSlice.bLeaf && !HierarchyNodeSlice.bRayTracingLoaded)
+		{
+			// This child references clusters whose CLAS aren't available yet so skip to prevent emitting clusters with no CLAS.
+			return false;
+		}
+
 		bool bShouldVisitChild = bInVisible;
 
 		BRANCH
@@ -321,7 +327,7 @@ struct FTraversalCallback
 			bSmallEnoughToDraw = MinCutError > Cluster.LODError;
 		}
 
-		bool bVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_STREAMING_LEAF);
+		bool bVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_RAYTRACING_LEAF);
 
 		BRANCH
 		if (bVisible)
@@ -329,6 +335,8 @@ struct FTraversalCallback
 			const FNaniteRayTracingPageData PageData = PageDataBuffer.Load<FNaniteRayTracingPageData>(CandidateCluster.PageIndex * uint(sizeof(FNaniteRayTracingPageData)));
 			const uint CLASDataIndex = PageData.BaseCLASDataIndex + CandidateCluster.ClusterIndex;
 			FNaniteRayTracingASData CLASData = CLASDataBuffer.Load<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(FNaniteRayTracingASData)));
+
+			check(CLASData.Address != 0);
 
 			if (CLASData.Address != 0)
 			{
@@ -622,6 +630,10 @@ RWByteAddressBuffer RWCLASData;
 StructuredBuffer<FAllocateClustersRequest> AllocateClustersRequests;
 uint NumAllocateClustersRequests;
 
+RWStructuredBuffer<uint> RWReadyPageAllocator;
+RWStructuredBuffer<uint2> RWReadyPages;	// x = GPUPageIndex, y = install generation (FAllocateClustersRequest.Version)
+uint MaxReadyPages;
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
@@ -736,6 +748,17 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 
 		const uint CLASDataIndex = PageData.BaseCLASDataIndex + ClusterIndex;
 		RWCLASData.Store<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(CLASData)), CLASData);
+	}
+
+	uint ReadyPageIndex;
+	InterlockedAdd(RWReadyPageAllocator[0], 1, ReadyPageIndex);
+	if (ReadyPageIndex < MaxReadyPages)
+	{
+		RWReadyPages[ReadyPageIndex] = uint2(RequestData.GPUPageIndex, RequestData.Version);
+	}
+	else
+	{
+		check(false); // TODO: handle this
 	}
 }
 

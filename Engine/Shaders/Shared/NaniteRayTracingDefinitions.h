@@ -143,6 +143,7 @@ struct FAllocateClustersRequest
 	UINT32_TYPE BaseCLASIndex;
 	UINT32_TYPE NumClusters;
 	UINT32_TYPE GPUPageIndex;
+	UINT32_TYPE Version;
 };
 
 struct FFreeClustersRequest

@@ -48,6 +48,8 @@ struct FPageDiskHeader
 	uint32 VertexRefBitmaskOffset;
 };
 
+static_assert(sizeof(FPageDiskHeader) == NANITE_PAGE_DISK_HEADER_SIZE, "NANITE_PAGE_DISK_HEADER_SIZE out of sync with FPageDiskHeader");
+
 struct FClusterDiskHeader
 {
 	uint32 DecodeInfoOffset;
@@ -61,6 +63,8 @@ struct FClusterDiskHeader
 	uint32 NumPrevRefVerticesBeforeDwords;
 	uint32 NumPrevNewVerticesBeforeDwords;
 };
+
+static_assert(sizeof(FClusterDiskHeader) == NANITE_CLUSTER_DISK_HEADER_SIZE, "NANITE_CLUSTER_DISK_HEADER_SIZE out of sync with FClusterDiskHeader");
 
 static void PackUVHeader(FPackedUVHeader& PackedUVHeader, const FUVInfo& UVInfo)
 {

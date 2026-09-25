@@ -144,18 +144,21 @@ namespace Nanite
 			FRDGBufferSRVRef PackedNaniteViews,
 			const FRayTracingLoadBalancer::FGPUData& LoadBalancerGPUData);
 
-		void BuildCLASForPages(FRDGBuilder& GraphBuilder,
-							   const TArray<FPageInfo>& Pages,
-							   FRDGBufferRef ResourceAddressesBufferRDG);
+		void BuildCLASForPages(
+			FRDGBuilder& GraphBuilder,
+			const TArray<FPageInfo>& Pages,
+			FRDGBufferRef ResourceAddressesBufferRDG,
+			FRDGBufferRef ReadyPageAllocatorBuffer,
+			FRDGBufferRef ReadyPagesBuffer);
 
 		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder);
-		void ProcessReadbackResults();
+		void ProcessReadbackResults(FRDGBuilder& GraphBuilder);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
-		void ResetPageInstallationState();
+		void ResetPageInstallationState(FRDGBuilder& GraphBuilder);
 
 		uint32 GetRequestedCLASAllocationSize() const;
 		uint32 GetMaxPageInstallBatchSize() const;
@@ -267,6 +270,9 @@ namespace Nanite
 
 		TMap<uint32, FInstalledPage> InstalledPages;
 
+		// Version of each GPUPageIndex. Bumped on every install and uninstall. Used to skip stale readback data.
+		TMap<uint32, uint32> GPUPageIndexToVersion;
+
 		struct FCLASReadbackData
 		{
 			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
@@ -277,6 +283,16 @@ namespace Nanite
 		TArray<FCLASReadbackData> CLASReadbackDatas;
 		uint32 CLASReadbackBuffersWriteIndex = 0;
 		uint32 CLASReadbackBuffersNumPending = 0;
+
+		struct FReadyPagesReadbackData
+		{
+			FRHIGPUBufferReadback* AllocatorReadbackBuffer = nullptr;
+			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+		};
+
+		TArray<FReadyPagesReadbackData> ReadyPagesReadbackDatas;
+		uint32 ReadyPagesReadbackBuffersWriteIndex = 0;
+		uint32 ReadyPagesReadbackBuffersNumPending = 0;
 
 		struct FReadbackData
 		{
