@@ -366,12 +366,14 @@ void FAudioChunkCache::FCacheElement::WaitForAsyncLoadCompletion(bool bCancel)
 		}
 		else
 		{
+			// Deliberately one bounded wait rather than a retry loop: this runs with CacheMutationCriticalSection
+			// held (see GetChunk), so waiting longer stalls every other cache operation, audio-thread callers
+			// included. If the read has not finished by then it is cancelled below and the caller is handed an
+			// unloaded chunk, so make that visible.
 			static constexpr uint32 WaitTimeMs = 1000;
-			for (int32 Attempt = 0; Attempt < 10 && Read.WaitFor(WaitTimeMs); Attempt++)
-			{
-				UE_CLOGF(Attempt % 5 == 0, LogAudioStreamCaching, Warning,
-					"Still Waiting for Sound: %ls:%i",*Key.SoundWaveName.ToString(), Key.ChunkIndex);
-			}
+			const bool bCompleted = Read.WaitFor(WaitTimeMs);
+			UE_CLOGF(!bCompleted, LogAudioStreamCaching, Warning,
+				"Gave up waiting for chunk after %ums, cancelling the read: %ls:%i", WaitTimeMs, *Key.SoundWaveName.ToString(), Key.ChunkIndex);
 		}
 		Read = {};
 	}
