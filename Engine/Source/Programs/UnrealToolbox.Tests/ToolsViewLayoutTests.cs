@@ -328,6 +328,118 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false, false, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, false)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public void ThemeSwitchKeepsNavigationToolsAndMenusReadable(bool gridView, bool extension, bool initiallyLight)
+		{
+			using ToolsWindowItemViewModel toolItem = CreateToolItem("theme-tool");
+			using ToolExtensionItemViewModel extensionItem = CreateExtensionItem("theme-extension", "Extension description.");
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = gridView, ShowToolExtensions = extension };
+			using ToolsView toolsView = new ToolsView { DataContext = viewModel };
+			if (extension)
+			{
+				viewModel.FilteredToolExtensions.Add(extensionItem);
+			}
+			else
+			{
+				viewModel.FilteredItems.Add(toolItem);
+			}
+			Application application = Assert.IsAssignableFrom<Application>(Application.Current);
+			ThemeVariant? previousTheme = application.RequestedThemeVariant;
+			FluentAvaloniaTheme theme = new FluentAvaloniaTheme { PreferSystemTheme = false };
+			application.Styles.Add(theme);
+			SettingsWindow? window = null;
+			MenuFlyout? menu = null;
+			try
+			{
+				application.RequestedThemeVariant = initiallyLight ? ThemeVariant.Light : ThemeVariant.Dark;
+				window = new SettingsWindow();
+				Assert.IsType<ContentControl>(window.FindControl<ContentControl>("_contentHost")).Content = toolsView;
+				window.Show();
+				window.UpdateLayout();
+				Border card = Assert.Single(gridView && !extension ? GetVisibleToolTiles(toolsView) : GetVisibleToolCards(toolsView));
+				Button overflow = Assert.Single(card.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
+				menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+				menu.ShowAt(overflow);
+				MenuItem menuItem = menu.Items.OfType<MenuItem>().First();
+				TopLevel menuRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(menuItem));
+				menuRoot.UpdateLayout();
+				MenuFlyoutPresenter menuPresenter = Assert.Single(menuItem.GetVisualAncestors().OfType<MenuFlyoutPresenter>());
+				TextBlock title = Assert.Single(card.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == (extension ? extensionItem.ExtensionName : toolItem.Name));
+				TextBox search = Assert.IsType<TextBox>(toolsView.FindControl<TextBox>("_searchBox"));
+				Grid results = Assert.IsType<Grid>(toolsView.FindControl<Grid>("_resultsSurface"));
+				Grid navigation = Assert.Single(window.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "TopNavGrid");
+				FANavigationViewItem about = Assert.IsType<FANavigationViewItem>(window.FindControl<FANavigationViewItem>("_aboutNavItem"));
+				TextBlock aboutLabel = Assert.Single(about.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "About");
+				Button sort = Assert.IsType<Button>(toolsView.FindControl<Button>("_sortOptions"));
+				ContentPresenter sortPresenter = sort.GetVisualDescendants().OfType<ContentPresenter>().First();
+
+				// Keep the same controls and open menu alive through both directions of a theme change.
+				foreach (bool light in new[] { initiallyLight, !initiallyLight, initiallyLight })
+				{
+					application.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
+					window.UpdateLayout();
+					menuRoot.UpdateLayout();
+					Color surface = Color.Parse(light ? "#FFFFFF" : "#242428");
+					Assert.Equal(surface, Assert.IsAssignableFrom<ISolidColorBrush>(navigation.Background).Color);
+					Assert.Equal(surface, Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
+					Assert.Equal(surface, Assert.IsAssignableFrom<ISolidColorBrush>(menuPresenter.Background).Color);
+					foreach (string name in new[] { "_searchBox", "_statusOptions", "_sourceOptions", "_hostOptions", "_refreshButton", "_sortOptions", "_listViewButton", "_gridViewButton" })
+					{
+						TemplatedControl control = Assert.IsAssignableFrom<TemplatedControl>(toolsView.FindControl<Control>(name));
+						Assert.Equal(surface, Assert.IsAssignableFrom<ISolidColorBrush>(control.Background).Color);
+					}
+					Assert.Equal(Color.Parse(light ? "#EAEAEA" : "#101014"), Assert.IsAssignableFrom<ISolidColorBrush>(results.Background).Color);
+					AssertReadableText(search.Foreground, surface);
+					AssertReadableText(title.Foreground, surface);
+					AssertReadableText(aboutLabel.Foreground, surface);
+					AssertReadableText(menuItem.Foreground, surface);
+				}
+				menu.Hide();
+				foreach (bool light in new[] { initiallyLight, !initiallyLight, initiallyLight })
+				{
+					application.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
+					window.UpdateLayout();
+					Color surface = Color.Parse(light ? "#FFFFFF" : "#242428");
+					Point sortPosition = Assert.IsType<Point>(sort.TranslatePoint(new Point(sort.Bounds.Width / 2, sort.Bounds.Height / 2), window));
+					window.MouseMove(sortPosition);
+					Assert.Equal(Color.Parse(light ? "#F3F3F3" : "#303034"), Assert.IsAssignableFrom<ISolidColorBrush>(sortPresenter.Background).Color);
+					window.MouseMove(new Point(1, 1));
+					Assert.Equal(surface, Assert.IsAssignableFrom<ISolidColorBrush>(sortPresenter.Background).Color);
+				}
+			}
+			finally
+			{
+				menu?.Hide();
+				window?.Close();
+				application.RequestedThemeVariant = previousTheme;
+				application.Styles.Remove(theme);
+			}
+		}
+
+		static void AssertReadableText(IBrush? foreground, Color background)
+		{
+			ISolidColorBrush brush = Assert.IsAssignableFrom<ISolidColorBrush>(foreground);
+			double alpha = brush.Color.A / 255.0 * brush.Opacity;
+			double textLuminance = Luminance(
+				brush.Color.R * alpha + background.R * (1 - alpha),
+				brush.Color.G * alpha + background.G * (1 - alpha),
+				brush.Color.B * alpha + background.B * (1 - alpha));
+			double backgroundLuminance = Luminance(background.R, background.G, background.B);
+			double contrast = (Math.Max(textLuminance, backgroundLuminance) + 0.05) / (Math.Min(textLuminance, backgroundLuminance) + 0.05);
+			Assert.True(contrast >= 4.5, $"Text contrast was {contrast:F2}:1 for {brush.Color} on {background}.");
+
+			static double Luminance(double red, double green, double blue) => 0.2126 * Linear(red) + 0.7152 * Linear(green) + 0.0722 * Linear(blue);
+			static double Linear(double channel) => channel <= 10.31475 ? channel / 3294.6 : Math.Pow((channel / 255.0 + 0.055) / 1.055, 2.4);
+		}
+
 		[AvaloniaFact]
 		public void ToolsAndExtensionsShareAccessibleStatusAndSortControls()
 		{
@@ -1951,6 +2063,7 @@ namespace UnrealToolbox.Tests
 			{
 				Width = 900,
 				Height = 500,
+				RequestedThemeVariant = ThemeVariant.Dark,
 			};
 			window.Styles.Add(new FluentAvaloniaTheme());
 			window.Content = content;

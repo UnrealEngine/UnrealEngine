@@ -17,15 +17,24 @@
 		Icon="/Resources/StatusNormal.ico">
 
 	<Window.Resources>
-		<SolidColorBrush x:Key="NavigationSurfaceBackgroundBrush" Color="#242428"/>
+		<ResourceDictionary>
+			<ResourceDictionary.ThemeDictionaries>
+				<ResourceDictionary x:Key="Light">
+					<SolidColorBrush x:Key="NavigationSurfaceBackgroundBrush" Color="#FFFFFF"/>
+				</ResourceDictionary>
+				<ResourceDictionary x:Key="Dark">
+					<SolidColorBrush x:Key="NavigationSurfaceBackgroundBrush" Color="#242428"/>
+				</ResourceDictionary>
+			</ResourceDictionary.ThemeDictionaries>
+		</ResourceDictionary>
 	</Window.Resources>
 
 	<Window.Styles>
 		<Style Selector="ui|FANavigationView /template/ Grid#TopNavGrid">
-			<Setter Property="Background" Value="{StaticResource NavigationSurfaceBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource NavigationSurfaceBackgroundBrush}"/>
 		</Style>
 		<Style Selector="ui|FANavigationView /template/ Grid#TopNavContentOverlayAreaGrid">
-			<Setter Property="Background" Value="{StaticResource NavigationSurfaceBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource NavigationSurfaceBackgroundBrush}"/>
 		</Style>
 		<Style Selector="ui|FANavigationViewItem#_aboutNavItem:topnav /template/ uip|FANavigationViewItemPresenter /template/ ContentPresenter#InfoBadgePresenter">
 			<Setter Property="Grid.Column" Value="0"/>
@@ -34,12 +43,12 @@
 		</Style>
 	</Window.Styles>
 
-	<Panel Background="{StaticResource NavigationSurfaceBackgroundBrush}">
+	<Panel Background="{DynamicResource NavigationSurfaceBackgroundBrush}">
 		<ui:FANavigationView x:Name="_navView"
 			OpenPaneLength="260"
 			IsSettingsVisible="False"
 			PaneDisplayMode="Top"
-			Background="{StaticResource NavigationSurfaceBackgroundBrush}"
+			Background="{DynamicResource NavigationSurfaceBackgroundBrush}"
 			BorderBrush="Transparent">
 
 			<ui:FANavigationView.PaneHeader>

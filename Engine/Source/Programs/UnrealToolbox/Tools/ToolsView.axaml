@@ -10,34 +10,45 @@
 			Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
 
 	<UserControl.Resources>
-		<SolidColorBrush x:Key="ToolsToolbarBackgroundBrush" Color="#242428"/>
-		<SolidColorBrush x:Key="ToolsToolbarHoverBackgroundBrush" Color="#303034"/>
-		<SolidColorBrush x:Key="ToolsResultsBackgroundBrush" Color="#101014"/>
-		<DataTemplate x:Key="ExtensionFallbackIconTemplate">
-			<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-		</DataTemplate>
-		<DataTemplate x:Key="InstallIconTemplate">
-			<ui:FASymbolIcon Symbol="Download" FontSize="16" Width="16" Height="16"/>
-		</DataTemplate>
-		<DataTemplate x:Key="UninstallIconTemplate">
-			<Viewbox Width="16" Height="16">
-				<Canvas Width="24" Height="24">
-					<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-						StrokeThickness="2"
-						StrokeLineCap="Round"
-						StrokeJoin="Round"
-						Fill="Transparent"
-						Data="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1 M6 5h12 M8 5l.8 14.4a1.5 1.5 0 0 0 1.5 1.4h3.4a1.5 1.5 0 0 0 1.5-1.4L16 5 M11 9v8 M13 9v8"/>
-				</Canvas>
-			</Viewbox>
-		</DataTemplate>
+		<ResourceDictionary>
+			<ResourceDictionary.ThemeDictionaries>
+				<ResourceDictionary x:Key="Light">
+					<SolidColorBrush x:Key="ToolsToolbarBackgroundBrush" Color="#FFFFFF"/>
+					<SolidColorBrush x:Key="ToolsToolbarHoverBackgroundBrush" Color="#F3F3F3"/>
+					<SolidColorBrush x:Key="ToolsResultsBackgroundBrush" Color="#EAEAEA"/>
+				</ResourceDictionary>
+				<ResourceDictionary x:Key="Dark">
+					<SolidColorBrush x:Key="ToolsToolbarBackgroundBrush" Color="#242428"/>
+					<SolidColorBrush x:Key="ToolsToolbarHoverBackgroundBrush" Color="#303034"/>
+					<SolidColorBrush x:Key="ToolsResultsBackgroundBrush" Color="#101014"/>
+				</ResourceDictionary>
+			</ResourceDictionary.ThemeDictionaries>
+			<DataTemplate x:Key="ExtensionFallbackIconTemplate">
+				<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+			</DataTemplate>
+			<DataTemplate x:Key="InstallIconTemplate">
+				<ui:FASymbolIcon Symbol="Download" FontSize="16" Width="16" Height="16"/>
+			</DataTemplate>
+			<DataTemplate x:Key="UninstallIconTemplate">
+				<Viewbox Width="16" Height="16">
+					<Canvas Width="24" Height="24">
+						<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+							StrokeThickness="2"
+							StrokeLineCap="Round"
+							StrokeJoin="Round"
+							Fill="Transparent"
+							Data="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1 M6 5h12 M8 5l.8 14.4a1.5 1.5 0 0 0 1.5 1.4h3.4a1.5 1.5 0 0 0 1.5-1.4L16 5 M11 9v8 M13 9v8"/>
+					</Canvas>
+				</Viewbox>
+			</DataTemplate>
+		</ResourceDictionary>
 	</UserControl.Resources>
 
 	<UserControl.Styles>
 		<StyleInclude Source="/Styles.axaml"/>
 
 		<Style Selector="MenuFlyoutPresenter">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarBackgroundBrush}"/>
 		</Style>
 
 		<Style Selector="MenuFlyoutPresenter.ToolMenu">
@@ -45,14 +56,14 @@
 		</Style>
 
 		<Style Selector="Border.ToolCard">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarBackgroundBrush}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="6"/>
 			<Setter Property="Padding" Value="12 10"/>
 		</Style>
 		<Style Selector="Border.ToolCard:pointerover">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 		<Style Selector="Border.ListCard">
 			<Setter Property="MinHeight" Value="76"/>
@@ -72,7 +83,7 @@
 		</Style>
 
 		<Style Selector="Border.ToolTile">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarBackgroundBrush}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="6"/>
@@ -82,7 +93,7 @@
 			<Setter Property="Margin" Value="4"/>
 		</Style>
 		<Style Selector="Border.ToolTile:pointerover">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 
 		<Style Selector="Border.ToolCard.Selected, Border.ToolTile.Selected">
@@ -164,20 +175,20 @@
 			<Setter Property="CornerRadius" Value="6"/>
 		</Style>
 		<Style Selector="Button.ToolbarSurfaceButton /template/ ContentPresenter">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarBackgroundBrush}"/>
 			<Setter Property="Transitions" Value="{x:Null}"/>
 		</Style>
 		<Style Selector="Button.ToolbarSurfaceButton:pointerover /template/ ContentPresenter">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 		<Style Selector="ComboBox.FixedLabelFilter /template/ ContentPresenter">
 			<Setter Property="Opacity" Value="0"/>
 		</Style>
 		<Style Selector="Border#_statusFilterLabelSurface">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarBackgroundBrush}"/>
 		</Style>
 		<Style Selector="Grid.StatusFilter:pointerover Border#_statusFilterLabelSurface">
-			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
+			<Setter Property="Background" Value="{DynamicResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 
 		<Style Selector="ToggleButton.InstalledFilterButton">
@@ -235,7 +246,7 @@
 		<!-- Search and view controls -->
 		<Grid Grid.Row="0" RowDefinitions="Auto,Auto">
 			<TextBox x:Name="_searchBox" Grid.Row="0" MinHeight="40" CornerRadius="20" VerticalContentAlignment="Center"
-				Background="{StaticResource ToolsToolbarBackgroundBrush}"
+				Background="{DynamicResource ToolsToolbarBackgroundBrush}"
 				PlaceholderText="Search tools and extensions..." Text="{Binding SearchText}"
 				AutomationProperties.Name="Search tools and extensions">
 				<TextBox.InnerLeftContent>
@@ -290,7 +301,7 @@
 			<WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
 				<Grid Classes="StatusFilter" Width="85" Height="26" Margin="0 0 8 4" VerticalAlignment="Center">
 					<ComboBox x:Name="_statusOptions" Classes="FixedLabelFilter" Width="85" Height="26"
-						Background="{StaticResource ToolsToolbarBackgroundBrush}"
+						Background="{DynamicResource ToolsToolbarBackgroundBrush}"
 						ItemsSource="{Binding StatusOptions}"
 						SelectedIndex="{Binding SelectedStatusIndex}"
 						AutomationProperties.Name="Filter tools and extensions by status"
@@ -304,7 +315,7 @@
 				</Grid>
 				<Button x:Name="_sourceOptions" Classes="ToolbarSurfaceButton" Width="95" Height="26" Margin="0 0 8 4" VerticalAlignment="Center"
 					Padding="6 0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
-					Background="{StaticResource ToolsToolbarBackgroundBrush}"
+					Background="{DynamicResource ToolsToolbarBackgroundBrush}"
 					IsVisible="{Binding ShowSourceFilter}" AutomationProperties.Name="Filter tools by source"
 					ToolTip.Tip="Source">
 					<Grid ColumnDefinitions="*,Auto,Auto">
@@ -332,7 +343,7 @@
 					</Button.Flyout>
 				</Button>
 				<Button x:Name="_hostOptions" Classes="ToolbarSurfaceButton" Padding="6 4" Margin="0 0 8 4" VerticalAlignment="Center" ToolTip.Tip="Filter by host"
-					Background="{StaticResource ToolsToolbarBackgroundBrush}"
+					Background="{DynamicResource ToolsToolbarBackgroundBrush}"
 					IsVisible="{Binding ShowToolExtensionHostButtons}"
 					AutomationProperties.Name="Filter extensions by host">
 					<ContentControl x:Name="_hostIcon" Width="16" Height="16">
@@ -351,7 +362,7 @@
 						</Flyout>
 					</Button.Flyout>
 				</Button>
-				<Button x:Name="_refreshButton" Classes="ToolbarSurfaceButton" Padding="6 4" Margin="0 0 8 4" VerticalAlignment="Center" Background="{StaticResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh tools and extensions" Click="OnRefreshClick">
+				<Button x:Name="_refreshButton" Classes="ToolbarSurfaceButton" Padding="6 4" Margin="0 0 8 4" VerticalAlignment="Center" Background="{DynamicResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh tools and extensions" Click="OnRefreshClick">
 					<Grid Width="16" Height="16">
 						<ContentControl x:Name="_refreshIcon" IsVisible="{Binding !IsRefreshing}">
 							<ui:FASymbolIcon Symbol="Sync" FontSize="16" Opacity="0.95"/>
@@ -369,7 +380,7 @@
 					<ItemsControl.ItemTemplate>
 						<DataTemplate x:DataType="local:ActiveToolFilter">
 							<Button Height="26" CornerRadius="13" Padding="8 0 8 4" Margin="0 0 6 0" VerticalContentAlignment="Center" Click="OnRemoveFilterClick"
-								Background="{StaticResource ToolsToolbarBackgroundBrush}"
+								Background="{DynamicResource ToolsToolbarBackgroundBrush}"
 								AutomationProperties.Name="{Binding Label}">
 								<StackPanel Orientation="Horizontal" Spacing="6">
 									<TextBlock Text="{Binding Label}"/>
@@ -386,7 +397,7 @@
 			</WrapPanel>
 			<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 				<Button x:Name="_sortOptions" Classes="ToolbarSurfaceButton" Height="26" Padding="6 0 6 4" VerticalContentAlignment="Center"
-					Background="{StaticResource ToolsToolbarBackgroundBrush}"
+					Background="{DynamicResource ToolsToolbarBackgroundBrush}"
 					AutomationProperties.Name="Sort tools and extensions"
 					ToolTip.Tip="Sort order">
 					<StackPanel Orientation="Horizontal" Spacing="8">
@@ -410,12 +421,12 @@
 				</Button>
 				<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
 					<Border Width="1" Height="28" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0 0 6 0"/>
-					<Button x:Name="_listViewButton" Classes="ToolbarSurfaceButton" Padding="6 4" Background="{StaticResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="List view" AutomationProperties.Name="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
+					<Button x:Name="_listViewButton" Classes="ToolbarSurfaceButton" Padding="6 4" Background="{DynamicResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="List view" AutomationProperties.Name="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
 						<ContentControl x:Name="_listViewIcon" Width="16" Height="16" Opacity="0.95">
 							<ui:FASymbolIcon Symbol="List" FontSize="16"/>
 						</ContentControl>
 					</Button>
-					<Button x:Name="_gridViewButton" Classes="ToolbarSurfaceButton" Padding="6 4" Background="{StaticResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="Grid view" AutomationProperties.Name="Grid view" IsEnabled="{Binding IsListView}" Click="OnGridViewClick">
+					<Button x:Name="_gridViewButton" Classes="ToolbarSurfaceButton" Padding="6 4" Background="{DynamicResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="Grid view" AutomationProperties.Name="Grid view" IsEnabled="{Binding IsListView}" Click="OnGridViewClick">
 						<ContentControl x:Name="_gridViewIcon" Width="16" Height="16" Opacity="0.95">
 							<ui:FASymbolIcon Symbol="ViewAll" FontSize="16"/>
 						</ContentControl>
@@ -427,7 +438,7 @@
 
 		<!-- No results -->
 		<Grid x:Name="_resultsSurface" Grid.Row="1" RowDefinitions="Auto,*" Margin="0 12 0 0"
-			Background="{StaticResource ToolsResultsBackgroundBrush}">
+			Background="{DynamicResource ToolsResultsBackgroundBrush}">
 		<StackPanel Grid.Row="0">
 			<TextBlock Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 			<TextBlock Text="No matching tool extensions." IsVisible="{Binding ShowNoToolExtensions}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
