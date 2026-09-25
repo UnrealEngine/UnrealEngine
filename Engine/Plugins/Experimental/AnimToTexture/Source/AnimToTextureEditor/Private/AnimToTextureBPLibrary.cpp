@@ -845,55 +845,63 @@ UStaticMesh* UAnimToTextureBPLibrary::ConvertSkeletalMeshToStaticMesh(USkeletalM
 		IMeshUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshUtilities>("MeshUtilities");
 		UStaticMesh* TempMesh = MeshUtilities.ConvertMeshesToStaticMesh(MeshComponents, FTransform::Identity, TransientPackage->GetPathName());
 
-		// make sure transactional flag is on
-		TempMesh->SetFlags(RF_Transactional);
-
-		// Copy All LODs
-		if (LODIndex < 0)
+		if (TempMesh)
 		{
-			const int32 NumSourceModels = TempMesh->GetNumSourceModels();
-			OutStaticMesh->SetNumSourceModels(NumSourceModels);
+			// make sure transactional flag is on
+			TempMesh->SetFlags(RF_Transactional);
 
-			for (int32 Index = 0; Index < NumSourceModels; ++Index)
+			// Copy All LODs
+			if (LODIndex < 0)
 			{
-				// Get RawMesh
-				FRawMesh RawMesh;
-				TempMesh->GetSourceModel(Index).LoadRawMesh(RawMesh);
+				const int32 NumSourceModels = TempMesh->GetNumSourceModels();
+				OutStaticMesh->SetNumSourceModels(NumSourceModels);
 
-				// Set RawMesh
-				OutStaticMesh->GetSourceModel(Index).SaveRawMesh(RawMesh);
-			};
-		}
+				for (int32 Index = 0; Index < NumSourceModels; ++Index)
+				{
+					// Get RawMesh
+					FRawMesh RawMesh;
+					TempMesh->GetSourceModel(Index).LoadRawMesh(RawMesh);
 
-		// Copy Single LOD
-		else
-		{
-			if (LODIndex >= TempMesh->GetNumSourceModels())
-			{
-				UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid Source Model Index: %i", LODIndex);
-				bGeneratedCorrectly = false;
+					// Set RawMesh
+					OutStaticMesh->GetSourceModel(Index).SaveRawMesh(RawMesh);
+				};
 			}
+
+			// Copy Single LOD
 			else
 			{
-				OutStaticMesh->SetNumSourceModels(1);
+				if (LODIndex >= TempMesh->GetNumSourceModels())
+				{
+					UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid Source Model Index: %i", LODIndex);
+					bGeneratedCorrectly = false;
+				}
+				else
+				{
+					OutStaticMesh->SetNumSourceModels(1);
 
-				// Get RawMesh
-				FRawMesh RawMesh;
-				TempMesh->GetSourceModel(LODIndex).LoadRawMesh(RawMesh);
+					// Get RawMesh
+					FRawMesh RawMesh;
+					TempMesh->GetSourceModel(LODIndex).LoadRawMesh(RawMesh);
 
-				// Set RawMesh
-				OutStaticMesh->GetSourceModel(0).SaveRawMesh(RawMesh);
+					// Set RawMesh
+					OutStaticMesh->GetSourceModel(0).SaveRawMesh(RawMesh);
+				}
 			}
-		}
 			
-		// Copy Materials
-		const TArray<FStaticMaterial>& Materials = TempMesh->GetStaticMaterials();
-		OutStaticMesh->SetStaticMaterials(Materials);
+			// Copy Materials
+			const TArray<FStaticMaterial>& Materials = TempMesh->GetStaticMaterials();
+			OutStaticMesh->SetStaticMaterials(Materials);
 
-		// Done
-		TArray<FText> OutErrors;
-		OutStaticMesh->Build(true, &OutErrors);
-		OutStaticMesh->MarkPackageDirty();
+			// Done
+			TArray<FText> OutErrors;
+			OutStaticMesh->Build(true, &OutErrors);
+			OutStaticMesh->MarkPackageDirty();
+		}
+		else
+		{
+			UE_LOGF(LogAnimToTextureEditor, Error, "Failed to convert SkeletalMesh '%ls' to StaticMesh. Mesh render data may be unavailable (eg, running with -nullrhi).", *SkeletalMesh->GetName());
+			bGeneratedCorrectly = false;
+		}
 	}
 
 	// Destroy Temp Component and Actor
