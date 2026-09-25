@@ -1554,8 +1554,8 @@ void FCEFWebBrowserWindow::OnRenderProcessTerminated(CefRequestHandler::Terminat
 {
 	if (bRecoverFromRenderProcessCrash)
 	{
-		bRecoverFromRenderProcessCrash = false;
-		NotifyDocumentError((int)ERR_FAILED); // Only attempt a single recovery at a time
+		NotifyDocumentError((int)ERR_FAILED);
+		return;
 	}
 
 	bRecoverFromRenderProcessCrash = true;
@@ -2016,7 +2016,7 @@ void FCEFWebBrowserWindow::NotifyDocumentLoadingStateChange(bool IsLoading)
 	{
 		bIsInitialized = true;
 
-		if (bRecoverFromRenderProcessCrash)
+		if (bRecoverFromRenderProcessCrash && DocumentState != EWebBrowserDocumentState::Error)
 		{
 			bRecoverFromRenderProcessCrash = false;
 			// Toggle hidden/visible state to get OnPaint calls from CEF.
