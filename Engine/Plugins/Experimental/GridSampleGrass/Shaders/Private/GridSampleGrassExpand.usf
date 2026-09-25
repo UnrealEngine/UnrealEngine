@@ -32,7 +32,7 @@ float4 RingEndsCm;
 float4 RingPassRateScales;
 uint4 RingContents;
 uint4 RingBinBases;
-float4 FrustumPlanes[4];
+float4 FrustumPlanes[4]; // Left, right, top, bottom.
 Texture2D<float4> SplineMask;
 SamplerState SplineMaskSampler;
 float4 SplineMaskTransform;
@@ -59,6 +59,21 @@ float GridSampleGrassSelectFloat4(float4 V, uint Index)
 uint GridSampleGrassSelectUint4(uint4 V, uint Index)
 {
 	return (Index == 0u) ? V.x : ((Index == 1u) ? V.y : ((Index == 2u) ? V.z : V.w));
+}
+
+bool GridSampleGrassIsOutsideFrustum(float2 PositionCm, float HalfExtentCm)
+{
+	UNROLL
+	for (uint PlaneIndex = 0u; PlaneIndex < 4u; ++PlaneIndex)
+	{
+		const float4 Plane = FrustumPlanes[PlaneIndex];
+		const float SupportCm = HalfExtentCm * (abs(Plane.x) + abs(Plane.y));
+		if (dot(Plane.xyz, float3(PositionCm, ViewParams.w)) - Plane.w > DistanceParams.y + SupportCm)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // float, not half: On some drivers, fp16 float-to-uint chain returns out-of-range values, and one bad field smears every byte through the OR.
@@ -106,6 +121,18 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 
 	const float LastEnd = RingParams.y;
 	const float2 CellCenterCm = (float2(Cell) + 0.5) * DistanceParams.x;
+	
+	// Padding the grass rectangle by half a cell so only cells entirely outside its bounds are rejected.
+	const float CellHalfExtentCm = 0.5 * DistanceParams.x;
+	if (any(abs(CellCenterCm - PlaneRect.xy) > PlaneRect.zw + CellHalfExtentCm))
+	{
+		return;
+	}
+	// Reject fully off-screen cells before jitter, seed loads, ring selection, and mask sampling.
+	if (GridSampleGrassIsOutsideFrustum(CellCenterCm, CellHalfExtentCm))
+	{
+		return;
+	}
 	if (length(float3(CellCenterCm - ViewParams.xy, ViewParams.z)) > RingParams.z)
 	{
 		return;
@@ -185,18 +212,14 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	UNROLL
-	for (uint PlaneIndex = 0u; PlaneIndex < 4u; ++PlaneIndex)
+	// A cell can overlap the frustum while some slots are outside, so test this instance's jittered position too.
+	if (GridSampleGrassIsOutsideFrustum(WorldPosCm, 0.0))
 	{
-		const float4 Plane = FrustumPlanes[PlaneIndex];
-		if (dot(Plane.xyz, float3(WorldPosCm, ViewParams.w)) - Plane.w > DistanceParams.y)
-		{
-			return;
-		}
+		return;
 	}
 
 	half2 Bend = half2(0.0, 0.0);
-	if ((BinParams.w & GRIDSAMPLEGRASS_FLAG_DEFORMATION) != 0u)
+	if (!bIsCardRing && (BinParams.w & GRIDSAMPLEGRASS_FLAG_DEFORMATION) != 0u)
 	{
 		const half4 Deformation = half4(DeformationTexture.Load(int3(Texel, 0)));
 		Bend = (Deformation.xy * half(2.0) - half(1.0)) * Deformation.z;
