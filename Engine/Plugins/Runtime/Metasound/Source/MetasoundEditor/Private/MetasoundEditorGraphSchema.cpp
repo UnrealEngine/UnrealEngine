@@ -198,6 +198,114 @@ namespace Metasound::Editor
 			return bSuccess;
 		}
 
+		bool TryNarrowConverterOutput(UMetasoundEditorGraph& InGraph, UMetasoundEditorGraphExternalNode& InNode, const FName InDataType)
+		{
+			using namespace Metasound::Frontend;
+
+			for (const UEdGraphPin* Pin : InNode.Pins)
+			{
+				if (Pin->Direction == EGPD_Output && FGraphBuilder::GetPinDataType(Pin) == InDataType)
+				{
+					return true;
+				}
+			}
+
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = InGraph.GetBuilderChecked().GetBuilder();
+			const FGuid NodeID = InNode.GetNodeID();
+
+			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = DocBuilder.FindNodeConfiguration(NodeID);
+			if (!Configuration.IsValid())
+			{
+				return false;
+			}
+
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (!Configuration.GetMutable().TrySetConcreteOutputDataType(InDataType))
+			{
+				return false;
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+			if (!DocBuilder.SetNodeConfiguration(NodeID, MoveTemp(Configuration)))
+			{
+				return false;
+			}
+
+			const FMetasoundFrontendNode* FrontendNode = DocBuilder.FindNode(NodeID);
+			if (!FrontendNode)
+			{
+				return false;
+			}
+
+			const FMetasoundFrontendClass* FrontendClass = DocBuilder.FindDependency(FrontendNode->ClassID);
+			if (!FrontendClass)
+			{
+				return false;
+			}
+
+			FGraphBuilder::SynchronizeNodePins(DocBuilder, InNode, *FrontendNode, *FrontendClass);
+			return true;
+		}
+
+		bool TryConnectNewNodeToMatchingDataTypePin(UEdGraphNode& NewGraphNode, UEdGraphPin* FromPin);
+
+		enum class EConverterInsertResult : uint8
+		{
+			Connected,
+			Refused,	
+			RefusedLeavingNode
+		};
+
+		EConverterInsertResult TryInsertConverterNode(
+			UMetasoundEditorGraph& InGraph,
+			UObject& InParentMetaSound,
+			const Metasound::Frontend::FConverterNodeClassInfo& InCandidate,
+			UEdGraphPin& InInputPin,
+			UEdGraphPin& InOutputPin)
+		{
+			FMetasoundFrontendClassMetadata Metadata;
+			Metadata.SetClassName(InCandidate.NodeKey.ClassName);
+			Metadata.SetType(InCandidate.NodeKey.Type);
+
+			UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddExternalNode(InParentMetaSound, Metadata, false);
+			if (!NewGraphNode)
+			{
+				return EConverterInsertResult::Refused;
+			}
+
+			UEdGraphNode* InputNode = InInputPin.GetOwningNode();
+			UEdGraphNode* OutputNode = InOutputPin.GetOwningNode();
+
+			InOutputPin.Modify();
+
+			FVector2f Location = FVector2f::ZeroVector;
+			Location += FVector2f(InputNode->NodePosX, InputNode->NodePosY);
+			Location += FVector2f(OutputNode->NodePosX, OutputNode->NodePosY);
+			Location *= 0.5f;
+
+			NewGraphNode->Modify();
+			NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
+			NewGraphNode->SyncLocationFromFrontendNode();
+
+			// Source side first. Connecting to an input pin replaces whatever that pin was already
+			// fed by, so the destructive half has to be the step nothing can fail after - otherwise
+			// a refusal here would cost the destination its existing link.
+			if (TryNarrowConverterOutput(InGraph, *NewGraphNode, FGraphBuilder::GetPinDataType(&InInputPin))
+				&& TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, &InOutputPin)
+				&& TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, &InInputPin))
+			{
+				return EConverterInsertResult::Connected;
+			}
+
+			if (!FGraphBuilder::DeleteNode(*NewGraphNode))
+			{
+				UE_LOGF(LogMetaSound, Warning, "Could not remove converter node '%ls' after it failed to connect.",
+					*InCandidate.NodeKey.ClassName.ToString());
+				return EConverterInsertResult::RefusedLeavingNode;
+			}
+			return EConverterInsertResult::Refused;
+		}
+
 		// Connects to first pin with the same DataType
 		bool TryConnectNewNodeToMatchingDataTypePin(UEdGraphNode& NewGraphNode, UEdGraphPin* FromPin)
 		{
@@ -2455,39 +2563,29 @@ bool UMetasoundEditorGraphSchema::TryCreateConnection(UEdGraphPin* PinA, UEdGrap
 		MetaSoundGraph->Modify();
 		ParentMetaSound.Modify();
 
-		if (Connectability.PossibleConverterNodeClasses.IsEmpty())
+		for (const FConverterNodeClassInfo& Candidate : Connectability.PossibleConverterNodeClasses)
 		{
-			return false;
+			const SchemaPrivate::EConverterInsertResult Result =
+				SchemaPrivate::TryInsertConverterNode(*MetaSoundGraph, ParentMetaSound, Candidate, *InputPin, *OutputPin);
+
+			if (Result == SchemaPrivate::EConverterInsertResult::Connected)
+			{
+				return true;
+			}
+
+			if (Result == SchemaPrivate::EConverterInsertResult::RefusedLeavingNode)
+			{
+				// Stop before a second node joins the first.
+				UE_LOGF(LogMetaSound, Error, "Converter node '%ls' could not be connected or removed; leaving it in the graph.",
+					*Candidate.NodeKey.ClassName.ToString());
+				return false;
+			}
 		}
 
-		// Candidates come back nearest-match first.
-		const FConverterNodeClassInfo& BestMatch = Connectability.PossibleConverterNodeClasses[0];
-
-		FMetasoundFrontendClassMetadata Metadata;
-		Metadata.SetClassName(BestMatch.NodeKey.ClassName);
-		Metadata.SetType(BestMatch.NodeKey.Type);
-		
-		if (UMetasoundEditorGraphExternalNode* NewGraphNode = FGraphBuilder::AddExternalNode(ParentMetaSound, Metadata, false))
-		{
-			UEdGraphNode* InputNode = InputPin->GetOwningNode();
-			UEdGraphNode* OutputNode = OutputPin->GetOwningNode();
-
-			OutputPin->Modify();
-			
-			FVector2f Location = FVector2f::ZeroVector;
-			Location += FVector2f(InputNode->NodePosX, InputNode->NodePosY);
-			Location += FVector2f(OutputNode->NodePosX, OutputNode->NodePosY);
-			Location *= 0.5f;
-
-			NewGraphNode->Modify();
-			NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
-			NewGraphNode->SyncLocationFromFrontendNode();
-
-			SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, InputPin);
-			SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, OutputPin);
-
-			return true;
-		}
+		UE_LOGF(LogMetaSound, Warning, "No converter from '%ls' to '%ls' could be connected; all %d candidate(s) refused.",
+			*FGraphBuilder::GetPinDataType(OutputPin).ToString(),
+			*FGraphBuilder::GetPinDataType(InputPin).ToString(),
+			Connectability.PossibleConverterNodeClasses.Num());
 
 		return false;
 	}

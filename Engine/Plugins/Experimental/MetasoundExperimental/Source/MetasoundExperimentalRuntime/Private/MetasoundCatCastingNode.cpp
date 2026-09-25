@@ -198,8 +198,36 @@ namespace Metasound
 	METASOUND_REGISTER_NODE_AND_CONFIGURATION(FCatCastingNode, FMetaSoundCatCastingNodeConfiguration);
 }; // class FCatCastingOperator
 
+namespace Metasound::CatCastingPrivate
+{
+	static bool RegisterCatConversions(const Frontend::FModuleInfo&)
+	{
+		using namespace Frontend;
 
+		const FName CatType = GetMetasoundDataTypeName<FChannelAgnosticType>();
 
+		const FConverterNodeClassInfo NodeInfo
+		{
+			METASOUND_GET_PARAM_NAME(InputFromCat),
+			METASOUND_GET_PARAM_NAME(OutputToCat),
+			FNodeClassRegistryKey(FCatCastingOperator::GetNodeInfo())
+		};
+
+		return INodeClassRegistry::GetChecked().RegisterConversionNode(FConverterNodeClassRegistryKey { CatType, CatType }, NodeInfo);
+	}
+
+	static bool UnregisterCatConversions(const Frontend::FModuleInfo&)
+	{
+		using namespace Frontend;
+
+		const FName CatType = GetMetasoundDataTypeName<FChannelAgnosticType>();
+		return INodeClassRegistry::GetChecked().UnregisterConversionNode(
+			FConverterNodeClassRegistryKey { CatType, CatType },
+			FNodeClassRegistryKey(FCatCastingOperator::GetNodeInfo()));
+	}
+
+	METASOUND_IMPLEMENT_REGISTRATION_ACTION(CatConversions, (&RegisterCatConversions), (&UnregisterCatConversions));
+}
 
 TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions()
 {
@@ -291,6 +319,26 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatCastingNodeConfiguration
 		static_cast<Audio::EChannelTranscodeMethod>(TranscodeMethod),
 		static_cast<Audio::EChannelMapMonoUpmixMethod>(MixMethod)
 		);
+}
+
+bool FMetaSoundCatCastingNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
+{
+	if (InDataType.IsNone())
+	{
+		return false;
+	}
+
+	// An abstract destination resolves to its concrete default rather than being refused: that child
+	// is castable back to the pin's own type, so the cast binds where refusing would have offered the
+	// conversion and then done nothing.
+	const Audio::FChannelTypeFamily* Channel = Audio::GetChannelRegistry().FindConcreteChannel(InDataType);
+	if (!Channel)
+	{
+		return false;
+	}
+
+	ToType = Channel->GetName();
+	return true;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

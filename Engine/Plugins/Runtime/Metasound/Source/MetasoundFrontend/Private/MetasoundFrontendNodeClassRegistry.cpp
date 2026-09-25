@@ -501,18 +501,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FPolyRegistry& PolyRegistry = FPolyRegistry::Get();
 
 		TArray<FConverterNodeInfo> Converters;
-		for (FName FromType = FromDataType; !FromType.IsNone(); )
+		for (FName ToType = ToDataType; !ToType.IsNone(); )
 		{
-			const FConverterNodeClassRegistryKey Key { FromType, ToDataType };
-			if (const FConverterNodeClassRegistryValue* Value = ConverterNodeClassRegistry.Find(Key))
+			for (FName FromType = FromDataType; !FromType.IsNone(); )
 			{
-				for (const FConverterNodeInfo& Converter : Value->PotentialConverterNodes)
+				const FConverterNodeClassRegistryKey Key { FromType, ToType };
+				if (const FConverterNodeClassRegistryValue* Value = ConverterNodeClassRegistry.Find(Key))
 				{
-					Converters.AddUnique(Converter);
+					for (const FConverterNodeInfo& Converter : Value->PotentialConverterNodes)
+					{
+						Converters.AddUnique(Converter);
+					}
 				}
+				FPolyTypeInfo FromInfo;
+				FromType = PolyRegistry.Find(FromType, FromInfo) ? FromInfo.BaseTypeName : NAME_None;
 			}
-			FPolyTypeInfo Info;
-			FromType = PolyRegistry.Find(FromType, Info) ? Info.BaseTypeName : NAME_None;
+
+			FPolyTypeInfo ToInfo;
+			ToType = PolyRegistry.Find(ToType, ToInfo) ? ToInfo.BaseTypeName : NAME_None;
 		}
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 

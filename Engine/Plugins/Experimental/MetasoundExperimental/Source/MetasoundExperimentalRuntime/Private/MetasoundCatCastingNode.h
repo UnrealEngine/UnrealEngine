@@ -56,7 +56,7 @@ struct FMetaSoundCatCastingNodeConfiguration : public FMetaSoundFrontendNodeConf
 	FMetaSoundCatCastingNodeConfiguration() =  default;
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
-	FName ToType = TEXT("Mono");
+	FName ToType = TEXT("Cat:Mono1Dot0");
 	
 	UPROPERTY(EditAnywhere, Category = General)
 	EMetasoundCatCastingMethod TranscodeMethod = EMetasoundCatCastingMethod::ChannelDrop;
@@ -69,6 +69,9 @@ struct FMetaSoundCatCastingNodeConfiguration : public FMetaSoundFrontendNodeConf
 
 	/* Pass data down to the operator. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Polymorphic converter configuration is still under development")
+	virtual bool TrySetConcreteOutputDataType(const FName InDataType) override;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const override;

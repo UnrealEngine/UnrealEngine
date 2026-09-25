@@ -656,6 +656,9 @@ struct FMetaSoundFrontendNodeConfiguration
 	UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const;
 
+	UE_EXPERIMENTAL(6.0, "Polymorphic converter configuration is still under development")
+	UE_API virtual bool TrySetConcreteOutputDataType(const FName InDataType);
+
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Build the configurations to exercise in the automated per-node tests. Each entry is a
 	 * fully-populated configuration the node deems worth testing (an enum's values, an int's

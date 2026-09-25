@@ -683,6 +683,12 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundFrontendNodeConfiguration::
 	return {};
 }
 
+bool FMetaSoundFrontendNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
+{
+	// Most nodes have a fixed output type and cannot be narrowed onto a derived pin.
+	return false;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundFrontendNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
 {

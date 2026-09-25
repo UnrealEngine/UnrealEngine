@@ -115,11 +115,13 @@ TEST_CLASS_WITH_TAGS(
 			ContainsNodeClass(Registry.GetPossibleConverterNodes(EnumType, StringType), EnumConversion::GetEnumToStringNodeClassKey().ClassName),
 			TEXT("Enum To String offered for a concrete enum output")));
 
-		// A concrete enum destination needs the inserted node configured to produce it, so only the
-		// abstract base resolves here. UE-398281.
 		ASSERT_THAT(IsTrue(
 			ContainsNodeClass(Registry.GetPossibleConverterNodes(Int32Type, GetMetasoundDataTypeName<FEnumBase>()), EnumConversion::GetIntToEnumNodeClassKey().ClassName),
 			TEXT("Enum From Int offered for an abstract enum input")));
+
+		ASSERT_THAT(IsTrue(
+			ContainsNodeClass(Registry.GetPossibleConverterNodes(Int32Type, EnumType), EnumConversion::GetIntToEnumNodeClassKey().ClassName),
+			TEXT("Enum From Int offered for a concrete enum input")));
 	}
 
 	TEST_METHOD(BaseRegisteredConverterIsReachableFromADerivedOutput)
@@ -176,9 +178,7 @@ TEST_CLASS_WITH_TAGS(
 			TEXT("Base-registered converter not offered from a type outside the hierarchy")));
 	}
 
-	// Widening it too would offer a converter whose output is the base, which cannot bind to the more
-	// derived pin - a half-connected insert.
-	TEST_METHOD(DestinationTypeIsNotWidened)
+	TEST_METHOD(DestinationTypeIsWidened)
 	{
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
@@ -191,8 +191,30 @@ TEST_CLASS_WITH_TAGS(
 			GetMetasoundDataTypeName<int32>(), GetPolyTypeName(EMetaSoundPolyTestType::DerivedA));
 
 		ASSERT_THAT(IsTrue(
-			!ContainsNodeClass(Converters, MakeStandInNodeKey("ConverterLookupBase").ClassName),
-			TEXT("Converter producing the base not offered for a derived destination pin")));
+			ContainsNodeClass(Converters, MakeStandInNodeKey("ConverterLookupBase").ClassName),
+			TEXT("Converter producing the base offered for a derived destination pin")));
+	}
+
+	TEST_METHOD(ExactDestinationIsPreferredOverAWidenedOne)
+	{
+		using namespace Metasound;
+		using namespace Metasound::Frontend;
+		using namespace Metasound::Test::ConverterLookup;
+
+		const FName Int32Type = GetMetasoundDataTypeName<int32>();
+		const FName BaseType = GetPolyTypeName(EMetaSoundPolyTestType::Base);
+		const FName DerivedType = GetPolyTypeName(EMetaSoundPolyTestType::DerivedA);
+
+		RegisterStandIn(Int32Type, BaseType, "ConverterLookupBase");
+		RegisterStandIn(Int32Type, DerivedType, "ConverterLookupExactDestination");
+
+		const TArray<FConverterNodeClassInfo> Converters =
+			INodeClassRegistry::GetChecked().GetPossibleConverterNodes(Int32Type, DerivedType);
+
+		ASSERT_THAT(IsTrue(!Converters.IsEmpty(), TEXT("Converters found")));
+		ASSERT_THAT(AreEqual(
+			Converters[0].NodeKey.ClassName,
+			MakeStandInNodeKey("ConverterLookupExactDestination").ClassName));
 	}
 
 	// The walk must still match the type itself, and stop at a root rather than chase its void base.

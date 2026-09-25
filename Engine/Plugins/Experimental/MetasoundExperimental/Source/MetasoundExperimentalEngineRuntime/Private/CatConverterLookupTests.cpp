@@ -1,0 +1,141 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetasoundChannelAgnosticDataSchemas.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
+#include "Misc/AutomationTest.h"
+#include "TypeFamily/ChannelTypeFamily.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace Metasound::CatConverterLookup::Tests
+{
+	static const FName CatFormat = "Cat";
+	static const FName StereoFormat = "Cat:Stereo2Dot0";
+	static const FName MonoFormat = "Cat:Mono1Dot0";
+	static const FName SurroundFormat = "Cat:Surround7Dot1";
+	static const FName AbstractStereoFormat = "Cat:Stereo";
+
+	static const FMetasoundFrontendClassName CastNodeClassName { "Experimental", "CatCastingOperator", "" };
+
+	static bool IsCatHierarchyRegistered()
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		return IsChildOfByName(StereoFormat, CatFormat);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+
+	static bool OffersCastNode(const FName InFromFormat, const FName InToFormat)
+	{
+		using namespace Metasound::Frontend;
+
+		const TArray<FConverterNodeClassInfo> Converters = INodeClassRegistry::GetChecked().GetPossibleConverterNodes(InFromFormat, InToFormat);
+		return Converters.ContainsByPredicate([](const FConverterNodeClassInfo& InConverter)
+		{
+			return InConverter.NodeKey.ClassName == CastNodeClassName;
+		});
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatCastOfferedFromAConcreteFormat,
+		"Audio.Metasound.Cat.ConverterLookup.FromConcreteFormat",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatCastOfferedFromAConcreteFormat::RunTest(const FString&)
+	{
+		if (!TestTrue(TEXT("CAT hierarchy is registered"), IsCatHierarchyRegistered()))
+		{
+			return false;
+		}
+
+		TestTrue(TEXT("Cast offered from a concrete format to the family root"), OffersCastNode(StereoFormat, CatFormat));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatCastOfferedBetweenConcreteFormats,
+		"Audio.Metasound.Cat.ConverterLookup.BetweenConcreteFormats",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatCastOfferedBetweenConcreteFormats::RunTest(const FString&)
+	{
+		if (!TestTrue(TEXT("CAT hierarchy is registered"), IsCatHierarchyRegistered()))
+		{
+			return false;
+		}
+
+		TestTrue(TEXT("Cast offered between two concrete formats"), OffersCastNode(StereoFormat, MonoFormat));
+		return true;
+	}
+
+	/** Kept distinct from Refused so a negative check cannot pass because the configuration was never
+	 *  built - a version bump on the cast node would otherwise silently retire those assertions.
+	 */
+	enum class ENarrowOutcome : uint8
+	{
+		NoConfiguration,
+		Refused,
+		Narrowed
+	};
+
+	static ENarrowOutcome NarrowOnto(const FName InDataType)
+	{
+		using namespace Metasound::Frontend;
+
+		const FNodeClassRegistryKey CastNodeKey(EMetasoundFrontendClassType::External, CastNodeClassName, 1, 0);
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration =
+			INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(CastNodeKey);
+
+		if (!Configuration.IsValid())
+		{
+			return ENarrowOutcome::NoConfiguration;
+		}
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bNarrowed = Configuration.GetMutable().TrySetConcreteOutputDataType(InDataType);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		return bNarrowed ? ENarrowOutcome::Narrowed : ENarrowOutcome::Refused;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatCastNarrowsOntoAConcreteFormat,
+		"Audio.Metasound.Cat.ConverterLookup.NarrowsOntoConcreteFormat",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatCastNarrowsOntoAConcreteFormat::RunTest(const FString&)
+	{
+		if (!TestTrue(TEXT("CAT hierarchy is registered"), IsCatHierarchyRegistered()))
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("Narrows onto a concrete format"), (int32)NarrowOnto(SurroundFormat), (int32)ENarrowOutcome::Narrowed);
+		TestEqual(TEXT("Narrows onto another concrete format"), (int32)NarrowOnto(MonoFormat), (int32)ENarrowOutcome::Narrowed);
+
+		// An abstract destination resolves to its concrete default. Refusing it would have offered
+		// the conversion for an abstract intermediate pin and then connected nothing.
+		TestEqual(TEXT("Resolves an abstract intermediate format"), (int32)NarrowOnto(AbstractStereoFormat), (int32)ENarrowOutcome::Narrowed);
+
+		// The root has no default child to resolve to - Discrete, Soundfield and Composite are all
+		// equally its children. Harmless: a concrete Cat is directly castable to a Cat pin, so that
+		// pairing never asks for a converter.
+		TestEqual(TEXT("Refuses the family root"), (int32)NarrowOnto(CatFormat), (int32)ENarrowOutcome::Refused);
+		TestEqual(TEXT("Refuses a type outside the family"), (int32)NarrowOnto("Int32"), (int32)ENarrowOutcome::Refused);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatCastNotOfferedOutsideTheFamily,
+		"Audio.Metasound.Cat.ConverterLookup.OutsideTheFamily",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatCastNotOfferedOutsideTheFamily::RunTest(const FString&)
+	{
+		if (!TestTrue(TEXT("CAT hierarchy is registered"), IsCatHierarchyRegistered()))
+		{
+			return false;
+		}
+
+		TestFalse(TEXT("Cast not offered to a non-CAT type"), OffersCastNode(StereoFormat, "Int32"));
+		TestFalse(TEXT("Cast not offered from a non-CAT type"), OffersCastNode("Int32", CatFormat));
+		return true;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -556,6 +556,19 @@ TSharedPtr<const Metasound::IOperatorData> FMetasoundEnumConversion::GetOperator
 	return MakeShared<FEnumOperatorData>(EnumType);
 }
 
+bool FMetasoundEnumConversion::TrySetConcreteOutputDataType(const FName InDataType)
+{
+	using namespace Metasound::Frontend;
+
+	if (!IDataTypeRegistry::Get().GetEnumInterfaceForDataType(InDataType).IsValid())
+	{
+		return false;
+	}
+
+	EnumType = InDataType;
+	return true;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetasoundEnumConversion::CreateTestConfigurations(const FMetasoundFrontendClass& /*InNodeClass*/) const
 {
