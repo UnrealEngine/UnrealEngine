@@ -1738,7 +1738,16 @@ namespace Gauntlet
 				}
 				if (DistinctResults.Contains(UnrealProcessResult.InitializationFailure))
 				{
-					AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, "Engine Initialization Failed", new List<string> { "Engine failed to initialize in one or more roles. This is likely a bad build." }));
+					// Name each role by its artifact folder (unique per instance, e.g. Client_02) and say how it ended, so the reader knows which log to open first.
+					string FailedRoles = string.Join("; ", RoleResults
+						.Where(R => R.ProcessResult == UnrealProcessResult.InitializationFailure)
+						.Select(R => string.Format("{0}: {1}",
+							string.IsNullOrEmpty(R.Artifacts.LogPath)
+								? R.Artifacts.SessionRole.RoleType.ToString()
+								: Path.GetFileName(Path.GetDirectoryName(R.Artifacts.LogPath)),
+							R.Summary)));
+					AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, "Engine Initialization Failed",
+						new List<string> { "Engine failed to initialize in: " + FailedRoles }));
 				}
 				if (DistinctResults.Contains(UnrealProcessResult.LoginFailed))
 				{
@@ -2441,11 +2450,20 @@ namespace Gauntlet
 				return UnrealProcessResult.EncounteredFatalError;
 			}
 
-			// Catch failed engine init. Early issues can result in the engine exiting with hard to diagnose reasons
+			// Catch failed engine init. Say whether the role exited on its own or was killed by Gauntlet first, so the
+			// reader knows which role to look at. A killed role stays an init failure: it may have been hung.
 			if (InLog.EngineInitialized == false)
 			{
-				ExitReason = string.Format("Engine initialization failed");
-				ExitCode = -1;
+				if (InArtifacts.AppInstance.WasKilled)
+				{
+					ExitReason = string.Format("Process was killed by Gauntlet before engine init completed [Reason={0}]", InReason);
+					ExitCode = -1;
+				}
+				else
+				{
+					ExitCode = InArtifacts.AppInstance.ExitCode;
+					ExitReason = string.Format("Process exited on its own with code {0} (0x{1:X8}) before engine init completed", ExitCode, ExitCode);
+				}
 				return UnrealProcessResult.InitializationFailure;
 			}
 
