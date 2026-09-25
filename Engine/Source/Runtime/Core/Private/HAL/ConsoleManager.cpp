@@ -2592,9 +2592,10 @@ IConsoleObject* FConsoleManager::FindConsoleObject(const TCHAR* Name, bool bTrac
 
 IConsoleObject* FConsoleManager::FindConsoleObjectUnfiltered(const TCHAR* Name) const
 {
+	FStringView NameView = Name;
 	UE::TScopeLock ScopeLock(ConsoleObjectsSynchronizationObject);
-	IConsoleObject* Var = ConsoleObjects.FindRef(Name);
-	return Var;
+	IConsoleObject* const* VarPtr = ConsoleObjects.FindByHash(GetTypeHash(NameView), NameView);
+	return VarPtr ? *VarPtr : nullptr;
 }
 
 void FConsoleManager::UnregisterConsoleObject(IConsoleObject* CVar, bool bKeepState)
