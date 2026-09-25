@@ -1377,10 +1377,10 @@ namespace uba
 		}
 	}
 
-	// Args: $1=host_pid  $2=cgroup_path (empty if unavailable)  $3=host_pgid (empty when shared with the caller).
+	// Args: $1=host_pid  $2=cgroup_path  $3=host_pgid (empty when shared)  $4=already waited natively.
 	// /proc walk catches setsid/nsjail descendants that kill(-pgid) misses; three passes catch grandchildren.
 	static const char kWatchdogScript[] =
-		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
+		"while [ -z \"$4\" ] && kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
 		"if [ -n \"$2\" ] && [ -d \"$2\" ]; then "
 		"  printf 1 > \"$2/cgroup.kill\" 2>/dev/null; "
 		"  rmdir \"$2\" 2>/dev/null; "
@@ -1402,13 +1402,16 @@ namespace uba
 		"  done; "
 		"fi";
 
-	static void WatchCloseInheritedFds()
+	static void WatchCloseInheritedFds(int keep)
 	{
 		// Post-fork: raw syscalls and stack storage avoid inherited allocator/libc locks.
-		if (RawSyscallDirect(436 /* close_range */, 0, 0xffffffffu, 0).r1 == 0)
+		long low = keep > 0 ? RawSyscallDirect(436 /* close_range */, 0, keep - 1, 0).r1 : 0;
+		long high = RawSyscallDirect(436, keep < 0 ? 0 : long(keep) + 1, 0xffffffffu, 0).r1;
+		if (low == 0 && high == 0)
 			return;
 		// Leave room for the /proc scan even if the inherited descriptor table was full.
-		for (int fd = 0; fd != 3; ++fd) RawSyscallDirect(SYS_close, fd, 0, 0);
+		for (int fd = 0; fd != 3; ++fd)
+			if (fd != keep) RawSyscallDirect(SYS_close, fd, 0, 0);
 		long scanFd = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)"/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC).r1;
 		if (scanFd < 0) return;
 		char buffer[8192];
@@ -1433,11 +1436,30 @@ namespace uba
 					fd = fd * 10 + u32(name[i] - '0');
 					if (fd > 0x7fffffff) break;
 				}
-				if (valid && fd != u32(scanFd)) RawSyscallDirect(SYS_close, fd, 0, 0);
+				if (valid && fd != u32(scanFd) && fd != u32(keep)) RawSyscallDirect(SYS_close, fd, 0, 0);
 				offset += length;
 			}
 		}
 		RawSyscallDirect(SYS_close, scanFd, 0, 0);
+	}
+
+	static void WatchWaitForParent(int parentFd, pid_t parentPid)
+	{
+		bool exited = false;
+		if (parentFd >= 0)
+		{
+			pollfd descriptor {parentFd, POLLIN, 0};
+			long result;
+			do { result = RawSyscallDirect(SYS_ppoll, (long)&descriptor, 1, 0, 0, 0).r1; } while (result == -EINTR);
+			exited = result > 0 && (descriptor.revents & (POLLIN | POLLHUP));
+			RawSyscallDirect(SYS_close, parentFd, 0, 0);
+		}
+		// Old or filtered kernels: no helpers or process scans while the owner lives.
+		while (!exited && RawSyscallDirect(SYS_getppid, 0, 0, 0).r1 == parentPid)
+		{
+			timespec delay {0, 200000000};
+			RawSyscallDirect(SYS_nanosleep, (long)&delay, 0, 0);
+		}
 	}
 
 	// True when we are the foreground process group of our controlling terminal, and so the target of its
@@ -1452,7 +1474,7 @@ namespace uba
 		return foreground != -1 && foreground == getpgrp();
 	}
 
-	void SetupOrphanReaper()
+	void SetupOrphanReaper(bool nativeWait)
 	{
 		// Leaving the terminal's process group would break ctrl-c, so a foreground build forgoes the
 		// group kill and relies on cgroup.kill or the /proc walk instead.
@@ -1465,9 +1487,14 @@ namespace uba
 		pid_t parentPid = getpid();
 		pid_t parentPgid = isForeground ? 0 : getpgrp();
 
+		// Acquire before fork so the handle identifies this owner even if it exits immediately.
+		int parentFd = nativeWait ? int(RawSyscallDirect(__NR_pidfd_open, parentPid, 0, 0).r1) : -1;
 		pid_t watcher = fork();
-		if (watcher < 0)
+		if (watcher != 0)
+		{
+			if (parentFd >= 0) ::close(parentFd);
 			return;
+		}
 		if (watcher == 0)
 		{
 			setpgid(0, 0); // leave host's pgid so kill(-pgid) below can't hit us
@@ -1481,8 +1508,9 @@ namespace uba
 			else
 				pgidStr[0] = 0;
 			const char* cgroupArg = g_orphanReaperCgroup[0] ? g_orphanReaperCgroup : "";
-			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, nullptr };
-			WatchCloseInheritedFds();
+			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, (char*)(nativeWait ? "1" : ""), nullptr };
+			WatchCloseInheritedFds(parentFd);
+			if (nativeWait) WatchWaitForParent(parentFd, parentPid);
 			execve("/bin/sh", argv, ::environ);
 			_exit(127);
 		}
@@ -1505,7 +1533,7 @@ namespace uba
 		"  sleep 0.1; pass=$((pass+1)); "
 		"done";
 
-	void SetupOrphanReaper()
+	void SetupOrphanReaper(bool /*nativeWait*/)
 	{
 		pid_t parentPid = getpid();
 

@@ -306,7 +306,7 @@ namespace uba
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		u32 storageCapacityGb = DefaultCapacityGb;

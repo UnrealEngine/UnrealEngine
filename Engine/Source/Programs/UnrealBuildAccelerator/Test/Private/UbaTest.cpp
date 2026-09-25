@@ -176,7 +176,7 @@ namespace uba
 		AddExceptionHandler();
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		return RunTests(argc, argv);

@@ -131,7 +131,7 @@ namespace uba
 		#endif
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, LogEntryType_Info);

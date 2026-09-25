@@ -779,7 +779,7 @@ namespace uba
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
 		#if !PLATFORM_WINDOWS
-		SetupOrphanReaper();
+		SetupOrphanReaper(true);
 		#endif
 
 		if (useExceptionHandler)
