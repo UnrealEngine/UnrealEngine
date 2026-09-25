@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Test static readlinkat with an explicit host Go toolchain and UbaCli.
+"""Test static readlink/readlinkat with an explicit host Go toolchain and UbaCli.
 
 Go and Python are host-side test tools, with no added worker prerequisites.
 """
@@ -37,7 +37,7 @@ def main():
         log_path = root / (mode + ".log")
         with log_path.open("w") as log:
             proc = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=90)
-        passed = proc.returncode == 0 and "PASS static readlinkat: 92 checks" in log_path.read_text()
+        passed = proc.returncode == 0 and "PASS static readlink/readlinkat: 140 checks" in log_path.read_text()
         results.append({"mode": mode, "command": command, "exit": proc.returncode, "passed": passed})
         print(f"{'PASS' if passed else 'FAIL'} {mode}: {log_path}", flush=True)
     (root / "results.json").write_text(json.dumps(results, indent=2) + "\n")

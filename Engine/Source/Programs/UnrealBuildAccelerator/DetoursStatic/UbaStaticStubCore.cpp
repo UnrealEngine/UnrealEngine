@@ -825,6 +825,7 @@ static void WriteJmp14(u8* dst, u64 target)
 #define SYS_nr_getcwd		79
 #define SYS_nr_chdir		80
 #define SYS_nr_fchdir		81
+#define SYS_nr_readlink		89
 #define SYS_nr_openat		257
 #define SYS_nr_mkdirat		258
 #define SYS_nr_newfstatat	262
@@ -1021,10 +1022,15 @@ u64 SyscallDispatch(u64* saved)
 			WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : 0);
 			break;
 		}
+		case SYS_nr_readlink:
 		case SYS_nr_readlinkat:
 		{
 			handled = 1;
-			int dfd = (int)a1; const char* path = (const char*)a2; char* outBuf = (char*)a3; u64 bufsiz = a4;
+			bool isReadlink = trap == SYS_nr_readlink;
+			int dfd = isReadlink ? AT_FDCWD : (int)a1;
+			const char* path = (const char*)(isReadlink ? a1 : a2);
+			char* outBuf = (char*)(isReadlink ? a2 : a3);
+			u64 bufsiz = isReadlink ? a3 : a4;
 			if (!path || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
 			{
 				long r = Real_readlinkat(errno, dfd, path, outBuf, bufsiz);
@@ -1063,7 +1069,7 @@ u64 SyscallDispatch(u64* saved)
 			}
 			path = resolved;
 			dfd = AT_FDCWD;
-			switch (Shared_prepareReadlink("readlinkat", path, outBuf, bufsiz, outLen, err))
+			switch (Shared_prepareReadlink(isReadlink ? "readlink" : "readlinkat", path, outBuf, bufsiz, outLen, err))
 			{
 			case SharedReadlinkAction::Synthesized: saved[15] = (u64)outLen;    saved[14] = 0; saved[13] = 0;          break;
 			case SharedReadlinkAction::Error:       saved[15] = (u64)(s64)-1;   saved[14] = 0; saved[13] = (u64)err;   break;
