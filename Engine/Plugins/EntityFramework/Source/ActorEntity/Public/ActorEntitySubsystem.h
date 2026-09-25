@@ -12,6 +12,7 @@ class AActor;
 class FActorEntityBridge;
 class UActorEntityComponent;
 class ULevel;
+class UPackage;
 class UPhysicsQueryConvertor;
 class USceneComponent;
 
@@ -83,6 +84,8 @@ class UActorEntitySubsystem : public UWorldSubsystem
 public:
 	ACTORENTITY_API static UActorEntitySubsystem* Get(const UObject* WorldContextObject);
 
+	ACTORENTITY_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	ACTORENTITY_API virtual void Deinitialize() override;
 	ACTORENTITY_API virtual void PostInitialize() override;
 	ACTORENTITY_API virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
@@ -102,21 +105,38 @@ public:
 	struct FBridgeMappingInfo
 	{
 		FBridgeMappingInfo() = default;
-		FBridgeMappingInfo(TSoftClassPtr<UObject> InActorObjectClass, TSoftClassPtr<verse::component> InEntityComponentClass, TFunction<TSharedRef<FActorEntityBridge>(TNotNull<UObject*>, TNotNull<verse::entity*>)> InFactoryFunction)
+		FBridgeMappingInfo(TSoftClassPtr<UObject> InActorObjectClass, TSoftClassPtr<verse::component> InEntityComponentClass, TFunction<TSharedRef<FActorEntityBridge>(TNotNull<UObject*>, TNotNull<verse::entity*>)> InFactoryFunction, const UObject* InOwner = nullptr)
 			: ActorObjectClass(InActorObjectClass)
 			, EntityComponentClass(InEntityComponentClass)
 			, FactoryFunction(InFactoryFunction)
-		{ }
+			, Owner(InOwner)
+		{
+			const UClass* NativeClass = InOwner ? InOwner->GetClass() : nullptr;
+			while (NativeClass && !NativeClass->HasAnyClassFlags(CLASS_Native))
+			{
+				NativeClass = NativeClass->GetSuperClass();
+			}
+			OwnerNativeClass = NativeClass;
+		}
 
 		TSoftClassPtr<UObject> ActorObjectClass;
 		TSoftClassPtr<verse::component> EntityComponentClass;
 		TFunction<TSharedRef<FActorEntityBridge>(TNotNull<UObject*>, TNotNull<verse::entity*>)> FactoryFunction;
+		TWeakObjectPtr<const UObject> Owner;
+		TWeakObjectPtr<const UClass> OwnerNativeClass;
 	};
 
 	const TArray<FBridgeMappingInfo>& GetBridgeMappingInfo() const { return BridgeMappingInfo; }
 
 	template <typename TBridgeType>
+	UE_DEPRECATED(6.0, "Pass the registering object as Owner. Without it the registration is owned by this subsystem and is not removed when the caller's module unloads.")
 	void RegisterEntityBridgeForObject(TSoftClassPtr<UObject> ActorObjectClass, const bool bRegisterOnClients = true)
+	{
+		RegisterEntityBridgeForObject<TBridgeType>(this, ActorObjectClass, bRegisterOnClients);
+	}
+
+	template <typename TBridgeType>
+	void RegisterEntityBridgeForObject(TNotNull<const UObject*> Owner, TSoftClassPtr<UObject> ActorObjectClass, const bool bRegisterOnClients = true)
 	{
 #if WITH_CLIENT_CODE
 		if (!bRegisterOnClients && GetWorld() && GetWorld()->IsNetMode(NM_Client))
@@ -130,14 +150,18 @@ public:
 				TSharedRef<TBridgeType> NewBridge = MakeShared<TBridgeType>();
 				NewBridge->Initialize(InObject, InEntity);
 				return NewBridge;
-			});
+			}, Owner);
 	}
+
+	ACTORENTITY_API void UnregisterEntityBridgesForOwner(TNotNull<const UObject*> Owner);
 	
 protected:
 	ACTORENTITY_API void OnActorSpawned(AActor* Actor);
 	ACTORENTITY_API virtual UActorEntityComponent* InitInteropForActor(TNotNull<AActor*> Actor, verse::entity* RootEntity = nullptr, bool bReplicated = true, bool bAddToSimulation = true);
 	ACTORENTITY_API virtual const TArray<FActorEntityInteropRules>& GetActorEntityInteropRules() const;
 	void SetupPhysicsQueryConvertor();
+	void RemoveBridgeMappingsForOwner(const TWeakObjectPtr<const UObject>& Owner);
+	void OnCompiledInUObjectsRemoved(TConstArrayView<UPackage*> Packages);
 
 	TArray<FBridgeMappingInfo> BridgeMappingInfo;
 

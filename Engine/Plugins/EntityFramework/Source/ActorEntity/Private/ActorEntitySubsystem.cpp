@@ -25,6 +25,8 @@
 #include "PhysicsSceneComponent.h"
 #include "SimulationEntity.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorEntitySubsystem)
@@ -38,19 +40,34 @@ UActorEntitySubsystem* UActorEntitySubsystem::Get(const UObject* WorldContextObj
 	return World ? World->GetSubsystem<UActorEntitySubsystem>() : nullptr;
 }
 
+void UActorEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddUObject(this, &UActorEntitySubsystem::OnCompiledInUObjectsRemoved);
+}
+
+void UActorEntitySubsystem::Deinitialize()
+{
+	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.RemoveAll(this);
+	BridgeMappingInfo.Empty();
+
+	Super::Deinitialize();
+}
+
 void UActorEntitySubsystem::PostInitialize()
 {
 	Super::PostInitialize();
 
-	RegisterEntityBridgeForObject<FParticleSystemComponentBridge>(UFXSystemComponent::StaticClass());
-	//RegisterEntityBridgeForObject<FPhysicsComponentBridge>(UPrimitiveComponent::StaticClass()); // UE-214406, Enable once again when the physics_component has a purpose again
-	RegisterEntityBridgeForObject<FSoundComponentBridge>(UAudioComponent::StaticClass());
-	RegisterEntityBridgeForObject<FStaticMeshComponentBridge>(UStaticMeshComponent::StaticClass());
-	RegisterEntityBridgeForObject<FTransformComponentBridge>(AActor::StaticClass());
-	//RegisterEntityBridgeForObject<FTransformComponentBridge>(USceneComponent::StaticClass());
-	RegisterEntityBridgeForObject<FTagComponentBridge>(AActor::StaticClass());
-	RegisterEntityBridgeForObject<FPossessableComponentBridge>(APawn::StaticClass(), /*bRegisterOnClients=*/false);
-	RegisterEntityBridgeForObject<FLandscapeComponentBridge>(ULandscapeHeightfieldCollisionComponent::StaticClass());
+	RegisterEntityBridgeForObject<FParticleSystemComponentBridge>(this, UFXSystemComponent::StaticClass());
+	//RegisterEntityBridgeForObject<FPhysicsComponentBridge>(this, UPrimitiveComponent::StaticClass()); // UE-214406, Enable once again when the physics_component has a purpose again
+	RegisterEntityBridgeForObject<FSoundComponentBridge>(this, UAudioComponent::StaticClass());
+	RegisterEntityBridgeForObject<FStaticMeshComponentBridge>(this, UStaticMeshComponent::StaticClass());
+	RegisterEntityBridgeForObject<FTransformComponentBridge>(this, AActor::StaticClass());
+	//RegisterEntityBridgeForObject<FTransformComponentBridge>(this, USceneComponent::StaticClass());
+	RegisterEntityBridgeForObject<FTagComponentBridge>(this, AActor::StaticClass());
+	RegisterEntityBridgeForObject<FPossessableComponentBridge>(this, APawn::StaticClass(), /*bRegisterOnClients=*/false);
+	RegisterEntityBridgeForObject<FLandscapeComponentBridge>(this, ULandscapeHeightfieldCollisionComponent::StaticClass());
 
 	SetupPhysicsQueryConvertor();
 }
@@ -160,6 +177,54 @@ void UActorEntitySubsystem::RegisterActorEntity(verse::entity* Entity, UActorEnt
 void UActorEntitySubsystem::UnregisterActorEntity(verse::entity* Entity)
 {
 	ActorEntityToComponentMap.Remove(Entity);
+}
+
+void UActorEntitySubsystem::RemoveBridgeMappingsForOwner(const TWeakObjectPtr<const UObject>& Owner)
+{
+	const int32 NumRemoved = BridgeMappingInfo.RemoveAll([&Owner](const FBridgeMappingInfo& Info) { return Info.Owner.HasSameIndexAndSerialNumber(Owner); });
+	if (NumRemoved == 0)
+	{
+		return;
+	}
+
+	TSet<UActorEntityComponent*> ActorEntityComponents;
+	for (const TPair<TWeakObjectPtr<verse::entity>, TWeakObjectPtr<UActorEntityComponent>>& EntityAndComponent : ActorEntityToComponentMap)
+	{
+		if (UActorEntityComponent* ActorEntityComponent = EntityAndComponent.Value.Get())
+		{
+			ActorEntityComponents.Add(ActorEntityComponent);
+		}
+	}
+	for (UActorEntityComponent* ActorEntityComponent : ActorEntityComponents)
+	{
+		ActorEntityComponent->RemoveBridgesForOwner(Owner);
+	}
+}
+
+void UActorEntitySubsystem::UnregisterEntityBridgesForOwner(TNotNull<const UObject*> Owner)
+{
+	const UObject* OwnerPtr = Owner;
+	RemoveBridgeMappingsForOwner(TWeakObjectPtr<const UObject>(OwnerPtr));
+}
+
+void UActorEntitySubsystem::OnCompiledInUObjectsRemoved(TConstArrayView<UPackage*> Packages)
+{
+	TArray<TWeakObjectPtr<const UObject>> Owners;
+	for (const FBridgeMappingInfo& Info : BridgeMappingInfo)
+	{
+		const UClass* OwnerNativeClass = Info.OwnerNativeClass.Get();
+		if (OwnerNativeClass && Packages.Contains(OwnerNativeClass->GetOuterUPackage())
+			&& !Owners.ContainsByPredicate([&Info](const TWeakObjectPtr<const UObject>& Owner) { return Owner.HasSameIndexAndSerialNumber(Info.Owner); }))
+		{
+			Owners.Add(Info.Owner);
+		}
+	}
+
+	for (const TWeakObjectPtr<const UObject>& Owner : Owners)
+	{
+		RemoveBridgeMappingsForOwner(Owner);
+	}
+	UE_CLOGF(!Owners.IsEmpty(), LogActorEntitySubsystem, Log, "Removed entity bridge registrations of %d owner(s) whose native package is being unloaded", Owners.Num());
 }
 
 void UActorEntitySubsystem::ConfigureSimulationEntityForPhysics(verse::simulation_entity* SimEntity) const

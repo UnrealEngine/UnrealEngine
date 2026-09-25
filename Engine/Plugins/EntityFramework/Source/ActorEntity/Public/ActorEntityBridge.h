@@ -4,6 +4,7 @@
 
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace verse
 {
@@ -20,6 +21,8 @@ public:
 	virtual void Initialize(TNotNull<UObject*> InObject, TNotNull<verse::entity*> InEntity) {}
 	virtual void Bind() {}
 	virtual void UnBind() {}
+
+	TWeakObjectPtr<const UObject> Owner;
 
 protected:
 

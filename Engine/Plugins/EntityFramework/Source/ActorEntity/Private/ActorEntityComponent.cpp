@@ -375,7 +375,9 @@ TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEn
 
 				if (bCreateBridge)
 				{
-					NewBridges.Add(BridgeInfo.FactoryFunction(Object, Entity));
+					TSharedRef<FActorEntityBridge> NewBridge = BridgeInfo.FactoryFunction(Object, Entity);
+					NewBridge->Owner = BridgeInfo.Owner;
+					NewBridges.Add(MoveTemp(NewBridge));
 				}
 				else
 				{
@@ -387,6 +389,18 @@ TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEn
 	}
 
 	return NewBridges;
+}
+
+void UActorEntityComponent::RemoveBridgesForOwner(const TWeakObjectPtr<const UObject>& Owner)
+{
+	for (int32 Index = ActorEntityBridges.Num() - 1; Index >= 0; --Index)
+	{
+		if (ActorEntityBridges[Index]->Owner.HasSameIndexAndSerialNumber(Owner))
+		{
+			ActorEntityBridges[Index]->UnBind();
+			ActorEntityBridges.RemoveAt(Index);
+		}
+	}
 }
 
 verse::entity* UActorEntityComponent::GetRootEntity() const

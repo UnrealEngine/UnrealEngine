@@ -95,6 +95,8 @@ public:
 	
 	ACTORENTITY_API void SetRemoveEntityOnDestruction(bool bInRemoveEntityOnDestruction);
 
+	void RemoveBridgesForOwner(const TWeakObjectPtr<const UObject>& Owner);
+
 private:
 	enum class ECreateBridgesBehavior
 	{
