@@ -400,9 +400,6 @@ private:
 	// Initialize (currently only runtime) volume entries (NOTE: Must be after graph init)
 	void InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor);
 	
-	// Post process after loading baked AnimGraphAttribData
-	void PostLoadAttribData();
-	
 	// Setup pin bone transforms for pins that are relative ik targets
 	void PreupdateTargetPins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
 	
@@ -430,7 +427,7 @@ private:
 	// Semi-generalized access setup for multiple settings pieces
 	enum class EWeightSettings : uint8 {SettingsTracking, SettingsEffector, SettingsPin};
 	static const double* GetSettingsWeight(const FIKRetargetRelativeIKOpSettings& Settings, EWeightSettings SettingsGroup, int32 SettingsIdx);
-	const double* GetNodeSettingsWeight(bool bUseRuntimeNode, int32 NodeIdx);
+	const double* GetNodeSettingsWeight(int32 NodeIdx);
 
 	// Update IK goal targets from pose overlay
 	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
@@ -591,10 +588,8 @@ private:
 	// HACK: Until we fixup bone-scale handling in IKR track our pin bone scales from SourceMeshComp
 	TArray<double> SourcePinScales;
 	
-	// Semi-generalized handler for mapping/accessing node data on runtime
+	// Semi-generalized handler for mapping/accessing node data
 	FNodeSettingsMapping<FIKRetargetRelativeIKOpSettings,EWeightSettings,double> RuntimeWeightMapping = {&GetSettingsWeight};
-	// Semi-generalized handler for mapping/accessing node data on baking
-	FNodeSettingsMapping<FIKRetargetRelativeIKOpSettings,EWeightSettings,double> BakednodeWeightMapping = {&GetSettingsWeight};
 
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;

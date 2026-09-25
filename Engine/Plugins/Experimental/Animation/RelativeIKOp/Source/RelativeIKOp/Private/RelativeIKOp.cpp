@@ -174,9 +174,10 @@ void FIKRetargetRelativeIKOp::Run(
 	SetupNodeFrameData(GraphData, InProcessor, InSourceGlobalPose, TargetPoseOverlay);
 	// Initialize (if reset) cross-frame node delta data
 	SetupNodeDeltaData(GraphData, InSourceGlobalPose);
+	
 	if (!bUseBakedData)
 	{
-		// Some runtime fix after SetupNodeFrameData()
+		// Allow runtime settings to force pins fixed
 		for (int32 PinSettingsIdx=0; PinSettingsIdx < SettingsPinIndex.Num(); ++PinSettingsIdx)
 		{
 			const FPinBoneSettings& PinSetting = Settings.PinPropBones[PinSettingsIdx];
@@ -190,8 +191,7 @@ void FIKRetargetRelativeIKOp::Run(
 			{
 				continue;
 			}
-		
-			NodeFrameData[NodeIdx].bIsFixed = PinSetting.bPropIsForceFixed;
+			
 			RuntimeGraphData.Nodes[NodeIdx].bForceFixed = PinSetting.bPropIsForceFixed;
 		}								
 	}
@@ -405,7 +405,6 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponen
 	// TODO: Gate on baked data (or other things)?
 	UpdateAttachPinData(SourceMeshComponent, TargetMeshComponent);
 	
-	PostLoadAttribData();
 	// CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
 }
 
@@ -927,16 +926,9 @@ const double* FIKRetargetRelativeIKOp::GetSettingsWeight(const FIKRetargetRelati
 	return nullptr;
 }
 
-const double* FIKRetargetRelativeIKOp::GetNodeSettingsWeight(bool bUseRuntimeNode, int32 NodeIdx)
+const double* FIKRetargetRelativeIKOp::GetNodeSettingsWeight(int32 NodeIdx)
 {
-	if (bUseRuntimeNode)
-	{
-		return (NodeIdx != INDEX_NONE) ? RuntimeWeightMapping.GetSettingsEntry(Settings, NodeIdx) : nullptr;
-	}
-	else
-	{
-		return (NodeIdx != INDEX_NONE) ? BakednodeWeightMapping.GetSettingsEntry(Settings, NodeIdx) : nullptr;
-	}
+	return (NodeIdx != INDEX_NONE) ? RuntimeWeightMapping.GetSettingsEntry(Settings, NodeIdx) : nullptr;
 }
 
 void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay)
@@ -954,12 +946,18 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 	// Also set up pin/node index maps
 	PinNodeFrameIndex.Init(INDEX_NONE, PinBoneData.Num());
 	NodePinIndex.SetNumUninitialized(NumNodes);
+	
+	const TArray<FRelativeBodyNodeData>& RuntimeNodeData = RuntimeGraphData.Nodes;
 
 	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
 	// Setup node runtime data
 	const FName FloorName = FName("Floor");
 	for (int32 NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
+		// TODO: If we move to hybrid graph, fix this up to direct-index match
+		const FName NodeBone = GraphData.Nodes[NodeIdx].BoneName;
+		const int32 RuntimeNodeIdx = (bUseBakedData) ? RuntimeNodeData.IndexOfByPredicate([NodeBone](const FRelativeBodyNodeData& Node){return Node.BoneName == NodeBone;}) : NodeIdx;
+		
 		NodePinIndex[NodeIdx] = INDEX_NONE;
 		// TODO: More general special (global) bone handling
 		FName TargetBoneName = NAME_None;
@@ -1012,6 +1010,9 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 				NodeFrameData[NodeIdx].TargetDeltaRot = TargetInvRot * SourceRot;
 			}
 			
+			const double* WeightPtr = GetNodeSettingsWeight(RuntimeNodeIdx);
+			const double Weight = (WeightPtr != nullptr) ? *WeightPtr : 0.0;
+			
 			// Setup rot/trans/scale for source/target body (if available, also weight)
 			if (bUseBakedData)
 			{
@@ -1026,21 +1027,11 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 					NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(R, T, S);
 				}
 				
-				const double* WeightPtr = GetNodeSettingsWeight(!bUseBakedData, NodeIdx);
-				if (WeightPtr == nullptr)
-				{
-					continue;
-				}
-				NodeFrameData[NodeIdx].Weight = *WeightPtr;
+				NodeFrameData[NodeIdx].Weight = Weight;
 			}
 			else
 			{
 				NodeFrameData[NodeIdx].Weight = 0.0;
-				const double* WeightPtr = GetNodeSettingsWeight(!bUseBakedData, NodeIdx);
-				if (!ensure(WeightPtr != nullptr))
-				{
-					continue;
-				}
 				
 				// TODO: Potentially hook this up separately or more generally if we use hybrid graph
 				if (PinIdx != INDEX_NONE)
@@ -1061,8 +1052,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 				NodeFrameData[NodeIdx].SourceOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].SourceVolume);
 				NodeFrameData[NodeIdx].TargetOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].TargetVolume);
 				
-				// Also set pull weight over if we're looking at runtime data
-				NodeFrameData[NodeIdx].Weight = *WeightPtr;
+				NodeFrameData[NodeIdx].Weight = Weight;
 			}
 		}
 		else
@@ -1948,94 +1938,6 @@ void UIKRetargetRelativeIKController::SetSettings(FIKRetargetRelativeIKOpSetting
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
-void FIKRetargetRelativeIKOp::PostLoadAttribData()
-{
-	// Convenience accessors for nodes/edges/edgenodes subarrays
-	TArray<FRelativeBodyNodeData>& BkNodes = BakeGraphData.Nodes;
-	TArray<FRelativeBodyPairData>& BkEdges = BakeGraphData.Edges;
-	TArray<FRelativeBodyEdgeNodeData>& BkEdgeNodes = BakeGraphData.EdgeNodes;
-	
-	// Build BakednodeWeightMapping after loading AttribData
-	BakednodeWeightMapping.Reset(BkNodes.Num());
-	BakednodeWeightMapping.NodeSettingsEntries.PadToNum(BkNodes.Num(),{EWeightSettings::SettingsPin, INDEX_NONE});
-	for (int32 TrackingIdx=0; TrackingIdx < Settings.TrackingVolumes.Num(); ++TrackingIdx)
-	{
-		const FRelativeNodeSettingEntry& TrackingVolume = Settings.TrackingVolumes[TrackingIdx];
-		const FName SourceBoneName = TrackingVolume.SourceBone.BoneName;
-		const int32 NodeIdx = BkNodes.IndexOfByPredicate(
-		[SourceBoneName](const FRelativeBodyNodeData& RelativeBodyNode){ return RelativeBodyNode.BoneName == SourceBoneName; });
-		if (BakednodeWeightMapping.NodeSettingsEntries.IsValidIndex(NodeIdx))
-		{
-			BakednodeWeightMapping.NodeSettingsEntries[NodeIdx] = {EWeightSettings::SettingsTracking, TrackingIdx};
-		}
-	}
-	for (int32 EffectorIdx=0; EffectorIdx < Settings.EffectorVolumes.Num(); ++EffectorIdx)
-	{
-		const FRelativeNodeSettingEntry& Effector = Settings.EffectorVolumes[EffectorIdx];
-		const FName SourceBoneName = Effector.SourceBone.BoneName;
-		const int32 NodeIdx = BkNodes.IndexOfByPredicate(
-		[SourceBoneName](const FRelativeBodyNodeData& RelativeBodyNode){ return RelativeBodyNode.BoneName == SourceBoneName; });
-		if (BakednodeWeightMapping.NodeSettingsEntries.IsValidIndex(NodeIdx))
-		{
-			BakednodeWeightMapping.NodeSettingsEntries[NodeIdx] = {EWeightSettings::SettingsEffector, EffectorIdx};
-		}
-	}
-	for (int32 PinIdx=0; PinIdx < Settings.PinPropBones.Num(); ++PinIdx)
-	{
-		// Skip unmapped pins
-		const FPinBoneSettings& PinBone = Settings.PinPropBones[PinIdx];
-		if (SettingsPinIndex[PinIdx] == INDEX_NONE)
-		{
-			continue;
-		}
-		const FName SourceBoneName = PinBone.SourceBone.BoneName;
-		const int32 NodeIdx = BkNodes.IndexOfByPredicate(
-		[SourceBoneName](const FRelativeBodyNodeData& RelativeBodyNode){ return RelativeBodyNode.BoneName == SourceBoneName; });
-		if (BakednodeWeightMapping.NodeSettingsEntries.IsValidIndex(NodeIdx))
-		{
-			BakednodeWeightMapping.NodeSettingsEntries[NodeIdx] = {EWeightSettings::SettingsPin, PinIdx};
-		}
-	}
-	
-	// Effector-Effector Edge Setup
-	TArray<bool> VisitedEffectorEdges;
-	VisitedEffectorEdges.Init(false, Settings.EffectorEffectorEdges.Num());
-	TArray<int32> EffectorEdgeNodeIndex;
-	EffectorEdgeNodeIndex.Init(INDEX_NONE, 2*Settings.EffectorEffectorEdges.Num());
-	for (int32 EffectorEdgeIdx=0; EffectorEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffectorEdgeIdx)
-	{
-		FName EffectorA = Settings.EffectorEffectorEdges[EffectorEdgeIdx].EffectorA;
-		EffectorEdgeNodeIndex[2*EffectorEdgeIdx] = BkNodes.IndexOfByPredicate(
-			[EffectorA](const FRelativeBodyNodeData& Node)
-			{
-				return Node.BoneName == EffectorA;
-			});
-		FName EffectorB = Settings.EffectorEffectorEdges[EffectorEdgeIdx].EffectorB;
-		EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1] = BkNodes.IndexOfByPredicate(
-			[EffectorB](const FRelativeBodyNodeData& Node)
-			{
-				return Node.BoneName == EffectorB;
-			});
-	}
-	
-	for (int32 EdgeIdx=0; EdgeIdx<BkEdges.Num(); EdgeIdx++)
-	{
-		for (int32 EffectorEdgeIdx=0; EffectorEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffectorEdgeIdx)
-		{
-			if (VisitedEffectorEdges[EffectorEdgeIdx])
-			{
-				continue;
-			}
-			
-			if ((BkEdgeNodes[2*EdgeIdx].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx] && BkEdgeNodes[2*EdgeIdx+1].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1]) || (BkEdgeNodes[2*EdgeIdx+1].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx] && BkEdgeNodes[2*EdgeIdx].NodeIndex==EffectorEdgeNodeIndex[2*EffectorEdgeIdx+1]))
-			{
-				BkEdges[EdgeIdx].bNeverAmplify = Settings.EffectorEffectorEdges[EffectorEdgeIdx].bNeverAmplify;
-				VisitedEffectorEdges[EffectorEdgeIdx] = true;
-			}
-		}
-	}
-}
-
 #if WITH_EDITOR
 
 void FIKRetargetRelativeIKOp::UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime)
@@ -2047,8 +1949,7 @@ void FIKRetargetRelativeIKOp::UpdateFromAnimSequence(UAnimSequence* Sequence, fl
 	}
 	
 	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribDataFromSequence(BakeGraphData, BakeFrameData, 0, Sequence, FrameTime);
-
-	PostLoadAttribData();
+	
 	// CacheNotifyData.UpdateAnimPlayhead(FrameTime);
 	// CacheNotifyData.UpdateAnimSeqData(Sequence);
 }
