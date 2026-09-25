@@ -19,9 +19,13 @@
 #include "Widgets/STedsSearchBox.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
+#include "Textures/SlateIcon.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/SBoxPanel.h"
 
 #include "TedsRelationNode.h"
@@ -116,6 +120,21 @@ namespace UE::Editor::DataStorage::Picker
 
 		ReferenceView->ExpandAll();
 
+		// Close only the options menu so the reference picker stays open.
+		FMenuBuilder ViewOptionsMenu(true, nullptr, nullptr, true);
+		ViewOptionsMenu.BeginSection("Hierarchy", LOCTEXT("HierarchyHeading", "Hierarchy"));
+		ViewOptionsMenu.AddMenuEntry(
+			LOCTEXT("ExpandAll", "Expand All"),
+			LOCTEXT("ExpandAllToolTip", "Expand all items in the hierarchy"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(ReferenceView.ToSharedRef(), &SHierarchyViewer::ExpandAll)));
+		ViewOptionsMenu.AddMenuEntry(
+			LOCTEXT("CollapseAll", "Collapse All"),
+			LOCTEXT("CollapseAllToolTip", "Collapse all items in the hierarchy"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(ReferenceView.ToSharedRef(), &SHierarchyViewer::CollapseAll)));
+		ViewOptionsMenu.EndSection();
+
 		// The viewport eyedropper requires ShowViewportPicker to be passed in as true and a valid PickerModeTools to be passed in; otherwise the button is hidden.
 		const bool bShowViewportPicker = InArgs._ShowViewportPicker && InArgs._PickerModeTools.IsValid();
 		// Filters what the eyedropper can validly select based on the same filter as the everything picker query stack besides the search filtering.
@@ -161,6 +180,26 @@ namespace UE::Editor::DataStorage::Picker
 								[
 									SNew(SImage)
 										.Image(FAppStyle::GetBrush("Icons.EyeDropper"))
+										.ColorAndOpacity(FSlateColor::UseForeground())
+								]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+						[
+							SNew(SComboButton)
+								.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon")
+								.HasDownArrow(false)
+								.ToolTipText(LOCTEXT("ViewOptionsToolTip", "View options"))
+								.MenuContent()
+								[
+									ViewOptionsMenu.MakeWidget()
+								]
+								.ButtonContent()
+								[
+									SNew(SImage)
+										.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
 										.ColorAndOpacity(FSlateColor::UseForeground())
 								]
 						]

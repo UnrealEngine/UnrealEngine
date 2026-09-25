@@ -205,7 +205,15 @@ namespace UE::Editor::DataStorage
 		for (RowHandle Row : Rows)
 		{
 			FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
-			TreeView->SetItemExpansion(TedsRowHandle, bExpanded);
+			if (TreeView->IsItemExpanded(TedsRowHandle) == bExpanded)
+			{
+				// Slate has no expansion entry for rows it hasn't seen (ungenerated or filtered out), so drive the UI row directly.
+				OnExpansionChanged(TedsRowHandle, bExpanded);
+			}
+			else
+			{
+				TreeView->SetItemExpansion(TedsRowHandle, bExpanded);
+			}
 		}
 	}
 
