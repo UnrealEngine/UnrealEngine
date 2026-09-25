@@ -8,6 +8,7 @@
 #include "Context/TedsPickerContextUtil.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "Deletion/DeletionOperationSystem.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
@@ -15,6 +16,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
@@ -28,10 +30,11 @@
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
 #include "EntityTypedElementSupport.h"
-#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "GameFramework/Actor.h"
 #include "InstanceDataObjectFixupDataStorageFactory.h"
+#include "InstanceDataObjectFixupToolUtils.h"
 #include "LevelEditorSubsystem.h"
 #include "LevelEntity.h"
 #include "Misc/MessageDialog.h"
@@ -43,6 +46,7 @@
 #include "Styling/SlateColor.h"
 #include "Styling/SlateIconFinder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "TedsOperationInput.h"
 #include "TedsQueryNode.h"
 #include "TedsRowArrayNode.h"
 #include "TedsRowFilterNode.h"
@@ -69,48 +73,6 @@
 namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 {
 	using namespace UE::Editor::DataStorage;
-
-	// Resolves the row representing a placeholder's logical parent/owner.
-	// For entity and component placeholders, this returns its parent row in the EditorObjectHierarchy.
-	// For subobject placeholders, this returns the row of the nearest verse::component up it's outer chain, if any.
-	// Returns the row itself if none of the above cases apply and a parent row can't be resolved.
-	RowHandle ResolvePlaceholderParentRow(const ICoreProvider& Storage, RowHandle Row)
-	{
-		if (!Storage.HasColumns<FTypedElementPropertyBagPlaceholderTag>(Row))
-		{
-			return Row;
-		}
-
-		const FHierarchyHandle EditorObjectHierarchy =
-			Storage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
-		if (Storage.IsValidHierarchyHandle(EditorObjectHierarchy))
-		{
-			const RowHandle ParentRow = Storage.GetParentRow(EditorObjectHierarchy, Row);
-			if (Storage.IsRowAvailable(ParentRow))
-			{
-				return ParentRow;
-			}
-		}
-
-		if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
-		{
-			if (UObject* PlaceholderObject = ObjectColumn->Object.Get())
-			{
-				if (verse::component* OwningComponent = PlaceholderObject->GetTypedOuter<verse::component>())
-				{
-					const RowHandle ComponentRow = Storage.LookupMappedRow(
-						ICompatibilityProvider::ObjectMappingDomain,
-						FMapKeyView(OwningComponent));
-					if (Storage.IsRowAvailable(ComponentRow))
-					{
-						return ComponentRow;
-					}
-				}
-			}
-		}
-
-		return Row;
-	}
 
 	class FPlaceholderFixupRowLabelSorter final 
 		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FPlaceholderFixupRowLabelScratch>
@@ -203,7 +165,7 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 	};
 
 	// Builds a breadcrumb trail for the placeholder row's owner chain from the top down:
-	// The trail starts from a level or prefab as root element and ends at the nearest owning entity or component.
+	// The trail starts from a level, prefab, or asset root element and ends at the nearest owning entity, component, or actor.
 	TArray<FOwnerChainBreadcrumbElement> BuildOwnerBreadcrumbTrail(ICoreProvider& DataStorage, RowHandle PlaceholderRow)
 	{
 		const FTypedElementUObjectColumn* ObjectColumn = DataStorage.GetColumn<FTypedElementUObjectColumn>(PlaceholderRow);
@@ -215,26 +177,30 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 
 		TArray<const UObject*> OwnerChainFromBottomUp;
 
-		verse::entity* OwningEntity = nullptr;
-		if (verse::entity* PlaceholderEntity = Cast<verse::entity>(PlaceholderObject))
-		{
-			OwningEntity = PlaceholderEntity->GetParentNative();
-		}
-		else if (verse::component* PlaceholderComponent = Cast<verse::component>(PlaceholderObject))
-		{
-			OwningEntity = PlaceholderComponent->GetEntity();
-		}
-		else if (verse::component* OwningComponent = PlaceholderObject->GetTypedOuter<verse::component>())
-		{
-			OwningEntity = OwningComponent->GetEntity();
-
-			OwnerChainFromBottomUp.Add(OwningComponent);
-		}
-
-		if (!IsValid(OwningEntity))
+		UObject* OwningObject = Utils::GetOwningObjectForPlaceholder(PlaceholderObject);
+		if (!IsValid(OwningObject))
 		{
 			return {};
-		}	
+		}
+
+		verse::entity* OwningEntity = Cast<verse::entity>(OwningObject);
+		if (verse::component* OwningComponent = Cast<verse::component>(OwningObject))
+		{
+			OwnerChainFromBottomUp.Add(OwningComponent);
+			OwningEntity = OwningComponent->GetEntity();
+		}
+		else if (AActor* OwningActor = Cast<AActor>(OwningObject))
+		{
+			OwnerChainFromBottomUp.Add(OwningActor);
+			if (const UWorld* World = OwningActor->GetWorld())
+			{
+				OwnerChainFromBottomUp.Add(World);
+			}
+		}
+		else if (!OwningEntity && OwningObject->IsAsset())
+		{
+			OwnerChainFromBottomUp.Add(OwningObject);
+		}
 
 		for (verse::entity* CurrentEntity = OwningEntity; IsValid(CurrentEntity); CurrentEntity = CurrentEntity->GetParentNative())
 		{
@@ -267,6 +233,10 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			if (Object->IsA<verse::component>() || Object->IsA<verse::entity>())
 			{
 				return Object->GetClass()->GetDisplayNameText().ToString();
+			}
+			if (const AActor* Actor = Cast<AActor>(Object))
+			{
+				return Actor->GetActorLabel();
 			}
 			return ::Verse::Names::UEPropToVerseName(Object->GetFName());
 		};
@@ -385,6 +355,60 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		}
 	}
 
+	// Offers the rows to the deletion operation system, where registered domain operations accept and delete
+	// them their own way (e.g. a creative device's Script placeholder deletes the owning device actor).
+	// Rows no operation accepted are returned in OutUnhandledRows.
+	void DeletePlaceholdersViaDeletionOperations(
+		ICoreProvider& DataStorage, const TArray<RowHandle>& PlaceholderRows, TArray<RowHandle>& OutUnhandledRows)
+	{
+		using namespace UE::Editor::DataStorage::Operations;
+
+		UDeletionOperationSystem* DeletionSystem = DataStorage.FindFactory<UDeletionOperationSystem>();
+		if (!DeletionSystem)
+		{
+			OutUnhandledRows = PlaceholderRows;
+			return;
+		}
+
+		FRowHandleArray InputRows;
+		if (!DeletionSystem->CreateInputRows(InputRows,
+			FRowHandleArrayView(PlaceholderRows, FRowHandleArrayView::EFlags::IsUnique),
+			/*bForce*/ false, /*bAddDescription*/ false))
+		{
+			OutUnhandledRows = PlaceholderRows;
+			return;
+		}
+
+		// Test marks the inputs an operation accepts (FTestResultTag) before Apply executes them; together with
+		// the apply result the markers distinguish accepted-and-deleted, accepted-but-failed, and not accepted.
+		DeletionSystem->Test(InputRows.GetRows());
+		DeletionSystem->Apply(InputRows.GetRows());
+
+		for (const RowHandle InputRow : InputRows.GetRows())
+		{
+			if (DataStorage.HasColumns<FResultColumn>(InputRow))
+			{
+				continue;
+			}
+
+			// Accepted by an operation but not executed (e.g. actor deletion refused for a locked level): the
+			// operation owns the delete semantics, so deleting the row a different way would be wrong. It is
+			// neither handled nor returned; the row stays visible for a later retry.
+			if (DataStorage.HasColumns<FTestResultTag>(InputRow))
+			{
+				continue;
+			}
+
+			const RowHandle SourceRow = Utilities::GetSourceRow(DataStorage, InputRow);
+			if (DataStorage.IsRowAvailable(SourceRow))
+			{
+				OutUnhandledRows.Add(SourceRow);
+			}
+		}
+
+		DeletionSystem->RemoveInputRows(InputRows.GetRows());
+	}
+
 	void DeleteAllPlaceholdersOfType(
 		ICoreProvider& DataStorage,
 		FHierarchyHandle PlaceholderFixupHierarchy,
@@ -416,7 +440,9 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		}
 		else
 		{
-			DeleteSubobjectPlaceholders(DataStorage, *Compatibility, PlaceholderRows);
+			TArray<RowHandle> UnhandledRows;
+			DeletePlaceholdersViaDeletionOperations(DataStorage, PlaceholderRows, UnhandledRows);
+			DeleteSubobjectPlaceholders(DataStorage, *Compatibility, UnhandledRows);
 		}
 	}
 
@@ -497,9 +523,9 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 	}
 
 	// Opens (or focuses) the prefab editor and selects the given component (if any) and the given entity.
-	void NavigateToPlaceholderInPrefab(verse::entity* OwningEntity, verse::component* OwningComponent = nullptr)
+	void NavigateToPlaceholderInPrefab(verse::entity* EntityToSelect, verse::component* ComponentToSelect = nullptr)
 	{
-		UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(OwningEntity);
+		UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(EntityToSelect);
 		if (!Prefab)
 		{
 			return;
@@ -528,18 +554,18 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		}
 
 		constexpr bool bAllowCreate = true;
-		if (OwningComponent)
+		if (ComponentToSelect)
 		{
-			// Select the owning component first and then select the owning entity next tick.
+			// Select the component first and then select the entity next tick.
 			// The component selection will be preserved in the subobject editor and the entity will be selected in the outliner.
 			// We do this because the user may have the "Show Components" filter turned off in the outliner.
 
-			if (FTypedElementHandle ComponentHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(OwningComponent, bAllowCreate))
+			if (FTypedElementHandle ComponentHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(ComponentToSelect, bAllowCreate))
 			{
 				SelectionSet->SetSelection(TArray<FTypedElementHandle>{ ComponentHandle }, FTypedElementSelectionOptions());
 			}
 
-			if (FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(OwningEntity, bAllowCreate))
+			if (FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(EntityToSelect, bAllowCreate))
 			{
 				ExecuteOnGameThread(UE_SOURCE_LOCATION,
 					[EntityHandle, WeakSelectionSet = TWeakObjectPtr<UTypedElementSelectionSet>(SelectionSet)]()
@@ -553,14 +579,17 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		}
 		else
 		{
-			if (FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(OwningEntity, bAllowCreate))
+			if (FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(EntityToSelect, bAllowCreate))
 			{
 				SelectionSet->SetSelection(TArray<FTypedElementHandle>{ EntityHandle }, FTypedElementSelectionOptions());
 			}
 		}
 	}
 
-	// Selects a placeholder's owning component (if any) and owning entity in either the level editor or the prefab editor.
+	// Entity and component placeholders select themselves in the level editor or the prefab editor.
+	// Subobject placeholders in Scene Graph select their owning entity and component in the level editor or the prefab editor.
+	// Placeholders owned by an actor (e.g. a Verse creative_device) select the owning actor in the level editor.
+	// Placeholders owned by an asset (e.g. a Character Definition asset holding an npc_behavior) open that asset's editor.
 	void NavigateToPlaceholder(ICoreProvider& DataStorage, RowHandle PlaceholderRow)
 	{
 		const FTypedElementUObjectColumn* PlaceholderObjectColumn =
@@ -576,40 +605,75 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			return;
 		}
 
-		verse::entity* OwningEntity = nullptr;
-		verse::component* OwningComponent = nullptr;
+		UObject* OwningObject = Utils::GetOwningObjectForPlaceholder(PlaceholderObject);
+
+		verse::entity* EntityToSelect = nullptr;
+		verse::component* ComponentToSelect = nullptr;
+		AActor* ActorToSelect = nullptr;
+
 		if (verse::entity* PlaceholderEntity = Cast<verse::entity>(PlaceholderObject))
 		{
-			OwningEntity = PlaceholderEntity;
+			EntityToSelect = PlaceholderEntity;
 		}
 		else if (verse::component* PlaceholderComponent = Cast<verse::component>(PlaceholderObject))
 		{
-			OwningComponent = PlaceholderComponent;
-			OwningEntity = PlaceholderComponent->GetEntity();
+			EntityToSelect = PlaceholderComponent->GetEntity();
+			ComponentToSelect = PlaceholderComponent;
 		}
-		else if (OwningComponent = PlaceholderObject->GetTypedOuter<verse::component>(); OwningComponent != nullptr)
+		else if (verse::component* SubobjectOwner = Cast<verse::component>(OwningObject))
 		{
-			OwningEntity = OwningComponent->GetEntity();
+			EntityToSelect = SubobjectOwner->GetEntity();
+			ComponentToSelect = SubobjectOwner;
+		}
+		else
+		{
+			EntityToSelect = Cast<verse::entity>(OwningObject);
+			ActorToSelect = Cast<AActor>(OwningObject);
 		}
 
-		if (!OwningEntity)
+		if (!IsValid(EntityToSelect) && !IsValid(ActorToSelect))
 		{
+			if (IsValid(OwningObject) && OwningObject->IsAsset())
+			{
+				if (GEditor)
+				{
+					if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+					{
+						AssetEditorSubsystem->OpenEditorForAsset(OwningObject);
+					}
+				}
+			}
 			return;
 		}
 
-		// Prefab-asset (CDO-tree) owners can't be selected in the level editor — open the prefab editor and select there.
-		if (OwningEntity->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		// Prefab-asset (CDO-tree) entities can't be selected in the level editor — open the prefab editor and select there.
+		if (IsValid(EntityToSelect) && EntityToSelect->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 		{
-			NavigateToPlaceholderInPrefab(OwningEntity, OwningComponent);
+			NavigateToPlaceholderInPrefab(EntityToSelect, ComponentToSelect);
+			return;
+		}
+
+		if (IsValid(ActorToSelect) && ActorToSelect->IsTemplate())
+		{
+			// TODO: implement navigation to template actors
 			return;
 		}
 
 		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LevelEditor"));
 
-		// TODO: investigate a way to select the owning component (if any) in the level editor.
+		// TODO: investigate a way to select the component (if any) in the level editor.
 
-		const FTypedElementHandle EntityHandle = UE::EntityTypedElementSupport::GetEntitySelectionElement(OwningEntity);
-		if (!EntityHandle)
+		FTypedElementHandle SelectionHandle;
+		if (IsValid(EntityToSelect))
+		{
+			SelectionHandle = UE::EntityTypedElementSupport::GetEntitySelectionElement(EntityToSelect);
+		}
+		else if (IsValid(ActorToSelect))
+		{
+			SelectionHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(ActorToSelect);
+		}
+
+		if (!SelectionHandle)
 		{
 			return;
 		}
@@ -620,7 +684,7 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			{
 				if (UTypedElementSelectionSet* SelectionSet = LevelEditorSubsystem->GetSelectionSet())
 				{
-					SelectionSet->SetSelection(TArray<FTypedElementHandle>{ EntityHandle }, FTypedElementSelectionOptions());
+					SelectionSet->SetSelection(TArray<FTypedElementHandle>{ SelectionHandle }, FTypedElementSelectionOptions());
 					SelectionSet->NotifyPendingChanges();
 				}
 			}			
@@ -769,9 +833,7 @@ TSharedPtr<SWidget> FPlaceholderFixupRowLabelWidgetConstructor::CreateWidget(
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::InstanceDataObjectFixupTool::Placeholders::Private;
 
-	const RowHandle LabelSourceRow = ResolvePlaceholderParentRow(*DataStorage, TargetRow);
-
-	// Placeholder leaf rows render the owner chain as a breadcrumb trail from the level or prefab to the owning entity or component.
+	// Placeholder leaf rows render the owner chain as a breadcrumb trail from the level, prefab, or asset root to the owning entity, component, or actor.
 	if (DataStorage->HasColumns<FTypedElementPropertyBagPlaceholderTag>(TargetRow))
 	{
 		const TAttribute<FSlateColor> ForegroundColor = FSlateColor::UseForeground();
@@ -791,11 +853,11 @@ TSharedPtr<SWidget> FPlaceholderFixupRowLabelWidgetConstructor::CreateWidget(
 		TArray<FOwnerChainBreadcrumbElement> BreadcrumbTrail = BuildOwnerBreadcrumbTrail(*DataStorage, TargetRow);
 		if (BreadcrumbTrail.IsEmpty())
 		{
-			// Fall back to the resolved label source row as a single breadcrumb element.
+			// Fall back to the target row as a single breadcrumb element.
 			BreadcrumbTrail.Add(FOwnerChainBreadcrumbElement
 			{
-				.Row = LabelSourceRow,
-				.Icon = TableViewerUtils::GetIconForRow(DataStorage, LabelSourceRow)
+				.Row = TargetRow,
+				.Icon = TableViewerUtils::GetIconForRow(DataStorage, TargetRow)
 			});
 		}
 
@@ -941,7 +1003,7 @@ TSharedPtr<SWidget> FPlaceholderFixupRowLabelWidgetConstructor::CreateWidget(
 
 	// The TargetRow is neither a placeholder row nor a placeholder class type row; this is unexpected.
 	// Render the row's label rather than an empty cell to help identify it for investigation.
-	FAttributeBinder Binder(LabelSourceRow, DataStorage);
+	FAttributeBinder Binder(TargetRow, DataStorage);
 	return SNew(STextBlock)
 		.Text(Binder.BindText(&FTypedElementLabelColumn::Label));
 }

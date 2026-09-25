@@ -9,15 +9,26 @@
 #include "SPlaceholderFixupTool.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Algo/AnyOf.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
 #include "HAL/IConsoleManager.h"
+#include "IDetailsView.h"
+#include "IDetailTreeNode.h"
+#include "Misc/NamePermissionList.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorDelegates.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
+#include "Textures/SlateIcon.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolModule"
@@ -49,6 +60,54 @@ namespace InstanceDataObjectFixupToolModuleLocals
 		TEXT("IDO.LoosePropertyFixupTool.Enable"),
 		TEXT("IDO.PlaceholderFixupTool.Enable")
 	};
+
+	// The placeholder the property currently holds, or nullptr (including when the selection has multiple values).
+	const UObject* GetPlaceholderPropertyValue(const TSharedPtr<IPropertyHandle>& PropertyHandle)
+	{
+		const UObject* Value = nullptr;
+
+		if (PropertyHandle.IsValid()
+			&& PropertyHandle->IsValidHandle()
+			&& PropertyHandle->GetValue(Value) == FPropertyAccess::Success
+			&& UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Value))
+		{
+			return Value;
+		}
+
+		return nullptr;
+	}
+
+	UE::Editor::DataStorage::RowHandle FindPlaceholderRow(const UObject* Placeholder)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (Placeholder != nullptr)
+		{
+			if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+			{
+				return Compatibility->FindRowWithCompatibleObject(Placeholder);
+			}
+		}
+
+		return InvalidRowHandle;
+	}
+
+	void OpenPlaceholderFixupToolForProperty(TSharedPtr<IPropertyHandle> PropertyHandle)
+	{
+		if (FInstanceDataObjectFixupToolModule* Module = FInstanceDataObjectFixupToolModule::GetPtr())
+		{
+			Module->OpenPlaceholderFixupTool(FindPlaceholderRow(GetPlaceholderPropertyValue(PropertyHandle)));
+		}
+	}
+
+	bool CanOpenPlaceholderFixupToolForProperty(TSharedPtr<IPropertyHandle> PropertyHandle)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		return FInstanceDataObjectFixupToolModule::IsPlaceholderFixupToolEnabled()
+			&& FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(PlaceholderFixupTabName)
+			&& FindPlaceholderRow(GetPlaceholderPropertyValue(PropertyHandle)) != InvalidRowHandle;
+	}
 }
 
 void FInstanceDataObjectFixupToolModule::StartupModule()
@@ -107,6 +166,7 @@ void FInstanceDataObjectFixupToolModule::ShutdownModule()
 
 	UnregisterLoosePropertyTabSpawner();
 	UnregisterPlaceholderTabSpawner();
+	UnregisterPlaceholderPropertyRowExtension();
 
 	FInstanceDataObjectFixupToolStyle::Shutdown();
 }
@@ -315,6 +375,20 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 		bPlaceholderToolRegistered = bPlaceholderToolEnabled;
 	}
 
+	if (bIsPlaceholderSupportEnabled != bIsPlaceholderPropertyRowExtensionRegistered)
+	{
+		if (bIsPlaceholderSupportEnabled)
+		{
+			RegisterPlaceholderPropertyRowExtension();
+		}
+		else
+		{
+			UnregisterPlaceholderPropertyRowExtension();
+		}
+
+		bIsPlaceholderPropertyRowExtensionRegistered = bIsPlaceholderSupportEnabled;
+	}
+
 	if (Storage && bIsPlaceholderSupportEnabled && !PlaceholderRegistration->IsRegistered())
 	{
 		if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
@@ -371,6 +445,77 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()
 					}
 				}
 			}
+		}
+	}
+}
+
+void FInstanceDataObjectFixupToolModule::RegisterPlaceholderPropertyRowExtension()
+{
+	FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").GetGlobalRowExtensionDelegate()
+		.AddRaw(this, &FInstanceDataObjectFixupToolModule::HandlePlaceholderPropertyRowExtension);
+}
+
+void FInstanceDataObjectFixupToolModule::UnregisterPlaceholderPropertyRowExtension() const
+{
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->GetGlobalRowExtensionDelegate().RemoveAll(this);
+	}
+}
+
+void FInstanceDataObjectFixupToolModule::HandlePlaceholderPropertyRowExtension(const FOnGenerateGlobalRowExtensionArgs& Args, TArray<FPropertyRowExtensionButton>& OutExtensions)
+{
+	const TSharedPtr<IPropertyHandle> PropertyHandle = Args.PropertyHandle;
+	if (!PropertyHandle.IsValid() 
+		|| CastField<FObjectProperty>(PropertyHandle->GetProperty()) == nullptr)
+	{
+		return;
+	}
+
+	if (InstanceDataObjectFixupToolModuleLocals::GetPlaceholderPropertyValue(PropertyHandle) == nullptr)
+	{
+		return;
+	}
+
+	// Owners under overridable serialization (Scene Graph) show their own placeholder alert.
+	TArray<UObject*> OwnerObjects;
+	PropertyHandle->GetOuterObjects(OwnerObjects);
+	const bool bOwnerHasOverridableSerializationEnabled = Algo::AnyOf(OwnerObjects, [](const UObject* Owner)
+		{
+			return Owner && FOverridableManager::Get().IsEnabled(Owner);
+		});
+	if (bOwnerHasOverridableSerializationEnabled)
+	{
+		return;
+	}
+
+	FPropertyRowExtensionButton& Alert = OutExtensions.AddDefaulted_GetRef();
+	Alert.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Error.Solid");
+	Alert.Label = LOCTEXT("PlaceholderRowAlertLabel", "Placeholder");
+	Alert.ToolTip = LOCTEXT("PlaceholderRowAlertToolTip",
+		"An error was encountered while loading this object and a placeholder was provided instead.\n"
+		"This is likely due to a Verse compilation error or a renamed Verse class.\n"
+		"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name.");
+	Alert.UIAction = FUIAction(
+		FExecuteAction::CreateStatic(&InstanceDataObjectFixupToolModuleLocals::OpenPlaceholderFixupToolForProperty, PropertyHandle),
+		FCanExecuteAction::CreateStatic(&InstanceDataObjectFixupToolModuleLocals::CanOpenPlaceholderFixupToolForProperty, PropertyHandle),
+		FGetActionCheckState(),
+		FIsActionButtonVisible::CreateLambda([PropertyHandle]()
+		{
+			return InstanceDataObjectFixupToolModuleLocals::GetPlaceholderPropertyValue(PropertyHandle) != nullptr;
+		}));
+
+	// The right column of a details view defaults to 22 units: room for one button (Reset-to-Default).
+	// A second button needs twice that amount in order to not get clipped.
+	constexpr float RightColumnMinWidthWithAlert = 44.f;
+	if (const TSharedPtr<IDetailTreeNode> OwnerTreeNode = Args.OwnerTreeNode.Pin())
+	{
+		const TSharedPtr<IDetailsView> DetailsView = OwnerTreeNode->GetNodeDetailsViewSharedPtr();
+		if (DetailsView.IsValid() 
+			&& DetailsView->GetRightColumnMinWidth() < RightColumnMinWidthWithAlert)
+		{
+			DetailsView->SetRightColumnMinWidth(RightColumnMinWidthWithAlert);
+			DetailsView->RequestForceRefresh();
 		}
 	}
 }

@@ -2,13 +2,17 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "DataStorage/Handles.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Widgets/Docking/SDockTab.h"
 
 class FPlaceholderObjectRegistration;
 class IConsoleVariable;
+struct FOnGenerateGlobalRowExtensionArgs;
+struct FPropertyRowExtensionButton;
 
 class FInstanceDataObjectFixupToolModule : public FDefaultModuleImpl
 {
@@ -19,6 +23,11 @@ public:
 	static FInstanceDataObjectFixupToolModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool");
+	}
+
+	static FInstanceDataObjectFixupToolModule* GetPtr()
+	{
+		return FModuleManager::GetModulePtr<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool");
 	}
 
 	static bool IsLoosePropertyFixupToolEnabled();
@@ -40,6 +49,11 @@ private:
 	void UnregisterLoosePropertyTabSpawner() const;
 	void UnregisterPlaceholderTabSpawner() const;
 
+	void RegisterPlaceholderPropertyRowExtension();
+	void UnregisterPlaceholderPropertyRowExtension() const;
+
+	void HandlePlaceholderPropertyRowExtension(const FOnGenerateGlobalRowExtensionArgs& Args, TArray<FPropertyRowExtensionButton>& OutExtensions);
+
 	TSharedRef<SDockTab> CreateLoosePropertyFixupToolTab() const;
 
 	void OnDataStorageFeaturesEnabled();
@@ -58,6 +72,7 @@ private:
 
 	bool bLoosePropertyToolRegistered = false;
 	bool bPlaceholderToolRegistered = false;
+	bool bIsPlaceholderPropertyRowExtensionRegistered = false;
 
 	bool bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
 	bool bCloseTabIfNoPlaceholdersOnNextUpdate = false;

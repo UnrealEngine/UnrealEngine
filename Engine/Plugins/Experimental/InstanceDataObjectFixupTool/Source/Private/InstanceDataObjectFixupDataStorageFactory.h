@@ -2,11 +2,19 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
 #include "InstanceDataObjectFixupDataStorageFactory.generated.h"
+
+// Dirties an actor row whose placeholder alert needs re-evaluating because a descendant placeholder changed.
+USTRUCT(meta = (DisplayName = "Actor Has Placeholder Status Dirty"))
+struct FActorHasPlaceholderStatusDirtyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
 
 UCLASS()
 class UInstanceDataObjectFixupDataStorageFactory : public UEditorDataStorageFactory
@@ -42,6 +50,7 @@ private:
 	void RegisterQueries_PlaceholderTypeRows(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterQueries_ActorPlaceholderAlert(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
 	static void ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row);
 	static void ShowFixUpToolForLooseProperties(UE::Editor::DataStorage::RowHandle Row);
@@ -56,4 +65,9 @@ private:
 	UE::Editor::DataStorage::QueryHandle PlaceholderTypeRowsQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderAdditionObserverQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PlaceholderRemovalObserverQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle ActorHasPlaceholderAlertActionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle MarkActorPlaceholderStatusDirtyOnAddQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle MarkActorPlaceholderStatusDirtyOnRemoveQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle PlaceholderObjectQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle ActorHasPlaceholderAlertQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 };

@@ -15,11 +15,16 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/World.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
+#include "GameFramework/Actor.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectHash.h"
+#include "Misc/NotNull.h"
 #include "InstanceDataObjectFixupToolModule.h"
+#include "InstanceDataObjectFixupToolUtils.h"
 #include "PlaceholderFixupWidgets.h"
+#include "TedsActorTableNames.h"
 #include "TedsAlertColumns.h"
 #include "TedsAlerts.h"
 #include "TedsTypeInfoUtils.h"
@@ -43,6 +48,9 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterHierarchies(UE::Editor:
 
 void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	// Alert visibility is driven by the prescence of the placeholder tag regardless of if the tool is enabled.
+	RegisterQueries_ActorPlaceholderAlert(DataStorage);
+
 	if (FInstanceDataObjectFixupToolModule::IsLoosePropertyFixupToolEnabled())
 	{
 		RegisterLoosePropertyToolQueries(DataStorage);
@@ -107,6 +115,9 @@ void UInstanceDataObjectFixupDataStorageFactory::UnregisterPlaceholderToolQuerie
 
 	DataStorage.UnregisterQuery(PlaceholderRemovalObserverQueryHandle);
 	PlaceholderRemovalObserverQueryHandle = InvalidQueryHandle;
+
+	DataStorage.UnregisterQuery(ActorHasPlaceholderAlertActionQueryHandle);
+	ActorHasPlaceholderAlertActionQueryHandle = InvalidQueryHandle;
 }
 
 void UInstanceDataObjectFixupDataStorageFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -210,6 +221,23 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderAler
 				.All<FTypedElementSyncBackToWorldTag, FTedsAlertColumn, FEntityTag>()
 			.Compile());
 	}
+
+	if (ActorHasPlaceholderAlertActionQueryHandle == InvalidQueryHandle)
+	{
+		ActorHasPlaceholderAlertActionQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Add fix-up tool to actor placeholder alerts"),
+				FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					static FName AlertName("ActorHasPlaceholderAlert");
+					Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForPlaceholders);
+				})
+			.From(ActorCompatibility::StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
+			.Where()
+				.All<FTypedElementSyncBackToWorldTag, FTedsAlertColumn>()
+			.Compile());
+	}
 }
 
 namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
@@ -238,6 +266,25 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		else
 		{
 			Context.SetParentRow(Row, InvalidRowHandle);
+		}
+	}
+
+	// Dirty the status of the actor that owns the placeholder, if any.
+	static void MarkOwningActorPlaceholderStatusDirty(
+		UE::Editor::DataStorage::IQueryContext& Context, TNotNull<const UObject*> Placeholder)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		AActor* OwningActor = Utils::GetOwningActorForPlaceholder(Placeholder);
+		if (!IsValid(OwningActor))
+		{
+			return;
+		}
+
+		const RowHandle ActorRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(OwningActor));
+		if (Context.IsRowAvailable(ActorRow))
+		{
+			Context.AddColumns<FActorHasPlaceholderStatusDirtyTag>(ActorRow);
 		}
 	}
 }
@@ -367,6 +414,110 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_PlaceholderRemo
 						Module->RequestCloseTabIfNoPlaceholders();
 					}
 				})
+			.Compile());
+	}
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries_ActorPlaceholderAlert(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::InstanceDataObjectFixupTool::Placeholders::Private;
+	using UE::InstanceDataObjectFixupTool::Utils::GetOwningActorForPlaceholder;
+
+	if (MarkActorPlaceholderStatusDirtyOnAddQueryHandle == InvalidQueryHandle)
+	{
+		MarkActorPlaceholderStatusDirtyOnAddQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Mark owning actor placeholder status dirty on placeholder added"),
+				FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+				{
+					if (const UObject* Placeholder = ObjectColumn.Object.Get())
+					{
+						MarkOwningActorPlaceholderStatusDirty(Context, Placeholder);
+					}
+				})
+			.Compile());
+	}
+
+	if (MarkActorPlaceholderStatusDirtyOnRemoveQueryHandle == InvalidQueryHandle)
+	{
+		MarkActorPlaceholderStatusDirtyOnRemoveQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Mark owning actor placeholder status dirty on placeholder removed"),
+				FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+				{
+					if (const UObject* Placeholder = ObjectColumn.Object.GetEvenIfUnreachable())
+					{
+						MarkOwningActorPlaceholderStatusDirty(Context, Placeholder);
+					}
+				})
+			.Compile());
+	}
+
+	if (PlaceholderObjectQueryHandle == InvalidQueryHandle)
+	{
+		PlaceholderObjectQueryHandle = DataStorage.RegisterQuery(
+			Select()
+				.ReadOnly<FTypedElementUObjectColumn>()
+			.Where()
+				.All<FTypedElementPropertyBagPlaceholderTag>()
+			.Compile());
+	}
+
+	if (ActorHasPlaceholderAlertQueryHandle == InvalidQueryHandle)
+	{
+		ActorHasPlaceholderAlertQueryHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Update actor placeholder alert on dirty actor"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+					.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+				{
+					Context.RemoveColumns<FActorHasPlaceholderStatusDirtyTag>(Row);
+
+					static const FName ActorHasPlaceholderAlertName("ActorHasPlaceholderAlert");
+
+					bool bHasPlaceholder = false;
+					if (const AActor* Actor = Cast<AActor>(ObjectColumn.Object.Get()))
+					{
+						constexpr int32 PlaceholderObjectSubqueryIndex = 0;
+						Context.RunSubquery(PlaceholderObjectSubqueryIndex, CreateSubqueryCallbackBinding(
+							[Actor, &bHasPlaceholder](ISubqueryContext&, RowHandle, const FTypedElementUObjectColumn& PlaceholderObjectColumn)
+							{
+								// The subquery has no early return; don't do more work after a match is found.
+								if (bHasPlaceholder)
+								{
+									return;
+								}
+
+								const UObject* Placeholder = PlaceholderObjectColumn.Object.Get();
+								bHasPlaceholder = Placeholder != nullptr && GetOwningActorForPlaceholder(Placeholder) == Actor;
+							}));
+					}
+
+					if (bHasPlaceholder)
+					{
+						constexpr uint8 DefaultAlertPriority = 127;
+						Alerts::AddAlert(Context, Row, ActorHasPlaceholderAlertName,
+							LOCTEXT("ActorHasPlaceholderAlert",
+								"One or more of this actor's subobjects is a placeholder.\n"
+								"This is likely due to a Verse compilation error, or a renamed Verse class.\n"
+								"You may delete the placeholders or fix your Verse code to recover the unknown class."),
+							Columns::FAlertColumnType::Error, DefaultAlertPriority, {},
+							UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+					}
+					else if (Context.HasColumn<FTedsAlertColumn>(Row))
+					{
+						Alerts::RemoveAlert(Context, Row, ActorHasPlaceholderAlertName);
+					}
+				})
+			.Where()
+				.All<FActorHasPlaceholderStatusDirtyTag>()
+			.DependsOn()
+				.SubQuery(PlaceholderObjectQueryHandle)
 			.Compile());
 	}
 }

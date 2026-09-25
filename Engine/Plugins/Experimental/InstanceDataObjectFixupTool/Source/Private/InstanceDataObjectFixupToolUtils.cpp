@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstanceDataObjectFixupToolUtils.h"
+#include "Component.h"
+#include "Entity.h"
+#include "GameFramework/Actor.h"
 #include "UObject/PropertyBagRepository.h"
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolUtils"
@@ -69,6 +72,37 @@ void UE::InstanceDataObjectFixupTool::Utils::UpdateTedsIdoAlertColumn(
 	static FName AlertName("UnknownPropertiesAlert");
 
 	Alerts::AddAlert(*Storage, Row, AlertName, AlertMessage, Columns::FAlertColumnType::Warning);
+}
+
+UObject* UE::InstanceDataObjectFixupTool::Utils::GetOwningObjectForPlaceholder(TNotNull<const UObject*> PlaceholderObject)
+{
+	if (const verse::entity* PlaceholderEntity = Cast<verse::entity>(PlaceholderObject))
+	{
+		return PlaceholderEntity->GetParentNative();
+	}
+
+	if (const verse::component* PlaceholderComponent = Cast<verse::component>(PlaceholderObject))
+	{
+		return PlaceholderComponent->GetEntity();
+	}
+
+	for (UObject* Outer = PlaceholderObject->GetOuter(); Outer; Outer = Outer->GetOuter())
+	{
+		if (Outer->IsA<verse::entity>() 
+			|| Outer->IsA<verse::component>() 
+			|| Outer->IsA<AActor>()		
+			|| Outer->IsAsset())
+		{
+			return Outer;
+		}
+	}
+
+	return nullptr;
+}
+
+AActor* UE::InstanceDataObjectFixupTool::Utils::GetOwningActorForPlaceholder(TNotNull<const UObject*> PlaceholderObject)
+{
+	return Cast<AActor>(GetOwningObjectForPlaceholder(PlaceholderObject));
 }
 
 #undef LOCTEXT_NAMESPACE

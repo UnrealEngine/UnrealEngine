@@ -4,10 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Misc/NotNull.h"
 #include "UObject/InstanceDataTransforms.h"
 #include "TedsAlertColumns.h"
 #include "TedsAlerts.h"
 
+class AActor;
 
 namespace UE::InstanceDataObjectFixupTool::Utils
 {
@@ -30,5 +32,13 @@ namespace UE::InstanceDataObjectFixupTool::Utils
 		Editor::DataStorage::RowHandle Row,
 		const uint32 InstanceWithIdoCount
 	);
+
+	// Resolves the object that owns a placeholder: an entity or component placeholder's Scene Graph parent, otherwise
+	// the nearest entity, component, actor, or asset up the outer chain (e.g. the device actor owning a Verse
+	// creative_device placeholder, or the Character Definition asset owning an npc_behavior placeholder). nullptr when nothing owns it.
+	UObject* GetOwningObjectForPlaceholder(TNotNull<const UObject*> PlaceholderObject);
+
+	// The owning object when it is an actor; nullptr for placeholders owned by an entity, a component, or an asset.
+	AActor* GetOwningActorForPlaceholder(TNotNull<const UObject*> PlaceholderObject);
 }
 
