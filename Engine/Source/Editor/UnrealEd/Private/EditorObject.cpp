@@ -1329,7 +1329,14 @@ static const TCHAR* ImportCreateSubObjectsStep(
 				Params.ObjectRemapper = ObjectRemapper;
 
 				CurrentSourceText = ImportCreateObjectsStep(Params);
-				
+
+				// If the object import fails, early out and stop parsing.
+				if (CurrentSourceText == nullptr)
+				{
+					Warn->Logf(ELogVerbosity::Error, TEXT("BEGIN OBJECT: Could not import sub-object %s (root %s)."), *TemplateName.ToString(), *SubobjectRoot->GetName());
+					return nullptr;
+				}
+
 				if (!ExportedObjectFullName.IsEmpty() && ObjectRemapper)
 				{
 					ObjectRemapper->Add(MoveTemp(ExportedObjectFullName), BaseTemplate);
@@ -1567,6 +1574,13 @@ static const TCHAR* ImportCreateSubObjectsStep(
 
 				// Create the subobjects for the subobject
 				CurrentSourceText = ImportCreateObjectsStep(Params);
+
+				// If the object import fails, early out and stop parsing.
+				if (CurrentSourceText == nullptr)
+				{
+					Warn->Logf(ELogVerbosity::Error, TEXT("BEGIN OBJECT: Could not import sub-object %s (root %s)."), *TemplateName.ToString(), *SubobjectRoot->GetName());
+					return nullptr;
+				}
 			}
 		}
 		else if(IsEndOfProperties(Str, Depth))
@@ -1751,6 +1765,13 @@ static const TCHAR* ImportPropertiesStep(
 					Params.bShouldCallEditChange = bShouldCallEditChange;
 
 					CurrentSourceText = ImportObjectsPropertiesStep(Params);
+
+					// If the object import fails, early out and stop parsing.
+					if (CurrentSourceText == nullptr)
+					{
+						Warn->Logf(ELogVerbosity::Error, TEXT("BEGIN OBJECT: Could not import sub-object %s (root %s)."), *TemplateName.ToString(), *SubobjectRoot->GetName());
+						return nullptr;
+					}
 				}
 			}
 			else if( FParse::Command(&Str,TEXT("CustomProperties")))
