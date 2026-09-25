@@ -127,17 +127,34 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 		if (ensure(SharedEnvironment.IsValid()))
 		{
+			bool bDidRestore = false;
 			for (const TSharedRef<SWindow>& Window : SharedEnvironment->SecondaryWindows)
 			{
 				if (Window->IsWindowMinimized())
 				{
 					Window->Restore();
+					bDidRestore = true;
 				}
 			}
 
 			if (CVarResizeWindow.GetValueOnAnyThread() && SharedEnvironment->EditorProvider.IsValid() && SharedEnvironment->EditorProvider->TopLevelWindow.IsValid())
 			{
 				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(SharedEnvironment->WindowSize);
+			}
+			
+			if (bDidRestore)
+			{
+				// Windows can take a non-zero amount of time to restore.
+				// This can cause issues when running these suites back-to-back.
+				// This function is static. In the absence of a command queue, we're manually pumping Slate
+				const double Timeout = FPlatformTime::Seconds() + 2.0;
+				while (FPlatformTime::Seconds() < Timeout
+					&& SharedEnvironment->SecondaryWindows.ContainsByPredicate([](const TSharedRef<SWindow>& Window) { return Window->IsWindowMinimized(); }))
+				{
+					FSlateApplication::Get().PumpMessages();
+					FSlateApplication::Get().Tick();
+					FPlatformProcess::Sleep(0.01f);
+				}
 			}
 
 			// Restore MessageLog displayability
@@ -203,6 +220,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				}
 				TopLevelWindow->BringToFront(true);
 
+				bool bDidMinimize = false;
 				TArray<TSharedRef<SWindow>> VisibleWindows;
 				FSlateApplication::Get().GetAllVisibleWindowsOrdered(VisibleWindows);
 				for (TSharedRef<SWindow> Window : VisibleWindows)
@@ -210,10 +228,19 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 					if (Window != TopLevelWindow && !Window->IsWindowMinimized())
 					{
 						Window->Minimize();
+						bDidMinimize = true;
 						SharedEnvironment->SecondaryWindows.Emplace(Window);
 					}
 				}
-
+				
+				if (bDidMinimize)
+				{
+					// Minimizing windows can take a non-zero amount of time.
+					// Give a bit of a delay to allow for this.
+					this->TestCommandBuilder
+					.WaitDelay(FTimespan::FromSeconds(1.f));
+				}
+				
 				// Prevent MessageLog popup/focus stealing
 				FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));;
 				MessageLogModule.EnableMessageLogDisplay(false);
