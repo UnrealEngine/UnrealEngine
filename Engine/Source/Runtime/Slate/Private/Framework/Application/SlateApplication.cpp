@@ -1153,9 +1153,7 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 {
 	if (TSharedPtr<FSlateUser> SlateUser = GetUser(CursorUserIndex))
 	{
-		const bool bIsUsingPlatformCursor = SlateUser->GetCursor() == PlatformApplication->Cursor;
-
-		if (bIsUsingPlatformCursor != bUsePlatformCursor)
+		if (IsUsingPlatformCursorForCursorUser() != bUsePlatformCursor)
 		{
 			if (PlatformApplication && PlatformApplication->Cursor)
 			{
@@ -1166,6 +1164,13 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 			}
 		}
 	}
+}
+
+bool FSlateApplication::IsUsingPlatformCursorForCursorUser() const
+{
+	const TSharedPtr<const FSlateUser> SlateUser = GetUser(CursorUserIndex);
+	return SlateUser.IsValid() && PlatformApplication.IsValid() && PlatformApplication->Cursor.IsValid()
+		&& SlateUser->GetCursor() == PlatformApplication->Cursor;
 }
 
 void FSlateApplication::SetPlatformCursorVisibility(bool bNewVisibility)
@@ -6558,13 +6563,7 @@ bool FSlateApplication::OnMouseMove()
 		// is meaningless: cursor movements from programmatic snaps (CommonUI cursor-follows-focus,
 		// APlayerController::SetMouseLocation, etc.) go through the OS directly without touching Slate's
 		// cursor API, so they accumulate the counter indefinitely and cause every move to flip input to KBM.
-		const bool bIsUsingPlatformCursor = [this]()
-		{
-			TSharedPtr<FSlateUser> CursorUser = GetUser(CursorUserIndex);
-			return CursorUser.IsValid() && CursorUser->GetCursor() == PlatformApplication->Cursor;
-		}();
-
-		if (!bIsUsingPlatformCursor)
+		if (!IsUsingPlatformCursorForCursorUser())
 		{
 			PlatformMouseMovementEvents++;
 
