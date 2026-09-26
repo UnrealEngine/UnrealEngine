@@ -170,7 +170,7 @@ namespace Nanite
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
 		void ResetPageInstallationState(FRDGBuilder& GraphBuilder);
 
-		uint32 GetRequestedCLASAllocationSize() const;
+		uint32 GetRequestedCLASBlockSize() const;
 		uint32 GetMaxPageInstallBatchSize() const;
 
 		struct FInternalData
@@ -266,10 +266,10 @@ namespace Nanite
 		uint32 CLASMaxSizeMaxGeometryIndex = 0;
 		uint32 CLASMaxSizeMaxUniqueGeometryCount = 1;
 
-		uint32 CLASPoolAllocationSize = 0;
-		uint32 CLASPoolSize = 0;
-		uint32 CLASRequiredBlocks = 0;
-		uint32 CLASBlocksAllocated = 0;
+		uint32 CLASPoolBlockSize = 0;
+		uint32 CLASPoolNumBlocks = 0;
+		uint32 CLASNumRequiredBlocks = 0;
+		uint32 CLASNumBlocksAllocated = 0;
 
 		// set of GPUPageIndices that failed allocation
 		TSet<uint32> PagesFailedAllocation;
@@ -299,9 +299,9 @@ namespace Nanite
 		struct FCLASReadbackData
 		{
 			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
-			uint32 AllocationSize = 0;
-			uint32 PoolSize = 0;
-			uint32 BlocksAllocated = 0;
+			uint32 BlockSize = 0;
+			uint32 PoolNumBlocks = 0;
+			uint32 NumBlocksAllocated = 0;
 		};
 
 		TArray<FCLASReadbackData> CLASReadbackDatas;
