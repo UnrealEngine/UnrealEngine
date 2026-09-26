@@ -285,9 +285,9 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		if (bVisible && HierarchyNodeSlice.bLeaf)
 		{
 #if USE_REFERENCE_INSTANCES
-			RequestPageRange(OutStreamingRequests, RequestData.RuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+			RequestPageRange(OutStreamingRequests, RequestData.RuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority, NANITE_STREAMING_REQUEST_FLAG_RAYTRACING);
 #else
-			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority, NANITE_STREAMING_REQUEST_FLAG_RAYTRACING);
 #endif
 		}
 	}

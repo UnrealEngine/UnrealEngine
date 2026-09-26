@@ -30,7 +30,7 @@ FORCEINLINE uint32 RoundUpToSignificantBits(uint32 x, uint32 NumSignificantBits)
 
 struct FGPUStreamingRequest
 {
-	uint32			RuntimeResourceID_Magic;
+	uint32			RuntimeResourceID_Packed;
 	FPageRangeKey	ResourcePageRangeKey;
 	uint32			Priority_Magic;
 };

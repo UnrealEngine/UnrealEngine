@@ -11,7 +11,7 @@ RWByteAddressBuffer						DstBuffer;
 [numthreads(1, 1, 1)]
 void ClearStreamingRequestCount()
 {
-	OutStreamingRequests[0].RuntimeResourceID_Magic = 0;	// First entry holds count
+	OutStreamingRequests[0].RuntimeResourceID_Packed = 0;	// First entry holds count
 }
 
 uint SrcOffset;
