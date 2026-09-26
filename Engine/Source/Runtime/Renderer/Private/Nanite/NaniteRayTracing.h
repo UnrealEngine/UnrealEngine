@@ -268,9 +268,9 @@ namespace Nanite
 
 		uint32 CLASPoolAllocationSize = 0;
 		uint32 CLASPoolSize = 0;
-		uint32 CLASBufferAllocatedSize = 0;
 		uint32 CLASRequiredBlocks = 0;
-		
+		uint32 CLASBlocksAllocated = 0;
+
 		// set of GPUPageIndices that failed allocation
 		TSet<uint32> PagesFailedAllocation;
 
@@ -301,6 +301,7 @@ namespace Nanite
 			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
 			uint32 AllocationSize = 0;
 			uint32 PoolSize = 0;
+			uint32 BlocksAllocated = 0;
 		};
 
 		TArray<FCLASReadbackData> CLASReadbackDatas;
