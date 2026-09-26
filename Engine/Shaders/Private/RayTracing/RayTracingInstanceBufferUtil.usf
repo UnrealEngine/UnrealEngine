@@ -235,9 +235,9 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 		BlasAddress = AccelerationStructureAddresses.Load2(InputDesc.AccelerationStructureIndex * 8);
 		
 #if NANITE_RAYTRACING
-		if (PrimitiveData.NaniteResourceID != uint(-1))
+		if (PrimitiveData.NaniteResourceID != uint(-1) && PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
 		{
-			FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>((PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK) * uint(sizeof(FNaniteRayTracingASData)));
+			FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>(PrimitiveData.NaniteRayTracingDataOffset * uint(sizeof(FNaniteRayTracingASData)));
 			BlasAddress = UnpackUlongType(BLASData.Address);
 		}
 #endif // NANITE_RAYTRACING

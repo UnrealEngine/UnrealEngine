@@ -621,6 +621,8 @@ namespace RayTracing
 
 		if (bNaniteRayTracingModeChanged)
 		{
+			Nanite::GRayTracingManager.OnModeChanged();
+
 			for (FViewInfo* View : SceneUpdateInputs.Views)
 			{
 				if (View->ViewState != nullptr && !View->bIsOfflineRender)

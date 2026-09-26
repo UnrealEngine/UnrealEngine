@@ -1253,6 +1253,7 @@ namespace Nanite
 			Data->SegmentMapping = MeshInfo.SegmentMapping;
 			Data->SegmentMappingOffset = SegmentMappingAllocator.Allocate(Data->SegmentMapping.Num());
 			Data->NumAssemblyTransforms = MeshInfo.NumAssemblyTransforms;
+			Data->BLASDataOffset = BLASDataAllocator.Allocate(1);
 			Data->DebugName = MeshInfo.DebugName;
 
 			Data->NumResidentClusters = 0;
@@ -1282,7 +1283,7 @@ namespace Nanite
 		GeometriesPendingRemove.Remove(Id);
 
 		NaniteProxy->SetRayTracingId(Id);
-		NaniteProxy->SetRayTracingDataOffset(Data->AuxiliaryDataOffset);
+		NaniteProxy->SetRayTracingDataOffset(Data->GetPrimitiveShaderDataOffset());
 
 		// Mask off the version bits (high bits above NANITE_MAX_GPU_PAGES_BITS) so per-resource buffers are
 		// sized by the root-page index space rather than the unbounded versioned RuntimeResourceID range.
@@ -1939,7 +1940,16 @@ namespace Nanite
 				{
 					for (uint32 RuntimeResourceID : ModifiedRayTracingResources)
 					{
-						BLASCache->InvalidateEntry(RuntimeResourceID);
+						// The cache is keyed by BLAS data index, so resolve the geometry and invalidate every BLAS slot.
+						const uint32* GeometryId = ResourceToRayTracingIdMap.Find(RuntimeResourceID);
+						if (GeometryId && Geometries.IsValidIndex(*GeometryId))
+						{
+							const FInternalData* Data = Geometries[*GeometryId];
+							if (Data->BLASDataOffset != INDEX_NONE)
+							{
+								BLASCache->InvalidateEntry(Data->BLASDataOffset);
+							}
+						}
 					}
 				}
 			}
@@ -1963,6 +1973,11 @@ namespace Nanite
 
 		ProcessPendingSegmentMappingUploads(GraphBuilder);
 
+		if (BLASCache)
+		{
+			BLASCache->GrowToNumSlots((uint32)BLASDataAllocator.GetMaxSize());
+		}
+
 		// process GeometriesPendingRemove
 		{
 			TSet<uint32> CurrentGeometriesPendingRemove;
@@ -1982,6 +1997,18 @@ namespace Nanite
 					if (Data->AuxiliaryDataOffset != INDEX_NONE)
 					{
 						AuxiliaryDataAllocator.Free(Data->AuxiliaryDataOffset, Data->AuxiliaryDataSize);
+					}
+
+					if (Data->BLASDataOffset != INDEX_NONE)
+					{
+						// Invalidate the cache slot before freeing them so a later geometry that reuses this BLAS data range
+						// cannot pick up a stale (false) cache hit on its first frame.
+						if (BLASCache)
+						{
+							BLASCache->InvalidateEntry(Data->BLASDataOffset);
+						}
+
+						BLASDataAllocator.Free(Data->BLASDataOffset, 1);
 					}
 
 					if (Data->SegmentMappingOffset != INDEX_NONE)
@@ -2040,7 +2067,7 @@ namespace Nanite
 					}
 
 					auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);
-					NaniteProxy->SetRayTracingDataOffset(Data.AuxiliaryDataOffset);
+					NaniteProxy->SetRayTracingDataOffset(Data.GetPrimitiveShaderDataOffset());
 
 					Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
 				}
@@ -2157,7 +2184,7 @@ namespace Nanite
 							}
 
 							auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);
-							NaniteProxy->SetRayTracingDataOffset(Data.AuxiliaryDataOffset);
+							NaniteProxy->SetRayTracingDataOffset(Data.GetPrimitiveShaderDataOffset());
 
 							Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
 						}
@@ -2426,10 +2453,12 @@ namespace Nanite
 		{
 			const int32 BLASCacheSizeMB = FMath::Clamp(GNaniteRayTracingBLASCacheSizeMB, 1, 2048);
 			const uint32 DesiredBLASCacheSize = AlignArbitrary((uint32)(BLASCacheSizeMB * 1024 * 1024), GRHIGlobals.RayTracing.AccelerationStructureAlignment);
-			if (!BLASCache || BLASCache->GetMaxSize() != DesiredBLASCacheSize)
+			if (!BLASCache || BLASCache->GetMaxSizeBytes() != DesiredBLASCacheSize)
 			{
 				BLASCache = MakeShared<FNaniteRayTracingBLASCache>(DesiredBLASCacheSize);
 			}
+
+			BLASCache->GrowToNumSlots((uint32)BLASDataAllocator.GetMaxSize());
 		}
 		else
 		{
@@ -3643,6 +3672,7 @@ namespace Nanite
 				FGeometryClusterCutRequest& Request = UploadData[NumRequests];
 				Request.HierarchyOffset = Data->HierarchyOffset;
 				Request.BaseAddressIndex = BaseAddressIndex;
+				Request.BLASDataIndex = Data->BLASDataOffset;
 				Request.RuntimeResourceID = Data->RuntimeResourceID;
 				Request.MaxClusters = MaxEmittedClusters;
 
@@ -3654,7 +3684,7 @@ namespace Nanite
 		}
 
 		// Create and clear BLASDataBuffer before InitQueueCS so it can write per-geometry build state
-		FRDGBufferRef BLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, BLASDataBuffer, sizeof(FNaniteRayTracingASData) * (MaxRootPageIndex + 1), TEXT("NaniteRayTracing.BLASDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
+		FRDGBufferRef BLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, BLASDataBuffer, sizeof(FNaniteRayTracingASData) * BLASDataAllocator.GetMaxSize(), TEXT("NaniteRayTracing.BLASDataBuffer"), /*bCopy*/ false, EAllowShrinking::No);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASDataBufferRDG), 0);
 
 		// Cache buffer setup with dummies for when the cache is disabled
@@ -3663,12 +3693,13 @@ namespace Nanite
 		FRDGBufferSRV* BLASCacheAllocationTableSRV;
 		FRDGBufferRef BLASCacheMetadataBufferRDG;
 		FRDGBufferRef BLASCacheBufferRDG;
-		const uint32 NumRootPages = Nanite::GStreamingManager.GetMaxRootPages();
 		if (bCacheEnabled)
 		{
-			BLASCacheRequestBuffer = BLASCache->CreateRequestBuffer(GraphBuilder, NumRootPages);
+			checkf(BLASCache->GetNumSlots() >= (uint32)BLASDataAllocator.GetMaxSize(), TEXT("RequestBuffer must cover the whole allocator."));
+
+			BLASCacheRequestBuffer = BLASCache->CreateRequestBuffer(GraphBuilder);
 			BLASCacheAllocationTableSRV = BLASCache->UploadAllocationTable(GraphBuilder);
-			BLASCacheMetadataBufferRDG = BLASCache->RegisterOrCreateMetadataBuffer(GraphBuilder);
+			BLASCacheMetadataBufferRDG = BLASCache->GetMetadataBuffer(GraphBuilder);
 			BLASCacheBufferRDG = GraphBuilder.RegisterExternalBuffer(BLASCache->GetBuffer());
 		}
 		else
@@ -3928,7 +3959,7 @@ namespace Nanite
 
 				if (bCacheEnabled)
 				{
-					BLASCache->SubmitRequestBuffer(GraphBuilder, BLASCacheRequestBuffer, NumRootPages);
+					BLASCache->SubmitRequestBuffer(GraphBuilder, BLASCacheRequestBuffer);
 				}
 			}
 
@@ -4040,7 +4071,7 @@ namespace Nanite
 				FNaniteRayTracingDebugHistogramCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingDebugHistogramCS::FParameters>();
 
 				PassParameters->ASDataBuffer = GraphBuilder.CreateSRV(BLASDataBufferRDG);
-				PassParameters->NumAS = MaxRootPageIndex + 1;
+				PassParameters->NumAS = BLASDataAllocator.GetMaxSize();
 
 				PassParameters->RWHistogram = GraphBuilder.CreateUAV(BLASHistogramBuffer);
 				PassParameters->HistogramScaleBias = FVector2f(0, 0);
@@ -4051,7 +4082,7 @@ namespace Nanite
 				FNaniteRayTracingDebugHistogramCS::FPermutationDomain PermutationVector;
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugHistogramCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(MaxRootPageIndex + 1, FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(BLASDataAllocator.GetMaxSize(), FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::DebugHistogramBLAS"), ComputeShader, PassParameters, GroupCount);
 			}
@@ -4262,6 +4293,23 @@ namespace Nanite
 		bPrevMode = bCurrentMode;
 		bCurrentMode = GetRayTracingMode();
 		return bPrevMode != bCurrentMode;
+	}
+
+	void FRayTracingManager::OnModeChanged()
+	{
+		// The value stored as NaniteRayTracingDataOffset in GPUScene depends on ray tracing mode so we need to reset it whenever the mode changes
+		for (FInternalData* Data : Geometries)
+		{
+			const uint32 PrimitiveShaderDataOffset = Data->GetPrimitiveShaderDataOffset();
+
+			for (FPrimitiveSceneInfo* Primitive : Data->Primitives)
+			{
+				auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);
+				NaniteProxy->SetRayTracingDataOffset(PrimitiveShaderDataOffset);
+
+				Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
+			}
+		}
 	}
 
 	void FRayTracingManager::EndFrame()
