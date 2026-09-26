@@ -10,7 +10,7 @@
 
 #include "RelativeBodyPhysicsHelpers.h"
 
-bool FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(
+bool FRelativeBodyVolumeHelpers::BuildVolumeFromPhysBody(
 	FRelativeBodyVolumeShape& OutShape,
 	const UPhysicsAsset* PhysAsset,
 	FName BoneName,
@@ -18,29 +18,39 @@ bool FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(
 	bool bBoxAsEllipsoid)
 {
 	const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(PhysAsset, BoneName, ShapeIdx);
+	return BuildVolumeFromPhysShape(OutShape, ShapeElem, bBoxAsEllipsoid);
+}
+
+bool FRelativeBodyVolumeHelpers::BuildVolumeFromPhysShape(
+		FRelativeBodyVolumeShape& OutShape,
+		const FKShapeElem* ShapeElem,
+		bool bBoxAsEllipsoid,
+		const FTransform& RelativeTfm)
+{
 	if (!ShapeElem)
 	{
 		return false;
 	}
 
 	const FTransform ElemTransform = ShapeElem->GetTransform();
-	OutShape.Offset = ElemTransform.GetTranslation();
-	OutShape.Rotation = ElemTransform.GetRotation();
+	OutShape.Offset = RelativeTfm.TransformPosition(ElemTransform.GetTranslation());
+	OutShape.Rotation = RelativeTfm.TransformRotation(ElemTransform.GetRotation());
 
+	const FVector RelativeScale = RelativeTfm.GetScale3D();
 	switch (ShapeElem->GetShapeType())
 	{
 	case EAggCollisionShape::Box:
 		{
 			const FKBoxElem* BoxElem = static_cast<const FKBoxElem*>(ShapeElem);
 			// FKBoxElem::X/Y/Z are FULL box dimensions (see GetScaledVolume: X*Y*Z with no factor of 8).
-			OutShape.ScaleSize = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z) * 0.5;
+			OutShape.ScaleSize = FVector(BoxElem->X, BoxElem->Y, BoxElem->Z) * 0.5 * RelativeScale;
 			OutShape.ShapeType = (bBoxAsEllipsoid) ? ERelativeBodyVolumeShapeType::Ellipsoid : ERelativeBodyVolumeShapeType::Box;
 			return true;
 		}
 	case EAggCollisionShape::Sphere:
 		{
 			const FKSphereElem* SphereElem = static_cast<const FKSphereElem*>(ShapeElem);
-			OutShape.ScaleSize = FVector(SphereElem->Radius);
+			OutShape.ScaleSize = FVector(SphereElem->Radius) * RelativeScale;
 			OutShape.ShapeType = ERelativeBodyVolumeShapeType::Sphere;
 			return true;
 		}
@@ -50,7 +60,10 @@ bool FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(
 			// Our capsule convention: Z = X + half-length of the CYLINDRICAL SEGMENT only (radius excluded),
 			// X = Y = cap radius — matches FKSphylElem's own axis (Z) and its "Length is segment-only,
 			// add Radius to both ends for total length" convention.
-			OutShape.ScaleSize = FVector(SphylElem->Radius, SphylElem->Radius, SphylElem->Length * 0.5+SphylElem->Radius);
+			// TODO: Use converter similar to phys body clamping (should probably just fix length < 0 capsules)
+			const double HalfLen = FMath::Max(0.5 * SphylElem->Length + SphylElem->Radius, 0.1);
+			const double Radius = FMath::Clamp(SphylElem->Radius, 0.1, HalfLen);
+			OutShape.ScaleSize = FVector(Radius, Radius, HalfLen) * RelativeScale;
 			OutShape.ShapeType = ERelativeBodyVolumeShapeType::Capsule;
 			return true;
 		}
@@ -277,6 +290,204 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(
 	
 	OutDeltaDir = (bNeedInverse) ? -OutDeltaDir : OutDeltaDir;
 	return DeltaDist;
+}
+
+double FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(
+	double& OutDistOffset,
+	FVector& OutWeightedPointA,
+	FVector& OutWeightedFloor,
+	const FTransform& SourceBoneTfmA,
+	const FTransform& FloorTfm,
+	TConstArrayView<FRelativeBodyVolumeShape> VolumesA,
+	const double SmoothMinK,
+	const double SourceScale,
+	const double DistanceThreshold)
+{
+	double OutSignedDist = -UE_BIG_NUMBER;
+	OutDistOffset = 0.0;
+	OutWeightedPointA = FVector::ZeroVector;
+	OutWeightedFloor = FVector::ZeroVector;
+	
+	bool bFirstIter = true;
+	double SmoothedDist = 0.0;
+	
+	if (VolumesA.Num() == 0)
+	{
+		return OutSignedDist;
+	}
+	
+	const FQuat FloorOrient = FloorTfm.GetRotation();
+	const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
+	for (const FRelativeBodyVolumeShape& VolumeShape : VolumesA)
+	{
+		// Volume query needs shape data scaled to match the already-source-scaled bone positions
+		const FRelativeBodyVolumeShape ScaledShapeA{
+			VolumeShape.ShapeType,
+			VolumeShape.Offset*SourceScale,
+			VolumeShape.Rotation,
+			VolumeShape.ScaleSize*SourceScale
+		};
+		
+		// We compute the planar projection and actual gravity-dir constraint as part of special case floor-code in ComputePairConstraints
+		const FVector SurfaceA = ComputeSupportPoint(SourceBoneTfmA, ScaledShapeA, -FloorNormal);
+		const FVector PlaneVec = FloorTfm.GetTranslation() - SurfaceA;
+		
+		const double FloorDist = FVector::DotProduct(PlaneVec, FloorNormal);
+			
+		// TODO: Quadratic smoothmin isn't associative but it doesn't seem to matter much in testing so far
+		if (bFirstIter)
+		{
+			SmoothedDist = FloorDist;
+			OutWeightedPointA = SurfaceA;
+		}
+		else
+		{
+			// Use smoothmax instead of min since our sdf is backwards
+			const double MaxH = FMath::Clamp(0.5 + 0.5*(SmoothedDist - FloorDist) / SmoothMinK, 0.0, 1.0);
+			OutWeightedPointA = FMath::Lerp(SurfaceA, OutWeightedPointA, MaxH);
+			// Quadratic blend the distance
+			SmoothedDist = FMath::Lerp(FloorDist, SmoothedDist, MaxH) + SmoothMinK*MaxH*(1.0-MaxH);
+		}
+		
+		// Keep real signed dist for output/correction in constraint setup
+		OutSignedDist = FMath::Max(FloorDist, OutSignedDist);
+		bFirstIter = false;
+	}
+	
+	const FVector WeightedPlaneVec = FloorTfm.GetTranslation() - OutWeightedPointA;
+	OutWeightedFloor = OutWeightedPointA + WeightedPlaneVec.ProjectOnToNormal(-FloorNormal);
+	const double PointDist =  FVector::Distance(OutWeightedPointA, OutWeightedFloor);
+	OutDistOffset = -FMath::Min(0.0, PointDist + OutSignedDist);
+	
+	return OutSignedDist;
+}
+
+double FRelativeBodyVolumeHelpers::ComputeClosestPairWeightedVolumes(
+	double& OutDistOffset,
+	FVector& OutWeightedPointA,
+	FVector& OutWeightedPointB,
+	const FTransform& SourceBoneTfmA,
+	const FTransform& SourceBoneTfmB,
+	TConstArrayView<FRelativeBodyVolumeShape> VolumesA,
+	TConstArrayView<FRelativeBodyVolumeShape> VolumesB,
+	const double SmoothMinK,
+	const double SourceScale,
+	const double DistanceThreshold)
+{
+	double OutSignedDist = -UE_BIG_NUMBER;
+	OutDistOffset = 0.0;
+	OutWeightedPointA = FVector::ZeroVector;
+	OutWeightedPointB = FVector::ZeroVector;
+	
+	if (VolumesA.Num() == 0 || VolumesB.Num() == 0)
+	{
+		return OutSignedDist;
+	}
+	
+	TBitArray<> bCheckVolume;
+	bCheckVolume.SetNum(VolumesA.Num()*VolumesB.Num(), false);
+	for (int32 VolIdxA = 0; VolIdxA < VolumesA.Num(); ++VolIdxA)
+	{
+		const FRelativeBodyVolumeShape& VolumeShapeA = VolumesA[VolIdxA];
+		for (int32 VolIdxB = 0; VolIdxB < VolumesB.Num(); ++VolIdxB)
+		{
+			const FRelativeBodyVolumeShape& VolumeShapeB = VolumesB[VolIdxB];
+			
+			// Reject based on max spheres/threshold dist
+			// TODO: Verify how useful this actually is in profiling
+			const FVector CenterA = SourceBoneTfmA.TransformPosition(VolumeShapeA.Offset*SourceScale);
+			const FVector CenterB = SourceBoneTfmB.TransformPosition(VolumeShapeB.Offset*SourceScale);
+			const double MaxReachA = VolumeShapeA.ScaleSize.GetMax()*SourceScale;
+			const double MaxReachB = VolumeShapeB.ScaleSize.GetMax()*SourceScale;
+			const double CenterDistSq = FVector::DistSquared(CenterA, CenterB);
+			const double RadThresh = DistanceThreshold + MaxReachA + MaxReachB;
+			
+			if (CenterDistSq > RadThresh*RadThresh)
+			{
+				continue;
+			}
+			
+			const int32 HitIdx = VolIdxA*VolumesB.Num() + VolIdxB;
+			bCheckVolume[HitIdx] = true;
+		}
+	}
+	
+	// Early-reject if all the sphere tests miss
+	if (bCheckVolume.CountSetBits() == 0)
+	{
+		return OutSignedDist;
+	}
+	
+	bool bFirstIter = true;
+	double SmoothedDist = 0.0;
+	for (int32 VolIdxA = 0; VolIdxA < VolumesA.Num(); ++VolIdxA)
+	{
+		const FRelativeBodyVolumeShape& VolumeShapeA = VolumesA[VolIdxA];
+		// Volume query needs shape data scaled to match the already-source-scaled bone positions
+		const FRelativeBodyVolumeShape ScaledShapeA{
+			VolumeShapeA.ShapeType,
+			VolumeShapeA.Offset*SourceScale,
+			VolumeShapeA.Rotation,
+			VolumeShapeA.ScaleSize*SourceScale
+		};
+		
+		// TODO: Precompute or otherwise do a better job with this:
+		const double ApproxVolA = VolumeShapeA.ScaleSize.X*VolumeShapeA.ScaleSize.Y*VolumeShapeA.ScaleSize.Z;
+		
+		for (int32 VolIdxB = 0; VolIdxB < VolumesB.Num(); ++VolIdxB)
+		{
+			const int32 HitIdx = VolIdxA*VolumesB.Num() + VolIdxB;
+			// Skips if previous sphere test rejected
+			if (!bCheckVolume[HitIdx])
+			{
+				continue;
+			}
+			
+			const FRelativeBodyVolumeShape& VolumeShapeB = VolumesB[VolIdxB];
+			const FRelativeBodyVolumeShape ScaledShapeB{
+				VolumeShapeB.ShapeType,
+				VolumeShapeB.Offset*SourceScale,
+				VolumeShapeB.Rotation,
+				VolumeShapeB.ScaleSize*SourceScale
+			};
+			
+			FVector SurfaceA, SurfaceB, Direction;
+			const double Dist = GetClosestPointsWithDelta(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
+			
+			const double ApproxVolB = VolumeShapeB.ScaleSize.X*VolumeShapeB.ScaleSize.Y*VolumeShapeB.ScaleSize.Z;
+			const double MeanLength = FMath::Pow(FMath::Min(ApproxVolA,ApproxVolB), 1.0/3.0) * SourceScale;
+			const double ShapeRatio = FMath::Clamp(Dist / MeanLength, 0.0, 1.0);
+			const double ShapeConf = 1.0 + ShapeRatio;
+			const double AugmentedDist = Dist * ShapeConf;
+			
+			// TODO: Quadratic smoothmin isn't associative but it doesn't seem to matter much in testing so far
+			if (bFirstIter)
+			{
+				SmoothedDist = AugmentedDist;
+				OutWeightedPointA = SurfaceA;
+				OutWeightedPointB = SurfaceB;
+			}
+			else
+			{
+				// Use smoothmax instead of min since our sdf is backwards
+				const double MaxH = FMath::Clamp(0.5 + 0.5*(SmoothedDist - AugmentedDist) / SmoothMinK, 0.0, 1.0);
+				OutWeightedPointA = FMath::Lerp(SurfaceA, OutWeightedPointA, MaxH);
+				OutWeightedPointB = FMath::Lerp(SurfaceB, OutWeightedPointB, MaxH);
+				// Quadratic blend the distance
+				SmoothedDist = FMath::Lerp(AugmentedDist, SmoothedDist, MaxH) + SmoothMinK*MaxH*(1.0-MaxH);
+			}
+			
+			// Keep real signed dist for output/correction in constraint setup
+			OutSignedDist = FMath::Max(Dist, OutSignedDist);
+			
+			bFirstIter = false;
+		}
+	}
+	
+	const double PointDist =  FVector::Distance(OutWeightedPointA, OutWeightedPointB);
+	OutDistOffset = -FMath::Min(0.0, PointDist + OutSignedDist);
+	
+	return OutSignedDist;
 }
 
 FVector FRelativeBodyVolumeHelpers::GetVolumeTranslation(const FRelativeBodyVolumeShape& Shape)
@@ -607,19 +818,17 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_CapsuleCapsule(
 		const FTransform& BoneTransform2,
 		const FRelativeBodyVolumeShape& Capsule2)
 {
-	FTransform ShapeTfm1NoScale = BoneTransform1;
-	ShapeTfm1NoScale.RemoveScaling();
-	const FTransform LocalToWorldTM1 = FTransform(Capsule1.Rotation, Capsule1.Offset) * ShapeTfm1NoScale;
 	const FVector Scale3DAbs1 = BoneTransform1.GetScale3D().GetAbs();
 	const double CapsuleRadius1 = Capsule1.ScaleSize.X*Scale3DAbs1.X;
 	const double CapsuleHalfLen1 = (Capsule1.ScaleSize.Z-Capsule1.ScaleSize.X)*Scale3DAbs1.Z;
+	const FTransform ShapeTfm1NoScale = FTransform(BoneTransform1.GetRotation(), BoneTransform1.GetTranslation());
+	const FTransform LocalToWorldTM1 = FTransform(Capsule1.Rotation, Capsule1.Offset) * ShapeTfm1NoScale;
 
-	FTransform ShapeTfm2NoScale = BoneTransform2;
-	ShapeTfm2NoScale.RemoveScaling();
-	const FTransform LocalToWorldTM2 = FTransform(Capsule2.Rotation, Capsule2.Offset) * ShapeTfm2NoScale;
 	const FVector Scale3DAbs2 = BoneTransform2.GetScale3D().GetAbs();
 	const double CapsuleRadius2 = Capsule2.ScaleSize.X*Scale3DAbs2.X;
 	const double CapsuleHalfLen2 = (Capsule2.ScaleSize.Z-Capsule2.ScaleSize.X)*Scale3DAbs2.Z;
+	const FTransform ShapeTfm2NoScale = FTransform(BoneTransform2.GetRotation(), BoneTransform2.GetTranslation());
+	const FTransform LocalToWorldTM2 = FTransform(Capsule2.Rotation, Capsule2.Offset) * ShapeTfm2NoScale;
 	
 	const FVector A1 = LocalToWorldTM1.TransformPositionNoScale(FVector(0.f, 0.f, CapsuleHalfLen1));
 	const FVector A2 = LocalToWorldTM1.TransformPositionNoScale(FVector(0.f, 0.f, -CapsuleHalfLen1));

@@ -99,6 +99,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach Bones", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
 	TArray<FPinBoneSettings> PinPropBones;
 	
+	// List of bones (in prop attach skeletons) to try to pin if close
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach Bones", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
+	TArray<FPinExtraBone> PinExtraBones;
+	
 	// Ground plane constraint weight
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane", meta=(ClampMin = "0", ClampMax = "1"))
 	double GroundConstraintWeight = 1.0;
@@ -118,7 +122,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Enable foot (and other effector) planting
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planting", meta=(ClampMin = "0", ClampMax = "1"))
 	bool bRunPlanting = true;
-
+	
 	// Max alpha toward matching source tangential velocity, at floor weight = 1 (keeps a hard-lock-free wiggle margin)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planting", meta=(ClampMin = "0", ClampMax = "1"))
 	double FloorPlantPredictionRate = 0.9;
@@ -305,6 +309,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Blend from relative ik pin bone to source location
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
 	double BlendPinsToSource = 0.0;
+	
+	// Quadratic smooth-min parameter in cm
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.1", ClampMax = "20"))
+	double SmoothMinK = 5.0;
 };
 
 // TODO: Eval this approach for whether it's worth the boilerplate
@@ -424,6 +432,11 @@ private:
 	// Compute runtime nearest (or approximation) for all graph edges
 	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale, double DeltaTime);
 	
+	// Get source runtime node volume(s) as arrayview (can be more than one in the case of pins)
+	TConstArrayView<FRelativeBodyVolumeShape> GetSourceRuntimeVolumes(int32 NodeIdx) const;
+	// Get target runtime node volume(s) as arrayview
+	TConstArrayView<FRelativeBodyVolumeShape> GetTargetRuntimeVolumes(int32 NodeIdx) const;
+	
 	// Semi-generalized access setup for multiple settings pieces
 	enum class EWeightSettings : uint8 {SettingsTracking, SettingsEffector, SettingsPin};
 	static const double* GetSettingsWeight(const FIKRetargetRelativeIKOpSettings& Settings, EWeightSettings SettingsGroup, int32 SettingsIdx);
@@ -445,10 +458,6 @@ private:
 	// Get generalized floor data
 	void GetFloorData(FQuat& FloorOrient, FVector& OutFloorOffset) const;
 	void UpdateFloorData(const FTransform& WorldTfm);
-
-	// TODO: Delete these when we move to anim attribs
-	void LoadAttribsFromNotifyCache();
-	void ResetNotifyCache();
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
@@ -570,7 +579,15 @@ private:
 	// Runtime anim attribute graph/frame data (Init/Run computed)
 	FRelativeBodyGraphData RuntimeGraphData;
 	FRelativeBodyFrameData RuntimeFrameData;
-	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
+	// Runtime volume data for sources (node-indexed csrs)
+	FRelativeNodeVolumesContainer BaseSourceNodeVolumes;
+	// Target volume data (node-indexed csrs) used for intersection bake/runtime built
+	FRelativeNodeVolumesContainer BaseTargetNodeVolumes;
+	// Indexed by PinBoneData (per-frame pinidx csrs)
+	FRelativeNodeVolumesContainer PinNodeVolumes;
+	FRelativeNodeVolumesContainer PinIntersectVolumes;
+	// Indexed by intersect body
+	FRelativeNodeVolumesContainer TargetIntersectVolumes;
 	
 	// Generalized floor handling
 	int32 GraphFloorNodeIndex = INDEX_NONE;
@@ -611,9 +628,6 @@ private:
 	TArray<FEdgeTargetFrameData> EdgeFrameData;
 	// Per-frame bone constraints
 	TArray<FSolverNodeConstraint> FrameBoneConstraints;
-	
-	// TODO: Delete when notify path is replaced by direct anim attribute loading.
-	FRelativeIKCacheNotifyData CacheNotifyData;
 	
 	// Flag to allow OnPlaybackReset/other functions to force delta-data reset
 	bool bForceReset = false;

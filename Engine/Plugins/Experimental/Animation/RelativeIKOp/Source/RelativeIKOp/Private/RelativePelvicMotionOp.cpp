@@ -9,8 +9,12 @@
 #include "RelativeConstraintSolver.h"
 #include "RelativePinHelpers.h"
 #include "IKRigDebugRendering.h"
+#include "Animation/Skeleton.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
@@ -100,9 +104,6 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 #if WITH_EDITOR
 	SetupDebugAttachComponents();
 #endif
-	
-	// TODO: Remove old cache data
-	ResetNotifyCache();
 	
 	// TODO: Possibly put this in general reset function
 	// Force delta-data reset on reinit
@@ -522,9 +523,11 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 	// Add all tracking (non-moving relative to animation volumes)
 	for (const FRelativeNodeSettingEntry& TrackingVolume : Settings.TrackingVolumes)
 	{
+		const FName SourceBoneName = TrackingVolume.SourceBone.BoneName;
+		const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(Settings.SourcePhysicsAssetOverride, SourceBoneName, 0);
 		RelNodes.Add({
-			TrackingVolume.SourceBone.BoneName,
-			FTransform::Identity,
+			SourceBoneName,
+			(ShapeElem) ? FRelativeBodyPhysHelpers::GetPackedTransform(ShapeElem) : FTransform::Identity,
 			true,
 			false,
 			false
@@ -550,7 +553,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 		RelEdges.Add({ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector});
 	}
 
-	// Add all pin nodes (as effectors)
+	// Add all pin nodes
 	for (int32 PinIdx=0; PinIdx < Settings.CheckPropBones.Num(); ++PinIdx)
 	{
 		// Skip unmapped pins
@@ -581,9 +584,14 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 
 void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor)
 {
-	RuntimeVolumes.Init({}, RuntimeGraphData.Nodes.Num());
-	for (int32 NodeIdx = 0; NodeIdx < RuntimeGraphData.Nodes.Num(); ++NodeIdx)
+	const int32 NumNodes = RuntimeGraphData.Nodes.Num();
+	const int32 NumVolumes = Settings.TrackingVolumes.Num();
+	
+	BaseSourceNodeVolumes.Reset(NumNodes, NumVolumes);
+	for (int32 NodeIdx = 0; NodeIdx < NumNodes; ++NodeIdx)
 	{
+		BaseSourceNodeVolumes.AddNode();
+		
 		FName SourceBoneName = RuntimeGraphData.Nodes[NodeIdx].BoneName;
 		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
 		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
@@ -591,17 +599,13 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeVolumes(const FIKRetarg
 			continue;
 		}
 		
-		if (!FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(RuntimeVolumes[NodeIdx].SourceVolume, Settings.SourcePhysicsAssetOverride, SourceBoneName, 0, true))
+		FRelativeBodyVolumeShape SourceBodyVolume;
+		if (!FRelativeBodyVolumeHelpers::BuildVolumeFromPhysBody(SourceBodyVolume, Settings.SourcePhysicsAssetOverride, SourceBoneName, 0, true))
 		{
 			continue;
 		}
 		
-		if (!FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(RuntimeVolumes[NodeIdx].TargetVolume, Settings.TargetPhysicsAssetOverride, TargetBoneName, 0, true))
-		{
-			continue;
-		}
-		
-		RuntimeVolumes[NodeIdx].bValid = true;
+		BaseSourceNodeVolumes.AddNodeElem(SourceBodyVolume);
 	}
 }
 
@@ -646,6 +650,8 @@ void FIKRetargetRelativePelvicMotionOp::UpdatePelvisTarget(TArray<FTransform>& O
 
 void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinData(const USkeletalMeshComponent& SourceMeshComponent, const USkeletalMeshComponent& TargetMeshComponent)
 {
+	// Currently assuming at most 9 simultaneous volumes needed (across all pins)
+	PinNodeVolumes.Reset(CheckPinData.Num(), 9);
 	for (int32 SettingsIdx = 0; SettingsIdx < SettingsPinIndex.Num(); ++SettingsIdx)
 	{
 		const int32 PinIdx = SettingsPinIndex[SettingsIdx];
@@ -654,11 +660,9 @@ void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinData(const USkeletalMeshCo
 			continue;
 		}
 		
-		CheckPinData[PinIdx].bAttached = false;
-		CheckPinData[PinIdx].VolumeRotation = FQuat::Identity;
-		CheckPinData[PinIdx].VolumeOffset = FVector::ZeroVector;
-		CheckPinData[PinIdx].VolumeExtents = FVector::OneVector;
-		CheckPinData[PinIdx].PropPhysicsAsset = nullptr;
+		// This requires we hit every pinIdx in order
+		PinNodeVolumes.AddNode();
+		CheckPinData[PinIdx].bIntersectPin = false;
 		
 		// TODO: Also a hack to assume scales are same, but probably fine for our cases
 		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(CheckPinData[PinIdx].SourceBoneIndex, FTransform::Identity);
@@ -677,21 +681,103 @@ void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinData(const USkeletalMeshCo
 			continue;
 		}
 		
+		const bool bUseStaticBounds = Settings.CheckPropBones[SettingsIdx].bUseStaticBounds;
+		const bool bUsePhysVolumes = Settings.CheckPropBones[SettingsIdx].bUsePhysicsAssetClosestPoint;
+		
 		const FTransform& ParentTfm = TargetMeshComponent.GetBoneTransform(CheckPinData[PinIdx].TargetBoneIndex);
-		const FBoxSphereBounds Bounds = Component->GetLocalBounds();
-		const FTransform RelativeTransform = CompTfm.GetRelativeTransform(ParentTfm);
-		const FTransform BoundsTfm = FTransform(Bounds.Origin) * RelativeTransform;
+		const FTransform RelativeTfm = CompTfm.GetRelativeTransform(ParentTfm);
 		
-		CheckPinData[PinIdx].bAttached = true;
-		CheckPinData[PinIdx].VolumeRotation = BoundsTfm.GetRotation();
-		CheckPinData[PinIdx].VolumeOffset = BoundsTfm.GetTranslation();
-		CheckPinData[PinIdx].VolumeExtents = Bounds.BoxExtent;
-		
+		// TODO: Clean up this code
 		if (const USkeletalMeshComponent* SkelMesh = Cast<USkeletalMeshComponent>(Component))
 		{
-			CheckPinData[PinIdx].PropPhysicsAsset = SkelMesh->GetPhysicsAsset();
+			const USkeletalMesh* SkelMeshAsset = SkelMesh->GetSkeletalMeshAsset();
+			const UPhysicsAsset* BasePhysAsset = (SkelMeshAsset) ? SkelMeshAsset->GetPhysicsAsset() : nullptr;
+			const UPhysicsAsset* PhysAsset = (SkelMesh->PhysicsAssetOverride) ? SkelMesh->PhysicsAssetOverride.Get() : BasePhysAsset;
+			bool bFoundShape = false;
+			if (bUsePhysVolumes && PhysAsset)
+			{
+				for (const USkeletalBodySetup* BodySetup : PhysAsset->SkeletalBodySetups)
+				{
+					const FName BoneName = BodySetup->BoneName;
+					const FTransform BoneTfm = SkelMesh->GetBoneTransform(BoneName, RTS_Component);
+					const FTransform BoneRelTfm = BoneTfm * RelativeTfm;
+					
+					for (int32 ShapeIdx = 0; ShapeIdx < BodySetup->AggGeom.GetElementCount(); ++ShapeIdx)
+					{
+						const FKShapeElem* Shape = BodySetup->AggGeom.GetElement(ShapeIdx);
+						FRelativeBodyVolumeShape ShapeVol;
+						if (!FRelativeBodyVolumeHelpers::BuildVolumeFromPhysShape(ShapeVol, Shape, false, BoneRelTfm))
+						{
+							continue;
+						}
+						
+						bFoundShape = true;
+						PinNodeVolumes.AddNodeElem(ShapeVol);
+					}
+				}
+			}
+			
+			if (!bUsePhysVolumes || !bFoundShape)
+			{
+				const FBoxSphereBounds Bounds = (bUseStaticBounds && SkelMeshAsset) ? SkelMeshAsset->GetBounds() : Component->GetLocalBounds();
+			
+				const FRelativeBodyVolumeShape BoundVol{
+					ERelativeBodyVolumeShapeType::Box,
+					RelativeTfm.TransformPosition(Bounds.Origin),
+					RelativeTfm.GetRotation(),
+					Bounds.BoxExtent * RelativeTfm.GetScale3D()
+				};
+				
+				PinNodeVolumes.AddNodeElem(BoundVol);
+			}
 		}
-		// TODO: Static-mesh specific code
+		else if (const UStaticMeshComponent* StaticMesh = Cast<UStaticMeshComponent>(Component))
+		{
+			bool bFoundShape = false;
+			const UBodySetup* BodySetup = StaticMesh->GetPhysicsBodySetup();
+			if (bUsePhysVolumes && BodySetup)
+			{
+				for (int32 ShapeIdx=0; ShapeIdx < BodySetup->AggGeom.GetElementCount(); ++ShapeIdx)
+				{
+					const FKShapeElem* Shape = BodySetup->AggGeom.GetElement(ShapeIdx);
+					FRelativeBodyVolumeShape ShapeVol;
+					if (!FRelativeBodyVolumeHelpers::BuildVolumeFromPhysShape(ShapeVol, Shape, false, RelativeTfm))
+					{
+						continue;
+					}
+					
+					bFoundShape = true;
+					PinNodeVolumes.AddNodeElem(ShapeVol);
+				}
+			}
+			
+			if (!bUsePhysVolumes || !bFoundShape)
+			{
+				const UStaticMesh* Mesh = StaticMesh->GetStaticMesh();
+				const FBoxSphereBounds Bounds = (bUseStaticBounds && Mesh) ? Mesh->GetBounds() : Component->GetLocalBounds();
+			
+				FRelativeBodyVolumeShape BoundVol{
+					ERelativeBodyVolumeShapeType::Box,
+					RelativeTfm.TransformPosition(Bounds.Origin),
+					RelativeTfm.GetRotation(),
+					Bounds.BoxExtent * RelativeTfm.GetScale3D()
+				};
+			
+				PinNodeVolumes.AddNodeElem(BoundVol);
+			}
+		}
+		else
+		{
+			const FBoxSphereBounds Bounds = Component->GetLocalBounds();
+			FRelativeBodyVolumeShape BoundVol{
+				ERelativeBodyVolumeShapeType::Box,
+				RelativeTfm.TransformPosition(Bounds.Origin),
+				RelativeTfm.GetRotation(),
+				Bounds.BoxExtent * RelativeTfm.GetScale3D()
+			};
+			
+			PinNodeVolumes.AddNodeElem(BoundVol);
+		}
 	}
 }
 
@@ -711,6 +797,10 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 	GraphFloorNodeIndex = INDEX_NONE;
 	NodeFrameData.Init({}, NumNodes);
 	
+	NodePinIndex.Init(INDEX_NONE, NumNodes);
+	
+	const TArray<FRelativeBodyNodeData>& RuntimeNodeData = RuntimeGraphData.Nodes;
+	
 	// Setup node runtime data
 	for (int32 NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
@@ -719,6 +809,10 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 		bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FName("Floor");
 		if (!bGlobalBone)
 		{
+			// TODO: If we move to hybrid graph, fix this up to direct-index match
+			const FName NodeBone = GraphData.Nodes[NodeIdx].BoneName;
+			const int32 RuntimeNodeIdx = (bUseBakedData) ? RuntimeNodeData.IndexOfByPredicate([NodeBone](const FRelativeBodyNodeData& Node){return Node.BoneName == NodeBone;}) : NodeIdx;
+			
 			// Standard bone/mapping handling (get indices in source/target skel)
 			FName SourceBoneName = GraphData.Nodes[NodeIdx].BoneName;
 			int32 SourceBoneIdx = SourceSkel.FindBoneIndexByName(SourceBoneName);
@@ -739,6 +833,10 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			
 			// Make per-frame node->pin mapping (INDEX_NONE if not pin)
 			const int32 PinIdx = CheckPinData.IndexOfByPredicate([SourceBoneIdx](const FRelativePinBoneData& Pin){return (Pin.SourceBoneIndex == SourceBoneIdx);});
+			if (PinIdx != INDEX_NONE)
+			{
+				NodePinIndex[NodeIdx] = PinIdx;
+			}
 			
 			// TODO: This is a lot of code, potentially make some helpers for some of these
 			// Set up bone delta if valid poses
@@ -746,66 +844,36 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			{
 				const FQuat SourceRot = SourceInitPose->GlobalPose[SourceBoneIdx].GetRotation();
 				const FQuat TargetInvRot = TargetInitPose->GlobalPose[TargetBoneIdx].GetRotation().Inverse();
-				if (SourceRot.ContainsNaN() || TargetInvRot.ContainsNaN())
-				{
-					continue;
-				}
-				NodeFrameData[NodeIdx].TargetDeltaRot = TargetInvRot * SourceRot;
+				
+				const bool bValidRot = (!SourceRot.ContainsNaN() && !TargetInvRot.ContainsNaN());
+				NodeFrameData[NodeIdx].TargetDeltaRot = (bValidRot) ? TargetInvRot * SourceRot : FQuat::Identity;
 			}
 			
-			// Setup rot/trans/scale for source/target body (if available, also weight)
+			// TODO: This is now "unified" somewhat between baked/runtime, however it'd be nice to unify better (compute volumes for all setups?)
+			NodeFrameData[NodeIdx].SourceOffsetTfm = GraphData.Nodes[NodeIdx].LocalOffsetTfm;
+			
+			// TODO: This is a bit of a hack for the runtime-case
+			const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(TargetPhysicsAsset, TargetBoneName);
+			NodeFrameData[NodeIdx].TargetOffsetTfm = (ShapeElem) ? FRelativeBodyPhysHelpers::GetPackedTransform(ShapeElem) : FTransform::Identity;
+			
+			// Try to match runtime node entry to weight settings entry
+			const FRelativeNodeSettingEntry* EntryPtr = GetRuntimeSettingEntry(RuntimeNodeIdx);
+			
+			// TODO: Settings lookup is broken for pins, need to fix this properly
+			// Always passthrough weight on bake (if node found)
 			if (bUseBakedData)
 			{
-				NodeFrameData[NodeIdx].SourceOffsetTfm = GraphData.Nodes[NodeIdx].LocalOffsetTfm;
-				
-				const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(TargetPhysicsAsset, TargetBoneName);
-				if (ShapeElem != nullptr)
-				{
-					const FVector S = FRelativeBodyPhysHelpers::GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
-					const FVector T = FRelativeBodyPhysHelpers::GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
-					const FQuat R = FRelativeBodyPhysHelpers::GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
-					NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(R, T, S);
-				}
+				// Set weight if we are using baked or have valid volume
+				NodeFrameData[NodeIdx].Weight = (EntryPtr != nullptr) ? EntryPtr->Weight : 1.0;
 			}
 			else
 			{
-				NodeFrameData[NodeIdx].Weight = 0.0;
-				double Weight = 0.0;
-				// TODO: Potentially just make different setup for runtime graph nodes
-				const FRelativeNodeSettingEntry* EntryPtr = GetRuntimeSettingEntry(NodeIdx);
-				
-				// TODO: Potentially hook this up separately or more generally if we use hybrid graph
-				if (PinIdx != INDEX_NONE)
-				{
-					const FRelativePinBoneData& PinData = CheckPinData[PinIdx];
-					RuntimeVolumes[NodeIdx].bValid = PinData.bAttached;
-					const FRelativeBodyVolumeShape UnitSphere{ERelativeBodyVolumeShapeType::Sphere, FVector::ZeroVector, FQuat::Identity, FVector::OneVector};
-					const FRelativeBodyVolumeShape PinVol{ERelativeBodyVolumeShapeType::Box, PinData.VolumeOffset, PinData.VolumeRotation, PinData.VolumeExtents};
-					RuntimeVolumes[NodeIdx].SourceVolume = (PinData.bAttached) ? PinVol : UnitSphere;
-					RuntimeVolumes[NodeIdx].TargetVolume = (PinData.bAttached) ? PinVol : UnitSphere;
-
-					Weight = 1.0;
-				}
-				else if (!ensure(EntryPtr != nullptr))
-				{
-					continue;
-				}
-				else
-				{
-					Weight = EntryPtr->Weight;
-				}
-				
-				if (!RuntimeVolumes.IsValidIndex(NodeIdx) || !RuntimeVolumes[NodeIdx].bValid)
-				{
-					continue;
-				}
-				
-				// Set up here so we don't need to redo this later
-				NodeFrameData[NodeIdx].SourceOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].SourceVolume);
-				NodeFrameData[NodeIdx].TargetOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].TargetVolume);
-				
-				// Also set pull weight over if we're looking at runtime data
-				NodeFrameData[NodeIdx].Weight = Weight; 
+				// Passthrough weight on valid volume
+				const bool bValidVolume = (PinIdx != INDEX_NONE) ? (PinNodeVolumes.NodeVolumeCount(PinIdx) > 0) : (!GetSourceRuntimeVolumes(NodeIdx).IsEmpty());
+				// TODO: Probably set default to 0 once pins retrun valid entries (or consider 1.0 all the time)
+				const double Weight = (EntryPtr != nullptr) ? EntryPtr->Weight : 1.0;
+				// Set weight if we are using baked or have valid volume
+				NodeFrameData[NodeIdx].Weight = (bValidVolume) ? Weight : 0.0;
 			}
 			
 			// Downweight for source-scales that are very small
@@ -816,6 +884,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 				const FRelativePinBoneData& PinBone = CheckPinData[PinIdx];
 				// Pull source/attach scale factor
 				const double SourcePinScale = (PinBone.ScaleMode == EPinBoneScaleMode::CopySourceScale) ? SourcePinScales[PinIdx] : PinBone.AttachScale;
+				
 				// Use base-scale w/ small (0.01-0.1 -> 0-1 lerp) to mask low-scale "invis" props/weapons
 				const double MinScaleThresh = 0.01 + UE_KINDA_SMALL_NUMBER;
 				const double MaxScaleThresh = 0.1;
@@ -828,7 +897,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 			const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
 			if (bAttachBone)
 			{
-				NodeFrameData[NodeIdx].TargetOffsetTfm = GraphData.Nodes[NodeIdx].LocalOffsetTfm*NodeFrameData[NodeIdx].TargetOffsetTfm;
+				NodeFrameData[NodeIdx].TargetOffsetTfm = GraphData.Nodes[NodeIdx].LocalOffsetTfm;
 			}
 		}
 		else
@@ -947,6 +1016,9 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 	// TODO: May also need to handle scale-pivot cases
 	const FTransform FloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, SourceScale);
 	
+	const double ScaledFloorThresh = (Settings.bIgnoreSourceScale) ? Settings.FloorThreshold * SourceScale : Settings.FloorThreshold;
+	const double ScaledSmoothMinK = (Settings.bIgnoreSourceScale) ? Settings.SmoothMinK * SourceScale : Settings.SmoothMinK;
+	
 	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
 	{
 		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
@@ -960,6 +1032,7 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		// TODO: Potentially could support non-floor runtime edges
 		if (NodeIdxB != GraphFloorNodeIndex)
 		{
+			NodeTargetContainer.DisableEdge(EdgeIdx);
 			continue;
 		}
 
@@ -968,6 +1041,7 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		const double NodeWeightB = NodeFrameData[NodeIdxB].Weight;
 		if (FMath::IsNearlyZero(NodeWeightA) || FMath::IsNearlyZero(NodeWeightB))
 		{
+			NodeTargetContainer.DisableEdge(EdgeIdx);
 			continue;
 		}
 
@@ -978,24 +1052,20 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		}
 
 		const FTransform& SourceBoneTfmA = SourcePose[SourceBoneIdxA];
+		TConstArrayView<FRelativeBodyVolumeShape> VolumesA = GetSourceRuntimeVolumes(NodeIdxA);
 		
-		// Volume query needs shape data scaled to match the already-source-scaled bone positions — scaling
-		// the shape (rather than the bone transform) is what correctly generalizes to fixed/non-animated
-		// nodes like Floor, which never went through the engine's source-scale-with-pivot pass at all.
-		const FRelativeBodyVolumeShape& VolShapeA = RuntimeVolumes[NodeIdxA].SourceVolume;
-		const FRelativeBodyVolumeShape ScaledShapeA{
-			VolShapeA.ShapeType,
-			VolShapeA.Offset*SourceScale,
-			VolShapeA.Rotation,
-			VolShapeA.ScaleSize*SourceScale
-		};
-		
-		// We compute the planar projection and actual gravity-dir constraint as part of special case floor-code in ComputePairConstraints
-		const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
-		const FVector SurfaceA = FRelativeBodyVolumeHelpers::ComputeSupportPoint(SourceBoneTfmA, ScaledShapeA, -FloorNormal);
-		const FVector PlaneVec = FloorTfm.GetTranslation() - SurfaceA;
-		const FVector PlanePt = SurfaceA + PlaneVec.ProjectOnToNormal(-FloorNormal);
-		
+		double DistOffset;
+		FVector SurfaceA;
+		FVector PlanePt;
+		const double FloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, SourceBoneTfmA, FloorTfm, VolumesA, ScaledSmoothMinK, SourceScale);
+		if (FloorDist < -ScaledFloorThresh)
+		{
+			NodeTargetContainer.DisableEdge(EdgeIdx);
+			continue;
+		}
+			
+		// TODO: Do we need to add in runtime smoothing for the floor-case too?
+			
 		// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
 		// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.
 		FRelativeBodyTransform BodyTfmA;
@@ -1006,6 +1076,16 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		PairData.LocalPairPts[2*EdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
 		PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, PlanePt));
 	}
+}
+
+TConstArrayView<FRelativeBodyVolumeShape> FIKRetargetRelativePelvicMotionOp::GetSourceRuntimeVolumes(int32 NodeIdx) const
+{
+	if (NodePinIndex.IsValidIndex(NodeIdx) && NodePinIndex[NodeIdx] != INDEX_NONE)
+	{
+		return PinNodeVolumes.GetNodeVolumes(NodePinIndex[NodeIdx]);
+	}
+	
+	return BaseSourceNodeVolumes.GetNodeVolumes(NodeIdx);
 }
 
 void FIKRetargetRelativePelvicMotionOp::ApplyNodeWeights(const FRelativeBodyGraphData& GraphData)
@@ -1089,12 +1169,6 @@ FName FIKRetargetRelativePelvicMotionOp::ApplyBodyMap(FName BodyName) const
 	return Settings.BodyMapping[BodyName];
 }
 
-
-void FIKRetargetRelativePelvicMotionOp::LoadAttribsFromNotifyCache()
-{
-	LoadAttribsFromNotifyData(BakeGraphData, BakeFrameData, CacheNotifyData, Settings.AdaptiveTemporalSmoothing, Settings.TemporalSmoothingRadius);
-}
-
 bool FIKRetargetRelativePelvicMotionOp::AssignPelvisOffsetAnchors()
 {
 	bool bAnyAnchors = false;
@@ -1131,11 +1205,6 @@ bool FIKRetargetRelativePelvicMotionOp::AssignPelvisOffsetAnchors()
 	}
 	
 	return bAnyAnchors;
-}
-
-void FIKRetargetRelativePelvicMotionOp::ResetNotifyCache()
-{
-	ResetCacheNotifyData(CacheNotifyData);
 }
 
 #if WITH_EDITOR
@@ -1296,27 +1365,30 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 
 			const FTransform& SourceTfm = NodeFrameData[NodeIdx].SourceOffsetTfm;
 			const FTransform& TargetTfm = NodeFrameData[NodeIdx].TargetOffsetTfm;
+			
 			FRelativeBodyVolumeShape SourceShape;
-
+			TConstArrayView<FRelativeBodyVolumeShape> Volumes;
+			
 			bool bResolvedShape = true;
-			FVector RetargetScale = FVector::OneVector;
+			FVector RetargetScale = FVector::OneVector; 
 			FTransform RetargetTfm = FTransform::Identity;
 			if (bUseBakedData)
 			{
 				// Pull shape from phys asset
 				RetargetVolumeTargetSourceTfm(RetargetTfm, RetargetScale, SourceTfm, TargetTfm);
 				RetargetTfm.ScaleTranslation(SourceScale);
-				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(SourceShape, TargetPhysicsAsset, TargetBone, 0);
+				bResolvedShape = FRelativeBodyVolumeHelpers::BuildVolumeFromPhysBody(SourceShape, Settings.TargetPhysicsAssetOverride, TargetBone, 0);
+				Volumes = TConstArrayView<FRelativeBodyVolumeShape>(&SourceShape, 1);
 			}
-			else if (RuntimeVolumes.IsValidIndex(NodeIdx) && RuntimeVolumes[NodeIdx].bValid)
+			else
 			{
-				SourceShape = RuntimeVolumes[NodeIdx].SourceVolume;
+				Volumes = GetSourceRuntimeVolumes(NodeIdx);
 			}
 
 			if (bResolvedShape)
 			{
 				// Need to apply source-scale to bodies since it's directly applied to translations only in source pose
-				DebugDrawInfo.SourceBodyInfo.Emplace(SourceBone, SourceScale*RetargetScale, SourcePose[SourceBoneIdx], RetargetTfm, SourceShape, bIsFixed);
+				DebugDrawInfo.SourceBodyInfo.Emplace(SourceBone, SourceScale*RetargetScale, SourcePose[SourceBoneIdx], RetargetTfm, TArray<FRelativeBodyVolumeShape>(Volumes), bIsFixed);
 			}
 		}
 
@@ -1325,20 +1397,18 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 			FName TargetBone = TargetSkel.BoneNames[TargetBoneIdx];
 			const FTransform& TargetTfm = (Settings.bDryRun) ? OutPoseOverlay.GetBasePose()[TargetBoneIdx] : OutPoseOverlay[TargetBoneIdx];
 			FRelativeBodyVolumeShape TargetShape;
-
-			bool bResolvedShape = true;
-			if (bUseBakedData)
+			
+			// HACK: Just always use target phys asset since we don't kep target volumes anymore
+			if (FRelativeBodyVolumeHelpers::BuildVolumeFromPhysBody(TargetShape, Settings.TargetPhysicsAssetOverride, TargetBone, 0))
 			{
-				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(TargetShape, TargetPhysicsAsset, TargetBone, 0);
+				TConstArrayView<FRelativeBodyVolumeShape> Volumes(&TargetShape, 1);
+				DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, FVector::OneVector, TargetTfm, FTransform::Identity, TArray<FRelativeBodyVolumeShape>(Volumes), bIsFixed);
 			}
-			else if (RuntimeVolumes.IsValidIndex(NodeIdx) && RuntimeVolumes[NodeIdx].bValid)
+			else
 			{
-				TargetShape = RuntimeVolumes[NodeIdx].TargetVolume;
-			}
-
-			if (bResolvedShape)
-			{
-				DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, FVector::OneVector, TargetTfm, FTransform::Identity, TargetShape, bIsFixed);
+				// Fallback for pins
+				TConstArrayView<FRelativeBodyVolumeShape> Volumes = GetSourceRuntimeVolumes(NodeIdx);
+				DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, FVector::OneVector, TargetTfm, FTransform::Identity, TArray<FRelativeBodyVolumeShape>(Volumes), bIsFixed);
 			}
 		}
 	}

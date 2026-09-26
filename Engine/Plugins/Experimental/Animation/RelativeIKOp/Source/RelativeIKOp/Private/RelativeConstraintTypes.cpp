@@ -101,6 +101,14 @@ int32 FRelativeNodeTargetContainer::GetGoalIndex(int32 TargetIdx) const
 	return Targets[TargetIdx].GoalIdx;
 }
 
+void FRelativeNodeTargetContainer::DisableEdge(int32 EdgeIdx)
+{
+	if (ensure(ActiveEdges.IsValidIndex(EdgeIdx)))
+	{
+		ActiveEdges[EdgeIdx] = false;
+	}
+}
+
 bool FRelativeNodeTargetContainer::IsEdgeActive(int32 EdgeIdx) const
 {
 	return ActiveEdges.IsValidIndex(EdgeIdx) && ActiveEdges[EdgeIdx];

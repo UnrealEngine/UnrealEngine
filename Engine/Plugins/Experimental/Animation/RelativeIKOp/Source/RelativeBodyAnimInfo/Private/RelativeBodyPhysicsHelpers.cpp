@@ -94,6 +94,17 @@ FVector FRelativeBodyPhysHelpers::GetBodyOrientedScale(const UPhysicsAsset* Phys
 	return ShapeElem ? CalcReferenceShapeScale3D(ShapeElem) : FVector::OneVector;
 }
 
+FTransform FRelativeBodyPhysHelpers::GetPackedTransform(const FKShapeElem* ShapeElem)
+{
+	if (!ShapeElem)
+	{
+		return FTransform::Identity;
+	}
+	
+	const FTransform BodyTfm = ShapeElem->GetTransform();
+	return FTransform(BodyTfm.GetRotation(), BodyTfm.GetTranslation(), CalcReferenceShapeScale3D(ShapeElem));
+}
+
 double FRelativeBodyPhysHelpers::CalcShapeMinRadius(const FKShapeElem* ShapeElem)
 {
 	// Return 1.0 as default so scaling can set "size" of sphere

@@ -325,7 +325,7 @@ void ComputePairConstraints(
 		const bool bCalcAsFullConstraint = (ConstraintType == ERelativeBodyNodeConstraintType::Full && !bIsFloorConstraint);
 		if (bCalcAsFullConstraint)
 		{
-			SourceVertDist = SourceDistVec.Length();
+			SourceVertDist = SourceDistVec.Length() + SolverContext.EdgeData[EdgeIdx].SourceDistanceOffset;
 		}
 		else
 		{
@@ -335,6 +335,7 @@ void ComputePairConstraints(
 			// Get plane-normal dist for floor constraint regardless of its type
 			// Scale floor constraints up by ground/gravity projection
 			const double GravityProj = FVector::DotProduct(SourceCompNormB, UpDir);
+			// TODO: consider using SourceDistanceOffset here as well as in full cases?
 			SourceVertDist = (bIsFloorConstraint) ? (SourceNormDist / GravityProj) : SourceNormDist;
 			
 			// TODO: Possibly add inplane constraints (besides planting) at some point

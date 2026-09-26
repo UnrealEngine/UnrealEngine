@@ -25,7 +25,7 @@ struct FDebugDrawBodyInfo
 	// For retargeting back from target to source 
 	FTransform RetargetTfm = FTransform::Identity;
 	// Volume data to render
-	FRelativeBodyVolumeShape Shape;
+	TArray<FRelativeBodyVolumeShape> Shapes;
 	// If this is an FK volume (not an effector)
 	bool bIsTrackingVolume = true;
 };

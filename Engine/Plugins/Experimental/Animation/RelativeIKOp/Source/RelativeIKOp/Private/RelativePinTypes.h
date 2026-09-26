@@ -5,8 +5,6 @@
 
 #include "RelativePinTypes.generated.h"
 
-class UPhysicsAsset;
-
 UENUM(BlueprintType)
 enum class EPinBoneScaleMode : uint8
 {
@@ -39,6 +37,18 @@ struct FPinBoneSettings
 	// Default scale for prop attach bone (fixed mode, also init scale for scale solver)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit, ClampMin = "0.25", ClampMax = "4"))
 	double AttachScale = 1.0;
+	
+	// Use static (underlying asset) base bounding box (otherwise component dynamic bounds)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
+	uint8 bUseStaticBounds : 1 = true;
+	
+	// Apply intersection pushout to pin attach
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
+	uint8 bIntersectPin : 1 = true;
+	
+	// Use physics asset instead of bounds for closest-point computations
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
+	uint8 bUsePhysicsAssetClosestPoint : 1 = false;
 
 	// Runtime overrideable component attachment 
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach") 
@@ -55,6 +65,22 @@ struct FPinBoneSettings
 	// Runtime overrideable weight (weight = 0 -> pin, weight = 1 -> relative ik)
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach", meta=(ClampMin = "0.0", ClampMax = "1"))
 	double Weight = 1.0;
+};
+
+USTRUCT(BlueprintType)
+struct FPinExtraBone
+{
+	GENERATED_BODY()
+	
+	// TODO: Could add local translation (might be useful for gliders)
+	
+	// Name of pin skeleton bone to add small constraint volume to
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning")
+	FName BoneName;
+	
+	// Is this bone enabled (if found in pin-attached comp hierarchy)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning")
+	bool bEnabled = true;
 };
 
 
@@ -76,16 +102,9 @@ struct FRelativePinBoneData
 	FTransform SourceLocalRefTfm = FTransform::Identity;
 	FTransform TargetLocalRefTfm = FTransform::Identity;
 	FQuat RefRotDelta = FQuat::Identity;
-	
+
 	FVector RuntimeOffsetAdjust = FVector::ZeroVector;
 	
-	// Data for (runtime) attached component info
-	bool bAttached = false;
 	bool bIsForceFixed = false;
-	
-	FVector VolumeOffset = FVector::ZeroVector;
-	FQuat VolumeRotation = FQuat::Identity;
-	FVector VolumeExtents = FVector::OneVector;
-	// TArray<FRelativeBodyVolumeShape> VolumeShapes;
-	TWeakObjectPtr<UPhysicsAsset> PropPhysicsAsset = nullptr;
+	bool bIntersectPin = false;
 };

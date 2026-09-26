@@ -32,7 +32,10 @@ void DebugDrawBodies(
 		const FLinearColor EffectorColor = (bBakedData) ? FLinearColor::Gray : FLinearColor(0.6f, 0.55f, 0.0f); // darkened yellow
 
 		const FLinearColor ShapeColor = (BodyInfo.bIsTrackingVolume) ? TrackingColor : EffectorColor;
-		DrawDebugVolumeBody(InPDI, CompTfm, Scale * BodyInfo.Scale, BodyInfo.Shape, ShapeColor);
+		for (const FRelativeBodyVolumeShape& BodyShape : BodyInfo.Shapes)
+		{
+			DrawDebugVolumeBody(InPDI, CompTfm, Scale * BodyInfo.Scale, BodyShape, ShapeColor);
+		}
 	}
 }
 

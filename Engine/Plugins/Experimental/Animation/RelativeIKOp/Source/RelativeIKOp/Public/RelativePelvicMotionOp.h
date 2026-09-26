@@ -207,6 +207,10 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	// Restrict the solve to floor constraints only (for diagnosing pelvic-motion issues)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bOnlyFloorConstraints = false;
+	
+	// Quadratic smooth-min parameter in cm
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.1", ClampMax = "20"))
+	double SmoothMinK = 5.0;
 
 	// Deprecated: now use GetPelvisBone from FIKRetargetProcessor directly
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TargetPelvicBone was removed and now always uses GetPelvisBone() internally"))
@@ -289,26 +293,26 @@ private:
 	// Compute runtime nearest (or approximation) for all graph edges
 	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale);
 	
+	// Get source runtime volume(s) as arrayview (can be more than one in the case of pins)
+	TConstArrayView<FRelativeBodyVolumeShape> GetSourceRuntimeVolumes(int32 NodeIdx) const;
+	
 	// Apply (user) node weights
 	void ApplyNodeWeights(const FRelativeBodyGraphData& GraphData);
 	
-	// Get runtime settings entry from node index (just check it's not longer than list)
+	// Get runtime settings entry from node index (nullptr if not valid entry)
 	const FRelativeNodeSettingEntry* GetRuntimeSettingEntry(int32 NodeIdx) const;
 	
 	// Possibly drop weight on floor node if it's upside down
-    void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
-    // Get generalized floor data
-    void GetFloorData(FQuat& FloorOrient, FVector& OutFloorOffset) const;
-    void UpdateFloorData(const FTransform& WorldTfm);
+	void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
+	// Get generalized floor data
+	void GetFloorData(FQuat& FloorOrient, FVector& OutFloorOffset) const;
+	void UpdateFloorData(const FTransform& WorldTfm);
 	
 	// Apply Source/Target bone mapping
 	FName ApplyBodyMap(FName BodyName) const;
 	
-	// TODO: Delete these when we move to anim attribs
-	void LoadAttribsFromNotifyCache();
 	// Returns true if ANY anchors assigned/found
 	bool AssignPelvisOffsetAnchors();
-	void ResetNotifyCache();
 
 #if WITH_EDITOR
 	void UpdateDebugInfo(
@@ -398,7 +402,10 @@ private:
 	// Runtime anim attribute graph/frame data (Init/Run computed)
 	FRelativeBodyGraphData RuntimeGraphData;
 	FRelativeBodyFrameData RuntimeFrameData;
-	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
+	// Runtime volume data for sources (node-indexed csr)
+	FRelativeNodeVolumesContainer BaseSourceNodeVolumes;
+	// Indexed by PinBoneData (per-frame pinidx csrs)
+	FRelativeNodeVolumesContainer PinNodeVolumes;
 	
 	// Generalized floor handling
 	int32 GraphFloorNodeIndex = INDEX_NONE;
@@ -410,6 +417,8 @@ private:
 
 	// Runtime pin components/associated structures
 	TArray<int32> SettingsPinIndex;
+	// Node-to-pinbone index map (Needed to pull runtime source volumes for pins)
+	TArray<int32> NodePinIndex;
 	// TODO: Move this to source-tfm query once we fixup general IKR
 	// HACK: Until we fixup bone-scale handling in IKR track our pin bone scales from SourceMeshComp
 	TArray<double> SourcePinScales;
@@ -429,9 +438,6 @@ private:
 	TArray<FEdgeTargetFrameData> EdgeFrameData;
 	// Per-frame bone constraints
 	TArray<FSolverNodeConstraint> FrameBoneConstraints;
-	
-	// TODO: Delete when notify path is replaced by direct anim attribute loading.
-	FRelativeIKCacheNotifyData CacheNotifyData;
 
 	// Flag to allow OnPlaybackReset/other functions to force delta-data reset
 	bool bForceReset = false;

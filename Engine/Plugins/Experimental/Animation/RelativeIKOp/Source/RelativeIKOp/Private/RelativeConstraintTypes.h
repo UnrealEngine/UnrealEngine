@@ -3,6 +3,7 @@
 
 #include "Math/Transform.h"
 #include "RelativeBodyAnimAttributes.h"
+#include "RelativeBodyVolumeShape.h"
 
 #include "RelativeConstraintTypes.generated.h"
 
@@ -258,6 +259,8 @@ struct FEdgeTargetFrameData
 	uint8 bIsBaked : 1 = false;
 	// Collision delta used for push out
 	double SourceCollisionDelta = 0.0;
+	// Correction offset for source-distance when smoothmin might give artificially small values
+	double SourceDistanceOffset = 0.0;
 };
 
 // Holds per-node (mostly target) data we keep around between frames
@@ -306,6 +309,9 @@ public:
 	void AddTarget(int32 NodeIdx, FName BoneName, int32 GoalIdx);
 	// Add all effect edge-node indices for targets (NOTE: Only add after all targets created)
 	void AddTargetEffects(int32 NumEdgeNodes, const TArray<FTargetEffectPair>& EffectPairs);
+	// Set edge inactive (note this doesn't remove it from effect indices, just drops active bit)
+	// TODO: Fix this when we get better active edge handling in
+	void DisableEdge(int32 EdgeIdx);
 	
 	// Find target index from node idx
 	int32 FindTargetIndex(int32 NodeIdx) const;
@@ -348,3 +354,57 @@ private:
 	TArray<int32> TargetEffectOffsets;
 	TArray<int32> TargetEdgeNodeEffectIdxCSR;
 };
+
+// Simplistic single-pass CSR for runtime/pin volumes
+// NOTE: This MUST add in-order of increasing node idx (not checked)
+class FRelativeNodeVolumesContainer
+{
+public:
+	int32 NodeVolumeCount(int32 NodeIdx) const
+	{
+		if (!NodeOffsets.IsValidIndex(NodeIdx) || !NodeOffsets.IsValidIndex(NodeIdx+1))
+		{
+			return 0;
+		}
+		
+		return NodeOffsets[NodeIdx+1] - NodeOffsets[NodeIdx];
+	}
+	
+	TConstArrayView<FRelativeBodyVolumeShape> GetNodeVolumes(int32 NodeIdx) const
+	{
+		if (!NodeOffsets.IsValidIndex(NodeIdx) || !NodeOffsets.IsValidIndex(NodeIdx+1))
+		{
+			return TConstArrayView<FRelativeBodyVolumeShape>();
+		}
+		
+		const int32 StartIdx = NodeOffsets[NodeIdx];
+		const int32 EndIdx = NodeOffsets[NodeIdx + 1];
+		return TConstArrayView<FRelativeBodyVolumeShape>(NodeVolumes.GetData() + StartIdx, EndIdx - StartIdx);
+	}
+	
+	void Reset(int32 NumNodes, int32 GuessElems)
+	{
+		NodeOffsets.Reset(NumNodes+1);
+		NodeOffsets.Add(0);
+		// TODO: Can arbitrarily pad guess a little if we think it's going to be low
+		NodeVolumes.Reset(GuessElems);
+	}
+	
+	void AddNode()
+	{
+		const int32 LastOffset = NodeOffsets.Last();
+		NodeOffsets.Add(LastOffset);
+	}
+	
+	void AddNodeElem(const FRelativeBodyVolumeShape& VolumeEntry)
+	{
+		ensure(NodeOffsets.Num() > 0);
+		NodeVolumes.Add(VolumeEntry);
+		NodeOffsets.Last() += 1;
+	}
+	
+private:
+	TArray<int32> NodeOffsets;
+	TArray<FRelativeBodyVolumeShape> NodeVolumes;
+};
+

@@ -8,7 +8,9 @@
 
 #define UE_API RELATIVEBODYANIMINFO_API
 
+struct FKShapeElem;
 class UPhysicsAsset;
+
 enum class ERelativeBodyVolumePairType : uint8 
 {
 	SphereSphere,
@@ -25,12 +27,18 @@ struct FRelativeBodyVolumeHelpers
 {
 	// Create an FRelativeBodyVolumeShape (incl. shape type) from a physics asset body's shape element — exact copy of the phys shape's transform/extents
 	// Returns false if the body/shape is invalid or phys shape type isn't one of the supported types (Box/Sphere/Sphyl).
-	static UE_API bool BuildShapeFromPhysBody(
+	static UE_API bool BuildVolumeFromPhysBody(
 		FRelativeBodyVolumeShape& OutShape,
 		const UPhysicsAsset* PhysAsset,
 		FName BoneName,
 		int32 ShapeIdx,
 		bool bBoxAsEllipsoid = false);
+	
+	static UE_API bool BuildVolumeFromPhysShape(
+		FRelativeBodyVolumeShape& OutShape,
+		const FKShapeElem* ShapeElem,
+		bool bBoxAsEllipsoid = false,
+		const FTransform& RelativeTfm = FTransform::Identity);
 
 	// Support point on a bone-space volume shape, in the given component-space direction.
 	static UE_API FVector ComputeSupportPoint(
@@ -57,6 +65,29 @@ struct FRelativeBodyVolumeHelpers
 		const FRelativeBodyVolumeShape& ShapeA,
 		const FTransform& BoneTransformB,
 		const FRelativeBodyVolumeShape& ShapeB);
+	
+	static UE_API double ComputeClosestFloorWeightedVolumes(
+		double& OutDistOffset,
+		FVector& OutWeightedPointA,
+		FVector& OutWeightedFloor,
+		const FTransform& SourceBoneTfmA,
+		const FTransform& FloorTfm,
+		TConstArrayView<FRelativeBodyVolumeShape> VolumesA,
+		const double SmoothMinK,
+		const double SourceScale,
+		const double DistanceThreshold = UE_BIG_NUMBER);
+	
+	static UE_API double ComputeClosestPairWeightedVolumes(
+		double& OutDistOffset,
+		FVector& OutWeightedPointA,
+		FVector& OutWeightedPointB,
+		const FTransform& SourceBoneTfmA,
+		const FTransform& SourceBoneTfmB,
+		TConstArrayView<FRelativeBodyVolumeShape> VolumesA,
+		TConstArrayView<FRelativeBodyVolumeShape> VolumesB,
+		const double SmoothMinK,
+		const double SourceScale,
+		const double DistanceThreshold = UE_BIG_NUMBER);
 
 	// Bone-local translation/rotation/oriented-scale of a volume shape — the volume-shape analogue of
 	// FRelativeBodyPhysHelpers::GetBodyTranslation/GetBodyRotation/GetBodyOrientedScale, reading
