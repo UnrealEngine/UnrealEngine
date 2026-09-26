@@ -821,6 +821,21 @@ const CExpressionBase* CExprIteration::FindFirstAsyncSubExpr(const CSemanticProg
 }
 
 //=======================================================================================
+// CExprFirst Methods
+//=======================================================================================
+
+//---------------------------------------------------------------------------------------
+bool CExprFirst::CanFail(const CAstPackage* Package) const
+{
+    // first fails when its domain turns out to be empty, no matter what its clauses do.
+    if (!VerseFN::UploadedAtFNVersion::FirstIsAlwaysFallible(Package->_UploadedAtFNVersion))
+    {
+        return !_Filters || _Filters->CanFail(Package) || (_Body && _Body->CanFail(Package));
+    }
+    return true;
+}
+
+//=======================================================================================
 // CIrMapAdd Methods
 //=======================================================================================
 

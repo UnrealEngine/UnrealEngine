@@ -2310,7 +2310,7 @@ public:
 class AUTORTFM_DISABLE CExprFirst : public CExprIteration
 {
 public:
-    virtual bool CanFail(const CAstPackage* Package) const override { return !_Filters || _Filters->CanFail(Package) || (_Body && _Body->CanFail(Package)); }
+    virtual bool CanFail(const CAstPackage* Package) const override;
     virtual CUTF8String GetErrorDesc() const override { return "first(:){}"; }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Flow_First; }
 };
