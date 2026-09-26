@@ -2,6 +2,7 @@
 
 #include "ControlRig.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/RuntimeErrors.h"
 #include "Misc/ScopeLock.h"
@@ -394,7 +395,16 @@ void UControlRig::Initialize(bool bRequestInit)
 	}
 
 #if WITH_EDITOR
-	bIsRunningInPIE = GEditor && GEditor->IsPlaySessionInProgress();
+	// a play session being in progress doesn't mean this rig is part of it - editor preview rigs
+	// initialized during PIE have to keep drawing.
+	if (const UWorld* World = GetWorld())
+	{
+		bIsRunningInPIE = World->IsPlayInEditor();
+	}
+	else
+	{
+		bIsRunningInPIE = GEditor && GEditor->IsPlaySessionInProgress();
+	}
 #endif
 	
 	// should refresh mapping 
