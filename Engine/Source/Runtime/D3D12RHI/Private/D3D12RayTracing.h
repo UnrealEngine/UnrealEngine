@@ -353,7 +353,7 @@ public:
 		TArray<const FD3D12Resource*> ResourcesToMakeResident;
 		TMap<const FD3D12Resource*, int32> ResourceRefCounts;
 
-		// Resources that only need to be resident at dispatch time (VB/IB).
+		// Resources that only need to be resident at dispatch time (VB/IB/OMM).
 		// TODO: Once TriangleObjectPositions() is supported across all IHVs,
 		// remove this logic and move VB/IB residency tracking to SBT when using hit shaders.
 		TArray<const FD3D12Resource*> DispatchResourcesToMakeResident;
