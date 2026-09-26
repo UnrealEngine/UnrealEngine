@@ -115,6 +115,7 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("Subgraph")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGSubgraphSettings", "NodeTitle", "Subgraph"); }
+	UE_API virtual FText GetNodeTooltipText() const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Subgraph; }
 	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;

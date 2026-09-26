@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGComponent.h"
+#include "PCGGraph.h"
 #include "PCGPin.h"
 #include "Data/PCGUserParametersData.h"
 #include "Graph/PCGStackContext.h"
@@ -446,6 +447,16 @@ void UPCGSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& 
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+FText UPCGSubgraphSettings::GetNodeTooltipText() const
+{
+	if (!IsSubgraphOverridden())
+	{
+		return SubgraphInstance->GetDescription();
+	}
+
+	return Super::GetNodeTooltipText();
 }
 
 FLinearColor UPCGSubgraphSettings::GetNodeTitleColor() const

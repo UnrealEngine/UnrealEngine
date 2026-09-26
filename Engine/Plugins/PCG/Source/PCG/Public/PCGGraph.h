@@ -206,6 +206,7 @@ public:
 
 	virtual TOptional<FText> GetTitleOverride() const { return bOverrideTitle ? Title : TOptional<FText>(); }
 	virtual TOptional<FLinearColor> GetColorOverride() const { return bOverrideColor ? Color : TOptional<FLinearColor>(); }
+	virtual FText GetDescription() const { return FText::GetEmpty(); }
 	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const { return {}; }
 	
 	UE_API static bool IsStandaloneGraphAsset(const FAssetData& InAssetData);
@@ -403,6 +404,7 @@ public:
 	virtual const UPCGGraph* GetGraph() const override { return this; }
 #if WITH_EDITOR
 	virtual UObject* GetUserParameterHierarchyRoot() const override { return UserParameterHierarchyRoot; }
+	virtual FText GetDescription() const override { return Description; }
 #endif
 	/** ~End UPCGGraphInterface interface */
 
@@ -1006,6 +1008,7 @@ public:
 #if WITH_EDITOR
 	UE_API virtual TOptional<FText> GetTitleOverride() const override;
 	UE_API virtual TOptional<FLinearColor> GetColorOverride() const override;
+	UE_API virtual FText GetDescription() const override;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA

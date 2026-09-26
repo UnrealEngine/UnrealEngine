@@ -3237,6 +3237,11 @@ TOptional<FLinearColor> UPCGGraphInstance::GetColorOverride() const
 	return (!bOverrideColor && Graph) ? Graph->GetColorOverride() : UPCGGraphInterface::GetColorOverride();
 }
 
+FText UPCGGraphInstance::GetDescription() const
+{
+	return bOverrideDescription ? Description : (Graph ? Graph->GetDescription() : FText::GetEmpty());
+}
+
 UObject* UPCGGraphInstance::GetUserParameterHierarchyRoot() const
 {
 	return Graph ? Graph->GetUserParameterHierarchyRoot() : nullptr;
