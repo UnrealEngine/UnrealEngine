@@ -10,6 +10,8 @@
 #define UINT64_TYPE uint64_t
 #endif
 
+#define NANITE_RAYTRACING_CUT_REQUEST_INDEX_BITS	32
+
 // --- Stats ---------------------------------------------------------------------------------------------------------
 
 #define NANITERT_STAT_BLAS_BUILD_COUNT		0
@@ -120,6 +122,12 @@ struct FNaniteRayTracingASData
 	UINT32_TYPE AllocationIndex;
 };
 
+#define NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET 12u
+
+#ifdef __cplusplus
+static_assert(offsetof(FNaniteRayTracingASData, AllocationIndex) == NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET, "NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET needs to be updated");
+#endif // __cplusplus
+
 struct FClusterStreamOutRequest
 {
 	UINT32_TYPE GPUPageIndex;
@@ -135,8 +143,10 @@ struct FGeometryClusterCutRequest
 	UINT32_TYPE HierarchyOffset;
 	UINT32_TYPE BaseAddressIndex;
 	UINT32_TYPE BLASDataIndex;
+	UINT32_TYPE BaseBLASDataIndex;
 	UINT32_TYPE RuntimeResourceID;
 	UINT32_TYPE MaxClusters;
+	UINT32_TYPE NumBLAS;
 };
 
 struct FAllocateClustersRequest
