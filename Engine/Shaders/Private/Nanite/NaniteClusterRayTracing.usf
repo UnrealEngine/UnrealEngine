@@ -1074,10 +1074,15 @@ uint ShowHistograms;
 float QualityScale;
 float MinQualityScale;
 
+float3 ColorMapTurboRemapped(float t)
+{
+	return ColorMapTurbo(lerp(0.2, 0.9, t));
+}
+
 void PrintSizeMBAndPercent(inout FShaderPrintContext Context, float SizeBytes, float BufferSizeBytes)
 {
 	float Fraction = (BufferSizeBytes > 0.0f) ? max(SizeBytes / BufferSizeBytes, 0.0f) : 0.0f;
-	FFontColor Color = InitFontColor(ColorMapTurbo(saturate(Fraction)) * 0.8 + 0.2);
+	FFontColor Color = InitFontColor(ColorMapTurboRemapped(saturate(Fraction)));
 	Print(Context, SizeBytes / (1024.0f * 1024.0f), Color, 6, 2);
 	Print(Context, TEXT(" MB ("));
 	Print(Context, (int)(Fraction * 100.0f), Color, 3);
@@ -1093,7 +1098,7 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Newline(Context);
 
 	Print(Context, TEXT("- Quality Scale: "));
-	Print(Context, QualityScale, InitFontColor(ColorMapTurbo(1.0f - LinearStep(MinQualityScale, 1.0f, QualityScale)) * 0.8 + 0.2), 6, 2);
+	Print(Context, QualityScale, InitFontColor(ColorMapTurboRemapped(1.0f - LinearStep(MinQualityScale, 1.0f, QualityScale))), 6, 2);
 	Newline(Context);
 
 	Print(Context, TEXT("- CLAS: "));
@@ -1122,7 +1127,7 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 
 	/*
 	Print(Context, TEXT("    - Actual: "));
-	Print(Context, CLASActualSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(CLASAllocatedSizeKB / CLASBufferSizeKB) * 0.5 + 0.5), 6, 2);
+	Print(Context, CLASActualSizeKB / 1024.0f, InitFontColor(ColorMapTurboRemapped(CLASAllocatedSizeKB / CLASBufferSizeKB)), 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 	*/
@@ -1130,7 +1135,7 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	if (ShowHistograms)
 	{
 		Print(Context, TEXT("    - Waste:     "));
-		Print(Context, CLASWasteFactor * 100.0f, InitFontColor(ColorMapTurbo(CLASWasteFactor * 5.0f) * 0.8 + 0.2), 6, 2);
+		Print(Context, CLASWasteFactor * 100.0f, InitFontColor(ColorMapTurboRemapped(CLASWasteFactor * 5.0f)), 6, 2);
 		Print(Context, TEXT(" %"));
 		Newline(Context);
 	}
