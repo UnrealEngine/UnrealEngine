@@ -1489,7 +1489,7 @@ void FActivatableTreeNode::HandleWidgetActivated()
 		}
 		else if (RepresentedWidget.IsValid())
 		{
-			UCommonUIActionRouterBase::Get(*RepresentedWidget.Get())->OnBoundActionsUpdated().Broadcast();
+			GetActionRouter().OnBoundActionsUpdated().Broadcast();
 		}
 	}
 }
