@@ -220,14 +220,6 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 	::TArray<UE::Core::FStrongVersePath> SuperInterfacePaths;
 	for (const CClass* SuperInterface : Class->_SuperInterfaces)
 	{
-		const CAstNode* SuperInterfaceNode = SuperInterface->GetAstNode();
-		const uint32 Hash = GetTypeHash(SuperInterfaceNode);
-		bool bAlreadySetInterface = VisitedNodes.ContainsByHash(Hash, SuperInterfaceNode);
-		if (!bAlreadySetInterface)
-		{
-			VisitedNodes.AddByHash(Hash, SuperInterfaceNode);
-		}
-
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
 		UE::Core::FStrongVersePath SuperInterfacePath = ProcessClass(SuperInterface);
@@ -238,13 +230,6 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 	UE::Core::FStrongVersePath SuperPath;
 	if (Class->_Superclass)
 	{
-		const CAstNode* SuperNode = Class->_Superclass->Definition()->GetAstNode();
-		const uint32 Hash = GetTypeHash(SuperNode);
-		bool bAlreadySetSuper = VisitedNodes.ContainsByHash(Hash, SuperNode);
-		if (!bAlreadySetSuper)
-		{
-			VisitedNodes.AddByHash(Hash, SuperNode);
-		}
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
 		SuperPath = ProcessClass(Class->_Superclass);
