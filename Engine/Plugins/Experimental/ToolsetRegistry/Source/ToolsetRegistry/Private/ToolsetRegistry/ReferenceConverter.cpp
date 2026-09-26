@@ -49,6 +49,19 @@ namespace
 		return OwningFunction && !UE::ToolsetRegistry::IsBakedParamNullable(OwningFunction, Property->GetFName());
 	}
 
+	// Returns true iff Property is owned by a UFunction and isn't Optional-wrapped. Approximates
+	// IsRequiredNonNullableParam() without its IsBakedParamNullable() lookup, which asserts when
+	// called during schema generation (the toolset's manifest entry isn't stored yet at that point).
+	bool IsPlainRequiredFunctionParam(const FProperty* Property)
+	{
+		if (CastField<const FOptionalProperty>(Property) ||
+			CastField<const FOptionalProperty>(Property->Owner.ToField()))
+		{
+			return false;
+		}
+		return Cast<UFunction>(Property->Owner.ToUObject()) != nullptr;
+	}
+
 	// Returns the display name for a property in error messages.
 	// Python optional params (e.g. 'unreal.Class | None') are implemented as an FOptionalProperty
 	// wrapping an inner transient value property named 'TransientPythonProperty'. In that case,
@@ -307,6 +320,26 @@ namespace UE::ToolsetRegistry
 		// which in a property's slot shadows what that property documents about itself. Drop it and
 		// let the generator merge the property's own description in; "title" still names the type.
 		Schema->RemoveField(TEXT("description"));
+
+		// Drop the misleading empty-string default; mirror JsonDataToProperty()'s tolerance for an
+		// omitted refPath (instanced edit-in-place, non-function members, Optional params).
+		const bool bRefPathRequired =
+			!Property->HasAnyPropertyFlags(CPF_PersistentInstance) && IsPlainRequiredFunctionParam(Property);
+		if (const TSharedPtr<FJsonObject>* PropertiesField;
+			Schema->TryGetObjectField(TEXT("properties"), PropertiesField))
+		{
+			if (const TSharedPtr<FJsonObject>* RefPathField;
+				(*PropertiesField)->TryGetObjectField(TEXT("refPath"), RefPathField))
+			{
+				(*RefPathField)->RemoveField(TEXT("default"));
+			}
+			if (bRefPathRequired)
+			{
+				TArray<TSharedPtr<FJsonValue>> Required;
+				Required.Add(MakeShared<FJsonValueString>(TEXT("refPath")));
+				Schema->SetArrayField(TEXT("required"), Required);
+			}
+		}
 
 		return Schema;
 	}

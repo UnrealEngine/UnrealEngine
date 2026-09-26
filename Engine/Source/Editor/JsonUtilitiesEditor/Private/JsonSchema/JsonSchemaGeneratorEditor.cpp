@@ -114,10 +114,13 @@ public:
 				}
 			}
 		}
-		else if (const UStruct* CollectionInnerStruct = GetFPropertyInnerStruct(*Property))
+		else if (FStringView ElementSegment;
+			const UStruct* CollectionInnerStruct = GetFPropertyInnerStruct(*Property, ElementSegment))
 		{
 			// Array/Set/Map inner struct types. No representative instance memory is available
-			// (elements may differ at runtime), so metadata is collected statically.
+			// (elements may differ at runtime), so metadata is collected statically. Must match the
+			// element segment BuildJsonForArrayProperty/Set/Map push in JsonSchemaGenerator.cpp.
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutputEditorMetadata.CurrentPropertyMemberPath, ElementSegment, true);
 			VisitorStack.Emplace(
 				FVisitorTarget(TInPlaceType<FValidConstUStruct>(), CollectionInnerStruct),
 				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
@@ -200,15 +203,17 @@ private:
 		OutInstanceMemory = InstanceMemory;
 	}
 
-	// Returns the inner struct type for collection properties (Array/Set/Map), or nullptr.
+	// Returns the inner struct type for collection properties (Array/Set/Map), or nullptr, plus the
+	// matching element segment (see JsonSchemaGenerator.cpp's BuildJsonForArrayProperty et al.).
 	// FStructProperty and FOptionalProperty are handled directly in VisitFProperty via
 	// ResolveStructForRecursion so that instance memory can be propagated correctly.
-	const UStruct* GetFPropertyInnerStruct(const FProperty& Property) const
+	const UStruct* GetFPropertyInnerStruct(const FProperty& Property, FStringView& OutElementSegment) const
 	{
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(&Property))
 		{
 			if (const FStructProperty* InnerStructProperty = CastField<FStructProperty>(ArrayProperty->Inner))
 			{
+				OutElementSegment = TEXTVIEW("$element");
 				return InnerStructProperty->Struct;
 			}
 		}
@@ -216,6 +221,7 @@ private:
 		{
 			if (const FStructProperty* ElementStructProperty = CastField<FStructProperty>(SetProperty->ElementProp))
 			{
+				OutElementSegment = TEXTVIEW("$element");
 				return ElementStructProperty->Struct;
 			}
 		}
@@ -225,6 +231,7 @@ private:
 			{
 				if (const FStructProperty* ValueStructProperty = CastField<FStructProperty>(MapProperty->ValueProp))
 				{
+					OutElementSegment = TEXTVIEW("$value");
 					return ValueStructProperty->Struct;
 				}
 			}

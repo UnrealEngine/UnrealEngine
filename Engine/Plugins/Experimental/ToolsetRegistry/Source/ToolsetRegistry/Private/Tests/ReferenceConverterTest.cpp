@@ -159,12 +159,13 @@ namespace
 
 BEGIN_DEFINE_SPEC(FToolsetReferenceConverterSpec, "AIAssistant.ToolsetRegistry.ReferenceConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	void TestObjectRefSchema(const TSharedPtr<FJsonObject>& Schema, UClass* Class, bool IsClass);
+	void TestObjectRefSchema(
+		const TSharedPtr<FJsonObject>& Schema, UClass* Class, bool IsClass, bool bRefPathRequired = false);
 	void TestObjectRefData(const TSharedPtr<FJsonObject>& Schema, const FString& Expected);
 END_DEFINE_SPEC(FToolsetReferenceConverterSpec)
 
 void FToolsetReferenceConverterSpec::TestObjectRefSchema(
-	const TSharedPtr<FJsonObject>& Schema, UClass* Class, bool IsClass)
+	const TSharedPtr<FJsonObject>& Schema, UClass* Class, bool IsClass, bool bRefPathRequired)
 {
 	if (!TestTrue("Schema", Schema.IsValid())) return;
 
@@ -195,6 +196,13 @@ void FToolsetReferenceConverterSpec::TestObjectRefSchema(
 	TestTrue("RefPath", RefPath->Get()->TryGetStringField(TEXT("type"), Type));
 	TestEqual("RefPath", Type, FString(TEXT("string")));
 
+	// An empty string is never a meaningful refPath value, so it must never be advertised as one.
+	TestFalse("RefPath has no default", RefPath->Get()->HasField(TEXT("default")));
+
+	TArray<FString> Required;
+	Schema->TryGetStringArrayField(TEXT("required"), Required);
+	TestEqual("RefPath requiredness", Required.Contains(TEXT("refPath")), bRefPathRequired);
+
 	// The reference schema describes a type, so it must not carry a description of its own:
 	// sitting in a property's slot, that would shadow what the property documents about itself.
 	TestFalse("No type-level description", Schema->HasField(TEXT("description")));
@@ -220,7 +228,48 @@ void FToolsetReferenceConverterSpec::Define()
 		UStruct* Struct = FReferenceConverterTest::StaticStruct();
 		FProperty* Prop = Struct->FindPropertyByName("TestObject");
 		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
-		TestObjectRefSchema(Schema, UReferenceConverterTestObject::StaticClass(), false);
+		// A struct member's refPath is never required: JsonDataToProperty() treats a missing one
+		// as a no-op for any property that isn't a UFunction param.
+		TestObjectRefSchema(Schema, UReferenceConverterTestObject::StaticClass(), false, /*bRefPathRequired=*/false);
+	});
+
+	It("Marks refPath required for a plain non-instanced function param", [this]()
+	{
+		// TestObjectParam takes a plain UObject*, unlike TestSpecObjectParam's narrower type.
+		UFunction* Function = UReferenceConverterTestObject::StaticClass()->FindFunctionByName("TestObjectParam");
+		if (!TestNotNull("Function", Function)) return;
+		FProperty* Prop = Function->FindPropertyByName("TestObject");
+		if (!TestNotNull("Property", Prop)) return;
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
+		TestObjectRefSchema(Schema, UObject::StaticClass(), false, /*bRefPathRequired=*/true);
+	});
+
+	It("Does not mark refPath required for an instanced UObject class member", [this]()
+	{
+		// TestInstancedObject is a plain UCLASS member, not a UFunction param, so this alone
+		// exercises the non-function-member exclusion, not the CPF_PersistentInstance one --
+		// see "an instanced object function param" below for that.
+		FProperty* Prop = UReferenceConverterTestObject::StaticClass()->FindPropertyByName("TestInstancedObject");
+		if (!TestNotNull("Property", Prop)) return;
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
+		TestObjectRefSchema(Schema, UReferenceConverterTestObject::StaticClass(), false, /*bRefPathRequired=*/false);
+	});
+
+	It("Does not mark refPath required for an instanced object function param", [this]()
+	{
+		// Isolates the CPF_PersistentInstance exclusion: this is the same property the "Marks
+		// refPath required..." test above proves is otherwise required, so flagging it instanced
+		// here -- and nothing else -- must be what suppresses the requirement.
+		UFunction* Function = UReferenceConverterTestObject::StaticClass()->FindFunctionByName("TestObjectParam");
+		if (!TestNotNull("Function", Function)) return;
+		FProperty* Prop = Function->FindPropertyByName("TestObject");
+		if (!TestNotNull("Property", Prop)) return;
+
+		Prop->SetPropertyFlags(CPF_PersistentInstance);
+		ON_SCOPE_EXIT { Prop->ClearPropertyFlags(CPF_PersistentInstance); };
+
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
+		TestObjectRefSchema(Schema, UObject::StaticClass(), false, /*bRefPathRequired=*/false);
 	});
 
 	It("Keeps a documented reference property's own description in the generated schema", [this]()

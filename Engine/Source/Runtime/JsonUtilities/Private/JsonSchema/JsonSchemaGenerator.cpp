@@ -540,16 +540,21 @@ private:
 		const void* InstanceMemory)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
-		VisitorStack.Emplace(
-			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), ArrayProperty.Inner),
-			EVisitorStackElementFlags::SkipDescription,
-			EditorMetadata.CurrentPropertyMemberPath,
-			PropertyFilter,
-			ItemsJson,
-			// No instance memory: a TArray can hold elements of different runtime types (e.g. each
-			// FInstancedStruct element may have a distinct UScriptStruct), so there is no single
-			// representative instance. The element visitor falls back to a static/type-only schema.
-			nullptr);
+		{
+			// Without this, the element shares the array's own path, so GetPropertyMetadata()'s cache
+			// lookup aliases the array's cached metadata onto it (e.g. leaking "default").
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, TEXT("$element"), true);
+			VisitorStack.Emplace(
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), ArrayProperty.Inner),
+				EVisitorStackElementFlags::SkipDescription,
+				EditorMetadata.CurrentPropertyMemberPath,
+				PropertyFilter,
+				ItemsJson,
+				// No instance memory: a TArray can hold elements of different runtime types (e.g. each
+				// FInstancedStruct element may have a distinct UScriptStruct), so there is no single
+				// representative instance. The element visitor falls back to a static/type-only schema.
+				nullptr);
+		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
@@ -600,15 +605,19 @@ private:
 		const void* InstanceMemory)
 	{
 		const TSharedRef<FJsonObject> ItemsJson = MakeShared<FJsonObject>();
-		VisitorStack.Emplace(
-			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), SetProperty.ElementProp),
-			EVisitorStackElementFlags::SkipDescription,
-			EditorMetadata.CurrentPropertyMemberPath,
-			PropertyFilter,
-			ItemsJson,
-			// No instance memory: same reasoning as BuildJsonForArrayProperty - TSet has no
-			// single representative element to drive runtime-typed schema generation.
-			nullptr);
+		{
+			// Same cache-aliasing hazard as the array case; see BuildJsonForArrayProperty.
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, TEXT("$element"), true);
+			VisitorStack.Emplace(
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), SetProperty.ElementProp),
+				EVisitorStackElementFlags::SkipDescription,
+				EditorMetadata.CurrentPropertyMemberPath,
+				PropertyFilter,
+				ItemsJson,
+				// No instance memory: same reasoning as BuildJsonForArrayProperty - TSet has no
+				// single representative element to drive runtime-typed schema generation.
+				nullptr);
+		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetBoolField(TEXT("uniqueItems"), true);
@@ -653,15 +662,19 @@ private:
 			}
 
 			const TSharedRef<FJsonObject> MapValuesJson = MakeShared<FJsonObject>();
-			VisitorStack.Emplace(
-				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp),
-				EVisitorStackElementFlags::SkipDescription,
-				EditorMetadata.CurrentPropertyMemberPath,
-				PropertyFilter,
-				MapValuesJson,
-				// No instance memory: same reasoning as BuildJsonForArrayProperty - TMap has no
-				// single representative element to drive runtime-typed schema generation.
-				nullptr);
+			{
+				// Same cache-aliasing hazard as the array case; see BuildJsonForArrayProperty.
+				UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, TEXT("$value"), true);
+				VisitorStack.Emplace(
+					FVisitorTarget(TInPlaceType<FValidConstFProperty>(), MapProperty.ValueProp),
+					EVisitorStackElementFlags::SkipDescription,
+					EditorMetadata.CurrentPropertyMemberPath,
+					PropertyFilter,
+					MapValuesJson,
+					// No instance memory: same reasoning as BuildJsonForArrayProperty - TMap has no
+					// single representative element to drive runtime-typed schema generation.
+					nullptr);
+			}
 
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetObjectField(TEXT("additionalProperties"), MapValuesJson);
