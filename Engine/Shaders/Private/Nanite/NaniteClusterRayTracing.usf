@@ -1071,6 +1071,14 @@ StructuredBuffer<uint> StatsBuffer;
 
 uint ShowHistograms;
 
+float QualityScale;
+float MinQualityScale;
+
+float LinearStep(float Edge0, float Edge1, float X)
+{
+	return saturate((X - Edge0) / (Edge1 - Edge0));
+}
+
 void PrintSizeMBAndPercent(inout FShaderPrintContext Context, float SizeBytes, float BufferSizeBytes)
 {
 	float Fraction = (BufferSizeBytes > 0.0f) ? max(SizeBytes / BufferSizeBytes, 0.0f) : 0.0f;
@@ -1087,6 +1095,10 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.1, 0.1));
 
 	Print(Context, TEXT("Nanite Ray Tracing"));
+	Newline(Context);
+
+	Print(Context, TEXT("- Quality Scale: "));
+	Print(Context, QualityScale, InitFontColor(ColorMapTurbo(1.0f - LinearStep(MinQualityScale, 1.0f, QualityScale)) * 0.8 + 0.2), 6, 2);
 	Newline(Context);
 
 	Print(Context, TEXT("- CLAS: "));

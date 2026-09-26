@@ -132,6 +132,11 @@ public:
 		OutUninstalledPages = MoveTemp(UninstalledPages);
 	}
 
+	UE_INTERNAL uint32 GetNumRequestedClustersRayTracing() const
+	{
+		return NumRequestedClustersRayTracing;
+	}
+
 	ENGINE_API void	PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
 	ENGINE_API void RequestNanitePages(TArray<uint32>&& InRequestStream);
 
@@ -371,6 +376,7 @@ private:
 	TArray<uint32>						RequestedRegisteredPages;
 
 	uint32								NumRequestedPagesRayTracing = 0;
+	uint32								NumRequestedClustersRayTracing = 0;
 
 	TArray<FPendingPage>				PendingPages;
 	TArray<uint8>						PendingPageStagingMemory;
