@@ -570,9 +570,10 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void FinalPublicationWriteFailureRestoresPreviousUpdateOrPreservesOriginalFailure(bool failRollback)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void FinalPublicationWriteFailureRestoresPreviousUpdateOrPreservesOriginalFailure(bool failRollback, bool failLogging)
 		{
 			using StagingFixture fixture = new StagingFixture();
 			SelfUpdateState resident = fixture.CreateState();
@@ -581,6 +582,7 @@ namespace UnrealToolbox.Tests
 			StagingFixture.WritePayload(stagingDir, "C");
 			string obstruction = fixture.ConfigPath + ".incoming";
 			IOException rollbackFailure = new IOException("Rollback move failed.");
+			using FailingLogListener? listener = failLogging ? new FailingLogListener() : null;
 			bool rollbackAttempted = false;
 			Exception? failure = Record.Exception(() => resident.TryPublishUpdate(stagingDir, "C", "3.0.0", (source, target) =>
 			{
@@ -668,6 +670,38 @@ namespace UnrealToolbox.Tests
 			Assert.Same(contention, Record.Exception(() => Program.RunWithUpdateTimeoutFallback(() => throw contention,
 				() => { attempts++; return false; })));
 			Assert.Equal(1, attempts);
+		}
+
+		[Fact]
+		public void LoggingIoFailureDoesNotPreventUpdateRecoveryOrReplaceItsFailure()
+		{
+			using FailingLogListener listener = new FailingLogListener();
+			SelfUpdateMutexTimeoutException timeout = new SelfUpdateMutexTimeoutException();
+			int attempts = 0;
+			Assert.Equal(0, Program.RunWithUpdateTimeoutFallback(() => throw timeout, () => { attempts++; return true; }));
+			Assert.Equal(1, attempts);
+			Assert.Same(timeout, Record.Exception(() => Program.RunWithUpdateTimeoutFallback(() => throw timeout, () => false)));
+
+			using StagingFixture fixture = new StagingFixture();
+			FileReference currentAssembly = new FileReference(typeof(Program).Assembly.Location);
+			Assert.False(SelfUpdateState.TryLaunchWithoutUpdate(new DirectoryReference(fixture.Root.FullName), currentAssembly, Array.Empty<string>(),
+				(_, _) => throw new IOException("Launch failed")));
+		}
+
+		sealed class FailingLogListener : TraceListener
+		{
+			public FailingLogListener() => Trace.Listeners.Add(this);
+			public override void Write(string? message) => throw new IOException("Disk full", unchecked((int)0x80070070));
+			public override void WriteLine(string? message) => Write(message);
+
+			protected override void Dispose(bool disposing)
+			{
+				if (disposing)
+				{
+					Trace.Listeners.Remove(this);
+				}
+				base.Dispose(disposing);
+			}
 		}
 
 		[Theory]
@@ -1023,9 +1057,12 @@ namespace UnrealToolbox.Tests
 			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isWindows: true));
 		}
 
-		[Fact]
-		public void MissingStagedUpdatePreservesTheCurrentDeployment()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MissingStagedUpdatePreservesTheCurrentDeployment(bool failLogging)
 		{
+			using FailingLogListener? listener = failLogging ? new FailingLogListener() : null;
 			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
 			try
 			{

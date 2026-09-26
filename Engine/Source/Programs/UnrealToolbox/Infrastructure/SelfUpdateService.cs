@@ -24,6 +24,9 @@ namespace UnrealToolbox
 		const string UpdateMutexName = "UnrealToolbox-Update";
 		const byte PublishedStagingLeaseMarker = 1;
 
+		// Self-update also runs before the application's logger factory is available.
+		static readonly ILogger s_logger = new ToolboxLoggerProvider(Log.Logger).CreateLogger(typeof(SelfUpdateState).ToString());
+
 		class JsonState
 		{
 			public string? LaunchApp { get; set; }
@@ -185,7 +188,7 @@ namespace UnrealToolbox
 					}
 					catch (Exception recoveryException)
 					{
-						Log.Logger.LogWarning(recoveryException, "Unable to restore the previous pending self-update. Retained payload: {RetiredDir}", retiredDir);
+						s_logger.LogWarning(recoveryException, "Unable to restore the previous pending self-update. Retained payload: {RetiredDir}", retiredDir);
 					}
 					throw;
 				}
@@ -194,7 +197,7 @@ namespace UnrealToolbox
 			{
 				if (published)
 				{
-					CleanupStagingDirectory(retiredDir, Log.Logger);
+					CleanupStagingDirectory(retiredDir, s_logger);
 				}
 			}
 		}
@@ -355,7 +358,7 @@ namespace UnrealToolbox
 			}
 			catch (Exception exception)
 			{
-				Log.Logger.LogWarning(exception, "Unable to launch Unreal Toolbox without self-update after an update mutex timeout");
+				s_logger.LogWarning(exception, "Unable to launch Unreal Toolbox without self-update after an update mutex timeout");
 				return false;
 			}
 		}
@@ -378,7 +381,7 @@ namespace UnrealToolbox
 				string? updateVersion = _config.Current.UpdateVersion;
 				if (!String.IsNullOrEmpty(updateVersion) && !DirectoryReference.Exists(UpdateDir))
 				{
-					Log.Logger.LogWarning("Discarding pending self-update {UpdateVersion} because its directory is missing", updateVersion);
+					s_logger.LogWarning("Discarding pending self-update {UpdateVersion} because its directory is missing", updateVersion);
 					UpdateState(x => x.UpdateVersion = null);
 					updateVersion = null;
 				}

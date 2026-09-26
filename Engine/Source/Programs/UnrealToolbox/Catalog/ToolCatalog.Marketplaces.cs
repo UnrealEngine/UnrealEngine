@@ -160,7 +160,18 @@ namespace UnrealToolbox
 			{
 				ReplayWorkspaceProfilesFromCachedSnapshot(cancellationToken);
 			}
-			await SaveStateAsync(cancellationToken);
+			const int DiskFullHResult = unchecked((int)0x80070070);
+			const int HandleDiskFullHResult = unchecked((int)0x80070027);
+			try
+			{
+				await SaveStateAsync(cancellationToken);
+			}
+			catch (IOException ex) when (ex.HResult is DiskFullHResult or HandleDiskFullHResult)
+			{
+				// Refresh can use the in-memory catalog. Deployment saves must still propagate failures.
+				_logger.LogWarning(ex, "Unable to save refreshed catalog state to {ConfigFile}. Changes remain in memory and will be retried on the next refresh.", _configFile);
+			}
+			cancellationToken.ThrowIfCancellationRequested();
 			ToolCatalogRefreshSummary refreshSummary = ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
 			ToolCatalogRefreshResult result = pollResults.Any(poll => poll.RefreshResult == ToolCatalogRefreshResult.AuthenticationRequired)
 				? ToolCatalogRefreshResult.AuthenticationRequired

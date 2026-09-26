@@ -77,8 +77,16 @@ namespace UnrealToolbox
 				}, logEvent);
 				if (_inner.IsEnabled(logLevel))
 				{
-					_inner.Log(logLevel, eventId, logEvent, exception,
-						(_, error) => FormatMessage(timestamp, logLevel, _category, formatter(state, error), error));
+					// Keep caller formatting outside the logging I/O failure boundary.
+					string text = FormatMessage(timestamp, logLevel, _category, formatter(state, exception), exception);
+					try
+					{
+						_inner.Log(logLevel, eventId, logEvent, exception, (_, _) => text);
+					}
+					catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+					{
+						// Diagnostic I/O failures must not interrupt application work or Sentry forwarding.
+					}
 				}
 				_sentry.CaptureLog(_category, logEvent, exception);
 			}

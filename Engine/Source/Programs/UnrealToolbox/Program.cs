@@ -95,7 +95,8 @@ namespace UnrealToolbox
 			}
 			catch (SelfUpdateMutexTimeoutException exception)
 			{
-				Log.Logger.LogWarning(exception, "Self-update is busy. Restarting Unreal Toolbox with updates disabled for this launch");
+				using ToolboxLoggerProvider provider = new ToolboxLoggerProvider(Log.Logger);
+				provider.CreateLogger(typeof(Program).ToString()).LogWarning(exception, "Self-update is busy. Restarting Unreal Toolbox with updates disabled for this launch");
 				if (!launchWithoutUpdate())
 				{
 					throw;

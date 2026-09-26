@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Sentry;
 using Sentry.Extensibility;
@@ -213,14 +214,87 @@ namespace UnrealToolbox.Tests
 			Assert.False(SentrySdk.IsEnabled);
 		}
 
+		[Theory]
+		[InlineData("disk-full")]
+		[InlineData("handle-disk-full")]
+		[InlineData("io")]
+		[InlineData("access")]
+		public async Task LocalLoggingIoFailuresDoNotInterruptWorkOrRemoteLoggingAsync(string failureKind)
+		{
+			Exception failure = failureKind switch
+			{
+				"disk-full" => new IOException("Disk full", unchecked((int)0x80070070)),
+				"handle-disk-full" => new IOException("Disk full", unchecked((int)0x80070027)),
+				"io" => new IOException("Other I/O failure"),
+				"access" => new UnauthorizedAccessException("Access denied"),
+				_ => throw new ArgumentException("Unknown failure", nameof(failureKind))
+			};
+			using SentryTestScope scope = new SentryTestScope(logsEnabled: true);
+			LocalTestLogger local = new LocalTestLogger { Failure = failure };
+			using ILoggerFactory factory = LoggerFactory.Create(builder => builder.AddProvider(new ToolboxLoggerProvider(local, scope.Sentry)));
+			ILogger logger = factory.CreateLogger("UnrealToolbox.ToolExtensionCatalog");
+			logger.LogWarning(new InvalidOperationException("Original refresh failure"), "Refresh failed for {ToolId}", "sample-tool");
+			await scope.FlushAsync();
+
+			JsonElement log = Assert.Single(scope.Transport.Logs);
+			Assert.Contains("Refresh failed for sample-tool", log.GetProperty("body").GetString(), StringComparison.Ordinal);
+			Assert.Contains("Original refresh failure", log.GetProperty("body").GetString(), StringComparison.Ordinal);
+			Assert.Equal("sample-tool", log.GetProperty("attributes").GetProperty("toolbox.ToolId").GetProperty("value").GetString());
+			Assert.Empty(scope.Transport.Events);
+
+			local.Failure = null;
+			logger.LogInformation("Local logging recovered");
+			Assert.Contains("Local logging recovered", Assert.Single(local.Messages), StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData("programming")]
+		[InlineData("disposed")]
+		[InlineData("cancellation")]
+		public void OtherLocalLoggingFailuresAreNotSwallowed(string failureKind)
+		{
+			Exception failure = failureKind switch
+			{
+				"programming" => new InvalidOperationException("Other failure"),
+				"disposed" => new ObjectDisposedException("Logger"),
+				"cancellation" => new OperationCanceledException(),
+				_ => throw new ArgumentException("Unknown failure", nameof(failureKind))
+			};
+			LocalTestLogger local = new LocalTestLogger { Failure = failure };
+			using ILoggerFactory factory = LoggerFactory.Create(builder => builder.AddProvider(new ToolboxLoggerProvider(local)));
+			AggregateException exception = Assert.Throws<AggregateException>(() => factory.CreateLogger("UnrealToolbox.Test").LogWarning("Warning"));
+			Assert.Same(failure, Assert.Single(exception.InnerExceptions));
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void CallerFormatterIoFailuresAreNotSwallowed(bool ioFailure)
+		{
+			Exception failure = ioFailure ? new IOException("Formatter failed") : new UnauthorizedAccessException("Formatter failed");
+			LocalTestLogger local = new LocalTestLogger();
+			using ILoggerFactory factory = LoggerFactory.Create(builder => builder.AddProvider(new ToolboxLoggerProvider(local)));
+			// A preformatted event reaches the local formatter without calling it during state conversion.
+			LogEvent entry = new LogEvent(DateTime.UtcNow, LogLevel.Warning, new EventId(7), "Original event", null, null, null);
+			AggregateException exception = Assert.Throws<AggregateException>(() => factory.CreateLogger("UnrealToolbox.Test")
+				.Log(LogLevel.Warning, entry.Id, entry, null, (_, _) => throw failure));
+			Assert.Same(failure, Assert.Single(exception.InnerExceptions));
+			Assert.Empty(local.Messages);
+		}
+
 		sealed class LocalTestLogger : ILogger
 		{
 			internal ConcurrentQueue<string> Messages { get; } = new ConcurrentQueue<string>();
 			internal bool Enabled { get; set; } = true;
+			internal Exception? Failure { get; set; }
 			public bool IsEnabled(LogLevel level) => Enabled;
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 			public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 			{
+				if (Failure != null)
+				{
+					throw Failure;
+				}
 				Messages.Enqueue(formatter(state, exception));
 			}
 		}
