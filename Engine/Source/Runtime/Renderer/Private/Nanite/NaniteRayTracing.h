@@ -160,15 +160,15 @@ namespace Nanite
 			uint32 MaxPageAllocationResults,
 			uint32 BaseResultIndex);
 
-		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
-		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
-		void ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder);
+		void ProcessPagesPendingAdd(FRDGBuilder& GraphBuilder);
+		void ProcessPagesPendingRemove(FRDGBuilder& GraphBuilder);
+		void ProcessPagesPendingCLASBuild(FRDGBuilder& GraphBuilder);
 		void ProcessReadbackResults(FRDGBuilder& GraphBuilder);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
 		void EnqueueCLASAllocatorReadback(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
-		void ResetPageInstallationState(FRDGBuilder& GraphBuilder);
+		void ResetPageState(FRDGBuilder& GraphBuilder);
 
 		uint32 GetRequestedCLASBlockSize() const;
 		uint32 GetMaxPageInstallBatchSize() const;
@@ -218,15 +218,15 @@ namespace Nanite
 		TMap<uint32, uint32> ResourceToRayTracingIdMap;
 		TSparseArray<FInternalData*> Geometries;
 
-		TSet<uint32> UpdateRequests;
 		TSet<uint32> VisibleGeometries;
 		TSet<const FPrimitiveSceneInfo*> VisiblePrimitives;
 
-		TSet<uint32> PendingRemoves;
+		TSet<uint32> GeometriesPendingUpdate;
+		TSet<uint32> GeometriesPendingRemove;
 
-		TSet<FPageInfo> PendingInstalledPages;
-		TSet<FPageInfo> PendingUninstalledPages;
-		TSet<FPageInfo> PendingCLASBuildPages;
+		TSet<FPageInfo> PagesPendingAdd;
+		TSet<FPageInfo> PagesPendingRemove;
+		TSet<FPageInfo> PagesPendingCLASBuild;
 
 		TRefCountPtr<FRDGPooledBuffer> AuxiliaryDataBuffer;
 		FSpanAllocator AuxiliaryDataAllocator;
@@ -292,18 +292,18 @@ namespace Nanite
 		uint32 MaxGPUPageIndex = 0;
 		uint32 MaxRootPageIndex = 0;
 
-		struct FInstalledPage
+		struct FPageData
 		{
-			uint32 BaseIndex;
-			uint32 NumClusters;
-			uint32 RuntimeResourceID;
+			uint32 BaseCLASDataIndex = MAX_uint32;
+			uint32 NumClusters = 0;
+			uint32 RuntimeResourceID = MAX_uint32;
 
 			uint32 NumAllocatedBlocks = 0;	// blocks currently held; 0 while the CLAS allocation has failed or not completed
 			uint32 NumRequiredBlocks = 0;	// blocks the page needs; valid even when the allocation failed
 			uint32 NumReservedBlocks = 0;	// blocks reserved at dispatch, released when the allocation result lands
 		};
 
-		TMap<uint32, FInstalledPage> InstalledPages;
+		TMap<uint32, FPageData> PageDataMap;
 
 		// Version of each GPUPageIndex. Bumped on every install and uninstall. Used to skip stale readback data.
 		TMap<uint32, uint32> GPUPageIndexToVersion;
@@ -331,17 +331,17 @@ namespace Nanite
 		uint32 PageAllocationReadbackBuffersWriteIndex = 0;
 		uint32 PageAllocationReadbackBuffersNumPending = 0;
 
-		struct FReadbackData
+		struct FStreamOutReadbackData
 		{
 			FRHIGPUBufferReadback* MeshDataReadbackBuffer = nullptr;
 			uint32 NumMeshDataEntries = 0;
 
-			TArray<uint32> EntryGeometryId;
+			TArray<uint32> RequestGeometryIds;
 		};
 
-		TArray<FReadbackData> ReadbackBuffers;
-		uint32 ReadbackBuffersWriteIndex;
-		uint32 ReadbackBuffersNumPending;
+		TArray<FStreamOutReadbackData> StreamOutReadbackBuffers;
+		uint32 StreamOutReadbackBuffersWriteIndex = 0;
+		uint32 StreamOutReadbackBuffersNumPending = 0;
 
 		// Geometries to be built this frame
 		TArray<uint32> ScheduledBuilds;
