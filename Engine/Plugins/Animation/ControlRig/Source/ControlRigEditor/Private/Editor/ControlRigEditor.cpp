@@ -1974,7 +1974,8 @@ void FControlRigBaseEditor::HandleModifiedEventImpl(ERigVMGraphNotifType InNotif
 			ClearDirectManipulationSubject();
 		}
 	}
-	else if(InNotifType == ERigVMGraphNotifType::PinDefaultValueChanged)
+	else if(InNotifType == ERigVMGraphNotifType::PinDefaultValueChanged ||
+		InNotifType == ERigVMGraphNotifType::PinArraySizeChanged)
 	{
 		if(const URigVMPin* Pin = Cast<URigVMPin>(InSubject))
 		{
