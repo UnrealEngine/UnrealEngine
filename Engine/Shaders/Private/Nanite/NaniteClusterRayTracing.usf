@@ -657,9 +657,25 @@ RWByteAddressBuffer RWCLASData;
 StructuredBuffer<FAllocateClustersRequest> AllocateClustersRequests;
 uint NumAllocateClustersRequests;
 
-RWStructuredBuffer<uint> RWReadyPageAllocator;
-RWStructuredBuffer<uint2> RWReadyPages;	// x = GPUPageIndex, y = install generation (FAllocateClustersRequest.Version)
-uint MaxReadyPages;
+RWStructuredBuffer<FNaniteRayTracingPageAllocationResult> RWPageAllocationResults;
+uint MaxPageAllocationResults;
+uint BaseResultIndex;
+
+void StorePageAllocationResult(FAllocateClustersRequest RequestData, uint ResultIndex, uint NumRequiredBlocks, uint Flags)
+{
+	check(ResultIndex < MaxPageAllocationResults);
+
+	if (ResultIndex < MaxPageAllocationResults)
+	{
+		FNaniteRayTracingPageAllocationResult Result;
+		Result.GPUPageIndex = RequestData.GPUPageIndex;
+		Result.Version = RequestData.Version;
+		Result.NumRequiredBlocks = NumRequiredBlocks;
+		Result.Flags = Flags;
+
+		RWPageAllocationResults[ResultIndex] = Result;
+	}
+}
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
@@ -724,6 +740,8 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 			RWCLASData.Store<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(CLASData)), CLASData);
 		}
 
+		StorePageAllocationResult(RequestData, BaseResultIndex + RequestIndex, (uint)NumRequiredBlocks, NANITE_RAYTRACING_PAGE_ALLOC_FLAG_NONE);
+
 		return;
 	}
 	
@@ -777,16 +795,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		RWCLASData.Store<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(CLASData)), CLASData);
 	}
 
-	uint ReadyPageIndex;
-	InterlockedAdd(RWReadyPageAllocator[0], 1, ReadyPageIndex);
-	if (ReadyPageIndex < MaxReadyPages)
-	{
-		RWReadyPages[ReadyPageIndex] = uint2(RequestData.GPUPageIndex, RequestData.Version);
-	}
-	else
-	{
-		check(false); // TODO: handle this
-	}
+	StorePageAllocationResult(RequestData, BaseResultIndex + RequestIndex, (uint)NumRequiredBlocks, NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED);
 }
 
 StructuredBuffer<FFreeClustersRequest> FreeClustersRequests;
@@ -1046,6 +1055,7 @@ uint NumCLAS;
 
 uint CLASPoolAllocationSize;
 uint CLASPoolSize;
+uint CLASRequiredBlocks;
 
 StructuredBuffer<int> CLASAllocator;
 StructuredBuffer<uint> CLASHistogram;
@@ -1063,8 +1073,8 @@ uint ShowHistograms;
 
 void PrintSizeMBAndPercent(inout FShaderPrintContext Context, float SizeBytes, float BufferSizeBytes)
 {
-	float Fraction = (BufferSizeBytes > 0.0f) ? saturate(SizeBytes / BufferSizeBytes) : 0.0f;
-	FFontColor Color = InitFontColor(ColorMapTurbo(Fraction) * 0.8 + 0.2);
+	float Fraction = (BufferSizeBytes > 0.0f) ? max(SizeBytes / BufferSizeBytes, 0.0f) : 0.0f;
+	FFontColor Color = InitFontColor(ColorMapTurbo(saturate(Fraction)) * 0.8 + 0.2);
 	Print(Context, SizeBytes / (1024.0f * 1024.0f), Color, 6, 2);
 	Print(Context, TEXT(" MB ("));
 	Print(Context, (int)(Fraction * 100.0f), Color, 3);
@@ -1085,14 +1095,18 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	const float CLASPoolAllocationSizeKB = CLASPoolAllocationSize / 1024.0f;
 	const float CLASBufferSizeKB = CLASBufferSize / 1024.0f;
 
-	const int CLASNumFreeAllocations = max(CLASAllocator[0] - 1, 0);
+	const int CLASNumFreeAllocations = max(CLASAllocator[0], 0);
 	const float CLASAllocatedSizeKB = (CLASPoolSize - CLASNumFreeAllocations) * CLASPoolAllocationSizeKB;
+	const float CLASRequiredSizeKB = CLASRequiredBlocks * CLASPoolAllocationSizeKB;
 	const float CLASActualSizeKB = CLASSizeSum[0] / 1024.0f;
 	const float CLASWasteKB = CLASAllocatedSizeKB - CLASActualSizeKB;
 	const float CLASWasteFactor = (CLASAllocatedSizeKB > 0.0f) ? (CLASWasteKB / CLASAllocatedSizeKB) : 0.0f;
 
 	Print(Context, TEXT("    - Allocated: "));
 	PrintSizeMBAndPercent(Context, CLASAllocatedSizeKB * 1024.0f, CLASBufferSize);
+	Newline(Context);
+	Print(Context, TEXT("      Required:  "));
+	PrintSizeMBAndPercent(Context, CLASRequiredSizeKB * 1024.0f, CLASBufferSize);
 	Newline(Context);
 	Print(Context, TEXT("      Buffer:    "));
 	Print(Context, CLASBufferSize / (1024.0f * 1024.0f), FontWhite, 6, 2);

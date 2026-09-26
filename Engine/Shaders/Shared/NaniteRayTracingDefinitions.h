@@ -151,6 +151,17 @@ struct FFreeClustersRequest
 	UINT32_TYPE GPUPageIndex;
 };
 
+#define NANITE_RAYTRACING_PAGE_ALLOC_FLAG_NONE 0x0
+#define NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED 0x1
+
+struct FNaniteRayTracingPageAllocationResult
+{
+	UINT32_TYPE GPUPageIndex;
+	UINT32_TYPE Version;
+	UINT32_TYPE NumRequiredBlocks;
+	UINT32_TYPE Flags; // NANITE_RAYTRACING_PAGE_ALLOC_FLAG_*
+};
+
 struct FStreamingTraversalRequest
 {
 	UINT32_TYPE HierarchyOffset;
