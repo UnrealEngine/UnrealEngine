@@ -1051,7 +1051,16 @@ namespace uba
 	{
 		MemoryInfo info;
 		CHECK_TRUE(GetMemoryInfo2(logger, info));
+#if PLATFORM_WINDOWS || PLATFORM_MAC
 		CHECK_TRUE(info.physicalTotal != 0);
+#else
+		// Physical use and swap are not measured on these platforms. Zero physical values disable the physical watchdog thresholds.
+		CHECK_TRUE(info.physicalTotal == 0);
+		CHECK_TRUE(info.physicalAvailable == 0);
+		CHECK_TRUE(info.commitCharge == 0);
+		CHECK_TRUE(info.pageFileTotal == 0);
+		CHECK_TRUE(info.pageFileInUse == 0);
+#endif
 		CHECK_TRUE(info.physicalAvailable <= info.physicalTotal);
 		// Not comparable to physicalTotal either way: with the page file off the commit limit is physical minus what the kernel holds back
 		CHECK_TRUE(info.commitLimit != 0);

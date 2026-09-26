@@ -2211,6 +2211,35 @@ namespace uba
 						m_remoteProcessReturnedEvent(*process);
 				};
 
+			// Returning is not an option for failures that will fail the same way every time. The scheduler puts a returned
+			// process straight back in the remote queue and feeds it back in through DequeueProcess while we hold the fill lock
+			auto failProcess = [this, &session, process](u32 exitCode, TString&& error)
+				{
+					ProcessHandle h(process); // The active set holds the only reference, so the erase below would delete it
+					SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, failLock);
+					// A cancel can beat us here and has then already credited the slot and called the exit function
+					if (!m_activeRemoteProcesses.erase(process))
+						return;
+					--session.usedSlotCount;
+					if (session.enabled)
+						++m_availableRemoteSlotCount;
+					process->m_executingHost.clear();
+					process->m_clientId = ~0u;
+					process->m_sessionId = 0;
+					process->m_arch = ProcessorArchitecture::Any;
+					failLock.Leave();
+
+					auto& si = process->m_startInfo;
+					process->m_logLines.push_back({ std::move(error), LogEntryType_Error });
+					if (auto func = si.logLineFunc)
+						for (auto& line : process->m_logLines)
+							func(si.logLineUserData, line.text.c_str(), u32(line.text.size()), line.type);
+					process->m_exitCode = exitCode;
+					process->m_server = nullptr;
+					process->m_done.Set();
+					process->CallProcessExit(h);
+				};
+
 			auto& startInfo = process->m_startInfo;
 
 			if (!IsAbsolutePath(startInfo.application) && !Equals(startInfo.application, TC("speedtest")))
@@ -2218,10 +2247,11 @@ namespace uba
 				StringBuffer<> temp;
 				if (!m_searchPathCache.SearchPathForFile(m_logger, temp, startInfo.applicationStr, startInfo.workingDirStr, {}))
 				{
-					// TODO: This should be seen as a failed process
-					m_logger.Error(TC("BAD PATH TO APPLICATION %s"), startInfo.application);
-					returnProcess();
-					continue;
+					StringBuffer<> error;
+					error.Appendf(TC("Failed to find path to application %s (working dir %s)"), startInfo.application, startInfo.workingDirStr.c_str());
+					m_logger.Error(TC("%s"), error.data);
+					failProcess(44324, error.ToString()); // Same exit code as a local process failing to find its application
+					continue; // Process is consumed so it can't come back and spin this loop
 				}
 				startInfo.applicationStr = temp.ToString();
 				startInfo.application = startInfo.applicationStr.data();
