@@ -198,6 +198,7 @@ public:
 	MOVIESCENETRACKS_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
 	MOVIESCENETRACKS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	MOVIESCENETRACKS_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 
 private:
 	/** Delegate to reset the track input parameters (e.g. from a MetaSoundSource's input Interfaces) when the associated Sound asset is saved. */

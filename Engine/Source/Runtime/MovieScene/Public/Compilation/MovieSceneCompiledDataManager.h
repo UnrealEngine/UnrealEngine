@@ -262,7 +262,7 @@ public:
 
 	// Internal API.
 
-	bool CanMarkSignedObjectAsChangedDuringCook(UMovieSceneSequence* Sequence) const;
+	MOVIESCENE_API bool CanMarkSignedObjectAsChangedDuringCook(UMovieSceneSequence* Sequence) const;
 
 private:
 
