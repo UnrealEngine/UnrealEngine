@@ -1329,7 +1329,6 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 	FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
 
-	// TODO: Nanite-Assemblies: No assembly support here for RT
 	FVisibleCluster VisibleCluster = (FVisibleCluster)0;
 	VisibleCluster.AssemblyTransformIndex = AssemblyTransformIndex;
 

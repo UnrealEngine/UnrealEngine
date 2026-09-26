@@ -596,8 +596,13 @@ FReconstructedVoxelData ReconstructVoxel(FNaniteView NaniteView, FPrimitiveScene
 	BRANCH
 	if (bIsAssemblyPart && bActiveSkinning)
 	{
+#if NANITE_USE_RAYTRACING_UNIFORM_BUFFER
+		const float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(PrimitiveData.NaniteAssemblyTransformOffset, VisibleCluster.AssemblyTransformIndex);
+		float4x4 PrevAssemblyTransform = AssemblyTransform; // TODO
+#else // !NANITE_USE_RAYTRACING_UNIFORM_BUFFER
 		const float4x4 AssemblyTransform = LoadNaniteAssemblyTransform(VisibleCluster.AssemblyTransformIndex);
 		const float4x4 PrevAssemblyTransform = LoadNaniteAssemblyTransform(VisibleCluster.AssemblyTransformIndex + 1);
+#endif // !NANITE_USE_RAYTRACING_UNIFORM_BUFFER
 		const float3 PartLocalPos = mul(LocalPos - AssemblyTransform[3].xyz, (float3x3)InverseNaniteAssemblyTransform(AssemblyTransform));
 
 		// TODO: Nanite-Assemblies: Assembly part skinning
