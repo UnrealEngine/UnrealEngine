@@ -395,7 +395,7 @@ StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddressesBuffer;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC> RWBLASBuildBuffer;
 
 StructuredBuffer<FNaniteRayTracingASCacheEntry> BLASCacheAllocationTable;
-RWStructuredBuffer<FNaniteRayTracingASCacheMetadata> RWBLASCacheMetadata;
+StructuredBuffer<FNaniteRayTracingASCacheMetadata> BLASCacheMetadata;
 StructuredBuffer<uint> ReferenceErrors;
 uint BLASCacheEnabled;
 float CacheRelativeErrorTolerance;
@@ -460,7 +460,7 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		bool bCacheHit = false;
 		if (BLASCacheEnabled)
 		{
-			FNaniteRayTracingASCacheMetadata Metadata = RWBLASCacheMetadata[RootPageIndex];
+			FNaniteRayTracingASCacheMetadata Metadata = BLASCacheMetadata[RootPageIndex];
 			bCacheHit = IsBLASCacheHit(CacheEntry, Metadata, ReferenceError, CacheRelativeErrorTolerance);
 		}
 
@@ -499,12 +499,6 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 			RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC BuildBlasDesc = (RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC)0;
 			BuildBlasDesc.ClusterVAs = CLASAddressesBufferAddress + RequestData.BaseAddressIndex * uint(sizeof(GPU_VIRTUAL_ADDRESS));
 			RWBLASBuildBuffer[BuildIndex] = BuildBlasDesc;
-
-			// Update cache key in persistent metadata for cache hit detection next frame
-			if (BLASCacheEnabled)
-			{
-				RWBLASCacheMetadata[RootPageIndex].Key = asuint(ReferenceError);
-			}
 		}
 	}
 
@@ -868,6 +862,7 @@ RWByteAddressBuffer RWBLASData;
 
 StructuredBuffer<FNaniteRayTracingASCacheEntry> BLASCacheAllocationTable;
 RWStructuredBuffer<FNaniteRayTracingASCacheMetadata> RWBLASCacheMetadata;
+StructuredBuffer<uint> ReferenceErrors;
 uint BLASCacheEnabled;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -933,10 +928,14 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		RWSrcAddresses[MoveIndex] = BLASAddresses[BuildIndex];
 		RWDstAddresses[MoveIndex] = FinalAddress;
 
-		// Confirm this slot is now built in the cache buffer (Key is written by InitQueueCS each frame)
+		// Confirm this slot is now built in the cache buffer
 		if (BLASCacheEnabled)
 		{
-			RWBLASCacheMetadata[RootPageIndex].UpdateSequenceId = CacheEntry.UpdateSequenceId;
+			FNaniteRayTracingASCacheMetadata CacheMetadata = (FNaniteRayTracingASCacheMetadata)0;
+			CacheMetadata.Key = ReferenceErrors[RootPageIndex];
+			CacheMetadata.UpdateSequenceId = CacheEntry.UpdateSequenceId;
+			
+			RWBLASCacheMetadata[RootPageIndex] = CacheMetadata;
 		}
 
 		StatsBufferInterlockedAdd(NANITERT_STAT_BLAS_CACHED_SIZE, BLASSize);
