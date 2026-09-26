@@ -818,8 +818,10 @@ namespace UnrealToolbox.Tests
 		}
 
 
-		[AvaloniaFact]
-		public async Task Workspace_review_shows_all_three_states_and_blocks_launch_until_opened_files_are_resolved()
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Workspace_review_shows_all_three_states_and_blocks_launch_until_opened_files_are_resolved(bool darkTheme)
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces();
 			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
@@ -828,6 +830,7 @@ namespace UnrealToolbox.Tests
 			FlightPlanView view = new FlightPlanView { DataContext = plan };
 			Window window = Show(view);
 			window.Width = 460;
+			window.RequestedThemeVariant = darkTheme ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
 			try
 			{
 				Button launch = Assert.IsType<Button>(view.FindControl<Button>("LaunchButton"));
@@ -858,8 +861,20 @@ namespace UnrealToolbox.Tests
 				Assert.False(launch.IsEnabled);
 				Assert.Contains("has opened files", leg.WorkspaceReuseMessage);
 				Assert.Equal(FAInfoBarSeverity.Error, notice.Severity);
-				Assert.True(notice.Bounds.Width > 0 && notice.Bounds.Width <= window.Width);
-				Assert.All(notice.GetVisualDescendants().OfType<TextBlock>(), text => Assert.Equal(Avalonia.Media.TextWrapping.Wrap, text.TextWrapping));
+				foreach (double width in new[] { 460.0, 820.0 })
+				{
+					window.Width = width;
+					window.UpdateLayout();
+					Assert.True(notice.Bounds.Width > 0 && notice.Bounds.Width <= window.Width);
+					foreach (TextBlock text in notice.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible && !string.IsNullOrEmpty(text.Text)))
+					{
+						Assert.Equal(Avalonia.Media.TextWrapping.Wrap, text.TextWrapping);
+						Point origin = Assert.IsType<Point>(text.TranslatePoint(default, notice));
+						Assert.True(origin.X + text.Bounds.Width <= notice.Bounds.Width - 10, "Notice text must retain a right inset.");
+						Assert.True(origin.Y + text.Bounds.Height <= notice.Bounds.Height - 10, "Notice text must retain a bottom inset.");
+						Assert.True(text.TextLayout.Height <= text.Bounds.Height + 1, "All wrapped notice lines must fit.");
+					}
+				}
 				Assert.Empty(coordinator.Enqueued);
 
 				leg.SelectedWorkspace = differentStream;

@@ -7,11 +7,13 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Perforce;
+using FluentAvalonia.Styling;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealToolbox;
 using UnrealToolbox.Plugins.UnrealOnboard;
@@ -670,19 +672,29 @@ namespace UnrealToolbox.Tests
 			DeployLeg leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider, connections: config);
 			leg.Client = "manual-client";
 			leg.Root = Path.Combine(Path.GetTempPath(), "manual-root");
-			DeployLegView view = new DeployLegView { DataContext = leg };
-			ComboBox picker = Assert.IsType<ComboBox>(view.FindControl<ComboBox>("PerforceConnections"));
-			PerforceConnectionEntry choice = Assert.Single(leg.Connections.Where(connection => connection.ServerAndPort == selected.ServerAndPort));
-			picker.SelectedItem = choice;
-			await WaitForWorkspacesAsync(leg, provider, 1);
-			Assert.Equal((selected.ServerAndPort, selected.UserName), provider.RequestedConnection);
-			Assert.Equal(selected.UserName, leg.User);
-			Assert.Equal("manual-client", leg.Client);
-			Assert.Equal(Path.Combine(Path.GetTempPath(), "manual-root"), leg.Root);
-			Assert.True(Assert.IsType<TextBox>(view.FindControl<TextBox>("PerforceUser")).IsReadOnly);
-			leg.RefreshWorkspacesCommand.Execute(null);
-			await WaitForWorkspacesAsync(leg, provider, 2);
-			Assert.Equal((selected.ServerAndPort, selected.UserName), provider.RequestedConnection);
+			Application app = Assert.IsAssignableFrom<Application>(Application.Current);
+			FluentAvaloniaTheme theme = new FluentAvaloniaTheme();
+			app.Styles.Add(theme);
+			try
+			{
+				DeployLegView view = new DeployLegView { DataContext = leg };
+				ComboBox picker = Assert.IsType<ComboBox>(view.FindControl<ComboBox>("PerforceConnections"));
+				PerforceConnectionEntry choice = Assert.Single(leg.Connections.Where(connection => connection.ServerAndPort == selected.ServerAndPort));
+				picker.SelectedItem = choice;
+				await WaitForWorkspacesAsync(leg, provider, 1);
+				Assert.Equal((selected.ServerAndPort, selected.UserName), provider.RequestedConnection);
+				Assert.Equal(selected.UserName, leg.User);
+				Assert.Equal("manual-client", leg.Client);
+				Assert.Equal(Path.Combine(Path.GetTempPath(), "manual-root"), leg.Root);
+				Assert.True(Assert.IsType<TextBox>(view.FindControl<TextBox>("PerforceUser")).IsReadOnly);
+				leg.RefreshWorkspacesCommand.Execute(null);
+				await WaitForWorkspacesAsync(leg, provider, 2);
+				Assert.Equal((selected.ServerAndPort, selected.UserName), provider.RequestedConnection);
+			}
+			finally
+			{
+				app.Styles.Remove(theme);
+			}
 		}
 
 		[Fact]

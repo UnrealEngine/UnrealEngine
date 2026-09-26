@@ -5,6 +5,7 @@
              xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
              xmlns:toolbox="using:UnrealToolbox"
              xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:uip="using:FluentAvalonia.UI.Controls.Primitives"
              mc:Ignorable="d" d:DesignWidth="420" d:DesignHeight="320"
              x:Class="UnrealToolbox.Plugins.UnrealOnboard.DeployLegView"
              x:DataType="local:DeployLeg">
@@ -23,6 +24,27 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardTheme.axaml"/>
       </ResourceDictionary.MergedDictionaries>
+      <SolidColorBrush x:Key="WorkspaceReuseWarningFill" Color="{DynamicResource SystemFillColorCaution}" Opacity="0.08"/>
+      <SolidColorBrush x:Key="WorkspaceReuseWarningBorder" Color="{DynamicResource SystemFillColorCaution}" Opacity="0.5"/>
+      <SolidColorBrush x:Key="WorkspaceReuseCriticalFill" Color="{DynamicResource SystemFillColorCritical}" Opacity="0.08"/>
+      <SolidColorBrush x:Key="WorkspaceReuseCriticalBorder" Color="{DynamicResource SystemFillColorCritical}" Opacity="0.5"/>
+      <ControlTheme x:Key="WorkspaceReuseNoticeTheme" TargetType="ui:FAInfoBar" BasedOn="{StaticResource {x:Type ui:FAInfoBar}}">
+        <Setter Property="CornerRadius" Value="12"/>
+        <Style Selector="^:warning /template/ Border#ContentRoot">
+          <Setter Property="Background" Value="{DynamicResource WorkspaceReuseWarningFill}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource WorkspaceReuseWarningBorder}"/>
+          <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style Selector="^:error /template/ Border#ContentRoot">
+          <Setter Property="Background" Value="{DynamicResource WorkspaceReuseCriticalFill}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource WorkspaceReuseCriticalBorder}"/>
+          <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style Selector="^:not(:hidden) /template/ uip|FAInfoBarPanel">
+          <Setter Property="VerticalOrientationPadding" Value="0 12 0 8"/>
+          <Setter Property="Margin" Value="0 0 12 0"/>
+        </Style>
+      </ControlTheme>
     </ResourceDictionary>
   </UserControl.Resources>
 
@@ -138,8 +160,9 @@
         </TabItem>
       </TabControl>
       <ui:FAInfoBar x:Name="WorkspaceReuseNotice" IsOpen="{Binding IsReusingWorkspace}" IsClosable="False"
-                    Classes.blocked="{Binding IsWorkspaceReuseBlocked}" Title="{Binding WorkspaceReuseTitle}">
-        <StackPanel Spacing="8">
+                    Classes.blocked="{Binding IsWorkspaceReuseBlocked}" Title="{Binding WorkspaceReuseTitle}"
+                    Theme="{StaticResource WorkspaceReuseNoticeTheme}">
+        <StackPanel Spacing="8" Margin="0 0 12 12">
           <StackPanel Spacing="2">
             <TextBlock Text="{Binding WorkspaceCheck.Workspace.Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding WorkspaceCheck.Workspace.Root}" TextWrapping="Wrap" FontSize="12"/>
