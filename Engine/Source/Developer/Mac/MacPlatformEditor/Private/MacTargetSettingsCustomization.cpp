@@ -155,13 +155,17 @@ static FText GetFriendlyNameFromRHINameMac(FName InRHIName)
 		FriendlyRHIName = LOCTEXT("MetalMobile", "Mac Metal High-End Mobile Preview (Mobile Preview)");
 		break;
 	case SP_VULKAN_SM5:
+	case SP_VULKAN_SM5_LINUX:
 	case SP_VULKAN_SM5_ANDROID:
 		FriendlyRHIName = LOCTEXT("VulkanSM5", "Vulkan (SM5)");
 		break;
 	case SP_VULKAN_SM6:
+	case SP_VULKAN_SM6_LINUX:
+	case SP_VULKAN_SM6_ANDROID:
 		FriendlyRHIName = LOCTEXT("VulkanSM6", "Vulkan (SM6)");
 		break;
 	case SP_VULKAN_PCES3_1:
+	case SP_VULKAN_ES3_1_LINUX:
 	case SP_VULKAN_ES3_1_ANDROID:
 		FriendlyRHIName = LOCTEXT("VulkanMobile", "Vulkan (Mobile)");
 		break;

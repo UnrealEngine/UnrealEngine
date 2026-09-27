@@ -90,7 +90,7 @@ UMaterialStatsOptions::UMaterialStatsOptions(const FObjectInitializer& ObjectIni
 #elif PLATFORM_MAC
 	bPlatformUsed[SP_METAL_ES3_1_IOS] = 1;
 #elif PLATFORM_LINUX
-	bPlatformUsed[SP_VULKAN_PCES3_1] = 1;
+	bPlatformUsed[SP_VULKAN_ES3_1_LINUX] = 1;
 #endif
 
 	bMaterialQualityUsed[EMaterialQualityLevel::High] = 1;

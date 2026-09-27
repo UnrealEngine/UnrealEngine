@@ -553,7 +553,7 @@ void URendererSettings::CheckForMissingShaderModels()
 		// Gather all Linux shader format settings
 		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("VulkanTargetedShaderFormats"), LinuxVulkanTargetedShaderFormats, GEngineIni);
 		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("TargetedRHIs"), LinuxTargetedRHIs, GEngineIni);
-		CopySM6Format(TEXT("SF_VULKAN_SM6"), LinuxTargetedRHIs, LinuxVulkanTargetedShaderFormats);
+		CopySM6Format(TEXT("SF_VULKAN_SM6_LINUX"), LinuxTargetedRHIs, LinuxVulkanTargetedShaderFormats);
 #elif PLATFORM_MAC
 		// TODO: Gather all Mac shader format settings
 		GConfig->GetArray(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("TargetedRHIs"), MacTargetedRHIs, GEngineIni);
@@ -567,7 +567,7 @@ void URendererSettings::CheckForMissingShaderModels()
 		const bool bProjectMissingWindowsVulkanSM6 = (bProjectUsesWindowsVulkan && !WindowsVulkanTargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6")));
 
 		const bool bProjectUsesLinuxVulkan = (LinuxTargetedRHIs.Num() > 0) || (LinuxVulkanTargetedShaderFormats.Num() > 0);
-		const bool bProjectMissingLinuxVulkanSM6 = (bProjectUsesLinuxVulkan && !LinuxVulkanTargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6")));
+		const bool bProjectMissingLinuxVulkanSM6 = (bProjectUsesLinuxVulkan && !LinuxVulkanTargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6_LINUX")));
 		
 		const bool bProjectUsesMetal = (MacTargetedRHIs.Num() > 0) || (MacTargetedShaderFormats.Num() > 0);
 		const bool bProjectMissingMacSM6 = (bProjectUsesMetal && !MacTargetedShaderFormats.Contains(TEXT("SF_METAL_SM6")));

@@ -917,7 +917,8 @@ bool FLevelEditorActionCallbacks::CanExecutePreviewPlatform(FPreviewPlatformInfo
 
 	// Disable shader format SF_VULKAN_SM5 when the preferred shader code format for preview platforms is DXBC (D3D11).
 	// Many features supported in Vulkan SM5 are not supported by D3D11, such as UAV limits.
-	if (NewPreviewPlatform.PreviewShaderFormatName == TEXT("SF_VULKAN_SM5") && GRHIGlobals.PreferredPreviewShaderCodeFormat == TEXT("DXBC"))
+	if ((NewPreviewPlatform.PreviewShaderFormatName == TEXT("SF_VULKAN_SM5") || NewPreviewPlatform.PreviewShaderFormatName == TEXT("SF_VULKAN_SM5_LINUX"))
+		&& GRHIGlobals.PreferredPreviewShaderCodeFormat == TEXT("DXBC"))
 	{
 		return false;
 	}

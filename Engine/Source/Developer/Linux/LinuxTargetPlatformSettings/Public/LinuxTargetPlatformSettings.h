@@ -117,9 +117,9 @@ public:
 		TLinuxTargetPlatformSettings::GetAllTargetedShaderFormats(TargetedShaderFormats);
 
 		// If we are targeting ES 2.0/3.1, we also must cook encoded HDR reflection captures
-		static FName NAME_SF_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
+		static FName NAME_SF_VULKAN_ES31_LINUX(TEXT("SF_VULKAN_ES31_LINUX"));
 		static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
-		bRequiresEncodedHDRReflectionCaptures = TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31)
+		bRequiresEncodedHDRReflectionCaptures = TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31_LINUX)
 			|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1);
 #endif // WITH_ENGINE
 	}
@@ -148,13 +148,13 @@ public:
 	{
 		if (!TProperties::IsServerOnly())
 		{
-			static FName NAME_VULKAN_SM5(TEXT("SF_VULKAN_SM5"));
-			static FName NAME_VULKAN_SM6(TEXT("SF_VULKAN_SM6"));
-			static FName NAME_VULKAN_ES31(TEXT("SF_VULKAN_ES31"));
+			static FName NAME_VULKAN_SM5_LINUX(TEXT("SF_VULKAN_SM5_LINUX"));
+			static FName NAME_VULKAN_SM6_LINUX(TEXT("SF_VULKAN_SM6_LINUX"));
+			static FName NAME_VULKAN_ES31_LINUX(TEXT("SF_VULKAN_ES31_LINUX"));
 
-			OutFormats.AddUnique(NAME_VULKAN_SM5);
-			OutFormats.AddUnique(NAME_VULKAN_SM6);
-			OutFormats.AddUnique(NAME_VULKAN_ES31);
+			OutFormats.AddUnique(NAME_VULKAN_SM5_LINUX);
+			OutFormats.AddUnique(NAME_VULKAN_SM6_LINUX);
+			OutFormats.AddUnique(NAME_VULKAN_ES31_LINUX);
 		}
 	}
 
@@ -173,7 +173,22 @@ public:
 			FString ShaderFormat = TargetedShaderFormats[ShaderFormatIdx];
 			if (PossibleShaderFormats.Contains(FName(*ShaderFormat)) == false)
 			{
-				TargetedShaderFormats.RemoveAt(ShaderFormatIdx);
+				// Provide a migration path for projects still using old shader format names
+				const FString LinuxShaderFormat = ShaderFormat + TEXT("_LINUX");
+				if (PossibleShaderFormats.Contains(FName(*LinuxShaderFormat)))
+				{
+					static bool bLogOnce = false;
+					if (!bLogOnce)
+					{
+						UE_LOGF(LogInit, Warning, "LinuxTargetPlatform.LinuxTargetSettings contains deprecated shader format name %ls.  Please update to %ls.", *ShaderFormat, *LinuxShaderFormat);
+						bLogOnce = true;
+					}
+					TargetedShaderFormats[ShaderFormatIdx] = LinuxShaderFormat;
+				}
+				else
+				{
+					TargetedShaderFormats.RemoveAt(ShaderFormatIdx);
+				}
 			}
 		}
 

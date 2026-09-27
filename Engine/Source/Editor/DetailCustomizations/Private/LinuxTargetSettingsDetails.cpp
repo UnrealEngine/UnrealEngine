@@ -59,15 +59,15 @@ static FText GetFriendlyNameFromLinuxShaderFormat(const FName InShaderFormat)
 	{
 		FriendlyRHIName = LOCTEXT("OpenGL3ES31", "OpenGL 3 (Mobile, Experimental)");
 	}
-	else if (InShaderFormat == NAME_VULKAN_ES3_1_ANDROID || InShaderFormat == NAME_VULKAN_ES3_1)
+	else if (InShaderFormat == NAME_VULKAN_ES3_1_ANDROID || InShaderFormat == NAME_VULKAN_ES3_1 || InShaderFormat == NAME_VULKAN_ES3_1_LINUX)
 	{
 		FriendlyRHIName = LOCTEXT("Vulkan ES31", "Vulkan Mobile (ES3.1)");
 	}
-	else if (InShaderFormat == NAME_VULKAN_SM5)
+	else if (InShaderFormat == NAME_VULKAN_SM5_LINUX)
 	{
 		FriendlyRHIName = LOCTEXT("VulkanSM5", "Vulkan Desktop (SM5)");
 	}
-	else if (InShaderFormat == NAME_VULKAN_SM6)
+	else if (InShaderFormat == NAME_VULKAN_SM6_LINUX)
 	{
 		FriendlyRHIName = LOCTEXT("VulkanSM6", "Vulkan Desktop (SM6)");
 	}

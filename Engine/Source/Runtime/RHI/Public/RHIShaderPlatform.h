@@ -40,10 +40,14 @@ enum EShaderPlatform : uint16
 	//---------------------------------------------------------------------------------
 	SP_VULKAN_SM5_ANDROID = SP_StaticPlatform_Last + 1,
 	SP_PCD3D_SM6          = SP_StaticPlatform_Last + 2,
+	SP_VULKAN_SM6_ANDROID = SP_StaticPlatform_Last + 3,
 	SP_VULKAN_SM6         = SP_StaticPlatform_Last + 4,
     SP_METAL_SM6          = SP_StaticPlatform_Last + 5,
     SP_METAL_SIM          = SP_StaticPlatform_Last + 6,
 	SP_METAL_SM6_IOS 	  = SP_StaticPlatform_Last + 7,
+	SP_VULKAN_ES3_1_LINUX = SP_StaticPlatform_Last + 8,
+	SP_VULKAN_SM5_LINUX   = SP_StaticPlatform_Last + 9,
+	SP_VULKAN_SM6_LINUX   = SP_StaticPlatform_Last + 10,
 
 	SP_CUSTOM_PLATFORM_FIRST,
 	SP_CUSTOM_PLATFORM_LAST = (SP_CUSTOM_PLATFORM_FIRST + 100),

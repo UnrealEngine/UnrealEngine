@@ -59,6 +59,8 @@ public:
 	// FWindowsTime::Cycles64() is QueryPerformanceCounter, so the timestamp is already in cycles.
 	static uint64 CalibratedTimestampToCycles64(uint64 Timestamp) { return Timestamp; }
 
+	static void SetupFeatureLevels(TArrayView<EShaderPlatform> ShaderPlatformForFeatureLevel);
+
 private:
 	static bool bAttemptedLoad;
 };

@@ -996,7 +996,8 @@ static bool BuildShaderOutputFromSpirv(
 	}
 
 	// For Android run an additional pass to patch spirv to be compatible across drivers
-	if (InternalState.IsAndroid())
+	// NOTE: Don't apply these to SM6 passes, those drivers should be recent enough to handle these issues
+	if (InternalState.IsAndroid() && !InternalState.IsSM6())
 	{
 		const char* OptArgs[] = {
 			"--android-driver-patch",
@@ -1480,8 +1481,18 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	else if (InternalState.IsSM6())
 	{
 		Input.Environment.SetDefine(TEXT("VULKAN_PROFILE_SM6"), 1);
-		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), 1);
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT"), true);
+
+		// Only use relaxed precision on mobile platforms
+		if (InternalState.IsAndroid())
+		{
+			// :todo-jn: Would need to clean up some min16float issues in code that was never reached before
+			// Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
+		}
+		else
+		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), 1);
+		}
 	}
 	else if (InternalState.IsSM5())
 	{
@@ -1497,7 +1508,7 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 
 	// Relaxed-precision (mediump) LDR material texture samplers on mobile and PC Vulkan ES3.1. This is independent of FORCE_FLOATS / PLATFORM_SUPPORTS_RELAXED_PRECISION
 	// min16float-typed images get RelaxedPrecision under DXC even when the material math runs full precision. Drives UE_LDR_TEXTURE_ELEMENT + the sample overloads (see Platform.ush)
-	if (InternalState.IsAndroid() || InternalState.IsMobileES31())
+	if ((InternalState.IsAndroid() || InternalState.IsMobileES31()) && !InternalState.IsSM6())
 	{
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION"), 1);
 	}
@@ -1535,9 +1546,9 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	Input.Environment.SetDefine(TEXT("BINDLESS_CBV_ARRAY_PREFIX"), FShaderParameterParser::kBindlessCBVArrayPrefix);
 	Input.Environment.SetDefine(TEXT("BINDLESS_SAMPLER_ARRAY_PREFIX"), FShaderParameterParser::kBindlessSamplerArrayPrefix);
 
-	if (InternalState.IsAndroid())
+	if (InternalState.IsAndroid() && InternalState.IsSM5())
 	{
-		// On most Android devices uint64_t is unsupported so we emulate as 2 uint32_t's 
+		// On most Android SM5 devices uint64_t is unsupported so we emulate as 2 uint32_t's 
 		Input.Environment.SetDefine(TEXT("EMULATE_VKDEVICEADRESS"), 1);
 	}
 

@@ -748,29 +748,29 @@ const TCHAR* FUnixPlatformMisc::GetNullRHIShaderFormat()
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("sm5")))
 	{
-		return TEXT("SF_VULKAN_SM5");
+		return TEXT("SF_VULKAN_SM5_LINUX");
 	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("sm6")))
 	{
-		return TEXT("SF_VULKAN_SM6");
+		return TEXT("SF_VULKAN_SM6_LINUX");
 	}
 	else
 	{
 		// Limit to the highest SM supported by the project
 		TArray<FString> TargetedShaderFormats;
 		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("TargetedRHIs"), TargetedShaderFormats, GEngineIni);
-		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6")))
+		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6_LINUX")))
 		{
-			return TEXT("SF_VULKAN_SM6");
+			return TEXT("SF_VULKAN_SM6_LINUX");
 		}
-		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM5")))
+		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM5_LINUX")))
 		{
-			return TEXT("SF_VULKAN_SM5");
+			return TEXT("SF_VULKAN_SM5_LINUX");
 		}
 	}
 
 	// Default to SM6
-	return TEXT("SF_VULKAN_SM6");
+	return TEXT("SF_VULKAN_SM6_LINUX");
 }
 
 #define CPUINFO_TOKENS                            \

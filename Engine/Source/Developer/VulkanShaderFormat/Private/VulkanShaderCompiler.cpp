@@ -21,25 +21,34 @@ inline bool IsVulkanShaderFormat(FName ShaderFormat)
 {
 	return ShaderFormat == NAME_VULKAN_ES3_1_ANDROID
 		|| ShaderFormat == NAME_VULKAN_ES3_1
+		|| ShaderFormat == NAME_VULKAN_ES3_1_LINUX
+		|| ShaderFormat == NAME_VULKAN_SM5_ANDROID
 		|| ShaderFormat == NAME_VULKAN_SM5
+		|| ShaderFormat == NAME_VULKAN_SM5_LINUX
+		|| ShaderFormat == NAME_VULKAN_SM6_ANDROID
 		|| ShaderFormat == NAME_VULKAN_SM6
-		|| ShaderFormat == NAME_VULKAN_SM5_ANDROID;
+		|| ShaderFormat == NAME_VULKAN_SM6_LINUX;
 }
 
 inline bool IsAndroidShaderFormat(FName ShaderFormat)
 {
 	return ShaderFormat == NAME_VULKAN_ES3_1_ANDROID
-		|| ShaderFormat == NAME_VULKAN_SM5_ANDROID;
+		|| ShaderFormat == NAME_VULKAN_SM5_ANDROID
+		|| ShaderFormat == NAME_VULKAN_SM6_ANDROID;
 }
 
 
 enum class EVulkanShaderVersion
 {
 	ES3_1,
+	ES3_1_LINUX,
 	ES3_1_ANDROID,
 	SM5,
+	SM5_LINUX,
 	SM5_ANDROID,
 	SM6,
+	SM6_LINUX,
+	SM6_ANDROID,
 	Invalid,
 };
 
@@ -55,21 +64,37 @@ class FVulkanShaderCompilerInternalState : public FSpirvShaderCompilerInternalSt
 		{
 			return EVulkanShaderVersion::ES3_1;
 		}
+		else if (Format == NAME_VULKAN_ES3_1_LINUX)
+		{
+			return EVulkanShaderVersion::ES3_1_LINUX;
+		}
 		else if (Format == NAME_VULKAN_ES3_1_ANDROID)
 		{
 			return EVulkanShaderVersion::ES3_1_ANDROID;
-		}
-		else if (Format == NAME_VULKAN_SM5_ANDROID)
-		{
-			return EVulkanShaderVersion::SM5_ANDROID;
 		}
 		else if (Format == NAME_VULKAN_SM5)
 		{
 			return EVulkanShaderVersion::SM5;
 		}
+		else if (Format == NAME_VULKAN_SM5_LINUX)
+		{
+			return EVulkanShaderVersion::SM5_LINUX;
+		}
+		else if (Format == NAME_VULKAN_SM5_ANDROID)
+		{
+			return EVulkanShaderVersion::SM5_ANDROID;
+		}
 		else if (Format == NAME_VULKAN_SM6)
 		{
 			return EVulkanShaderVersion::SM6;
+		}
+		else if (Format == NAME_VULKAN_SM6_LINUX)
+		{
+			return EVulkanShaderVersion::SM6_LINUX;
+		}
+		else if (Format == NAME_VULKAN_SM6_ANDROID)
+		{
+			return EVulkanShaderVersion::SM6_ANDROID;
 		}
 		else
 		{
@@ -85,7 +110,7 @@ public:
 	{
 		Version = FormatToVersion(Input.ShaderFormat);
 
-		if (Version == EVulkanShaderVersion::SM6)
+		if ((Version == EVulkanShaderVersion::SM6) || (Version == EVulkanShaderVersion::SM6_LINUX) || (Version == EVulkanShaderVersion::SM6_ANDROID))
 		{
 			MinimumTargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_3;
 		}
@@ -102,23 +127,23 @@ public:
 
 		bSupportsOfflineCompiler = 
 			Input.ShaderFormat == NAME_VULKAN_ES3_1_ANDROID ||
-			Input.ShaderFormat == NAME_VULKAN_ES3_1 ||
-			Input.ShaderFormat == NAME_VULKAN_SM5_ANDROID;;
+			Input.ShaderFormat == NAME_VULKAN_SM5_ANDROID ||
+			Input.ShaderFormat == NAME_VULKAN_SM6_ANDROID;
 	}
 
 	bool IsSM6() const override final
 	{
-		return (Version == EVulkanShaderVersion::SM6);
+		return (Version == EVulkanShaderVersion::SM6) || (Version == EVulkanShaderVersion::SM6_LINUX) || (Version == EVulkanShaderVersion::SM6_ANDROID);
 	}
 
 	bool IsSM5() const override final
 	{
-		return (Version == EVulkanShaderVersion::SM5) || (Version == EVulkanShaderVersion::SM5_ANDROID);
+		return (Version == EVulkanShaderVersion::SM5) || (Version == EVulkanShaderVersion::SM5_LINUX) || (Version == EVulkanShaderVersion::SM5_ANDROID);
 	}
 
 	bool IsMobileES31() const override final
 	{
-		return (Version == EVulkanShaderVersion::ES3_1 || Version == EVulkanShaderVersion::ES3_1_ANDROID);
+		return (Version == EVulkanShaderVersion::ES3_1) || (Version == EVulkanShaderVersion::ES3_1_LINUX) || (Version == EVulkanShaderVersion::ES3_1_ANDROID);
 	}
 
 	CrossCompiler::FShaderConductorOptions::ETargetEnvironment GetMinimumTargetEnvironment() const override final

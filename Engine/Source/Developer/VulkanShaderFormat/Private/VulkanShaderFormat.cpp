@@ -30,17 +30,17 @@ class FShaderFormatVulkan : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {
 	FGuid InternalGetVersion(FName Format) const
 	{
-		if (Format == NAME_VULKAN_SM6)
+		if (Format == NAME_VULKAN_SM6 || Format == NAME_VULKAN_SM6_LINUX || Format == NAME_VULKAN_SM6_ANDROID)
 		{
 			return UE_SHADER_VULKAN_SM6_VER;
 		}
 
-		if (Format == NAME_VULKAN_SM5 || Format == NAME_VULKAN_SM5_ANDROID)
+		if (Format == NAME_VULKAN_SM5 || Format == NAME_VULKAN_SM5_LINUX || Format == NAME_VULKAN_SM5_ANDROID)
 		{
 			return UE_SHADER_VULKAN_SM5_VER;
 		}
 
-		if (Format == NAME_VULKAN_ES3_1_ANDROID || Format == NAME_VULKAN_ES3_1)
+		if (Format == NAME_VULKAN_ES3_1_ANDROID || Format == NAME_VULKAN_ES3_1_LINUX || Format == NAME_VULKAN_ES3_1)
 		{
 			return UE_SHADER_VULKAN_ES3_1_VER;
 		}
@@ -72,11 +72,17 @@ public:
 	}
 	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const
 	{
-		OutFormats.Add(NAME_VULKAN_SM5);
 		OutFormats.Add(NAME_VULKAN_ES3_1_ANDROID);
-		OutFormats.Add(NAME_VULKAN_ES3_1);
 		OutFormats.Add(NAME_VULKAN_SM5_ANDROID);
+		OutFormats.Add(NAME_VULKAN_SM6_ANDROID);
+
+		OutFormats.Add(NAME_VULKAN_ES3_1);
+		OutFormats.Add(NAME_VULKAN_SM5);
 		OutFormats.Add(NAME_VULKAN_SM6);
+
+		OutFormats.Add(NAME_VULKAN_ES3_1_LINUX);
+		OutFormats.Add(NAME_VULKAN_SM5_LINUX);
+		OutFormats.Add(NAME_VULKAN_SM6_LINUX);
 	}
 
 	virtual void ModifyShaderCompilerInput(FShaderCompilerInput& Input) const override

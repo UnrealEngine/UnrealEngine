@@ -37,7 +37,7 @@ struct FShaderPlatformCachedIniValue
 		}
 
 		// if we are looking up our own platform, just use the current value, however
-		// ShaderPlatformToPlatformName can return the wrong platform than expected - for instance, Linux Vulkan will return Windows
+		// ShaderPlatformToPlatformName can return the wrong platform than expected - for instance, LinuxArm64 Vulkan will return Linux
 		// so instead of hitting an asser below, we detect that the request SP is the current SP, and use the CVar value that is set currently
 		if (IniPlatformName == FPlatformProperties::IniPlatformName() || ActualShaderPlatform == GMaxRHIShaderPlatform)
 		{
@@ -115,7 +115,7 @@ struct FTargetPlatformCachedIniValue
 	{
 		const EShaderPlatform EditorShaderPlatform = GetEditorShaderPlatform(ShaderPlatform);
 		const FName IniPlatformName = ShaderPlatformToPlatformName(EditorShaderPlatform);
-		// ShaderPlatformToPlatformName can return the wrong name for GMaxRHIShaderPlatform (e.g. Linux Vulkan → Windows), so treat that SP as current.
+		// ShaderPlatformToPlatformName can return the wrong name for GMaxRHIShaderPlatform (e.g. LinuxArm64 → Linux), so treat that SP as current.
 		const bool bIsCurrentPlatform = IniPlatformName == FName(FPlatformProperties::IniPlatformName()) || EditorShaderPlatform == GMaxRHIShaderPlatform;
 		return GetByIniPlatformName(IniPlatformName, bIsCurrentPlatform);
 	}

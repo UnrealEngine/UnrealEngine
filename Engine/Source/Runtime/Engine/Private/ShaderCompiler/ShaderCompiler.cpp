@@ -3570,7 +3570,7 @@ void GlobalBeginCompileShader(
 		Input.Environment.CompilerFlags.Add(CFLAG_ForceSpirvDebugInfo);
 	}
 
-	if (ShaderPlatform == SP_VULKAN_ES3_1_ANDROID || ShaderPlatform == SP_VULKAN_SM5_ANDROID)
+	if (IsVulkanPlatform(ShaderPlatform) && IsAndroidPlatform(ShaderPlatform))
 	{
 		bool bIsStripReflect = true;
 		GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bStripShaderReflection"), bIsStripReflect, GEngineIni);

@@ -988,7 +988,7 @@ inline bool IsConsolePlatform(const FStaticShaderPlatform Platform)
 // @todo: data drive uses of this function
 inline bool IsAndroidPlatform(const FStaticShaderPlatform Platform)
 {
-	return (Platform == SP_VULKAN_ES3_1_ANDROID) || (Platform == SP_VULKAN_SM5_ANDROID) || (Platform == SP_OPENGL_ES3_1_ANDROID);
+	return (Platform == SP_VULKAN_ES3_1_ANDROID) || (Platform == SP_VULKAN_SM5_ANDROID) || (Platform == SP_VULKAN_SM6_ANDROID) || (Platform == SP_OPENGL_ES3_1_ANDROID);
 }
 
 inline bool IsVulkanPlatform(const FStaticShaderPlatform Platform)
