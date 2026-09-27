@@ -174,7 +174,7 @@ public:
 	 * @param ComponentType If set, will only return components of this type.
 	 * @return The components in the actor.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ActorToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "ActorToolset")
 	static TArray<UActorComponent*> GetComponents(AActor* Actor, UClass* ComponentType = nullptr);
 
 	/**
@@ -184,7 +184,7 @@ public:
 	 * @param Name The name of the new component.
 	 * @return The newly added actor component.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "ActorToolset")
 	static UActorComponent* AddComponent(UObject* Owner, UClass* ComponentType, const FString& Name);
 
 	/**
@@ -220,7 +220,7 @@ public:
 	 * @param Actor The actor or Blueprint CDO to canonicalize.
 	 * @return The canonical state, as a JSON formatted string.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ActorToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "ActorToolset")
 	static FString GetCanonicalActorState(AActor* Actor);
 
 private:
