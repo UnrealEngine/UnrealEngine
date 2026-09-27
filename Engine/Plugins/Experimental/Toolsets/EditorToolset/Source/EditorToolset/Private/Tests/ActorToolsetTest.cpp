@@ -857,7 +857,7 @@ void FActorToolsetSpec::Define()
 			UActorComponent* NestedChild = Light
 				? UActorToolset::AddComponent(Light, UPointLightComponent::StaticClass(), TEXT("NestedLight"))
 				: nullptr;
-			if (TestNotNull(TEXT("Nested component added"), NestedChild))
+			if (TestNotNull(TEXT("Nested component added"), NestedChild) && NestedChild)
 			{
 				TestTrue(TEXT("Nested name matches"), NestedChild->GetName().Contains(TEXT("NestedLight")));
 			}
