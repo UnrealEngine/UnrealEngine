@@ -1012,8 +1012,12 @@ namespace uba
 		if (m_session.IsRemoteExecutionDisabled())
 			return 0;
 		// Stats are atomic — no lock needed.
-		// Only ready counts here — active processes are already executing somewhere and can't be picked up by a new helper.
-		return	AtomicStatsLoad(m_stats.readyRemoteCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)  + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount);
+		// This is the total number of remote cores wanted (coordinators compare it against cores they already hold), so it is
+		// ready remote-capable processes plus processes currently running on helpers. Use "running" (by helper location), not
+		// "active" (by capability) - active includes remote-capable processes running locally, which made farm machines keep
+		// requesting help they didn't need.
+		return	AtomicStatsLoad(m_stats.readyRemoteCount)   + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)   + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)   + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount) +
+				AtomicStatsLoad(m_stats.runningRemoteCount) + AtomicStatsLoad(m_stats.runningRemoteCrossArchCount) + AtomicStatsLoad(m_stats.runningRemoteCrossPlatformCount) + AtomicStatsLoad(m_stats.runningRemoteCrossArchAndPlatformCount);
 	}
 
 	void Scheduler::GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
