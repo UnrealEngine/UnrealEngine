@@ -6,7 +6,14 @@
 
 // Core
 #include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
+
+// Editor
+#include "Editor.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 // GameplayInsights
 #include "IGameplayProvider.h"
@@ -26,6 +33,59 @@
 #include "TraceServices/Model/AnalysisSession.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRewindDebuggerToolset, Log, All);
+
+static bool bEnableRewindDebuggerToolset = true;
+
+static void OnEnableRewindDebuggerToolsetChanged(IConsoleVariable* Variable)
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	if (URewindDebuggerToolset* Toolset = GEditor->GetEditorSubsystem<URewindDebuggerToolset>())
+	{
+		Toolset->SetToolsetEnabled(Variable->GetBool());
+	}
+}
+
+static FAutoConsoleVariableRef CVarEnableRewindDebuggerToolset(
+	TEXT("RewindDebuggerToolset.Enable"),
+	bEnableRewindDebuggerToolset,
+	TEXT("Enable or disable the RewindDebugger toolset registration. When disabled, RewindDebugger tools will not appear in the MCP tool list."),
+	FConsoleVariableDelegate::CreateStatic(&OnEnableRewindDebuggerToolsetChanged),
+	ECVF_Default);
+
+void URewindDebuggerToolset::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Collection.InitializeDependency<UToolsetRegistrySubsystem>();
+	SetToolsetEnabled(bEnableRewindDebuggerToolset);
+}
+
+void URewindDebuggerToolset::Deinitialize()
+{
+	SetToolsetEnabled(false);
+	Super::Deinitialize();
+}
+
+void URewindDebuggerToolset::SetToolsetEnabled(bool bEnabled)
+{
+	// RegisterToolsetClass returns void and can bail without registering, so assuming success
+	// here would latch the flag on and stop the guard below ever retrying.
+	if (bEnabled && !bToolsetRegistered)
+	{
+		UToolsetRegistry::RegisterToolsetClass(URewindDebuggerToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			URewindDebuggerToolset::StaticClass());
+	}
+	else if (!bEnabled && bToolsetRegistered)
+	{
+		UToolsetRegistry::UnregisterToolsetClass(URewindDebuggerToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			URewindDebuggerToolset::StaticClass());
+	}
+}
 
 static FString SerializeJsonObject(const TSharedRef<FJsonObject>& JsonObject)
 {

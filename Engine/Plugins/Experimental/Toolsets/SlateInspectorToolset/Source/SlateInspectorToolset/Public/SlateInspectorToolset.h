@@ -2,13 +2,17 @@
 
 #pragma once
 
+#include "EditorSubsystem.h"
 #include "Input/Events.h"
 #include "SlateInspectorToolsetTypes.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/ToolsetImage.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
 #include "Widgets/SWidget.h"
 
 #include "SlateInspectorToolset.generated.h"
+
+class FSubsystemCollectionBase;
 
 /** One enclosing UUserWidget in a resolved widget's outer chain. */
 USTRUCT(BlueprintType)
@@ -104,11 +108,17 @@ struct FSlateInspectorToolsetFormField
  * ProcessMouseButtonDownEvent, etc.).
  */
 UCLASS(BlueprintType, MinimalAPI)
-class USlateInspectorToolset : public UToolsetDefinition
+class USlateInspectorToolset : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
 public:
+
+	SLATEINSPECTORTOOLSET_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	SLATEINSPECTORTOOLSET_API virtual void Deinitialize() override;
+
+	/** Register or unregister the toolset at runtime. */
+	void SetToolsetEnabled(bool bEnabled);
 
 	/** Capture a Slate UI accessibility snapshot.  Use this to read the current
 	 * widget tree and discover refs for action tools (Click, Type, Hover, etc.).
@@ -291,11 +301,17 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SlateInspectorToolset")
 	static SLATEINSPECTORTOOLSET_API bool FillForm(const TArray<FSlateInspectorToolsetFormField>& Fields);
 
-	//~ Begin UToolsetDefinition Interface
+	//~ Begin IToolsetProvider Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
-	//~ End UToolsetDefinition Interface
+	//~ End IToolsetProvider Interface
 
 private:
+
+	/** Forwarded from FSlateApplication::OnPostTick to drive observer updates. */
+	void OnSlatePostTick(float DeltaTime);
+
+	/** Purges refs to widgets destroyed when a PIE session ends, so stale refs fail fast. */
+	void OnEndPIE(bool bIsSimulating);
 
 	/** Resolve a ref to a widget, logging a warning if it fails. */
 	static TSharedPtr<SWidget> ResolveRefOrWarn(const FString& Ref);
@@ -317,4 +333,12 @@ private:
 	static bool SimulateClick(const FString& Tool, const FString& Target, TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick,
 		const FModifierKeysState& ModifierKeys = FModifierKeysState(),
 		const FSlateInspectorToolsetNormalizedPoint& Position = FSlateInspectorToolsetNormalizedPoint());
+
+	bool bToolsetRegistered = false;
+
+	FDelegateHandle PostTickDelegateHandle;
+
+	FDelegateHandle EndPIEDelegateHandle;
+
+	FString RootObserverIdentifier;
 };

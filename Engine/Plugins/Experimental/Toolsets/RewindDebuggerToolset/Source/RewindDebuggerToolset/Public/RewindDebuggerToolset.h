@@ -2,9 +2,13 @@
 
 #pragma once
 
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "EditorSubsystem.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
 #include "RewindDebuggerToolset.generated.h"
+
+class FSubsystemCollectionBase;
 
 /**
  * Rewind Debugger recording inspection toolset.
@@ -34,11 +38,17 @@
  * engine-allocated ids stay well below that range.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class URewindDebuggerToolset : public UToolsetDefinition
+class URewindDebuggerToolset : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
 public:
+
+	REWINDDEBUGGERTOOLSET_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	REWINDDEBUGGERTOOLSET_API virtual void Deinitialize() override;
+
+	/** Register or unregister the toolset at runtime. */
+	void SetToolsetEnabled(bool bEnabled);
 
 	/** Returns the current Rewind Debugger session state.
 	 * Call this first to confirm a session is active before querying object data.
@@ -141,7 +151,11 @@ public:
 		const FString& Source,
 		const FString& EventId);
 
-	//~ Begin UToolsetDefinition Interface
+	//~ Begin IToolsetProvider Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
-	//~ End UToolsetDefinition Interface
+	//~ End IToolsetProvider Interface
+
+private:
+
+	bool bToolsetRegistered = false;
 };

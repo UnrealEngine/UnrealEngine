@@ -8,17 +8,112 @@
 #include "SlateInspectorToolsetSnapshotRenderer.h"
 #include "SlateInspectorToolsetUMGResolver.h"
 
+#include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/Events.h"
 #include "Layout/Clipping.h"
 #include "Layout/WidgetPath.h"
 #include "Logging/StructuredLog.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSlateInspectorToolset, Log, All);
+
+static bool bEnableSlateInspectorToolset = true;
+
+static void OnEnableSlateInspectorToolsetChanged(IConsoleVariable* Variable)
+{
+	if (GEditor == nullptr)
+	{
+		return;
+	}
+
+	if (USlateInspectorToolset* Toolset = GEditor->GetEditorSubsystem<USlateInspectorToolset>())
+	{
+		Toolset->SetToolsetEnabled(Variable->GetBool());
+	}
+}
+
+static FAutoConsoleVariableRef CVarEnableSlateInspectorToolset(
+	TEXT("SlateInspectorToolset.Enable"),
+	bEnableSlateInspectorToolset,
+	TEXT("Enable or disable SlateInspectorToolset registration. When disabled, its tools will not appear in the MCP tool list."),
+	FConsoleVariableDelegate::CreateStatic(&OnEnableSlateInspectorToolsetChanged),
+	ECVF_Default);
+
+void USlateInspectorToolset::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Collection.InitializeDependency<UToolsetRegistrySubsystem>();
+	SetToolsetEnabled(bEnableSlateInspectorToolset);
+
+	if (FSlateApplication::IsInitialized())
+	{
+		PostTickDelegateHandle = FSlateApplication::Get().OnPostTick().AddUObject(this, &USlateInspectorToolset::OnSlatePostTick);
+	}
+
+	// Create a shallow default root observer (depth 0: window names only).
+	// Use Observe() on specific windows or panels to drill deeper.
+	RootObserverIdentifier = FSlateInspectorToolsetObserverManager::Get().AddObserver(nullptr, 0);
+
+	EndPIEDelegateHandle = UE::Editor::PIE::OnEnd.AddUObject(this, &USlateInspectorToolset::OnEndPIE);
+}
+
+void USlateInspectorToolset::Deinitialize()
+{
+	UE::Editor::PIE::OnEnd.Remove(EndPIEDelegateHandle);
+	EndPIEDelegateHandle.Reset();
+
+	if (!RootObserverIdentifier.IsEmpty())
+	{
+		FSlateInspectorToolsetObserverManager::Get().RemoveObserver(RootObserverIdentifier);
+		RootObserverIdentifier.Empty();
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnPostTick().Remove(PostTickDelegateHandle);
+	}
+
+	SetToolsetEnabled(false);
+	Super::Deinitialize();
+}
+
+void USlateInspectorToolset::OnSlatePostTick(float DeltaTime)
+{
+	FSlateInspectorToolsetObserverManager::Get().Tick(DeltaTime);
+}
+
+void USlateInspectorToolset::OnEndPIE(bool bIsSimulating)
+{
+	// PIE teardown destroys game UMG widgets; purge their now-expired refs so a
+	// subsequent ResolveRef fails immediately instead of after the next periodic purge.
+	FSlateInspectorToolsetRefCache::Get().PurgeExpired();
+}
+
+void USlateInspectorToolset::SetToolsetEnabled(bool bEnabled)
+{
+	// RegisterToolsetClass returns void and can bail without registering, so assuming success
+	// here would latch the flag on and stop the guard below ever retrying.
+	if (bEnabled && !bToolsetRegistered)
+	{
+		UToolsetRegistry::RegisterToolsetClass(USlateInspectorToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			USlateInspectorToolset::StaticClass());
+	}
+	else if (!bEnabled && bToolsetRegistered)
+	{
+		UToolsetRegistry::UnregisterToolsetClass(USlateInspectorToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			USlateInspectorToolset::StaticClass());
+	}
+}
 
 namespace UE::SlateInspectorToolset::Private
 {
