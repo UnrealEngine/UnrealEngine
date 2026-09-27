@@ -77,7 +77,7 @@ public:
 	static UE_API UBlueprintGraphEditor* GetGraphEditor(UEdGraph* InGraph);
 
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	UE_API UEdGraph* GetGraph() const { return Graph; }
+	UE_API UEdGraph* GetGraph() const;
 
 	/**
 	 * Lists all nodes in the graph

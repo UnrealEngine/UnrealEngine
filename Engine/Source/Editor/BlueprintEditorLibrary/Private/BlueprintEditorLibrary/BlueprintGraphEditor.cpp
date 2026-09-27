@@ -163,6 +163,11 @@ UBlueprintGraphEditor* UBlueprintGraphEditor::GetGraphEditor(UEdGraph* InGraph)
 	return GraphEditor;
 }
 
+UEdGraph* UBlueprintGraphEditor::GetGraph() const
+{
+	return Graph;
+}
+
 void UBlueprintGraphEditor::ListAllNodes(TArray<UK2Node*>& OutNodes)
 {
 	if(!IsValid())
