@@ -245,7 +245,7 @@ FString UDataTableToolset::GetRows(UDataTable* DataTable, const TArray<FString>&
 			continue;
 		}
 		const TSharedRef<FJsonObject> RowResult = MakeShared<FJsonObject>();
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : RowObject->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowObject->Values)
 		{
 			if (Pair.Key == GNameColumn)
 			{
@@ -284,7 +284,7 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 			return;
 		}
 	}
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : RowsData->Values)
+	for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowsData->Values)
 	{
 		if (!Pair.Value.IsValid() || Pair.Value->Type != EJson::Object)
 		{
@@ -307,10 +307,10 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 	// Validate user-supplied keys against the schema. Deprecated columns are excluded from the
 	// schema and cannot be set. Case-insensitive to match GetSchema behaviour.
 	const TMap<FString, FString> ValidLower = GetSchemaLowerToKey(DataTable);
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : RowsData->Values)
+	for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowsData->Values)
 	{
 		TArray<FString> Invalid;
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& KeyValue : Pair.Value->AsObject()->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>> KeyValue : Pair.Value->AsObject()->Values)
 		{
 			if (!ValidLower.Contains(KeyValue.Key.ToLower()))
 			{
@@ -341,7 +341,7 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 		{
 			continue;
 		}
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : RowObject->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowObject->Values)
 		{
 			if (Pair.Key == GNameColumn)
 			{
@@ -368,7 +368,7 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 		{
 			continue;
 		}
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*RowValuesPtr)->AsObject()->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : (*RowValuesPtr)->AsObject()->Values)
 		{
 			const FString* ExportKey = SchemaLowerToExport.Find(Pair.Key.ToLower());
 			if (!ExportKey)
@@ -515,7 +515,7 @@ TSharedPtr<FJsonValue> UDataTableToolset::Canonicalize(UDataTable* DataTable)
 			continue;
 		}
 		const TSharedRef<FJsonObject> RowCopy = MakeShared<FJsonObject>();
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : RowObject->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowObject->Values)
 		{
 			if (Pair.Key != GNameColumn)
 			{

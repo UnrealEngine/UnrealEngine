@@ -2077,7 +2077,7 @@ void FBlueprintToolsetSpec::Define()
 			{
 				if (V.Name.EndsWith(TEXT(".CustomTimeDilation"))) { Found = &V; break; }
 			}
-			if (!TestNotNull(TEXT("Found qualified name"), Found)) { return; }
+			if (!TestNotNull(TEXT("Found qualified name"), Found) || !Found) { return; }
 			TestTrue(TEXT("Writable"), Found->bWritable);
 			UEdGraph* Graph = EventGraph(Blueprint);
 			UEdGraphNode* Getter = UBlueprintToolset::CreateNode(Graph, TEXT("Variables|Get") + Found->Name, FIntPoint(0, 0));

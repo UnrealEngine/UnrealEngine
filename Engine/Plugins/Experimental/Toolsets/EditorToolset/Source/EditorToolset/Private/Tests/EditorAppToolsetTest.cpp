@@ -470,7 +470,7 @@ void FEditorAppToolsetSpec::Define()
 		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
 
 		UEdGraph* EventGraph = Blueprint->UbergraphPages.Num() > 0 ? ToRawPtr(Blueprint->UbergraphPages[0]) : nullptr;
-		if (!TestNotNull("EventGraph", EventGraph))
+		if (!TestNotNull("EventGraph", EventGraph) || !EventGraph)
 		{
 			return;
 		}
