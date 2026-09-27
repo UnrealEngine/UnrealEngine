@@ -458,11 +458,13 @@ void UAssetToolset::UpdateMetadataTags(
 		return;
 	}
 	UEditorAssetSubsystem* Assets = UE::ToolsetRegistry::GetEditorAssetSubsystem();
-	for (const FAssetTagFilter& Tag : SetTags.Get(TArray<FAssetTagFilter>()))
+	const TArray<FAssetTagFilter> SetTagsToApply = SetTags.Get(TArray<FAssetTagFilter>());
+	for (const FAssetTagFilter& Tag : SetTagsToApply)
 	{
 		Assets->SetMetadataTag(Asset, FName(*Tag.Key), Tag.Value);
 	}
-	for (const FString& Tag : RemoveTags.Get(TArray<FString>()))
+	const TArray<FString> TagsToRemove = RemoveTags.Get(TArray<FString>());
+	for (const FString& Tag : TagsToRemove)
 	{
 		Assets->RemoveMetadataTag(Asset, FName(*Tag));
 	}

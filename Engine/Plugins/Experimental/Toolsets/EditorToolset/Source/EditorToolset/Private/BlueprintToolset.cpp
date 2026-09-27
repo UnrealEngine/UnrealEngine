@@ -2383,7 +2383,8 @@ void UBlueprintToolset::ArrangeGraphLayered(UEdGraph* Graph, TOptional<TArray<UE
 		if (bHasExecOutput && !bHasExecInput) { Entries.Add(Node); }
 	}
 	TArray<FString> PinnedPaths;
-	for (UEdGraphNode* Node : PinnedNodes.Get(TArray<UEdGraphNode*>()))
+	const TArray<UEdGraphNode*> PinnedNodesArray = PinnedNodes.Get(TArray<UEdGraphNode*>());
+	for (UEdGraphNode* Node : PinnedNodesArray)
 	{
 		if (Node) { PinnedPaths.Add(Node->GetPathName()); }
 	}
@@ -2470,7 +2471,7 @@ UEdGraphNode_Comment* UBlueprintToolset::AddCommentBox(UEdGraph* Graph, const FS
 		return nullptr;
 	}
 	UEdGraphNode_Comment* Comment = nullptr;
-	const TArray<UEdGraphNode*>& NodeArray = Nodes.Get(TArray<UEdGraphNode*>());
+	const TArray<UEdGraphNode*> NodeArray = Nodes.Get(TArray<UEdGraphNode*>());
 	if (!NodeArray.IsEmpty())
 	{
 		TArray<UK2Node*> K2Nodes;
