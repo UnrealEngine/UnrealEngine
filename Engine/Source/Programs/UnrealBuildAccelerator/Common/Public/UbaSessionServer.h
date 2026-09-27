@@ -135,6 +135,7 @@ namespace uba
 		class RemoteProcess;
 
 		RemoteProcess* DequeueProcess(ClientSession& session, u32 sessionId, u32 clientId);
+		void CallRemoteProcessReturnedEvent(const ProcessHandle* processes, u64 count);
 		void OnCancelled(RemoteProcess* process);
 		void OnRaceLost(RemoteProcess& process);
 		ProcessHandle ProcessRemoved(u32 processId);

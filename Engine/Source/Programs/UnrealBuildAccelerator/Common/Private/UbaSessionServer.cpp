@@ -126,6 +126,7 @@ namespace uba
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
 		Atomic<bool> m_cancelled = false;
+		bool m_returnPending = false; // Protected by m_remoteProcessAndSessionLock. Queued but not dequeueable until CallRemoteProcessReturnedEvent is done
 		bool m_canCrossArchitecture = false;
 		bool m_canCrossPlatform = false;
 		CrossCapabilities m_crossCapabilities = 0;
@@ -681,21 +682,23 @@ namespace uba
 		}
 
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
+		const tchar* returnReason = nullptr;
+		if (!m_remoteExecutionEnabled)
+			returnReason = TC("remote execution was disabled");
+		else if (!m_connectionCount)
+			returnReason = TC("there are no active connections");
+		remoteProcess->m_returnPending = returnReason != nullptr;
 		m_queuedRemoteProcesses.push_back(remoteProcess);
+		lock.Leave();
 
-		SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
-		if (m_remoteProcessReturnedEvent)
+		if (returnReason)
 		{
-			if (!m_remoteExecutionEnabled)
 			{
-				m_logger.Info(TC("Process queued for remote but remote execution was disabled, returning process to queue"));
-				m_remoteProcessReturnedEvent(*remoteProcess);
+				SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
+				if (m_remoteProcessReturnedEvent)
+					m_logger.Info(TC("Process queued for remote but %s, returning process to queue"), returnReason);
 			}
-			else if (!m_connectionCount)
-			{
-				m_logger.Info(TC("Process queued for remote but there are no active connections, returning process to queue"));
-				m_remoteProcessReturnedEvent(*remoteProcess);
-			}
+			CallRemoteProcessReturnedEvent(&h, 1);
 		}
 		return h;
 	}
@@ -1119,6 +1122,7 @@ namespace uba
 	void SessionServer::OnDisconnected(const Guid& clientUid, u32 clientId)
 	{
 		u32 returnCount = 0;
+		Vector<ProcessHandle> returnedProcesses;
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
 		for (auto it=m_activeRemoteProcesses.begin(); it!=m_activeRemoteProcesses.end();)
 		{
@@ -1144,9 +1148,8 @@ namespace uba
 			remoteProcess->m_sessionId = 0;
 			remoteProcess->m_arch = ProcessorArchitecture::Any;
 
-			SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
-			if (m_remoteProcessReturnedEvent)
-				m_remoteProcessReturnedEvent(*remoteProcess);
+			remoteProcess->m_returnPending = true;
+			returnedProcesses.push_back(m_queuedRemoteProcesses.front());
 		}
 
 		m_returnedRemoteProcessCount += returnCount;
@@ -1184,25 +1187,36 @@ namespace uba
 			m_logger.Info(TC("Client session %s (%s) disconnected. Returned %u process(s) to queue"), sessionName.data, GuidToString(clientUid).str, returnCount);
 		}
 
-		if (m_connectionCount)
-			return;
+		bool hasConnections = m_connectionCount != 0;
+		u64 queuedCount = m_queuedRemoteProcesses.size();
+		if (!hasConnections)
+		{
+			for (ProcessHandle& h : m_queuedRemoteProcesses)
+			{
+				auto& remoteProcess = *(RemoteProcess*)h.m_process;
+				if (remoteProcess.m_returnPending || remoteProcess.m_cancelled) // Pending ones are returned by whoever set the flag (including the loop above)
+					continue;
+				remoteProcess.m_returnPending = true;
+				returnedProcesses.push_back(h);
+			}
+		}
+		queueLock.Leave();
 
-		if (!m_queuedRemoteProcesses.empty())
+		if (!hasConnections && queuedCount)
 		{
 			SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
 			if (m_remoteProcessReturnedEvent)
-			{
-				m_logger.Info(TC("No client sessions connected and there are %llu processes left in the remote queue. Will return all queued remote processes"), m_queuedRemoteProcesses.size());
-				List<ProcessHandle> temp(m_queuedRemoteProcesses);
-				for (ProcessHandle& remoteProcess : temp)
-					m_remoteProcessReturnedEvent(*remoteProcess.m_process);
-			}
+				m_logger.Info(TC("No client sessions connected and there are %llu processes left in the remote queue. Will return all queued remote processes"), queuedCount);
 			else
-			{
-				m_logger.Info(TC("No client sessions connected and there are %llu processes left in the remote queue. processes will be picked up when remote connection is established"), m_queuedRemoteProcesses.size());
-			}
+				m_logger.Info(TC("No client sessions connected and there are %llu processes left in the remote queue. processes will be picked up when remote connection is established"), queuedCount);
 		}
 
+		CallRemoteProcessReturnedEvent(returnedProcesses.data(), returnedProcesses.size());
+
+		if (hasConnections)
+			return;
+
+		queueLock.Enter();
 		if (m_activeRemoteProcesses.empty())
 			return;
 
@@ -2203,12 +2217,11 @@ namespace uba
 					process->m_clientId = ~0u;
 					process->m_sessionId = 0;
 					process->m_arch = ProcessorArchitecture::Any;
+					process->m_returnPending = true;
 					m_queuedRemoteProcesses.push_front(h);
 					returnLock.Leave();
 
-					SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
-					if (m_remoteProcessReturnedEvent)
-						m_remoteProcessReturnedEvent(*process);
+					CallRemoteProcessReturnedEvent(&h, 1);
 				};
 
 			// Returning is not an option for failures that will fail the same way every time. The scheduler puts a returned
@@ -2565,8 +2578,9 @@ namespace uba
 		{
 			m_trace.ProcessReturned(process->m_processId, TCV("speedtest"));
 			process->m_exitCode = 0;
-			process->m_server = nullptr;
+			process->m_server = nullptr; // Must be cleared inside lock or a Cancel could run OnCancelled and free the session slot a second time
 			process->m_done.Set();
+			cs2.Leave();
 			process->CallProcessExit(h);
 			return true;
 		}
@@ -2580,11 +2594,11 @@ namespace uba
 		process->m_arch = ProcessorArchitecture::Any;
 
 		m_trace.ProcessReturned(process->m_processId, reason);
+		process->m_returnPending = true;
 		m_queuedRemoteProcesses.push_front(h);
+		cs2.Leave();
 
-		SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock2);
-		if (m_remoteProcessReturnedEvent)
-			m_remoteProcessReturnedEvent(*process);
+		CallRemoteProcessReturnedEvent(&h, 1);
 		return true;
 	}
 
@@ -3016,11 +3030,16 @@ namespace uba
 				return nullptr;
 			}
 
-			while (!m_queuedRemoteProcesses.empty())
+			for (auto it=m_queuedRemoteProcesses.begin(); it!=m_queuedRemoteProcesses.end();)
 			{
-				auto processHandle = m_queuedRemoteProcesses.front();
-				auto process = (RemoteProcess*)processHandle.m_process;
-				m_queuedRemoteProcesses.pop_front();
+				auto process = (RemoteProcess*)it->m_process;
+				if (process->m_returnPending) // Scheduler has not been told yet it was returned. Handing it out now can let it come back again while first return is in flight
+				{
+					++it;
+					continue;
+				}
+				auto processHandle = *it;
+				it = m_queuedRemoteProcesses.erase(it);
 				if (process->m_cancelled)
 					continue;
 				
@@ -3046,6 +3065,23 @@ namespace uba
 			m_remoteProcessSlotAvailableEvent(session.os, session.isArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64);
 			hasCalledCallback = true;
 		}
+	}
+
+	void SessionServer::CallRemoteProcessReturnedEvent(const ProcessHandle* processes, u64 count)
+	{
+		// Must not be called while holding m_remoteProcessAndSessionLock. Scheduler's racing watchdog holds m_racingProcessesLock
+		// while waiting for a cancelled local racing process, and that process's exit needs m_remoteProcessAndSessionLock (see RunProcessRacing)
+		// Processes are queued with m_returnPending set so DequeueProcess can't hand them out before the event has had a chance to cancel them
+		{
+			SCOPED_READ_LOCK(m_remoteProcessReturnedEventLock, lock);
+			if (m_remoteProcessReturnedEvent)
+				for (u64 i=0; i!=count; ++i)
+					m_remoteProcessReturnedEvent(*processes[i].m_process);
+		}
+
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
+		for (u64 i=0; i!=count; ++i)
+			((RemoteProcess*)processes[i].m_process)->m_returnPending = false;
 	}
 
 	bool SessionServer::GetProcessMachineKind(const Process& process, OperatingSystem& outOs, ProcessorArchitecture& outArch)

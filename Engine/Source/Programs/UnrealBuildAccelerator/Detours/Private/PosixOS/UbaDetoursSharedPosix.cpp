@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UbaWatchDogPosix.h"
 #include "UbaDetoursSharedPosix.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursFileMappingTable.h"
@@ -11,6 +10,7 @@
 #include "UbaProtocol.h"
 #include "UbaStringBuffer.h"
 #include "UbaPathUtils.h"
+#include "UbaWatchDogPosix.h"
 #include "UbaDetoursRealPosix.h"
 #if PLATFORM_LINUX
 #include "UbaLinuxRawSyscall.h"
