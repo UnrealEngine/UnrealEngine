@@ -2,18 +2,12 @@
 
 #include "CurveAtlasToolset.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetToolsModule.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Factories/CurveFactory.h"
 #include "Factories/CurveLinearColorAtlasFactory.h"
-#include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Modules/ModuleManager.h"
-#include "ToolsetRegistry/ToolsetLibrary.h"
-#include "UObject/SoftObjectPath.h"
-#include "UObject/TopLevelAssetPath.h"
+#include "ToolsetRegistry/AssetHelpers.h"
 
 namespace CurveAtlasToolsetPrivate
 {
@@ -27,45 +21,6 @@ namespace CurveAtlasToolsetPrivate
 		"EColorCurveChannel must cover exactly the channels of UCurveLinearColor::FloatCurves.");
 
 	const TCHAR* const ChannelKeysHint = TEXT("Read this gradient with GetChannelKeys instead.");
-
-	/** Creates an asset with the given factory. Raises and returns null on any failure. */
-	UObject* CreateAsset(
-		const FString& FolderPath, const FString& AssetName, UClass* AssetClass, UFactory* Factory)
-	{
-		if (FolderPath.IsEmpty() || AssetName.IsEmpty())
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("FolderPath and AssetName must not be empty."));
-			return nullptr;
-		}
-
-		if (!UToolsetLibrary::ValidateAssetPath(FolderPath))
-		{
-			return nullptr;
-		}
-
-		const FTopLevelAssetPath AssetPath(FName(*(FolderPath / AssetName)), FName(*AssetName));
-		const FSoftObjectPath ObjectPath(AssetPath);
-
-		const FAssetRegistryModule& AssetRegistryModule =
-			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		if (AssetRegistryModule.Get().GetAssetByObjectPath(ObjectPath).IsValid())
-		{
-			UKismetSystemLibrary::RaiseScriptError(
-				FString::Printf(TEXT("An asset already exists at %s."), *ObjectPath.ToString()));
-			return nullptr;
-		}
-
-		IAssetTools& AssetTools =
-			FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		UObject* NewAsset = AssetTools.CreateAsset(AssetName, FolderPath, AssetClass, Factory);
-		if (!NewAsset)
-		{
-			// CreateAsset reports nothing of its own when it rejects the name.
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Failed to create an asset at %s."), *ObjectPath.ToString()));
-		}
-		return NewAsset;
-	}
 
 	/** EColorCurveChannel values are the R, G, B, A index order of UCurveLinearColor::FloatCurves. */
 	FRichCurve& ChannelCurve(UCurveLinearColor* Gradient, EColorCurveChannel Channel)
@@ -130,8 +85,6 @@ namespace CurveAtlasToolsetPrivate
 UCurveLinearColorAtlas* UCurveAtlasToolset::CreateAtlas(
 	const FString& FolderPath, const FString& AssetName, int32 TextureSize)
 {
-	using namespace CurveAtlasToolsetPrivate;
-
 	if (TextureSize < 2)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -143,7 +96,7 @@ UCurveLinearColorAtlas* UCurveAtlasToolset::CreateAtlas(
 	Factory->Width = TextureSize;
 
 	return Cast<UCurveLinearColorAtlas>(
-		CreateAsset(FolderPath, AssetName, UCurveLinearColorAtlas::StaticClass(), Factory));
+		UE::ToolsetRegistry::CreateAsset(FolderPath, AssetName, UCurveLinearColorAtlas::StaticClass(), Factory));
 }
 
 TArray<UCurveLinearColor*> UCurveAtlasToolset::GetGradients(UCurveLinearColorAtlas* Atlas)
@@ -261,9 +214,7 @@ void UCurveAtlasToolset::RemoveGradient(UCurveLinearColorAtlas* Atlas, UCurveLin
 
 UCurveLinearColor* UCurveAtlasToolset::CreateGradient(const FString& FolderPath, const FString& AssetName)
 {
-	using namespace CurveAtlasToolsetPrivate;
-
-	return Cast<UCurveLinearColor>(CreateAsset(
+	return Cast<UCurveLinearColor>(UE::ToolsetRegistry::CreateAsset(
 		FolderPath, AssetName, UCurveLinearColor::StaticClass(), NewObject<UCurveLinearColorFactory>()));
 }
 

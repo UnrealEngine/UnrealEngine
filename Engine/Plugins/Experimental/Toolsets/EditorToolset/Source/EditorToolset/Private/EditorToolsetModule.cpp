@@ -3,9 +3,25 @@
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
+#include "ActorToolset.h"
+#include "AssetToolset.h"
+#include "BlueprintToolset.h"
 #include "CurveAtlasToolset.h"
+#include "CurveTableToolset.h"
+#include "DataAssetToolset.h"
+#include "DataTableToolset.h"
 #include "EditorAppToolset.h"
+#include "LevelToolset.h"
+#include "MaterialInstanceToolset.h"
+#include "MaterialToolset.h"
+#include "ObjectToolset.h"
+#include "PrimitiveToolset.h"
+#include "SkeletalMeshToolset.h"
+#include "SoundWaveToolset.h"
 #include "SourceControlToolset.h"
+#include "StaticMeshToolset.h"
+#include "StringTableToolset.h"
+#include "TextureToolset.h"
 #include "UndoHistoryToolset.h"
 #include "UserDefinedEnumToolset.h"
 #include "UserDefinedStructToolset.h"
@@ -16,9 +32,25 @@ class FEditorToolsetModule : public IModuleInterface
 {
 	void StartupModule()
 	{
+		UToolsetRegistry::RegisterToolsetClass(UActorToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UAssetToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UBlueprintToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UCurveAtlasToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UCurveTableToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UDataAssetToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UDataTableToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(ULevelToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UMaterialInstanceToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UMaterialToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UObjectToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UPrimitiveToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(USkeletalMeshToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(USoundWaveToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(USourceControlToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UStaticMeshToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UStringTableToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UTextureToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUndoHistoryToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUserDefinedStructToolset::StaticClass());
@@ -29,9 +61,25 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedStructToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UUndoHistoryToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UTextureToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UStringTableToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UStaticMeshToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(USourceControlToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(USoundWaveToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(USkeletalMeshToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UPrimitiveToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UObjectToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UMaterialToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UMaterialInstanceToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(ULevelToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UEditorAppToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UDataTableToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UDataAssetToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UCurveTableToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UCurveAtlasToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UBlueprintToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UAssetToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UActorToolset::StaticClass());
 	}
 };
 

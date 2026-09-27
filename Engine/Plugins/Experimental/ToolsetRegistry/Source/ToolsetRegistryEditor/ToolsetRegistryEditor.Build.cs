@@ -29,6 +29,7 @@ public class ToolsetRegistryEditor : ModuleRules
 			{
 				"Core",
 				"ToolsetRegistry",
+				"AsyncFunctionResult",
 			}
 			);
 
@@ -38,7 +39,6 @@ public class ToolsetRegistryEditor : ModuleRules
 			{
 				"AssetRegistry",
 				"AssetTools",
-				"AsyncFunctionResult",
 				"ClassViewer",
 				"ContentBrowserData",
 				"CoreUObject",
@@ -48,6 +48,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				"EditorSubsystem",
 				"Engine",
 				"FileSandboxCore",
+				"InterchangeEngine",
 				"Json",
 				"JsonUtilities",
 				"JsonUtilitiesEditor",

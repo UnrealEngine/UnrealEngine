@@ -15,6 +15,8 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "Misc/AssertionMacros.h"
@@ -953,3 +955,4 @@ FString UToolsetLibrary::ConvertToVirtualPath(const FString& Path)
 	}
 	return Path;
 }
+

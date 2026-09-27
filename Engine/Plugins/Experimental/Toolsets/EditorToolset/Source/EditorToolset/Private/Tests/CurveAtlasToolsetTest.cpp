@@ -2,45 +2,31 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-#include "HAL/FileManager.h"
-#include "EditorAssetLibrary.h"
-#include "Engine/Engine.h"
 #include "Math/Float16Color.h"
-#include "UObject/Package.h"
 
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "CurveAtlasToolset.h"
+#include "Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace CurveAtlasToolsetTest
 {
-	/* RAII sandbox giving one test a writable, mounted content root for the atlas and gradient
-	 * assets it creates. Mounts /CurveAtlasToolsetTest/ on the project's automation-transient dir
-	 * so the toolset's CreateAsset resolves to a writable location, and deletes tracked assets on
-	 * destruction. Nothing is ever saved, so cleanup acts on in-memory packages only.
+	/* Sandbox giving one test a writable, mounted content root for the atlas and gradient assets
+	 * it creates, via the shared FTestAssetSandbox (directory-delete cleanup).
 	 */
-	class FCurveAssetSandbox
+	class FCurveAssetSandbox : public FTestAssetSandbox
 	{
 	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/CurveAtlasToolsetTest/"); }
+		FCurveAssetSandbox() : FTestAssetSandbox(TEXT("CurveAtlasToolsetTest")) {}
 
-		FCurveAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("CurveAtlasToolset");
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FCurveAssetSandbox()
+		~FCurveAssetSandbox() override
 		{
 			// Drop atlas-to-gradient references first: an atlas holds a curve-update delegate on
-			// every gradient it contains, including ones already removed from its array.
+			// every gradient it contains, including ones already removed from its array. Must run
+			// before the base class destructor deletes the underlying assets.
 			for (const TWeakObjectPtr<UCurveLinearColorAtlas>& Atlas : Atlases)
 			{
 				if (UCurveLinearColorAtlas* Live = Atlas.Get())
@@ -48,39 +34,22 @@ namespace CurveAtlasToolsetTest
 					Live->GradientCurves.Reset();
 				}
 			}
-			for (const FString& Path : Created)
-			{
-				UEditorAssetLibrary::DeleteAsset(Path);
-			}
-			// Collect the deleted packages before the root goes away; unmounting with packages
-			// still live under it makes later name resolution fail for the rest of the run.
-			GEngine->ForceGarbageCollection(true);
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
 		}
 
 		FCurveAssetSandbox(const FCurveAssetSandbox&) = delete;
 		FCurveAssetSandbox& operator=(const FCurveAssetSandbox&) = delete;
 
-		/** Folder, under the mounted root, that created assets live in. */
-		FString Folder() const { return FString(GetMountPoint()).LeftChop(1); }
-
-		/** A unique asset name so each created asset is isolated from the others. */
-		static FString UniqueName(const TCHAR* Prefix)
-		{
-			return FString::Printf(TEXT("%s_%s"), Prefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		}
-
 		UCurveLinearColorAtlas* CreateAtlas(int32 TextureSize = 64)
 		{
 			UCurveLinearColorAtlas* Atlas =
-				Track(UCurveAtlasToolset::CreateAtlas(Folder(), UniqueName(TEXT("Atlas")), TextureSize));
+				UCurveAtlasToolset::CreateAtlas(Folder(), UniqueName(TEXT("Atlas")), TextureSize);
 			Atlases.Add(Atlas);
 			return Atlas;
 		}
 
 		UCurveLinearColor* CreateGradient()
 		{
-			return Track(UCurveAtlasToolset::CreateGradient(Folder(), UniqueName(TEXT("Gradient"))));
+			return UCurveAtlasToolset::CreateGradient(Folder(), UniqueName(TEXT("Gradient")));
 		}
 
 		/** Creates a two-stop linear black-to-white gradient, keeping the factory's opaque alpha keys. */
@@ -171,19 +140,7 @@ namespace CurveAtlasToolsetTest
 		}
 
 	private:
-		template <typename AssetType>
-		AssetType* Track(AssetType* Asset)
-		{
-			if (Asset && Asset->GetPackage())
-			{
-				Created.Add(Asset->GetPackage()->GetName());
-			}
-			return Asset;
-		}
-
-		TArray<FString> Created;
 		TArray<TWeakObjectPtr<UCurveLinearColorAtlas>> Atlases;
-		FString MountDir;
 	};
 }
 

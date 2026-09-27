@@ -2,80 +2,28 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-#include "HAL/FileManager.h"
-#include "Engine/Engine.h"
-#include "ObjectTools.h"
 #include "UObject/Package.h"
 
 #include "Engine/UserDefinedEnum.h"
 #include "UserDefinedEnumToolset.h"
+#include "Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UserDefinedEnumToolsetTest
 {
-	/* RAII sandbox giving tests a writable, mounted content root for created enum assets.
-	 * Mounts /EnumToolsetTest/ on the project's automation-transient dir so the toolset's
-	 * CreateAsset resolves to a writable location, and deletes tracked assets on destruction.
-	 * Nothing is ever saved, so cleanup acts on in-memory packages only.
-	 */
-	class FEnumAssetSandbox
+	class FEnumAssetSandbox : public FTestAssetSandbox
 	{
 	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/EnumToolsetTest/"); }
-
-		FEnumAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("EnumToolset");
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FEnumAssetSandbox()
-		{
-			// One batched ForceDeleteObjects call, not N calls to UEditorAssetLibrary::DeleteAsset:
-			// that wraps ForceDeleteObjects too, but with a single-element array each time, so
-			// calling it per-asset pays its full reference-fixup/GC cost N times over.
-			if (Created.Num() > 0)
-			{
-				ObjectTools::ForceDeleteObjects(Created, /*bShowConfirmation=*/false);
-			}
-			// Collect the deleted packages before the root goes away; unmounting with packages
-			// still live under it makes later name resolution fail for the rest of the run.
-			GEngine->ForceGarbageCollection(true);
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		FEnumAssetSandbox(const FEnumAssetSandbox&) = delete;
-		FEnumAssetSandbox& operator=(const FEnumAssetSandbox&) = delete;
-
-		/** Folder, under the mounted root, that created assets live in. */
-		FString Folder() const { return FString(GetMountPoint()).LeftChop(1); }
-
-		/** A unique asset name so each created enum is isolated from the others. */
-		static FString UniqueName()
-		{
-			return FString::Printf(TEXT("Enum_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		}
+		FEnumAssetSandbox() : FTestAssetSandbox(TEXT("EnumToolsetTest")) {}
 
 		/** Creates an empty enum asset and tracks it for cleanup. */
 		UUserDefinedEnum* CreateEnum()
 		{
-			UUserDefinedEnum* Enum = UUserDefinedEnumToolset::Create(Folder(), UniqueName());
-			if (Enum)
-			{
-				Created.Add(Enum);
-			}
+			UUserDefinedEnum* Enum = UUserDefinedEnumToolset::Create(Folder(), UniqueName(TEXT("Enum")));
 			return Enum;
 		}
-
-	private:
-		TArray<UObject*> Created;
-		FString MountDir;
 	};
 }
 

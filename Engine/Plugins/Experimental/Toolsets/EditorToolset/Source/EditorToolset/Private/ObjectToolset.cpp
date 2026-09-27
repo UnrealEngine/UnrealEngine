@@ -1,0 +1,135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ObjectToolset.h"
+
+#include "Engine/Blueprint.h"
+#include "EditorToolsetHelpers.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
+
+TArray<FSoftClassPath> UObjectToolset::SearchSubclasses(UClass* BaseClass, const FString& ClassName)
+{
+	if (!BaseClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("BaseClass must not be null."));
+		return {};
+	}
+
+	TArray<FSoftClassPath> Derived = UToolsetLibrary::GetDerivedClasses(BaseClass);
+	if (ClassName.IsEmpty())
+	{
+		return Derived;
+	}
+	return Derived.FilterByPredicate([&ClassName](const FSoftClassPath& Path)
+	{
+		return Path.ToString().Contains(ClassName, ESearchCase::IgnoreCase);
+	});
+}
+
+UClass* UObjectToolset::GetClass(UObject* Instance)
+{
+	if (!Instance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
+		return nullptr;
+	}
+
+	if (const UBlueprint* Blueprint = Cast<UBlueprint>(Instance))
+	{
+		return Blueprint->GeneratedClass;
+	}
+	if (UClass* AsClass = Cast<UClass>(Instance))
+	{
+		return AsClass;
+	}
+	return Instance->GetClass();
+}
+
+FString UObjectToolset::ListProperties(UObject* Instance, const FString& Root, int32 MaxDepth, bool bGenerateSchema)
+{
+	if (!Instance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
+		return FString();
+	}
+
+	if (bGenerateSchema)
+	{
+		const UStruct* Struct = Cast<UStruct>(Instance);
+		if (!Struct)
+		{
+			Struct = GetClass(Instance);
+		}
+		return UToolsetLibrary::ListStructProperties(Struct, true, Root, MaxDepth);
+	}
+
+	UObject* Target = Cast<UStruct>(Instance) ? Instance : GetInstanceObject(Instance);
+	return UToolsetLibrary::ListObjectPropertyNames(Target, true, Root, MaxDepth);
+}
+
+FString UObjectToolset::GetProperties(UObject* Instance, const TArray<FName>& Properties)
+{
+	if (!Instance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
+		return FString();
+	}
+	return UToolsetLibrary::GetObjectProperties(GetInstanceObject(Instance), Properties);
+}
+
+bool UObjectToolset::SetProperties(UObject* Instance, const FString& Values)
+{
+	if (!Instance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
+		return false;
+	}
+
+	UObject* Obj = GetInstanceObject(Instance);
+	if (!UE::EditorToolset::RequireEditable(Obj))
+	{
+		return false;
+	}
+	return UToolsetLibrary::SetObjectProperties(
+		Obj, Values, EBypassContainerCheck::No, TEXT("call ListProperties for the full list"));
+}
+
+bool UObjectToolset::ResetProperties(UObject* Instance, const TArray<FName>& Properties)
+{
+	if (!Instance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
+		return false;
+	}
+
+	UObject* Obj = GetInstanceObject(Instance);
+	if (!UE::EditorToolset::RequireEditable(Obj))
+	{
+		return false;
+	}
+
+	UObject* Archetype = nullptr;
+	if (const UBlueprint* Blueprint = Cast<UBlueprint>(Instance))
+	{
+		if (const UClass* Super = Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetSuperClass() : nullptr)
+		{
+			Archetype = Super->GetDefaultObject();
+		}
+	}
+	else
+	{
+		Archetype = Obj->GetClass()->GetDefaultObject();
+	}
+
+	const FString DefaultValues = UToolsetLibrary::GetObjectProperties(Archetype, Properties);
+	return UToolsetLibrary::SetObjectProperties(Obj, DefaultValues);
+}
+
+UObject* UObjectToolset::GetInstanceObject(UObject* Instance)
+{
+	if (const UBlueprint* Blueprint = Cast<UBlueprint>(Instance))
+	{
+		return Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetDefaultObject() : nullptr;
+	}
+	return Instance;
+}

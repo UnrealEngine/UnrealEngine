@@ -1,16 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "Engine/Engine.h"
-#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-#include "ObjectTools.h"
 #include "UObject/Package.h"
 
 #include "StructUtils/UserDefinedStruct.h"
+#include "Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UserDefinedStructToolset.h"
 
@@ -18,61 +13,16 @@
 
 namespace UserDefinedStructToolsetTest
 {
-	/* RAII sandbox giving tests a writable, mounted content root for created struct assets.
-	 * Mounts /StructToolsetTest/ on the project's automation-transient dir so the toolset's
-	 * CreateAsset resolves to a writable location, and deletes tracked assets on destruction.
-	 * Nothing is ever saved, so cleanup acts on in-memory packages only.
-	 */
-	class FStructAssetSandbox
+	class FStructAssetSandbox : public FTestAssetSandbox
 	{
 	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/StructToolsetTest/"); }
-
-		FStructAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("StructToolset");
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FStructAssetSandbox()
-		{
-			// One batched ForceDeleteObjects call, not N calls to UEditorAssetLibrary::DeleteAsset:
-			// that wraps ForceDeleteObjects too, but with a single-element array each time, so
-			// calling it per-asset pays its full reference-fixup/GC cost N times over.
-			if (Created.Num() > 0)
-			{
-				ObjectTools::ForceDeleteObjects(Created, /*bShowConfirmation=*/false);
-			}
-			// Collect the deleted packages before the root goes away; unmounting with packages
-			// still live under it makes later name resolution fail for the rest of the run.
-			GEngine->ForceGarbageCollection(true);
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		FStructAssetSandbox(const FStructAssetSandbox&) = delete;
-		FStructAssetSandbox& operator=(const FStructAssetSandbox&) = delete;
-
-		FString Folder() const { return FString(GetMountPoint()).LeftChop(1); }
-
-		static FString UniqueName()
-		{
-			return FString::Printf(TEXT("Struct_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		}
+		FStructAssetSandbox() : FTestAssetSandbox(TEXT("StructToolsetTest")) {}
 
 		UUserDefinedStruct* CreateStruct()
 		{
-			UUserDefinedStruct* Struct = UUserDefinedStructToolset::Create(Folder(), UniqueName());
-			if (Struct)
-			{
-				Created.Add(Struct);
-			}
+			UUserDefinedStruct* Struct = UUserDefinedStructToolset::Create(Folder(), UniqueName(TEXT("Struct")));
 			return Struct;
 		}
-
-	private:
-		TArray<UObject*> Created;
-		FString MountDir;
 	};
 
 	/* The engine's CreateUserDefinedStruct() seeds the new asset with one default bool variable,

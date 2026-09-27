@@ -629,7 +629,7 @@ public:
 	 * Lists the names of the editable graphs in the BP
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static void ListGraphNames(const UBlueprint* Blueprint, TArray<FName>& OutGraphNames);
+	static UE_API void ListGraphNames(const UBlueprint* Blueprint, TArray<FName>& OutGraphNames);
 
 	/**
 	 * Returns a hash of the Blueprint's structural signature: its parent class, the property and
@@ -639,13 +639,13 @@ public:
 	 * unavailable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
-	static int64 GetSkeletonStructureSignature(const UBlueprint* Blueprint);
+	static UE_API int64 GetSkeletonStructureSignature(const UBlueprint* Blueprint);
 
 	/**
 	 * Lists the names of the member variables in the BP. Inherited members will be prefixed with the full path of their declaring class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
-	static void ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers = true);
+	static UE_API void ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers = true);
 
 	/**
 	 * True if a Blueprint graph may read MemberName on Blueprint, or write it when bForWrite is set.
@@ -653,7 +653,7 @@ public:
 	 * ListMemberVariableNames reports it under, as GetMemberVariableType does.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
-	static bool CanUserAccessMemberVariable(const UBlueprint* Blueprint, FName MemberName, bool bForWrite = false);
+	static UE_API bool CanUserAccessMemberVariable(const UBlueprint* Blueprint, FName MemberName, bool bForWrite = false);
 
 	/**
 	 * True if a Blueprint graph may read Property as a member of OwningClass, or write it when
@@ -670,13 +670,13 @@ public:
 	 * being edited.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
-	static TOptional<bool> CanUserAccessClassVariable(const UClass* Class, FName MemberName, bool bForWrite = false);
+	static UE_API TOptional<bool> CanUserAccessClassVariable(const UClass* Class, FName MemberName, bool bForWrite = false);
 
 	/**
 	 * Returns the type of a member variable, unset if no variable is found. Inherited variables can be requested using a fully qualified name to avoid ambiguities.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
-	static TOptional<FEdGraphPinType> GetMemberVariableType(const UBlueprint* Blueprint, const FString& MemberVariableName);
+	static UE_API TOptional<FEdGraphPinType> GetMemberVariableType(const UBlueprint* Blueprint, const FString& MemberVariableName);
 
 	/**
 	  * Adds a member variable to the specified blueprint inferring the type from a provided value.
@@ -793,7 +793,7 @@ public:
 	 * Returns all visible pins on this node, optionally discriminated by direction
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static TArray<FBlueprintGraphPin> ListAllPins(const UK2Node* Node, TEnumAsByte<EEdGraphPinDirection> InDirection = EEdGraphPinDirection::EGPD_MAX);
+	static UE_API TArray<FBlueprintGraphPin> ListAllPins(const UK2Node* Node, TEnumAsByte<EEdGraphPinDirection> InDirection = EEdGraphPinDirection::EGPD_MAX);
 
 	/**
 	 * Returns all visible input pins on this node
@@ -835,7 +835,7 @@ public:
 	 * Returns the 'execute' or 'do' pin associated with this node, if any
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FBlueprintGraphPin FindExecutePin(const UK2Node* Node);
+	static UE_API FBlueprintGraphPin FindExecutePin(const UK2Node* Node);
 
 	/**
 	 * Returns the 'then' pin associated with this node, if any
@@ -866,14 +866,14 @@ public:
 	 * comment nodes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static void SetNodePos(UEdGraphNode* Node, FIntPoint pos);
+	static UE_API void SetNodePos(UEdGraphNode* Node, FIntPoint pos);
 
 	/**
 	 * Returns this node's visual position in the graph. Works for any node, including
 	 * comment nodes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FIntPoint GetNodePos(const UEdGraphNode* Node);
+	static UE_API FIntPoint GetNodePos(const UEdGraphNode* Node);
 	
 	/**
 	 * Returns this node's title, as used when the node is displayed in a list
@@ -896,21 +896,21 @@ public:
 	 * Use ListCompatibleFunctionsForDelegate to find valid function names.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static void SetCreateDelegateFunction(UK2Node_CreateDelegate* Node, FName FunctionName);
+	static UE_API void SetCreateDelegateFunction(UK2Node_CreateDelegate* Node, FName FunctionName);
 
 	/**
 	 * Returns the selected function name on a Create Event node (the dropdown value).
 	 * Returns NAME_None if no function is selected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FName GetCreateDelegateFunction(const UK2Node_CreateDelegate* Node);
+	static UE_API FName GetCreateDelegateFunction(const UK2Node_CreateDelegate* Node);
 
 	/**
 	 * Lists functions compatible with the delegate signature of a Create Event node.
 	 * Returns an empty array if the node's delegate output pin is not yet connected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static TArray<FName> ListCompatibleFunctionsForDelegate(const UK2Node_CreateDelegate* Node);
+	static UE_API TArray<FName> ListCompatibleFunctionsForDelegate(const UK2Node_CreateDelegate* Node);
 
 	/**
 	 * Creates a function graph implementing the delegate signature of a Create Event node, and selects it as the
@@ -921,7 +921,7 @@ public:
 	 * @return The new function graph, or nullptr if it could not be created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static UEdGraph* CreateMatchingFunctionForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
+	static UE_API UEdGraph* CreateMatchingFunctionForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
 
 	/**
 	 * Creates a custom event implementing the delegate signature of a Create Event node, and selects it as the
@@ -933,28 +933,28 @@ public:
 	 * CanCreateMatchingEventForDelegate first to tell an unimplementable signature from the other reasons.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static UEdGraphNode* CreateMatchingEventForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
+	static UE_API UEdGraphNode* CreateMatchingEventForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
 
 	/**
 	 * Returns whether the delegate signature of a Create Event node can be implemented by a custom event. Signatures
 	 * with output parameters or a return value can only be implemented by a function graph.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static bool CanCreateMatchingEventForDelegate(const UK2Node_CreateDelegate* Node);
+	static UE_API bool CanCreateMatchingEventForDelegate(const UK2Node_CreateDelegate* Node);
 
 	/**
 	 * Returns whether a handler authored in the Blueprint that owns a Create Event node would be findable in the
 	 * scope the node resolves against.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static bool DoesDelegateBindInOwningBlueprint(const UK2Node_CreateDelegate* Node);
+	static UE_API bool DoesDelegateBindInOwningBlueprint(const UK2Node_CreateDelegate* Node);
 
 	/**
 	 * Describes the delegate signature a Create Event node's function must implement, naming each parameter's type,
 	 * direction and passing mode. Returns an empty string if the node's delegate output pin is not yet connected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FString GetDelegateSignatureDescription(const UK2Node_CreateDelegate* Node);
+	static UE_API FString GetDelegateSignatureDescription(const UK2Node_CreateDelegate* Node);
 
 	/**
 	 * Describes the signature of a named function in the scope a Create Event node binds against, in the same terms
@@ -962,7 +962,7 @@ public:
 	 * exists in that scope.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FString DescribeFunctionInDelegateScope(const UK2Node_CreateDelegate* Node, FName FunctionName);
+	static UE_API FString DescribeFunctionInDelegateScope(const UK2Node_CreateDelegate* Node, FName FunctionName);
 
 	/// end UK2Node_CreateDelegate extension/script methods
 
