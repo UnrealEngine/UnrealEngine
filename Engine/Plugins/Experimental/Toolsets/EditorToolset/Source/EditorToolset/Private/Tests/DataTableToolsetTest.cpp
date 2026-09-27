@@ -177,6 +177,12 @@ void FDataTableToolsetSpec::Define()
 
 		It(TEXT("finds a real UserDefinedStruct asset by path, without loading it"), [this]()
 		{
+			// Creating a UserDefinedStruct compiles it, which walks every loaded UClass to force-create
+			// CDOs. Flushing async loading first ensures none of them are still mid-registration when
+			// that happens, so this test doesn't depend on what else is loading around it in a larger
+			// automation run.
+			FlushAsyncLoading();
+
 			UUserDefinedStruct* UserStruct = UUserDefinedStructToolset::Create(
 				Sandbox->Folder(), FDataTableAssetSandbox::UniqueName(TEXT("UserStruct")));
 			if (TestNotNull(TEXT("User-defined struct created"), UserStruct))

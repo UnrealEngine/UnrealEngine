@@ -76,6 +76,11 @@ void FUserDefinedStructToolsetSpec::Define()
 
 	BeforeAll([this]()
 	{
+		// Creating/compiling a UserDefinedStruct walks every loaded UClass to force-create CDOs. Flush
+		// async loading up front so nothing is still mid-registration by the time this spec's tests
+		// start compiling structs, regardless of what ran before it.
+		FlushAsyncLoading();
+
 		Sandbox = MakeUnique<FStructAssetSandbox>();
 	});
 
