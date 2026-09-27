@@ -759,11 +759,11 @@ const TCHAR* FUnixPlatformMisc::GetNullRHIShaderFormat()
 		// Limit to the highest SM supported by the project
 		TArray<FString> TargetedShaderFormats;
 		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("TargetedRHIs"), TargetedShaderFormats, GEngineIni);
-		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6_LINUX")))
+		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6_LINUX")) || TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM6"))) // accept SF_VULKAN_SM6 during migration to _LINUX shader formats
 		{
 			return TEXT("SF_VULKAN_SM6_LINUX");
 		}
-		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM5_LINUX")))
+		if (TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM5_LINUX")) || TargetedShaderFormats.Contains(TEXT("SF_VULKAN_SM5"))) // accept SF_VULKAN_SM6 during migration to _LINUX shader formats
 		{
 			return TEXT("SF_VULKAN_SM5_LINUX");
 		}

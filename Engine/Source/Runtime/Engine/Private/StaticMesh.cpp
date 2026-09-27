@@ -9261,6 +9261,11 @@ void UStaticMesh::CheckForMissingShaderModels()
 		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("VulkanTargetedShaderFormats"), LinuxVulkanTargetedShaderFormats, GEngineIni);
 		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("TargetedRHIs"), LinuxTargetedRHIs, GEngineIni);
 		CopySM6Format(TEXT("SF_VULKAN_SM6_LINUX"), LinuxTargetedRHIs, LinuxVulkanTargetedShaderFormats);
+		// still accept legacy Linux shader format name while migrating
+		if (LinuxTargetedRHIs.Contains("SF_VULKAN_SM6"))
+		{
+			LinuxVulkanTargetedShaderFormats.AddUnique("SF_VULKAN_SM6_LINUX");
+		}
 #elif PLATFORM_MAC
 		// TODO: Gather all Mac shader format settings
 #endif
