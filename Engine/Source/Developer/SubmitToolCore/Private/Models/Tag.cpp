@@ -139,8 +139,8 @@ bool FTag::ParseTag(const FString& source)
 		StartPos = Regex.GetMatchBeginning();
 		LastSize = Regex.GetMatchEnding() - Regex.GetMatchBeginning();
 
-		UE_LOGF(LogSubmitToolDebug, Log, "Start: %d", Regex.GetMatchBeginning());
-		UE_LOGF(LogSubmitToolDebug, Log, "Regex matched: %ls", *Regex.GetCaptureGroup(0));
+		UE_LOGF(LogSubmitToolDebug, Verbose, "Start: %d", Regex.GetMatchBeginning());
+		UE_LOGF(LogSubmitToolDebug, Verbose, "Regex matched: %ls", *Regex.GetCaptureGroup(0));
 
 		TagKeyValue = Regex.GetCaptureGroup(1).TrimStartAndEnd();
 		const FString Capture = Regex.GetCaptureGroup(2).TrimStart();
@@ -148,18 +148,31 @@ bool FTag::ParseTag(const FString& source)
 
 		for(const FString& Value : TagValues)
 		{
-			UE_LOGF(LogSubmitToolDebug, Log, "Captured Value: %ls", *Value);
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Captured Value: %ls", *Value);
 		}
 
-		UE_LOGF(LogSubmitToolDebug, Log, "End: %d", Regex.GetMatchEnding());
+		UE_LOGF(LogSubmitToolDebug, Verbose, "End: %d", Regex.GetMatchEnding());
 	}
 	else
 	{
 		Reset();
-		UE_LOGF(LogSubmitToolDebug, Log, "Tag %ls not found in description", *Definition.GetTagId());
 	}
 
-	if(OnTagUpdated.IsBound() && (bWasEnabled != IsEnabled() || !TagValuesEqual(PreviousValues, TagValues)))
+	// Every registered tag parses on every keystroke, so only the one that moved is worth a line.
+	const bool bChanged = bWasEnabled != IsEnabled() || !TagValuesEqual(PreviousValues, TagValues);
+	if(bChanged)
+	{
+		if(Match)
+		{
+			UE_LOGF(LogSubmitToolDebug, Log, "Tag %ls now [%ls]", *Definition.GetTagId(), *FString::Join(TagValues, TEXT(", ")));
+		}
+		else if(bWasEnabled)
+		{
+			UE_LOGF(LogSubmitToolDebug, Log, "Tag %ls removed from the description", *Definition.GetTagId());
+		}
+	}
+
+	if(OnTagUpdated.IsBound() && bChanged)
 	{
 		OnTagUpdated.Broadcast(*this);
 	}
@@ -168,12 +181,14 @@ bool FTag::ParseTag(const FString& source)
 
 void FTag::SetValues(const FString& valuesText)
 {
+	const TArray<FString> PreviousValues = TagValues;
+
 	bIsDirty = true;
 	TagValues.Empty();
 	valuesText.ParseIntoArray(TagValues, Delimiters.GetData(), SplittedDelims.Num());
 	ValidationState = ETagState::Unchecked;
 
-	if(OnTagUpdated.IsBound())
+	if(OnTagUpdated.IsBound() && !TagValuesEqual(PreviousValues, TagValues))
 	{
 		OnTagUpdated.Broadcast(*this);
 	}
@@ -196,6 +211,8 @@ FString FTag::GetValuesText() const
 
 void FTag::SetValues(const TArray<FString>& InValues)
 {
+	const TArray<FString> PreviousValues = TagValues;
+
 	bIsDirty = true;
 	this->TagValues = InValues;
 
@@ -217,7 +234,7 @@ void FTag::SetValues(const TArray<FString>& InValues)
 		} while(removedChar);
 	}
 
-	if(OnTagUpdated.IsBound())
+	if(OnTagUpdated.IsBound() && !TagValuesEqual(PreviousValues, TagValues))
 	{
 		OnTagUpdated.Broadcast(*this);
 	}
@@ -225,6 +242,8 @@ void FTag::SetValues(const TArray<FString>& InValues)
 
 void FTag::SetValues(TArray<FString>&& InValues)
 {
+	const TArray<FString> PreviousValues = TagValues;
+
 	bIsDirty = true;
 	this->TagValues = MoveTemp(InValues);
 
@@ -246,7 +265,7 @@ void FTag::SetValues(TArray<FString>&& InValues)
 		} while(removedChar);
 	}
 
-	if(OnTagUpdated.IsBound())
+	if(OnTagUpdated.IsBound() && !TagValuesEqual(PreviousValues, TagValues))
 	{
 		OnTagUpdated.Broadcast(*this);
 	}
