@@ -10,7 +10,7 @@
 
 class UGaussianSplatComponent;
 
-UCLASS(meta = (Valkyrie_DevelopmentStatus = "Experimental"))
+UCLASS(meta = (Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"))
 class AGaussianSplatActor : public AActor
 {
 	GENERATED_BODY()

@@ -9,7 +9,7 @@
 
 class UGaussianSplat;
 
-UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat Reader", Experimental), Blueprintable, BlueprintType, MinimalAPI)
+UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat Reader", Experimental, Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"), Blueprintable, BlueprintType, MinimalAPI)
 class UNiagaraDataInterfaceGaussianSplatReader : public UNiagaraDataInterface
 {
 public:

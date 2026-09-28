@@ -22,7 +22,7 @@ struct FNiagaraGaussianSplatWriterBounds
 	bool operator==(const FNiagaraGaussianSplatWriterBounds& Other) const { return Min == Other.Min && Max == Other.Max; }
 };
 
-UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat Writer", Experimental), Blueprintable, BlueprintType, MinimalAPI)
+UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat Writer", Experimental, Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"), Blueprintable, BlueprintType, MinimalAPI)
 class UNiagaraDataInterfaceGaussianSplatWriter : public UNiagaraDataInterfaceRWBase
 {
 public:
