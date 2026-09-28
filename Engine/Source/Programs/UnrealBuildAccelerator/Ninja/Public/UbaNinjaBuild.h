@@ -64,6 +64,7 @@ namespace uba
 		bool cleanOnly;
 		bool noShowIncludes;
 		bool checkUpToDate;
+		bool explain = false;
 
 		bool verbose;
 		bool dryRun;

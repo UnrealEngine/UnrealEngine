@@ -74,7 +74,8 @@ namespace uba
 		logger.Info(TC("   -f <file>                   Specify input build file (default: build.ninja)"));
 		logger.Info(TC("   -targets=<target1,target2>  Build specific targets (comma separated)"));
 		logger.Info(TC("   -clean                      Delete all output files without building"));
-		logger.Info(TC("   -dry-run                    Parse and enqueue but don't execute processes"));
+		logger.Info(TC("   -dry-run, -n                Show needed work without executing processes"));
+		logger.Info(TC("   -d explain                  Explain why outputs are out of date"));
 		logger.Info(TC("   -rebuild                    Clean all outputs before building"));
 		logger.Info(TC("   -no-up-to-date              Skip the up-to-date check (enqueue every needed edge)"));
 		logger.Info(TC("   -v                          Verbose: print the fully-expanded command for each edge"));
@@ -147,6 +148,7 @@ namespace uba
 		TString timingsDumpFile;
 		bool rebuild = false;
 		bool checkUpToDate = true;
+		bool explain = false;
 		bool verbose = false;
 		bool noShowIncludes = true;
 		bool toolCommands = false;
@@ -202,9 +204,15 @@ namespace uba
 			{
 				cleanOnly = true;
 			}
-			else if (TStrcmp(argStr, TC("-dry-run")) == 0)
+			else if (TStrcmp(argStr, TC("-dry-run")) == 0 || TStrcmp(argStr, TC("-n")) == 0)
 			{
 				dryRun = true;
+			}
+			else if (TStrcmp(argStr, TC("-d")) == 0)
+			{
+				if (i + 1 >= argc || TStrcmp(argv[++i], TC("explain")) != 0)
+					return PrintHelp(TC("-d requires 'explain'"));
+				explain = true;
 			}
 			else if (TStrcmp(argStr, TC("-rebuild")) == 0)
 			{
@@ -355,7 +363,6 @@ namespace uba
 		buildWorkingDir.EnsureEndsWithSlash();
 
 		NinjaDepsLog depsLog;
-		depsLog.Init(buildWorkingDir, ninjaDir, GetTime());
 
 		StringBuffer<128> traceName(TCV("UbaNinja_"));
 		Guid guid;
@@ -437,7 +444,7 @@ namespace uba
 
 			if (ctx && ctx->depsLog && ctx->logger && ctx->workManager && handle.GetExitCode() == 0)
 			{
-				ctx->depsLog->RegisterOutputs(handle);
+				ctx->depsLog->RegisterOutputs(*ctx->logger, handle);
 				ctx->pendingRecords->fetch_add(1, std::memory_order_acq_rel);
 				ctx->workManager->AddWork([
 					logger     = ctx->logger,
@@ -452,6 +459,11 @@ namespace uba
 					depsLog->RecordResult(*logger, handle,
 						primaryOut.empty() ? nullptr : primaryOut.c_str(),
 						restat, cmdHash);
+					if (depsLog->HasErrors())
+					{
+						g_shouldExit = true;
+						g_processStateChanged.Set();
+					}
 					pending->fetch_sub(1, std::memory_order_acq_rel);
 				}, 1, TC("DepsRec"));
 			}
@@ -482,6 +494,7 @@ namespace uba
 						StringView(ninjaDir.data, ninjaDir.count),
 						StringView(buildWorkingDir.data, buildWorkingDir.count)))
 					{
+						depsLog.Init(buildWorkingDir, ninjaDir, buildStartTime);
 						logIndexLoaded.store(true, std::memory_order_release);
 					}
 					trace.TaskEnd(depsTaskId, true);
@@ -513,6 +526,8 @@ namespace uba
 				logIndexLoadThread.Wait();
 				u64 logIndexWaitTime = GetTime() - logIndexWaitStart;
 				bool logIndexLoadedFinal = logIndexLoaded.load(std::memory_order_acquire);
+				if (!logIndexLoadedFinal)
+					return fail();
 				logger.Detail(TC("LogIdxLoad: %s wait after parse (loaded=%u)"),
 					TimeToText(logIndexWaitTime).str, u32(logIndexLoadedFinal ? 1 : 0));
 
@@ -521,7 +536,8 @@ namespace uba
 				context.rebuild = rebuild;
 				context.cleanOnly = cleanOnly;
 				context.noShowIncludes = noShowIncludes;
-				context.checkUpToDate = checkUpToDate;
+				context.checkUpToDate = checkUpToDate && !toolCommands;
+				context.explain = explain;
 				context.verbose = verbose;
 				context.dryRun = dryRun;
 				context.yamlFile = yamlFile.empty() ? nullptr : yamlFile.c_str();
@@ -950,8 +966,9 @@ namespace uba
 
 		UBA_ASSERT(pendingRecords.load(std::memory_order_acquire) == 0);
 
+		bool logSaved = true;
 		if (!dryRun && !cleanOnly && parserSuccess)
-			depsLog.Save(logger, StringView(ninjaDir.data, ninjaDir.count));
+			logSaved = depsLog.Save(logger, StringView(ninjaDir.data, ninjaDir.count));
 
 		if (!timingsDumpFile.empty() && !timingEntries.empty())
 		{
@@ -1003,7 +1020,7 @@ namespace uba
 				logger.Error(TC("Failed to create timings dump: %s"), timingsDumpFile.c_str());
 		}
 
-		u32 failed = failedProcessCount + (parserSuccess ? 0u : 1u);
+		u32 failed = failedProcessCount + (parserSuccess ? 0u : 1u) + (logSaved ? 0u : 1u);
 		logger.Info(TC(""));
 		if (g_ctrlBreakPressed)
 			logger.Info(TC("Build cancelled! (Total processed: %u)"), finished);

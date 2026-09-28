@@ -106,7 +106,7 @@ namespace uba
 		LoggerWithWriter quiet(g_nullLogWriter, TC(""));
 
 		{
-			StringBuffer<512> logPath;
+			StringBuffer<MaxPath> logPath;
 			logPath.Append(ninjaDir).EnsureEndsWithSlash().Append(TC(".ninja_log"));
 			FileAccessor fa(quiet, logPath.data);
 			if (fa.OpenMemoryRead(0, /*errorOnFail=*/false))
@@ -131,7 +131,7 @@ namespace uba
 		// .ninja_deps v4: compact loaded deps to latest-per-outId. Without it,
 		// repeated runs grow file unboundedly (5+ GB on AOSP).
 		{
-			StringBuffer<512> depsPath;
+			StringBuffer<MaxPath> depsPath;
 			depsPath.Append(ninjaDir).EnsureEndsWithSlash().Append(TC(".ninja_deps"));
 			FileAccessor fa(quiet, depsPath.data);
 			if (!fa.OpenMemoryRead(0, /*errorOnFail=*/false))
@@ -272,7 +272,7 @@ namespace uba
 		// Write to m_pathBuf BEFORE m_pathIds emplace so any reader observing
 		// the id is guaranteed to see the record.
 
-		StringBuffer<512> relBuf;
+		StringBuffer<MaxPath> relBuf;
 		MakeRelative(relBuf, absPath);
 
 #if PLATFORM_WINDOWS
@@ -327,7 +327,7 @@ namespace uba
 		if (absPath.count == 0)
 			return;
 
-		StringBuffer<512> path;
+		StringBuffer<MaxPath> path;
 		path.Append(absPath.data, absPath.count);
 		NormalizePathForKey(path);
 
@@ -420,7 +420,7 @@ namespace uba
 		m_depsBuf = std::move(newDepsBuf);
 	}
 
-	void NinjaDepsLog::RegisterOutputs(const ProcessHandle& handle)
+	void NinjaDepsLog::RegisterOutputs(Logger& logger, const ProcessHandle& handle)
 	{
 		const auto& trackedOutputs = handle.GetTrackedOutputs();
 		if (trackedOutputs.empty())
@@ -430,11 +430,12 @@ namespace uba
 		Vector<TString> localKeys;
 		{
 			BinaryReader r(trackedOutputs.data(), 0, trackedOutputs.size());
-			StringBuffer<512> outPath;
+			StringBuffer<MaxPath> outPath;
 			while (r.GetLeft())
 			{
 				outPath.Clear();
-				r.ReadString(outPath);
+				if (!ReadTrackedPath(logger, r, outPath, handle, TC("outputs")))
+					return;
 				if (!outPath.count)
 					continue;
 				NormalizePathForKey(outPath);
@@ -450,13 +451,25 @@ namespace uba
 			m_outputKeys.emplace(std::move(k));
 	}
 
+	bool NinjaDepsLog::ReadTrackedPath(Logger& logger, BinaryReader& reader, StringBufferBase& path,
+		const ProcessHandle& process, const tchar* kind)
+	{
+		u64 offset = reader.GetPosition();
+		if (reader.TryReadString(path))
+			return true;
+		if (!m_recordingFailed.exchange(true))
+			logger.Error(TC("Invalid or oversized tracked %s path from process %u (%.*s), byte offset %llu"),
+				kind, process.GetId(), 240, process.GetStartInfo().GetDescription(), offset);
+		return false;
+	}
+
 	void NinjaDepsLog::RecordResult(Logger& logger, const ProcessHandle& handle,
 		const tchar* primaryOutputAbsPath, bool restat, u64 cmdHashOverride)
 	{
 		const auto& trackedOutputs = handle.GetTrackedOutputs();
 		const auto& trackedInputs  = handle.GetTrackedInputs();
 
-		StringBuffer<512> firstOutput;
+		StringBuffer<MaxPath> firstOutput;
 		if (primaryOutputAbsPath && *primaryOutputAbsPath)
 		{
 			firstOutput.Append(primaryOutputAbsPath);
@@ -468,7 +481,8 @@ namespace uba
 			BinaryReader r(trackedOutputs.data(), 0, trackedOutputs.size());
 			if (!r.GetLeft())
 				return;
-			r.ReadString(firstOutput);
+			if (!ReadTrackedPath(logger, r, firstOutput, handle, TC("outputs")))
+				return;
 		}
 		if (!firstOutput.count)
 			return;
@@ -500,12 +514,13 @@ namespace uba
 		{
 			SCOPED_READ_LOCK(m_outputKeysLock, rl);
 			BinaryReader r(trackedInputs.data(), 0, trackedInputs.size());
-			StringBuffer<512> depPath;
+			StringBuffer<MaxPath> depPath;
 			depIds.reserve(128);
 			while (r.GetLeft())
 			{
 				depPath.Clear();
-				r.ReadString(depPath);
+				if (!ReadTrackedPath(logger, r, depPath, handle, TC("inputs")))
+					return;
 				if (!depPath.count)
 					continue;
 				NormalizePathForKey(depPath);
@@ -557,7 +572,7 @@ namespace uba
 				cmdHashVal = k.a;
 			}
 
-			StringBuffer<512> relOut;
+			StringBuffer<MaxPath> relOut;
 			MakeRelative(relOut, StringView(firstOutput.data, firstOutput.count));
 
 #if PLATFORM_WINDOWS
@@ -580,7 +595,12 @@ namespace uba
 				outPathStr,
 				(unsigned long long)cmdHashVal);
 
-			if (logLineLen > 0 && logLineLen < (int)sizeof(logLine))
+			if (logLineLen <= 0 || logLineLen >= (int)sizeof(logLine))
+			{
+				m_recordingFailed = true;
+				logger.Error(TC("NinjaDepsLog: Output path does not fit the log record: %s"), firstOutput.data);
+				return;
+			}
 			{
 				SCOPED_WRITE_LOCK(m_logLock, wl);
 				u64 off = m_logBuf.size();
@@ -720,6 +740,9 @@ namespace uba
 
 	bool NinjaDepsLog::Save(Logger& logger, StringView ninjaDir)
 	{
+		if (HasErrors())
+			return false;
+
 		// Drop output-as-dep refs that slipped past RecordResult's per-call
 		// filter (path-form mismatch between producer's trackedOutputs and
 		// consumer's trackedInputs, etc.). m_outputKeys is fully populated by
@@ -735,20 +758,20 @@ namespace uba
 				(unsigned long long)(depsBefore/(1024*1024)), (unsigned long long)(m_depsBuf.size()/(1024*1024)),
 				(unsigned long long)(logBefore/1024), (unsigned long long)(m_logBuf.size()/1024));
 
-		StringBuffer<512> dirBuf;
+		StringBuffer<MaxPath> dirBuf;
 		dirBuf.Append(ninjaDir).EnsureEndsWithSlash();
 
-		StringBuffer<512> depsPathBuf(dirBuf);
+		StringBuffer<MaxPath> depsPathBuf(dirBuf);
 		depsPathBuf.Append(TC(".ninja_deps"));
 
-		StringBuffer<512> logPathBuf(dirBuf);
+		StringBuffer<MaxPath> logPathBuf(dirBuf);
 		logPathBuf.Append(TC(".ninja_log"));
 
 		{
 			FileHandle fh = CreateFileW(depsPathBuf.data, GENERIC_WRITE, 0, CREATE_ALWAYS, DefaultAttributes());
 			if (fh == InvalidFileHandle)
 				return logger.Error(TC("NinjaDepsLog: Failed to create %s"), depsPathBuf.data);
-			auto fg = MakeGuard([&]() { CloseFile(depsPathBuf.data, fh); });
+			auto fg = MakeGuard([&]() { if (fh != InvalidFileHandle) CloseFile(depsPathBuf.data, fh); });
 
 			static const char depsHeader[] = "# ninjadeps\n";
 			constexpr u32 depsHeaderLen = u32(sizeof(depsHeader) - 1);
@@ -767,13 +790,17 @@ namespace uba
 			if (!m_depsBuf.empty())
 				if (!WriteFile(logger, depsPathBuf.data, fh, m_depsBuf.data(), m_depsBuf.size()))
 					return false;
+			bool closed = CloseFile(depsPathBuf.data, fh);
+			fh = InvalidFileHandle;
+			if (!closed)
+				return logger.Error(TC("NinjaDepsLog: Failed to close %s"), depsPathBuf.data);
 		}
 
 		{
 			FileHandle fh = CreateFileW(logPathBuf.data, GENERIC_WRITE, 0, CREATE_ALWAYS, DefaultAttributes());
 			if (fh == InvalidFileHandle)
 				return logger.Error(TC("NinjaDepsLog: Failed to create %s"), logPathBuf.data);
-			auto fg = MakeGuard([&]() { CloseFile(logPathBuf.data, fh); });
+			auto fg = MakeGuard([&]() { if (fh != InvalidFileHandle) CloseFile(logPathBuf.data, fh); });
 
 			static const char logHeader[] = "# ninja log v5\n";
 			constexpr u32 logHeaderLen = u32(sizeof(logHeader) - 1);
@@ -783,6 +810,10 @@ namespace uba
 			if (!m_logBuf.empty())
 				if (!WriteFile(logger, logPathBuf.data, fh, m_logBuf.data(), m_logBuf.size()))
 					return false;
+			bool closed = CloseFile(logPathBuf.data, fh);
+			fh = InvalidFileHandle;
+			if (!closed)
+				return logger.Error(TC("NinjaDepsLog: Failed to close %s"), logPathBuf.data);
 		}
 
 		logger.Detail(TC("Wrote %s (%u paths) and %s"),
@@ -797,12 +828,14 @@ namespace uba
 	{
 		// Char relative path → absolute-path StringKey (lowercase on Windows).
 		// absScratch returns the absolute tchar path for the caller.
-		StringKey RelativePathToAbsKey(const char* data, u32 len, StringView workingDir,
+		bool RelativePathToAbsKey(StringKey& key, const char* data, u32 len, StringView workingDir,
 			StringBufferBase& tcharScratch, StringBufferBase& absScratch)
 		{
-			tcharScratch.count = 0;
-			if (len > tcharScratch.capacity - 1)
-				len = u32(tcharScratch.capacity - 1);
+			if (!len || len >= tcharScratch.capacity || memchr(data, 0, len))
+				return false;
+			bool absolute = data[0] == '/' || data[0] == '\\' || (IsWindows && len >= 2 && data[1] == ':');
+			if (u64(len) + (absolute ? 0 : workingDir.count) >= absScratch.capacity)
+				return false;
 			tcharScratch.count = len;
 			for (u32 i = 0; i < len; ++i)
 			{
@@ -811,10 +844,12 @@ namespace uba
 			}
 			tcharScratch.data[tcharScratch.count] = 0;
 
-			FixPath(absScratch.Clear(), StringView(tcharScratch.data, tcharScratch.count), workingDir);
-			return CaseInsensitiveFs
+			if (!FixPath(absScratch.Clear(), StringView(tcharScratch.data, tcharScratch.count), workingDir))
+				return false;
+			key = CaseInsensitiveFs
 				? ToStringKeyLower(StringView(absScratch.data, absScratch.count))
 				: ToStringKeyNoCheck(absScratch.data, absScratch.count);
+			return true;
 		}
 
 		UBA_NOINLINE bool LoadLogFileImpl(Logger& logger, const char* fileData, u64 fileSize,
@@ -825,7 +860,7 @@ namespace uba
 			if (fileSize < headerLen || memcmp(fileData, header, headerLen) != 0)
 				return logger.Error(TC("%s: unexpected header (not a ninja log v5)"), fileName);
 
-			StringBuffer<512> tcharScratch, absScratch;
+			StringBuffer<MaxPath> tcharScratch, absScratch;
 			const char* p   = fileData + headerLen;
 			const char* end = fileData + fileSize;
 
@@ -855,8 +890,9 @@ namespace uba
 					const char* hashStart = tabs[3] + 1;
 					u32 hashLen = u32(lineEnd - hashStart);
 
-					StringKey outKey = RelativePathToAbsKey(pathStart, pathLen, workingDir,
-						tcharScratch, absScratch);
+					StringKey outKey;
+					if (!RelativePathToAbsKey(outKey, pathStart, pathLen, workingDir, tcharScratch, absScratch))
+						return logger.Error(TC("%s: invalid or oversized output path"), fileName);
 
 					u64 cmdHash = 0;
 					for (u32 i = 0; i < hashLen; ++i)
@@ -895,15 +931,6 @@ namespace uba
 			if (version != 4)
 				return logger.Error(TC("%s: unsupported deps version %u (expected 4)"), fileName, version);
 
-			// Per-file local path id (record order) → abs-path StringKey + bytes
-			// (latter for stat-pass parent registration).
-			struct LocalPath
-			{
-				StringKey key;
-				u32       offset; // into idx.flatDepPathBuf
-				u32       len;
-			};
-			Vector<LocalPath> localPaths;
 
 			// Pre-pass: walk record headers only to size the output Vectors exactly.
 			// One bandwidth-bound sweep avoids ~7 doubling reallocs on chromium's 511 MB file.
@@ -914,14 +941,16 @@ namespace uba
 			{
 				const u8* hp  = fileData + headerLen + 4;
 				const u8* hpe = fileData + fileSize;
-				while (hp + 4 <= hpe)
+				while (hp < hpe)
 				{
+					if (u64(hpe - hp) < 4)
+						return logger.Error(TC("%s: truncated deps record header"), fileName);
 					u32 sizeWithFlag;
 					memcpy(&sizeWithFlag, hp, 4);
 					bool isPath = (sizeWithFlag & kDepsMask) == 0;
 					u32 recordSize = sizeWithFlag & ~kDepsMask;
-					if (hp + 4 + recordSize > hpe)
-						break; // truncated tail
+					if (recordSize > u64(hpe - hp) - 4 || (recordSize & 3) || recordSize < (isPath ? 4u : 12u))
+						return logger.Error(TC("%s: malformed or truncated deps record"), fileName);
 					if (isPath)
 					{
 						++pathRecordCount;
@@ -938,16 +967,14 @@ namespace uba
 				}
 			}
 
-			localPaths.reserve(u32(pathRecordCount));
+			idx.depPaths.reserve(u32(pathRecordCount));
 			idx.depsByOutputKey.reserve(u32(depsRecordCount));
-			idx.flatDepKeys.reserve(u32(depCountSum));
-			idx.flatDepPathOffset.reserve(u32(depCountSum));
-			idx.flatDepPathLen.reserve(u32(depCountSum));
-			// flatDepPathBuf holds tchar-widened abs paths; ~workingDir.count+relLen
+			idx.flatDeps.reserve(u32(depCountSum));
+			// depPathBuf holds tchar-widened abs paths; ~workingDir.count+relLen
 			// tchars per entry (upper bound — FixPath may trim `./`).
-			idx.flatDepPathBuf.reserve(pathByteSum + pathRecordCount * u64(workingDir.count));
+			idx.depPathBuf.reserve(pathByteSum + pathRecordCount * u64(workingDir.count));
 
-			StringBuffer<512> tcharScratch, absScratch;
+			StringBuffer<MaxPath> tcharScratch, absScratch;
 			const u8* p   = fileData + headerLen + 4;
 			const u8* end = fileData + fileSize;
 
@@ -960,14 +987,8 @@ namespace uba
 				bool isPath = (sizeWithFlag & kDepsMask) == 0;
 				u32 recordSize = sizeWithFlag & ~kDepsMask;
 
-				// Tolerate partial trailing record (cancelled mid-Save).
-				if (p + recordSize > end)
-					break;
-
 				if (isPath)
 				{
-					if (recordSize < 4)
-						break;
 					u32 paddedLen = recordSize - 4;
 
 					u32 pathLen = paddedLen;
@@ -977,24 +998,25 @@ namespace uba
 					u32 checksum;
 					memcpy(&checksum, p + paddedLen, 4);
 					u32 expectedId = ~checksum;
-					if (expectedId != localPaths.size())
+					if (expectedId != idx.depPaths.size())
 					{
 						return logger.Error(TC("%s: path record id mismatch (got %u, expected %u)"),
-							fileName, expectedId, u32(localPaths.size()));
+							fileName, expectedId, u32(idx.depPaths.size()));
 					}
 
-					StringKey key = RelativePathToAbsKey((const char*)p, pathLen, workingDir,
-						tcharScratch, absScratch);
+					StringKey key;
+					if (!RelativePathToAbsKey(key, (const char*)p, pathLen, workingDir, tcharScratch, absScratch))
+						return logger.Error(TC("%s: invalid or oversized dependency path"), fileName);
 
-					u32 bufOff = u32(idx.flatDepPathBuf.size());
-					idx.flatDepPathBuf.resize(bufOff + absScratch.count);
-					memcpy(idx.flatDepPathBuf.data() + bufOff, absScratch.data, absScratch.count * sizeof(tchar));
+					u32 bufOff = u32(idx.depPathBuf.size());
+					idx.depPathBuf.resize(bufOff + absScratch.count);
+					memcpy(idx.depPathBuf.data() + bufOff, absScratch.data, absScratch.count * sizeof(tchar));
 
-					LocalPath lp;
+					NinjaLogIndex::DepPath lp;
 					lp.key    = key;
 					lp.offset = bufOff;
 					lp.len    = absScratch.count;
-					localPaths.push_back(lp);
+					idx.depPaths.push_back(lp);
 				}
 				else
 				{
@@ -1009,28 +1031,23 @@ namespace uba
 					memcpy(&mtimeHi,    p +  8, 4);
 
 					u32 depCount = (recordSize - 12) / 4;
-					if (outLocalId >= localPaths.size())
+					if (outLocalId >= idx.depPaths.size())
 						return logger.Error(TC("%s: deps record references unknown path id %u"),
 							fileName, outLocalId);
 
-					StringKey outKey = localPaths[outLocalId].key;
+					StringKey outKey = idx.depPaths[outLocalId].key;
 					u64 mtime = (u64(mtimeHi) << 32) | u64(mtimeLo);
 
-					u32 depOffset = u32(idx.flatDepKeys.size());
-					idx.flatDepKeys.resize(depOffset + depCount);
-					idx.flatDepPathOffset.resize(depOffset + depCount);
-					idx.flatDepPathLen.resize(depOffset + depCount);
+					u32 depOffset = u32(idx.flatDeps.size());
+					idx.flatDeps.resize(depOffset + depCount);
 					for (u32 i = 0; i < depCount; ++i)
 					{
 						u32 depLocalId;
 						memcpy(&depLocalId, p + 12 + i * 4, 4);
-						if (depLocalId >= localPaths.size())
+						if (depLocalId >= idx.depPaths.size())
 							return logger.Error(TC("%s: deps record references unknown dep id %u"),
 								fileName, depLocalId);
-						const LocalPath& lp = localPaths[depLocalId];
-						idx.flatDepKeys[depOffset + i]       = lp.key;
-						idx.flatDepPathOffset[depOffset + i] = lp.offset;
-						idx.flatDepPathLen[depOffset + i]    = lp.len;
+						idx.flatDeps[depOffset + i] = depLocalId;
 					}
 
 					NinjaLogIndex::DepsEntry& e = idx.depsByOutputKey[outKey];
@@ -1048,7 +1065,7 @@ namespace uba
 	bool NinjaLogIndex::Load(Logger& logger, StringView ninjaDir, StringView workingDir)
 	{
 		{
-			StringBuffer<512> logPath(ninjaDir);
+			StringBuffer<MaxPath> logPath(ninjaDir);
 			logPath.EnsureEndsWithSlash().Append(TC(".ninja_log"));
 
 			FileAccessor fa(logger, logPath.data);
@@ -1072,10 +1089,12 @@ namespace uba
 					logPath.data, workingDir, *this))
 					return false;
 			}
+			else if (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+				return logger.Error(TC("NinjaLogIndex: Failed to read %s (%s)"), logPath.data, LastErrorToText().data);
 		}
 
 		{
-			StringBuffer<512> depsPath(ninjaDir);
+			StringBuffer<MaxPath> depsPath(ninjaDir);
 			depsPath.EnsureEndsWithSlash().Append(TC(".ninja_deps"));
 
 			FileAccessor fa(logger, depsPath.data);
@@ -1085,6 +1104,8 @@ namespace uba
 					depsPath.data, workingDir, *this))
 					return false;
 			}
+			else if (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+				return logger.Error(TC("NinjaLogIndex: Failed to read %s (%s)"), depsPath.data, LastErrorToText().data);
 		}
 
 		return true;

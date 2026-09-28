@@ -12,6 +12,7 @@ namespace uba
 {
 	class Logger;
 	class ProcessHandle;
+	struct BinaryReader;
 
 	// Parsed view of a previous run's .ninja_log (v5) and .ninja_deps (v4) files.
 	//
@@ -33,21 +34,18 @@ namespace uba
 		struct DepsEntry
 		{
 			u64 outMtime  = 0; // mtime of the output when these deps were captured
-			u32 depOffset = 0; // index into flatDepKeys
+			u32 depOffset = 0; // index into flatDeps
 			u32 depCount  = 0;
 		};
 
 		UnorderedMap<StringKey, LogEntry>  logByOutputKey;
 		UnorderedMap<StringKey, DepsEntry> depsByOutputKey;
-		// referenced by DepsEntry.depOffset/depCount
-		Vector<StringKey>                  flatDepKeys;
-		// tchar buffer holding absolute paths for each entry in flatDepKeys.
-		// flatDepPathOffsets[i]..[i]+len covers bytes in flatDepPathBuf for dep i.
-		// We keep the paths because phase 1 of the up-to-date check needs them
-		// to register parent directories for the stat pass.
-		Vector<tchar>                      flatDepPathBuf;
-		Vector<u32>                        flatDepPathOffset;
-		Vector<u32>                        flatDepPathLen;
+		struct DepPath { StringKey key; u32 offset; u32 len; };
+		// Keep path metadata once per Ninja path ID, not once per consumer.
+		Vector<DepPath> depPaths;
+		Vector<u32> flatDeps;
+		Vector<tchar> depPathBuf;
+		const DepPath& GetDep(u32 index) const { return depPaths[flatDeps[index]]; }
 
 		// Parse .ninja_log and .ninja_deps from ninjaDir. Missing files are treated
 		// as "no prior build" and return true with empty maps — not an error.
@@ -79,7 +77,9 @@ namespace uba
 		// Add handle.GetTrackedOutputs() to cross-edge written-set. MUST be
 		// called synchronously from the exit callback before any async
 		// RecordResult dispatch — producer-before-consumer ordering relies on it.
-		void RegisterOutputs(const ProcessHandle& handle);
+		void RegisterOutputs(Logger& logger, const ProcessHandle& handle);
+
+		bool HasErrors() const { return m_recordingFailed.load(std::memory_order_acquire); }
 
 		// Register one statically-declared edge output (absolute path) into the
 		// cross-edge set. Called from EnqueueCommands BEFORE any edge runs, so
@@ -109,6 +109,10 @@ namespace uba
 		bool Save(Logger& logger, StringView ninjaDir);
 
 	private:
+		bool ReadTrackedPath(Logger& logger, BinaryReader& reader, StringBufferBase& path,
+			const ProcessHandle& process, const tchar* kind);
+		Atomic<bool> m_recordingFailed = false;
+
 		// Returns the path ID; writes a path record to m_pathBuf if new.
 		u32 GetOrAddPath(StringView absPath);
 
