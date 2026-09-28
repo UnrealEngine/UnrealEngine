@@ -15,6 +15,8 @@
 	<Option Name="RunCategory" DefaultValue="Test" Description="Category string for the run labels"/>
 	<Option Name="AdditionalEditorCompileArgs" DefaultValue="" Description="Additional compile arguments for the editor"/>
 	<Option Name="NessPlugins" DefaultValue="NessEngine" Description="Plugins to force enable at both build and run time"/>
+	<Option Name="PlatformCompileCategory" DefaultValue="Platforms" Description="Category string for the target platform compile labels"/>
+	<Option Name="NessCompilePlatforms" DefaultValue="" Description="';' separated target platforms to compile UnrealGame for with the Ness plugins enabled. Build only, nothing runs on the platform"/>
 
 	<!-- Agent types are a ';' separated fallback chain: the first entry the stream declares wins, and the
 	     trailing Win64 keeps the graph runnable in streams that declare none of them.
@@ -140,10 +142,28 @@
 
 	</ForEach> <!-- Projects -->
 
+	<!-- Build only coverage for target platforms that have no test agents here. UnrealGame needs no project, and
+	     compiling it with the same plugin and define arguments as the editor catches Ness code that no longer
+	     builds for the platform. -->
+	<Property Name="NessPlatformCompileNodes" Value=""/>
+	<ForEach Name="CompilePlatform" Values="$(NessCompilePlatforms)">
+		<Property Name="PlatformCompileNodeName" Value="Compile UnrealGame $(CompilePlatform) Ness"/>
+		<Agent Name="Ness Compile UnrealGame $(CompilePlatform)" Type="$(CompileAgentType)">
+			<Node Name="$(PlatformCompileNodeName)">
+				<Compile Target="UnrealGame" Platform="$(CompilePlatform)" Configuration="Development" Arguments="$(NessBuildPluginArgs) $(NessBuildDefines)"/>
+			</Node>
+			<Label Category="$(PlatformCompileCategory)" Name="Ness Compile $(CompilePlatform)" Requires="$(PlatformCompileNodeName)"/>
+		</Agent>
+		<Property Name="NessPlatformCompileNodes" Value="$(NessPlatformCompileNodes);$(PlatformCompileNodeName)"/>
+	</ForEach> <!-- NessCompilePlatforms -->
+
 	<!-- Per family aggregate, so the roundtrip tests can be scheduled without the rest of the suite. -->
 	<Aggregate Name="Ness Roundtrip Tests" Requires="$(NessRoundtripNodes)"/>
 
+	<!-- Target platform compiles on their own. -->
+	<Aggregate Name="Ness Platform Compiles" Requires="$(NessPlatformCompileNodes)"/>
+
 	<!-- Whole suite. -->
-	<Aggregate Name="Ness Tests" Requires="$(AllNessTestNodes)"/>
+	<Aggregate Name="Ness Tests" Requires="$(AllNessTestNodes);$(NessPlatformCompileNodes)"/>
 
 </BuildGraph>
