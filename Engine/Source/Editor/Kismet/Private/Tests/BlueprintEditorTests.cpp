@@ -17,7 +17,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "EdGraph/EdGraph.h"
 #include "Factories/BlueprintFactory.h"
-#include "FXCommon.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -653,8 +652,8 @@ namespace BlueprintEditorPromotionTestHelper
 		/** Pointer to the active editor world */
 		UWorld* CurrentWorld;
 
-		/** Particle System loaded from Automation Settings for Blueprint Pass. Stored as UObject* so this file doesn't pull in the Cascade plugin headers; runtime-validated as a Cascade ParticleSystem via FCascadeTypeLookup. */
-		UObject* LoadedParticleSystem;
+		/** Niagara System loaded from Automation Settings for Blueprint Pass. Stored as UObject* so this file doesn't pull in the Niagara plugin headers; runtime-validated against the UNiagaraSystem class resolved by script path. */
+		UObject* LoadedNiagaraSystem;
 
 		/** Meshes to use for the blueprint */
 		UStaticMesh* FirstBlueprintMesh;
@@ -666,7 +665,7 @@ namespace BlueprintEditorPromotionTestHelper
 		UEdGraph* CustomGraph;
 		USCS_Node* MeshNode;
 		USCS_Node* OtherMeshNode;
-		USCS_Node* PSNode;
+		USCS_Node* NiagaraNode;
 		UEdGraphNode* AddMeshNode;
 		UEdGraphNode* PostBeginPlayEventNode;
 		UEdGraphNode* DelayNode;
@@ -675,7 +674,7 @@ namespace BlueprintEditorPromotionTestHelper
 		UEdGraphNode* PrintNode;
 		UEdGraphNode* SetStaticMeshNode;
 		UEdGraphNode* CustomEventNode;
-		UEdGraphNode* AddParticleSystemNode;
+		UEdGraphNode* AddNiagaraSystemNode;
 		UEdGraphNode* CallFunctionNode;
 
 		/** Delay helper */
@@ -824,24 +823,25 @@ namespace BlueprintEditorPromotionTestHelper
 				SecondBlueprintMesh = Cast<UStaticMesh>(AssetData.GetAsset());
 			}
 
-			const FString ParticleSystemPath = AutomationTestSettings->BlueprintEditorPromotionTest.DefaultParticleAsset.FilePath;
-			if (ParticleSystemPath.Len() > 0)
+			const FString NiagaraSystemPath = AutomationTestSettings->BlueprintEditorPromotionTest.DefaultNiagaraSystemAsset.FilePath;
+			if (NiagaraSystemPath.Len() > 0)
 			{
-				AssetData = FAutomationEditorCommonUtils::GetAssetDataFromPackagePath(ParticleSystemPath);
+				AssetData = FAutomationEditorCommonUtils::GetAssetDataFromPackagePath(NiagaraSystemPath);
 				UObject* AssetObject = AssetData.GetAsset();
-				LoadedParticleSystem = FCascadeTypeLookup::IsParticleSystem(AssetObject) ? AssetObject : nullptr;
+				UClass* NiagaraSystemClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraSystem"));
+				LoadedNiagaraSystem = (NiagaraSystemClass && AssetObject && AssetObject->IsA(NiagaraSystemClass)) ? AssetObject : nullptr;
 			}
 
-			if (!(FirstBlueprintMesh && SecondBlueprintMesh && LoadedParticleSystem))
+			if (!(FirstBlueprintMesh && SecondBlueprintMesh && LoadedNiagaraSystem))
 			{
-				SkippedTests.Add(TEXT("All Blueprint tests. (Missing a required mesh or particle system)"));
-				if (FirstMeshPath.IsEmpty() || SecondMeshPath.IsEmpty())
+				SkippedTests.Add(TEXT("All Blueprint tests. (Missing a required mesh or Niagara system)"));
+				if (FirstMeshPath.IsEmpty() || SecondMeshPath.IsEmpty() || NiagaraSystemPath.IsEmpty())
 				{
-					Test->AddInfo(TEXT("SKIPPING BLUEPRINT TESTS.  FirstMeshPath or SecondMeshPath not configured in AutomationTestSettings."));
+					Test->AddInfo(TEXT("SKIPPING BLUEPRINT TESTS.  FirstMeshPath, SecondMeshPath or DefaultNiagaraSystemAsset not configured in AutomationTestSettings."));
 				}
 				else
 				{
-					Test->AddWarning(TEXT("SKIPPING BLUEPRINT TESTS.  Invalid FirstMeshPath or SecondMeshPath in AutomationTestSettings, or particle system was not created."));
+					Test->AddWarning(TEXT("SKIPPING BLUEPRINT TESTS.  Invalid FirstMeshPath, SecondMeshPath or DefaultNiagaraSystemAsset in AutomationTestSettings, or the Niagara plugin is not enabled."));
 				}
 			}
 
@@ -855,7 +855,7 @@ namespace BlueprintEditorPromotionTestHelper
 		bool Blueprint_CreateNewBlueprint_Part1()
 		{
 			// Exit early if any of the required assets are missing
-			if (!(FirstBlueprintMesh && SecondBlueprintMesh && LoadedParticleSystem))
+			if (!(FirstBlueprintMesh && SecondBlueprintMesh && LoadedNiagaraSystem))
 			{
 				return true;
 			}
@@ -974,12 +974,12 @@ namespace BlueprintEditorPromotionTestHelper
 				OtherMeshNode = BlueprintEditorPromotionUtils::CreateBlueprintComponent(BlueprintObject, SecondBlueprintMesh);
 				Test->TestNotNull(TEXT("Second mesh component added"), OtherMeshNode);
 
-				PSNode = BlueprintEditorPromotionUtils::CreateBlueprintComponent(BlueprintObject, LoadedParticleSystem);
-				Test->TestNotNull(TEXT("Particle system component added"), PSNode);
+				NiagaraNode = BlueprintEditorPromotionUtils::CreateBlueprintComponent(BlueprintObject, LoadedNiagaraSystem);
+				Test->TestNotNull(TEXT("Niagara system component added"), NiagaraNode);
 
-				//Set the Particle System as the root
-				BlueprintEditorPromotionUtils::SetComponentAsRoot(BlueprintObject, PSNode);
-				Test->TestTrue(TEXT("Particle system set as root"), PSNode->IsRootNode());
+				//Set the Niagara System as the root
+				BlueprintEditorPromotionUtils::SetComponentAsRoot(BlueprintObject, NiagaraNode);
+				Test->TestTrue(TEXT("Niagara system set as root"), NiagaraNode->IsRootNode());
 
 				//Set Names
 				const FName MeshName(TEXT("FirstMesh"));
@@ -990,9 +990,9 @@ namespace BlueprintEditorPromotionTestHelper
 				FBlueprintEditorUtils::RenameComponentMemberVariable(BlueprintObject, OtherMeshNode, OtherMeshName);
 				Test->AddInfo(TEXT("Renamed the second mesh component to SecondMesh"));
 
-				const FName PSName(TEXT("ParticleSys"));
-				FBlueprintEditorUtils::RenameComponentMemberVariable(BlueprintObject, PSNode, PSName);
-				Test->AddInfo(TEXT("Renamed the particle system component to ParticleSys"));
+				const FName NiagaraName(TEXT("NiagaraSys"));
+				FBlueprintEditorUtils::RenameComponentMemberVariable(BlueprintObject, NiagaraNode, NiagaraName);
+				Test->AddInfo(TEXT("Renamed the Niagara system component to NiagaraSys"));
 
 				BlueprintEditorPromotionUtils::CompileBlueprint(BlueprintObject);
 
@@ -1020,14 +1020,14 @@ namespace BlueprintEditorPromotionTestHelper
 
 				BlueprintEditorPromotionUtils::RemoveBlueprintComponent(BlueprintObject, MeshNode);
 				BlueprintEditorPromotionUtils::RemoveBlueprintComponent(BlueprintObject, OtherMeshNode);
-				BlueprintEditorPromotionUtils::RemoveBlueprintComponent(BlueprintObject, PSNode);
+				BlueprintEditorPromotionUtils::RemoveBlueprintComponent(BlueprintObject, NiagaraNode);
 
 				//There should only be the scene component left
 				Test->TestTrue(TEXT("Successfully removed blueprint components"), BlueprintObject->SimpleConstructionScript->GetAllNodes().Num() == 1);
 
 				MeshNode = NULL;
 				OtherMeshNode = NULL;
-				PSNode = NULL;
+				NiagaraNode = NULL;
 
 				Test->AddInfo(TEXT("Switched to graph mode"));
 				BlueprintEditor->SetCurrentMode(FBlueprintEditorApplicationModes::StandardBlueprintEditorMode);
@@ -1326,7 +1326,7 @@ namespace BlueprintEditorPromotionTestHelper
 
 		/**
 		* Blueprint Test Stage: New function
-		*    Creates a new function graph and then hooks up a new AddParticleSystem inside it
+		*    Creates a new function graph and then hooks up a new AddNiagaraSystem inside it
 		*/
 		bool Blueprint_NewFunctions()
 		{
@@ -1335,10 +1335,10 @@ namespace BlueprintEditorPromotionTestHelper
 				CustomGraph = BlueprintEditorPromotionUtils::CreateNewFunctionGraph(BlueprintObject, TEXT("NewFunction"));
 				Test->TestNotNull(TEXT("Created new function graph"), CustomGraph);
 
-				AddParticleSystemNode = BlueprintEditorPromotionUtils::CreateAddComponentActionNode(BlueprintObject, CustomGraph, LoadedParticleSystem);
-				Test->TestNotNull(TEXT("Created Add Particle System node"), AddParticleSystemNode);
+				AddNiagaraSystemNode = BlueprintEditorPromotionUtils::CreateAddComponentActionNode(BlueprintObject, CustomGraph, LoadedNiagaraSystem);
+				Test->TestNotNull(TEXT("Created Add Niagara System node"), AddNiagaraSystemNode);
 
-				UEdGraphPin* ExecutePin = AddParticleSystemNode ? AddParticleSystemNode->FindPin(UEdGraphSchema_K2::PN_Execute) : NULL;
+				UEdGraphPin* ExecutePin = AddNiagaraSystemNode ? AddNiagaraSystemNode->FindPin(UEdGraphSchema_K2::PN_Execute) : NULL;
 
 				//Find the input for the function graph
 				TArray<UK2Node_FunctionEntry*> EntryNodes;
@@ -1348,7 +1348,7 @@ namespace BlueprintEditorPromotionTestHelper
 				{
 					UEdGraphPin* EntryPin = EntryNode->FindPin(UEdGraphSchema_K2::PN_Then);
 					EntryPin->MakeLinkTo(ExecutePin);
-					Test->TestTrue(TEXT("Connected Add Particle System node to entry node"), EntryPin->LinkedTo.Contains(ExecutePin));
+					Test->TestTrue(TEXT("Connected Add Niagara System node to entry node"), EntryPin->LinkedTo.Contains(ExecutePin));
 				}
 
 				BlueprintEditorPromotionUtils::CompileBlueprint(BlueprintObject);

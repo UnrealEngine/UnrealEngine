@@ -262,9 +262,9 @@ struct FBlueprintEditorPromotionSettings
 	UPROPERTY(EditAnywhere, Category = Automation, meta = (FilePathFilter = "uasset"))
 	FFilePath SecondMeshPath;
 
-	/** Default particle asset to use for tests*/
+	/** Default Niagara system asset to use for tests*/
 	UPROPERTY(EditAnywhere, Category = Automation, meta = (FilePathFilter = "uasset"))
-	FFilePath DefaultParticleAsset;
+	FFilePath DefaultNiagaraSystemAsset;
 };
 
 
