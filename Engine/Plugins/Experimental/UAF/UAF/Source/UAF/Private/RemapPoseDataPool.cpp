@@ -4,9 +4,25 @@
 #include "ReferencePose.h"
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 namespace UE::UAF
 {
+
+FRemapPoseDataPool::FRefPoseKey::FRefPoseKey(const FReferencePose& InRefPose)
+	: RefPose(&InRefPose)
+	, SkeletalMeshComponent(InRefPose.SkeletalMeshComponent.GetEvenIfUnreachable())
+	, SkeletalMesh(InRefPose.SkeletalMesh.GetEvenIfUnreachable())
+{
+}
+
+bool FRemapPoseDataPool::FRefPoseKey::IsStale() const
+{
+	const bool bHadComponent = SkeletalMeshComponent != TObjectKey<const USkeletalMeshComponent>();
+	return SkeletalMesh.ResolveObjectPtr() == nullptr
+		|| (bHadComponent && SkeletalMeshComponent.ResolveObjectPtr() == nullptr);
+}
 
 FRemapPoseDataPool& FRemapPoseDataPool::Get()
 {
@@ -16,7 +32,7 @@ FRemapPoseDataPool& FRemapPoseDataPool::Get()
 
 const FRemapPoseData& FRemapPoseDataPool::GetRemapData(const FReferencePose& InSourceRefPose, const FReferencePose& InTargetRefPose)
 {
-	const FRefPosePair Key{ &InSourceRefPose, &InTargetRefPose };
+	const FRefPosePair Key{ FRefPoseKey(InSourceRefPose), FRefPoseKey(InTargetRefPose) };
 
 	// Fast path: shared lock for lookup (concurrent, no contention).
 	{
@@ -57,8 +73,9 @@ void FRemapPoseDataPool::GarbageCollect()
 	UE::TUniqueLock WriteLock(PoolLock);
 	for (auto It = Pool.CreateIterator(); It; ++It)
 	{
+		// Use object keys only. The poses may already have been freed.
 		const FRefPosePair& Key = It.Key();
-		if (!Key.Source->SkeletalMesh.IsValid() || !Key.Target->SkeletalMesh.IsValid())
+		if (Key.Source.IsStale() || Key.Target.IsStale())
 		{
 			It.RemoveCurrent();
 		}
