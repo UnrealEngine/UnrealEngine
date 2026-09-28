@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
+#include "Math/Vector2D.h"
 #include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
 #include "RendererInterface.h"
@@ -21,6 +23,15 @@ class FDynamicMeshSelectionVisibilityBufferCache
 	: public TSharedFromThis<FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe>
 {
 public:
+	struct FMarqueeQuery
+	{
+		uint32 ViewKey = 0;
+
+		TArray<FVector2D> ScreenPolygon;
+
+		bool bIncludeOccluded = false;
+	};
+
 	void Reset();
 
 	void Store_RenderThread(
@@ -31,6 +42,11 @@ public:
 
 	FDynamicMeshSelectionVisibilityBuffer Register_RenderThread(
 		FRDGBuilder& InOutGraphBuilder, uint32 InViewKey, const FDynamicMeshSelectables::FSelectionMode& InMode) const;
+
+	TArray<uint64> QueryMarquee(
+		const FDynamicMeshSelectables::FSelectionMode& InMode,
+		const FDynamicMeshSelectableModeData& InModeData,
+		const FMarqueeQuery& InMarqueeQuery) const;
 
 private:
 	struct FCachedVisibilityBuffer

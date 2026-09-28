@@ -24,7 +24,6 @@ struct FDynamicMeshSelectableOverlayInputs
 
 	FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer;
 	FDynamicMeshSelectionSurfaceDepth SurfaceDepth;
-	FRDGBufferRef VisibleSelectableMask = nullptr;
 
 	FRDGTextureRef SceneDepth = nullptr;
 };
@@ -42,7 +41,8 @@ void AddDynamicMeshSelectablePointOverlayPass(
 	const FSceneView& InView,
 	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
 	FRDGTextureRef InOutOverlayLayer,
-	FRDGBufferRef InVertexPositionPerPoint);
+	FRDGBufferRef InVertexPositionPerPoint,
+	FRDGBufferRef InVisibleSelectableMask);
 
 void AddDynamicMeshSelectableLineOverlayPass(
 	FRDGBuilder& InOutGraphBuilder,

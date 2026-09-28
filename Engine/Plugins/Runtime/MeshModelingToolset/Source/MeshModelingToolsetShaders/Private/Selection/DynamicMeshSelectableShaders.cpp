@@ -163,9 +163,9 @@ IMPLEMENT_GLOBAL_SHADER(
 	"TriangleVisibilityPS", SF_Pixel);
 
 IMPLEMENT_GLOBAL_SHADER(
-	FDynamicMeshSelectableVertexVisibilityCS,
-	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableVisibility.usf",
-	"SelectableVertexVisibilityCS", SF_Compute);
+	FDynamicMeshSelectableVertexRegionTestCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableVertexRegionTestCS", SF_Compute);
 
 bool FDynamicMeshSelectionTriangleVisibilityVS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
@@ -179,13 +179,13 @@ bool FDynamicMeshSelectionTriangleVisibilityPS::ShouldCompilePermutation(
 	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
-bool FDynamicMeshSelectableVertexVisibilityCS::ShouldCompilePermutation(
+bool FDynamicMeshSelectableVertexRegionTestCS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
 {
 	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
-void FDynamicMeshSelectableVertexVisibilityCS::ModifyCompilationEnvironment(
+void FDynamicMeshSelectableVertexRegionTestCS::ModifyCompilationEnvironment(
 	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);

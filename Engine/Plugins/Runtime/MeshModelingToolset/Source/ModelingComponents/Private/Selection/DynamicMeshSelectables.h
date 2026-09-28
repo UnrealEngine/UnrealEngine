@@ -28,7 +28,7 @@ namespace UE::Geometry
 
 class FDynamicMeshSelectables;
 struct FDynamicMeshSelectableOverlayInputs;
-struct FDynamicMeshSelectableVisibilityInputs;
+struct FDynamicMeshSelectableRegionTestInputs;
 struct FDynamicMeshSelectionVisibilityBuffer;
 
 using FDynamicMeshSelectableOverlayLayers = TArray<FRDGTextureRef, TInlineAllocator<2>>;
@@ -93,8 +93,8 @@ struct FDynamicMeshSelectableModeData
 		TFunction<FDynamicMeshSelectableVisibilityPositions(FRDGBuilder&)> DeriveVisibilityPositionsFunc;
 
 		TFunction<void(
-			FRDGBuilder&, const FDynamicMeshSelectableVisibilityInputs&,
-			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableVisibilityPassesFunc;
+			FRDGBuilder&, const FDynamicMeshSelectableRegionTestInputs&,
+			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableRegionTestPassesFunc;
 		TFunction<FDynamicMeshSelectableOverlayLayers(
 			FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)> AddOverlayPassesFunc;
 	};
@@ -111,6 +111,8 @@ struct FDynamicMeshSelectableModeData
 	const int32 NumSelectables;
 
 	const FRenderDataRef RenderData;
+
+	TArray<FGeoSelectionID> SelectionIDPerSelectable;
 };
 
 struct FDynamicMeshSelectableBitMaskGPU

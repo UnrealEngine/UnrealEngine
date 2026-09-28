@@ -20,7 +20,6 @@
 #include "SceneView.h"
 #include "SceneViewRenderStateAccess.h"
 #include "Selection/DynamicMeshSelectableOverlayPass.h"
-#include "Selection/DynamicMeshSelectableVisibilityPass.h"
 #include "Selection/DynamicMeshSelectionPixelSpace.h"
 #include "Selection/DynamicMeshSelectionTriangleVisibilityPass.h"
 #include "SystemTextures.h"
@@ -228,23 +227,6 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	OverlayInputs.Style = DisplayState_RenderThread.Style;
 	OverlayInputs.VisibilityBuffer = VisibilityBuffer;
 	OverlayInputs.SurfaceDepth = SurfaceDepth;
-
-	if (ModeRenderData.AddSelectableVisibilityPassesFunc)
-	{
-		FDynamicMeshSelectableVisibilityInputs SelectableInputs;
-		SelectableInputs.NumSelectables = ModeRenderData.NumSelectables;
-		SelectableInputs.RegionBounds = FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size());
-		SelectableInputs.RegionBounds.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels() * 0.5f));
-
-		OverlayInputs.VisibleSelectableMask = InOutGraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(ModeRenderData.NumSelectables, 32))),
-			TEXT("DynamicMeshSelection.VisibleSelectableMask"));
-		AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(OverlayInputs.VisibleSelectableMask), 0u);
-
-		ModeRenderData.AddSelectableVisibilityPassesFunc(
-			InOutGraphBuilder, SelectableInputs, OverlayInputs.VisibilityBuffer, OverlayInputs.VisibleSelectableMask);
-	}
-
 	OverlayInputs.SceneDepth = InSceneDepth;
 
 	const FDynamicMeshSelectableOverlayLayers OverlayLayers =

@@ -10,7 +10,7 @@
 namespace UE::Geometry
 {
 
-struct FDynamicMeshSelectableVisibilityInputs
+struct FDynamicMeshSelectableRegionTestInputs
 {
 	int32 NumSelectables = 0;
 
@@ -19,10 +19,10 @@ struct FDynamicMeshSelectableVisibilityInputs
 	bool bIncludeOccluded = false;
 };
 
-void AddDynamicMeshSelectableVertexVisibilityPass(
+void AddDynamicMeshSelectableVertexRegionTestPass(
 	FRDGBuilder& InOutGraphBuilder,
-	const FDynamicMeshSelectableVisibilityInputs& InVisibilityInputs,
+	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
 	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
-	FRDGBufferRef OutVisibleSelectableMask);
+	FRDGBufferRef OutSelectableInRegionMask);
 
 }

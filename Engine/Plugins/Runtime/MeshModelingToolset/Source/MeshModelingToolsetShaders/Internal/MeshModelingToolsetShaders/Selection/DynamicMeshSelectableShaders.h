@@ -75,10 +75,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, )
 	SHADER_PARAMETER(FIntPoint, Size)
 END_SHADER_PARAMETER_STRUCT()
 
-class FDynamicMeshSelectableVertexVisibilityCS : public FGlobalShader
+class FDynamicMeshSelectableVertexRegionTestCS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableVertexVisibilityCS, MESHMODELINGTOOLSETSHADERS_API);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableVertexVisibilityCS, FGlobalShader);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableVertexRegionTestCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableVertexRegionTestCS, FGlobalShader);
 
 public:
 	static constexpr uint32 ThreadGroupSize = 64;
@@ -95,7 +95,7 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
 
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutVisibleSelectableMask)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutSelectableInRegionMask)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);

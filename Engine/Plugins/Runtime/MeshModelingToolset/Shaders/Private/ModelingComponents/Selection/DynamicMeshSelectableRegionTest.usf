@@ -3,9 +3,7 @@
 #include "/Engine/Public/Platform.ush"
 #include "DynamicMeshSelectionTriangleVisibility.ush"
 #include "DynamicMeshSelectableOcclusion.ush"
-
-int2 Region_Min;
-int2 Region_Size;
+#include "DynamicMeshSelectionRegion.ush"
 
 uint NumPoints;
 uint NumSelectables;
@@ -15,15 +13,8 @@ Buffer<float> VertexPositionPerPoint;
 
 Texture2D<uint> VisibilityTriangleIndex;
 
-RWStructuredBuffer<uint> OutVisibleSelectableMask;
-
 static const int OccluderSearchRadius = 1;
 static const uint MaxOccluderCandidates = 9u;
-
-bool IsRegionCovered(int2 InPixel)
-{
-	return all(InPixel >= Region_Min) && all(InPixel < Region_Min + Region_Size);
-}
 
 float3 LoadPointPosition(uint InPointIndex)
 {
@@ -74,7 +65,7 @@ bool IsPointOccluded(float3 InPosition, float2 InPixelPosition, int2 InCenterPos
 }
 
 [numthreads(THREAD_GROUP_SIZE, 1, 1)]
-void SelectableVertexVisibilityCS(uint3 InDispatchThreadId : SV_DispatchThreadID)
+void SelectableVertexRegionTestCS(uint3 InDispatchThreadId : SV_DispatchThreadID)
 {
 	const uint PointIndex = InDispatchThreadId.x;
 	if (PointIndex >= NumPoints)
@@ -103,6 +94,6 @@ void SelectableVertexVisibilityCS(uint3 InDispatchThreadId : SV_DispatchThreadID
 
 	if (bIncludeOccluded != 0u || !IsPointOccluded(Position, PixelPosition, CenterPosition))
 	{
-		InterlockedOr(OutVisibleSelectableMask[SelectableIndex >> 5u], 1u << (SelectableIndex & 31u));
+		MarkSelectableInRegion(SelectableIndex);
 	}
 }

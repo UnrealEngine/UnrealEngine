@@ -173,12 +173,13 @@ void AddDynamicMeshSelectablePointOverlayPass(
 	const FSceneView& InView,
 	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
 	FRDGTextureRef InOutOverlayLayer,
-	FRDGBufferRef InVertexPositionPerPoint)
+	FRDGBufferRef InVertexPositionPerPoint,
+	FRDGBufferRef InVisibleSelectableMask)
 {
 	check(IsInRenderingThread());
 	check(InOutOverlayLayer != nullptr);
 	check(InVertexPositionPerPoint != nullptr);
-	check(InOverlayInputs.VisibleSelectableMask != nullptr);
+	check(InVisibleSelectableMask != nullptr);
 
 	const uint32 NumPoints = (uint32)(InVertexPositionPerPoint->GetSize()
 		/ (sizeof(FVector3f) * FDynamicMeshSelectablePointOverlayVS::NumVerticesPerPoint));
@@ -206,7 +207,7 @@ void AddDynamicMeshSelectablePointOverlayPass(
 	PassParameters->PS.MaxPointSizePixels = MaxPointSizePixels;
 	PassParameters->PS.UnselectedPointSizePixels = UnselectedPointSizePixels * SizeMultiplier;
 	PassParameters->PS.SelectedPointSizePixels = SelectedPointSizePixels * SizeMultiplier;
-	PassParameters->PS.VisibleSelectableMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.VisibleSelectableMask);
+	PassParameters->PS.VisibleSelectableMask = InOutGraphBuilder.CreateSRV(InVisibleSelectableMask);
 
 	PassParameters->VertexPositionPerPoint = InVertexPositionPerPoint;
 
