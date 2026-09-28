@@ -10,9 +10,9 @@ namespace UnrealGameSync
 {
 	public partial class ClobberWindow : ThemedForm
 	{
-		readonly Dictionary<string, bool> _filesToClobber;
+		readonly IDictionary<string, bool> _filesToClobber;
 
-		public ClobberWindow(Dictionary<string, bool> inFilesToClobber, HashSet<string> inUncontrolledFiles)
+		public ClobberWindow(IDictionary<string, bool> inFilesToClobber, HashSet<string> inUncontrolledFiles)
 		{
 			bool uncontrolledChangeFound = false;
 

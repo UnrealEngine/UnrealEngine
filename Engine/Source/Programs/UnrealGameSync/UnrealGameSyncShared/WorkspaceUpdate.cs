@@ -107,7 +107,9 @@ namespace UnrealGameSync
 		public List<string> SyncFilter { get; } = new List<string>();
 		public Dictionary<string, IArchive?> ArchiveTypeToArchive { get; } = new Dictionary<string, IArchive?>();
 		public Dictionary<string, bool> DeleteFiles { get; } = new Dictionary<string, bool>();
-		public Dictionary<string, bool> ClobberFiles { get; } = new Dictionary<string, bool>();
+
+		// Written concurrently by StaticSyncFileRevisions on each sync worker thread
+		public ConcurrentDictionary<string, bool> ClobberFiles { get; } = new ConcurrentDictionary<string, bool>();
 		public List<ConfigObject> UserBuildStepObjects { get; } = new List<ConfigObject>();
 		public HashSet<Guid> CustomBuildSteps { get; } = new HashSet<Guid>();
 		public Dictionary<string, string> AdditionalVariables { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -2888,9 +2890,8 @@ namespace UnrealGameSync
 					int numNewFilesToClobber = 0;
 					foreach (string tamperedFile in tamperedFiles)
 					{
-						if (!context.ClobberFiles.ContainsKey(tamperedFile))
+						if (context.ClobberFiles.TryAdd(tamperedFile, true))
 						{
-							context.ClobberFiles[tamperedFile] = true;
 							if (tamperedFile.EndsWith(LocalObjectVersionFileName, StringComparison.OrdinalIgnoreCase) || tamperedFile.EndsWith(LocalVersionHeaderFileName, StringComparison.OrdinalIgnoreCase))
 							{
 								// Hack for UseFastModularVersioningV2; we don't need to update these files any more.
