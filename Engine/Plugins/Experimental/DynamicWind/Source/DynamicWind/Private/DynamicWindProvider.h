@@ -34,6 +34,9 @@ static_assert(
 	DYNAMIC_WIND_OCCUPANCY_BLOCK_X * DYNAMIC_WIND_OCCUPANCY_BLOCK_Y * DYNAMIC_WIND_OCCUPANCY_BLOCK_Z == 32,
 	"An occupancy block is packed into one uint, so its cell dimensions must multiply to 32.");
 
+/** DynamicWind.CompileDebugShaders: whether cooks include the debug pipeline permutations and debug view shaders. */
+bool ShouldCompileDynamicWindDebugShaders();
+
 /** External volume as handed to the renderer. Valid only for the render command that carries it. */
 struct FDynamicWindExternalVolumeDesc
 {

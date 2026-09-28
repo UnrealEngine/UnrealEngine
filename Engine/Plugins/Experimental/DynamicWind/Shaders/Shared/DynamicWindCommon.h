@@ -321,6 +321,15 @@ struct FDynamicWindIntegrateTrackHeader
 #define DYNAMIC_WIND_DEBUG_STATE_TRACKED             5u
 #define DYNAMIC_WIND_DEBUG_STATE_TRIM_EVICTED        6u
 
+// Gizmo drawn by the debug view's FocusBoneVS.
+#define DYNAMIC_WIND_FOCUS_MODE_SWAY         0u
+#define DYNAMIC_WIND_FOCUS_MODE_FLUTTER      1u
+#define DYNAMIC_WIND_FOCUS_MODE_JOINT_RING   2u
+#define DYNAMIC_WIND_FOCUS_MODE_AREA_RING    3u
+#define DYNAMIC_WIND_FOCUS_MODE_MASS_RING    4u
+#define DYNAMIC_WIND_FOCUS_MODE_FREQ_HEAT    5u
+#define DYNAMIC_WIND_FOCUS_MODE_SETTLE_HEAT  6u
+
 struct FDynamicWindTrackSlot
 {
 	uint  InstanceKey;

@@ -15,22 +15,15 @@ FCompressedBoneTransformRWBuffer                TransformBuffer;
 Texture2D<float4>                               WindTexture;
 SamplerState                                    WindSampler;
 
-#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
+#if DYNAMIC_WIND_EXTERNAL_VOLUMES
 Texture3D<float4>                               ExternalVolumeTextures_0;
-#endif
-#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 1
 Texture3D<float4>                               ExternalVolumeTextures_1;
-#endif
-#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 2
 Texture3D<float4>                               ExternalVolumeTextures_2;
-#endif
-#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 3
 Texture3D<float4>                               ExternalVolumeTextures_3;
-#endif
-#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
 SamplerState                                    ExternalVolumeSampler;
 float4x4                                        ExternalWorldToVolumeUV[DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES];
 DECLARE_SCALAR_ARRAY(float, ExternalVelocityToMeters, DYNAMIC_WIND_MAX_EXTERNAL_VOLUMES);
+uint                                            NumExternalVolumes;
 #endif
 
 StructuredBuffer<FDynamicWindLeafTrackHeader>            LeafHeaderBuffer;
@@ -718,7 +711,7 @@ FWindTorque ComputeWindFieldTorque(
 	return Out;
 }
 
-#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
+#if DYNAMIC_WIND_EXTERNAL_VOLUMES
 
 void AddExternalVolumeTorque(
 	Texture3D<float4> VolumeTexture,
@@ -1059,7 +1052,7 @@ FWindTorque AccumulateExternalTorque(
 		? Segment * rsqrt(SegmentLenSq)
 		: float3(0, 0, 1);
 
-#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 0
+#if DYNAMIC_WIND_EXTERNAL_VOLUMES
 	if (!bIsCardinalTrack)
 	{
 		const float3 BoneWorldPos =
@@ -1080,16 +1073,21 @@ FWindTorque AccumulateExternalTorque(
 				InstanceAxisX, InstanceAxisY, InstanceAxisZ, Aero, \
 				DragTorque, ShedAmpAccum, ShedEnergySum, SumDynamicPressure)
 
+		// The permutation is only selected with at least one volume. The count is uniform across the
+		// dispatch, so the remaining branches never diverge.
 		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(0u, ExternalVolumeTextures_0);
-	#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 1
-		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(1u, ExternalVolumeTextures_1);
-	#endif
-	#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 2
-		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(2u, ExternalVolumeTextures_2);
-	#endif
-	#if DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT > 3
-		DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(3u, ExternalVolumeTextures_3);
-	#endif
+		if (NumExternalVolumes > 1u)
+		{
+			DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(1u, ExternalVolumeTextures_1);
+		}
+		if (NumExternalVolumes > 2u)
+		{
+			DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(2u, ExternalVolumeTextures_2);
+		}
+		if (NumExternalVolumes > 3u)
+		{
+			DYNAMIC_WIND_ADD_EXTERNAL_VOLUME(3u, ExternalVolumeTextures_3);
+		}
 
 		#undef DYNAMIC_WIND_ADD_EXTERNAL_VOLUME
 	}

@@ -821,7 +821,8 @@ static bool DynamicWindShouldCompilePermutation(const FGlobalShaderPermutationPa
 static TAutoConsoleVariable<bool> CVarDynamicWindCompileDebugShaders(
 	TEXT("DynamicWind.CompileDebugShaders"),
 	true,
-	TEXT("Compile the DynamicWind debug pipeline permutations (stage counters, pool audit, instance-state overlay).\n")
+	TEXT("Compile the DynamicWind debug shaders: the pipeline permutations (stage counters, pool audit, instance-state\n")
+	TEXT("overlay) and the debug view shaders (arrows, rings, occupancy, bone focus gizmos).\n")
 	TEXT("Set to 0 in config for release cooks to keep them out of the cooked shader maps. Shipping executables\n")
 	TEXT("never select them either way."),
 	ECVF_ReadOnly);
@@ -830,9 +831,14 @@ static TAutoConsoleVariable<bool> CVarDynamicWindCompileDebugShaders(
 // builds with debug drawing while a pipeline view is on, so shipping always runs the plain permutation.
 class FDynamicWindDebugPipelineDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_DEBUG_PIPELINE");
 
+bool ShouldCompileDynamicWindDebugShaders()
+{
+	return CVarDynamicWindCompileDebugShaders.GetValueOnAnyThread();
+}
+
 static bool DynamicWindShouldCompileDebugPipeline(bool bDebugPipeline)
 {
-	return !bDebugPipeline || CVarDynamicWindCompileDebugShaders.GetValueOnAnyThread();
+	return !bDebugPipeline || ShouldCompileDynamicWindDebugShaders();
 }
 
 static void DynamicWindModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment, uint32 BonesPerGroup)
@@ -931,8 +937,8 @@ private:
 
 	class FForceModeDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_FORCE_MODE");
 	class FDirectionalTorsionDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_DIRECTIONAL_TORSION");
-	class FExternalVolumeCountDim : SHADER_PERMUTATION_INT("DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT", DynamicWindMaxExternalVolumes + 1);
-	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FDirectionalTorsionDim, FExternalVolumeCountDim>;
+	class FExternalVolumesDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUMES");
+	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FDirectionalTorsionDim, FExternalVolumesDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -962,6 +968,7 @@ private:
 		SHADER_PARAMETER_SAMPLER(SamplerState, ExternalVolumeSampler)
 		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER_SCALAR_ARRAY(float, ExternalVelocityToMeters, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, NumExternalVolumes)
 		SHADER_PARAMETER_SAMPLER(SamplerState, WindSampler)
 		SHADER_PARAMETER(float, Time)
 		SHADER_PARAMETER(float, DeltaTime)
@@ -4220,6 +4227,17 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				GET_SCALAR_ARRAY_ELEMENT(PassParameters->ExternalVelocityToMeters, ExternalIndex) = ExternalVolume.VelocityToMeters;
 			}
 
+			// The volume permutation declares every texture slot, so the ones past the count need a binding.
+			if (ExternalVolumeCount > 0)
+			{
+				FRDGTextureSRVRef DummyVolumeSRV = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackDummy(GraphBuilder));
+				for (int32 ExternalIndex = int32(ExternalVolumeCount); ExternalIndex < DynamicWindMaxExternalVolumes; ++ExternalIndex)
+				{
+					PassParameters->ExternalVolumeTextures[ExternalIndex] = DummyVolumeSRV;
+				}
+			}
+			PassParameters->NumExternalVolumes = ExternalVolumeCount;
+
 			PassParameters->Time                   = float(TimeSeconds);
 			PassParameters->DeltaTime              = DeltaSeconds;
 			PassParameters->WindSpeed              = WindSpeed;
@@ -4232,7 +4250,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 			FDynamicWindIntegrateCS::FPermutationDomain Permutation;
 			Permutation.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
-			Permutation.Set<FDynamicWindIntegrateCS::FExternalVolumeCountDim>(int32(ExternalVolumeCount));
+			Permutation.Set<FDynamicWindIntegrateCS::FExternalVolumesDim>(ExternalVolumeCount > 0);
 			Permutation.Set<FDynamicWindIntegrateCS::FDirectionalTorsionDim>(CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0);
 
 			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Permutation);

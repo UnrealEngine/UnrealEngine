@@ -445,6 +445,7 @@ float3 ClampColor;
 float3 SectionRingColor;
 float3 AreaRingColor;
 float3 MassColor;
+uint   FocusMode;          // DYNAMIC_WIND_FOCUS_MODE_*
 
 struct FFocusBoneBody
 {
@@ -606,7 +607,7 @@ float3 DebugBendLeanComp(float3 CompPos, float3 ParentCompPos, float4 ParentRot,
 	return CompPos + (LeanDir / LeanLen) * (Angle * Scale);
 }
 
-void FocusSwayVS(
+void FocusSway(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -662,7 +663,7 @@ void FocusSwayVS(
 	OutColor = float4(bClamped ? ClampColor : SwayColor, 1.0f);
 }
 
-void FocusJointRingVS(
+void FocusJointRing(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -729,7 +730,7 @@ float3 DebugBodyRingPositionComp(float3 CentreComp, float3 AxisComp, float Radiu
 	return CentreComp + (cos(Angle) * U + sin(Angle) * V) * RadiusCm;
 }
 
-void FocusAreaRingVS(
+void FocusAreaRing(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -767,7 +768,7 @@ void FocusAreaRingVS(
 	OutColor = float4(AreaRingColor, 1.0f);
 }
 
-void FocusMassRingVS(
+void FocusMassRing(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -806,7 +807,7 @@ void FocusMassRingVS(
 	OutColor = float4(MassColor, 1.0f);
 }
 
-void FocusSettleHeatVS(
+void FocusSettleHeat(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -847,7 +848,7 @@ void FocusSettleHeatVS(
 	OutColor = float4(ColorMapTurbo(Normalized), 1.0f);
 }
 
-void FocusFreqHeatVS(
+void FocusFreqHeat(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -888,7 +889,7 @@ void FocusFreqHeatVS(
 	OutColor = float4(ColorMapTurbo(Normalized), 1.0f);
 }
 
-void FocusFlutterVS(
+void FocusFlutter(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -940,4 +941,40 @@ void FocusFlutterVS(
 
 	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
 	OutColor = float4(bClamped ? ClampColor : FlutterColor, 1.0f);
+}
+
+// One entry point for every bone gizmo keeps the debug shader count down. FocusMode is uniform per draw.
+void FocusBoneVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	switch (FocusMode)
+	{
+	case DYNAMIC_WIND_FOCUS_MODE_SWAY:
+		FocusSway(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_FLUTTER:
+		FocusFlutter(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_JOINT_RING:
+		FocusJointRing(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_AREA_RING:
+		FocusAreaRing(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_MASS_RING:
+		FocusMassRing(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_FREQ_HEAT:
+		FocusFreqHeat(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_SETTLE_HEAT:
+		FocusSettleHeat(VertexId, OutPosition, OutColor);
+		break;
+	default:
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		break;
+	}
 }
