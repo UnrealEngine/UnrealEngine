@@ -18,7 +18,6 @@
     #include <cstddef>
     #include <cstdint>
     #include <cstring>
-    #include <ios>
     #include <limits>
     #include <type_traits>
     #ifdef _MSC_VER
@@ -33,7 +32,9 @@ constexpr std::size_t minViewSizeWindows = 65536ul;
 
 inline std::uint64_t getFileSizeWindows(const NativeCharacter* path) {
     WIN32_FILE_ATTRIBUTE_DATA w32fad;
-    if (GetFileAttributesEx(path, GetFileExInfoStandard, &w32fad) == 0) {
+    // A directory may report a size on some file systems, but is not openable as a stream, so it counts as missing here
+    if ((GetFileAttributesEx(path, GetFileExInfoStandard, &w32fad) == 0) ||
+        ((w32fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0u)) {
         return 0ul;
     }
     ULARGE_INTEGER size;
@@ -162,6 +163,17 @@ void MemoryMappedFileStreamWindows::open() {
     }
 
     fileSize = static_cast<std::uint64_t>(size.QuadPart);
+
+    // Write-only truncates like FileStream ("w"); done here, before any view exists, so resizeFile has nothing to unmap
+    if ((fileAccessMode == AccessMode::Write) && (fileSize != 0ul)) {
+        resizeFile(0ul);
+        if (fileSize != 0ul) {
+            closeFile();
+            status->set(OpenError, filePath.c_str());
+            return;
+        }
+    }
+
     // close() leaves the position behind, so reset it here - above the empty file return below, which would otherwise skip it
     position = 0ul;
     dirty = false;
@@ -407,9 +419,10 @@ void MemoryMappedFileStreamWindows::resize(std::uint64_t size) {
     unmapFile();
 
     resizeFile(size);
+    // A refused or failed resize leaves the file as it was, so a view is mapped again below and the stream stays usable;
+    // like any remap it invalidates earlier mappedData pointers
     if (fileSize != size) {
         status->set(WriteError, filePath.c_str());
-        return;
     }
 
     // Truncating below the position would strand it past the end of the file - follow the file down, as a seek would have to
@@ -432,7 +445,9 @@ void MemoryMappedFileStreamWindows::openFile() {
     // 0 == no sharing in any way
     DWORD sharing{};
 
-    // Non-existing files are created unless in read-only mode
+    // Non-existing files are created unless in read-only mode. Write-only truncates in open() rather than through
+    // CREATE_ALWAYS, which refuses existing hidden or system files (as fopen("w") does on this runtime); here they are
+    // truncated like any other file
     DWORD creationDisposition{};
     if (fileAccessMode == AccessMode::Read) {
         creationDisposition = static_cast<DWORD>(OPEN_EXISTING);

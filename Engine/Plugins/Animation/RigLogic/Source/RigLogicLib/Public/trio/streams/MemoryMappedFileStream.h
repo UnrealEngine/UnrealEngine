@@ -18,8 +18,13 @@ namespace trio {
     @note
         A write that grows the file resizes it before any byte is transferred, so a write that stops early leaves the file at
         its grown size with a zero-filled tail, while returning the number of bytes actually written. Use resize() to trim it.
+    @note
+        Opening for AccessMode::Write truncates an existing file, as FileStream does; AccessMode::ReadWrite keeps its content.
+    @note
+        On platforms without a memory mapping facility this stream is backed by a plain FileStream: mappedData reports
+        nullptr, flush forwards to it, resize grows the file by appending zeros and refuses to shrink it with WriteError.
 */
-class TRIOAPI_TYPE MemoryMappedFileStream : public BoundedIOStream, public Buffered, public Resizable, public Mappable {
+class TRIOAPI_TYPE MemoryMappedFileStream : public BoundedIOStream, public Resizable, public Mappable {
 public:
     /**
         @brief Factory method for creation of a MemoryMappedFileStream instance.

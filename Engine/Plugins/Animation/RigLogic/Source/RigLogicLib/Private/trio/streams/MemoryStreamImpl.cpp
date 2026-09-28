@@ -134,9 +134,19 @@ std::size_t MemoryStreamImpl::read(Writable* destination, std::size_t size) {
 
     const std::size_t available = buffer.size() - position;
     const std::size_t bytesToRead = std::min(size, available);
-    const std::size_t bytesWritten = (bytesToRead > 0ul ? destination->write(&buffer[position], bytesToRead) : 0ul);
-    // Not trusted beyond what it was handed - an overshoot would put the position past the end of the buffer
-    const std::size_t bytesCopied = std::min(bytesWritten, bytesToRead);
+    // A destination may take the bytes in pieces; only one that takes nothing has stopped consuming, which is an error as
+    // in the file streams
+    std::size_t bytesCopied = 0ul;
+    while (bytesCopied != bytesToRead) {
+        const std::size_t remaining = bytesToRead - bytesCopied;
+        // Not trusted beyond what it was handed - an overshoot would put the position past the end of the buffer
+        const std::size_t accepted = std::min(destination->write(&buffer[position + bytesCopied], remaining), remaining);
+        if (accepted == 0ul) {
+            status->set(ReadError);
+            break;
+        }
+        bytesCopied += accepted;
+    }
     position += bytesCopied;
     return bytesCopied;
 }
@@ -169,9 +179,19 @@ std::size_t MemoryStreamImpl::write(Readable* source, std::size_t size) {
         // That makes any caller supplied size an allocation of that size, which is documented on the class.
         buffer.resize(newSize);
     }
-    const std::size_t bytesRead = (size > 0ul ? source->read(&buffer[position], size) : 0ul);
-    // Not trusted beyond what it was handed - an overshoot would put the position past what the resize above made room for
-    const std::size_t bytesCopied = std::min(bytesRead, size);
+    // A source may deliver in pieces; only one that delivers nothing has stopped producing, which is an error as in the
+    // file streams
+    std::size_t bytesCopied = 0ul;
+    while (bytesCopied != size) {
+        const std::size_t remaining = size - bytesCopied;
+        // Not trusted beyond what it was handed - an overshoot would put the position past what the resize made room for
+        const std::size_t produced = std::min(source->read(&buffer[position + bytesCopied], remaining), remaining);
+        if (produced == 0ul) {
+            status->set(WriteError);
+            break;
+        }
+        bytesCopied += produced;
+    }
     position += bytesCopied;
     // The source may have produced less than the buffer was grown for - give the untouched tail back rather than let size()
     // and mappedData() report it as payload, but never shrink below what the buffer held on entry

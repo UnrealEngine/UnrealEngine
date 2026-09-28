@@ -9,6 +9,11 @@ namespace trio {
 
 /**
     @brief Standard file stream.
+    @note
+        Writes are buffered; they reach the file on flush or close.
+    @note
+        Size and position describe the file as this stream sees it; a file modified through another handle while the stream
+        is open is not tracked, and what such reads return depends on the C runtime.
 */
 class TRIOAPI_TYPE FileStream : public BoundedIOStream {
 public:
@@ -19,7 +24,8 @@ public:
         @param accessMode
             Control whether the file is opened for reading or writing.
         @param openMode
-            Control whether the file is opened in binary or textual mode.
+            Kept for source compatibility; the file is always opened in binary mode. OpenMode::Text is deprecated and
+            behaves as OpenMode::Binary, so no newline translation takes place and positions are exact byte offsets.
         @param memRes
             The memory resource to be used for the allocation of the FileStream instance.
         @return

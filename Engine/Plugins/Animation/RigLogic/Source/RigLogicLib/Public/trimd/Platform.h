@@ -72,7 +72,10 @@
 #endif
 
 #if !defined(TRIMD_TARGET_NEON_FP16)
-    #if defined(__clang__) || defined(__GNUC__)
+    // GCC spells the AArch64 extension "+fp16"; clang before 18 accepts only the LLVM feature name.
+    #if defined(__clang__)
+        #define TRIMD_TARGET_NEON_FP16 __attribute__((target("fullfp16")))
+    #elif defined(__GNUC__)
         #define TRIMD_TARGET_NEON_FP16 __attribute__((target("+fp16")))
     #else
         #define TRIMD_TARGET_NEON_FP16

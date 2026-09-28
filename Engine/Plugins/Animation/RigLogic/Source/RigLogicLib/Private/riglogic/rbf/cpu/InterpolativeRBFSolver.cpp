@@ -5,6 +5,7 @@
 #include "riglogic/rbf/cpu/RBFSolver.h"
 #include "riglogic/types/Aliases.h"
 #include "riglogic/utils/Extd.h"
+#include "riglogic/version/Version.h"
 
 #include <tdm/Computations.h>
 #include <tdm/Mat.h>
@@ -124,6 +125,27 @@ inline void invert(Matrix<float>& m) {
     m = std::move(inv);
 }
 
+inline void buildCoefficients(const AlignedMatrix<float>& targets,
+                              const RBFSolver::DistanceWeightFun& getDistanceWeight,
+                              float radius,
+                              Matrix<float>& coefficients) {
+    const auto targetCount = targets.size();
+    // The diagonal is computed too: the weight function need not return 1.0 for identical coordinates.
+    for (std::size_t i = {}; i < targetCount; ++i) {
+        // Symmetric: compute the upper triangle and mirror it.
+        ArrayView<float> outputWeights{coefficients[i].data() + i, coefficients[i].size() - i};
+        const auto& curTarget = targets[i];
+        ConstArrayView<AlignedVector<float>> targetView{targets.data() + i, targetCount - i};
+        if (targetView.size() > 0ul) {
+            getDistanceWeight(targetView, curTarget, outputWeights, radius);
+        }
+        for (std::size_t j = i + 1ul; j < targetCount; ++j) {
+            coefficients[j][i] = coefficients[i][j];
+        }
+    }
+    invert(coefficients);
+}
+
 }  // namespace
 
 InterpolativeRBFSolver::InterpolativeRBFSolver(MemoryResource* memRes) :
@@ -136,21 +158,7 @@ InterpolativeRBFSolver::InterpolativeRBFSolver(const RBFSolverRecipe& recipe, Me
     coefficients{memRes} {
     const auto targetCount = targets.size();
     coefficients = Matrix<float>{targetCount, Vector<float>{targetCount, 0.0f, memRes}, memRes};
-    // The diagonal is computed too: the weight function need not return 1.0 for identical coordinates.
-
-    for (std::size_t i = {}; i < targetCount; ++i) {
-        // Symmetric: compute the upper triangle and mirror it.
-        ArrayView<float> outputWeights{coefficients[i].data() + i, coefficients[i].size() - i};
-        const auto& curTarget = targets[i];
-        ConstArrayView<AlignedVector<float>> targetView{targets.data() + i, targets.size() - i};
-        if (targetView.size() > 0ul) {
-            getDistanceWeight(targetView, curTarget, outputWeights, radius);
-        }
-        for (std::size_t j = i + 1ul; j < targetCount; ++j) {
-            coefficients[j][i] = coefficients[i][j];
-        }
-    }
-    invert(coefficients);
+    buildCoefficients(targets, getDistanceWeight, radius, coefficients);
 }
 
 RBFSolverType InterpolativeRBFSolver::getSolverType() const {
@@ -178,6 +186,24 @@ void InterpolativeRBFSolver::solve(ArrayView<float> input,
 void InterpolativeRBFSolver::load(BoundedInputArchive& archive) {
     RBFSolver::load(archive);
     archive(coefficients);
+    const auto targetCount = targets.size();
+    if (coefficients.size() != targetCount) {
+        archive.markMalformed();
+        return;
+    }
+    for (const auto& row : coefficients) {
+        if (row.size() != targetCount) {
+            archive.markMalformed();
+            return;
+        }
+    }
+    // Snapshots dumped before TwistAngle used the unwrapped metric carry coefficients computed with the wrapped one,
+    // so the matrix is rebuilt from the restored targets.
+#if (RL_MAJOR_VERSION < 13) || ((RL_MAJOR_VERSION == 13) && (RL_MINOR_VERSION < 4))
+    if (archive.isOk() && (distanceMethod == RBFDistanceMethod::TwistAngle)) {
+        buildCoefficients(targets, getDistanceWeight, radius, coefficients);
+    }
+#endif
 }
 
 void InterpolativeRBFSolver::save(terse::BinaryOutputArchive<BoundedIOStream>& archive) {

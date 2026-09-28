@@ -355,6 +355,76 @@ TEST_F(MemoryMappedFileStreamTest, WriteOfASizeThatWouldWrapThePositionIsRefused
 }
     #endif  // SIZE_MAX >= UINT64_MAX
 
+TEST_F(MemoryMappedFileStreamTest, RefusedResizeKeepsTheViewUsable) {
+    ASSERT_NO_FATAL_FAILURE(CreateAlignedTestFile());
+
+    auto stream = StreamFactory<trio::MemoryMappedFileStream>::create(GetTestFileName(), trio::AccessMode::ReadWrite);
+    stream->open();
+    ASSERT_STATUS_OK();
+
+    // Beyond what any file can hold, so the resize is refused without touching the file
+    stream->resize(std::numeric_limits<std::uint64_t>::max());
+    ASSERT_STATUS_IS(trio::MemoryMappedFileStream::WriteError);
+    ASSERT_EQ(stream->size(), alignedFileSize);
+    ASSERT_EQ(stream->tell(), 0ul);
+
+    // The refusal must not have cost the view: it still spans the unchanged file
+    ASSERT_NE(stream->mappedData(), nullptr);
+    ASSERT_EQ(stream->mappedOffset(), 0ul);
+    ASSERT_EQ(stream->mappedSize(), alignedFileSize);
+
+    // Cleared so the read below answers for the file, not for the refusal
+    sc::StatusProvider::reset();
+    // And the unchanged file is still readable at the unchanged position
+    static const char untouched[] = {fillByte, fillByte, fillByte, fillByte};
+    char buffer[4] = {};
+    ASSERT_EQ(stream->read(buffer, 4ul), 4ul);
+    ASSERT_STATUS_OK();
+    ASSERT_ELEMENTS_EQ(buffer, untouched, 4ul);
+}
+
 #endif  // defined(TRIO_MMAP_AVAILABLE) || defined(TRIO_WINDOWS_FILE_MAPPING_AVAILABLE)
+
+#if !defined(TRIO_MMAP_AVAILABLE) && !defined(TRIO_WINDOWS_FILE_MAPPING_AVAILABLE)
+// The fallback backend fronts a FileStream: it can grow a file by appending zeros but has no way to shrink one
+TEST_F(MemoryMappedFileStreamTest, FallbackResizeGrowsWithZerosAndRefusesToShrink) {
+    static const char fixture[] = {'a', 'b', 'c', 'd'};
+    {
+        std::ofstream file{GetTestFileName(), std::ios::binary};
+        ASSERT_TRUE(file.is_open());
+        file.write(fixture, 4);
+        ASSERT_TRUE(file.good());
+    }
+
+    auto stream = StreamFactory<trio::MemoryMappedFileStream>::create(GetTestFileName(), trio::AccessMode::ReadWrite);
+    stream->open();
+    ASSERT_STATUS_OK();
+    stream->seek(2ul);
+    ASSERT_STATUS_OK();
+
+    // Growing keeps the position and pads with zeros
+    stream->resize(6ul);
+    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->size(), 6ul);
+    ASSERT_EQ(stream->tell(), 2ul);
+    stream->close();
+    ASSERT_STATUS_OK();
+    static const char grown[] = {'a', 'b', 'c', 'd', 0, 0};
+    {
+        std::ifstream file{GetTestFileName(), std::ios::binary};
+        char buffer[6] = {};
+        file.read(buffer, 6);
+        ASSERT_EQ(file.gcount(), 6);
+        ASSERT_ELEMENTS_EQ(buffer, grown, 6ul);
+    }
+
+    // Shrinking is refused and changes nothing
+    stream->open();
+    ASSERT_STATUS_OK();
+    stream->resize(2ul);
+    ASSERT_STATUS_IS(trio::MemoryMappedFileStream::WriteError);
+    ASSERT_EQ(stream->size(), 6ul);
+}
+#endif  // !defined(TRIO_MMAP_AVAILABLE) && !defined(TRIO_WINDOWS_FILE_MAPPING_AVAILABLE)
 
 }  // namespace

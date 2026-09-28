@@ -56,6 +56,9 @@ public:
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wformat-security"
+    #if __GNUC__ >= 7
+        #pragma GCC diagnostic ignored "-Wformat-truncation"
+    #endif
 #endif
         // Invoke the hook with index = 0, denoting that this is the status message itself being hooked
         // The return value from the hook will override the original message

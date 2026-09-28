@@ -48,6 +48,7 @@ public:
 private:
     pma::ScopedPtr<FileStream> stream;
     MemoryResource* memRes;
+    StreamStatus status;
 };
 
 }  // namespace trio

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -182,9 +183,10 @@ TEST_F(MemoryStreamMappableTest, ShortWriteDoesNotInflateStream) {
 
     auto stream = pma::makeScoped<trio::MemoryStream>();
     stream->open();
-    // The buffer is grown for the whole request but only partly filled - the rest must not survive as zero-filled payload
+    // The buffer is grown for the whole request but only partly filled - the rest must not survive as zero-filled payload,
+    // and a source that stops early is reported, as in the file streams
     ASSERT_EQ(stream->write(&reader, 8ul), 2ul);
-    ASSERT_TRUE(trio::Status::isOk());
+    ASSERT_EQ(trio::Status::get(), trio::MemoryStream::WriteError);
     ASSERT_EQ(stream->size(), 2ul);
     ASSERT_EQ(stream->tell(), 2ul);
     const char* mapped = stream->mappedData();
@@ -206,11 +208,78 @@ TEST_F(MemoryStreamMappableTest, ShortWriteMidStreamKeepsTrailingBytes) {
     ShortReader reader{overwrite, 1ul};
     // Dropping the unfilled tail must not cut into what the stream already held, only into what this write grew it by
     ASSERT_EQ(stream->write(&reader, expectedSize), 1ul);
-    ASSERT_TRUE(trio::Status::isOk());
+    ASSERT_EQ(trio::Status::get(), trio::MemoryStream::WriteError);
     ASSERT_EQ(stream->size(), expectedSize);
     const char* mapped = stream->mappedData();
     ASSERT_NE(mapped, nullptr);
     ASSERT_ELEMENTS_EQ(mapped, expected, expectedSize);
+}
+
+namespace {
+
+// Accepts at most `capacity` bytes in total, then refuses
+class StallingWriter : public trio::Writable {
+public:
+    explicit StallingWriter(std::size_t capacity_) :
+        capacity{capacity_} {
+    }
+
+    std::size_t write(const char* source, std::size_t size) override {
+        const std::size_t accepted = std::min(size, capacity - data.size());
+        data.insert(data.end(), source, source + accepted);
+        return accepted;
+    }
+
+    std::size_t write(trio::Readable* source, std::size_t size) override {
+        // Take from the source only what can be kept, so the returned count matches what the source gave up; its count is
+        // not trusted beyond what it was handed
+        const std::size_t room = std::min(size, capacity - data.size());
+        std::vector<char> chunk(room + 1ul);
+        return write(chunk.data(), std::min(source->read(chunk.data(), room), room));
+    }
+
+    std::vector<char> data;
+
+private:
+    std::size_t capacity;
+};
+
+}  // namespace
+
+TEST_F(MemoryStreamMappableTest, ReadIntoWritableThatStopsConsuming) {
+    static const char expected[] = {0x01, 0x02, 0x03, 0x04};
+    static constexpr std::size_t expectedSize = 4ul;
+
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    stream->open();
+    ASSERT_EQ(stream->write(expected, expectedSize), expectedSize);
+    stream->seek(0ul);
+
+    // Only what the destination accepted counts, the stall is reported, and the position stops where delivery stopped
+    StallingWriter destination{3ul};
+    ASSERT_EQ(stream->read(&destination, expectedSize), 3ul);
+    ASSERT_EQ(trio::Status::get(), trio::MemoryStream::ReadError);
+    ASSERT_EQ(stream->tell(), 3ul);
+    ASSERT_EQ(destination.data.size(), 3ul);
+    ASSERT_ELEMENTS_EQ(destination.data, expected, 3ul);
+}
+
+TEST_F(MemoryStreamMappableTest, FlushIsHarmless) {
+    static const char expected[] = {0x01, 0x02};
+
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    stream->open();
+    ASSERT_EQ(stream->write(expected, 2ul), 2ul);
+
+    // Nothing is held back in memory, so flushing through the common stream interface changes nothing
+    trio::BoundedIOStream* base = stream.get();
+    base->flush();
+    ASSERT_TRUE(trio::Status::isOk());
+    ASSERT_EQ(stream->size(), 2ul);
+    ASSERT_EQ(stream->tell(), 2ul);
+    const char* mapped = stream->mappedData();
+    ASSERT_NE(mapped, nullptr);
+    ASSERT_ELEMENTS_EQ(mapped, expected, 2ul);
 }
 
 TEST_F(MemoryStreamMappableTest, MappedRegionAlwaysSpansWholeStream) {

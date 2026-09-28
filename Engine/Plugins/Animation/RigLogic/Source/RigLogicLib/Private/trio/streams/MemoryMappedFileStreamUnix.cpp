@@ -27,7 +27,6 @@
     #include <cstdint>
     #include <cstdio>
     #include <cstring>
-    #include <ios>
     #include <limits>
     #include <type_traits>
     #ifdef _MSC_VER
@@ -42,7 +41,8 @@ constexpr std::size_t minViewSizeUnix = 65536ul;
 
 inline std::uint64_t getFileSizeUnix(const NativeCharacter* path) {
     struct stat st{};
-    if (::stat(path, &st) != 0) {
+    // A directory reports a size too, but is not openable as a stream, so it counts as missing here as in FileStream
+    if ((::stat(path, &st) != 0) || S_ISDIR(st.st_mode)) {
         return 0ul;
     }
     return static_cast<std::uint64_t>(st.st_size);
@@ -161,7 +161,8 @@ void MemoryMappedFileStreamUnix::open() {
     }
 
     struct stat st{};
-    if (::fstat(file, &st) != 0) {
+    // open() accepts a directory for reading; refuse it here rather than let the mapping below fail for it
+    if ((::fstat(file, &st) != 0) || S_ISDIR(st.st_mode)) {
         fileSize = 0ul;
         closeFile();
         status->set(OpenError, filePath.c_str());
@@ -447,9 +448,10 @@ void MemoryMappedFileStreamUnix::resize(std::uint64_t size) {
 
     unmapFile();
     resizeFile(size);
+    // A refused or failed resize leaves the file as it was, so a view is mapped again below and the stream stays usable;
+    // like any remap it invalidates earlier mappedData pointers
     if (fileSize != size) {
         status->set(WriteError, filePath.c_str());
-        return;
     }
 
     // Truncating below the position would strand it past the end of the file - follow the file down, as a seek would have to
@@ -472,8 +474,8 @@ void MemoryMappedFileStreamUnix::openFile() {
     } else if (fileAccessMode == AccessMode::Read) {
         openFlags = O_RDONLY;
     } else if (fileAccessMode == AccessMode::Write) {
-        // mmap needs also read permission to the underlying file descriptor
-        openFlags = O_RDWR | O_CREAT;
+        // mmap needs also read permission to the underlying file descriptor; write-only truncates like FileStream ("w")
+        openFlags = O_RDWR | O_CREAT | O_TRUNC;
     }
 
     const int mode = (S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
