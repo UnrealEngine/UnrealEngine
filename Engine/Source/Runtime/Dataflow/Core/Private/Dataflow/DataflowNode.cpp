@@ -687,14 +687,45 @@ bool FDataflowNode::IsActive(bool bCheckFlagOnly) const
 	return bActive && (bCheckFlagOnly || bDataflowEnableGraphEval);
 }
 
+// Deprecated 6.0 @see FDataflowNodePauseInvalidationScope
+void FDataflowNode::PauseInvalidations()
+{
+	PauseInvalidationsInternal(UE::Dataflow::FTimestamp::Current());
+}
+
+// Deprecated 6.0 @see FDataflowNodePauseInvalidationScope
+void FDataflowNode::ResumeInvalidations()
+{
+	ReleaseInvalidationPause();
+}
+
+void FDataflowNode::ReleaseInvalidationPause()
+{
+	if (InvalidationPauseCount == 0 || --InvalidationPauseCount > 0)
+	{
+		return;
+	}
+
+	const UE::Dataflow::FTimestamp TimestampToApply = PausedModifiedTimestamp;
+	const bool bShouldInvalidate = bPausedInvalidationRequested;
+
+	// Cleared before invalidating so the call below takes the normal path rather than re-deferring.
+	PausedModifiedTimestamp = UE::Dataflow::FTimestamp::Invalid;
+	bPausedInvalidationRequested = false;
+
+	if (bShouldInvalidate)
+	{
+		Invalidate(TimestampToApply);
+	}
+}
+
 void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimestamp)
 {
-	if (bPauseInvalidations)
+	if (InvalidationPauseCount > 0)
 	{
-		if (PausedModifiedTimestamp < InModifiedTimestamp)
-		{
-			PausedModifiedTimestamp = InModifiedTimestamp;
-		}
+		// Record the request but keep the timestamp the pause opened with
+		// @see ReleaseInvalidationPause()
+		bPausedInvalidationRequested = true;
 		return;
 	}
 	if (LastModifiedTimestamp < InModifiedTimestamp)

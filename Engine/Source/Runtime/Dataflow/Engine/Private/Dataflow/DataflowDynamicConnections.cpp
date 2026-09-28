@@ -2,6 +2,7 @@
 
 #include "Dataflow/DataflowDynamicConnections.h"
 
+#include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowObject.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowDynamicConnections)
@@ -58,31 +59,32 @@ void FDataflowDynamicConnections::Refresh()
 	}
 	bIsRefreshing = true;
 
-	OwnerNode->PauseInvalidations();
-
 	// save the remote connections from the dynamic connections
 	using FRemoteConnections = TArray<FDataflowConnection*>;
 	TMap<FGuid, FRemoteConnections> RemoteConnectionsByPropertyId;
 
-	for (FDataflowConnection* DynamicConnection : GetDynamicConnections())
+	TMap<FName, FGuid> PreviousConnectionNameToPropertyId;
 	{
-		if (DynamicConnection)
+		UE::Dataflow::FDataflowNodePauseInvalidationScope PauseInvalidationScope(OwnerNode);
+
+		for (FDataflowConnection* DynamicConnection : GetDynamicConnections())
 		{
-			const FGuid* PropertyId = ConnectionNameToPropertyId.Find(DynamicConnection->GetName());
-			if (PropertyId)
+			if (DynamicConnection)
 			{
-				FRemoteConnections& RemoteConnections = RemoteConnectionsByPropertyId.Emplace(*PropertyId);
-				DynamicConnection->GetConnections(RemoteConnections);
-				DataflowGraph->ClearConnections(DynamicConnection);
+				const FGuid* PropertyId = ConnectionNameToPropertyId.Find(DynamicConnection->GetName());
+				if (PropertyId)
+				{
+					FRemoteConnections& RemoteConnections = RemoteConnectionsByPropertyId.Emplace(*PropertyId);
+					DynamicConnection->GetConnections(RemoteConnections);
+					DataflowGraph->ClearConnections(DynamicConnection);
+				}
 			}
 		}
+		// clear all the dynamic connections
+		// and first keep the name to id mapping in case we need it for the fallback of not finding the id from the new properties in the bag
+		PreviousConnectionNameToPropertyId = MoveTemp(ConnectionNameToPropertyId);
+		ClearDynamicConnections();
 	}
-	// clear all the dynamic connections
-	// and first keep the name to id mapping in case we need it for the fallback of not finding the id from the new properties in the bag 
-	TMap<FName, FGuid> PreviousConnectionNameToPropertyId = MoveTemp(ConnectionNameToPropertyId);
-	ClearDynamicConnections();
-
-	OwnerNode->ResumeInvalidations();
 
 	// Go through all the properties of the property bag recreate the output and reconnect them if needed
 	const TConnectionReference<FDataflowAllTypes> NullReference(nullptr);

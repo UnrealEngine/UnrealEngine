@@ -25,6 +25,7 @@ namespace UE::Dataflow {
 		UObject* OwningObject = nullptr;
 	};
 	class FGraph;
+	class FDataflowNodePauseInvalidationScope;
 }
 class IDataflowDebugDrawInterface;
 class IDataflowConstructionViewMode;
@@ -64,6 +65,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	GENERATED_USTRUCT_BODY()
 
 	friend class UE::Dataflow::FGraph;
+	friend class UE::Dataflow::FDataflowNodePauseInvalidationScope;
 	friend struct FDataflowConnection;
 
 	UE_DEPRECATED(5.7, "Will be made private in 5.9, use IsColorOverriden() instead.")
@@ -688,24 +690,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return IsConnected(UE::Dataflow::FConnectionReference(Reference));
 	}
 
-	void PauseInvalidations()
+	UE_DEPRECATED(6.0, "Will be made private in 6.2, use InvalidateAfterIf() or FDataflowNodePauseInvalidationScope instead.")
+	DATAFLOWCORE_API void PauseInvalidations();
+
+	UE_DEPRECATED(6.0, "Will be made private in 6.2, use InvalidateAfterIf() or FDataflowNodePauseInvalidationScope instead.")
+	DATAFLOWCORE_API void ResumeInvalidations();
+
+	/** 
+	* The timestamp this node will report once a paused invalidation settles
+	* Identical to GetTimestamp() when invalidations are not paused.
+	*/
+	UE::Dataflow::FTimestamp GetPendingTimestamp() const
 	{
-		if (!bPauseInvalidations)
-		{
-			bPauseInvalidations = true;
-			PausedModifiedTimestamp = UE::Dataflow::FTimestamp::Invalid;
-		}
+		return (LastModifiedTimestamp < PausedModifiedTimestamp) ? PausedModifiedTimestamp : LastModifiedTimestamp;
 	}
 
-	void ResumeInvalidations()
-	{
-		if (bPauseInvalidations)
-		{
-			bPauseInvalidations = false;
-			Invalidate(PausedModifiedTimestamp);
-		}
-	}
+	/**
+	* Run Function as a single change to this node, invalidating once afterwards if it returns true
+	* if invalidation happens it will use the time stamp at the time of the call
+	* @return what Function returned
+	* @see FDataflowNodePauseInvalidationScope for batched work that cannot fail,
+	* @see GetPendingTimestamp()
+	*/
+	template<typename TFunction>
+	bool InvalidateAfterIf(TFunction Function);
 
+	/**
+	* Mark this node and everything downstream as modified.
+	* ModifiedTimestamp is ignored while invalidations are paused - the pause applies its own entry timestamp instead.
+	* @see FDataflowNodePauseInvalidationScope
+	*/
 	DATAFLOWCORE_API void Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp = UE::Dataflow::FTimestamp::Current());
 
 	virtual void OnInvalidate() {}
@@ -928,8 +942,24 @@ private:
 	mutable TAtomic<bool> bIsAsyncEvaluating = false;
 
 protected:
-	bool bPauseInvalidations = false;
-	UE::Dataflow::FTimestamp PausedModifiedTimestamp = UE::Dataflow::FTimestamp::Invalid; // When unpausing invalidations, Invalidate will be called with this timestamp.
+	/** 
+	 * Defer invalidations, pinning InTimestamp as the one the eventual release will carry. 
+	 * Supports nesting: only the outermost pause sets the timestamp and only the outermost release invalidates.
+	 */
+	void PauseInvalidationsInternal(const UE::Dataflow::FTimestamp& InTimestamp)
+	{
+		if (++InvalidationPauseCount == 1)
+		{
+			PausedModifiedTimestamp = InTimestamp;
+			bPausedInvalidationRequested = false;
+		}
+	}
+
+	DATAFLOWCORE_API void ReleaseInvalidationPause();
+
+	int32 InvalidationPauseCount = 0;
+	UE::Dataflow::FTimestamp PausedModifiedTimestamp = UE::Dataflow::FTimestamp::Invalid; // Timestamp the deferred Invalidate will be called with, pinned when the pause began.
+	bool bPausedInvalidationRequested = false; // Whether anything actually asked to invalidate while paused.
 	FOnNodeInvalidated OnNodeInvalidatedDelegate;
 
 };
@@ -937,6 +967,13 @@ protected:
 namespace UE::Dataflow
 {
 
+/**
+ * Groups a batch of changes to a node so they land as one invalidation, carrying the timestamp taken when the scope opened.
+ * In the scope, calling Invalidate directly or indirectly will only record the intention and only apply it when going out of scope
+ * Use it whenever a node is modified from outside its own evaluation - a tool, a details panel button, a loop that adds or removes several pins. 
+ * 
+ * @see InvalidateAfterIf() for similar functionnality
+ */
 class FDataflowNodePauseInvalidationScope
 {
 public:
@@ -945,7 +982,7 @@ public:
 	{
 		if (Node)
 		{
-			Node->PauseInvalidations();
+			Node->PauseInvalidationsInternal(UE::Dataflow::FTimestamp::Current());
 		}
 	}
 
@@ -953,7 +990,7 @@ public:
 	{
 		if (Node)
 		{
-			Node->ResumeInvalidations();
+			Node->ReleaseInvalidationPause();
 		}
 	}
 
@@ -1035,4 +1072,21 @@ private:
 #define DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(ASSETTYPE, NODETYPE)	\
 	::UE::Dataflow::FNodeFactory::GetInstance()->RegisterGetterNodeForAssetType(ASSETTYPE::StaticClass()->GetFName(), #NODETYPE);
 
+}
+
+// Defined out of line because it is built on FDataflowNodePauseInvalidationScope, which needs the complete FDataflowNode and so cannot be declared above it.
+template<typename TFunction>
+bool FDataflowNode::InvalidateAfterIf(TFunction Function)
+{
+	UE::Dataflow::FDataflowNodePauseInvalidationScope PauseInvalidationScope(this);
+
+	// keep track of bPausedInvalidationRequested in case Function uses a nested FDataflowNodePauseInvalidationScope
+	const bool bRequestedOnEntry = bPausedInvalidationRequested;
+
+	const bool bSucceeded = Function();
+	if (!bSucceeded)
+	{
+		bPausedInvalidationRequested = bRequestedOnEntry;
+	}
+	return bSucceeded;
 }

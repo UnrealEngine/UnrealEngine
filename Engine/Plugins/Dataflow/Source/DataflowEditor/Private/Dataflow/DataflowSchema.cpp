@@ -8,6 +8,7 @@
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowGraphEditor.h"
 #include "Dataflow/DataflowGraphSchemaAction.h"
+#include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
 #include "Editor/AssetReferenceFilter.h"
@@ -842,12 +843,9 @@ bool UDataflowSchema::TryCreateConnection(UEdGraphPin* PinA, UEdGraphPin* PinB) 
 		if (ensure(DataflowNodeA && DataflowNodeB))
 		{
 			// Pausing invalidations is a quick hack while sorting the invalidation callbacks that are causing multiple evaluations
-			DataflowNodeA->PauseInvalidations();
-			DataflowNodeB->PauseInvalidations();
-			const bool bModified = Super::TryCreateConnection(PinA, PinB);
-			DataflowNodeA->ResumeInvalidations();
-			DataflowNodeB->ResumeInvalidations();
-			return bModified;
+			UE::Dataflow::FDataflowNodePauseInvalidationScope PauseInvalidationScopeA(DataflowNodeA.Get());
+			UE::Dataflow::FDataflowNodePauseInvalidationScope PauseInvalidationScopeB(DataflowNodeB.Get());
+			return Super::TryCreateConnection(PinA, PinB);
 		}
 	}
 	return Super::TryCreateConnection(PinA, PinB);
