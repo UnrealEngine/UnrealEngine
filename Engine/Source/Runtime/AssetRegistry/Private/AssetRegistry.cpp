@@ -1791,6 +1791,14 @@ void UAssetRegistryImpl::OnPreExit()
 
 	TUniquePtr<FAssetDataGatherer> GlobalGatherer;
 	{
+#if WITH_EDITOR
+		{
+			// Before waiting on the processing lock, pause the gatherer. The interface lock will signal a high priority
+			// waiter to make the gatherer return early, and then we will pause and not result (because we destroy the gatherer below)
+			UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
+			GuardedData.RequestPauseBackgroundProcessing();
+		}
+#endif
 		FScopeLock GatheredDataGuard(&GatheredDataProcessingLock);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
 		GlobalGatherer.Reset(GuardedData.DetachGlobalGatherer());
