@@ -22,6 +22,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AnimationAssistantToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MovieSceneAnimMixer",
 			"Enabled": true
 		},

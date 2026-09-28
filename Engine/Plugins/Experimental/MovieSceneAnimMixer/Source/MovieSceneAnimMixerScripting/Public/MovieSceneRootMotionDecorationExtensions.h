@@ -3,14 +3,169 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Math/Transform.h"
 #include "MovieSceneBoneMatchData.h"
 
 #include "MovieSceneRootMotionDecorationExtensions.generated.h"
 
+class UMovieSceneAnimationMixerTrack;
 class UMovieSceneRootMotionSettingsDecoration;
 class UMovieSceneSection;
 
 #define UE_API MOVIESCENEANIMMIXERSCRIPTING_API
+
+/** The bone match stored on a Root Motion Settings decoration. Frames are in the sequence's display rate. */
+USTRUCT(BlueprintType)
+struct FMovieSceneBoneMatchScriptingData
+{
+	GENERATED_BODY()
+
+	/** False when the decoration has no bone match key; every other field is then default. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bHasBoneMatch = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FName BoneName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	TObjectPtr<UMovieSceneSection> ReferenceSection;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	EBoneMatchTimeMode MatchTimeMode = EBoneMatchTimeMode::AtCurrentTime;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bMatchLocationX = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bMatchLocationY = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bMatchLocationZ = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bMatchRotationX = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bMatchRotationY = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bMatchRotationZ = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	EBoneMatchRotationReference RotationReference = EBoneMatchRotationReference::MatchedBone;
+
+	/** Offset applied to the section's root motion at runtime: root = raw root * MatchTransform. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform MatchTransform = FTransform::Identity;
+
+	/** Frame the match was computed at. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	double MatchFrame = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bIsValid = false;
+
+	/** Set when the match needs recomputing, e.g. its evaluation was empty or the section moved. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bIsDirty = false;
+};
+
+/**
+ * Every input a bone match is computed from, as the real match computation sees it, plus its result.
+ *
+ * "Underlying" is everything below the target section at the match time, capped at its row, with root
+ * motion conversion applied. "Section" is the target section alone without conversion. Root transforms
+ * are root motion; "RelativeToRoot" transforms walk the matched bone up to the root of the pose after
+ * root motion extraction; "CS" transforms combine the two. Frames are in the sequence's display rate.
+ */
+USTRUCT(BlueprintType)
+struct FMovieSceneBoneMatchDiagnostics
+{
+	GENERATED_BODY()
+
+	/** True when both evaluations produced a pose and a match was computed. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bIsValid = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	double MatchFrame = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform MatchTransform = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bUnderlyingValid = false;
+
+	/** Underlying root motion after conversion to world space. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform UnderlyingRootMotionTransform = FTransform::Identity;
+
+	/** Underlying root motion before world conversion; the root the match aligns against. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform UnderlyingAnimSpaceRoot = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform UnderlyingAnimSpaceAccumulated = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform UnderlyingBoneRelativeToRoot = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform UnderlyingBoneCS = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	bool bSectionValid = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform SectionRootCS = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform SectionBoneRelativeToRoot = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bone Matching")
+	FTransform SectionBoneCS = FTransform::Identity;
+};
+
+/** One mixer evaluation, as bone matching and root motion baking see it. Frames are in the sequence's display rate. */
+USTRUCT(BlueprintType)
+struct FMovieSceneMixerPoseScriptingResult
+{
+	GENERATED_BODY()
+
+	/** False when nothing evaluated at that time with that filter, e.g. no section covers it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	bool bIsValid = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	double Frame = 0.0;
+
+	/** Root motion after conversion, or in animation space when the conversion was skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	FTransform RootMotionTransform = FTransform::Identity;
+
+	/** Root motion before world conversion. Equal to RootMotionTransform when the conversion was skipped. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	FTransform AnimationSpaceRootMotion = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	FTransform AnimSpaceAccumulatedTransform = FTransform::Identity;
+
+	/** The requested bones found in the pose, parallel to the transform arrays below. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	TArray<FName> BoneNames;
+
+	/** Each bone walked up to the root of the pose after root motion extraction. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	TArray<FTransform> BoneTransformsRelativeToRoot;
+
+	/** Each bone relative to root, composed with AnimationSpaceRootMotion. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	TArray<FTransform> BoneTransformsAnimSpace;
+
+	/** Requested bones the pose does not contain. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Mixer")
+	TArray<FName> MissingBoneNames;
+};
 
 /**
  * Function library for root-motion operations that require evaluating the
@@ -60,8 +215,11 @@ public:
 	 * @param TimeMode         When the match transform is evaluated.
 	 * @param bMatchLocationX/Y/Z, bMatchRotationX/Y/Z
 	 *                         Which axes participate. Defaults match the dialog
-	 *                         (LocXY + RotZ: the typical "feet aligned, facing
-	 *                         preserved" setup).
+	 *                         (LocXY + RotZ).
+	 * @param RotationReference What the rotation axes align: the matched bone, or the
+	 *                         root motion so the section keeps the underlying heading
+	 *                         while BoneName sets the location ("feet aligned, facing
+	 *                         preserved").
 	 *
 	 * @return true on success. false covers both bad arguments and a failed match -
 	 *         there is no separate error out-param, so check the log for which.
@@ -78,7 +236,8 @@ public:
 		bool bMatchLocationZ = false,
 		bool bMatchRotationX = false,
 		bool bMatchRotationY = false,
-		bool bMatchRotationZ = true);
+		bool bMatchRotationZ = true,
+		EBoneMatchRotationReference RotationReference = EBoneMatchRotationReference::MatchedBone);
 
 	/**
 	 * Clear the bone match on this decoration. If TransformMode was BoneMatch,
@@ -115,6 +274,58 @@ public:
 	static UE_API bool RecenterRootTransform(
 		UMovieSceneRootMotionSettingsDecoration* Settings,
 		UMovieSceneSection* Section);
+
+	/**
+	 * Read the bone match stored on this decoration: its settings, the MatchTransform applied at runtime,
+	 * and whether it is valid. Does not evaluate anything and needs no active sequencer.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|AnimMixer|RootMotion")
+	static UE_API FMovieSceneBoneMatchScriptingData GetBoneMatch(UMovieSceneRootMotionSettingsDecoration* Settings);
+
+	/**
+	 * Run the bone match computation SetBoneMatch uses, with the same arguments, and return every input it
+	 * used alongside the resulting MatchTransform - without changing anything. Use it to see why a match
+	 * produced the transform it did. Same sequencer requirements as SetBoneMatch.
+	 *
+	 * @return Diagnostics with bIsValid false when the computation could not run or either evaluation was
+	 *         empty; the reason is logged.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|AnimMixer|RootMotion")
+	static UE_API FMovieSceneBoneMatchDiagnostics ComputeBoneMatchDiagnostics(
+		UMovieSceneSection* TargetSection,
+		FName BoneName,
+		UMovieSceneSection* ReferenceSection,
+		EBoneMatchTimeMode TimeMode,
+		bool bMatchLocationX = true,
+		bool bMatchLocationY = true,
+		bool bMatchLocationZ = false,
+		bool bMatchRotationX = false,
+		bool bMatchRotationY = false,
+		bool bMatchRotationZ = true,
+		EBoneMatchRotationReference RotationReference = EBoneMatchRotationReference::MatchedBone);
+
+	/**
+	 * Evaluate the mixer at a frame and return its root motion and the requested bones, through the same
+	 * bake bone matching and root motion caching use. Nothing is changed; the current frame is restored.
+	 * The track's sequence must be the one focused in the active sequencer.
+	 *
+	 * @param Frame                Frame in the sequence's display rate.
+	 * @param IncludeOnlySections  When non-empty, only these sections contribute.
+	 * @param ExcludeSections      These sections do not contribute.
+	 * @param MaxRow               When >= 0, only sections on this row or below contribute - bone matching
+	 *                             passes the target's row with the target excluded to get the pose it
+	 *                             matches against.
+	 * @param bSkipRootMotionConversion  Leave root motion in animation space instead of converting it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|AnimMixer|RootMotion")
+	static UE_API FMovieSceneMixerPoseScriptingResult EvaluateMixerPose(
+		UMovieSceneAnimationMixerTrack* Track,
+		double Frame,
+		const TArray<FName>& BoneNames,
+		const TArray<UMovieSceneSection*>& IncludeOnlySections,
+		const TArray<UMovieSceneSection*>& ExcludeSections,
+		int32 MaxRow = -1,
+		bool bSkipRootMotionConversion = false);
 };
 
 #undef UE_API

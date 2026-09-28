@@ -4,6 +4,7 @@
 
 #include "AnimMixerBakeEvaluation.h"
 #include "AnimMixerBoneMatching.h"
+#include "BoneIndices.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
@@ -43,10 +44,11 @@ namespace UE::MovieScene::Private
 		bool IsValid() const { return Sequencer.IsValid() && Linker && SequenceRef.IsValid(); }
 	};
 
-	// Resolve the active sequencer, verify the section belongs to its focused sequence,
-	// and pair it with that sequence's instance handle and playhead time.
+	// Resolve the active sequencer, verify the section (or any other object outered into a
+	// sequence, such as its track) belongs to its focused sequence, and pair it with that
+	// sequence's instance handle and playhead time.
 	// Returns an invalid context (with a logged error) if any condition fails.
-	static FRootMotionEditorContext ResolveEditorContextForSection(UMovieSceneSection* Section, const TCHAR* CallerName)
+	static FRootMotionEditorContext ResolveEditorContextForSection(UObject* Section, const TCHAR* CallerName)
 	{
 		FRootMotionEditorContext Context;
 
@@ -113,6 +115,18 @@ namespace UE::MovieScene::Private
 		Context.Time = SequencerPtr->GetLocalTime().Time;
 		return Context;
 	}
+
+	// Scripting takes and reports frames in the sequence's display rate; the bake and the bone match
+	// data work in tick resolution.
+	static FFrameTime DisplayFrameToTickTime(const UMovieScene* MovieScene, double DisplayFrame)
+	{
+		return FFrameRate::TransformTime(FFrameTime::FromDecimal(DisplayFrame), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution());
+	}
+
+	static double TickTimeToDisplayFrame(const UMovieScene* MovieScene, FFrameTime TickTime)
+	{
+		return FFrameRate::TransformTime(TickTime, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).AsDecimal();
+	}
 }
 
 bool UMovieSceneRootMotionDecorationExtensions::SetBoneMatch(
@@ -126,7 +140,8 @@ bool UMovieSceneRootMotionDecorationExtensions::SetBoneMatch(
 	bool bMatchLocationZ,
 	bool bMatchRotationX,
 	bool bMatchRotationY,
-	bool bMatchRotationZ)
+	bool bMatchRotationZ,
+	EBoneMatchRotationReference RotationReference)
 {
 	using namespace UE::MovieScene;
 
@@ -179,6 +194,7 @@ bool UMovieSceneRootMotionDecorationExtensions::SetBoneMatch(
 	MatchSettings.bMatchRotationX = bMatchRotationX;
 	MatchSettings.bMatchRotationY = bMatchRotationY;
 	MatchSettings.bMatchRotationZ = bMatchRotationZ;
+	MatchSettings.RotationReference = RotationReference;
 	MatchSettings.bIsValid = true;
 
 	const EMovieSceneRootMotionTransformMode PreviousMode = Settings->GetRootTransformMode();
@@ -375,6 +391,213 @@ bool UMovieSceneRootMotionDecorationExtensions::RecenterRootTransform(
 	Section->InvalidateChannelProxy();
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
 	return true;
+}
+
+FMovieSceneBoneMatchScriptingData UMovieSceneRootMotionDecorationExtensions::GetBoneMatch(UMovieSceneRootMotionSettingsDecoration* Settings)
+{
+	using namespace UE::MovieScene;
+
+	FMovieSceneBoneMatchScriptingData Out;
+	if (!Settings)
+	{
+		FFrame::KismetExecutionMessage(TEXT("GetBoneMatch: Settings is null"), ELogVerbosity::Error);
+		return Out;
+	}
+	if (!Settings->HasBoneMatch())
+	{
+		return Out;
+	}
+
+	const FMovieSceneBoneMatchData Data = Settings->GetBoneMatchData();
+	Out.bHasBoneMatch = true;
+	Out.BoneName = Data.BoneName;
+	Out.ReferenceSection = Data.ReferenceSection.Get();
+	Out.MatchTimeMode = Data.MatchTimeMode;
+	Out.bMatchLocationX = Data.bMatchLocationX;
+	Out.bMatchLocationY = Data.bMatchLocationY;
+	Out.bMatchLocationZ = Data.bMatchLocationZ;
+	Out.bMatchRotationX = Data.bMatchRotationX;
+	Out.bMatchRotationY = Data.bMatchRotationY;
+	Out.bMatchRotationZ = Data.bMatchRotationZ;
+	Out.RotationReference = Data.RotationReference;
+	Out.MatchTransform = Data.MatchTransform;
+	Out.bIsValid = Data.bIsValid;
+	Out.bIsDirty = Data.bIsDirty;
+
+	if (const UMovieScene* MovieScene = Settings->GetTypedOuter<UMovieScene>())
+	{
+		Out.MatchFrame = Private::TickTimeToDisplayFrame(MovieScene, FFrameTime(Data.MatchTime));
+	}
+	return Out;
+}
+
+FMovieSceneBoneMatchDiagnostics UMovieSceneRootMotionDecorationExtensions::ComputeBoneMatchDiagnostics(
+	UMovieSceneSection* TargetSection,
+	FName BoneName,
+	UMovieSceneSection* ReferenceSection,
+	EBoneMatchTimeMode TimeMode,
+	bool bMatchLocationX,
+	bool bMatchLocationY,
+	bool bMatchLocationZ,
+	bool bMatchRotationX,
+	bool bMatchRotationY,
+	bool bMatchRotationZ,
+	EBoneMatchRotationReference RotationReference)
+{
+	using namespace UE::MovieScene;
+
+	FMovieSceneBoneMatchDiagnostics Out;
+	if (!TargetSection)
+	{
+		FFrame::KismetExecutionMessage(TEXT("ComputeBoneMatchDiagnostics: TargetSection is null"), ELogVerbosity::Error);
+		return Out;
+	}
+	if (BoneName.IsNone())
+	{
+		FFrame::KismetExecutionMessage(TEXT("ComputeBoneMatchDiagnostics: BoneName is empty"), ELogVerbosity::Error);
+		return Out;
+	}
+
+	UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(TargetSection->GetTypedOuter<UMovieSceneTrack>());
+	const UMovieScene* MovieScene = TargetSection->GetTypedOuter<UMovieScene>();
+	if (!MixerTrack || !MovieScene)
+	{
+		FFrame::KismetExecutionMessage(
+			TEXT("ComputeBoneMatchDiagnostics: TargetSection is not on a UMovieSceneAnimationMixerTrack"),
+			ELogVerbosity::Error);
+		return Out;
+	}
+
+	const Private::FRootMotionEditorContext EditorContext =
+		Private::ResolveEditorContextForSection(TargetSection, TEXT("ComputeBoneMatchDiagnostics"));
+	if (!EditorContext.IsValid())
+	{
+		return Out;
+	}
+
+	AnimMixerBoneMatching::FBoneMatchingContext Context;
+	Context.Linker = EditorContext.Linker;
+	Context.SequenceRef = EditorContext.SequenceRef;
+	Context.MixerTrack = MixerTrack;
+	Context.CurrentTime = EditorContext.Time;
+
+	FMovieSceneBoneMatchData MatchSettings;
+	MatchSettings.BoneName = BoneName;
+	MatchSettings.ReferenceSection = ReferenceSection;
+	MatchSettings.MatchTimeMode = TimeMode;
+	MatchSettings.bMatchLocationX = bMatchLocationX;
+	MatchSettings.bMatchLocationY = bMatchLocationY;
+	MatchSettings.bMatchLocationZ = bMatchLocationZ;
+	MatchSettings.bMatchRotationX = bMatchRotationX;
+	MatchSettings.bMatchRotationY = bMatchRotationY;
+	MatchSettings.bMatchRotationZ = bMatchRotationZ;
+	MatchSettings.RotationReference = RotationReference;
+
+	AnimMixerBoneMatching::FBoneMatchDiagnostics Diagnostics;
+	const FMovieSceneBoneMatchData Result = AnimMixerBoneMatching::ComputeBoneMatch(TargetSection, MatchSettings, Context, &Diagnostics);
+
+	Out.bIsValid = Result.bIsValid && Diagnostics.bUnderlyingValid && Diagnostics.bSectionValid;
+	Out.MatchFrame = Private::TickTimeToDisplayFrame(MovieScene, Diagnostics.MatchTime);
+	Out.MatchTransform = Out.bIsValid ? Result.MatchTransform : FTransform::Identity;
+	Out.bUnderlyingValid = Diagnostics.bUnderlyingValid;
+	Out.UnderlyingRootMotionTransform = Diagnostics.UnderlyingRootMotionTransform;
+	Out.UnderlyingAnimSpaceRoot = Diagnostics.UnderlyingAnimSpaceRoot;
+	Out.UnderlyingAnimSpaceAccumulated = Diagnostics.UnderlyingAnimSpaceAccumulated;
+	Out.UnderlyingBoneRelativeToRoot = Diagnostics.UnderlyingBoneRelativeToRoot;
+	Out.UnderlyingBoneCS = Diagnostics.UnderlyingBoneCS;
+	Out.bSectionValid = Diagnostics.bSectionValid;
+	Out.SectionRootCS = Diagnostics.SectionRootCS;
+	Out.SectionBoneRelativeToRoot = Diagnostics.SectionBoneRelativeToRoot;
+	Out.SectionBoneCS = Diagnostics.SectionBoneCS;
+
+	if (!Out.bIsValid)
+	{
+		FFrame::KismetExecutionMessage(
+			*FString::Printf(TEXT("ComputeBoneMatchDiagnostics: no match computed (underlying pose %s, section pose %s)"),
+				Diagnostics.bUnderlyingValid ? TEXT("valid") : TEXT("empty"),
+				Diagnostics.bSectionValid ? TEXT("valid") : TEXT("empty")),
+			ELogVerbosity::Warning);
+	}
+	return Out;
+}
+
+FMovieSceneMixerPoseScriptingResult UMovieSceneRootMotionDecorationExtensions::EvaluateMixerPose(
+	UMovieSceneAnimationMixerTrack* Track,
+	double Frame,
+	const TArray<FName>& BoneNames,
+	const TArray<UMovieSceneSection*>& IncludeOnlySections,
+	const TArray<UMovieSceneSection*>& ExcludeSections,
+	int32 MaxRow,
+	bool bSkipRootMotionConversion)
+{
+	using namespace UE::MovieScene;
+
+	FMovieSceneMixerPoseScriptingResult Out;
+	Out.Frame = Frame;
+
+	const UMovieScene* MovieScene = Track ? Track->GetTypedOuter<UMovieScene>() : nullptr;
+	if (!MovieScene)
+	{
+		FFrame::KismetExecutionMessage(TEXT("EvaluateMixerPose: Track is null or not in a sequence"), ELogVerbosity::Error);
+		return Out;
+	}
+
+	const Private::FRootMotionEditorContext EditorContext =
+		Private::ResolveEditorContextForSection(Track, TEXT("EvaluateMixerPose"));
+	if (!EditorContext.IsValid())
+	{
+		return Out;
+	}
+
+	AnimMixerBakeEvaluation::FBakeFilter Filter;
+	for (UMovieSceneSection* Section : IncludeOnlySections)
+	{
+		if (Section)
+		{
+			Filter.IncludeOnlySections.Add(FObjectKey(Section));
+		}
+	}
+	for (UMovieSceneSection* Section : ExcludeSections)
+	{
+		if (Section)
+		{
+			Filter.ExcludeSections.Add(FObjectKey(Section));
+		}
+	}
+	Filter.MaxPriority = MaxRow;
+	Filter.bSkipRootMotionConversion = bSkipRootMotionConversion;
+
+	const AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
+		EditorContext.Linker, EditorContext.SequenceRef, Track, Private::DisplayFrameToTickTime(MovieScene, Frame), Filter);
+
+	Out.bIsValid = Result.IsValid();
+	if (!Out.bIsValid)
+	{
+		return Out;
+	}
+
+	Out.RootMotionTransform = Result.RootMotionTransform;
+	Out.AnimationSpaceRootMotion = Result.AnimationSpaceRootMotion;
+	Out.AnimSpaceAccumulatedTransform = Result.AnimSpaceAccumulatedTransform;
+
+	for (const FName BoneName : BoneNames)
+	{
+		if (BoneName.IsNone() || Result.Pose.FindLODBoneIndexFromBoneName(BoneName) == INVALID_BONE_INDEX)
+		{
+			Out.MissingBoneNames.Add(BoneName);
+			continue;
+		}
+
+		FTransform RelativeToRoot = AnimMixerBoneMatching::ExtractBoneComponentSpaceTransform(Result.Pose, BoneName);
+		RelativeToRoot.NormalizeRotation();
+		FTransform AnimSpaceRoot = Result.AnimationSpaceRootMotion;
+		AnimSpaceRoot.NormalizeRotation();
+
+		Out.BoneNames.Add(BoneName);
+		Out.BoneTransformsRelativeToRoot.Add(RelativeToRoot);
+		Out.BoneTransformsAnimSpace.Add(RelativeToRoot * AnimSpaceRoot);
+	}
+	return Out;
 }
 
 #undef LOCTEXT_NAMESPACE
