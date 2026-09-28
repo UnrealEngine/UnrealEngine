@@ -13,7 +13,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// <summary>
 	/// File ID for the given header
 	/// </summary>
-	public record struct UhtHeaderFileID : ISpanFormattable
+	public readonly record struct UhtHeaderFileID : ISpanFormattable
 	{
 		private readonly string _fileID;
 

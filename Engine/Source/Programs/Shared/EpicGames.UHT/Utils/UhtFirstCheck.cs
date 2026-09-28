@@ -9,9 +9,18 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Helper structure to manage if this is the first call for something
 	/// </summary>
-	public record struct UhtFirstCheck()
+	public record struct UhtFirstCheck
 	{
 		private bool _notFirst = false;
+
+		/// <summary>
+		/// Initialize the check
+		/// </summary>
+		/// <param name="startAsFirst">If set, the first call to CheckFirst will return true</param>
+		public UhtFirstCheck(bool startAsFirst = true)
+		{
+			_notFirst = !startAsFirst;
+		}
 
 		/// <summary>
 		/// Checks to see if this is not the first invocation.
@@ -36,10 +45,25 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Helper structure to output append for all calls except for the first
 	/// </summary>
-	/// <param name="Builder"></param>
-	public record struct UhtFirstAppend(StringBuilder Builder)
+	public record struct UhtFirstAppend
 	{
-		private UhtFirstCheck _firstCheck = new();
+		private UhtFirstCheck _firstCheck;
+
+		/// <summary>
+		/// Destination builder for the append class
+		/// </summary>
+		public StringBuilder Builder { get; }
+
+		/// <summary>
+		/// Initialize the check
+		/// </summary>
+		/// <param name="builder">Builder to use for the append class</param>
+		/// <param name="startAsFirst">If set, the first call to CheckFirst will return true</param>
+		public UhtFirstAppend(StringBuilder builder, bool startAsFirst = true)
+		{
+			_firstCheck = new(startAsFirst);
+			Builder = builder;
+		}
 
 		/// <summary>
 		/// Append the given text if not the first call

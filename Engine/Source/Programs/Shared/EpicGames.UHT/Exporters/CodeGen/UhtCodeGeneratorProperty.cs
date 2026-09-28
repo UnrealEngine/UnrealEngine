@@ -5,12 +5,14 @@ using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
-namespace EpicGames.UHT.Exporters.CodeGen
+namespace EpicGames.UHT.Exporters.CodeGen;
+
+static class UhtCodeGeneratorProperty
 {
-	readonly record struct UhtCodeGeneratorProperty(UhtObjectLinker Linker)
+	extension(StringBuilder builder)
 	{
 
-		public static StringBuilder AppendPropertiesDecl(StringBuilder builder, UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
+		public StringBuilder AppendPropertiesDecl(UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
 		{
 			UhtSession session = context.OuterStruct.Session;
 			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
@@ -92,7 +94,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		public static StringBuilder AppendPropertiesDefs(StringBuilder builder, UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
+		public StringBuilder AppendPropertiesDefs(UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
 		{
 			if (properties.IsEmpty)
 			{
@@ -142,6 +144,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.AppendNextFunction(propertyNexts!, -1, tabs);
 			}
+
 			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 			{
 				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
