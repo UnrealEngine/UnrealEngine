@@ -145,6 +145,8 @@ FAgentUndoStagingBackend::FAgentUndoStagingBackend(
 			}
 		});
 
+	// Raw is safe: the hook requires the game thread, as does this object's
+	// destruction, so Remove below can never race a broadcast in flight.
 	PreSavePackageHandle = UPackage::PreSavePackageWithContextEvent.AddRaw(
 		this, &FAgentUndoStagingBackend::HandlePackagePreSave);
 }
@@ -328,6 +330,11 @@ void FAgentUndoStagingBackend::RecordPackageCreatedByAgent(UPackage& Package)
 
 bool FAgentUndoStagingBackend::WasPackageCreatedByAgent(const FString& LongPackageName) const
 {
+	// Enforced rather than only documented: FindPackage is fatal while garbage
+	// collection holds the UObject hash tables or while package data is being
+	// serialized, so reaching this from inside a save is the easy mistake.
+	check(IsInGameThread());
+
 	UPackage* Package = FindPackage(nullptr, *LongPackageName);
 	return Package && PackagesCreatedByAgent.Contains(Package);
 }
@@ -335,6 +342,16 @@ bool FAgentUndoStagingBackend::WasPackageCreatedByAgent(const FString& LongPacka
 void FAgentUndoStagingBackend::HandlePackagePreSave(
 	UPackage* Package, FObjectPreSaveContext Context)
 {
+	// The undo manager, the created-package set, and this object's own
+	// destruction all belong to the game thread. A save raised on a worker
+	// cannot be served here, so the package reports Modified rather than
+	// Added; ensure rather than check because the engine's only broadcaster
+	// is documented game-thread-only and this is not known to happen.
+	if (!ensure(IsInGameThread()))
+	{
+		return;
+	}
+
 	// A procedural save carries no user or agent edit, so it should not be
 	// treated as an agent edit.
 	if (!Package

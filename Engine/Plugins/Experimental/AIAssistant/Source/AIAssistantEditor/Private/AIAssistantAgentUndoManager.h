@@ -38,8 +38,8 @@ class FAgentCreatedObjectTracker;
  *
  * Editor lifecycle events that reset the editor undo queue (PIE, map change,
  * package reload) drop the agent queues too; record validation at restore
- * time is the backstop for anything the triggers miss. All methods run on
- * the game thread.
+ * time is the backstop for anything the triggers miss. Every method runs on
+ * the game thread, construction and destruction included.
  */
 class FAgentUndoManager final
 {

@@ -98,12 +98,26 @@ private:
 	/**
 	 * Whether the package of this name is one the agent created.
 	 *
+	 * Game thread, and not from inside a package save: the set access is
+	 * guarded, but resolving the name goes through FindPackage, which is fatal
+	 * while garbage collection holds the UObject hash tables or while package
+	 * data is being serialized.
+	 *
 	 * @param LongPackageName Package name, as the undo manager reports it.
 	 * @return True when a loaded package of that name was recorded as created.
 	 */
 	bool WasPackageCreatedByAgent(const FString& LongPackageName) const;
 
-	/** Pre-save hook; records first saves that happen inside a capture window. */
+	/**
+	 * Pre-save hook; records first saves that happen inside a capture window.
+	 *
+	 * Game thread only, like the rest of this class. The engine may raise a
+	 * save on whichever thread is writing, and such a call is refused rather
+	 * than served: the package then reports Modified instead of Added.
+	 *
+	 * @param Package Package being saved; ignored when null.
+	 * @param Context Save context; a procedural save is never an agent edit.
+	 */
 	void HandlePackagePreSave(UPackage* Package, FObjectPreSaveContext Context);
 
 	/** Wrapped file-level backend; may be null. */

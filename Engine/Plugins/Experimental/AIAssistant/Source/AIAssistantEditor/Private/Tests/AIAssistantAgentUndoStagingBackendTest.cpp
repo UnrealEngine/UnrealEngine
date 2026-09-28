@@ -8,6 +8,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -119,6 +120,14 @@ namespace UE::AIAssistant
 			FAgentUndoStagingBackend& Backend, UPackage& Package)
 		{
 			Backend.RecordPackageCreatedByAgent(Package);
+		}
+
+		// Drives the pre-save hook directly; saving for real would write to disk,
+		// and the hook only reads the package and the context.
+		static void PackagePreSave(FAgentUndoStagingBackend& Backend, UPackage& Package)
+		{
+			FObjectSaveContextData SaveData;
+			Backend.HandlePackagePreSave(&Package, FObjectPreSaveContext(SaveData));
 		}
 
 		static bool IsPackageMarkedCreated(
@@ -455,6 +464,48 @@ namespace UE::AIAssistant
 					return;
 				}
 				TestEqual(TEXT("Status"), Created->Status, EPendingFileStatus::Added);
+			});
+
+			It(TEXT("records a package the agent saved inside a capture window"), [this]
+			{
+				// The hook itself, not the bare record call underneath it, so the
+				// capture-window and newly-created early-outs are covered too.
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				// Only a package with no file behind it yet can be one the agent
+				// created, and that is the state the hook filters on.
+				Package->MarkAsNewlyCreated();
+
+				FAgentUndoStagingBackendTestAccessor::PackagePreSave(
+					*Backend, *Package.Get());
+
+				TestTrue(
+					TEXT("MarkedCreated"),
+					FAgentUndoStagingBackendTestAccessor::IsPackageMarkedCreated(
+						*Backend, PackageName));
+
+				Scope->Abort();
+				// Left as it was found: BeforeEach resolves the same package name
+				// every spec, so the flag would otherwise carry into the next one.
+				Package->ClearPackageFlags(PKG_NewlyCreated);
+			});
+
+			It(TEXT("ignores a save raised outside a capture window"), [this]
+			{
+				Package->MarkAsNewlyCreated();
+
+				FAgentUndoStagingBackendTestAccessor::PackagePreSave(
+					*Backend, *Package.Get());
+
+				TestFalse(
+					TEXT("MarkedCreated"),
+					FAgentUndoStagingBackendTestAccessor::IsPackageMarkedCreated(
+						*Backend, PackageName));
+
+				Package->ClearPackageFlags(PKG_NewlyCreated);
 			});
 
 			It(TEXT("forgets a created package once its conversation is decided"), [this]

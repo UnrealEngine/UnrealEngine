@@ -198,6 +198,7 @@ namespace UE::AIAssistant
 
 	bool FAgentUndoManager::IsCaptureWindowOpen() const
 	{
+		check(IsInGameThread());
 		return OpenWindow.IsValid();
 	}
 
