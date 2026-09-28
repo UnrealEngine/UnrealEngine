@@ -40,6 +40,9 @@ RHICORE_API bool AreRayTracingShadersEnabled();
 
 RHICORE_API bool AllowVendorDevice();
 
+// Whether SM6 selection requires 64-bit typed atomics. Features that use them must check runtime support.
+RHICORE_API bool IsAtomic64RequiredForSM6();
+
 // Utility for RHIs to load the bindless configuration before ShaderPlatformConfig is initialized.
 RHICORE_API ERHIBindlessConfiguration GetBindlessConfigurationOnStartup(EShaderPlatform Platform);
 

@@ -252,16 +252,19 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	MTL::Device* MTLDevice = Device->GetDevice();
 		
 	bool bSupportsSM6 = false;
+	bool bSupportsAtomic64 = false;
 	bool bSupportsBindless = false;
 	
 	// Only MacOS 15.0+ can use SM6 with MSC
 	if (@available(macOS 15.0, iOS 18.0, *))
 	{
-		// A M2+ Mac Apple GPU is required for SM6 Apple8, on iOS we need Apple9 or above
+		// 64-bit atomics require Apple8+ on Mac or Apple9+ on iOS.
 #if PLATFORM_MAC
-		bSupportsSM6 = MTLDevice->supportsFamily(MTL::GPUFamilyApple8);
+		bSupportsAtomic64 = MTLDevice->supportsFamily(MTL::GPUFamilyApple8);
+		bSupportsSM6 = bSupportsAtomic64 || !UE::RHICore::IsAtomic64RequiredForSM6();
 #else
-		bSupportsSM6 = MTLDevice->supportsFamily(MTL::GPUFamilyApple9);
+		bSupportsAtomic64 = MTLDevice->supportsFamily(MTL::GPUFamilyApple9);
+		bSupportsSM6 = bSupportsAtomic64;
 #endif
 		bSupportsBindless = MTLDevice->supportsFamily(MTL::GPUFamilyApple7); 
 	}
@@ -419,13 +422,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
                                 
 	if(bRequestedSM6 && !bSupportsSM6)
 	{
-		if(!GRHIAdapterName.Contains("M1"))
+		if (@available(macOS 15.0, *))
 		{
-			UE_LOGF(LogMetal, Warning, "SM6 is enabled but is not supported on this system, falling back to SM5");
+			UE_LOGF(LogMetal, Warning, "SM6 requires an Apple8 GPU (M2) or later while r.SM6.RequireAtomic64 is set, falling back to SM5");
 		}
 		else
 		{
-			UE_LOGF(LogMetal, Warning, "To use SM6 on this system, please ensure you are running Mac OS 15. Falling back to SM5");
+			UE_LOGF(LogMetal, Warning, "SM6 requires macOS 15 or later, falling back to SM5");
 		}
 	}
 	
@@ -534,7 +537,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	// Must call post init after we have set flags on device
 	Device->PostInit();
 	
-	if (bSupportsSM6)
+	if (bSupportsAtomic64)
 	{
 		// Int64 atomic support was introduced with M2 devices.
 		GRHISupportsAtomicUInt64 = true;
@@ -554,7 +557,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		IConsoleVariable* LumenLightingFormatCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.LightingDataFormat"));
 		if (LumenLightingFormatCVar != nullptr)
 		{
-			// If we are not running on an SM6 compatible device we need to use an RGBA16 format for Lumen
+			// R11G11B10 typed UAV loads are only enabled with 64-bit atomics; Lumen needs RGBA16 without them.
 			LumenLightingFormatCVar->Set(1);
 		}
 	}
@@ -1070,6 +1073,11 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		EnumAddFlags(GPixelFormats[InPixelFormat].Capabilities, EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore);
 	};
 
+	if (MTLDevice->supportsFamily(MTL::GPUFamilyApple3))
+	{
+		EnumAddFlags(GPixelFormats[PF_FloatR11G11B10].Capabilities, EPixelFormatCapabilities::TypedUAVStore);
+	}
+
 	switch (MTLDevice->readWriteTextureSupport())
 	{
 	case MTL::ReadWriteTextureTier2:
@@ -1086,7 +1094,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		AddTypedUAVSupport(PF_R8);
 		AddTypedUAVSupport(PF_R8_UINT);
 		
-		// If we have Atomic64 support then we have Apple Silicon which has undocumented support for R11G11B10
+		// Typed UAV loads of R11G11B10 are undocumented and only enabled on GPUs with 64-bit atomics (M2+)
 		if(GRHISupportsAtomicUInt64)
 		{
 			AddTypedUAVSupport(PF_FloatR11G11B10);

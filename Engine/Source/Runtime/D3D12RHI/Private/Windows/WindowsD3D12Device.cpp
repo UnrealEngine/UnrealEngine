@@ -427,7 +427,7 @@ inline ERHIFeatureLevel::Type FindMaxRHIFeatureLevel(D3D_FEATURE_LEVEL InMaxFeat
 			bHighEnoughBindingTier = ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_2;
 		}
 
-		if (bSupportsWaveOps && bHighEnoughBindingTier && bSupportsAtomic64)
+		if (bSupportsWaveOps && bHighEnoughBindingTier && (bSupportsAtomic64 || !UE::RHICore::IsAtomic64RequiredForSM6()))
 		{
 			if (FParse::Param(FCommandLine::Get(), TEXT("ForceDisableSM6")))
 			{

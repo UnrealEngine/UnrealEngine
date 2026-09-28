@@ -2,6 +2,7 @@
 
 #include "VelocityRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "DynamicRHI.h"
 #include "SceneUtils.h"
 #include "Materials/Material.h"
 #include "PostProcess/SceneRenderTargets.h"
@@ -139,9 +140,23 @@ bool SupportsPixelShaderMotionVectorWorldOffset(EShaderPlatform ShaderPlatform)
 
 bool SupportsTranslucentClippedDepth(EShaderPlatform ShaderPlatform)
 {
-	// Translucent clipped depth requires atomics on uint64. So holds the same requirement of Nanite.
+	// Shader-platform support only; runtime atomic support is checked separately.
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.OutputTranslucentClippedDepth.Supported"));
 	return FDataDrivenShaderPlatformInfo::GetSupportsNanite(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
+}
+
+// Shaders compile per platform; drawing also needs 64-bit atomics on the running GPU.
+static bool IsTranslucentClippedDepthAvailable(EShaderPlatform ShaderPlatform)
+{
+	bool bAtomicsSupported = GRHISupportsAtomicUInt64;
+#if PLATFORM_WINDOWS
+	// The D3D shader uses SM6.6 atomics, which vendor extensions don't provide.
+	if (RHIGetInterfaceType() == ERHIInterfaceType::D3D12)
+	{
+		bAtomicsSupported = GRHISupportsDX12AtomicUInt64;
+	}
+#endif
+	return SupportsTranslucentClippedDepth(ShaderPlatform) && bAtomicsSupported;
 }
 
 // Use template to allow shader pipeline binding for better performance on some platforms
@@ -493,7 +508,7 @@ void FSceneRenderer::RenderVelocities(
 	TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams)
 {
 	const bool bIsTranslucentClippedDepthPass = VelocityPass == EVelocityPass::TranslucentClippedDepth;
-	const bool bSupportsTranslucentClippedDepth = SupportsTranslucentClippedDepth(ShaderPlatform);
+	const bool bSupportsTranslucentClippedDepth = IsTranslucentClippedDepthAvailable(ShaderPlatform);
 	const bool bIsTranslucentClippedDepthEnabled = CVarVelocityOutputTranslucentClippedDepthEnabled.GetValueOnRenderThread() != 0;
 	if (bIsTranslucentClippedDepthPass && (!bSupportsTranslucentClippedDepth || !bIsTranslucentClippedDepthEnabled))
 	{
@@ -1142,6 +1157,11 @@ void FTranslucentVelocityMeshProcessor::AddMeshBatch(
 		return;
 	}
 
+	if (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth && !IsTranslucentClippedDepthAvailable(ShaderPlatform))
+	{
+		return;
+	}
+
 	if (ViewIfDynamicMeshCommand)
 	{
 		if (!PrimitiveHasVelocityForFrame(PrimitiveSceneProxy))
@@ -1178,6 +1198,11 @@ void FTranslucentVelocityMeshProcessor::CollectPSOInitializers(const FSceneTextu
 )
 {
 	if (!PrimitiveCanHaveVelocity(ShaderPlatform, nullptr))
+	{
+		return;
+	}
+
+	if (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth && !IsTranslucentClippedDepthAvailable(ShaderPlatform))
 	{
 		return;
 	}

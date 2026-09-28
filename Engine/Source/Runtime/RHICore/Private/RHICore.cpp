@@ -2,6 +2,7 @@
 
 #include "RHICore.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -10,6 +11,14 @@
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, RHICore);
 DEFINE_LOG_CATEGORY(LogRHICore);
+
+static TAutoConsoleVariable<bool> CVarSM6RequireAtomic64(
+	TEXT("r.SM6.RequireAtomic64"),
+	true,
+	TEXT("If true, the SM6 feature level is only selected on devices with 64-bit typed atomics.\n")
+	TEXT("If false, allows SM6 without them, with Nanite and other 64-bit atomic features disabled.\n")
+	TEXT("Read during RHI selection, so set it in [/Script/Engine.RendererSettings] or through a startup command-line config override."),
+	ECVF_ReadOnly);
 
 namespace UE
 {
@@ -65,6 +74,18 @@ bool AllowVendorDevice()
 {
 	static const bool bAllowVendorDevice = !FParse::Param(FCommandLine::Get(), TEXT("novendordevice"));
 	return bAllowVendorDevice;
+}
+
+bool IsAtomic64RequiredForSM6()
+{
+	bool bRequired = CVarSM6RequireAtomic64.GetValueOnAnyThread();
+
+	// RHI selection may precede project cvar initialization; preserve higher-priority overrides.
+	if ((CVarSM6RequireAtomic64->GetFlags() & ECVF_SetByMask) < ECVF_SetByProjectSetting)
+	{
+		GConfig->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.SM6.RequireAtomic64"), bRequired, GEngineIni);
+	}
+	return bRequired;
 }
 
 bool AreRayTracingShadersEnabled()
