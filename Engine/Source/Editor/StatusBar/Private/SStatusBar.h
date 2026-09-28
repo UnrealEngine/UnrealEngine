@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Framework/Text/SlateHyperlinkRun.h"
 #include "Input/Reply.h"
 #include "StatusBarSubsystem.h"
 #include "Styling/SlateBrush.h"
@@ -36,12 +37,13 @@ struct FStatusBarMessage
 	FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle);
 
 	FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle,
-		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
+		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked);
 
 	TAttribute<FText> MessageText;
 	TAttribute<FText> HintText;
 	TAttribute<const FSlateBrush*> IconBrush;
 	TAttribute<FSlateColor> IconColor;
+	FSimpleDelegate OnMessageClicked;
 	FStatusBarMessageHandle Handle;
 };
 
@@ -97,6 +99,18 @@ public:
 	 */
 	void PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
 		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
+
+	/**
+	 * Pushes a new status bar message that runs an action when clicked
+	 *
+	 * @param InHandle A handle to the message for clearing it later
+	 * @param InMessage The message to display
+	 * @param InHintText Optional hint text. Highlighted to stand out
+	 * @param InIconBrush Custom icon brush. Pass nullptr to use the default help icon
+	 * @param InIconColor Color/opacity for the icon, supports dynamic attributes for pulsing effects
+	 * @param InOnMessageClicked The action to run when the message is clicked
+	 */
+	void PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText, const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked);
 
 	/**
 	 * Removes a message from the status bar.  When messages are removed the previous message on the stack (if any) is displayed
@@ -186,6 +200,8 @@ private:
 	const FSlateBrush* GetIconBrush() const;
 	EVisibility GetIconVisibility() const;
 	FText GetStatusBarMessage() const;
+	FText GetStatusBarMessageToolTip() const;
+	void OnStatusBarMessageClicked(const FSlateHyperlinkRun::FMetadata& InMetadata);
 
 	TSharedRef<SWidget> MakeStatusBarToolBarWidget();
 	TSharedRef<SWidget> MakeStatusMessageWidget();

@@ -149,7 +149,7 @@ public:
 	UE_EXPERIMENTAL(5.9, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 	typedef TPair<FName, FText> FTabIdAndButtonLabel;
 
-	/**
+	/** 
 	 * Creates a new status bar widget under an app-level StatusBarName. An app may own several bars
 	 * under the same name (e.g. its main window plus torn-off floating windows); each call adds another.
 	 *
@@ -193,7 +193,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	/** Removes the drawer from every status bar under StatusBarName. */
 	UE_API void UnregisterDrawer(FName StatusBarName, FName DrawerId);
 
-	/**
+	/** 
 	 * Drops all status bar bookkeeping for an app-level StatusBarName: its retained drawer registrations
 	 * and any sub-area status bar entries. Call this when the owning host is torn down — the name is unique per
 	 * host instance and never reused, so otherwise its registrations linger for the whole session.
@@ -217,8 +217,25 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
 
 	/**
+	 * Pushes a new status bar message that runs an action when clicked.
+	 * The message is displayed as a hyperlink, and its text is shown as-is rather than parsed as markup.
+	 *
+	 * @param StatusBarName The name of the status bar to push messages to
+	 * @param InMessage The message to display
+	 * @param InHintText Optional hint text. Highlighted to stand out
+	 * @param InIconBrush Custom icon brush. Pass nullptr to use the default help icon
+	 * @param InIconColor Color/opacity for the icon, supports dynamic attributes for pulsing effects
+	 * @param InOnMessageClicked The action to run when the message is clicked
+	 * @return A handle to the message for clearing it later
+	 */
+	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText, const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked);
+
+	/**
 	 * Removes a message from every status bar under StatusBarName. Each bar keeps its own message stack, so
 	 * when a message is removed that bar's previous message (if any) is displayed again.
+	 *
+	 * @param StatusBarName	The name of the status bar to remove from
+	 * @param InHandle		Handle to the status bar message to remove
 	 */
 	UE_API void PopStatusBarMessage(FName StatusBarName, FStatusBarMessageHandle InHandle);
 

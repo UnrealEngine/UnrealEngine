@@ -310,9 +310,9 @@ void UStatusBarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 }
 
 void UStatusBarSubsystem::ConnectToGlobalTabManager()
-{
-	if (!FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.IsBound())
 	{
+	if (!FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.IsBound())
+			{
 		FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.BindUObject(this, &UStatusBarSubsystem::CreateDockAreaStatusBar);
 	}
 }
@@ -321,7 +321,7 @@ void UStatusBarSubsystem::Deinitialize()
 {
 	FSourceControlCommands::Unregister();
 
-	FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.Unbind();
+		FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.Unbind();
 
 	FSlateNotificationManager::Get().SetProgressNotificationHandler(nullptr);
 
@@ -737,7 +737,7 @@ void UStatusBarSubsystem::UnregisterDrawer(FName StatusBarName, FName DrawerId)
 		StatusBar->UnregisterDrawer(DrawerId);
 		return false;
 	});
-}
+	}
 
 void UStatusBarSubsystem::UnregisterStatusBar(FName StatusBarName)
 {
@@ -777,17 +777,16 @@ FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBa
 FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
 	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
 {
-	const TArray<FStatusBarData>* Bars = StatusBars.Find(StatusBarName);
-	if (!Bars || Bars->IsEmpty())
-	{
-		return FStatusBarMessageHandle();
-	}
+	return PushStatusBarMessage(StatusBarName, InMessage, InHintText, InIconBrush, InIconColor, FSimpleDelegate());
+}
 
-	const FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
+FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText, const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor, const FSimpleDelegate& InOnMessageClicked)
+{
+		const FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
 	bool bDidShowMessage = false;
-	ForEachStatusBar(StatusBarName, [&NewHandle, &InMessage, &InHintText, &InIconBrush, &InIconColor, &bDidShowMessage](const TSharedRef<SStatusBar>& StatusBar)
+	ForEachStatusBar(StatusBarName, [&NewHandle, &InMessage, &InHintText, &InIconBrush, &InIconColor, &bDidShowMessage, &InOnMessageClicked](const TSharedRef<SStatusBar>& StatusBar)
 	{
-		StatusBar->PushMessage(NewHandle, InMessage, InHintText, InIconBrush, InIconColor);
+		StatusBar->PushMessage(NewHandle, InMessage, InHintText, InIconBrush, InIconColor, InOnMessageClicked);
 		bDidShowMessage = true;
 		return false;
 	});
@@ -1098,11 +1097,11 @@ void UStatusBarSubsystem::OnContentBrowserOpened(FName /*StatusBarWithDrawerName
 		ForEachStatusBar([&Opener](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 		{
 			if (StatusBarPinned != Opener || StatusBarPinned->IsAnyOtherDrawerOpened(StatusBarDrawerIds::ContentBrowser))
-			{
-				StatusBarPinned->CloseDrawerImmediately();
-			}
-			return false;
-		});
+		{
+			StatusBarPinned->CloseDrawerImmediately();
+		}
+		return false;
+	});
 	}
 
 	IContentBrowserSingleton& ContentBrowserSingleton = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();;
@@ -1163,11 +1162,11 @@ void UStatusBarSubsystem::OnOutputLogOpened(FName /*StatusBarWithDrawerName*/, T
 		ForEachStatusBar([&Opener](const FStatusBarData&, const TSharedRef<SStatusBar>& StatusBarPinned)
 		{
 			if (StatusBarPinned != Opener || StatusBarPinned->IsAnyOtherDrawerOpened(StatusBarDrawerIds::OutputLog))
-			{
-				StatusBarPinned->CloseDrawerImmediately();
-			}
-			return false;
-		});
+		{
+			StatusBarPinned->CloseDrawerImmediately();
+		}
+		return false;
+	});
 	}
 	FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
 	OutputLogModule.FocusOutputLogConsoleBox(StatusBarOutputLog.ToSharedRef());
