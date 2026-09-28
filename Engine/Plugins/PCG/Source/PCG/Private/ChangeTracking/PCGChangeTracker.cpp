@@ -8,6 +8,8 @@
 #include "PCGGraphExecutionStateInterface.h"
 #include "Subsystems/PCGSubsystem.h"
 
+#include "Misc/PackageName.h"
+
 namespace PCGChangeTracker
 {
 	/** Have a CVar for dynamic tracking for runtime until we have a better solution to also have "culling" for local components and dynamic tracking. */
@@ -15,6 +17,25 @@ namespace PCGChangeTracker
 		TEXT("pcg.RuntimeGeneration.DisableDynamicTracking"),
 		false,
 		TEXT("In Editor and with runtime gen, a change with one tracked element will refresh all the local components. If it is too resource intensive, it can be disabled."));
+
+	/** Tracked keys are serialized with the component, so paths into packages that never persist would produce validation errors on save. */
+	static bool ShouldDiscardKey(const FPCGSelectionKey& InKey)
+	{
+		if (InKey.Selection != EPCGActorSelection::ByPath)
+		{
+			return false;
+		}
+
+		if (InKey.ObjectPath.IsNull())
+		{
+			return true;
+		}
+
+		const FNameBuilder PackageName(InKey.ObjectPath.GetLongPackageFName());
+		return FPackageName::IsInEngineTransientPackages(PackageName)
+			|| FPackageName::IsTempPackage(PackageName)
+			|| FPackageName::IsMemoryPackage(PackageName);
+	}
 }
 
 void FPCGChangeTracker::ResetCurrentExecution()
@@ -129,8 +150,7 @@ void FPCGChangeTracker::RegisterDynamicTracking(const UPCGSettings* InSettings, 
 
 	for (const TPair<FPCGSelectionKey, bool>& It : InDynamicKeysAndCulling)
 	{
-		// Make sure to not register null assets
-		if (It.Key.Selection == EPCGActorSelection::ByPath && It.Key.ObjectPath.IsNull())
+		if (PCGChangeTracker::ShouldDiscardKey(It.Key))
 		{
 			continue;
 		}
@@ -148,11 +168,15 @@ void FPCGChangeTracker::RegisterDynamicTracking(const FPCGSelectionKeyToSettings
 
 	UE::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
 
-	CurrentExecutionDynamicTracking.Append(InKeysToSettings);
-
 	for (const auto& It : InKeysToSettings)
 	{
+		// Settings are gathered even for discarded keys so that stale keys they registered in a previous execution still get cleaned up.
 		Algo::Transform(It.Value, CurrentExecutionDynamicTrackingSettings, [](const FPCGSettingsAndCulling& SettingsAndCulling) { return SettingsAndCulling.Key.Get(); });
+
+		if (!PCGChangeTracker::ShouldDiscardKey(It.Key))
+		{
+			CurrentExecutionDynamicTracking.Add(It.Key, It.Value);
+		}
 	}
 }
 
