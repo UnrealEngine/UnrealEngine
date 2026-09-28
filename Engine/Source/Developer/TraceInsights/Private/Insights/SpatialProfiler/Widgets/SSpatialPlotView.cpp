@@ -101,7 +101,7 @@ void SSpatialPlotView::Reset(bool bIsFirstReset /* = false */)
 {
 	CachedExtenderDrawStates.Empty();
 	HiddenExtenders.Empty();
-	HoveredFingerprint = 0;
+	HoveredFingerprint.Reset();
 	Tooltip.SetDesiredOpacity(0.0f);
 	SessionState = FSpatialViewState();
 	bShouldAutoFrame = true;
@@ -440,7 +440,7 @@ void SSpatialPlotView::CacheExtenderDrawStates(const TArray<ISpatialPlotViewExte
 
 				NewExtenderDrawState.Legend = Extender->GetLegend();
 
-				HoveredFingerprint = 0;
+				HoveredFingerprint.Reset();
 			}
 		}
 
@@ -562,7 +562,7 @@ void SSpatialPlotView::UpdateTooltip(const FGeometry& InAllottedGeometry, const 
 		}
 	}
 
-	if (NewFingerprint != HoveredFingerprint)
+	if (!HoveredFingerprint.IsSet() || NewFingerprint != HoveredFingerprint.GetValue())
 	{
 		HoveredFingerprint = NewFingerprint;
 		if (NewFingerprint == 0)

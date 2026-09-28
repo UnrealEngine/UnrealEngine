@@ -116,7 +116,7 @@ private:
 	const FExtenderDrawState* FindCachedExtenderDrawState(const ISpatialPlotViewExtender* InExtender) const;
 
 	FTooltipDrawState Tooltip;
-	uint32 HoveredFingerprint = 0;
+	TOptional<uint32> HoveredFingerprint;
 	double CachedTraceTime = -1.0;
 
 	/** When true, the view will auto-frame to content on the next Tick with non-empty data. */
