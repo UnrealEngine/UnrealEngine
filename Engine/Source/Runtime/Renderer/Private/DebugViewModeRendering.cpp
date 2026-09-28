@@ -666,6 +666,13 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	OutEnvironment.SetDefine(TEXT("QUAD_BUFFER_REGISTER"), BufferRegister);
 	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform));
 
+	// Texcoord scale markup has side effects that can keep dead texture reads alive, so only enable it where a mode consumes it.
+	const bool bTexCoordScaleAnalysis =
+		SupportDebugViewShaderMode(DVSM_MaterialTextureScaleAccuracy, Parameters.Platform) ||
+		SupportDebugViewShaderMode(DVSM_RequiredTextureResolution, Parameters.Platform) ||
+		SupportDebugViewShaderMode(DVSM_OutputMaterialTextureScales, Parameters.Platform);
+	OutEnvironment.SetDefine(TEXT("TEX_COORD_SCALE_ANALYSIS"), bTexCoordScaleAnalysis);
+
 	OutEnvironment.SetDefine(TEXT("BLEND_Opaque"), (int)BLEND_Opaque);
 	OutEnvironment.SetDefine(TEXT("BLEND_Masked"), (int)BLEND_Masked);
 

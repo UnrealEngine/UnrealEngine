@@ -4,7 +4,6 @@
 	DebugViewModePixelShader.usf: Ubershader for debug pixel modes.
 =============================================================================*/
 
-#define TEX_COORD_SCALE_ANALYSIS 1
 #define DEBUG_MATERIAL_PARAMETERS 1
 
 // Don't allow scene texture as we use ESceneRenderTargetsMode::DontSet in FMaterialTexCoordScalePS::SetParameters
@@ -218,6 +217,7 @@ float GetTexCoordSizeAccuracy(in FDebugPSIn Inputs, int CoordIndex, float CPUSiz
 	return clamp(log2(CPUSize) - log2(GPUTexelFactor), -1.99, 1.99);
 }
 
+#if TEX_COORD_SCALE_ANALYSIS
 float4 VisualizeMaterialTexCoordScales(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 {
 	// This default value will make it dark grey when nothing updates the texSample.
@@ -326,6 +326,7 @@ float4 VisualizeMaterialTexCoordScales(in FDebugPSIn DebugInputs, in bool bIsFro
 	}
 	return OutColor;
 }
+#endif // TEX_COORD_SCALE_ANALYSIS
 
 float4 VisualizeMeshTexCoordSizeAccuracy(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 {
@@ -389,6 +390,7 @@ float4 VisualizePrimitiveDistanceAccuracy(in FDebugPSIn DebugInputs, in bool bIs
 	return float4(Result, PrimitiveAlpha);
 }
 
+#if TEX_COORD_SCALE_ANALYSIS
 float4 VisualizeRequiredTextureResolution(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 {
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(DebugInputs, DebugInputs.SvPosition);
@@ -453,6 +455,7 @@ float4 VisualizeRequiredTextureResolution(in FDebugPSIn DebugInputs, in bool bIs
 
 	return float4(Result, PrimitiveAlpha);
 }
+#endif // TEX_COORD_SCALE_ANALYSIS
 
 float4 VisualizeShaderComplexityAccumulate(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 {
@@ -630,6 +633,7 @@ void Main(
 	{
 		VisualizeColor = VisualizeMeshTexCoordSizeAccuracy(DebugInputs, bIsFrontFace);
 	}
+#if TEX_COORD_SCALE_ANALYSIS
 	else if (VisualizeMode == DVSM_MaterialTextureScaleAccuracy ||
 			 VisualizeMode == DVSM_OutputMaterialTextureScales)
 	{
@@ -639,6 +643,7 @@ void Main(
 	{
 		VisualizeColor = VisualizeRequiredTextureResolution(DebugInputs, bIsFrontFace);
 	}
+#endif
 	else if (VisualizeMode == DVSM_LODColoration)
 	{
 		VisualizeColor = VisualizeLODColoration(DebugInputs, bIsFrontFace);
