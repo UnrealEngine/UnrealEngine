@@ -1677,7 +1677,7 @@ void UE::SceneGraphEditorUtil::GetUserFacingOverrideDescriptors(TNotNull<verse::
 			FPropertyVisitorPath Path;
 			Path.Push(FPropertyVisitorInfo(Desc.Property));
 			bool bInherited = false;
-			bKeep = FOverridableManager::Get().GetOverriddenPropertyOperation(const_cast<UObject*>(Owner), Path, &bInherited) != EOverriddenPropertyOperation::None
+			bKeep = FOverridableManager::Get().GetOverriddenPropertyOperation(Owner, Path, &bInherited) != EOverriddenPropertyOperation::None
 				&& !bInherited;
 		}
 		else
