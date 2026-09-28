@@ -15,6 +15,8 @@ namespace UE::Editor::DataStorage::NavigationContext
 
 class SBreadcrumb;
 
+DECLARE_DELEGATE_OneParam(FBreadcrumbEvent, const TSharedPtr<SBreadcrumb>&);
+
 /**
  * A panel that owns and lays out the row of SBreadcrumb widgets, modeled loosely on SDockingTabWell
  */
@@ -32,6 +34,9 @@ public:
 
 		/** Optional style override. When unset, the module's navigation bar style is used. */
 		SLATE_STYLE_ARGUMENT(FNavigationBarStyle, Style)
+
+		/** Called with the selected breadcrumb when breadcrumbs are updated. */
+		SLATE_EVENT(FBreadcrumbEvent, OnSelectedBreadcrumbChanged)
 
 	SLATE_END_ARGS()
 
@@ -58,6 +63,8 @@ private:
 	TSlotlessChildren<SBreadcrumb> Breadcrumbs;
 
 	const FNavigationBarStyle* Style = nullptr;
+
+	FBreadcrumbEvent OnSelectedBreadcrumbChanged;
 };
 
 }

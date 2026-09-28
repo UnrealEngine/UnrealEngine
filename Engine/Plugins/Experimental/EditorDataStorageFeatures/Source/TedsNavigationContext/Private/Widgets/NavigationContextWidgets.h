@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NavigationBreadcrumb.h"
+#include "NavigationBreadcrumbWell.h"
 #include "TedsNavigationContextController.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -13,6 +14,7 @@
 
 #include "NavigationContextWidgets.generated.h"
 
+class SScrollBox;
 class SWidget;
 
 /**
@@ -131,10 +133,14 @@ private:
 	FReply OnGoBack();
 	FReply OnGoForward();
 
+	void OnSelectedBreadcrumbChanged(const TSharedPtr<SBreadcrumb>& InBreadcrumb);
+
 	ICoreProvider* DataStorage = nullptr;
 	RowHandle ContextRow = InvalidRowHandle;
 	
 	const FNavigationBarStyle* Style = nullptr;
+
+	TSharedPtr<SScrollBox> BreadcrumbScrollBox;
 };
 
 class SNavigationContent : public SCompoundWidget

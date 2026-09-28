@@ -15,6 +15,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
@@ -204,6 +205,7 @@ void SNavigationBar::Construct(const FArguments& InArgs)
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
 					SNew(SButton)
 					.ButtonStyle(&Style->HistoryButtonStyle)
@@ -218,6 +220,7 @@ void SNavigationBar::Construct(const FArguments& InArgs)
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
 					SNew(SButton)
 					.ButtonStyle(&Style->HistoryButtonStyle)
@@ -235,11 +238,28 @@ void SNavigationBar::Construct(const FArguments& InArgs)
 			.FillWidth(1)
 			.Padding(FMargin(4.0f, 0.0f))
 			[
-				SNew(SBreadcrumbWell, DataStorage)
-				.Row(ContextRow)
+				SAssignNew(BreadcrumbScrollBox, SScrollBox)
+				.Orientation(Orient_Horizontal)
+				.ScrollBarThickness(FVector2f(2.f, 2.f))
 			]
 		]
 	];
+	
+	// Add slot after the fact so that any initial scroll request can route to a constructed scroll box.
+	BreadcrumbScrollBox->AddSlot()
+	[
+		SNew(SBreadcrumbWell, DataStorage)
+		.Row(ContextRow)
+		.OnSelectedBreadcrumbChanged(this, &SNavigationBar::OnSelectedBreadcrumbChanged)
+	];
+}
+
+void SNavigationBar::OnSelectedBreadcrumbChanged(const TSharedPtr<SBreadcrumb>& InBreadcrumb)
+{
+	if (BreadcrumbScrollBox && InBreadcrumb)
+	{
+		BreadcrumbScrollBox->ScrollDescendantIntoView(InBreadcrumb, true, EDescendantScrollDestination::IntoView, 40.f);
+	}
 }
 
 bool SNavigationBar::CanGoBack() const

@@ -35,6 +35,7 @@ void SBreadcrumbWell::Construct(const FArguments& InArgs, ICoreProvider* InDataS
 	// Fall back to the module's navigation bar style when the caller doesn't override it, so an
 	// owner can instance this well with nothing more than the row and the data storage.
 	Style = InArgs._Style ? InArgs._Style : &FTedsNavigationContextStyle::GetNavigationBarStyle();
+	OnSelectedBreadcrumbChanged = InArgs._OnSelectedBreadcrumbChanged;
 
 	if (DataStorage && DataStorage->IsRowAvailable(HistoryRow))
 	{
@@ -143,8 +144,14 @@ void SBreadcrumbWell::UpdateBreadcrumbs()
 	for (int32 Index = 0; Index < Breadcrumbs.Num(); ++Index)
 	{
 		const TSharedRef<SBreadcrumb>& Item = Breadcrumbs[Index];
-		Item->SetIsSelected(Item->GetLocationRow() == CurrentViewScope->CurrentLocation);
+		const bool bIsSelected = Item->GetLocationRow() == CurrentViewScope->CurrentLocation;
+		Item->SetIsSelected(bIsSelected);
 		Item->SetContext(GetBreadcrumbSafe(Index - 1), GetBreadcrumbSafe(Index + 1));
+
+		if (bIsSelected)
+		{
+			OnSelectedBreadcrumbChanged.ExecuteIfBound(Item.ToSharedPtr());
+		}
 	}
 }
 
