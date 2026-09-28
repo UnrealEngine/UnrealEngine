@@ -220,7 +220,8 @@ void SValidatorsWidget::Tick(const FGeometry& AllottedGeometry, const double InC
 
 	// FTasksService broadcasts when a task finishes, but has no event for a task starting, and
 	// OnTasksRunResultUpdated doesn't fire at the start of a run. Polling to catch every transition but only act when the signature changes
-	if (ComputeStateSignature() != LastStateSignature)
+	// Rows don't move under the cursor; LastStateSignature stays stale so the re-sort runs once the mouse leaves
+	if (!IsHovered() && ComputeStateSignature() != LastStateSignature)
 	{
 		RefreshSortedSections();
 	}
