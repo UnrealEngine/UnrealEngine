@@ -411,6 +411,7 @@ struct FCasJournal
 
 		FixSwitchBuild,
 		AddMetadata,
+		AddDedicatedBlock,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -462,6 +463,13 @@ struct FCasJournal
 			// New values must be added at the end
 		};
 
+		enum class EBlockFlags : uint8
+		{
+			None			= 0,
+			// The block becomes the one being appended to. Absent on a block written complete in one go.
+			CurrentBlock	= 1 << 0,
+		};
+
 		struct FChunkLocation
 		{
 			EType					Type = EType::ChunkLocation;
@@ -476,7 +484,10 @@ struct FCasJournal
 		{
 			EType					Type = EType::None;
 			EOnDemandInstallCasType	CasType = EOnDemandInstallCasType::General;
-			uint8					Pad[2] = { 0 };
+			// Zero in journals written before EVersion::AddDedicatedBlock, which matches the legacy behaviour where
+			// every created block became the current block.
+			EBlockFlags				Flags = EBlockFlags::None;
+			uint8					Pad[1] = { 0 };
 			FCasBlockId				BlockId;
 			int64					UtcTicks = 0;
 			uint8					Pad1[8] = { 0 };
@@ -515,7 +526,7 @@ struct FCasJournal
 	struct FTransaction
 	{
 		void			ChunkLocation(const FCasLocation& Location, const FCasAddr& Addr, FCasMetadata Metadata);
-		void			BlockCreated(FCasBlockId BlockId, int64 UtcTicks);
+		void			BlockCreated(FCasBlockId BlockId, int64 UtcTicks, FEntry::EBlockFlags Flags = FEntry::EBlockFlags::CurrentBlock);
 		void			BlockDeleted(FCasBlockId BlockId, int64 UtcTicks);
 		void			CriticalError(FCasJournal::EErrorCode ErrorCode);
 
@@ -540,12 +551,14 @@ struct FCasJournal
 	using FEntryHandler = TFunction<FResult(const FEntry&)>;
 
 	static FResult			Replay(const FString& JournalFile, FEntryHandler&& Handler);
+	static bool				IsOutOfDate(const FString& JournalFile);
 	static FResult			Create(const FString& JournalFile);
 	static FTransaction		Begin(EOnDemandInstallCasType InCasType, FString&& JournalFile);
 	static FTransaction		Begin(EOnDemandInstallCasType InCasType, const FString& JournalFile) { return Begin(InCasType, FString(JournalFile)); }
 	static FResult			Commit(FTransaction&& Transaction);
 	static FResult			Commit(FTransaction&& Transaction, uint64& OutByteCount, uint32& OutOpCount);
 };
+ENUM_CLASS_FLAGS(FCasJournal::FEntry::EBlockFlags)
 
 ///////////////////////////////////////////////////////////////////////////////
 static const TCHAR* GetErrorText(FCasJournal::EErrorCode ErrorCode)
@@ -594,6 +607,31 @@ bool FCasJournal::FHeader::IsValid() const
 bool FCasJournal::FFooter::IsValid() const
 {
 	return FMemory::Memcmp(Magic, FFooter::MagicSequence, sizeof(FFooter::MagicSequence)) == 0;
+}
+
+/**
+ * Whether the journal on disk was written by an older version and has to be recreated.
+ */
+bool FCasJournal::IsOutOfDate(const FString& JournalFile)
+{
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+
+	FFileOpenResult OpenReadResult = Ipf.OpenRead(*JournalFile, IPlatformFile::EOpenReadFlags::None);
+	if (OpenReadResult.HasError())
+	{
+		return false;
+	}
+
+	TUniquePtr<IFileHandle> FileHandle = OpenReadResult.StealValue();
+
+	FHeader Header;
+	if ((FileHandle->Read(reinterpret_cast<uint8*>(&Header), FHeader::Size()) == false) || (Header.IsValid() == false))
+	{
+		return false;
+	}
+
+	// IsValid() already rejects anything newer than Latest
+	return Header.Version != EVersion::Latest;
 }
 
 FResult FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handler)
@@ -672,6 +710,18 @@ FResult FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handler)
 			if (Entry.Type() == FEntry::EType::ChunkLocation)
 			{
 				Entry.ChunkLocation.CasMetadata = FCasMetadata{};
+			}
+		}
+	}
+
+	if (Header.Version < EVersion::AddDedicatedBlock)
+	{
+		// Dedicated blocks did not exist yet, so every block these entries created became the current one
+		for (FEntry& Entry : Entries)
+		{
+			if (Entry.Type() == FEntry::EType::BlockCreated)
+			{
+				Entry.BlockOperation.Flags |= FEntry::EBlockFlags::CurrentBlock;
 			}
 		}
 	}
@@ -894,12 +944,13 @@ void FCasJournal::FTransaction::ChunkLocation(const FCasLocation& Location, cons
 	});
 }
 
-void FCasJournal::FTransaction::BlockCreated(FCasBlockId BlockId, int64 UtcTicks)
+void FCasJournal::FTransaction::BlockCreated(FCasBlockId BlockId, int64 UtcTicks, FEntry::EBlockFlags Flags)
 {
 	AddEntry(FEntry::FBlockOperation
 	{
 		.Type = FEntry::EType::BlockCreated,
 		.CasType = CasType,
+		.Flags = Flags,
 		.BlockId = BlockId,
 		.UtcTicks = UtcTicks
 	});
@@ -1307,7 +1358,12 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 			case FCasJournal::FEntry::EType::BlockCreated:
 			{
 				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-				CurrentBlockId = Op.BlockId;
+				// A dedicated block is written complete and is never appended to, so it must not displace the block
+				// that still is being appended to.
+				if (EnumHasAnyFlags(Op.Flags, FCasJournal::FEntry::EBlockFlags::CurrentBlock))
+				{
+					CurrentBlockId = Op.BlockId;
+				}
 				BlockMap.Emplace(Op.BlockId, FBlock{ .BlockId = Op.BlockId, .CreationTime = Op.UtcTicks });
 				break;
 			}
@@ -1824,7 +1880,8 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 	}
 
 	UE_LOGF(LogIoStoreOnDemand, Log, "Deleting CAS block '%ls'", *Filename);
-	if (Ipf.DeleteFile(*Filename) == false)
+	if (Ipf.DeleteFile(*Filename) == false &&
+		Ipf.FileExists(*Filename)) // It's possible that the file was never created. CreateBlock() doesn't open a file - its deferred until we flush data to the block.
 	{
 		return MakeCasError<void>(
 			CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::DeleteError, FString::Printf(TEXT("Failed to delete CAS block %u"), BlockId.Id));
@@ -2877,6 +2934,15 @@ private:
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 	};
 
+	/** What writing one dedicated CAS block cost. Populated even when the write fails part way through. */
+	struct FDedicatedBlockWrite
+	{
+		int32	FlushedChunkCount = 0;
+		uint64	CasBytes = 0;
+		uint64	JournalBytes = 0;
+		uint32	OpCount = 0;
+	};
+
 	enum EVisitedChunk : uint8
 	{
 		None = 0,
@@ -2948,6 +3014,7 @@ private:
 	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks);
 	FResult										ForceFlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks);
 	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int32& OutFlushedChunkCount);
+	FResult										WriteDedicatedCasBlock(FCacheState& CacheState, const FPendingChunks& Chunks, int32 ChunkIdx, FDedicatedBlockWrite& OutWritten);
 	FResult										FlushCas(FCacheState& CacheState);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
@@ -3083,7 +3150,12 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 	if (InitResult.HasValue())
 	{
 		IFileManager& Ifm = IFileManager::Get();
-		if (Ifm.FileSize(*JournalFilename) > int64(MaxJournalSize))
+
+		// An out of date journal is recreated as well as an oversized one. Commit() only appends, so entries this
+		// version writes would otherwise land under the old header and a build that predates them would accept the
+		// journal and misread them. Folding it into the snapshot first keeps every chunk location.
+		const int64 JournalSize = Ifm.FileSize(*JournalFilename);
+		if (JournalSize > int64(MaxJournalSize) || FCasJournal::IsOutOfDate(JournalFilename))
 		{
 			TResult<int64> SnapshotResult = FCasSnapshot::AppendAndResetJournal(SnapshotFilename, JournalFilename);
 			if (SnapshotResult.HasValue())
@@ -3163,7 +3235,12 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			case FCasJournal::FEntry::EType::BlockCreated:
 			{
 				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-				CacheState->CurrentBlock = Op.BlockId;
+				// ApplyJournalEntry above has already registered the block. A dedicated block is written complete,
+				// so it must not displace the block that is still being appended to.
+				if (EnumHasAnyFlags(Op.Flags, FCasJournal::FEntry::EBlockFlags::CurrentBlock))
+				{
+					CacheState->CurrentBlock = Op.BlockId;
+				}
 				break;
 			}
 			case FCasJournal::FEntry::EType::BlockDeleted:
@@ -5478,6 +5555,12 @@ FResult FOnDemandInstallCache::Defrag(
 			TotalFragmentedBytes += ensure(Info.RefSize <= Info.FileSize) ?
 				(Info.FileSize - Info.RefSize) : 0;
 
+			// Excluded as a defrag source but still counted above, so the totals keep describing the whole cache
+			if (BlockId == CacheState.CurrentBlock)
+			{
+				continue;
+			}
+
 			if (!bPossibleToFreeBytes && Info.RefSize < Info.FileSize)
 			{
 				// Block is fragmented
@@ -5487,7 +5570,9 @@ FResult FOnDemandInstallCache::Defrag(
 					BlocksToDefragTotalSize += Info.FileSize;
 
 					FreedBlockBytes += Info.FileSize;
-					NewBlockBytes += Info.RefSize; // For now, assume that nothing will be moved to the current block
+					// Blocks grow only as they are written, so survivors cost their own size whether they fill the
+					// current block or start a new one. The net below is just the unreferenced bytes being dropped.
+					NewBlockBytes += Info.RefSize;
 
 					BlocksToDefrag.Emplace(BlockId, Info);
 
@@ -5536,6 +5621,12 @@ FResult FOnDemandInstallCache::Defrag(
 			TotalCachedBytes += Info.FileSize;
 			TotalFragmentedBytes += ensure(Info.RefSize <= Info.FileSize) ?
 				(Info.FileSize - Info.RefSize) : 0;
+
+			// Excluded as a defrag source but still counted above, so the totals keep describing the whole cache
+			if (BlockId == CacheState.CurrentBlock)
+			{
+				continue;
+			}
 
 			if (Info.RefSize < Info.FileSize)
 			{
@@ -5619,12 +5710,8 @@ FResult FOnDemandInstallCache::Defrag(
 		return Result;
 	}
 
-	// Right now, don't allow moving chunks to the current block for defrag. Its somewhat dangerous and hard to reason about.
-	// - Currently, the slack in the current block cannot be determined without opening a write handle to the block.
-	// - If we defrag the current block itself, then we would need additional tracking so we don't lose any chunks moved into it.
-	// - Additionally, this would also depend on the order blocks are defragged.
-	// This should be the only thread writing to CurrentBlock.
-	CacheState.CurrentBlock = FCasBlockId::Invalid;
+	// The current block is excluded as a defrag source above, so chunks can only move into it, never out of it.
+	// FlushPendingChunksImpl determines the slack by opening a write handle and reading the offset, so it does not have to be known here.
 
 	uint64 TotalRefBytes = 0;
 
@@ -5976,6 +6063,156 @@ static bool ShouldStartNewCasBlock(uint64 BlockBytes, uint64 ChunkSize, uint64 M
 	return BlockBytes > 0 && BlockBytes + ChunkSize > MaxBlockSize;
 }
 
+/**
+ * Whether a chunk that does not fit in the current block should get a block of its own rather than sealing the
+ * current block. Only meaningful once ShouldStartNewCasBlock() has returned true.
+ *
+ * MinBlockSize is already the smallest block worth keeping on its own, so a chunk at least that big justifies one: it
+ * would leave most of a shared block unusable, and the block holding it is never a small-block defrag candidate.
+ * Zero disables this, which also disables the small-block defrag rule, so the two stay consistent.
+ */
+static bool ShouldUseDedicatedCasBlock(uint64 ChunkSize, uint64 MinBlockSize)
+{
+	return MinBlockSize > 0 && ChunkSize >= MinBlockSize;
+}
+
+/** Why the chunk packing loop stopped filling a CAS block. Only a full block is worth sealing. */
+enum class ECasPackStop : uint8
+{
+	ChunksDrained,				// Every pending chunk was packed
+	BlockFull,					// The next chunk does not fit in this block
+	DedicatedBlockRequired,		// The next chunk is large enough to warrant a block of its own
+	GovernorAllowanceReached,	// This cycle's write allowance is spent
+};
+
+/**
+ * Write a single chunk to a CAS block of its own, in one self-contained journal transaction.
+ *
+ * Used for a chunk large enough that sharing a block would waste most of it. The block is complete when this
+ * returns and is never appended to, so the caller's partially filled block stays current.
+ */
+FResult FOnDemandInstallCache::WriteDedicatedCasBlock(
+	FCacheState& CacheState, const FPendingChunks& Chunks, int32 ChunkIdx, FDedicatedBlockWrite& OutWritten)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	const FIoBuffer&	Chunk		= Chunks.Chunks[ChunkIdx];
+	const uint64		ChunkSize	= Chunk.GetSize();
+
+	if (ChunkSize > uint64(CacheState.Cas.GetMaxBlockSize()))
+	{
+		// The chunk gets an oversized block of its own rather than failing the install
+		UE_LOGFMT(LogIoStoreOnDemand, Log,
+			"{CasType} CAS - Chunk is larger then block size ({ChunkAddr}), chunk size {ChunkSize}, max block size {MaxBlockSize}",
+			("CasType", LexToString(CacheState.Cas.GetType())),
+			("ChunkAddr", LexToString(Chunks.ChunkAddrs[ChunkIdx])),
+			("ChunkSize", ChunkSize),
+			("MaxBlockSize", CacheState.Cas.GetMaxBlockSize()));
+	}
+
+	FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+	Transaction.EntryData.Reserve(2 * uint32(FCasJournal::FEntry::Size()) + uint32(FCasJournal::FFooter::Size()));
+
+	const int64 Now = FDateTime::UtcNow().GetTicks();
+	const FCasBlockId DedicatedBlockId = CacheState.Cas.CreateBlock(Now);
+	if (DedicatedBlockId.IsValid() == false)
+	{
+		return MakeCasError<void>(
+			CacheState.Cas.GetType(), ECasErrorCode::WriteBlockFailed, EIoErrorCode::Unknown, TEXT("Failed to create a dedicated CAS block"));
+	}
+	Transaction.BlockCreated(DedicatedBlockId, Now, FCasJournal::FEntry::EBlockFlags::None);
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Writing %.2lf MiB to dedicated %ls CAS block %u",
+		ToMiB(ChunkSize), LexToString(CacheState.Cas.GetType()), DedicatedBlockId.Id);
+
+	{
+#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+		TDynamicUniqueLock<FMutex> WriteLock(CacheState.CurrentBlockWriteMutex);
+#endif
+
+		TResult<FUniqueFileHandle> OpenWriteResult = CacheState.Cas.OpenWrite(DedicatedBlockId, /*bAppendToBlock*/ false);
+		if (OpenWriteResult.HasError())
+		{
+			OpenWriteResult.GetError().PushErrorContext(FInstallCacheErrorContext{.State = MakeInstallCacheErrorState(CacheState)});
+			return MakeError(OpenWriteResult.StealError());
+		}
+
+		FUniqueFileHandle CasFileHandle = OpenWriteResult.StealValue();
+
+		// A failed write can still have left bytes in the file, and Tell() is the only honest measure of how many.
+		// Record them against the block so GetTotalBlockSize, the quota check and the purge sizing stay accurate -
+		// Size is otherwise only ever set by a successful UpdateBlock. No chunk location is published, so the block
+		// is unreferenced and the ordinary purge path reclaims it, while the chunk stays pending to be retried.
+		auto RecordBytesOnDisk = [&CacheState, &CasFileHandle, &OutWritten, DedicatedBlockId]()
+		{
+			OutWritten.CasBytes = uint64(FMath::Max(int64(0), CasFileHandle->Tell()));
+			CacheState.Cas.UpdateBlock(DedicatedBlockId, IntCastChecked<uint32>(OutWritten.CasBytes),
+				TConstArrayView<FCasAddr>(), TConstArrayView<int64>(), TConstArrayView<FCasMetadata>(),
+				[](const FCasAddr&, const FCasLocation&, FCasMetadata) {});
+		};
+
+		if (CasFileHandle->Write(Chunk.GetData(), ChunkSize) == false)
+		{
+			RecordBytesOnDisk();
+			return MakeCasError<void>(
+				CacheState.Cas.GetType(), ECasErrorCode::WriteBlockFailed, EIoErrorCode::WriteError,
+				FString::Printf(TEXT("Failed to write %" UINT64_FMT " bytes to dedicated CAS block %u"), ChunkSize, DedicatedBlockId.Id));
+		}
+		OutWritten.CasBytes = ChunkSize;
+		OutWritten.OpCount++;
+
+		if (CasFileHandle->Flush() == false)
+		{
+			RecordBytesOnDisk();
+			return MakeCasError<void>(
+				CacheState.Cas.GetType(), ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileFlushFailed,
+				FString::Printf(TEXT("Failed to flush %" UINT64_FMT " bytes to dedicated CAS block %u"), ChunkSize, DedicatedBlockId.Id));
+		}
+		OutWritten.OpCount++;
+
+		// Close before UpdateBlock publishes the location. ResolveFromCas only waits on CurrentBlockWriteMutex for
+		// chunks in CurrentBlock, and this block deliberately is not, so readers of it never take that lock. The
+		// write handle being closed before the chunk is resolvable is what keeps them correct.
+	}
+
+	const FCasAddr&		ChunkAddr	= Chunks.ChunkAddrs[ChunkIdx];
+	const int64			Offset		= 0;
+	FCasMetadata		Metadata;
+
+	if (Chunks.CreationUtcTicks.IsEmpty() == false && Chunks.CreationUtcTicks[ChunkIdx] > 0)
+	{
+		Metadata.RelativeCreationTime =
+			EncodeChunkCreationDelta(Chunks.CreationUtcTicks[ChunkIdx], Now, CacheState.Cas.GetChunkCreationTimeTicksPerUnit());
+	}
+
+	CacheState.Cas.UpdateBlock(DedicatedBlockId, IntCastChecked<uint32>(ChunkSize),
+		MakeArrayView(&ChunkAddr, 1), MakeArrayView(&Offset, 1), MakeArrayView(&Metadata, 1),
+		[&Transaction](const FCasAddr& CasAddr, const FCasLocation& Loc, FCasMetadata ChunkMetadata)
+		{
+			Transaction.ChunkLocation(Loc, CasAddr, ChunkMetadata);
+		}
+	);
+
+	// The block is complete and will never be appended to
+	CacheState.Cas.EndWrite(DedicatedBlockId);
+
+	// The chunk is on disk and the CAS is updated, so it counts as flushed. As on the main path, a journal failure
+	// after this point only affects the app on the next run.
+	OutWritten.FlushedChunkCount = 1;
+
+	uint32 JournalOps = 0;
+	FResult Result = FCasJournal::Commit(MoveTemp(Transaction), OutWritten.JournalBytes, JournalOps);
+	OutWritten.OpCount += JournalOps;
+
+	if (Result.HasError())
+	{
+		Result.GetError().PushErrorContext(FInstallCacheErrorContext{.State = MakeInstallCacheErrorState(CacheState)});
+		return Result;
+	}
+
+	return MakeValue();
+}
+
 FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int32& OutFlushedChunkCount)
 {
 	using namespace UE::IoStore::OnDemand;
@@ -6001,6 +6238,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	// Track remaining bytes for demand reporting across governor cycles
 	uint64 RemainingBytes = Chunks.TotalSize;
 	int32 ChunkIdx = 0;
+	bool bWriteDedicatedBlock = false;
 
 	// Computed once so a multi-cycle flush (block rollover, throttling) keeps the urgency it started with, instead of decaying as RemainingBytes drains
 	const uint32 IadDemand = bFromDefrag ? 100 : uint32(FMath::Min(RemainingBytes * 100 / Chunks.MaxSize, uint64(100)));
@@ -6029,6 +6267,34 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 					return Result;
 				}
 			}
+		}
+
+		if (bWriteDedicatedBlock)
+		{
+			bWriteDedicatedBlock = false;
+
+			const uint64 ChunkSize = Chunks.Chunks[ChunkIdx].GetSize();
+
+			FDedicatedBlockWrite Written;
+			FResult Result = WriteDedicatedCasBlock(CacheState, Chunks, ChunkIdx, Written);
+
+			TotalCasBytes		+= Written.CasBytes;
+			TotalJournalBytes	+= Written.JournalBytes;
+			TotalOpCount		+= Written.OpCount;
+			OutFlushedChunkCount += Written.FlushedChunkCount;
+
+			if (Result.HasError())
+			{
+				FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
+				return Result;
+			}
+
+			RemainingBytes -= ChunkSize;
+			++ChunkIdx;
+
+			const uint32 UnusedAllowance = uint32(FMath::Max(int64(0), int64(Allowance) - int64(ChunkSize)));
+			Governor.EndWriteToInstallCache(UnusedAllowance, IadDemand, uint32(FMath::Min(Written.JournalBytes, uint64(MAX_uint32))));
+			continue;
 		}
 
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
@@ -6069,6 +6335,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		const FCasAddr*		ChunkAddrBegin = &Chunks.ChunkAddrs[ChunkIdx];
 		const int64*		ChunkTimestampBegin = Chunks.CreationUtcTicks.IsEmpty() ? nullptr : &Chunks.CreationUtcTicks[ChunkIdx];
 		uint64				CycleBytesWritten = 0;
+		ECasPackStop		PackStop = ECasPackStop::ChunksDrained;
 
 		Offsets.Reset();
 		while (ChunkIdx < Chunks.Chunks.Num())
@@ -6079,12 +6346,16 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 			if (ShouldStartNewCasBlock(BlockBytes, ChunkSize, CacheState.Cas.GetMaxBlockSize()))
 			{
+				PackStop = ShouldUseDedicatedCasBlock(ChunkSize, CacheState.Cas.GetMinBlockSize())
+					? ECasPackStop::DedicatedBlockRequired
+					: ECasPackStop::BlockFull;
 				break;
 			}
 
 			// Honor governor allowance at chunk granularity; always write at least one chunk per cycle
 			if (CycleBytesWritten > 0 && CycleBytesWritten + ChunkSize > uint64(Allowance))
 			{
+				PackStop = ECasPackStop::GovernorAllowanceReached;
 				break;
 			}
 
@@ -6122,8 +6393,25 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 				TEXT("CAS block %u would reach %" UINT64_FMT " bytes from %d chunks, exceeding the max block size of %u"),
 				CurrentBlockId.Id, uint64(CasBlockOffset) + uint64(BytesToWrite), Offsets.Num(), CacheState.Cas.GetMaxBlockSize());
 
+			// A failed write can still have left bytes in the file, and Tell() is the only honest measure of how
+			// many. Record them against the block so GetTotalBlockSize, the quota check and the purge sizing stay
+			// accurate - Size is otherwise only ever advanced by a successful UpdateBlock, and nothing corrects it
+			// until the next startup Verify. No chunk location is published, so the bytes are dead space that the
+			// pending chunks are simply rewritten after, and defrag reclaims later.
+			auto RecordBytesOnDisk = [&CacheState, &CasFileHandle, CasBlockOffset, CurrentBlockId]() -> uint64
+			{
+				const uint64 BytesOnDisk = uint64(FMath::Max(int64(0), CasFileHandle->Tell() - CasBlockOffset));
+				CacheState.Cas.UpdateBlock(CurrentBlockId, IntCastChecked<uint32>(BytesOnDisk),
+					TConstArrayView<FCasAddr>(), TConstArrayView<int64>(), TConstArrayView<FCasMetadata>(),
+					[](const FCasAddr&, const FCasLocation&, FCasMetadata) {});
+
+				return BytesOnDisk;
+			};
+
 			if (CasFileHandle->Write(Ar.GetData(), BytesToWrite) == false)
 			{
+				TotalCasBytes += RecordBytesOnDisk();
+
 				FResult Result = MakeCasError<void>(
 					CacheState.Cas.GetType(),
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
@@ -6136,6 +6424,9 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 			if (CasFileHandle->Flush() == false)
 			{
+				// The successful Write above is already counted in TotalCasBytes
+				RecordBytesOnDisk();
+
 				FResult Result = MakeCasError<void>(
 					CacheState.Cas.GetType(),
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
@@ -6208,7 +6499,11 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		const uint32 UnusedAllowance = uint32(FMath::Max(int64(0), int64(Allowance) - int64(CycleBytesWritten)));
 		Governor.EndWriteToInstallCache(UnusedAllowance, IadDemand, uint32(FMath::Min(JrnlBytesWritten, uint64(MAX_uint32))));
 
-		if (ChunkIdx < Chunks.Chunks.Num())
+		bWriteDedicatedBlock = (PackStop == ECasPackStop::DedicatedBlockRequired);
+
+		// A block is only worth sealing once it is full. A cycle cut short by the governor allowance, or by a chunk
+		// that is getting a block of its own, leaves this block current so the next cycle reopens it for append.
+		if (PackStop == ECasPackStop::BlockFull)
 		{
 			// Mark the cache block as readonly
 			CacheState.Cas.EndWrite(CurrentBlockId);
@@ -6629,6 +6924,141 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		CHECK(Result.HasValue());
 		CHECK(CreatedBlockId == ExpectedBlockId);
 		CHECK(DeletedBlockId == ExpectedBlockId);
+	}
+
+	SECTION("ReplayDedicatedBlockKeepsCurrentBlock")
+	{
+		// A dedicated block is written complete and must not displace the block still being appended to, otherwise a
+		// crash mid-install would resume appending to the wrong block.
+		const FCasBlockId CurrentBlockId(7);
+		const FCasBlockId DedicatedBlockId(8);
+
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+
+		FResult Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+
+		const int64 Ticks = FDateTime::UtcNow().GetTicks();
+
+		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
+		Tx.BlockCreated(CurrentBlockId, Ticks);
+		Tx.BlockCreated(DedicatedBlockId, Ticks, FCasJournal::FEntry::EBlockFlags::None);
+		Result = FCasJournal::Commit(MoveTemp(Tx));
+		CHECK(Result.HasValue());
+
+		// Assert - replay with the same shape the production handlers use
+		FCasBlockId ReplayedCurrentBlockId;
+		TArray<FCasBlockId> RegisteredBlockIds;
+
+		Result = FCasJournal::Replay(
+			JournalFile,
+			[&ReplayedCurrentBlockId, &RegisteredBlockIds](const FCasJournal::FEntry& JournalEntry)
+			{
+				if (JournalEntry.Type() == FCasJournal::FEntry::EType::BlockCreated)
+				{
+					const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
+					RegisteredBlockIds.Add(Op.BlockId);
+					if (EnumHasAnyFlags(Op.Flags, FCasJournal::FEntry::EBlockFlags::CurrentBlock))
+					{
+						ReplayedCurrentBlockId = Op.BlockId;
+					}
+				}
+
+				return MakeValue();
+			});
+
+		CHECK(Result.HasValue());
+		CHECK(ReplayedCurrentBlockId == CurrentBlockId);
+
+		// The dedicated block must still be registered, or Verify would delete it as an orphan
+		CHECK(RegisteredBlockIds.Num() == 2);
+		CHECK(RegisteredBlockIds.Contains(DedicatedBlockId));
+	}
+
+	SECTION("OutOfDateJournalIsDetected")
+	{
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+
+		// Missing journal is left to the replay error path rather than reported as out of date
+		CHECK_FALSE(FCasJournal::IsOutOfDate(JournalFile));
+
+		CHECK(FCasJournal::Create(JournalFile).HasValue());
+		CHECK_FALSE(FCasJournal::IsOutOfDate(JournalFile));
+
+		// Rewrite the header as the previous version, as an upgraded-over journal would have on disk
+		{
+			// Append keeps the existing contents, as Commit does, so only the header bytes are overwritten
+			IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+			FFileOpenResult OpenWriteResult(Ipf.OpenWrite(*JournalFile, IPhysicalPlatformFile::EOpenWriteFlags::Append));
+			REQUIRE(OpenWriteResult.HasValue());
+
+			TUniquePtr<IFileHandle> FileHandle = OpenWriteResult.StealValue();
+			REQUIRE(FileHandle->Seek(0));
+
+			FCasJournal::FHeader Header;
+			FMemory::Memcpy(&Header.Magic, &FCasJournal::FHeader::MagicSequence, sizeof(FCasJournal::FHeader::MagicSequence));
+			Header.Version = FCasJournal::EVersion::AddMetadata;
+			CHECK(FileHandle->Write(reinterpret_cast<uint8*>(&Header), FCasJournal::FHeader::Size()));
+		}
+
+		CHECK(FCasJournal::IsOutOfDate(JournalFile));
+	}
+
+	SECTION("ReplayOfAnOlderJournalRestoresTheCurrentBlock")
+	{
+		// A journal written before EVersion::AddDedicatedBlock has a zero flag byte, which now reads as "not the
+		// current block". Replay has to put CurrentBlock back or an upgraded build would come up with no block to
+		// append to. This journal is still replayed on upgrade, by FromJournal inside AppendAndResetJournal.
+		static_assert(sizeof(FCasJournal::FEntry) == 24, "Journal entries must stay 24 bytes");
+
+		const FCasBlockId ExpectedBlockId(11);
+
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+
+		CHECK(FCasJournal::Create(JournalFile).HasValue());
+
+		// An older build left a zero flag byte, so write the entry the same way rather than with today's default
+		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
+		Tx.BlockCreated(ExpectedBlockId, FDateTime::UtcNow().GetTicks(), FCasJournal::FEntry::EBlockFlags::None);
+		CHECK(FCasJournal::Commit(MoveTemp(Tx)).HasValue());
+
+		// Age the header so replay applies the fixup
+		{
+			IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+			FFileOpenResult OpenWriteResult(Ipf.OpenWrite(*JournalFile, IPhysicalPlatformFile::EOpenWriteFlags::Append));
+			REQUIRE(OpenWriteResult.HasValue());
+
+			TUniquePtr<IFileHandle> FileHandle = OpenWriteResult.StealValue();
+			REQUIRE(FileHandle->Seek(0));
+
+			FCasJournal::FHeader Header;
+			FMemory::Memcpy(&Header.Magic, &FCasJournal::FHeader::MagicSequence, sizeof(FCasJournal::FHeader::MagicSequence));
+			Header.Version = FCasJournal::EVersion::AddMetadata;
+			CHECK(FileHandle->Write(reinterpret_cast<uint8*>(&Header), FCasJournal::FHeader::Size()));
+		}
+
+		FCasBlockId ReplayedCurrentBlockId;
+		FResult Result = FCasJournal::Replay(
+			JournalFile,
+			[&ReplayedCurrentBlockId](const FCasJournal::FEntry& JournalEntry)
+			{
+				if (JournalEntry.Type() == FCasJournal::FEntry::EType::BlockCreated)
+				{
+					const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
+					if (EnumHasAnyFlags(Op.Flags, FCasJournal::FEntry::EBlockFlags::CurrentBlock))
+					{
+						ReplayedCurrentBlockId = Op.BlockId;
+					}
+				}
+
+				return MakeValue();
+			});
+
+		CHECK(Result.HasValue());
+		CHECK(ReplayedCurrentBlockId == ExpectedBlockId);
 	}
 }
 
@@ -7154,6 +7584,9 @@ TEST_CASE("IoStore::OnDemand::InstallCache::CasBlockPacking", "[IoStoreOnDemand]
 {
 	constexpr uint64 MaxBlockSize = 32ull << 20;
 
+	// Matches the FOnDemandInstallCasConfig::MinBlockSize default.
+	constexpr uint64 MinBlockSize = 32ull << 19;
+
 	// Candidate chunk sizes.
 	constexpr uint64 TinyChunk = 2;
 	constexpr uint64 SmallChunk = 64ull << 10;
@@ -7195,6 +7628,60 @@ TEST_CASE("IoStore::OnDemand::InstallCache::CasBlockPacking", "[IoStoreOnDemand]
 	SECTION("ExactFitStaysInBlock")
 	{
 		CHECK_FALSE(ShouldStartNewCasBlock(HalfFilledBlock, HalfBlockChunk, MaxBlockSize));
+	}
+
+	SECTION("ChunkOfAtLeastAMinimumBlockGetsADedicatedBlock")
+	{
+		CHECK(ShouldUseDedicatedCasBlock(HalfBlockChunk, MinBlockSize));
+		CHECK(ShouldUseDedicatedCasBlock(BlockSizedChunk, MinBlockSize));
+
+		CHECK_FALSE(ShouldUseDedicatedCasBlock(SmallChunk, MinBlockSize));
+		CHECK_FALSE(ShouldUseDedicatedCasBlock(TinyChunk, MinBlockSize));
+	}
+
+	SECTION("OversizedChunkAlwaysGetsADedicatedBlock")
+	{
+		CHECK(ShouldUseDedicatedCasBlock(OversizedChunk, MinBlockSize));
+		CHECK(ShouldUseDedicatedCasBlock(OversizedChunk, MaxBlockSize));
+	}
+
+	SECTION("ZeroMinBlockSizeDisablesDedicatedBlocks")
+	{
+		// Zero also disables the small-block defrag rule, so neither behaviour fires
+		CHECK_FALSE(ShouldUseDedicatedCasBlock(OversizedChunk, 0));
+		CHECK_FALSE(ShouldUseDedicatedCasBlock(TinyChunk, 0));
+	}
+
+	SECTION("ThresholdBoundaryIsInclusive")
+	{
+		CHECK(ShouldUseDedicatedCasBlock(MinBlockSize, MinBlockSize));
+		CHECK_FALSE(ShouldUseDedicatedCasBlock(MinBlockSize - 1, MinBlockSize));
+	}
+
+	SECTION("DedicatedBlockIsNeverASmallBlockDefragCandidate")
+	{
+		// A dedicated block holds exactly its chunk, so the block's FileSize is the chunk size. Keying the decision
+		// off MinBlockSize is what guarantees defrag's FileSize < MinBlockSize rule can never pick it straight back
+		// up and consolidate away the block we just chose to create.
+		for (const uint64 ChunkSize : { MinBlockSize, HalfBlockChunk, BlockSizedChunk, OversizedChunk })
+		{
+			CHECK(ShouldUseDedicatedCasBlock(ChunkSize, MinBlockSize));
+			CHECK_FALSE(ChunkSize < MinBlockSize);
+		}
+	}
+
+	SECTION("PredicatesComposeAsThePackingLoopUsesThem")
+	{
+		// The packing loop only consults ShouldUseDedicatedCasBlock once the chunk has failed to fit, so a chunk that
+		// still fits must never be diverted to a block of its own however large it is.
+		CHECK_FALSE(ShouldStartNewCasBlock(EmptyBlock, BlockSizedChunk, MaxBlockSize));
+
+		// A large chunk that does not fit takes a dedicated block, a small one seals the block instead.
+		CHECK(ShouldStartNewCasBlock(PartiallyFilledBlock, BlockSizedChunk, MaxBlockSize));
+		CHECK(ShouldUseDedicatedCasBlock(BlockSizedChunk, MinBlockSize));
+
+		CHECK(ShouldStartNewCasBlock(FullBlock, SmallChunk, MaxBlockSize));
+		CHECK_FALSE(ShouldUseDedicatedCasBlock(SmallChunk, MinBlockSize));
 	}
 }
 
