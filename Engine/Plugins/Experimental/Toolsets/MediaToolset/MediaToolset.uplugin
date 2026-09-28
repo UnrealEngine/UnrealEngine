@@ -1,0 +1,29 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Media Toolset",
+	"Description": "Tools for reading images and sampling video files.",
+	"Category": "Other",
+	"EditorOnly": false,
+	"CanContainContent": false,
+	"IsExperimentalVersion": true,
+	"EnabledByDefault": false,
+	"Modules": [
+		{
+			"Name": "MediaToolset",
+			"Type": "EditorAndProgram",
+			"LoadingPhase": "PostEngineInit"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "FileSystemToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true
+		}
+	]
+}

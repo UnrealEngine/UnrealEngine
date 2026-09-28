@@ -5,30 +5,12 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
-#include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
-#include "ToolsetRegistry/ToolsetImage.h"
+#include "FileSystemToolsetPaths.h"
 
 #include "FileSystemToolset.generated.h"
 
 #define UE_API FILESYSTEMTOOLSET_API
-
-namespace UE::FileSystemToolset
-{
-	/** Sets the current thread's working directory for relative file system paths until destruction. Nested scopes restore the previous directory. The value does not propagate to other threads. */
-	class FScopedWorkingDirectory
-	{
-	public:
-		UE_API explicit FScopedWorkingDirectory(const FString& WorkingDirectory);
-		UE_API ~FScopedWorkingDirectory();
-		FScopedWorkingDirectory(const FScopedWorkingDirectory&) = delete;
-		FScopedWorkingDirectory& operator=(const FScopedWorkingDirectory&) = delete;
-
-	private:
-		FString ScopedWorkingDirectory;
-		const FString* PreviousWorkingDirectory;
-	};
-}
 
 /** A file or directory returned by ListDirectory. */
 USTRUCT(BlueprintType)
@@ -140,7 +122,7 @@ enum class EFileSystemEditMode : uint8
 };
 
 /**
- * Reads and manages files and directories, edits text, reads images, and downloads HTTPS resources.
+ * Reads and manages files and directories, edits text, and downloads HTTPS resources.
  * Relative native paths use the current working directory; absolute native paths are unrestricted.
  * Mounted Unreal paths use content directories. Unmounted plugin paths that the plugin manager finds use plugin directories. /Saved uses the project Saved directory.
  * Use file:// when an absolute native path overlaps an Unreal virtual path.
@@ -173,15 +155,6 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "FileSystemToolset")
 	static UE_API UToolCallAsyncResultFileSystemTextRead* ReadTextFile(const FString& Path, UPARAM(meta = (ClampMin = "1")) int32 FirstLine = 1, UPARAM(meta = (ClampMin = "1", ClampMax = "1000")) int32 MaximumLines = 1000);
-
-	/**
-	 * Reads an encoded image file up to 64 MiB. PNG, JPEG, GIF, BMP, and WebP bytes remain unchanged.
-	 *
-	 * @param Path Native, Unreal virtual-content, or plugin file path.
-	 * @return The image with the MIME type detected from its contents.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "FileSystemToolset")
-	static UE_API UToolCallAsyncResultImage* ReadImageFile(const FString& Path);
 
 	/**
 	 * Lists a range from the immediate contents of a directory.

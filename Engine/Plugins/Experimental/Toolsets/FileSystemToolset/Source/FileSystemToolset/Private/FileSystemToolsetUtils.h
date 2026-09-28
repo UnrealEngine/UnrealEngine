@@ -31,7 +31,6 @@ namespace UE::FileSystemToolset::Private
 	inline constexpr int32 MaximumListedEntryCount = 1000;
 	inline constexpr int32 MaximumScannedDirectoryEntryCount = 100000;
 	inline constexpr int32 DefaultListedEntryCount = MaximumListedEntryCount;
-	inline constexpr int64 MaximumImageFileBytes = 64 * 1024 * 1024;
 	inline constexpr int32 MaximumDownloadResponseBytes = 1024 * 1024 * 1024;
 	inline constexpr uint32 DownloadTimeoutMilliseconds = 30000;
 	inline constexpr double DownloadTimeoutSeconds = DownloadTimeoutMilliseconds / 1000.0;

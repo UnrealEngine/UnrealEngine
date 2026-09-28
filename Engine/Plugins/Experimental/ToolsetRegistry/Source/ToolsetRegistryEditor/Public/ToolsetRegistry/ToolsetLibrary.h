@@ -237,6 +237,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool ValidateAssetPath(const FString& FolderPath, bool bRequireWritable = true);
 
+	/** Native validation without publishing a script error. */
+	static UE_API bool TryValidateAssetPath(const FString& FolderPath, bool bRequireWritable, FString& OutError);
+
 	/*
 	 * Returns whether Path passes the asset- and folder-visibility permission lists.
 	 * Independent of the writable-folder check.

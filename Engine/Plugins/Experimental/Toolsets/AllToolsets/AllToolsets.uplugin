@@ -101,6 +101,10 @@
 			"Optional": true
 		},
 		{
+			"Name": "MediaToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MetaSoundToolset",
 			"Enabled": true
 		},

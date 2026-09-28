@@ -6,15 +6,12 @@
 
 #include "Async/Async.h"
 #include "HAL/FileManager.h"
-#include "Interfaces/IPluginManager.h"
-#include "Misc/Base64.h"
 #include "Misc/Guid.h"
 #include "Misc/MountPoint.h"
 #include "Misc/PackageName.h"
-#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
-#include "Serialization/Archive.h"
+#include "Templates/RefCounting.h"
 #include "ToolsetRegistry/RaiseScriptError.h"
 
 #if WITH_EDITOR
@@ -27,176 +24,14 @@
 
 namespace UE::FileSystemToolset::Private
 {
-	thread_local const FString* CurrentWorkingDirectory = nullptr;
-}
-
-namespace UE::FileSystemToolset
-{
-	FScopedWorkingDirectory::FScopedWorkingDirectory(const FString& WorkingDirectory) : ScopedWorkingDirectory(WorkingDirectory), PreviousWorkingDirectory(UE::FileSystemToolset::Private::CurrentWorkingDirectory)
-	{
-		UE::FileSystemToolset::Private::CurrentWorkingDirectory = &ScopedWorkingDirectory;
-	}
-
-	FScopedWorkingDirectory::~FScopedWorkingDirectory()
-	{
-		UE::FileSystemToolset::Private::CurrentWorkingDirectory = PreviousWorkingDirectory;
-	}
-
-}
-
-namespace UE::FileSystemToolset::Private
-{
-	FString GetWorkingDirectory()
-	{
-		return CurrentWorkingDirectory && !CurrentWorkingDirectory->IsEmpty() ? *CurrentWorkingDirectory : FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-	}
-
-	bool IsSymbolicLinkOrJunction(const FString& Path)
-	{
-#if PLATFORM_UNIX || PLATFORM_MAC
-		struct stat FileInfo;
-		return lstat(TCHAR_TO_UTF8(*Path), &FileInfo) == 0 && S_ISLNK(FileInfo.st_mode);
-#else
-		return IFileManager::Get().IsSymlink(*Path);
-#endif
-	}
-
-	bool ContainsSymbolicLinkOrJunction(const FString& RootDirectory, const FString& FullPath)
-	{
-		FString RelativePath = FullPath;
-		FString RelativeRoot = RootDirectory;
-		FPaths::NormalizeDirectoryName(RelativeRoot);
-		RelativeRoot += TEXT("/");
-		if (!FPaths::MakePathRelativeTo(RelativePath, *RelativeRoot))
-		{
-			return true;
-		}
-		TArray<FString> PathComponents;
-		RelativePath.ParseIntoArray(PathComponents, TEXT("/"), true);
-		FString CurrentPath = RootDirectory;
-		for (const FString& PathComponent : PathComponents)
-		{
-			CurrentPath = FPaths::Combine(CurrentPath, PathComponent);
-			if (IsSymbolicLinkOrJunction(CurrentPath))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	bool TryResolvePath(const FString& Path, bool bRequireWritable, FString& OutFullPath)
 	{
-		if (Path.IsEmpty())
+		FString Error;
+		if (!UE::FileSystemToolset::TryResolvePath(Path, bRequireWritable, OutFullPath, Error))
 		{
-			RaiseFileSystemError(TEXT("Path must not be empty."));
+			UE::ToolsetRegistry::RaiseScriptError(Error);
 			return false;
 		}
-
-		FString NormalizedPath = Path.Replace(TEXT("\\"), TEXT("/"));
-		if (NormalizedPath.StartsWith(TEXT("file://"), ESearchCase::IgnoreCase))
-		{
-			FString NativePath = NormalizedPath.Mid(7);
-#if PLATFORM_WINDOWS
-			if (NativePath.Len() >= 3 && NativePath[0] == TEXT('/') && FChar::IsAlpha(NativePath[1]) && NativePath[2] == TEXT(':'))
-			{
-				NativePath.RightChopInline(1);
-			}
-#endif
-			if (NativePath.IsEmpty() || FPaths::IsRelative(NativePath))
-			{
-				RaiseFileSystemError(FString::Printf(TEXT("File URI '%s' must contain an absolute native path."), *Path));
-				return false;
-			}
-			OutFullPath = FPaths::ConvertRelativePathToFull(NativePath);
-			return true;
-		}
-		if (NormalizedPath.Equals(TEXT("/Saved"), ESearchCase::IgnoreCase) || NormalizedPath.StartsWith(TEXT("/Saved/"), ESearchCase::IgnoreCase))
-		{
-			const FString SavedDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
-			OutFullPath = NormalizedPath.Len() == 6 ? SavedDirectory : FPaths::ConvertRelativePathToFull(SavedDirectory, NormalizedPath.Mid(7));
-			if (!FPaths::IsUnderDirectory(OutFullPath, SavedDirectory) && !FPaths::IsSamePath(OutFullPath, SavedDirectory))
-			{
-				RaiseFileSystemError(FString::Printf(TEXT("Path '%s' escapes the project Saved directory."), *Path));
-				return false;
-			}
-			if (!FPaths::IsSamePath(OutFullPath, SavedDirectory) && ContainsSymbolicLinkOrJunction(SavedDirectory, OutFullPath))
-			{
-				RaiseFileSystemError(FString::Printf(TEXT("Path '%s' contains a symbolic link or junction."), *Path));
-				return false;
-			}
-			return true;
-		}
-
-		if (NormalizedPath.StartsWith(TEXT("/")))
-		{
-			const FStringView PluginPath = FStringView(NormalizedPath).RightChop(1);
-			FStringView PluginName;
-			FStringView RelativePath;
-			FPathViews::SplitFirstComponent(PluginPath, PluginName, RelativePath);
-			const TSharedPtr<IPlugin> Plugin = PluginName.IsEmpty() ? nullptr : IPluginManager::Get().FindPlugin(PluginName);
-			if (Plugin)
-			{
-				const FString PluginDirectory = FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir());
-				const FString PluginFullPath = RelativePath.IsEmpty() ? PluginDirectory : FPaths::ConvertRelativePathToFull(PluginDirectory, FString(RelativePath));
-				if (!FPaths::IsSamePath(PluginFullPath, PluginDirectory) && !FPaths::IsUnderDirectory(PluginFullPath, PluginDirectory))
-				{
-					RaiseFileSystemError(FString::Printf(TEXT("Plugin path '%s' escapes its plugin directory."), *Path));
-					return false;
-				}
-				if (!Plugin->IsMounted())
-				{
-					if (ContainsSymbolicLinkOrJunction(PluginDirectory, PluginFullPath))
-					{
-						RaiseFileSystemError(FString::Printf(TEXT("Plugin path '%s' contains a symbolic link or junction."), *Path));
-						return false;
-					}
-					OutFullPath = PluginFullPath;
-					return true;
-				}
-			}
-		}
-
-#if WITH_EDITOR
-		NormalizedPath = UToolsetLibrary::ResolveAssetPath(NormalizedPath);
-#endif
-
-		const TRefCountPtr<UE::PackageName::IMountPoint> MountPoint = NormalizedPath.StartsWith(TEXT("/")) ? FPackageName::FindMountPointByChildLongPackageName(NormalizedPath) : nullptr;
-		if (MountPoint && MountPoint->IsMounted())
-		{
-			FString PackageFilename;
-			if (!FPackageName::TryConvertLongPackageNameToFilename(NormalizedPath, PackageFilename))
-			{
-				RaiseFileSystemError(FString::Printf(TEXT("Unreal virtual path '%s' is invalid."), *Path));
-				return false;
-			}
-			const FString MountDirectory = FPaths::ConvertRelativePathToFull(FString(MountPoint->GetLocalPathAbsolute()));
-			OutFullPath = FPaths::ConvertRelativePathToFull(PackageFilename);
-			if (!FPaths::IsSamePath(OutFullPath, MountDirectory) && !FPaths::IsUnderDirectory(OutFullPath, MountDirectory))
-			{
-				RaiseFileSystemError(FString::Printf(TEXT("Unreal virtual path '%s' escapes its mount point."), *Path));
-				return false;
-			}
-			if (ContainsSymbolicLinkOrJunction(MountDirectory, OutFullPath))
-			{
-				RaiseFileSystemError(FString::Printf(TEXT("Unreal virtual path '%s' contains a symbolic link or junction."), *Path));
-				return false;
-			}
-#if WITH_EDITOR
-			if (!UToolsetLibrary::IsPathVisible(NormalizedPath))
-			{
-				RaiseFileSystemError(FString::Printf(TEXT("Asset or folder does not exist: %s"), *NormalizedPath));
-				return false;
-			}
-			if (!UToolsetLibrary::ValidateAssetPath(NormalizedPath, bRequireWritable))
-			{
-				return false;
-			}
-#endif
-			return true;
-		}
-
-		OutFullPath = FPaths::IsRelative(Path) ? FPaths::ConvertRelativePathToFull(GetWorkingDirectory(), Path) : FPaths::ConvertRelativePathToFull(Path);
 		return true;
 	}
 
@@ -274,78 +109,6 @@ namespace UE::FileSystemToolset::Private
 	void SetAsyncError(UAsyncFunctionResult& Result, const FString& Message)
 	{
 		Result.SetError(FString::Printf(TEXT("FileSystemToolset: %s"), *Message));
-	}
-
-	bool TryReadImageFile(const FString& FullPath, TFunctionRef<bool()> IsCancellationRequested, FToolsetImage& OutImage, FString& OutError)
-	{
-		TUniquePtr<FArchive> Archive(IFileManager::Get().CreateFileReader(*FullPath));
-		if (!Archive)
-		{
-			OutError = FString::Printf(TEXT("Could not read '%s'."), *FullPath);
-			return false;
-		}
-		const int64 FileSize = Archive->TotalSize();
-		if (FileSize < 0)
-		{
-			OutError = FString::Printf(TEXT("Could not read '%s'."), *FullPath);
-			return false;
-		}
-		if (FileSize > MaximumImageFileBytes)
-		{
-			OutError = FString::Printf(TEXT("Image file '%s' exceeds 64 MiB."), *FullPath);
-			return false;
-		}
-		TArray<uint8> Bytes;
-		Bytes.SetNumUninitialized(static_cast<int32>(FileSize));
-		int64 BytesRead = 0;
-		while (BytesRead < FileSize)
-		{
-			if (IsCancellationRequested())
-			{
-				OutError = TEXT("Image read was canceled.");
-				return false;
-			}
-			const int64 BytesToRead = FMath::Min<int64>(FileReadBufferBytes, FileSize - BytesRead);
-			Archive->Serialize(Bytes.GetData() + BytesRead, BytesToRead);
-			if (Archive->IsError())
-			{
-				OutError = FString::Printf(TEXT("Could not read '%s'."), *FullPath);
-				return false;
-			}
-			BytesRead += BytesToRead;
-		}
-		if (IsCancellationRequested())
-		{
-			OutError = TEXT("Image read was canceled.");
-			return false;
-		}
-		if (Bytes.Num() >= 8 && FMemory::Memcmp(Bytes.GetData(), "\x89PNG\r\n\x1a\n", 8) == 0)
-		{
-			OutImage.MimeType = TEXT("image/png");
-		}
-		else if (Bytes.Num() >= 3 && Bytes[0] == 0xff && Bytes[1] == 0xd8 && Bytes[2] == 0xff)
-		{
-			OutImage.MimeType = TEXT("image/jpeg");
-		}
-		else if (Bytes.Num() >= 6 && (FMemory::Memcmp(Bytes.GetData(), "GIF87a", 6) == 0 || FMemory::Memcmp(Bytes.GetData(), "GIF89a", 6) == 0))
-		{
-			OutImage.MimeType = TEXT("image/gif");
-		}
-		else if (Bytes.Num() >= 2 && Bytes[0] == 'B' && Bytes[1] == 'M')
-		{
-			OutImage.MimeType = TEXT("image/bmp");
-		}
-		else if (Bytes.Num() >= 12 && FMemory::Memcmp(Bytes.GetData(), "RIFF", 4) == 0 && FMemory::Memcmp(Bytes.GetData() + 8, "WEBP", 4) == 0)
-		{
-			OutImage.MimeType = TEXT("image/webp");
-		}
-		if (OutImage.MimeType.IsEmpty())
-		{
-			OutError = FString::Printf(TEXT("File '%s' is not a PNG, JPEG, GIF, BMP, or WebP image."), *FullPath);
-			return false;
-		}
-		OutImage.Data = FBase64::Encode(Bytes);
-		return true;
 	}
 
 	bool TryListDirectory(const FString& Path, const FString& FullPath, TFunctionRef<bool()> IsCancellationRequested, TArray<FFileSystemEntry>& Entries, FString& OutError)
@@ -440,46 +203,6 @@ FString UFileSystemToolset::ResolvePath(const FString& Path)
 		return {};
 	}
 	return FullPath;
-}
-
-UToolCallAsyncResultImage* UFileSystemToolset::ReadImageFile(const FString& Path)
-{
-	UToolCallAsyncResultImage* Result = NewObject<UToolCallAsyncResultImage>();
-	FString FullPath;
-	if (!UE::FileSystemToolset::Private::TryResolvePath(Path, false, FullPath))
-	{
-		Result->SetError(TEXT("FileSystemToolset: Path is invalid."));
-		return Result;
-	}
-	TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
-	if (!Work.IsValid())
-	{
-		Result->SetError(TEXT("FileSystemToolset: File system work is shutting down."));
-		return Result;
-	}
-	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultImage>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultImage>, ESPMode::ThreadSafe>(Result);
-	Async(EAsyncExecution::ThreadPool, [FullPath = MoveTemp(FullPath), StrongResult, Work = MoveTemp(Work)]()
-	{
-		FToolsetImage Image;
-		FString Error;
-		const bool bSucceeded = UE::FileSystemToolset::Private::TryReadImageFile(FullPath, [StrongResult, Work]() { return (*StrongResult)->IsCanceled() || Work->IsCancellationRequested(); }, Image, Error);
-		AsyncTask(ENamedThreads::GameThread, [StrongResult, Work, Image = MoveTemp(Image), Error = MoveTemp(Error), bSucceeded]() mutable
-		{
-			if ((*StrongResult)->IsCanceled() || Work->IsCancellationRequested())
-			{
-				UE::FileSystemToolset::Private::SetAsyncError(**StrongResult, TEXT("Image read was canceled."));
-			}
-			else if (bSucceeded)
-			{
-				(*StrongResult)->SetValue(Image);
-			}
-			else
-			{
-				UE::FileSystemToolset::Private::SetAsyncError(**StrongResult, Error);
-			}
-		});
-	});
-	return Result;
 }
 
 UToolCallAsyncResultFileSystemDirectoryList* UFileSystemToolset::ListDirectory(const FString& Path, int32 FirstEntry, int32 MaximumEntries)

@@ -10,7 +10,6 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
-#include "Misc/Base64.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -18,6 +17,7 @@
 #include "Misc/ScopeExit.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
@@ -81,12 +81,6 @@ namespace UE::FileSystemToolset::Tests
 		return ListDirectory(Test, Path).Entries;
 	}
 
-	static FToolsetImage ReadImageFile(FAutomationTestBase& Test, const FString& Path)
-	{
-		TStrongObjectPtr<UToolCallAsyncResultImage> Result(UFileSystemToolset::ReadImageFile(Path));
-		return WaitForAsyncCompletion(Test, Result.Get()) ? Result->Value : FToolsetImage();
-	}
-
 	static bool CreateDirectoryLink(const FString& Target, const FString& Link)
 	{
 #if PLATFORM_WINDOWS
@@ -125,6 +119,33 @@ void FFileSystemToolsetSpec::Define()
 	{
 		IFileManager::Get().DeleteDirectory(*TemporaryDirectory, false, true);
 		TemporaryDirectory.Reset();
+	});
+
+	It("Returns native path errors without raising script exceptions.", [this]()
+	{
+		for (const FString& Path : TArray<FString>{TEXT(""), TEXT("file://relative.txt"), TEXT("/Saved/../outside.txt")})
+		{
+			FString FullPath;
+			FString Error;
+			UE::ToolsetRegistry::FToolCallExceptionHandler Exceptions;
+			Exceptions.CaptureErrorsIn([this, &Path, &FullPath, &Error]()
+			{
+				TestFalse(TEXT("Invalid path rejected"), UE::FileSystemToolset::TryResolvePath(Path, false, FullPath, Error));
+			});
+			TestTrue(TEXT("No script exception raised"), Exceptions.GetException().IsEmpty());
+			TestTrue(TEXT("Filesystem error returned"), Error.StartsWith(TEXT("FileSystemToolset: ")));
+		}
+	});
+
+	It("Resolves native paths through the public API and clears stale errors.", [this]()
+	{
+		UE::FileSystemToolset::FScopedWorkingDirectory Scope(TemporaryDirectory);
+		FString FullPath;
+		FString Error = TEXT("Previous failure");
+		TestTrue(TEXT("Relative path resolved"), UE::FileSystemToolset::TryResolvePath(TEXT("missing.txt"), false, FullPath, Error));
+		TestTrue(TEXT("Caller directory used"), FPaths::IsSamePath(FullPath, TemporaryDirectory / TEXT("missing.txt")));
+		TestTrue(TEXT("Error cleared"), Error.IsEmpty());
+		TestFalse(TEXT("Resolution does not create files"), IFileManager::Get().FileExists(*FullPath));
 	});
 
 	It("Returns file errors through registry dispatch.", [this]()
@@ -200,7 +221,6 @@ void FFileSystemToolsetSpec::Define()
 			}
 		};
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadTextFile), EToolAccessMode::Read);
-		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ReadImageFile), EToolAccessMode::Read);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ListDirectory), EToolAccessMode::Read);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, ResolvePath), EToolAccessMode::Read);
 		TestAccessMode(GET_FUNCTION_NAME_CHECKED(UFileSystemToolset, WriteTextFile), EToolAccessMode::Write);
@@ -375,43 +395,6 @@ void FFileSystemToolsetSpec::Define()
 	});
 #endif
 
-	It("Reads supported image bytes without changing them.", [this]()
-	{
-		auto TestImage = [this](const FString& FileName, const FString& ExpectedMimeType, const TArray<uint8>& ExpectedBytes)
-		{
-			const FString FilePath = FPaths::Combine(TemporaryDirectory, FileName);
-			TestTrue(TEXT("Image written"), FFileHelper::SaveArrayToFile(ExpectedBytes, *FilePath));
-			const FToolsetImage Image = UE::FileSystemToolset::Tests::ReadImageFile(*this, FilePath);
-			TestEqual(TEXT("MIME type"), Image.MimeType, ExpectedMimeType);
-			TestEqual(TEXT("Encoded bytes"), Image.Data, FBase64::Encode(ExpectedBytes));
-		};
-		TestImage(TEXT("image.png"), TEXT("image/png"), TArray<uint8>{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1});
-		TestImage(TEXT("image.jpg"), TEXT("image/jpeg"), TArray<uint8>{0xff, 0xd8, 0xff, 1});
-		TestImage(TEXT("image.gif"), TEXT("image/gif"), TArray<uint8>{'G', 'I', 'F', '8', '9', 'a', 1});
-		TestImage(TEXT("image.bmp"), TEXT("image/bmp"), TArray<uint8>{'B', 'M', 1});
-		TestImage(TEXT("image.webp"), TEXT("image/webp"), TArray<uint8>{'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 1});
-	});
-
-	It("Detects image formats from their contents.", [this]()
-	{
-		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("ActuallyJpeg.png"));
-		const TArray<uint8> Bytes = {0xff, 0xd8, 0xff, 1};
-		TestTrue(TEXT("Image written"), FFileHelper::SaveArrayToFile(Bytes, *FilePath));
-		TestEqual(TEXT("MIME type"), UE::FileSystemToolset::Tests::ReadImageFile(*this, FilePath).MimeType, FString(TEXT("image/jpeg")));
-	});
-
-	It("Rejects unknown image data.", [this]()
-	{
-		const FString FilePath = FPaths::Combine(TemporaryDirectory, TEXT("NotAnImage.png"));
-		TestTrue(TEXT("File written"), FFileHelper::SaveStringToFile(TEXT("not an image"), *FilePath));
-		TestTrue(TEXT("Image rejected"), UE::FileSystemToolset::Tests::ReadImageFile(*this, FilePath).Data.IsEmpty());
-	});
-
-	It("Rejects a missing image file.", [this]()
-	{
-		TestTrue(TEXT("Image rejected"), UE::FileSystemToolset::Tests::ReadImageFile(*this, FPaths::Combine(TemporaryDirectory, TEXT("Missing.png"))).Data.IsEmpty());
-	});
-
 	It("Resolves relative paths from the scoped working directory.", [this]()
 	{
 		UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
@@ -540,6 +523,17 @@ void FFileSystemToolsetSpec::Define()
 		{
 			FolderPermissions->UnregisterOwner(TestOwner);
 		};
+		FString FullPath;
+		FString Error;
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Exceptions;
+			Exceptions.CaptureErrorsIn([this, &FolderPath, &FullPath, &Error]()
+			{
+				TestFalse(TEXT("Native API rejects hidden path"), UE::FileSystemToolset::TryResolvePath(FolderPath / TEXT("File.txt"), false, FullPath, Error));
+			});
+			TestTrue(TEXT("Visibility failure does not raise"), Exceptions.GetException().IsEmpty());
+			TestEqual(TEXT("Visibility error preserved"), Error, FString::Printf(TEXT("FileSystemToolset: Asset or folder does not exist: %s/File.txt"), *FolderPath));
+		}
 		UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
 		TSharedPtr<UE::ToolsetRegistry::FToolset> FileSystemToolset = GlobalRegistry ? GlobalRegistry->Find(TEXT("FileSystemToolset.FileSystemToolset")) : nullptr;
 		if (!TestTrue(TEXT("File system toolset registered"), FileSystemToolset.IsValid()))
@@ -616,6 +610,19 @@ void FFileSystemToolsetSpec::Define()
 		{
 			WritableFolders->UnregisterOwner(TestOwner);
 		};
+		FString FullPath;
+		FString Error;
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Exceptions;
+			Exceptions.CaptureErrorsIn([this, &FolderPath, &FullPath, &Error]()
+			{
+				TestFalse(TEXT("Native API rejects writes"), UE::FileSystemToolset::TryResolvePath(FolderPath / TEXT("File.txt"), true, FullPath, Error));
+			});
+			TestTrue(TEXT("Writable-policy failure does not raise"), Exceptions.GetException().IsEmpty());
+			TestTrue(TEXT("Writable-policy error returned"), Error.Contains(TEXT("not writable")));
+		}
+		TestTrue(TEXT("Read resolution does not require writability"), UE::FileSystemToolset::TryResolvePath(FolderPath / TEXT("File.txt"), false, FullPath, Error));
+		TestTrue(TEXT("Successful read clears error"), Error.IsEmpty());
 		UE::ToolsetRegistry::FToolsetRegistry* GlobalRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
 		TSharedPtr<UE::ToolsetRegistry::FToolset> FileSystemToolset = GlobalRegistry ? GlobalRegistry->Find(TEXT("FileSystemToolset.FileSystemToolset")) : nullptr;
 		if (!TestTrue(TEXT("File system toolset registered"), FileSystemToolset.IsValid()))

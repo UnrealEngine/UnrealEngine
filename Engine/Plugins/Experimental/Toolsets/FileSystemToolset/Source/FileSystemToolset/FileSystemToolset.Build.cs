@@ -14,8 +14,6 @@ public class FileSystemToolset : ModuleRules
 				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
-				// ToolsetImage.h includes IImageWrapper.h, so consumers need this public include path.
-				"ImageWrapper",
 				"ToolsetRegistry",
 			}
 		);

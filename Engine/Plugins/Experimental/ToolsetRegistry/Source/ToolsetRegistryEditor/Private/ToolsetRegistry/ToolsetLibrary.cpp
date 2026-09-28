@@ -836,11 +836,23 @@ TArray<FString> UToolsetLibrary::GetAssetContentRoots(bool bRequireVisible)
 
 bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath, bool bRequireWritable)
 {
+	FString Error;
+	if (!TryValidateAssetPath(FolderPath, bRequireWritable, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return false;
+	}
+	return true;
+}
+
+bool UToolsetLibrary::TryValidateAssetPath(const FString& FolderPath, bool bRequireWritable, FString& OutError)
+{
+	OutError.Reset();
 	FString NormalizedPath;
 	if (!TryNormalizeVirtualPath(FolderPath, NormalizedPath))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("FolderPath \"%s\" contains an unresolvable \"..\"."), *FolderPath));
+		OutError = FString::Printf(
+			TEXT("FolderPath \"%s\" contains an unresolvable \"..\"."), *FolderPath);
 		return false;
 	}
 
@@ -888,9 +900,9 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath, bool bRequire
 				TEXT("%s, and %d more; look up the writable paths for the full list"),
 				*FString::Join(ShownRoots, TEXT(", ")), ValidRoots.Num() - MaxRootsToList);
 		}
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		OutError = FString::Printf(
 			TEXT("FolderPath \"%s\" is outside this project's valid asset roots (%s)."),
-			*NormalizedPath, *RootsSummary));
+			*NormalizedPath, *RootsSummary);
 		return false;
 	}
 
@@ -899,8 +911,8 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath, bool bRequire
 	// when nothing has populated the list, which is the case for a plain .uproject.
 	if (bRequireWritable && !IAssetTools::Get().AllPassWritableFolderFilter({ NormalizedPath }))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("FolderPath \"%s\" is not writable in this project."), *NormalizedPath));
+		OutError = FString::Printf(
+			TEXT("FolderPath \"%s\" is not writable in this project."), *NormalizedPath);
 		return false;
 	}
 
