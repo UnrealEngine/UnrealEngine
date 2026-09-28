@@ -2223,6 +2223,51 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 
 	const USolarisGameSettings* Settings = GetDefault<USolarisGameSettings>();
 
+	// Always treat user projects as having Verse content whether or not they have .verse files.
+	// This lets us generate an asset manifest for projects with assets but no Verse code (yet).
+	//
+	// We can't just check for PublicUser alone, because otherwise-empty plugins that (reasonably!)
+	// don't set a VerseScope, e.g. Solaris, default to PublicUser.
+	//
+	// TODO(SOL-7873): Enable asset reflection without this extra empty package.
+	auto IsImplicitlyValidVerseDirectory = [](const FPluginDescriptor& Descriptor)
+	{
+		return Descriptor.VerseScope == uLang::Cases<EVerseScope::PublicUser, EVerseScope::InternalUser> && Descriptor.bEnableVerseAssetReflection;
+	};
+	auto NeedsVerseFilesQuery = [this, &IsImplicitlyValidVerseDirectory](const FVersePluginContentInfo& MountedPlugin)
+	{
+		return !PluginDenyList.Contains(MountedPlugin.Plugin->GetName())
+			&& !MountedPlugin.bHasCookedVerseContent
+			&& !IsImplicitlyValidVerseDirectory(MountedPlugin.Plugin->GetDescriptor());
+	};
+	// AssetRegistry.HasVerseFiles expects mounted paths without a trailing slash
+	auto GetVerseFilesQueryPath = [](const IPlugin& Plugin)
+	{
+		FString MountedAssetPath = Plugin.GetMountedAssetPath();
+		MountedAssetPath.RemoveFromEnd(TEXT("/"), ESearchCase::CaseSensitive);
+		return MountedAssetPath;
+	};
+
+	if (bShouldAssetRegistryScanPaths)
+	{
+		// Make sure the assets for all content packages have been completely scanned before we proceed.
+		// ScanPathsSynchronous will not rescan directories that have already been scanned, but each call has a fixed
+		// cost, so scan them all in a single call rather than one call per package.
+		TArray<FString> PathsToScan;
+		PathsToScan.Reserve(VerseMountedPlugins.Num());
+		for (const FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
+		{
+			if (NeedsVerseFilesQuery(MountedPlugin))
+			{
+				PathsToScan.Add(GetVerseFilesQueryPath(*MountedPlugin.Plugin));
+			}
+		}
+		if (!PathsToScan.IsEmpty())
+		{
+			AssetRegistry.ScanPathsSynchronous(PathsToScan);
+		}
+	}
+
 	// Then handle all plugin content
 	for (const FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
 	{
@@ -2252,25 +2297,11 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 		}
 		else
 		{
-			// Always treat user projects as having Verse content whether or not they have .verse files.
-			// This lets us generate an asset manifest for projects with assets but no Verse code (yet).
-			//
-			// We can't just check for PublicUser alone, because otherwise-empty plugins that (reasonably!)
-			// don't set a VerseScope, e.g. Solaris, default to PublicUser.
-			//
-			// TODO(SOL-7873): Enable asset reflection without this extra empty package.
-			bool bIsValidVerseDirectory = Descriptor.VerseScope == uLang::Cases<EVerseScope::PublicUser, EVerseScope::InternalUser> && Descriptor.bEnableVerseAssetReflection;
+			bool bIsValidVerseDirectory = IsImplicitlyValidVerseDirectory(Descriptor);
 			if (!bIsValidVerseDirectory)
 			{
-				// AssetRegistry.HasVerseFiles expects mounted paths without a trailing slash
-				FString MountedAssetPath = Plugin->GetMountedAssetPath();
-				MountedAssetPath.RemoveFromEnd(TEXT("/"), ESearchCase::CaseSensitive);
-
-				if (bShouldAssetRegistryScanPaths)
-				{
-					// Ensure we have scanned the directory before relying on the registry results
-					AssetRegistry.ScanPathsSynchronous({ MountedAssetPath });
-				}
+				// Scanned above, since NeedsVerseFilesQuery is true for this plugin
+				FString MountedAssetPath = GetVerseFilesQueryPath(*Plugin);
 
 				// A plugin that allowlists assets has Verse content even with no .verse files of its own.
 				bIsValidVerseDirectory = AssetRegistry.HasVerseFiles(FName(MountedAssetPath), true)
@@ -2777,6 +2808,26 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	// We need Asset Registry to have actually begun scanning to be able to use it. Unless we're running a cooked build where AR is already cooked
 	const bool bUseAssetRegistryToFindVerseSnippets = UE::AssetRegistry::ShouldSearchAllAssetsAtStart() || FPlatformProperties::RequiresCookedData();
 	bool bProjectRequiresInternalAPI = false;
+
+	if (bUseAssetRegistryToFindVerseSnippets && bShouldAssetRegistryScanPaths)
+	{
+		// Make sure the assets for all content packages have been completely scanned before we proceed.
+		// ScanPathsSynchronous will not rescan directories that have already been scanned, but each call has a fixed
+		// cost, so scan them all in a single call rather than one call per package.
+		TArray<FString> PathsToScan;
+		for (const FVersePackageDesc& PackageDesc : Packages)
+		{
+			if (PackageDesc._PackageType == EVersePackageType::Content)
+			{
+				PathsToScan.Add(FString::Format(TEXT("/{0}"), { *PackageDesc._Name }));
+			}
+		}
+		if (!PathsToScan.IsEmpty())
+		{
+			AssetRegistry.ScanPathsSynchronous(PathsToScan);
+		}
+	}
+
 	for (const FVersePackageDesc& PackageDesc : Packages)
 	{
 		uLang::SPackageDesc ConvertedPackageDesc = {};
@@ -2789,13 +2840,6 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		if (bUseAssetRegistryToFindVerseSnippets && PackageDesc._PackageType == EVersePackageType::Content)
 		{
 			FString MaybeAssetPath = FString::Format(TEXT("/{0}"), { *PackageDesc._Name });
-
-			if (bShouldAssetRegistryScanPaths)
-			{
-				// Make sure the assets for this plugin have been completely scanned before we proceed
-				// ScanPathsSynchronous will return early if the directory has already been scanned
-				AssetRegistry.ScanPathsSynchronous({ MaybeAssetPath });
-			}
 
 			// Gather absolute file paths of Verse files and add to the package descriptor
 			TArray<FName> VerseFiles;
