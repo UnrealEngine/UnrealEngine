@@ -110,5 +110,17 @@ private:
 	/** Returns the CDO when Instance is a Blueprint, otherwise returns Instance unchanged. */
 	static UObject* GetInstanceObject(UObject* Instance);
 
+	/**
+	 * Returns whether a write to Object is allowed, raising if Object is class default data that a
+	 * Blueprint does not own.
+	 *
+	 * Writing a CDO or archetype is how Blueprint defaults are edited, so a Blueprint's CDO and the
+	 * component templates and default subobjects under it are allowed. Every other class's defaults
+	 * (native, Python or Verse) change every object of that class created afterwards and cannot be
+	 * saved with the project, so they are refused. Config-backed settings objects are CDOs as well,
+	 * but they go through ConfigSettingsToolset, which does not call this.
+	 */
+	static bool RequireBlueprintOwnedTemplate(const UObject* Object);
+
 	friend class FObjectToolsetSpec;
 };

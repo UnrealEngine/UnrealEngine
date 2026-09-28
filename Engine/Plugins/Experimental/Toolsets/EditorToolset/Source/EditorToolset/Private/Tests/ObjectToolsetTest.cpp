@@ -3,10 +3,12 @@
 #include "ObjectToolsetTestFixtures.h"
 
 #include "AssetToolsModule.h"
+#include "Components/StaticMeshComponent.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
 #include "Engine/PrimaryAssetLabel.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Factories/BlueprintFactory.h"
 #include "GameFramework/Actor.h"
@@ -40,6 +42,19 @@ BEGIN_DEFINE_SPEC(FObjectToolsetSpec, "AIAssistant.Toolsets.EditorToolset.Object
 		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
 		FJsonSerializer::Deserialize(Reader, Result);
 		return Result;
+	}
+
+	// The name is unique per run because the Blueprint is RF_Standalone and never collected, so a
+	// fixed name collides on a second run in the same editor.
+	UBlueprint* CreateBlueprint(UClass* ParentClass)
+	{
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+		const FString Name = FString::Printf(
+			TEXT("BP_ObjectToolsetTestFixture_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
+		Factory->ParentClass = ParentClass;
+		return Cast<UBlueprint>(
+			AssetTools.CreateAsset(Name, TEXT("/Engine/Transient"), UBlueprint::StaticClass(), Factory));
 	}
 
 END_DEFINE_SPEC(FObjectToolsetSpec)
@@ -237,6 +252,59 @@ void FObjectToolsetSpec::Define()
 				Actor->Destroy();
 			}
 		});
+
+		It(TEXT("rejects a native CDO and leaves it unchanged"), [this]()
+		{
+			UObjectToolsetTestContainerObject* CDO = GetMutableDefault<UObjectToolsetTestContainerObject>();
+			const FString Error = CaptureError([CDO]()
+			{
+				UObjectToolset::SetProperties(CDO, TEXT("{\"StructProp.Name\":\"changed\"}"));
+			});
+			TestTrue(TEXT("Refused as non-Blueprint default data"), Error.Contains(TEXT("not a Blueprint class")));
+			TestEqual(TEXT("CDO unchanged"), CDO->StructProp.Name, FString());
+		});
+
+		It(TEXT("rejects a default subobject of a native CDO"), [this]()
+		{
+			UStaticMeshComponent* Component = GetMutableDefault<AStaticMeshActor>()->GetStaticMeshComponent();
+			if (TestNotNull(TEXT("CDO has a mesh component"), Component))
+			{
+				const FString Error = CaptureError([Component]()
+				{
+					UObjectToolset::SetProperties(Component, TEXT("{\"bHiddenInGame\":true}"));
+				});
+				TestTrue(TEXT("Refused as non-Blueprint default data"), Error.Contains(TEXT("not a Blueprint class")));
+				TestFalse(TEXT("Component unchanged"), static_cast<bool>(Component->bHiddenInGame));
+			}
+		});
+
+		It(TEXT("allows a Blueprint CDO directly and through the Blueprint"), [this]()
+		{
+			UBlueprint* Blueprint = CreateBlueprint(AActor::StaticClass());
+			if (TestNotNull(TEXT("Blueprint created"), Blueprint))
+			{
+				AActor* CDO = CastChecked<AActor>(Blueprint->GeneratedClass->GetDefaultObject());
+				TestTrue(TEXT("Set on CDO succeeds"),
+					UObjectToolset::SetProperties(CDO, TEXT("{\"InitialLifeSpan\":5.0}")));
+				TestEqual(TEXT("CDO updated"), CDO->InitialLifeSpan, 5.f);
+				TestTrue(TEXT("Set on Blueprint succeeds"),
+					UObjectToolset::SetProperties(Blueprint, TEXT("{\"InitialLifeSpan\":7.0}")));
+				TestEqual(TEXT("CDO updated through Blueprint"), CDO->InitialLifeSpan, 7.f);
+			}
+		});
+
+		It(TEXT("allows a default subobject of a Blueprint CDO"), [this]()
+		{
+			UBlueprint* Blueprint = CreateBlueprint(AStaticMeshActor::StaticClass());
+			if (TestNotNull(TEXT("Blueprint created"), Blueprint))
+			{
+				UStaticMeshComponent* Component =
+					CastChecked<AStaticMeshActor>(Blueprint->GeneratedClass->GetDefaultObject())->GetStaticMeshComponent();
+				TestTrue(TEXT("Set succeeds"),
+					UObjectToolset::SetProperties(Component, TEXT("{\"bHiddenInGame\":true}")));
+				TestTrue(TEXT("Component updated"), static_cast<bool>(Component->bHiddenInGame));
+			}
+		});
 	});
 
 	Describe(TEXT("ResetProperties"), [this]()
@@ -271,6 +339,56 @@ void FObjectToolsetSpec::Define()
 				UObjectToolset::ResetProperties(Object.Get(), {FName(TEXT("DoesNotExist"))});
 			});
 			TestTrue(TEXT("Unknown property raises"), Error.Contains(TEXT("could not be read")));
+		});
+
+		It(TEXT("rejects a native CDO"), [this]()
+		{
+			UObjectToolsetTestContainerObject* CDO = GetMutableDefault<UObjectToolsetTestContainerObject>();
+			const FString Error = CaptureError([CDO]()
+			{
+				UObjectToolset::ResetProperties(CDO, {FName(TEXT("StructProp.Name"))});
+			});
+			TestTrue(TEXT("Refused as non-Blueprint default data"), Error.Contains(TEXT("not a Blueprint class")));
+		});
+
+		It(TEXT("resets a Blueprint CDO to its parent Blueprint's value"), [this]()
+		{
+			UBlueprint* Parent = CreateBlueprint(AActor::StaticClass());
+			if (!TestNotNull(TEXT("Parent created"), Parent))
+			{
+				return;
+			}
+			CastChecked<AActor>(Parent->GeneratedClass->GetDefaultObject())->InitialLifeSpan = 3.f;
+			UBlueprint* Child = CreateBlueprint(Parent->GeneratedClass);
+			if (TestNotNull(TEXT("Child created"), Child))
+			{
+				AActor* ChildCDO = CastChecked<AActor>(Child->GeneratedClass->GetDefaultObject());
+				ChildCDO->InitialLifeSpan = 5.f;
+				TestTrue(TEXT("Reset succeeds"),
+					UObjectToolset::ResetProperties(ChildCDO, {FName(TEXT("InitialLifeSpan"))}));
+				TestEqual(TEXT("Inherited value restored"), ChildCDO->InitialLifeSpan, 3.f);
+			}
+		});
+
+		It(TEXT("resets a Blueprint default subobject to its parent Blueprint's value"), [this]()
+		{
+			UBlueprint* Parent = CreateBlueprint(AStaticMeshActor::StaticClass());
+			if (!TestNotNull(TEXT("Parent created"), Parent))
+			{
+				return;
+			}
+			CastChecked<AStaticMeshActor>(Parent->GeneratedClass->GetDefaultObject())
+				->GetStaticMeshComponent()->bHiddenInGame = true;
+			UBlueprint* Child = CreateBlueprint(Parent->GeneratedClass);
+			if (TestNotNull(TEXT("Child created"), Child))
+			{
+				UStaticMeshComponent* Component =
+					CastChecked<AStaticMeshActor>(Child->GeneratedClass->GetDefaultObject())->GetStaticMeshComponent();
+				Component->bHiddenInGame = false;
+				TestTrue(TEXT("Reset succeeds"),
+					UObjectToolset::ResetProperties(Component, {FName(TEXT("bHiddenInGame"))}));
+				TestTrue(TEXT("Inherited value restored"), static_cast<bool>(Component->bHiddenInGame));
+			}
 		});
 
 		It(TEXT("resets a nested path"), [this]()

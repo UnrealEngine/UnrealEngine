@@ -3,6 +3,7 @@
 #include "ObjectToolset.h"
 
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "EditorToolsetHelpers.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
@@ -86,7 +87,7 @@ bool UObjectToolset::SetProperties(UObject* Instance, const FString& Values)
 	}
 
 	UObject* Obj = GetInstanceObject(Instance);
-	if (!UE::EditorToolset::RequireEditable(Obj))
+	if (!RequireBlueprintOwnedTemplate(Obj) || !UE::EditorToolset::RequireEditable(Obj))
 	{
 		return false;
 	}
@@ -103,24 +104,14 @@ bool UObjectToolset::ResetProperties(UObject* Instance, const TArray<FName>& Pro
 	}
 
 	UObject* Obj = GetInstanceObject(Instance);
-	if (!UE::EditorToolset::RequireEditable(Obj))
+	if (!RequireBlueprintOwnedTemplate(Obj) || !UE::EditorToolset::RequireEditable(Obj))
 	{
 		return false;
 	}
 
-	UObject* Archetype = nullptr;
-	if (const UBlueprint* Blueprint = Cast<UBlueprint>(Instance))
-	{
-		if (const UClass* Super = Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetSuperClass() : nullptr)
-		{
-			Archetype = Super->GetDefaultObject();
-		}
-	}
-	else
-	{
-		Archetype = Obj->GetClass()->GetDefaultObject();
-	}
-
+	// A CDO's archetype is its parent class's CDO, and a Blueprint's component templates and
+	// default subobjects resolve to the parent Blueprint's, so this resets to inherited values.
+	UObject* Archetype = Obj ? Obj->GetArchetype() : nullptr;
 	const FString DefaultValues = UToolsetLibrary::GetObjectProperties(Archetype, Properties);
 	return UToolsetLibrary::SetObjectProperties(Obj, DefaultValues);
 }
@@ -132,4 +123,32 @@ UObject* UObjectToolset::GetInstanceObject(UObject* Instance)
 		return Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetDefaultObject() : nullptr;
 	}
 	return Instance;
+}
+
+bool UObjectToolset::RequireBlueprintOwnedTemplate(const UObject* Object)
+{
+	// SCS and inherited component templates are outered to the generated class, and default
+	// subobjects to the CDO, so the first class or CDO up the outer chain owns the default data.
+	const UClass* OwnerClass = nullptr;
+	for (const UObject* Outer = Object; Outer && !OwnerClass; Outer = Outer->GetOuter())
+	{
+		if (const UClass* AsClass = Cast<UClass>(Outer))
+		{
+			OwnerClass = AsClass;
+		}
+		else if (Outer->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			OwnerClass = Outer->GetClass();
+		}
+	}
+
+	if (OwnerClass && !Cast<UBlueprintGeneratedClass>(OwnerClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' is class default data for '%s', which is not a Blueprint class. Only Blueprint ")
+			TEXT("defaults and object instances can be edited; pass the Blueprint asset or its CDO, or ")
+			TEXT("a placed actor."), *Object->GetPathName(), *OwnerClass->GetName()));
+		return false;
+	}
+	return true;
 }
