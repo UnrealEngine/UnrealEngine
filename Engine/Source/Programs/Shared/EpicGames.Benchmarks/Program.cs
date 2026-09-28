@@ -1,10 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Threading.Tasks;
 using BenchmarkDotNet.Running;
 
 namespace EpicGames.Benchmarks;
 
 internal class Program
 {
-	static void Main(string[] args) => _ = BenchmarkRunner.Run(typeof(Program).Assembly, args: args);
+	private static async Task<int> Main(string[] args)
+	{
+		// Some workloads are too large or too I/O bound to measure sensibly under BenchmarkDotNet and get their own runner.
+		if (args.Length > 0 && String.Equals(args[0], "zip", StringComparison.OrdinalIgnoreCase))
+		{
+			return await ZipHarness.RunAsync(args[1..]);
+		}
+
+		_ = BenchmarkRunner.Run(typeof(Program).Assembly, args: args);
+		return 0;
+	}
 }

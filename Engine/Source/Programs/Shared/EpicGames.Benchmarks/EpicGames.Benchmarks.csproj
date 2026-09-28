@@ -13,5 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\EpicGames.IoHash\EpicGames.IoHash.csproj" />
+    <ProjectReference Include="..\EpicGames.ParallelZip\EpicGames.ParallelZip.csproj" />
   </ItemGroup>
 </Project>

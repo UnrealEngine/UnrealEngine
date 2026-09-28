@@ -23,6 +23,7 @@
     <Project Path="EpicGames.IoHash.Tests/EpicGames.IoHash.Tests.csproj" />
     <Project Path="EpicGames.LogMatchers.Tests/EpicGames.LogMatchers.Tests.csproj" />
     <Project Path="EpicGames.OpenTelemetry.Exporters.Tests/EpicGames.OpenTelemetry.Exporters.Tests.csproj" />
+    <Project Path="EpicGames.ParallelZip.Tests/EpicGames.ParallelZip.Tests.csproj" />
     <Project Path="EpicGames.Perforce.Fixture/EpicGames.Perforce.Fixture.csproj" />
     <Project Path="EpicGames.Perforce.Managed.Tests/EpicGames.Perforce.Managed.Tests.csproj" />
     <Project Path="EpicGames.Perforce.Tests/EpicGames.Perforce.Tests.csproj" />
@@ -49,6 +50,7 @@
   <Project Path="EpicGames.OIDC/EpicGames.OIDC.csproj" />
   <Project Path="EpicGames.Oodle/EpicGames.Oodle.csproj" />
   <Project Path="EpicGames.OpenTelemetry.Exporters/EpicGames.OpenTelemetry.Exporters.csproj" />
+  <Project Path="EpicGames.ParallelZip/EpicGames.ParallelZip.csproj" />
   <Project Path="EpicGames.Perforce.Managed/EpicGames.Perforce.Managed.csproj" />
   <Project Path="EpicGames.Perforce/EpicGames.Perforce.csproj" />
   <Project Path="EpicGames.ProjectStore/EpicGames.ProjectStore.csproj" />
