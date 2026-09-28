@@ -23,7 +23,7 @@ public:
 private:
 	// IAssetCompilationHandler interface
 	virtual void Compile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset) override;
-	virtual UE::UAF::Editor::ECompileStatus GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
+	virtual UE::UAF::Editor::FCompilationResult GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
 
 	void UpdateCachedInfo();
 

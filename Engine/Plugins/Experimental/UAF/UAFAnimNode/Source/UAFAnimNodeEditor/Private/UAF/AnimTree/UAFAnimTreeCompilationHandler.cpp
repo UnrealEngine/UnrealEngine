@@ -14,9 +14,9 @@ namespace UE::UAF::AnimNodeEditor
 	{
 	}
 
-	UE::UAF::Editor::ECompileStatus FUAFAnimTreeCompilationHandler::GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
+	UE::UAF::Editor::FCompilationResult FUAFAnimTreeCompilationHandler::GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
 	{
-		const UE::UAF::Editor::ECompileStatus CompileStatus = FAssetCompilationHandler::GetCompileStatus(InWorkspaceEditor, InAsset);
+		UE::UAF::Editor::FCompilationResult Result = FAssetCompilationHandler::GetCompilationResult(InWorkspaceEditor, InAsset);
 
 		const UUAFAnimTree* AnimTree = Cast<UUAFAnimTree>(InAsset);
 		if (AnimTree)
@@ -28,12 +28,12 @@ namespace UE::UAF::AnimNodeEditor
 					if (Graph->bModifiedSinceCompile)
 					{
 						// mark dirty if we have a graph, and it has been edited since last compile (old assets may have no graph and don't require a compile)
-						return FMath::Max(CompileStatus, UE::UAF::Editor::ECompileStatus::Dirty);
+						Result.Status = FMath::Max(Result.Status, UE::UAF::Editor::ECompileStatus::Dirty);
 					}
 				}
 			}
 		}
 
-		return CompileStatus;
+		return Result;
 	}
 }

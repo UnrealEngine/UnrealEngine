@@ -24,6 +24,7 @@ class IWorkspaceEditor;
 namespace UE::UAF::Editor
 {
 	class FAssetWizard;
+	class FCompileResultsStatusBar;
 	class FRewindDebuggerWorkspaceExtension;
 	class IDebugObjectSelector;
 }
@@ -71,7 +72,7 @@ private:
 	void HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject, TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData);
 
 	// Handle the document focus changing
-	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument); 
+	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument);
 
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> GetWorkspaceEditor() const;
 
@@ -93,6 +94,9 @@ private:
 
 	// Current compilation status
 	UE::UAF::Editor::ECompileStatus CompileStatus = UE::UAF::Editor::ECompileStatus::Unknown;
+
+	// Reports compile errors and warnings on the workspace editor's status bar
+	TSharedPtr<UE::UAF::Editor::FCompileResultsStatusBar> CompileResultsStatusBar;
 
 	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> RewindDebuggerExtension;
 

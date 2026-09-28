@@ -24,7 +24,7 @@ public:
 private:
 	// IAssetCompilationHandler interface
 	virtual void Compile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset) override;
-	virtual UE::UAF::Editor::ECompileStatus GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
+	virtual UE::UAF::Editor::FCompilationResult GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
 
 	// Rows, columns, nested choosers and nested objects are all outered to the chooser asset, so a single
 	// property-change hook covers every edit which can invalidate the compiled bindings.

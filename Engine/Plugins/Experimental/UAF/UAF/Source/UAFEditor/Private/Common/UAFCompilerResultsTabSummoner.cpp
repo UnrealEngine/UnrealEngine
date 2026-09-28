@@ -5,20 +5,14 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UAFCompilationScope.h"
-#include "WorkspaceNavigation.h"
-#include "UAFNavigationToken.h"
 #include "UncookedOnlyUtils.h"
-#include "EdGraphToken.h"
-#include "EdGraph/RigVMEdGraphNode.h"
+#include "Common/UAFCompilerMessageNavigation.h"
 #include "IAnimNextEditorModule.h"
 #include "IWorkspaceEditor.h"
 #include "Logging/TokenizedMessage.h"
 #include "MessageLogModule.h"
 #include "Misc/UObjectToken.h"
 #include "Modules/ModuleManager.h"
-#include "RigVMModel/RigVMPin.h"
-#include "RigVMModel/RigVMNode.h"
-#include "StructUtils/InstancedStruct.h"
 
 #define LOCTEXT_NAMESPACE "WorkspaceTabSummoner"
 
@@ -285,64 +279,9 @@ void SUAFCompilerResultsWidget::RenderCompileResultsPage(TConstArrayView<UUAFRig
 
 void SUAFCompilerResultsWidget::HandleMessageTokenClicked(const TSharedRef<IMessageToken>& InToken)
 {
-	switch(InToken->GetType())
+	if(const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin())
 	{
-	case EMessageToken::EdGraph:
-		{
-			TSharedRef<FEdGraphToken> EdGraphToken = StaticCastSharedRef<FEdGraphToken>(InToken);
-			const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin();
-			if(!WorkspaceEditor.IsValid())
-			{
-				return;
-			}
-
-			// Token carries either the editor node directly, or (when the compiler couldn't resolve it) the model node.
-			UObject* GraphObject = const_cast<UObject*>(EdGraphToken->GetGraphObject());
-			URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(GraphObject);
-			if(EdGraphNode == nullptr)
-			{
-				// An injected node (e.g. a variable getter on a host pin) has no editor node of its own - climb to the host node.
-				for(URigVMNode* ModelNode = Cast<URigVMNode>(GraphObject); ModelNode && EdGraphNode == nullptr; ModelNode = ModelNode->GetTypedOuter<URigVMNode>())
-				{
-					EdGraphNode = UE::UAF::UncookedOnly::FUtils::FindEdNodeForModelNode(ModelNode);
-				}
-			}
-
-			if(EdGraphNode)
-			{
-				UUAFRigVMAsset* Asset = EdGraphNode->GetTypedOuter<UUAFRigVMAsset>();
-				if(Asset == nullptr)
-				{
-					return;
-				}
-
-				FWorkspaceNavigationRequest Request;
-				if(const UEdGraphPin* Pin = EdGraphToken->GetPin())
-				{
-					if(const URigVMPin* ModelPin = EdGraphNode->FindModelPinFromGraphPin(Pin))
-					{
-						Request.SetDetailsPropertyPath(ModelPin->GetSegmentPath(/*bIncludeRootPin*/true));
-					}
-				}
-
-				WorkspaceEditor->NavigateToObject(EdGraphNode, TInstancedStruct<FWorkspaceNavigationRequest>::Make(Request));
-			}
-			break;
-		}
-	case EMessageToken::AssetName:
-		{
-			const TSharedRef<FUAFNavigationToken> NavigationToken = StaticCastSharedRef<FUAFNavigationToken>(InToken);
-			if(UObject* Target = const_cast<UObject*>(NavigationToken->GetTarget()))
-			{
-				if(const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin())
-				{
-					WorkspaceEditor->NavigateToObject(Target, NavigationToken->GetRequest());
-				}
-			}
-			break;
-		}
-	default:
-		break;
+		NavigateToMessageToken(WorkspaceEditor.ToSharedRef(), InToken);
 	}
 }
 
