@@ -16,7 +16,10 @@ Usage:
 import argparse
 import importlib.util
 import os
+import queue
+import socket
 import sys
+import threading
 import time
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -73,97 +76,112 @@ def _discover_backends():
     return backends
 
 
+if sys.platform == "win32":
+    import ctypes
+    import struct
+
+    # Windows otherwise retries SYN twice after an RST, so a refused probe takes ~2s.
+    _SIO_TCP_INITIAL_RTO = 0x98000011
+    _NO_SYN_RETRANSMIT = struct.pack("<HBx", 0xFFFF, 0xFE)  # TCP_INITIAL_RTO_PARAMETERS
+    _ws2_32 = ctypes.WinDLL("ws2_32")
+    _ws2_32.WSAIoctl.argtypes = [ctypes.c_size_t, ctypes.c_ulong, ctypes.c_char_p, ctypes.c_ulong,
+                                 ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+                                 ctypes.c_void_p, ctypes.c_void_p]
+
+    def _disable_syn_retransmit(sock):
+        returned = ctypes.c_ulong()
+        _ws2_32.WSAIoctl(sock.fileno(), _SIO_TCP_INITIAL_RTO, _NO_SYN_RETRANSMIT,
+                         len(_NO_SYN_RETRANSMIT), None, 0, ctypes.byref(returned), None, None)
+
+
 def _probe_port(host, port, timeout=1.0):
     """Try a TCP connect to check if something is listening. Returns True if reachable."""
-    import socket
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            if sys.platform == "win32":
+                _disable_syn_retransmit(sock)
             sock.connect((host, port))
-            return True
-        except (OSError, socket.timeout):
-            return False
-        finally:
-            try:
-                sock.close()
-            except OSError:
-                pass
-    except Exception:
+        return True
+    except OSError:
         return False
+
+
+def _discover_backend(mod, args):
+    """Returns [(target_info, host, port, label)], or None if the backend's SDK is unavailable."""
+    if not mod.is_available():
+        return None
+    try:
+        return [(t, *mod.resolve(t)) for t in mod.discover(args=args, quiet=True)]
+    except Exception:
+        return []
 
 
 def _discover_all_targets(backends, args=None, quiet=False):
     """Discover targets across all available platform backends.
 
-    Runs SDK discovery sequentially (fast, local), then probes all discovered
-    targets' ports in parallel to verify the UE process is actually running.
-    Returns a list of (platform_mod, target_info) tuples.
+    Each backend's SDK discovery runs on its own thread, and each discovered target
+    is probed as soon as it is found, to verify the UE process is actually running.
+    Returns a list of (platform_mod, target_info) tuples in backend order.
     """
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    # Daemon threads and a polled get() so Ctrl+C never waits on a slow SDK tool.
+    events = queue.Queue()
 
-    # Phase 1: gather candidates from all backends (SDK tool calls, fast)
-    candidates = []  # (mod, target_info, host, port, label)
-    checked_platforms = []
-    for mod in dict.fromkeys(backends.values()):
-        try:
-            if not mod.is_available():
-                continue
-            checked_platforms.append(mod.PLATFORM_NAME)
-            targets = mod.discover(args=args, quiet=True)
-            for t in targets:
-                host, port, label = mod.resolve(t)
-                candidates.append((mod, t, host, port, label))
-            if not targets and not quiet:
-                print(f"  {mod.PLATFORM_NAME}: no targets found", file=sys.stderr)
-        except Exception:
-            continue
+    def spawn(key, fn, *fn_args):
+        def run():
+            try:
+                result = fn(*fn_args)
+            except Exception:
+                result = None
+            events.put((key, result))
+        threading.Thread(target=run, daemon=True).start()
 
-    if not candidates:
-        if not quiet and not checked_platforms:
-            print("  No platform SDKs available.", file=sys.stderr)
-        return []
+    mods = list(dict.fromkeys(backends.values()))
+    for mod_index, mod in enumerate(mods):
+        spawn((mod_index, None), _discover_backend, mod, args)
 
     # Some backends tunnel to the target over a proxy where a probe connect() is
     # NOT free -- e.g. iOS 'iproxy', which accepts the probe as a real client and
     # tears down the freshly-built USB bridge on close, poisoning the caller's
     # first real connect. Such backends set PROBE_TARGETS = False; their discover()
     # already confirmed the device is present, so we accept them without probing.
-    results = []
-    probe_candidates = []
-    for mod, t, host, port, label in candidates:
-        if getattr(mod, "PROBE_TARGETS", True):
-            probe_candidates.append((mod, t, host, port, label))
-        else:
-            results.append((mod, t))
-
-    if not probe_candidates:
-        return results
-
-    # Phase 2: probe the remaining candidates in parallel.
-    with ThreadPoolExecutor(max_workers=len(probe_candidates)) as pool:
-        future_to_candidate = {
-            pool.submit(_probe_port, host, port): (mod, t, host, port, label)
-            for mod, t, host, port, label in probe_candidates
-        }
+    found = []  # ((mod_index, target_index), mod, target_info)
+    candidates = {}
+    any_available = False
+    pending = len(mods)
+    while pending:
         try:
-            for future in as_completed(future_to_candidate):
-                mod, t, host, port, label = future_to_candidate[future]
-                try:
-                    if future.result():
-                        results.append((mod, t))
-                    elif not quiet:
-                        print(f"  {label or mod.PLATFORM_NAME}: devkit found but port {port} not responding (game not running?)",
-                              file=sys.stderr)
-                except Exception:
-                    pass
-        finally:
-            # Cancel any probes still in flight (they'll finish on their own
-            # timeout but we won't block waiting for them)
-            for f in future_to_candidate:
-                f.cancel()
+            (mod_index, target_index), result = events.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        pending -= 1
+        mod = mods[mod_index]
+        if target_index is None:
+            if result is None:
+                continue
+            any_available = True
+            if not result and not quiet:
+                print(f"  {mod.PLATFORM_NAME}: no targets found", file=sys.stderr)
+            for target_index, candidate in enumerate(result):
+                key = (mod_index, target_index)
+                if getattr(mod, "PROBE_TARGETS", True):
+                    candidates[key] = candidate
+                    spawn(key, _probe_port, candidate[1], candidate[2])
+                    pending += 1
+                else:
+                    found.append((key, mod, candidate[0]))
+        else:
+            t, host, port, label = candidates[(mod_index, target_index)]
+            if result:
+                found.append(((mod_index, target_index), mod, t))
+            elif not quiet:
+                print(f"  {label or mod.PLATFORM_NAME}: devkit found but port {port} not responding (game not running?)",
+                      file=sys.stderr)
 
-    return results
+    if not any_available and not quiet:
+        print("  No platform SDKs available.", file=sys.stderr)
+    found.sort(key=lambda f: f[0])
+    return [(mod, t) for _, mod, t in found]
 
 
 def _select_target(all_targets):
@@ -292,16 +310,16 @@ Examples:
         else:
             # Auto-detect: discover across ALL platforms, present menu if multiple
             print("Scanning for targets...", file=sys.stderr)
-            all_targets = _discover_all_targets(backends, args=args)
-            if not all_targets:
-                print("No targets found. Retrying every 1s (Ctrl+C to abort)...", file=sys.stderr)
+            try:
+                all_targets = _discover_all_targets(backends, args=args)
+                if not all_targets:
+                    print("No targets found. Retrying every 1s (Ctrl+C to abort)...", file=sys.stderr)
                 while not all_targets:
-                    try:
-                        time.sleep(1.0)
-                    except KeyboardInterrupt:
-                        print("\nAborted.", file=sys.stderr)
-                        sys.exit(1)
+                    time.sleep(1.0)
                     all_targets = _discover_all_targets(backends, args=args, quiet=True)
+            except KeyboardInterrupt:
+                print("\nAborted.", file=sys.stderr)
+                sys.exit(1)
 
             if len(all_targets) == 1:
                 platform_mod, target_info = all_targets[0]
