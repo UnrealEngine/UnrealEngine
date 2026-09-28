@@ -75,6 +75,37 @@ namespace OidcToken
 			TokenServiceOptions options = new();
 			config.Bind(options);
 
+			// Logging is configured before the remote auth configuration is fetched so that a failure there is reported; the host
+			// below adopts this logger.
+			LoggerConfiguration configuration = new();
+			IConfigurationSection section = config.GetSection("Serilog");
+			if (!section.GetChildren().Any())
+			{
+				// no serilog provider configuration, adding some defaults
+				configuration.MinimumLevel.Debug();
+				configuration.MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Warning);
+			}
+			configuration.ReadFrom.Configuration(config);
+			if (!options.ResultToConsole)
+			{
+				configuration.WriteTo.Console(restrictedToMinimumLevel: LogEventLevel.Information);
+			}
+
+			// configure logging output directory match expectation per platform
+			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			{
+				configuration.WriteTo.File(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UnrealEngine\\Common\\OidcToken\\Logs\\oidc-token.log"), rollingInterval:RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug, retainedFileCountLimit: 7, shared: true);
+			}
+			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+			{
+				configuration.WriteTo.File(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic/UnrealEngine/Common/OidcToken/Logs/oidc-token.log"), rollingInterval: RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug, retainedFileCountLimit: 7, shared: true);
+			}
+			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+			{
+				configuration.WriteTo.File(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic/UnrealEngine/Common/OidcToken/Logs/oidc-token.log"), rollingInterval: RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug, retainedFileCountLimit: 7, shared: true);
+			}
+			Log.Logger = configuration.CreateLogger();
+
 			string? profileName = null;
 
 			GetHordeAuthConfigResponse? hordeAuthConfig = null;
@@ -142,16 +173,18 @@ namespace OidcToken
 								}
 							};
 						}
-						catch (InvalidDataException)
+						catch (InvalidDataException ex)
 						{
 							// if we still haven't been able to read the config then its format must be incorrect
+							Log.Logger.Error(ex, "Unable to parse the auth configuration from {Url}", options.AuthConfigUrl);
 							return (int)ExitCodeHelper.ExitCode.UnableToParseConfiguration;
 						}
 						
 					}
 				}
-				catch (HttpRequestException)
+				catch (HttpRequestException ex)
 				{
+					Log.Logger.Error(ex, "Unable to fetch the auth configuration from {Url}", options.AuthConfigUrl);
 					return (int)ExitCodeHelper.ExitCode.NetworkError;
 				}
 
@@ -178,35 +211,7 @@ namespace OidcToken
 			}
 
 			await Host.CreateDefaultBuilder(args)
-				.UseSerilog((context, configuration) =>
-				{
-					IConfigurationSection section = context.Configuration.GetSection("Serilog");
-					if (!section.GetChildren().Any())
-					{
-						// no serilog provider configuration, adding some defaults
-						configuration.MinimumLevel.Debug();
-						configuration.MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Warning);
-					}
-					configuration.ReadFrom.Configuration(context.Configuration);
-					if (!options.ResultToConsole)
-					{
-						configuration.WriteTo.Console(restrictedToMinimumLevel: LogEventLevel.Information);
-					}
-
-					// configure logging output directory match expectation per platform
-					if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-					{
-						configuration.WriteTo.File(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UnrealEngine\\Common\\OidcToken\\Logs\\oidc-token.log"), rollingInterval:RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug, retainedFileCountLimit: 7, shared: true);
-					}
-					else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-					{
-						configuration.WriteTo.File(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic/UnrealEngine/Common/OidcToken/Logs/oidc-token.log"), rollingInterval: RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug, retainedFileCountLimit: 7, shared: true);
-					}
-					else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-					{
-						configuration.WriteTo.File(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic/UnrealEngine/Common/OidcToken/Logs/oidc-token.log"), rollingInterval: RollingInterval.Day, restrictedToMinimumLevel: LogEventLevel.Debug, retainedFileCountLimit: 7, shared: true);
-					}
-				})
+				.UseSerilog()
 				.ConfigureAppConfiguration(builder =>
 				{
 					builder.AddConfiguration(config);
