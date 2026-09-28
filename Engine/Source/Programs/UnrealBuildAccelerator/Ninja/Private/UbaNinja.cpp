@@ -345,8 +345,17 @@ namespace uba
 				ninjaDir.EnsureEndsWithSlash();
 		}
 
+		// Ninja paths are rooted at cwd/-C even when -f names a nested manifest.
+		// Both the log reader and writer must use that same base.
+		StringBuffer<> buildWorkingDir;
+		if (!buildDir.empty())
+			buildWorkingDir.Append(buildDir);
+		else if (!GetCurrentDirectoryW(buildWorkingDir))
+			return logger.Error(TC("Failed to get current directory"));
+		buildWorkingDir.EnsureEndsWithSlash();
+
 		NinjaDepsLog depsLog;
-		depsLog.Init(StringView(ninjaDir.data, ninjaDir.count), GetTime());
+		depsLog.Init(buildWorkingDir, ninjaDir, GetTime());
 
 		StringBuffer<128> traceName(TCV("UbaNinja_"));
 		Guid guid;
@@ -457,20 +466,6 @@ namespace uba
 				u32 taskId = 1234567;
 				trace.TaskBegin(taskId, TCV("Parse"), {}, ColorWork);
 				auto fail = [&](bool dummy = false) { parserSuccess = false; g_processStateChanged.Set(); return 0u; };
-
-				// Anchor for relative paths inside the ninja file: cwd-at-invocation
-				// (or `-C dir`), NOT the directory of the ninja file itself
-				// (Android: `-f out/combined.ninja` from android root).
-				StringBuffer<> buildWorkingDir;
-				if (!buildDir.empty())
-				{
-					buildWorkingDir.Append(buildDir);
-				}
-				else if (!GetCurrentDirectoryW(buildWorkingDir))
-				{
-					return fail(logger.Error(TC("Failed to get current directory")));
-				}
-				buildWorkingDir.EnsureEndsWithSlash();
 
 				MemoryBlock ninjaMemory(TC("NinjaParser"));
 				ninjaMemory.Init(2ull * 1024 * 1024 * 1024);

@@ -61,7 +61,7 @@ namespace uba
 	//
 	// Usage:
 	//   NinjaDepsLog log;
-	//   log.Init(workingDir, buildStartTime);
+	//   log.Init(workingDir, ninjaDir, buildStartTime);
 	//   // In process-finished callback (for each successful process):
 	//   log.RecordResult(logger, handle);
 	//   // After build completes:
@@ -73,8 +73,8 @@ namespace uba
 		~NinjaDepsLog();
 
 		// Call before any RecordResult calls.
-		// workingDir must end with a path separator.
-		void Init(StringView workingDir, u64 buildStartTime);
+		// Paths in records are relative to workingDir, not the log directory.
+		void Init(StringView workingDir, StringView ninjaDir, u64 buildStartTime);
 
 		// Add handle.GetTrackedOutputs() to cross-edge written-set. MUST be
 		// called synchronously from the exit callback before any async

@@ -90,7 +90,7 @@ namespace uba
 	NinjaDepsLog::NinjaDepsLog() = default;
 	NinjaDepsLog::~NinjaDepsLog() = default;
 
-	void NinjaDepsLog::Init(StringView workingDir, u64 buildStartTime)
+	void NinjaDepsLog::Init(StringView workingDir, StringView ninjaDir, u64 buildStartTime)
 	{
 		m_workingDir.assign(workingDir.data, workingDir.count);
 		if (!m_workingDir.empty() && m_workingDir.back() != PathSeparator)
@@ -107,7 +107,7 @@ namespace uba
 
 		{
 			StringBuffer<512> logPath;
-			logPath.Append(m_workingDir.c_str()).Append(TC(".ninja_log"));
+			logPath.Append(ninjaDir).EnsureEndsWithSlash().Append(TC(".ninja_log"));
 			FileAccessor fa(quiet, logPath.data);
 			if (fa.OpenMemoryRead(0, /*errorOnFail=*/false))
 			{
@@ -132,7 +132,7 @@ namespace uba
 		// repeated runs grow file unboundedly (5+ GB on AOSP).
 		{
 			StringBuffer<512> depsPath;
-			depsPath.Append(m_workingDir.c_str()).Append(TC(".ninja_deps"));
+			depsPath.Append(ninjaDir).EnsureEndsWithSlash().Append(TC(".ninja_deps"));
 			FileAccessor fa(quiet, depsPath.data);
 			if (!fa.OpenMemoryRead(0, /*errorOnFail=*/false))
 				return;
