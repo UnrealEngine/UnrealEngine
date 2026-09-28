@@ -38,6 +38,10 @@ class FWindowsConsoleOutputDevice2::FConsoleWindow
 {
 public:
 	static constexpr int32 LogHistoryMaxSize = 200000;
+	/** Offset from the start of an activity row to the right edge of its status light */
+	static constexpr int32 ActivityLightXOffset = 12;
+	/** Indent at the start of each activity row that the status light is drawn into */
+	static constexpr int32 ActivityLightWidth = ActivityLightXOffset + 4;
 	static constexpr const TCHAR* HelpTitle = TEXT("Unreal Console Help");
 	static constexpr const TCHAR* HelpText = TEXT(
 		"Welcome to Unreal Console!\r\n"
@@ -665,7 +669,7 @@ public:
 
 			if (RightCount > 0)
 			{
-				const int32 DesiredWidth = RightNameSlotWidth + RightStatusWidth;
+				const int32 DesiredWidth = ActivityLightWidth + RightNameSlotWidth + RightStatusWidth;
 				const int32 RightColumnMaxWidth = FMath::Max(RightColumnMinWidth, Width - LeftColumnMinWidth);
 				RightColumnWidth = FMath::Clamp(DesiredWidth, RightColumnMinWidth, RightColumnMaxWidth);
 			}
@@ -797,8 +801,8 @@ public:
 			Flags |= SWP_NOREDRAW;
 		return TraverseActivityPositions(ClientWidth, ClientHeight, [&](Activity& A, int32 X, int32 Y, int32 Width, int32 NameSlotWidth, int32 RowIndex)
 			{
-				X += 16;
-				Width -= 16;
+				X += ActivityLightWidth;
+				Width -= ActivityLightWidth;
 				int32 NameWidth = FMath::Min(NameSlotWidth, Width);
 				SetWindowPosScale(A.NameHwnd, 0, X, Y, NameWidth, 18, Flags);
 				SetWindowLong(A.NameHwnd, GWLP_USERDATA, RowIndex);
@@ -2439,7 +2443,7 @@ public:
 					if (A.Light == 0)
 						return;
 					SelectObject(Hdc, StatusLightBrush[A.Light - 1]);
-					int32 XOffset = 12;
+					int32 XOffset = ActivityLightXOffset;
 					int32 YOffset = 1;
 					int32 FontHeight = 16;
 					int32 CircleSize = 11;
