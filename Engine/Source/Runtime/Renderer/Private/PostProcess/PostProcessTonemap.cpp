@@ -283,7 +283,7 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
 	Parameters.OutputMaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool() ?
 		(bIsHDR ? HDRGetDisplayMaximumLuminance() : 100.f) :
-		Family.RenderTarget->GetMaximumLuminanceInNits();
+		Family.RenderTargetMaximumLuminanceInNits;
 	Parameters.bOutputDeviceIsHDR =
 		(OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 ||
 		 OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084 ||

@@ -569,22 +569,24 @@ TUniquePtr<UE::Slate::FPaintScope> FSceneViewport::Paint(const FGeometry& Allott
 			// if we manage to get data for the window, we can ignore the global toggle IsHDREnabled since HDRGetMetaData will take both the global flag and the monitor properties
 			bHDRStale = DisplayOutputFormat != OutHDRMetaData.DisplayOutputFormat;
 			bHDRStale |= DisplayColorGamut != OutHDRMetaData.DisplayColorGamut;
-			bHDRStale |= MinimumLuminanceInNits != OutHDRMetaData.MinimumLuminanceInNits;
-			bHDRStale |= MaximumLuminanceInNits != OutHDRMetaData.MaximumLuminanceInNits;
-			bHDRStale |= MaximumFullFrameLuminanceInNits != OutHDRMetaData.MaximumFullFrameLuminanceInNits;
 			bHDRStale |= HDRPaperWhiteInNits != OutHDRMetaData.HDRPaperWhiteInNits;
 			bHDRStale |= LimitingColorSpace != OutHDRMetaData.LimitingColorSpace;
 			bHDRStale |= bHDRViewport != OutHDRMetaData.bHDRSupported;
 			bHDRStale |= bHDRCompositeSeparateRenderTarget != ShouldUseSeparateRenderTargetForHDRComposite(OutHDRMetaData.bHDRSupported);
+
+			// Luminance changes don't require a viewport rebuild.
+			MinimumLuminanceInNits = OutHDRMetaData.MinimumLuminanceInNits;
+			MaximumLuminanceInNits = OutHDRMetaData.MaximumLuminanceInNits;
+			MaximumFullFrameLuminanceInNits = OutHDRMetaData.MaximumFullFrameLuminanceInNits;
 		}
 
-	    if (GetSizeXY() != DrawSize || bHDRStale)
+		if (GetSizeXY() != DrawSize || bHDRStale)
 		{
 			if (TSharedPtr<SWindow> Window = FindWindow())
 			{
 				//@HACK VREDITOR
 				//check(Window.IsValid());
-                // This makes sure that by the time when we call HDRGetMetaData again in UpdateViewportRHI, we still provide the same inputs so we don't re-create the swapchain on a per-frame basis
+				// This makes sure that by the time when we call HDRGetMetaData again in UpdateViewportRHI, we still provide the same inputs so we don't re-create the swapchain on a per-frame basis
 				ensure(PaintWindow == Window.Get());
 
 				// In the stereo case, the HMD display size drives the base RT size, separate from the PIE mirror window

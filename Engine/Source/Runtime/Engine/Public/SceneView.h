@@ -2455,6 +2455,9 @@ public:
 	const FRenderTarget* RenderTarget;
 	const FRenderTarget* RenderTargetDepth;
 
+	/** Snapshot to avoid render-thread reads of mutable viewport state. */
+	float RenderTargetMaximumLuminanceInNits;
+
 	/** The scene being viewed. */
 	FSceneInterface* Scene;
 

@@ -571,6 +571,11 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 	bHDRStale |= NewHDRMetaData.HDRPaperWhiteInNits != HDRMetaData.HDRPaperWhiteInNits;
 	bHDRStale |= NewHDRMetaData.bHDRSupported       != HDRMetaData.bHDRSupported;
 
+	bool bLuminanceStale = false;
+	bLuminanceStale |= NewHDRMetaData.MinimumLuminanceInNits          != HDRMetaData.MinimumLuminanceInNits;
+	bLuminanceStale |= NewHDRMetaData.MaximumLuminanceInNits          != HDRMetaData.MaximumLuminanceInNits;
+	bLuminanceStale |= NewHDRMetaData.MaximumFullFrameLuminanceInNits != HDRMetaData.MaximumFullFrameLuminanceInNits;
+
 	if (bHDRStale || Extent != ExtentToResizeTo || bFullscreen != bInFullscreen)
 	{
 		// FlushRenderingCommands below isn't enough on its own — the preload screen's slate loading
@@ -620,6 +625,16 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 			Window->Invalidate(EInvalidateWidgetReason::Paint);
 		}
 	}
+	else if (bLuminanceStale)
+	{
+		// Pause preload drawing while updating its HDR metadata.
+		const bool bPreviousPreLoadRenderingEnabled = FPreLoadScreenManager::SuspendRenderingForViewportResize();
+		ON_SCOPE_EXIT{ FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bPreviousPreLoadRenderingEnabled); };
+
+		HDRMetaData.MinimumLuminanceInNits = NewHDRMetaData.MinimumLuminanceInNits;
+		HDRMetaData.MaximumLuminanceInNits = NewHDRMetaData.MaximumLuminanceInNits;
+		HDRMetaData.MaximumFullFrameLuminanceInNits = NewHDRMetaData.MaximumFullFrameLuminanceInNits;
+	}
 }
 
 struct FSlateDrawWindowPassInputs
@@ -629,6 +644,8 @@ struct FSlateDrawWindowPassInputs
 	SWindow* Window = nullptr;
 	ISlateViewport* WindowViewport = nullptr;
 	FSlateViewportInfo* ViewportInfo = nullptr;
+	// Snapshot to avoid render-thread reads of mutable viewport state.
+	FHDRMetaData HDRMetaData;
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FIntRect SceneViewRect;
 	float ViewportScaleUI = 0.0f;
@@ -1109,7 +1126,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	FRDGTexture* ElementsTexture = OutputTexture;
 	const FIntPoint OutputExtent = OutputTexture->Desc.Extent;
 
-	const bool bCompositeUIWithSceneHDR = ViewportInfo.IsDisplayFormatHDR() && CompositeUIWithSceneHDR();
+	const bool bCompositeUIWithSceneHDR = Inputs.HDRMetaData.bHDRSupported && CompositeUIWithSceneHDR();
 
 	const bool bUICompositeSkipEmptyPixels = CVarUICompositeSkipEmptyPixels.GetValueOnRenderThread() != 0;
 
@@ -1196,13 +1213,13 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		, .SceneViewRect                = Inputs.SceneViewRect
 		, .CursorPosition               = Inputs.CursorPosition
 		, .Time                         = Inputs.Time
-		, .HDRDisplayColorGamut         = ViewportInfo.HDRMetaData.DisplayColorGamut
-		, .HDRPaperWhiteInNits          = ViewportInfo.HDRMetaData.HDRPaperWhiteInNits
-		, .HDRMaximumLuminanceInNits    = ViewportInfo.HDRMetaData.MaximumLuminanceInNits
+		, .HDRDisplayColorGamut         = Inputs.HDRMetaData.DisplayColorGamut
+		, .HDRPaperWhiteInNits          = Inputs.HDRMetaData.HDRPaperWhiteInNits
+		, .HDRMaximumLuminanceInNits    = Inputs.HDRMetaData.MaximumLuminanceInNits
 		, .UsedSlatePostBuffers         = Inputs.UsedSlatePostBuffers
 		, .ViewportScaleUI              = Inputs.ViewportScaleUI
 		, .bWireframe                   = GSlateWireframe
-		, .bElementsTextureIsHDRDisplay = ViewportInfo.HDRMetaData.bHDRSupported
+		, .bElementsTextureIsHDRDisplay = Inputs.HDRMetaData.bHDRSupported
 	};
 	
 	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
@@ -1258,7 +1275,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		static const auto CVarOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
 
 		FCompositeShader::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FCompositeShader::FSCRGBEncoding>(ViewportInfo.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || ViewportInfo.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB);
+		PermutationVector.Set<FCompositeShader::FSCRGBEncoding>(Inputs.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || Inputs.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB);
 		PermutationVector.Set<FCompositeShader::FApplyColorDeficiency>(GSlateColorDeficiencyType != EColorVisionDeficiency::NormalVision && GSlateColorDeficiencySeverity > 0);
 
 		FCompositeShaderCommonParameters CommonParameters;
@@ -1268,9 +1285,9 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
 		const float MaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool()
 				? HDRGetDisplayMaximumLuminance()
-				: ViewportInfo.HDRMetaData.MaximumLuminanceInNits;
+				: Inputs.HDRMetaData.MaximumLuminanceInNits;
 		CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
-		CommonParameters.UILuminance = GetSlateHDRCompositeUILuminance(ViewportInfo.HDRMetaData.HDRPaperWhiteInNits, MaxLuminance);
+		CommonParameters.UILuminance = GetSlateHDRCompositeUILuminance(Inputs.HDRMetaData.HDRPaperWhiteInNits, MaxLuminance);
 		CommonParameters.MaxLuminance = MaxLuminance;
 		CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
 		CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
@@ -1907,6 +1924,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				, .Window                    = WindowToRender.Window
 				, .WindowViewport            = WindowToRender.WindowViewport
 				, .ViewportInfo              = WindowToRender.ViewportInfo
+				, .HDRMetaData               = WindowToRender.ViewportInfo->HDRMetaData
 				, .CursorPosition            = WindowToRender.CursorPosition
 				, .SceneViewRect             = WindowToRender.ViewportRect
 				, .ViewportScaleUI           = WindowToRender.ViewportScaleUI
