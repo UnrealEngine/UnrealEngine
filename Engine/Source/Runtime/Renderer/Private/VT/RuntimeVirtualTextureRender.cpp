@@ -502,6 +502,7 @@ namespace RuntimeVirtualTexture
 		case SP_VULKAN_ES3_1_ANDROID:
 		case SP_OPENGL_ES3_1_ANDROID:
 		case SP_VULKAN_SM5_ANDROID:
+		case SP_VULKAN_SM6_ANDROID:
 			return true;
 		default:
 			break;
@@ -525,6 +526,7 @@ namespace RuntimeVirtualTexture
 		case SP_VULKAN_ES3_1_ANDROID:
 		case SP_OPENGL_ES3_1_ANDROID:
 		case SP_VULKAN_SM5_ANDROID:
+		case SP_VULKAN_SM6_ANDROID:
 			return true;
 		default:
 			break;
