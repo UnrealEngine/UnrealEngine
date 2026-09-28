@@ -185,6 +185,14 @@ FDirectSocketStream::FDirectSocketStream(TUniquePtr<FArchiveFileWriterGeneric>&&
 
 FDirectSocketStream::~FDirectSocketStream()
 {
+	StopListening();
+
+	InternalStream.Reset();
+	AsioContext.Reset();
+}
+
+void FDirectSocketStream::StopListening()
+{
 	if (AsioContext)
 	{
 #if PLATFORM_LINUX
@@ -199,9 +207,6 @@ FDirectSocketStream::~FDirectSocketStream()
 		ListeningThread->WaitForCompletion();
 		ListeningThread.Reset();
 	}
-
-	InternalStream.Reset();
-	AsioContext.Reset();
 }
 
 uint16 FDirectSocketStream::StartListening(uint16 Port)
@@ -381,6 +386,8 @@ int32 FDirectSocketStream::Read(void* Data, uint32 Size)
 
 void FDirectSocketStream::Close()
 {
+	StopListening();
+
 	if (InternalStream)
 	{
 		InternalStream->Close();

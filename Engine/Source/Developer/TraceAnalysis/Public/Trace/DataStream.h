@@ -121,6 +121,7 @@ private:
 
 	void Accept();
 	bool CreateSocket(uint16 Port);
+	void StopListening();
 
 private:
 	TUniquePtr<struct FDirectSocketContext> AsioContext;

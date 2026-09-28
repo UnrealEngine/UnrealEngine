@@ -110,6 +110,13 @@ FSecureSocketStream::~FSecureSocketStream()
 		SSL_CTX_set_app_data(NativeContext, nullptr);
 	}
 
+	StopIo();
+
+	AsioContext.Reset();
+}
+
+void FSecureSocketStream::StopIo()
+{
 	if (AsioContext)
 	{
 		AsioContext->Context.stop();
@@ -120,8 +127,6 @@ FSecureSocketStream::~FSecureSocketStream()
 		IoThread->WaitForCompletion();
 		IoThread.Reset();
 	}
-
-	AsioContext.Reset();
 }
 
 
@@ -582,6 +587,18 @@ int32 FSecureSocketStream::Read(void* OutData, uint32 Size)
 
 void FSecureSocketStream::Close()
 {
+	// Join the IO thread before writing State, otherwise a handler still running on it can
+	// overwrite Closed with Open and nothing corrects it once the thread is gone.
+	StopIo();
+
+	// Only the transport is closed. A TLS shutdown would block on the peer's close_notify,
+	// and the tracing peer sees the connection drop either way.
+	if (AsioContext && AsioContext->Socket)
+	{
+		asio::error_code ErrorCode;
+		AsioContext->Socket->lowest_layer().close(ErrorCode);
+	}
+
 	State = EState::Closed;
 	FileWriter.Reset();
 }

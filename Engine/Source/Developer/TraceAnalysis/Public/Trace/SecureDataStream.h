@@ -107,6 +107,7 @@ private:
 	bool SetCertificateAuthority(TConstArrayView<uint8> CA);
 	bool SetPreSharedKey();
 	void SetState(EState NewState, bool bTriggerReady);
+	void StopIo();
 
 private:
 
