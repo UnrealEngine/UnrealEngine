@@ -43,7 +43,7 @@ namespace FNiagaraParameterNavigation
 	/** The parameters a stack selection reads, which for a lightweight emitter row are its bindings. */
 	TArray<FNiagaraVariableBase> GetParametersForSelection(TConstArrayView<UNiagaraStackEntry*> SelectedEntries);
 
-	/** Adds a "Jump to X Usage" submenu per parameter the selection reads. */
+	/** Adds "Jump to X" for a single parameter, otherwise "Jump To" with a submenu per parameter. */
 	NIAGARAEDITOR_API void BuildSelectionJumpMenu(FMenuBuilder& MenuBuilder, TConstArrayView<UNiagaraStackEntry*> SelectedEntries);
 
 	NIAGARAEDITOR_API bool CanJumpToUsage(TConstArrayView<UNiagaraStackEntry*> SelectedEntries);

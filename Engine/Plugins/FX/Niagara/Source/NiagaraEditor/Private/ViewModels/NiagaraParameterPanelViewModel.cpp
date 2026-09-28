@@ -1464,7 +1464,7 @@ TSharedPtr<SWidget> FNiagaraSystemToolkitParameterPanelViewModel::CreateContextM
 			MenuBuilder.AddMenuSeparator();
 
 			MenuBuilder.AddSubMenu(
-				FText::Format(LOCTEXT("JumpToUsage", "Jump to {0} Usage"), FText::FromName(SelectedItem.GetVariable().GetName())),
+				FText::Format(LOCTEXT("JumpToUsage", "Jump to {0}"), FText::FromName(SelectedItem.GetVariable().GetName())),
 				LOCTEXT("JumpToUsageToolTip", "Select a place in the stack that reads or writes this parameter."),
 				FNewMenuDelegate::CreateLambda(
 					[SystemViewModel = SystemViewModel, Parameter = FNiagaraVariableBase(SelectedItem.GetVariable())](FMenuBuilder& SubMenuBuilder)

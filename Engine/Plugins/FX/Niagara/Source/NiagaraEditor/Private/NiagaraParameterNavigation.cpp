@@ -184,6 +184,23 @@ namespace NiagaraParameterNavigationPrivate
 
 		return OutputVariables.ContainsByPredicate([&Parameter](const FNiagaraVariableBase& Output) { return MatchesParameter(Output, Parameter); });
 	}
+
+	void AddParameterSubMenus(FMenuBuilder& MenuBuilder, TSharedRef<FNiagaraSystemViewModel> SystemViewModel, TConstArrayView<FNiagaraVariableBase> Parameters)
+	{
+		for (const FNiagaraVariableBase& Parameter : Parameters)
+		{
+			MenuBuilder.AddSubMenu(
+				FText::FromName(Parameter.GetName()),
+				LOCTEXT("ParameterUsagesToolTip", "Select a place in the stack that reads or writes this parameter."),
+				FNewMenuDelegate::CreateLambda(
+					[SystemViewModel, Parameter](FMenuBuilder& SubMenuBuilder)
+					{
+						FNiagaraParameterNavigation::BuildUsageMenu(SubMenuBuilder, SystemViewModel, Parameter);
+					}
+				)
+			);
+		}
+	}
 }
 
 FText FNiagaraParameterUsageLocation::GetDisplayText() const
@@ -412,6 +429,8 @@ TArray<FNiagaraVariableBase> FNiagaraParameterNavigation::GetParametersForSelect
 
 void FNiagaraParameterNavigation::BuildSelectionJumpMenu(FMenuBuilder& MenuBuilder, TConstArrayView<UNiagaraStackEntry*> SelectedEntries)
 {
+	using namespace NiagaraParameterNavigationPrivate;
+
 	const TArray<FNiagaraVariableBase> Parameters = GetParametersForSelection(SelectedEntries);
 	if (Parameters.IsEmpty())
 	{
@@ -419,16 +438,32 @@ void FNiagaraParameterNavigation::BuildSelectionJumpMenu(FMenuBuilder& MenuBuild
 	}
 
 	TSharedRef<FNiagaraSystemViewModel> SystemViewModel = SelectedEntries[0]->GetSystemViewModel();
-	for (const FNiagaraVariableBase& Parameter : Parameters)
+	if (Parameters.Num() == 1)
 	{
+		const FNiagaraVariableBase& Parameter = Parameters[0];
 		MenuBuilder.AddSubMenu(
-			FText::Format(LOCTEXT("JumpToParameterUsage", "Jump to {0} Usage"), FText::FromName(Parameter.GetName())),
-			LOCTEXT("JumpToParameterUsageToolTip", "Select a place in the stack that reads or writes this parameter."),
-			FNewMenuDelegate::CreateLambda([SystemViewModel, Parameter](FMenuBuilder& SubMenuBuilder)
+			FText::Format(LOCTEXT("JumpToParameter", "Jump to {0}"), FText::FromName(Parameter.GetName())),
+			LOCTEXT("JumpToParameterToolTip", "Select a place in the stack that reads or writes this parameter."),
+			FNewMenuDelegate::CreateLambda(
+				[SystemViewModel, Parameter](FMenuBuilder& SubMenuBuilder)
 				{
 					BuildUsageMenu(SubMenuBuilder, SystemViewModel, Parameter);
-				}));
+				}
+			)
+		);
+		return;
 	}
+
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("JumpToParameters", "Jump To"),
+		LOCTEXT("JumpToParametersToolTip", "Select a place in the stack that reads or writes one of the parameters this row uses."),
+		FNewMenuDelegate::CreateLambda(
+			[SystemViewModel, Parameters](FMenuBuilder& SubMenuBuilder)
+			{
+				AddParameterSubMenus(SubMenuBuilder, SystemViewModel, Parameters);
+			}
+		)
+	);
 }
 
 bool FNiagaraParameterNavigation::CanJumpToUsage(TConstArrayView<UNiagaraStackEntry*> SelectedEntries)
@@ -485,7 +520,9 @@ void FNiagaraParameterNavigation::JumpToUsage(TConstArrayView<UNiagaraStackEntry
 	}
 	else
 	{
-		BuildSelectionJumpMenu(MenuBuilder, SelectedEntries);
+		MenuBuilder.BeginSection("Usages", LOCTEXT("JumpToSection", "Jump To"));
+		AddParameterSubMenus(MenuBuilder, SystemViewModel, Parameters);
+		MenuBuilder.EndSection();
 	}
 
 	// Parented to the focused stack widget so the menu dismisses with it.
