@@ -1222,11 +1222,11 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 	CreateFilters(Filters);
 	TArray<TSharedPtr<FTedsCompositeHierarchyViewerOption>> Options;
 	// Adds a "Show" toggle that reads/writes a boolean field on UEntityPrefabEditorSettings and applies the value to the filter node.
-	auto AddShowToggle = [&Options](FText Label, FText Tooltip, bool UEntityPrefabEditorSettings::* SettingField, TFunction<void(bool)> ApplyToFilter) -> void
+	auto AddShowToggle = [&Options](FText Label, FText Tooltip, bool UEntityPrefabEditorSettings::* SettingField, TFunction<void(bool)> ApplyToFilter) -> TSharedRef<FTedsCompositeHierarchyViewerOption>
 	{
 		const bool bInitialIsVisible = GetDefault<UEntityPrefabEditorSettings>()->*SettingField;
 
-		TSharedPtr<FTedsCompositeHierarchyViewerOption> Option = MakeShared<FTedsCompositeHierarchyViewerOption>(
+		TSharedRef<FTedsCompositeHierarchyViewerOption> Option = MakeShared<FTedsCompositeHierarchyViewerOption>(
 			MoveTemp(Label),
 			MoveTemp(Tooltip),
 			FTedsCompositeHierarchyViewerOption::EOptionCategories::Show,
@@ -1244,10 +1244,11 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 			ApplyToFilter(bShow);
 		});
 
-		Options.Add(MoveTemp(Option));
+		Options.Add(Option);
+		return Option;
 	};
 
-	AddShowToggle(
+	TSharedRef<FTedsCompositeHierarchyViewerOption> ShowComponentsOption = AddShowToggle(
 		LOCTEXT("ShowComponents", "Show Components"),
 		LOCTEXT("ShowComponentsToolTip", "Show components in the TEDS outliner"),
 		&UEntityPrefabEditorSettings::bShowComponentsInOutliner,
@@ -1265,7 +1266,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 			PrefabEditorWorldNode->RefreshVisibility();
 		});
 
-	AddShowToggle(
+	TSharedRef<FTedsCompositeHierarchyViewerOption> ShowRemovedComponentsOption = AddShowToggle(
 		LOCTEXT("ShowRemovedComponents", "Show Removed Components"),
 		LOCTEXT("ShowRemovedComponentsToolTip", "Show ghost rows for components removed from this prefab instance."),
 		&UEntityPrefabEditorSettings::bShowRemovedComponentsInOutliner,
@@ -1273,6 +1274,16 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 		{
 			PrefabEditorWorldNode->RefreshVisibility();
 		});
+
+	// Removed components should be auto-hidden when normal component visibility is toggled off
+	ShowComponentsOption->OnToggle().AddLambda([ShowRemovedComponentsOption](bool bShow)
+	{
+		// Users are allowed to manually re-enable them while components are disabled if desired
+		if (!bShow && ShowRemovedComponentsOption->IsActive())
+		{
+			ShowRemovedComponentsOption->ToggleIsActive();
+		}
+	});
 
 	const bool bInitialShowParentRowsWhenFiltered = GetDefault<UEntityPrefabEditorSettings>()->bShowParentRowsWhenFiltered;
 	{
