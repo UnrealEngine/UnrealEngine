@@ -60,7 +60,7 @@ private:
 
 	bool ResolveFunctionAndObject(FNetSerializationContext& Context);
 
-	bool IsServerAllowedToExecuteRPC(FNetSerializationContext& Context) const;
+	bool IsServerAllowedToExecuteRPC(FNetSerializationContext& Context, const UObject& TargetObject) const;
 
 private:
 

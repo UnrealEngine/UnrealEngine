@@ -603,7 +603,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 			return;
 		}
 
-		if (!IsServerAllowedToExecuteRPC(Context))
+		if (!IsServerAllowedToExecuteRPC(Context, *Object))
 		{
 			UE_LOGF(LogIrisRpc, Verbose, "Rejected %ls RPC function %ls due to target not being owned by the connection. %ls : %ls", (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName()); 
 			return;
@@ -663,6 +663,15 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		}
 	}
 
+	// The FunctionLocator references the super function, so look up the actual one to support BP overrides and reject unexpected target types
+	const UFunction* ActualFunction = Object->FindFunction(Function->GetFName());
+	if (ActualFunction == nullptr || !Object->IsA(Function->GetOwnerClass()))
+	{
+		UE_LOGF(LogIrisRpc, Verbose, "Rejected RPC function %ls due to target object %ls not being an instance of the function's class %ls.",
+			ToCStr(Function->GetName()), *Object->GetFullName(), *GetNameSafe(Function->GetOwnerClass()));
+		return;
+	}
+
 	// Setup function parameters
 	uint8* FunctionParameters = nullptr;
 	if (Function->ParmsSize > 0)
@@ -696,14 +705,6 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		}
 		
 		FReplicationStateOperations::Dequantize(Context, FunctionParameters, QuantizedBlobState.GetStateBuffer(), BlobDescriptor);
-	}
-
-	// Since the replicated FunctionLocator references the SuperFunction, we must lookup the actual function to call from the target object to properly support BP derived functions.
-	// See: JIRA: UE-220400
-	const UFunction* ActualFunction = Object->FindFunction(Function->GetFName());
-	if (ActualFunction == nullptr)
-	{
-		ActualFunction = Function;
 	}
 
 	// Forward function
@@ -752,15 +753,37 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 	}
 }
 
-bool FNetRPC::IsServerAllowedToExecuteRPC(FNetSerializationContext& Context) const
+bool FNetRPC::IsServerAllowedToExecuteRPC(FNetSerializationContext& Context, const UObject& TargetObject) const
 {
 	const FNetRefHandle Handle = NetObjectReference.GetRefHandle();
 	const UReplicationSystem* ReplicationSystem = Context.GetInternalContext()->ReplicationSystem;
 
 	const uint32 OwningConnectionId = ReplicationSystem->GetOwningNetConnection(Handle);
 	const uint32 ExecutingConnectionId = Context.GetLocalConnectionId();
-	const bool bTargetIsOwnedByConnection = OwningConnectionId == ExecutingConnectionId;
-	return bTargetIsOwnedByConnection;
+	if (OwningConnectionId != ExecutingConnectionId)
+	{
+		return false;
+	}
+
+	// A distinct target must belong to the owned root
+	if (TargetObjectReference.IsValid() && TargetObjectReference != NetObjectReference)
+	{
+		const FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+		const FInternalNetRefIndex RootObjectIndex = NetRefHandleManager.GetRootObjectInternalIndexOfAnyObject(NetRefHandleManager.GetInternalIndex(Handle));
+
+		// Replicated targets referenced by handle alone must be subobjects of the root
+		const FInternalNetRefIndex TargetObjectIndex = NetRefHandleManager.GetInternalIndex(TargetObjectReference.GetRefHandle());
+		if (TargetObjectIndex != InvalidInternalNetRefIndex && !TargetObjectReference.GetPathToken().IsValid())
+		{
+			return NetRefHandleManager.GetRootObjectInternalIndexOfSubObject(TargetObjectIndex) == RootObjectIndex;
+		}
+
+		// Other targets, such as non-replicated default subobjects, must be outered to the root
+		const UObject* RootObject = NetRefHandleManager.GetReplicatedObjectInstance(RootObjectIndex);
+		return RootObject != nullptr && TargetObject.IsInOuter(RootObject);
+	}
+
+	return true;
 }
 
 static bool NetRPC_GetFunctionLocator(const UReplicationSystem* ReplicationSystem, const FNetObjectReference& ObjectReference, const UFunction* Function, FNetRPC::FFunctionLocator& OutFunctionLocator, const FReplicationStateMemberFunctionDescriptor*& OutFunctionDescriptor)
