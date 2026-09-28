@@ -1839,7 +1839,21 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 	{
 		const int32 DepthA = A ? DepthMap.FindRef(A) : MAX_int32;
 		const int32 DepthB = B ? DepthMap.FindRef(B) : MAX_int32;
-		return DepthA < DepthB;
+		if (DepthA != DepthB || !A || !B)
+		{
+			return DepthA < DepthB;
+		}
+
+		// Actors that are not child actors keep their order and come first; child actors follow in name order. The
+		// order construction scripts recreate child actors in depends on which of them a load deferred until static
+		// meshes had compiled, so a cook that kept it would save a different order from one process to the next.
+		const bool bChildActorA = A->IsChildActor();
+		const bool bChildActorB = B->IsChildActor();
+		if (bChildActorA != bChildActorB)
+		{
+			return !bChildActorA;
+		}
+		return bChildActorA && A->GetFName().Compare(B->GetFName()) < 0;
 	};
 
 	const double StableSortStartTime = FPlatformTime::Seconds();
