@@ -381,6 +381,11 @@ public:
 		TrackModelDelegates.RemoveAll([=](const FOnCreateTrackModel& Delegate) { return Delegate.GetHandle() == InHandle; });
 	}
 
+	virtual TArrayView<const FOnCreateTrackModel> GetTrackModelDelegates() const override
+	{
+		return TrackModelDelegates;
+	}
+
 	virtual FDelegateHandle RegisterOutlinerColumn(FOnCreateOutlinerColumn InCreator) override {
 		OutlinerColumnDelegates.Add(InCreator);
 		return OutlinerColumnDelegates.Last().GetHandle();
