@@ -4,8 +4,21 @@
 
 namespace UE::StylusInput::Private
 {
+	void RegisterModularFeature();
+	void UnregisterModularFeature();
+
 	class FStylusInputModule : public IModuleInterface
 	{
+	public:
+		virtual void StartupModule() override
+		{
+			RegisterModularFeature();
+		}
+
+		virtual void ShutdownModule() override
+		{
+			UnregisterModularFeature();
+		}
 	};
 }
 

@@ -1,9 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+// Header-only module: no STYLUSINPUTTYPES_API, no out-of-line definitions, no dependency other than Core.
+// Consumers may reference this module through an include path alone (Public/PrivateIncludePathModuleNames, no link);
+// see StylusInput/README.md, "Dependencies".
+
 #pragma once
 
 #include <type_traits>
 #include <Containers/UnrealString.h>
+#include <Math/IntRect.h>
 
 namespace UE::StylusInput
 {
