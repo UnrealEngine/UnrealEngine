@@ -25,6 +25,15 @@
 //  - Undo:                      pre-undo bounds win and dead or foreign resources brought back by the undo are dropped before the leaf reacts
 //  - PreviewSave:               saving in preview mode writes the loaded content and leaves the live preview content untouched
 //
+// Execution (the leaf runs through the shared adapter on a bare executor hosted by a subsystem double):
+//  - Execution::Generate:           an accepted request is notified once, refuses re-entry, completes with the output retained and bounds recorded
+//  - Execution::Regenerate:         only a forced request regenerates; it soft-cleans first, chains after it and swaps the retained output
+//  - Execution::CancelAndRecover:   cancelling aborts exactly once, leaves the component clean and a later request generates again
+//  - Execution::Cleanup:            scheduled and immediate cleanup drop the generated state and release the output; nothing to clean is refused
+//  - Execution::Chaining:           cleanup requested during generation runs after it; generation requested during cleanup runs after it
+//  - Execution::AbortWithoutBounds: invalid bounds abort before any task is accepted and never notify a start
+//  - Execution::NotOperational:     no subsystem or no graph refuses both generation and cleanup silently
+//
 // Undo, PreviewSave and the preview/callback half of Reconstruction need WITH_EDITOR; PCGTests builds without it, so they only run in an
 // editor-enabled test build.
 // =============================================================================
@@ -39,6 +48,7 @@
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
+#include "PCGNode.h"
 #include "PCGParamData.h"
 #include "PCGTestsCommon.h"
 #include "Helpers/PCGHelpers.h"
@@ -53,10 +63,20 @@
 class FPCGComponentBaseTest : public PCGTests::FPCGBaseTestWithBasicContext
 {
 public:
+	inline static const FString GeneratedTag = TEXT("Generated");
+
 	FPCGComponentBaseTest()
 	{
 		Actor = NewObject<AActor>();
 		Leaf = NewObject<UPCGComponentBaseTestLeaf>(Actor);
+	}
+
+	virtual ~FPCGComponentBaseTest() override
+	{
+		if (Subsystem)
+		{
+			Subsystem->Shutdown();
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -71,6 +91,41 @@ public:
 		TaggedData.Pin = PCGPinConstants::DefaultOutputLabel;
 		TaggedData.bIsUsedMultipleTimes = bIsUsedMultipleTimes;
 		return TaggedData;
+	}
+
+	/** Gives the leaf an executor and a graph whose single node outputs one attribute set tagged GeneratedTag. */
+	void MakeExecutable()
+	{
+		Subsystem = NewObject<UPCGComponentBaseTestSubsystem>();
+		Subsystem->Initialize();
+		Leaf->ExecutionSubsystem = Subsystem;
+
+		UPCGGraph* Graph = NewObject<UPCGGraph>();
+		PCGTests::UPCGTestExecutionSettings* Settings = nullptr;
+		UPCGNode* Node = Graph->AddNodeOfType<PCGTests::UPCGTestExecutionSettings>(Settings);
+		Settings->TagToAppend = GeneratedTag;
+		Graph->AddEdge(Graph->GetInputNode(), PCGPinConstants::DefaultInputLabel, Node, PCGPinConstants::DefaultInputLabel);
+		Graph->AddEdge(Node, PCGPinConstants::DefaultOutputLabel, Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
+
+		Leaf->GetGraphInstance()->SetGraph(Graph);
+	}
+
+	// ------------------------------------------------------------------
+	// Requests, as any caller of the execution source would issue them
+	// ------------------------------------------------------------------
+
+	FPCGTaskId Generate(bool bForce = false)
+	{
+		IPCGGraphExecutionState::FGenerateParams Params;
+		Params.bEvenIfAlreadyGenerated = bForce;
+		return Leaf->GetExecutionState().Generate(Params);
+	}
+
+	FPCGTaskId Cleanup(bool bImmediate = false)
+	{
+		IPCGGraphExecutionState::FCleanupParams Params;
+		Params.bImmediate = bImmediate;
+		return Leaf->GetExecutionState().Cleanup(Params);
 	}
 
 	// ------------------------------------------------------------------
@@ -99,6 +154,25 @@ public:
 		return Found;
 	}
 
+	/** The single retained output, null when there is none or more than one. */
+	const UPCGData* GetRetainedOutput() const
+	{
+		const FPCGDataCollection& Output = Leaf->GetGeneratedGraphOutput();
+		return Output.TaggedData.Num() == 1 ? Output.TaggedData[0].Data.Get() : nullptr;
+	}
+
+	void ExpectGenerationStatuses(std::initializer_list<EPCGGenerationStatus> InExpected) const
+	{
+		REQUIRE(Subsystem != nullptr);
+		REQUIRE(Subsystem->GenerationStatuses.Num() == static_cast<int32>(InExpected.size()));
+
+		int32 Index = 0;
+		for (EPCGGenerationStatus Expected : InExpected)
+		{
+			CHECK(Subsystem->GenerationStatuses[Index++] == Expected);
+		}
+	}
+
 	static void ExpectNoErrorsOrWarnings(const PCGTests::FPCGTestsLogOutputDevice& LogCapture)
 	{
 		CHECK_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
@@ -108,6 +182,7 @@ public:
 protected:
 	AActor* Actor = nullptr;
 	UPCGComponentBaseTestLeaf* Leaf = nullptr;
+	UPCGComponentBaseTestSubsystem* Subsystem = nullptr;
 };
 
 TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::ManagedResources", "[PCG][ComponentBase][Resources]")
@@ -352,3 +427,234 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::PreviewSave", "[PCG
 	CHECK(Loaded->GetGeneratedGraphOutput().TaggedData[0].Data == PersistentOutput.Data);
 }
 #endif // WITH_EDITOR
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Generate", "[PCG][ComponentBase][Execution]")
+{
+	MakeExecutable();
+	PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/false);
+
+	const FPCGTaskId GenerationTask = Generate();
+	REQUIRE(GenerationTask != InvalidPCGTaskId);
+	CHECK(Leaf->IsGenerating());
+	CHECK(Leaf->GetGenerationTaskId() == GenerationTask);
+	CHECK(Leaf->NumGenerationStartedNotifications == 1);
+
+	// A request made while generating is refused, without a second start notification.
+	CHECK(Generate() == InvalidPCGTaskId);
+	CHECK(Leaf->NumGenerationStartedNotifications == 1);
+
+	Subsystem->TickUntilIdle();
+
+	CHECK_FALSE(Leaf->IsGenerating());
+	CHECK(Leaf->GetExecutionState().IsGenerated());
+	CHECK(Leaf->LastGeneratedBounds == Leaf->Bounds);
+	ExpectGenerationStatuses({ EPCGGenerationStatus::Completed });
+
+	// The graph output is retained by the component, tags included.
+	REQUIRE(Leaf->GetGeneratedGraphOutput().TaggedData.Num() == 1);
+	const FPCGTaggedData& Retained = Leaf->GetGeneratedGraphOutput().TaggedData[0];
+	REQUIRE(Retained.Data != nullptr);
+	CHECK(Retained.Data->GetOuter() == Leaf);
+	CHECK(Retained.Tags.Contains(GeneratedTag));
+#if WITH_EDITOR
+	CHECK(Leaf->GetExecutionState().WasGeneratedThisSession());
+#endif
+
+	ExpectNoErrorsOrWarnings(LogCapture);
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Regenerate", "[PCG][ComponentBase][Execution]")
+{
+	MakeExecutable();
+	PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/false);
+
+	REQUIRE(Generate() != InvalidPCGTaskId);
+	Subsystem->TickUntilIdle();
+	const UPCGData* FirstOutput = GetRetainedOutput();
+	REQUIRE(FirstOutput != nullptr);
+
+	// Already generated: only a forced request goes through.
+	CHECK(Generate() == InvalidPCGTaskId);
+	ExpectGenerationStatuses({ EPCGGenerationStatus::Completed });
+
+	REQUIRE(Generate(/*bForce=*/true) != InvalidPCGTaskId);
+
+	// The previous generation is soft-cleaned first so its resources can be reused; the new generation waits for that cleanup.
+	CHECK(Leaf->IsCleaningUp());
+	CHECK(Leaf->IsGenerating());
+	CHECK(Leaf->GetExecutionState().IsGenerated());
+
+	Subsystem->TickUntilIdle();
+
+	CHECK_FALSE(Leaf->IsCleaningUp());
+	CHECK_FALSE(Leaf->IsGenerating());
+	CHECK(Leaf->GetExecutionState().IsGenerated());
+	ExpectGenerationStatuses({ EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
+
+	// The retained output was replaced and the previous one released to the transient package.
+	const UPCGData* SecondOutput = GetRetainedOutput();
+	REQUIRE(SecondOutput != nullptr);
+	CHECK(SecondOutput != FirstOutput);
+	CHECK(SecondOutput->GetOuter() == Leaf);
+	CHECK(FirstOutput->GetOuter() == GetTransientPackage());
+
+	ExpectNoErrorsOrWarnings(LogCapture);
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::CancelAndRecover", "[PCG][ComponentBase][Execution]")
+{
+	MakeExecutable();
+	PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/false);
+
+	// Cancelling an idle component does nothing.
+	Leaf->GetExecutionState().Cancel();
+	CHECK(Subsystem->GenerationStatuses.IsEmpty());
+
+	REQUIRE(Generate() != InvalidPCGTaskId);
+	Leaf->GetExecutionState().Cancel();
+
+	CHECK_FALSE(Leaf->IsGenerating());
+	CHECK_FALSE(Leaf->GetExecutionState().IsGenerated());
+	CHECK(Leaf->GetGeneratedGraphOutput().TaggedData.IsEmpty());
+	ExpectGenerationStatuses({ EPCGGenerationStatus::Aborted });
+
+	// Nothing of the cancelled generation is left to run.
+	Subsystem->TickUntilIdle();
+	ExpectGenerationStatuses({ EPCGGenerationStatus::Aborted });
+
+	// The component recovers: a new request generates normally.
+	REQUIRE(Generate() != InvalidPCGTaskId);
+	Subsystem->TickUntilIdle();
+
+	CHECK(Leaf->GetExecutionState().IsGenerated());
+	CHECK(GetRetainedOutput() != nullptr);
+	ExpectGenerationStatuses({ EPCGGenerationStatus::Aborted, EPCGGenerationStatus::Completed });
+
+	ExpectNoErrorsOrWarnings(LogCapture);
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Cleanup", "[PCG][ComponentBase][Execution]")
+{
+	MakeExecutable();
+	PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/false);
+
+	// Nothing generated: nothing to clean up.
+	CHECK(Cleanup() == InvalidPCGTaskId);
+	CHECK_FALSE(Leaf->IsCleaningUp());
+
+	REQUIRE(Generate() != InvalidPCGTaskId);
+	Subsystem->TickUntilIdle();
+	const UPCGData* Output = GetRetainedOutput();
+	REQUIRE(Output != nullptr);
+
+	SECTION("Scheduled")
+	{
+		REQUIRE(Cleanup() != InvalidPCGTaskId);
+		CHECK(Leaf->IsCleaningUp());
+		CHECK(Leaf->GetExecutionState().IsGenerated());
+
+		Subsystem->TickUntilIdle();
+	}
+
+	SECTION("Immediate")
+	{
+		CHECK(Cleanup(/*bImmediate=*/true) == InvalidPCGTaskId);
+	}
+
+	CHECK_FALSE(Leaf->IsCleaningUp());
+	CHECK_FALSE(Leaf->GetExecutionState().IsGenerated());
+	CHECK(Leaf->GetGeneratedGraphOutput().TaggedData.IsEmpty());
+	CHECK(Output->GetOuter() == GetTransientPackage());
+	ExpectGenerationStatuses({ EPCGGenerationStatus::Completed });
+
+	ExpectNoErrorsOrWarnings(LogCapture);
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Chaining", "[PCG][ComponentBase][Execution]")
+{
+	MakeExecutable();
+	PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/false);
+
+	SECTION("Cleanup requested during generation runs after it")
+	{
+		REQUIRE(Generate() != InvalidPCGTaskId);
+		REQUIRE(Cleanup() != InvalidPCGTaskId);
+		CHECK(Leaf->IsGenerating());
+		CHECK(Leaf->IsCleaningUp());
+
+		Subsystem->TickUntilIdle();
+
+		CHECK_FALSE(Leaf->GetExecutionState().IsGenerated());
+		CHECK(Leaf->GetGeneratedGraphOutput().TaggedData.IsEmpty());
+		ExpectGenerationStatuses({ EPCGGenerationStatus::Completed });
+	}
+
+	SECTION("Generation requested during cleanup runs after it")
+	{
+		REQUIRE(Generate() != InvalidPCGTaskId);
+		Subsystem->TickUntilIdle();
+		REQUIRE(Cleanup() != InvalidPCGTaskId);
+
+		// Not forced, yet accepted: the pending cleanup is about to drop the generated state.
+		REQUIRE(Generate() != InvalidPCGTaskId);
+		CHECK(Leaf->IsCleaningUp());
+
+		Subsystem->TickUntilIdle();
+
+		CHECK(Leaf->GetExecutionState().IsGenerated());
+		CHECK(GetRetainedOutput() != nullptr);
+		ExpectGenerationStatuses({ EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
+	}
+
+	CHECK_FALSE(Leaf->IsGenerating());
+	CHECK_FALSE(Leaf->IsCleaningUp());
+	ExpectNoErrorsOrWarnings(LogCapture);
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::AbortWithoutBounds", "[PCG][ComponentBase][Execution]")
+{
+	MakeExecutable();
+	Leaf->Bounds = FBox(EForceInit::ForceInit);
+
+	PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+	CHECK(Generate() == InvalidPCGTaskId);
+
+	// Nothing could be scheduled: the request ends aborted and the start is never notified.
+	CHECK_FALSE(Leaf->IsGenerating());
+	CHECK_FALSE(Leaf->GetExecutionState().IsGenerated());
+	CHECK(Leaf->NumGenerationStartedNotifications == 0);
+	CHECK_FALSE(Subsystem->IsAnyGraphCurrentlyExecuting());
+	REQUIRE_FALSE(Subsystem->GenerationStatuses.IsEmpty());
+	CHECK_FALSE(Subsystem->GenerationStatuses.Contains(EPCGGenerationStatus::Completed));
+	CHECK(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Warning));
+	CHECK(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+}
+
+TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::NotOperational", "[PCG][ComponentBase][Execution]")
+{
+	PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/false);
+
+	SECTION("Without a subsystem")
+	{
+		Leaf->GetGraphInstance()->SetGraph(NewObject<UPCGGraph>());
+	}
+
+	SECTION("Without a graph")
+	{
+		MakeExecutable();
+		Leaf->GetGraphInstance()->SetGraph(nullptr);
+	}
+
+	CHECK(Generate() == InvalidPCGTaskId);
+	CHECK(Cleanup() == InvalidPCGTaskId);
+	CHECK_FALSE(Leaf->IsGenerating());
+	CHECK_FALSE(Leaf->IsCleaningUp());
+	CHECK(Leaf->NumGenerationStartedNotifications == 0);
+
+	if (Subsystem)
+	{
+		CHECK(Subsystem->GenerationStatuses.IsEmpty());
+	}
+
+	ExpectNoErrorsOrWarnings(LogCapture);
+}

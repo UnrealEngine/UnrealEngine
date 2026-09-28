@@ -17,6 +17,7 @@
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGUnionData.h"
+#include "Graph/PCGGraphExecutor.h"
 #include "Graph/PCGGraphPerExecutionCache.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGPartitionActor.h"
@@ -101,8 +102,8 @@ namespace PCGComponent
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
+	, ExecutionState(this)
 {
-	ExecutionState.Component = this;
 	SchedulingPolicyClass = UPCGSchedulingPolicyDistanceAndDirection::StaticClass();
 
 #if WITH_EDITOR
@@ -414,13 +415,23 @@ FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger 
 
 FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, uint32 Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies)
 {
-	if (IsGenerating() || !GetSubsystem() || !ShouldGenerate(bForce, RequestedGenerationTrigger))
+	if (IsGenerating() || !ShouldGenerate(bForce, RequestedGenerationTrigger))
 	{
 		return InvalidPCGTaskId;
 	}
 
-	Modify(!IsInPreviewMode());
+	return ScheduleGeneration(bForce, Grid, Dependencies);
+}
 
+FPCGTaskId UPCGComponent::RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams)
+{
+	const uint32 Grid = InGenerateParams.bGenerateLocalSources ? PCGHiGenGrid::UninitializedGridSize() : ExecutionState.GetGenerationGridSize();
+	const EPCGComponentGenerationTrigger GenTrigger = IsManagedByRuntimeGenSystem() ? EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
+	return GenerateLocalGetTaskId(GenTrigger, InGenerateParams.bEvenIfAlreadyGenerated, Grid, InGenerateParams.Dependencies);
+}
+
+FPCGTaskId UPCGComponent::ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies)
+{
 #if WITH_EDITOR
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
 #endif // WITH_EDITOR
@@ -428,218 +439,134 @@ FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, uint32 Grid, EPCGCompone
 	// Clear prior to generation.
 	bProceduralInstancesInUse = false;
 
-	CurrentGenerationTask = GetSubsystem()->ScheduleComponent(this, Grid, bForce, Dependencies);
+	const FPCGTaskId GenerationTask = GetSubsystem()->ScheduleComponent(this, Grid, bForce, InDependencies);
 
-	if (CurrentGenerationTask != InvalidPCGTaskId)
+	if (GenerationTask != InvalidPCGTaskId)
 	{
 		ClearPerPinGeneratedOutput();
-
-#if WITH_EDITOR
-		PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(this);
-		// Notify Subsystem first
-		GetSubsystem()->OnPCGGraphStartGenerating(this);
-#endif // WITH_EDITOR
-		// Notify Delegate next
-		OnPCGGraphStartGeneratingDelegate.Broadcast(this);
-
-		PCGComponent::BroadcastDynamicDelegate(OnPCGGraphStartGeneratingExternal, this);
 	}
 
-	return CurrentGenerationTask;
+	return GenerationTask;
 }
 
-FPCGTaskId UPCGComponent::CreateGenerateTask(bool bForce, const TArray<FPCGTaskId>& Dependencies)
+void UPCGComponent::OnGenerationStarted()
 {
-	if (IsGenerating())
-	{
-		return InvalidPCGTaskId;
-	}
+	OnPCGGraphStartGeneratingDelegate.Broadcast(this);
 
-#if WITH_EDITOR
-	// TODO: Have a better way to know when we need to generate a new seed.
-	//if (bForce && bGenerated && !bDirtyGenerated)
-	//{
-	//	++Seed;
-	//}
-#endif
+	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphStartGeneratingExternal, this);
+}
 
-	// Keep track of all the dependencies
-	TArray<FPCGTaskId> AdditionalDependencies;
-	const TArray<FPCGTaskId>* AllDependencies = &Dependencies;
-
-	if (bGenerated)
-	{
-		CleanupLocal(/*bRemoveComponents=*/false, Dependencies);
-	}
-
-	if (IsCleaningUp())
-	{
-		AdditionalDependencies.Reserve(Dependencies.Num() + 1);
-		AdditionalDependencies.Append(Dependencies);
-		AdditionalDependencies.Add(CurrentCleanupTask);
-		AllDependencies = &AdditionalDependencies;
-	}
-
-	const FBox NewBounds = GetGridBounds();
-	if (!NewBounds.IsValid)
-	{
-		OnProcessGraphAborted();
-		return InvalidPCGTaskId;
-	}
-
+void UPCGComponent::PreScheduleGraphTask()
+{
 #if WITH_EDITOR
 	// No need for lock since it is not executed in parallel.
 	ChangeTracker.ResetCurrentExecution();
 #endif // WITH_EDITOR
-
-	return GetSubsystem()->ScheduleGraph(this, *AllDependencies);
 }
 
-void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated, FPCGContext* Context)
+FPCGElementPtr UPCGComponent::CreateInputElement() const
 {
-	PCGGraphExecutionLogging::LogPostProcessGraph(this);
+	return MakeShared<FPCGFetchInputElement>();
+}
 
-	LastGeneratedBounds = InNewBounds;
-
+void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, FPCGContext* Context)
+{
 	const bool bHadGeneratedOutputBefore = GeneratedGraphOutput.TaggedData.Num() > 0;
 
-	CleanupUnusedManagedResources();
-
-	ClearGraphGeneratedOutput();
+	BeginPostProcessGraph(InNewBounds);
 
 #if WITH_EDITOR
 	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/true);
 #endif
 
-	UPCGSubsystem* Subsystem = GetSubsystem();
+	RetainGeneratedOutput(Context);
 
-	if (bInGenerated)
+	if (Context && PCGComponent::CVarConvertToPointDataInPostProcessGraph.GetValueOnAnyThread())
 	{
-		bGenerated = true;
-#if WITH_EDITOR
-		bWasGeneratedThisSession = true;
-#endif
-
-		CurrentGenerationTask = InvalidPCGTaskId;
-
-		// After a successful generation, we also want to call PostGenerateFunctions
-		// if we have any. We also need a context.
-
-		if (Context)
+		// To be backward compatible with licensee code that might rely on this output being strongly typed to UPCGPointData
+		// we convert UPCGPointArrayData back to UPCGPointData. This should be a temporary solution and licensees can convert their code to use UPCGBasePointData so
+		// that it is compatible with both point data classes and disable that CVar.
+		for (FPCGTaggedData& OutputTaggedData : GeneratedGraphOutput.TaggedData)
 		{
-			// TODO: should we filter based on supported serialized types here?
-			for (const FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
+			if (const UPCGPointArrayData* PointArrayData = Cast<UPCGPointArrayData>(OutputTaggedData.Data.Get()))
 			{
-				FPCGTaggedData OutputTaggedData = TaggedData;
-				if (!RetainGeneratedOutputData(OutputTaggedData, Context))
-				{
-					continue;
-				}
+				OutputTaggedData.Data = PointArrayData->ToPointData(Context);
 
-				if (PCGComponent::CVarConvertToPointDataInPostProcessGraph.GetValueOnAnyThread())
-				{
-					// To be backward compatible with licensee code that might rely on this output being strongly typed to UPCGPointData
-					// we convert UPCGPointArrayData back to UPCGPointData. This should be a temporary solution and licensees can convert their code to use UPCGBasePointData so
-					// that it is compatible with both point data classes and disable that CVar.
-					if (const UPCGPointArrayData* PointArrayData = Cast<UPCGPointArrayData>(OutputTaggedData.Data.Get()))
-					{
-						OutputTaggedData.Data = PointArrayData->ToPointData(Context);
-
-						UE_LOGF(LogPCG, Warning, "UPCGPointArrayData was converted to UPCGPointData. Please update your code to support UPCGBasePointData if needed and set pcg.Advanced.ConvertToPointDataInPostProcessGraph to 0");
-					}
-				}
-
-				// Finally add to the generated output collection
-				GeneratedGraphOutput.TaggedData.Add(OutputTaggedData);
+				UE_LOGF(LogPCG, Warning, "UPCGPointArrayData was converted to UPCGPointData. Please update your code to support UPCGBasePointData if needed and set pcg.Advanced.ConvertToPointDataInPostProcessGraph to 0");
 			}
-
-			// If the original component is partitioned, local components have to forward
-			// their inputs, so that they can be gathered by the original component.
-			// We don't have the info on the original component here, so forward for all
-			// components.
-			Context->OutputData = Context->InputData;
-		}
-
-#if WITH_EDITOR
-		// Reset this flag to avoid re-generating on further refreshes.
-		bForceGenerateOnBPAddedToWorld = false;
-
-		bDirtyGenerated = false;
-
-		bool bEnableLocalRefreshForPCGComponentDependencies = PCGComponent::CVarEnableLocalRefreshForPCGComponentDependencies.GetValueOnAnyThread();
-
-		if (bEnableLocalRefreshForPCGComponentDependencies)
-		{
-			// We want to use only the local bounds if the original component was not executed.
-			const UPCGGraph* Graph = GraphInstance ? GraphInstance->GetGraph() : nullptr;
-			
-			if (!Graph)
-			{
-				// Should not happen normally, but because this is run after the generation, the graph could have been GC-ed (by an Undo for example).
-				// Previous behavior if we were in this state would be to go through with the total bounds.
-				bEnableLocalRefreshForPCGComponentDependencies = false;
-			}
-			else
-			{
-				const bool bOriginalExecuted = !IsPartitioned() || !Graph || (Graph->IsHierarchicalGenerationEnabled() && Graph->GetDefaultGridSize() == PCGHiGenGrid::UnboundedGridSize());
-				if (IsLocalComponent() || bOriginalExecuted)
-				{
-					LocalChangedBounds = GetTotalBounds();
-				}
-
-				if (UPCGComponent* OriginalComponent = GetOriginalComponent(); OriginalComponent != this)
-				{
-					PCG::TScopeLock Lock(OriginalComponent->LocalChangedBoundsLock);
-					OriginalComponent->LocalChangedBounds += LocalChangedBounds;
-				}
-			}
-		}
-
-		// Notify Subsystem first, if it exists
-		if (Subsystem)
-		{
-			Subsystem->OnPCGGraphGenerated(this, bEnableLocalRefreshForPCGComponentDependencies ? LocalChangedBounds : TOptional<FBox>{});
-		}
-#endif
-
-		// Notify Delegate next
-		OnPCGGraphGeneratedDelegate.Broadcast(this);
-
-#if WITH_EDITOR
-		UpdateDynamicTracking();
-#endif // WITH_EDITOR
-
-		if (IsValidChecked(this) && Context)
-		{
-			CallPostGenerateFunctions(Context);
-		}
-
-		// If Generate function made the component invalid for whatever reason, we re-check if this is valid.
-		if (IsValidChecked(this))
-		{
-			PCGComponent::BroadcastDynamicDelegate(OnPCGGraphGeneratedExternal, this);
 		}
 	}
 
-	// Trigger notification - will be used by other tracking mechanisms
 #if WITH_EDITOR
-	const bool bHasGeneratedOutputAfter = GeneratedGraphOutput.TaggedData.Num() > 0;
+	// Reset this flag to avoid re-generating on further refreshes.
+	bForceGenerateOnBPAddedToWorld = false;
 
-	if (IsValidChecked(this) && (bHasGeneratedOutputAfter || bHadGeneratedOutputBefore))
+	bDirtyGenerated = false;
+
+	bool bEnableLocalRefreshForPCGComponentDependencies = PCGComponent::CVarEnableLocalRefreshForPCGComponentDependencies.GetValueOnAnyThread();
+
+	if (bEnableLocalRefreshForPCGComponentDependencies)
 	{
-		FProperty* GeneratedOutputProperty = FindFProperty<FProperty>(UPCGComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UPCGComponent, GeneratedGraphOutput));
-		check(GeneratedOutputProperty);
-		FPropertyChangedEvent GeneratedOutputChangedEvent(GeneratedOutputProperty, EPropertyChangeType::ValueSet);
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, GeneratedOutputChangedEvent);
+		// We want to use only the local bounds if the original component was not executed.
+		const UPCGGraph* Graph = GraphInstance ? GraphInstance->GetGraph() : nullptr;
+
+		if (!Graph)
+		{
+			// Should not happen normally, but because this is run after the generation, the graph could have been GC-ed (by an Undo for example).
+			// Previous behavior if we were in this state would be to go through with the total bounds.
+			bEnableLocalRefreshForPCGComponentDependencies = false;
+		}
+		else
+		{
+			const bool bOriginalExecuted = !IsPartitioned() || !Graph || (Graph->IsHierarchicalGenerationEnabled() && Graph->GetDefaultGridSize() == PCGHiGenGrid::UnboundedGridSize());
+			if (IsLocalComponent() || bOriginalExecuted)
+			{
+				LocalChangedBounds = GetTotalBounds();
+			}
+
+			if (UPCGComponent* OriginalComponent = GetOriginalComponent(); OriginalComponent != this)
+			{
+				PCG::TScopeLock Lock(OriginalComponent->LocalChangedBoundsLock);
+				OriginalComponent->LocalChangedBounds += LocalChangedBounds;
+			}
+		}
+	}
+
+	// Notify Subsystem first, if it exists
+	if (UPCGSubsystem* Subsystem = GetSubsystem())
+	{
+		Subsystem->OnPCGGraphGenerated(this, bEnableLocalRefreshForPCGComponentDependencies ? LocalChangedBounds : TOptional<FBox>{});
+	}
+#endif
+
+	// Notify Delegate next
+	OnPCGGraphGeneratedDelegate.Broadcast(this);
+
+#if WITH_EDITOR
+	UpdateDynamicTracking();
+#endif // WITH_EDITOR
+
+	if (IsValidChecked(this) && Context)
+	{
+		CallPostGenerateFunctions(Context);
+	}
+
+	// If Generate function made the component invalid for whatever reason, we re-check if this is valid.
+	if (IsValidChecked(this))
+	{
+		PCGComponent::BroadcastDynamicDelegate(OnPCGGraphGeneratedExternal, this);
+	}
+
+#if WITH_EDITOR
+	if (IsValidChecked(this))
+	{
+		BroadcastGeneratedOutputChanged(bHadGeneratedOutputBefore);
 	}
 
 	StopGenerationInProgress();
 #endif
 
-	if (Subsystem)
-	{
-		Subsystem->OnPCGSourceGenerationDone(IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
-	}
+	NotifyGenerationDone(EPCGGenerationStatus::Completed);
 
 #if WITH_EDITOR
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
@@ -702,7 +629,7 @@ void UPCGComponent::CallPostGenerateFunctions(FPCGContext* Context) const
 void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 {
 	CurrentCleanupTask = InvalidPCGTaskId;
-	
+
 	if (!bRemoveComponents)
 	{
 		// If we didn't remove components, it's a shallow cleanup before generating, so early out here.
@@ -731,13 +658,7 @@ void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 #if WITH_EDITOR
 	bDirtyGenerated = false;
 
-	if (bHadGeneratedGraphOutput)
-	{
-		FProperty* GeneratedOutputProperty = FindFProperty<FProperty>(UPCGComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UPCGComponent, GeneratedGraphOutput));
-		check(GeneratedOutputProperty);
-		FPropertyChangedEvent GeneratedOutputChangedEvent(GeneratedOutputProperty, EPropertyChangeType::ValueSet);
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, GeneratedOutputChangedEvent);
-	}
+	BroadcastGeneratedOutputChanged(bHadGeneratedGraphOutput);
 #endif
 
 	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphCleanedExternal, this);
@@ -745,11 +666,6 @@ void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 
 void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
-	if (!bQuiet)
-	{
-		UE_LOGF(LogPCG, Warning, "Process Graph was called but aborted, check for errors in log if you expected a result.");
-	}
-
 #if WITH_EDITOR
 	// On abort, there may be ignores still registered, silently remove these.
 	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/false);
@@ -757,25 +673,17 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
 #endif
 
-	if (bCleanupUnusedResources)
-	{
-		CleanupUnusedManagedResources();
-	}
-
-	CurrentGenerationTask = InvalidPCGTaskId;
-	CurrentCleanupTask = InvalidPCGTaskId; // this is needed to support cancellation
-
-	UPCGSubsystem* Subsystem = GetSubsystem();
+	AbortExecution(bQuiet, bCleanupUnusedResources);
 
 #if WITH_EDITOR
 	CurrentRefreshTask = InvalidPCGTaskId;
-	// Implementation note: while it may seem logical to clear the bDirtyGenerated flag here, 
+	// Implementation note: while it may seem logical to clear the bDirtyGenerated flag here,
 	// the component is still considered dirty if we aborted processing, hence it should stay this way.
 
 	StopGenerationInProgress();
 
 	// Notify Subsystem first
-	if (Subsystem)
+	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
 		Subsystem->OnPCGGraphCancelled(this);
 	}
@@ -784,10 +692,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	// Notify Delegate next
 	OnPCGGraphCancelledDelegate.Broadcast(this);
 
-	if (Subsystem)
-	{
-		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
-	}
+	NotifyGenerationDone(EPCGGenerationStatus::Aborted);
 
 	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphCancelledExternal, this);
 }
@@ -947,38 +852,35 @@ void UPCGComponent::CleanupLocal(bool bRemoveComponents)
 
 FPCGTaskId UPCGComponent::CleanupLocal(bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
 {
-	UPCGSubsystem* Subsystem = GetSubsystem();
-
-	if (!Subsystem || IsCleaningUp())
-	{
-		return InvalidPCGTaskId;
-	}
-
-	const FPCGManagedResourceConstContainerHelper ContainerHelper(this);
-	const bool bNeedsLocalCleanup = bGenerated || IsGenerating() || !ContainerHelper.IsEmpty();
-	if (!bNeedsLocalCleanup && Subsystem->GetPCGComponentPartitionActorMappings(this).IsEmpty())
-	{
-		return InvalidPCGTaskId;
-	}
-
-	PCGGeneratedResourcesLogging::LogCleanupLocal(this, bRemoveComponents);
-
-	Modify(!IsInPreviewMode() && bNeedsLocalCleanup);
-
-#if WITH_EDITOR
-	ExtraCapture.ResetCapturedMessages();
-#endif
-
-	CurrentCleanupTask = Subsystem->ScheduleCleanup(this, bRemoveComponents, Dependencies);
-	return CurrentCleanupTask;
+	return ScheduleCleanup(bRemoveComponents, Dependencies);
 }
 
-void UPCGComponent::CancelGeneration()
+FPCGTaskId UPCGComponent::RequestCleanup(const IPCGGraphExecutionState::FCleanupParams& InCleanupParams)
 {
-	if (CurrentGenerationTask != InvalidPCGTaskId && GetSubsystem())
+	if (InCleanupParams.bImmediate)
 	{
-		GetSubsystem()->CancelGeneration(this);
+		CleanupLocalImmediate(InCleanupParams.bReleaseManagedResources, InCleanupParams.bCleanupLocalSources);
+		return InvalidPCGTaskId;
 	}
+
+	// Partitioned components will always cleanup their LCs, so warn if that option is toggled off
+	if (!InCleanupParams.bCleanupLocalSources && IsPartitioned())
+	{
+		UE_LOGF(LogPCG, Warning, "Tried to schedule cleanup on a partitioned original execution source with bCleanupLocalSources=false, but that is not supported. Local components will be cleaned up.");
+	}
+
+	return CleanupLocal(InCleanupParams.bReleaseManagedResources, InCleanupParams.Dependencies);
+}
+
+FPCGTaskId UPCGComponent::ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies)
+{
+	return GetSubsystem()->ScheduleCleanup(this, bReleaseManagedResources, InDependencies);
+}
+
+bool UPCGComponent::HasLocalSourcesToCleanup()
+{
+	UPCGSubsystem* Subsystem = GetSubsystem();
+	return Subsystem && !Subsystem->GetPCGComponentPartitionActorMappings(this).IsEmpty();
 }
 
 void UPCGComponent::NotifyPropertiesChangedFromBlueprint()
@@ -1421,12 +1323,9 @@ bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params
 
 void UPCGComponent::CleanupLocalImmediate(bool bRemoveComponents, bool bCleanupLocalComponents)
 {
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	PCGGeneratedResourcesLogging::LogCleanupLocalImmediate(this, bRemoveComponents, ContainerHelper.GetManagedResourcesCopy());
-
 	UPCGSubsystem* Subsystem = GetSubsystem();
 
-	// Cleanup Local should work even if we don't have any subsytem. In cook (or in other places), if Cleanup is necessary, we need to make sure to 
+	// Cleanup Local should work even if we don't have any subsytem. In cook (or in other places), if Cleanup is necessary, we need to make sure to
 	// cleanup the managed resources on the component even if we don't have a subsystem. If we don't have a subsystem, assume we are unbounded.
 	bool bHasUnbounded = true;
 
@@ -1436,63 +1335,13 @@ void UPCGComponent::CleanupLocalImmediate(bool bRemoveComponents, bool bCleanupL
 		ensure(PCGHelpers::GetGenerationGridSizes(GetGraph(), Subsystem->GetPCGWorldActor(), GridSizes, bHasUnbounded));
 	}
 
-	// Cancels generation of this component if there is an ongoing generation in progress.
-	CancelGeneration();
-
-	ContainerHelper.Cleanup(bRemoveComponents);
-
-	PostCleanupGraph(bRemoveComponents);
+	CleanupImmediate(bRemoveComponents);
 
 	// If the component is partitioned, we will forward the calls to its local components.
 	if (Subsystem && bCleanupLocalComponents && IsPartitioned())
 	{
 		Subsystem->CleanupLocalComponentsImmediate(this, bRemoveComponents);
 	}
-
-	PCGGeneratedResourcesLogging::LogCleanupLocalImmediateFinished(this, ContainerHelper.GetManagedResourcesCopy());
-}
-
-FPCGTaskId UPCGComponent::CreateCleanupTask(bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
-{
-	if (GetSubsystem() && GetSubsystem()->IsGraphCacheDebuggingEnabled())
-	{
-		UE_LOGF(LogPCG, Log, "[%ls] --- CLEANUP COMPONENT ---", GetOwner() ? *GetOwner()->GetName() : TEXT("MissingComponent"));
-	}
-
-	FPCGManagedResourceContainerHelper ContainerHelper(this);
-	if ((!bGenerated && ContainerHelper.IsEmpty() && !IsGenerating()) || IsCleaningUp())
-	{
-		return InvalidPCGTaskId;
-	}
-
-	PCGGeneratedResourcesLogging::LogCreateCleanupTask(this, bRemoveComponents);
-
-	// Keep track of all the dependencies
-	TArray<FPCGTaskId> AdditionalDependencies;
-	const TArray<FPCGTaskId>* AllDependencies = &Dependencies;
-
-	if (IsGenerating())
-	{
-		AdditionalDependencies.Reserve(Dependencies.Num() + 1);
-		AdditionalDependencies.Append(Dependencies);
-		AdditionalDependencies.Add(CurrentGenerationTask);
-		AllDependencies = &AdditionalDependencies;
-	}
-
-	TSharedPtr<FPCGManagedResourceContainerHelper::FCleanupTask> ContainerCleanup = ContainerHelper.CreateCleanupTask();
-
-	auto AbortCleanup = [ContainerCleanup]()
-	{
-		ContainerCleanup->Abort();
-		return true;
-	};
-
-	auto CleanupTask = [ContainerCleanup, bRemoveComponents]()
-	{
-		return ContainerCleanup->Execute(bRemoveComponents);
-	};
-
-	return GetSubsystem()->ScheduleGeneric(CleanupTask, AbortCleanup, this, *AllDependencies);
 }
 
 void UPCGComponent::BeginPlay()
@@ -2592,11 +2441,11 @@ void UPCGComponent::RefreshSchedulingPolicy()
 
 void UPCGComponent::ExecutePreGraph(FPCGContext* InContext)
 {
+	Super::ExecutePreGraph(InContext);
+
 #if WITH_EDITOR
 	StartGenerationInProgress();
 #endif
-
-	ensureMsgf(GetGenerationTaskId() != InvalidPCGTaskId, TEXT("Component was Scheduled for generation without having its CurrentGenerationTask assigned"));
 
 	// Call getters which will create the data and cache it
 	GetActorPCGData();

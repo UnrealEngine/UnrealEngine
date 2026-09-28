@@ -3,71 +3,60 @@
 #pragma once
 
 #include "PCGComponentBase.h"
+#include "PCGComponentBaseExecutionState.h"
+#include "Subsystems/IPCGBaseSubsystem.h"
 
 #include "PCGComponentBaseTestLeaf.generated.h"
 
 class UPCGComponentBaseTestLeaf;
 
-/** Minimal execution-state adapter for the test leaf. Every query is answered from the shared base storage. */
-class FPCGComponentBaseTestLeafExecutionState : public IPCGGraphExecutionState
+/** Subsystem double: a bare graph executor the tests tick themselves, recording how each execution ended. */
+UCLASS(MinimalAPI, NotBlueprintable, NotBlueprintType, Transient, HideDropdown, meta = (Hidden))
+class UPCGComponentBaseTestSubsystem : public UObject, public IPCGBaseSubsystem
 {
-	friend class UPCGComponentBaseTestLeaf;
+	GENERATED_BODY()
 
 public:
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+	void Initialize() { InitializeBaseSubsystem(); }
+	void Shutdown() { DeinitializeBaseSubsystem(); }
+
+	/** Ticks the executor until it has no task left. */
+	PCG_API void TickUntilIdle();
+
+	//~Begin IPCGBaseSubsystem interface
+	virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus) override;
+	//~End IPCGBaseSubsystem interface
+
+	TArray<EPCGGenerationStatus> GenerationStatuses;
+};
+
+/** Adapter of the test leaf: the shared behaviour plus the knobs the tests need to drive an execution without a world. */
+class FPCGComponentBaseTestLeafExecutionState : public FPCGComponentBaseExecutionState
+{
+public:
+	FPCGComponentBaseTestLeafExecutionState() = default;
+	explicit FPCGComponentBaseTestLeafExecutionState(UPCGComponentBaseTestLeaf* InComponent);
+
 	//~Begin IPCGGraphExecutionState interface
-	virtual UPCGData* GetSelfData() const override { return nullptr; }
-	virtual int32 GetSeed() const override;
-	virtual FString GetDebugName() const override;
-	virtual UWorld* GetWorld() const override;
-	virtual UObject* GetTarget() const override;
-	virtual bool HasAuthority() const override { return true; }
-	virtual FTransform GetTransform() const override;
-	virtual FBox GetBounds() const override { return FBox(EForceInit::ForceInit); }
-	virtual UPCGGraph* GetGraph() const override;
-	virtual UPCGGraphInstance* GetGraphInstance() const override;
-	virtual void Cancel() override {}
-	virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override {}
-	virtual bool IsGenerating() const override;
-	virtual bool IsGenerated() const override;
-	virtual FBox GetGeneratedBounds() const override;
-	virtual FPCGTaskId GetGenerationTaskId() const override;
+	virtual FBox GetBounds() const override;
 	virtual bool IsInPreviewMode() const override;
-	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
-	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override;
-	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
-	virtual void OnManagedResourceAdded(UPCGManagedResource* InResource) override;
-	virtual FPCGSourceDataContainer* GetSourceDataContainer() override;
-	virtual const FPCGSourceDataContainer* GetSourceDataContainer() const override;
-
-#if PCG_PROFILING_ENABLED
-	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
-	virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
-	virtual const FPCGGraphExecutionInspection& GetInspection() const override;
-	virtual FPCGGraphExecutionInspection& GetInspection() override;
-#endif // PCG_PROFILING_ENABLED
-
-#if WITH_EDITOR
-	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override {}
-	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override {}
-	virtual bool IsRefreshInProgress() const override { return false; }
-	virtual bool WasGeneratedThisSession() const override;
-#endif // WITH_EDITOR
+	virtual IPCGBaseSubsystem* GetSubsystem() const override;
 	//~End IPCGGraphExecutionState interface
 
 private:
-	UPCGComponentBaseTestLeaf* Component = nullptr;
+	UPCGComponentBaseTestLeaf* GetLeaf() const;
 };
 
 /**
  * Test-only second actor-component leaf. Proves the shared base is usable without the legacy component's implicit-input caches,
- * generation triggers and runtime scheduling state. It is neither a Lite component nor a generation pipeline.
+ * generation triggers and runtime scheduling state. It is not a Lite component.
  */
 UCLASS(MinimalAPI, NotBlueprintable, NotBlueprintType, NotPlaceable, Transient, HideDropdown, meta = (Hidden))
 class UPCGComponentBaseTestLeaf : public UPCGComponentBase
 {
 	GENERATED_BODY()
-
-	friend class FPCGComponentBaseTestLeafExecutionState;
 
 public:
 	UPCGComponentBaseTestLeaf(const FObjectInitializer& InObjectInitializer);
@@ -94,7 +83,15 @@ public:
 	/** Stands in for an editing mode; the base only reads it through the execution state. */
 	bool bIsInPreviewMode = false;
 
+	/** Bounds reported to the executor. Invalid bounds make a generation abort before anything is scheduled. */
+	FBox Bounds = FBox(FVector(-100.0), FVector(100.0));
+
+	/** Executes the leaf in place of the world subsystem it does not have. */
+	UPROPERTY()
+	TObjectPtr<UPCGComponentBaseTestSubsystem> ExecutionSubsystem;
+
 	int32 NumGraphChangedNotifications = 0;
+	int32 NumGenerationStartedNotifications = 0;
 
 #if WITH_EDITOR
 	/** Bounds seen by RefreshAfterUndo, to verify the shared state is restored before the leaf reacts. */
@@ -103,6 +100,7 @@ public:
 
 protected:
 	virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType) override { ++NumGraphChangedNotifications; }
+	virtual void OnGenerationStarted() override { ++NumGenerationStartedNotifications; }
 #if WITH_EDITOR
 	virtual void RefreshAfterUndo() override { BoundsAtRefreshAfterUndo = LastGeneratedBounds; }
 #endif

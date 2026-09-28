@@ -236,9 +236,6 @@ public:
 	UFUNCTION(BlueprintCallable, NetMulticast, Reliable, Category = PCG)
 	UE_API void Cleanup(bool bRemoveComponents);
 
-	/** Cancels in-progress generation */
-	UE_API void CancelGeneration();
-
 	/** Notify properties changed, used in runtime cases, will dirty & trigger a regeneration if needed */
 	UFUNCTION(BlueprintCallable, Category = PCG)
 	UE_API void NotifyPropertiesChangedFromBlueprint();
@@ -562,8 +559,6 @@ private:
 	uint32 RuntimeGridDescriptorHash = 0;
 
 private:
-	void ExecutePreGraph(FPCGContext* InContext);
-
 	UE_API UPCGData* CreatePCGData() const;
 	UE_API UPCGData* CreateInputPCGData() const;
 	UE_API UPCGData* CreateActorPCGData() const;
@@ -573,19 +568,25 @@ private:
 
 	UE_API bool ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger RequestedGenerationTrigger) const;
 
-	/* Internal call that allows to delay a Generate/Cleanup call, chain with dependencies and keep track of the task id created. This task id is also returned. */
+	/* Applies the trigger policy to a generation request, then schedules it through the shared mechanics. Returns the generation task id. */
 	UE_API FPCGTaskId GenerateInternal(bool bForce, uint32 Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies);
 
-	/* Internal call to create tasks to generate the component. If there is nothing to do, an invalid task id will be returned. Should only be used by the subsystem. */
-	UE_API FPCGTaskId CreateGenerateTask(bool bForce, const TArray<FPCGTaskId>& Dependencies);
+	/** ~Begin UPCGComponentBase interface */
+	virtual FPCGTaskId RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams) override;
+	virtual FPCGTaskId RequestCleanup(const IPCGGraphExecutionState::FCleanupParams& InCleanupParams) override;
+	virtual FPCGTaskId ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies) override;
+	virtual FPCGTaskId ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies) override;
+	virtual bool HasLocalSourcesToCleanup() override;
+	virtual FPCGElementPtr CreateInputElement() const override;
+	virtual void ExecutePreGraph(FPCGContext* InContext) override;
+	virtual void PreScheduleGraphTask() override;
+	virtual void OnGenerationStarted() override;
+	virtual void PostProcessGraph(const FBox& InNewBounds, FPCGContext* InContext) override;
+	virtual void PostCleanupGraph(bool bRemoveComponents) override;
+	virtual void OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources) override;
+	/** ~End UPCGComponentBase interface */
 
-	/* Internal call to create tasks to cleanup the component. If there is nothing to do, an invalid task id will be returned. Should only be used by the subsystem. */
-	UE_API FPCGTaskId CreateCleanupTask(bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies);
-
-	UE_API void PostProcessGraph(const FBox& InNewBounds, bool bInGenerated, FPCGContext* Context);
 	UE_API void CallPostGenerateFunctions(FPCGContext* Context) const;
-	UE_API void PostCleanupGraph(bool bRemoveComponents);
-	UE_API void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
 	UE_API bool MoveResourcesToNewActor(const FPCGMoveResourceParams& Params, bool bCreateChild);
 
 	UE_API void RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);

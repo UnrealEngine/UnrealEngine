@@ -81,6 +81,7 @@ class UPCGSubsystem : public UTickableWorldSubsystem, public IPCGBaseSubsystem
 
 public:
 	friend class UPCGComponent;
+	friend class UPCGComponentBase;
 	friend FPCGTrackingManager;
 	friend struct FPCGWorldPartitionBuilder;
 

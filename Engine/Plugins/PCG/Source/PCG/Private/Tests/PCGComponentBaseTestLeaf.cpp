@@ -2,154 +2,58 @@
 
 #include "Tests/PCGComponentBaseTestLeaf.h"
 
-#include "GameFramework/Actor.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComponentBaseTestLeaf)
 
-UPCGComponentBaseTestLeaf::UPCGComponentBaseTestLeaf(const FObjectInitializer& InObjectInitializer)
-	: Super(InObjectInitializer)
+void UPCGComponentBaseTestSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
-	ExecutionState.Component = this;
+	Super::AddReferencedObjects(InThis, Collector);
+
+#if WITH_EDITOR
+	CastChecked<UPCGComponentBaseTestSubsystem>(InThis)->IPCGBaseSubsystem::AddReferencedObjects(Collector);
+#endif
 }
 
-int32 FPCGComponentBaseTestLeafExecutionState::GetSeed() const
+void UPCGComponentBaseTestSubsystem::TickUntilIdle()
 {
-	check(Component);
-	return Component->Seed;
+	do
+	{
+		Tick();
+	} while (IsAnyGraphCurrentlyExecuting());
 }
 
-FString FPCGComponentBaseTestLeafExecutionState::GetDebugName() const
+void UPCGComponentBaseTestSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
 {
-	check(Component);
-	return Component->GetName();
+	GenerationStatuses.Add(InStatus);
+	IPCGBaseSubsystem::OnPCGSourceGenerationDone(InExecutionSource, InStatus);
 }
 
-UWorld* FPCGComponentBaseTestLeafExecutionState::GetWorld() const
+FPCGComponentBaseTestLeafExecutionState::FPCGComponentBaseTestLeafExecutionState(UPCGComponentBaseTestLeaf* InComponent)
+	: FPCGComponentBaseExecutionState(InComponent)
 {
-	check(Component);
-	return Component->GetWorld();
 }
 
-UObject* FPCGComponentBaseTestLeafExecutionState::GetTarget() const
+UPCGComponentBaseTestLeaf* FPCGComponentBaseTestLeafExecutionState::GetLeaf() const
 {
-	check(Component);
-	return Component->GetOwner();
+	return static_cast<UPCGComponentBaseTestLeaf*>(Component);
 }
 
-FTransform FPCGComponentBaseTestLeafExecutionState::GetTransform() const
+FBox FPCGComponentBaseTestLeafExecutionState::GetBounds() const
 {
-	check(Component);
-	return Component->GetOwner() ? Component->GetOwner()->GetTransform() : FTransform::Identity;
-}
-
-UPCGGraph* FPCGComponentBaseTestLeafExecutionState::GetGraph() const
-{
-	check(Component);
-	return Component->GetGraph();
-}
-
-UPCGGraphInstance* FPCGComponentBaseTestLeafExecutionState::GetGraphInstance() const
-{
-	check(Component);
-	return Component->GetGraphInstance();
-}
-
-bool FPCGComponentBaseTestLeafExecutionState::IsGenerating() const
-{
-	check(Component);
-	return Component->IsGenerating();
-}
-
-bool FPCGComponentBaseTestLeafExecutionState::IsGenerated() const
-{
-	check(Component);
-	return Component->bGenerated;
-}
-
-FBox FPCGComponentBaseTestLeafExecutionState::GetGeneratedBounds() const
-{
-	check(Component);
-	return Component->LastGeneratedBounds;
-}
-
-FPCGTaskId FPCGComponentBaseTestLeafExecutionState::GetGenerationTaskId() const
-{
-	check(Component);
-	return Component->GetGenerationTaskId();
+	return GetLeaf()->Bounds;
 }
 
 bool FPCGComponentBaseTestLeafExecutionState::IsInPreviewMode() const
 {
-	check(Component);
-	return Component->bIsInPreviewMode;
+	return GetLeaf()->bIsInPreviewMode;
 }
 
-IPCGGraphExecutionSource* FPCGComponentBaseTestLeafExecutionState::GetOriginalSource() const
+IPCGBaseSubsystem* FPCGComponentBaseTestLeafExecutionState::GetSubsystem() const
 {
-	check(Component);
-	return Component;
+	return GetLeaf()->ExecutionSubsystem ? GetLeaf()->ExecutionSubsystem.Get() : FPCGComponentBaseExecutionState::GetSubsystem();
 }
 
-FPCGManagedResourceContainer* FPCGComponentBaseTestLeafExecutionState::GetManagedResourceContainer()
+UPCGComponentBaseTestLeaf::UPCGComponentBaseTestLeaf(const FObjectInitializer& InObjectInitializer)
+	: Super(InObjectInitializer)
+	, ExecutionState(this)
 {
-	check(Component);
-	return &Component->ManagedResourceContainer;
 }
-
-FTransactionallySafeCriticalSection* FPCGComponentBaseTestLeafExecutionState::GetManagedResourceContainerLock()
-{
-	check(Component);
-	return &Component->GeneratedResourcesLock;
-}
-
-void FPCGComponentBaseTestLeafExecutionState::OnManagedResourceAdded(UPCGManagedResource* InResource)
-{
-	check(Component);
-	Component->OnManagedResourceAdded(InResource);
-}
-
-FPCGSourceDataContainer* FPCGComponentBaseTestLeafExecutionState::GetSourceDataContainer()
-{
-	check(Component);
-	return &Component->SourceDataContainer;
-}
-
-const FPCGSourceDataContainer* FPCGComponentBaseTestLeafExecutionState::GetSourceDataContainer() const
-{
-	check(Component);
-	return &Component->SourceDataContainer;
-}
-
-#if PCG_PROFILING_ENABLED
-const PCGUtils::FExtraCapture& FPCGComponentBaseTestLeafExecutionState::GetExtraCapture() const
-{
-	check(Component);
-	return Component->ExtraCapture;
-}
-
-PCGUtils::FExtraCapture& FPCGComponentBaseTestLeafExecutionState::GetExtraCapture()
-{
-	check(Component);
-	return Component->ExtraCapture;
-}
-
-const FPCGGraphExecutionInspection& FPCGComponentBaseTestLeafExecutionState::GetInspection() const
-{
-	check(Component);
-	return Component->ExecutionInspection;
-}
-
-FPCGGraphExecutionInspection& FPCGComponentBaseTestLeafExecutionState::GetInspection()
-{
-	check(Component);
-	return Component->ExecutionInspection;
-}
-#endif // PCG_PROFILING_ENABLED
-
-#if WITH_EDITOR
-bool FPCGComponentBaseTestLeafExecutionState::WasGeneratedThisSession() const
-{
-	check(Component);
-	return Component->bWasGeneratedThisSession;
-}
-#endif // WITH_EDITOR

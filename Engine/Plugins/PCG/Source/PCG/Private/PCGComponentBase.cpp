@@ -6,11 +6,15 @@
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
 #include "PCGModule.h"
+#include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
+#include "Subsystems/IPCGBaseSubsystem.h"
+#include "Utils/PCGGeneratedResourcesLogging.h"
+#include "Utils/PCGGraphExecutionLogging.h"
 
 #include "Algo/Transform.h"
 #include "Containers/Ticker.h"
@@ -26,6 +30,7 @@
 
 #if WITH_EDITOR
 #include "Misc/ITransactionObjectAnnotation.h"
+#include "UObject/UnrealType.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "UPCGComponentBase"
@@ -837,6 +842,405 @@ void UPCGComponentBase::ClearGraphGeneratedOutput(bool bClearLoadedPreviewData)
 #endif
 
 	GeneratedGraphOutput.Reset();
+}
+
+void UPCGComponentBase::CancelGeneration()
+{
+	if (IsGenerating())
+	{
+		if (IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem())
+		{
+			Subsystem->CancelGeneration(this);
+		}
+	}
+}
+
+FPCGTaskId UPCGComponentBase::ScheduleGeneration(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies)
+{
+	if (IsGenerating() || !GetExecutionState().GetSubsystem() || !GetGraph())
+	{
+		return InvalidPCGTaskId;
+	}
+
+	Modify(!GetExecutionState().IsInPreviewMode());
+
+	CurrentGenerationTask = ScheduleGenerationTasks(bForce, Grid, InDependencies);
+
+	if (CurrentGenerationTask != InvalidPCGTaskId)
+	{
+		PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(this);
+#if WITH_EDITOR
+		if (UPCGSubsystem* Subsystem = GetSubsystem())
+		{
+			Subsystem->OnPCGGraphStartGenerating(this);
+		}
+#endif // WITH_EDITOR
+		OnGenerationStarted();
+	}
+
+	return CurrentGenerationTask;
+}
+
+FPCGTaskId UPCGComponentBase::ScheduleCleanup(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies)
+{
+	if (!GetExecutionState().GetSubsystem() || IsCleaningUp())
+	{
+		return InvalidPCGTaskId;
+	}
+
+	const FPCGManagedResourceConstContainerHelper ContainerHelper(this);
+	const bool bNeedsLocalCleanup = bGenerated || IsGenerating() || !ContainerHelper.IsEmpty();
+	if (!bNeedsLocalCleanup && !HasLocalSourcesToCleanup())
+	{
+		return InvalidPCGTaskId;
+	}
+
+	PCGGeneratedResourcesLogging::LogCleanupLocal(this, bReleaseManagedResources);
+
+	Modify(!GetExecutionState().IsInPreviewMode() && bNeedsLocalCleanup);
+
+#if WITH_EDITOR
+	ExtraCapture.ResetCapturedMessages();
+#endif // WITH_EDITOR
+
+	CurrentCleanupTask = ScheduleCleanupTasks(bReleaseManagedResources, InDependencies);
+	return CurrentCleanupTask;
+}
+
+void UPCGComponentBase::CleanupImmediate(bool bReleaseManagedResources)
+{
+	FPCGManagedResourceContainerHelper ContainerHelper(this);
+	PCGGeneratedResourcesLogging::LogCleanupLocalImmediate(this, bReleaseManagedResources, ContainerHelper.GetManagedResourcesCopy());
+
+	CancelGeneration();
+	ContainerHelper.Cleanup(bReleaseManagedResources);
+	PostCleanupGraph(bReleaseManagedResources);
+
+	PCGGeneratedResourcesLogging::LogCleanupLocalImmediateFinished(this, ContainerHelper.GetManagedResourcesCopy());
+}
+
+FPCGTaskId UPCGComponentBase::CreateGenerateTask(const TArray<FPCGTaskId>& InDependencies)
+{
+	if (IsGenerating())
+	{
+		return InvalidPCGTaskId;
+	}
+
+	if (bGenerated)
+	{
+		ScheduleCleanup(/*bReleaseManagedResources=*/false, InDependencies);
+	}
+
+	TArray<FPCGTaskId> AdditionalDependencies;
+	const TArray<FPCGTaskId>* AllDependencies = &InDependencies;
+
+	if (IsCleaningUp())
+	{
+		AdditionalDependencies.Reserve(InDependencies.Num() + 1);
+		AdditionalDependencies.Append(InDependencies);
+		AdditionalDependencies.Add(CurrentCleanupTask);
+		AllDependencies = &AdditionalDependencies;
+	}
+
+	if (!GetExecutionState().GetBounds().IsValid)
+	{
+		OnProcessGraphAborted();
+		return InvalidPCGTaskId;
+	}
+
+	PreScheduleGraphTask();
+
+	IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem();
+	if (!Subsystem)
+	{
+		return InvalidPCGTaskId;
+	}
+
+	return Subsystem->ScheduleGraph(FPCGScheduleGraphParams(GetGraph(), this, /*InPreGraphElement=*/nullptr, CreateInputElement(), *AllDependencies, /*InFromStack=*/nullptr, /*bInAllowHierarchicalGeneration=*/true));
+}
+
+FPCGTaskId UPCGComponentBase::CreateCleanupTask(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies)
+{
+	IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem();
+	if (Subsystem && Subsystem->IsGraphCacheDebuggingEnabled())
+	{
+		UE_LOGF(LogPCG, Log, "[%ls] --- CLEANUP COMPONENT ---", GetOwner() ? *GetOwner()->GetName() : TEXT("MissingComponent"));
+	}
+
+	FPCGManagedResourceContainerHelper ContainerHelper(this);
+	if (!Subsystem || (!bGenerated && ContainerHelper.IsEmpty() && !IsGenerating()) || IsCleaningUp())
+	{
+		return InvalidPCGTaskId;
+	}
+
+	PCGGeneratedResourcesLogging::LogCreateCleanupTask(this, bReleaseManagedResources);
+
+	TArray<FPCGTaskId> AdditionalDependencies;
+	const TArray<FPCGTaskId>* AllDependencies = &InDependencies;
+
+	if (IsGenerating())
+	{
+		AdditionalDependencies.Reserve(InDependencies.Num() + 1);
+		AdditionalDependencies.Append(InDependencies);
+		AdditionalDependencies.Add(CurrentGenerationTask);
+		AllDependencies = &AdditionalDependencies;
+	}
+
+	TSharedPtr<FPCGManagedResourceContainerHelper::FCleanupTask> ContainerCleanup = ContainerHelper.CreateCleanupTask();
+
+	auto CleanupTask = [ContainerCleanup, bReleaseManagedResources](FPCGContext*)
+	{
+		return ContainerCleanup->Execute(bReleaseManagedResources);
+	};
+
+	auto AbortCleanup = [ContainerCleanup](FPCGContext*)
+	{
+		ContainerCleanup->Abort();
+	};
+
+	return Subsystem->ScheduleGeneric(FPCGScheduleGenericParams(CleanupTask, AbortCleanup, this, *AllDependencies));
+}
+
+FPCGTaskId UPCGComponentBase::ScheduleGenerationCompletion(FPCGTaskId InGraphTask, const TArray<FPCGTaskId>& InLocalSourceTasks)
+{
+	IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem();
+	if (!Subsystem || (InGraphTask == InvalidPCGTaskId && InLocalSourceTasks.IsEmpty()))
+	{
+		UE_LOGF(LogPCG, Error, "[ScheduleComponent] Didn't schedule any task.");
+		OnProcessGraphAborted();
+		return InvalidPCGTaskId;
+	}
+
+	// Only the graph task's output is consumed: local sources retain their own.
+	TArray<FPCGTaskId> DataDependencies;
+	if (InGraphTask != InvalidPCGTaskId)
+	{
+		DataDependencies.Add(InGraphTask);
+	}
+
+	TWeakObjectPtr<UPCGComponentBase> WeakThis(this);
+	return Subsystem->ScheduleGeneric(FPCGScheduleGenericParams([WeakThis](FPCGContext* Context)
+	{
+		if (UPCGComponentBase* Component = WeakThis.Get(); Component && IsValid(Component))
+		{
+			Component->PostProcessGraph(Component->GetExecutionState().GetBounds(), Context);
+		}
+
+		return true;
+	}, this, InLocalSourceTasks, DataDependencies, /*bInSupportBasePointDataInput=*/true));
+}
+
+FPCGTaskId UPCGComponentBase::ScheduleCleanupCompletion(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InCleanupTasks)
+{
+	TWeakObjectPtr<UPCGComponentBase> WeakThis(this);
+	auto PostCleanup = [WeakThis, bReleaseManagedResources](FPCGContext*)
+	{
+		if (UPCGComponentBase* Component = WeakThis.Get(); Component && IsValid(Component))
+		{
+			Component->PostCleanupGraph(bReleaseManagedResources);
+		}
+
+		return true;
+	};
+
+	if (InCleanupTasks.IsEmpty())
+	{
+		PostCleanup(nullptr);
+		return InvalidPCGTaskId;
+	}
+
+	IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem();
+	return Subsystem ? Subsystem->ScheduleGeneric(FPCGScheduleGenericParams(PostCleanup, this, InCleanupTasks, /*InDataDependencies=*/{}, /*bInSupportBasePointDataInput=*/false)) : InvalidPCGTaskId;
+}
+
+void UPCGComponentBase::PostProcessGraph(const FBox& InNewBounds, FPCGContext* InContext)
+{
+	const bool bHadGeneratedOutput = !GeneratedGraphOutput.TaggedData.IsEmpty();
+
+	BeginPostProcessGraph(InNewBounds);
+	RetainGeneratedOutput(InContext);
+
+#if WITH_EDITOR
+	if (UPCGSubsystem* Subsystem = GetSubsystem())
+	{
+		Subsystem->OnPCGGraphGenerated(this);
+	}
+
+	if (IsValidChecked(this))
+	{
+		BroadcastGeneratedOutputChanged(bHadGeneratedOutput);
+	}
+#endif // WITH_EDITOR
+
+	NotifyGenerationDone(EPCGGenerationStatus::Completed);
+}
+
+void UPCGComponentBase::BeginPostProcessGraph(const FBox& InNewBounds)
+{
+	PCGGraphExecutionLogging::LogPostProcessGraph(this);
+
+	LastGeneratedBounds = InNewBounds;
+
+	CleanupUnusedManagedResources();
+	ClearGraphGeneratedOutput();
+}
+
+void UPCGComponentBase::RetainGeneratedOutput(FPCGContext* InContext)
+{
+	bGenerated = true;
+#if WITH_EDITOR
+	bWasGeneratedThisSession = true;
+#endif // WITH_EDITOR
+
+	CurrentGenerationTask = InvalidPCGTaskId;
+
+	if (!InContext)
+	{
+		return;
+	}
+
+	for (const FPCGTaggedData& TaggedData : InContext->InputData.TaggedData)
+	{
+		FPCGTaggedData OutputTaggedData = TaggedData;
+		if (RetainGeneratedOutputData(OutputTaggedData, InContext))
+		{
+			GeneratedGraphOutput.TaggedData.Add(OutputTaggedData);
+		}
+	}
+
+	// Forwarded unconditionally: a local source cannot tell whether a partitioned original will gather its output.
+	InContext->OutputData = InContext->InputData;
+}
+
+void UPCGComponentBase::AbortExecution(bool bQuiet, bool bCleanupUnusedResources)
+{
+	if (!bQuiet)
+	{
+		UE_LOGF(LogPCG, Warning, "Process Graph was called but aborted, check for errors in log if you expected a result.");
+	}
+
+	if (bCleanupUnusedResources)
+	{
+		CleanupUnusedManagedResources();
+	}
+
+	CurrentGenerationTask = InvalidPCGTaskId;
+	// A cancelled generation also drops the cleanup chained to it.
+	CurrentCleanupTask = InvalidPCGTaskId;
+}
+
+void UPCGComponentBase::NotifyGenerationDone(EPCGGenerationStatus InStatus)
+{
+	if (IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem())
+	{
+		// A component discarded by a completion callback is reported as a null source.
+		Subsystem->OnPCGSourceGenerationDone(IsValidChecked(this) ? this : nullptr, InStatus);
+	}
+}
+
+#if WITH_EDITOR
+void UPCGComponentBase::BroadcastGeneratedOutputChanged(bool bHadGeneratedOutputBefore)
+{
+	if (!bHadGeneratedOutputBefore && GeneratedGraphOutput.TaggedData.IsEmpty())
+	{
+		return;
+	}
+
+	// Tracking reacts to the retained output changing like to any other property change.
+	FProperty* GeneratedOutputProperty = FindFProperty<FProperty>(UPCGComponentBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UPCGComponentBase, GeneratedGraphOutput));
+	check(GeneratedOutputProperty);
+	FPropertyChangedEvent GeneratedOutputChangedEvent(GeneratedOutputProperty, EPropertyChangeType::ValueSet);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, GeneratedOutputChangedEvent);
+}
+#endif // WITH_EDITOR
+
+void UPCGComponentBase::PostCleanupGraph(bool bReleaseManagedResources)
+{
+	CurrentCleanupTask = InvalidPCGTaskId;
+
+	// A soft cleanup only readies the resources for reuse by the generation that follows.
+	if (!bReleaseManagedResources)
+	{
+		return;
+	}
+
+	bGenerated = false;
+	const bool bHadGeneratedOutput = !GeneratedGraphOutput.TaggedData.IsEmpty();
+	ClearGraphGeneratedOutput();
+
+#if WITH_EDITOR
+	if (UPCGSubsystem* Subsystem = GetSubsystem())
+	{
+		Subsystem->OnPCGGraphCleaned(this);
+	}
+
+	BroadcastGeneratedOutputChanged(bHadGeneratedOutput);
+#endif // WITH_EDITOR
+}
+
+void UPCGComponentBase::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources)
+{
+	AbortExecution(bQuiet, bCleanupUnusedResources);
+
+#if WITH_EDITOR
+	if (UPCGSubsystem* Subsystem = GetSubsystem())
+	{
+		Subsystem->OnPCGGraphCancelled(this);
+	}
+#endif // WITH_EDITOR
+
+	NotifyGenerationDone(EPCGGenerationStatus::Aborted);
+}
+
+FPCGTaskId UPCGComponentBase::RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams)
+{
+	// A component being cleaned up is about to lose its generated state: the request is honored and chained after the cleanup.
+	if (bGenerated && !IsCleaningUp() && !InGenerateParams.bEvenIfAlreadyGenerated)
+	{
+		return InvalidPCGTaskId;
+	}
+
+	return ScheduleGeneration(InGenerateParams.bEvenIfAlreadyGenerated, PCGHiGenGrid::UninitializedGridSize(), InGenerateParams.Dependencies);
+}
+
+FPCGTaskId UPCGComponentBase::RequestCleanup(const IPCGGraphExecutionState::FCleanupParams& InCleanupParams)
+{
+	if (InCleanupParams.bImmediate)
+	{
+		CleanupImmediate(InCleanupParams.bReleaseManagedResources);
+		return InvalidPCGTaskId;
+	}
+
+	return ScheduleCleanup(InCleanupParams.bReleaseManagedResources, InCleanupParams.Dependencies);
+}
+
+FPCGTaskId UPCGComponentBase::ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies)
+{
+	return ScheduleGenerationCompletion(CreateGenerateTask(InDependencies), /*InLocalSourceTasks=*/{});
+}
+
+FPCGTaskId UPCGComponentBase::ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies)
+{
+	TArray<FPCGTaskId> CleanupTasks;
+	if (const FPCGTaskId CleanupTask = CreateCleanupTask(bReleaseManagedResources, InDependencies); CleanupTask != InvalidPCGTaskId)
+	{
+		CleanupTasks.Add(CleanupTask);
+	}
+
+	return ScheduleCleanupCompletion(bReleaseManagedResources, CleanupTasks);
+}
+
+FPCGElementPtr UPCGComponentBase::CreateInputElement() const
+{
+	return MakeShared<FPCGInputForwardingElement>(FPCGDataCollection());
+}
+
+void UPCGComponentBase::ExecutePreGraph(FPCGContext* InContext)
+{
+	ensureMsgf(GetGenerationTaskId() != InvalidPCGTaskId, TEXT("Component was Scheduled for generation without having its CurrentGenerationTask assigned"));
+
+	// Elements query the bounds from worker threads; prime the per-execution cache while on the game thread.
+	GetExecutionState().GetBounds();
 }
 
 #if WITH_EDITOR

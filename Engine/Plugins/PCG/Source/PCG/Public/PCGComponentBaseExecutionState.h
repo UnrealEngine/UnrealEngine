@@ -1,0 +1,66 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGGraphExecutionStateInterface.h"
+
+class UPCGComponentBase;
+
+/**
+ * Execution-state adapter shared by the PCG actor components.
+ */
+class FPCGComponentBaseExecutionState : public IPCGGraphExecutionState
+{
+public:
+	/** Reflection instantiates components through a helper constructor that leaves the adapter unbound; every other path binds it. */
+	FPCGComponentBaseExecutionState() = default;
+	PCG_API explicit FPCGComponentBaseExecutionState(UPCGComponentBase* InComponent);
+
+	//~Begin IPCGGraphExecutionState interface
+	virtual UPCGData* GetSelfData() const override { return nullptr; }
+	PCG_API virtual int32 GetSeed() const override;
+	PCG_API virtual FString GetDebugName() const override;
+	PCG_API virtual FTransform GetTransform() const override;
+	PCG_API virtual UWorld* GetWorld() const override;
+	PCG_API virtual UObject* GetTarget() const override;
+	PCG_API virtual bool HasAuthority() const override;
+	PCG_API virtual FBox GetBounds() const override;
+	PCG_API virtual UPCGGraph* GetGraph() const override;
+	PCG_API virtual UPCGGraphInstance* GetGraphInstance() const override;
+	PCG_API virtual void Cancel() override;
+	PCG_API virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
+	PCG_API virtual bool IsGenerating() const override;
+	PCG_API virtual bool IsGenerated() const override;
+	PCG_API virtual FBox GetGeneratedBounds() const override;
+	PCG_API virtual FPCGTaskId GetGenerationTaskId() const override;
+	PCG_API virtual FPCGTaskId Generate(const FGenerateParams& InGenerateParams) override;
+	PCG_API virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams) override;
+	PCG_API virtual void ExecutePreGraph(FPCGContext* InContext) override;
+	PCG_API virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
+	PCG_API virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override;
+	PCG_API virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
+	PCG_API virtual void OnManagedResourceAdded(UPCGManagedResource* InResource) override;
+	PCG_API virtual FPCGSourceDataContainer* GetSourceDataContainer() override;
+	PCG_API virtual const FPCGSourceDataContainer* GetSourceDataContainer() const override;
+
+	/** Actor components execute through the subsystem of their world only. */
+	PCG_API virtual IPCGBaseSubsystem* GetSubsystem() const override;
+
+#if PCG_PROFILING_ENABLED
+	PCG_API virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
+	PCG_API virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
+	PCG_API virtual const FPCGGraphExecutionInspection& GetInspection() const override;
+	PCG_API virtual FPCGGraphExecutionInspection& GetInspection() override;
+#endif // PCG_PROFILING_ENABLED
+
+#if WITH_EDITOR
+	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override {}
+	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override {}
+	virtual bool IsRefreshInProgress() const override { return false; }
+	PCG_API virtual bool WasGeneratedThisSession() const override;
+#endif // WITH_EDITOR
+	//~End IPCGGraphExecutionState interface
+
+protected:
+	UPCGComponentBase* Component = nullptr;
+};

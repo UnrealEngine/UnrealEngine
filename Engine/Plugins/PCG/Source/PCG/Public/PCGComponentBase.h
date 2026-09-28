@@ -34,6 +34,9 @@ class UPCGComponentBase : public UActorComponent, public IPCGGraphExecutionSourc
 {
 	GENERATED_BODY()
 
+	friend class FPCGComponentBaseExecutionState;
+	friend class UPCGSubsystem;
+
 public:
 	/** Subclasses must supply both overloads; the base does not allocate an execution state. */
 	virtual IPCGGraphExecutionState& GetExecutionState() override PURE_VIRTUAL(UPCGComponentBase::GetExecutionState, UE_ASSUME(false););
@@ -72,6 +75,9 @@ public:
 	UPCGGraphInstance* GetGraphInstance() const { return GraphInstance; }
 
 	PCG_API UPCGSubsystem* GetSubsystem() const;
+
+	/** Cancels the in-flight generation, if any. */
+	PCG_API void CancelGeneration();
 
 	/** Registers some managed resource to the current component. The resource must be outered to this component. */
 	PCG_API void AddToManagedResources(UPCGManagedResource* InResource);
@@ -183,6 +189,67 @@ protected:
 
 	/** Releases the retained graph output; component-owned data is re-outered to the transient package. */
 	PCG_API void ClearGraphGeneratedOutput(bool bClearLoadedPreviewData = false);
+
+	// Execution mechanics shared by the actor components. Eligibility, dispatch to local sources and input delivery are decided by the policy seams below.
+
+	/** Validates the operational state, records the task returned by ScheduleGenerationTasks and notifies the start of the generation. */
+	PCG_API FPCGTaskId ScheduleGeneration(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies);
+
+	/** Records the task returned by ScheduleCleanupTasks when there is something to clean up. */
+	PCG_API FPCGTaskId ScheduleCleanup(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies);
+
+	/** Cancels generation immediately and releases the resources without scheduling anything. */
+	PCG_API void CleanupImmediate(bool bReleaseManagedResources);
+
+	/** Schedules this component's graph. Returns InvalidTask when nothing was scheduled. */
+	PCG_API FPCGTaskId CreateGenerateTask(const TArray<FPCGTaskId>& InDependencies);
+
+	/** Schedules the release of this component's resources. Returns InvalidTask when there is nothing to clean up. */
+	PCG_API FPCGTaskId CreateCleanupTask(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies);
+
+	/** Schedules PostProcessGraph after the graph task and the local source tasks. Aborts the generation when neither was scheduled. */
+	PCG_API FPCGTaskId ScheduleGenerationCompletion(FPCGTaskId InGraphTask, const TArray<FPCGTaskId>& InLocalSourceTasks);
+
+	/** Runs PostCleanupGraph once the cleanup tasks are done, immediately when there are none. */
+	PCG_API FPCGTaskId ScheduleCleanupCompletion(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InCleanupTasks);
+
+	PCG_API virtual void PostProcessGraph(const FBox& InNewBounds, FPCGContext* InContext);
+	PCG_API virtual void PostCleanupGraph(bool bReleaseManagedResources);
+	PCG_API virtual void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
+
+	PCG_API void BeginPostProcessGraph(const FBox& InNewBounds);
+	/** Retains information from the generated output. */
+	PCG_API void RetainGeneratedOutput(FPCGContext* InContext);
+	PCG_API void AbortExecution(bool bQuiet, bool bCleanupUnusedResources);
+	PCG_API void NotifyGenerationDone(EPCGGenerationStatus InStatus);
+#if WITH_EDITOR
+	PCG_API void BroadcastGeneratedOutputChanged(bool bHadGeneratedOutputBefore);
+#endif
+
+	// Generation/Cleanup delegates to child classes to validate if a generation/cleanup is possible.
+
+	/** Generation eligibility. The default only refuses a component that is already generated and not forced. */
+	PCG_API virtual FPCGTaskId RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams);
+	PCG_API virtual FPCGTaskId RequestCleanup(const IPCGGraphExecutionState::FCleanupParams& InCleanupParams);
+
+	/** Schedules the tasks of an accepted request. The defaults execute this component alone; dispatching to local sources is a leaf policy. */
+	PCG_API virtual FPCGTaskId ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies);
+	PCG_API virtual FPCGTaskId ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies);
+
+	/** Whether a cleanup must be scheduled even when this component holds nothing, typically to reach its local sources. */
+	virtual bool HasLocalSourcesToCleanup() { return false; }
+
+	/** Element feeding the graph's input node. The default provides no input; graph parameters come from the pre-graph task regardless. */
+	PCG_API virtual FPCGElementPtr CreateInputElement() const;
+
+	/** Game-thread preparation run by the pre-graph task before any element executes. */
+	PCG_API virtual void ExecutePreGraph(FPCGContext* InContext);
+
+	/** Called right before this component's graph task is scheduled. */
+	virtual void PreScheduleGraphTask() {}
+
+	/** Called once a generation request is accepted, after the subsystem was notified. */
+	virtual void OnGenerationStarted() {}
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Settings, Instanced, meta = (NoResetToDefault, DisplayPriority = 100))
 	TObjectPtr<UPCGGraphInstance> GraphInstance;

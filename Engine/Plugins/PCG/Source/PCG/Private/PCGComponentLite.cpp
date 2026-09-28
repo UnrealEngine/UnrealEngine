@@ -4,6 +4,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComponentLite)
 
+UPCGComponentLite::UPCGComponentLite(const FObjectInitializer& InObjectInitializer)
+	: Super(InObjectInitializer)
+	, ExecutionState(this)
+{
+}
+
 IPCGGraphExecutionState& UPCGComponentLite::GetExecutionState()
 {
 	return ExecutionState;

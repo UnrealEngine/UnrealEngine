@@ -794,13 +794,7 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, uint32 
 		TrackingManager->UpdateMappingPCGComponentPartitionActor(PCGComponent);
 	}
 
-	// Execution dependencies require a task to finish executing before the dependent task.
-	TArray<FPCGTaskId> ExecutionDependencyTasks;
-
-	// Data dependencies act as execution dependencies, but will also have their output consumed by the waiting task. For a component, this means
-	// it will store the output data into its managed resources, which, for an original component, should not include the local component generation tasks,
-	// since those resources should be managed locally.
-	TArray<FPCGTaskId> DataDependencyTasks;
+	TArray<FPCGTaskId> LocalComponentTasks;
 
 	// Schedule generation of original component if is is non-partitioned, or if it has nodes that will execute at the Unbounded level.
 	FPCGTaskId OriginalComponentTask = InvalidPCGTaskId;
@@ -819,11 +813,7 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, uint32 
 
 	if (bGeneratePCGComponent)
 	{
-		OriginalComponentTask = PCGComponent->CreateGenerateTask(bForce, InDependencies);
-		if (OriginalComponentTask != InvalidPCGTaskId)
-		{
-			DataDependencyTasks.Add(OriginalComponentTask);
-		}
+		OriginalComponentTask = PCGComponent->CreateGenerateTask(InDependencies);
 	}
 
 	// If the component is partitioned, we will forward the calls to its registered PCG Partition actors
@@ -890,39 +880,10 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, uint32 
 			return LocalComponent->GenerateInternal(bForce, LocalComponent->GetGenerationGridSize(), EPCGComponentGenerationTrigger::GenerateOnDemand, *AllDependencies);
 		};
 
-		ExecutionDependencyTasks.Append(TrackingManager->DispatchToRegisteredLocalComponents(PCGComponent, LocalGenerateTask));
+		LocalComponentTasks.Append(TrackingManager->DispatchToRegisteredLocalComponents(PCGComponent, LocalGenerateTask));
 	}
 
-	if (!ExecutionDependencyTasks.IsEmpty() || !DataDependencyTasks.IsEmpty())
-	{
-		TWeakObjectPtr<UPCGComponent> ComponentPtr(PCGComponent);
-
-		return GraphExecutor->ScheduleGenericWithContext([ComponentPtr](FPCGContext* Context)
-		{
-			if (UPCGComponent* Component = ComponentPtr.Get())
-			{
-				// If the component is not valid anymore, just early out.
-				if (!IsValid(Component))
-				{
-					return true;
-				}
-
-				const FBox NewBounds = Component->GetGridBounds();
-				Component->PostProcessGraph(NewBounds, /*bGenerate=*/true, Context);
-			}
-
-			return true;
-		}, PCGComponent, ExecutionDependencyTasks, DataDependencyTasks, /*bSupportBasePointDataInput=*/true);
-	}
-	else
-	{
-		UE_LOGF(LogPCG, Error, "[ScheduleComponent] Didn't schedule any task.");
-		if (PCGComponent)
-		{
-			PCGComponent->OnProcessGraphAborted();
-		}
-		return InvalidPCGTaskId;
-	}
+	return PCGComponent->ScheduleGenerationCompletion(OriginalComponentTask, LocalComponentTasks);
 }
 
 // Deprecated 5.8
