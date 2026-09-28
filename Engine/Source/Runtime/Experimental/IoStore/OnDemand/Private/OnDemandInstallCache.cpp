@@ -50,6 +50,7 @@
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
 #include "Algo/Find.h"
+#include "Misc/ScopedTemporaryDirectory.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -6693,30 +6694,6 @@ TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 ///////////////////////////////////////////////////////////////////////////////
 #if WITH_IOSTORE_ONDEMAND_TESTS
 
-class FTmpDirectoryScope
-{
-public:
-	explicit FTmpDirectoryScope(const FString& InDir)
-		: Ifm(IFileManager::Get())
-		, Dir(InDir)
-	{
-		const bool bTree			= true;
-		const bool bRequireExists	= false;
-		Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
-		Ifm.MakeDirectory(*Dir, bTree);
-	}
-
-	~FTmpDirectoryScope()
-	{
-		const bool bTree			= true;
-		const bool bRequireExists	= false;
-		Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
-	}
-private:
-	IFileManager& Ifm;
-	FString Dir;
-};
-
 FCasAddr CreateCasTestAddr(uint64 Value)
 {
 	return FCasAddr::From(reinterpret_cast<const uint8*>(&Value), sizeof(uint64));
@@ -6728,7 +6705,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 
 	SECTION("CreateJournalFile")
 	{
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 		FResult Result = FCasJournal::Create(JournalFile);
 		CHECK(Result.HasValue());
@@ -6736,7 +6713,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 
 	SECTION("SimpleTransaction")
 	{
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 		FResult Result = FCasJournal::Create(JournalFile);
 		CHECK(Result.HasValue());
@@ -6761,7 +6738,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		}
 
 		// Act
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 		FResult Result = FCasJournal::Create(JournalFile);
 		CHECK(Result.HasValue());
@@ -6833,7 +6810,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		}
 
 		// Act
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 		FResult Result = FCasJournal::Create(JournalFile);
 		CHECK(Result.HasValue());
@@ -6879,7 +6856,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		const FCasBlockId ExpectedBlockId(42);
 
 		// Act
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 
 		FResult Result = FCasJournal::Create(JournalFile);
@@ -7097,7 +7074,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		ExpectedCasState.CurrentBlockId = FCasBlockId(1);
 
 		// Act
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
 		TResult<int64> Result = FCasSnapshot::Save(ExpectedSnapshot, SnapshotFile);
 		CHECK(Result.HasValue());
@@ -7150,7 +7127,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		ExpectedCasState.CurrentBlockId = FCasBlockId(1);
 
 		// Act
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
 		TResult<int64> SaveResult = FCasSnapshot::Save(ExpectedSnapshot, SnapshotFile);
 		CHECK(SaveResult.HasValue());
@@ -7173,7 +7150,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 	SECTION("CreateFromJournal")
 	{
 		// Arrange
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 		const FCasBlockId ExpectedCurrentBlockId(2);
 
@@ -7257,7 +7234,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		// then remove the first block entirely. The snapshot should:
 		//   * Carry metadata only for the chunks that had valid metadata in the surviving block.
 		//   * Drop metadata for any chunk that was removed by a subsequent Invalid ChunkLocation entry.
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 		FResult Result = FCasJournal::Create(JournalFile);
 		CHECK(Result.HasValue());
@@ -7360,7 +7337,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		}
 		ExpectedCasState.CurrentBlockId = FCasBlockId(1);
 
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 
@@ -7476,7 +7453,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			ExpectedDeltaByAddr.Add(CasAddr, Delta);
 		}
 
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 

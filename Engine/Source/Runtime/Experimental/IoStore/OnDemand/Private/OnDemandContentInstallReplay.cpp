@@ -6,6 +6,7 @@
 #include "HAL/FileManager.h"
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
+#include "Misc/ScopedTemporaryDirectory.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -471,34 +472,11 @@ int64 FOnDemandContentInstallReplayRecorder::GetTimeOffset() const
 
 TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]")
 {
-	class FTmpDirectoryScope
-	{
-	public:
-		explicit FTmpDirectoryScope(const FString& InDir)
-			: Ifm(IFileManager::Get())
-			, Dir(InDir)
-		{
-			const bool bTree = true;
-			const bool bRequireExists = false;
-			Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
-			Ifm.MakeDirectory(*Dir, bTree);
-		}
-
-		~FTmpDirectoryScope()
-		{
-			const bool bTree = true;
-			const bool bRequireExists = false;
-			Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
-		}
-	private:
-		IFileManager& Ifm;
-		FString Dir;
-	};
-
 	const FString TestBaseDir = "TestTmpDir";
 
 	SECTION("SaveLoadRoundtrip")
 	{
+		using namespace UE;
 		using namespace UE::IoStore;
 
 		FOnDemandContentInstallReplay ExpectedReplay;
@@ -575,7 +553,7 @@ TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]"
 				}
 			});
 
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString Filename = TestBaseDir / TEXT("test.installreplay");
 
 		TResult<int64> SaveResult = FOnDemandContentInstallReplay::Save(ExpectedReplay, Filename);

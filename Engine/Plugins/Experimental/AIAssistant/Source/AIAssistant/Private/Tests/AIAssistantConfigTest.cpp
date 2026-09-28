@@ -6,11 +6,11 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedTemporaryDirectory.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
 #include "AIAssistantConfig.h"
-#include "Tests/AIAssistantTemporaryDirectory.h"
 #include "Tests/AIAssistantTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -26,17 +26,17 @@ BEGIN_DEFINE_SPEC(FAIAssistantConfigTest,
 	class FTemporaryConfig
 	{
 	public:
-		FTemporaryConfig(const FString& Contents) :
-			Filename(
-				FPaths::Combine(*TemporaryDirectory, FConfig::DefaultFilename))
+		FTemporaryConfig(const FString& Contents)
+			: Filename(FPaths::Combine(TemporaryDirectory.GetPath(), FConfig::DefaultFilename))
 		{
+			verify(TemporaryDirectory.IsValid());
 			verify(FFileHelper::SaveStringToFile(Contents, *Filename));
 		}
 
 		const FString& GetFilename() const { return Filename; }
 
 	private:
-		FTemporaryDirectory TemporaryDirectory;
+		UE::FScopedTemporaryDirectory TemporaryDirectory;
 		FString Filename;
 	};
 END_DEFINE_SPEC(FAIAssistantConfigTest)
@@ -60,26 +60,30 @@ void FAIAssistantConfigTest::Define()
 	{
 		It(TEXT("Returns existing file"), [this]() -> void
 		{
-			const FTemporaryDirectory TemporaryDirectoryUnused;  // Should be ignored.
-			const FTemporaryDirectory TemporaryDirectoryWithConfig;
-			const FString ConfigFilename =
-				FPaths::Combine(*TemporaryDirectoryWithConfig, FConfig::DefaultFilename);
+			using namespace UE;
+			const FScopedTemporaryDirectory TemporaryDirectoryUnused;  // Should be ignored.
+			const FScopedTemporaryDirectory TemporaryDirectoryWithConfig;
+			const FString ConfigFilename = FPaths::Combine(TemporaryDirectoryWithConfig.GetPath(), FConfig::DefaultFilename);
+			TestTrue(
+				TEXT("CreateTempDirs"),
+				TemporaryDirectoryUnused.IsValid() && TemporaryDirectoryWithConfig.IsValid());
 			TestTrue(
 				TEXT("WriteConfigFile"),
 				FFileHelper::SaveStringToFile(TEXT(""), *ConfigFilename));
 			(void)TestEqual(
 				TEXT("FindConfigFileExists"),
 				FConfig::FindConfigFile(
-					{ *TemporaryDirectoryUnused, *TemporaryDirectoryWithConfig }),
+					{ TemporaryDirectoryUnused.GetPath(), TemporaryDirectoryWithConfig.GetPath() }),
 				ConfigFilename);
 		});
 
 		It(TEXT("Returns nothing for missing file"), [this]() -> void
 		{
-			const FTemporaryDirectory TemporaryDirectory;
+			using namespace UE;
+			const FScopedTemporaryDirectory TemporaryDirectory;
 			(void)TestEqual(
 				TEXT("FindConfigFileMissing"),
-				FConfig::FindConfigFile({ *TemporaryDirectory }),
+				FConfig::FindConfigFile({ TemporaryDirectory.GetPath() }),
 				TEXT(""));
 		});
 	});
