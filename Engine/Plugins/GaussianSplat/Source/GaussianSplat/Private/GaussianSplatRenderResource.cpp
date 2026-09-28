@@ -15,9 +15,10 @@
 static UE::FMutex GEmptyResourceGuard;
 static TSharedPtr<FGaussianSplatRenderResource> GEmptyResource;
 
-FGaussianSplatRenderResource::FGaussianSplatRenderResource(const FBox3f& InBounds, int32 InNumSplats, int32 InSHDegree, EGaussianSplatCoordinateSpace InSHCoordinateSpace, const FSharedStruct& InResourceData, FName InAssetName)
+FGaussianSplatRenderResource::FGaussianSplatRenderResource(const FBox3f& InBounds, int32 InNumSplats, int32 InNumLOD0Splats, int32 InSHDegree, EGaussianSplatCoordinateSpace InSHCoordinateSpace, const FSharedStruct& InResourceData, FName InAssetName)
 	: Bounds(InBounds)
 	, NumSplats(InNumSplats)
+	, NumLOD0Splats(FMath::Clamp(InNumLOD0Splats, 0, InNumSplats))
 	, SHDegree(InSHDegree)
 	, SHCoordinateSpace(InSHCoordinateSpace)
 	, ResourceData(InResourceData)
@@ -69,6 +70,7 @@ FString FGaussianSplatRenderResource::CreateAllocationFailureString(uint64 Requi
 void FGaussianSplatRenderResource::InitNullBuffer(FRHICommandListBase& RHICmdList)
 {
 	NumSplats = 0;
+	NumLOD0Splats = 0;
 	SplatStride = 0;
 
 	const uint64 BufferSize = FGaussianSplatShared::EFloat_Stride;
@@ -231,7 +233,7 @@ TSharedPtr<FGaussianSplatRenderResource> FGaussianSplatRenderResource::GetEmptyR
 
 	if (GEmptyResource.IsValid() == false)
 	{
-		GEmptyResource = MakeShareable(new FGaussianSplatRenderResource(FBox3f(EForceInit::ForceInitToZero), 0, 0, EGaussianSplatCoordinateSpace::LH_FRU, FSharedStruct(), NAME_None));
+		GEmptyResource = MakeShareable(new FGaussianSplatRenderResource(FBox3f(EForceInit::ForceInitToZero), 0, 0, 0, EGaussianSplatCoordinateSpace::LH_FRU, FSharedStruct(), NAME_None));
 		BeginInitResource(GEmptyResource.Get());
 	}
 	return GEmptyResource;

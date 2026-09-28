@@ -110,7 +110,7 @@ namespace NDIGaussianSplatLocal
 
 		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 		{
-			OutNumSplats.SetAndAdvance(InstanceData->Resource->GetNumSplats());
+			OutNumSplats.SetAndAdvance(InstanceData->Resource->GetNumLOD0Splats());
 		}
 	}
 
@@ -137,7 +137,7 @@ namespace NDIGaussianSplatLocal
 		FNDIOutputParam<FVector3f>	OutScale(Context);
 		FNDIOutputParam<float>	OutOpacity(Context);
 
-		const int32 NumSplats = InstanceData->Resource->GetNumSplats();
+		const int32 NumSplats = InstanceData->Resource->GetNumLOD0Splats();
 		const int32 IndexClamp = FMath::Max(NumSplats - 1, 0);
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
@@ -212,7 +212,7 @@ namespace NDIGaussianSplatLocal
 		const FGaussianSplatFormatFloat* FloatFormat = CpuSplatData.GetPtr<FGaussianSplatFormatFloat>();
 		const FGaussianSplatFormatQuantized* QuantizedFormat = CpuSplatData.GetPtr<FGaussianSplatFormatQuantized>();
 
-		const int32 IndexClamp = FMath::Max(InstanceData->Resource->GetNumSplats() - 1, 0);
+		const int32 IndexClamp = FMath::Max(InstanceData->Resource->GetNumLOD0Splats() - 1, 0);
 		const int32 SHDimension = GaussianSplatCommon::GetSHDimension(FMath::Min(InstanceData->Resource->GetSHDegree(), InstanceData->MaxSHDegree));
 		const int32 SHSourceDimension = GaussianSplatCommon::GetSHDimension(InstanceData->Resource->GetSHDegree());
 		const uint32 SplatStride = InstanceData->Resource->GetSplatStride();
@@ -250,7 +250,7 @@ namespace NDIGaussianSplatLocal
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
 
-		const int32 NumSplats	= InstanceData->Resource->GetNumSplats();
+		const int32 NumSplats	= InstanceData->Resource->GetNumLOD0Splats();
 		const int32 IndexClamp	= FMath::Max(NumSplats - 1, 0);
 		const int32 SHDegree	= FMath::Min(InstanceData->Resource->GetSHDegree(), InstanceData->MaxSHDegree);
 		const EGaussianSplatCoordinateSpace SHCoordinateSpace = InstanceData->Resource->GetSHCoordinateSpace();
@@ -631,8 +631,8 @@ void UNiagaraDataInterfaceGaussianSplatReader::SetShaderParameters(const FNiagar
 	FRDGBufferSRVRef RDGBufferSRV = GraphBuilder.CreateSRV(RDGBuffer);
 
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->NumSplats			= InstanceData.Resource->GetNumSplats();
-	ShaderParameters->IndexClamp		= FMath::Max(InstanceData.Resource->GetNumSplats() - 1, 0);
+	ShaderParameters->NumSplats			= InstanceData.Resource->GetNumLOD0Splats();
+	ShaderParameters->IndexClamp		= FMath::Max(InstanceData.Resource->GetNumLOD0Splats() - 1, 0);
 	ShaderParameters->BoundsMin			= InstanceData.Resource->GetBounds().Min;
 	ShaderParameters->BoundsMax			= InstanceData.Resource->GetBounds().Max;
 	ShaderParameters->SHDegree			= FMath::Min(InstanceData.Resource->GetSHDegree(), InstanceData.MaxSHDegree);

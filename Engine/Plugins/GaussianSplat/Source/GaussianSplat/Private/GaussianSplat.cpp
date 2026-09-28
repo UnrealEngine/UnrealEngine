@@ -225,7 +225,7 @@ TSharedPtr<FGaussianSplatRenderResource> UGaussianSplat::GetResource() const
 	if (Resource == nullptr && RuntimeDataStruct.IsValid())
 	{
 		const int32 RuntimeNumSplats = RuntimeDataStruct.Get<FGaussianSplatFormat>().GetNumSplats();
-		Resource = MakeShareable(new FGaussianSplatRenderResource(Bounds, RuntimeNumSplats, SHDegree, SHCoordinateSpace, RuntimeDataStruct, GetFName()), GaussianSplatResourceDeletor());
+		Resource = MakeShareable(new FGaussianSplatRenderResource(Bounds, RuntimeNumSplats, NumSplats, SHDegree, SHCoordinateSpace, RuntimeDataStruct, GetFName()), GaussianSplatResourceDeletor());
 		BeginInitResource(Resource.Get());
 	}
 	return Resource;

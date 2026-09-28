@@ -17,7 +17,7 @@ class FGaussianSplatRenderResource : public FRenderResource
 
 public:
 	//-TODO: Need to be able to create a placeholder resource for Niagara to feed into
-	explicit FGaussianSplatRenderResource(const FBox3f& InBounds, int32 InNumSplats, int32 InSHDegree, EGaussianSplatCoordinateSpace InSHCoordinateSpace, const FSharedStruct& InResourceData, FName InAssetName);
+	explicit FGaussianSplatRenderResource(const FBox3f& InBounds, int32 InNumSplats, int32 InNumLOD0Splats, int32 InSHDegree, EGaussianSplatCoordinateSpace InSHCoordinateSpace, const FSharedStruct& InResourceData, FName InAssetName);
 
 	// BEGIN: FRenderResource Impl
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -27,6 +27,7 @@ public:
 
 	const FBox3f& GetBounds() const { return Bounds; }
 	int32 GetNumSplats() const { return NumSplats; }
+	int32 GetNumLOD0Splats() const { return NumLOD0Splats; }
 	int32 GetSHDegree() const { return SHDegree; }
 	EGaussianSplatCoordinateSpace GetSHCoordinateSpace() const { return SHCoordinateSpace; }
 
@@ -74,6 +75,7 @@ private:
 
 	FBox3f			Bounds = FBox3f(EForceInit::ForceInit);
 	int32			NumSplats = 0;
+	int32			NumLOD0Splats = 0;
 	int32			SHDegree = 0;
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 	FSharedStruct	ResourceData;
