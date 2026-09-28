@@ -415,6 +415,8 @@ AColorCorrectionRegion::AColorCorrectionRegion(const FObjectInitializer& ObjectI
 	for (EColorCorrectRegionsType CCRType : TEnumRange<EColorCorrectRegionsType>())
 	{
 		UStaticMeshComponent* MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(*UEnum::GetValueAsString(CCRType));
+
+		MeshComponent->SetFlags(RF_TextExportTransient);
 		MeshComponents.Add(MeshComponent);
 		MeshComponent->SetupAttachment(RootComponent);
 		MeshComponent->SetStaticMesh(StaticMeshes[static_cast<uint8>(CCRType)]);

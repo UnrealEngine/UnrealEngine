@@ -122,7 +122,8 @@ class COLORCORRECTREGIONS_API AColorCorrectRegion : public AActor, public IDispl
 {
 	GENERATED_UCLASS_BODY()
 public:
-	UPROPERTY()
+	
+	UPROPERTY(TextExportTransient)
 	TArray<TObjectPtr<UStaticMeshComponent>> MeshComponents;
 
 public:

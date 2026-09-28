@@ -36,6 +36,8 @@ AColorCorrectionWindow::AColorCorrectionWindow(const FObjectInitializer& ObjectI
 	for (EColorCorrectWindowType CCWType : TEnumRange<EColorCorrectWindowType>())
 	{
 		UStaticMeshComponent* MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(*UEnum::GetValueAsString(CCWType));
+
+		MeshComponent->SetFlags(RF_TextExportTransient);
 		MeshComponents.Add(MeshComponent);
 		MeshComponent->SetupAttachment(RootComponent);
 		MeshComponent->SetStaticMesh(StaticMeshes[static_cast<uint8>(CCWType)]);
@@ -63,7 +65,7 @@ void AColorCorrectionWindow::PostEditChangeProperty(struct FPropertyChangedEvent
 {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(AColorCorrectionWindow, WindowType))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(AColorCorrectionWindow, WindowType) || PropertyChangedEvent.Property == nullptr)
 	{
 		ChangeShapeVisibilityForActorType();
 	}
