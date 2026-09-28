@@ -177,14 +177,6 @@ enum class ELocalQueueType
 template<uint32 NumLocalItems = LOCALQUEUEREGISTRYDEFAULTS_MAX_ITEMCOUNT, uint32 MaxLocalQueues = LOCALQUEUEREGISTRYDEFAULTS_MAX_LOCALQUEUES>
 class TLocalQueueRegistry
 {
-	static uint32 Rand()
-	{
-		uint32 State = FPlatformTime::Cycles();
-		State = State * 747796405u + 2891336453u;
-		State = ((State >> ((State >> 28u) + 4u)) ^ State) * 277803737u;
-		return (State >> 22u) ^ State;
-	}
-
 public:
 	class TLocalQueue;
 
@@ -321,18 +313,8 @@ public:
 
 		inline FTask* DequeueSteal(bool bPermitBackgroundTasks)
 		{
-			if (CachedRandomIndex == InvalidIndex)
-			{
-				CachedRandomIndex = Rand();
-			}
-
 			LastDequeueSource = nullptr;
-			FTask* Result = Registry->StealItem(CachedRandomIndex, CachedPriorityIndex, bPermitBackgroundTasks, LastDequeueSource);
-			if (Result)
-			{
-				return Result;
-			}
-			return nullptr;
+			return Registry->StealItem(bPermitBackgroundTasks, LastDequeueSource);
 		}
 
 		// The TLocalQueue that DequeueSteal most recently pulled a task from. Only meaningful immediately after a successful DequeueSteal.
@@ -343,13 +325,10 @@ public:
 		}
 
 	private:
-		static constexpr uint32    InvalidIndex = ~0u;
 		FLocalQueueType            LocalQueues[uint32(ETaskPriority::Count)];
 		DequeueHazard              DequeueHazards[uint32(ETaskPriority::Count)];
 		TLocalQueueRegistry*       Registry = nullptr;
 		TLocalQueue*               LastDequeueSource = nullptr;
-		uint32                     CachedRandomIndex = InvalidIndex;
-		uint32                     CachedPriorityIndex = 0;
 		ELocalQueueType            QueueType;
 		std::atomic<bool>          bIsInitialized = false;
 	};
@@ -372,13 +351,12 @@ private:
 	// StealItem tries to steal an Item from a Registered LocalQueue
 	// Thread-safe with AddLocalQueue
 	// On success, OutSourceQueue is set to the TLocalQueue the item was stolen from.
-	FTask* StealItem(uint32& CachedRandomIndex, uint32& CachedPriorityIndex, bool GetBackGroundTasks, TLocalQueue*& OutSourceQueue)
+	FTask* StealItem(bool GetBackGroundTasks, TLocalQueue*& OutSourceQueue)
 	{
 		uint32 NumQueues   = NumLocalQueues.load(std::memory_order_relaxed);
 		uint32 MaxPriority = GetBackGroundTasks ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
-		CachedRandomIndex  = CachedRandomIndex % NumQueues;
 
-		for (uint32 Index = 0; Index < NumLocalQueues; Index++)
+		for (uint32 Index = 0; Index < NumQueues; Index++)
 		{
 			// Test for null in case we race on reading NumLocalQueues reserved index before the pointer is set
 			if (TLocalQueue* LocalQueue = LocalQueues[Index].load(std::memory_order_acquire))
@@ -391,13 +369,9 @@ private:
 						OutSourceQueue = LocalQueue;
 						return Item;
 					}
-					CachedPriorityIndex = ++CachedPriorityIndex < MaxPriority ? CachedPriorityIndex : 0;
 				}
-				CachedRandomIndex = ++CachedRandomIndex < NumQueues ? CachedRandomIndex : 0;
 			}
 		}
-		CachedPriorityIndex = 0;
-		CachedRandomIndex = TLocalQueue::InvalidIndex;
 		return nullptr;
 	}
 
@@ -428,15 +402,8 @@ public:
 
 	inline FTask* DequeueSteal(bool GetBackGroundTasks)
 	{
-		uint32 CachedRandomIndex = Rand();
-		uint32 CachedPriorityIndex = 0;
-		TLocalQueue* LastDequeueSource = nullptr;
-		FTask* Result = StealItem(CachedRandomIndex, CachedPriorityIndex, GetBackGroundTasks, LastDequeueSource);
-		if (Result)
-		{
-			return Result;
-		}
-		return nullptr;
+		TLocalQueue* SourceQueue = nullptr;
+		return StealItem(GetBackGroundTasks, SourceQueue);
 	}
 
 	// Not thread-safe.
