@@ -331,7 +331,6 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 	Instance->bEnablePoseMirroring = bEnablePoseMirroring;
 	Instance->bEnableBlendTracking = bEnableBlendTracking;
 	Instance->BoundsQuality = BoundsQuality;
-	Instance->RefreshMirrorSnapshotKey();
 
 	for (int32 PendingIndex = 0; PendingIndex < PendingSequences.Num(); ++PendingIndex)
 	{
@@ -354,7 +353,8 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 	}
 
 	Instance->ConservativeBoundsSeed = TargetSkinnedAsset->GetBounds();
-	Instance->InitLayerPools(false);
+	const bool bMarkDirty = false;
+	Instance->InitLayerPools(bMarkDirty);
 	Instance->BuildSequenceSlotBounds();
 	return Instance;
 }

@@ -481,7 +481,9 @@ void FAnimSequenceTransformProvider::InitExtension(FScene& InScene)
 		TransformProvider->RegisterProvider(
 			AnimSequenceProviderId,
 			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimSequenceTransformProvider::ProvideTransforms),
-			false /* Use skeleton batching */
+			false /* Use skeleton batching */,
+			ESkinningProviderPhase::SceneUpdate,
+			ESkinningActiveSlotsMode::Reported
 		);
 	}
 }
@@ -800,7 +802,7 @@ void FAnimSequenceTransformProvider::RegisterProxySequenceInternal(
 		ProxyUserData.SequenceBounds.SetNumZeroed(SequenceIndex + 1);
 	}
 
-	ProxyUserData.ResetBoundsFit(SequenceIndex, ProviderSequence.bBoundsPending ? ProviderSequence.BoundsGeneration : 0u);
+	ProxyUserData.ResetBoundsFit(SequenceIndex, ProviderSequence.BoundsGeneration);
 
 	if (ProxyUserData.bPoseMirroringEnabled)
 	{
@@ -810,7 +812,7 @@ void FAnimSequenceTransformProvider::RegisterProxySequenceInternal(
 		}
 
 		const bool bOppositeMirror = true;
-		ProxyUserData.ResetBoundsFit(SequenceIndex, ProviderSequence.bOppositeMirrorBoundsPending ? ProviderSequence.OppositeMirrorBoundsGeneration : 0u, bOppositeMirror);
+		ProxyUserData.ResetBoundsFit(SequenceIndex, ProviderSequence.OppositeMirrorBoundsGeneration, bOppositeMirror);
 	}
 
 	for (int32 LODIndex = 0; LODIndex < MinLODIndex; ++LODIndex)
@@ -851,7 +853,7 @@ void FAnimSequenceTransformProvider::RegisterProxySequenceInternal(
 			INC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Mappings);
 		}
 
-		if ((ProxyUserData.ShouldBuildDynamicBounds() || ProviderSequence.bBoundsPending || ProviderSequence.bOppositeMirrorBoundsPending) && !LOD.BoundsShapeSet)
+		if ((ProxyUserData.ShouldBuildDynamicBounds() || ProviderSequence.BoundsGeneration != 0u || ProviderSequence.OppositeMirrorBoundsGeneration != 0u) && !LOD.BoundsShapeSet)
 		{
 			const FBoundsShapeRegistryKey ShapeKey(Mapping->SkinnedAsset, Mapping->LODIndex, Mapping->bHasSocketsInBoneMap, Mapping->MirrorSnapshotKey);
 			TUniquePtr<FBoundsShapeSet>& ShapeSet = BoundsShapeRegistry.FindOrAdd(ShapeKey);
@@ -884,13 +886,18 @@ void FAnimSequenceTransformProvider::RegisterProxySequenceInternal(
 		const uint32 BoundsLODIndex = GetBoundsLODIndex(ProxyUserData);
 		if (ProxyUserData.LODs.IsValidIndex(BoundsLODIndex))
 		{
-			if (FBoundsShapeSet* ShapeSet = ProxyUserData.LODs[BoundsLODIndex].BoundsShapeSet)
+			const FProxyUserData::FLOD& BoundsLOD = ProxyUserData.LODs[BoundsLODIndex];
+			if (FBoundsShapeSet* ShapeSet = BoundsLOD.BoundsShapeSet)
 			{
-				ProxyUserData.SequenceBounds[SequenceIndex] = AcquirePerSequenceBounds(*Sequence, *ShapeSet, ProviderSequence, false);
-
-				if (ProxyUserData.bPoseMirroringEnabled)
+				// When the bounds LOD cannot mirror, the opposite pose is the declared pose and needs no record of its own. A pending
+				// opposite fit still completes; it just has no record to write.
+				const int32 NumMirrorVariants = ProxyUserData.bPoseMirroringEnabled && BoundsLOD.bHasValidMirrorData ? 2 : 1;
+				for (int32 VariantIndex = 0; VariantIndex < NumMirrorVariants; ++VariantIndex)
 				{
-					ProxyUserData.OppositeMirrorSequenceBounds[SequenceIndex] = AcquirePerSequenceBounds(*Sequence, *ShapeSet, ProviderSequence, true);
+					const bool bOppositeMirror = VariantIndex == 1;
+					const bool bPoseMirrored = BoundsLOD.ShouldMirror(ProviderSequence.bMirrored != bOppositeMirror);
+					TArray<FSequenceBounds*>& VariantBounds = bOppositeMirror ? ProxyUserData.OppositeMirrorSequenceBounds : ProxyUserData.SequenceBounds;
+					VariantBounds[SequenceIndex] = AcquirePerSequenceBounds(*Sequence, *ShapeSet, ProviderSequence, bOppositeMirror, bPoseMirrored);
 				}
 			}
 		}
@@ -1046,7 +1053,8 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 		else
 		{
 			ProxyUserData->Sequences.Add(nullptr);
-			ProxyUserData->SequenceMirrored.Add(false);
+			const bool bSequenceMirrored = false;
+			ProxyUserData->SequenceMirrored.Add(bSequenceMirrored);
 			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 			{
 				ProxyUserData->SequenceToMappingTable.Add(nullptr);
@@ -1159,7 +1167,6 @@ void FAnimSequenceTransformProvider::DetachBoundsReadbacks(const FProxyUserData&
 			Request.Sequence = nullptr;
 			Request.SequenceBounds = nullptr;
 			Request.BoundsShapeSet = nullptr;
-			Request.SequenceObject = nullptr;
 			Request.Instance = nullptr;
 		}
 	}
@@ -1935,7 +1942,8 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 				};
 			}
 
-			SetBoneMapBufferOffsetAndMirrorAxis(Header, BoneMapOffset, LOD.bHasValidMirrorData ? uint32(LOD.MirrorAxis) : uint32(EAxis::None));
+			// Samples and the pose carry their own mirror requests; the header axis is shared by all of them.
+			SetBoneMapBufferOffsetAndMirrorAxis(Header, BoneMapOffset, LOD.GetMirrorAxisFor());
 			Header.DstTransformBufferOffset1 = DstOffset1;
 			Header.DstTransformBufferOffset2 = DstOffset2;
 
@@ -1974,7 +1982,8 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 				Header.SampleDataOffset                      = 0;
 				Header.BlendWeight                           = 0.0f;
 				Header.LayerWeight                           = 0.0f;
-				SetInvGlobalRefPoseTransformBufferOffsetAndPoseMirrored(Header, 0, false);
+				const bool bPoseMirrored = false;
+				SetInvGlobalRefPoseTransformBufferOffsetAndPoseMirrored(Header, 0, bPoseMirrored);
 				SetBoneMaskAndSampleCounts(Header, ASTP_INVALID_BONE_MASK_OFFSET, 0, 0);
 			}
 		}
@@ -1999,7 +2008,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 		GroupKey.MeshSpaceMask   = RenderData.GetMeshSpaceMask();
 		GroupKey.LayerModeMask   = RenderData.GetLayerModeMask();
 		GroupKey.bDynamicBounds  = ProxyUserData.ShouldEvaluatePerPoseBounds(LOD);
-		GroupKey.bHasPoseMirroring = ProxyUserData.bPoseMirroringEnabled && LOD.bHasValidMirrorData;
+		GroupKey.bHasPoseMirroring = LOD.ShouldMirror(ProxyUserData.bPoseMirroringEnabled);
 
 		FDispatchGroup& DispatchGroup = DispatchGroups.FindChecked(GroupKey);
 
@@ -2020,17 +2029,19 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 
 				if (UpdateRequest.bNeedsCurrent)
 				{
+					const bool bPrevious = false;
 					const bool bTick = !bNeedsPrevious;
 					uint32 OutputTransformOffset1 = TrackCurrentTransformOffset;
 					uint32 OutputTransformOffset2 = UpdateRequest.GetUpdateMode() == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious ? TrackPreviousTransformOffset : TrackCurrentTransformOffset;
-					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, OutputTransformOffset1, OutputTransformOffset2, false, bTick);
+					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, OutputTransformOffset1, OutputTransformOffset2, bPrevious, bTick);
 					NumCurrentTransformUpdates++;
 				}
 
 				if (bNeedsPrevious)
 				{
+					const bool bPrevious = true;
 					const bool bTick = true;
-					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, TrackPreviousTransformOffset, TrackPreviousTransformOffset, true, bTick);
+					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, TrackPreviousTransformOffset, TrackPreviousTransformOffset, bPrevious, bTick);
 					NumPreviousTransformUpdates++;
 				}
 				NumActiveTracks++;
@@ -2107,7 +2118,8 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	TArray<FTrackUpdateRequest, SceneRenderingAllocator> TrackUpdateRequests;
 	TrackUpdateRequests.Reserve(MaxTotalActiveTracks);
 	TArray<FBoundsDispatchRequest, SceneRenderingAllocator> BoundsRequests;
-	
+	TArray<FBoundsDispatchRequest, SceneRenderingAllocator> FailedBoundsRequests;
+
 	for (FBoundsShapeSet* ShapeSet : BoundsShapeSetsToUpload)
 	{
 		AllocateBoundsShapeSpans(*ShapeSet);
@@ -2191,7 +2203,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		GroupKey.MeshSpaceMask   = MeshSpaceMask;
 		GroupKey.LayerModeMask   = LayerModeMask;
 		GroupKey.bDynamicBounds  = ProxyUserData.ShouldEvaluatePerPoseBounds(LOD);
-		GroupKey.bHasPoseMirroring = ProxyUserData.bPoseMirroringEnabled && LOD.bHasValidMirrorData;
+		GroupKey.bHasPoseMirroring = LOD.ShouldMirror(ProxyUserData.bPoseMirroringEnabled);
 
 		FDispatchGroup& DispatchGroup = DispatchGroups.FindOrAdd(GroupKey);
 		if (DispatchGroup.GroupSize == 0)
@@ -2213,6 +2225,9 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 		Tracks.EnumerateActiveTracks([&] (int32 TrackIndex)
 		{
+			// Every active track gets current transforms below (bNeedsCurrent), so its slot is valid this frame.
+			Context.SetActiveSlot(Indirection.Index, uint32(TrackIndex));
+
 			FTrackUpdateRequest UpdateRequest;
 			UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::None);
 			const bool bForceUpdateAll = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);
@@ -2260,11 +2275,11 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 			for (int32 SequenceIndex = 0; SequenceIndex < ProxyUserData.Sequences.Num(); ++SequenceIndex)
 			{
-				TryEnqueueBoundsRequest(ProxyUserData, SequenceIndex, BoundsLODIndex, BoundsRequests, false);
-
-				if (ProxyUserData.bPoseMirroringEnabled)
+				const int32 NumMirrorVariants = ProxyUserData.bPoseMirroringEnabled ? 2 : 1;
+				for (int32 VariantIndex = 0; VariantIndex < NumMirrorVariants; ++VariantIndex)
 				{
-					TryEnqueueBoundsRequest(ProxyUserData, SequenceIndex, BoundsLODIndex, BoundsRequests, true);
+					const bool bOppositeMirror = VariantIndex == 1;
+					TryEnqueueBoundsRequest(ProxyUserData, SequenceIndex, BoundsLODIndex, BoundsRequests, FailedBoundsRequests, bOppositeMirror);
 				}
 			}
 		}
@@ -2309,6 +2324,17 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		}
 	}
 	AnimCompactBoneTablesToUpload.Empty();
+
+	BoundsRequests.RemoveAll([](const FBoundsDispatchRequest& Request)
+	{
+		if (Request.Sequence && Request.Sequence->AreFramesUploadedAtStep(1u))
+		{
+			return false;
+		}
+
+		Request.ProxyUserData->BoundsFits.RequeuePass(static_cast<int32>(Request.SlotIndex), Request.bOppositeMirror, Request.Generation);
+		return true;
+	});
 
 	SequenceTransformAllocator.Consolidate();
 
@@ -2726,10 +2752,23 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, AnimSequenceTransformProvider, "AnimSequenceTransformProvider");
 
-	if (!BoundsRequests.IsEmpty() && SequenceTransformBuffer && RetargetingDataBuffer && BoundsBoneBuffer && BoundsShapeBuffer && BoundsSequenceBuffer)
+	if (!BoundsRequests.IsEmpty())
 	{
-		AddBoundsDispatch(GraphBuilder, BoundsRequests, SequenceTransformBuffer, RetargetingDataBuffer, BoneHierarchyBuffer, BoundsBoneBuffer, BoundsShapeBuffer, BoundsSequenceBuffer);
+		if (SequenceTransformBuffer && RetargetingDataBuffer && BoundsBoneBuffer && BoundsShapeBuffer && BoundsSequenceBuffer)
+		{
+			AddBoundsDispatch(GraphBuilder, BoundsRequests, SequenceTransformBuffer, RetargetingDataBuffer, BoneHierarchyBuffer, BoundsBoneBuffer, BoundsShapeBuffer, BoundsSequenceBuffer, FailedBoundsRequests);
+		}
+		else
+		{
+			// Nothing was dispatched, so ask for these fits again rather than leaving them in flight.
+			for (const FBoundsDispatchRequest& Request : BoundsRequests)
+			{
+				Request.ProxyUserData->BoundsFits.RequeuePass(static_cast<int32>(Request.SlotIndex), Request.bOppositeMirror, Request.Generation);
+			}
+		}
 	}
+
+	CompleteFailedBoundsFits(FailedBoundsRequests);
 
 	struct FApplyBoundsDispatch
 	{
@@ -2773,8 +2812,9 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	FGPUSceneWriteDelegateParams GPUSceneWriteParams;
 	if (!PerSequenceDispatches.IsEmpty() || !PerPoseDispatches.IsEmpty())
 	{
+		const bool bSkipBarriers = true;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GPUSceneWriteParams.GPUSceneWriterUB = Scene.GPUScene.GetWriteParameters(GraphBuilder, &GPUSceneWriteParams.GPUWriteParams, true);
+		GPUSceneWriteParams.GPUSceneWriterUB = Scene.GPUScene.GetWriteParameters(GraphBuilder, &GPUSceneWriteParams.GPUWriteParams, bSkipBarriers);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -3030,7 +3070,8 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 	FRDGBuffer* BoneHierarchyBuffer,
 	FRDGBuffer* BoundsBoneBuffer,
 	FRDGBuffer* BoundsShapeBuffer,
-	FRDGBuffer* BoundsSequenceBuffer)
+	FRDGBuffer* BoundsSequenceBuffer,
+	TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutFailedRequests)
 {
 	constexpr uint32 MaxBoundsGroupSize = 256;
 	constexpr uint32 MaxBoundsInstances = 32;
@@ -3056,12 +3097,7 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 		if (!ensureMsgf(NumDenseBones > 0 && NumDenseBones <= MaxBoundsGroupSize,
 			TEXT("AnimSequenceTransformProvider bounds mapping has %u dense bones; supported range is 1 to %u"), NumDenseBones, MaxBoundsGroupSize))
 		{
-			Request.ProxyUserData->CompleteBoundsFitPass(
-				static_cast<int32>(Request.SlotIndex),
-				Request.Generation,
-				1u,
-				false,
-				Request.bOppositeMirror);
+			OutFailedRequests.Add(Request);
 			continue;
 		}
 
@@ -3091,7 +3127,7 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 		Info.RequestOffset = TotalRequestCount;
 		for (const FBoundsDispatchRequest& Request : Bucket.Value)
 		{
-			Info.ResultCount += Request.Sequence->GetNumFramesAtStep(Request.SampleStep);
+			Info.ResultCount += Request.Sequence->NumFrames;
 		}
 		TotalRequestCount += Info.ResultCount;
 		Info.ResultOffset = Info.RequestOffset;
@@ -3148,10 +3184,8 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 		uint32 BucketRequestIndex = 0;
 		for (const FBoundsDispatchRequest& Request : Bucket.Value)
 		{
-			const uint32 LastFrame = Request.Sequence->GetLastFrameAtStep(Request.SampleStep);
-			const uint32 RequestFrameCount = Request.Sequence->GetNumFramesAtStep(Request.SampleStep);
-
-			for (uint32 FrameIndex = 0; FrameIndex < RequestFrameCount; ++FrameIndex)
+			// Fits run once at full rate, so every frame is evaluated.
+			for (uint32 FrameIndex = 0; FrameIndex < Request.Sequence->NumFrames; ++FrameIndex)
 			{
 				Readback.Requests.Add(Request);
 
@@ -3161,14 +3195,13 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 				Header.RetargetingDataBufferOffset = Request.Mapping->RetargetingDataBufferAllocation.Offset * sizeof(UE::HLSL::FBoneRetargetingData);
 				Header.DenseBoneBufferOffset = Request.BoundsShapeSet->DenseBoneBufferAllocation.Offset;
 				Header.ShapeBufferOffset = Request.BoundsShapeSet->BufferAllocation.Offset;
-				const uint32 FirstFrame = FMath::Min(FrameIndex * Request.SampleStep, LastFrame);
 				SetBoundsRequestBoneCounts(Header, Request.Sequence->GetNumAnimCompactBones(), NumDenseBones);
-				SetBoundsRequestShapeData(Header, Request.BoundsShapeSet->NumShapes, FirstFrame);
+				SetBoundsRequestShapeData(Header, Request.BoundsShapeSet->NumShapes, FrameIndex);
 				Header.SequenceBoundsOffset = Request.SequenceBounds ? Request.SequenceBounds->Allocation.Offset : ASTP_INVALID_BOUNDS_SEQUENCE_OFFSET;
 				const FProxyUserData::FLOD& LOD = Request.ProxyUserData->LODs[Request.Mapping->LODIndex];
 				Header.BoneMapBufferOffsetAndMirrorAxis = UE::HLSL::PackBoneMapBufferOffsetAndMirrorAxis(
 					LOD.BoneMapBufferOffset * sizeof(uint32),
-					Request.bMirrored && LOD.bHasValidMirrorData ? uint32(LOD.MirrorAxis) : uint32(EAxis::None));
+					LOD.GetMirrorAxisFor(Request.bMirrored));
 				Header.NumCompactBones = LOD.BoneTables.NumCompactBones;
 			}
 		}
@@ -3238,6 +3271,8 @@ void FAnimSequenceTransformProvider::EnqueueBoundsReadbacks(FRDGBuilder& GraphBu
 
 void FAnimSequenceTransformProvider::PollBoundsReadbacks()
 {
+	using namespace UE::AnimSequenceTransformProvider;
+
 	for (int32 ReadbackIndex = BoundsReadbacks.Num() - 1; ReadbackIndex >= 0; --ReadbackIndex)
 	{
 		FBoundsReadback& Pending = BoundsReadbacks[ReadbackIndex];
@@ -3246,40 +3281,38 @@ void FAnimSequenceTransformProvider::PollBoundsReadbacks()
 			continue;
 		}
 
-		const uint32 ReadbackResultCount = Pending.NumResults;
-		if (ReadbackResultCount == 0 || Pending.Requests.IsEmpty())
-		{
-			for (const FBoundsDispatchRequest& Request : Pending.Requests)
-			{
-				if (Request.ProxyUserData)
-				{
-					Request.ProxyUserData->CompleteBoundsFitPass(static_cast<int32>(Request.SlotIndex), Request.Generation, Request.SampleStep, false, Request.bOppositeMirror);
-				}
-			}
-
-			BoundsReadbacks.RemoveAtSwap(ReadbackIndex);
-			continue;
-		}
-
-		const uint32 NumBytes = ReadbackResultCount * sizeof(UE::HLSL::FBoundsResult);
-		const UE::HLSL::FBoundsResult* Results = static_cast<const UE::HLSL::FBoundsResult*>(Pending.Buffer->Lock(NumBytes));
 		TArray<FBoundsDispatchRequest, SceneRenderingAllocator> Requests = MoveTemp(Pending.Requests);
 		TArray<UE::HLSL::FBoundsResult, SceneRenderingAllocator> ResultCopy;
-		ResultCopy.Append(Results, Pending.NumResults);
-		Pending.Buffer->Unlock();
+		const uint32 ReadbackResultCount = Pending.NumResults;
+		if (ReadbackResultCount > 0)
+		{
+			const UE::HLSL::FBoundsResult* Results = static_cast<const UE::HLSL::FBoundsResult*>(Pending.Buffer->Lock(ReadbackResultCount * sizeof(UE::HLSL::FBoundsResult)));
+			ResultCopy.Append(Results, ReadbackResultCount);
+			Pending.Buffer->Unlock();
+		}
 		BoundsReadbacks.RemoveAtSwap(ReadbackIndex);
 
-		struct FBoundsResultBatch
+		// One entry was queued per sampled frame; entries of the same fit are contiguous.
+		const auto IsSameFit = [&Requests](int32 PreviousIndex, int32 Index)
 		{
-			TWeakObjectPtr<UAnimSequenceTransformProviderDataInstance> Instance;
-			TArray<FAnimSequenceTransformProviderBoundsResult> Results;
+			const FBoundsDispatchRequest& Previous = Requests[PreviousIndex];
+			const FBoundsDispatchRequest& Request = Requests[Index];
+			return Previous.ProxyUserData == Request.ProxyUserData
+				&& Previous.Instance == Request.Instance
+				&& Previous.SlotIndex == Request.SlotIndex
+				&& Previous.Generation == Request.Generation
+				&& Previous.bOppositeMirror == Request.bOppositeMirror;
 		};
 
-		TArray<FBoundsResultBatch> Batches;
-		const auto IsValidBoundsResult = [&ResultCopy](int32 ResultIndex)
+		const auto GetEntryBounds = [&ResultCopy](int32 Index, FBox& OutBounds)
 		{
-			const UE::HLSL::FBoundsResult& Result = ResultCopy[ResultIndex];
-			return FMath::IsFinite(Result.Min[0])
+			if (!ResultCopy.IsValidIndex(Index))
+			{
+				return false;
+			}
+
+			const UE::HLSL::FBoundsResult& Result = ResultCopy[Index];
+			const bool bValid = FMath::IsFinite(Result.Min[0])
 				&& FMath::IsFinite(Result.Min[1])
 				&& FMath::IsFinite(Result.Min[2])
 				&& FMath::IsFinite(Result.Max[0])
@@ -3288,91 +3321,108 @@ void FAnimSequenceTransformProvider::PollBoundsReadbacks()
 				&& Result.Min[0] <= Result.Max[0]
 				&& Result.Min[1] <= Result.Max[1]
 				&& Result.Min[2] <= Result.Max[2];
+			if (bValid)
+			{
+				OutBounds = FBox(
+					FVector(Result.Min[0], Result.Min[1], Result.Min[2]),
+					FVector(Result.Max[0], Result.Max[1], Result.Max[2]));
+			}
+			return bValid;
 		};
 
-		for (int32 ResultIndex = 0; ResultIndex < Requests.Num(); ++ResultIndex)
-		{
-			const FBoundsDispatchRequest& Request = Requests[ResultIndex];
-
-			// One entry was queued per sampled frame, so only the first entry of a run completes the fit.
-			const bool bFirstResultForRequest = ResultIndex == 0
-				|| Requests[ResultIndex - 1].ProxyUserData != Request.ProxyUserData
-				|| Requests[ResultIndex - 1].SlotIndex != Request.SlotIndex
-				|| Requests[ResultIndex - 1].Generation != Request.Generation
-				|| Requests[ResultIndex - 1].SampleStep != Request.SampleStep
-				|| Requests[ResultIndex - 1].bOppositeMirror != Request.bOppositeMirror;
-
-			if (!Request.Instance.IsValid())
-			{
-				if (bFirstResultForRequest && Request.ProxyUserData)
-				{
-					Request.ProxyUserData->CompleteBoundsFitPass(static_cast<int32>(Request.SlotIndex), Request.Generation, Request.SampleStep, false, Request.bOppositeMirror);
-				}
-
-				continue;
-			}
-
-			const FBox Bounds(
-				FVector(ResultCopy[ResultIndex].Min[0], ResultCopy[ResultIndex].Min[1], ResultCopy[ResultIndex].Min[2]),
-				FVector(ResultCopy[ResultIndex].Max[0], ResultCopy[ResultIndex].Max[1], ResultCopy[ResultIndex].Max[2]));
-
-			int32 BatchIndex = Batches.IndexOfByPredicate([&Request](const FBoundsResultBatch& Batch)
-			{
-				return Batch.Instance == Request.Instance;
-			});
-
-			if (BatchIndex == INDEX_NONE)
-			{
-				BatchIndex = Batches.AddDefaulted();
-				Batches[BatchIndex].Instance = Request.Instance;
-			}
-
-			if (bFirstResultForRequest && Request.ProxyUserData)
-			{
-				const bool bAcceptedShapes = IsValidBoundsResult(ResultIndex);
-				Request.ProxyUserData->CompleteBoundsFitPass(static_cast<int32>(Request.SlotIndex), Request.Generation, Request.SampleStep, bAcceptedShapes, Request.bOppositeMirror);
-			}
-
-			FAnimSequenceTransformProviderBoundsResult& OutResult = Batches[BatchIndex].Results.AddDefaulted_GetRef();
-			OutResult.Sequence = Request.SequenceObject;
-			OutResult.Bounds = FBoxSphereBounds(Bounds);
-			OutResult.SequenceIndex = static_cast<int32>(Request.SlotIndex);
-			OutResult.Generation = Request.Generation;
-			OutResult.RootMotionMode = Request.Mapping ? Request.Mapping->RootMotionMode : EAnimSequenceRootMotionMode::RefPose;
-			OutResult.MirrorSnapshotKey = Request.MirrorSnapshotKey;
-			OutResult.bMirrored = Request.bMirrored;
-			OutResult.SampleStep = Request.SampleStep;
-			OutResult.bHasAcceptedShapes = IsValidBoundsResult(ResultIndex);
-		}
-
-		if (!Batches.IsEmpty())
-		{
-			AsyncTask(ENamedThreads::GameThread, [Batches = MoveTemp(Batches)]() mutable
-			{
-				for (FBoundsResultBatch& Batch : Batches)
-				{
-					if (UAnimSequenceTransformProviderDataInstance* InstanceObject = Batch.Instance.Get())
-					{
-						InstanceObject->EnqueueBoundsFromRenderThread(MoveTemp(Batch.Results));
-					}
-				}
-			});
-		}
+		TArray<FBoundsFitRun> Runs;
+		ReduceBoundsFitEntries(Requests.Num(), IsSameFit, GetEntryBounds, Runs);
+		CompleteBoundsFits(Requests, Runs);
 	}
+}
+
+void FAnimSequenceTransformProvider::CompleteBoundsFits(
+	TConstArrayView<FBoundsDispatchRequest> Requests,
+	TConstArrayView<UE::AnimSequenceTransformProvider::FBoundsFitRun> Runs)
+{
+	struct FBoundsResultBatch
+	{
+		TWeakObjectPtr<UAnimSequenceTransformProviderDataInstance> Instance;
+		TArray<FAnimSequenceTransformProviderBoundsResult> Results;
+	};
+
+	TArray<FBoundsResultBatch> Batches;
+	for (const UE::AnimSequenceTransformProvider::FBoundsFitRun& Run : Runs)
+	{
+		const FBoundsDispatchRequest& Request = Requests[Run.FirstEntry];
+		if (Request.ProxyUserData)
+		{
+			Request.ProxyUserData->CompleteBoundsFitPass(static_cast<int32>(Request.SlotIndex), Request.Generation, Request.bOppositeMirror);
+		}
+
+		// Rejected fits are reported too, so the instance stops waiting on a generation the renderer has finished.
+		if (!Request.Instance.IsValid())
+		{
+			continue;
+		}
+
+		int32 BatchIndex = Batches.IndexOfByPredicate([&Request](const FBoundsResultBatch& Batch)
+		{
+			return Batch.Instance == Request.Instance;
+		});
+
+		if (BatchIndex == INDEX_NONE)
+		{
+			BatchIndex = Batches.AddDefaulted();
+			Batches[BatchIndex].Instance = Request.Instance;
+		}
+
+		FAnimSequenceTransformProviderBoundsResult& OutResult = Batches[BatchIndex].Results.AddDefaulted_GetRef();
+		OutResult.Bounds = Run.bAccepted ? FBoxSphereBounds(Run.Bounds) : FBoxSphereBounds(ForceInitToZero);
+		OutResult.SequenceIndex = static_cast<int32>(Request.SlotIndex);
+		OutResult.Generation = Request.Generation;
+		OutResult.bMirrored = Request.bMirrored;
+		OutResult.bPoseMirrored = Request.bPoseMirrored;
+		OutResult.bHasAcceptedShapes = Run.bAccepted;
+	}
+
+	if (!Batches.IsEmpty())
+	{
+		AsyncTask(ENamedThreads::GameThread, [Batches = MoveTemp(Batches)]() mutable
+		{
+			for (FBoundsResultBatch& Batch : Batches)
+			{
+				if (UAnimSequenceTransformProviderDataInstance* InstanceObject = Batch.Instance.Get())
+				{
+					InstanceObject->EnqueueBoundsFromRenderThread(MoveTemp(Batch.Results));
+				}
+			}
+		});
+	}
+}
+
+void FAnimSequenceTransformProvider::CompleteFailedBoundsFits(TConstArrayView<FBoundsDispatchRequest> FailedRequests)
+{
+	TArray<UE::AnimSequenceTransformProvider::FBoundsFitRun> Runs;
+	Runs.Reserve(FailedRequests.Num());
+	for (int32 RequestIndex = 0; RequestIndex < FailedRequests.Num(); ++RequestIndex)
+	{
+		UE::AnimSequenceTransformProvider::FBoundsFitRun& Run = Runs.AddDefaulted_GetRef();
+		Run.FirstEntry = RequestIndex;
+		Run.NumEntries = 1;
+		Run.bAccepted = false;
+	}
+
+	CompleteBoundsFits(FailedRequests, Runs);
 }
 
 FAnimSequenceTransformProvider::FSequenceBounds* FAnimSequenceTransformProvider::AcquirePerSequenceBounds(
 	FSequence& Sequence,
 	FBoundsShapeSet& ShapeSet,
 	const FAnimSequenceTransformProviderRenderSequence& ProviderSequence,
-	bool bOppositeMirror)
+	bool bOppositeMirror,
+	bool bPoseMirrored)
 {
-	const bool bMirrored = ProviderSequence.bMirrored != bOppositeMirror;
-	const bool bPending = bOppositeMirror ? ProviderSequence.bOppositeMirrorBoundsPending : ProviderSequence.bBoundsPending;
+	const bool bExact = bOppositeMirror ? ProviderSequence.bOppositeMirrorBoundsExact : ProviderSequence.bBoundsExact;
 	const FBoxSphereBounds Seed = bOppositeMirror ? ProviderSequence.OppositeMirrorBounds : ProviderSequence.Bounds;
-	const FSequenceBoundsKey Key{ &Sequence, &ShapeSet, ProviderSequence.RootMotionMode, ProviderSequence.BoundsRevision, bMirrored };
+	const FSequenceBoundsKey Key{ &Sequence, &ShapeSet, ProviderSequence.RootMotionMode, ProviderSequence.BoundsRevision, bPoseMirrored };
 	TUniquePtr<FSequenceBounds>& Entry = SequenceBoundsRegistry.FindOrAdd(Key);
-	const bool bExactSeed = !bPending && Seed.SphereRadius > 0.0f;
+	const bool bExactSeed = bExact && Seed.SphereRadius > 0.0f;
 
 	if (!Entry)
 	{
@@ -3394,7 +3444,7 @@ FAnimSequenceTransformProvider::FSequenceBounds* FAnimSequenceTransformProvider:
 	{
 		Entry->Seed = Seed;
 		Entry->bSeedExact = true;
-		EncodeBoundsSeed(Entry->Seed, true, BoundsSequenceSeeds[Entry->Allocation.Offset]);
+		EncodeBoundsSeed(Entry->Seed, Entry->bSeedExact, BoundsSequenceSeeds[Entry->Allocation.Offset]);
 		BoundsSequencesToUpload.Add(Entry.Get());
 		bBoundsSequenceSeedsDirty = true;
 	}
@@ -3485,98 +3535,78 @@ void FAnimSequenceTransformProvider::TryEnqueueBoundsRequest(
 	int32 SequenceIndex,
 	uint32 LODIndex,
 	TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutRequests,
+	TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutFailedRequests,
 	bool bOppositeMirror)
 {
-	FBoundsFitState* FitStatePtr = ProxyUserData.BoundsFits.Find(SequenceIndex, bOppositeMirror);
-	if (!FitStatePtr)
-	{
-		return;
-	}
+	using namespace UE::AnimSequenceTransformProvider;
 
-	FBoundsFitState& FitState = *FitStatePtr;
-	const uint32 BoundsGeneration = FitState.Generation;
-	if (BoundsGeneration == 0u || FitState.Stage == EBoundsFitStage::InFlight || FitState.Stage == EBoundsFitStage::Complete)
+	const FBoundsFitState* FitState = ProxyUserData.BoundsFits.Find(SequenceIndex, bOppositeMirror);
+	if (!FitState)
 	{
 		return;
 	}
 
 	FSequence* Sequence = ProxyUserData.Sequences[SequenceIndex];
-	const TArray<FSequenceBounds*>& VariantBounds = bOppositeMirror ? ProxyUserData.OppositeMirrorSequenceBounds : ProxyUserData.SequenceBounds;
-	FSequenceBounds* SequenceBounds = VariantBounds.IsValidIndex(SequenceIndex) ? VariantBounds[SequenceIndex] : nullptr;
-	if (!Sequence || (SequenceBounds && !SequenceBounds->Allocation.IsValid()) || (Sequence->Sequence && Sequence->Sequence->IsValidAdditive()))
-	{
-		ProxyUserData.ResetBoundsFit(SequenceIndex, 0u, bOppositeMirror);
-		return;
-	}
-
 	const FProxyUserData::FLOD& BoundsLOD = ProxyUserData.LODs[LODIndex];
 	const bool bMirrored = (ProxyUserData.SequenceMirrored.IsValidIndex(SequenceIndex)
 		&& ProxyUserData.SequenceMirrored[SequenceIndex]) != bOppositeMirror;
+	const FMapping* Mapping = ProxyUserData.SequenceToMappingTable[SequenceIndex * ProxyUserData.LODs.Num() + LODIndex];
+	const FBoundsShapeSet* BoundsShapeSet = BoundsLOD.BoundsShapeSet;
 
-	// Without mirror data the pose plays unmirrored and the dispatch packs no mirror axis, so only a real mirror sweep reads the mirror table.
-	if (bMirrored && BoundsLOD.bHasValidMirrorData && !BoundsLOD.BoneMapBufferAllocation.IsValid())
+	FBoundsFitInputs Inputs;
+	Inputs.Generation = FitState->Generation;
+	Inputs.Stage = FitState->Stage;
+	Inputs.bHasSequence = Sequence != nullptr;
+	Inputs.bAdditive = Sequence && Sequence->Sequence && Sequence->Sequence->IsValidAdditive();
+	Inputs.NumFrames = Sequence ? Sequence->NumFrames : 0u;
+	Inputs.bAllFramesResident = Sequence && Sequence->AreFramesUploadedAtStep(1u);
+	Inputs.bShapesResident = Mapping && BoundsShapeSet && BoundsShapeSet->IsResident();
+	Inputs.bShapesCannotFit = !Mapping || !BoundsShapeSet || !BoundsShapeSet->bCanFitBounds;
+	Inputs.bNeedsMirrorTable = BoundsLOD.ShouldMirror(bMirrored);
+	Inputs.bMirrorTableResident = BoundsLOD.BoneMapBufferAllocation.IsValid();
+
+	const EBoundsFitDecision Decision = DecideBoundsFit(Inputs);
+	if (Decision == EBoundsFitDecision::None)
 	{
 		return;
 	}
 
-	// Wait for the sampled set to become resident rather than requesting frames here. The scatter
-	// budget is sized after this point, so injecting requests overruns MaxScatters.
-	const uint32 ResidentSampleStep = FitState.LastSampleStep == 0u
-		? Sequence->GetCoarsestFullyResidentSampleStep()
-		: Sequence->GetFinestFullyResidentSampleStep();
-
-	if (ResidentSampleStep == 0u)
+	if (Decision == EBoundsFitDecision::Wait)
 	{
-		Sequence->bBoundsPending = true;
-		Sequence->bBoundsUploadDemand = true;
-		FitState.Stage = EBoundsFitStage::Pending;
-		if (!SequencesToUpload.Contains(Sequence))
+		// Frames are requested by the upload pass rather than here, because the scatter budget is sized after this point.
+		if (Sequence && !Inputs.bAllFramesResident)
 		{
-			SequencesToUpload.Add(Sequence);
+			Sequence->bBoundsPending = true;
+			Sequence->bBoundsUploadDemand = true;
+			if (!SequencesToUpload.Contains(Sequence))
+			{
+				SequencesToUpload.Add(Sequence);
+			}
 		}
 		return;
 	}
 
-	Sequence->bBoundsPending = false;
-	Sequence->bBoundsUploadDemand = true;
-	const uint32 NewSampleStep = FitState.LastSampleStep == 0u ? ResidentSampleStep : FitState.LastSampleStep / 2u;
-	if (NewSampleStep == 0u || (FitState.LastSampleStep != 0u && ResidentSampleStep > NewSampleStep))
-	{
-		return;
-	}
+	verify(ProxyUserData.BoundsFits.StartPass(SequenceIndex, bOppositeMirror, Inputs.Generation));
 
-	const FMapping* Mapping = ProxyUserData.SequenceToMappingTable[SequenceIndex * ProxyUserData.LODs.Num() + LODIndex];
-	const FBoundsShapeSet* BoundsShapeSet = BoundsLOD.BoundsShapeSet;
-	if (!Mapping || !BoundsShapeSet || !BoundsShapeSet->IsResident())
-	{
-		return;
-	}
+	const TArray<FSequenceBounds*>& VariantBounds = bOppositeMirror ? ProxyUserData.OppositeMirrorSequenceBounds : ProxyUserData.SequenceBounds;
+	FSequenceBounds* SequenceBounds = VariantBounds.IsValidIndex(SequenceIndex) ? VariantBounds[SequenceIndex] : nullptr;
 
-	// A step with no frames produces no readback entries, so fail the fit here instead of leaving it in flight forever.
-	if (Sequence->GetNumFramesAtStep(NewSampleStep) == 0u)
-	{
-		FitState.InFlightSampleStep = NewSampleStep;
-		FitState.Stage = EBoundsFitStage::InFlight;
-		// Use a terminal sample step because CompleteBoundsFitPass refines rather than completes steps above one.
-		ProxyUserData.CompleteBoundsFitPass(SequenceIndex, BoundsGeneration, 1u, false, bOppositeMirror);
-		return;
-	}
-
-	FBoundsDispatchRequest& Request = OutRequests.AddDefaulted_GetRef();
+	FBoundsDispatchRequest& Request = Decision == EBoundsFitDecision::Dispatch ? OutRequests.AddDefaulted_GetRef() : OutFailedRequests.AddDefaulted_GetRef();
 	Request.ProxyUserData = &ProxyUserData;
 	Request.Instance = ProxyUserData.BoundsOwner;
 	Request.Sequence = Sequence;
-	Request.SequenceBounds = SequenceBounds;
-	Request.SequenceObject = const_cast<UAnimSequence*>(Sequence->Sequence);
+	// A released per-sequence entry has nothing to write into; the fit still produces the instance result.
+	Request.SequenceBounds = SequenceBounds && SequenceBounds->Allocation.IsValid() ? SequenceBounds : nullptr;
 	Request.Mapping = Mapping;
 	Request.BoundsShapeSet = BoundsShapeSet;
 	Request.SlotIndex = static_cast<uint32>(SequenceIndex);
-	Request.Generation = BoundsGeneration;
-	Request.SampleStep = NewSampleStep;
-	Request.MirrorSnapshotKey = ProxyUserData.MirrorSnapshotKey;
+	Request.Generation = Inputs.Generation;
 	Request.bMirrored = bMirrored;
 	Request.bOppositeMirror = bOppositeMirror;
+	Request.bPoseMirrored = BoundsLOD.ShouldMirror(bMirrored);
 
-	FitState.InFlightSampleStep = NewSampleStep;
-	FitState.Stage = EBoundsFitStage::InFlight;
+	if (Sequence)
+	{
+		Sequence->bBoundsPending = false;
+	}
 }

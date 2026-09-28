@@ -21,17 +21,25 @@
 #include "ReferenceSkeleton.h"
 #include "AnimationRuntime.h"
 
+bool FAnimSequenceMirrorSnapshot::CanResolve(
+	const UMirrorDataTable* MirrorDataTable,
+	const USkinnedAsset* SkinnedAsset)
+{
+	const USkeleton* Skeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr;
+	return MirrorDataTable && MirrorDataTable->MirrorAxis != EAxis::None && Skeleton && Skeleton->GetReferenceSkeleton().GetNum() > 0;
+}
+
 FAnimSequenceMirrorSnapshot FAnimSequenceMirrorSnapshot::Build(
 	const UMirrorDataTable* MirrorDataTable,
 	const USkinnedAsset* SkinnedAsset)
 {
-	check(IsInGameThread());
 	FAnimSequenceMirrorSnapshot Snapshot;
-	const USkeleton* Skeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr;
-	if (!MirrorDataTable || MirrorDataTable->MirrorAxis == EAxis::None || !Skeleton)
+	if (!CanResolve(MirrorDataTable, SkinnedAsset))
 	{
 		return Snapshot;
 	}
+
+	const USkeleton* Skeleton = SkinnedAsset->GetSkeleton();
 
 	TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> MirrorBoneIndices;
 	MirrorDataTable->FillMirrorBoneIndexes(Skeleton, MirrorBoneIndices);
@@ -92,14 +100,15 @@ bool BuildAnimSequencePhysicsBounds(
 	// Without a resolvable mirror table the renderer plays the sequence unmirrored, so sweep that pose instead.
 	const bool bMirrored = Settings.bMirrored && MirrorSnapshot && MirrorSnapshot->IsValid();
 
-	const FBoxSphereBounds AssetBounds = SkinnedAsset.GetBounds();
-	FVector3f BoundsMin(AssetBounds.Origin - AssetBounds.BoxExtent);
-	FVector3f BoundsMax(AssetBounds.Origin + AssetBounds.BoxExtent);
+	FVector3f BoundsMin(TNumericLimits<float>::Max());
+	FVector3f BoundsMax(TNumericLimits<float>::Lowest());
+
+	const UPhysicsAsset* PhysicsAsset = SkinnedAsset.GetPhysicsAsset();
+	const bool bHasPhysicsAsset = PhysicsAsset != nullptr;
 
 	// Resolve the bounds bodies to mesh bones once, rather than per sampled pose.
 	TArray<FBoundsBody> Bodies;
-	const bool bHasPhysicsAsset = SkinnedAsset.GetPhysicsAsset() != nullptr;
-	if (const UPhysicsAsset* PhysicsAsset = SkinnedAsset.GetPhysicsAsset())
+	if (PhysicsAsset)
 	{
 		Bodies.Reserve(PhysicsAsset->BoundsBodies.Num());
 		for (const int32 BodyIndex : PhysicsAsset->BoundsBodies)
@@ -117,11 +126,18 @@ bool BuildAnimSequencePhysicsBounds(
 			}
 		}
 	}
+	else
+	{
+		// Without a physics asset the GPU cannot fit bounds, and bone pivots alone miss the skinned surface, so keep the mesh bounds.
+		const FBoxSphereBounds AssetBounds = SkinnedAsset.GetBounds();
+		BoundsMin = FVector3f(AssetBounds.Origin - AssetBounds.BoxExtent);
+		BoundsMax = FVector3f(AssetBounds.Origin + AssetBounds.BoxExtent);
+	}
 
-	// A physics asset with no usable bounds bodies contributes no animated bounds beyond the seed.
+	// A physics asset with no usable bounds bodies gives nothing to animate, so the asset bounds are the best available.
 	if (bHasPhysicsAsset && Bodies.IsEmpty())
 	{
-		OutBounds = FBoxSphereBounds(FBox(FVector(BoundsMin), FVector(BoundsMax)));
+		OutBounds = SkinnedAsset.GetBounds();
 		return true;
 	}
 
@@ -299,6 +315,12 @@ bool BuildAnimSequencePhysicsBounds(
 			const FTransform& BoneTransform = GlobalPose[Bodies[BodyIndex].MeshBoneIndex];
 			const FBox BodyBounds = Bodies[BodyIndex].AggGeom->CalcAABB(BoneTransform);
 
+			// A body without shapes has no extent; merging its empty box would add the component origin.
+			if (!BodyBounds.IsValid)
+			{
+				continue;
+			}
+
 			BoundsMin = FVector3f::Min(BoundsMin, FVector3f(BodyBounds.Min));
 			BoundsMax = FVector3f::Max(BoundsMax, FVector3f(BodyBounds.Max));
 		}
@@ -339,6 +361,11 @@ bool BuildAnimSequencePhysicsBounds(
 	for (int32 SampleIndex = 0; SampleIndex < SampleTimes.Num(); ++SampleIndex)
 	{
 		EvaluatePose(SampleTimes[SampleIndex]);
+	}
+
+	if (BoundsMin.X > BoundsMax.X || BoundsMin.Y > BoundsMax.Y || BoundsMin.Z > BoundsMax.Z)
+	{
+		return false;
 	}
 
 	OutBounds = FBoxSphereBounds(FBox(FVector(BoundsMin), FVector(BoundsMax)));

@@ -31,9 +31,10 @@ struct FAnimSequenceBoundsSweepSettings
 
 /**
  * Sweeps a sequence against the mesh physics asset bounds bodies and returns the union of the
- * body bounds over the sampled poses, seeded with the mesh reference bounds. Only the bounds
- * bodies and their ancestors, plus their mirror partners when mirrored, are decompressed and
- * evaluated. Meshes without a physics asset fall back to sweeping every bone position.
+ * body bounds over the sampled poses, the same bodies the GPU bounds fit evaluates. Only the
+ * bounds bodies and their ancestors, plus their mirror partners when mirrored, are decompressed
+ * and evaluated. Meshes without a physics asset sweep every bone position, unioned with the mesh bounds;
+ * a physics asset without bounds bodies returns the mesh bounds. Returns false if no pose contributes.
  */
 ENGINE_API bool BuildAnimSequencePhysicsBounds(
 	UAnimSequence& Sequence,

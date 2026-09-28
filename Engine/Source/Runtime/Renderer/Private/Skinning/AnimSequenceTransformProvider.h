@@ -26,17 +26,106 @@ namespace UE::AnimSequenceTransformProvider
 		Idle,
 		Pending,
 		InFlight,
-		Refining,
 		Complete
 	};
 
 	struct FBoundsFitState
 	{
 		uint32 Generation = 0;
-		uint32 LastSampleStep = 0;
-		uint32 InFlightSampleStep = 0;
 		EBoundsFitStage Stage = EBoundsFitStage::Idle;
 	};
+
+	/** Everything the fit decision depends on, gathered per slot variant so the decision itself is a pure function. */
+	struct FBoundsFitInputs
+	{
+		uint32 Generation = 0;
+		uint32 NumFrames = 0;
+		EBoundsFitStage Stage = EBoundsFitStage::Idle;
+		bool bHasSequence = false;
+		bool bAdditive = false;
+		bool bAllFramesResident = false;
+		bool bShapesResident = false;
+		bool bShapesCannotFit = false;
+		bool bNeedsMirrorTable = false;
+		bool bMirrorTableResident = false;
+	};
+
+	enum class EBoundsFitDecision : uint8
+	{
+		// No fit is pending for this generation.
+		None,
+		// Frames, shapes or the mirror table are still uploading; ask again next frame.
+		Wait,
+		Dispatch,
+		// The fit can never produce bounds and must be reported as rejected so the game stops waiting.
+		Fail
+	};
+
+	inline EBoundsFitDecision DecideBoundsFit(const FBoundsFitInputs& Inputs)
+	{
+		if (Inputs.Generation == 0u || Inputs.Stage != EBoundsFitStage::Pending)
+		{
+			return EBoundsFitDecision::None;
+		}
+
+		// Checked before residency: a sequence without frames, or a shape set with nothing to fit, never becomes resident.
+		if (!Inputs.bHasSequence || Inputs.bAdditive || Inputs.NumFrames == 0u || Inputs.bShapesCannotFit)
+		{
+			return EBoundsFitDecision::Fail;
+		}
+
+		if (!Inputs.bAllFramesResident || !Inputs.bShapesResident || (Inputs.bNeedsMirrorTable && !Inputs.bMirrorTableResident))
+		{
+			return EBoundsFitDecision::Wait;
+		}
+
+		return EBoundsFitDecision::Dispatch;
+	}
+
+	/** Consecutive readback entries of one fit (one entry per sampled frame), reduced to a single result. */
+	struct FBoundsFitRun
+	{
+		int32 FirstEntry = 0;
+		int32 NumEntries = 0;
+		FBox Bounds = FBox(ForceInit);
+		bool bAccepted = true;
+	};
+
+	/**
+	 * Groups consecutive entries for which IsSameFit(PreviousIndex, Index) holds and unions their boxes. A fit is accepted
+	 * only when every frame produced valid bounds, so a partially evaluated animation never replaces its seed.
+	 */
+	template <typename FIsSameFit, typename FGetEntryBounds>
+	void ReduceBoundsFitEntries(int32 NumEntries, FIsSameFit&& IsSameFit, FGetEntryBounds&& GetEntryBounds, TArray<FBoundsFitRun>& OutRuns)
+	{
+		OutRuns.Reset();
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			if (EntryIndex == 0 || !IsSameFit(EntryIndex - 1, EntryIndex))
+			{
+				FBoundsFitRun& NewRun = OutRuns.AddDefaulted_GetRef();
+				NewRun.FirstEntry = EntryIndex;
+			}
+
+			FBoundsFitRun& Run = OutRuns.Last();
+			++Run.NumEntries;
+
+			FBox EntryBounds(ForceInit);
+			if (GetEntryBounds(EntryIndex, EntryBounds))
+			{
+				Run.Bounds += EntryBounds;
+			}
+			else
+			{
+				Run.bAccepted = false;
+			}
+		}
+
+		for (FBoundsFitRun& Run : OutRuns)
+		{
+			Run.bAccepted &= Run.Bounds.IsValid != 0;
+		}
+	}
 
 	// Index 1 tracks the bounds variant with the opposite mirror state of the sequence entry.
 	class FBoundsFitTracker
@@ -56,8 +145,21 @@ namespace UE::AnimSequenceTransformProvider
 				&& Variant[SlotIndex].Stage != EBoundsFitStage::Complete;
 		}
 
-		// Returns true when the pass finished the fit.
-		bool CompletePass(int32 SlotIndex, bool bOppositeMirror, uint32 Generation, uint32 SampleStep, bool bAcceptedShapes)
+		// Marks the fit in flight; the caller owns completing or requeueing it.
+		bool StartPass(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
+		{
+			FBoundsFitState* State = Find(SlotIndex, bOppositeMirror);
+			if (!State || State->Generation != Generation || State->Stage != EBoundsFitStage::Pending)
+			{
+				return false;
+			}
+
+			State->Stage = EBoundsFitStage::InFlight;
+			return true;
+		}
+
+		// A fit runs once, so completing its pass finishes it whether or not it was accepted. Returns true if it was in flight.
+		bool CompletePass(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
 		{
 			FBoundsFitState* State = Find(SlotIndex, bOppositeMirror);
 			if (!State || State->Generation != Generation || State->Stage != EBoundsFitStage::InFlight)
@@ -65,18 +167,20 @@ namespace UE::AnimSequenceTransformProvider
 				return false;
 			}
 
-			State->LastSampleStep = SampleStep;
-			State->InFlightSampleStep = 0u;
-			if (!bAcceptedShapes || SampleStep <= 1u)
-			{
-				State->Stage = EBoundsFitStage::Complete;
-				check(NumPending > 0u);
-				--NumPending;
-				return true;
-			}
+			State->Stage = EBoundsFitStage::Complete;
+			check(NumPending > 0u);
+			--NumPending;
+			return true;
+		}
 
-			State->Stage = EBoundsFitStage::Refining;
-			return false;
+		// Returns an in-flight fit that was never dispatched to Pending so it is requested again.
+		void RequeuePass(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
+		{
+			FBoundsFitState* State = Find(SlotIndex, bOppositeMirror);
+			if (State && State->Generation == Generation && State->Stage == EBoundsFitStage::InFlight)
+			{
+				State->Stage = EBoundsFitStage::Pending;
+			}
 		}
 
 		void Reset(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
@@ -214,10 +318,20 @@ private:
 		FRDGBuffer* BoneHierarchyBuffer,
 		FRDGBuffer* BoundsBoneBuffer,
 		FRDGBuffer* BoundsShapeBuffer,
-		FRDGBuffer* BoundsSequenceBuffer);
+		FRDGBuffer* BoundsSequenceBuffer,
+		TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutFailedRequests);
 	void PollBoundsReadbacks();
 	void EnqueueBoundsReadbacks(FRDGBuilder& GraphBuilder);
-	void TryEnqueueBoundsRequest(FProxyUserData& ProxyUserData, int32 SequenceIndex, uint32 LODIndex, TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutRequests, bool bOppositeMirror);
+	void TryEnqueueBoundsRequest(
+		FProxyUserData& ProxyUserData,
+		int32 SequenceIndex,
+		uint32 LODIndex,
+		TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutRequests,
+		TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutFailedRequests,
+		bool bOppositeMirror);
+	/** Completes each run's fit and sends one result per run to the owning instance, rejected runs included. */
+	static void CompleteBoundsFits(TConstArrayView<FBoundsDispatchRequest> Requests, TConstArrayView<UE::AnimSequenceTransformProvider::FBoundsFitRun> Runs);
+	static void CompleteFailedBoundsFits(TConstArrayView<FBoundsDispatchRequest> FailedRequests);
 	void AllocateBoundsShapeSpans(FBoundsShapeSet& ShapeSet);
 	void ReleaseBoundsShapeSpans(FBoundsShapeSet& ShapeSet, const FBoundsShapeRegistryKey& RegistryKey);
 
@@ -343,7 +457,7 @@ private:
 	static bool AccumulateAnimCompactBones(const FRetargetingTables& RetargetingTables, uint32 NumCompactBones, FAnimCompactBoneTable& AnimCompactBoneTable);
 
 	FBoundsShapeSet BuildBoundsShapeSet(const FMapping& Mapping, const FBoneTables& BoneTables) const;
-	FSequenceBounds* AcquirePerSequenceBounds(FSequence& Sequence, FBoundsShapeSet& ShapeSet, const FAnimSequenceTransformProviderRenderSequence& ProviderSequence, bool bOppositeMirror);
+	FSequenceBounds* AcquirePerSequenceBounds(FSequence& Sequence, FBoundsShapeSet& ShapeSet, const FAnimSequenceTransformProviderRenderSequence& ProviderSequence, bool bOppositeMirror, bool bPoseMirrored);
 	void ReleasePerSequenceBounds(FSequenceBounds& SequenceBounds);
 
 	struct FBoundsSpan
@@ -540,32 +654,6 @@ private:
 			return 0;
 		}
 
-		uint32 GetCoarsestFullyResidentSampleStep() const
-		{
-			const uint32 CoarsestStep = 1u << (NumSampleRateLevels > 0 ? NumSampleRateLevels - 1 : 0);
-			for (uint32 Step = CoarsestStep; Step > 0; Step >>= 1)
-			{
-				if (AreFramesUploadedAtStep(Step))
-				{
-					return Step;
-				}
-			}
-			return 0u;
-		}
-
-		uint32 GetFinestFullyResidentSampleStep() const
-		{
-			const uint32 CoarsestStep = 1u << (NumSampleRateLevels > 0 ? NumSampleRateLevels - 1 : 0);
-			for (uint32 Step = 1u; Step <= CoarsestStep; Step <<= 1)
-			{
-				if (AreFramesUploadedAtStep(Step))
-				{
-					return Step;
-				}
-			}
-			return 0u;
-		}
-
 		bool AreFramesUploadedAtStep(uint32 Step) const
 		{
 			if (NumFrames == 0)
@@ -596,16 +684,18 @@ private:
 		FBoundsShapeSet* ShapeSet = nullptr;
 		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 		uint32 BoundsRevision = 0;
-		bool bMirrored = false;
+
+		// Whether the fitted pose is actually mirrored, so a mirror request without mirror data shares the unmirrored record.
+		bool bPoseMirrored = false;
 
 		bool operator==(const FSequenceBoundsKey& Other) const
 		{
-			return Sequence == Other.Sequence && ShapeSet == Other.ShapeSet && RootMotionMode == Other.RootMotionMode && BoundsRevision == Other.BoundsRevision && bMirrored == Other.bMirrored;
+			return Sequence == Other.Sequence && ShapeSet == Other.ShapeSet && RootMotionMode == Other.RootMotionMode && BoundsRevision == Other.BoundsRevision && bPoseMirrored == Other.bPoseMirrored;
 		}
 
 		friend uint32 GetTypeHash(const FSequenceBoundsKey& Key)
 		{
-			return PointerHash(Key.Sequence, PointerHash(Key.ShapeSet, HashCombine(HashCombine(uint32(Key.RootMotionMode), Key.BoundsRevision), uint32(Key.bMirrored))));
+			return PointerHash(Key.Sequence, PointerHash(Key.ShapeSet, HashCombine(HashCombine(uint32(Key.RootMotionMode), Key.BoundsRevision), uint32(Key.bPoseMirrored))));
 		}
 	};
 
@@ -654,7 +744,6 @@ private:
 	struct FBoundsDispatchRequest
 	{
 		TWeakObjectPtr<UAnimSequenceTransformProviderDataInstance> Instance;
-		TWeakObjectPtr<UAnimSequence> SequenceObject;
 		FProxyUserData* ProxyUserData = nullptr;
 		const FSequence* Sequence = nullptr;
 		const FSequenceBounds* SequenceBounds = nullptr;
@@ -662,10 +751,10 @@ private:
 		const FBoundsShapeSet* BoundsShapeSet = nullptr;
 		uint32 SlotIndex = 0;
 		uint32 Generation = 0;
-		uint32 SampleStep = 1;
-		uint64 MirrorSnapshotKey = 0;
 		bool bMirrored = false;
 		bool bOppositeMirror = false;
+		// Whether the dispatch actually mirrors: a mirror request plays unmirrored when the bounds LOD has no mirror data.
+		bool bPoseMirrored = false;
 	};
 
 	struct FTrackData
@@ -687,10 +776,10 @@ private:
 
 		static constexpr uint32 MaxDynamicBoundsCompactBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
 
-		void CompleteBoundsFitPass(int32 SequenceIndex, uint32 Generation, uint32 SampleStep, bool bAcceptedShapes, bool bOppositeMirror = false)
+		void CompleteBoundsFitPass(int32 SequenceIndex, uint32 Generation, bool bOppositeMirror)
 		{
 			// A finished fit asks for no further frames, so it no longer holds upload demand.
-			if (BoundsFits.CompletePass(SequenceIndex, bOppositeMirror, Generation, SampleStep, bAcceptedShapes)
+			if (BoundsFits.CompletePass(SequenceIndex, bOppositeMirror, Generation)
 				&& !BoundsFits.IsActive(SequenceIndex, !bOppositeMirror))
 			{
 				if (FSequence* Sequence = Sequences[SequenceIndex])
@@ -757,6 +846,17 @@ private:
 			EAxis::Type MirrorAxis = EAxis::None;
 			bool bHasValidMirrorData = false;
 			bool bUploaded = false;
+
+			/** Whether a mirror request is honored on this LOD; without mirror data the pose plays unmirrored. */
+			bool ShouldMirror(bool bRequestMirror) const
+			{
+				return bRequestMirror && bHasValidMirrorData;
+			}
+
+			uint32 GetMirrorAxisFor(bool bRequestMirror = true) const
+			{
+				return ShouldMirror(bRequestMirror) ? uint32(MirrorAxis) : uint32(EAxis::None);
+			}
 
 			uint32 GroupSize         = 0;
 			uint32 InstancesPerGroup = 1;

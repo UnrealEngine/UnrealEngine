@@ -42,7 +42,19 @@ struct FAnimSequenceMirrorSnapshot
 		return MirrorAxis != EAxis::None && !SkeletonMirrorBoneIndices.IsEmpty();
 	}
 
-	/** Resolves a mirror table against a skinned asset on the game thread. */
+	/**
+	 * Whether Build would produce a valid snapshot, without resolving the partner table. This is the single definition of
+	 * whether a mirror table can mirror a mesh; a mirrored entry that cannot resolve plays, and is bounded, unmirrored.
+	 */
+	static ENGINE_API bool CanResolve(
+		const UMirrorDataTable* MirrorDataTable,
+		const USkinnedAsset* SkinnedAsset);
+
+	/**
+	 * Resolves a mirror table against a skinned asset. Only reads serialized data (the table rows and the reference skeleton),
+	 * not state built in PostLoad, so it is safe from render proxy creation workers as long as neither asset is being
+	 * edited; editor edits keep render updates on the game thread.
+	 */
 	static ENGINE_API FAnimSequenceMirrorSnapshot Build(
 		const UMirrorDataTable* MirrorDataTable,
 		const USkinnedAsset* SkinnedAsset);
@@ -282,13 +294,16 @@ struct FAnimSequenceTransformProviderRenderSequence
 	float Position = 0.0f;
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
 	FBoxSphereBounds OppositeMirrorBounds = FBoxSphereBounds(ForceInitToZero);
-	uint32 BoundsGeneration = 0;
+
 	uint32 BoundsRevision = 0;
+
+	// Non-zero while a GPU fit for that generation is pending.
+	uint32 BoundsGeneration = 0;
 	uint32 OppositeMirrorBoundsGeneration = 0;
 	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 	bool bMirrored = false;
-	bool bBoundsPending = false;
-	bool bOppositeMirrorBoundsPending = false;
+	bool bBoundsExact = false;
+	bool bOppositeMirrorBoundsExact = false;
 };
 
 USTRUCT(BlueprintType)
@@ -303,12 +318,6 @@ struct FAnimSequenceTransformProviderBlendSpace
 class FAnimSequenceTransformProviderProxy;
 class UAnimSequenceTransformProviderDataInstance;
 class UAnimSequenceTransformProviderBuilder;
-
-enum class EAnimSequenceBoundsComputeMode : uint8
-{
-	CPU,
-	GPU,
-};
 
 enum class EAnimSequenceTrackPatchFlags : uint8
 {
@@ -762,24 +771,84 @@ private:
 
 using FAnimSequenceTrackRenderPool = TAnimTrackPool<FAnimSequenceTrackRenderData>;
 
-struct FAnimSequenceSlotMirrorBounds
+enum class EAnimSequenceSlotBoundsState : uint8
 {
+	// No bounds: the variant is not tracked or has not been resolved.
+	Unresolved,
+	// Cooked, cached, or produced by a completed GPU fit.
+	Exact,
+	// Provisional seed waiting on the GPU fit for its generation.
+	Pending,
+	// Provisional seed kept because its fit was rejected; no further fit is requested.
+	Approximate,
+};
+
+/** Bounds of one slot variant. Only the factories and ApplyFitResult change it, so invalid state combinations cannot be written. */
+struct FAnimSequenceSlotBounds
+{
+	static FAnimSequenceSlotBounds MakeExact(const FBoxSphereBounds& InBounds)
+	{
+		FAnimSequenceSlotBounds Result;
+		Result.Bounds = InBounds;
+		Result.State = EAnimSequenceSlotBoundsState::Exact;
+		return Result;
+	}
+
+	static FAnimSequenceSlotBounds MakePending(const FBoxSphereBounds& Seed, uint32 InGeneration)
+	{
+		check(InGeneration != 0u);
+		FAnimSequenceSlotBounds Result;
+		Result.Bounds = Seed;
+		Result.Generation = InGeneration;
+		Result.State = EAnimSequenceSlotBoundsState::Pending;
+		return Result;
+	}
+
+	/** Applies the one result of this variant's fit; null bounds mean the fit was rejected. False for a stale or unknown fit. */
+	bool ApplyFitResult(uint32 ResultGeneration, const FBoxSphereBounds* AcceptedBounds)
+	{
+		if (State != EAnimSequenceSlotBoundsState::Pending || Generation != ResultGeneration)
+		{
+			return false;
+		}
+
+		Generation = 0;
+		if (AcceptedBounds)
+		{
+			Bounds = *AcceptedBounds;
+			State = EAnimSequenceSlotBoundsState::Exact;
+		}
+		else
+		{
+			State = EAnimSequenceSlotBoundsState::Approximate;
+		}
+		return true;
+	}
+
+	EAnimSequenceSlotBoundsState GetState() const { return State; }
+	const FBoxSphereBounds& GetBounds() const { return Bounds; }
+	bool IsResolved() const { return State != EAnimSequenceSlotBoundsState::Unresolved; }
+	bool IsExact() const { return State == EAnimSequenceSlotBoundsState::Exact; }
+	bool IsPending() const { return State == EAnimSequenceSlotBoundsState::Pending; }
+
+	/** Zero unless a fit is pending. */
+	uint32 GetPendingGeneration() const { return Generation; }
+
+private:
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
 	uint32 Generation = 0;
-	uint32 SampleStep = 0;
-	bool bPending = false;
+	EAnimSequenceSlotBoundsState State = EAnimSequenceSlotBoundsState::Unresolved;
 };
 
 struct FAnimSequenceSlotData
 {
-	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
-	uint32 BoundsGeneration = 0;
-	uint32 BoundsSampleStep = 0;
-	bool bBoundsPending = false;
-	bool bUserAllocated = false;
+	// Bounds of the entry's pose as declared.
+	FAnimSequenceSlotBounds Bounds;
 
-	// Only populated when track pose mirroring is enabled.
-	FAnimSequenceSlotMirrorBounds OppositeMirrorBounds;
+	// Bounds of the opposite mirror state, tracked only when pose mirroring can mirror.
+	FAnimSequenceSlotBounds OppositeMirrorBounds;
+
+	bool bUserAllocated = false;
 
 	void SetData(const FAnimSequenceSlotData& Other)
 	{
@@ -788,7 +857,7 @@ struct FAnimSequenceSlotData
 
 	friend FArchive& operator<<(FArchive& Ar, FAnimSequenceSlotData& Data)
 	{
-		// Ownership is authoritative. Bounds and refinement state are rebuilt from snapshot inputs.
+		// Ownership is authoritative. Bounds are rebuilt from snapshot inputs.
 		Ar << Data.bUserAllocated;
 		return Ar;
 	}
@@ -797,33 +866,79 @@ struct FAnimSequenceSlotData
 struct FAnimSequenceBoundsCacheKey
 {
 	TObjectKey<UAnimSequence> Sequence;
-	uint64 MirrorSnapshotKey = 0;
 	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+
+	/** Whether the swept pose was actually mirrored, not whether mirroring was requested. */
 	bool bMirrored = false;
 
 	bool operator==(const FAnimSequenceBoundsCacheKey& Other) const
 	{
-		return Sequence == Other.Sequence && RootMotionMode == Other.RootMotionMode
-			&& MirrorSnapshotKey == Other.MirrorSnapshotKey && bMirrored == Other.bMirrored;
+		return Sequence == Other.Sequence && RootMotionMode == Other.RootMotionMode && bMirrored == Other.bMirrored;
 	}
 
 	friend uint32 GetTypeHash(const FAnimSequenceBoundsCacheKey& Key)
 	{
-		return HashCombine(GetTypeHash(Key.Sequence), HashCombine(uint32(Key.RootMotionMode), HashCombine(GetTypeHash(Key.MirrorSnapshotKey), uint32(Key.bMirrored))));
+		return HashCombine(GetTypeHash(Key.Sequence), HashCombine(uint32(Key.RootMotionMode), uint32(Key.bMirrored)));
 	}
 };
 
+/** One completed GPU fit. It targets a slot, a variant and a generation; generations are unique per instance, so a result for a released or re-resolved slot never matches. */
 struct FAnimSequenceTransformProviderBoundsResult
 {
-	TWeakObjectPtr<UAnimSequence> Sequence;
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
-	uint64 MirrorSnapshotKey = 0;
 	int32 SequenceIndex = INDEX_NONE;
 	uint32 Generation = 0;
-	uint32 SampleStep = 1;
-	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+
+	// The requested mirror state, which routes the result to its slot variant.
 	bool bMirrored = false;
+
+	// Whether the fitted pose was actually mirrored, which keys the exact bounds cache.
+	bool bPoseMirrored = false;
+
 	bool bHasAcceptedShapes = false;
+};
+
+/** Decides the bounds of instance slots: source precedence, fit generations, and the cache of exact bounds. */
+class FAnimSequenceBoundsCache
+{
+public:
+	struct FContext
+	{
+		// Whether the mirror table resolves against the skinned asset (FAnimSequenceMirrorSnapshot::CanResolve).
+		bool bCanMirror = false;
+		bool bPoseMirroring = false;
+
+		// Provisional bounds for variants without exact bounds.
+		FBoxSphereBounds Seed = FBoxSphereBounds(ForceInitToZero);
+	};
+
+	static FAnimSequenceBoundsCacheKey MakeKey(const UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, bool bPoseMirrored);
+
+	void ResetCache() { ExactBoundsByKey.Reset(); }
+	void AddExactBounds(const FAnimSequenceBoundsCacheKey& Key, const FBoxSphereBounds& InBounds) { ExactBoundsByKey.Add(Key, InBounds); }
+	const FBoxSphereBounds* FindExactBounds(const FAnimSequenceBoundsCacheKey& Key) const { return ExactBoundsByKey.Find(Key); }
+
+	/**
+	 * With ApplyFitResult, the only writer of slot bounds. Resolves both variants: exact from the cache, otherwise the seed
+	 * with a new generation for the GPU fit. Returns false when the declared variant has neither.
+	 */
+	bool ResolveSlot(FAnimSequenceSlotData& Slot, const FAnimSequenceTransformProviderSequence& Entry, const FContext& Context);
+
+	/** Applies one fit result to the variant it targets. Returns whether the slot changed. */
+	bool ApplyFitResult(FAnimSequenceSlotData& Slot, const FAnimSequenceTransformProviderSequence& Entry, const FContext& Context, const FAnimSequenceTransformProviderBoundsResult& Result);
+
+	/** The next generation to hand out. Serialized by the instance so generations stay unique across reloads. */
+	uint32 GetNextGeneration() const { return NextGeneration; }
+
+	/** Restores a serialized counter. It never moves backwards, so a stale value cannot reissue a generation still in flight. */
+	void RestoreNextGeneration(uint32 InNextGeneration) { NextGeneration = FMath::Max(NextGeneration, InNextGeneration); }
+
+private:
+	uint32 NextGeneration = 1;
+
+	FAnimSequenceSlotBounds ResolveVariant(const FAnimSequenceTransformProviderSequence& Entry, bool bPoseMirrored, const FContext& Context);
+
+	TMap<FAnimSequenceBoundsCacheKey, FBoxSphereBounds> ExactBoundsByKey;
 };
 
 using FAnimSequenceSlotPool = TAnimTrackPool<FAnimSequenceSlotData>;
@@ -1235,9 +1350,6 @@ protected:
 	/** Flattens the sequence list into what the render proxy consumes. */
 	virtual TArray<FAnimSequenceTransformProviderRenderSequence> BuildRenderSequences() const;
 
-	/** Reads r.AnimSequenceTransformProvider.ComputeBoundsMode. Game thread only. */
-	static ENGINE_API EAnimSequenceBoundsComputeMode GetComputeBoundsMode();
-
 private:
 #if WITH_EDITOR
 	static void ForEachReferencingProvider(
@@ -1320,25 +1432,6 @@ private:
 	TMap<const ITargetPlatform*, FIoHash> CookedPlatformKeyHashes;
 #endif
 
-	struct FBoneLimitKey
-	{
-		const FSkeletalMeshRenderData* RenderData = nullptr;
-		uint32 LODBoneCountHash = 0;
-		uint64 MirrorSnapshotKey = 0;
-		int32 MinLODIndex = 0;
-		int32 NumLODs = 0;
-		int32 MaxBonesPerGroup = 0;
-
-		bool operator==(const FBoneLimitKey& Other) const
-		{
-			return RenderData == Other.RenderData && LODBoneCountHash == Other.LODBoneCountHash && MirrorSnapshotKey == Other.MirrorSnapshotKey
-				&& MinLODIndex == Other.MinLODIndex && NumLODs == Other.NumLODs && MaxBonesPerGroup == Other.MaxBonesPerGroup;
-		}
-	};
-
-	// Inputs of the last bone limit check that passed, so render state recreation skips rescanning them.
-	mutable FBoneLimitKey ValidatedBoneLimitKey;
-
 	friend class UAnimSequenceTransformProviderDataInstance;
 	friend class UAnimSequenceTransformProviderBuilder;
 	friend class FAnimSequenceTransformProviderBuildAsyncCacheTask;
@@ -1350,6 +1443,9 @@ private:
 	friend class FAnimSequenceTransformProviderSnapshotTest;
 	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
 	friend class FAnimSequenceTransformProviderSlotTombstoneTest;
+	friend class FAnimSequenceTransformProviderParentBoundsTest;
+	friend class FAnimSequenceTransformProviderEffectiveMirrorTest;
+	friend class FAnimSequenceTransformProviderBoundsMatrixTest;
 #endif
 };
 
@@ -1504,21 +1600,24 @@ private:
 	void DrainPendingBounds(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	bool BuildSequenceSlotBounds();
 	FBoxSphereBounds GetProvisionalBoundsSeed() const;
-	bool ShouldUseGpuBoundsRefinement() const;
-	void SetBoundsPendingState(FAnimSequenceSlotData& SlotData, bool bNeedsRefinement, bool bForceNewGeneration);
-	void SetBoundsPendingState(bool& bInOutPending, uint32& InOutGeneration, bool bNeedsRefinement, bool bForceNewGeneration);
-	void ResolveOppositeMirrorBounds(const FAnimSequenceTransformProviderSequence& Source, FAnimSequenceSlotMirrorBounds& OutMirrorBounds);
-	void RefreshMirrorSnapshotKey();
-	uint64 GetMirrorSnapshotKey(bool bMirrored) const;
-	void CommitSequenceSlot(int32 SlotIndex, const FAnimSequenceTransformProviderSequence& Sequence, FAnimSequenceSlotData& SlotData, bool bNeedsRefinement);
-	bool ResolveSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, bool bMirrored, FBoxSphereBounds& OutBounds, bool& bOutRequestRefinement);
-	bool BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionModeIn, bool bMirrored, FBoxSphereBounds& OutBounds);
-	void RefreshSnapshotSequenceBounds(bool bResetExistingBounds);
+	bool CanMirror() const;
+	FAnimSequenceBoundsCache::FContext MakeBoundsContext() const;
+	void CommitSequenceSlot(int32 SlotIndex, const FAnimSequenceTransformProviderSequence& Sequence, const FAnimSequenceSlotData& SlotData);
+
+	/** Rebuilds every slot's bounds from scratch: clears the exact cache, seeds it from the parent, then resolves each active slot. */
+	void RebuildSnapshotBounds();
+	void SeedBoundsFromParent();
+
+	/** Visits the parent's cooked bounds this snapshot may reuse, keyed like the exact cache. Visits nothing while the parent compiles. */
+	void ForEachParentCookedBounds(TFunctionRef<void(const FAnimSequenceBoundsCacheKey&, const FBoxSphereBounds&)> Visit) const;
+	void RefreshSnapshotSequenceBounds();
+	void ValidateBoundsParity(const FAnimSequenceTransformProviderSequence& Entry, const FAnimSequenceTransformProviderBoundsResult& Result) const;
 
 	/** Source provenance only. It never overwrites snapshot state after creation. */
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceTransformProviderData> ParentProvider;
 
+	/** Provisional bounds for slots without exact bounds: the mesh bounds, unioned with the parent's cooked conservative bounds when usable. */
 	UPROPERTY(Transient)
 	FBoxSphereBounds ConservativeBoundsSeed = FBoxSphereBounds(ForceInit);
 
@@ -1529,12 +1628,8 @@ private:
 
 	/** Cached union of runtime slot bounds, recomputed when slot occupancy changes. */
 	FBoxSphereBounds SequenceBoundsUnion = FBoxSphereBounds(ForceInit);
-	TMap<FAnimSequenceBoundsCacheKey, FBoxSphereBounds> SequenceBoundsCache;
+	FAnimSequenceBoundsCache BoundsCache;
 
-	// Refreshed on the game thread whenever the mirror table or skinned asset changes, and when a render proxy is created.
-	mutable uint64 MirrorSnapshotKey = 0;
-	mutable bool bCanMirror = false;
-	uint32 NextBoundsGeneration = 1;
 	TArray<FAnimSequenceTransformProviderBoundsResult> PendingBoundsResults;
 	FDelegateHandle WorldTickEndHandle;
 
@@ -1583,5 +1678,8 @@ private:
 	friend class FAnimSequenceTransformProviderSnapshotTest;
 	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
 	friend class FAnimSequenceTransformProviderSlotTombstoneTest;
+	friend class FAnimSequenceTransformProviderParentBoundsTest;
+	friend class FAnimSequenceTransformProviderEffectiveMirrorTest;
+	friend class FAnimSequenceTransformProviderBoundsMatrixTest;
 #endif
 };

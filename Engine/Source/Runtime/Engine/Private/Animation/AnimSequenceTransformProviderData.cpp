@@ -44,6 +44,47 @@ static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderBlending(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderValidateBoundsParity(
+	TEXT("r.AnimSequenceTransformProvider.ValidateBoundsParity"),
+	false,
+	TEXT("Development only. Instances fit the poses the parent has cooked bounds for on the GPU instead of using the cooked bounds, ")
+	TEXT("and log a warning when a fit differs from the cooked sweep. Takes effect when instances are created or loaded."),
+	ECVF_Default
+);
+#endif
+
+namespace UE::AnimSequenceTransformProvider::Private
+{
+	static bool IsBoundsParityValidationEnabled()
+	{
+#if !UE_BUILD_SHIPPING
+		return CVarAnimSequenceTransformProviderValidateBoundsParity.GetValueOnAnyThread();
+#else
+		return false;
+#endif
+	}
+
+#if WITH_EDITOR
+	/** Extent of the path the animated root travels over the whole sequence. Sampled across the sequence, not just at its ends, so paths that loop back still count. */
+	static FBox ComputeRootTravel(const UAnimSequence& Sequence, int32 NumFrames)
+	{
+		// Validation cost stays bounded for long sequences; this only has to spot large travel.
+		constexpr int32 MaxRootTravelSamples = 256;
+		const int32 NumSamples = FMath::Clamp(NumFrames + 1, 2, MaxRootTravelSamples);
+		const double PlayLength = Sequence.GetPlayLength();
+
+		FBox Travel(ForceInit);
+		for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+		{
+			const double Time = PlayLength * SampleIndex / (NumSamples - 1);
+			Travel += Sequence.ExtractRootTrackTransform(FAnimExtractContext(Time), nullptr).GetTranslation();
+		}
+		return Travel;
+	}
+#endif
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
@@ -607,6 +648,7 @@ TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProvi
 		Out.RootMotionMode = Entry.RootMotionMode;
 		Out.bMirrored = Entry.bMirrored;
 		Out.Bounds = CachedData.SequenceBounds.IsValidIndex(SequenceIndex) ? CachedData.SequenceBounds[SequenceIndex] : FBoxSphereBounds(ForceInit);
+		Out.bBoundsExact = Out.Bounds.SphereRadius > 0.0f;
 		Out.BoundsRevision = BoundsRevision;
 	}
 	return Entries;
@@ -637,21 +679,6 @@ bool UAnimSequenceTransformProviderData::AreBlendSpaceMirrorsCompatible() const
 	}
 
 	return true;
-}
-
-static TAutoConsoleVariable<int32> CVarAnimSequenceTransformProviderComputeBoundsMode(
-	TEXT("r.AnimSequenceTransformProvider.ComputeBoundsMode"),
-	1,
-	TEXT("How bounds are produced for sequences added without explicit bounds.\n")
-	TEXT("  0: CPU  - swept inline when the sequence is added.\n")
-	TEXT("  1: GPU  - seeded conservatively, then refined from a readback."),
-	ECVF_Default);
-
-EAnimSequenceBoundsComputeMode UAnimSequenceTransformProviderData::GetComputeBoundsMode()
-{
-	return CVarAnimSequenceTransformProviderComputeBoundsMode.GetValueOnGameThread() != 0
-		? EAnimSequenceBoundsComputeMode::GPU
-		: EAnimSequenceBoundsComputeMode::CPU;
 }
 
 bool UAnimSequenceTransformProviderData::IsEnabled() const
@@ -815,36 +842,16 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 	UE::AnimSequenceTransformProvider::GetRegisteredLODRange(*SkinnedAsset, *RenderData, bIsNaniteMesh, MinLODIndex, NumLODs);
 	const bool bIncludeSocketBones = ExtensionProxy->HasSocketsInBoneMap();
 
-	FBoneLimitKey BoneLimitKey;
-	BoneLimitKey.RenderData = RenderData;
-	BoneLimitKey.MirrorSnapshotKey = MirrorSnapshot.Key;
-	BoneLimitKey.MinLODIndex = MinLODIndex;
-	BoneLimitKey.NumLODs = NumLODs;
-	BoneLimitKey.MaxBonesPerGroup = MaxBonesPerGroup;
+	TArray<FBoneIndexType> LODBonesScratch;
 	for (int32 LODIndex = MinLODIndex; LODIndex < NumLODs; ++LODIndex)
 	{
-		BoneLimitKey.LODBoneCountHash = HashCombineFast(BoneLimitKey.LODBoneCountHash, uint32(RenderData->LODRenderData[LODIndex].RequiredBones.Num()));
-	}
-
-	// Socket bones can change without touching the key inputs, so checks that include them are not cached.
-	if (bIncludeSocketBones || BoneLimitKey != ValidatedBoneLimitKey)
-	{
-		TArray<FBoneIndexType> LODBonesScratch;
-		for (int32 LODIndex = MinLODIndex; LODIndex < NumLODs; ++LODIndex)
+		const int32 NumLODBones = UE::AnimSequenceTransformProvider::GatherLODBones(*SkinnedAsset, RenderData->LODRenderData[LODIndex], bIncludeSocketBones, MirrorSnapshot, LODBonesScratch).Num();
+		if (NumLODBones > MaxBonesPerGroup)
 		{
-			const int32 NumLODBones = UE::AnimSequenceTransformProvider::GatherLODBones(*SkinnedAsset, RenderData->LODRenderData[LODIndex], bIncludeSocketBones, MirrorSnapshot, LODBonesScratch).Num();
-			if (NumLODBones > MaxBonesPerGroup)
-			{
-				UE_LOGF(LogAnimation, Error, "AnimSequenceTransformProvider: SkinnedAsset '%ls' in provider '%ls' LOD %d evaluates %d bones including sockets and mirror partners, which exceeds the maximum of %d%ls.",
-					*SkinnedAsset->GetPathName(), *GetPathName(), LODIndex, NumLODBones, MaxBonesPerGroup,
-					bHasMeshSpaceLayer ? TEXT(" (reduced due to mesh-space rotation layer)") : TEXT(""));
-				return false;
-			}
-		}
-
-		if (!bIncludeSocketBones)
-		{
-			ValidatedBoneLimitKey = BoneLimitKey;
+			UE_LOGF(LogAnimation, Error, "AnimSequenceTransformProvider: SkinnedAsset '%ls' in provider '%ls' LOD %d evaluates %d bones including sockets and mirror partners, which exceeds the maximum of %d%ls.",
+				*SkinnedAsset->GetPathName(), *GetPathName(), LODIndex, NumLODBones, MaxBonesPerGroup,
+				bHasMeshSpaceLayer ? TEXT(" (reduced due to mesh-space rotation layer)") : TEXT(""));
+			return false;
 		}
 	}
 
@@ -1545,6 +1552,24 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			));
 		}
 
+		// PerSequence and Conservative bounds are unions over every frame, so an animated root makes them span the whole path it
+		// travels. Warn once that path is larger than the mesh itself, which at least doubles the bounds.
+		if (Entry.RootMotionMode == EAnimSequenceRootMotionMode::Animated && BoundsQuality != EAnimSequenceBoundsQuality::PerPose && SkinnedAsset)
+		{
+			const FBox RootTravel = UE::AnimSequenceTransformProvider::Private::ComputeRootTravel(*Entry.Sequence, NumFrames);
+			const double TravelDistance = RootTravel.IsValid ? RootTravel.GetSize().GetMax() : 0.0;
+			if (TravelDistance > SkinnedAsset->GetBounds().SphereRadius)
+			{
+				Context.AddWarning(FText::Format(LOCTEXT("AnimatedRootMotionBounds",
+					"AnimSequenceTransformProvider {0} sequence {1} uses Animated root motion and its root travels {2} cm, but bounds quality is {3}. These bounds cover the whole path, so instances are culled with very large bounds. Use PerPose bounds or RefPose root motion."),
+					FText::FromString(GetPathName()),
+					FText::FromString(Entry.Sequence->GetPathName()),
+					FText::AsNumber(FMath::RoundToInt(TravelDistance)),
+					UEnum::GetDisplayValueAsText(BoundsQuality)
+				));
+			}
+		}
+
 		const USkeleton* SourceSkeleton = Entry.Sequence->GetSkeleton();
 
 		if (SourceSkeleton == nullptr)
@@ -1877,21 +1902,11 @@ void UAnimSequenceTransformProviderDataInstance::InitializeSnapshotFromProvider(
 
 	bEnablePoseMirroring = ProviderData->bEnablePoseMirroring;
 	bEnableBlendTracking = ProviderData->bEnableBlendTracking;
-	ConservativeBoundsSeed = SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit);
 
-	RefreshMirrorSnapshotKey();
-
-	const bool bParentBoundsReady = !ProviderData->IsCompiling();
 	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
-		const bool bHasCookedBounds = bParentBoundsReady
-			&& ProviderData->CachedData.SequenceBounds.IsValidIndex(SequenceIndex)
-			&& ProviderData->CachedData.SequenceBounds[SequenceIndex].SphereRadius > 0.0f;
-
 		FAnimSequenceSlotData SlotData;
 		SlotData.bUserAllocated = false;
-		SlotData.Bounds = bHasCookedBounds ? ProviderData->CachedData.SequenceBounds[SequenceIndex] : FBoxSphereBounds(ForceInit);
-		SlotData.BoundsSampleStep = bHasCookedBounds ? 1u : 0u;
 		verify(SequenceSlots.AllocateTrack(SlotData) == SequenceIndex);
 	}
 
@@ -1911,8 +1926,11 @@ void UAnimSequenceTransformProviderDataInstance::InitializeSnapshotFromProvider(
 		}
 	}
 
-	InitLayerPools(false);
-	RefreshSnapshotSequenceBounds(false);
+	const bool bMarkDirty = false;
+	InitLayerPools(bMarkDirty);
+
+	// Declared slots resolve from the parent's cooked bounds through the seeded cache.
+	RebuildSnapshotBounds();
 }
 
 void UAnimSequenceTransformProviderDataInstance::ReconcileSnapshotDeclarationSlots()
@@ -1938,8 +1956,6 @@ void UAnimSequenceTransformProviderDataInstance::ReconcileSnapshotDeclarationSlo
 void UAnimSequenceTransformProviderDataInstance::RebuildSnapshotDerivedState()
 {
 	ReconcileSnapshotDeclarationSlots();
-	SequenceBoundsCache.Reset();
-	RefreshMirrorSnapshotKey();
 
 	for (FAnimSequenceTransformProviderSequence& Sequence : Sequences)
 	{
@@ -1957,7 +1973,8 @@ void UAnimSequenceTransformProviderDataInstance::RebuildSnapshotDerivedState()
 		}
 	}
 
-	InitLayerPools(false);
+	const bool bMarkDirty = false;
+	InitLayerPools(bMarkDirty);
 
 	if (SequenceSlots.GetNumTracks() > Sequences.Num())
 	{
@@ -1988,7 +2005,7 @@ void UAnimSequenceTransformProviderDataInstance::RebuildSnapshotDerivedState()
 		Pool.SetAllDirty();
 	}
 
-	RefreshSnapshotSequenceBounds(true);
+	RebuildSnapshotBounds();
 	bNeedsPostLoadInit = true;
 }
 
@@ -2004,6 +2021,16 @@ bool UAnimSequenceTransformProviderDataInstance::IsSequenceSlotActive(int32 Sequ
 	return SequenceSlots.IsActiveIndex(SequenceIndex);
 }
 
+static void FillRenderSequenceBounds(FAnimSequenceTransformProviderRenderSequence& Entry, const FAnimSequenceSlotData& SlotData)
+{
+	Entry.Bounds = SlotData.Bounds.GetBounds();
+	Entry.BoundsGeneration = SlotData.Bounds.GetPendingGeneration();
+	Entry.bBoundsExact = SlotData.Bounds.IsExact();
+	Entry.OppositeMirrorBounds = SlotData.OppositeMirrorBounds.GetBounds();
+	Entry.OppositeMirrorBoundsGeneration = SlotData.OppositeMirrorBounds.GetPendingGeneration();
+	Entry.bOppositeMirrorBoundsExact = SlotData.OppositeMirrorBounds.IsExact();
+}
+
 TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProviderDataInstance::BuildRenderSequences() const
 {
 	TArray<FAnimSequenceTransformProviderRenderSequence> Entries = Super::BuildRenderSequences();
@@ -2011,14 +2038,8 @@ TArray<FAnimSequenceTransformProviderRenderSequence> UAnimSequenceTransformProvi
 	{
 		if (SequenceSlots.IsActiveIndex(SequenceIndex))
 		{
-			const FAnimSequenceSlotData& SlotData = SequenceSlots.GetData(SequenceIndex);
-			Entries[SequenceIndex].Bounds = SlotData.Bounds;
-			Entries[SequenceIndex].bBoundsPending = SlotData.bBoundsPending;
-			Entries[SequenceIndex].BoundsGeneration = SlotData.BoundsGeneration;
+			FillRenderSequenceBounds(Entries[SequenceIndex], SequenceSlots.GetData(SequenceIndex));
 			Entries[SequenceIndex].BoundsRevision = BoundsRevision;
-			Entries[SequenceIndex].OppositeMirrorBounds = SlotData.OppositeMirrorBounds.Bounds;
-			Entries[SequenceIndex].OppositeMirrorBoundsGeneration = SlotData.OppositeMirrorBounds.Generation;
-			Entries[SequenceIndex].bOppositeMirrorBoundsPending = SlotData.OppositeMirrorBounds.bPending;
 		}
 	}
 	return Entries;
@@ -2104,10 +2125,6 @@ FTransformProviderRenderProxy* UAnimSequenceTransformProviderDataInstance::Creat
 	FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SceneExtensionProxy->GetSkinnedAsset());
 	if (IsValidFor(SceneExtensionProxy, MirrorSnapshot))
 	{
-		// Results are validated against the key the live proxy fits with.
-		MirrorSnapshotKey = MirrorSnapshot.Key;
-		bCanMirror = MirrorSnapshot.IsValid();
-
 		return new FAnimSequenceTransformProviderProxy(BuildRenderSequences(), SceneExtensionProxy, *RenderData, MoveTemp(MirrorSnapshot), bEnablePoseMirroring, BoundsQuality, const_cast<UAnimSequenceTransformProviderDataInstance*>(this));
 	}
 	return nullptr;
@@ -2190,47 +2207,25 @@ void UAnimSequenceTransformProviderDataInstance::DrainPendingBounds(UWorld* Worl
 	TArray<FAnimSequenceTransformProviderBoundsResult> Results = MoveTemp(PendingBoundsResults);
 	PendingBoundsResults.Reset();
 	bool bAppliedAnyResult = false;
+	const FAnimSequenceBoundsCache::FContext BoundsContext = MakeBoundsContext();
 
 	for (const FAnimSequenceTransformProviderBoundsResult& Result : Results)
 	{
 		const int32 SlotIndex = Result.SequenceIndex;
-		const bool bResultMirrorSnapshotMatches = !Result.bMirrored || MirrorSnapshotKey == Result.MirrorSnapshotKey;
-		if (!IsSequenceValid(SlotIndex)
-			|| Sequences[SlotIndex].Sequence != Result.Sequence.Get()
-			|| Sequences[SlotIndex].RootMotionMode != Result.RootMotionMode
-			|| (Sequences[SlotIndex].bMirrored != Result.bMirrored && !bEnablePoseMirroring)
-			|| !bResultMirrorSnapshotMatches
-			|| !Result.bHasAcceptedShapes
-			|| Result.Bounds.ContainsNaN()
-			|| Result.Bounds.SphereRadius <= 0.0f)
+		if (!IsSequenceValid(SlotIndex))
 		{
 			continue;
 		}
 
+		// The renderer has completed this generation whether or not it was accepted, so the variant stops waiting either way.
 		FAnimSequenceSlotData SlotData = SequenceSlots.GetData(SlotIndex);
-		const bool bOppositeMirror = Sequences[SlotIndex].bMirrored != Result.bMirrored;
-		FBoxSphereBounds& Bounds = bOppositeMirror ? SlotData.OppositeMirrorBounds.Bounds : SlotData.Bounds;
-		uint32& SampleStep = bOppositeMirror ? SlotData.OppositeMirrorBounds.SampleStep : SlotData.BoundsSampleStep;
-		bool& bPending = bOppositeMirror ? SlotData.OppositeMirrorBounds.bPending : SlotData.bBoundsPending;
-		const uint32 Generation = bOppositeMirror ? SlotData.OppositeMirrorBounds.Generation : SlotData.BoundsGeneration;
-		if (Generation != Result.Generation)
+		if (BoundsCache.ApplyFitResult(SlotData, Sequences[SlotIndex], BoundsContext, Result))
 		{
-			continue;
+			const bool bDirty = false;
+			SequenceSlots.UpdateTrack(SlotIndex, SlotData, bDirty);
+			bAppliedAnyResult = true;
+			ValidateBoundsParity(Sequences[SlotIndex], Result);
 		}
-
-		Bounds = SampleStep == 0 ? Result.Bounds : Bounds + Result.Bounds;
-		SampleStep = Result.SampleStep;
-		bPending = Result.SampleStep > 1;
-
-		const bool bDirty = false;
-		SequenceSlots.UpdateTrack(SlotIndex, SlotData, bDirty);
-		if (Result.SampleStep <= 1u)
-		{
-			SequenceBoundsCache.Add(
-				FAnimSequenceBoundsCacheKey{ Result.Sequence.Get(), GetMirrorSnapshotKey(Result.bMirrored), Sequences[SlotIndex].RootMotionMode, Result.bMirrored },
-				Bounds);
-		}
-		bAppliedAnyResult = true;
 	}
 
 	if (bAppliedAnyResult)
@@ -2251,15 +2246,16 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceSlotBounds()
 	SequenceSlots.EnumerateActiveTracks([this, &bHasBounds](int32 SlotIndex)
 	{
 		const FAnimSequenceSlotData& SlotData = SequenceSlots.GetData(SlotIndex);
-		const FBoxSphereBounds SlotBounds = SlotData.Bounds.SphereRadius > 0.0f
-			? SlotData.Bounds
+		const FBoxSphereBounds SlotBounds = SlotData.Bounds.IsResolved()
+			? SlotData.Bounds.GetBounds()
 			: GetProvisionalBoundsSeed();
 		SequenceBoundsUnion = bHasBounds ? SequenceBoundsUnion + SlotBounds : SlotBounds;
 		bHasBounds |= SlotBounds.SphereRadius > 0.0f;
 
-		if (bEnablePoseMirroring && SlotData.OppositeMirrorBounds.Bounds.SphereRadius > 0.0f)
+		if (bEnablePoseMirroring && SlotData.OppositeMirrorBounds.IsResolved())
 		{
-			SequenceBoundsUnion = bHasBounds ? SequenceBoundsUnion + SlotData.OppositeMirrorBounds.Bounds : SlotData.OppositeMirrorBounds.Bounds;
+			const FBoxSphereBounds& OppositeBounds = SlotData.OppositeMirrorBounds.GetBounds();
+			SequenceBoundsUnion = bHasBounds ? SequenceBoundsUnion + OppositeBounds : OppositeBounds;
 			bHasBounds = true;
 		}
 	});
@@ -2279,71 +2275,211 @@ void UAnimSequenceTransformProviderDataInstance::MarkSequenceDataChanged()
 	MarkOwnerRenderStateDirty();
 }
 
-bool UAnimSequenceTransformProviderDataInstance::ShouldUseGpuBoundsRefinement() const
+FAnimSequenceBoundsCacheKey FAnimSequenceBoundsCache::MakeKey(const UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, bool bPoseMirrored)
 {
-	return GetComputeBoundsMode() == EAnimSequenceBoundsComputeMode::GPU;
+	return FAnimSequenceBoundsCacheKey{ Sequence, RootMotionMode, bPoseMirrored };
 }
 
-void UAnimSequenceTransformProviderDataInstance::SetBoundsPendingState(
-	FAnimSequenceSlotData& SlotData,
-	bool bNeedsRefinement,
-	bool bForceNewGeneration)
+FAnimSequenceSlotBounds FAnimSequenceBoundsCache::ResolveVariant(
+	const FAnimSequenceTransformProviderSequence& Entry,
+	bool bPoseMirrored,
+	const FContext& Context)
 {
-	SetBoundsPendingState(SlotData.bBoundsPending, SlotData.BoundsGeneration, bNeedsRefinement, bForceNewGeneration);
-}
-
-void UAnimSequenceTransformProviderDataInstance::SetBoundsPendingState(
-	bool& bInOutPending,
-	uint32& InOutGeneration,
-	bool bNeedsRefinement,
-	bool bForceNewGeneration)
-{
-	const bool bShouldBePending = bNeedsRefinement && ShouldUseGpuBoundsRefinement();
-	if (!bShouldBePending)
+	if (const FBoxSphereBounds* ExactBounds = ExactBoundsByKey.Find(MakeKey(Entry.Sequence, Entry.RootMotionMode, bPoseMirrored)))
 	{
-		bInOutPending = false;
-		InOutGeneration = 0;
+		return FAnimSequenceSlotBounds::MakeExact(*ExactBounds);
+	}
+
+	if (Context.Seed.SphereRadius <= 0.0f)
+	{
+		return FAnimSequenceSlotBounds();
+	}
+
+	return FAnimSequenceSlotBounds::MakePending(Context.Seed, NextGeneration++);
+}
+
+bool FAnimSequenceBoundsCache::ResolveSlot(
+	FAnimSequenceSlotData& Slot,
+	const FAnimSequenceTransformProviderSequence& Entry,
+	const FContext& Context)
+{
+	// A mirror request that cannot resolve plays unmirrored, so it resolves (and caches) as unmirrored.
+	Slot.Bounds = Entry.Sequence ? ResolveVariant(Entry, Entry.bMirrored && Context.bCanMirror, Context) : FAnimSequenceSlotBounds();
+
+	// When nothing can mirror, the opposite pose is the declared pose, so it is not tracked separately.
+	const bool bTrackOpposite = Entry.Sequence && Context.bPoseMirroring && Context.bCanMirror;
+	Slot.OppositeMirrorBounds = bTrackOpposite ? ResolveVariant(Entry, !Entry.bMirrored, Context) : FAnimSequenceSlotBounds();
+
+	return Slot.Bounds.IsResolved();
+}
+
+bool FAnimSequenceBoundsCache::ApplyFitResult(
+	FAnimSequenceSlotData& Slot,
+	const FAnimSequenceTransformProviderSequence& Entry,
+	const FContext& Context,
+	const FAnimSequenceTransformProviderBoundsResult& Result)
+{
+	// The generation identifies the fit: only a variant still pending on it accepts the result.
+	const bool bOppositeMirror = Entry.bMirrored != Result.bMirrored;
+	// Matches ResolveSlot: the opposite variant is only tracked when pose mirroring can actually mirror.
+	if (bOppositeMirror && !(Context.bPoseMirroring && Context.bCanMirror))
+	{
+		return false;
+	}
+
+	const bool bAccepted = Result.bHasAcceptedShapes
+		&& !Result.Bounds.ContainsNaN()
+		&& Result.Bounds.SphereRadius > 0.0f;
+
+	FAnimSequenceSlotBounds& Variant = bOppositeMirror ? Slot.OppositeMirrorBounds : Slot.Bounds;
+	if (!Variant.ApplyFitResult(Result.Generation, bAccepted ? &Result.Bounds : nullptr))
+	{
+		return false;
+	}
+
+	if (bAccepted)
+	{
+		ExactBoundsByKey.Add(MakeKey(Entry.Sequence, Entry.RootMotionMode, Result.bPoseMirrored), Result.Bounds);
+	}
+
+	return true;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::CanMirror() const
+{
+	return FAnimSequenceMirrorSnapshot::CanResolve(MirrorDataTable, SkinnedAsset);
+}
+
+FAnimSequenceBoundsCache::FContext UAnimSequenceTransformProviderDataInstance::MakeBoundsContext() const
+{
+	FAnimSequenceBoundsCache::FContext Context;
+	Context.bCanMirror = CanMirror();
+	Context.bPoseMirroring = bEnablePoseMirroring;
+	Context.Seed = GetProvisionalBoundsSeed();
+	return Context;
+}
+
+void UAnimSequenceTransformProviderDataInstance::RebuildSnapshotBounds()
+{
+	// Order matters: the seed fills the fresh cache, and slots resolve against that cache.
+	BoundsCache.ResetCache();
+	SeedBoundsFromParent();
+	RefreshSnapshotSequenceBounds();
+}
+
+void UAnimSequenceTransformProviderDataInstance::ValidateBoundsParity(const FAnimSequenceTransformProviderSequence& Entry, const FAnimSequenceTransformProviderBoundsResult& Result) const
+{
+	if (!UE::AnimSequenceTransformProvider::Private::IsBoundsParityValidationEnabled() || !Result.bHasAcceptedShapes)
+	{
 		return;
 	}
 
-	if (bForceNewGeneration || !bInOutPending || InOutGeneration == 0)
+	// Looked up when the fit arrives rather than when the slot was seeded: the parent may still have been compiling then.
+	const FAnimSequenceBoundsCacheKey FitKey = FAnimSequenceBoundsCache::MakeKey(Entry.Sequence, Entry.RootMotionMode, Result.bPoseMirrored);
+	const FBoxSphereBounds* CookedBounds = nullptr;
+	ForEachParentCookedBounds([&FitKey, &CookedBounds](const FAnimSequenceBoundsCacheKey& Key, const FBoxSphereBounds& Bounds)
 	{
-		InOutGeneration = NextBoundsGeneration++;
+		if (Key == FitKey)
+		{
+			CookedBounds = &Bounds;
+		}
+	});
+
+	if (!CookedBounds)
+	{
+		return;
 	}
-	bInOutPending = true;
+
+	// The cook can sample fewer frames than the fit, so the boxes are compared with a small tolerance rather than for equality.
+	const FBox CookedBox = CookedBounds->GetBox();
+	const FBox FitBox = Result.Bounds.GetBox();
+	const double Tolerance = FMath::Max(1.0, 0.02 * CookedBox.GetExtent().GetMax());
+	const double Difference = FMath::Max((FitBox.Min - CookedBox.Min).GetAbsMax(), (FitBox.Max - CookedBox.Max).GetAbsMax());
+	const FString SequenceName = Entry.Sequence ? Entry.Sequence->GetName() : FString(TEXT("None"));
+	if (Difference > Tolerance)
+	{
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider bounds parity mismatch: sequence '%ls' (pose mirrored %d) on '%ls' differs by %.2f cm (tolerance %.2f). Cooked min %ls max %ls, GPU fit min %ls max %ls.",
+			*SequenceName, Result.bPoseMirrored ? 1 : 0, *GetPathName(), Difference, Tolerance,
+			*CookedBox.Min.ToString(), *CookedBox.Max.ToString(), *FitBox.Min.ToString(), *FitBox.Max.ToString());
+	}
+	else
+	{
+		UE_LOGF(LogAnimation, Display, "AnimSequenceTransformProvider bounds parity match: sequence '%ls' (pose mirrored %d) on '%ls' within %.2f cm (tolerance %.2f).",
+			*SequenceName, Result.bPoseMirrored ? 1 : 0, *GetPathName(), Difference, Tolerance);
+	}
 }
 
-void UAnimSequenceTransformProviderDataInstance::RefreshMirrorSnapshotKey()
+void UAnimSequenceTransformProviderDataInstance::ForEachParentCookedBounds(TFunctionRef<void(const FAnimSequenceBoundsCacheKey&, const FBoxSphereBounds&)> Visit) const
 {
-	if (MirrorDataTable)
+	// Cooked bounds describe the parent's mesh and are only complete once it has compiled.
+	const UAnimSequenceTransformProviderData* Parent = ParentProvider;
+	if (!Parent || Parent->IsCompiling() || Parent->SkinnedAsset != SkinnedAsset)
 	{
-		MirrorDataTable->ConditionalPostLoad();
+		return;
 	}
 
-	if (USkeleton* Skeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr)
+	// Snapshots do not serialize bounds. The parent's cooked sweeps are exact for any entry the snapshot still shares with
+	// it. Sweeps that actually mirrored also depend on the mirror table, so they are only shared when both use the same one.
+	const TArray<FBoxSphereBounds>& CookedBounds = Parent->CachedData.SequenceBounds;
+	const int32 NumCookedSequences = FMath::Min(Parent->Sequences.Num(), CookedBounds.Num());
+	for (int32 SequenceIndex = 0; SequenceIndex < NumCookedSequences; ++SequenceIndex)
 	{
-		Skeleton->ConditionalPostLoad();
-	}
+		const FAnimSequenceTransformProviderSequence& Entry = Parent->Sequences[SequenceIndex];
+		if (!Entry.Sequence || CookedBounds[SequenceIndex].SphereRadius <= 0.0f)
+		{
+			continue;
+		}
 
-	const FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset);
-	MirrorSnapshotKey = MirrorSnapshot.Key;
-	bCanMirror = MirrorSnapshot.IsValid();
+		const bool bCookedMirrored = Entry.bMirrored && FAnimSequenceMirrorSnapshot::CanResolve(Parent->MirrorDataTable, Parent->SkinnedAsset);
+		if (bCookedMirrored && Parent->MirrorDataTable != MirrorDataTable)
+		{
+			continue;
+		}
+
+		Visit(FAnimSequenceBoundsCache::MakeKey(Entry.Sequence, Entry.RootMotionMode, bCookedMirrored), CookedBounds[SequenceIndex]);
+	}
 }
 
-uint64 UAnimSequenceTransformProviderDataInstance::GetMirrorSnapshotKey(bool bMirrored) const
+void UAnimSequenceTransformProviderDataInstance::SeedBoundsFromParent()
 {
-	return bMirrored ? MirrorSnapshotKey : 0;
+	ConservativeBoundsSeed = SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit);
+
+	UAnimSequenceTransformProviderData* Parent = ParentProvider;
+	if (!Parent)
+	{
+		return;
+	}
+
+	Parent->ConditionalPostLoad();
+	if (Parent->IsCompiling() || Parent->SkinnedAsset != SkinnedAsset)
+	{
+		return;
+	}
+
+	if (Parent->CachedData.ConservativeBounds.SphereRadius > 0.0f)
+	{
+		ConservativeBoundsSeed = ConservativeBoundsSeed.SphereRadius > 0.0f
+			? ConservativeBoundsSeed + Parent->CachedData.ConservativeBounds
+			: Parent->CachedData.ConservativeBounds;
+	}
+
+	// Parity validation fits these poses on the GPU instead and compares each fit against the cooked sweep when it arrives.
+	if (UE::AnimSequenceTransformProvider::Private::IsBoundsParityValidationEnabled())
+	{
+		return;
+	}
+
+	ForEachParentCookedBounds([this](const FAnimSequenceBoundsCacheKey& Key, const FBoxSphereBounds& Bounds)
+	{
+		BoundsCache.AddExactBounds(Key, Bounds);
+	});
 }
 
 void UAnimSequenceTransformProviderDataInstance::CommitSequenceSlot(
 	int32 SlotIndex,
 	const FAnimSequenceTransformProviderSequence& Sequence,
-	FAnimSequenceSlotData& SlotData,
-	bool bNeedsRefinement)
+	const FAnimSequenceSlotData& SlotData)
 {
-	const bool bForceNewGeneration = true;
-	SetBoundsPendingState(SlotData, bNeedsRefinement, bForceNewGeneration);
-	ResolveOppositeMirrorBounds(Sequence, SlotData.OppositeMirrorBounds);
 	verify(SequenceSlots.UpdateTrack(SlotIndex, SlotData));
 
 	if (Sequences.Num() <= SlotIndex)
@@ -2356,98 +2492,11 @@ void UAnimSequenceTransformProviderDataInstance::CommitSequenceSlot(
 	MarkSequenceDataChanged();
 }
 
-void UAnimSequenceTransformProviderDataInstance::ResolveOppositeMirrorBounds(
-	const FAnimSequenceTransformProviderSequence& Source,
-	FAnimSequenceSlotMirrorBounds& OutMirrorBounds)
-{
-	OutMirrorBounds = FAnimSequenceSlotMirrorBounds();
-	if (!bEnablePoseMirroring || !Source.Sequence || !bCanMirror)
-	{
-		return;
-	}
-
-	bool bNeedsRefinement = false;
-	if (!ResolveSequenceBounds(Source.Sequence, Source.RootMotionMode, !Source.bMirrored, OutMirrorBounds.Bounds, bNeedsRefinement))
-	{
-		OutMirrorBounds.Bounds = FBoxSphereBounds(ForceInitToZero);
-		return;
-	}
-
-	SetBoundsPendingState(OutMirrorBounds.bPending, OutMirrorBounds.Generation, bNeedsRefinement, true);
-}
-
 FBoxSphereBounds UAnimSequenceTransformProviderDataInstance::GetProvisionalBoundsSeed() const
 {
 	return ConservativeBoundsSeed.SphereRadius > 0.0f
 		? ConservativeBoundsSeed
 		: (SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit));
-}
-
-bool UAnimSequenceTransformProviderDataInstance::ResolveSequenceBounds(
-	UAnimSequence* Sequence,
-	EAnimSequenceRootMotionMode RootMotionMode,
-	bool bMirrored,
-	FBoxSphereBounds& OutBounds,
-	bool& bOutRequestRefinement)
-{
-	check(IsInGameThread());
-	const bool bGpuMode = ShouldUseGpuBoundsRefinement();
-	bOutRequestRefinement = false;
-
-	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(FAnimSequenceBoundsCacheKey{ Sequence, GetMirrorSnapshotKey(bMirrored), RootMotionMode, bMirrored }))
-	{
-		OutBounds = *CachedBounds;
-		return true;
-	}
-
-	if (!bGpuMode && BuildSequenceBounds(Sequence, RootMotionMode, bMirrored, OutBounds))
-	{
-		return true;
-	}
-
-	OutBounds = GetProvisionalBoundsSeed();
-	if (OutBounds.SphereRadius <= 0.0f)
-	{
-		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: no bounds seed available for instance '%ls'.", *GetPathName());
-		return false;
-	}
-
-	// CPU mode has no pass to resolve a pending fit, so a failed sweep keeps the conservative seed.
-	bOutRequestRefinement = bGpuMode;
-	return true;
-}
-
-bool UAnimSequenceTransformProviderDataInstance::BuildSequenceBounds(UAnimSequence* Sequence, EAnimSequenceRootMotionMode RootMotionMode, bool bMirrored, FBoxSphereBounds& OutBounds)
-{
-	check(IsInGameThread());
-	if (!Sequence || !SkinnedAsset)
-	{
-		return false;
-	}
-
-	// Look up with the cached key so hits skip building the snapshot; store under the key of the snapshot actually swept.
-	const FAnimSequenceBoundsCacheKey LookupKey(Sequence, bMirrored ? MirrorSnapshotKey : 0, RootMotionMode, bMirrored);
-	if (const FBoxSphereBounds* CachedBounds = SequenceBoundsCache.Find(LookupKey))
-	{
-		OutBounds = *CachedBounds;
-		return true;
-	}
-
-	const FAnimSequenceMirrorSnapshot MirrorSnapshot = bMirrored ? FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset) : FAnimSequenceMirrorSnapshot();
-	const FAnimSequenceBoundsCacheKey Key(Sequence, MirrorSnapshot.Key, RootMotionMode, bMirrored);
-
-	FAnimSequenceBoundsSweepSettings Settings;
-	Settings.TargetSampleRate = 0.0f;
-	Settings.RootMotionMode = RootMotionMode;
-	Settings.bMirrored = bMirrored;
-	Settings.MirrorSnapshot = &MirrorSnapshot;
-	if (!::BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, Settings, OutBounds))
-	{
-		return false;
-	}
-
-	SequenceBoundsCache.Add(Key, OutBounds);
-	return true;
 }
 
 void UAnimSequenceTransformProviderDataInstance::MarkOwnerBoundsDirty()
@@ -2750,13 +2799,8 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 			Entry.Position = Source.Position;
 			Entry.RootMotionMode = Source.RootMotionMode;
 			Entry.bMirrored = Source.bMirrored;
-			Entry.Bounds = SlotData.Bounds;
-			Entry.bBoundsPending = SlotData.bBoundsPending;
-			Entry.BoundsGeneration = SlotData.BoundsGeneration;
+			FillRenderSequenceBounds(Entry, SlotData);
 			Entry.BoundsRevision = BoundsRevision;
-			Entry.OppositeMirrorBounds = SlotData.OppositeMirrorBounds.Bounds;
-			Entry.OppositeMirrorBoundsGeneration = SlotData.OppositeMirrorBounds.Generation;
-			Entry.bOppositeMirrorBoundsPending = SlotData.OppositeMirrorBounds.bPending;
 		}
 
 		TArray<FAnimSequenceTrackPool::FPatch> Patches;
@@ -2834,11 +2878,11 @@ void UAnimSequenceTransformProviderDataInstance::Serialize(FArchive& Ar)
 		// while an earlier render-thread bounds request may still be in flight.
 		if (!Ar.IsTransacting())
 		{
-			uint32 SerializedNextBoundsGeneration = NextBoundsGeneration;
+			uint32 SerializedNextBoundsGeneration = BoundsCache.GetNextGeneration();
 			Ar << SerializedNextBoundsGeneration;
 			if (Ar.IsLoading())
 			{
-				NextBoundsGeneration = FMath::Max(NextBoundsGeneration, SerializedNextBoundsGeneration);
+				BoundsCache.RestoreNextGeneration(SerializedNextBoundsGeneration);
 			}
 		}
 	}
@@ -2873,8 +2917,6 @@ void UAnimSequenceTransformProviderDataInstance::PostLoad()
 		SkinnedAsset->ConditionalPostLoad();
 	}
 
-	ConservativeBoundsSeed = SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit);
-
 	RebuildSnapshotDerivedState();
 }
 
@@ -2884,7 +2926,6 @@ void UAnimSequenceTransformProviderDataInstance::PostDuplicate(EDuplicateMode::T
 	CachedOwnerComponent = nullptr;
 	PendingBoundsResults.Reset();
 	WorldTickEndHandle.Reset();
-	ConservativeBoundsSeed = SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit);
 	RebuildSnapshotDerivedState();
 }
 
@@ -2893,7 +2934,6 @@ void UAnimSequenceTransformProviderDataInstance::RebuildEditedSnapshot()
 {
 	CachedOwnerComponent = nullptr;
 	PendingBoundsResults.Reset();
-	ConservativeBoundsSeed = SkinnedAsset ? SkinnedAsset->GetBounds() : FBoxSphereBounds(ForceInit);
 	RebuildSnapshotDerivedState();
 	MarkOwnerRenderStateDirty();
 	MarkOwnerBoundsDirty();
@@ -2906,43 +2946,20 @@ void UAnimSequenceTransformProviderDataInstance::PostEditChangeProperty(FPropert
 }
 #endif
 
-void UAnimSequenceTransformProviderDataInstance::RefreshSnapshotSequenceBounds(bool bResetExistingBounds)
+void UAnimSequenceTransformProviderDataInstance::RefreshSnapshotSequenceBounds()
 {
-	const FBoxSphereBounds ProvisionalBounds = GetProvisionalBoundsSeed();
-	const bool bGpuMode = ShouldUseGpuBoundsRefinement();
-
-	SequenceSlots.EnumerateActiveTracks([this, &ProvisionalBounds, bGpuMode, bResetExistingBounds](int32 SequenceIndex)
+	const FAnimSequenceBoundsCache::FContext Context = MakeBoundsContext();
+	SequenceSlots.EnumerateActiveTracks([this, &Context](int32 SequenceIndex)
 	{
 		FAnimSequenceSlotData SlotData = SequenceSlots.GetData(SequenceIndex);
-		const bool bRefreshBounds = bResetExistingBounds || SlotData.Bounds.SphereRadius <= 0.0f;
-		const bool bRefreshMirrorBounds = bEnablePoseMirroring
-			&& (bRefreshBounds || SlotData.OppositeMirrorBounds.Bounds.SphereRadius <= 0.0f);
-		if (!bRefreshBounds && !bRefreshMirrorBounds)
+		if (Sequences.IsValidIndex(SequenceIndex))
 		{
-			return;
+			BoundsCache.ResolveSlot(SlotData, Sequences[SequenceIndex], Context);
 		}
-
-		if (bRefreshBounds)
+		else
 		{
-			SlotData.Bounds = FBoxSphereBounds(ForceInit);
-			SlotData.BoundsGeneration = 0;
-			SlotData.BoundsSampleStep = 0;
-			SlotData.bBoundsPending = false;
-			SlotData.OppositeMirrorBounds = FAnimSequenceSlotMirrorBounds();
-
-			FBoxSphereBounds SweptBounds;
-			const bool bBuiltInline = !bGpuMode
-				&& Sequences.IsValidIndex(SequenceIndex)
-				&& BuildSequenceBounds(Sequences[SequenceIndex].Sequence, Sequences[SequenceIndex].RootMotionMode, Sequences[SequenceIndex].bMirrored, SweptBounds);
-
-			SlotData.Bounds = bBuiltInline ? SweptBounds : ProvisionalBounds;
-			SlotData.BoundsSampleStep = bBuiltInline ? 1u : 0u;
-			SetBoundsPendingState(SlotData, !bBuiltInline, false);
-		}
-
-		if (bRefreshMirrorBounds && Sequences.IsValidIndex(SequenceIndex))
-		{
-			ResolveOppositeMirrorBounds(Sequences[SequenceIndex], SlotData.OppositeMirrorBounds);
+			SlotData.Bounds = FAnimSequenceSlotBounds();
+			SlotData.OppositeMirrorBounds = FAnimSequenceSlotBounds();
 		}
 
 		SequenceSlots.UpdateTrack(SequenceIndex, SlotData);
@@ -3000,19 +3017,13 @@ bool UAnimSequenceTransformProviderDataInstance::IsValidSequenceInput(const UAni
 
 int32 UAnimSequenceTransformProviderDataInstance::AllocateSequence(const FAnimSequenceTransformProviderSequence& Sequence)
 {
-	UAnimSequence* SequenceAsset = Sequence.Sequence;
-	FBoxSphereBounds EffectiveBounds;
-	bool bBoundsPending = true;
-	if (!ResolveSequenceBounds(SequenceAsset, Sequence.RootMotionMode, Sequence.bMirrored, EffectiveBounds, bBoundsPending)
-		|| !IsValidSequenceInput(SequenceAsset, EffectiveBounds))
+	FAnimSequenceSlotData SlotData;
+	SlotData.bUserAllocated = true;
+	if (!BoundsCache.ResolveSlot(SlotData, Sequence, MakeBoundsContext())
+		|| !IsValidSequenceInput(Sequence.Sequence, SlotData.Bounds.GetBounds()))
 	{
 		return INDEX_NONE;
 	}
-
-	FAnimSequenceSlotData SlotData;
-	SlotData.Bounds = EffectiveBounds;
-	SlotData.BoundsSampleStep = 0;
-	SlotData.bUserAllocated = true;
 
 	const int32 SlotIndex = SequenceSlots.AllocateTrack(SlotData);
 
@@ -3024,7 +3035,7 @@ int32 UAnimSequenceTransformProviderDataInstance::AllocateSequence(const FAnimSe
 		return INDEX_NONE;
 	}
 
-	CommitSequenceSlot(SlotIndex, Sequence, SlotData, bBoundsPending);
+	CommitSequenceSlot(SlotIndex, Sequence, SlotData);
 	return SlotIndex;
 }
 
@@ -3037,25 +3048,20 @@ bool UAnimSequenceTransformProviderDataInstance::AllocateSequenceAt(
 		return false;
 	}
 
-	UAnimSequence* SequenceAsset = Sequence.Sequence;
-	FBoxSphereBounds EffectiveBounds;
-	bool bBoundsPending = true;
-	if (!ResolveSequenceBounds(SequenceAsset, Sequence.RootMotionMode, Sequence.bMirrored, EffectiveBounds, bBoundsPending)
-		|| !IsValidSequenceInput(SequenceAsset, EffectiveBounds))
+	FAnimSequenceSlotData SlotData;
+	SlotData.bUserAllocated = true;
+	if (!BoundsCache.ResolveSlot(SlotData, Sequence, MakeBoundsContext())
+		|| !IsValidSequenceInput(Sequence.Sequence, SlotData.Bounds.GetBounds()))
 	{
 		return false;
 	}
 
-	FAnimSequenceSlotData SlotData;
-	SlotData.Bounds = EffectiveBounds;
-	SlotData.BoundsSampleStep = 0;
-	SlotData.bUserAllocated = true;
 	if (SequenceSlots.AllocateTrackAt(SlotIndex, SlotData) == INDEX_NONE)
 	{
 		return false;
 	}
 
-	CommitSequenceSlot(SlotIndex, Sequence, SlotData, bBoundsPending);
+	CommitSequenceSlot(SlotIndex, Sequence, SlotData);
 	return true;
 }
 
@@ -3063,24 +3069,21 @@ bool UAnimSequenceTransformProviderDataInstance::SetSequence(
 	int32 SlotIndex,
 	const FAnimSequenceTransformProviderSequence& Sequence)
 {
-	UAnimSequence* SequenceAsset = Sequence.Sequence;
-	FBoxSphereBounds EffectiveBounds;
-	bool bBoundsPending = true;
-	if (!IsSequenceSlotActive(SlotIndex) ||
-		!SequenceSlots.GetData(SlotIndex).bUserAllocated ||
-		!ResolveSequenceBounds(SequenceAsset, Sequence.RootMotionMode, Sequence.bMirrored, EffectiveBounds, bBoundsPending) ||
-		!IsValidSequenceInput(SequenceAsset, EffectiveBounds))
+	if (!IsSequenceSlotActive(SlotIndex) || !SequenceSlots.GetData(SlotIndex).bUserAllocated)
+	{
+		return false;
+	}
+
+	FAnimSequenceSlotData SlotData;
+	SlotData.bUserAllocated = true;
+	if (!BoundsCache.ResolveSlot(SlotData, Sequence, MakeBoundsContext())
+		|| !IsValidSequenceInput(Sequence.Sequence, SlotData.Bounds.GetBounds()))
 	{
 		return false;
 	}
 
 	QueueSequenceRelease(SlotIndex);
-
-	FAnimSequenceSlotData SlotData;
-	SlotData.Bounds = EffectiveBounds;
-	SlotData.BoundsSampleStep = 0;
-	SlotData.bUserAllocated = true;
-	CommitSequenceSlot(SlotIndex, Sequence, SlotData, bBoundsPending);
+	CommitSequenceSlot(SlotIndex, Sequence, SlotData);
 	return true;
 }
 
@@ -3150,9 +3153,7 @@ void UAnimSequenceTransformProviderDataInstance::SetMirrorDataTable(UMirrorDataT
 	}
 
 	MirrorDataTable = InMirrorDataTable;
-	SequenceBoundsCache.Reset();
-	RefreshMirrorSnapshotKey();
-	RefreshSnapshotSequenceBounds(true);
+	RebuildSnapshotBounds();
 	MarkOwnerBoundsDirty();
 	RecreateOwnerRenderState();
 }
@@ -3177,7 +3178,7 @@ int32 UAnimSequenceTransformProviderDataInstance::AllocateTrack()
 
 bool UAnimSequenceTransformProviderDataInstance::SetTrackMirrored(int32 TrackIndex, bool bMirrored)
 {
-	if (bMirrored && (!bEnablePoseMirroring || !bCanMirror))
+	if (bMirrored && (!bEnablePoseMirroring || !CanMirror()))
 	{
 		return false;
 	}
