@@ -2092,10 +2092,13 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent(); EditorContent->GetDataflowAsset())
 	{
 		EditorContent->SetSelectedNode(NewSelectedNode);
-		EditorContent->SetSelectedCollection(nullptr, /*bCollectionIsInput=*/ false);
 
 		if (bSingleSelectionChanged)
 		{
+			// A running tool keeps the collection it started with while its node stays selected
+			constexpr bool bCollectionIsInput = false;
+			EditorContent->SetSelectedCollection(nullptr, bCollectionIsInput);
+
 			// if alt is pressed, select make sure the first component is selected 
 			if (GetDataflowGraphEditor()->IsAltDown())
 			{

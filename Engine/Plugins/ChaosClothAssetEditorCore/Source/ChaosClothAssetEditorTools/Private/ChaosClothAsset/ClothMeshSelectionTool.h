@@ -3,6 +3,7 @@
 #pragma once
 
 #include "BaseTools/SingleSelectionMeshEditingTool.h"
+#include "ChaosClothAsset/ClothPatternVertexType.h"
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ClothMeshSelectionTool.generated.h"
 
@@ -150,6 +151,8 @@ private:
 	TUniquePtr<UE::Geometry::FGroupTopology> Topology;
 
 	bool bAnyChangeMade = false;
+
+	UE::Chaos::ClothAsset::EClothPatternVertexType PreviewMeshViewMode = UE::Chaos::ClothAsset::EClothPatternVertexType::Render;  // View mode the preview mesh was built for
 
 	bool bHasNonManifoldMapping = false;
 	TArray<int32> DynamicMeshToSelection;
