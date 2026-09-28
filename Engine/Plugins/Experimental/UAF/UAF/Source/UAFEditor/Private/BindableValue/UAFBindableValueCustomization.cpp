@@ -73,6 +73,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogUAFBindableValue, Log, All);
 namespace
 {
 
+// Below this the picker is arranged narrower than its own chrome and the dropdown caret lands on the type lozenge.
+constexpr float BindingPickerMinWidth = 72.f;
+
 /**
  * Resolves the allowed element type from a meta tag on InPropertyHandle. For an array element the
  * lookup transparently reads the tag from the parent array property. Returns null (and warns) if
@@ -1132,10 +1135,11 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 			// Combo-button as the binding (variable/function) picker, full-row in case of bHasRequiredBindingMetadataTag otherwise shown to the right off ConstantWidget
 			+ SHorizontalBox::Slot()
 			.FillContentWidth(1.f)
-			.MinWidth(40.f)
+			.MinWidth(BindingPickerMinWidth)
 			.VAlign(VAlign_Center)
 			[
 				SNew(SBox)
+				.MinDesiredWidth(BindingPickerMinWidth)
 				.HAlign(bHasRequiredBindingMetadataTag || HasBinding() ? HAlign_Fill : HAlign_Right)
 				[
 					SNew(SComboButton)
