@@ -24,6 +24,27 @@ int32 UNaniteAssemblyBuilder::AddMaterialSlot(
 	return Builder.AddMaterialSlot(NewSlot);
 }
 
+TArray<FNaniteAssemblyMaterialSlotInfo> UNaniteAssemblyBuilder::GetMaterialSlots(int32 MaterialSlotGroup) const
+{
+	TArray<FNaniteAssemblyMaterialSlotInfo> Result;
+	if (!Builder.IsValidMaterialSlotGroup(MaterialSlotGroup))
+	{
+		return Result;
+	}
+
+	const TArray<FNaniteAssemblyDataBuilder::FMaterialSlot>& Slots = Builder.GetMaterialSlots(MaterialSlotGroup);
+	Result.Reserve(Slots.Num());
+	for (const FNaniteAssemblyDataBuilder::FMaterialSlot& Slot : Slots)
+	{
+		FNaniteAssemblyMaterialSlotInfo& SlotInfo = Result.AddDefaulted_GetRef();
+		SlotInfo.SlotName = Slot.Name;
+		SlotInfo.Material = Slot.Material;
+		SlotInfo.MaterialSlotGroup = Slot.MaterialSlotGroup;
+	}
+
+	return Result;
+}
+
 void UNaniteAssemblyBuilder::Reset()
 {
 	Builder.Reset();

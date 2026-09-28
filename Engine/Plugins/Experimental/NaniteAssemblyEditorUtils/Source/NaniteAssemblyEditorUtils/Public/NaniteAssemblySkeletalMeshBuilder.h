@@ -10,13 +10,13 @@ class USceneComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 
-UCLASS(BlueprintType)
-class NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblySkeletalMeshBuilder : public UNaniteAssemblyBuilder
+UCLASS(BlueprintType, MinimalAPI)
+class UNaniteAssemblySkeletalMeshBuilder : public UNaniteAssemblyBuilder
 {
 	GENERATED_BODY()
 
 public:	
-	UNaniteAssemblySkeletalMeshBuilder(const FObjectInitializer& Initializer);
+	NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblySkeletalMeshBuilder(const FObjectInitializer& Initializer);
 
 	virtual UObject* GetTargetMeshObject() const override { return TargetMesh; }
 	
@@ -25,7 +25,7 @@ public:
 	 * skeleton to be duplicated for the base mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh")
-	static UNaniteAssemblySkeletalMeshBuilder* BeginNewSkeletalMeshAssemblyBuild(
+	static NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblySkeletalMeshBuilder* BeginNewSkeletalMeshAssemblyBuild(
 		const FNaniteAssemblyCreateNewParameters& Parameters,
 		const USkeletalMesh* BaseMesh
 	);
@@ -35,15 +35,15 @@ public:
 	 * assembly parts if it is an existing Nanite Assembly mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh")
-	static UNaniteAssemblySkeletalMeshBuilder* BeginEditSkeletalMeshAssemblyBuild(USkeletalMesh* BaseMesh);
+	static NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblySkeletalMeshBuilder* BeginEditSkeletalMeshAssemblyBuild(USkeletalMesh* BaseMesh);
 	
-	bool BeginAssemblyBuild(USkeletalMesh* InTargetMesh);
+	NANITEASSEMBLYEDITORUTILS_API bool BeginAssemblyBuild(USkeletalMesh* InTargetMesh);
 
 	/** Finalizes the assembly build and returns the finished assembly mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh", meta = ( ReturnDisplayName = "Success" ))
-	bool FinishAssemblyBuild(USkeletalMesh*& OutSkeletalMesh);
+	NANITEASSEMBLYEDITORUTILS_API bool FinishAssemblyBuild(USkeletalMesh*& OutSkeletalMesh);
 
-	bool AddAssemblyParts(
+	NANITEASSEMBLYEDITORUTILS_API bool AddAssemblyParts(
 		const USkeletalMesh* PartMesh,
 		TArrayView<const FNaniteAssemblySkeletalMeshPartBinding> Bindings,
 		const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions = FNaniteAssemblyMaterialMergeOptions()
@@ -76,7 +76,7 @@ public:
 	 * `AddBoneInfluenceByName` for each additional bone.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Default, meta = ( ReturnDisplayName = "Success", AutoCreateRefTerm = "Transform" ))
-	bool CreateBindingByBoneName(
+	NANITEASSEMBLYEDITORUTILS_API bool CreateBindingByBoneName(
 		FNaniteAssemblySkeletalMeshPartBinding& OutBinding,
 		FName BoneName,
 		float Weight = 1.0f,
@@ -89,7 +89,7 @@ public:
 	* WARNING: Don't add additional bone influences to the binding when creating from a socket, or the attachment won't look right.
 	*/
 	UFUNCTION(BlueprintCallable, Category = Default, meta = ( ReturnDisplayName = "Success", AutoCreateRefTerm = "Transform" ))
-	bool CreateBindingBySocketName(
+	NANITEASSEMBLYEDITORUTILS_API bool CreateBindingBySocketName(
 		FNaniteAssemblySkeletalMeshPartBinding& OutBinding,
 		FName SocketName,
 		const FTransform& Transform = FTransform(),
@@ -97,7 +97,7 @@ public:
 
 	/** Attempts to add a bone influence to a skeletal mesh binding based on the bone's name. */
 	UFUNCTION(BlueprintCallable, Category = Default, meta = ( ReturnDisplayName = "Success" ))
-	bool AddBoneInfluenceByName(
+	NANITEASSEMBLYEDITORUTILS_API bool AddBoneInfluenceByName(
 		UPARAM(ref) FNaniteAssemblySkeletalMeshPartBinding& Binding,
 		FName BoneName,
 		float Weight = 1.0f

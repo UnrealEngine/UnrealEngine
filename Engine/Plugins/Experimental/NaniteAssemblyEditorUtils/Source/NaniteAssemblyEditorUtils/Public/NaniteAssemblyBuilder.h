@@ -52,6 +52,25 @@ struct FNaniteAssemblyMaterialMergeOptions
 	}
 };
 
+/** A read-only view of a material slot held by a Nanite Assembly builder prior to finishing the build. */
+USTRUCT(BlueprintType)
+struct FNaniteAssemblyMaterialSlotInfo
+{
+	GENERATED_BODY()
+
+	/** The name the slot will be given on the finished assembly mesh. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Default)
+	FName SlotName;
+
+	/** The material assigned to the slot. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Default)
+	TObjectPtr<UMaterialInterface> Material;
+
+	/** The material slot group the slot belongs to. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Default)
+	int32 MaterialSlotGroup = 0;
+};
+
 USTRUCT(BlueprintType)
 struct FNaniteAssemblyCreateNewParameters
 {
@@ -91,13 +110,13 @@ struct FNaniteAssemblySkeletalMeshPartBinding
 	ENaniteAssemblyNodeTransformSpace TransformSpace = ENaniteAssemblyNodeTransformSpace::Local;
 };
 
-UCLASS(Abstract)
-class NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblyBuilder : public UObject
+UCLASS(Abstract, MinimalAPI)
+class UNaniteAssemblyBuilder : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UNaniteAssemblyBuilder(const FObjectInitializer& Initializer);
+	NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblyBuilder(const FObjectInitializer& Initializer);
 
 
 	/** Retrieves the target object of the current assembly build */
@@ -120,7 +139,22 @@ public:
 	 * provided is "None", the resulting material slot will take the name of the material.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Materials")
-	int32 AddMaterialSlot(UMaterialInterface* Material, int32 MaterialSlotGroup = 0, FName SlotName = NAME_None);
+	NANITEASSEMBLYEDITORUTILS_API int32 AddMaterialSlot(UMaterialInterface* Material, int32 MaterialSlotGroup = 0, FName SlotName = NAME_None);
+
+	/** Returns the number of material slot groups currently on the builder. There is always at least the default group. */
+	UFUNCTION(BlueprintCallable, Category = "Materials")
+	int32 GetNumMaterialSlotGroups() const { return Builder.NumMaterialSlotGroups(); }
+
+	/** Returns whether the specified material slot group index refers to a group on this builder. */
+	UFUNCTION(BlueprintCallable, Category = "Materials")
+	bool IsValidMaterialSlotGroup(int32 MaterialSlotGroup) const { return Builder.IsValidMaterialSlotGroup(MaterialSlotGroup) != 0; }
+
+	/**
+	 * Returns the material slots accumulated so far in the specified group, in slot order. Useful for inspecting how
+	 * part materials have been merged before the build is finished. Returns an empty array for an invalid group.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Materials")
+	NANITEASSEMBLYEDITORUTILS_API TArray<FNaniteAssemblyMaterialSlotInfo> GetMaterialSlots(int32 MaterialSlotGroup = 0) const;
 
 protected:
 	struct FAddPartsResult

@@ -3400,7 +3400,7 @@ struct FMeshNaniteSettings
 	TArray<FMeshDisplacementMap> DisplacementMaps;
 
 	/** Nanite Assembly data set up by the import */
-	UPROPERTY(VisibleAnywhere, Category = NaniteSettings)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = NaniteSettings)
 	FNaniteAssemblyData NaniteAssemblyData;
 
 	FMeshNaniteSettings()

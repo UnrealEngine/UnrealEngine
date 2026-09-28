@@ -12,10 +12,19 @@ UNaniteAssemblyStaticMeshBuilder::UNaniteAssemblyStaticMeshBuilder(const FObject
 }
 
 UNaniteAssemblyStaticMeshBuilder* UNaniteAssemblyStaticMeshBuilder::BeginNewStaticMeshAssemblyBuild(
-	const FNaniteAssemblyCreateNewParameters& Parameters
+	const FNaniteAssemblyCreateNewParameters& Parameters,
+	const UStaticMesh* BaseMesh
 )
 {
-	if (UStaticMesh* TargetMesh = CreateNewMeshForAssemblyBuild<UStaticMesh>(Parameters))
+	if (BaseMesh != nullptr && BaseMesh->IsNaniteAssembly())
+	{
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[BeginNewStaticMeshAssemblyBuild] Using a Nanite Assembly mesh as a base mesh is not currently supported. Base Mesh: %ls",
+			*BaseMesh->GetPathName());
+		return nullptr;
+	}
+
+	if (UStaticMesh* TargetMesh = CreateNewMeshForAssemblyBuild<UStaticMesh>(Parameters, BaseMesh))
 	{
 		return BeginEditStaticMeshAssemblyBuild(TargetMesh);
 	}

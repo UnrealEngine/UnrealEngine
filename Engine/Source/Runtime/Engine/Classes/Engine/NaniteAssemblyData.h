@@ -41,25 +41,25 @@ enum class ENaniteAssemblyNodeTransformSpace : uint8
 };
 
 /** A single instance of a given mesh in a Nanite Assembly. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FNaniteAssemblyNode
 {
 	GENERATED_USTRUCT_BODY()
 	
 	/** The index of the assembly part mesh this node instances */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	int32 PartIndex = INDEX_NONE;
 
 	/** What space the transform of the node is in */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	ENaniteAssemblyNodeTransformSpace TransformSpace = ENaniteAssemblyNodeTransformSpace::Local;
 
 	/** The local transform of the node */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	FTransform3f Transform = FTransform3f::Identity;
 
 	/** The bone index/weight pairs for attachment to a skeleton. NOTE: Should be left empty for static mesh assemblies. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	TArray<FNaniteAssemblyBoneInfluence> BoneInfluences;
 
 	bool operator==(const FNaniteAssemblyNode& Other) const
@@ -73,17 +73,17 @@ struct FNaniteAssemblyNode
 };
 
 /** A mesh to be instanced as a part of a Nanite Assembly */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FNaniteAssemblyPart
 {
 	GENERATED_USTRUCT_BODY()
 
 	/** The static mesh to render for the part */
-	UPROPERTY(VisibleAnywhere, Category = General)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	FSoftObjectPath MeshObjectPath;
 
 	/** The mapping of the part's materials to the final material list (Empty means material indices map 1:1) */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	TArray<int32> MaterialRemap;
 
 	bool operator==(const FNaniteAssemblyPart& Other) const
@@ -95,17 +95,17 @@ struct FNaniteAssemblyPart
 };
 
 /** Data to describe a Nanite Assembly */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FNaniteAssemblyData
 {
 	GENERATED_USTRUCT_BODY()
 
 	/** The list of assembly parts */
-	UPROPERTY(VisibleAnywhere, Category = General)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	TArray<FNaniteAssemblyPart> Parts;
 
 	/** The list of assembly part instance nodes */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	TArray<FNaniteAssemblyNode> Nodes;
 
 	const bool IsValid() const { return Parts.Num() > 0 && Nodes.Num() > 0; }

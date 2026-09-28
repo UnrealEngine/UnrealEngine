@@ -9,36 +9,41 @@
 class USceneComponent;
 class UStaticMeshComponent;
 
-UCLASS(BlueprintType)
-class NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblyStaticMeshBuilder : public UNaniteAssemblyBuilder
+UCLASS(BlueprintType, MinimalAPI)
+class UNaniteAssemblyStaticMeshBuilder : public UNaniteAssemblyBuilder
 {
 	GENERATED_BODY()
 
-public:	
-	UNaniteAssemblyStaticMeshBuilder(const FObjectInitializer& Initializer);
+public:
+	NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblyStaticMeshBuilder(const FObjectInitializer& Initializer);
 
 	virtual UObject* GetTargetMeshObject() const override { return TargetMesh; }
 	
 	/**
 	 * Creates a Nanite Assembly Static Mesh builder to generate a new Static Mesh asset.
+	 * If a base mesh is supplied it is duplicated to create the new asset, so the assembly retains that mesh's
+	 * geometry and material slots as non-part content. Otherwise the new asset contains only the assembly parts.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh")
-	static UNaniteAssemblyStaticMeshBuilder* BeginNewStaticMeshAssemblyBuild(const FNaniteAssemblyCreateNewParameters& Parameters);
+	static NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblyStaticMeshBuilder* BeginNewStaticMeshAssemblyBuild(
+		const FNaniteAssemblyCreateNewParameters& Parameters,
+		const UStaticMesh* BaseMesh = nullptr
+	);
 	
 	/**
 	 * Creates a Nanite Assembly Static Mesh builder to add assembly parts to the specified Static Mesh, or overwrite its
 	 * assembly parts if it is an existing Nanite Assembly mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh")
-	static UNaniteAssemblyStaticMeshBuilder* BeginEditStaticMeshAssemblyBuild(UStaticMesh* BaseMesh);
+	static NANITEASSEMBLYEDITORUTILS_API UNaniteAssemblyStaticMeshBuilder* BeginEditStaticMeshAssemblyBuild(UStaticMesh* BaseMesh);
 	
-	bool BeginAssemblyBuild(UStaticMesh* InTargetMesh);
+	NANITEASSEMBLYEDITORUTILS_API bool BeginAssemblyBuild(UStaticMesh* InTargetMesh);
 
 	/** Finalizes the assembly build and returns the finished assembly mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh", meta = ( ReturnDisplayName = "Success" ))
-	bool FinishAssemblyBuild(UStaticMesh*& OutStaticMesh);
+	NANITEASSEMBLYEDITORUTILS_API bool FinishAssemblyBuild(UStaticMesh*& OutStaticMesh);
 
-	bool AddAssemblyParts(
+	NANITEASSEMBLYEDITORUTILS_API bool AddAssemblyParts(
 		const UStaticMesh* PartMesh,
 		TArrayView<const FTransform> LocalTransforms,
 		const FNaniteAssemblyMaterialMergeOptions& MaterialMergeOptions = FNaniteAssemblyMaterialMergeOptions()
@@ -72,7 +77,7 @@ public:
 	 * world transform, and OriginTransform will be considered relative to the origin object's world-space transform.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Assembly Parts", meta = ( ReturnDisplayName = "Success", AutoCreateRefTerm = "OriginTransform, MaterialMergeOptions" ))
-	bool AddAssemblyPartsFromComponent(
+	NANITEASSEMBLYEDITORUTILS_API bool AddAssemblyPartsFromComponent(
 		const UStaticMeshComponent* PartComponent,
 		const FTransform& OriginTransform = FTransform(),
 		const USceneComponent* OriginObject = nullptr,
