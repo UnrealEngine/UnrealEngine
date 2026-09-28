@@ -16,6 +16,9 @@
 
 #define LOCTEXT_NAMESPACE "TedsNavigationContext"
 
+// The warnings were getting in the way of normal operations.
+constexpr bool bLogPathWarnings = false;
+
 void UTedsNavigationContextFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
@@ -121,7 +124,7 @@ void UTedsNavigationContextFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 							const RowHandle Existing = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key); 
 							if (DataStorage->IsRowAvailable(Existing))
 							{
-								UE_LOGF(LogTedsNavigationContext, Warning, "Multiple rows contain the verse path \"%ls\": %llu & %llu", *Column->VersePath.ToString(), Existing, Row);
+								UE_CLOGF(bLogPathWarnings, LogTedsNavigationContext, Warning, "Multiple rows contain the verse path \"%ls\": %llu & %llu", *Column->VersePath.ToString(), Existing, Row);
 							}
 							else
 							{
@@ -197,7 +200,7 @@ void UTedsNavigationContextFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 							const RowHandle Existing = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key); 
 							if (DataStorage->IsRowAvailable(Existing))
 							{
-								UE_LOGF(LogTedsNavigationContext, Warning, "Multiple rows contain the object path \"%ls\": %llu & %llu", *Column->ObjectPath, Existing, Row);
+								UE_CLOGF(bLogPathWarnings, LogTedsNavigationContext, Warning, "Multiple rows contain the object path \"%ls\": %llu & %llu", *Column->ObjectPath, Existing, Row);
 							}
 							else
 							{
