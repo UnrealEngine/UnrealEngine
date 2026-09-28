@@ -737,10 +737,18 @@ namespace AutomationTool.Tasks
 				int firstStreamBlock = streamDirectoryReader.ReadInt32();
 				reader.BaseStream.Seek(firstStreamBlock * (long)blockSize, SeekOrigin.Begin);
 			
-				// Skip to Guid location
-				const int PdbGuidOffset = 12;
-				reader.BaseStream.Seek(PdbGuidOffset, SeekOrigin.Current);
+				// Skip to Age location, the Guid immediately follows it
+				const int PdbInfoAgeOffset = 8;
+				reader.BaseStream.Seek(PdbInfoAgeOffset, SeekOrigin.Current);
+				pdbAge = reader.ReadInt32();
 				pdbGuid = new Guid(reader.ReadBytes(16));
+			}
+
+			// Compiler generated PDBs only contain type information and have no DBI stream,
+			// in which case the age from the PDB info stream is the only one available.
+			if (streamLengths[DbiStreamIndex] <= 0)
+			{
+				return true;
 			}
 			
 			streamDirectoryReader.BaseStream.Seek(streamBlocksStartPosition, SeekOrigin.Begin);
