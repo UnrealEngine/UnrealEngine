@@ -5,6 +5,7 @@
 #include "RemapPoseData.h"
 #include "ReferencePose.h"
 #include "Async/SharedMutex.h"
+#include "UObject/ObjectKey.h"
 
 #define UE_API UAF_API
 
@@ -37,19 +38,44 @@ public:
 	 * If either reference pose's skeletal mesh has changed since the last Reinit, the data is refreshed.
 	 * Thread safety notes: GetRemapData() returns a reference to the cached FRemapPoseData. The read lock is released before the reference is used by the caller. This is safe because:
 	 *   1. GarbageCollect() only runs from FDataRegistry::HandlePostGarbageCollect, which executes on the game thread between frames and never during animation evaluation.
-	 *   2. ShouldReinit() only returns true if the skeletal mesh pointer changed, which doesn't happen mid-frame.
+	 *   2. ShouldReinit() only returns true if the reference pose address or its skeletal mesh changed, which doesn't happen mid-frame.
 	 *   3. All animation evaluation completes within a single frame before GC can run. Therefore, returned references remain valid for the duration of their use during evaluation.
+	 * Do not dereference the pool key except in GetRemapData(), where both poses are known to be alive.
 	 */
 	UE_API const FRemapPoseData& GetRemapData(const FReferencePose& InSourceRefPose, const FReferencePose& InTargetRefPose);
 
-	/** Remove pool entries that reference stale skeletal meshes. Call periodically (e.g. on GC). */
+	/** Drop entries whose mesh or component has been destroyed. Call from GC. */
 	UE_API void GarbageCollect();
 
 private:
+	/** One side of a remap pair. Address is identity. Object keys let GC decide staleness without reading freed pose memory. */
+	struct FRefPoseKey
+	{
+		const FReferencePose* RefPose = nullptr;
+		TObjectKey<const USkeletalMeshComponent> SkeletalMeshComponent;
+		TObjectKey<const USkeletalMesh> SkeletalMesh;
+
+		explicit FRefPoseKey(const FReferencePose& InRefPose);
+
+		/** True if the mesh or component this pose came from no longer exists. Does not read RefPose. */
+		bool IsStale() const;
+
+		bool operator==(const FRefPoseKey& Other) const
+		{
+			return RefPose == Other.RefPose && SkeletalMeshComponent == Other.SkeletalMeshComponent && SkeletalMesh == Other.SkeletalMesh;
+		}
+
+
+		friend uint32 GetTypeHash(const FRefPoseKey& Key)
+		{
+			return HashCombine(PointerHash(Key.RefPose), HashCombine(GetTypeHash(Key.SkeletalMeshComponent), GetTypeHash(Key.SkeletalMesh)));
+		}
+	};
+
 	struct FRefPosePair
 	{
-		const FReferencePose* Source;
-		const FReferencePose* Target;
+		FRefPoseKey Source;
+		FRefPoseKey Target;
 
 		bool operator==(const FRefPosePair& Other) const
 		{
@@ -58,7 +84,7 @@ private:
 
 		friend uint32 GetTypeHash(const FRefPosePair& Pair)
 		{
-			return HashCombine(PointerHash(Pair.Source), PointerHash(Pair.Target));
+			return HashCombine(GetTypeHash(Pair.Source), GetTypeHash(Pair.Target));
 		}
 	};
 
