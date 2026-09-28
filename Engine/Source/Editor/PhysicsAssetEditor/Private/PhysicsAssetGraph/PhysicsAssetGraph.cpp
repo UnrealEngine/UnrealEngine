@@ -124,45 +124,61 @@ void UPhysicsAssetGraph::SelectObjects(const TArray<USkeletalBodySetup*>& InBodi
 	if (WeakPhysicsAsset.IsValid())
 	{
 		UPhysicsAsset* PhysicsAsset = WeakPhysicsAsset.Get();
+	
+		SelectedBodies.Reset(InBodies.Num());
+		SelectedBodyIndices.Reset(InBodies.Num());
+		SelectedConstraints.Reset(InConstraints.Num());
 
-		InitiallySelectedBodies = InBodies;
-		SelectedBodies = InBodies;
-		SelectedConstraints = InConstraints;
-
-		// Add unique bodies in constraints to SelectedBodies too
-		for (int32 SelectedConstraintIndex = 0; SelectedConstraintIndex < InConstraints.Num(); ++SelectedConstraintIndex)
+		// Add valid bodies in InBodies to SelectedBodies.
+		for (USkeletalBodySetup* const InputBody : InBodies)
 		{
-			const FConstraintInstance& ConstraintInstance = InConstraints[SelectedConstraintIndex]->DefaultInstance;
-
-			for (int32 BodyIndex = 0; BodyIndex < PhysicsAsset->SkeletalBodySetups.Num(); ++BodyIndex)
+			for (int32 AssetBodyIndex = 0; AssetBodyIndex < PhysicsAsset->SkeletalBodySetups.Num(); ++AssetBodyIndex)
 			{
-				USkeletalBodySetup* CheckBodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex];
-				if (CheckBodySetup && (CheckBodySetup->BoneName == ConstraintInstance.ConstraintBone1 || CheckBodySetup->BoneName == ConstraintInstance.ConstraintBone2))
+				USkeletalBodySetup* const BodySetup = PhysicsAsset->SkeletalBodySetups[AssetBodyIndex];
+				if (BodySetup && InputBody == BodySetup)
 				{
-					SelectedBodies.AddUnique(CheckBodySetup);
+					SelectedBodies.Add(InputBody); // Only accept input selected bodies that exist in the PhysicsAsset (should always be true).
+					SelectedBodyIndices.Add(AssetBodyIndex);
 					break;
 				}
 			}
 		}
-
-		SelectedBodyIndices.Reset(SelectedBodies.Num());
-		SelectedBodyIndices.SetNum(SelectedBodies.Num());
-		for (int32 SelectedBodyIndex = 0; SelectedBodyIndex < SelectedBodies.Num(); ++SelectedBodyIndex)
+		
+		InitiallySelectedBodies = SelectedBodies;
+		
+		// Add unique bodies in constraints to SelectedBodies.
+		for (UPhysicsConstraintTemplate* const InputConstraint : InConstraints)
 		{
-			SelectedBodyIndices[SelectedBodyIndex] = INDEX_NONE;
-
-			for (int32 BodyIndex = 0; BodyIndex < PhysicsAsset->SkeletalBodySetups.Num(); ++BodyIndex)
+			if(PhysicsAsset->ConstraintSetup.Contains(InputConstraint))
 			{
-				if (SelectedBodies[SelectedBodyIndex] == PhysicsAsset->SkeletalBodySetups[BodyIndex])
+				SelectedConstraints.Add(InputConstraint); // Only accept input selected constraints that exist in the PhysicsAsset (should always be true).
+
+				const FConstraintInstance& ConstraintInstance = InputConstraint->DefaultInstance;
+				bool bFoundMatchingBody = false;
+
+				for (int32 AssetBodyIndex = 0; AssetBodyIndex < PhysicsAsset->SkeletalBodySetups.Num(); ++AssetBodyIndex)
 				{
-					SelectedBodyIndices[SelectedBodyIndex] = BodyIndex;
-					break;
+					USkeletalBodySetup* const BodySetup = PhysicsAsset->SkeletalBodySetups[AssetBodyIndex];
+					if (BodySetup && (BodySetup->BoneName == ConstraintInstance.ConstraintBone1 || BodySetup->BoneName == ConstraintInstance.ConstraintBone2))
+					{
+						if(!SelectedBodies.Contains(BodySetup))
+						{
+							SelectedBodies.Add(BodySetup);
+							SelectedBodyIndices.Add(AssetBodyIndex);
+						}
+
+						// Break on finding a second body matching this constraint.
+						if (bFoundMatchingBody)
+						{ 
+							break; 
+						}
+						bFoundMatchingBody = true;
+					}
 				}
 			}
-
-			// Check we have actually found this body
-			check(SelectedBodyIndices[SelectedBodyIndex] != INDEX_NONE);
 		}
+
+		check(SelectedBodies.Num() == SelectedBodyIndices.Num());
 
 		RebuildGraph();
 	}
