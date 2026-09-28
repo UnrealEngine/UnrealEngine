@@ -13,7 +13,7 @@
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Engine.h"
-#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
 #endif // WITH_EDITOR

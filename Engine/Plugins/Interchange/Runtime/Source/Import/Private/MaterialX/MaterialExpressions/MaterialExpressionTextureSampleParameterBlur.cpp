@@ -8,7 +8,7 @@
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMultiply.h"
-#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MIR/MIREmitter.h"

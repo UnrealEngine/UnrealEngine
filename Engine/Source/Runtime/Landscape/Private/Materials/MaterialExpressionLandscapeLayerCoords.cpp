@@ -5,7 +5,7 @@
 #include "LandscapePrivate.h"
 #include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
-#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
 

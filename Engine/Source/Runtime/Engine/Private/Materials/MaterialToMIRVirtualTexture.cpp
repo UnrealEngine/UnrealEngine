@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
+#include "Materials/MaterialToMIRVirtualTexture.h"
 
 #if WITH_EDITOR
 
