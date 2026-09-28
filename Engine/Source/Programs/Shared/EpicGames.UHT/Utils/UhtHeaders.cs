@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
 
@@ -307,9 +309,22 @@ namespace EpicGames.UHT.Utils
 			/// <returns>Builder</returns>
 			public StringBuilder AppendIncludes(IEnumerable<string> includes, string? excludeInclude)
 			{
-				foreach (string include in includes)
+				// Order the list
+				List<string> copy = [.. includes];
+				copy.Sort(StringComparerUE.OrdinalIgnoreCase);
+
+				string? lastInclude = null;
+				foreach (string include in copy)
 				{
-					if (excludeInclude == null || !include.Equals(excludeInclude, System.StringComparison.OrdinalIgnoreCase))
+					// Check for duplicate
+					if (lastInclude != null && lastInclude.Equals(include, StringComparison.OrdinalIgnoreCase))
+					{
+						continue;
+					}
+					lastInclude = include;
+
+					// Don't include myself
+					if (excludeInclude == null || !include.Equals(excludeInclude, StringComparison.OrdinalIgnoreCase))
 					{
 						builder.AppendInclude(include);
 					}

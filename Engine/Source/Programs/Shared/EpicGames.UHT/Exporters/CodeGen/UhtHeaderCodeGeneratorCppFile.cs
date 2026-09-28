@@ -426,7 +426,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.AppendInclude(headerInfo.IncludePath);
 
 			List<string> includesToAdd = headerInfo.Headers.AddCppFileIncludes(TypeInfo, HeaderFile, []);
-			includesToAdd.Sort(StringComparerUE.OrdinalIgnoreCase);
 			builder.AppendIncludes(includesToAdd, null);
 		}
 
