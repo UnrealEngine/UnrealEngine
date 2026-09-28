@@ -393,8 +393,7 @@ TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateCellCoordsOpa
 		.MaxValue(OpacityMaxValue)
 		.Value(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::GetCellCoordsOpacity)
 		.OnValueChanged(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SetCellCoordsOpacity)
-		.OnMouseCaptureEnd(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SaveCellCoordsOpacityUserSetting)
-		.IsEnabled(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::AreCellCoordsOptionsEnabled);
+		.OnMouseCaptureEnd(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SaveCellCoordsOpacityUserSetting);
 }
 
 TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateCellCoordsScaleSlider() const
@@ -409,8 +408,7 @@ TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateCellCoordsSca
 		.MaxValue(ScaleMaxValue)
 		.Value(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::GetCellCoordsScale)
 		.OnValueChanged(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SetCellCoordsScale)
-		.OnMouseCaptureEnd(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SaveCellCoordsScaleUserSetting)
-		.IsEnabled(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::AreCellCoordsOptionsEnabled);
+		.OnMouseCaptureEnd(WPEditorGrid2D, &SWorldPartitionEditorGrid2D::SaveCellCoordsScaleUserSetting);
 }
 
 TSharedRef<SWidget> SWorldPartitionEditorGrid2D::SToolBar::GenerateOptionsMenu() const
@@ -725,16 +723,6 @@ void SWorldPartitionEditorGrid2D::SaveCellCoordsOpacityUserSetting()
 void SWorldPartitionEditorGrid2D::SaveCellCoordsScaleUserSetting()
 {
 	GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->SetCellCoordsScale(CellCoordsScale);
-}
-
-bool SWorldPartitionEditorGrid2D::AreCellCoordsOptionsEnabled() const
-{
-	if (!GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetShowCellCoords())
-	{
-		return false;
-	}
-
-	return GetWorldPartition()->IsStreamingEnabled();
 }
 
 bool SWorldPartitionEditorGrid2D::IsMiniMapUnloadedOpacityEnabled() const

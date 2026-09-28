@@ -244,9 +244,6 @@ protected:
 	void SaveCellCoordsOpacityUserSetting();
 	void SaveCellCoordsScaleUserSetting();
 
-	/** Both coordinate sliders are meaningless unless the coordinates are actually being drawn. */
-	bool AreCellCoordsOptionsEnabled() const;
-
 	float GetCellCoordsOpacity() const
 	{
 		return CellCoordsOpacity;
