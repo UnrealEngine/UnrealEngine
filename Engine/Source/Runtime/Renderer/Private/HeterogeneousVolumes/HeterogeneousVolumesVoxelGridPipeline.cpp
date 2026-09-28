@@ -2534,12 +2534,12 @@ namespace HeterogeneousVolumes
 {
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> GetOrthoVoxelGridUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	)
 	{
-		if (ViewState && ViewState->OrthoVoxelGridUniformBuffer)
+		if (View.OrthoVoxelGridUniformBuffer)
 		{
-			return ViewState->OrthoVoxelGridUniformBuffer;
+			return View.OrthoVoxelGridUniformBuffer;
 		}
 
 		return CreateEmptyOrthoVoxelGridUniformBuffer(GraphBuilder);
@@ -2547,12 +2547,12 @@ namespace HeterogeneousVolumes
 
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> GetFrustumVoxelGridUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	)
 	{
-		if (ViewState && ViewState->FrustumVoxelGridUniformBuffer)
+		if (View.FrustumVoxelGridUniformBuffer)
 		{
-			return ViewState->FrustumVoxelGridUniformBuffer;
+			return View.FrustumVoxelGridUniformBuffer;
 		}
 
 		return CreateEmptyFrustumVoxelGridUniformBuffer(GraphBuilder);
@@ -3550,13 +3550,13 @@ namespace HeterogeneousVolumes
 
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> GetAdaptiveVolumetricShadowMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState,
+		const FViewInfo& View,
 		const FLightSceneInfo* LightSceneInfo
 	)
 	{
-		if (ViewState && LightSceneInfo)
+		if (LightSceneInfo)
 		{
-			TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>* AdaptiveVolumetricShadowMapUniformBuffer = ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.Find(LightSceneInfo->Id);
+			const TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>* AdaptiveVolumetricShadowMapUniformBuffer = View.AdaptiveVolumetricShadowMapUniformBufferMap.Find(LightSceneInfo->Id);
 			if (AdaptiveVolumetricShadowMapUniformBuffer != nullptr)
 			{
 				return *AdaptiveVolumetricShadowMapUniformBuffer;
@@ -3568,18 +3568,18 @@ namespace HeterogeneousVolumes
 
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> GetAdaptiveVolumetricCameraMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	)
 	{
-		if (ViewState && ShouldCompositeHeterogeneousVolumesWithTranslucency())
+		if (ShouldCompositeHeterogeneousVolumesWithTranslucency())
 		{
-			if (ViewState->AdaptiveVolumetricCameraMapUniformBuffer != nullptr)
+			if (View.AdaptiveVolumetricCameraMapUniformBuffer != nullptr)
 			{
-				return ViewState->AdaptiveVolumetricCameraMapUniformBuffer;
+				return View.AdaptiveVolumetricCameraMapUniformBuffer;
 			}
-			else if (ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters != nullptr)
+			else if (View.AdaptiveVolumetricCameraMapUniformBufferParameters != nullptr)
 			{
-				return GraphBuilder.CreateUniformBuffer(ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters);
+				return GraphBuilder.CreateUniformBuffer(View.AdaptiveVolumetricCameraMapUniformBufferParameters);
 			}
 		}
 		
@@ -3588,14 +3588,13 @@ namespace HeterogeneousVolumes
 
 	FAdaptiveVolumetricShadowMapUniformBufferParameters GetAdaptiveVolumetricCameraMapParameters(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState)
+		const FViewInfo& View)
 	{
 		FAdaptiveVolumetricShadowMapUniformBufferParameters Parameters;
 
-		TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> UniformBuffer = GetAdaptiveVolumetricCameraMapUniformBuffer(GraphBuilder, ViewState);
-		if (ViewState && UniformBuffer)
+		TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> UniformBuffer = GetAdaptiveVolumetricCameraMapUniformBuffer(GraphBuilder, View);
+		if (UniformBuffer)
 		{
-
 			Parameters.NumShadowMatrices = UniformBuffer->GetParameters()->NumShadowMatrices;
 			for (int32 i = 0; i < Parameters.NumShadowMatrices; ++i)
 			{
@@ -3679,14 +3678,14 @@ namespace HeterogeneousVolumes
 
 	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> GetBeerShadowMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState,
+		const FViewInfo& View,
 		const FLightSceneInfo* LightSceneInfo
 	)
 	{
 		bool bIsEnabled = HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::BeerShadowMap;
-		if (ViewState && LightSceneInfo && bIsEnabled)
+		if (LightSceneInfo && bIsEnabled)
 		{
-			TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>* BeerShadowMapUniformBuffer = ViewState->BeerShadowMapUniformBufferMap.Find(LightSceneInfo->Id);
+			const TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>* BeerShadowMapUniformBuffer = View.BeerShadowMapUniformBufferMap.Find(LightSceneInfo->Id);
 			if (BeerShadowMapUniformBuffer != nullptr)
 			{
 				return *BeerShadowMapUniformBuffer;
@@ -3698,18 +3697,18 @@ namespace HeterogeneousVolumes
 
 	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> GetBeerShadowCameraMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	)
 	{
-		if (ViewState && ShouldCompositeHeterogeneousVolumesWithTranslucency())
+		if (ShouldCompositeHeterogeneousVolumesWithTranslucency())
 		{
-			if (ViewState->BeerShadowCameraMapUniformBuffer != nullptr)
+			if (View.BeerShadowCameraMapUniformBuffer != nullptr)
 			{
-				return ViewState->BeerShadowCameraMapUniformBuffer;
+				return View.BeerShadowCameraMapUniformBuffer;
 			}
-			else if (ViewState->BeerShadowCameraMapUniformBufferParameters != nullptr)
+			else if (View.BeerShadowCameraMapUniformBufferParameters != nullptr)
 			{
-				return GraphBuilder.CreateUniformBuffer(ViewState->BeerShadowCameraMapUniformBufferParameters);
+				return GraphBuilder.CreateUniformBuffer(View.BeerShadowCameraMapUniformBufferParameters);
 			}
 		}
 
@@ -4329,11 +4328,8 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 				AdaptiveVolumetricShadowMapUniformBuffer = HeterogeneousVolumes::CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder);
 			}
 
-			if (View.ViewState)
-			{
-				TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>& AdaptiveVolumetricShadowMap = View.ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.FindOrAdd(LightSceneInfo->Id);
-				AdaptiveVolumetricShadowMap = AdaptiveVolumetricShadowMapUniformBuffer;
-			}
+			TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>& AdaptiveVolumetricShadowMap = View.AdaptiveVolumetricShadowMapUniformBufferMap.FindOrAdd(LightSceneInfo->Id);
+			AdaptiveVolumetricShadowMap = AdaptiveVolumetricShadowMapUniformBuffer;
 		}
 	}
 }
@@ -4349,10 +4345,6 @@ void RenderAdaptiveVolumetricCameraMapWithVoxelGrid(
 	const TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters>& FrustumGridUniformBuffer
 )
 {
-	if (View.ViewState == nullptr)
-	{
-		return;
-	}
 	RDG_EVENT_SCOPE(GraphBuilder, "Adaptive Volumetric Camera Map");
 
 	int32 NumShadowMatrices = 1;
@@ -4433,7 +4425,7 @@ void RenderAdaptiveVolumetricCameraMapWithVoxelGrid(
 			VolumetricShadowMapLinkedListBuffer,
 			VolumetricShadowMapIndirectionBuffer,
 			VolumetricShadowMapSampleBuffer,
-			View.ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters
+			View.AdaptiveVolumetricCameraMapUniformBufferParameters
 		);
 	}
 }
@@ -4509,7 +4501,7 @@ void VisualizeCascades(
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 
 		// Shadow
-		PassParameters->AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder, View.ViewState, LightSceneInfo);
+		PassParameters->AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder, View, LightSceneInfo);
 
 		// Dispatch
 		PassParameters->DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();

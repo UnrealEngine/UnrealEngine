@@ -1364,7 +1364,7 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 		BasePassParameters.BlueNoise = GetBlueNoiseDummyParameters();
 	}
 
-	BasePassParameters.AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricCameraMapParameters(GraphBuilder, View.ViewState);
+	BasePassParameters.AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricCameraMapParameters(GraphBuilder, View);
 
 	AVBOIT::SetParameters(GraphBuilder, View, BasePassParameters.AVBOIT);
 

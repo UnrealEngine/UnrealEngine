@@ -657,7 +657,7 @@ END_SHADER_PARAMETER_STRUCT()
 namespace HeterogeneousVolumes {
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> GetAdaptiveVolumetricShadowMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState,
+		const FViewInfo& View,
 		const FLightSceneInfo* LightSceneInfo
 	);
 
@@ -667,12 +667,12 @@ namespace HeterogeneousVolumes {
 
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> GetAdaptiveVolumetricCameraMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	);
 
 	FAdaptiveVolumetricShadowMapUniformBufferParameters GetAdaptiveVolumetricCameraMapParameters(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	);
 
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(
@@ -681,13 +681,13 @@ namespace HeterogeneousVolumes {
 
 	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> GetBeerShadowMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState,
+		const FViewInfo& View,
 		const FLightSceneInfo* LightSceneInfo
 	);
 
 	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> GetBeerShadowCameraMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	);
 
 	void DestroyBeerShadowMapUniformBuffer(
@@ -700,12 +700,12 @@ namespace HeterogeneousVolumes {
 
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> GetFrustumVoxelGridUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	);
 
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> GetOrthoVoxelGridUniformBuffer(
 		FRDGBuilder& GraphBuilder,
-		FSceneViewState* ViewState
+		const FViewInfo& View
 	);
 
 	void PostRender(FScene& Scene, TArray<FViewInfo>& Views);
@@ -714,7 +714,7 @@ namespace HeterogeneousVolumes {
 
 TRDGUniformBufferRef<FAdaptiveVolumetricShadowMaps> CreateAdaptiveVolumetricShadowMapUniformBuffers(
 	FRDGBuilder& GraphBuilder,
-	FSceneViewState* ViewState,
+	const FViewInfo& View,
 	const FLightSceneInfo* LightSceneInfo
 );
 

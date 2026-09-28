@@ -39,13 +39,8 @@ namespace DiaphragmDOF
 	class FDOFViewState;
 }
 
-class FOrthoVoxelGridUniformBufferParameters;
-class FFrustumVoxelGridUniformBufferParameters;
-class FAdaptiveVolumetricShadowMapUniformBufferParameters;
-class FBeerShadowMapUniformBufferParameters;
 struct FPathTracingState;
 class FLandscapeRayTracingStateList;
-class FForwardLightingViewResources;
 struct FPersistentGlobalDistanceFieldData;
 class FSceneViewFamily;
 class FViewInfo;
@@ -332,18 +327,6 @@ public:
 
 	VisualizeLightShape::FViewState VisualizeLightShape;
 
-	// Heterogeneous Volumes cached data stores
-	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoVoxelGridUniformBuffer = nullptr;
-	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> FrustumVoxelGridUniformBuffer = nullptr;
-
-	FAdaptiveVolumetricShadowMapUniformBufferParameters* AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
-	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricCameraMapUniformBuffer = nullptr;
-	TMap<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>> AdaptiveVolumetricShadowMapUniformBufferMap;
-
-	FBeerShadowMapUniformBufferParameters* BeerShadowCameraMapUniformBufferParameters = nullptr;
-	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> BeerShadowCameraMapUniformBuffer = nullptr;
-	TMap<FLightSceneId, TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>> BeerShadowMapUniformBufferMap;
-
 	// Pre-computed filter in spectral (i.e. FFT) domain along with data to determine if we need to up date it
 	struct {
 		/// @cond DOXYGEN_WARNINGS
@@ -419,8 +402,6 @@ public:
 	void SetLandscapeRayTracingStates(TPimplPtr<FLandscapeRayTracingStateList>&& InLandscapeRayTracingStates) { LandscapeRayTracingStates = MoveTemp(InLandscapeRayTracingStates); }
 	FLandscapeRayTracingStateList* GetLandscapeRayTracingStates() const { return LandscapeRayTracingStates.Get(); }
 #endif // RHI_RAYTRACING
-
-	TUniquePtr<FForwardLightingViewResources> ForwardLightingResources;
 
 	float LightScatteringHistoryPreExposure;
 	FVector2f PrevLightScatteringViewGridUVToViewRectVolumeUV;

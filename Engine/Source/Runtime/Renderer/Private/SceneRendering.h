@@ -112,6 +112,10 @@
 class FScene;
 class FSceneViewState;
 class FViewInfo;
+class FOrthoVoxelGridUniformBufferParameters;
+class FFrustumVoxelGridUniformBufferParameters;
+class FAdaptiveVolumetricShadowMapUniformBufferParameters;
+class FBeerShadowMapUniformBufferParameters;
 struct FILCUpdatePrimTaskData;
 class FPostprocessContext;
 struct FVisibleDecal;
@@ -1412,6 +1416,18 @@ public:
 
 	FForwardLightingViewResources ForwardLightingResources;
 	FVolumetricFogViewResources VolumetricFogResources;
+
+	// Heterogeneous Volumes cached data stores
+	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoVoxelGridUniformBuffer = nullptr;
+	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> FrustumVoxelGridUniformBuffer = nullptr;
+
+	FAdaptiveVolumetricShadowMapUniformBufferParameters* AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
+	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricCameraMapUniformBuffer = nullptr;
+	TMap<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>, SceneRenderingSetAllocator> AdaptiveVolumetricShadowMapUniformBufferMap;
+
+	FBeerShadowMapUniformBufferParameters* BeerShadowCameraMapUniformBufferParameters = nullptr;
+	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> BeerShadowCameraMapUniformBuffer = nullptr;
+	TMap<FLightSceneId, TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>, SceneRenderingSetAllocator> BeerShadowMapUniformBufferMap;
 
 	bool bLightGridHasRectLights = false;
 	bool bLightGridHasTexturedLights = false;
