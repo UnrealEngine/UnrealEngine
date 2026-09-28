@@ -4954,6 +4954,7 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 		DispatchInstanceCullPass(InstanceWorkGroupParameters);
 	}
 
+	RDG_LOW_LATENCY_HINT_SCOPE(GraphBuilder);
 	AddPass_NodeAndClusterCull( CullingPass );
 
 	{
@@ -5044,6 +5045,7 @@ FBinningData FRenderer::AddPass_Binning(
 	ERDGPassFlags PassFlags
 )
 {
+	RDG_LOW_LATENCY_HINT_SCOPE(GraphBuilder);
 	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 
 	FBinningData BinningData = {};
@@ -6589,6 +6591,8 @@ void FRenderer::AddPass_PatchSplit(
 			}
 		);
 	}
+
+	RDG_LOW_LATENCY_HINT_SCOPE(GraphBuilder);
 
 	{
 		FPatchSplitCS::FParameters Parameters;

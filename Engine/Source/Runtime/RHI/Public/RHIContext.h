@@ -285,6 +285,9 @@ public:
 	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) {}
 	virtual void RHISetComputeBudget(ESyncComputeBudget Budget) {}
 
+	/** Performance hint: the following work prefers lower latency over throughput on other queues. */
+	virtual void RHISetLowLatencyHint(bool bLowLatencyHint) {}
+
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) = 0;
 
 	virtual void RHIEndTransitions(TArrayView<const FRHITransition*> Transitions) = 0;

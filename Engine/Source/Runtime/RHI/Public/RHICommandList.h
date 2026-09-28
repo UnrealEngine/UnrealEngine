@@ -2176,6 +2176,17 @@ FRHICOMMAND_MACRO(FRHICommandSetAsyncComputeBudget)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_MACRO(FRHICommandSetLowLatencyHint)
+{
+	bool bLowLatencyHint;
+
+	inline FRHICommandSetLowLatencyHint(bool bInLowLatencyHint)
+		: bLowLatencyHint(bInLowLatencyHint)
+	{
+	}
+	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
+};
+
 FRHICOMMAND_MACRO(FRHICommandSetComputeBudget)
 {
 	ESyncComputeBudget Budget;
@@ -2657,6 +2668,16 @@ public:
 			return;
 		}
 		ALLOC_COMMAND(FRHICommandSetAsyncComputeBudget)(Budget);
+	}
+
+	inline void SetLowLatencyHint(bool bLowLatencyHint)
+	{
+		if (Bypass())
+		{
+			GetComputeContext().RHISetLowLatencyHint(bLowLatencyHint);
+			return;
+		}
+		ALLOC_COMMAND(FRHICommandSetLowLatencyHint)(bLowLatencyHint);
 	}
 
 	inline void SetComputeBudget(ESyncComputeBudget Budget)

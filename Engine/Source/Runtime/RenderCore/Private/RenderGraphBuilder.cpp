@@ -2545,11 +2545,26 @@ void FRDGBuilder::SetupPassResources(FRDGPass* Pass)
 	}
 }
 
+FRDGLowLatencyHintScope::FRDGLowLatencyHintScope(FRDGBuilder& InGraphBuilder)
+	: GraphBuilder(InGraphBuilder)
+{
+	++GraphBuilder.LowLatencyHintScopeDepth;
+}
+
+FRDGLowLatencyHintScope::~FRDGLowLatencyHintScope()
+{
+	--GraphBuilder.LowLatencyHintScopeDepth;
+}
+
 void FRDGBuilder::SetupPassInternals(FRDGPass* Pass)
 {
 	const FRDGPassHandle PassHandle = Pass->Handle;
 	const ERDGPassFlags PassFlags = Pass->Flags;
 	const ERHIPipeline PassPipeline = Pass->Pipeline;
+
+	const bool bLowLatencyHintRequested = LowLatencyHintScopeDepth > 0;
+	checkf(!bLowLatencyHintRequested || !Pass->bDispatchPass, TEXT("RDG_LOW_LATENCY_HINT_SCOPE doesn't support dispatch passes: %s"), Pass->GetName());
+	Pass->bLowLatencyHint = bLowLatencyHintRequested && !Pass->bDispatchPass;
 
 	Pass->PrologueBarrierPass = PassHandle;
 	Pass->EpilogueBarrierPass = PassHandle;
@@ -3535,11 +3550,21 @@ void FRDGBuilder::ExecutePass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* 
 	SCOPED_GPU_MASK(RHICmdListPass, Pass->GPUMask);
 	RHICmdListPass.SwitchPipeline(Pass->Pipeline);
 
+	if (Pass->bLowLatencyHint)
+	{
+		RHICmdListPass.SetLowLatencyHint(true);
+	}
+
 	ExecutePassPrologue(RHICmdListPass, Pass);
 
 	Pass->Execute(RHICmdListPass);
 
 	ExecutePassEpilogue(RHICmdListPass, Pass);
+
+	if (Pass->bLowLatencyHint)
+	{
+		RHICmdListPass.SetLowLatencyHint(false);
+	}
 
 	IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteRDGPass(*Pass));
 }

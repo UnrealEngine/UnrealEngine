@@ -82,6 +82,11 @@ public:
 		RHIContext->RHISetAsyncComputeBudget(Budget);
 	}
 
+	virtual void RHISetLowLatencyHint(bool bLowLatencyHint) override final
+	{
+		RHIContext->RHISetLowLatencyHint(bLowLatencyHint);
+	}
+
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override final
 	{
 		for (const FRHITransition* Transition : Transitions)
@@ -560,6 +565,11 @@ public:
 	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) override final
 	{
 		RHIContext->RHISetAsyncComputeBudget(Budget);
+	}
+
+	virtual void RHISetLowLatencyHint(bool bLowLatencyHint) override final
+	{
+		RHIContext->RHISetLowLatencyHint(bLowLatencyHint);
 	}
 
 	// Useful when used with geometry shader (emit polygons to different viewports), otherwise SetViewPort() is simpler

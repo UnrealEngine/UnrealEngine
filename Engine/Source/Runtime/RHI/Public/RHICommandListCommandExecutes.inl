@@ -419,6 +419,12 @@ void FRHICommandSetAsyncComputeBudget::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR_COMPUTE(RHISetAsyncComputeBudget)(Budget);
 }
 
+void FRHICommandSetLowLatencyHint::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(SetLowLatencyHint);
+	INTERNAL_DECORATOR_COMPUTE(RHISetLowLatencyHint)(bLowLatencyHint);
+}
+
 void FRHICommandSetComputeBudget::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(SetComputeBudget);
