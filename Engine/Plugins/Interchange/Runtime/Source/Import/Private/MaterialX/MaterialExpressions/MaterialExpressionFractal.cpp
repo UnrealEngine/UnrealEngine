@@ -3,7 +3,7 @@
 #include "MaterialExpressionFractal.h"
 #include "MaterialCompiler.h"
 #include "Materials/MaterialExpressionCustom.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionFractal)

@@ -16,7 +16,7 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRInternal.h"
-#include "Materials/MaterialToMIRVirtualTexture.h"
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"

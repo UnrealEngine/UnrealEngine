@@ -3,13 +3,13 @@
 #include "Materials/MaterialExpressionEvaluate.h"
 
 #if WITH_EDITOR
-#include "Materials/MaterialToMIRVirtualTexture.h"
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/MIR/MIRUtils.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "EdGraph/EdGraphNode.h"
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionEvaluate"

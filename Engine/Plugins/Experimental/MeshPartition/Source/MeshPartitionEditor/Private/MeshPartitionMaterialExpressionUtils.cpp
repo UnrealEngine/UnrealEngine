@@ -10,7 +10,7 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRExtern.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "UObject/ConstructorHelpers.h"
 

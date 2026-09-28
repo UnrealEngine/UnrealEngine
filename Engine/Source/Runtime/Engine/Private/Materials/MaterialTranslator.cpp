@@ -23,7 +23,7 @@
 #include "Materials/MIR/MIRModuleGeneration.h"
 #include "Materials/MIR/MIRUserData.h"
 #include "Materials/MIR/MIREmitter.h"
-#include "Materials/MaterialToMIRVirtualTexture.h"
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/BufferArchive.h"

@@ -161,7 +161,7 @@ enum class EPrecisionFlags : uint8
 	// the propagation when that divisor is a constant, and only demote to half when it is within
 	// r.Material.Translator.PrecisionFmodMaxHalfConstant (see GetFmodOutputKind in MIRModuleAnalyzer.cpp).
 	// The flag is seeded on the leaf externs that produce these values (see EmitGameTime/EmitRealTime/EmitWorldPosition in
-	// MaterialToMIR.cpp).  If the user wants to prevent the resulting auto-demotion at a bounded-output operator,
+	// MaterialExpressionsToMIRCommon.cpp).  If the user wants to prevent the resulting auto-demotion at a bounded-output operator,
 	// they can manually override precision on the relevant node.
 	Unbounded = 1 << 2,
 

@@ -2,8 +2,8 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialToMIR.h"
-#include "Materials/MaterialToMIRVirtualTexture.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRValues.h"

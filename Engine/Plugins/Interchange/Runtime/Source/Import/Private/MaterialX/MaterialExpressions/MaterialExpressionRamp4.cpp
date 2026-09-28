@@ -2,7 +2,7 @@
 #include "MaterialExpressionRamp4.h"
 #include "MaterialCompiler.h"
 #include "Materials/MIR/MIREmitter.h"
-#include "Materials/MaterialToMIR.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRamp4)
 
