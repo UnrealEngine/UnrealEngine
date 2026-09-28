@@ -16,6 +16,14 @@ public class FoundationTestsTarget : TestTargetRules
 
 		bCompileAgainstApplicationCore = true;
 
+		// Tests using FRegexPattern/FRegexMatcher need ICU, otherwise the regex is a stub that never matches.
+		// Desktop platforms run the tests from the workspace where the ICU data files already exist
+		// (Engine/Content/Internationalization), other platforms would need them deployed.
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
+		{
+			bCompileICU = true;
+		}
+
 		bool bIsEditorPlatform = UnrealBuildTool.Utils.GetPlatformsInClass(UnrealPlatformClass.Editor).Contains(Target.Platform);
 		bBuildWithEditorOnlyData = bIsEditorPlatform
 			&& (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development);

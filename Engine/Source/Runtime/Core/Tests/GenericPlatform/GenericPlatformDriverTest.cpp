@@ -3,6 +3,7 @@
 #if WITH_TESTS 
 
 #include "GenericPlatform/GenericPlatformDriver.h"
+#include "Internationalization/Internationalization.h"
 #include "Tests/TestHarnessAdapter.h"
 
 static FString MakeVersionString(const TArray<uint32> Values)
@@ -144,16 +145,57 @@ TEST_CASE_NAMED(DriverVersionTest, "System::Core::GenericPlatform::Driver", "[Ap
 
 	SECTION("Driver denylist and suggested entry parsing")
 	{
+		// AdapterNameRegex uses FRegexPattern, which requires ICU and an initialized internationalization system
+		// (done by engine and low level test runner startup). Creating a pattern with ICU but without initialization
+		// asserts, so fail the check instead. Without ICU the regex is a stub that never matches, so these cases are
+		// compiled out: many test targets pull in the Core tests without ICU. FoundationTests enables ICU on desktop
+		// (where driver deny lists are evaluated), so these cases always run there.
+#if UE_ENABLE_ICU
+		if (!FInternationalization::IsAvailable())
 		{
-			FDriverDenyListEntry Entry(TEXT("(DriverVersion=\"301.12\", RHI=\"D3D12\", AdapterNameRegex=\".*4080.*\", Reason=\"Test version\")"));
-			CHECK(Entry.IsValid());
-			CHECK(Entry.DenylistReason == TEXT("Test version"));
-			CHECK(*Entry.RHINameConstraint == TEXT("D3D12"));
-			CHECK(Entry.AdapterNameRegexConstraint);
-			CHECK(Entry.DriverVersion->ComparisonOp == EComparisonOp::ECO_Equal);
-			CHECK(Entry.DriverVersion->Version == FDriverVersion(MakeVersionString({ 301, 12 })));
-			CHECK(!Entry.AppliesToLatestDrivers());
+			FAIL_CHECK("FInternationalization is not initialized, AdapterNameRegex constraints can't be tested.");
 		}
+		else
+		{
+			{
+				FDriverDenyListEntry Entry(TEXT("(DriverVersion=\"301.12\", RHI=\"D3D12\", AdapterNameRegex=\".*4080.*\", Reason=\"Test version\")"));
+				CHECK(Entry.IsValid());
+				CHECK(Entry.DenylistReason == TEXT("Test version"));
+				CHECK(*Entry.RHINameConstraint == TEXT("D3D12"));
+				CHECK(Entry.AdapterNameRegexConstraint);
+				CHECK(Entry.DriverVersion->ComparisonOp == EComparisonOp::ECO_Equal);
+				CHECK(Entry.DriverVersion->Version == FDriverVersion(MakeVersionString({ 301, 12 })));
+				CHECK(!Entry.AppliesToLatestDrivers());
+
+				FGPUDriverInfo Info;
+				Info.RHIName = TEXT("D3D12");
+				Info.DeviceDescription = TEXT("NVIDIA GeForce RTX 4080");
+				uint32 NumSatisfiedConstraints = 0;
+				CHECK(Entry.AreConstraintsSatisfied(Info, NumSatisfiedConstraints));
+				CHECK(NumSatisfiedConstraints == 2);
+
+				Info.DeviceDescription = TEXT("NVIDIA GeForce RTX 4090");
+				CHECK(!Entry.AreConstraintsSatisfied(Info, NumSatisfiedConstraints));
+			}
+			{
+				FSuggestedDriverEntry Entry(TEXT("(DriverVersion=\"512.15\", RHI=\"D3D11\", AdapterNameRegex=\".*4050.*\")"));
+				CHECK(Entry.IsValid());
+				CHECK(*Entry.RHINameConstraint == TEXT("D3D11"));
+				CHECK(Entry.AdapterNameRegexConstraint);
+				CHECK(Entry.SuggestedDriverVersion == TEXT("512.15"));
+
+				FGPUDriverInfo Info;
+				Info.RHIName = TEXT("D3D11");
+				Info.DeviceDescription = TEXT("NVIDIA GeForce RTX 4050 Laptop GPU");
+				uint32 NumSatisfiedConstraints = 0;
+				CHECK(Entry.AppliesToDriver(Info, NumSatisfiedConstraints));
+				CHECK(NumSatisfiedConstraints == 2);
+
+				Info.DeviceDescription = TEXT("NVIDIA GeForce RTX 4060");
+				CHECK(!Entry.AppliesToDriver(Info, NumSatisfiedConstraints));
+			}
+		}
+#endif // UE_ENABLE_ICU
 		{
 			FDriverDenyListEntry Entry(TEXT("(DriverVersion=\"<=311.16\", Reason=\"Test with no constraints\")"));
 			CHECK(Entry.IsValid());
@@ -180,13 +222,6 @@ TEST_CASE_NAMED(DriverVersionTest, "System::Core::GenericPlatform::Driver", "[Ap
 			CHECK(Entry.DriverVersion->ComparisonOp == EComparisonOp::ECO_LessOrEqual);
 			CHECK(Entry.DriverVersion->Version == FDriverVersion(MakeVersionString({ 311, 16 })));
 			CHECK(!Entry.AppliesToLatestDrivers());
-		}
-		{
-			FSuggestedDriverEntry Entry(TEXT("(DriverVersion=\"512.15\", RHI=\"D3D11\", AdapterNameRegex=\".*4050.*\")"));
-			CHECK(Entry.IsValid());
-			CHECK(*Entry.RHINameConstraint == TEXT("D3D11"));
-			CHECK(Entry.AdapterNameRegexConstraint);
-			CHECK(Entry.SuggestedDriverVersion == TEXT("512.15"));
 		}
 		{
 			FSuggestedDriverEntry Entry(TEXT("(DriverVersion=\"101.56\")"));

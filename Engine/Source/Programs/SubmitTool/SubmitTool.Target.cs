@@ -58,5 +58,8 @@ public class SubmitToolTarget : TargetRules
 	public override void PrepareTargetForTests(TestTargetRules TestTarget)
 	{
 		TestTarget.bWithOwnTestInitialization = true;
+
+		// TestTargetRules disables ICU by default, but SubmitTool relies on FRegexPattern which is a stub that never matches without it.
+		TestTarget.bCompileICU = true;
 	}
 }

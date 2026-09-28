@@ -98,10 +98,6 @@ GROUP_TEST_CASE("ValidatorRunExecutableTest", "SubmitTool::Logic::Validators::FV
 
 GROUP_TEST_CASE("ValidatorRunExecutableTest", "SubmitTool::Logic::Validators::FValidatorRunExecutable::IsLineAnError::RegexErrorMatch", "[SubmitTool][Logic][Validators][FValidatorRunExecutable]")
 {
-	if (true)
-	{
-		SKIP(); // Test needs to be corrected
-	}
 	FValidatorRunExecutableTestHelper Helper;
 	bool bIsWarning = false;
 	bool bIgnoringOutputErrors = false;
@@ -112,10 +108,6 @@ GROUP_TEST_CASE("ValidatorRunExecutableTest", "SubmitTool::Logic::Validators::FV
 
 GROUP_TEST_CASE("ValidatorRunExecutableTest", "SubmitTool::Logic::Validators::FValidatorRunExecutable::IsLineAnError::RegexWarningMatch", "[SubmitTool][Logic][Validators][FValidatorRunExecutable]")
 {
-	if (true)
-	{
-		SKIP(); // Test needs to be corrected
-	}
 	FValidatorRunExecutableTestHelper Helper;
 	bool bIsWarning = false;
 	bool bIgnoringOutputErrors = false;
@@ -127,10 +119,6 @@ GROUP_TEST_CASE("ValidatorRunExecutableTest", "SubmitTool::Logic::Validators::FV
 
 GROUP_TEST_CASE("ValidatorRunExecutableTest", "SubmitTool::Logic::Validators::FValidatorRunExecutable::IsLineAnError::TreatWarningsAsErrors", "[SubmitTool][Logic][Validators][FValidatorRunExecutable]")
 {
-	if (true)
-	{
-		SKIP(); // Test needs to be corrected
-	}
 	FValidatorRunExecutableTestHelper Helper;
 	Helper.GetMutableDefinition()->bTreatWarningsAsErrors = true;
 	bool bIsWarning = false;

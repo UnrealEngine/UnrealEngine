@@ -17,6 +17,10 @@
 #include "Modules/ModuleManager.h"
 #include "Sanitizer/RaceDetector.h"
 
+#if UE_ENABLE_ICU && !UE_LLT_USE_PLATFORM_FILE_STUB
+#include "Internationalization/TextLocalizationManagerGlobals.h"
+#endif
+
 static IPlatformFile* DefaultPlatformFile;
 
 void InitAllThreadPoolsEx(bool bMultiThreaded)
@@ -180,6 +184,13 @@ void PreInitPreStartup(bool bMultithreaded)
 #endif
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::IniSystemReady);
+
+#if UE_ENABLE_ICU && !UE_LLT_USE_PLATFORM_FILE_STUB
+	// Initialize internationalization like FEngineLoop::PreInit does, otherwise ICU backed functionality
+	// such as FRegexPattern/FRegexMatcher is unusable in standalone test runs.
+	// ICU loads its data files from disk, so this can't be done when the platform file is stubbed.
+	BeginInitTextLocalization();
+#endif
 
 #if WITH_COREUOBJECT
 	LoadUObjectModule();
