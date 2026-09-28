@@ -103,6 +103,49 @@ public:
 		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
+class FDynamicMeshSelectableEdgeRegionTestVS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableEdgeRegionTestVS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableEdgeRegionTestVS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
+
+		SHADER_PARAMETER(FVector2f, UnscaledViewSize)
+		SHADER_PARAMETER(float, LineWidthPixels)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
+class FDynamicMeshSelectableEdgeRegionTestPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableEdgeRegionTestPS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableEdgeRegionTestPS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, Region)
+
+		SHADER_PARAMETER(FVector2f, UnscaledViewSize)
+		SHADER_PARAMETER(float, LineWidthPixels)
+
+		SHADER_PARAMETER(uint32, NumSelectables)
+		SHADER_PARAMETER(uint32, bSelectableIndexIsLineIndex)
+		SHADER_PARAMETER(uint32, bIncludeOccluded)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableEdgePerLine)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutSelectableInRegionMask)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
 class FDynamicMeshSelectableOverlayLayerCount : SHADER_PERMUTATION_SPARSE_INT("OVERLAY_LAYER_COUNT", 1, 2);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayCommonParameters, )
@@ -291,3 +334,4 @@ public:
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectionTriangleVertexDeclaration();
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectablePointOverlayVertexDeclaration();
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableLineOverlayVertexDeclaration();
+MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableLinePositionsVertexDeclaration();

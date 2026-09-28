@@ -188,6 +188,37 @@ using FDeriveVisibilityPositionsFunc = TFunction<FDynamicMeshSelectableVisibilit
 	};
 }
 
+[[nodiscard]] static FAddSelectableRegionTestPassesFunc MakeEdgeModeRegionTestPassesFunc(
+	bool bInSelectableIndexIsLineIndex, const TRefCountPtr<FRDGPooledBuffer>& InSelectableEdgePerLine)
+{
+	check(IsInRenderingThread());
+
+	if (bInSelectableIndexIsLineIndex == false && InSelectableEdgePerLine.IsValid() == false)
+	{
+		return {};
+	}
+
+	return [bInSelectableIndexIsLineIndex, InSelectableEdgePerLine](
+		FRDGBuilder& InOutGraphBuilder,
+		const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
+		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+		FRDGBufferRef OutSelectableInRegionMask)
+	{
+		check(IsInRenderingThread());
+
+		if (InVisibilityBuffer.VertexPositionPairPerLine == nullptr)
+		{
+			return;
+		}
+
+		AddDynamicMeshSelectableEdgeRegionTestPass(
+			InOutGraphBuilder, InRegionTestInputs, InVisibilityBuffer,
+			bInSelectableIndexIsLineIndex,
+			bInSelectableIndexIsLineIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableEdgePerLine),
+			OutSelectableInRegionMask);
+	};
+}
+
 [[nodiscard]] static FRDGTextureRef CreateOverlayLayer(
 	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectableOverlayInputs& InOverlayInputs, const TCHAR* InName)
 {
@@ -922,6 +953,8 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 				nullptr, MeshRenderData->VertexPositionsPerSelectableEdge);
 
 			constexpr bool bSelectableIndexIsLineIndex = true;
+			ModeRenderData->AddSelectableRegionTestPassesFunc = MakeEdgeModeRegionTestPassesFunc(bSelectableIndexIsLineIndex, nullptr);
+
 			ModeRenderData->AddOverlayPassesFunc = MakeEdgeModeOverlayPassesFunc(
 				MeshRenderData->VertexPositionsPerSelectableEdge.ToSharedRef(),
 				MeshRenderData->VertexIDPairPerSelectableEdge,
@@ -1110,6 +1143,9 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 				nullptr, MeshRenderData->VertexPositionsPerPolygroupEdgeSegment);
 
 			constexpr bool bSelectableIndexIsLineIndex = false;
+			ModeRenderData->AddSelectableRegionTestPassesFunc = MakeEdgeModeRegionTestPassesFunc(
+				bSelectableIndexIsLineIndex, MeshRenderData->SelectablePolygroupEdgePerSegment);
+
 			ModeRenderData->AddOverlayPassesFunc = MakeEdgeModeOverlayPassesFunc(
 				MeshRenderData->VertexPositionsPerPolygroupEdgeSegment.ToSharedRef(),
 				MeshRenderData->VertexIDPairPerPolygroupEdgeSegment,

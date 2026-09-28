@@ -55,11 +55,10 @@ void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolant
 		return;
 	}
 
-	float2 StartAndEndSoftWeight = In.LineStartAndEndSoftWeight;
 	FLineQuadVertex QuadVertex;
 	if (!TryExpandLineQuadVertex(
 		In.InstancedQuadVertexIndex, In.LineStartPosition, In.LineEndPosition, LocalToClip, UnscaledViewSize, ViewSize, LineWidthPixels,
-		StartAndEndSoftWeight, QuadVertex))
+		QuadVertex))
 	{
 		Out.Position = CulledClipPosition;
 		return;
@@ -71,7 +70,8 @@ void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolant
 	Out.LineStartLocalPosition = QuadVertex.LineStartLocalPosition;
 	Out.LineEndLocalPosition = QuadVertex.LineEndLocalPosition;
 	Out.LineStartAndEndClipW = QuadVertex.LineStartAndEndClipW;
-	Out.LineStartAndEndSoftWeight = StartAndEndSoftWeight;
+	Out.LineStartAndEndSoftWeight = lerp(
+		In.LineStartAndEndSoftWeight.xx, In.LineStartAndEndSoftWeight.yy, QuadVertex.LineStartAndEndParameter);
 }
 
 void LineOverlayPS(FLineOverlayInterpolants In, out float4 OutColor : SV_Target0)

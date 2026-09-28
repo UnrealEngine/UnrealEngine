@@ -168,6 +168,14 @@ float GetDynamicMeshSelectableMaxPointSizePixels()
 	return FMath::Max(UnselectedPointSizePixels, SelectedPointSizePixels) * SizeMultiplier;
 }
 
+float GetDynamicMeshSelectableLineWidthPixels()
+{
+	check(IsInRenderingThread());
+
+	const float SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
+	return LineWidthPixels * SizeMultiplier;
+}
+
 void AddDynamicMeshSelectablePointOverlayPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FSceneView& InView,

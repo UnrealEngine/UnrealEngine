@@ -13,6 +13,7 @@ struct FLineQuadVertex
 	float3 LineStartLocalPosition;
 	float3 LineEndLocalPosition;
 	float2 LineStartAndEndClipW;
+	float2 LineStartAndEndParameter;
 };
 
 struct FLineFragment
@@ -42,8 +43,10 @@ float GetLineHalfPlaneCoverage(float InSignedDistancePixels, float2 InProjectedP
 
 bool ClipLineToNearPlane(
 	inout float4 InOutStart, inout float4 InOutEnd, inout float3 InOutStartLocal, inout float3 InOutEndLocal,
-	inout float2 InOutStartAndEndSoftWeight)
+	out float2 OutStartAndEndParameter)
 {
+	OutStartAndEndParameter = float2(0.0f, 1.0f);
+
 	const float StartDistance = InOutStart.w - InOutStart.z;
 	const float EndDistance = InOutEnd.w - InOutEnd.z;
 	if (StartDistance < 0.0f && EndDistance < 0.0f)
@@ -56,18 +59,17 @@ bool ClipLineToNearPlane(
 		const float IntersectionParameter = StartDistance / (StartDistance - EndDistance);
 		const float4 Intersection = lerp(InOutStart, InOutEnd, IntersectionParameter);
 		const float3 IntersectionLocal = lerp(InOutStartLocal, InOutEndLocal, IntersectionParameter);
-		const float IntersectionSoftWeight = lerp(InOutStartAndEndSoftWeight.x, InOutStartAndEndSoftWeight.y, IntersectionParameter);
 		if (StartDistance < 0.0f)
 		{
 			InOutStart = Intersection;
 			InOutStartLocal = IntersectionLocal;
-			InOutStartAndEndSoftWeight.x = IntersectionSoftWeight;
+			OutStartAndEndParameter.x = IntersectionParameter;
 		}
 		else
 		{
 			InOutEnd = Intersection;
 			InOutEndLocal = IntersectionLocal;
-			InOutStartAndEndSoftWeight.y = IntersectionSoftWeight;
+			OutStartAndEndParameter.y = IntersectionParameter;
 		}
 	}
 
@@ -82,7 +84,6 @@ bool TryExpandLineQuadVertex(
 	float2 InUnscaledViewSize,
 	float2 InViewSize,
 	float InLineWidthPixels,
-	inout float2 InOutStartAndEndSoftWeight,
 	out FLineQuadVertex OutVertex)
 {
 	OutVertex = (FLineQuadVertex)0;
@@ -91,7 +92,8 @@ bool TryExpandLineQuadVertex(
 	float4 EndClip = mul(float4(InLineEndPosition, 1.0f), InLocalToClip);
 	float3 StartLocal = InLineStartPosition;
 	float3 EndLocal = InLineEndPosition;
-	if (!ClipLineToNearPlane(StartClip, EndClip, StartLocal, EndLocal, InOutStartAndEndSoftWeight))
+	float2 StartAndEndParameter;
+	if (!ClipLineToNearPlane(StartClip, EndClip, StartLocal, EndLocal, StartAndEndParameter))
 	{
 		return false;
 	}
@@ -117,6 +119,7 @@ bool TryExpandLineQuadVertex(
 	OutVertex.LineStartLocalPosition = StartLocal;
 	OutVertex.LineEndLocalPosition = EndLocal;
 	OutVertex.LineStartAndEndClipW = float2(StartClip.w, EndClip.w);
+	OutVertex.LineStartAndEndParameter = StartAndEndParameter;
 	return true;
 }
 

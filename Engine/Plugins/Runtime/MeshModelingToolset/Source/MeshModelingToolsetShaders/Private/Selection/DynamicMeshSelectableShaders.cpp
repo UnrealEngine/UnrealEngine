@@ -152,6 +152,17 @@ FRHIVertexDeclaration* GetDynamicMeshSelectableLineOverlayVertexDeclaration()
 	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 }
 
+FRHIVertexDeclaration* GetDynamicMeshSelectableLinePositionsVertexDeclaration()
+{
+	const uint16 PositionStride = (uint16)(sizeof(FVector3f) * FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine);
+	constexpr bool bUseInstanceIndex = true;
+	FVertexDeclarationElementList Elements;
+	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, PositionStride, bUseInstanceIndex));
+	Elements.Add(FVertexElement(0, (uint8)sizeof(FVector3f), VET_Float3, 1, PositionStride, bUseInstanceIndex));
+
+	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+}
+
 IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectionTriangleVisibilityVS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionTriangleVisibility.usf",
@@ -166,6 +177,16 @@ IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectableVertexRegionTestCS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
 	"SelectableVertexRegionTestCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableEdgeRegionTestVS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableEdgeRegionTestVS", SF_Vertex);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableEdgeRegionTestPS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableEdgeRegionTestPS", SF_Pixel);
 
 bool FDynamicMeshSelectionTriangleVisibilityVS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
@@ -191,6 +212,18 @@ void FDynamicMeshSelectableVertexRegionTestCS::ModifyCompilationEnvironment(
 	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
 
 	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+}
+
+bool FDynamicMeshSelectableEdgeRegionTestVS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectableEdgeRegionTestPS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 FRHIVertexDeclaration* GetDynamicMeshSelectionTriangleVertexDeclaration()

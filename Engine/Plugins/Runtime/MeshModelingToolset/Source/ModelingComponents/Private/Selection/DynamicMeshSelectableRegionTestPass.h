@@ -25,4 +25,12 @@ void AddDynamicMeshSelectableVertexRegionTestPass(
 	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
 	FRDGBufferRef OutSelectableInRegionMask);
 
+void AddDynamicMeshSelectableEdgeRegionTestPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+	bool bInSelectableIndexIsLineIndex,
+	FRDGBufferRef InSelectableEdgePerLine,
+	FRDGBufferRef OutSelectableInRegionMask);
+
 }

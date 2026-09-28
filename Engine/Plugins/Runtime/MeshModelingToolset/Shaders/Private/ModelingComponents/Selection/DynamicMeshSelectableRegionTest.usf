@@ -1,15 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Public/Platform.ush"
+
+#ifndef THREAD_GROUP_SIZE
+#define THREAD_GROUP_SIZE 1
+#endif
+
 #include "DynamicMeshSelectionTriangleVisibility.ush"
 #include "DynamicMeshSelectableOcclusion.ush"
+#include "DynamicMeshSelectableLine.ush"
 #include "DynamicMeshSelectionRegion.ush"
 
 uint NumPoints;
 uint NumSelectables;
 uint bIncludeOccluded;
 
+float2 UnscaledViewSize;
+float LineWidthPixels;
+uint bSelectableIndexIsLineIndex;
+
 Buffer<float> VertexPositionPerPoint;
+Buffer<uint> SelectableEdgePerLine;
 
 Texture2D<uint> VisibilityTriangleIndex;
 
@@ -93,6 +104,77 @@ void SelectableVertexRegionTestCS(uint3 InDispatchThreadId : SV_DispatchThreadID
 	}
 
 	if (bIncludeOccluded != 0u || !IsPointOccluded(Position, PixelPosition, CenterPosition))
+	{
+		MarkSelectableInRegion(SelectableIndex);
+	}
+}
+
+struct FSelectableEdgeRegionTestVertexShaderInput
+{
+	uint InstancedQuadVertexIndex : SV_VertexID;
+	uint LineIndex : SV_InstanceID;
+	float3 LineStartPosition : ATTRIBUTE0;
+	float3 LineEndPosition : ATTRIBUTE1;
+};
+
+struct FSelectableEdgeRegionTestInterpolants
+{
+	float4 Position : SV_POSITION;
+	nointerpolation uint LineIndex : TEXCOORD0;
+	nointerpolation float4 LineStartAndEndPixels : TEXCOORD1;
+	nointerpolation float3 LineStartLocalPosition : TEXCOORD2;
+	nointerpolation float3 LineEndLocalPosition : TEXCOORD3;
+	nointerpolation float2 LineStartAndEndClipW : TEXCOORD4;
+};
+
+void SelectableEdgeRegionTestVS(FSelectableEdgeRegionTestVertexShaderInput In, out FSelectableEdgeRegionTestInterpolants Out)
+{
+	Out = (FSelectableEdgeRegionTestInterpolants)0;
+	Out.LineIndex = In.LineIndex;
+
+	FLineQuadVertex QuadVertex;
+	if (!TryExpandLineQuadVertex(
+		In.InstancedQuadVertexIndex, In.LineStartPosition, In.LineEndPosition, Occlusion_LocalToClip, UnscaledViewSize, Occlusion_ViewSize,
+		LineWidthPixels, QuadVertex))
+	{
+		Out.Position = CulledClipPosition;
+		return;
+	}
+
+	Out.Position = QuadVertex.Position;
+	Out.LineStartAndEndPixels = QuadVertex.LineStartAndEndPixels;
+	Out.LineStartLocalPosition = QuadVertex.LineStartLocalPosition;
+	Out.LineEndLocalPosition = QuadVertex.LineEndLocalPosition;
+	Out.LineStartAndEndClipW = QuadVertex.LineStartAndEndClipW;
+}
+
+void SelectableEdgeRegionTestPS(FSelectableEdgeRegionTestInterpolants In, out float4 OutColor : SV_Target0)
+{
+	OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+	if (!IsRegionCovered(int2(In.Position.xy)))
+	{
+		return;
+	}
+
+	const FLineFragment Fragment = EvaluateLineFragment(
+		In.Position.xy, In.LineStartAndEndPixels, In.LineStartAndEndClipW, In.LineStartLocalPosition, In.LineEndLocalPosition,
+		UnscaledViewSize, Occlusion_ViewSize, LineWidthPixels);
+	if (Fragment.Coverage <= 0.0f)
+	{
+		return;
+	}
+
+	const float2 NoJitterPixels = float2(0.0f, 0.0f);
+	if (bIncludeOccluded == 0u
+		&& IsLineFragmentOccluded(
+			Fragment.LinePixelPosition, Fragment.LineLocalPosition, UnscaledViewSize, Occlusion_ViewSize, NoJitterPixels, VisibilityTriangleIndex))
+	{
+		return;
+	}
+
+	const uint SelectableIndex = bSelectableIndexIsLineIndex != 0u ? In.LineIndex : SelectableEdgePerLine[In.LineIndex];
+	if (SelectableIndex < NumSelectables)
 	{
 		MarkSelectableInRegion(SelectableIndex);
 	}
