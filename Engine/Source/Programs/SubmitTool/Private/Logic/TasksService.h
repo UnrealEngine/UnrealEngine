@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Logic/Validators/ValidatorBase.h"
 #include "Parameters/SubmitToolParameters.h"
-#include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ITasksService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 
 class FChangelistService;
@@ -17,39 +17,39 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTaskFinished, bool /*bSuccess*/)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSingleTaskFinished, const FValidatorBase& /*Validator*/)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTaskRunStateChanged, bool /*bValid*/)
 
-class FTasksService : public ISubmitToolService
+class FTasksService : public ITasksService
 {
 public:
 	FTasksService(const TMap<FString, FString>& Tasks, const FString& InTelemetryCustomEvent, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	virtual ~FTasksService();
 
-	virtual void InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& InTasks);
+	virtual void InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& InTasks) override;
 
-	virtual bool QueueAll();
-	virtual void QueueSingle(const FName& InId, bool InbForceRun);
-	virtual void QueueTypes(const FString& TaskType);
-	virtual void QueueByArea(const ETaskArea& InArea);
-	virtual void InvalidateForChanges(ETaskArea InChangeType);
-	virtual void CheckForLocalFileEdit();
-	virtual void CheckForTagSkips();
-	virtual void ToggleEnabled(const FName& InTaskId);
+	virtual bool QueueAll() override;
+	virtual void QueueSingle(const FName& InId, bool InbForceRun) override;
+	virtual void QueueTypes(const FString& TaskType) override;
+	virtual void QueueByArea(const ETaskArea& InArea) override;
+	virtual void InvalidateForChanges(ETaskArea InChangeType) override;
+	virtual void CheckForLocalFileEdit() override;
+	virtual void CheckForTagSkips() override;
+	virtual void ToggleEnabled(const FName& InTaskId) override;
 
-	virtual bool GetIsRunSuccessful(bool bWaitForOptionalCompletes = true) const;
-	virtual bool GetIsAnyTaskRunning() const;
-	virtual bool AreTasksPendingQueue() const;
+	virtual bool GetIsRunSuccessful(bool bWaitForOptionalCompletes = true) const override;
+	virtual bool GetIsAnyTaskRunning() const override;
+	virtual bool AreTasksPendingQueue() const override;
 
-	virtual const TWeakPtr<const FValidatorBase> GetTask(const FName& InId) const;
-	virtual const TArray<TWeakPtr<const FValidatorBase>>& GetTasks() const;
-	virtual const TArray<TWeakPtr<const FValidatorBase>> GetTasksOfType(const FString& TaskType) const;
+	virtual const TWeakPtr<const FValidatorBase> GetTask(const FName& InId) const override;
+	virtual const TArray<TWeakPtr<const FValidatorBase>>& GetTasks() const override;
+	virtual const TArray<TWeakPtr<const FValidatorBase>> GetTasksOfType(const FString& TaskType) const override;
 
-	virtual bool Tick(float InDeltaTime);
-	virtual void ResetStates();
+	virtual bool Tick(float InDeltaTime) override;
+	virtual void ResetStates() override;
 
-	virtual const TArray<FString> GetAddendums() const;
+	virtual const TArray<FString> GetAddendums() const override;
 
-	virtual void StopTasks(const FName& InValidatorId = FName(), bool InbAsFailed = false);
-	virtual void StopTasksByArea(const ETaskArea& InArea);
-	virtual void RefreshTasksApplicability();
+	virtual void StopTasks(const FName& InValidatorId = FName(), bool InbAsFailed = false) override;
+	virtual void StopTasksByArea(const ETaskArea& InArea) override;
+	virtual void RefreshTasksApplicability() override;
 
 	FOnTaskFinished OnTasksQueueFinished;
 	FOnSingleTaskFinished OnSingleTaskFinished;

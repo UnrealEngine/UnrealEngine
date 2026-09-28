@@ -4,7 +4,7 @@
 
 #include "AnalyticsEventAttribute.h"
 #include "CommandLine/CmdLineParameters.h"
-#include "Logic/TasksService.h"
+#include "Logic/Services/Interfaces/ITasksService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Misc/StringOutputDevice.h"
@@ -277,7 +277,7 @@ void FJiraQueryValidator::OnCredentialsChanged(bool bInAvailable)
 	if (bInAvailable)
 	{
 		TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
-		if (TSharedPtr<FTasksService> Tasks = Provider ? Provider->GetService<FTasksService>(TEXT("ValidationService")) : nullptr)
+		if (TSharedPtr<ITasksService> Tasks = Provider ? Provider->GetService<ITasksService>(TEXT("ValidationService")) : nullptr)
 		{
 			Tasks->QueueSingle(GetValidatorNameId(), /*bForceRun=*/true);
 		}
