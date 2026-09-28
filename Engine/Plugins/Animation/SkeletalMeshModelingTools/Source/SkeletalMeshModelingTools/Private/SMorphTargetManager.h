@@ -21,7 +21,6 @@ typedef SListView< FMorphTargetInfoPtr > SMorphTargetManagerListType;
 
 class SSearchBox;
 class USkeletalMesh;
-class UMorphTargetModifier;
 class SMorphTargetManager;
 class FUICommandList;
 
@@ -124,8 +123,6 @@ protected:
 
 	TArray<FMorphTargetInfoPtr> List;
 	TArray<FMorphTargetInfoPtr> FullList;
-
-	TWeakObjectPtr<UMorphTargetModifier> Modifier;
 
 	struct FPendingRowActions
 	{
