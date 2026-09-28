@@ -72,7 +72,7 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
         if:
             Part := mesh_part[Self]
         then:
-            return Part.HasCollisionImpl.CollisionEnteredEventImpl
+            return Part.HasCollisionImpl.CollisionEnteredEventProxy
         return subscribable_event_intrnl(generator(collision_hit)){}
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
@@ -86,7 +86,7 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
         if:
             Part := mesh_part[Self]
         then:
-            return Part.HasCollisionImpl.CollisionEventImpl
+            return Part.HasCollisionImpl.CollisionEventProxy
         return subscribable_event_intrnl(generator(collision_hit)){}
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
@@ -96,7 +96,7 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
         if:
             Part := mesh_part[Self]
         then:
-            return Part.HasCollisionImpl.CollisionExitedEventImpl
+            return Part.HasCollisionImpl.CollisionExitedEventProxy
         return subscribable_event_intrnl(generator(collision_hit)){}
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
@@ -105,7 +105,7 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
         if:
             Part := mesh_part[Self]
         then:
-            return Part.HasCollisionImpl.OverlapEnteredEventImpl
+            return Part.HasCollisionImpl.OverlapEnteredEventProxy
         return subscribable_event_intrnl(generator(overlap_hit)){}
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
@@ -114,7 +114,7 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
         if:
             Part := mesh_part[Self]
         then:
-            return Part.HasCollisionImpl.OverlapExitedEventImpl
+            return Part.HasCollisionImpl.OverlapExitedEventProxy
         return subscribable_event_intrnl(generator(overlap_hit)){}
 
 
@@ -129,18 +129,33 @@ has_collision_impl<epic_internal><native> := class<final><epic_internal>():
     SetCollisionMaterialImpl<epic_internal><native>(In:collision_material):void
     @experimental
     @available{MinUploadedAtFNVersion := 4300}
-    CollisionEnteredEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
+    CollisionEnteredEventImpl<epic_internal><native><final>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
     @experimental
     @available{MinUploadedAtFNVersion := 4300}
-    CollisionEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
+    CollisionEventImpl<epic_internal><native><final>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
     @experimental
     @available{MinUploadedAtFNVersion := 4300}
-    CollisionExitedEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
+    CollisionExitedEventImpl<epic_internal><native><final>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
 
     @experimental
-    OverlapEnteredEventImpl<epic_internal><native>:listenable(generator(overlap_hit)) = subscribable_event_intrnl(generator(overlap_hit)){}
+    OverlapEnteredEventImpl<epic_internal><native><final>:listenable(generator(overlap_hit)) = subscribable_event_intrnl(generator(overlap_hit)){}
     @experimental
-    OverlapExitedEventImpl<epic_internal><native>:listenable(generator(overlap_hit)) = subscribable_event_intrnl(generator(overlap_hit)){}
+    OverlapExitedEventImpl<epic_internal><native><final>:listenable(generator(overlap_hit)) = subscribable_event_intrnl(generator(overlap_hit)){}
+
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    CollisionEnteredEventProxy<epic_internal><final>:listenable(generator(collision_hit)) = MakeProxyListenable(CollisionEnteredEventImpl)
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    CollisionEventProxy<epic_internal><final>:listenable(generator(collision_hit)) = MakeProxyListenable(CollisionEventImpl)
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    CollisionExitedEventProxy<epic_internal><final>:listenable(generator(collision_hit)) = MakeProxyListenable(CollisionExitedEventImpl)
+
+    @experimental
+    OverlapEnteredEventProxy<epic_internal><final>:listenable(generator(overlap_hit)) = MakeProxyListenable(OverlapEnteredEventImpl)
+    @experimental
+    OverlapExitedEventProxy<epic_internal><final>:listenable(generator(overlap_hit)) = MakeProxyListenable(OverlapExitedEventImpl)
 
     @replicated("RepNotify")
     var IsCollidableInternal<private><native>:logic = false
