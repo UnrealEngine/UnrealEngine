@@ -5,6 +5,11 @@
 #include "SceneExtensions.h"
 #include "PrimitiveSceneProxy.h"
 
+namespace WorldLightGrid
+{
+	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
+}
+
 class FLightGridSceneExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FLightGridSceneExtension);

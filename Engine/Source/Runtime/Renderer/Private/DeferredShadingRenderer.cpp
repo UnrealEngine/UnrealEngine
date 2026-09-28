@@ -62,6 +62,7 @@
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "LightFunctionAtlas.h"
+#include "LightGrid.h"
 #include "LightRendering.h"
 #include "LightSceneInfo.h"
 #include "LocalFogVolumeRendering.h"
@@ -1317,7 +1318,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& View) const
 {
 #if RHI_RAYTRACING
-	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
+	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing] || !WorldLightGrid::ShouldCompileShaders(Scene->GetShaderPlatform()))
 	{
 		return false;
 	}
