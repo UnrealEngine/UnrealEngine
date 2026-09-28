@@ -154,6 +154,9 @@ public:
 	TArray<Chaos::FSimTreeUpdates> NextTreeUpdatesInternal;
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 
+	/** Physics thread only. Set when ActionTreeUpdates adds modules; the state history replication structure is then regenerated on the physics thread. */
+	bool bReplicationStructureDirty = false;
+
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
 
 	/** Keyed by frame: a resim replays past frames, and a single snapshot would be applied to

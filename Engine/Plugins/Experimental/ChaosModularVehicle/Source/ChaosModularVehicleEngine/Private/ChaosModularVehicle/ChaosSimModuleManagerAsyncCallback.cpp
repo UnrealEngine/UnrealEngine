@@ -323,6 +323,27 @@ TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorl
 			// FILL OUTPUT DATA HERE THAT WILL GET PASSED BACK TO THE GAME THREAD
 			Sim->Simulate(World, DeltaSeconds, *this, *Output.Get(), Proxy, RigidHandle);
 
+			// New modules change the replication structure of every cached state. Rebuild it here, on the physics
+			// thread that owns the state history, so it cannot interleave with RecordData writing the current entry.
+			// Rebuilding empties every cached state, so never do it mid-resim; the flag stays set until the resim ends.
+			Chaos::FPhysicsSolver* HistorySolver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
+			const bool bIsResimming = HistorySolver && HistorySolver->GetEvolution() && HistorySolver->GetEvolution()->IsResimming();
+			if (Sim->bReplicationStructureDirty && !bIsResimming)
+			{
+				Sim->bReplicationStructureDirty = false;
+				if (Vehicle->NetworkPhysicsComponent)
+				{
+					TSharedPtr<Chaos::FBaseRewindHistory>& History = Vehicle->NetworkPhysicsComponent->GetStateHistory_Internal();
+					if (Chaos::TDataRewindHistory<FNetworkModularVehicleStates>* StateHistory = static_cast<Chaos::TDataRewindHistory<FNetworkModularVehicleStates>*>(History.Get()))
+					{
+						for (FNetworkModularVehicleStates& State : StateHistory->GetDataHistory())
+						{
+							Sim->GenerateReplicationStructure(State);
+						}
+					}
+				}
+			}
+
 			Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
 			if (Solver && Solver->GetEvolution())
 			{

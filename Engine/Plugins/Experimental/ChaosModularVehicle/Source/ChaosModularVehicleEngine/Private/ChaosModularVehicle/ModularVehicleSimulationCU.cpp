@@ -895,6 +895,7 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 				if (ModuleAdd.NewSimModule)
 				{
 					bSimModulesUpdated = true;
+					bReplicationStructureDirty = true;
 					NewlyCreatedModuleGuids.Add(Chaos::FCreatedModule(
 						ModuleAdd.NewSimModule->GetSimType(),
 						ModuleAdd.NewSimModule->GetGuid(),
@@ -937,7 +938,8 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 
 void FModularVehicleSimulation::GenerateReplicationStructure(FNetworkModularVehicleStates& State)
 {
-	Chaos::EnsureIsInGameThreadContext();
+	// The states live in the physics thread history, which RecordData writes every step.
+	Chaos::EnsureIsInPhysicsThreadContext();
 
 	// ensure tree resizing from ActionTreeUpdates doesn't run at the same time as this
 	UE::TReadScopeLock InputConfigLock(TreeConfigurationLock);

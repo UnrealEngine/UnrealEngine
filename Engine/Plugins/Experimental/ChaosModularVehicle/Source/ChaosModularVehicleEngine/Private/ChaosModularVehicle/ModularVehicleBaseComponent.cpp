@@ -1474,24 +1474,6 @@ void UModularVehicleBaseComponent::PostUpdate()
 		{
 			BroadcastModuleAddedEvent(AddedModule.SimType, AddedModule.Guid, AddedModule.TreeIndex);
 		}
-
-		// Update replication structures
-		if (!PVehicleOutput->NewlyCreatedModuleGuids.IsEmpty())
-		{
-			if (NetworkPhysicsComponent)
-			{
-				TSharedPtr<Chaos::FBaseRewindHistory>& History = NetworkPhysicsComponent->GetStateHistory_Internal();
-				Chaos::TDataRewindHistory<FNetworkModularVehicleStates>* StateHistory = static_cast<Chaos::TDataRewindHistory<FNetworkModularVehicleStates>*>(History.Get());
-				if (StateHistory)
-				{
-					for (int I = 0; I < StateHistory->GetDataHistory().Num(); I++)
-					{
-						FNetworkModularVehicleStates& State = StateHistory->GetDataHistory()[I];
-						VehicleSimulationPT->GenerateReplicationStructure(State);
-					}
-				}
-			}
-		}
 	}
 }
 
