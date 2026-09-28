@@ -25,6 +25,7 @@
 #include "UsdWrappers/UsdSkelSkinningQuery.h"
 #include "UsdWrappers/UsdStage.h"
 
+#include "InterchangeMeshNode.h"
 #include "InterchangeResult.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeSceneNode.h"
@@ -167,7 +168,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 		const UE::FUsdPrim& MeshPrim,
 		bool bAllowSkinning,
 		bool bIsPrimitiveShape,
-		bool bIsAnimated,
+		bool bIsGeometryCache,
 		UInterchangeMeshNode* MeshNode,
 		const FTraversalInfo& Info,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
@@ -211,10 +212,10 @@ namespace UE::GeomGprimSchemaHandler::Private
 		// "morph targets on static meshes" by converting them to skeletals, so we may as well try to check
 		// blend shapes on meshes without a skeleton bound also
 		//
-		// We won't do that for animated meshes though, letting them fall back to geometry caches instead
+		// We won't do that for geometry caches though
 		// (realistically we shouldn't really expect blend shapes on animated mesh data anyway)
 		bool bAddedTraversalInfo = false;
-		if (bAllowSkinning && !bIsPrimitiveShape && !bIsAnimated)
+		if (bAllowSkinning && !bIsPrimitiveShape && !bIsGeometryCache)
 		{
 			CreateMorphTargetNodes(MeshPrim, *MeshNode, Info, AccumulatedInfo, UsdContext);
 
@@ -242,7 +243,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 			}
 		}
 		// This is just a static mesh (animated meshes will be dealt with by the geometry cache handler)
-		else if (!bIsAnimated)
+		else if (!bIsGeometryCache)
 		{
 			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
 
@@ -688,7 +689,6 @@ namespace UE::Interchange::USD
 
 		const bool bAllowSkinning = static_cast<bool>(TraversalInfo.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
 		const bool bIsPrimitiveShape = !Prim.IsA(TEXT("Mesh")); // See CanHandlePrim()
-		const bool bIsAnimated = UsdUtils::IsAnimatedMesh(Prim);
 
 		// Don't process mesh prims with disabled purposes
 		if (UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings())
@@ -722,6 +722,13 @@ namespace UE::Interchange::USD
 			return false;
 		}
 
+		// A prim is only treated as a geometry cache if the geometry cache handler produced its node for it (already adding
+		// payload keys and required attributes). Otherwise we'll treat it as a aregular static mesh in here. 
+		// Testing on the node produced by another handler is not ideal, but it lets us turn off/remove the geometry cache 
+		// handler and have the same animated mesh prims be parsed as static meshes instead, by reading the mesh data off of
+		// the earliest timecode if needed.
+		const bool bIsGeometryCache = AssetNode->IsA<UInterchangeGeometryCacheNode>();
+
 		// The other schema handlers blindly always write their prim's attributes onto the asset node they found/made. 
 		// For us to handle material overrides properly, we unfortunately cannot do that on this schema handler. 
 		// This is because our material override handling involves comparing the assignments on the asset node against the 
@@ -746,7 +753,7 @@ namespace UE::Interchange::USD
 		{
 			UE::Interchange::USD::SetPrimPath(*AssetNode, CurrentPrimPath);
 
-			ConvertMeshNode(Prim, bAllowSkinning, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
+			ConvertMeshNode(Prim, bAllowSkinning, bIsPrimitiveShape, bIsGeometryCache, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
 		}
 
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
