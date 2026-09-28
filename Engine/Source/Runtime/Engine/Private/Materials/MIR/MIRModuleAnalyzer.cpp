@@ -475,7 +475,7 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	// Unbounded flag propagation. The flag is OR'd from any Unbounded operand onto this value, then cleared
 	// (and Analysis_BoundedOutput set instead) when this value is a bounded-output op like sin/cos/frac/fmod.
 	// Leaf sources (time, world position) set Unbounded directly on their emitted FExtern in
-	// MaterialExpressionsToMIRCommon.cpp, which is why we also include this value's own pre-existing Unbounded
+	// MaterialToMIR.cpp, which is why we also include this value's own pre-existing Unbounded
 	// flag in the initial state.  Note this runs for LWC (double) values too, and not just floats, to support
 	// world position getting demoted in precision by an LWC bounded output op (WSCos, WSSaturateDemote, etc).
 	// All bounded output LWC functions implicitly demote to float, so further demotion to half precision will

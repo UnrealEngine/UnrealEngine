@@ -4,7 +4,7 @@
 
 #include "SubstrateTranslatorCommon.h"
 #include "HLSLMaterialTranslator.h"
-#include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRModule.h"
 #include "MaterialShared.h"
