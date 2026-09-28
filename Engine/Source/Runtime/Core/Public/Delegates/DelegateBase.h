@@ -73,6 +73,14 @@ struct FDefaultDelegateUserPolicy
 	using FMulticastDelegateExtras = TMulticastDelegateBase<FDefaultDelegateUserPolicy>;
 };
 
+// Disables delegate constructors, factories, and invocation in AutoRTFM closed code.
+// Binding and removal methods are inherited, but individual bindings are not guaranteed to work
+// from closed code. Uses the same thread-safety mode as FDefaultDelegateUserPolicy.
+struct FTransactionallyUnsafeDelegateUserPolicy : FDefaultDelegateUserPolicy
+{
+	using FMulticastDelegateExtras = TMulticastDelegateBase<FTransactionallyUnsafeDelegateUserPolicy>;
+};
+
 // thread-safe version
 struct FDefaultTSDelegateUserPolicy
 {

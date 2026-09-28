@@ -10,6 +10,7 @@
 // HEADER_UNIT_SKIP - Not included directly
 
 #include "CoreTypes.h"
+#include "AutoRTFM/Defines.h"
 #include "Concepts/Void.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/NameTypes.h"
@@ -325,7 +326,7 @@ class TDelegate
 };
 
 template <typename InRetValType, typename... ParamTypes, typename UserPolicy>
-class TDelegate<InRetValType(ParamTypes...), UserPolicy> : public TDelegateRegistration<InRetValType(ParamTypes...), UserPolicy>
+class AUTORTFM_DISABLE_IF((std::is_base_of_v<FTransactionallyUnsafeDelegateUserPolicy, UserPolicy>)) TDelegate<InRetValType(ParamTypes...), UserPolicy> : public TDelegateRegistration<InRetValType(ParamTypes...), UserPolicy>
 {
 private:
 	using Super                         = TDelegateRegistration<InRetValType(ParamTypes...), UserPolicy>;
@@ -1097,7 +1098,7 @@ class TMulticastDelegate<RetValType(ParamTypes...), UserPolicy>
 };
 
 template <typename... ParamTypes, typename UserPolicy>
-class TMulticastDelegate<void(ParamTypes...), UserPolicy> : public TMulticastDelegateRegistration<void(ParamTypes...), UserPolicy>
+class AUTORTFM_DISABLE_IF((std::is_base_of_v<FTransactionallyUnsafeDelegateUserPolicy, UserPolicy>)) TMulticastDelegate<void(ParamTypes...), UserPolicy> : public TMulticastDelegateRegistration<void(ParamTypes...), UserPolicy>
 {
 private:
 	using Super                         = TMulticastDelegateRegistration<void(ParamTypes...), UserPolicy>;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DefaultGameMoviePlayer.h"
+#include "AutoRTFM.h"
 #include "HAL/PlatformSplash.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/CoreDelegates.h"
@@ -465,6 +466,8 @@ bool FDefaultGameMoviePlayer::PlayMovie()
 
 			bBeganPlaying = true;
 			LastBlockingTickTime = FPlatformTime::Seconds();
+			
+			AutoRTFM::UnreachableIfClosed();
 			OnAsyncLoadingFlushUpdateDelegateHandle = FCoreDelegates::OnAsyncLoadingFlushUpdate.AddRaw(this, &FDefaultGameMoviePlayer::BlockingTick);
 		}
 

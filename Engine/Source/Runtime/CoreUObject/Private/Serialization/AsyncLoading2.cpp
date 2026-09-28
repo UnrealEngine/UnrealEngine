@@ -10833,6 +10833,8 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread
 				// We're not multithreaded and flushing async loading
 				// Update heartbeat after 32 events
 				FThreadHeartBeat::Get().HeartBeat();
+				
+				AutoRTFM::UnreachableIfClosed();
 				FCoreDelegates::OnAsyncLoadingFlushUpdate.Broadcast();
 			}
 
@@ -11372,6 +11374,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 		}
 
 		// Call update callback once per tick on the game thread
+		AutoRTFM::UnreachableIfClosed();
 		FCoreDelegates::OnAsyncLoadingFlushUpdate.Broadcast();
 	}
 

@@ -592,6 +592,8 @@ void UCookCommandlet::RunCookByTheBookCook(UCookOnTheFlyServer* CookOnTheFlyServ
 	bool bTestCook = EnumHasAnyFlags(CookOnTheFlyServer->GetCookFlags(), ECookInitializationFlags::TestCook);
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
+	// Cook commandlet flush callbacks must not be registered from a transaction.
+	AutoRTFM::UnreachableIfClosed();
 	FDelegateHandle FlushUpdateHandle = FCoreDelegates::OnAsyncLoadingFlushUpdate.AddLambda([]()
 		{
 			FLowLevelMemTracker::Get().UpdateStatsPerFrame();

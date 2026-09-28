@@ -97,8 +97,10 @@ public:
 	// Callback for platform handling when flushing async loads.
 	static CORE_API TMulticastDelegate<void()> OnAsyncLoadingFlush;
 
-	// Callback for a game thread interruption point when a async load flushing. Used to updating UI during long loads.
-	static CORE_API TMulticastDelegate<void()> OnAsyncLoadingFlushUpdate;
+	// Callback at a game-thread interruption point while flushing async loads, used to update UI during long loads.
+	// Listeners are not transactionally safe: registering callbacks and broadcasting this multicast
+	// are unavailable in AutoRTFM closed code.
+	static CORE_API TMulticastDelegate<void(), FTransactionallyUnsafeDelegateUserPolicy> OnAsyncLoadingFlushUpdate;
 
 	// Thread-safe callback that is called on the same thread that LoadPackageAsync is issued from.
 	static CORE_API TTSMulticastDelegate<void(FStringView)>& GetOnAsyncLoadPackage();

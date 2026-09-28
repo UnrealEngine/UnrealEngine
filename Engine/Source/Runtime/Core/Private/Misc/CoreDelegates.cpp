@@ -306,7 +306,7 @@ TMulticastDelegate<void(const FCrashOverrideParameters&)> FCoreDelegates::CrashO
 TMulticastDelegate<void(bool)> FCoreDelegates::IsVanillaProductChanged;
 
 TMulticastDelegate<void()> FCoreDelegates::OnAsyncLoadingFlush;
-TMulticastDelegate<void()> FCoreDelegates::OnAsyncLoadingFlushUpdate;
+TMulticastDelegate<void(), FTransactionallyUnsafeDelegateUserPolicy> FCoreDelegates::OnAsyncLoadingFlushUpdate;
 
 TTSMulticastDelegate<void(FStringView)>& FCoreDelegates::GetOnAsyncLoadPackage()
 {
