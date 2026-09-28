@@ -87,10 +87,10 @@ namespace Jupiter.Implementation
 		{
 			// Capture the Scylla state before returning the mutable record to the caller.
 			// Retain inline payloads; blob stores are responsible for migrating external payloads.
-			byte[] payload = refRecord.InlinePayload ?? Array.Empty<byte>();
+			byte[] payload = refRecord.InlinePayload is byte[] inlinePayload ? inlinePayload.AsSpan().ToArray() : Array.Empty<byte>();
 			BlobId blobIdentifier = refRecord.BlobIdentifier;
 			bool isFinalized = refRecord.IsFinalized;
-			_ = Task.Run(async () =>
+			_ = BackgroundTask.Run("galileo.repair.ref", async () =>
 			{
 				try
 				{
@@ -102,7 +102,7 @@ namespace Jupiter.Implementation
 				{
 					_logger.LogError(e, "Unhandled exception from datastore reference store while repairing {Ref} in {Namespace} and {Bucket}, this ref will be ignored.", key, ns, bucket);
 				}
-			}, CancellationToken.None);
+			});
 		}
 
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)

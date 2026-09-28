@@ -5,13 +5,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.AspNet;
 using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Implementation.Blob;
 using Jupiter.Utils;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -20,7 +17,7 @@ namespace Jupiter.Implementation
 {
 	public class ObjectService : IRefService
 	{
-		private readonly IHttpContextAccessor _httpContextAccessor;
+		private readonly RequestTiming _requestTiming;
 		private readonly IReferencesStore _referencesStore;
 		private readonly IBlobService _blobService;
 		private readonly IReferenceResolver _referenceResolver;
@@ -32,9 +29,9 @@ namespace Jupiter.Implementation
 		private readonly ILogger _logger;
 		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _cloudDDCSettings;
 
-		public ObjectService(IHttpContextAccessor httpContextAccessor, IReferencesStore referencesStore, IBlobService blobService, IReferenceResolver referenceResolver, IReplicationLog replicationLog, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILastAccessTracker<LastAccessRecord> lastAccessTracker, Tracer tracer, ILogger<ObjectService> logger, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings)
+		public ObjectService(RequestTiming requestTiming, IReferencesStore referencesStore, IBlobService blobService, IReferenceResolver referenceResolver, IReplicationLog replicationLog, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILastAccessTracker<LastAccessRecord> lastAccessTracker, Tracer tracer, ILogger<ObjectService> logger, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings)
 		{
-			_httpContextAccessor = httpContextAccessor;
+			_requestTiming = requestTiming;
 			_referencesStore = referencesStore;
 			_blobService = blobService;
 			_referenceResolver = referenceResolver;
@@ -86,11 +83,9 @@ namespace Jupiter.Implementation
 				opFlags |= IReferencesStore.OperationFlags.ThrowOnIncompleteState;
 			}
 
-			IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
-
 			RefRecord o;
 			{
-				using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("ref.get", "Fetching Ref from DB");
+				using IDisposable? serverTimingScope = _requestTiming.CreateScope("ref.get", "Fetching Ref from DB");
 
 				o = await _referencesStore.GetAsync(ns, bucket, key, flags, opFlags, cancellationToken);
 			}
@@ -122,7 +117,7 @@ namespace Jupiter.Implementation
 				}
 				else
 				{
-					using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("blob.get", "Downloading blob from store");
+					using IDisposable? serverTimingScope = _requestTiming.CreateScope("blob.get", "Downloading blob from store");
 
 					blobContents = await _blobService.GetObjectAsync(ns, o.BlobIdentifier, cancellationToken: cancellationToken);
 				}
@@ -133,8 +128,7 @@ namespace Jupiter.Implementation
 
 		public async Task<(ContentId[], BlobId[])> PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, CbObject payload, Action<BlobId>? onBlobFound = null, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 		{
-			IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("ref.put", "Inserting ref");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope("ref.put", "Inserting ref");
 
 			bool hasReferences = HasAttachments(payload);
 
@@ -222,8 +216,7 @@ namespace Jupiter.Implementation
 
 		private async Task<(ContentId[], BlobId[])> DoFinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, CbObject payload, Action<BlobId>? onBlobFound = null, CancellationToken cancellationToken = default)
 		{
-			IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("ref.finalize", "Finalizing the ref");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope("ref.finalize", "Finalizing the ref");
 
 			Task addRefToBlobsTask = _blobIndex.AddRefToBlobsAsync(ns, bucket, key, new[] { blobHash }, cancellationToken);
 			Task addToBucketListTask = _cloudDDCSettings.CurrentValue.EnableBucketStatsTracking

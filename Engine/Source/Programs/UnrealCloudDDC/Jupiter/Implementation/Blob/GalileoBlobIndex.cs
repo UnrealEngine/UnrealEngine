@@ -111,7 +111,7 @@ public class GalileoBlobIndex : IBlobIndex
 					if (_settings.CurrentValue.Repair && !existedInDataStore)
 					{
 						// Repair writes must outlive the request and must not delay the Scylla response.
-						_ = Task.Run(async () =>
+						_ = BackgroundTask.Run("galileo.repair.blob", async () =>
 						{
 							try
 							{
@@ -123,7 +123,7 @@ public class GalileoBlobIndex : IBlobIndex
 							{
 								_logger.LogError(e, "Unhandled exception from datastore blob index while repairing {Blob} in {Namespace}, this blob will be ignored.", blobIdentifier, ns);
 							}
-						}, CancellationToken.None);
+						});
 					}
 				}
 			}

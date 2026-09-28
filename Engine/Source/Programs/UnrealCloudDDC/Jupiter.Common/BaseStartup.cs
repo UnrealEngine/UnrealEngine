@@ -77,6 +77,7 @@ namespace Jupiter
 			CbConvertersAspNet.AddAspnetConverters();
 
 			services.AddServerTiming();
+			services.AddSingleton<RequestTiming>();
 			services.AddLogging(builder => builder.AddSerilog());
 
 			// aws specific settings
@@ -557,6 +558,7 @@ namespace Jupiter
 			app.UseAuthorization();
 
 			app.UseMiddleware<SuppressExceptionMiddleware>();
+			app.UseMiddleware<RequestTimingMiddleware>();
 			app.UseMiddleware<ServerTimingMiddleware>();
 
 			app.UseEndpoints(endpoints =>

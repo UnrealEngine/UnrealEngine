@@ -59,7 +59,7 @@ public class GalileoContentIdStore : IContentIdStore
 					if (_settings.CurrentValue.Repair && hadScyllaBlobs)
 					{
 						// Fetch mappings and write repairs independently of the request's lifetime.
-						_ = Task.Run(async () =>
+						_ = BackgroundTask.Run("galileo.repair.cid", async () =>
 						{
 							try
 							{
@@ -75,7 +75,7 @@ public class GalileoContentIdStore : IContentIdStore
 							{
 								_logger.LogError(e, "Unhandled exception while repairing content id {ContentId} in {Namespace}, this content id will be ignored.", contentId, ns);
 							}
-						}, CancellationToken.None);
+						});
 					}
 				}
 			}

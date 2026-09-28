@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Jupiter.Common;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -31,17 +32,23 @@ public class GalileoMigrationTests
 	[DataRow(true, true)]
 	public async Task ReferenceRepairDoesNotDelayResponseAsync(bool mismatch, bool failRepair)
 	{
+		using AmbientRequest requestContext = new();
 		using BlockingRepair repair = new BlockingRepair(failRepair);
 		RepairLogger<GalileoReferencesStore> logger = new RepairLogger<GalileoReferencesStore>();
 		Mock<IReferencesStore> scylla = new Mock<IReferencesStore>();
 		Mock<IReferencesStore> datastore = new Mock<IReferencesStore>();
 		byte[] payload = [1, 2, 3];
+		byte[]? repairPayload = null;
 		RefRecord record = new RefRecord(s_namespace, s_bucket, s_ref, DateTime.UtcNow, payload, s_blob, true);
 		TaskCompletionSource<RefRecord> comparison = new TaskCompletionSource<RefRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
 		scylla.Setup(s => s.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(record);
 		datastore.Setup(s => s.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).Returns(comparison.Task);
-		datastore.Setup(s => s.PutAsync(s_namespace, s_bucket, s_ref, s_blob, payload, true, true, It.IsAny<CancellationToken>()))
-			.Returns((NamespaceId ns, BucketId bucket, RefId key, BlobId blob, byte[] bytes, bool finalized, bool overwrite, CancellationToken token) => repair.Run(token));
+		datastore.Setup(s => s.PutAsync(s_namespace, s_bucket, s_ref, s_blob, It.IsAny<byte[]>(), true, true, It.IsAny<CancellationToken>()))
+			.Returns((NamespaceId ns, BucketId bucket, RefId key, BlobId blob, byte[] bytes, bool finalized, bool overwrite, CancellationToken token) =>
+			{
+				repairPayload = bytes;
+				return repair.Run(token);
+			});
 		GalileoReferencesStore store = new GalileoReferencesStore(scylla.Object, datastore.Object, Settings(), logger);
 		using CancellationTokenSource request = new CancellationTokenSource();
 
@@ -61,7 +68,13 @@ public class GalileoMigrationTests
 			Assert.AreSame(record, await read.WaitAsync(s_timeout));
 			await request.CancelAsync();
 			await repair.Started.Task.WaitAsync(s_timeout);
+			Assert.IsNull(repair.HttpContext, "Repair must not inherit request context.");
+			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext, "Scheduling a repair must preserve the live request.");
 			Assert.IsFalse(repair.Token.CanBeCanceled, "Repair must be independent of request cancellation.");
+			Assert.IsNotNull(repairPayload);
+			Assert.AreNotSame(payload, repairPayload);
+			payload[0] = 9;
+			CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, repairPayload);
 			Assert.IsFalse(logger.Completed.Task.IsCompleted, "The response must precede repair completion.");
 		}
 		finally
@@ -70,7 +83,7 @@ public class GalileoMigrationTests
 		}
 
 		Assert.AreEqual(failRepair ? LogLevel.Error : LogLevel.Information, await logger.Completed.Task.WaitAsync(s_timeout));
-		datastore.Verify(s => s.PutAsync(s_namespace, s_bucket, s_ref, s_blob, payload, true, true, It.IsAny<CancellationToken>()), Times.Once);
+		datastore.Verify(s => s.PutAsync(s_namespace, s_bucket, s_ref, s_blob, It.IsAny<byte[]>(), true, true, It.IsAny<CancellationToken>()), Times.Once);
 	}
 
 	[TestMethod]
@@ -78,6 +91,7 @@ public class GalileoMigrationTests
 	[DataRow(true)]
 	public async Task BlobRepairDoesNotDelayResponseAsync(bool failRepair)
 	{
+		using AmbientRequest requestContext = new();
 		using BlockingRepair repair = new BlockingRepair(failRepair);
 		RepairLogger<GalileoBlobIndex> logger = new RepairLogger<GalileoBlobIndex>();
 		Mock<IBlobIndex> scylla = new Mock<IBlobIndex>();
@@ -95,6 +109,8 @@ public class GalileoMigrationTests
 			Assert.IsTrue(await store.BlobExistsInRegionAsync(s_namespace, s_blob, region, request.Token).WaitAsync(s_timeout));
 			await request.CancelAsync();
 			await repair.Started.Task.WaitAsync(s_timeout);
+			Assert.IsNull(repair.HttpContext, "Repair must not inherit request context.");
+			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext, "Scheduling a repair must preserve the live request.");
 			Assert.IsFalse(repair.Token.CanBeCanceled);
 			Assert.IsFalse(logger.Completed.Task.IsCompleted);
 		}
@@ -112,6 +128,7 @@ public class GalileoMigrationTests
 	[DataRow(true)]
 	public async Task ContentIdRepairDoesNotDelayResponseAsync(bool failRepair)
 	{
+		using AmbientRequest requestContext = new();
 		using BlockingRepair repair = new BlockingRepair(failRepair);
 		RepairLogger<GalileoContentIdStore> logger = new RepairLogger<GalileoContentIdStore>();
 		Mock<IContentIdStore> scylla = new Mock<IContentIdStore>();
@@ -135,6 +152,8 @@ public class GalileoMigrationTests
 			await request.CancelAsync();
 			mappingsAvailable.SetResult();
 			await repair.Started.Task.WaitAsync(s_timeout);
+			Assert.IsNull(repair.HttpContext, "Repair must not inherit request context.");
+			Assert.AreSame(requestContext.Context, requestContext.Accessor.HttpContext, "Scheduling a repair must preserve the live request.");
 			Assert.IsFalse(repair.Token.CanBeCanceled);
 			Assert.IsFalse(logger.Completed.Task.IsCompleted);
 		}
@@ -179,6 +198,19 @@ public class GalileoMigrationTests
 		yield return new ContentIdMapping(456, blobs);
 	}
 
+	private sealed class AmbientRequest : IDisposable
+	{
+		public HttpContextAccessor Accessor { get; } = new();
+		public HttpContext Context { get; } = new DefaultHttpContext();
+
+		public AmbientRequest()
+		{
+			Accessor.HttpContext = Context;
+		}
+
+		public void Dispose() => Accessor.HttpContext = null;
+	}
+
 	private sealed class BlockingRepair : IDisposable
 	{
 		private readonly ManualResetEventSlim _release = new ManualResetEventSlim();
@@ -191,10 +223,12 @@ public class GalileoMigrationTests
 
 		public TaskCompletionSource Started { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		public CancellationToken Token { get; private set; }
+		public HttpContext? HttpContext { get; private set; }
 
 		public Task Run(CancellationToken token)
 		{
 			Token = token;
+			HttpContext = new HttpContextAccessor().HttpContext;
 			Started.TrySetResult();
 			// Block before returning a Task to cover synchronous work in DataStore writes too.
 			if (!_release.Wait(s_timeout, CancellationToken.None))

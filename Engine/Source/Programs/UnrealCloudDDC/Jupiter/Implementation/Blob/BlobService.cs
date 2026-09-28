@@ -11,7 +11,6 @@ using System.Net.Http;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.AspNet;
 using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
@@ -38,6 +37,7 @@ public class BlobService : IBlobService
 	private readonly IServiceCredentials _serviceCredentials;
 	private readonly INamespacePolicyResolver _namespacePolicyResolver;
 	private readonly IHttpContextAccessor _httpContextAccessor;
+	private readonly RequestTiming _requestTiming;
 	private readonly IRequestHelper? _requestHelper;
 	private readonly Tracer _tracer;
 	private readonly BufferedPayloadFactory _bufferedPayloadFactory;
@@ -52,7 +52,7 @@ public class BlobService : IBlobService
 		set => _blobStores = value.ToList();
 	}
 
-	public BlobService(IServiceProvider provider, IOptionsMonitor<UnrealCloudDDCSettings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, IBlobIndex blobIndex, IReplicationLog replicationLog, IPeerStatusService peerStatusService, IHttpClientFactory httpClientFactory, IServiceCredentials serviceCredentials, INamespacePolicyResolver namespacePolicyResolver, IHttpContextAccessor httpContextAccessor, IRequestHelper? requestHelper, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory, ILogger<BlobService> logger, Meter? meter)
+	public BlobService(IServiceProvider provider, IOptionsMonitor<UnrealCloudDDCSettings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, IBlobIndex blobIndex, IReplicationLog replicationLog, IPeerStatusService peerStatusService, IHttpClientFactory httpClientFactory, IServiceCredentials serviceCredentials, INamespacePolicyResolver namespacePolicyResolver, IHttpContextAccessor httpContextAccessor, RequestTiming requestTiming, IRequestHelper? requestHelper, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory, ILogger<BlobService> logger, Meter? meter)
 	{
 		_blobStores = GetBlobStores(provider, settings).ToList();
 		_provider = provider;
@@ -64,6 +64,7 @@ public class BlobService : IBlobService
 		_serviceCredentials = serviceCredentials;
 		_namespacePolicyResolver = namespacePolicyResolver;
 		_httpContextAccessor = httpContextAccessor;
+		_requestTiming = requestTiming;
 		_requestHelper = requestHelper;
 		_tracer = tracer;
 		_bufferedPayloadFactory = bufferedPayloadFactory;
@@ -160,8 +161,6 @@ public class BlobService : IBlobService
 			return null;
 		}
 
-		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
-
 		// we only attempt to upload to the last store
 		// assuming that any other store will pull from it when they lack content once the upload has finished
 		IBlobStore store = _blobStores.Last();
@@ -173,7 +172,7 @@ public class BlobService : IBlobService
 					.SetAttribute("store", storeName)
 			;
 
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.put-redirect.{storeName}", $"PUT(redirect) to store: '{storeName}'");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.put-redirect.{storeName}", $"PUT(redirect) to store: '{storeName}'");
 
 			Uri? redirectUri = await store.PutObjectWithRedirectAsync(ns, identifier, cancellationToken);
 			if (redirectUri != null)
@@ -205,7 +204,6 @@ public class BlobService : IBlobService
 
 	private async Task<BlobId> PutObjectToStoresAsync(NamespaceId ns, IBufferedPayload bufferedPayload, BlobId identifier, BucketId? bucketHint, bool? bypassCache, CancellationToken cancellationToken = default)
 	{
-		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -222,7 +220,7 @@ public class BlobService : IBlobService
 				;
 			string storeName = store.GetType().Name;
 
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.put.{storeName}", $"PUT to store: '{storeName}'");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.put.{storeName}", $"PUT to store: '{storeName}'");
 
 			await using Stream s = bufferedPayload.GetStream();
 			await store.PutObjectAsync(ns, s, identifier, cancellationToken);
@@ -290,14 +288,13 @@ public class BlobService : IBlobService
 
 				try
 				{
-					IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 
 					// read the content from the fallback namespace
 					BlobContents fallbackContent = await GetObjectFromStoresAsync(policy.FallbackNamespace.Value, blob, storageLayers, cancellationToken: cancellationToken);
 
 					// populate the primary namespace with the content
 					using TelemetrySpan _ = _tracer.StartActiveSpan("HierarchicalStore.Populate").SetAttribute("operation.name", "HierarchicalStore.Populate").SetAttribute("resource.name", blob.ToString());
-					using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.populate", "Populating caches with blob contents");
+					using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.populate", "Populating caches with blob contents");
 
 					await using MemoryStream tempStream = new MemoryStream();
 					await fallbackContent.Stream.CopyToAsync(tempStream, cancellationToken);
@@ -348,7 +345,6 @@ public class BlobService : IBlobService
 		bool seenNamespaceNotFound = false;
 		int numStoreMisses = 0;
 		BlobContents? blobContents = null;
-		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -381,7 +377,7 @@ public class BlobService : IBlobService
 				;
 
 			string storeName = store.GetType().Name;
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.get.{storeName}", $"Blob GET from: '{storeName}'");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.get.{storeName}", $"Blob GET from: '{storeName}'");
 			_storeGetAttemptsCounter?.Add(1, new KeyValuePair<string, object?>("store", storeName));
 			try
 			{
@@ -427,7 +423,7 @@ public class BlobService : IBlobService
 		if (numStoreMisses >= 1 && blobContents.RedirectUri == null)
 		{
 			using TelemetrySpan _ = _tracer.StartActiveSpan("HierarchicalStore.Populate").SetAttribute("operation.name", "HierarchicalStore.Populate");
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.populate", "Populating caches with blob contents");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.populate", "Populating caches with blob contents");
 
 			{
 				if (numStoreMisses == 1 && blobContents.BufferedPayload is FilesystemBufferedPayload payload && _blobStores[0] is FileSystemStore fileSystemStore)
@@ -523,7 +519,6 @@ public class BlobService : IBlobService
 		bool seenBlobNotFound = false;
 		bool seenNamespaceNotFound = false;
 		int numStoreMisses = 0;
-		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 
 		Uri? redirectUri = null;
 		foreach (IBlobStore store in _blobStores)
@@ -557,7 +552,7 @@ public class BlobService : IBlobService
 				;
 
 			string storeName = store.GetType().Name;
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.get-redirect.{storeName}", $"Blob GET from: '{storeName}'");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.get-redirect.{storeName}", $"Blob GET from: '{storeName}'");
 
 			try
 			{
@@ -599,7 +594,6 @@ public class BlobService : IBlobService
 	{
 		bool seenBlobNotFound = false;
 		bool seenNamespaceNotFound = false;
-		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -612,7 +606,7 @@ public class BlobService : IBlobService
 					.SetAttribute("ObjectFound", false.ToString())
 				;
 
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.get-metadata.{storeName}", $"Blob GET Metadata from: '{storeName}'");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.get-metadata.{storeName}", $"Blob GET Metadata from: '{storeName}'");
 
 			try
 			{
@@ -650,7 +644,6 @@ public class BlobService : IBlobService
 		{
 			throw new NotSupportedException($"Replication is not allowed in namespace {ns}");
 		}
-		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 		using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.Replicate").SetAttribute("operation.name", "HierarchicalStore.Replicate").SetAttribute("resource.name", blob.ToString());
 
 		List<string> regions;
@@ -684,7 +677,7 @@ public class BlobService : IBlobService
 
 			_logger.LogInformation("Attempting to replicate blob {Blob} in Namespace {Namespace} from {Region}", blob, ns, region);
 
-			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.replicate.{region}", "Replicating blob from remote instances");
+			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.replicate.{region}", "Replicating blob from remote instances");
 
 			PeerEndpoints peerEndpoint = peerStatus.Endpoints.First();
 			using HttpClient httpClient = _httpClientFactory.CreateClient();
@@ -1043,12 +1036,11 @@ public class BlobService : IBlobService
 
 	public async Task<bool> ExistsInRemoteAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken)
 	{
-		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 		using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.ExistsRemote")
 			.SetAttribute("operation.name", "HierarchicalStore.ExistsRemote")
 			.SetAttribute("resource.name", blob.ToString());
 
-		using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("blob.exists-remote", "Verify if blob exists in remotes");
+		using IDisposable? serverTimingScope = _requestTiming.CreateScope("blob.exists-remote", "Verify if blob exists in remotes");
 
 		List<string> regions;
 		try
