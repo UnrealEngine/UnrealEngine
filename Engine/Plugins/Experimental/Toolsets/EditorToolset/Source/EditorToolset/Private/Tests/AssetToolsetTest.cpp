@@ -527,6 +527,23 @@ void FAssetToolsetSpec::Define()
 			TestTrue(TEXT("rejected"), Error.Contains(TEXT("is outside this project")));
 		});
 
+		It(TEXT("rejects a bare content root, with or without a trailing slash"), [this]()
+		{
+			const FString ErrorWithSlash = CaptureError([&]()
+			{
+				UAssetToolset::FixUpRedirectors(TEXT("/Game/"), false);
+			});
+			TestTrue(TEXT("rejected with trailing slash"),
+				ErrorWithSlash.Contains(TEXT("Pass the old path of each asset")));
+
+			const FString ErrorWithoutSlash = CaptureError([&]()
+			{
+				UAssetToolset::FixUpRedirectors(TEXT("/Game"), false);
+			});
+			TestTrue(TEXT("rejected without trailing slash"),
+				ErrorWithoutSlash.Contains(TEXT("Pass the old path of each asset")));
+		});
+
 		It(TEXT("Delete on a redirector rewires referencers and removes it directly (not via FixUpRedirectors)"), [this]()
 		{
 			if (ISourceControlModule::Get().IsEnabled())

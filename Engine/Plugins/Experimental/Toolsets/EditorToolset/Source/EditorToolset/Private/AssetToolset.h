@@ -194,7 +194,9 @@ public:
 
 	/**
 	 * Fixes up object redirectors at or under a path, rewiring the assets that reference them to
-	 * point at each redirector's target.
+	 * point at each redirector's target. A folder also fixes up every other redirector under it,
+	 * including ones a rename did not create - pass the specific asset path instead when only
+	 * cleaning up after a move or rename.
 	 * @param Path A folder, searched recursively, or a single redirector asset.
 	 * @param bDeleteRedirectors When true, also deletes each redirector after its references are
 	 *        fixed up.
@@ -400,6 +402,12 @@ private:
 	 * when it holds none.
 	 */
 	static TArray<FString> FindRedirectorsUnder(const FString& Path);
+
+	/**
+	 * Returns true if Path resolves to exactly one of the project's asset content roots
+	 * (e.g. "/Game" or "/MyPlugin"), rather than a location beneath one.
+	 */
+	static bool IsMountPointRoot(const FString& Path);
 
 	static UUserAssetTagsEditorSubsystem* Uats();
 

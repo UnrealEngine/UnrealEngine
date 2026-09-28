@@ -155,6 +155,14 @@ void UAssetToolset::FixUpRedirectors(const FString& Path, bool bDeleteRedirector
 	{
 		return;
 	}
+	if (IsMountPointRoot(Path))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("FixUpRedirectors on the content root \"%s\" would fix up every redirector in it, including ")
+			TEXT("ones unrelated to your change. Pass the old path of each asset you moved or renamed instead."),
+			*Path));
+		return;
+	}
 	FixupRedirectorsUnder(Path, bDeleteRedirectors);
 }
 
@@ -775,6 +783,27 @@ TArray<FString> UAssetToolset::FindRedirectorsUnder(const FString& Path)
 		}
 	}
 	return Redirectors;
+}
+
+bool UAssetToolset::IsMountPointRoot(const FString& Path)
+{
+	FString Normalized = UToolsetLibrary::ResolveAssetPath(Path);
+	if (Normalized.EndsWith(TEXT("/")))
+	{
+		Normalized.LeftChopInline(1);
+	}
+	for (FString Root : UToolsetLibrary::GetAssetContentRoots(/*bRequireVisible=*/false))
+	{
+		if (Root.EndsWith(TEXT("/")))
+		{
+			Root.LeftChopInline(1);
+		}
+		if (Normalized.Equals(Root, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 UUserAssetTagsEditorSubsystem* UAssetToolset::Uats()
