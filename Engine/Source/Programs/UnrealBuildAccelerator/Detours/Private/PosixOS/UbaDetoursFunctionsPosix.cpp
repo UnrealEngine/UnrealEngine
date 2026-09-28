@@ -2334,6 +2334,70 @@ UBA_EXPORT int UBA_WRAPPER(stat)(const char* file, struct stat* attr)
 
 #if PLATFORM_LINUX
 
+template<typename TrueGetXattr>
+static ssize_t GetVirtualXattr(const char* path, const char* name, void* value, size_t size, bool follow, const TrueGetXattr& trueGetXattr)
+{
+	if (!path || !*path || !name || !*name || strnlen(name, 256) == 256)
+		return trueGetXattr(path, name, value, size);
+	// Bound the absolute path before normalization; retain it for kernel symlink/.. traversal.
+	StringBuffer<PATH_MAX> absolutePath;
+	if (*path != '/')
+		absolutePath.Append(g_virtualWorkingDir);
+	size_t length = strnlen(path, absolutePath.capacity - absolutePath.count);
+	if (length == absolutePath.capacity - absolutePath.count)
+	{
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	absolutePath.Append(path, u32(length));
+	StringBuffer<PATH_MAX> fixedPath;
+	FixPath(fixedPath, absolutePath.data);
+	bool vfsParent = IsVfsParentDir(fixedPath);
+	DevirtualizePath(fixedPath);
+	if (!CanDetour2(fixedPath))
+	{
+		DevirtualizePath(absolutePath);
+		return trueGetXattr(absolutePath.data, name, value, size);
+	}
+
+	// Match listxattr's empty attribute set without mistaking virtual objects for missing files.
+	DirectoryTableEntryInformation info;
+	bool exists = Rpc_GetEntryInformation(info, ToFilenameKey(fixedPath), fixedPath, false, follow) || vfsParent;
+	errno = exists ? ENODATA : ENOENT;
+	return -1;
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(getxattr)(const char* path, const char* name, void* value, size_t size)
+{
+	UBA_INIT_DETOUR(getxattr, path, name, value, size);
+	return GetVirtualXattr(path, name, value, size, true, TRUE_WRAPPER(getxattr));
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(lgetxattr)(const char* path, const char* name, void* value, size_t size)
+{
+	UBA_INIT_DETOUR(lgetxattr, path, name, value, size);
+	return GetVirtualXattr(path, name, value, size, false, TRUE_WRAPPER(lgetxattr));
+}
+
+UBA_EXPORT ssize_t UBA_WRAPPER(fgetxattr)(int fd, const char* name, void* value, size_t size)
+{
+	UBA_INIT_DETOUR(fgetxattr, fd, name, value, size);
+	if (name && *name && strnlen(name, 256) < 256)
+	{
+		SCOPED_READ_LOCK(g_fileHandlesLock, lock);
+		if (g_fileHandles.find(fd) != g_fileHandles.end())
+		{
+			int flags = TRUE_WRAPPER(fcntl)(fd, F_GETFL);
+			if (flags != -1 && !(flags & O_PATH))
+			{
+				errno = ENODATA;
+				return -1;
+			}
+		}
+	}
+	return TRUE_WRAPPER(fgetxattr)(fd, name, value, size);
+}
+
 // Return 0 (no xattrs) instead of ENOENT — mkfs.erofs treats ENOENT as fatal.
 UBA_EXPORT ssize_t UBA_WRAPPER(listxattr)(const char *path, char *_Nullable list, size_t size)
 {

@@ -98,6 +98,9 @@
 	DETOURED_FUNCTION(__openat64_2) \
 	DETOURED_FUNCTION(__readlink_chk) \
 	DETOURED_FUNCTION(__readlinkat_chk) \
+	DETOURED_FUNCTION(getxattr) \
+	DETOURED_FUNCTION(lgetxattr) \
+	DETOURED_FUNCTION(fgetxattr) \
 	DETOURED_FUNCTION(listxattr) \
 	DETOURED_FUNCTION(llistxattr) \
 	DETOURED_FUNCTION(flistxattr) \

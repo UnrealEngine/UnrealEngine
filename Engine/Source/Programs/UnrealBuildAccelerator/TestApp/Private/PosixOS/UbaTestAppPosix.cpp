@@ -32,6 +32,7 @@ typedef int (*uba_AddVfsEntry_fn)(const char*, unsigned int, const char*, unsign
 #include <signal.h>
 #include <sys/mount.h>
 #include <sys/prctl.h>
+#include <sys/xattr.h>
 extern "C" int pivot_root(const char* new_root, const char* put_old); // no glibc wrapper
 extern "C" ssize_t __readlink_chk(const char*, char*, size_t, size_t);
 extern "C" ssize_t __readlinkat_chk(int, const char*, char*, size_t, size_t);
@@ -1207,6 +1208,68 @@ static int VRunVerb(const char* arg)
 		return strcmp(buf, expect) == 0 ? 0 : VErr("readlink %s got=%s want=%s", p, buf, expect);
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"xattr"))
+	{
+		char path[UBA_TEST_MAX_PATH], kind[16]; VSplit(v, path, sizeof(path), kind, sizeof(kind));
+		bool dangling = !strcmp(kind, "dangling"), link = dangling || !strcmp(kind, "symlink");
+		bool present = !strcmp(kind, "present") || (link && !dangling);
+		int fd = present ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+		if (present && fd < 0) return VErr("xattr open %s", path);
+		char longName[257]; memset(longName, 'x', sizeof(longName)); longName[256] = 0;
+		const char* names[] = { "user.uba_missing", "system.posix_acl_access", "", longName };
+		for (int api = 0; api != (present ? 3 : 2); ++api)
+			for (int n = 0; n != 4; ++n)
+				for (size_t size : {size_t(0), size_t(8)})
+				{
+					char buffer[8]; memset(buffer, 'Z', sizeof(buffer));
+					errno = 0;
+					ssize_t result = api == 0 ? getxattr(path, names[n], size ? buffer : nullptr, size)
+						: api == 1 ? lgetxattr(path, names[n], size ? buffer : nullptr, size) : fgetxattr(fd, names[n], size ? buffer : nullptr, size);
+					int want = n >= 2 ? ERANGE : present || (dangling && api == 1) ? ENODATA : ENOENT;
+					// Linux filesystems may report unsupported ACLs on a symlink instead of absence.
+					bool unsupported = link && api == 1 && n == 1 && errno == EOPNOTSUPP;
+					if (result != -1 || (errno != want && !unsupported))
+					{
+						int error = VErr("xattr %s api=%d name=%d size=%zu got=%zd expected errno=%d", path, api, n, size, result, want);
+						if (fd >= 0) close(fd);
+						return error;
+					}
+					for (char c : buffer)
+						if (c != 'Z') { if (fd >= 0) close(fd); return VErr("xattr buffer changed"); }
+				}
+		if (fd >= 0) close(fd);
+		return 0;
+	}
+	if (VEq(arg,nL,"xattrkernel"))
+	{
+		// /proc remains kernel-backed, including after UBA-only chdir. Compare directly with syscalls.
+		if (chdir("/proc")) return VErr("xattrkernel chdir");
+		std::string padded = "/proc/";
+		for (int i = 0; i != 300; ++i) padded += "./";
+		padded += "self/cmdline";
+		std::string tooLong(4096, 'x');
+		for (const char* path : {"/proc/self/cmdline", "self/cmdline", "self/root/../proc/self/cmdline", padded.c_str(), tooLong.c_str()})
+			for (int api = 0; api != 2; ++api)
+			{
+				const char* absolute = path == tooLong.c_str() ? path : "/proc/self/cmdline";
+				errno = 0; long expected = syscall(api ? SYS_lgetxattr : SYS_getxattr, absolute, "user.uba_missing", nullptr, 0);
+				int error = errno;
+				errno = 0; ssize_t result = api ? lgetxattr(path, "user.uba_missing", nullptr, 0) : getxattr(path, "user.uba_missing", nullptr, 0);
+				if (result != expected || errno != error) return VErr("xattrkernel %s api=%d expected=%ld errno=%d", path, api, expected, error);
+			}
+		for (int flags : {O_RDONLY, O_PATH})
+		{
+			int fd = open("/proc/self/cmdline", flags | O_CLOEXEC);
+			if (fd < 0) return VErr("xattrkernel open");
+			errno = 0; long expected = syscall(SYS_fgetxattr, fd, "user.uba_missing", nullptr, 0);
+			int error = errno;
+			errno = 0; ssize_t result = fgetxattr(fd, "user.uba_missing", nullptr, 0);
+			bool match = result == expected && errno == error;
+			close(fd);
+			if (!match) return VErr("xattrkernel fd flags=%d", flags);
+		}
+		return fgetxattr(-1, "user.uba_missing", nullptr, 0) == -1 && errno == EBADF ? 0 : VErr("xattrkernel invalid fd");
+	}
 	if (VEq(arg,nL,"readlinkatproc"))
 	{
 		char expected[256] = {};

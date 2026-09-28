@@ -81,6 +81,13 @@ namespace uba
 	VN(ReadlinkatProcCwd, TC("readlinkatproc=cwd"))
 	VN(ReadlinkatProcDirfd, TC("readlinkatproc=dirfd"))
 	VN(ReadlinkatProcRootfd, TC("readlinkatproc=rootfd"))
+	VN(XattrGenerated, TC("mkdir=dir touch=file xattr=dir,present xattr=file,present"))
+	VN(XattrInput, TC("mkdir=dir touch=file"), TC("xattr=dir,present xattr=file,present"))
+	VN(XattrMissing, TC("xattr=missing,missing xattr=,missing"))
+	VN(XattrSymlink, TC("touch=file symlink=file,link symlink=missing,dangling xattr=link,symlink xattr=dangling,dangling"))
+	VN(XattrCwd, TC("mkdir=dir chdir=dir xattr=.,present"))
+	VN(XattrVfs, TC("mkdir=src touch=src/file bindmount=src,/uba-xattr/parent/mount xattr=/uba-xattr/parent,present xattr=/uba-xattr/parent/mount/file,present xattr=/uba-xattr/parent/mount/missing,missing"))
+	VN(XattrKernel, TC("xattrkernel=1"))
 	#endif
 	#if PLATFORM_LINUX
 	VN(ParentDeathOwner, TC("parentdeathowner=1"))
