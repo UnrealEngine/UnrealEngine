@@ -117,6 +117,12 @@ private:
 
 	void InvalidateCacheInternal() const;
 
+	/**
+	 * Drops the cached path to script lookups.  Entries are only self-evicting when the script is destroyed, so this
+	 * must be called whenever a script may have been renamed out from under a path that is already cached.
+	 */
+	void InvalidateSoftObjectPathToScriptCacheInternal() const;
+
 private:
 	struct FScriptTraversalCacheKey
 	{

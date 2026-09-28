@@ -3,6 +3,7 @@
 #include "TraversalCache/TraversalCache.h"
 
 #include "EdGraphSchema_Niagara.h"
+#include "Misc/CoreDelegates.h"
 #include "NiagaraCommon.h"
 #include "NiagaraConstants.h"
 #include "NiagaraEditorModule.h"
@@ -32,6 +33,18 @@ void FTraversalCache::Initialize()
 		{
 			GEditor->RegisterForUndo(this);
 		}
+		else
+		{
+			// NiagaraEditor loads at the Default phase, which runs before GEditor is constructed, so undo registration
+			// has to wait until the engine is up or it is silently skipped and this never observes undo at all.
+			FCoreDelegates::GetOnPostEngineInit().AddSPLambda(this, [this]()
+			{
+				if (GEditor != nullptr)
+				{
+					GEditor->RegisterForUndo(this);
+				}
+			});
+		}
 		TraversalBuilder = MakeShared<FTraversalBuilder>();
 		TraversalBuilder->Initialize();
 		bInitialized = true;
@@ -42,6 +55,7 @@ FTraversalCache::~FTraversalCache()
 {
 	Instance = nullptr;
 	bInitialized = false;
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	if (GEditor != nullptr)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -138,6 +152,7 @@ void FTraversalCache::PostUndo(bool bSuccess)
 	// can invalidate any cached data that relies on external dependencies.  The traversals themselves are only invalidated
 	// when their graph change id is updated.
 	TraversalCachedDataSerialNumber++;
+	InvalidateSoftObjectPathToScriptCacheInternal();
 }
 
 void FTraversalCache::PostRedo(bool bSuccess)
@@ -146,6 +161,7 @@ void FTraversalCache::PostRedo(bool bSuccess)
 	// can invalidate any cached data that relies on external dependencies.  The traversals themselves are only invalidated
 	// when their graph change id is updated.
 	TraversalCachedDataSerialNumber++;
+	InvalidateSoftObjectPathToScriptCacheInternal();
 }
 
 FTraversalCache& FTraversalCache::GetInstance()
@@ -728,10 +744,13 @@ void FTraversalCache::InvalidateCacheInternal() const
 		UE::TScopeLock ScopeLock(CachedParsedRapidIterationParameterDataGuard);
 		CachedParsedRapidIterationParameterData.Empty();
 	}
-	{
-		UE::TScopeLock ScopeLock(SoftObjectPathToScriptCacheGuard);
-		SoftObjectPathToScriptCache.Empty();
-	}
+	InvalidateSoftObjectPathToScriptCacheInternal();
+}
+
+void FTraversalCache::InvalidateSoftObjectPathToScriptCacheInternal() const
+{
+	UE::TScopeLock ScopeLock(SoftObjectPathToScriptCacheGuard);
+	SoftObjectPathToScriptCache.Empty();
 }
 
 EStackFunctionReadFilterFlags operator|(
