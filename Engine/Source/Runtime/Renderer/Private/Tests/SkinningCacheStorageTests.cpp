@@ -330,7 +330,7 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 			StepErrors.Add(TEXT("live payloads do not match the table's active slots and retired pairs"));
 		}
 
-		const uint64 TableBytes = uint64(Table.GetNumActiveSlots() + Table.GetRetiredPairs().Num()) * BlockSize;
+		const uint64 TableBytes = (uint64(Table.GetNumActiveSlots()) + uint64(Table.GetRetiredPairs().Num())) * BlockSize;
 		if (TableBytes != Source.Allocator.GetUsedBytes())
 		{
 			StepErrors.Add(FString::Printf(TEXT("table holds %llu bytes, allocator %llu"), TableBytes, Source.Allocator.GetUsedBytes()));
