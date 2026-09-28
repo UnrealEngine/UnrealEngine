@@ -1479,6 +1479,8 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 			}
 			else
 			{
+				// Requested after RunTest rather than before, as only now is it known that the test queued latent work.
+				UE::AutomationTest::PerfCapture::RequestCapture(InFullTestPath);
 				EnqueueLatentCommand(UE::AutomationTest::PerfCapture::CreateEndCommand());
 			}
 		}

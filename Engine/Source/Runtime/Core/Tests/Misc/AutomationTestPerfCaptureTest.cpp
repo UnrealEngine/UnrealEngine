@@ -16,7 +16,7 @@ TEST_CASE_NAMED(FAutomationTestPerfCaptureFileNameTest, "System::Core::Misc::Aut
 
 	// The cap the implementation truncates to. Mirrored rather than exported, so that changing the
 	// implementation's value without meaning to shows up here as a failure.
-	constexpr int32 MaxFileNameLength = 200;
+	constexpr int32 MaxFileNameLength = 100;
 
 	SECTION("a short path is only separator-folded")
 	{

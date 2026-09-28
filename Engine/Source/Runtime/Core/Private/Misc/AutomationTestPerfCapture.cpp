@@ -32,7 +32,7 @@ namespace UE::AutomationTest::PerfCapture
 	static constexpr int32 MaxHandshakeFrames = 600;
 
 	/** Longest filename produced, before the extension the profiler appends. */
-	static constexpr int32 MaxFileNameLength = 200;
+	static constexpr int32 MaxFileNameLength = 100;
 
 	/** Characters taken by the '_' and 8 hex digits appended to a name that had to be shortened. */
 	static constexpr int32 FileNameHashLength = 9;
@@ -60,7 +60,7 @@ namespace UE::AutomationTest::PerfCapture
 		}
 	}
 
-	/** Requests a capture, then holds the test until the profiler has actually started one. */
+	/** Holds the test until the profiler has actually started the capture RequestCapture asked for. */
 	class FBeginCaptureCommand : public IAutomationLatentCommand
 	{
 	public:
@@ -70,29 +70,9 @@ namespace UE::AutomationTest::PerfCapture
 
 		virtual bool Update() override
 		{
-			if (!bRequested)
+			if (!bOwnsCapture)
 			{
-				bRequested = true;
-
-				FCsvProfiler* CsvProfiler = FCsvProfiler::Get();
-
-				// Leave a capture owned by Gauntlet or -csvCaptureFrames alone.
-				// Ending it would truncate their file.
-				bOwnsCapture = !FCsvProfiler::IsCapturing()
-					&& !CsvProfiler->IsWritingFile()
-					&& !CsvProfiler->IsEndCapturePending()
-					&& !CsvProfiler->IsStartCapturePending();
-				if (!bOwnsCapture)
-				{
-					UE_LOGF(LogAutomationPerfCapture, Warning, "Perf capture skipped for %ls: the CSV profiler is busy with another capture, or is still finishing one.", *FullTestPath);
-					return true;
-				}
-
-				CaptureIdBeforeRequest = CsvProfiler->GetCsvID();
-
-				FCsvProfiler::SetNonPersistentMetadata(TEXT("testname"), *FullTestPath);
-				CsvProfiler->BeginCapture(/*NumFramesToCapture*/ -1, GetDirectory(), MakeFileName(FullTestPath));
-				return false;
+				return true;
 			}
 
 			// Hold the test until the profiler has opened the capture.
@@ -120,7 +100,6 @@ namespace UE::AutomationTest::PerfCapture
 
 	private:
 		FString FullTestPath;
-		bool bRequested = false;
 		int32 WaitedFrames = 0;
 	};
 
@@ -185,6 +164,28 @@ namespace UE::AutomationTest::PerfCapture
 		}();
 
 		return bDirectoryUsable;
+	}
+
+	void RequestCapture(const FString& FullTestPath)
+	{
+		FCsvProfiler* CsvProfiler = FCsvProfiler::Get();
+
+		// Leave a capture owned by Gauntlet or -csvCaptureFrames alone.
+		// Ending it would truncate their file.
+		bOwnsCapture = !FCsvProfiler::IsCapturing()
+			&& !CsvProfiler->IsWritingFile()
+			&& !CsvProfiler->IsEndCapturePending()
+			&& !CsvProfiler->IsStartCapturePending();
+		if (!bOwnsCapture)
+		{
+			UE_LOGF(LogAutomationPerfCapture, Warning, "Perf capture skipped for %ls: the CSV profiler is busy with another capture, or is still finishing one.", *FullTestPath);
+			return;
+		}
+
+		CaptureIdBeforeRequest = CsvProfiler->GetCsvID();
+
+		FCsvProfiler::SetNonPersistentMetadata(TEXT("testname"), *FullTestPath);
+		CsvProfiler->BeginCapture(/*NumFramesToCapture*/ -1, GetDirectory(), MakeFileName(FullTestPath));
 	}
 
 	void Abandon()

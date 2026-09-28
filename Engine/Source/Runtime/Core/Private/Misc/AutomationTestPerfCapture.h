@@ -30,13 +30,22 @@ namespace UE::AutomationTest::PerfCapture
 	bool IsEnabled();
 
 	/**
-	 * Creates the command that requests a capture and holds the test until the profiler opens it.
+	 * Creates the command that holds the test until the capture requested by RequestCapture has opened.
+	 * Enqueue it ahead of the test's own latent commands. It completes at once if no capture was requested.
 	 *
 	 * @param FullTestPath - Full path of the test to capture.
-	 * 
+	 *
 	 * @return the new capture command to enqueue for deferred execution
 	 */
 	TSharedRef<IAutomationLatentCommand> CreateBeginCommand(const FString& FullTestPath);
+
+	/**
+	 * Asks the CSV Profiler for a capture of the test, unless it is already busy with one.
+	 * The profiler only acts on this at the start of the next frame.
+	 *
+	 * @param FullTestPath - Full path of the test to capture.
+	 */
+	void RequestCapture(const FString& FullTestPath);
 
 	/**
 	 * Creates the command that ends the capture and holds the test until it has finished writing.
