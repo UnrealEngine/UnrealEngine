@@ -7,6 +7,7 @@
 #endif
 
 #include "CpuUtilizationMonitor.h"
+#include "Async/Mutex.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <Windows.h>
@@ -34,8 +35,15 @@ private:
 	bool bIsInitialized = false;
 
 	HQUERY QueryHandle = INVALID_HANDLE_VALUE;
-	TArray<PDH_HCOUNTER> CounterHandles;
-	double LastQueryTime = DBL_MIN;
+	/** Wildcard counter covering every logical processor instance of "Processor Information". */
+	PDH_HCOUNTER CounterHandle = nullptr;
+	/** Guards the query, scratch buffer, and cached results against concurrent status requests. */
+	UE::FMutex QueryMutex;
+	/** Scratch storage for PdhGetFormattedCounterArray; grows to fit and is then reused. */
+	TArray<uint8> ItemBuffer;
+	double LastQueryTime = -DBL_MAX;
+	bool bLastQuerySucceeded = false;
+	bool bWarnedUnexpectedStatus = false;
 	TArray<int8> CachedCoreUtilization;
 };
 
