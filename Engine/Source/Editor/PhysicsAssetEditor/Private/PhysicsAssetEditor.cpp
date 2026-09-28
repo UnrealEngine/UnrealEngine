@@ -840,12 +840,13 @@ void FPhysicsAssetEditor::ExtendToolbar()
 		{
 			FToolMenuSection& Section = InToolMenu->AddSection("Simulation", FText());
 			// Simulate
-			Section.AddEntry(FToolMenuEntry::InitToolBarButton(
+			FToolMenuEntry& SimulateButton = Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 				Commands.RepeatLastSimulation,
 				LOCTEXT("RepeatLastSimulation", "Simulate"),
 				TAttribute< FText >::Create(TAttribute< FText >::FGetter::CreateSP(PhysicsAssetEditor.Get(), &FPhysicsAssetEditor::GetRepeatLastSimulationToolTip)),
 				TAttribute< FSlateIcon >::Create(TAttribute< FSlateIcon >::FGetter::CreateSP(PhysicsAssetEditor.Get(), &FPhysicsAssetEditor::GetRepeatLastSimulationIcon))));
-			
+			SimulateButton.ToolBarData.ResizeParams.ClippingPriority = 100;
+
 			Section.AddEntry(FToolMenuEntry::InitComboButton("SimulationMode",
 				FUIAction(FExecuteAction(), FCanExecuteAction::CreateSP(PhysicsAssetEditor.Get(), &FPhysicsAssetEditor::IsNotSimulation)),
 				FOnGetContent::CreateLambda([WeakPhysicsAssetEditor = PhysicsAssetEditor.ToWeakPtr()]()
