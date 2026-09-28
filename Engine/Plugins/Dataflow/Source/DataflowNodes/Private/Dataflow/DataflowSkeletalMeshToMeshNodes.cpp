@@ -326,7 +326,7 @@ void FSkeletalMeshToMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Contex
 
 						UE::Geometry::FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
 
-						FSkeletalMeshLODModelToDynamicMesh Converter;
+						FSkeletalMeshLODModelToDynamicMesh Converter {.RefSkeleton = &InSkeletalMesh->GetRefSkeleton()};
 						constexpr bool bCopyTangentsTrue = true;
 						Converter.Convert(SkeletalMeshLODModel, DynMesh, bCopyTangentsTrue); // Tangents are needed by RigidBinding
 

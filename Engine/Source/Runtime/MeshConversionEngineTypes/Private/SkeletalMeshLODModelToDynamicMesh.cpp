@@ -2,6 +2,8 @@
 
 #include "SkeletalMeshLODModelToDynamicMesh.h"
 #include "Rendering/SkeletalMeshLODModel.h"
+#include "ReferenceSkeleton.h"
+#include "SkeletalMeshAttributes.h"
 #include "ToDynamicMesh.h"
 
 using namespace UE::Geometry;
@@ -20,9 +22,10 @@ public:
 	typedef int32 NormalIDType;
 	typedef int32 ColorIDType;
 
-	FSkeletalMeshLODModelWrapper(const FSkeletalMeshLODModel& MeshIn, bool bUseDisabledSections) :
+	FSkeletalMeshLODModelWrapper(const FSkeletalMeshLODModel& MeshIn, bool bUseDisabledSections, const FReferenceSkeleton* InRefSkeleton) :
 		bIncludeDisabledSections(bUseDisabledSections),
-		Mesh(&MeshIn)
+		Mesh(&MeshIn),
+		RefSkeleton(InRefSkeleton)
 	{
 		auto SkipSection = [bUseDisabledSections](const FSkelMeshSection& Section)->bool
 		{
@@ -39,8 +42,8 @@ public:
 				continue;
 			}
 
-			VertCount += (int32)Section.NumVertices;
-			TriCount += (int32)Section.NumTriangles;
+			VertCount += static_cast<int32>(Section.NumVertices);
+			TriCount += static_cast<int32>(Section.NumTriangles);
 		}
 		
 		// construct a list of all valid VertIDs for this mesh.
@@ -72,7 +75,7 @@ public:
 			}
 			const int32 BaseIndex = Section.BaseIndex;
 			const int32 BaseTriIdx = BaseIndex / 3;
-			const int32 NumSectionTris = (int32)Section.NumTriangles;
+			const int32 NumSectionTris = static_cast<int32>(Section.NumTriangles);
 			for (int32 i = 0, j = BaseTriIdx; i < NumSectionTris; ++i, ++j)
 			{
 				TriIDs.Add(j);
@@ -90,7 +93,7 @@ public:
 				continue;
 			}
 
-			const int32 BaseVertexIndex = (int32)Section.BaseVertexIndex;
+			const int32 BaseVertexIndex = static_cast<int32>(Section.BaseVertexIndex);
 			const int32 NumSectionVtx = Section.SoftVertices.Num();
 			for (int32 SectionVtxIndex = 0, VtxIndex = BaseVertexIndex; SectionVtxIndex < NumSectionVtx; ++SectionVtxIndex, ++VtxIndex)
 			{
@@ -108,9 +111,9 @@ public:
 				continue;
 			}
 
-			const int32 BaseIndex = (int32)Section.BaseIndex;
+			const int32 BaseIndex = static_cast<int32>(Section.BaseIndex);
 			const int32 BaseTriID = BaseIndex / 3;
-			const int32 NumSectionTris = (int32)Section.NumTriangles;
+			const int32 NumSectionTris = static_cast<int32>(Section.NumTriangles);
 			for (int32 i = 0; i < NumSectionTris; ++i)
 			{
 				TriIDToSectionID[i + BaseTriID] = SectionIdx;
@@ -162,7 +165,7 @@ public:
 		int32 SectionID = VertIDToSectionID[VtxID];
 		checkSlow(SectionID != -1);
 		const FSkelMeshSection& Section = Mesh->Sections[SectionID];
-		const int32 BaseVertexIndex = (int32)Section.BaseVertexIndex;
+		const int32 BaseVertexIndex = static_cast<int32>(Section.BaseVertexIndex);
 
 		return FVector3d(Section.SoftVertices[VtxID - BaseVertexIndex].Position);
 	}
@@ -271,17 +274,60 @@ public:
 	FVector4f GetColor(ColorIDType ID) const { check(0); return FVector4f(); }
 	bool GetColorTri(const TriIDType&, ColorIDType& ID0, ColorIDType& ID1, ColorIDType& ID2) const { ID0 = ID1 = ID2 = ColorIDType(-1); return false; }
 
-	// TODO: This file is only used in an outdated geometry blueprint library that is not being used. So adding an empty 
-	// implementation for skin weights and bones for now. See SkinnedMeshToDynamicMesh.h/cpp for reference.
-	int32 NumSkinWeightAttributes() const { return 0; }
-	UE::AnimationCore::FBoneWeights GetVertexSkinWeight(int32 SkinWeightAttributeIndex, VertIDType VertexID) const { return UE::AnimationCore::FBoneWeights(); }
-	FName GetSkinWeightAttributeName(int32 SkinWeightAttributeIndex) const { return NAME_None; }
+	// Only the default skin weight profile (stored on the soft vertices) is converted.
+	int32 NumSkinWeightAttributes() const
+	{
+		return RefSkeleton ? 1 : 0;
+	}
 
-	int32 GetNumBones() const { return 0; }
-	FName GetBoneName(int32 BoneIdx) const { return NAME_None; }
-	int32 GetBoneParentIndex(int32 BoneIdx) const { return INDEX_NONE; }
-	FTransform GetBonePose(int32 BoneIdx) const { return FTransform::Identity; }
-	FVector4f GetBoneColor(int32 BoneIdx) const { return FVector4f::One(); }
+	UE::AnimationCore::FBoneWeights GetVertexSkinWeight(int32 SkinWeightAttributeIndex, VertIDType VtxID) const
+	{
+		const int32 SectionID = VertIDToSectionID[VtxID];
+		checkSlow(SectionID != INDEX_NONE);
+		const FSkelMeshSection& Section = Mesh->Sections[SectionID];
+		const FSoftSkinVertex& Vertex = Section.SoftVertices[VtxID - static_cast<int32>(Section.BaseVertexIndex)];
+
+		// Soft vertex influences index into the section bone map, remap them to reference skeleton bone indices.
+		FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES];
+		for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
+		{
+			const FBoneIndexType SectionBoneIndex = Vertex.InfluenceBones[InfluenceIndex];
+			const bool bIsValidInfluence = Vertex.InfluenceWeights[InfluenceIndex] != 0 && ensure(Section.BoneMap.IsValidIndex(SectionBoneIndex));
+			InfluenceBones[InfluenceIndex] = bIsValidInfluence ? Section.BoneMap[SectionBoneIndex] : 0;
+		}
+
+		return UE::AnimationCore::FBoneWeights::Create(InfluenceBones, Vertex.InfluenceWeights);
+	}
+
+	FName GetSkinWeightAttributeName(int32 SkinWeightAttributeIndex) const
+	{
+		return FSkeletalMeshAttributes::DefaultSkinWeightProfileName;
+	}
+
+	int32 GetNumBones() const
+	{
+		return RefSkeleton ? RefSkeleton->GetRawBoneNum() : 0;
+	}
+
+	FName GetBoneName(int32 BoneIdx) const
+	{
+		return RefSkeleton->GetRawRefBoneInfo()[BoneIdx].Name;
+	}
+
+	int32 GetBoneParentIndex(int32 BoneIdx) const
+	{
+		return RefSkeleton->GetRawRefBoneInfo()[BoneIdx].ParentIndex;
+	}
+
+	FTransform GetBonePose(int32 BoneIdx) const
+	{
+		return RefSkeleton->GetRawRefBonePose()[BoneIdx];
+	}
+
+	FVector4f GetBoneColor(int32 BoneIdx) const
+	{
+		return FVector4f::One();
+	}
 	
 	// -- additional methods, not required by the conversion interface
 	const  FSkeletalMeshLODModel& GetSrcMesh() const
@@ -298,7 +344,7 @@ private:
 		int32 SectionID = VertIDToSectionID[VertID];
 		checkSlow(SectionID != -1);
 		const FSkelMeshSection& Section = Mesh->Sections[SectionID];
-		const int32 BaseVertexIndex = (int32)Section.BaseVertexIndex;
+		const int32 BaseVertexIndex = static_cast<int32>(Section.BaseVertexIndex);
 		return Section.SoftVertices[VertID - BaseVertexIndex];
 	}
 
@@ -322,6 +368,7 @@ private:
 	TArray<VertIDType> VertIDs;
 	
 	const FSkeletalMeshLODModel* Mesh;
+	const FReferenceSkeleton* RefSkeleton;
 };
 
 
@@ -334,7 +381,7 @@ void FSkeletalMeshLODModelToDynamicMesh::Convert(const FSkeletalMeshLODModel* Me
 	
 
 	const bool bIncludeDisabledSections = true;
-	FSkeletalMeshLODModelWrapper ModelWrapper(*MeshIn, bIncludeDisabledSections);
+	FSkeletalMeshLODModelWrapper ModelWrapper(*MeshIn, bIncludeDisabledSections, RefSkeleton);
 
 	if (bPrintDebugMessages)
 	{

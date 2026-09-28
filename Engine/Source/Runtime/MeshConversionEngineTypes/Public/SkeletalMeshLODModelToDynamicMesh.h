@@ -7,6 +7,7 @@
 
 // forward 
 class FSkeletalMeshLODModel;
+struct FReferenceSkeleton;
 
 using UE::Geometry::FDynamicMesh3;
 
@@ -29,6 +30,8 @@ public:
 	/** Ignore all mesh attributes (e.g. UV/Normal layers, material groups) */
 	bool bDisableAttributes = false;
 
+	/** Reference skeleton of the skeletal mesh owning the LOD model, used to populate the bone and skin weights attributes if not null. */
+	const FReferenceSkeleton* RefSkeleton = nullptr;
 
 	/** map from DynamicMesh triangle ID to FSkeletalMeshLODModel TriIdx*/
 	TArray<int32> TriIDMap;
