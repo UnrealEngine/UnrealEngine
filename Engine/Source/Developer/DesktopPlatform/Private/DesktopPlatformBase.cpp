@@ -3,6 +3,7 @@
 #include "DesktopPlatformBase.h"
 #include "HAL/FileManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/Guid.h"
@@ -832,6 +833,15 @@ bool FDesktopPlatformBase::GetOidcAccessTokenWithRemoteConfig(const FString& Roo
 	return GetOidcAccessTokenInternal(RootDir, BaseArguments, InteractionLevel, Warn, OutToken, OutTokenExpiresAt, bOutWasInteractiveLogin);
 }
 
+bool FDesktopPlatformBase::GetOidcAccessTokenWithRemoteConfig(const FString& RootDir, const FString& RemoteHost, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, FOidcLoginResult& OutResult)
+{
+	FString BaseArguments;
+	BaseArguments += FString::Printf(TEXT(" --AuthConfigUrl=\"%s\""), *RemoteHost);
+
+	bool bInteractiveBranchEntered = false;
+	return GetOidcAccessTokenInternal(RootDir, BaseArguments, InteractionLevel, Warn, OutResult, bInteractiveBranchEntered);
+}
+
 bool FDesktopPlatformBase::GetOidcAccessToken(const FString& RootDir, const FString& ProjectFileName, const FString& ProviderIdentifier, bool bUnattended, FFeedbackContext* Warn, FString& OutToken, FDateTime& OutTokenExpiresAt, bool& bOutWasInteractiveLogin)
 {
 	const EDesktopLoginInteractionLevel InteractionLevel = bUnattended ? EDesktopLoginInteractionLevel::None : EDesktopLoginInteractionLevel::Interactive;
@@ -1031,6 +1041,36 @@ bool FDesktopPlatformBase::GetHordeAccessToken(const FString& HordeUrl, bool bUn
 
 bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, const FString& BaseArguments, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, FString& OutToken, FDateTime& OutTokenExpiresAt, bool& bOutWasInteractiveLogin)
 {
+	FOidcLoginResult Result;
+	const bool bSucceeded = GetOidcAccessTokenInternal(RootDir, BaseArguments, InteractionLevel, Warn, Result, bOutWasInteractiveLogin);
+
+	// Preserve this overload's long-standing contract: the token and expiry are only written on success.
+	if (bSucceeded)
+	{
+		OutToken = MoveTemp(Result.Token);
+		OutTokenExpiresAt = Result.ExpiresAt;
+	}
+	return bSucceeded;
+}
+
+static EOidcLoginOutcome MapOidcTokenExitCode(int32 ExitCode, bool bInteractiveLoginRan)
+{
+	switch (ExitCode)
+	{
+	case 2: return EOidcLoginOutcome::LoginFlowUnavailable;
+	case 3: return EOidcLoginOutcome::ServiceUnreachable;
+	case 9: return EOidcLoginOutcome::ConfigurationInvalid;
+	case 10: return bInteractiveLoginRan ? EOidcLoginOutcome::InteractionFailed : EOidcLoginOutcome::InteractionRequired;
+	case 11: return EOidcLoginOutcome::AuthNotRequired;
+	default: return EOidcLoginOutcome::UnknownFailure;
+	}
+}
+
+bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, const FString& BaseArguments, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, FOidcLoginResult& OutResult, bool& bOutInteractiveBranchEntered)
+{
+	OutResult = FOidcLoginResult();
+	bOutInteractiveBranchEntered = false;
+
 	#if !defined(UE_NO_ENGINE_OIDC) || UE_NO_ENGINE_OIDC == 0
 	FString ResultFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("oidcToken.json"));
 	#else
@@ -1042,6 +1082,8 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 		IFileManager::Get().Delete(*ResultFilePath, false /* RequireExists */, true /* EvenIfReadOnly */, true /* Quiet */);
 	};
 
+	const FString ExecutableFilename = GetOidcTokenExecutableFilename(RootDir);
+
 	FString Arguments = TEXT(" ") + BaseArguments;
 	Arguments += FString::Printf(TEXT(" --OutFile=\"%s\""), *ResultFilePath);
 
@@ -1049,36 +1091,50 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 	UnattendedArguments += TEXT(" --Unattended=true");
 
 	// first we attempt to fetch a token using cached offline tokens, thus setting unattended
-	bool bRes = true;
 	int32 ExitCode;
-	FString ProcessStdout;
-	bRes = InvokeOidcTokenToolSync(LOCTEXT("GetOidcAccessToken", "Fetching OIDC Access Token..."), RootDir, UnattendedArguments, Warn, ExitCode, ProcessStdout);
-
-	bOutWasInteractiveLogin = false;
+	bool bRes = InvokeOidcTokenToolSync(LOCTEXT("GetOidcAccessToken", "Fetching OIDC Access Token..."), RootDir, UnattendedArguments, Warn, ExitCode, OutResult.Diagnostics);
 
 	if (ExitCode == 10)
 	{
-		bRes = GetOidcAccessTokenInteractive(RootDir, Arguments, InteractionLevel, Warn, ExitCode);
-
-		bOutWasInteractiveLogin = true;
+		bOutInteractiveBranchEntered = true;
+		EOidcInteractiveRun InteractiveRun = EOidcInteractiveRun::NotAttempted;
+		bRes = GetOidcAccessTokenInteractive(RootDir, Arguments, InteractionLevel, Warn, ExitCode, OutResult.Diagnostics, InteractiveRun);
+		OutResult.bUsedInteractiveLogin = InteractiveRun == EOidcInteractiveRun::Cancelled || InteractiveRun == EOidcInteractiveRun::Completed;
 
 		if (!bRes)
 		{
-			if (InteractionLevel != EDesktopLoginInteractionLevel::Interactive)
+			switch (InteractiveRun)
 			{
-				UE_LOGF(LogDesktopPlatform, Warning, "Unable to allocate an access token. Unable to complete interactive login. Make sure you start the editor and login once or log in using UGS or using the UGS cli command 'login'. (Ran '%ls%ls')", *GetOidcTokenExecutableFilename(RootDir), *Arguments);
+			case EOidcInteractiveRun::LaunchFailed:
+				OutResult.Outcome = EOidcLoginOutcome::LoginFlowUnavailable;
+				OutResult.FailureReason = FString::Printf(TEXT("Failed to run OidcToken for interactive login ('%s%s')."), *ExecutableFilename, *Arguments);
+				break;
+			case EOidcInteractiveRun::Cancelled:
+				OutResult.Outcome = EOidcLoginOutcome::InteractionRequired;
+				OutResult.FailureReason = FString::Printf(TEXT("Unable to allocate an access token. Interactive login was cancelled or timed out before it completed. (Ran '%s%s')"), *ExecutableFilename, *Arguments);
+				break;
+			default:
+				OutResult.Outcome = EOidcLoginOutcome::InteractionRequired;
+				if (InteractionLevel != EDesktopLoginInteractionLevel::Interactive)
+				{
+					OutResult.FailureReason = FString::Printf(TEXT("Unable to allocate an access token. Unable to complete interactive login. Make sure you start the editor and login once or log in using UGS or using the UGS cli command 'login'. (Ran '%s%s')"), *ExecutableFilename, *Arguments);
+				}
+				else
+				{
+					OutResult.FailureReason = FString::Printf(TEXT("Unable to allocate an access token. Interactive login was declined. (Ran '%s%s')"), *ExecutableFilename, *Arguments);
+				}
+				break;
 			}
-			else
-			{
-				UE_LOGF(LogDesktopPlatform, Error, "Unable to allocate an access token. Interactive login failed, make sure you are assigned access and are able to login in the created browser window. (Ran '%ls%ls')", *GetOidcTokenExecutableFilename(RootDir), *Arguments);
-			}
+			UE_LOGF(LogDesktopPlatform, Warning, "%ls", *OutResult.FailureReason);
 			return false;
 		}
 	}
 
 	if (!bRes)
 	{
-		UE_LOGF(LogDesktopPlatform, Warning, "Failed to run OidcToken ('%ls%ls'). ExitCode: %i", *GetOidcTokenExecutableFilename(RootDir), *Arguments, ExitCode);
+		OutResult.Outcome = EOidcLoginOutcome::LoginFlowUnavailable;
+		OutResult.FailureReason = FString::Printf(TEXT("Failed to run OidcToken ('%s%s'). ExitCode: %d"), *ExecutableFilename, *Arguments, ExitCode);
+		UE_LOGF(LogDesktopPlatform, Warning, "%ls", *OutResult.FailureReason);
 		return false;
 	}
 
@@ -1086,15 +1142,16 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 	{
 		UE_LOGF(LogDesktopPlatform, Display, "Auth is disabled for connection");
 
-		OutToken = FString();
-		OutTokenExpiresAt = FDateTime::MaxValue();
-	
+		OutResult.Outcome = EOidcLoginOutcome::AuthNotRequired;
+		OutResult.ExpiresAt = FDateTime::MaxValue();
+
 		return true;
 	}
 
 	// Read the file to a string
 	FString TokenText;
-	if(FFileHelper::LoadFileToString(TokenText, *ResultFilePath))
+	const bool bHasResultFile = FFileHelper::LoadFileToString(TokenText, *ResultFilePath);
+	if (bHasResultFile)
 	{
 		// deserialize the json file
 		TSharedPtr< FJsonObject > Object;
@@ -1105,9 +1162,10 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 			FString ExpiresAt;
 			if(Object->TryGetStringField(TEXT("Token"), Token) && Object->TryGetStringField(TEXT("ExpiresAt"), ExpiresAt))
 			{
-				OutToken = Token;
+				OutResult.Outcome = EOidcLoginOutcome::Success;
+				OutResult.Token = MoveTemp(Token);
 
-				FDateTime::ParseIso8601(*ExpiresAt, OutTokenExpiresAt);
+				FDateTime::ParseIso8601(*ExpiresAt, OutResult.ExpiresAt);
 
 				// Remove the output file if its still around
 				IFileManager::Get().Delete(*ResultFilePath, true, false, true);
@@ -1117,15 +1175,34 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 		}
 	}
 
-	UE_LOGF(LogDesktopPlatform, Warning, "Failed to run OidcToken ('%ls%ls'). No result file found at '%ls', closed with exit code: %d", *GetOidcTokenExecutableFilename(RootDir), *Arguments, *ResultFilePath, ExitCode);
+	// OidcToken can exit successfully yet still not deliver a token (for example when fetching the auth config fails), so name that case explicitly.
+	OutResult.Outcome = MapOidcTokenExitCode(ExitCode, OutResult.bUsedInteractiveLogin);
+	if (OutResult.Outcome == EOidcLoginOutcome::InteractionFailed)
+	{
+		OutResult.FailureReason = FString::Printf(TEXT("Unable to allocate an access token. Interactive login failed, make sure you are assigned access and are able to login in the created browser window. (Ran '%s%s')"), *ExecutableFilename, *Arguments);
+		UE_LOGF(LogDesktopPlatform, Error, "%ls", *OutResult.FailureReason);
+	}
+	else
+	{
+		if (bHasResultFile)
+		{
+			OutResult.FailureReason = FString::Printf(TEXT("OidcToken exited with code %d but its result file '%s' did not contain a token. (Ran '%s%s')"), ExitCode, *ResultFilePath, *ExecutableFilename, *Arguments);
+		}
+		else
+		{
+			OutResult.FailureReason = FString::Printf(TEXT("OidcToken exited with code %d but did not produce a result file at '%s'. (Ran '%s%s')"), ExitCode, *ResultFilePath, *ExecutableFilename, *Arguments);
+		}
+		UE_LOGF(LogDesktopPlatform, Warning, "%ls", *OutResult.FailureReason);
+	}
 
 	// Remove the output file if its still around
 	IFileManager::Get().Delete(*ResultFilePath, true, false, true);
 	return false;
 }
 
-bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir, const FString& Arguments, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, int32& OutReturnCode)
+bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir, const FString& Arguments, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, int32& OutReturnCode, FString& OutProcOutput, EOidcInteractiveRun& OutRun)
 {
+	OutRun = EOidcInteractiveRun::NotAttempted;
 	if (InteractionLevel == EDesktopLoginInteractionLevel::None)
 	{
 		OutReturnCode = -1;
@@ -1182,6 +1259,11 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 	if (ProcHandle.IsValid())
 	{
 		bInvoked = true;
+		OutRun = EOidcInteractiveRun::Completed;
+	}
+	else
+	{
+		OutRun = EOidcInteractiveRun::LaunchFailed;
 	}
 
 	uint64 WaitStartTime = FPlatformTime::Cycles64();
@@ -1196,6 +1278,7 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 	{
 		// check if token app has finished running
 		bIsFinished = !FPlatformProcess::IsProcRunning(ProcHandle);
+		OutProcOutput += FPlatformProcess::ReadPipe(PipeRead);
 
 		double WaitDuration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - WaitStartTime);
 		if (DurationPhase == EWaitDurationPhase::Initial)
@@ -1236,7 +1319,9 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 
 	if (!bIsFinished)
 	{
+		OutRun = EOidcInteractiveRun::Cancelled;
 		OutReturnCode = -1;
+		OutProcOutput += FPlatformProcess::ReadPipe(PipeRead);
 		FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 		FPlatformProcess::TerminateProc(ProcHandle);
 		if (ProcHandle.IsValid())
@@ -1254,6 +1339,7 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 		// but yield a return code of -1.
 		OutReturnCode = -1;
 	}
+	OutProcOutput += FPlatformProcess::ReadPipe(PipeRead);
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 	if (ProcHandle.IsValid())
 	{
@@ -1282,7 +1368,8 @@ bool FDesktopPlatformBase::InvokeOidcTokenToolSync(const FText& Description, con
 		{
 			OutProcOutput += FPlatformProcess::ReadPipe(PipeRead);
 			FPlatformProcess::Sleep(0.1f);
-		}		
+		}
+		OutProcOutput += FPlatformProcess::ReadPipe(PipeRead);
 		bInvoked = true;
 		if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &OutReturnCode))
 		{

@@ -44,6 +44,60 @@ enum class EDesktopLoginInteractionLevel : uint8
 };
 
 /**
+ * Why a sign-in attempt ended the way it did. Deliberately coarse and free of implementation detail (no process exit
+ * codes), so it stays valid whether the token is acquired through a helper process or in-process.
+ */
+enum class EOidcLoginOutcome : uint8
+{
+	/** A token was issued. */
+	Success,
+	/** The host reports anonymous access; the attempt succeeds with no token. */
+	AuthNotRequired,
+	/** The auth configuration host or the identity provider could not be reached. */
+	ServiceUnreachable,
+	/** The auth configuration returned by the host could not be read. */
+	ConfigurationInvalid,
+	/** Cached credentials were insufficient and user interaction was not permitted or was not completed. */
+	InteractionRequired,
+	/** The browser sign-in flow ran but did not produce a token. */
+	InteractionFailed,
+	/** The local pieces the sign-in flow needs are missing or blocked, e.g. the helper could not run or the redirect port is in use. */
+	LoginFlowUnavailable,
+	UnknownFailure
+};
+
+inline const TCHAR* LexToString(EOidcLoginOutcome Outcome)
+{
+	switch (Outcome)
+	{
+	case EOidcLoginOutcome::Success: return TEXT("Success");
+	case EOidcLoginOutcome::AuthNotRequired: return TEXT("AuthNotRequired");
+	case EOidcLoginOutcome::ServiceUnreachable: return TEXT("ServiceUnreachable");
+	case EOidcLoginOutcome::ConfigurationInvalid: return TEXT("ConfigurationInvalid");
+	case EOidcLoginOutcome::InteractionRequired: return TEXT("InteractionRequired");
+	case EOidcLoginOutcome::InteractionFailed: return TEXT("InteractionFailed");
+	case EOidcLoginOutcome::LoginFlowUnavailable: return TEXT("LoginFlowUnavailable");
+	default: return TEXT("UnknownFailure");
+	}
+}
+
+/** Result of an OIDC access token acquisition, with enough detail for a caller to tell the user why sign-in failed. */
+struct FOidcLoginResult
+{
+	EOidcLoginOutcome Outcome = EOidcLoginOutcome::UnknownFailure;
+	/** The acquired access token. Empty unless Outcome is Success. */
+	FString Token;
+	/** When the token expires. FDateTime::MaxValue() when Outcome is AuthNotRequired. */
+	FDateTime ExpiresAt;
+	/** True if the interactive (browser) sign-in flow was used. */
+	bool bUsedInteractiveLogin = false;
+	/** Technical, single-line reason for a failure, suitable for logs and support requests. Empty on success. */
+	FString FailureReason;
+	/** Whatever the implementation printed while attempting sign-in, verbatim. Empty if nothing was printed. */
+	FString Diagnostics;
+};
+
+/**
  * When constructed leaves system wide modal mode (all windows disabled except for the OS modal window)
  * When destructed leaves this mode
  */
@@ -495,6 +549,33 @@ public:
 	 * @return true if the task completed successfully.
 	 */
 	virtual bool GetOidcAccessTokenWithRemoteConfig(const FString& RootDir, const FString& RemoteHost, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, FString& OutToken, FDateTime& OutTokenExpiresAt, bool& bOutWasInteractiveLogin) = 0;
+
+	/**
+	 * Get an access token for use by OIDC compliant Identity Providers using a remote configuration, returning the outcome,
+	 * a failure reason and diagnostics alongside the token so that failures can be explained to the user.
+	 * The default implementation adapts the token-only overload above (without diagnostics).
+
+	 * @param RootDir					Engine root directory for the project to use.
+	 * @param RemoteHost				The url to the remote host to fetch the config from
+	 * @param InteractionLevel			How much user interaction (browser login) is permitted
+	 * @param Warn						Feedback context to use for progress updates
+	 * @param OutResult					Outcome, token, expiry, failure reason and diagnostics. Always filled, even on failure.
+	 * @return true if a token was acquired or authentication is not required for the host.
+	 */
+	virtual bool GetOidcAccessTokenWithRemoteConfig(const FString& RootDir, const FString& RemoteHost, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, FOidcLoginResult& OutResult)
+	{
+		OutResult = FOidcLoginResult();
+		const bool bSucceeded = GetOidcAccessTokenWithRemoteConfig(RootDir, RemoteHost, InteractionLevel, Warn, OutResult.Token, OutResult.ExpiresAt, OutResult.bUsedInteractiveLogin);
+		if (bSucceeded)
+		{
+			OutResult.Outcome = OutResult.Token.IsEmpty() ? EOidcLoginOutcome::AuthNotRequired : EOidcLoginOutcome::Success;
+		}
+		else
+		{
+			OutResult.FailureReason = TEXT("Failed to acquire an OIDC access token.");
+		}
+		return bSucceeded;
+	}
 
 	/**
 	 * Get an access token for use by OIDC compliant Identity Providers
