@@ -133,6 +133,14 @@ assert:
     GetEventLogString() = "HelloHeyByeBooTakeOffLeave"
 
 
+UsingContext:int = 3
+using_initializer := class:
+    var Value:void = using{UsingContext}
+
+assert:
+    using_initializer{}
+
+
 #################################################
 # Local scope `using` - invalid use examples
 

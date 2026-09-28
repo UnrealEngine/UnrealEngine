@@ -1049,7 +1049,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitExpression_Internal(
 	case uLang::EAstNodeType::Definition_Class:              return EmitExpressionToStack(&FCodeGenerator::EmitClassDefinition, Expr, ResultDestination);
 
 	case uLang::EAstNodeType::Definition_Using:
-		// Does nothing at this stage
+		if (ResultDestination)
+		{
+			if (ResultDestination != (FProperty*)EResultDestination::Stack)
+			{
+				EmitLetLocal(ResultDestination);
+			}
+			ScriptWriter << EX_False;
+		}
 		return EEmitResult::HasNoReturn;
 
 	case uLang::EAstNodeType::External:
