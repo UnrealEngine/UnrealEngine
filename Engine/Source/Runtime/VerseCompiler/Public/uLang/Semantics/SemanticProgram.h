@@ -266,6 +266,11 @@ public:
     CSymbol _Message;
     CSymbol _DiscontinuedAtFNVersion;
 
+    // @matchmaking_attribute_rating symbols
+    CSymbol _Default;
+    CSymbol _Duration;
+    CSymbol _ExpansionLimit;
+
     CSymbol _VersePath;
 
 private:

@@ -211,6 +211,11 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
     _Message = Symbols.AddChecked("Message");
     _DiscontinuedAtFNVersion = Symbols.AddChecked("DiscontinuedAtFNVersion");
 
+    // @matchmaking_attribute_rating
+    _Default = Symbols.AddChecked("Default");
+    _Duration = Symbols.AddChecked("Duration");
+    _ExpansionLimit = Symbols.AddChecked("ExpansionLimit");
+
     _VersePath = Symbols.AddChecked("VersePath");
 }
 
@@ -1086,6 +1091,17 @@ void CSemanticProgram::PopulateCoreAPI()
         SAccessLevel::EKind::EpicInternal);
     _matchmaking_attribute_rating->AddAttributeClass(_attributeScopeData);
     _matchmaking_attribute_rating->AddAttributeClass(_attributeScopeAttribute);
+    {
+        // Validation is handled later; initializers keep bare/partial markers alive until then.
+        const CSymbol RatingArgumentSymbols[] = {_IntrinsicSymbols._Default, _IntrinsicSymbols._Duration, _IntrinsicSymbols._ExpansionLimit};
+        for (const CSymbol& ArgumentSymbol : RatingArgumentSymbols)
+        {
+            TSPtr<CDataDefinition> RatingArgument = _matchmaking_attribute_rating->CreateDataDefinition(ArgumentSymbol, _floatType);
+            RatingArgument->_NegativeType = _floatType;
+            RatingArgument->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
+            RatingArgument->SetHasInitializer();
+        }
+    }
 
     PopulateEffectDescriptorTable();
 

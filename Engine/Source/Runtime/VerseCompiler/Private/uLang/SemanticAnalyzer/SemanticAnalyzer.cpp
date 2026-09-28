@@ -20209,6 +20209,53 @@ private:
 						return;
 					}
 
+					// @matchmaking_attribute_rating is unique; there shouldn't be more than one, or we get ambiguity.
+					if (RatingMember->HasDuplicateMatchmakingRatingAttribute())
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							CUTF8String(
+								"The @matchmaking_attribute_rating attribute may only be applied once (member `%s`).",
+								RatingMember->AsNameCString()));
+						return;
+					}
+
+					SMatchmakingRatingAttributeArgs RatingArgs;
+					if (RatingMember->GetMatchmakingRatingAttributeArgs(RatingArgs) != EMatchmakingRatingArgs::Valid)
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							"@matchmaking_attribute_rating requires Default, Duration, and ExpansionLimit. All supplied as float literals.");
+						return;
+					}
+
+					// Matchmaking spends at most QueueMainDuration + QueueOvertimeDuration (120s each)
+					constexpr Float MaxRatingDurationSeconds = 240.0;
+					if (RatingArgs.Duration < 0.0 || RatingArgs.Duration > MaxRatingDurationSeconds)
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							CUTF8String(
+								"@matchmaking_attribute_rating Duration must be between 0.0 and 240.0 seconds (got `%g`).",
+								RatingArgs.Duration));
+						return;
+					}
+
+					// ExpansionLimit is applied in both directions (+/-), so it must be treated as a magnitude.
+					if (RatingArgs.ExpansionLimit < 0.0)
+					{
+						AppendGlitch(
+							*DataDefAst,
+							EDiagnostic::ErrSemantic_Unimplemented,
+							CUTF8String(
+								"@matchmaking_attribute_rating ExpansionLimit must not be negative (got `%g`).",
+								RatingArgs.ExpansionLimit));
+						return;
+					}
+
 					// Only one @matchmaking_attribute_rating field is allowed per project, across all
 					// of its modules including shared modules (which are visible here via digests).
 					if (_MatchmakingRatingVar && _MatchmakingRatingVar != DataDefinition.Get())
