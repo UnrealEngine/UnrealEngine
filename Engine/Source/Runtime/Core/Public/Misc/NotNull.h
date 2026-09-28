@@ -158,10 +158,12 @@
 		~TNotNull() = default;
 
 		// Allow direct construction of the inner value
-		template <typename... ArgTypes>
-			requires (std::is_constructible_v<T, ArgTypes...> && !UE::NotNull::Private::TIsTNotNullParam_V<std::decay_t<ArgTypes>...>)
-		explicit(!TIsImplicitlyConstructible_V<T, ArgTypes...>) TNotNull(ArgTypes&&... Args)
-			: Val((ArgTypes&&)Args...)
+		template <typename ArgType0, typename... ArgTypes>
+			// Disable the forwarding constructor for a single TNotNull argument, so that the regular copy/move
+			// constructors or dedicated TNotNull constructors kick in instead.
+			requires ((sizeof...(ArgTypes) != 0 || !UE::NotNull::Private::TIsTNotNullParam_V<std::decay_t<ArgType0>>) && std::is_constructible_v<T, ArgType0&&, ArgTypes&&...>)
+		explicit(!TIsImplicitlyConstructible_V<T, ArgType0&&, ArgTypes&&...>) TNotNull(ArgType0&& Arg0, ArgTypes&&... Args)
+			: Val((ArgType0&&)Arg0, (ArgTypes&&)Args...)
 		{
 #if DO_CHECK
 			if constexpr (UE::NotNull::Private::TSupportsNotOperator_V<T>)
