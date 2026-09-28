@@ -1,0 +1,72 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataSources/AudioToolkitFixedSampledSequenceView.h"
+#include "Interfaces/IAudioDataReceiver.h"
+#include "Math/Color.h"
+#include "Settings/AudioToolkitVectorViewerWidgetSettings.h"
+#include "Widgets/SLeafWidget.h"
+
+#define UE_API AUDIOWIDGETTOOLKITCORE_API
+
+class FMenuBuilder;
+
+namespace UE::Audio::WidgetToolkit
+{
+	/**
+	 * Draws an X/Y (Lissajous) trace from interleaved sample data. Mono plots (sample, 0); stereo/multi plots the first two channels as (L, R).
+	 */
+	class UE_API SAudioToolkitVectorViewerWidget : public SLeafWidget, public IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SAudioToolkitVectorViewerWidget)
+			: _LineColor(VectorViewerWidgetSettingsDefaults::GetDefaultLineColor())
+			, _LineThickness(VectorViewerWidgetSettingsDefaults::LineThickness)
+			, _DesiredSize(VectorViewerWidgetSettingsDefaults::GetDefaultDesiredSize())
+			, _ScaleFactor(VectorViewerWidgetSettingsDefaults::ScaleFactor)
+		{}
+			// Style
+			SLATE_ATTRIBUTE(FSlateColor, LineColor)
+			SLATE_ATTRIBUTE(float, LineThickness)
+			SLATE_ATTRIBUTE(FVector2D, DesiredSize)
+
+			// Behavior
+			SLATE_ATTRIBUTE(float, ScaleFactor)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs);
+
+		// Pushes the style + behavior fields from a settings struct (used by the UMG wrapper). Only overwrites fields that are not caller-bound.
+		void SetSettings(const FAudioToolkitVectorViewerWidgetSettings& InSettings);
+
+		// Appends this widget's editable options to a context menu, skipping caller-bound settings. Sections are the caller's responsibility.
+		void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder);
+
+		// IAudioDataReceiver interface overrides
+		virtual void SetData(const FAudioToolkitFixedSampledSequenceView& InData) override;
+
+		// SWidget interface overrides
+		virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
+		virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+		virtual bool ComputeVolatility() const override;
+
+	private:
+		// Context-menu handlers.
+		void HandleLineColorChanged(const FLinearColor InNewColor);
+		void HandleLineThicknessChanged(const float InNewValue);
+		void HandleScaleChanged(const float InNewValue);
+
+		// Live colour the menu swatch binds to.
+		FLinearColor GetLineColor() const;
+
+		FAudioToolkitVectorViewerWidgetSettingsSlate Settings;
+
+		FAudioToolkitFixedSampledSequenceView View;
+
+		// Reused across paints to avoid a per-frame allocation on the audio-rate paint path.
+		mutable TArray<FVector2f> PointsToDraw;
+	};
+}
+
+#undef UE_API
