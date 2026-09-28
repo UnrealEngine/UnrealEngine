@@ -529,10 +529,10 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 			.sourceData = {
 				.constantOffset = {
 					.heapOffset = 0,
-					.heapArrayStride = ResourceState.DescriptorSize,
+					.heapArrayStride = SamplerState.DescriptorSize,
 					.pEmbeddedSampler = nullptr,
 					.samplerHeapOffset = 0,
-					.samplerHeapArrayStride = SamplerState.DescriptorSize
+					.samplerHeapArrayStride = 0 // only used for combined image sampler
 				}
 			}
 		};
@@ -555,7 +555,7 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 					.heapArrayStride = ResourceState.DescriptorSize,
 					.pEmbeddedSampler = nullptr,
 					.samplerHeapOffset = 0,
-					.samplerHeapArrayStride = SamplerState.DescriptorSize
+					.samplerHeapArrayStride = 0
 				}
 			}
 		};
