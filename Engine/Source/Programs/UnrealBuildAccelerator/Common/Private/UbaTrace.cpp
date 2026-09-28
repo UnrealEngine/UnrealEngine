@@ -191,13 +191,34 @@ namespace uba
 		#if !PLATFORM_WINDOWS
 		mappingName = nullptr;
 		#endif
-		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, mappingName, TC("Trace"));
-		if (!m_memoryHandle.IsValid())
-			return false;
-		if (GetLastError() != ERROR_ALREADY_EXISTS)
+
+		// Trace names are not unique across processes. UbaCli (session id) and UbaHost (Trace_Create) derive them
+		// from a timestamp with second resolution, so producers starting in the same second ask for the same name.
+		// The mapping name is machine wide; the later producer would get the existing mapping, fail and run without
+		// any trace. Suffix the name until we own a fresh mapping.
+		StringBuffer<256> uniqueName;
+		for (u32 retryIndex = 0;; ++retryIndex)
 		{
-			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
+			if (retryIndex)
+				mappingName = uniqueName.Clear().Append(namedTrace).Append('_').AppendValue(retryIndex).data;
+			m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, mappingName, TC("Trace"));
+			if (!m_memoryHandle.IsValid())
+				return false;
+			if (!mappingName || GetLastError() != ERROR_ALREADY_EXISTS)
+				break;
+			FileMapping_Close(m_logger, m_memoryHandle, TC("Trace"));
+			m_memoryHandle = {};
+			if (retryIndex == 100)
+				return m_logger.Warning(TC("Failed to find unused trace mapping name for '%s'. No trace will be available"), namedTrace);
 		}
+
+		if (mappingName && mappingName != namedTrace)
+		{
+			m_logger.Info(TC("Trace name '%s' already in use, using '%s'"), namedTrace, mappingName);
+			namedTrace = mappingName;
+		}
+
+		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
 
 		if (!m_memoryBegin)
 		{

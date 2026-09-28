@@ -49,7 +49,13 @@ namespace uba
 		if (p == NULL)
 			return false;
 		auto g = MakeGuard([p]() { CloseHandle(p); });
-		return GetProcessCreateTime(p) == createTime;
+		if (GetProcessCreateTime(p) != createTime)
+			return false;
+		// An exited process stays openable (with its original create time) for as long as anyone holds a handle
+		// to it, e.g. a parent that has not reaped it yet. Producers that are killed or exit without destroying
+		// their session never remove their entry, so without this check it stays listed until that handle closes.
+		DWORD exitCode;
+		return GetExitCodeProcess(p, &exitCode) && exitCode == STILL_ACTIVE;
 	}
 #endif
 
