@@ -2,11 +2,13 @@
 
 #pragma once
 
-#include "VectorTypes.h"
-#include "SegmentTypes.h"
+#include "BoxTypes.h"
+#include "Containers/ArrayView.h"
 #include "Curve/CurveUtil.h"
 #include "LineTypes.h"
-#include "BoxTypes.h"
+#include "SegmentTypes.h"
+#include "Templates/Function.h"
+#include "VectorTypes.h"
 
 namespace UE
 {
@@ -531,6 +533,14 @@ public:
 	}
 
 	/**
+	 * Function called by Simplify after the line deviation simplification.
+	 * @param Vertices The vertices of the polyline before simplification
+	 * @param CandidateIndices Indices (in Vertices) of the vertices remaining after the cluster reduction, ordered along the polyline
+	 * @param InOutKeep One entry per candidate, true if the vertex is kept by the line deviation simplification. Set entries to true to keep more vertices.
+	 */
+	using FSimplifyRefineFunc = TFunctionRef<void(TConstArrayView<VectorType> Vertices, TConstArrayView<int32> CandidateIndices, TArrayView<bool> InOutKeep)>;
+	
+	/**
 	 * Simplify the Polyline to reduce the vertex count
 	 * @param ClusterTolerance Vertices closer than this distance will be merged into a single vertex
 	 * @param LineDeviationTolerance Vertices are allowed to deviate this much from the polylines
@@ -538,6 +548,20 @@ public:
 	 *        The indices reference the Vertices array before simplification and are ordered along the polyline.
 	 */
 	void Simplify(T ClusterTolerance, T LineDeviationTolerance, TArray<int32>& OutNewVertexIndices)
+	{
+		auto EmptyFunc = [] (TConstArrayView<VectorType> Vertices, TConstArrayView<int32> CandidateIndices, TArrayView<bool> InOutKeep) {};
+		Simplify(ClusterTolerance, LineDeviationTolerance, EmptyFunc, OutNewVertexIndices);
+	}
+
+	/**
+	 * Simplify the Polyline to reduce the vertex count
+	 * @param ClusterTolerance Vertices closer than this distance will be merged into a single vertex
+	 * @param LineDeviationTolerance Vertices are allowed to deviate this much from the polylines
+	 * @param OutNewVertexIndices Output array containing the indices of Vertices that remain after simplification.
+	 *        The indices reference the Vertices array before simplification and are ordered along the polyline.
+	 * @param RefineFunc Called after the line deviation simplification (only if it ran) to do custom simplification of vertices. See FSimplifyRefineFunc.
+	 */
+	void Simplify(T ClusterTolerance, T LineDeviationTolerance, FSimplifyRefineFunc RefineFunc, TArray<int32>& OutNewVertexIndices)
 	{
 		const int32 VertexCount = Vertices.Num();
 		if (VertexCount < 3)
@@ -589,7 +613,13 @@ public:
 			SimplifyDouglasPeucker(LineDeviationTolerance, Vertices, OutNewVertexIndices, 0, OutNewVertexIndices.Num()-1, Marked);
 		}
 
-		// STAGE 3. Copy back values in OutNewVertexIndices
+		// STAGE 3. Let the caller change additional vertices
+		if (!Marked.IsEmpty())
+		{
+			RefineFunc(Vertices, OutNewVertexIndices, Marked);
+		}
+
+		// STAGE 4. Copy back values in OutNewVertexIndices
 		if (!Marked.IsEmpty()) // If we have not run Douglas-Pecker, OutNewVertexIndices contains our final result
 		{
 			// only keep the marked ones
