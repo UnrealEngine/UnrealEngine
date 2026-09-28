@@ -1260,7 +1260,6 @@ enum class EDefaultInputType
 	UNorm,
 	SNorm,
 	UNorm10,
-	UNorm11,
 	UNorm2,
 	UNorm5,
 	UNorm1
@@ -1281,8 +1280,7 @@ template<>  int16 ConvertInputFormat<float,  int16, EDefaultInputType::SNorm>(co
 template<>  uint8 ConvertInputFormat<float,  uint8, EDefaultInputType::UNorm>(const float& In) { return FMath::Clamp(In,  0.f, 1.f) * MAX_uint8; }
 template<>   int8 ConvertInputFormat<float,   int8, EDefaultInputType::SNorm>(const float& In) { return FMath::Clamp(In, -1.f, 1.f) * MAX_int8; }
 
-template<> uint32 ConvertInputFormat<float, uint32, EDefaultInputType::UNorm10>(const float& In) { return FMath::Clamp(In, 0.f, 1.f) * 1024u; }
-template<> uint32 ConvertInputFormat<float, uint32, EDefaultInputType::UNorm11>(const float& In) { return FMath::Clamp(In, 0.f, 1.f) * 2048u; }
+template<> uint32 ConvertInputFormat<float, uint32, EDefaultInputType::UNorm10>(const float& In) { return FMath::Clamp(In, 0.f, 1.f) * 1023u; }
 template<> uint32 ConvertInputFormat<float, uint32, EDefaultInputType::UNorm2> (const float& In) { return FMath::Clamp(In, 0.f, 1.f) * 3u; }
 template<> uint32 ConvertInputFormat<float, uint32, EDefaultInputType::UNorm1> (const float& In) { return uint32(In > 0.5f);}
 template<> uint32 ConvertInputFormat<float, uint32, EDefaultInputType::UNorm5>(const float& In) { return FMath::Clamp(In, 0.f, 1.f) * 31u; }
@@ -1331,12 +1329,10 @@ void FormatData(const TInType& In, uint8* Out, uint32& OutByteCount)
 template <typename TInType>
 void FormatData111110(const TInType& In, uint8* Out, uint32& OutByteCount)
 {
+	FFloat3Packed PackedFloat(FLinearColor(In[0], In[1], In[2], 1.0f));
 	uint32* OutTyped = (uint32*)Out;
-	*OutTyped = 
-		 (2047u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm11>(In[0]))     |
-		((2047u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm11>(In[1]))<<11)|
-		((1023u & ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, uint32, EDefaultInputType::UNorm10>(In[2]))<<22);
 	OutByteCount = 4;
+	*OutTyped = PackedFloat.v;
 }
 
 template <typename TInType, uint32 LowIndex = 0, uint32 HighIndex = 2>
