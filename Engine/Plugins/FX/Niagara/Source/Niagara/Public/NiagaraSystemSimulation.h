@@ -242,7 +242,9 @@ public:
 
 	bool								bRunningAsync = false;
 	FGraphEventArray					BeforeInstancesTickGraphEvents;
-	FGraphEventArray*					CompletionEvents = nullptr;
+	// Task event used to determine when all work is complete, i.e. system simulation concurrent, system instance concurrent, finalize
+	// Do not wait on this in the GameThread as it may deadlock if we are within a task
+	FGraphEventRef						AllWorkCompleteGraphEvent;
 
 	FNiagaraSystemTickBatch				TickBatch;
 };

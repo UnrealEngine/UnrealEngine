@@ -28,7 +28,7 @@
 // - NiagaraSystemSimulation::Tick_Concurrent
 //  - Enqueue instance concurrent ticks in batches (FNiagaraSystemInstanceTickConcurrentTask), tracks task inside instances
 //  - Enqueue finalize tasks (FNiagaraSystemInstanceFinalizeTask), tracks finalize inside instances
-//  - Appends all finalize tasks to a completion task (FNiagaraSystemSimulationAllWorkCompleteTask), when complete everything is done, used to track tick task completion
+//  - Adds each finalize task as a prerequisite of AllWorkCompleteGraphEvent then dispatches it, when complete everything is done, used to track tick task completion
 //
 // Niagara Async Spawning Sequence
 // - NiagaraSystemSimulation::Spawn_GameThread
@@ -36,7 +36,7 @@
 // - NiagaraSystemSimulation::Spawn_Concurrent
 //  - Enqueue instance concurrent ticks in batches (FNiagaraSystemInstanceTickConcurrentTask), they can not execute until Spawn_Concurrent is complete, tracks the task inside instances
 //  - Enqueue finalize tasks (FNiagaraSystemInstanceFinalizeTask), tracks finalize inside instances
-//  - Appends all finalize tasks to a completion task (FNiagaraSystemSimulationAllWorkCompleteTask), when complete everything is done
+//  - Adds each finalize task as a prerequisite of AllWorkCompleteGraphEvent then dispatches it, when complete everything is done
 
 #define NIAGARA_SYSTEMSIMULATION_DEBUGGING 0
 
@@ -295,31 +295,6 @@ FORCEINLINE FParticlePerfStats* GetInstancePerfStats(FNiagaraSystemInstance* Ins
 #endif
 
 //////////////////////////////////////////////////////////////////////////
-// Task used to determine when all work is complete, i.e. system simulation concurrent, system instance concurrent, finalize
-// Do not wait on this in the GameThread as it may deadlock if we are within a task
-struct FNiagaraSystemSimulationAllWorkCompleteTask
-{
-	FNiagaraSystemSimulationAllWorkCompleteTask(FGraphEventArray*& OutEventsToWaitFor)
-	{
-		OutEventsToWaitFor = &EventsToWaitFor;
-	}
-
-	FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FNiagaraSystemSimulationAllWorkCompleteTask, STATGROUP_TaskGraphTasks); }
-	ENamedThreads::Type GetDesiredThread() { return ENamedThreads::GameThread; }
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
-		for (FGraphEventRef& Event : EventsToWaitFor)
-		{
-			MyCompletionGraphEvent->DontCompleteUntil(Event);
-		}
-		EventsToWaitFor.Empty();
-	}
-
-	FGraphEventArray EventsToWaitFor;
-};
-//////////////////////////////////////////////////////////////////////////
 // Task to run FNiagaraSystemSimulation::Tick_Concurrent
 struct FNiagaraSystemSimulationTickConcurrentTask
 {
@@ -327,8 +302,8 @@ struct FNiagaraSystemSimulationTickConcurrentTask
 		: Context(InContext)
 	{
 		TaskThread = NiagaraSimulationTaskPriority::GetTickGroupPriority(Context.Owner->GetTickGroup(), Context.System->AsyncWorkCanOverlapTickGroups());
-		CompletionTask = TGraphTask<FNiagaraSystemSimulationAllWorkCompleteTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndHold(Context.CompletionEvents);
-		CompletionGraphEvent = CompletionTask->GetCompletionEvent();
+		Context.AllWorkCompleteGraphEvent = FGraphEvent::CreateGraphEvent();
+		CompletionGraphEvent = Context.AllWorkCompleteGraphEvent;
 	}
 
 	FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FNiagaraSystemSimulationTickConcurrentTask, STATGROUP_TaskGraphTasks); }
@@ -344,12 +319,11 @@ struct FNiagaraSystemSimulationTickConcurrentTask
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
 
 		Context.Owner->Tick_Concurrent(Context);
-		CompletionTask->Unlock();
+		Context.AllWorkCompleteGraphEvent->Unlock();
 	}
 
 	ENamedThreads::Type TaskThread;
 	FNiagaraSystemSimulationTickContext Context;
-	TGraphTask<FNiagaraSystemSimulationAllWorkCompleteTask>* CompletionTask = nullptr;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -360,8 +334,8 @@ struct FNiagaraSystemSimulationSpawnConcurrentTask
 		: Context(InContext)
 	{
 		TaskThread = NiagaraSimulationTaskPriority::GetPostActorTickPriority();
-		CompletionTask = TGraphTask<FNiagaraSystemSimulationAllWorkCompleteTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndHold(Context.CompletionEvents);
-		CompletionGraphEvent = CompletionTask->GetCompletionEvent();
+		Context.AllWorkCompleteGraphEvent = FGraphEvent::CreateGraphEvent();
+		CompletionGraphEvent = Context.AllWorkCompleteGraphEvent;
 	}
 
 	FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FNiagaraSystemSimulationSpawnConcurrentTask, STATGROUP_TaskGraphTasks); }
@@ -379,12 +353,11 @@ struct FNiagaraSystemSimulationSpawnConcurrentTask
 		Context.BeforeInstancesTickGraphEvents.Add(MyCompletionGraphEvent);
 		Context.Owner->Spawn_Concurrent(Context);
 		Context.BeforeInstancesTickGraphEvents.Empty();
-		CompletionTask->Unlock();
+		Context.AllWorkCompleteGraphEvent->Unlock();
 	}
 
 	ENamedThreads::Type TaskThread;
 	FNiagaraSystemSimulationTickContext Context;
-	TGraphTask<FNiagaraSystemSimulationAllWorkCompleteTask>* CompletionTask = nullptr;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -1044,8 +1017,9 @@ void FNiagaraSystemSimulation::FlushTickBatch(FNiagaraSystemSimulationTickContex
 		FinalizePrereqArray.Add(Context.TickBatch[0]->ConcurrentTickGraphEvent);
 		FGraphEventRef FinalizeTask = TGraphTask<FNiagaraSystemInstanceFinalizeTask>::CreateTask(&FinalizePrereqArray).ConstructAndDispatchWhenReady(this, Context.TickBatch);
 
-		check(Context.CompletionEvents != nullptr);
-		Context.CompletionEvents->Add(FinalizeTask);
+		// Safe to call AddPrerequisites here as mutation of AllWorkCompleteGraphEvent is serial.
+		check(Context.AllWorkCompleteGraphEvent.IsValid());
+		Context.AllWorkCompleteGraphEvent->AddPrerequisites(FinalizeTask);
 	}
 	// Execute immediately
 	else
