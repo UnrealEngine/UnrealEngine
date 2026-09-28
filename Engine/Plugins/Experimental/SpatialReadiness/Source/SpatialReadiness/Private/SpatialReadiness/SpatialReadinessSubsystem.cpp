@@ -242,7 +242,8 @@ void USpatialReadiness::RemoveUnreadyVolume(int32 UnreadyVolumeIndex)
 #else
 				static const FString Description = FString("None");
 #endif
-				OnUnreadyVolumeChanged_Delegate.Broadcast(Data->Bounds, Description, EUnreadyVolumeAction::Removed);
+				const FBox RemovedBounds = Data->Bounds;
+				OnUnreadyVolumeChanged_Delegate.Broadcast(RemovedBounds, Description, EUnreadyVolumeAction::Removed);
 			}
 		}
 	}
