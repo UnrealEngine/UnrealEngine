@@ -56,7 +56,15 @@ namespace verse
 
 	void debug_draw::ExecuteForEachPlayerOnCommit(TFunction<void(UControllerComponentDebugDraw&)> Function, const bool bCreateComponents)
 	{
-		::Verse::Stm::OnCommit([WeakThis = TWeakObjectPtr<debug_draw>(this), Function = MoveTemp(Function), bCreateComponents]()
+		// Resolve the content scope now rather than in the commit callback: when a native FDecidesContext::Transact
+		// drives this, AutoRTFM commits after the caller's scope guard has been popped, leaving no active scope.
+		TWeakPtr<FContentScope> RequestScope;
+		if (FContentScopeGuard::IsActive())
+		{
+			RequestScope = FContentScopeGuard::GetActiveScope().ToWeakPtr();
+		}
+
+		::Verse::Stm::OnCommit([WeakThis = TWeakObjectPtr<debug_draw>(this), Function = MoveTemp(Function), bCreateComponents, RequestScope]()
 		{
 			debug_draw* thisPtr = WeakThis.Get();
 			if (thisPtr == nullptr)
@@ -69,15 +77,13 @@ namespace verse
 				const UObject* WorldContext = thisPtr->Scope.Pin()->GetWorldContext();;
 				World = WorldContext ? WorldContext->GetWorld() : nullptr;
 			}
-			else if (!FExecutionContext::IsExecutionBlocked())
+			else if (const TSharedPtr<FContentScope> VerseScope = RequestScope.Pin(); VerseScope && !FExecutionContext::IsExecutionBlocked())
 			{
-				const TSharedRef<FContentScope>& VerseScope = FContentScopeGuard::GetActiveScope();
-
 				const UObject* WorldContext = VerseScope->GetWorldContext();
 				World = WorldContext ? WorldContext->GetWorld() : nullptr;
 				if (bCreateComponents)
 				{
-					WeakThis->Scope = VerseScope.ToWeakPtr();
+					WeakThis->Scope = RequestScope;
 					VerseScope->OnContentScopeCleanup.AddWeakLambda(thisPtr, [thisPtr](bool){ thisPtr->Reset(); });
 				}
 			}
