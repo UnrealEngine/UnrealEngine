@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Containers/Set.h"
+#include "Delegates/IDelegateInstance.h"
+#include "HAL/CriticalSection.h"
 #include "IPixelStreaming2EditorModule.h"
 #include "IPixelStreaming2RTCModule.h"
-
-#include <atomic>
 
 namespace UE::EditorPixelStreaming2
 {
@@ -48,8 +48,11 @@ namespace UE::EditorPixelStreaming2
 		void InitEditorStreaming(IPixelStreaming2RTCModule& Module);
 		bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY);
 		void MaybeResizeEditor(TSharedPtr<SWindow> RootWindow);
-		void DisableCPUThrottlingSetting();
-		void RestoreCPUThrottlingSetting(bool bForce = false);
+		void DisableCPUThrottling(const IPixelStreaming2Streamer* Streamer);
+		void RestoreCPUThrottling(const IPixelStreaming2Streamer* Streamer);
+		bool IsAnyStreamerStreaming() const;
+		void RegisterCPUThrottlingOptOut();
+		void UnregisterCPUThrottlingOptOut();
 		void StopSignallingAfterFrames(uint8 FrameDelay);
 
 #if WITH_EDITOR
@@ -83,16 +86,19 @@ namespace UE::EditorPixelStreaming2
 
 		FString EditorStreamerID;
 
+		// Our entry in UEditorEngine::ShouldDisableCPUThrottlingDelegates, which reports whether StreamingStreamers is non-empty
+		FDelegateHandle CPUThrottlingOptOutHandle;
+		// Streamers that are currently streaming. Compared by address only, never dereferenced. Streamers report
+		// start/stop from the RTC thread and the editor reads this on the game thread, hence the lock.
+		// Declared before the streamers so it outlives any stop callback they fire on destruction.
+		TSet<const IPixelStreaming2Streamer*> StreamingStreamers;
+		mutable FCriticalSection StreamingStreamersLock;
+
 		// The streamer used by the PixelStreaming2Editor module
 		TSharedPtr<IPixelStreaming2Streamer> EditorStreamer;
 
 #if WITH_EDITOR
 		TSharedPtr<IPixelStreaming2Streamer> PIEStreamer;
 #endif
-
-		// The original throttling setting prior to first streamer disabling it
-		bool bOldCPUThrottlingSetting = false;
-		// Number of streamers that have requested the throttling be disabled
-		std::atomic<int> CpuThrottlingSetCount = 0;
 	};
 } // namespace UE::EditorPixelStreaming2

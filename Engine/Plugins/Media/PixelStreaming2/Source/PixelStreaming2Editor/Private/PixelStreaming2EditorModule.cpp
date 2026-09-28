@@ -6,8 +6,10 @@
 #include "PixelStreaming2Toolbar.h"
 #include "Engine/GameViewportClient.h"
 #include "UtilsCore.h"
-#include "Editor/EditorPerformanceSettings.h"
+#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/ScopeLock.h"
 #include "VideoProducerBackBufferComposited.h"
 #include "VideoProducerPIEViewport.h"
 #include "VideoProducerLevelEditor.h"
@@ -132,6 +134,15 @@ namespace UE::EditorPixelStreaming2
 
 		IPixelStreaming2RTCModule& Module = IPixelStreaming2RTCModule::Get();
 		Module.OnReady().AddRaw(this, &FPixelStreaming2EditorModule::InitEditorStreaming);
+
+		if (GEditor)
+		{
+			RegisterCPUThrottlingOptOut();
+		}
+		else
+		{
+			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPixelStreaming2EditorModule::RegisterCPUThrottlingOptOut);
+		}
 	}
 
 	void FPixelStreaming2EditorModule::ShutdownModule()
@@ -149,6 +160,7 @@ namespace UE::EditorPixelStreaming2
 		}
 
 		StopStreaming();
+		UnregisterCPUThrottlingOptOut();
 		StopSignalling(true);
 		AllowedClientIPs.Empty();
 	}
@@ -164,20 +176,13 @@ namespace UE::EditorPixelStreaming2
 
 		// Bind to start/stop streaming so we disable/restore relevant editor settings
 		EditorStreamer->OnStreamingStarted().AddLambda([this](IPixelStreaming2Streamer* Streamer) {
-			DisableCPUThrottlingSetting();
+			DisableCPUThrottling(Streamer);
 		});
 		EditorStreamer->OnStreamingStopped().AddLambda([this](IPixelStreaming2Streamer* Streamer) {
 			if (!IsEngineExitRequested())
 			{
-				RestoreCPUThrottlingSetting();
+				RestoreCPUThrottling(Streamer);
 			}
-		});
-
-		/**
-		 * Called before the engine exits. Separate from OnPreExit as OnEnginePreExit occurs before shutting down any core modules.
-		 */
-		FCoreDelegates::OnEnginePreExit.AddLambda([this]() {
-			RestoreCPUThrottlingSetting(true);
 		});
 
 		// Give the editor streamer the default url if the user hasn't specified one when launching the editor
@@ -550,40 +555,58 @@ namespace UE::EditorPixelStreaming2
 		}
 	}
 
-	void FPixelStreaming2EditorModule::RestoreCPUThrottlingSetting(bool bForce)
+	void FPixelStreaming2EditorModule::RestoreCPUThrottling(const IPixelStreaming2Streamer* Streamer)
 	{
-		// Test the set count, it can be zero because the restore callback fires on destruct
-		// If bForce is set, this doesn't correspond to a particular call, but should only occur if a disable has occured
-		if (CpuThrottlingSetCount && (bForce || (--CpuThrottlingSetCount == 0)))
-		{
-			UEditorPerformanceSettings* Settings = GetMutableDefault<UEditorPerformanceSettings>();
-			Settings->bThrottleCPUWhenNotForeground = bOldCPUThrottlingSetting;
-			Settings->PostEditChange();
-		}
+		// The stop callback also fires on destruct for a streamer that never started, which removes nothing here
+		FScopeLock Lock(&StreamingStreamersLock);
+		StreamingStreamers.Remove(Streamer);
 	}
 
-	void FPixelStreaming2EditorModule::DisableCPUThrottlingSetting()
+	void FPixelStreaming2EditorModule::DisableCPUThrottling(const IPixelStreaming2Streamer* Streamer)
 	{
-		if (++CpuThrottlingSetCount == 1)
+		FScopeLock Lock(&StreamingStreamersLock);
+		StreamingStreamers.Add(Streamer);
+	}
+
+	bool FPixelStreaming2EditorModule::IsAnyStreamerStreaming() const
+	{
+		FScopeLock Lock(&StreamingStreamersLock);
+		return !StreamingStreamers.IsEmpty();
+	}
+
+	void FPixelStreaming2EditorModule::RegisterCPUThrottlingOptOut()
+	{
+		if (!GEditor || CPUThrottlingOptOutHandle.IsValid())
 		{
-			// Update editor settings so that editor won't slow down if not in focus
-			UEditorPerformanceSettings* Settings = GetMutableDefault<UEditorPerformanceSettings>();
+			return;
+		}
 
-			// Store whatever value the user had in here so we can restore it when we are done streaming.
-			bOldCPUThrottlingSetting = Settings->bThrottleCPUWhenNotForeground;
+		// Keeps the editor at full speed while it is not in focus, without touching the user's "Use less CPU in background" setting.
+		CPUThrottlingOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+			UEditorEngine::FShouldDisableCPUThrottling::CreateRaw(this, &FPixelStreaming2EditorModule::IsAnyStreamerStreaming))
+			.GetHandle();
 
-			if (Settings->bThrottleCPUWhenNotForeground)
+		// GEditor is torn down before modules shut down
+		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FPixelStreaming2EditorModule::UnregisterCPUThrottlingOptOut);
+	}
+
+	void FPixelStreaming2EditorModule::UnregisterCPUThrottlingOptOut()
+	{
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+
+		if (CPUThrottlingOptOutHandle.IsValid() && GEditor)
+		{
+			const int32 Index = GEditor->ShouldDisableCPUThrottlingDelegates.IndexOfByPredicate(
+				[this](const UEditorEngine::FShouldDisableCPUThrottling& Delegate) {
+					return Delegate.GetHandle() == CPUThrottlingOptOutHandle;
+				});
+			if (ensure(Index != INDEX_NONE))
 			{
-				Settings->bThrottleCPUWhenNotForeground = false;
-				Settings->PostEditChange();
-
-				// Let the user know we are forcing this editor setting (so they know why their setting is not working potentially)
-				// We can also use the new keyword here because the notification manager will call delete once the notification has been displayed
-				FNotificationInfo* Info = new FNotificationInfo(LOCTEXT("PixelStreaming2EditorModule_CPUThrottlingNotification", "Pixel Streaming: Disabling setting \"Use less CPU in background\" for streaming performance."));
-				Info->ExpireDuration = 5.0f;
-				FSlateNotificationManager::Get().QueueNotification(Info);
+				GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAtSwap(Index);
 			}
 		}
+		CPUThrottlingOptOutHandle.Reset();
 	}
 
 	void FPixelStreaming2EditorModule::StopSignallingAfterFrames(uint8 FrameDelay)
@@ -619,6 +642,13 @@ namespace UE::EditorPixelStreaming2
 #if WITH_EDITOR
 	void FPixelStreaming2EditorModule::OnBeginPIE(bool bIsSimulating)
 	{
+		// The previous PIE streamer was stopped in OnEndPIE, but its stopped event arrives asynchronously and
+		// never fires if the streamer is replaced below first, so don't leave it marked as streaming.
+		if (PIEStreamer)
+		{
+			RestoreCPUThrottling(PIEStreamer.Get());
+		}
+
 		if (!UPixelStreaming2PluginSettings::CVarAutoStreamPIE.GetValueOnAnyThread())
 		{
 			return;
@@ -640,12 +670,12 @@ namespace UE::EditorPixelStreaming2
 
 		// Bind to start/stop streaming so we disable/restore relevant editor settings
 		PIEStreamer->OnStreamingStarted().AddLambda([this](IPixelStreaming2Streamer* Streamer) {
-			DisableCPUThrottlingSetting();
+			DisableCPUThrottling(Streamer);
 		});
 		PIEStreamer->OnStreamingStopped().AddLambda([this](IPixelStreaming2Streamer* Streamer) {
 			if (!IsEngineExitRequested())
 			{
-				RestoreCPUThrottlingSetting();
+				RestoreCPUThrottling(Streamer);
 			}
 		});
 

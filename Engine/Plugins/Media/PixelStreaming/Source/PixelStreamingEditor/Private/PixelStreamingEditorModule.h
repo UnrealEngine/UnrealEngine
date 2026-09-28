@@ -9,6 +9,9 @@
 #include "IPixelStreamingEditorModule.h"
 #include "EditorSubmixListener.h"
 #include "AudioDeviceHandle.h"
+#include "Delegates/IDelegateInstance.h"
+
+#include <atomic>
 
 namespace UE::EditorPixelStreaming
 {
@@ -47,8 +50,10 @@ private:
 	bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY);
 	void MaybeResizeEditor(TSharedPtr<SWindow> RootWindow);
 	void OnFrameSizeChanged(TWeakPtr<FIntRect> NewTargetRect);
-	void DisableCPUThrottlingSetting();
-	void RestoreCPUThrottlingSetting();
+	void DisableCPUThrottling();
+	void RestoreCPUThrottling();
+	void RegisterCPUThrottlingOptOut();
+	void UnregisterCPUThrottlingOptOut();
 
 	TSharedPtr<UE::EditorPixelStreaming::FPixelStreamingToolbar> Toolbar;
 	// Signalling/webserver
@@ -71,7 +76,10 @@ private:
 	TSharedPtr<IPixelStreamingStreamer> EditorStreamer;
 
 	bool bUseExternalSignallingServer = false;
-	bool bOldCPUThrottlingSetting = false;
+	// Set while streaming so the editor isn't throttled in the background
+	std::atomic<bool> bCPUThrottlingDisabled = false;
+	// Our entry in UEditorEngine::ShouldDisableCPUThrottlingDelegates, which reports bCPUThrottlingDisabled
+	FDelegateHandle CPUThrottlingOptOutHandle;
 
 	TMap<Audio::FDeviceId, TSharedPtr<UE::EditorPixelStreaming::FEditorSubmixListener, ESPMode::ThreadSafe>> AudioInputs;
 };

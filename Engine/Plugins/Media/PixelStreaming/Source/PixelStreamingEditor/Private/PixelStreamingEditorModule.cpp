@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelStreamingEditorModule.h"
-#include "Editor/EditorPerformanceSettings.h"
+#include "Editor.h"
+#include "Misc/CoreDelegates.h"
 #include "Framework/Application/SlateApplication.h"
 #include "PixelStreamingToolbar.h"
 #include "IPixelStreamingModule.h"
@@ -68,11 +69,21 @@ void FPixelStreamingEditorModule::StartupModule()
 
 	IPixelStreamingModule& Module = IPixelStreamingModule::Get();
 	Module.OnReady().AddRaw(this, &FPixelStreamingEditorModule::InitEditorStreaming);
+
+	if (GEditor)
+	{
+		RegisterCPUThrottlingOptOut();
+	}
+	else
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPixelStreamingEditorModule::RegisterCPUThrottlingOptOut);
+	}
 }
 
 void FPixelStreamingEditorModule::ShutdownModule()
 {
 	StopStreaming();
+	UnregisterCPUThrottlingOptOut();
 }
 
 void FPixelStreamingEditorModule::InitEditorStreaming(IPixelStreamingModule& Module)
@@ -87,21 +98,14 @@ void FPixelStreamingEditorModule::InitEditorStreaming(IPixelStreamingModule& Mod
 	// Bind to start/stop streaming so we disable/restore relevant editor settings
 	EditorStreamer->OnStreamingStarted().AddLambda([this](IPixelStreamingStreamer* Streamer)
 	{ 
-		DisableCPUThrottlingSetting(); 
+		DisableCPUThrottling(); 
 	});
 	EditorStreamer->OnStreamingStopped().AddLambda([this](IPixelStreamingStreamer* Streamer)
 	{ 
 		if(!IsEngineExitRequested())
 		{
-			RestoreCPUThrottlingSetting(); 
+			RestoreCPUThrottling(); 
 		}
-	});
-
-	/**
-	 * Called before the engine exits. Separate from OnPreExit as OnEnginePreExit occurs before shutting down any core modules.
-	*/
-	FCoreDelegates::OnEnginePreExit.AddLambda([this]() {
-		RestoreCPUThrottlingSetting();
 	});
 
 	// Give the editor streamer the default url if the user hasn't specified one when launching the editor
@@ -428,31 +432,52 @@ void FPixelStreamingEditorModule::MaybeResizeEditor(TSharedPtr<SWindow> RootWind
 	}
 }
 
-void FPixelStreamingEditorModule::RestoreCPUThrottlingSetting()
+void FPixelStreamingEditorModule::RestoreCPUThrottling()
 {
-	UEditorPerformanceSettings* Settings = GetMutableDefault<UEditorPerformanceSettings>();
-	Settings->bThrottleCPUWhenNotForeground = bOldCPUThrottlingSetting;
-	Settings->PostEditChange();
+	bCPUThrottlingDisabled = false;
 }
 
-void FPixelStreamingEditorModule::DisableCPUThrottlingSetting()
+void FPixelStreamingEditorModule::DisableCPUThrottling()
 {
-	// Update editor settings so that editor won't slow down if not in focus
-	UEditorPerformanceSettings* Settings = GetMutableDefault<UEditorPerformanceSettings>();
+	bCPUThrottlingDisabled = true;
+}
 
-	// Store whatever value the user had in here so we can restore it when we are done streaming.
-	bOldCPUThrottlingSetting = Settings->bThrottleCPUWhenNotForeground;
-
-	if(Settings->bThrottleCPUWhenNotForeground)
+void FPixelStreamingEditorModule::RegisterCPUThrottlingOptOut()
+{
+	if (!GEditor || CPUThrottlingOptOutHandle.IsValid())
 	{
-		Settings->bThrottleCPUWhenNotForeground = false;
-		Settings->PostEditChange();
-
-		// Let the user know we are forcing this editor setting (so they know why their setting is not working potentially)
-		FNotificationInfo Info(LOCTEXT("PixelStreamingEditorModule_CPUThrottlingNotification", "Pixel Streaming: Disabling setting \"Use less CPU in background\" for streaming performance."));
-		Info.ExpireDuration = 5.0f;
-		FSlateNotificationManager::Get().AddNotification(Info);
+		return;
 	}
+
+	// Keeps the editor at full speed while it is not in focus, without touching the user's
+	// "Use less CPU in background" setting. Streaming start/stop only changes the flag, which
+	// the editor reads on the game thread.
+	CPUThrottlingOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+		UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([this]() { return bCPUThrottlingDisabled.load(); }))
+		.GetHandle();
+
+	// GEditor is torn down before modules shut down
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FPixelStreamingEditorModule::UnregisterCPUThrottlingOptOut);
+}
+
+void FPixelStreamingEditorModule::UnregisterCPUThrottlingOptOut()
+{
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+
+	if (CPUThrottlingOptOutHandle.IsValid() && GEditor)
+	{
+		const int32 Index = GEditor->ShouldDisableCPUThrottlingDelegates.IndexOfByPredicate(
+			[this](const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
+			{
+				return Delegate.GetHandle() == CPUThrottlingOptOutHandle;
+			});
+		if (ensure(Index != INDEX_NONE))
+		{
+			GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAtSwap(Index);
+		}
+	}
+	CPUThrottlingOptOutHandle.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE
