@@ -6,6 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public SlateInspectorToolset(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// SlateInspectorToolsetInputScope.cpp calls into FMacApplication, whose headers include Cocoa.
+			if (Target.Platform == UnrealTargetPlatform.Mac)
+			{
+				bRequiresPlatformSDK = true;
+			}
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"ToolsetCore",

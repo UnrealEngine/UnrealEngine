@@ -97,9 +97,9 @@ namespace UE::SlateInspectorToolset::Private
  * Call before hit-testing a synthetic pointer action.
  *
  * On Mac, FSlateApplication::LocateWindowUnderMouse only searches the window the platform reports
- * under the real cursor, and Cocoa refreshes that report from mouse events some time after the
- * cursor moves. Synthetic input therefore only reaches a window the OS cursor is already parked
- * over, which is why this never moves the cursor back.
+ * under the real cursor, so synthetic input only reaches the window the OS cursor is over. The
+ * report is a cache Cocoa refreshes from later mouse events, so this refreshes it before
+ * returning, and never moves the cursor back so the cache stays valid for the next action.
  */
 void MovePlatformCursorForPointerInput(const FVector2D& ScreenPosition);
 

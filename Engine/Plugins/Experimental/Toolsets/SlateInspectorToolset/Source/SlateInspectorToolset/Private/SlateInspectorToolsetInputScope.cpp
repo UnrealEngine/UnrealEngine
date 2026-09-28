@@ -8,6 +8,29 @@
 #include "Layout/WidgetPath.h"
 #include "Widgets/SWidget.h"
 
+#if PLATFORM_MAC
+#include "Mac/CocoaThread.h"
+#include "Mac/MacApplication.h"
+
+namespace UE::SlateInspectorToolset::Private
+{
+
+static void MoveMacCursorAndRefreshWindowUnderCursor(const FVector2D& ScreenPosition)
+{
+	FSlateApplication::Get().SetCursorPos(ScreenPosition);
+
+	// FMacApplication caches the window under the cursor and only re-reads it when Cocoa delivers
+	// the next event, which is after this tool call has hit-tested and routed its input. DeferEvent
+	// re-reads it first; a nil object queues an empty event that ProcessEvent ignores.
+	if (MacApplication)
+	{
+		MainThreadCall(^{ MacApplication->DeferEvent(nil); }, /* bWait */ true, NSDefaultRunLoopMode);
+	}
+}
+
+} // namespace UE::SlateInspectorToolset::Private
+#endif
+
 FScopedSlateInputRedirect::FScopedSlateInputRedirect(TSharedRef<SWidget> TargetWidget)
 {
 	if (!FSlateApplication::IsInitialized())
@@ -128,10 +151,19 @@ FScopedSlateDetachedCursor::~FScopedSlateDetachedCursor()
 
 void FScopedSlateDetachedCursor::SetCursorPos(const FVector2D& Position) const
 {
-	if (FSlateApplication::IsInitialized() && (PLATFORM_MAC || !FSlateApplication::Get().IsUsingPlatformCursorForCursorUser()))
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+#if PLATFORM_MAC
+	UE::SlateInspectorToolset::Private::MoveMacCursorAndRefreshWindowUnderCursor(Position);
+#else
+	if (!FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
 	{
 		FSlateApplication::Get().SetCursorPos(Position);
 	}
+#endif
 }
 
 namespace UE::SlateInspectorToolset::Private
@@ -142,7 +174,7 @@ void MovePlatformCursorForPointerInput(const FVector2D& ScreenPosition)
 #if PLATFORM_MAC
 	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().SetCursorPos(ScreenPosition);
+		MoveMacCursorAndRefreshWindowUnderCursor(ScreenPosition);
 	}
 #endif
 }
