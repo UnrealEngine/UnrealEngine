@@ -184,6 +184,15 @@ assert_semantic_error(3658, 3513):
                 42
 
 
+# break across a for loop means the loop can produce false
+assert_semantic_error(3510):
+    F():int =
+        loop:
+            for (I := 1..3):
+                break
+            return 3
+
+
 ############################################
 # See Reachability.versetest for tests for unreachable code following break
 ############################################            

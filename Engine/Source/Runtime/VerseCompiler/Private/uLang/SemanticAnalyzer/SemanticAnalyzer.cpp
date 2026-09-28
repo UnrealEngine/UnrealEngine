@@ -227,8 +227,8 @@ struct SConditionalSkipFlags
 
 struct SReachabilityAnalysisVisitor : uLang::SAstVisitor
 {
-    SReachabilityAnalysisVisitor(const uLang::CSemanticProgram& Program, uLang::CDiagnostics& Diagnostics)
-    : _Program(Program), _Diagnostics(Diagnostics)
+    SReachabilityAnalysisVisitor(const uLang::CSemanticProgram& Program, uLang::CDiagnostics& Diagnostics, uint32_t UploadedAtFNVersion)
+    : _Program(Program), _Diagnostics(Diagnostics), _UploadedAtFNVersion(UploadedAtFNVersion)
     {}
 
     void Visit(uLang::CAstNode& Node);
@@ -241,6 +241,7 @@ private:
     
     const uLang::CSemanticProgram& _Program;
     uLang::CDiagnostics& _Diagnostics;
+    uint32_t _UploadedAtFNVersion;
     const Verse::Vst::Node* _VstNode{nullptr};
 
     // Records the skipping jumps that dominate the current expression.
@@ -252,6 +253,7 @@ private:
     SReachabilityAnalysisVisitor(SReachabilityAnalysisVisitor& Parent)
         : _Program(Parent._Program)
         , _Diagnostics(Parent._Diagnostics)
+        , _UploadedAtFNVersion(Parent._UploadedAtFNVersion)
         , _VstNode(Parent._VstNode)
         , _DominatingSkips(Parent._DominatingSkips)
     {
@@ -299,7 +301,7 @@ void SReachabilityAnalysisVisitor::Visit(uLang::CAstNode& AstNode)
         uLang::CExprIf& IfAst = static_cast<uLang::CExprIf&>(AstNode);
 
         Visit(*IfAst.GetCondition());
-                    
+
         // Produce an unreachable warning once if there was a jump in the condition that skips the
         // rest of the if.
         ProduceWarningIfUnreachable();
@@ -331,10 +333,12 @@ void SReachabilityAnalysisVisitor::Visit(uLang::CAstNode& AstNode)
     case uLang::EAstNodeType::Concurrent_RushIterated:
     case uLang::EAstNodeType::Concurrent_RaceIterated:
     {
-        // A skipping jump inside for or the iterated concurrency primitives may not execute, so it
-        // doesn't dominate expressions dominated by the parent expression.
         SReachabilityAnalysisVisitor ChildVisitor(*this);
         AstNode.VisitChildren(ChildVisitor);
+        if (VerseFN::UploadedAtFNVersion::AnalyzeSkipsFromForLoops(_UploadedAtFNVersion))
+        {
+            _DominatingSkips._Conditional |= ChildVisitor._DominatingSkips._Unconditional | ChildVisitor._DominatingSkips._Conditional;
+        }
         break;
     }
     case uLang::EAstNodeType::Flow_Defer:
@@ -22279,7 +22283,7 @@ private:
     SConditionalSkipFlags ValidateControlFlow(CExpressionBase* RootExpression)
     {
         // Iterate recursively across all expressions in routine
-        SReachabilityAnalysisVisitor Visitor(*_Program, *_Diagnostics);
+        SReachabilityAnalysisVisitor Visitor(*_Program, *_Diagnostics, _Context._Package->_UploadedAtFNVersion);
         Visitor.Visit(*RootExpression);
         return Visitor.GetDominatingSkips();
     }
