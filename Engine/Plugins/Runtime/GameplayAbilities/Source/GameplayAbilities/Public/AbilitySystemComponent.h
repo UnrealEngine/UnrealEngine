@@ -2022,6 +2022,10 @@ protected:
 
 	TArray<FAbilityListLockActiveChange*> AbilityListLockActiveChanges;
 
+	/** The single place this component hands a montage to the anim instance, shared by the predicted path and the simulated proxy path. Override it
+	  * to supply per-play blend settings (see UAnimInstance::Montage_PlayWithBlendSettings); the default plays with the montage's own settings. */
+	UE_API virtual float PlayMontageOnAnimInstance(UAnimInstance& AnimInstance, UAnimMontage* Montage, const float InPlayRate, const float StartTimeSeconds);
+
 private:
 	UE_API float PlayMontageInternal(UGameplayAbility* AnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimMontage* Montage, float InPlayRate, FName StartSectionName, float StartTimeSeconds, TFunctionRef<void(FGameplayAbilityRepAnimMontage&)> MutateRepAnimMontageFunction);
 

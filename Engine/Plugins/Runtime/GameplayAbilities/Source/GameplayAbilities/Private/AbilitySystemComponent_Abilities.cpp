@@ -3050,7 +3050,7 @@ float UAbilitySystemComponent::PlayMontageInternal(UGameplayAbility* InAnimating
 	UAnimInstance* AnimInstance = AbilityActorInfo.IsValid() ? AbilityActorInfo->GetAnimInstance() : nullptr;
 	if (AnimInstance && NewAnimMontage)
 	{
-		Duration = AnimInstance->Montage_Play(NewAnimMontage, InPlayRate, EMontagePlayReturnType::MontageLength, StartTimeSeconds);
+		Duration = PlayMontageOnAnimInstance(*AnimInstance, NewAnimMontage, InPlayRate, StartTimeSeconds);
 		if (Duration > 0.f)
 		{
 			if (const UGameplayAbility* RawAnimatingAbility = LocalAnimMontageInfo.AnimatingAbility.Get())
@@ -3145,13 +3145,18 @@ float UAbilitySystemComponent::PlayMontageInternal(UGameplayAbility* InAnimating
 	return Duration;
 }
 
+float UAbilitySystemComponent::PlayMontageOnAnimInstance(UAnimInstance& AnimInstance, UAnimMontage* Montage, const float InPlayRate, const float StartTimeSeconds)
+{
+	return AnimInstance.Montage_Play(Montage, InPlayRate, EMontagePlayReturnType::MontageLength, StartTimeSeconds);
+}
+
 float UAbilitySystemComponent::PlayMontageSimulated(UAnimMontage* NewAnimMontage, float InPlayRate, FName StartSectionName)
 {
 	float Duration = -1.f;
 	UAnimInstance* AnimInstance = AbilityActorInfo.IsValid() ? AbilityActorInfo->GetAnimInstance() : nullptr;
 	if (AnimInstance && NewAnimMontage)
 	{
-		Duration = AnimInstance->Montage_Play(NewAnimMontage, InPlayRate);
+		Duration = PlayMontageOnAnimInstance(*AnimInstance, NewAnimMontage, InPlayRate, 0.0f);
 		if (Duration > 0.f)
 		{
 			LocalAnimMontageInfo.AnimMontage = NewAnimMontage;
