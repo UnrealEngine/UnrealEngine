@@ -185,7 +185,8 @@ void UConstraintSubsystem::RemoveConstraint(UWorld* InWorld, UTickableConstraint
 		Constraints->InvalidateGraph();
 
 		// remove useless tick prerequisites on remaining constraints
-		const bool bTickFunctionRemoved = RemovedTickFunction && !InConstraint->FindTickFunction(InWorld);
+		const FConstraintTickFunction* RemainingTickFunction = InConstraint->FindTickFunction(InWorld);
+		const bool bTickFunctionRemoved = RemovedTickFunction && (!RemainingTickFunction || !RemainingTickFunction->IsTickFunctionRegistered());
 		if (bTickFunctionRemoved)
 		{
 			static constexpr bool bEvenIfPendingKill = true;
@@ -205,7 +206,7 @@ void UConstraintSubsystem::RemoveConstraint(UWorld* InWorld, UTickableConstraint
 								// remove prerequisite coming from a stale object (cf. FTickFunction::QueueTickFunction)
 								Prerequisites.RemoveAtSwap(PrereqIndex--);
 							}
-							else if (PrereqObject == this && Prerequisite.Get() == RemovedTickFunction)
+							else if (PrereqObject == InConstraint && Prerequisite.PrerequisiteTickFunction == RemovedTickFunction)
 							{
 								// remove prerequisite from the constraint just removed (cf. UConstraintSubsystem::SetConstraintDependencies) 
 								Prerequisites.RemoveAtSwap(PrereqIndex--);
@@ -227,8 +228,13 @@ void UConstraintSubsystem::SetConstraintDependencies(
 	{
 		return;
 	}
-	
-	// look for child tick function in in parent's prerequisites. 
+
+	if (!ensure(InFunctionToTickBefore->Constraint.IsValid() && InFunctionToTickAfter->Constraint.IsValid()))
+	{
+		return;
+	}
+
+	// look for child tick function in in parent's prerequisites.
 	const TArray<FTickPrerequisite>& ParentPrerequisites = InFunctionToTickAfter->GetPrerequisites();
 	const bool bIsChildAPrerexOfParent = ParentPrerequisites.ContainsByPredicate([InFunctionToTickBefore](const FTickPrerequisite& Prerex)
 		{
@@ -252,11 +258,12 @@ void UConstraintSubsystem::SetConstraintDependencies(
 	// so remove it before setting new dependencies.
 	if (bIsParentAPrerexOfChild)
 	{
-		InFunctionToTickBefore->RemovePrerequisite(this, *InFunctionToTickAfter);
+		InFunctionToTickBefore->RemovePrerequisite(InFunctionToTickAfter->Constraint.Get(), *InFunctionToTickAfter);
 	}
 
-	// set dependency
-	InFunctionToTickAfter->AddPrerequisite(this, *InFunctionToTickBefore);
+	// set dependency, named after the constraint owning the tick function rather than this subsystem: that weak pointer
+	// is all FTickPrerequisite has to tell whether the tick function is still there, and this outlives them all
+	InFunctionToTickAfter->AddPrerequisite(InFunctionToTickBefore->Constraint.Get(), *InFunctionToTickBefore);
 }
 
 bool UConstraintSubsystem::HasConstraint(UWorld* InWorld, UTickableConstraint* InConstraint) const
@@ -331,20 +338,11 @@ void UConstraintSubsystem::CleanupInvalidConstraints() const
 		for (FConstraintsInWorld& WorldConstraints: System->ConstraintsInWorld)
 		{
 			UWorld* World = WorldConstraints.World.Get();
-			
-			TSet<FTickFunction*> ConstraintsTickFunctions;
-			ConstraintsTickFunctions.Reserve(WorldConstraints.Constraints.Num());
-			
-			// remove stale constraints and store valid constraints tick functions
-			WorldConstraints.Constraints.RemoveAll([World, &ConstraintsTickFunctions](const TWeakObjectPtr<UTickableConstraint>& InConstraint)
+
+			// remove stale constraints
+			WorldConstraints.Constraints.RemoveAll([](const TWeakObjectPtr<UTickableConstraint>& InConstraint)
 			{
-				const bool bRemove = !InConstraint.IsValid() || InConstraint.IsStale();
-				if (!bRemove && World)
-				{
-					// store tick functions
-					ConstraintsTickFunctions.Add(&InConstraint->GetTickFunction(World));
-				}
-				return bRemove;
+				return !InConstraint.IsValid() || InConstraint.IsStale();
 			});
 
 			if (World)
@@ -354,21 +352,19 @@ void UConstraintSubsystem::CleanupInvalidConstraints() const
 				// cleanup useless tick prerequisites
 				for (const TWeakObjectPtr<UTickableConstraint>& Constraint : WorldConstraints.Constraints)
 				{
-					TArray<FTickPrerequisite>& Prerequisites = Constraint->GetTickFunction(World).GetPrerequisites();
-					for (int32 PrereqIndex = 0; PrereqIndex < Prerequisites.Num(); PrereqIndex++)
+					if (FConstraintTickFunction* TickFunction = Constraint->FindTickFunction(World))
 					{
-						FTickPrerequisite& Prerequisite = Prerequisites[PrereqIndex];
-						
-						UObject* PrereqObject = Prerequisite.PrerequisiteObject.Get(bEvenIfPendingKill);
-						if (!PrereqObject)
+						TArray<FTickPrerequisite>& Prerequisites = TickFunction->GetPrerequisites();
+						for (int32 PrereqIndex = 0; PrereqIndex < Prerequisites.Num(); PrereqIndex++)
 						{
-							// remove prerequisite coming from stale object (cf. FTickFunction::QueueTickFunction)
-							Prerequisites.RemoveAtSwap(PrereqIndex--);
-						}
-						else if (PrereqObject == System && !ConstraintsTickFunctions.Contains(Prerequisite.PrerequisiteTickFunction))
-						{
-							// remove prerequisite coming from GCd constraint (cf. UConstraintSubsystem::SetConstraintDependencies) 
-							Prerequisites.RemoveAtSwap(PrereqIndex--);
+							FTickPrerequisite& Prerequisite = Prerequisites[PrereqIndex];
+							
+							UObject* PrereqObject = Prerequisite.PrerequisiteObject.Get(bEvenIfPendingKill);
+							if (!PrereqObject)
+							{
+								// remove prerequisite coming from stale object (cf. FTickFunction::QueueTickFunction)
+								Prerequisites.RemoveAtSwap(PrereqIndex--);
+							}
 						}
 					}
 				}

@@ -281,7 +281,7 @@ FTickPrerequisite LookForPrimaryPrerequisite(USceneComponent* Component, const b
 			{
 				if(IsValidTickFunction(&Constraint->GetTickFunction(World)))
 				{
-					return FTickPrerequisite(Constraint->GetOuter(), Constraint->GetTickFunction(World));
+					return FTickPrerequisite(Constraint, Constraint->GetTickFunction(World));
 				}
 			}
 		}	
