@@ -403,4 +403,137 @@ TEST_CASE_NAMED(FFileCompetingCaseDirectoriesTest, "System::Core::Misc::FileComp
 	RunScenario(TEXT("QueryMixedFirst"), /*bQueryUpperDirFirst*/false);
 }
 
+// DeleteDirectory() removes an empty directory and fails on a non-empty one; removing a tree is
+// DeleteDirectoryRecursively()'s job. Nothing else in this file distinguishes the two.
+TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileDeleteDirectoryNonRecursive", "[ClientContext][EditorContext][CriticalPriority][EngineFilter]")
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+	auto CreateEmptyFile = [&PlatformFile](const FString& Path)
+	{
+		return TUniquePtr<IFileHandle>(PlatformFile.OpenWrite(*Path)).IsValid();
+	};
+
+	// Run against each root separately; a platform may back them with different filesystem implementations.
+	auto RunContract = [&PlatformFile, &CreateEmptyFile](const TCHAR* What, const FString& RootDir)
+	{
+		// No ConvertRelativePathToFull: FPaths::IsRelative() treats a "name:/" mount prefix as relative and
+		// would prepend the base directory.
+		const FString TestRoot = FPaths::Combine(RootDir, FString::Printf(TEXT("DeleteDirTest_%s"), *FGuid::NewGuid().ToString()));
+
+		ON_SCOPE_EXIT
+		{
+			PlatformFile.DeleteDirectoryRecursively(*TestRoot);
+		};
+
+		// With no writable location configured the platform layer can be a silent no-op, which would make
+		// every case below pass vacuously. Fail loudly instead.
+		REQUIRE_MESSAGE(FString::Printf(TEXT("%s: could not create test root %s"), What, *TestRoot),
+			PlatformFile.CreateDirectoryTree(*TestRoot) && PlatformFile.DirectoryExists(*TestRoot));
+
+		const FString CanaryFile = FPaths::Combine(TestRoot, TEXT("Canary.txt"));
+		REQUIRE_MESSAGE(FString::Printf(TEXT("%s: test root is not writable, cannot run: %s"), What, *CanaryFile),
+			CreateEmptyFile(CanaryFile) && PlatformFile.FileExists(*CanaryFile));
+		REQUIRE_MESSAGE(FString::Printf(TEXT("%s: could not delete canary file %s"), What, *CanaryFile),
+			PlatformFile.DeleteFile(*CanaryFile) && !PlatformFile.FileExists(*CanaryFile));
+
+		{
+			const FString EmptyDir = FPaths::Combine(TestRoot, TEXT("Empty"));
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *EmptyDir),
+				PlatformFile.CreateDirectoryTree(*EmptyDir));
+
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectory failed on empty directory %s"), What, *EmptyDir),
+				PlatformFile.DeleteDirectory(*EmptyDir));
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: empty directory still exists after DeleteDirectory: %s"), What, *EmptyDir),
+				!PlatformFile.DirectoryExists(*EmptyDir));
+		}
+
+		{
+			const FString FileDir  = FPaths::Combine(TestRoot, TEXT("HasFile"));
+			const FString KeptFile = FPaths::Combine(FileDir, TEXT("Keep.txt"));
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *FileDir),
+				PlatformFile.CreateDirectoryTree(*FileDir));
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *KeptFile),
+				CreateEmptyFile(KeptFile));
+
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectory reported success on non-empty directory %s"), What, *FileDir),
+				!PlatformFile.DeleteDirectory(*FileDir));
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectory destroyed a file it should not have touched: %s"), What, *KeptFile),
+				PlatformFile.FileExists(*KeptFile));
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: non-empty directory was removed: %s"), What, *FileDir),
+				PlatformFile.DirectoryExists(*FileDir));
+		}
+
+		{
+			const FString ParentDir = FPaths::Combine(TestRoot, TEXT("HasSubDir"));
+			const FString ChildDir  = FPaths::Combine(ParentDir, TEXT("Child"));
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *ChildDir),
+				PlatformFile.CreateDirectoryTree(*ChildDir));
+
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectory reported success on a directory with a subdirectory: %s"), What, *ParentDir),
+				!PlatformFile.DeleteDirectory(*ParentDir));
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectory destroyed a subdirectory it should not have touched: %s"), What, *ChildDir),
+				PlatformFile.DirectoryExists(*ChildDir));
+		}
+
+		// The recursive form must still take a populated tree.
+		{
+			const FString TreeRoot   = FPaths::Combine(TestRoot, TEXT("Tree"));
+			const FString NestedDir  = FPaths::Combine(TreeRoot, TEXT("Nested"));
+			const FString NestedFile = FPaths::Combine(NestedDir, TEXT("Deep.txt"));
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *NestedDir),
+				PlatformFile.CreateDirectoryTree(*NestedDir));
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *NestedFile),
+				CreateEmptyFile(NestedFile));
+
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectoryRecursively failed on %s"), What, *TreeRoot),
+				PlatformFile.DeleteDirectoryRecursively(*TreeRoot));
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: tree still exists after DeleteDirectoryRecursively: %s"), What, *TreeRoot),
+				!PlatformFile.DirectoryExists(*TreeRoot));
+		}
+
+		// Return value is deliberately not asserted: platforms disagree on deleting a missing directory.
+		{
+			const FString MissingDir = FPaths::Combine(TestRoot, TEXT("NeverCreated"));
+			PlatformFile.DeleteDirectory(*MissingDir);
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectory created %s"), What, *MissingDir),
+				!PlatformFile.DirectoryExists(*MissingDir));
+		}
+
+		// An over-long filename may be relocated by the platform layer, leaving the directory empty to the OS
+		// but not to the engine. A non-recursive delete must still refuse it.
+		{
+			const FString LongNameDir = FPaths::Combine(TestRoot, TEXT("HasLongName"));
+			const FString LongName    = FString::ChrN(72, TEXT('a')) + TEXT(".txt");
+			const FString LongFile    = FPaths::Combine(LongNameDir, LongName);
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *LongNameDir),
+				PlatformFile.CreateDirectoryTree(*LongNameDir));
+			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *LongFile),
+				CreateEmptyFile(LongFile));
+
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectory reported success on a directory holding a long-named file: %s"), What, *LongNameDir),
+				!PlatformFile.DeleteDirectory(*LongNameDir));
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: the long-named file did not survive DeleteDirectory: %s"), What, *LongFile),
+				PlatformFile.FileExists(*LongFile));
+
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectoryRecursively failed on %s"), What, *LongNameDir),
+				PlatformFile.DeleteDirectoryRecursively(*LongNameDir));
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: directory survived DeleteDirectoryRecursively: %s"), What, *LongNameDir),
+				!PlatformFile.DirectoryExists(*LongNameDir));
+		}
+	};
+
+	RunContract(TEXT("SavedDir"), FPaths::ProjectSavedDir());
+
+	// Often a different filesystem implementation than the saved directory.
+	if (FPaths::HasProjectPersistentDownloadDir())
+	{
+		const FString PersistentDir = FPaths::ProjectPersistentDownloadDir();
+		if (!PersistentDir.IsEmpty())
+		{
+			RunContract(TEXT("PersistentDownloadDir"), PersistentDir);
+		}
+	}
+}
+
 #endif //WITH_TESTS
