@@ -51,5 +51,7 @@ public class VerseRuntimeTestsTarget : TargetRules
 
 		// Disable crashreporter to improve startup time.
 		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
+
+		bWithGCBarrier = true;
 	}
 }
