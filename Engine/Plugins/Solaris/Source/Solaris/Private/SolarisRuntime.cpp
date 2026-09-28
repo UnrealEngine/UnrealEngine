@@ -3,11 +3,13 @@
 #include "SolarisRuntime.h"
 #include "AutoRTFM.h"
 #include "ISolarisRuntime.h"
+#include "IVerseNativeModule.h"
 #include "SolarisCompiledPackageRegistry.h"
 #include "SolarisCVars.h"
 #include "SolarisUtilLibrary.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseNativeTypeDesc.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseStruct.h"
@@ -876,6 +878,22 @@ void FSolarisRuntime::DebugDataLoaded(FName VersePackageName, UVerseDebugData* D
 
 #if WITH_VERSE_COMPILER
 
+// Normal VNI loading (IVerseNativeModule::GetAllVniPackages -> FSolarisModule::JitVniPackages) only ever
+// loads packages whose FVniPackageDesc is registered and compiled... so VHR must filter against that same list.
+static const TSet<FName>& GetLoadableVniModuleNames()
+{
+	static const TSet<FName> ModuleNames = []
+	{
+		TSet<FName> Result;
+		for (const FVniPackageDesc* PackageDesc : IVerseNativeModule::Get().GetAllVniPackages())
+		{
+			Result.Add(FName(PackageDesc->Name.CppModuleName));
+		}
+		return Result;
+	}();
+	return ModuleNames;
+}
+
 void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExcludeVersePackages /*= nullptr*/)
 {
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
@@ -885,6 +903,8 @@ void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExclu
 
 	// Reset the existing set to prevent accumulating packages each time this function is called
 	CookedVersePackagesForHotReload.Empty();
+
+	const TSet<FName>& LoadableVniModuleNames = GetLoadableVniModuleNames();
 
 	// Setup Verse generated type filter
 	FARFilter ARFilter;
@@ -916,6 +936,11 @@ void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExclu
 		FName SearchPath;
 		if (PackageType == EVersePackageType::VNI)
 		{
+			if (!LoadableVniModuleNames.Contains(Verse::FPackageName::GetCppModuleName(*WriteToString<128>(VersePackageName))))
+			{
+				UE_LOGF(LogSolarisRuntime, Warning, "Skipping cooked VNI package `%ls` for hot reload: its native module is not part of this binary.", *AssetData.PackageName.ToString());
+				continue;
+			}
 			SearchPath = AssetData.PackagePath;
 		}
 		else
@@ -937,7 +962,8 @@ void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExclu
 		// sub-paths so an asset here can belong to a Verse package other than the one being iterated
 		for (const FAssetData& ClassAssetData : GeneratedTypeAssets)
 		{
-			const FName GeneratedTypeVersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(ClassAssetData.PackageName);
+			EVersePackageType GeneratedTypePackageType;
+			const FName GeneratedTypeVersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(ClassAssetData.PackageName, &GeneratedTypePackageType);
 			if (GeneratedTypeVersePackageName == NAME_None)
 			{
 				continue;
@@ -945,6 +971,12 @@ void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExclu
 
 			if (InExcludeVersePackages && InExcludeVersePackages->Contains(GeneratedTypeVersePackageName))
 			{
+				continue;
+			}
+
+			if (GeneratedTypePackageType == EVersePackageType::VNI && !LoadableVniModuleNames.Contains(Verse::FPackageName::GetCppModuleName(*WriteToString<128>(GeneratedTypeVersePackageName))))
+			{
+				UE_LOGF(LogSolarisRuntime, Warning, "Skipping cooked VNI package `%ls` for hot reload: its native module is not part of this binary.", *ClassAssetData.PackageName.ToString());
 				continue;
 			}
 
