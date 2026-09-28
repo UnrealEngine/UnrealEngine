@@ -64,7 +64,13 @@ namespace UE::Net::Private
 namespace UE::Net
 {
 
-FReplicationSystemUtil::FOnStartReplicatingWorldForNetDriver FReplicationSystemUtil::OnStartReplicatingWorldForNetDriver;
+//------------------------------------------------------------------------
+// Global vars
+
+FReplicationSystemUtil::FNetDriverEventDelegate FReplicationSystemUtil::OnWorldStartedReplicating;
+FReplicationSystemUtil::FNetDriverEventDelegate FReplicationSystemUtil::OnWorldStoppedReplicating;
+
+//------------------------------------------------------------------------
 
 void FReplicationSystemUtil::ForEachBridge(const UWorld* World, TFunctionRef<void(UEngineReplicationBridge*)> Function, EType Type)
 {
@@ -654,7 +660,7 @@ void FReplicationSystemUtil::SetNetConditionForActorComponent(const UActorCompon
 	}
 }
 
-void FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(UWorld* World, UNetDriver* NetDriver)
+void FReplicationSystemUtil::ReplicationStartedForWorld(UWorld* World, UNetDriver* NetDriver)
 {
 	// We only do this if the world already is initialized
 	// Normally we rely on Begin/EndPlay to control if an actor is replicated or not.
@@ -670,7 +676,17 @@ void FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(UWorld* W
 		}
 
 		// Broadcast after the actors were started
-		OnStartReplicatingWorldForNetDriver.Broadcast(World, NetDriver);
+		OnWorldStartedReplicating.Broadcast(World, NetDriver);
+	}
+}
+
+void FReplicationSystemUtil::ReplicationStoppedForWorld(UWorld* World, UNetDriver* NetDriver)
+{
+	if (World && World->bIsWorldInitialized)
+	{
+		//TODO: We could call StopReplicatingActor here to mirror ReplicationStartedForWorld if the actor is actively replicating
+
+		OnWorldStoppedReplicating.Broadcast(World, NetDriver);
 	}
 }
 

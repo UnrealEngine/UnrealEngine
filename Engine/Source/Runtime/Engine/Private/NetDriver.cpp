@@ -7047,6 +7047,11 @@ void UNetDriver::SetWorld(class UWorld* InWorld)
 {
 	if (World)
 	{
+		if (IsUsingIrisReplication())
+		{
+			UE::Net::FReplicationSystemUtil::ReplicationStoppedForWorld(World, this);
+		}
+
 		// Remove old world association
 		UnregisterTickEvents(World);
 		World = nullptr;
@@ -7074,7 +7079,7 @@ void UNetDriver::SetWorld(class UWorld* InWorld)
 			else
 			{
 				UpdateGroupFilterStatusForAllLevelsForAllConnections();				
-				UE::Net::FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(InWorld, this);
+				UE::Net::FReplicationSystemUtil::ReplicationStartedForWorld(InWorld, this);
 			}
 		}
 		else
@@ -7467,7 +7472,7 @@ void UNetDriver::SetReplicationSystem(UReplicationSystem* InReplicationSystem)
 
 		NotifyGameInstanceUpdated();
 
-		UE::Net::FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(GetWorld(), this);
+		UE::Net::FReplicationSystemUtil::ReplicationStartedForWorld(GetWorld(), this);
 	}
 }
 
@@ -7505,6 +7510,8 @@ void UNetDriver::DestroyIrisSystem()
 	}
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_NetDriver_DestroyIrisSystem);
+
+	UE::Net::FReplicationSystemUtil::ReplicationStoppedForWorld(GetWorld(), this);
 
 	UE::Net::FReplicationSystemFactory::DestroyReplicationSystem(ReplicationSystem);
 	ReplicationSystem = nullptr;

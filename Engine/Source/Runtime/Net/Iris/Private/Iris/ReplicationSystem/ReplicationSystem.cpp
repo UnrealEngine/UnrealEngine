@@ -2535,6 +2535,11 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 		return;
 	}
 
+	if (GetReplicationSystemDestroyedDelegate().IsBound())
+	{
+		GetReplicationSystemDestroyedDelegate().Broadcast(System);
+	}
+
 	const uint32 Id = System->GetId();
 
 	UE_LOGF(LogIris, Display, "Iris ReplicationSystem[%i]: %ls (0x%p) is about to be destroyed", Id, *System->GetName(), System);
@@ -2551,11 +2556,6 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 
 		const int32 MaxValidSystemNum = LastValidIndex == INDEX_NONE ? 0 : LastValidIndex + 1;
 		ReplicationSystems.SetNum(MaxValidSystemNum, EAllowShrinking::No);
-	}
-
-	if (GetReplicationSystemDestroyedDelegate().IsBound())
-	{
-		GetReplicationSystemDestroyedDelegate().Broadcast(System);
 	}
 
 	if (SharedObjectReferenceCache.IsValid())

@@ -4,11 +4,12 @@
 
 // HEADER_UNIT_SKIP - Can't find includes if UE_WITH_IRIS is not set
 
-
+#include "Delegates/MulticastDelegateBase.h"
 #include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
 #include "Iris/ReplicationSystem/Conditionals/ReplicationCondition.h"
 #include "Net/Core/NetHandle/NetHandle.h"
 #include "Engine/EngineTypes.h"
+
 
 class AActor;
 class UActorComponent;
@@ -156,19 +157,6 @@ struct FReplicationSystemUtil
 	/** Remove dependent actor from parent. The dependent actor will function as a standard standalone replicated actor. */
 	ENGINE_API static void RemoveDependentActor(const AActor* Parent, AActor* Child);
 
-	/**
-	 * Start replication for the networked content of a world that belongs to a specific driver. Covers the
-	 * actors directly and broadcasts OnStartReplicatingWorldForNetDriver for everything else.
-	 */
-	ENGINE_API static void StartReplicatingActorsInWorldForNetDriver(UWorld* World, UNetDriver* NetDriver);
-
-	/**
-	 * Delegate called from StartReplicatingWorldForNetDriver
-	 * Useful for systems that need to start replication of their root objects when a NetDriver is created while the world is already started
-	 */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStartReplicatingWorldForNetDriver, UWorld* /*World*/, UNetDriver* /*NetDriver*/);
-	static ENGINE_API FOnStartReplicatingWorldForNetDriver OnStartReplicatingWorldForNetDriver;
-
 	/** Notify the ReplicationSystem of a dormancy change. */
 	ENGINE_API static void NotifyActorDormancyChange(UReplicationSystem* ReplicationSystem, AActor* Actor, ENetDormancy OldDormancyState);
 
@@ -192,7 +180,37 @@ struct FReplicationSystemUtil
 
 	/** Set the poll frequency for an object and its subobjects. */
 	ENGINE_API static void SetPollFrequency(const UObject* Object, float PollFrequency);
+
+public:
+
+	using FNetDriverEventDelegate = TMulticastDelegate<void(UWorld*, UNetDriver*)>;
+
+	/**
+	 * Delegate called from ReplicationStartedForWorld
+	 * Useful for systems that need to start replication of their replicated objects when a NetDriver is created while the world was already in BeginPlay
+	 */
+	static ENGINE_API FNetDriverEventDelegate OnWorldStartedReplicating;
+
+	/**
+	 * Delegate called from ReplicationStoppedForWorld
+	 * Tells you that a NetDriver will no longer be replicating the given world.
+	 * This can happen while the world is still playing or at shutdown.
+	 * Useful when you need to clear replicated state.
+	 */
+
+	static ENGINE_API FNetDriverEventDelegate OnWorldStoppedReplicating;
+
+private:
+
+	friend UNetDriver;
+
+	/** Calls StartReplication on every replicated actor part of the world and triggers OnWorldStartedReplicating to alert sub-systems their objects should start replicating too. */
+	ENGINE_API static void ReplicationStartedForWorld(UWorld* World, UNetDriver* NetDriver);
+
+	/** Triggers OnWorldStoppedReplicating to alert sub-systems their objects are no longer replicated */
+	ENGINE_API static void ReplicationStoppedForWorld(UWorld* World, UNetDriver* NetDriver);
 };
+
 
 /** Expose internal deferred replication system calls to the rest of the engine. */
 class FDeferredReplicationSystemCalls

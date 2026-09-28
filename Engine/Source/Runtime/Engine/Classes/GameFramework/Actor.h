@@ -3485,7 +3485,7 @@ protected:
 		const FStopReplicatingActorParams& StopReplicatingParams;
 	};
 	/**
-	 * Called if using iris replication when we are about to stop replicating an actor, typically called from EndPlay() for actors that should be replicated during their lifespan
+	 * Called if using iris replication when we are about to stop replicating an actor, typically called from EndPlay() for actors that should be replicated during their lifespan. Only called when an actor is explicitly stopped. If the NetDriver is stopped while the world is playing the actor won't be notified it no longer exists in Iris.
 	 */
 	ENGINE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParams&);
 
