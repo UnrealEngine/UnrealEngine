@@ -935,6 +935,14 @@ FString UFrameBasedMusicMap::MakeBarBeatString(double DecimalFrame, const FFrame
 
 void UFrameBasedMusicMap::GetGridMetricsMusic(float InViewStartSeconds, float InViewEndSeconds, float PixelsPerSecond, float MinTickPx, float DesiredMajorTickPx, TArray<FGridInterval>& OutMajorIntervals, TArray<FGridInterval>& OutMinorIntervals) const
 {
+	const float DesiredMajorTickSeconds = DesiredMajorTickPx / PixelsPerSecond;
+
+	// A view with no width (PixelsPerSecond of 0) gives an infinite spacing, which never steps forward.
+	if (IsEmpty() || !(InViewEndSeconds > InViewStartSeconds) || !(DesiredMajorTickSeconds > 0.0f) || !FMath::IsFinite(DesiredMajorTickSeconds))
+	{
+		return;
+	}
+
 	const FFrameBasedTempoPoint* StartTempoPoint = GetTempoPointForSeconds(InViewStartSeconds);
 	int32 StartTick = StartTempoPoint->SecondsToTick(InViewStartSeconds);
 	int32 QuantizedStartTick = StartTick;
@@ -944,8 +952,6 @@ void UFrameBasedMusicMap::GetGridMetricsMusic(float InViewStartSeconds, float In
 
 	int32 SubdivisionStepTickSize = FrameBasedMusicMap::EWholeQuantizationTicks::ThirtysecondNote;
 	int32 BarStepSize = 1;
-
-	const float DesiredMajorTickSeconds = DesiredMajorTickPx / PixelsPerSecond;
 
 	//We find a subdivision size that intersects with our ViewStart and fits our desired size
 	bool bFoundFirstGridLine = false;
@@ -1038,10 +1044,14 @@ void UFrameBasedMusicMap::GetGridMetricsMusic(float InViewStartSeconds, float In
 			//Make sure our step size dosen't take us into next bar, i.e. always favour marker on downbeat
 			if (SteppedMusicalTime.TickInBar > 0)
 			{
-				OutMajorIntervals.Pop();
-				
-				CurrentTick = OutMajorIntervals.Last().IntervalTick;
-				CurrentMusicalTime = OutMajorIntervals.Last().MusicalTime;
+				// Stepping back from a downbeat would land on that downbeat again, so step a whole bar from it instead.
+				if (CurrentMusicalTime.TickInBar > 0 && OutMajorIntervals.Num() > 1)
+				{
+					OutMajorIntervals.Pop();
+
+					CurrentTick = OutMajorIntervals.Last().IntervalTick;
+					CurrentMusicalTime = OutMajorIntervals.Last().MusicalTime;
+				}
 
 				StepSizeTicks = CurrentMusicalTime.TicksPerBar - CurrentMusicalTime.TickInBar;
 				SteppedTicks = CurrentTick + StepSizeTicks;
@@ -1072,6 +1082,11 @@ void UFrameBasedMusicMap::GetGridMetricsMusic(float InViewStartSeconds, float In
 					SteppedMusicalTime = GetMusicalTime(SteppedTicks);
 				}
 			}
+		}
+
+		if (SteppedTicks <= CurrentTick)
+		{
+			break;
 		}
 
 		const FFrameBasedTempoPoint* SteppedTempoPoint = GetTempoPointForTick(SteppedTicks);
