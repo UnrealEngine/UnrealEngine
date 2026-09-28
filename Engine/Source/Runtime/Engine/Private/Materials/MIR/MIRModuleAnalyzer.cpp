@@ -17,7 +17,6 @@
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MIR/MIRMaterialCache.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRDebug.h"
@@ -37,7 +36,6 @@
 #include "Shader/Preshader2.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "UObject/Package.h"
-#include "VT/RuntimeVirtualTexture.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialPrecisionBackwardProp(
 	TEXT("r.Material.Translator.PrecisionBackwardProp"),
@@ -84,18 +82,17 @@ namespace MIR {
 // Stateless helpers
 //////////////////////////////////////////////////////////////////////////////////////////
 
-// Maps texture EMaterialValueType values to EMaterialTextureParameterType.
-static EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialValueType Type)
+// Maps built-in texture types to their material parameter representation.
+static EMaterialTextureParameterType TextureTypeToParameterType(MIR::FType Type)
 {
-	switch (Type)
+	switch (Type.GetKind())
 	{
-		case MCT_Texture2D: return EMaterialTextureParameterType::Standard2D;
-		case MCT_Texture2DArray: return EMaterialTextureParameterType::Array2D;
-		case MCT_TextureCube: return EMaterialTextureParameterType::Cube;
-		case MCT_TextureCubeArray: return EMaterialTextureParameterType::ArrayCube;
-		case MCT_VolumeTexture: return EMaterialTextureParameterType::Volume;
-		case MCT_TextureVirtual: return EMaterialTextureParameterType::Virtual;
-		case MCT_SparseVolumeTexture: return EMaterialTextureParameterType::SparseVolume;
+		case MIR::ETypeKind::Texture2D: return EMaterialTextureParameterType::Standard2D;
+		case MIR::ETypeKind::Texture2DArray: return EMaterialTextureParameterType::Array2D;
+		case MIR::ETypeKind::TextureCube: return EMaterialTextureParameterType::Cube;
+		case MIR::ETypeKind::TextureCubeArray: return EMaterialTextureParameterType::ArrayCube;
+		case MIR::ETypeKind::Texture3D: return EMaterialTextureParameterType::Volume;
+		case MIR::ETypeKind::SparseVolumeTexture: return EMaterialTextureParameterType::SparseVolume;
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -470,6 +467,11 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 		return;
 	}
 
+	const MIR::FExtern* Extern = Value->As<MIR::FExtern>();
+	const MIR::EExternOutputPrecision ExternOutputPrecision = Extern
+		? Extern->GetInfo().OutputPrecision
+		: MIR::EExternOutputPrecision::Inherit;
+
 	// Unbounded flag propagation. The flag is OR'd from any Unbounded operand onto this value, then cleared
 	// (and Analysis_BoundedOutput set instead) when this value is a bounded-output op like sin/cos/frac/fmod.
 	// Leaf sources (time, world position) set Unbounded directly on their emitted FExtern in
@@ -481,9 +483,8 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	bool bIsUnbounded = EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::Unbounded);
 	if (!bIsUnbounded)
 	{
-		// FTextureRead is handled separately below: its operand-precision channel is only the texture object's
-		// PrecisionFlags, not its other operands.  Prevents time dependence from propagating through TexCoords.
-		if (!Value->IsA(MIR::VK_TextureRead))
+		// Texture reads and externs with an explicit output policy own their precision independently of operands.
+		if (!Value->IsA(MIR::VK_TextureRead) && ExternOutputPrecision == MIR::EExternOutputPrecision::Inherit)
 		{
 			TConstArrayView<MIR::FValue*> Uses = Value->GetUses();
 			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
@@ -571,6 +572,17 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 			Value->Flags |= MIR::EValueFlags::Analysis_Half;
 		}
 		return;
+	}
+
+	switch (ExternOutputPrecision)
+	{
+		case MIR::EExternOutputPrecision::Half:
+			Value->Flags |= MIR::EValueFlags::Analysis_Half;
+			return;
+		case MIR::EExternOutputPrecision::Full:
+			return;
+		case MIR::EExternOutputPrecision::Inherit:
+			break;
 	}
 
 	// Inherit precision from operands' resolved state.
@@ -774,52 +786,38 @@ static bool BackwardPass_VotesOnOperands(const MIR::FValue* Value)
 // the coordinate is promoted to full precision by default (unless user markup overrides it).
 static void BackwardPass_SeedTexCoordFull(MIR::FValue* Value)
 {
-	// The analytical derivatives are included alongside the coordinate itself.  MipValue is excluded -- it's a mip index, not a coordinate.
-	MIR::FValue* Coords[3] = {};
-
-	if (const MIR::FTextureRead* TextureRead = Value->As<MIR::FTextureRead>())
+	auto SeedFull = [](MIR::FValue* Coord)
 	{
-		Coords[0] = TextureRead->TexCoord;
-		Coords[1] = TextureRead->TexCoordDdx;
-		Coords[2] = TextureRead->TexCoordDdy;
-	}
-	else if (const MIR::FVTPageTableRead* PageTableRead = Value->As<MIR::FVTPageTableRead>())
-	{
-		// Virtual texture fetches resolve their physical address on the page table read, so that's where the
-		// authored coordinate lands; the FTextureRead that samples the physical page hangs off it.
-		Coords[0] = PageTableRead->TexCoord;
-		Coords[1] = PageTableRead->TexCoordDdx;
-		Coords[2] = PageTableRead->TexCoordDdy;
-	}
-	else
-	{
-		return;
-	}
-
-	for (MIR::FValue* Coord : Coords)
-	{
-		// Constants adopt the precision of whatever they're used with, and non-float coordinates (integer texel
-		// loads, or the LWC coordinate FApplyAddressMode demotes) have no half form to be promoted out of.
+		// Constants adopt their consumer's precision; non-float coordinates have no half form.
 		if (Coord && Coord->Type.IsFloat() && !Coord->IsConstant())
 		{
 			Coord->PrecisionFlags |= MIR::EPrecisionFlags::BackwardVotedFull;
 		}
+	};
+
+	if (const MIR::FTextureRead* TextureRead = Value->As<MIR::FTextureRead>())
+	{
+		SeedFull(TextureRead->TexCoord);
+		SeedFull(TextureRead->TexCoordDdx);
+		SeedFull(TextureRead->TexCoordDdy);
+	}
+	else if (const MIR::FExtern* Extern = Value->As<MIR::FExtern>())
+	{
+		uint32 ArgumentMask = Extern->GetInfo().TextureCoordinateArgumentMask;
+		for (MIR::FValue* Argument : Extern->GetArguments())
+		{
+			if (ArgumentMask == 0)
+			{
+				break;
+			}
+			if (ArgumentMask & 1u)
+			{
+				SeedFull(Argument);
+			}
+			ArgumentMask >>= 1;
+		}
 	}
 }
-
-//////////////////////////////////////////////////////////////////////////////////////////
-// Virtual texture stack bookkeeping
-//////////////////////////////////////////////////////////////////////////////////////////
-
-// Struct to hold source binding indices resolved from the virtual texture source during analysis.
-// Which fields are meaningful depends on the source's ETypeKind.
-struct FVTSourceBindingInfo
-{
-	int32 TextureUniformIndex = INDEX_NONE;
-	int32 PreknownLayerIndex = INDEX_NONE;
-	int32 PreknownPageTableIndex = INDEX_NONE;
-	int32 PreallocatedStackTextureIndex = INDEX_NONE;
-};
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // FModuleAnalyzer
@@ -837,7 +835,8 @@ struct FVTSourceBindingInfo
 // Only values that require this kind of post-emission validation or that generate sidecar
 // resources should define Analyze functions. Otherwise, they can omit them.
 
-// There are two types of analyze functions: Analyze() and AnalyzeInStage().
+// There are three types of analyze functions: PreAnalyze(), Analyze(), and AnalyzeInStage().
+// - PreAnalyze() is invoked once before the value's dependencies are traversed and may replace them.
 // - Analyze() is invoked once, regardless of which stage (vertex, pixel, or both) the value is
 //   scheduled for. It runs before any per-stage logic.
 // - Some values require all or part of their analysis logic to run per stage. These should
@@ -881,48 +880,8 @@ struct MIR::Internal::FModuleAnalyzer
 	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
 	TMap<UE::Shader::FValue, uint32> UniformPrimitiveDefaultValueOffsets{};
 
-	// Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
-	// The equivalent in the old translator is FHLSLMaterialTranslator::FMaterialVTStackEntry.
-	struct FVTStackEntry
-	{
-		MIR::FValue* TexCoord{};
-		bool bGenerateFeedback{};
-		TextureAddress AddressU{ TA_MAX };
-		TextureAddress AddressV{ TA_MAX };
-		MIR::FValue* MipValue{};
-		ETextureMipValueMode MipValueMode{ TMVM_None };
-		bool bIsAdaptive{};
-		float AspectRatio{ 1.0f };
-		int32 PreallocatedStackTextureIndex{ INDEX_NONE };
-		MIR::ETypeKind TypeKind{ MIR::ETypeKind::Poison };
-		MIR::FValue* SourceTextureUniformIndirect{};
-
-		// First page table read acquired for this stack. Texture reads mapping to this stack repoint
-		// their VTPageTable operand here so only one page table load is emitted per stack.
-		MIR::FVTPageTableRead* CanonicalRead{};
-
-		// Distinct texture source values that have reserved a layer on this stack. Used for capacity
-		// checks before layers are actually allocated during texture read analysis.
-		TArray<MIR::FValue const*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>> ReservedTextureSources;
-
-		// Material cache tag stack index (INDEX_NONE for non-material-cache stacks). Distinct tags never share a stack;
-		// the layers of one tag do (they differ only by physical texture, resolved at lowering from the layer index).
-		int32 MaterialCacheTagStackIndex{ INDEX_NONE };
-
-		// Material cache binding primitive (null for non-material-cache stacks and for the implicit shaded primitive).
-		// Two samples of one tag share a per-primitive page table only when they bind the same primitive, so the
-		// primitive joins the match key. The layers of one tag carry the same primitive and still merge.
-		MIR::FValue const* MaterialCachePrimitiveId{};
-	};
-
-	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
-	TArray<FVTStackEntry> VTStacks;
-
-	// Per-kind running counters for texture collection type-prefix indices. Each counter is incremented as a new
-	// collection uniform of that kind is registered, giving each collection its 0-based per-kind index without
-	// scanning the UniformExpressionSet retrospectively.
-	int32 NextVirtualCollectionTypePrefix{ 0 };
-	int32 NextNonVirtualCollectionTypePrefix{ 0 };
+	// Running counter for texture collection type-prefix indices.
+	int32 NextCollectionTypePrefix{ 0 };
 
 	// Analyzer-side shorthand: resolves the source expression and subgraph that emitted Value via the
 	// metadata builder, then forwards to the shared reporter. Keeps analyze-time call sites compact.
@@ -930,241 +889,6 @@ struct MIR::Internal::FModuleAnalyzer
 	{
 		const FMetadataBuilder::FValueSource Source = Params.MetadataBuilder->FindValueSource(Value);
 		Internal::ReportError(Module, Source.Expression, Source.Subgraph, MoveTemp(Message));
-	}
-
-	// Returns the preallocated stack texture index for RVT sources whose layers are baked by the asset,
-	// or INDEX_NONE for every other source kind. Unlike the rest of FVTSourceBindingInfo this does not
-	// depend on analysis results, so it can be computed before the source value has been analyzed.
-	int32 GetPreallocatedVTStackTextureIndex(MIR::FValue const* Source)
-	{
-		if (Source->IsA(MIR::VK_IndirectVTFromCollection))
-		{
-			return INDEX_NONE;
-		}
-
-		const MIR::ETypeKind SourceKind = Source->Type.GetKind();
-		if (SourceKind != MIR::ETypeKind::RuntimeVirtualTexture && SourceKind != MIR::ETypeKind::AdaptiveRuntimeVirtualTexture)
-		{
-			return INDEX_NONE;
-		}
-
-		MIR::FTextureUniform const* VTUniform = Source->GetTextureUniform();
-		checkf(VTUniform, TEXT("RuntimeVirtualTexture VT source must be an FTextureUniform"));
-		if (VTUniform->VTLayerIndex == INDEX_NONE)
-		{
-			return INDEX_NONE;
-		}
-
-		// Layers are determined by the RVT asset and the stack is preallocated. A texture missing from the
-		// referenced textures array is reported by TextureUniform_Analyze, so it's OK to degrade to INDEX_NONE here.
-		return GetTextureReferenceIndex(VTUniform->Texture);
-	}
-
-	// Fills FVTSourceBindingInfo from the virtual texture source value based on the source's ETypeKind.
-	// For indirect-VT-from-collection samples (the source is an FIndirectVTFromCollection, not an FTextureUniform),
-	// Out is left in its default empty state since there is no per-layer UB texture parameter, and the layer index in
-	// TextureVirtualSample is implicitly 0 — the runtime entry value carries the layer.
-	void PopulateVTSourceBindingInfo(MIR::FValue const* Source, FVTSourceBindingInfo& Out)
-	{
-		if (Source->IsA(MIR::VK_IndirectVTFromCollection))
-		{
-			// No texture-uniform binding: the source is an FIndirectVTFromCollection instruction.
-			return;
-		}
-
-		switch (Source->Type.GetKind())
-		{
-			case MIR::ETypeKind::VirtualTexture:
-			{
-				MIR::FTextureUniform const* TexUniform = Source->GetTextureUniform();
-				checkf(TexUniform, TEXT("VirtualTexture VT source must be an FTextureUniform"));
-				Out.TextureUniformIndex = TexUniform->Analysis_UniformIndex;
-				break;
-			}
-			case MIR::ETypeKind::RuntimeVirtualTexture:
-			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture:
-			{
-				MIR::FTextureUniform const* VTUniform = Source->GetTextureUniform();
-				checkf(VTUniform, TEXT("RuntimeVirtualTexture VT source must be an FTextureUniform"));
-				Out.TextureUniformIndex = VTUniform->Analysis_UniformIndex;
-				Out.PreknownLayerIndex = VTUniform->VTLayerIndex;
-				Out.PreknownPageTableIndex = VTUniform->VTPageTableIndex;
-				Out.PreallocatedStackTextureIndex = GetPreallocatedVTStackTextureIndex(Source);
-				break;
-			}
-			case MIR::ETypeKind::MeshPaintVirtualTexture:
-			{
-				// MeshPaint has no UB-allocated texture parameter, so no info to populate.
-				break;
-			}
-			case MIR::ETypeKind::MaterialCacheVirtualTexture:
-			{
-				// Like MeshPaint, no UB-allocated per-layer texture parameter -- the per-primitive descriptor supplies the
-				// page table. The tag stack index that keeps distinct tags on distinct VT stacks is resolved in
-				// GetMaterialCacheVTStackTagIndex, not here.
-				break;
-			}
-			default:
-				checkf(false, TEXT("PopulateVTSourceBindingInfo: unsupported source ETypeKind"));
-				break;
-		}
-	}
-
-	// Returns the material cache tag stack index for MaterialCacheVirtualTexture sources, INDEX_NONE for every other
-	// kind. Reads the emit-time registry (module user data) rather than FTextureUniform::Analysis_UniformIndex because
-	// the pre-analysis merge in TryMergeVTPageTableRead calls FindVTStackForPageTableRead before the uniform has been
-	// analyzed.
-	int32 GetMaterialCacheVTStackTagIndex(MIR::FValue const* Source) const
-	{
-		if (Source->Type.GetKind() != MIR::ETypeKind::MaterialCacheVirtualTexture)
-		{
-			return INDEX_NONE;
-		}
-
-		MIR::FTextureUniform const* Uniform = Source->GetTextureUniform();
-		checkf(Uniform, TEXT("MaterialCache VT source must resolve to an FTextureUniform"));
-		return MIR::MaterialCacheGetUniformTagStackIndex(*Module, Uniform);
-	}
-
-	// Returns the primitive a material cache VT source binds, null for every other kind and for the implicit shaded
-	// primitive (Parameters.PrimitiveId). Part of the stack match key: the per-primitive descriptor supplies the page
-	// table, so samples binding different primitives must land on different stacks (mirrors legacy, whose stack key
-	// hashes the page-table-uniform chunk with the primitive override embedded in it).
-	static MIR::FValue const* GetMaterialCacheVTStackPrimitiveId(MIR::FValue const* Source)
-	{
-		MIR::FMaterialCacheTextureBinding const* Binding = Source->As<MIR::FMaterialCacheTextureBinding>();
-		return Binding ? Binding->PrimitiveId : nullptr;
-	}
-
-	// Finds an existing VT stack the given page table read can share, or INDEX_NONE. The match key ignores
-	// bGenerateFeedback (feedback is ORed across the stack) and the source texture itself (different textures
-	// become layers of the shared stack). Stack acquisition and the pre-analysis merge in TryMergeVTPageTableRead
-	// both go through this helper so their notion of "same stack" can never diverge.
-	int32 FindVTStackForPageTableRead(MIR::FVTPageTableRead const& VTPageTableRead, const int32 PreallocatedStackTextureIndex) const
-	{
-		const MIR::ETypeKind SourceTypeKind = VTPageTableRead.TextureUniform->Type.GetKind();
-		const int32 MaterialCacheTagStackIndex = GetMaterialCacheVTStackTagIndex(VTPageTableRead.TextureUniform);
-		MIR::FValue const* MaterialCachePrimitiveId = GetMaterialCacheVTStackPrimitiveId(VTPageTableRead.TextureUniform);
-
-		// Indirect-VT-from-collection sources carry their own per-collection page-table source and unpacking,
-		// so two such samples can only share a stack if they reference the exact same source value.
-		MIR::FValue const* SourceIndirect = MIR::As<MIR::FIndirectVTFromCollection>(VTPageTableRead.TextureUniform);
-
-		for (int32 VTStackIndex = 0; VTStackIndex < VTStacks.Num(); ++VTStackIndex)
-		{
-			FVTStackEntry const& VTStack = VTStacks[VTStackIndex];
-
-			const bool bStackIsFull =
-				VTStack.ReservedTextureSources.Num() >= VIRTUALTEXTURE_SPACE_MAXLAYERS &&
-				!VTStack.ReservedTextureSources.Contains(VTPageTableRead.TextureUniform);
-
-			// TypeKind check keeps different VT variants (asset VT vs RVT vs adaptive RVT vs mesh-paint) on separate stacks
-			// since they emit different HLSL, env defines, and uniform-buffer layouts.
-			if (!bStackIsFull &&
-				VTStack.TypeKind == SourceTypeKind &&
-				VTStack.SourceTextureUniformIndirect == SourceIndirect &&
-				VTStack.TexCoord == VTPageTableRead.TexCoord &&
-				VTStack.AddressU == VTPageTableRead.AddressU &&
-				VTStack.AddressV == VTPageTableRead.AddressV &&
-				VTStack.MipValue == VTPageTableRead.MipValue &&
-				VTStack.MipValueMode == VTPageTableRead.MipValueMode &&
-				VTStack.bIsAdaptive == VTPageTableRead.IsAdaptive() &&
-				VTStack.AspectRatio == VTPageTableRead.AspectRatio &&
-				VTStack.PreallocatedStackTextureIndex == PreallocatedStackTextureIndex &&
-				VTStack.MaterialCacheTagStackIndex == MaterialCacheTagStackIndex &&
-				VTStack.MaterialCachePrimitiveId == MaterialCachePrimitiveId)
-			{
-				return VTStackIndex;
-			}
-		}
-
-		return INDEX_NONE;
-	}
-
-	int32 AcquireVTStackIndex(MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback, const int32 PreallocatedStackTextureIndex)
-	{
-		const int32 ExistingStackIndex = FindVTStackForPageTableRead(VTPageTableRead, PreallocatedStackTextureIndex);
-		if (ExistingStackIndex != INDEX_NONE)
-		{
-			FVTStackEntry& VTStack = VTStacks[ExistingStackIndex];
-			VTStack.bGenerateFeedback |= bGenerateFeedback;
-			VTStack.ReservedTextureSources.AddUnique(VTPageTableRead.TextureUniform);
-			return ExistingStackIndex;
-		}
-
-		// Add new VT stack entry
-		FVTStackEntry& VTStack = VTStacks.AddDefaulted_GetRef();
-		VTStack.MaterialCacheTagStackIndex = GetMaterialCacheVTStackTagIndex(VTPageTableRead.TextureUniform);
-		VTStack.MaterialCachePrimitiveId = GetMaterialCacheVTStackPrimitiveId(VTPageTableRead.TextureUniform);
-		VTStack.TexCoord = VTPageTableRead.TexCoord;
-		VTStack.bGenerateFeedback = bGenerateFeedback;
-		VTStack.AddressU = VTPageTableRead.AddressU;
-		VTStack.AddressV = VTPageTableRead.AddressV;
-		VTStack.MipValue = VTPageTableRead.MipValue;
-		VTStack.MipValueMode = VTPageTableRead.MipValueMode;
-		VTStack.bIsAdaptive = VTPageTableRead.IsAdaptive();
-		VTStack.AspectRatio = VTPageTableRead.AspectRatio;
-		VTStack.PreallocatedStackTextureIndex = PreallocatedStackTextureIndex;
-		VTStack.TypeKind = VTPageTableRead.TextureUniform->Type.GetKind();
-		VTStack.SourceTextureUniformIndirect = MIR::As<MIR::FIndirectVTFromCollection>(VTPageTableRead.TextureUniform);
-		VTStack.CanonicalRead = &VTPageTableRead;
-		VTStack.ReservedTextureSources.Add(VTPageTableRead.TextureUniform);
-
-		const int32 NewStackIndex = Module->GetCompilationOutput().UniformExpressionSet.AddVTStack(PreallocatedStackTextureIndex);
-		Module->AddVTStackTypeKind(VTStack.TypeKind);
-		return NewStackIndex;
-	}
-
-		// Repoints TextureRead's page table operand to the canonical read of the VT stack it would acquire, if one
-		// exists, so that a single page table load is emitted per VT stack. Must run before the operand is traversed
-		// and counted by the analysis, while the duplicate read has contributed nothing to the user bookkeeping.
-	void TryMergeVTPageTableRead(MIR::FTextureRead* TextureRead, MIR::EStage Stage)
-	{
-		if (!TextureRead->VTPageTable)
-		{
-			return;
-		}
-
-		MIR::FVTPageTableRead* PageTableRead = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
-		check(PageTableRead);
-
-		const int32 PreallocatedStackTextureIndex = GetPreallocatedVTStackTextureIndex(PageTableRead->TextureUniform);
-		const int32 VTStackIndex = FindVTStackForPageTableRead(*PageTableRead, PreallocatedStackTextureIndex);
-		if (VTStackIndex == INDEX_NONE)
-		{
-			// No matching stack with a free slot exists yet, this read will acquire or create one during its own analysis.
-			return;
-		}
-
-		FVTStackEntry& VTStack = VTStacks[VTStackIndex];
-		check(VTStack.CanonicalRead);
-
-		if (PageTableRead == VTStack.CanonicalRead)
-		{
-			// Already canonical. Refresh the stack feedback flag, since merges may have ORed bEnableFeedback
-			// onto this read after the stack flag was last updated in the pixel stage.
-			VTStack.bGenerateFeedback |= PageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
-			return;
-		}
-
-		if ((PageTableRead->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) != MIR::EValueFlags::None)
-		{
-			// This read was already traversed and counted by the analysis, repointing now would corrupt the
-			// NumUsers bookkeeping of its operands. Leave it as an independent read on the shared stack.
-			return;
-		}
-
-		if (PageTableRead->TexCoordDdx != VTStack.CanonicalRead->TexCoordDdx || PageTableRead->TexCoordDdy != VTStack.CanonicalRead->TexCoordDdy)
-		{
-			// The stack match key ignores explicit derivatives, but folding reads with different gradients into
-			// one page table load would change which derivatives drive the mip selection.
-			return;
-		}
-
-		VTStack.ReservedTextureSources.AddUnique(PageTableRead->TextureUniform);
-		VTStack.CanonicalRead->bEnableFeedback |= PageTableRead->bEnableFeedback;
-		VTStack.bGenerateFeedback |= PageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
-		TextureRead->VTPageTable = VTStack.CanonicalRead;
 	}
 
 	// Returns the index of the given texture in the material's referenced-textures array.
@@ -1177,28 +901,18 @@ struct MIR::Internal::FModuleAnalyzer
 		return Params.MaterialInterface->GetDefaultTextureIdx(TextureObject);
 	}
 
-	int32 RegisterTextureUniform(
-		FName Name,
-		UObject* TextureObject,
-		int32 TextureReferenceIndex,
-		EMaterialValueType TextureValueType,
-		int32 VTLayerIndex,
-		EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter,
-		int32 LayerIndex = INDEX_NONE,
-		EMaterialSamplerType InSamplerType = SAMPLERTYPE_MAX)
+	int32 RegisterTextureUniform(FName Name, UObject* TextureObject, int32 TextureReferenceIndex, MIR::FType TextureType, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, int32 LayerIndex = INDEX_NONE, EMaterialSamplerType InSamplerType = SAMPLERTYPE_MAX)
 	{
-		check(VTLayerIndex <= UINT8_MAX);
-
 		const FMaterialTextureParameterInfo TextureParameterInfo
 		{
 			.ParameterInfo            = { Name, Association, LayerIndex },
 			.TextureIndex             = TextureReferenceIndex,
 			.SamplerSource            = SSM_FromTextureAsset,
-			.VirtualTextureLayerIndex = (uint8)VTLayerIndex,
+			.VirtualTextureLayerIndex = UINT8_MAX,
 			.bResolvedHalfPrecision   = IsLDRSamplerType(InSamplerType) && !IsHDRTexture(TextureObject),
 		};
 
-		const EMaterialTextureParameterType ParamType = TextureMaterialValueTypeToParameterType(TextureValueType);
+		const EMaterialTextureParameterType ParamType = TextureTypeToParameterType(TextureType);
 		return Module->GetCompilationOutput().UniformExpressionSet.FindOrAddTextureParameter(ParamType, TextureParameterInfo);
 	}
 
@@ -1300,17 +1014,9 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureUniform_Analyze(MIR::FTextureUniform* TextureUniform)
 	{
-		if (TextureUniform->Type.IsMaterialCacheVirtualTexture())
+		if (TextureUniform->Type.IsUserType())
 		{
-			// No backing UTexture and no UB texture parameter (so we skip the check(AssetTexture) path below). The tag
-			// stack index was assigned at emit time; copy it onto the value here rather than at emit, where it would
-			// participate in -- and corrupt -- the emitter's value dedup key.
-			//
-			// This must precede the referenced-texture resolution below: the uniform is emitted with a null
-			// TextureObject, so that lookup yields INDEX_NONE and its guard would reject every material cache sample.
-			// Analysis_TextureReferenceIndex stays at its emit-time INDEX_NONE, which is correct, there is no
-			// referenced texture for the streaming markup to attribute a sample to.
-			TextureUniform->Analysis_UniformIndex = MIR::MaterialCacheGetUniformTagStackIndex(*Module, TextureUniform);
+			// User-defined resource protocols analyze their backing object through the owning extern.
 			return;
 		}
 
@@ -1323,38 +1029,31 @@ struct MIR::Internal::FModuleAnalyzer
 			return;
 		}
 
-		if (TextureUniform->Type.IsRuntimeVirtualTexture())
-		{
-			// RVT: layer index is baked by the asset. Forward SamplerType so RVT bindings get the same LDR/mediump classification as the sibling branches below
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, MCT_TextureVirtual, TextureUniform->VTLayerIndex, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
-			return;
-		}
 		if (TextureUniform->Type.IsSparseVolumeTexture())
 		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, MCT_SparseVolumeTexture, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
+			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, TextureUniform->Type, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 			return;
 		}
 
 		UTexture* AssetTexture = Cast<UTexture>(TextureUniform->Texture);
 		check(AssetTexture);
-		EMaterialValueType TextureValueType = AssetTexture->GetMaterialType();
-		if (TextureValueType == MCT_TextureVirtual && !TextureUniform->Type.IsVirtualTexture())
-		{
-			// Downgrade virtual texture to regular texture when virtual texture support is disabled.
-			TextureValueType = MCT_Texture2D;
-		}
-		if (TextureValueType == MCT_TextureExternal)
+		if (TextureUniform->Type.Is(MIR::ETypeKind::TextureExternal))
 		{
 			TextureUniform->Analysis_UniformIndex = RegisterTextureExternalUniform(AssetTexture, TextureReferenceIndex);
 		}
 		else
 		{
-			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, TextureValueType, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
+			TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(FName(TextureUniform->Name), TextureUniform->Texture, TextureReferenceIndex, TextureUniform->Type, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 		}
 	}
 
 	void TextureCollectionUniform_Analyze(MIR::FTextureCollectionUniform* TextureCollectionUniform)
 	{
+		if (TextureCollectionUniform->Type.IsUserType())
+		{
+			return;
+		}
+
 		UTextureCollection* Collection = TextureCollectionUniform->TextureCollection;
 		if (!Collection)
 		{
@@ -1373,22 +1072,14 @@ struct MIR::Internal::FModuleAnalyzer
 		FMaterialTextureCollectionParameterInfo Info;
 		Info.ParameterInfo = FMemoryImageMaterialParameterInfo(FName(TextureCollectionUniform->ParameterName), TextureCollectionUniform->Association, TextureCollectionUniform->LayerIndex);
 		Info.TextureCollectionIndex = TextureCollectionIndex;
-		Info.bIsVirtualCollection = TextureCollectionUniform->bIsVirtualCollection;
+		Info.bIsVirtualCollection = false;
 	#if WITH_EDITORONLY_DATA
 		Info.ShaderFrequencyMask = static_cast<EShaderFrequencyMask>(0);
 	#endif
 
 		FUniformExpressionSet& UES = Module->GetCompilationOutput().UniformExpressionSet;
 		TextureCollectionUniform->Analysis_UniformIndex = UES.FindOrAddTextureCollectionParameter(Info);
-		int32& TypePrefixCounter = TextureCollectionUniform->bIsVirtualCollection ? NextVirtualCollectionTypePrefix : NextNonVirtualCollectionTypePrefix;
-		TextureCollectionUniform->Analysis_TypePrefixIndex = TypePrefixCounter++;
-
-		if (TextureCollectionUniform->bIsVirtualCollection)
-		{
-			// The Material UB layout for virtual collections includes a packed-uniforms block whose presence is
-			// gated by this define. See IndirectVirtualTextureCommon.ush.
-			Module->AddIntegerEnvironmentDefine(FName(TEXT("TEXTURE_COLLECTION_PACKED_UNIFORMS")), 1);
-		}
+		TextureCollectionUniform->Analysis_TypePrefixIndex = NextCollectionTypePrefix++;
 	}
 
 	void PreshaderParameter_Analyze(MIR::FPreshaderParameter* Parameter)
@@ -1416,11 +1107,10 @@ struct MIR::Internal::FModuleAnalyzer
 		// Only int, float and LWC parameters supported for now
 		check(PrimitiveType.IsInteger() || PrimitiveType.IsAnyFloat());
 
-		// Get Preshader2 type, and if it's an RVT double parameter, convert its type as LWC.  These are never read by
-		// other non-uniforms, and so are directly stored as LWC by the op.
+		// Get the representation expected by the texture operation.
 		EPreshader2Type Preshader2Type = FPreshaderEmitter::ToPreshader2Type(PrimitiveType.ScalarKind);
 
-		if (Parameter->Opcode == EPreshader2Opcode::RuntimeVirtualTextureUniform && Preshader2Type == EPreshader2Type::Double)
+		if (Parameter->HasFlags(EValueFlags::PreshaderEncodeDoubleAsLWC) && Preshader2Type == EPreshader2Type::Double)
 		{
 			Preshader2Type = EPreshader2Type::LWC;
 		}
@@ -1429,10 +1119,9 @@ struct MIR::Internal::FModuleAnalyzer
 
 		const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, SourceAssociation, SourceLayerIndex };
 
-		// UniformIndex argument only applies for RuntimeVirtualTextureUniform, but it's harmless to pass it in regardless.
 		UE::Preshader2::EmitTextureOp(Preshader.Data, Parameter->Opcode,
 			Preshader2Type, (uint8)PrimitiveType.NumComponents(), (uint16)PreshaderIndex,
-			HashedSourceParameterInfo, Parameter->TextureIndex, Parameter->Payload.UniformIndex);
+			HashedSourceParameterInfo, Parameter->TextureIndex, Parameter->Payload.TextureOpData);
 	}
 
 	void SetMaterialOutput_Analyze(MIR::FSetMaterialOutput* SetMaterialOutput)
@@ -1471,6 +1160,17 @@ struct MIR::Internal::FModuleAnalyzer
 			.Extern_Internal = Extern,
 		};
 		Extern->Analyze(Context);
+	}
+
+	void Extern_PreAnalyze(MIR::FExtern* Extern)
+	{
+		MIR::FExternPreAnalysisContext Context;
+		Context.MaterialInterface = Params.MaterialInterface;
+		Context.Module = Module;
+		Context.BuildUserData = Params.BuildUserData;
+		Context.MetadataBuilder = Params.MetadataBuilder;
+		Context.Extern_Internal = Extern;
+		Extern->PreAnalyze(Context);
 	}
 
 	void GetVertexInterpolator_Analyze(MIR::FGetVertexInterpolator* GetVertexInterpolator)
@@ -1559,49 +1259,15 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureUniform_AnalyzeInStage(MIR::FTextureUniform* TextureUniform, MIR::EStage Stage)
 	{
-		if (TextureUniform->Type.IsMaterialCacheVirtualTexture())
+		if (TextureUniform->Type.IsUserType()
+			|| TextureUniform->Type.Is(MIR::ETypeKind::TextureExternal)
+			|| TextureUniform->Analysis_UniformIndex < 0)
 		{
-			// There is no UB texture parameter slot, so we do not call AddTextureShaderFrequencyMask. Only the vertex-stage
-			// usage matters -- it drives whether the tag's page-table uniform is included in the compact VS uniform buffer
-			// (ports the legacy VS frequency fixup). Pixel/compute leave the mask at 0 for byte parity of the serialized mask.
-			// The index is INDEX_NONE for a uniform whose tag stack was never registered at emit time, which must not index
-			// MaterialCacheTagStacks. Note the asset-backed path below does not guard its own Analysis_UniformIndex: an
-			// asset-backed uniform always has a UB parameter slot by the time it is analyzed, whereas an unregistered tag
-			// stack is reachable here because MaterialCacheGetUniformTagStackIndex is documented to return INDEX_NONE.
-			const int32 TagStackIndex = TextureUniform->GetMaterialCacheTagStackIndex();
-			if (Stage == MIR::Stage_Vertex && TagStackIndex != INDEX_NONE)
-			{
-				Module->GetCompilationOutput().UniformExpressionSet.AddMaterialCacheTagStackShaderFrequencyMask(
-					TagStackIndex,
-					StageToShaderFrequencyMask(Stage)
-				);
-			}
 			return;
-		}
-
-		if (TextureUniform->Analysis_UniformIndex < 0)
-		{
-			// TextureUniform_Analyze reported an error and never registered this uniform.
-			return;
-		}
-
-		EMaterialTextureParameterType ParamType;
-		switch (TextureUniform->Type.GetKind())
-		{
-			case MIR::ETypeKind::Texture2D:			    ParamType = EMaterialTextureParameterType::Standard2D;   break;
-			case MIR::ETypeKind::TextureCube:		    ParamType = EMaterialTextureParameterType::Cube;         break;
-			case MIR::ETypeKind::Texture2DArray:	    ParamType = EMaterialTextureParameterType::Array2D;      break;
-			case MIR::ETypeKind::TextureCubeArray:	    ParamType = EMaterialTextureParameterType::ArrayCube;    break;
-			case MIR::ETypeKind::Texture3D:			    ParamType = EMaterialTextureParameterType::Volume;       break;
-			case MIR::ETypeKind::SparseVolumeTexture:   ParamType = EMaterialTextureParameterType::SparseVolume; break;
-			case MIR::ETypeKind::VirtualTexture:	    ParamType = EMaterialTextureParameterType::Virtual;      break;
-			case MIR::ETypeKind::RuntimeVirtualTexture: ParamType = EMaterialTextureParameterType::Virtual;      break;
-			default:
-				return;
 		}
 
 		Module->GetCompilationOutput().UniformExpressionSet.AddTextureShaderFrequencyMask(
-			ParamType,
+			TextureTypeToParameterType(TextureUniform->Type),
 			TextureUniform->Analysis_UniformIndex,
 			StageToShaderFrequencyMask(Stage)
 		);
@@ -1609,7 +1275,7 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureCollectionUniform_AnalyzeInStage(MIR::FTextureCollectionUniform* TextureCollectionUniform, MIR::EStage Stage)
 	{
-		if (TextureCollectionUniform->Analysis_UniformIndex < 0)
+		if (TextureCollectionUniform->Type.IsUserType() || TextureCollectionUniform->Analysis_UniformIndex < 0)
 		{
 			return;
 		}
@@ -1619,77 +1285,34 @@ struct MIR::Internal::FModuleAnalyzer
 		);
 	}
 
-	void VTPageTableRead_AnalyzeInStage(MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
-	{
-		check(VTPageTableRead->TextureUniform);
-
-		// Only support GPU feedback from pixel shader
-		const bool bGenerateFeedback = VTPageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
-
-		const int32 PreallocatedStackTextureIndex = GetPreallocatedVTStackTextureIndex(VTPageTableRead->TextureUniform);
-		const int32 VTStackIndex = AcquireVTStackIndex(*VTPageTableRead, bGenerateFeedback, PreallocatedStackTextureIndex);
-		VTPageTableRead->VTStackIndex = VTStackIndex;
-
-		// Mark the VT stack as used in this stage. The per-layer texture parameter bindings and frequency masks
-		// are pushed by the texture reads that consume this page table result (see TextureRead_AnalyzeInStage),
-		// since multiple reads with different textures may share this one page table read.
-		EShaderFrequencyMask const FrequencyMask = StageToShaderFrequencyMask(Stage);
-		Module->GetCompilationOutput().UniformExpressionSet.AddVTStackShaderFrequencyMask(VTStackIndex, FrequencyMask);
-	}
-
-	void TextureRead_AnalyzeInStage(MIR::FTextureRead* TextureRead, MIR::EStage Stage)
+	void TextureRead_AnalyzeInStage(MIR::FTextureRead*, MIR::EStage Stage)
 	{
 		Module->AddEstimatedTextureSamples(Stage, 1);
-
-		// Only virtual texture reads need per-stage analysis: they bind their physical texture parameter and
-		// claim a layer on the VT stack acquired by their page table read operand.
-		if (!TextureRead->VTPageTable)
-		{
-			return;
-		}
-
-		MIR::FVTPageTableRead const* VTPageTableRead = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
-		check(VTPageTableRead);
-
-		// Binding info comes from this read's own texture, which may differ from the page table read's texture
-		// when multiple reads share one canonical page table read.
-		FVTSourceBindingInfo BindingInfo;
-		PopulateVTSourceBindingInfo(TextureRead->TextureUniform, BindingInfo);
-
-		// Operands are analyzed before the instructions using them, so the page table read's stack index is valid here.
-		const int32 VTStackIndex = VTPageTableRead->VTStackIndex;
-
-		FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
-
-		EShaderFrequencyMask const FrequencyMask = StageToShaderFrequencyMask(Stage);
-		if (BindingInfo.TextureUniformIndex != INDEX_NONE)
-		{
-			UniformExpressionSet.AddTextureShaderFrequencyMask(EMaterialTextureParameterType::Virtual, BindingInfo.TextureUniformIndex, FrequencyMask);
-		}
-
-		if (BindingInfo.PreknownLayerIndex != INDEX_NONE && BindingInfo.TextureUniformIndex != INDEX_NONE)
-		{
-			// RVT case: the layer index in the VT stack is pre-baked by the asset.
-			TextureRead->VTPageTableIndex = BindingInfo.PreknownPageTableIndex;
-			UniformExpressionSet.SetVTLayer(VTStackIndex, BindingInfo.PreknownLayerIndex, BindingInfo.TextureUniformIndex);
-		}
-		else if (BindingInfo.TextureUniformIndex != INDEX_NONE)
-		{
-			// Asset virtual texture case: assign or reuse a layer for this texture parameter.
-			int32 AcquiredVTLayerIndex = UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(BindingInfo.TextureUniformIndex);
-			if (AcquiredVTLayerIndex == INDEX_NONE)
-			{
-				AcquiredVTLayerIndex = UniformExpressionSet.AddVTLayer(VTStackIndex, BindingInfo.TextureUniformIndex);
-			}
-			TextureRead->VTPageTableIndex = AcquiredVTLayerIndex;
-		}
-		else
-		{
-			TextureRead->VTPageTableIndex = 0;
-		}
 	}
 
-		// Performs stage-agnostic analysis on the given value.
+	// Performs pre-analysis on the given value before its arguments are traversed.
+	void PreAnalyze(MIR::FValue* Value)
+	{
+		check(!Value->HasFlags(MIR::EValueFlags::Analysis_PreAnalyzed));
+		Value->SetFlags(MIR::EValueFlags::Analysis_PreAnalyzed);
+
+		#define EXPAND_CASE(ValueType) \
+			case MIR::VK_##ValueType: \
+			{ \
+				ValueType##_PreAnalyze(static_cast<MIR::F##ValueType*>(Value)); \
+				break; \
+			}
+
+		switch (Value->Kind)
+		{
+			EXPAND_CASE(Extern);
+			default: break;
+		}
+
+		#undef EXPAND_CASE
+	}
+
+	// Performs stage-agnostic analysis on the given value.
 	void Analyze(MIR::FValue* Value)
 	{
 		#define EXPAND_CASE(ValueType) \
@@ -1744,7 +1367,6 @@ struct MIR::Internal::FModuleAnalyzer
 			EXPAND_CASE(Call);
 			EXPAND_CASE(TextureUniform);
 			EXPAND_CASE(TextureCollectionUniform);
-			EXPAND_CASE(VTPageTableRead);
 			EXPAND_CASE(TextureRead);
 			default: break;
 		}
@@ -1779,7 +1401,7 @@ struct MIR::Internal::FModuleAnalyzer
 	// Commit path (all deps resolved): pops the entry, then for the components newly added in this iteration:
 	//   - propagates dependency graph properties into the consumer's Linkage[EntryPoint].GraphProperties.
 	//   - bumps each dependency's Linkage[EntryPoint].NumUsers by one per emitted use edge.
-	//   - runs Analyze() once per value and AnalyzeInStage() once per (value, stage).
+//   - runs PreAnalyze() and Analyze() once per value and AnalyzeInStage() once per (value, stage).
 	//   - folds the visited components into this value's live mask in this entry point.
 	//
 	// Per-iteration accounting: aggregate Composite (and other HasPerComponentUses kinds) re-contributes uses on
@@ -1828,12 +1450,9 @@ struct MIR::Internal::FModuleAnalyzer
 			return;
 		}
 
-		// Virtual texture reads repoint their page table operand onto the owning VT stack's canonical read
-		// before the operand is pushed and counted, so duplicate page table loads for the same stack are
-		// never traversed, linked, or lowered.
-		if (MIR::FTextureRead* TextureRead = MIR::As<MIR::FTextureRead>(TopValue))
+		if (!TopValue->HasFlags(MIR::EValueFlags::Analysis_PreAnalyzed))
 		{
-			TryMergeVTPageTableRead(TextureRead, Stage);
+			PreAnalyze(TopValue);
 		}
 
 		// For each use this value has in current stage, make sure the use components we're interested in
@@ -1979,9 +1598,9 @@ struct MIR::Internal::FModuleAnalyzer
 	//   - NumUsers           : edge count the link step will tick down via NumProcessedUsers.
 	//   - GraphProperties    : OR-merge of dependency-side graph properties (PixelStageOnly, ReadsPixelNormal, ...).
 	//
-	// It also runs the per-kind analyzer hooks: Analyze() once per value (across all entry points) and
+	// It also runs the per-kind analyzer hooks: PreAnalyze() and Analyze() once per value (across all entry points) and
 	// AnalyzeInStage() once per (value, stage). Hooks are responsible for any sidecar state needed by later
-	// phases: uniform parameter registration, preshader emission, virtual-texture stack setup, etc.
+	// phases: uniform parameter registration, preshader emission, and feature-owned side effects.
 	//
 	// Returns whether the module is still valid (no fatal errors were raised by the analysis).
 	bool Step_AnalyzeLiveGraphValues()
@@ -2237,7 +1856,7 @@ struct MIR::Internal::FModuleAnalyzer
 				}
 
 				// Texture-resource operands are handled only by FTextureRead, during forward propagation.
-				if (Operand->Type.IsTexture() || Operand->Type.IsRuntimeVirtualTexture() || Operand->Type.IsSparseVolumeTexture())
+				if (Operand->Type.IsTexture() || Operand->Type.IsSparseVolumeTexture())
 				{
 					continue;
 				}
@@ -2575,15 +2194,6 @@ struct MIR::Internal::FModuleAnalyzer
 		// EstimatedNumTextureSamplesVS/PS are uint16 so clamp for pathological case.
 		CompilationOutput.EstimatedNumTextureSamplesVS = (uint16)FMath::Clamp(Module->Statistics.EstimatedTextureSamplesVS, 0, (int32)MAX_uint16);
 		CompilationOutput.EstimatedNumTextureSamplesPS = (uint16)FMath::Clamp(Module->Statistics.EstimatedTextureSamplesPS, 0, (int32)MAX_uint16);
-
-		// NumVirtualTextureFeedbackRequests / EstimatedNumVirtualTextureLookups
-		int32 NumVirtualTextureFeedbackRequests = 0;
-		for (const FVTStackEntry& VTStack : VTStacks)
-		{
-			NumVirtualTextureFeedbackRequests += VTStack.bGenerateFeedback ? 1 : 0;
-		}
-		CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
-		CompilationOutput.EstimatedNumVirtualTextureLookups = VTStacks.Num();
 
 		// Simple on/off flags depending on whether a non-default value is set to some material property
 		CompilationOutput.bUsesWorldPositionOffset  = MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);

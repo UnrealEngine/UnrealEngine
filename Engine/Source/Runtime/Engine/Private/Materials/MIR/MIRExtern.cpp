@@ -35,6 +35,19 @@ void FExternAnalysisContext::AddGraphProperties(MIR::EGraphProperties GraphPrope
 	Extern_Internal->SetGraphProperties(GraphProperties);
 }
 
+MIR::FValue* FExternAnalysisContext::GetArgument(int32 Index) const
+{
+	return Extern_Internal->GetArguments()[Index];
+}
+
+void FExternPreAnalysisContext::SetArgument(int32 Index, MIR::FValue* Value)
+{
+	check(Value);
+	TConstArrayView<MIR::FValue*> Arguments = Extern_Internal->GetArguments();
+	check(Arguments.IsValidIndex(Index));
+	Extern_Internal->Impl->SetArgument(Extern_Internal, Index, Value);
+}
+
 bool FExternAnalysisContext::CheckStage(EStage Stage, EStageMask AllowedStages, const TCHAR* DebugName)
 {
 	if ((1 << (uint32)Stage) & (uint32)AllowedStages)
@@ -61,6 +74,13 @@ FExternFromMaterialDecl::FExternFromMaterialDecl(const FMaterialExternalCodeDecl
 {
 }
 
+FExternFromMaterialDecl::FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration, MIR::FType ReturnType)
+	: Name{ Declaration->Name }
+	, Declaration{ Declaration }
+	, ReturnTypeOverride{ ReturnType }
+{
+}
+
 FExternFromMaterialDecl::FExternFromMaterialDecl(FName InName) 
 	: Name { InName }
 {
@@ -72,7 +92,7 @@ MIR::FExternInfo FExternFromMaterialDecl::GetInfo() const
 	MIR::FExternInfo Info = { .Name = TEXTVIEW("ExternFromMaterialDecl") };
 	if (Declaration)
 	{
-		Info.Type             = FType::FromMaterialValueType(Declaration->GetReturnTypeValue());
+		Info.Type             = ReturnTypeOverride.IsPoison() ? FType::FromMaterialValueType(Declaration->GetReturnTypeValue()) : ReturnTypeOverride;
 		Info.DifferentialType = Info.Type;
 		// Use ForceInline because the ReturnType does not describe these declarations precisely enough to assume that we can declare a local of the type.
 		Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::ForceInline : MIR::EExternFlags::None;
@@ -189,6 +209,7 @@ void FExternFromMaterialDecl::CopyTo(FExternFromMaterialDecl& Other) const
 {
 	Other.Name = Name;
 	Other.Declaration = Declaration;
+	Other.ReturnTypeOverride = ReturnTypeOverride;
 }
 
 //------------------------------------------------------------------------

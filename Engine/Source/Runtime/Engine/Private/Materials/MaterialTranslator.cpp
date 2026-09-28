@@ -22,6 +22,8 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRModuleGeneration.h"
 #include "Materials/MIR/MIRUserData.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/BufferArchive.h"
@@ -96,7 +98,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x4B1E7AC9, 0x3D62F805, 0x9A07C41E, 0xE28B5D36);
+static FGuid const GMaterialIRTranslationDDCVersion(0x0A91F935, 0xD890465C, 0x8AFB0B53, 0xE2C6C327);
 
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
@@ -161,6 +163,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 
 	UMaterialInterface* MaterialInterface = Params.Material->GetMaterialInterface();
 
+	// Gather the custom output expressions from the material.
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
 	Params.Material->GatherCustomOutputExpressions(CustomOutputExpressions);
 
@@ -169,9 +172,17 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 	FMemStackBase SharedAllocator;
 	MIR::FUserData UserData { SharedAllocator };
 	MIR::FMetadataBuilder MetadataBuilder;
+	MIR::FEmitter Emitter;
 	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
 
+	// Executed immediately after the material expression is built into the MIR graph.
+	auto PostBuildCallback = [&OutModule](MIR::FEmitter& PostBuildEmitter)
+	{
+		MaterialToMIR::VirtualTexture::PostBuild(PostBuildEmitter, OutModule);
+	};
+
 	MIR::FBuildModuleParams BuildParams = {
+		.Emitter = &Emitter,
 		.MaterialInterface = MaterialInterface,
 		.ShaderPlatform = Params.Material->GetShaderPlatform(),
 		.TargetPlatform = Params.TargetPlatform,
@@ -179,6 +190,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.QualityLevel = Params.QualityLevel,
 		.BlendMode = Params.Material->GetBlendMode(),
 		.StaticParameters = Params.StaticParameters,
+		.TargetInsights = Params.TargetInsights,
 		.PreviewExpression = Params.PreviewExpression,
 		.PreviewOutputIndex = Params.PreviewOutputIndex,
 		.Profile = MaterialInterface->GetTranslatorProfile(),
@@ -186,12 +198,11 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
 		.bValidationMode = Params.bValidationMode,
 		.CustomOutputExpressions = MoveTemp(CustomOutputExpressions),
+		.Temporary_PostBuildCallback = PostBuildCallback,
 		.MetadataBuilder = &MetadataBuilder,
 		.SubstrateTranslatorData = &SubstrateTranslatorData,
 		.UserData = &UserData,
 	};
-
-	BuildParams.TargetInsights = Params.TargetInsights;
 
 	// Errors produced by either half end up in OutModule and are forwarded to the Out* arrays above; the caller sees false and inspects them.
 	auto ForwardModuleErrors = [&Params, &OutModule]
@@ -249,6 +260,9 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		ForwardModuleErrors();
 		return false;
 	}
+
+	// Record virtual texture feedback and lookup counts from the analyzed graph.
+	MaterialToMIR::VirtualTexture::PostAnalysis(OutModule);
 
 	OutCompilationOutput = OutModule.GetCompilationOutput();
 	return true;

@@ -215,9 +215,7 @@ void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter
 	}
 	UTexture* SafeTexture = ParameterMetadata.Value.Texture ? ParameterMetadata.Value.Texture : Texture.Get();
 	const FName ParamName = GetParameterName();
-	MIR::FValueRef TextureValue = (SafeTexture && SafeTexture->GetMaterialType() == MCT_TextureVirtual)
-		? Em.VirtualTextureUniform(ParamName, SafeTexture, SamplerType)
-		: Em.TextureUniform(ParamName, SafeTexture, SamplerType);
+	MIR::FValueRef TextureValue = MaterialToMIR::EmitTextureUniform(Em, ParamName, SafeTexture, SamplerType);
 	UE_MIR_CHECK(Em, TextureValue);
 
 	MIR::FValueRef Coords = Coordinates.GetTracedInput().Expression
@@ -263,7 +261,7 @@ void UMaterialExpressionMaterialXTextureSampleParameterBlur::Build(MIR::FEmitter
 		{
 			MIR::FValueRef Offset = Em.Multiply(SampleSize, Em.ConstantFloat2({ float(Col), float(Row) }));
 			MIR::FValueRef SampleUV = Em.Add(Offset, Coords);
-			MIR::FValueRef Sample = Em.TextureSample(TextureValue, SampleUV, AutomaticViewMipBias != 0, SampleAttributes);
+			MIR::FValueRef Sample = MaterialToMIR::EmitTextureSample(Em, TextureValue, SampleUV, AutomaticViewMipBias != 0, SampleAttributes);
 			Result = Em.Add(Result, Em.Multiply(Em.ConstantFloat(Kernel[KernelIndex++]), Sample));
 		}
 	}

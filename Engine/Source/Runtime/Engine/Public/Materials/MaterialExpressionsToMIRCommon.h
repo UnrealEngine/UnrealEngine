@@ -9,6 +9,8 @@
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 
+class UObject;
+class UTexture;
 class UTextureCollection;
 
 #define UE_API ENGINE_API
@@ -16,10 +18,78 @@ class UTextureCollection;
 namespace MaterialToMIR
 {
 
+// Maps a material value type to MIR, including feature-owned user types.
+UE_API MIR::FType MIRTypeFromMaterialValueType(EMaterialValueType Type);
+
 // Inverse of MIR::FType::FromMaterialValueType. Returns the EMaterialValueType that best matches the given MIR type,
 // or MCT_Unknown when no exact mapping exists. Useful when an MIR value has no backing UObject (e.g. textures produced
 // by an FExtern) and the legacy material API still needs an EMaterialValueType.
 UE_API EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type);
+
+// Returns the material value type represented by a texture object.
+UE_API EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject);
+
+// Returns the texture object represented by a texture value, when one exists.
+UE_API UObject* GetTextureObject(MIR::FValueRef Value);
+
+// Returns the uniform texture reference represented by a texture value.
+UE_API MIR::FValueRef GetTextureUniformValue(MIR::FValueRef Value);
+
+// Returns the uniform texture reference while preserving side effects.
+UE_API MIR::FValueRef GetTextureUniformValue(MIR::FEmitter& Em, MIR::FValueRef Value);
+
+// Returns the texture reference index assigned during analysis.
+UE_API int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value);
+
+// Emits the texture representation selected for the supplied texture object.
+UE_API MIR::FValueRef EmitTextureUniform(MIR::FEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
+
+// Gathers a channel from the material texture implementation selected by Texture's type.
+[[nodiscard]] UE_API MIR::FValueRef EmitTextureGather(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+
+// Samples the material texture implementation selected by Texture's type.
+[[nodiscard]] UE_API MIR::FValueRef EmitTextureSample(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+
+// Samples an explicit mip from the material texture implementation selected by Texture's type.
+[[nodiscard]] UE_API MIR::FValueRef EmitTextureSampleLevel(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+
+// Samples with a mip bias from the material texture implementation selected by Texture's type.
+[[nodiscard]] UE_API MIR::FValueRef EmitTextureSampleBias(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+
+// Samples with explicit gradients from the material texture implementation selected by Texture's type.
+[[nodiscard]] UE_API MIR::FValueRef EmitTextureSampleGrad(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+
+// Adapts a texture value to the resource ABI used by custom HLSL.
+UE_API MIR::FValueRef EmitCustomHLSLTextureInput(MIR::FEmitter& Em, MIR::FValueRef Value);
+
+// Emits the representation selected for the supplied texture collection.
+UE_API MIR::FValueRef EmitTextureCollection(MIR::FEmitter& Em, FName Name, UTextureCollection* TextureCollection);
+
+// Selects a typed texture from a texture collection.
+UE_API MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType);
+
+// Returns the runtime element count of a texture collection.
+UE_API MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueRef Collection);
+
+// Resolves a material declaration extern with its frontend-owned MIR return type.
+UE_API MIR::FExternFromMaterialDecl MakeExternFromMaterialDecl(FName Name);
+
+// Emits a zero-argument material declaration implemented by a feature module, or returns null when unhandled.
+UE_API MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FName Name);
+
+template <typename... TArguments>
+requires (std::same_as<TArguments, MIR::FValueRef> && ...)
+MIR::FValueRef EmitExternFromMaterialDecl(MIR::FEmitter& Em, FName Name, TArguments... Arguments)
+{
+	if constexpr (sizeof...(Arguments) == 0)
+	{
+		if (MIR::FValueRef Value = TryEmitFeatureOwnedExternFromMaterialDecl(Em, Name))
+		{
+			return Value;
+		}
+	}
+	return Em.Extern(MakeExternFromMaterialDecl(Name), Arguments...);
+}
 
 // Maps a MIR analysis stage to its EShaderFrequency mask bit, for recording which shader stages reference a uniform.
 UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);

@@ -44,6 +44,9 @@ struct FExternAnalysisContext
 	// intrinsic properties of the extern that hold regardless of which entry point reaches it.
 	void AddGraphProperties(MIR::EGraphProperties GraphProperties);
 
+	// Returns one of the extern's value arguments.
+	UE_API MIR::FValue* GetArgument(int32 Index) const;
+
 	// Utility function that checks whether the given Stage is within an allowed stages mask.
 	// If not, it adds an error to the module, using DebugName for reference.
 	bool CheckStage(EStage Stage, EStageMask AllowedStages, const TCHAR* DebugName);
@@ -58,6 +61,13 @@ struct FExternAnalysisContext
 	{
 		Error(FString::Printf(Format, Args...));
 	}
+};
+
+// Collection of state passed to an extern before its arguments are traversed by analysis.
+struct FExternPreAnalysisContext : FExternAnalysisContext
+{
+	// Sets one of the extern's value arguments.
+	UE_API void SetArgument(int32 Index, MIR::FValue* Value);
 };
 
 // Set of user-provided flags used by extern instructions.
@@ -101,6 +111,14 @@ enum class EExternFlags : uint8
 
 ENUM_CLASS_FLAGS(EExternFlags);
 
+// Controls an extern's output precision when no explicit precision was requested.
+enum class EExternOutputPrecision : uint8
+{
+	Inherit,
+	Half,
+	Full,
+};
+
 // For convenience, this const array view of const MIR values is intended to represent the
 // IR value arguments passed to an Extern instruction.
 using FExternArgs = TConstArrayView<const FValue*>;
@@ -124,6 +142,12 @@ struct FExternInfo
 
 	// Number of texture samplers this extern consumes.
 	int32 EstimatedTextureSamples = 0;
+
+	// Inherit uses the normal operand-driven rules; Half and Full isolate the output from operand precision.
+	EExternOutputPrecision OutputPrecision = EExternOutputPrecision::Inherit;
+
+	// Bit i marks argument i as a texture coordinate or derivative for full-precision coordinate propagation.
+	uint32 TextureCoordinateArgumentMask = 0;
 };
 
 // This concept represents the static interface of a user-specified extern instruction definition.
@@ -147,6 +171,10 @@ struct FExternInfo
 //     // or by adding new shader environment defines, this is the method to put your logic in.
 //     // If you detect any invalid usage, you can push errors to the Module using the `::AddError()` method.
 //     void Analyze(FExternAnalysisContext& Context);
+//
+//     // Optional. Invoked once before the extern's arguments are traversed.
+//     // This can canonicalize or otherwise replace arguments through Context.SetArgument().
+//     void PreAnalyze(FExternPreAnalysisContext& Context);
 //
 //     // Optional. This method is invoked immediately after `Analyze`. The difference with `Analyze` is that
 //     // this method is invoked once for each shader stage (vertex, pixel, compute) this extern instruction
@@ -268,6 +296,13 @@ concept CExternHasAnalyze = requires(T& Self, FExternAnalysisContext& Context)
 
 // See CExternDefinition
 template<typename T>
+concept CExternHasPreAnalyze = requires(T& Self, FExternPreAnalysisContext& Context)
+{
+	{ Self.PreAnalyze(Context) } -> std::same_as<void>;
+};
+
+// See CExternDefinition
+template<typename T>
 concept CExternHasAnalyzeInStage = requires(T& Self, FExternAnalysisContext& Context, EStage Stage)
 {
 	{ Self.AnalyzeInStage(Context, Stage) } -> std::same_as<void>;
@@ -291,8 +326,12 @@ struct FExternFromMaterialDecl
 	// Note: If the given name does not map to any existing declaration, this will be null.
 	const FMaterialExternalCodeDeclaration* Declaration;
 
+	// Optional caller-supplied return type for declarations whose type is defined outside MIR.
+	MIR::FType ReturnTypeOverride{};
+
 	// Implementation of the CExternDefinition concept.
 	UE_API FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration);
+	UE_API FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration, MIR::FType ReturnType);
 	UE_API FExternFromMaterialDecl(FName Name);
 	UE_API MIR::FExternInfo GetInfo() const;
 	UE_API void Analyze(FExternAnalysisContext& Context);

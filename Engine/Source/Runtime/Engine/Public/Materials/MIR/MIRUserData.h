@@ -89,6 +89,10 @@ struct FUserData
 	template <typename T>
 	T* Get(FName Name = {});
 
+	// Const overload of Get<T>() for read-only user data access.
+	template <typename T>
+	const T* Get(FName Name = {}) const;
+
 	// Returns the stored value at (Name, T), or DefaultValue if absent or registered with a different type.
 	// DefaultValue is taken by value so lvalues and rvalues both work; it is MoveTemp'd into the
 	// return slot when no entry exists. For primitives and small types this lowers to plain copies.
@@ -197,6 +201,17 @@ T* FUserData::Get(FName Name)
 	if (MIR::Find(Data, TPair<FName, uintptr_t>{ Name, MIR::GetTypeToken<T>() }, Found))
 	{
 		return static_cast<T*>(Found);
+	}
+	return nullptr;
+}
+
+template <typename T>
+const T* FUserData::Get(FName Name) const
+{
+	void* Found;
+	if (MIR::Find(Data, TPair<FName, uintptr_t>{ Name, MIR::GetTypeToken<T>() }, Found))
+	{
+		return static_cast<const T*>(Found);
 	}
 	return nullptr;
 }

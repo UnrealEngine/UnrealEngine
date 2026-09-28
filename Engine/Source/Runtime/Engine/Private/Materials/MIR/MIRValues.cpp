@@ -3,13 +3,13 @@
 #include "Materials/MIR/MIRValues.h"
 
 #include "Engine/Texture.h"
+#include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Misc/MemStack.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
-#include "VT/RuntimeVirtualTexture.h"
 #include "Shader/Preshader2.h"
 
 #if WITH_EDITOR
@@ -44,11 +44,8 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_PrecisionCast: return TEXT("PrecisionCast");
 		case VK_ApplyAddressMode: return TEXT("ApplyAddressMode");
 		case VK_TextureRead: return TEXT("TextureRead");
-		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
 		case VK_TextureFromCollection: return TEXT("TextureFromCollection");
-		case VK_IndirectVTFromCollection: return TEXT("IndirectVTFromCollection");
 		case VK_TextureCollectionCount: return TEXT("TextureCollectionCount");
-		case VK_MaterialCacheTextureBinding: return TEXT("MaterialCacheTextureBinding");
 		case VK_Extern: return TEXT("Extern");
 		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
 		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
@@ -151,11 +148,8 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_PrecisionCast: return sizeof(FPrecisionCast);
 		case VK_ApplyAddressMode: return sizeof(FApplyAddressMode);
 		case VK_TextureRead: return sizeof(FTextureRead);
-		case VK_VTPageTableRead: return sizeof(FVTPageTableRead);
 		case VK_TextureFromCollection: return sizeof(FTextureFromCollection);
-		case VK_IndirectVTFromCollection: return sizeof(FIndirectVTFromCollection);
 		case VK_TextureCollectionCount: return sizeof(FTextureCollectionCount);
-		case VK_MaterialCacheTextureBinding: return sizeof(FMaterialCacheTextureBinding);
 		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
 		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
 		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
@@ -259,28 +253,10 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->TextureUniform, FTextureRead::NumStaticUses };
 		}
 
-		case VK_VTPageTableRead:
-		{
-			auto This = static_cast<const FVTPageTableRead*>(this);
-			return { &This->TextureUniform, FVTPageTableRead::NumStaticUses };
-		}
-
 		case VK_TextureFromCollection:
 		{
 			auto This = static_cast<const FTextureFromCollection*>(this);
 			return { &This->Collection, FTextureFromCollection::NumStaticUses };
-		}
-
-		case VK_IndirectVTFromCollection:
-		{
-			auto This = static_cast<const FIndirectVTFromCollection*>(this);
-			return { &This->Collection, FIndirectVTFromCollection::NumStaticUses };
-		}
-
-		case VK_MaterialCacheTextureBinding:
-		{
-			auto This = static_cast<const FMaterialCacheTextureBinding*>(this);
-			return { &This->TextureUniform, FMaterialCacheTextureBinding::NumStaticUses };
 		}
 
 		case VK_TextureCollectionCount:
@@ -787,62 +763,59 @@ bool FValue::EqualsConstant(FVector4f TestValue) const
 	}
 }
 
+FValue* FValue::GetUnderlyingValue()
+{
+	FValue* Value = this;
+	while (FSideEffect* SideEffect = Value->As<FSideEffect>())
+	{
+		Value = SideEffect->PassthroughValue;
+	}
+	return Value;
+}
+
+const FValue* FValue::GetUnderlyingValue() const
+{
+	const FValue* Value = this;
+	while (const FSideEffect* SideEffect = Value->As<FSideEffect>())
+	{
+		Value = SideEffect->PassthroughValue;
+	}
+	return Value;
+}
+
 UObject* FValue::GetTextureObject() const
 {
-	if (const FTextureUniform* Uniform = As<FTextureUniform>())
+	if (const FTextureUniform* Uniform = GetUnderlyingValue()->As<FTextureUniform>())
 	{
 		return Uniform->Texture;
-	}
-	if (const FSideEffect* SideEffect = As<FSideEffect>())
-	{
-		return SideEffect->PassthroughValue->GetTextureObject();
 	}
 	return nullptr;
 }
 
 const FTextureUniform* FValue::GetTextureUniform() const
 {
-	if (const FTextureUniform* Uniform = As<FTextureUniform>())
-	{
-		return Uniform;
-	}
-	if (const FSideEffect* SideEffect = As<FSideEffect>())
-	{
-		return SideEffect->PassthroughValue->GetTextureUniform();
-	}
-	if (const FMaterialCacheTextureBinding* Binding = As<FMaterialCacheTextureBinding>())
-	{
-		return Binding->TextureUniform->GetTextureUniform();
-	}
-	return nullptr;
+	return GetUnderlyingValue()->As<FTextureUniform>();
 }
 
 int32 FValue::GetUniformIndex() const
 {
-	if (const MIR::FPrimitiveUniform* Uniform = As<MIR::FPrimitiveUniform>())
+	const FValue* Value = GetUnderlyingValue();
+	if (const MIR::FPrimitiveUniform* Uniform = Value->As<MIR::FPrimitiveUniform>())
 	{
 		return Uniform->Analysis_UniformIndex;
 	}
-	if (const MIR::FTextureUniform* Uniform = As<MIR::FTextureUniform>())
+	if (const MIR::FTextureUniform* Uniform = Value->As<MIR::FTextureUniform>())
 	{
 		return Uniform->Analysis_UniformIndex;
-	}
-	if (const MIR::FSideEffect* SideEffect = As<MIR::FSideEffect>())
-	{
-		return SideEffect->PassthroughValue->GetUniformIndex();
 	}
 	return INDEX_NONE;
 }
 
 int32 FValue::GetTextureReferenceIndex() const
 {
-	if (const MIR::FTextureUniform* Uniform = As<MIR::FTextureUniform>())
+	if (const MIR::FTextureUniform* Uniform = GetUnderlyingValue()->As<MIR::FTextureUniform>())
 	{
 		return Uniform->Analysis_TextureReferenceIndex;
-	}
-	if (const MIR::FSideEffect* SideEffect = As<MIR::FSideEffect>())
-	{
-		return SideEffect->PassthroughValue->GetTextureReferenceIndex();
 	}
 	return INDEX_NONE;
 }
@@ -867,8 +840,9 @@ bool ConsumerImposesPrecisionOnOperands(const FValue* Consumer)
 	switch (Consumer->Kind)
 	{
 		case VK_TextureRead:
-		case VK_VTPageTableRead:
 			return false;
+		case VK_Extern:
+			return static_cast<const FExtern*>(Consumer)->GetInfo().OutputPrecision == EExternOutputPrecision::Inherit;
 		default:
 			return true;
 	}

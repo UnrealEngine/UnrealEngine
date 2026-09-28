@@ -6,7 +6,6 @@
 
 #include "Algo/Reverse.h"
 #include "Containers/ArrayView.h"
-#include "Materials/MIR/MIRMaterialCache.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRValues.h"
@@ -131,12 +130,20 @@ struct MIR::Internal::FModuleBuilder
 	FModuleBuilder(const FBuildModuleParams& InParams, FModule& InModule)
 		: Params(InParams)
 		, Module(&InModule)
+		, Emitter(*InParams.Emitter)
 		, ContextAllocator(InParams.UserData->Allocator)
 	{
 	}
 
-	// IR value emitter used by expression Build() methods.
-	MIR::FEmitter Emitter;
+	~FModuleBuilder()
+	{
+		Emitter.Expression = nullptr;
+		Emitter.ModuleBuilder = nullptr;
+		Params.SubstrateTranslatorData->ClearMIREmitter();
+	}
+
+	// Caller-owned IR value emitter used by expression Build() methods.
+	MIR::FEmitter& Emitter;
 
 	// Default zero-valued material attributes aggregate.
 	MIR::FValue* DefaultMaterialAggregate;
@@ -202,29 +209,39 @@ struct MIR::Internal::FModuleBuilder
 	bool Run()
 	{
 		Step_Initialize();
-		ON_SCOPE_EXIT
-		{
-			Params.SubstrateTranslatorData->ClearMIREmitter();
-		};
 
 		if (!Step_BuildMaterialExpressionsToIRGraph())
-	{
+		{
 			return false;
 		}
 
 		if (!Step_BuildSubstrateFrontMaterialOutput())
 		{
 			return false;
-	}
+		}
 
-		// Aggregate the material cache write nodes (stashed during the main build step) into a single custom output group.
-		// Runs after Substrate's synthesized front-material output and before the material property instructions.
-		if (!Step_FinalizeMaterialCacheOutputs())
+		if (!Step_RunPostBuildCallback())
 		{
 			return false;
 		}
 
 		return Step_EmitSetMaterialPropertyInstructions();
+	}
+
+	// Lets the caller emit root-level values before material property outputs.
+	bool Step_RunPostBuildCallback()
+	{
+		if (!Params.Temporary_PostBuildCallback)
+		{
+			return true;
+		}
+
+		// Emissions in this step are synthesized by the caller; attribute them at root.
+		Emitter.Expression = nullptr;
+		ResetToRootScope();
+		Params.MetadataBuilder->OnEnteredExpression(nullptr, RootContext);
+		Params.Temporary_PostBuildCallback(Emitter);
+		return Module->IsValid();
 	}
 
 	// Initialize the module to a blank slate, initialize the builder auxiliary data
@@ -905,66 +922,6 @@ struct MIR::Internal::FModuleBuilder
 		ExpressionStates.Add(Key, EExpressionBuildState::Queued);
 		ExpressionStack.Push(Key);
 		return EPushResult::Pushed;
-	}
-
-	// Aggregates the material cache write-path ABuffers (stashed per tag stack during Build) into one "MaterialCache"
-	// custom output group. Sparse slots (tags that only have sampler nodes, no writer) are passed as null refs and
-	// become skipped getters, so getter indices stay aligned with the tag stack indices.
-	bool Step_FinalizeMaterialCacheOutputs()
-	{
-		MIR::FMaterialCacheTranslationData* Data = Module->UserData().Get<MIR::FMaterialCacheTranslationData>();
-		if (!Data)
-		{
-			return true;
-		}
-
-		bool bHasWriter = false;
-		for (MIR::FValue* Output : Data->PendingCustomOutputs)
-		{
-			if (Output)
-			{
-				bHasWriter = true;
-				break;
-			}
-		}
-
-		if (!bHasWriter && Data->PendingErrors.IsEmpty())
-		{
-			return true;
-		}
-
-		// Emissions in this step are synthesized by the translator; attribute them at root.
-		Emitter.Expression = nullptr;
-		ResetToRootScope();
-		Params.MetadataBuilder->OnEnteredExpression(/*OriginExpression*/ nullptr, RootContext);
-
-		if (!Data->PendingErrors.IsEmpty())
-		{
-			TArray<MIR::FValueRef> Errors;
-			Errors.Reserve(Data->PendingErrors.Num());
-			for (MIR::FValue* Error : Data->PendingErrors)
-			{
-				Errors.Add(Error);
-			}
-			Emitter.SetCustomOutputs(TEXTVIEW("MaterialCacheErrors"), Errors, MIR::EMaterialOutputFrequency::PerPixel);
-		}
-
-		if (!bHasWriter)
-		{
-			return Module->IsValid();
-		}
-
-		// One arg per tag stack, in stack-index order. Tags without a writer resolve to a null (skipped) slot.
-		TArray<MIR::FValueRef> Args;
-		Args.Reserve(Data->StackLayouts.Num());
-		for (int32 StackIndex = 0; StackIndex < Data->StackLayouts.Num(); ++StackIndex)
-		{
-			MIR::FValue* const Output = Data->PendingCustomOutputs.IsValidIndex(StackIndex) ? Data->PendingCustomOutputs[StackIndex] : nullptr;
-			Args.Add(MIR::FValueRef(Output));
-		}
-
-		Emitter.SetCustomOutputs(TEXTVIEW("MaterialCache"), Args, MIR::EMaterialOutputFrequency::PerPixel);
-		return Module->IsValid();
 	}
 
 	// Materials dont have a final "output expression", so this step grabs the values flowing
@@ -1705,7 +1662,7 @@ namespace Internal {
 
 	const FSubgraphContext* GetCurrentSubgraph(const FModuleBuilder* Builder)
 	{
-		return Builder->CurrentContext;
+		return Builder ? Builder->CurrentContext : nullptr;
 	}
 
 	void ApplySubgraphParameterOverride(FModuleBuilder* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta)

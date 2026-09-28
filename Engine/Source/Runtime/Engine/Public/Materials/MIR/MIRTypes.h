@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/UnrealString.h"
+#include "Containers/StringView.h"
 #include "Materials/MIR/MIRCommon.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialValueType.h"
@@ -20,6 +22,7 @@ enum class ETypeKind : uint8
 	Void,  		// The void type, representing no value.
 	Primitive, 	// A numeric, vector, or matrix type (e.g. float, float4, float4x4).
 	Aggregate,	// A material aggregate.
+	UserType,	// A user-defined type.
 
 	// Opaque Objects
 	
@@ -29,18 +32,11 @@ enum class ETypeKind : uint8
 	TextureCubeArray,				// A cube texture array object.
 	Texture3D,						// A 3D (volume) texture object.
 	TextureExternal,				// An external texture
-	VirtualTexture,					// A virtual texture object (UTexture - MCT_TextureVirtual).
-	RuntimeVirtualTexture,			// A non-adaptive runtime virtual texture object (URuntimeVirtualTexture).
-	AdaptiveRuntimeVirtualTexture,	// An adaptive runtime virtual texture object (URuntimeVirtualTexture with bAdaptive=true).
-	MeshPaintVirtualTexture,		// A mesh-paint virtual texture object (sampled via Scene.MeshPaint).
-	MaterialCacheVirtualTexture,	// A material cache virtual texture object (sampled via a per-primitive tag descriptor table).
 	SparseVolumeTexture,			// A sparse volume texture object (USparseVolumeTexture).
 	TextureCollection,				// A texture collection object (UTextureCollection).
 	ToonProfileId,					// A toon profile ID. Used for uniform parameter binding Toon profile index as float.
 	ParameterCollection,			// Material parameter collection object.
 	SubstrateData,					// Substrate-specific data structure.
-	VTPageTableResult,				// A virtual texture page table lookup result.
-	MaterialCacheABuffer,			// An opaque per-tag material cache attribute set (lowers to FMaterialCacheABuffer_<N>); carries the tag stack index.
 };
 
 // Returns the string representation of a ETypeKind.
@@ -135,6 +131,63 @@ struct FPrimitive
 	bool operator!=(const FPrimitive& Other) const = default;
 };
 
+// Describes a user-defined type. The descriptor must outlive every FType that references it.
+// Its address identifies the type, allowing independent types to share the same target spelling.
+struct FUserType
+{
+	// Diagnostic spelling, evaluated only when needed for debugging or error reporting.
+	virtual FString GetSpelling() const = 0;
+
+	// Target spelling used in generated HLSL declarations. Types without one must always be inlined.
+	virtual FStringView GetHLSLSpelling() const
+	{
+		checkf(false, TEXT("User type '%s' has no HLSL spelling; values of this type must be inlined."), *GetSpelling());
+		return {};
+	}
+
+	// Identifies the concrete descriptor for checked casts, independently of its spelling.
+	virtual uintptr_t GetConcreteTypeToken() const = 0;
+
+	// Returns the descriptor only when T is its concrete C++ type.
+	template <typename T>
+	const T* As() const
+	{
+		return GetConcreteTypeToken() == GetTypeToken<T>() ? static_cast<const T*>(this) : nullptr;
+	}
+};
+
+// Derive from TUserType<T> with the concrete descriptor type T to supply its cast identity.
+template <typename T>
+struct TUserType : FUserType
+{
+	virtual uintptr_t GetConcreteTypeToken() const final override
+	{
+		return MIR::GetTypeToken<T>();
+	}
+};
+
+// User type whose diagnostic and HLSL spellings are the same fixed name. The spelling storage must outlive the descriptor.
+struct FNamedUserType final : TUserType<FNamedUserType>
+{
+	explicit FNamedUserType(FStringView InSpelling)
+		: Spelling(InSpelling)
+	{
+	}
+
+	virtual FString GetSpelling() const override
+	{
+		return FString(Spelling);
+	}
+
+	virtual FStringView GetHLSLSpelling() const override
+	{
+		return Spelling;
+	}
+
+private:
+	FStringView Spelling;
+};
+
 // Describes a complete type within the material IR. This can be a primitive, an aggregate
 // (struct), an opaque object (e.g., a texture), or a special type like Poison or Void.
 // Note: This struct is lightweight and intended to be passed by value.
@@ -201,6 +254,9 @@ struct FType
 	// Returns the aggregate type associated with the given material aggregate definition.
 	UE_API static FType MakeAggregate(const UMaterialAggregate* Aggregate);
 
+	// Returns the user-defined type associated with the given descriptor.
+	UE_API static FType MakeUserType(const FUserType* UserType);
+
 	// Returns the Material Parameter Collection object type.
 	UE_API static FType MakeParameterCollection();
 
@@ -222,21 +278,6 @@ struct FType
 	// Returns the texture external object type.
 	static FType MakeTextureExternal();
 
-	// Returns the VirtualTexture object type (for MCT_TextureVirtual, backed by UTexture).
-	static FType MakeVirtualTexture();
-
-	// Returns the (non-adaptive) RuntimeVirtualTexture object type.
-	UE_API static FType MakeRuntimeVirtualTexture();
-
-	// Returns the AdaptiveRuntimeVirtualTexture object type.
-	UE_API static FType MakeAdaptiveRuntimeVirtualTexture();
-
-	// Returns the MeshPaintVirtualTexture object type.
-	UE_API static FType MakeMeshPaintVirtualTexture();
-
-	// Returns the MaterialCacheVirtualTexture object type.
-	UE_API static FType MakeMaterialCacheVirtualTexture();
-
 	// Returns the SparseVolumeTexture object type.
 	UE_API static FType MakeSparseVolumeTexture();
 
@@ -249,12 +290,6 @@ struct FType
 	// Returns the Substrate Toon Profile ID type.
 	UE_API static FType MakeSubstrateToonProfileId();
 	
-	// Returns the VTPageTableResult object type.
-	UE_API static FType MakeVTPageTableResult();
-
-	// Returns the MaterialCacheABuffer type for the given material cache tag stack index. Lowers to FMaterialCacheABuffer_<StackIndex>.
-	UE_API static FType MakeMaterialCacheABuffer(int32 StackIndex);
-
 	// Returns the this type name spelling (e.g. float4x4).
 	UE_API FString GetSpelling() const;
 	
@@ -269,6 +304,12 @@ struct FType
 	
 	// Returns whether this is the void type.
 	bool IsVoid() const { return Kind == ETypeKind::Void; }
+
+	// Returns whether this is a user-defined type.
+	bool IsUserType() const
+	{
+		return Kind == ETypeKind::UserType;
+	}
 
 	// Returns true if the given type is a primitive that supports arithmetic operations.
 	bool IsPrimitive() const { return Is(ETypeKind::Primitive); }
@@ -315,26 +356,11 @@ struct FType
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
-	// Returns whether this type is any texture object stored in FTextureUniform (includes virtual textures, excludes RuntimeVirtualTexture).
-	bool IsTexture() const { return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D || Kind == ETypeKind::VirtualTexture || Kind == ETypeKind::TextureExternal; }
-
-	// Returns whether this type is a VirtualTexture object (MCT_TextureVirtual, backed by UTexture).
-	bool IsVirtualTexture() const { return Kind == ETypeKind::VirtualTexture; }
-
-	// Returns whether this type is a RuntimeVirtualTexture object (either adaptive or non-adaptive variant).
-	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture || Kind == ETypeKind::AdaptiveRuntimeVirtualTexture; }
-
-	// Returns whether this type is specifically an adaptive RuntimeVirtualTexture object.
-	bool IsAdaptiveRuntimeVirtualTexture() const { return Kind == ETypeKind::AdaptiveRuntimeVirtualTexture; }
-
-	// Returns whether this type is a MeshPaintVirtualTexture object.
-	bool IsMeshPaintVirtualTexture() const { return Kind == ETypeKind::MeshPaintVirtualTexture; }
-
-	// Returns whether this type is a MaterialCacheVirtualTexture object.
-	bool IsMaterialCacheVirtualTexture() const { return Kind == ETypeKind::MaterialCacheVirtualTexture; }
-
-	// Returns whether this type is any virtual texture variant (asset VT, RVT, adaptive RVT, mesh-paint VT, material-cache VT).
-	bool IsAnyVirtualTexture() const { return IsVirtualTexture() || IsRuntimeVirtualTexture() || IsMeshPaintVirtualTexture() || IsMaterialCacheVirtualTexture(); }
+	// Returns whether this type is a built-in texture object stored in FTextureUniform.
+	bool IsTexture() const
+	{
+		return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D || Kind == ETypeKind::TextureExternal;
+	}
 
 	// Returns whether this type is a SparseVolumeTexture object.
 	bool IsSparseVolumeTexture() const { return Kind == ETypeKind::SparseVolumeTexture; }
@@ -344,15 +370,6 @@ struct FType
 
 	// Returns whether this type is a SubstrateData object.
 	bool IsSubstrateData() const { return Kind == ETypeKind::SubstrateData; }
-
-	// Returns whether this type is a VTPageTableResult object.
-	bool IsVTPageTableResult() const { return Kind == ETypeKind::VTPageTableResult; }
-
-	// Returns whether this type is a MaterialCacheABuffer (opaque per-tag attribute set).
-	bool IsMaterialCacheABuffer() const { return Kind == ETypeKind::MaterialCacheABuffer; }
-
-	// Returns the material cache tag stack index this ABuffer type belongs to. Asserts this is a MaterialCacheABuffer.
-	int32 GetMaterialCacheABufferStackIndex() const { check(IsMaterialCacheABuffer()); return MaterialCacheABufferStackIndex; }
 
 	// Returns the primitive type information. It asserts that this type is primitive.
 	FPrimitive GetPrimitive() const { check(Is(ETypeKind::Primitive)); return Primitive; }
@@ -372,6 +389,20 @@ struct FType
 	// If this is an aggregate type, returns a pointer to the UMaterialAggregate definition. Otherwise, returns nullptr.
 	const UMaterialAggregate* AsAggregate() const { return Is(ETypeKind::Aggregate) ? Aggregate : nullptr; }
 
+	// If this is a user type, returns its descriptor. Otherwise, returns nullptr.
+	const FUserType* AsUserType() const
+	{
+		return IsUserType() ? UserType : nullptr;
+	}
+
+	// If this is a user type with payload T, returns that payload. Otherwise, returns nullptr.
+	template <typename T>
+	const T* AsUserType() const
+	{
+		const FUserType* Type = AsUserType();
+		return Type ? Type->As<T>() : nullptr;
+	}
+
 	// Converts this type to a corresponding UE::Shader::EValueType.
 	UE_API UE::Shader::EValueType ToValueType() const;
 
@@ -389,8 +420,8 @@ private:
 		// Pointer to the material aggregate.
 		const UMaterialAggregate* Aggregate;
 
-		// Material cache tag stack index. Valid only when Kind == MaterialCacheABuffer.
-		int32 MaterialCacheABufferStackIndex;
+		// Pointer to the user-owned type descriptor.
+		const FUserType* UserType;
 	};
 
 	// Identifies the high-level kind of this type.
@@ -400,6 +431,7 @@ private:
 // To avoid the compiler adding automatic padding, we must make sure that its size is a multiple of maximum alignment.
 static_assert(sizeof(MIR::FType) % alignof(void*) == 0);
 static_assert(sizeof(MIR::FType) == 16);
+static_assert(std::is_trivially_destructible_v<MIR::FType>);
 
 } // namespace MIR
 

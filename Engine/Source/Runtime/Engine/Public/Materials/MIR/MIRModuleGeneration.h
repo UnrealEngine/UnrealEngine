@@ -8,6 +8,8 @@
 #include "Materials/MIR/MIRCommon.h"
 #include "Materials/MIR/MIRUserData.h"
 #include "Materials/MaterialTranslatorProfile.h"
+#include "Misc/MemStack.h"
+#include "Templates/Function.h"
 
 #if WITH_EDITOR
 
@@ -24,23 +26,57 @@ namespace MIR {
 // Inputs to a single BuildModuleGraph() run.
 struct FBuildModuleParams
 {
+	// Emitter used to build the module. Owned by the caller.
+	FEmitter* Emitter{};
+
+	// Material interface providing the source expressions and parameter values.
 	UMaterialInterface* MaterialInterface{};
+
+	// Shader platform used to resolve platform-dependent material behavior.
 	EShaderPlatform ShaderPlatform = EShaderPlatform::SP_NumPlatforms;
+
+	// Target platform associated with this translation, if available.
 	const ITargetPlatform* TargetPlatform{};
+
+	// Feature level used to select supported features and expression branches.
 	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
+
+	// Quality level used to select material quality branches.
 	EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num;
+
+	// Effective blend mode, including material-instance overrides.
 	EBlendMode BlendMode = EBlendMode::BLEND_MAX;
+
+	// Static parameter overrides used to specialize the material graph.
 	const FStaticParameterSet* StaticParameters{};
+
+	// Optional destination for editor-facing material insights.
 	FMaterialInsights* TargetInsights{};
+
+	// Optional expression whose output is built as a material graph preview.
 	UMaterialExpression* PreviewExpression{};
+
+	// Output pin to preview when PreviewExpression is set.
 	int32 PreviewOutputIndex = 0;
+
+	// Compatibility or strict semantics followed by expression translation.
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
+
+	// Whether the FMaterial being translated is a preview material.
 	bool bIsPreviewMaterial = false;
+
+	// Whether the material uses MFPM_Half_WithShaderParameters.
 	bool bDefaultParametersHalf = false;
+
+	// Type-checks all quality branches instead of only the selected quality level.
 	bool bValidationMode = false;
 
 	// Custom output expressions to build into the module.
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
+
+	// Optional caller hook invoked at root scope before material property outputs are emitted.
+	// TODO: remove once material property outputs are emitted by a root material expression.
+	TFunction<void(FEmitter& Emitter)> Temporary_PostBuildCallback;
 
 	// Records editor-facing metadata as the graph is built. Owned by the caller and handed to
 	// AnalyzeModule() afterwards, which reads back what was recorded here.

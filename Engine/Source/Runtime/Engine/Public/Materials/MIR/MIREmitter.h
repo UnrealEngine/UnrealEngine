@@ -42,7 +42,6 @@
 	} while (false)
 
 struct FMaterialAggregateAttribute;
-struct FMaterialCacheTagLayout;
 struct FSubstrateOperator;
 
 namespace MIR {
@@ -244,10 +243,6 @@ struct FTextureSampleAttributes
 	
 	// Specifies which sampler type to use. By default SAMPLERTYPE_MAX which implies the sampler type is fetched from the texture object.
 	EMaterialSamplerType SamplerType { SAMPLERTYPE_MAX };
-
-	// Specifies whether to enable virtual texture sampling feedback. Enabled by default. Not used on vertex stage.
-	bool bEnableFeedback : 1 { true };
-
 };
 
 // @massimo.tristano all Substrate should be moved out to a separate module
@@ -333,9 +328,8 @@ struct FSubstrateToonDesc
 // During the emission process, the emitter automatically performs various
 // simplifications and constant folding optimizations where possible.
 //
-// An instance of the emitter is created and managed by MIR::BuildModuleGraph().
-// This instance is then passed to the UMaterialExpression::Build() functions
-// so that they can emit their corresponding IR values.
+// The caller passes an emitter to MIR::BuildModuleGraph(). The builder initializes it and
+// passes it to UMaterialExpression::Build() functions.
 //
 // IMPORTANT: Users should *not* assume the exact MIR::FType of the FValue* returned
 // by EmitXXX() functions. The emitter is free to optimize operations, which may
@@ -350,6 +344,8 @@ struct FSubstrateToonDesc
 class FEmitter
 {
 public:
+	FEmitter() = default;
+
 	UE_NONCOPYABLE(FEmitter);
 
 	/*--------------------------------- Error handling ---------------------------------*/
@@ -710,57 +706,33 @@ public:
 
 	// Emits a texture uniform value for a UTexture.
 	[[nodiscard]] UE_API FValueRef TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
+	[[nodiscard]] UE_API FValueRef TextureUniform(FName Name, UTexture* Texture, FType Type, EMaterialSamplerType SamplerType);
 
 	// Overload for sparse volume textures.
 	[[nodiscard]] UE_API FValueRef TextureUniform(FName Name, USparseVolumeTexture* SparseVolumeTexture, EMaterialSamplerType SamplerType);
 
-	// Emits a virtual texture uniform value for a UTexture. The texture's material type drives whether
-	// the emitted uniform's MIR Type is VirtualTexture or a non-VT fallback.
-	[[nodiscard]] UE_API FValueRef VirtualTextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
+	// Emits a texture-like uniform with a caller-defined user type.
+	[[nodiscard]] UE_API FValueRef UserTypeTextureUniform(FName Name, UObject* TextureObject, FType Type, EMaterialSamplerType SamplerType);
 
-	// Overload for runtime virtual textures. Adaptive vs non-adaptive RVT is picked from the URVT's
-	// own GetAdaptivePageTable() flag and surfaces as the MIR Type's ETypeKind.
-	[[nodiscard]] UE_API FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = 0);
-
-	// Finds or adds the tag stack for Layout on the compilation output's FUniformExpressionSet and returns its stack
-	// index. Kept parallel to MIR::FMaterialCacheTranslationData::StackLayouts. Registration happens at emit time (not
-	// analysis) because the ABuffer FType spelling (FMaterialCacheABuffer_<N>) and the backend externs both need the
-	// stack index while emitting. Both write and sample nodes call this so a tag with only a writer or only a sampler
-	// still gets a stack.
-	UE_API int32 MaterialCacheRegisterTagStack(FMaterialCacheTagLayout const& Layout);
-
-	// Emits a MaterialCacheVirtualTexture uniform for one layer of a material cache tag. Registers the tag stack (see
-	// MaterialCacheRegisterTagStack, which also stashes the Layout per stack index) and records the value's resolved
-	// stack index in module user data (MIR::FMaterialCacheTranslationData) so analysis can copy it onto the value and
-	// the backend can generate per-tag HLSL. The uniform name encodes the tag Guid and LayerIndex so distinct tags produce distinct
-	// (non-deduped) uniform values. The result has Type=MakeMaterialCacheVirtualTexture().
-	[[nodiscard]] UE_API FValueRef MaterialCacheTextureUniform(FMaterialCacheTagLayout const& Layout, int32 LayerIndex);
-
-	// Binds a material cache texture uniform to a primitive's per-tag descriptor for sampling. PrimitiveId may be null
-	// (defaults to the currently shaded primitive's Parameters.PrimitiveId at lower time). The result is a
-	// MaterialCacheVirtualTexture value consumable by TextureSample like any other virtual texture.
-	[[nodiscard]] UE_API FValueRef MaterialCacheTextureBinding(FValueRef TextureUniform, FValueRef PrimitiveId);
-
-	// Emits a UTextureCollection uniform value. The result has Type=MakeTextureCollection(); virtual vs non-virtual
-	// is captured from the asset and threaded through analysis and lowering. Returns the error value if Texture is null (see Error).
+	// Emits a UTextureCollection uniform value. The result has Type=MakeTextureCollection().
 	[[nodiscard]] UE_API FValueRef TextureCollection(FName Name, UTextureCollection* Texture);
+
+	// Emits a texture collection uniform with a caller-defined user type.
+	[[nodiscard]] UE_API FValueRef UserTypeTextureCollection(FName Name, UTextureCollection* Texture, FType Type);
 
 	// Resolves a member texture from a collection at the runtime Index. MemberType is the MIR type of the member
 	// being read (must be one of MakeTexture2D / TextureCube / Texture2DArray / TextureCubeArray / Texture3D).
-	// For non-virtual collections, returns a value of that kind. For virtual collections, returns a virtual-texture
-	// value backed by an indirect VT entry, suitable for downstream Em.TextureSample*. Virtual sampling requires SM6
-	// and currently only supports a Texture2D member.
 	[[nodiscard]] UE_API FValueRef TextureFromCollection(FValueRef Collection, FValueRef Index, FType MemberType);
 
-	// Returns the runtime entry count of a collection as an int scalar. Picks the virtual vs non-virtual path
-	// based on the source collection's bIsVirtualCollection flag.
+	// Returns the runtime entry count of a collection as an int scalar.
 	[[nodiscard]] UE_API FValueRef TextureCollectionCount(FValueRef Collection);
 
 	// Emits the default SubsurfaceColor. This will be a constant unless shading model is unknown.
 	[[nodiscard]] UE_API FValueRef SubsurfaceColorDefault();
 
-	// Emits a preshader parameter value with given opcode.
-	[[nodiscard]] UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});
+	// Emits a preshader parameter value. bEncodeDoubleAsLWC selects the LWC representation for double values.
+	// MIR_TODO wrap these arguments into a FPreshaderParameterDesc struct.
+	[[nodiscard]] UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {}, bool bEncodeDoubleAsLWC = false);
 
 	// Emits a custom primitive data value with given index.
 	[[nodiscard]] UE_API FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
@@ -850,6 +822,9 @@ public:
 	[[nodiscard]] UE_API FValueRef CastToBool(FValueRef Value, int NumColumns);
 	[[nodiscard]] UE_API FValueRef CastToInt(FValueRef Value, int NumColumns);
 	[[nodiscard]] UE_API FValueRef CastToFloat(FValueRef Value, int NumColumns);
+
+	// Applies texture address modes to an LWC coordinate while demoting it to float.
+	[[nodiscard]] UE_API FValueRef ApplyTextureAddressMode(FValueRef TexCoord, TextureAddress AddressX, TextureAddress AddressY, TextureAddress AddressZ);
 	
 	// Extracts the component with given index from the given argument value.
 	// The argument value must be a scalar or a vector primitive type, otherwise it returns the error value (see Error).
@@ -894,53 +869,48 @@ public:
 
 	// Emits a texture gather instruction.
 	// 
-	// @param Texture The texture to sample. Must be a texture or virtual texture uniform value.
+	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param GatherMode What channel to gather (any ::GatherXXX value).
-	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	// @param BaseAttributes Base sampling attributes for sampler source and type.
 	[[nodiscard]] UE_API FValueRef TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction.
 	// 
-	// @param Texture The texture to sample. Must be a texture or virtual texture uniform value.
+	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	// @param BaseAttributes Base sampling attributes for sampler source and type.
 	[[nodiscard]] UE_API FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with a manually given mip level.
 	// 
-	// @param Texture The texture to sample. Must be a texture or virtual texture uniform value.
+	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param MipLevel Which mip level to use for this sample.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	// @param BaseAttributes Base sampling attributes for sampler source and type.
 	[[nodiscard]] UE_API FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with bias added to the automatically selected mip level.
 	// 
-	// @param Texture The texture to sample. Must be a texture or virtual texture uniform value.
+	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param MipBias The bias to add to the automatically selected mip level.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	// @param BaseAttributes Base sampling attributes for sampler source and type.
 	[[nodiscard]] UE_API FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 	
 	// Emits a texture sample instruction using user provided partial derivatives.
 	// 
-	// @param Texture The texture to sample. Must be a texture or virtual texture uniform value.
+	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param TexCoordDdx The partial derivative of the texture coordinates along the screen space x axis.
 	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
-	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
+	// @param BaseAttributes Base sampling attributes for sampler source and type.
 	[[nodiscard]] UE_API FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
-	// TODO
-	[[nodiscard]] UE_API FValueRef VTPageTableLoad(
-		FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord,
-		FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, bool bEnableFeedback = true, bool bIsAdaptive = false, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {});
-	
 	// Emits the partial derivative of given value.
 	// This function differentiates the given value with respect to the given axis.
 	// If differentiation is not possible, it returns the error value (see Error).
@@ -1174,8 +1144,6 @@ private:
 	};
 
 private:
-	FEmitter() {}
-
 	// Initializes the emitter, called by the friend builder.
 	void Initialize();
 
@@ -1189,7 +1157,8 @@ private:
 	// Non-owning pointer to the module's user data, wired up during emitter initialization.
 	FUserData* BuildUserDataPtr{};
 
-	// The module builder driving this emitter.
+	// The graph builder driving this emitter.
+	// MIR_TODO: make the emitter unaware of a source graph builder. The emitter should be able to be used without a source graph builder.
 	MIR::Internal::FModuleBuilder* ModuleBuilder{};
 
 	// Whether the FMaterial being translated is a preview material
@@ -1217,7 +1186,7 @@ private:
 	UMaterialExpression* Expression{};
 
 	// The substrate translator common data representing the material topology.
-	struct Substrate::FSubstrateTranslatorData* SubstrateTranslatorData;
+	struct Substrate::FSubstrateTranslatorData* SubstrateTranslatorData{};
 
 	// Global "true" constant.
 	FValue* TrueConstant{};
@@ -1340,9 +1309,29 @@ struct TConcreteExternInterface
 			}
 		},
 
+		.SetArgument = +[] (FExtern* Extern, int32 Index, FValue* Value)
+		{
+			if constexpr (TNumArguments > 0)
+			{
+				static_cast<TMyConcreteExtern*>(Extern)->Arguments[Index] = Value;
+			}
+			else
+			{
+				checkNoEntry();
+			}
+		},
+
 		.GetInfo = +[] (const FExtern* Extern) -> MIR::FExternInfo
 		{
 			return TMyConcreteExtern::Get(Extern).GetInfo();
+		},
+
+		.PreAnalyze = +[] (FExtern* Extern, FExternPreAnalysisContext& Context)
+		{
+			if constexpr (CExternHasPreAnalyze<TDefinition>)
+			{
+				TMyConcreteExtern::Get(Extern).PreAnalyze(Context);
+			}
 		},
 
 		.Analyze = +[] (FExtern* Extern, FExternAnalysisContext& Context) {
@@ -1441,3 +1430,4 @@ FValueRef FEmitter::Extern(TDefinition DefinitionPrototype, TArguments... Argume
 #undef UE_API
 
 #endif // #if WITH_EDITOR
+

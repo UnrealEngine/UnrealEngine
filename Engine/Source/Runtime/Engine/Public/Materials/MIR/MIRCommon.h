@@ -27,7 +27,6 @@ class UMaterialExpression;
 class UMaterialExpressionCustomOutput;
 class UMaterialExpressionMaterialFunctionCall;
 class UMaterialInterface;
-class URuntimeVirtualTexture;
 class USparseVolumeTexture;
 class UTexture;
 class UTextureCollection;

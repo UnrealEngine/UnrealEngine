@@ -70,7 +70,7 @@ void UMaterialExpressionMeshPartitionResource::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Missing MeshPartition Texture."));
 	}
 
-	Em.Output(0, Em.TextureUniform(ChannelTextureParameterName, TextureToUse, MaterialExpressionUtils::GetSamplerTypeForTexture(TextureToUse)));
+	Em.Output(0, MaterialToMIR::EmitTextureUniform(Em, ChannelTextureParameterName, TextureToUse, MaterialExpressionUtils::GetSamplerTypeForTexture(TextureToUse)));
 }
 
 void UMaterialExpressionMeshPartitionResource::GetCaption(TArray<FString>& OutCaptions) const
@@ -226,7 +226,7 @@ namespace MaterialExpression
 		Attrs.SamplerSourceMode = SSM_FromTextureAsset;
 		Attrs.SamplerType = SAMPLERTYPE_Masks;
 
-		FValueRef Sample = Em.TextureSampleGrad(TextureValue, UVSlice, Ddx, Ddy, /*bAddViewMaterialMipBias=*/ false, Attrs);
+		FValueRef Sample = MaterialToMIR::EmitTextureSampleGrad(Em, TextureValue, UVSlice, Ddx, Ddy, /*bAddViewMaterialMipBias=*/ false, Attrs);
 		FValueRef SampleR = Em.Subscript(Sample, 0);
 
 		// Slots in [0, SlotInvalid) reference a real slice; SlotInvalid (or anything above) means the channel is empty.

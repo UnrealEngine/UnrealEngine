@@ -10,7 +10,7 @@
 
 namespace MIR {
 
-// Returns whether given property is a customized UV. Shared by BuildModuleGraph() and AnalyzeModule().
+// Returns whether given property is a customized UV. Shared by FModuleBuilder and AnalyzeModule().
 inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
 {
 	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;

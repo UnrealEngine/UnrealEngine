@@ -3,8 +3,10 @@
 #if WITH_EDITOR
 
 #include "Materials/MaterialExpressionsToMIRCommon.h"
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRValues.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIRToHLSLTranslator.h"
 #include "Materials/Material.h"
@@ -13,6 +15,7 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "SceneTypes.h"
 
@@ -269,9 +272,41 @@ EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage)
 	return static_cast<EShaderFrequencyMask>(0);
 }
 
+MIR::FType MIRTypeFromMaterialValueType(EMaterialValueType Type)
+{
+	switch (Type)
+	{
+		case MCT_TextureVirtual: return VirtualTexture::GetType();
+		case MCT_TextureMeshPaint: return VirtualTexture::GetMeshPaintType();
+		default: return MIR::FType::FromMaterialValueType(Type);
+	}
+}
+
+MIR::FExternFromMaterialDecl MakeExternFromMaterialDecl(FName Name)
+{
+	const FMaterialExternalCodeDeclaration* Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
+	return Declaration
+		? MIR::FExternFromMaterialDecl(Declaration, MIRTypeFromMaterialValueType(Declaration->GetReturnTypeValue()))
+		: MIR::FExternFromMaterialDecl(Name);
+}
+
+MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FName Name)
+{
+	const FMaterialExternalCodeDeclaration* Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
+	if (Declaration && Declaration->GetReturnTypeValue() == MCT_TextureMeshPaint)
+	{
+		return VirtualTexture::EmitMeshPaintTexture(Em);
+	}
+	return {};
+}
+
 EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type)
 {
 	using namespace MIR;
+	if (Type.IsUserType())
+	{
+		return VirtualTexture::GetMaterialValueType(Type);
+	}
 
 	switch (Type.GetKind())
 	{
@@ -282,10 +317,6 @@ EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type)
 		case ETypeKind::TextureCubeArray:		return MCT_TextureCubeArray;
 		case ETypeKind::Texture3D:				return MCT_VolumeTexture;
 		case ETypeKind::TextureExternal:		return MCT_TextureExternal;
-		case ETypeKind::VirtualTexture:			return MCT_TextureVirtual;
-		case ETypeKind::RuntimeVirtualTexture:	return MCT_TextureVirtual;
-		case ETypeKind::AdaptiveRuntimeVirtualTexture: return MCT_TextureVirtual;
-		case ETypeKind::MeshPaintVirtualTexture: return MCT_TextureMeshPaint;
 		case ETypeKind::SparseVolumeTexture:	return MCT_SparseVolumeTexture;
 		case ETypeKind::TextureCollection:		return MCT_TextureCollection;
 		case ETypeKind::SubstrateData:			return MCT_Substrate;
@@ -335,6 +366,208 @@ EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type)
 			break;
 	}
 	return MCT_Unknown;
+}
+
+EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject)
+{
+	return VirtualTexture::GetTextureMaterialValueType(TextureObject);
+}
+
+MIR::FValueRef GetTextureUniformValue(MIR::FValueRef Value)
+{
+	if (Value && VirtualTexture::IsType(Value->Type))
+	{
+		return VirtualTexture::GetTextureUniformValue(Value);
+	}
+	return Value;
+}
+
+MIR::FValueRef GetTextureUniformValue(MIR::FEmitter& Em, MIR::FValueRef Value)
+{
+	if (Value && VirtualTexture::IsType(Value->Type))
+	{
+		return VirtualTexture::GetTextureUniformValue(Em, Value);
+	}
+	return Value;
+}
+
+UObject* GetTextureObject(MIR::FValueRef Value)
+{
+	MIR::FValueRef Uniform = GetTextureUniformValue(Value);
+	return Uniform ? Uniform->GetTextureObject() : nullptr;
+}
+
+int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value)
+{
+	if (Value && VirtualTexture::IsType(Value->Type))
+	{
+		return VirtualTexture::GetTextureReferenceIndex(Module, Value);
+	}
+	return Value ? Value->GetTextureReferenceIndex() : INDEX_NONE;
+}
+
+MIR::FValueRef EmitTextureUniform(MIR::FEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
+{
+	if (Texture && Texture->GetMaterialType() == MCT_TextureVirtual)
+	{
+		return VirtualTexture::EmitTextureUniform(Em, Name, Texture, SamplerType);
+	}
+	return Em.TextureUniform(Name, Texture, SamplerType);
+}
+
+static EMaterialSamplerType DemoteRegularTextureSamplerType(EMaterialSamplerType SamplerType)
+{
+	switch (SamplerType)
+	{
+		case SAMPLERTYPE_VirtualColor: return SAMPLERTYPE_Color;
+		case SAMPLERTYPE_VirtualGrayscale: return SAMPLERTYPE_Grayscale;
+		case SAMPLERTYPE_VirtualAlpha: return SAMPLERTYPE_Alpha;
+		case SAMPLERTYPE_VirtualNormal: return SAMPLERTYPE_Normal;
+		case SAMPLERTYPE_VirtualMasks: return SAMPLERTYPE_Masks;
+		case SAMPLERTYPE_VirtualLinearColor: return SAMPLERTYPE_LinearColor;
+		case SAMPLERTYPE_VirtualLinearGrayscale: return SAMPLERTYPE_LinearGrayscale;
+		default: return SamplerType;
+	}
+}
+
+static MIR::FTextureSampleAttributes GetRegularTextureSampleAttributes(MIR::FValueRef Texture, const MIR::FTextureSampleAttributes& Attributes)
+{
+	MIR::FTextureSampleAttributes Result = Attributes;
+	if (Result.SamplerType == SAMPLERTYPE_MAX)
+	{
+		MIR::FValueRef Uniform = GetTextureUniformValue(Texture);
+		if (const MIR::FTextureUniform* TextureUniform = Uniform ? Uniform->As<MIR::FTextureUniform>() : nullptr)
+		{
+			Result.SamplerType = TextureUniform->SamplerType;
+		}
+	}
+	Result.SamplerType = DemoteRegularTextureSamplerType(Result.SamplerType);
+	return Result;
+}
+
+MIR::FValueRef EmitTextureGather(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+{
+	if (!Texture || !TexCoord)
+	{
+		return {};
+	}
+	if (MIR::FValueRef ErrorValue = Em.Check(Texture, TexCoord))
+	{
+		return ErrorValue;
+	}
+	if (VirtualTexture::IsType(Texture->Type))
+	{
+		return VirtualTexture::EmitTextureGather(Em, Texture, TexCoord, GatherMode, Attributes, bEnableFeedback);
+	}
+	return Em.TextureGather(Texture, TexCoord, GatherMode, GetRegularTextureSampleAttributes(Texture, Attributes));
+}
+
+MIR::FValueRef EmitTextureSample(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+{
+	if (!Texture || !TexCoord)
+	{
+		return {};
+	}
+	if (MIR::FValueRef ErrorValue = Em.Check(Texture, TexCoord))
+	{
+		return ErrorValue;
+	}
+	if (VirtualTexture::IsType(Texture->Type))
+	{
+		return VirtualTexture::EmitTextureSample(Em, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	return Em.TextureSample(Texture, TexCoord, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+}
+
+MIR::FValueRef EmitTextureSampleLevel(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+{
+	if (!Texture || !TexCoord || !MipLevel)
+	{
+		return {};
+	}
+	if (MIR::FValueRef ErrorValue = Em.Check(Texture, TexCoord, MipLevel))
+	{
+		return ErrorValue;
+	}
+	if (VirtualTexture::IsType(Texture->Type))
+	{
+		return VirtualTexture::EmitTextureSampleLevel(Em, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	return Em.TextureSampleLevel(Texture, TexCoord, MipLevel, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+}
+
+MIR::FValueRef EmitTextureSampleBias(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+{
+	if (!Texture || !TexCoord || !MipBias)
+	{
+		return {};
+	}
+	if (MIR::FValueRef ErrorValue = Em.Check(Texture, TexCoord, MipBias))
+	{
+		return ErrorValue;
+	}
+	if (VirtualTexture::IsType(Texture->Type))
+	{
+		return VirtualTexture::EmitTextureSampleBias(Em, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	return Em.TextureSampleBias(Texture, TexCoord, MipBias, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+}
+
+MIR::FValueRef EmitTextureSampleGrad(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
+{
+	if (!Texture || !TexCoord || !TexCoordDdx || !TexCoordDdy)
+	{
+		return {};
+	}
+	if (MIR::FValueRef ErrorValue = Em.Check(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
+	{
+		return ErrorValue;
+	}
+	if (VirtualTexture::IsType(Texture->Type))
+	{
+		return VirtualTexture::EmitTextureSampleGrad(Em, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	return Em.TextureSampleGrad(Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(Texture, Attributes));
+}
+
+MIR::FValueRef EmitCustomHLSLTextureInput(MIR::FEmitter& Em, MIR::FValueRef Value)
+{
+	return VirtualTexture::EmitCustomHLSLTextureInput(Em, Value);
+}
+
+MIR::FValueRef EmitTextureCollection(MIR::FEmitter& Em, FName Name, UTextureCollection* TextureCollection)
+{
+	if (TextureCollection && TextureCollection->IsVirtualCollection())
+	{
+		return VirtualTexture::EmitTextureCollection(Em, Name, TextureCollection);
+	}
+	return Em.TextureCollection(Name, TextureCollection);
+}
+
+MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType)
+{
+	if (!Collection || !Index)
+	{
+		return {};
+	}
+	if (MIR::FValueRef ErrorValue = Em.Check(Collection, Index))
+	{
+		return ErrorValue;
+	}
+	if (VirtualTexture::IsCollectionType(Collection->Type))
+	{
+		return VirtualTexture::EmitTextureFromCollection(Em, Collection, Index, MemberType);
+	}
+	return Em.TextureFromCollection(Collection, Index, MemberType);
+}
+
+MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueRef Collection)
+{
+	if (Collection && VirtualTexture::IsCollectionType(Collection->Type))
+	{
+		return VirtualTexture::EmitTextureCollectionCount(Em, Collection);
+	}
+	return Em.TextureCollectionCount(Collection);
 }
 
 MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)

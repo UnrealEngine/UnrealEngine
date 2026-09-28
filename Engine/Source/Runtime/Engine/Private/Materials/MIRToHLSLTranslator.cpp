@@ -16,8 +16,7 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRInternal.h"
-#include "Materials/MIR/MIRMaterialCache.h"
-#include "MaterialCache/MaterialCacheAttribute.h"
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
@@ -309,6 +308,10 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 		PrintUserIdentifier(Printer, Aggregate->GetName());
 		Printer.MaterialAggregatesRequiringDeclaration.AddUnique(Aggregate);
 	}
+	else if (const MIR::FUserType* UserType = Type.AsUserType())
+	{
+		Printer << UserType->GetHLSLSpelling();
+	}
 	else
 	{
 		switch (Type.GetKind())
@@ -320,14 +323,8 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 			case MIR::ETypeKind::TextureCubeArray: Printer << TEXTVIEW("TextureCubeArray"); break;
 			case MIR::ETypeKind::Texture3D: Printer << TEXTVIEW("Texture3D"); break;
 			case MIR::ETypeKind::TextureExternal: Printer << TEXTVIEW("TextureExternal"); break;
-			case MIR::ETypeKind::VirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
-			case MIR::ETypeKind::RuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
-			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::TextureCollection: Printer << TEXTVIEW("FResourceCollection"); break;
 			case MIR::ETypeKind::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
-			case MIR::ETypeKind::VTPageTableResult: Printer << TEXTVIEW("VTPageTableResult"); break;
-			case MIR::ETypeKind::MaterialCacheVirtualTexture: Printer << TEXTVIEW("FMaterialCacheTagEntry"); break;
-			case MIR::ETypeKind::MaterialCacheABuffer: Printer << TEXTVIEW("FMaterialCacheABuffer_") << Type.GetMaterialCacheABufferStackIndex(); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
@@ -647,10 +644,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_PrecisionCast: LowerPrecisionCast(static_cast<const MIR::FPrecisionCast*>(Instr)); break;
 			case MIR::VK_ApplyAddressMode: LowerApplyAddressMode(static_cast<const MIR::FApplyAddressMode*>(Instr)); break;
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
-			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
 			case MIR::VK_TextureFromCollection: LowerTextureFromCollection(static_cast<const MIR::FTextureFromCollection*>(Instr)); break;
-			case MIR::VK_IndirectVTFromCollection: LowerIndirectVTFromCollection(static_cast<const MIR::FIndirectVTFromCollection*>(Instr)); break;
-			case MIR::VK_MaterialCacheTextureBinding: LowerMaterialCacheTextureBinding(static_cast<const MIR::FMaterialCacheTextureBinding*>(Instr)); break;
 			case MIR::VK_TextureCollectionCount: LowerTextureCollectionCount(static_cast<const MIR::FTextureCollectionCount*>(Instr)); break;
 			case MIR::VK_Extern: LowerExtern(static_cast<const MIR::FExtern*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
@@ -923,9 +917,6 @@ struct FEntryPointCodeGen
 
 	void LowerTextureCollectionUniform(const MIR::FTextureCollectionUniform* TextureCollectionUniform)
 	{
-		// Both virtual and non-virtual collections lower the value itself to the same Material.TextureCollection_<N>
-		// slot. Virtual-specific machinery (Physical/Sampler/PageTable/PackedUniforms) is emitted by downstream
-		// LowerIndirectVTFromCollection / LowerVirtualTextureRead / LowerVTPageTableRead using TypePrefixIndex.
 		Printer << GetMaterialUBName() << TEXTVIEW(".TextureCollection_") << TextureCollectionUniform->Analysis_UniformIndex;
 	}
 
@@ -939,77 +930,16 @@ struct FEntryPointCodeGen
 	// Strips SideEffect wrappers and returns the underlying FTextureCollectionUniform. Asserts if not found.
 	static const MIR::FTextureCollectionUniform* ResolveCollectionUniform(const MIR::FValue* CollectionValue)
 	{
-		while (const MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(CollectionValue))
-		{
-			CollectionValue = SideEffect->PassthroughValue;
-		}
+		CollectionValue = CollectionValue ? CollectionValue->GetUnderlyingValue() : nullptr;
 		const MIR::FTextureCollectionUniform* Uniform = CollectionValue ? CollectionValue->As<MIR::FTextureCollectionUniform>() : nullptr;
 		checkf(Uniform, TEXT("Collection source must be reachable as an FTextureCollectionUniform."));
 		return Uniform;
 	}
 
-	// Returns the TypePrefixIndex of an FTextureCollectionUniform reachable through SideEffect wrappers.
-	static int32 ResolveCollectionTypePrefix(const MIR::FValue* CollectionValue)
-	{
-		return ResolveCollectionUniform(CollectionValue)->Analysis_TypePrefixIndex;
-	}
-
-	// Appends "<UBName>.TextureCollectionPackedUniforms[(IndirectVirtualTextureUniformDWord4Count * <TPI>) + i]" for i=0..3.
-	void PrintIndirectVTCollectionUniformArgs(int32 TypePrefixIndex)
-	{
-		const FStringView UB = GetMaterialUBName();
-		for (int32 i = 0; i < 4; ++i)
-		{
-			if (i > 0)
-			{
-				Printer << TEXTVIEW(", ");
-			}
-			Printer << UB << TEXTVIEW(".TextureCollectionPackedUniforms[(IndirectVirtualTextureUniformDWord4Count * ") << TypePrefixIndex << TEXTVIEW(") + ") << i << TEXT(']');
-		}
-	}
-
-	void LowerIndirectVTFromCollection(const MIR::FIndirectVTFromCollection* Indirect)
-	{
-		const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
-		// LoadIndirectVirtualTexture(<col>, GetIndirectVirtualTextureUniform(<packed-uniforms>), <runtime-index>)
-		Printer << TEXTVIEW("LoadIndirectVirtualTexture(") << LowerValue(Indirect->Collection) << TEXTVIEW(", GetIndirectVirtualTextureUniform(");
-		PrintIndirectVTCollectionUniformArgs(TPI);
-		Printer << TEXTVIEW("), ") << LowerValue(Indirect->Index) << TEXT(')');
-	}
-
-	void LowerMaterialCacheTextureBinding(const MIR::FMaterialCacheTextureBinding* Binding)
-	{
-		// Per-primitive tag descriptor lookup, producing the FMaterialCacheTagEntry for this tag stack:
-		//   <UB>.MaterialCacheTagBuffer_<T>[GetMaterialCacheTagOffset(GetPrimitiveData(<Prim or Parameters.PrimitiveId>))]
-		const MIR::FTextureUniform* CacheUniform = Binding->TextureUniform->As<MIR::FTextureUniform>();
-		const int32 T = CacheUniform->GetMaterialCacheTagStackIndex();
-
-		Printer << GetMaterialUBName() << TEXTVIEW(".MaterialCacheTagBuffer_") << T << TEXTVIEW("[GetMaterialCacheTagOffset(GetPrimitiveData(");
-		if (Binding->PrimitiveId)
-		{
-			Printer << LowerValue(Binding->PrimitiveId);
-		}
-		else
-		{
-			Printer << TEXTVIEW("Parameters.PrimitiveId");
-		}
-		Printer << TEXTVIEW("))]");
-	}
-
 	void LowerTextureCollectionCount(const MIR::FTextureCollectionCount* Count)
 	{
-		const MIR::FTextureCollectionUniform* Uniform = ResolveCollectionUniform(Count->Collection);
-
-		if (Uniform->bIsVirtualCollection)
-		{
-			Printer << TEXTVIEW("GetIndirectVirtualTextureCount(GetIndirectVirtualTextureUniform(");
-			PrintIndirectVTCollectionUniformArgs(Uniform->Analysis_TypePrefixIndex);
-			Printer << TEXTVIEW("))");
-		}
-		else
-		{
-			Printer << TEXTVIEW("GetCountFromResourceCollection(") << LowerValue(Count->Collection) << TEXT(')');
-		}
+		ResolveCollectionUniform(Count->Collection);
+		Printer << TEXTVIEW("GetCountFromResourceCollection(") << LowerValue(Count->Collection) << TEXT(')');
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
@@ -1385,16 +1315,16 @@ struct FEntryPointCodeGen
 	{
 		check(!PrimitiveType.IsScalar());
 		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
-		
+
 		// In order to generate smaller and tidier HLSL, first check whether all components
-		// of this dimensional are actually the same. If so, we can simply emit the 
+		// of this dimensional are actually the same. If so, we can simply emit the
 		// component and cast it to the type.  LWC doesn't support casting, and always needs
 		// to call a function to convert types.
 		bool bSameComponents = true;
 
 		// Track if all components are part of a constant vector
 		bool bConstantVector = Components[0]->As<MIR::FConstant>() && PrimitiveType.IsRowVector();
-		
+
 		// We can also generate tidier HLSL for cases where casts are done for whole vectors.  This is a frequent case for LWC, where casts happen
 		// in both directions (LWC to float and back), due to operations automatically casting their inputs or outputs.  For example, BO_Sub
 		// automatically downcasts LWC to float, but if you feed that into a BO_Add that has LWC for its other input, it will immediately cast it
@@ -1408,7 +1338,7 @@ struct FEntryPointCodeGen
 			bConstantVector &= Components[i]->As<MIR::FConstant>() != nullptr;
 			bWholeVectorCast = bWholeVectorCast && HasMatchingScalarComponentCastChain(Components[0], Components[i], i, Components.Num());
 		}
-		
+
 		if (bSameComponents && !PrimitiveType.IsDouble())
 		{
 			// Constants use the precision their instruction scope reads operands at, rather than their local flag.
@@ -2050,105 +1980,6 @@ struct FEntryPointCodeGen
 		Printer << EndArgs;
 	}
 
-	void LowerVirtualTextureRead(const MIR::FTextureRead* TextureRead)
-	{
-		checkf(TextureRead->VTPageTable && TextureRead->VTPageTable->As<MIR::FVTPageTableRead>(), TEXT("Missing page table for virtual texture read instruction"));
-
-		// TextureVirtualSample(<physical>, <sampler>, <PageTableResult>, <LayerIndex>, <PackedUniform>)
-		Printer << TEXTVIEW("TextureVirtualSample") << BeginArgs << ListSeparator;
-
-		if (const MIR::FIndirectVTFromCollection* Indirect = TextureRead->TextureUniform->As<MIR::FIndirectVTFromCollection>())
-		{
-			// Indirect-VT collection sample: the physical texture, sampler, and packed-uniform source all come
-			// from Material.TextureCollection*_<TPI>, and the layer index is implicitly 0 (the runtime entry's
-			// LayerIndex is baked into the page-table-uniform unpacking).
-			const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
-			const FStringView UB = GetMaterialUBName();
-
-			check(TextureRead->SamplerSourceMode != SSM_FromTextureAsset);
-			FStringView CollectionShared = TextureRead->bUseAnisoSampler
-				? TEXTVIEW("View.SharedBilinearAnisoClampedSampler")
-				: TEXTVIEW("View.SharedBilinearClampedSampler");
-			Printer << UB << TEXTVIEW(".TextureCollectionPhysical_") << TPI << TEXTVIEW(", ")
-				<< TEXTVIEW("GetMaterialSharedSampler(") << UB << TEXTVIEW(".TextureCollectionSampler_") << TPI
-				<< TEXTVIEW(", ") << CollectionShared << TEXTVIEW(")");
-
-			Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
-				<< ListSeparator << 0
-				<< ListSeparator
-				<< TEXTVIEW("VTUniform_Unpack(GetIndirectVirtualTextureUniform(");
-			PrintIndirectVTCollectionUniformArgs(TPI);
-			Printer << TEXTVIEW(").PackedUniform)");
-
-			Printer << EndArgs;
-			return;
-		}
-
-		switch (TextureRead->TextureUniform->Type.GetKind())
-		{
-			case MIR::ETypeKind::VirtualTexture:
-			case MIR::ETypeKind::RuntimeVirtualTexture:
-			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture:
-			{
-				const int32 N = TextureRead->TextureUniform->GetUniformIndex();
-				check(N >= 0);
-				const FStringView UB = GetMaterialUBName();
-
-				Printer << LowerValue(TextureRead->TextureUniform) << TEXTVIEW(", ");
-				if (TextureRead->SamplerSourceMode != SSM_FromTextureAsset)
-				{
-					// Shared sampler: Consider aniso but not wrap/clamp which are handled in shader.
-					FStringView Shared = TextureRead->bUseAnisoSampler
-						? TEXTVIEW("View.SharedBilinearAnisoClampedSampler")
-						: TEXTVIEW("View.SharedBilinearClampedSampler");
-					Printer << TEXTVIEW("GetMaterialSharedSampler(") << UB << TEXTVIEW(".VirtualTexturePhysical_") << N
-						<< TEXTVIEW("Sampler, ") << Shared << TEXTVIEW(")");
-				}
-				else
-				{
-					Printer << UB << TEXTVIEW(".VirtualTexturePhysical_") << N << TEXTVIEW("Sampler");
-				}
-
-				Printer << ListSeparator << LowerValue(TextureRead->VTPageTable)
-					<< ListSeparator << TextureRead->VTPageTableIndex
-					<< ListSeparator
-					<< TEXTVIEW("VTUniform_Unpack(") << UB << TEXTVIEW(".VTPackedUniform[") << N << TEXTVIEW("])");
-				break;
-			}
-			case MIR::ETypeKind::MeshPaintVirtualTexture:
-			{
-				Printer << TEXTVIEW("Scene.MeshPaint.PhysicalTexture, View.SharedBilinearClampedSampler")
-					<< ListSeparator << LowerValue(TextureRead->VTPageTable)
-					<< ListSeparator << TextureRead->VTPageTableIndex
-					<< ListSeparator
-					<< TEXTVIEW("VTUniform_Unpack(Scene.MeshPaint.PackedUniform)");
-				break;
-			}
-			case MIR::ETypeKind::MaterialCacheVirtualTexture:
-			{
-				// One physical texture per (tag, layer): MaterialCacheTagPhysical_<T*MaterialCacheMaxRuntimeLayers + L>.
-				// Each such texture holds a single layer, so the sampled layer index is always 0. The packed uniform
-				// comes from the compact page-table-uniform array (VS-aware via GetMaterialUBName).
-				const MIR::FTextureUniform* CacheUniform = TextureRead->TextureUniform->As<MIR::FMaterialCacheTextureBinding>()->TextureUniform->As<MIR::FTextureUniform>();
-				const int32 T = CacheUniform->GetMaterialCacheTagStackIndex();
-				const int32 L = CacheUniform->GetMaterialCacheLayerIndex();
-				const FStringView UB = GetMaterialUBName();
-
-				Printer << UB << TEXTVIEW(".MaterialCacheTagPhysical_") << (T * (int32)MaterialCacheMaxRuntimeLayers + L)
-					<< TEXTVIEW(", View.SharedBilinearClampedSampler")
-					<< ListSeparator << LowerValue(TextureRead->VTPageTable)
-					<< ListSeparator << 0
-					<< ListSeparator
-					<< TEXTVIEW("VTUniform_Unpack(") << UB << TEXTVIEW(".MaterialCacheTagPageTableUniform[") << T << TEXTVIEW("])");
-				break;
-			}
-			default:
-				UE_MIR_UNREACHABLE();
-		}
-
-		Printer << EndArgs;
-	}
-
 	void LowerTextureRead(const MIR::FTextureRead* TextureRead)
 	{
 		bool bSamplerNeedsBrackets = false;
@@ -2159,145 +1990,16 @@ struct FEntryPointCodeGen
 		}
 
 		checkf(
-			TextureRead->TextureUniform->Type.IsTexture() ||
-			TextureRead->TextureUniform->Type.IsAnyVirtualTexture(),
+			TextureRead->TextureUniform->Type.IsTexture(),
 			TEXT("Invalid texture object type")
 		);
 
-		if (IsVirtualSamplerType(TextureRead->SamplerType))
-		{
-			LowerVirtualTextureRead(TextureRead);
-		}
-		else
-		{
-			LowerStandardTextureRead(TextureRead);
-		}
+		LowerStandardTextureRead(TextureRead);
 
 		if (bSamplerNeedsBrackets)
 		{
 			Printer << TEXTVIEW(")");
 		}
-	}
-
-	void LowerVTPageTableRead(const MIR::FVTPageTableRead* VTPageTableRead)
-	{
-		using namespace UE::MaterialTranslatorUtils;
-
-		const bool bHasDerivativeTexCoords = VTPageTableRead->TexCoordDdx != nullptr && VTPageTableRead->TexCoordDdy != nullptr;
-
-		// Construct VT page table load function name 'TextureLoadVirtualPageTable [ Adaptive ] [ * | Grad | Level ]'
-		Printer << TEXTVIEW("TextureLoadVirtualPageTable");
-		if (VTPageTableRead->IsAdaptive())
-		{
-			Printer << TEXTVIEW("Adaptive");
-		}
-
-		switch (VTPageTableRead->MipValueMode)
-		{
-			case TMVM_None: [[fallthrough]];
-			case TMVM_MipBias: if (bHasDerivativeTexCoords) { Printer << TEXTVIEW("Grad"); } break;
-			case TMVM_MipLevel: Printer << TEXTVIEW("Level"); break;
-			case TMVM_Derivative: Printer << TEXTVIEW("Grad"); break;
-			default: UE_MIR_UNREACHABLE();
-		}
-
-		// Lower common parameters that are shared across all VT page table load functions.
-		// For indirect-VT samples, the page-table source and unpacking come from the source UTextureCollection's
-		// slot in Material.TextureCollectionPageTable_<TPI>/TextureCollectionPackedUniforms[...], using the runtime
-		// FIndirectVirtualTextureEntry value to redirect page boundaries.
-		Printer << BeginArgs << ListSeparator;
-		if (const MIR::FIndirectVTFromCollection* Indirect = VTPageTableRead->TextureUniform->As<MIR::FIndirectVTFromCollection>())
-		{
-			const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
-			const FStringView UB = GetMaterialUBName();
-
-			Printer << UB << TEXTVIEW(".TextureCollectionPageTable_") << TPI
-				<< ListSeparator << TEXTVIEW("UnpackIndirectVirtualTexturePageTableUniform(")
-				<< LowerValue(VTPageTableRead->TextureUniform)
-				<< TEXTVIEW(", GetIndirectVirtualTextureUniform(");
-			PrintIndirectVTCollectionUniformArgs(TPI);
-			Printer << TEXTVIEW(").PackedPageTableUniform[0], GetIndirectVirtualTextureUniform(");
-			PrintIndirectVTCollectionUniformArgs(TPI);
-			Printer << TEXTVIEW(").PackedPageTableUniform[1])");
-		}
-		else if (const MIR::FMaterialCacheTextureBinding* Binding = VTPageTableRead->TextureUniform->As<MIR::FMaterialCacheTextureBinding>())
-		{
-			// The page table comes from the tag's UB member; the packed uniform is carried per-primitive in the tag
-			// descriptor entry that the binding lowers to (its uint2 PackedUniform field).
-			const int32 T = Binding->TextureUniform->As<MIR::FTextureUniform>()->GetMaterialCacheTagStackIndex();
-
-			Printer << GetMaterialUBName() << TEXTVIEW(".MaterialCacheTagPageTable0_") << T
-				<< ListSeparator << TEXTVIEW("MaterialCacheUnpackPageTableUniform(") << LowerValue(VTPageTableRead->TextureUniform) << TEXTVIEW(".PackedUniform)");
-		}
-		else
-		{
-			Printer
-				<< TEXTVIEW("VIRTUALTEXTURE_PAGETABLE_") << VTPageTableRead->VTStackIndex
-				<< ListSeparator << TEXTVIEW("VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_") << VTPageTableRead->VTStackIndex << TEXTVIEW(")");
-		}
-		Printer
-			<< ListSeparator << LowerValue(VTPageTableRead->TexCoord)
-			<< ListSeparator << FStringView{ GetVTAddressMode(VTPageTableRead->AddressU) }
-			<< ListSeparator << FStringView{ GetVTAddressMode(VTPageTableRead->AddressV) }
-			;
-
-		// Lower additional parameters depening on VT page table load function
-		switch (VTPageTableRead->MipValueMode)
-		{
-			case TMVM_None:
-				if (bHasDerivativeTexCoords)
-				{
-					Printer
-						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
-						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy);
-				}
-				else
-				{
-					constexpr float kZeroMipBias = 0.0f;
-					Printer << ListSeparator << kZeroMipBias;
-				}
-				break;
-
-			case TMVM_MipBias:
-				if (bHasDerivativeTexCoords)
-				{
-					Printer
-						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
-						<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy);
-				}
-				else
-				{
-					check(VTPageTableRead->MipValue);
-					Printer << ListSeparator << LowerValue(VTPageTableRead->MipValue);
-				}
-				break;
-
-			case TMVM_MipLevel:
-				check(VTPageTableRead->MipValue);
-				Printer << ListSeparator << LowerValue(VTPageTableRead->MipValue);
-				break;
-
-			case TMVM_Derivative:
-				check(bHasDerivativeTexCoords);
-				Printer
-					<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
-					<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy);
-				break;
-		}
-
-		// Lower argument for SvPosition. Not used by TextureComputeVirtualMipLevel overloads.
-		if (VTPageTableRead->MipValueMode != TMVM_MipLevel)
-		{
-			Printer << ListSeparator << TEXTVIEW("Parameters.SvPosition.xy");
-		}
-
-		// Lower final arguments for VT feedback.
-		if (VTPageTableRead->bEnableFeedback && (CurrentStage == MIR::EStage::Stage_Pixel || CurrentStage == MIR::EStage::Stage_Compute))
-		{
-			Printer	<< ListSeparator << TEXTVIEW("Parameters.VirtualTextureFeedback");
-		}
-
-		Printer << EndArgs;
 	}
 
 	void LowerSamplerType(EMaterialSamplerType SamplerType, bool& bOutSamplerNeedsBrackets)
@@ -2406,32 +2108,17 @@ struct FEntryPointCodeGen
 		const ESamplerSourceMode SamplerSource = TextureRead->SamplerSourceMode;
 		const bool bAutomaticViewMipBias = TextureRead->bAutomaticViewMipBias;
 
-		// FExtern-produced textures and collection-derived values (FIndirectVTFromCollection, FTextureFromCollection)
-		// have no <X>Sampler companion. The emitter rejects SSM_FromTextureAsset for these upstream.
-		MIR::FValue* UnwrappedTexture = TextureValue;
-		while (const MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(UnwrappedTexture))
-		{
-			UnwrappedTexture = SideEffect->PassthroughValue;
-		}
+		// Extern-produced and collection-derived textures have no sampler companion.
+		MIR::FValue* UnwrappedTexture = TextureValue->GetUnderlyingValue();
 		if (MIR::As<MIR::FExtern>(UnwrappedTexture))
 		{
 			check(SamplerSource != SSM_FromTextureAsset);
 			LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias);
 			return NoOp;
 		}
-		if (const MIR::FIndirectVTFromCollection* Indirect = MIR::As<MIR::FIndirectVTFromCollection>(UnwrappedTexture))
-		{
-			// Virtual collections have a per-collection TextureCollectionSampler_<TPI> slot in the material UB.
-			check(SamplerSource != SSM_FromTextureAsset);
-			const int32 TPI = ResolveCollectionTypePrefix(Indirect->Collection);
-			const FStringView UB = GetMaterialUBName();
-			Printer << TEXTVIEW("GetMaterialSharedSampler(") << UB << TEXTVIEW(".TextureCollectionSampler_") << TPI
-				<< TEXTVIEW(", ") << LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias) << TEXTVIEW(")");
-			return NoOp;
-		}
 		if (const MIR::FTextureFromCollection* FromCollection = MIR::As<MIR::FTextureFromCollection>(UnwrappedTexture))
 		{
-			// Non-virtual collections have no per-collection sampler slot; use the shared sampler directly.
+			// Collection members use the shared sampler directly.
 			check(SamplerSource != SSM_FromTextureAsset);
 			LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias);
 			return NoOp;
@@ -3548,11 +3235,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	OutEnvironment.SetDefine(TEXT("MATERIAL_USES_ANISOTROPY"), CompilationOutput.bUsesAnisotropy);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_USES_SPECULAR_PROFILE"), EnumHasAnyFlags(CompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SpecularProfile) && Substrate::IsSpecularProfileEnabled(ShaderPlatform));
 	OutEnvironment.SetDefine(TEXT("MATERIAL_NEURAL_POST_PROCESS"), (CompilationOutput.bUsedWithNeuralNetworks || Material->IsUsedWithNeuralNetworks()) && Material->IsPostProcessMaterial());
-	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_SAMPLES"), CompilationOutput.UniformExpressionSet.GetVTStacks().Num());
-	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS"), CompilationOutput.NumVirtualTextureFeedbackRequests);
-	OutEnvironment.SetDefine(TEXT("MATERIAL_VIRTUALTEXTURE_FEEDBACK"), CompilationOutput.NumVirtualTextureFeedbackRequests > 0);
 	OutEnvironment.SetDefine(TEXT("IS_MATERIAL_SHADER"), true);
-	OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_OUTPUT"), CompilationOutput.bHasRuntimeVirtualTextureOutputNode != 0);
 
 	// Set all defines that are defined by the module.
 	// Any conditional exemption via material properties, such as 'Material->IsUsedWithInstancedStaticMeshes()', are handled during the material IR analysis.
@@ -3687,63 +3370,6 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	OutEnvironment.SetDefine(TEXT("DUAL_SOURCE_COLOR_BLENDING_ENABLED"), Material->IsDualBlendingEnabled() ? 1 : 0);
 	OutEnvironment.SetDefine(TEXT("TEXTURE_SAMPLE_DEBUG"), false);
 
-	// Default materials always get the cache scaffolding even when they do not sample it (matches legacy).
-	OutEnvironment.SetDefine(TEXT("MATERIAL_SAMPLES_CACHE"), Material->SamplesMaterialCache() || Material->IsDefaultMaterial());
-
-	for (int32 VTStackIndex = 0; VTStackIndex < CompilationOutput.UniformExpressionSet.GetVTStacks().Num(); ++VTStackIndex)
-	{
-		const FMaterialVirtualTextureStack& VTStack = CompilationOutput.UniformExpressionSet.GetVTStack(VTStackIndex);
-		const MIR::ETypeKind TypeKind = Module->GetVTStackTypeKind(VTStackIndex);
-
-		switch (TypeKind)
-		{
-			case MIR::ETypeKind::VirtualTexture:
-			case MIR::ETypeKind::RuntimeVirtualTexture:
-			case MIR::ETypeKind::AdaptiveRuntimeVirtualTexture:
-			{
-				// VIRTUALTEXTURE_PAGETABLE_<N> = page-table textures (+ indirection for adaptive); VIRTUALTEXTURE_PAGETABLE_UNIFORM_<N> = packed uniform pair.
-				const bool bAdaptive = (TypeKind == MIR::ETypeKind::AdaptiveRuntimeVirtualTexture);
-				const MIR::EStage UBStage = (VTStack.ShaderFrequencyMask & (1ULL << SF_Vertex)) ? MIR::Stage_Vertex : MIR::Stage_Pixel;
-				const TCHAR* UniformUBName = GetMaterialUBName(UBStage);
-
-				FString PageTableValue = FString::Printf(TEXT("%s.VirtualTexturePageTable0_%d"), UniformUBName, VTStackIndex);
-				if (VTStack.GetNumLayers() > 4u)
-				{
-					PageTableValue += FString::Printf(TEXT(", %s.VirtualTexturePageTable1_%d"), UniformUBName, VTStackIndex);
-				}
-				if (bAdaptive)
-				{
-					PageTableValue += FString::Printf(TEXT(", %s.VirtualTexturePageTableIndirection_%d"), UniformUBName, VTStackIndex);
-				}
-				OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTStackIndex), *PageTableValue);
-
-				OutEnvironment.SetDefine(
-					*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex),
-					*FString::Printf(TEXT("%s.VTPackedPageTableUniform[%d*2], %s.VTPackedPageTableUniform[%d*2+1]"), UniformUBName, VTStackIndex, UniformUBName, VTStackIndex));
-				break;
-			}
-			case MIR::ETypeKind::MeshPaintVirtualTexture:
-			{
-				OutEnvironment.SetDefine(
-					*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTStackIndex),
-					TEXT("Scene.MeshPaint.PageTableTexture"));
-				OutEnvironment.SetDefine(
-					*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex),
-					TEXT("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))"));
-				break;
-			}
-			case MIR::ETypeKind::MaterialCacheVirtualTexture:
-			{
-				// No VIRTUALTEXTURE_PAGETABLE_<N> / _UNIFORM_<N> defines: the page table and packed uniform come from the
-				// per-primitive tag descriptor at lower time (see LowerVTPageTableRead), not from static UB members.
-				break;
-			}
-			default:
-				checkf(false, TEXT("VT stack %d has unsupported source ETypeKind."), VTStackIndex);
-				break;
-		}
-	}
-
 	TConstArrayView<UMaterialParameterCollection*> ParameterCollections = Module->GetParameterCollections();
 	for (int32 CollectionIndex = 0; CollectionIndex < ParameterCollections.Num(); CollectionIndex++)
 	{
@@ -3791,9 +3417,10 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
-	MIR::MaterialCache::GenerateHLSL(Material, Module, OutShaderParameters);
+	MaterialToMIR::VirtualTexture::GenerateHLSL(Material, Module, OutShaderParameters);
 	GenerateMaterialAggregatesDeclarations(OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GetShaderCompilerEnvironment(Material, Module, TargetPlatform, OutEnvironment);
+	MaterialToMIR::VirtualTexture::ModifyCompilationEnvironment(Material, Module, OutEnvironment);
 }
 
 #undef TAB

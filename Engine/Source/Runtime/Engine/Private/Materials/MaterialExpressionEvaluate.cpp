@@ -3,6 +3,7 @@
 #include "Materials/MaterialExpressionEvaluate.h"
 
 #if WITH_EDITOR
+#include "Materials/MaterialExpressionToMIRVirtualTexture.h"
 #include "Materials/MIR/MIRUtils.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MaterialAggregate.h"
@@ -346,8 +347,8 @@ static const TMap<FStringView, MIR::FType, FDefaultSetAllocator, TStringViewCase
 		M.Add(TEXT("TextureCubeArray"),        MIR::FType::MakeTextureCubeArray());
 		M.Add(TEXT("Texture3D"),               MIR::FType::MakeTexture3D());
 		M.Add(TEXT("TextureExternal"),         MIR::FType::MakeTextureExternal());
-		M.Add(TEXT("VirtualTexture"),          MIR::FType::MakeVirtualTexture());
-		M.Add(TEXT("MeshPaintVirtualTexture"), MIR::FType::MakeMeshPaintVirtualTexture());
+		M.Add(TEXT("VirtualTexture"),          MaterialToMIR::VirtualTexture::GetType());
+		M.Add(TEXT("MeshPaintVirtualTexture"), MaterialToMIR::VirtualTexture::GetMeshPaintType());
 		return M;
 	}();
 	return Map;
@@ -993,7 +994,7 @@ private:
 
 			// Sampler mode/type come from the texture asset; backing-less textures (e.g. FExtern) fall back to a shared sampler.
 			MIR::FTextureSampleAttributes Attrs{};
-			if (!Texture->GetTextureObject() && Texture->IsA(MIR::VK_Extern) && Attrs.SamplerSourceMode == SSM_FromTextureAsset)
+			if (!MaterialToMIR::GetTextureObject(Texture) && Texture->IsA(MIR::VK_Extern) && !MaterialToMIR::VirtualTexture::IsTextureFromCollection(Texture) && Attrs.SamplerSourceMode == SSM_FromTextureAsset)
 			{
 				Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
 			}
@@ -1005,27 +1006,27 @@ private:
 			if (Method.Equals(TEXT("Sample"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(1)) { return {}; }
-				return Em.TextureSample(Texture, Args[0], bAddViewMaterialMipBias, Attrs);
+				return MaterialToMIR::EmitTextureSample(Em, Texture, Args[0], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("SampleLevel"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(2)) { return {}; }
-				return Em.TextureSampleLevel(Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
+				return MaterialToMIR::EmitTextureSampleLevel(Em, Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("SampleBias"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(2)) { return {}; }
-				return Em.TextureSampleBias(Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
+				return MaterialToMIR::EmitTextureSampleBias(Em, Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("SampleGrad"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(3)) { return {}; }
-				return Em.TextureSampleGrad(Texture, Args[0], Args[1], Args[2], bAddViewMaterialMipBias, Attrs);
+				return MaterialToMIR::EmitTextureSampleGrad(Em, Texture, Args[0], Args[1], Args[2], bAddViewMaterialMipBias, Attrs);
 			}
 			else if (Method.Equals(TEXT("Gather"), ESearchCase::CaseSensitive))
 			{
 				if (!CheckArgCount(1)) { return {}; }
-				return Em.TextureGather(Texture, Args[0], MIR::ETextureReadMode::GatherRed, Attrs);
+				return MaterialToMIR::EmitTextureGather(Em, Texture, Args[0], MIR::ETextureReadMode::GatherRed, Attrs);
 			}
 
 			Errorf(TEXT("'%.*s' is not a sampling method (expected Sample, SampleLevel, SampleBias, SampleGrad or Gather)."), Method.Len(), Method.GetData());
@@ -1087,6 +1088,7 @@ private:
 			{
 				return {};
 			}
+			const FName ExternName(IdentName);
 
 			// If the extern expects arguments, parse them.
 			if (Decl->NumArguments > 0)
@@ -1125,10 +1127,10 @@ private:
 				// Dispatch by argument count (Em.Extern is variadic template).
 				switch (Args.Num())
 				{
-					case 1: return Em.Extern<MIR::FExternFromMaterialDecl>(FName(IdentName), Args[0]);
-					case 2: return Em.Extern<MIR::FExternFromMaterialDecl>(FName(IdentName), Args[0], Args[1]);
-					case 3: return Em.Extern<MIR::FExternFromMaterialDecl>(FName(IdentName), Args[0], Args[1], Args[2]);
-					case 4: return Em.Extern<MIR::FExternFromMaterialDecl>(FName(IdentName), Args[0], Args[1], Args[2], Args[3]);
+					case 1: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0]);
+					case 2: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0], Args[1]);
+					case 3: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0], Args[1], Args[2]);
+					case 4: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0], Args[1], Args[2], Args[3]);
 					default:
 						Errorf(TEXT("Too many arguments for extern '%.*s' (max supported is 4)."), IdentName.Len(), IdentName.GetData());
 						return {};
@@ -1136,7 +1138,7 @@ private:
 			}
 
 			// Zero-argument extern declaration.
-			return Em.Extern<MIR::FExternFromMaterialDecl>(FName(IdentName));
+			return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName);
 		}
 
 		// Tries to parse an identifier as a named input from EvalExpr->Inputs.
@@ -1533,7 +1535,7 @@ private:
 					Expr.Value = Em.Subscript(Expr.Value, AttrIndex);
 					Expr.AggregateAttribIndex = AttrIndex;
 				}
-				else if (Expr.Value && (Expr.Value->Type.IsTexture() || Expr.Value->Type.IsMeshPaintVirtualTexture()))
+				else if (Expr.Value && (Expr.Value->Type.IsTexture() || MaterialToMIR::VirtualTexture::IsType(Expr.Value->Type)))
 				{
 					// Texture sampling method call (e.g. tex.Sample(uv)); continue the loop to allow chaining like .Sample(uv).rgb.
 					Expr.Value = ParseTextureSample(Expr.Value);

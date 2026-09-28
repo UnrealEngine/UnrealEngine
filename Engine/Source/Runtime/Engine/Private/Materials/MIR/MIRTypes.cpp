@@ -18,24 +18,18 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(Void)
 		CASE(Primitive)
 		CASE(Aggregate)
+		CASE(UserType)
 		CASE(Texture2D)
 		CASE(TextureCube)
 		CASE(Texture2DArray)
 		CASE(TextureCubeArray)
 		CASE(Texture3D)
 		CASE(TextureExternal)
-		CASE(VirtualTexture)
-		CASE(RuntimeVirtualTexture)
-		CASE(AdaptiveRuntimeVirtualTexture)
-		CASE(MeshPaintVirtualTexture)
-		CASE(MaterialCacheVirtualTexture)
 		CASE(SparseVolumeTexture)
 		CASE(TextureCollection)
 		CASE(ParameterCollection)
 		CASE(SubstrateData)
 		CASE(ToonProfileId)
-		CASE(VTPageTableResult)
-		CASE(MaterialCacheABuffer)
 		default: UE_MIR_UNREACHABLE();
 	}
 	
@@ -113,7 +107,6 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float2: return FType::MakeFloatVector(2);
 		case MCT_Float3: return FType::MakeFloatVector(3);
 		case MCT_Float4: return FType::MakeFloatVector(4);
-		case MCT_TextureVirtual: return FType::MakeVirtualTexture();
 		case MCT_Texture2D: return FType::MakeTexture2D();
 		case MCT_TextureCube: return FType::MakeTextureCube();
 		case MCT_Texture2DArray: return FType::MakeTexture2DArray();
@@ -123,7 +116,6 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_SparseVolumeTexture: return FType::MakeSparseVolumeTexture();
 		case MCT_TextureCollection: return FType::MakeTextureCollection();
 		case MCT_ToonProfileId: return FType::MakeSubstrateToonProfileId();
-		case MCT_TextureMeshPaint: return FType::MakeMeshPaintVirtualTexture();
 		case MCT_ShadingModel: return FType::MakeIntScalar();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
 		case MCT_UInt1: return FType::MakeIntScalar();
@@ -155,7 +147,6 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::TextureCollection: return FType::MakeTextureCollection();
 		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
-		case EMaterialParameterType::RuntimeVirtualTexture: return FType::MakeRuntimeVirtualTexture();
 		case EMaterialParameterType::SparseVolumeTexture: return FType::MakeSparseVolumeTexture();
 		case EMaterialParameterType::StaticSwitch: return FType::MakeBoolScalar();
 		case EMaterialParameterType::ToonProfile: return FType::MakeSubstrateToonProfileId();
@@ -196,6 +187,16 @@ FType FType::MakeAggregate(const UMaterialAggregate* InAggregate)
 	FType Type{};
 	Type.Kind = ETypeKind::Aggregate;
 	Type.Aggregate = InAggregate;
+	return Type;
+}
+
+FType FType::MakeUserType(const FUserType* InUserType)
+{
+	check(InUserType);
+
+	FType Type{};
+	Type.Kind = ETypeKind::UserType;
+	Type.UserType = InUserType;
 	return Type;
 }
 
@@ -248,41 +249,6 @@ FType FType::MakeTextureExternal()
 	return Type;
 }
 
-FType FType::MakeVirtualTexture()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::VirtualTexture;
-	return Type;
-}
-
-FType FType::MakeRuntimeVirtualTexture()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::RuntimeVirtualTexture;
-	return Type;
-}
-
-FType FType::MakeAdaptiveRuntimeVirtualTexture()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::AdaptiveRuntimeVirtualTexture;
-	return Type;
-}
-
-FType FType::MakeMeshPaintVirtualTexture()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::MeshPaintVirtualTexture;
-	return Type;
-}
-
-FType FType::MakeMaterialCacheVirtualTexture()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::MaterialCacheVirtualTexture;
-	return Type;
-}
-
 FType FType::MakeSparseVolumeTexture()
 {
 	FType Type{};
@@ -311,21 +277,6 @@ FType FType::MakeSubstrateData()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::SubstrateData;
-	return Type;
-}
-
-FType FType::MakeVTPageTableResult()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::VTPageTableResult;
-	return Type;
-}
-
-FType FType::MakeMaterialCacheABuffer(int32 StackIndex)
-{
-	FType Type{};
-	Type.Kind = ETypeKind::MaterialCacheABuffer;
-	Type.MaterialCacheABufferStackIndex = StackIndex;
 	return Type;
 }
 
@@ -377,15 +328,9 @@ FString FType::GetSpelling() const
 	{
 		return MatAggregate->GetName();
 	}
-	else if (IsMaterialCacheABuffer())
+	else if (const FUserType* UserTypeDescriptor = AsUserType())
 	{
-		return FString::Printf(TEXT("FMaterialCacheABuffer_%d"), MaterialCacheABufferStackIndex);
-	}
-	else if (IsMaterialCacheVirtualTexture())
-	{
-		// A material cache VT binding lowers to a per-primitive tag descriptor entry. If the binding is materialized to
-		// a local, it must be typed with the concrete HLSL struct rather than the abstract kind name.
-		return FString(TEXT("FMaterialCacheTagEntry"));
+		return UserTypeDescriptor->GetSpelling();
 	}
 
 	return TypeKindToString(Kind);
@@ -467,8 +412,8 @@ bool FType::operator==(FType Other) const
 			return Primitive == Other.Primitive;
 		case ETypeKind::Aggregate: 
 			return Aggregate == Other.Aggregate;
-		case ETypeKind::MaterialCacheABuffer: 
-			return MaterialCacheABufferStackIndex == Other.MaterialCacheABufferStackIndex;
+		case ETypeKind::UserType:
+			return UserType == Other.UserType;
 		default: return true;
 	}
 }
@@ -491,9 +436,9 @@ uint32 GetTypeHash(const FType& T)
 	{
 		Hash = HashCombine(Hash, ::GetTypeHash(T.Aggregate));
 	}
-	else if (T.Kind == ETypeKind::MaterialCacheABuffer)
+	else if (T.Kind == ETypeKind::UserType)
 	{
-		Hash = HashCombine(Hash, ::GetTypeHash(T.MaterialCacheABufferStackIndex));
+		Hash = HashCombine(Hash, ::GetTypeHash(T.UserType));
 	}
 	return Hash;
 }

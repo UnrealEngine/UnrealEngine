@@ -7,6 +7,8 @@
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MaterialParameters.h" // @todo remove this dependency
 
+#include <type_traits>
+
 #define UE_API ENGINE_API
 
 #if WITH_EDITOR
@@ -32,39 +34,45 @@ enum class EValueFlags : uint16
 
 	// Mask that includes all the analyzed flag in all stages.
 	AnalyzedInAllStagesMask = AnalyzedForStageVertex | AnalyzedForStagePixel | AnalyzedForStageCompute,
-
+	
+	// This value has entered pre-analysis.
+	Analysis_PreAnalyzed = 1 << 3,
+	
 	// This value is intrinsically uniform, its result does not vary across shader invocations.
 	// It is set by the emitter on leaf uniform values (e.g. Parameters) and on other supported instructions when
 	// their operands are all uniform.
-	Uniform = 1 << 3,
+	Uniform = 1 << 4,
 
 	// This value is evaluated on the CPU-side by the preshader. An exception is if TrivialTailSwizzle below is also set.
-	Preshader = 1 << 4,
+	Preshader = 1 << 5,
 
 	// This preshader value is additionally consumed by at least one non-uniform value, i.e. it is an exit
 	// value of the preshader subgraph. Its result gets a GPU-visible uniform buffer slot which the GPU
 	// reads at the reference site.
-	PreshaderOut = 1 << 5,
+	PreshaderOut = 1 << 6,
+	
+	// This preshader parameter uses the LWC representation for double values.
+	PreshaderEncodeDoubleAsLWC = 1 << 7,
 
 	// This value is a trivial tail swizzle, meaning a subscript or composite of elements from a single source vector
 	// (and optionally any number of constant elements) at the root of a subexpression tree that can be expanded on the
 	// GPU for "free".  Forces the code required to expand the value to be emitted to the GPU, even if also a Preshader.
-	TrivialTailSwizzle = 1 << 6,
+	TrivialTailSwizzle = 1 << 8,
 
 	// Analysis resolved precision -- if set, half precision, otherwise full precision.
-	Analysis_Half = 1 << 7,
+	Analysis_Half = 1 << 9,
 
 	// Analysis result: at least one of this value's operands resolved to half precision (EValueFlags::Analysis_Half).
 	// Stamped by the analyzer's final precision walk (CountPrecisionUsage), so consumers can read it instead of
 	// re-deriving it from the operand list.
-	Analysis_HalfOperand = 1 << 8,
+	Analysis_HalfOperand = 1 << 10,
 
 	// Analysis marker for an operation whose output range is intrinsically bounded (e.g. sin/cos return
 	// [-1, 1], frac / fmod return a bounded fraction). Set when the operation absorbs a Time or world position
 	// dependent input, meaning the result has a statically known range even though the input does not.  That
 	// absorption is where Unbounded propagation stops, and usually triggers an automatic cast to half, with an
 	// exception for fmod / modulo ops with a large or dynamic divisor that would lose too much precision as half.
-	Analysis_BoundedOutput = 1 << 9,
+	Analysis_BoundedOutput = 1 << 11,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);
@@ -102,11 +110,8 @@ enum EValueKind
 	VK_PrecisionCast,
 	VK_ApplyAddressMode,
 	VK_TextureRead,
-	VK_VTPageTableRead,
 	VK_TextureFromCollection,
-	VK_IndirectVTFromCollection,
 	VK_TextureCollectionCount,
-	VK_MaterialCacheTextureBinding,
 	VK_Extern,
 	VK_SubstrateDefaultSlab,
 	VK_SubstrateSlab,
@@ -306,7 +311,11 @@ struct FValue : FValueAnalysisData
 	// Returns whether this value equals the given constant vector.
 	bool EqualsConstant(FVector4f Value) const;
 
-	// Returns the texture like UObject (UTexture, URuntimeVirtualTexture, USparseVolumeTexture etc) backing this value if it exists. Returns null otherwise.
+	// Returns this value after removing any enclosing side-effect wrappers.
+	FValue* GetUnderlyingValue();
+	const FValue* GetUnderlyingValue() const;
+
+	// Returns the texture-like UObject backing this value if it exists. Returns null otherwise.
 	UObject* GetTextureObject() const;
 
 	// Returns the texture uniform from this value if it exists. Returns null otherwise.
@@ -516,18 +525,12 @@ struct FPrimitiveUniform : TValue<VK_PrimitiveUniform>
 };
 
 // It represents a texture-like uniform value backed by a UObject.
-// The Type discriminates between 2D textures, virtual textures, runtime virtual textures, sparse volume textures, etc.
 struct FTextureUniform : TValue<VK_TextureUniform>
 {
 	// A uniquely identifying name.
 	FScriptName Name; // Is FMinimalName ok too?
 
-	// The texture-like UObject this uniform binds. Concrete class depends on Type:
-	//   Type.IsTexture()                     -> UTexture*
-	//   Type.IsVirtualTexture()              -> UTexture* (with bVirtualTextureStreaming=true)
-	//   Type.IsRuntimeVirtualTexture()       -> URuntimeVirtualTexture* (does not extend UTexture)
-	//   Type.IsSparseVolumeTexture()         -> USparseVolumeTexture* (does not extend UTexture)
-	//   Type.IsMaterialCacheVirtualTexture() -> may be null; canonical identity is the tag layout Guid (FMaterialCacheTagLayout), not this object.
+	// The texture-like UObject this uniform binds.
 	UObject* Texture;
 
 	// The sampler type associated to this texture object.
@@ -543,29 +546,10 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 	int32 Analysis_TextureReferenceIndex;
 
 	// Index of this uniform in the uniform expression set generated during analysis.
-	// When Type.IsMaterialCacheVirtualTexture(), this instead holds the material cache tag stack index
-	// (the slot in FUniformExpressionSet::MaterialCacheTagStacks), not a texture-parameter index.
 	int16 Analysis_UniformIndex;
-
-	// VT stack layer index baked by the asset. Meaningful only when Type.IsRuntimeVirtualTexture().
-	// When Type.IsMaterialCacheVirtualTexture(), this holds the material cache layer index within the tag layout.
-	int16 VTLayerIndex;
-
-	// VT page-table index baked by the asset, paired with VTLayerIndex. Meaningful only when Type.IsRuntimeVirtualTexture().
-	// Unused when Type.IsMaterialCacheVirtualTexture() (the per-primitive descriptor table supplies the page table).
-	uint16 VTPageTableIndex;
-
-	// Material cache tag stack index, valid only for MaterialCacheVirtualTexture (stored in Analysis_UniformIndex).
-	int32 GetMaterialCacheTagStackIndex() const { check(Type.IsMaterialCacheVirtualTexture()); return Analysis_UniformIndex; }
-
-	// Material cache layer index within the tag layout, valid only for MaterialCacheVirtualTexture (stored in VTLayerIndex).
-	int32 GetMaterialCacheLayerIndex() const { check(Type.IsMaterialCacheVirtualTexture()); return VTLayerIndex; }
 };
 
-// A UTextureCollection uniform value. The Type is always ETypeKind::TextureCollection. Virtual
-// vs non-virtual collections are distinguished by bIsVirtualCollection — the former lowers to a slot in
-// Material.TextureCollection_<N> with associated indirect-VT machinery (Physical_/Sampler_/PageTable_/PackedUniforms_),
-// the latter to a plain FResourceCollection accessed via TextureFromCollection_<Type>(col, idx).
+// A UTextureCollection uniform value.
 struct FTextureCollectionUniform : TValue<VK_TextureCollectionUniform>
 {
 	// The texture collection asset bound by this uniform.
@@ -580,15 +564,10 @@ struct FTextureCollectionUniform : TValue<VK_TextureCollectionUniform>
 	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
 	int32 LayerIndex;
 
-	// Cached at emit time from TextureCollection->IsVirtualCollection() to drive analyze/lower without re-reading
-	// the asset.
-	bool bIsVirtualCollection;
-
 	// Index of this uniform in UniformExpressionSet.UniformTextureCollectionParameters. Set during Analyze.
 	int16 Analysis_UniformIndex;
 
-	// Per-kind 0-based slot index used to address Material.TextureCollection{Physical,Sampler,PageTable,_}_<N>.
-	// Virtual and non-virtual collections live in separate indexing namespaces. Set during Analyze.
+	// Zero-based slot index used to specialize collection access. Set during Analyze.
 	int16 Analysis_TypePrefixIndex;
 };
 
@@ -799,12 +778,13 @@ struct FExternImpl
 	// Pointers to the trampoline functions to the user definition methods.
 	// Note: it implements the CExternDefinition plus all optional functions
 	TConstArrayView<FValue*> (*GetArguments)(const FExtern* Extern);
+	void (*SetArgument)(FExtern* Extern, int32 Index, FValue* Value);
 	MIR::FExternInfo (*GetInfo)(const FExtern* Extern);
+	void (*PreAnalyze)(FExtern* Extern, FExternPreAnalysisContext& Context);
 	void (*Analyze)(FExtern* Extern, FExternAnalysisContext& Context);
 	void (*AnalyzeInStage)(FExtern* Extern, FExternAnalysisContext& Context, EStage Stage);
 	void (*ToHLSL)(const FExtern* Extern, FExternPrinterHLSL& Printer);
 	void (*EmitDebugInfo)(const FExtern* Extern, FString& Out);
-	MIR::EPrecisionFlags(*GetPrecisionFlags)();
 };
 
 // An Extern represents a user-defined, backend-facing operation in the Material IR.
@@ -824,6 +804,12 @@ struct FExtern : TInstruction<VK_Extern, 0>
 
 	// See `MIR::CExternDefinition`
 	FExternInfo GetInfo() const { return Impl->GetInfo(this); }
+
+	// See `MIR::CExternDefinition`
+	void PreAnalyze(FExternPreAnalysisContext& Context)
+	{
+		Impl->PreAnalyze(this, Context);
+	}
 
 	// See `MIR::CExternDefinition`
 	void Analyze(FExternAnalysisContext& Context) { Impl->Analyze(this, Context); }
@@ -1110,7 +1096,7 @@ enum class ETextureReadMode
 const TCHAR* LexToString(ETextureReadMode Mode);
 
 // This instruction performs texture read operaation (sample or gather).
-struct FTextureRead : TInstruction<VK_TextureRead, 6>
+struct FTextureRead : TInstruction<VK_TextureRead, 5>
 {
 	// The texture to sample.
 	FValue* TextureUniform;
@@ -1127,9 +1113,6 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 	// Optional. The analytical partial derivative of the coordinates along the Y axis.
 	FValue* TexCoordDdy;
 
-	// Only required for virtual textures. Must point to FVTPageTableRead value.
-	FValue* VTPageTable;
-
 	// The mip value mode to use for sampling.
 	ETextureReadMode Mode : 8;
 
@@ -1139,78 +1122,14 @@ struct FTextureRead : TInstruction<VK_TextureRead, 6>
 	// The sampler type to use for sampling.
 	EMaterialSamplerType SamplerType : 8;
 
-	// Whether anisotropic filtering is used or not. Used for Virtual Textures.
-	uint32 bUseAnisoSampler : 1;
-
 	// Whether this read requested the automatic view mip bias. For shared sampler source modes this
 	// selects between the view's mip-biased samplers and the material's unbiased group samplers.
 	uint32 bAutomaticViewMipBias : 1;
 
-	// Index of the page table layer assigned to this read's texture within the shared VT stack.
-	// Only used for virtual textures. This is determined in the analysis stage.
-	int32 VTPageTableIndex : 16;
 };
 
-// This instruction reads a virtual texture (VT) page table and is allocated alongside VT sampling instructions.
-struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
-{
-	// The texture object to load the page table for. The variant of virtual texture is set by TextureUniform->Type.Kind.
-	FValue* TextureUniform;
-
-	// The texture coordinate at which to sample.
-	FValue* TexCoord;
-
-	// Optional. The analytical partial derivative of the coordinates along the X axis.
-	FValue* TexCoordDdx;
-
-	// Optional. The analytical partial derivative of the coordinates along the Y axis.
-	FValue* TexCoordDdy;
-
-	// Used with TMVM_MipBias and TMVM_MipLevel.
-	FValue* MipValue;
-
-	// Index of the virtual texture slot. This is determined in the analysis stage.
-	int32 VTStackIndex : 16;
-
-	// Texture address mode for U axis.
-	TextureAddress AddressU : 8;
-
-	// Texture address mode for V axis.
-	TextureAddress AddressV : 8;
-
-	// Specifies the sampler function to read the page table, i.e. TextureLoadVirtualPageTable(), TextureLoadVirtualPageTableGrad(), or TextureLoadVirtualPageTableLevel().
-	ETextureMipValueMode MipValueMode : 4;
-
-	// Specifies whether to enable virtual texture sampling feedback. This is only used for pixel shaders. Enabled by default.
-	bool bEnableFeedback : 1;
-
-	// Aspect ratio (width/height) of the source texture. Used to prevent merging VTs with different aspect ratios into the same stack.
-	// Defaults to 1.0f for RVTs and texture parameters with no default texture assigned.
-	float AspectRatio = 1.0f;
-
-	// Determines whether adaptive or regular VT page table loads will be emitted.
-	bool IsAdaptive() const { return TextureUniform && TextureUniform->Type.IsAdaptiveRuntimeVirtualTexture(); }
-};
-
-// Binds a material cache virtual texture to a specific primitive's per-tag descriptor for sampling.
-//
-// The result is typed MaterialCacheVirtualTexture and is consumed by Em.TextureSample like any other virtual
-// texture. It lowers to the descriptor lookup expression
-//   <UB>.MaterialCacheTagBuffer_<TagStackIndex>[GetMaterialCacheTagOffset(GetPrimitiveData(<PrimitiveId>))]
-// where the tag stack index is taken from TextureUniform (an FTextureUniform of MaterialCacheVirtualTexture kind).
-// When PrimitiveId is null, the lowering substitutes the implicit Parameters.PrimitiveId.
-struct FMaterialCacheTextureBinding : TInstruction<VK_MaterialCacheTextureBinding, 2>
-{
-	// The source FTextureUniform value (Type.IsMaterialCacheVirtualTexture()) carrying the tag stack and layer indices.
-	FValue* TextureUniform;
-
-	// Optional. The primitive whose material cache is sampled. Null means the currently shaded primitive (Parameters.PrimitiveId).
-	FValue* PrimitiveId;
-};
-
-// Resolves a member texture from a non-virtual UTextureCollection at runtime. The instruction's Type encodes
+// Resolves a member texture from a UTextureCollection at runtime. The instruction's Type encodes
 // the result texture kind (Texture2D, TextureCube, ...). Lowers to TextureFromCollection_<Type>(col, idx).
-// Virtual collections take a separate path (FIndirectVTFromCollection) since they require VT sampling.
 struct FTextureFromCollection : TInstruction<VK_TextureFromCollection, 2>
 {
 	// The FTextureCollectionUniform value being indexed into.
@@ -1220,23 +1139,7 @@ struct FTextureFromCollection : TInstruction<VK_TextureFromCollection, 2>
 	FValue* Index;
 };
 
-// Resolves an indirect virtual texture entry from a virtual UTextureCollection at runtime. Lowers to
-// LoadIndirectVirtualTexture(col, GetIndirectVirtualTextureUniform(<packed-uniforms>), idx). The result value
-// has FType::MakeVirtualTexture(), and downstream Em.TextureSample* routes it through the indirect-VT
-// machinery (see FVTPageTableRead handling for VK_IndirectVTFromCollection sources). Requires SM6 and currently
-// only supports MemberType == Texture2D in the source collection.
-struct FIndirectVTFromCollection : TInstruction<VK_IndirectVTFromCollection, 2>
-{
-	// The (virtual) FTextureCollectionUniform value being indexed into.
-	FValue* Collection;
-
-	// Runtime index (int scalar) into the collection.
-	FValue* Index;
-};
-
-// Returns the number of entries in a UTextureCollection at runtime, as an int scalar. Lowers to
-// GetCountFromResourceCollection(col) for non-virtual collections, and
-// GetIndirectVirtualTextureCount(GetIndirectVirtualTextureUniform(<packed-uniforms>)) for virtual ones.
+// Returns the number of entries in a UTextureCollection at runtime, as an int scalar.
 struct FTextureCollectionCount : TInstruction<VK_TextureCollectionCount, 1>
 {
 	// The FTextureCollectionUniform value being queried.
@@ -1425,9 +1328,10 @@ struct FCallParameterOutput : TInstruction<VK_CallParameterOutput, 1>
 // @massimo.tristano review this value for better integration and support of preshaders within new translator
 struct FPreshaderParameterPayload
 {
-	// Uniform index for RVTs. Only used for UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform.
-	int32 UniformIndex;
+	// Opcode-specific texture operation data.
+	int32 TextureOpData;
 };
+static_assert(std::has_unique_object_representations_v<FPreshaderParameterPayload>);
 
 struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 {
@@ -1438,6 +1342,7 @@ struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 	EPreshader2Opcode Opcode;
 
 	// Index into UMaterialInterface::GetReferencedTextures() pointing to the source parameter's texture.
+	// MIR_TODO remove this dependency.
 	int32 TextureIndex;
 
 	// Payload data that depends on the opcode.

@@ -120,9 +120,6 @@ bool ArrayViewEquals(TArrayView<T> A, TArrayView<T> B)
 	return true;
 }
 
-// Returns the material value type of a UTexture or URuntimeVirtualTexture object. Returns MCT_Unknown for null or unrecognized types.
-EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject);
-
 // Computes a hash from a byte buffer using word-aligned reads and HashCombineFast.
 // The pointer must be 4-byte aligned.
 uint32 HashBytes(const void* InPtr, uint32 Size);
