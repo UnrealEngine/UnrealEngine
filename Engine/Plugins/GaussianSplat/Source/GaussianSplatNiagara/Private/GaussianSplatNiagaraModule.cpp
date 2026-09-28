@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NiagaraSplatRendererProperties.h"
+
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -20,6 +22,8 @@ public:
 			ContentPath = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Niagara"));
 			FPackageName::RegisterMountPoint(GaussianSplatNiagaraLocal::ContentRootPath, ContentPath);
 		}
+
+		UNiagaraSplatRendererProperties::InitCDOPropertiesAfterModuleStartup();
 	}
 
 	virtual void ShutdownModule() override

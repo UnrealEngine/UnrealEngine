@@ -27,9 +27,12 @@ namespace UnrealBuildTool.Rules
 					"Renderer",
 					"RenderCore",
 					"RHI",
+					"Slate",
+					"SlateCore",
 					"VectorVM",
 					"GaussianSplatShader",
-					"GaussianSplatSceneViewExtension"
+					"GaussianSplatSceneViewExtension",
+					"GaussianSplatNiagaraShader"
 				}
 			);
 		}

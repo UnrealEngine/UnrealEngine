@@ -40,6 +40,16 @@
 			"Name": "GaussianSplatNiagara",
 			"Type": "Runtime",
 			"LoadingPhase": "None"
+		},
+		{
+			"Name": "GaussianSplatNiagaraShader",
+			"Type": "Runtime",
+			"LoadingPhase": "None"
+		},
+		{
+			"Name": "GaussianSplatNiagaraEditor",
+			"Type": "Editor",
+			"LoadingPhase": "None"
 		}
 	],
 	"Plugins": [

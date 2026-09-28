@@ -6,6 +6,7 @@
 #include "GaussianSplatRenderResource.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "FGaussianSplatModule"
@@ -38,6 +39,12 @@ void FGaussianSplatModule::StartupModule()
 				}
 			}
 		}));
+	}
+
+	// Module loaded here (potentially before Niagara), so global shaders can be registered
+	if (IPluginManager::Get().FindEnabledPlugin(TEXT("Niagara")))
+	{
+		FModuleManager::Get().LoadModule(TEXT("GaussianSplatNiagaraShader"));
 	}
 
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("Niagara")))

@@ -7,7 +7,7 @@
 
 #include "NiagaraSplatRendererProperties.generated.h"
 
-#define UE_API NIAGARAGAUSSIANSPLAT_API
+#define UE_API GAUSSIANSPLATNIAGARA_API
 
 /**
  * Emits each particle as a 3D Gaussian, rendered by the Gaussian Splat plugin. Each particle contributes a flat color.
