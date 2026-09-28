@@ -117,8 +117,7 @@ struct FMovieSceneRootMotionSettings
 	const FMovieSceneDoubleChannel* OffsetChannels[6] = {};
 };
 
-// Structure that is shared between entities for handling the mixer's root motion result. 
-// As this can get read/written from multiple threads, access is threadsafe.
+// Structure that is shared between entities for handling the mixer's root motion result.
 struct FMovieSceneMixerRootMotionComponentData
 {
 public:
@@ -171,8 +170,6 @@ private:
 
 	// Optional inverse mesh component to actor rotation used to offset any mesh component rotation where applicable.
 	TOptional<FQuat> InverseMeshToActorRotation;
-
-	mutable FTransactionallySafeRWLock RootMotionLock;
 
 public:
 

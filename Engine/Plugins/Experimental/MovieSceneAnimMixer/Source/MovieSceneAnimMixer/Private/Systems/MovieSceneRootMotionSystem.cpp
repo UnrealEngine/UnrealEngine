@@ -35,7 +35,6 @@
 #include "EntitySystem/Interrogation/MovieSceneInterrogatedPropertyInstantiator.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
-#include "Misc/ScopeRWLock.h"
 #include "VisualLogger/VisualLogger.h"
 
 #if WITH_EDITOR
@@ -216,7 +215,6 @@ namespace UE::MovieScene
 
 TOptional<FQuat> FMovieSceneMixerRootMotionComponentData::GetInverseMeshToActorRotation() const
 {
-	UE::TReadScopeLock ScopeLock(RootMotionLock);
 	return InverseMeshToActorRotation;
 }
 
@@ -238,8 +236,6 @@ FTransform FMovieSceneMixerRootMotionComponentData::ConvertWorldSpaceRootToCompo
 
 void FMovieSceneMixerRootMotionComponentData::Initialize()
 {
-	UE::TWriteScopeLock ScopeLock(RootMotionLock);
-
 	InverseMeshToActorRotation.Reset();
 
 	USceneComponent* BoundObject = OriginalBoundObject.Get();
