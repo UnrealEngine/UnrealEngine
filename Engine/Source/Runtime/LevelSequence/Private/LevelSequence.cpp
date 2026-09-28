@@ -939,6 +939,11 @@ FGuid ULevelSequence::CreateSpawnable(UObject* ObjectToSpawn)
 	}
 
 	FGuid NewGuid = MovieSceneHelpers::TryCreateCustomSpawnableBinding(this, ObjectToSpawn);
+	if (!NewGuid.IsValid())
+	{
+		// None of the spawnable binding types the editor allows can spawn this object.
+		return FGuid();
+	}
 
 	UMovieSceneSpawnTrack* NewSpawnTrack = MovieScene->AddTrack<UMovieSceneSpawnTrack>(NewGuid);
 	if (NewSpawnTrack)

@@ -85,6 +85,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "MovieSceneSequencePlayer.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/Stack.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelSequenceEditorSubsystem)
@@ -1697,6 +1698,13 @@ TArray<FMovieSceneBindingProxy> ULevelSequenceEditorSubsystem::ConvertToSpawnabl
 		return SpawnableProxies;
 	}
 
+	// Converting hands a pre-made binding to the Sequencer, which skips the class filter applied when a binding type is chosen automatically
+	if (!UMovieScene::IsCustomBindingClassAllowed(UMovieSceneSpawnableActorBinding::StaticClass()))
+	{
+		FFrame::KismetExecutionMessage(TEXT("ConvertToSpawnable failed: spawnable bindings are not allowed in this editor"), ELogVerbosity::Error);
+		return SpawnableProxies;
+	}
+
 	FMovieScenePossessable* NewPossessable = nullptr;
 
 	if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
@@ -1771,6 +1779,13 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::ConvertToCustomBinding(co
 	FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
 	if (!BindingReferences)
 	{
+		return PossessableProxy;
+	}
+
+	// Converting hands a pre-made binding to the Sequencer, which skips the class filter applied when a binding type is chosen automatically
+	if (!BindingType || !UMovieScene::IsCustomBindingClassAllowed(BindingType))
+	{
+		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("ConvertToCustomBinding failed: binding type %s is not allowed in this editor"), *GetNameSafe(BindingType.Get())), ELogVerbosity::Error);
 		return PossessableProxy;
 	}
 
@@ -1954,7 +1969,7 @@ bool ULevelSequenceEditorSubsystem::PasteFolders(const FString& InTextToImport, 
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
+			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
 		}
 		return false;
 	}
@@ -1982,7 +1997,7 @@ bool ULevelSequenceEditorSubsystem::PasteSections(const FString& InTextToImport,
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
+			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
 		}
 		return false;
 	}
@@ -2010,7 +2025,7 @@ bool ULevelSequenceEditorSubsystem::PasteTracks(const FString& InTextToImport, F
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
+			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
 		}
 		return false;
 	}
@@ -2050,7 +2065,7 @@ bool ULevelSequenceEditorSubsystem::PasteBindings(const FString& InTextToImport,
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
+			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
 		}
 		return false;
 	}

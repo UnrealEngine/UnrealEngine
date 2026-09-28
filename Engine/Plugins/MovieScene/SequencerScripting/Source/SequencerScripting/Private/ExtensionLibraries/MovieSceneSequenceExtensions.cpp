@@ -868,6 +868,10 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::AddSpawnableFromInstance(
 	}
 
 	FGuid NewGuid = Sequence->AllowsSpawnableObjects() ? Sequence->CreateSpawnable(ObjectToSpawn) : FGuid();
+	if (!NewGuid.IsValid())
+	{
+		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot create a spawnable for %s: no spawnable binding type allowed in this editor supports it"), *GetNameSafe(ObjectToSpawn)), ELogVerbosity::Error);
+	}
 	return FMovieSceneBindingProxy(NewGuid, Sequence);
 }
 

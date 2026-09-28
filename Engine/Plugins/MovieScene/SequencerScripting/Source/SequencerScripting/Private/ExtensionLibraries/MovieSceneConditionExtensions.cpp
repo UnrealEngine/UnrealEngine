@@ -1,11 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExtensionLibraries/MovieSceneConditionExtensions.h"
+#include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "Conditions/MovieSceneCondition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneConditionExtensions)
+
+namespace UE::MovieScene::Private
+{
+	// Scripting creates conditions directly rather than through the condition class picker, so it applies the
+	// same class filter the picker does. The filter is an editor concept; without the editor every class is allowed.
+	bool IsConditionClassAllowedForScripting(TSubclassOf<UMovieSceneCondition> ConditionClass)
+	{
+#if WITH_EDITOR
+		if (ConditionClass && !UMovieScene::IsConditionClassAllowed(ConditionClass))
+		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Condition class %s is not allowed in this editor"), *ConditionClass->GetName()), ELogVerbosity::Error);
+			return false;
+		}
+#endif
+		return true;
+	}
+}
 
 // Section conditions
 
@@ -24,6 +42,11 @@ void UMovieSceneConditionExtensions::SetSectionCondition(UMovieSceneSection* Sec
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot set condition on a null section"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!UE::MovieScene::Private::IsConditionClassAllowedForScripting(ConditionClass))
+	{
 		return;
 	}
 
@@ -67,6 +90,11 @@ void UMovieSceneConditionExtensions::SetTrackCondition(UMovieSceneTrack* Track, 
 	if (!Track)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot set condition on a null track"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!UE::MovieScene::Private::IsConditionClassAllowedForScripting(ConditionClass))
+	{
 		return;
 	}
 
@@ -116,6 +144,11 @@ void UMovieSceneConditionExtensions::SetTrackRowCondition(UMovieSceneTrack* Trac
 	if (!Track)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot set track row condition on a null track"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!UE::MovieScene::Private::IsConditionClassAllowedForScripting(ConditionClass))
+	{
 		return;
 	}
 
