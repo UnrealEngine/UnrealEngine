@@ -562,6 +562,7 @@ public:
 	virtual int32 Max(int32 A,int32 B) = 0;
 	virtual int32 Clamp(int32 X,int32 A,int32 B) = 0;
 	virtual int32 Saturate(int32 X) = 0;
+	virtual int32 Clip(int32 Value,int32 Threshold) { return INDEX_NONE; }
 
 	virtual int32 SmoothStep(int32 X,int32 Y,int32 A) = 0;
 	virtual int32 Step(int32 Y,int32 X) = 0;
@@ -1146,6 +1147,7 @@ public:
 	virtual int32 Max(int32 A, int32 B) override { return Compiler->Max(A, B); }
 	virtual int32 Clamp(int32 X, int32 A, int32 B) override { return Compiler->Clamp(X, A, B); }
 	virtual int32 Saturate(int32 X) override { return Compiler->Saturate(X); }
+	virtual int32 Clip(int32 Value, int32 Threshold) override { return Compiler->Clip(Value, Threshold); }
 
 	virtual int32 SmoothStep(int32 X, int32 Y, int32 A) override { return Compiler->SmoothStep(X, Y, A); }
 	virtual int32 Step(int32 Y, int32 X) override { return Compiler->Step(Y, X); }

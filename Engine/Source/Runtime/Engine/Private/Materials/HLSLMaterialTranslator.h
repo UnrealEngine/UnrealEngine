@@ -1108,6 +1108,7 @@ protected:
 	virtual int32 Max(int32 A, int32 B) override;
 	virtual int32 Clamp(int32 X, int32 A, int32 B) override;
 	virtual int32 Saturate(int32 X) override;
+	virtual int32 Clip(int32 Value, int32 Threshold) override;
 	virtual int32 ComponentMask(int32 Vector, bool R, bool G, bool B, bool A) override;
 	virtual int32 VectorComponent(int32 Vector, int32 Component) override;
 	virtual int32 BitfieldExtract(int32 Value, int32 BitOffset, int32 BitCount) override;

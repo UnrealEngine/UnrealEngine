@@ -86,6 +86,7 @@
 #include "Materials/MaterialExpressionCeil.h"
 #include "Materials/MaterialExpressionChannelMaskParameter.h"
 #include "Materials/MaterialExpressionClamp.h"
+#include "Materials/MaterialExpressionClip.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
 #include "Materials/MaterialExpressionColorRamp.h"
@@ -5368,6 +5369,43 @@ void UMaterialExpressionSaturate::GetCaption(TArray<FString>& OutCaptions) const
 void UMaterialExpressionSaturate::GetExpressionToolTip(TArray<FString>& OutToolTip) 
 {
 	ConvertToMultilineToolTip(TEXT("Clamps the value between 0 and 1. Saturate is free on most modern graphics hardware."), 40, OutToolTip);
+}
+#endif // WITH_EDITOR
+
+//
+//	UMaterialExpressionClip
+//
+#if WITH_EDITOR
+int32 UMaterialExpressionClip::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!Value.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing Clip input"));
+	}
+
+	const int32 ValueIndex = Value.Compile(Compiler);
+	if (ValueIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 ThresholdIndex = Threshold.GetTracedInput().Expression ? Threshold.Compile(Compiler) : Compiler->Constant(ConstThreshold);
+	if (ThresholdIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	return Compiler->Clip(ValueIndex, ThresholdIndex);
+}
+
+void UMaterialExpressionClip::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Clip"));
+}
+
+void UMaterialExpressionClip::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	ConvertToMultilineToolTip(TEXT("Discards the pixel when any component of Value is less than Threshold and passes Value through unchanged. Surface materials must use the Masked or a translucent blend mode. Only runs in pixel shaders: it has no effect on Nanite meshes (except translucent materials), in compute, or in ray tracing. Outside surface materials (light functions, post process) a discarded texel is simply left unwritten; output 0 instead. Separate from the material's Opacity Mask."), 40, OutToolTip);
 }
 #endif // WITH_EDITOR
 

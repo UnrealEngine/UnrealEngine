@@ -1932,6 +1932,43 @@ MaterialFloat GetDistanceCullFade()
 #endif
 }
 
+/**
+ * Shared by FHLSLMaterialTranslator::Clip and the MIR FClipExtern, so both translators emit the same discard.
+ * The discard only executes in pixel shaders: stages without clip support (e.g. light functions evaluated
+ * in compute) compile this as a pass-through of Value.
+ */
+MaterialFloat MaterialClip(MaterialFloat Value, MaterialFloat Threshold)
+{
+#if ALLOW_CLIP && PIXELSHADER
+	clip(Value - Threshold);
+#endif
+	return Value;
+}
+
+MaterialFloat2 MaterialClip(MaterialFloat2 Value, MaterialFloat2 Threshold)
+{
+#if ALLOW_CLIP && PIXELSHADER
+	clip(Value - Threshold);
+#endif
+	return Value;
+}
+
+MaterialFloat3 MaterialClip(MaterialFloat3 Value, MaterialFloat3 Threshold)
+{
+#if ALLOW_CLIP && PIXELSHADER
+	clip(Value - Threshold);
+#endif
+	return Value;
+}
+
+MaterialFloat4 MaterialClip(MaterialFloat4 Value, MaterialFloat4 Threshold)
+{
+#if ALLOW_CLIP && PIXELSHADER
+	clip(Value - Threshold);
+#endif
+	return Value;
+}
+
 MaterialFloat4 GetFontSignedDistanceData(FMaterialPixelParameters Parameters)
 {
 #if SHADER_TYPE == ST_GrayscaleFont || SHADER_TYPE == ST_ColorFont || SHADER_TYPE == ST_SdfFont || SHADER_TYPE == ST_MsdfFont || SHADER_TYPE == ST_Dynamic

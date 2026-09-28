@@ -10704,6 +10704,58 @@ int32 FHLSLMaterialTranslator::Saturate(int32 X)
 }
 }
 
+int32 FHLSLMaterialTranslator::Clip(int32 Value, int32 Threshold)
+{
+	if (Value == INDEX_NONE || Threshold == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	if (ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
+	{
+		return NonPixelShaderExpressionError();
+	}
+
+	// Opaque surfaces render depth and shadows without the material's pixel shader, so the discard would not apply there.
+	if (Material->GetMaterialDomain() == MD_Surface && IsOpaqueBlendMode(Material->GetBlendMode()))
+	{
+		return Errorf(TEXT("Clip cannot be used in Opaque surface materials; use the Masked or a translucent blend mode."));
+	}
+
+	const EMaterialValueType ValueType = GetParameterType(Value);
+	if (!(ValueType & MCT_Float))
+	{
+		return Errorf(TEXT("Clip only operates on float values, %s given."), DescribeType(ValueType));
+	}
+
+	// Clip can discard pixels, so it needs the same handling as an opacity mask.
+	MaterialCompilationOutput.bUsesCustomHLSLPixelDiscard = true;
+
+	const FString ValueCode = GetParameterCode(Value);
+	const FString ThresholdCode = CoerceParameter(Threshold, ValueType);
+
+	const EDerivativeStatus ValueDerivativeStatus = GetDerivativeStatus(Value);
+	if (IsAnalyticDerivEnabled() && IsDerivativeValid(ValueDerivativeStatus))
+	{
+		if (ValueDerivativeStatus == EDerivativeStatus::Valid)
+		{
+			const FString ValueDeriv = GetParameterCodeDeriv(Value, CompiledPDV_Analytic);
+			const FString CodeFinite = FString::Printf(TEXT("MaterialClip(%s, %s)"), *ValueCode, *ThresholdCode);
+			const FString CodeAnalytic = DerivativeAutogen.ConstructDeriv(
+				FString::Printf(TEXT("MaterialClip(%s.Value, %s)"), *ValueDeriv, *ThresholdCode),
+				FString::Printf(TEXT("%s.Ddx"), *ValueDeriv),
+				FString::Printf(TEXT("%s.Ddy"), *ValueDeriv),
+				GetDerivType(ValueType));
+
+			return AddCodeChunkInnerDeriv(*CodeFinite, *CodeAnalytic, ValueType, false, EDerivativeStatus::Valid);
+		}
+
+		return AddCodeChunkZeroDeriv(ValueType, TEXT("MaterialClip(%s, %s)"), *ValueCode, *ThresholdCode);
+	}
+
+	return AddCodeChunk(ValueType, TEXT("MaterialClip(%s, %s)"), *ValueCode, *ThresholdCode);
+}
+
 static FString ComponentMaskLWC(const FString& SourceString, EMaterialValueType SourceType, EMaterialValueType ResultType, bool R, bool G, bool B, bool A)
 {
 	const TCHAR* ComponentAccess[] =

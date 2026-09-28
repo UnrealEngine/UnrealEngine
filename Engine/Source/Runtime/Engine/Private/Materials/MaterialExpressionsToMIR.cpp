@@ -42,6 +42,7 @@
 #include "Materials/MaterialExpressionChannelMaskParameter.h"
 #include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
+#include "Materials/MaterialExpressionClip.h"
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
@@ -4565,6 +4566,54 @@ void UMaterialExpressionClamp::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
+void UMaterialExpressionClip::Build(MIR::FEmitter& Em)
+{
+	// Not Inline: the discard must run once, not at every use of Value.
+	struct FClipExtern
+	{
+		int32 NumComponents;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("Clip"),
+				.Type  = MIR::FType::MakeFloatVector(NumComponents),
+				.Flags = MIR::EExternFlags::PassthroughDifferentials,
+			};
+		}
+
+		void Analyze(MIR::FExternAnalysisContext& Context)
+		{
+			// Opaque surfaces render depth and shadows without the material's pixel shader, so the discard would not apply there.
+			if (Context.MaterialInterface->GetMaterial()->MaterialDomain == MD_Surface && IsOpaqueBlendMode(Context.Module->GetBlendMode()))
+			{
+				Context.Module->AddError(nullptr, TEXT("Clip cannot be used in Opaque surface materials; use the Masked or a translucent blend mode."));
+			}
+
+			Context.Module->GetCompilationOutput().bUsesCustomHLSLPixelDiscard = true;
+		}
+
+		void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+		{
+			// Matches FHLSLMaterialTranslator::Clip; MaterialClip is a pass-through outside PIXELSHADER.
+			Context.CheckStage(Stage, MIR::EStageMask::PixelAndCompute, TEXT("MaterialExpressionClip"));
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("MaterialClip($0, $1)");
+		}
+	};
+
+	FValueRef ValueValue = Em.CheckIsScalarOrVector(Em.CastToFloatKind(Em.Input(&Value)));
+	UE_MIR_CHECK(Em, ValueValue);
+
+	const int32 NumComponents = ValueValue->Type.AsPrimitive()->NumComponents();
+	FValueRef ThresholdValue = Em.CastToFloat(Em.InputDefaultFloat(&Threshold, ConstThreshold), NumComponents);
+	UE_MIR_CHECK(Em, ThresholdValue);
+
+	Em.Output(0, Em.Extern<FClipExtern>({ NumComponents }, ValueValue, ThresholdValue));
+}
 
 void BuildTernaryArithmeticOperator(MIR::FEmitter& Em, MIR::EOperator Op, FExpressionInput* A, float ConstA, FExpressionInput* B, float ConstB, FExpressionInput* C, float ConstC)
 {
