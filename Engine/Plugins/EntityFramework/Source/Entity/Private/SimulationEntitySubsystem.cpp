@@ -6,6 +6,9 @@
 #include "HAL/IConsoleManager.h"
 #include "SimulationEntity.h"
 
+#include "Engine/NetDriver.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+
 static bool bDestroySimulationEntityActorOnWorldCleanup = true;
 static FAutoConsoleVariableRef CVarRollbackDestroySimulationEntityActorOnWorldCleanup(
 	TEXT("SceneGraph.DestroySimulationEntityActorOnWorldCleanup"), bDestroySimulationEntityActorOnWorldCleanup,
@@ -25,6 +28,36 @@ void USimulationEntitySubsystem::PostInitialize()
 	Super::PostInitialize();
 
 	GetOrCreateSimulationEntityActor();
+
+	StartReplicatingWorldHandle = UE::Net::FReplicationSystemUtil::OnWorldStartedReplicating.AddUObject(this, &USimulationEntitySubsystem::OnStartReplicatingWorldForNetDriver);
+
+	StopReplicatingWorldHandle = UE::Net::FReplicationSystemUtil::OnWorldStoppedReplicating.AddUObject(this, &USimulationEntitySubsystem::OnStopReplicatingWorldForNetDriver);
+}
+
+void USimulationEntitySubsystem::OnStartReplicatingWorldForNetDriver(UWorld* World, UNetDriver* NetDriver)
+{
+	if (World != GetWorld() || !NetDriver || NetDriver->NetDriverName != NAME_GameNetDriver)
+	{
+		return;
+	}
+
+	if (SimulationEntityActor)
+	{
+		SimulationEntityActor->StartReplicationForSimulatingEntities();
+	}
+}
+
+void USimulationEntitySubsystem::OnStopReplicatingWorldForNetDriver(UWorld* World, UNetDriver* NetDriver)
+{
+	if (World != GetWorld() || !NetDriver || NetDriver->NetDriverName != NAME_GameNetDriver)
+	{
+		return;
+	}
+
+	if (SimulationEntityActor)
+	{
+		SimulationEntityActor->StopReplicationForSimulatingEntities();
+	}
 }
 
 ASimulationEntity* USimulationEntitySubsystem::GetOrCreateSimulationEntityActor()
@@ -55,6 +88,12 @@ ASimulationEntity* USimulationEntitySubsystem::GetOrCreateSimulationEntityActor(
 void USimulationEntitySubsystem::PreDeinitialize()
 {
 	Super::PreDeinitialize();
+
+	UE::Net::FReplicationSystemUtil::OnWorldStartedReplicating.Remove(StartReplicatingWorldHandle);
+	StartReplicatingWorldHandle.Reset();
+
+	UE::Net::FReplicationSystemUtil::OnWorldStoppedReplicating.Remove(StopReplicatingWorldHandle);
+	StopReplicatingWorldHandle.Reset();
 
 	if (bDestroySimulationEntityActorOnWorldCleanup && SimulationEntityActor)
 	{

@@ -87,7 +87,6 @@ class ASimulationEntity : public AActor
 
 	UE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
 	UE_API virtual void OnStopReplicationForIris(const FOnStopReplicationParams&) override;
-
 	
 	virtual bool IsNameStableForNetworking() const override
 	{
@@ -99,6 +98,14 @@ class ASimulationEntity : public AActor
 	{
 		return CastChecked<verse::simulation_entity>(SimulationEntity, ECastCheckedType::NullChecked);
 	}
+
+public:
+
+	/** Starts replication for every entity that was already simulating when the world became replicated */
+	UE_API void StartReplicationForSimulatingEntities();
+	
+	/** Stops replication for every entity that is simulating when the world stopped replicating */
+	UE_API void StopReplicationForSimulatingEntities();
 
 public:
 	// Returns the simulation entity actor for the world, or nullptr if none exists.

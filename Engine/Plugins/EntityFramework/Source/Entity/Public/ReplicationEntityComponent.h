@@ -20,12 +20,14 @@
 
 #include "ReplicationEntityComponent.generated.h"
 
+class ASimulationEntity;
 class UNetEntityFactory;
 
 namespace UE::Net
 {
 	class FEntityNetAccess;
 	class FEntityReplicationAPI;
+	class FRootSimNetAccess;
 }
 
 namespace verse
@@ -102,7 +104,13 @@ public:
 
 	void RemoveSubObjectFromParent(const UObject* SubObject);
 
+	/** Returns COND_Max if the subobject is not registered. */
 	ELifetimeCondition GetSubObjectNetCondition(const UObject* SubObject) const;
+
+	bool IsRegistered(const UObject* SubObject) const
+	{
+		return SubObjectToParentMap.Find(SubObject) != nullptr;
+	}
 
 	// Returns true if the netcondition was different from the one previously stored
 	bool SetSubObjectNetCondition(const UObject* SubObject, ELifetimeCondition NetCondition);
@@ -134,13 +142,6 @@ class replication_component : public component
 	REPLICATION_COMPONENT_DEF();
 
 public:
-
-	/** 
-	 * Used to start replication of an entity well after the entity is Simulating.
-	 * This happens when BeginSimulation is triggered before the NetDriver exists and entities cannot register
-	 * themselves to the replication system inside PreBeginSimulation.
-	 */
-	ENTITY_API void StartReplicationPostBeginSim();
 
 	/** Returns the component classes that were part of the entity but removed during it's lifetime */
 	TConstArrayView<UClass*> GetComponentClassesRemoved() const
@@ -281,6 +282,19 @@ private:
 	{
 		bWasEntityReparented = true;
 	}
+
+private:
+
+	friend UE::Net::FRootSimNetAccess;
+
+	/** 
+	 * Used to start replication of an entity well after the entity is Simulating.
+	 * This happens when BeginSimulation is triggered before the NetDriver exists.
+	 */
+	ENTITY_API void StartReplicationPostBeginSim();
+
+	/** Removes simulating entities from the replication system and resets internal state. */
+	ENTITY_API void StopReplicationDuringSim();
 
 private:
 	
@@ -437,6 +451,22 @@ private:
 	static void SetEntityReparented(verse::replication_component* RepComp)
 	{
 		RepComp->SetEntityReparented();
+	}
+};
+
+class FRootSimNetAccess
+{
+private:
+	friend ASimulationEntity;
+
+	static void StartReplicationPostBeginSim(verse::replication_component* RepComp)
+	{
+		RepComp->StartReplicationPostBeginSim();
+	}
+
+	static void StopReplicationDuringSim(verse::replication_component* RepComp)
+	{
+		RepComp->StopReplicationDuringSim();
 	}
 };
 
