@@ -1566,11 +1566,7 @@ const FLocalPlayerContext& UUserWidget::GetPlayerContext() const
 
 ULocalPlayer* UUserWidget::GetOwningLocalPlayer() const
 {
-	if (PlayerContext.IsValid())
-	{
-		return PlayerContext.GetLocalPlayer();
-	}
-	return nullptr;
+	return PlayerContext.GetLocalPlayer();
 }
 
 void UUserWidget::SetOwningLocalPlayer(ULocalPlayer* LocalPlayer)
@@ -1596,7 +1592,7 @@ void UUserWidget::SetOwningLocalPlayer(ULocalPlayer* LocalPlayer)
 
 APlayerController* UUserWidget::GetOwningPlayer() const
 {
-	return PlayerContext.IsValid() ? PlayerContext.GetPlayerController() : nullptr;
+	return PlayerContext.GetPlayerController();
 }
 
 void UUserWidget::SetOwningPlayer(APlayerController* LocalPlayerController)

@@ -127,7 +127,12 @@ UWorld* FLocalPlayerContext::GetWorld() const
 		return WorldPtr;
 	}
 
-	return GetLocalPlayer()->GetWorld();
+	if (ULocalPlayer* LocalPlayerPtr = GetLocalPlayer())
+	{
+		return LocalPlayerPtr->GetWorld();
+	}
+
+	return nullptr;
 }
 
 UGameInstance* FLocalPlayerContext::GetGameInstance() const
@@ -142,16 +147,17 @@ UGameInstance* FLocalPlayerContext::GetGameInstance() const
 
 ULocalPlayer* FLocalPlayerContext::GetLocalPlayer() const
 {
-	ULocalPlayer* LocalPlayerPtr = LocalPlayer.Get();
-	check(LocalPlayerPtr);
-	return LocalPlayerPtr;
+	return LocalPlayer.Get();
 }
 
 APlayerController* FLocalPlayerContext::GetPlayerController() const
 {
-	ULocalPlayer* LocalPlayerPtr = GetLocalPlayer();
-	UWorld* WorldPtr = World.Get();
-	return (WorldPtr ? LocalPlayerPtr->GetPlayerController(WorldPtr) : ToRawPtr(LocalPlayerPtr->PlayerController));
+	if (ULocalPlayer* LocalPlayerPtr = GetLocalPlayer())
+	{
+		UWorld* WorldPtr = World.Get();
+		return (WorldPtr ? LocalPlayerPtr->GetPlayerController(WorldPtr) : ToRawPtr(LocalPlayerPtr->PlayerController));
+	}
+	return nullptr;
 }
 
 class AGameStateBase* FLocalPlayerContext::GetGameState() const
@@ -208,20 +214,11 @@ bool FLocalPlayerContext::IsFromLocalPlayer(const AActor* ActorToTest) const
 {
 	if (ActorToTest)
 	{
-		if (ULocalPlayer* LocalPlayerPtr = LocalPlayer.Get())
+		if (APlayerController* PC = GetPlayerController())
 		{
-			if (UWorld* WorldPtr = GetWorld())
-			{
-				if (APlayerController* PC = (WorldPtr ? LocalPlayerPtr->GetPlayerController(WorldPtr) : ToRawPtr(LocalPlayerPtr->PlayerController)))
-				{
-					if (   ActorToTest == PC
-					    || ActorToTest == PC->GetPawn()
-					    || ActorToTest == PC->PlayerState)
-					{
-						return true;
-					}
-				}
-			}
+			return ActorToTest == PC
+			    || ActorToTest == PC->GetPawn()
+				|| ActorToTest == PC->PlayerState;
 		}
 	}
 
