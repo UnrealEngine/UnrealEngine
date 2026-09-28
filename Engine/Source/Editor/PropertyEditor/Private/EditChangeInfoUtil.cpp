@@ -37,7 +37,7 @@ void UEditChangeInfoUtilFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 	using namespace UE::Editor::DataStorage::Queries;
 
 	// We use a processor that complains if it ever sees an edit change info row by the time it ticks, because 
-	//  change info rows are expected to only be used to carry information across a Pre/PostEditChange call pair.
+	//  change info rows are expected to only be used to carry information across a single Pre/PostEditChange call.
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("EditChangeInfoUtil: Ensure no leaked change rows"),
@@ -45,7 +45,7 @@ void UEditChangeInfoUtilFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FEditChangeInfoObjectColumn& ObjectColumn)
 			{
-				ensureMsgf(false, TEXT("EditChangeInfoUtil: change row for %s outlived its Pre/PostEditChange pairing."),
+				ensureMsgf(false, TEXT("EditChangeInfoUtil: change row for %s outlived its Pre/PostEditChange call."),
 					*GetNameSafe(ObjectColumn.Object.Get()));
 				Context.RemoveRow(Row);
 			}
@@ -56,7 +56,7 @@ void UEditChangeInfoUtilFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 
 namespace UE::Editor::EditChangeInfoUtil
 {
-UE::Editor::DataStorage::RowHandle CreateChangeRow(UObject* Object)
+UE::Editor::DataStorage::RowHandle CreateChangeRow(const UObject* Object)
 {
 	using namespace EditChangeInfoUtilLocals;
 	using namespace UE::Editor::DataStorage;
@@ -98,7 +98,7 @@ UE::Editor::DataStorage::RowHandle CreateChangeRow(UObject* Object)
 	return Row;
 }
 
-UE::Editor::DataStorage::RowHandle GetChangeRow(UObject* Object)
+UE::Editor::DataStorage::RowHandle GetChangeRow(const UObject* Object)
 {
 	using namespace EditChangeInfoUtilLocals;
 	using namespace UE::Editor::DataStorage;
@@ -126,7 +126,7 @@ bool ReleaseChangeRow(UE::Editor::DataStorage::RowHandle Row)
 
 	if (const FEditChangeInfoObjectColumn* Column = DataStorage->GetColumn<FEditChangeInfoObjectColumn>(Row))
 	{
-		if (UObject* Object = Column->Object.Get())
+		if (const UObject* Object = Column->Object.Get())
 		{
 			DataStorage->RemoveRowMapping(EditChangeInfoDomain, FMapKeyView(Object));
 		}
@@ -136,9 +136,48 @@ bool ReleaseChangeRow(UE::Editor::DataStorage::RowHandle Row)
 	return true;
 }
 
+FScopedChangeRow::FScopedChangeRow(const UObject* ObjectIn)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!ObjectIn)
+	{
+		return;
+	}
+
+	Row = GetChangeRow(ObjectIn);
+	if (!ensureMsgf(Row == InvalidRowHandle, TEXT("Attempting to create a change row for the "
+		"same object while the previous is unreleased is currently not supported.")))
+	{
+		// If we're hitting this ensure, then something will be a bit incorrect regardless of how
+		//  we handle things. We'll go the route of keeping Row set for ourselves but not releasing
+		//  it in the destructor (because presumably something outside this scope owns it). This way
+		//  at least things will work properly if we happen to be adding entirely unrelated columns/data
+		//  in the two scopes.
+		bOwned = false;
+	}
+	else
+	{
+		Row = CreateChangeRow(ObjectIn);
+	}
+}
+
+FScopedChangeRow::~FScopedChangeRow()
+{
+	if (bOwned)
+	{
+		ReleaseChangeRow(Row);
+	}
+}
+
 bool SetChangeType(UE::Editor::DataStorage::RowHandle Row, EPropertyChangeType::Type ChangeType)
 {
 	using namespace UE::Editor::DataStorage;
+
+	if (Row == InvalidRowHandle)
+	{
+		return false;
+	}
 
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	if (!DataStorage || !DataStorage->IsRowAvailable(Row))
@@ -160,7 +199,7 @@ bool SetChangeType(UE::Editor::DataStorage::RowHandle Row, EPropertyChangeType::
 	return true;
 }
 
-bool GetChangeType(UObject* Object, EPropertyChangeType::Type& ChangeTypeOut)
+bool GetChangeType(const UObject* Object, EPropertyChangeType::Type& ChangeTypeOut)
 {
 	using namespace EditChangeInfoUtilLocals;
 	using namespace UE::Editor::DataStorage;

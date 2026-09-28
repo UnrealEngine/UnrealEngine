@@ -11,7 +11,6 @@
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/ScopeExit.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "SpatialMath/Transform.h"
@@ -539,24 +538,20 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 	// The object array should either be empty or the same size as the raw data array.
 	check(!OuterObjects.Num() || OuterObjects.Num() == RawData.Num());
 
-	// Carry over information about this being a drag or not
-	TArray<UE::Editor::DataStorage::RowHandle> ChangeInfoRows;
-	ChangeInfoRows.Reserve(OuterObjects.Num());
-	for (UObject* OuterObject : OuterObjects)
+	const EPropertyChangeType::Type ChangeType = bIsUsingSlider ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet;
+	
+	auto NotifyPreChange = [&OuterObjects, ChangeType, PropertyHandle]() 
 	{
-		UE::Editor::DataStorage::RowHandle Row = UE::Editor::EditChangeInfoUtil::CreateChangeRow(OuterObject);
-		if (Row != UE::Editor::DataStorage::InvalidRowHandle)
+		// Carry over information about this being a drag or not
+		TArray<UE::Editor::EditChangeInfoUtil::FScopedChangeRow> ChangeInfos;
+		ChangeInfos.Reserve(OuterObjects.Num());
+		for (UObject* OuterObject : OuterObjects)
 		{
-			UE::Editor::EditChangeInfoUtil::SetChangeType(Row, bIsUsingSlider ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
-			ChangeInfoRows.Add(Row);
+			ChangeInfos.Emplace(OuterObject);
+			UE::Editor::EditChangeInfoUtil::SetChangeType(ChangeInfos.Last(), ChangeType);
 		}
-	}
-	ON_SCOPE_EXIT
-	{
-		for (UE::Editor::DataStorage::RowHandle Row : ChangeInfoRows)
-		{
-			UE::Editor::EditChangeInfoUtil::ReleaseChangeRow(Row);
-		}
+
+		PropertyHandle->NotifyPreChange();
 	};
 
 	// Persistent flag that's set when we're in the middle of an interactive change (note: assumes multiple interactive changes do not occur in parallel).
@@ -587,7 +582,7 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 						GEditor->BeginTransaction(FText::Format(NSLOCTEXT("FVerseTransformStructCustomization", "SetPropertyValue", "Set {0}"), PropertyHandle->GetPropertyDisplayName()));
 					}
 
-					PropertyHandle->NotifyPreChange();
+					NotifyPreChange();
 					bNotifiedPreChange = true;
 
 					bIsInteractiveChangeInProgress = bIsUsingSlider;
@@ -643,7 +638,7 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 						GEditor->BeginTransaction(FText::Format(NSLOCTEXT("FVerseTransformStructCustomization", "SetPropertyValue", "Set {0}"), PropertyHandle->GetPropertyDisplayName()));
 					}
 
-					PropertyHandle->NotifyPreChange();
+					NotifyPreChange();
 					bNotifiedPreChange = true;
 
 					bIsInteractiveChangeInProgress = bIsUsingSlider;
@@ -676,7 +671,7 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 						GEditor->BeginTransaction(FText::Format(NSLOCTEXT("FVerseTransformStructCustomization", "SetPropertyValue", "Set {0}"), PropertyHandle->GetPropertyDisplayName()));
 					}
 
-					PropertyHandle->NotifyPreChange();
+					NotifyPreChange();
 					bNotifiedPreChange = true;
 
 					bIsInteractiveChangeInProgress = bIsUsingSlider;
@@ -690,7 +685,7 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 
 	if (bNotifiedPreChange)
 	{
-		PropertyHandle->NotifyPostChange(bIsUsingSlider ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+		PropertyHandle->NotifyPostChange(ChangeType);
 
 		if (!bIsUsingSlider)
 		{

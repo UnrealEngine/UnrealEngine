@@ -1208,19 +1208,15 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 
 		const EPropertyChangeType::Type ChangeType = bInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::Unspecified;
 
-		// If interactive, we need to get ChangeType to PreEditChange as well, which requires a change info row.
-		const UE::Editor::DataStorage::RowHandle ChangeInfoRow = bInteractive ? UE::Editor::EditChangeInfoUtil::CreateChangeRow(TransformComp)
-			: UE::Editor::DataStorage::InvalidRowHandle;
-		if (ChangeInfoRow != UE::Editor::DataStorage::InvalidRowHandle)
+		auto EmitPreEditChange = [bInteractive, ChangeType, TransformComp](FEditPropertyChain& Chain)
 		{
-			UE::Editor::EditChangeInfoUtil::SetChangeType(ChangeInfoRow, ChangeType);
-		}
-		ON_SCOPE_EXIT
-		{
-			if (ChangeInfoRow != UE::Editor::DataStorage::InvalidRowHandle)
+			UE::Editor::EditChangeInfoUtil::FScopedChangeRow ChangeRow(bInteractive ? static_cast<UObject*>(TransformComp) : nullptr);
+			if (bInteractive)
 			{
-				UE::Editor::EditChangeInfoUtil::ReleaseChangeRow(ChangeInfoRow);
+				UE::Editor::EditChangeInfoUtil::SetChangeType(ChangeRow, ChangeType);
 			}
+
+			TransformComp->PreEditChange(Chain);
 		};
 
 		// Adjusting the transform in-editor will modify the transform of this entity along with any child entities with a transform component
@@ -1249,7 +1245,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 		{
 			FEditPropertyChain Chain;
 			Chain.AddTail(TransformProperty);
-			TransformComp->PreEditChange(Chain);
+			EmitPreEditChange(Chain);
 			{
 				verse::FScopeSuspendAutomaticPropertyEvents Scope;
 				TransformComp->SetLocalFTransform(NewLocalTransform);
@@ -1268,7 +1264,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 				FEditPropertyChain Chain;
 				Chain.AddTail(TransformProperty);
 				Chain.AddTail(TranslationProperty);
-				TransformComp->PreEditChange(Chain);
+				EmitPreEditChange(Chain);
 
 				LocalTransform.SetTranslation(NewLocalTransform.GetTranslation());
 				{
@@ -1288,7 +1284,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 				FEditPropertyChain Chain;
 				Chain.AddTail(TransformProperty);
 				Chain.AddTail(RotationProperty);
-				TransformComp->PreEditChange(Chain);
+				EmitPreEditChange(Chain);
 
 				LocalTransform.SetRotation(NewLocalTransform.GetRotation());
 				{
@@ -1308,7 +1304,7 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 				FEditPropertyChain Chain;
 				Chain.AddTail(TransformProperty);
 				Chain.AddTail(ScaleProperty);
-				TransformComp->PreEditChange(Chain);
+				EmitPreEditChange(Chain);
 
 				LocalTransform.SetScale3D(NewLocalTransform.GetScale3D());
 				{

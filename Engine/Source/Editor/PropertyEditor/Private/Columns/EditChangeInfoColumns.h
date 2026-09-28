@@ -14,7 +14,7 @@ struct UE_EXPERIMENTAL(6.0, "This API may change") FEditChangeInfoObjectColumn f
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TWeakObjectPtr<UObject> Object;
+	TWeakObjectPtr<const UObject> Object;
 };
 
 USTRUCT()
