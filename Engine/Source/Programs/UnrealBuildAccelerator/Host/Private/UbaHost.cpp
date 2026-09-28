@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UbaOrphanReaperPosix.h"
 #include "UbaHost.h"
 #include "UbaAWS.h"
 #include "UbaBinaryParser.h"
@@ -16,6 +15,7 @@
 #include "UbaScheduler.h"
 #include "UbaStorageServer.h"
 #include "UbaSessionServer.h"
+#include "UbaOrphanReaperPosix.h"
 
 // Several exported entry points cast 2-arg ProcessHandle_ExitCallback* to the 3-arg
 // ProcessStartInfo::ExitedCallback*. The trailing ProcessExitedResponse& is ignored at
