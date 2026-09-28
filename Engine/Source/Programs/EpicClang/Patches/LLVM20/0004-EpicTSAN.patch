@@ -91,7 +91,7 @@ diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModu
 diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
 --- a/clang/lib/CodeGen/MicrosoftCXXABI.cpp
 +++ b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
-@@ -2737,7 +2737,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+@@ -2746,7 +2746,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
  
      // This BasicBLock determines whether or not we have any work to do.
      llvm::LoadInst *FirstGuardLoad = Builder.CreateLoad(GuardAddr);
@@ -102,7 +102,7 @@ diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/Microsoft
      llvm::LoadInst *InitThreadEpoch =
          Builder.CreateLoad(getInitThreadEpochPtr(CGM));
      llvm::Value *IsUninitialized =
-@@ -2753,7 +2755,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+@@ -2762,7 +2764,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
      CGF.EmitNounwindRuntimeCall(getInitThreadHeaderFn(CGM),
                                  GuardAddr.getPointer());
      llvm::LoadInst *SecondGuardLoad = Builder.CreateLoad(GuardAddr);
@@ -113,7 +113,7 @@ diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/Microsoft
      llvm::Value *ShouldDoInit =
          Builder.CreateICmpEQ(SecondGuardLoad, getAllOnesInt());
      llvm::BasicBlock *InitBlock = CGF.createBasicBlock("init");
-@@ -2764,6 +2768,18 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+@@ -2775,6 +2779,18 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
      CGF.EHStack.pushCleanup<CallInitThreadAbort>(EHCleanup, GuardAddr);
      CGF.EmitCXXGlobalVarDeclInit(D, GV, PerformInit);
      CGF.PopCleanupBlock();
@@ -131,7 +131,7 @@ diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/Microsoft
 +    }
      CGF.EmitNounwindRuntimeCall(getInitThreadFooterFn(CGM),
                                  GuardAddr.getPointer());
-     Builder.CreateBr(EndBlock);
+     clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
 diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
 --- a/clang/lib/Driver/ToolChains/Clang.cpp
 +++ b/clang/lib/Driver/ToolChains/Clang.cpp

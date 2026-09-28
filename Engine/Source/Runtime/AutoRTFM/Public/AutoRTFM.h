@@ -192,9 +192,9 @@ enum class EContextStatus : uint8_t
 	// We are currently running the on-complete handlers for a transaction stack.
 	Completing = autortfm_status_completing,
 
-	// Means we are in a static local initializer which always run in the open.
+	// Means we are in a non-transactional scope, such as a static or thread-local initializer.
 	// `IsTransactional()` will return `false` when in this state.
-	InStaticLocalInitializer = autortfm_status_in_static_local_initializer,
+	NonTransactionalScope = autortfm_status_non_transactional_scope,
 };
 
 // An opaque unique identifier for a transaction.
@@ -427,7 +427,7 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsCommittingOrAborting()
 		case AutoRTFM::EContextStatus::Aborting:
 		case AutoRTFM::EContextStatus::Completing:
 		case AutoRTFM::EContextStatus::Retrying:
-		case AutoRTFM::EContextStatus::InStaticLocalInitializer:
+		case AutoRTFM::EContextStatus::NonTransactionalScope:
 		case AutoRTFM::EContextStatus::Unwinding:
 			break;
 	}

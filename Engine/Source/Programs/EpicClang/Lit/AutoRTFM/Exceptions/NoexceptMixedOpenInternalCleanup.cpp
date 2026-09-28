@@ -30,13 +30,14 @@ inline int CallOpen()
 // CHECK-LABEL: define {{.*}} @TestFunc
 //
 // The direct internal-mode invoke in noexcept TestFunc must have a
-// landingpad/cleanuppad on its unwind edge that runs end_mode(_, 4).
+// landingpad/cleanuppad on its unwind edge that runs end_mode(_, 4) and
+// preserves the catch-all __clang_call_terminate handler.
 //
 // LINUX:               invoke void @{{.*}}InternalMayThrow
 // LINUX:               landingpad { ptr, i32 }{{$}}
-// LINUX-NEXT:                  cleanup
+// LINUX-NEXT:                  catch ptr null
 // LINUX:               call void @autortfm_end_mode({{.*}}, i32 4)
-// LINUX:               resume
+// LINUX:               call void @__clang_call_terminate(
 //
 // WIN:                 invoke void @{{.*}}InternalMayThrow
 // WIN:                 cleanuppad

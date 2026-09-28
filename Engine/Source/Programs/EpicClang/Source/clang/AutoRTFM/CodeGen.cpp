@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CodeGen.h"
+#include "AutoRTFM.h"
 #include "ModeResolution.h"
 
 // Private clang/lib/CodeGen headers. This file is compiled into
@@ -27,6 +28,8 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/Transforms/Utils/ValueMapper.h"
 
 namespace clang::AutoRTFM::CodeGen {
 
@@ -109,6 +112,28 @@ public:
 
     void Emit(CodeGenFunction& CGF, Flags /*flags*/) override {
         EmitMarkerCall(CGF, GetPostStaticLocalInitFn(CGF.CGM), {});
+        llvm::Value* Handle = CGF.Builder.CreateLoad(HandleSlot_);
+        llvm::Value* ModeVal = llvm::ConstantInt::get(
+            CGF.Builder.getInt32Ty(), autortfm_mode_open);
+        EmitMarkerCall(CGF, GetEndModeFn(CGF.CGM), {Handle, ModeVal});
+    }
+
+private:
+    Address HandleSlot_;
+};
+
+class StaticInitHooksCleanup final : public EHScopeStack::Cleanup {
+public:
+    void Emit(CodeGenFunction& CGF, Flags /*flags*/) override {
+        EmitMarkerCall(CGF, GetPostStaticLocalInitFn(CGF.CGM), {});
+    }
+};
+
+class GlobalInitCleanup final : public EHScopeStack::Cleanup {
+public:
+    explicit GlobalInitCleanup(Address HandleSlot) : HandleSlot_(HandleSlot) {}
+
+    void Emit(CodeGenFunction& CGF, Flags /*flags*/) override {
         llvm::Value* Handle = CGF.Builder.CreateLoad(HandleSlot_);
         llvm::Value* ModeVal = llvm::ConstantInt::get(
             CGF.Builder.getInt32Ty(), autortfm_mode_open);
@@ -223,21 +248,18 @@ bool UnwindDestHasEndMode(llvm::BasicBlock* BB) {
 }
 
 // Splices a manual end_mode cleanup block onto the unwind edge of `II`
-// for the noexcept-caller demoted-cleanup case. The new block runs
-// end_mode(<load HandleSlot>, Mode) and then chains to the original
-// unwind dest:
+// for the noexcept-caller demoted-cleanup case:
 //   * WinEH: cleanuppad + end_mode (with funclet bundle) +
 //            cleanupret unwind to OrigUnwindDest.
-//   * Itanium: landingpad cleanup + end_mode + resume. The resume
-//     propagates the exception up the stack; the personality routine
-//     for the surrounding noexcept function still calls terminate, so
-//     the observable effect (end_mode then process terminates) is
-//     preserved. OrigUnwindDest's explicit __clang_call_terminate
-//     handler is bypassed for this invoke, but that handler is shared
-//     across the function and stays reachable from other invokes that
-//     don't have an AutoRTFM cleanup of their own.
+//   * Itanium: a clone of OrigUnwindDest's catch-all terminate landing
+//     pad, with end_mode inserted after the landingpad. A noexcept
+//     function's personality does not itself enforce termination; the
+//     landingpad's catch-all clause and __clang_call_terminate body do.
 //
-// Mirrors `CreateEndModeCleanupBlock` in llvm/AutoRTFM/Passes.cpp.
+// Mirrors `CreateEndModeCleanupBlock` in llvm/AutoRTFM/Passes.cpp only
+// where the original unwind destination is a cleanup path. Here the
+// original Itanium destination is specifically a terminate handler and
+// must be retained rather than replaced by a cleanup-and-resume block.
 void EmitNoexceptEHEndModeBlock(CodeGenFunction& CGF,
                                 llvm::Value* HandleSlot,
                                 autortfm_mode Mode,
@@ -249,16 +271,15 @@ void EmitNoexceptEHEndModeBlock(CodeGenFunction& CGF,
 
     const bool IsWindows = llvm::Triple(F->getParent()->getTargetTriple()).isOSWindows();
 
-    llvm::BasicBlock* CleanupBB = llvm::BasicBlock::Create(
-        C, "autortfm.noexcept.cleanup", F);
-    llvm::IRBuilder<> Builder(CleanupBB);
-    Builder.SetCurrentDebugLocation(II->getDebugLoc());
-
-    llvm::Value* ModeVal = llvm::ConstantInt::get(
-        Builder.getInt32Ty(), static_cast<int>(Mode));
     llvm::Type* PtrTy = llvm::PointerType::getUnqual(C);
 
     if (IsWindows) {
+        llvm::BasicBlock* CleanupBB = llvm::BasicBlock::Create(
+            C, "autortfm.noexcept.cleanup", F);
+        llvm::IRBuilder<> Builder(CleanupBB);
+        Builder.SetCurrentDebugLocation(II->getDebugLoc());
+        llvm::Value* ModeVal = llvm::ConstantInt::get(
+            Builder.getInt32Ty(), static_cast<int>(Mode));
         llvm::CleanupPadInst* Pad = Builder.CreateCleanupPad(
             llvm::ConstantTokenNone::get(C), {});
         // The handle alloca lives in the parent function's frame, so
@@ -272,20 +293,33 @@ void EmitNoexceptEHEndModeBlock(CodeGenFunction& CGF,
         // cleanupret chains to OrigUnwindDest, so update its PHI
         // predecessors from InvokeBB to CleanupBB.
         OrigUnwindDest->replacePhiUsesWith(InvokeBB, CleanupBB);
+        II->setUnwindDest(CleanupBB);
     } else {
-        llvm::Type* ExTy = llvm::StructType::get(PtrTy, Builder.getInt32Ty());
-        llvm::LandingPadInst* LP = Builder.CreateLandingPad(ExTy, 0);
-        LP->setCleanup(true);
+        // getTerminateLandingPad() produces a landingpad with a catch-all
+        // clause followed by __clang_call_terminate and unreachable. Clone
+        // that complete handler: a cleanup-only landingpad followed by resume
+        // would allow the exception to escape this noexcept function.
+        llvm::ValueToValueMapTy VMap;
+        llvm::BasicBlock* CleanupBB = llvm::CloneBasicBlock(
+            OrigUnwindDest, VMap, ".autortfm", F);
+        VMap[OrigUnwindDest] = CleanupBB;
+        for (llvm::Instruction& I : *CleanupBB) {
+            // Only this block is cloned. Debug metadata shared with the
+            // original function must keep its module-level owners.
+            llvm::RemapInstruction(&I, VMap, llvm::RF_NoModuleLevelChanges);
+        }
+
+        auto LPIt = CleanupBB->getFirstNonPHIIt();
+        assert(llvm::isa<llvm::LandingPadInst>(&*LPIt) &&
+               "noexcept invoke must unwind to an Itanium landingpad");
+        llvm::IRBuilder<> Builder(CleanupBB, std::next(LPIt));
+        Builder.SetCurrentDebugLocation(II->getDebugLoc());
+        llvm::Value* ModeVal = llvm::ConstantInt::get(
+            Builder.getInt32Ty(), static_cast<int>(Mode));
         llvm::Value* Handle = Builder.CreateLoad(PtrTy, HandleSlot);
         Builder.CreateCall(GetEndModeFn(CGF.CGM), {Handle, ModeVal});
-        Builder.CreateResume(LP);
-        // resume propagates up - no successor in the CFG - so
-        // InvokeBB is simply no longer a predecessor of OrigUnwindDest.
-        OrigUnwindDest->removePredecessor(InvokeBB,
-                                          /*KeepOneInputPHIs=*/true);
+        II->setUnwindDest(CleanupBB);
     }
-
-    II->setUnwindDest(CleanupBB);
 }
 
 }  // namespace
@@ -390,53 +424,95 @@ void EndCallSiteMarker(CodeGenFunction& CGF, const CallSiteMarker& Marker,
 
 StaticInitMarker BeginStaticInitMarker(CodeGenFunction& CGF, const VarDecl& D) {
     StaticInitMarker Marker;
-
-    // Wrap every mode except internal. The pre/post hooks flip the
-    // context status from OnTrack to InStaticLocalInitializer so reads
-    // of IsTransactional() inside the init body see "not transactional"
-    // - the invariant being that static-local init runs as if outside
-    // any active transaction. That invariant has to hold for all three
-    // user-facing modes (enable closed clones run in closed mode,
-    // disable lambdas are reached from closed via the autortfm_open()
-    // runtime trampoline used by AutoRTFM::Open / UE_AUTORTFM_OPEN,
-    // open functions are reached via the __RTFM.<name> trampoline).
-    // Internal callers are AutoRTFM runtime plumbing; their
-    // static-locals are runtime state and the existing test
-    // Statics.cpp::AutoRTFMInternal asserts no wrap is emitted.
-    //
-    // Caller mode comes from CurCodeDecl (the lambda's call op for a
-    // lambda body) not CurFuncDecl (the non-closure enclosing
-    // function) - see the rationale on GetCallSiteMarkerMode above.
-    auto* Tracker = CGF.getContext().AutoRTFMModeTracker;
-    const auto* CallerFD = llvm::dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl);
-    if (!CGF.getLangOpts().AutoRTFM || !D.isStaticLocal() || !CallerFD ||
-        !Tracker || Tracker->ResolveMode(CallerFD) == autortfm_mode_internal) {
+    if (!CGF.getLangOpts().AutoRTFM || (!D.isStaticLocal() && !D.getTLSKind())) {
         return Marker;
     }
 
-    // Emit begin_mode(open) BEFORE the pre-hook so the
-    // autortfm_pre_static_local_initializer call resolves to its
-    // (only) open variant. The runtime function is AUTORTFM_DISABLE
-    // and has no closed clone; calling it from the surrounding
-    // enable/closed context would look up a non-existent symbol.
+    // A local initializer inherits its enclosing function's resolved mode.
+    // Namespace TLS has no enclosing source function, so use the declaration's
+    // module mode instead. Runtime/internal state remains unwrapped in either
+    // case.
+    autortfm_mode Mode;
+    if (D.isStaticLocal()) {
+        auto* Tracker = CGF.getContext().AutoRTFMModeTracker;
+        const auto* CallerFD = llvm::dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl);
+        if (!Tracker || !CallerFD) {
+            return Marker;
+        }
+        Mode = Tracker->ResolveMode(CallerFD);
+    } else {
+        std::optional<autortfm_mode> DeclaredMode = GetDeclaredMode(&D);
+        if (!DeclaredMode || *DeclaredMode == autortfm_mode_infer) {
+            return Marker;
+        }
+        Mode = *DeclaredMode;
+    }
+    // Only internal callers remain completely uninstrumented. Enable, disable,
+    // and open functions can all be entered from an active transaction, so
+    // their initializer must suppress that transactional state while it runs.
+    if (Mode == autortfm_mode_internal) {
+        return Marker;
+    }
+
+    // Itanium's guarded __tls_init and MSVC's on-demand slow path own the
+    // open-mode bracket around TLS dispatch. Only the per-variable hooks live
+    // in this function, avoiding a duplicate nested bracket in the body.
+    if (!D.getTLSKind()) {
+        Address Slot = CGF.CreateTempAlloca(
+            llvm::PointerType::getUnqual(CGF.getLLVMContext()),
+            CGF.getPointerAlign(), "autortfm.init.handle");
+        llvm::Value* ModeVal = llvm::ConstantInt::get(
+            CGF.Builder.getInt32Ty(), autortfm_mode_open);
+        llvm::Value* Handle = EmitMarkerCall(CGF, GetBeginModeFn(CGF.CGM), {ModeVal});
+        CGF.Builder.CreateStore(Handle, Slot);
+        // Capture the enclosing terminate scope before pushing our cleanup.
+        auto InnermostEH = CGF.EHStack.getInnermostEHScope();
+        if (InnermostEH != CGF.EHStack.stable_end() &&
+            CGF.EHStack.find(InnermostEH)->getKind() ==
+                clang::CodeGen::EHScope::Terminate) {
+            Marker.NeedsManualEHCleanup = true;
+            Marker.StartBlock = CGF.Builder.GetInsertBlock();
+        }
+        CGF.EHStack.pushCleanup<StaticInitCleanup>(EHCleanup, Slot);
+        Marker.HandleSlot = Slot.getBasePointer();
+        Marker.HasModeBracket = true;
+    }
+
+    EmitMarkerCall(CGF, GetPreStaticLocalInitFn(CGF.CGM), {});
+    if (!Marker.HasModeBracket) {
+        CGF.EHStack.pushCleanup<StaticInitHooksCleanup>(EHCleanup);
+    }
+    Marker.Active = true;
+    return Marker;
+}
+
+StaticInitMarker BeginGlobalInitMarker(CodeGenFunction& CGF, const VarDecl* D) {
+    StaticInitMarker Marker;
+    if (!CGF.getLangOpts().AutoRTFM || (D && !D->getTLSKind())) {
+        return Marker;
+    }
+
+    // A null declaration is the ABI-generated TLS dispatcher. Guarded
+    // variable paths additionally exclude internal runtime functions: their
+    // bodies must remain uninstrumented, including their TLS initialization.
+    if (const auto* CallerFD =
+            llvm::dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl)) {
+        if (auto* Tracker = CGF.getContext().AutoRTFMModeTracker;
+            Tracker && Tracker->ResolveMode(CallerFD) == autortfm_mode_internal) {
+            return Marker;
+        }
+    }
+
     Address Slot = CGF.CreateTempAlloca(
         llvm::PointerType::getUnqual(CGF.getLLVMContext()),
-        CGF.getPointerAlign(), "autortfm.init.handle");
-    llvm::Value* ModeVal = llvm::ConstantInt::get(CGF.Builder.getInt32Ty(), autortfm_mode_open);
+        CGF.getPointerAlign(), "autortfm.global_init.handle");
+    llvm::Value* ModeVal = llvm::ConstantInt::get(
+        CGF.Builder.getInt32Ty(), autortfm_mode_open);
     llvm::Value* Handle = EmitMarkerCall(CGF, GetBeginModeFn(CGF.CGM), {ModeVal});
     CGF.Builder.CreateStore(Handle, Slot);
 
-    EmitMarkerCall(CGF, GetPreStaticLocalInitFn(CGF.CGM), {});
-
-    // Same noexcept demotion concern as BeginCallSiteMarker: if the
-    // enclosing function is noexcept (innermost EH scope is Terminate),
-    // the EHCleanup we are about to push will be silently stripped of
-    // its EH side. That leaves any invoke inside the init body
-    // (typically the static-local's constructor call) unwinding
-    // straight to __clang_call_terminate with no end_mode, breaking
-    // mode-stack balance. Capture state here so EndStaticInitMarker
-    // can rewalk the init body and splice end_mode cleanup blocks
-    // onto the offending invokes.
+    // Terminate scopes demote ordinary EH cleanups. Record the first block so
+    // EndGlobalInitMarker can give invokes in this region an explicit pop.
     auto InnermostEH = CGF.EHStack.getInnermostEHScope();
     if (InnermostEH != CGF.EHStack.stable_end() &&
         CGF.EHStack.find(InnermostEH)->getKind() ==
@@ -444,25 +520,65 @@ StaticInitMarker BeginStaticInitMarker(CodeGenFunction& CGF, const VarDecl& D) {
         Marker.NeedsManualEHCleanup = true;
         Marker.StartBlock = CGF.Builder.GetInsertBlock();
     }
-
-    CGF.EHStack.pushCleanup<StaticInitCleanup>(EHCleanup, Slot);
+    CGF.EHStack.pushCleanup<GlobalInitCleanup>(EHCleanup, Slot);
     Marker.HandleSlot = Slot.getBasePointer();
+    Marker.HasModeBracket = true;
     Marker.Active = true;
     return Marker;
+}
+
+void EndGlobalInitMarker(CodeGenFunction& CGF, const StaticInitMarker& Marker) {
+    if (!Marker.Active) {
+        return;
+    }
+    Address Slot = SlotAddress(CGF, Marker.HandleSlot);
+    llvm::Value* Handle = CGF.Builder.CreateLoad(Slot);
+    llvm::Value* ModeVal = llvm::ConstantInt::get(
+        CGF.Builder.getInt32Ty(), autortfm_mode_open);
+    EmitMarkerCall(CGF, GetEndModeFn(CGF.CGM), {Handle, ModeVal});
+    CGF.PopCleanupBlock();
+
+    // See BeginGlobalInitMarker. This is the same noexcept repair as a
+    // static-local body marker, but applies to ABI guard regions as well.
+    if (Marker.NeedsManualEHCleanup && Marker.StartBlock && CGF.CurFn) {
+        bool InRange = false;
+        llvm::SmallVector<llvm::InvokeInst*, 4> ToPatch;
+        for (llvm::BasicBlock& BB : *CGF.CurFn) {
+            if (!InRange) {
+                if (&BB == Marker.StartBlock) {
+                    InRange = true;
+                } else {
+                    continue;
+                }
+            }
+            if (auto* II = llvm::dyn_cast_or_null<llvm::InvokeInst>(
+                    BB.getTerminator())) {
+                if (!UnwindDestHasEndMode(II->getUnwindDest())) {
+                    ToPatch.push_back(II);
+                }
+            }
+        }
+        for (llvm::InvokeInst* II : ToPatch) {
+            EmitNoexceptEHEndModeBlock(CGF, Marker.HandleSlot,
+                                       autortfm_mode_open, II);
+        }
+    }
 }
 
 void EndStaticInitMarker(CodeGenFunction& CGF, const StaticInitMarker& Marker) {
     if (!Marker.Active) {
         return;
     }
-    // Symmetric to BeginStaticInitMarker: post-hook runs BEFORE end_mode
-    // so it executes while still in open mode and resolves to the
-    // (only) open variant of autortfm_post_static_local_initializer.
+    // The post hook runs while the region is still open. TLS markers only own
+    // this hook; their ABI dispatch marker owns the mode region.
     EmitMarkerCall(CGF, GetPostStaticLocalInitFn(CGF.CGM), {});
-    Address Slot = SlotAddress(CGF, Marker.HandleSlot);
-    llvm::Value* Handle = CGF.Builder.CreateLoad(Slot);
-    llvm::Value* ModeVal = llvm::ConstantInt::get(CGF.Builder.getInt32Ty(), autortfm_mode_open);
-    EmitMarkerCall(CGF, GetEndModeFn(CGF.CGM), {Handle, ModeVal});
+    if (Marker.HasModeBracket) {
+        Address Slot = SlotAddress(CGF, Marker.HandleSlot);
+        llvm::Value* Handle = CGF.Builder.CreateLoad(Slot);
+        llvm::Value* ModeVal = llvm::ConstantInt::get(
+            CGF.Builder.getInt32Ty(), autortfm_mode_open);
+        EmitMarkerCall(CGF, GetEndModeFn(CGF.CGM), {Handle, ModeVal});
+    }
     CGF.PopCleanupBlock();
 
     // Noexcept caller fix-up: same shape as EndCallSiteMarker, but the

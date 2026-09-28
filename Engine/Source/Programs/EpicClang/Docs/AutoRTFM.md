@@ -513,6 +513,20 @@ outside the enclosing function's transactional flow. The post hook runs before
 variant. The platform guard-acquire and guard-release calls stay outside the
 bracket, and the closed instrumentation leaves them as direct calls.
 
+### TLS initialization
+
+Dynamic `thread_local` initialization follows the same open-initialization
+contract. The ABI TLS dispatcher and the MSVC on-demand slow path own one
+open-mode bracket around the TLS guard and dispatch; each enabled TLS variable
+initializer emits the pre/post static-initializer hooks but no second mode
+bracket. This keeps constructor execution and TLS destructor registration open,
+while writes after the initialized object is returned to the caller are still
+instrumented normally. ABI brackets are emitted only for TLS paths and are
+suppressed in internal-mode runtime callers; ordinary namespace globals and
+ordinary static guards retain their upstream code generation. Disabled TLS
+initializers retain the status hooks because they can execute through an open
+transition from closed code; only internal local initializers need no hooks.
+
 ### CodeGen Stamping
 
 `CodeGenModule.cpp` calls out to `SetFunctionAttributes` for declarations and

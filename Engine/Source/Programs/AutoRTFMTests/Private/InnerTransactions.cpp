@@ -2,7 +2,7 @@
 
 // These tests cover starting a transaction from a context that is currently in
 // a non-transactional callback (on-commit, on-abort, on-complete or on-retry)
-// or within a static local initializer. In each of these states the context is
+// or within a static local or TLS initializer. In each of these states the context is
 // not `OnTrack`, so a new transaction is not treated as a nested child of the
 // outer transaction. Instead it runs on a fresh FContext, behaving like an
 // independent top-level transaction. This prevents any state from the inner
@@ -14,6 +14,7 @@
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 
+#include <thread>
 #include <vector>
 
 namespace
@@ -186,7 +187,7 @@ bool bStaticLocalInitializerRan = false;
 
 }  // namespace
 
-TEST_CASE("InnerTransactions.InStaticLocalInitializer")
+TEST_CASE("InnerTransactions.NonTransactionalScope")
 {
 	AUTORTFM_SCOPED_DISABLE_RETRY();
 
@@ -195,7 +196,7 @@ TEST_CASE("InnerTransactions.InStaticLocalInitializer")
 		FRunOnFirstConstruction()
 		{
 			bStaticLocalInitializerRan = true;
-			CheckInnerTransactions(AutoRTFM::EContextStatus::InStaticLocalInitializer);
+			CheckInnerTransactions(AutoRTFM::EContextStatus::NonTransactionalScope);
 		}
 	};
 
@@ -203,9 +204,149 @@ TEST_CASE("InnerTransactions.InStaticLocalInitializer")
 	{
 		// The first time this transaction runs, this static local is initialized.
 		// Its initializer runs in the open with the context in the
-		// InStaticLocalInitializer state.
+		// NonTransactionalScope state.
 		static FRunOnFirstConstruction RunOnce;
 	});
 
 	REQUIRE(bStaticLocalInitializerRan);
+}
+
+namespace
+{
+
+// This constant-initialized result object can record the effects of the
+// separate TLS initializer without itself entering a dynamic initializer.
+struct FTLSInitializerResults
+{
+	int InitializerCalls = 0;
+	int CommittedInnerValue = 0;
+	int AbortedInnerValue = 0;
+	int OnCommitCalls = 0;
+	int OnAbortCalls = 0;
+	int OnCompleteCalls = 0;
+};
+
+thread_local FTLSInitializerResults GTLSInitializerResults;
+
+// This runs while the outer transaction is active, but TLS initialization has
+// put its context into NonTransactionalScope. Transact must therefore create a
+// separate top-level transaction rather than a child of the outer transaction.
+AUTORTFM_ENABLE FORCENOINLINE static int InitializeTLSWithInnerTransactions()
+{
+	FTLSInitializerResults& Results = GTLSInitializerResults;
+	++Results.InitializerCalls;
+	REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::NonTransactionalScope);
+
+	Results.CommittedInnerValue = 1;
+	REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::Transact([&]
+	{
+		Results.CommittedInnerValue = 2;
+		AutoRTFM::OnCommit([&] { ++Results.OnCommitCalls; });
+		AutoRTFM::OnAbort([&] { ++Results.OnAbortCalls; });
+		AutoRTFM::OnComplete([&] { ++Results.OnCompleteCalls; });
+	}));
+	REQUIRE(Results.CommittedInnerValue == 2);
+	REQUIRE(Results.OnCommitCalls == 1);
+	REQUIRE(Results.OnAbortCalls == 0);
+	REQUIRE(Results.OnCompleteCalls == 1);
+	REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::NonTransactionalScope);
+
+	Results.AbortedInnerValue = 1;
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+	{
+		Results.AbortedInnerValue = 2;
+		AutoRTFM::OnCommit([&] { ++Results.OnCommitCalls; });
+		AutoRTFM::OnAbort([&] { ++Results.OnAbortCalls; });
+		AutoRTFM::OnComplete([&] { ++Results.OnCompleteCalls; });
+		AutoRTFM::AbortTransaction();
+	}));
+	REQUIRE(Results.AbortedInnerValue == 1);
+	REQUIRE(Results.OnCommitCalls == 1);
+	REQUIRE(Results.OnAbortCalls == 1);
+	REQUIRE(Results.OnCompleteCalls == 2);
+	REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::NonTransactionalScope);
+
+	return 7;
+}
+
+// This dynamically initialized scalar TLS object verifies that its initializer
+// can run inner transactions independently while an outer transaction is active.
+AUTORTFM_ENABLE FORCENOINLINE static int& GetPODTLS()
+{
+	static thread_local int Value = InitializeTLSWithInnerTransactions();
+	return Value;
+}
+
+struct AUTORTFM_ENABLE FNonPODTLS final
+{
+	FNonPODTLS()
+		: Value(InitializeTLSWithInnerTransactions())
+	{
+	}
+
+	int Value;
+};
+
+AUTORTFM_ENABLE FORCENOINLINE static FNonPODTLS& GetNonPODTLS()
+{
+	static thread_local FNonPODTLS Value;
+	return Value;
+}
+
+template <typename GetTLS>
+void CheckTLSInitializer(bool bCommitOuterTransaction, GetTLS&& GetTLSValue)
+{
+	// Disable forced retries for deterministic one-time initialization.
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	GTLSInitializerResults = {};
+	int OuterValue = 1;
+	if (bCommitOuterTransaction)
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			OuterValue = 2;
+			REQUIRE(7 == GetTLSValue());
+			REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::OnTrack);
+		});
+	}
+	else
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			OuterValue = 2;
+			REQUIRE(7 == GetTLSValue());
+			REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::OnTrack);
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
+	// The outer write follows normal commit/abort semantics, while the effects
+	// of the committed inner transaction survived even an outer abort.
+	REQUIRE((bCommitOuterTransaction ? 2 : 1) == OuterValue);
+	REQUIRE(2 == GTLSInitializerResults.CommittedInnerValue);
+	REQUIRE(1 == GTLSInitializerResults.AbortedInnerValue);
+	REQUIRE(1 == GTLSInitializerResults.OnCommitCalls);
+	REQUIRE(1 == GTLSInitializerResults.OnAbortCalls);
+	REQUIRE(2 == GTLSInitializerResults.OnCompleteCalls);
+	REQUIRE(7 == GetTLSValue());
+	REQUIRE(1 == GTLSInitializerResults.InitializerCalls);
+}
+
+}  // namespace
+
+TEST_CASE("InnerTransactions.NonTransactionalScope.TLSInitializers")
+{
+	// Function-local TLS is first reached from within each worker's outer
+	// transaction. Unlike namespace TLS, it cannot be eagerly initialized as
+	// the worker starts and accidentally avoid exercising the active outer.
+	std::thread PODCommit([] { CheckTLSInitializer(true, [] AUTORTFM_ENABLE { return GetPODTLS(); }); });
+	PODCommit.join();
+	std::thread PODAbort([] { CheckTLSInitializer(false, [] AUTORTFM_ENABLE { return GetPODTLS(); }); });
+	PODAbort.join();
+
+	std::thread NonPODCommit([] { CheckTLSInitializer(true, [] AUTORTFM_ENABLE { return GetNonPODTLS().Value; }); });
+	NonPODCommit.join();
+	std::thread NonPODAbort([] { CheckTLSInitializer(false, [] AUTORTFM_ENABLE { return GetNonPODTLS().Value; }); });
+	NonPODAbort.join();
 }

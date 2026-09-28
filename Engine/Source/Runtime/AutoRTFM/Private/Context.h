@@ -154,10 +154,10 @@ public:
 		if (Status == EContextStatus::OnTrack)
 		{
 			AUTORTFM_ASSERT(0 == StackLocalInitializerDepth);
-			Status = EContextStatus::InStaticLocalInitializer;
+			Status = EContextStatus::NonTransactionalScope;
 			StackLocalInitializerDepth++;
 		}
-		else if (Status == EContextStatus::InStaticLocalInitializer)
+		else if (Status == EContextStatus::NonTransactionalScope)
 		{
 			StackLocalInitializerDepth++;
 		}
@@ -172,7 +172,7 @@ public:
 
 		AUTORTFM_ASSERT(Status != EContextStatus::OnTrack);
 
-		if (Status == EContextStatus::InStaticLocalInitializer)
+		if (Status == EContextStatus::NonTransactionalScope)
 		{
 			StackLocalInitializerDepth--;
 

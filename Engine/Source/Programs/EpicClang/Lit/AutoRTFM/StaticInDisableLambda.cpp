@@ -6,7 +6,7 @@
 // Static-locals inside AUTORTFM_DISABLE and AUTORTFM_OPEN lambdas must
 // still be bracketed by the open-mode wrap (begin_mode + pre-hook +
 // post-hook + end_mode) so the runtime sees the
-// InStaticLocalInitializer transition.
+// NonTransactionalScope transition.
 //
 // AUTORTFM_DISABLE is the shape produced by `UE_AUTORTFM_OPEN { ... };`
 // and by a user writing `AutoRTFM::Open([] AUTORTFM_DISABLE { ... })`.
@@ -16,7 +16,7 @@
 // In both cases the lambda body runs in open mode at runtime - reached
 // from closed code via the autortfm_open() runtime trampoline (disable)
 // or the __RTFM.<name> trampoline (open) - so the runtime needs to be
-// told "InStaticLocalInitializer" via the pre-hook, otherwise
+// told "NonTransactionalScope" via the pre-hook, otherwise
 // IsTransactional() returns true during the init body and breaks the
 // invariant that static-local init runs as if outside any active
 // transaction.
