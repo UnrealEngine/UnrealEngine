@@ -319,14 +319,14 @@ void FEDLCookChecker::FEDLNodeData::AppendPathName(const FEDLCookChecker& Owner,
 	Name.AppendString(Result);
 }
 
-FName FEDLCookChecker::FEDLNodeData::GetPackageName(const FEDLCookChecker& Owner) const
+const FEDLCookChecker::FEDLNodeData* FEDLCookChecker::FEDLNodeData::GetPackageNode(const FEDLCookChecker& Owner) const
 {
 	if (ParentID != NodeIDInvalid)
 	{
 		// @todo ExternalPackages: We need to store ExternalPackage pointers on the Node and return that
-		return Owner.Nodes[ParentID].GetPackageName(Owner);
+		return Owner.Nodes[ParentID].GetPackageNode(Owner);
 	}
-	return Name;
+	return this;
 }
 
 void FEDLCookChecker::FEDLNodeData::Merge(FEDLCookChecker::FEDLNodeData&& Other)
@@ -741,7 +741,21 @@ FEDLCookChecker FEDLCookChecker::AccumulateAndClear()
 	return Accumulator;
 }
 
-TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(const ITargetPlatform* InTargetPlatform) const
+bool FEDLCookChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const
+{
+	using namespace UE::Cook;
+
+	if (PackagesWithUnknownExports.Contains(PackageName))
+	{
+		// e.g. Package was skipped by LegacyIterative in the current cook.
+		return true;
+	}
+
+	return false;
+}
+
+TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOnTheFlyServer& COTFS,
+	const ITargetPlatform* InTargetPlatform) const
 {
 	LLM_SCOPE_BYTAG(EDLCookChecker);
 
@@ -759,32 +773,30 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(const I
 			continue;
 		}
 
-		if (PackagesWithUnknownExports.Contains(NodeData.GetPackageName(*this)))
-		{
-			// The node is an object in a package that exists, but for which we do not know the exports
-			// because e.g. it was skipped by LegacyIterative in the current cook. It is not known-missing.
-			continue;
-		}
-
+		// If nothing is importing the node then we do not have a reference to an uncooked package.
 		if (NodeData.ImportingPackagesSorted.IsEmpty())
 		{
 			continue;
 		}
 
-		const FEDLNodeData* NodeDataOfExportPackage = &NodeData;
-		while (NodeDataOfExportPackage->ParentID != NodeIDInvalid)
+		const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
+		FName TargetPackageName = NodeDataOfExportPackage->Name;
+		if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
 		{
-			int32 ParentNodeIndex = static_cast<int32>(NodeDataOfExportPackage->ParentID);
-			check(Nodes.IsValidIndex(ParentNodeIndex));
-			NodeDataOfExportPackage = &Nodes[ParentNodeIndex];
+			// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
+			// available at runtime, and we make the assumption that the export within it will be as well.
+			continue;
 		}
+
 		if (NodeDataOfExportPackage->bIsExport)
 		{
 			// The package was cooked and only the object inside it is missing. Currently we only record SoftObject
 			// imports of packages, so this can only be reached from a hard import, which we do not report here.
 			continue;
 		}
-		FName TargetPackageName = NodeDataOfExportPackage->Name;
+
+		// Reference of uncooked confirmed: something has an import of the node and we have no record of its export,
+		// and we have no excuse why not. This is an error (if hard) and a state we need to report (if soft).
 
 		for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 		{
@@ -805,6 +817,8 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(const I
 
 void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
 {
+	using namespace UE::Cook;
+
 	LLM_SCOPE_BYTAG(EDLCookChecker);
 
 	FString SeverityStr;
@@ -845,16 +859,18 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 				continue;
 			}
 
-			if (PackagesWithUnknownExports.Contains(NodeData.GetPackageName(*this)))
+			// If nothing is importing the node then we do not have an error.
+			if (NodeData.ImportingPackagesSorted.IsEmpty())
 			{
-				// The node is an object in a package that exists, but for which we do not know the exports
-				// because e.g. it was skipped by LegacyIterative in the current cook. Suppress warnings about it
 				continue;
 			}
 
-			// Any imports of this non-exported node are an error; log them all if they exist
-			if (NodeData.ImportingPackagesSorted.IsEmpty())
+			const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
+			FName TargetPackageName = NodeDataOfExportPackage->Name;
+			if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
 			{
+				// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
+				// available at runtime, and we make the assumption that the export within it will be as well.
 				continue;
 			}
 
@@ -872,14 +888,9 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 				continue;
 			}
 
-			const FEDLNodeData* NodeDataOfExportPackage = &NodeData;
-			while (NodeDataOfExportPackage->ParentID != NodeIDInvalid)
-			{
-				int32 ParentNodeIndex = static_cast<int32>(NodeDataOfExportPackage->ParentID);
-				check(Nodes.IsValidIndex(ParentNodeIndex));
-				NodeDataOfExportPackage = &Nodes[ParentNodeIndex];
-			}
-			FName TargetPackageName = NodeDataOfExportPackage->Name;
+			// Error confirmed: something has an import of the node and we have no record of its export,
+			// and we have no excuse why not.
+
 			FString TargetPackageNameStr = TargetPackageName.ToString();
 			UPackage* TargetPackage = nullptr;
 
@@ -919,9 +930,9 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 			else
 			{
 				FPackagePath TargetPackagePath;
-				UE::Cook::FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
+				FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
 					TargetPackageName);
-				if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == UE::Cook::ECookResult::Failed)
+				if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == ECookResult::Failed)
 				{
 					ReasonExportIsMissing = TEXT("the target package failed to cook or contained only types that are not cookable for the target platform");
 				}
@@ -981,9 +992,9 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 				{
 					continue;
 				}
-				FName PackageName = ImportData.PackageName;
-				FString SourceInstigator = UE::Cook::InstigatorChainToString(
-					COTFS.GetInstigatorChain(PackageName), PackageName.ToString());
+				FName ReferencerPackageName = ImportData.PackageName;
+				FString SourceInstigator = InstigatorChainToString(
+					COTFS.GetInstigatorChain(ReferencerPackageName), ReferencerPackageName.ToString());
 
 				UE::FLogRecord Record;
 				Record.SetCategoryName(LogCook.GetCategoryName());
@@ -994,7 +1005,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 					FCbWriter Writer;
 					Writer.BeginObject();
 					Writer << "Reason" << ReasonExportIsMissing;
-					Writer << "Source" << WriteToUtf8String<256>(PackageName);
+					Writer << "Source" << WriteToUtf8String<256>(ReferencerPackageName);
 					Writer << "Target" << WriteToUtf8String<256>(NodeDataOfExportPackage->Name);
 					{
 						TStringBuilder<256> ReferencedObjectStr;

@@ -131,7 +131,8 @@ struct FEDLCookChecker
 	 * Report ImportPackageName -> MissingPackageName pairs for every Importer package that was cooked but has
 	 * SoftObjectPaths to target packages that were omitted from the cook.
 	 */
-	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(const ITargetPlatform* InTargetPlatform) const;
+	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(UCookOnTheFlyServer& COTFS,
+		const ITargetPlatform* InTargetPlatform) const;
 	void Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected);
 	static void MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
 	static bool AppendFromCompactBinary(FCbFieldView Field);
@@ -264,7 +265,7 @@ private:
 
 		FString ToString(const FEDLCookChecker& Owner) const;
 		void AppendPathName(const FEDLCookChecker& Owner, FStringBuilderBase& Result) const;
-		FName GetPackageName(const FEDLCookChecker& Owner) const;
+		const FEDLNodeData* GetPackageNode(const FEDLCookChecker& Owner) const;
 		void Merge(FEDLNodeData&& Other);
 	};
 
@@ -277,6 +278,7 @@ private:
 	void Merge(FEDLCookChecker&& Other);
 	bool CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode);
 	void AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID);
+	bool IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const;
 	static void UniquifyNodePrereqsEdgeList(TArray<FEDLNodeID>& EdgeList);
 
 	/**

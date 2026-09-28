@@ -1178,8 +1178,16 @@ private:
 	 * @param OutPackageDatas out list of packagename/filenames for packages contained in the asset registry file
 	 * @return true if successfully read false otherwise
 	 */
-	bool GetAllPackageFilenamesFromAssetRegistry( const FString& AssetRegistryPath, bool bVerifyPackagesExist,
+	bool TryGetAllPackageFilenamesFromAssetRegistryFile(const FString& AssetRegistryPath, bool bVerifyPackagesExist,
 		 bool bSkipUncookedPackages, TArray<UE::Cook::FConstructPackageData>& OutPackageDatas) const;
+	/**
+	 * Try the various files for the basegame AssetRegistry for the given platform and return all the packages in the
+	 * one found.
+	 */
+	bool TryGetAllPackageFilenamesFromBaseGameAssetRegistry(const FString& InPlatformName,
+		const FString& BasedOnReleaseVersion, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
+		TArray<UE::Cook::FConstructPackageData>& OutPackageDatas, TArray<FString>& OutAttemptedNames,
+		FString& OutOriginalSandboxRegistryFilename) const;
 
 	/** Build a map of the package dependencies used by each Map Package. */
 	TMap<FName, TSet<FName>> BuildMapDependencyGraph(const ITargetPlatform* TargetPlatform);

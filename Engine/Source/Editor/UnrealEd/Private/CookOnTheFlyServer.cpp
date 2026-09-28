@@ -11600,7 +11600,7 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 			// Always write the artifact, but write an empty list and report invalid in the cases where we don't have data.
 			bool bValid = ShouldVerifyEDLCookInfo() && EDLCookChecker->HasTargetPlatform(TargetPlatform);
 			WriteReferencesOfUncooked(CookWriter,
-				EDLCookChecker->GetReferencesOfUncookedPackages(TargetPlatform), bValid);
+				EDLCookChecker->GetReferencesOfUncookedPackages(*this, TargetPlatform), bValid);
 		}
 
 		// Collect end-of-cook metadata from artifacts and the asset manager.
@@ -12597,7 +12597,8 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 			FString OriginalAssetRegistryPath = GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, TargetPlatform->PlatformName()) / GetAssetRegistryFilename();
 
 			TArray<UE::Cook::FConstructPackageData> BasedOnReleaseDatas;
-			bool bFoundAssetRegistry = GetAllPackageFilenamesFromAssetRegistry(OriginalAssetRegistryPath, true, false, BasedOnReleaseDatas);
+			bool bFoundAssetRegistry = TryGetAllPackageFilenamesFromAssetRegistryFile(OriginalAssetRegistryPath,
+				true, false, BasedOnReleaseDatas);
 			ensureMsgf(bFoundAssetRegistry, TEXT("Unable to find AssetRegistry results from cook of previous version. Expected to find file %s.\n")
 				TEXT("This prevents us from running validation that all files cooked in the previous release are also added to the current release."),
 				*OriginalAssetRegistryPath);
@@ -12673,43 +12674,18 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 	(TArray<FConstructPackageData>& OutPackageList, const FString& InPlatformName)
 	{
 		TArray<FString> AttemptedNames;
-		FString OriginalSandboxRegistryFilename = GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName) / TEXT("Metadata") / GetDevelopmentAssetRegistryFilename();
-		AttemptedNames.Add(OriginalSandboxRegistryFilename);
-
-		// if this check fails probably because the asset registry can't be found or read
-		bool bSucceeded = GetAllPackageFilenamesFromAssetRegistry(OriginalSandboxRegistryFilename, bVerifyPackagesExist, bReevaluateUncookedPackages, OutPackageList);
-		if (!bSucceeded)
-		{
-			OriginalSandboxRegistryFilename = GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName) / GetAssetRegistryFilename();
-			AttemptedNames.Add(OriginalSandboxRegistryFilename);
-			bSucceeded = GetAllPackageFilenamesFromAssetRegistry(OriginalSandboxRegistryFilename, bVerifyPackagesExist, bReevaluateUncookedPackages, OutPackageList);
-		}
-
-		if (!bSucceeded)
-		{
-			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*InPlatformName);
-			if (PlatformInfo)
-			{
-				for (const PlatformInfo::FTargetPlatformInfo* PlatformFlavor : PlatformInfo->Flavors)
-				{
-					OriginalSandboxRegistryFilename = GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformFlavor->Name.ToString()) / GetAssetRegistryFilename();
-					AttemptedNames.Add(OriginalSandboxRegistryFilename);
-					bSucceeded = GetAllPackageFilenamesFromAssetRegistry(OriginalSandboxRegistryFilename, bVerifyPackagesExist, bReevaluateUncookedPackages, OutPackageList);
-					if (bSucceeded)
-					{
-						break;
-					}
-				}
-			}
-		}
-
+		FString OriginalSandboxRegistryFilename;
+		bool bSucceeded = TryGetAllPackageFilenamesFromBaseGameAssetRegistry(InPlatformName,
+			BasedOnReleaseVersion, bVerifyPackagesExist, bReevaluateUncookedPackages, OutPackageList,
+			AttemptedNames, OriginalSandboxRegistryFilename);
 		if (bSucceeded)
 		{
 			UE_LOGF(LogCook, Log, "Loaded assetregistry: %ls", *OriginalSandboxRegistryFilename);
 		}
 		else
 		{
-			UE_LOGF(LogCook, Warning, "Failed to load DevelopmentAssetRegistry for platform %ls. Attempted the following names:\n%ls", *InPlatformName, *FString::Join(AttemptedNames, TEXT("\n")));
+			UE_LOGF(LogCook, Warning, "Failed to load DevelopmentAssetRegistry for platform %ls. Attempted the following names:\n%ls",
+				*InPlatformName, *FString::Join(AttemptedNames, TEXT("\n")));
 		}
 		return bSucceeded;
 	};
@@ -13233,8 +13209,9 @@ void UCookOnTheFlyServer::GetCookOnTheFlyUnsolicitedFiles(const ITargetPlatform*
 	}
 }
 
-bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString& AssetRegistryPath, bool bVerifyPackagesExist,
-	bool bReevaluateUncookedPackages, TArray<UE::Cook::FConstructPackageData>& OutPackageDatas) const
+bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const FString& AssetRegistryPath,
+	bool bVerifyPackagesExist, bool bSkipUncookedPackages,
+	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas) const
 {
 	using namespace UE::Cook;
 
@@ -13302,9 +13279,10 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 			{
 				const FAssetData& RegistryData = *StateAssets[Index];
 
-				// If we want to reevaluate (try cooking again) the uncooked packages (packages that were found to be empty when we cooked them before),
-				// then remove the uncooked packages from the set of known packages. Uncooked packages are identified by PackageFlags == 0.
-				if (bReevaluateUncookedPackages && (RegistryData.PackageFlags == 0))
+				// bSkipUncookedPackages: callers may want to reevaluate (try cooking again) uncooked packages
+				// (packages found empty when we cooked them before) and we should therefore not return them, or caller
+				// may want to skip them for some other reason. Uncooked packages are identified by PackageFlags == 0.
+				if (bSkipUncookedPackages && (RegistryData.PackageFlags == 0))
 				{
 					return;
 				}
@@ -13382,6 +13360,55 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 	}
 
 	return false;
+}
+
+bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromBaseGameAssetRegistry(const FString& InPlatformName,
+	const FString& BasedOnReleaseVersion, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
+	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas, TArray<FString>& OutAttemptedNames,
+	FString& OutOriginalSandboxRegistryFilename) const
+{
+	OutAttemptedNames.Reset();
+
+	OutOriginalSandboxRegistryFilename =
+		GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
+		/ TEXT("Metadata")
+		/ GetDevelopmentAssetRegistryFilename();
+	OutAttemptedNames.Add(OutOriginalSandboxRegistryFilename);
+	bool bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(OutOriginalSandboxRegistryFilename,
+		bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
+
+	if (!bSucceeded)
+	{
+		OutOriginalSandboxRegistryFilename =
+			GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
+			/ GetAssetRegistryFilename();
+		OutAttemptedNames.Add(OutOriginalSandboxRegistryFilename);
+		bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(OutOriginalSandboxRegistryFilename,
+			bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
+	}
+
+	if (!bSucceeded)
+	{
+		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*InPlatformName);
+		if (PlatformInfo)
+		{
+			for (const PlatformInfo::FTargetPlatformInfo* PlatformFlavor : PlatformInfo->Flavors)
+			{
+				OutOriginalSandboxRegistryFilename =
+					GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformFlavor->Name.ToString())
+					/ GetAssetRegistryFilename();
+				OutAttemptedNames.Add(OutOriginalSandboxRegistryFilename);
+				bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(OutOriginalSandboxRegistryFilename,
+					bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
+				if (bSucceeded)
+				{
+					break;
+				}
+			}
+		}
+	}
+
+	return bSucceeded;
 }
 
 UE::Cook::ICookArtifactView& UCookOnTheFlyServer::FindOrCreateCookArtifactReader(
