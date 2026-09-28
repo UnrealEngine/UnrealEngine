@@ -3,6 +3,8 @@
 #include "PrefabTestBase.h"
 
 #include "Misc/AutomationTestCVarState.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "PrefabTests"
 
@@ -45,23 +47,12 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 		BeforeEach([this]()
 		{
 			GCObject = MakeUnique<FPrefabTestsGCObject>(this);
-
-			TestContext = MakeUnique<FEntityTestHelpers::FEntityTestContext>(EWorldType::Editor);
-			World = TestContext->TestWorld;
 		});
 
 		AfterEach([this]()
 		{
-			World = nullptr;
-			TestContext.Reset();
-
-			OuterPrefab = nullptr;
-			InnerPrefab = nullptr;
 			OuterInstance = nullptr;
 			InnerInstance = nullptr;
-
-			DerivedPrefab = nullptr;
-			BasePrefab = nullptr;
 			DerivedInstance = nullptr;
 			BaseInstance = nullptr;
 
@@ -71,11 +62,32 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 
 			FEntitySerializationTestHelpers::PIEDuplicatedObject = nullptr;
 
+			QueuePrefabForDelete(OuterPrefab);
+			QueuePrefabForDelete(InnerPrefab);
+			QueuePrefabForDelete(DerivedPrefab);
+			QueuePrefabForDelete(BasePrefab);
+			for (UObject* CreatedPrefab : CreatedPrefabs)
+			{
+				QueuePrefabForDelete(CreatedPrefab);
+			}
+			CreatedPrefabs.Empty();
+
+			OuterPrefab = nullptr;
+			InnerPrefab = nullptr;
+			DerivedPrefab = nullptr;
+			BasePrefab = nullptr;
+
 			GCObject->AddReferencedObjectsOrConfirmNull(nullptr);
 			GCObject.Reset();
 
-			ObjectTools::ForceDeleteObjects(CreatedPrefabs, false);
-			CreatedPrefabs.Empty();
+			// One collection per test replaces the ones the Blueprint compiles skip, see MutatePrefab.
+			// Collecting less often is slower: every compile reinstances, which scans all objects, garbage included.
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+			if (PendingPrefabDeletes.Num() >= MaxPendingPrefabDeletes)
+			{
+				FlushPendingPrefabDeletes();
+			}
 		});
 
 		Describe(
@@ -121,6 +133,12 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 				{
 					return;
 				}
+
+				// Flushing here keeps a delete batch within its pass and covers the last pass of the run.
+				AfterAll([this]()
+				{
+					FlushPendingPrefabDeletes();
+				});
 
 				BeforeEach([this, Iteration]()
 				{

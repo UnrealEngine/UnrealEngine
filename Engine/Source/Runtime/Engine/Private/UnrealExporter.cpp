@@ -903,10 +903,12 @@ void ExportProperties_Overrides
 							Out.Logf(TEXT("%s%s<%s>=%s\r\n"), FCString::Spc(Indent), *SanitizedPropertyName, *GetOverriddenOperationString(EOverriddenPropertyOperation::Externalized), TEXT("\"\""));
 						}
 
+						// Removed elements reference the archetype's subobjects, which are outside the exported set
+						// and never rebind on paste, so keep them fully qualified like Archetype= in EmitBeginObject.
 						for (int32 i : RemovedIndices)
 						{
 							FString Value;
-							InnerProp->ExportTextItem_Direct(Value, DiffArrayHelper.GetRawPtr(i), nullptr, Parent, ExportFlags, ExportRootScope);
+							InnerProp->ExportTextItem_Direct(Value, DiffArrayHelper.GetRawPtr(i), nullptr, Parent, ExportFlags & ~PPF_ExportsNotFullyQualified, ExportRootScope);
 
 							Out.Logf(TEXT("%s%s<%s>=%s\r\n"), FCString::Spc(Indent), *SanitizedPropertyName, *GetOverriddenOperationString(EOverriddenPropertyOperation::Remove), *Value);
 						}
@@ -1033,10 +1035,11 @@ void ExportProperties_Overrides
 							}
 						};
 
+						// Removed keys can reference archetype subobjects too, see the array case above.
 						for (int32 i : RemovedIndices)
 						{
 							FString Value;
-							DiffMapHelper.KeyProp->ExportTextItem_Direct(Value, DiffMapHelper.GetKeyPtr(i), nullptr, Parent, ExportFlags, ExportRootScope);
+							DiffMapHelper.KeyProp->ExportTextItem_Direct(Value, DiffMapHelper.GetKeyPtr(i), nullptr, Parent, ExportFlags & ~PPF_ExportsNotFullyQualified, ExportRootScope);
 
 							Out.Logf(TEXT("%s%s<%s>=%s\r\n"), FCString::Spc(Indent), *SanitizedPropertyName, *GetOverriddenOperationString(EOverriddenPropertyOperation::Remove), *Value);
 						}

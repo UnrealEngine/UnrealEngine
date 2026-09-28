@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Entity.h"
 #include "EntityPrefab.h"
 #include "EntityTestUtils.h"
-#include "LevelEntity.h"
 #include "Misc/AutomationTest.h"
+#include "SceneGraphUtil.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
@@ -28,6 +31,9 @@ public:
 	TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext;
 	UWorld* World = nullptr;
 
+	// Outer of the entities the tests create, see GetInstancePackage.
+	TObjectPtr<UPackage> InstancePackage = nullptr;
+
 	TObjectPtr<UEntityPrefab> OuterPrefab = nullptr;
 	TObjectPtr<UEntityPrefab> InnerPrefab = nullptr;
 	TObjectPtr<verse::entity> OuterInstance = nullptr;
@@ -45,6 +51,10 @@ public:
 	UObject* (*LoadFunc)(const FString&, const FString&) = nullptr;
 
 	TArray<UObject*> CreatedPrefabs;
+
+	// Prefabs waiting for a batched ObjectTools::ForceDeleteObjects, see FlushPendingPrefabDeletes.
+	TArray<TStrongObjectPtr<UObject>> PendingPrefabDeletes;
+	static constexpr int32 MaxPendingPrefabDeletes = 20;
 
 	// ---- GC object ----
 
@@ -92,6 +102,17 @@ public:
 			AddOrConfirmNull(Test->ReloadedInstance);
 			AddOrConfirmNull(Test->ReloadedInstance2);
 			AddOrConfirmNull(FEntitySerializationTestHelpers::PIEDuplicatedObject);
+
+			// The instance package belongs to the fixture helpers rather than to a test,
+			// so release it here instead of expecting every fixture to null it.
+			if (Collector)
+			{
+				Collector->AddReferencedObject(Test->InstancePackage);
+			}
+			else
+			{
+				Test->InstancePackage = nullptr;
+			}
 		}
 
 		FPrefabTestsBaseFixture* Test = nullptr;
@@ -107,39 +128,33 @@ public:
 	{
 		verse::entity* CDO = InPrefab->GeneratedClass->GetDefaultObject<verse::entity>();
 		Function(CDO);
-		FKismetEditorUtilities::CompileBlueprint(InPrefab, EBlueprintCompileOptions::SkipSave);
+		// Each fixture collects garbage in its AfterEach instead of after every compile.
+		FKismetEditorUtilities::CompileBlueprint(InPrefab, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
 	}
 
-	verse::entity* CreateEntity(const UEntityPrefab* InPrefab, const FName& Name) const
+	// These tests exercise prefab override serialization, not level workflows, so their entities never join a scene.
+	// Instances live in this transient package and prefabs are composed on their class default object instead,
+	// which spares an editor world for every test.
+	UPackage* GetInstancePackage()
 	{
-		UE::SceneGraphUtil::FCreateEntityParams Params(World, InPrefab->GeneratedClass.Get());
-		Params.SetEntityName(Name);
-		return UE::SceneGraphUtil::CreateEntity(Params);
+		if (!InstancePackage)
+		{
+			static int32 Counter = 0;
+			InstancePackage = CreatePackage(*FString::Printf(TEXT("/Temp/PrefabTests/Instances_%d"), Counter++));
+			InstancePackage->SetFlags(RF_Transient);
+		}
+		return InstancePackage;
 	}
 
-	verse::entity* CreateEntity(const FName& Name) const
+	verse::entity* CreateEntity(const UEntityPrefab* InPrefab, const FName& Name)
 	{
-		UE::SceneGraphUtil::FCreateEntityParams Params(World);
-		Params.SetEntityName(Name);
-		return UE::SceneGraphUtil::CreateEntity(Params);
+		// Same flags a level entity gets from ALevelEntity::CreateEntityInternal.
+		return NewObject<verse::entity>(GetInstancePackage(), InPrefab->GeneratedClass.Get(), Name, RF_Transactional);
 	}
 
-	void CreatePrefab(TObjectPtr<UEntityPrefab>& OutPrefab, verse::entity*& OutInstance, TNotNull<verse::entity*> Root, FString Name)
+	verse::entity* CreateEntity(const FName& Name)
 	{
-		OutPrefab = nullptr;
-		OutInstance = nullptr;
-
-		FString PackageName;
-		MakeGloballyUniqueTestAssetPathName(TEXT("/Game"), PackageName, Name);
-
-		UEntityPrefab* Prefab = UE::SceneGraphUtil::CreateEmptyPrefab(Name, PackageName);
-		ENTITY_TEST_NOT_NULL(TEXT("Expecting prefab to be valid."), Prefab);
-
-		verse::entity* LocalInstance = UE::SceneGraphUtil::CreatePrefabFromEntity(Root, Prefab);
-		ENTITY_TEST_NOT_NULL(TEXT("Expecting instance to be valid."), LocalInstance);
-
-		OutPrefab = Prefab;
-		OutInstance = LocalInstance;
+		return NewObject<verse::entity>(GetInstancePackage(), verse::entity::StaticClass(), Name, RF_Transactional);
 	}
 
 	void CreateSimplePrefab(TObjectPtr<UEntityPrefab>& OutPrefab, verse::entity*& OutInstance)
@@ -147,11 +162,22 @@ public:
 		OutPrefab = nullptr;
 		OutInstance = nullptr;
 
-		verse::entity* Root = CreateEntity("Root");
-		CreatePrefab(OutPrefab, OutInstance, Root, "SimplePrefab_");
+		FString Name = TEXT("SimplePrefab_");
+		FString PackageName;
+		MakeGloballyUniqueTestAssetPathName(TEXT("/Game"), PackageName, Name);
+
+		UEntityPrefab* Prefab = UE::SceneGraphUtil::CreateEmptyPrefab(Name, PackageName);
+		ENTITY_TEST_NOT_NULL(TEXT("Expecting prefab to be valid."), Prefab);
+		if (!Prefab)
+		{
+			return;
+		}
+
+		OutPrefab = Prefab;
+		OutInstance = CreateEntity(Prefab, FName(*Name));
 	}
 
-	// OuterRoot -> (Root)
+	// Outer prefab whose class default object owns an instance of the inner prefab.
 	void CreateNestedPrefab(TObjectPtr<UEntityPrefab>& OutOuterPrefab, TObjectPtr<UEntityPrefab>& OutInnerPrefab)
 	{
 		OutOuterPrefab = nullptr;
@@ -159,20 +185,35 @@ public:
 
 		verse::entity* LocalInnerInstance = nullptr;
 		CreateSimplePrefab(OutInnerPrefab, LocalInnerInstance);
+		if (!OutInnerPrefab)
+		{
+			return;
+		}
 
-		verse::entity* OuterRoot = CreateEntity("OuterRoot");
+		FString Name = TEXT("NestedPrefab_");
+		FString PackageName;
+		MakeGloballyUniqueTestAssetPathName(TEXT("/Game"), PackageName, Name);
 
-		bool bAdded = UE::SceneGraphAPI::AddEntity(OuterRoot, LocalInnerInstance);
-		ENTITY_TEST_TRUE(TEXT("Expecting entity to be parented successfully."), bAdded);
+		UEntityPrefab* LocalOuterPrefab = UE::SceneGraphUtil::CreateEmptyPrefab(Name, PackageName);
+		ENTITY_TEST_NOT_NULL(TEXT("Expecting prefab to be valid."), LocalOuterPrefab);
+		if (!LocalOuterPrefab)
+		{
+			return;
+		}
 
-		verse::entity* LocalOuterInstance = nullptr;
-		CreatePrefab(OutOuterPrefab, LocalOuterInstance, OuterRoot, "NestedPrefab_");
+		MutatePrefab(LocalOuterPrefab, [InnerClass = OutInnerPrefab->GeneratedClass.Get(), InnerName = OutInnerPrefab->GetFName()](verse::entity* CDO)
+		{
+			verse::entity* InnerArchetype = NewObject<verse::entity>(CDO, InnerClass, InnerName, RF_Transactional | RF_Public | RF_ArchetypeObject);
+			verifyf(UE::SceneGraphAPI::AddEntity(CDO, InnerArchetype), TEXT("Expecting the inner prefab instance to be added to the outer prefab"));
+		});
+
+		OutOuterPrefab = LocalOuterPrefab;
 
 		CreatedPrefabs.Add(OutInnerPrefab);
 		CreatedPrefabs.Add(OutOuterPrefab);
 	}
 
-	// DerivedRoot : (Root)
+	// Derived prefab whose parent class is the base prefab class.
 	void CreateInheritedPrefab(TObjectPtr<UEntityPrefab>& OutDerivedPrefab, TObjectPtr<UEntityPrefab>& OutBasePrefab)
 	{
 		OutDerivedPrefab = nullptr;
@@ -180,9 +221,13 @@ public:
 
 		verse::entity* LocalBaseInstance = nullptr;
 		CreateSimplePrefab(OutBasePrefab, LocalBaseInstance);
+		if (!OutBasePrefab)
+		{
+			return;
+		}
 		ENTITY_TEST_TRUE(TEXT("Expecting prefab class to be of entity base type."), OutBasePrefab->GeneratedClass->IsChildOf<verse::entity>());
 
-		FString Name = "InheritedPrefab_";
+		FString Name = TEXT("InheritedPrefab_");
 		FString PackageName;
 		MakeGloballyUniqueTestAssetPathName(TEXT("/Game"), PackageName, Name);
 		OutDerivedPrefab = UE::SceneGraphUtil::CreatePrefabOfType(static_cast<TSubclassOf<verse::entity>>(OutBasePrefab->GeneratedClass), Name, PackageName);
@@ -207,9 +252,42 @@ public:
 		}
 	}
 
+	// ---- Prefab deletion ----
+
+	// ObjectTools::ForceDeleteObjects pays reference scans and collections per call, so prefabs are deleted in batches.
+	void QueuePrefabForDelete(UObject* Prefab)
+	{
+		if (Prefab && !PendingPrefabDeletes.ContainsByPredicate([Prefab](const TStrongObjectPtr<UObject>& Pending) { return Pending.Get() == Prefab; }))
+		{
+			PendingPrefabDeletes.Emplace(Prefab);
+		}
+	}
+
+	void FlushPendingPrefabDeletes()
+	{
+		if (PendingPrefabDeletes.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<UObject*> PrefabsToDelete;
+		PrefabsToDelete.Reserve(PendingPrefabDeletes.Num());
+		for (const TStrongObjectPtr<UObject>& Pending : PendingPrefabDeletes)
+		{
+			if (UObject* Prefab = Pending.Get())
+			{
+				PrefabsToDelete.Add(Prefab);
+			}
+		}
+		// The strong pointers count as referencers to ObjectTools::ForceDeleteObjects, so release them before the call.
+		PendingPrefabDeletes.Empty();
+
+		ObjectTools::ForceDeleteObjects(PrefabsToDelete, false);
+	}
+
 	// ---- Common spec setup ----
 
-	// Sets up the outer world BeforeEach/AfterEach, IDO iteration Describe, and
+	// Sets up the outer BeforeEach/AfterEach, IDO iteration Describe, and
 	// serialization method Describe, then calls InnerTests at the innermost level.
 	// Each derived fixture calls this from its Define() with its own test body.
 	// Use EntityTest.PrefabTests.DisabledSerializationMethods to disable specific iterations.

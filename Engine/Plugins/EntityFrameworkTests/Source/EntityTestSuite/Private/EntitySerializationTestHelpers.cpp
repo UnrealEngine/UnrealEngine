@@ -127,7 +127,8 @@ UObject* FEntitySerializationTestHelpers::LoadObjectFromT3DString(const FString&
 	Factory.ProcessBuffer(GetTransientPackage(), RF_MarkAsRootSet, *PasteString);
 	if (Factory.RootObject)
 	{
-		Factory.RootObject->ClearFlags(RF_MarkAsRootSet);
+		// RF_MarkAsRootSet is consumed at construction and only RemoveFromRoot unroots the object.
+		Factory.RootObject->RemoveFromRoot();
 	}
 	return Factory.RootObject;
 }
@@ -150,6 +151,12 @@ FString FEntitySerializationTestHelpers::SaveObjectForPIEDuplication(UObject& Ob
 UObject* FEntitySerializationTestHelpers::LoadObjectForPIEDuplication(const FString& ObjectNameToDuplicate, const FString& NewObjectName)
 {
 	checkf(IsValid(PIEDuplicatedObject) && PIEDuplicatedObject->GetName() == ObjectNameToDuplicate, TEXT("Wrong expected object to duplicate"));
+	// The reloaded object reuses a fixed name in the transient package,
+	// so an uncollected one from an earlier test has to be moved aside first.
+	if (UObject* StaleObject = StaticFindObjectFast(UObject::StaticClass(), GetTransientPackage(), FName(*NewObjectName)))
+	{
+		StaleObject->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	}
 	UObject* DuplicatedObject = StaticDuplicateObject(PIEDuplicatedObject, GetTransientPackage(), *NewObjectName, RF_AllFlags, nullptr, EDuplicateMode::PIE);
 	if (!FOverridableManager::Get().IsEnabled(PIEDuplicatedObject))
 	{
