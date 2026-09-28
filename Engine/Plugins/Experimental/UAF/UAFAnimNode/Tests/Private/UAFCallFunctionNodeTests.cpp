@@ -55,9 +55,9 @@ namespace UE::UAF::CallFunctionNodeTests
 		return FAnimNextFunctionReference::FromHeader(Header, nullptr);
 	}
 
-	// Owns a call function node wrapping a recording leaf, plus the asset instance that hosts the
-	// recording script component. Anim nodes must be created and destroyed inside a live update
-	// context, so every step below opens its own scope.
+	// Owns the graph built from the call function descriptor, plus the asset instance that hosts
+	// the recording script component. Anim nodes must be created and destroyed inside a live
+	// update context, so every step below opens its own scope.
 	struct FTestGraph
 	{
 		FCallTrace Trace;
@@ -106,13 +106,19 @@ namespace UE::UAF::CallFunctionNodeTests
 			return *NewHost;
 		}
 
-		// Builds the call function node and attaches a recording leaf as its input
-		void Build()
+		// Builds the graph through the descriptor, the way the runtime does, with nothing
+		// describing the node's input
+		void BuildWithoutInput()
 		{
 			FUAFAnimGraphUpdateContext Context(nullptr, &Instance, GCReferences, 0.0f);
+			Root = Desc.CreateInstance(Context);
+		}
 
-			FUAFAnimNodePtr Leaf = MakeAnimNode<FTestLeafNode>(Context, Trace);
-			Root = MakeAnimNode<FUAFCallFunctionNode>(Context, Desc, Leaf);
+		// Builds the graph with a recording leaf attached as the node's input
+		void Build()
+		{
+			Desc.Input.InitializeAs<FUAFCallFunctionTestLeafDesc>().Trace = &Trace;
+			BuildWithoutInput();
 		}
 
 		void Update()
@@ -135,14 +141,22 @@ namespace UE::UAF::CallFunctionNodeTests
 	};
 }
 
-TEST_CASE("FUAFCallFunctionNode.FirstUpdateCallsOnce", "[UAF][UAFAnimNode][unit][MustPass]")
+UE::UAF::FUAFAnimNodePtr FUAFCallFunctionTestLeafDesc::CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	return MakeAnimNode<FTestLeafNode>(Context, *Trace);
+}
+
+TEST_CASE("FUAFCallFunctionNode.OnCreateCallsOnce", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 	using namespace UE::UAF::CallFunctionNodeTests;
 
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
-	Graph.Desc.CallSite = EUAFCallFunctionSite::FirstUpdate;
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
 	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
 
 	Graph.Build();
@@ -225,7 +239,7 @@ TEST_CASE("FUAFCallFunctionNode.DispatchesTheConfiguredFunction", "[UAF][UAFAnim
 
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
-	Graph.Desc.CallSite = EUAFCallFunctionSite::FirstUpdate;
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
 	Graph.Desc.FunctionReference = Reference;
 
 	Graph.Build();
@@ -255,6 +269,35 @@ TEST_CASE("FUAFCallFunctionNode.NoFunctionMakesNoCall", "[UAF][UAFAnimNode][unit
 	CHECK_EQUAL(Graph.NumCalls(), 0);
 
 	// The input still updates: the node stays a pass-through
+	REQUIRE(Graph.Trace.Events.Num() == 2);
+	CHECK(Graph.Trace.Events[0] == TEXT("ChildPre"));
+	CHECK(Graph.Trace.Events[1] == TEXT("ChildPost"));
+
+	Graph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.NoFunctionStillCollapsesOnCreate", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	FTestGraph Graph;
+	Graph.AddScriptComponent();
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+
+	// FunctionReference is left at its default, which is None
+	REQUIRE(Graph.Desc.FunctionReference.IsNone());
+
+	Graph.Build();
+
+	// Nothing to call, but the call site still decides the shape of the branch
+	REQUIRE(Graph.Root.IsValid());
+	CHECK(!Graph.Root->IsModifier());
+
+	Graph.Update();
+
+	CHECK_EQUAL(Graph.NumCalls(), 0);
+
 	REQUIRE(Graph.Trace.Events.Num() == 2);
 	CHECK(Graph.Trace.Events[0] == TEXT("ChildPre"));
 	CHECK(Graph.Trace.Events[1] == TEXT("ChildPost"));
@@ -305,7 +348,7 @@ TEST_CASE("FUAFCallFunctionNode.NearestHostScriptComponentWins", "[UAF][UAFAnimN
 	FTestGraph::AddScriptComponentTo(MiddleHost, MiddleTrace);
 	FTestGraph::AddScriptComponentTo(RootHost, RootTrace);
 
-	Graph.Desc.CallSite = EUAFCallFunctionSite::FirstUpdate;
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
 	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
 
 	Graph.Build();
@@ -356,15 +399,10 @@ TEST_CASE("FUAFCallFunctionNode.NoInputStillCalls", "[UAF][UAFAnimNode][unit][Mu
 
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
-	Graph.Desc.CallSite = EUAFCallFunctionSite::FirstUpdate;
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
 	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
 
-	// Build the node on its own, with no input attached
-	{
-		FUAFAnimGraphUpdateContext Context(nullptr, &Graph.Instance, Graph.GCReferences, 0.0f);
-		Graph.Root = MakeAnimNode<FUAFCallFunctionNode>(Context, Graph.Desc);
-	}
-
+	Graph.BuildWithoutInput();
 	Graph.Update();
 
 	CHECK_EQUAL(Graph.NumCalls(), 1);
@@ -372,14 +410,14 @@ TEST_CASE("FUAFCallFunctionNode.NoInputStillCalls", "[UAF][UAFAnimNode][unit][Mu
 	Graph.Destroy();
 }
 
-TEST_CASE("FUAFCallFunctionNode.FirstUpdateFiresAgainForANewInstance", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFCallFunctionNode.OnCreateFiresAgainForANewInstance", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 	using namespace UE::UAF::CallFunctionNodeTests;
 
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
-	Graph.Desc.CallSite = EUAFCallFunctionSite::FirstUpdate;
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
 	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
 
 	Graph.Build();
@@ -397,6 +435,35 @@ TEST_CASE("FUAFCallFunctionNode.FirstUpdateFiresAgainForANewInstance", "[UAF][UA
 	Graph.Destroy();
 }
 
+TEST_CASE("FUAFCallFunctionNode.OnCreateCollapsesOntoItsInput", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	FTestGraph Graph;
+	Graph.AddScriptComponent();
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+
+	Graph.Build();
+
+	// The call is spent at creation, so no node survives to wrap the input
+	REQUIRE(Graph.Root.IsValid());
+	CHECK(!Graph.Root->IsModifier());
+
+	Graph.Update();
+
+	CHECK_EQUAL(Graph.NumCalls(), 1);
+
+	// The input took the node's place and still updates
+	REQUIRE(Graph.Trace.Events.Num() == 3);
+	CHECK(Graph.Trace.Events[0] == TEXT("Call"));
+	CHECK(Graph.Trace.Events[1] == TEXT("ChildPre"));
+	CHECK(Graph.Trace.Events[2] == TEXT("ChildPost"));
+
+	Graph.Destroy();
+}
+
 TEST_CASE("FUAFCallFunctionNode.DescCreatesTheNode", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
@@ -404,19 +471,17 @@ TEST_CASE("FUAFCallFunctionNode.DescCreatesTheNode", "[UAF][UAFAnimNode][unit][M
 
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
-	Graph.Desc.CallSite = EUAFCallFunctionSite::FirstUpdate;
+	Graph.Desc.CallSite = EUAFCallFunctionSite::PreUpdate;
 	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
 
-	// CreateInstance is the path the graph itself uses to build the node from shared data
-	{
-		FUAFAnimGraphUpdateContext Context(nullptr, &Graph.Instance, Graph.GCReferences, 0.0f);
-		Graph.Root = Graph.Desc.CreateInstance(Context);
-	}
+	Graph.Build();
 
+	// A per-update call site needs something to update, so the branch keeps a live node
 	REQUIRE(Graph.Root.IsValid());
 	CHECK(Graph.Root->IsModifier());
 
 	Graph.Update();
+
 	CHECK_EQUAL(Graph.NumCalls(), 1);
 
 	Graph.Destroy();

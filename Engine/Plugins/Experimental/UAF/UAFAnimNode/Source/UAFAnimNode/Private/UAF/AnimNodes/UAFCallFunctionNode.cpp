@@ -103,21 +103,18 @@ namespace UE::UAF
 
 	FUAFAnimNodePtr FUAFCallFunctionNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
-		if (CallSite == EUAFCallFunctionSite::OnCreate && !FunctionReference.IsNone())
+		if (CallSite == EUAFCallFunctionSite::OnCreate)
 		{
-			Private::CallFunction(Context,FunctionReference, true);
-			if (Input.IsValid())
+			if (!FunctionReference.IsNone())
 			{
-				return Input->CreateInstance(Context);
+				Private::CallFunction(Context, FunctionReference, true);
 			}
-			else
-			{
-				return MakeAnimNode<FUAFNullPoseNode>(Context);
-			}
+
+			// The call is already done, so the branch collapses onto its input rather than keeping
+			// a pass-through node alive to be updated every frame
+			return Input.IsValid() ? Input->CreateInstance(Context) : MakeAnimNode<FUAFNullPoseNode>(Context);
 		}
-		else
-		{
-			return MakeAnimNode<FUAFCallFunctionNode>(Context, *this);
-		}
+
+		return MakeAnimNode<FUAFCallFunctionNode>(Context, *this);
 	}
 }

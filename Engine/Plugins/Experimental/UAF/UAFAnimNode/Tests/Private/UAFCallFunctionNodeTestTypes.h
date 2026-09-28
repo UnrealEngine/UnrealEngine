@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Script/UAFScriptComponent.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
 #include "UAFCallFunctionNodeTestTypes.generated.h"
 
@@ -51,5 +52,24 @@ struct FUAFCallFunctionTestScriptComponent : public FUAFScriptComponent
 
 	// The trace this component appends to.
 	// Not a UPROPERTY: the test owns the trace and it outlives the asset instance.
+	UE::UAF::CallFunctionNodeTests::FCallTrace* Trace = nullptr;
+};
+
+/**
+ * Shared data for the recording leaf node.
+ *
+ * Reflected so a test can hand it to a modifier as its input, which is what lets a test build
+ * its graph through CreateInstance the way the runtime does.
+ */
+USTRUCT(meta = (Hidden))
+struct FUAFCallFunctionTestLeafDesc : public UE::UAF::FUAFAnimNodeDesc
+{
+	GENERATED_BODY()
+
+	// FUAFAnimNodeDesc impl
+	virtual UE::UAF::FUAFAnimNodePtr CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const override;
+
+	// The trace the leaf this creates appends to.
+	// Not a UPROPERTY: the test owns the trace and it outlives every node built from this.
 	UE::UAF::CallFunctionNodeTests::FCallTrace* Trace = nullptr;
 };
