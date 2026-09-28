@@ -35,6 +35,12 @@ public:
 	{
 	}
 	virtual ~FOnlineUserEOS() = default;
+
+private:
+	friend class FUserManagerEOS;
+
+	/** Set once a user info query has successfully populated this user */
+	bool bHasValidUserInfo = false;
 };
 
 typedef TSharedPtr<FOnlineUserEOS> FOnlineUserEOSPtr;

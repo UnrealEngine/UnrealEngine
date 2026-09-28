@@ -37,9 +37,15 @@ void FTestUserInterface::Test(UWorld* InWorld, const TArray<FString>& InUserIds)
 		for (int32 Idx=0; Idx < InUserIds.Num(); Idx++)
 		{
 			FUniqueNetIdPtr UserId = OnlineSub->GetIdentityInterface()->CreateUniquePlayerId(InUserIds[Idx]);
-			if (UserId.IsValid())
+
+			// CreateUniquePlayerId can return a valid pointer to an invalid id, which would be silently queried and skipped
+			if (UserId.IsValid() && UserId->IsValid())
 			{
 				QueryUserIds.Add(UserId.ToSharedRef());
+			}
+			else
+			{
+				UE_LOG_ONLINE_USER(Warning, TEXT("Ignoring unparsable user id '%s'"), *InUserIds[Idx]);
 			}
 		}
 
@@ -116,6 +122,25 @@ void FTestUserInterface::OnQueryUserInfoComplete(int32 LocalPlayer, bool bWasSuc
 	else
 	{
 		UE_LOG_ONLINE_USER(Error, TEXT("GetUserInterface() failure. Error = %s"), *ErrorStr);
+	}
+
+	// GetAllUserInfo should return the cached remote users as well as the local ones
+	if (OnlineSub->GetUserInterface().IsValid())
+	{
+		TArray<TSharedRef<FOnlineUser>> AllUsers;
+		if (OnlineSub->GetUserInterface()->GetAllUserInfo(LocalPlayer, AllUsers))
+		{
+			UE_LOG_ONLINE_USER(Log, TEXT("GetAllUserInfo() returned %d users"), AllUsers.Num());
+
+			for (const TSharedRef<FOnlineUser>& User : AllUsers)
+			{
+				UE_LOG_ONLINE_USER(Log, TEXT("	PlayerId=%s DisplayName=%s"), *User->GetUserId()->ToDebugString(), *User->GetDisplayName());
+			}
+		}
+		else
+		{
+			UE_LOG_ONLINE_USER(Log, TEXT("GetAllUserInfo() returned false"));
+		}
 	}
 
 	// done

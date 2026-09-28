@@ -1836,9 +1836,12 @@ int32 FUserManagerEOS::GetLocalUserNumFromUniqueNetId(const FUniqueNetId& NetId)
 		{
 			const FUniqueNetIdEOSPtr& Entry = LocalUsers[LocalUserNum].UniqueNetId;
 
-			if (*Entry == EosId)
+			if (Entry.IsValid())
 			{
-				return LocalUserNum;
+				if (*Entry == EosId)
+				{
+					return LocalUserNum;
+				}
 			}
 		}
 	}
@@ -2677,9 +2680,13 @@ void FUserManagerEOS::AddRemotePlayer(int32 LocalUserNum, EOS_EpicAccountId Epic
 {
 	const FResolveUniqueNetIdCallback IdResolutionCallback = [this, LocalUserNum, EpicAccountId, Callback](FUniqueNetIdEOSRef ResolvedUniqueNetId, const FOnlineError& Error) mutable
 	{
-		const FOnlineUserEOSRef AttributeRef = MakeShareable(new FOnlineUserEOS(ResolvedUniqueNetId, *EOSSubsystem));
+		// Keep any entry we already cached so a failed re-read can't hide a user that was populated
+		if (!UniqueNetIdToUserRefMap.Contains(ResolvedUniqueNetId))
+		{
+			const FOnlineUserEOSRef AttributeRef = MakeShareable(new FOnlineUserEOS(ResolvedUniqueNetId, *EOSSubsystem));
 
-		UniqueNetIdToUserRefMap.Emplace(ResolvedUniqueNetId, AttributeRef);
+			UniqueNetIdToUserRefMap.Emplace(ResolvedUniqueNetId, AttributeRef);
+		}
 
 		// Read the user info for this player
 		ReadUserInfo(LocalUserNum, EpicAccountId, Callback);
@@ -2696,9 +2703,13 @@ void FUserManagerEOS::AddRemotePlayers(int32 LocalUserNum, TArray<EOS_EpicAccoun
 		{
 			for (const TPair<EOS_EpicAccountId, FUniqueNetIdEOSRef>& Entry : ResolvedUniqueNetIds)
 			{
-				const FOnlineUserEOSRef AttributeRef = MakeShareable(new FOnlineUserEOS(Entry.Value, *EOSSubsystem));
+				// Keep any entry we already cached so a failed re-read can't hide a user that was populated
+				if (!UniqueNetIdToUserRefMap.Contains(Entry.Value))
+				{
+					const FOnlineUserEOSRef AttributeRef = MakeShareable(new FOnlineUserEOS(Entry.Value, *EOSSubsystem));
 
-				UniqueNetIdToUserRefMap.Emplace(Entry.Value, AttributeRef);
+					UniqueNetIdToUserRefMap.Emplace(Entry.Value, AttributeRef);
+				}
 
 				const FRemoteUserProcessedCallback ReadUserInfoCallback = [this, LocalUserNum, Callback](bool bWasSuccessful, FUniqueNetIdEOSRef UserNetId, const FString& ErrorStr) mutable
 					{
@@ -3681,8 +3692,11 @@ void FUserManagerEOS::ReadUserInfo(int32 LocalUserNum, EOS_EpicAccountId EpicAcc
 
 		if (bWasSuccessful)
 		{
-			IAttributeAccessInterfaceRef AttributeAccessRef = UniqueNetIdToUserRefMap[EOSId];
-			UpdateUserInfo(AttributeAccessRef, Data->LocalUserId, Data->TargetUserId);
+			const FOnlineUserEOSRef UserRef = UniqueNetIdToUserRefMap[EOSId];
+			UpdateUserInfo(UserRef, Data->LocalUserId, Data->TargetUserId);
+
+			// The entry was added before this read, mark it as usable now that it holds user info
+			UserRef->bHasValidUserInfo = true;
 		}
 		else
 		{
@@ -3724,6 +3738,28 @@ bool FUserManagerEOS::GetAllUserInfo(int32 LocalUserNum, TArray<TSharedRef<FOnli
 		}
 	}
 
+	// LocalUsers only holds local users, remote ones are cached in UniqueNetIdToUserRefMap
+	for (const TPair<FUniqueNetIdRef, FOnlineUserEOSRef>& RemoteUser : UniqueNetIdToUserRefMap)
+	{
+		// A failed id resolution can leave an invalid EmptyId entry in the map
+		if (!RemoteUser.Key->IsValid())
+		{
+			continue;
+		}
+
+		// Entries are added before their user info is read, skip the ones we could not populate
+		if (!RemoteUser.Value->bHasValidUserInfo)
+		{
+			continue;
+		}
+
+		// UpdateLocalUser also adds local users to the map, skip those to avoid duplicates
+		if (!IsLocalUser(*RemoteUser.Key))
+		{
+			OutUsers.Add(RemoteUser.Value);
+		}
+	}
+
 	return true;
 }
 
@@ -3737,10 +3773,23 @@ TSharedPtr<FOnlineUser> FUserManagerEOS::GetUserInfo(int32 LocalUserNum, const F
 		{
 			const FLocalUserEOS& LocalUser = LocalUsers[Index];
 
-			if (*LocalUser.UniqueNetId == UserId && LocalUser.UserOnlineAccount.IsValid())
+			if (LocalUser.UniqueNetId.IsValid() && *LocalUser.UniqueNetId == UserId && LocalUser.UserOnlineAccount.IsValid())
 			{
 				OnlineUser = LocalUser.UserOnlineAccount;
 			}
+		}
+	}
+
+	// LocalUsers only holds local users, remote ones are cached in UniqueNetIdToUserRefMap
+	// Known limitation: this cache is never pruned, so a remote user stays visible after their local user logs out
+	if (!OnlineUser.IsValid() && UserId.IsValid())
+	{
+		const FOnlineUserEOSRef* RemoteUserRef = UniqueNetIdToUserRefMap.Find(UserId.AsShared());
+
+		// Callers treat a non-null result as already cached, so ignore entries we could not populate
+		if (RemoteUserRef != nullptr && (*RemoteUserRef)->bHasValidUserInfo)
+		{
+			OnlineUser = *RemoteUserRef;
 		}
 	}
 
