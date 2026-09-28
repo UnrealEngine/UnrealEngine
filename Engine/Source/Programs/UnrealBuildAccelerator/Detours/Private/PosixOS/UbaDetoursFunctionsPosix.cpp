@@ -989,6 +989,7 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 
 	StringBuffer<> devirtualizedPath(fixedPath);
 	DevirtualizePath(devirtualizedPath);
+	bool resolvedSymlink = false;
 
 #if UBA_SUPPORT_SYMLINKS
 	// Walk the path through the DIRTABLE, dereferencing any DT_LNK entries along
@@ -1004,7 +1005,10 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		return nullptr;
 	}
 	if (resolved.count && !resolved.Equals(devirtualizedPath))
+	{
+		resolvedSymlink = true;
 		devirtualizedPath.Clear().Append(resolved);
+	}
 #else
 	FileAttributes fileAttr;
 	Shared_GetFileAttributes(fileAttr, devirtualizedPath);
@@ -1015,6 +1019,15 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		return nullptr;
 	}
 #endif
+
+	if (IsVfsEnabled())
+	{
+		// Preserve the caller's namespace and nested bindings when no symlink changed the path.
+		if (resolvedSymlink)
+			VirtualizePath(devirtualizedPath);
+		else
+			devirtualizedPath.Clear().Append(fixedPath);
+	}
 
 	if (!resolved_path)
 		resolved_path = (char*)malloc(devirtualizedPath.count + 1);

@@ -1262,6 +1262,27 @@ static int VRunVerb(const char* arg)
 		return 0;
 	}
 	#endif
+	if (VEq(arg,nL,"realpath"))
+	{
+		char path[UBA_TEST_MAX_PATH], expected[UBA_TEST_MAX_PATH];
+		VSplit(v, path, sizeof(path), expected, sizeof(expected));
+		if (expected[0] != '/')
+		{
+			char cwd[UBA_TEST_MAX_PATH];
+			if (!getcwd(cwd, sizeof(cwd))) return VErr("realpath getcwd");
+			char relative[UBA_TEST_MAX_PATH]; strcpy(relative, expected);
+			snprintf(expected, sizeof(expected), "%s/%s", cwd, relative);
+		}
+		for (bool allocate : {false, true})
+		{
+			char buffer[UBA_TEST_MAX_PATH];
+			char* result = realpath(path, allocate ? nullptr : buffer);
+			int error = !result || strcmp(result, expected) ? VErr("realpath %s got %s, expected %s", path, result ? result : "(null)", expected) : 0;
+			if (allocate) free(result);
+			if (error) return error;
+		}
+		return 0;
+	}
 	// readlink MUST fail with the named errno. IsVfsParentDir synthesized dirs must return EINVAL for `readlink -f`.
 	if (VEq(arg,nL,"readlinkerr"))
 	{

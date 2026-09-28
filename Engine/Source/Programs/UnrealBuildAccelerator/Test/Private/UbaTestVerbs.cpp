@@ -704,6 +704,22 @@ namespace uba
 	VN(BindThenUmount2Detach,  TC("mkdir=bsrc write=bsrc/f,hi mkdir=bdst bindmount=bsrc,bdst read=bdst/f,hi umount2=bdst,2 mustfail=read=bdst/f,hi"))
 	VN(BindChained,            TC("mkdir=ba write=ba/f,A mkdir=bb mkdir=bc bindmount=ba,bb bindmount=bb,bc read=bc/f,A"))
 	VN(BindNested,             TC("mkdir=outer mkdir=outer/inner write=outer/inner/file,nested mkdir=mnt bindmount=outer,mnt isfile=mnt/inner/file read=mnt/inner/file,nested"))
+	VN(Realpath,
+		TC("mkdir=src touch=src/file symlink=file,src/link realpath=src/./file,src/file realpath=src/link,src/file"))
+	VN(VfsRealpathIdentity,
+		TC("mkdir=src mkdir=src/nested touch=src/nested/file bindmount=src,/uba_realpath/root bindmount=src,/uba_realpath/alias"
+		   " bindmount=src/nested,/uba_realpath/leaf realpath=/uba_realpath/root,/uba_realpath/root"
+		   " realpath=/uba_realpath/alias,/uba_realpath/alias realpath=/uba_realpath/root/nested/file,/uba_realpath/root/nested/file"
+		   " chdir=/uba_realpath/alias realpath=./nested/../nested/file,/uba_realpath/alias/nested/file"))
+	VN(VfsRealpathSymlink,
+		TC("mkdir=src mkdir=src/dir touch=src/dir/file symlink=dir,src/link symlink=dir/file,src/filelink bindmount=src,/uba_realpath/root"
+		   " realpath=/uba_realpath/root/link/file,/uba_realpath/root/dir/file realpath=/uba_realpath/root/filelink,/uba_realpath/root/dir/file"))
+	VN(VfsRealpathInput,
+		TC("mkdir=src mkdir=src/dir touch=src/dir/file symlink=dir,src/link"),
+		TC("bindmount=src,/uba_realpath/root realpath=/uba_realpath/root/dir/file,/uba_realpath/root/dir/file"
+		   " realpath=/uba_realpath/root/link/file,/uba_realpath/root/dir/file"))
+	VN(VfsRealpathRoot,
+		TC("mkdir=root touch=root/file fchdirroot=root realpath=/,/ realpath=./file,/file"))
 	VN(VfsFchdirLongest,
 		TC("mkdir=src mkdir=src/nested touch=src/nested/marker bindmount=src,/uba_vfs/parent bindmount=src/nested,/uba_vfs/leaf"
 		   " fchdir=/uba_vfs/leaf cwd=/uba_vfs/leaf isfile=marker"))
