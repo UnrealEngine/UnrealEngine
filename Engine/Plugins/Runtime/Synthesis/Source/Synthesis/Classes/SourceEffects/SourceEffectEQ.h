@@ -27,7 +27,7 @@ struct FSourceEffectEQBand
 	FSoundModulationDestinationSettings BandwidthModulation;
 
 	// The gain in decibels to apply to the eq band. Modulatable via the Audio Modulation system.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (DisplayName = "Gain", AudioParam = "EQGain", AudioParamClass = "SoundModulationParameterScaled", ClampMin = "-60.0", ClampMax = "20.0", UIMin = "-60.0", UIMax = "20.0", EditCondition = "bEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (DisplayName = "Gain", AudioParam = "EQGain", AudioParamClass = "SoundModulationParameterVolume", ClampMin = "-60.0", ClampMax = "20.0", UIMin = "-60.0", UIMax = "20.0", EditCondition = "bEnabled"))
 	FSoundModulationDestinationSettings GainDbModulation;
 
 	// Whether or not the band is enabled. Allows changing bands on the fly.
