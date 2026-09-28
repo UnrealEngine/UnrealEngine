@@ -12,6 +12,7 @@
 #include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
+#include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Utils/ClothingMeshUtils.h"
@@ -20,6 +21,196 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetSKMClothingAsset)
 
 #define LOCTEXT_NAMESPACE "ChaosClothAssetSKMClothingAsset"
+
+#if WITH_EDITOR
+// One asset model with bindable simulation data at a LOD, and its slot in the concatenated simulation mesh
+struct UChaosClothAssetSKMClothingAsset::FBindableAssetModel
+{
+	const UChaosClothAssetBase* Asset = nullptr;
+	int32 ClothSimulationModelIndex = INDEX_NONE;
+	TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel;
+	int32 NumVertices = 0;  // Simulation vertices this model contributes at the LOD
+	int32 VertexOffset = 0;  // Start of this model's vertices in the concatenated simulation mesh
+
+	// Vertex count of the concatenated simulation mesh the gathered asset models form
+	static int32 GetNumConcatenatedVertices(TConstArrayView<FBindableAssetModel> BindableAssetModels)
+	{
+		return BindableAssetModels.Num() ? BindableAssetModels.Last().VertexOffset + BindableAssetModels.Last().NumVertices : 0;
+	}
+};
+
+namespace UE::Chaos::ClothAsset::Private
+{
+	constexpr uint16 FullySkinnedBlend = TNumericLimits<uint16>::Max();  // Blend word of a render vertex the cloth leaves skinned
+	constexpr int32 MaxSourceVertexCount = 0xFFFF;  // FMeshToMeshVertData::SourceMeshVertIndices stores source vertices as uint16
+
+	// Record of a render vertex the cloth leaves skinned
+	static const FMeshToMeshVertData FullySkinnedVertData =
+		{ FVector4f::Zero(), FVector4f::Zero(), FVector4f::Zero(), { 0, 0, 0, FullySkinnedBlend } };
+
+	// A cloth deformer mapping over the bound section's vertices, with the sim indices rebased into the concatenated simulation mesh on read
+	struct FSectionDeformerMapping
+	{
+		int32 AssetModelIndex = INDEX_NONE;  // Bind order index of the owning asset model, for conflict counting. INDEX_NONE means no model set yet
+		int32 NumInfluences = 0;  // Records per section vertex, zero until a mapping is set
+		int32 VertexOffset = 0;  // Start of the owning model's vertices in the concatenated simulation mesh
+		TArray<FMeshToMeshVertData> ClothVertData;  // Section vertex major, NumInfluences records per vertex
+
+		uint16 GetBlend(int32 SectionVertexIndex, int32 Influence) const
+		{
+			return ClothVertData[SectionVertexIndex * NumInfluences + Influence].SourceMeshVertIndices[3];
+		}
+
+		// Rebase a record's sim indices into the concatenated simulation mesh
+		void Rebase(FMeshToMeshVertData& VertData) const
+		{
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				VertData.SourceMeshVertIndices[Corner] = (uint16)(VertData.SourceMeshVertIndices[Corner] + VertexOffset);
+			}
+		}
+
+		FMeshToMeshVertData GetVertData(int32 SectionVertexIndex, int32 Influence) const
+		{
+			FMeshToMeshVertData VertData = ClothVertData[SectionVertexIndex * NumInfluences + Influence];
+			Rebase(VertData);
+			return VertData;
+		}
+
+		// Whether every deforming record indexes the owning model's simulation vertices, since a stale mapping must not read another model's particles.
+		// A zero weight slot of a multi influence record contributes nothing and may have no triangle, so it is not checked.
+		bool HasValidSimIndices(int32 NumModelVertices) const
+		{
+			for (const FMeshToMeshVertData& VertData : ClothVertData)
+			{
+				if (VertData.SourceMeshVertIndices[3] < FullySkinnedBlend &&
+					(NumInfluences == 1 || VertData.Weight > 0.f) &&
+					FMath::Max3(VertData.SourceMeshVertIndices[0], VertData.SourceMeshVertIndices[1], VertData.SourceMeshVertIndices[2]) >= NumModelVertices)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Every record rebased into the concatenated simulation mesh
+		TArray<FMeshToMeshVertData> ToSectionVertData() const
+		{
+			TArray<FMeshToMeshVertData> VertData = ClothVertData;
+			for (FMeshToMeshVertData& Record : VertData)
+			{
+				Rebase(Record);
+			}
+			return VertData;
+		}
+	};
+
+	// The model's max distance map at the given LOD, or an all dynamic map when the collection is absent
+	static FPointWeightMap GetModelMaxDistances(const UChaosClothAssetBase& Asset, int32 ClothSimulationModelIndex, int32 LODIndex, int32 NumModelVertices)
+	{
+		const TArray<TSharedRef<const FManagedArrayCollection>>& Collections = Asset.GetCollections(ClothSimulationModelIndex);
+		if (Collections.IsValidIndex(LODIndex))
+		{
+			const FCollectionClothConstFacade ClothFacade(Collections[LODIndex]);
+			const ::Chaos::Softs::FCollectionPropertyConstFacade PropertyFacade(Collections[LODIndex]);
+			return FClothEngineTools::GetMaxDistanceWeightMap(ClothFacade, PropertyFacade, NumModelVertices);
+		}
+		return FPointWeightMap(NumModelVertices, TNumericLimits<float>::Max());  // One entry per model vertex, every vertex free to move
+	}
+
+	// Whether the cloth render vertices are the section's vertices in the same order, so the cloth's records already follow the section vertices
+	static bool IsAlignedToSection(TConstArrayView<FVector3f> SectionPositions, TConstArrayView<FVector3f> ClothPositions)
+	{
+		bool bIsAligned = ClothPositions.Num() == SectionPositions.Num();
+		for (int32 VertexIndex = 0; bIsAligned && VertexIndex < SectionPositions.Num(); ++VertexIndex)
+		{
+			bIsAligned = FVector3f::DistSquared(SectionPositions[VertexIndex], ClothPositions[VertexIndex]) <= UE_SMALL_NUMBER;
+		}
+		return bIsAligned;
+	}
+
+	// Select one candidate per render vertex by the cloth blend the shader applies,
+	// the mean of the record blends over the candidate's stride, a skinned record counting as zero.
+	// The most deformed wins, ties go to the first candidate, no claim stays skinned.
+	static TArray<FMeshToMeshVertData> ComposeDeformerMappings(TConstArrayView<FSectionDeformerMapping> Candidates, int32 NumSectionVertices, int32& OutNumConflicts)
+	{
+		int32 NumInfluences = 0;
+		for (const FSectionDeformerMapping& Candidate : Candidates)
+		{
+			NumInfluences = FMath::Max(NumInfluences, Candidate.NumInfluences);
+		}
+
+		TArray<FMeshToMeshVertData> VertData;
+		VertData.Init(FullySkinnedVertData, NumSectionVertices * NumInfluences);
+		OutNumConflicts = 0;
+
+		TArray<int32, TInlineAllocator<8>> ClaimingAssetModels;
+		for (int32 VertexIndex = 0; VertexIndex < NumSectionVertices; ++VertexIndex)
+		{
+			const FSectionDeformerMapping* Winner = nullptr;
+			int32 WinnerDeformation = 0;  // Sum of the deforming influences' (FullySkinnedBlend - blend), compared as a stride average
+			ClaimingAssetModels.Reset();
+			for (const FSectionDeformerMapping& Candidate : Candidates)
+			{
+				int32 Deformation = 0;
+				for (int32 Influence = 0; Influence < Candidate.NumInfluences; ++Influence)
+				{
+					const uint16 Blend = Candidate.GetBlend(VertexIndex, Influence);
+					if (Blend < FullySkinnedBlend)
+					{
+						Deformation += FullySkinnedBlend - Blend;
+					}
+				}
+				if (Deformation > 0)
+				{
+					ClaimingAssetModels.AddUnique(Candidate.AssetModelIndex);
+					// Compare the stride averages by cross multiplication, and keep a strict test so ties stay on the first candidate
+					if (!Winner || Deformation * Winner->NumInfluences > WinnerDeformation * Candidate.NumInfluences)
+					{
+						Winner = &Candidate;
+						WinnerDeformation = Deformation;
+					}
+				}
+			}
+			if (ClaimingAssetModels.Num() > 1)
+			{
+				++OutNumConflicts;
+			}
+			if (Winner)
+			{
+				FMeshToMeshVertData* const OutVertData = VertData.GetData() + VertexIndex * NumInfluences;
+				for (int32 Influence = 0; Influence < Winner->NumInfluences; ++Influence)
+				{
+					OutVertData[Influence] = Winner->GetVertData(VertexIndex, Influence);
+				}
+				if (NumInfluences > Winner->NumInfluences)
+				{
+					// The shader ignores the weight at stride one, so a promoted single record takes the full weight
+					if (Winner->NumInfluences == 1)
+					{
+						OutVertData[0].Weight = 1.f;
+					}
+					// Pad the stride at zero weight with the winner's average blend, since the shader averages the blend over the whole stride.
+					// The template is the first weighted slot, since a zero weight slot may have no triangle.
+					int32 TemplateInfluence = 0;
+					while (TemplateInfluence + 1 < Winner->NumInfluences && OutVertData[TemplateInfluence].Weight <= 0.f)
+					{
+						++TemplateInfluence;
+					}
+					FMeshToMeshVertData PadVertData = OutVertData[TemplateInfluence];
+					PadVertData.Weight = 0.f;
+					PadVertData.SourceMeshVertIndices[3] = (uint16)(FullySkinnedBlend - WinnerDeformation / Winner->NumInfluences);
+					for (int32 Influence = Winner->NumInfluences; Influence < NumInfluences; ++Influence)
+					{
+						OutVertData[Influence] = PadVertData;
+					}
+				}
+			}
+		}
+		return VertData;
+	}
+}  // End namespace UE::Chaos::ClothAsset::Private
+#endif  // #if WITH_EDITOR
 
 UChaosClothAssetSKMClothingAsset::UChaosClothAssetSKMClothingAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -141,7 +332,9 @@ void UChaosClothAssetSKMClothingAsset::RebuildTransientSimulationModel(const USk
 	}
 
 	const UChaosClothAssetBase* const Asset = GetAssetModelAsset(AssetModelIndex);
-	if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset ? Asset->GetClothSimulationModel(GetSimulationModelIndex(AssetModelIndex)) : nullptr)
+	const int32 ClothSimulationModelIndex = GetSimulationModelIndex(AssetModelIndex);
+	const bool bIsValidModel = Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels();
+	if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = bIsValidModel ? Asset->GetClothSimulationModel(ClothSimulationModelIndex) : nullptr)
 	{
 		FChaosDeformableBoneRemapTables BoneRemapTables;
 		if (ClothSimulationModel->BuildBoneRemapTables(SkeletalMesh, BoneRemapTables))
@@ -197,97 +390,78 @@ void UChaosClothAssetSKMClothingAsset::GetSkinnedAssetDependencies(TArray<USkinn
 	}
 }
 
+TArray<UChaosClothAssetSKMClothingAsset::FBindableAssetModel> UChaosClothAssetSKMClothingAsset::GatherBindableAssetModels(int32 LODIndex) const
+{
+	TArray<FBindableAssetModel> BindableAssetModels;
+	int32 NumConcatenatedVertices = 0;
+	for (int32 AssetModelIndex = 0; AssetModelIndex < GetNumAssetModels(); ++AssetModelIndex)
+	{
+		const UChaosClothAssetBase* const Asset = GetAssetModelAsset(AssetModelIndex);
+		const int32 ClothSimulationModelIndex = GetSimulationModelIndex(AssetModelIndex);
+
+		// A model contributes only with both vertices and triangles at this LOD, the same rule as the runtime recomposition
+		if (ModelHasBindableData(Asset, ClothSimulationModelIndex, LODIndex))
+		{
+			FBindableAssetModel& BindableAssetModel = BindableAssetModels.AddDefaulted_GetRef();
+			BindableAssetModel.Asset = Asset;
+			BindableAssetModel.ClothSimulationModelIndex = ClothSimulationModelIndex;
+			BindableAssetModel.ClothSimulationModel = Asset->GetClothSimulationModel(ClothSimulationModelIndex);
+			BindableAssetModel.NumVertices = BindableAssetModel.ClothSimulationModel->GetNumVertices(LODIndex);
+			BindableAssetModel.VertexOffset = NumConcatenatedVertices;
+			NumConcatenatedVertices += BindableAssetModel.NumVertices;
+		}
+	}
+	return BindableAssetModels;
+}
+
+bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex)
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	// Reject the bind at every LOD when any LOD's concatenation overflows the mapping's index range, so no bound LOD maps its ray tracing LOD bias into an empty source.
+	// This runs ahead of the base bind, since a single asset model copies its mapping without generating the section mappings.
+	int32 NumLods = 0;
+	for (int32 AssetModelIndex = 0; AssetModelIndex < GetNumAssetModels(); ++AssetModelIndex)
+	{
+		const UChaosClothAssetBase* const Asset = GetAssetModelAsset(AssetModelIndex);
+		const int32 SimulationModelIndex = GetSimulationModelIndex(AssetModelIndex);
+		if (ModelHasBindableData(Asset, SimulationModelIndex, INDEX_NONE))
+		{
+			NumLods = FMath::Max(NumLods, Asset->GetClothSimulationModel(SimulationModelIndex)->GetNumLods());
+		}
+	}
+	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
+	{
+		const int32 NumConcatenatedVertices = FBindableAssetModel::GetNumConcatenatedVertices(GatherBindableAssetModels(LodIndex));
+		if (NumConcatenatedVertices > Private::MaxSourceVertexCount)
+		{
+			const FText Text = FText::Format(
+				LOCTEXT("ConcatenatedSimMeshTooLarge",
+					"Clothing Data [{0}]: the combined simulation meshes have {1} vertices at LOD{2}, over the {3} limit, so it cannot be bound."),
+				FText::FromString(GetName()),
+				NumConcatenatedVertices,
+				LodIndex,
+				Private::MaxSourceVertexCount);
+			UE_LOGF(LogChaosClothAsset, Warning, "%ls", *Text.ToString());
+			// A bind from within this mesh's own build only logs its issues, since notifying on every rebuild would be noise
+			if (SkeletalMesh && FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(SkeletalMesh))
+			{
+				WarningNotification(Text);
+			}
+			return false;
+		}
+	}
+	return Super::BindToSkeletalMesh(SkeletalMesh, MeshLodIndex, SectionIndex, AssetLodIndex);
+}
+
 bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& SkeletalMesh, FSkeletalMeshLODModel& SkeletalMeshLODModel, FSkelMeshSection& SkelMeshSection, int32 AssetLodIndex)
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	TArray<FSoftSkinVertex> SkelMeshVertices;
-	SkeletalMeshLODModel.GetVertices(SkelMeshVertices);
-	const int32 SkelMeshVertexOffset = SkelMeshSection.BaseVertexIndex;
-
-	// A single asset model with stripped render data can still copy its Proxy Deformer mapping from the cloth collection's render patterns
-	if (GetNumAssetModels() == 1)
+	const TArray<FBindableAssetModel> BindableAssetModels = GatherBindableAssetModels(AssetLodIndex);
+	if (!BindableAssetModels.Num())
 	{
-		const UChaosClothAssetBase* const Asset = GetAssetModelAsset(0);
-		const int32 ClothSimulationModelIndex = GetSimulationModelIndex(0);
-		if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
-		{
-			const TArray<TSharedRef<const FManagedArrayCollection>>& Collections = Asset->GetCollections(ClothSimulationModelIndex);
-			if (Collections.IsValidIndex(AssetLodIndex))
-			{
-				FCollectionClothConstFacade ClothFacade(Collections[AssetLodIndex]);
-				if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
-				{
-					for (int32 RenderPatternIndex = 0; RenderPatternIndex < ClothFacade.GetNumRenderPatterns(); ++RenderPatternIndex)
-					{
-						const FCollectionClothRenderPatternConstFacade RenderPatternFacade = ClothFacade.GetRenderPattern(RenderPatternIndex);
-						if (RenderPatternFacade.GetRenderDeformerNumInfluences() > 0 &&
-							RenderPatternFacade.GetNumRenderVertices() == SkelMeshSection.GetNumVertices())
-						{
-							const TConstArrayView<FVector3f> RenderPositions = RenderPatternFacade.GetRenderPosition();
-
-							bool bVertexPositionsMatch = true;
-							for (int32 VertexIndex = 0; VertexIndex < RenderPositions.Num(); ++VertexIndex)
-							{
-								if (UE_SMALL_NUMBER < FVector3f::DistSquared(
-									RenderPositions[VertexIndex],
-									SkelMeshVertices[SkelMeshVertexOffset + VertexIndex].Position))
-								{
-									bVertexPositionsMatch = false;
-									break;
-								}
-							}
-							if (bVertexPositionsMatch)
-							{
-								TArray<FMeshToMeshVertData> MeshToMeshVertData;
-								if (FClothGeometryTools::BuildRenderDeformerMapping(RenderPatternFacade, MeshToMeshVertData))
-								{
-									SkelMeshSection.ClothMappingDataLODs.SetNum(1);
-									SkelMeshSection.ClothMappingDataLODs[0] = MoveTemp(MeshToMeshVertData);
-									return true;
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// Warn that authored Proxy Deformer mappings are ignored when several asset models recompose the section
-	if (GetNumAssetModels() > 1)
-	{
-		for (int32 AssetModelIndex = 0; AssetModelIndex < GetNumAssetModels(); ++AssetModelIndex)
-		{
-			const UChaosClothAssetBase* const Asset = GetAssetModelAsset(AssetModelIndex);
-			const int32 ClothSimulationModelIndex = GetSimulationModelIndex(AssetModelIndex);
-			if (!Asset || ClothSimulationModelIndex < 0 || ClothSimulationModelIndex >= Asset->GetNumClothSimulationModels())
-			{
-				continue;
-			}
-			const TArray<TSharedRef<const FManagedArrayCollection>>& Collections = Asset->GetCollections(ClothSimulationModelIndex);
-			if (Collections.IsValidIndex(AssetLodIndex) &&
-				FCollectionClothConstFacade(Collections[AssetLodIndex]).IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
-			{
-				const FText Text = FText::Format(
-					LOCTEXT("MultiAssetModelIgnoresProxyDeformer",
-						"Clothing Data [{0}]: Asset [{1}] has authored Proxy Deformer settings, but a Clothing Data with several asset models recomputes its mapping and ignores them."),
-					FText::FromString(GetName()),
-					FText::FromName(Asset->GetFName()));
-				WarningNotification(Text);
-				break;  // One notification covers the bind
-			}
-		}
-	}
-
-	// Build the concatenated source simulation mesh over every bound asset model, in the same order the runtime recomposes them
-	TArray<FVector3f> SourcePositions;
-	TArray<uint32> SourceIndices;
-	TArray<float> SourceMaxDistances;
-	GetSimulationMesh(AssetLodIndex, SourcePositions, SourceIndices, SourceMaxDistances);
-	if (!SourcePositions.Num())
-	{
-		return false;  // No data, or GetSimulationMesh dropped an over-limit concatenation; the section stays skinned
+		return false;  // No data at this LOD; the section stays skinned
 	}
 
 	const int32 NumIndices = SkelMeshSection.NumTriangles * 3;
@@ -317,22 +491,178 @@ bool UChaosClothAssetSKMClothingAsset::GenerateDeformerMappings(USkeletalMesh& S
 	}
 
 	const ClothingMeshUtils::ClothMeshDesc TargetMesh(RenderPositions, RenderNormals, RenderTangents, RenderIndices);
-	const ClothingMeshUtils::ClothMeshDesc SourceMesh(
-		SourcePositions,
-		SourceIndices);  // Let it calculate the averaged normals as to match the simulation data output
 
-	const FPointWeightMap MaxDistances(SourceMaxDistances);
+	// Compute a mapping against the model's own simulation mesh, the fallback when the model has no authored Proxy Deformer mapping for this section
+	auto GenerateDeformerMapping = [&TargetMesh, NumVertices, AssetLodIndex](const FBindableAssetModel& BindableAssetModel, int32 AssetModelIndex)
+		{
+			const ClothingMeshUtils::ClothMeshDesc SourceMesh(
+				BindableAssetModel.ClothSimulationModel->GetPositions(AssetLodIndex),
+				BindableAssetModel.ClothSimulationModel->GetIndices(AssetLodIndex));  // Let it calculate the averaged normals as to match the simulation data output
 
-	constexpr bool bSmoothTransition = true;
-	constexpr bool bUseMultipleInfluences = false;
-	constexpr float SkinningKernelRadius = 100.f;
-	TArray<FMeshToMeshVertData> MeshToMeshData;
-	ClothingMeshUtils::GenerateMeshToMeshVertData(
-		MeshToMeshData, TargetMesh, SourceMesh, &MaxDistances,
-		bSmoothTransition, bUseMultipleInfluences, SkinningKernelRadius);
+			const FPointWeightMap MaxDistances = Private::GetModelMaxDistances(
+				*BindableAssetModel.Asset,
+				BindableAssetModel.ClothSimulationModelIndex,
+				AssetLodIndex,
+				BindableAssetModel.NumVertices);
+
+			constexpr bool bSmoothTransition = true;
+			constexpr bool bUseMultipleInfluences = false;
+			constexpr float SkinningKernelRadius = 100.f;
+			Private::FSectionDeformerMapping Mapping;
+			Mapping.AssetModelIndex = AssetModelIndex;
+			Mapping.VertexOffset = BindableAssetModel.VertexOffset;
+			ClothingMeshUtils::GenerateMeshToMeshVertData(
+				Mapping.ClothVertData, TargetMesh, SourceMesh, &MaxDistances,
+				bSmoothTransition, bUseMultipleInfluences, SkinningKernelRadius);
+			Mapping.NumInfluences = NumVertices ? Mapping.ClothVertData.Num() / NumVertices : 0;
+			return Mapping;
+		};
+
+	// Gather one candidate mapping per authored source in bind order: the asset's own render sections, else the collection's render patterns, else a computed mapping
+	TArray<Private::FSectionDeformerMapping> Candidates;
+	for (int32 AssetModelIndex = 0; AssetModelIndex < BindableAssetModels.Num(); ++AssetModelIndex)
+	{
+		const FBindableAssetModel& BindableAssetModel = BindableAssetModels[AssetModelIndex];
+		TArray<Private::FSectionDeformerMapping> ModelCandidates;
+		bool bRejectedAuthoredMapping = false;  // One stale source discards the model's authored mappings as a whole, so no region is left silently skinned
+
+		// Keep an authored mapping aligned to the section, unless its indices do not fit the model
+		auto AddAuthoredCandidate = [this, &ModelCandidates, &bRejectedAuthoredMapping, &BindableAssetModel, AssetModelIndex, AssetLodIndex, NumVertices](TArray<FMeshToMeshVertData>&& ClothVertData)
+			{
+				Private::FSectionDeformerMapping Candidate;
+				Candidate.AssetModelIndex = AssetModelIndex;
+				Candidate.NumInfluences = NumVertices ? ClothVertData.Num() / NumVertices : 0;
+				Candidate.VertexOffset = BindableAssetModel.VertexOffset;
+				Candidate.ClothVertData = MoveTemp(ClothVertData);
+				if (Candidate.HasValidSimIndices(BindableAssetModel.NumVertices))
+				{
+					ModelCandidates.Add(MoveTemp(Candidate));
+				}
+				else
+				{
+					bRejectedAuthoredMapping = true;
+					UE_LOGF(LogChaosClothAsset, Error, "Clothing Data [%ls]: Asset [%ls] has a Proxy Deformer mapping indexing past its simulation mesh at LOD%d, so its authored mappings are ignored.",
+						*GetName(), *BindableAssetModel.Asset->GetName(), AssetLodIndex);
+				}
+			};
+
+		if (const FSkeletalMeshRenderData* const AssetRenderData = BindableAssetModel.Asset->GetResourceForRendering())
+		{
+			if (AssetRenderData->LODRenderData.IsValidIndex(AssetLodIndex))
+			{
+				const FSkeletalMeshLODRenderData& AssetLODRenderData = AssetRenderData->LODRenderData[AssetLodIndex];
+				const FPositionVertexBuffer& AssetPositionVertexBuffer = AssetLODRenderData.StaticVertexBuffers.PositionVertexBuffer;
+
+				for (const FSkelMeshRenderSection& AssetRenderSection : AssetLODRenderData.RenderSections)
+				{
+					// The asset's own sections are keyed by model index, and must have a mapping to copy from
+					if (AssetRenderSection.CorrespondClothAssetIndex == BindableAssetModel.ClothSimulationModelIndex &&
+						AssetRenderSection.HasClothingData() &&
+						AssetRenderSection.GetNumVertices() == NumVertices)
+					{
+						TArray<FVector3f> AssetPositions;
+						AssetPositions.Reserve(NumVertices);
+						for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+						{
+							AssetPositions.Add(AssetPositionVertexBuffer.VertexPosition(AssetRenderSection.BaseVertexIndex + (uint32)VertexIndex));
+						}
+						if (Private::IsAlignedToSection(RenderPositions, AssetPositions))
+						{
+							AddAuthoredCandidate(TArray<FMeshToMeshVertData>(AssetRenderSection.ClothMappingDataLODs[0]));
+						}
+					}
+				}
+			}
+		}
+
+		// Stripped render data can still provide the Proxy Deformer mapping from the collection's render patterns
+		if (!ModelCandidates.Num() && !bRejectedAuthoredMapping)
+		{
+			const TArray<TSharedRef<const FManagedArrayCollection>>& Collections = BindableAssetModel.Asset->GetCollections(BindableAssetModel.ClothSimulationModelIndex);
+			if (Collections.IsValidIndex(AssetLodIndex))
+			{
+				const FCollectionClothConstFacade ClothFacade(Collections[AssetLodIndex]);
+				if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
+				{
+					for (int32 RenderPatternIndex = 0; RenderPatternIndex < ClothFacade.GetNumRenderPatterns(); ++RenderPatternIndex)
+					{
+						const FCollectionClothRenderPatternConstFacade RenderPatternFacade = ClothFacade.GetRenderPattern(RenderPatternIndex);
+						if (RenderPatternFacade.GetRenderDeformerNumInfluences() > 0)
+						{
+							TArray<FMeshToMeshVertData> PatternVertData;
+							if (Private::IsAlignedToSection(RenderPositions, RenderPatternFacade.GetRenderPosition()) &&
+								FClothGeometryTools::BuildRenderDeformerMapping(RenderPatternFacade, PatternVertData))
+							{
+								AddAuthoredCandidate(MoveTemp(PatternVertData));
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if (ModelCandidates.Num() && !bRejectedAuthoredMapping)
+		{
+			Candidates.Append(MoveTemp(ModelCandidates));
+		}
+		else
+		{
+			UE_LOGF(LogChaosClothAsset, Log, "Clothing Data [%ls]: Asset [%ls] has no Proxy Deformer mapping aligned to the bound section at LOD%d, so one is computed against its simulation mesh.",
+				*GetName(), *BindableAssetModel.Asset->GetName(), AssetLodIndex);
+			Candidates.Add(GenerateDeformerMapping(BindableAssetModel, AssetModelIndex));
+		}
+	}
+
+	// A lone candidate keeps its records verbatim, several select per vertex by blend word
+	const int32 SectionIndex = UE_PTRDIFF_TO_INT32(&SkelMeshSection - SkeletalMeshLODModel.Sections.GetData());
+	TArray<FMeshToMeshVertData> MeshToMeshVertData;
+	if (Candidates.Num() == 1)
+	{
+		MeshToMeshVertData = Candidates[0].ToSectionVertData();
+	}
+	else
+	{
+		int32 NumConflicts = 0;
+		MeshToMeshVertData = Private::ComposeDeformerMappings(Candidates, NumVertices, NumConflicts);
+		if (NumConflicts)
+		{
+			const FText Text = FText::Format(
+				LOCTEXT("MultiAssetModelDeformerConflict",
+					"Clothing Data [{0}]: {1} render vertices of section {2} at LOD{3} are deformed by more than one asset model; the most deformed one was kept for each."),
+				FText::FromString(GetName()),
+				NumConflicts,
+				SectionIndex,
+				AssetLodIndex);
+			UE_LOGF(LogChaosClothAsset, Warning, "%ls", *Text.ToString());
+			// A bind from within this mesh's own build only logs its issues, since notifying on every rebuild would be noise
+			if (FSkinnedAssetAsyncBuildScope::ShouldWaitOnLockedProperties(&SkeletalMesh))
+			{
+				WarningNotification(Text);
+			}
+		}
+	}
+	if (!MeshToMeshVertData.Num())
+	{
+		return false;  // An empty mapping must not be installed, or the section is left partially bound
+	}
+
+	// Log the vertices no asset model deforms, since the vertices out of every simulation mesh's reach stay skinned by design
+	const int32 NumInfluences = NumVertices ? MeshToMeshVertData.Num() / NumVertices : 0;
+	int32 NumSkinnedVertices = 0;
+	for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+	{
+		bool bIsSkinned = true;
+		for (int32 Influence = 0; Influence < NumInfluences && bIsSkinned; ++Influence)
+		{
+			bIsSkinned = MeshToMeshVertData[VertexIndex * NumInfluences + Influence].SourceMeshVertIndices[3] == Private::FullySkinnedBlend;
+		}
+		NumSkinnedVertices += bIsSkinned ? 1 : 0;
+	}
+	UE_CLOGF(NumSkinnedVertices, LogChaosClothAsset, Log, "Clothing Data [%ls]: %d of %d render vertices of section %d at LOD%d are deformed by no asset model and stay skinned.",
+		*GetName(), NumSkinnedVertices, NumVertices, SectionIndex, AssetLodIndex);
 
 	SkelMeshSection.ClothMappingDataLODs.SetNum(1);
-	SkelMeshSection.ClothMappingDataLODs[0] = MoveTemp(MeshToMeshData);
+	SkelMeshSection.ClothMappingDataLODs[0] = MoveTemp(MeshToMeshVertData);
 
 	return true;
 }
@@ -345,74 +675,31 @@ void UChaosClothAssetSKMClothingAsset::GetSimulationMesh(const int32 InMeshLodIn
 	OutIndices.Reset();
 	OutMaxDistances.Reset();
 
-	// Concatenate every bound asset model's simulation mesh in bind order. This must stay the order the runtime recomposes the group's data in.
-	for (int32 AssetModelIndex = 0; AssetModelIndex < GetNumAssetModels(); ++AssetModelIndex)
+	// An over-limit concatenation was already reported by the bind, which refused every LOD
+	const TArray<FBindableAssetModel> BindableAssetModels = GatherBindableAssetModels(InMeshLodIndex);
+	if (FBindableAssetModel::GetNumConcatenatedVertices(BindableAssetModels) > Private::MaxSourceVertexCount)
 	{
-		const UChaosClothAssetBase* const Asset = GetAssetModelAsset(AssetModelIndex);
-		const int32 ClothSimulationModelIndex = GetSimulationModelIndex(AssetModelIndex);
-		if (!Asset || ClothSimulationModelIndex < 0 || ClothSimulationModelIndex >= Asset->GetNumClothSimulationModels())
-		{
-			continue;
-		}
-		const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ClothSimulationModelIndex);
-		if (!ClothSimulationModel || InMeshLodIndex < 0 || InMeshLodIndex >= ClothSimulationModel->GetNumLods())
-		{
-			continue;
-		}
+		return;
+	}
 
-		// Match the bind-time inclusion rule: a model contributes only with both vertices and triangles at this LOD
-		const int32 NumModelVertices = ClothSimulationModel->GetNumVertices(InMeshLodIndex);
-		if (NumModelVertices <= 0 || ClothSimulationModel->GetNumTriangles(InMeshLodIndex) <= 0)
-		{
-			continue;
-		}
+	// Concatenate every bound asset model's simulation mesh in bind order. This must stay the order the runtime recomposes the group's data in.
+	for (const FBindableAssetModel& BindableAssetModel : BindableAssetModels)
+	{
+		const FChaosClothSimulationModel& ClothSimulationModel = *BindableAssetModel.ClothSimulationModel;
+		OutPositions.Append(ClothSimulationModel.GetPositions(InMeshLodIndex));
 
-		const uint32 VertexOffset = (uint32)OutPositions.Num();
-		OutPositions.Append(ClothSimulationModel->GetPositions(InMeshLodIndex));
-
-		const TConstArrayView<uint32> ModelIndices = ClothSimulationModel->GetIndices(InMeshLodIndex);
+		const TConstArrayView<uint32> ModelIndices = ClothSimulationModel.GetIndices(InMeshLodIndex);
 		OutIndices.Reserve(OutIndices.Num() + ModelIndices.Num());
 		for (const uint32 Index : ModelIndices)
 		{
-			OutIndices.Add(Index + VertexOffset);
+			OutIndices.Add(Index + (uint32)BindableAssetModel.VertexOffset);
 		}
 
-		const TArray<TSharedRef<const FManagedArrayCollection>>& Collections = Asset->GetCollections(ClothSimulationModelIndex);
-		if (Collections.IsValidIndex(InMeshLodIndex))
-		{
-			const TSharedRef<const FManagedArrayCollection>& Collection = Collections[InMeshLodIndex];
-			FCollectionClothConstFacade ClothFacade(Collection);
-			::Chaos::Softs::FCollectionPropertyConstFacade PropertyFacade(Collection);
-
-			FPointWeightMap MaxDistances = FClothEngineTools::GetMaxDistanceWeightMap(ClothFacade, PropertyFacade, NumModelVertices);
-			OutMaxDistances.Append(MaxDistances.Values);
-		}
-		else
-		{
-			// Keep the max distance map aligned with the concatenated positions when no collection is present
-			for (int32 VertexIndex = 0; VertexIndex < NumModelVertices; ++VertexIndex)
-			{
-				OutMaxDistances.Add(TNumericLimits<float>::Max());
-			}
-		}
-	}
-
-	// FMeshToMeshVertData::SourceMeshVertIndices stores source vertices as uint16, so the concatenation must stay under that limit.
-	// Cap here rather than at the caller so every consumer is guarded, including the ray-tracing LOD-bias mapping generator.
-	constexpr int32 MaxSourceVertexCount = 0xFFFF;
-	if (OutPositions.Num() > MaxSourceVertexCount)
-	{
-		const FText Text = FText::Format(
-			LOCTEXT("ConcatenatedSimMeshTooLarge",
-				"Clothing Data [{0}]: the combined simulation meshes have {1} vertices at LOD{2}, over the {3} limit, so the section will stay skinned."),
-			FText::FromString(GetName()),
-			OutPositions.Num(),
+		OutMaxDistances.Append(Private::GetModelMaxDistances(
+			*BindableAssetModel.Asset,
+			BindableAssetModel.ClothSimulationModelIndex,
 			InMeshLodIndex,
-			MaxSourceVertexCount);
-		WarningNotification(Text);
-		OutPositions.Reset();
-		OutIndices.Reset();
-		OutMaxDistances.Reset();
+			BindableAssetModel.NumVertices).Values);
 	}
 }
 

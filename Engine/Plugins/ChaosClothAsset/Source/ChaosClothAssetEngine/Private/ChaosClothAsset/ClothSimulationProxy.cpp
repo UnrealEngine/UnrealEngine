@@ -963,10 +963,9 @@ namespace UE::Chaos::ClothAsset
 				{
 					continue;
 				}
-				// A bind-included asset model must simulate at the same LOD with the expected particle count, otherwise the whole group stays skinned this frame
+				// A bind-included asset model must simulate at the mapping's LOD with the expected particle count, otherwise the whole group stays skinned this frame
 				if (Cloth->GetParticleRangeId(Solver.Get()) == INDEX_NONE ||
-					Cloth->GetLODIndex(Solver.Get()) == INDEX_NONE ||
-					Mesh->GetOwnerLODIndex(Mesh->GetLODIndex()) != TargetLODIndex ||
+					(int32)Cloth->GetLODIndex(Solver.Get()) != TargetLODIndex ||
 					Cloth->GetParticlePositions(Solver.Get()).Num() != NumModelVertices)
 				{
 					bGroupComplete = false;

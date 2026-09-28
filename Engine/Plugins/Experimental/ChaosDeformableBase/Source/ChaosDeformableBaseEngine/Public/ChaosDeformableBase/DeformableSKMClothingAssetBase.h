@@ -81,6 +81,9 @@ public:
 
 	UE_API bool HasAnySimulationMeshData(const int32 LODIndex) const;
 
+	/** Return whether any asset model resolves to a simulation model. */
+	UE_API virtual bool IsValid() const override;
+
 #if WITH_EDITOR
 	/**
 	 * Call this function whenever the asset has changed (e.g. once rebuilt in Dataflow).
@@ -121,7 +124,7 @@ protected:
 
 #if WITH_EDITOR
 	/**
-	 * Compute the section deformer mappings against every bound asset model's simulation mesh, concatenated in asset model order.
+	 * Build the section deformer mappings from every bound asset model, whose simulation meshes are concatenated in asset model order.
 	 * Called when the mappings could not be copied from a single asset model's own render sections.
 	 * @return false when the mappings can't be generated, in which case the section stays fully skinned.
 	 */
@@ -143,17 +146,6 @@ protected:
 	UE_API virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
 #endif
 	UE_API virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override;
-	virtual bool IsValid() const override
-	{
-		for (int32 AssetModelIndex = 0; AssetModelIndex < AssetModels.Num(); ++AssetModelIndex)
-		{
-			if (AssetModels[AssetModelIndex].SimulationModelIndex != INDEX_NONE)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 	virtual void PostUpdateAllAssets() override {}
 	//~ End UClothingAssetBase Interface
 

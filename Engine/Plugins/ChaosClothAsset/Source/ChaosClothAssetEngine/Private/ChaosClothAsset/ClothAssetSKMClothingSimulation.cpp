@@ -103,7 +103,8 @@ namespace UE::Chaos::ClothAsset
 	{
 		const FAssetModelLocation Owner = FindAssetModel(Asset, ModelIndex);
 		checkf(Owner.IsValid(), TEXT("Invalid arguments"));
-		return AssetClothSimulationProperties[Owner.SimDataIndex].Value[Owner.AssetModelIndex].ClothOutfitInteractor;
+		const TArray<FChaosClothSimulationProperties>& OwnerProperties = AssetClothSimulationProperties[Owner.SimDataIndex].Value;
+		return OwnerProperties.IsValidIndex(Owner.AssetModelIndex) ? OwnerProperties[Owner.AssetModelIndex].ClothOutfitInteractor.Get() : nullptr;
 	}
 
 	void FSKMClothingSimulation::Initialize()

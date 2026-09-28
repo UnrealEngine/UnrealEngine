@@ -77,18 +77,7 @@ namespace UE::Chaos::Deformable::Private
 	// Modified version of FLODUtilities::RestoreClothingFromBackup to only rebind specified assets
 	static void RestoreClothingFromBackup(USkeletalMesh& SkeletalMesh, const UDeformableSKMClothingAssetBase& ClothingAsset, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 	{
-		auto HasAnyModelSelected = [&ClothingAsset]()
-			{
-				for (int32 AssetModelIndex = 0; AssetModelIndex < ClothingAsset.GetNumAssetModels(); ++AssetModelIndex)
-				{
-					if (ClothingAsset.GetSimulationModelIndex(AssetModelIndex) != INDEX_NONE)
-					{
-						return true;
-					}
-				}
-				return false;
-			};
-		if (SkeletalMesh.GetImportedModel() && HasAnyModelSelected())
+		if (SkeletalMesh.GetImportedModel() && ClothingAsset.IsValid())
 		{
 			auto RestoreClothingLODFromBackup = [&SkeletalMesh, &ClothingAsset](const int32 LODIndex, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 				{
@@ -170,6 +159,18 @@ bool UDeformableSKMClothingAssetBase::HasAnySimulationMeshData(const int32 LODIn
 	for (int32 AssetModelIndex = 0; AssetModelIndex < AssetModels.Num(); ++AssetModelIndex)
 	{
 		if (ModelHasBindableData(AssetModels[AssetModelIndex].Asset, AssetModels[AssetModelIndex].SimulationModelIndex, LODIndex))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UDeformableSKMClothingAssetBase::IsValid() const
+{
+	for (int32 AssetModelIndex = 0; AssetModelIndex < AssetModels.Num(); ++AssetModelIndex)
+	{
+		if (AssetModels[AssetModelIndex].SimulationModelIndex != INDEX_NONE)
 		{
 			return true;
 		}
@@ -426,7 +427,9 @@ void UDeformableSKMClothingAssetBase::SetAsset(const UChaosDeformableAssetBase* 
 	if (Model.Asset != InAsset)
 	{
 		Model.Asset = InAsset;
-		OnAssetChanged();  // Validates the entry, clearing InAsset again if it is the wrong family
+		constexpr bool bReregisterComponents = true;
+		constexpr bool bForceInvalidate = true;  // A new asset rebinds even when it carries the same model index and guid
+		OnAssetChanged(bReregisterComponents, bForceInvalidate);  // Validates the entry, clearing InAsset again if it is the wrong family
 	}
 }
 
@@ -435,11 +438,12 @@ void UDeformableSKMClothingAssetBase::PostEditChangeProperty(FPropertyChangedEve
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	const int32 AssetModelIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(UDeformableSKMClothingAssetBase, AssetModels));
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FDeformableSKMClothingAssetModel, Asset))
 	{
-		OnAssetChanged();  // Validates the changed entry, clearing a wrong-family asset
+		constexpr bool bReregisterComponents = true;
+		constexpr bool bForceInvalidate = true;  // A new asset rebinds even when it carries the same model index and guid
+		OnAssetChanged(bReregisterComponents, bForceInvalidate);  // Validates the changed entry, clearing a wrong-family asset
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UDeformableSKMClothingAssetBase, AssetModels))
 	{
@@ -463,10 +467,19 @@ void UDeformableSKMClothingAssetBase::PostEditChangeProperty(FPropertyChangedEve
 #if WITH_EDITORONLY_DATA
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FDeformableSKMClothingAssetModel, SimulationModelId))
 	{
+		// Resolve the new model index first, otherwise OnModelChanged rewrites the Id from the stale index and the dropdown selection reverts
+		const int32 AssetModelIndex = PropertyChangedEvent.GetArrayIndex(FPropertyChangeEventContainerKey(PropertyChangedEvent.MemberProperty));
 		if (AssetModels.IsValidIndex(AssetModelIndex))
 		{
-			// Resolve the new model index first, otherwise OnModelChanged rewrites the Id from the stale index and the dropdown selection reverts
 			ResolveModelIndexFromId(AssetModelIndex);
+		}
+		else
+		{
+			// A change routed without array indices re-resolves every asset model, a no-op for the unchanged ones
+			for (int32 ModelIndex = 0; ModelIndex < AssetModels.Num(); ++ModelIndex)
+			{
+				ResolveModelIndexFromId(ModelIndex);
+			}
 		}
 		OnModelChanged();
 	}
@@ -712,7 +725,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 		SkeletalMesh->GetRefSkeleton().EnsureParentsExistAndSort(SkeletalMeshLODModel.ActiveBoneIndices);
 	}
 
-	// Set the deformer mappings. A single asset model can copy the mapping from the asset's own render section; several asset models always recompute against the concatenated simulation mesh.
+	// Set the deformer mappings. A single asset model copies the mapping from the asset's own matching render section; GenerateDeformerMappings builds every other case.
 	int32 MatchingDeformerSectionIndex = INDEX_NONE;
 	if (ValidAssetModels.Num() == 1)
 	{
@@ -780,7 +793,7 @@ bool UDeformableSKMClothingAssetBase::BindToSkeletalMesh(USkeletalMesh* Skeletal
 	}
 	if (MatchingDeformerSectionIndex == INDEX_NONE)
 	{
-		// Calculate the deformer mappings against the concatenated simulation mesh if no section was copied
+		// Rebuild the deformer mappings from every asset model's authored or computed data if no section was copied
 		if (!GenerateDeformerMappings(*SkeletalMesh, SkeletalMeshLODModel, SkelMeshSection, AssetLodIndex))
 		{
 			return true;  // Must return true, this is to avoid breaking the binding; the section stays fully skinned
@@ -824,7 +837,7 @@ void UDeformableSKMClothingAssetBase::UpdateAllLODBiasMappings(USkeletalMesh* Sk
 
 			for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
 			{
-				if (Sections[SectionIndex].ClothingData.AssetGuid == GetAssetGuid())
+				if (Sections[SectionIndex].ClothingData.AssetGuid == GetAssetGuid() && Sections[SectionIndex].HasClothingData())  // A bind with no valid asset model keeps the guid without a mapping to bias
 				{
 					Sections[SectionIndex].ClothMappingDataLODs.SetNum(1);  // Only keep ClothMappingDataLODs[0] that is the same LOD mapping to remove LOD bias mappings
 

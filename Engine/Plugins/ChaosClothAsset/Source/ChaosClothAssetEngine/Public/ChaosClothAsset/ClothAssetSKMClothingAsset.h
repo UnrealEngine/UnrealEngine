@@ -101,6 +101,7 @@ private:
 
 	//~ Begin UClothingAssetBase Interface
 #if WITH_EDITOR
+	virtual bool BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex) override;
 	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -116,10 +117,18 @@ private:
 	TArray<UClass*> GetAssetAllowedClasses() const;
 
 	/** Legacy reflected entry point listing the first asset model's simulation model ids. */
-	UFUNCTION(CallInEditor)
+	UFUNCTION(CallInEditor, Meta = (DeprecatedFunction, DeprecationMessage = "Use GetSimulationModelIds instead."))
+	UE_DEPRECATED(6.0, "Use GetSimulationModelIds instead.")
 	TArray<FString> GetClothSimulationModelIds() const;
 
-	// One bone-remapped transient simulation model per asset model in AssetModels.
+#if WITH_EDITOR
+	struct FBindableAssetModel;  // One asset model with bindable simulation data at a LOD
+
+	/** Gather the asset models contributing at the given LOD, in bind order. This is the order the runtime recomposes the group's data in. */
+	TArray<FBindableAssetModel> GatherBindableAssetModels(int32 LODIndex) const;
+#endif  // #if WITH_EDITOR
+
+	/** One bone-remapped transient simulation model per asset model in AssetModels. */
 	TArray<TSharedPtr<const FChaosClothSimulationModel>> TransientSimulationModels;
 };
 
