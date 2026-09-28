@@ -33,7 +33,15 @@ struct FScopedMediaIO
 
 	~FScopedMediaIO()
 	{
-		InputOutputOp->Close();
+		if (InputOutputOp)
+		{
+			InputOutputOp->Close();
+		}
+	}
+
+	bool IsValid() const
+	{
+		return InputOutputOp.IsValid();
 	}
 
 	const TSharedPtr<TMediaIOType>& operator->() const
@@ -142,6 +150,13 @@ FLiveLinkFaceTakeDataConverter::FConvertResult FLiveLinkFaceTakeDataConverter::C
 {
 	check(bInitialized);
 
+#if !PLATFORM_WINDOWS || UE_SERVER
+	const FText Message = LOCTEXT(
+		"LiveLinkFaceConversionUnsupportedPlatform",
+		"FLiveLinkFaceTakeDataConverter is not supported on this platform. Use Live Link Hub, or the Capture Manager Python / Blueprint ingest interface.");
+	NotifyFailure(FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError, Message.ToString()));
+	return FConvertResult();
+#else
 	TakeInfo = ConvertParams.TakeInfo;
 	TargetIngestDirectory = ConvertParams.TargetIngestDirectory;
 	TargetIngestPackagePath = ConvertParams.TargetIngestPackagePath;
@@ -169,6 +184,7 @@ FLiveLinkFaceTakeDataConverter::FConvertResult FLiveLinkFaceTakeDataConverter::C
 	Result.TimecodeRate = TimecodeRate;
 	Result.CaptureExcludedFrames = CaptureExcludedFrames;
 	return Result;
+#endif
 }
 
 void FLiveLinkFaceTakeDataConverter::ExecuteAsyncTasks(const FStopToken& InStopToken)
@@ -217,6 +233,14 @@ void FLiveLinkFaceTakeDataConverter::ConvertMovToWav(const FIngestTask& InTask, 
 	TargetWAVFilePath = TargetIngestDirectory / WAVFileName;
 
 	const TSharedPtr<IMetaHumanMediaAudioSourceReader> Reader = IMetaHumanMediaAudioSourceReader::Create();
+	if (!Reader)
+	{
+		const FText Message = LOCTEXT(
+			"AudioSourceReaderUnsupported",
+			"Audio extraction from .mov is not supported on this platform.");
+		NotifyFailure(FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError, Message.ToString()));
+		return;
+	}
 	if (!Reader->Open(TakeInfo.GetMOVFilePath()))
 	{
 		FText Message = FText::Format(LOCTEXT("VideoOpenFailed", "Failed to open the video file: {0}."), FText::FromString(MOVFilePath));
@@ -313,7 +337,7 @@ bool FLiveLinkFaceTakeDataConverter::ConvertVideoToImageSequenceImplementation(c
 	FScopedMediaIO<IMetaHumanMediaVideoSourceReader> VideoReader;
 	FScopedMediaIO<IImageSequenceWriter> VideoWriter;
 
-	if (!VideoReader->Open(MOVFilePath))
+	if (!VideoReader.IsValid() || !VideoReader->Open(MOVFilePath))
 	{
 		FText Message = FText::Format(LOCTEXT("MovToImSeqFailure", "Failed to convert .mov file: '{0}' to an image sequence."), FText::FromString(MOVFilePath));
 		NotifyFailure(FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError, Message.ToString()));
