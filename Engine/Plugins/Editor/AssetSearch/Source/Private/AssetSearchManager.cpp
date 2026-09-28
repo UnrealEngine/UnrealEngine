@@ -427,6 +427,27 @@ void FAssetSearchManager::OnAssetAdded(const FAssetData& InAssetData)
 		}
 	}
 
+	const auto IsAllowedPath = [&PackageName](const FDirectoryPath& AllowedPath)
+	{
+		FString FolderPath = AllowedPath.Path.TrimStartAndEnd();
+		if (FolderPath.IsEmpty())
+		{
+			return false;
+		}
+
+		if (!FolderPath.EndsWith(TEXT("/")))
+		{
+			FolderPath += TEXT("/");
+		}
+
+		return PackageName.StartsWith(FolderPath);
+	};
+
+	if (!UserSettings->AllowedPaths.IsEmpty() && !UserSettings->AllowedPaths.ContainsByPredicate(IsAllowedPath))
+	{
+		return;
+	}
+
 	// Don't index redirectors, just act like they don't exist.
 	if (InAssetData.IsRedirector())
 	{

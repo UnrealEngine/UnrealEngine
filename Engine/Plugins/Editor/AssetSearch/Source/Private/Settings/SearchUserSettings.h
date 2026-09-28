@@ -39,6 +39,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=General)
 	bool bEnableIntegrityChecks;
 
+	UPROPERTY(config, EditAnywhere, Category=General, meta=(ContentDir, LongPackageName, ForceShowPluginContent, ConfigRestartRequired=true, ToolTip="Package folders to include in background asset discovery. An empty list allows all folders. Ignore lists take precedence. Restart the editor after changes."))
+	TArray<FDirectoryPath> AllowedPaths;
+
 	UPROPERTY(config, EditAnywhere, Category=General)
 	TArray<FDirectoryPath> IgnoredPaths;
 
