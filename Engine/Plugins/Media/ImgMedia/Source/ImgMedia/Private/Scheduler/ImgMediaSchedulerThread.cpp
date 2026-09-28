@@ -59,6 +59,19 @@ void FImgMediaSchedulerThread::QueueWork(IQueuedWork* Work)
 }
 
 
+void FImgMediaSchedulerThread::RequestStop()
+{
+	Stopping = true;
+	WorkEvent->Trigger();
+}
+
+
+bool FImgMediaSchedulerThread::IsStopping() const
+{
+	return Stopping;
+}
+
+
 /* FRunnable interface
  *****************************************************************************/
 
