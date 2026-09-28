@@ -308,6 +308,9 @@ private:
 	TUniquePtr<FUploader> Uploader;
 #if RHI_RAYTRACING
 	TUniquePtr<FSkinningRayTracingCache> RayTracingCache;
+
+	// Provider registration serial the cache's primitives were last evaluated against.
+	uint32 RayTracingCacheProviderSerial = 0;
 #endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	uint32 UpdateCounter = 0;

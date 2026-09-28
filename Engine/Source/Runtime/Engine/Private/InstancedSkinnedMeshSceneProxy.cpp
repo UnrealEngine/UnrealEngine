@@ -147,17 +147,25 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 		return CacheView.InstanceIndices.Slice(First, CacheView.SlotOffsets[EndSlot] - First);
 	};
 
-	const int32 NumBuiltSlots = CacheView.Slots.Num();
+	const int32 NumSlots = CacheView.Slots.Num();
 
 	// All slots share one set of batches: the cache's vertex factory uniform buffer reads the skinned tangents from each
 	// slot's hit group vertex buffer. The static fallback keeps the unmodified batches.
 	TArray<FMeshBatch>* SlotMeshBatches = nullptr;
 
-	for (int32 Slot = 0; Slot < NumBuiltSlots; ++Slot)
+	for (int32 Slot = 0; Slot < NumSlots; ++Slot)
 	{
 		const TConstArrayView<uint32> SlotInstances = GetSlotInstances(Slot, Slot + 1);
 
 		if (SlotInstances.IsEmpty())
+		{
+			continue;
+		}
+
+		// Instances of slots without geometry are in FallbackInstanceIndices.
+		const FRayTracingGeometry* SlotGeometry = CacheView.Slots[Slot].Geometry;
+
+		if (!SlotGeometry)
 		{
 			continue;
 		}
@@ -177,7 +185,7 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 		}
 
 		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = CacheView.Slots[Slot].Geometry;
+		RayTracingInstance.Geometry = SlotGeometry;
 		// Batches bind to segments through FMeshBatch::SegmentIndex (not their array position), so sections skipped by
 		// GetRayTracingMeshBatches do not shift the others; this matches the static ray tracing path.
 		RayTracingInstance.MaterialsView = *SlotMeshBatches;
@@ -200,7 +208,7 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 
 		if (CacheView.IsValid())
 		{
-			RayTracingInstance.PrimitiveInstanceIndicesView = GetSlotInstances(NumBuiltSlots, CacheView.SlotOffsets.Num() - 1);
+			RayTracingInstance.PrimitiveInstanceIndicesView = CacheView.FallbackInstanceIndices;
 		}
 		else
 		{
@@ -220,7 +228,10 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 		{
 			if (VisibilityMap & (1u << ViewIndex))
 			{
-				Collector.AddRDGPooledBuffer(ViewIndex, CacheView.VertexBuffer);
+				for (FRDGPooledBuffer* VertexBuffer : CacheView.VertexBuffers)
+				{
+					Collector.AddRDGPooledBuffer(ViewIndex, VertexBuffer);
+				}
 			}
 		}
 	}

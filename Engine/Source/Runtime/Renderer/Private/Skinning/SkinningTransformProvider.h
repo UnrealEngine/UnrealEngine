@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/BitArray.h"
+#include "SceneRenderingAllocator.h"
 #include "SpanAllocator.h"
 #include "Containers/Map.h"
 #include "SceneExtensions.h"
@@ -54,8 +56,21 @@ enum class ESkinningProviderPhase : uint8
 	Renderer
 };
 
+enum class ESkinningActiveSlotsMode : uint8
+{
+	// Every slot is active. Default.
+	AllSlots,
+
+	// The provider marks the slots it writes with FProviderContext::SetActiveSlot every frame it runs; unmarked slots are
+	// inactive. Only for primitive providers in the SceneUpdate phase.
+	Reported
+};
+
 class FSkinningSceneExtensionProxy;
 class FRDGScatterUploadBuilder;
+
+/** Active slot bits of one provided transform allocation for one frame, one per slot (animation index). */
+using FSkinningActiveSlotBits = TBitArray<SceneRenderingBitArrayAllocator>;
 
 class FSkinningTransformProvider : public ISceneExtension
 {
@@ -100,12 +115,14 @@ public:
 			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
 			FRDGBufferSRVRef InBoneMapBufferSRV,
-			FRDGBufferSRVRef InBatchAnimSlotUsageSRV = nullptr
+			FRDGBufferSRVRef InBatchAnimSlotUsageSRV = nullptr,
+			TConstArrayView<FSkinningActiveSlotBits*> InActiveSlots = {}
 		)
 		: Primitives(InPrimitives)
 		, Proxies(InProxies)
 		, Indirections(InIndirections)
 		, SkeletonBatches(InSkeletonBatches)
+		, ActiveSlots(InActiveSlots)
 		, CurrentTime(InCurrentTime)
 		, GraphBuilder(InGraphBuilder)
 		, ScatterUploadBuilder(InScatterUploadBuilder)
@@ -115,10 +132,24 @@ public:
 		{
 		}
 
+		/**
+		 * Marks a slot (animation index) of the primitive's transform allocation as active this frame. Ignored unless the provider
+		 * uses ESkinningActiveSlotsMode::Reported and the bits are collected, or when the slot is out of range. Only valid during the
+		 * provider's callback.
+		 */
+		void SetActiveSlot(uint32 Index, uint32 Slot) const
+		{
+			if (ActiveSlots.IsValidIndex(Index) && ActiveSlots[Index] && ActiveSlots[Index]->IsValidIndex(int32(Slot)))
+			{
+				(*ActiveSlots[Index])[Slot] = true;
+			}
+		}
+
 		TConstArrayView<FPrimitiveSceneInfo*> Primitives;
 		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies;
 		TConstArrayView<FProviderIndirection> Indirections;
 		TConstArrayView<FSkeletonBatch> SkeletonBatches;
+		TConstArrayView<FSkinningActiveSlotBits*> ActiveSlots;
 
 		const FGameTime& CurrentTime;
 		FRDGBuilder& GraphBuilder;
@@ -135,7 +166,7 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate);
+	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate, ESkinningActiveSlotsMode ActiveSlotsMode = ESkinningActiveSlotsMode::AllSlots);
 	RENDERER_API void UnregisterProvider(const FProviderId& Id);
 
 	void Broadcast(const TConstArrayView<FProviderRange> Ranges, FProviderContext& Context);
@@ -184,6 +215,37 @@ public:
 		return Ids;
 	}
 
+	/** Changes whenever a provider registers or unregisters. */
+	uint32 GetRegistrationSerial() const
+	{
+		return RegistrationSerial;
+	}
+
+	/** AllSlots for unknown providers. */
+	inline ESkinningActiveSlotsMode GetActiveSlotsMode(const FProviderId& Id) const
+	{
+		for (const FTransformProvider& Provider : Providers)
+		{
+			if (Provider.Id == Id)
+			{
+				return Provider.bReportsActiveSlots ? ESkinningActiveSlotsMode::Reported : ESkinningActiveSlotsMode::AllSlots;
+			}
+		}
+		return ESkinningActiveSlotsMode::AllSlots;
+	}
+
+	inline bool ShouldRunInPhase(const FProviderId& Id, ESkinningProviderPhase Phase) const
+	{
+		for (const FTransformProvider& Provider : Providers)
+		{
+			if (Provider.Id == Id)
+			{
+				return Provider.Phase == Phase;
+			}
+		}
+		return false;
+	}
+
 	inline bool HasProviders(ESkinningProviderPhase Phase) const
 	{
 		for (const FTransformProvider& Provider : Providers)
@@ -202,10 +264,12 @@ private:
 		FProviderId Id;
 		FOnProvideTransforms Delegate;
 		uint8 bUsesSkeletonBatches : 1 = false;
+		uint8 bReportsActiveSlots : 1 = false;
 		ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate;
 	};
 
 	TArray<FTransformProvider> Providers;
+	uint32 RegistrationSerial = 0;
 };
 
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();

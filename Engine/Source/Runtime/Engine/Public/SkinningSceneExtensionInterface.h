@@ -22,29 +22,32 @@ class FRDGPooledBuffer;
  */
 ENGINE_API bool IsSkinningRayTracingCacheEnabled();
 
-/** Ray tracing geometry skinned for one transform slot (animation index) of an instanced skinned mesh. */
+/**
+ * Ray tracing geometry skinned for one transform slot (animation index) of an instanced skinned mesh.
+ */
 struct FSkinningRayTracingSlot
 {
 	const FRayTracingGeometry* Geometry = nullptr;
 };
 
-/**
- * Ray tracing cache state of a primitive. Only slots that have been built at least once are exposed; instances of
- * other slots must fall back to static geometry. Valid for the duration of the ray tracing gather.
- */
+/** Ray tracing cache state of a primitive. Views renderer-owned data; valid until the next scene update. */
 struct FSkinningRayTracingView
 {
+	/** Indexed by slot. Instances of slots without geometry must fall back to static geometry. */
 	TConstArrayView<FSkinningRayTracingSlot> Slots;
 
 	/**
-	 * Primitive instance indices sorted by slot. Instances of built slot S are InstanceIndices[SlotOffsets[S], SlotOffsets[S + 1]);
-	 * the instances needing the static fallback are the tail starting at SlotOffsets[Slots.Num()].
+	 * Primitive instance indices sorted by slot. Instances of slot S are InstanceIndices[SlotOffsets[S], SlotOffsets[S + 1]);
+	 * instances of slots out of range are the tail starting at SlotOffsets[Slots.Num()] and always use the static fallback.
 	 */
 	TConstArrayView<uint32> InstanceIndices;
 	TConstArrayView<uint32> SlotOffsets;
 
-	/** Skinned vertices (positions and tangents) read by hit shaders; must be registered with the ray tracing instance collector. */
-	FRDGPooledBuffer* VertexBuffer = nullptr;
+	/** Instances of slots without geometry and of slots out of range, which use the static fallback. */
+	TConstArrayView<uint32> FallbackInstanceIndices;
+
+	/** Buffers holding the skinned vertices (positions and tangents) read by hit shaders; each must be registered with the ray tracing instance collector. */
+	TConstArrayView<FRDGPooledBuffer*> VertexBuffers;
 
 	/** Local vertex factory uniform buffer override shared by all slots; binds tangents from the hit group vertex buffer. */
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = nullptr;

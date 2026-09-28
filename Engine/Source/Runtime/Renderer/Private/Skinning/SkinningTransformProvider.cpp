@@ -13,8 +13,11 @@ bool FSkinningTransformProvider::ShouldCreateExtension(FScene& InScene)
 	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
 }
 
-void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvider::FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase)
+void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvider::FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase, ESkinningActiveSlotsMode ActiveSlotsMode)
 {
+	const bool bReportsActiveSlots = ActiveSlotsMode == ESkinningActiveSlotsMode::Reported;
+	checkf(!bReportsActiveSlots || (!bUsesSkeletonBatches && Phase == ESkinningProviderPhase::SceneUpdate), TEXT("Active slots are only reported by primitive providers in the SceneUpdate phase."));
+
 #if DO_CHECK
 	for (const FTransformProvider& ProviderCheck : Providers)
 	{
@@ -23,11 +26,13 @@ void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvid
 #endif
 
 	check(Delegate.IsBound());
+	++RegistrationSerial;
 	FTransformProvider& Provider = Providers.Emplace_GetRef();
 	Provider.Id = Id;
 	Provider.Delegate = Delegate;
 	Provider.bUsesSkeletonBatches = bUsesSkeletonBatches;
 	Provider.Phase = Phase;
+	Provider.bReportsActiveSlots = bReportsActiveSlots;
 }
 
 void FSkinningTransformProvider::UnregisterProvider(const FSkinningTransformProvider::FProviderId& Id)
@@ -38,6 +43,7 @@ void FSkinningTransformProvider::UnregisterProvider(const FSkinningTransformProv
 		if (Provider.Id == Id)
 		{
 			Providers.RemoveAtSwap(ProviderIndex);
+			++RegistrationSerial;
 			return;
 		}
 	}

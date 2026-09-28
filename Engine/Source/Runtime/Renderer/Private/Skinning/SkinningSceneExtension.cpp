@@ -326,6 +326,7 @@ void FSkinningSceneExtension::SetEnabled(bool bEnabled)
 			if (IsRayTracingAllowed())
 			{
 				RayTracingCache = MakeUnique<FSkinningRayTracingCache>();
+				RayTracingCacheProviderSerial = 0;
 			}
 #endif
 		}
@@ -707,6 +708,29 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			TArrayView<FSkinningSceneExtensionProxy*> Proxies = GraphBuilder.AllocPODArrayView<FSkinningSceneExtensionProxy*>(AllocatedHeaderDataIndices.Num());
 			TArrayView<FOffsets> Offsets = GraphBuilder.AllocPODArrayView<FOffsets>(AllocatedHeaderDataIndices.Num());
 
+			// Per-frame active slot bits of reporting providers, handed to the cache after the broadcast.
+			bool bCollectActiveSlots = false;
+#if RHI_RAYTRACING
+			bCollectActiveSlots = Phase == ESkinningProviderPhase::SceneUpdate && RayTracingCache.IsValid();
+#endif
+			TArray<FSkinningActiveSlotBits*, SceneRenderingAllocator> ActiveSlots;
+			TArray<FSkinningActiveSlotBits, SceneRenderingAllocator> ActiveSlotStorage;
+			TArray<int32, SceneRenderingAllocator> ActiveSlotPrimitives;
+			TArray<bool, TInlineAllocator<8>> RangeReportsActiveSlots;
+
+			if (bCollectActiveSlots)
+			{
+				for (const FSkinningTransformProvider::FProviderRange& Range : PrimitiveRanges)
+				{
+					RangeReportsActiveSlots.Add(TransformProvider->GetActiveSlotsMode(Range.Id) == ESkinningActiveSlotsMode::Reported);
+				}
+
+				ActiveSlots.SetNumZeroed(AllocatedHeaderDataIndices.Num());
+
+				// Reserved up front so the pointers handed to providers stay valid.
+				ActiveSlotStorage.Reserve(AllocatedHeaderDataIndices.Num());
+			}
+
 			uint32 TotalOffset = 0;
 
 			uint32 PrimitiveCount = 0;
@@ -743,6 +767,13 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				PrimitivesToRangeIndex[PrimitiveCount] = RangeIndex;
 				Primitives[PrimitiveCount] = Header.PrimitiveSceneInfo;
 				Proxies[PrimitiveCount] = Header.Proxy;
+
+				if (bCollectActiveSlots && Header.UniqueAnimationCount > 0 && RangeReportsActiveSlots[RangeIndex])
+				{
+					ActiveSlots[PrimitiveCount] = &ActiveSlotStorage.Emplace_GetRef(false, int32(Header.UniqueAnimationCount));
+					ActiveSlotPrimitives.Add(HeaderDataIndex);
+				}
+
 				Offsets[PrimitiveCount].CurrentTransformOffset  = Header.TransformBufferOffset + ( Header.CurrentTransformSlot * Header.MaxTransformCount);
 				Offsets[PrimitiveCount].PreviousTransformOffset = Header.TransformBufferOffset + (!Header.CurrentTransformSlot * Header.MaxTransformCount);
 				Offsets[PrimitiveCount].BoneMapOffset = Header.BoneMapBufferOffset;
@@ -785,10 +816,19 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
-				Parameters.BoneMap
+				Parameters.BoneMap,
+				nullptr,
+				ActiveSlots
 			);
 
 			TransformProvider->Broadcast(PrimitiveRanges, Context);
+
+#if RHI_RAYTRACING
+			for (int32 Index = 0; Index < ActiveSlotStorage.Num(); ++Index)
+			{
+				RayTracingCache->SetRequestedActiveSlots(ActiveSlotPrimitives[Index], ActiveSlotStorage[Index]);
+			}
+#endif
 		}
 	}
 }
@@ -2164,25 +2204,45 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 	{
 		Cache->UpdatePendingPrimitives(GraphBuilder.RHICmdList);
 
+		const FSkinningTransformProvider* TransformProvider = SceneData->Scene.GetExtensionPtr<FSkinningTransformProvider>();
+
 		const auto UpdateCachePrimitive = [&](int32 PersistentIndex)
 		{
 			const FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex];
 
 			// Instanced skinned mesh proxies opt into the cache by giving up static ray tracing, after checking the CVar and their own eligibility.
 			const FPrimitiveSceneProxy* SceneProxy = Data.PrimitiveSceneInfo ? Data.PrimitiveSceneInfo->Proxy : nullptr;
-			const bool bUsesCache = Data.bIsInstanced && !Data.bIsNanite && SceneProxy && SceneProxy->HasRayTracingRepresentation() && !SceneProxy->IsRayTracingStaticRelevant();
+			// The cache skins in the scene update, so it needs a scene update provider and a transform allocation (no ref-pose fallback).
+			const bool bUsesCache = Data.bIsInstanced && !Data.bIsNanite && !Data.bRefPoseFallback && SceneProxy && SceneProxy->HasRayTracingRepresentation() && !SceneProxy->IsRayTracingStaticRelevant()
+				&& TransformProvider && TransformProvider->ShouldRunInPhase(Data.ProviderId, ESkinningProviderPhase::SceneUpdate);
 			const uint32 NumSlots = bUsesCache ? Data.UniqueAnimationCount : 0u;
-			Cache->UpdatePrimitive(GraphBuilder, PersistentIndex, Data.MeshObject, NumSlots, Data.bIsBatched ? &Data.BatchKey : nullptr);
+			const bool bReportsActiveSlots = !Data.bIsBatched && TransformProvider && TransformProvider->GetActiveSlotsMode(Data.ProviderId) == ESkinningActiveSlotsMode::Reported;
+			Cache->UpdatePrimitive(GraphBuilder, PersistentIndex, Data.MeshObject, NumSlots, Data.bIsBatched ? &Data.BatchKey : nullptr, bReportsActiveSlots);
 		};
 
-		for (int32 PersistentIndex : AllocationUpdateList)
-		{
-			UpdateCachePrimitive(PersistentIndex);
-		}
+		// Defragmentation reallocates every header, and eligibility depends on provider registration, so either updates all of them.
+		const uint32 ProviderSerial = TransformProvider ? TransformProvider->GetRegistrationSerial() : 0u;
+		const bool bProvidersChanged = ProviderSerial != SceneData->RayTracingCacheProviderSerial;
+		SceneData->RayTracingCacheProviderSerial = ProviderSerial;
 
-		for (int32 PersistentIndex : ResizedBatchPrimitiveList)
+		if (bDefragging || bProvidersChanged)
 		{
-			UpdateCachePrimitive(PersistentIndex);
+			for (TSparseArray<FHeaderData>::TConstIterator It(SceneData->HeaderDatas); It; ++It)
+			{
+				UpdateCachePrimitive(It.GetIndex());
+			}
+		}
+		else
+		{
+			for (int32 PersistentIndex : AllocationUpdateList)
+			{
+				UpdateCachePrimitive(PersistentIndex);
+			}
+
+			for (int32 PersistentIndex : ResizedBatchPrimitiveList)
+			{
+				UpdateCachePrimitive(PersistentIndex);
+			}
 		}
 
 		Cache->UpdateInstanceGroups([&PrimitiveData = SceneData->Scene.PrimitiveData](int32 PrimitiveIndex)
@@ -2332,6 +2392,14 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 
 	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
 	SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate);
+
+#if RHI_RAYTRACING
+	// After PerformSkinning returned: its scatter uploads (transform writes) are recorded when it exits.
+	if (SceneData->RayTracingCache)
+	{
+		SceneData->RayTracingCache->Update(GraphBuilder, Parameters.Headers, Parameters.BoneTransforms);
+	}
+#endif
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -2349,13 +2417,6 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer);
 		}
 		SceneData->ResolveAttachments(GraphBuilder);
-
-#if RHI_RAYTRACING
-		if (SceneData->RayTracingCache)
-		{
-			SceneData->RayTracingCache->Render(GraphBuilder, Parameters.Headers, Parameters.BoneTransforms);
-		}
-#endif
 	}
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
 }
