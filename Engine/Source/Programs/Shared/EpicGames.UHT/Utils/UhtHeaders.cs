@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
@@ -137,39 +138,194 @@ namespace EpicGames.UHT.Utils
 		/// Collection of referenced headers
 		/// </summary>
 		public HashSet<UhtHeaderFile> ReferencedHeaders { get; } = [];
+
+		/// <summary>
+		/// Add all the required includes normally needed by the generated header h file.
+		/// </summary>
+		/// <param name="module">Module containing the source file being generated</param>
+		/// <param name="exportedTypes">Collection of fields being exported in the generated file</param>
+		/// <param name="includesToAdd">Collection of files to include</param>
+		internal List<string> AddHFileIncludes(UhtModule module, List<UhtField> exportedTypes, List<string> includesToAdd)
+		{
+			includesToAdd.Add("UObject/ObjectMacros.h");
+			if (ClassCount > 0 || EnumCount > 0 || ScriptStructCount > 0)
+			{
+				// We need to specialize StaticClass/StaticStruct/StaticEnum template 
+				includesToAdd.Add("UObject/ReflectedTypeAccessors.h");
+			}
+			if (EnumCount > 0)
+			{
+				// We need to specialize TIsUEnumClass
+				includesToAdd.Add("Templates/IsUEnumClass.h");
+			}
+
+			// This check isn't technically correct.  If we have a header with just enumerations and delegates, we will 
+			// still use ScriptMacros.h when all we need is NoDestroy.
+			if (module.Module.MinimizeGeneratedIncludes || (exportedTypes.Count > 0 && EnumCount == exportedTypes.Count))
+			{
+				includesToAdd.Add("Templates/NoDestroy.h");
+			}
+			else
+			{
+				includesToAdd.Add("UObject/ScriptMacros.h");
+			}
+
+			if (PushModel)
+			{
+				includesToAdd.Add("Net/Core/PushModel/PushModelMacros.h");
+			}
+			if (VerseStringProperty)
+			{
+				includesToAdd.Add("VerseVM/VVMNativeString.h");
+			}
+			if (VerseValueProperty)
+			{
+				includesToAdd.Add("VerseValue.h");
+			}
+			if (VerseCodeGen)
+			{
+				includesToAdd.Add("VerseInteropMacros.h");
+			}
+			if (VerseField)
+			{
+				includesToAdd.Add("VerseField.h");
+			}
+			if (VersePointer)
+			{
+				includesToAdd.Add("VersePointer.h");
+			}
+			if (VerseTaskHeader)
+			{
+				includesToAdd.Add("VerseTask.h");
+			}
+			if (VerseCoroutine)
+			{
+				includesToAdd.Add("VerseVM/VVMCoroutine.h");
+			}
+			return includesToAdd;
+		}
+
+		/// <summary>
+		/// Add all the required includes normally needed by the generated header cpp file.
+		/// </summary>
+		/// <param name="typeInfo">Collection of type information.  Used to access collected header data.</param>
+		/// <param name="headerFile">Header being code generated</param>
+		/// <param name="includesToAdd">Collection of files to include</param>
+		internal List<string> AddCppFileIncludes(UhtTypeInfo typeInfo, UhtHeaderFile headerFile, List<string> includesToAdd)
+		{
+			if (FastArray)
+			{
+				includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
+			}
+			if (CoreNet)
+			{
+				includesToAdd.Add("UObject/CoreNet.h");
+			}
+			if (VerseCodeGen)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseNativeTypeDesc.h");
+				includesToAdd.Add("VerseVM/VVMUECodeGen.h");
+				includesToAdd.Add("VerseInteropUtils.h");
+			}
+			if (HasVerseScriptStruct)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseStruct.h");
+			}
+			if (HasVerseClass)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseClass.h");
+				includesToAdd.Add("VerseVM/VVMVerseFunction.h");
+			}
+			if (HasVerseEnum)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseEnum.h");
+			}
+			if (HasVerseFunction)
+			{
+				includesToAdd.Add("VerseVM/VVMNativeConverter.h");
+				includesToAdd.Add("VerseVM/VVMNativeType.h");
+			}
+			if (VerseClassProperty)
+			{
+				includesToAdd.Add("UObject/VerseClassProperty.h");
+			}
+			if (VerseStringProperty)
+			{
+				includesToAdd.Add("UObject/VerseStringProperty.h");
+			}
+			if (VerseValueProperty)
+			{
+				includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
+				includesToAdd.Add("UObject/VerseValueProperty.h");
+				includesToAdd.Add("VerseValue.h");
+			}
+			if (VerseTaskCpp)
+			{
+				includesToAdd.Add("VerseTask.h");
+			}
+			if (VerseFunctionProperty)
+			{
+				includesToAdd.Add("VerseVM/VBPVMFunctionProperty.h");
+			}
+			if (PartialCount > 0)
+			{
+				includesToAdd.Add("UObject/UObjectPartials.h");
+			}
+			if (RigVM)
+			{
+				includesToAdd.Add("RigVMCore/RigVMFunction.h");
+				includesToAdd.Add("RigVMCore/RigVMRegistry.h");
+			}
+			if (ArchiveSerializer)
+			{
+				includesToAdd.Add("Serialization/ArchiveUObjectFromStructuredArchive.h");
+			}
+			if (StructuredArchiveSerializer)
+			{
+				includesToAdd.Add("Serialization/StructuredArchive.h");
+			}
+			foreach (UhtHeaderFile referencedHeader in ReferencedHeaders)
+			{
+				if (referencedHeader != headerFile && !referencedHeader.IsNoExportTypes)
+				{
+					includesToAdd.Add(typeInfo.Headers[referencedHeader.HeaderFileTypeIndex].IncludePath);
+				}
+			}
+			return includesToAdd;
+		}
 	}
 
 	internal static class UhtHeadersExtensions
 	{
-
-		/// <summary>
-		/// Append the list of includes to the builder
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="includes">List of includes in add</param>
-		/// <param name="excludeInclude">If specified, exclude this include.  This is used in header files to avoid including ourselves.  (i.e. VerseTask.h)</param>
-		/// <returns>Builder</returns>
-		public static StringBuilder AppendIncludes(this StringBuilder builder, IEnumerable<string> includes, string? excludeInclude)
+		extension (StringBuilder builder)
 		{
-			foreach (string include in includes)
+			/// <summary>
+			/// Append the list of includes to the builder
+			/// </summary>
+			/// <param name="includes">List of includes in add</param>
+			/// <param name="excludeInclude">If specified, exclude this include.  This is used in header files to avoid including ourselves.  (i.e. VerseTask.h)</param>
+			/// <returns>Builder</returns>
+			public StringBuilder AppendIncludes(IEnumerable<string> includes, string? excludeInclude)
 			{
-				if (excludeInclude == null || !include.Equals(excludeInclude, System.StringComparison.OrdinalIgnoreCase))
+				foreach (string include in includes)
 				{
-					builder.AppendInclude(include);
+					if (excludeInclude == null || !include.Equals(excludeInclude, System.StringComparison.OrdinalIgnoreCase))
+					{
+						builder.AppendInclude(include);
+					}
 				}
+				return builder;
 			}
-			return builder;
-		}
 
-		/// <summary>
-		/// Append the include statement for the given include
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="include">Include to be included</param>
-		/// <returns>Builder</returns>
-		public static StringBuilder AppendInclude(this StringBuilder builder, string include)
-		{
-			return builder.Append($"#include \"{include}\"\r\n");
+			/// <summary>
+			/// Append the include statement for the given include
+			/// </summary>
+			/// <param name="include">Include to be included</param>
+			/// <returns>Builder</returns>
+			public StringBuilder AppendInclude(string include)
+			{
+				return builder.Append($"#include \"{include}\"\r\n");
+			}
 		}
 	}
 }

@@ -170,64 +170,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private void AppendIncludes(StringBuilder builder)
 		{
 			ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[HeaderFile.HeaderFileTypeIndex];
-
-			List<string> includesToAdd = [];
-			includesToAdd.Add("UObject/ObjectMacros.h");
-			if (headerInfo.Headers.ClassCount > 0 || headerInfo.Headers.EnumCount > 0 || headerInfo.Headers.ScriptStructCount > 0)
-			{
-				// We need to specialize StaticClass/StaticStruct/StaticEnum template 
-				includesToAdd.Add("UObject/ReflectedTypeAccessors.h");
-			}
-			if (headerInfo.Headers.EnumCount > 0)
-			{
-				// We need to specialize TIsUEnumClass
-				includesToAdd.Add("Templates/IsUEnumClass.h");
-			}
-
-			// This check isn't technically correct.  If we have a header with just enumerations and delegates, we will 
-			// still use ScriptMacros.h when all we need is NoDestroy.
-			if (Module.Module.MinimizeGeneratedIncludes ||
-				(HeaderFile.References.ExportTypes.Count > 0 && headerInfo.Headers.EnumCount == HeaderFile.References.ExportTypes.Count))
-			{
-				includesToAdd.Add("Templates/NoDestroy.h");
-			}
-			else
-			{
-				includesToAdd.Add("UObject/ScriptMacros.h");
-			}
-
-			if (headerInfo.Headers.PushModel)
-			{
-				includesToAdd.Add("Net/Core/PushModel/PushModelMacros.h");
-			}
-			if (headerInfo.Headers.VerseStringProperty)
-			{
-				includesToAdd.Add("VerseVM/VVMNativeString.h");
-			}
-			if (headerInfo.Headers.VerseValueProperty)
-			{
-				includesToAdd.Add("VerseValue.h");
-			}
-			if (headerInfo.Headers.VerseCodeGen)
-			{
-				includesToAdd.Add("VerseInteropMacros.h");
-			}
-			if (headerInfo.Headers.VerseField)
-			{
-				includesToAdd.Add("VerseField.h");
-			}
-			if (headerInfo.Headers.VersePointer)
-			{
-				includesToAdd.Add("VersePointer.h");
-			}
-			if (headerInfo.Headers.VerseTaskHeader)
-			{
-				includesToAdd.Add("VerseTask.h");
-			}
-			if (headerInfo.Headers.VerseCoroutine)
-			{
-				includesToAdd.Add("VerseVM/VVMCoroutine.h");
-			}
+			List<string> includesToAdd = headerInfo.Headers.AddHFileIncludes(Module, HeaderFile.References.ExportTypes, []);
 			builder.AppendIncludes(includesToAdd, headerInfo.IncludePath);
 		}
 
