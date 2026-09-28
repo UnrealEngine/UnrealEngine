@@ -132,6 +132,12 @@ public:
 		return SimModuleTree; 
 		}
 
+	/** Changes whenever the module tree is replaced or tree updates are actioned. Lets callers cache module lookups between steps. */
+	uint32 GetSimTreeRevision() const
+	{
+		return SimTreeRevision;
+	}
+
 	TUniquePtr<Chaos::FSimModuleTree> SimModuleTree;	/* Simulation modules stored in tree structure */
 	Chaos::FAllInputs SimInputData;
 	bool bUsingNetworkPhysicsPrediction;
@@ -153,6 +159,7 @@ public:
 	TArray<FModuleInputContainer> TestInputBuffer;
 	TArray<Chaos::FSimTreeUpdates> NextTreeUpdatesInternal;
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
+	uint32 SimTreeRevision = 0;
 
 	/** Physics thread only. Set when ActionTreeUpdates adds modules; the state history replication structure is then regenerated on the physics thread. */
 	bool bReplicationStructureDirty = false;

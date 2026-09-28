@@ -53,6 +53,7 @@ void FModularVehicleSimulation::Initialize(TUniquePtr<Chaos::FSimModuleTree>& In
 	UE_LOGF(LogModularVehicleSim, Log, "FModularVehicleSimulation::Initialize");
 
 	SimModuleTree = MoveTemp(InSimModuleTree);
+	++SimTreeRevision;
 }
 
 void FModularVehicleSimulation::Terminate()
@@ -62,6 +63,7 @@ void FModularVehicleSimulation::Terminate()
 	RootParticle = nullptr;
 	SuspensionRaycastCache.Empty();
 	SimModuleTree.Reset(nullptr);
+	++SimTreeRevision;
 }
 
 void FModularVehicleSimulation::Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* InRigidHandle)
@@ -915,6 +917,7 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 				bSimModulesUpdated = true;
 			}
 		}
+		++SimTreeRevision;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (bModularVehicle_DumpModuleTreeStructure_Enabled)
