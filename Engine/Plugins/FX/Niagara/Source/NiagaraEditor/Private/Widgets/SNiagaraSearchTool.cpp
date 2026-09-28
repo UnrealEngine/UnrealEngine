@@ -85,7 +85,7 @@ void SNiagaraSearchTool::RegisterTabSpawner()
 		FOnSpawnTab::CreateStatic(&SNiagaraSearchTool::SpawnTab))
 		.SetDisplayName(LOCTEXT("TabDisplayName", "Find in Niagara"))
 		.SetTooltipText(LOCTEXT("TabTooltip", "Audit Niagara material-parameter bindings and search Niagara graphs project-wide."))
-		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetFindCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Search"));
 }
 

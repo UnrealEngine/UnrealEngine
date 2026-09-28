@@ -65,6 +65,9 @@ public:
 	virtual TSharedRef<FWorkspaceItem> GetToolsCategory() const = 0;
 
 	/** See diagram above */
+	virtual TSharedRef<FWorkspaceItem> GetFindCategory() const = 0;
+
+	/** See diagram above */
 	virtual TSharedRef<FWorkspaceItem> GetDeveloperToolsDebugCategory() const = 0;
 
 	/** See diagram above */

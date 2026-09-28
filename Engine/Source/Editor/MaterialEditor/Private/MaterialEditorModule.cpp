@@ -150,7 +150,7 @@ public:
 		)
 		.SetDisplayName(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterials", "Find in Materials"))
 		.SetTooltipText(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterialsTooltip", "Search for nodes across all Materials and Material Functions in the project"))
-		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetFindCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults"));
 
 		UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass(),

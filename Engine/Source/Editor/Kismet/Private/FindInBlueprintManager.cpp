@@ -3812,7 +3812,7 @@ void FFindInBlueprintSearchManager::EnableGlobalFindResults(bool bEnable)
 	{
 		// Register the spawners for all global Find Results tabs
 		const FSlateIcon GlobalFindResultsIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon");
-		GlobalFindResultsMenuItem = WorkspaceMenu::GetMenuStructure().GetToolsCategory()->AddGroup(
+		GlobalFindResultsMenuItem = WorkspaceMenu::GetMenuStructure().GetFindCategory()->AddGroup(
 			"FindInBlueprints",
 			LOCTEXT("WorkspaceMenu_GlobalFindResultsCategory", "Find in Blueprints"),
 			LOCTEXT("GlobalFindResultsMenuTooltipText", "Find references to functions, events and variables in all Blueprints."),
@@ -3865,7 +3865,7 @@ void FFindInBlueprintSearchManager::EnableGlobalFindResults(bool bEnable)
 
 		if (GlobalFindResultsMenuItem.IsValid())
 		{
-			WorkspaceMenu::GetMenuStructure().GetToolsCategory()->RemoveItem(GlobalFindResultsMenuItem.ToSharedRef());
+			WorkspaceMenu::GetMenuStructure().GetFindCategory()->RemoveItem(GlobalFindResultsMenuItem.ToSharedRef());
 			GlobalFindResultsMenuItem.Reset();
 		}
 	}

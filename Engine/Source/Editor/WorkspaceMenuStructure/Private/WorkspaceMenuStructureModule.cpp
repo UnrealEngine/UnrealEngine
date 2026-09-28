@@ -80,6 +80,11 @@ public:
 		return ToolsCategory.ToSharedRef();
 	}
 
+	virtual TSharedRef<FWorkspaceItem> GetFindCategory() const override
+	{
+		return FindCategory.ToSharedRef();
+	}
+
 	virtual TSharedRef<FWorkspaceItem> GetDeveloperToolsDebugCategory() const override
 	{
 		return DeveloperToolsDebugCategory.ToSharedRef();
@@ -187,13 +192,15 @@ public:
 		: MenuRoot(FWorkspaceItem::NewGroup(LOCTEXT("WorkspaceMenu_Root", "Menu Root")))
 		, ToolsMenuRoot(FWorkspaceItem::NewGroup(LOCTEXT("WorkspaceToolsMenu_Root", "Tools Menu Root")))
 		, LevelEditorCategory(MenuRoot->AddGroup(
-			  "LevelEditor", LOCTEXT("WorkspaceMenu_LevelEditorCategory", "Level Editor"), FSlateIcon(), true))
+			"LevelEditor", LOCTEXT("WorkspaceMenu_LevelEditorCategory", "Level Editor"), FSlateIcon(), true))
 		, ToolsCategory(
-			  ToolsMenuRoot->AddGroup("Tools", LOCTEXT("WorkspaceMenu_ToolsCategory", "Tools"), FSlateIcon(), true))
+			ToolsMenuRoot->AddGroup("Tools", LOCTEXT("WorkspaceMenu_ToolsCategory", "Tools"), FSlateIcon(), true))
+		, FindCategory(
+			ToolsMenuRoot->AddGroup("Find", LOCTEXT("WorkspaceMenu_FindCategory", "Find"), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Search"), true))
 		, DeveloperToolsCategory(ToolsMenuRoot->AddGroup(
-			  "Instrumentation", LOCTEXT("WorkspaceMenu_DeveloperToolsCategory", "Instrumentation"), FSlateIcon()))
+			"Instrumentation", LOCTEXT("WorkspaceMenu_DeveloperToolsCategory", "Instrumentation"), FSlateIcon()))
 		, DeveloperToolsLogCategory(
-			  MenuRoot->AddGroup("Log", LOCTEXT("WorkspaceMenu_DeveloperToolsLogCategory", "Log"), FSlateIcon(), true))
+			MenuRoot->AddGroup("Log", LOCTEXT("WorkspaceMenu_DeveloperToolsLogCategory", "Log"), FSlateIcon(), true))
 		, EditOptions(FWorkspaceItem::NewGroup(LOCTEXT("WorkspaceEdit_Options", "Edit Options")))
 	{
 		ResetLevelEditorCategory();
@@ -217,6 +224,7 @@ private:
 	TSharedPtr<FWorkspaceItem> LevelEditorOutlinerCategory;
 
 	TSharedPtr<FWorkspaceItem> ToolsCategory;
+	TSharedPtr<FWorkspaceItem> FindCategory;
 	TSharedPtr<FWorkspaceItem> DeveloperToolsCategory;
 	TSharedPtr<FWorkspaceItem> DeveloperToolsLogCategory;
 	TSharedPtr<FWorkspaceItem> DeveloperToolsSubMenuDebugCategory;
