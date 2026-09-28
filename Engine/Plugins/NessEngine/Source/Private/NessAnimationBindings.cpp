@@ -4,6 +4,7 @@
 #include "NessUObjectRuntime.h"
 #include "NessRoundtripTest.h" // EBindMode
 #include "NessBind.h"
+#include "NessDiff.h"
 #include "NessLoad.h"
 #include "NessSave.h"
 #include "NessInternalPrivateMemberPtr.h"
@@ -170,7 +171,7 @@ struct FAttributeCurveBinding : ICustomBinding
 		Dst.*_bShouldInterpolate = ::UE::Anim::AttributeTypes::CanInterpolateType(ScriptStruct);
 	}
 
-	inline static bool Diff(const FAttributeCurve& A, const FAttributeCurve& B, const FBindContext&)
+	bool Diff(const FAttributeCurve& A, const FAttributeCurve& B, const FBindContext& Ctx) const
 	{
 		using namespace FAttributeCurve_Private;
 
@@ -193,16 +194,21 @@ struct FAttributeCurveBinding : ICustomBinding
 		{
 			return true;
 		}
-		UScriptStruct* ScriptStruct = A.*_ScriptStruct;
+		if (KeysA.IsEmpty())
+		{
+			return false;
+		}
+
+		const FBindId DynamicKeyId = GUE.DynamicIds.GetStruct(A.*_ScriptStruct);
 		for (int32 I = 0, Num = KeysA.Num(); I < Num; ++I)
 		{
 			// compare the reflected properties
-			if (!FAttributeKey::StaticStruct()->CompareScriptStruct(&KeysA[I], &KeysB[I], PPF_None))
+			if (DiffStructs(&KeysA[I], &KeysB[I], AttributeKeyId, Ctx))
 			{
 				return true;
 			}
 			// compare the non-reflected dynamic struct properties
-			if (!ScriptStruct->CompareScriptStruct((KeysA[I].*_Value).GetPtr<void>(), (KeysB[I].*_Value).GetPtr<void>(), PPF_None))
+			if (DiffStructs((KeysA[I].*_Value).GetPtr<void>(), (KeysB[I].*_Value).GetPtr<void>(), DynamicKeyId, Ctx))
 			{
 				return true;
 			}
