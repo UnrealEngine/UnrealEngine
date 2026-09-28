@@ -264,6 +264,9 @@ bool FGridSampleGrassRingSet::Sanitize()
 	}
 	for (FGridSampleGrassRing& Ring : Rings)
 	{
+		const float Jitter = FMath::IsFinite(Ring.BoundaryJitterCm) && Ring.BoundaryJitterCm >= 0.0f ? Ring.BoundaryJitterCm : -1.0f;
+		bChanged |= Jitter != Ring.BoundaryJitterCm;
+		Ring.BoundaryJitterCm = Jitter;
 		if ((uint8)Ring.Content > (uint8)EGridSampleGrassRingContent::ImpostorCards)
 		{
 			UE_LOGF(LogGridSampleGrass, Warning, "Ring content %u is not a valid EGridSampleGrassRingContent (failed enum load or Blueprint data); falling back to Clump.", (uint32)Ring.Content);
@@ -297,6 +300,36 @@ bool FGridSampleGrassRingSet::Sanitize()
 		}
 	}
 	return bChanged;
+}
+
+// Uses each ring's jitter override, or the default if none is set.
+// Limits jitter so neighboring ring boundaries cannot cross after distances are scaled and capped.
+FVector4f FGridSampleGrassRingSet::ResolveBoundaryJitter(float DefaultJitterCm, float DistanceScale, float MaxEndCm) const
+{
+	DefaultJitterCm = FMath::IsFinite(DefaultJitterCm) ? FMath::Max(DefaultJitterCm, 0.0f) : GridSampleGrassDefaultBoundaryJitterCm;
+	FVector4f Jitter(DefaultJitterCm, DefaultJitterCm, DefaultJitterCm, DefaultJitterCm);
+	FVector4f Ends(0.0f, 0.0f, 0.0f, 0.0f);
+	const int32 NumRings = FMath::Min(Rings.Num(), GridSampleGrassMaxRings);
+	for (int32 Index = 0; Index < NumRings; ++Index)
+	{
+		const FGridSampleGrassRing& Ring = Rings[Index];
+		Ends[Index] = FMath::Max(FMath::Min(Ring.EndCm * DistanceScale, MaxEndCm), Index > 0 ? Ends[Index - 1] : 0.0f);
+		Jitter[Index] = Ring.BoundaryJitterCm >= 0.0f ? Ring.BoundaryJitterCm : DefaultJitterCm;
+		if (Index > 0)
+		{
+			Jitter[Index] = FMath::Min(Jitter[Index], Jitter[Index - 1] + (Ends[Index] - Ends[Index - 1]));
+		}
+	}
+	// Both roll signs must preserve order: abs(Jitter[i+1] - Jitter[i]) <= End[i+1] - End[i]. Only reduce amplitudes.
+	for (int32 Index = NumRings - 2; Index >= 0; --Index)
+	{
+		Jitter[Index] = FMath::Min(Jitter[Index], Jitter[Index + 1] + (Ends[Index + 1] - Ends[Index]));
+	}
+	for (int32 Index = NumRings; Index < GridSampleGrassMaxRings && NumRings > 0; ++Index)
+	{
+		Jitter[Index] = Jitter[NumRings - 1];
+	}
+	return Jitter;
 }
 
 bool FGridSampleGrassRingSet::UsesImpostorCards() const
@@ -572,19 +605,20 @@ void UGridSampleGrassComponent::RefreshResolvedSummaries()
 	const bool bDemoteRings = GridSampleGrassQuality::DemoteRings[Quality];
 
 	// Each ring set resolves against its own triangle budget, matching what it would render on its platform.
-	auto WriteRingSummaries = [this, Quality, ClipHalfExtentCm, TypeFootprint, bDemoteRings](FGridSampleGrassRingSet& RingSet, int32 AuthoredMaxTris)
+	auto WriteRingSummaries = [this, Quality, GridResolution, SlotsPerCellAxis, ClipHalfExtentCm, TypeFootprint, bDemoteRings](FGridSampleGrassRingSet& RingSet, int32 AuthoredMaxTris)
 	{
 		FGridSampleGrassRingSet SafeRings = RingSet;
 		SafeRings.Sanitize();
+		const FVector4f RingJitterCm = SafeRings.ResolveBoundaryJitter(Tuning.Lod.RingBoundaryJitterCm, GridSampleGrassQuality::RingScale[Quality], ClipHalfExtentCm);
 		const int32 PlatformMaxTris = GridSampleGrassBladeTopology::SnapToPowerOfTwo(AuthoredMaxTris);
 		const int32 EffectiveMaxTris = FMath::Max(1, FMath::FloorToInt32((float)PlatformMaxTris * GridSampleGrassQuality::BladeTriangleScale[Quality]));
 		const int32 SimplifyRate = (PlatformMaxTris > 1) ? FMath::Min(GridSampleGrassBladeTopology::SnapToPowerOfTwo(FMath::Clamp(Tuning.Lod.LodSimplifyRate, 2, GridSampleGrassBladeTopology::MaxTrianglesPerBlade)), PlatformMaxTris) : 2;
 		const int32 LastBladeLod = GridSampleGrassBladeTopology::NumBladeLodLevels(EffectiveMaxTris, SimplifyRate) - 1;
 
 		GridSampleGrassBinSizing::FRingDemandArgs DemandArgs;
-		DemandArgs.BoundaryJitterCm = Tuning.Lod.RingBoundaryJitterCm;
-		const float SlotsPerCm = (float)FMath::Max(1, FMath::FloorToInt32(FMath::Sqrt((float)Tuning.MaxSlotsPerCell))) / Tuning.CellSizeCm;
+		const float SlotsPerCm = (float)SlotsPerCellAxis / Tuning.CellSizeCm;
 		DemandArgs.SlotsPerCmSqr = SlotsPerCm * SlotsPerCm;
+		DemandArgs.MaxCandidateInstances = FMath::Square((uint32)GridResolution * (uint32)SlotsPerCellAxis);
 		DemandArgs.ImpostorDensityScale = Tuning.Impostor.DensityScale;
 		DemandArgs.NearBoost = Tuning.Impostor.NearBoost;
 		DemandArgs.AzimuthDitherFraction = Tuning.Impostor.AzimuthDitherFraction;
@@ -635,10 +669,12 @@ void UGridSampleGrassComponent::RefreshResolvedSummaries()
 			// Deliberately ignores debug forcing (ForceRing/ForceType): the readout shows the runtime budget.
 			DemandArgs.RingStartCm = StartCm;
 			DemandArgs.RingEndCm = EndCm;
+			DemandArgs.StartJitterCm = RingIndex > 0 ? RingJitterCm[RingIndex - 1] : 0.0f;
+			DemandArgs.EndJitterCm = RingJitterCm[RingIndex];
 			const bool bCardRing = Ring.Content == EGridSampleGrassRingContent::ImpostorCards;
 			const uint32 BinCapacity = bCardRing ? GridSampleGrassBinSizing::CardBinCapacity(DemandArgs) : GridSampleGrassBinSizing::GeoBinCapacity(DemandArgs);
 			const int32 RingBins = NumBudgetTypes * (bCardRing ? (int32)DemandArgs.NumAzimuths : 1);
-			Line += FString::Printf(TEXT(", %.1f MB GPU"), (double)BinCapacity * (double)RingBins * (double)GridSampleGrassInstanceRecordBytes / (1024.0 * 1024.0));
+			Line += FString::Printf(TEXT(", jitter %.0f cm, %.1f MB GPU"), RingJitterCm[RingIndex], (double)BinCapacity * (double)RingBins * (double)GridSampleGrassInstanceRecordBytes / (1024.0 * 1024.0));
 			if (EndCm - StartCm <= 1.0f)
 			{
 				Line += FString::Printf(TEXT("\nZERO WIDTH, draws nothing: clamped to the %.0f cm reach. Raise Grid Resolution or Cell Size Cm."), ClipHalfExtentCm);

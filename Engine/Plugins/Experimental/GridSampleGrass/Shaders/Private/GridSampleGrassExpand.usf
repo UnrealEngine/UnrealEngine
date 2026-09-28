@@ -29,6 +29,7 @@ float4 ViewParams;
 float4 PlaneRect;
 float4 DistanceParams;
 float4 RingEndsCm;
+float4 RingJitterSpansCm;
 float4 RingPassRateScales;
 uint4 RingContents;
 uint4 RingBinBases;
@@ -153,12 +154,14 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 
 	const float Dist = length(float3(WorldPosCm - ViewParams.xy, ViewParams.z));
 
-	const float BoundaryJitterCm = (GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 7u) - 0.5) * RingParams.x;
+	const float BoundaryRoll = GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 7u) - 0.5;
+	const float BoundaryJitterCm = BoundaryRoll * RingParams.x;
+	const float4 JitteredRingEndsCm = RingEndsCm + BoundaryRoll * RingJitterSpansCm;
 	uint Ring = 0xffffffffu;
 	UNROLL
 	for (uint RingIndex = 0; RingIndex < 4u; ++RingIndex)
 	{
-		if (Ring == 0xffffffffu && RingIndex < BinParams.x && Dist < GridSampleGrassSelectFloat4(RingEndsCm, RingIndex) + BoundaryJitterCm)
+		if (Ring == 0xffffffffu && RingIndex < BinParams.x && Dist < GridSampleGrassSelectFloat4(JitteredRingEndsCm, RingIndex))
 		{
 			Ring = RingIndex;
 		}

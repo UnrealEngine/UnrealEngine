@@ -153,6 +153,9 @@ struct FGridSampleGrassTypeDesc
 /** Most rings a component may have. Bounded so the expansion shader can hold their distances in a float4. */
 inline constexpr int32 GridSampleGrassMaxRings = 4;
 
+/** Initial shared boundary jitter, in centimeters. */
+inline constexpr float GridSampleGrassDefaultBoundaryJitterCm = 120.0f;
+
 /** Most grass types one component may have. Bounded by the seed shader's two float4s of cumulative weights. */
 inline constexpr int32 GridSampleGrassMaxTypes = 8;
 
@@ -206,6 +209,10 @@ struct FGridSampleGrassRing
 	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = 50.0))
 	float EndCm = 500.0f;
 
+	/** Randomly varies this ring's outer switch-over distance. Any negative value inherits Default Boundary Jitter. */
+	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = -1.0, ForceUnits = "cm", DisplayName = "Boundary Jitter"))
+	float BoundaryJitterCm = -1.0f;
+
 	/** What this band draws. */
 	UPROPERTY(EditAnywhere, Category = "Ring")
 	EGridSampleGrassRingContent Content = EGridSampleGrassRingContent::Clump;
@@ -236,6 +243,9 @@ struct FGridSampleGrassRingSet
 
 	/** Forces a legal ring list. Returns true if it changed anything. */
 	GRIDSAMPLEGRASS_API bool Sanitize();
+
+	/** Takes sanitized rings, resolves inherited jitter and prevents boundary crossings after quality scaling and clipmap clamping. */
+	GRIDSAMPLEGRASS_API FVector4f ResolveBoundaryJitter(float DefaultJitterCm, float DistanceScale, float MaxEndCm) const;
 
 	/** True if any ring draws cards. When false there is nothing to capture, so the atlas, the hull fit
 	 *  and the card material are all skipped. */
@@ -311,10 +321,9 @@ struct FGridSampleGrassLodTuning
 	UPROPERTY(EditAnywhere, Category = "Rings")
 	FGridSampleGrassPerPlatformRings Rings;
 
-	/** Randomly moves each clump's switch-over distance by up to this much, so detail changes mingle across
-	 *  a band instead of snapping along a visible arc on the ground. */
-	UPROPERTY(EditAnywhere, Category = "Rings", AdvancedDisplay, meta = (ClampMin = 0.0))
-	float RingBoundaryJitterCm = 120.0f;
+	/** Default boundary jitter for rings. */
+	UPROPERTY(EditAnywhere, Category = "Rings", AdvancedDisplay, meta = (ClampMin = 0.0, ForceUnits = "cm", DisplayName = "Default Boundary Jitter"))
+	float RingBoundaryJitterCm = GridSampleGrassDefaultBoundaryJitterCm;
 
 	/** How much real grass is left standing where cut-out cards take over, so the swap is gradual rather
 	 *  than abrupt. 1 keeps every clump, and this only applies when a card band actually follows. */
@@ -418,6 +427,10 @@ struct FGridSampleGrassImpostorTuning
 	/** Pixel size of each photo. Raise it if cards look blurry; it halves itself on low-end devices, which is why the floor is 64. The atlas is this squared times Azimuth Count times the number of grass types. */
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", meta = (ClampMin = 64, ClampMax = 512))
 	int32 CaptureTileSizePx = 128;
+
+	/** Multiplies blade widths only in the LOD0 clump photographed for the atlas. Real blade rings are unchanged. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", meta = (ClampMin = 0.01, UIMin = 0.1, UIMax = 4.0))
+	float CaptureBladeWidthScale = 1.0f;
 
 	/** How far above the horizon the photo is taken from. It matches the shallow angle cards are normally seen at, so the photo shows lit blade tips rather than dark roots. */
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 60.0))

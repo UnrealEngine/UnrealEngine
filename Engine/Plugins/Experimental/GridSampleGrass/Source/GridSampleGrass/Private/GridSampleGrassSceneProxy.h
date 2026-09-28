@@ -77,7 +77,7 @@ namespace GridSampleGrassExpansion
 		bool bUseDeformationMap = true;
 
 		/** Artist tuning for ring blending, card density ramps and per-instance variation. */
-		float RingBoundaryJitterCm = 120.0f;
+		FVector4f RingBoundaryJitterCm = FVector4f::One() * GridSampleGrassDefaultBoundaryJitterCm;
 		float GeoHandoffStartFraction = 0.7f;
 		float GeoHandoffMinPassRate = 0.55f;
 		float GeoShrinkFadeCm = 150.0f;
@@ -259,9 +259,12 @@ namespace GridSampleGrassBinSizing
 	{
 		float RingStartCm = 0.0f;
 		float RingEndCm = 0.0f;
-		float BoundaryJitterCm = 120.0f;
+		float StartJitterCm = GridSampleGrassDefaultBoundaryJitterCm;
+		float EndJitterCm = GridSampleGrassDefaultBoundaryJitterCm;
 		/** (SlotsPerCellAxis / CellSizeCm)^2. */
 		float SlotsPerCmSqr = 0.0f;
+		/** No bin can contain more instances than the entire grid has candidate slots. */
+		uint32 MaxCandidateInstances = MAX_uint32;
 		/** Card rings: the pass rate peaks at ImpostorDensityScale x NearBoost; every other shader factor only reduces it. */
 		float ImpostorDensityScale = 0.4f;
 		float NearBoost = 2.2f;
@@ -358,6 +361,7 @@ public:
 		int32 GridResolution = 64;
 		uint32 PlacementSeed = 1337;
 		FVector4f RingEndsCm = FVector4f(400.0f, 900.0f, 1400.0f, 1800.0f);
+		FVector4f RingBoundaryJitterCm = FVector4f::One() * GridSampleGrassDefaultBoundaryJitterCm;
 		/** Slots along one cell axis, rounded down from the authored slot count so slots tile the cell evenly. */
 		uint32 SlotsPerCellAxis = 4;
 		float RecoverySeconds = 4.0f;
@@ -373,6 +377,7 @@ public:
 		float MaxBladeHeightCm = 32.0f;
 		/** Clump radius plus the reach of a fully leaned blade tip. */
 		float MaxClumpExtentCm = 20.0f;
+		FVector2f CaptureHalfSizeCm = FVector2f::ZeroVector;
 		/** Per-ring content after quality tiers demote it. */
 		EGridSampleGrassRingContent RingContents[GridSampleGrassMaxRings] = { EGridSampleGrassRingContent::Clump };
 		/** First bin index each ring owns, so the shader needs no per-ring arithmetic. */

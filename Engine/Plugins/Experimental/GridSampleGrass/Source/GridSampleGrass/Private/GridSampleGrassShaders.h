@@ -76,6 +76,7 @@ public:
 		SHADER_PARAMETER(FVector4f, PlaneRect)			// xy: plane centre cm, zw: plane half extent cm
 		SHADER_PARAMETER(FVector4f, DistanceParams)		// x: cell size cm, y: cull margin cm, z: card band start cm, w: far card ramp start cm
 		SHADER_PARAMETER(FVector4f, RingEndsCm)
+		SHADER_PARAMETER(FVector4f, RingJitterSpansCm)
 		/** Per-ring placement thinning, with r.GridSampleGrass.DensityScale folded in. */
 		SHADER_PARAMETER(FVector4f, RingPassRateScales)
 		/** Per-ring content code (EGridSampleGrassRingContent) and the first bin index each ring owns. */
@@ -90,7 +91,7 @@ public:
 		/** Distance range and 1/feather always multiplied out, so they arrive as one term. 0 = hard edge. */
 		SHADER_PARAMETER(float, SplineFeatherScale)
 		// Artist knobs arrive pre-combined
-		SHADER_PARAMETER(FVector4f, RingParams)			// x: boundary jitter span cm, y: last ring end cm, z: coarse reject distance cm, w: cell density -> scale
+		SHADER_PARAMETER(FVector4f, RingParams)			// x: last boundary jitter span cm, y: last ring end cm, z: coarse reject distance cm, w: cell density -> scale
 		SHADER_PARAMETER(FVector4f, GeoParams)			// x: handoff start cm, y: 1/handoff range, z: handoff min pass rate, w: 1/geometry shrink fade
 		SHADER_PARAMETER(FVector4f, CardDensityParams)	// x: density at handoff, y: base density, z: far ring factor, w: 1/outer fade
 		SHADER_PARAMETER(FVector4f, CardRampParams)		// x: 1/near ramp, y: 1/far ramp, z: near scale boost, w: far scale boost
