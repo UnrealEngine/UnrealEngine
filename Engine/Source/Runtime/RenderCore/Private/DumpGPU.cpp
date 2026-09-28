@@ -7,10 +7,11 @@
 #include "HAL/ThreadHeartBeat.h"
 #include "Async/AsyncWork.h"
 #include "Misc/App.h"
-#include "Misc/FileHelper.h"
-#include "Misc/WildcardString.h"
-#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/WildcardString.h"
 #include "RenderingThread.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "BuildSettings.h"
@@ -2089,6 +2090,163 @@ public:
 static FRDGResourceDumpContext* GRDGResourceDumpContext_GameThread = nullptr;
 static FRDGResourceDumpContext* GRDGResourceDumpContext_RenderThread = nullptr;
 
+struct FTextureCaptureEntry
+{
+	FWildcardString PassPattern;
+	FWildcardString ResourcePattern;
+	UE::RenderCore::DumpGPU::FTextureCaptureDelegate Delegate;
+	UE::RenderCore::DumpGPU::ETextureCaptureAnchor Anchor = UE::RenderCore::DumpGPU::ETextureCaptureAnchor::PassOutputs;
+	FDelegateHandle Handle;
+};
+
+static TArray<FTextureCaptureEntry> GTextureCaptureEntries;
+static bool GTextureCaptureDelegatesRunning = false;
+
+struct FTextureCaptureInvocation
+{
+	UE::RenderCore::DumpGPU::FTextureCaptureDelegate Delegate;
+	FRDGTextureRef Texture;
+};
+
+using FTextureCaptureInvocationArray = TArray<FTextureCaptureInvocation, TInlineAllocator<4>>;
+
+static void CollectTextureCaptureInvocations(const FRDGPass* Pass, FTextureCaptureInvocationArray& OutInvocations)
+{
+	TArray<const FTextureCaptureEntry*, TInlineAllocator<4>> PassCaptures;
+	{
+		const FString PassPath = FRDGResourceDumpContext::GetPassPath(Pass);
+		for (const FTextureCaptureEntry& Entry : GTextureCaptureEntries)
+		{
+			if (Entry.PassPattern.IsMatch(*PassPath))
+			{
+				PassCaptures.Add(&Entry);
+			}
+		}
+	}
+
+	if (PassCaptures.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FRDGTextureRef, TInlineAllocator<8>> WrittenTextures;
+	TArray<FRDGTextureRef, TInlineAllocator<8>> ReadTextures;
+	Pass->GetParameters().EnumerateTextures([&WrittenTextures, &ReadTextures](FRDGParameter Parameter)
+	{
+		switch (Parameter.GetType())
+		{
+		case UBMT_RDG_TEXTURE:
+		{
+			if (FRDGTextureRef Texture = Parameter.GetAsTexture())
+			{
+				ReadTextures.AddUnique(Texture);
+			}
+		}
+		break;
+		case UBMT_RDG_TEXTURE_SRV:
+		case UBMT_RDG_TEXTURE_NON_PIXEL_SRV:
+		{
+			if (FRDGTextureSRVRef SRV = Parameter.GetAsTextureSRV())
+			{
+				ReadTextures.AddUnique(SRV->Desc.Texture);
+			}
+		}
+		break;
+		case UBMT_RDG_TEXTURE_ACCESS:
+		{
+			if (FRDGTextureAccess TextureAccess = Parameter.GetAsTextureAccess())
+			{
+				if (TextureAccess.GetTexture())
+				{
+					(IsWritableAccess(TextureAccess.GetAccess()) ? WrittenTextures : ReadTextures).AddUnique(TextureAccess.GetTexture());
+				}
+			}
+		}
+		break;
+		case UBMT_RDG_TEXTURE_ACCESS_ARRAY:
+		{
+			for (FRDGTextureAccess TextureAccess : Parameter.GetAsTextureAccessArray())
+			{
+				if (TextureAccess.GetTexture())
+				{
+					(IsWritableAccess(TextureAccess.GetAccess()) ? WrittenTextures : ReadTextures).AddUnique(TextureAccess.GetTexture());
+				}
+			}
+		}
+		break;
+		case UBMT_RDG_TEXTURE_UAV:
+		{
+			if (FRDGTextureUAVRef UAV = Parameter.GetAsTextureUAV())
+			{
+				WrittenTextures.AddUnique(UAV->Desc.Texture);
+			}
+		}
+		break;
+		case UBMT_RENDER_TARGET_BINDING_SLOTS:
+		{
+			const FRenderTargetBindingSlots& RenderTargets = Parameter.GetAsRenderTargetBindingSlots();
+
+			RenderTargets.Enumerate([&WrittenTextures](FRenderTargetBinding RenderTarget)
+			{
+				if (FRDGTextureRef Texture = RenderTarget.GetTexture())
+				{
+					WrittenTextures.AddUnique(Texture);
+				}
+			});
+
+			const FExclusiveDepthStencil DepthStencilAccess = RenderTargets.DepthStencil.GetDepthStencilAccess();
+			if (DepthStencilAccess.IsUsingDepth() || DepthStencilAccess.IsUsingStencil())
+			{
+				if (FRDGTextureRef Texture = RenderTargets.DepthStencil.GetTexture())
+				{
+					(DepthStencilAccess.IsAnyWrite() ? WrittenTextures : ReadTextures).AddUnique(Texture);
+				}
+			}
+		}
+		break;
+		}
+	});
+
+	// A texture both read and written by the pass is classified as a write as the delegate runs after the pass
+	ReadTextures.RemoveAll([&WrittenTextures](FRDGTextureRef Texture) { return WrittenTextures.Contains(Texture); });
+
+	const auto CollectForAnchor = [&PassCaptures, &OutInvocations](
+		const TArray<FRDGTextureRef, TInlineAllocator<8>>& Textures, UE::RenderCore::DumpGPU::ETextureCaptureAnchor Anchor)
+	{
+		for (FRDGTextureRef Texture : Textures)
+		{
+			for (const FTextureCaptureEntry* Entry : PassCaptures)
+			{
+				if (Entry->Anchor != Anchor || !Entry->ResourcePattern.IsMatch(Texture->Name))
+				{
+					continue;
+				}
+
+				// Copy the delegate so a delegate that unregisters entries cannot invalidate the invocation list.
+				OutInvocations.Add({ Entry->Delegate, Texture });
+			}
+		}
+	};
+	CollectForAnchor(WrittenTextures, UE::RenderCore::DumpGPU::ETextureCaptureAnchor::PassOutputs);
+	CollectForAnchor(ReadTextures, UE::RenderCore::DumpGPU::ETextureCaptureAnchor::PassInputs);
+}
+
+static void InvokeTextureCaptureDelegates(FRDGBuilder& GraphBuilder, const FRDGPass* Pass, const FTextureCaptureInvocationArray& Invocations)
+{
+	if (Invocations.IsEmpty())
+	{
+		return;
+	}
+
+	GTextureCaptureDelegatesRunning = true;
+	ON_SCOPE_EXIT { GTextureCaptureDelegatesRunning = false; };
+
+	for (const FTextureCaptureInvocation& Invocation : Invocations)
+	{
+		Invocation.Delegate.ExecuteIfBound(GraphBuilder, Pass, Invocation.Texture);
+	}
+}
+
 static float GNextDumpingRemainingTime = -1.0f;
 static int32 GNextDumpingRemaingFrames = -1;
 static FRDGResourceDumpContext* GNextRDGResourceDumpContext = nullptr;
@@ -2680,6 +2838,19 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 	}
 
 	check(IsInRenderingThread());
+
+	FTextureCaptureInvocationArray CaptureInvocations;
+	if (!GTextureCaptureEntries.IsEmpty() && !GTextureCaptureDelegatesRunning)
+	{
+		CollectTextureCaptureInvocations(Pass, CaptureInvocations);
+	}
+
+	// Runs after RDG_RECURSION_COUNTER_SCOPE closes (so delegate-added passes can be dumped). Declared early so it survives the IsDumpingPass early return.
+	ON_SCOPE_EXIT
+	{
+		InvokeTextureCaptureDelegates(*this, Pass, CaptureInvocations);
+	};
+
 	if (!ResourceDumpContext->IsDumpingPass(Pass))
 	{
 		return;
@@ -3130,6 +3301,22 @@ bool ShouldCameraCut()
 	}
 
 	return DumpContext->DumpedFrameId == 0;
+}
+
+FDelegateHandle RegisterTextureCaptureDelegate(const FString& PassWildcard, const FString& ResourceWildcard, FTextureCaptureDelegate Delegate, ETextureCaptureAnchor Anchor)
+{
+	check(IsInRenderingThread());
+	check(Delegate.IsBound());
+
+	const FDelegateHandle Handle(FDelegateHandle::GenerateNewHandle);
+	GTextureCaptureEntries.Add({ FWildcardString(PassWildcard), FWildcardString(ResourceWildcard), MoveTemp(Delegate), Anchor, Handle });
+	return Handle;
+}
+
+void UnregisterTextureCaptureDelegate(FDelegateHandle Handle)
+{
+	check(IsInRenderingThread());
+	GTextureCaptureEntries.RemoveAll([Handle](const FTextureCaptureEntry& Entry) { return Entry.Handle == Handle; });
 }
 
 } // namespace UE::RenderCore::DumpGPU

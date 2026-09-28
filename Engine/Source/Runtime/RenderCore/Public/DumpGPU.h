@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "Misc/Build.h"
 #include "Misc/WildcardString.h"
+#include "RenderGraphFwd.h"
 #include "UObject/NameTypes.h"
 
 class IDumpGPUUploadServiceProvider
@@ -41,6 +44,24 @@ RENDERCORE_API void TickEndFrame();
 RENDERCORE_API bool IsDumpingFrame();
 
 RENDERCORE_API bool ShouldCameraCut();
+
+enum class ETextureCaptureAnchor : uint8
+{
+	PassOutputs,
+	PassInputs,
+};
+
+/** Called at pass-setup time on the render thread when a registration matches a pass binding Texture. May add
+ *  passes to GraphBuilder consuming Texture read-only; Texture and Pass are valid only within this builder. */
+DECLARE_DELEGATE_ThreeParams(FTextureCaptureDelegate, FRDGBuilder& /*GraphBuilder*/, const FRDGPass* /*Pass*/, FRDGTextureRef /*Texture*/);
+
+/** While a dump is armed, fires Delegate for each texture a matched pass binds on the Anchor side; PassWildcard
+ *  matches the pass's full scope path, ResourceWildcard the texture name. Delivery is independent of the dump's
+ *  unified filter; injected passes never fire delegates; registrations persist across dumps. Render thread only. */
+RENDERCORE_API FDelegateHandle RegisterTextureCaptureDelegate(const FString& PassWildcard, const FString& ResourceWildcard, FTextureCaptureDelegate Delegate, ETextureCaptureAnchor Anchor = ETextureCaptureAnchor::PassOutputs);
+
+/** Render thread only. */
+RENDERCORE_API void UnregisterTextureCaptureDelegate(FDelegateHandle Handle);
 
 class FDumpScope
 {
