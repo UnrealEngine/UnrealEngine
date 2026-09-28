@@ -9,6 +9,8 @@
 
 class UBodySetup;
 class UMaterialInterface;
+struct FMassOverrideMaterialsFragment;
+struct FMassVisualizationMeshFragment;
 
 // Mass implementation for a mesh_component
 struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
@@ -31,6 +33,7 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	virtual void FlushCustomPrimitiveDataToScene() override;
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	/**
 	 * Nulls every entry of a slot-aligned material snapshot that still holds the default surface material, so the
@@ -43,6 +46,15 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	 */
 	UE_API static bool NullOutUnassignedDefaultMaterials(TArray<TObjectPtr<UMaterialInterface>>& InOutOverrideMaterials);
 
+	/** Fills the visualization fragment from the component's authored mesh flags. */
+	UE_API static void BuildVisualizationMeshFragment(TNotNull<const verse::mesh_component*> Component, FMassVisualizationMeshFragment& OutFragment);
+
+	/**
+	 * Replaces the override materials fragment's slots with the component's slot-aligned materials, with unassigned defaults nulled out
+	 * (see NullOutUnassignedDefaultMaterials). Returns true when any slot is an explicit override, i.e. the fragment is worth staging.
+	 */
+	UE_API static bool BuildOverrideMaterialsFragment(TNotNull<const verse::mesh_component*> Component, FMassOverrideMaterialsFragment& OutFragment);
+
 #if WITH_EDITOR
 	virtual  void SetRenderAsSelected(bool bSelected) override;
 	virtual  void SetLevelInstanceEditingState(bool bInLevelInstanceEditingState) override;
@@ -52,7 +64,7 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 
 private:
 	/** Returns whether the visualization or override-materials fragment differed from the live value; true while the entity is not live. */
-	bool SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const;
+	bool SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component);
 
 	/** Graphics bounds of the static mesh asset transformed into the given space; a zero bound at the transform location when the asset is not a static mesh. */
 	FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const;
@@ -62,6 +74,20 @@ private:
 	 * Refreshed on every GetBounds call: transforms flow through Mass, so there is no transform-change hook here to cache against.
 	 */
 	mutable FBoxSphereBounds CachedWorldBounds;
+
+	/**
+	 * The override materials last staged in FMassOverrideMaterialsFragment, which references them weakly. Held here like
+	 * FMeshEntityComponentImpl::OverrideMaterials, so a material stays alive while the entity renders with it even after its
+	 * verse::material resolves to something else. Deliberately kept when the fragment is removed (mesh hidden, RemoveFromWorld):
+	 * the render state that used the materials is torn down later, through Mass. Replaced on the next change, released with the impl.
+	 */
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	/**
+	 * The generation OverrideMaterials replaced on the last change. The render state built from it is rebuilt later, through Mass,
+	 * so its materials must outlive the swap; released on the following change.
+	 */
+	TArray<TObjectPtr<UMaterialInterface>> PreviousOverrideMaterials;
 
 	// One warning per component for custom primitive data written to an ISM-batched entity (see FlushCustomPrimitiveDataToScene).
 	bool bWarnedCustomPrimitiveDataOnISM = false;

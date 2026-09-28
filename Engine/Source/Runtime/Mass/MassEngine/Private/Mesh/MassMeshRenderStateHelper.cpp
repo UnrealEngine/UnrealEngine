@@ -38,11 +38,16 @@ const FMassEditorVisualizationMeshFragment* FMassMeshRenderStateHelper::GetEdito
 }
 #endif // WITH_EDITOR
 
-TConstArrayView<TObjectPtr<UMaterialInterface>> FMassMeshRenderStateHelper::GetOverrideMaterials() const
+TArray<TObjectPtr<UMaterialInterface>, TInlineAllocator<8>> FMassMeshRenderStateHelper::GetOverrideMaterials() const
 {
+	TArray<TObjectPtr<UMaterialInterface>, TInlineAllocator<8>> OverrideMaterials;
 	if (const FMassOverrideMaterialsFragment* OverrideMaterialFragment = GetOverrideMaterialsFragment())
 	{
-		return OverrideMaterialFragment->OverrideMaterials;
+		OverrideMaterials.Reserve(OverrideMaterialFragment->OverrideMaterials.Num());
+		for (const TWeakObjectPtr<UMaterialInterface>& Material : OverrideMaterialFragment->OverrideMaterials)
+		{
+			OverrideMaterials.Add(Material.Get());
+		}
 	}
-	return TConstArrayView<TObjectPtr<UMaterialInterface>>();
+	return OverrideMaterials;
 }

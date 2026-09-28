@@ -228,13 +228,15 @@ namespace UE::MassEngine::Mesh
 			return BaseMaterial && !BaseMaterial->bUsedAsSpecialEngineMaterial && !MaterialToCheck.GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
 		};
 
-		const TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials = OverrideMaterialsFragment ? OverrideMaterialsFragment->OverrideMaterials : TConstArrayView<TObjectPtr<UMaterialInterface>>();
+		const TConstArrayView<TWeakObjectPtr<UMaterialInterface>> OverrideMaterials =
+			OverrideMaterialsFragment ? OverrideMaterialsFragment->OverrideMaterials : TConstArrayView<TWeakObjectPtr<UMaterialInterface>>();
 		const TArray<FStaticMaterial>& StaticMaterials = StaticMesh->GetStaticMaterials();
 		for (int32 SlotIndex = 0; SlotIndex < StaticMaterials.Num(); ++SlotIndex)
 		{
 			// Override slot when set, asset slot otherwise - the resolution FStaticMeshComponentHelper::GetMaterial
 			// applies before its Nanite override step, which is mirrored below.
-			const UMaterialInterface* Material = OverrideMaterials.IsValidIndex(SlotIndex) && OverrideMaterials[SlotIndex] ? OverrideMaterials[SlotIndex].Get() : StaticMaterials[SlotIndex].MaterialInterface.Get();
+			const UMaterialInterface* OverrideMaterial = OverrideMaterials.IsValidIndex(SlotIndex) ? OverrideMaterials[SlotIndex].Get() : nullptr;
+			const UMaterialInterface* Material = OverrideMaterial ? OverrideMaterial : StaticMaterials[SlotIndex].MaterialInterface.Get();
 			if (!Material)
 			{
 				continue;

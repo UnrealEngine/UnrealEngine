@@ -37,5 +37,10 @@ public:
 	const FMassEditorVisualizationMeshFragment* GetEditorMeshFragment() const;
 #endif // WITH_EDITOR
 
-	TConstArrayView<TObjectPtr<UMaterialInterface>> GetOverrideMaterials() const;
+	/**
+	 * The override slots resolved from the fragment's weak references; a slot whose material is gone reads as null (no override).
+	 * Returned by value: the fragment holds weak references, so there is no TObjectPtr storage to view. FStaticMeshComponentHelper::GetMaterial
+	 * calls this once per slot; the inline allocator keeps those calls off the heap for meshes with up to 8 slots.
+	 */
+	TArray<TObjectPtr<UMaterialInterface>, TInlineAllocator<8>> GetOverrideMaterials() const;
 };

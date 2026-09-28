@@ -82,8 +82,8 @@ namespace UE::MassEngine::Mesh
 			return true;
 		}
 
-		const TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials =
-			OverrideMaterialsFragment ? OverrideMaterialsFragment->OverrideMaterials : TConstArrayView<TObjectPtr<UMaterialInterface>>();
+		const TConstArrayView<TWeakObjectPtr<UMaterialInterface>> OverrideMaterials =
+			OverrideMaterialsFragment ? OverrideMaterialsFragment->OverrideMaterials : TConstArrayView<TWeakObjectPtr<UMaterialInterface>>();
 		const TArray<FStaticMaterial>& StaticMaterials = StaticMesh->GetStaticMaterials();
 		if (StaticMaterials.Num() == 0)
 		{
@@ -92,8 +92,8 @@ namespace UE::MassEngine::Mesh
 
 		for (int32 SlotIndex = 0; SlotIndex < StaticMaterials.Num(); ++SlotIndex)
 		{
-			const UMaterialInterface* Material = OverrideMaterials.IsValidIndex(SlotIndex) && OverrideMaterials[SlotIndex]
-				? OverrideMaterials[SlotIndex].Get() : StaticMaterials[SlotIndex].MaterialInterface.Get();
+			const UMaterialInterface* OverrideMaterial = OverrideMaterials.IsValidIndex(SlotIndex) ? OverrideMaterials[SlotIndex].Get() : nullptr;
+			const UMaterialInterface* Material = OverrideMaterial ? OverrideMaterial : StaticMaterials[SlotIndex].MaterialInterface.Get();
 			if (!Material || !Material->IsTwoSided())
 			{
 				return true;

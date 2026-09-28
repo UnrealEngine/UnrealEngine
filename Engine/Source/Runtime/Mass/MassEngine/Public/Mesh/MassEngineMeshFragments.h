@@ -98,7 +98,9 @@ struct FMassEditorVisualizationMeshFragment : public FMassConstSharedFragment
 };
 
 /**
- * Const shared fragment holding the list of material override for a mesh
+ * Const shared fragment holding the list of material override for a mesh.
+ * Slot-aligned; a null slot uses the mesh asset's material. The materials are referenced weakly, like FMassStaticMeshFragment::Mesh:
+ * whoever supplies them keeps them alive.
  */
 USTRUCT()
 struct FMassOverrideMaterialsFragment : public FMassConstSharedFragment
@@ -106,7 +108,7 @@ struct FMassOverrideMaterialsFragment : public FMassConstSharedFragment
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = Debug)
-	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
+	TArray<TWeakObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
 template<>

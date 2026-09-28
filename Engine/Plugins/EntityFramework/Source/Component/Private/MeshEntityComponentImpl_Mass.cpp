@@ -250,6 +250,14 @@ int32 FMeshEntityComponentImpl_Mass::GetMaterialSlotIndex(FName InMaterialSlotNa
 void FMeshEntityComponentImpl_Mass::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FMeshEntityComponentImpl_Mass));
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(OverrideMaterials.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PreviousOverrideMaterials.GetAllocatedSize());
+}
+
+void FMeshEntityComponentImpl_Mass::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(OverrideMaterials);
+	Collector.AddReferencedObjects(PreviousOverrideMaterials);
 }
 
 void FMeshEntityComponentImpl_Mass::FlushCustomPrimitiveDataToScene()
@@ -356,35 +364,68 @@ bool FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(TArray<TOb
 	return bAnyExplicitOverride;
 }
 
-bool FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const
+void FMeshEntityComponentImpl_Mass::BuildVisualizationMeshFragment(TNotNull<const verse::mesh_component*> Component,
+	FMassVisualizationMeshFragment& OutFragment)
 {
-	// Mesh parameters
-	FMassVisualizationMeshFragment MeshFragment;
-	MeshFragment.HiddenInGame = Component->GetHiddenInGame();
-	MeshFragment.CastShadow = Component->GetCastShadow();
-	MeshFragment.CastShadowAsTwoSided = Component->GetCastShadowAsTwoSided();
-	MeshFragment.CastHiddenShadow = Component->GetCastHiddenShadow();
-	MeshFragment.AffectDynamicIndirectLighting = Component->GetAffectDynamicIndirectLighting();
-	MeshFragment.AffectIndirectLightingWhileHidden = Component->GetAffectIndirectLightingWhileHidden();
-	MeshFragment.ReceivesDecals = Component->GetReceivesDecals();
-	MeshFragment.TranslucencySortPriority = Component->GetTranslucencySortPriority();
-	MeshFragment.NeverDistanceCull = Component->GetNeverDistanceCull();
-	MeshFragment.CastFarShadow = Component->GetCastFarShadow();
-	MeshFragment.CastInsetShadow = Component->GetCastInsetShadow();
-	MeshFragment.CastContactShadow = Component->GetCastContactShadow();
-	MeshFragment.RenderCustomDepth = Component->GetRenderCustomDepth();
-	MeshFragment.CustomDepthStencilValue = Component->GetCustomDepthStencilValue();
-	MeshFragment.LightingChannels = Component->GetLightingChannels();
-	MeshFragment.VisibleInReflections = Component->GetVisibleInReflections();
-	MeshFragment.VisibleInRayTracing = Component->GetVisibleInRayTracing();
+	OutFragment.HiddenInGame = Component->GetHiddenInGame();
+	OutFragment.CastShadow = Component->GetCastShadow();
+	OutFragment.CastShadowAsTwoSided = Component->GetCastShadowAsTwoSided();
+	OutFragment.CastHiddenShadow = Component->GetCastHiddenShadow();
+	OutFragment.AffectDynamicIndirectLighting = Component->GetAffectDynamicIndirectLighting();
+	OutFragment.AffectIndirectLightingWhileHidden = Component->GetAffectIndirectLightingWhileHidden();
+	OutFragment.ReceivesDecals = Component->GetReceivesDecals();
+	OutFragment.TranslucencySortPriority = Component->GetTranslucencySortPriority();
+	OutFragment.NeverDistanceCull = Component->GetNeverDistanceCull();
+	OutFragment.CastFarShadow = Component->GetCastFarShadow();
+	OutFragment.CastInsetShadow = Component->GetCastInsetShadow();
+	OutFragment.CastContactShadow = Component->GetCastContactShadow();
+	OutFragment.RenderCustomDepth = Component->GetRenderCustomDepth();
+	OutFragment.CustomDepthStencilValue = Component->GetCustomDepthStencilValue();
+	OutFragment.LightingChannels = Component->GetLightingChannels();
+	OutFragment.VisibleInReflections = Component->GetVisibleInReflections();
+	OutFragment.VisibleInRayTracing = Component->GetVisibleInRayTracing();
+}
 
-	// Materials information
-	FMassOverrideMaterialsFragment OverrideMaterialsFragment;
-	GetMaterialsFromComponent(OverrideMaterialsFragment.OverrideMaterials);
+bool FMeshEntityComponentImpl_Mass::BuildOverrideMaterialsFragment(TNotNull<const verse::mesh_component*> Component,
+	FMassOverrideMaterialsFragment& OutFragment)
+{
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+	Component->GetUEMaterials(Materials);
 
 	// The component snapshot is slot-aligned and includes untouched Verse field defaults; only explicitly
 	// assigned slots become overrides.
-	const bool bHasExplicitOverrides = NullOutUnassignedDefaultMaterials(OverrideMaterialsFragment.OverrideMaterials);
+	const bool bHasExplicitOverrides = NullOutUnassignedDefaultMaterials(Materials);
+
+	OutFragment.OverrideMaterials.Reset(Materials.Num());
+	OutFragment.OverrideMaterials.Append(Materials);
+	return bHasExplicitOverrides;
+}
+
+bool FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component)
+{
+	// Mesh parameters
+	FMassVisualizationMeshFragment MeshFragment;
+	BuildVisualizationMeshFragment(Component, MeshFragment);
+
+	// Materials information
+	FMassOverrideMaterialsFragment OverrideMaterialsFragment;
+	const bool bHasExplicitOverrides = BuildOverrideMaterialsFragment(Component, OverrideMaterialsFragment);
+
+	// The fragment references the materials weakly; OverrideMaterials keeps them alive
+	TArray<TObjectPtr<UMaterialInterface>> StagedMaterials;
+	StagedMaterials.Reserve(OverrideMaterialsFragment.OverrideMaterials.Num());
+	for (const TWeakObjectPtr<UMaterialInterface>& Material : OverrideMaterialsFragment.OverrideMaterials)
+	{
+		StagedMaterials.Add(Material.Get());
+	}
+
+	// Only a real change rotates the generations: a same-value setup (any other visual property) must not drop the
+	// previous materials while the render state built from them may still be waiting for its rebuild
+	if (StagedMaterials != OverrideMaterials)
+	{
+		PreviousOverrideMaterials = MoveTemp(OverrideMaterials);
+		OverrideMaterials = MoveTemp(StagedMaterials);
+	}
 
 	// Swap replaces the value in a single archetype/chunk change on a live entity,
 	// covers the pre-creation pending composition through the same call, and absorbs same-value calls internally.
