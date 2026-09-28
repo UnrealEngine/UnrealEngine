@@ -14,10 +14,8 @@
 //    or behind a collision blocker (occluded LoS) is not perceived.
 //  - Transition: a target that starts out of view and then moves into view begins to be perceived.
 
-// CQTest is a Developer module, so AITestSuite only depends on it when bBuildDeveloperTools is set. The
-// module itself is PrecompileForTargets.Any, so it still builds into targets that clear that flag and the
-// CQTest includes have to sit inside the guard rather than above it.
-#if WITH_UNREAL_DEVELOPER_TOOLS
+// AITestSuite is PrecompileForTargets.Any, so this file also builds into targets that have no CQTest.
+#if WITH_AITESTSUITE_CQTEST
 
 #include "CQTest.h"
 #include "Components/ActorTestSpawner.h"
@@ -879,4 +877,4 @@ TEST_CLASS(FPerceptionSightCQTest, "System.AI.Perception.Sight")
 };
 
 #endif // WITH_AUTOMATION_TESTS
-#endif // WITH_UNREAL_DEVELOPER_TOOLS
+#endif // WITH_AITESTSUITE_CQTEST
