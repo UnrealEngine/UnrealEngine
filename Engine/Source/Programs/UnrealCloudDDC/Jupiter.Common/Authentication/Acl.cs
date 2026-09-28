@@ -135,6 +135,18 @@ public class AclEntry
 // ReSharper disable once ClassNeverInstantiated.Global
 public class AclPolicy
 {
+	// Keep predicate creation separate so wildcard policies do not allocate a closure.
+	private static bool HasExpectedClaim(ClaimsPrincipal user, string expectedClaim, int separatorIndex)
+	{
+		return user.HasClaim(claim =>
+		{
+			ReadOnlySpan<char> expected = expectedClaim.AsSpan();
+			ReadOnlySpan<char> name = separatorIndex < 0 ? expected : expected[..separatorIndex];
+			return claim.Type.AsSpan().Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) &&
+				(separatorIndex < 0 || claim.Value.AsSpan().Trim().Equals(expected[(separatorIndex + 1)..].Trim(), StringComparison.OrdinalIgnoreCase));
+		});
+	}
+
 	/// <summary>
 	/// Claims required to be present to be allowed to do the actions - if multiple claims are present *all* of them are required
 	/// </summary>
@@ -158,14 +170,27 @@ public class AclPolicy
 	/// </summary>
 	public AclScope? Scope { get; set; }
 
+	/// <summary>Resolves actions without collecting matched claims for diagnostics.</summary>
+	public IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger)
+	{
+		return Resolve(user, scope, logger, null);
+	}
+
 	public IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger, out List<string> matchedClaims)
 	{
 		matchedClaims = new List<string>();
+		return Resolve(user, scope, logger, matchedClaims);
+	}
 
+	private IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger, List<string>? matchedClaims)
+	{
 		if (Scope == null)
 		{
 			// if no scope is set this policy is not valid so it does nothing
-			logger.LogDebug("Scope was not set, policy \'{Name}\' is invalid.", Name);
+			if (logger.IsEnabled(LogLevel.Debug))
+			{
+				logger.LogDebug("Scope was not set, policy \'{Name}\' is invalid.", Name);
+			}
 			return Array.Empty<JupiterAclAction>();
 		}
 
@@ -177,26 +202,31 @@ public class AclPolicy
 			if (expectedClaim == "*")
 			{
 				claimFound = true;
-				logger.LogDebug("Found wildcard claim in policy \'{Name}\'.", Name);
-				matchedClaims.Add("*");
-			}
-			else if (expectedClaim.Contains('=', StringComparison.InvariantCultureIgnoreCase))
-			{
-				int separatorIndex = expectedClaim.IndexOf('=', StringComparison.InvariantCultureIgnoreCase);
-				string claimName = expectedClaim.Substring(0, separatorIndex);
-				string claimValue = expectedClaim.Substring(separatorIndex + 1);
-				if (user.HasClaim(claim => string.Equals(claim.Type.Trim(), claimName.Trim(), StringComparison.OrdinalIgnoreCase) && string.Equals(claim.Value.Trim(), claimValue.Trim(), StringComparison.OrdinalIgnoreCase)))
+				if (logger.IsEnabled(LogLevel.Debug))
 				{
-					claimFound = true;
-					logger.LogDebug("Found subset value claim {ClaimName} {ClaimValue} in policy \'{Name}\'.", claimName, claimValue, Name);
-					matchedClaims.Add($"{claimName}={claimValue}");
+					logger.LogDebug("Found wildcard claim in policy \'{Name}\'.", Name);
 				}
+				matchedClaims?.Add("*");
 			}
-			else if (user.HasClaim(claim => string.Equals(claim.Type.Trim(), expectedClaim.Trim(), StringComparison.OrdinalIgnoreCase)))
+			else
 			{
-				claimFound = true;
-				logger.LogDebug("Found exact claim match {ExpectedClaim} in policy \'{Name}\'.", expectedClaim, Name);
-				matchedClaims.Add(expectedClaim);
+				int separatorIndex = expectedClaim.IndexOf('=', StringComparison.Ordinal);
+				claimFound = HasExpectedClaim(user, expectedClaim, separatorIndex);
+				if (claimFound)
+				{
+					if (logger.IsEnabled(LogLevel.Debug))
+					{
+						if (separatorIndex >= 0)
+						{
+							logger.LogDebug("Found subset value claim {ClaimName} {ClaimValue} in policy \'{Name}\'.", expectedClaim.Substring(0, separatorIndex), expectedClaim.Substring(separatorIndex + 1), Name);
+						}
+						else
+						{
+							logger.LogDebug("Found exact claim match {ExpectedClaim} in policy \'{Name}\'.", expectedClaim, Name);
+						}
+					}
+					matchedClaims?.Add(expectedClaim);
+				}
 			}
 
 			if (!claimFound)
@@ -208,7 +238,10 @@ public class AclPolicy
 
 		if (!allClaimsFound)
 		{
-			logger.LogDebug("One or more claims was missing for policy \'{Name}\'.", Name);
+			if (logger.IsEnabled(LogLevel.Debug))
+			{
+				logger.LogDebug("One or more claims was missing for policy \'{Name}\'.", Name);
+			}
 			// one of the expected claims was not found, this policy does not apply
 			return Array.Empty<JupiterAclAction>();
 		}
@@ -221,7 +254,10 @@ public class AclPolicy
 
 			if (isMatch)
 			{
-				logger.LogDebug("Namespace scope matched for policy \'{Name}\'.", Name);
+				if (logger.IsEnabled(LogLevel.Debug))
+				{
+					logger.LogDebug("Namespace scope matched for policy \'{Name}\'.", Name);
+				}
 				namespaceFound = true;
 				break;
 			}
@@ -246,7 +282,10 @@ public class AclPolicy
 
 			if (isMatch)
 			{
-				logger.LogDebug("Bucket scope matched for policy \'{Name}\'.", Name);
+				if (logger.IsEnabled(LogLevel.Debug))
+				{
+					logger.LogDebug("Bucket scope matched for policy \'{Name}\'.", Name);
+				}
 				bucketFound = true;
 				break;
 			}
@@ -271,7 +310,10 @@ public class AclPolicy
 
 					if (isMatch)
 					{
-						logger.LogDebug("Resource scope matched for policy \'{Name}\'.", Name);
+						if (logger.IsEnabled(LogLevel.Debug))
+						{
+							logger.LogDebug("Resource scope matched for policy \'{Name}\'.", Name);
+						}
 						resourceFound = true;
 						break;
 					}
@@ -354,7 +396,10 @@ public class AclScopeEntry
 				}
 				catch (ArgumentException e)
 				{
-					logger.LogWarning("Invalid regular expression: \"{Regex}\", ignoring. Error message: {ErrorMessage} in Policy {Name}", Match, e.Message, policyName);
+					if (logger.IsEnabled(LogLevel.Warning))
+					{
+						logger.LogWarning("Invalid regular expression: \"{Regex}\", ignoring. Error message: {ErrorMessage} in Policy {Name}", Match, e.Message, policyName);
+					}
 					Regex = null;
 					// invalid regular expression, nothing is considered matching to make sure we never grant access
 					return false;
@@ -364,7 +409,10 @@ public class AclScopeEntry
 			Match match = Regex.Match(scope);
 			if (!match.Success)
 			{
-				logger.LogDebug("Regular expression: \"{Regex}\", did not match scope \"{Scope}\" for policy {Name}", Match, scope, policyName);
+				if (logger.IsEnabled(LogLevel.Debug))
+				{
+					logger.LogDebug("Regular expression: \"{Regex}\", did not match scope \"{Scope}\" for policy {Name}", Match, scope, policyName);
+				}
 
 				// regex does not match
 				return false;
@@ -376,7 +424,10 @@ public class AclScopeEntry
 			}
 			else
 			{
-				logger.LogError("Invalid regular expression: \"{Regex}\", matches more then 1 group, this is not supported. For policy {Name}", Match, policyName);
+				if (logger.IsEnabled(LogLevel.Error))
+				{
+					logger.LogError("Invalid regular expression: \"{Regex}\", matches more then 1 group, this is not supported. For policy {Name}", Match, policyName);
+				}
 
 				return false;
 			}
@@ -387,18 +438,27 @@ public class AclScopeEntry
 			bool matches;
 			if (string.Equals(value, "*", StringComparison.OrdinalIgnoreCase))
 			{
-				logger.LogDebug("Scope value \"{Scope}\" matched wildcard value \"{Value}\" in policy {Name}.", expectedScopeValue, value, policyName);
+				if (logger.IsEnabled(LogLevel.Debug))
+				{
+					logger.LogDebug("Scope value \"{Scope}\" matched wildcard value \"{Value}\" in policy {Name}.", expectedScopeValue, value, policyName);
+				}
 				matches = true;
 			}
 			else
 			{
 				matches = value.Equals(expectedScopeValue, StringComparison.OrdinalIgnoreCase);
-				logger.LogDebug("Compared values {Value0} and {Value1} with match result {Result} for policy {Name}. ", value, expectedScopeValue, matches, policyName);
+				if (logger.IsEnabled(LogLevel.Debug))
+				{
+					logger.LogDebug("Compared values {Value0} and {Value1} with match result {Result} for policy {Name}. ", value, expectedScopeValue, matches, policyName);
+				}
 			}
 
 			if (Not && matches)
 			{
-				logger.LogDebug("Scope value \"{Scope}\" was a match for value \"{Value}\" in policy {Name}. This was a inverted operation to this is not considered a match.", expectedScopeValue, value, policyName);
+				if (logger.IsEnabled(LogLevel.Debug))
+				{
+					logger.LogDebug("Scope value \"{Scope}\" was a match for value \"{Value}\" in policy {Name}. This was a inverted operation to this is not considered a match.", expectedScopeValue, value, policyName);
+				}
 
 				// this matched, and we have the Not flag set, meaning this should never match thus this scope is not valid
 				return false;
@@ -406,7 +466,10 @@ public class AclScopeEntry
 
 			if (matches)
 			{
-				logger.LogDebug("Scope value \"{Scope}\" was a match for value \"{Value}\" in policy {Name}.", expectedScopeValue, value, policyName);
+				if (logger.IsEnabled(LogLevel.Debug))
+				{
+					logger.LogDebug("Scope value \"{Scope}\" was a match for value \"{Value}\" in policy {Name}.", expectedScopeValue, value, policyName);
+				}
 
 				// if we find a match we can stop now, otherwise we try all other values
 				return matches;
@@ -415,13 +478,19 @@ public class AclScopeEntry
 
 		if (Not)
 		{
-			logger.LogDebug("No values matched scope \"{Scope}\" in policy {Name}. This was a inverted operation so is considered a match.", expectedScopeValue, policyName);
+			if (logger.IsEnabled(LogLevel.Debug))
+			{
+				logger.LogDebug("No values matched scope \"{Scope}\" in policy {Name}. This was a inverted operation so is considered a match.", expectedScopeValue, policyName);
+			}
 
 			// no match found, that means this policy applies if the Not flag is set
 			return true;
 		}
 
-		logger.LogDebug("No values matched scope \"{Scope}\" in policy {Name}.", expectedScopeValue, policyName);
+		if (logger.IsEnabled(LogLevel.Debug))
+		{
+			logger.LogDebug("No values matched scope \"{Scope}\" in policy {Name}.", expectedScopeValue, policyName);
+		}
 		return false;
 	}
 }
