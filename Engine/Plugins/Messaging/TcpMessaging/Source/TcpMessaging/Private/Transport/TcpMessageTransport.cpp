@@ -134,7 +134,12 @@ bool FTcpMessageTransport::TransportMessage(const TSharedRef<IMessageContext, ES
 		}
 		else
 		{
-			NodeConnectionMap.Remove(UpdateInfo.NodeId);
+			// Only drop the route if the closing connection is still the one serving this node, as a reconnect replaces it first.
+			const TSharedPtr<FTcpMessageTransportConnection>* MappedConnection = NodeConnectionMap.Find(UpdateInfo.NodeId);
+			if (MappedConnection && *MappedConnection == UpdateInfo.Connection.Pin())
+			{
+				NodeConnectionMap.Remove(UpdateInfo.NodeId);
+			}
 		}
 	}
 
@@ -293,8 +298,14 @@ void FTcpMessageTransport::HandleConnectionStateChanged(TSharedPtr<FTcpMessageTr
 	const FIPv4Endpoint RemoteEndpoint = Connection->GetRemoteEndpoint();
 	const FTcpMessageTransportConnection::EConnectionState State = Connection->GetConnectionState();
 
+	// A reconnecting peer keeps its node id, so the whole ownership transition is serialised: discovery by a replacement connection must not interleave with the loss
+	// report from the connection it replaced, or forgetting the node would unregister the live connection and permanently sever the link to that peer.
+	FScopeLock Lock(&NodeOwningConnectionsCS);
+
 	if (State == FTcpMessageTransportConnection::STATE_Connected)
 	{
+		NodeOwningConnections.Add(NodeId, Connection);
+
 		NodeConnectionMapUpdates.Enqueue(FNodeConnectionMapUpdate(true, NodeId, TWeakPtr<FTcpMessageTransportConnection>(Connection)));
 		TransportHandler->DiscoverTransportNode(NodeId);
 
@@ -302,6 +313,15 @@ void FTcpMessageTransport::HandleConnectionStateChanged(TSharedPtr<FTcpMessageTr
 	}
 	else if (NodeId.IsValid())
 	{
+		const TWeakPtr<FTcpMessageTransportConnection>* OwningConnection = NodeOwningConnections.Find(NodeId);
+		if (!OwningConnection || OwningConnection->Pin() != Connection)
+		{
+			UE_LOGF(LogTcpMessaging, Log, "Closed stale connection '%ls' for node '%ls', which has already reconnected.", *RemoteEndpoint.ToString(), *NodeId.ToString());
+			return;
+		}
+
+		NodeOwningConnections.Remove(NodeId);
+
 		UE_LOGF(LogTcpMessaging, Log, "Lost node '%ls' on connection '%ls'...", *NodeId.ToString(), *RemoteEndpoint.ToString());
 
 		NodeConnectionMapUpdates.Enqueue(FNodeConnectionMapUpdate(false, NodeId, TWeakPtr<FTcpMessageTransportConnection>(Connection)));

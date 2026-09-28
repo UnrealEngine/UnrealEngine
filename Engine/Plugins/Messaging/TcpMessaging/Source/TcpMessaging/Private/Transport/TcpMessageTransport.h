@@ -114,7 +114,13 @@ private:
 
 	/** Holds a queue of changes to NodeConnectionMap. */
 	TQueue<FNodeConnectionMapUpdate, EQueueMode::Mpsc> NodeConnectionMapUpdates;
-	
+
+	/** Tracks the connection currently serving each node, so a closing connection cannot forget a node that has already reconnected. */
+	TMap<FGuid, TWeakPtr<FTcpMessageTransportConnection>> NodeOwningConnections;
+
+	/** Serialises node ownership transitions, which are driven from each connection's own thread. */
+	FCriticalSection NodeOwningConnectionsCS;
+
 	/** Holds a queue of pending connections. */
 	TQueue<TSharedPtr<FTcpMessageTransportConnection>, EQueueMode::Mpsc> PendingConnections;
 
