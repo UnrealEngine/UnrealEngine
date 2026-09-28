@@ -885,18 +885,9 @@ void FSlateRHIRenderer::OnWindowDestroyed(const TSharedRef<SWindow>& InWindow)
 	}
 }
 
-// Limited platform support for HDR UI composition
-bool SupportsCompositeUIWithSceneHDR(const EShaderPlatform Platform)
-{
-	return RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform);
-}
-
 bool CompositeUIWithSceneHDR()
 {
-	return GRHISupportsHDROutput
-		&& RHISupportsVolumeTextureRendering(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel))
-		&& SupportsCompositeUIWithSceneHDR(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel))
-		&& CVarUICompositeMode.GetValueOnAnyThread() != 0;
+	return GRHISupportsHDROutput && CVarUICompositeMode.GetValueOnAnyThread() != 0;
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCompositeShaderCommonParameters, )
@@ -930,11 +921,6 @@ public:
 	FCompositeShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
 		: FGlobalShader(Initializer)
 	{}
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return SupportsCompositeUIWithSceneHDR(Parameters.Platform);
-	}
 };
 
 class FCompositePS : public FCompositeShader
