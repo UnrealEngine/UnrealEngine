@@ -27,9 +27,19 @@ public:
 
 	static UE_API bool ShouldCompileVerseOnAssetEditorSave();
 
+	/** The selected Verse editor's IVerseEditorAccessor::GetFName(); None means Default. */
+	static UE_API FName GetPreferredVerseEditor();
+	/** Set and save the Verse editor preference. Prefer ISolarisEditorModule::SetPreferredVerseEditor, which validates the name. */
+	static UE_API void SetPreferredVerseEditor(FName EditorId);
+	static UE_API FName GetPreferredVerseEditorPropertyName();
+
 private:
 	UPROPERTY(config, EditAnywhere, Category = Code, meta = (DisplayName = "Use Insiders Version of VSCode (if available)"))
 	bool bUseInsidersVSCodeIfAvailable = false;
+
+	/** Which editor opens .verse files. Default = the Custom Command Line (Verse Scripting settings) if one is set, otherwise Visual Studio Code. */
+	UPROPERTY(config, EditAnywhere, Category = Code, meta = (DisplayName = "Verse Editor"))
+	FName PreferredVerseEditor;
 
 	/** While enabled, the manual Compile Verse button is hidden from the asset editors. */
 	UPROPERTY(config, EditAnywhere, Category = Code, meta = (DisplayName = "Compile Verse on Asset Editor Save", ConfigRestartRequired = true))

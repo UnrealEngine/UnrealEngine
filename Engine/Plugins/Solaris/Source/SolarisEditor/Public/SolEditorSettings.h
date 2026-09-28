@@ -77,6 +77,9 @@ public:
 
 	static UE_API bool BuildCustomScriptEditorCommandLine(const FString& InFilePath, const int32 InLine, const int32 InCharacter, bool& bIsURL, FString& Command, FString& Args);
 
+	/** True if the user has set a Custom Script Editor Command Line. */
+	static UE_API bool HasCustomScriptEditorCommandLine();
+
 private:
 	UPROPERTY(EditAnywhere, config, Category = Notifications, meta = (DisplayName = "Prompt for Rebuild on Failed Build"))
 	uint32 bPromptForRetryOnFailedBuild : 1;
@@ -88,7 +91,7 @@ private:
 	UPROPERTY(config, EditAnywhere, Category = Scripts, meta = (DisplayName = "Script Template Directories"))
 	TArray<FDirectoryPath> ScriptTemplateDirectories;
 
-	UPROPERTY(config, EditAnywhere, Category = Scripts, meta = (DisplayName = "Custom script edtior command line", ToolTip = "The following parameters will be replaced at calltime: %file% %line% %column%"))
+	UPROPERTY(config, EditAnywhere, Category = Scripts, meta = (DisplayName = "Custom script edtior command line", ToolTip = "Used when Editor Preferences > Content Editors > Verse > Verse Editor is 'Custom Command Line', or 'Default' while this is set. The following parameters will be replaced at calltime: %file% %line% %column%"))
 	FString CustomScriptEditorCommandLine;
 
 	TArray<FString> NativeScriptTemplateDirectories;

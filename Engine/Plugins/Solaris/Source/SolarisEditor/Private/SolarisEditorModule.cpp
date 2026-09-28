@@ -30,6 +30,9 @@
 #include "VerseStringCustomizations.h"
 #include "VerseTemplateDescriptor.h"
 #include "VerseEditorSettings.h"
+#include "IVerseEditorAccessor.h"
+#include "VerseEditorAccessors.h"
+#include "VerseEditorSettingsDetails.h"
 
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMPackageName.h"
@@ -2022,6 +2025,10 @@ private:
 	virtual bool WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const override;
 	virtual FPreBuildScriptsEvent& OnPreBuildScripts() override { return OnPreBuildScriptsEvent; }
 	virtual FOnBuildScriptsButtonPressed& OnBuildScriptsButtonPressed() override { return OnBuildScriptsButtonPressedEvent; }
+	virtual TArray<IVerseEditorAccessor*> GetVerseEditorAccessors() const override;
+	virtual IVerseEditorAccessor* GetActiveVerseEditorAccessor() const override;
+	virtual bool SetPreferredVerseEditor(FName EditorId) override;
+	virtual FVerseEditorOpenResult GetLastVerseFileOpenResult() const override { return LastVerseFileOpenResult; }
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& Name) override;
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& Name) override;
 	//~ End ISolarisEditorModule interface
@@ -2033,6 +2040,10 @@ private:
 	//~ End IPIEAuthorizer interface
 	
 	bool OpenVSCodeWithArguments(const TArray<FString> InArguments) const;
+	/** Open a file in VS Code with the project workspace. Backs FVisualStudioCodeVerseEditorAccessor. */
+	bool OpenVerseFileInVSCode(const FString& InFilePath, const int32 InLine, const int32 InCharacter) const;
+	IVerseEditorAccessor* FindVerseEditorAccessor(FName EditorId) const;
+	IVerseEditorAccessor* GetDefaultVerseEditorAccessor() const;
 	void GetVSCodeInstallerInfo(FVisualStudioCodeInstallerInfo& OutInfo) const;
 
 	/** 
@@ -2088,6 +2099,11 @@ private:
 
 	FPreBuildScriptsEvent OnPreBuildScriptsEvent;
 	FOnBuildScriptsButtonPressed OnBuildScriptsButtonPressedEvent;
+	TUniquePtr<FVisualStudioCodeVerseEditorAccessor> VSCodeVerseEditorAccessor;
+	TUniquePtr<FCustomCommandLineVerseEditorAccessor> CustomCommandLineVerseEditorAccessor;
+	mutable FVerseEditorOpenResult LastVerseFileOpenResult;
+	/** The "preferred editor is missing" warning is logged once per session, not on every open. */
+	mutable bool bWarnedMissingPreferredVerseEditor = false;
 
 	mutable bool bGeneratedProjectFilesStale = true;
 	
@@ -2116,6 +2132,14 @@ void FSolarisEditorModule::StartupModule()
 	SetContentBrowserIntegrationEnabled(true);
 
 	IModularFeatures::Get().RegisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
+
+	// Built-in Verse editors. Other plugins register their own IVerseEditorAccessor; the user picks one in
+	// Editor Preferences > Content Editors > Verse.
+	VSCodeVerseEditorAccessor = MakeUnique<FVisualStudioCodeVerseEditorAccessor>(
+		[this](const FString& FilePath, int32 Line, int32 Column) { return OpenVerseFileInVSCode(FilePath, Line, Column); });
+	CustomCommandLineVerseEditorAccessor = MakeUnique<FCustomCommandLineVerseEditorAccessor>();
+	IModularFeatures::Get().RegisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), VSCodeVerseEditorAccessor.Get());
+	IModularFeatures::Get().RegisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), CustomCommandLineVerseEditorAccessor.Get());
 
 ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 
@@ -2206,6 +2230,8 @@ ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(NAME_Vector, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSpatialVectorCustomization::MakeInstance<FVector>), MakeShared<FSpatialVectorPropertyTypeIdentifier>());
 	PropertyModule.RegisterCustomPropertyTypeLayout(NAME_Vector3d, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSpatialVectorCustomization::MakeInstance<FVector3d>), MakeShared<FSpatialVectorPropertyTypeIdentifier>());
+
+	PropertyModule.RegisterCustomClassLayout(FName("VerseEditorSettings"), FOnGetDetailCustomizationInstance::CreateStatic(&FVerseEditorSettingsDetails::MakeInstance));
 
 	PropertyModule.NotifyCustomizationModuleChanged();
 
@@ -2401,10 +2427,15 @@ void FSolarisEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FName("VerseRotation"));
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FName("SpatialMath_vector3"));
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FName("VerseStringProperty"));
+		PropertyModule.UnregisterCustomClassLayout(FName("VerseEditorSettings"));
 
 		PropertyModule.NotifyCustomizationModuleChanged();
 	}
 	IModularFeatures::Get().UnregisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
+	IModularFeatures::Get().UnregisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), VSCodeVerseEditorAccessor.Get());
+	IModularFeatures::Get().UnregisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), CustomCommandLineVerseEditorAccessor.Get());
+	VSCodeVerseEditorAccessor.Reset();
+	CustomCommandLineVerseEditorAccessor.Reset();
 
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
 	{
@@ -2606,6 +2637,11 @@ bool FSolarisEditorModule::OpenCurrentVSCodeWorkspace() const
 
 bool FSolarisEditorModule::EditVerseFile(const FString& InFilePath, const int32 InLine, const int32 InCharacter) const
 {
+	LastVerseFileOpenResult = FVerseEditorOpenResult();
+	LastVerseFileOpenResult.FilePath = InFilePath;
+	LastVerseFileOpenResult.Line = InLine;
+	LastVerseFileOpenResult.Column = InCharacter;
+
 	if (!USolEditorSanitizationSettings::IsPathValid(InFilePath))
 	{
 		UE_LOGF(LogSolarisEditor, Log, "Failed to open verse file: path '%ls' did not pass sanitization check.", *InFilePath);
@@ -2618,24 +2654,42 @@ bool FSolarisEditorModule::EditVerseFile(const FString& InFilePath, const int32 
 		return false;
 	}
 
-	// Do we have a custom verse editor registered in the Solaris user settings?
-	bool bIsURL;
-	FString Command;
-	FString Arguments;
-	if (USolEditorUserSettings::BuildCustomScriptEditorCommandLine(InFilePath, InLine, InCharacter, bIsURL, Command, Arguments))
+	// The user's chosen editor (Editor Preferences > Content Editors > Verse), else the default.
+	IVerseEditorAccessor* Accessor = GetActiveVerseEditorAccessor();
+	if (Accessor && Accessor->OpenFileAtLine(InFilePath, InLine, InCharacter))
 	{
-		if (bIsURL && FPlatformProcess::CanLaunchURL(*Command))
-		{
-			FPlatformProcess::LaunchURL(*Command, nullptr, nullptr);
-		}
-		else
-		{
-			FProcHandle ProcessHandle = FPlatformProcess::CreateProc(*Command, *Arguments, true, false, false, nullptr, 0, nullptr, nullptr);
-		}
-
+		LastVerseFileOpenResult.EditorId = Accessor->GetFName();
+		LastVerseFileOpenResult.bSucceeded = true;
 		return true;
 	}
 
+	// Same chain as before editors were selectable: a failed editor falls back to VS Code, then to the OS.
+	if (Accessor != VSCodeVerseEditorAccessor.Get() && VSCodeVerseEditorAccessor)
+	{
+		UE_LOGF(LogSolarisEditor, Warning, "Verse editor '%ls' could not open '%ls'; trying Visual Studio Code.",
+			Accessor ? *Accessor->GetFName().ToString() : TEXT("<none>"), *InFilePath);
+		if (VSCodeVerseEditorAccessor->OpenFileAtLine(InFilePath, InLine, InCharacter))
+		{
+			LastVerseFileOpenResult.EditorId = VSCodeVerseEditorAccessor->GetFName();
+			LastVerseFileOpenResult.bSucceeded = true;
+			return true;
+		}
+	}
+
+	FString PlatformFilePath = InFilePath;
+	FPaths::MakePlatformFilename(PlatformFilePath);
+	if (FPlatformProcess::LaunchFileInDefaultExternalApplication(*PlatformFilePath))
+	{
+		LastVerseFileOpenResult.bSucceeded = true;
+		LastVerseFileOpenResult.bUsedOsFallback = true;
+		return true;
+	}
+
+	return false;
+}
+
+bool FSolarisEditorModule::OpenVerseFileInVSCode(const FString& InFilePath, const int32 InLine, const int32 InCharacter) const
+{
 	// Make sure we have a current project before we launch VSCode
 	if (bGeneratedProjectFilesStale
 		|| !FPaths::FileExists(FULangConversionUtils::ULangStrToFString(GetProjectFilePath()))
@@ -2649,7 +2703,7 @@ bool FSolarisEditorModule::EditVerseFile(const FString& InFilePath, const int32 
 	FPaths::MakePlatformFilename(PlatformFilePath);
 
 	// Try launching VSCode and nav to the specified workspace and line
-	Arguments = FString::Printf(TEXT("--disable-workspace-trust -g \"%s\""), *PlatformFilePath);
+	FString Arguments = FString::Printf(TEXT("--disable-workspace-trust -g \"%s\""), *PlatformFilePath);
 	if (InLine > 0)
 	{
 		Arguments.Append(FString::Printf(TEXT(":%d:%d"), InLine, InCharacter));
@@ -2658,18 +2712,72 @@ bool FSolarisEditorModule::EditVerseFile(const FString& InFilePath, const int32 
 	{
 		Arguments.InsertAt(0, FString::Printf(TEXT("\"%s\" "), *SolarisEditor->VSCodeWorkspaceFilePath));
 	}
-	
-	if (OpenVSCodeWithArguments({ Arguments }))
+
+	return OpenVSCodeWithArguments({ Arguments });
+}
+
+TArray<IVerseEditorAccessor*> FSolarisEditorModule::GetVerseEditorAccessors() const
+{
+	return IModularFeatures::Get().GetModularFeatureImplementations<IVerseEditorAccessor>(IVerseEditorAccessor::GetModularFeatureName());
+}
+
+IVerseEditorAccessor* FSolarisEditorModule::FindVerseEditorAccessor(const FName EditorId) const
+{
+	for (IVerseEditorAccessor* Accessor : GetVerseEditorAccessors())
 	{
-		return true; 
+		if (Accessor->GetFName() == EditorId)
+		{
+			return Accessor;
+		}
+	}
+	return nullptr;
+}
+
+IVerseEditorAccessor* FSolarisEditorModule::GetDefaultVerseEditorAccessor() const
+{
+	if (IVerseEditorAccessor* Accessor = FindVerseEditorAccessor(GetDefaultVerseEditorId()))
+	{
+		return Accessor;
+	}
+	return VSCodeVerseEditorAccessor.Get();
+}
+
+IVerseEditorAccessor* FSolarisEditorModule::GetActiveVerseEditorAccessor() const
+{
+	// Looked up on every call rather than cached, so it does not matter when (or whether) the plugin that
+	// provides the preferred editor loads.
+	const FName Preferred = UVerseEditorSettings::GetPreferredVerseEditor();
+	if (Preferred.IsNone())
+	{
+		return GetDefaultVerseEditorAccessor();
 	}
 
-	if (FPlatformProcess::LaunchFileInDefaultExternalApplication(*PlatformFilePath))
+	IVerseEditorAccessor* Accessor = FindVerseEditorAccessor(Preferred);
+	if (Accessor && Accessor->IsAvailable())
 	{
-		return true;
+		return Accessor;
 	}
 
-	return false;
+	if (!bWarnedMissingPreferredVerseEditor)
+	{
+		bWarnedMissingPreferredVerseEditor = true;
+		UE_LOGF(LogSolarisEditor, Warning, "Preferred Verse editor '%ls' is %ls; using the default Verse editor instead.",
+			*Preferred.ToString(), Accessor ? TEXT("unavailable") : TEXT("not registered (is the plugin that provides it enabled?)"));
+	}
+	return GetDefaultVerseEditorAccessor();
+}
+
+bool FSolarisEditorModule::SetPreferredVerseEditor(const FName EditorId)
+{
+	if (!EditorId.IsNone() && !FindVerseEditorAccessor(EditorId))
+	{
+		UE_LOGF(LogSolarisEditor, Error, "Cannot select Verse editor '%ls': no Verse editor with that name is registered.", *EditorId.ToString());
+		return false;
+	}
+
+	UVerseEditorSettings::SetPreferredVerseEditor(EditorId);
+	bWarnedMissingPreferredVerseEditor = false;
+	return true;
 }
 
 bool FSolarisEditorModule::MergeVerseFileInVSCode(const FString& InFilePath, const FString& InBasePath, const FString& InMinePath, const FString& InTheirsPath) const

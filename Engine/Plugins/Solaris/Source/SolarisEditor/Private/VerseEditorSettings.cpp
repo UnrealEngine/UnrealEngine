@@ -48,4 +48,22 @@ bool UVerseEditorSettings::ShouldCompileVerseOnAssetEditorSave()
 	return GetDefault<UVerseEditorSettings>()->bCompileVerseOnAssetEditorSave;
 }
 
+FName UVerseEditorSettings::GetPreferredVerseEditor()
+{
+	return GetDefault<UVerseEditorSettings>()->PreferredVerseEditor;
+}
+
+void UVerseEditorSettings::SetPreferredVerseEditor(FName EditorId)
+{
+	UVerseEditorSettings* Settings = GetMutableDefault<UVerseEditorSettings>();
+	Settings->PreferredVerseEditor = EditorId;
+	Settings->PostEditChange();
+	Settings->SaveConfig();
+}
+
+FName UVerseEditorSettings::GetPreferredVerseEditorPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UVerseEditorSettings, PreferredVerseEditor);
+}
+
 #undef LOCTEXT_NAMESPACE

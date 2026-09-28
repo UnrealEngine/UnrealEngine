@@ -53,6 +53,7 @@ public class SolarisEditor : ModuleRules
 				"ContentBrowserFileDataSource",
 				"ContentBrowserAssetDataSource",
 				"DetailCustomizations",
+				"PropertyEditor",
 				"DeveloperSettings",
 				"LevelEditor",
 				"Localization",

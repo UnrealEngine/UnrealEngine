@@ -8,8 +8,10 @@
 #include "IVersaTilesIde.h"
 #include "uLang/VerseLocalizationGen.h"
 #include "Async/Future.h"
+#include "VerseEditorOpenResult.h"
 
 class IPlugin;
+class IVerseEditorAccessor;
 class SVerseExplorer;
 class UVerseClass;
 
@@ -80,7 +82,7 @@ public:
 	virtual bool GetHasEpicDeveloperPermission() const = 0;
 
 	/**
-	 * Open a verse file in the preferred editor
+	 * Open a verse file in the user's preferred Verse editor (see IVerseEditorAccessor)
 	 */
 	virtual bool EditVerseFile(const FString& InFilePath, const int32 InLine = 0, const int32 InCharacter = 0) const = 0;
 
@@ -191,6 +193,24 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE(FOnBuildScriptsButtonPressed)
 	virtual FOnBuildScriptsButtonPressed& OnBuildScriptsButtonPressed() = 0;
+
+	/** Every registered Verse editor (see IVerseEditorAccessor), in registration order. */
+	virtual TArray<IVerseEditorAccessor*> GetVerseEditorAccessors() const = 0;
+
+	/**
+	 * The editor EditVerseFile would use right now: the preferred one (Editor Preferences > Content Editors > Verse)
+	 * if it is registered and available, otherwise the default.
+	 */
+	virtual IVerseEditorAccessor* GetActiveVerseEditorAccessor() const = 0;
+
+	/**
+	 * Select the preferred Verse editor by IVerseEditorAccessor::GetFName() and save the setting.
+	 * NAME_None selects the default. Returns false, changing nothing, if no registered editor has that name.
+	 */
+	virtual bool SetPreferredVerseEditor(FName EditorId) = 0;
+
+	/** Outcome of the most recent EditVerseFile call. */
+	virtual FVerseEditorOpenResult GetLastVerseFileOpenResult() const = 0;
 
 	UE_DEPRECATED(5.5, "Use SetCurrentProject instead.")
 	void SetCurrentProjectName(const FString& ProjectName) { SetCurrentProject(ProjectName); }

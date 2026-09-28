@@ -157,6 +157,11 @@ void USolEditorUserSettings::ResetVerseExplorerExpansionState()
 	Settings->SaveConfig();
 }
 
+bool USolEditorUserSettings::HasCustomScriptEditorCommandLine()
+{
+	return !GetDefault<USolEditorUserSettings>()->CustomScriptEditorCommandLine.TrimStartAndEnd().IsEmpty();
+}
+
 bool USolEditorUserSettings::BuildCustomScriptEditorCommandLine(const FString& InFilePath, const int32 InLine, const int32 InCharacter, bool& bIsURL, FString& Command, FString& Args)
 {
 	FString CustomCommandLine = GetDefault<USolEditorUserSettings>()->CustomScriptEditorCommandLine;
