@@ -1094,6 +1094,19 @@ UBA_EXPORT ssize_t UBA_WRAPPER(readlinkat)(int dirfd, const char* pathname, char
 		case SharedReadlinkAction::Passthrough:
 			break;
 		}
+		// Use the resolved directory, preserving symlink/.. traversal for the kernel.
+		StringBuffer<PATH_MAX> absolute;
+		if (*resolvedPath && *resolvedPath != '/')
+		{
+			size_t length = strlen(resolvedPath);
+			if (g_virtualWorkingDir.count + length >= absolute.capacity)
+			{
+				errno = ENAMETOOLONG;
+				return -1;
+			}
+			resolvedPath = absolute.Append(g_virtualWorkingDir).Append(resolvedPath, length).data;
+		}
+		return Real_readlinkat(errno, AT_FDCWD, resolvedPath, buf, bufsiz);
 	}
 
 	UBA_ASSERTF(!g_runningRemote, TC("readlinkat: dirfd=%d not in g_fileHandles, path='%s' cwd='%s'"), dirfd, pathname, g_virtualWorkingDir.data);

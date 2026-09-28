@@ -77,6 +77,10 @@ namespace uba
 	VN(FortifiedReadlink, TC("mkdir=chkdir symlink=/missing-target,chkdir/link readlinkchk=chkdir/link,/missing-target"))
 	VN(ProcFdReadlink, TC("write=file,payload mkdir=dir procfdlink=file procfdlink=dir"))
 	VN(ProcFdReadlinkInput, TC("write=file,payload mkdir=dir"), TC("procfdlink=file procfdlink=dir"))
+	VN(ReadlinkatProcAbsolute, TC("readlinkatproc=absolute"))
+	VN(ReadlinkatProcCwd, TC("readlinkatproc=cwd"))
+	VN(ReadlinkatProcDirfd, TC("readlinkatproc=dirfd"))
+	VN(ReadlinkatProcRootfd, TC("readlinkatproc=rootfd"))
 	#endif
 	#if PLATFORM_LINUX
 	VN(ParentDeathOwner, TC("parentdeathowner=1"))

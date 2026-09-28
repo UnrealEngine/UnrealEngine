@@ -1207,6 +1207,53 @@ static int VRunVerb(const char* arg)
 		return strcmp(buf, expect) == 0 ? 0 : VErr("readlink %s got=%s want=%s", p, buf, expect);
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"readlinkatproc"))
+	{
+		char expected[256] = {};
+		ssize_t length = readlink("/proc/self/ns/mnt", expected, sizeof(expected));
+		if (length <= 0) return VErr("readlinkatproc reference");
+		int fd = -1;
+		const char* prefix = "/proc/";
+		if (!strcmp(v, "cwd"))
+		{
+			if (chdir("/proc")) return VErr("readlinkatproc chdir");
+			fd = AT_FDCWD;
+			prefix = "";
+		}
+		else if (strcmp(v, "absolute"))
+		{
+			bool root = !strcmp(v, "rootfd");
+			fd = open(root ? "/" : "/proc", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+			if (fd < 0) return VErr("readlinkatproc open");
+			prefix = root ? "proc/" : "";
+		}
+		auto fail = [&](const char* path, ssize_t result) { if (fd >= 0) close(fd); return VErr("readlinkatproc %s: %s returned %zd", v, path, result); };
+		const char* leaves[] = { "self/ns/mnt", "self/cmdline", "self/uba_missing_readlink", "self/root/../proc/self/ns/mnt" };
+		for (int i = 0; i != 4; ++i)
+			for (size_t size : {size_t(0), size_t(1), size_t(4), sizeof(expected)})
+				for (bool fortified : {false, true})
+				{
+					char path[128], buffer[256];
+					snprintf(path, sizeof(path), "%s%s", prefix, leaves[i]);
+					memset(buffer, 'Z', sizeof(buffer));
+					ssize_t result = fortified ? __readlinkat_chk(fd, path, buffer, size, sizeof(buffer)) : readlinkat(fd, path, buffer, size);
+					size_t count = 0;
+					if (!size || i == 1 || i == 2)
+					{
+						int error = !size || i == 1 ? EINVAL : ENOENT;
+						if (result != -1 || errno != error) return fail(path, result);
+					}
+					else
+					{
+						count = size < size_t(length) ? size : size_t(length);
+						if (result != ssize_t(count) || memcmp(buffer, expected, count)) return fail(path, result);
+					}
+					for (size_t j = count; j != sizeof(buffer); ++j)
+						if (buffer[j] != 'Z') return fail(path, result);
+				}
+		if (fd >= 0) close(fd);
+		return 0;
+	}
 	if (VEq(arg,nL,"procfdlink"))
 	{
 		int fd = open(v, O_RDONLY | O_CLOEXEC);
