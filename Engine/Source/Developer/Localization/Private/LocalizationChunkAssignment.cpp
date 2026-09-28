@@ -3,13 +3,12 @@
 #include "LocalizationChunkAssignment.h"
 
 #include "Containers/Set.h"
+#include "HAL/PlatformMisc.h"
 #include "Internationalization/Internationalization.h"
 #include "LocalizationChunkDataGenerator.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
-#include "Misc/Char.h"
 #include "Misc/CommandLine.h"
-#include "Misc/CString.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -24,35 +23,21 @@ static inline const TCHAR* ProjectPackagingConfigSection = TEXT("/Script/UnrealE
 
 int32 ResolveContainerChunkId(const FString& ContainerName, const TMap<FString, int32>& NamedChunkNameToId)
 {
-	// RightChop(8) below assumes an 8-char "pakchunk" prefix; reject a non-prefixed name explicitly rather
-	// than silently truncating it into a bogus lookup key.
-	if (!ContainerName.StartsWith(TEXT("pakchunk")))
+	const int32 ChunkId = FPlatformMisc::GetPakchunkIndexFromPakFile(ContainerName, [&NamedChunkNameToId](FStringView NamedChunk)
 	{
-		UE_LOGF(LogLocalizationChunking, Warning, "Container '%ls' is not 'pakchunk'-prefixed; cannot resolve a chunk id.", *ContainerName);
-		return INDEX_NONE;
+		if (const int32* FoundChunk = NamedChunkNameToId.Find(FString(NamedChunk)))
+		{
+			return *FoundChunk;
+		}
+		return static_cast<int32>(INDEX_NONE);
+	});
+
+	if (ChunkId == INDEX_NONE)
+	{
+		UE_LOGF(LogLocalizationChunking, Warning, "Could not resolve a chunk id for container '%ls'; skipping.", *ContainerName);
 	}
 
-	const FString Identifier = ContainerName.RightChop(8); // strip "pakchunk" prefix
-	if (Identifier.Len() > 0 && FChar::IsDigit(Identifier[0]))
-	{
-		return FCString::Atoi(*Identifier);
-	}
-	if (const int32* Found = NamedChunkNameToId.Find(Identifier))
-	{
-		return *Found;
-	}
-	for (const TCHAR* Marker : { TEXT("ondemand"), TEXT("optional") })
-	{
-		if (Identifier.EndsWith(Marker))
-		{
-			if (const int32* Found = NamedChunkNameToId.Find(Identifier.LeftChop(FCString::Strlen(Marker))))
-			{
-				return *Found;
-			}
-		}
-	}
-	UE_LOGF(LogLocalizationChunking, Warning, "Could not resolve a chunk id for container '%ls'; skipping.", *ContainerName);
-	return INDEX_NONE;
+	return ChunkId;
 }
 
 int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& ProjectName, const TMap<FString, TArray<FName>>& ChunkPackages, const TMap<FString, int32>& NamedChunkNameToId, const FConfigFile& GameConfig)

@@ -26,16 +26,17 @@ TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform::Misc",
 	{
 		// Preserve any binding the running process already installed (e.g. the asset
 		// manager binds this in game/editor contexts) and restore it on section exit.
-		TDelegate<int32(const FString&)> PreviousDelegate = MoveTemp(FCoreDelegates::PakChunkIdOverrideDelegate);
+		TDelegate<int32(const FString&)> PreviousDelegate;
+		Swap(PreviousDelegate, FCoreDelegates::PakChunkIdOverrideDelegate);
 		ON_SCOPE_EXIT
 		{
-			FCoreDelegates::PakChunkIdOverrideDelegate = MoveTemp(PreviousDelegate);
+			Swap(FCoreDelegates::PakChunkIdOverrideDelegate, PreviousDelegate);
 		};
 
 		FCoreDelegates::PakChunkIdOverrideDelegate.BindLambda([](const FString& InPakchunkName)
-			{
-				return InPakchunkName == TEXT("Test") ? 13 : INDEX_NONE;
-			});
+		{
+			return InPakchunkName == TEXT("Test") ? 13 : INDEX_NONE;
+		});
 
 		// Undelimited named chunk.
 		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Test-Windows")));
@@ -52,6 +53,35 @@ TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform::Misc",
 		// Numeric identifiers never consult the lookup, including with markers.
 		CHECK(7 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("7-Windows")));
 		CHECK(7 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("7optional-Windows")));
+	}
+
+	SECTION("Parse named pakchunk index with an explicit resolver")
+	{
+		TDelegate<int32(const FString&)> PreviousDelegate;
+		Swap(PreviousDelegate, FCoreDelegates::PakChunkIdOverrideDelegate);
+		ON_SCOPE_EXIT
+		{
+			Swap(FCoreDelegates::PakChunkIdOverrideDelegate, PreviousDelegate);
+		};
+
+		// The explicit resolver must be used instead of the process-wide delegate.
+		FCoreDelegates::PakChunkIdOverrideDelegate.BindLambda([](const FString& InPakchunkName)
+		{
+			return 99;
+		});
+
+		auto Resolver = [](FStringView InPakchunkName)
+		{
+			return InPakchunkName == TEXTVIEW("Test") ? 13 : INDEX_NONE;
+		};
+
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Test"), Resolver));
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testondemand"), Resolver));
+		// A postfix after the first delimiter is dropped before the name is resolved.
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testondemand-epic"), Resolver));
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testondemand-high-Windows"), Resolver));
+		CHECK(INDEX_NONE == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("BattleRoyale"), Resolver));
+		CHECK(100 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("100fatiad-Windows"), Resolver));
 	}
 }
 

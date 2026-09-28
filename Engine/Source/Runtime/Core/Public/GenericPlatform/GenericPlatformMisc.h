@@ -13,6 +13,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/ExternalProfilerConfig.h"
+#include "Templates/FunctionFwd.h"
 #include "UObject/CoreReflectedTypeAccessors.h"
 
 #if PLATFORM_CPU_X86_FAMILY
@@ -2019,7 +2020,21 @@ public:
 
 	static CORE_API FStringView GetPakFilenamePrefix();
 
+	/**
+	 * Returns the pakchunk index encoded in a pak/container filename.
+	 *
+	 * A named identifier is resolved through FCoreDelegates::PakChunkIdOverrideDelegate, which the running process binds from its
+	 * named pak-chunk mapping (see UAssetManager); INDEX_NONE is returned when the delegate is unbound or name resolution failed.
+	 */
 	static CORE_API int32 GetPakchunkIndexFromPakFile(FStringView InFilename);
+
+	/**
+	 * Same as GetPakchunkIndexFromPakFile(FStringView), but named identifier is resolved by
+	 * InNamedChunkToIndexFunc. Used to resolve names against mapping other than the running process's, e.g. a target platform's mapping in offline tools.
+	 *
+	 * @param InNamedChunkToIndexFunc	Used for a non-numeric identifier, with the bare chunk name (prefix, markers and '-' suffix already stripped).
+	 */
+	static CORE_API int32 GetPakchunkIndexFromPakFile(FStringView InFilename, TFunctionRef<int32(FStringView)> InNamedChunkToIndexFunc);
 
 	FORCEINLINE static bool Expand16BitIndicesTo32BitOnLoad()
 	{

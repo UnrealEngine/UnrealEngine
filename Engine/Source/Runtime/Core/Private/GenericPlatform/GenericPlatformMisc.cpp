@@ -2383,6 +2383,19 @@ FStringView FGenericPlatformMisc::GetPakFilenamePrefix()
 
 int32 FGenericPlatformMisc::GetPakchunkIndexFromPakFile(FStringView InFilename)
 {
+	return GetPakchunkIndexFromPakFile(InFilename, [](FStringView NamedChunk)
+	{
+		if (FCoreDelegates::PakChunkIdOverrideDelegate.IsBound())
+		{
+			return FCoreDelegates::PakChunkIdOverrideDelegate.Execute(FString(NamedChunk));
+		}
+
+		return static_cast<int32>(INDEX_NONE);
+	});
+}
+
+int32 FGenericPlatformMisc::GetPakchunkIndexFromPakFile(FStringView InFilename, TFunctionRef<int32(FStringView)> InNamedChunkToIndexFunc)
+{
 	const FStringView ChunkIdentifier(GetPakFilenamePrefix());
 	FStringView BaseFilename = FPathViews::GetBaseFilename(InFilename);
 
@@ -2448,12 +2461,7 @@ int32 FGenericPlatformMisc::GetPakchunkIndexFromPakFile(FStringView InFilename)
 		return ChunkNumber;
 	}
 
-	if (FCoreDelegates::PakChunkIdOverrideDelegate.IsBound())
-	{
-		return FCoreDelegates::PakChunkIdOverrideDelegate.Execute(FString(Identifier));
-	}
-
-	return INDEX_NONE;
+	return InNamedChunkToIndexFunc(Identifier);
 }
 
 bool FGenericPlatformMisc::IsPGOEnabled()
