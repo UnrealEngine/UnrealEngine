@@ -1791,6 +1791,10 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 		PinBoneData[PinIdx].bIntersectPin = Settings.PinPropBones[SettingsIdx].bIntersectPin;
 		PinBoneData[PinIdx].bIsForceFixed = Settings.PinPropBones[SettingsIdx].bPropIsForceFixed;
 		PinBoneData[PinIdx].RuntimeOffsetAdjust = Settings.PinPropBones[SettingsIdx].RuntimeOffsetAdjust;
+		PinBoneData[PinIdx].TranslationMode = Settings.PinPropBones[SettingsIdx].TranslationMode;
+		PinBoneData[PinIdx].RotationMode = Settings.PinPropBones[SettingsIdx].RotationMode;
+		PinBoneData[PinIdx].ScaleMode = Settings.PinPropBones[SettingsIdx].ScaleMode;
+		PinBoneData[PinIdx].AttachScale = Settings.PinPropBones[SettingsIdx].AttachScale;
 		
 		// TODO: Also a hack to assume scales are same, but probably fine for our cases
 		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(PinBoneData[PinIdx].SourceBoneIndex, FTransform::Identity);

@@ -23,19 +23,19 @@ struct FPinBoneSettings
 	FBoneReference SourceBone;
 
 	// The method used to calculate the translation of the pinned bone.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning")
 	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
 
 	// The method used to calculate the rotation of the pinned bone.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning")
 	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 
 	// The method used to calculate the scale of the pinned bone.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning")
 	EPinBoneScaleMode ScaleMode = EPinBoneScaleMode::CopySourceScale;
 
 	// Default scale for prop attach bone (fixed mode, also init scale for scale solver)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit, ClampMin = "0.25", ClampMax = "4"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ClampMin = "0.25", ClampMax = "4"))
 	double AttachScale = 1.0;
 	
 	// Use static (underlying asset) base bounding box (otherwise component dynamic bounds)

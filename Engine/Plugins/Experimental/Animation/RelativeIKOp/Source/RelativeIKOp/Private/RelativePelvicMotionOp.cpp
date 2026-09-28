@@ -662,7 +662,13 @@ void FIKRetargetRelativePelvicMotionOp::UpdateCheckPinData(const USkeletalMeshCo
 		
 		// This requires we hit every pinIdx in order
 		PinNodeVolumes.AddNode();
-		CheckPinData[PinIdx].bIntersectPin = false;
+		CheckPinData[PinIdx].bIntersectPin = Settings.CheckPropBones[SettingsIdx].bIntersectPin;
+		CheckPinData[PinIdx].bIsForceFixed = Settings.CheckPropBones[SettingsIdx].bPropIsForceFixed;
+		CheckPinData[PinIdx].RuntimeOffsetAdjust = Settings.CheckPropBones[SettingsIdx].RuntimeOffsetAdjust;
+		CheckPinData[PinIdx].TranslationMode = Settings.CheckPropBones[SettingsIdx].TranslationMode;
+		CheckPinData[PinIdx].RotationMode = Settings.CheckPropBones[SettingsIdx].RotationMode;
+		CheckPinData[PinIdx].ScaleMode = Settings.CheckPropBones[SettingsIdx].ScaleMode;
+		CheckPinData[PinIdx].AttachScale = Settings.CheckPropBones[SettingsIdx].AttachScale;
 		
 		// TODO: Also a hack to assume scales are same, but probably fine for our cases
 		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(CheckPinData[PinIdx].SourceBoneIndex, FTransform::Identity);
