@@ -17,18 +17,18 @@
 namespace UE::UAF
 {
 	// Anim node that caches the current pose under a name so it can be read back later in the same eval pass.
-	USTRUCT(DisplayName = "Write Pose To Cache")
+	// Hidden from the editor to keep cache writing within dedicated systems such as the layer stack.
+	USTRUCT(DisplayName = "Write Pose To Cache", meta = (Hidden))
 	struct FUAFWritePoseToCacheNodeDesc : public FUAFModifierAnimNodeDesc
 	{
 		GENERATED_BODY()
 
 		// Name to store the cached pose under.
 		// This will not be updated at runtime but re-uses the value set at construction time.
-		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
+		UPROPERTY()
 		FBindableName CachedPoseName;
 
 		// If true, keeps the source pose available downstream by pushing a reference to the cached pose onto the stack after caching.
-		// Hidden from editor, as manually created node trees always will need to keep the pose available downstream.
 		UPROPERTY()
 		bool bAutoPushCachedPoseReference = true;
 

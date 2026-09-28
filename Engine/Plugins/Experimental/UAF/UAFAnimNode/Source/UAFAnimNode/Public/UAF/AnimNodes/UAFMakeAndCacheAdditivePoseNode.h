@@ -30,31 +30,32 @@ namespace UE::UAF
 	// Anim node that builds an additive pose (source - base) from the current pose against
 	// a previously cached base pose, and stores the result as a new cached pose.
 	// Removes the source pose from the eval stack unless bKeepPoseOnStack is set to true.
-	USTRUCT(DisplayName = "Make And Cache Additive Pose")
+	// Hidden from the editor to keep cache writing within dedicated systems such as the layer stack.
+	USTRUCT(DisplayName = "Make And Cache Additive Pose", meta = (Hidden))
 	struct FUAFMakeAndCacheAdditivePoseNodeDesc : public FUAFModifierAnimNodeDesc
 	{
 		GENERATED_BODY()
 
 		// Name to store the resulting additive cached pose under.
 		// This will not be updated at runtime but re-uses the value set at construction time.
-		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
+		UPROPERTY()
 		FBindableName AdditiveCachedPoseName;
 
 		// Determines if the provided Cached Pose should be used as source or base when creating the dynamic additive.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY()
 		EUAFMakeDynamicAdditivePoseRole CachedPoseMakeAdditiveRole = EUAFMakeDynamicAdditivePoseRole::Base;
 
 		// Name of the cached pose to use.
 		// This will not be updated at runtime but re-uses the value set at construction time.
-		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
+		UPROPERTY()
 		FBindableName CachedPoseName;
 
 		// If true, the additive is computed in mesh space instead of local space.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY()
 		bool bCreateMeshSpaceAdditive = false;
 
 		// If true, ensures that a copy of the pose that is already on the eval stack remains available on the stack.
-		UPROPERTY(EditAnywhere, Category = Properties)
+		UPROPERTY()
 		bool bKeepPoseOnStack = false;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
