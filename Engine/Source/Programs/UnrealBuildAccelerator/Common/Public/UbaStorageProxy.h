@@ -60,7 +60,7 @@ namespace uba
 
 		struct FileEntry;
 		bool GetFileFromLocalStorage(u32 clientId, const CasKey& casKey, FileEntry& file, ScopedFutex& fileLock);
-		bool SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool writeData = true);
+		bool SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool error, bool serverFailed, bool writeData = true);
 		bool UpdateFetch(u32 clientId, u16 fetchId, u64 segmentSize);
 		bool SendEnd(const CasKey& key);
 
@@ -90,6 +90,7 @@ namespace uba
 			bool storeCompressed = false;
 			bool sendEnd = false;
 			bool error = false;
+			bool serverFailed = false; // Server responded that it could not provide file (as opposed to network error)
 			bool disallowed = false;
 			bool available = false;
 			BeginMessage* beginMessage = nullptr;

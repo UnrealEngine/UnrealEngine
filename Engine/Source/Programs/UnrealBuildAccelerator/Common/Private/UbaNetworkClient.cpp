@@ -1032,7 +1032,7 @@ namespace uba
 		{
 			message.m_error = selectError;
 			if (async)
-				message.Done(false);
+				message.m_doneFunc(true, message.m_doneUserData); // Message has no id so Done() would not call it
 			return false;
 		}
 		Connection& connection = *connectionPtr;
@@ -1068,7 +1068,7 @@ namespace uba
 				{
 					message.m_error = 7;
 					if (async)
-						message.Done(false);
+						message.m_doneFunc(true, message.m_doneUserData); // Message has no id so Done() would not call it
 					return false;
 				}
 				bool saturated;

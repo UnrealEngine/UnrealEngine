@@ -24,7 +24,7 @@ namespace uba
 		bool SendBatch(NetworkMessage** responseMessages, u32 responseMessageCount);
 
 		using DoneFunc = void(bool error, void* userData);
-		bool SendAsync(BinaryReader& response, DoneFunc* func, void* userData); // Try to minimize work in GetResponseFunc since it is running on receiving thread
+		bool SendAsync(BinaryReader& response, DoneFunc* func, void* userData); // Try to minimize work in GetResponseFunc since it is running on receiving thread. func is always called exactly once, also when returning false (then possibly on another thread after return)
 		void InitReceive(NetworkClient& client, BinaryReader& response, DoneFunc* func, void* userData); // Receive-only half of SendAsync; nothing is sent. Id is assigned and response routing armed by NetworkClient::SendBatch
 		bool ProcessAsyncResults(BinaryReader& response); // Note, this must be called after GetResponseFunc has been called
 

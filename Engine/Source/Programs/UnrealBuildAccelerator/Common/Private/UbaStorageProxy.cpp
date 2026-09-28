@@ -206,21 +206,25 @@ namespace uba
 		u32 clientId = connectionInfo.GetId();
 
 		SCOPED_FUTEX(file.lock, fileLock);
+
+		// Error state must be read inside lock since HandleFetchBeginReceived resets it after a failed fetch begin
+		auto sendResponse = [&]()
+			{
+				bool error = file.error;
+				bool serverFailed = file.serverFailed;
+				fileLock.Leave();
+				return SendFetchBeginResponse(clientId, file, writer, error, serverFailed);
+			};
+
 		if (file.memory || file.error)
-		{
-			fileLock.Leave();
-			return SendFetchBeginResponse(clientId, file, writer);
-		}
+			return sendResponse();
 
 		UBA_ASSERT(!file.memory);
 		if (!GetFileFromLocalStorage(clientId, casKey, file, fileLock))
 			return false;
 
 		if (file.memory || file.error)
-		{
-			fileLock.Leave();
-			return SendFetchBeginResponse(clientId, file, writer);
-		}
+			return sendResponse();
 
 		if (file.beginMessage == nullptr)
 		{
@@ -246,7 +250,7 @@ namespace uba
 					m->proxy.m_server.AddWork([m, error](const WorkContext&) { m->proxy.HandleFetchBeginReceived(*m, error); }, 1, TC("ProxyFetchBegin"), ColorWork);
 				}, file.beginMessage);
 
-			if (!res)
+			if (!res) // Done func is still called and HandleFetchBeginReceived cleans up begin message. It can't touch it until we leave file lock
 				return false;
 		}
 
@@ -261,6 +265,7 @@ namespace uba
 	{
 		auto& file = m.file;
 		u8* memory = nullptr;
+		bool serverFailed = false;
 		StringView hint(m.hint);
 
 		auto sendResponses = MakeGuard([&]()
@@ -273,6 +278,9 @@ namespace uba
 				if (!f)
 					return;
 				file.error = error;
+				file.serverFailed = serverFailed;
+				if (error)
+					m_client.TrackWorkEnd(file.trackId);
 				fileLock.Leave();
 
 				StackBinaryWriter<SendMaxSize> writer;
@@ -280,21 +288,35 @@ namespace uba
 				for (auto& deferredResponse : f->deferredResponses)
 				{
 					writer.Reset();
-					SendFetchBeginResponse(deferredResponse.clientId, file, writer, isFirst);
-					m_server.SendResponse(deferredResponse.info, writer.GetData(), u32(writer.GetPosition()));
+					if (SendFetchBeginResponse(deferredResponse.clientId, file, writer, error, serverFailed, isFirst))
+						m_server.SendResponse(deferredResponse.info, writer.GetData(), u32(writer.GetPosition()));
+					else // Same as returning false from HandleFetchBegin. An empty response would be read as a fetch id by the client
+						m_server.DisconnectClient(deferredResponse.clientId, TC("Proxy failed to fetch file from server"));
 					isFirst = false;
 				}
 				delete f;
+
+				// Don't let a failed fetch begin poison the entry. Clients fetching directly from server would retry
+				// on every request so let the next request go upstream again (no new begin can start while error is set)
+				if (error && !memory && !file.disallowed)
+				{
+					fileLock.Enter();
+					file.error = false;
+					file.serverFailed = false;
+				}
 			});
 
 
-		if (error || !m.message.ProcessAsyncResults(m.reader))
+		if (!error && !m.message.ProcessAsyncResults(m.reader))
+			error = true; // Must be flagged as error, otherwise waiting clients get a response for a file with no data
+		if (error)
 			return;
 
 		u16 fetchId = m.reader.ReadU16();
 		if (fetchId == 0)
 		{
 			error = true;
+			serverFailed = true;
 			m_logger.Error(TC("FetchBegin failed for cas file %s (%s)."), CasKeyString(file.casKey).str, hint.data);
 			return;
 		}
@@ -565,20 +587,23 @@ namespace uba
 		return true;
 	}
 
-	bool StorageProxy::SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool writeData)
+	bool StorageProxy::SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool error, bool serverFailed, bool writeData)
 	{
-		if (file.error)
+		if (error)
 		{
 			if (file.disallowed)
 			{
 				writer.WriteU16(FetchCasIdDisallowed);
 				return true;
 			}
-			else
+			// Server could not provide the file. Respond like server does. Returning false would disconnect client from
+			// proxy and it would then get this proxy again from the server and end up in a reconnect loop
+			if (serverFailed)
 			{
 				writer.WriteU16(0);
-				return false;
+				return true;
 			}
+			return false; // Proxy lost upstream connection. Client disconnects from proxy and retries
 		}
 		u16 fetchId = FetchCasIdDone;
 

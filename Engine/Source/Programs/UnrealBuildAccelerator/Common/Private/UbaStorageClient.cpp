@@ -405,7 +405,21 @@ namespace uba
 				sizeOfFirstMessage = u32(reader.GetLeft());
 				fetchId = reader.ReadU16();
 				if (fetchId == 0)
-					return m_logger.Error(TC("Failed to fetch cas %s (%s)"), casFile.data, hint);
+				{
+					m_logger.Error(TC("Failed to fetch cas %s (%s)"), casFile.data, hint); // Log first since Disconnect mute log
+
+					// Known inputs are prefetches and server is allowed to not find them
+					if (TStrcmp(hint, TC("KnownInput")) == 0)
+						return false;
+
+					// Server gave us this cas key so the file exists. Failing here would make the process fail with a missing file
+					// that is not actually missing. Disconnect and let the server run our processes somewhere else instead
+					casEntryLock.Execute();
+					if (proxy)
+						proxy->client.Disconnect();
+					m_client.Disconnect(false); // Can't flush since we might be in a job
+					return false;
+				}
 				if (fetchId == FetchCasIdDisallowed)
 				{
 					m_logger.Error(TC("Disallowed cas %s (%s)"), casFile.data, hint); // Log first since Disconnect mute log
