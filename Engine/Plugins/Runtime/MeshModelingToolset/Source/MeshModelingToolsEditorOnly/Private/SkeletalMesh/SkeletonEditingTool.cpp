@@ -3,12 +3,14 @@
 
 #include "SkeletalMesh/SkeletonEditingTool.h"
 
+#include "Algo/Transform.h"
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
 #include "ModelingToolTargetUtil.h"
 #include "SkeletalDebugRendering.h"
 #include "ToolTargetManager.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
+#include "Animation/BoneReference.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -97,10 +99,11 @@ void FSkeletonEditingToolCommands::RegisterCommands()
 	UI_COMMAND(AddSuffix, "Add Suffix", "Add a suffix to the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
 	
 	UI_COMMAND(CopyBones, "Copy Bone(s)", "Copy selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+	UI_COMMAND(CopyBoneReferences, "Copy Bone Reference(s)", "Copy the bone reference(s) of selected bone(s), so they can be pasted on an array of bone references.\nExample: When copying bone_1 and bone_2, the clipboard will hold ((BoneName=\"bone_1\"),(BoneName=\"bone_2\")).", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control | EModifierKey::Shift));
 	UI_COMMAND(PasteBonesLocal, "Paste Bone(s) Local", "Paste bone(s) using the local transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
 	UI_COMMAND(PasteBonesGlobal, "Paste Bone(s) Global", "Paste bone(s) using the global transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift));
 	
-	UI_COMMAND(CopyBoneTransforms, "Copy Bone Transform(s)", "Copy selected bone(s) transforms.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control | EModifierKey::Shift));
+	UI_COMMAND(CopyBoneTransforms, "Copy Bone Transform(s)", "Copy selected bone(s) transforms.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control | EModifierKey::Alt));
 	UI_COMMAND(PasteBoneTransformsLocal, "Paste Bone Transform(s) Local", "Paste local bone transform(s) to the selected bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Alt));
 	UI_COMMAND(PasteBoneTransformsGlobal, "Paste Bone Transform(s) Global", "Paste global bone transfrom(s) to the selected bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift | EModifierKey::Alt));
 
@@ -563,6 +566,7 @@ void USkeletonEditingTool::RegisterActions(FInteractiveToolActionSet& InOutActio
 	RegisterParentAction(InOutActionSet, GetActionId());
 	RegisterUnParentAction(InOutActionSet, GetActionId());
 	RegisterCopyAction(InOutActionSet, GetActionId());
+	RegisterCopyBoneReferencesAction(InOutActionSet, GetActionId());
 	RegisterPasteBonesLocalAction(InOutActionSet, GetActionId());
 	RegisterPasteBonesGlobalAction(InOutActionSet, GetActionId());
 	RegisterDuplicateAction(InOutActionSet, GetActionId());
@@ -584,6 +588,7 @@ namespace SkeletonEditingTool::Private
 		constexpr const TCHAR* ParentBones                 = TEXT("ParentBones");
 		constexpr const TCHAR* UnparentBones               = TEXT("UnparentBones");
 		constexpr const TCHAR* CopyBones                   = TEXT("CopyBones");
+		constexpr const TCHAR* CopyBoneReferences          = TEXT("CopyBoneReferences");
 		constexpr const TCHAR* PasteBonesLocal             = TEXT("PasteBonesLocal");
 		constexpr const TCHAR* PasteBonesGlobal            = TEXT("PasteBonesGlobal");
 		constexpr const TCHAR* DuplicateBones              = TEXT("DuplicateBones");
@@ -689,6 +694,32 @@ void USkeletonEditingTool::RegisterCopyAction(FInteractiveToolActionSet& InOutAc
 		});
 }
 
+void USkeletonEditingTool::RegisterCopyBoneReferencesAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBoneReferences,
+		LOCTEXT("CopyBoneReferences", "Copy Bone Reference(s)"),
+		LOCTEXT("CopyBoneReferencesDesc", "Copy the bone reference(s) of selected bone(s), so they can be pasted on an array of bone references.\nExample: When copying bone_1 and bone_2, the clipboard will hold ((BoneName=\"bone_1\"),(BoneName=\"bone_2\"))."),
+		EModifierKey::Control | EModifierKey::Shift, EKeys::C,
+		[this]()
+		{
+			if (!Modifier ||
+				Selection.IsEmpty())
+			{
+				return;
+			}
+
+			TArray<FBoneReference> BoneReferences;
+			Algo::Transform(Selection, BoneReferences,
+				[](const FName& BoneName)
+				{
+					return FBoneReference(BoneName);
+				});
+
+			SkeletonClipboard::CopyBoneReferencesToClipboard(BoneReferences);
+		});
+}
+
 void USkeletonEditingTool::RegisterPasteBonesLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
 	using namespace SkeletonEditingTool::Private;
@@ -759,7 +790,7 @@ void USkeletonEditingTool::RegisterCopyBoneTransformsAction(FInteractiveToolActi
 	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBoneTransforms,
 		LOCTEXT("CopyBoneTransforms", "Copy Bone Transforms(s)"),
 		LOCTEXT("CopyBonesTransformsDesc", "Copy Bone Transforms(s)"),
-		EModifierKey::Control | EModifierKey::Shift, EKeys::C,
+		EModifierKey::Control | EModifierKey::Alt, EKeys::C,
 		[this]()
 		{
 			if (!Modifier)

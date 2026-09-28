@@ -81,6 +81,7 @@ public:
 
 	// Copy & Paste commands
 	TSharedPtr<FUICommandInfo> CopyBones;
+	TSharedPtr<FUICommandInfo> CopyBoneReferences;
 	TSharedPtr<FUICommandInfo> CopyBoneTransforms;
 	TSharedPtr<FUICommandInfo> PasteBonesLocal;
 	TSharedPtr<FUICommandInfo> PasteBonesGlobal;		
@@ -347,6 +348,7 @@ private:
 	UE_API void RegisterParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterCopyBoneReferencesAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterPasteBonesLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterPasteBonesGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterCopyBoneTransformsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);

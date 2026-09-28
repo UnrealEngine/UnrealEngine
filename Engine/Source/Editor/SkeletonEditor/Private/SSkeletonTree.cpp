@@ -48,6 +48,8 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Animation/BlendProfile.h"
+#include "Animation/BoneReference.h"
+#include "Algo/Transform.h"
 #include "SBlendProfilePicker.h"
 #include "IPersonaPreviewScene.h"
 #include "IDocumentation.h"
@@ -527,8 +529,8 @@ void SSkeletonTree::BindCommands()
 		FCanExecuteAction::CreateSP( this, &SSkeletonTree::CanDeleteSelectedRows ));
 
 	CommandList.MapAction(
-		MenuActions.CopyBoneNames,
-		FExecuteAction::CreateSP( this, &SSkeletonTree::OnCopyBoneNames ));
+		MenuActions.CopyBoneReferences,
+		FExecuteAction::CreateSP( this, &SSkeletonTree::OnCopyBoneReferences ));
 
 	static constexpr bool bSelectedOnly = true;
 	CommandList.MapAction(
@@ -845,7 +847,7 @@ TSharedPtr< SWidget > SSkeletonTree::CreateContextMenu()
 		const bool bHasVirtualBoneSelected = BoneTreeSelection.HasSelectedOfType<FSkeletonTreeVirtualBoneItem>();
 		if (bHasBoneSelected || bHasVirtualBoneSelected)
 		{
-			MenuBuilder.AddMenuEntry(Actions.CopyBoneNames);
+			MenuBuilder.AddMenuEntry(Actions.CopyBoneReferences);
 
 			if (bHasBoneSelected)
 			{
@@ -1254,7 +1256,7 @@ void SSkeletonTree::RemoveFromLOD(int32 LODIndex, EBoneReductionSelectionMode Se
 	}
 }
 
-void SSkeletonTree::OnCopyBoneNames()
+void SSkeletonTree::OnCopyBoneReferences()
 {
 	TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = SkeletonTreeView->GetSelectedItems();
 	FSkeletonTreeSelection TreeSelection(SelectedItems);
@@ -1263,19 +1265,20 @@ void SSkeletonTree::OnCopyBoneNames()
 
 	if( SelectedBones.Num() > 0 )
 	{
-		bool bFirst = true;
-		FString BoneNames;
-		for (const TSharedPtr<ISkeletonTreeItem>& Item : SelectedBones)
-		{
-			FName BoneName = Item->GetRowItemName();
-			if (!bFirst)
+		// Format as array to enable pasting into TArray<FBoneReference> properties in details panels
+		const FBoneReference DefaultBoneReference;
+		TArray<FString> ExportedItems;
+		Algo::Transform(SelectedBones, ExportedItems,
+			[&DefaultBoneReference](const TSharedPtr<ISkeletonTreeItem>& Item)
 			{
-				BoneNames += "\r\n";
-			}
-			BoneNames += BoneName.ToString();
-			bFirst = false;
-		}
-		FPlatformApplicationMisc::ClipboardCopy( *BoneNames );
+				const FBoneReference BoneReference(Item->GetRowItemName());
+				FString ItemText;
+				FBoneReference::StaticStruct()->ExportText(ItemText, &BoneReference, &DefaultBoneReference, nullptr, PPF_None, nullptr);
+				return ItemText;
+			});
+
+		const FString ClipboardText = FString::Printf(TEXT("(%s)"), *FString::Join(ExportedItems, TEXT(",")));
+		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
 	}
 }
 
