@@ -20,6 +20,7 @@
 #include "SBuildActivity.h"
 #include "SBuildSelection.h"
 #include "SBuildLogin.h"
+#include "SLoginDiagnostics.h"
 #include "SMessageDialog.h"
 #include "StandaloneRenderer.h"
 #include "BuildStorageToolStyle.h"
@@ -336,6 +337,31 @@ class FBuildStorageToolApp
 		return !bLatentExclusiveOperationActive;
 	}
 
+	void OpenLoginDiagnostics()
+	{
+		if (TSharedPtr<SWindow> ExistingWindow = LoginDiagnosticsWindow.Pin())
+		{
+			ExistingWindow->BringToFront();
+			return;
+		}
+
+		TSharedRef<SWindow> DiagnosticsWindow = SNew(SWindow)
+			.Title(LOCTEXT("OpenLoginDiagnosticsTitle", "Login Diagnostics"))
+			.ClientSize(FVector2D(820.0f, 560.0f))
+			.SizingRule(ESizingRule::UserSized)
+			.SupportsMaximize(true)
+			.SupportsMinimize(false)
+			.HasCloseButton(true)
+			[
+				SNew(SLoginDiagnostics)
+				.BuildServiceInstance(BuildServiceInstanceManager->GetBuildServiceInstance())
+				.FailureSupportMessage(FText::FromString(ToolParameters.GeneralParameters.FailureSupportMessage))
+			];
+
+		LoginDiagnosticsWindow = DiagnosticsWindow;
+		FSlateApplication::Get().AddWindowAsNativeChild(DiagnosticsWindow, Window.ToSharedRef());
+	}
+
 	TSharedRef< SWidget > MakeMainMenu()
 	{
 		FMenuBarBuilder MenuBuilder( CommandList );
@@ -449,6 +475,17 @@ class FBuildStorageToolApp
 					FSlateIcon(),
 					FUIAction(
 						FExecuteAction::CreateRaw( this, &FBuildStorageToolApp::OpenLogWindow )
+					),
+					NAME_None,
+					EUserInterfaceActionType::Button
+				);
+
+		MenuBuilder.AddMenuEntry(
+					LOCTEXT("OpenLoginDiagnostics", "Open Login Diagnostics"),
+					LOCTEXT("OpenLoginDiagnostics_ToolTip", "Opens the Login Diagnostics window, which shows how you are signed in to the build service: the decoded login token and its claims, or what went wrong if sign-in failed"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateRaw( this, &FBuildStorageToolApp::OpenLoginDiagnostics )
 					),
 					NAME_None,
 					EUserInterfaceActionType::Button
@@ -1011,6 +1048,10 @@ public:
 
 		// Make sure the window is hidden, because it might take a while for the background thread to finish.
 		Window->HideWindow();
+
+		// A sign-in started from the Login Diagnostics window may still be waiting on the user's browser (bounded, since that
+		// window signs in with a time limit), and it is using DesktopPlatform and GWarn, both torn down once we return.
+		SLoginDiagnostics::WaitForPendingSignIn();
 	}
 
 private:
@@ -1131,6 +1172,7 @@ private:
 	UE::BuildStorageTool::FMessageListenServer MessageListenServer;
 	FSlateApplication& Slate;
 	TSharedPtr<SWindow> Window;
+	TWeakPtr<SWindow> LoginDiagnosticsWindow;
 	TSharedPtr<SNotificationItem> CompileNotification;
 	TSharedPtr<UE::Zen::FServiceInstanceManager> ZenServiceInstanceManager;
 	TSharedPtr<UE::Zen::Build::FServiceInstanceManager> BuildServiceInstanceManager;
