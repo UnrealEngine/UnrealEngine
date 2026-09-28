@@ -4,6 +4,7 @@
 
 #include "ISemanticSearchModule.h"
 
+#include "AssetVisibilityFilter.h"
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -11,6 +12,7 @@
 #include "Templates/SharedPointer.h"
 #include "AssetRegistry/AssetData.h"
 #include "IO/IoHash.h"
+#include "Tasks/Task.h"
 #include "TimerManager.h"
 
 #include <atomic>
@@ -49,7 +51,16 @@ public:
 		int32 K, TConstArrayView<int64> IDFilter, float DistanceCutoff,
 		TFunction<void(TArray<FHybridSearchResult>&&)> Callback) override;
 
+	/** Returns the cached visibility rules, recapturing them if a permission list or alias changed. Game thread only. */
+	TSharedRef<const FAssetVisibilityFilter> GetVisibilityFilter();
+
 private:
+	void MarkVisibilityFilterStale() { bVisibilityFilterStale = true; }
+	void UnsubscribeFromVisibilityChanges();
+
+	/** The rest of IndexAllAssets, run on the game thread once its asset filter pass has finished. */
+	void IndexFilteredAssets(TArray<FAssetData>&& AssetsToIndex, bool bForceBuild, bool bBuildOnMiss);
+
 	void SwitchToFlatIndex();
 	void SwitchToQuantizedIndex( ESemanticSearchIndexType NewType, bool bForceTrain = false, 
 		bool bFailIfNoCodebook = false, bool bForceBuild = true);
@@ -97,6 +108,12 @@ private:
 	FDelegateHandle FilesLoadedDelegateHandle;
 	FDelegateHandle PreExitDelegateHandle;
 
+	TSharedPtr<const FAssetVisibilityFilter> VisibilityFilter;
+	bool bVisibilityFilterStale = true;
+	uint32 VisibilityFilterAliasesRevision = 0;
+	/** Permission lists whose OnFilterChanged marks VisibilityFilter stale. */
+	TArray<TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>> VisibilityListSubscriptions;
+
 	FProgressNotificationHandle ProgressHandle;
 	int32 IndexingTotal = 0;
 	int32 IndexingCompleted = 0;
@@ -105,6 +122,9 @@ private:
 	/** Pre-processor failures (permanent). Progress chip shows this under "Errors" separately. */
 	int32 IndexingPreProcessorFailed = 0;
 	uint32 IndexingEpoch = 0;
+	/** Incremented by IndexAllAssets, CancelIndexing and shutdown so a background filter pass can tell it is stale. */
+	uint32 IndexAllAssetsPass = 0;
+	UE::Tasks::FTask IndexAllAssetsFilterTask;
 	FTimerHandle DismissTimerHandle;
 	FTimerHandle ProgressUpdateTimerHandle;
 	FTimerHandle PeriodicSaveTimerHandle;

@@ -3,6 +3,7 @@
 #include "SemanticSearchModule.h"
 
 #include "AssetProcessorManager.h"
+#include "AssetVisibilityFilter.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "HybridSearchIndex.h"
 #include "TextIndex/BM25Index.h"
@@ -16,12 +17,17 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/StripedMap.h"
 #include "Containers/StripedSet.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "Editor.h"
+#include "IAssetTools.h"
+#include "IContentBrowserDataModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
 #include "Settings/SemanticSearchSettings.h"
+#include "Tasks/Task.h"
 #include "HAL/ConsoleManager.h"
 #include "HttpModule.h"
 #include "Misc/Paths.h"
@@ -186,6 +192,43 @@ bool UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(const FAssetDa
 	return IsInIndexedFolder(PackageName.ToView());
 }
 
+bool UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(FStringView PackagePath, TConstArrayView<FString> IndexedPaths)
+{
+	for (const FString& Path : IndexedPaths)
+	{
+		if (PackagePath.StartsWith(Path))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+TArray<FString> UE::SemanticSearch::ISemanticSearchModule::GetIndexedPaths()
+{
+	check(IsInGameThread());
+
+	TArray<FString> Paths;
+	if (const USemanticSearchSettings* Settings = USemanticSearchSettings::Get())
+	{
+		for (const FDirectoryPath& Dir : Settings->IndexedPaths)
+		{
+			Paths.Add(Dir.Path);
+		}
+	}
+	return Paths;
+}
+
+TSharedRef<const UE::SemanticSearch::FAssetVisibilityFilter> UE::SemanticSearch::ISemanticSearchModule::GetAssetVisibilityFilter()
+{
+	return Private::FSemanticSearchModule::Get().GetVisibilityFilter();
+}
+
+bool UE::SemanticSearch::ISemanticSearchModule::IsAssetVisible(const FAssetData& AssetData)
+{
+	return GetAssetVisibilityFilter()->IsVisible(AssetData);
+}
+
 namespace UE::SemanticSearch::Private
 {
 IMPLEMENT_MODULE(FSemanticSearchModule, SemanticSearch)
@@ -216,6 +259,60 @@ FSemanticSearchModule& FSemanticSearchModule::Get()
 {
 	static const FName ModuleName(TEXT("SemanticSearch"));
 	return FModuleManager::Get().GetModuleChecked<FSemanticSearchModule>(ModuleName);
+}
+
+TSharedRef<const FAssetVisibilityFilter> FSemanticSearchModule::GetVisibilityFilter()
+{
+	check(IsInGameThread());
+
+	// Commandlets get an unrestricted filter, so there is nothing to keep current.
+	if (VisibilityListSubscriptions.IsEmpty() && !IsRunningCommandlet())
+	{
+		IAssetTools& AssetTools = IAssetTools::Get();
+		IContentBrowserSingleton& ContentBrowser = IContentBrowserSingleton::Get();
+		const TSharedPtr<FPathPermissionList> Lists[] = {
+			AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset),
+			AssetTools.GetFolderPermissionList(),
+			ContentBrowser.GetShowPrivateContentPermissionList(),
+			ContentBrowser.GetShowEpicInternalContentPermissionList(),
+		};
+		for (const TSharedPtr<FPathPermissionList>& List : Lists)
+		{
+			if (List)
+			{
+				VisibilityListSubscriptions.Emplace(List, List->OnFilterChanged().AddRaw(this, &FSemanticSearchModule::MarkVisibilityFilterStale));
+			}
+		}
+	}
+
+	// Aliases change without a notification, so compare revisions instead.
+	uint32 AliasesRevision = 0;
+	if (const UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem())
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		AliasesRevision = ContentBrowserData->GetAliasesRevision();
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+
+	if (!VisibilityFilter || bVisibilityFilterStale || AliasesRevision != VisibilityFilterAliasesRevision)
+	{
+		VisibilityFilter = FAssetVisibilityFilter::Capture();
+		bVisibilityFilterStale = false;
+		VisibilityFilterAliasesRevision = AliasesRevision;
+	}
+	return VisibilityFilter.ToSharedRef();
+}
+
+void FSemanticSearchModule::UnsubscribeFromVisibilityChanges()
+{
+	for (const TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>& Subscription : VisibilityListSubscriptions)
+	{
+		if (const TSharedPtr<FPathPermissionList> List = Subscription.Key.Pin())
+		{
+			List->OnFilterChanged().Remove(Subscription.Value);
+		}
+	}
+	VisibilityListSubscriptions.Empty();
 }
 
 /**
@@ -310,6 +407,12 @@ void FSemanticSearchModule::ShutdownModule()
 {
 	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module shutting down");
 
+	UnsubscribeFromVisibilityChanges();
+
+	// Keep an IndexAllAssets filter pass from enumerating the asset registry while it shuts down.
+	++IndexAllAssetsPass;
+	IndexAllAssetsFilterTask.Wait();
+
 	if (!bIsInitialized)
 	{
 		// Initialize() was never called (delayed-init mode with no explicit Initialize), so there
@@ -352,7 +455,7 @@ void FSemanticSearchModule::ShutdownModule()
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)
 {
-	if (!FAssetProcessorManager::Get().GetProcessorForAsset(AssetData))
+	if (!FAssetProcessorManager::Get().GetProcessorForAsset(AssetData) || !IsAssetVisible(AssetData))
 	{
 		return;
 	}
@@ -675,12 +778,13 @@ void FSemanticSearchModule::IndexAsset(const FAssetData& AssetData)
 
 void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 {
-	// Filter to assets that have a registered processor
+	// Filter to visible assets that have a registered processor
+	const TSharedRef<const FAssetVisibilityFilter> Visibility = GetVisibilityFilter();
 	TArray<FAssetData> Filtered;
 	Filtered.Reserve(Assets.Num());
 	for (const FAssetData& Asset : Assets)
 	{
-		if (FAssetProcessorManager::Get().GetProcessorForAsset(Asset))
+		if (FAssetProcessorManager::Get().GetProcessorForAsset(Asset) && Visibility->IsVisible(Asset))
 		{
 			Filtered.Add(Asset);
 		}
@@ -1037,6 +1141,7 @@ void FSemanticSearchModule::ClearIndexingPending()
 void FSemanticSearchModule::CancelIndexing()
 {
 	check(IsInGameThread());
+	++IndexAllAssetsPass;
 	FHybridSearchIndex::Get().InvalidateIndexId();
 
 	FHybridSearchIndex::Get().DiscardPendingMutations();
@@ -1317,25 +1422,53 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 		}
 	}
 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	TArray<FAssetData> AllAssets;
-	AssetRegistry.GetAllAssets(AllAssets, /*bIncludeOnlyOnDiskAssets=*/true);
-
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	const bool bBuildOnMiss = bForceBuild || (Settings && Settings->ShouldAutoIndexUncachedOnStartup());
 
-	// Filter to supported, indexed assets
-	TArray<FAssetData> AssetsToIndex;
-	AssetsToIndex.Reserve(AllAssets.Num());
-	for (const FAssetData& Asset : AllAssets)
+	// Filter to supported, visible, indexed assets. The filter uses copies of the visibility rules and
+	// indexed folders, so in the editor it runs off the game thread. Commandlets run it inline because
+	// they wait on IsIndexingInProgress() as soon as this returns.
+	auto FilterAssets = [Visibility = GetVisibilityFilter(), IndexedPaths = GetIndexedPaths()]()
 	{
-		if (!Asset.IsRedirector() && IsInIndexedFolder(Asset)
-			&& FAssetProcessorManager::Get().GetProcessorForAsset(Asset))
+		TArray<FAssetData> AssetsToIndex;
+		IAssetRegistry::GetChecked().EnumerateAllAssets([&](const FAssetData& Asset)
 		{
-			AssetsToIndex.Add(Asset);
-		}
+			FNameBuilder PackageName(Asset.PackageName);
+			if (!Asset.IsRedirector() && IsInIndexedFolder(PackageName.ToView(), IndexedPaths)
+				&& FAssetProcessorManager::Get().GetProcessorForAsset(Asset)
+				&& Visibility->IsVisible(Asset))
+			{
+				AssetsToIndex.Add(Asset);
+			}
+			return true;
+		}, UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets);
+		return AssetsToIndex;
+	};
+
+	if (IsRunningCommandlet())
+	{
+		IndexFilteredAssets(FilterAssets(), bForceBuild, bBuildOnMiss);
+		return;
 	}
 
+	IndexAllAssetsFilterTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [FilterAssets = MoveTemp(FilterAssets), bForceBuild, bBuildOnMiss, Pass = ++IndexAllAssetsPass]()
+	{
+		TArray<FAssetData> AssetsToIndex = FilterAssets();
+		AsyncTask(ENamedThreads::GameThread, [AssetsToIndex = MoveTemp(AssetsToIndex), bForceBuild, bBuildOnMiss, Pass]() mutable
+		{
+			// The module may have shut down, or the pass been cancelled or superseded, while it ran.
+			FSemanticSearchModule* Module = FModuleManager::GetModulePtr<FSemanticSearchModule>(TEXT("SemanticSearch"));
+			if (!Module || Pass != Module->IndexAllAssetsPass)
+			{
+				return;
+			}
+			Module->IndexFilteredAssets(MoveTemp(AssetsToIndex), bForceBuild, bBuildOnMiss);
+		});
+	});
+}
+
+void FSemanticSearchModule::IndexFilteredAssets(TArray<FAssetData>&& AssetsToIndex, bool bForceBuild, bool bBuildOnMiss)
+{
 	if (AssetsToIndex.IsEmpty())
 	{
 		ClearIndexingPending();

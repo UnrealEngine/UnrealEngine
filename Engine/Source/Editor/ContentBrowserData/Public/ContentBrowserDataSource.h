@@ -285,6 +285,20 @@ public:
 	 */
 	UE_API virtual bool GetItemAliasedPath(const FContentBrowserItemData& InItemData, FSoftObjectPath& OutObjectPath) const;
 
+	/**
+	 * Enumerate every alias this data source provides. Game thread only.
+	 *
+	 * @param InCallback Invoked once per alias with the source object path and an alias path, as GetAliasesForPath would return it
+	 */
+	UE_EXPERIMENTAL(6.0, "Bulk alias access is new and may change.")
+	UE_API virtual void EnumerateAliases(TFunctionRef<void(const FSoftObjectPath& InSourcePath, const FContentBrowserItemPath& InAlias)> InCallback) const;
+
+	/**
+	 * Get a number that changes whenever the aliases this data source provides change
+	 */
+	UE_EXPERIMENTAL(6.0, "Bulk alias access is new and may change.")
+	virtual uint32 GetAliasesRevision() const { return 0; }
+
 	UE_DEPRECATED(5.1, "FNames containing full asset paths are deprecated. Use FSoftObjectPath instead.")
 	UE_API TArray<FContentBrowserItemPath> GetAliasesForPath(FName InInternalPath) const;
 

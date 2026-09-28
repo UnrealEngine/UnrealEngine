@@ -13,6 +13,8 @@
 
 namespace UE::SemanticSearch
 {
+	class FAssetVisibilityFilter;
+
 	class ISemanticSearchModule : public IModuleInterface
 	{
 	public:
@@ -57,6 +59,22 @@ namespace UE::SemanticSearch
 
 		/** Returns true if the given package path is in a folder configured for indexing. */
 		SEMANTICSEARCH_API static bool IsInIndexedFolder(FStringView PackagePath);
+
+		/** Returns true if the package path starts with one of IndexedPaths. Any thread. */
+		SEMANTICSEARCH_API static bool IsInIndexedFolder(FStringView PackagePath, TConstArrayView<FString> IndexedPaths);
+
+		/** Copy of the folders configured for indexing, for use off the game thread. Game thread only. */
+		SEMANTICSEARCH_API static TArray<FString> GetIndexedPaths();
+
+		/**
+		 * Returns the current copy of the editor's asset visibility rules, which can be queried from
+		 * any thread. See FAssetVisibilityFilter. Game thread only.
+		 */
+		SEMANTICSEARCH_API static TSharedRef<const FAssetVisibilityFilter> GetAssetVisibilityFilter();
+
+		/** Returns true if the editor user may see the asset. Game thread only; see GetAssetVisibilityFilter. */
+		SEMANTICSEARCH_API static bool IsAssetVisible(const FAssetData& AssetData);
+
 		/** Get current index statistics. */
 		virtual FSemanticSearchIndexStats GetIndexStats() const = 0;
 

@@ -624,6 +624,26 @@ TArray<FContentBrowserItemPath> UContentBrowserDataSubsystem::GetAliasesForPath(
 	return Aliases;
 }
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+void UContentBrowserDataSubsystem::EnumerateAliases(TFunctionRef<void(const FSoftObjectPath& InSourcePath, const FContentBrowserItemPath& InAlias)> InCallback) const
+{
+	for (const auto& ActiveDataSourcePair : ActiveDataSources)
+	{
+		ActiveDataSourcePair.Value->EnumerateAliases(InCallback);
+	}
+}
+
+uint32 UContentBrowserDataSubsystem::GetAliasesRevision() const
+{
+	uint32 Revision = 0;
+	for (const auto& ActiveDataSourcePair : ActiveDataSources)
+	{
+		Revision = HashCombineFast(Revision, HashCombineFast(GetTypeHash(ActiveDataSourcePair.Key), ActiveDataSourcePair.Value->GetAliasesRevision()));
+	}
+	return Revision;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TArray<FContentBrowserItemPath> UContentBrowserDataSubsystem::GetAliasesForPath(const FName InInternalPath) const
 {

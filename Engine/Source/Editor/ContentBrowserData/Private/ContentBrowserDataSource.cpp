@@ -264,6 +264,10 @@ bool UContentBrowserDataSource::GetItemAliasedPath(const FContentBrowserItemData
 	return false;
 }
 
+void UContentBrowserDataSource::EnumerateAliases(TFunctionRef<void(const FSoftObjectPath& InSourcePath, const FContentBrowserItemPath& InAlias)> InCallback) const
+{
+}
+
 TArray<FContentBrowserItemPath> UContentBrowserDataSource::GetAliasesForPath(FName InInternalPath) const
 {
 	return GetAliasesForPath(FSoftObjectPath(InInternalPath.ToString()));

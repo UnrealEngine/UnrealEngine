@@ -427,6 +427,14 @@ bool UContentBrowserAliasDataSource::GetItemAliasedPath(const FContentBrowserIte
 	return Super::GetItemAliasedPath(InItemData, OutObjectPath);
 }
 
+void UContentBrowserAliasDataSource::EnumerateAliases(TFunctionRef<void(const FSoftObjectPath& InSourcePath, const FContentBrowserItemPath& InAlias)> InCallback) const
+{
+	for (const TPair<FContentBrowserUniqueAlias, FAliasData>& Pair : AllAliases)
+	{
+		InCallback(Pair.Key.Key, FContentBrowserItemPath(Pair.Value.InternalPath, EContentBrowserPathType::Internal));
+	}
+}
+
 bool UContentBrowserAliasDataSource::HasAliasesForPath(const FSoftObjectPath& ObjectPath) const
 {
 	return AliasesForObjectPath.Contains(ObjectPath);
@@ -527,6 +535,7 @@ void UContentBrowserAliasDataSource::AddAliasImpl(const FAssetData& Asset, const
 	AliasesForObjectPath.FindOrAdd(Asset.GetSoftObjectPath()).Add(Alias);
 	FAliasData& AliasData = AllAliases.Add(UniqueAlias, FAliasData(Asset, PackagePath, AliasDisplayNameOverride.IsEmpty() ? FText::AsCultureInvariant(*Tokens.Last()) : AliasDisplayNameOverride, bInIsFromMetaData));
 	AliasForInternalPath.Add(AliasData.InternalPath, UniqueAlias);
+	++AliasesRevision;
 	QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemAddedUpdate(CreateAssetFileItem(UniqueAlias)));
 
 	// This logging might get out of control if there ends up being hundreds of thousands of aliases.
@@ -603,6 +612,7 @@ void UContentBrowserAliasDataSource::RemoveAlias(const FSoftObjectPath& ObjectPa
 		}
 
 		AliasForInternalPath.Remove(AliasData.InternalPath);
+		++AliasesRevision;
 
 		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemRemovedUpdate(ItemData));
 
@@ -650,6 +660,7 @@ void UContentBrowserAliasDataSource::RebuildAliases()
 	AliasFolderDisplayNames.Reset();
 	FilterCache.Reset();
 	RootPathVirtualTree.Reset();
+	++AliasesRevision;
 
 	OnRebuildAliases().Broadcast();
 }

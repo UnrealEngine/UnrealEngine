@@ -70,6 +70,10 @@ public:
 	using UContentBrowserDataSource::GetAliasesForPath;
 	UE_API virtual TArray<FContentBrowserItemPath> GetAliasesForPath(const FSoftObjectPath& InInternalPath) const override;
 	UE_API virtual bool GetItemAliasedPath(const FContentBrowserItemData& InItemData, FSoftObjectPath& OutObjectPath) const override;
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Bulk alias access is new and may change.")
+	UE_API virtual void EnumerateAliases(TFunctionRef<void(const FSoftObjectPath& InSourcePath, const FContentBrowserItemPath& InAlias)> InCallback) const override;
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Bulk alias access is new and may change.")
+	virtual uint32 GetAliasesRevision() const override { return AliasesRevision; }
 
 	UE_API bool HasAliasesForPath(const FSoftObjectPath& InInternalPath) const;
 
@@ -259,6 +263,9 @@ private:
 
 	/** Delegate broadcast after all aliases removed to give chance for systems to re-add aliases */
 	FSimpleMulticastDelegate RebuildAliasesDelegate;
+
+	/** Incremented whenever an alias is added or removed, see GetAliasesRevision */
+	uint32 AliasesRevision = 0;
 
 	/** If true, EnumerateItemsMatchingFilter will include aliases of items contained in collections included in the filter */
 	bool bFilterShouldMatchCollectionContent = true;

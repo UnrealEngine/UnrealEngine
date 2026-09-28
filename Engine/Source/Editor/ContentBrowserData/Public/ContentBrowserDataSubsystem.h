@@ -279,6 +279,20 @@ public:
 	UE_API TArray<FContentBrowserItemPath> GetAliasesForPath(const FName InInternalPath) const;
 
 	/**
+	 * Enumerate every alias provided by the active data sources. Game thread only.
+	 *
+	 * @param InCallback Invoked once per alias with the source object path and an alias path, as GetAliasesForPath would return it
+	 */
+	UE_EXPERIMENTAL(6.0, "Bulk alias access is new and may change.")
+	UE_API void EnumerateAliases(TFunctionRef<void(const FSoftObjectPath& InSourcePath, const FContentBrowserItemPath& InAlias)> InCallback) const;
+
+	/**
+	 * Get a number that changes whenever the aliases provided by the active data sources change, including when data sources are activated or deactivated
+	 */
+	UE_EXPERIMENTAL(6.0, "Bulk alias access is new and may change.")
+	UE_API uint32 GetAliasesRevision() const;
+
+	/**
 	 * Query whether any data sources are currently discovering content, and retrieve optional status messages that can be shown in the UI.
 	 */
 	UE_API bool IsDiscoveringItems(TArray<FText>* OutStatus = nullptr) const;

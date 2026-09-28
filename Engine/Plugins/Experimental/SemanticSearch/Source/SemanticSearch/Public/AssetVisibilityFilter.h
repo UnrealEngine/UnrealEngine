@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Set.h"
+#include "Misc/NamePermissionList.h"
+#include "UObject/SoftObjectPath.h"
+
+struct FAssetData;
+
+namespace UE::SemanticSearch
+{
+	namespace Private { class FSemanticSearchModule; }
+
+	/**
+	 * A copy of the editor's asset visibility rules, taken on the game thread and safe to query from
+	 * any thread. Applies the same rules as the Content Browser: the AssetTools class and folder
+	 * permission lists, aliases in visible folders, and the private and Epic-internal content lists.
+	 * Hosts such as UEFN fill these lists; when nothing is registered every asset passes.
+	 *
+	 * Get the current copy with ISemanticSearchModule::GetAssetVisibilityFilter().
+	 */
+	class FAssetVisibilityFilter
+	{
+	public:
+		/** Returns true if the editor user may see the asset. Any thread. */
+		SEMANTICSEARCH_API bool IsVisible(const FAssetData& AssetData) const;
+
+	private:
+		friend class Private::FSemanticSearchModule;
+
+		/** Copy the current rules. Game thread only. */
+		static TSharedRef<const FAssetVisibilityFilter> Capture();
+
+		/** True when no rule restricts anything, e.g. in commandlets or plain UE. */
+		bool bUnrestricted = true;
+
+		FPathPermissionList ClassPermissions;
+		FPathPermissionList FolderPermissions;
+		FPathPermissionList ShowPrivateContent;
+		FPathPermissionList ShowEpicInternalContent;
+
+		/** Assets outside the visible folders that have an alias inside one. */
+		TSet<FSoftObjectPath> VisibleThroughAlias;
+	};
+}
