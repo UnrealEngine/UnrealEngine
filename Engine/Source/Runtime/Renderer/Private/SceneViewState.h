@@ -26,6 +26,8 @@
 #include "SceneViewOcclusionHistory.h"
 #include "SceneViewStateData.h"
 
+#define UE_ALLOW_SPLITSCREEN_DEBUG (!UE_BUILD_SHIPPING && 1)
+
 class FProjectedShadowInfo;
 class FScene;
 class UCurveFloat;
@@ -417,8 +419,11 @@ public:
 
 	FTemporalLODState TemporalLODState;
 
+#if UE_ALLOW_SPLITSCREEN_DEBUG
 	// Created on the game thread for the split screen debug view, so this is the game half.
 	FSceneViewStateInterface* SplitScreenDebugViewState = nullptr;
+#endif
+
 	FVolumetricRenderTargetViewStateData VolumetricCloudRenderTarget;
 	FTemporalRenderTargetState VolumetricCloudShadowRenderTarget[NUM_ATMOSPHERE_LIGHTS];
 	FMatrix VolumetricCloudShadowmapPreviousTranslatedWorldToLightClipMatrix[NUM_ATMOSPHERE_LIGHTS];

@@ -911,11 +911,13 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 
 void FSceneViewState::Destroy()
 {
+#if UE_ALLOW_SPLITSCREEN_DEBUG
 	if (SplitScreenDebugViewState)
 	{
 		SplitScreenDebugViewState->Destroy();
 		SplitScreenDebugViewState = nullptr;
 	}
+#endif
 
 	// Defer deletion of the view state until the rendering thread is done with it.
 	ENQUEUE_RENDER_COMMAND(FSceneViewState_Destroy)([this](FRHICommandListImmediate&)

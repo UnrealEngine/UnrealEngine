@@ -19,7 +19,7 @@
 
 //////////////////////////////////////////////////////////////////////////
 
-#if !UE_BUILD_SHIPPING
+#if UE_ALLOW_SPLITSCREEN_DEBUG
 
 static TAutoConsoleVariable<int32> CVarSplitScreenDebugEnable(
 	TEXT("r.SplitScreenDebug.Enable"),
@@ -293,7 +293,7 @@ static void DestroySplitScreenDebugViewFamilies(TConstArrayView<const FSceneView
 	}
 }
 
-#endif  // !UE_BUILD_SHIPPING
+#endif  // UE_ALLOW_SPLITSCREEN_DEBUG
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -481,7 +481,7 @@ public:
 			return {};
 		}
 
-	#if !UE_BUILD_SHIPPING
+	#if UE_ALLOW_SPLITSCREEN_DEBUG
 		bool bSplitScreenDebug = false;
 		TArray<FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
 		if (bAllowSplitScreenDebug && IsSplitScreenDebugEnabled(ViewFamilies))
@@ -546,7 +546,7 @@ public:
 			OutRenderers[Index - 1]->Link.Next = OutRenderers[Index];
 		}
 
-	#if !UE_BUILD_SHIPPING
+	#if UE_ALLOW_SPLITSCREEN_DEBUG
 		if (bSplitScreenDebug)
 		{
 			DestroySplitScreenDebugViewFamilies(ViewFamilies);
