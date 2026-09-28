@@ -25,9 +25,12 @@ void RunCharTests(uint32 MaxChar)
 {
 	for (uint32 I = 0; I < MaxChar; ++I)
 	{
-		CharType C = (CharType)I;
-		CHECK_EQUALS(TEXT("TChar::ToLower()"), TChar<CharType>::ToLower(C), crt::tolower(C));
-		CHECK_EQUALS(TEXT("TChar::ToUpper()"), TChar<CharType>::ToUpper(C), crt::toupper(C));
+		// TChar only case-converts ASCII. The CRT is only a valid reference below 128: musl-based CRTs and 
+		// C.UTF-8 map all of Unicode even in the "C" locale, which the C standard permits.
+		const CharType C = (CharType)I;
+		const bool bIsASCII = C < 128;
+		CHECK_EQUALS(TEXT("TChar::ToLower()"), TChar<CharType>::ToLower(C), (bIsASCII ? crt::tolower(C) : C));
+		CHECK_EQUALS(TEXT("TChar::ToUpper()"), TChar<CharType>::ToUpper(C), (bIsASCII ? crt::toupper(C) : C));
 	}
 }
 
@@ -45,11 +48,7 @@ TEST_CASE_NAMED(TCharTest, "System::Core::Misc::Char", "[ApplicationContextMask]
 	else
 	{
 		RunCharTests<ANSICHAR>(128);
-#if PLATFORM_ANDROID
-		RunCharTests<WIDECHAR>(128);
-#else
 		RunCharTests<WIDECHAR>(65536);
-#endif
 	}
 
 }
