@@ -1669,6 +1669,11 @@ private:
 	 * cook incrementally afterwards.
 	 */
 	bool bDependencyTrackingEnabled = true;
+	// Diagnostics for use of the RuntimeDependencyCache in ERequiredReachability::TargetPlatform cooks
+	int32 RuntimeDependencyCacheUsedNum = 0;
+	int32 RuntimeDependencyCacheUsedFromCacheNum = 0;
+	int32 RuntimeDependencyCacheUsedFromOplogNum = 0;
+	int32 RuntimeDependencyCacheUsedMissingNum = 0;
 	bool bCookIncrementalAllowAllClasses = false;
 	bool bHiddenDependenciesDebug = false;
 	bool bIncrementallyModifiedDiagnostics = false;

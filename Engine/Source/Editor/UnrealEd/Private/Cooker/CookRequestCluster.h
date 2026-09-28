@@ -56,6 +56,12 @@ public:
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TArray<FFilePlatformRequest>&& InRequests);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TPackageDataMap<ESuppressCookReason>&& InRequests, EReachability InExploreReachability);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
+	enum ETargetStagedQueueConstructorType
+	{
+		TargetStagedQueue
+	};
+	FRequestCluster(UCookOnTheFlyServer& COTFS, ETargetStagedQueueConstructorType,
+		TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
 	enum EBuildDependencyQueueConstructorType
 	{
 		BuildDependencyQueue
@@ -321,6 +327,13 @@ private:
 		 * runtime dependencies and add them to the cluster. Used when traversing packages to save on the cookdirector.
 		 */
 		CookingFollowDependencies,
+		/**
+		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult. Explore exact
+		 * TargetPlatform-specific dependencies from savepackage and add them to the cluster. Mark packages as
+		 * stageable. Used when traversing packages to save on the cookdirector, after the initial kickoff cluster.
+		 * Only used when UCookOnTheFlyServer::RequiredReachability is ERequiredReachability::TargetPlatform.
+		 */
+		StagingFollowDependencies,
 	};
 
 	/**
@@ -397,9 +410,15 @@ private:
 			void DecideWhetherToSkip(int32 PlatformIndex,
 				const ITargetPlatform* TargetPlatform, FFetchPlatformData& FetchPlatformData,
 				FPackagePlatformData& PackagePlatformData, bool& bOutWasSkipped);
-			bool TryProcessOplogDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
+			enum class ETryProcessOplogResult
+			{
+				FailedRead,
+				ReadableButSkipped,
+				ReadableAndAdded,
+			};
+			ETryProcessOplogResult TryProcessOplogDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
 				FPackagePlatformData& PackagePlatformData, FIncrementalCookAttachments& PlatformAttachments,
-				bool bWasSkipped, bool bFailIfUncookable);
+				bool bWasSkipped, bool bLogRuntimeDependencyCache);
 			void ProcessBuildDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
 				FPackagePlatformData& PackagePlatformData, FIncrementalCookAttachments& PlatformAttachments,
 				bool bWasSkipped);
@@ -526,8 +545,12 @@ private:
 	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 		bool& bOutExplorable);
+	/** The reachability bit this cluster was created to traverse: Build, TargetCooked, or TargetStaged. */
+	EReachability GetClusterReachability() const;
 	/** TraversalTier property: explore runtime dependencies of vertices and add their targets to the cluster. */
 	bool TraversalExploreRuntimeDependencies() const;
+	/** TraversalTier property: the runtime dependencies include DeclaredDependencies from the AssetRegistry. */
+	bool TraversalExploreDeclaredDependencies() const;
 	/** TraversalTier property: Test packages for incrementally skippable, mark them already cooked if skippable. */
 	bool TraversalExploreIncremental() const;
 	/**

@@ -1246,10 +1246,15 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 		*PackageData.GetPackageName().ToString());
 	BuildResultDependencies.Append(*LoadDependencies);
 
+	// At TargetPlatform reachability the stored RuntimeDependencies are contractually only the dependencies used
+	// by SavePackage. This is relied upon by the TargetStaged search in the cooker and post-cook code such as the
+	// ChunkAssignerCommandlet.
+	const bool bOnlyReportedRuntimeDependencies =
+		COTFS.RequiredReachability == ERequiredReachability::TargetPlatform;
 	PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
 		MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
-		bGenerated, MoveTemp(PlatformRuntimeDependencies), ImportsCheckerData, PreloadDependencies,
-		PackageData.GetLogMessages());
+		bGenerated, MoveTemp(PlatformRuntimeDependencies), bOnlyReportedRuntimeDependencies, ImportsCheckerData,
+		PreloadDependencies, PackageData.GetLogMessages());
 }
 
 void FSaveCookedPackageContext::RecordPlatformBuildDependencies()

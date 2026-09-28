@@ -224,7 +224,12 @@ public:
 	FBuildDependencySet& FindOrAddBuildDependencySet(FName ResultName);
 	FBuildDependencySet* FindBuildDependencySet(FName ResultName);
 
-	/** Get all of the runtime dependencies reported by the package, both script and content. */
+	/**
+	 * Get all of the runtime dependencies reported by the package, both script and content.
+	 * Note that this artifact includes different results based on ERequiredReachability:
+	 * TargetPlatform mode includes only the references from SavePackage
+	 * Other modes include references from SavePackage plus declared references from AssetRegistry.
+	 */
 	const TArray<FName>& GetRuntimeDependencies() const;
 	/** Return runtime dependencies reported by the package that are content packages; script packages are removed. */
 	template <typename AllocatorType>
@@ -256,11 +261,14 @@ public:
 	 * @param LoadDependencies - If non-null, will be copied into LoadDependencies on the result.
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
+	 * @param bOnlyReportedRuntimeDependencies - If true, only RuntimeDependencies from SavePackage are included.
+	 *                           If false, declared dependencies from AssetRegistry are added.
 	 */
 	static FPackageArtifacts Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
 		FBuildResultDependenciesMap&& InResultDependencies, bool bHasSaveResult,
 		TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper, bool bGenerated,
-		TArray<FName>&& InRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+		TArray<FName>&& InRuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 	// Fetch function to load the dependencies from a PackageStore is not yet implemented independently for
 	// this structure. Use FIncrementalCookAttachments instead.
@@ -367,7 +375,8 @@ struct FIncrementalCookAttachments
 	static FIncrementalCookAttachments Collect(const UPackage* Package,
 		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 		bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
-		bool bGenerated, TArray<FName>&& RuntimeDependencies, const UE::Cook::FImportsCheckerData& ImportsCheckerData,
+		bool bGenerated, TArray<FName>&& RuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
+		const UE::Cook::FImportsCheckerData& ImportsCheckerData,
 		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
 		TConstArrayView<FReplicatedLogData> LogMessages);
 };

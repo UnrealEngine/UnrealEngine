@@ -269,7 +269,8 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 
 		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform,
 			MoveTemp(BuildResultDependencies), true /* bHasSaveResult */, Result.UntrackedSoftPackageReferences,
-			GenerationHelper, bGenerated, MoveTemp(RuntimeDependencies), &Messages);
+			GenerationHelper, bGenerated, MoveTemp(RuntimeDependencies), false /* bOnlyReportedRuntimeDependencies */,
+			&Messages);
 		if (!Deps.IsValid())
 		{
 			TStringBuilder<256> ErrorMessage;

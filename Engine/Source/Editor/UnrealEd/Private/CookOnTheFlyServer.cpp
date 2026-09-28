@@ -2819,6 +2819,10 @@ void UCookOnTheFlyServer::PumpExternalRequests(const UE::Cook::FCookerTimer& Coo
 			}
 #endif
 			bool bRequestsAreUrgent = IsCookOnTheFlyMode() && IsUsingLegacyCookOnTheFlyScheduling();
+
+			// ExternalRequests usually occur only at the beginning of cook. We create them as a TargetCooked cluster
+			// rather than a TargetStaged cluster, so that we can do an initial exploration and queue up a lot of work
+			// to do without having to wait for SavePackage results to complete to give us edges to explore.
 			TRingBuffer<TUniquePtr<FRequestCluster>>& RequestClusters
 				= PackageDatas->GetRequestQueue().GetRequestClusters();
 			RequestClusters.Add(MakeUnique<FRequestCluster>(*this, MoveTemp(BuildRequests)));
@@ -2906,7 +2910,10 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		{
 			if (GetCookPhase() == ECookPhase::Cook)
 			{
-				TUniquePtr<FRequestCluster> Cluster = MakeUnique<FRequestCluster>(*this, DiscoveryQueue);
+				TUniquePtr<FRequestCluster> Cluster =
+					RequiredReachability == ERequiredReachability::TargetPlatform
+					? MakeUnique<FRequestCluster>(*this, FRequestCluster::TargetStagedQueue, DiscoveryQueue)
+					: MakeUnique<FRequestCluster>(*this, DiscoveryQueue);
 				if (Cluster->NeedsProcessing())
 				{
 					RequestClusters.Add(MoveTemp(Cluster));
@@ -8107,10 +8114,6 @@ void UCookOnTheFlyServer::ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPac
 	using namespace UE::Cook;
 
 	check(!IsCookWorkerMode());
-	if (RuntimeReferences.IsEmpty())
-	{
-		return;
-	}
 
 	if (RequiredReachability == ERequiredReachability::TargetPlatform)
 	{
@@ -8128,11 +8131,14 @@ void UCookOnTheFlyServer::ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPac
 		RuntimeDependencyCache->AddEntry(&Referencer, TargetPlatform, MoveTemp(TargetDependencies));
 	}
 
-	TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
-	for (const TPair<FPackageData*, EInstigator>& Reference : RuntimeReferences)
+	if (!RuntimeReferences.IsEmpty())
 	{
-		QueueDiscoveredPackage(*Reference.Key, FInstigator(Reference.Value, Referencer.GetPackageName()),
-			FDiscoveredPlatformSet(ReachablePlatforms));
+		TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
+		for (const TPair<FPackageData*, EInstigator>& Reference : RuntimeReferences)
+		{
+			QueueDiscoveredPackage(*Reference.Key, FInstigator(Reference.Value, Referencer.GetPackageName()),
+				FDiscoveredPlatformSet(ReachablePlatforms));
+		}
 	}
 }
 

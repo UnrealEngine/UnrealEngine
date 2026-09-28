@@ -2249,7 +2249,8 @@ bool TrySavePackage(UPackage* Package)
 				Package, nullptr /* TargetPlatform */, MoveTemp(ExistingResultDependencies),
 				false /* bHasSaveResult */, TConstArrayView<FName>() /* UntrackedSoftPackageReferences */,
 				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>(),
-				UE::Cook::FImportsCheckerData(), TConstArrayView<UE::SavePackageUtilities::FPreloadDependency>(),
+				true /* bOnlyReportedRuntimeDependencies */, UE::Cook::FImportsCheckerData(),
+				TConstArrayView<UE::SavePackageUtilities::FPreloadDependency>(),
 				TConstArrayView<UE::Cook::FReplicatedLogData>());
 		UE::Cook::Artifact::FAppendPackageMetaDataContext Context;
 		CookAttachments.AppendCommitAttachments(Context);

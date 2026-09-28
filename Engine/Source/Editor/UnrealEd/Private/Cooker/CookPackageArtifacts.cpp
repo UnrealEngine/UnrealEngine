@@ -1383,7 +1383,8 @@ void FIncrementalCookAttachments::AppendCommitAttachments(UE::Cook::Artifact::FA
 FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage* Package,
 	const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 	bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
-	bool bGenerated, TArray<FName>&& RuntimeDependencies, const UE::Cook::FImportsCheckerData& ImportsCheckerData,
+	bool bGenerated, TArray<FName>&& RuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
+	const UE::Cook::FImportsCheckerData& ImportsCheckerData,
 	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
 	TConstArrayView<FReplicatedLogData> InLogMessages)
 {
@@ -1394,7 +1395,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 	TArray<TPair<ELogVerbosity::Type, FString>> Messages;
 	Result.Artifacts = FPackageArtifacts::Collect(Package, TargetPlatform, MoveTemp(InResultDependencies),
 		bHasSaveResult, UntrackedSoftPackageReferences, GenerationHelper, bGenerated,
-		MoveTemp(RuntimeDependencies), &Messages);
+		MoveTemp(RuntimeDependencies), bOnlyReportedRuntimeDependencies, &Messages);
 	if (!Result.Artifacts.IsValid())
 	{
 		TStringBuilder<256> LogText;
@@ -1577,7 +1578,8 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
 	FBuildResultDependenciesMap&& InResultDependencies, bool bHasSaveResult,
 	TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper, bool bGenerated,
-	TArray<FName>&& InRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
+	TArray<FName>&& InRuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
+	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	if (!Package)
 	{
@@ -1592,10 +1594,10 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	}
 	FName PackageName = Package->GetFName();
 
-	// Append AssetRegistry dependencies as runtime dependencies, only for non-generated pacakges. The equivalent for
-	// generated packages comes from the generator's ICookPackageSplitter functions and this function receives them via
-	// InRuntimeDependencies.
-	if (!bGenerated)
+	// If requested, append AssetRegistry dependencies as runtime dependencies, only for non-generated packages.
+	// The equivalent for generated packages comes from the generator's ICookPackageSplitter functions and this
+	// function receives them via InRuntimeDependencies.
+	if (!bGenerated && !bOnlyReportedRuntimeDependencies)
 	{
 		TArray<FName> AssetDependencies;
 		AssetRegistry->GetDependencies(PackageName, AssetDependencies,
