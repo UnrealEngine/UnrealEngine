@@ -16,6 +16,7 @@
 #include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/Paths.h"
+#include "PropertyInterface/VerseReplicatedPropertyBundle.h"
 #include "Templates/Function.h"
 #include "Templates/TypeHash.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
@@ -80,6 +81,13 @@ namespace MaterialReflection
 		TEXT("for materials only.")
 	);
 
+	bool bEnablePropertyBundles = false;
+	FAutoConsoleVariableRef CVarEnablePropertyBundles(
+		TEXT("Valkyrie.Materials.EnablePropertyBundles"),
+		bEnablePropertyBundles,
+		TEXT("Enables property bundles for materials)")
+	);
+
 #if WITH_VERSE_COMPILER
 	bool EnableVerseClassEditorReflection(const Verse::AssetReflection::FRootModule* RootModule)
 	{
@@ -114,6 +122,10 @@ namespace MaterialReflection
 		/** Everything walked, before any cull.  Divergence is judged on this set, because the duplicate-name
 			check discards all but the first association of a name and the discarded ones still count. */
 		TArray<TPair<FMaterialParameterInfo, FMaterialParameterMetadata>> Considered;
+		/** Shared property bundle members, keyed by "<field name>:<class path>" so one field collects every member. */
+		TMap<FString, FVerseProperty> BundleFields;
+		/** Some bundle member used a vector conversion, which the emitted entries can no longer report. */
+		bool bBundleUsesColors = false;
 	};
 
 	FMaterialInstancedReflection::FMaterialInstancedReflection(const FString& AssetTypeName)
@@ -135,7 +147,8 @@ namespace MaterialReflection
 			(bEnableVerseDecalMaterialAssetReflection			? 1u << 1 : 0u) |
 			(bEnableMaterialParentChildAssetMapping				? 1u << 2 : 0u) |
 			(bEnableMaterialGetterSetterPropertyReflection		? 1u << 3 : 0u) |
-			(FMath::Min((uint32)GEnableVerseClassEditorReflection, 2u) << 4);			// tri state, uses two bits
+			(FMath::Min((uint32)GEnableVerseClassEditorReflection, 2u) << 4) |			// tri state, uses two bits
+			(bEnablePropertyBundles								? 1u << 6 : 0u);
 
 		// Merge the base reflection class config with this one
 		uint32 Hash = IPropertyReflection::InstancedReflection::GetReflectionConfigHash();
@@ -289,6 +302,7 @@ namespace MaterialReflection
 		{
 			FGatheredParameters Gathered;
 			TSet<FName> DuplicateNames;
+			TSet<FString> BundleMembers;
 
 			for (const FPropertyConversion& Conversion : Input.PropertyConversions)
 			{
@@ -308,6 +322,117 @@ namespace MaterialReflection
 				for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& ParamInfo : ParamData)
 				{
 					Gathered.Considered.Emplace(ParamInfo);
+
+					// Temporary code to support bundles (epic internal) until we can drive these from the VCE
+					// Parameters are encoded as (Field:/Package/_Verse.Class).Member, i.e. (MyField:/MyPackage/_Verse.MyClass).MyMember
+					if (bEnablePropertyBundles)
+					{
+						auto TryParseClassReference =
+							[this, &Input, &Conversion, &ParamInfo, &Gathered, &DuplicateNames, &BundleMembers, OptionalOutput, ParameterType]()
+							{
+								FString ParameterName = ParamInfo.Key.Name.ToString();
+								if (ParameterName.IsEmpty() || ParameterName[0] != '(')
+								{
+									return false;
+								}
+
+								const int32 EndBrace = ParameterName.Find(TEXT(")."));
+								const int32 Colon = ParameterName.Find(TEXT(":"));
+								if (EndBrace == INDEX_NONE || Colon == INDEX_NONE || Colon > EndBrace)
+								{
+									return false;
+								}
+								const FString Type = ParameterName.Mid(Colon + 1, EndBrace - Colon - 1);
+								FVerseTypeReference VerseTypeReference{ FTopLevelAssetPath(Type) };
+								if (!VerseTypeReference.IsValid())
+								{
+									return false;
+								}
+
+								const FString Name = ParameterName.Mid(1, Colon - 1);
+								const FString Member = ParameterName.Mid(EndBrace + 2);
+
+								if (!IsCompatibleNameIdentifier(Input.ReservedWords, Member))
+								{
+									if (OptionalOutput)
+									{
+										OptionalOutput->ParametersBadIdentifier.Add(FULangConversionUtils::FStringToULangStr(Member));
+									}
+									return true;
+								}
+
+								const FString NameType = Name + TEXT(":") + Type;
+
+								// Layered materials repeat a name per association, but an archetype member is set once.
+								bool bMemberAlreadyGathered = false;
+								BundleMembers.Add(NameType + TEXT(".") + Member, &bMemberAlreadyGathered);
+								if (bMemberAlreadyGathered)
+								{
+									if (OptionalOutput)
+									{
+										OptionalOutput->ParametersDuplicated.Add(FULangConversionUtils::FStringToULangStr(ParameterName));
+									}
+									return true;
+								}
+
+								FVerseProperty* VerseProperty = Gathered.BundleFields.Find(NameType);
+								if (!VerseProperty)
+								{
+									const FName EmittedName(*Name);
+									if (DuplicateNames.Contains(EmittedName))
+									{
+										if (OptionalOutput)
+										{
+											OptionalOutput->ParametersDuplicated.Add(FULangConversionUtils::FStringToULangStr(Name));
+										}
+										return true;
+									}
+									if (!IsCompatibleNameIdentifier(Input.ReservedWords, Name))
+									{
+										if (OptionalOutput)
+										{
+											OptionalOutput->ParametersBadIdentifier.Add(FULangConversionUtils::FStringToULangStr(Name));
+										}
+										return true;
+									}
+									DuplicateNames.Add(EmittedName);
+
+									VerseProperty = &Gathered.BundleFields.Add(NameType);
+									VerseProperty->Type = uLang::CUTF8String("(%s:)%s", *VerseTypeReference.TypePath, *VerseTypeReference.TypeName);
+									VerseProperty->Name = FULangConversionUtils::FStringToULangStr(Name);
+									VerseProperty->bIsOverride = false;
+									VerseProperty->bIsEditable = true;
+									VerseProperty->bIsReplicated = true;
+
+									if (OptionalOutput)
+									{
+										OptionalOutput->ParametersUsingPaths.Add(VerseTypeReference.TypePath);
+										OptionalOutput->ParametersDependencyPackages.Add(VerseTypeReference.TypePackage);
+									}
+								}
+
+								FVerseProperty TempProperty;
+								if (TryConvertParameterValue(Input, Conversion, TempProperty, ParamInfo.Value.Value))
+								{
+									if (VerseProperty->Value.IsFilled())
+									{
+										VerseProperty->Value = uLang::CUTF8String("%s, %s := %s", VerseProperty->Value.AsCString(), FULangConversionUtils::FStringToULangStr(Member).AsCString(), TempProperty.Value.AsCString());
+									}
+									else
+									{
+										VerseProperty->Value = uLang::CUTF8String("%s := %s", FULangConversionUtils::FStringToULangStr(Member).AsCString(), TempProperty.Value.AsCString());
+									}
+								}
+
+								Gathered.bBundleUsesColors |= ParameterType == EMaterialParameterType::Vector;
+								return true;
+							};
+
+						if (TryParseClassReference())
+						{
+							continue;
+						}
+					}
 
 					if (!ValidateParameterName(Input, OptionalOutput, DuplicateNames, ParamInfo.Key.Name))
 					{
@@ -479,6 +604,35 @@ namespace MaterialReflection
 				// Add the property
 				Output.ParametersFound.Emplace(MoveTemp(VerseProperty));
 				bAddColorsDependency |= Entry.Metadata.Value.Type == EMaterialParameterType::Vector;
+			}
+
+			bAddColorsDependency |= Gathered.bBundleUsesColors;
+
+			// Finalize our class fields
+			for (const TPair<FString, FVerseProperty>& BundleField : Gathered.BundleFields)
+			{
+				FVerseProperty ClassField = BundleField.Value;
+
+				if (!ClassField.Value.IsFilled())
+				{
+					continue;
+				}
+
+				ClassField.Category = MaterialParamCategory;
+				ClassField.bIsOverride = bIsValidChild;
+				ClassField.Value = uLang::CUTF8String("%s{ %s }", *ClassField.Type, ClassField.Value.AsCString());
+				Output.ParametersFound.Emplace(MoveTemp(ClassField));
+			}
+
+			// Holds a shared bundle: reparent the class and force the construction-time link.  A child inherits both.
+			if (!Gathered.BundleFields.IsEmpty() && !bIsValidChild)
+			{
+				Output.BaseClassOverride = uLang::CUTF8String("material_with_property_bundle");
+
+				uLang::CUTF8StringBuilder BlockBuilder;
+				BlockBuilder.AppendFormat("%sblock:\n", *Input.Indent[1]);
+				BlockBuilder.AppendFormat("%sLinkSharedPropertyBundles()\n", *Input.Indent[2]);
+				Output.ClassBodyBlocks.Add(BlockBuilder.MoveToString());
 			}
 		}
 
@@ -728,10 +882,29 @@ namespace MaterialReflection
 					{
 						return;
 					}
-					
+
 					if (Texture != Material->K2_GetTextureParameterValue(PropertyName))
 					{
 						Material->SetTextureParameterValue(PropertyName, Texture);
+					}
+				}
+			}
+			// Bundle members reach the MID through their owner's observer, which can only write once the MID exists.
+			else if (ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf(verse::replicated_property_bundle::StaticClass()))
+			{
+				const verse::replicated_property_bundle* Bundle = Cast<verse::replicated_property_bundle>(ObjectProperty->GetObjectPropertyValue_InContainer(Container));
+				if (!Bundle)
+				{
+					return;
+				}
+
+				const FString Prefix = verse::GetBundleFieldPrefix(*ObjectProperty);
+				for (TFieldIterator<FProperty> MemberIt(Bundle->GetClass()); MemberIt; ++MemberIt)
+				{
+					if (MemberIt->GetPropertyFlags() & CPF_Net)
+					{
+						const FString MemberName = Verse::Names::UEPropToVerseFName(MemberIt->GetFName()).ToString();
+						SetMaterialParametersFromProperty(Material, *MemberIt, Bundle, FName(Prefix + TEXT(".") + MemberName));
 					}
 				}
 			}
