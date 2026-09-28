@@ -2,6 +2,7 @@
 
 #include "AssetThumbnail.h"
 #include "AssetThumbnailToolTip.h"
+#include "Misc/App.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetStatusAssetDataInfoProvider.h"
 #include "Engine/Blueprint.h"
@@ -1724,6 +1725,13 @@ bool SAssetThumbnailToolTip::IsEmpty() const
 
 void SAssetThumbnailToolTip::OnOpening()
 {
+	// Nothing will see this tooltip in an unattended/automated run, and populating it (asset info,
+	// cook size, etc.) can hit assumptions - e.g. about packages living under the project's normal
+	// content roots - that automation-only sandbox paths don't satisfy.
+	if (FApp::IsUnattended() || GIsAutomationTesting)
+	{
+		return;
+	}
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		TSharedPtr<SAssetThumbnail> AssetViewItemPin = AssetThumbnail.Pin();
