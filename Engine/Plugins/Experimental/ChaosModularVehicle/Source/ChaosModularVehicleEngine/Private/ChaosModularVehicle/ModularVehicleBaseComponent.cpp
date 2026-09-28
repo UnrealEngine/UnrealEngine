@@ -25,6 +25,7 @@
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Misc/ScopeRWLock.h"
 
 #include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 
@@ -431,6 +432,10 @@ void UModularVehicleBaseComponent::RebindPhysicsRoot()
 	TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
 	if (SimModuleTree.IsValid())
 	{
+		// The physics thread owns the tree and resizes it in ActionTreeUpdates; without this the walk reads a
+		// reallocated node array. Write, because the modules are rebuilt while their simulation is excluded.
+		UE::TWriteScopeLock TreeConfigLock(VehicleSimulationPT->TreeConfigurationLock);
+
 		for (int32 Index = 0; Index < SimModuleTree->GetNumNodes(); ++Index)
 		{
 			if (Chaos::ISimulationModuleBase* SimModule = SimModuleTree->GetNode(Index).SimModule)
@@ -1700,9 +1705,14 @@ void UModularVehicleBaseComponent::RemoveComponentFromSimulationImpl(UPrimitiveC
 			}
 		}
 
+		TArray<Chaos::FCreatedModule> RemovedModules;
 		TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
 		if(SimModuleTree.IsValid())
 		{
+			// See RebindPhysicsRoot. The lock is not recursive, so the removed-event listeners and ActionTreeUpdates
+			// below, which can reach AppendTreeUpdates, run after it is released.
+			UE::TWriteScopeLock TreeConfigLock(VehicleSimulationPT->TreeConfigurationLock);
+
 			for (const Chaos::FPendingModuleDeletions& TreeUpdate : LatestTreeUpdates.GetDeletedModules())
 			{
 				for (int Index = 0; Index < SimModuleTree->GetNumNodes(); Index++)
@@ -1711,8 +1721,7 @@ void UModularVehicleBaseComponent::RemoveComponentFromSimulationImpl(UPrimitiveC
 					{
 						if (SimModule->GetGuid() == TreeUpdate.Guid)
 						{
-							BroadcastModuleRemovedEvent(SimModule->GetSimType(), SimModule->GetGuid(), SimModule->GetTreeIndex());
-							PhysicsGuidToComponent.Remove(SimModule->GetGuid());
+							RemovedModules.Emplace(SimModule->GetSimType(), SimModule->GetGuid(), SimModule->GetTreeIndex());
 
 							SimModule->SetAnimationEnabled(false);
 							SimModule->SetStateFlags(Chaos::eSimModuleState::Disabled);
@@ -1722,6 +1731,13 @@ void UModularVehicleBaseComponent::RemoveComponentFromSimulationImpl(UPrimitiveC
 					}
 				}
 			}
+		}
+
+		for (const Chaos::FCreatedModule& RemovedModule : RemovedModules)
+		{
+			// Broadcast before the entry is removed: OnModuleRemoved finds the sim component through it.
+			BroadcastModuleRemovedEvent(RemovedModule.SimType, RemovedModule.Guid, RemovedModule.TreeIndex);
+			PhysicsGuidToComponent.Remove(RemovedModule.Guid);
 		}
 
 		if (ClusterUnionComponent->IsAuthority())

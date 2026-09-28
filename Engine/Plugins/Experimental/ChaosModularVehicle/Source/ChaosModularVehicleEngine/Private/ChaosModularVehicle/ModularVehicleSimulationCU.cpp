@@ -142,6 +142,10 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
+	// Excludes the game thread terminating and reconstructing modules while they simulate; FSuspensionSimModule
+	// replaces the ConstraintHandle that Simulate reads. Must not enclose ActionTreeUpdates, which takes this for write.
+	UE::TReadScopeLock TreeConfigLock(TreeConfigurationLock);
+
 	// Use pre-resolved handle
 	RootParticle = InRigidHandle;
 
@@ -875,12 +879,15 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
+	// Write, not read: this resizes the tree, and the game thread walks it under this lock (RebindPhysicsRoot,
+	// RemoveComponentFromSimulationImpl).
+	UE::TWriteScopeLock InputConfigLock(TreeConfigurationLock);
+
 	if (NextTreeUpdatesInternal.IsEmpty())
 	{
 		return;
 	}
 
-	UE::TReadScopeLock InputConfigLock(TreeConfigurationLock);
 	bool bSimModulesUpdated = false;
 	if (SimModuleTree.IsValid())
 	{
