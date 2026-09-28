@@ -275,11 +275,11 @@ void CompositeUICS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 float2 UITextureSize;
 
-void CompositeUIForBlur(FScreenVertexOutput Input, out float4 OutColor : SV_Target0)
+void CompositeUIForBlur(FCompositeVertexInput Input, out float4 OutColor : SV_Target0)
 {
-	float4 UIColor = Texture2DSample(UITexture, UISampler, Input.UV);
+	float4 UIColor = Texture2DSample(UITexture, UISampler, Input.UV.xy);
 #if PLATFORM_SUPPORTS_RENDERTARGET_WRITE_MASK
-	uint2 RTWriteMaskInputPosition = uint2(Input.UV * UITextureSize);
+	uint2 RTWriteMaskInputPosition = uint2(Input.UV.xy * UITextureSize);
 	uint CompositeUIMask = DecodeRTWriteMask(RTWriteMaskInputPosition, UIWriteMaskTexture, 1);
 	BRANCH
 	if (CompositeUIMask == 0)
@@ -289,7 +289,7 @@ void CompositeUIForBlur(FScreenVertexOutput Input, out float4 OutColor : SV_Targ
 #endif
 	UIColor = ComputeHDRUIColor(UIColor);
 
-	float3 SceneColor = Texture2DSample(SceneTexture, UISampler, Input.UV).xyz;
+	float3 SceneColor = Texture2DSample(SceneTexture, UISampler, Input.UV.xy).xyz;
 	SceneColor = ComputeHDRSceneColor(SceneColor);
 	OutColor.xyz = ComposeUIAndScene(SceneColor.xyz, UIColor, UILevel);
 #if SRGB_GAMMA
