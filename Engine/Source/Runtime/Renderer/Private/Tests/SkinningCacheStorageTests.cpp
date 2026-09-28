@@ -37,7 +37,7 @@ bool FSkinningCacheBlockAllocatorTest::RunTest(const FString& Parameters)
 		const FSkinningCacheBlock C = Allocator.Allocate(64);
 		TestTrue(TEXT("First fit reuses the freed range"), C.PageIndex == A.PageIndex && C.Offset == A.Offset);
 		TestTrue(TEXT("Allocator is consistent after reuse"), Allocator.Validate(Errors));
-		TestEqual(TEXT("Used bytes"), Allocator.GetUsedBytes(), uint64(C.Size + B.Size));
+		TestEqual(TEXT("Used bytes"), Allocator.GetUsedBytes(), uint64(C.Size) + uint64(B.Size));
 
 		Allocator.Free(B);
 		Allocator.Free(C);

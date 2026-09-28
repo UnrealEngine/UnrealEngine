@@ -72,12 +72,13 @@ namespace UE::AnimSequenceTransformProvider::Private
 		// Validation cost stays bounded for long sequences; this only has to spot large travel.
 		constexpr int32 MaxRootTravelSamples = 256;
 		const int32 NumSamples = FMath::Clamp(NumFrames + 1, 2, MaxRootTravelSamples);
+		const int32 NumIntervals = NumSamples > 1 ? NumSamples - 1 : 1;
 		const double PlayLength = Sequence.GetPlayLength();
 
 		FBox Travel(ForceInit);
 		for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 		{
-			const double Time = PlayLength * SampleIndex / (NumSamples - 1);
+			const double Time = PlayLength * SampleIndex / NumIntervals;
 			Travel += Sequence.ExtractRootTrackTransform(FAnimExtractContext(Time), nullptr).GetTranslation();
 		}
 		return Travel;
