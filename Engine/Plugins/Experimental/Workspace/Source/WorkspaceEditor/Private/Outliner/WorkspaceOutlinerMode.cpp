@@ -281,10 +281,12 @@ void FWorkspaceOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 					//SharedWorkspaceEditor->SetDetailsStruct(ExportDataView);
 				}
 
-				UObject* LoadedAsset = SelectedExport.GetTopLevelAssetPath().ResolveObject();
-				if (!bHandled && LoadedAsset)
+				if (!bHandled)
 				{
-					SharedWorkspaceEditor->SetDetailsObjects({LoadedAsset});
+					if (UObject* SelectedObject = SelectedExport.GetFirstValidObjectPath().TryLoad())
+					{
+						SharedWorkspaceEditor->SetDetailsObjects({SelectedObject});
+					}
 				}
 			}
 			else if (MenuContext->SelectedExports.Num() > 1)
