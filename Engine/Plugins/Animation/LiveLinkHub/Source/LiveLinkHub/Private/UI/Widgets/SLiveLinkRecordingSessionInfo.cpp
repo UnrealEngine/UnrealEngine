@@ -142,11 +142,12 @@ void SLiveLinkRecordingSessionInfo::HandleSlateNameCommitted(const FText& InSlat
 
 void SLiveLinkRecordingSessionInfo::PushSessionName(const FText& InSessionName)
 {
+	// InSessionName may reference PendingSessionName's value, so read it before resetting.
+	const FString SessionName = InSessionName.ToString();
 	PendingSessionName.Reset();
 
 	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 
-	const FString SessionName = InSessionName.ToString();
 	if (!SessionName.Equals(SessionInfo.GetSessionName(), ESearchCase::CaseSensitive))
 	{
 		SessionInfo.SetSessionName(SessionName);
@@ -156,11 +157,12 @@ void SLiveLinkRecordingSessionInfo::PushSessionName(const FText& InSessionName)
 
 void SLiveLinkRecordingSessionInfo::PushSlateName(const FText& InSlateName)
 {
+	// InSlateName may reference PendingSlateName's value, so read it before resetting.
+	const FString SlateName = InSlateName.ToString();
 	PendingSlateName.Reset();
 
 	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 
-	const FString SlateName = InSlateName.ToString();
 	if (!SlateName.Equals(SessionInfo.GetSlateName(), ESearchCase::CaseSensitive))
 	{
 		SessionInfo.SetSlateName(SlateName);
