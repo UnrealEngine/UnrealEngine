@@ -314,8 +314,38 @@ namespace uba
 		bool keepInMemory = false;
 		u64 size = InvalidValue;
 		const char* realFileName = prep.fileName.data;
-		const char* prevFileName = nullptr;
-		(void)prevFileName; // Only consumed inside `#if !UBA_STUB_BUILD` preload branches.
+
+#if !UBA_STUB_BUILD
+		// Read the original CAS input before requesting a writable backing, which would shadow it.
+		const bool preserveExisting = g_runningRemote && prep.isWrite && prep.fileExists &&
+			!(flags & O_TRUNC) && !IsOverlayOffset(prep.entryInfo.dirTableOffset);
+		if (preserveExisting)
+		{
+			int readFd = Shared_open(funcName, prep.fileName.data, O_RDONLY | O_NONBLOCK, mode, trueOpen);
+			if (readFd < 0)
+			{
+				prep.err = errno;
+				prep.action = SharedOpenAction::Error;
+				return;
+			}
+			auto closeRead = MakeGuard([&]() { close(readFd); });
+			prep.dataToWrite.resize(prep.entryInfo.size);
+			u64 readSize = 0;
+			while (readSize < prep.dataToWrite.size())
+			{
+				ssize_t count = read(readFd, prep.dataToWrite.data() + readSize, prep.dataToWrite.size() - readSize);
+				if (count < 0 && errno == EINTR)
+					continue;
+				if (count <= 0)
+				{
+					prep.err = count < 0 ? errno : EIO;
+					prep.action = SharedOpenAction::Error;
+					return;
+				}
+				readSize += u64(count);
+			}
+		}
+#endif
 
 		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, fileTableLock);
 		auto insres = g_mappedFileTable.m_lookup.try_emplace(prep.fileNameKey);
@@ -356,7 +386,6 @@ namespace uba
 				info.originalName = g_memoryBlock.Strdup(prep.fileName).data;
 			if (prep.isWrite)
 			{
-				prevFileName = info.name;
 				if (info.isFileMap) // A write has to re-resolve where the content goes (mirrors Detoured_NtCreateFile)
 				{
 					info.isFileMap = false;
@@ -459,54 +488,10 @@ namespace uba
 		int trueMode = mode;
 
 #if !UBA_STUB_BUILD
-		// readDataFromOldFile preloads the existing file's bytes when a
-		// remote-build O_APPEND or O_RDWR open lands on a CAS-staged
-		// destination path. Recurses into Shared_open (via trueOpen) and
-		// uses libc read/close — all glibc-only. The static stub doesn't
-		// run on remote targets that hit this branch, and it has no
-		// glibc read/close, so we elide the entire path under
-		// UBA_STUB_BUILD. If a stub-built process ever needs the
-		// preload, port read/close to raw_syscall and drop the guard.
-		auto readDataFromOldFile = [&]()
-			{
-				DEBUG_LOG_DETOURED(funcName, "INTERNAL READ FOR MEMORYWRITE (%s) (%s)", prep.fileName.data, OpenFlagsToString(prep.trueFlags).data);
-				UBA_ASSERT(!info.recursiveCall);
-				FileInfo temp = info;
-				info.recursiveCall = true;
-				fileTableLock.Leave();
-
-				int readFd = Shared_open(funcName, prep.fileName.data, O_RDONLY|O_NONBLOCK, mode, trueOpen);
-				UBA_ASSERTF(readFd != -1, "%s", prep.fileName.data);
-				prep.dataToWrite.resize(prep.entryInfo.size);
-				int readRes = read(readFd, prep.dataToWrite.data(), prep.entryInfo.size);
-				close(readFd);
-				UBA_ASSERT(readRes == (int)prep.entryInfo.size);
-
-				fileTableLock.Enter();
-				info = temp;
-			};
-
-		// Remote O_APPEND: src and staging dst are different files; preload existing bytes.
-		if (prep.fileExists && (flags & O_APPEND) && !IsOverlayOffset(prep.entryInfo.dirTableOffset))
+		if (preserveExisting)
 		{
-			if (!prevFileName || !Equals(prevFileName, tempFileName))
-			{
-				readDataFromOldFile();
-				prep.trueFlags |= O_CREAT;
-				trueMode = prep.entryInfo.attributes;
-			}
-		}
-
-		// Remote O_RDWR: preload existing bytes (mask O_ACCMODE — exact-equal missed
-		// O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW shape). O_TRUNC explicitly discards.
-		if ((flags & O_ACCMODE) == O_RDWR && prep.fileExists && !(flags & O_TRUNC) && !IsOverlayOffset(prep.entryInfo.dirTableOffset))
-		{
-			if (!prevFileName || !Equals(prevFileName, tempFileName))
-			{
-				readDataFromOldFile();
-				prep.trueFlags |= O_CREAT;
-				trueMode = prep.entryInfo.attributes;
-			}
+			prep.trueFlags |= O_CREAT;
+			trueMode = prep.entryInfo.attributes;
 		}
 #endif
 
@@ -574,8 +559,18 @@ namespace uba
 		// is dead on the stub side and elided here too.
 		if (auto toWrite = prep.dataToWrite.size())
 		{
-			int wrres = write(fd, prep.dataToWrite.data(), toWrite);
-			UBA_ASSERT(wrres == (int)toWrite);
+			u64 written = 0;
+			while (written < toWrite)
+			{
+				ssize_t count = write(fd, prep.dataToWrite.data() + written, toWrite - written);
+				if (count < 0 && errno == EINTR)
+					continue;
+				UBA_SHIPPING_ASSERTF(count > 0, "Failed to seed staged file %s (errno=%d)", prep.fileName.data, errno);
+				written += u64(count);
+			}
+			// Even O_APPEND starts at offset zero; subsequent writes still append atomically.
+			auto offset = Real_lseek(errno, fd, 0, SEEK_SET);
+			UBA_SHIPPING_ASSERTF(offset == 0, "Failed to reset staged file offset for %s", prep.fileName.data);
 		}
 #endif
 

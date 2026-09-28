@@ -1208,6 +1208,31 @@ static int VRunVerb(const char* arg)
 		return strcmp(buf, expect) == 0 ? 0 : VErr("readlink %s got=%s want=%s", p, buf, expect);
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"existingwrite"))
+	{
+		char path[UBA_TEST_MAX_PATH], mode[16]; VSplit(v, path, sizeof(path), mode, sizeof(mode));
+		bool append = !strcmp(mode, "append"), truncate = !strcmp(mode, "truncate"), empty = !strcmp(mode, "empty");
+		bool writeOnly = append || !strcmp(mode, "wronly");
+		int flags = (writeOnly ? O_WRONLY : O_RDWR) | O_CREAT | O_CLOEXEC | (append ? O_APPEND : 0) | (truncate ? O_TRUNC : 0);
+		int fd = open(path, flags, 0644);
+		if (fd < 0) return VErr("existingwrite open %s", path);
+		auto fail = [&](const char* reason) { int error = VErr("existingwrite %s %s: %s", path, mode, reason); close(fd); return error; };
+		if (lseek(fd, 0, SEEK_CUR) != 0) return fail("initial offset");
+		if (!writeOnly)
+		{
+			char data[8];
+			ssize_t size = read(fd, data, sizeof(data));
+			if (empty || truncate ? size != 0 : size != 6 || memcmp(data, "012345", 6)) return fail("initial contents");
+		}
+		if (lseek(fd, 0, SEEK_SET) != 0 || write(fd, append ? "X" : "Z", 1) != 1) return fail("write");
+		if (close(fd)) return VErr("existingwrite close");
+		fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return VErr("existingwrite reopen");
+		char data[8]; ssize_t size = read(fd, data, sizeof(data));
+		const char* expected = append ? "012345X" : empty || truncate ? "Z" : "Z12345";
+		if (size != ssize_t(strlen(expected)) || memcmp(data, expected, size)) return fail("final contents");
+		return close(fd) == 0 ? 0 : VErr("existingwrite final close");
+	}
 	if (VEq(arg,nL,"xattr"))
 	{
 		char path[UBA_TEST_MAX_PATH], kind[16]; VSplit(v, path, sizeof(path), kind, sizeof(kind));

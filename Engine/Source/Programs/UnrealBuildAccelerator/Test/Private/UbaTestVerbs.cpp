@@ -88,6 +88,28 @@ namespace uba
 	VN(XattrCwd, TC("mkdir=dir chdir=dir xattr=.,present"))
 	VN(XattrVfs, TC("mkdir=src touch=src/file bindmount=src,/uba-xattr/parent/mount xattr=/uba-xattr/parent,present xattr=/uba-xattr/parent/mount/file,present xattr=/uba-xattr/parent/mount/missing,missing"))
 	VN(XattrKernel, TC("xattrkernel=1"))
+	static bool RunExistingInputWrite(LoggerWithWriter& logger, const tchar* workingDir, const RunProcessFunction& runProcess, const tchar* mode, bool vfs = false)
+	{
+		// Seed a host input, not a generated overlay entry: the remote writer must copy it from CAS.
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("input"), ToView(TStrcmp(mode, TC("empty")) ? TC("012345") : TC(""))));
+		const tchar* expected = !TStrcmp(mode, TC("append")) ? TC("012345X") : !TStrcmp(mode, TC("truncate")) || !TStrcmp(mode, TC("empty")) ? TC("Z") : TC("Z12345");
+		StringBuffer<> expectedPath, inputPath(workingDir), verbs;
+		CHECK_TRUE(CreateTestFile(expectedPath, logger, ToView(workingDir), TCV("expected"), ToView(expected)));
+		inputPath.Append(TCV("input"));
+		if (vfs) verbs.Append(TCV("bindmount=.,/uba-existing-input "));
+		verbs.Append(TCV("existingwrite=")).Append(vfs ? TC("/uba-existing-input/input,") : TC("input,")).Append(mode);
+		CHECK_TRUE(RunV(logger, workingDir, runProcess, verbs.data));
+		return FilesEqual(logger, inputPath.data, expectedPath.data);
+	}
+	#define EXISTING_INPUT_TEST(Name, Mode, Vfs) \
+		UBA_TEST_LOCAL_AND_REMOTE(Verb, Name)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& rp, uintptr_t) { return RunExistingInputWrite(logger, wd, rp, TC(Mode), Vfs); }
+	EXISTING_INPUT_TEST(ExistingInputRdwr, "rdwr", false)
+	EXISTING_INPUT_TEST(ExistingInputAppend, "append", false)
+	EXISTING_INPUT_TEST(ExistingInputWriteOnly, "wronly", false)
+	EXISTING_INPUT_TEST(ExistingInputTruncate, "truncate", false)
+	EXISTING_INPUT_TEST(ExistingInputEmpty, "empty", false)
+	EXISTING_INPUT_TEST(ExistingInputVfs, "rdwr", true)
+	#undef EXISTING_INPUT_TEST
 	#endif
 	#if PLATFORM_LINUX
 	VN(ParentDeathOwner, TC("parentdeathowner=1"))
