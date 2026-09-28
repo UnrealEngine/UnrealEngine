@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/AssetManagerTypes.h"
+
+#include "Algo/AnyOf.h"
 #include "Engine/AssetManager.h"
 #include "Engine/AssetManagerSettings.h"
 #include "Engine/DeveloperSettings.h"
@@ -44,8 +46,15 @@ bool FPrimaryAssetTypeInfo::HasValidRuntimeData() const
 		return false;
 	}
 
-	// Invalid if the paths haven't been copied over yet, this is valid if all paths are empty
-	if ((AssetScanPaths.Num() == 0) && (Directories.Num() + SpecificAssets.Num() > 0))
+	// Ignore nulls in the SpecificAssets list; they are skipped by callers.
+	// Treat them as not present; report the TypeInfo valid so that callers do not log an error.
+	const bool bHasSpecificAssets = Algo::AnyOf(SpecificAssets, [](const FSoftObjectPath& Element)
+		{
+			return !Element.IsNull();
+		});
+
+	// Invalid if the paths haven't been copied over yet, valid if they have or if all paths are empty.
+	if ((AssetScanPaths.Num() == 0) && (!Directories.IsEmpty() || bHasSpecificAssets))
 	{
 		return false;
 	}
