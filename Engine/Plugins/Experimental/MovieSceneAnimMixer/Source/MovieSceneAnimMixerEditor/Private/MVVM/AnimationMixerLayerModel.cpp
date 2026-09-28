@@ -29,6 +29,8 @@
 #include "MVVM/Extensions/IRecyclableExtension.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
+#include "MVVM/Extensions/SuppressBoundObjectSelectionExtension.h"
+#include "MVVM/ViewModels/TrackModel.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
 #include "SequencerUtilities.h"
@@ -192,6 +194,29 @@ void FAnimationMixerLayerModel::OnLayerChanged()
 
 void FAnimationMixerLayerModel::OnConstruct()
 {
+	// The child track is shown here rather than through a track model of its own, so whatever the
+	// registered track model factories would have attached to it is attached to the layer instead.
+	// Without it, picking a Control Rig control on the layer also selects the bound actor, and the
+	// viewport gizmo then moves the actor along with the control.
+	if (UMovieSceneTrack* ChildTrack = WeakChildTrack.Get())
+	{
+		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+		for (const FOnCreateTrackModel& Delegate : SequencerModule.GetTrackModelDelegates())
+		{
+			TSharedPtr<FTrackModel> ChildTrackModel = Delegate.Execute(ChildTrack);
+			if (!ChildTrackModel.IsValid())
+			{
+				continue;
+			}
+
+			if (ChildTrackModel->CastDynamic<FSuppressBoundObjectSelectionExtension>())
+			{
+				AddDynamicExtension<FSuppressBoundObjectSelectionExtension>();
+			}
+			break;
+		}
+	}
+
 	// Get track editor from sequencer
 	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
 	if (SequenceModel)

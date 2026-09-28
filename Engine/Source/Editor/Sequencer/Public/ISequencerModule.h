@@ -314,6 +314,9 @@ public:
 	 */
 	virtual void UnregisterTrackModel(FDelegateHandle InHandle) = 0;
 
+	/** Returns the currently registered track view model delegates, for a view model that builds a track's model itself. */
+	virtual TArrayView<const FOnCreateTrackModel> GetTrackModelDelegates() const = 0;
+
 	/**
 	 * Registers a delegate that will create a gutter column view model for a given Outliner column
 	 *
