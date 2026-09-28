@@ -779,7 +779,22 @@ static Eigen::ComputationInfo PreprocessSearchIndexPCAData(FSearchIndex& SearchI
 		// estimating the covariance matrix (with dimensionality of NumDimensions, NumDimensions)
 		// formula: https://en.wikipedia.org/wiki/Covariance_matrix#Estimation
 		// details: https://en.wikipedia.org/wiki/Estimation_of_covariance_matrices
-		const ColMajorMatrix CovariantMatrix = (CenteredValues.transpose() * CenteredValues) / float(NumPoses - 1);
+		// Written as column dot products rather than a matrix product: Eigen sizes the panels of a matrix product from
+		// the CPU's cache sizes, read at run time, and the panel size sets the order in which each entry's terms are
+		// summed, so the same data gave covariances differing in the last bits on machines with a different L1 cache.
+		// The eigensolve amplifies that into visibly different PCA data, which is cooked. A dot product sums in an
+		// order that depends only on the vector length.
+		const ColMajorMatrix CenteredValuesColMajor = CenteredValues;
+		ColMajorMatrix CovariantMatrix(NumDimensions, NumDimensions);
+		for (int32 Row = 0; Row < NumDimensions; ++Row)
+		{
+			for (int32 Column = Row; Column < NumDimensions; ++Column)
+			{
+				const float Covariance = CenteredValuesColMajor.col(Row).dot(CenteredValuesColMajor.col(Column)) / float(NumPoses - 1);
+				CovariantMatrix(Row, Column) = Covariance;
+				CovariantMatrix(Column, Row) = Covariance;
+			}
+		}
 		const Eigen::SelfAdjointEigenSolver<ColMajorMatrix> EigenSolver(CovariantMatrix);
 
 		ComputationInfo = EigenSolver.info();
@@ -832,7 +847,14 @@ static Eigen::ComputationInfo PreprocessSearchIndexPCAData(FSearchIndex& SearchI
 			SearchIndex.PCAExplainedVarianceEditorOnly = TotalVariance > UE_KINDA_SMALL_NUMBER ? AccumulatedVariance / TotalVariance : 0.f;
 #endif // WITH_EDITORONLY_DATA
 
-			MapPCAValues = CenteredValues * PCAProjectionMatrix;
+			// Row dot products instead of a matrix product, for the same reason as the covariance above.
+			for (int32 PoseIdx = 0; PoseIdx < NumPoses; ++PoseIdx)
+			{
+				for (int32 PCAComponentIndex = 0; PCAComponentIndex < NumberOfPrincipalComponents; ++PCAComponentIndex)
+				{
+					MapPCAValues(PoseIdx, PCAComponentIndex) = CenteredValues.row(PoseIdx).dot(PCAProjectionMatrix.col(PCAComponentIndex));
+				}
+			}
 
 #if ENABLE_ANIM_DEBUG
 			if (GVarMotionMatchTestKDTreeConstruct && NumberOfPrincipalComponents == NumDimensions)
