@@ -1352,14 +1352,6 @@ namespace uba {
 void SharedEvent::Set()                  { EventWakeAuto((u8*)m_data); }
 bool SharedEvent::IsSet(u32 timeOutMs)   { return EventWaitAuto((u8*)m_data, timeOutMs) != 0; }
 
-// UbaPlatform.cpp's WriteLongString pulls Oodle; we don't link it. ProcessCreator's only caller passes threshold = CommunicationMemSize-4096 ≈ 60 KB,
-// far above any realistic compiler-driver cmdline. Implement only the under-threshold path; raw-exit if a pathological caller exceeds it.
-void BinaryWriter::WriteLongString(const StringView& str, u32 threshold)
-{
-	if (str.count >= threshold) RawSyscall1(231 /* SYS_exit_group */, 137);
-	WriteByte(0);
-	WriteString(str);
-}
 
 } // namespace uba
 

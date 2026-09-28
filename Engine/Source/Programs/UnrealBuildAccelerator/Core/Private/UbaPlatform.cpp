@@ -5,6 +5,10 @@
 #include "UbaProcessStats.h"
 #include <oodle2.h>
 
+#if UBA_USE_CUSTOM_STRING_COMPRESSION
+#include "UbaStringCompression.h"
+#endif
+
 #if PLATFORM_WINDOWS
 #include <conio.h>
 #include <psapi.h>
@@ -1040,6 +1044,27 @@ namespace uba
 		u8 s = ReadByte();
 		if (!s)
 			return ReadString();
+
+		#if UBA_USE_CUSTOM_STRING_COMPRESSION
+		// Freestanding clients send this format over local process IPC.
+		if (s & SimpleStringCompressionFlag)
+		{
+			s &= ~SimpleStringCompressionFlag;
+			if (s != sizeof(tchar) || GetLeft() < 8)
+				return {};
+			u32 stringLength = ReadU32();
+			u32 compressedSize = ReadU32();
+			if (!stringLength || stringLength > MaxSimpleStringBytes / s || compressedSize > GetLeft())
+				return {};
+			const u8* data = GetPositionData();
+			Skip(compressedSize);
+			TString str;
+			str.resize(stringLength);
+			if (!DecompressString(data, compressedSize, (u8*)str.data(), stringLength * s))
+				return {};
+			return str;
+		}
+		#endif
 
 		u64 stringLength = Read7BitEncoded();
 		u64 uncompressedSize = stringLength * s;

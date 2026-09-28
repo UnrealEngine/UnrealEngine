@@ -40,6 +40,7 @@ src_shared_core=(
     "$core_private/UbaMemory.cpp"
     "$core_private/UbaParkingLot.cpp"
     "$core_private/UbaStringBuffer.cpp"
+    "$core_private/UbaStringCompression.cpp"
     "$core_private/UbaSynchronization.cpp"
     "$detours_private/UbaDetoursFileMappingTable.cpp"
     "$detours_private/UbaDetoursShared.cpp"

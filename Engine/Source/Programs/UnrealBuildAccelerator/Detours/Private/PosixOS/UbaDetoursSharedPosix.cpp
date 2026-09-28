@@ -809,7 +809,20 @@ namespace uba
 
 		RPC_MESSAGE2(messageType, messageName, messageTimer);
 		writer.WriteString(path); // Application
+		#if UBA_STUB_BUILD
+		u64 trailingBytes = GetStringWriteSize(g_virtualWorkingDir.data, g_virtualWorkingDir.count) + 2;
+		#if UBA_USE_CUSTOM_STRING_COMPRESSION
+		if (writer.GetCapacityLeft() < trailingBytes || !writer.TryWriteLongString(cmdLineWithoutApplication, u32(writer.GetCapacityLeft() - trailingBytes)))
+			return -E2BIG;
+		#else
+		if (writer.GetCapacityLeft() < trailingBytes + 1 + GetStringWriteSize(cmdLineWithoutApplication.data, cmdLineWithoutApplication.count))
+			return -E2BIG;
+		writer.WriteByte(0);
+		writer.WriteString(cmdLineWithoutApplication);
+		#endif
+		#else
 		writer.WriteLongString(cmdLineWithoutApplication, CommunicationMemSize - 4096);
+		#endif
 		writer.WriteString(g_virtualWorkingDir); // Current dir
 		writer.WriteBool(false); // Start suspended
 		writer.WriteBool(true); // Is child

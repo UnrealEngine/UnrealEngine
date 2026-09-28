@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaDefinitions.h"
 #include "UbaHash.h"
 #include "UbaStringBuffer.h"
 #include "UbaVector.h"
@@ -42,6 +43,10 @@ namespace uba
 		inline void WriteUtf8String(const CharType* str, u64 len);
 
 		void WriteLongString(const StringView& str, u32 threshold = 10000);
+		#if UBA_USE_CUSTOM_STRING_COMPRESSION
+		// Inline or two-pass LZ encoding for freestanding clients. Failure leaves position unchanged.
+		bool TryWriteLongString(const StringView& str, u32 maxBytes);
+		#endif
 
 		// Pre-encoded form for callers that need to know the on-wire size before writing
 		// (e.g. slot reservation in lock-free ring buffers). The constructor compresses
