@@ -1,12 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace AutomationTool.Tasks
@@ -78,7 +75,10 @@ namespace AutomationTool.Tasks
 	}
 
 	/// <summary>
-	/// Creates a new changelist and submits a set of files to a Perforce stream.
+	/// Creates a new changelist and submits a set of files to a Perforce stream. This task is a thin
+	/// BuildGraph entrypoint: it parses and resolves the XML parameters, then delegates to
+	/// <see cref="CommandUtils.SubmitFiles(IReadOnlyCollection{FileReference}, string, string?, string?, string?, string?, DirectoryReference?, bool, bool, bool)"/>,
+	/// which is also callable directly from C# BuildGraph scripts.
 	/// </summary>
 	[TaskElement("Submit", typeof(SubmitTaskParameters))]
 	public class SubmitTask : BgTaskImpl
@@ -103,85 +103,19 @@ namespace AutomationTool.Tasks
 		public override Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
 			HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
-			if (files.Count == 0)
-			{
-				Logger.LogInformation("No files to submit.");
-			}
-			else if (!CommandUtils.AllowSubmit)
-			{
-				Logger.LogWarning("Submitting to Perforce is disabled by default. Run with the -submit argument to allow.");
-			}
-			else
-			{
-				try
-				{
-					// Get the connection that we're going to submit with
-					P4Connection submitP4 = CommandUtils.P4;
-					if (_parameters.Workspace != null)
-					{
-						// Create a brand new workspace
-						P4ClientInfo client = new P4ClientInfo();
-						client.Owner = CommandUtils.P4Env.User;
-						client.Host = Unreal.MachineName;
-						client.RootPath = _parameters.RootDir.FullName ?? Unreal.RootDirectory.FullName;
-						client.Name = $"{_parameters.Workspace}_{Regex.Replace(client.Host, "[^a-zA-Z0-9]", "-")}_{ContentHash.MD5((CommandUtils.P4Env.ServerAndPort ?? "").ToUpperInvariant())}";
-						client.Options = P4ClientOption.NoAllWrite | P4ClientOption.Clobber | P4ClientOption.NoCompress | P4ClientOption.Unlocked | P4ClientOption.NoModTime | P4ClientOption.RmDir;
-						client.LineEnd = P4LineEnd.Local;
-						if (!String.IsNullOrEmpty(_parameters.Branch))
-						{
-							client.View.Add(new KeyValuePair<string, string>($"{_parameters.Branch}/...", $"/..."));
-						}
-						else
-						{
-							client.Stream = _parameters.Stream ?? CommandUtils.P4Env.Branch;
-						}
-						CommandUtils.P4.CreateClient(client, AllowSpew: _parameters.P4Verbose);
 
-						// Create a new connection for it
-						submitP4 = new P4Connection(client.Owner, client.Name);
-					}
+			CommandUtils.SubmitFiles(
+				files,
+				_parameters.Description,
+				fileType: _parameters.FileType,
+				workspace: _parameters.Workspace,
+				stream: _parameters.Stream,
+				branch: _parameters.Branch,
+				rootDir: _parameters.RootDir,
+				revertUnchanged: _parameters.RevertUnchanged,
+				force: _parameters.Force,
+				p4Verbose: _parameters.P4Verbose);
 
-					// Get the latest version of it
-					int newCl = submitP4.CreateChange(Description: _parameters.Description.Replace("\\n", "\n", StringComparison.Ordinal));
-					foreach (FileReference file in files)
-					{
-						submitP4.Revert(String.Format("-k \"{0}\"", file.FullName), AllowSpew: _parameters.P4Verbose);
-						submitP4.Sync(String.Format("-k \"{0}\"", file.FullName), AllowSpew: _parameters.P4Verbose);
-						submitP4.Add(newCl, String.Format("\"{0}\"", file.FullName));
-						submitP4.Edit(newCl, String.Format("\"{0}\"", file.FullName), AllowSpew: _parameters.P4Verbose);
-						if (_parameters.FileType != null)
-						{
-							submitP4.P4(String.Format("reopen -t \"{0}\" \"{1}\"", _parameters.FileType, file.FullName), AllowSpew: _parameters.P4Verbose);
-						}
-					}
-
-					// Revert any unchanged files
-					if (_parameters.RevertUnchanged)
-					{
-						submitP4.RevertUnchanged(newCl);
-						if (submitP4.TryDeleteEmptyChange(newCl))
-						{
-							Logger.LogInformation("No files to submit; ignored.");
-							return Task.CompletedTask;
-						}
-					}
-
-					// Submit it
-					int submittedCl;
-					submitP4.Submit(newCl, out submittedCl, Force: _parameters.Force);
-					if (submittedCl <= 0)
-					{
-						throw new AutomationException("Submit failed.");
-					}
-
-					Logger.LogInformation("Submitted in changelist {SubmittedCL}", submittedCl);
-				}
-				catch (P4Exception ex)
-				{
-					Logger.LogError(KnownLogEvents.Systemic_Perforce, "{Message}", ex.Message);
-					throw new AutomationException(ex.ErrorCode, ex, "{0}", ex.Message) { OutputFormat = AutomationExceptionOutputFormat.Silent };
-				}
-			}
 			return Task.CompletedTask;
 		}
 
