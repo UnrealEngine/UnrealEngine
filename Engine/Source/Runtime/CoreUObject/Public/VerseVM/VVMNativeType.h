@@ -88,20 +88,30 @@ public:
 	FNativeType() = delete;
 	FNativeType(EDefaultConstructNativeType) {}
 
+	FNativeType(const FNativeType& Other)
+	{
+		Type.SetTransactionallyIfClosed(FAccessContextPromise(), Other.Type.Get());
+	}
+	FNativeType& operator=(const FNativeType& Other)
+	{
+		Type.SetTransactionallyIfClosed(FAccessContextPromise(), Other.Type.Get());
+		return *this;
+	}
+
 	FNativeType(UStruct* InType)
 	{
 		FAllocationContext Context = FAllocationContextPromise{};
 		if (!InType)
 		{
-			Type.Set(Context, GlobalFalse());
+			Type.SetTransactionallyIfClosed(Context, &GlobalFalse());
 		}
 		else if (UVerseClass* VerseClass = Cast<UVerseClass>(InType))
 		{
-			Type.Set(Context, *VerseClass->Class);
+			Type.SetTransactionallyIfClosed(Context, VerseClass->Class.Get());
 		}
 		else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(InType))
 		{
-			Type.Set(Context, *VerseStruct->Class);
+			Type.SetTransactionallyIfClosed(Context, VerseStruct->Class.Get());
 		}
 		else
 		{
@@ -109,7 +119,7 @@ public:
 				return GlobalProgram->LookupImport(Context, InType);
 			});
 			V_DIE_UNLESS(ImportedType);
-			Type.Set(Context, *ImportedType);
+			Type.SetTransactionallyIfClosed(Context, ImportedType);
 		}
 	}
 

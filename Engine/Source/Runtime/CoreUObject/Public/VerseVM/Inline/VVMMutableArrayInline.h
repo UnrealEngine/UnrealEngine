@@ -17,7 +17,6 @@ namespace Verse
 template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
 inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 {
-	static_assert(WriteMode != EWriteMode::Default, "Use EWriteMode::NonTransactional or EWriteMode::Transactional");
 	if (!GetData())
 	{
 		uint32 Num = 0;
@@ -66,7 +65,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	// The above store needs to happen before the GC sees an updated NumValues.
 	StoreStoreFence();
 	uint32& NumValues = Buffer.Get().GetHeader()->NumValues;
-	if (IsTransactional<WriteMode>())
+	if constexpr (WriteMode == EWriteMode::Transactional)
 	{
 		AutoRTFM::Assign(NumValues, NumValues + 1);
 	}

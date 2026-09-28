@@ -47,7 +47,24 @@ public:
 #endif
 
 	FVerseTask() = default;
-	FVerseTask(std::nullptr_t) {}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FVerseTask(const FVerseTask& Other)
+		: _Scope(Other._Scope)
+	{
+		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+	}
+	FVerseTask& operator=(const FVerseTask& Other)
+	{
+		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		_Scope = Other._Scope;
+		return *this;
+	}
+#endif
+
+	FVerseTask(std::nullptr_t)
+	{
+	}
 
 #if WITH_VERSE_BPVM
 	FVerseTask(verse::task* Task)
@@ -56,8 +73,8 @@ public:
 	}
 #else
 	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task)
-		: _Task(Context, Task)
 	{
+		_Task.SetTransactionallyIfClosed(Context, Task);
 	}
 
 	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task, TSharedPtr<verse::FContentScope> Scope)
@@ -201,9 +218,26 @@ public:
 #endif // WITH_VERSE_BPVM
 
 	TVerseCall() = default;
-	TVerseCall(const TVerseCall&) = default;
 
-	TVerseCall(std::nullptr_t) {}
+#if WITH_VERSE_BPVM
+	TVerseCall(const TVerseCall&) = default;
+#else
+	TVerseCall(const TVerseCall& Other)
+		: _Scope(Other._Scope)
+	{
+		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+	}
+	TVerseCall& operator=(const TVerseCall& Other)
+	{
+		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		_Scope = Other._Scope;
+		return *this;
+	}
+#endif
+
+	TVerseCall(std::nullptr_t)
+	{
+	}
 
 #if WITH_VERSE_BPVM
 	// Non-const copy constructor prevents the RetVal constructor from being used for copies.
@@ -236,7 +270,7 @@ public:
 			}
 #endif
 		});
-		_Task.Set(Context, Task);
+		_Task.SetTransactionallyIfClosed(Context, Task);
 		_Scope = verse::FContentScopeGuard::GetActiveScope();
 	}
 
@@ -328,7 +362,7 @@ protected:
 #else
 	void Reset()
 	{
-		_Task.Reset();
+		_Task.ResetTransactionallyIfClosed();
 		_Scope.Reset();
 	}
 #endif

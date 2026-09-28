@@ -23,7 +23,7 @@ struct AUTORTFM_DISABLE VObject : VHeapValue
 
 	FOpResult LoadField(FAllocationContext Context, const VUniqueString& Name, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	FOpResult SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value);
 
 	bool IsStruct() { return IsDeeplyMutable(); }

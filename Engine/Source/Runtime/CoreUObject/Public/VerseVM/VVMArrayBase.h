@@ -88,7 +88,7 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		const EArrayType Type;
 	};
 
-	VBuffer() = default;
+	AUTORTFM_ENABLE VBuffer() = default;
 	AUTORTFM_ENABLE VBuffer(const VBuffer&) = default;
 
 	VBuffer(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType Type)
@@ -162,21 +162,21 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		return Num() * ::Verse::ByteLength(GetArrayType());
 	}
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetNullTerminator()
 	{
 		SetChar<WriteMode>(Num(), static_cast<UTF8CHAR>(0));
 	}
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetVValue(FAllocationContext, uint32 Index, VValue);
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetInt32(uint32 Index, int32 Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Int32);
 		int32& Element = GetData<int32>()[Index];
-		if (IsTransactional<WriteMode>())
+		if constexpr (WriteMode == EWriteMode::Transactional)
 		{
 			AutoRTFM::Assign(Element, Value);
 		}
@@ -186,12 +186,12 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 		}
 	}
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetChar(uint32 Index, UTF8CHAR Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Char8);
 		UTF8CHAR& Element = GetData<UTF8CHAR>()[Index];
-		if (IsTransactional<WriteMode>())
+		if constexpr (WriteMode == EWriteMode::Transactional)
 		{
 			AutoRTFM::Assign(Element, Value);
 		}
@@ -206,7 +206,7 @@ struct AUTORTFM_DISABLE VBuffer : TAux<void>
 	{
 		checkSlow(GetArrayType() == EArrayType::Char32);
 		UTF32CHAR& Element = GetData<UTF32CHAR>()[Index];
-		if (IsTransactional<WriteMode>())
+		if constexpr (WriteMode == EWriteMode::Transactional)
 		{
 			AutoRTFM::Assign(Element, Value);
 		}
@@ -232,13 +232,13 @@ struct AUTORTFM_DISABLE VArrayBase : VHeapValue
 protected:
 	TWriteBarrier<VBuffer> Buffer;
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetBufferWithoutStoreBarrier(FAllocationContext Context, VBuffer NewBuffer)
 	{
 		Buffer.Set<WriteMode>(Context, NewBuffer);
 	}
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetBufferWithStoreBarrier(FAllocationContext Context, VBuffer NewBuffer)
 	{
 		StoreStoreFence();
@@ -371,7 +371,7 @@ protected:
 		}
 	}
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetNullTerminator()
 	{
 		Buffer.Get().SetNullTerminator<WriteMode>();
@@ -384,10 +384,10 @@ public:
 	bool IsInBounds(const VInt& Index, const uint32 Bounds) const;
 	VValue GetValue(uint32 Index) const;
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void ConvertDataToVValues(FAllocationContext Context)
 	{
 		ConvertDataToVValues<WriteMode>(Context, Capacity() ? Capacity() : 4);
@@ -397,22 +397,22 @@ public:
 	void SetValue(FAllocationContext, uint32 Index, VValue);
 	void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
 	void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 	{
 		Buffer.Get().SetVValue<WriteMode>(Context, Index, Value);
 	}
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetInt32(uint32 Index, int32 Value)
 	{
 		Buffer.Get().SetInt32<WriteMode>(Index, Value);
 	}
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetChar(uint32 Index, UTF8CHAR Value)
 	{
 		Buffer.Get().SetChar<WriteMode>(Index, Value);
 	}
-	template <EWriteMode WriteMode = EWriteMode::Default>
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	void SetChar32(uint32 Index, UTF32CHAR Value)
 	{
 		Buffer.Get().SetChar32<WriteMode>(Index, Value);

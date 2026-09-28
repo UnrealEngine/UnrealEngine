@@ -362,7 +362,7 @@ public:
 	Verse::TWriteBarrier<Verse::VClass> Class;
 
 	// The VShape representing this class's layout. This is a placeholder before linking.
-	Verse::VRestValue Shape{0};
+	Verse::VRestValue Shape{Verse::VRestValue::UnreachableIfClosed, 0};
 
 	AUTORTFM_DISABLE void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
@@ -627,7 +627,7 @@ public:
 
 	// Reset the contents of the UHT class and return the reset information so it can be restored if the compiled failed.
 	// Being able to restore will probably not be needed once BPVM is removed
-	COREUOBJECT_API FStaleClassInfo ResetUHTNative();
+	AUTORTFM_DISABLE COREUOBJECT_API FStaleClassInfo ResetUHTNative();
 
 	// Strip verse generated functions from the function list and place into the output container for later restoring
 	COREUOBJECT_API void StripVerseGeneratedFunctions(TArray<TKeyValuePair<FName, TObjectPtr<UField>>>* StrippedFields);

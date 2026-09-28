@@ -5,121 +5,69 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "HAL/Platform.h"
 #include "UObject/UnrealType.h"
-#include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
-#elif WITH_VERSE_BPVM 
-// When using the BPVM, we use a different property type for FVerseValue structs with UPROPERTY markup 
-class FVerseDynamicProperty;
-using FVerseValueProperty = FVerseDynamicProperty;
-#endif 
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
-namespace Verse
-{
-struct VType;
-}
-
-class FVRestValueProperty;
-// Note that the property type for FVerseValue is FVRestValueProperty and not FVValueProperty 
-using FVerseValueProperty = FVRestValueProperty;
-
-template <>
-inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VCell>>::GetTypeName()
-{
-	return TEXT("Verse::TWriteBarrier<Verse::VCell>");
-}
-
-template <>
-inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VValue>>::GetTypeName()
-{
-	return TEXT("Verse::TWriteBarrier<Verse::VValue>");
-}
-
-template <>
-inline const TCHAR* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
-{
-	return TEXT("Verse::VRestValue");
-}
-
-template <>
-inline Verse::VRestValue TPropertyTypeFundamentals<Verse::VRestValue>::GetDefaultPropertyValue()
-{
-	Verse::VRestValue Value(0);
-	Value.SetNonCellNorPlaceholder(Verse::VValue());
-	return Value;
-}
-
-template <>
-inline Verse::VRestValue* TPropertyTypeFundamentals<Verse::VRestValue>::InitializePropertyValue(void* A)
-{
-	Verse::VRestValue* Value = new (A) Verse::VRestValue(0);
-	Value->SetNonCellNorPlaceholder(Verse::VValue());
-	return Value;
-}
-
-// Template base class for the verse property types
-template <typename InTCppType>
-class TFVersePropertyBase : public TProperty<InTCppType, FProperty>
+template <typename T>
+class TWriteBarrierProperty : public FProperty
 {
 public:
-	using Super = TProperty<InTCppType, FProperty>;
-	using TCppType = InTCppType;
-
-	TFVersePropertyBase(EInternal InInternal, FFieldClass* InClass)
-		: Super(EC_InternalUseOnlyConstructor, InClass)
-	{
-	}
-
-	TFVersePropertyBase(FFieldVariant InOwner, const FName& InName)
-		: Super(InOwner, InName)
-	{
-	}
-
-	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithOffset& Prop)
-		: Super(InOwner, Prop)
-	{
-	}
+	COREUOBJECT_API TWriteBarrierProperty(EInternal InInternal, FFieldClass* InClass);
+	COREUOBJECT_API TWriteBarrierProperty(FFieldVariant InOwner, const FName& InName);
+	COREUOBJECT_API TWriteBarrierProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithOffset& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval TFVersePropertyBase(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
-		: Super(InBaseParams)
+	explicit consteval TWriteBarrierProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
+		: FProperty(InBaseParams.SetElementSize(sizeof(Verse::TWriteBarrier<T>)))
 	{
 	}
 #endif
 
 #if WITH_EDITORONLY_DATA
-	explicit TFVersePropertyBase(UField* InField)
-		: Super(InField)
-	{
-	}
-#endif // WITH_EDITORONLY_DATA
+	COREUOBJECT_API explicit TWriteBarrierProperty(UField* InField);
+#endif
 
 	// UHT interface
-	COREUOBJECT_API virtual FString GetCPPMacroType(FString& ExtendedTypeText) const override;
+	COREUOBJECT_API virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
 	// End of UHT interface
 
 	// FProperty interface
+	COREUOBJECT_API virtual void LinkInternal(FArchive& Ar) override;
 	COREUOBJECT_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
 	COREUOBJECT_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
 	COREUOBJECT_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
 	COREUOBJECT_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
-	COREUOBJECT_API virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
+	COREUOBJECT_API virtual void CopyValuesInternal(void* Dest, const void* Src, int32 Count) const override;
+	COREUOBJECT_API virtual void ClearValueInternal(void* Data) const override;
+	COREUOBJECT_API virtual void DestroyValueInternal(void* Dest) const override;
+	COREUOBJECT_API virtual void InitializeValueInternal(void* Dest) const override;
+	COREUOBJECT_API virtual int32 GetMinAlignment() const override;
+	COREUOBJECT_API virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType) const override;
 	COREUOBJECT_API virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
-
-	virtual bool HasIntrusiveUnsetOptionalState() const override
-	{
-		return false;
-	}
+	COREUOBJECT_API virtual bool HasIntrusiveUnsetOptionalState() const override;
 	// End of FProperty interface
+
+	static UE_FORCEINLINE_HINT const Verse::TWriteBarrier<T>* GetPropertyValuePtr(const void* A)
+	{
+		return static_cast<const Verse::TWriteBarrier<T>*>(A);
+	}
+	static UE_FORCEINLINE_HINT Verse::TWriteBarrier<T>* GetPropertyValuePtr(void* A)
+	{
+		return static_cast<Verse::TWriteBarrier<T>*>(A);
+	}
+
+	static UE_FORCEINLINE_HINT const Verse::TWriteBarrier<T>& GetPropertyValue(const void* A)
+	{
+		return *GetPropertyValuePtr(A);
+	}
 };
 
-class FVCellProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::VCell>>
-{
-	DECLARE_FIELD_API(FVCellProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VCell>>, CASTCLASS_FVCellProperty, COREUOBJECT_API)
+extern template class TWriteBarrierProperty<Verse::VCell>;
 
-public:
+class FVCellProperty : public TWriteBarrierProperty<Verse::VCell>
+{
+	DECLARE_FIELD_API(FVCellProperty, TWriteBarrierProperty<Verse::VCell>, CASTCLASS_FVCellProperty, COREUOBJECT_API)
+
 	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
@@ -137,14 +85,12 @@ public:
 #endif
 };
 
-//
-// Metadata for a property of FVValueProperty type.
-//
-class FVValueProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::VValue>>
-{
-	DECLARE_FIELD_API(FVValueProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VValue>>, CASTCLASS_FVValueProperty, COREUOBJECT_API)
+extern template class TWriteBarrierProperty<Verse::VValue>;
 
-public:
+class FVValueProperty : public TWriteBarrierProperty<Verse::VValue>
+{
+	DECLARE_FIELD_API(FVValueProperty, TWriteBarrierProperty<Verse::VValue>, CASTCLASS_FVValueProperty, COREUOBJECT_API)
+
 	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
@@ -162,14 +108,9 @@ public:
 #endif
 };
 
-//
-// Metadata for a property of FVRestValueProperty type.
-//
-class FVRestValueProperty : public TFVersePropertyBase<Verse::VRestValue>
+class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 {
-	DECLARE_FIELD_API(FVRestValueProperty, TFVersePropertyBase<Verse::VRestValue>, CASTCLASS_FVRestValueProperty, COREUOBJECT_API)
-
-public:
+	DECLARE_FIELD_API(FVRestValueProperty, TWriteBarrierProperty<Verse::VValue>, CASTCLASS_FVRestValueProperty, COREUOBJECT_API)
 
 	Verse::TWriteBarrier<Verse::VValue> Type;
 	FProperty* LegacyProperty = nullptr;
@@ -216,6 +157,43 @@ public:
 	COREUOBJECT_API virtual void GetInnerFields(TArray<FField*>& OutFields) override;
 	// End of UField interface
 
+	// FProperty interface
+	COREUOBJECT_API virtual void PostDuplicate(const FField& InField) override;
+#if WITH_EDITORONLY_DATA
+	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
+#endif
+	COREUOBJECT_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	COREUOBJECT_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	COREUOBJECT_API virtual void CopyValuesInternal(void* Dest, const void* Src, int32 Count) const override;
+	COREUOBJECT_API virtual void InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) override;
+	// End of FProperty interface
+
+	static UE_FORCEINLINE_HINT const Verse::VRestValue* GetPropertyValuePtr(const void* A)
+	{
+		return static_cast<const Verse::VRestValue*>(A);
+	}
+	static UE_FORCEINLINE_HINT Verse::VRestValue* GetPropertyValuePtr(void* A)
+	{
+		return static_cast<Verse::VRestValue*>(A);
+	}
+
+	static UE_FORCEINLINE_HINT const Verse::VRestValue& GetPropertyValue(const void* A)
+	{
+		return *GetPropertyValuePtr(A);
+	}
+
+	UE_FORCEINLINE_HINT const Verse::VRestValue* GetPropertyValuePtr_InContainer(const void* A, int32 ArrayIndex = 0) const
+	{
+		return GetPropertyValuePtr(ContainerPtrToValuePtr<void>(A, ArrayIndex));
+	}
+	UE_FORCEINLINE_HINT Verse::VRestValue* GetPropertyValuePtr_InContainer(void* A, int32 ArrayIndex = 0) const
+	{
+		return GetPropertyValuePtr(ContainerPtrToValuePtr<void>(A, ArrayIndex));
+	}
+
+	// Like FProperty::Visit, but not an override because this can easily cause stack overflows on cycles in unsuspecting callers.
+	COREUOBJECT_API void VisitProperties(const FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const;
+
 	// Defined in VVMNativeConverter.h
 	// TODO(SOL-9134): Consider moving this to FVerseValue so consumers don't need to care about FVRestValueProperty.
 	template <typename NativeType>
@@ -224,20 +202,11 @@ public:
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
 
-	// Like FProperty::Visit, but not an override because this can easily cause stack overflows on cycles in unsuspecting callers.
-	COREUOBJECT_API void VisitProperties(const FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const;
-
-	COREUOBJECT_API virtual void PostDuplicate(const FField& InField) override;
-
 #if WITH_EDITORONLY_DATA
 	// For conversion from uncooked BPVM data during deserialization.
 	COREUOBJECT_API static Verse::VValue ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property);
 	COREUOBJECT_API static bool ConvertFromVValueLegacy(Verse::FAllocationContext Context, void* Container, FProperty* Property, Verse::VValue Value);
-	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
 #endif
-
-	COREUOBJECT_API virtual void CopyValuesInternal(void* Dest, const void* Src, int32 Count) const override;
-	COREUOBJECT_API virtual void InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) override;
 };
 
 inline bool IsVerseProperty(const FProperty* Property)
@@ -246,5 +215,12 @@ inline bool IsVerseProperty(const FProperty* Property)
 }
 
 AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext, const FProperty*, const void* Value, TMap<const void*, Verse::EVisitState>& VisitedObjects, Verse::FToJsonCallback, const uint32 RecursionDepth = 0);
-
 #endif // WITH_VERSE_VM
+
+// FVerseValue uses a different representation in BPVM and Verse VM.
+#if WITH_VERSE_BPVM 
+class FVerseDynamicProperty;
+using FVerseValueProperty = FVerseDynamicProperty;
+#else
+using FVerseValueProperty = FVRestValueProperty;
+#endif

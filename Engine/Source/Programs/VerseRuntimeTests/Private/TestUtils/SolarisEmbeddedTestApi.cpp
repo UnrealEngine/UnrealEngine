@@ -832,7 +832,7 @@ void NativeStructWithExtraProperties::Create(int64 Arg1, int64 Arg2, int64 Arg3,
 	Output.Property1 = Arg1;
 	Output.Property2 = Arg2;
 #if WITH_VERSE_VM
-	Output.__VerseOnly_Property3.Set(Verse::FAccessContextPromise{}, Verse::VValue::FromInt32(Arg3));
+	Output.__VerseOnly_Property3 = FVerseValue(Verse::VValue::FromInt32(Arg3));
 #else
 	Output.__VerseOnly_Property3 = Arg3;
 #endif
@@ -844,7 +844,7 @@ void NativeStructWithExtraProperties::CreateArray(int64 N, int64 Arg1, int64 Arg
 	for (int64 I = 0; I != N; ++I)
 	{
 #if WITH_VERSE_VM
-		Output.Add({Arg1, Arg2, Verse::VRestValue(Verse::FAccessContextPromise{}, Verse::VValue::FromInt32(Arg3)), Arg4});
+		Output.Add({Arg1, Arg2, FVerseValue(Verse::VValue::FromInt32(Arg3)), Arg4});
 #else
 		Output.Add({Arg1, Arg2, Arg3, Arg4});
 #endif
@@ -856,7 +856,7 @@ void NativeStructWithExtraProperties::CreateMap(int64 N, int64 Arg1, int64 Arg2,
 	for (int64 I = 0; I != N; ++I)
 	{
 #if WITH_VERSE_VM
-		Output.Add(I, {Arg1, Arg2, Verse::VRestValue(Verse::FAccessContextPromise{}, Verse::VValue::FromInt32(Arg3)), Arg4});
+		Output.Add(I, {Arg1, Arg2, FVerseValue(Verse::VValue::FromInt32(Arg3)), Arg4});
 #else
 		Output.Add(I, {Arg1, Arg2, Arg3, Arg4});
 #endif

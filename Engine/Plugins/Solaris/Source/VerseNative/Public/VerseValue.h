@@ -13,8 +13,6 @@
 #include "VerseString.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMNativeType.h"
-template<class T> inline constexpr bool CheckFullyIncluded = true;
-template<class U> inline constexpr bool CheckFullyIncluded<TNonNullPtr<U>> = (sizeof(U), true); // forces U to be complete
 #endif
 
 // Forward declarations.
@@ -163,18 +161,34 @@ private:
 		return !Value.Get().IsUninitialized();
 	}
 
+	FVerseValue(const FVerseValue& Other)
+	{
+		Value.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other.Value.Get());
+	}
+	FVerseValue(FVerseValue&& Other)
+		: FVerseValue(static_cast<const FVerseValue&>(Other))
+	{
+	}
+	FVerseValue& operator=(const FVerseValue& Other)
+	{
+		Value.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other.Value.Get());
+		return *this;
+	}
+	FVerseValue& operator=(FVerseValue&& Other)
+	{
+		return operator=(static_cast<const FVerseValue&>(Other));
+	}
+
 	explicit FVerseValue(Verse::VValue InValue)
 	{
-		Verse::FAccessContext Context = Verse::FAccessContextPromise{};
-		Value.Set(Context, InValue);
+		Value.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), InValue);
 	}
 
 	template<typename ValueType>
 	explicit FVerseValue(ValueType&& InValue)
 	{
-		static_assert(CheckFullyIncluded<ValueType>); // This is only here to force compile errors if type is unknown in order to match WITH_VERSE_BPVM path
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-		Value.Set(Context, ConvertToVValue(Context, Forward<ValueType>(InValue)));
+		Value.SetTransactionallyIfClosed(Context, ConvertToVValue(Context, Forward<ValueType>(InValue)));
 	}
 
 	AUTORTFM_OPEN bool operator==(const FVerseValue& Other) const
@@ -215,7 +229,10 @@ private:
 
 	Verse::VValue GetValue() const { return Value.Get(); }
 
-	void SetValue(Verse::FAccessContext Context, Verse::VValue InValue) { Value.Set(Context, InValue); }
+	void SetValue(Verse::FAccessContext Context, Verse::VValue InValue)
+	{
+		Value.SetTransactionallyIfClosed(Context, InValue);
+	}
 
 	bool IsUObject() const
 	{

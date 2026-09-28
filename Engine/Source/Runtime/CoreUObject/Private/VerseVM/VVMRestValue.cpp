@@ -15,13 +15,6 @@ VValue VRestValue::GetSlow(FAllocationContext Context)
 	Value.Set(Context, VValue::Placeholder(VPlaceholder::New(Context, Value.Get().GetSplitDepth())));
 	return Value.Get();
 }
-
-VValue VRestValue::GetSlowTransactionally(FAllocationContext Context)
-{
-	checkSlow(Value.Get().IsRoot());
-	Value.SetTransactionally(Context, VValue::Placeholder(VPlaceholder::New(Context, Value.Get().GetSplitDepth())));
-	return Value.Get();
-}
 } // namespace Verse
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

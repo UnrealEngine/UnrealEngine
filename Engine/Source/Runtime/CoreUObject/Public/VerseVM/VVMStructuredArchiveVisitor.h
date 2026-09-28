@@ -61,7 +61,7 @@ struct FStructuredArchiveVisitor
 			Visit(ScratchValue, ElementName);
 			if (IsLoading() || IsModifying())
 			{
-				Value.Set(Context, ScratchValue);
+				Value.SetTransactionallyIfClosed(Context, ScratchValue);
 			}
 		}
 		else if constexpr (!TWriteBarrier<T>::bIsAux)
@@ -70,7 +70,7 @@ struct FStructuredArchiveVisitor
 			Visit(ScratchValue, ElementName);
 			if (IsLoading() || IsModifying())
 			{
-				Value.Set(Context, ScratchValue ? &ScratchValue->StaticCast<T>() : nullptr);
+				Value.SetTransactionallyIfClosed(Context, ScratchValue ? &ScratchValue->StaticCast<T>() : nullptr);
 			}
 		}
 		else

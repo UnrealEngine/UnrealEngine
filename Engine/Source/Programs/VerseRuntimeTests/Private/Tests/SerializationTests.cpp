@@ -78,7 +78,7 @@ public:
 		Visitor.Visit(RestValue, TEXT(""));
 	}
 
-	Verse::VRestValue RestValue{0};
+	Verse::VRestValue RestValue{Verse::VRestValue::UnreachableIfClosed, 0};
 };
 
 IMPLEMENT_INTRINSIC_CLASS(USerializationTestUObject, NO_API, UObject, COREUOBJECT_API, TEXT("/Script/CoreUObject"),

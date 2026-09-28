@@ -437,7 +437,7 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 			}
 			// To support constructor delegation for classes with instanced properties,
 			// the constructor's archetype entries must also be excluded from instancing.
-			V_DIE_IF(InArchetype.NextArchetype.Get(Context));
+			V_DIE_IF(InArchetype.NextArchetype.GetChecked());
 
 			(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
 

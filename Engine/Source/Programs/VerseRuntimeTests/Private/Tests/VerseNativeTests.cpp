@@ -2221,7 +2221,7 @@ void FExecutionResultTestFixture::Define()
 					Arg.Property1 = 1;
 					Arg.Property2 = 2;
 #if WITH_VERSE_VM
-					Arg.__VerseOnly_Property3.Set(Verse::FAccessContextPromise{}, Verse::VValue::FromInt32(3));
+					Arg.__VerseOnly_Property3 = FVerseValue(Verse::VValue::FromInt32(3));
 #else
                     Arg.__VerseOnly_Property3 = 3;
 #endif
@@ -2236,7 +2236,7 @@ void FExecutionResultTestFixture::Define()
 						SOL_TEST_EQUAL(ReturnValue.Property1, 1);
 						SOL_TEST_EQUAL(ReturnValue.Property2, 2);
 #if WITH_VERSE_VM
-						SOL_TEST_EQUAL(ReturnValue.__VerseOnly_Property3.GetRaw(), Verse::VValue::FromInt32(3));
+						SOL_TEST_EQUAL(ReturnValue.__VerseOnly_Property3, FVerseValue(Verse::VValue::FromInt32(3)));
 #else
                         SOL_TEST_EQUAL(ReturnValue.__VerseOnly_Property3, 3);
 #endif
@@ -2253,7 +2253,7 @@ void FExecutionResultTestFixture::Define()
 					Arg.Property1 = 1;
 					Arg.Property2 = 2;
 #if WITH_VERSE_VM
-					Arg.__VerseOnly_Property3.Set(Verse::FAccessContextPromise{}, Verse::VValue::FromInt32(3));
+					Arg.__VerseOnly_Property3 = FVerseValue(Verse::VValue::FromInt32(3));
 #else
                     Arg.__VerseOnly_Property3 = 3;
 #endif
@@ -2268,7 +2268,7 @@ void FExecutionResultTestFixture::Define()
 						SOL_TEST_EQUAL(ReturnValue.Property1, 1);
 						SOL_TEST_EQUAL(ReturnValue.Property2, 2);
 #if WITH_VERSE_VM
-						SOL_TEST_EQUAL(ReturnValue.__VerseOnly_Property3.GetRaw(), Verse::VValue::FromInt32(3));
+						SOL_TEST_EQUAL(ReturnValue.__VerseOnly_Property3, FVerseValue(Verse::VValue::FromInt32(3)));
 #else
                         SOL_TEST_EQUAL(ReturnValue.__VerseOnly_Property3, 3);
 #endif
