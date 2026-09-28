@@ -55,15 +55,15 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 	UE::UAF::Editor::FAssetCompilationHandler::Compile(InWorkspaceEditor, InAsset);
 }
 
-UE::UAF::Editor::ECompileStatus FStateTreeAssetCompilationHandler::GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
+UE::UAF::Editor::FCompilationResult FStateTreeAssetCompilationHandler::GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
 {
 	const UAnimNextStateTree* AnimNextStateTree = Cast<UAnimNextStateTree>(InAsset);
 	if (AnimNextStateTree == nullptr)
 	{
-		return UE::UAF::Editor::ECompileStatus::Unknown;
+		return UE::UAF::Editor::FCompilationResult();
 	}
 
-	UE::UAF::Editor::ECompileStatus RigVMAssetStatus = UE::UAF::Editor::FAssetCompilationHandler::GetCompileStatus(InWorkspaceEditor, InAsset);
+	UE::UAF::Editor::FCompilationResult Result = UE::UAF::Editor::FAssetCompilationHandler::GetCompilationResult(InWorkspaceEditor, InAsset);
 	UE::UAF::Editor::ECompileStatus StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 	if (AnimNextStateTree->StateTree)
 	{
@@ -81,7 +81,9 @@ UE::UAF::Editor::ECompileStatus FStateTreeAssetCompilationHandler::GetCompileSta
 		}
 	}
 
-	return FMath::Max(RigVMAssetStatus, StateTreeAssetStatus);
+	Result.Status = FMath::Max(Result.Status, StateTreeAssetStatus);
+
+	return Result;
 }
 
 void FStateTreeAssetCompilationHandler::UpdateCachedInfo()

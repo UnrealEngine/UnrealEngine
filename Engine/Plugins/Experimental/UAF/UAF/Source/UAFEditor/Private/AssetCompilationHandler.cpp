@@ -41,26 +41,43 @@ bool FAssetCompilationHandler::GetAutoCompile(TSharedRef<Workspace::IWorkspaceEd
 	return EditorData->GetAutoVMRecompile();
 }
 
-ECompileStatus FAssetCompilationHandler::GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
+FCompilationResult FAssetCompilationHandler::GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
 {
 	const UUAFRigVMAsset* AnimNextRigVMAsset = CastChecked<UUAFRigVMAsset>(InAsset);
 	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset);
+
+	FCompilationResult Result;
+	for(const TSharedRef<FTokenizedMessage>& Message : EditorData->GetLastCompileMessages())
+	{
+		const EMessageSeverity::Type Severity = Message->GetSeverity();
+		if(Severity == EMessageSeverity::Error)
+		{
+			++Result.NumErrors;
+		}
+		else if(Severity == EMessageSeverity::Warning)
+		{
+			++Result.NumWarnings;
+		}
+	}
+
 	if(EditorData->bErrorsDuringCompilation)
 	{
-		return ECompileStatus::Error;
+		Result.Status = ECompileStatus::Error;
 	}
-
-	if(EditorData->bWarningsDuringCompilation)
+	else if(EditorData->bWarningsDuringCompilation)
 	{
-		return ECompileStatus::Warning;
+		Result.Status = ECompileStatus::Warning;
 	}
-
-	if(EditorData->IsDirtyForRecompilation())
+	else if(EditorData->IsDirtyForRecompilation())
 	{
-		return ECompileStatus::Dirty;
+		Result.Status = ECompileStatus::Dirty;
+	}
+	else
+	{
+		Result.Status = ECompileStatus::UpToDate;
 	}
 
-	return ECompileStatus::UpToDate;
+	return Result;
 }
 
 bool FOutOfDateAssetCompilation::HandleOutOfDateAssets_Internal(const FRequestPlaySessionParams& InPlaySessionParams, TArray<UObject*>& OutAssetsWithErrors) const

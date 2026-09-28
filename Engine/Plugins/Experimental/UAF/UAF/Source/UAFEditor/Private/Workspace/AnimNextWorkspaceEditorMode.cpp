@@ -10,8 +10,11 @@
 #include "Common/UAFBrowserTabSummoner.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/IConsoleManager.h"
+#include "IAnimNextEditorModule.h"
 #include "IAssetCompilationHandler.h"
+#include "Workspace/UAFCompileResultsStatusBar.h"
 #include "InteractiveToolManager.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
@@ -125,6 +128,8 @@ void UAnimNextWorkspaceEditorMode::Enter()
 		WorkspaceEditor->RegisterDrawer(MoveTemp(UAFDrawer), 1);
 	}
 
+	CompileResultsStatusBar = UE::UAF::Editor::FCompileResultsStatusBar::Create(WorkspaceEditor.ToSharedRef(), UE::UAF::Editor::FOnGetAssetCompilationHandler::CreateUObject(this, &UAnimNextWorkspaceEditorMode::GetAssetCompiler));
+
 	UpdateCompileStatus();
 	
 	RewindDebuggerExtension = MakeShared<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension>();
@@ -160,6 +165,8 @@ void UAnimNextWorkspaceEditorMode::Exit()
 	}
 
 	Super::Exit();
+
+	CompileResultsStatusBar.Reset();
 
 	for (TPair<FObjectKey, TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>>& AssetCompiler : AssetCompilers)
 	{
@@ -255,15 +262,37 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 		}
 	}
 
-	// Open a batch compile scope
-	UE::UAF::UncookedOnly::FCompilationScope CompileScope(JobName, RigVMAssetsToCompile);
-
-	for(UObject* AssetToCompile : AssetsToCompile)
 	{
-		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCompile))
+		// Open a batch compile scope
+		UE::UAF::UncookedOnly::FCompilationScope CompileScope(JobName, RigVMAssetsToCompile);
+
+		for(UObject* AssetToCompile : AssetsToCompile)
 		{
-			FoundCompiler->Compile(WorkspaceEditor.ToSharedRef(), AssetToCompile);
+			if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCompile))
+			{
+				FoundCompiler->Compile(WorkspaceEditor.ToSharedRef(), AssetToCompile);
+			}
 		}
+	}
+
+	// Status is ordered by severity, so anything from a warning up means the compile reported something
+	const bool bCompileHadIssues = [this, &WorkspaceEditor, &AssetsToCompile]() -> bool
+	{
+		for(UObject* CompiledAsset : AssetsToCompile)
+		{
+			TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(CompiledAsset);
+			if(FoundCompiler.IsValid() && FoundCompiler->GetCompilationResult(WorkspaceEditor.ToSharedRef(), CompiledAsset).Status >= UE::UAF::Editor::ECompileStatus::Warning)
+			{
+				return true;
+			}
+		}
+		return false;
+	}();
+
+	// A compile the user asked for is worth opening the results for, where a background one only brings an open tab forward
+	if(bCompileHadIssues)
+	{
+		WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(UE::UAF::Editor::CompilerResultsTabName));
 	}
 }
 
@@ -351,7 +380,7 @@ void UAnimNextWorkspaceEditorMode::UpdateCompileStatus()
 	{
 		if (TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
 		{
-			CompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), Asset);
+			CompileStatus = FoundCompiler->GetCompilationResult(WorkspaceEditor.ToSharedRef(), Asset).Status;
 		}
 	}
 }

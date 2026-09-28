@@ -34,15 +34,17 @@ void FUAFAnimChooserCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 	OnCompileStatusChanged().ExecuteIfBound();
 }
 
-UE::UAF::Editor::ECompileStatus FUAFAnimChooserCompilationHandler::GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
+UE::UAF::Editor::FCompilationResult FUAFAnimChooserCompilationHandler::GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
 {
+	UE::UAF::Editor::FCompilationResult Result;
+
 	const UUAFAnimChooserTable* ChooserTable = Cast<UUAFAnimChooserTable>(InAsset);
-	if (ChooserTable == nullptr)
+	if (ChooserTable != nullptr)
 	{
-		return UE::UAF::Editor::ECompileStatus::Unknown;
+		Result.Status = bDirtyForRecompilation ? UE::UAF::Editor::ECompileStatus::Dirty : UE::UAF::Editor::ECompileStatus::UpToDate;
 	}
 
-	return bDirtyForRecompilation ? UE::UAF::Editor::ECompileStatus::Dirty : UE::UAF::Editor::ECompileStatus::UpToDate;
+	return Result;
 }
 
 void FUAFAnimChooserCompilationHandler::HandleObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)

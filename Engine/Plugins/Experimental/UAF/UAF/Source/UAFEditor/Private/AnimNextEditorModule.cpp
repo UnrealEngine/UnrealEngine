@@ -2023,27 +2023,6 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 					}
 				});
 
-				EditorData->RigVMCompiledEvent.RemoveAll(&InContext.WorkspaceEditor.Get());
-				EditorData->RigVMCompiledEvent.AddSPLambda(&InContext.WorkspaceEditor.Get(), [WeakWorkspaceEditor](UObject*, URigVM*, FRigVMExtendedExecuteContext&)
-				{
-					if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
-					{
-						const TSharedPtr<IMessageLogListing> LogListing = UE::UAF::Editor::SUAFCompilerResultsWidget::GetLogListingForWorkspaceEditor(WeakWorkspaceEditor);
-						if (LogListing.IsValid())
-						{
-							if(LogListing->NumMessages(EMessageSeverity::Warning) > 0)
-							{
-								// Only invoke tab if the Workspace editor is foregrounded to prevent jumping focus
-								TSharedPtr<SDockTab> OwnerTab = WorkspaceEditor->GetTabManager()->GetOwnerTab();
-								if (OwnerTab.IsValid() && OwnerTab->IsForeground())
-								{
-									WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(CompilerResultsTabName));
-								}
-							}
-						}
-					}
-				});
-				
 				// Register any general AnimNext commands on document make
 				if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
 				{
