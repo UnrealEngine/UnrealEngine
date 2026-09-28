@@ -1929,7 +1929,7 @@ namespace UnrealBuildTool
 			int lastUnderscore = moduleType.Name.LastIndexOf('_');
 			if (lastUnderscore != -1)
 			{
-				string potentialPlatform = moduleType.Name.Substring(lastUnderscore);
+				string potentialPlatform = moduleType.Name.Substring(lastUnderscore + 1);
 				isPlatformExtension = UEBuildPlatform.GetPlatformFolderNames().Any(s => s.Equals(potentialPlatform, StringComparison.OrdinalIgnoreCase));
 			}
 			if (!isPlatformExtension)
