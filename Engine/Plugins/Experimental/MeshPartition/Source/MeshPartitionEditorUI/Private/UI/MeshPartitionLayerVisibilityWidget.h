@@ -54,6 +54,29 @@ protected:
 };
 
 
+/** Column header widget; clicking it toggles bounding box drawing for all modifiers shown in the outliner */
+class SMeshPartitionVisibilityHeaderWidget : public SImage
+{
+public:
+	SLATE_BEGIN_ARGS(SMeshPartitionVisibilityHeaderWidget) {}
+	SLATE_END_ARGS()
+
+	~SMeshPartitionVisibilityHeaderWidget();
+
+	void Construct(const FArguments& InArgs);
+
+protected:
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+
+	FReply HandleClick();
+
+	virtual FSlateColor GetForegroundColor() const override;
+
+	/** Enumerates the modifier rows of the partition currently shown in the outliner */
+	UE::Editor::DataStorage::QueryHandle ActiveModifierRowsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+};
+
 /** Widget responsible for managing the visibility for a single item */
 class SMegaMeshVisibilityWidget : public SImage
 {
@@ -87,7 +110,7 @@ protected:
 	/** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
 	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 
-	virtual FSlateColor GetForegroundColor() const;
+	virtual FSlateColor GetForegroundColor() const override;
 
 	/** Check if the TargetRow Object is Visible */
 	bool IsVisible() const;
@@ -101,11 +124,8 @@ protected:
 	/** Scoped undo transaction */
 	TUniquePtr<FScopedTransaction> UndoTransaction;
 
-	/** Visibility brushes for the various states */
-	const FSlateBrush* VisibleHoveredBrush;
-	const FSlateBrush* VisibleNotHoveredBrush;
-	const FSlateBrush* NotVisibleHoveredBrush;
-	const FSlateBrush* NotVisibleNotHoveredBrush;
+	/** Bounding box icon, shown dimmed while bounds drawing is off */
+	const FSlateBrush* BoundsBrush = nullptr;
 
 private:
 

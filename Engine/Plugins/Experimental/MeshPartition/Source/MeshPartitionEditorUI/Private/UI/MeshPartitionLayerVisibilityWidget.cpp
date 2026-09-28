@@ -14,6 +14,7 @@
 #include "Widgets/Text/STextBlock.h"
 
 #include "DataStorage/Features.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 #include "Columns/LayerOutlinerColumns.h"
@@ -40,10 +41,108 @@ TSharedPtr<SWidget> FMegaMeshVisibilityWidgetHeaderConstructor::CreateWidget(UE:
 			.Width = 24.0f
 		});
 
-	return SNew(SImage)
+	return SNew(SMeshPartitionVisibilityHeaderWidget);
+}
+
+//
+// SMeshPartitionVisibilityHeaderWidget
+//
+
+SMeshPartitionVisibilityHeaderWidget::~SMeshPartitionVisibilityHeaderWidget()
+{
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		DataStorage->UnregisterQuery(ActiveModifierRowsQuery);
+	}
+}
+
+void SMeshPartitionVisibilityHeaderWidget::Construct(const FArguments& InArgs)
+{
+	SImage::Construct(
+		SImage::FArguments()
 		.DesiredSizeOverride(FVector2D(16.f, 16.f))
+		.ColorAndOpacity(this, &SMeshPartitionVisibilityHeaderWidget::GetForegroundColor)
 		.Image(FMegaMeshEditorUIStyle::Get()->GetBrush(TEXT("BoundingBoxHeader")))
-		.ToolTipText(LOCTEXT("MegaMeshVisibilityWidgetHeader", "Bounding Box Visibility"));
+		.ToolTipText(LOCTEXT("MegaMeshVisibilityWidgetHeader", "Bounding Box Visibility. Click to toggle bounding box drawing for all modifiers."))
+	);
+
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::MeshPartition;
+	if (ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+		ActiveModifierRowsQuery = DataStorage->RegisterQuery(Select()
+			.ReadOnly<FMegaMeshDrawBoundsColumn>()
+			.Where()
+			.All<FIsMegaMeshModifierTag, FIsMegaMeshActiveInOutlinerTag>()
+			.Compile());
+	}
+}
+
+FSlateColor SMeshPartitionVisibilityHeaderWidget::GetForegroundColor() const
+{
+	if (IsHovered())
+	{
+		return FAppStyle::Get().GetSlateColor("Colors.ForegroundHover");
+	}
+
+	return FSlateColor::UseForeground();
+}
+
+FReply SMeshPartitionVisibilityHeaderWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	return HandleClick();
+}
+
+// Rapid clicks arrive as double-click events; treat them as another toggle so no click is dropped.
+FReply SMeshPartitionVisibilityHeaderWidget::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	return HandleClick();
+}
+
+FReply SMeshPartitionVisibilityHeaderWidget::HandleClick()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::MeshPartition;
+
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (DataStorage == nullptr || ActiveModifierRowsQuery == InvalidQueryHandle)
+	{
+		return FReply::Unhandled();
+	}
+
+	// Collect before mutating - rows must not be edited while the query that produced them is iterating.
+	TArray<RowHandle> ModifierRows;
+	bool bAnyEnabled = false;
+	DataStorage->RunQuery(ActiveModifierRowsQuery, Queries::CreateDirectQueryCallbackBinding(
+		[&ModifierRows, &bAnyEnabled](IDirectQueryContext& Context, RowHandle Row, const FMegaMeshDrawBoundsColumn& DrawBounds)
+		{
+			ModifierRows.Add(Row);
+			bAnyEnabled |= DrawBounds.bEnabled;
+		}));
+
+	const bool bNewEnabled = !bAnyEnabled;
+	for (const RowHandle ModifierRow : ModifierRows)
+	{
+		if (FMegaMeshDrawBoundsColumn* const DrawBoundsColumn = DataStorage->GetColumn<FMegaMeshDrawBoundsColumn>(ModifierRow))
+		{
+			DrawBoundsColumn->bEnabled = bNewEnabled;
+		}
+		DataStorage->AddColumn<FMeshPartitionDrawBoundsChangedTag>(ModifierRow);
+	}
+
+	return FReply::Handled();
 }
 
  //
@@ -67,7 +166,7 @@ TSharedPtr<SWidget> FMegaMeshVisibilityFlagWidget::CreateWidget(UE::Editor::Data
 		.VAlign(VAlign_Center)
 		[
 			SNew(SMegaMeshVisibilityWidget, TargetRow, WidgetRow)
-				.ToolTipText(LOCTEXT("MegaMeshVisibilityToggleTooltip", "Toggles the visibility."))
+				.ToolTipText(LOCTEXT("MegaMeshVisibilityToggleTooltip", "Toggles bounding box drawing."))
 		];
 }
 
@@ -87,18 +186,7 @@ void SMegaMeshVisibilityWidget::Construct(const FArguments& InArgs, const RowHan
 		.Image(this, &SMegaMeshVisibilityWidget::GetBrush)
 	);
 
-
-	static const FName NAME_VisibleHoveredBrush = TEXT("Level.VisibleHighlightIcon16x");
-	static const FName NAME_VisibleNotHoveredBrush = TEXT("Level.VisibleIcon16x");
-	static const FName NAME_NotVisibleHoveredBrush = TEXT("Level.NotVisibleHighlightIcon16x");
-	static const FName NAME_NotVisibleNotHoveredBrush = TEXT("Level.NotVisibleIcon16x");
-
-	VisibleHoveredBrush = FAppStyle::Get().GetBrush(NAME_VisibleHoveredBrush);
-	VisibleNotHoveredBrush = FAppStyle::Get().GetBrush(NAME_VisibleNotHoveredBrush);
-
-	NotVisibleHoveredBrush = FAppStyle::Get().GetBrush(NAME_NotVisibleHoveredBrush);
-	NotVisibleNotHoveredBrush = FAppStyle::Get().GetBrush(NAME_NotVisibleNotHoveredBrush);
-
+	BoundsBrush = FMegaMeshEditorUIStyle::Get()->GetBrush(TEXT("BoundingBoxHeader"));
 }
 
 FReply SMegaMeshVisibilityWidget::HandleClick()
@@ -155,23 +243,15 @@ void SMegaMeshVisibilityWidget::OnMouseCaptureLost(const FCaptureLostEvent& Capt
 /** Get the brush for this widget */
 const FSlateBrush* SMegaMeshVisibilityWidget::GetBrush() const
 {
-	if (IsVisible())
-	{
-		return IsHovered() ? VisibleHoveredBrush : VisibleNotHoveredBrush;
-	}
-	else
-	{
-		return IsHovered() ? NotVisibleHoveredBrush : NotVisibleNotHoveredBrush;
-	}
+	return BoundsBrush;
 }
 
 FSlateColor SMegaMeshVisibilityWidget::GetForegroundColor() const
 {
-	const bool bIsHovered = IsHovered();
-
-	if (bIsHovered)
+	if (!IsVisible())
 	{
-		return FAppStyle::Get().GetSlateColor("Colors.ForegroundHover");
+		// Dimmed while bounds drawing is off
+		return FLinearColor(1.0f, 1.0f, 1.0f, 0.25f);
 	}
 
 	return FSlateColor::UseForeground();
