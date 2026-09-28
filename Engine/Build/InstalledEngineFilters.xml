@@ -352,6 +352,9 @@
 		<!-- Precompiled Win64 UBA -->
 		Engine/Binaries/Win64/UnrealBuildAccelerator/x64/...
 
+		<!-- Precompiled Win64 Verse Compiler -->
+		Engine/Binaries/Win64/VerseCompilerCmd.exe
+
 		<!-- Used by Switchboard application, and by iOS/tvOS build automation -->
 		Engine/Extras/ThirdPartyNotUE/cwrsync/...
 		Engine/Extras/ThirdPartyNotUE/cwrsync/mac/...
@@ -444,6 +447,9 @@
 
 		<!-- Precompiled Mac UBA -->
 		Engine/Binaries/Mac/UnrealBuildAccelerator/...
+
+		<!-- Precompiled Mac Verse Compiler -->
+		Engine/Binaries/Mac/VerseCompilerCmd
 			
 		<!-- Catch2 -->
 		Engine/Source/ThirdParty/Catch2/v3.11.0/...
@@ -539,6 +545,9 @@
 		<!-- zenserver is the tool for Unreal Zen Storage services like Local DDC and optionally cooked output storage -->
 		Engine/Binaries/Linux/zenserver
 		Engine/Binaries/Linux/zen
+
+		<!-- Precompiled Linux Verse Compiler -->
+		Engine/Binaries/Linux/VerseCompilerCmd
 			
 		<!-- Catch2 -->
 		Engine/Source/ThirdParty/Catch2/v3.11.0/...
