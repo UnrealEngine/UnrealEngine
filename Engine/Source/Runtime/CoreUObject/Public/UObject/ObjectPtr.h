@@ -27,9 +27,10 @@
  * it and TObjectPtr non trivially copyable. The GC barriers need them so that copying a reference can mark the source
  * reachable, and a non trivially copyable FObjectHandle needs them as well: Handle is a variant member of a union, so
  * the defaulted versions would be implicitly deleted. 
- * Remote object handles are not trivially copyable and their assignment re-encodes the payload rather than copying it.
+ * Reassignment of remote object handles re-encodes the payload rather than copying it.
+ * Non-trivially copyable object handles must be explicitly copied/moved when they are in a union with DebugPtr.
  */
-#define UE_OBJECT_PTR_NONTRIVIAL_COPY (UE_WITH_GC_BARRIER || UE_WITH_REMOTE_OBJECT_HANDLE)
+#define UE_OBJECT_PTR_NONTRIVIAL_COPY (UE_WITH_GC_BARRIER || UE_WITH_REMOTE_OBJECT_HANDLE || !UE_OBJECT_HANDLE_IS_OBJECT_PTR)
 
 
 /** 
@@ -159,6 +160,8 @@ public:
 	FObjectPtr& operator=(FObjectPtr&&) = default;
 	FObjectPtr& operator=(const FObjectPtr&) = default;
 #endif // UE_OBJECT_PTR_NONTRIVIAL_COPY
+
+	~FObjectPtr() = default;
 
 	FObjectPtr& operator=(UObject* Other)
 	{
@@ -502,6 +505,8 @@ namespace ObjectPtr_Private
 
 	struct Friend;
 };
+
+static_assert(std::is_trivially_destructible_v<FObjectPtr>, "FObjectPtr is expected to be trivially destructible.");
 
 /**
  * TObjectPtr is a type of pointer to a UObject that is meant to function as a drop-in replacement for raw pointer
