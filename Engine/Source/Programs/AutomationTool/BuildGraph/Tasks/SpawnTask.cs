@@ -95,50 +95,7 @@ namespace AutomationTool.Tasks
 		/// <returns></returns>
 		protected static Dictionary<string, string> ParseEnvVars(string environment, string environmentFile)
 		{
-			Dictionary<string, string> envVars = new Dictionary<string, string>();
-			if (environment != null)
-			{
-				ParseEnvironment(environment, ';', envVars);
-			}
-			if (!String.IsNullOrEmpty(environmentFile))
-			{
-				ParseEnvironment(FileUtils.ReadAllText(ResolveFile(environmentFile)), '\n', envVars);
-			}
-			return envVars;
-		}
-
-		/// <summary>
-		/// Parse environment from a string
-		/// </summary>
-		/// <param name="environment"></param>
-		/// <param name="separator"></param>
-		/// <param name="envVars"></param>
-		static void ParseEnvironment(string environment, char separator, Dictionary<string, string> envVars)
-		{
-			for (int baseIdx = 0; baseIdx < environment.Length;)
-			{
-				int endIdx = environment.IndexOf(separator, baseIdx);
-				if (endIdx == -1)
-				{
-					endIdx = environment.Length;
-				}
-
-				string line = environment.Substring(baseIdx, endIdx - baseIdx);
-				if (!String.IsNullOrWhiteSpace(line))
-				{
-					int equalsIdx = line.IndexOf('=', StringComparison.Ordinal);
-					if (equalsIdx == -1)
-					{
-						throw new AutomationException("Missing value in environment variable string '{0}'", environment.Substring(baseIdx, endIdx - baseIdx));
-					}
-
-					string name = line.Substring(0, equalsIdx).Trim();
-					string value = line.Substring(equalsIdx + 1).Trim();
-					envVars[name] = value;
-				}
-
-				baseIdx = endIdx + 1;
-			}
+			return ProcessEnvironment.Parse(environment, String.IsNullOrEmpty(environmentFile) ? null : ResolveFile(environmentFile));
 		}
 	}
 
