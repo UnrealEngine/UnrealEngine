@@ -108,6 +108,9 @@ private:
 	// For each entry in ResolvedInputs, wraps the slot's corresponding FTraitPtr as a
 	// FVirtualValueBundle_InlineGraph and writes it into the inner graph instance via AccessVariable.
 	void PushInputsToInnerGraph(const FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, const FSubGraphSlot& InSlot) const;
+
+	// Resets the inner graph's inline input bundles. Must be called before the slot releases the child ptrs those bundles view.
+	void ClearInputsFromInnerGraph(const TTraitBinding<IDiscreteBlend>& Binding, const FSubGraphSlot& InSlot) const;
 };
 
 } // namespace UE::UAF
