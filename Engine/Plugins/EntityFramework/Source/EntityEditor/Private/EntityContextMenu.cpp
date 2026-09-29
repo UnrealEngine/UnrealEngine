@@ -14,10 +14,12 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "EntityTypedElementSupport.h"
+#include "ISolarisEditorModule.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
+#include "SolarisEditorStyle.h"
 #include "EntityPrefab.h"
 #include "SVerseClassCombo.h"
 #include "DataStorage/Features.h"
@@ -265,6 +267,34 @@ void FEntityContextMenu::FillEntityContextMenu(FToolMenuSection& InSection, TNot
 
 void FEntityContextMenu::FillComponentContextMenu(FToolMenuSection& InSection, TNotNull<verse::component*> InComponent)
 {
+	const UClass* VerseClass = InComponent->GetClass();
+	if (ISolarisEditorModule::Get().CanOpenVerseClassInCurrentProject(VerseClass))
+	{
+		InSection.AddDynamicEntry(
+		"OpenVerseClass",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[VerseClass](FToolMenuSection& DynamicSection)
+			{
+				DynamicSection.AddMenuEntry(
+				"OpenVerseClass",
+				LOCTEXT("OpenVerseClass_Title", "Open Verse Class"),
+				LOCTEXT("OpenVerseClass_Tooltip", "Open the source file where this Verse class is defined in VS Code."),
+				FSlateIcon(FSolarisEditorStyle::Get().GetStyleSetName(), FSolarisEditorStyle::VerseIcon),
+				FUIAction(
+					FExecuteAction::CreateLambda([VerseClass]()
+					{
+						ISolarisEditorModule& SolarisEditorModule = ISolarisEditorModule::Get();
+						if (SolarisEditorModule.CanOpenVerseClassInCurrentProject(VerseClass))
+						{
+							SolarisEditorModule.OpenVerseClassInCurrentProject(VerseClass);
+						}
+					})
+				),
+				EUserInterfaceActionType::Button,
+				TEXT("ComponentContextMenu_OpenVerseClass"));
+			}));
+	}
+
 	if (IsLogOverridesEnabled())
 	{
 		InSection.AddDynamicEntry(
