@@ -174,6 +174,8 @@ void UWorldPartitionDestructibleHLODComponent::BeginPlay()
 void UWorldPartitionDestructibleHLODComponent::OnDestructionStateUpdated()
 {
 	UpdateVisibilityTexture();
+
+	OnDestructionStateChanged.Broadcast(*this);
 }
 
 void UWorldPartitionDestructibleHLODComponent::DestroyActor(int32 ActorIndex)

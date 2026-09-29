@@ -287,6 +287,11 @@ public:
 	ENGINE_API void ApplyDamagedActorState(int32 ActorIndex, const uint8 ActorHealth);
 	ENGINE_API void OnDestructionStateUpdated();
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDestructionStateChanged, const UWorldPartitionDestructibleHLODComponent&);
+
+	/** Called on clients on change in destruction state */
+	FOnDestructionStateChanged OnDestructionStateChanged;
+
 #if WITH_EDITOR
 	ENGINE_API void SetDestructibleActors(const TArray<FName>& InDestructibleActors);
 	ENGINE_API void SetDestructibleHLODMaterial(UMaterialInterface* InDestructibleMaterial);
