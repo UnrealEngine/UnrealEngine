@@ -79,16 +79,14 @@ namespace EpicGames.UHT.Utils
 			if (!type.MetaData.IsEmpty())
 			{
 				UhtSession session = type.Session;
-				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+				builder.AppendConstInitBlock(session, () =>
 				{
-					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 					builder.AppendMetaData(type, identifier, "UE::CodeGen::ConstInit::FMetaData", tabs);
-				}
-				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+				});
+				builder.AppendParamsBlock(session, () =>
 				{
-					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 					builder.AppendMetaData(type, identifier, "UECodeGen_Private::FMetaDataPairParam", tabs);
-				}
+				});
 			}
 			return builder;
 		}

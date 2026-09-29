@@ -48,6 +48,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		public IoHash GetTypeHash(UhtObject obj) => _linker.TypeInfo.Objects[obj.ObjectTypeIndex].Hash;
 
-		public ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> GetNextProperties() => _nexts != null ? _nexts.GetNexts(PropertyIndex) : [];
+		public ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> GetNextProperties() => _nexts != null ? _nexts.GetNexts(PropertyIndex).Span : [];
 	}
 }

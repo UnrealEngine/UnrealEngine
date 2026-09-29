@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -331,6 +332,61 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				UhtDefineScope.VerseBPVM => "_BPVM",
 				_ => $"_{(int)defineScope}",
 			};
+		}
+	}
+
+	internal static class UhtCodeGenerationCompiledInObjectFormat
+	{
+		extension(StringBuilder builder)
+		{
+
+			public StringBuilder AppendCompiledInObjectFormatGuard(UhtSession session)
+			{
+				if (!session.IsUsingMultipleCompiledInObjectFormats)
+				{
+					if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+					{
+						builder.AppendLine("static_assert(UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with UE_WITH_CONSTINIT_UOBJECT\");");
+					}
+					if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+					{
+						builder.AppendLine("static_assert(!UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with !UE_WITH_CONSTINIT_UOBJECT\");");
+					}
+				}
+				return builder;
+			}
+
+			/// <summary>
+			/// Append a const init block if enabled
+			/// </summary>
+			/// <param name="session">Running session</param>
+			/// <param name="action">Invoked to populate body</param>
+			/// <returns>Builder</returns>
+			public StringBuilder AppendConstInitBlock(UhtSession session, Action action)
+			{
+				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+				{
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+					action();
+				}
+				return builder;
+			}
+
+			/// <summary>
+			/// Append a params block if enabled
+			/// </summary>
+			/// <param name="session">Running session</param>
+			/// <param name="action">Invoked to populate body</param>
+			/// <returns>Builder</returns>
+			public StringBuilder AppendParamsBlock(UhtSession session, Action action)
+			{
+				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+				{
+					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+					action();
+				}
+				return builder;
+			}
 		}
 	}
 }

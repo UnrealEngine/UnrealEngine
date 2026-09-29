@@ -273,7 +273,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="fromIndex">The index from which we are transitioning.  Use -1 for transitions to the first instance(s)</param>
 		/// <returns>Sorted span of the possible destinations.</returns>
-		public ReadOnlySpan<UhtDefineScopeNext<T>> GetNexts(int fromIndex)
+		public ReadOnlyMemory<UhtDefineScopeNext<T>> GetNexts(int fromIndex)
 		{
 
 			// Validate the fromIndex
@@ -289,7 +289,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// If the from index points to something that was culled, then return nothing
 				if (_segmentLookup[fromIndex] == -1)
 				{
-					return [];
+					return ReadOnlyMemory<UhtDefineScopeNext<T>>.Empty;
 				}
 			}
 
@@ -301,7 +301,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (index == _instances!.Count)
 			{
-				return [];
+				return ReadOnlyMemory<UhtDefineScopeNext<T>>.Empty;
 			}
 
 			// Get the segment containing the index
@@ -315,7 +315,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (segment.StartIndex != index)
 				{
 					_destinations[0] = new(segment.DefineScope, _instances[index], index);
-					return _destinations.AsSpan()[..1];
+					return _destinations.AsMemory()[..1];
 				}
 			}
 
@@ -364,7 +364,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				_destinations[outCount++] = new(UhtDefineScope.None, null, -1);
 			}
-			return _destinations.AsSpan()[..outCount];
+			return _destinations.AsMemory()[..outCount];
 		}
 	}
 
@@ -377,9 +377,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private static readonly ConcurrentBag<UhtDefineScopeNexts<T>> s_bag = [];
 		public UhtDefineScopeNexts<T>? Nexts { get; }
 
-		public ReadOnlySpan<UhtDefineScopeNext<T>> GetNexts(int fromIndex)
+		public ReadOnlyMemory<UhtDefineScopeNext<T>> GetNexts(int fromIndex)
 		{
-			return Nexts != null ? Nexts.GetNexts(fromIndex) : [];
+			return Nexts != null ? Nexts.GetNexts(fromIndex) : ReadOnlyMemory<UhtDefineScopeNext<T>>.Empty;
 		}
 
 		public UhtDefineScopeAutoNexts(UhtSession session, IReadOnlyList<T> instances)
@@ -981,7 +981,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns></returns>
 		public static StringBuilder AppendNextFunction(this StringBuilder builder, UhtDefineScopeNexts<UhtProperty> propertyNexts, int fromIndex, int tabs)
 		{
-			ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> nexts = propertyNexts.GetNexts(fromIndex);
+			ReadOnlySpan<UhtDefineScopeNext<UhtProperty>> nexts = propertyNexts.GetNexts(fromIndex).Span;
 
 			// For nexts that isn't the first one, we just ignore the append request if we don't have more than one
 			if (fromIndex >= 0 && nexts.Length <= 1)

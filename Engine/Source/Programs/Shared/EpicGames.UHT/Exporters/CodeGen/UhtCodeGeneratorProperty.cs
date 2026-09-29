@@ -15,9 +15,8 @@ static class UhtCodeGeneratorProperty
 		public StringBuilder AppendPropertiesDecl(UhtPropertyMemberContext context, UhtUsedDefineScopes<UhtProperty> properties, UhtDefineScopeNexts<UhtProperty>? propertyNexts, int tabs)
 		{
 			UhtSession session = context.OuterStruct.Session;
-			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			builder.AppendConstInitBlock(session, () =>
 			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 				if (properties.IsEmpty)
 				{
 					builder.Append($"{tabs.Tabs}static consteval FProperty* GetFirstProperty() {{ return nullptr; }}\r\n");
@@ -58,10 +57,10 @@ static class UhtCodeGeneratorProperty
 						builder.AppendNextFunction(propertyNexts!, propertyIndex, tabs);
 					});
 				}
-			}
-			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+			});
+
+			builder.AppendParamsBlock(session, () =>
 			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties,
 					builder => { },
 					(builder, property, _) =>
@@ -89,7 +88,7 @@ static class UhtCodeGeneratorProperty
 					},
 					builder => builder.Append($"{tabs.Tabs}static const UECodeGen_Private::FPropertyParamsBase* const PropPointers[];\r\n")
 					);
-			}
+			});
 
 			return builder;
 		}
@@ -103,9 +102,8 @@ static class UhtCodeGeneratorProperty
 
 			UhtSession session = context.OuterStruct.Session;
 
-			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			builder.AppendConstInitBlock(session, () =>
 			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties, (builder, property, propertyIndex) =>
 				{
 					context.PropertyIndex = propertyIndex;
@@ -143,11 +141,10 @@ static class UhtCodeGeneratorProperty
 				});
 
 				builder.AppendNextFunction(propertyNexts!, -1, tabs);
-			}
+			});
 
-			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+			builder.AppendParamsBlock(session, () =>
 			{
-				using UhtPreprocessorSimpleConditionalBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties,
 					(builder, property, _) =>
 					{
@@ -210,7 +207,8 @@ static class UhtCodeGeneratorProperty
 						builder.Append($"{tabs.Tabs}}};\r\n");
 						builder.Append($"{tabs.Tabs}static_assert(UE_ARRAY_COUNT(UHT_STATICS::PropPointers) < 2048);\r\n");
 					});
-			}
+			});
+
 			return builder;
 		}
 	}

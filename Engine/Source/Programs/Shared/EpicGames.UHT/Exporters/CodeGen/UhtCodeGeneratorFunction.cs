@@ -13,7 +13,7 @@ static class UhtCodeGeneratorFunction
 	extension (StringBuilder builder)
 	{
 		#region Function C++ definition
-		public StringBuilder AppendFunction(UhtObjectLinker linker, UhtFunction functionObj, ReadOnlySpan<UhtDefineScopeNext<UhtFunction>> nexts, bool isNoExport, bool isVerseNativeCallable)
+		public StringBuilder AppendFunction(UhtObjectLinker linker, UhtFunction functionObj, ReadOnlyMemory<UhtDefineScopeNext<UhtFunction>> nexts, bool isNoExport, bool isVerseNativeCallable)
 		{
 			UhtSession session = functionObj.Session;
 			bool paramsInStatic = isNoExport || !functionObj.IsCallbackFunction;
@@ -53,9 +53,8 @@ static class UhtCodeGeneratorFunction
 
 				builder.AppendPropertiesDecl(context, properties, propertyNexts.Nexts, 1);
 
-				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+				builder.AppendConstInitBlock(session, () =>
 				{
-					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 					if (functionObj.FunctionFlags.HasExactFlags(EFunctionFlags.Native | EFunctionFlags.NetRequest, EFunctionFlags.Native)
 						&& functionObj.FunctionExportFlags.HasAllFlags(UhtFunctionExportFlags.CustomThunk))
 					{
@@ -65,12 +64,12 @@ static class UhtCodeGeneratorFunction
 							.Append($"\t\treturn &{(functionObj.Outer as UhtClass)!.SelfOrNativeInterface.FullyQualifiedSourceName}::exec{functionObj.SourceName};\r\n")
 							.Append("\t}\r\n");
 					}
-				}
-				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+				});
+
+				builder.AppendParamsBlock(session, () => 
 				{
-					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"\tstatic const UECodeGen_Private::{functionObj.ParamsType} FuncParams;\r\n");
-				}
+				});
 
 				builder.Append("};\r\n");
 			}
@@ -99,14 +98,13 @@ static class UhtCodeGeneratorFunction
 					alignOfStatic = $"alignof({identifier})";
 				}
 
-				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+				builder.AppendConstInitBlock(session, () =>
 				{
-					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{functionObj.EngineClassName}> {functionObj.ConstInitSingletonName}{{NoDestroyConstEval,\r\n")
 						.AppendConstInitObjectParams(functionObj, linker, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{ \r\n")
 						//.AppendScopeLink(function.NextFunction, 2, ".Next = ", ",\r\n")
-						.AppendScopeLink(linker, nexts, 2, ".Next = ", ",\r\n")
+						.AppendScopeLink(linker, nexts.Span, 2, ".Next = ", ",\r\n")
 						.Append("\t},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
 						.AppendLine($"\t\t.Super = {linker.ConstInitSingletonRef(functionObj.SuperFunction)}, ")
@@ -161,11 +159,10 @@ static class UhtCodeGeneratorFunction
 
 					}
 					builder.Append(" };\r\n");
-				}
+				});
 
-				if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+				builder.AppendParamsBlock(session, () =>
 				{
-					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"const UECodeGen_Private::{functionObj.ParamsType} ")
 						.Append("UHT_STATICS::FuncParams = { { ")
 						.Append($"(FTypeConstructFunc*){GetFunctionOuterFunc(functionObj)}, ")
@@ -201,7 +198,7 @@ static class UhtCodeGeneratorFunction
 					}
 
 					builder.Append(" };\r\n");
-				}
+				});
 
 				if (sizeOfStatic is not null)
 				{
@@ -210,9 +207,8 @@ static class UhtCodeGeneratorFunction
 			}
 
 			// Registration function
-			if (session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+			builder.AppendParamsBlock(session, () =>
 			{
-				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
 				builder.Append($"UFunction* {functionObj.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
 				builder.Append("\tstatic UFunction* ReturnFunction = nullptr;\r\n");
@@ -222,7 +218,7 @@ static class UhtCodeGeneratorFunction
 				builder.Append("\t}\r\n");
 				builder.Append("\treturn ReturnFunction;\r\n");
 				builder.Append("}\r\n");
-			}
+			});
 
 			using (UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart))
 			{

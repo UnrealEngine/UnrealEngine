@@ -86,24 +86,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				builder.Append($"{DisableDeprecationWarnings}\r\n");
 				builder.Append($"void EmptyLinkFunctionForGeneratedCode{Module.ShortName}_init() {{}}\r\n");
+				builder.AppendCompiledInObjectFormatGuard(Session);
 
-				if (!Session.IsUsingMultipleCompiledInObjectFormats)
+				builder.AppendConstInitBlock(Session, () =>
 				{
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-					{
-						builder.AppendLine("static_assert(UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with UE_WITH_CONSTINIT_OBJECT\");");
-					}
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-					{
-						builder.AppendLine("static_assert(!UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with !UE_WITH_CONSTINIT_OBJECT\");");
-					}
-				}
-
-				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-				{
-					using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append($"\t{Session.UPackage.ConstInitExternalDecl}\r\n");
-				}
+				});
 
 				if (Session.IncludeDebugOutput)
 				{
@@ -119,18 +107,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Generate the UE packages if we have any declarations
 				if (hasDeclarations)
 				{
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+					builder.AppendParamsBlock(Session, () =>
 					{
-						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						foreach (UhtObject obj in singletons)
 						{
 							builder.Append($"\t{obj.RegisteredExternalDecl}\r\n");
 						}
-					}
+					});
 
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+					builder.AppendConstInitBlock(Session, () =>
 					{
-						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						ref UhtTypeInfo.ModuleInfo moduleInfo = ref TypeInfo.Modules[Module.ModuleIndex];
+
 						foreach (UhtObject obj in singletons)
 						{
 							builder.Append($"\t{obj.ConstInitExternalDecl}\r\n");
@@ -215,7 +203,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								""");
 							builder.AppendLine("#endif // !IS_MONOLITHIC");
 						}
-					}
+					});
 
 					builder.AppendLinkingMacros(Session, moduleInfo.ReferencedModules!.Keys);
 
@@ -225,9 +213,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
 
 						// Entire loop body is #if/#else/#endif
-						if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+						builder.AppendConstInitBlock(Session, () =>
 						{
-							using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 							builder.Append($"constinit UPackage {package.ConstInitSingletonName}( \r\n")
 								.Append("\tUE::CodeGen::ConstInit::FPackageParams{\r\n")
 								.Append("\t\t.Object = UE::CodeGen::ConstInit::FObjectParams{\r\n")
@@ -242,18 +229,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								.Append($"\t\t.DeclarationsHash = 0x{(uint)declarationsHash:X8},\r\n")
 								.Append("});\r\n")
 								.Append("\r\n");
-						}
+						});
 
-						if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+						builder.AppendParamsBlock(Session, () =>
 						{
-							using UhtPreprocessorSimpleConditionalBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						builder.Append($"\tstatic FPackageRegistrationInfo Z_Registration_Info_UPackage_{package.StrippedName};\r\n")
-							.Append($"\tFORCENOINLINE UPackage* {package.RegisteredSingletonName}(ETypeConstructPhase)\r\n")
-							.Append("\t{\r\n")
-							.Append($"\t\tif (!Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton)\r\n")
-							.Append("\t\t{\r\n");
+							builder.Append($"\tstatic FPackageRegistrationInfo Z_Registration_Info_UPackage_{package.StrippedName};\r\n")
+								.Append($"\tFORCENOINLINE UPackage* {package.RegisteredSingletonName}(ETypeConstructPhase)\r\n")
+								.Append("\t{\r\n")
+								.Append($"\t\tif (!Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton)\r\n")
+								.Append("\t\t{\r\n");
 
-						builder.AppendInstances(packageSingletons, 
+							builder.AppendInstances(packageSingletons,
 								builder => builder.Append("\t\tstatic FTypeConstructFunc* SingletonFuncArray[] = {\r\n"),
 								(builder, fieldObj, _) => builder.Append($"\t\t\t(FTypeConstructFunc*){fieldObj.RegisteredSingletonName},\r\n"),
 								builder => builder.Append("\t\t};\r\n"));
@@ -276,14 +262,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.Append($"static FRegisterCompiledInInfo Z_CompiledInDeferPackage_UPackage_{package.StrippedName}({package.RegisteredSingletonName}")
 								.Append($", TEXT(\"{package.SourceName}\"), Z_Registration_Info_UPackage_{package.StrippedName}, CONSTRUCT_RELOAD_VERSION_INFO(FPackageReloadVersionInfo, ")
 								.Append($"0x{(uint)bodiesHash:X8}, 0x{(uint)declarationsHash:X8}").Append("));\r\n");
-						}
+						});
 					}
 
 					// In constinit format, emit one registration struct per module, not per-package
-					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+					builder.AppendConstInitBlock(Session, () =>
 					{
-						using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-
 						builder.AppendLine($"static UPackage* const Z_Packages_{Module.ShortName}[] = {{");
 						foreach (UhtPackage package in Module.Packages)
 						{
@@ -313,7 +297,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.Append($"\t.Partials = MakeConstArrayView(Z_Partials_{Module.ShortName}),\r\n");
 						}
 						builder.AppendLine("} };");
-					}
+					});
 				}
 
 				// Verse registration

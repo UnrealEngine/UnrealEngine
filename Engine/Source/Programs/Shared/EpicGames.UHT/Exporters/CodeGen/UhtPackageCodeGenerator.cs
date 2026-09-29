@@ -40,9 +40,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	{
 		internal static StringBuilder AppendLinkingMacros(this StringBuilder builder, UhtSession session, IEnumerable<UhtModule> modules)
 		{
-			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			if (!modules.Any())
 			{
-				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+				return builder;
+			}
+
+			builder.AppendConstInitBlock(session, () =>
+			{
 				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
 
 				builder.AppendLine("// Monolithic linking macros");
@@ -59,21 +63,25 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) UE::CodeGen::ConstInit::FCompiledInObjectReference{{ MODULE_INDEX, OBJECT_INDEX }}");
 				}
 				builder.AppendLine("#endif // IS_MONOLITHIC");
-			}
+			});
 			return builder;
 		}
 
 		internal static StringBuilder AppendLinkingMacrosUndef(this StringBuilder builder, UhtSession session, IEnumerable<UhtModule> modules)
 		{
-			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			if (!modules.Any())
 			{
-				using UhtPreprocessorSimpleConditionalBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+				return builder;
+			}
+
+			builder.AppendConstInitBlock(session, () =>
+			{
 				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
 				foreach (UhtModule otherModule in modulesSorted)
 				{
 					builder.AppendLine($"#undef UHT_LINK_{otherModule.ShortName}");
 				}
-			}
+			});
 			return builder;
 		}
 	}
