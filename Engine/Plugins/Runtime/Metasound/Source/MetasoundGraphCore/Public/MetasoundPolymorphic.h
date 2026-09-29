@@ -6,6 +6,8 @@
 #include "Concepts/DerivedFrom.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
+#include <type_traits>
+
 namespace Metasound
 {
 	class FOperatorSettings;
@@ -159,7 +161,7 @@ namespace Metasound
 	struct Metasound::TPolymorphicTraits<TYPE>\
 	{\
 		static constexpr bool bIsPolymorphic = true;\
-		static constexpr bool bIsAbstract = IS_ABSTRACT || TIsAbstract<TYPE>::Value;\
+		static constexpr bool bIsAbstract = IS_ABSTRACT || std::is_abstract_v<TYPE>;\
 		using BaseType = BASE;\
 		static_assert((CHasFactoryFunctionWithSettings<TYPE> && bIsAbstract && bIsPolymorphic) || !bIsAbstract, "Abstract Types Must Define a Factory Function 'CreateNew'"); \
 		static_assert(CHasPolymorphicTypeFunctions<TYPE>);\

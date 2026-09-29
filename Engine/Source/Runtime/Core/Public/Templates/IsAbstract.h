@@ -2,11 +2,8 @@
 
 #pragma once
 
-/**
-* Traits class which tests if a type is abstract.
-*/
-template <typename T>
-struct TIsAbstract
-{
-	enum { Value = __is_abstract(T) };
-};
+#include "CoreTypes.h"
+
+UE_DEPRECATED_HEADER(6.0, "Templates/IsAbstract.h has been deprecated, please include <type_traits> and use std::is_abstract instead.")
+
+#include "Templates/IsAbstract_DeprecatedIncludeOrder.h"

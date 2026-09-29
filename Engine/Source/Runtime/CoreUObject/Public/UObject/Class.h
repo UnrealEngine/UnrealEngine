@@ -40,7 +40,6 @@
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Identity.h"
-#include "Templates/IsAbstract.h"
 #include "Templates/IsEnum.h"
 #include "Templates/IsPODType.h"
 #include "Templates/IsUECoreType.h"
@@ -1235,7 +1234,7 @@ namespace UE::CoreUObject::Private
 			.HasStructuredSerializeFromMismatchedTag	= TraitsType::WithStructuredSerializeFromMismatchedTag,
 			.HasGetTypeHash								= TModels_V<CGetTypeHashable, CppStruct>,
 			.HasIntrusiveUnsetOptionalState				= ::HasIntrusiveUnsetOptionalState<CppStruct>(),
-			.IsAbstract									= TIsAbstract<CppStruct>::Value,
+			.IsAbstract									= std::is_abstract_v<CppStruct>,
 			.HasFindInnerPropertyInstance				= TraitsType::WithFindInnerPropertyInstance,
 			.ClearOnFinishDestroy						= TraitsType::WithClearOnFinishDestroy,
 #if WITH_EDITOR
@@ -3761,7 +3760,7 @@ struct TCppClassTypeTraits : public FCppClassTypeTraitsBase
 {
 	enum
 	{
-		IsAbstract = TIsAbstract<CPPCLASS>::Value
+		IsAbstract = std::is_abstract_v<CPPCLASS>
 	};
 };
 
@@ -5825,4 +5824,8 @@ UE_DECLARE_CORE_VARIANT_TYPE(Sphere3, Sphere);
 #include "Trace/Detail/Channel.h"
 #include "UObject/ReflectedTypeAccessors.h"
 #include "UObject/UnrealNames.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsAbstract_DeprecatedIncludeOrder.h"
 #endif

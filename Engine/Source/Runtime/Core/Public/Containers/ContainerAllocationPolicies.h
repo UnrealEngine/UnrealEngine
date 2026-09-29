@@ -10,7 +10,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Templates/AlignmentTemplates.h"
-#include "Templates/IsPolymorphic.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include <type_traits>
@@ -1948,3 +1947,7 @@ struct TAllocatorTraits<TSparseArrayAllocator<InElementAllocator, InBitArrayAllo
 };
 
 template <uint8 FromIndexSize, uint8 ToIndexSize> struct TCanMoveBetweenAllocators<TSizedDefaultAllocator<FromIndexSize>, TSizedDefaultAllocator<ToIndexSize>> : TCanMoveBetweenAllocators<typename TSizedDefaultAllocator<FromIndexSize>::Typedef, typename TSizedDefaultAllocator<ToIndexSize>::Typedef> {};
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsPolymorphic_DeprecatedIncludeOrder.h"
+#endif

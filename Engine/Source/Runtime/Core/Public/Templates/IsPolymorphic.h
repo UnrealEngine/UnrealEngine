@@ -2,11 +2,8 @@
 
 #pragma once
 
-/**
-* Traits class which tests if a type is polymorphic (virtual).
-*/
-template <typename T>
-struct TIsPolymorphic
-{
-	enum { Value = __is_polymorphic(T) };
-};
+#include "CoreTypes.h"
+
+UE_DEPRECATED_HEADER(6.0, "Templates/IsPolymorphic.h has been deprecated, please include <type_traits> and use std::is_polymorphic instead.")
+
+#include "Templates/IsPolymorphic_DeprecatedIncludeOrder.h"

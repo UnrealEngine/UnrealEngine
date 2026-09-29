@@ -12,12 +12,13 @@
 #include "ISettingsModule.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Misc/CoreDelegates.h"
-#include "Templates/IsPolymorphic.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseCompatibility.h"
 #include "TypedElementDatabaseUI.h"
 #include "TypedElementDataStorageSharedColumn.h"
 #include "UObject/UObjectGlobals.h"
+
+#include <type_traits>
 
 #define LOCTEXT_NAMESPACE "FEditorDataStorageModule"
 
@@ -48,18 +49,18 @@ void ImpersonateMassTagsAndFragments()
 	// Have UE::Editor::DataStorage::FColumn impersonate a FMassFragment, which is the actual data storage when using MASS as a backend.
 	static_assert(sizeof(UE::Editor::DataStorage::FColumn) == sizeof(FMassFragment),
 		"In order for UE::Editor::DataStorage::FColumn to impersonate FMassFragment they need to be identical.");
-	static_assert(!TIsPolymorphic<FMassFragment>::Value,
+	static_assert(!std::is_polymorphic_v<FMassFragment>,
 		"In order to be able to impersonate FMassFragment it can't have any virtual functions.");
-	static_assert(!TIsPolymorphic<UE::Editor::DataStorage::FColumn>::Value,
+	static_assert(!std::is_polymorphic_v<UE::Editor::DataStorage::FColumn>,
 		"In order to be able to use UE::Editor::DataStorage::FColumn to impersonate FMassFragment it can't have any virtual functions.");
 	UE::Editor::DataStorage::FColumn::StaticStruct()->SetSuperStruct(FMassFragment::StaticStruct());
 
 	// Have UE::Editor::DataStorage::FTag impersonate a FMassTag, which is the tag type when using MASS as a backend.
 	static_assert(sizeof(UE::Editor::DataStorage::FTag) == sizeof(FMassTag),
 		"In order for UE::Editor::DataStorage::FTag to impersonate FMassTag they need to be identical.");
-	static_assert(!TIsPolymorphic<FMassTag>::Value,
+	static_assert(!std::is_polymorphic_v<FMassTag>,
 		"In order to be able to impersonate FMassTag it can't have any virtual functions.");
-	static_assert(!TIsPolymorphic<UE::Editor::DataStorage::FTag>::Value,
+	static_assert(!std::is_polymorphic_v<UE::Editor::DataStorage::FTag>,
 		"In order to be able to use UE::Editor::DataStorage::FTag to impersonate FMassTag it can't have any virtual functions.");
 	UE::Editor::DataStorage::FTag::StaticStruct()->SetSuperStruct(FMassTag::StaticStruct());
 

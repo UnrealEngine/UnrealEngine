@@ -29,7 +29,6 @@ Field.h: Declares FField property system fundamentals
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Serialization/StructuredArchiveSlots.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsAbstract.h"
 #include "Templates/IsEnum.h"
 #include "Templates/NoDestroy.h"
 #include "Templates/Requires.h"
@@ -1234,3 +1233,7 @@ inline FieldType* FindFProperty(const TCHAR* InFieldPath)
 	FField* FoundField = FindFPropertyByPath(InFieldPath);
 	return CastField<FieldType>(FoundField);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsAbstract_DeprecatedIncludeOrder.h"
+#endif

@@ -16,10 +16,10 @@
 #include "Containers/StringFwd.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsAbstract.h"
-#include "Templates/IsPolymorphic.h"
 #include "Templates/Models.h"
 #include "Templates/UnrealTemplate.h"
+
+#include <type_traits>
 
 class FCbFieldView;
 class FCbWriter;
@@ -225,13 +225,13 @@ struct TValidateInterfaceHelper;
 template<typename T> struct TValidateInterfaceHelper<T, ETypeLayoutInterface::NonVirtual>
 {
 	UE_STATIC_ONLY(TValidateInterfaceHelper);
-	static constexpr bool Value = !TIsPolymorphic<T>::Value;
+	static constexpr bool Value = !std::is_polymorphic_v<T>;
 };
 
 template<typename T> struct TValidateInterfaceHelper<T, ETypeLayoutInterface::Virtual>
 {
 	UE_STATIC_ONLY(TValidateInterfaceHelper);
-	static constexpr bool Value = !TIsAbstract<T>::Value;
+	static constexpr bool Value = !std::is_abstract_v<T>;
 };
 
 template<typename T> struct TValidateInterfaceHelper<T, ETypeLayoutInterface::Abstract>
@@ -712,3 +712,8 @@ ALIAS_TEMPLATE_TYPE_LAYOUT(template<typename T>, const T, T);
 
 // All raw pointer types map to void*, since they're all handled the same way
 ALIAS_TEMPLATE_TYPE_LAYOUT(template<typename T>, T*, void*);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsAbstract_DeprecatedIncludeOrder.h"
+#include "Templates/IsPolymorphic_DeprecatedIncludeOrder.h"
+#endif
