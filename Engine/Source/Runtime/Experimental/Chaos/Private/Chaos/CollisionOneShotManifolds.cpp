@@ -49,6 +49,11 @@ namespace Chaos
 	FRealSingle Chaos_Collision_Manifold_EdgeContactNormalThreshold = 0.9f;	// About 25deg
 	FAutoConsoleVariableRef CVarChaos_Manifold_EdgeContactNormalThreshold(TEXT("p.Chaos.Collision.Manifold.EdgeNormalThreshold"), Chaos_Collision_Manifold_EdgeContactNormalThreshold, TEXT(""));
 
+	// The velocity solve visits manifold points in order, so with several points on one face edge the first listed
+	// absorbs most of the approach velocity and sets the torque.
+	bool bChaos_Collision_Manifold_PersistentPointSemantics = false;
+	FAutoConsoleVariableRef CVarChaos_Manifold_PersistentPointSemantics(TEXT("p.Chaos.Collision.Manifold.PersistentPointSemantics"), bChaos_Collision_Manifold_PersistentPointSemantics, TEXT("Order box/box manifold points as a separating-axis box test emits them: reference face from the least-penetrating face axis, incident-face corners in winding order, clipped to the reference face."));
+
 	// We use a smaller margin for triangle to convex. Ideally we would have none at all in this case
 	// LWC_TODO: This needs to be a larger value for float builds (probably 1)
 	FRealSingle Chaos_Collision_Manifold_TriangleConvexMarginMultiplier = 0.5f;
@@ -247,6 +252,386 @@ namespace Chaos
 			return NewClipPointCount;
 		}
 
+		// Clip a quad against an axis-aligned rectangle centred on the origin, both in the reference-face plane, keeping
+		// the quad's winding. Returns false if the result would exceed eight points.
+		bool ClipQuadToRectangleInOrder(const FReal Rect[2], const FReal Quad[8], FReal OutPoints[16], int32& OutNumPoints)
+		{
+			FReal BufferA[16];
+			FReal BufferB[16];
+			FMemory::Memcpy(BufferA, Quad, sizeof(FReal) * 8);
+			FReal* Source = BufferA;
+			FReal* Target = BufferB;
+			int32 NumSource = 4;
+			for (int32 Dir = 0; Dir <= 1; ++Dir)
+			{
+				for (int32 Sign = -1; Sign <= 1; Sign += 2)
+				{
+					int32 NumTarget = 0;
+					for (int32 Index = 0; Index < NumSource; ++Index)
+					{
+						const FReal* Current = Source + 2 * Index;
+						const FReal* Next = Source + 2 * ((Index + 1) % NumSource);
+						const bool bCurrentInside = Sign * Current[Dir] < Rect[Dir];
+						const bool bNextInside = Sign * Next[Dir] < Rect[Dir];
+						if (bCurrentInside)
+						{
+							if (NumTarget >= 8)
+							{
+								return false;
+							}
+							Target[2 * NumTarget] = Current[0];
+							Target[2 * NumTarget + 1] = Current[1];
+							++NumTarget;
+						}
+						if (bCurrentInside != bNextInside)
+						{
+							if (NumTarget >= 8)
+							{
+								return false;
+							}
+							Target[2 * NumTarget + (1 - Dir)] = Current[1 - Dir] + (Next[1 - Dir] - Current[1 - Dir]) / (Next[Dir] - Current[Dir]) * (Sign * Rect[Dir] - Current[Dir]);
+							Target[2 * NumTarget + Dir] = Sign * Rect[Dir];
+							++NumTarget;
+						}
+					}
+					FReal* Swap = Source;
+					Source = Target;
+					Target = Swap;
+					NumSource = NumTarget;
+					if (NumSource == 0)
+					{
+						break;
+					}
+				}
+			}
+			FMemory::Memcpy(OutPoints, Source, sizeof(FReal) * 2 * NumSource);
+			OutNumPoints = NumSource;
+			return true;
+		}
+
+		// Emission order of a separating-axis box/box test, in Box1 space: reference face from the least-penetrating face
+		// axis, incident-face corners in winding order from the (-,-) corner, clipped to the reference face. Returns false
+		// when the boxes are separated, an edge axis wins (that test emits a single point), or the clip gives more than
+		// four points.
+		bool BuildBoxBoxSeparatingAxisContactOrder(
+			const FImplicitBox3& Box1,
+			const FRigidTransform3& Box1Transform,
+			const FImplicitBox3& Box2,
+			const FRigidTransform3& Box2Transform,
+			TArray<FVec3, TInlineAllocator<8>>& OutPointsInBox1)
+		{
+			const FRigidTransform3 Box2ToBox1 = Box2Transform.GetRelativeTransform(Box1Transform);
+			const FVec3 HalfExtents1 = FReal(0.5) * Box1.Extents();
+			const FVec3 HalfExtents2 = FReal(0.5) * Box2.Extents();
+			const FVec3 Center1 = Box1.GetCenter();
+			const FVec3 Center2 = Box2ToBox1.TransformPositionNoScale(Box2.GetCenter());
+			const FVec3 Axes1[3] = { FVec3(1, 0, 0), FVec3(0, 1, 0), FVec3(0, 0, 1) };
+			const FVec3 Axes2[3] = { Box2ToBox1.GetUnitAxis(EAxis::X), Box2ToBox1.GetUnitAxis(EAxis::Y), Box2ToBox1.GetUnitAxis(EAxis::Z) };
+			const FVec3 CenterDelta = Center2 - Center1;
+
+			FReal AbsDot[3][3];
+			for (int32 I = 0; I < 3; ++I)
+			{
+				for (int32 J = 0; J < 3; ++J)
+				{
+					AbsDot[I][J] = FMath::Abs(FVec3::DotProduct(Axes1[I], Axes2[J]));
+				}
+			}
+
+			FReal BestSeparation = -TNumericLimits<FReal>::Max();
+			int32 Code = 0;
+			FVec3 Normal = FVec3::ZeroVector;
+			bool bInvertNormal = false;
+			for (int32 I = 0; I < 3; ++I)
+			{
+				const FReal Projection = FVec3::DotProduct(CenterDelta, Axes1[I]);
+				const FReal Separation = FMath::Abs(Projection) - (HalfExtents1[I] + HalfExtents2[0] * AbsDot[I][0] + HalfExtents2[1] * AbsDot[I][1] + HalfExtents2[2] * AbsDot[I][2]);
+				if (Separation > 0)
+				{
+					return false;
+				}
+				if (Separation > BestSeparation)
+				{
+					BestSeparation = Separation;
+					Normal = Axes1[I];
+					bInvertNormal = Projection < 0;
+					Code = I + 1;
+				}
+			}
+			for (int32 J = 0; J < 3; ++J)
+			{
+				const FReal Projection = FVec3::DotProduct(CenterDelta, Axes2[J]);
+				const FReal Separation = FMath::Abs(Projection) - (HalfExtents2[J] + HalfExtents1[0] * AbsDot[0][J] + HalfExtents1[1] * AbsDot[1][J] + HalfExtents1[2] * AbsDot[2][J]);
+				if (Separation > 0)
+				{
+					return false;
+				}
+				if (Separation > BestSeparation)
+				{
+					BestSeparation = Separation;
+					Normal = Axes2[J];
+					bInvertNormal = Projection < 0;
+					Code = J + 4;
+				}
+			}
+			// Edge axes only win when clearly less penetrating than the best face (the 1.05 factor of the box test).
+			const FReal EdgeFudgeFactor = FReal(1.05);
+			for (int32 I = 0; I < 3; ++I)
+			{
+				for (int32 J = 0; J < 3; ++J)
+				{
+					FVec3 Axis = FVec3::CrossProduct(Axes1[I], Axes2[J]);
+					const FReal AxisLength = Axis.Size();
+					if (AxisLength <= UE_SMALL_NUMBER)
+					{
+						continue;
+					}
+					Axis /= AxisLength;
+					FReal Radius = 0;
+					for (int32 K = 0; K < 3; ++K)
+					{
+						Radius += HalfExtents1[K] * FMath::Abs(FVec3::DotProduct(Axes1[K], Axis)) + HalfExtents2[K] * FMath::Abs(FVec3::DotProduct(Axes2[K], Axis));
+					}
+					const FReal Separation = FMath::Abs(FVec3::DotProduct(CenterDelta, Axis)) - Radius;
+					if (Separation > UE_SMALL_NUMBER)
+					{
+						return false;
+					}
+					if (Separation * EdgeFudgeFactor > BestSeparation)
+					{
+						return false;
+					}
+				}
+			}
+			if (Code == 0)
+			{
+				return false;
+			}
+			if (bInvertNormal)
+			{
+				Normal = -Normal;
+			}
+
+			const bool bReferenceIsBox1 = Code <= 3;
+			const FVec3* ReferenceAxes = bReferenceIsBox1 ? Axes1 : Axes2;
+			const FVec3* IncidentAxes = bReferenceIsBox1 ? Axes2 : Axes1;
+			const FVec3 ReferenceCenter = bReferenceIsBox1 ? Center1 : Center2;
+			const FVec3 IncidentCenter = bReferenceIsBox1 ? Center2 : Center1;
+			const FVec3 ReferenceHalfExtents = bReferenceIsBox1 ? HalfExtents1 : HalfExtents2;
+			const FVec3 IncidentHalfExtents = bReferenceIsBox1 ? HalfExtents2 : HalfExtents1;
+			const FVec3 ReferenceNormal = bReferenceIsBox1 ? Normal : -Normal;
+
+			// The incident face is the one whose axis is most anti-parallel to the reference normal; the other two
+			// incident axes, lowest index first, span the quad.
+			FReal NormalDotIncident[3];
+			FReal AbsNormalDotIncident[3];
+			for (int32 K = 0; K < 3; ++K)
+			{
+				NormalDotIncident[K] = FVec3::DotProduct(IncidentAxes[K], ReferenceNormal);
+				AbsNormalDotIncident[K] = FMath::Abs(NormalDotIncident[K]);
+			}
+			int32 IncidentNormalAxis;
+			int32 IncidentAxisU;
+			int32 IncidentAxisV;
+			if (AbsNormalDotIncident[1] > AbsNormalDotIncident[0])
+			{
+				if (AbsNormalDotIncident[1] > AbsNormalDotIncident[2])
+				{
+					IncidentAxisU = 0;
+					IncidentNormalAxis = 1;
+					IncidentAxisV = 2;
+				}
+				else
+				{
+					IncidentAxisU = 0;
+					IncidentAxisV = 1;
+					IncidentNormalAxis = 2;
+				}
+			}
+			else
+			{
+				if (AbsNormalDotIncident[0] > AbsNormalDotIncident[2])
+				{
+					IncidentNormalAxis = 0;
+					IncidentAxisU = 1;
+					IncidentAxisV = 2;
+				}
+				else
+				{
+					IncidentAxisU = 0;
+					IncidentAxisV = 1;
+					IncidentNormalAxis = 2;
+				}
+			}
+			const FReal IncidentFaceSign = (NormalDotIncident[IncidentNormalAxis] < 0) ? FReal(1) : FReal(-1);
+			const FVec3 IncidentFaceCenter = (IncidentCenter - ReferenceCenter) + IncidentFaceSign * IncidentHalfExtents[IncidentNormalAxis] * IncidentAxes[IncidentNormalAxis];
+
+			const int32 ReferenceNormalAxis = bReferenceIsBox1 ? Code - 1 : Code - 4;
+			const int32 ReferenceAxisU = (ReferenceNormalAxis == 0) ? 1 : 0;
+			const int32 ReferenceAxisV = (ReferenceNormalAxis == 2) ? 1 : 2;
+
+			const FReal C1 = FVec3::DotProduct(IncidentFaceCenter, ReferenceAxes[ReferenceAxisU]);
+			const FReal C2 = FVec3::DotProduct(IncidentFaceCenter, ReferenceAxes[ReferenceAxisV]);
+			const FReal M11 = FVec3::DotProduct(ReferenceAxes[ReferenceAxisU], IncidentAxes[IncidentAxisU]);
+			const FReal M12 = FVec3::DotProduct(ReferenceAxes[ReferenceAxisU], IncidentAxes[IncidentAxisV]);
+			const FReal M21 = FVec3::DotProduct(ReferenceAxes[ReferenceAxisV], IncidentAxes[IncidentAxisU]);
+			const FReal M22 = FVec3::DotProduct(ReferenceAxes[ReferenceAxisV], IncidentAxes[IncidentAxisV]);
+			const FReal K1 = M11 * IncidentHalfExtents[IncidentAxisU];
+			const FReal K2 = M21 * IncidentHalfExtents[IncidentAxisU];
+			const FReal K3 = M12 * IncidentHalfExtents[IncidentAxisV];
+			const FReal K4 = M22 * IncidentHalfExtents[IncidentAxisV];
+			const FReal Quad[8] =
+			{
+				C1 - K1 - K3, C2 - K2 - K4,
+				C1 - K1 + K3, C2 - K2 + K4,
+				C1 + K1 + K3, C2 + K2 + K4,
+				C1 + K1 - K3, C2 + K2 - K4
+			};
+			const FReal Rect[2] = { ReferenceHalfExtents[ReferenceAxisU], ReferenceHalfExtents[ReferenceAxisV] };
+
+			FReal Clipped[16];
+			int32 NumClipped = 0;
+			if (!ClipQuadToRectangleInOrder(Rect, Quad, Clipped, NumClipped))
+			{
+				return false;
+			}
+			if (NumClipped < 1 || NumClipped > 4)
+			{
+				return false;
+			}
+
+			const FReal Determinant = M11 * M22 - M12 * M21;
+			if (FMath::Abs(Determinant) <= UE_SMALL_NUMBER)
+			{
+				return false;
+			}
+			const FReal InvDet = FReal(1) / Determinant;
+			OutPointsInBox1.Reset();
+			for (int32 Index = 0; Index < NumClipped; ++Index)
+			{
+				const FReal U = Clipped[2 * Index] - C1;
+				const FReal V = Clipped[2 * Index + 1] - C2;
+				const FReal IncidentU = (M22 * U - M12 * V) * InvDet;
+				const FReal IncidentV = (-M21 * U + M11 * V) * InvDet;
+				OutPointsInBox1.Add(ReferenceCenter + IncidentFaceCenter + IncidentU * IncidentAxes[IncidentAxisU] + IncidentV * IncidentAxes[IncidentAxisV]);
+			}
+			return true;
+		}
+
+		// Give each emitted slot the nearest not-yet-placed manifold point. Points are not moved, only re-indexed.
+		void ReorderBoxBoxManifoldPointsBySeparatingAxis(
+			const FImplicitBox3& Box1,
+			const FRigidTransform3& Box1Transform,
+			const FImplicitBox3& Box2,
+			const FRigidTransform3& Box2Transform,
+			FPBDCollisionConstraint& Constraint)
+		{
+			TArray<FVec3, TInlineAllocator<8>> EmittedPoints;
+			if (!BuildBoxBoxSeparatingAxisContactOrder(Box1, Box1Transform, Box2, Box2Transform, EmittedPoints))
+			{
+				return;
+			}
+			const int32 NumPoints = Constraint.NumManifoldPoints();
+			if (EmittedPoints.Num() != NumPoints)
+			{
+				return;
+			}
+
+			const TArrayView<FManifoldPoint> ManifoldPoints = Constraint.GetManifoldPoints();
+			TArray<int32, TInlineAllocator<4>> NewOrder;
+			TArray<bool, TInlineAllocator<4>> bPlaced;
+			bPlaced.Init(false, NumPoints);
+			bool bIdentity = true;
+			for (int32 EmittedIndex = 0; EmittedIndex < NumPoints; ++EmittedIndex)
+			{
+				int32 NearestIndex = INDEX_NONE;
+				FReal NearestDistanceSq = TNumericLimits<FReal>::Max();
+				for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+				{
+					if (bPlaced[PointIndex])
+					{
+						continue;
+					}
+					const FReal DistanceSq = (FVec3(ManifoldPoints[PointIndex].ContactPoint.ShapeContactPoints[0]) - EmittedPoints[EmittedIndex]).SizeSquared();
+					if (DistanceSq < NearestDistanceSq)
+					{
+						NearestDistanceSq = DistanceSq;
+						NearestIndex = PointIndex;
+					}
+				}
+				bPlaced[NearestIndex] = true;
+				NewOrder.Add(NearestIndex);
+				bIdentity = bIdentity && (NearestIndex == EmittedIndex);
+			}
+			if (!bIdentity)
+			{
+				Constraint.ReorderManifoldPoints(NewOrder);
+			}
+		}
+
+		// Cached manifold mode: the points already in the cache keep their slots. Only the points appended this step are
+		// re-indexed, each after the emitted point it lies nearest to, so the cache fills in emission order.
+		void ReorderAppendedBoxBoxCachePoints(
+			const FImplicitBox3& Box1,
+			const FRigidTransform3& Box1Transform,
+			const FImplicitBox3& Box2,
+			const FRigidTransform3& Box2Transform,
+			const int32 FirstAppendedIndex,
+			FPBDCollisionConstraint& Constraint)
+		{
+			const int32 NumPoints = Constraint.NumManifoldPoints();
+			if (NumPoints - FirstAppendedIndex < 2)
+			{
+				return;
+			}
+			TArray<FVec3, TInlineAllocator<8>> EmittedPoints;
+			if (!BuildBoxBoxSeparatingAxisContactOrder(Box1, Box1Transform, Box2, Box2Transform, EmittedPoints))
+			{
+				return;
+			}
+
+			const TArrayView<FManifoldPoint> ManifoldPoints = Constraint.GetManifoldPoints();
+			TArray<int32, TInlineAllocator<8>> NewOrder;
+			for (int32 PointIndex = 0; PointIndex < FirstAppendedIndex; ++PointIndex)
+			{
+				NewOrder.Add(PointIndex);
+			}
+
+			// Insertion sort of the appended points by the index of the nearest emitted point; ties keep their order.
+			TArray<int32, TInlineAllocator<8>> Ranks;
+			for (int32 PointIndex = FirstAppendedIndex; PointIndex < NumPoints; ++PointIndex)
+			{
+				int32 NearestEmittedIndex = 0;
+				FReal NearestDistanceSq = TNumericLimits<FReal>::Max();
+				for (int32 EmittedIndex = 0; EmittedIndex < EmittedPoints.Num(); ++EmittedIndex)
+				{
+					const FReal DistanceSq = (FVec3(ManifoldPoints[PointIndex].ContactPoint.ShapeContactPoints[0]) - EmittedPoints[EmittedIndex]).SizeSquared();
+					if (DistanceSq < NearestDistanceSq)
+					{
+						NearestDistanceSq = DistanceSq;
+						NearestEmittedIndex = EmittedIndex;
+					}
+				}
+				int32 InsertAt = NewOrder.Num();
+				while (InsertAt > FirstAppendedIndex && Ranks[InsertAt - 1 - FirstAppendedIndex] > NearestEmittedIndex)
+				{
+					--InsertAt;
+				}
+				NewOrder.Insert(PointIndex, InsertAt);
+				Ranks.Insert(NearestEmittedIndex, InsertAt - FirstAppendedIndex);
+			}
+
+			bool bIdentity = true;
+			for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+			{
+				bIdentity = bIdentity && (NewOrder[PointIndex] == PointIndex);
+			}
+			if (!bIdentity)
+			{
+				Constraint.ReorderManifoldPoints(NewOrder);
+			}
+		}
+
 		void ConstructBoxBoxOneShotManifold(
 			const FImplicitBox3& Box1,
 			const FRigidTransform3& Box1Transform, //world
@@ -255,7 +640,22 @@ namespace Chaos
 			const FReal Dt,
 			FPBDCollisionConstraint& Constraint)
 		{
+			const bool bCached = Constraint.GetUseManifoldCache();
+			const int32 NumCachedPoints = bCached ? Constraint.NumManifoldPoints() : 0;
+
 			ConstructConvexConvexOneShotManifold(Box1, Box1Transform, Box2, Box2Transform, Dt, Constraint);
+
+			if (bChaos_Collision_Manifold_PersistentPointSemantics && Constraint.NumManifoldPoints() > 1)
+			{
+				if (bCached)
+				{
+					ReorderAppendedBoxBoxCachePoints(Box1, Box1Transform, Box2, Box2Transform, NumCachedPoints, Constraint);
+				}
+				else
+				{
+					ReorderBoxBoxManifoldPointsBySeparatingAxis(Box1, Box1Transform, Box2, Box2Transform, Constraint);
+				}
+			}
 		}
 
 		/////////////////////////////

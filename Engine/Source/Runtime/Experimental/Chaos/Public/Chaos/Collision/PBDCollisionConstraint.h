@@ -555,6 +555,60 @@ namespace Chaos
 		FManifoldPoint& GetManifoldPoint(const int32 PointIndex) { return ManifoldPoints[PointIndex]; }
 		const FManifoldPoint& GetManifoldPoint(const int32 PointIndex) const { return ManifoldPoints[PointIndex]; }
 		const FManifoldPoint* GetClosestManifoldPoint() const { return (ClosestManifoldPointIndex != INDEX_NONE) ? &ManifoldPoints[ClosestManifoldPointIndex] : nullptr; }
+
+		/**
+		 * @brief Re-order the manifold points in place. NewOrder[i] is the current index of the point that becomes point i.
+		 * Returns false and changes nothing unless NewOrder is a permutation of the current point indices. The closest-point
+		 * index and any cached normals follow their points. Intended for use right after one-shot manifold construction,
+		 * before anything has referred to the points by index.
+		*/
+		bool ReorderManifoldPoints(const TArrayView<const int32>& NewOrder)
+		{
+			const int32 NumPoints = ManifoldPoints.Num();
+			if (NewOrder.Num() != NumPoints)
+			{
+				return false;
+			}
+			TArray<bool, TInlineAllocator<8>> bIndexUsed;
+			bIndexUsed.Init(false, NumPoints);
+			for (const int32 OldIndex : NewOrder)
+			{
+				if (!ManifoldPoints.IsValidIndex(OldIndex) || bIndexUsed[OldIndex])
+				{
+					return false;
+				}
+				bIndexUsed[OldIndex] = true;
+			}
+
+			const bool bReorderCacheNormals = Flags.bUseManifoldCache && (ManifoldPointCacheNormals.Num() == NumPoints);
+			TManifoldPointArray<FManifoldPoint> Reordered;
+			Reordered.Reserve(NumPoints);
+			TArray<FVec3f, TInlineAllocator<8>> ReorderedCacheNormals;
+			int32 NewClosestManifoldPointIndex = INDEX_NONE;
+			for (int32 NewIndex = 0; NewIndex < NumPoints; ++NewIndex)
+			{
+				const int32 OldIndex = NewOrder[NewIndex];
+				Reordered.Add(ManifoldPoints[OldIndex]);
+				if (bReorderCacheNormals)
+				{
+					ReorderedCacheNormals.Add(ManifoldPointCacheNormals[OldIndex]);
+				}
+				if (OldIndex == ClosestManifoldPointIndex)
+				{
+					NewClosestManifoldPointIndex = NewIndex;
+				}
+			}
+			ManifoldPoints = MoveTemp(Reordered);
+			if (bReorderCacheNormals)
+			{
+				for (int32 NewIndex = 0; NewIndex < NumPoints; ++NewIndex)
+				{
+					ManifoldPointCacheNormals[NewIndex] = ReorderedCacheNormals[NewIndex];
+				}
+			}
+			ClosestManifoldPointIndex = NewClosestManifoldPointIndex;
+			return true;
+		}
 		bool IsManifoldPointActive(const int32 PointIndex) const { return IsEnabled() && (PointIndex < NumManifoldPoints()) && !ManifoldPoints[PointIndex].Flags.bDisabled; }
 
 		const FManifoldPointResult& GetManifoldPointResult(const int32 PointIndex) const
