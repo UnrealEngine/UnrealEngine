@@ -153,6 +153,8 @@ void UAnimNextWorkspaceEditorMode::Exit()
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
 	if(WorkspaceEditor.IsValid())
 	{
+		WorkspaceEditor->OnFocusedDocumentChanged().RemoveAll(this);
+
 		const TSharedRef<FUICommandList>& CommandList = WorkspaceEditor->GetToolkitCommands();
 		const UE::UAF::FRigVMCommands& RigVMCommands = UE::UAF::FRigVMCommands::Get();
 		CommandList->UnmapAction(RigVMCommands.Compile);
@@ -332,6 +334,11 @@ bool UAnimNextWorkspaceEditorMode::IsAutoCompileChecked() const
 
 void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument)
 {
+	if (GetModeManager() == nullptr)
+	{
+		return;
+	}
+
 	UObject* InObject = InDocument.GetObject();
 	
 	if(InObject == nullptr)
@@ -418,7 +425,9 @@ void UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent(ERigVMGraphNotifType
 
 TSharedPtr<UE::Workspace::IWorkspaceEditor> UAnimNextWorkspaceEditorMode::GetWorkspaceEditor() const
 {
-	if (const UContextObjectStore* ContextObjectStore = GetModeManager()->GetInteractiveToolsContext()->ContextObjectStore)
+	const FEditorModeTools* ModeManager = GetModeManager();
+	const UModeManagerInteractiveToolsContext* ToolsContext = ModeManager ? ModeManager->GetInteractiveToolsContext() : nullptr;
+	if (const UContextObjectStore* ContextObjectStore = ToolsContext ? ToolsContext->ContextObjectStore.Get() : nullptr)
 	{
 		if (UAssetEditorToolkitMenuContext* Context = ContextObjectStore->FindContext<UAssetEditorToolkitMenuContext>())
 		{
