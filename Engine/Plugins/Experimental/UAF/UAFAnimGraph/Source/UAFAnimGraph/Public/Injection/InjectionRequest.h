@@ -106,7 +106,7 @@ struct FAnimNextInjectionRequestArgs
 {
 	GENERATED_BODY()
 
-private:
+public:
 	friend UE::UAF::FInjectionRequest;
 	friend UE::UAF::FInjectionSiteTrait;
 	friend UE::UAF::FPlayAnimSlotTrait;
