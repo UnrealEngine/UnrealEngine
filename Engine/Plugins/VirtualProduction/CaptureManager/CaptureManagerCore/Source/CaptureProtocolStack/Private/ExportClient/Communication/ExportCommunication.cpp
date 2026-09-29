@@ -11,9 +11,9 @@ FExportCommunication::FExportCommunication()
 {
 }
 
-TProtocolResult<void> FExportCommunication::Init()
+TProtocolResult<void> FExportCommunication::Init(TOptional<FIPv4Address> InLocalAddress)
 {
-	return Client.Init();
+	return Client.Init(InLocalAddress);
 }
 
 TProtocolResult<void> FExportCommunication::Start(const FString& InServerIp, const uint16 InServerPort)

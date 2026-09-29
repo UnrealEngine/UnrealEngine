@@ -15,9 +15,9 @@ FControlCommunication::FControlCommunication()
 {
 }
 
-TProtocolResult<void> FControlCommunication::Init()
+TProtocolResult<void> FControlCommunication::Init(TOptional<FIPv4Address> InLocalAddress)
 {
-	return Client.Init();
+	return Client.Init(InLocalAddress);
 }
 
 TProtocolResult<void> FControlCommunication::Start(const FString& InServerIp, const uint16 InServerPort)

@@ -64,11 +64,11 @@ void FControlMessenger::RegisterDisconnectHandler(FOnDisconnect InOnDisconnectHa
 	OnDisconnectHandler = MoveTemp(InOnDisconnectHandler);
 }
 
-TProtocolResult<void> FControlMessenger::Start(const FString& InServerIp, const uint16 InServerPort)
+TProtocolResult<void> FControlMessenger::Start(const FString& InServerIp, const uint16 InServerPort, TOptional<FIPv4Address> InLocalAddress)
 {
 	if (!Communication.IsRunning())
 	{
-		CPS_CHECK_VOID_RESULT(Communication.Init());
+		CPS_CHECK_VOID_RESULT(Communication.Init(InLocalAddress));
 
 		Communication.SetReceiveHandler(FControlCommunication::FOnPacketReceived::CreateRaw(this, &FControlMessenger::MessageHandler));
 		Communication.SetCommunicationStoppedHandler(FControlCommunication::FCommunicationStoppedHandler::CreateRaw(this, &FControlMessenger::CommunicationStoppedHandler));

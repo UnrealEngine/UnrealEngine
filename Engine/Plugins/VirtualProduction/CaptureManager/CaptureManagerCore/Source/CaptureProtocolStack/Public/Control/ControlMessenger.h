@@ -59,7 +59,7 @@ public:
 	UE_API void RegisterUpdateHandler(FString InAddressPath, FControlUpdate::FOnUpdateMessage InUpdateHandler);
 	UE_API void RegisterDisconnectHandler(FOnDisconnect InOnDisconnectHandler);
 
-	UE_API TProtocolResult<void> Start(const FString& InServerIp, const uint16 InServerPort);
+	UE_API TProtocolResult<void> Start(const FString& InServerIp, const uint16 InServerPort, TOptional<FIPv4Address> InLocalAddress = NullOpt);
 	UE_API void Stop();
 
 	UE_API TProtocolResult<void> StartSession();

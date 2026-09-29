@@ -36,7 +36,7 @@ public:
 
 	using FTakeFileArray = TArray<FTakeFile>;
 
-	UE_API FExportClient(FString InServerIp, const uint16 InExportPort);
+	UE_API FExportClient(FString InServerIp, const uint16 InExportPort, TOptional<FIPv4Address> InLocalAddress = NullOpt);
 	UE_API ~FExportClient();
 
 	UE_API FTaskId ExportTakeFiles(FString InTakeName, FTakeFileArray InTakeFileArray, TUniquePtr<FBaseStream> InStream);
@@ -61,6 +61,7 @@ private:
 
 	FString ServerIp;
 	uint16 ServerPort = 0;
+	TOptional<FIPv4Address> LocalAddress;
 	TUniquePtr<FExportCommunication> Communication;
 
 	FExportWorker ExportWorker;

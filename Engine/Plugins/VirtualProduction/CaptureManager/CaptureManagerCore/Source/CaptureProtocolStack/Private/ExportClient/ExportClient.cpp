@@ -24,9 +24,10 @@ bool FExportTaskStopToken::IsCanceled()
 	return bCanceled.load();
 }
 
-FExportClient::FExportClient(FString InServerIp, const uint16 InExportPort)
+FExportClient::FExportClient(FString InServerIp, const uint16 InExportPort, TOptional<FIPv4Address> InLocalAddress)
 	: ServerIp(MoveTemp(InServerIp))
 	, ServerPort(InExportPort)
+	, LocalAddress(InLocalAddress)
 	, Communication(MakeUnique<FExportCommunication>())
 	, ExportWorker(*this)
 	, TransactionIdCounter(0)
@@ -114,7 +115,7 @@ TProtocolResult<void> FExportClient::Start()
 {
 	if (!Communication->IsRunning())
 	{
-		CPS_CHECK_VOID_RESULT(Communication->Init());
+		CPS_CHECK_VOID_RESULT(Communication->Init(LocalAddress));
 
 		CPS_CHECK_VOID_RESULT(Communication->Start(ServerIp, ServerPort));
 	}

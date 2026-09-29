@@ -25,7 +25,7 @@ public:
 
 	FControlCommunication();
 
-	TProtocolResult<void> Init();
+	TProtocolResult<void> Init(TOptional<FIPv4Address> InLocalAddress = NullOpt);
 	TProtocolResult<void> Start(const FString& InServerIp, const uint16 InServerPort);
 	void Stop();
 
