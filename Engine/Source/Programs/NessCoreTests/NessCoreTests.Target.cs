@@ -3,9 +3,9 @@
 using UnrealBuildTool;
 
 [SupportedPlatforms("Win64")]
-public class NessTestsTarget : TestTargetRules
+public class NessCoreTestsTarget : TestTargetRules
 {
-	public NessTestsTarget(TargetInfo Target) : base(Target)
+	public NessCoreTestsTarget(TargetInfo Target) : base(Target)
 	{
 		// Collects all tests decorated with #if WITH_LOW_LEVELTESTS from dependencies
 		bWithLowLevelTestsOverride = true;

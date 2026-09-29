@@ -1,16 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using UnrealBuildTool;
 
-public class NessTests : TestModuleRules
+public class NessCoreTests : TestModuleRules
 {
-	static NessTests()
+	static NessCoreTests()
 	{
 		if (InTestMode)
 		{
 			TestMetadata = new Metadata
 			{
-				TestName = "Ness",
-				TestShortName = "Ness",
+				TestName = "NessCore",
+				TestShortName = "NessCore",
 				ReportType = "testdata"
 			};
 
@@ -24,7 +24,7 @@ public class NessTests : TestModuleRules
 			TestMetadata.PlatformTags.Add(UnrealTargetPlatform.Win64, "[Ness]");
 		}
 	}
-	public NessTests(ReadOnlyTargetRules Target) : base(Target, true)
+	public NessCoreTests(ReadOnlyTargetRules Target) : base(Target, true)
 	{
 		PrivateDependencyModuleNames.AddRange(
 			[
