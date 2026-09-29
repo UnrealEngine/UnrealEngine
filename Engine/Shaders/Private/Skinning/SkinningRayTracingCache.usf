@@ -1,10 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
-
-FCompressedBoneTransformBuffer BoneTransforms;
-ByteAddressBuffer SkinningHeaders;
+#include "/Engine/Private/Skinning/SkinningSceneDataDecode.ush"
 
 // Two entries per slot: the slot index and the offset of its block in the output page, in uints.
 Buffer<uint> SlotList;
@@ -66,7 +63,7 @@ float3x4 LoadBlendMatrix(uint TransformOffset, uint VertexIndex)
 		if (Weight != 0)
 		{
 			const uint BoneIndex = LoadWeightValue(StreamOffset + InfluenceIndex * WeightIndexSize, WeightIndexSize);
-			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(BoneTransforms, 0, TransformOffset + BoneIndex);
+			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(Scene.Skinning.BoneTransforms, 0, TransformOffset + BoneIndex);
 		}
 	}
 
@@ -94,7 +91,7 @@ struct FSkinnedVertex
 
 FSkinnedVertex SkinVertex(uint Slot, uint VertexIndex)
 {
-	const FSkinningHeader Header = SkinningHeaders.Load<FSkinningHeader>(PrimitiveIndex * (uint)sizeof(FSkinningHeader));
+	const FSkinningHeader Header = LoadSkinningHeader(PrimitiveIndex);
 
 	float3 Position = float3(SourcePositions[VertexIndex * 3 + 0], SourcePositions[VertexIndex * 3 + 1], SourcePositions[VertexIndex * 3 + 2]);
 	float4 TangentX = SourceTangents[VertexIndex * 2 + 0];

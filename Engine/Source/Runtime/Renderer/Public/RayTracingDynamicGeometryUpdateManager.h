@@ -9,6 +9,7 @@
 #include "RHI.h"
 #include "RHIUtilities.h"
 #include "RenderGraphDefinitions.h"
+#include "SceneRenderingAllocator.h"
 #include "MeshPassProcessor.h"
 #include "SceneManagement.h"
 
@@ -21,6 +22,32 @@ class FRayTracingGeometry;
 struct FMeshComputeDispatchCommand;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
+
+struct FRayTracingExternalUpdateRequest
+{
+	FRayTracingGeometry* Geometry = nullptr;
+	float Priority = 0.0f;
+	uint64 UserData = 0;
+};
+
+/** Shares the dynamic geometry budget, ranking and build pass for BLASes it owns. A skipped refit must leave the previous BLAS valid. */
+class IRayTracingExternalGeometryUpdater
+{
+public:
+	virtual ~IRayTracingExternalGeometryUpdater() = default;
+
+	/** Render thread, from ScheduleUpdates. Builds are never skipped or budgeted; refits are budgeted with the manager's own. */
+	virtual void GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits) = 0;
+
+	/** Adds the passes writing the builds' and granted refits' vertices and returns those buffers. The views are only valid during the call. */
+	virtual void AddDispatchPasses(
+		FRDGBuilder& GraphBuilder,
+		ERDGPassFlags ComputePassFlags,
+		const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
+		TConstArrayView<FRayTracingExternalUpdateRequest> Builds,
+		TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefits,
+		TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs) = 0;
+};
 
 class FRayTracingDynamicGeometryUpdateManager
 {
@@ -52,10 +79,28 @@ public:
 		ERHIPipeline ResourceAccessPipelines,
 		FRDGBufferRef& OutDynamicGeometryScratchBuffer);
 
-	/** Clears the working arrays to not hold any references. */
+	/** Clears the working arrays. External updaters stay pinned until EndUpdate. */
 	RENDERER_API void Clear();
 
+	/** Render thread. Held by weak reference. */
+	RENDERER_API void RegisterExternalUpdater(const TSharedRef<IRayTracingExternalGeometryUpdater>& Updater);
+
 private:
+
+	struct FExternalUpdater
+	{
+		TWeakPtr<IRayTracingExternalGeometryUpdater> Updater;
+
+		// Set while the updater has requests, until EndUpdate.
+		TSharedPtr<IRayTracingExternalGeometryUpdater> PinnedUpdater;
+		TArray<FRayTracingExternalUpdateRequest> Builds;
+		TArray<FRayTracingExternalUpdateRequest> Refits;
+		TArray<FRayTracingExternalUpdateRequest> GrantedRefits;
+		TArray<EAccelerationStructureBuildMode> GrantedRefitModes;
+	};
+
+	void GatherExternalRequests();
+	bool HasExternalRequests() const;
 
 	struct FUpdateRequest
 	{
@@ -120,6 +165,8 @@ private:
 	int64 SharedBufferGenerationID = 0;
 
 	uint64 ScratchBufferSize = 0;
+
+	TArray<FExternalUpdater> ExternalUpdaters;
 };
 
 #endif // RHI_RAYTRACING

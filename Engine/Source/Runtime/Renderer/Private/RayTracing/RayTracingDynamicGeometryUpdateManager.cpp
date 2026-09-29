@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RayTracingDynamicGeometryUpdateManager.h"
+#include "RayTracing/RayTracingDynamicGeometryUpdateOrder.h"
 #include "MeshMaterialShader.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ScenePrivate.h"
@@ -13,6 +14,62 @@
 #include "UnrealEngine.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Algo/StableSort.h"
+
+namespace UE::RayTracing::DynamicGeometry
+{
+	bool IsUpdatedBefore(const FUpdateRank& A, const FUpdateRank& B, bool bPriorityBased)
+	{
+		if (bPriorityBased)
+		{
+			return A.Priority < B.Priority;
+		}
+
+		if (A.LastUpdatedFrame == B.LastUpdatedFrame)
+		{
+			return A.NumUpdatesSinceLastBuild > B.NumUpdatesSinceLastBuild;
+		}
+
+		return A.LastUpdatedFrame < B.LastUpdatedFrame;
+	}
+
+	void MergeRefitOrder(TConstArrayView<FUpdateRank> Internal, TConstArrayView<FUpdateRank> External, bool bPriorityBased, TArray<FMergedUpdate, SceneRenderingAllocator>& OutOrder)
+	{
+		OutOrder.Reset(Internal.Num() + External.Num());
+
+		TArray<int32, SceneRenderingAllocator> ExternalOrder;
+		ExternalOrder.SetNumUninitialized(External.Num());
+
+		for (int32 Index = 0; Index < External.Num(); ++Index)
+		{
+			ExternalOrder[Index] = Index;
+		}
+
+		Algo::StableSort(ExternalOrder, [External, bPriorityBased](int32 A, int32 B)
+		{
+			return IsUpdatedBefore(External[A], External[B], bPriorityBased);
+		});
+
+		int32 InternalIndex = 0;
+		int32 ExternalCursor = 0;
+
+		while (InternalIndex < Internal.Num() || ExternalCursor < ExternalOrder.Num())
+		{
+			// Ties go to internal requests.
+			const bool bTakeExternal = ExternalCursor < ExternalOrder.Num()
+				&& (InternalIndex == Internal.Num() || IsUpdatedBefore(External[ExternalOrder[ExternalCursor]], Internal[InternalIndex], bPriorityBased));
+
+			if (bTakeExternal)
+			{
+				OutOrder.Add({ ExternalOrder[ExternalCursor++], true });
+			}
+			else
+			{
+				OutOrder.Add({ InternalIndex++, false });
+			}
+		}
+	}
+}
 
 #if RHI_RAYTRACING
 
@@ -362,6 +419,14 @@ void FRayTracingDynamicGeometryUpdateManager::Clear()
 	BuildRequests.Empty(BuildRequests.Max());
 	UpdateRequests.Empty(UpdateRequests.Max());
 
+	for (FExternalUpdater& External : ExternalUpdaters)
+	{
+		External.Builds.Reset();
+		External.Refits.Reset();
+		External.GrantedRefits.Reset();
+		External.GrantedRefitModes.Reset();
+	}
+
 	ScratchBufferSize = 0;
 }
 
@@ -374,6 +439,7 @@ int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
 	check(ReferencedUniformBuffers.IsEmpty());
 	check(BuildRequests.IsEmpty());
 	check(UpdateRequests.IsEmpty());
+	check(!HasExternalRequests());
 
 	// Garbage collect unused buffers for n generations (never GC pinned buffers).
 	for (int32 BufferIndex = 0; BufferIndex < VertexPositionBuffers.Num(); ++BufferIndex)
@@ -392,6 +458,46 @@ int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
 	SharedBufferGenerationID++;
 
 	return SharedBufferGenerationID;
+}
+
+void FRayTracingDynamicGeometryUpdateManager::RegisterExternalUpdater(const TSharedRef<IRayTracingExternalGeometryUpdater>& Updater)
+{
+	check(IsInRenderingThread());
+
+	// The new updater may reuse a destroyed one's address.
+	ExternalUpdaters.RemoveAll([](const FExternalUpdater& External) { return !External.Updater.IsValid(); });
+	check(!ExternalUpdaters.ContainsByPredicate([&Updater](const FExternalUpdater& External) { return External.Updater.HasSameObject(&Updater.Get()); }));
+	ExternalUpdaters.AddDefaulted_GetRef().Updater = Updater;
+}
+
+void FRayTracingDynamicGeometryUpdateManager::GatherExternalRequests()
+{
+	ExternalUpdaters.RemoveAll([](const FExternalUpdater& External) { return !External.Updater.IsValid(); });
+
+	for (FExternalUpdater& External : ExternalUpdaters)
+	{
+		check(External.Builds.IsEmpty() && External.Refits.IsEmpty());
+		External.PinnedUpdater = External.Updater.Pin();
+
+		if (External.PinnedUpdater)
+		{
+			External.PinnedUpdater->GetRequests(External.Builds, External.Refits);
+		}
+
+		// ScheduleUpdates can return without an update pass.
+		if (External.Builds.IsEmpty() && External.Refits.IsEmpty())
+		{
+			External.PinnedUpdater.Reset();
+		}
+	}
+}
+
+bool FRayTracingDynamicGeometryUpdateManager::HasExternalRequests() const
+{
+	return ExternalUpdaters.ContainsByPredicate([](const FExternalUpdater& External)
+	{
+		return !External.Builds.IsEmpty() || !External.Refits.IsEmpty();
+	});
 }
 
 FRayTracingDynamicGeometryUpdateManager::FSharedBuffer* FRayTracingDynamicGeometryUpdateManager::FindVertexPositionBuffer(FRHIBuffer* Buffer) const
@@ -728,29 +834,21 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 
 	// Sort UpdateRequests for budget prioritization
 	const bool bNeedsSorting = (int32(MaxUpdatePrimitivesPerFrame) != -1) || (MaxForceBuildPrimitivesPerFrame != 0);
+	const bool bPriorityBased = CVarRTDynGeomPriorityBasedUpdate.GetValueOnRenderThread() != 0;
+
+	// The only ranking rule; MergeRefitOrder relies on it.
+	const auto GetRank = [](const FRayTracingGeometry& Geometry, float Priority)
+	{
+		return UE::RayTracing::DynamicGeometry::FUpdateRank{ Geometry.LastUpdatedFrame, Geometry.NumUpdatesSinceLastBuild, Priority };
+	};
+
 	if (bNeedsSorting)
 	{
 		// TODO: If moving FUpdateRequest turns out too be too slow, add indirection and sort indices instead.
-
-		if (CVarRTDynGeomPriorityBasedUpdate.GetValueOnRenderThread())
-		{
-			UpdateRequests.Sort([](const FUpdateRequest& InLHS, const FUpdateRequest& InRHS)
-				{
-					return InLHS.Priority < InRHS.Priority;
-				});
-		}
-		else
-		{
-			UpdateRequests.Sort([](const FUpdateRequest& InLHS, const FUpdateRequest& InRHS)
-				{
-					if (InLHS.UpdateParams.Geometry->LastUpdatedFrame == InRHS.UpdateParams.Geometry->LastUpdatedFrame)
-					{
-						return InLHS.UpdateParams.Geometry->NumUpdatesSinceLastBuild > InRHS.UpdateParams.Geometry->NumUpdatesSinceLastBuild;
-					}
-
-					return InLHS.UpdateParams.Geometry->LastUpdatedFrame < InRHS.UpdateParams.Geometry->LastUpdatedFrame;
-				});
-		}
+		UpdateRequests.Sort([bPriorityBased, &GetRank](const FUpdateRequest& InLHS, const FUpdateRequest& InRHS)
+			{
+				return UE::RayTracing::DynamicGeometry::IsUpdatedBefore(GetRank(*InLHS.UpdateParams.Geometry, InLHS.Priority), GetRank(*InRHS.UpdateParams.Geometry, InRHS.Priority), bPriorityBased);
+			});
 	}
 
 	// Classify each UpdateRequest as scheduled (build/update) or skipped based on budget and visibility.
@@ -762,7 +860,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 	uint32 NumForceBuildPrimitives = 0;
 	bool bBudgetExhausted = false;
 
-	auto ClassifyBuildMode = [&](FUpdateRequest& UpdateRequest, FRayTracingGeometry* RayTracingGeometry) -> EAccelerationStructureBuildMode
+	auto ClassifyBuildMode = [&](FRayTracingGeometry* RayTracingGeometry) -> EAccelerationStructureBuildMode
 		{
 			const FRayTracingGeometryInitializer& GeometryInitializer = RayTracingGeometry->GetInitializer();
 			const uint32 TotalPrimitiveCount = GeometryInitializer.TotalPrimitiveCount;
@@ -780,7 +878,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 			return EAccelerationStructureBuildMode::Update;
 		};
 
-	for (FUpdateRequest& UpdateRequest : UpdateRequests)
+	auto ClassifyUpdateRequest = [&](FUpdateRequest& UpdateRequest)
 	{
 		FRayTracingGeometry* RayTracingGeometry = UpdateRequest.UpdateParams.Geometry;
 		const FRayTracingGeometryInitializer& GeometryInitializer = RayTracingGeometry->GetInitializer();
@@ -818,13 +916,97 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 		}
 		else
 		{
-			UpdateRequest.ScheduledBuildMode = ClassifyBuildMode(UpdateRequest, RayTracingGeometry);
+			UpdateRequest.ScheduledBuildMode = ClassifyBuildMode(RayTracingGeometry);
 
 			NumUpdatedPrimitives += TotalPrimitiveCount;
 
 			if (!bBudgetExhausted && NumUpdatedPrimitives > MaxUpdatePrimitivesPerFrame)
 			{
 				bBudgetExhausted = true;
+			}
+		}
+	};
+
+	// No shared buffers to pin and no tracing feedback.
+	auto ClassifyExternalRefit = [&](FExternalUpdater& External, const FRayTracingExternalUpdateRequest& Refit)
+	{
+		const uint32 TotalPrimitiveCount = Refit.Geometry->GetInitializer().TotalPrimitiveCount;
+
+		if (bBudgetExhausted)
+		{
+			INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, TotalPrimitiveCount);
+			return;
+		}
+
+		External.GrantedRefits.Add(Refit);
+		External.GrantedRefitModes.Add(ClassifyBuildMode(Refit.Geometry));
+
+		NumUpdatedPrimitives += TotalPrimitiveCount;
+
+		if (NumUpdatedPrimitives > MaxUpdatePrimitivesPerFrame)
+		{
+			bBudgetExhausted = true;
+		}
+	};
+
+	TArray<TPair<int32, int32>, SceneRenderingAllocator> ExternalRefits;
+
+	for (int32 RequestsIndex = 0; RequestsIndex < ExternalUpdaters.Num(); ++RequestsIndex)
+	{
+		for (int32 RefitIndex = 0; RefitIndex < ExternalUpdaters[RequestsIndex].Refits.Num(); ++RefitIndex)
+		{
+			ExternalRefits.Emplace(RequestsIndex, RefitIndex);
+		}
+	}
+
+	// Without a budget or force build limit the order doesn't matter.
+	if (!bNeedsSorting || ExternalRefits.IsEmpty())
+	{
+		for (FUpdateRequest& UpdateRequest : UpdateRequests)
+		{
+			ClassifyUpdateRequest(UpdateRequest);
+		}
+
+		for (const TPair<int32, int32>& ExternalRefit : ExternalRefits)
+		{
+			FExternalUpdater& External = ExternalUpdaters[ExternalRefit.Key];
+			ClassifyExternalRefit(External, External.Refits[ExternalRefit.Value]);
+		}
+	}
+	else
+	{
+		using namespace UE::RayTracing::DynamicGeometry;
+
+		TArray<FUpdateRank, SceneRenderingAllocator> InternalRanks;
+		InternalRanks.Reserve(UpdateRequests.Num());
+
+		for (const FUpdateRequest& UpdateRequest : UpdateRequests)
+		{
+			InternalRanks.Add(GetRank(*UpdateRequest.UpdateParams.Geometry, UpdateRequest.Priority));
+		}
+
+		TArray<FUpdateRank, SceneRenderingAllocator> ExternalRanks;
+		ExternalRanks.Reserve(ExternalRefits.Num());
+
+		for (const TPair<int32, int32>& ExternalRefit : ExternalRefits)
+		{
+			const FRayTracingExternalUpdateRequest& Refit = ExternalUpdaters[ExternalRefit.Key].Refits[ExternalRefit.Value];
+			ExternalRanks.Add(GetRank(*Refit.Geometry, Refit.Priority));
+		}
+
+		TArray<FMergedUpdate, SceneRenderingAllocator> Order;
+		MergeRefitOrder(InternalRanks, ExternalRanks, bPriorityBased, Order);
+
+		for (const FMergedUpdate& Step : Order)
+		{
+			if (Step.bExternal)
+			{
+				FExternalUpdater& External = ExternalUpdaters[ExternalRefits[Step.Index].Key];
+				ClassifyExternalRefit(External, External.Refits[ExternalRefits[Step.Index].Value]);
+			}
+			else
+			{
+				ClassifyUpdateRequest(UpdateRequests[Step.Index]);
 			}
 		}
 	}
@@ -834,7 +1016,13 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 
 void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder& GraphBuilder)
 {
-	const int32 TotalNumGeometryBuilds = BuildRequests.Num() + UpdateRequests.Num();
+	const int32 NumInternalGeometryBuilds = BuildRequests.Num() + UpdateRequests.Num();
+	int32 TotalNumGeometryBuilds = NumInternalGeometryBuilds;
+
+	for (const FExternalUpdater& External : ExternalUpdaters)
+	{
+		TotalNumGeometryBuilds += External.Builds.Num() + External.GrantedRefits.Num();
+	}
 
 	checkf(BuildParams == nullptr, TEXT("BuildParams is not empty. Previous frame updates were not dispatched."));
 	BuildParams = &GraphBuilder.AllocArray<FRayTracingGeometryBuildParams>();
@@ -849,7 +1037,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 	{
 		checkf(ViewDispatchCommandsPair.Value == nullptr, TEXT("DispatchCommandsPerView is not empty. Previous frame updates were not dispatched."));
 		ViewDispatchCommandsPair.Value = &GraphBuilder.AllocArray<FMeshComputeDispatchCommand>();
-		ViewDispatchCommandsPair.Value->Reserve(TotalNumGeometryBuilds);
+		ViewDispatchCommandsPair.Value->Reserve(NumInternalGeometryBuilds);
 	}
 
 	uint64 BLASScratchSize = 0;
@@ -982,6 +1170,53 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 		}
 	}
 
+	// External geometries own their vertex buffers: no segment override.
+	auto AddExternalRequestToBuildList = [this, &BLASScratchSize, &NumBuildPrimitives](FRayTracingGeometry& RayTracingGeometry, EAccelerationStructureBuildMode BuildMode)
+	{
+		RayTracingGeometry.LastUpdatedFrame = GFrameCounterRenderThread;
+
+		uint64 ScratchSize = 0;
+		if (BuildMode == EAccelerationStructureBuildMode::Build)
+		{
+			RayTracingGeometry.NumUpdatesSinceLastBuild = 0;
+			RayTracingGeometry.SetRequiresBuild(false);
+			RayTracingGeometry.SetRequiresUpdate(false);
+
+			ScratchSize = RayTracingGeometry.GetSizeInfo().BuildScratchSize;
+
+			NumBuildPrimitives += RayTracingGeometry.GetInitializer().TotalPrimitiveCount;
+		}
+		else
+		{
+			RayTracingGeometry.NumUpdatesSinceLastBuild++;
+			RayTracingGeometry.SetRequiresUpdate(false);
+
+			ScratchSize = RayTracingGeometry.GetSizeInfo().UpdateScratchSize;
+		}
+
+		BLASScratchSize = Align(BLASScratchSize + ScratchSize, GRHIRayTracingScratchBufferAlignment);
+
+		FRayTracingGeometryBuildParams RTGeoBuildParams;
+		RTGeoBuildParams.Geometry = RayTracingGeometry.GetRHI();
+		RTGeoBuildParams.BuildMode = BuildMode;
+
+		BuildParams->Add(MoveTemp(RTGeoBuildParams));
+		BuildScratchSizes->Add(ScratchSize);
+	};
+
+	for (FExternalUpdater& External : ExternalUpdaters)
+	{
+		for (const FRayTracingExternalUpdateRequest& Build : External.Builds)
+		{
+			AddExternalRequestToBuildList(*Build.Geometry, EAccelerationStructureBuildMode::Build);
+		}
+
+		for (int32 Index = 0; Index < External.GrantedRefits.Num(); ++Index)
+		{
+			AddExternalRequestToBuildList(*External.GrantedRefits[Index].Geometry, External.GrantedRefitModes[Index]);
+		}
+	}
+
 	ScratchBufferSize = BLASScratchSize;
 
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicBuildPrimitives, NumBuildPrimitives);
@@ -991,8 +1226,10 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates);
 	
+	GatherExternalRequests();
+
 	// Early out of nothing to do
-	if (BuildRequests.IsEmpty() && UpdateRequests.IsEmpty())
+	if (BuildRequests.IsEmpty() && UpdateRequests.IsEmpty() && !HasExternalRequests())
 	{
 		return;
 	}
@@ -1050,6 +1287,7 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDynamicGeometryUpdatePassParams, )
 	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
+	RDG_BUFFER_ACCESS_ARRAY(ExternalBuildInputs)
 
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -1104,12 +1342,37 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 			});
 	}
 
+	// Also when all refits were skipped, so the updater can count them.
+	TArray<FRDGBufferRef, SceneRenderingAllocator> ExternalBuildInputs;
+
+	for (FExternalUpdater& External : ExternalUpdaters)
+	{
+		if (!External.Builds.IsEmpty() || !External.Refits.IsEmpty())
+		{
+			External.PinnedUpdater->AddDispatchPasses(GraphBuilder, ComputePassFlags, SceneUB, External.Builds, External.GrantedRefits, ExternalBuildInputs);
+		}
+	}
+
 	if (BuildParams != nullptr && BuildParams->Num() > 0)
 	{
 		FRayTracingDynamicGeometryUpdatePassParams* PassParams = GraphBuilder.AllocParameters<FRayTracingDynamicGeometryUpdatePassParams>();
 		PassParams->View = {};
 		PassParams->Scene = nullptr;
 		PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer;
+
+		TSet<FRDGBufferRef, DefaultKeyFuncs<FRDGBufferRef>, SceneRenderingSetAllocator> UniqueExternalBuildInputs;
+		UniqueExternalBuildInputs.Reserve(ExternalBuildInputs.Num());
+
+		for (FRDGBufferRef Buffer : ExternalBuildInputs)
+		{
+			bool bAlreadyAdded = false;
+			UniqueExternalBuildInputs.Add(Buffer, &bAlreadyAdded);
+
+			if (!bAlreadyAdded)
+			{
+				PassParams->ExternalBuildInputs.Emplace(Buffer, ERHIAccess::SRVCompute);
+			}
+		}
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdateBuild"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
 			[PassParams, BuildParams = MakeConstArrayView(*BuildParams), BuildScratchSizes = MakeConstArrayView(*BuildScratchSizes), bSlowPath](FRHICommandList& RHICmdList)
@@ -1275,6 +1538,11 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 void FRayTracingDynamicGeometryUpdateManager::EndUpdate()
 {
 	ReferencedUniformBuffers.Reset();
+
+	for (FExternalUpdater& External : ExternalUpdaters)
+	{
+		External.PinnedUpdater.Reset();
+	}
 }
 
 #undef USE_RAY_TRACING_DYNAMIC_GEOMETRY_PARALLEL_COMMAND_LISTS

@@ -250,7 +250,9 @@ private:
 	};
 	
 	bool IsEnabled() const { return Buffers.IsValid(); }
-	void SetEnabled(bool bEnabled);
+#if RHI_RAYTRACING
+	void InitRayTracingCache();
+#endif
 
 	void FinishSkinningBufferUpload(
 		FRDGBuilder& GraphBuilder,
@@ -307,7 +309,8 @@ private:
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 #if RHI_RAYTRACING
-	TUniquePtr<FSkinningRayTracingCache> RayTracingCache;
+	// Shared so the dynamic geometry manager can hold a weak reference.
+	TSharedPtr<FSkinningRayTracingCache> RayTracingCache;
 
 	// Provider registration serial the cache's primitives were last evaluated against.
 	uint32 RayTracingCacheProviderSerial = 0;

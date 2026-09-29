@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkinningSceneExtension.h"
+#include "RayTracingDynamicGeometryUpdateManager.h"
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
@@ -295,9 +296,35 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 		);
 
 		const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
-		SetEnabled(IsGPUSkinSceneExtensionEnabled() || bNaniteEnabled);
+
+		if (IsGPUSkinSceneExtensionEnabled() || bNaniteEnabled)
+		{
+			Buffers = MakeUnique<FBuffers>();
+#if RHI_RAYTRACING
+			InitRayTracingCache();
+#endif
+		}
 	}
 }
+
+#if RHI_RAYTRACING
+void FSkinningSceneExtension::InitRayTracingCache()
+{
+	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = IsRayTracingAllowed() ? Scene.GetRayTracingDynamicGeometryUpdateManager() : nullptr;
+
+	if (!DynamicGeometryUpdateManager)
+	{
+		return;
+	}
+
+	RayTracingCache = MakeShared<FSkinningRayTracingCache>();
+
+	ENQUEUE_RENDER_COMMAND(RegisterSkinningRayTracingCache)([DynamicGeometryUpdateManager, Cache = RayTracingCache.ToSharedRef()](FRHICommandListImmediate&)
+	{
+		DynamicGeometryUpdateManager->RegisterExternalUpdater(Cache);
+	});
+}
+#endif
 
 ISceneExtensionUpdater* FSkinningSceneExtension::CreateUpdater()
 {
@@ -313,41 +340,6 @@ ISceneExtensionRenderer* FSkinningSceneExtension::CreateRenderer(FSceneRendererB
 	}
 
 	return new FRenderer(InSceneRenderer, *this);
-}
-
-void FSkinningSceneExtension::SetEnabled(bool bEnabled)
-{
-	if (bEnabled != IsEnabled())
-	{
-		if (bEnabled)
-		{
-			Buffers = MakeUnique<FBuffers>();
-#if RHI_RAYTRACING
-			if (IsRayTracingAllowed())
-			{
-				RayTracingCache = MakeUnique<FSkinningRayTracingCache>();
-				RayTracingCacheProviderSerial = 0;
-			}
-#endif
-		}
-		else
-		{
-			Buffers = nullptr;
-#if RHI_RAYTRACING
-			// Only reached from InitExtension, before any graph can have recorded cache passes or ray tracing views.
-			RayTracingCache = nullptr;
-#endif
-			BoneMapAllocator.Reset();
-			BoneHierarchyAllocator.Reset();
-			ObjectSpaceAllocator.Reset();
-			TransformAllocator.Reset();
-			BatchIndexAllocator.Reset();
-			HeaderDatas.Reset();
-			BatchHeaderDatas.Reset();
-			AllocatedHeaderDataIndices.Reset();
-			UnbatchedInstancedHeaderDataIndices.Reset();
-		}
-	}
 }
 
 void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuilder, FSkinningSceneParameters* OutParams, bool bUpdateStats)
@@ -2209,10 +2201,7 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 		const auto UpdateCachePrimitive = [&](int32 PersistentIndex)
 		{
 			const FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex];
-
-			// Instanced skinned mesh proxies opt into the cache by giving up static ray tracing, after checking the CVar and their own eligibility.
 			const FPrimitiveSceneProxy* SceneProxy = Data.PrimitiveSceneInfo ? Data.PrimitiveSceneInfo->Proxy : nullptr;
-			// The cache skins in the scene update, so it needs a scene update provider and a transform allocation (no ref-pose fallback).
 			const bool bUsesCache = Data.bIsInstanced && !Data.bIsNanite && !Data.bRefPoseFallback && SceneProxy && SceneProxy->HasRayTracingRepresentation() && !SceneProxy->IsRayTracingStaticRelevant()
 				&& TransformProvider && TransformProvider->ShouldRunInPhase(Data.ProviderId, ESkinningProviderPhase::SceneUpdate);
 			const uint32 NumSlots = bUsesCache ? Data.UniqueAnimationCount : 0u;
@@ -2394,10 +2383,9 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 	SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate);
 
 #if RHI_RAYTRACING
-	// After PerformSkinning returned: its scatter uploads (transform writes) are recorded when it exits.
-	if (SceneData->RayTracingCache)
+	if (FSkinningRayTracingCache* Cache = SceneData->RayTracingCache.Get())
 	{
-		SceneData->RayTracingCache->Update(GraphBuilder, Parameters.Headers, Parameters.BoneTransforms);
+		Cache->UpdateForScene(GraphBuilder.RHICmdList);
 	}
 #endif
 }

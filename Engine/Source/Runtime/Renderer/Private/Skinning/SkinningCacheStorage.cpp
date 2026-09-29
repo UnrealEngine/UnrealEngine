@@ -318,7 +318,7 @@ void FSkinningCacheSlotTable::ResetBackoffIfNothingMissing()
 	ActivationBackoff = 0;
 }
 
-bool FSkinningCacheSlotTable::NeedsReconcile() const
+bool FSkinningCacheSlotTable::HasPendingSlotChanges() const
 {
 	return ActiveBits != RequestedBits;
 }

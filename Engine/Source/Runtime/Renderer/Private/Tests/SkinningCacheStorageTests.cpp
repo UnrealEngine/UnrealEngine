@@ -141,7 +141,7 @@ bool FSkinningActiveSlotsTest::RunTest(const FString& Parameters)
 	Written[33] = true;
 	Written[39] = true;
 	Table.SetRequested(Written);
-	TestTrue(TEXT("Written slots are requested"), Table.NeedsReconcile());
+	TestTrue(TEXT("Written slots are requested"), Table.HasPendingSlotChanges());
 
 	// A shorter array (capacity grew since the provider wrote) requests none of the missing slots.
 	FSkinningActiveSlotBits Short(false, 8);
@@ -161,11 +161,11 @@ bool FSkinningActiveSlotsTest::RunTest(const FString& Parameters)
 	const bool bTableValid = Table.Validate(Errors);
 	const bool bOtherValid = Other.Validate(Errors);
 	TestTrue(TEXT("Tables stay consistent"), bTableValid && bOtherValid);
-	TestTrue(TEXT("Shorter and longer requested sets both leave work"), Table.NeedsReconcile() && Other.NeedsReconcile());
+	TestTrue(TEXT("Shorter and longer requested sets both leave work"), Table.HasPendingSlotChanges() && Other.HasPendingSlotChanges());
 
 	FSkinningActiveSlotBits Empty(false, 40);
 	Table.SetRequested(Empty);
-	TestFalse(TEXT("An empty requested set matches no active slots"), Table.NeedsReconcile());
+	TestFalse(TEXT("An empty requested set matches no active slots"), Table.HasPendingSlotChanges());
 
 	for (const FString& Error : Errors)
 	{
@@ -272,9 +272,9 @@ namespace UE::SkinningCacheStorageTests
 		}
 
 		template <typename TableType>
-		void Reconcile(TableType& Table, ISkinningCacheBlockSource& Source, uint32 Frame)
+		void ApplyRequested(TableType& Table, ISkinningCacheBlockSource& Source, uint32 Frame)
 		{
-			Table.Reconcile(RHICmdList, Source, Frame,
+			Table.ApplyRequested(RHICmdList, Source, Frame,
 				[this](uint32 Slot, const FSkinningCacheBlock& Block)
 				{
 					if (bFailCreation)
@@ -347,33 +347,33 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 		FFakeConsumer Consumer;
 		FSkinningCacheSlotTable Table(BlockSize);
 		Consumer.SetNumSlots(Table, 40, 0);
-		TestFalse(TEXT("A new table needs nothing"), Table.NeedsReconcile());
+		TestFalse(TEXT("A new table needs nothing"), Table.HasPendingSlotChanges());
 
 		Table.SetRequested(MakeBits({ 0, 5, 33 }, 40));
-		TestTrue(TEXT("Requested slots need a reconcile"), Table.NeedsReconcile());
-		Consumer.Reconcile(Table, Source, 1);
+		TestTrue(TEXT("Requested slots need a reconcile"), Table.HasPendingSlotChanges());
+		Consumer.ApplyRequested(Table, Source, 1);
 		Check(Table, Source, Consumer, TEXT("activate"));
 		TestTrue(TEXT("Requested slots are active"), Table.IsActive(0) && Table.IsActive(5) && Table.IsActive(33) && Table.GetNumActiveSlots() == 3);
 		TestTrue(TEXT("Activations are reported in slot order"), Consumer.Activated == TArray<uint32>({ 0, 5, 33 }));
-		TestFalse(TEXT("Matched tables need nothing"), Table.NeedsReconcile());
+		TestFalse(TEXT("Matched tables need nothing"), Table.HasPendingSlotChanges());
 
 		Consumer.Activated.Reset();
 		Table.SetRequested(MakeBits({ 5, 33 }, 40));
-		Consumer.Reconcile(Table, Source, 2);
+		Consumer.ApplyRequested(Table, Source, 2);
 		Check(Table, Source, Consumer, TEXT("deactivate"));
 		TestTrue(TEXT("Unrequested slots are deactivated"), Consumer.Deactivated == TArray<uint32>({ 0 }));
 		TestEqual(TEXT("A deactivated slot's pair is retired, not freed"), Table.GetRetiredPairs().Num(), 1);
 
 		const int32 RetiredPayload = Table.GetRetiredPairs()[0].Payload;
 		Table.SetRequested(MakeBits({ 5, 33, 7 }, 40));
-		Consumer.Reconcile(Table, Source, 3);
+		Consumer.ApplyRequested(Table, Source, 3);
 		Check(Table, Source, Consumer, TEXT("reuse"));
 		TestTrue(TEXT("An activation reuses the retired pair"), Consumer.NumReused == 1 && Table.GetSlot(7).Payload == RetiredPayload && Table.GetRetiredPairs().IsEmpty());
 
 		// Deactivate and activate in one pass: the deactivated pair serves the activation.
 		Table.SetRequested(MakeBits({ 33, 7, 9 }, 40));
 		const int32 SwappedPayload = Table.GetSlot(5).Payload;
-		Consumer.Reconcile(Table, Source, 4);
+		Consumer.ApplyRequested(Table, Source, 4);
 		Check(Table, Source, Consumer, TEXT("swap"));
 		TestTrue(TEXT("A slot toggled off and another on in one pass swap the pair"), Table.GetSlot(9).Payload == SwappedPayload && Table.GetRetiredPairs().IsEmpty());
 
@@ -385,7 +385,7 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Remaining slots keep their pairs"), Table.IsActive(7) && Table.GetNumActiveSlots() == 1);
 
 		Consumer.SetNumSlots(Table, 40, 5);
-		TestFalse(TEXT("Growing does not desire the new slots"), Table.NeedsReconcile());
+		TestFalse(TEXT("Growing does not desire the new slots"), Table.HasPendingSlotChanges());
 		Check(Table, Source, Consumer, TEXT("grow"));
 
 		// Idle release: pairs retired at frame 5 survive until more than IdleFrames later, oldest first.
@@ -396,7 +396,7 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 		Check(Table, Source, Consumer, TEXT("idle release"));
 
 		Table.SetRequested(MakeBits({}, 40));
-		Consumer.Reconcile(Table, Source, 9);
+		Consumer.ApplyRequested(Table, Source, 9);
 		Consumer.ReleaseRetired(Table, Source, 9, 0, true);
 		Check(Table, Source, Consumer, TEXT("release all"));
 		TestEqual(TEXT("Releasing everything returns every block"), Source.NumBlocks, 0);
@@ -409,42 +409,42 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 		FSkinningCacheSlotTable Table(BlockSize);
 		Consumer.SetNumSlots(Table, 8, 0);
 		Table.SetAllRequested();
-		Consumer.Reconcile(Table, Source, 1);
+		Consumer.ApplyRequested(Table, Source, 1);
 		Check(Table, Source, Consumer, TEXT("exhaustion"));
 		TestTrue(TEXT("Activation stops when storage runs out"), Table.GetNumActiveSlots() == 2 && Table.IsActive(0) && Table.IsActive(1));
-		TestTrue(TEXT("Slots that could not activate still need a reconcile"), Table.NeedsReconcile());
+		TestTrue(TEXT("Slots that could not activate still need a reconcile"), Table.HasPendingSlotChanges());
 
-		Consumer.Reconcile(Table, Source, 2);
+		Consumer.ApplyRequested(Table, Source, 2);
 		TestEqual(TEXT("Retrying without storage changes nothing"), Table.GetNumActiveSlots(), 2u);
 		TestEqual(TEXT("Consecutive failures double the backoff"), Table.GetActivationBackoff(), 2u);
 
 		// The frame 2 failure delays the next attempt to frame 4.
 		Source.MaxBlocks = 8;
-		Consumer.Reconcile(Table, Source, 3);
+		Consumer.ApplyRequested(Table, Source, 3);
 		TestEqual(TEXT("Activations wait for the backoff"), Table.GetNumActiveSlots(), 2u);
-		Consumer.Reconcile(Table, Source, 4);
+		Consumer.ApplyRequested(Table, Source, 4);
 		Check(Table, Source, Consumer, TEXT("retry"));
 		TestEqual(TEXT("A completed activation pass resets the backoff"), Table.GetActivationBackoff(), 0u);
-		TestTrue(TEXT("Retrying after storage is available activates the rest"), Table.GetNumActiveSlots() == 8 && !Table.NeedsReconcile());
+		TestTrue(TEXT("Retrying after storage is available activates the rest"), Table.GetNumActiveSlots() == 8 && !Table.HasPendingSlotChanges());
 
 		// Payload creation failure frees the block and leaves the slot inactive.
 		Table.SetRequested(MakeBits({}, 8));
-		Consumer.Reconcile(Table, Source, 4);
+		Consumer.ApplyRequested(Table, Source, 4);
 		Consumer.ReleaseRetired(Table, Source, 4, 0, true);
 		Consumer.bFailCreation = true;
 		Table.SetRequested(MakeBits({ 3 }, 8));
-		Consumer.Reconcile(Table, Source, 5);
+		Consumer.ApplyRequested(Table, Source, 5);
 		Check(Table, Source, Consumer, TEXT("payload failure"));
-		TestTrue(TEXT("A failed payload leaves the slot inactive and returns the block"), !Table.IsActive(3) && Source.NumBlocks == 0 && Table.NeedsReconcile());
+		TestTrue(TEXT("A failed payload leaves the slot inactive and returns the block"), !Table.IsActive(3) && Source.NumBlocks == 0 && Table.HasPendingSlotChanges());
 
 		Consumer.bFailCreation = false;
-		Consumer.Reconcile(Table, Source, 6);
+		Consumer.ApplyRequested(Table, Source, 6);
 		TestTrue(TEXT("The slot activates once its payload can be created"), Table.IsActive(3));
 		Check(Table, Source, Consumer, TEXT("payload retry"));
 
 		// Requested bits past the slot count are ignored.
 		Table.SetRequested(MakeBits({ 3, 20 }, 32));
-		TestFalse(TEXT("Bits past the slot count are ignored"), Table.NeedsReconcile());
+		TestFalse(TEXT("Bits past the slot count are ignored"), Table.HasPendingSlotChanges());
 	}
 
 	{
@@ -458,7 +458,7 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 
 		for (uint32 Frame = 1; Frame <= 16; ++Frame)
 		{
-			Consumer.Reconcile(Table, Source, Frame);
+			Consumer.ApplyRequested(Table, Source, Frame);
 		}
 
 		Check(Table, Source, Consumer, TEXT("persistent failure"));
@@ -467,7 +467,7 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 
 		for (uint32 Frame = 17; Frame <= 400; ++Frame)
 		{
-			Consumer.Reconcile(Table, Source, Frame);
+			Consumer.ApplyRequested(Table, Source, Frame);
 		}
 		TestEqual(TEXT("The backoff is capped"), Table.GetActivationBackoff(), FSkinningCacheSlotTable::MaxActivationBackoff);
 
@@ -477,29 +477,29 @@ bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)
 		FSkinningCacheSlotTable Active(BlockSize);
 		Consumer.SetNumSlots(Active, 4, 0);
 		Active.SetRequested(MakeBits({ 0 }, 4));
-		Consumer.Reconcile(Active, OkSource, 1);
+		Consumer.ApplyRequested(Active, OkSource, 1);
 		OkSource.MaxBlocks = 1;
 		Active.SetRequested(MakeBits({ 1, 2 }, 4));
-		Consumer.Reconcile(Active, OkSource, 2);
+		Consumer.ApplyRequested(Active, OkSource, 2);
 		// Same frame as the failure: slot 1 deactivates, slot 2 reuses its pair, slot 3 still needs a new block.
 		Active.SetRequested(MakeBits({ 2, 3 }, 4));
-		Consumer.Reconcile(Active, OkSource, 2);
+		Consumer.ApplyRequested(Active, OkSource, 2);
 		TestTrue(TEXT("Deactivations and pair reuse apply during a backoff"), !Active.IsActive(1) && Active.IsActive(2) && !Active.IsActive(3) && Active.GetActivationBackoff() > 0);
 		Check(Active, OkSource, Consumer, TEXT("deactivate during backoff"));
 
 		// Retired pairs need no allocation, so the backoff does not delay reusing them; nothing is missing afterwards.
 		Active.SetRequested(MakeBits({ 3 }, 4));
-		Consumer.Reconcile(Active, OkSource, 2);
+		Consumer.ApplyRequested(Active, OkSource, 2);
 		TestTrue(TEXT("Retired pairs are reused during a backoff"), Active.IsActive(3));
 		TestEqual(TEXT("The backoff resets once no requested slot is missing"), Active.GetActivationBackoff(), 0u);
 
 		// A failure, then a requested set the active slots already cover: no reconcile runs, the backoff still resets.
 		OkSource.MaxBlocks = 0;
 		Active.SetRequested(MakeBits({ 1, 3 }, 4));
-		Consumer.Reconcile(Active, OkSource, 3);
+		Consumer.ApplyRequested(Active, OkSource, 3);
 		TestTrue(TEXT("The failed activation leaves a backoff"), Active.GetActivationBackoff() > 0);
 		Active.SetRequested(MakeBits({ 3 }, 4));
-		TestTrue(TEXT("A covered requested set needs no reconcile and clears the backoff"), !Active.NeedsReconcile() && Active.GetActivationBackoff() == 0);
+		TestTrue(TEXT("A covered requested set needs no reconcile and clears the backoff"), !Active.HasPendingSlotChanges() && Active.GetActivationBackoff() == 0);
 		Check(Active, OkSource, Consumer, TEXT("backoff reset"));
 	}
 

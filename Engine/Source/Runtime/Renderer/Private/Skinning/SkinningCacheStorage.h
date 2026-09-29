@@ -161,7 +161,7 @@ private:
 };
 
 /**
- * The blocks of one cache entry's slots (animation indices). Reconcile activates and deactivates slots to match the requested
+ * The blocks of one cache entry's slots (animation indices). ApplyRequested activates and deactivates slots to match the requested
  * set. Each active slot holds a block and a consumer payload (e.g. its BLAS) as a pair for life: deactivation retires the
  * pair for reuse by the next activation, and idle retired pairs are released. Failed activations retry with an exponential
  * backoff (up to MaxActivationBackoff frames) that only delays new allocations. Independent of GPU resources.
@@ -251,7 +251,7 @@ public:
 	void SetAllRequested();
 
 	/** True while some slot's active state differs from its requested state. */
-	bool NeedsReconcile() const;
+	bool HasPendingSlotChanges() const;
 
 	/** Frames to wait after the last activation failure; zero while no requested slot is missing. */
 	uint32 GetActivationBackoff() const
@@ -266,7 +266,7 @@ public:
 	 * OnDeactivated(Slot) are called for every change.
 	 */
 	template <typename CreatePayloadType, typename OnActivatedType, typename OnDeactivatedType>
-	void Reconcile(FRHICommandListBase& RHICmdList, ISkinningCacheBlockSource& Source, uint32 FrameNumber, CreatePayloadType&& CreatePayload, OnActivatedType&& OnActivated, OnDeactivatedType&& OnDeactivated);
+	void ApplyRequested(FRHICommandListBase& RHICmdList, ISkinningCacheBlockSource& Source, uint32 FrameNumber, CreatePayloadType&& CreatePayload, OnActivatedType&& OnActivated, OnDeactivatedType&& OnDeactivated);
 
 	/** Releases retired pairs older than IdleFrames (all of them with bReleaseAll), calling ReleasePayload for each. */
 	template <typename ReleasePayloadType>
@@ -312,7 +312,7 @@ void FSkinningCacheSlotTable::SetNumSlots(uint32 NumSlots, uint32 FrameNumber, O
 }
 
 template <typename CreatePayloadType, typename OnActivatedType, typename OnDeactivatedType>
-void FSkinningCacheSlotTable::Reconcile(FRHICommandListBase& RHICmdList, ISkinningCacheBlockSource& Source, uint32 FrameNumber, CreatePayloadType&& CreatePayload, OnActivatedType&& OnActivated, OnDeactivatedType&& OnDeactivated)
+void FSkinningCacheSlotTable::ApplyRequested(FRHICommandListBase& RHICmdList, ISkinningCacheBlockSource& Source, uint32 FrameNumber, CreatePayloadType&& CreatePayload, OnActivatedType&& OnActivated, OnDeactivatedType&& OnDeactivated)
 {
 	// Word-wise scans; each word is copied before its bits change. Bits past the slot count are zero in both arrays.
 	const int32 NumWords = FBitSet::CalculateNumWords(ActiveBits.Num());

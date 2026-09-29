@@ -10,7 +10,7 @@ static TAutoConsoleVariable<int32> CVarSkinningRayTracingCache(
 	TEXT("r.Skinning.RayTracingCache"),
 	1,
 	TEXT("Ray trace instanced skinned meshes with animated geometry from the skinning extension's ray tracing cache\n")
-	TEXT("(coarsest LOD, throttled by r.Skinning.RayTracingCache.MaxTrianglesPerFrame) instead of the static reference pose."),
+	TEXT("(coarsest LOD, sharing the dynamic geometry budget) instead of the static reference pose."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
 	{
 		FGlobalComponentRecreateRenderStateContext Context;
