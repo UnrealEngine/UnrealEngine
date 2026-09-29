@@ -19,10 +19,16 @@
  * UI can offer "open asset" navigation, and engine enums that are not UENUMs
  * are mirrored here (value-asserted against the engine enums in the capture
  * module) or carried as ordinal + display string.
+ *
+ * They are also the script-facing data model: every type is BlueprintType with
+ * read-only properties so Python and Blueprints (PlayerInputDebuggerScripting)
+ * read the same records the debugger UI displays. Fields whose types Blueprint
+ * cannot represent (uint32) stay Python-visible through VisibleAnywhere and
+ * get a Blueprint accessor in the scripting library.
  */
 
 /** Which capture hook produced an event record. */
-UENUM()
+UENUM(BlueprintType)
 enum class EInputDebugEventSource : uint8
 {
 	/** FSlateDebugging::InputEvent */
@@ -46,7 +52,7 @@ enum class EInputDebugEventSource : uint8
  * modules do not need an EnhancedInput dependency. Values are asserted to
  * match in the capture module.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EInputDebugTriggerEvent : uint8
 {
 	None      = 0,
@@ -58,7 +64,7 @@ enum class EInputDebugTriggerEvent : uint8
 };
 
 /** Mirror of EMappingContextInputModeFilterOptions (EnhancedInput). */
-UENUM()
+UENUM(BlueprintType)
 enum class EInputDebugMappingContextFilterOptions : uint8
 {
 	UseProjectDefaultQuery,
@@ -67,7 +73,7 @@ enum class EInputDebugMappingContextFilterOptions : uint8
 };
 
 /** Mirror of EMappingContextRegistrationTrackingMode (EnhancedInput). */
-UENUM()
+UENUM(BlueprintType)
 enum class EInputDebugRegistrationTrackingMode : uint8
 {
 	Untracked,
@@ -75,7 +81,7 @@ enum class EInputDebugRegistrationTrackingMode : uint8
 };
 
 /** Mirror of EInputDeviceConnectionState (ApplicationCore). */
-UENUM()
+UENUM(BlueprintType)
 enum class EInputDebugDeviceConnectionState : uint8
 {
 	Invalid,
@@ -85,7 +91,7 @@ enum class EInputDebugDeviceConnectionState : uint8
 };
 
 /** Mirror of EHardwareDevicePrimaryType (Engine). */
-UENUM()
+UENUM(BlueprintType)
 enum class EInputDebugHardwareDeviceType : uint8
 {
 	Unspecified,
@@ -104,303 +110,303 @@ enum class EInputDebugHardwareDeviceType : uint8
 };
 
 /** A single entry in the combined input event log. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugEventRecord
 {
 	GENERATED_BODY()
 
 	/** GFrameNumber on the captured instance when the event fired. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "Player Input Debugger")
 	uint32 FrameNumber = 0;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	EInputDebugEventSource Source = EInputDebugEventSource::Slate;
 
 	// ── Slate fields ─────────────────────────────────────────────────────────
 
 	/** ESlateDebuggingInputEvent ordinal; only meaningful within a version-matched session. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	uint8 SlateEventTypeOrdinal = 0;
 
 	/** Display name of the Slate event type, resolved on the capture side. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString SlateEventTypeText;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FKey Key;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	float RawValue = 0.f;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString HandlerWidgetType;
 
 	/** Nearest UUserWidget class name, if any. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString UserWidgetName;
 
 	/** Blueprint asset (ClassGeneratedBy) of the nearest UUserWidget, for editor navigation. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FSoftObjectPath UserWidgetAssetPath;
 
 	/** Title of the top-level window the event was routed to; lets a local tool filter its own window. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString RoutedWindowTitle;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString AdditionalContent;
 
 	/** Slate: reply handled; SlateMouseCapture: true=captured, false=lost. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bReplyHandled = false;
 
 	// ── SlatePreProcess fields ───────────────────────────────────────────────
 
 	/** Debug name of the IInputProcessor that consumed the event. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString PreprocessorName;
 
 	// ── Player fields ────────────────────────────────────────────────────────
 
 	/** Capture-side handle of the owning player controller (see FInputDebugPlayerControllerInfo). */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PlayerControllerId = INDEX_NONE;
 
 	/** PC that owns the PlayerInput; empty for Slate events. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString PlayerControllerName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ActionName;
 
 	/** UInputAction asset path; only set for Enhanced Input actions. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FSoftObjectPath ActionAssetPath;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString InputComponentName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 InputComponentPriority = 0;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString OwnerName;
 
 	/** Blueprint asset of the input component's owner, for editor navigation. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FSoftObjectPath OwnerAssetPath;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ListeningObjectName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FSoftObjectPath ListeningObjectAssetPath;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FVector InputValue = FVector::ZeroVector;
 
 	// ── Flush fields ─────────────────────────────────────────────────────────
 
 	/** Blueprint VM callstack captured when the flush happened; empty if not invoked from script. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ScriptCallstack;
 
 	// ── Device fields ────────────────────────────────────────────────────────
 
 	/** FInputDeviceId internal id of the device that changed. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 InputDeviceId = INDEX_NONE;
 
 	/** FPlatformUserId internal id the device is (now) assigned to. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PlatformUserId = INDEX_NONE;
 
 	/** DevicePairing only: FPlatformUserId internal id the device was paired to before the change. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PreviousPlatformUserId = INDEX_NONE;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName InputClassName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName HardwareDeviceIdentifierName;
 
 	/** DeviceConnection only: the connection state the device changed to. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	EInputDebugDeviceConnectionState DeviceConnectionState = EInputDebugDeviceConnectionState::Unknown;
 };
 
 /** One input hardware device known to the captured instance. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugDeviceRecord
 {
 	GENERATED_BODY()
 
 	/** FPlatformUserId internal id. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PlatformUserId = INDEX_NONE;
 
 	/** FInputDeviceId internal id. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 InputDeviceId = INDEX_NONE;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName InputClassName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName HardwareDeviceIdentifierName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	EInputDebugHardwareDeviceType PrimaryDeviceType = EInputDebugHardwareDeviceType::Unspecified;
 
 	/** EHardwareDeviceSupportedFeatures::Type mask. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 SupportedFeaturesMask = 0;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	EInputDebugDeviceConnectionState ConnectionState = EInputDebugDeviceConnectionState::Unknown;
 
 	/** True while a simulated descriptor override is active on this device. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bHasSimulatedDescriptor = false;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName SimulatedInputClassName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName SimulatedHardwareIdentifierName;
 };
 
 /** A hardware device identifier that can be used as a simulated descriptor. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugHardwareDeviceOption
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName InputClassName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName HardwareDeviceIdentifierName;
 };
 
 /** Identifies one player controller on the captured instance. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugPlayerControllerInfo
 {
 	GENERATED_BODY()
 
 	/** Capture-side stable handle (UObject unique id); used to target snapshots and commands. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PlayerControllerId = INDEX_NONE;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString DisplayName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString WorldName;
 
 	/** PIE instance index, or INDEX_NONE outside PIE. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PIEInstance = INDEX_NONE;
 
 	/** True for locally controlled player controllers (the ones with input). */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bIsLocalController = false;
 
 	/** FPlatformUserId internal id of the owning local player, or INDEX_NONE. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PlatformUserId = INDEX_NONE;
 };
 
 /** One applied Input Mapping Context in the Enhanced Input snapshot. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugMappingContextRow
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ContextName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FSoftObjectPath ContextAssetPath;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 Priority = 0;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	EInputDebugMappingContextFilterOptions FilterOptions = EInputDebugMappingContextFilterOptions::UseProjectDefaultQuery;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	EInputDebugRegistrationTrackingMode RegTrackingMode = EInputDebugRegistrationTrackingMode::Untracked;
 
 	/** Description of the input mode gameplay tag query, already resolved to text. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ModeQueryText;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bShouldApplyModeFilter = false;
 
 	/** Only meaningful when bShouldApplyModeFilter is true. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bPassesModeFilter = false;
 };
 
 /** One action key mapping in the Enhanced Input snapshot. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugActionRow
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ActionName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FSoftObjectPath ActionAssetPath;
 
 	/** Index into FPlayerInputDebuggerEnhancedInputSnapshot::Contexts of the owning IMC. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 OwningContextIndex = INDEX_NONE;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FKey BoundKey;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	EInputDebugTriggerEvent TriggerEvent = EInputDebugTriggerEvent::None;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ValueText;
 };
 
 /** Mappable key profile state for the targeted player. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugKeyProfileInfo
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ActiveProfileId;
 
 	/** False when the player has no UEnhancedInputUserSettings. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bUserSettingsAvailable = false;
 };
 
 /** One entry of the player controller's input component stack. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FInputDebugStackRow
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 Priority = 0;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ComponentName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString OwnerName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bIsBlockingComponent = false;
 };

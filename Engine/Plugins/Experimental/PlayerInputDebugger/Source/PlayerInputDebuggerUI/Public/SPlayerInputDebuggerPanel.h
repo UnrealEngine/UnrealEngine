@@ -10,7 +10,6 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FInputDebugInstanceDiscovery;
 class IInputDebugSession;
 class SDockTab;
 class SEditableTextBox;
@@ -24,9 +23,10 @@ class SPlayerInputEventsTab;
  * Root widget of the Player Input Debugger.
  *
  * Hosted both by the editor's nomad tab and by the standalone
- * PlayerInputDebugger program. Owns instance discovery and the active
- * IInputDebugSession: a connection bar lists every reachable instance (this
- * process, other editors, cooked clients) and the rest of the panel — player
+ * PlayerInputDebugger program. A view of FPlayerInputDebuggerModel, which owns
+ * discovery, the active IInputDebugSession and the event log: a connection bar
+ * lists every reachable instance (this process, other editors, cooked clients)
+ * and the rest of the panel — player
  * controller selector, global info section and four dockable sub-tabs —
  * renders whatever the attached session streams in.
  */
@@ -41,6 +41,7 @@ public:
 		// Host-environment hooks (asset navigation, layout ini, editor-only widgets).
 		SLATE_ARGUMENT(FInputDebugUIExtensions, Extensions)
 		// Automatically attach to this process's capture service once discovered (editor hosting).
+		// Auto-connect is switched off again, and a session this panel opened is dropped, when the panel is destroyed.
 		SLATE_ARGUMENT(bool, bAutoConnectToLocalInstance)
 	SLATE_END_ARGS()
 
@@ -50,11 +51,10 @@ public:
 	PLAYERINPUTDEBUGGERUI_API virtual ~SPlayerInputDebuggerPanel() override;
 
 private:
-	// An entry in the instance dropdown, snapshotted from discovery.
+	// An entry in the instance dropdown, snapshotted from the model.
 	struct FInstanceOption
 	{
 		FPlayerInputDebuggerServicePong Info;
-		FMessageAddress ServiceAddress;
 		FText DisplayName;
 		bool bIsThisProcess = false;
 	};
@@ -67,9 +67,8 @@ private:
 
 	// Connection handling
 	void OnDiscoveredInstancesChanged();
-	void ConnectToInstance(const FInstanceOption& Option);
-	void DisconnectSession();
-	void OnSessionStateChanged();
+	void OnModelSessionChanged();
+	const TSharedPtr<IInputDebugSession>& GetSession() const;
 	FText GetConnectionStatusText() const;
 	FSlateColor GetConnectionStatusColor() const;
 	FText GetCapabilityWarningText() const;
@@ -89,13 +88,10 @@ private:
 	FText GetSelectedPCText() const;
 
 	FInputDebugUIExtensions Extensions;
-	bool bAutoConnectToLocalInstance = true;
-
-	TSharedPtr<FInputDebugInstanceDiscovery> Discovery;
-	TSharedPtr<IInputDebugSession> Session;
-	FDelegateHandle SessionStateChangedHandle;
-	FDelegateHandle SessionPCsChangedHandle;
-	FGuid ConnectedInstanceId;
+	/** This panel holds an auto-connect request on the model and must remove it again. */
+	bool bEnabledAutoConnect = false;
+	/** The current session was picked in this panel's instance dropdown, so closing the panel drops it. */
+	bool bConnectedSession = false;
 
 	TArray<TSharedPtr<FInstanceOption>> InstanceOptions;
 	TSharedPtr<SComboBox<TSharedPtr<FInstanceOption>>> InstanceCombo;
@@ -110,7 +106,6 @@ private:
 	FString DeviceEndpointPort = TEXT("6667");
 
 	TArray<TSharedPtr<FInputDebugPlayerControllerInfo>> PCEntries;
-	TSharedPtr<FInputDebugPlayerControllerInfo> SelectedPC;
 	TSharedPtr<SComboBox<TSharedPtr<FInputDebugPlayerControllerInfo>>> PCCombo;
 
 	TSharedPtr<SEditableTextBox> ConsoleInput;

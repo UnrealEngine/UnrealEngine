@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
@@ -254,6 +255,20 @@ FString EventToJsonLine(const FInputReplayEvent& Event)
 		Private::WriteVector(*Object, TEXT("Accel"), Motion->Acceleration);
 		Private::WriteUserAndDevice(*Object, Motion->PlatformUser, Motion->InputDevice);
 	}
+	else if (const FInputEventDeviceMappingChange* MappingChange = Event.Payload.TryGet<FInputEventDeviceMappingChange>())
+	{
+		Object->SetStringField(TEXT("E"), TEXT("DeviceMapping"));
+		Private::WriteUserAndDevice(*Object, MappingChange->NewPlatformUser, MappingChange->InputDevice);
+		Object->SetNumberField(TEXT("OldUser"), MappingChange->OldPlatformUser.GetInternalId());
+		Object->SetNumberField(TEXT("State"), static_cast<int32>(MappingChange->ConnectionState));
+		// uint64 does not survive a JSON double; keep it exact as a string.
+		Object->SetStringField(TEXT("Seq"), LexToString(MappingChange->ConsumerSequence));
+	}
+	else if (const FInputEventFlush* Flush = Event.Payload.TryGet<FInputEventFlush>())
+	{
+		Object->SetStringField(TEXT("E"), TEXT("Flush"));
+		Object->SetNumberField(TEXT("Reason"), static_cast<int32>(Flush->Reason));
+	}
 	else
 	{
 		// Every payload alternative must be handled above; a miss means a new
@@ -281,6 +296,11 @@ bool TryParseEventLine(const FString& Line, FInputReplayEvent& OutEvent)
 
 	OutEvent = FInputReplayEvent();
 	Object->TryGetNumberField(TEXT("T"), OutEvent.TimeSeconds);
+	// An overflowing literal such as 1e999 parses as +inf and would stall playback forever.
+	if (!FMath::IsFinite(OutEvent.TimeSeconds) || OutEvent.TimeSeconds < 0.0)
+	{
+		return false;
+	}
 
 	FString Channel;
 	Object->TryGetStringField(TEXT("Ch"), Channel);
@@ -488,6 +508,39 @@ bool TryParseEventLine(const FString& Line, FInputReplayEvent& OutEvent)
 		Payload.Acceleration = Private::ReadVector(*Object, TEXT("Accel"));
 		Private::ReadUserAndDevice(*Object, Payload.PlatformUser, Payload.InputDevice);
 		OutEvent.Payload.Set<FInputEventMotion>(Payload);
+	}
+	else if (EventType == TEXT("DeviceMapping"))
+	{
+		FInputEventDeviceMappingChange Payload;
+		Private::ReadUserAndDevice(*Object, Payload.NewPlatformUser, Payload.InputDevice);
+		int32 OldUserId = INDEX_NONE;
+		Object->TryGetNumberField(TEXT("OldUser"), OldUserId);
+		Payload.OldPlatformUser = FPlatformUserId::CreateFromInternalId(OldUserId);
+		int32 State = static_cast<int32>(EInputDeviceConnectionState::Unknown);
+		Object->TryGetNumberField(TEXT("State"), State);
+		if (State < 0 || State > static_cast<int32>(EInputDeviceConnectionState::Connected))
+		{
+			return false;
+		}
+		Payload.ConnectionState = static_cast<EInputDeviceConnectionState>(State);
+		FString Sequence;
+		if (Object->TryGetStringField(TEXT("Seq"), Sequence))
+		{
+			LexFromString(Payload.ConsumerSequence, *Sequence);
+		}
+		OutEvent.Payload.Set<FInputEventDeviceMappingChange>(Payload);
+	}
+	else if (EventType == TEXT("Flush"))
+	{
+		FInputEventFlush Payload;
+		int32 Reason = static_cast<int32>(EInputFlushReason::Requested);
+		Object->TryGetNumberField(TEXT("Reason"), Reason);
+		if (Reason < 0 || Reason > static_cast<int32>(EInputFlushReason::Requested))
+		{
+			return false;
+		}
+		Payload.Reason = static_cast<EInputFlushReason>(Reason);
+		OutEvent.Payload.Set<FInputEventFlush>(Payload);
 	}
 	else
 	{

@@ -42,13 +42,13 @@ class FInputReplayService
 {
 public:
 	/** Creates the service on first use. Only call when IsAvailable(). */
-	static FInputReplayService& Get();
+	static PLAYERINPUTDEBUGGERREPLAY_API FInputReplayService& Get();
 
 	/** The existing service, or nullptr if it was never created or has been torn down. Never creates it - safe from teardown paths that must not resurrect the singleton. */
-	static FInputReplayService* TryGet();
+	static PLAYERINPUTDEBUGGERREPLAY_API FInputReplayService* TryGet();
 
 	/** False in processes with no platform input to record (commandlets, dedicated servers, headless). */
-	static bool IsAvailable();
+	static PLAYERINPUTDEBUGGERREPLAY_API bool IsAvailable();
 
 	/**
 	 * Destroys the service, stopping any active recording/playback, and latches
@@ -66,20 +66,20 @@ public:
 	 * DelaySeconds defers the actual start (state becomes PendingRecord with a
 	 * countdown); a non-zero DurationSeconds auto-stops the recording.
 	 */
-	bool StartRecording(const FString& OptionalFileName, FString& OutMessage, const FInputReplayStartOptions& Options = FInputReplayStartOptions());
+	PLAYERINPUTDEBUGGERREPLAY_API bool StartRecording(const FString& OptionalFileName, FString& OutMessage, const FInputReplayStartOptions& Options = FInputReplayStartOptions());
 
 	/** Stops the active recording; also cancels a pending (delayed) one. */
-	bool StopRecording(FString& OutMessage);
+	PLAYERINPUTDEBUGGERREPLAY_API bool StopRecording(FString& OutMessage);
 
 	/**
 	 * Starts playback of FileName (bare names resolve into the default recording
 	 * directory). Playback tuning comes from the Input.Replay.* CVars; a non-zero
 	 * Options.DelaySeconds defers the start (state becomes PendingPlayback).
 	 */
-	bool StartPlayback(const FString& FileName, FString& OutMessage, const FInputReplayStartOptions& Options = FInputReplayStartOptions());
+	PLAYERINPUTDEBUGGERREPLAY_API bool StartPlayback(const FString& FileName, FString& OutMessage, const FInputReplayStartOptions& Options = FInputReplayStartOptions());
 
 	/** Stops the active playback; also cancels a pending (delayed) one. */
-	bool StopPlayback(FString& OutMessage);
+	PLAYERINPUTDEBUGGERREPLAY_API bool StopPlayback(FString& OutMessage);
 
 	/**
 	 * Plays back a recording held only in memory (uploaded bytes), without
@@ -88,7 +88,7 @@ public:
 	 */
 	bool StartPlaybackFromMemory(const TArray<uint8>& Bytes, FString& OutMessage, const FInputReplayStartOptions& Options = FInputReplayStartOptions());
 
-	FInputReplayStatus GetStatus() const;
+	PLAYERINPUTDEBUGGERREPLAY_API FInputReplayStatus GetStatus() const;
 
 	/**
 	 * The Input.Replay.Directory override when set, otherwise
@@ -96,7 +96,7 @@ public:
 	 * Saved on desktop/editor but elsewhere on console, so this is not
 	 * necessarily under Saved - it is the engine's writable-at-runtime location.
 	 */
-	static FString GetDefaultRecordingDirectory();
+	static PLAYERINPUTDEBUGGERREPLAY_API FString GetDefaultRecordingDirectory();
 
 	/** The "Uploaded" subfolder of GetDefaultRecordingDirectory - where files uploaded from a tool are cached. */
 	static FString GetUploadCacheDirectory();

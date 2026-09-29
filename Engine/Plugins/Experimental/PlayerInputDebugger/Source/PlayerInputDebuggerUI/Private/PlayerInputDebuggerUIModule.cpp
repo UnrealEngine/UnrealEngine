@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modules/ModuleManager.h"
+#include "PlayerInputDebuggerModel.h"
 #include "PlayerInputDebuggerUIStyle.h"
 
 class FPlayerInputDebuggerUIModule : public IModuleInterface
@@ -14,6 +15,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		FPlayerInputDebuggerModel::Shutdown();
 		FPlayerInputDebuggerUIStyle::Shutdown();
 	}
 };

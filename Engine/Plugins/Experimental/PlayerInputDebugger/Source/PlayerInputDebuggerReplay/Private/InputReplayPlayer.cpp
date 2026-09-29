@@ -214,6 +214,14 @@ void FInputReplayPlayer::Tick()
 			const FInputReplayEvent EventCopy = Events[NextEventIndex];
 			++NextEventIndex;
 			++DispatchedCount;
+
+			// Counted so progress still reaches the event count, but not reported
+			// as played: DispatchEvent does not replay these.
+			if (EventCopy.Payload.IsType<FInputEventDeviceMappingChange>() || EventCopy.Payload.IsType<FInputEventFlush>())
+			{
+				continue;
+			}
+
 			DispatchEvent(EventCopy);
 
 			if (UE_LOG_ACTIVE(LogInputReplay, Verbose))
@@ -496,6 +504,10 @@ void FInputReplayPlayer::DispatchEvent(const FInputReplayEvent& Event)
 		ResolveUserAndDevice(User, Device);
 		Handler->OnMotionDetected(Motion->Tilt, Motion->RotationRate, Motion->Gravity, Motion->Acceleration, User, Device);
 	}
+	// FInputEventDeviceMappingChange and FInputEventFlush are recorded so a
+	// recording shows device reconnects and pipeline flushes, but they are not
+	// replayed: re-mapping devices or flushing consumers would act on the live
+	// session's device state, not the recorded one.
 }
 
 void FInputReplayPlayer::ReleaseHeldInputs()

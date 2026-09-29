@@ -47,6 +47,12 @@
 			"Name": "PlayerInputDebugger",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit"
+		},
+		{
+			"Name": "PlayerInputDebuggerScripting",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		}
 	],
 	"Plugins": [

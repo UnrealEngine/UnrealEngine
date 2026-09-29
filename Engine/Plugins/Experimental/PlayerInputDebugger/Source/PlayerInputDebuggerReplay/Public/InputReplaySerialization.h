@@ -16,13 +16,13 @@
  */
 namespace UE::InputReplay
 {
-	FString HeaderToJsonLine(const FInputReplayFileHeader& Header);
+	PLAYERINPUTDEBUGGERREPLAY_API FString HeaderToJsonLine(const FInputReplayFileHeader& Header);
 
-	FString EventToJsonLine(const FInputReplayEvent& Event);
+	PLAYERINPUTDEBUGGERREPLAY_API FString EventToJsonLine(const FInputReplayEvent& Event);
 
 	/** Returns false when the line is not a valid header (wrong discriminator or unsupported version). */
-	bool TryParseHeaderLine(const FString& Line, FInputReplayFileHeader& OutHeader);
+	PLAYERINPUTDEBUGGERREPLAY_API bool TryParseHeaderLine(const FString& Line, FInputReplayFileHeader& OutHeader);
 
 	/** Returns false for malformed or unrecognized lines; callers skip those rather than abort. */
-	bool TryParseEventLine(const FString& Line, FInputReplayEvent& OutEvent);
+	PLAYERINPUTDEBUGGERREPLAY_API bool TryParseEventLine(const FString& Line, FInputReplayEvent& OutEvent);
 }

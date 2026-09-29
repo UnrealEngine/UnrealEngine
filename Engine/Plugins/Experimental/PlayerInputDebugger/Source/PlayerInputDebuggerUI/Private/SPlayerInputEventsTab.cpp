@@ -4,8 +4,8 @@
 
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
-#include "IInputDebugSession.h"
 #include "PlayerInputDebuggerMessages.h"
+#include "PlayerInputDebuggerModel.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/Input/SButton.h"
@@ -114,11 +114,11 @@ static TSharedRef<SWidget> MakeAssetWidget(const FString& Name, const FSoftObjec
 namespace
 {
 
-class SUnifiedInputEventRow : public SMultiColumnTableRow<TSharedPtr<FInputDebugEventRecord>>
+class SUnifiedInputEventRow : public SMultiColumnTableRow<TSharedPtr<const FInputDebugEventRecord>>
 {
 public:
 	SLATE_BEGIN_ARGS(SUnifiedInputEventRow) {}
-		SLATE_ARGUMENT(TSharedPtr<FInputDebugEventRecord>, Item)
+		SLATE_ARGUMENT(TSharedPtr<const FInputDebugEventRecord>, Item)
 		SLATE_ARGUMENT(FInputDebugUIExtensions, Extensions)
 	SLATE_END_ARGS()
 
@@ -133,7 +133,7 @@ public:
 		{
 			SuperArgs.Style(&GetSlateRowStyle());
 		}
-		SMultiColumnTableRow<TSharedPtr<FInputDebugEventRecord>>::Construct(SuperArgs, InOwnerTableView);
+		SMultiColumnTableRow<TSharedPtr<const FInputDebugEventRecord>>::Construct(SuperArgs, InOwnerTableView);
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
@@ -361,7 +361,7 @@ public:
 	}
 
 private:
-	TSharedPtr<FInputDebugEventRecord> Item;
+	TSharedPtr<const FInputDebugEventRecord> Item;
 	FInputDebugUIExtensions Extensions;
 };
 
@@ -413,9 +413,9 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 			[
 				SNew(SButton)
 				.Text(LOCTEXT("ClearBtn", "Clear"))
-				.OnClicked_Lambda([this]() -> FReply
+				.OnClicked_Lambda([]() -> FReply
 				{
-					ClearLog();
+					FPlayerInputDebuggerModel::Get().ClearEventLog();
 					return FReply::Handled();
 				})
 			]
@@ -479,11 +479,13 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 			.VAlign(VAlign_Center)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return bFilterZeroLegacyInputs ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.IsChecked_Lambda([this]()
+				{
+					return IsEventFilterFlagSet(UE::PlayerInputDebugger::EEventFilter::IncludeZeroValueLegacyEvents) ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+				})
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
-					bFilterZeroLegacyInputs = (State == ECheckBoxState::Checked);
-					UpdateSessionEventFilter();
+					SetEventFilterFlag(UE::PlayerInputDebugger::EEventFilter::IncludeZeroValueLegacyEvents, State != ECheckBoxState::Checked);
 				})
 				[
 					SNew(STextBlock).Text(LOCTEXT("FilterZeroLegacyLabel", "Filters Legacy Inputs"))
@@ -496,11 +498,13 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 			.Padding(8.f, 0.f, 0.f, 0.f)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return bShowSlateMouseFocusEvents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.IsChecked_Lambda([this]()
+				{
+					return IsEventFilterFlagSet(UE::PlayerInputDebugger::EEventFilter::IncludeMouseFocusEvents) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
-					bShowSlateMouseFocusEvents = (State == ECheckBoxState::Checked);
-					UpdateSessionEventFilter();
+					SetEventFilterFlag(UE::PlayerInputDebugger::EEventFilter::IncludeMouseFocusEvents, State == ECheckBoxState::Checked);
 				})
 				[
 					SNew(STextBlock).Text(LOCTEXT("FilterMouseFocusLabel", "Show Mouse Focus Events"))
@@ -511,12 +515,12 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 	VBox->AddSlot()
 	.FillHeight(1.f)
 	[
-		SAssignNew(ListView, SListView<TSharedPtr<FInputDebugEventRecord>>)
+		SAssignNew(ListView, SListView<TSharedPtr<const FInputDebugEventRecord>>)
 		.ListItemsSource(&LogItems)
 		.OnGenerateRow(this, &SPlayerInputEventsTab::OnGenerateRow)
 		.HeaderRow(HeaderRow)
 		.SelectionMode(ESelectionMode::Single)
-		.OnSelectionChanged_Lambda([this](TSharedPtr<FInputDebugEventRecord> Item, ESelectInfo::Type)
+		.OnSelectionChanged_Lambda([this](TSharedPtr<const FInputDebugEventRecord> Item, ESelectInfo::Type)
 		{
 			SelectedItem = Item;
 			RebuildDetails();
@@ -539,52 +543,37 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 
 	ChildSlot[ VBox ];
 
+	FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
+	Model.OnEventLogAppended().AddSP(this, &SPlayerInputEventsTab::OnEventLogAppended);
+	Model.OnEventLogCleared().AddSP(this, &SPlayerInputEventsTab::OnEventLogCleared);
+	AppendRecords(Model.GetEventLog());
+
 	RebuildDetails();
 }
 
 SPlayerInputEventsTab::~SPlayerInputEventsTab()
 {
-	SetSession(nullptr);
+	if (FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet())
+	{
+		Model->OnEventLogAppended().RemoveAll(this);
+		Model->OnEventLogCleared().RemoveAll(this);
+	}
 }
 
-void SPlayerInputEventsTab::SetSession(TSharedPtr<IInputDebugSession> InSession)
+bool SPlayerInputEventsTab::IsEventFilterFlagSet(const uint32 Flag) const
 {
-	if (Session.IsValid())
-	{
-		Session->OnEventRecords().Remove(EventRecordsHandle);
-		EventRecordsHandle.Reset();
-	}
-
-	Session = InSession;
-	ClearLog();
-
-	if (Session.IsValid())
-	{
-		EventRecordsHandle = Session->OnEventRecords().AddSP(this, &SPlayerInputEventsTab::OnEventRecords);
-		UpdateSessionEventFilter();
-	}
+	const FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet();
+	return Model && (Model->GetEventFilterFlags() & Flag) != 0;
 }
 
-void SPlayerInputEventsTab::UpdateSessionEventFilter()
+void SPlayerInputEventsTab::SetEventFilterFlag(const uint32 Flag, const bool bSet)
 {
-	using namespace UE::PlayerInputDebugger;
-
-	if (Session.IsValid())
-	{
-		uint32 Flags = 0;
-		if (bShowSlateMouseFocusEvents)
-		{
-			Flags |= EEventFilter::IncludeMouseFocusEvents;
-		}
-		if (!bFilterZeroLegacyInputs)
-		{
-			Flags |= EEventFilter::IncludeZeroValueLegacyEvents;
-		}
-		Session->SetEventFilterFlags(Flags);
-	}
+	FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
+	const uint32 Flags = Model.GetEventFilterFlags();
+	Model.SetEventFilterFlags(bSet ? (Flags | Flag) : (Flags & ~Flag));
 }
 
-void SPlayerInputEventsTab::ClearLog()
+void SPlayerInputEventsTab::OnEventLogCleared()
 {
 	LogItems.Empty();
 	SelectedItem.Reset();
@@ -596,15 +585,9 @@ void SPlayerInputEventsTab::ClearLog()
 	RebuildDetails();
 }
 
-void SPlayerInputEventsTab::OnEventRecords(TArrayView<const FInputDebugEventRecord> Records)
+void SPlayerInputEventsTab::OnEventLogAppended(const TArrayView<const FRecordPtr> Records)
 {
-	for (const FInputDebugEventRecord& Record : Records)
-	{
-		if (ShouldDisplayRecord(Record))
-		{
-			AppendRecord(Record);
-		}
-	}
+	AppendRecords(Records);
 }
 
 bool SPlayerInputEventsTab::ShouldDisplayRecord(const FInputDebugEventRecord& Record) const
@@ -626,13 +609,31 @@ bool SPlayerInputEventsTab::ShouldDisplayRecord(const FInputDebugEventRecord& Re
 	return true;
 }
 
-void SPlayerInputEventsTab::AppendRecord(const FInputDebugEventRecord& Record)
+void SPlayerInputEventsTab::AppendRecords(const TArrayView<const FRecordPtr> Records)
 {
-	if (LogItems.Num() >= MaxLogEntries)
+	bool bAnyAdded = false;
+	for (const FRecordPtr& Record : Records)
 	{
-		LogItems.RemoveAt(0, EAllowShrinking::No);
+		if (ShouldDisplayRecord(*Record))
+		{
+			LogItems.Add(Record);
+			bAnyAdded = true;
+		}
 	}
-	LogItems.Add(MakeShared<FInputDebugEventRecord>(Record));
+
+	// The view keeps at most the model's capacity in visible records, so it
+	// cannot outgrow a capacity a script lowered. With a filter active it can
+	// still show records the model has already trimmed.
+	const int32 Excess = LogItems.Num() - FPlayerInputDebuggerModel::Get().GetEventLogCapacity();
+	if (Excess > 0)
+	{
+		LogItems.RemoveAt(0, Excess, EAllowShrinking::No);
+	}
+
+	if ((!bAnyAdded && Excess <= 0) || !ListView.IsValid())
+	{
+		return;
+	}
 	ListView->RequestListRefresh();
 
 	if (bAutoScroll && !SelectedItem.IsValid() && !LogItems.IsEmpty())
@@ -643,7 +644,7 @@ void SPlayerInputEventsTab::AppendRecord(const FInputDebugEventRecord& Record)
 
 // ── Row generation ────────────────────────────────────────────────────────────
 
-TSharedRef<ITableRow> SPlayerInputEventsTab::OnGenerateRow(TSharedPtr<FInputDebugEventRecord> Item, const TSharedRef<STableViewBase>& OwnerTable)
+TSharedRef<ITableRow> SPlayerInputEventsTab::OnGenerateRow(TSharedPtr<const FInputDebugEventRecord> Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return SNew(SUnifiedInputEventRow, OwnerTable)
 		.Item(Item)
@@ -720,7 +721,7 @@ void SPlayerInputEventsTab::RebuildDetails()
 		return;
 	}
 
-	TSharedPtr<FInputDebugEventRecord> Item = SelectedItem;
+	TSharedPtr<const FInputDebugEventRecord> Item = SelectedItem;
 
 	auto MakeRow = [](const FText& Label, TSharedRef<SWidget> Value) -> TSharedRef<SWidget>
 	{

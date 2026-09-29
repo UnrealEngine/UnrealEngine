@@ -251,95 +251,95 @@ struct FPlayerInputDebuggerEventBatch
 };
 
 /** Full device list; sent on subscribe and whenever a device delegate fires. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayerInputDebuggerDeviceSnapshot
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	TArray<FInputDebugDeviceRecord> Devices;
 
 	/** EInputDeviceMappingPolicy of the captured platform, already resolved to text. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString DeviceMappingPolicyText;
 
 	/** Options for the simulated-descriptor picker (UInputPlatformSettings hardware devices). */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	TArray<FInputDebugHardwareDeviceOption> AvailableHardwareDevices;
 };
 
 /** Enhanced Input state of the targeted player controller; rate-capped, suppressed when unchanged. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayerInputDebuggerEnhancedInputSnapshot
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PlayerControllerId = INDEX_NONE;
 
 	/** False when the target PC has no local player or Enhanced Input subsystem. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bSubsystemAvailable = false;
 
 	/** Contexts sorted by priority, highest first. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	TArray<FInputDebugMappingContextRow> Contexts;
 
 	/** Action rows reference their context via FInputDebugActionRow::OwningContextIndex. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	TArray<FInputDebugActionRow> Actions;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FInputDebugKeyProfileInfo KeyProfile;
 };
 
 /** Global input state of the targeted player controller; rate-capped, suppressed when unchanged. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayerInputDebuggerGlobalSnapshot
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PlayerControllerId = INDEX_NONE;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString FocusedWidgetType;
 
 	/** APlayerController::GetCurrentInputModeDebugString. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString InputModeText;
 
 	/** Enhanced Input subsystem input mode tag container. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString EnhancedInputModeText;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString MouseLockModeText;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString MouseCaptureModeText;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bMousePositionValid = false;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FVector2D MousePosition = FVector2D::ZeroVector;
 
 	/** CommonUI fields; empty when the instance lacks CommonUI (see ECapability::CommonUI). */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString CommonInputTypeText;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString GamepadName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString CommonUIInputModeText;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ActiveInputConfigText;
 
 	/** Only populated when ECapability::InputComponentStack is available. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	TArray<FInputDebugStackRow> InputComponentStack;
 };
 

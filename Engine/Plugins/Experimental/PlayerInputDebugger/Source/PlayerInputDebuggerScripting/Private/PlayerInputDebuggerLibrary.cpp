@@ -1,0 +1,841 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PlayerInputDebuggerLibrary.h"
+
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
+#include "IInputDebugSession.h"
+#include "InputReplaySerialization.h"
+#include "InputReplayService.h"
+#include "InputReplayTypes.h"
+#include "JsonObjectConverter.h"
+#include "Logging/LogMacros.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "PlayerInputDebuggerModel.h"
+#include "PlayerInputReplayConversion.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "UObject/Class.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerInputDebuggerLibrary)
+
+DEFINE_LOG_CATEGORY_STATIC(LogPlayerInputDebuggerScripting, Log, All);
+
+static_assert(static_cast<uint8>(EInputDebugSessionState::Disconnected) == static_cast<uint8>(EPlayerInputDebuggerSessionState::Disconnected));
+static_assert(static_cast<uint8>(EInputDebugSessionState::Connecting) == static_cast<uint8>(EPlayerInputDebuggerSessionState::Connecting));
+static_assert(static_cast<uint8>(EInputDebugSessionState::Connected) == static_cast<uint8>(EPlayerInputDebuggerSessionState::Connected));
+static_assert(static_cast<uint8>(EInputDebugSessionState::Lost) == static_cast<uint8>(EPlayerInputDebuggerSessionState::Lost));
+
+namespace UE::PlayerInputDebugger::Scripting::Private
+{
+	static constexpr int32 EventRecordFileVersion = 1;
+	static const TCHAR* ReplayFileExtension = TEXT(".jsonl");
+
+	static IInputDebugSession* GetSession()
+	{
+		return FPlayerInputDebuggerModel::Get().GetSession().Get();
+	}
+
+	static FPlayerInputDebuggerInstanceInfo ToScriptInstance(const FPlayerInputDebuggerServicePong& Info, const bool bIsThisProcess)
+	{
+		FPlayerInputDebuggerInstanceInfo Out;
+		Out.InstanceId = Info.InstanceId;
+		Out.SessionId = Info.SessionId;
+		Out.InstanceName = Info.InstanceName;
+		Out.SessionName = Info.SessionName;
+		Out.ProjectName = Info.ProjectName;
+		Out.DeviceName = Info.DeviceName;
+		Out.PlatformName = Info.PlatformName;
+		Out.BuildConfiguration = Info.BuildConfiguration;
+		Out.TargetType = Info.TargetType;
+		Out.bIsEditor = Info.bIsEditor;
+		Out.bIsThisProcess = bIsThisProcess;
+		Out.EngineVersion = Info.EngineVersion;
+		Out.NumPlayerControllers = Info.NumPlayerControllers;
+		Out.bSupportsSlateEvents = (Info.CapabilityFlags & ECapability::SlateEvents) != 0;
+		Out.bSupportsPlayerInputEvents = (Info.CapabilityFlags & ECapability::PlayerInputEvents) != 0;
+		Out.bSupportsCommonUI = (Info.CapabilityFlags & ECapability::CommonUI) != 0;
+		Out.bSupportsInputComponentStack = (Info.CapabilityFlags & ECapability::InputComponentStack) != 0;
+		return Out;
+	}
+
+	static void SetEventFilterFlag(const uint32 Flag, const bool bSet)
+	{
+		FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
+		const uint32 Flags = Model.GetEventFilterFlags();
+		Model.SetEventFilterFlags(bSet ? (Flags | Flag) : (Flags & ~Flag));
+	}
+
+	static bool IsEventFilterFlagSet(const uint32 Flag)
+	{
+		return (FPlayerInputDebuggerModel::Get().GetEventFilterFlags() & Flag) != 0;
+	}
+
+	static FPlayerInputDebuggerCommandResult MakeResult(const bool bSuccess, FString Message)
+	{
+		FPlayerInputDebuggerCommandResult Result;
+		Result.bSuccess = bSuccess;
+		Result.Message = MoveTemp(Message);
+		return Result;
+	}
+
+	/**
+	 * Same rule as FInputReplayService::ResolveRecordingPath, so a saved file
+	 * plays under the same name: only bare names go to the recordings
+	 * directory; a path with a separator is used as given.
+	 */
+	static FString ResolveReplayFilePathForWrite(const FString& FilePath)
+	{
+		const bool bBareName = !FilePath.Contains(TEXT("/")) && !FilePath.Contains(TEXT("\\"));
+		FString Resolved = bBareName
+			? FPaths::Combine(FInputReplayService::GetDefaultRecordingDirectory(), FilePath)
+			: FilePath;
+		if (FPaths::GetExtension(Resolved).IsEmpty())
+		{
+			Resolved += ReplayFileExtension;
+		}
+		return FPaths::ConvertRelativePathToFull(Resolved);
+	}
+
+	static FString ResolveReplayFilePathForRead(const FString& FilePath)
+	{
+		for (const FString& Candidate : { FilePath, FilePath + ReplayFileExtension })
+		{
+			if (FPaths::FileExists(Candidate))
+			{
+				return FPaths::ConvertRelativePathToFull(Candidate);
+			}
+		}
+		return ResolveReplayFilePathForWrite(FilePath);
+	}
+
+	template <typename EnumType>
+	static FString EnumName(const EnumType Value)
+	{
+		return StaticEnum<EnumType>()->GetNameStringByValue(static_cast<int64>(Value));
+	}
+
+	static FPlayerInputDebuggerCommandResult RunLocalReplayCommand(TFunctionRef<bool(FInputReplayService&, FString&)> Command)
+	{
+		if (!FInputReplayService::IsAvailable())
+		{
+			return MakeResult(false, TEXT("Input replay is not available in this process."));
+		}
+
+		FString Message;
+		const bool bSuccess = Command(FInputReplayService::Get(), Message);
+		return MakeResult(bSuccess, MoveTemp(Message));
+	}
+}
+
+// Instances and connection
+
+TArray<FPlayerInputDebuggerInstanceInfo> UPlayerInputDebuggerLibrary::GetInstances()
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	TArray<FPlayerInputDebuggerInstanceInfo> Result;
+	for (const FPlayerInputDebuggerInstance& Instance : FPlayerInputDebuggerModel::Get().GetInstances())
+	{
+		Result.Add(ToScriptInstance(Instance.Info, Instance.bIsThisProcess));
+	}
+	return Result;
+}
+
+void UPlayerInputDebuggerLibrary::RefreshInstances()
+{
+	FPlayerInputDebuggerModel::Get().RefreshInstances();
+}
+
+void UPlayerInputDebuggerLibrary::AddStaticEndpoint(const FString& Endpoint)
+{
+	FPlayerInputDebuggerModel::Get().AddStaticEndpoint(Endpoint);
+}
+
+bool UPlayerInputDebuggerLibrary::ConnectToInstance(const FGuid& InstanceId)
+{
+	return FPlayerInputDebuggerModel::Get().ConnectToInstance(InstanceId);
+}
+
+bool UPlayerInputDebuggerLibrary::ConnectToLocalInstance()
+{
+	return FPlayerInputDebuggerModel::Get().ConnectToLocalInstance();
+}
+
+void UPlayerInputDebuggerLibrary::Disconnect()
+{
+	FPlayerInputDebuggerModel::Get().Disconnect();
+}
+
+void UPlayerInputDebuggerLibrary::SetAutoConnectToLocalInstance(const bool bEnabled)
+{
+	FPlayerInputDebuggerModel::Get().SetAutoConnectToLocalInstance(bEnabled);
+}
+
+bool UPlayerInputDebuggerLibrary::IsAutoConnectToLocalInstanceEnabled()
+{
+	return FPlayerInputDebuggerModel::Get().IsAutoConnectToLocalInstanceEnabled();
+}
+
+bool UPlayerInputDebuggerLibrary::IsConnected()
+{
+	const EPlayerInputDebuggerSessionState State = GetSessionState();
+	return State == EPlayerInputDebuggerSessionState::Connected || State == EPlayerInputDebuggerSessionState::Lost;
+}
+
+EPlayerInputDebuggerSessionState UPlayerInputDebuggerLibrary::GetSessionState()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? static_cast<EPlayerInputDebuggerSessionState>(Session->GetState()) : EPlayerInputDebuggerSessionState::Disconnected;
+}
+
+FString UPlayerInputDebuggerLibrary::GetSessionStatusText()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? Session->GetStatusText().ToString() : FString(TEXT("Not connected"));
+}
+
+bool UPlayerInputDebuggerLibrary::GetConnectedInstance(FPlayerInputDebuggerInstanceInfo& OutInstance)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	const FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
+	const IInputDebugSession* Session = Model.GetSession().Get();
+	if (!Session)
+	{
+		return false;
+	}
+
+	const FPlayerInputDebuggerInstance* Instance = Model.FindInstance(Model.GetConnectedInstanceId());
+	OutInstance = ToScriptInstance(Session->GetInstanceInfo(), Instance && Instance->bIsThisProcess);
+	return true;
+}
+
+// Player controllers
+
+TArray<FInputDebugPlayerControllerInfo> UPlayerInputDebuggerLibrary::GetPlayerControllers()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? Session->GetPlayerControllers() : TArray<FInputDebugPlayerControllerInfo>();
+}
+
+void UPlayerInputDebuggerLibrary::SetTargetPlayerController(const int32 PlayerControllerId)
+{
+	FPlayerInputDebuggerModel::Get().SetTargetPlayerController(PlayerControllerId);
+}
+
+int32 UPlayerInputDebuggerLibrary::GetTargetPlayerController()
+{
+	return FPlayerInputDebuggerModel::Get().GetTargetPlayerController();
+}
+
+// Snapshots
+
+bool UPlayerInputDebuggerLibrary::GetGlobalSnapshot(FPlayerInputDebuggerGlobalSnapshot& OutSnapshot)
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	OutSnapshot = Session->GetGlobalInfo();
+	return true;
+}
+
+TArray<FInputDebugStackRow> UPlayerInputDebuggerLibrary::GetInputComponentStack()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? Session->GetGlobalInfo().InputComponentStack : TArray<FInputDebugStackRow>();
+}
+
+FString UPlayerInputDebuggerLibrary::GetFocusedWidgetType()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? Session->GetGlobalInfo().FocusedWidgetType : FString();
+}
+
+bool UPlayerInputDebuggerLibrary::GetEnhancedInputSnapshot(FPlayerInputDebuggerEnhancedInputSnapshot& OutSnapshot)
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	OutSnapshot = Session->GetEnhancedInput();
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::GetDeviceSnapshot(FPlayerInputDebuggerDeviceSnapshot& OutSnapshot)
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	OutSnapshot = Session->GetDevices();
+	return true;
+}
+
+int32 UPlayerInputDebuggerLibrary::GetCapabilityFlags()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? static_cast<int32>(Session->GetCapabilityFlags()) : 0;
+}
+
+// Commands
+
+bool UPlayerInputDebuggerLibrary::ExecuteConsoleCommand(const FString& Command)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->ExecuteConsoleCommand(Command);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::SetSimulatedDeviceDescriptor(const int32 InputDeviceId, const FName InputClassName, const FName HardwareDeviceIdentifierName)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->SetSimulatedDeviceDescriptor(InputDeviceId, InputClassName, HardwareDeviceIdentifierName, false);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::ClearSimulatedDeviceDescriptor(const int32 InputDeviceId)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->SetSimulatedDeviceDescriptor(InputDeviceId, NAME_None, NAME_None, true);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::SetKeyProfile(const int32 PlayerControllerId, const FString& ProfileId)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->SetKeyProfile(PlayerControllerId, ProfileId, false);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::ResetKeyProfile(const int32 PlayerControllerId)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->SetKeyProfile(PlayerControllerId, FString(), true);
+	return true;
+}
+
+// Event log
+
+TArray<FInputDebugEventRecord> UPlayerInputDebuggerLibrary::GetEventLog()
+{
+	const TArray<TSharedPtr<const FInputDebugEventRecord>>& EventLog = FPlayerInputDebuggerModel::Get().GetEventLog();
+
+	TArray<FInputDebugEventRecord> Result;
+	Result.Reserve(EventLog.Num());
+	for (const TSharedPtr<const FInputDebugEventRecord>& Record : EventLog)
+	{
+		Result.Add(*Record);
+	}
+	return Result;
+}
+
+TArray<FInputDebugEventRecord> UPlayerInputDebuggerLibrary::GetEventLogSince(const int64 SinceSequence, int64& OutNextSequence, int32& OutDroppedCount)
+{
+	const FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
+	const TArray<TSharedPtr<const FInputDebugEventRecord>>& EventLog = Model.GetEventLog();
+	const int64 EndSequence = static_cast<int64>(Model.GetEventLogEndSequence());
+	const int64 FirstSequence = EndSequence - EventLog.Num();
+
+	const int64 Since = (SinceSequence < 0 || SinceSequence > EndSequence) ? 0 : SinceSequence;
+	const int64 StartSequence = FMath::Max(Since, FirstSequence);
+
+	OutNextSequence = EndSequence;
+	OutDroppedCount = static_cast<int32>(StartSequence - Since);
+
+	TArray<FInputDebugEventRecord> Result;
+	Result.Reserve(static_cast<int32>(EndSequence - StartSequence));
+	for (int32 Index = static_cast<int32>(StartSequence - FirstSequence); Index < EventLog.Num(); ++Index)
+	{
+		Result.Add(*EventLog[Index]);
+	}
+	return Result;
+}
+
+int64 UPlayerInputDebuggerLibrary::GetEventLogEndSequence()
+{
+	return static_cast<int64>(FPlayerInputDebuggerModel::Get().GetEventLogEndSequence());
+}
+
+void UPlayerInputDebuggerLibrary::ClearEventLog()
+{
+	FPlayerInputDebuggerModel::Get().ClearEventLog();
+}
+
+void UPlayerInputDebuggerLibrary::SetEventLogCapacity(const int32 Capacity)
+{
+	FPlayerInputDebuggerModel::Get().SetEventLogCapacity(Capacity);
+}
+
+int32 UPlayerInputDebuggerLibrary::GetEventLogCapacity()
+{
+	return FPlayerInputDebuggerModel::Get().GetEventLogCapacity();
+}
+
+void UPlayerInputDebuggerLibrary::SetIncludeMouseFocusEvents(const bool bInclude)
+{
+	UE::PlayerInputDebugger::Scripting::Private::SetEventFilterFlag(UE::PlayerInputDebugger::EEventFilter::IncludeMouseFocusEvents, bInclude);
+}
+
+bool UPlayerInputDebuggerLibrary::GetIncludeMouseFocusEvents()
+{
+	return UE::PlayerInputDebugger::Scripting::Private::IsEventFilterFlagSet(UE::PlayerInputDebugger::EEventFilter::IncludeMouseFocusEvents);
+}
+
+void UPlayerInputDebuggerLibrary::SetIncludeZeroValueLegacyEvents(const bool bInclude)
+{
+	UE::PlayerInputDebugger::Scripting::Private::SetEventFilterFlag(UE::PlayerInputDebugger::EEventFilter::IncludeZeroValueLegacyEvents, bInclude);
+}
+
+bool UPlayerInputDebuggerLibrary::GetIncludeZeroValueLegacyEvents()
+{
+	return UE::PlayerInputDebugger::Scripting::Private::IsEventFilterFlagSet(UE::PlayerInputDebugger::EEventFilter::IncludeZeroValueLegacyEvents);
+}
+
+int64 UPlayerInputDebuggerLibrary::GetEventRecordFrameNumber(const FInputDebugEventRecord& Record)
+{
+	return static_cast<int64>(Record.FrameNumber);
+}
+
+FString UPlayerInputDebuggerLibrary::DescribeEventRecord(const FInputDebugEventRecord& Record)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	FString Details;
+	switch (Record.Source)
+	{
+	case EInputDebugEventSource::Slate:
+		Details = FString::Printf(TEXT("%s %s -> %s%s (%s)"),
+			*Record.SlateEventTypeText,
+			*Record.Key.ToString(),
+			*Record.HandlerWidgetType,
+			Record.UserWidgetName.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" [%s]"), *Record.UserWidgetName),
+			Record.bReplyHandled ? TEXT("handled") : TEXT("unhandled"));
+		break;
+	case EInputDebugEventSource::SlateMouseCapture:
+		Details = FString::Printf(TEXT("%s %s"), *Record.SlateEventTypeText, *Record.HandlerWidgetType);
+		break;
+	case EInputDebugEventSource::SlatePreProcess:
+		Details = FString::Printf(TEXT("%s consumed %s %s"), *Record.PreprocessorName, *Record.SlateEventTypeText, *Record.Key.ToString());
+		break;
+	case EInputDebugEventSource::Player:
+		Details = FString::Printf(TEXT("PC %d %s raw=%.3f value=%s action=%s component=%s (priority %d) owner=%s listener=%s"),
+			Record.PlayerControllerId,
+			*Record.Key.ToString(),
+			Record.RawValue,
+			*Record.InputValue.ToCompactString(),
+			*Record.ActionName,
+			*Record.InputComponentName,
+			Record.InputComponentPriority,
+			*Record.OwnerName,
+			*Record.ListeningObjectName);
+		break;
+	case EInputDebugEventSource::PlayerFlush:
+		Details = FString::Printf(TEXT("PC %d"), Record.PlayerControllerId);
+		break;
+	case EInputDebugEventSource::DeviceConnection:
+		Details = FString::Printf(TEXT("device %d %s user %d (%s)"),
+			Record.InputDeviceId,
+			*EnumName(Record.DeviceConnectionState),
+			Record.PlatformUserId,
+			*Record.HardwareDeviceIdentifierName.ToString());
+		break;
+	case EInputDebugEventSource::DevicePairing:
+		Details = FString::Printf(TEXT("device %d user %d -> %d"), Record.InputDeviceId, Record.PreviousPlatformUserId, Record.PlatformUserId);
+		break;
+	default:
+		break;
+	}
+
+	return FString::Printf(TEXT("[frame %u] %s: %s"), Record.FrameNumber, *EnumName(Record.Source), *Details);
+}
+
+FPlayerInputDebuggerCommandResult UPlayerInputDebuggerLibrary::SaveEventRecordsToJsonFile(const FString& FilePath, const TArray<FInputDebugEventRecord>& Records)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	TArray<TSharedPtr<FJsonValue>> EventValues;
+	EventValues.Reserve(Records.Num());
+	for (const FInputDebugEventRecord& Record : Records)
+	{
+		if (const TSharedPtr<FJsonObject> EventObject = FJsonObjectConverter::UStructToJsonObject(Record))
+		{
+			EventValues.Add(MakeShared<FJsonValueObject>(EventObject));
+		}
+	}
+
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetNumberField(TEXT("Version"), EventRecordFileVersion);
+	Root->SetArrayField(TEXT("Events"), EventValues);
+
+	FString Json;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+	if (!FJsonSerializer::Serialize(Root, Writer))
+	{
+		return MakeResult(false, TEXT("Failed to serialize event records."));
+	}
+
+	const FString FullPath = FPaths::ConvertRelativePathToFull(FilePath);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FullPath), true);
+	if (!FFileHelper::SaveStringToFile(Json, *FullPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		return MakeResult(false, FString::Printf(TEXT("Could not write '%s'."), *FullPath));
+	}
+	return MakeResult(true, FullPath);
+}
+
+bool UPlayerInputDebuggerLibrary::LoadEventRecordsFromJsonFile(const FString& FilePath, TArray<FInputDebugEventRecord>& OutRecords)
+{
+	FString Json;
+	if (!FFileHelper::LoadFileToString(Json, *FilePath))
+	{
+		UE_LOGF(LogPlayerInputDebuggerScripting, Warning, "Could not read event record file '%ls'.", *FilePath);
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> Root;
+	const TArray<TSharedPtr<FJsonValue>>* EventValues = nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid() || !Root->TryGetArrayField(TEXT("Events"), EventValues))
+	{
+		UE_LOGF(LogPlayerInputDebuggerScripting, Warning, "'%ls' is not an event record file.", *FilePath);
+		return false;
+	}
+
+	OutRecords.Reset(EventValues->Num());
+	for (const TSharedPtr<FJsonValue>& EventValue : *EventValues)
+	{
+		const TSharedPtr<FJsonObject>* EventObject = nullptr;
+		FInputDebugEventRecord Record;
+		if (EventValue.IsValid() && EventValue->TryGetObject(EventObject) && FJsonObjectConverter::JsonObjectToUStruct(EventObject->ToSharedRef(), &Record))
+		{
+			OutRecords.Add(MoveTemp(Record));
+		}
+	}
+	return true;
+}
+
+// Replay on the connected instance
+
+bool UPlayerInputDebuggerLibrary::StartReplayRecording(const FString& FileName, const float DelaySeconds, const float DurationSeconds)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->StartReplayRecording(FileName, DelaySeconds, DurationSeconds);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::StartReplayRecordingToDesktop(const FString& FileName, const float DelaySeconds, const float DurationSeconds)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->StartReplayRecordingToDesktop(FileName, DelaySeconds, DurationSeconds);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::StopReplayRecording()
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->StopReplayRecording();
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::StartReplayPlayback(const FString& FileName, const float DelaySeconds)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->StartReplayPlayback(FileName, DelaySeconds);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::UploadAndPlayReplay(const FString& LocalFilePath, const float DelaySeconds)
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->UploadAndPlayReplay(UE::PlayerInputDebugger::Scripting::Private::ResolveReplayFilePathForRead(LocalFilePath), DelaySeconds);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::StopReplayPlayback()
+{
+	IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+	Session->StopReplayPlayback();
+	return true;
+}
+
+FPlayerInputDebuggerReplayStatus UPlayerInputDebuggerLibrary::GetReplayStatus()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? UE::PlayerInputDebugger::Scripting::ToScriptReplayStatus(Session->GetReplayStatus()) : FPlayerInputDebuggerReplayStatus();
+}
+
+FString UPlayerInputDebuggerLibrary::GetLastReplayResult()
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session ? Session->GetLastReplayResultText().ToString() : FString();
+}
+
+TArray<FString> UPlayerInputDebuggerLibrary::GetReplayEventFeed()
+{
+	TArray<FString> Result;
+	if (const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession())
+	{
+		const TArray<TSharedPtr<FString>>& Feed = Session->GetReplayEventFeed();
+		Result.Reserve(Feed.Num());
+		for (const TSharedPtr<FString>& Line : Feed)
+		{
+			Result.Add(*Line);
+		}
+	}
+	return Result;
+}
+
+void UPlayerInputDebuggerLibrary::ClearReplayEventFeed()
+{
+	if (IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession())
+	{
+		Session->ClearReplayEventFeed();
+	}
+}
+
+// Replay in this process
+
+bool UPlayerInputDebuggerLibrary::IsLocalInputReplayAvailable()
+{
+	return FInputReplayService::IsAvailable();
+}
+
+FPlayerInputDebuggerCommandResult UPlayerInputDebuggerLibrary::StartLocalInputRecording(const FString& FileName, const float DelaySeconds, const float DurationSeconds)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::RunLocalReplayCommand([&FileName, DelaySeconds, DurationSeconds](FInputReplayService& Service, FString& OutMessage)
+	{
+		FInputReplayStartOptions Options;
+		Options.DelaySeconds = DelaySeconds;
+		Options.DurationSeconds = DurationSeconds;
+		return Service.StartRecording(FileName, OutMessage, Options);
+	});
+}
+
+FPlayerInputDebuggerCommandResult UPlayerInputDebuggerLibrary::StopLocalInputRecording()
+{
+	return UE::PlayerInputDebugger::Scripting::Private::RunLocalReplayCommand([](FInputReplayService& Service, FString& OutMessage)
+	{
+		return Service.StopRecording(OutMessage);
+	});
+}
+
+FPlayerInputDebuggerCommandResult UPlayerInputDebuggerLibrary::StartLocalInputPlayback(const FString& FileName, const float DelaySeconds)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::RunLocalReplayCommand([&FileName, DelaySeconds](FInputReplayService& Service, FString& OutMessage)
+	{
+		FInputReplayStartOptions Options;
+		Options.DelaySeconds = DelaySeconds;
+		return Service.StartPlayback(FileName, OutMessage, Options);
+	});
+}
+
+FPlayerInputDebuggerCommandResult UPlayerInputDebuggerLibrary::StopLocalInputPlayback()
+{
+	return UE::PlayerInputDebugger::Scripting::Private::RunLocalReplayCommand([](FInputReplayService& Service, FString& OutMessage)
+	{
+		return Service.StopPlayback(OutMessage);
+	});
+}
+
+FPlayerInputDebuggerReplayStatus UPlayerInputDebuggerLibrary::GetLocalInputReplayStatus()
+{
+	if (!FInputReplayService::IsAvailable())
+	{
+		return FPlayerInputDebuggerReplayStatus();
+	}
+	return UE::PlayerInputDebugger::Scripting::ToScriptReplayStatus(FInputReplayService::Get().GetStatus());
+}
+
+// Replay files
+
+FString UPlayerInputDebuggerLibrary::GetInputRecordingDirectory()
+{
+	return FPaths::ConvertRelativePathToFull(FInputReplayService::GetDefaultRecordingDirectory());
+}
+
+TArray<FString> UPlayerInputDebuggerLibrary::ListInputRecordings(const FString& Directory)
+{
+	const FString SearchDirectory = Directory.IsEmpty() ? GetInputRecordingDirectory() : FPaths::ConvertRelativePathToFull(Directory);
+
+	TArray<FString> FileNames;
+	IFileManager::Get().FindFiles(FileNames, *SearchDirectory, TEXT("jsonl"));
+
+	TArray<TPair<FDateTime, FString>> Recordings;
+	Recordings.Reserve(FileNames.Num());
+	for (const FString& FileName : FileNames)
+	{
+		FString FullPath = FPaths::Combine(SearchDirectory, FileName);
+		const FDateTime TimeStamp = IFileManager::Get().GetTimeStamp(*FullPath);
+		Recordings.Emplace(TimeStamp, MoveTemp(FullPath));
+	}
+	Recordings.Sort([](const TPair<FDateTime, FString>& A, const TPair<FDateTime, FString>& B)
+	{
+		return A.Key > B.Key;
+	});
+
+	TArray<FString> Result;
+	Result.Reserve(Recordings.Num());
+	for (TPair<FDateTime, FString>& Recording : Recordings)
+	{
+		Result.Add(MoveTemp(Recording.Value));
+	}
+	return Result;
+}
+
+bool UPlayerInputDebuggerLibrary::LoadInputReplayFile(const FString& FilePath, FPlayerInputReplayFile& OutFile)
+{
+	using namespace UE::PlayerInputDebugger::Scripting;
+
+	const FString ResolvedPath = Private::ResolveReplayFilePathForRead(FilePath);
+
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *ResolvedPath))
+	{
+		UE_LOGF(LogPlayerInputDebuggerScripting, Warning, "Could not read input replay file '%ls'.", *ResolvedPath);
+		return false;
+	}
+
+	int32 LineIndex = 0;
+	while (LineIndex < Lines.Num() && Lines[LineIndex].TrimStartAndEnd().IsEmpty())
+	{
+		++LineIndex;
+	}
+
+	FInputReplayFileHeader Header;
+	if (LineIndex >= Lines.Num() || !UE::InputReplay::TryParseHeaderLine(Lines[LineIndex], Header))
+	{
+		UE_LOGF(LogPlayerInputDebuggerScripting, Warning, "'%ls' has no valid input replay header (unsupported version or not a recording).", *ResolvedPath);
+		return false;
+	}
+
+	FPlayerInputReplayFile File;
+	File.Header = ToScriptHeader(Header);
+	File.Events.Reserve(Lines.Num() - LineIndex - 1);
+	for (++LineIndex; LineIndex < Lines.Num(); ++LineIndex)
+	{
+		const FString& Line = Lines[LineIndex];
+		if (Line.TrimStartAndEnd().IsEmpty())
+		{
+			continue;
+		}
+
+		FInputReplayEvent Event;
+		if (UE::InputReplay::TryParseEventLine(Line, Event))
+		{
+			File.Events.Add(ToScriptEvent(Event));
+		}
+		else
+		{
+			++File.SkippedLineCount;
+		}
+	}
+
+	OutFile = MoveTemp(File);
+	return true;
+}
+
+FPlayerInputDebuggerCommandResult UPlayerInputDebuggerLibrary::SaveInputReplayFile(const FString& FilePath, const FPlayerInputReplayFile& File)
+{
+	using namespace UE::PlayerInputDebugger::Scripting;
+
+	FString Contents = UE::InputReplay::HeaderToJsonLine(FromScriptHeader(File.Header));
+	Contents += TEXT("\n");
+	for (int32 Index = 0; Index < File.Events.Num(); ++Index)
+	{
+		FInputReplayEvent Event;
+		if (!FromScriptEvent(File.Events[Index], Event))
+		{
+			return Private::MakeResult(false, FString::Printf(TEXT("Event %d has an invalid Type or TimeSeconds (TimeSeconds must be finite and >= 0)."), Index));
+		}
+		Contents += UE::InputReplay::EventToJsonLine(Event);
+		Contents += TEXT("\n");
+	}
+
+	const FString ResolvedPath = Private::ResolveReplayFilePathForWrite(FilePath);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(ResolvedPath), true);
+	if (!FFileHelper::SaveStringToFile(Contents, *ResolvedPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		return Private::MakeResult(false, FString::Printf(TEXT("Could not write '%s'."), *ResolvedPath));
+	}
+	return Private::MakeResult(true, ResolvedPath);
+}
+
+bool UPlayerInputDebuggerLibrary::ParseInputReplayLine(const FString& Line, FPlayerInputReplayEvent& OutEvent)
+{
+	FString EventLine = Line.TrimStart();
+	if (!EventLine.RemoveFromStart(TEXT("[REC] ")))
+	{
+		EventLine.RemoveFromStart(TEXT("[PLAY] "));
+	}
+
+	FInputReplayEvent Event;
+	if (!UE::InputReplay::TryParseEventLine(EventLine, Event))
+	{
+		return false;
+	}
+	OutEvent = UE::PlayerInputDebugger::Scripting::ToScriptEvent(Event);
+	return true;
+}
+
+bool UPlayerInputDebuggerLibrary::RefreshInputReplayEventText(const FPlayerInputReplayEvent& Event, FPlayerInputReplayEvent& OutEvent)
+{
+	using namespace UE::PlayerInputDebugger::Scripting;
+
+	FInputReplayEvent EngineEvent;
+	if (!FromScriptEvent(Event, EngineEvent))
+	{
+		return false;
+	}
+	OutEvent = ToScriptEvent(EngineEvent);
+	return true;
+}

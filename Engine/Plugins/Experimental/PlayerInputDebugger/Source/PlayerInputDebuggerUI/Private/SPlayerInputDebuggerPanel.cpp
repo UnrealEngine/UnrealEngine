@@ -3,7 +3,7 @@
 #include "SPlayerInputDebuggerPanel.h"
 
 #include "IInputDebugSession.h"
-#include "InputDebugInstanceDiscovery.h"
+#include "PlayerInputDebuggerModel.h"
 #include "SEnhancedInputTab.h"
 #include "SGlobalInputInfoSection.h"
 #include "SInputDevicesTab.h"
@@ -73,7 +73,6 @@ namespace PlayerInputDebuggerEndpoint
 void SPlayerInputDebuggerPanel::Construct(const FArguments& InArgs)
 {
 	Extensions = InArgs._Extensions;
-	bAutoConnectToLocalInstance = InArgs._bAutoConnectToLocalInstance;
 
 	// Build the tab content widgets up front so we can pass them into
 	// the spawner lambdas and connect/disconnect sessions on all of them.
@@ -249,19 +248,41 @@ void SPlayerInputDebuggerPanel::Construct(const FArguments& InArgs)
 		]
 	];
 
-	Discovery = MakeShared<FInputDebugInstanceDiscovery>();
-	Discovery->OnInstancesChanged().AddSP(this, &SPlayerInputDebuggerPanel::OnDiscoveredInstancesChanged);
-	Discovery->Initialize();
+	FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
+	Model.OnInstancesChanged().AddSP(this, &SPlayerInputDebuggerPanel::OnDiscoveredInstancesChanged);
+	Model.OnSessionChanged().AddSP(this, &SPlayerInputDebuggerPanel::OnModelSessionChanged);
+	Model.OnPlayerControllersChanged().AddSP(this, &SPlayerInputDebuggerPanel::OnPlayerControllersChanged);
+
+	OnDiscoveredInstancesChanged();
+	OnModelSessionChanged();
+	OnPlayerControllersChanged();
+
+	if (InArgs._bAutoConnectToLocalInstance)
+	{
+		bEnabledAutoConnect = true;
+		Model.AddAutoConnectRequest();
+	}
 }
 
 SPlayerInputDebuggerPanel::~SPlayerInputDebuggerPanel()
 {
-	DisconnectSession();
-
-	if (Discovery.IsValid())
+	// Closing the debugger removes the capture overhead it caused, but a
+	// session a script opened on its own is left running.
+	if (FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet())
 	{
-		Discovery->Shutdown();
-		Discovery.Reset();
+		Model->OnInstancesChanged().RemoveAll(this);
+		Model->OnSessionChanged().RemoveAll(this);
+		Model->OnPlayerControllersChanged().RemoveAll(this);
+		if (bEnabledAutoConnect)
+		{
+			Model->RemoveAutoConnectRequest();
+		}
+		// Keep an auto-connected session when a script still wants auto-connect.
+		const bool bAutoConnected = bEnabledAutoConnect && Model->IsSessionFromAutoConnect() && !Model->IsAutoConnectToLocalInstanceEnabled();
+		if (bConnectedSession || bAutoConnected)
+		{
+			Model->Disconnect();
+		}
 	}
 
 	if (TabManager.IsValid())
@@ -421,10 +442,7 @@ TSharedRef<SWidget> SPlayerInputDebuggerPanel::MakeConnectionBar()
 			.ToolTipText(LOCTEXT("RefreshInstancesTooltip", "Ping for running instances now"))
 			.OnClicked_Lambda([this]() -> FReply
 			{
-				if (Discovery.IsValid())
-				{
-					Discovery->RefreshNow();
-				}
+				FPlayerInputDebuggerModel::Get().RefreshInstances();
 				return FReply::Handled();
 			})
 			[
@@ -441,10 +459,10 @@ TSharedRef<SWidget> SPlayerInputDebuggerPanel::MakeConnectionBar()
 		[
 			SNew(SButton)
 			.Text(LOCTEXT("DisconnectBtn", "Disconnect"))
-			.IsEnabled_Lambda([this]() { return Session.IsValid(); })
+			.IsEnabled_Lambda([this]() { return GetSession().IsValid(); })
 			.OnClicked_Lambda([this]() -> FReply
 			{
-				DisconnectSession();
+				FPlayerInputDebuggerModel::Get().Disconnect();
 				return FReply::Handled();
 			})
 		]
@@ -555,7 +573,7 @@ TSharedRef<SWidget> SPlayerInputDebuggerPanel::MakeConsoleBar()
 		[
 			SAssignNew(ConsoleInput, SEditableTextBox)
 			.HintText(LOCTEXT("ConsoleHint", "Console command to run on the connected instance"))
-			.IsEnabled_Lambda([this]() { return Session.IsValid() && Session->GetState() == EInputDebugSessionState::Connected; })
+			.IsEnabled_Lambda([this]() { return GetSession().IsValid() && GetSession()->GetState() == EInputDebugSessionState::Connected; })
 			.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type CommitType)
 			{
 				if (CommitType == ETextCommit::OnEnter)
@@ -573,7 +591,7 @@ TSharedRef<SWidget> SPlayerInputDebuggerPanel::MakeConsoleBar()
 			SNew(SButton)
 			.Text(LOCTEXT("ConsoleSendBtn", "Run"))
 			.ToolTipText(LOCTEXT("ConsoleSendTooltip", "Run this console command on the connected instance."))
-			.IsEnabled_Lambda([this]() { return Session.IsValid() && Session->GetState() == EInputDebugSessionState::Connected; })
+			.IsEnabled_Lambda([this]() { return GetSession().IsValid() && GetSession()->GetState() == EInputDebugSessionState::Connected; })
 			.OnClicked_Lambda([this]() -> FReply
 			{
 				SubmitConsoleCommand();
@@ -584,7 +602,7 @@ TSharedRef<SWidget> SPlayerInputDebuggerPanel::MakeConsoleBar()
 
 void SPlayerInputDebuggerPanel::SubmitConsoleCommand()
 {
-	if (!ConsoleInput.IsValid() || !Session.IsValid())
+	if (!ConsoleInput.IsValid() || !GetSession().IsValid())
 	{
 		return;
 	}
@@ -595,7 +613,7 @@ void SPlayerInputDebuggerPanel::SubmitConsoleCommand()
 		return;
 	}
 
-	Session->ExecuteConsoleCommand(Command);
+	GetSession()->ExecuteConsoleCommand(Command);
 	ConsoleInput->SetText(FText::GetEmpty());
 	// Keep focus so the user can fire several commands in a row.
 	FSlateApplication::Get().SetKeyboardFocus(ConsoleInput);
@@ -605,27 +623,26 @@ void SPlayerInputDebuggerPanel::OnDiscoveredInstancesChanged()
 {
 	InstanceOptions.Reset();
 
-	for (const FInputDebugInstanceDiscovery::FInstanceEntry& Entry : Discovery->GetInstances())
+	for (const FPlayerInputDebuggerInstance& Instance : FPlayerInputDebuggerModel::Get().GetInstances())
 	{
 		TSharedPtr<FInstanceOption> Option = MakeShared<FInstanceOption>();
-		Option->Info = Entry.Info;
-		Option->ServiceAddress = Entry.ServiceAddress;
-		Option->bIsThisProcess = Entry.IsThisProcess();
+		Option->Info = Instance.Info;
+		Option->bIsThisProcess = Instance.bIsThisProcess;
 
 		// Platform, config, and target type (target type omitted for older
 		// instances that predate the TargetType field).
-		FString Details = Entry.Info.PlatformName + TEXT(", ") + Entry.Info.BuildConfiguration;
-		if (!Entry.Info.TargetType.IsEmpty())
+		FString Details = Instance.Info.PlatformName + TEXT(", ") + Instance.Info.BuildConfiguration;
+		if (!Instance.Info.TargetType.IsEmpty())
 		{
-			Details += TEXT(", ") + Entry.Info.TargetType;
+			Details += TEXT(", ") + Instance.Info.TargetType;
 		}
 
 		Option->DisplayName = FText::Format(
 			Option->bIsThisProcess
 				? LOCTEXT("InstanceEntryLocalFmt", "{0} — {1} ({2}) [this process]")
 				: LOCTEXT("InstanceEntryFmt", "{0} — {1} ({2})"),
-			FText::FromString(Entry.Info.InstanceName),
-			FText::FromString(Entry.Info.ProjectName),
+			FText::FromString(Instance.Info.InstanceName),
+			FText::FromString(Instance.Info.ProjectName),
 			FText::FromString(Details));
 		InstanceOptions.Add(MoveTemp(Option));
 	}
@@ -634,99 +651,40 @@ void SPlayerInputDebuggerPanel::OnDiscoveredInstancesChanged()
 	{
 		InstanceCombo->RefreshOptions();
 	}
-
-	if (bAutoConnectToLocalInstance && !Session.IsValid())
-	{
-		for (const TSharedPtr<FInstanceOption>& Option : InstanceOptions)
-		{
-			if (Option->bIsThisProcess)
-			{
-				ConnectToInstance(*Option);
-				break;
-			}
-		}
-	}
 }
 
-void SPlayerInputDebuggerPanel::ConnectToInstance(const FInstanceOption& Option)
+const TSharedPtr<IInputDebugSession>& SPlayerInputDebuggerPanel::GetSession() const
 {
-	DisconnectSession();
+	// TryGet: attributes can still be evaluated after the model's Shutdown(), and Get() would recreate it.
+	static const TSharedPtr<IInputDebugSession> NoSession;
+	const FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet();
+	return Model ? Model->GetSession() : NoSession;
+}
 
-	Session = UE::PlayerInputDebugger::CreateMessageBusSession(Option.Info, Option.ServiceAddress);
-	ConnectedInstanceId = Option.Info.InstanceId;
+void SPlayerInputDebuggerPanel::OnModelSessionChanged()
+{
+	const TSharedPtr<IInputDebugSession>& Session = GetSession();
+	if (!Session.IsValid())
+	{
+		bConnectedSession = false;
+	}
 
-	SessionStateChangedHandle = Session->OnStateChanged().AddSP(this, &SPlayerInputDebuggerPanel::OnSessionStateChanged);
-	SessionPCsChangedHandle = Session->OnPlayerControllersChanged().AddSP(this, &SPlayerInputDebuggerPanel::OnPlayerControllersChanged);
-
-	PlayerInputEventsTab->SetSession(Session);
 	DevicesTab->SetSession(Session);
 	EnhancedInputTab->SetSession(Session);
 	ReplayTab->SetSession(Session);
 	GlobalInfoSection->SetSession(Session);
-
-	Session->Connect();
-}
-
-void SPlayerInputDebuggerPanel::DisconnectSession()
-{
-	if (!Session.IsValid())
-	{
-		return;
-	}
-
-	Session->OnStateChanged().Remove(SessionStateChangedHandle);
-	Session->OnPlayerControllersChanged().Remove(SessionPCsChangedHandle);
-	SessionStateChangedHandle.Reset();
-	SessionPCsChangedHandle.Reset();
-
-	if (PlayerInputEventsTab.IsValid())
-	{
-		PlayerInputEventsTab->SetSession(nullptr);
-	}
-	if (DevicesTab.IsValid())
-	{
-		DevicesTab->SetSession(nullptr);
-	}
-	if (EnhancedInputTab.IsValid())
-	{
-		EnhancedInputTab->SetSession(nullptr);
-	}
-	if (ReplayTab.IsValid())
-	{
-		ReplayTab->SetSession(nullptr);
-	}
-	if (GlobalInfoSection.IsValid())
-	{
-		GlobalInfoSection->SetSession(nullptr);
-	}
-
-	Session->Disconnect();
-	Session.Reset();
-	ConnectedInstanceId.Invalidate();
-
-	PCEntries.Reset();
-	SelectedPC.Reset();
-	if (PCCombo.IsValid())
-	{
-		PCCombo->RefreshOptions();
-	}
-}
-
-void SPlayerInputDebuggerPanel::OnSessionStateChanged()
-{
-	// Status text/color read the session live; nothing to cache here.
 }
 
 FText SPlayerInputDebuggerPanel::GetConnectionStatusText() const
 {
-	return Session.IsValid() ? Session->GetStatusText() : LOCTEXT("NoSession", "Not connected");
+	return GetSession().IsValid() ? GetSession()->GetStatusText() : LOCTEXT("NoSession", "Not connected");
 }
 
 FSlateColor SPlayerInputDebuggerPanel::GetConnectionStatusColor() const
 {
-	if (Session.IsValid())
+	if (GetSession().IsValid())
 	{
-		switch (Session->GetState())
+		switch (GetSession()->GetState())
 		{
 		case EInputDebugSessionState::Connected:  return FLinearColor(0.2f, 0.9f, 0.2f);
 		case EInputDebugSessionState::Connecting: return FLinearColor(0.9f, 0.9f, 0.2f);
@@ -741,12 +699,12 @@ FText SPlayerInputDebuggerPanel::GetCapabilityWarningText() const
 {
 	using namespace UE::PlayerInputDebugger;
 
-	if (!Session.IsValid() || Session->GetState() != EInputDebugSessionState::Connected)
+	if (!GetSession().IsValid() || GetSession()->GetState() != EInputDebugSessionState::Connected)
 	{
 		return FText::GetEmpty();
 	}
 
-	const uint32 Capabilities = Session->GetCapabilityFlags();
+	const uint32 Capabilities = GetSession()->GetCapabilityFlags();
 	TArray<FText> Warnings;
 	if (!(Capabilities & ECapability::SlateEvents))
 	{
@@ -773,16 +731,19 @@ TSharedRef<SWidget> SPlayerInputDebuggerPanel::MakeInstanceComboEntry(TSharedPtr
 
 void SPlayerInputDebuggerPanel::OnInstanceSelected(TSharedPtr<FInstanceOption> Option, ESelectInfo::Type SelectInfo)
 {
-	if (Option.IsValid() && Option->Info.InstanceId != ConnectedInstanceId)
+	FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
+	if (Option.IsValid() && Option->Info.InstanceId != Model.GetConnectedInstanceId())
 	{
-		ConnectToInstance(*Option);
+		bConnectedSession = Model.ConnectToInstance(Option->Info.InstanceId);
 	}
 }
 
 FText SPlayerInputDebuggerPanel::GetSelectedInstanceText() const
 {
-	if (Session.IsValid())
+	const FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet();
+	if (const TSharedPtr<IInputDebugSession>& Session = GetSession(); Session && Model)
 	{
+		const FGuid& ConnectedInstanceId = Model->GetConnectedInstanceId();
 		for (const TSharedPtr<FInstanceOption>& Option : InstanceOptions)
 		{
 			if (Option->Info.InstanceId == ConnectedInstanceId)
@@ -896,10 +857,7 @@ void SPlayerInputDebuggerPanel::AddDeviceEndpoint(FString DeviceName)
 	// than spamming failed host lookups.
 	if (PlayerInputDebuggerEndpoint::LooksLikeIPv4Literal(DeviceName))
 	{
-		if (Discovery.IsValid())
-		{
-			Discovery->AddStaticEndpointAsync(Endpoint);
-		}
+		FPlayerInputDebuggerModel::Get().AddStaticEndpoint(Endpoint);
 	}
 	else if (StaticEndpointInput.IsValid())
 	{
@@ -913,9 +871,9 @@ void SPlayerInputDebuggerPanel::CommitManualEndpoint()
 	if (StaticEndpointInput.IsValid())
 	{
 		const FString Endpoint = StaticEndpointInput->GetText().ToString().TrimStartAndEnd();
-		if (!Endpoint.IsEmpty() && Discovery.IsValid())
+		if (!Endpoint.IsEmpty())
 		{
-			Discovery->AddStaticEndpointAsync(Endpoint);
+			FPlayerInputDebuggerModel::Get().AddStaticEndpoint(Endpoint);
 			StaticEndpointInput->SetText(FText::GetEmpty());
 		}
 	}
@@ -927,10 +885,8 @@ void SPlayerInputDebuggerPanel::CommitManualEndpoint()
 
 void SPlayerInputDebuggerPanel::OnPlayerControllersChanged()
 {
-	const int32 PreviousSelection = SelectedPC.IsValid() ? SelectedPC->PlayerControllerId : INDEX_NONE;
-
 	PCEntries.Reset();
-	if (Session.IsValid())
+	if (const TSharedPtr<IInputDebugSession>& Session = GetSession())
 	{
 		for (const FInputDebugPlayerControllerInfo& Info : Session->GetPlayerControllers())
 		{
@@ -941,28 +897,6 @@ void SPlayerInputDebuggerPanel::OnPlayerControllersChanged()
 	if (PCCombo.IsValid())
 	{
 		PCCombo->RefreshOptions();
-	}
-
-	// Keep the previous selection when it still exists; otherwise pick the first
-	// local player controller (matching the capture service's default target).
-	TSharedPtr<FInputDebugPlayerControllerInfo> NewSelection;
-	for (const TSharedPtr<FInputDebugPlayerControllerInfo>& Entry : PCEntries)
-	{
-		if (PreviousSelection != INDEX_NONE && Entry->PlayerControllerId == PreviousSelection)
-		{
-			NewSelection = Entry;
-			break;
-		}
-		if (!NewSelection.IsValid() && Entry->bIsLocalController)
-		{
-			NewSelection = Entry;
-		}
-	}
-
-	SelectedPC = NewSelection;
-	if (Session.IsValid())
-	{
-		Session->SetTargetPlayerController(SelectedPC.IsValid() ? SelectedPC->PlayerControllerId : INDEX_NONE);
 	}
 }
 
@@ -985,18 +919,19 @@ TSharedRef<SWidget> SPlayerInputDebuggerPanel::MakePCComboEntry(TSharedPtr<FInpu
 
 void SPlayerInputDebuggerPanel::OnPCSelected(TSharedPtr<FInputDebugPlayerControllerInfo> Entry, ESelectInfo::Type SelectInfo)
 {
-	SelectedPC = Entry;
-	if (Session.IsValid())
-	{
-		Session->SetTargetPlayerController(Entry.IsValid() ? Entry->PlayerControllerId : INDEX_NONE);
-	}
+	FPlayerInputDebuggerModel::Get().SetTargetPlayerController(Entry.IsValid() ? Entry->PlayerControllerId : INDEX_NONE);
 }
 
 FText SPlayerInputDebuggerPanel::GetSelectedPCText() const
 {
-	if (SelectedPC.IsValid())
+	const FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet();
+	const int32 TargetId = Model ? Model->GetTargetPlayerController() : INDEX_NONE;
+	for (const TSharedPtr<FInputDebugPlayerControllerInfo>& Entry : PCEntries)
 	{
-		return FText::FromString(SelectedPC->DisplayName);
+		if (Entry->PlayerControllerId == TargetId)
+		{
+			return FText::FromString(Entry->DisplayName);
+		}
 	}
 	return LOCTEXT("NoPCSelected", "(no player controller)");
 }

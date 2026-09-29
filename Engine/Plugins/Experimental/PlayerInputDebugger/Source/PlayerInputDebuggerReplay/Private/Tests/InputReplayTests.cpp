@@ -586,6 +586,39 @@ bool FInputReplaySerializationRoundTripTest::RunTest(const FString& /*Parameters
 		}
 	}
 
+	// DeviceMappingChange
+	{
+		FInputEventDeviceMappingChange Original;
+		Original.InputDevice = FInputDeviceId::CreateFromInternalId(5);
+		Original.NewPlatformUser = FPlatformUserId::CreateFromInternalId(1);
+		Original.OldPlatformUser = FPlatformUserId::CreateFromInternalId(0);
+		Original.ConnectionState = EInputDeviceConnectionState::Connected;
+		// Above 2^53: would lose precision if serialized as a JSON number.
+		Original.ConsumerSequence = 0x0123456789ABCDEFull;
+		FInputReplayEvent Event;
+		Event.Payload.Set<FInputEventDeviceMappingChange>(Original);
+		if (const FInputEventDeviceMappingChange* Result = RoundTrip<FInputEventDeviceMappingChange>(*this, TEXT("DeviceMappingChange"), Event, Parsed))
+		{
+			TestTrue(TEXT("DeviceMappingChange: InputDevice"), Result->InputDevice == Original.InputDevice);
+			TestTrue(TEXT("DeviceMappingChange: NewPlatformUser"), Result->NewPlatformUser == Original.NewPlatformUser);
+			TestTrue(TEXT("DeviceMappingChange: OldPlatformUser"), Result->OldPlatformUser == Original.OldPlatformUser);
+			TestTrue(TEXT("DeviceMappingChange: ConnectionState"), Result->ConnectionState == Original.ConnectionState);
+			TestTrue(TEXT("DeviceMappingChange: ConsumerSequence"), Result->ConsumerSequence == Original.ConsumerSequence);
+		}
+	}
+
+	// Flush
+	{
+		FInputEventFlush Original;
+		Original.Reason = EInputFlushReason::WindowDeactivated;
+		FInputReplayEvent Event;
+		Event.Payload.Set<FInputEventFlush>(Original);
+		if (const FInputEventFlush* Result = RoundTrip<FInputEventFlush>(*this, TEXT("Flush"), Event, Parsed))
+		{
+			TestTrue(TEXT("Flush: Reason"), Result->Reason == Original.Reason);
+		}
+	}
+
 	// Header round-trip
 	{
 		FInputReplayFileHeader Header;
@@ -622,6 +655,11 @@ bool FInputReplaySerializationRoundTripTest::RunTest(const FString& /*Parameters
 		TestFalse(TEXT("Malformed: unknown event type rejected"), UE::InputReplay::TryParseEventLine(TEXT("{\"T\":1.0,\"E\":\"WarpDrive\"}"), Unused));
 		TestFalse(TEXT("Malformed: object without E rejected"), UE::InputReplay::TryParseEventLine(TEXT("{\"T\":1.0}"), Unused));
 		TestFalse(TEXT("Malformed: empty line rejected"), UE::InputReplay::TryParseEventLine(FString(), Unused));
+		TestFalse(TEXT("Malformed: infinite time rejected"), UE::InputReplay::TryParseEventLine(TEXT("{\"T\":1e999,\"E\":\"Flush\"}"), Unused));
+		TestFalse(TEXT("Malformed: negative time rejected"), UE::InputReplay::TryParseEventLine(TEXT("{\"T\":-1.0,\"E\":\"Flush\"}"), Unused));
+		TestFalse(TEXT("Malformed: out-of-range Flush Reason rejected"), UE::InputReplay::TryParseEventLine(TEXT("{\"T\":1.0,\"E\":\"Flush\",\"Reason\":99}"), Unused));
+		TestFalse(TEXT("Malformed: out-of-range DeviceMapping State rejected"), UE::InputReplay::TryParseEventLine(TEXT("{\"T\":1.0,\"E\":\"DeviceMapping\",\"State\":99}"), Unused));
+		TestTrue(TEXT("Well-formed Flush line parses"), UE::InputReplay::TryParseEventLine(TEXT("{\"T\":1.0,\"E\":\"Flush\",\"Reason\":0}"), Unused));
 
 		FInputReplayFileHeader UnusedHeader;
 		TestFalse(TEXT("Header: event line rejected as header"), UE::InputReplay::TryParseHeaderLine(TEXT("{\"E\":\"KeyUp\"}"), UnusedHeader));
