@@ -28,6 +28,8 @@ public class AdvancedWidgets : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
 			PrivateDependencyModuleNames.Add("PropertyEditor");
+			// Type names shown to designers come from the K2 schema so they match the Blueprint type picker.
+			PrivateDependencyModuleNames.Add("BlueprintGraph");
 		}
 
 		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;

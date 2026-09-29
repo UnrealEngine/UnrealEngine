@@ -12,6 +12,11 @@ class STextBlock;
 namespace UE::PropertyViewer
 {
 
+#if WITH_EDITORONLY_DATA
+/** Names a property using the Blueprint pin type terminology used by the type picker. */
+ADVANCEDWIDGETS_API FString GetDisplayTypeName(const FProperty* Property);
+#endif
+
 /** */
 class SFieldName : public SCompoundWidget
 {

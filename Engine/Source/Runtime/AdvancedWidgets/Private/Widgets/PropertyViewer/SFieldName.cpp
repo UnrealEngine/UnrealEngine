@@ -5,6 +5,9 @@
 #include "Application/SlateApplicationBase.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Class.h"
+#if WITH_EDITOR
+#include "EdGraphSchema_K2.h"
+#endif
 #include "Widgets/PropertyViewer/SFieldIcon.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
@@ -180,13 +183,35 @@ void SFieldName::SetHighlightText(TAttribute<FText> InHighlightText)
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+FString GetDisplayTypeName(const FProperty* Property)
+{
+	if (Property == nullptr)
+	{
+		return FString();
+	}
+
+#if WITH_EDITOR
+	FEdGraphPinType PinType;
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	if (Schema != nullptr && Schema->ConvertPropertyToPinType(Property, PinType))
+	{
+		return UEdGraphSchema_K2::TypeToText(PinType).ToString();
+	}
+#endif
+
+	FString ExtendedTypeText;
+	const FString TypeText = Property->GetCPPType(&ExtendedTypeText);
+	return TypeText + ExtendedTypeText;
+}
+#endif // WITH_EDITORONLY_DATA
 FText SFieldName::GetToolTipText() const
 {
 #if WITH_EDITORONLY_DATA
 	if (FProperty* PropertyPtr = Field.Get<FProperty>())
 	{
 		const FText Detail = FText::FormatOrdered(LOCTEXT("PropertyTooltip", "Property: {0} {1}")
-			, FText::FromString(PropertyPtr->GetCPPType())
+			, FText::FromString(GetDisplayTypeName(PropertyPtr))
 			, FText::FromString(PropertyPtr->GetName()));
 		// Prepend the doc comment only when present, otherwise the tooltip starts with a blank line.
 		const FText Doc = PropertyPtr->GetToolTipText();
@@ -197,7 +222,7 @@ FText SFieldName::GetToolTipText() const
 		const FProperty* ReturnType = FunctionPtr->GetReturnProperty();
 		const FText Detail = FText::FormatOrdered(LOCTEXT("FunctionTooltip", "Function: {0}\nReturns: {1}")
 			, FText::FromString(FunctionPtr->GetName())
-			, (ReturnType ? FText::FromString(ReturnType->GetCPPType()) : FText::GetEmpty()));
+			, (ReturnType ? FText::FromString(GetDisplayTypeName(ReturnType)) : FText::GetEmpty()));
 		const FText Doc = FunctionPtr->GetToolTipText();
 		return Doc.IsEmpty() ? Detail : FText::FormatOrdered(LOCTEXT("DocAndDetail", "{0}\n{1}"), Doc, Detail);
 	}

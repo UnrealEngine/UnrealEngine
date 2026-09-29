@@ -4,6 +4,7 @@
 
 #include "Bindings/MVVMBindingHelper.h"
 #include "SMVVMFieldIcon.h"
+#include "Widgets/PropertyViewer/SFieldName.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -44,7 +45,7 @@ FString GetFunctionSignature(const UFunction* Function)
 	const FProperty* ReturnProperty = BindingHelper::GetReturnProperty(Function);
 	if (ReturnProperty != nullptr)
 	{
-		Signature << ReturnProperty->GetCPPType();
+		Signature << UE::PropertyViewer::GetDisplayTypeName(ReturnProperty);
 	}
 	else
 	{
@@ -59,7 +60,7 @@ FString GetFunctionSignature(const UFunction* Function)
 	Signature << FString::JoinBy(Arguments, TEXT(", "), 
 		[](const FProperty* Property)
 		{
-			return Property->GetCPPType();
+			return UE::PropertyViewer::GetDisplayTypeName(Property);
 		}
 	);
 
@@ -87,7 +88,7 @@ FText GetPathToolTip(TConstArrayView<FMVVMConstFieldVariant> Path)
 		{
 			LastToolTip = LastField.GetProperty()->GetToolTipText();
 			LastType = FText::Format(LOCTEXT("PropertyFormat", "Property: {0} {1}"),
-				FText::FromString(LastField.GetProperty()->GetCPPType()),
+				FText::FromString(UE::PropertyViewer::GetDisplayTypeName(LastField.GetProperty())),
 				FText::FromString(LastField.GetProperty()->GetName())
 			);
 		}
