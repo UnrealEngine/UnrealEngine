@@ -24,6 +24,25 @@ public:
 	/** Remap a given key to something else if necessary. */
 	inline static FKey RemapKey(FKey Key) { return Key; }
 
+	/**
+	 * Build the table that maps keys from their US-QWERTY physical positions to the keys at the same
+	 * physical positions on the current OS keyboard layout.
+	 */
+	inline static bool BuildKeyRemapTableFromUSToCurrentKeyboardLayout(TMap<FKey, FKey>& OutRemapTable)
+	{
+		OutRemapTable.Reset();
+		return false;
+	}
+
+	/**
+	 * Identifier of the OS keyboard layout that is active, in the platform's own notation. Empty when the
+	 * platform has no concept of a switchable layout.
+	 */
+	inline static FString GetCurrentKeyboardLayoutId()
+	{
+		return FString();
+	}
+
 	static FKey GetGamepadAcceptKey()
 	{
 		return EKeys::Gamepad_FaceButton_Bottom;
