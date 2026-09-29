@@ -209,7 +209,7 @@ static void SetAmbientLightingVolumeInstanceConstants(FAmbientLightingVolumeUnif
 	check(InstanceCount <= ALV_MAX_INSTANCE_COUNT);
 	const uint32 ValidBytes = InstanceCount * sizeof(FAmbientLightingVolumeGPUInstanceData);
 	uint8* Dest = reinterpret_cast<uint8*>(OutUniformParameters.AmbientLightingVolumeInstances.GetData());
-	if (ValidBytes > 0)
+	if (ValidBytes > 0 && InstanceData!=nullptr)
 	{
 		FMemory::Memcpy(Dest, InstanceData, ValidBytes);
 	}
