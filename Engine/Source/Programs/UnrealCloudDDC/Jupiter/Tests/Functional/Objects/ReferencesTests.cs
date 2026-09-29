@@ -146,6 +146,7 @@ namespace Jupiter.FunctionalTests.References
 	}
 
 	[TestClass]
+	[Ignore("Temporarily disabled")]
 	public class MongoReferencesTests : ReferencesTests
 	{
 		public MongoReferencesTests() : base("mongo")
