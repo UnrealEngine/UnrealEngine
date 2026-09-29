@@ -45,8 +45,8 @@ namespace UE::UAF
 		UE_API void SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewChild);
 
 		// Empties the child slot, leaving the modifier with no pose to wrap
-		// Only for a modifier whose owner detaches it from the graph when it wraps nothing. A modifier that
-		// stays in the graph must use SetChild instead, so its AnimOp always reads a pose.
+		// Only for a modifier that leaves the graph before the next update, such as one its owner detaches or
+		// destroys. A modifier that stays in the graph must use SetChild instead, so its AnimOp always reads a pose.
 		UE_API void ClearChild();
 
 	private:
