@@ -1200,9 +1200,11 @@ public:
 	 * Filtered accessor to retrieve all elements of a given type with order or filtering
 	 * @param bTraverse Returns the elements in order of a depth first traversal
 	 * @param bIgnoreInactiveRelations Ignores zero-weight parent-child relationships
+	 * @param bInitial If set to true the initial parent weights decide which relationships are active,
+	 * so the order doesn't change when a parent is switched at runtime (for example by a space switch)
 	 */
 	template<typename T>
-	TArray<T*> GetElementsOfType(bool bTraverse, bool bIgnoreInactiveRelations = false) const
+	TArray<T*> GetElementsOfType(bool bTraverse, bool bIgnoreInactiveRelations = false, bool bInitial = false) const
 	{
 		TArray<T*> Results;
 
@@ -1227,7 +1229,7 @@ public:
 					   ElementVisited[InElement->GetIndex()] = true;
 				   }
 				}
-			}, true, bIgnoreInactiveRelations);
+			}, true, bIgnoreInactiveRelations, bInitial);
 		}
 		else
 		{
@@ -3795,9 +3797,10 @@ public:
 	 * Returns the child elements of a given element key
 	 * @param InElement The element to retrieve the children for
 	 * @param bRecursive If set to true grand-children will also be returned etc
+	 * @param bInitial If set to true the initial parent weights decide which children are active
 	 * @return Returns the child elements
 	 */
-	UE_API FRigBaseElementChildrenArray GetActiveChildren(const FRigBaseElement* InElement, bool bRecursive = false) const;
+	UE_API FRigBaseElementChildrenArray GetActiveChildren(const FRigBaseElement* InElement, bool bRecursive = false, bool bInitial = false) const;
 
 	/**
 	 * Returns the child elements of a given element index
@@ -4306,17 +4309,19 @@ public:
 	 * @param InElement The element to start the traversal at
 	 * @param bTowardsChildren If set to true the traverser walks downwards (towards the children), otherwise upwards (towards the parents)
 	 * @param PerElementFunction The function to call for each visited element
-	 * @param bIgnoreInactiveRelations If set to true the traverser ignores zero-weight parent-child relationships 
+	 * @param bIgnoreInactiveRelations If set to true the traverser ignores zero-weight parent-child relationships
+	 * @param bInitial If set to true the initial parent weights decide which relationships are inactive
 	 */
-	UE_API void Traverse(FRigBaseElement* InElement, bool bTowardsChildren, const TFunction<void(FRigBaseElement*, bool& /* continue */)>& PerElementFunction, bool bIgnoreInactiveRelations = false) const;
+	UE_API void Traverse(FRigBaseElement* InElement, bool bTowardsChildren, const TFunction<void(FRigBaseElement*, bool& /* continue */)>& PerElementFunction, bool bIgnoreInactiveRelations = false, bool bInitial = false) const;
 
 	/**
 	 * Helper function to traverse the hierarchy from the root
 	 * @param PerElementFunction The function to call for each visited element
 	 * @param bTowardsChildren If set to true the traverser walks downwards (towards the children), otherwise upwards (towards the parents)
-	 * @param bIgnoreInactiveRelations If set to true the traverser ignores zero-weight parent-child relationships 
+	 * @param bIgnoreInactiveRelations If set to true the traverser ignores zero-weight parent-child relationships
+	 * @param bInitial If set to true the initial parent weights decide which relationships are inactive
 	 */
-	UE_API void Traverse(const TFunction<void(FRigBaseElement*, bool& /* continue */)>& PerElementFunction, bool bTowardsChildren = true, bool bIgnoreInactiveRelations = false) const;
+	UE_API void Traverse(const TFunction<void(FRigBaseElement*, bool& /* continue */)>& PerElementFunction, bool bTowardsChildren = true, bool bIgnoreInactiveRelations = false, bool bInitial = false) const;
 
 	/**
 	 * Returns the first currently resolved target for given connector key

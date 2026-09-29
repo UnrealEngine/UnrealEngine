@@ -3641,7 +3641,7 @@ void UControlRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls
 		return;
 	}
 
-	SortedControls = DynamicHierarchy->GetElementsOfType<FRigControlElement>(true, true);
+	SortedControls = DynamicHierarchy->GetElementsOfType<FRigControlElement>(true, true, true);
 }
 
 const FRigInfluenceMap* UControlRig::FindInfluenceMap(const FName& InEventName)
