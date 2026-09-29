@@ -1400,14 +1400,12 @@ struct MIR::Internal::FModuleAnalyzer
 	//
 	// Commit path (all deps resolved): pops the entry, then for the components newly added in this iteration:
 	//   - propagates dependency graph properties into the consumer's Linkage[EntryPoint].GraphProperties.
-	//   - bumps each dependency's Linkage[EntryPoint].NumUsers by one per emitted use edge.
 //   - runs PreAnalyze() and Analyze() once per value and AnalyzeInStage() once per (value, stage).
 	//   - folds the visited components into this value's live mask in this entry point.
 	//
 	// Per-iteration accounting: aggregate Composite (and other HasPerComponentUses kinds) re-contributes uses on
 	// every iteration that adds new components, while fixed-arity kinds contribute exactly once on their first
-	// iteration, so the sum across iterations equals one full walk over the consumer's final LiveComponentMask,
-	// which is what the link step replays.
+	// iteration.
 	void AnalyzeTopDependency(TArray<TPair<MIR::FValue*, MIR::FComponentMask>>& DependencyStack, int32 EntryPointIndex)
 	{
 		// Returns the components of Value that the analysis pass has already covered, accounting for non-instructions
@@ -1508,12 +1506,7 @@ struct MIR::Internal::FModuleAnalyzer
 		// a graph that would have otherwise been valid with more granular analysis.
 		if (AllComponentsVisited == 0 || TopValue->HasPerComponentUses())
 		{
-			// A Nop's uses are analyzed but never evaluated, so its edges must not be counted here.
-			// Analyze the subgraph, but don't count the edge.
-			const bool bTopIsNop = TopValue->As<MIR::FNop>() != nullptr;
-
-			// Propagate the graph properties from the use components we haven't seen yet and
-			// increment each use users counter (necessary for accurate instruction linking).
+			// Propagate the graph properties from the use components we haven't seen yet.
 			MIR::EGraphProperties Properties = MIR::EGraphProperties::None;
 			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 			{
@@ -1533,15 +1526,6 @@ struct MIR::Internal::FModuleAnalyzer
 
 				// Propagate the graph properties from the use.
 				Properties |= UseValue->GetAccumulatedGraphProperties(EntryPointIndex);
-
-				// Update the number of users the use has, if it's an instruction.
-				if (!bTopIsNop)
-				{
-					if (MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue))
-					{
-						UseInstr->Linkage[EntryPointIndex].NumUsers += 1;
-					}
-				}
 			}
 			if (TopInstr)
 			{
@@ -1595,7 +1579,6 @@ struct MIR::Internal::FModuleAnalyzer
 	//
 	// Per (instruction, entry point) it records:
 	//   - LiveComponentMask  : the union of bits any consumer demanded.
-	//   - NumUsers           : edge count the link step will tick down via NumProcessedUsers.
 	//   - GraphProperties    : OR-merge of dependency-side graph properties (PixelStageOnly, ReadsPixelNormal, ...).
 	//
 	// It also runs the per-kind analyzer hooks: PreAnalyze() and Analyze() once per value (across all entry points) and
@@ -2329,6 +2312,66 @@ struct MIR::Internal::FModuleAnalyzer
 		return Module->IsValid();
 	}
 
+	// Counts Linkage[EntryPoint].NumUsers for every instruction reachable from the entry point outputs, walking the graph exactly as 
+	// Step_LinkInstructions does: Used in the entry point stage, filtered by the consumer's live components, never through a Nop. 
+	// The link step places an instruction once NumProcessedUsers reaches NumUsers, so both must see the same edges.
+	void CountLiveInstructionUsers(int32 InEntryPointIndex)
+	{
+		MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(InEntryPointIndex);
+
+		TArray<MIR::FInstruction*> InstructionStack;
+		TSet<MIR::FInstruction*> Visited;
+
+		// Resets the counters of an instruction the first time it is reached and schedules it for walking.
+		auto Visit = [&](MIR::FInstruction* Instr)
+		{
+			bool bAlreadyVisited = false;
+			Visited.Add(Instr, &bAlreadyVisited);
+			if (!bAlreadyVisited)
+			{
+				Instr->Linkage[InEntryPointIndex].NumUsers = 0;
+				Instr->Linkage[InEntryPointIndex].NumProcessedUsers = 0;
+				InstructionStack.Push(Instr);
+			}
+		};
+
+		for (MIR::FValue* Output : EntryPoint.Outputs)
+		{
+			if (Output->Kind != MIR::EValueKind::VK_Nop)
+			{
+				if (MIR::FInstruction* Instr = MIR::AsInstruction(Output))
+				{
+					Visit(Instr);
+				}
+			}
+		}
+
+		while (!InstructionStack.IsEmpty())
+		{
+			MIR::FInstruction* Instr = InstructionStack.Pop();
+
+			// NOP instructions uses are only analyzed but not evaluated, and are not linked. Don't count them.
+			if (Instr->As<MIR::FNop>())
+			{
+				continue;
+			}
+
+			const MIR::FComponentMask LiveMask = Instr->Linkage[InEntryPointIndex].LiveComponentMask;
+			TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesInStage(EntryPoint.Stage);
+			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+			{
+				MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
+				if (!UseInstr || Instr->GetMaskReadFromUse(UseIndex, LiveMask) == 0)
+				{
+					continue;
+				}
+
+				Visit(UseInstr);
+				++UseInstr->Linkage[InEntryPointIndex].NumUsers;
+			}
+		}
+	}
+
 	// The IR graph has now been been fully produced and is valid. Proceed to link instructions together,
 	// placing each instruction into its own parent block. This is done in a way to put instructions in the
 	// narrowest possible scope that still puts them in an execution order that will occur after its dependencies
@@ -2342,6 +2385,8 @@ struct MIR::Internal::FModuleAnalyzer
 		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
 		{
 			FMemMark MemMark { FMemStack::Get() };
+
+			CountLiveInstructionUsers(EntryPointIndex);
 
 			// This function walks the instruction graph and puts each instruction into the inner most possible block.
 			InstructionStack.Reset();
@@ -2377,9 +2422,8 @@ struct MIR::Internal::FModuleAnalyzer
 					continue;
 				}
 
-				// Walk the actual uses for this instruction's live components. The analyzer bumped NumUsers across
-				// iterations using the same component-mask filter, so the totals match and NumProcessedUsers reaches
-				// NumUsers exactly when the dep is fully consumed.
+				// Walk the actual uses for this instruction's live components. CountLiveInstructionUsers counted NumUsers
+				// with the same walk, so NumProcessedUsers reaches NumUsers exactly when the dep is fully consumed.
 				const MIR::FComponentMask LiveMask = Instr->Linkage[EntryPointIndex].LiveComponentMask;
 				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesInStage(EntryPoint.Stage);
 				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
