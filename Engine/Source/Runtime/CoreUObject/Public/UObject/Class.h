@@ -5352,6 +5352,27 @@ private:
 	bool ShouldDiscardCurrentValue(UObject* SubObjectTemplate, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags) const;
 
 	/**
+	 * Determines if the current value of a property should be duplicated in favor of instancing a new object based on the source archetype.
+	 *
+	 * @param	CurrentValue		the reference currently assigned as the value for the property being instanced
+	 * @param	Owner				the object that owns the property currently being instanced
+	 * @param	Flags				reinstancing flags - see EInstancePropertyValueFlags
+	 *
+	 * @return	true if the object referenced by the current value should be cloned and return a reference to the new object
+	 */
+	bool ShouldDuplicateCurrentValue(TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags) const;
+
+	/**
+	 * Duplicates the current value into the owner's scope as a unique subobject. The copy is not registered with the instancing graph.
+	 * 
+	 * @param	CurrentValue		the reference currently assigned as the value for the property being instanced
+	 * @param	Owner				the object that owns the property currently being instanced
+	 * 
+	 * @return	A reference to a unique copy of CurrentValue, or CurrentValue if the object it references could not be duplicated
+	 */
+	UObject* DuplicateCurrentValue(TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner);
+
+	/**
 	 * The root of the object tree that is the source used for instancing components;
 	 * - when placing an instance of an actor class, this would be the actor class default object
 	 * - when placing an instance of an archetype, this would be the archetype
