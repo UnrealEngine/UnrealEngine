@@ -426,8 +426,10 @@ SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Proj
                 const CSourceProject::SPackage& ContentPackage = Project._Packages[AddedIdxs.Add_GetRef(Idx)];
                 AddPackageFolder(ContentPackage);
                 ++Idx;
-                if (ULANG_ENSUREF(Project._Packages.Num() > Idx && ContentPackage._Package->GetSettings()._VersePath == Project._Packages[Idx]._Package->GetSettings()._VersePath,
-                    "Expected /Asset dir with matching Verse path following /Content dir entry"))
+                // A `<Name>/Assets` package is only generated for /Content dirs with asset reflection
+                // enabled and a non-empty asset manifest... so its presence is optional.
+                const CUTF8String AssetsPackageName("%s/Assets", *ContentPackage._Package->GetName());
+                if (Project._Packages.Num() > Idx && Project._Packages[Idx]._Package->GetName() == AssetsPackageName)
                 {
                     AddPackageFolder(Project._Packages[AddedIdxs.Add_GetRef(Idx)]);
                 }
