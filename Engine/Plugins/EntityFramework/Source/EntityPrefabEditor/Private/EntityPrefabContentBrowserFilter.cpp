@@ -32,7 +32,7 @@ public:
 
 	virtual FText GetToolTipText() const override
 	{
-		return LOCTEXT("CompiledEntityPrefabToolTip", "Compiled entity prefab.");
+		return LOCTEXT("CompiledEntityPrefabToolTip", "Compiled Entity Prefab.");
 	}
 
 	virtual FLinearColor GetColor() const override
