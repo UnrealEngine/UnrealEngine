@@ -45,6 +45,15 @@ struct UE_EXPERIMENTAL(5.8, "This column may be removed and replaced with some o
 };
 
 /**
+ * Tag to identify Verse type rows whose class is backed by a content browser asset.
+ */
+USTRUCT(MinimalAPI, meta = (DisplayName = "Verse Asset"))
+struct FVerseAssetTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
  * Type information for a column generated from a dynamic column template. Carries the identifier the column was
  * generated with, so a column can be recognized as dynamically generated and queried for its identifier. The template
  * is available through GetSuperStruct. This is not a column itself.

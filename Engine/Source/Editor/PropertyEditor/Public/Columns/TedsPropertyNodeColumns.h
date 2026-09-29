@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "PropertyHandle.h"
 #include "Templates/SharedPointer.h"
@@ -28,6 +29,13 @@ struct FEditorDataStoragePropertyVerseClassColumn final : public FEditorDataStor
 	GENERATED_BODY()
 	
 	TWeakObjectPtr<UVerseClass> VerseClass;
+};
+
+/** Opt-in marker on property-node rows that use the Verse asset editor. */
+USTRUCT(MinimalAPI)
+struct FPropertyVerseAssetTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
 };
 
 // Column on the WIDGET row for property nodes that contains a reference to the property handle for the widget

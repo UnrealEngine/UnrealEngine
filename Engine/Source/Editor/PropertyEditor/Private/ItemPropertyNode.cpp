@@ -8,6 +8,7 @@
 #include "PropertyPathHelpers.h"
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorArrayItem.h"
 
@@ -15,6 +16,7 @@
 #include "VerseVM/VVMCVars.h"
 
 #define LOCTEXT_NAMESPACE "ItemPropertyNode"
+
 
 namespace UE::Editor::PropertyEditor::Private
 {
@@ -37,7 +39,49 @@ namespace UE::Editor::PropertyEditor::Private
 		// ... Check optional property etc in the future
 		return nullptr;
 	}
-	
+
+	const UClass* GetPropertyDeclaredClass(const FProperty& Property)
+	{
+		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property);
+		if (!ObjectProperty)
+		{
+			return nullptr;
+		}
+
+		if (ObjectProperty->PropertyClass != UObject::StaticClass())
+		{
+			return ObjectProperty->PropertyClass;
+		}
+
+		static const FName NAME_ObjectMustImplement("ObjectMustImplement");
+		return ObjectProperty->GetOwnerProperty()->GetClassMetaData(NAME_ObjectMustImplement);
+	}
+
+	// True when the class's type row, or any type deriving from it through the TypeInheritance relation, is backed by a Content Browser asset.
+	bool HasVerseAssetType(const UE::Editor::DataStorage::ICoreProvider& Storage, const UClass& TypeClass)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const RowHandle TypeRow = Storage.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(&TypeClass));
+		const RelationTypeHandle TypeRelation = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+		if (!Storage.IsRowAvailable(TypeRow) || !Storage.IsValidRelationType(TypeRelation))
+		{
+			return false;
+		}
+
+		if (Storage.HasColumns<FVerseAssetTag>(TypeRow))
+		{
+			return true;
+		}
+
+		bool bHasAssetDescendant = false;
+		Storage.TraverseDescendants(TypeRelation, TypeRow, [&Storage, &bHasAssetDescendant](RowHandle Descendant, RowHandle, int32)
+			{
+				bHasAssetDescendant |= Storage.HasColumns<FVerseAssetTag>(Descendant);
+			});
+		return bHasAssetDescendant;
+	}
+
 	FName GetPropertyTableName(const FProperty& Property)
 	{
 		if (Property.IsA<FBoolProperty>())
@@ -561,7 +605,12 @@ UE::Editor::DataStorage::RowHandle FItemPropertyNode::CreateRowHandle(UE::Editor
 			{
 				Storage.AddColumn(PropertyRow, FPropertyVerseClassColumn{.VerseClass = VerseClass});
 			}
-				
+
+			if (const UClass* DeclaredClass = GetPropertyDeclaredClass(*PropertyPtr); DeclaredClass && HasVerseAssetType(Storage, *DeclaredClass))
+			{
+				Storage.AddColumn<FPropertyVerseAssetTag>(PropertyRow);
+			}
+
 			return PropertyRow;
 		}
 	}
