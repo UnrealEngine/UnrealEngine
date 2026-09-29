@@ -20834,6 +20834,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	SortedNewPinsToAdd.Sort();
 
 	// add missing pins
+	TArray<URigVMPin*> NewInputVariablePins;
 	for (int32 Index = 0; Index < SortedNewPinsToAdd.Num(); Index++)
 	{
 		const FString& PinPath = NodeData.NewPinInfos.GetPinPath(SortedNewPinsToAdd[Index]);
@@ -20849,7 +20850,11 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 			}
 		}
 
-		CreatePinFromPinInfo(Registry, NodeData.PreviousPinInfos, NodeData.NewPinInfos[SortedNewPinsToAdd[Index]], PinPath, OuterForPin);
+		URigVMPin* NewPin = CreatePinFromPinInfo(Registry, NodeData.PreviousPinInfos, NodeData.NewPinInfos[SortedNewPinsToAdd[Index]], PinPath, OuterForPin);
+		if (FunctionRefNode && NewPin && NewPin->IsDefinedAsInputVariable())
+		{
+			NewInputVariablePins.Add(NewPin);
+		}
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 		UE_LOGF(LogRigVMDeveloper, Display, "Adding new pin '%ls'.", *PinPath);
 #endif
@@ -21026,6 +21031,24 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	{
 		InjectionInfo->InputPin = InNode->FindPin(InjectionInputPinName.ToString());
 		InjectionInfo->OutputPin = InNode->FindPin(InjectionOutputPinName.ToString());
+	}
+
+	// Bind only now: binding links the pin, and the link check builds an AST of the whole graph. Until the pin
+	// states are applied above, the node's injected nodes are parked under the graph and resolve no graph.
+	if (FunctionRefNode)
+	{
+		for (URigVMPin* NewInputVariablePin : NewInputVariablePins)
+		{
+			if (NewInputVariablePin->IsBoundToVariable())
+			{
+				continue;
+			}
+			const FString MappedVariablePath = FunctionRefNode->GetOuterVariablePath(NewInputVariablePin->GetFName());
+			if (!MappedVariablePath.IsEmpty())
+			{
+				(void)BindPinToVariable(NewInputVariablePin, MappedVariablePath, false);
+			}
+		}
 	}
 
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
@@ -21367,7 +21390,8 @@ void URigVMController::ApplyPinState(URigVMPin* InPin, const FPinState& InPinSta
 			RenameObject(InjectionInfo, nullptr, InPin);
 			InjectionInfo->InputPin = InjectionInfo->InputPin ? InjectionInfo->Node->FindPin(InjectionInfo->InputPin->GetName()) : nullptr;
 			InjectionInfo->OutputPin = InjectionInfo->OutputPin ? InjectionInfo->Node->FindPin(InjectionInfo->OutputPin->GetName()) : nullptr;
-			InPin->InjectionInfos.Add(InjectionInfo);
+			// a pin that survived the repopulate still lists the injection GetPinState parked
+			InPin->InjectionInfos.AddUnique(InjectionInfo);
 		}
 	}
 
@@ -21453,6 +21477,15 @@ void URigVMController::ApplyPinStates(URigVMNode* InNode, const TMap<FString, UR
 					OuterPin->InjectionInfos.Remove(InjectionInfo);
 					OuterPin->IncrementVersion();
 				}
+				// GetPinState parked the injection under the graph, so its outer is no longer the pin. A pin that
+				// was orphaned rather than removed still lists it, and would hold on to it once it is destroyed.
+				for (URigVMPin* OrphanedPin : InNode->OrphanedPins)
+				{
+					if (OrphanedPin->InjectionInfos.Remove(InjectionInfo) > 0)
+					{
+						OrphanedPin->IncrementVersion();
+					}
+				}
 				RenameObject(InjectionInfo->Node, nullptr, InNode->GetGraph());
 				DestroyObject(InjectionInfo);
 			}
@@ -21534,18 +21567,6 @@ URigVMPin* URigVMController::CreatePinFromPinInfo(const FRigVMRegistry& InRegist
 	}
 
 	Notify(ERigVMGraphNotifType::PinAdded, Pin);
-
-	if (Pin->IsDefinedAsInputVariable())
-	{
-		if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Pin->GetNode()))
-		{
-			const FString MappedVariablePath = FunctionReferenceNode->GetOuterVariablePath(Pin->GetFName());
-			if (!MappedVariablePath.IsEmpty())
-			{
-				(void)BindPinToVariable(Pin, MappedVariablePath, false);
-			}
-		}
-	}
 
 	return Pin;
 }
