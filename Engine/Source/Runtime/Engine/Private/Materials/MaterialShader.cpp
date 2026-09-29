@@ -2,6 +2,7 @@
 
 #include "MaterialShader.h"
 
+#include "Async/ManualResetEvent.h"
 #include "HAL/PlatformProcess.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
@@ -3274,37 +3275,55 @@ private:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMapLayoutCache::FindOrCreateLayout);
 
-		FMaterialShaderMapLayout* Layout = nullptr;
+		FLayoutEntry* Entry = nullptr;
 		{
 			FReadScopeLock Locker(LayoutLock);
-			Layout = FindLayout(ParameterHash);
+			Entry = FindEntry(ParameterHash);
 		}
 
-		if (!Layout)
+		if (!Entry)
 		{
-			FWriteScopeLock Locker(LayoutLock);
-			// Need to check for existing index again once we've taken the write-lock
-			// TODO maybe better to create the layout without any lock, then discard if another thread created the same layout
-			Layout = FindLayout(ParameterHash);
-			if (!Layout)
+			bool bCreatedEntry = false;
 			{
-				Layout = new FMaterialShaderMapLayout();
-				CreateLayout(*Layout, Platform, Flags, MaterialParameters);
-				Layout->Platform = Platform;
+				FWriteScopeLock Locker(LayoutLock);
+				// Need to check for existing index again once we've taken the write-lock
+				Entry = FindEntry(ParameterHash);
+				if (!Entry)
+				{
+					Entry = new FLayoutEntry();
 
-				const int32 Index = ShaderMapLayouts.Add(TUniquePtr<FMaterialShaderMapLayout>(Layout));
-				MaterialParameterHashes.Add(ParameterHash);
-				ShaderMapHashTable.Add(ParameterHash, Index);
+					const int32 Index = ShaderMapLayouts.Add(TUniquePtr<FLayoutEntry>(Entry));
+					MaterialParameterHashes.Add(ParameterHash);
+					ShaderMapHashTable.Add(ParameterHash, Index);
 
-				check(MaterialParameterHashes.Num() == ShaderMapLayouts.Num());
+					check(MaterialParameterHashes.Num() == ShaderMapLayouts.Num());
+					bCreatedEntry = true;
+				}
+			}
+
+			if (bCreatedEntry)
+			{
+				// Build outside of LayoutLock so layouts for different parameters can be built concurrently (e.g. by the
+				// cooker's parallel incremental key computation); only threads that need this same layout wait for it.
+				CreateLayout(Entry->Layout, Platform, Flags, MaterialParameters);
+				Entry->Layout.Platform = Platform;
+				Entry->BuiltEvent.Notify();
+				return &Entry->Layout;
 			}
 		}
 
-		check(Layout);
-		return Layout;
+		check(Entry);
+		Entry->BuiltEvent.Wait();
+		return &Entry->Layout;
 	}
 
-	FMaterialShaderMapLayout* FindLayout(uint64 ParameterHash)
+	struct FLayoutEntry
+	{
+		FMaterialShaderMapLayout Layout;
+		UE::FManualResetEvent BuiltEvent;
+	};
+
+	FLayoutEntry* FindEntry(uint64 ParameterHash)
 	{
 		for (int32 Index = ShaderMapHashTable.First(ParameterHash); ShaderMapHashTable.IsValid(Index); Index = ShaderMapHashTable.Next(Index))
 		{
@@ -3450,7 +3469,7 @@ private:
 #endif
 	}
 
-	TArray<TUniquePtr<FMaterialShaderMapLayout>> ShaderMapLayouts;
+	TArray<TUniquePtr<FLayoutEntry>> ShaderMapLayouts;
 	TArray<uint64> MaterialParameterHashes;
 	FHashTable ShaderMapHashTable;
 	FRWLock LayoutLock;
