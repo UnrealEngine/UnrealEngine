@@ -954,6 +954,7 @@ public:
 		EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
 		float HDRPaperWhiteInNits = 203.f;
 		float HDRMaximumLuminanceInNits = 1000.f;
+		float DisplayGamma = 2.2f;
 		ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
 		bool bOutputIsHDRDisplay = false;
 		bool bWireFrame = false;

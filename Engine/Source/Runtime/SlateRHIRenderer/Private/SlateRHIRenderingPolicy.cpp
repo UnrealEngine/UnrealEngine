@@ -1813,6 +1813,7 @@ void AddSlateDrawElementsPass(
 			DrawInputs.HDRDisplayColorGamut = Inputs.HDRDisplayColorGamut;
 			DrawInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 			DrawInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+			DrawInputs.DisplayGamma = DisplayGamma;
 			DrawInputs.UsedSlatePostBuffers = Inputs.UsedSlatePostBuffers;
 			DrawInputs.bOutputIsHDRDisplay = Inputs.bElementsTextureIsHDRDisplay;
 			DrawInputs.bWireFrame = Inputs.bWireframe;
