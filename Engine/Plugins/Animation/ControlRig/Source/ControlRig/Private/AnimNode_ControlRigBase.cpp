@@ -320,12 +320,19 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 			// PostConstruction may have run inside Evaluate_AnyThread if RequestConstruction was
 			// called (e.g. Sequencer parent-space change) after CacheBones but before Evaluate.
 			// Re-commit mappings so CopyLocalBonesTo reads from the correct storage slots.
-			// PostLinked inside PerformUpdateToDate sets local=not-dirty/global=dirty, which is
-			// wrong post-FK: call UpdateDirtyStatesAfterEvaluate to flip to global=not-dirty/
-			// local=dirty so ConvertToLocalPose derives locals from FK-computed globals.
+			// The rebuild and UpdateDirtyStatesAfterEvaluate only overwrite the dirty flags of
+			// the mapped bones (ending at global=not-dirty/local=dirty), they never compute values.
+			// So resolve both spaces first while the flags are still valid - bones spawned during
+			// construction leave ResetPoseToInitial with a dirty global.
 			if (ControlRigHierarchyMappings.IsPoseAdapterEnabled() &&
 				!ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
 			{
+				for (const FRigBoneElement* BoneElement : Hierarchy->GetBoneElements())
+				{
+					(void)Hierarchy->GetTransform(BoneElement, ERigTransformType::CurrentLocal);
+					(void)Hierarchy->GetTransform(BoneElement, ERigTransformType::CurrentGlobal);
+				}
+
 				ControlRigHierarchyMappings.PerformUpdateToDate(ControlRig
 					, Hierarchy
 					, InOutput.Pose.GetBoneContainer()
