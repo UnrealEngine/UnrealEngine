@@ -133,7 +133,7 @@ UMeshPaintMode::UMeshPaintMode()
 	Info = FEditorModeInfo(
 		FName(TEXT("MeshPaintMode")),
 		LOCTEXT("ModeName", "Mesh Paint"),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"),
+		FSlateIcon("EditorStyle", "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"),
 		true,
 		600
 	);
