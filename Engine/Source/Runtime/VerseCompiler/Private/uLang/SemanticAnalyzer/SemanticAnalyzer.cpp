@@ -15059,7 +15059,7 @@ private:
                 Type1 = ExtensionArgumentsType;
             }
             const CTypeBase* Type2 = &OverloadedFunctionType->GetParamsType();
-            if (OverloadedFunctionType && Matches(Type1, Type2))
+            if (Matches(Type1, Type2))
             {
                 OverloadSet.Insert(OverloadedFunction);
                 ResolvedOverloads.Add(SOverload{
