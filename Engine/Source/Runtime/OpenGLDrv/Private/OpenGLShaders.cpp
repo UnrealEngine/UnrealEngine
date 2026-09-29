@@ -20,8 +20,6 @@
 #include "OpenGLProgramBinaryFileCache.h"
 #include "OpenGLBinaryProgramUtils.h"
 #include "HAL/PlatformFramePacer.h"
-#include "Misc/StringBuilder.h"
-#include "Containers/StringView.h"
 
 #if PLATFORM_WINDOWS && PLATFORM_CPU_X86_FAMILY
 #include <mmintrin.h>
@@ -122,15 +120,6 @@ static FAutoConsoleVariableRef CVarInjectFragmentControlFlowHint(
 	TEXT("true - Injects a benign control flow branch into the fragment shader to trigger alternative code generation with some compilers.\n")
 	TEXT("false - fragment shaders are unchanged. (default)")
 	,
-	ECVF_ReadOnly
-);
-
-static bool GbInjectFragmentOutputWrites = true;
-static FAutoConsoleVariableRef CVarInjectFragmentOutputWrites(
-	TEXT("android.OpenGL.InjectFragmentOutputWrites"),
-	GbInjectFragmentOutputWrites,
-	TEXT("true - Injects writes to fragment outputs that are declared but never assigned. Works around Adreno hanging the GPU on such a shader. (default)\n")
-	TEXT("false - fragment shaders are unchanged."),
 	ECVF_ReadOnly
 );
 
@@ -636,98 +625,6 @@ namespace
 		return Count;
 	}
 
-	inline int32 CStringCountIdentifierOccurances(const TArray<ANSICHAR>& Source, const ANSICHAR* Identifier)
-	{
-		const int32 IdentifierLen = FCStringAnsi::Strlen(Identifier);
-		const ANSICHAR* Start = Source.GetData();
-		int32 Count = 0;
-
-		for (const ANSICHAR* Found = FCStringAnsi::Strstr(Start, Identifier); Found != nullptr; Found = FCStringAnsi::Strstr(Found + IdentifierLen, Identifier))
-		{
-			const bool bBoundedBefore = Found == Start || !FCharAnsi::IsIdentifier(Found[-1]);
-			if (bBoundedBefore && !FCharAnsi::IsIdentifier(Found[IdentifierLen]))
-			{
-				++Count;
-			}
-		}
-		return Count;
-	}
-
-	// Inject the missing writes to a declared outputs, in a shader with a discard
-	// 
-	// layout(location = 0) out vec4 out_var_SV_Target0;
-	// void main()
-	// {
-	//	out_var_SV_Target0 = vec4(0); // inject this
-	//	discard;
-	// }
-	inline bool InjectUnwrittenFragmentOutputWrites(TArray<ANSICHAR>& GlslCode)
-	{
-		static const ANSICHAR* DeclarationTag = ") out ";
-		const int32 DeclarationTagLen = FCStringAnsi::Strlen(DeclarationTag);
-
-		if (FCStringAnsi::Strstr(GlslCode.GetData(), "discard") == nullptr)
-		{
-			return false;
-		}
-
-		TAnsiStringBuilder<512> Writes;
-		for (const ANSICHAR* Found = FCStringAnsi::Strstr(GlslCode.GetData(), DeclarationTag); Found != nullptr; Found = FCStringAnsi::Strstr(Found + DeclarationTagLen, DeclarationTag))
-		{
-			const ANSICHAR* NameEnd = FCStringAnsi::Strchr(Found + DeclarationTagLen, ';');
-			if (NameEnd == nullptr)
-			{
-				continue;
-			}
-
-			const ANSICHAR* NameStart = NameEnd;
-			while (NameStart > Found && FCharAnsi::IsIdentifier(NameStart[-1]))
-			{
-				--NameStart;
-			}
-
-			const ANSICHAR* TypeEnd = NameStart;
-			while (TypeEnd > Found && FCharAnsi::IsWhitespace(TypeEnd[-1]))
-			{
-				--TypeEnd;
-			}
-
-			const ANSICHAR* TypeStart = TypeEnd;
-			while (TypeStart > Found && FCharAnsi::IsIdentifier(TypeStart[-1]))
-			{
-				--TypeStart;
-			}
-
-			// Anything that does not parse as a plain 'out <type> <name>;', an array declaration for instance, is left alone.
-			if (NameStart == NameEnd || TypeStart == TypeEnd)
-			{
-				continue;
-			}
-
-			TAnsiStringBuilder<64> Name;
-			Name.Append(NameStart, UE_PTRDIFF_TO_INT32(NameEnd - NameStart));
-
-			// More than one occurrence means the declaration is not the only mention, so something still assigns it.
-			if (CStringCountIdentifierOccurances(GlslCode, Name.ToString()) != 1)
-			{
-				continue;
-			}
-
-			// Constructing from the type covers every output the cross compiler emits: vec4(0), float(0), uvec4(0) and so on.
-			Writes << Name.ToView() << " = " << FAnsiStringView(TypeStart, UE_PTRDIFF_TO_INT32(TypeEnd - TypeStart)) << "(0);\n";
-		}
-
-		if (Writes.Len() == 0)
-		{
-			return false;
-		}
-
-		TAnsiStringBuilder<640> Injection;
-		Injection << "void main()\n{\n" << Writes.ToView();
-		ReplaceCString(GlslCode, "void main()\n{\n", Injection.ToString());
-		return true;
-	}
-
 	inline bool MoveHashLines(TArray<ANSICHAR> & Dest, TArray<ANSICHAR> & Source)
 	{
 		// Walk through the lines to find the first non-# line...
@@ -979,7 +876,6 @@ void OPENGLDRV_API GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceC
 		Capabilities.bRequiresDisabledEarlyFragmentTests = FOpenGL::RequiresDisabledEarlyFragmentTests();
 		Capabilities.bRequiresPreciseQualifierWorkaround = FOpenGL::RequiresPreciseQualifierWorkaround();
 		Capabilities.bRequiresControlFlowOptimizerWorkaround = GbInjectFragmentControlFlowHint;
-		Capabilities.bRequiresFragmentOutputWriteWorkaround = GbInjectFragmentOutputWrites;
 		Capabilities.MaterialBufferPrecisionWorkaroundVersion = GbPatchFragmentMaterialBufferDefine ? UE::Private::PatchMaterialPreshaderDefineVersion : 0;
 #elif PLATFORM_IOS
 	Capabilities.TargetPlatform = EOpenGLShaderTargetPlatform::OGLSTP_iOS;
@@ -1058,11 +954,6 @@ void OPENGLDRV_API GLSLToDeviceCompatibleGLSL(FAnsiCharArray& GlslCodeOriginal, 
 		if (Capabilities.bRequiresControlFlowOptimizerWorkaround)
 		{
 			ReplaceCString(GlslCodeOriginal, "void main()\n{\n", "void main()\n{\nif (gl_FragCoord.x < 0.0) return;\n");
-		}
-
-		if (Capabilities.bRequiresFragmentOutputWriteWorkaround)
-		{
-			InjectUnwrittenFragmentOutputWrites(GlslCodeOriginal);
 		}
 
 		if (Capabilities.MaterialBufferPrecisionWorkaroundVersion == UE::Private::PatchMaterialPreshaderDefineVersion)
