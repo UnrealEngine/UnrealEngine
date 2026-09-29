@@ -5,7 +5,6 @@
 #include "riglogic/rbf/cpu/RBFSolver.h"
 #include "riglogic/types/Aliases.h"
 #include "riglogic/utils/Extd.h"
-#include "riglogic/version/Version.h"
 
 #include <tdm/Computations.h>
 #include <tdm/Mat.h>
@@ -197,13 +196,6 @@ void InterpolativeRBFSolver::load(BoundedInputArchive& archive) {
             return;
         }
     }
-    // Snapshots dumped before TwistAngle used the unwrapped metric carry coefficients computed with the wrapped one,
-    // so the matrix is rebuilt from the restored targets.
-#if (RL_MAJOR_VERSION < 13) || ((RL_MAJOR_VERSION == 13) && (RL_MINOR_VERSION < 4))
-    if (archive.isOk() && (distanceMethod == RBFDistanceMethod::TwistAngle)) {
-        buildCoefficients(targets, getDistanceWeight, radius, coefficients);
-    }
-#endif
 }
 
 void InterpolativeRBFSolver::save(terse::BinaryOutputArchive<BoundedIOStream>& archive) {

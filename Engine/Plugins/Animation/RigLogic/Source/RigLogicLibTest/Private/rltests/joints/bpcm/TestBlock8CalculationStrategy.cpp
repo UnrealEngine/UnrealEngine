@@ -4,8 +4,6 @@
     #pragma warning(disable : 4503)
 #endif
 
-#include "riglogic/system/simd/Detect.h"
-
 #include "rltests/Defs.h"
 #include "rltests/controls/ControlFixtures.h"
 #include "rltests/joints/bpcm/BPCMFixturesBlock8.h"

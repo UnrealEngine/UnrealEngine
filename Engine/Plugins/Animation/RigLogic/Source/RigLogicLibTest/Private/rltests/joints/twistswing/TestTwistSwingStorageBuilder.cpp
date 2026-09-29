@@ -7,7 +7,7 @@
 #include "riglogic/TypeDefs.h"
 #include "riglogic/joints/cpu/twistswing/TwistSwingJointsBuilder.h"
 #include "riglogic/riglogic/RigMetadata.h"
-#include "riglogic/system/simd/Detect.h"
+#include "riglogic/system/simd/SIMD.h"
 
 #include <tuple>
 

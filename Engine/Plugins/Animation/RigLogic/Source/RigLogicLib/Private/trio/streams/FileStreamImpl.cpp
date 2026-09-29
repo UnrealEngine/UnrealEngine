@@ -18,7 +18,7 @@
 #include <cstdio>
 #ifdef _WIN32
     #include <share.h>
-#else
+#elif defined(TRIO_FSTAT_AVAILABLE)
     #include <sys/stat.h>
 #endif
 #ifdef _MSC_VER
@@ -48,13 +48,15 @@ inline std::FILE* openFile(const NativeCharacter* path, const NativeCharacter* m
     return ::_fsopen(path, mode, _SH_DENYNO);
 #else
     std::FILE* file = std::fopen(path, mode);
+    #ifdef TRIO_FSTAT_AVAILABLE
     // Some C runtimes open a directory for reading and only fail on the first transfer; refuse it here so the caller sees
-    // an open failure, as with the mapped streams
+    // an open failure, as with the mapped streams. Without fstat the first transfer reports the error instead.
     struct stat info{};
     if ((file != nullptr) && (::fstat(::fileno(file), &info) == 0) && S_ISDIR(info.st_mode)) {
         std::fclose(file);
         return nullptr;
     }
+    #endif  // TRIO_FSTAT_AVAILABLE
     return file;
 #endif
 }

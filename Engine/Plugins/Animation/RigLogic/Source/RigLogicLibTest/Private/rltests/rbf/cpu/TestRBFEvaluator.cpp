@@ -9,7 +9,6 @@
 #include "riglogic/rbf/RBFBehaviorEvaluator.h"
 #include "riglogic/rbf/cpu/CPURBFBehaviorFactory.h"
 #include "riglogic/riglogic/RigMetadata.h"
-#include "riglogic/system/simd/Detect.h"
 #include "riglogic/system/simd/SIMD.h"
 
 #include <tuple>

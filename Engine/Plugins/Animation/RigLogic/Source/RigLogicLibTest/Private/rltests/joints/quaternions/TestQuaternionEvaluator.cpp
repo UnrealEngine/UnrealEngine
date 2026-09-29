@@ -10,7 +10,6 @@
 #include "riglogic/joints/cpu/CPUJointsOutputInstance.h"
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsEvaluator.h"
 #include "riglogic/joints/cpu/quaternions/RotationAdapters.h"
-#include "riglogic/system/simd/Detect.h"
 #include "riglogic/system/simd/SIMD.h"
 
 #ifdef _MSC_VER

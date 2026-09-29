@@ -9,7 +9,7 @@
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsBuilder.h"
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsEvaluator.h"
 #include "riglogic/riglogic/RigMetadata.h"
-#include "riglogic/system/simd/Detect.h"
+#include "riglogic/system/simd/SIMD.h"
 
 #include <tuple>
 #include <vector>

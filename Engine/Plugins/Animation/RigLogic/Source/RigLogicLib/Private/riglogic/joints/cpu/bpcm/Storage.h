@@ -6,9 +6,8 @@
 #include "riglogic/joints/cpu/bpcm/JointGroup.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigMetadata.h"
+#include "riglogic/system/simd/SIMD.h"
 #include "riglogic/types/bpcm/FloatArray.h"
-
-#include <trimd/Fallback.h>
 
 #ifdef _MSC_VER
     #pragma warning(push)

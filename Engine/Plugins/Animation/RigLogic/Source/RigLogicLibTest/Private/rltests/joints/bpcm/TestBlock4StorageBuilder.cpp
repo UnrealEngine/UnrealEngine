@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "riglogic/system/simd/Detect.h"
-
 #include "rltests/Defs.h"
 #include "rltests/joints/bpcm/Assertions.h"
 #include "rltests/joints/bpcm/BPCMFixturesBlock4.h"

@@ -5,7 +5,6 @@
 #include "riglogic/rbf/cpu/InterpolativeRBFSolver.h"
 #include "riglogic/rbf/cpu/RBFSolver.h"
 #include "riglogic/types/BoundedInputArchive.h"
-#include "riglogic/version/Version.h"
 
 #include <terse/archives/binary/OutputArchive.h>
 
@@ -303,78 +302,6 @@ TEST_F(RBFSolverTest, InterpolativeTwistAngleRestoreMatchesFreshBuild) {
     EXPECT_ELEMENTS_NEAR(result, expected, targetCount, 0.0001f);
     EXPECT_NEAR(result[1], 0.75f, 0.001f);
 }
-
-#if (RL_MAJOR_VERSION < 13) || ((RL_MAJOR_VERSION == 13) && (RL_MINOR_VERSION < 4))
-TEST_F(RBFSolverTest, InterpolativeTwistAngleRestoreRebuildsWrappedMetricCoefficients) {
-    // Emulates a snapshot dumped by a library that still evaluated TwistAngle as the arc length between twist
-    // quaternions. The stored targets are whatever the current TwistAngle conversion produces (taken from a real
-    // solver, exactly what save() writes), and the coefficient matrix is the one the Quaternion metric yields over
-    // those stored targets, which is precisely what the wrapped TwistAngle computed. The restore path must rebuild the
-    // matrix from the targets, or the restored solver keeps the wrong interpolation.
-    const std::size_t targetCount = 4u;
-    pma::Vector<float> scaleFactors{targetCount, 1.0f, &memRes};
-    recipe.targetScales = scaleFactors;
-    recipe.targetValues = rl4::ConstArrayView<float>{halfJointTargets, sizeof(halfJointTargets) / sizeof(float)};
-
-    setHalfJointRecipe(recipe, rl4::RBFDistanceMethod::TwistAngle);
-    auto fixedSolver = rl4::RBFSolver::create(recipe, &memRes);
-    rl4::Vector<rl4::AlignedVector<float>> targets{&memRes};
-    targets.resize(targetCount);
-    pma::Vector<float> storedTargetValues{&memRes};
-    for (std::size_t ti = 0u; ti < targetCount; ++ti) {
-        const auto& stored = fixedSolver->getTargets()[ti];
-        targets[ti].assign(stored.begin(), stored.end());
-        storedTargetValues.insert(storedTargetValues.end(), stored.begin(), stored.end());
-    }
-
-    // Wrapped-metric coefficients over the stored targets: pre-fix TwistAngle was getTwist followed by the arc length,
-    // and the Quaternion metric applies no conversion, so building it directly over the stored targets reproduces it.
-    recipe.targetValues = storedTargetValues;
-    setHalfJointRecipe(recipe, rl4::RBFDistanceMethod::Quaternion);
-    auto wrappedSolver = rl4::RBFSolver::create(recipe, &memRes);
-    const auto* wrapped = static_cast<const rl4::InterpolativeRBFSolver*>(wrappedSolver.get());
-
-    // Field order mirrors RBFSolver::save followed by InterpolativeRBFSolver::save.
-    rl4::Vector<float> targetScale{scaleFactors.begin(), scaleFactors.end(), &memRes};
-    float radius = recipe.radius;
-    float weightThreshold = recipe.weightThreshold;
-    auto distanceMethod = rl4::RBFDistanceMethod::TwistAngle;
-    auto weightFunction = recipe.weightFunction;
-    auto normalizeMethod = recipe.normalizeMethod;
-    auto twistAxis = recipe.twistAxis;
-    rl4::Matrix<float> coefficients{&memRes};
-    coefficients.resize(targetCount);
-    for (std::size_t i = 0u; i < targetCount; ++i) {
-        coefficients[i].assign(wrapped->getCoefficients()[i].begin(), wrapped->getCoefficients()[i].end());
-    }
-
-    auto stream = rl4::makeScoped<rl4::MemoryStream>(&memRes);
-    terse::BinaryOutputArchive<rl4::BoundedIOStream> output{stream.get()};
-    output(targets);
-    output(targetScale);
-    output(radius);
-    output(weightThreshold);
-    output(distanceMethod);
-    output(weightFunction);
-    output(normalizeMethod);
-    output(twistAxis);
-    output(coefficients);
-    stream->seek(0ul);
-
-    rl4::BoundedInputArchive input{stream.get()};
-    rl4::InterpolativeRBFSolver restored{&memRes};
-    restored.load(input);
-    ASSERT_TRUE(input.isOk());
-    ASSERT_EQ(restored.getDistanceMethod(), rl4::RBFDistanceMethod::TwistAngle);
-
-    pma::Vector<float> query{0.0f, 0.0f, 0.7071068f, 0.7071068f};
-    pma::Vector<float> buffer{targetCount, 0.0f, &memRes};
-    pma::Vector<float> result{targetCount, 0.0f, &memRes};
-    restored.solve(query, buffer, result);
-    pma::Vector<float> expected{0.25f, 0.75f, 0.0f, 0.0f};
-    EXPECT_ELEMENTS_NEAR(result, expected, targetCount, 0.001f);
-}
-#endif
 
 TEST_F(RBFSolverTest, InterpolativeRestoreRejectsMismatchedCoefficientMatrix) {
     // Quaternion: no input conversion, so the raw targets serialized below are exactly what save() writes, and the

@@ -1028,6 +1028,17 @@ TYPED_TEST(StreamTest, FlushAfterWriteThenReadThenWrite) {
 }
 
 TYPED_TEST(StreamTest, OpenDirectoryIsRefused) {
+#if !defined(_WIN32) && !defined(TRIO_FSTAT_AVAILABLE)
+    // Without fstat only an mmap-backed stream refuses at open; the file stream, and the fallback mapped stream built on
+    // it, report the error on the first transfer instead
+    #if defined(TRIO_MMAP_AVAILABLE)
+    if (std::is_same<typename TestFixture::TStream, trio::FileStream>::value) {
+        GTEST_SKIP();
+    }
+    #else
+    GTEST_SKIP();
+    #endif
+#endif
     // The working directory always exists and is never a regular file
     auto stream = StreamFactory<typename TestFixture::TStream>::create(".", trio::AccessMode::Read);
     ASSERT_STATUS_OK();

@@ -10,7 +10,7 @@
     #define TRIMD_ENABLE_FAST_FP
 #endif
 
-#include <trimd/Macros.h>
+#include "riglogic/system/simd/Macros.h"
 
 TRIMD_PRECISE_FP_BEGIN
 

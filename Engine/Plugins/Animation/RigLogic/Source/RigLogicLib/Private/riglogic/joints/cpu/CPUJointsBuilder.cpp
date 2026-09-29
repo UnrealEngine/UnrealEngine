@@ -10,7 +10,7 @@
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsBuilderFactory.h"
 #include "riglogic/joints/cpu/twistswing/TwistSwingJointsBuilderFactory.h"
 #include "riglogic/riglogic/RigMetadata.h"
-#include "riglogic/system/simd/Detect.h"
+#include "riglogic/system/simd/SIMD.h"
 
 namespace rl4 {
 

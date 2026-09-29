@@ -12,7 +12,7 @@
 #include "riglogic/joints/cpu/ml/RotationAdapters.h"
 #include "riglogic/riglogic/Configuration.h"
 #include "riglogic/riglogic/RigMetadata.h"
-#include "riglogic/system/simd/Detect.h"
+#include "riglogic/system/simd/SIMD.h"
 #include "riglogic/utils/Extd.h"
 
 #ifdef _MSC_VER

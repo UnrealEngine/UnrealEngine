@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <type_traits>
 #include <vector>
 #ifdef _MSC_VER
     #pragma warning(pop)

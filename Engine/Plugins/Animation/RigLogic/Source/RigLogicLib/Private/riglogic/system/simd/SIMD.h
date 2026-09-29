@@ -2,12 +2,9 @@
 
 #pragma once
 
-#ifndef RL_DISABLE_RUNTIME_FEATURE_DETECTION
-    #ifndef TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION
-        #define TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION
-    #endif  // TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION
-#endif      // RL_DISABLE_RUNTIME_FEATURE_DETECTION
-
+// Sole entry point to trimd: the TRIMD_* configuration is derived from RL_* here, so a TU reaching trimd any other
+// way compiles it differently. Detect.h (runtime-detection gate) and Macros.h (pragma macros) are the only other
+// sanctioned trimd includes, and both are safe to reach first.
 #include "riglogic/system/simd/Detect.h"
 
 #if defined(RL_BUILD_WITH_AVX512F)

@@ -13,9 +13,14 @@ namespace UnrealBuildTool.Rules
 			bDisableStaticAnalysis = true;
 
 			PrivateDefinitions.Add("RL_BUILD_WITH_XYZ_ROTATION_ORDER=1");
+			PrivateDefinitions.Add("TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION");
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
+				PrivateDefinitions.Add("RL_BUILD_WITH_HALF_FLOATS");
+				PrivateDefinitions.Add("TRIMD_CUSTOM_WINDOWS_H=\"WindowsPlatformUE.h\"");
+				PrivateDefinitions.Add("TRIO_CUSTOM_WINDOWS_H=\"WindowsPlatformUE.h\"");
+				PrivateDefinitions.Add("TRIO_WINDOWS_FILE_MAPPING_AVAILABLE");
 				if (Target.Architecture == UnrealArch.X64)
 				{
 					PrivateDefinitions.Add("RL_BUILD_WITH_SSE=1");
@@ -26,6 +31,28 @@ namespace UnrealBuildTool.Rules
 				}
 				PublicDefinitions.Add("GTEST_OS_WINDOWS=1");
 			}
+
+			if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
+			{
+				PrivateDefinitions.Add("TRIO_MREMAP_AVAILABLE");
+			}
+
+			if (Target.Platform == UnrealTargetPlatform.Linux ||
+					Target.Platform == UnrealTargetPlatform.LinuxArm64 ||
+					Target.Platform == UnrealTargetPlatform.Mac)
+			{
+				PrivateDefinitions.Add("RL_BUILD_WITH_HALF_FLOATS");
+				PrivateDefinitions.Add("TRIO_MMAP_AVAILABLE");
+				PrivateDefinitions.Add("TRIO_FSTAT_AVAILABLE");
+				PrivateDefinitions.Add("RL_BUILD_WITH_FAST");
+			}
+
+			PrivateDefinitions.Add("RL_AUTODETECT_SSE");
+			PrivateDefinitions.Add("RL_AUTODETECT_AVX");
+			PrivateDefinitions.Add("RL_AUTODETECT_AVX2");
+			PrivateDefinitions.Add("RL_AUTODETECT_AVX512F");
+			PrivateDefinitions.Add("RL_AUTODETECT_FMA");
+			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS");
 
 			string RigLogicLibPath = Path.GetFullPath(Path.Combine(ModuleDirectory, "../RigLogicLib"));
 

@@ -57,6 +57,7 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDefinitions.Add("RL_BUILD_WITH_HALF_FLOATS");
 				PrivateDefinitions.Add("TRIO_MMAP_AVAILABLE");
+				PrivateDefinitions.Add("TRIO_FSTAT_AVAILABLE");
 				PrivateDefinitions.Add("RL_BUILD_WITH_FAST");
 			}
 

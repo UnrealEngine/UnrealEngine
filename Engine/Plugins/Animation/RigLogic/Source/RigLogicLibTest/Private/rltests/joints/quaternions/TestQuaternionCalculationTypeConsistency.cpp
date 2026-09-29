@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "riglogic/system/simd/Detect.h"
-
 #include "rltests/Defs.h"
 #include "rltests/controls/ControlFixtures.h"
 #include "rltests/joints/quaternions/QuaternionFixtures.h"
@@ -30,6 +28,11 @@ struct QuaternionConsistencyTestParams {
 class QuaternionCalculationTypeConsistencyTest : public ::testing::TestWithParam<QuaternionConsistencyTestParams> {
 protected:
     static bool isSupportedAtRuntime(rl4::CalculationType calculationType) {
+#ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        // Mirrors getActiveFeatures: every compiled-in type is assumed available
+        static_cast<void>(calculationType);
+        return true;
+#else
         const auto features = trimd::getCPUFeatures();
         switch (calculationType) {
         case rl4::CalculationType::SSE:
@@ -45,6 +48,7 @@ protected:
         default:
             return true;
         }
+#endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
     }
 
 protected:
@@ -57,6 +61,12 @@ protected:
 TEST_P(QuaternionCalculationTypeConsistencyTest, CalculationOutputsMatchCanonicalResults) {
     const auto testParams = GetParam();
     if (!isSupportedAtRuntime(testParams.calculationType)) {
+#if defined(TRIMD_HAS_SSE)
+        // The build already emits SSE: a negative answer means runtime CPU feature detection is broken (a TU reaching
+        // trimd/Platform.h without the TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION gate), not a CPU limit.
+        ASSERT_NE(testParams.calculationType, rl4::CalculationType::SSE)
+            << "runtime CPU feature detection reports no SSE2 in an SSE build";
+#endif  // TRIMD_HAS_SSE
         GTEST_SKIP() << "CPU does not support the requested calculation type at runtime.";
     }
 
