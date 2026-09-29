@@ -260,7 +260,7 @@ void AControlRigControlActor::Refresh()
 							}
 
 							ControlNames.Add(ControlElement->GetFName());
-							ShapeTransforms.Add(ShapeDef->Transform * Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal));
+							ShapeTransforms.Add(UControlRigShapeLibrary::ComposeShapeTransform(ShapeDef->Transform, Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal)));
 							Components.Add(Component);
 							Materials.Add(MaterialInstance);
 						}
@@ -304,7 +304,7 @@ void AControlRigControlActor::Refresh()
 		}
 
 		FTransform ControlTransform = ControlRig->GetControlGlobalTransform(ControlNames[GizmoIndex]);
-		Component->SetRelativeTransform(ShapeTransforms[GizmoIndex] * ControlTransform);
+		Component->SetRelativeTransform(UControlRigShapeLibrary::ComposeShapeTransform(ShapeTransforms[GizmoIndex], ControlTransform));
 		Materials[GizmoIndex]->SetVectorParameterValue(ColorParameterName, FVector(ControlShapeData.ShapeColor));
 	}
 }
