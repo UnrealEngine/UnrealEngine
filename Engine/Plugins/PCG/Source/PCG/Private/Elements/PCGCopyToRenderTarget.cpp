@@ -225,7 +225,7 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 				{
 					FRHITexture* SourceTexture = TextureData ? TextureData->GetRHI() : nullptr;
 
-					if (!SourceTexture)
+					if (!TextureData || !SourceTexture)
 					{
 						PCGLog::LogWarningOnGraph(LOCTEXT("InvalidSourceTexture", "Invalid source texture, skipping."), Context);
 						continue;
