@@ -219,6 +219,32 @@ using FDeriveVisibilityPositionsFunc = TFunction<FDynamicMeshSelectableVisibilit
 	};
 }
 
+[[nodiscard]] static FAddSelectableRegionTestPassesFunc MakeFaceModeRegionTestPassesFunc(
+	bool bInSelectableFaceIndexIsTriangleIndex, const TRefCountPtr<FRDGPooledBuffer>& InSelectableFacePerTriangle)
+{
+	check(IsInRenderingThread());
+
+	if (bInSelectableFaceIndexIsTriangleIndex == false && InSelectableFacePerTriangle.IsValid() == false)
+	{
+		return {};
+	}
+
+	return [bInSelectableFaceIndexIsTriangleIndex, InSelectableFacePerTriangle](
+		FRDGBuilder& InOutGraphBuilder,
+		const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
+		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+		FRDGBufferRef OutSelectableInRegionMask)
+	{
+		check(IsInRenderingThread());
+
+		AddDynamicMeshSelectableFaceRegionTestPass(
+			InOutGraphBuilder, InRegionTestInputs, InVisibilityBuffer,
+			bInSelectableFaceIndexIsTriangleIndex,
+			bInSelectableFaceIndexIsTriangleIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableFacePerTriangle),
+			OutSelectableInRegionMask);
+	};
+}
+
 [[nodiscard]] static FRDGTextureRef CreateOverlayLayer(
 	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectableOverlayInputs& InOverlayInputs, const TCHAR* InName)
 {
@@ -1008,6 +1034,8 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 				MeshRenderData->VertexPositionsPerTriangleCorner.ToSharedRef(), nullptr, nullptr);
 
 			constexpr bool bSelectableFaceIndexIsTriangleIndex = true;
+			ModeRenderData->AddSelectableRegionTestPassesFunc = MakeFaceModeRegionTestPassesFunc(bSelectableFaceIndexIsTriangleIndex, nullptr);
+
 			ModeRenderData->AddOverlayPassesFunc = MakeFaceModeOverlayPassesFunc(
 				MeshRenderData->VertexPositionsPerTriangleCorner.ToSharedRef(),
 				bSelectableFaceIndexIsTriangleIndex, nullptr,
@@ -1215,6 +1243,9 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildPolygro
 				MeshRenderData->VertexPositionsPerTriangleCorner.ToSharedRef(), nullptr, nullptr);
 
 			constexpr bool bSelectableFaceIndexIsTriangleIndex = false;
+			ModeRenderData->AddSelectableRegionTestPassesFunc = MakeFaceModeRegionTestPassesFunc(
+				bSelectableFaceIndexIsTriangleIndex, MeshRenderData->SelectablePolygroupFacePerTriangle);
+
 			ModeRenderData->AddOverlayPassesFunc = MakeFaceModeOverlayPassesFunc(
 				MeshRenderData->VertexPositionsPerTriangleCorner.ToSharedRef(),
 				bSelectableFaceIndexIsTriangleIndex, MeshRenderData->SelectablePolygroupFacePerTriangle,

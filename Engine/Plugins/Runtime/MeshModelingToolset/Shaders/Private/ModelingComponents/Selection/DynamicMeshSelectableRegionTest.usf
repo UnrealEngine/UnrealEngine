@@ -19,8 +19,13 @@ float2 UnscaledViewSize;
 float LineWidthPixels;
 uint bSelectableIndexIsLineIndex;
 
+float4x4 LocalToClip;
+float2 ViewSize;
+uint bSelectableFaceIndexIsTriangleIndex;
+
 Buffer<float> VertexPositionPerPoint;
 Buffer<uint> SelectableEdgePerLine;
+Buffer<uint> SelectableFacePerTriangle;
 
 Texture2D<uint> VisibilityTriangleIndex;
 
@@ -174,6 +179,79 @@ void SelectableEdgeRegionTestPS(FSelectableEdgeRegionTestInterpolants In, out fl
 	}
 
 	const uint SelectableIndex = bSelectableIndexIsLineIndex != 0u ? In.LineIndex : SelectableEdgePerLine[In.LineIndex];
+	if (SelectableIndex < NumSelectables)
+	{
+		MarkSelectableInRegion(SelectableIndex);
+	}
+}
+
+static const float TriangleCenterHalfSizePixels = 0.5f;
+
+struct FSelectableFaceRegionTestTriangleVertexShaderInput
+{
+	uint TriangleCornerVertexIndex : SV_VertexID;
+	float3 TriangleCornerPosition : ATTRIBUTE0;
+};
+
+struct FSelectableFaceRegionTestTriangleCenterVertexShaderInput
+{
+	uint InstancedQuadVertexIndex : SV_VertexID;
+	uint TriangleIndex : SV_InstanceID;
+	float3 TriangleCornerPositionA : ATTRIBUTE0;
+	float3 TriangleCornerPositionB : ATTRIBUTE1;
+	float3 TriangleCornerPositionC : ATTRIBUTE2;
+};
+
+struct FSelectableFaceRegionTestInterpolants
+{
+	float4 Position : SV_POSITION;
+	nointerpolation uint TriangleIndex : TEXCOORD0;
+};
+
+void SelectableFaceRegionTestTriangleVS(FSelectableFaceRegionTestTriangleVertexShaderInput In, out FSelectableFaceRegionTestInterpolants Out)
+{
+	Out.TriangleIndex = In.TriangleCornerVertexIndex / 3u;
+	Out.Position = mul(float4(In.TriangleCornerPosition, 1.0f), LocalToClip);
+}
+
+void SelectableFaceRegionTestTriangleCenterVS(
+	FSelectableFaceRegionTestTriangleCenterVertexShaderInput In, out FSelectableFaceRegionTestInterpolants Out)
+{
+	Out = (FSelectableFaceRegionTestInterpolants)0;
+	Out.TriangleIndex = In.TriangleIndex;
+
+	const float3 CenterPosition = (In.TriangleCornerPositionA + In.TriangleCornerPositionB + In.TriangleCornerPositionC) / 3.0f;
+	const float4 CenterClip = mul(float4(CenterPosition, 1.0f), LocalToClip);
+	if (CenterClip.w - CenterClip.z < 0.0f)
+	{
+		Out.Position = CulledClipPosition;
+		return;
+	}
+
+	const float2 CornerSign = float2(
+		(In.InstancedQuadVertexIndex & 2u) != 0u ? 1.0f : -1.0f,
+		(In.InstancedQuadVertexIndex & 1u) != 0u ? 1.0f : -1.0f);
+	Out.Position = CenterClip;
+	Out.Position.xy += CornerSign * TriangleCenterHalfSizePixels * float2(2.0f, -2.0f) / ViewSize * CenterClip.w;
+}
+
+void SelectableFaceRegionTestPS(FSelectableFaceRegionTestInterpolants In, out float4 OutColor : SV_Target0)
+{
+	OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+	const int2 SamplePosition = int2(In.Position.xy);
+	if (!IsRegionCovered(SamplePosition))
+	{
+		return;
+	}
+
+	if (bIncludeOccluded == 0u
+		&& UnpackTriangleIndex(VisibilityTriangleIndex.Load(int3(SamplePosition, 0))) != In.TriangleIndex)
+	{
+		return;
+	}
+
+	const uint SelectableIndex = bSelectableFaceIndexIsTriangleIndex != 0u ? In.TriangleIndex : SelectableFacePerTriangle[In.TriangleIndex];
 	if (SelectableIndex < NumSelectables)
 	{
 		MarkSelectableInRegion(SelectableIndex);

@@ -29,6 +29,34 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEdgeRegionTestPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FFaceRegionTestPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableFaceRegionTestVertexParameters, VS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableFaceRegionTestPS::FParameters, PS)
+
+	RDG_BUFFER_ACCESS(VertexPositionsPerTriangleCorner, ERHIAccess::VertexOrIndexBuffer)
+
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+[[nodiscard]] static FIntRect MakeRegionTestScissorRect(const FIntRect& InRegionBounds, const FIntPoint& InTargetSize)
+{
+	return FIntRect(InRegionBounds.Min.ComponentMax(FIntPoint::ZeroValue), InRegionBounds.Max.ComponentMin(InTargetSize));
+}
+
+[[nodiscard]] static FRDGTextureRef CreateRegionTestTarget(FRDGBuilder& InOutGraphBuilder, const FIntPoint& InTargetSize)
+{
+	return InOutGraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(InTargetSize, PF_R8, FClearValueBinding::None, TexCreate_RenderTargetable),
+		TEXT("DynamicMeshSelection.RegionTestTarget"));
+}
+
+static void SetRegionTestViewportAndScissor(FRHICommandList& InOutRHICmdList, const FIntPoint& InTargetSize, const FIntRect& InScissorRect)
+{
+	InOutRHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)InTargetSize.X, (float)InTargetSize.Y, 1.0f);
+	constexpr bool bEnableScissor = true;
+	InOutRHICmdList.SetScissorRect(bEnableScissor, InScissorRect.Min.X, InScissorRect.Min.Y, InScissorRect.Max.X, InScissorRect.Max.Y);
+}
+
 } // namespace DynamicMeshSelectableRegionTestPassLocals
 
 using namespace DynamicMeshSelectableRegionTestPassLocals;
@@ -97,9 +125,7 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 		/ (sizeof(FVector3f) * FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine));
 
 	const FIntPoint TargetSize = InVisibilityBuffer.PixelSpace.ViewRect.Size();
-	const FIntRect ScissorRect(
-		InRegionTestInputs.RegionBounds.Min.ComponentMax(FIntPoint::ZeroValue),
-		InRegionTestInputs.RegionBounds.Max.ComponentMin(TargetSize));
+	const FIntRect ScissorRect = MakeRegionTestScissorRect(InRegionTestInputs.RegionBounds, TargetSize);
 	if (ScissorRect.Width() <= 0 || ScissorRect.Height() <= 0 || InRegionTestInputs.NumSelectables == 0 || NumLines == 0)
 	{
 		return;
@@ -131,10 +157,8 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 
 	PassParameters->VertexPositionPairPerLine = VertexPositionPairPerLine;
 
-	FRDGTextureRef RegionTestTarget = InOutGraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(TargetSize, PF_R8, FClearValueBinding::None, TexCreate_RenderTargetable),
-		TEXT("DynamicMeshSelection.EdgeRegionTestTarget"));
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(RegionTestTarget, ERenderTargetLoadAction::ENoAction);
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(
+		CreateRegionTestTarget(InOutGraphBuilder, TargetSize), ERenderTargetLoadAction::ENoAction);
 
 	TShaderMapRef<FDynamicMeshSelectableEdgeRegionTestVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	TShaderMapRef<FDynamicMeshSelectableEdgeRegionTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
@@ -145,9 +169,7 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 		ERDGPassFlags::Raster,
 		[PassParameters, VertexShader, PixelShader, TargetSize, ScissorRect, VertexPositionPairPerLine, NumLines](FRHICommandList& InOutRHICmdList)
 		{
-			InOutRHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)TargetSize.X, (float)TargetSize.Y, 1.0f);
-			constexpr bool bEnableScissor = true;
-			InOutRHICmdList.SetScissorRect(bEnableScissor, ScissorRect.Min.X, ScissorRect.Min.Y, ScissorRect.Max.X, ScissorRect.Max.Y);
+			SetRegionTestViewportAndScissor(InOutRHICmdList, TargetSize, ScissorRect);
 
 			FGraphicsPipelineStateInitializer PSOInit;
 			InOutRHICmdList.ApplyCachedRenderTargets(PSOInit);
@@ -166,6 +188,99 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 
 			InOutRHICmdList.SetStreamSource(0, VertexPositionPairPerLine->GetRHI(), 0);
 			InOutRHICmdList.DrawPrimitive(0, FDynamicMeshSelectableLineOverlayVS::NumTrianglesPerQuad, NumLines);
+		});
+}
+
+void AddDynamicMeshSelectableFaceRegionTestPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+	bool bInSelectableFaceIndexIsTriangleIndex,
+	FRDGBufferRef InSelectableFacePerTriangle,
+	FRDGBufferRef OutSelectableInRegionMask)
+{
+	check(IsInRenderingThread());
+
+	check(InVisibilityBuffer.IsValid());
+	check(bInSelectableFaceIndexIsTriangleIndex == (InSelectableFacePerTriangle == nullptr));
+
+	FRDGBufferRef VertexPositionsPerTriangleCorner = InVisibilityBuffer.VertexPositionsPerTriangleCorner;
+	const uint32 NumTriangles = (uint32)(VertexPositionsPerTriangleCorner->GetSize()
+		/ (sizeof(FVector3f) * FDynamicMeshSelectableTriangleOverlayVS::NumVerticesPerTriangle));
+
+	const FIntPoint TargetSize = InVisibilityBuffer.PixelSpace.ViewRect.Size();
+	const FIntRect ScissorRect = MakeRegionTestScissorRect(InRegionTestInputs.RegionBounds, TargetSize);
+	if (ScissorRect.Width() <= 0 || ScissorRect.Height() <= 0 || InRegionTestInputs.NumSelectables == 0 || NumTriangles == 0)
+	{
+		return;
+	}
+
+	FFaceRegionTestPassParameters* PassParameters = InOutGraphBuilder.AllocParameters<FFaceRegionTestPassParameters>();
+	PassParameters->VS.LocalToClip = InVisibilityBuffer.LocalToClip;
+	PassParameters->VS.ViewSize = FVector2f(TargetSize);
+
+	PassParameters->PS.Region.Min = InRegionTestInputs.RegionBounds.Min;
+	PassParameters->PS.Region.Size = InRegionTestInputs.RegionBounds.Size();
+	PassParameters->PS.NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
+	PassParameters->PS.bSelectableFaceIndexIsTriangleIndex = bInSelectableFaceIndexIsTriangleIndex ? 1u : 0u;
+	PassParameters->PS.bIncludeOccluded = InRegionTestInputs.bIncludeOccluded ? 1u : 0u;
+	PassParameters->PS.SelectableFacePerTriangle = InOutGraphBuilder.CreateSRV(
+		bInSelectableFaceIndexIsTriangleIndex ? GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32)) : InSelectableFacePerTriangle,
+		PF_R32_UINT);
+	PassParameters->PS.VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
+	PassParameters->PS.OutSelectableInRegionMask = InOutGraphBuilder.CreateUAV(OutSelectableInRegionMask);
+
+	PassParameters->VertexPositionsPerTriangleCorner = VertexPositionsPerTriangleCorner;
+
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(
+		CreateRegionTestTarget(InOutGraphBuilder, TargetSize), ERenderTargetLoadAction::ENoAction);
+
+	TShaderMapRef<FDynamicMeshSelectableFaceRegionTestTriangleVS> TriangleVertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FDynamicMeshSelectableFaceRegionTestTriangleCenterVS> TriangleCenterVertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FDynamicMeshSelectableFaceRegionTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+
+	const bool bDrawTriangleCenters = InRegionTestInputs.bIncludeOccluded;
+
+	InOutGraphBuilder.AddPass(
+		RDG_EVENT_NAME("DynamicMeshSelection.SelectableFaceRegionTest"),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[PassParameters, TriangleVertexShader, TriangleCenterVertexShader, PixelShader, TargetSize, ScissorRect,
+			VertexPositionsPerTriangleCorner, NumTriangles, bDrawTriangleCenters](FRHICommandList& InOutRHICmdList)
+		{
+			SetRegionTestViewportAndScissor(InOutRHICmdList, TargetSize, ScissorRect);
+
+			FGraphicsPipelineStateInitializer PSOInit;
+			InOutRHICmdList.ApplyCachedRenderTargets(PSOInit);
+			PSOInit.BlendState = TStaticBlendState<CW_NONE>::GetRHI();
+			constexpr bool bEnableDepthWrite = false;
+			PSOInit.DepthStencilState = TStaticDepthStencilState<bEnableDepthWrite, CF_Always>::GetRHI();
+			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			PSOInit.PrimitiveType = PT_TriangleList;
+			PSOInit.BoundShaderState.VertexDeclarationRHI = GetDynamicMeshSelectionTriangleVertexDeclaration();
+			PSOInit.BoundShaderState.VertexShaderRHI = TriangleVertexShader.GetVertexShader();
+			PSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+			SetGraphicsPipelineState(InOutRHICmdList, PSOInit, 0);
+
+			SetShaderParameters(InOutRHICmdList, TriangleVertexShader, TriangleVertexShader.GetVertexShader(), PassParameters->VS);
+			SetShaderParameters(InOutRHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+			InOutRHICmdList.SetStreamSource(0, VertexPositionsPerTriangleCorner->GetRHI(), 0);
+			InOutRHICmdList.DrawPrimitive(0, NumTriangles, 1);
+
+			if (bDrawTriangleCenters)
+			{
+				PSOInit.PrimitiveType = PT_TriangleStrip;
+				PSOInit.BoundShaderState.VertexDeclarationRHI = GetDynamicMeshSelectableTriangleCornersVertexDeclaration();
+				PSOInit.BoundShaderState.VertexShaderRHI = TriangleCenterVertexShader.GetVertexShader();
+				SetGraphicsPipelineState(InOutRHICmdList, PSOInit, 0);
+
+				SetShaderParameters(InOutRHICmdList, TriangleCenterVertexShader, TriangleCenterVertexShader.GetVertexShader(), PassParameters->VS);
+				SetShaderParameters(InOutRHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+				InOutRHICmdList.SetStreamSource(0, VertexPositionsPerTriangleCorner->GetRHI(), 0);
+				InOutRHICmdList.DrawPrimitive(0, FDynamicMeshSelectablePointOverlayVS::NumTrianglesPerQuad, NumTriangles);
+			}
 		});
 }
 

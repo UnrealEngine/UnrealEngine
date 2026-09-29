@@ -33,4 +33,12 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 	FRDGBufferRef InSelectableEdgePerLine,
 	FRDGBufferRef OutSelectableInRegionMask);
 
+void AddDynamicMeshSelectableFaceRegionTestPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+	bool bInSelectableFaceIndexIsTriangleIndex,
+	FRDGBufferRef InSelectableFacePerTriangle,
+	FRDGBufferRef OutSelectableInRegionMask);
+
 }

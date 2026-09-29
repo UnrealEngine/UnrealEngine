@@ -146,6 +146,56 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
 };
 
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableFaceRegionTestVertexParameters, )
+	SHADER_PARAMETER(FMatrix44f, LocalToClip)
+	SHADER_PARAMETER(FVector2f, ViewSize)
+END_SHADER_PARAMETER_STRUCT()
+
+class FDynamicMeshSelectableFaceRegionTestTriangleVS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableFaceRegionTestTriangleVS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableFaceRegionTestTriangleVS, FGlobalShader);
+
+public:
+	using FParameters = FDynamicMeshSelectableFaceRegionTestVertexParameters;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
+class FDynamicMeshSelectableFaceRegionTestTriangleCenterVS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableFaceRegionTestTriangleCenterVS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableFaceRegionTestTriangleCenterVS, FGlobalShader);
+
+public:
+	using FParameters = FDynamicMeshSelectableFaceRegionTestVertexParameters;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
+class FDynamicMeshSelectableFaceRegionTestPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableFaceRegionTestPS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableFaceRegionTestPS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, Region)
+
+		SHADER_PARAMETER(uint32, NumSelectables)
+		SHADER_PARAMETER(uint32, bSelectableFaceIndexIsTriangleIndex)
+		SHADER_PARAMETER(uint32, bIncludeOccluded)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableFacePerTriangle)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutSelectableInRegionMask)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
 class FDynamicMeshSelectableOverlayLayerCount : SHADER_PERMUTATION_SPARSE_INT("OVERLAY_LAYER_COUNT", 1, 2);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayCommonParameters, )
@@ -335,3 +385,4 @@ MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectionTri
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectablePointOverlayVertexDeclaration();
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableLineOverlayVertexDeclaration();
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableLinePositionsVertexDeclaration();
+MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableTriangleCornersVertexDeclaration();
