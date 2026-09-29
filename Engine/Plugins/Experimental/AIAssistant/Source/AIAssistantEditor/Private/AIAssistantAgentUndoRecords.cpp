@@ -6,7 +6,6 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "Misc/TransactionObjectEvent.h"
 #include "Model.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -57,16 +56,6 @@ namespace UE::AIAssistant
 			}
 			Object.Serialize(Ar);
 			Ar.ArIgnoreOuterRef = bWasArIgnoreOuterRef;
-		}
-
-		static bool HasAnyChange(const FTransactionObjectDeltaChange& Delta)
-		{
-			return Delta.bHasNameChange
-				|| Delta.bHasOuterChange
-				|| Delta.bHasExternalPackageChange
-				|| Delta.bHasPendingKillChange
-				|| Delta.bHasNonPropertyChanges
-				|| Delta.ChangedProperties.Num() > 0;
 		}
 
 		static TArray<TObjectPtr<const UClass>> GetDefaultExcludedClasses()
@@ -126,6 +115,20 @@ namespace UE::AIAssistant
 			{
 				Object.MarkAsGarbage();
 			}
+		}
+
+		// True when one of the objects lives inside Outer, and so would be torn
+		// down along with it.
+		static bool HoldsAnyInnerOf(const TSet<const UObject*>& Objects, const UObject& Outer)
+		{
+			for (const UObject* Object : Objects)
+			{
+				if (Object && Object->IsIn(&Outer))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		// Rewrites references at replaced instances, mirroring the collector
@@ -228,24 +231,6 @@ namespace UE::AIAssistant
 		return *Records.Add_GetRef(MoveTemp(Record));
 	}
 
-	void FAgentUndoRecordStore::CapturePostStates()
-	{
-		check(IsInGameThread());
-		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
-		{
-			if (Record->bExcluded)
-			{
-				continue;
-			}
-			UObject* Object = Record->ObjectRef.Get();
-			if (!Object)
-			{
-				continue;
-			}
-			Record->PostState = UE::Transaction::DiffUtil::GetDiffableObject(Object);
-		}
-	}
-
 	TArray<FAgentRecordRestoreReport> FAgentUndoRecordStore::RestoreAll()
 	{
 		check(IsInGameThread());
@@ -286,19 +271,28 @@ namespace UE::AIAssistant
 			return Report;
 		}
 
+		// A capture made after this one still holds the object, so its pre-state
+		// is the state this one would overwrite: putting this record back would
+		// resurrect a value that capture still has to undo.
+		if (Record.bSupersededElsewhere)
+		{
+			UE_LOGF(LogAIAssistant, Log,
+				"Agent undo: '%ls' is still held by a later capture; skipping restore",
+				*Record.ObjectPathAtCapture);
+			Report.Outcome = EAgentRecordRestoreOutcome::SkippedSuperseded;
+			return Report;
+		}
+
 		if (Record.bCreatedInWindow)
 		{
-			// A created object the user modified after commit is theirs now;
-			// destroying it would take their edits with it.
-			if (HasEditsSincePostState(Record, *Object))
-			{
-				UE_LOGF(LogAIAssistant, Log,
-					"Agent undo: created object '%ls' was modified after the agent's "
-					"change; skipping its destruction to protect those edits",
-					*Record.ObjectPathAtCapture);
-				Report.Outcome = EAgentRecordRestoreOutcome::SkippedConflict;
-				return Report;
-			}
+			// The state a created object is returned to is not existing, so it
+			// goes whatever has happened to it since. Logged because the
+			// teardown does not go through the transaction buffer: anything
+			// built on the object goes with it, and the editor's own undo
+			// cannot bring it back.
+			UE_LOGF(LogAIAssistant, Log,
+				"Agent undo: destroying '%ls', created during the tool call",
+				*Record.ObjectPathAtCapture);
 			AgentUndoRecords::DestroyObjectForRollback(*Object);
 			Report.Outcome = EAgentRecordRestoreOutcome::DestroyedCreated;
 			return Report;
@@ -313,18 +307,6 @@ namespace UE::AIAssistant
 				"Agent undo: '%ls' has a superseded class (%ls); skipping restore",
 				*Record.ObjectPathAtCapture, *Object->GetClass()->GetName());
 			Report.Outcome = EAgentRecordRestoreOutcome::SkippedInvalid;
-			return Report;
-		}
-
-		// Protect user edits: with a committed post-state on record, any drift
-		// between it and the current state means someone else touched the object.
-		if (HasEditsSincePostState(Record, *Object))
-		{
-			UE_LOGF(LogAIAssistant, Log,
-				"Agent undo: '%ls' was modified after the agent's change; "
-				"skipping restore to protect those edits",
-				*Record.ObjectPathAtCapture);
-			Report.Outcome = EAgentRecordRestoreOutcome::SkippedConflict;
 			return Report;
 		}
 
@@ -381,22 +363,50 @@ namespace UE::AIAssistant
 		return Report;
 	}
 
-	bool FAgentUndoRecordStore::HasEditsSincePostState(
-		const FAgentObjectRecord& Record, UObject& Object) const
+	void FAgentUndoRecordStore::AppendRecordedObjects(TSet<const UObject*>& OutObjects) const
 	{
-		// After a reinstance the layout change itself produces drift, so the
-		// check would always fire; treat remapped records as conflict-free (the
-		// tagged pre-state applies by name against the replacement's layout).
-		if (!Record.PostState.IsSet() || Record.bReinstancedSinceCapture)
+		check(IsInGameThread());
+		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
 		{
-			return false;
+			// An excluded record is identity-only and never restored, so it holds
+			// no state another store's restore could overwrite, and blocking one
+			// on its account would spare a record for nothing.
+			if (Record->bExcluded)
+			{
+				continue;
+			}
+			if (const UObject* Object = Record->ObjectRef.Get())
+			{
+				OutObjects.Add(Object);
+			}
 		}
-		const UE::Transaction::FDiffableObject CurrentState =
-			UE::Transaction::DiffUtil::GetDiffableObject(&Object);
-		const FTransactionObjectDeltaChange Delta =
-			UE::Transaction::DiffUtil::GenerateObjectDiff(
-				Record.PostState.GetValue(), CurrentState);
-		return AgentUndoRecords::HasAnyChange(Delta);
+	}
+
+	void FAgentUndoRecordStore::BlockSupersededRestores(const TSet<const UObject*>& Objects)
+	{
+		check(IsInGameThread());
+		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
+		{
+			const UObject* Object = Record->ObjectRef.Get();
+			if (!Object)
+			{
+				continue;
+			}
+			// A created object's restore is a teardown, and it takes everything
+			// inside the object with it, so a later capture holding one of its
+			// inners - a component of an actor the agent made - is holding state
+			// this record would destroy just as surely as the object itself.
+			//
+			// TODO: the reverse is not covered. A created inner whose outer this
+			// store is sparing survives its outer's rescue only by chance, so a
+			// spared actor can lose a component the same window created.
+			if (Objects.Contains(Object)
+				|| (Record->bCreatedInWindow
+					&& AgentUndoRecords::HoldsAnyInnerOf(Objects, *Object)))
+			{
+				Record->bSupersededElsewhere = true;
+			}
+		}
 	}
 
 	int32 FAgentUndoRecordStore::Num() const
@@ -465,13 +475,8 @@ namespace UE::AIAssistant
 			{
 				ReferencedObject.AddReferencedObjects(Collector);
 			}
-			if (Record->PostState.IsSet())
-			{
-				Record->PostState->ObjectArchetype.AddReferencedObjects(Collector);
-			}
 			if (bRecordObjectRemapped)
 			{
-				Record->bReinstancedSinceCapture = true;
 				++NumRemappedRecords;
 			}
 		}
@@ -495,10 +500,6 @@ namespace UE::AIAssistant
 		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
 		{
 			TotalBytes += static_cast<SIZE_T>(Record->PreState.SerializedData.Num());
-			if (Record->PostState.IsSet())
-			{
-				TotalBytes += static_cast<SIZE_T>(Record->PostState->SerializedData.Num());
-			}
 		}
 		return TotalBytes;
 	}
@@ -515,10 +516,6 @@ namespace UE::AIAssistant
 				Record->PreState.ReferencedObjects)
 			{
 				ReferencedObject.AddReferencedObjects(Collector);
-			}
-			if (Record->PostState.IsSet())
-			{
-				Record->PostState->ObjectArchetype.AddReferencedObjects(Collector);
 			}
 		}
 	}

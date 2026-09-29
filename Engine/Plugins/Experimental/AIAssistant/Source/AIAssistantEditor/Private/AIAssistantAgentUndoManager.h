@@ -65,10 +65,10 @@ public:
 		const FString& ConversationId, const FString& ToolCallName);
 
 	/**
-	 * Commit the open window: flush created-object tracking, record
-	 * post-states, restore the global buffer, and queue the window as an
-	 * undo entry for its conversation (windows that captured nothing queue
-	 * nothing). No-op if no window is open.
+	 * Commit the open window: flush created-object tracking, restore the
+	 * global buffer, and queue the window as an undo entry for its
+	 * conversation (windows that captured nothing queue nothing). No-op if no
+	 * window is open.
 	 */
 	void CommitCaptureWindow();
 
@@ -84,7 +84,8 @@ public:
 	/**
 	 * Close and discard the open window without restoring anything and without
 	 * queueing an entry (a tool-call scope destroyed without Complete or
-	 * Abort). No-op if no window is open.
+	 * Abort). The window's changes stay applied, so queued entries are blocked
+	 * from restoring over them first. No-op if no window is open.
 	 */
 	void DiscardCaptureWindow();
 
@@ -92,8 +93,12 @@ public:
 	bool IsCaptureWindowOpen() const;
 
 	/**
-	 * Undo the newest committed entry for a conversation. Objects the user
-	 * modified after the agent's change are skipped with a warning.
+	 * Undo the newest committed entry for a conversation. A record that
+	 * restores goes back the way the agent found it whatever has happened to it
+	 * since; records that cannot be applied safely - excluded classes, classes
+	 * with a newer version, unresolvable objects - are skipped, as are those a
+	 * later capture still holds, so read the reports rather than assuming a
+	 * full rollback.
 	 *
 	 * @param ConversationId Conversation whose newest entry is undone.
 	 * @return Restore reports, or unset if the conversation has no entries.
@@ -102,8 +107,10 @@ public:
 
 	/**
 	 * Undo every committed entry for a conversation, newest first (a rejected
-	 * pending-file decision). Objects the user modified after the agent's
-	 * change are skipped with a warning.
+	 * pending-file decision). A record that restores goes back the way the agent
+	 * found it whatever has happened to it since; records that cannot be applied
+	 * safely, and those a later capture still holds, are skipped, so read the
+	 * reports.
 	 *
 	 * @param ConversationId Conversation whose entries are undone.
 	 * @return Restore reports across all undone entries, in restore order.
@@ -137,7 +144,10 @@ public:
 	int32 GetEntryCount(const FString& ConversationId) const;
 
 	/**
-	 * Drop all committed entries for one conversation without restoring.
+	 * Drop all committed entries for one conversation without restoring, keeping
+	 * their changes for good. Entries queued earlier are blocked from restoring
+	 * over those changes, since after this nothing records that the dropped
+	 * entries held those objects.
 	 *
 	 * @param ConversationId Conversation whose entries are dropped.
 	 */
@@ -178,6 +188,20 @@ private:
 	 * end, global-buffer restore) and hand back its record store.
 	 */
 	TUniquePtr<FAgentUndoRecordStore> CloseCaptureWindow();
+
+	/**
+	 * Objects held after this entry: the entries still queued past it, which
+	 * being oldest-first were committed later, plus the open window if there is
+	 * one. Each holds the state a restore of this entry would overwrite.
+	 *
+	 * Flushes the open window's created-object tracker into its store, so that
+	 * what the window has built so far counts as held rather than waiting for
+	 * the window to close.
+	 *
+	 * @param EntryIndex Index of the entry about to be restored.
+	 * @return Objects held later; empty when nothing outranks this entry.
+	 */
+	TSet<const UObject*> CollectObjectsHeldAfter(int32 EntryIndex);
 
 	/** Drop the oldest entries until the queue fits the byte budget. */
 	void EnforceQueueBudget();

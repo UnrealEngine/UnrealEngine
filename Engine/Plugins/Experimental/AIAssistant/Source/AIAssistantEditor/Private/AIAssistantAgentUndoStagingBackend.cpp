@@ -36,8 +36,9 @@ namespace UE::AIAssistant
 			}
 		}
 
-		// Number of reports whose outcome actually reverted an object's state
-		// (as opposed to a skip: invalid, conflict, or excluded).
+		// Number of reports whose outcome actually reverted an object's state: a
+		// pre-state applied or a creation destroyed. Every skipped record is
+		// left out, so a count short of the total means records went unapplied.
 		static int32 CountRolledBack(const TArray<FAgentRecordRestoreReport>& Reports)
 		{
 			int32 NumRolledBack = 0;

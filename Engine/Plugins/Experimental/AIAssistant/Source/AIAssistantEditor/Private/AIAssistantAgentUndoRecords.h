@@ -6,7 +6,6 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
-#include "Misc/Optional.h"
 #include "Misc/TransactionCommon.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/GCObject.h"
@@ -28,8 +27,12 @@ enum class EAgentRecordRestoreOutcome : uint8
 	 * pre-state captured from a garbage object); nothing was applied.
 	 */
 	SkippedInvalid,
-	/** The object changed after the recorded post-state; left untouched to protect user edits. */
-	SkippedConflict,
+	/**
+	 * A capture made after this one (a later entry, or the open window) still
+	 * holds the object, so this pre-state would put back a value that capture
+	 * has yet to undo; nothing was applied.
+	 */
+	SkippedSuperseded,
 	/** The object's class is excluded from restore (identity-only record); nothing was applied. */
 	SkippedExcluded,
 	/** A deleted actor/component whose level membership can't be revived here; left removed. */
@@ -109,33 +112,54 @@ public:
 
 	/**
 	 * Mark an object as created during the capture window. Restoring a created
-	 * object destroys it rather than applying a pre-state (it had none) -
-	 * unless a committed post-state shows the user modified it after the
-	 * window, in which case restore reports a conflict and leaves it alive.
-	 * A created object of an excluded class is never destroyed; restore
-	 * reports it and leaves it alive.
+	 * object destroys it rather than applying a pre-state, because it had none:
+	 * the state it is being returned to is not existing, and no edit made to it
+	 * since spares it. The destruction does not go through the transaction
+	 * buffer, so anything built on the object goes with it. Three things do
+	 * spare it, all reported rather than applied: an excluded class, an object
+	 * already collected, and one a later capture still holds - either the object
+	 * itself or something inside it, which the teardown would take too.
 	 *
 	 * @param Object Newly created object. Null is ignored.
 	 */
 	void MarkCreated(UObject* Object);
 
 	/**
-	 * Record the current state of every recorded object (captured or created;
-	 * excluded classes are skipped) as its post-state. Call at commit time,
-	 * after the tool call finished. RestoreAll later uses the post-state to
-	 * detect (and skip) objects the user modified since.
-	 */
-	void CapturePostStates();
-
-	/**
 	 * Restore every record in reverse capture order. Each record is validated
 	 * before anything is applied; records that cannot be applied safely are
-	 * skipped and reported. Records without a post-state (an aborted, never
-	 * committed window) restore unconditionally.
+	 * skipped and reported. Nothing that happened to an object after the fact
+	 * is weighed: a property change is reverted and a created object destroyed
+	 * whatever state it is in, so a hand edit made in between is overwritten
+	 * without being reported as anything other than a restore. That is the
+	 * intended trade - refusing such edits belongs at the point they are made,
+	 * not at rollback - but nothing refuses them yet.
 	 *
 	 * @return One report per record, in restore (reverse capture) order.
 	 */
 	TArray<FAgentRecordRestoreReport> RestoreAll();
+
+	/**
+	 * Add every restorable recorded object that still resolves to a set, for a
+	 * caller deciding which records another store's restore would overwrite.
+	 * Excluded classes are left out: their records are identity-only and never
+	 * restored, so they hold no state such a restore could overwrite.
+	 *
+	 * @param OutObjects Set the objects are added to.
+	 */
+	void AppendRecordedObjects(TSet<const UObject*>& OutObjects) const;
+
+	/**
+	 * Refuse to restore the records for these objects, because a capture made
+	 * later - a later entry, or the open window - still holds them. Restore
+	 * reports them as SkippedSuperseded rather than putting back a value that
+	 * capture has yet to undo. A record for a created object is blocked by an
+	 * object inside it as well, since destroying the object takes its inners
+	 * down with it.
+	 *
+	 * @param Objects Objects to block. Ones this store holds no record for, and
+	 *        no created record's inner, are ignored.
+	 */
+	void BlockSupersededRestores(const TSet<const UObject*>& Objects);
 
 	/** @return Number of recorded objects. */
 	int32 Num() const;
@@ -166,9 +190,7 @@ public:
 	 * Repoint records at replacement instances after a Blueprint reinstance,
 	 * the same fixup UTransBuffer applies to its own records. Tagged pre-states
 	 * still apply cleanly afterwards because properties match by name against
-	 * the replacement's class layout. Remapped records restore without the
-	 * post-state conflict check: the layout change makes drift from user edits
-	 * indistinguishable from drift caused by the reinstance itself.
+	 * the replacement's class layout.
 	 *
 	 * @param OldToNewInstances The reinstancer's old-to-new instance map.
 	 * @return Number of records that now point at a replacement instance.
@@ -202,17 +224,14 @@ private:
 		/** Tagged serialized state at capture time (empty for excluded classes). */
 		UE::Transaction::FSerializedObject PreState;
 
-		/** State at commit time; used to detect user edits made after commit. */
-		TOptional<UE::Transaction::FDiffableObject> PostState;
-
 		/** Object was created inside the capture window; restore destroys it. */
 		bool bCreatedInWindow = false;
 
+		/** A later capture still holds the object; do not restore this record. */
+		bool bSupersededElsewhere = false;
+
 		/** Class is excluded from restore; the record is identity-only. */
 		bool bExcluded = false;
-
-		/** Object was replaced by reinstancing; conflict checks are unreliable. */
-		bool bReinstancedSinceCapture = false;
 	};
 
 	/** Create a record capturing the object's identity, index it, and append it. */
@@ -220,9 +239,6 @@ private:
 
 	/** Restore one record; never applies state to an object that fails validation. */
 	FAgentRecordRestoreReport RestoreRecord(FAgentObjectRecord& Record);
-
-	/** True when a committed post-state exists and the object drifted from it. */
-	bool HasEditsSincePostState(const FAgentObjectRecord& Record, UObject& Object) const;
 
 	/** Find an existing record for the object, or null. */
 	FAgentObjectRecord* FindRecord(const UObject* Object);

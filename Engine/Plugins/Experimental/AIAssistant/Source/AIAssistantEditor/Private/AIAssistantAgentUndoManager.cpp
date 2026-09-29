@@ -156,8 +156,6 @@ namespace UE::AIAssistant
 		{
 			return;
 		}
-		Store->CapturePostStates();
-
 		TUniquePtr<FAgentUndoEntry> Entry = MakeUnique<FAgentUndoEntry>();
 		Entry->ConversationId = ConversationId;
 		Entry->ToolCallName = ToolCallName;
@@ -193,7 +191,20 @@ namespace UE::AIAssistant
 		UE_LOGF(LogAIAssistant, Verbose,
 			"Agent undo: discarding the capture window for tool call '%ls'",
 			*OpenWindow->ToolCallName);
-		(void)CloseCaptureWindow();
+		TUniquePtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
+		// Discarding keeps the window's changes for good, the same bargain
+		// DropConversation makes, so the entries must be told before the store
+		// goes. This window captured after every one of them, so none may
+		// restore over it.
+		if (Store)
+		{
+			TSet<const UObject*> Kept;
+			Store->AppendRecordedObjects(Kept);
+			for (const TUniquePtr<FAgentUndoEntry>& Entry : Entries)
+			{
+				Entry->Records->BlockSupersededRestores(Kept);
+			}
+		}
 	}
 
 	bool FAgentUndoManager::IsCaptureWindowOpen() const
@@ -212,8 +223,10 @@ namespace UE::AIAssistant
 			{
 				continue;
 			}
+			const TSet<const UObject*> HeldLater = CollectObjectsHeldAfter(EntryIndex);
 			TUniquePtr<FAgentUndoEntry> Entry = MoveTemp(Entries[EntryIndex]);
 			Entries.RemoveAt(EntryIndex);
+			Entry->Records->BlockSupersededRestores(HeldLater);
 			TArray<FAgentRecordRestoreReport> Reports = Entry->Records->RestoreAll();
 			NotifyEntriesChanged({ConversationId});
 			return Reports;
@@ -233,8 +246,13 @@ namespace UE::AIAssistant
 			{
 				continue;
 			}
+			// Walked newest first, so this conversation's later entries are
+			// already restored and gone; whatever is still queued past here
+			// belongs to another conversation and outranks this record.
+			const TSet<const UObject*> HeldLater = CollectObjectsHeldAfter(EntryIndex);
 			TUniquePtr<FAgentUndoEntry> Entry = MoveTemp(Entries[EntryIndex]);
 			Entries.RemoveAt(EntryIndex);
+			Entry->Records->BlockSupersededRestores(HeldLater);
 			Reports.Append(Entry->Records->RestoreAll());
 			bUndidAnyEntry = true;
 		}
@@ -280,12 +298,29 @@ namespace UE::AIAssistant
 	void FAgentUndoManager::DropConversation(const FString& ConversationId)
 	{
 		check(IsInGameThread());
-		const int32 NumRemoved =
-			Entries.RemoveAll([&ConversationId](const TUniquePtr<FAgentUndoEntry>& Entry)
-				{
-					return Entry->ConversationId == ConversationId;
-				});
-		if (NumRemoved > 0)
+		bool bDroppedAnyEntry = false;
+		for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
+		{
+			if (Entries[EntryIndex]->ConversationId != ConversationId)
+			{
+				continue;
+			}
+			// Dropping keeps this entry's changes for good, so no earlier entry
+			// may restore over them. Once the entry leaves the queue nothing
+			// records that it ever held these objects, so the entries behind it
+			// have to be told while it is still here. Only those behind it: an
+			// entry queued later captured its own pre-state on top of this work
+			// and still has to put that back.
+			TSet<const UObject*> Kept;
+			Entries[EntryIndex]->Records->AppendRecordedObjects(Kept);
+			for (int32 EarlierIndex = 0; EarlierIndex < EntryIndex; ++EarlierIndex)
+			{
+				Entries[EarlierIndex]->Records->BlockSupersededRestores(Kept);
+			}
+			Entries.RemoveAt(EntryIndex);
+			bDroppedAnyEntry = true;
+		}
+		if (bDroppedAnyEntry)
 		{
 			NotifyEntriesChanged({ConversationId});
 		}
@@ -341,6 +376,33 @@ namespace UE::AIAssistant
 			Buffer->SetRecordStore(nullptr);
 		}
 		return MoveTemp(Window->Store);
+	}
+
+	// TODO: a record blocked by this set is never restored, so the edit being
+	// rejected stays applied for good, whether a later entry or the open window
+	// holds it.
+	TSet<const UObject*> FAgentUndoManager::CollectObjectsHeldAfter(int32 EntryIndex)
+	{
+		TSet<const UObject*> Objects;
+		for (int32 Index = EntryIndex + 1; Index < Entries.Num(); ++Index)
+		{
+			Entries[Index]->Records->AppendRecordedObjects(Objects);
+		}
+		// An open window outranks every queued entry - only one is ever open, and
+		// it started after all of them - so its captures supersede this one too.
+		if (OpenWindow && OpenWindow->Store)
+		{
+			// What it has created so far waits in the tracker until the window
+			// closes, and that is held every bit as much as what it captured.
+			// Flushing now is what closing would do, and the tracker empties
+			// itself, so the flush at close still sees only what came later.
+			if (OpenWindow->Tracker)
+			{
+				OpenWindow->Tracker->FlushTo(*OpenWindow->Store);
+			}
+			OpenWindow->Store->AppendRecordedObjects(Objects);
+		}
+		return Objects;
 	}
 
 	void FAgentUndoManager::EnforceQueueBudget()

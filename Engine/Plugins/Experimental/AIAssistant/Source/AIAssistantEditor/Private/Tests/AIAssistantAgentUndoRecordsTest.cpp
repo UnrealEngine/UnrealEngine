@@ -205,40 +205,6 @@ namespace UE::AIAssistant
 				(void)TestFalse(TEXT("ObjectDestroyed"), IsValid(Object.Get()));
 			});
 
-			It(TEXT("skips destroying a created object the user modified after commit"), [this]
-			{
-				Store->MarkCreated(Object.Get());
-				Store->CapturePostStates();
-				Object->IntValue = 7777;
-
-				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
-
-				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
-				{
-					(void)TestEqual(
-						TEXT("Outcome"),
-						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedConflict);
-				}
-				(void)TestTrue(TEXT("ObjectAlive"), IsValid(Object.Get()));
-				(void)TestEqual(TEXT("UserValueKept"), Object->IntValue, 7777);
-			});
-
-			It(TEXT("destroys a created object left unmodified since commit"), [this]
-			{
-				Store->MarkCreated(Object.Get());
-				Store->CapturePostStates();
-
-				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
-
-				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
-				{
-					(void)TestEqual(
-						TEXT("Outcome"),
-						Reports[0].Outcome, EAgentRecordRestoreOutcome::DestroyedCreated);
-				}
-				(void)TestFalse(TEXT("ObjectDestroyed"), IsValid(Object.Get()));
-			});
-
 			It(TEXT("resurrects objects marked garbage during the window"), [this]
 			{
 				(void)Store->CaptureObject(Object.Get());
@@ -257,35 +223,20 @@ namespace UE::AIAssistant
 				ExpectInitialState();
 			});
 
-			It(TEXT("skips objects the user modified after the recorded post-state"), [this]
+			It(TEXT("restores over an edit made after the capture"), [this]
 			{
-				(void)Store->CaptureObject(Object.Get());
+				// A rollback puts the object back the way the agent found it,
+				// whoever moved it in between. The store records no author for a
+				// change, so it has nothing to weigh even if it wanted to.
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
 				MutateState();
-				Store->CapturePostStates();
 				Object->IntValue = 7777;
 
 				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 
 				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
 				{
-					(void)TestEqual(
-						TEXT("Outcome"),
-						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedConflict);
-				}
-				(void)TestEqual(TEXT("UserValueKept"), Object->IntValue, 7777);
-			});
-
-			It(TEXT("restores when the post-state still matches the current state"), [this]
-			{
-				(void)Store->CaptureObject(Object.Get());
-				MutateState();
-				Store->CapturePostStates();
-
-				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
-
-				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
-				{
-					(void)TestEqual(
+					TestEqual(
 						TEXT("Outcome"),
 						Reports[0].Outcome, EAgentRecordRestoreOutcome::Restored);
 				}
@@ -326,6 +277,163 @@ namespace UE::AIAssistant
 						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedExcluded);
 				}
 				(void)TestTrue(TEXT("ObjectAlive"), IsValid(Object.Get()));
+			});
+		});
+
+		Describe(TEXT("AppendRecordedObjects"), [this]
+		{
+			It(TEXT("adds every recorded object to the caller's set"), [this]
+			{
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+				Store->MarkCreated(ReferencedObject.Get());
+
+				// Seeded, because the caller accumulates across every store that
+				// outranks an entry: one that cleared the set would drop the
+				// other stores' objects and stop blocking their restores.
+				TSet<const UObject*> Objects = {GetTransientPackage()};
+				Store->AppendRecordedObjects(Objects);
+
+				TestEqual(TEXT("ObjectCount"), Objects.Num(), 3);
+				TestTrue(TEXT("KeptSeededObject"), Objects.Contains(GetTransientPackage()));
+				TestTrue(TEXT("HasCapturedObject"), Objects.Contains(Object.Get()));
+				TestTrue(TEXT("HasCreatedObject"), Objects.Contains(ReferencedObject.Get()));
+			});
+
+			It(TEXT("omits records for excluded classes"), [this]
+			{
+				// An excluded record is never restored, so it holds nothing a
+				// caller's restore could overwrite. Reporting it would let a
+				// recorded level stand in for every object inside it and spare
+				// everything an earlier entry created there.
+				Store = MakeUnique<FAgentUndoRecordStore>(
+					TArray<const UClass*>{UAIAssistantAgentUndoTestObject::StaticClass()});
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+
+				TSet<const UObject*> Objects;
+				Store->AppendRecordedObjects(Objects);
+
+				TestEqual(TEXT("ObjectCount"), Objects.Num(), 0);
+			});
+		});
+
+		Describe(TEXT("BlockSupersededRestores"), [this]
+		{
+			It(TEXT("reports a blocked record instead of restoring it"), [this]
+			{
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+				MutateState();
+
+				Store->BlockSupersededRestores({Object.Get()});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				ExpectMutatedState();
+			});
+
+			It(TEXT("spares a blocked object that was created during the window"), [this]
+			{
+				// Blocking outranks the created-object teardown: the entry still
+				// holding this object captured it as it exists, so destroying it
+				// here would leave that entry a record it can never apply.
+				Store->MarkCreated(Object.Get());
+
+				Store->BlockSupersededRestores({Object.Get()});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestTrue(TEXT("ObjectAlive"), IsValid(Object.Get()));
+			});
+
+			It(TEXT("spares a created object when a later capture holds one of its inners"),
+				[this]
+			{
+				// Destroying the outer takes the inner down with it, leaving the
+				// capture that holds the inner a record it could never apply. A
+				// created object the hold does not reach is still destroyed.
+				Store->MarkCreated(Object.Get());
+				Store->MarkCreated(ReferencedObject.Get());
+				UAIAssistantAgentUndoTestObject* Inner =
+					NewObject<UAIAssistantAgentUndoTestObject>(Object.Get());
+
+				Store->BlockSupersededRestores({Inner});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				TestEqual(TEXT("ReportCount"), Reports.Num(), 2);
+				TestTrue(TEXT("OuterAlive"), IsValid(Object.Get()));
+				TestFalse(
+					TEXT("UnreachedCreatedObjectDestroyed"), IsValid(ReferencedObject.Get()));
+			});
+
+			It(TEXT("destroys a created object a later capture only holds the outer of"), [this]
+			{
+				// Holding the outer is no reason to spare the inner: the outer
+				// survives this teardown, so the record that holds it still
+				// applies. Sparing on that basis stranded every object an agent
+				// created inside any container a later call had touched.
+				UAIAssistantAgentUndoTestObject* Inner =
+					NewObject<UAIAssistantAgentUndoTestObject>(Object.Get());
+				Store->MarkCreated(Inner);
+
+				Store->BlockSupersededRestores({Object.Get()});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::DestroyedCreated);
+				}
+				TestFalse(TEXT("InnerDestroyed"), IsValid(Inner));
+				TestTrue(TEXT("OuterAlive"), IsValid(Object.Get()));
+			});
+
+			It(TEXT("restores a captured object when a later capture holds one of its inners"),
+				[this]
+			{
+				// Only a created object's restore destroys anything, so an inner
+				// is no reason to skip a plain property revert.
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+				MutateState();
+				UAIAssistantAgentUndoTestObject* Inner =
+					NewObject<UAIAssistantAgentUndoTestObject>(Object.Get());
+
+				Store->BlockSupersededRestores({Inner});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::Restored);
+				}
+				ExpectInitialState();
+			});
+
+			It(TEXT("ignores objects the store holds no record for"), [this]
+			{
+				TestTrue(TEXT("Captured"), Store->CaptureObject(Object.Get()));
+				MutateState();
+
+				Store->BlockSupersededRestores({ReferencedObject.Get()});
+				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::Restored);
+				}
+				ExpectInitialState();
 			});
 		});
 
@@ -632,34 +740,6 @@ namespace UE::AIAssistant
 
 				(void)TestEqual(
 					TEXT("NumRemapped"), Store->RemapReinstancedObjects(OldToNew), 0);
-			});
-
-			It(TEXT("restores a remapped record despite post-state drift"), [this]
-			{
-				(void)Store->CaptureObject(Object.Get());
-				MutateState();
-				Store->CapturePostStates();
-
-				// After a reinstance the replacement's live state differs from the
-				// recorded post-state. A non-reinstanced record would report
-				// SkippedConflict; the remap relaxes that check so rollback proceeds.
-				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Replacement(
-					NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
-				Replacement->IntValue = 5555;
-
-				TMap<UObject*, UObject*> OldToNew;
-				OldToNew.Add(Object.Get(), Replacement.Get());
-				(void)Store->RemapReinstancedObjects(OldToNew);
-
-				TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
-
-				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
-				{
-					(void)TestEqual(
-						TEXT("Outcome"),
-						Reports[0].Outcome, EAgentRecordRestoreOutcome::Restored);
-				}
-				(void)TestEqual(TEXT("ReplacementRestored"), Replacement->IntValue, 1);
 			});
 		});
 

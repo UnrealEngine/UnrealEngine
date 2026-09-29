@@ -100,6 +100,20 @@ namespace UE::AIAssistant
 			return true;
 		}
 
+		// Commits a window that moves IntValue to a caller-chosen value, so two
+		// conversations can leave states a later assertion can tell apart.
+		bool CommitIntValueChange(const FString& ConversationId, int32 NewValue)
+		{
+			if (!Manager->OpenCaptureWindow(ConversationId, TEXT("test-tool")).HasValue())
+			{
+				return false;
+			}
+			Object->Modify();
+			Object->IntValue = NewValue;
+			Manager->CommitCaptureWindow();
+			return true;
+		}
+
 	// The editor's own transaction buffer, so a spec can tell whether a capture
 	// window's redirect is installed and whether it was put back.
 	UTransactor* OriginalTransBuffer = nullptr;
@@ -245,8 +259,62 @@ namespace UE::AIAssistant
 				(void)TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 0);
 			});
 
-			It(TEXT("skips objects the user modified after the commit"), [this]
+			It(TEXT("skips a record a later conversation's entry still holds"), [this]
 			{
+				// Entries from every conversation share one queue but are undone a
+				// conversation at a time. Restoring the older entry here would put
+				// back the value the newer one replaced, and undoing the newer one
+				// afterwards would hand that rejected value straight back.
+				if (!TestTrue(TEXT("FirstCommitted"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+				const int32 ValueFromFirst = Object->IntValue;
+				if (!TestTrue(TEXT("SecondCommitted"),
+					CommitIntValueChange(TEXT("conv-2"), 4242)))
+				{
+					return;
+				}
+
+				TOptional<TArray<FAgentRecordRestoreReport>> Reports =
+					Manager->UndoLastEntry(TEXT("conv-1"));
+
+				if (TestTrue(TEXT("ReportsReturned"), Reports.IsSet())
+					&& TestEqual(TEXT("ReportCount"), Reports->Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						(*Reports)[0].Outcome,
+						EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestEqual(TEXT("NewerEntrysValueKept"), Object->IntValue, 4242);
+
+				// The newer conversation still restores its own pre-state, which is
+				// the value the skipped entry wrote. That rejected edit therefore
+				// stays applied - the leak the TODO on CollectObjectsHeldAfter
+				// names. A follow-up restoring in capture order ends at the
+				// pre-agent value instead, and this assertion is what will catch it.
+				TOptional<TArray<FAgentRecordRestoreReport>> NewerReports =
+					Manager->UndoLastEntry(TEXT("conv-2"));
+
+				if (TestTrue(TEXT("NewerUndone"), NewerReports.IsSet())
+					&& TestEqual(TEXT("NewerReportCount"), NewerReports->Num(), 1))
+				{
+					TestEqual(
+						TEXT("NewerOutcome"),
+						(*NewerReports)[0].Outcome,
+						EAgentRecordRestoreOutcome::Restored);
+				}
+				TestEqual(
+					TEXT("RejectedEditStillApplied"), Object->IntValue, ValueFromFirst);
+			});
+
+			It(TEXT("restores over an edit made after the commit"), [this]
+			{
+				// An undo puts the object back the way the agent found it
+				// whatever has happened to it since. Nothing weighs a later edit
+				// against the agent's, because editing an object the agent
+				// touched is to be refused at the source instead.
 				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1")))) return;
 				Object->IntValue = 7777;
 
@@ -256,11 +324,11 @@ namespace UE::AIAssistant
 				if (TestTrue(TEXT("ReportsReturned"), Reports.IsSet())
 					&& TestEqual(TEXT("ReportCount"), Reports->Num(), 1))
 				{
-					(void)TestEqual(
+					TestEqual(
 						TEXT("Outcome"),
-						(*Reports)[0].Outcome, EAgentRecordRestoreOutcome::SkippedConflict);
+						(*Reports)[0].Outcome, EAgentRecordRestoreOutcome::Restored);
 				}
-				(void)TestEqual(TEXT("UserValueKept"), Object->IntValue, 7777);
+				ExpectInitialState();
 			});
 
 			It(TEXT("returns unset for a conversation with no entries"), [this]
@@ -272,6 +340,98 @@ namespace UE::AIAssistant
 
 		Describe(TEXT("UndoAllEntries"), [this]
 		{
+			It(TEXT("skips a record a later conversation's entry still holds"), [this]
+			{
+				// The production reject path. Restoring conv-1 here would put back
+				// the value conv-2 replaced, and undoing conv-2 afterwards would
+				// hand that rejected value straight back.
+				if (!TestTrue(TEXT("FirstCommitted"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondCommitted"), CommitOneMutation(TEXT("conv-2"))))
+				{
+					return;
+				}
+				const int32 ValueAfterBoth = Object->IntValue;
+
+				TArray<FAgentRecordRestoreReport> Reports =
+					Manager->UndoAllEntries(TEXT("conv-1"));
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestEqual(TEXT("NewerEntrysValueKept"), Object->IntValue, ValueAfterBoth);
+			});
+
+			It(TEXT("skips a record the open capture window still holds"), [this]
+			{
+				// A window open now captured its objects after every queued entry,
+				// so a reject arriving mid-call must not restore over it.
+				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1")))) return;
+				if (!TestTrue(TEXT("Opened"),
+					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				Object->Modify();
+				Object->IntValue = 4242;
+
+				TArray<FAgentRecordRestoreReport> Reports =
+					Manager->UndoAllEntries(TEXT("conv-1"));
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestEqual(TEXT("InFlightEditKept"), Object->IntValue, 4242);
+				(void)Manager->AbortCaptureWindow();
+			});
+
+			It(TEXT("skips a created record the open window has built inside"), [this]
+			{
+				// What the open window creates waits in its tracker until the
+				// window closes. Destroying the earlier entry's actor would take
+				// the component the window just added to it, leaving the window
+				// a record it can never account for.
+				if (!TestTrue(TEXT("Opened1"),
+					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* CreatedOuter =
+					NewObject<UAIAssistantAgentUndoTestObject>(
+						GetTransientPackage(), NAME_None, RF_Transactional);
+				Manager->CommitCaptureWindow();
+
+				if (!TestTrue(TEXT("Opened2"),
+					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* WindowInner =
+					NewObject<UAIAssistantAgentUndoTestObject>(
+						CreatedOuter, NAME_None, RF_Transactional);
+
+				TArray<FAgentRecordRestoreReport> Reports =
+					Manager->UndoAllEntries(TEXT("conv-1"));
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestTrue(TEXT("CreatedOuterAlive"), IsValid(CreatedOuter));
+				TestTrue(TEXT("WindowInnerAlive"), IsValid(WindowInner));
+				(void)Manager->DiscardCaptureWindow();
+			});
+
 			It(TEXT("undoes every committed entry for a conversation and empties its queue"),
 				[this]
 			{
@@ -397,6 +557,65 @@ namespace UE::AIAssistant
 
 				(void)TestEqual(TEXT("Conv1Empty"), Manager->GetEntryCount(TEXT("conv-1")), 0);
 				(void)TestEqual(TEXT("Conv2Kept"), Manager->GetEntryCount(TEXT("conv-2")), 1);
+			});
+
+			It(TEXT("blocks an earlier entry from restoring over a dropped conversation"),
+				[this]
+			{
+				// Dropping is the accept path, so conv-2's change is permanent.
+				// Rejecting conv-1 afterwards must not put back the value conv-2
+				// replaced, even though conv-2's entry is gone from the queue.
+				if (!TestTrue(TEXT("FirstCommitted"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondCommitted"),
+					CommitIntValueChange(TEXT("conv-2"), 4242)))
+				{
+					return;
+				}
+
+				Manager->DropConversation(TEXT("conv-2"));
+				TArray<FAgentRecordRestoreReport> Reports =
+					Manager->UndoAllEntries(TEXT("conv-1"));
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestEqual(TEXT("AcceptedValueKept"), Object->IntValue, 4242);
+			});
+
+			It(TEXT("blocks an entry from restoring over a discarded window"), [this]
+			{
+				// A discarded window queues nothing but leaves its changes
+				// applied, so rejecting an earlier conversation must not put
+				// back the value that window replaced.
+				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("Opened"),
+					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				Object->Modify();
+				Object->IntValue = 4242;
+				Manager->DiscardCaptureWindow();
+
+				TArray<FAgentRecordRestoreReport> Reports =
+					Manager->UndoAllEntries(TEXT("conv-1"));
+
+				if (TestEqual(TEXT("ReportCount"), Reports.Num(), 1))
+				{
+					TestEqual(
+						TEXT("Outcome"),
+						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
+				}
+				TestEqual(TEXT("DiscardedWindowsValueKept"), Object->IntValue, 4242);
 			});
 
 			It(TEXT("evicts the oldest entry but keeps the newest when over the byte budget"),
