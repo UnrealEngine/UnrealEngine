@@ -26,7 +26,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	int32	NumFrames = 16;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "AnimationMode == ENSMSubUVAnimation_Mode::DirectSet", DisableRange))
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "AnimationMode == ENSMSubUVAnimation_Mode::DirectSet", DisableRange, DisableArrayDistribution))
 	FNiagaraDistributionRangeInt FrameIndex = FNiagaraDistributionRangeInt(0);
 
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle))

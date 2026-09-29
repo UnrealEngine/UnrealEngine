@@ -32,7 +32,7 @@ struct FNiagaraStatelessSpawnInfo
 	float SpawnTime = 0.0f;
 
 	// Number of particles to spawn at the provided time
-	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditConditionHides, EditCondition = "Type == ENiagaraStatelessSpawnInfoType::Burst", ClampMin = "0", DisplayName = "Spawn Count"))
+	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditConditionHides, EditCondition = "Type == ENiagaraStatelessSpawnInfoType::Burst", ClampMin = "0", DisplayName = "Spawn Count", DisableArrayDistribution))
 	FNiagaraDistributionRangeInt Amount = FNiagaraDistributionRangeInt(1);
 
 	// Number of particles to spawn per second
@@ -59,7 +59,7 @@ struct FNiagaraStatelessSpawnInfo
 	// For Emitters that loop multiple times (or infinitely), this can constrain the bursting to only happen within this loop count limit.
 	// For example, an emitter might loop 5 times, but bursting should only happen on the first two loops.  Setting Loop Count Limit to 2 will allow the burst to fire twice, once after each of the first two loops, and then stop.
 	//-TODO:EditConditionHides, EditCondition = "Type == ENiagaraStatelessSpawnInfoType::Burst",
-	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditCondition = "bLoopCountLimitEnabled", ClampMin = "1", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditCondition = "bLoopCountLimitEnabled", ClampMin = "1", UIMin = "0", DisableArrayDistribution))
 	FNiagaraDistributionRangeInt LoopCountLimit = FNiagaraDistributionRangeInt(1);
 
 	bool IsValid(TOptional<float> LoopDuration) const;

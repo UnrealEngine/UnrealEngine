@@ -93,6 +93,7 @@ namespace NiagaraStateless
 		SHADER_PARAMETER(int32,		MeshIndex_Index)
 		SHADER_PARAMETER(int32,		MeshIndex_TableOffset)
 		SHADER_PARAMETER(int32,		MeshIndex_TableNumElements)
+		SHADER_PARAMETER(FNiagaraStatelessBuiltDistributionType,	MeshIndex_Distribution)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FScaleRibbonWidthModule_ShaderParameters, NIAGARASHADER_API)

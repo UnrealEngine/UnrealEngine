@@ -10,6 +10,7 @@
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 
@@ -84,6 +85,16 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 	{
 	}
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+		if (ContentBox.IsValid() && WeakOwnerObject.IsValid() && Distribution && (Distribution->Mode != ConstructedMode || Distribution->Values.Num() != ConstructedNumValues))
+		{
+			ContentBox->SetContent(ConstructContentForMode());
+		}
+	}
+
 	ENiagaraDistributionEditorMode GetDistributionMode() const
 	{
 		TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
@@ -137,7 +148,7 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 	{
 		FMenuBuilder MenuBuilder(true, nullptr);
 
-		TArray<ENiagaraDistributionEditorMode, TInlineAllocator<3>> SupportedModes;
+		TArray<ENiagaraDistributionEditorMode, TInlineAllocator<4>> SupportedModes;
 
 		TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
 		if (PropertyHandle.IsValid())
@@ -155,8 +166,7 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 			const FName ArrayBindingDistributionName("DisableArrayDistribution");
 			if (!PropertyHandle->HasMetaData(ArrayBindingDistributionName))
 			{
-				//-TODO: Array support for ints
-				//SupportedModes.Add(ENiagaraDistributionEditorMode::Array);
+				SupportedModes.Add(ENiagaraDistributionEditorMode::Array);
 			}
 			SupportedModes.Add(ENiagaraDistributionEditorMode::UniformConstant);
 			SupportedModes.Add(ENiagaraDistributionEditorMode::UniformRange);
@@ -193,6 +203,12 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 
 	TSharedRef<SWidget> ConstructContentForMode()
 	{
+		if (Distribution)
+		{
+			ConstructedMode = Distribution->Mode;
+			ConstructedNumValues = Distribution->Values.Num();
+		}
+
 		const ENiagaraDistributionEditorMode Mode = GetDistributionMode();
 		if (Mode == ENiagaraDistributionEditorMode::Binding)
 		{
@@ -202,15 +218,10 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 					ConstructBindingWidget()
 				];
 		}
-		//-TODO: Support ints
-		//else if (Mode == ENiagaraDistributionEditorMode::Array)
-		//{
-			//return SNew(SHorizontalBox)
-			//	+ SHorizontalBox::Slot()
-			//	[
-			//		ConstructBindingWidget()
-			//	];
-		//}
+		else if (Mode == ENiagaraDistributionEditorMode::Array)
+		{
+			return ConstructArrayWidget();
+		}
 		//else if (Mode == ENiagaraDistributionEditorMode::Expression)
 		//{
 		//	return SNew(SHorizontalBox)
@@ -462,12 +473,332 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 		PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
 	}
 
+	TSharedRef<SWidget> ConstructArrayWidget()
+	{
+		TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+		const FProperty* Property = PropertyHandle.IsValid() ? PropertyHandle->GetProperty() : nullptr;
+		if (Distribution == nullptr || Property == nullptr)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		TSharedRef<SVerticalBox> ArrayBox = SNew(SVerticalBox);
+
+		LookupValueModeEnum = Distribution->AllowLookupValueMode(Property) ? FNiagaraDistributionBase::GetLookupValueModeEnum(Property) : nullptr;
+		if (LookupValueModeEnum != nullptr)
+		{
+			ArrayBox->AddSlot()
+			.AutoHeight()
+			[
+				ConstructArrayOptionRow(
+					LOCTEXT("LookupValueMode", "Lookup Value"),
+					SNew(SComboButton)
+					.OnGetMenuContent(this, &SNiagaraDistributionIntPropertyWidget::OnGetLookupValueModeMenuContent)
+					.ContentPadding(1)
+					.ButtonContent()
+					[
+						SNew(SNiagaraParameterName)
+						.ParameterName(this, &SNiagaraDistributionIntPropertyWidget::GetLookupValueModeName)
+						.IsReadOnly(true)
+					]
+				)
+			];
+		}
+
+		if (Distribution->AllowAddressMode(Property))
+		{
+			ArrayBox->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.Visibility(this, &SNiagaraDistributionIntPropertyWidget::GetAddressModeVisibility)
+				[
+					ConstructArrayOptionRow(
+						LOCTEXT("AddressMode", "Address Mode"),
+						SNew(SComboButton)
+						.OnGetMenuContent(this, &SNiagaraDistributionIntPropertyWidget::OnGetAddressModeMenuContent)
+						.ContentPadding(1)
+						.ButtonContent()
+						[
+							SNew(STextBlock)
+							.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+							.Text(this, &SNiagaraDistributionIntPropertyWidget::GetAddressModeText)
+						]
+					)
+				]
+			];
+		}
+
+		ArrayBox->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0, 0, 5, 0)
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+				.Text(FText::Format(LOCTEXT("NumArrayElements", "{0} {0}|plural(one=array element,other=array elements)"), FText::AsNumber(Distribution->Values.Num())))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				PropertyCustomizationHelpers::MakeAddButton(FSimpleDelegate::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::AddArrayElement), LOCTEXT("AddElementToEnd", "Add a new element to the end of the array"))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				PropertyCustomizationHelpers::MakeEmptyButton(FSimpleDelegate::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::RemoveAllArrayElements), LOCTEXT("DeleteAllElements", "Delete all elements in the array"))
+			]
+		];
+
+		for (int32 ElementIndex = 0; ElementIndex < Distribution->Values.Num(); ++ElementIndex)
+		{
+			ArrayBox->AddSlot()
+			.AutoHeight()
+			.Padding(0, 1)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0, 0, 5, 0)
+				[
+					SNew(SBox)
+					.MinDesiredWidth(20.0f)
+					[
+						SNew(STextBlock)
+						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+						.Text(FText::AsNumber(ElementIndex))
+					]
+				]
+				+ SHorizontalBox::Slot()
+				[
+					SNew(SNumericEntryBox<int32>)
+					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+					.Value(this, &SNiagaraDistributionIntPropertyWidget::GetArrayElementValue, ElementIndex)
+					.OnValueChanged(this, &SNiagaraDistributionIntPropertyWidget::ArrayElementValueChanged, ElementIndex)
+					.OnValueCommitted(this, &SNiagaraDistributionIntPropertyWidget::ArrayElementValueCommitted, ElementIndex)
+					.OnBeginSliderMovement(this, &SNiagaraDistributionIntPropertyWidget::BeginValueSliderMovement)
+					.OnEndSliderMovement(this, &SNiagaraDistributionIntPropertyWidget::EndValueSliderMovement)
+					.AllowSpin(true)
+					.BroadcastValueChangesPerKey(false)
+					.MinDesiredValueWidth(30)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::RemoveArrayElement, ElementIndex), LOCTEXT("DeleteElement", "Delete this element"))
+				]
+			];
+		}
+
+		return ArrayBox;
+	}
+
+	TSharedRef<SWidget> ConstructArrayOptionRow(const FText& LabelText, TSharedRef<SWidget> ValueWidget)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0, 0, 5, 0)
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+				.Text(LabelText)
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				ValueWidget
+			];
+	}
+
+	void ModifyDistribution(const FText& TransactionText, TFunctionRef<void()> ModifyFunc, bool bRebuildContent)
+	{
+		TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+		UObject* OwnerObject = WeakOwnerObject.Get();
+		if (PropertyHandle.IsValid() && OwnerObject && Distribution)
+		{
+			const FScopedTransaction Transaction(TransactionText);
+			OwnerObject->Modify();
+			PropertyHandle->NotifyPreChange();
+
+			ModifyFunc();
+			if (bRebuildContent)
+			{
+				ContentBox->SetContent(ConstructContentForMode());
+			}
+
+			PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+		}
+	}
+
+	const FNiagaraDistributionRangeInt* GetLiveDistribution() const
+	{
+		return WeakOwnerObject.IsValid() ? Distribution : nullptr;
+	}
+
+	TOptional<int32> GetArrayElementValue(int32 ElementIndex) const
+	{
+		TOptional<int32> Value;
+		const FNiagaraDistributionRangeInt* LiveDistribution = GetLiveDistribution();
+		if (LiveDistribution && LiveDistribution->Values.IsValidIndex(ElementIndex))
+		{
+			Value = LiveDistribution->Values[ElementIndex];
+		}
+		return Value;
+	}
+
+	void ArrayElementValueChanged(int32 Value, int32 ElementIndex)
+	{
+		if (Distribution && Distribution->Values.IsValidIndex(ElementIndex))
+		{
+			ModifyDistribution(LOCTEXT("SetArrayElement", "Set array element"), [this, Value, ElementIndex]() { Distribution->Values[ElementIndex] = Value; }, false);
+		}
+	}
+
+	void ArrayElementValueCommitted(int32 Value, ETextCommit::Type CommitInfo, int32 ElementIndex)
+	{
+		if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
+		{
+			ArrayElementValueChanged(Value, ElementIndex);
+		}
+	}
+
+	void AddArrayElement()
+	{
+		ModifyDistribution(
+			LOCTEXT("AddArrayElement", "Add array element"),
+			[this]()
+			{
+				const int32 LastValue = Distribution->Values.Num() > 0 ? Distribution->Values.Last() : -1;
+				Distribution->Values.Add(LastValue < MAX_int32 ? LastValue + 1 : LastValue);
+			},
+			true
+		);
+	}
+
+	void RemoveArrayElement(int32 ElementIndex)
+	{
+		if (Distribution && Distribution->Values.IsValidIndex(ElementIndex))
+		{
+			ModifyDistribution(LOCTEXT("RemoveArrayElement", "Remove array element"), [this, ElementIndex]() { Distribution->Values.RemoveAt(ElementIndex); }, true);
+		}
+	}
+
+	void RemoveAllArrayElements()
+	{
+		ModifyDistribution(LOCTEXT("RemoveAllArrayElements", "Remove all array elements"), [this]() { Distribution->Values.Empty(); }, true);
+	}
+
+	TSharedRef<SWidget> OnGetLookupValueModeMenuContent()
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+		if (LookupValueModeEnum != nullptr)
+		{
+			for (int32 EnumIndex = 0; EnumIndex < LookupValueModeEnum->NumEnums() - 1; ++EnumIndex)
+			{
+				const uint8 LookupValueMode = uint8(LookupValueModeEnum->GetValueByIndex(EnumIndex));
+				MenuBuilder.AddMenuEntry(
+					LookupValueModeEnum->GetDisplayNameTextByIndex(EnumIndex),
+					LookupValueModeEnum->GetToolTipTextByIndex(EnumIndex),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::SetLookupValueMode, LookupValueMode),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::IsLookupValueModeSelected, LookupValueMode)
+					),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton
+				);
+			}
+		}
+		return MenuBuilder.MakeWidget();
+	}
+
+	FName GetLookupValueModeName() const
+	{
+		const FNiagaraDistributionRangeInt* LiveDistribution = GetLiveDistribution();
+		return LookupValueModeEnum && LiveDistribution ? FName(LookupValueModeEnum->GetDisplayNameTextByValue(LiveDistribution->GetLookupValueMode()).ToString()) : NAME_None;
+	}
+
+	bool IsLookupValueModeSelected(uint8 LookupValueMode) const
+	{
+		const FNiagaraDistributionRangeInt* LiveDistribution = GetLiveDistribution();
+		return LiveDistribution && LiveDistribution->GetLookupValueMode() == LookupValueMode;
+	}
+
+	void SetLookupValueMode(uint8 LookupValueMode)
+	{
+		ModifyDistribution(LOCTEXT("SetLookupValueMode", "Set lookup value mode"), [this, LookupValueMode]() { Distribution->SetLookupValueMode(LookupValueMode); }, false);
+	}
+
+	EVisibility GetAddressModeVisibility() const
+	{
+		// Only lookups that index the array directly can go past the end, random and normalized lookups are always in range
+		bool bIsDirectLookup = false;
+		const FNiagaraDistributionRangeInt* LiveDistribution = GetLiveDistribution();
+		if (LookupValueModeEnum != nullptr && LiveDistribution)
+		{
+			const int32 EnumIndex = LookupValueModeEnum->GetIndexByValue(LiveDistribution->GetLookupValueMode());
+			bIsDirectLookup = EnumIndex != INDEX_NONE && LookupValueModeEnum->GetMetaData(TEXT("TimeRangeMode"), EnumIndex) == TEXT("Direct");
+		}
+		return bIsDirectLookup ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	TSharedRef<SWidget> OnGetAddressModeMenuContent()
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+		const UEnum* AddressModeEnum = StaticEnum<ENiagaraDistributionAddressMode>();
+		for (int32 EnumIndex = 0; EnumIndex < AddressModeEnum->NumEnums() - 1; ++EnumIndex)
+		{
+			const ENiagaraDistributionAddressMode AddressMode = ENiagaraDistributionAddressMode(AddressModeEnum->GetValueByIndex(EnumIndex));
+			MenuBuilder.AddMenuEntry(
+				AddressModeEnum->GetDisplayNameTextByIndex(EnumIndex),
+				AddressModeEnum->GetToolTipTextByIndex(EnumIndex),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::SetAddressMode, AddressMode),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::IsAddressModeSelected, AddressMode)
+				),
+				NAME_None,
+				EUserInterfaceActionType::RadioButton
+			);
+		}
+		return MenuBuilder.MakeWidget();
+	}
+
+	FText GetAddressModeText() const
+	{
+		const FNiagaraDistributionRangeInt* LiveDistribution = GetLiveDistribution();
+		return LiveDistribution ? UEnum::GetDisplayValueAsText(LiveDistribution->GetAddressMode()) : FText();
+	}
+
+	bool IsAddressModeSelected(ENiagaraDistributionAddressMode AddressMode) const
+	{
+		const FNiagaraDistributionRangeInt* LiveDistribution = GetLiveDistribution();
+		return LiveDistribution && LiveDistribution->GetAddressMode() == AddressMode;
+	}
+
+	void SetAddressMode(ENiagaraDistributionAddressMode AddressMode)
+	{
+		ModifyDistribution(LOCTEXT("SetAddressMode", "Set address mode"), [this, AddressMode]() { Distribution->SetAddressMode(AddressMode); }, false);
+	}
+
 private:
 	TWeakPtr<IPropertyHandle>		WeakPropertyHandle;
 	TWeakObjectPtr<>			WeakOwnerObject;
 	FNiagaraDistributionRangeInt*	Distribution = nullptr;
+	const UEnum*					LookupValueModeEnum = nullptr;
 	bool							bContinuousChangeActive = false;
 	TSharedPtr<SBox>				ContentBox;
+	ENiagaraDistributionMode		ConstructedMode = ENiagaraDistributionMode::UniformConstant;
+	int32							ConstructedNumValues = 0;
 	EUnit							DisplayUnit = EUnit::Unspecified;
 	FNiagaraInputParameterCustomization WidgetCustomizationOptions;
 };

@@ -77,6 +77,34 @@ void FNiagaraStatelessEmitterDataBuildContext::PreModuleBuild(int32 InShaderPara
 	++RandomSeedOffest;
 }
 
+FNiagaraStatelessBuiltDistributionType FNiagaraStatelessEmitterDataBuildContext::AddDistribution(const FNiagaraDistributionRangeInt& Distribution) const
+{
+	using namespace NiagaraStateless;
+
+	if (!Distribution.IsArray())
+	{
+		ensureMsgf(Distribution.IsConstant(), TEXT("Int distribution mode %d is not supported, only the Min value will be used."), int32(Distribution.Mode));
+		return InternalAddDistribution(INDEX_NONE, 0, float(Distribution.Min), true);
+	}
+
+	TArray<float, TInlineAllocator<16>> FloatValues;
+	FloatValues.Reserve(Distribution.Values.Num());
+	for (int32 Value : Distribution.Values)
+	{
+		FloatValues.Add(float(Value));
+	}
+
+	FNiagaraStatelessBuiltDistributionType BuiltDistribution = InternalAddDistribution(AddStaticData(FloatValues), FloatValues.Num(), float(FNiagaraDistributionRangeInt::GetDefaultValue()), true);
+	FNiagaraStatelessBuiltDistribution::SetInterpolationMode(BuiltDistribution, false);
+	FNiagaraStatelessBuiltDistribution::SetAddressMode(BuiltDistribution, Distribution.GetAddressMode() == ENiagaraDistributionAddressMode::Clamp);
+	FNiagaraStatelessBuiltDistribution::SetLookupValueMode(BuiltDistribution, Distribution.GetLookupValueMode());
+	if (FloatValues.Num() > 0)
+	{
+		FNiagaraStatelessBuiltDistribution::SetTimeScaleBias(BuiltDistribution, Distribution.ValuesTimeRange.X, Distribution.ValuesTimeRange.Y);
+	}
+	return BuiltDistribution;
+}
+
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<uint32> StaticData) const
 {
 	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());

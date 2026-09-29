@@ -72,6 +72,18 @@ enum class ENiagaraDistributionInitialLookupValueMode : uint8
 	UniqueID = 0 UMETA(TimeRangeMode = "Direct", DisplayName = "Particles.UniqueID"),
 };
 
+// Distribution type generally used to select an index
+UENUM()
+enum class ENiagaraDistributionIndexLookupValueMode : uint8
+{
+	// Use a randomly generated value, evaluated at birth only
+	Random = 0xff UMETA(TimeRangeMode = "Normalized"),
+	// Bound to the variable Particles.NormalizedAge
+	ParticlesNormalizedAge = 0 UMETA(TimeRangeMode = "Normalized", DisplayName = "Particles.NormalizedAge"),
+	// Bound to the variable Particles.UniqueID
+	UniqueID = 1 UMETA(TimeRangeMode = "Direct", DisplayName = "Particles.UniqueID"),
+};
+
 enum class ENiagaraDistributionCurveLUTMode
 {
 	Sample,		// Each sample in the LUT represents the curve evaulation
@@ -193,6 +205,19 @@ struct FNiagaraDistributionRangeInt
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	int32 Max = GetDefaultValue();
 
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	ENiagaraDistributionAddressMode AddressMode = ENiagaraDistributionAddressMode::Clamp;
+
+	// Custom per property, the default is to use ENiagaraDistributionLookupValueMode, check the metadata for exact binding
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	uint8 LookupValueMode = uint8(ENiagaraDistributionLookupValueMode::ParticlesNormalizedAge);
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	TArray<int32> Values;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FVector2f ValuesTimeRange = FVector2f(0.0f, 1.0f);
+
 	NIAGARA_API void InitConstant(int32 Value);
 	NIAGARA_API FNiagaraStatelessRangeInt CalculateRange(const int32 Default = GetDefaultValue()) const;
 
@@ -205,8 +230,18 @@ struct FNiagaraDistributionRangeInt
 	bool IsGradient() const { return Mode == ENiagaraDistributionMode::ColorGradient; }
 	bool IsRange() const { return Mode == ENiagaraDistributionMode::UniformRange || Mode == ENiagaraDistributionMode::NonUniformRange; }
 
+	ENiagaraDistributionAddressMode GetAddressMode() const { return AddressMode; }
+	uint8 GetLookupValueMode() const { return LookupValueMode; }
+
 #if WITH_EDITORONLY_DATA
+	void SetAddressMode(ENiagaraDistributionAddressMode InMode) { AddressMode = InMode; }
+	void SetLookupValueMode(uint8 InMode) { LookupValueMode = InMode; }
+
+	NIAGARA_API bool AllowAddressMode(const FProperty* Property) const;
+	NIAGARA_API bool AllowLookupValueMode(const FProperty* Property) const;
+
 	FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetIntDef(); }
+	void UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange = FVector2f::ZeroVector);
 #endif
 };
 

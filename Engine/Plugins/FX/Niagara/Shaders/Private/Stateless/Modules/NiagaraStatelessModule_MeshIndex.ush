@@ -2,30 +2,38 @@
 
 int MeshIndex_Index;
 int MeshIndex_TableOffset;
-int MeshIndex_TableNumElements;	// -1 to avoid added instructions
+int MeshIndex_TableNumElements;	// Negative when sampling the array distribution
+FNiagaraStatelessBuiltDistributionType MeshIndex_Distribution;
 
 void MeshIndex_Simulate(inout FStatelessParticle Particle)
 {
 	const bool bIsParameter = (MeshIndex_Index & 0x80000000) != 0;
 	int MeshIndex = MeshIndex_Index & ~0x80000000u;
-	
+
 	if (bIsParameter)
 	{
 		MeshIndex = GetParameterBufferInt(MeshIndex, 0);
 	}
-	else
+	else if (MeshIndex_TableNumElements > 0)
 	{
-		if ( MeshIndex_TableNumElements > 0 )
+		const float2 Rand = RandomFloat2(0);
+		const int Column = min(int(Rand.x * float(MeshIndex_TableNumElements)), MeshIndex_TableNumElements - 1);
+		if (MeshIndex_TableOffset >= 0)
 		{
-			const float2 Rand = RandomFloat2(0);
-			MeshIndex = round(Rand.x * float(MeshIndex_TableNumElements));
-			const float Probability = GetStaticFloat(MeshIndex_TableOffset, (MeshIndex * 2) + 0);
-			if (Rand.y > Probability)
-			{
-				MeshIndex = int(GetStaticFloat(MeshIndex_TableOffset, (MeshIndex * 2) + 1));
-			}
+			// Weighted alias table, each column holds its probability, its own mesh index and its alias mesh index
+			const float Probability = GetStaticFloat(MeshIndex_TableOffset, (Column * 3) + 0);
+			MeshIndex = int(GetStaticFloat(MeshIndex_TableOffset, (Column * 3) + (Rand.y > Probability ? 2 : 1)));
 		}
+		else
+		{
+			MeshIndex += Column;
+		}
+	}
+	else if (MeshIndex_TableNumElements < 0)
+	{
+		// Lookup value 1 is ENiagaraDistributionIndexLookupValueMode::UniqueID
+		const float LookupValue = FNiagaraStatelessBuiltDistribution::GetLookupValueMode(MeshIndex_Distribution) == 1 ? float(Particle.UniqueID) : Particle.NormalizedAge;
+		MeshIndex = int(SampleDistributionValueFloat(MeshIndex_Distribution, 0, LookupValue));
 	}
 	Particle.MeshIndex = MeshIndex;
 }
-

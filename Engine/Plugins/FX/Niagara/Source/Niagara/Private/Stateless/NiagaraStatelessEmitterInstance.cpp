@@ -53,6 +53,10 @@ namespace NiagaraStatelessEmitterInstancePrivate
 			Distribution.ParameterExpression.Get<FNiagaraStatelessExpression>().Evaluate(FNiagaraStatelessExpression::FEvaluateContext(ParameterStore), &ExpressionValue);
 			return ExpressionValue;
 		}
+		else if (Distribution.IsArray())
+		{
+			return Distribution.Values.Num() > 0 ? Distribution.Values[RandomStream.RandRange(0, Distribution.Values.Num() - 1)] : DefaultValue;
+		}
 		return RandomStream.RandRange(Distribution.Min, Distribution.Max);
 	}
 

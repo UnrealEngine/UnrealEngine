@@ -68,8 +68,9 @@ struct FNiagaraStatelessBuiltDistribution
 	{
 		const uint TableLength = GetTableLength(BuiltData);
 		const bool bInterpolate = IsInterpolationModeLinear(BuiltData);
-		const float Index = Random * float(TableLength);
-		OutIndexA = bInterpolate ? uint(Index) : UERoundToInt(Index);
+		// TableLength is Num - 1, discrete picks need Num equal width buckets
+		const float Index = Random * float(bInterpolate ? TableLength : TableLength + 1);
+		OutIndexA = UEMin(uint(Index), TableLength);
 		OutIndexB = OutIndexA + 1;
 		OutInterp = bInterpolate ? UEFrac(Index) : 0.0f;
 		if (IsAddressModeWrap(BuiltData))

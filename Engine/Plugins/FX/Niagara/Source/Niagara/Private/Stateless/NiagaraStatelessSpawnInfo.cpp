@@ -11,10 +11,23 @@ bool FNiagaraStatelessSpawnInfo::IsValid(TOptional<float> LoopDuration) const
 		switch (Type)
 		{
 			case ENiagaraStatelessSpawnInfoType::Burst:
-				return (Amount.Min + Amount.Max) > 0 && SpawnTime >= 0.0f && SpawnTime < LoopDuration.Get(SpawnTime + UE_SMALL_NUMBER);
+			{
+				if (SpawnTime < 0.0f || SpawnTime >= LoopDuration.Get(SpawnTime + UE_SMALL_NUMBER))
+				{
+					return false;
+				}
+
+				if (Amount.IsBinding() || Amount.IsExpression())
+				{
+					return true;
+				}
+
+				const FNiagaraStatelessRangeInt AmountRange = Amount.CalculateRange();
+				return (AmountRange.Min + AmountRange.Max) > 0;
+			}
 
 			case ENiagaraStatelessSpawnInfoType::Rate:
-				return (Rate.Min + Rate.Max) > 0.0f;
+				return Rate.IsBinding() || Rate.IsExpression() || (Rate.Min + Rate.Max) > 0.0f;
 
 			default:
 				checkNoEntry();

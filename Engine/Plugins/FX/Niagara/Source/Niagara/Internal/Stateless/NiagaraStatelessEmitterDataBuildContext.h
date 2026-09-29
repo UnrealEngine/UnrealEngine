@@ -195,6 +195,9 @@ public:
 		return InternalAddDistribution(Distribution.Mode, MakeArrayView(Distribution.Values), Distribution.ValuesTimeRange, Distribution.GetLookupValueMode(), TDistribution::GetDefaultValue());
 	}
 
+	// Adds an int distribution into the LUT, only Array and Constant modes are supported, use ConvertDistributionToRange for the others
+	FNiagaraStatelessBuiltDistributionType AddDistribution(const FNiagaraDistributionRangeInt& Distribution) const;
+
 	// Adds a distribution and forces it to generate as a curve for lookup
 	template<typename TDistribution, typename TType>
 	FNiagaraStatelessBuiltDistributionType AddDistributionAsCurve(const TDistribution& Distribution, TType DefaultValue) const

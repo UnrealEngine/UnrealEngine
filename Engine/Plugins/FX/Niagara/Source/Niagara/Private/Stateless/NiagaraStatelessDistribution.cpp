@@ -377,8 +377,44 @@ namespace NiagaraStatelessDistributionPrivate
 		}
 	}
 
+	void* FindChangedStructValue(UObject* OwnerObject, const FPropertyChangedEvent& PropertyChangedEvent, FStructProperty* StructProperty, FProperty*& OutValueProperty)
+	{
+		OutValueProperty = StructProperty;
+		if (PropertyChangedEvent.Property != PropertyChangedEvent.MemberProperty)
+		{
+			// Properties stored in a UStruct inside a UObject need to first offset from UObject -> UStruct then UStruct -> Property
+			FStructProperty* MemberStructProperty = CastField<FStructProperty>(PropertyChangedEvent.MemberProperty);
+			if (MemberStructProperty == nullptr || MemberStructProperty->Struct == nullptr || StructProperty->GetOwnerStruct() != MemberStructProperty->Struct)
+			{
+				return nullptr;
+			}
+			void* StructPtr = MemberStructProperty->ContainerPtrToValuePtr<void>(OwnerObject);
+			OutValueProperty = MemberStructProperty;
+			return StructProperty->ContainerPtrToValuePtr<void>(StructPtr);
+		}
+		return StructProperty->ContainerPtrToValuePtr<void>(OwnerObject);
+	}
+
+	ENiagaraDistributionTimeRangeMode GetLookupValueTimeRangeMode(const FProperty* ValueProperty, uint8 LookupValueMode)
+	{
+		ENiagaraDistributionTimeRangeMode TimeRangeMode = ENiagaraDistributionTimeRangeMode::Normalized;
+		if (const UEnum* LookupEnum = FNiagaraDistributionBase::GetLookupValueModeEnum(ValueProperty))
+		{
+			const int32 ValueIndex = LookupEnum->GetIndexByValue(LookupValueMode);
+			const FString TimeRangeModeStr = ValueIndex != INDEX_NONE ? LookupEnum->GetMetaData(TEXT("TimeRangeMode"), ValueIndex) : FString();
+			if (!TimeRangeModeStr.IsEmpty())
+			{
+				const int64 TimeRangeModeValue = StaticEnum<ENiagaraDistributionTimeRangeMode>()->GetValueByNameString(TimeRangeModeStr);
+				if (ensureMsgf(TimeRangeModeValue != INDEX_NONE, TEXT("Time Range metadata(%s) on Enum(%s) is invalid."), *TimeRangeModeStr, *LookupEnum->GetName()))
+				{
+					TimeRangeMode = ENiagaraDistributionTimeRangeMode(TimeRangeModeValue);
+				}
+			}
+		}
+		return TimeRangeMode;
+	}
 #endif
-} //NiagaraStatelessCommon
+} //NiagaraStatelessDistributionPrivate
 
 void FNiagaraDistributionRangeInt::InitConstant(int32 Value)
 {
@@ -389,8 +425,42 @@ void FNiagaraDistributionRangeInt::InitConstant(int32 Value)
 
 FNiagaraStatelessRangeInt FNiagaraDistributionRangeInt::CalculateRange(const int32 Default) const
 {
+	if (Mode == ENiagaraDistributionMode::Array)
+	{
+		if (Values.Num() == 0)
+		{
+			return FNiagaraStatelessRangeInt(Default, Default);
+		}
+		return FNiagaraStatelessRangeInt(FMath::Min(Values), FMath::Max(Values));
+	}
 	return Mode == ENiagaraDistributionMode::UniformConstant ? FNiagaraStatelessRangeInt(Min, Min) : FNiagaraStatelessRangeInt(Min, Max);
 }
+
+#if WITH_EDITORONLY_DATA
+bool FNiagaraDistributionRangeInt::AllowAddressMode(const FProperty* Property) const
+{
+	static const FName DisableDistributionAddressModeName("DisableDistributionAddressMode");
+	return Mode == ENiagaraDistributionMode::Array && !(Property && Property->HasMetaData(DisableDistributionAddressModeName));
+}
+
+bool FNiagaraDistributionRangeInt::AllowLookupValueMode(const FProperty* Property) const
+{
+	static const FName DisableDistributionLookupValueModeName("DisableDistributionLookupValueMode");
+	return Mode == ENiagaraDistributionMode::Array && !(Property && Property->HasMetaData(DisableDistributionLookupValueModeName));
+}
+
+void FNiagaraDistributionRangeInt::UpdateTimeRangeFromDistribution(ENiagaraDistributionTimeRangeMode TimeRangeMode, const FVector2f& CustomTimeRange)
+{
+	if (TimeRangeMode == ENiagaraDistributionTimeRangeMode::Normalized && Values.Num() > 0)
+	{
+		// Int arrays are never interpolated, the lookup computes round((Time - Bias) * Scale) which with these values is floor(Time * Num), an equal share per entry
+		const float NumValues = float(Values.Num());
+		ValuesTimeRange = FVector2f(NumValues, 0.5f / NumValues);
+		return;
+	}
+	NiagaraStatelessDistributionPrivate::UpdateDistributionTimeRange(TimeRangeMode, CustomTimeRange, Values.Num(), ValuesTimeRange);
+}
+#endif
 
 void FNiagaraDistributionRangeFloat::InitConstant(float Value)
 {
@@ -997,24 +1067,13 @@ void FNiagaraDistributionBase::ForEachDistribution(UObject* InObject, TFunction<
 
 void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent)
 {
+	using namespace NiagaraStatelessDistributionPrivate;
+
 	FStructProperty* StructProperty = CastField<FStructProperty>(PropertyChangedEvent.Property);
 	if (StructProperty && StructProperty->Struct && StructProperty->Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct()))
 	{
-		FProperty* ValueProperty = StructProperty;
-		FNiagaraDistributionBase* ValuePtr = nullptr;
-		if (PropertyChangedEvent.Property != PropertyChangedEvent.MemberProperty)
-		{
-			// Properties stored in a UStruct inside a UObject need to first offset from UObject -> UStruct then UStruct -> Property
-			FStructProperty* MemberStructProperty = CastField<FStructProperty>(PropertyChangedEvent.MemberProperty);
-			void* StructPtr = MemberStructProperty->ContainerPtrToValuePtr<void>(OwnerObject);
-			ValueProperty = MemberStructProperty;
-			ValuePtr = StructProperty->ContainerPtrToValuePtr<FNiagaraDistributionBase>(StructPtr);
-		}
-		else
-		{
-			ValuePtr = StructProperty->ContainerPtrToValuePtr<FNiagaraDistributionBase>(OwnerObject);
-		}
-
+		FProperty* ValueProperty = nullptr;
+		FNiagaraDistributionBase* ValuePtr = static_cast<FNiagaraDistributionBase*>(FindChangedStructValue(OwnerObject, PropertyChangedEvent, StructProperty, ValueProperty));
 		if (ValuePtr != nullptr)
 		{
 			ValuePtr->UpdateValuesFromDistribution();
@@ -1023,25 +1082,7 @@ void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPro
 			// Some of this will be extended to curves in the future.
 			if (ValuePtr->Mode == ENiagaraDistributionMode::Array)
 			{
-				ENiagaraDistributionTimeRangeMode TimeRangeMode = ENiagaraDistributionTimeRangeMode::Normalized;
-
-				if (ValuePtr->AllowLookupValueMode(ValueProperty))
-				{
-					if (const UEnum* LookupEnum = FNiagaraDistributionBase::GetLookupValueModeEnum(ValueProperty))
-					{
-						const int32 ValueIndex = LookupEnum->GetIndexByValue(ValuePtr->GetLookupValueMode());
-						const FString TimeRangeModeStr = ValueIndex != INDEX_NONE ? LookupEnum->GetMetaData(TEXT("TimeRangeMode"), ValueIndex) : FString();
-						if (!TimeRangeModeStr.IsEmpty())
-						{
-							const int64 TimeRangeModeValue = StaticEnum<ENiagaraDistributionTimeRangeMode>()->GetValueByNameString(TimeRangeModeStr);
-							if (ensureMsgf(TimeRangeModeValue != INDEX_NONE, TEXT("Time Range metadata(%s) on Enum(%s) is invalid."), *TimeRangeModeStr, *LookupEnum->GetName()))
-							{
-								TimeRangeMode = ENiagaraDistributionTimeRangeMode(TimeRangeModeValue);
-							}
-						}
-					}
-				}
-
+				const ENiagaraDistributionTimeRangeMode TimeRangeMode = ValuePtr->AllowLookupValueMode(ValueProperty) ? GetLookupValueTimeRangeMode(ValueProperty, ValuePtr->GetLookupValueMode()) : ENiagaraDistributionTimeRangeMode::Normalized;
 				ValuePtr->UpdateTimeRangeFromDistribution(TimeRangeMode);
 			}
 			
@@ -1053,6 +1094,34 @@ void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPro
 			if (!ValuePtr->AllowInterpolationMode(ValueProperty))
 			{
 				ValuePtr->SetInterpolationMode(ENiagaraDistributionInterpolationMode::Linear);
+			}
+			if (!ValuePtr->AllowAddressMode(ValueProperty))
+			{
+				ValuePtr->SetAddressMode(ENiagaraDistributionAddressMode::Clamp);
+			}
+		}
+	}
+	else if (StructProperty && StructProperty->Struct && StructProperty->Struct->IsChildOf(FNiagaraDistributionRangeInt::StaticStruct()))
+	{
+		FProperty* ValueProperty = nullptr;
+		FNiagaraDistributionRangeInt* ValuePtr = static_cast<FNiagaraDistributionRangeInt*>(FindChangedStructValue(OwnerObject, PropertyChangedEvent, StructProperty, ValueProperty));
+		if (ValuePtr != nullptr)
+		{
+			if (ValuePtr->IsArray())
+			{
+				const ENiagaraDistributionTimeRangeMode TimeRangeMode = ValuePtr->AllowLookupValueMode(ValueProperty) ? GetLookupValueTimeRangeMode(ValueProperty, ValuePtr->GetLookupValueMode()) : ENiagaraDistributionTimeRangeMode::Normalized;
+				ValuePtr->UpdateTimeRangeFromDistribution(TimeRangeMode);
+
+				// A normalized lookup of 1.0 maps one past the last entry, wrapping would select the first entry
+				if (TimeRangeMode == ENiagaraDistributionTimeRangeMode::Normalized)
+				{
+					ValuePtr->SetAddressMode(ENiagaraDistributionAddressMode::Clamp);
+				}
+			}
+
+			if (!ValuePtr->AllowLookupValueMode(ValueProperty))
+			{
+				ValuePtr->SetLookupValueMode(uint8(ENiagaraDistributionLookupValueMode::ParticlesNormalizedAge));
 			}
 			if (!ValuePtr->AllowAddressMode(ValueProperty))
 			{
