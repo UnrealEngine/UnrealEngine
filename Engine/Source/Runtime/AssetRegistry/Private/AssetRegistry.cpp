@@ -5173,7 +5173,7 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 	ON_SCOPE_EXIT
 	{
 		// Ensure if we gathered high priority work and are leaving early, that we put it back into the queue for processing
-		if (ResultToProcess == &PriorityResultsToProcess)
+		if (TickContext.GatherScope)
 		{
 			BackgroundResults.Append(MoveTemp(PriorityResultsToProcess));
 		}
@@ -6940,7 +6940,6 @@ namespace UE::AssetRegistry
 
 namespace Impl
 {
-
 FScanPathContext::FScanPathContext(FEventContext& InEventContext, FClassInheritanceContext& InInheritanceContext, 
 	const TArray<FString>& InDirs, const TArray<FString>& InFiles, UE::AssetRegistry::EScanFlags InScanFlags,
 	TArray<FSoftObjectPath>* FoundAssets)
@@ -7054,6 +7053,8 @@ FScanPathContext::FScanPathContext(FEventContext& InEventContext, FClassInherita
 		}
 		LocalDirs.Add(LocalPath + Extension);
 		PackageDirs.Add(PackageName + Extension);
+		FPaths::NormalizeDirectoryName(LocalDirs.Last());
+		FPaths::NormalizeDirectoryName(PackageDirs.Last());
 	}
 }
 
@@ -7267,26 +7268,29 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 
 		// We don't call AssetsFoundCallback because even for deferred assets it will already have been called.
 		// We pass DeferredAssetsForGameThread as the OutDeferred parameter, but we expect nothing is deferred.
-		bool bIsInGameThread = IsInGameThread();
+		if (CollectedDeferredAssets.Num())
 		{
 			// Force AssetSearchDataGathered to process these assets, skipping the PostLoadAssetRegistryTags if needed
-			TGuardValue<bool> ScopedForceCompletionEventIfClassNotLoaded(bForceCompletionEvenIfClassNotLoaded, true);
-			TGuardValue<bool> ScopedForceCompletionEvenIfNotOnGameThread(bForceCompletionEvenIfNotOnGameThread, true);
+			{
+				bool bIsInGameThread = IsInGameThread();
+				TGuardValue<bool> ScopedForceCompletionEventIfClassNotLoaded(bForceCompletionEvenIfClassNotLoaded, true);
+				TGuardValue<bool> ScopedForceCompletionEvenIfNotOnGameThread(bForceCompletionEvenIfNotOnGameThread, true);
 
-			AssetSearchDataGathered(Context.EventContext, CollectedDeferredAssets, DeferredAssetsForGameThread,
-				TickContext.InterruptionContext, MountPointsForVerifyAfterGather,
-				bIsInGameThread ? EDeferFlag::CanExecuteGameThread : EDeferFlag::BypassNow);
+				AssetSearchDataGathered(Context.EventContext, CollectedDeferredAssets, DeferredAssetsForGameThread,
+					TickContext.InterruptionContext, MountPointsForVerifyAfterGather,
+					bIsInGameThread ? EDeferFlag::CanExecuteGameThread : EDeferFlag::BypassNow);
+			}
+			// All of the assets we collected should have been processed or deferred.
+			ensure(CollectedDeferredAssets.Num() == 0);
+
+			// We should not have deferred any new assets because we set the bForceCompletionEvenIf flags to true.
+			ensure(DeferredAssetsForGameThread.Num() <= OriginalNumDeferredAssetsForGameThread);
+
+			// Tick to perform any subsequent processing required for these assets beyond AssetSearchDataGathered
+			Impl::FTickContext AssetTickContext(*this, Context.EventContext, Context.InheritanceContext);
+			AssetTickContext.GatherScope = &GatherScope;
+			Context.Status = TickGatherer(AssetTickContext);
 		}
-		// All of the assets we collected should have been processed or deferred.
-		ensure(CollectedDeferredAssets.Num() == 0);
-
-		// We should not have deferred any new assets because we set the bForceCompletionEvenIf flags to true.
-		ensure(DeferredAssetsForGameThread.Num() <= OriginalNumDeferredAssetsForGameThread);
-
-		// Tick to perform any subsequent processing required for these assets beyond AssetSearchDataGathered
-		Impl::FTickContext AssetTickContext(*this, Context.EventContext, Context.InheritanceContext);
-		AssetTickContext.GatherScope = &GatherScope;
-		Context.Status = TickGatherer(AssetTickContext);
 	}
 	FoundAssetPackageNames.Sort(FNameFastLess());
 	FoundAssetPackageNames.SetNum(Algo::Unique(FoundAssetPackageNames));

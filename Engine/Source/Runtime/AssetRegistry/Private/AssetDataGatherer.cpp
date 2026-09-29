@@ -5566,28 +5566,23 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 	TStringBuilder<256> PathBuilder;
 	for (const FString& ScopeDirectory : GatherScope->RecursiveDirectories)
 	{
-		// Strip any trailing separator (e.g. mount roots like "/PluginName/") so child paths are not built as "/PluginName//Child"
-		FStringView Directory(ScopeDirectory);
-		while (Directory.Len() > 1 && Directory.EndsWith(TEXT('/')))
-		{
-			Directory.LeftChopInline(1);
-		}
-
-		if (FDirectoryResults* DirectoryResults = PackageResultsByDirectory.Find(Directory))
+		if (FDirectoryResults* DirectoryResults = PackageResultsByDirectory.Find(ScopeDirectory))
 		{
 			const int32 DirectoryResultsNum = DirectoryResults->Num();
 			NumResultsByDirectory -= DirectoryResultsNum;
 			NumConsumed += DirectoryResultsNum;
 			GatherDirectoryResults(*DirectoryResults);
-			DirsToRemove.Emplace(Directory);
+			DirsToRemove.Emplace(ScopeDirectory);
 		}
 		TArray<FString> RelativeChildren;
-		if (PackageResultsByDirectory.TryGetChildren(Directory, RelativeChildren, EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent | EDirectoryTreeGetFlags::ImpliedChildren))
+		if (PackageResultsByDirectory.TryGetChildren(ScopeDirectory, RelativeChildren, EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent | EDirectoryTreeGetFlags::ImpliedChildren))
 		{
 			for (const FString& RelativeChild : RelativeChildren)
 			{
 				PathBuilder.Reset();
-				PathBuilder << Directory << TEXT('/') << RelativeChild;
+				PathBuilder << ScopeDirectory;
+				FPathViews::AppendPath(PathBuilder, RelativeChild);
+
 				FStringView ChildPath = PathBuilder.ToView();
 				if (FDirectoryResults* DirectoryResults = PackageResultsByDirectory.Find(ChildPath))
 				{
