@@ -62,7 +62,7 @@ public:
 				{
 					UPoseSearchDatabase* Database = CastChecked<UPoseSearchDatabase>(Object);
 					FMotionMatchingNodeDesc Desc;
-					Desc.Databases.Emplace(Database);
+					Desc.Databases.SetConstantValue(TArray<TObjectPtr<UObject>>{ Database });
 					return MakeAnimNodeWithDesc<FMotionMatchingNode>(Context, Desc);
 				});
 	}

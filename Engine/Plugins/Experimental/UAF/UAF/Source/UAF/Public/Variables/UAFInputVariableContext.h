@@ -138,7 +138,7 @@ struct FUAFInputVariableContext : public FGCObject, public TSharedFromThis<FUAFI
 	// when no entry exists. For UAF-internal readers: pending external writes are not
 	// visible until the next flush, keeping values stable within an evaluation.
 	// Compatible value types convert on read.
-	UAF_API EPropertyBagResult ReadLiveVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const;
+	UAF_API EPropertyBagResult ReadLiveVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue, const FProperty* InDestProperty = nullptr) const;
 
 	// Flips the write buffers and copies pending external writes into the live values.
 	// Called once per tick by the consuming module before evaluation reads.

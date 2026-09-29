@@ -3,11 +3,13 @@
 #include "BindableValue/UAFBindableTypes.h"
 
 #include "UAFAssetInstance.h"
+#include "Misc/Parse.h"
 #include "Param/ParamType.h"
 #include "PropertyBindingDataView.h"
 #include "PropertyBindingPath.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h"
+#include "Variables/UAFVariableTypeConversion.h"
 
 #include <type_traits>
 
@@ -20,8 +22,8 @@
 namespace UE::UAF::Private
 {
 	/**
-	 * Resolves a SubProperty binding into OutMem (slow path).
-	 * TargetProp is used only for float<->double numeric coercion; pass nullptr to skip.
+	 * Resolves a SubProperty binding into OutMem (slow path), converting the leaf into TargetProp's type the same way
+	 * variable and function bindings convert (CopyPropertyValueCoerced). Returns false if the leaf can't convert.
 	 */
 	static bool ResolveSubPropertyToMem(
 		const FUAFPropertyBinding& Binding,
@@ -29,6 +31,11 @@ namespace UE::UAF::Private
 		void*                      OutMem,
 		FUAFAssetInstance&         Instance)
 	{
+		if (!ensure(TargetProp != nullptr))
+		{
+			return false;
+		}
+
 		const FProperty*       SourceProp      = Binding.SourceVariable.ResolveProperty();
 		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
 		if (!SourceStructProp || !SourceStructProp->Struct)
@@ -74,35 +81,18 @@ namespace UE::UAF::Private
 			return false;
 		}
 
-		const FNumericProperty* NumLeaf   = CastField<FNumericProperty>(LeafProp);
-		const FNumericProperty* NumTarget = TargetProp ? CastField<FNumericProperty>(TargetProp) : nullptr;
-		const FBoolProperty* BoolLeaf  = CastField<FBoolProperty>(LeafProp);
-		if (NumLeaf && NumTarget && NumLeaf->IsFloatingPoint() && NumTarget->IsFloatingPoint())
+		// Copies the leaf, converting it exactly as variable and function bindings do
+		const bool bCopied = CopyPropertyValueCoerced(LeafProp, Leaf.GetPropertyAddress(), TargetProp, OutMem);
+		if (!bCopied)
 		{
-			NumTarget->SetFloatingPointPropertyValue(
-				OutMem,
-				NumLeaf->GetFloatingPointPropertyValue(Leaf.GetPropertyAddress()));
-		}
-		else if (BoolLeaf && NumTarget)
-		{
-			// Bool coerces to a numeric target as 0/1
-			const bool bValue = BoolLeaf->GetPropertyValue(Leaf.GetPropertyAddress());
-			if (NumTarget->IsFloatingPoint())
-			{
-				NumTarget->SetFloatingPointPropertyValue(OutMem, bValue ? 1.0 : 0.0);
-			}
-			else
-			{
-				NumTarget->SetIntPropertyValue(OutMem, bValue ? (int64)1 : (int64)0);
-			}
-		}
-		else
-		{
-			LeafProp->CopySingleValue(OutMem, Leaf.GetPropertyAddress());
+			UE_LOGF(LogAnimation, Warning,
+				"ResolveSubPropertyToMem: sub-property leaf '%ls' (%ls) can't convert to target '%ls' (%ls); binding ignored.",
+				*LeafProp->GetName(), *LeafProp->GetClass()->GetName(),
+				*TargetProp->GetName(), *TargetProp->GetClass()->GetName());
 		}
 
 		SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-		return true;
+		return bCopied;
 	}
 
 	static bool ResolveSubStructPropertyToMem(
@@ -167,17 +157,23 @@ namespace UE::UAF::Private
 		return true;
 	}
 
+	/**
+	 * Reads a variable into OutMem, which must hold an already-constructed value of TargetParamType:
+	 * the value is copied (deep for containers) into it, converting on type mismatch. TargetProp, when
+	 * provided, describes OutMem and spares container conversions from building one from the type.
+	 */
 	static bool ResolveVariableToMem(
 		const FAnimNextVariableReference& SourceVariable,
 		const FAnimNextParamType&          TargetParamType,
 		void*                              OutMem,
-		int32                              OutMemSize,
-		FUAFAssetInstance&                 Instance)
+		FUAFAssetInstance&                 Instance,
+		const FProperty*                   TargetProp = nullptr)
 	{
 		const EPropertyBagResult Result = Instance.GetVariable(
 			SourceVariable,
 			TargetParamType,
-			TArrayView<uint8>(static_cast<uint8*>(OutMem), OutMemSize));
+			TArrayView<uint8>(static_cast<uint8*>(OutMem), static_cast<int32>(TargetParamType.GetSize())),
+			TargetProp);
 		return Result == EPropertyBagResult::Success;
 	}
 
@@ -216,10 +212,9 @@ namespace UE::UAF::Private
 	}
 
 	/**
-	 * Shared resolution logic for all simple FBindableXxx types.
-	 * Handles Variable and SubProperty binding modes, falling back to ConstantValue.
-	 * Scalar types (bool, float, etc.) pass TargetProp for float<->double coercion;
-	 * struct types (FVector, FQuat) pass nullptr.
+	 * Shared resolution logic for all simple FBindableXxx types (scalars and math structs).
+	 * Handles Variable, SubProperty and Function binding modes, falling back to ConstantValue.
+	 * ConstantValue's type is used to support numeric conversion & general type safety checks.
 	 */
 	template<typename T, typename BindableType>
 	static T ResolveBindableValue(const BindableType& Bindable, FUAFAssetInstance* Instance)
@@ -236,6 +231,9 @@ namespace UE::UAF::Private
 			return ConstantValue;
 		}
 
+		// ConstantValue's property is the typed target for every binding source
+		static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
+
 		switch (Binding->SourceType)
 		{
 		case EUAFBindingSourceType::Variable:
@@ -246,7 +244,7 @@ namespace UE::UAF::Private
 				}
 
 				T Out{};
-				if (Instance->GetVariable(Binding->SourceVariable, Out) != EPropertyBagResult::Success)
+				if (!ResolveVariableToMem(Binding->SourceVariable, FAnimNextParamType::GetType<T>(), &Out, *Instance, CachedProp))
 				{
 					return ConstantValue;
 				}
@@ -254,15 +252,8 @@ namespace UE::UAF::Private
 			}
 		case EUAFBindingSourceType::SubProperty:
 			{
-				const FProperty* TargetProp = nullptr;
-				if constexpr (std::is_arithmetic_v<T>)
-				{
-					static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
-					TargetProp = CachedProp;
-				}
-				// Zero-init: the leaf property may be smaller than T (e.g. uint8 sub-property → int32).
 				T Out{};
-				if (!ResolveSubPropertyToMem(*Binding, TargetProp, &Out, *Instance))
+				if (!ResolveSubPropertyToMem(*Binding, CachedProp, &Out, *Instance))
 				{
 					return ConstantValue;
 				}
@@ -274,15 +265,10 @@ namespace UE::UAF::Private
 				{
 					return ConstantValue;
 				}
-				const FProperty* TargetProp = nullptr;
-				if constexpr (std::is_arithmetic_v<T>)
-				{
-					static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
-					TargetProp = CachedProp;
-				}
+
 				// Zero-init: the function return type may be smaller than T (e.g. uint8 enum → int32).
 				T Out{};
-				if (!ResolveFunctionBindingToMem(*Binding, TargetProp, &Out, sizeof(T), *Instance))
+				if (!ResolveFunctionBindingToMem(*Binding, CachedProp, &Out, sizeof(T), *Instance))
 				{
 					return ConstantValue;
 				}
@@ -377,6 +363,8 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 	}
 	const FUAFPropertyBinding& ResolvedBinding = *Binding;
 
+	// ConstantValue's property is the typed target for the sub-property and function sources
+	static const FProperty* CachedProp = FBindableEnum::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableEnum, ConstantValue));
 	switch (ResolvedBinding.SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
@@ -390,9 +378,8 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 				? FAnimNextParamType(EPropertyBagPropertyType::Enum, EPropertyBagContainerType::None, GetEnumClass())
 				: FAnimNextParamType(EPropertyBagPropertyType::Byte);
 
-			// Determine the source enum's actual underlying byte size.
+			// The read copies the source enum's underlying value into the int32 below, so it must fit.
 			// FByteProperty (uint8 enum) has ElementSize 1; FEnumProperty wraps a numeric property.
-			int32 ReadSize = sizeof(int32);
 			const FProperty* SourceProp = ResolvedBinding.SourceVariable.ResolveProperty();
 			if (const FEnumProperty* EnumProp = SourceProp ? CastField<FEnumProperty>(SourceProp) : nullptr)
 			{
@@ -402,17 +389,12 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 				{
 					return ConstantValue;
 				}
-				ReadSize = static_cast<int32>(EnumProp->GetElementSize());
-			}
-			else if (const FByteProperty* ByteProp = SourceProp ? CastField<FByteProperty>(SourceProp) : nullptr)
-			{
-				ReadSize = static_cast<int32>(ByteProp->GetElementSize());
 			}
 
 			// Zero-init before writing — the source may be smaller than int32 (e.g. uint8 enum)
 			// and we must not leave upper bytes as garbage from ConstantValue.
 			int32 Out = 0;
-			if (!UE::UAF::Private::ResolveVariableToMem(ResolvedBinding.SourceVariable, ParamType, &Out, ReadSize, *Instance))
+			if (!UE::UAF::Private::ResolveVariableToMem(ResolvedBinding.SourceVariable, ParamType, &Out, *Instance))
 			{
 				return ConstantValue;
 			}
@@ -425,7 +407,7 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 				return ConstantValue;
 			}
 			int32 Out = 0;
-			if (!UE::UAF::Private::ResolveSubPropertyToMem(ResolvedBinding, nullptr, &Out, *Instance))
+			if (!UE::UAF::Private::ResolveSubPropertyToMem(ResolvedBinding, CachedProp, &Out, *Instance))
 			{
 				return ConstantValue;
 			}
@@ -437,7 +419,6 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 			{
 				return ConstantValue;
 			}
-			static const FProperty* CachedProp = FBindableEnum::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableEnum, ConstantValue));
 			int32 Out = 0;
 			if (!UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, CachedProp, &Out, sizeof(int32), *Instance))
 			{
@@ -567,6 +548,8 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 		return ConstantValue;
 	}
 
+	// ConstantValue's property is the typed target for the sub-property and function sources
+	static const FProperty* CachedProp = FBindableObject::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableObject, ConstantValue));
 	switch (OptBinding->SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
@@ -583,7 +566,7 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 			TObjectPtr<UObject> Out = nullptr;
 			if (!UE::UAF::Private::ResolveVariableToMem(
 				OptBinding->SourceVariable, ParamType,
-				&Out, sizeof(TObjectPtr<UObject>), *Instance))
+				&Out, *Instance))
 			{
 				return ConstantValue;
 			}
@@ -597,7 +580,7 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 			}
 			TObjectPtr<UObject> Out = ConstantValue;
 			UE::UAF::Private::ResolveSubPropertyToMem(
-				*OptBinding, nullptr, &Out, *Instance);
+				*OptBinding, CachedProp, &Out, *Instance);
 			return Out;
 		}
 	case EUAFBindingSourceType::Function:
@@ -606,7 +589,6 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 			{
 				return ConstantValue;
 			}
-			static const FProperty* CachedProp = FBindableObject::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableObject, ConstantValue));
 			TObjectPtr<UObject> Out = ConstantValue;
 			UE::UAF::Private::ResolveFunctionBindingToMem(
 				*OptBinding, CachedProp, &Out, sizeof(TObjectPtr<UObject>), *Instance);
@@ -617,6 +599,216 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 	}
 
 	return ConstantValue;
+}
+
+//------------------------------------------------------------------------------
+// FBindableContainer
+//------------------------------------------------------------------------------
+
+namespace UE::UAF::Private
+{
+	static const FName BindableContainerValueName(TEXT("Value"));
+
+	// The container's one value desc in InBag, whatever its type; null if the bag doesn't hold exactly one value
+	static const FPropertyBagPropertyDesc* FindContainerValueDesc(const FInstancedPropertyBag& InBag)
+	{
+		return InBag.GetNumPropertiesInBag() == 1 ? InBag.FindPropertyDescByName(BindableContainerValueName) : nullptr;
+	}
+}
+
+FBindableContainer::FBindableContainer(const FAnimNextParamType& InType)
+	: ContainerType(InType.GetContainerType())
+	, ValueType(InType.GetValueType())
+	, ValueTypeObject(InType.GetValueTypeObject())
+{
+	// @TODO: This is designed to support maps / sets. But we lack the backing. There is no current test case so future work.
+	ensureMsgf(ContainerType == EPropertyBagContainerType::Array, TEXT("FBindableContainer currently only supports array types, got %s"), *InType.ToString());
+	ResetConstantValue();
+}
+
+bool FBindableContainer::Serialize(FArchive& Ar)
+{
+	// Tagged serialization loads the type fields and the bag independently, so remember the declared type to restore it afterwards
+	if (Ar.IsLoading())
+	{
+		TypeBeforeLoad = GetValueType();
+	}
+	return FBindableValueBase::Serialize(Ar);
+}
+
+void FBindableContainer::PostSerialize(const FArchive& Ar)
+{
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+	// The type declared in code (e.g. by Make<>) wins over the saved one. A container with no declared type keeps what it loaded.
+	if (TypeBeforeLoad.IsValid())
+	{
+		SetValueType(TypeBeforeLoad);
+		if (GetValueProperty() == nullptr && !TryConvertConstantValue())
+		{
+			UE_LOGF(LogAnimation, Warning, "FBindableContainer: the loaded constant can't convert to the declared type %ls; it was reset.",
+				*TypeBeforeLoad.ToString());
+		}
+	}
+	TypeBeforeLoad = FAnimNextParamType();
+}
+
+FAnimNextParamType FBindableContainer::GetValueType() const
+{
+	return ContainerType != EPropertyBagContainerType::None
+		? FAnimNextParamType(ValueType, ContainerType, ValueTypeObject)
+		: FAnimNextParamType();
+}
+
+void FBindableContainer::SetValueType(const FAnimNextParamType& InType)
+{
+	ContainerType = InType.GetContainerType();
+	ValueType = InType.GetValueType();
+	ValueTypeObject = InType.GetValueTypeObject();
+}
+
+const FProperty* FBindableContainer::GetValueProperty() const
+{
+	const FPropertyBagPropertyDesc* Desc = UE::UAF::Private::FindContainerValueDesc(ConstantValue);
+	return Desc && FAnimNextParamType::FromPropertyBagPropertyDesc(*Desc) == GetValueType() ? Desc->CachedProperty : nullptr;
+}
+
+const void* FBindableContainer::GetConstantValueMemory() const
+{
+	const FProperty* ValueProperty = GetValueProperty();
+	return ValueProperty ? ValueProperty->ContainerPtrToValuePtr<void>(ConstantValue.GetValue().GetMemory()) : nullptr;
+}
+
+void* FBindableContainer::GetMutableConstantValueMemory()
+{
+	const FProperty* ValueProperty = GetValueProperty();
+	return ValueProperty ? ValueProperty->ContainerPtrToValuePtr<void>(ConstantValue.GetMutableValue().GetMemory()) : nullptr;
+}
+
+void FBindableContainer::ResetConstantValue()
+{
+	ConstantValue.Reset();
+	if (ContainerType != EPropertyBagContainerType::None)
+	{
+		ConstantValue.AddProperties({ FPropertyBagPropertyDesc(UE::UAF::Private::BindableContainerValueName, ContainerType, ValueType, ValueTypeObject) });
+	}
+}
+
+bool FBindableContainer::TryConvertConstantValue()
+{
+	// Keep the stored value aside while the constant is rebuilt for the container's type
+	const FInstancedPropertyBag StoredValue = MoveTemp(ConstantValue);
+	ResetConstantValue();
+
+	const FPropertyBagPropertyDesc* StoredDesc = UE::UAF::Private::FindContainerValueDesc(StoredValue);
+	if (StoredDesc == nullptr || StoredDesc->CachedProperty == nullptr)
+	{
+		// Nothing was stored, so nothing is lost
+		return true;
+	}
+
+	const FProperty* ValueProperty = GetValueProperty();
+	const void* StoredMemory = StoredDesc->CachedProperty->ContainerPtrToValuePtr<void>(StoredValue.GetValue().GetMemory());
+	if (ValueProperty != nullptr
+		&& UE::UAF::Private::CopyPropertyValueCoerced(StoredDesc->CachedProperty, StoredMemory, ValueProperty, GetMutableConstantValueMemory()))
+	{
+		return true;
+	}
+
+	// A failed conversion may have written part of the value
+	ResetConstantValue();
+	return false;
+}
+
+namespace UE::UAF::Private
+{
+	// Whether a value of InRightHandType can be assigned to InLeftHandType (Left = Right): the same type, or object-like elements
+	// whose class is InLeftHandType's element class or a subclass of it. Object-like elements are pointers (or soft paths) of
+	// identical layout, so only the class relationship matters.
+	static bool CanAssignValueType(const FAnimNextParamType& InLeftHandType, const FAnimNextParamType& InRightHandType)
+	{
+		if (!InLeftHandType.IsValid() || !InRightHandType.IsValid()
+			|| InLeftHandType.GetContainerType() != InRightHandType.GetContainerType()
+			|| InLeftHandType.GetValueType() != InRightHandType.GetValueType())
+		{
+			return false;
+		}
+
+		if (InLeftHandType.GetValueTypeObject() == InRightHandType.GetValueTypeObject())
+		{
+			return true;
+		}
+
+		switch (InLeftHandType.GetValueType())
+		{
+		case EPropertyBagPropertyType::Object:
+		case EPropertyBagPropertyType::Class:
+		case EPropertyBagPropertyType::SoftObject:
+		case EPropertyBagPropertyType::SoftClass:
+			{
+				const UClass* LeftHandClass = Cast<UClass>(InLeftHandType.GetValueTypeObject());
+				const UClass* RightHandClass = Cast<UClass>(InRightHandType.GetValueTypeObject());
+				return LeftHandClass && RightHandClass && RightHandClass->IsChildOf(LeftHandClass);
+			}
+		default:
+			return false;
+		}
+	}
+}
+
+bool FBindableContainer::IsReadCompatibleType(const FAnimNextParamType& InType) const
+{
+	// Reading assigns the held value to InType
+	return UE::UAF::Private::CanAssignValueType(InType, GetValueType());
+}
+
+bool FBindableContainer::IsWriteCompatibleType(const FAnimNextParamType& InType) const
+{
+	// Writing assigns a value of InType to the declared type
+	return UE::UAF::Private::CanAssignValueType(GetValueType(), InType);
+}
+
+void FBindableContainer::GetValueToMem(FUAFAssetInstance* Instance, void* OutMem) const
+{
+	const FProperty* ValueProperty = GetValueProperty();
+	if (ValueProperty == nullptr || OutMem == nullptr)
+	{
+		return;
+	}
+
+	// Every path copies into OutMem through the value property. Ex: So OutMem can never point to an unstable array.
+	const FUAFPropertyBinding* OptBinding = GetBinding();
+	if (OptBinding && Instance)
+	{
+		bool bResolved = false;
+		switch (OptBinding->SourceType)
+		{
+		case EUAFBindingSourceType::Variable:
+			bResolved = !OptBinding->SourceVariable.IsNone()
+				&& UE::UAF::Private::ResolveVariableToMem(OptBinding->SourceVariable, GetValueType(), OutMem, *Instance, ValueProperty);
+			break;
+		case EUAFBindingSourceType::SubProperty:
+			bResolved = !OptBinding->SourceVariable.IsNone()
+				&& UE::UAF::Private::ResolveSubPropertyToMem(*OptBinding, ValueProperty, OutMem, *Instance);
+			break;
+		case EUAFBindingSourceType::Function:
+			bResolved = !OptBinding->SourceFunction.IsNone()
+				&& UE::UAF::Private::ResolveFunctionBindingToMem(*OptBinding, ValueProperty, OutMem, /*OutMemSize*/ -1, *Instance);
+			break;
+		default:
+			checkNoEntry();
+		}
+
+		if (bResolved)
+		{
+			return;
+		}
+	}
+
+	ValueProperty->CopyCompleteValue(OutMem, GetConstantValueMemory());
 }
 
 namespace UE::UAF::Private
@@ -708,6 +900,12 @@ FAnimNextParamType FBindableValueBase::GetBindableValueType(const UScriptStruct*
 		return FAnimNextParamType(EValueType::Object, EContainerType::None, ObjClass != nullptr ? ObjClass : UObject::StaticClass());
 	}
 
+	if (InBindableStruct == FBindableContainer::StaticStruct())
+	{
+		const FBindableContainer* Bindable = static_cast<const FBindableContainer*>(InBindableInstance);
+		return Bindable ? Bindable->GetValueType() : FAnimNextParamType();
+	}
+
 	return FAnimNextParamType();
 }
 
@@ -780,167 +978,178 @@ void FBindableValueBase::ExportBindingText(FString& ValueStr, const FUAFProperty
 	}
 }
 
-/** Creates a copy of THIS struct's text (up to matching ')') with __Binding=(...) stripped out.
- *  The Buffer may contain text for sibling properties — only the first (...) is copied. */
+namespace UE::UAF::Private
+{
+	// Index of the closing quote of the quoted string that opens at QuoteIndex, or INDEX_NONE if it is unterminated.
+	static int32 FindClosingQuote(const TCHAR* Text, int32 QuoteIndex)
+	{
+		FString ParsedString;
+		int32 NumCharsRead = 0;
+		return FParse::QuotedString(Text + QuoteIndex, ParsedString, &NumCharsRead) ? QuoteIndex + NumCharsRead - 1 : INDEX_NONE;
+	}
+
+	// Length of the struct text "(...)" at the start of Buffer, including its closing ')'. Parentheses inside quoted strings
+	// don't count. Returns the rest of the buffer's length if Buffer doesn't start with '(' or the text is unterminated.
+	static int32 GetStructTextLength(const TCHAR* Buffer)
+	{
+		if (*Buffer == TCHAR('('))
+		{
+			int32 Depth = 0;
+			for (int32 Index = 0; Buffer[Index]; ++Index)
+			{
+				const TCHAR Character = Buffer[Index];
+				if (Character == TCHAR('"'))
+				{
+					Index = FindClosingQuote(Buffer, Index);
+					if (Index == INDEX_NONE)
+					{
+						break;
+					}
+				}
+				else if (Character == TCHAR('('))
+				{
+					++Depth;
+				}
+				else if (Character == TCHAR(')') && --Depth == 0)
+				{
+					// Index is the position of the matching ')', and the length counts it too
+					return Index + 1;
+				}
+			}
+		}
+		return FCString::Strlen(Buffer);
+	}
+
+	/**
+	 * Removes the top-level `FieldName=<value>` entry from struct text "(A=..,FieldName=..,B=..)" and returns its value.
+	 * Nested parentheses and quoted strings inside values are skipped over.
+	 */
+	static bool ExtractTopLevelField(FString& Text, const TCHAR* FieldName, FString& OutValue)
+	{
+		const int32 FieldNameLength = FCString::Strlen(FieldName);
+		int32 Depth = 0;
+		for (int32 Index = 0; Index < Text.Len(); ++Index)
+		{
+			const TCHAR Character = Text[Index];
+			if (Character == TCHAR('"'))
+			{
+				Index = FindClosingQuote(*Text, Index);
+				if (Index == INDEX_NONE)
+				{
+					return false;
+				}
+				continue;
+			}
+			if (Character == TCHAR('('))
+			{
+				++Depth;
+				continue;
+			}
+			if (Character == TCHAR(')'))
+			{
+				--Depth;
+				continue;
+			}
+
+			if (Depth != 1)
+			{
+				continue;
+			}
+
+			// A field name starts a top-level entry: right after the struct's '(' or a ',' separating entries. Depth 1
+			// means a '(' was already seen, so Index - 1 is valid.
+			const TCHAR PreviousCharacter = Text[Index - 1];
+			const bool bStartsEntry = PreviousCharacter == TCHAR('(') || PreviousCharacter == TCHAR(',');
+			const bool bMatchesField = bStartsEntry && FCString::Strncmp(*Text + Index, FieldName, FieldNameLength) == 0
+				&& Index + FieldNameLength < Text.Len() && Text[Index + FieldNameLength] == TCHAR('=');
+			if (!bMatchesField)
+			{
+				continue;
+			}
+
+			// The value starts after the '=' and ends at the entry's ',' or the struct's ')'
+			const int32 ValueStart = Index + FieldNameLength + 1;
+			int32 ValueEnd = ValueStart;
+			int32 ValueDepth = 0;
+			for (; ValueEnd < Text.Len(); ++ValueEnd)
+			{
+				const TCHAR ValueCharacter = Text[ValueEnd];
+				if (ValueCharacter == TCHAR('"'))
+				{
+					ValueEnd = FindClosingQuote(*Text, ValueEnd);
+					if (ValueEnd == INDEX_NONE)
+					{
+						return false;
+					}
+				}
+				else if (ValueCharacter == TCHAR('('))
+				{
+					++ValueDepth;
+				}
+				else if (ValueCharacter == TCHAR(')'))
+				{
+					if (ValueDepth == 0)
+					{
+						break;
+					}
+					--ValueDepth;
+				}
+				else if (ValueCharacter == TCHAR(',') && ValueDepth == 0)
+				{
+					break;
+				}
+			}
+			OutValue = Text.Mid(ValueStart, ValueEnd - ValueStart);
+
+			// Remove the entry with one separator: the ',' before it, or, for the first entry, the ',' after it
+			const bool bIsFirstEntry = PreviousCharacter == TCHAR('(');
+			const int32 RemoveStart = bIsFirstEntry ? Index : Index - 1;
+			const bool bHasFollowingSeparator = ValueEnd < Text.Len() && Text[ValueEnd] == TCHAR(',');
+			const int32 RemoveEnd = (bIsFirstEntry && bHasFollowingSeparator) ? ValueEnd + 1 : ValueEnd;
+			Text.RemoveAt(RemoveStart, RemoveEnd - RemoveStart);
+			return true;
+		}
+		return false;
+	}
+}
+
+/** 
+ *  Creates a copy of THIS struct's text (up to its matching ')') with its own top-level __Binding=(...) stripped out.
+ *  The Buffer may contain text for sibling properties — only the first (...) is copied. 
+ */
 static FString RemoveBindingFromText(const TCHAR* Buffer)
 {
-	// Find the end of this struct's text (matching closing paren)
-	int32 StructLen = 0;
-	if (*Buffer == TCHAR('('))
-	{
-		int32 Depth = 0;
-		while (Buffer[StructLen])
-		{
-			if (Buffer[StructLen] == TCHAR('('))
-			{
-				Depth++;
-			}
-			else if (Buffer[StructLen] == TCHAR(')'))
-			{
-				if (--Depth <= 0)
-				{
-					StructLen++;
-					break;
-				}
-			}
-			StructLen++;
-		}
-	}
-	else
-	{
-		StructLen = FCString::Strlen(Buffer);
-	}
-
-	// Copy only this struct's text
-	FString Text = FString::ConstructFromPtrSize(Buffer, StructLen);
-	int32 BindingIdx = Text.Find(BindingPropertyName);
-	if (BindingIdx == INDEX_NONE)
-	{
-		return Text;
-	}
-
-	// Include leading comma in removal
-	int32 Start = BindingIdx;
-	if (Start > 0 && Text[Start - 1] == TCHAR(','))
-	{
-		Start--;
-	}
-
-	// Find end by matching nested parens after __Binding=
-	int32 End = BindingIdx + FCString::Strlen(BindingPropertyName);
-	if (End < Text.Len() && Text[End] == TCHAR('='))
-	{
-		End++;
-		int32 Depth = 0;
-		while (End < Text.Len())
-		{
-			const TCHAR Ch = Text[End];
-			if (Ch == TCHAR('('))
-			{
-				Depth++;
-			}
-			else if (Ch == TCHAR(')'))
-			{
-				if (--Depth <= 0)
-				{
-					End++;
-					break;
-				}
-			}
-			End++;
-		}
-	}
-	Text.RemoveAt(Start, End - Start);
+	FString Text(UE::UAF::Private::GetStructTextLength(Buffer), Buffer);
+	FString Unused;
+	UE::UAF::Private::ExtractTopLevelField(Text, BindingPropertyName, Unused);
 	return Text;
 }
 
 /** Advances Buffer past the outermost (...) struct text. */
 static void AdvancePastStructText(const TCHAR*& Buffer)
 {
-	int32 Depth = 0;
-	while (*Buffer)
-	{
-		if (*Buffer == TCHAR('('))
-		{
-			Depth++;
-		}
-		else if (*Buffer == TCHAR(')'))
-		{
-			if (--Depth <= 0)
-			{
-				Buffer++;
-				return;
-			}
-		}
-		Buffer++;
-	}
+	Buffer += UE::UAF::Private::GetStructTextLength(Buffer);
 }
 
 bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAFPropertyBinding>& OutBinding, int32 PortFlags)
 {
-	// Find the end of THIS struct's text (the matching ')' for the opening '(').
-	// The Buffer may contain text for subsequent sibling properties in a parent struct,
-	// so we must NOT search beyond our own closing paren — otherwise we'd pick up
-	// a __Binding from a later sibling.
-	const TCHAR* SearchEnd = Buffer;
-	if (*SearchEnd == TCHAR('('))
-	{
-		int32 Depth = 0;
-		while (*SearchEnd)
-		{
-			if (*SearchEnd == TCHAR('('))
-			{
-				Depth++;
-			}
-			else if (*SearchEnd == TCHAR(')'))
-			{
-				if (--Depth <= 0)
-				{
-					SearchEnd++; // include the closing ')'
-					break;
-				}
-			}
-			SearchEnd++;
-		}
-	}
+	// Only THIS struct's own top-level __Binding counts: the Buffer may continue with sibling properties of a parent
+	// struct, and nested bindables (e.g. inside container elements) carry their own __Binding.
+	FString StructText(UE::UAF::Private::GetStructTextLength(Buffer), Buffer);
+	FString BindingText;
 
-	// Search for __Binding only within this struct's text
-	const TCHAR* BindingStart = nullptr;
-	const int32 BindingNameLen = FCString::Strlen(BindingPropertyName);
-	for (const TCHAR* Scan = Buffer; Scan + BindingNameLen <= SearchEnd; Scan++)
+	// __Binding=() is the empty marker emitted by ExportBindingText when no binding is set.
+	// Treat it as no-binding rather than importing a default-constructed FUAFPropertyBinding.
+	if (UE::UAF::Private::ExtractTopLevelField(StructText, BindingPropertyName, BindingText) && BindingText != TEXT("()"))
 	{
-		if (FCString::Strncmp(Scan, BindingPropertyName, BindingNameLen) == 0)
-		{
-			BindingStart = Scan;
-			break;
-		}
-	}
-
-	if (BindingStart)
-	{
-		// Advance past "__Binding="
-		const TCHAR* ValueStart = BindingStart + BindingNameLen;
-		if (*ValueStart == TCHAR('='))
-		{
-			ValueStart++;
-			// __Binding=() is the empty marker emitted by ExportBindingText when no binding is set.
-			// Treat it as no-binding rather than importing a default-constructed FUAFPropertyBinding.
-			if (ValueStart[0] == TCHAR('(') && ValueStart[1] == TCHAR(')'))
-			{
-				OutBinding.Reset();
-			}
-			else
-			{
-				OutBinding = MakeUnique<FUAFPropertyBinding>();
-				FUAFPropertyBinding::StaticStruct()->ImportText(ValueStart,
-					OutBinding.Get(),
-					nullptr,
-					PortFlags,
-					GLog,
-					TEXT("FUAFPropertyBinding"),
-					/*bAllowNativeOverride=*/false);
-			}
-		}
+		OutBinding = MakeUnique<FUAFPropertyBinding>();
+		FUAFPropertyBinding::StaticStruct()->ImportText(*BindingText,
+			OutBinding.Get(),
+			nullptr,
+			PortFlags,
+			GLog,
+			TEXT("FUAFPropertyBinding"),
+			/*bAllowNativeOverride=*/false);
 	}
 	else
 	{
@@ -1030,6 +1239,95 @@ IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableObject)
 
 #undef IMPLEMENT_BINDABLE_TEXT_SERIALIZATION
 
+namespace UE::UAF::Private
+{
+	static const TCHAR* BindableContainerValuesFieldName = TEXT("Values");
+}
+
+// Text form: (ContainerType=..,ValueType=..,ValueTypeObject=..,Values=<value text>,__Binding=(..)). The bag itself is not
+// exported: its text names a generated layout struct that a new session cannot resolve, so the layout travels as the
+// declared type and the values as the value property's own text.
+bool FBindableContainer::ExportTextItem(FString& ValueStr, const FBindableContainer& DefaultValue,
+	UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+{
+	ValueStr += TEXT("(");
+	bool bFirst = true;
+
+	// Write out ContainerType, ValueType, & ValueTypeObject via property iteration.
+	for (TFieldIterator<FProperty> It(FBindableContainer::StaticStruct()); It; ++It)
+	{
+		if (It->GetFName() == GET_MEMBER_NAME_CHECKED(FBindableContainer, ConstantValue))
+		{
+			continue;
+		}
+		ValueStr += bFirst ? TEXT("") : TEXT(",");
+		bFirst = false;
+		ValueStr += It->GetName() + TEXT("=");
+		It->ExportTextItem_InContainer(ValueStr, this, nullptr, Parent, PortFlags, ExportRootScope);
+	}
+
+	// Write out constant value
+	if (const FProperty* ValueProperty = GetValueProperty())
+	{
+		ValueStr += FString::Printf(TEXT("%s%s="), bFirst ? TEXT("") : TEXT(","), UE::UAF::Private::BindableContainerValuesFieldName);
+		ValueProperty->ExportTextItem_Direct(ValueStr, GetConstantValueMemory(), nullptr, Parent, PortFlags, ExportRootScope);
+	}
+	ValueStr += TEXT(")");
+
+	ExportBindingText(ValueStr, Binding.Get(), PortFlags);
+	return true;
+}
+
+bool FBindableContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	// The type declared in code (e.g. by Make<>) wins over the text's, so pasted values convert into it. A container with no
+	// declared type takes the text's type.
+	const FAnimNextParamType DeclaredType = GetValueType();
+
+	ImportBindingText(Buffer, Binding, PortFlags);
+	FString CleanText = RemoveBindingFromText(Buffer);
+	FString ValuesText;
+	const bool bHasValues = UE::UAF::Private::ExtractTopLevelField(CleanText, UE::UAF::Private::BindableContainerValuesFieldName, ValuesText);
+
+	const TCHAR* CleanPtr = *CleanText;
+	if (FBindableContainer::StaticStruct()->ImportText(CleanPtr, this, Parent, PortFlags, ErrorText, TEXT("FBindableContainer"), /*bAllowNativeOverride=*/false) == nullptr)
+	{
+		// Only the type fields were imported; the constant still holds the declared type
+		SetValueType(DeclaredType);
+		return false;
+	}
+
+	// Read the values as the text's type
+	ResetConstantValue();
+	bool bImportedValues = true;
+	if (bHasValues)
+	{
+		if (const FProperty* ValueProperty = GetValueProperty())
+		{
+			const TCHAR* ValuesPtr = *ValuesText;
+			bImportedValues = ValueProperty->ImportText_Direct(ValuesPtr, GetMutableConstantValueMemory(), Parent, PortFlags, ErrorText) != nullptr;
+		}
+	}
+
+	// Then convert them into the declared type, even if the import failed, so the type never changes
+	if (DeclaredType.IsValid() && GetValueType() != DeclaredType)
+	{
+		SetValueType(DeclaredType);
+		if (!TryConvertConstantValue())
+		{
+			UE_LOGF(LogAnimation, Warning, "FBindableContainer: the pasted values can't convert to the declared type %ls; the constant was reset.",
+				*DeclaredType.ToString());
+		}
+	}
+
+	if (!bImportedValues)
+	{
+		return false;
+	}
+	AdvancePastStructText(Buffer);
+	return true;
+}
+
 //------------------------------------------------------------------------------
 // Per-type Identical implementations (WithIdentical)
 //
@@ -1093,6 +1391,7 @@ IMPLEMENT_BINDABLE_IDENTICAL(FBindableTransform)
 IMPLEMENT_BINDABLE_IDENTICAL(FBindableEnum)
 IMPLEMENT_BINDABLE_IDENTICAL(FBindableStruct)
 IMPLEMENT_BINDABLE_IDENTICAL(FBindableObject)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableContainer)
 
 #undef IMPLEMENT_BINDABLE_IDENTICAL
 
@@ -1360,6 +1659,92 @@ bool FBindableStruct::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStruc
 		ConstantValue.InitializeAs(OldStructType);
 		OldStructType->SerializeItem(Slot, ConstantValue.GetMutableMemory(), nullptr);
 		StructClass = OldStructType;
+		return true;
+	}
+
+	return false;
+}
+
+namespace UE::UAF::Private
+{
+	// Whether a saved array's inner property tag describes the same element layout as InInner, so the payload can be
+	// replayed directly into a value of InInner's array
+	static bool IsLegacyArrayInnerCompatible(const FPropertyTag& Tag, const FProperty* InInner)
+	{
+		const FPropertyTypeName SavedInner = Tag.GetType().GetParameter(0);
+		if (const FStructProperty* StructInner = CastField<FStructProperty>(InInner))
+		{
+			return StructInner->Struct && SavedInner.IsStruct(StructInner->Struct->GetFName());
+		}
+		if (CastField<FObjectProperty>(InInner))
+		{
+			// Class is not compared: the object property nulls loaded elements that aren't of its class
+			return SavedInner.GetName() == NAME_ObjectProperty;
+		}
+		if (const FByteProperty* ByteInner = CastField<FByteProperty>(InInner))
+		{
+			// An enum-typed byte serializes its elements as names; a plain byte as raw values
+			return SavedInner.GetName() == NAME_ByteProperty && (SavedInner.GetParameterCount() != 0) == (ByteInner->Enum != nullptr);
+		}
+		return SavedInner.GetName() == InInner->GetID();
+	}
+}
+
+bool FBindableContainer::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	const FArrayProperty* ValueArrayProperty = CastField<FArrayProperty>(GetValueProperty());
+	if (Tag.Type != NAME_ArrayProperty || ValueArrayProperty == nullptr || ValueArrayProperty->Inner == nullptr)
+	{
+		return false;
+	}
+
+	// Legacy TArray<FBindableObject> (independently bindable elements) into an object array: rebuild that layout
+	// through a property bag, replay the payload with the same code that wrote it, and keep each element's constant.
+	// Per-element bindings cannot be represented on a whole-container binding and are dropped.
+	const FObjectPropertyBase* ObjectInner = CastField<FObjectPropertyBase>(ValueArrayProperty->Inner);
+	if (ObjectInner && Tag.GetType().GetParameter(0).IsStruct(FBindableObject::StaticStruct()->GetFName()))
+	{
+		static const FName LegacyName(TEXT("LegacyBindableObjects"));
+		FInstancedPropertyBag LegacyBag;
+		LegacyBag.AddProperties({ FPropertyBagPropertyDesc(LegacyName, EPropertyBagContainerType::Array, EPropertyBagPropertyType::Struct, FBindableObject::StaticStruct()) });
+
+		const FPropertyBagPropertyDesc* LegacyDesc = LegacyBag.FindPropertyDescByName(LegacyName);
+		const FArrayProperty* LegacyArrayProp = LegacyDesc ? CastField<FArrayProperty>(LegacyDesc->CachedProperty) : nullptr;
+		if (LegacyArrayProp == nullptr || !LegacyBag.GetMutableValue().IsValid())
+		{
+			UE_LOGF(LogAnimation, Error,
+				"FBindableContainer::SerializeFromMismatchedTag: could not reconstruct the legacy TArray<FBindableObject> layout for property '%ls'; its constant list needs re-authoring.",
+				*Tag.Name.ToString());
+			return false;
+		}
+
+		void* LegacyArrayAddr = LegacyArrayProp->ContainerPtrToValuePtr<void>(LegacyBag.GetMutableValue().GetMemory());
+		LegacyArrayProp->SerializeItem(Slot, LegacyArrayAddr, nullptr);
+
+		FScriptArrayHelper LegacyHelper(LegacyArrayProp, LegacyArrayAddr);
+		FScriptArrayHelper ValueHelper(ValueArrayProperty, GetMutableConstantValueMemory());
+		ValueHelper.Resize(LegacyHelper.Num());
+		int32 NumDroppedBindings = 0;
+		for (int32 ElementIndex = 0; ElementIndex < LegacyHelper.Num(); ++ElementIndex)
+		{
+			const FBindableObject& LegacyElement = *reinterpret_cast<const FBindableObject*>(LegacyHelper.GetRawPtr(ElementIndex));
+			ObjectInner->SetObjectPropertyValue(ValueHelper.GetRawPtr(ElementIndex), LegacyElement.GetConstantValue());
+			NumDroppedBindings += LegacyElement.HasBinding() ? 1 : 0;
+		}
+
+		if (NumDroppedBindings > 0)
+		{
+			UE_LOGF(LogAnimation, Warning,
+				"FBindableContainer: property '%ls' migrated %d legacy element(s) but dropped %d per-element binding(s); bind the whole container instead.",
+				*Tag.Name.ToString(), LegacyHelper.Num(), NumDroppedBindings);
+		}
+		return true;
+	}
+
+	// Plain TArray<Elem> with a matching element layout: replay the payload straight into the constant
+	if (UE::UAF::Private::IsLegacyArrayInnerCompatible(Tag, ValueArrayProperty->Inner))
+	{
+		ValueArrayProperty->SerializeItem(Slot, GetMutableConstantValueMemory(), nullptr);
 		return true;
 	}
 

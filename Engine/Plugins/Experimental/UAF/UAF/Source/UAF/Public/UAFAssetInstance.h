@@ -113,11 +113,12 @@ struct FUAFAssetInstance
 	// If the type does not match exactly then a conversion will be attempted.
 	// @param	InVariable			The variable to get the value of
 	// @param	InType				The type to read as (conversions will be attempted)
-	// @param	OutResult			Raw byte view to receive the value
+	// @param	OutResult			Raw byte view to receive the value (an initialized value of InType)
+	// @param	InDestProperty		Optional property for OutResult, provide if possible to avoid re-derivation costs when needed.
 	// @return see EPropertyBagResult
-	EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+	EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const
 	{
-		return Variables.GetVariable(InVariable, InType, OutResult);
+		return Variables.GetVariable(InVariable, InType, OutResult, InDestProperty);
 	}
 
 	// Set a variable's value given a reference.

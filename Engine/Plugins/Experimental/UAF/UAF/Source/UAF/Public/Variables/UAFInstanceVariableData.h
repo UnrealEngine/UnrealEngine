@@ -71,7 +71,7 @@ private:
 	void ResolveOverrides();
 
 	// Gets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
-	UAF_API EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
+	UAF_API EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const;
 
 	// Access the memory of the variable directly. Type must match strictly, no conversions are performed.
 	UAF_API EPropertyBagResult AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const;
@@ -144,7 +144,7 @@ private:
 
 	// Resolves a read of an Input-scope variable through the root input variable
 	// context (live value, or the asset's compiled default when no entry exists)
-	EPropertyBagResult GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
+	EPropertyBagResult GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const;
 
 	// Mutates an Input-scope variable in place through the root input variable context.
 	// InFunction runs under the context lock, so no mutable view escapes. This is the

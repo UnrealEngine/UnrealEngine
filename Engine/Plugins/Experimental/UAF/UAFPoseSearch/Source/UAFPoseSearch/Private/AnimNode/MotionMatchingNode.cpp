@@ -381,12 +381,24 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 		FUAFAssetInstance* Instance = Context.GetVariablesOwner();
 		TArray<TObjectPtr<const UPoseSearchDatabase>, TInlineAllocator<16, TMemStackAllocator<>>> DatabasesToSearch;
-		for (const FBindableObject& BindableDatabase : Data.Databases)
+		auto AppendDatabases = [&DatabasesToSearch](const TArray<TObjectPtr<UObject>>& DatabaseObjects)
 		{
-			if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(BindableDatabase.GetValue(Instance)))
+			for (const TObjectPtr<UObject>& DatabaseObject : DatabaseObjects)
 			{
-				DatabasesToSearch.AddUnique(Database);
+				if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(DatabaseObject))
+				{
+					DatabasesToSearch.AddUnique(Database);
+				}
 			}
+		};
+
+		if (Data.Databases.HasBinding())
+		{
+			AppendDatabases(Data.Databases.GetValue<TArray<TObjectPtr<UObject>>>(Instance));
+		}
+		else if (const TArray<TObjectPtr<UObject>>* ConstantDatabases = Data.Databases.GetConstantValuePtr<TArray<TObjectPtr<UObject>>>())
+		{
+			AppendDatabases(*ConstantDatabases);
 		}
 
 		FFloatInterval PoseSearchPlayRate = Data.PlayRate;

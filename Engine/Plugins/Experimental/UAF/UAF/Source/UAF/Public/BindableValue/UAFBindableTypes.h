@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
+#include "Param/ParamType.h"
 #include "BindableValue/UAFPropertyBinding.h"
 
 #include "UAFBindableTypes.generated.h"
@@ -163,8 +165,9 @@ namespace UE::UAF::Private
 /**
  * Declares TStructOpsTypeTraits for a concrete FBindableXxx type.
  * UE does not inherit traits from base structs, so each subclass must declare its own.
+ * Extra traits may follow the struct name, e.g. DECLARE_BINDABLE_STRUCT_OPS(FBindableContainer, WithPostSerialize = true).
  */
-#define DECLARE_BINDABLE_STRUCT_OPS(StructType) \
+#define DECLARE_BINDABLE_STRUCT_OPS(StructType, ...) \
 	template<> \
 	struct TStructOpsTypeTraits<StructType> : public TStructOpsTypeTraitsBase2<StructType> \
 	{ \
@@ -175,7 +178,8 @@ namespace UE::UAF::Private
 			WithIdentical = true, \
 			WithExportTextItem = true, \
 			WithImportTextItem = true, \
-			WithStructuredSerializeFromMismatchedTag = WITH_SERIALIZE_FROM_MISMATCHED_TAG \
+			WithStructuredSerializeFromMismatchedTag = WITH_SERIALIZE_FROM_MISMATCHED_TAG, \
+			__VA_ARGS__ \
 		}; \
 	};
 
@@ -711,3 +715,116 @@ private:
 };
 
 DECLARE_BINDABLE_STRUCT_OPS(FBindableObject)
+
+//------------------------------------------------------------------------------
+// FBindableContainer
+//------------------------------------------------------------------------------
+
+/**
+ * Bindable container value (currently arrays) of any element type, including structs holding object
+ * pointers. The declaring node fixes the type in its constructor, e.g.
+ *     FBindableContainer Databases = FBindableContainer::Make<TArray<TObjectPtr<UObject>>>();
+ * The whole container binds to one source: a variable, a compatible struct sub-property, or a function
+ * returning the container. The constant lives in a single-property bag, which provides construction,
+ * GC reporting of nested object references, serialization and details editing for the element type.
+ */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FBindableContainer : public FBindableValueBase
+{
+	GENERATED_BODY()
+	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableContainer)
+	DECLARE_BINDABLE_IDENTICAL(FBindableContainer)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
+
+	FBindableContainer() = default;
+
+	// InType must be a container type (e.g. an array)
+	UAF_API explicit FBindableContainer(const FAnimNextParamType& InType);
+
+	template<typename ContainerType>
+	static FBindableContainer Make()
+	{
+		return FBindableContainer(FAnimNextParamType::GetType<ContainerType>());
+	}
+
+	// The type declared in code wins over loaded data: saved values convert into it (WithSerializer / WithPostSerialize)
+	UAF_API bool Serialize(FArchive& Ar);
+	UAF_API void PostSerialize(const FArchive& Ar);
+
+	// The declared container type; invalid when default-constructed
+	UAF_API FAnimNextParamType GetValueType() const;
+
+	// Property describing a value of GetValueType() (the constant's bag property), null when untyped or non-recoverable serialize type mismatches
+	UAF_API const FProperty* GetValueProperty() const;
+
+	// Whether the value can be read as InType (TArray<UUAFSystem*> reads into TArray<UObject*>)
+	UAF_API bool IsReadCompatibleType(const FAnimNextParamType& InType) const;
+
+	// Whether InType can be written as the constant (TArray<UObject*> can't be written to TArray<UUAFSystem*>)
+	UAF_API bool IsWriteCompatibleType(const FAnimNextParamType& InType) const;
+
+	// Writes the bound value, or the constant when unbound or resolution fails, into OutMem
+	UAF_API void GetValueToMem(FUAFAssetInstance* Instance, void* OutMem) const;
+
+	// Resolved value as ValueType (e.g. TArray<FMyStruct>); a default ValueType when the types don't match
+	template<typename ValueType>
+	ValueType GetValue(FUAFAssetInstance* Instance) const
+	{
+		ValueType Out{};
+		if (ensureMsgf(IsReadCompatibleType(FAnimNextParamType::GetType<ValueType>()), TEXT("FBindableContainer: requested type %s, container holds %s"),
+			*FAnimNextParamType::GetType<ValueType>().ToString(), *GetValueType().ToString()))
+		{
+			GetValueToMem(Instance, &Out);
+		}
+		return Out;
+	}
+
+	// Constant value viewed as ValueType, or nullptr when the types don't match
+	template<typename ValueType>
+	const ValueType* GetConstantValuePtr() const
+	{
+		return IsReadCompatibleType(FAnimNextParamType::GetType<ValueType>()) ? static_cast<const ValueType*>(GetConstantValueMemory()) : nullptr;
+	}
+
+	template<typename ValueType>
+	void SetConstantValue(const ValueType& InValue)
+	{
+		if (ensureMsgf(IsWriteCompatibleType(FAnimNextParamType::GetType<ValueType>()), TEXT("FBindableContainer: cannot set %s, container holds %s"),
+			*FAnimNextParamType::GetType<ValueType>().ToString(), *GetValueType().ToString()))
+		{
+			*static_cast<ValueType*>(GetMutableConstantValueMemory()) = InValue;
+		}
+	}
+
+	UAF_API const void* GetConstantValueMemory() const;
+	UAF_API void* GetMutableConstantValueMemory();
+
+private:
+	// Sets the container's type without touching the constant. Used during serialize / text import.
+	void SetValueType(const FAnimNextParamType& InType);
+
+	// Replaces the constant with an empty value of the container's type (no bag when untyped)
+	void ResetConstantValue();
+
+	// Rebuilds the constant as a value of the container's type, converting the stored value into it. Resets on failure.
+	bool TryConvertConstantValue();
+
+	// The declared type while loading: remembered in Serialize, restored and cleared in PostSerialize
+	FAnimNextParamType TypeBeforeLoad;
+
+	UPROPERTY()
+	EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
+
+	UPROPERTY()
+	EPropertyBagPropertyType ValueType = EPropertyBagPropertyType::None;
+
+	UPROPERTY()
+	TObjectPtr<const UObject> ValueTypeObject = nullptr;
+
+	// Holds exactly one property of the declared type. Exported not as a bag but as the inner property.
+	UPROPERTY(EditAnywhere, Category = "Value")
+	FInstancedPropertyBag ConstantValue;
+};
+
+// WithPostSerialize reconciles a loaded bag with the declared type
+DECLARE_BINDABLE_STRUCT_OPS(FBindableContainer, WithPostSerialize = true)
