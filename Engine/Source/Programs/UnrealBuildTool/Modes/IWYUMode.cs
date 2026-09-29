@@ -169,9 +169,30 @@ namespace UnrealBuildTool
 		public HashSet<string> TransitiveIncludes = [];
 
 		/// <summary>
-		/// Transitive forward declarations. Same as transitive includes
+		/// Transitive includes through the includes the file will actually have after this pass, unlike <see cref="TransitiveIncludes"/> which follows recommendations.
+		/// Used to skip an include that another one provides, which only holds if the provider really has it.
 		/// </summary>
-		public HashSet<string> TransitiveForwardDeclarations = [];
+		public HashSet<string> SeenTransitiveIncludes = [];
+
+		/// <summary>
+		/// Forward declarations written along the <see cref="SeenTransitiveIncludes"/> walk.
+		/// </summary>
+		public HashSet<string> SeenTransitiveForwardDeclarations = [];
+
+		/// <summary>
+		/// Full paths of <see cref="Includes"/>; when <see cref="bRewrittenThisPass"/>, a seen include missing from here is about to be deleted.
+		/// </summary>
+		public HashSet<string> RecommendedIncludePaths = [];
+
+		/// <summary>
+		/// True if UpdateFiles will rewrite this file, so its seen includes that are no longer recommended will be removed.
+		/// </summary>
+		public bool bRewrittenThisPass;
+
+		/// <summary>
+		/// True if a rewritten file recommends this one, the only case where <see cref="SeenTransitiveIncludes"/> is read.
+		/// </summary>
+		public bool bNeedsSeenClosure;
 
 		/// <summary>
 		/// Which .iwyu file that produced this info. Note, it might be null for some special cases (like .generated.h files)
@@ -192,6 +213,11 @@ namespace UnrealBuildTool
 		/// Is true if this file ends with .cpp
 		/// </summary>
 		public bool IsCpp;
+
+		/// <summary>
+		/// Is true for a .cpp or a file under a Private folder
+		/// </summary>
+		public bool IsPrivate => IsCpp || File.Contains("/Private/", StringComparison.Ordinal);
 	}
 
 	/// <summary>
@@ -1031,6 +1057,7 @@ namespace UnrealBuildTool
 					GetInfo("Misc/NotNull.h", "Source/Runtime/Core/Public/Misc/NotNull.h"),
 					GetInfo("UObject/StrongObjectPtrTemplatesFwd.h", "Source/Runtime/Core/Public/UObject/StrongObjectPtrTemplatesFwd.h"),
 					GetInfo("Delegates/Delegate.h", "Source/Runtime/Core/Public/Delegates/Delegate.h"),
+					GetInfo("Templates/PimplPtr.h", "Source/Runtime/Core/Public/Templates/PimplPtr.h"),
 				}
 			);
 
@@ -1051,6 +1078,8 @@ namespace UnrealBuildTool
 				{ "TStrongObjectPtr", SpecialIncludes["UObject/StrongObjectPtrTemplatesFwd.h"] },
 				{ "TNotNull", SpecialIncludes["Misc/NotNull.h"] },
 				{ "TMulticastDelegateRegistration", SpecialIncludes["Delegates/Delegate.h"] },
+				// Has a defaulted template parameter, so a hand-written declaration collides with the real one.
+				{ "TPimplPtr", SpecialIncludes["Templates/PimplPtr.h"] },
 			};
 			/*
 			// Add all .generated.h files as entries in the lookup and explicitly add the includes they have which will never be removed
@@ -1231,14 +1260,53 @@ namespace UnrealBuildTool
 			}
 			parsingSkipped.End();
 
+			// Must finish for every file first; the seen walk reads this state on each file it crosses.
+			Parallel2.ForEach(Infos.Values, Info =>
+			{
+				// Resolve every seen include; an unresolved entry ends the seen walk.
+				foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
+				{
+					if (Seen.Resolved == null)
+					{
+						Infos.TryGetValue(Seen.Full, out Seen.Resolved);
+					}
+				}
+
+				Info.bRewrittenThisPass = WillBeRewritten(Info, ValidPaths);
+				Info.RecommendedIncludePaths.EnsureCapacity(Info.Includes.Count);
+				foreach (IWYUIncludeEntry Recommended in Info.Includes)
+				{
+					Info.RecommendedIncludePaths.Add(Recommended.Full);
+				}
+			});
+
+			// The seen closure is costly per file, so only build it where UpdateFile will read it.
+			Parallel2.ForEach(Infos.Values, Info =>
+			{
+				if (!Info.bRewrittenThisPass)
+				{
+					return;
+				}
+				foreach (IWYUIncludeEntry Recommended in Info.Includes)
+				{
+					if (Recommended.Resolved != null)
+					{
+						Recommended.Resolved.bNeedsSeenClosure = true;
+					}
+				}
+			});
+
 			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
 			using (TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists"))
 			{
 				Parallel2.ForEach(Infos.Values, Info =>
 				{
 					Info.TransitiveIncludes.EnsureCapacity(300);
-					Info.TransitiveForwardDeclarations.EnsureCapacity(300);
-					CalculateTransitive(Info, Info, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
+					CalculateTransitive(Info, Info, Info.TransitiveIncludes, null, false, false);
+					if (Info.bNeedsSeenClosure)
+					{
+						CalculateTransitive(Info, Info, Info.SeenTransitiveIncludes, Info.SeenTransitiveForwardDeclarations, true, true);
+					}
 				});
 			}
 
@@ -1294,8 +1362,7 @@ namespace UnrealBuildTool
 			{
 				IWYUInfo GeneratedCpp = entry.Item1;
 				GeneratedCpp.TransitiveIncludes.EnsureCapacity(10);
-				GeneratedCpp.TransitiveForwardDeclarations.EnsureCapacity(10);
-				CalculateTransitive(GeneratedCpp, GeneratedCpp, GeneratedCpp.TransitiveIncludes, GeneratedCpp.TransitiveForwardDeclarations, false);
+				CalculateTransitive(GeneratedCpp, GeneratedCpp, GeneratedCpp.TransitiveIncludes, null, false, false);
 			});
 
 			// Single threaded for determinism: every generated source file inlined into the same cpp resolves to that one cpp.
@@ -1715,6 +1782,21 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// True if UpdateFiles will rewrite this file.
+		/// Shared by UpdateFile and the transitive pre-pass, which must agree on which files lose their unrecommended includes.
+		/// </summary>
+		bool WillBeRewritten(IWYUInfo Info, HashSet<string> ValidPaths)
+		{
+			if (!IsValidForUpdate(Info, ValidPaths, true))
+			{
+				return false;
+			}
+
+			// If we only want to update private files we early out for non-private headers
+			return Info.IsPrivate || !(bUpdateOnlyPrivate || Info.Module?.Rules.IWYUSupport == IWYUSupport.KeepPublicAsIsForNow);
+		}
+
 		static bool IsValidForUpdate(IWYUInfo Info, HashSet<string> ValidPaths, bool ObeyModuleRules)
 		{
 			if (Info.Source == null) // .generated.h is also in this list, ignore them
@@ -1769,20 +1851,13 @@ namespace UnrealBuildTool
 
 			void UpdateFile(IWYUInfo Info)
 			{
-				if (!IsValidForUpdate(Info, ValidPaths, true))
+				if (!WillBeRewritten(Info, ValidPaths))
 				{
 					return;
 				}
 
 				bool IsCpp = Info.IsCpp;
-				bool IsPrivate = IsCpp || Info.File.Contains("/Private/", StringComparison.Ordinal);
 				bool IsInternal = Info.File.Contains("/Internal/", StringComparison.Ordinal);
-
-				// If we only want to update private files we early out for non-private headers
-				if (!IsPrivate && (bUpdateOnlyPrivate || (Info.Module?.Rules.IWYUSupport == IWYUSupport.KeepPublicAsIsForNow)))
-				{
-					return;
-				}
 
 				Interlocked.Increment(ref FilesParseCount);
 
@@ -1796,6 +1871,18 @@ namespace UnrealBuildTool
 				Dictionary<string, string> TransitivelyIncluded = [];
 				SortedSet<string> CleanedupIncludes = [];
 				SortedSet<string> ForwardDeclarationsToAdd = [];
+
+				// Includes still going to be written; only these may excuse another, so nothing is skipped in favor of a header that is itself skipped.
+				// A suppressed include is covered by whichever live include excused it, since that include's closure contains its own.
+				HashSet<string> LiveIncludePaths = new();
+				foreach (IWYUIncludeEntry Recommended in Info.Includes)
+				{
+					bool bSkipped = Info.File == Recommended.Full || (IsCpp && Recommended.Full.EndsWith(".generated.h", StringComparison.Ordinal));
+					if (!bSkipped)
+					{
+						LiveIncludePaths.Add(Recommended.Full);
+					}
+				}
 
 				foreach (IWYUIncludeEntry Include in Info.Includes)
 				{
@@ -1827,10 +1914,11 @@ namespace UnrealBuildTool
 					{
 						foreach (IWYUIncludeEntry Include2 in Info.Includes)
 						{
-							if (Include2.Resolved != null && Include != Include2)
+							if (Include2.Resolved != null && Include2.Full != Include.Full
+								&& LiveIncludePaths.Contains(Include2.Full))
 							{
 								string Key = Include.Full;
-								if (Include2.Resolved.TransitiveIncludes!.Contains(Key))
+								if (Include2.Resolved.SeenTransitiveIncludes!.Contains(Key))
 								{
 									if (sortedLog != null)
 									{
@@ -1839,6 +1927,7 @@ namespace UnrealBuildTool
 									}
 
 									Keep = false;
+									LiveIncludePaths.Remove(Include.Full);
 									break;
 								}
 							}
@@ -1874,7 +1963,7 @@ namespace UnrealBuildTool
 						{
 							foreach (IWYUIncludeEntry Include2 in Info.Includes)
 							{
-								if (Include2.Resolved != null && Include2.Resolved.TransitiveForwardDeclarations!.Contains(ForwardDeclaration.Printable))
+								if (Include2.Resolved != null && Include2.Resolved.SeenTransitiveForwardDeclarations.Contains(ForwardDeclaration.Printable))
 								{
 									Add = false;
 									break;
@@ -2290,7 +2379,7 @@ namespace UnrealBuildTool
 				// If file is public, in engine and we have a deprecation tag set we will 
 				// add a deprecated include scope at the end of the file (unless scope already exists, then we'll add it inside that)
 				string EngineDir = Unreal.EngineDirectory.FullName.Replace('\\', '/');
-				if (!(IsPrivate || IsInternal) && Info.File.StartsWith(EngineDir, StringComparison.Ordinal) && !String.IsNullOrEmpty(HeaderDeprecationTag))
+				if (!(Info.IsPrivate || IsInternal) && Info.File.StartsWith(EngineDir, StringComparison.Ordinal) && !String.IsNullOrEmpty(HeaderDeprecationTag))
 				{
 					Dictionary<string, string> PrintableToFull = new();
 					foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
@@ -2403,17 +2492,18 @@ namespace UnrealBuildTool
 			}
 
 			// If we have been logging we can exit now since we don't want to write any files to disk
+			// Logger rather than Console so the report reaches IWYULog.txt.
 			if (sortedLog != null)
 			{
 				foreach (KeyValuePair<string, List<string>> kv in sortedLog)
 				{
-					Console.WriteLine(kv.Key);
+					Logger.LogInformation("{File}", kv.Key);
 					foreach (string line in kv.Value)
 					{
-						Console.WriteLine(line);
+						Logger.LogInformation("{Line}", line);
 					}
 
-					Console.WriteLine();
+					Logger.LogInformation("");
 				}
 				return 0;
 			}
@@ -2548,12 +2638,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Calculate all indirect transitive includes for a file. This list contains does not contain itself and will handle circular dependencies
 		/// </summary>
-		static void CalculateTransitive(IWYUInfo Root, IWYUInfo Info, HashSet<string> TransitiveIncludes, HashSet<string> TransitiveForwardDeclarations, bool UseSeenIncludes)
+		static void CalculateTransitive(IWYUInfo Root, IWYUInfo Info, HashSet<string> TransitiveIncludes, HashSet<string>? TransitiveForwardDeclarations, bool UseSeenIncludes, bool bSkipPendingRemovals)
 		{
 			List<IWYUIncludeEntry> Includes = UseSeenIncludes ? Info.IncludesSeenInFile : Info.Includes;
 			foreach (IWYUIncludeEntry Include in Includes)
 			{
 				string Key = Include.Full;
+
+				// Skip includes this pass will delete, so one file is never promised a header another file is losing.
+				if (bSkipPendingRemovals && Info.bRewrittenThisPass && !Info.RecommendedIncludePaths.Contains(Key))
+				{
+					continue;
+				}
 
 				if (TransitiveIncludes.Contains(Key) || Include.Resolved == Root)
 				{
@@ -2563,13 +2659,22 @@ namespace UnrealBuildTool
 				TransitiveIncludes.Add(Key);
 				if (Include.Resolved != null)
 				{
-					CalculateTransitive(Root, Include.Resolved, TransitiveIncludes, TransitiveForwardDeclarations, UseSeenIncludes);
+					CalculateTransitive(Root, Include.Resolved, TransitiveIncludes, TransitiveForwardDeclarations, UseSeenIncludes, bSkipPendingRemovals);
 				}
+			}
+
+			if (TransitiveForwardDeclarations == null)
+			{
+				return;
 			}
 
 			foreach (IWYUForwardEntry ForwardDeclaration in Info.ForwardDeclarations)
 			{
-				TransitiveForwardDeclarations.Add(ForwardDeclaration.Printable);
+				// A not-present entry is a declaration this file needs, not one it supplies.
+				if (ForwardDeclaration.Present)
+				{
+					TransitiveForwardDeclarations.Add(ForwardDeclaration.Printable);
+				}
 			}
 		}
 
@@ -2619,7 +2724,7 @@ namespace UnrealBuildTool
 				}
 
 				HashSet<string> SeenTransitiveIncludes = new();
-				CalculateTransitive(Info, Info, SeenTransitiveIncludes, new HashSet<string>(), true);
+				CalculateTransitive(Info, Info, SeenTransitiveIncludes, null, true, false);
 
 				lock (InfosToCompare)
 				{
