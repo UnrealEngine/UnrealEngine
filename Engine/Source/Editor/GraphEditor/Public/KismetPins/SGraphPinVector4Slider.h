@@ -116,81 +116,46 @@ private:
 		}
 	}
 
-	/*
-	*	Function to store value when text box value in modified
-	*
-	*	@param 0: Updated numeric value
-	*/
+	void SetComponentValue(ETextBoxIndex Index, NumericType NewValue)
+	{
+		if (GraphPinObj->IsPendingKill())
+		{
+			return;
+		}
+
+		NumericType OldValue = NumericType();
+		LexFromString(OldValue, *GetValue(Index));
+		if (FMath::IsNearlyEqual(OldValue, NewValue))
+		{
+			return;
+		}
+
+		TArray<FString> Components = { GetValue(TextBox_0), GetValue(TextBox_1), GetValue(TextBox_2), GetValue(TextBox_3) };
+		Components[Index] = FString::Printf(TEXT("%f"), NewValue);
+
+		const FScopedTransaction Transaction(NSLOCTEXT("GraphEditor", "ChangeVector4PinValue", "Change Vector4 Pin Value"));
+		GraphPinObj->Modify();
+		GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, FString::Join(Components, TEXT(",")));
+	}
+
 	void OnChangedValueTextBox_0(NumericType NewValue, ETextCommit::Type CommitInfo)
 	{
-		const FString ValueStr = FString::Printf(TEXT("%f"), NewValue);
-
-		FString DefaultValue;
-		// Update X value
-		DefaultValue = ValueStr + FString(TEXT(",")) + GetValue(TextBox_1) + FString(TEXT(",")) + GetValue(TextBox_2) + FString(TEXT(",")) + GetValue(TextBox_3);
-
-		if (GraphPinObj->GetDefaultAsString() != DefaultValue)
-		{
-			const FScopedTransaction Transaction(NSLOCTEXT("GraphEditor", "ChangeVector4PinValue", "Change Vector4 Pin Value"));
-			GraphPinObj->Modify();
-
-			// Set new default value
-			GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, DefaultValue);
-		}
+		SetComponentValue(TextBox_0, NewValue);
 	}
 
 	void OnChangedValueTextBox_1(NumericType NewValue, ETextCommit::Type CommitInfo)
 	{
-		const FString ValueStr = FString::Printf(TEXT("%f"), NewValue);
-
-		FString DefaultValue;
-		// Update Y value
-		DefaultValue = GetValue(TextBox_0) + FString(TEXT(",")) + ValueStr + FString(TEXT(",")) + GetValue(TextBox_2) + FString(TEXT(",")) + GetValue(TextBox_3);
-
-		if (GraphPinObj->GetDefaultAsString() != DefaultValue)
-		{
-			const FScopedTransaction Transaction(NSLOCTEXT("GraphEditor", "ChangeVector4PinValue", "Change Vector4 Pin Value"));
-			GraphPinObj->Modify();
-
-			// Set new default value
-			GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, DefaultValue);
-		}
+		SetComponentValue(TextBox_1, NewValue);
 	}
 
 	void OnChangedValueTextBox_2(NumericType NewValue, ETextCommit::Type CommitInfo)
 	{
-		const FString ValueStr = FString::Printf(TEXT("%f"), NewValue);
-
-		FString DefaultValue;
-		// Update Z value
-		DefaultValue = GetValue(TextBox_0) + FString(TEXT(",")) + GetValue(TextBox_1) + FString(TEXT(",")) + ValueStr + FString(TEXT(",")) + GetValue(TextBox_3);
-
-		if (GraphPinObj->GetDefaultAsString() != DefaultValue)
-		{
-			const FScopedTransaction Transaction(NSLOCTEXT("GraphEditor", "ChangeVector4PinValue", "Change Vector4 Pin Value"));
-			GraphPinObj->Modify();
-
-			// Set new default value
-			GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, DefaultValue);
-		}
+		SetComponentValue(TextBox_2, NewValue);
 	}
 
 	void OnChangedValueTextBox_3(NumericType NewValue, ETextCommit::Type CommitInfo)
 	{
-		const FString ValueStr = FString::Printf(TEXT("%f"), NewValue);
-
-		FString DefaultValue;
-		// Update W value
-		DefaultValue = GetValue(TextBox_0) + FString(TEXT(",")) + GetValue(TextBox_1) + FString(TEXT(",")) + GetValue(TextBox_2) + FString(TEXT(",")) + ValueStr;
-
-		if (GraphPinObj->GetDefaultAsString() != DefaultValue)
-		{
-			const FScopedTransaction Transaction(NSLOCTEXT("GraphEditor", "ChangeVector4PinValue", "Change Vector4 Pin Value"));
-			GraphPinObj->Modify();
-
-			// Set new default value
-			GraphPinObj->GetSchema()->TrySetDefaultValue(*GraphPinObj, DefaultValue);
-		}
+		SetComponentValue(TextBox_3, NewValue);
 	}
 
 private:
