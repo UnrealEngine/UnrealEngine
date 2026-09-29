@@ -151,7 +151,7 @@ bool FPCGRenderTargetArraySliceReadback::RunTest(const FString& Parameters)
 		[RenderTargetArray, SliceColors](FRHICommandListImmediate& RHICmdList)
 		{
 			FTextureRenderTargetResource* Resource = RenderTargetArray->GetRenderTargetResource();
-			FRHITexture* TextureRHI = Resource ? Resource->GetTextureRHI() : nullptr;
+			FRHITexture* TextureRHI = Resource ? Resource->GetTextureRHI().GetReference() : nullptr;
 			if (!TextureRHI)
 			{
 				return;
