@@ -95,6 +95,12 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 			BlendSpaceSequences[1] = SequenceB;
 		}
 
+		// Like editing the blend space asset: tracks pick it up when their samples are next resolved.
+		void SetBlendSpaceLegacyCycleLength(bool bInLegacyCycleLength)
+		{
+			bBlendSpaceLegacyCycleLength = bInLegacyCycleLength;
+		}
+
 		/////////////////////////////////////////////////////////////////////////////////////////////
 		// Game-side setters. Each mirrors the request edit made by the matching
 		// UAnimSequenceTransformProviderDataInstance setter.
@@ -134,7 +140,10 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 		void SetLoopMode(int32 TrackIndex, int32 LayerIndex, EAnimSequenceTrackLoopMode LoopMode)
 		{
 			FAnimSequenceTrackPackedData& Data = GamePools[LayerIndex].GetData(TrackIndex);
-			Data.SetLoopMode(LoopMode, GetSetterTime(), Data.IsBlendSpace() ? 0.0f : SequenceLengths[Data.GetSequenceIndex()]);
+			const float Length = Data.IsBlendSpace()
+				? UE::AnimSequenceTrack::GetBlendSpaceCycleLength(Data, [this](uint16 SequenceIndex) { return GetSequenceLength(SequenceIndex); })
+				: SequenceLengths[Data.GetSequenceIndex()];
+			Data.SetLoopMode(LoopMode, GetSetterTime(), Length);
 			GamePools[LayerIndex].SetDirty(TrackIndex);
 		}
 
@@ -255,10 +264,16 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 			return Time - DeltaTime;
 		}
 
+		float GetSequenceLength(uint16 SequenceIndex) const
+		{
+			return SequenceLengths.IsValidIndex(SequenceIndex) ? SequenceLengths[SequenceIndex] : 0.0f;
+		}
+
 		void ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const
 		{
 			const float X = FMath::Clamp(Data.GetBlendSpacePosition().X, 0.0f, 1.0f);
 			Data.SetNumSamples(2);
+			Data.SetLegacyCycleLength(bBlendSpaceLegacyCycleLength);
 			Data.SetSampleData(0, static_cast<uint16>(BlendSpaceSequences[0]), FFloat16(1.0f - X));
 			Data.SetSampleData(1, static_cast<uint16>(BlendSpaceSequences[1]), FFloat16(X));
 		}
@@ -271,7 +286,11 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 				{
 					if (Pool.IsDirtyIndex(TrackIndex) && Pool.GetData(TrackIndex).IsBlendSpace())
 					{
-						ResolveBlendSpaceSamples(Pool.GetData(TrackIndex));
+						// Mirrors UAnimSequenceTransformProviderDataInstance::SubmitChanges.
+						FAnimSequenceTrackPackedData& Data = Pool.GetData(TrackIndex);
+						const FAnimSequenceTrackPackedData Displayed = Data;
+						ResolveBlendSpaceSamples(Data);
+						UE::AnimSequenceTrack::ReanchorBlendSpace(Data, Displayed, GetSetterTime(), [this](uint16 SequenceIndex) { return GetSequenceLength(SequenceIndex); });
 					}
 				});
 			}
@@ -333,6 +352,10 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 
 		void AppendRequestSamples(FLayerValue& Layer, const FAnimSequenceTrackPackedData& Request, double RawTime, float RoleWeight) const
 		{
+			const float CycleLength = Request.IsBlendSpace()
+				? UE::AnimSequenceTrack::GetBlendSpaceCycleLength(Request, [this](uint16 SequenceIndex) { return GetSequenceLength(SequenceIndex); })
+				: 0.0f;
+
 			const auto AddSample = [&](int32 SequenceIndex, float Weight)
 			{
 				const float EffectiveWeight = RoleWeight * Weight;
@@ -346,7 +369,8 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 				Sample.Weight = EffectiveWeight;
 				Sample.Length = SequenceLengths[SequenceIndex];
 				Sample.bLoop = Request.GetLoopMode() == EAnimSequenceTrackLoopMode::Loop;
-				Sample.Position = FAnimSequenceTrackPackedData::WrapPosition(Request.GetLoopMode(), RawTime, Sample.Length);
+				const double SampleTime = Request.IsBlendSpace() ? UE::AnimSequenceTrack::GetBlendSpaceSampleTime(Request, RawTime, CycleLength, Sample.Length) : RawTime;
+				Sample.Position = FAnimSequenceTrackPackedData::WrapPosition(Request.GetLoopMode(), SampleTime, Sample.Length);
 			};
 
 			if (Request.IsBlendSpace())
@@ -440,6 +464,7 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 		const TCHAR* ScenarioName;
 		TArray<float> SequenceLengths;
 		int32 BlendSpaceSequences[2] = { 0, 1 };
+		bool bBlendSpaceLegacyCycleLength = false;
 
 		TArray<FAnimSequenceTrackPool> GamePools;
 		FAnimSequenceTransformProviderRenderData RenderData;
@@ -727,7 +752,7 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 			}
 		});
 
-		// Blend space samples cannot be re-anchored per sample; the change is instant, so the previous pose is still exact.
+		// Blend space loop mode changes are instant; the previous pose must still be exact.
 		Add(TEXT("BlendSpaceLoopModeChange"), [](FTimelineHarness& H, int32 Frame)
 		{
 			if (Frame == 0)
@@ -919,6 +944,65 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 			return (Frame >= 25 && Frame < 50) ? 0.0f : 1.0f / 60.0f;
 		});
 
+		// Samples of 4 s and 2.5 s: every blend position change changes the cycle length.
+		Add(TEXT("BlendSpaceUnequalLengthsPositionEveryFrame"), [](FTimelineHarness& H, int32 Frame)
+		{
+			if (Frame == 0)
+			{
+				H.SetBlendSpaceSequences(3, 4);
+				H.SetBlendSpaceData(H.AllocateTrack(), 0, MakeBlendSpace(0.0f));
+			}
+			H.SetBlendSpacePosition(0, 0, 0.5f + 0.5f * FMath::Sin(Frame * 0.2f));
+		});
+
+		Add(TEXT("BlendSpaceWeightChangeMidCycle"), [](FTimelineHarness& H, int32 Frame)
+		{
+			if (Frame == 0)
+			{
+				H.SetBlendSpaceSequences(3, 4);
+				H.SetBlendSpaceData(H.AllocateTrack(), 0, MakeBlendSpace(0.1f, 0.0f, 1.5f));
+			}
+			if (Frame == 40)
+			{
+				H.SetBlendSpacePosition(0, 0, 0.9f);
+			}
+			if (Frame == 41)
+			{
+				H.SetPlayRate(0, 0, -0.5f);
+				H.SetBlendSpacePosition(0, 0, 0.4f);
+			}
+		});
+
+		Add(TEXT("BlendSpaceUnequalLengthsClampToLoopPastEnd"), [](FTimelineHarness& H, int32 Frame)
+		{
+			if (Frame == 0)
+			{
+				FAnimSequenceTrackBlendSpaceData BlendSpace = MakeBlendSpace(0.5f, 0.0f, 4.0f);
+				BlendSpace.LoopMode = EAnimSequenceTrackLoopMode::Clamp;
+				H.SetBlendSpaceSequences(3, 4);
+				H.SetBlendSpaceData(H.AllocateTrack(), 0, BlendSpace);
+			}
+			if (Frame == 60)
+			{
+				H.SetLoopMode(0, 0, EAnimSequenceTrackLoopMode::Loop);
+			}
+		});
+
+		Add(TEXT("BlendSpaceLegacyCycleLengthPositionEveryFrame"), [](FTimelineHarness& H, int32 Frame)
+		{
+			if (Frame == 0)
+			{
+				H.SetBlendSpaceSequences(3, 4);
+				H.SetBlendSpaceLegacyCycleLength(true);
+				H.SetBlendSpaceData(H.AllocateTrack(), 0, MakeBlendSpace(0.0f));
+			}
+			if (Frame == 45)
+			{
+				H.SetBlendSpaceLegacyCycleLength(false);
+			}
+			H.SetBlendSpacePosition(0, 0, 0.5f + 0.5f * FMath::Sin(Frame * 0.2f));
+		});
+
 		// Tracks that have played for twenty hours: a play rate change must not jump from float rounding.
 		Add(TEXT("PlayRateEveryFrameAfterTwentyHours"), [](FTimelineHarness& H, int32 Frame)
 		{
@@ -952,7 +1036,7 @@ bool FAnimSequenceTrackMotionVectorTimelineTest::RunTest(const FString& Paramete
 {
 	using namespace UE::AnimSequenceTransformProvider::Tests::Timeline;
 
-	const TArray<float> SequenceLengths = { 1.0f, 0.8f, 1.3f };
+	const TArray<float> SequenceLengths = { 1.0f, 0.8f, 1.3f, 4.0f, 2.5f };
 
 	for (const FScenario& Scenario : BuildScenarios())
 	{
@@ -1069,6 +1153,281 @@ bool FAnimSequenceTrackBlendPoolTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Deallocating a blending track frees its blend"), NumAfterDeallocation, 0);
 
 	TestEqual(TEXT("No unexpected previous pose mismatches"), Harness.GetNumMismatches(), 0);
+	return true;
+}
+
+namespace UE::AnimSequenceTransformProvider::Tests::BlendSpaceCycle
+{
+	static const float SequenceLengths[] = { 4.0f, 2.5f, 0.0f, 1.0f, 1.0f };
+
+	static float GetSequenceLength(uint16 SequenceIndex)
+	{
+		return SequenceIndex < UE_ARRAY_COUNT(SequenceLengths) ? SequenceLengths[SequenceIndex] : 0.0f;
+	}
+
+	struct FSampleSpec
+	{
+		uint16 SequenceIndex = 0;
+		float Weight = 0.0f;
+	};
+
+	// A resolved blend space request, as the render side stores it.
+	static FAnimSequenceTrackPackedData MakeResolved(TConstArrayView<FSampleSpec> Samples, double AnchorTime, float Position = 0.0f, float PlayRate = 1.0f,
+		EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop, bool bLegacyCycleLength = false)
+	{
+		FAnimSequenceTrackBlendSpaceData Data;
+		Data.Position = Position;
+		Data.PlayRate = PlayRate;
+		Data.LoopMode = LoopMode;
+
+		FAnimSequenceTrackPackedData Request = FAnimSequenceTrackPackedData::Pack(Data, AnchorTime);
+		Request.SetNumSamples(Samples.Num());
+		Request.SetLegacyCycleLength(bLegacyCycleLength);
+		for (int32 SampleIndex = 0; SampleIndex < Samples.Num(); ++SampleIndex)
+		{
+			Request.SetSampleData(SampleIndex, Samples[SampleIndex].SequenceIndex, FFloat16(Samples[SampleIndex].Weight));
+		}
+		Request.ResetPatchFlags();
+		return Request;
+	}
+
+	// Simulates SetBlendSpacePosition followed by the resolve in SubmitChanges.
+	static FAnimSequenceTrackPackedData ResolveNewWeights(const FAnimSequenceTrackPackedData& Displayed, TConstArrayView<FSampleSpec> Samples, double AnchorTime, bool bLegacyCycleLength = false)
+	{
+		FAnimSequenceTrackPackedData Resolved = Displayed;
+		Resolved.SetBlendSpacePosition(FVector2f(1.0f, 0.0f));
+		Resolved.SetNumSamples(Samples.Num());
+		Resolved.SetLegacyCycleLength(bLegacyCycleLength);
+		for (int32 SampleIndex = 0; SampleIndex < Samples.Num(); ++SampleIndex)
+		{
+			Resolved.SetSampleData(SampleIndex, Samples[SampleIndex].SequenceIndex, FFloat16(Samples[SampleIndex].Weight));
+		}
+		UE::AnimSequenceTrack::ReanchorBlendSpace(Resolved, Displayed, AnchorTime, GetSequenceLength);
+		return Resolved;
+	}
+
+	static double GetSampleTime(const FAnimSequenceTrackPackedData& Request, uint32 SampleIndex, double WorldTime)
+	{
+		const float CycleLength = UE::AnimSequenceTrack::GetBlendSpaceCycleLength(Request, GetSequenceLength);
+		const float SampleLength = GetSequenceLength(Request.GetSampleSequenceIndex(SampleIndex));
+		return UE::AnimSequenceTrack::GetBlendSpaceSampleTime(Request, Request.GetTimePosition(WorldTime), CycleLength, SampleLength);
+	}
+
+	// Reference for UBlendSpace::GetAnimationLengthFromSampleData, with fp16 weights.
+	static double GetReferenceCycleLength(TConstArrayView<FSampleSpec> Samples, bool bLegacyCycleLength)
+	{
+		double Speed = 0.0;
+		double WeightedLength = 0.0;
+		double Weight = 0.0;
+		for (const FSampleSpec& Sample : Samples)
+		{
+			const double SampleWeight = FFloat16(Sample.Weight).GetFloat();
+			const double Length = SequenceLengths[Sample.SequenceIndex];
+			Speed += Length != 0.0 ? SampleWeight / Length : 0.0;
+			WeightedLength += SampleWeight * Length;
+			Weight += SampleWeight;
+		}
+
+		if (bLegacyCycleLength)
+		{
+			return Weight > 0.0 ? WeightedLength / Weight : 0.0;
+		}
+		return (Speed > 0.0 && Weight > 0.0) ? Weight / Speed : 0.0;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimSequenceTrackBlendSpaceCycleTimeTest,
+	"System.Engine.Animation.AnimSequenceTransformProviderData.BlendSpaceCycleTime",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FAnimSequenceTrackBlendSpaceCycleTimeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimSequenceTransformProvider::Tests::BlendSpaceCycle;
+	using namespace UE::AnimSequenceTrack;
+
+	constexpr double StartTime = 10.0;
+	constexpr double TimeTolerance = 1.0e-6;
+	const FSampleSpec Walk{ 0, 1.0f };
+
+	{
+		const TArray<TArray<FSampleSpec>> Cases =
+		{
+			{ Walk },
+			{ { 0, 0.5f }, { 1, 0.5f } },
+			{ { 0, 0.3f }, { 1, 0.3f }, { 3, 0.4f } },
+			{ { 0, 0.123f }, { 1, 0.877f } },
+			{ { 0, 1.0f }, { 1, 0.0f } },
+			{ { 0, 0.5f }, { 2, 0.5f } },
+		};
+
+		for (const bool bLegacy : { false, true })
+		{
+			for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
+			{
+				const FAnimSequenceTrackPackedData Request = MakeResolved(Cases[CaseIndex], StartTime, 0.0f, 1.0f, EAnimSequenceTrackLoopMode::Loop, bLegacy);
+				const float CycleLength = GetBlendSpaceCycleLength(Request, GetSequenceLength);
+				const float Expected = static_cast<float>(GetReferenceCycleLength(Cases[CaseIndex], bLegacy));
+				TestEqual(FString::Printf(TEXT("Cycle length case %d%s"), CaseIndex, bLegacy ? TEXT(" (legacy)") : TEXT("")), CycleLength, Expected);
+			}
+		}
+
+		const auto GetLegacyCycleLength = [&](TConstArrayView<FSampleSpec> Samples)
+		{
+			return GetBlendSpaceCycleLength(MakeResolved(Samples, StartTime, 0.0f, 1.0f, EAnimSequenceTrackLoopMode::Loop, true), GetSequenceLength);
+		};
+		TestEqual(TEXT("Walk/run 50/50 cycle length (legacy, arithmetic)"), GetLegacyCycleLength(Cases[1]), 3.25f, 1.0e-6f);
+		TestEqual(TEXT("A zero-length sample keeps its weight (legacy)"), GetLegacyCycleLength(Cases[5]), 2.0f);
+		TestEqual(TEXT("Only zero-length samples: no cycle length (legacy)"), GetLegacyCycleLength({ { 2, 1.0f } }), 0.0f);
+
+		TestEqual(TEXT("Walk/run 50/50 cycle length (harmonic)"), GetBlendSpaceCycleLength(MakeResolved(Cases[1], StartTime), GetSequenceLength), 1.0f / (0.5f / 4.0f + 0.5f / 2.5f), 1.0e-6f);
+		TestEqual(TEXT("A zero-length sample keeps its weight, as in UE"), GetBlendSpaceCycleLength(MakeResolved(Cases[5], StartTime), GetSequenceLength), 8.0f);
+		TestEqual(TEXT("Only zero-length samples: no cycle length"), GetBlendSpaceCycleLength(MakeResolved({ { 2, 1.0f } }, StartTime), GetSequenceLength), 0.0f);
+		TestEqual(TEXT("No samples: no cycle length"), GetBlendSpaceCycleLength(MakeResolved({}, StartTime), GetSequenceLength), 0.0f);
+		TestEqual(TEXT("Zero weights: no cycle length"), GetBlendSpaceCycleLength(MakeResolved({ { 0, 0.0f }, { 1, 0.0f } }, StartTime), GetSequenceLength), 0.0f);
+
+		const FAnimSequenceTrackPackedData ZeroLength = MakeResolved({ { 2, 1.0f } }, StartTime, 0.25f);
+		TestEqual(TEXT("Zero cycle length falls back to raw time"), GetSampleTime(ZeroLength, 0, StartTime + 1.0), 1.25, TimeTolerance);
+	}
+
+	// Unequal lengths stay in sync: looping, clamped, and reversed.
+	{
+		const TArray<FSampleSpec> Samples = { { 0, 0.4f }, { 1, 0.6f } };
+		const struct
+		{
+			const TCHAR* Name;
+			float PlayRate;
+			EAnimSequenceTrackLoopMode LoopMode;
+		} Cases[] =
+		{
+			{ TEXT("Loop"), 1.0f, EAnimSequenceTrackLoopMode::Loop },
+			{ TEXT("Loop reversed"), -1.5f, EAnimSequenceTrackLoopMode::Loop },
+			{ TEXT("Clamp"), 1.0f, EAnimSequenceTrackLoopMode::Clamp },
+			{ TEXT("Clamp reversed"), -1.5f, EAnimSequenceTrackLoopMode::Clamp },
+		};
+
+		for (const auto& Case : Cases)
+		{
+			const FAnimSequenceTrackPackedData Request = MakeResolved(Samples, StartTime, 0.5f, Case.PlayRate, Case.LoopMode);
+			bool bInPhase = true;
+			bool bInRange = true;
+			for (int32 Step = 0; Step < 400; ++Step)
+			{
+				const double WorldTime = StartTime + Step * 0.037;
+				const double WalkPhase = GetSampleTime(Request, 0, WorldTime) / SequenceLengths[0];
+				const double RunPhase = GetSampleTime(Request, 1, WorldTime) / SequenceLengths[1];
+				bInPhase &= FMath::IsNearlyEqual(WalkPhase, RunPhase, 1.0e-9);
+				bInRange &= Case.LoopMode == EAnimSequenceTrackLoopMode::Loop ? (WalkPhase >= 0.0 && WalkPhase < 1.0) : (WalkPhase >= 0.0 && WalkPhase <= 1.0);
+			}
+			TestTrue(FString::Printf(TEXT("%s: samples stay in phase"), Case.Name), bInPhase);
+			TestTrue(FString::Printf(TEXT("%s: phase stays in range"), Case.Name), bInRange);
+		}
+
+		const FAnimSequenceTrackPackedData Clamped = MakeResolved(Samples, StartTime, 0.0f, 1.0f, EAnimSequenceTrackLoopMode::Clamp);
+		TestEqual(TEXT("Clamp: walk ends at its length"), GetSampleTime(Clamped, 0, StartTime + 100.0), 4.0, TimeTolerance);
+		TestEqual(TEXT("Clamp: run ends at its length"), GetSampleTime(Clamped, 1, StartTime + 100.0), 2.5, TimeTolerance);
+
+		const FAnimSequenceTrackPackedData Looping = MakeResolved(Samples, StartTime);
+		const double CycleLength = GetBlendSpaceCycleLength(Looping, GetSequenceLength);
+		TestEqual(TEXT("Loop: a quarter cycle"), GetSampleTime(Looping, 1, StartTime + 0.25 * CycleLength), 0.25 * 2.5, TimeTolerance);
+	}
+
+	// With equal lengths, sample times match the raw request time.
+	{
+		const TArray<FSampleSpec> Samples = { { 3, 0.3f }, { 4, 0.7f } };
+		for (const EAnimSequenceTrackLoopMode LoopMode : { EAnimSequenceTrackLoopMode::Loop, EAnimSequenceTrackLoopMode::Clamp })
+		{
+			const FAnimSequenceTrackPackedData Request = MakeResolved(Samples, StartTime, 0.2f, 1.3f, LoopMode);
+			bool bMatchesRawTime = true;
+			for (int32 Step = 0; Step < 200; ++Step)
+			{
+				const double WorldTime = StartTime + Step * 0.029;
+				const float RawPosition = FAnimSequenceTrackPackedData::WrapPosition(LoopMode, Request.GetTimePosition(WorldTime), 1.0);
+				const float SamplePosition = FAnimSequenceTrackPackedData::WrapPosition(LoopMode, GetSampleTime(Request, 1, WorldTime), 1.0);
+				bMatchesRawTime &= FMath::IsNearlyEqual(RawPosition, SamplePosition, 1.0e-5f) || FMath::IsNearlyEqual(FMath::Abs(RawPosition - SamplePosition), 1.0f, 1.0e-5f);
+			}
+			TestTrue(FString::Printf(TEXT("Equal lengths (%s) match the raw time"), LoopMode == EAnimSequenceTrackLoopMode::Loop ? TEXT("Loop") : TEXT("Clamp")), bMatchesRawTime);
+		}
+	}
+
+	// A weight change keeps each sample's time at the anchor, then plays at the new cycle length.
+	{
+		const TArray<FSampleSpec> WalkHeavy = { { 0, 0.9f }, { 1, 0.1f } };
+		const TArray<FSampleSpec> RunHeavy = { { 0, 0.1f }, { 1, 0.9f } };
+
+		for (const EAnimSequenceTrackLoopMode LoopMode : { EAnimSequenceTrackLoopMode::Loop, EAnimSequenceTrackLoopMode::Clamp })
+		{
+			for (const float PlayRate : { 1.0f, -0.75f, 0.0f })
+			{
+				const FString Name = FString::Printf(TEXT("Reanchor (%s, rate %.2f)"), LoopMode == EAnimSequenceTrackLoopMode::Loop ? TEXT("Loop") : TEXT("Clamp"), PlayRate);
+				const FAnimSequenceTrackPackedData Displayed = MakeResolved(WalkHeavy, StartTime, 1.3f, PlayRate, LoopMode);
+				const double AnchorTime = StartTime + 2.7;
+				const FAnimSequenceTrackPackedData Resolved = ResolveNewWeights(Displayed, RunHeavy, AnchorTime);
+
+				for (uint32 SampleIndex = 0; SampleIndex < 2; ++SampleIndex)
+				{
+					TestEqual(FString::Printf(TEXT("%s: sample %u continues at the anchor"), *Name, SampleIndex),
+						GetSampleTime(Resolved, SampleIndex, AnchorTime), GetSampleTime(Displayed, SampleIndex, AnchorTime), TimeTolerance);
+				}
+
+				const double DeltaTime = 0.05;
+				const double NewCycleLength = GetBlendSpaceCycleLength(Resolved, GetSequenceLength);
+				const double ExpectedPhase = GetBlendSpacePhase(LoopMode, GetSampleTime(Displayed, 1, AnchorTime) / SequenceLengths[1] * NewCycleLength + DeltaTime * PlayRate, NewCycleLength);
+				TestEqual(FString::Printf(TEXT("%s: advances at the new cycle length"), *Name),
+					GetSampleTime(Resolved, 1, AnchorTime + DeltaTime) / SequenceLengths[1], ExpectedPhase, TimeTolerance);
+			}
+		}
+
+		const FAnimSequenceTrackPackedData LongDisplayed = MakeResolved(WalkHeavy, StartTime, 72000.0f);
+		const double LongAnchor = StartTime + 1.0 / 60.0;
+		const FAnimSequenceTrackPackedData LongResolved = ResolveNewWeights(LongDisplayed, RunHeavy, LongAnchor);
+		TestEqual(TEXT("Reanchor after twenty hours continues at the anchor"), GetSampleTime(LongResolved, 0, LongAnchor), GetSampleTime(LongDisplayed, 0, LongAnchor), TimeTolerance);
+
+		FAnimSequenceTrackBlendSpaceData ReplaceData;
+		ReplaceData.Position = 0.5f;
+		FAnimSequenceTrackPackedData Replaced = FAnimSequenceTrackPackedData::Pack(ReplaceData, LongAnchor);
+		Replaced.SetNumSamples(2);
+		Replaced.SetSampleData(0, 0, FFloat16(0.1f));
+		Replaced.SetSampleData(1, 1, FFloat16(0.9f));
+		ReanchorBlendSpace(Replaced, LongDisplayed, LongAnchor, GetSequenceLength);
+		TestEqual(TEXT("Replace keeps its given cycle time"), Replaced.GetTimePosition(LongAnchor), 0.5, TimeTolerance);
+
+		// An asset edit switching to the legacy length re-anchors like a weight change.
+		const FAnimSequenceTrackPackedData CurrentLength = MakeResolved(WalkHeavy, StartTime, 1.3f);
+		const double EditAnchor = StartTime + 2.7;
+		const FAnimSequenceTrackPackedData LegacyLength = ResolveNewWeights(CurrentLength, WalkHeavy, EditAnchor, true);
+		TestNotEqual(TEXT("Legacy flag changes the cycle length"), GetBlendSpaceCycleLength(LegacyLength, GetSequenceLength), GetBlendSpaceCycleLength(CurrentLength, GetSequenceLength));
+		TestEqual(TEXT("Legacy flag change continues at the anchor"), GetSampleTime(LegacyLength, 0, EditAnchor), GetSampleTime(CurrentLength, 0, EditAnchor), TimeTolerance);
+
+		// After a load, the previous samples are unknown.
+		const FAnimSequenceTrackPackedData Unresolved = MakeResolved({}, StartTime, 0.5f);
+		const FAnimSequenceTrackPackedData FromUnresolved = ResolveNewWeights(Unresolved, RunHeavy, StartTime + 1.0);
+		TestEqual(TEXT("No previous samples keeps the cycle time"), FromUnresolved.GetTimePosition(StartTime + 1.0), 1.5, TimeTolerance);
+	}
+
+	{
+		FAnimSequenceTrackPackedData Request = MakeResolved({ { 0, 0.4f }, { 1, 0.6f } }, StartTime, 0.3f);
+		const double AnchorTime = StartTime + 1.9;
+		const double WalkBefore = GetSampleTime(Request, 0, AnchorTime);
+		Request.SetPlayRate(1.7f, AnchorTime);
+		TestEqual(TEXT("Play rate change continues at the anchor"), GetSampleTime(Request, 0, AnchorTime), WalkBefore, TimeTolerance);
+	}
+
+	{
+		const TArray<FSampleSpec> Samples = { { 0, 0.4f }, { 1, 0.6f } };
+		const double AnchorTime = StartTime + 50.0;
+
+		FAnimSequenceTrackPackedData Clamped = MakeResolved(Samples, StartTime, 0.0f, 1.0f, EAnimSequenceTrackLoopMode::Clamp);
+		Clamped.SetLoopMode(EAnimSequenceTrackLoopMode::Loop, AnchorTime, GetBlendSpaceCycleLength(Clamped, GetSequenceLength));
+		TestTrue(TEXT("Clamp to loop past the end stays on the last phase"), GetSampleTime(Clamped, 0, AnchorTime) / SequenceLengths[0] > 1.0 - 1.0e-4);
+		TestTrue(TEXT("Clamp to loop past the end then wraps"), GetSampleTime(Clamped, 0, AnchorTime + 0.1) < 0.2);
+
+		FAnimSequenceTrackPackedData Looping = MakeResolved(Samples, StartTime, 0.0f, 1.0f, EAnimSequenceTrackLoopMode::Loop);
+		const double RunBefore = GetSampleTime(Looping, 1, AnchorTime);
+		Looping.SetLoopMode(EAnimSequenceTrackLoopMode::Clamp, AnchorTime, GetBlendSpaceCycleLength(Looping, GetSequenceLength));
+		TestEqual(TEXT("Loop to clamp keeps the phase"), GetSampleTime(Looping, 1, AnchorTime), RunBefore, 1.0e-5);
+	}
+
 	return true;
 }
 

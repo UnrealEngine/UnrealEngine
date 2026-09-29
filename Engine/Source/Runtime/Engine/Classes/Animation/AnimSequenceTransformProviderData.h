@@ -228,7 +228,8 @@ struct FAnimSequenceTrackBlendSpaceData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	FVector2f BlendPosition = FVector2f::ZeroVector;
 
-	// The starting time position to begin play.
+	// The starting time in seconds. Blend space samples stay in sync: each plays at the same fraction of its own length,
+	// over a cycle whose length depends on the sample weights, as in UE blend spaces.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	float Position = 0.0f;
 
@@ -453,6 +454,16 @@ public:
 		BlendSpace.NumSamples = static_cast<uint8>(InNumSamples);
 	}
 
+	void SetLegacyCycleLength(bool bInLegacyCycleLength)
+	{
+		BlendSpace.bLegacyCycleLength = bInLegacyCycleLength;
+	}
+
+	bool UsesLegacyCycleLength() const
+	{
+		return BlendSpace.bLegacyCycleLength;
+	}
+
 	uint8 GetBlendSpaceIndex() const
 	{
 		return BlendSpace.BlendSpaceIndex;
@@ -502,19 +513,19 @@ public:
 		PatchFlags |= (uint32)EAnimSequenceTrackPatchFlags::LoopMode;
 	}
 
-	void SetLoopMode(EAnimSequenceTrackLoopMode NewLoopMode, double AnchorTime, float SequenceLength)
+	void SetLoopMode(EAnimSequenceTrackLoopMode NewLoopMode, double AnchorTime, float SequenceOrCycleLength)
 	{
-		if (!IsBlendSpace())
+		if (!IsBlendSpace() || SequenceOrCycleLength > 0.0f)
 		{
-			double DisplayedPosition = WrapPosition(GetLoopMode(), GetTimePosition(AnchorTime), SequenceLength);
+			double DisplayedPosition = WrapPosition(GetLoopMode(), GetTimePosition(AnchorTime), SequenceOrCycleLength);
 
 			// Looping wraps the clip end to its start; stay on the last frame instead.
-			if (NewLoopMode == EAnimSequenceTrackLoopMode::Loop && DisplayedPosition >= SequenceLength)
+			if (NewLoopMode == EAnimSequenceTrackLoopMode::Loop && DisplayedPosition >= SequenceOrCycleLength)
 			{
-				DisplayedPosition = FMath::Max(0.0, SequenceLength - UE_KINDA_SMALL_NUMBER);
+				DisplayedPosition = FMath::Max(0.0, SequenceOrCycleLength - UE_KINDA_SMALL_NUMBER);
 			}
 
-			if (IsAutoPlay())
+			if (IsAutoPlay() || IsBlendSpace())
 			{
 				Rebase(AnchorTime, DisplayedPosition);
 			}
@@ -556,6 +567,12 @@ public:
 	EAnimSequenceTrackPatchFlags GetPatchFlags() const
 	{
 		return static_cast<EAnimSequenceTrackPatchFlags>(PatchFlags);
+	}
+
+	void SetBlendSpaceCycleTime(double AnchorTime, double CycleTime)
+	{
+		check(IsBlendSpace());
+		Rebase(AnchorTime, CycleTime);
 	}
 
 	void SetPlayRate(float NewPlayRate, double AnchorTime)
@@ -676,7 +693,8 @@ private:
 			uint32 Samples[3];
 			FFloat16 PlayRate;
 			FFloat16 BlendPosition[2];
-			uint8 NumSamples;
+			uint8 NumSamples : 7;
+			uint8 bLegacyCycleLength : 1;
 			uint8 BlendSpaceIndex;
 		} BlendSpace = {};
 	};
@@ -727,8 +745,8 @@ struct FAnimSequenceTrackBlendState
  * - Position, LayerWeight, MirrorPose, or a request without flags changes the Target instantly. A running blend keeps
  *   playing toward the new Target; otherwise the change is a zero-length blend.
  * - PlayRate continues both the Target and the blending Source from their displayed positions.
- * - LoopMode applies to the Target only; the Source keeps playing as displayed. Blend space samples wrap by their own
- *   lengths and cannot be re-anchored, so a blend space loop mode change is instant.
+ * - LoopMode applies to the Target only; the Source keeps playing as displayed. A blend space loop mode change is
+ *   instant.
  *
  * As a result, the previous-frame pose is simply the current state evaluated at the previous frame time, with no
  * history kept. A track patched by two batches before an evaluation has no previous pose. A blend state is freed once
@@ -805,6 +823,64 @@ namespace UE::AnimSequenceTrack
 	inline bool IsBlendExpired(double StartTime, float Duration, double PreviousTime)
 	{
 		return PreviousTime > StartTime + Duration + AnchorTimeTolerance;
+	}
+
+	// Matches UBlendSpace::GetAnimationLengthFromSampleData. Float, so every caller maps cycle times with the same value.
+	inline float GetBlendSpaceCycleLength(const FAnimSequenceTrackPackedData& Request, TFunctionRef<float(uint16 SequenceIndex)> GetSequenceLength)
+	{
+		const bool bLegacy = Request.UsesLegacyCycleLength();
+		double WeightedSum = 0.0;
+		double AnimatingWeight = 0.0;
+
+		for (uint32 SampleIndex = 0; SampleIndex < Request.GetNumSamples(); ++SampleIndex)
+		{
+			const double Weight = Request.GetSampleWeight(SampleIndex).GetFloat();
+			const double Length = GetSequenceLength(Request.GetSampleSequenceIndex(SampleIndex));
+			if (bLegacy)
+			{
+				WeightedSum += Weight * Length;
+			}
+			else
+			{
+				WeightedSum += Length > 0.0 ? Weight / Length : 0.0;
+			}
+			AnimatingWeight += Weight;
+		}
+
+		if (WeightedSum <= 0.0 || AnimatingWeight <= 0.0)
+		{
+			return 0.0f;
+		}
+		return static_cast<float>(bLegacy ? WeightedSum / AnimatingWeight : AnimatingWeight / WeightedSum);
+	}
+
+	inline double GetBlendSpacePhase(EAnimSequenceTrackLoopMode LoopMode, double CycleTime, double CycleLength)
+	{
+		const double Cycles = CycleTime / CycleLength;
+		return LoopMode == EAnimSequenceTrackLoopMode::Loop ? Cycles - FMath::FloorToDouble(Cycles) : FMath::Clamp(Cycles, 0.0, 1.0);
+	}
+
+	inline double GetBlendSpaceSampleTime(const FAnimSequenceTrackPackedData& Request, double CycleTime, double CycleLength, float SampleLength)
+	{
+		return CycleLength > 0.0 ? GetBlendSpacePhase(Request.GetLoopMode(), CycleTime, CycleLength) * SampleLength : CycleTime;
+	}
+
+	inline void ReanchorBlendSpace(FAnimSequenceTrackPackedData& InOutResolved, const FAnimSequenceTrackPackedData& Displayed, double AnchorTime, TFunctionRef<float(uint16 SequenceIndex)> GetSequenceLength)
+	{
+		if (EnumHasAnyFlags(InOutResolved.GetPatchFlags(), EAnimSequenceTrackPatchFlags::Replace))
+		{
+			return;
+		}
+
+		const float DisplayedCycleLength = GetBlendSpaceCycleLength(Displayed, GetSequenceLength);
+		const float ResolvedCycleLength = GetBlendSpaceCycleLength(InOutResolved, GetSequenceLength);
+		if (DisplayedCycleLength <= 0.0f || ResolvedCycleLength <= 0.0f || DisplayedCycleLength == ResolvedCycleLength)
+		{
+			return;
+		}
+
+		const double Phase = GetBlendSpacePhase(InOutResolved.GetLoopMode(), InOutResolved.GetTimePosition(AnchorTime), DisplayedCycleLength);
+		InOutResolved.SetBlendSpaceCycleTime(AnchorTime, Phase * ResolvedCycleLength);
 	}
 }
 
@@ -1841,6 +1917,7 @@ private:
 
 	void BuildBlendSpaceCaches();
 	bool ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
+	FAnimSequenceTrackPackedData ResolvePendingBlendSpace(const FAnimSequenceTrackPackedData& Data, double AnchorTime) const;
 	bool IsBlendSpaceResolved(int32 BlendSpaceIndex) const;
 
 	// Per-blend-space resolution data (one per BlendSpaces entry)

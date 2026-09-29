@@ -1442,6 +1442,45 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 	return NewProviderData;
 }
 
+static FString GetUnsupportedBlendSpaceFeatures(const UBlendSpace& BlendSpace)
+{
+	TArray<const TCHAR*, TInlineAllocator<5>> Unsupported;
+
+	if (BlendSpace.TargetWeightInterpolationSpeedPerSec > 0.0f)
+	{
+		Unsupported.AddUnique(TEXT("sample weight smoothing"));
+	}
+
+	for (const FInterpolationParameter& Parameter : BlendSpace.InterpolationParam)
+	{
+		if (Parameter.InterpolationTime > 0.0f)
+		{
+			Unsupported.AddUnique(TEXT("input smoothing"));
+		}
+	}
+
+	for (const FBlendSample& Sample : BlendSpace.GetBlendSamples())
+	{
+		if (Sample.bUseSingleFrameForBlending)
+		{
+			Unsupported.AddUnique(TEXT("single frame samples"));
+		}
+
+		const UAnimSequence* Sequence = Cast<UAnimSequence>(Sample.Animation);
+		if (Sample.RateScale != 1.0f || (Sequence && Sequence->RateScale != 1.0f))
+		{
+			Unsupported.AddUnique(TEXT("sample rate scales"));
+		}
+
+		if (BlendSpace.bAllowMarkerBasedSync && Sequence && !Sequence->AuthoredSyncMarkers.IsEmpty())
+		{
+			Unsupported.AddUnique(TEXT("sync markers"));
+		}
+	}
+
+	return FString::Join(Unsupported, TEXT(", "));
+}
+
 EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
@@ -1714,6 +1753,17 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			));
 			Result = EDataValidationResult::Invalid;
 			continue;
+		}
+
+		const FString UnsupportedFeatures = GetUnsupportedBlendSpaceFeatures(*BlendSpace);
+		if (!UnsupportedFeatures.IsEmpty())
+		{
+			Context.AddWarning(FText::Format(LOCTEXT("BlendSpaceUnsupportedFeatures",
+				"AnimSequenceTransformProvider {0} blend space {1} uses {2}, which instances ignore."),
+				FText::FromString(GetPathName()),
+				FText::FromString(BlendSpace->GetPathName()),
+				FText::FromString(UnsupportedFeatures)
+			));
 		}
 
 		bool bReportedMirrorTable = false;
@@ -2574,6 +2624,21 @@ bool UAnimSequenceTransformProviderDataInstance::IsBlendSpaceResolved(int32 Blen
 	return true;
 }
 
+FAnimSequenceTrackPackedData UAnimSequenceTransformProviderDataInstance::ResolvePendingBlendSpace(const FAnimSequenceTrackPackedData& Data, double AnchorTime) const
+{
+	FAnimSequenceTrackPackedData Resolved = Data;
+	if (!ResolveBlendSpaceSamples(Resolved))
+	{
+		return Data;
+	}
+
+	UE::AnimSequenceTrack::ReanchorBlendSpace(Resolved, Data, AnchorTime, [this](uint16 SequenceIndex)
+	{
+		return GetSequencePlayLength(SequenceIndex);
+	});
+	return Resolved;
+}
+
 bool UAnimSequenceTransformProviderDataInstance::ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const
 {
 	const uint8 BlendSpaceIndex = Data.GetBlendSpaceIndex();
@@ -2597,6 +2662,7 @@ bool UAnimSequenceTransformProviderDataInstance::ResolveBlendSpaceSamples(FAnimS
 
 	const int32 NumSamples = FMath::Min(SampleResults.Num(), 3);
 	Data.SetNumSamples(NumSamples);
+	Data.SetLegacyCycleLength(BlendSpace->bUseLegacySamplePointAnimationLengthCalculations);
 
 	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
 	{
@@ -2625,9 +2691,10 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 	check(TrackPools.Num() == Layers.Num());
 	CompleteSequenceReleaseFence();
 
+	const double AnchorTime = GetPreviousWorldTime();
+
 	if (bNeedsPostLoadInit)
 	{
-		const double AnchorTime = GetPreviousWorldTime();
 		for (FAnimSequenceTrackPool& Pool : TrackPools)
 		{
 			Pool.EnumerateActiveTracks([&Pool, AnchorTime](int32 TrackIndex)
@@ -2652,11 +2719,7 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 				FAnimSequenceTrackPackedData& Data = Pool.GetData(TrackIndex);
 				if (Data.IsBlendSpace())
 				{
-					FAnimSequenceTrackPackedData ResolvedData = Data;
-					if (ResolveBlendSpaceSamples(ResolvedData))
-					{
-						Data = ResolvedData;
-					}
+					Data = ResolvePendingBlendSpace(Data, AnchorTime);
 				}
 			}
 		});
@@ -2710,8 +2773,6 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 		}
 
 		bTrackPoolsDirty = false;
-
-		const double AnchorTime = GetPreviousWorldTime();
 
 		if (TrackerData)
 		{
@@ -3216,7 +3277,10 @@ bool UAnimSequenceTransformProviderDataInstance::SetLoopMode(int32 TrackIndex, i
 	}
 
 	FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
-	Data.SetLoopMode(LoopMode, GetPreviousWorldTime(), GetSequencePlayLength(Data.GetSequenceIndex()));
+	const float Length = Data.IsBlendSpace()
+		? UE::AnimSequenceTrack::GetBlendSpaceCycleLength(Data, [this](uint16 SequenceIndex) { return GetSequencePlayLength(SequenceIndex); })
+		: GetSequencePlayLength(Data.GetSequenceIndex());
+	Data.SetLoopMode(LoopMode, GetPreviousWorldTime(), Length);
 	TrackPools[LayerIndex].SetDirty(TrackIndex);
 	MarkOwnerRenderStateDirty();
 	return true;
@@ -3269,7 +3333,12 @@ FAnimSequenceTrackPosition UAnimSequenceTransformProviderDataInstance::GetPositi
 		return {};
 	}
 
-	const FAnimSequenceTrackPackedData& Request = TrackPools[LayerIndex].GetData(TrackIndex);
+	// Include changes made since the last submit.
+	const bool bDirty = TrackPools[LayerIndex].IsDirtyIndex(TrackIndex);
+	const FAnimSequenceTrackPackedData& PoolRequest = TrackPools[LayerIndex].GetData(TrackIndex);
+	const FAnimSequenceTrackPackedData Request = (bDirty && PoolRequest.IsBlendSpace())
+		? ResolvePendingBlendSpace(PoolRequest, GetPreviousWorldTime())
+		: PoolRequest;
 	const FAnimSequenceTrackRenderPool* TrackerPool = (TrackerData && TrackerData->GetLayers().IsValidIndex(LayerIndex))
 		? &TrackerData->GetLayers()[LayerIndex].Tracks
 		: nullptr;
@@ -3283,12 +3352,11 @@ FAnimSequenceTrackPosition UAnimSequenceTransformProviderDataInstance::GetPositi
 		return Result;
 	}
 
-	// Include changes made since the last submit.
 	const bool bTrackerActive = TrackerPool->IsActiveIndex(TrackIndex);
 	const FAnimSequenceTrackPackedData* SubmittedTarget = bTrackerActive ? &TrackerPool->GetData(TrackIndex).GetTarget() : nullptr;
 	const FAnimSequenceTrackBlendState* SubmittedBlendState = bTrackerActive ? TrackerData->FindBlendState(TrackIndex, LayerIndex) : nullptr;
 
-	if (!bTrackerActive || TrackPools[LayerIndex].IsDirtyIndex(TrackIndex))
+	if (!bTrackerActive || bDirty)
 	{
 		const TOptional<FAnimSequenceTrackBlendState> BlendState = UE::AnimSequenceTrack::MakeTransitionBlendState(
 			Request,

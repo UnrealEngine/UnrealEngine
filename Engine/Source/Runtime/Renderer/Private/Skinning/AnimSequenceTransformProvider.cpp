@@ -1840,10 +1840,16 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 				}
 			}
 
+			const float CycleLength = UE::AnimSequenceTrack::GetBlendSpaceCycleLength(PackedData, [&ProxyUserData](uint16 SequenceIndex)
+			{
+				return ProxyUserData.GetSequence(SequenceIndex).PlayLength;
+			});
+
 			for (uint32 SampleIndex = 0; SampleIndex < Result.NumSamples; SampleIndex++)
 			{
 				const uint16 SequenceIndex = PackedData.GetSampleSequenceIndex(SampleIndex);
-				const FTrackData TrackData = ProxyUserData.GetTrackDataForSequence(SequenceIndex, TimePosition, LODIndex, PackedData.GetLoopMode());
+				const double SampleTime = UE::AnimSequenceTrack::GetBlendSpaceSampleTime(PackedData, TimePosition, CycleLength, ProxyUserData.GetSequence(SequenceIndex).PlayLength);
+				const FTrackData TrackData = ProxyUserData.GetTrackDataForSequence(SequenceIndex, SampleTime, LODIndex, PackedData.GetLoopMode());
 				const bool bMirrored = ProxyUserData.SequenceMirrored.IsValidIndex(SequenceIndex)
 					&& ProxyUserData.SequenceMirrored[SequenceIndex];
 
@@ -2097,6 +2103,13 @@ void FAnimSequenceTransformProvider::ValidatePreviousPoses(const FSkinningTransf
 		{
 			const FAnimSequenceTrackPackedData& Request = *Evaluation.Requests[RequestIndex];
 			const float RoleWeight = Evaluation.NumRequests == 1 ? 1.0f : (RequestIndex == 0 ? 1.0f - Evaluation.BlendWeight : Evaluation.BlendWeight);
+			const float CycleLength = Request.IsBlendSpace()
+				? UE::AnimSequenceTrack::GetBlendSpaceCycleLength(Request, [&ProxyUserData](uint16 SequenceIndex)
+				{
+					const FSequence* Sequence = ProxyUserData.TryGetSequence(SequenceIndex);
+					return Sequence ? Sequence->PlayLength : 0.0f;
+				})
+				: 0.0f;
 
 			for (uint32 SampleIndex = 0; SampleIndex < Request.GetNumSamples(); ++SampleIndex)
 			{
@@ -2108,7 +2121,10 @@ void FAnimSequenceTransformProvider::ValidatePreviousPoses(const FSkinningTransf
 				{
 					Sample.Length = ProxyUserData.Sequences[Sample.SequenceIndex]->PlayLength;
 				}
-				Sample.TimePosition = FAnimSequenceTrackPackedData::WrapPosition(Request.GetLoopMode(), Evaluation.TimePositions[RequestIndex], Sample.Length);
+				const double TimePosition = Request.IsBlendSpace()
+					? UE::AnimSequenceTrack::GetBlendSpaceSampleTime(Request, Evaluation.TimePositions[RequestIndex], CycleLength, Sample.Length)
+					: Evaluation.TimePositions[RequestIndex];
+				Sample.TimePosition = FAnimSequenceTrackPackedData::WrapPosition(Request.GetLoopMode(), TimePosition, Sample.Length);
 			}
 		}
 
