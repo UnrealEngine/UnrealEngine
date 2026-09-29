@@ -983,26 +983,17 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 
 float FAmbientLightingVolumeGPUInstanceData::GetMaximumScale() const
 {
-	auto UnpackR10G10B10F = [](uint32 EncodedVector)
+	auto f16tof32 = [](uint32 FP16Bits)
 	{
-		auto f16tof32 = [](uint32 FP16Bits)
-		{
-			FFloat16 Fp16;
-			Fp16.Encoded = FP16Bits;
-			return Fp16.GetFloat();
-		};
-
-		float r = f16tof32((EncodedVector >> 15) & 0x7FE0);
-		float g = f16tof32((EncodedVector >>  5) & 0x7FE0);
-		float b = f16tof32((EncodedVector <<  5) & 0x7FE0);
-
-		return FVector(r, g, b);
+		FFloat16 Fp16;
+		Fp16.Encoded = uint16(FP16Bits & 0xFFFF);
+		return Fp16.GetFloat();
 	};
 
 	const float MeterToCentimeter = 100.0f;
-	FVector Scales = UnpackR10G10B10F(Data0[3] & 0x3FFFFFFF) * MeterToCentimeter;
+	const FVector Scales = FVector(f16tof32(Data2[2]), f16tof32(Data2[2] >> 16), f16tof32(Data2[3])) * MeterToCentimeter;
 
-	uint32 VolumeShape = (Data0[3] >> 30) & 0x1;
+	const uint32 VolumeShape = (Data2[3] >> 30) & 0x1;
 
 	if (VolumeShape == uint32(UAmbientLightingVolumeComponentShape::Sphere))
 	{
@@ -1057,19 +1048,6 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		return r | g | b;
 	};
 
-	auto AsFloat101010 = [](float x, float y, float z)
-	{
-		const static float Max10BitsFloat = 64512.0f;
-		FVector2DHalf HalfXY(FMath::Clamp(x, 0.0f, Max10BitsFloat), FMath::Clamp(y, 0.0f, Max10BitsFloat));
-		FVector2DHalf HalfZ0(FMath::Clamp(z, 0.0f, Max10BitsFloat), 0.0f);
-
-		// We drop bits, we accept the volume can shrink a bit, relatively to its size.
-		uint32 r = (uint32(HalfXY.X.Encoded) << 15) & 0x3FF00000;
-		uint32 g = (uint32(HalfXY.Y.Encoded) <<  5) & 0x000FFC00;
-		uint32 b = (uint32(HalfZ0.X.Encoded) >>  5) & 0x000003FF;
-		return r | g | b;
-	};
-
 	uint32 FinalCount = 0;
 	for (int32 VolumeIndex = 0; VolumeIndex < Scene->AmbientLightingVolumes.Num(); ++VolumeIndex)
 	{
@@ -1097,14 +1075,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		It->Data0[0] = AsUint32(VolumeTranslatedWorldPosition.X);
 		It->Data0[1] = AsUint32(VolumeTranslatedWorldPosition.Y);
 		It->Data0[2] = AsUint32(VolumeTranslatedWorldPosition.Z);
-
-		// Scale as 3xFP10 + 2 state bits. If this is changed, please update GetMaximumScale().
-		// Stored as meter to be able to scale large while keeping small scale accuracy thanks to floating point representation.
-		const float CentimeterToMeter = 1.0f / 100.0f;
-		It->Data0[3] = AsFloat101010(Scales.X * CentimeterToMeter, Scales.Y * CentimeterToMeter, Scales.Z * CentimeterToMeter);
-		ensure(uint32(Proxy->VolumeShape) == 0 || uint32(Proxy->VolumeShape) == 1); // Only two shapes supported for now, but we can pack more bits in there if we need to.
-		ensure(uint32(Proxy->BlendMode) == 0 || uint32(Proxy->BlendMode) == 1);		// Only two shapes supported for now, but we can pack more bits in there if we need to.
-		It->Data0[3]|= (uint32(Proxy->VolumeShape) << 30) | ((Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::AlphaBlend) ? 1u : 0u) << 31);
+		It->Data0[3] = 0;															// 32 Bits available
 
 		// Local basis as FP16
 		It->Data1[0] = FVector2DHalf(XAxis.X, XAxis.Y).AsUInt32();
@@ -1115,7 +1086,15 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		// Diffuse and Specular tint both as FP111110
 		It->Data2[0] = AsFloat111110(Proxy->DiffuseTint.R,  Proxy->DiffuseTint.G,  Proxy->DiffuseTint.B);
 		It->Data2[1] = AsFloat111110(Proxy->SpecularTint.R, Proxy->SpecularTint.G, Proxy->SpecularTint.B);
-		// Data2[2..3]																	// 64 Bits available
+
+		// Scale as 3xFP16 (X and Y in Data2[2], Z in Data2[3] low 16 bits) + 2 state bits in Data2[3]. If this is changed, please update GetMaximumScale().
+		// Scale is stored as meter to be able to scale large while keeping small scale accuracy thanks to floating point representation.
+		const float CentimeterToMeter = 1.0f / 100.0f;
+		It->Data2[2] = FVector2DHalf(Scales.X * CentimeterToMeter, Scales.Y * CentimeterToMeter).AsUInt32();
+		It->Data2[3] = FVector2DHalf(Scales.Z * CentimeterToMeter, 0.0).AsUInt32();	// 14 Bits available (bits 16..29)
+		ensure(uint32(Proxy->VolumeShape) == 0 || uint32(Proxy->VolumeShape) == 1); // Only two shapes supported for now, but we can pack more bits in there if we need to.
+		ensure(uint32(Proxy->BlendMode) == 0 || uint32(Proxy->BlendMode) == 1);		// Only two blend modes supported for now, but we can pack more bits in there if we need to.
+		It->Data2[3]|= (uint32(Proxy->VolumeShape) << 30) | ((Proxy->BlendMode == uint8(EAmbientLightingVolumeBlendMode::AlphaBlend) ? 1u : 0u) << 31);
 
 		// Cache the translated world space center so we can compute the per-view distance for sorting below.
 		UnsortedCenterTranslatedWorldPos[FinalCount] = VolumeTranslatedWorldPosition;

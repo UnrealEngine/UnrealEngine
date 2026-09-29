@@ -54,11 +54,8 @@ FAmbientLightingVolumeGPUInstanceData GetAmbientLightingVolumeGPUInstanceData(ui
 	const uint4 Data1 = ALVInsts[Offset + 1];
 	const uint4 Data2 = ALVInsts[Offset + 2];
 
-	// Data0.xyz = translated world position as FP32, Data0.w = scale as 3xFP10 + shape bit 30 + blend mode bit 31
+	// Data0.xyz = translated world position as FP32 (Data0.w unused)
 	Data.TranslatedWorldPosition		= asfloat(Data0.xyz);
-	Data.Scales							= UnpackR10G10B10F(Data0.w) * METER_TO_CENTIMETER; // Scale is stored as meter, see AmbientLightingVolumeRendering.cpp for the packing.
-	Data.VolumeShape					= ((Data0.w >> 30) & 1u);
-	Data.bTintUsesAlphaBlendMode		= ((Data0.w >> 31) & 1u) ? true : false;
 
 	// Data1.xyz = X and Y axes as FP16 pairs, Data1.w = soft transition distance as FP16 (16 bits unused)
 	const float2 Data1x					= UnpackFloat2FromUInt(Data1.x);
@@ -70,9 +67,15 @@ FAmbientLightingVolumeGPUInstanceData GetAmbientLightingVolumeGPUInstanceData(ui
 	Data.Z								= cross(Data.X, Data.Y);
 	Data.SoftTransitionDistance			= Data1w.x;
 
-	// Data2.xy = diffuse and specular tint as FP11-11-10 (Data2.zw unused)
+	// Data2.xy = diffuse and specular tint as FP11-11-10
 	Data.DiffuseTint					= UnpackR11G11B10F(Data2.x);
 	Data.SpecularTint					= UnpackR11G11B10F(Data2.y);
+
+	// Data2.z = scale XY as FP16, Data2.w = scale Z as FP16 + shape bit 30 + blend mode bit 31
+	const float2 Data2z					= UnpackFloat2FromUInt(Data2.z);
+	Data.Scales							= float3(Data2z.x, Data2z.y, f16tof32(Data2.w)) * METER_TO_CENTIMETER; // Scale is stored as meter, see AmbientLightingVolumeRendering.cpp for the packing.
+	Data.VolumeShape					= ((Data2.w >> 30) & 1u);
+	Data.bTintUsesAlphaBlendMode		= ((Data2.w >> 31) & 1u) ? true : false;
 
 	return Data;
 }
