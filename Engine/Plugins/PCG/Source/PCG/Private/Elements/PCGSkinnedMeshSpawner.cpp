@@ -658,6 +658,12 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	}
 }
 
+EPCGDataOverridePhase FPCGSkinnedMeshSpawnerElement::GetDataOverridePhase() const
+{
+	// Apply manual data overrides before spawning so they affect the spawned instances.
+	return EPCGDataOverridePhase::PrepareData;
+}
+
 void FPCGSkinnedMeshSpawnerElement::AbortInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::AbortInternal);

@@ -49,6 +49,7 @@ public:
 	PCG_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	PCG_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif // WITH_EDITOR
 	// ~End UObject interface
 

@@ -868,20 +868,6 @@ TArray<FPCGSettingsOverridableParam> UPCGStaticMeshSpawnerSettings::GatherOverri
 	return OverridableParams;
 }
 
-bool UPCGStaticMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) const
-{
-	// TODO: In place temporarily, until the other two modes are supported
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, ComponentPropertyOverrides))
-	{
-		if (!MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
-		{
-			return false;
-		}
-	}
-
-	return Super::CanEditChange(InProperty);
-}
-
 void UPCGStaticMeshSpawnerSettings::MigrateLegacyMeshSelector()
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

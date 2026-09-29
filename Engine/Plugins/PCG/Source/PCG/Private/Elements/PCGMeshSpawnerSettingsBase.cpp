@@ -222,6 +222,18 @@ void UPCGMeshSpawnerSettingsBase::PostEditChangeProperty(FPropertyChangedEvent& 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
+bool UPCGMeshSpawnerSettingsBase::CanEditChange(const FProperty* InProperty) const
+{
+	// Only the By Attribute selector partitions instances on component property overrides.
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGMeshSpawnerSettingsBase, ComponentPropertyOverrides)
+		&& !MeshSelector.GetPtr<FPCGMeshSelectorByAttributeStruct>())
+	{
+		return false;
+	}
+
+	return Super::CanEditChange(InProperty);
+}
+
 EPCGChangeType UPCGMeshSpawnerSettingsBase::GetChangeTypeForProperty(FPropertyChangedEvent& InPropertyChangedEvent) const
 {
 	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyChangedEvent);

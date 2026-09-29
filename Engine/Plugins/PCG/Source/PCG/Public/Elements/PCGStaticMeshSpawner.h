@@ -44,10 +44,9 @@ protected:
 public:
 	// ~Begin UObject interface
 	UE_API virtual void PostLoad() override;
-#if WITH_EDITOR
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// ~End UObject interface
 
+#if WITH_EDITOR
 protected:
 	void MigrateLegacyMeshSelector();
 #endif
