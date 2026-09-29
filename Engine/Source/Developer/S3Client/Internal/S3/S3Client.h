@@ -121,6 +121,7 @@ public:
 
 	FS3Response(uint32 InHttpStatusCode, uint32 InApiStatusCode);
 	FS3Response(uint32 InHttpStatusCode, uint32 InApiStatusCode, FSharedBuffer&& InBody);
+	FS3Response(uint32 InHttpStatusCode, uint32 InApiStatusCode, FSharedBuffer&& InBody, FString InETag);
 	FS3Response(uint32 InHttpStatusCode, FS3Response&& Other);
 
 public:
@@ -132,6 +133,12 @@ public:
 
 	/** Returns whether the request is considered successful or not. */
 	UE_API bool IsOk() const;
+
+	/** Opaque ETag from the final response, including quotes; empty if absent or transport failed. */
+	const FString& GetETag() const
+	{
+		return ETag;
+	}
 
 	/** Returns the body as text. */
 	UE_API FString ToString() const;
@@ -153,6 +160,8 @@ public:
 	UE_API FString GetErrorStatus() const;
 
 private:
+	/** TryPutObject classifies conditional-write failures without exposing raw status codes. */
+	friend class FS3Client;
 
 	/** Status code returned by the HTTP request. */
 	uint32 HttpStatusCode = 0;
@@ -162,6 +171,7 @@ private:
 
 	/** HTTP response body. */
 	FSharedBuffer Body;
+	FString ETag;
 };
 
 /** Request parameters for retrieving objects. */
@@ -197,6 +207,10 @@ struct FS3PutObjectRequest
 	FString Key;
 	/** The object data. */
 	FMemoryView ObjectData;
+	/** Write only if the current ETag matches this quoted value. Empty disables this condition. */
+	FString IfMatch;
+	/** Write only if no object exists. S3 PutObject accepts only "*". Empty disables this condition; mutually exclusive with IfMatch. */
+	FString IfNoneMatch;
 };
 
 /** Response parameters when uploading objects. */
@@ -290,7 +304,9 @@ public:
 	UE_API FS3ListObjectResponse ListObjects(const FS3ListObjectsRequest& Request);
 	/** Upload an object described by the specified request parameters. */
 	UE_API FS3PutObjectResponse PutObject(const FS3PutObjectRequest& Request);
-	/** Retries uploading an object until succeeded or max attempts has been reached. */
+	/** Retries uploads with the same conditions. Conditional 4xx responses are returned without retry.
+	 *  After an ambiguous transport failure, a retry may return 412 even if the first PUT committed;
+	 *  callers must reconcile object state. Conditions are never dropped to force success. */
 	UE_API FS3PutObjectResponse TryPutObject(const FS3PutObjectRequest& Request, int32 MaxAttempts = 3, float Delay = 0.5f);
 	/** Delete an object associated with the specified request parameters. */
 	UE_API FS3DeleteObjectResponse DeleteObject(const FS3DeleteObjectRequest& Request);

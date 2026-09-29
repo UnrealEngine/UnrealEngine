@@ -45,6 +45,59 @@ namespace UE
 namespace S3Client
 {
 
+static bool ArePutConditionsValid(const FS3PutObjectRequest& Request)
+{
+	if (!Request.IfNoneMatch.IsEmpty())
+	{
+		return Request.IfMatch.IsEmpty() && Request.IfNoneMatch == TEXT("*");
+	}
+	if (Request.IfMatch.IsEmpty())
+	{
+		return true;
+	}
+	if (Request.IfMatch.Len() < 2
+		|| Request.IfMatch[0] != TEXT('"') || Request.IfMatch[Request.IfMatch.Len() - 1] != TEXT('"'))
+	{
+		return false;
+	}
+	// Accept one strong, quoted ASCII ETag, not a list, wildcard, or injected header.
+	for (int32 Index = 1; Index < Request.IfMatch.Len() - 1; ++Index)
+	{
+		const TCHAR Character = Request.IfMatch[Index];
+		if (Character < TEXT('!') || Character > TEXT('~') || Character == TEXT('"'))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static void ReadResponseETag(FAnsiStringView HeaderLine, FString& OutETag)
+{
+	if (HeaderLine.StartsWith("HTTP/", ESearchCase::IgnoreCase))
+	{
+		// cURL delivers interim and redirect response blocks through the same callback.
+		OutETag.Reset();
+	}
+	else if (HeaderLine.StartsWith("ETag:", ESearchCase::IgnoreCase))
+	{
+		FAnsiStringView Value = HeaderLine.RightChop(5);
+		while (!Value.IsEmpty() && (Value[0] == ' ' || Value[0] == '\t'))
+		{
+			Value.RightChopInline(1);
+		}
+		while (!Value.IsEmpty() && (Value[Value.Len() - 1] == ' ' || Value[Value.Len() - 1] == '\t'
+			|| Value[Value.Len() - 1] == '\r' || Value[Value.Len() - 1] == '\n'))
+		{
+			Value.LeftChopInline(1);
+		}
+		if (!Value.IsEmpty())
+		{
+			OutETag = FString::ConstructFromPtrSize(Value.GetData(), Value.Len());
+		}
+	}
+}
+
 #if UE_ENABLE_S3_DEBUGGING
 
 int DebugCallback(CURL* Handle, curl_infotype Type, char* Data, size_t Size, void* UserData)
@@ -383,6 +436,7 @@ FS3Response::FS3Response(FS3Response&& Other)
 	: HttpStatusCode(Other.HttpStatusCode)
 	, ApiStatusCode(Other.ApiStatusCode)
 	, Body(MoveTemp(Other.Body))
+	, ETag(MoveTemp(Other.ETag))
 {
 
 }
@@ -402,10 +456,19 @@ FS3Response::FS3Response(uint32 InHttpStatusCode, uint32 InApiStatusCode, FShare
 
 }
 
+FS3Response::FS3Response(uint32 InHttpStatusCode, uint32 InApiStatusCode, FSharedBuffer&& InBody, FString InETag)
+	: HttpStatusCode(InHttpStatusCode)
+	, ApiStatusCode(InApiStatusCode)
+	, Body(MoveTemp(InBody))
+	, ETag(InApiStatusCode == CURLE_OK ? MoveTemp(InETag) : FString())
+{
+}
+
 FS3Response::FS3Response(uint32 InHttpStatusCode, FS3Response&& Other)
 	: HttpStatusCode(InHttpStatusCode)
 	, ApiStatusCode(Other.ApiStatusCode)
 	, Body(MoveTemp(Other.Body))
+	, ETag(MoveTemp(Other.ETag))
 {
 
 }
@@ -417,6 +480,7 @@ FS3Response& FS3Response::operator=(FS3Response&& Other)
 	HttpStatusCode = Other.HttpStatusCode;
 	ApiStatusCode = Other.ApiStatusCode;
 	Body = MoveTemp(Other.Body);
+	ETag = MoveTemp(Other.ETag);
 
 	return *this;
 }
@@ -596,7 +660,7 @@ public:
 	FS3Request(FS3Client& S3Client);
 	~FS3Request();
 	
-	FS3Response Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body, const ANSICHAR* RangeHeaderValue = nullptr);
+	FS3Response Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body, const ANSICHAR* RangeHeaderValue = nullptr, const FS3PutObjectRequest* PutOptions = nullptr);
 
 private:
 	static int StatusCallback(void* Ptr, curl_off_t TotalDownloadSize, curl_off_t CurrentDownloadSize, curl_off_t TotalUploadSize, curl_off_t CurrentUploadSize);
@@ -613,6 +677,7 @@ private:
 	TAnsiStringBuilder<64> Host;
 	TAnsiStringBuilder<64> Domain;
 	TAnsiStringBuilder<1024> ResponseHeader;
+	FString ResponseETag;
 	FLargeMemoryWriter ResponseBody;
 	FSharedBuffer RequestBody;
 	size_t BytesSent = 0;
@@ -629,7 +694,7 @@ FS3Client::FS3Request::~FS3Request()
 	Client.Teardown(*this);
 }
 
-FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body, const ANSICHAR* RangeHeaderValue)
+FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body, const ANSICHAR* RangeHeaderValue, const FS3PutObjectRequest* PutOptions)
 {
 	using namespace UE::S3Client;
 
@@ -674,6 +739,19 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 	TAnsiStringBuilder<1024> AuthHeader;
 	curl_slist* CurlHeaders = nullptr;
 	CurlHeaders = curl_slist_append(CurlHeaders, *WriteToAnsiString<128>("Host: ", *Host));
+	// The signer consumes headers in insertion order, which must be lexicographic.
+	// Conditions must be signed so an intermediary cannot weaken the publication guard.
+	if (PutOptions != nullptr)
+	{
+		if (!PutOptions->IfMatch.IsEmpty())
+		{
+			CurlHeaders = curl_slist_append(CurlHeaders, *WriteToAnsiString<256>("If-Match: ", *PutOptions->IfMatch));
+		}
+		else if (!PutOptions->IfNoneMatch.IsEmpty())
+		{
+			CurlHeaders = curl_slist_append(CurlHeaders, *WriteToAnsiString<64>("If-None-Match: ", *PutOptions->IfNoneMatch));
+		}
+	}
 	CurlHeaders = curl_slist_append(CurlHeaders, *WriteToAnsiString<128>("x-amz-content-sha256: ", *PayloadSha256));
 	CurlHeaders = curl_slist_append(CurlHeaders, *WriteToAnsiString<128>("x-amz-date: ", *TimeString));
 
@@ -777,25 +855,18 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 		UE_LOGF(LogS3Client, Error, "%s", ErrorBuffer);
 	}
 
-	const char* ErrorMsg = curl_easy_strerror(CurlResult);
-
+	FSharedBuffer ResponseData;
 	if (const uint64 Size = ResponseBody.TotalSize(); Size > 0)
 	{
-		return FS3Response
-		{
-			static_cast<uint32>(ResponseCode),
-			static_cast<uint32>(CurlResult),
-			FSharedBuffer::TakeOwnership(ResponseBody.ReleaseOwnership(), Size, FMemory::Free)
-		};
+		ResponseData = FSharedBuffer::TakeOwnership(ResponseBody.ReleaseOwnership(), Size, FMemory::Free);
 	}
-	else
+	return FS3Response
 	{
-		return FS3Response
-		{
-			static_cast<uint32>(ResponseCode),
-			static_cast<uint32>(CurlResult)
-		};
-	}
+		static_cast<uint32>(ResponseCode),
+		static_cast<uint32>(CurlResult),
+		MoveTemp(ResponseData),
+		MoveTemp(ResponseETag)
+	};
 }
 
 int FS3Client::FS3Request::StatusCallback(void* Ptr, curl_off_t TotalDownloadSize, curl_off_t CurrentDownloadSize, curl_off_t TotalUploadSize, curl_off_t CurrentUploadSize)
@@ -809,7 +880,8 @@ size_t FS3Client::FS3Request::WriteHeadersCallback(void* Ptr, size_t SizeInBlock
 	if (WriteSize > 0)
 	{
 		FS3Client::FS3Request& Request = *static_cast<FS3Client::FS3Request*>(UserData);
-		Request.ResponseHeader.Append((const ANSICHAR*)Ptr, WriteSize);
+		Request.ResponseHeader.Append(static_cast<const ANSICHAR*>(Ptr), IntCastChecked<int32>(WriteSize));
+		S3Client::ReadResponseETag(FAnsiStringView(static_cast<const ANSICHAR*>(Ptr), IntCastChecked<int32>(WriteSize)), Request.ResponseETag);
 		return WriteSize;
 	}
 	return 0;
@@ -1018,11 +1090,17 @@ FS3HeadObjectResponse FS3Client::HeadObject(const FS3HeadObjectRequest& GetReque
 
 FS3PutObjectResponse FS3Client::PutObject(const FS3PutObjectRequest& PutRequest)
 {
+	if (!S3Client::ArePutConditionsValid(PutRequest))
+	{
+		UE_LOGF(LogS3Client, Error, "Invalid conditional PUT: specify either a quoted ASCII ETag in IfMatch or \"*\" in IfNoneMatch, not both");
+		return FS3Response(0, CURLE_BAD_FUNCTION_ARGUMENT);
+	}
+
 	TAnsiStringBuilder<256> Url;
 	S3Client::AppendUrl(Url, Config.ServiceUrl, PutRequest.BucketName, PutRequest.Key);
 
 	FS3Request Request(*this);
-	return Request.Perform(FS3Request::EMethod::Put, Url.ToString(), FSharedBuffer::MakeView(PutRequest.ObjectData));
+	return Request.Perform(FS3Request::EMethod::Put, Url.ToString(), FSharedBuffer::MakeView(PutRequest.ObjectData), nullptr, &PutRequest);
 }
 
 FS3PutObjectResponse FS3Client::TryPutObject(const FS3PutObjectRequest& Request, int32 MaxAttempts, float Delay)
@@ -1031,7 +1109,15 @@ FS3PutObjectResponse FS3Client::TryPutObject(const FS3PutObjectRequest& Request,
 	for (int32 Attempt = 0; Attempt < MaxAttempts; ++Attempt)
 	{
 		Response = PutObject(Request);
-		if (Response.IsOk())
+		// PutObject returns CURLE_BAD_FUNCTION_ARGUMENT for invalid conditions without sending anything,
+		// so retrying the same request can never succeed.
+		if (Response.IsOk() || Response.ApiStatusCode == CURLE_BAD_FUNCTION_ARGUMENT)
+		{
+			break;
+		}
+		// Conflicts and missing/stale preconditions need caller reconciliation, not a blind retry.
+		const bool bConditional = !Request.IfNoneMatch.IsEmpty() || !Request.IfMatch.IsEmpty();
+		if (bConditional && Response.ApiStatusCode == CURLE_OK && Response.HttpStatusCode >= 400 && Response.HttpStatusCode < 500)
 		{
 			break;
 		}
