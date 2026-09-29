@@ -188,6 +188,13 @@ public:
 	/** Waits for a requested rebuild's result for a set amount of time. Upon timeout displays a FMessageDialogue asking whether to wait again. Returns false if result is not ready. */
 	virtual bool WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const = 0;
 
+	/**
+	 * Defers content browser Verse class alias rebuilds (e.g. while unloading many plugins at once) until the matching
+	 * ResumeVerseClassContentBrowserAliasRebuilds. Calls may nest; a single rebuild runs on the final resume if any were requested.
+	 */
+	virtual void SuspendVerseClassContentBrowserAliasRebuilds() = 0;
+	virtual void ResumeVerseClassContentBrowserAliasRebuilds() = 0;
+
 	DECLARE_MULTICAST_DELEGATE(FPreBuildScriptsEvent)
 	virtual FPreBuildScriptsEvent& OnPreBuildScripts() = 0;
 

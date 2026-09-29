@@ -73,6 +73,25 @@ FVerseClassAliasManager::~FVerseClassAliasManager()
 	RemoveAliases();
 }
 
+void FVerseClassAliasManager::SuspendRebuildAliases()
+{
+	++RebuildAliasesSuspendCount;
+}
+
+void FVerseClassAliasManager::ResumeRebuildAliases()
+{
+	if (!ensureMsgf(RebuildAliasesSuspendCount > 0, TEXT("ResumeRebuildAliases called without a matching SuspendRebuildAliases")))
+	{
+		return;
+	}
+
+	if (--RebuildAliasesSuspendCount == 0 && bRebuildAliasesPending)
+	{
+		bRebuildAliasesPending = false;
+		RebuildAliases();
+	}
+}
+
 void FVerseClassAliasManager::OnPostEngineInit()
 {
 	bAwaitingOnPostEngineInit = false;
@@ -137,6 +156,12 @@ void FVerseClassAliasManager::RebuildAliases()
 	{
 		// Skip building aliases during initialization to avoid churn as classes are compiled during module load
 		// Also wait until the asset gather has finished to ensure that the asset registry is up-to-date
+		return;
+	}
+
+	if (RebuildAliasesSuspendCount > 0)
+	{
+		bRebuildAliasesPending = true;
 		return;
 	}
 

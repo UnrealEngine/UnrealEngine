@@ -2023,6 +2023,8 @@ private:
 	virtual EBuildScriptsInstigator GetLastBuildScriptsInstigator() const override { return LastBuildScriptsInstigator; }
 	virtual bool BuildAssetsDigest() override;
 	virtual bool WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const override;
+	virtual void SuspendVerseClassContentBrowserAliasRebuilds() override;
+	virtual void ResumeVerseClassContentBrowserAliasRebuilds() override;
 	virtual FPreBuildScriptsEvent& OnPreBuildScripts() override { return OnPreBuildScriptsEvent; }
 	virtual FOnBuildScriptsButtonPressed& OnBuildScriptsButtonPressed() override { return OnBuildScriptsButtonPressedEvent; }
 	virtual TArray<IVerseEditorAccessor*> GetVerseEditorAccessors() const override;
@@ -3224,6 +3226,22 @@ bool FSolarisEditorModule::BuildAssetsDigest()
 		return false;
 	}
 	return FutureBuildResults.Get()->BuildDiagnostics.Num() == 0;
+}
+
+void FSolarisEditorModule::SuspendVerseClassContentBrowserAliasRebuilds()
+{
+	if (VerseAliasManager)
+	{
+		VerseAliasManager->SuspendRebuildAliases();
+	}
+}
+
+void FSolarisEditorModule::ResumeVerseClassContentBrowserAliasRebuilds()
+{
+	if (VerseAliasManager)
+	{
+		VerseAliasManager->ResumeRebuildAliases();
+	}
 }
 
 bool FSolarisEditorModule::WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const

@@ -14,6 +14,10 @@ public:
 	FVerseClassAliasManager();
 	~FVerseClassAliasManager();
 
+	/** Defers alias rebuilds until the matching ResumeRebuildAliases. Calls may nest; a single rebuild runs on the final resume if any were requested. */
+	void SuspendRebuildAliases();
+	void ResumeRebuildAliases();
+
 private:
 	void OnPostEngineInit();
 	void OnAssetGatherFinished();
@@ -30,6 +34,8 @@ private:
 
 	bool bAwaitingOnPostEngineInit = true;
 	bool bAwaitingOnAssetGatherFinished = true;
+	bool bRebuildAliasesPending = false;
+	int32 RebuildAliasesSuspendCount = 0;
 
 	TArray<FVerseAssetAlias> AliasedVerseAssets;
 };
