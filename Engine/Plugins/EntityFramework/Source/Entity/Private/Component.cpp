@@ -16,6 +16,8 @@
 #include "ExecutionEngine.h"
 #include "ObjectTrace.h"
 #include "ReplicationEntityComponent.h"
+#include "SceneGraphContext.h"
+#include "SceneGraphScope.h"
 #include "SimulationEntity.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/ObjectKey.h"
@@ -538,7 +540,8 @@ bool component::NotifyInitialized(TNotNull<entity*> InEntity)
 		NotificationState == EEntityNotificationState::Uninitialized || 
 		NotificationState == EEntityNotificationState::ReInstantiated, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 
-	TContentScopeGuard<verse::entity> ScopeGuard = TContentScopeGuard<verse::entity>(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity.Get().Get());
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(component::NotifyInitialized), InEntity);
+	TContentScopeGuard<verse::entity> ScopeGuard(SceneGraphScope.GetMutableContext());
 
 	const UWorld* World = GetWorldOrOuterWorldInternal();
 	const bool bIsInReplicatedWorld = UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World);
@@ -608,7 +611,8 @@ void component::NotifyUninitializing()
 		return;
 	}
 
-	TContentScopeGuard<verse::entity> ScopeGuard = TContentScopeGuard<verse::entity>(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity.Get().Get());
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(component::NotifyUninitializing), Entity.Get());
+	TContentScopeGuard<verse::entity> ScopeGuard(SceneGraphScope.GetMutableContext());
 
 	const bool bTearingDown = NotificationState == EEntityNotificationState::TearingDown;
 	checkf(NotificationState == EEntityNotificationState::RemovedFromScene || NotificationState == EEntityNotificationState::Initialized || bTearingDown, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
@@ -654,7 +658,8 @@ void component::NotifyAddedToScene(TNotNull<UWorld*> World)
 		return;
 	}
 
-	TContentScopeGuard<verse::entity> ScopeGuard = TContentScopeGuard<verse::entity>(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity.Get().Get());
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(component::NotifyAddedToScene), Entity.Get());
+	TContentScopeGuard<verse::entity> ScopeGuard(SceneGraphScope.GetMutableContext());
 
 	checkf(NotificationState == EEntityNotificationState::Initialized, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 	NotificationState = EEntityNotificationState::AddingToScene;
@@ -662,7 +667,8 @@ void component::NotifyAddedToScene(TNotNull<UWorld*> World)
 	const UWorld* CurrentWorld = GetWorld();
 	checkf(!CurrentWorld || CurrentWorld == World, TEXT("Expecting the world to not be set or to be the same"));
 
-	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(CurrentWorld))
+	const UE::SceneGraphAPI::FSceneGraphContext& ActiveSGContext = SceneGraphScope.GetContext();
+	if (UEntityRegistryBase* EntityRegistry = ActiveSGContext.GetEntityRegistry())
 	{
 		checkf(IsValid(Entity), TEXT("Expecting a valid Entity at this point"));
 		EntityRegistry->Register(this, Entity);
@@ -692,7 +698,8 @@ void component::NotifyRemovingFromScene(TNotNull<UWorld*> World)
 		return;
 	}
 
-	TContentScopeGuard<verse::entity> ScopeGuard = TContentScopeGuard<verse::entity>(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity.Get().Get());
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(component::NotifyRemovingFromScene), Entity.Get());
+	TContentScopeGuard<verse::entity> ScopeGuard(SceneGraphScope.GetMutableContext());
 
 	const bool bTearingDown = NotificationState == EEntityNotificationState::TearingDown;
 	checkf(NotificationState == EEntityNotificationState::EndedSimulation || NotificationState == EEntityNotificationState::AddedToScene || bTearingDown, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
@@ -713,9 +720,8 @@ void component::NotifyRemovingFromScene(TNotNull<UWorld*> World)
 	OnRemovingFromSceneInternal(FExecutionContext::GetActiveContext());
 	ensureSuperCalled();
 
-	
-
-	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(CurrentWorld))
+	const UE::SceneGraphAPI::FSceneGraphContext& ActiveSGContext = SceneGraphScope.GetContext();
+	if (UEntityRegistryBase* EntityRegistry = ActiveSGContext.GetEntityRegistry())
 	{
 		checkf(IsValid(Entity), TEXT("Expecting a valid Entity at this point"));
 		EntityRegistry->Unregister(this, Entity);
@@ -749,7 +755,8 @@ void component::NotifyBeginSimulation()
 		}
 	}
 
-	TContentScopeGuard<verse::entity> ScopeGuard = TContentScopeGuard<verse::entity>(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity.Get().Get());
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(component::NotifyBeginSimulation), Entity.Get());
+	TContentScopeGuard<verse::entity> ScopeGuard(SceneGraphScope.GetMutableContext());
 
 	checkf(NotificationState == EEntityNotificationState::AddedToScene || NotificationState == EEntityNotificationState::EndedSimulation, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 	NotificationState = EEntityNotificationState::BeginningSimulation;
@@ -795,7 +802,8 @@ void component::NotifyEndSimulation()
 		return;
 	}
 
-	TContentScopeGuard<verse::entity> ScopeGuard = TContentScopeGuard<verse::entity>(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity.Get().Get());
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(component::NotifyEndSimulation), Entity.Get());
+	TContentScopeGuard<verse::entity> ScopeGuard(SceneGraphScope.GetMutableContext());
 
 	const bool bTearingDown = NotificationState == EEntityNotificationState::TearingDown;
 	checkf(NotificationState == EEntityNotificationState::BeganSimulation || bTearingDown, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));

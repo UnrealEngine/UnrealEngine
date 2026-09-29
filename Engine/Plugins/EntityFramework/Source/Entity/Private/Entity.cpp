@@ -25,6 +25,8 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ReplicationEntityComponent.h"
+#include "SceneGraphContext.h"
+#include "SceneGraphScope.h"
 #include "SimulationEntity.h"
 #include "SpatialMath/Transform.h" // Needed by Entity.gen.ipp
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
@@ -1930,6 +1932,8 @@ void entity::Initialize(entity* InParent)
 	{
 		FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::Initializing, EEntityNotificationState::Initialized);
 
+		UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::Initialize), this);
+
 		FEntitySerializedDataAccess::ForEachComponent(this, [this](component* Component)
 		{
 			Component->NotifyInitialized(this);
@@ -1966,6 +1970,8 @@ void entity::Uninitialize()
 
 	checkf(NotificationState == EEntityNotificationState::EndedSimulation || NotificationState == EEntityNotificationState::RemovedFromScene || NotificationState == EEntityNotificationState::Initialized, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::Uninitializing, EEntityNotificationState::Uninitialized);
+
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::Uninitialize), this);
 
 #if WITH_EDITOR
 	{
@@ -2028,8 +2034,11 @@ void entity::Uninitialize()
 
 	if (IsRootEntity())
 	{
-		UContentScopeRepository* ContentScopeRepository = UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository();
-		ContentScopeRepository->Unregister(this);
+		const UE::SceneGraphAPI::FSceneGraphContext& Context = SceneGraphScope.GetContext();
+		if (UContentScopeRepository* ContentScopeRepository = Context.GetContentScopeRepository(); ensure(ContentScopeRepository))
+		{
+			ContentScopeRepository->Unregister(this);
+		}
 	}
 
 #if WITH_EDITOR
@@ -2178,10 +2187,13 @@ void entity::AddedToScene(TNotNull<UWorld*> InWorld)
 
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::AddingToScene, EEntityNotificationState::AddedToScene);
 
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::AddedToScene), this, InWorld);
+
 	checkf(!World.IsValid() || World == InWorld, TEXT("Expecting the world to not be set or to be the same"));
 	World = InWorld;
 
-	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(InWorld))
+	const UE::SceneGraphAPI::FSceneGraphContext& Context = SceneGraphScope.GetContext();
+	if (UEntityRegistryBase* EntityRegistry = Context.GetEntityRegistry())
 	{
 		EntityRegistry->Register(this);
 	}
@@ -2223,6 +2235,8 @@ void entity::RemovingFromScene(TNotNull<UWorld*> InWorld)
 	checkf(NotificationState == EEntityNotificationState::EndedSimulation || NotificationState == EEntityNotificationState::AddedToScene, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::RemovingFromScene, EEntityNotificationState::RemovedFromScene);
 
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::RemovingFromScene), this, InWorld);
+
 	checkf(World == InWorld, TEXT("Removing from a world that was not previously the one added to"));
 
 	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [InWorld](entity* Entity)
@@ -2245,7 +2259,8 @@ void entity::RemovingFromScene(TNotNull<UWorld*> InWorld)
 	// with a null World the deferred destroy is silently skipped and the whole Mass entity leaks.
 	UE::SceneGraphAPI::Mass::DestroyMassEntity(this);
 
-	if (UEntityRegistryBase* EntityRegistry = UEntityRegistryBase::GetFromWorld(InWorld))
+	const UE::SceneGraphAPI::FSceneGraphContext& Context = SceneGraphScope.GetContext();
+	if (UEntityRegistryBase* EntityRegistry = Context.GetEntityRegistry())
 	{
 		EntityRegistry->Unregister(this);
 	}
@@ -2263,6 +2278,8 @@ void entity::BeginSimulation()
 
 	checkf(NotificationState == EEntityNotificationState::AddedToScene || NotificationState == EEntityNotificationState::EndedSimulation, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::BeginningSimulation, EEntityNotificationState::BeganSimulation);
+
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::BeginSimulation), this);
 
 	// Make sure to start replication first so all replication API calls will be accepted
 	if (replication_component* ReplicationComponent = GetComponentByType<replication_component>())
@@ -2298,6 +2315,8 @@ void entity::EndSimulation()
 
 	checkf(NotificationState == EEntityNotificationState::BeganSimulation, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::EndingSimulation, EEntityNotificationState::EndedSimulation);
+
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::EndSimulation), this);
 
 	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [](entity* Entity)
 	{
@@ -2755,6 +2774,8 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 	// This scope creation will also set up NotificationStateForReentrance
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::AddingEntity);
 
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::AddEntitiesInternal), this);
+
 	bool bShouldNotifyInitialize = false;
 	bool bShouldNotifyAddedToScene = false;
 	bool bShouldNotifyBeginSimulation = false;
@@ -2959,6 +2980,8 @@ entity::EOperationResult entity::RemoveEntitiesInternal(TArrayView<const TNotNul
 	// Calling lifetime methods can result in reentrant calls, so we open a scoped operation.
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::RemovingEntity);
 
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::RemoveEntitiesInternal), this);
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal_EndSimulation);
 		for (TNotNull<entity*> Entity : ValidatedEntities)
@@ -3159,6 +3182,8 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 	// This scope creation will also set up NotificationStateForReentrance
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::AddingComponent);
 
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::AddComponentsInternal), this);
+
 	bool bShouldNotifyInitialize = false;
 	bool bShouldNotifyAddedToScene = false;
 	bool bShouldNotifyBeginSimulation = false;
@@ -3352,6 +3377,8 @@ entity::EOperationResult entity::RemoveComponentsInternal(TArrayView<const TNotN
 
 	// Calling lifetime can result in reentrant calls, so we open a scoped operation.
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::RemovingComponent);
+
+	UE::SceneGraphAPI::FSceneGraphScope SceneGraphScope(SG_SCOPE_NAME(entity::RemoveComponentsInternal), this);
 
 	// End Simulation
 	{

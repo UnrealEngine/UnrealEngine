@@ -3,6 +3,8 @@
 #include "EntityContentScopeGuard.h"
 #include "Engine/World.h"
 #include "EntityWorldHelpers.h"
+#include "SceneGraphContext.h"
+#include "SceneGraphScope.h"
 #include "TransformEntityComponent.h"
 #include "SimulationEntity.h"
 
@@ -92,6 +94,93 @@ verse::content_scope_component* FEntityContentScopeUtils::FindContentScopeCompon
 		}
 		return nullptr;
 	}
+}
+
+TContentScopeGuard<verse::entity>::TContentScopeGuard(UE::SceneGraphAPI::FSceneGraphContext& Context)
+{
+	TSharedPtr<verse::FContentScope> ContentScope = Context.GetContentScope();
+	const verse::entity* ContentScopeOwner = Context.GetContentScopeOwner();
+	bool bWasResolved = false;
+
+	if (!ContentScope.IsValid() || !ContentScope->ShouldExecuteCodeWithThisScope())
+	{
+		TPair<const verse::entity*, TSharedPtr<verse::FContentScope>> ScopeOwnerAndContentScope = ResolveScopeOwnerAndContentScope(Context.GetContentScopeRepository(), Context.GetLastProcessedEntity());
+
+		ContentScopeOwner = ScopeOwnerAndContentScope.Key;
+		ContentScope = ScopeOwnerAndContentScope.Value;
+		bWasResolved = true;
+	}
+
+	if (bWasResolved)
+	{
+		Context.SetScopeOwnerAndContentScope(ContentScopeOwner, ContentScope.ToWeakPtr());
+	}
+
+	if (ContentScope.IsValid())
+	{
+		OwnerRef = ContentScopeOwner;
+		Repository = Context.GetContentScopeRepository();
+		ScopeGuard = MakeUnique<verse::FContentScopeGuard>(ContentScope.ToSharedRef());
+		IsPushed = true;
+	}
+
+	if (UE::SceneGraphAPI::FSceneGraphScope::IsVerifyingCachedValues())
+	{
+		UContentScopeRepository* ResolvedContentScopeRepository = UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository();
+		const verse::entity* ResolvedContentScopeOwner = FEntityContentScopeUtils::FindSafeContentScopeOwner(ResolvedContentScopeRepository, Context.GetLastProcessedEntity());
+		Context.CompareContentScopeOwnerValues(ResolvedContentScopeOwner);
+	}
+}
+
+TPair<const verse::entity*, TSharedPtr<verse::FContentScope>> TContentScopeGuard<verse::entity>::ResolveScopeOwnerAndContentScope(UContentScopeRepository* InRepository, const verse::entity* Owner)
+{
+	if (InRepository != nullptr && ensureAlwaysMsgf(Owner != nullptr, TEXT("Content Scope must have a valid Owner.")))
+	{
+		TSharedPtr<verse::FContentScope> ContentScope = nullptr;
+
+		const verse::entity* ScopeOwner = Owner;
+		// Walk the entity's ancestry to find the first entity eligible to serve as the owner of a content scope
+		while (ScopeOwner)
+		{
+			// First check to see if there's an active content scope for the entity
+			TSharedRef<verse::FContentScope>* FoundContentScope = InRepository->Repository.Find(ScopeOwner);
+			if (FoundContentScope && FoundContentScope->Get().ShouldExecuteCodeWithThisScope())
+			{
+				ContentScope = FoundContentScope->ToSharedPtr();
+				break;
+			}
+
+			// No content scope is active, so next see if they have a content scope component
+			if (verse::content_scope_component* ContentScopeComponent = FEntityContentScopeUtils::FindContentScopeComponent(ScopeOwner))
+			{
+				// The component was found, so request a new content scope
+				ContentScope = ContentScopeComponent->StartContentScope();
+				check(ContentScope && ContentScope->ShouldExecuteCodeWithThisScope());
+				break;
+			}
+
+			ScopeOwner = ScopeOwner->GetParentNative();
+		}
+
+		if (!ContentScope.IsValid())
+		{
+			// No valid content scope in the entity's ancestry. To avoid an unrecoverable error, create a temporary scope and report this as an error
+			UE_LOGF(LogEntity, Error, "Found no content scope in %ls's ancestry. Creating a content scope for the entity as a last resort.", *(Owner->GetName()));
+
+			ScopeOwner = Owner;
+			ContentScope = verse::MakeContentScope(ScopeOwner);
+
+			// We regrettably have to set the owner here so that creative devices are able to find an appropriate playspace. We don't want to do this going forward however. See e.g. https://jira.it.epicgames.com/browse/FORT-710083
+			// Fortunately this should resolve itself once we subtype creative devices to entity/prefab and integrate them more tightly with SceneGraph.
+			ContentScope->SetOwner(ScopeOwner);
+
+			InRepository->Repository.Add(ScopeOwner, ContentScope.ToSharedRef());
+		}
+
+		return {ScopeOwner, ContentScope};
+	}
+
+	return { nullptr, nullptr };
 }
 
 template<>
