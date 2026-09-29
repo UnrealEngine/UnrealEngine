@@ -289,6 +289,7 @@ void UHLODLayer::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 	if (HLODModifierClass.Get())
 	{
 		InHashBuilder.HashField(HLODModifierClass->GetPathName(), GET_MEMBER_NAME_CHECKED(UHLODLayer, HLODModifierClass));
+		HLODModifierClass->GetDefaultObject<UWorldPartitionHLODModifier>()->ComputeHLODHash(InHashBuilder);
 	}
 
 	if (bForceRayTracingFarField)

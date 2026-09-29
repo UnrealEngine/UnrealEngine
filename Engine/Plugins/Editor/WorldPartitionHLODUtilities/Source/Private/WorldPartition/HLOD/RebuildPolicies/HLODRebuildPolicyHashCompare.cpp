@@ -3,6 +3,8 @@
 #include "WorldPartition/HLOD/RebuildPolicies/HLODRebuildPolicyHashCompare.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODInstancedStaticMeshComponent.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
+#include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/HLODSourceActors.h"
 
 UHLODRebuildPolicyData* UHLODRebuildPolicyHashCompare::ComputeDataForRebuildPolicy(const AWorldPartitionHLOD* InHLODActor, const TArray<UActorComponent*>& InSourceComponents, const UHLODRebuildPolicyData* InExistingPolicyData) const
@@ -45,6 +47,18 @@ void UHLODRebuildPolicyHashCompare::ComputeHLODHash(FHLODHashBuilder& InHashBuil
 	if (ensure(InHLODActor->GetSourceActors()))
 	{
 		InHLODActor->GetSourceActors()->ComputeHLODHash(InHashBuilder);
+	}
+
+	// Let modifier contribute to hash
+	if (const UWorldPartitionHLODSourceActors* HLODSourceActors = InHLODActor->GetSourceActors())
+	{
+		if (const UHLODLayer* HLODLayer = HLODSourceActors->GetHLODLayer())
+		{
+			if (const UClass* HLODModifierClass = HLODLayer->GetHLODModifierClass())
+			{
+				HLODModifierClass->GetDefaultObject<UWorldPartitionHLODModifier>()->ComputeHLODActorHash(InHashBuilder, InHLODActor);
+			}
+		}
 	}
 
 	// Min Visible Distance

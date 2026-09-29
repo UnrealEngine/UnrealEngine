@@ -8,9 +8,11 @@
 #include "HLODModifier.generated.h"
 
 
+class AWorldPartitionHLOD;
 class UActorComponent;
 class UHLODBuilder;
 struct FHLODBuildContext;
+class FHLODHashBuilder;
 
 /**
  * Base class for all runtime HLOD modifiers
@@ -27,4 +29,10 @@ public:
 	virtual void EndHLODBuild(TArray<UActorComponent*>& InOutComponents) PURE_VIRTUAL(UWorldPartitionHLODModifier::EndHLODBuild, );
 
 	virtual bool MustBeLoadedOnServer() const { return false; }
+
+	/** Override to contribute to layer hash */
+	virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const {}
+
+	/** Override to contribute to cell hash */
+	virtual void ComputeHLODActorHash(FHLODHashBuilder& InHashBuilder, const AWorldPartitionHLOD* InHLODActor) const {}
 };
