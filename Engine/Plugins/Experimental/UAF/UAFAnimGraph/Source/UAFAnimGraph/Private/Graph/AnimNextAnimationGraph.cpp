@@ -221,6 +221,13 @@ bool UUAFAnimGraph::LoadFromArchiveBuffer(const TArray<uint8>& InSharedDataArchi
 
 		// Make sure our execute method is registered
 		FRigUnit_AnimNextGraphEvaluator::RegisterExecuteMethod(ExecuteDefinition);
+		if (RigVM != nullptr)
+		{
+			if (FRigVMRegistry_NoLock* LocalizedRegistry = RigVM->GetLocalizedRegistry())
+			{
+				FRigUnit_AnimNextGraphEvaluator::EnsureExecuteMethodInRegistry(ExecuteDefinition, *LocalizedRegistry);
+			}
+		}
 		return true;
 	}
 	else
