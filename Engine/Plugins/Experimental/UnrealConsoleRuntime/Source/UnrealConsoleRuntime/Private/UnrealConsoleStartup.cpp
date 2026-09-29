@@ -496,6 +496,15 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	{
 		static FUCNullEngineLoop NullEngineLoop;
 
+		// EditorFramework owns UPlacementSubsystem, which is what turns an asset into an actor -
+		// spawning a class does not need it, but placing an asset resolves its factory through that
+		// subsystem and quietly produces nothing when it is missing. Loading it here rather than with
+		// the other modules keeps it off the default boot, and still lands inside both ordering
+		// constraints: before the editor subsystem collection is built below, so the collection picks
+		// the subsystem up, and before the OnPostEngineInit broadcast the subsystem hooks to register
+		// its factories.
+		FModuleManager::Get().LoadModule(TEXT("EditorFramework"));
+
 		// Both globals, GUnrealEd left null - the same assignment HandleCommandletExecution makes
 		// for every -run= commandlet. GEditor is what the editor-side asserts actually test; the
 		// level-instance editor module is one of them.
