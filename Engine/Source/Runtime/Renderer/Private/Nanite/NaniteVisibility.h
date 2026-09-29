@@ -58,19 +58,19 @@ public:
 		return VisibleCustomDepthPrimitives.IsValidIndex(ScenePrimitiveId) && VisibleCustomDepthPrimitives[ScenePrimitiveId];
 	}
 
-	FORCEINLINE const TBitArray<>& GetRasterBinVisibility() const
+	FORCEINLINE const FSceneBitArray& GetRasterBinVisibility() const
 	{
 		return RasterBinVisibility;
 	}
 
-	FORCEINLINE const TBitArray<>& GetShadingBinVisibility() const
+	FORCEINLINE const FSceneBitArray& GetShadingBinVisibility() const
 	{
 		return ShadingBinVisibility;
 	}
 
 private:
-	TBitArray<> RasterBinVisibility;
-	TBitArray<> ShadingBinVisibility;
+	FSceneBitArray RasterBinVisibility;
+	FSceneBitArray ShadingBinVisibility;
 	FSceneRendererPrimitiveBitArray VisibleCustomDepthPrimitives;
 	FNaniteRasterBinIndexTranslator BinIndexTranslator;
 	uint32 TotalRasterBins		= 0;

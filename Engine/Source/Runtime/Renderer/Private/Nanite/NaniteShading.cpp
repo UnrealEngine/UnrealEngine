@@ -1502,7 +1502,6 @@ static TSharedPtr<FNaniteShadingPassIntermediates> CreateNaniteShadingPassInterm
 
 	const FNaniteVisibilityResults* VisibilityResults = Nanite::GetVisibilityResults(VisibilityQuery);
 
-	TSharedPtr<TBitArray<SceneRenderingBitArrayAllocator>> VisibilityData;
 	if (VisibilityResults && VisibilityResults->IsShadingTestValid())
 	{
 		Intermediates->VisibilityData = VisibilityResults->GetShadingBinVisibility();

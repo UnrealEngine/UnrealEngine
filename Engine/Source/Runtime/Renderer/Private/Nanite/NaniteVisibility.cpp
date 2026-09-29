@@ -77,29 +77,14 @@ struct FNaniteVisibilityQuery
 
 		if (Results.bRasterTestValid)
 		{
-			Results.RasterBinVisibility.Init(false, RasterBinVisibility.Num());
-			for (int32 RasterBinIndex = 0; RasterBinIndex < RasterBinVisibility.Num(); ++RasterBinIndex)
-			{
-				if (RasterBinVisibility[RasterBinIndex])
-				{
-					Results.RasterBinVisibility[RasterBinIndex] = true;
-					++Results.VisibleRasterBins;
-				}
-			}
+			Results.RasterBinVisibility = MoveTemp(RasterBinVisibility);
+			Results.VisibleRasterBins = Results.RasterBinVisibility.CountSetBits();
 		}
 
 		if (Results.bShadingTestValid)
 		{
-			Results.ShadingBinVisibility.Init(false, ShadingBinVisibility.Num());
-			for (int32 ShadingBinIndex = 0; ShadingBinIndex < ShadingBinVisibility.Num(); ++ShadingBinIndex)
-			{
-				if (ShadingBinVisibility[ShadingBinIndex])
-				{
-					Results.ShadingBinVisibility[ShadingBinIndex] = true;
-					++Results.VisibleShadingBins;
-				}
-			}
-
+			Results.ShadingBinVisibility = MoveTemp(ShadingBinVisibility);
+			Results.VisibleShadingBins = Results.ShadingBinVisibility.CountSetBits();
 			Results.TotalShadingBins = ShadingBinCount;
 		}
 
@@ -167,8 +152,7 @@ bool FNaniteVisibilityResults::IsShadingBinVisible(uint16 BinIndex) const
 static FORCEINLINE bool IsVisibilityTestNeeded(
 	const FNaniteVisibilityQuery* Query,
 	const FNaniteVisibility::FPrimitiveReferences& References,
-	const FNaniteRasterBinIndexTranslator BinIndexTranslator,
-	bool bAsync)
+	const FNaniteRasterBinIndexTranslator BinIndexTranslator)
 {
 	bool bShouldTest = false;
 
@@ -272,7 +256,7 @@ static void PerformNaniteVisibility(const FNaniteVisibility::PrimitiveMapType& P
 		const FNaniteVisibility::FPrimitiveReferences& References = KeyValue.Value;
 
 		bool bPrimitiveVisible = true;
-		const bool bShouldTest = IsVisibilityTestNeeded(Query, References, Query->BinIndexTranslator, false /* Async */);
+		const bool bShouldTest = IsVisibilityTestNeeded(Query, References, Query->BinIndexTranslator);
 		if (bShouldTest)
 		{
 			bPrimitiveVisible = IsNanitePrimitiveVisible(Query, References.SceneInfo);
