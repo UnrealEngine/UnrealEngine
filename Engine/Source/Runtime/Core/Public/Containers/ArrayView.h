@@ -157,8 +157,10 @@ namespace UE::Core::ArrayView::Private
 	};
 
 #if DO_CHECK
-	CORE_API bool OnInvalidArrayViewIndex(int32 Index, int32 Num, const ANSICHAR* File, int32 Line);
-	CORE_API bool OnInvalidArrayViewIndex(int64 Index, int64 Num, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayViewIndex(int32 Index, int32 Num, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayViewIndex(int64 Index, int64 Num, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayViewNum(int32 Num);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayViewNum(int64 Num);
 #endif
 }
 
@@ -269,7 +271,7 @@ public:
 		// Unlike the other constructor, we don't need to check(InCount >= 0), because it's coming from a TArrayView which guarantees that
 		if constexpr (sizeof(InCountType) > sizeof(SizeType) || (sizeof(InCountType) == sizeof(SizeType) && std::is_unsigned_v<InCountType>))
 		{
-			check(InCount <= static_cast<InCountType>(TNumericLimits<SizeType>::Max()));
+			UE_CHECK_EX_NORETURN(InCount <= static_cast<InCountType>(TNumericLimits<SizeType>::Max()), UE::Core::ArrayView::Private::OnInvalidArrayViewNum((int64)InCount));
 		}
 
 		ArrayNum = (SizeType)InCount;
@@ -299,11 +301,11 @@ public:
 		using InCountType = decltype(InCount);
 		if constexpr (sizeof(InCountType) > sizeof(SizeType) || (sizeof(InCountType) == sizeof(SizeType) && std::is_unsigned_v<InCountType>))
 		{
-			check(InCount >= 0 && InCount <= static_cast<InCountType>(TNumericLimits<SizeType>::Max()));
+			UE_CHECK_EX_NORETURN(InCount >= 0 && InCount <= static_cast<InCountType>(TNumericLimits<SizeType>::Max()), UE::Core::ArrayView::Private::OnInvalidArrayViewNum((int64)InCount));
 		}
 		else
 		{
-			check(InCount >= 0);
+			UE_CHECK_EX_NORETURN(InCount >= 0, UE::Core::ArrayView::Private::OnInvalidArrayViewNum((SizeType)InCount));
 		}
 		ArrayNum = (SizeType)InCount;
 	}
@@ -322,7 +324,7 @@ public:
 		: DataPtr(UE::Core::ArrayView::Private::TIsBindableElementType<OtherElementType, ElementType>::GetDataPtr(InData))
 		, ArrayNum(InCount)
 	{
-		check(ArrayNum >= 0);
+		UE_CHECK_EX_NORETURN(ArrayNum >= 0, UE::Core::ArrayView::Private::OnInvalidArrayViewNum(ArrayNum));
 	}
 
 	/**
@@ -471,7 +473,7 @@ public:
 	{
 		CheckInvariants();
 
-		UE_CHECK_EX((Index >= 0) & (Index < ArrayNum), UE::Core::ArrayView::Private::OnInvalidArrayViewIndex(Index, ArrayNum, __FILE__, __LINE__)); // & for one branch
+		UE_CHECK_EX_NORETURN((Index >= 0) & (Index < ArrayNum), UE::Core::ArrayView::Private::OnInvalidArrayViewIndex(Index, ArrayNum, __FILE__, __LINE__)); // & for one branch
 	}
 
 	/**

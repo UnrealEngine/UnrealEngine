@@ -452,12 +452,12 @@ namespace UE::Core::Private
 	[[noreturn]] CORE_API void OnInvalidArrayNum(unsigned long long NewNum);
 
 #if DO_CHECK
-	CORE_API bool OnInvalidArrayIndex(int32 Index, int32 Num, const ANSICHAR* File, int32 Line);
-	CORE_API bool OnInvalidArrayIndex(int64 Index, int64 Num, const ANSICHAR* File, int32 Line);
-	CORE_API bool OnInvalidArrayRange(int32 Index, int32 Count, int32 Num, const ANSICHAR* File, int32 Line);
-	CORE_API bool OnInvalidArrayRange(int64 Index, int64 Count, int64 Num, const ANSICHAR* File, int32 Line);
-	CORE_API bool OnInvalidArrayAddress(const void* Addr, const void* Data, int32 Max, int32 Num, SIZE_T ElementSize, const ANSICHAR* File, int32 Line);
-	CORE_API bool OnInvalidArrayAddress(const void* Addr, const void* Data, int64 Max, int64 Num, SIZE_T ElementSize, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayIndex(int32 Index, int32 Num, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayIndex(int64 Index, int64 Num, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayRange(int32 Index, int32 Count, int32 Num, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayRange(int64 Index, int64 Count, int64 Num, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayAddress(const void* Addr, const void* Data, int32 Max, int32 Num, SIZE_T ElementSize, const ANSICHAR* File, int32 Line);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidArrayAddress(const void* Addr, const void* Data, int64 Max, int64 Num, SIZE_T ElementSize, const ANSICHAR* File, int32 Line);
 #endif
 
 	// A hacky way to get the SizeType, since it's defined in the
@@ -1321,7 +1321,7 @@ public:
 		// Template property, branch will be optimized out
 		if constexpr (AllocatorType::RequireRangeCheck)
 		{
-			UE_CHECK_EX((Index >= 0) & (Index < ArrayNum), UE::Core::Private::OnInvalidArrayIndex(Index, ArrayNum, __FILE__, __LINE__)); // & for one branch
+			UE_CHECK_EX_NORETURN((Index >= 0) & (Index < ArrayNum), UE::Core::Private::OnInvalidArrayIndex(Index, ArrayNum, __FILE__, __LINE__)); // & for one branch
 		}
 	}
 
@@ -1338,7 +1338,7 @@ public:
 		// Template property, branch will be optimized out
 		if constexpr (AllocatorType::RequireRangeCheck)
 		{
-			UE_CHECK_EX((Count >= 0) & (Index >= 0) & (Index + Count <= ArrayNum), UE::Core::Private::OnInvalidArrayRange(Index, Count, ArrayNum, __FILE__, __LINE__)); // & for one branch
+			UE_CHECK_EX_NORETURN((Count >= 0) & (Index >= 0) & (Index + Count <= ArrayNum), UE::Core::Private::OnInvalidArrayRange(Index, Count, ArrayNum, __FILE__, __LINE__)); // & for one branch
 		}
 	}
 
@@ -2198,7 +2198,7 @@ public:
 	 */
 	UE_FORCEINLINE_HINT void CheckAddress(const ElementType* Addr) const
 	{
-		UE_CHECK_EX(Addr < GetData() || Addr >= (GetData() + ArrayMax), UE::Core::Private::OnInvalidArrayAddress(Addr, GetData(), ArrayMax, ArrayNum, sizeof(ElementType), __FILE__, __LINE__));
+		UE_CHECK_EX_NORETURN(Addr < GetData() || Addr >= (GetData() + ArrayMax), UE::Core::Private::OnInvalidArrayAddress(Addr, GetData(), ArrayMax, ArrayNum, sizeof(ElementType), __FILE__, __LINE__));
 	}
 
 	/**

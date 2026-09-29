@@ -133,6 +133,11 @@ template< class CastToType, class CastFromType, ESPMode Mode >
 
 namespace UE::Core::Private
 {
+#if DO_CHECK
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnNullSharedPtrDereference();
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnNullSharedPtrToSharedRef();
+#endif
+
 	// Needed to work around an Android compiler bug - we need to construct a TSharedRef
 	// from MakeShared without making MakeShared a friend in order to access the private constructor.
 	template <typename ObjectType, ESPMode Mode>
@@ -607,7 +612,7 @@ private:
 	{
 		// If this assert goes off, it means a shared reference was created from a shared pointer that was nullptr.
 		// Shared references are never allowed to be null.  Consider using TSharedPtr instead.
-		check( IsValid() );
+		UE_CHECK_EX_NORETURN(IsValid(), UE::Core::Private::OnNullSharedPtrToSharedRef());
 	}
 
 	template <
@@ -622,7 +627,7 @@ private:
 
 		// If this assert goes off, it means a shared reference was created from a shared pointer that was nullptr.
 		// Shared references are never allowed to be null.  Consider using TSharedPtr instead.
-		check( IsValid() );
+		UE_CHECK_EX_NORETURN(IsValid(), UE::Core::Private::OnNullSharedPtrToSharedRef());
 	}
 
 	/**
@@ -1053,7 +1058,7 @@ public:
 	{
 		// If this assert goes off, it means a shared reference was created from a shared pointer that was nullptr.
 		// Shared references are never allowed to be null.  Consider using TSharedPtr instead.
-		check( IsValid() );
+		UE_CHECK_EX_NORETURN(IsValid(), UE::Core::Private::OnNullSharedPtrToSharedRef());
 		return TSharedRef< ObjectType, Mode >( *this );
 	}
 
@@ -1067,7 +1072,7 @@ public:
 	{
 		// If this assert goes off, it means a shared reference was created from a shared pointer that was nullptr.
 		// Shared references are never allowed to be null.  Consider using TSharedPtr instead.
-		check( IsValid() );
+		UE_CHECK_EX_NORETURN(IsValid(), UE::Core::Private::OnNullSharedPtrToSharedRef());
 		return TSharedRef< ObjectType, Mode >( MoveTemp( *this ) );
 	}
 
@@ -1119,7 +1124,7 @@ public:
 	[[nodiscard]] UE_NODEBUG inline std::add_lvalue_reference_t<ObjectType> operator*() const
 		requires requires (ObjectType* Ptr) { *Ptr; }
 	{
-		check( IsValid() );
+		UE_CHECK_EX_NORETURN(IsValid(), UE::Core::Private::OnNullSharedPtrDereference());
 		return *Object;
 	}
 
@@ -1130,7 +1135,7 @@ public:
 	 */
 	[[nodiscard]] UE_NODEBUG inline ObjectType* operator->() const
 	{
-		check( IsValid() );
+		UE_CHECK_EX_NORETURN(IsValid(), UE::Core::Private::OnNullSharedPtrDereference());
 		return Object;
 	}
 

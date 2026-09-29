@@ -30,6 +30,10 @@
 
 namespace UE::Core::CompactHashTable::Private
 {
+#if DO_CHECK
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnLookupEntryNotFound(const TCHAR* Context);
+#endif
+
 	// The reference to the given index in chain of a given hash key and return a pointer to it
 	template<typename IndexType>
 	inline IndexType* FindLookupEntry(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount, const TCHAR* Context)
@@ -44,7 +48,7 @@ namespace UE::Core::CompactHashTable::Private
 			}
 		}
 
-		checkf(false, TEXT("Failed to find lookup entry from set from: %s."), Context); // This usually indicates that something changed in the entry that affected the hash so it no longer matches up.
+		UE_CHECK_EX_NORETURN(false, OnLookupEntryNotFound(Context)); // This usually indicates that something changed in the entry that affected the hash so it no longer matches up.
 		return nullptr; // will crash
 	}
 }

@@ -669,7 +669,7 @@ public:
 		// Template property, branch will be optimized out
 		if constexpr (AllocatorType::RequireRangeCheck)
 		{
-			checkf(IsValidId(Id), TEXT("Array index out of bounds: %d into an array of size %d"), Id.AsInteger(), this->NumElements);
+			UE_CHECK_EX_NORETURN(IsValidId(Id), UE::Core::Private::OnInvalidArrayIndex(Id.AsInteger(), this->NumElements, __FILE__, __LINE__));
 		}
 	}
 

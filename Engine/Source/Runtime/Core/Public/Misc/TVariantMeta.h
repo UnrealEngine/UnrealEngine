@@ -43,6 +43,10 @@ namespace Core
 {
 namespace Private
 {
+#if DO_CHECK
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidVariantTypeIndex(SIZE_T TypeIndex);
+#endif
+
 	/** A shim to get at FArchive through a dependent name, allowing TVariant.h to not include Archive.h. Only calling code that needs serialization has to include it. */
 	template <typename T>
 	struct TAlwaysFArchive
@@ -162,7 +166,7 @@ namespace Private
 		static void Destruct(SIZE_T TypeIndex, void* Value)
 		{
 			static constexpr void(*Destructors[])(void*) = { &TDestructorCaller<Ts>::Destruct... };
-			check(TypeIndex < UE_ARRAY_COUNT(Destructors));
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(Destructors), OnInvalidVariantTypeIndex(TypeIndex));
 			Destructors[TypeIndex](Value);
 		}
 	};
@@ -186,7 +190,7 @@ namespace Private
 		static void Construct(SIZE_T TypeIndex, void* Storage, const void* Value)
 		{
 			static constexpr void(*CopyConstructors[])(void*, const void*) = { &TCopyConstructorCaller<Ts>::Construct... };
-			check(TypeIndex < UE_ARRAY_COUNT(CopyConstructors));
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(CopyConstructors), OnInvalidVariantTypeIndex(TypeIndex));
 			CopyConstructors[TypeIndex](Storage, Value);
 		}
 	};
@@ -211,7 +215,7 @@ namespace Private
 		static void Construct(SIZE_T TypeIndex, void* Target, void* Source)
 		{
 			static constexpr void(*MoveConstructors[])(void*, void*) = { &TMoveConstructorCaller<Ts>::Construct... };
-			check(TypeIndex < UE_ARRAY_COUNT(MoveConstructors));
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(MoveConstructors), OnInvalidVariantTypeIndex(TypeIndex));
 			MoveConstructors[TypeIndex](Target, Source);
 		}
 	};
@@ -240,7 +244,7 @@ namespace Private
 		static void Load(SIZE_T TypeIndex, FArchive& Ar, VariantType& OutVariant)
 		{
 			static constexpr void(*Loaders[])(FArchive&, VariantType&) = { &TVariantLoadFromArchiveCaller<Ts, VariantType>::Load... };
-			check(TypeIndex < UE_ARRAY_COUNT(Loaders));
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(Loaders), OnInvalidVariantTypeIndex(TypeIndex));
 			Loaders[TypeIndex](Ar, OutVariant);
 		}
 	};
@@ -264,7 +268,7 @@ namespace Private
 		static bool Equals(SIZE_T TypeIndex, const void* Lhs, const void* Rhs)
 		{
 			static constexpr bool(*EqualityOperators[])(const void*, const void*) = { &TEqualityOperatorCaller<Ts>::Equals... };
-			check(TypeIndex < UE_ARRAY_COUNT(EqualityOperators));
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(EqualityOperators), OnInvalidVariantTypeIndex(TypeIndex));
 			return EqualityOperators[TypeIndex](Lhs, Rhs);
 		}
 	};
@@ -288,7 +292,7 @@ namespace Private
 		static uint32 GetTypeHash(SIZE_T TypeIndex, const void* Obj)
 		{
 			static constexpr uint32(*GetTypeHashFunctions[])(const void*) = { &TGetTypeHashCaller<Ts>::GetTypeHash... };
-			check(TypeIndex < UE_ARRAY_COUNT(GetTypeHashFunctions));
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(GetTypeHashFunctions), OnInvalidVariantTypeIndex(TypeIndex));
 			return GetTypeHashFunctions[TypeIndex](Obj);
 		}
 	};
@@ -301,7 +305,7 @@ namespace Private
 		static bool IsSame(SIZE_T TypeIndex)
 		{
 			static constexpr bool bIsSameType[] = { std::is_same_v<Ts, LookupType>... };
-			check(TypeIndex < UE_ARRAY_COUNT(bIsSameType));
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(bIsSameType), OnInvalidVariantTypeIndex(TypeIndex));
 			return bIsSameType[TypeIndex];
 		}
 	};
