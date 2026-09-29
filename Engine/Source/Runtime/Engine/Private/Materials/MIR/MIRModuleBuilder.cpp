@@ -311,9 +311,14 @@ struct MIR::Internal::FModuleBuilder
 		SubstrateTranslatorData.Initialize(Params.MaterialInterface, Module->CompilationOutput, nullptr, &Emitter, Module);
 
 		FMaterialShadingModelField MaterialShadingModels;
-		// If the material gets its shading model from material expressions and we have compiled one or more shading model expressions already, 
+
+		// If the material is not preview and gets its shading model from material expressions and we have compiled one or more shading model expressions already, 
 		// then use that shading model field instead. It's the most optimal set of shading models
-		if (Params.MaterialInterface->IsShadingModelFromMaterialExpression())
+		if (Params.PreviewExpression)
+		{
+			MaterialShadingModels = MSM_Unlit;
+		}
+		else if (Params.MaterialInterface->IsShadingModelFromMaterialExpression())
 		{
 			// This also correctly fetches all shading models form the graphs since material rebuild the "ShadingModels" field.
 			// SUBSTRATE_TODO It would be better to use Module->ShadingModelsFromCompilation gathered from the graph using static evaluation/switches but it is evaluated later.
@@ -971,6 +976,10 @@ struct MIR::Internal::FModuleBuilder
 		// The declared models narrowed to what this platform actually compiles.
 		FMaterialShadingModelField PlatformShadingModels = Params.MaterialInterface->GetShadingModels();
 		UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), PlatformShadingModels);
+		if (PreviewInput.IsConnected())
+		{
+			PlatformShadingModels = MSM_Unlit;
+		}
 
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
@@ -993,9 +1002,8 @@ struct MIR::Internal::FModuleBuilder
 			bool bIsPropertyActive = (Property == MP_ShadingModel) || Emitter.MaterialInterface->IsPropertyActive(Property);
 			if (PreviewInput.IsConnected())
 			{
-				// The node preview flows through the emissive channel and neutralizes the front material,
-				// regardless of what the underlying material has active.
-				bIsPropertyActive = Property == MP_EmissiveColor || (bIsPropertyActive && Property != MP_FrontMaterial);
+				// The node preview flows through the emissive channel and neutralizes the rest of the material.
+				bIsPropertyActive = Property == MP_EmissiveColor;
 			}
 			if (bIsPropertyActive)
 			{
@@ -1019,7 +1027,7 @@ struct MIR::Internal::FModuleBuilder
 			}
 			
 			// Determine the value to assign to this material attribute "SetMaterialOutput" instruction
-			if (Property == MP_ShadingModel && !Emitter.MaterialInterface->IsShadingModelFromMaterialExpression())
+			if (Property == MP_ShadingModel && (!Emitter.MaterialInterface->IsShadingModelFromMaterialExpression() || PreviewInput.IsConnected()))
 			{
 				// Don't use shading model coming from expressions if the material states a shading model explicitly, intead of setting it "FromMaterialExpression".
 				// Take the platform filtered set, not the declared one.
@@ -1466,18 +1474,10 @@ struct MIR::Internal::FModuleBuilder
 	// Some properties may be deactivated in the material, such as CustomizedUVx properties, or properties that are inactive for the material's blend mode.
 	bool PropertyIsActiveInMaterial(const EMaterialProperty Property)
 	{
-		// The node preview flows through the emissive channel and neutralizes the front material,
-		// regardless of what the underlying material has active.
+		// The node preview flows through the emissive channel and the rest of the material.
 		if (PreviewInput.IsConnected())
 		{
-			if (Property == MP_EmissiveColor)
-			{
-				return true;
-			}
-			if (Property == MP_FrontMaterial)
-			{
-				return false;
-			}
+			return Property == MP_EmissiveColor;
 		}
 		if (!Emitter.MaterialInterface->IsPropertyActive(Property))
 		{

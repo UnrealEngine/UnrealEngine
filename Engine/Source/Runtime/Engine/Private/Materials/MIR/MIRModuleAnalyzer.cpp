@@ -2276,8 +2276,12 @@ struct MIR::Internal::FModuleAnalyzer
 		UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
 		Preshader.PreshaderFixup(PreshaderData, Module, Params.TargetInsights);
 
-		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
-		if (!Params.MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
+		// If the material isn't preview and doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
+		if (Params.bIsMaterialGraphNodePreview)
+		{
+			Module->ShadingModelsFromCompilation = MSM_Unlit;
+		}
+		else if (!Params.MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
 		{
 			Module->ShadingModelsFromCompilation = Params.MaterialInterface->GetShadingModels();
 			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
