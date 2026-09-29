@@ -179,6 +179,9 @@ struct FEmitter::FPrivate
 		Emitter.AnalyticalDerivativeCache.Add(MakeTuple(Key, Axis), { Result, bReportErrors });
 	}
 
+	// Shared implementation of the FEmitter::SetCustomOutputs overloads.
+	static void SetCustomOutputs(FEmitter& Emitter, FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags, ECustomOutputEvaluation Evaluation);
+
 	// Wraps the deprecated FEmitter::MakeParameterInfo.
 	static FMaterialParameterInfo MakeParameterInfo(FEmitter& Emitter, FName ParameterName)
 	{
@@ -1776,7 +1779,8 @@ static TOptional<FValueRef> TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerSt
 }
 
 // Emits one SetMaterialOutput instruction bound to a specific stage, with Arg peeled to its stage-pure value.
-static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg, MIR::EStage Stage)
+// The instruction is added to the given entry point, which defaults to the stage's own.
+static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg, MIR::EStage Stage, int32 EntryPointIndex = INDEX_NONE)
 {
 	if (Arg.IsValid())
 	{
@@ -1825,8 +1829,8 @@ static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FMod
                     : Property == MP_CustomOutput ? 2 				// Custom outputs go last
                     : 1; 							// All other attributes (BaseColor, Emissive, etc)
 
-	// Push the instruction to the appropriate stage outputs in the module.
-	Module->GetEntryPoint(Stage).Outputs.Push(Instr);
+	// Push the instruction to the appropriate entry point outputs in the module.
+	Module->GetEntryPoint(EntryPointIndex != INDEX_NONE ? EntryPointIndex : Stage).Outputs.Push(Instr);
 	
 	return Instr;
 }
@@ -1883,23 +1887,47 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 
 void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags)
 {
+	FPrivate::SetCustomOutputs(*this, Name, Args, Frequency, InlineGetterFlags, ECustomOutputEvaluation::Shared);
+}
+
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, ECustomOutputEvaluation Evaluation)
+{
+	FPrivate::SetCustomOutputs(*this, Name, Args, Frequency, TConstArrayView<bool>{}, Evaluation);
+}
+
+void FEmitter::FPrivate::SetCustomOutputs(FEmitter& Emitter, FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags, ECustomOutputEvaluation Evaluation)
+{
+	MIR::FModule* Module = Emitter.Module;
+
+	// Structural errors: nothing gets registered, so there is no value to carry a deferred
+	// analysis error. Report immediately in every profile (the legacy translator always
+	// compiled custom outputs, so this matches its behavior).
+	auto ReportStructuralError = [&Emitter, Module](FString&& Message)
+	{
+		Internal::ReportError(Module, Emitter.Expression, Internal::GetCurrentSubgraph(Emitter.ModuleBuilder), MoveTemp(Message));
+		Emitter.State = EState::Error;
+	};
+
 	// If this is a custom output, check that its name is unique.
 	for (const MIR::FModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
 		if (Group.Name == Name)
 		{
-			// Structural error: nothing gets registered, so there is no value to carry a deferred
-			// analysis error. Report immediately in every profile (the legacy translator always
-			// compiled custom outputs, so this matches its behavior).
-			Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(ModuleBuilder),
-				FString::Printf(TEXT("A custom output with name '%.*s' already exists."), Name.Len(), Name.GetData()));
-			State = EState::Error;
+			ReportStructuralError(FString::Printf(TEXT("A custom output with name '%.*s' already exists."), Name.Len(), Name.GetData()));
 			return;
 		}
 	}
 
+	// Vertex attribute evaluation also produces the previous-frame values, which a dedicated entry point would lose.
+	const bool bDedicatedEntryPoint = Evaluation == ECustomOutputEvaluation::DedicatedEntryPoint;
+	if (bDedicatedEntryPoint && Frequency != EMaterialOutputFrequency::PerPixel)
+	{
+		ReportStructuralError(FString::Printf(TEXT("Custom output '%.*s' can only use a dedicated entry point when evaluated per-pixel."), Name.Len(), Name.GetData()));
+		return;
+	}
+
 	// FInvalid cannot be retained as a meaningful custom-output slot.
-	if (IsInvalid() || IsAnyInvalid(Args))
+	if (Emitter.IsInvalid() || IsAnyInvalid(Args))
 	{
 		return;
 	}
@@ -1911,7 +1939,9 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	}
 
 	// Declare a new custom output group to include all generated individual outputs.
-	Module->BeginCustomOutputGroup(Module->InternString(Name), Args.Num(), NumEmitted);
+	const FStringView GroupName = Module->InternString(Name);
+	const int32 EntryPointIndex = bDedicatedEntryPoint ? Module->AddEntryPoint(GroupName, MIR::Stage_Pixel, NumEmitted) : INDEX_NONE;
+	Module->BeginCustomOutputGroup(GroupName, Args.Num(), NumEmitted, EntryPointIndex);
 
 	// Allocate a small buffer to make room for the custom output name plus index
 	MIR::TTemporaryArray<TCHAR> TempNameBuffer{ Name.Len() + 8 };
@@ -1932,8 +1962,16 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 		int32 NameLen = Name.Len() + FCString::Snprintf(TempNameBuffer.GetData() + Name.Len(), TempNameBuffer.Num() - Name.Len(), TEXT("%d"), i);
 		FStringView OutputName{ TempNameBuffer.GetData(), NameLen };
 
+		// A dedicated entry point only needs the pixel stage instruction, since the getters run the pixel code.
+		if (bDedicatedEntryPoint)
+		{
+			FSetMaterialOutput* Instr = EmitSetMaterialOutputForStage(Emitter, Module, OutputName, MP_CustomOutput, Frequency, Args[i], MIR::Stage_Pixel, EntryPointIndex);
+			Module->AddCustomOutput({ Instr->Name, Args[i]->Type, Frequency });
+			continue;
+		}
+
 		// Create the custom output SetMaterialOutput instructions.
-		TStaticArray<FSetMaterialOutput*, 2> Instrs = CreateSetMaterialOutputs(*this, Module, OutputName, MP_CustomOutput, Frequency, Args[i]);
+		TStaticArray<FSetMaterialOutput*, 2> Instrs = CreateSetMaterialOutputs(Emitter, Module, OutputName, MP_CustomOutput, Frequency, Args[i]);
 
 		// Determine whether this output needs an expression getter (re-evaluates subgraph instead of reading cached field).
 		const bool bExpressionGetter = InlineGetterFlags.IsValidIndex(i) && InlineGetterFlags[i];

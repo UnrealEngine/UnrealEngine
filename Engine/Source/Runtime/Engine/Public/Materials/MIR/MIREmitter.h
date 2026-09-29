@@ -321,6 +321,16 @@ struct FSubstrateToonDesc
 	FValueRef LocalBasisIndex;
 };
 
+// Where a custom output group is evaluated.
+enum class ECustomOutputEvaluation : uint8
+{
+	// Evaluated with the other material outputs in the stage entry point.
+	Shared,
+
+	// Evaluated in the group's own entry point, which only its getters run. For outputs read by specific passes.
+	DedicatedEntryPoint,
+};
+
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
 // It is primarily used within UMaterialExpression::Build() implementations to lower the
 // high-level semantics of a material expression into corresponding lower-level MIR nodes.
@@ -755,6 +765,7 @@ public:
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(MIR::FModule&)> Func);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags);
+	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, ECustomOutputEvaluation Evaluation);
 	
 	// Emits a 2D column vector from X and Y scalars.
 	[[nodiscard]] UE_API FValueRef Vector2(FValueRef X, FValueRef Y);

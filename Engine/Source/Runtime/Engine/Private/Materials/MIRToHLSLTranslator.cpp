@@ -419,6 +419,9 @@ struct FEntryPointCodeGen
 	// When non-null, every emitted LWC helper (WS*) call is tallied here for the editor's material stats grid.
 	FMaterialCompilationOutput* LWCUsageOutput = nullptr;
 
+	// The variable custom outputs are written to, e.g. "Parameters.TangentOutput0".
+	FStringView CustomOutputTarget = TEXTVIEW("Parameters");
+
 	FEntryPointCodeGen(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput = nullptr)
 	: Module { Module }
 	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
@@ -1471,7 +1474,7 @@ struct FEntryPointCodeGen
 		}
 		else if (SetMaterialOutput->Property == MP_CustomOutput)
 		{
-			Printer << TEXTVIEW("Parameters.") << *SetMaterialOutput->Name;
+			Printer << CustomOutputTarget << TEXT('.') << *SetMaterialOutput->Name;
 		}
 		else
 		{
@@ -2764,10 +2767,20 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 		VertexPrinter << TEXTVIEW("float2 ") << UserVertexInterpolatorsMemberName << TEXT('[') << NumUserVertexInterpolatorEntries << TEXT(']') << EndOfStatement;
 	}
 
-	for (const MIR::FModule::FCustomOutput& Output : Module->GetCustomOutputs())
+	// Groups with their own entry point return their outputs in a dedicated struct instead, see below.
+	for (const MIR::FModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
-		FPrinter& ThePrinter = Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
-		ThePrinter << Output.Type << TEXT(' ') << Output.Name << EndOfStatement;
+		if (Group.EntryPointIndex != INDEX_NONE)
+		{
+			continue;
+		}
+
+		for (int32 i = 0; i < Group.NumEmittedOutputs; ++i)
+		{
+			const MIR::FModule::FCustomOutput& Output = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
+			FPrinter& ThePrinter = Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
+			ThePrinter << Output.Type << TEXT(' ') << Output.Name << EndOfStatement;
+		}
 	}
 		
 	OutParameters.Add(TEXT("material_vertex_parameter_decls"), MoveTemp(VertexPrinter.Buffer));
@@ -2782,6 +2795,34 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 	for (const MIR::FModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
 		Printer << TEXTVIEW("#define NUM_MATERIAL_OUTPUTS_GET") << *FString(Group.Name).ToUpper() << TEXT(' ') << Group.NumOutputs << NewLine;
+
+		// A group with its own entry point computes all its outputs in one function returning them in a struct.
+		const bool bDedicatedEntryPoint = Group.EntryPointIndex != INDEX_NONE;
+		const FString CalcFunctionName = FString::Printf(TEXT("Calc%.*sCustomOutputs"), Group.Name.Len(), Group.Name.GetData());
+		if (bDedicatedEntryPoint)
+		{
+			const FString GroupStructName = FString::Printf(TEXT("F%.*sCustomOutputs"), Group.Name.Len(), Group.Name.GetData());
+			Printer << TEXTVIEW("#define HAVE_") << CalcFunctionName << TEXTVIEW(" 1") << NewLine << NewLine;
+
+			Printer << TEXTVIEW("struct ") << GroupStructName << OpenBlock;
+			for (int32 i = 0; i < Group.NumEmittedOutputs; ++i)
+			{
+				const MIR::FModule::FCustomOutput& Output = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
+				Printer << Output.Type << TEXT(' ') << Output.Name << EndOfStatement;
+			}
+			Printer << CloseBlock << TEXT(';') << NewLine;
+
+			Printer << GroupStructName << TEXT(' ') << CalcFunctionName << TEXTVIEW("(inout FMaterialPixelParameters Parameters)") << OpenBlock;
+			Printer << GroupStructName << TEXTVIEW(" CustomOutputs = (") << GroupStructName << TEXTVIEW(")0") << EndOfStatement;
+			Printer.Buffer.LeftChopInline(1); // GroupCG body has its own indentation; undo the tab NewLine added
+
+			FEntryPointCodeGen GroupCG(Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
+			GroupCG.CustomOutputTarget = TEXTVIEW("CustomOutputs");
+			FEntryPointCodeGen::FResult GroupResult = GroupCG.GenerateEntryPoint(Group.EntryPointIndex);
+			Printer.Buffer.Append(GroupResult.NonNormalHLSL);
+
+			Printer << TEXTVIEW("return CustomOutputs") << EndOfStatement << CloseBlock << NewLine;
+		}
 
 		// Iterate emitted getters only. NumOutputs above is the declared slot count and may exceed NumEmittedOutputs when callers skipped slots.
 		for (int i = 0; i < Group.NumEmittedOutputs; ++i)
@@ -2817,6 +2858,10 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 				FEntryPointCodeGen GetterCG(Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 				GetterCG.GenerateGetterBody(Output.ExpressionGetterArg, Stage);
 				Printer.Buffer.Append(GetterCG.Printer.Buffer);
+			}
+			else if (bDedicatedEntryPoint)
+			{
+				Printer << TEXTVIEW("return ") << CalcFunctionName << TEXTVIEW("(Parameters).") << Output.Name << EndOfStatement;
 			}
 			else
 			{

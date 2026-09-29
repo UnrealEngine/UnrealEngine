@@ -109,7 +109,8 @@ void UMaterialExpressionLandscapePhysicalMaterialOutput::Build(MIR::FEmitter& Em
 		}
 	}
 
-	Em.SetCustomOutputs(TEXTVIEW("PhysicalMaterial"), PhysicalMaterialRefs, MIR::EMaterialOutputFrequency::PerPixel);
+	// Only the landscape physical material pass reads these, so keep them out of every other pixel shader.
+	Em.SetCustomOutputs(TEXTVIEW("PhysicalMaterial"), PhysicalMaterialRefs, MIR::EMaterialOutputFrequency::PerPixel, MIR::ECustomOutputEvaluation::DedicatedEntryPoint);
 }
 
 void UMaterialExpressionLandscapePhysicalMaterialOutput::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

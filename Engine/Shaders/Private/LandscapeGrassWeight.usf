@@ -110,14 +110,22 @@ void PSMain(
 	}
 
 	if (any(PerGrassWeightChannelMask) != 0)
-	{	
+	{
+#if HAVE_CalcGrassWeightCustomOutputs
+		// Evaluate all grass weights once, since each getter would recompute the work they share.
+		FGrassWeightCustomOutputs GrassWeightOutputs = CalcGrassWeightCustomOutputs(MaterialParameters);
+#define GRASSWEIGHT(N) GrassWeightOutputs.GrassWeight##N
+#else // !HAVE_CalcGrassWeightCustomOutputs
+#define GRASSWEIGHT(N) GetGrassWeight##N(MaterialParameters)
+#endif // HAVE_CalcGrassWeightCustomOutputs
+
 #define COMPUTEGRASSWEIGHT(N) \
 { \
 	uint FourBitsMask = GrassWeightIndexToFourBitsMask(N); \
 	BRANCH \
 	if (FourBitsMask != 0) \
 	{ \
-		OutColor += FourBitsMaskToChannelMask(FourBitsMask) * GetGrassWeight##N(MaterialParameters).x; \
+		OutColor += FourBitsMaskToChannelMask(FourBitsMask) * GRASSWEIGHT(N).x; \
 	} \
 }
 

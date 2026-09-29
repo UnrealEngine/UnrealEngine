@@ -66,9 +66,9 @@ int32 FModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutpu
 	return Index;
 }
 
-void FModule::BeginCustomOutputGroup(FStringView Name, int32 NumOutputs, int32 NumEmittedOutputs)
+void FModule::BeginCustomOutputGroup(FStringView Name, int32 NumOutputs, int32 NumEmittedOutputs, int32 EntryPointIndex)
 {
-	CustomOutputGroups.Push(FCustomOutputGroup{ Name, NumOutputs, NumEmittedOutputs, CustomOutputs.Num() });
+	CustomOutputGroups.Push(FCustomOutputGroup{ Name, NumOutputs, NumEmittedOutputs, CustomOutputs.Num(), EntryPointIndex });
 }
 
 FStringView FModule::InternString(FStringView InString)

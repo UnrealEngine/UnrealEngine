@@ -1475,7 +1475,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GrassWeightRefs.Add(Em.InputDefault(GrassInput, Em.ConstantZero(MIR::EScalarKind::Float)));
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	Em.SetCustomOutputs(TEXTVIEW("GrassWeight"), GrassWeightRefs, MIR::EMaterialOutputFrequency::PerPixel);
+	Em.SetCustomOutputs(TEXTVIEW("GrassWeight"), GrassWeightRefs, MIR::EMaterialOutputFrequency::PerPixel, MIR::ECustomOutputEvaluation::DedicatedEntryPoint);
 }
 
 void UMaterialExpressionLandscapeGrassOutput::GetCaption(TArray<FString>& OutCaptions) const

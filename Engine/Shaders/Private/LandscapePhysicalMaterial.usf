@@ -63,53 +63,61 @@ void PSMain(
 
 	float2 DomininantMaterial = float2(0, 0); // float2(MaterialIndex, Contribution)
 
+#if HAVE_CalcPhysicalMaterialCustomOutputs
+	// Evaluate all physical material outputs once, since each getter would recompute the work they share.
+	FPhysicalMaterialCustomOutputs PhysicalMaterialOutputs = CalcPhysicalMaterialCustomOutputs(MaterialParameters);
+#define PHYSICALMATERIAL(N) PhysicalMaterialOutputs.PhysicalMaterial##N
+#else // !HAVE_CalcPhysicalMaterialCustomOutputs
+#define PHYSICALMATERIAL(N) GetPhysicalMaterial##N(MaterialParameters)
+#endif // HAVE_CalcPhysicalMaterialCustomOutputs
+
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 0
-	DomininantMaterial = UpdateDominantMaterial(0, GetPhysicalMaterial0(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(0, PHYSICALMATERIAL(0), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 1
-	DomininantMaterial = UpdateDominantMaterial(1, GetPhysicalMaterial1(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(1, PHYSICALMATERIAL(1), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 2
-	DomininantMaterial = UpdateDominantMaterial(2, GetPhysicalMaterial2(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(2, PHYSICALMATERIAL(2), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 3
-	DomininantMaterial = UpdateDominantMaterial(3, GetPhysicalMaterial3(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(3, PHYSICALMATERIAL(3), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 4
-	DomininantMaterial = UpdateDominantMaterial(4, GetPhysicalMaterial4(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(4, PHYSICALMATERIAL(4), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 5
-	DomininantMaterial = UpdateDominantMaterial(5, GetPhysicalMaterial5(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(5, PHYSICALMATERIAL(5), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 6
-	DomininantMaterial = UpdateDominantMaterial(6, GetPhysicalMaterial6(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(6, PHYSICALMATERIAL(6), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 7
-	DomininantMaterial = UpdateDominantMaterial(7, GetPhysicalMaterial7(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(7, PHYSICALMATERIAL(7), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 8
-	DomininantMaterial = UpdateDominantMaterial(8, GetPhysicalMaterial8(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(8, PHYSICALMATERIAL(8), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 9
-	DomininantMaterial = UpdateDominantMaterial(9, GetPhysicalMaterial9(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(9, PHYSICALMATERIAL(9), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 10
-	DomininantMaterial = UpdateDominantMaterial(10, GetPhysicalMaterial10(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(10, PHYSICALMATERIAL(10), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 11
-	DomininantMaterial = UpdateDominantMaterial(11, GetPhysicalMaterial11(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(11, PHYSICALMATERIAL(11), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 12
-	DomininantMaterial = UpdateDominantMaterial(12, GetPhysicalMaterial12(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(12, PHYSICALMATERIAL(12), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 13
-	DomininantMaterial = UpdateDominantMaterial(13, GetPhysicalMaterial13(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(13, PHYSICALMATERIAL(13), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 14
-	DomininantMaterial = UpdateDominantMaterial(14, GetPhysicalMaterial14(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(14, PHYSICALMATERIAL(14), DomininantMaterial);
 #endif
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 15
-	DomininantMaterial = UpdateDominantMaterial(15, GetPhysicalMaterial15(MaterialParameters), DomininantMaterial);
+	DomininantMaterial = UpdateDominantMaterial(15, PHYSICALMATERIAL(15), DomininantMaterial);
 #endif
 	
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 16 // Corresponds to : UMaterialExpressionLandscapePhysicalMaterialOutput::MaxPhysicalMaterials == 16. 

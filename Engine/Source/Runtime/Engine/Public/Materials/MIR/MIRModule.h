@@ -97,6 +97,9 @@ public:
 		// The index in FModule::GetCustomOutputs() of the first output in this group.
 		// E.g. the index of "TangentOutput0"
 		int32 CustomOutputInstructionsBegin;
+
+		// The group's own entry point, or INDEX_NONE when evaluated in the stage entry point.
+		int32 EntryPointIndex = INDEX_NONE;
 	};
 
 	// Description of a single custom output registered in the module.
@@ -190,7 +193,7 @@ public:
 	TConstArrayView<FCustomOutput> GetCustomOutputs() const { return CustomOutputs; }
 
 	// Records a new custom output group.
-	void BeginCustomOutputGroup(FStringView Name, int32 NumOutputs, int32 NumEmittedOutputs);
+	void BeginCustomOutputGroup(FStringView Name, int32 NumOutputs, int32 NumEmittedOutputs, int32 EntryPointIndex = INDEX_NONE);
 
 	// Returns the array custom output groups.
 	TConstArrayView<FCustomOutputGroup> GetCustomOutputGroups() const { return CustomOutputGroups; }
