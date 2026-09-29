@@ -130,6 +130,8 @@ void UMaterialGraphNode_Root::PinDefaultValueChanged(UEdGraphPin* Pin)
 	const FMaterialInputInfo& MaterialInput = MaterialGraph->MaterialInputs[Pin->SourceIndex];
 
 	UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
+	EditorOnlyData->Modify();
+
 	EMaterialProperty Property = MaterialInput.GetProperty();
 	switch (Property)
 	{
