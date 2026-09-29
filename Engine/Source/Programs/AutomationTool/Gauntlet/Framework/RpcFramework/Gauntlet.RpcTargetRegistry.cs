@@ -272,6 +272,18 @@ namespace Gauntlet
 			ReleaseUnmanagedResources();
 		}
 
+		/// <summary>
+		/// Restarts the shared listener if needed and re-arms this registry's route-list delegate.
+		/// Registry cleanup clears ALL message delegates process-wide and stops the listener, so a
+		/// node whose registry was constructed before an earlier node's cleanup must call this before
+		/// its clients push their one-shot RpcListUpdated message.
+		/// </summary>
+		public void EnsureMessageDelegateRegistered()
+		{
+			RpcExecutor.Instance.StartListenThread();
+			RpcExecutor.Instance.RegisterMessageDelegate(ReceivedRpcListUpdateMessage, "", "", RpcUpdateMessage);
+		}
+
 		public void AddNewTarget(string InName, string IpAddress = "localhost", int Port = 12321, UnrealTargetRole InType = UnrealTargetRole.Client)
 		{
 			AddNewTarget(new RpcTarget(IpAddress, Port, InName, InType));
@@ -713,6 +725,10 @@ namespace Gauntlet
 		public void Dispose()
 		{
 			ReleaseUnmanagedResources();
+			// Without this, the finalizer re-runs the release at an arbitrary GC point during the NEXT
+			// test node, shutting down the shared RpcExecutor listener and clearing the new registry's
+			// message delegates -- the new client's single RpcListUpdated push is then lost for good.
+			GC.SuppressFinalize(this);
 		}
 	}
 }
