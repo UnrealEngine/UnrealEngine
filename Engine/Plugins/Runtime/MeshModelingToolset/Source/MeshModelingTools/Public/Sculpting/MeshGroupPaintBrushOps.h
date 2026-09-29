@@ -56,6 +56,9 @@ public:
 
 	// this lambda defines the "current" group for bOnlyEraseCurrent mode
 	TUniqueFunction<int32()> GetCurrentGroupLambda = []() { return -1; };
+
+	// optional lookup of a triangle's current group, for tools painting a group layer or label attribute other than the mesh's default triangle groups
+	TUniqueFunction<int32(int32)> GetTriangleGroupLambda;
 };
 
 
@@ -81,7 +84,7 @@ public:
 		for (int32 k = 0; k < NumTriangles; ++k)
 		{
 			int32 TriIdx = Triangles[k];
-			int32 CurGroupID = Mesh->GetTriangleGroup(TriIdx);
+			int32 CurGroupID = Props->GetTriangleGroupLambda ? Props->GetTriangleGroupLambda(TriIdx) : Mesh->GetTriangleGroup(TriIdx);
 			if (bOnlyEraseCurrent)
 			{
 				NewGroupsOut[k] = (CurGroupID == EraseCurrentGroup) ? EraseGroup : CurGroupID;
@@ -111,6 +114,9 @@ public:
 	bool bOnlyPaintUngrouped = false;
 
 	virtual int32 GetGroup() { return Group; }
+
+	// optional lookup of a triangle's current group, for tools painting a group layer or label attribute other than the mesh's default triangle groups
+	TUniqueFunction<int32(int32)> GetTriangleGroupLambda;
 };
 
 
@@ -135,7 +141,7 @@ public:
 		for ( int32 k = 0; k < NumTriangles; ++k)
 		{
 			int32 TriIdx = Triangles[k];
-			int32 OrigGroupID = Mesh->GetTriangleGroup(TriIdx);
+			int32 OrigGroupID = Props->GetTriangleGroupLambda ? Props->GetTriangleGroupLambda(TriIdx) : Mesh->GetTriangleGroup(TriIdx);
 			if (bOnlyUngrouped == false || OrigGroupID == 0)
 			{
 				NewGroupsOut[k] = SetToGroup;
