@@ -586,8 +586,8 @@ namespace Jupiter
 				replicatedSession.Execute(new SimpleStatement("CREATE TYPE IF NOT EXISTS object_reference (bucket text, key text)"));
 			}
 
-			replicatedSession.UserDefinedTypes.Define(UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", keyspace));
-			replicatedSession.UserDefinedTypes.Define(UdtMap.For<ScyllaObjectReference>("object_reference", keyspace));
+			DefineUdtWithRetry(replicatedSession, UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", keyspace));
+			DefineUdtWithRetry(replicatedSession, UdtMap.For<ScyllaObjectReference>("object_reference", keyspace));
 
 			string localKeyspaceName = $"{keyspace}_local_{settings.LocalKeyspaceSuffix}";
 
@@ -607,6 +607,14 @@ namespace Jupiter
 				localSession.Execute(new SimpleStatement("CREATE TYPE IF NOT EXISTS blob_identifier (hash blob)"));
 			}
 
+			DefineUdtWithRetry(localSession, UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", localKeyspaceName));
+
+			bool isScylla = !settings.UseAzureCosmosDB && !settings.UseAWSKeyspace;
+			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla, settings.UseAWSKeyspace);
+		}
+
+		private static void DefineUdtWithRetry(ISession session, UdtMap udtMap)
+		{
 			Exception? invalidTypeException = null;
 			TimeSpan[] delayTimes = [TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(0)];
 			for (int i = 0; i < 4; i++)
@@ -614,12 +622,12 @@ namespace Jupiter
 				try
 				{
 					invalidTypeException = null;
-					localSession.UserDefinedTypes.Define(UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", localKeyspaceName));
+					session.UserDefinedTypes.Define(udtMap);
 					break;
 				}
 				catch (InvalidTypeException e)
 				{
-					// give scylla more time to finish its initialization
+					// give scylla more time to finish its initialization, a freshly created type may not be visible in the driver metadata yet
 					Thread.Sleep(delayTimes[i]);
 					invalidTypeException = e;
 				}
@@ -630,9 +638,6 @@ namespace Jupiter
 				// retry throw the exception if our retries failed
 				throw invalidTypeException;
 			}
-
-			bool isScylla = !settings.UseAzureCosmosDB && !settings.UseAWSKeyspace;
-			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla, settings.UseAWSKeyspace);
 		}
 
 		private IReferencesStore ObjectStoreFactory(IServiceProvider provider)
