@@ -26,7 +26,7 @@ public:
 
 private:
 	/** Adds the render passes to draw an outline on the selected primitives */
-	void AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount);
+	void AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount, float InDisplayGamma);
 
 	/** Render thread copy of the selected geometry primitive indices */
 	TArray<int32> SelectedPrimitives;

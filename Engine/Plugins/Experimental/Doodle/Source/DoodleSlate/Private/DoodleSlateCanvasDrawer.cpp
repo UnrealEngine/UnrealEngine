@@ -18,7 +18,6 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
-#include "TextureResource.h"
 
 namespace UE::Doodle
 {
@@ -85,8 +84,6 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 
 		FRHIDepthStencilState* const DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
 
-		const float Gamma = 1.f / GetDisplayGamma();
-
 		if (bDebugWireframe)
 		{
 			FMeshPassProcessorRenderState RenderState;
@@ -103,7 +100,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 				, RenderState
 				, CreateProxySceneView(InGraphBuilder, DrawParams)
 				, DrawParams
-				, Gamma);
+				, InInputs.DisplayGamma);
 		}
 		else
 		{
@@ -124,7 +121,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 				, CoverageStencil
 				, RenderState
 				, DrawParams
-				, Gamma);
+				, InInputs.DisplayGamma);
 		}
 	}
 
@@ -133,10 +130,10 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, InInputs.OutputTexture, DrawParams);
 	}
 
-	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, bUseMSAA ? MSAASampleCount : 1);
+	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
 }
 
-void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)
+void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount, float InDisplayGamma)
 {
 	if (SelectedPrimitives.IsEmpty() || !DrawParams.bDrawSelectionOutline)
 	{
@@ -170,7 +167,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		Draw.ColorScale = FLinearColor::Transparent;
 		Draw.ColorOffset = FLinearColor::White;
 
-		constexpr float Gamma = 1.f;
+		constexpr float DisplayGamma = 1.f;
 
 		AddGeometryPass_RenderThread(InGraphBuilder
 			, RDG_EVENT_NAME("DoodleSelectionMask")
@@ -179,7 +176,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 			, CoverageStencil
 			, RenderState
 			, DrawParams
-			, Gamma);
+			, DisplayGamma);
 	}
 
 	FRDGTexture* const SelectionMask = InMSAASampleCount > 1
@@ -197,7 +194,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 	Parameters->TexelSize        = FVector2f::UnitVector / FVector2f(Extent);
 	Parameters->OutlineColor     = DrawParams.SelectionOutlineColor;
 	Parameters->OutlineThickness = DrawParams.SelectionOutlineThickness;
-	Parameters->DisplayGamma     = GetDisplayGamma();
+	Parameters->DisplayGamma     = InDisplayGamma;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
 
 	FRHIBlendState* const PremultipliedAlpha = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();

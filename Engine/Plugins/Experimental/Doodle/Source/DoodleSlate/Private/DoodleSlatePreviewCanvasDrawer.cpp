@@ -73,11 +73,11 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 
 	if (bDebugWireframe)
 	{
-		AddWireframePass_RenderThread(InGraphBuilder, SceneColorTexture);
+		AddWireframePass_RenderThread(InGraphBuilder, SceneColorTexture, InInputs.DisplayGamma);
 	}
 	else
 	{
-		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, /*bWriteAlpha*/bUseMSAA);
+		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, /*bWriteAlpha*/bUseMSAA, InInputs.DisplayGamma);
 	}
 
 	if (bUseMSAA)
@@ -86,7 +86,7 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 	}
 }
 
-void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture)
+void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, float InDisplayGamma)
 {
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
@@ -105,10 +105,10 @@ void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGra
 		, RenderState
 		, CreateProxySceneView(InGraphBuilder, DrawParams)
 		, DrawParams
-		, 1.f / GetDisplayGamma());
+		, InDisplayGamma);
 }
 
-void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, bool bInWriteAlpha)
+void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, bool bInWriteAlpha, float InDisplayGamma)
 {
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
@@ -143,8 +143,6 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 	ClaimOnceRenderState.DepthStencilState = ClaimOnceState;
 	ClaimOnceRenderState.StencilRef = ClaimOnceValue;
 
-	const float Gamma = 1.f / GetDisplayGamma();
-
 	// One primitive per pass, each clearing the claims the last one left.
 	// Passes are not shared, as that would union primitives into each other instead of letting them blend.
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
@@ -159,7 +157,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 			, StencilTexture
 			, ClaimOnceRenderState
 			, DrawParams
-			, Gamma);
+			, InDisplayGamma);
 	}
 }
 

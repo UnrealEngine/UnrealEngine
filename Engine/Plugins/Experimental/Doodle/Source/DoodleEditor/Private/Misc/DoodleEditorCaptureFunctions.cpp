@@ -68,13 +68,19 @@ bool GetCanvasColorData(TArray<FColor>& OutColorData, TSharedRef<SSlateCanvas> I
 		InDrawCanvas->SetCinematicMode(bWasCinematicMode);
 	};
 
-	FWidgetRenderer WidgetRenderer;
-	if (UTextureRenderTarget2D* const CanvasTarget = WidgetRenderer.DrawWidget(InDrawCanvas, FVector2D(InSize.X, InSize.Y)))
+	const FVector2D DrawSize(InSize.X, InSize.Y);
+
+	UTextureRenderTarget2D* const CanvasTarget = FWidgetRenderer::CreateTargetFor(DrawSize, TF_Bilinear, /*bUseGammaCorrection*/false);
+	if (!CanvasTarget)
 	{
-		FTextureRenderTargetResource* const CanvasResource = CanvasTarget->GameThread_GetRenderTargetResource();
-		return CanvasResource && CanvasResource->ReadPixels(OutColorData);
+		return false;
 	}
-	return false;
+
+	FWidgetRenderer WidgetRenderer(/*bUseGammaCorrection*/true);
+	WidgetRenderer.DrawWidget(CanvasTarget, InDrawCanvas, DrawSize, /*DeltaTime*/0.f);
+
+	FTextureRenderTargetResource* const CanvasResource = CanvasTarget->GameThread_GetRenderTargetResource();
+	return CanvasResource && CanvasResource->ReadPixels(OutColorData);
 }
 
 /** Creates a UTexture asset from the given image */

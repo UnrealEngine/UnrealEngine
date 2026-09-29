@@ -22,8 +22,6 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
-#include "TextureResource.h"
-#include "UnrealClient.h"
 
 namespace UE::Doodle
 {
@@ -97,7 +95,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(FMatrix44f, CanvasTransform)
 	SHADER_PARAMETER(FLinearColor, ColorScale)
 	SHADER_PARAMETER(FLinearColor, ColorOffset)
-	SHADER_PARAMETER(float, Gamma)
+	SHADER_PARAMETER(float, DisplayGamma)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -214,20 +212,6 @@ bool IsDebugWireframeEnabled()
 	return Private::bSlateElementsDebugWireframe;
 }
 
-float GetDisplayGamma()
-{
-	class : public FRenderTarget
-	{
-	public:
-		FIntPoint GetSizeXY() const override
-		{
-			return FIntPoint::ZeroValue;
-		}
-	} RenderTarget;
-
-	return RenderTarget.GetDisplayGamma();
-}
-
 FRHIBlendState* GetSceneBlendState(bool bInWriteAlpha)
 {
 	// See: FBatchedElements.cpp SetBlendState
@@ -296,7 +280,7 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, const FMeshPassProcessorRenderState& InRenderState
 	, const FSceneView* InView
 	, const FSlateSceneDrawParams& InDrawParams
-	, float InGamma)
+	, float InDisplayGamma)
 {
 	FRenderTargetParameters* const PassParams = InGraphBuilder.AllocParameters<FRenderTargetParameters>();
 	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
@@ -310,12 +294,13 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 	}
 
 	InGraphBuilder.AddPass(MoveTemp(InPassName), PassParams, ERDGPassFlags::Raster,
-		[InBatchedElements, InView, InRenderState, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect, InGamma](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[InBatchedElements, InView, InRenderState, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect, InDisplayGamma](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(CanvasRect.Min.X, CanvasRect.Min.Y, 0.f, CanvasRect.Max.X, CanvasRect.Max.Y, 1.f);
 			RHICmdList.SetScissorRect(/*bEnable*/true, ClippingRect.Min.X, ClippingRect.Min.Y, ClippingRect.Max.X, ClippingRect.Max.Y);
 
-			InBatchedElements->Draw(RHICmdList, InRenderState, *InView, /*bHitTesting*/false, InGamma);
+			// FBatchedElements takes the inverse of the display gamma
+			InBatchedElements->Draw(RHICmdList, InRenderState, *InView, /*bHitTesting*/false, 1.f / InDisplayGamma);
 		});
 }
 
@@ -482,7 +467,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, FRDGTexture* InStencilTexture
 	, const FGeometryRenderState& InRenderState
 	, const FSlateSceneDrawParams& InDrawParams
-	, float InGamma)
+	, float InDisplayGamma)
 {
 	if (InDraw.Indices.IsEmpty() || InDraw.Vertices.IsEmpty())
 	{
@@ -507,7 +492,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	PassParams->CanvasTransform = Private::MakeCanvasTransform(InDrawParams);
 	PassParams->ColorScale = InDraw.ColorScale;
 	PassParams->ColorOffset = InDraw.ColorOffset;
-	PassParams->Gamma = InGamma;
+	PassParams->DisplayGamma = InDisplayGamma;
 	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
 
 	if (InStencilTexture)

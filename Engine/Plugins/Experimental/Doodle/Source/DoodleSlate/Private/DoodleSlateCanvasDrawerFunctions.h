@@ -69,9 +69,6 @@ uint16 GetMSAASampleCount();
 /** Determines whether wireframes should be drawn by the drawers instead. */
 bool IsDebugWireframeEnabled();
 
-/** Gets the display gamma of the engine. */
-float GetDisplayGamma();
-
 /**
  * Gets the blend state the scene draws with.
  * Alpha has to be written when the result is composited into the output rather than drawn straight into it.
@@ -96,7 +93,7 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, const FMeshPassProcessorRenderState& InRenderState
 	, const FSceneView* InView
 	, const FSlateSceneDrawParams& InDrawParams
-	, float InGamma);
+	, float InDisplayGamma);
 
 /** Resolves the multisampled scene color in a pixel shader and composites it over the given output texture, in a single pass. */
 void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams);
@@ -128,6 +125,6 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, FRDGTexture* InStencilTexture
 	, const FGeometryRenderState& InRenderState
 	, const FSlateSceneDrawParams& InDrawParams
-	, float InGamma);
+	, float InDisplayGamma);
 
 } // UE::Doodle
