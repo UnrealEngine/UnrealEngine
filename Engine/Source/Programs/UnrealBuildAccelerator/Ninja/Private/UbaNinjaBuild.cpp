@@ -520,6 +520,10 @@ namespace uba
 			if (clean[i])
 				for (u32 id : edge.implicitDeps)
 					if (hasDirtyProducer(id)) { clean[i] = 0; break; }
+			if (clean[i])
+				if (auto discovered = state.discoveredDeps.find(i); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second)
+						if (hasDirtyProducer(id)) { clean[i] = 0; break; }
 		}
 
 		// Phase 5: suppress build for confirmed-clean edges.
@@ -736,6 +740,83 @@ namespace uba
 		u64 tPass1 = 0, tPass2Dispatch = 0, tYaml = 0;
 		u64 tPhase = GetTime();
 
+		// Resolve only paths present in the previous dependency log. Keep a sparse
+		// adjacency, not a second full graph, and use it consistently for target
+		// selection, topology, dirty propagation and dispatch. A generated input is
+		// never merely a timestamp check: its producer must finish before the read.
+		if (!context.cleanOnly && !context.logIndex.depsByOutputKey.empty())
+		{
+			u64 start = GetTime();
+			UnorderedMap<StringKey, u32> outputIds;
+			outputIds.reserve(context.logIndex.depPaths.size());
+			for (const auto& depPath : context.logIndex.depPaths)
+				outputIds.emplace(depPath.key, ~0u);
+			Vector<char> expanded;
+			StringBuffer<MaxPath> path, absolute;
+			for (auto& edge : edges)
+			{
+				auto registerOutput = [&](u32 id)
+				{
+					auto text = stringPool.GetString(id);
+					auto match = [&](const char* chars, u32 len)
+					{
+						path.Clear();
+						for (u32 i = 0; i != len; ++i) path.Append((tchar)(u8)(chars[i] == '\\' ? PathSeparator : chars[i]));
+						if (!path.count || !FixPath(absolute.Clear(), path, context.workingDir)) return false;
+						StringKey key = CaseInsensitiveFs ? ToStringKeyLower(absolute) : ToStringKey(absolute);
+						auto found = outputIds.find(key);
+						if (found == outputIds.end()) return false;
+						found->second = id;
+						return true;
+					};
+					if (!match(text.data, text.length) && memchr(text.data, '$', text.length))
+					{
+						expanded.clear();
+						parser.ExpandVariables(text.data, text.length, expanded, &edge.variables, edge.scopeId);
+						match(expanded.data(), u32(expanded.size()));
+					}
+				};
+				for (u32 id : edge.outputs) registerOutput(id);
+				for (u32 id : edge.implicitOutputs) registerOutput(id);
+			}
+			// Resolve shared inputs once instead of hashing them for every consumer.
+			Vector<u32> depOutputs;
+			depOutputs.reserve(context.logIndex.depPaths.size());
+			for (const auto& depPath : context.logIndex.depPaths)
+				depOutputs.push_back(outputIds.find(depPath.key)->second);
+			u64 count = 0;
+			for (auto& entry : context.logIndex.depsByOutputKey)
+			{
+				auto output = outputIds.find(entry.first);
+				if (output == outputIds.end()) continue;
+				u32 outputId = output->second;
+				if (outputId == ~0u) continue;
+				u32 consumer = outputToEdge[outputId];
+				Vector<u32> inputs;
+				for (u32 k = 0; k != entry.second.depCount; ++k)
+				{
+					u32 id = depOutputs[context.logIndex.flatDeps[entry.second.depOffset + k]];
+					if (id == ~0u || outputToEdge[id] == consumer) continue;
+					const auto& edge = edges[consumer];
+					if (std::find(edge.inputs.begin(), edge.inputs.end(), id) != edge.inputs.end() ||
+						std::find(edge.implicitDeps.begin(), edge.implicitDeps.end(), id) != edge.implicitDeps.end()) continue;
+					inputs.push_back(id);
+				}
+				if (inputs.empty()) continue;
+				auto& combined = state.discoveredDeps[consumer];
+				combined.insert(combined.end(), inputs.begin(), inputs.end());
+			}
+			for (auto& entry : state.discoveredDeps)
+			{
+				auto& inputs = entry.second;
+				std::sort(inputs.begin(), inputs.end());
+				inputs.erase(std::unique(inputs.begin(), inputs.end()), inputs.end());
+				count += inputs.size();
+			}
+			logger.Detail(TC("Discovered generated dependencies: %llu inputs on %u edges [%s]"),
+				(unsigned long long)count, u32(state.discoveredDeps.size()), TimeToText(GetTime() - start).str);
+		}
+
 		if (wantAll)
 		{
 			for (u32 i = 0; i < u32(edges.size()); ++i)
@@ -799,6 +880,8 @@ namespace uba
 				for (u32 id : edge.inputs)       markProducer(id);
 				for (u32 id : edge.implicitDeps)  markProducer(id);
 				for (u32 id : edge.orderOnlyDeps) markProducer(id);
+				if (auto discovered = state.discoveredDeps.find(edgeIdx); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) markProducer(id);
 			}
 
 			logger.Detail(TC("Marked %u needed edges"), u32(edgesToVisit.size()));
@@ -809,62 +892,105 @@ namespace uba
 
 		WorkManager& workManager = context.scheduler.GetSession().GetWorkManager();
 
-		if (context.depsLog && !context.cleanOnly)
+		// Pass 1 priority = critical-path length from edge to sink.
+		// weight[e] = 1 + max(weight[consumer]). Phonies pass weight through
+		// without contributing. Sum-based and fan-out blends were rejected:
+		// chromium's diamond phony graph blows sum-weights to 1e125, and
+		// huge-fan-out mojom edges with shallow chains starve the actual
+		// deep TS critical path.
+		// Computed via Kahn's topo sort; GN doesn't guarantee topo order.
+		u32 edgeCount = u32(edges.size());
+
+		// Kahn's traversal: consumer-first. Reversed (producer-first) for
+		// dirty propagation in the up-to-date check.
+		Vector<u32> topoOrder;
+		topoOrder.reserve(edgeCount);
+
+		Vector<double> edgeWeights(edgeCount, 1.0);
 		{
-			u64 regStart = GetTime();
-			u64 registered = 0;
-
-			Vector<char>    expandScratch;
-			StringBuffer<MaxPath>  combined;
-			expandScratch.reserve(512);
-
-			auto registerOutputPath = [&](u32 outputId, u32 scopeId)
+			Vector<u32> inDegree(edgeCount, 0);
+			// Lazy `$var` expansion on miss; see BFS-pass resolveDepId. Without
+			// it `${stdlibZip}`-style edges break topo + dirty propagation.
+			Vector<char> kahnExpand;
+			auto resolveProducer = [&](const NinjaBuildEdge& consumer, u32 depId) -> u32
 			{
-				CharStringView rel = stringPool.GetString(outputId);
-				if (rel.length == 0)
-					return;
-
-				expandScratch.clear();
-				parser.ExpandVariables(rel.data, rel.length, expandScratch, nullptr, scopeId);
-				if (expandScratch.empty())
-					return;
-
-				combined.Clear();
-				combined.Append(context.workingDir).EnsureEndsWithSlash();
-				for (u32 j = 0, jn = u32(expandScratch.size()); j < jn; ++j)
-				{
-					char c = expandScratch[j];
-					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
-				}
-
-#if PLATFORM_WINDOWS
-				tchar fullPath[4096];
-				if (!GetFullPathNameW(combined.data, sizeof_array(fullPath), fullPath, nullptr))
-					return;
-				context.depsLog->RegisterStaticOutput(StringView(fullPath, u32(TStrlen(fullPath))));
-#else
-				StringBuffer<4096> fullPath;
-				if (!FixPath(fullPath, StringView(combined.data, combined.count), context.workingDir))
-					return;
-				context.depsLog->RegisterStaticOutput(StringView(fullPath.data, fullPath.count));
-#endif
-				++registered;
+				if (depId < outputToEdge.size() && outputToEdge[depId] != ~0u)
+					return outputToEdge[depId];
+				CharStringView s = stringPool.GetString(depId);
+				if (s.length == 0 || memchr(s.data, '$', s.length) == nullptr)
+					return ~0u;
+				kahnExpand.clear();
+				parser.ExpandVariables(s.data, s.length, kahnExpand, &consumer.variables, consumer.scopeId);
+				u32 newLen = u32(kahnExpand.size());
+				if (newLen == 0)
+					return ~0u;
+				u32 newId = const_cast<StringPool&>(stringPool).Intern(kahnExpand.data(), newLen);
+				if (newId < outputToEdge.size() && outputToEdge[newId] != ~0u)
+					return outputToEdge[newId];
+				return ~0u;
 			};
-
-			for (u32 i = 0, n = u32(edges.size()); i < n; ++i)
+			for (u32 i = 0; i < edgeCount; ++i)
 			{
-				if (i >= edgesToBuildFlags.size() || !edgesToBuildFlags[i])
-					continue;
-				if (edges[i].ruleName == phonyId)
-					continue; // phony rules produce nothing on disk
-				const auto& e = edges[i];
-				for (u32 outputId : e.outputs)         registerOutputPath(outputId, e.scopeId);
-				for (u32 outputId : e.implicitOutputs) registerOutputPath(outputId, e.scopeId);
+				if (!edgesToBuildFlags[i]) continue;
+				const auto& consumer = edges[i];
+				auto addDep = [&](u32 inputId)
+				{
+					u32 p = resolveProducer(consumer, inputId);
+					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return;
+					inDegree[p]++;
+				};
+				for (u32 id : consumer.inputs)        addDep(id);
+				for (u32 id : consumer.implicitDeps)  addDep(id);
+				for (u32 id : consumer.orderOnlyDeps) addDep(id);
+				if (auto discovered = state.discoveredDeps.find(i); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) addDep(id);
 			}
 
-			logger.Detail(TC("Registered %llu static outputs into cross-edge set in %s"),
-				(unsigned long long)registered, TimeToText(GetTime() - regStart).str);
+			Vector<u32> queue;
+			queue.reserve(edgeCount);
+			for (u32 i = 0; i < edgeCount; ++i)
+				if (edgesToBuildFlags[i] && inDegree[i] == 0)
+					queue.push_back(i);
+
+			Vector<double> accumulated(edgeCount, 0.0);
+			while (!queue.empty())
+			{
+				u32 cur = queue.back(); queue.pop_back();
+				topoOrder.push_back(cur);
+				const auto& consumer = edges[cur];
+				bool isPhony = consumer.ruleName == phonyId;
+				double w = isPhony ? accumulated[cur] : (1.0 + accumulated[cur]);
+				// Bias inside the Kahn loop so max-propagation carries it
+				// upstream to every transitive producer.
+				if (!isPhony)
+				{
+					w += GetPriorityWeight(stringPool, consumer);
+					edgeWeights[cur] = w;
+				}
+
+				auto propagate = [&](u32 inputId)
+				{
+					u32 p = resolveProducer(consumer, inputId);
+					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return;
+					if (w > accumulated[p]) accumulated[p] = w; // max, not sum
+					if (--inDegree[p] == 0)
+						queue.push_back(p);
+				};
+				for (u32 id : consumer.inputs)        propagate(id);
+				for (u32 id : consumer.implicitDeps)  propagate(id);
+				for (u32 id : consumer.orderOnlyDeps) propagate(id);
+				if (auto discovered = state.discoveredDeps.find(cur); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) propagate(id);
+			}
 		}
+
+		u32 required = 0;
+		for (u8 selected : edgesToBuildFlags) required += selected != 0;
+		if (!context.cleanOnly && topoOrder.size() != required)
+			return logger.Error(TC("Dependency cycle in selected Ninja graph (including discovered inputs): %u unresolved edges"), required - u32(topoOrder.size()));
+
+		tTopo = GetTime() - tPhase;
+		tPhase = GetTime();
 
 		if ((context.rebuild || context.cleanOnly) && !context.dryRun)
 		{
@@ -931,97 +1057,6 @@ namespace uba
 			if (context.cleanOnly)
 				return true;
 		}
-
-		// Pass 1 priority = critical-path length from edge to sink.
-		// weight[e] = 1 + max(weight[consumer]). Phonies pass weight through
-		// without contributing. Sum-based and fan-out blends were rejected:
-		// chromium's diamond phony graph blows sum-weights to 1e125, and
-		// huge-fan-out mojom edges with shallow chains starve the actual
-		// deep TS critical path.
-		// Computed via Kahn's topo sort; GN doesn't guarantee topo order.
-		u32 edgeCount = u32(edges.size());
-
-		// Kahn's traversal: consumer-first. Reversed (producer-first) for
-		// dirty propagation in the up-to-date check.
-		Vector<u32> topoOrder;
-		topoOrder.reserve(edgeCount);
-
-		Vector<double> edgeWeights(edgeCount, 1.0);
-		{
-			Vector<u32> inDegree(edgeCount, 0);
-			// Lazy `$var` expansion on miss; see BFS-pass resolveDepId. Without
-			// it `${stdlibZip}`-style edges break topo + dirty propagation.
-			Vector<char> kahnExpand;
-			auto resolveProducer = [&](const NinjaBuildEdge& consumer, u32 depId) -> u32
-			{
-				if (depId < outputToEdge.size() && outputToEdge[depId] != ~0u)
-					return outputToEdge[depId];
-				CharStringView s = stringPool.GetString(depId);
-				if (s.length == 0 || memchr(s.data, '$', s.length) == nullptr)
-					return ~0u;
-				kahnExpand.clear();
-				parser.ExpandVariables(s.data, s.length, kahnExpand, &consumer.variables, consumer.scopeId);
-				u32 newLen = u32(kahnExpand.size());
-				if (newLen == 0)
-					return ~0u;
-				u32 newId = const_cast<StringPool&>(stringPool).Intern(kahnExpand.data(), newLen);
-				if (newId < outputToEdge.size() && outputToEdge[newId] != ~0u)
-					return outputToEdge[newId];
-				return ~0u;
-			};
-			for (u32 i = 0; i < edgeCount; ++i)
-			{
-				if (!edgesToBuildFlags[i]) continue;
-				const auto& consumer = edges[i];
-				auto addDep = [&](u32 inputId)
-				{
-					u32 p = resolveProducer(consumer, inputId);
-					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return;
-					inDegree[p]++;
-				};
-				for (u32 id : consumer.inputs)        addDep(id);
-				for (u32 id : consumer.implicitDeps)  addDep(id);
-				for (u32 id : consumer.orderOnlyDeps) addDep(id);
-			}
-
-			Vector<u32> queue;
-			queue.reserve(edgeCount);
-			for (u32 i = 0; i < edgeCount; ++i)
-				if (edgesToBuildFlags[i] && inDegree[i] == 0)
-					queue.push_back(i);
-
-			Vector<double> accumulated(edgeCount, 0.0);
-			while (!queue.empty())
-			{
-				u32 cur = queue.back(); queue.pop_back();
-				topoOrder.push_back(cur);
-				const auto& consumer = edges[cur];
-				bool isPhony = consumer.ruleName == phonyId;
-				double w = isPhony ? accumulated[cur] : (1.0 + accumulated[cur]);
-				// Bias inside the Kahn loop so max-propagation carries it
-				// upstream to every transitive producer.
-				if (!isPhony)
-				{
-					w += GetPriorityWeight(stringPool, consumer);
-					edgeWeights[cur] = w;
-				}
-
-				auto propagate = [&](u32 inputId)
-				{
-					u32 p = resolveProducer(consumer, inputId);
-					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return;
-					if (w > accumulated[p]) accumulated[p] = w; // max, not sum
-					if (--inDegree[p] == 0)
-						queue.push_back(p);
-				};
-				for (u32 id : consumer.inputs)        propagate(id);
-				for (u32 id : consumer.implicitDeps)  propagate(id);
-				for (u32 id : consumer.orderOnlyDeps) propagate(id);
-			}
-		}
-
-		tTopo = GetTime() - tPhase;
-		tPhase = GetTime();
 
 		// Prior build logs are loaded in parallel with parsing.
 		if (context.logIndexLoaded)
@@ -1644,6 +1679,8 @@ namespace uba
 				// side effects. Treating them as deps of THIS edge is conservative —
 				// possibly earlier than strict semantics, never out-of-order.
 				for (u32 id : edge.validations) addDependency(id, addDependency);
+				if (auto discovered = state.discoveredDeps.find(edgeIdx); discovered != state.discoveredDeps.end())
+					for (u32 id : discovered->second) addDependency(id, addDependency);
 
 
 

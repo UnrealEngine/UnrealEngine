@@ -444,7 +444,6 @@ namespace uba
 
 			if (ctx && ctx->depsLog && ctx->logger && ctx->workManager && handle.GetExitCode() == 0)
 			{
-				ctx->depsLog->RegisterOutputs(*ctx->logger, handle);
 				ctx->pendingRecords->fetch_add(1, std::memory_order_acq_rel);
 				ctx->workManager->AddWork([
 					logger     = ctx->logger,
@@ -549,7 +548,6 @@ namespace uba
 				context.depsDumpFile = depsDumpFile.empty() ? nullptr : depsDumpFile.c_str();
 				context.maxEdges = maxEdges;
 				context.skipEdges = skipEdges;
-				context.depsLog = &depsLog;
 
 				u64 enqueueOnlyStart = GetTime();
 				if (!EnqueueCommands(context))

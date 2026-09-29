@@ -191,7 +191,7 @@ namespace uba
 					u32 checksum;
 					memcpy(&checksum, p + 4 + paddedLen, 4);
 					u32 pathId = ~checksum;
-					m_pathIds.emplace(TString(absKey.data, absKey.count), pathId);
+					m_pathIds.emplace(CaseInsensitiveFs ? ToStringKeyLower(absKey) : ToStringKey(absKey), pathId);
 					if (pathId + 1 > m_nextPathId)
 						m_nextPathId = pathId + 1;
 
@@ -251,16 +251,16 @@ namespace uba
 
 	u32 NinjaDepsLog::GetOrAddPath(StringView absPath)
 	{
+		StringKey key = CaseInsensitiveFs ? ToStringKeyLower(absPath) : ToStringKey(absPath);
 		{
 			SCOPED_READ_LOCK(m_pathLock, rl);
-			auto it = m_pathIds.find(TString(absPath.data, absPath.count));
+			auto it = m_pathIds.find(key);
 			if (it != m_pathIds.end())
 				return it->second;
 		}
 
 		SCOPED_WRITE_LOCK(m_pathLock, wl);
 
-		TString key(absPath.data, absPath.count);
 		auto it = m_pathIds.find(key);
 		if (it != m_pathIds.end())
 			return it->second;
@@ -303,7 +303,7 @@ namespace uba
 		u32 checksum = ~id;
 		memcpy(p, &checksum, 4);
 
-		m_pathIds.emplace(std::move(key), id);
+		m_pathIds.emplace(key, id);
 		return id;
 	}
 
@@ -320,135 +320,6 @@ namespace uba
 		clock_gettime(CLOCK_REALTIME, &ts);
 		return u64(ts.tv_sec) * 10'000'000ull + u64(ts.tv_nsec / 100);
 #endif
-	}
-
-	void NinjaDepsLog::RegisterStaticOutput(StringView absPath)
-	{
-		if (absPath.count == 0)
-			return;
-
-		StringBuffer<MaxPath> path;
-		path.Append(absPath.data, absPath.count);
-		NormalizePathForKey(path);
-
-		SCOPED_WRITE_LOCK(m_outputKeysLock, wl);
-		m_outputKeys.emplace(path.data, path.count);
-	}
-
-	void NinjaDepsLog::FilterDepsForOutputs(Logger& logger)
-	{
-		if (m_outputKeys.empty() || m_depsBuf.empty())
-			return;
-
-		u32 maxId = m_nextPathId;
-		Vector<u8> isOutput;
-		isOutput.resize(maxId, 0);
-		u64 outputPathCount = 0;
-		{
-			SCOPED_READ_LOCK(m_outputKeysLock, rl);
-			SCOPED_READ_LOCK(m_pathLock, pl);
-			for (auto& kv : m_pathIds)
-			{
-				if (m_outputKeys.find(kv.first) != m_outputKeys.end())
-				{
-					if (kv.second < maxId)
-						isOutput[kv.second] = 1;
-					++outputPathCount;
-				}
-			}
-		}
-
-		if (outputPathCount == 0)
-			return;
-
-		Vector<u8> newDepsBuf;
-		newDepsBuf.reserve(m_depsBuf.size());
-
-		u64 totalDropped = 0;
-		Vector<u32> kept;
-		const u8* p   = m_depsBuf.data();
-		const u8* end = p + m_depsBuf.size();
-		while (p + 4 <= end)
-		{
-			u32 sizeWithFlag;
-			memcpy(&sizeWithFlag, p, 4);
-			u32 recordSize = sizeWithFlag & ~kDepsMask;
-			if (p + 4 + recordSize > end)
-				break;
-
-			if ((sizeWithFlag & kDepsMask) == 0 || recordSize < 12 || (recordSize & 3) != 0)
-			{
-				u64 off = newDepsBuf.size();
-				newDepsBuf.resize(off + 4 + recordSize);
-				memcpy(newDepsBuf.data() + off, p, 4 + recordSize);
-				p += 4 + recordSize;
-				continue;
-			}
-
-			u32 depCount = (recordSize - 12) / 4;
-			kept.clear();
-			kept.reserve(depCount);
-			for (u32 i = 0; i < depCount; ++i)
-			{
-				u32 depId;
-				memcpy(&depId, p + 4 + 12 + i*4, 4);
-				if (depId < maxId && isOutput[depId])
-				{
-					++totalDropped;
-					continue;
-				}
-				kept.push_back(depId);
-			}
-
-			u32 keptCount = u32(kept.size());
-			u32 newRecordSize = 12 + 4 * keptCount;
-			u32 newSizeWithFlag = newRecordSize | kDepsMask;
-			u64 off = newDepsBuf.size();
-			newDepsBuf.resize(off + 4 + newRecordSize);
-			u8* w = newDepsBuf.data() + off;
-			memcpy(w, &newSizeWithFlag, 4);  w += 4;
-			memcpy(w, p + 4,  12);           w += 12; // outId + mtimeLo + mtimeHi
-			if (keptCount)
-				memcpy(w, kept.data(), 4 * keptCount);
-
-			p += 4 + recordSize;
-		}
-
-		logger.Detail(TC("NinjaDepsLog: Save-time filter dropped %llu output-as-dep refs (%llu paths flagged)"),
-			(unsigned long long)totalDropped, (unsigned long long)outputPathCount);
-
-		m_depsBuf = std::move(newDepsBuf);
-	}
-
-	void NinjaDepsLog::RegisterOutputs(Logger& logger, const ProcessHandle& handle)
-	{
-		const auto& trackedOutputs = handle.GetTrackedOutputs();
-		if (trackedOutputs.empty())
-			return;
-
-		// Stage lowercased keys outside the lock; only the merge runs contended.
-		Vector<TString> localKeys;
-		{
-			BinaryReader r(trackedOutputs.data(), 0, trackedOutputs.size());
-			StringBuffer<MaxPath> outPath;
-			while (r.GetLeft())
-			{
-				outPath.Clear();
-				if (!ReadTrackedPath(logger, r, outPath, handle, TC("outputs")))
-					return;
-				if (!outPath.count)
-					continue;
-				NormalizePathForKey(outPath);
-				localKeys.emplace_back(outPath.data, outPath.count);
-			}
-		}
-
-		if (localKeys.empty())
-			return;
-
-		SCOPED_WRITE_LOCK(m_outputKeysLock, wl);
-		for (auto& k : localKeys)
-			m_outputKeys.emplace(std::move(k));
 	}
 
 	bool NinjaDepsLog::ReadTrackedPath(Logger& logger, BinaryReader& reader, StringBufferBase& path,
@@ -506,13 +377,25 @@ namespace uba
 				mtime64 = fbi.lastWriteTime;
 		}
 
-		// Filter inputs against cross-edge written-set. Producer-before-consumer
-		// is guaranteed: RegisterOutputs runs synchronously in the exit callback
-		// before the consumer can be dispatched.
+		// A tool can read an existing output before updating it (for example touch).
+		// Exclude this action's outputs, while retaining reads of other actions' outputs.
+		UnorderedSet<StringKey> ownOutputs;
+		ownOutputs.emplace(CaseInsensitiveFs ? ToStringKeyLower(firstOutput) : ToStringKey(firstOutput));
+		if (!trackedOutputs.empty())
+		{
+			BinaryReader reader(trackedOutputs.data(), 0, trackedOutputs.size());
+			StringBuffer<MaxPath> path;
+			while (reader.GetLeft())
+			{
+				path.Clear();
+				if (!ReadTrackedPath(logger, reader, path, handle, TC("outputs"))) return;
+				ownOutputs.emplace(CaseInsensitiveFs ? ToStringKeyLower(path) : ToStringKey(path));
+			}
+		}
+
 		Vector<u32> depIds;
 		if (!trackedInputs.empty())
 		{
-			SCOPED_READ_LOCK(m_outputKeysLock, rl);
 			BinaryReader r(trackedInputs.data(), 0, trackedInputs.size());
 			StringBuffer<MaxPath> depPath;
 			depIds.reserve(128);
@@ -524,8 +407,7 @@ namespace uba
 				if (!depPath.count)
 					continue;
 				NormalizePathForKey(depPath);
-				if (m_outputKeys.find(TString(depPath.data, depPath.count)) != m_outputKeys.end())
-					continue;
+				if (ownOutputs.find(ToStringKey(depPath)) != ownOutputs.end()) continue;
 				if (IsTransientDep(depPath.data, depPath.count))
 					continue;
 				depIds.push_back(GetOrAddPath(StringView(depPath.data, depPath.count)));
@@ -742,12 +624,6 @@ namespace uba
 	{
 		if (HasErrors())
 			return false;
-
-		// Drop output-as-dep refs that slipped past RecordResult's per-call
-		// filter (path-form mismatch between producer's trackedOutputs and
-		// consumer's trackedInputs, etc.). m_outputKeys is fully populated by
-		// save time via parse-time RegisterStaticOutput + runtime RegisterOutputs.
-		FilterDepsForOutputs(logger);
 
 		u64 depsBefore = m_depsBuf.size();
 		u64 logBefore  = m_logBuf.size();

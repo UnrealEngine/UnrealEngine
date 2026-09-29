@@ -211,5 +211,181 @@ namespace uba
 		});
 	}
 
+
+	static bool CheckNinjaContents(NinjaFixture& f, const char* name, const char* expected)
+	{
+		auto& logger = f.logger;
+		TString text;
+		CHECK_TRUE(f.Read(name, text));
+		CHECK_TRUEF(text == expected, TC("Unexpected contents of %s: %s"), name, text.c_str());
+		return true;
+	}
+
+	static bool CheckNinjaNoop(NinjaFixture& f)
+	{
+		auto& logger = f.logger;
+		CHECK_TRUE(f.Run("-stop-on-error"));
+		CHECK_TRUEF(ToView(f.output).Contains(TCV("Total processed: 0 ")), TC("Expected no work: %s"), f.output.c_str());
+		return true;
+	}
+
+	UBA_TEST(NinjaBehavior, GeneratedOrderOnly)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("input", TCV("first")));
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule generate\n  command = cat input > generated.h\n"
+				"rule consume\n  command = cat generated.h > output\n"
+				"build generated.h: generate input\nbuild output: consume || generated.h\nbuild all: phony output\n")));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaContents(f, "output", "first"));
+			CHECK_TRUE(CheckNinjaNoop(f));
+			CHECK_TRUE(f.Write("input", TCV("second")));
+			TString oldLog, oldDeps, nextLog, nextDeps;
+			CHECK_TRUE(f.Read(".ninja_log", oldLog) && f.Read(".ninja_deps", oldDeps));
+			CHECK_TRUE(f.Run("-n -v"));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("cat input")) && ToView(f.output).Contains(TCV("cat generated.h")));
+			CHECK_TRUE(f.Read(".ninja_log", nextLog) && f.Read(".ninja_deps", nextDeps));
+			CHECK_TRUE(oldLog == nextLog && oldDeps == nextDeps && CheckNinjaContents(f, "output", "first"));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaContents(f, "output", "second"));
+			CHECK_TRUE(CheckNinjaNoop(f));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("generated.h")).data));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaContents(f, "generated.h", "second"));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("Total processed: 2 ")));
+			CHECK_TRUE(CheckNinjaNoop(f));
+			return true;
+		});
+	}
+
+	UBA_TEST(NinjaBehavior, GeneratedChain)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("input", TCV("first")));
+			auto manifest = [&](bool bootstrap, bool cycle)
+			{
+				TString text = "rule generate\n  command = sleep 0.1; cat input > generated.h && touch stamp\nrule middle\n  command = cat \"";
+				text += f.dir.data;
+				text += "./generated.h\" > middle.h\nrule consume\n  command = cat ./middle.h > $out\nbuild stamp | generated.h: generate input";
+				if (cycle) text += " output0";
+				text += "\nbuild middle.h: middle";
+				if (bootstrap) text += " || generated.h";
+				for (u32 i = 0; i != 8; ++i)
+				{
+					StringBuffer<> edge;
+					edge.Appendf(TC("\nbuild output%u: consume%s"), i, bootstrap ? " || middle.h" : "");
+					text += edge.data;
+				}
+				text += "\nbuild all: phony output0 output1 output2 output3 output4 output5 output6 output7\n";
+				return f.Write("build.ninja", ToView(text));
+			};
+			auto check = [&](const char* expected)
+			{
+				CHECK_TRUE(CheckNinjaContents(f, "generated.h", expected) && CheckNinjaContents(f, "middle.h", expected));
+				for (u32 i = 0; i != 8; ++i)
+				{
+					StringBuffer<> name;
+					name.Appendf(TC("output%u"), i);
+					CHECK_TRUE(CheckNinjaContents(f, name.data, expected));
+				}
+				return true;
+			};
+			CHECK_TRUE(manifest(true, false) && f.Run("-stop-on-error") && check("first"));
+			CHECK_TRUE(manifest(false, false) && CheckNinjaNoop(f));
+			CHECK_TRUE(f.Write("input", TCV("second")));
+			CHECK_TRUE(f.Run("-stop-on-error") && check("second") && CheckNinjaNoop(f));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("generated.h")).data));
+			CHECK_TRUE(f.Write("input", TCV("third")));
+			CHECK_TRUE(f.Run("-stop-on-error") && check("third") && CheckNinjaNoop(f));
+			TString log, deps, nextLog, nextDeps;
+			CHECK_TRUE(f.Read(".ninja_log", log) && f.Read(".ninja_deps", deps));
+			CHECK_TRUE(manifest(false, true) && f.Run("-stop-on-error", false));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("Dependency cycle")) && check("third"));
+			CHECK_TRUE(f.Run("-rebuild -stop-on-error", false));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("Dependency cycle")) && check("third"));
+			CHECK_TRUE(f.Read(".ninja_log", nextLog) && f.Read(".ninja_deps", nextDeps));
+			CHECK_TRUE(log == nextLog && deps == nextDeps);
+			return true;
+		});
+	}
+
+	// Seed standard Ninja v4 records to cover imported logs and multiple records
+	// for an edge's outputs, independently of which outputs UBA records itself.
+	static bool WriteNinjaDeps(NinjaFixture& f, const Vector<TString>& paths, const Vector<Vector<u32>>& records)
+	{
+		u8 data[4096];
+		BinaryWriter writer(data, 0, sizeof(data));
+		writer.WriteBytes("# ninjadeps\n", 12); writer.WriteU32(4);
+		for (u32 id = 0; id != paths.size(); ++id)
+		{
+			const auto& path = paths[id];
+			u32 len = u32(path.size()), padded = (len + 3) & ~3u;
+			writer.WriteU32(padded + 4); writer.WriteBytes(path.data(), len);
+			for (u32 i = len; i < padded; ++i) writer.WriteByte(0);
+			writer.WriteU32(~id);
+		}
+		for (const auto& ids : records)
+		{
+			writer.WriteU32(0x80000000 | (8 + u32(ids.size()) * 4));
+			writer.WriteU32(ids[0]); writer.WriteU64(0);
+			for (u32 i = 1; i != ids.size(); ++i) writer.WriteU32(ids[i]);
+		}
+		return f.Write(".ninja_deps", StringView((const char*)data, u32(writer.GetPosition())));
+	}
+
+	static bool TestNinjaImportedDeps(LoggerWithWriter& logger, const StringBufferBase& testRootDir, u32 scenario)
+	{
+		return RunLocal(logger, testRootDir, [=](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			const char* manifest =
+				"rule first\n  command = printf first > first\nrule second\n  command = printf second > second\n"
+				"rule consume\n  command = cat first second > left && cp left right\n"
+				"build first: first\nbuild second: second\nbuild left | right: consume\nbuild all: phony left\n";
+			Vector<TString> paths = {"left", "right", "first", "second"};
+			Vector<Vector<u32>> records = {{0, 2}, {1, 3}};
+			if (scenario == 1) records = {{0, 2, 2, 0, 1, 3}}; // duplicates and own outputs
+			if (scenario == 2)
+			{
+				paths[0] = TString(f.dir.data) + "./left";
+				paths[2] = "./first";
+				paths[3] = TString(f.dir.data) + "second";
+			}
+			if (scenario == 3) records = {{0, 2}, {2, 0}}; // selected discovered cycle
+			if (scenario == 4)
+			{
+				manifest = "rule write\n  command = printf independent > result\nbuild first: write\nbuild second: write\nbuild result: write\nbuild all: phony result\n";
+				records = {{2, 3}, {3, 2}}; // cycle outside the requested target
+			}
+			if (scenario == 5 || scenario == 6)
+			{
+				manifest = scenario == 5 ?
+					"target = first\nrule first\n  command = printf first > first\nrule second\n  command = printf second > second\nrule consume\n  command = cat first second > left && cp left right\nbuild $target: first\nbuild second: second\nbuild left | right: consume\nbuild all: phony left\n" :
+					"rule first\n  command = printf first > 'first$$keep'\nrule second\n  command = printf second > second\nrule consume\n  command = cat 'first$$keep' second > left && cp left right\nbuild first$$keep: first\nbuild second: second\nbuild left | right: consume\nbuild all: phony left\n";
+				if (scenario == 6) paths[2] = "first$keep";
+			}
+			CHECK_TRUE(f.Write("build.ninja", ToView(manifest)) && WriteNinjaDeps(f, paths, records));
+			CHECK_TRUE(f.Run("-n -no-up-to-date -v", scenario != 3));
+			if (scenario == 3) CHECK_TRUE(ToView(f.output).Contains(TCV("Dependency cycle")));
+			else if (scenario == 4) CHECK_TRUE(ToView(f.output).Contains(TCV("printf independent")));
+			else
+			{
+				CHECK_TRUEF(ToView(f.output).Contains(TCV("printf first")) && ToView(f.output).Contains(TCV("printf second")), TC("Missing discovered producer: %s"), f.output.c_str());
+				CHECK_TRUE(f.Run("-stop-on-error -no-up-to-date"));
+				CHECK_TRUE(CheckNinjaContents(f, "left", "firstsecond") && CheckNinjaContents(f, "right", "firstsecond"));
+			}
+			return true;
+		});
+	}
+
+	UBA_TEST(NinjaBehavior, GeneratedMultiOutput) { return TestNinjaImportedDeps(logger, testRootDir, 0); }
+	UBA_TEST(NinjaBehavior, GeneratedDuplicateSelf) { return TestNinjaImportedDeps(logger, testRootDir, 1); }
+	UBA_TEST(NinjaBehavior, GeneratedAliases) { return TestNinjaImportedDeps(logger, testRootDir, 2); }
+	UBA_TEST(NinjaBehavior, GeneratedCycle) { return TestNinjaImportedDeps(logger, testRootDir, 3); }
+	UBA_TEST(NinjaBehavior, GeneratedUnselectedCycle) { return TestNinjaImportedDeps(logger, testRootDir, 4); }
+	UBA_TEST(NinjaBehavior, GeneratedVariables) { return TestNinjaImportedDeps(logger, testRootDir, 5); }
+	UBA_TEST(NinjaBehavior, GeneratedLiteralDollar) { return TestNinjaImportedDeps(logger, testRootDir, 6); }
 }
 #endif

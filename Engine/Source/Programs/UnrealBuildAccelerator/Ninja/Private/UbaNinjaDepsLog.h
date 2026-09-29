@@ -74,22 +74,7 @@ namespace uba
 		// Paths in records are relative to workingDir, not the log directory.
 		void Init(StringView workingDir, StringView ninjaDir, u64 buildStartTime);
 
-		// Add handle.GetTrackedOutputs() to cross-edge written-set. MUST be
-		// called synchronously from the exit callback before any async
-		// RecordResult dispatch — producer-before-consumer ordering relies on it.
-		void RegisterOutputs(Logger& logger, const ProcessHandle& handle);
-
 		bool HasErrors() const { return m_recordingFailed.load(std::memory_order_acquire); }
-
-		// Register one statically-declared edge output (absolute path) into the
-		// cross-edge set. Called from EnqueueCommands BEFORE any edge runs, so
-		// the set is complete the moment RecordResult executes — independent of
-		// run order, cache state, or partial-build failures.
-		void RegisterStaticOutput(StringView absPath);
-
-		// Walk kept deps records and drop dep_ids whose path is in m_outputKeys.
-		// Belt-and-braces for anything that slipped past the per-call filter.
-		void FilterDepsForOutputs(Logger& logger);
 
 		// Record deps + timing for a successful process (exit code == 0).
 		// primaryOutputAbsPath, when non-null, is the edge's declared primary
@@ -124,7 +109,7 @@ namespace uba
 		// Path records appended to m_pathBuf under write lock BEFORE id is
 		// inserted into m_pathIds — any reader observing the id sees the record.
 		ReaderWriterLock  m_pathLock;
-		UnorderedMap<TString, u32> m_pathIds;
+		UnorderedMap<StringKey, u32> m_pathIds;
 		Vector<u8>        m_pathBuf;
 		u32               m_nextPathId = 0;
 
@@ -133,12 +118,6 @@ namespace uba
 
 		ReaderWriterLock  m_logLock;
 		Vector<u8>        m_logBuf;
-
-		// Absolute paths (lowercased on case-insensitive FS) of every file any
-		// edge in this build produces. RecordResult consults this to drop
-		// intermediate-artifact inputs (*.mojom-shared.h etc.).
-		ReaderWriterLock        m_outputKeysLock;
-		UnorderedSet<TString>   m_outputKeys;
 
 		u64               m_buildStart = 0;
 	};
