@@ -2,10 +2,13 @@
 
 #include "EnhancedPlayerInputAsyncMirror.h"
 
+#include "DeepCopyPtrArray.h"
 #include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputLibrary.h"
 #include "EnhancedInputModule.h"
 #include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "InputTriggers.h"
 
 void IEnhancedPlayerInputAsyncMirror::MirrorFromAuthoritative(const UEnhancedPlayerInput* SourcePlayerInput, UEnhancedInputUserSettings* UserSettings)
 {
@@ -55,7 +58,7 @@ void IEnhancedPlayerInputAsyncMirror::MirrorFromAuthoritative(const UEnhancedPla
 		MirroredContexts.Num(), *GetNameSafe(SourcePlayerInput), MirrorPlayerInput.GetEnhancedActionMappings().Num(), *MirrorPlayerInput.GetClass()->GetName());
 }
 
-void IEnhancedPlayerInputAsyncMirror::StartContinuousInjection(const UInputAction* Action, const FInputActionValue& Value)
+void IEnhancedPlayerInputAsyncMirror::StartContinuousInjection(const UInputAction* Action, const FInputActionValue& Value, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers)
 {
 	if (Action == nullptr)
 	{
@@ -64,8 +67,18 @@ void IEnhancedPlayerInputAsyncMirror::StartContinuousInjection(const UInputActio
 
 	FInjectedInput& Injection = GetContinuousInjectionStorage().FindOrAdd(Action);
 	Injection.RawValue = Value;
+	UE::EnhancedInput::Private::DeepCopyPtrArray<UInputModifier>(Modifiers, Injection.Modifiers);
+	UE::EnhancedInput::Private::DeepCopyPtrArray<UInputTrigger>(Triggers, Injection.Triggers);
 
 	CastChecked<UEnhancedPlayerInput>(this)->FindOrAddActionEventData(Action);
+}
+
+void IEnhancedPlayerInputAsyncMirror::UpdateContinuousInjectionValue(const UInputAction* Action, const FInputActionValue& Value)
+{
+	if (FInjectedInput* Injection = GetContinuousInjectionStorage().Find(Action))
+	{
+		Injection->RawValue = Value;
+	}
 }
 
 void IEnhancedPlayerInputAsyncMirror::StopContinuousInjection(const UInputAction* Action)

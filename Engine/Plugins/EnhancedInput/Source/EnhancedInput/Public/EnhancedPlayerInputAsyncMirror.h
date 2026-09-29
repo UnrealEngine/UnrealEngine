@@ -11,6 +11,8 @@
 
 class UEnhancedInputUserSettings;
 class UInputAction;
+class UInputModifier;
+class UInputTrigger;
 struct FInputActionValue;
 
 UINTERFACE(MinimalAPI, Experimental, meta = (CannotImplementInterfaceInBlueprint))
@@ -39,13 +41,19 @@ public:
 	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
 	UE_API virtual void MirrorFromAuthoritative(const UEnhancedPlayerInput* SourcePlayerInput, UEnhancedInputUserSettings* UserSettings);
 
-	// TODO_BH: Better async input thread injection.
-	// Right now if you inject input from enhanced input it wont make it here to phyics.
-	// We could enforce that you have to call the physics input subsystem to do that if you want it too,
-	// but this feels like a bug factory for users and is something I'd like to improve.
-
+	/**
+	 * Start (or restart) injecting an action every async evaluation. The modifiers and triggers are
+	 * duplicated so the mirror owns its own stateful instances, which the async thread evaluates
+	 * independently of the authoritative subsystem's copies.
+	 * Game thread, synchronized by the owning listener against the async evaluation.
+	 */
 	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
-	UE_API virtual void StartContinuousInjection(const UInputAction* Action, const FInputActionValue& Value);
+	UE_API virtual void StartContinuousInjection(const UInputAction* Action, const FInputActionValue& Value, const TArray<UInputModifier*>& Modifiers = {}, const TArray<UInputTrigger*>& Triggers = {});
+
+	/** Change the raw value of an active injection, preserving its modifier/trigger state. No-op if the action isn't being injected. */
+	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
+	UE_API virtual void UpdateContinuousInjectionValue(const UInputAction* Action, const FInputActionValue& Value);
+
 	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
 	UE_API virtual void StopContinuousInjection(const UInputAction* Action);
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EnhancedPlayerInput.h"
 #include "InputActionValue.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -72,6 +73,14 @@ struct FPhysicsInputRegistration
 	/** Player controller currently carrying this registration's components (game-thread fallback route). */
 	TWeakObjectPtr<APlayerController> ForwardedToController;
 
+	/**
+	 * Source's continuous injections as of the last sync (shallow copies). Holding the source's own
+	 * modifier/trigger instances is how the sync tells a restarted injection (new instances, mirror
+	 * re-duplicates them) from a value update (mirror keeps its trigger state).
+	 */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<const UInputAction>, FInjectedInput> MirroredInjections;
+
 	/** Set when the authoritative subsystem rebuilt its mappings; consumed by the next tick's mirror pass. */
 	bool bMirrorPending = false;
 };
@@ -94,6 +103,8 @@ struct FPhysicsInputRegistration
  * - You utilize the normal Enhanced Input local player subsystem to add/remove mapping contexts, set input modes,
  *   etc. Each time you rebuild control mappings, the game thread will sync with physics thread and mirror any mappings
  *   so that they are processed correctly.
+ * - Continuous input injections (StartContinuousInputInjectionForAction etc.) on the registered subsystem are
+ *   mirrored every tick too, so touch controls and other injected input reach physics-thread bindings.
  *
  * Note: This requires that the input thread be enabled (input.UseInputThread 1) to function.
  */
@@ -157,6 +168,13 @@ public:
 	 */
 	PHYSICSASYNCINPUT_API void PopInputComponent(UEnhancedInputComponent* Component);
 	
+	/**
+	 * Continuous injections made on a registered Enhanced Input subsystem are mirrored to the physics
+	 * thread automatically, so callers can inject through that subsystem as usual. These forward to it
+	 * and mirror immediately, saving the wait for the next tick's sync.
+	 *
+	 * Game thread.
+	 */
 	PHYSICSASYNCINPUT_API void StartContinuousInputInjectionForAction(const UInputAction* Action, FInputActionValue RawValue, UEnhancedInputLocalPlayerSubsystem* ForPlayer = nullptr);
 	PHYSICSASYNCINPUT_API void StopContinuousInputInjectionForAction(const UInputAction* Action, UEnhancedInputLocalPlayerSubsystem* ForPlayer = nullptr);
 
@@ -209,6 +227,9 @@ private:
 
 	/** Rebuilds the raw component stack the physics thread evaluates. Caller holds the evaluation lock. */
 	void RebuildStackSnapshot(FPhysicsInputRegistration& Registration);
+
+	/** Brings the mirror's continuous injections in line with its source subsystem's. Caller holds the evaluation lock. */
+	void SyncContinuousInjections(FPhysicsInputRegistration& Registration);
 
 	/** Bound to every registered subsystem's ControlMappingsRebuiltDelegate (marks all registrations pending). */
 	UFUNCTION()

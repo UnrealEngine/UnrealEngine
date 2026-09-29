@@ -246,7 +246,13 @@ public:
 	 * Determines if there is a continuous input injection for the given action.
 	 */
 	UE_API bool HasContinuousInputInjectionForAction(const UInputAction* Action) const;
-	
+
+	/**
+	 * The continuous input injections currently active on this subsystem, keyed by action. Lets async
+	 * input mirrors (see IEnhancedPlayerInputAsyncMirror) replay the same injections off the game thread.
+	 */
+	UE_API const TMap<TObjectPtr<const UInputAction>, FInjectedInput>& GetActiveContinuousInputInjections() const;
+
 	/**
 	 * Remove all applied mapping contexts.
 	 */

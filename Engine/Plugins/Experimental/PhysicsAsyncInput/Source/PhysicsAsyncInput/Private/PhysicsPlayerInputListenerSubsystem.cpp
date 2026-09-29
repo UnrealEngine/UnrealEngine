@@ -277,6 +277,7 @@ void UPhysicsPlayerInputListenerSubsystem::RegisterEnhancedInputSubsystem(UEnhan
 
 		// Initial mirror so input flows without waiting for the source's next rebuild.
 		Registration.Mirror->MirrorFromAuthoritative(Subsystem->GetPlayerInput(), Subsystem->GetUserSettings());
+		SyncContinuousInjections(Registration);
 
 		if (bPhysicsRouteActive)
 		{
@@ -402,28 +403,35 @@ void UPhysicsPlayerInputListenerSubsystem::StartContinuousInputInjectionForActio
 {
 	check(IsInGameThread());
 
-	if (FPhysicsInputRegistration* Registration = ResolveTargetRegistration(ForPlayer))
+	FPhysicsInputRegistration* Registration = ResolveTargetRegistration(ForPlayer);
+	UEnhancedInputLocalPlayerSubsystem* Source = Registration ? Registration->Source.Get() : nullptr;
+	if (Source == nullptr)
 	{
-		FScopeLock Lock(&ThreadState->EvaluationLock);
-		if (Registration->Mirror != nullptr)
-		{
-			Registration->Mirror->StartContinuousInjection(Action, RawValue);
-		}
+		return;
 	}
+
+	// The source stays the single owner of the injection so the game-thread route sees it as well.
+	Source->StartContinuousInputInjectionForAction(Action, RawValue, {}, {});
+
+	FScopeLock Lock(&ThreadState->EvaluationLock);
+	SyncContinuousInjections(*Registration);
 }
 
 void UPhysicsPlayerInputListenerSubsystem::StopContinuousInputInjectionForAction(const UInputAction* Action, UEnhancedInputLocalPlayerSubsystem* ForPlayer)
 {
 	check(IsInGameThread());
 
-	if (FPhysicsInputRegistration* Registration = ResolveTargetRegistration(ForPlayer))
+	FPhysicsInputRegistration* Registration = ResolveTargetRegistration(ForPlayer);
+	UEnhancedInputLocalPlayerSubsystem* Source = Registration ? Registration->Source.Get() : nullptr;
+	if (Source == nullptr)
 	{
-		FScopeLock Lock(&ThreadState->EvaluationLock);
-		if (Registration->Mirror != nullptr)
-		{
-			Registration->Mirror->StopContinuousInjection(Action);
-		}
+		return;
 	}
+
+	Source->StopContinuousInputInjectionForAction(Action);
+
+	FScopeLock Lock(&ThreadState->EvaluationLock);
+	SyncContinuousInjections(*Registration);
 }
 
 uint64 UPhysicsPlayerInputListenerSubsystem::GetLastPressEventCycles() const
@@ -500,6 +508,10 @@ void UPhysicsPlayerInputListenerSubsystem::UpdateRegistrations()
 				Registration.bMirrorPending = false;
 				Registration.Mirror->MirrorFromAuthoritative(Source->GetPlayerInput(), Source->GetUserSettings());
 			}
+
+			// Polled rather than event-driven: the subsystem has no injection-changed hook, and UI
+			// injectors (touch widgets) update values every frame anyway.
+			SyncContinuousInjections(Registration);
 		}
 	}
 }
@@ -522,6 +534,52 @@ void UPhysicsPlayerInputListenerSubsystem::RebuildStackSnapshot(FPhysicsInputReg
 		{
 			return A->Priority < B->Priority;
 		});
+}
+
+void UPhysicsPlayerInputListenerSubsystem::SyncContinuousInjections(FPhysicsInputRegistration& Registration)
+{
+	const UEnhancedInputLocalPlayerSubsystem* Source = Registration.Source.Get();
+	if (Source == nullptr || Registration.Mirror == nullptr)
+	{
+		return;
+	}
+
+	const TMap<TObjectPtr<const UInputAction>, FInjectedInput>& SourceInjections = Source->GetActiveContinuousInputInjections();
+
+	for (auto It = Registration.MirroredInjections.CreateIterator(); It; ++It)
+	{
+		if (!SourceInjections.Contains(It.Key()))
+		{
+			Registration.Mirror->StopContinuousInjection(It.Key());
+			It.RemoveCurrent();
+		}
+	}
+
+	for (const TPair<TObjectPtr<const UInputAction>, FInjectedInput>& SourcePair : SourceInjections)
+	{
+		const UInputAction* Action = SourcePair.Key;
+		if (Action == nullptr)
+		{
+			continue;
+		}
+
+		const FInjectedInput& SourceInjection = SourcePair.Value;
+		FInjectedInput* MirroredInjection = Registration.MirroredInjections.Find(Action);
+
+		// A stop + restart between two syncs leaves the action present both times, but the source
+		// re-instanced its modifiers/triggers; the mirror must reset its trigger state the same way.
+		if (MirroredInjection == nullptr
+			|| MirroredInjection->Modifiers != SourceInjection.Modifiers
+			|| MirroredInjection->Triggers != SourceInjection.Triggers)
+		{
+			Registration.Mirror->StartContinuousInjection(Action, SourceInjection.RawValue, ObjectPtrDecay(SourceInjection.Modifiers), ObjectPtrDecay(SourceInjection.Triggers));
+			Registration.MirroredInjections.Add(Action, SourceInjection);
+		}
+		else
+		{
+			Registration.Mirror->UpdateContinuousInjectionValue(Action, SourceInjection.RawValue);
+		}
+	}
 }
 
 void UPhysicsPlayerInputListenerSubsystem::ReconcileRoute()
