@@ -3,6 +3,7 @@
 #include "UObject/RemoteObjectTransfer.h"
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "UObject/RemoteObjectPrivate.h"
+#include "UObject/RemoteObjectDataFuture.h"
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
@@ -1856,15 +1857,6 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	checkf(RootObject, TEXT("FindMigrationRootForSerialization(%s) returned null"), *GetPathNameSafe(Object));
 	const FRemoteObjectId CanonicalRootObjectId = RootObject->GetRemoteId();
 
-	// Figure out the ownership semantics
-	FUObjectMigrationContext MigrationContext {
-		.ObjectId = ObjectId,
-		.RemoteServerId = DestinationServerId,
-		.OwnerServerId = DestinationServerId,
-		.MigrationSide = EObjectMigrationSide::Send
-	};
-    FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
-	
 	UE_LOGF(LogRemoteObject, Verbose, "TransferObjectOwnershipToRemoteServer %ls (%ls) root %ls (%ls) to %ls",
 		*ObjectId.ToString(),
 		*Object->GetName(),
@@ -1872,11 +1864,22 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 		*RootObject->GetName(),
 		*DestinationServerId.ToString());
 
-	// send the object
-	TArray<UObject*> SentObjects;
-	TSet<UObject*> ReferencedObjects;
-	FRemoteObjectData ObjectData;
-	SerializeObjectData(ObjectData, Object, SentObjects, ReferencedObjects, &MigrationContext);
+	// Figure out the ownership semantics and send the object (through the future API so that the async path can be enabled with ro.AsyncSerializeObjectData)
+	FRemoteObjectDataFuture SerializationFuture = StartSerializingObjectData(Object, FUObjectMigrationContext {
+		.ObjectId = ObjectId,
+		.RemoteServerId = DestinationServerId,
+		.OwnerServerId = DestinationServerId,
+		.MigrationSide = EObjectMigrationSide::Send
+	});
+
+	// The future owns the migration context the objects were serialized with (including the object status cached during serialization)
+	// so use it for the rest of the migration
+	FUObjectMigrationContext& MigrationContext = *SerializationFuture.GetMigrationContext();
+	FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
+
+	TArray<UObject*>& SentObjects = SerializationFuture.GetSerializedObjects();
+	TSet<UObject*>& ReferencedObjects = SerializationFuture.GetReferencedObjects();
+	FRemoteObjectData& ObjectData = SerializationFuture.GetObjectData();
 	MigrationContext.CacheObjectStatus(ObjectData);
 
 	UE_LOGF(LogRemoteObject, VeryVerbose, "TransferObjectOwnershipToRemoteServer %ls serialization complete (%d bytes)",
