@@ -246,7 +246,7 @@ FALVSample SampleAmbientLightingVolumesFromTile(float2 SVPos, float2 ViewRectMin
 #define BRUTEFORCE_ALV_SAMPLING 0
 
 // Position-based ALV instances sampling using a spatial acceleration structure. 
-// Used by Lumen for diffuse only when r.AmbientLightingVolume.EnableForLumen=1.
+// Used by Lumen when r.AmbientLightingVolume.EnableForLumen=1.
 FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition)
 {
 	FALVSample ALVSample = GetDefaultALVSample();

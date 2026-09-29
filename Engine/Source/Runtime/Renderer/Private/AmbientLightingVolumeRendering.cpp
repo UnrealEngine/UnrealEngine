@@ -80,7 +80,7 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDebugWireframeLegend
 
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeEnableForLumen(
 	TEXT("r.AmbientLightingVolume.EnableForLumen"), 0,
-	TEXT("When enabled, Ambient Lighting Volumes also modulate the diffuse sky radiance sampled by Lumen (HW and SW ray tracing). Default disabled."),
+	TEXT("When enabled, Ambient Lighting Volumes also modulate the global illumination contribution evaluated by Lumen (HW and SW ray tracing). Default disabled."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 

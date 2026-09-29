@@ -852,19 +852,25 @@ float3 CalculateLightingAtHit(
 				const float NoV = saturate(dot(-Ray.Direction, Payload.GetWorldNormal()));
 				const float RoughnessSq = LumenMaterial.TopLayerRoughness * LumenMaterial.TopLayerRoughness;
 				const float SpecularOcclusion = GetSpecularOcclusion(NoV, RoughnessSq, 1.0);
-				Radiance += LumenMaterial.TopLayerSpecularColor * SpecularOcclusion * (1.0f - NextReflectionRayAlpha) *
-					CompositeReflectionCapturesAndSkylightTWS(
-						1.0, // CompositeAlpha
-						RayHitTranslatedWorldPosition,
-						R,
-						LumenMaterial.TopLayerRoughness,
-						0.0, // IndirectIrradiance,
-						1.0, // IndirectSpecularOcclusion
-						0.0, // ExtraIndirectSpecular
-						ForwardLightStruct.NumReflectionCaptures,
-						0, // ReflectionCapturesStartIndex
-						0,
-						bSkyLightAffectReflection);
+				float3 HitSpecularLighting = CompositeReflectionCapturesAndSkylightTWS(
+					1.0, // CompositeAlpha
+					RayHitTranslatedWorldPosition,
+					R,
+					LumenMaterial.TopLayerRoughness,
+					0.0, // IndirectIrradiance,
+					1.0, // IndirectSpecularOcclusion
+					0.0, // ExtraIndirectSpecular
+					ForwardLightStruct.NumReflectionCaptures,
+					0, // ReflectionCapturesStartIndex
+					0,
+					bSkyLightAffectReflection);
+
+			#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+				// Ambient lighting volumes: the sky specular seen at the hit point follows the specular tint like the primary view
+				HitSpecularLighting *= SampleAmbientLightingVolumesFromWorld(RayHitTranslatedWorldPosition).SpecularTint;
+			#endif
+
+				Radiance += LumenMaterial.TopLayerSpecularColor * SpecularOcclusion * (1.0f - NextReflectionRayAlpha) * HitSpecularLighting;
 			}
 		}
 		else
@@ -1102,7 +1108,14 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				#endif
 					)
 				{
-					Result.Radiance  += RefractionPathThroughput * ReflectionPathThroughput * EvaluateSkyRadiance(Ray.Direction);
+					float3 SkyRadiance = EvaluateSkyRadiance(Ray.Direction);
+
+				#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+					// Ambient lighting volumes: sky seen through a reflection or refraction bounce follows the specular tint
+					SkyRadiance *= SampleAmbientLightingVolumesFromWorld(Ray.Origin).SpecularTint;
+				#endif
+
+					Result.Radiance += RefractionPathThroughput * ReflectionPathThroughput * SkyRadiance;
 				}
 			#if RECURSIVE_REFRACTION_TRACES
 				bStopRefraction = ReflectionBounceIndex==0 && RefractionIndex > 0; // Stop if this was a refraction event that caused hitting the sky

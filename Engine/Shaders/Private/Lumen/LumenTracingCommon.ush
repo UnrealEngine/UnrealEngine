@@ -95,16 +95,6 @@ float3 EvaluateSkyRadiance(float3 Direction)
 	return SkyRadiance;
 }
 
-float3 EvaluateSkyRadianceWithALVs(float3 Direction, float PrefilterCubemapResolution, float3 TraceTranslatedWorldOrigin)
-{
-	return ApplyAmbientLightingVolumeTintToSkylightWorldQuery(EvaluateSkyRadiance(Direction, PrefilterCubemapResolution), TraceTranslatedWorldOrigin);
-}
-
-float3 EvaluateSkyRadianceWithALVs(float3 Direction, float3 TraceTranslatedWorldOrigin)
-{
-	return ApplyAmbientLightingVolumeTintToSkylightWorldQuery(EvaluateSkyRadiance(Direction), TraceTranslatedWorldOrigin);
-}
-
 void ApplySkylightToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, inout FConeTraceResult TraceResult)
 {
 	TraceResult.Lighting += EvaluateSkyRadiance(ConeDirection, PrefilterCubemapResolution) * TraceResult.Transparency;
