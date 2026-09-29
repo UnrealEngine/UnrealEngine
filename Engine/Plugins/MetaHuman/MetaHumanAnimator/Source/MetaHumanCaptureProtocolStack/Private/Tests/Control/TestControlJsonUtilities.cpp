@@ -94,7 +94,7 @@ bool TMetaHumanControlJsonUtilitiesParseBool::RunTest(const FString& InParameter
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMetaHumanControlJsonUtilitiesParseBoolMissingField, "MetaHumanCaptureProtocolStack.Control.ControlJsonUtilities.ParseString.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TMetaHumanControlJsonUtilitiesParseBoolMissingField, "MetaHumanCaptureProtocolStack.Control.ControlJsonUtilities.ParseBool.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TMetaHumanControlJsonUtilitiesParseBoolMissingField::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyBool");
