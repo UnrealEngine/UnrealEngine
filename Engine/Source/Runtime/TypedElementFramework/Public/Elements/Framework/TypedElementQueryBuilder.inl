@@ -190,9 +190,37 @@ namespace UE::Editor::DataStorage::Queries
 		ParentContext.AddColumns(Row, ColumnTypes);
 	}
 
-	void FQueryContextForwarder::AddColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	void FQueryContextForwarder::AddColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumns)
+	{
+		ParentContext.AddColumns(Row, DataColumns);
+	}
+
+	void FQueryContextForwarder::AddColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumns,
+		TConstArrayView<const UScriptStruct*> ZeroInitializedColumns)
+	{
+		ParentContext.AddColumns(Row, DataColumns, ZeroInitializedColumns);
+	}
+
+	void FQueryContextForwarder::AddColumns(FRowHandleArrayView Rows, TConstArrayView<const UScriptStruct*> ColumnTypes)
 	{
 		ParentContext.AddColumns(Rows, ColumnTypes);
+	}
+
+	void FQueryContextForwarder::AddColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumns)
+	{
+		ParentContext.AddColumns(Rows, DataColumns);
+	}
+
+	void FQueryContextForwarder::AddColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumns,
+		TConstArrayView<const UScriptStruct*> ZeroInitializedColumns)
+	{
+		ParentContext.AddColumns(Rows, DataColumns, ZeroInitializedColumns);
+	}
+
+	void FQueryContextForwarder::AddColumns(TConstArrayView<RowHandle> Rows,
+		TConstArrayView<FDynamicColumnDescription> DynamicColumnDescriptions)
+	{
+		ParentContext.AddColumns(Rows, DynamicColumnDescriptions);
 	}
 
 	void FQueryContextForwarder::RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes)
@@ -200,9 +228,70 @@ namespace UE::Editor::DataStorage::Queries
 		ParentContext.RemoveColumns(Row, ColumnTypes);
 	}
 
+	void FQueryContextForwarder::RemoveColumns(FRowHandleArrayView Rows, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	{
+		ParentContext.RemoveColumns(Rows, ColumnTypes);
+	}
+
 	void FQueryContextForwarder::RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes)
 	{
 		ParentContext.RemoveColumns(Rows, ColumnTypes);
+	}
+
+	void FQueryContextForwarder::AddRemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd,
+		TConstArrayView<const UScriptStruct*> ColumnsToRemove)
+	{
+		ParentContext.AddRemoveColumns(Row, ZeroInitializedColumnsToAdd, ColumnsToRemove);
+	}
+
+	void FQueryContextForwarder::AddRemoveColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumnsToAdd,
+		TConstArrayView<const UScriptStruct*> ColumnsToRemove)
+	{
+		ParentContext.AddRemoveColumns(Row, DataColumnsToAdd, ColumnsToRemove);
+	}
+
+	void FQueryContextForwarder::AddRemoveColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumnsToAdd,
+		TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
+	{
+		ParentContext.AddRemoveColumns(Row, DataColumnsToAdd, ZeroInitializedColumnsToAdd, ColumnsToRemove);
+	}
+
+	void FQueryContextForwarder::AddRemoveColumns(FRowHandleArrayView Rows,
+		TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
+	{
+		ParentContext.AddRemoveColumns(Rows, ZeroInitializedColumnsToAdd, ColumnsToRemove);
+	}
+
+	void FQueryContextForwarder::AddRemoveColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumnsToAdd,
+		TConstArrayView<const UScriptStruct*> ColumnsToRemove)
+	{
+		ParentContext.AddRemoveColumns(Rows, DataColumnsToAdd, ColumnsToRemove);
+	}
+
+	void FQueryContextForwarder::AddRemoveColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumnsToAdd,
+		TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
+	{
+		ParentContext.AddRemoveColumns(Rows, DataColumnsToAdd, ZeroInitializedColumnsToAdd, ColumnsToRemove);
+	}
+
+	FBuilderScope FQueryContextForwarder::CreateBuilderScope(RowHandle Row)
+	{
+		return ParentContext.CreateBuilderScope(Row);
+	}
+
+	FBatchBuilderScope FQueryContextForwarder::CreateBuilderScope(FRowHandleArrayView Rows)
+	{
+		return ParentContext.CreateBuilderScope(Rows);
+	}
+
+	FBuilderScope FQueryContextForwarder::CreateStagedBuilderScope(RowHandle Row)
+	{
+		return ParentContext.CreateStagedBuilderScope(Row);
+	}
+
+	FBatchBuilderScope FQueryContextForwarder::CreateStagedBuilderScope(FRowHandleArrayView Rows)
+	{
+		return ParentContext.CreateStagedBuilderScope(Rows);
 	}
 
 	FQueryResult FQueryContextForwarder::RunQuery(QueryHandle Query)
@@ -1073,8 +1162,6 @@ namespace UE::Editor::DataStorage::Queries
 			}
 			Query.Callback.ExecutionMode = Processor.ExecutionMode;
 			Query.Callback.ExecutionModeResolver = Processor.ExecutionModeResolver;
-
-			Query.bShouldBatchModifications = Processor.bBatchModifications;
 		}
 
 		inline void PrepareForQueryBinding(FQueryDescription& Query, const FObserver& Observer)

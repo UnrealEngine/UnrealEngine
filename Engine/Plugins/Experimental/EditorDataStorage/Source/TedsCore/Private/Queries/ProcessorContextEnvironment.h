@@ -5,6 +5,7 @@
 #include "Elements/Framework/TypedElementQueryContextImplementation.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "TypedElementDatabaseEnvironment.h"
+#include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/QueryContextCapabilities/RowBatch.h"
@@ -61,6 +62,9 @@ namespace UE::Editor::DataStorage::Queries
 	};
 
 	using QueryContext_ProcessorApi = TQueryContextImpl<false, FProcessorContextEnvironment,
+		FColumnManagementContextCapability,
+		FCurrentRowColumnManagementContextCapability,
+		FCurrentBatchColumnManagementContextCapability,
 		FCurrentTableInfoContextCapability,
 		FTableInfoContextCapability,
 		FCurrentRowInfoContextCapability,

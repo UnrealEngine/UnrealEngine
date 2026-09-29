@@ -155,7 +155,7 @@ struct FItemAttributeBaseColumn_Experimental : public FEditorDataStorageColumn
 	TSharedPtr<const UE::Editor::AssetData::FItemAttributeMetadata> AttributeMetadata;
 };
 
-USTRUCT()
+USTRUCT(meta=(EditorDataStorage_DynamicColumnTemplate))
 struct FItemTextAttributeColumn_Experimental : public FItemAttributeBaseColumn_Experimental
 {
 	GENERATED_BODY()

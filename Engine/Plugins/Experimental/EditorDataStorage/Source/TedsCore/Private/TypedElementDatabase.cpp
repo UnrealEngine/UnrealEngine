@@ -25,6 +25,8 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Stats/Stats.h"
 #include "TickTaskManagerInterface.h"
+#include "Queries/DirectContextEnvironment.h"
+#include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementDataStorageProfilingMacros.h"
 #include "TypedElementUtils.h"
@@ -166,7 +168,7 @@ UEditorDataStorage::FActiveCallScope::~FActiveCallScope()
 	// it first would let an FActiveCallScope opened by a command see a count of zero and flush again on scope exit.
 	if (Owner.HasSingleActiveCall())
 	{
-		Owner.Environment->FlushCommands();
+		Owner.Environment->FlushDeferred();
 	}
 	Owner.ActiveCallsCount--;
 }
@@ -706,63 +708,32 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 	}
 }
 
-void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType)
-{
-	if (ColumnType && ActiveEditorEntityManager)
-	{
-		if (IsRowAssigned(Row))
-		{
-			FActiveCallScope Scope(*this);
-			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_AddColumnCommand(*ActiveEditorEntityManager, Row, ColumnType);
-		}
-		else
-		{
-			Environment->GetDirectDeferredCommands().Queue_AddColumnCommand(Row, ColumnType);
-		}
-	}
-}
-
 void UEditorDataStorage::AddColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType,
 	const UE::Editor::DataStorage::ColumnCreationCallbackRef Initializer,
 	UE::Editor::DataStorage::ColumnCopyOrMoveCallback Relocator)
 {
 	if (ActiveEditorEntityManager && UE::Mass::IsA<FMassFragment>(ColumnType))
 	{
-		if (IsRowAssigned(Row))
-		{
-			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-			FStructView Column = ActiveEditorEntityManager->GetFragmentDataStruct(Entity, ColumnType);
-			if (!Column.IsValid())
-			{
-				FActiveCallScope Scope(*this);
-				ActiveEditorEntityManager->AddFragmentToEntity(Entity, ColumnType, Initializer);
-			}
-			else
-			{
-				Initializer(Column.GetMemory(), *ColumnType);
-			}
-		}
-		else
-		{
-			void* Column = Environment->GetDirectDeferredCommands().Queue_AddDataColumnCommandUnitialized(Row, ColumnType, Relocator);
-			Initializer(Column, *ColumnType);
-		}
-	}
-}
+		using namespace UE::Editor::DataStorage;
 
-void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType)
-{
-	if (ColumnType && ActiveEditorEntityManager)
-	{
-		if (IsRowAssigned(Row))
+		// Construct the data into scratch so FColumnCreationInfo can carry it into the capability.
+		// The Relocator acts as both MoveConstructor and CopyConstructor since AddColumnData was
+		// always single-row and makes no distinction between move and copy for deferred transport.
+		void* ScratchData = Environment->GetScratchBuffer().ReserveStruct(*ColumnType);
+		Initializer(ScratchData, *ColumnType);
+
+		FColumnCreationInfo Info
 		{
-			FActiveCallScope Scope(*this);
-			UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_RemoveColumnCommand(*ActiveEditorEntityManager, Row, ColumnType);
-		}
-		else
-		{
-			Environment->GetDirectDeferredCommands().Queue_RemoveColumnCommand(Row, ColumnType);
-		}
+			.ColumnType = ColumnType,
+			.ColumnData = ScratchData,
+			.MoveConstructor = Relocator,
+			.CopyConstructor = Relocator,
+			.bDataSecured = true
+		};
+
+		Queries::FDirectContextEnvironment DirectCallContext(*Environment, *this);
+		Queries::FColumnManagementContextCapability::AddColumns(
+			DirectCallContext, Row, TArrayView<FColumnCreationInfo>(&Info, 1));
 	}
 }
 
@@ -790,31 +761,6 @@ const void* UEditorDataStorage::GetColumnData(UE::Editor::DataStorage::RowHandle
 void* UEditorDataStorage::GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType)
 {
 	return const_cast<void*>(static_cast<const UEditorDataStorage*>(this)->GetColumnData(Row, ColumnType));
-}
-
-void UEditorDataStorage::AddColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns)
-{
-	using namespace UE::Editor::DataStorage;
-	if (ActiveEditorEntityManager)
-	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-		FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
-
-		FMassFragmentBitSet FragmentsToAdd;
-		FMassTagBitSet TagsToAdd;
-		if (Private::ColumnsToBitSets(Columns, FragmentsToAdd, TagsToAdd).MustUpdate())
-		{
-			if (ActiveEditorEntityManager->IsEntityActive(Entity))
-			{
-				FActiveCallScope Scope(*this);
-				Legacy::FCommandBuffer::Execute_AddColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToAdd, TagsToAdd);
-			}
-			else
-			{
-				Environment->GetDirectDeferredCommands().Queue_AddColumnsCommand(Row, FragmentsToAdd, TagsToAdd);
-			}
-		}
-	}
 }
 
 void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue)
@@ -846,129 +792,15 @@ void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, co
 	}
 }
 
-void UEditorDataStorage::RemoveColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns)
-{
-	using namespace UE::Editor::DataStorage;
-
-	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-	if (ActiveEditorEntityManager)
-	{
-		FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
-
-		FMassFragmentBitSet FragmentsToRemove;
-		FMassTagBitSet TagsToRemove;
-		if (Private::ColumnsToBitSets(Columns, FragmentsToRemove, TagsToRemove).MustUpdate())
-		{
-			if (ActiveEditorEntityManager->IsEntityActive(Entity))
-			{
-				FActiveCallScope Scope(*this);
-				Legacy::FCommandBuffer::Execute_RemoveColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToRemove, TagsToRemove);
-			}
-			else
-			{
-				Environment->GetDirectDeferredCommands().Queue_RemoveColumnsCommand(Row, FragmentsToRemove, TagsToRemove);
-			}
-		}
-	}
-}
-
-void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row,
-	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
-{
-	using namespace UE::Editor::DataStorage;
-	if (ActiveEditorEntityManager)
-	{
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-		FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
-
-		FMassFragmentBitSet FragmentsToAdd;
-		FMassTagBitSet TagsToAdd;
-		FMassTagBitSet TagsToRemove;
-		FMassFragmentBitSet FragmentsToRemove;
-
-		bool bMustAddColumns = Private::ColumnsToBitSets(ColumnsToAdd, FragmentsToAdd, TagsToAdd).MustUpdate();
-		bool bMustRemoveColumns = Private::ColumnsToBitSets(ColumnsToRemove, FragmentsToRemove, TagsToRemove).MustUpdate();
-
-		if (ActiveEditorEntityManager->IsEntityActive(Entity))
-		{
-			FActiveCallScope Scope(*this);
-			if (bMustAddColumns)
-			{
-				Legacy::FCommandBuffer::Execute_AddColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToAdd, TagsToAdd);
-			}
-			if (bMustRemoveColumns)
-			{
-				Legacy::FCommandBuffer::Execute_RemoveColumnsCommand(*ActiveEditorEntityManager, Row, FragmentsToRemove, TagsToRemove);
-			}
-		}
-		else
-		{
-			if (bMustAddColumns)
-			{
-				Environment->GetDirectDeferredCommands().Queue_AddColumnsCommand(Row, FragmentsToAdd, TagsToAdd);
-			}
-			if (bMustRemoveColumns)
-			{
-				Environment->GetDirectDeferredCommands().Queue_RemoveColumnsCommand(Row, FragmentsToRemove, TagsToRemove);
-			}
-		}
-	}
-}
-
 void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
 	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
 {
 	using namespace UE::Editor::DataStorage;
-
-	using RowHandleArray = TArray<RowHandle, TInlineAllocator<32>>;
-	using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
-	using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
-	using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
-
-	if (ActiveEditorEntityManager && !Rows.IsEmpty() && (!ColumnsToAdd.IsEmpty() || !ColumnsToRemove.IsEmpty()))
+	if (ActiveEditorEntityManager && Environment)
 	{
-		FMassElementBitSet ElementsToAdd = Private::ColumnsToBitSets(ColumnsToAdd);
-		FMassElementBitSet ElementsToRemove = Private::ColumnsToBitSets(ColumnsToRemove);
-
-		// Sort rows (entities) into to matching table (archetype) bucket. If a row hasn't been constructed yet, but
-		// only reserved, then queue the command for later execution.
-		EntityArchetypeLookup LookupTable;
-		RowHandleArray DelayedRows;
-		for (RowHandle EntityId : Rows)
-		{
-			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId);
-			if (ActiveEditorEntityManager->IsEntityActive(Entity))
-			{
-				FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
-				EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-				EntityCollection.Add(Entity);
-			}
-			else
-			{
-				DelayedRows.Add(EntityId);
-			}
-		}
-
-		if (!LookupTable.IsEmpty())
-		{
-			FActiveCallScope Scope(*this);
-
-			// Construct table (archetype) specific row (entity) collections.
-			ArchetypeEntityArray EntityCollections;
-			EntityCollections.Reserve(LookupTable.Num());
-			for (auto It = LookupTable.CreateConstIterator(); It; ++It)
-			{
-				EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
-			}
-
-			ActiveEditorEntityManager->BatchChangeCompositionForEntities(EntityCollections, ElementsToAdd, ElementsToRemove);
-		}
-
-		if (!DelayedRows.IsEmpty())
-		{
-			Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
-			CommandBuffer.Queue_AddRemoveColumnsCommand(DelayedRows, ElementsToAdd, ElementsToRemove);
-		}
+		Queries::FDirectContextEnvironment DirectCallContext(*Environment, *this);
+		Queries::FColumnManagementContextCapability::AddRemoveColumns(
+			DirectCallContext, FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::None), ColumnsToAdd, ColumnsToRemove);
 	}
 }
 
@@ -2488,10 +2320,10 @@ void UEditorDataStorage::FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase 
 			Environment->GetHierarchicalRelationManager().ProcessRebalancing(*this);
 		}
 
-		// Flush any custom commands that have queued up in between phases. The tick's own active call is deliberately left
+		// Flush the work that was deferred during the phase. The tick's own active call is deliberately left
 		// counted, as clearing it would let an FActiveCallScope opened by a command flush again on scope exit.
 		checkf(HasSingleActiveCall(), TEXT("Phase finalization expected only the tick's own active call."));
-		Environment->FlushCommands();
+		Environment->FlushDeferred();
 	}
 }
 
@@ -2515,6 +2347,10 @@ void UEditorDataStorage::Reset()
 		Environment->GetTableManager().Clear();
 	}
 	
+	// Cleared before the environment is released. These are observing pointers, so a call arriving after this point
+	// faults on a null environment instead of reading one that's been deleted.
+	ContextEnvironment = {};
+
 	checkf(Environment.IsUnique(), TEXT("UEditorDataStorage should hold the last reference to the Environment and be the one to delete it."));
 	Environment.Reset();
 

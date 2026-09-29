@@ -186,6 +186,322 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 CapabilityEnd(TableManagement)
 
 /**
+ * Capability to add and remove columns on rows.
+ */
+CapabilityStart(ColumnManagement, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/** Adds zero-initialized columns to a single row. */
+	Function2(ColumnManagement, void, AddColumns, (RowHandle, Row), (TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+	/** Adds custom-initialized data columns to a single row. */
+	Function2(ColumnManagement, void, AddColumns, (RowHandle, Row), (TArrayView<FColumnCreationInfo>, DataColumns))
+	/** Adds both custom-initialized data columns and zero-initialized columns to a single row. */
+	Function3(ColumnManagement, void, AddColumns, \
+		(RowHandle, Row), \
+		(TArrayView<FColumnCreationInfo>, DataColumns), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+
+	/** Adds zero-initialized columns to multiple rows. */
+	Function2(ColumnManagement, void, AddColumns, \
+		(FRowHandleArrayView, Rows), (TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+	/** Adds custom-initialized data columns to multiple rows. */
+	Function2(ColumnManagement, void, AddColumns, (FRowHandleArrayView, Rows), (TArrayView<FColumnCreationInfo>, DataColumns))
+	/** Adds both custom-initialized data columns and zero-initialized columns to multiple rows. */
+	Function3(ColumnManagement, void, AddColumns, \
+		(FRowHandleArrayView, Rows), \
+		(TArrayView<FColumnCreationInfo>, DataColumns), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+	/** Adds zero-initialized dynamic columns to multiple rows, generating any column type that doesn't exist yet. */
+	Function2(ColumnManagement, void, AddColumns, \
+		(TConstArrayView<RowHandle>, Rows), (TConstArrayView<FDynamicColumnDescription>, DynamicColumnDescriptions))
+
+	/** Removes columns from a single row. */
+	Function2(ColumnManagement, void, RemoveColumns, (RowHandle, Row), (TConstArrayView<const UScriptStruct*>, Columns))
+	/** Removes columns from multiple rows. */
+	Function2(ColumnManagement, void, RemoveColumns, (FRowHandleArrayView, Rows), (TConstArrayView<const UScriptStruct*>, Columns))
+
+	/** Adds zero-initialized columns to and removes columns from a single row in one archetype transition. */
+	Function3(ColumnManagement, void, AddRemoveColumns, \
+		(RowHandle, Row), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds custom-initialized data columns to and removes columns from a single row in one archetype transition. */
+	Function3(ColumnManagement, void, AddRemoveColumns, \
+		(RowHandle, Row), \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds both custom-initialized data columns and zero-initialized columns to, and removes columns from, a single row in one archetype transition. */
+	Function4(ColumnManagement, void, AddRemoveColumns, \
+		(RowHandle, Row), \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+
+	/** Adds zero-initialized columns to and removes columns from multiple rows in one archetype transition. */
+	Function3(ColumnManagement, void, AddRemoveColumns, \
+		(FRowHandleArrayView, Rows), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds custom-initialized data columns to and removes columns from multiple rows in one archetype transition. */
+	Function3(ColumnManagement, void, AddRemoveColumns, \
+		(FRowHandleArrayView, Rows), \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds both custom-initialized data columns and zero-initialized columns to, and removes columns from, multiple rows in one archetype transition. */
+	Function4(ColumnManagement, void, AddRemoveColumns, \
+		(FRowHandleArrayView, Rows), \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+
+	/** Creates a single-row builder scope that dispatches all accumulated ops as one table transition on destruction. */
+	Function1(ColumnManagement, FBuilderScope, CreateBuilderScope, (RowHandle, Row))
+	/**
+	 * Creates a batch builder scope for multiple rows that dispatches all accumulated ops as one table transition on destruction.
+	 * The scope keeps a view of Rows, so they have to outlive it.
+	 */
+	Function1(ColumnManagement, FBatchBuilderScope, CreateBuilderScope, (FRowHandleArrayView, Rows))
+	/** Returns a builder scope for a single row whose ops are staged until the end of the stage:
+	 *  direct call: at the next flush point.
+	 *  processor: at the end of a phase.
+	 *  observer: at the end of the phase when triggered from a processor, or at the end of the
+	 *            initiating call when triggered from a direct call.
+	 *  Ops staged onto the same row from several scopes are merged. A removal beats an add of the same column. Where a column is
+	 *  added with data more than once, the last value staged wins when the scopes run in sequence, and callbacks staging from
+	 *  parallel workers get one of the staged values.
+	 *  Staged ops are applied after every unstaged op from the same stage, so on the same column a staged op
+	 *  wins over an unstaged one regardless of call order.
+	 *  Data columns may be constructed into their rows in parallel when the stage is flushed, so the column's copy
+	 *  constructor, move constructor and destructor must be safe to run off the game thread.
+	 */
+	Function1(ColumnManagement, FBuilderScope, CreateStagedBuilderScope, (RowHandle, Row))
+	/** Returns a builder scope for multiple rows whose ops are staged until the end of the stage. The scope keeps a view of Rows, so
+	 *  they have to outlive it. Ops are applied:
+	 *  direct call: at the next flush point.
+	 *  processor: at the end of a phase.
+	 *  observer: at the end of the phase when triggered from a processor, or at the end of the
+	 *            initiating call when triggered from a direct call.
+	 *  Ops staged onto the same row from several scopes are merged. A removal beats an add of the same column. Where a column is
+	 *  added with data more than once, the last value staged wins when the scopes run in sequence, and callbacks staging from
+	 *  parallel workers get one of the staged values.
+	 *  Staged ops are applied after every unstaged op from the same stage, so on the same column a staged op
+	 *  wins over an unstaged one regardless of call order.
+	 *  Data columns may be constructed into their rows in parallel when the stage is flushed, so the column's copy
+	 *  constructor, move constructor and destructor must be safe to run off the game thread.
+	 */
+	Function1(ColumnManagement, FBatchBuilderScope, CreateStagedBuilderScope, (FRowHandleArrayView, Rows))
+
+#if defined(WithWrappers)
+	/** Adds a single zero-initialized column to the row. */
+	void AddColumn(RowHandle Row, const UScriptStruct* ColumnType)
+	{
+		this->AddColumns(Row, TConstArrayView<const UScriptStruct*>({ColumnType}));
+	}
+
+	/** Adds a single zero-initialized column type to the row. */
+	template<TColumnType ColumnType>
+	void AddColumn(RowHandle Row)
+	{
+		this->AddColumns<ColumnType>(Row);
+	}
+
+	/** Adds a single data column initialized from the provided value. */
+	template<TDataColumnType ColumnType>
+	void AddColumn(RowHandle Row, ColumnType&& Column)
+	{
+		this->ChangeColumns(Row).AddData(Forward<ColumnType>(Column)).Commit();
+	}
+
+	/** Generates and adds a zero-initialized named dynamic column instance to the row. */
+	template<TDynamicColumnTemplate DynamicColumnTemplate>
+	void AddColumn(RowHandle Row, const FName& Identifier)
+	{
+		this->ChangeColumns(Row).template AddZeroed<DynamicColumnTemplate>(Identifier).Commit();
+	}
+
+	/** Generates and adds a named dynamic data column instance initialized from the provided value. */
+	template<TDataDynamicColumnType DynamicColumnTemplate>
+	void AddColumn(RowHandle Row, const FName& Identifier, DynamicColumnTemplate&& TemplateInstance)
+	{
+		this->ChangeColumns(Row).AddData(Identifier, Forward<DynamicColumnTemplate>(TemplateInstance)).Commit();
+	}
+
+	/** Removes a single column from the row. */
+	void RemoveColumn(RowHandle Row, const UScriptStruct* ColumnType)
+	{
+		this->RemoveColumns(Row, TConstArrayView<const UScriptStruct*>({ColumnType}));
+	}
+
+	/** Removes a single column type from the row. */
+	template<TColumnType Column>
+	void RemoveColumn(RowHandle Row)
+	{
+		this->RemoveColumns<Column>(Row);
+	}
+
+	/** Looks up and removes a named dynamic column instance from the row. */
+	template<TDynamicColumnTemplate DynamicColumnTemplate>
+	void RemoveColumn(RowHandle Row, const FName& Identifier)
+	{
+		this->ChangeColumns(Row).template Remove<DynamicColumnTemplate>(Identifier).Commit();
+	}
+
+	/** Zero-initializes all listed column types and adds them to the row. */
+	template<TColumnType... ColumnTypes>
+	void AddColumns(RowHandle Row)
+	{
+		this->AddColumns(Row, TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+
+	/** Zero-initializes all listed column types and adds them to multiple rows. */
+	template<TColumnType... ColumnTypes>
+	void AddColumns(FRowHandleArrayView Rows)
+	{
+		this->AddColumns(Rows, TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+
+	/** Removes all listed column types from the row. */
+	template<TColumnType... ColumnTypes>
+	void RemoveColumns(RowHandle Row)
+	{
+		this->RemoveColumns(Row, TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+
+	/** Removes all listed column types from multiple rows. */
+	template<TColumnType... ColumnTypes>
+	void RemoveColumns(FRowHandleArrayView Rows)
+	{
+		this->RemoveColumns(Rows, TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+
+	/** Returns a fluent builder for adding and removing columns on a single row. End every chain with .Commit(). */
+	[[nodiscard]] auto ChangeColumns(RowHandle Target)
+	{
+		using FBuilder = TColumnOperationBuilder<EColumnOperationFlags::OwnsState, std::remove_reference_t<decltype(*this)>, RowHandle>;
+		return FBuilder{*this, Target};
+	}
+
+	/** Returns a fluent builder for adding and removing columns on multiple rows. End every chain with .Commit(). */
+	[[nodiscard]] auto ChangeColumns(FRowHandleArrayView Target)
+	{
+		using FBuilder = TColumnOperationBuilder<
+			EColumnOperationFlags::OwnsState, std::remove_reference_t<decltype(*this)>, FRowHandleArrayView>;
+		return FBuilder{*this, Target};
+	}
+
+	/** Accumulates into the scope's shared state. The scope decides when the ops are applied, see FBuilderScope. */
+	template<typename TScopeTarget>
+	[[nodiscard]] auto ChangeColumns(TBuilderScopeImpl<TScopeTarget>& Scope)
+	{
+		using FBuilder = TColumnOperationBuilder<EColumnOperationFlags::ScopedBuilder,
+			std::remove_reference_t<decltype(*this)>, TScopeTarget>;
+		return FBuilder{*this, TScopeTarget{}, &Scope.GetSharedState(), &Scope};
+	}
+
+#endif
+CapabilityEnd(ColumnManagement)
+
+/**
+ * Capability to add and remove columns on the current row. Implicit row is extracted from the query
+ * environment via GetCurrentRow().
+ */
+CapabilityStart(CurrentRowColumnManagement, EContextCapabilityFlags::SupportsSingle)
+	/** Adds zero-initialized columns to the current row. */
+	Function1(CurrentRowColumnManagement, void, AddColumnsToCurrentRow, (TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+	/** Adds custom-initialized data columns to the current row. */
+	Function1(CurrentRowColumnManagement, void, AddColumnsToCurrentRow, (TArrayView<FColumnCreationInfo>, DataColumns))
+	/** Adds both custom-initialized data columns and zero-initialized columns to the current row. */
+	Function2(CurrentRowColumnManagement, void, AddColumnsToCurrentRow, \
+		(TArrayView<FColumnCreationInfo>, DataColumns), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+
+	/** Removes columns from the current row. */
+	Function1(CurrentRowColumnManagement, void, RemoveColumnsFromCurrentRow, (TConstArrayView<const UScriptStruct*>, Columns))
+
+	/** Returns a builder scope for the current row. The row is captured at construction; dispatch fires when the scope destructs. */
+	Function0(CurrentRowColumnManagement, FBuilderScope, CreateBuilderScopeForCurrentRow)
+	/** Returns a staged builder scope for the current row. Ops accumulate until phase end; dispatch fires when the scope destructs. */
+	Function0(CurrentRowColumnManagement, FBuilderScope, CreateStagedBuilderScopeForCurrentRow)
+
+	/** Adds zero-initialized columns to and removes columns from the current row in one archetype transition. */
+	Function2(CurrentRowColumnManagement, void, AddRemoveColumnsOnCurrentRow, \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds custom-initialized data columns to and removes columns from the current row in one archetype transition. */
+	Function2(CurrentRowColumnManagement, void, AddRemoveColumnsOnCurrentRow, \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds both custom-initialized data columns and zero-initialized columns to, and removes columns from, the current row in one archetype transition. */
+	Function3(CurrentRowColumnManagement, void, AddRemoveColumnsOnCurrentRow, \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+
+#if defined(WithWrappers)
+	/** Returns a fluent builder for adding and removing columns on the current row. End every chain with .Commit(). */
+	[[nodiscard]] auto ChangeColumnsOnCurrentRow()
+	{
+		using FContextType = std::remove_reference_t<decltype(*this)>;
+		static_assert(
+			requires(FContextType& Context) { Context.ChangeColumns(RowHandle{}); },
+			"ChangeColumnsOnCurrentRow requires the ColumnManagement capability, listed after CurrentRowColumnManagement in the "
+			"context's capabilities.");
+		return this->ChangeColumns(this->GetCurrentRow());
+	}
+#endif
+
+CapabilityEnd(CurrentRowColumnManagement)
+
+/**
+ * Capability to add and remove columns on the rows of the current batch. Implicit row set is extracted
+ * from the query environment via GetBatchRowHandles().
+ */
+CapabilityStart(CurrentBatchColumnManagement, EContextCapabilityFlags::SupportsBatch)
+	/** Adds zero-initialized columns to all rows in the current batch. */
+	Function1(CurrentBatchColumnManagement, void, AddColumnsToCurrentBatch, (TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+	/** Adds custom-initialized data columns to all rows in the current batch. */
+	Function1(CurrentBatchColumnManagement, void, AddColumnsToCurrentBatch, (TArrayView<FColumnCreationInfo>, DataColumns))
+	/** Adds both custom-initialized data columns and zero-initialized columns to all rows in the current batch. */
+	Function2(CurrentBatchColumnManagement, void, AddColumnsToCurrentBatch, \
+		(TArrayView<FColumnCreationInfo>, DataColumns), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumns))
+
+	/** Removes columns from all rows in the current batch. */
+	Function1(CurrentBatchColumnManagement, void, RemoveColumnsFromCurrentBatch, (TConstArrayView<const UScriptStruct*>, Columns))
+
+	/** Returns a builder scope for the current batch. The batch rows are captured at construction; dispatch fires when the scope destructs. */
+	Function0(CurrentBatchColumnManagement, FBatchBuilderScope, CreateBuilderScopeForCurrentBatch)
+	/** Returns a staged builder scope for the current batch. Ops accumulate until phase end; dispatch fires when the scope destructs. */
+	Function0(CurrentBatchColumnManagement, FBatchBuilderScope, CreateStagedBuilderScopeForCurrentBatch)
+
+	/** Adds zero-initialized columns to and removes columns from all rows in the current batch in one archetype transition. */
+	Function2(CurrentBatchColumnManagement, void, AddRemoveColumnsOnCurrentBatch, \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds custom-initialized data columns to and removes columns from all rows in the current batch in one archetype transition. */
+	Function2(CurrentBatchColumnManagement, void, AddRemoveColumnsOnCurrentBatch, \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+	/** Adds both custom-initialized data columns and zero-initialized columns to, and removes columns from, all rows in the current batch in one archetype transition. */
+	Function3(CurrentBatchColumnManagement, void, AddRemoveColumnsOnCurrentBatch, \
+		(TArrayView<FColumnCreationInfo>, DataColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ZeroInitializedColumnsToAdd), \
+		(TConstArrayView<const UScriptStruct*>, ColumnsToRemove))
+
+#if defined(WithWrappers)
+	/** Returns a fluent builder for adding and removing columns on all rows in the current batch. End every chain with .Commit(). */
+	[[nodiscard]] auto ChangeColumnsOnCurrentBatch()
+	{
+		using FContextType = std::remove_reference_t<decltype(*this)>;
+		static_assert(
+			requires(FContextType& Context) { Context.ChangeColumns(FRowHandleArrayView{}); },
+			"ChangeColumnsOnCurrentBatch requires the ColumnManagement capability, listed after CurrentBatchColumnManagement in the "
+			"context's capabilities.");
+		return this->ChangeColumns(this->GetBatchRowHandles());
+	}
+#endif
+
+CapabilityEnd(CurrentBatchColumnManagement)
+
+/**
  * Capability to provide information about the currently active row.
  */
 CapabilityStart(CurrentRowInfo, EContextCapabilityFlags::SupportsSingle)

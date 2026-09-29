@@ -70,6 +70,16 @@ namespace UE::Editor::DataStorage
 		return Queries;
 	}
 
+	Queries::FStagedColumnRegistry& FEnvironment::GetStagedColumnRegistry()
+	{
+		return StagedColumnRegistry;
+	}
+
+	const Queries::FStagedColumnRegistry& FEnvironment::GetStagedColumnRegistry() const
+	{
+		return StagedColumnRegistry;
+	}
+
 	FMementoSystem& FEnvironment::GetMementoSystem()
 	{
 		return MementoSystem;
@@ -160,16 +170,6 @@ namespace UE::Editor::DataStorage
 		return TableManager;
 	}
 
-	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const
-	{
-		return DynamicColumnGenerator.FindByTemplateId(Template, Identifier);
-	}
-
-	const UScriptStruct* FEnvironment::GenerateDynamicColumn(const UScriptStruct& Template, const FName& Identifier)
-	{
-		return DynamicColumnGenerator.GenerateColumn(Template, Identifier).Type;
-	}
-
 	FDynamicColumnGenerator& FEnvironment::GetDynamicColumnGenerator()
 	{
 		return DynamicColumnGenerator;
@@ -190,21 +190,10 @@ namespace UE::Editor::DataStorage
 		return ValueTagManager.GenerateColumnType(Tag);
 	}
 
-	void FEnvironment::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const
-	{
-		DynamicColumnGenerator.ForEachDynamicColumn(Template, [Callback](const FDynamicColumnGeneratorInfo& Info)
-			{
-				if (Info.Type)
-				{
-					Callback(*Info.Type);
-				}
-			});
-	}
-
 	void FEnvironment::NextUpdateCycle()
 	{
 		Queries.UpdateActivatableQueries();
-		FlushCommands();
+		FlushDeferred();
 		ScratchBuffer.BatchDelete();
 
 		UpdateCycleId++;
@@ -221,17 +210,19 @@ namespace UE::Editor::DataStorage
 		ActiveCommandQueue->Append(Commands);
 	}
 
-	void FEnvironment::FlushCommands()
+	void FEnvironment::FlushDeferred()
 	{
 		checkf(IsInGameThread(), TEXT("Flushing is not safe to run concurrently, the double buffer assumes a single flusher."));
-		checkf(!bIsFlushingCommands, TEXT("FlushCommands was re-entered while a flush was already in progress."));
+		checkf(!bIsFlushingCommands, TEXT("FlushDeferred was re-entered while a flush was already in progress."));
 		TGuardValue<bool> FlushScope(bIsFlushingCommands, true);
 
 		while (true)
 		{
 			TSharedPtr<FMassCommandBuffer> MassCommandBuffer = GetSharedMassCommandBuffer();
 			const bool bFlushMassCommandBuffer = MassCommandBuffer.IsValid() && MassCommandBuffer->HasPendingCommands();
-			const bool bHasKnownPendingFlushes = bFlushMassCommandBuffer || DynamicColumnGenerator.HasPendingQueryStoreNotifications();
+			const bool bFlushStagedColumns = !StagedColumnRegistry.IsEmpty();
+			const bool bHasKnownPendingFlushes = bFlushMassCommandBuffer || bFlushStagedColumns ||
+				DynamicColumnGenerator.HasPendingQueryStoreNotifications();
 
 			TArray<FEnvironmentCommand>* ProcessingQueue;
 			{
@@ -246,9 +237,16 @@ namespace UE::Editor::DataStorage
 					: &(CommandQueues[0]);
 			}
 
+			// The Mass command buffer goes first so rows created earlier in the phase are assigned to a table
+			// before staged ops are applied to them. Staged ops change composition immediately rather than
+			// through queued commands, so nothing they produce needs a flush later in this same pass.
 			if (bFlushMassCommandBuffer)
 			{
 				MassEntityManager.FlushCommands(GetSharedMassCommandBuffer());
+			}
+			if (bFlushStagedColumns)
+			{
+				StagedColumnRegistry.FlushAll(MassEntityManager, GetDirectDeferredCommands());
 			}
 			for (FEnvironmentCommand& Command : *ProcessingQueue)
 			{

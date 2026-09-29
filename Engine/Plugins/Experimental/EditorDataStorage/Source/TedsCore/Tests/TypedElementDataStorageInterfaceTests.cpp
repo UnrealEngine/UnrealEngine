@@ -10,6 +10,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 
+#include <limits>
+
 #if WITH_EDITOR
 #include "TickableEditorObject.h"
 #endif
@@ -95,6 +97,20 @@ namespace UE::Editor::DataStorage::Tests
 		QueryHandle TagColumnA_AddObserverHandle = InvalidQueryHandle;
 		QueryHandle TagColumnC_AddObserverHandle = InvalidQueryHandle;
 		QueryHandle TagColumnB_RemoveObserverHandle = InvalidQueryHandle;
+		QueryHandle StagedObserverTimingHandle = InvalidQueryHandle;
+		QueryHandle DeferredObserverValueHandle = InvalidQueryHandle;
+
+		// Reset by the staged observer timing test before each run, since the observer outlives it.
+		int32 StagedObserverTimingFewestRowsTagged = 0;
+
+		// Set by the deferred observer value test before each run, for the same reason.
+		RowHandle DeferredObserverWatchedRow = InvalidRowHandle;
+		int32 DeferredObserverSeenValue = 0;
+
+		// Set by the staged remove observer test before each run, for the same reason.
+		QueryHandle StagedRemoveObserverHandle = InvalidQueryHandle;
+		RowHandle StagedRemoveObserverWatchedRow = InvalidRowHandle;
+		RowHandle StagedRemoveObserverTargetRow = InvalidRowHandle;
 
 		// Non-zero to catch problems in test where the difference is not being used
 		// Avoids need to reset this to 0 for each test
@@ -130,7 +146,7 @@ namespace UE::Editor::DataStorage::Tests
 		}
 
 #if WITH_EDITOR
-		void TestDeferredModifications(bool bIsTestingBatchModifications, const int32 NumberOfTestRows)
+		void TestDeferredModifications(const int32 NumberOfTestRows)
 		{
 			const RowHandle AddedRowHandle = TedsInterface->AddRow(TestTableHandleA);
 			TArray<RowHandle> AddedRowHandles;
@@ -152,9 +168,8 @@ namespace UE::Editor::DataStorage::Tests
 			using namespace Queries;
 			QueryHandle Query = TedsInterface->RegisterQuery(
 				Select(
-					bIsTestingBatchModifications ? TEXT("Test deferred modifications with batch modifications query") : TEXT("Test deferred modifications query"),
-					FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update))
-						.BatchModifications(bIsTestingBatchModifications),
+					TEXT("Test deferred modifications query"),
+					FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
 					[this, NumberOfTestRows, AddedRowHandle, &AddedRowHandles, &RowHandlesAddedByQuery, &RowHandleAddedByQuery, TestIdentifier](IQueryContext& Context, const RowHandle* Rows, const FTestColumnA* ColumnA, const FTestColumnB* ColumnB)
 					{
 						const int32 NumberOfRows = Context.GetRowCount();
@@ -177,8 +192,8 @@ namespace UE::Editor::DataStorage::Tests
 						RowHandleAddedByQuery = Context.AddRow(TestTableHandleA);
 						Context.AddColumns<FTestColumnC, FTestTagColumnC>(RowHandleAddedByQuery);
 						FTestColumnInt IntColumn;
-						FTestColumnInt& IntColumnRef = Context.AddColumn<FTestColumnInt>(RowHandleAddedByQuery, MoveTemp(IntColumn));
-						IntColumnRef.TestInt = NumberOfTestRows;
+						IntColumn.TestInt = NumberOfTestRows;
+						Context.AddColumn<FTestColumnInt>(RowHandleAddedByQuery, MoveTemp(IntColumn));
 						Context.RemoveColumns<FTestTagColumnB>(RowHandleAddedByQuery);
 						//Context.AddColumn<FTestColumnDynamic>(RowHandleAddedByQuery, TestIdentifier);
 
@@ -201,7 +216,7 @@ namespace UE::Editor::DataStorage::Tests
 			TestFalse(TEXT("The AddedRowHandle should be removed"), TedsInterface->IsRowAssigned(AddedRowHandle));
 			for (const RowHandle& Row : AddedRowHandles)
 			{
-				TestFalse(TEXT("The AddedRowHandles should be removed"), TedsInterface->IsRowAssigned(AddedRowHandle));
+				TestFalse(TEXT("The AddedRowHandles should be removed"), TedsInterface->IsRowAssigned(Row));
 			}
 
 			TestTrue(TEXT("The RowHandleAddedByQuery should be assigned"), TedsInterface->IsRowAssigned(RowHandleAddedByQuery));
@@ -238,7 +253,7 @@ namespace UE::Editor::DataStorage::Tests
 				if (CVar)
 				{
 					bPrevious = CVar->GetBool();
-					CVar->Set(bEnable, ECVF_SetByCode);
+					CVar->SetWithCurrentPriority(bEnable);
 				}
 			}
 
@@ -246,7 +261,7 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				if (CVar)
 				{
-					CVar->Set(bPrevious, ECVF_SetByCode);
+					CVar->SetWithCurrentPriority(bPrevious);
 				}
 			}
 
@@ -254,24 +269,38 @@ namespace UE::Editor::DataStorage::Tests
 			bool bPrevious = false;
 		};
 
+		// Pins TEDS.Feature.StagedColumnRegistry.BatchThreshold for the scope, so a test that needs one side of the
+		// threshold keeps exercising that side if the default is retuned.
+		struct FScopedBatchThreshold
+		{
+			explicit FScopedBatchThreshold(const int32 Threshold)
+				: CVar(IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.StagedColumnRegistry.BatchThreshold")))
+			{
+				checkf(CVar, TEXT("TEDS.Feature.StagedColumnRegistry.BatchThreshold was not found."));
+				Previous = CVar->GetInt();
+				CVar->SetWithCurrentPriority(Threshold);
+			}
+
+			~FScopedBatchThreshold()
+			{
+				CVar->SetWithCurrentPriority(Previous);
+			}
+
+			IConsoleVariable* CVar = nullptr;
+			int32 Previous = 0;
+		};
+
 		// A processor that removes FTestColumnB from the rows it matches, so the removal goes through the deferred command path.
-		// With batch modifications the removal is applied under a Mass creation context.
-		// With mass.observers.DeliverRemovalsUnderLock on the Remove observer runs once per row either way; with it off the batch variant drops every notification.
-		void TestDeferredRemoveNotifiesObserver(bool bIsTestingBatchModifications, bool bDeliverRemovalsUnderLock)
+		void TestDeferredRemoveNotifiesObserver(bool bDeliverRemovalsUnderLock)
 		{
 			using namespace Queries;
 			FScopedDeliverRemovalsUnderLock DeliverRemovals(bDeliverRemovalsUnderLock);
-			const bool bExpectDelivery = bDeliverRemovalsUnderLock || bIsTestingBatchModifications == false;
 			const int64 PreviousRemoveCallCount = DataColumnB_RemoveObserverCallCount;
 			int32 RowsRemovedFrom = 0;
-			const TCHAR* QueryName = bIsTestingBatchModifications
-				? TEXT("Test deferred RemoveColumns observer notification with batch modifications")
-				: TEXT("Test deferred RemoveColumns observer notification");
 			QueryHandle Query = TedsInterface->RegisterQuery(
 				Select(
-					QueryName,
-					FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update))
-						.BatchModifications(bIsTestingBatchModifications),
+					TEXT("Test deferred RemoveColumns observer notification"),
+					FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
 					[&RowsRemovedFrom](IQueryContext& Context, const RowHandle* Rows, const FTestColumnB* ColumnB)
 					{
 						TConstArrayView<RowHandle> InRows(Rows, Context.GetRowCount());
@@ -289,10 +318,8 @@ namespace UE::Editor::DataStorage::Tests
 			{
 				TestFalse(TEXT("CreatedRows no longer have FTestColumnB"), TedsInterface->HasColumns<FTestColumnB>(Row));
 			}
-			const TCHAR* Expectation = bExpectDelivery
-				? TEXT("The FTestColumnB Remove observer should have run once per row the column was removed from")
-				: TEXT("The FTestColumnB Remove observer is dropped under the creation context when removals are not delivered under a lock");
-			TestEqual(Expectation, DataColumnB_RemoveObserverCallCount, PreviousRemoveCallCount + (bExpectDelivery ? RowsRemovedFrom : 0));
+			TestEqual(TEXT("The FTestColumnB Remove observer should have run once per row the column was removed from"),
+				DataColumnB_RemoveObserverCallCount, PreviousRemoveCallCount + RowsRemovedFrom);
 
 			TedsInterface->UnregisterQuery(Query);
 		}
@@ -859,7 +886,7 @@ namespace UE::Editor::DataStorage::Tests
 							It("should invoke registered observer when RemoveColumns called", [this]()
 							{
 								TArray<const UScriptStruct*> Columns = {FTestColumnB::StaticStruct()};
-							
+
 								int64 PreviousQueryCallCount = DataColumnB_RemoveObserverCallCount;
 								RowHandle Row = CreatedRows[0];
 								TedsInterface->RemoveColumns(Row, Columns);
@@ -867,9 +894,2931 @@ namespace UE::Editor::DataStorage::Tests
 								TestEqual("Expect observer to have been called one time", DataColumnB_RemoveObserverCallCount, PreviousQueryCallCount + 1);
 							});
 						});
+
+						Describe("AddRemoveColumns(RowHandle, TConstArrayView<const UScriptStruct*>, TConstArrayView<const UScriptStruct*>)", [this]()
+						{
+							It("should add a data column and remove a data column in a single call", [this]()
+							{
+								TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+								TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+								RowHandle Row = CreatedRows[0];
+
+								TestFalse("Row should not have column to be added",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnC::StaticStruct()})));
+								TestTrue("Row should have column to be removed",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnB::StaticStruct()})));
+
+								TedsInterface->AddRemoveColumns(Row, ColumnsToAdd, ColumnsToRemove);
+
+								TestTrue("Row should now have added column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnC::StaticStruct()})));
+								TestFalse("Row should no longer have removed column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnB::StaticStruct()})));
+							});
+
+							It("should add a tag column and remove a tag column in a single call", [this]()
+							{
+								TArray<const UScriptStruct*> ColumnsToAdd = {FTestTagColumnC::StaticStruct()};
+								TArray<const UScriptStruct*> ColumnsToRemove = {FTestTagColumnB::StaticStruct()};
+								RowHandle Row = CreatedRows[0];
+
+								TestFalse("Row should not have tag column to be added",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+								TestTrue("Row should have tag column to be removed",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnB::StaticStruct()})));
+
+								TedsInterface->AddRemoveColumns(Row, ColumnsToAdd, ColumnsToRemove);
+
+								TestTrue("Row should now have added tag column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+								TestFalse("Row should no longer have removed tag column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnB::StaticStruct()})));
+							});
+
+							It("should add a data column and remove a tag column in a single call", [this]()
+							{
+								TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+								TArray<const UScriptStruct*> ColumnsToRemove = {FTestTagColumnB::StaticStruct()};
+								RowHandle Row = CreatedRows[0];
+
+								TedsInterface->AddRemoveColumns(Row, ColumnsToAdd, ColumnsToRemove);
+
+								TestTrue("Row should now have added data column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnC::StaticStruct()})));
+								TestFalse("Row should no longer have removed tag column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnB::StaticStruct()})));
+							});
+
+							It("should invoke add observer for the added column", [this]()
+							{
+								int64 PreviousAddCount = DataColumnC_AddObserverCallCount;
+								TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+								TArray<const UScriptStruct*> ColumnsToRemove = {};
+								RowHandle Row = CreatedRows[0];
+
+								TedsInterface->AddRemoveColumns(Row, ColumnsToAdd, ColumnsToRemove);
+
+								TestEqual("Add observer should fire once", DataColumnC_AddObserverCallCount, PreviousAddCount + 1);
+							});
+
+							It("should invoke remove observer for the removed column", [this]()
+							{
+								int64 PreviousRemoveCount = DataColumnB_RemoveObserverCallCount;
+								TArray<const UScriptStruct*> ColumnsToAdd = {};
+								TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+								RowHandle Row = CreatedRows[0];
+
+								TedsInterface->AddRemoveColumns(Row, ColumnsToAdd, ColumnsToRemove);
+
+								TestEqual("Remove observer should fire once", DataColumnB_RemoveObserverCallCount, PreviousRemoveCount + 1);
+							});
+						});
+					});
+
+					Describe("BatchAddRemoveColumns(TConstArrayView<RowHandle>, TConstArrayView<const UScriptStruct*>, TConstArrayView<const UScriptStruct*>)", [this]()
+					{
+						BeforeEach([this]()
+						{
+							CreateTestRows(2);
+						});
+
+						It("should add and remove columns on all provided rows", [this]()
+						{
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+
+							TedsInterface->BatchAddRemoveColumns(CreatedRows, ColumnsToAdd, ColumnsToRemove);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestTrue("Each row should have the added column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnC::StaticStruct()})));
+								TestFalse("Each row should not have the removed column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnB::StaticStruct()})));
+							}
+						});
+
+						It("should invoke add observer once per row", [this]()
+						{
+							int64 PreviousAddCount = DataColumnC_AddObserverCallCount;
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TArray<const UScriptStruct*> ColumnsToRemove = {};
+
+							TedsInterface->BatchAddRemoveColumns(CreatedRows, ColumnsToAdd, ColumnsToRemove);
+
+							TestEqual("Add observer should fire once per row",
+								DataColumnC_AddObserverCallCount, PreviousAddCount + (int64)CreatedRows.Num());
+						});
+
+						It("should invoke remove observer once per row", [this]()
+						{
+							int64 PreviousRemoveCount = DataColumnB_RemoveObserverCallCount;
+							TArray<const UScriptStruct*> ColumnsToAdd = {};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+
+							TedsInterface->BatchAddRemoveColumns(CreatedRows, ColumnsToAdd, ColumnsToRemove);
+
+							TestEqual("Remove observer should fire once per row",
+								DataColumnB_RemoveObserverCallCount, PreviousRemoveCount + (int64)CreatedRows.Num());
+						});
+					});
+
+					Describe("AddColumns(FRowHandleArrayView, TConstArrayView<const UScriptStruct*>)", [this]()
+					{
+						BeforeEach([this]()
+						{
+							CreateTestRows(2);
+						});
+
+						It("should add zero-initialized columns to all active rows", [this]()
+						{
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TedsInterface->AddColumns(FRowHandleArrayView(CreatedRows, FRowHandleArrayView::EFlags::None), ColumnsToAdd);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestTrue("Each row should have the added column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnC::StaticStruct()})));
+							}
+						});
+
+						It("should invoke add observer once per active row", [this]()
+						{
+							int64 PreviousAddCount = DataColumnC_AddObserverCallCount;
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TedsInterface->AddColumns(FRowHandleArrayView(CreatedRows, FRowHandleArrayView::EFlags::None), ColumnsToAdd);
+
+							TestEqual("Add observer should fire once per row",
+								DataColumnC_AddObserverCallCount, PreviousAddCount + (int64)CreatedRows.Num());
+						});
+
+#if WITH_EDITOR
+						It("should apply zero-initialized columns to all reserved rows after materialization and tick", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TedsInterface->AddColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None), ColumnsToAdd);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TedsInterface->AddRow(Reserved, TestTableHandleA);
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TestTrue("Added column should be present on all reserved rows after tick",
+									TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnC::StaticStruct()})));
+							}
+						});
+
+						It("should immediately apply to active rows and defer for reserved rows in a mixed batch", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TedsInterface->AddColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None), ColumnsToAdd);
+
+							TestTrue("Active row should immediately have the added column",
+								TedsInterface->HasColumns(CreatedRows[0], MakeArrayView({FTestColumnC::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue("Reserved row should have the added column after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnC::StaticStruct()})));
+						});
+#endif // WITH_EDITOR
+					});
+
+					Describe("RemoveColumns(FRowHandleArrayView, TConstArrayView<const UScriptStruct*>)", [this]()
+					{
+						BeforeEach([this]()
+						{
+							CreateTestRows(2);
+						});
+
+						It("should remove a column from all active rows", [this]()
+						{
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->RemoveColumns(FRowHandleArrayView(CreatedRows, FRowHandleArrayView::EFlags::None), ColumnsToRemove);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestFalse("Each row should not have the removed column",
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnB::StaticStruct()})));
+							}
+						});
+
+						It("should invoke remove observer once per active row", [this]()
+						{
+							int64 PreviousRemoveCount = DataColumnB_RemoveObserverCallCount;
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->RemoveColumns(FRowHandleArrayView(CreatedRows, FRowHandleArrayView::EFlags::None), ColumnsToRemove);
+
+							TestEqual("Remove observer should fire once per row",
+								DataColumnB_RemoveObserverCallCount, PreviousRemoveCount + (int64)CreatedRows.Num());
+						});
+
+#if WITH_EDITOR
+						It("should apply to all reserved rows after materialization and tick", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->RemoveColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None), ColumnsToRemove);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TedsInterface->AddRow(Reserved, TestTableHandleA);
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TestFalse("Removed column should not be present on any reserved row after tick",
+									TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+								TestTrue("Other table columns should still be present",
+									TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnA::StaticStruct()})));
+							}
+						});
+
+						It("should immediately apply to active rows and defer for reserved rows in a mixed batch", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->RemoveColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None), ColumnsToRemove);
+
+							TestFalse("Active row should immediately have the column removed",
+								TedsInterface->HasColumns(CreatedRows[0], MakeArrayView({FTestColumnB::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestFalse("Reserved row should not have the removed column after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+						});
+#endif // WITH_EDITOR
+					});
+
+					Describe("Custom-initialized column operations (FColumnCreationInfo path)", [this]()
+					{
+						BeforeEach([this]()
+						{
+							CreateTestRows(1);
+						});
+
+						It("Active: should set the column to the provided value", [this]()
+						{
+							using namespace Queries;
+							RowHandle Row = CreatedRows[0];
+							int32 ObservedValue = -1;
+
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Verify FTestColumnInt is initialized when observer fires"),
+									FObserver::OnAdd<FTestColumnInt>(),
+									[&ObservedValue](IQueryContext&, const FTestColumnInt& TestColumn)
+									{
+										ObservedValue = TestColumn.TestInt;
+									})
+								.Compile());
+
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnInt{ .TestInt = 42 }).Commit();
+
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Column should be present after ChangeColumns AddData"), ColumnData))
+							{
+								TestEqual(TEXT("Column should have the initialized value"), ColumnData->TestInt, 42);
+							}
+							TestEqual(TEXT("Observer should see the initialized value, not zero"), ObservedValue, 42);
+						});
+#if WITH_EDITOR
+						It("Deferred: should set the column to the provided value", [this]()
+						{
+							using namespace Queries;
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+							int32 ObservedValue = -1;
+
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Verify FTestColumnInt is initialized when deferred observer fires"),
+									FObserver::OnAdd<FTestColumnInt>(),
+									[&ObservedValue](IQueryContext&, const FTestColumnInt& TestColumn)
+									{
+										ObservedValue = TestColumn.TestInt;
+									})
+								.Compile());
+
+							TedsInterface->ChangeColumns(Reserved).AddData(FTestColumnInt{ .TestInt = 42 }).Commit();
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							TestNull(TEXT("Column should not be present before tick"),
+								TedsInterface->GetColumn<FTestColumnInt>(Reserved));
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("Column should be present after tick"), ColumnData))
+							{
+								TestEqual(TEXT("Column should have the initialized value after tick"), ColumnData->TestInt, 42);
+							}
+							TestEqual(TEXT("Deferred observer should see the initialized value, not zero"), ObservedValue, 42);
+						});
+#endif // WITH_EDITOR
+
+						It("Active: should set the string column to the provided value", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnString{ .TestString = TEXT("hello") }).Commit();
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("String column should be present after ChangeColumns AddData"), ColumnData))
+							{
+								TestEqual(TEXT("String column should have the initialized value"),
+									ColumnData->TestString, FString(TEXT("hello")));
+							}
+						});
+#if WITH_EDITOR
+						It("Deferred: should set the string column to the provided value", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TedsInterface->ChangeColumns(Reserved).AddData(FTestColumnString{ .TestString = TEXT("hello") }).Commit();
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							TestNull(TEXT("String column should not be present before tick"),
+								TedsInterface->GetColumn<FTestColumnString>(Reserved));
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("String column should be present after tick"), ColumnData))
+							{
+								TestEqual(TEXT("String column should have the initialized value after tick"),
+									ColumnData->TestString, FString(TEXT("hello")));
+							}
+						});
+#endif // WITH_EDITOR
+
+						It("Active: should set the column when mixed with zero-initialized columns", [this]()
+						{
+							using namespace Queries;
+							RowHandle Row = CreatedRows[0];
+							int32 ObservedValue = -1;
+
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Verify FTestColumnInt is initialized when observer fires alongside tag"),
+									FObserver::OnAdd<FTestColumnInt>(),
+									[&ObservedValue](IQueryContext&, const FTestColumnInt& TestColumn)
+									{
+										ObservedValue = TestColumn.TestInt;
+									})
+								.Compile());
+
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnInt{ .TestInt = 77 }).AddZeroed<FTestTagColumnC>().Commit();
+
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Data column should be present"), ColumnData))
+							{
+								TestEqual(TEXT("Data column should have the initialized value"), ColumnData->TestInt, 77);
+							}
+							TestTrue(TEXT("Zero-initialized tag column should also be present"),
+								TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+							TestEqual(TEXT("Observer should see initialized value when fired alongside tag column"), ObservedValue, 77);
+						});
+#if WITH_EDITOR
+						It("Deferred: should set the column when mixed with zero-initialized columns", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TedsInterface->ChangeColumns(Reserved).AddData(FTestColumnInt{ .TestInt = 77 }).AddZeroed<FTestTagColumnC>().Commit();
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("FTestColumnInt should be present after tick"), ColumnData))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the initialized value after tick"), ColumnData->TestInt, 77);
+							}
+							TestTrue(TEXT("Zero-initialized FTestTagColumnC should be present after tick"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Reserved));
+						});
+#endif // WITH_EDITOR
+
+						It("Active: should set multiple data columns to their provided values", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TedsInterface->ChangeColumns(Row)
+								.AddData(FTestColumnInt{ .TestInt = 42 })
+								.AddData(FTestColumnString{ .TestString = TEXT("hello") })
+								.Commit();
+
+							const FTestColumnInt* IntColumn = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("FTestColumnInt should be present"), IntColumn))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the initialized value"), IntColumn->TestInt, 42);
+							}
+							const FTestColumnString* StringColumn = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("FTestColumnString should be present"), StringColumn))
+							{
+								TestEqual(TEXT("FTestColumnString should have the initialized value"),
+									StringColumn->TestString, FString(TEXT("hello")));
+							}
+						});
+#if WITH_EDITOR
+						It("Deferred: should set multiple data columns to their provided values", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TedsInterface->ChangeColumns(Reserved)
+								.AddData(FTestColumnInt{ .TestInt = 42 })
+								.AddData(FTestColumnString{ .TestString = TEXT("hello") })
+								.Commit();
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* IntColumn = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("FTestColumnInt should be present after tick"), IntColumn))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the initialized value after tick"), IntColumn->TestInt, 42);
+							}
+							const FTestColumnString* StringColumn = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("FTestColumnString should be present after tick"), StringColumn))
+							{
+								TestEqual(TEXT("FTestColumnString should have the initialized value after tick"),
+									StringColumn->TestString, FString(TEXT("hello")));
+							}
+						});
+#endif // WITH_EDITOR
+
+						It("Active: should add a custom-initialized column and remove another in one call", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TestTrue(TEXT("FTestColumnB should be present before AddRemoveColumns"),
+								TedsInterface->HasColumns<FTestColumnB>(Row));
+
+							FTestColumnInt TestData;
+							TestData.TestInt = 55;
+							FColumnCreationInfo Info;
+							Info.ColumnType = FTestColumnInt::StaticStruct();
+							Info.ColumnData = &TestData;
+							Info.MoveConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(MoveTemp(*static_cast<FTestColumnInt*>(Source)));
+							};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->AddRemoveColumns(Row, TArrayView<FColumnCreationInfo>(&Info, 1), ColumnsToRemove);
+
+							const FTestColumnInt* IntColumn = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("FTestColumnInt should be present after AddRemoveColumns"), IntColumn))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the initialized value"), IntColumn->TestInt, 55);
+							}
+							TestFalse(TEXT("FTestColumnB should have been removed"),
+								TedsInterface->HasColumns<FTestColumnB>(Row));
+						});
+#if WITH_EDITOR
+						It("Deferred: should add a custom-initialized column and remove another in one call", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							FTestColumnInt TestData;
+							TestData.TestInt = 55;
+							FColumnCreationInfo Info;
+							Info.ColumnType = FTestColumnInt::StaticStruct();
+							Info.ColumnData = &TestData;
+							Info.MoveConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(MoveTemp(*static_cast<FTestColumnInt*>(Source)));
+							};
+							Info.CopyConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(*static_cast<const FTestColumnInt*>(Source));
+							};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->AddRemoveColumns(Reserved, TArrayView<FColumnCreationInfo>(&Info, 1), ColumnsToRemove);
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							TestTrue(TEXT("FTestColumnB should be present after materialization but before tick"),
+								TedsInterface->HasColumns<FTestColumnB>(Reserved));
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* IntColumn = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("FTestColumnInt should be present after tick"), IntColumn))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the initialized value after tick"), IntColumn->TestInt, 55);
+							}
+							TestFalse(TEXT("FTestColumnB should have been removed after tick"),
+								TedsInterface->HasColumns<FTestColumnB>(Reserved));
+						});
+#endif // WITH_EDITOR
+
+						It("Active: should add data and zero-initialized columns while removing another", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TestTrue(TEXT("FTestColumnB should be present before AddRemoveColumns"),
+								TedsInterface->HasColumns<FTestColumnB>(Row));
+
+							FTestColumnInt TestData;
+							TestData.TestInt = 88;
+							FColumnCreationInfo Info;
+							Info.ColumnType = FTestColumnInt::StaticStruct();
+							Info.ColumnData = &TestData;
+							Info.MoveConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(MoveTemp(*static_cast<FTestColumnInt*>(Source)));
+							};
+							TArray<const UScriptStruct*> ZeroInitToAdd = {FTestTagColumnC::StaticStruct()};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->AddRemoveColumns(Row,
+								TArrayView<FColumnCreationInfo>(&Info, 1), ZeroInitToAdd, ColumnsToRemove);
+
+							const FTestColumnInt* IntColumn = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("FTestColumnInt should be present"), IntColumn))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the initialized value"), IntColumn->TestInt, 88);
+							}
+							TestTrue(TEXT("Zero-initialized FTestTagColumnC should be present"),
+								TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+							TestFalse(TEXT("FTestColumnB should have been removed"),
+								TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnB::StaticStruct()})));
+						});
+#if WITH_EDITOR
+						It("Deferred: should add data and zero-initialized columns while removing another", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							FTestColumnInt TestData;
+							TestData.TestInt = 88;
+							FColumnCreationInfo Info;
+							Info.ColumnType = FTestColumnInt::StaticStruct();
+							Info.ColumnData = &TestData;
+							Info.MoveConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(MoveTemp(*static_cast<FTestColumnInt*>(Source)));
+							};
+							Info.CopyConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(*static_cast<const FTestColumnInt*>(Source));
+							};
+							TArray<const UScriptStruct*> ZeroInitToAdd = {FTestTagColumnC::StaticStruct()};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->AddRemoveColumns(Reserved,
+								TArrayView<FColumnCreationInfo>(&Info, 1), ZeroInitToAdd, ColumnsToRemove);
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							TestTrue(TEXT("FTestColumnB should be present after materialization but before tick"),
+								TedsInterface->HasColumns<FTestColumnB>(Reserved));
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* IntColumn = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("FTestColumnInt should be present after tick"), IntColumn))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the initialized value after tick"), IntColumn->TestInt, 88);
+							}
+							TestTrue(TEXT("Zero-initialized FTestTagColumnC should be present after tick"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Reserved));
+							TestFalse(TEXT("FTestColumnB should have been removed after tick"),
+								TedsInterface->HasColumns<FTestColumnB>(Reserved));
+						});
+
+						It("Active: should set the column when adding to multiple rows", [this]()
+						{
+							RowHandle Row2 = TedsInterface->AddRow(TestTableHandleA);
+							CreatedRows.Add(Row2);
+
+							TArray<RowHandle> Rows = {CreatedRows[0], Row2};
+							TedsInterface->ChangeColumns(FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 77 })
+								.Commit();
+
+							for (RowHandle Row : Rows)
+							{
+								const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+								if (TestNotNull(TEXT("FTestColumnInt should be present on all rows"), ColumnData))
+								{
+									TestEqual(TEXT("FTestColumnInt should have the initialized value on all rows"), ColumnData->TestInt, 77);
+								}
+							}
+						});
+
+						It("Deferred: should set the column when adding to multiple reserved rows", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 77 })
+								.Commit();
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TedsInterface->AddRow(Reserved, TestTableHandleA);
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+								if (TestNotNull(TEXT("FTestColumnInt should be present on all rows after tick"), ColumnData))
+								{
+									TestEqual(TEXT("FTestColumnInt should have the initialized value on all rows"), ColumnData->TestInt, 77);
+								}
+							}
+						});
+#endif // WITH_EDITOR
+
+						It("Active: should set the string column when adding to multiple rows", [this]()
+						{
+							CreatedRows.Add(TedsInterface->AddRow(TestTableHandleA));
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(CreatedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnString{ .TestString = TEXT("hello") })
+								.Commit();
+
+							for (RowHandle Row : CreatedRows)
+							{
+								const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+								if (TestNotNull(TEXT("FTestColumnString should be present on all rows"), ColumnData))
+								{
+									TestEqual(TEXT("FTestColumnString should have the initialized value on all rows"),
+										ColumnData->TestString, FString(TEXT("hello")));
+								}
+							}
+						});
+
+						It("Active: multi-row add skips a non-fragment entry without shifting the remaining columns", [this]()
+						{
+							CreatedRows.Add(TedsInterface->AddRow(TestTableHandleA));
+
+							FTestColumnString Value{ .TestString = TEXT("hello") };
+							// A tag ahead of the data column: the tag has no fragment memory, so it is skipped while
+							// initializing. The data column must still be paired with its own source for rows two onward.
+							FColumnCreationInfo DataColumns[] =
+							{
+								FColumnCreationInfo
+								{
+									.ColumnType = FTestTagColumnC::StaticStruct()
+								},
+								FColumnCreationInfo
+								{
+									.ColumnType = FTestColumnString::StaticStruct(),
+									.ColumnData = &Value,
+									.CopyConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+									{
+										new(Destination) FTestColumnString(*static_cast<const FTestColumnString*>(Source));
+									}
+								}
+							};
+
+							TedsInterface->AddColumns(
+								FRowHandleArrayView(CreatedRows, FRowHandleArrayView::EFlags::None), MakeArrayView(DataColumns));
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestTrue(TEXT("The tag entry should still be added to every row"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+								const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+								if (TestNotNull(TEXT("The data column should be present on every row"), ColumnData))
+								{
+									TestEqual(TEXT("The data column should carry its own value, not another column's"),
+										ColumnData->TestString, FString(TEXT("hello")));
+								}
+							}
+						});
+#if WITH_EDITOR
+						It("Deferred: should set the string column when adding to multiple reserved rows", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnString{ .TestString = TEXT("hello") })
+								.Commit();
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TedsInterface->AddRow(Reserved, TestTableHandleA);
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+								if (TestNotNull(TEXT("FTestColumnString should be present on all rows after tick"), ColumnData))
+								{
+									TestEqual(TEXT("FTestColumnString should have the initialized value on all rows"),
+										ColumnData->TestString, FString(TEXT("hello")));
+								}
+							}
+						});
+
+						// A batch spanning active and reserved rows hands the same column data to two consumers,
+						// the immediate path and the deferred command, so neither may take ownership of it.
+						It("Mixed batch: should set the string column on both the active and the reserved row", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							TedsInterface->ChangeColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnString{ .TestString = TEXT("hello") })
+								.Commit();
+
+							const FTestColumnString* ActiveColumn = TedsInterface->GetColumn<FTestColumnString>(CreatedRows[0]);
+							if (TestNotNull(TEXT("Mixed batch: active row should have the string column"), ActiveColumn))
+							{
+								TestEqual(TEXT("Mixed batch: active row should have the initialized value"),
+									ActiveColumn->TestString, FString(TEXT("hello")));
+							}
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ReservedColumn = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Mixed batch: reserved row should have the string column after tick"), ReservedColumn))
+							{
+								TestEqual(TEXT("Mixed batch: reserved row should not read data moved out from under it"),
+									ReservedColumn->TestString, FString(TEXT("hello")));
+							}
+						});
+
+						It("Mixed batch: should apply zero-initialized columns to the reserved row alongside data", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							TedsInterface->ChangeColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 77 })
+								.AddZeroed<FTestTagColumnC>()
+								.Commit();
+
+							TestTrue(TEXT("Mixed batch: active row should have the zero-initialized tag"),
+								TedsInterface->HasColumns<FTestTagColumnC>(CreatedRows[0]));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("Mixed batch: reserved row should have the zero-initialized tag after tick"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Reserved));
+							const FTestColumnInt* ReservedColumn = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("Mixed batch: reserved row should have the data column after tick"), ReservedColumn))
+							{
+								TestEqual(TEXT("Mixed batch: reserved row should have the initialized value"), ReservedColumn->TestInt, 77);
+							}
+						});
+
+						It("Mixed batch: should apply removals to the reserved row alongside data", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							TedsInterface->ChangeColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 77 })
+								.Remove<FTestColumnB>()
+								.Commit();
+
+							TestFalse(TEXT("Mixed batch: active row should have the column removed"),
+								TedsInterface->HasColumns<FTestColumnB>(CreatedRows[0]));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestFalse(TEXT("Mixed batch: reserved row should have the column removed after tick"),
+								TedsInterface->HasColumns<FTestColumnB>(Reserved));
+						});
+
+						It("Mixed batch: should apply data, zero-initialized columns and removals to the reserved row", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							TedsInterface->ChangeColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnString{ .TestString = TEXT("hello") })
+								.AddZeroed<FTestTagColumnC>()
+								.Remove<FTestColumnB>()
+								.Commit();
+
+							TestTrue(TEXT("Mixed batch: active row should have the zero-initialized tag"),
+								TedsInterface->HasColumns<FTestTagColumnC>(CreatedRows[0]));
+							TestFalse(TEXT("Mixed batch: active row should have the column removed"),
+								TedsInterface->HasColumns<FTestColumnB>(CreatedRows[0]));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("Mixed batch: reserved row should have the zero-initialized tag after tick"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Reserved));
+							TestFalse(TEXT("Mixed batch: reserved row should have the column removed after tick"),
+								TedsInterface->HasColumns<FTestColumnB>(Reserved));
+							const FTestColumnString* ReservedColumn = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Mixed batch: reserved row should have the string column after tick"), ReservedColumn))
+							{
+								TestEqual(TEXT("Mixed batch: reserved row should have the initialized value"),
+									ReservedColumn->TestString, FString(TEXT("hello")));
+							}
+						});
+
+						It("Mixed batch: should apply zero-initialized columns to the reserved row without any data column", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							TArray<const UScriptStruct*> ZeroInitToAdd = {FTestTagColumnC::StaticStruct()};
+							TedsInterface->AddColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None),
+								TArrayView<FColumnCreationInfo>(), ZeroInitToAdd);
+
+							TestTrue(TEXT("Mixed batch: active row should have the zero-initialized tag"),
+								TedsInterface->HasColumns<FTestTagColumnC>(CreatedRows[0]));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("Mixed batch: reserved row should have the zero-initialized tag after tick"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Reserved));
+						});
+
+						// The scope secures its data into the scratch buffer before dispatch, so both consumers
+						// share one allocation rather than reading the caller's temporary.
+						It("Mixed batch: scope should set the string column on both the active and the reserved row", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {CreatedRows[0], Reserved};
+							{
+								FRowHandleArrayView BatchView(MixedRows, FRowHandleArrayView::EFlags::None);
+								Queries::FBatchBuilderScope BatchScope = TedsInterface->CreateBuilderScope(BatchView);
+								TedsInterface->ChangeColumns(BatchScope)
+									.AddData(FTestColumnString{ .TestString = TEXT("hello") })
+									.Commit();
+							}
+
+							const FTestColumnString* ActiveColumn = TedsInterface->GetColumn<FTestColumnString>(CreatedRows[0]);
+							if (TestNotNull(TEXT("Mixed batch scope: active row should have the string column"), ActiveColumn))
+							{
+								TestEqual(TEXT("Mixed batch scope: active row should have the initialized value"),
+									ActiveColumn->TestString, FString(TEXT("hello")));
+							}
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ReservedColumn = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Mixed batch scope: reserved row should have the string column after tick"), ReservedColumn))
+							{
+								TestEqual(TEXT("Mixed batch scope: reserved row should read intact shared scratch data"),
+									ReservedColumn->TestString, FString(TEXT("hello")));
+							}
+						});
+#endif // WITH_EDITOR
+
+						It("Add over an existing column destroys the value it replaces", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnDestructionCounter{}).Commit();
+
+							int32 DestructionCount = 0;
+							FTestColumnDestructionCounter* Resident = TedsInterface->GetColumn<FTestColumnDestructionCounter>(Row);
+							if (TestNotNull(TEXT("Counter column should be present after the first add"), Resident))
+							{
+								Resident->DestructionCount = &DestructionCount;
+
+								TedsInterface->ChangeColumns(Row).AddData(FTestColumnDestructionCounter{}).Commit();
+
+								TestEqual(TEXT("A replaced resident value should be destroyed exactly once"), DestructionCount, 1);
+							}
+						});
+
+						It("Add over an existing column destroys the value it replaces alongside a removal", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnDestructionCounter{}).Commit();
+
+							int32 DestructionCount = 0;
+							FTestColumnDestructionCounter* Resident = TedsInterface->GetColumn<FTestColumnDestructionCounter>(Row);
+							if (TestNotNull(TEXT("Counter column should be present after the first add"), Resident))
+							{
+								// The removal migrates the row, which carries the counter pointer across with the value.
+								Resident->DestructionCount = &DestructionCount;
+
+								TedsInterface->ChangeColumns(Row)
+									.AddData(FTestColumnDestructionCounter{})
+									.Remove<FTestColumnB>()
+									.Commit();
+
+								TestEqual(TEXT("The add-remove path should destroy a replaced resident value once"), DestructionCount, 1);
+							}
+						});
+
+						It("Add over existing columns destroys the replaced value on every row of a batch", [this]()
+						{
+							RowHandle SecondRow = TedsInterface->AddRow(TestTableHandleA);
+							CreatedRows.Add(SecondRow);
+							TArray<RowHandle> Rows = {CreatedRows[0], SecondRow};
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnDestructionCounter{})
+								.Commit();
+
+							int32 FirstDestructionCount = 0;
+							int32 SecondDestructionCount = 0;
+							FTestColumnDestructionCounter* FirstResident = TedsInterface->GetColumn<FTestColumnDestructionCounter>(Rows[0]);
+							FTestColumnDestructionCounter* SecondResident = TedsInterface->GetColumn<FTestColumnDestructionCounter>(Rows[1]);
+							if (TestNotNull(TEXT("Counter column should be present on the first row"), FirstResident) &&
+								TestNotNull(TEXT("Counter column should be present on the second row"), SecondResident))
+							{
+								FirstResident->DestructionCount = &FirstDestructionCount;
+								SecondResident->DestructionCount = &SecondDestructionCount;
+
+								TedsInterface->ChangeColumns(FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::None))
+									.AddData(FTestColumnDestructionCounter{})
+									.Commit();
+
+								TestEqual(TEXT("The batch's first row should destroy its resident value once"), FirstDestructionCount, 1);
+								TestEqual(TEXT("A copy-range row should destroy its resident value once"), SecondDestructionCount, 1);
+							}
+						});
+
+						It("Scope add over an existing column destroys the value it replaces", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnDestructionCounter{}).Commit();
+
+							int32 DestructionCount = 0;
+							FTestColumnDestructionCounter* Resident = TedsInterface->GetColumn<FTestColumnDestructionCounter>(Row);
+							if (TestNotNull(TEXT("Counter column should be present after the first add"), Resident))
+							{
+								Resident->DestructionCount = &DestructionCount;
+
+								TArray<RowHandle> Rows = {Row};
+								{
+									FRowHandleArrayView BatchView(Rows, FRowHandleArrayView::EFlags::None);
+									Queries::FBatchBuilderScope BatchScope = TedsInterface->CreateBuilderScope(BatchView);
+									TedsInterface->ChangeColumns(BatchScope).AddData(FTestColumnDestructionCounter{}).Commit();
+								}
+
+								TestEqual(TEXT("The scope dispatch should destroy a replaced resident value once"), DestructionCount, 1);
+							}
+						});
+#if WITH_EDITOR
+						It("Staged scope add over an existing column destroys the value it replaces, per-row flush", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnDestructionCounter{}).Commit();
+
+							int32 DestructionCount = 0;
+							FTestColumnDestructionCounter* Resident = TedsInterface->GetColumn<FTestColumnDestructionCounter>(Row);
+							if (TestNotNull(TEXT("Counter column should be present after the first add"), Resident))
+							{
+								Resident->DestructionCount = &DestructionCount;
+
+								TArray<RowHandle> Rows = {Row};
+								{
+									FRowHandleArrayView BatchView(Rows, FRowHandleArrayView::EFlags::None);
+									Queries::FBatchBuilderScope BatchScope = TedsInterface->CreateStagedBuilderScope(BatchView);
+									TedsInterface->ChangeColumns(BatchScope).AddData(FTestColumnDestructionCounter{}).Commit();
+								}
+								FTickableEditorObject::TickObjects(-1.f);
+
+								TestEqual(TEXT("The per-row staged flush should destroy a replaced resident value once"),
+									DestructionCount, 1);
+							}
+						});
+
+						It("Staged scope add over an existing column destroys the value it replaces, batch flush", [this]()
+						{
+							FScopedBatchThreshold Threshold(1);
+							RowHandle Row = CreatedRows[0];
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnDestructionCounter{}).Commit();
+
+							int32 DestructionCount = 0;
+							FTestColumnDestructionCounter* Resident = TedsInterface->GetColumn<FTestColumnDestructionCounter>(Row);
+							if (TestNotNull(TEXT("Counter column should be present after the first add"), Resident))
+							{
+								Resident->DestructionCount = &DestructionCount;
+
+								TArray<RowHandle> Rows = {Row};
+								{
+									FRowHandleArrayView BatchView(Rows, FRowHandleArrayView::EFlags::None);
+									Queries::FBatchBuilderScope BatchScope = TedsInterface->CreateStagedBuilderScope(BatchView);
+									TedsInterface->ChangeColumns(BatchScope).AddData(FTestColumnDestructionCounter{}).Commit();
+								}
+								FTickableEditorObject::TickObjects(-1.f);
+
+								TestEqual(TEXT("The batch staged flush should destroy a replaced resident value once"),
+									DestructionCount, 1);
+							}
+						});
+#endif // WITH_EDITOR
+
+						It("Add over an existing column leaves the replacing value in place", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnString{ .TestString = TEXT("first") }).Commit();
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnString{ .TestString = TEXT("second") }).Commit();
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("String column should still be present after being replaced"), ColumnData))
+							{
+								TestEqual(TEXT("The replacing value should win"), ColumnData->TestString, FString(TEXT("second")));
+							}
+						});
+
+						It("AddColumnData over an existing column leaves the replacing value in place", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							for (const TCHAR* Value : { TEXT("first"), TEXT("second") })
+							{
+								TedsInterface->AddColumnData(Row, FTestColumnString::StaticStruct(),
+									[Value](void* Column, const UScriptStruct&)
+									{
+										new(Column) FTestColumnString{ .TestString = Value };
+									},
+									[](const UScriptStruct&, void* Destination, void* Source)
+									{
+										new(Destination) FTestColumnString(MoveTemp(*static_cast<FTestColumnString*>(Source)));
+									});
+							}
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("String column should still be present after being replaced"), ColumnData))
+							{
+								TestEqual(TEXT("The replacing value should win"), ColumnData->TestString, FString(TEXT("second")));
+							}
+						});
+
+						It("Active: observer should see initialized value for all rows in multi-row AddColumns", [this]()
+						{
+							using namespace Queries;
+							CreatedRows.Add(TedsInterface->AddRow(TestTableHandleA));
+
+							TArray<int32> ObservedValues;
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Verify FTestColumnInt is initialized when observer fires on multi-row add"),
+									FObserver::OnAdd<FTestColumnInt>(),
+									[&ObservedValues](IQueryContext&, const FTestColumnInt& TestColumn)
+									{
+										ObservedValues.Add(TestColumn.TestInt);
+									})
+								.Compile());
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(CreatedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 77 })
+								.Commit();
+
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							TestEqual(TEXT("Observer should fire once per row"), ObservedValues.Num(), CreatedRows.Num());
+							for (int32 ObservedValue : ObservedValues)
+							{
+								TestEqual(TEXT("Observer should see the initialized value, not zero"), ObservedValue, 77);
+							}
+						});
+#if WITH_EDITOR
+						It("Deferred: observer should see initialized value for all rows in multi-row AddColumns", [this]()
+						{
+							using namespace Queries;
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TArray<int32> ObservedValues;
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Verify FTestColumnInt is initialized when deferred observer fires on multi-row add"),
+									FObserver::OnAdd<FTestColumnInt>(),
+									[&ObservedValues](IQueryContext&, const FTestColumnInt& TestColumn)
+									{
+										ObservedValues.Add(TestColumn.TestInt);
+									})
+								.Compile());
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 77 })
+								.Commit();
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TedsInterface->AddRow(Reserved, TestTableHandleA);
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							TestEqual(TEXT("Observer should fire once per row after tick"), ObservedValues.Num(), ReservedRows.Num());
+							for (int32 ObservedValue : ObservedValues)
+							{
+								TestEqual(TEXT("Deferred observer should see the initialized value, not zero"), ObservedValue, 77);
+							}
+						});
+#endif // WITH_EDITOR
+
+						It("Active: observer should see initialized value when using AddRemoveColumns with data", [this]()
+						{
+							using namespace Queries;
+							RowHandle Row = CreatedRows[0];
+							int32 ObservedValue = -1;
+
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Verify FTestColumnInt is initialized when observer fires on AddRemoveColumns"),
+									FObserver::OnAdd<FTestColumnInt>(),
+									[&ObservedValue](IQueryContext&, const FTestColumnInt& TestColumn)
+									{
+										ObservedValue = TestColumn.TestInt;
+									})
+								.Compile());
+
+							FTestColumnInt TestData{ .TestInt = 55 };
+							FColumnCreationInfo Info;
+							Info.ColumnType = FTestColumnInt::StaticStruct();
+							Info.ColumnData = &TestData;
+							Info.MoveConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(MoveTemp(*static_cast<FTestColumnInt*>(Source)));
+							};
+							TArray<const UScriptStruct*> ColumnsToRemove = { FTestColumnB::StaticStruct() };
+							TedsInterface->AddRemoveColumns(Row, TArrayView<FColumnCreationInfo>(&Info, 1), ColumnsToRemove);
+
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							TestEqual(TEXT("Observer should see the initialized value, not zero"), ObservedValue, 55);
+						});
+#if WITH_EDITOR
+						It("Deferred: observer should see initialized value when using AddRemoveColumns with data", [this]()
+						{
+							using namespace Queries;
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+							int32 ObservedValue = -1;
+
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Verify FTestColumnInt is initialized when deferred observer fires on AddRemoveColumns"),
+									FObserver::OnAdd<FTestColumnInt>(),
+									[&ObservedValue](IQueryContext&, const FTestColumnInt& TestColumn)
+									{
+										ObservedValue = TestColumn.TestInt;
+									})
+								.Compile());
+
+							FTestColumnInt TestData{ .TestInt = 55 };
+							FColumnCreationInfo Info;
+							Info.ColumnType = FTestColumnInt::StaticStruct();
+							Info.ColumnData = &TestData;
+							Info.MoveConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(MoveTemp(*static_cast<FTestColumnInt*>(Source)));
+							};
+							Info.CopyConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+							{
+								new(Destination) FTestColumnInt(*static_cast<const FTestColumnInt*>(Source));
+							};
+							TArray<const UScriptStruct*> ColumnsToRemove = { FTestColumnB::StaticStruct() };
+							TedsInterface->AddRemoveColumns(Reserved, TArrayView<FColumnCreationInfo>(&Info, 1), ColumnsToRemove);
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							TestEqual(TEXT("Deferred observer should see the initialized value, not zero"), ObservedValue, 55);
+						});
+#endif // WITH_EDITOR
+					});
+
+					Describe("ChangeColumns fluent builder", [this]()
+					{
+						BeforeEach([this]()
+						{
+							CreateTestRows(1);
+						});
+
+						It("AddZeroed with a tag column adds the column", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TestFalse(TEXT("Tag should be absent before ChangeColumns"), TedsInterface->HasColumns<FTestTagColumnC>(Row));
+
+							TedsInterface->ChangeColumns(Row).AddZeroed<FTestTagColumnC>().Commit();
+
+							TestTrue(TEXT("Tag should be present after AddZeroed"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+						});
+
+						It("AddZeroed with a data column zero-initializes it", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TedsInterface->ChangeColumns(Row).AddZeroed<FTestColumnInt>().Commit();
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Column should be present after AddZeroed"), ColumnData))
+							{
+								TestEqual(TEXT("Column should be zero-initialized"), ColumnData->TestInt, 0);
+							}
+						});
+
+						It("AddData initializes the column from the provided value", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TedsInterface->ChangeColumns(Row).AddData(FTestColumnInt{.TestInt = 42}).Commit();
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Column should be present after AddData"), ColumnData))
+							{
+								TestEqual(TEXT("Column should have the provided value"), ColumnData->TestInt, 42);
+							}
+						});
+
+						It("Remove removes an existing column", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TestTrue(TEXT("FTestColumnA should be present before Remove"), TedsInterface->HasColumns<FTestColumnA>(Row));
+
+							TedsInterface->ChangeColumns(Row).Remove<FTestColumnA>().Commit();
+
+							TestFalse(TEXT("FTestColumnA should be absent after Remove"), TedsInterface->HasColumns<FTestColumnA>(Row));
+						});
+
+						It("Mixed AddZeroed and Remove in one chain applies both operations", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TestTrue(TEXT("FTestTagColumnA should be present before operation"),
+								TedsInterface->HasColumns<FTestTagColumnA>(Row));
+							TestFalse(TEXT("FTestTagColumnC should be absent before operation"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+
+							TedsInterface->ChangeColumns(Row)
+								.AddZeroed<FTestTagColumnC>()
+								.Remove<FTestTagColumnA>()
+								.Commit();
+
+							TestFalse(TEXT("FTestTagColumnA should be absent after Remove"),
+								TedsInterface->HasColumns<FTestTagColumnA>(Row));
+							TestTrue(TEXT("FTestTagColumnC should be present after AddZeroed"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+						});
+
+						It("Multiple Add calls in one chain are all applied", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TedsInterface->ChangeColumns(Row)
+								.AddZeroed<FTestTagColumnC>()
+								.AddData(FTestColumnInt{.TestInt = 99})
+								.Commit();
+
+							TestTrue(TEXT("FTestTagColumnC should be present"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("FTestColumnInt should be present"), ColumnData))
+							{
+								TestEqual(TEXT("FTestColumnInt should have the provided value"), ColumnData->TestInt, 99);
+							}
+						});
+
+						It("Batch ChangeColumns adds a column to all rows in the view", [this]()
+						{
+							RowHandle SecondRow = TedsInterface->AddRow(TestTableHandleA);
+							CreatedRows.Add(SecondRow);
+
+							FRowHandleArrayView BatchView(CreatedRows, FRowHandleArrayView::EFlags::None);
+
+							TedsInterface->ChangeColumns(BatchView).AddZeroed<FTestTagColumnC>().Commit();
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestTrue(TEXT("FTestTagColumnC should be present on every row in the batch"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							}
+						});
+
+						It("AddZeroed with a dynamic column and runtime identifier generates and adds the column", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							const FName Identifier("DynZero_Runtime");
+
+							TedsInterface->ChangeColumns(Row).AddZeroed<FTestColumnDynamic>(Identifier).Commit();
+
+							const UScriptStruct* GeneratedType = TedsInterface->FindDynamicColumnType(
+								*FTestColumnDynamic::StaticStruct(), Identifier);
+							if (TestNotNull(TEXT("Dynamic column type should have been generated"), GeneratedType))
+							{
+								TestTrue(TEXT("Dynamic column should be present on row"),
+									TedsInterface->HasColumns(Row, TConstArrayView<const UScriptStruct*>({GeneratedType})));
+							}
+						});
+
+						It("AddZeroed with a dynamic column and compile-time identifier generates and adds the column", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							static constexpr TVariantName Id{"DynZero_CompileTime"};
+
+							TedsInterface->ChangeColumns(Row).AddZeroed<FTestColumnDynamic, Id>().Commit();
+
+							const UScriptStruct* GeneratedType = TedsInterface->FindDynamicColumnType(
+								*FTestColumnDynamic::StaticStruct(), FName(Id.GetName()));
+							if (TestNotNull(TEXT("Dynamic column type should have been generated"), GeneratedType))
+							{
+								TestTrue(TEXT("Dynamic column should be present on row"),
+									TedsInterface->HasColumns(Row, TConstArrayView<const UScriptStruct*>({GeneratedType})));
+							}
+						});
+
+						It("AddData with a dynamic data column and runtime identifier initializes it from the provided value", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							const FName Identifier("DynData_Runtime");
+
+							TedsInterface->ChangeColumns(Row)
+								.AddData(Identifier, FTestColumnDynamicData{.TestInt = 55})
+								.Commit();
+
+							const UScriptStruct* GeneratedType = TedsInterface->FindDynamicColumnType(
+								*FTestColumnDynamicData::StaticStruct(), Identifier);
+							if (TestNotNull(TEXT("Dynamic data column type should have been generated"), GeneratedType))
+							{
+								TestTrue(TEXT("Dynamic data column should be present on row"),
+									TedsInterface->HasColumns(Row, TConstArrayView<const UScriptStruct*>({GeneratedType})));
+								const FTestColumnDynamicData* ColumnData = reinterpret_cast<const FTestColumnDynamicData*>(
+									TedsInterface->GetColumnData(Row, GeneratedType));
+								if (TestNotNull(TEXT("Column data should be accessible"), ColumnData))
+								{
+									TestEqual(TEXT("Column should have the provided value"), ColumnData->TestInt, 55);
+								}
+							}
+						});
+
+						It("AddData with a dynamic data column and compile-time identifier initializes it from the provided value", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							static constexpr TVariantName Id{"DynData_CompileTime"};
+
+							TedsInterface->ChangeColumns(Row)
+								.AddData<Id>(FTestColumnDynamicData{.TestInt = 99})
+								.Commit();
+
+							const UScriptStruct* GeneratedType = TedsInterface->FindDynamicColumnType(
+								*FTestColumnDynamicData::StaticStruct(), FName(Id.GetName()));
+							if (TestNotNull(TEXT("Dynamic data column type should have been generated"), GeneratedType))
+							{
+								TestTrue(TEXT("Dynamic data column should be present on row"),
+									TedsInterface->HasColumns(Row, TConstArrayView<const UScriptStruct*>({GeneratedType})));
+								const FTestColumnDynamicData* ColumnData = reinterpret_cast<const FTestColumnDynamicData*>(
+									TedsInterface->GetColumnData(Row, GeneratedType));
+								if (TestNotNull(TEXT("Column data should be accessible"), ColumnData))
+								{
+									TestEqual(TEXT("Column should have the provided value"), ColumnData->TestInt, 99);
+								}
+							}
+						});
+
+						It("AddData with an lvalue copies it and leaves the source untouched", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							FTestColumnString Value{ .TestString = TEXT("lvalue") };
+
+							TedsInterface->ChangeColumns(Row).AddData(Value).Commit();
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("String column should be present"), ColumnData))
+							{
+								TestEqual(TEXT("The row should hold a copy of the value"), ColumnData->TestString, FString(TEXT("lvalue")));
+							}
+							TestEqual(TEXT("The source should not have been moved from"), Value.TestString, FString(TEXT("lvalue")));
+						});
+
+						It("AddData with a const lvalue copies it", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							const FTestColumnString Value{ .TestString = TEXT("const lvalue") };
+
+							TedsInterface->ChangeColumns(Row).AddData(Value).Commit();
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("String column should be present"), ColumnData))
+							{
+								TestEqual(TEXT("The row should hold a copy of the value"),
+									ColumnData->TestString, FString(TEXT("const lvalue")));
+							}
+							TestEqual(TEXT("The source should be unchanged"), Value.TestString, FString(TEXT("const lvalue")));
+						});
+
+						It("AddData with an lvalue on a scope copies it at the end of the chain", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							FTestColumnString Value{ .TestString = TEXT("before") };
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(Value).Commit();
+								// Changed after the chain but before the scope dispatches, so a scope holding on to the
+								// caller's address rather than a copy would apply this value instead.
+								Value.TestString = TEXT("after");
+							}
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("String column should be present"), ColumnData))
+							{
+								TestEqual(TEXT("The row should hold the value as it was when chained"),
+									ColumnData->TestString, FString(TEXT("before")));
+							}
+						});
+
+						It("AddData with an lvalue on a named dynamic data column copies it", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							static constexpr TVariantName Id{"DynData_LvalueCompileTime"};
+							const FName Identifier("DynData_LvalueRuntime");
+							FTestColumnDynamicData CompileTimeValue{ .TestInt = 11 };
+							const FTestColumnDynamicData RuntimeValue{ .TestInt = 22 };
+
+							TedsInterface->ChangeColumns(Row)
+								.AddData<Id>(CompileTimeValue)
+								.AddData(Identifier, RuntimeValue)
+								.Commit();
+
+							const UScriptStruct* CompileTimeType = TedsInterface->FindDynamicColumnType(
+								*FTestColumnDynamicData::StaticStruct(), FName(Id.GetName()));
+							if (TestNotNull(TEXT("Compile-time dynamic column type should have been generated"), CompileTimeType))
+							{
+								const FTestColumnDynamicData* ColumnData = reinterpret_cast<const FTestColumnDynamicData*>(
+									TedsInterface->GetColumnData(Row, CompileTimeType));
+								if (TestNotNull(TEXT("Compile-time dynamic column should be on the row"), ColumnData))
+								{
+									TestEqual(TEXT("Compile-time dynamic column should hold the value"), ColumnData->TestInt, 11);
+								}
+							}
+
+							const UScriptStruct* RuntimeType = TedsInterface->FindDynamicColumnType(
+								*FTestColumnDynamicData::StaticStruct(), Identifier);
+							if (TestNotNull(TEXT("Runtime dynamic column type should have been generated"), RuntimeType))
+							{
+								const FTestColumnDynamicData* ColumnData = reinterpret_cast<const FTestColumnDynamicData*>(
+									TedsInterface->GetColumnData(Row, RuntimeType));
+								if (TestNotNull(TEXT("Runtime dynamic column should be on the row"), ColumnData))
+								{
+									TestEqual(TEXT("Runtime dynamic column should hold the value"), ColumnData->TestInt, 22);
+								}
+							}
+						});
+
+					});
+
+					Describe("CreateBuilderScope", [this]()
+					{
+						BeforeEach([this]()
+						{
+							CreateTestRows(1);
+						});
+
+						It("AddZeroed dispatches to the row when the scope destructs", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TestFalse(TEXT("Scope/AddZeroed: tag should be absent before scope"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+							}
+
+							TestTrue(TEXT("Scope/AddZeroed: tag should be present after scope destructs"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+						});
+
+						It("multiple chains on the same scope dispatch as one operation when the scope destructs", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 77}).Commit();
+							}
+
+							TestTrue(TEXT("Scope/multi: tag should be present after scope destructs"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Scope/multi: int column should be present"), ColumnData))
+							{
+								TestEqual(TEXT("Scope/multi: int column should have the provided value"),
+									ColumnData->TestInt, 77);
+							}
+						});
+
+						It("Remove and AddZeroed via scope dispatch together as one operation", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+							TestTrue(TEXT("Scope/mixed: FTestTagColumnA should be present before scope"),
+								TedsInterface->HasColumns<FTestTagColumnA>(Row));
+
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).Remove<FTestTagColumnA>().Commit();
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+							}
+
+							TestFalse(TEXT("Scope/mixed: FTestTagColumnA should be absent after scope destructs"),
+								TedsInterface->HasColumns<FTestTagColumnA>(Row));
+							TestTrue(TEXT("Scope/mixed: FTestTagColumnC should be present after scope destructs"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+						});
+
+						It("FBatchBuilderScope AddZeroed applies to all rows when the scope destructs", [this]()
+						{
+							RowHandle SecondRow = TedsInterface->AddRow(TestTableHandleA);
+							CreatedRows.Add(SecondRow);
+							FRowHandleArrayView BatchView(CreatedRows, FRowHandleArrayView::EFlags::None);
+
+							{
+								Queries::FBatchBuilderScope BatchScope = TedsInterface->CreateBuilderScope(BatchView);
+								TedsInterface->ChangeColumns(BatchScope).AddZeroed<FTestTagColumnC>().Commit();
+							}
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestTrue(TEXT("Scope/batch: FTestTagColumnC should be present on every row in the batch"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							}
+						});
+
+						It("AddData alone initializes column from the provided value", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 33}).Commit();
+							}
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Scope/adddata: column should be present after scope destructs"), ColumnData))
+							{
+								TestEqual(TEXT("Scope/adddata: value should match"), ColumnData->TestInt, 33);
+							}
+						});
+
+						It("rvalue temporary data is preserved when scope outlives the Commit statement", [this]()
+						{
+							// Verifies that SecureFn copies rvalue temporary data to stable storage before
+							// the temporary is destroyed at the statement boundary, so the scope can
+							// dispatch it correctly when it destructs later in the block.
+							RowHandle Row = CreatedRows[0];
+
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Row);
+								// The FTestColumnString temporary is destroyed at the ; below, freeing its string buffer.
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnString{.TestString = TEXT("scope rvalue")}).Commit();
+								// Scope destructs here, so dispatch must read from secured scratch rather than the dead temporary.
+							}
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("Scope/rvalue: column should be present after scope destructs"), ColumnData))
+							{
+								TestEqual(TEXT("Scope/rvalue: value should survive the temporary's destruction"),
+									ColumnData->TestString, FString(TEXT("scope rvalue")));
+							}
+						});
+
+						It("duplicate AddData in a single chain uses the last value", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							TedsInterface->ChangeColumns(Row)
+								.AddData(FTestColumnInt{.TestInt = 1})
+								.AddData(FTestColumnInt{.TestInt = 99})
+								.Commit();
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Column should be present after duplicate AddData"), ColumnData))
+							{
+								TestEqual(TEXT("Last AddData value should win"), ColumnData->TestInt, 99);
+							}
+						});
+
+						It("duplicate AddData across scope commits uses the last value", [this]()
+						{
+							RowHandle Row = CreatedRows[0];
+
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 1}).Commit();
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 99}).Commit();
+							}
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("Column should be present after scope/duplicate AddData"), ColumnData))
+							{
+								TestEqual(TEXT("Last scope commit value should win"), ColumnData->TestInt, 99);
+							}
+						});
+
+#if WITH_EDITOR
+						It("AddData on a reserved row is applied after materialization and tick", [this]()
+						{
+							// Exercises the CopyDataColumnsToScratch path with bDataSecured=true entries:
+							// SecureFn secures the data at Commit time, then the deferred-row dispatch
+							// passes already-secured FColumnCreationInfo to CopyDataColumnsToScratch.
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateBuilderScope(Reserved);
+								TedsInterface->ChangeColumns(Scope)
+									.AddData(FTestColumnString{.TestString = TEXT("scope deferred")})
+									.Commit();
+							}
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Scope/deferred: column should be present after materialization"), ColumnData))
+							{
+								TestEqual(TEXT("Scope/deferred: value should survive the deferred path"),
+									ColumnData->TestString, FString(TEXT("scope deferred")));
+							}
+						});
+#endif // WITH_EDITOR
 					});
 
 #if WITH_EDITOR
+					Describe("Direct API deferred column operations on reserved rows", [this]()
+					{
+						It("AddColumns should apply to reserved row after materialization and tick", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TedsInterface->AddColumns(Reserved, ColumnsToAdd);
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							TestFalse("Column should not be present before tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnC::StaticStruct()})));
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue("Column should be present after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnC::StaticStruct()})));
+						});
+
+						It("RemoveColumns should apply to reserved row after materialization and tick", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->RemoveColumns(Reserved, ColumnsToRemove);
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestFalse("Removed column should not be present after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+							TestTrue("Other table columns should still be present",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnA::StaticStruct()})));
+						});
+
+						It("AddRemoveColumns should apply to reserved row after materialization and tick", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->AddRemoveColumns(Reserved, ColumnsToAdd, ColumnsToRemove);
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue("Added column should be present after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnC::StaticStruct()})));
+							TestFalse("Removed column should not be present after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+						});
+
+						It("BatchAddRemoveColumns should apply to all reserved rows after materialization and tick", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->BatchAddRemoveColumns(ReservedRows, ColumnsToAdd, ColumnsToRemove);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TedsInterface->AddRow(Reserved, TestTableHandleA);
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Reserved : ReservedRows)
+							{
+								TestTrue("Added column should be present on all rows after tick",
+									TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnC::StaticStruct()})));
+								TestFalse("Removed column should not be present on any row after tick",
+									TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+							}
+						});
+
+						It("AddRemoveColumns should immediately apply to active rows and defer for reserved rows in a mixed batch", [this]()
+						{
+							RowHandle ActiveRow = TedsInterface->AddRow(TestTableHandleA);
+							CreatedRows.Add(ActiveRow);
+
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<RowHandle> MixedRows = {ActiveRow, Reserved};
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnC::StaticStruct()};
+							TArray<const UScriptStruct*> ColumnsToRemove = {FTestColumnB::StaticStruct()};
+							TedsInterface->AddRemoveColumns(
+								FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None),
+								ColumnsToAdd, ColumnsToRemove);
+
+							TestTrue("Active row should immediately have the added column",
+								TedsInterface->HasColumns(ActiveRow, MakeArrayView({FTestColumnC::StaticStruct()})));
+							TestFalse("Active row should immediately have the column removed",
+								TedsInterface->HasColumns(ActiveRow, MakeArrayView({FTestColumnB::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue("Reserved row should have the added column after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnC::StaticStruct()})));
+							TestFalse("Reserved row should not have the removed column after tick",
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+						});
+
+						It("AddColumns with custom value should apply to reserved row after materialization and tick", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TedsInterface->ChangeColumns(Reserved).AddData(FTestColumnInt{ .TestInt = 99 }).Commit();
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+
+							TestNull(TEXT("Column should not be present before tick"),
+								TedsInterface->GetColumn<FTestColumnInt>(Reserved));
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("Column should be present after tick"), ColumnData))
+							{
+								TestEqual(TEXT("Column should have the initialized value after tick"), ColumnData->TestInt, 99);
+							}
+						});
+
+						// The queued-column map is only consulted while a row is still reserved, so these assert
+						// before AddRow rather than after it.
+						It("queued data column is visible on a reserved row before materialization", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TedsInterface->ChangeColumns(Reserved).AddData(FTestColumnInt{ .TestInt = 42 }).Commit();
+
+							TestTrue(TEXT("Reserved row should report the queued column"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnInt::StaticStruct()})));
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("Reserved row should hand back the queued value"), ColumnData))
+							{
+								TestEqual(TEXT("Queued value should be readable before materialization"), ColumnData->TestInt, 42);
+							}
+
+							// CleanupTestRows requires every tracked row to end up assigned to a table.
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+						});
+
+						It("queued data column is visible on every reserved row of a batch before materialization", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 77 })
+								.Commit();
+
+							for (RowHandle Row : ReservedRows)
+							{
+								TestTrue(TEXT("Every reserved row in the batch should report the queued column"),
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnInt::StaticStruct()})));
+								const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+								if (TestNotNull(TEXT("Every reserved row should hand back the queued value"), ColumnData))
+								{
+									TestEqual(TEXT("Queued value should be readable on every row"), ColumnData->TestInt, 77);
+								}
+							}
+
+							// CleanupTestRows requires every tracked row to end up assigned to a table.
+							for (RowHandle Row : ReservedRows)
+							{
+								TedsInterface->AddRow(Row, TestTableHandleA);
+							}
+							FTickableEditorObject::TickObjects(-1.f);
+						});
+
+						It("queued zero-initialized column is visible alongside data on a reserved batch", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 88 })
+								.AddZeroed<FTestTagColumnC>()
+								.Commit();
+
+							for (RowHandle Row : ReservedRows)
+							{
+								TestTrue(TEXT("Reserved row should report the zero-initialized column"),
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+								TestTrue(TEXT("Reserved row should report the data column"),
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnInt::StaticStruct()})));
+								TestNull(TEXT("A zero-initialized column has no queued value to hand back"),
+									TedsInterface->GetColumn<FTestColumnInt2>(Row));
+							}
+
+							// CleanupTestRows requires every tracked row to end up assigned to a table.
+							for (RowHandle Row : ReservedRows)
+							{
+								TedsInterface->AddRow(Row, TestTableHandleA);
+							}
+							FTickableEditorObject::TickObjects(-1.f);
+						});
+
+						It("queued column removed in a later batch stops being visible on a reserved row", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+							FRowHandleArrayView BatchView(ReservedRows, FRowHandleArrayView::EFlags::None);
+
+							TedsInterface->ChangeColumns(BatchView).AddZeroed<FTestTagColumnC>().Commit();
+							for (RowHandle Row : ReservedRows)
+							{
+								TestTrue(TEXT("Reserved row should report the first queued column"),
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+							}
+
+							// Carries a data column so this routes through the add-remove-with-data queue path.
+							TedsInterface->ChangeColumns(BatchView)
+								.AddData(FTestColumnInt{ .TestInt = 99 })
+								.Remove<FTestTagColumnC>()
+								.Commit();
+
+							for (RowHandle Row : ReservedRows)
+							{
+								TestFalse(TEXT("Removed column should no longer be visible on the reserved row"),
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+								TestTrue(TEXT("The newly queued data column should be visible"),
+									TedsInterface->HasColumns(Row, MakeArrayView({FTestColumnInt::StaticStruct()})));
+							}
+
+							// CleanupTestRows requires every tracked row to end up assigned to a table.
+							for (RowHandle Row : ReservedRows)
+							{
+								TedsInterface->AddRow(Row, TestTableHandleA);
+							}
+							FTickableEditorObject::TickObjects(-1.f);
+						});
+
+						It("queued value replaces a column that was queued earlier without one", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnInt::StaticStruct()};
+							TedsInterface->AddColumns(Reserved, ColumnsToAdd);
+							TedsInterface->ChangeColumns(Reserved).AddData(FTestColumnInt{ .TestInt = 55 }).Commit();
+
+							const FTestColumnInt* Queued = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("Reserved row should hand back the queued value"), Queued))
+							{
+								TestEqual(TEXT("Queued value should replace the valueless column"), Queued->TestInt, 55);
+							}
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* Applied = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("Column should be present after tick"), Applied))
+							{
+								TestEqual(TEXT("Queued value should survive the flush"), Applied->TestInt, 55);
+							}
+						});
+
+						It("column queued without a value does not replace a queued value", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TedsInterface->ChangeColumns(Reserved).AddData(FTestColumnInt{ .TestInt = 66 }).Commit();
+							TArray<const UScriptStruct*> ColumnsToAdd = {FTestColumnInt::StaticStruct()};
+							TedsInterface->AddColumns(Reserved, ColumnsToAdd);
+
+							const FTestColumnInt* Queued = TedsInterface->GetColumn<FTestColumnInt>(Reserved);
+							if (TestNotNull(TEXT("Reserved row should hand back the queued value"), Queued))
+							{
+								TestEqual(TEXT("Queued value should survive the later valueless add"), Queued->TestInt, 66);
+							}
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+						});
+
+						It("writing a queued value on one row of a batch leaves its siblings untouched", [this]()
+						{
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt{ .TestInt = 10 })
+								.Commit();
+
+							if (FTestColumnInt* FirstQueued = TedsInterface->GetColumn<FTestColumnInt>(ReservedRows[0]))
+							{
+								FirstQueued->TestInt = 20;
+							}
+
+							const FTestColumnInt* SecondQueued = TedsInterface->GetColumn<FTestColumnInt>(ReservedRows[1]);
+							if (TestNotNull(TEXT("The second row should still hand back a queued value"), SecondQueued))
+							{
+								TestEqual(TEXT("Writing the first row's queued value should not reach the second"),
+									SecondQueued->TestInt, 10);
+							}
+
+							for (RowHandle Row : ReservedRows)
+							{
+								TedsInterface->AddRow(Row, TestTableHandleA);
+							}
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* FirstApplied = TedsInterface->GetColumn<FTestColumnInt>(ReservedRows[0]);
+							if (TestNotNull(TEXT("The first row should have the column after tick"), FirstApplied))
+							{
+								TestEqual(TEXT("The first row should keep the value written to it"), FirstApplied->TestInt, 20);
+							}
+
+							const FTestColumnInt* SecondApplied = TedsInterface->GetColumn<FTestColumnInt>(ReservedRows[1]);
+							if (TestNotNull(TEXT("The second row should have the column after tick"), SecondApplied))
+							{
+								TestEqual(TEXT("The second row should keep the batch value"), SecondApplied->TestInt, 10);
+							}
+						});
+
+						It("an observer sees the value written to a queued column rather than the batch value", [this]()
+						{
+							using namespace Queries;
+
+							// Observers cannot be unregistered, so registration is idempotent across runs.
+							if (IsEmptyQueryDescription(TedsInterface->GetQueryDescription(DeferredObserverValueHandle)))
+							{
+								ICoreProvider* Storage = TedsInterface;
+								RowHandle* WatchedRow = &DeferredObserverWatchedRow;
+								int32* SeenPtr = &DeferredObserverSeenValue;
+								DeferredObserverValueHandle = TedsInterface->RegisterQuery(
+									Select(
+										TEXT("Deferred column observer value"),
+										FObserver(FObserver::EEvent::Add, FTestColumnInt2::StaticStruct()),
+										[Storage, WatchedRow, SeenPtr](IQueryContext& Context, RowHandle Row)
+										{
+											if (Row == *WatchedRow)
+											{
+												if (const FTestColumnInt2* Column = Storage->GetColumn<FTestColumnInt2>(Row))
+												{
+													*SeenPtr = Column->TestInt;
+												}
+											}
+										})
+									.Compile());
+							}
+
+							TArray<RowHandle> ReservedRows;
+							TedsInterface->BatchReserveRows(2, [&ReservedRows](RowHandle Row)
+							{
+								ReservedRows.Add(Row);
+							});
+							CreatedRows.Append(ReservedRows);
+							DeferredObserverWatchedRow = ReservedRows[0];
+							DeferredObserverSeenValue = 0;
+
+							TedsInterface->ChangeColumns(FRowHandleArrayView(ReservedRows, FRowHandleArrayView::EFlags::None))
+								.AddData(FTestColumnInt2{ .TestInt = 10 })
+								.Commit();
+
+							if (FTestColumnInt2* Queued = TedsInterface->GetColumn<FTestColumnInt2>(ReservedRows[0]))
+							{
+								Queued->TestInt = 20;
+							}
+
+							for (RowHandle Row : ReservedRows)
+							{
+								TedsInterface->AddRow(Row, TestTableHandleA);
+							}
+							FTickableEditorObject::TickObjects(-1.f);
+
+							// One observer lock over the whole flush, so the notification runs after the follow-up command
+							// wrote this row's own value rather than between the two commands.
+							TestEqual(TEXT("The observer should see the value written to the queued column"),
+								DeferredObserverSeenValue, 20);
+						});
+
+						It("AddColumnData value is readable on a reserved row before and after materialization", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							TedsInterface->AddColumnData(Reserved, FTestColumnString::StaticStruct(),
+								[](void* Column, const UScriptStruct&)
+								{
+									new(Column) FTestColumnString{ .TestString = TEXT("hello") };
+								},
+								[](const UScriptStruct&, void* Destination, void* Source)
+								{
+									new(Destination) FTestColumnString(MoveTemp(*static_cast<FTestColumnString*>(Source)));
+								});
+
+							const FTestColumnString* Queued = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Reserved row should hand back the queued value"), Queued))
+							{
+								TestEqual(TEXT("Queued value should be readable before materialization"),
+									Queued->TestString, FString(TEXT("hello")));
+							}
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* Applied = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Column should be present after tick"), Applied))
+							{
+								TestEqual(TEXT("Queued value should survive the flush"), Applied->TestString, FString(TEXT("hello")));
+							}
+						});
+
+						// A staged scope on a directly reserved row is flushed by the next outermost direct call. The row is still
+						// reserved at that point, so its ops go to the deferred command buffer like a direct column operation would.
+						It("staged data and zero-initialized columns on a reserved row apply after materialization, per-row flush", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Reserved);
+								TedsInterface->ChangeColumns(Scope)
+									.AddData(FTestColumnString{ .TestString = TEXT("staged reserved") })
+									.AddZeroed<FTestTagColumnC>()
+									.Commit();
+							}
+							CreatedRows.Add(TedsInterface->AddRow(TestTableHandleA));
+
+							TestTrue(TEXT("The flush should have queued the data column for the reserved row"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnString::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Data column should be present after tick"), ColumnData))
+							{
+								TestEqual(TEXT("Data column should hold the staged value"),
+									ColumnData->TestString, FString(TEXT("staged reserved")));
+							}
+							TestTrue(TEXT("Zero-initialized column should be present after tick"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+						});
+
+						It("staged column changes without data on a reserved row apply after materialization, per-row flush", [this]()
+						{
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Reserved);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Remove<FTestColumnB>().Commit();
+							}
+							CreatedRows.Add(TedsInterface->AddRow(TestTableHandleA));
+
+							TestTrue(TEXT("The flush should have queued the added column for the reserved row"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("Added column should be present after tick"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestTagColumnC::StaticStruct()})));
+							TestFalse(TEXT("Removed column should not be present after tick"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+						});
+
+						It("staged data and removed columns on a reserved row apply after materialization, batch flush", [this]()
+						{
+							FScopedBatchThreshold Threshold(1);
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+							{
+								Queries::FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Reserved);
+								TedsInterface->ChangeColumns(Scope)
+									.AddData(FTestColumnString{ .TestString = TEXT("staged reserved") })
+									.Remove<FTestColumnB>()
+									.Commit();
+							}
+							CreatedRows.Add(TedsInterface->AddRow(TestTableHandleA));
+
+							TestTrue(TEXT("The flush should have queued the data column for the reserved row"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnString::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("Data column should be present after tick"), ColumnData))
+							{
+								TestEqual(TEXT("Data column should hold the staged value"),
+									ColumnData->TestString, FString(TEXT("staged reserved")));
+							}
+							TestFalse(TEXT("Removed column should not be present after tick"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnB::StaticStruct()})));
+						});
+					});
+
+					Describe("Processor batch column operations", [this]()
+					{
+						It("should apply zero-initialized columns when the batch add carries no data columns", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(2);
+
+							QueryHandle ProcessorHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Batch add: zero-initialized columns only"),
+									FProcessor(EQueryTickPhase::DuringPhysics,
+										TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+									[](IQueryContext& Context)
+									{
+										Context.AddColumns(
+											FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique),
+											TArrayView<FColumnCreationInfo>(),
+											MakeArrayView({ FTestTagColumnC::StaticStruct() }));
+									})
+								.Where()
+									.All<FTestTagColumnA>()
+									.None<FTestTagColumnC>()
+								.Compile());
+
+							FTickableEditorObject::TickObjects(-1.f);
+							TedsInterface->UnregisterQuery(ProcessorHandle);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestTrue(TEXT("Batch add without data columns should still apply the zero-initialized column"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							}
+						});
+
+						// A processor changing a directly reserved row gets the same treatment as a direct call: the change is
+						// queued until the row is added rather than applied, dropped or asserted on.
+						It("should queue changes to a reserved row until the row is added, single row", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+
+							bool bChanged = false;
+							QueryHandle ProcessorHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Processor change on a reserved row"),
+									FProcessor(EQueryTickPhase::DuringPhysics,
+										TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+									[Reserved, &bChanged](IQueryContext& Context)
+									{
+										if (!bChanged)
+										{
+											bChanged = true;
+											Context.ChangeColumns(Reserved)
+												.AddData(FTestColumnString{ .TestString = TEXT("processor reserved") })
+												.AddZeroed<FTestTagColumnC>()
+												.Commit();
+										}
+									})
+								.Where()
+									.All<FTestTagColumnA>()
+								.Compile());
+
+							FTickableEditorObject::TickObjects(-1.f);
+							TedsInterface->UnregisterQuery(ProcessorHandle);
+
+							TestTrue(TEXT("The processor should have run"), bChanged);
+							TestTrue(TEXT("The data column should be queued for the reserved row"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnString::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("The data column should be present once the row is added"), ColumnData))
+							{
+								TestEqual(TEXT("The data column should hold the processor's value"),
+									ColumnData->TestString, FString(TEXT("processor reserved")));
+							}
+							TestTrue(TEXT("The zero-initialized column should be present once the row is added"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Reserved));
+						});
+
+						It("should apply changes to active rows and queue them for reserved rows in a mixed batch", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Active = CreatedRows[0];
+							RowHandle Reserved = TedsInterface->ReserveRow();
+							CreatedRows.Add(Reserved);
+							TArray<RowHandle> MixedRows = {Active, Reserved};
+
+							bool bChanged = false;
+							QueryHandle ProcessorHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Processor change on a mixed batch"),
+									FProcessor(EQueryTickPhase::DuringPhysics,
+										TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+									[&MixedRows, &bChanged](IQueryContext& Context)
+									{
+										if (!bChanged)
+										{
+											bChanged = true;
+											Context.ChangeColumns(FRowHandleArrayView(MixedRows, FRowHandleArrayView::EFlags::None))
+												.AddData(FTestColumnString{ .TestString = TEXT("processor batch") })
+												.Remove<FTestColumnB>()
+												.Commit();
+										}
+									})
+								.Where()
+									.All<FTestTagColumnA>()
+								.Compile());
+
+							FTickableEditorObject::TickObjects(-1.f);
+							TedsInterface->UnregisterQuery(ProcessorHandle);
+
+							TestTrue(TEXT("The processor should have run"), bChanged);
+							const FTestColumnString* ActiveData = TedsInterface->GetColumn<FTestColumnString>(Active);
+							if (TestNotNull(TEXT("The active row should have the data column after the phase"), ActiveData))
+							{
+								TestEqual(TEXT("The active row should hold the processor's value"),
+									ActiveData->TestString, FString(TEXT("processor batch")));
+							}
+							TestTrue(TEXT("The data column should be queued for the reserved row"),
+								TedsInterface->HasColumns(Reserved, MakeArrayView({FTestColumnString::StaticStruct()})));
+
+							TedsInterface->AddRow(Reserved, TestTableHandleA);
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ReservedData = TedsInterface->GetColumn<FTestColumnString>(Reserved);
+							if (TestNotNull(TEXT("The reserved row should have the data column once added"), ReservedData))
+							{
+								TestEqual(TEXT("The reserved row should hold the processor's value"),
+									ReservedData->TestString, FString(TEXT("processor batch")));
+							}
+							TestFalse(TEXT("The removed column should be absent from the reserved row once added"),
+								TedsInterface->HasColumns<FTestColumnB>(Reserved));
+						});
+					});
+
+					Describe("CreateStagedBuilderScope", [this]()
+					{
+						It("column added via processor CreateStagedBuilderScope is applied on phase flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Row = CreatedRows[0];
+
+							QueryHandle ProcessorHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Phase scope test: AddZeroed via processor"),
+									FProcessor(EQueryTickPhase::DuringPhysics,
+										TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+									[](IQueryContext& Context, RowHandle Row)
+									{
+										FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+										Context.ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+									})
+								.Where()
+								.All<FTestTagColumnA>()
+								.None<FTestTagColumnC>()
+								.Compile());
+
+							TestFalse(TEXT("StagedScope/basic: tag should be absent before tick"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+
+							FTickableEditorObject::TickObjects(-1.f);
+							TedsInterface->UnregisterQuery(ProcessorHandle);
+
+							TestTrue(TEXT("StagedScope/basic: tag should be present after phase flush"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+						});
+
+						It("two CreateStagedBuilderScope calls for the same row both apply on flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Row = CreatedRows[0];
+
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+							}
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 42}).Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("StagedScope/merge: zero-init tag should be present"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("StagedScope/merge: data column should be present"), ColumnData))
+							{
+								TestEqual(TEXT("StagedScope/merge: data column should have the initialized value"),
+									ColumnData->TestInt, 42);
+							}
+						});
+
+						It("duplicate AddData in a single staged scope uses the last value", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Row = CreatedRows[0];
+
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 1}).Commit();
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 99}).Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("StagedScope/dup: column should be present after flush"), ColumnData))
+							{
+								TestEqual(TEXT("StagedScope/dup: last staged value should win"), ColumnData->TestInt, 99);
+							}
+						});
+
+						It("duplicate AddData across two staged scopes for the same row uses the last value", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Row = CreatedRows[0];
+
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 1}).Commit();
+							}
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 99}).Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("StagedScope/dup-merge: column should be present after flush"), ColumnData))
+							{
+								TestEqual(TEXT("StagedScope/dup-merge: last merged value should win"), ColumnData->TestInt, 99);
+							}
+						});
+
+						It("rows with identical ops all receive the change; rows with different ops are isolated", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(3);
+
+							for (int32 i = 0; i < 2; ++i)
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(CreatedRows[i]);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+							}
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(CreatedRows[2]);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnD>().Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("StagedScope/group: row 0 should have FTestTagColumnC"),
+								TedsInterface->HasColumns<FTestTagColumnC>(CreatedRows[0]));
+							TestTrue(TEXT("StagedScope/group: row 1 should have FTestTagColumnC"),
+								TedsInterface->HasColumns<FTestTagColumnC>(CreatedRows[1]));
+							TestFalse(TEXT("StagedScope/group: row 2 should NOT have FTestTagColumnC"),
+								TedsInterface->HasColumns<FTestTagColumnC>(CreatedRows[2]));
+							TestFalse(TEXT("StagedScope/group: row 0 should NOT have FTestTagColumnD"),
+								TedsInterface->HasColumns<FTestTagColumnD>(CreatedRows[0]));
+							TestTrue(TEXT("StagedScope/group: row 2 should have FTestTagColumnD"),
+								TedsInterface->HasColumns<FTestTagColumnD>(CreatedRows[2]));
+						});
+
+						It("data column initialized via phase scope has the correct value after flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Row = CreatedRows[0];
+
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnInt{.TestInt = 77}).Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+							if (TestNotNull(TEXT("StagedScope/datainit: column should be present after flush"), ColumnData))
+							{
+								TestEqual(TEXT("StagedScope/datainit: column should have the value set via phase scope"),
+									ColumnData->TestInt, 77);
+							}
+						});
+
+						It("column removed via a staged scope is gone after the flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(3);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TedsInterface->ChangeColumns(Row).AddZeroed<FTestTagColumnC>().Commit();
+							}
+
+							for (RowHandle Row : CreatedRows)
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).Remove<FTestTagColumnC>().Commit();
+							}
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestTrue(TEXT("StagedScope/remove: tag should still be present before the flush"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestFalse(TEXT("StagedScope/remove: tag should be gone after the flush"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+							}
+						});
+
+						It("staged scope adding a data column while removing another applies both on flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(3);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TedsInterface->ChangeColumns(Row).AddZeroed<FTestTagColumnC>().Commit();
+							}
+
+							for (RowHandle Row : CreatedRows)
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope)
+									.AddData(FTestColumnInt{ .TestInt = 55 })
+									.Remove<FTestTagColumnC>()
+									.Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestFalse(TEXT("StagedScope/data+remove: removed tag should be gone"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+								const FTestColumnInt* ColumnData = TedsInterface->GetColumn<FTestColumnInt>(Row);
+								if (TestNotNull(TEXT("StagedScope/data+remove: data column should be present"), ColumnData))
+								{
+									TestEqual(TEXT("StagedScope/data+remove: data column should have the initialized value"),
+										ColumnData->TestInt, 55);
+								}
+							}
+						});
+
+						It("staged scope adding a zero-initialized column while removing another applies both on flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(3);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TedsInterface->ChangeColumns(Row).AddZeroed<FTestTagColumnC>().Commit();
+							}
+
+							for (RowHandle Row : CreatedRows)
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope)
+									.AddZeroed<FTestTagColumnD>()
+									.Remove<FTestTagColumnC>()
+									.Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (RowHandle Row : CreatedRows)
+							{
+								TestFalse(TEXT("StagedScope/zeroinit+remove: removed tag should be gone"),
+									TedsInterface->HasColumns<FTestTagColumnC>(Row));
+								TestTrue(TEXT("StagedScope/zeroinit+remove: added tag should be present"),
+									TedsInterface->HasColumns<FTestTagColumnD>(Row));
+							}
+						});
+
+						It("staged ops on a row created in the same callback survive the flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(1);
+
+							RowHandle StagedNewRow = InvalidRowHandle;
+							RowHandle* StagedNewRowPtr = &StagedNewRow;
+							TableHandle TargetTable = TestTableHandleA;
+
+							QueryHandle ProcessorHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Staged scope on a freshly created row"),
+									FProcessor(EQueryTickPhase::DuringPhysics,
+										TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+									[StagedNewRowPtr, TargetTable](IQueryContext& Context, RowHandle Row)
+									{
+										// The row is reserved until the Mass command buffer flushes, so this only
+										// works if that happens before the staged registry is flushed.
+										if (*StagedNewRowPtr == InvalidRowHandle)
+										{
+											*StagedNewRowPtr = Context.AddRow(TargetTable);
+											FBuilderScope Scope = Context.CreateStagedBuilderScope(*StagedNewRowPtr);
+											Context.ChangeColumns(Scope).AddZeroed<FTestTagColumnD>().Commit();
+										}
+									})
+								.Where()
+									.All<FTestTagColumnA>()
+									.None<FTestTagColumnD>()
+								.Compile());
+
+							FTickableEditorObject::TickObjects(-1.f);
+							TedsInterface->UnregisterQuery(ProcessorHandle);
+
+							if (TestNotEqual(TEXT("StagedScope/new row: the processor should have created a row"),
+								StagedNewRow, InvalidRowHandle))
+							{
+								CreatedRows.Add(StagedNewRow);
+								TestTrue(TEXT("StagedScope/new row: the staged column should be applied to it"),
+									TedsInterface->HasColumns<FTestTagColumnD>(StagedNewRow));
+							}
+						});
+
+						It("staged flush changes every row before any observer runs", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(3);
+
+							StagedObserverTimingFewestRowsTagged = std::numeric_limits<int32>::max();
+
+							// Observers cannot be unregistered, so registration is idempotent across runs.
+							if (IsEmptyQueryDescription(TedsInterface->GetQueryDescription(StagedObserverTimingHandle)))
+							{
+								ICoreProvider* Storage = TedsInterface;
+								TArray<RowHandle>* WatchedRows = &CreatedRows;
+								int32* FewestPtr = &StagedObserverTimingFewestRowsTagged;
+								StagedObserverTimingHandle = TedsInterface->RegisterQuery(
+									Select(
+										TEXT("Staged scope observer delivery"),
+										FObserver(FObserver::EEvent::Add, FTestTagColumnD::StaticStruct()),
+										[Storage, WatchedRows, FewestPtr](IQueryContext& Context, RowHandle Row)
+										{
+											int32 TaggedRows = 0;
+											for (RowHandle Watched : *WatchedRows)
+											{
+												if (Storage->HasColumns<FTestTagColumnD>(Watched))
+												{
+													++TaggedRows;
+												}
+											}
+											*FewestPtr = FMath::Min(*FewestPtr, TaggedRows);
+										})
+									.Compile());
+							}
+
+							for (RowHandle Row : CreatedRows)
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnD>().Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							// One observer lock over the whole flush means every row is changed before the first
+							// notification runs, so even the earliest observer sees all three rows tagged. Locking
+							// per row would have the first see one and the second see two.
+							TestEqual(TEXT("StagedScope/observers: the first notification should already see every staged row changed"),
+								StagedObserverTimingFewestRowsTagged, 3);
+						});
+
+						It("a remove observer staging during a flush has its ops applied by the same flush", [this]()
+						{
+							using namespace Queries;
+							FScopedDeliverRemovalsUnderLock DeliverRemovals(true);
+							CreateTestRows(2);
+							StagedRemoveObserverWatchedRow = CreatedRows[0];
+							StagedRemoveObserverTargetRow = CreatedRows[1];
+
+							// Observers cannot be unregistered, so registration is idempotent across runs.
+							if (IsEmptyQueryDescription(TedsInterface->GetQueryDescription(StagedRemoveObserverHandle)))
+							{
+								RowHandle* WatchedRow = &StagedRemoveObserverWatchedRow;
+								RowHandle* TargetRow = &StagedRemoveObserverTargetRow;
+								StagedRemoveObserverHandle = TedsInterface->RegisterQuery(
+									Select(
+										TEXT("Staged scope from a remove observer"),
+										FObserver(FObserver::EEvent::Remove, FTestColumnInt2::StaticStruct()),
+										[WatchedRow, TargetRow](IQueryContext& Context, RowHandle Row)
+										{
+											if (Row == *WatchedRow)
+											{
+												FBuilderScope Scope = Context.CreateStagedBuilderScope(*TargetRow);
+												Context.ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+											}
+										})
+									.Compile());
+							}
+
+							TedsInterface->ChangeColumns(StagedRemoveObserverWatchedRow).AddZeroed<FTestColumnInt2>().Commit();
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(StagedRemoveObserverWatchedRow);
+								TedsInterface->ChangeColumns(Scope).Remove<FTestColumnInt2>().Commit();
+							}
+							// Flushes the staged registry. The removal fires the observer mid-flush, and its staged op has to
+							// survive into the next pass of the same drain rather than being merged into the set being flushed.
+							CreatedRows.Add(TedsInterface->AddRow(TestTableHandleA));
+
+							TestFalse(TEXT("StagedScope/remove observer: the staged removal should have been applied"),
+								TedsInterface->HasColumns<FTestColumnInt2>(StagedRemoveObserverWatchedRow));
+							TestTrue(TEXT("StagedScope/remove observer: the observer's staged column should land in the same flush"),
+								TedsInterface->HasColumns<FTestTagColumnC>(StagedRemoveObserverTargetRow));
+						});
+
+						It("second flush carries no stale state from the first flush", [this]()
+						{
+							using namespace Queries;
+							CreateTestRows(2);
+							RowHandle Row0 = CreatedRows[0];
+							RowHandle Row1 = CreatedRows[1];
+
+							// First flush: add FTestTagColumnC to row 0 only
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row0);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+							}
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("StagedScope/reuse: row 0 should have FTestTagColumnC after first flush"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row0));
+							TestFalse(TEXT("StagedScope/reuse: row 1 should NOT have FTestTagColumnC after first flush"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row1));
+
+							// Second flush: add FTestTagColumnD to row 1 only. The row 0 entry slot is reused
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row1);
+								TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnD>().Commit();
+							}
+							FTickableEditorObject::TickObjects(-1.f);
+
+							TestTrue(TEXT("StagedScope/reuse: row 0 should still have FTestTagColumnC"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row0));
+							TestFalse(TEXT("StagedScope/reuse: row 0 should NOT have FTestTagColumnD (no stale state)"),
+								TedsInterface->HasColumns<FTestTagColumnD>(Row0));
+							TestTrue(TEXT("StagedScope/reuse: row 1 should have FTestTagColumnD"),
+								TedsInterface->HasColumns<FTestTagColumnD>(Row1));
+							TestFalse(TEXT("StagedScope/reuse: row 1 should NOT have FTestTagColumnC (no bleedover)"),
+								TedsInterface->HasColumns<FTestTagColumnC>(Row1));
+						});
+
+						It("rvalue temporary data is preserved when scope outlives the Commit statement", [this]()
+						{
+							// Mirrors the CreateBuilderScope rvalue test but exercises the staged path:
+							// SecureFn must copy the temporary before it dies at ;, so FlushAll can read
+							// the correct value from the scratch buffer.
+							using namespace Queries;
+							CreateTestRows(1);
+							RowHandle Row = CreatedRows.Last();
+
+							{
+								FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnString{.TestString = TEXT("staged rvalue")}).Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(Row);
+							if (TestNotNull(TEXT("StagedScope/rvalue: column should be present after flush"), ColumnData))
+							{
+								TestEqual(TEXT("StagedScope/rvalue: value should survive the temporary's destruction"),
+									ColumnData->TestString, FString(TEXT("staged rvalue")));
+							}
+						});
+
+						It("per-row path and batch path produce identical column composition for all rows", [this]()
+						{
+							using namespace Queries;
+
+							FScopedBatchThreshold ThresholdScope(8);
+
+							auto RunAndVerify = [this](int32 RowCount, const TCHAR* Label)
+							{
+								TArray<RowHandle> Rows;
+								Rows.Reserve(RowCount);
+								for (int32 i = 0; i < RowCount; ++i)
+								{
+									RowHandle Row = TedsInterface->AddRow(TestTableHandleA);
+									CreatedRows.Add(Row);
+									Rows.Add(Row);
+								}
+
+								for (RowHandle Row : Rows)
+								{
+									FBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(Row);
+									TedsInterface->ChangeColumns(Scope).AddZeroed<FTestTagColumnC>().Commit();
+								}
+
+								FTickableEditorObject::TickObjects(-1.f);
+
+								for (RowHandle Row : Rows)
+								{
+									TestTrue(
+										FString::Printf(TEXT("StagedScope/threshold %s: FTestTagColumnC should be present"), Label),
+										TedsInterface->HasColumns<FTestTagColumnC>(Row));
+								}
+
+								// Remove the tag so rows are clean before the next sub-test
+								for (RowHandle Row : Rows)
+								{
+									TedsInterface->RemoveColumn<FTestTagColumnC>(Row);
+								}
+							};
+
+							RunAndVerify(3,  TEXT("per-row (3 rows, threshold 8)"));   // below the pinned threshold
+							RunAndVerify(10, TEXT("batch (10 rows, threshold 8)"));    // above the pinned threshold
+						});
+
+						It("batch scope AddData initializes string column to the same value on every row", [this]()
+						{
+							// Regression for H2: batch DispatchFn called SecureDataColumnsToScratch once,
+							// then MergeRowOps copied the same FColumnCreationInfo (MoveConstructor +
+							// shared ColumnData pointer) into every row entry. At flush, InitializeFragmentData
+							// used MoveConstructor for each entry. The first row depleted the shared scratch
+							// string, and subsequent rows moved from the already-moved-from (empty) source.
+							using namespace Queries;
+							CreateTestRows(3);
+							FRowHandleArrayView BatchView(CreatedRows, FRowHandleArrayView::EFlags::None);
+
+							{
+								FBatchBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(BatchView);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnString{.TestString = TEXT("hello")}).Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (int32 i = 0; i < CreatedRows.Num(); ++i)
+							{
+								const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(CreatedRows[i]);
+								if (TestNotNull(*FString::Printf(TEXT("StagedScope/batch-data: row %d string column should be present"), i), ColumnData))
+								{
+									TestEqual(*FString::Printf(TEXT("StagedScope/batch-data: row %d should have 'hello', not moved-from empty"), i),
+										ColumnData->TestString, FString(TEXT("hello")));
+								}
+							}
+						});
+
+						It("batch scope AddData initializes string column to the same value on every row, parallel flush", [this]()
+						{
+							// Enough rows for FlushAll's ParallelFor to split the entries across tasks, which all copy from one
+							// shared secured source.
+							using namespace Queries;
+							FScopedBatchThreshold ThresholdScope(8);
+							CreateTestRows(256);
+							FRowHandleArrayView BatchView(CreatedRows, FRowHandleArrayView::EFlags::None);
+
+							{
+								FBatchBuilderScope Scope = TedsInterface->CreateStagedBuilderScope(BatchView);
+								TedsInterface->ChangeColumns(Scope).AddData(FTestColumnString{.TestString = TEXT("hello")}).Commit();
+							}
+
+							FTickableEditorObject::TickObjects(-1.f);
+
+							for (int32 Index = 0; Index < CreatedRows.Num(); ++Index)
+							{
+								const FTestColumnString* ColumnData = TedsInterface->GetColumn<FTestColumnString>(CreatedRows[Index]);
+								if (TestNotNull(
+									*FString::Printf(TEXT("StagedScope/batch-data-parallel: row %d string column should be present"), Index),
+									ColumnData))
+								{
+									TestEqual(*FString::Printf(TEXT("StagedScope/batch-data-parallel: row %d should have 'hello'"), Index),
+										ColumnData->TestString, FString(TEXT("hello")));
+								}
+							}
+						});
+					});
+
 					Describe("", [this]()
 						{
 							constexpr int32 NumberOfTestRows = 4;
@@ -881,29 +3830,12 @@ namespace UE::Editor::DataStorage::Tests
 
 							It("Processor Deferred Commands", [this]()
 								{
-									constexpr bool bIsTestingBatchModifications = false;
-									TestDeferredModifications(bIsTestingBatchModifications, NumberOfTestRows);
-								});
-
-							It("Processor Deferred Commands with Batch Modifications", [this]()
-								{
-									constexpr bool bIsTestingBatchModifications = true;
-									TestDeferredModifications(bIsTestingBatchModifications, NumberOfTestRows);
+									TestDeferredModifications(NumberOfTestRows);
 								});
 
 							It("Processor deferred RemoveColumns notifies the Remove observer", [this]()
 								{
-									TestDeferredRemoveNotifiesObserver(/*bIsTestingBatchModifications=*/false, /*bDeliverRemovalsUnderLock=*/true);
-								});
-
-							It("Processor deferred RemoveColumns with Batch Modifications notifies the Remove observer", [this]()
-								{
-									TestDeferredRemoveNotifiesObserver(/*bIsTestingBatchModifications=*/true, /*bDeliverRemovalsUnderLock=*/true);
-								});
-
-							It("Processor deferred RemoveColumns with Batch Modifications drops the Remove observer without DeliverRemovalsUnderLock", [this]()
-								{
-									TestDeferredRemoveNotifiesObserver(/*bIsTestingBatchModifications=*/true, /*bDeliverRemovalsUnderLock=*/false);
+									TestDeferredRemoveNotifiesObserver(/*bDeliverRemovalsUnderLock=*/true);
 								});
 
 							It("should bind a callback taking only a context per batch", [this]()
@@ -931,7 +3863,7 @@ namespace UE::Editor::DataStorage::Tests
 #endif // WITH_EDITOR
 
 				});
-			
+
 			});
 		});
 	}

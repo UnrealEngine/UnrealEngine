@@ -16,6 +16,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "TickableEditorObject.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -773,6 +774,108 @@ namespace UE::Editor::DataStorage::Tests
 				TestNull("A never-generated identifier should not resolve",
 					TedsInterface->FindDynamicColumnType<FTestDynamicTag>(Key));
 			});
+
+			It(TEXT("AddColumnsFromDescriptions_Direct"), EAsyncExecution::TaskGraphMainThread, [this]()
+			{
+				using namespace UE::Editor::DataStorage::Queries;
+
+				// Fresh identifiers so the call has to generate the types rather than find existing ones.
+				const FName TagKey(*FString::Printf(TEXT("DescriptionsDirectTag_%s"), *FGuid::NewGuid().ToString()));
+				const FName ColumnKey(*FString::Printf(TEXT("DescriptionsDirectColumn_%s"), *FGuid::NewGuid().ToString()));
+				const FDynamicColumnDescription Descriptions[] =
+				{
+					{ .TemplateType = FTestDynamicTag::StaticStruct(), .Identifier = TagKey },
+					{ .TemplateType = FTestDynamicColumn::StaticStruct(), .Identifier = ColumnKey }
+				};
+				const RowHandle TargetRows[] = { CreateTestRow(TestTable), CreateTestRow(TestTable) };
+
+				TedsInterface->AddColumns(MakeConstArrayView(TargetRows), MakeConstArrayView(Descriptions));
+
+				for (RowHandle Row : TargetRows)
+				{
+					TestTrue("Direct call should add every described column immediately",
+						TedsInterface->HasColumns(Row, TColumn<FTestDynamicTag>(TagKey), TColumn<FTestDynamicColumn>(ColumnKey)));
+				}
+			});
+
+			It(TEXT("AddColumnsFromDescriptions_Processor"), EAsyncExecution::TaskGraphMainThread, [this]()
+			{
+				using namespace UE::Editor::DataStorage::Queries;
+
+				// The trigger tag limits the processor to this test's row, and the fresh identifiers make the processor generate
+				// the described types itself.
+				const FName TriggerKey(*FString::Printf(TEXT("DescriptionsProcessorTrigger_%s"), *FGuid::NewGuid().ToString()));
+				const FName TagKey(*FString::Printf(TEXT("DescriptionsProcessorTag_%s"), *FGuid::NewGuid().ToString()));
+				const FName ColumnKey(*FString::Printf(TEXT("DescriptionsProcessorColumn_%s"), *FGuid::NewGuid().ToString()));
+				const FDynamicColumnDescription Descriptions[] =
+				{
+					{ .TemplateType = FTestDynamicTag::StaticStruct(), .Identifier = TagKey },
+					{ .TemplateType = FTestDynamicColumn::StaticStruct(), .Identifier = ColumnKey }
+				};
+				const RowHandle Row = CreateTestRow(TestTable);
+				TedsInterface->AddColumn<FTestDynamicTag>(Row, TriggerKey);
+
+				const QueryHandle Processor = TedsInterface->RegisterQuery(
+					Select(
+						TEXT("Add columns from dynamic column descriptions"),
+						FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+						[&Descriptions](IQueryContext& Context, const RowHandle* CallbackRows)
+						{
+							Context.AddColumns(MakeConstArrayView(CallbackRows, Context.GetRowCount()), MakeConstArrayView(Descriptions));
+						})
+					.Where(TColumn<FTestDynamicTag>(TriggerKey))
+					.Compile());
+
+				FTickableEditorObject::TickObjects(-1.f);
+				TedsInterface->UnregisterQuery(Processor);
+
+				TestTrue("Processor call should add every described column once its deferred command runs",
+					TedsInterface->HasColumns(Row, TColumn<FTestDynamicTag>(TagKey), TColumn<FTestDynamicColumn>(ColumnKey)));
+			});
+#if WITH_EDITOR
+			It(TEXT("AddColumnsFromDescriptions_ProcessorOnReservedRow"), EAsyncExecution::TaskGraphMainThread, [this]()
+			{
+				using namespace UE::Editor::DataStorage::Queries;
+
+				const FName TriggerKey(*FString::Printf(TEXT("DescriptionsReservedTrigger_%s"), *FGuid::NewGuid().ToString()));
+				const FName TagKey(*FString::Printf(TEXT("DescriptionsReservedTag_%s"), *FGuid::NewGuid().ToString()));
+				const FName ColumnKey(*FString::Printf(TEXT("DescriptionsReservedColumn_%s"), *FGuid::NewGuid().ToString()));
+				const FDynamicColumnDescription Descriptions[] =
+				{
+					{ .TemplateType = FTestDynamicTag::StaticStruct(), .Identifier = TagKey },
+					{ .TemplateType = FTestDynamicColumn::StaticStruct(), .Identifier = ColumnKey }
+				};
+				const RowHandle TriggerRow = CreateTestRow(TestTable);
+				TedsInterface->AddColumn<FTestDynamicTag>(TriggerRow, TriggerKey);
+				const RowHandle Reserved = TedsInterface->ReserveRow();
+				Rows.Add(Reserved);
+
+				const QueryHandle Processor = TedsInterface->RegisterQuery(
+					Select(
+						TEXT("Add columns from dynamic column descriptions to a reserved row"),
+						FProcessor(EQueryTickPhase::DuringPhysics, TedsInterface->GetQueryTickGroupName(EQueryTickGroups::Update)),
+						[&Descriptions, Reserved](IQueryContext& Context, const RowHandle*)
+						{
+							Context.AddColumns(MakeConstArrayView(&Reserved, 1), MakeConstArrayView(Descriptions));
+						})
+					.Where(TColumn<FTestDynamicTag>(TriggerKey))
+					.Compile());
+
+				// The processor's Mass command finds the row still reserved, so it hands the add to the TEDS command buffer.
+				FTickableEditorObject::TickObjects(-1.f);
+				TedsInterface->UnregisterQuery(Processor);
+				TestFalse("Reserved row should not be assigned until it's added to a table", TedsInterface->IsRowAssigned(Reserved));
+
+				TedsInterface->AddRow(Reserved, TestTable);
+				TestFalse("Queued columns should not be present before the command buffer is processed",
+					TedsInterface->HasColumns(Reserved, TColumn<FTestDynamicTag>(TagKey), TColumn<FTestDynamicColumn>(ColumnKey)));
+
+				FTickableEditorObject::TickObjects(-1.f);
+
+				TestTrue("Queued columns should be added once the reserved row is assigned and the command buffer is processed",
+					TedsInterface->HasColumns(Reserved, TColumn<FTestDynamicTag>(TagKey), TColumn<FTestDynamicColumn>(ColumnKey)));
+			});
+#endif // WITH_EDITOR
 		});
 
 		AfterEach([this]()

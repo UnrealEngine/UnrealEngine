@@ -164,11 +164,15 @@ struct FRelationRegistrationParams
 	bool bEnableObjectChangedColumn = false;
 };
 
-class ICoreProvider : public 
-	Queries::ITableInfo<
+/** Type alias for the full capability chain inherited by ICoreProvider.
+ *  When the capability chain changes, update only this alias. */
+using CoreProviderCapabilities = Queries::ITableInfo<
 	Queries::ITableManagement<
+	Queries::IColumnManagement<
 	Queries::IDynamicColumnInfo<
-	IModularFeature>>>
+	IModularFeature>>>>;
+
+class ICoreProvider : public CoreProviderCapabilities
 {
 public:
 	/**
@@ -282,19 +286,20 @@ public:
 	 * @section Column management
 	 */
 
-	/** Adds a column to a row or does nothing if already added. */
-	virtual void AddColumn(RowHandle Row, const UScriptStruct* ColumnType) = 0;
-	template<TColumnType ColumnType>
-	void AddColumn(RowHandle Row);
+	// Bring capability AddColumn/RemoveColumn WithWrappers into scope. The remaining value tag and enum declarations below
+	// would otherwise hide the capability versions from callers using ICoreProvider*.
+	using CoreProviderCapabilities::AddColumn;
+	using CoreProviderCapabilities::RemoveColumn;
+
 	/**
-	 * Adds a new data column and initializes it. The relocator will be used to copy or move the column out of
-	 * its temporary location into the final table if the addition needs to be deferred.
+	 * Adds a new data column and initializes it. Initializer receives uninitialized memory and has to construct the column in it,
+	 * for example with InitializeStruct or placement-new. The relocator then copy or move constructs the column from that
+	 * temporary location into the row, again into uninitialized memory. If the row already has the column, its current value is
+	 * destroyed and replaced.
 	 */
 	virtual void AddColumnData(RowHandle Row, const UScriptStruct* ColumnType,
 		const ColumnCreationCallbackRef Initializer,
 		ColumnCopyOrMoveCallback Relocator) = 0;
-	template<TDataColumnType ColumnType>
-	void AddColumn(RowHandle Row, ColumnType&& Column);
 
 	/**
 	 * Adds a ValueTag with the given value to a row
@@ -324,24 +329,8 @@ public:
 	template<auto Value, TEnumType EnumT = decltype(Value)>
 	void AddColumn(RowHandle Row);
 
-	template<TDynamicColumnTemplate DynamicColumnTemplate>
-	void AddColumn(RowHandle Row, const FName& Identifier);
 
-	template<TDynamicColumnTemplate DynamicColumnTemplate>
-	void AddColumn(RowHandle Row, const FName& Identifier, DynamicColumnTemplate&& TemplateInstance);
 
-	/**
-	 * Adds multiple columns from a row. This is typically more efficient than adding columns one
-	 * at a time.
-	 */
-	virtual void AddColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) = 0;
-	template<TColumnType... Columns>
-	void AddColumns(RowHandle Row);
-
-	/** Removes a column from a row or does nothing if already removed. */
-	virtual void RemoveColumn(RowHandle Row, const UScriptStruct* ColumnType) = 0;
-	template<TColumnType Column>
-	void RemoveColumn(RowHandle Row);
 
 	template<TEnumType EnumT>
 	void RemoveColumn(RowHandle Row);
@@ -355,27 +344,9 @@ public:
 	template<typename T>
 	void RemoveColumn(RowHandle Row, const FName& Tag) = delete;
 
-	template<TDynamicColumnTemplate DynamicColumnTemplateType>
-	void RemoveColumn(RowHandle Row, const FName& Identifier);
 	
 	template<>
 	void RemoveColumn<FValueTag>(RowHandle Row, const FName& Tag);
-
-	/**
-	 * Removes multiple columns from a row. This is typically more efficient than adding columns one
-	 * at a time.
-	 */
-	virtual void RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) = 0;
-	template<TColumnType... Columns>
-	void RemoveColumns(RowHandle Row);
-
-	/**
-	 * Adds and removes the provided column types from the provided row. This is typically more efficient
-	 * than individually adding and removing columns as well as being faster than adding and removing
-	 * columns separately.
-	 */
-	virtual void AddRemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnsToAdd,
-		TConstArrayView<const UScriptStruct*> ColumnsToRemove) = 0;
 
 	/** Adds and removes the provided column types from the provided list of rows. */
 	virtual void BatchAddRemoveColumns(
@@ -1064,23 +1035,7 @@ void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView In
 	FilterRowsBy(Result, Input, Options, Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(Filter)));
 }
 
-template<TColumnType Column>
-void ICoreProvider::AddColumn(RowHandle Row)
-{
-	AddColumn(Row, Column::StaticStruct());
-}
 
-template<TColumnType Column>
-void ICoreProvider::RemoveColumn(RowHandle Row)
-{
-	RemoveColumn(Row, Column::StaticStruct());
-}
-
-template<TColumnType... Columns>
-void ICoreProvider::AddColumns(RowHandle Row)
-{
-	AddColumns(Row, { Columns::StaticStruct()... });
-}
 
 template <>
 inline void ICoreProvider::AddColumn<FValueTag>(RowHandle Row, const FName& Tag, const FName& Value)
@@ -1093,12 +1048,6 @@ inline void ICoreProvider::RemoveColumn<FValueTag>(RowHandle Row, const FName& T
 {
 	using namespace UE::Editor::DataStorage;
 	RemoveColumn(Row, FValueTag(Tag));
-}
-
-template<TDynamicColumnTemplate DynamicColumnTemplate>
-void ICoreProvider::RemoveColumn(RowHandle Row, const FName& Identifier)
-{
-	RemoveColumn(Row, FindDynamicColumnType<DynamicColumnTemplate>(Identifier));
 }
 
 template<TEnumType EnumT>
@@ -1124,47 +1073,6 @@ void ICoreProvider::AddColumn(RowHandle Row)
 	AddColumn<EnumT>(Row, Value);
 }
 
-template <TDynamicColumnTemplate DynamicColumnTemplate>
-void ICoreProvider::AddColumn(RowHandle Row, const FName& Identifier)
-{
-	const UScriptStruct* ColumnType = GenerateDynamicColumnType<DynamicColumnTemplate>(Identifier);
-	checkf(ColumnType, TEXT("Failed to generate dynamic column '%s' with identifier '%s'."),
-		*DynamicColumnTemplate::StaticStruct()->GetName(), *Identifier.ToString());
-	AddColumn(Row, ColumnType);
-}
-
-template <TDynamicColumnTemplate DynamicColumnTemplate>
-void ICoreProvider::AddColumn(RowHandle Row, const FName& Identifier, DynamicColumnTemplate&& TemplateInstance)
-{
-	const UScriptStruct* ColumnType = GenerateDynamicColumnType<DynamicColumnTemplate>(Identifier);
-	checkf(ColumnType, TEXT("Failed to generate dynamic column '%s' with identifier '%s'."),
-		*DynamicColumnTemplate::StaticStruct()->GetName(), *Identifier.ToString());
-	AddColumnData(Row, ColumnType,
-		[&TemplateInstance](void* ColumnData, const UScriptStruct&)
-		{
-			if constexpr (std::is_move_constructible_v<DynamicColumnTemplate>)
-			{
-				new(ColumnData) DynamicColumnTemplate(MoveTemp(TemplateInstance));
-			}
-			else
-			{
-				new(ColumnData) DynamicColumnTemplate(TemplateInstance);
-			}
-		},
-		[](const UScriptStruct&, void* Destination, void* Source)
-		{
-			if constexpr (std::is_move_assignable_v<DynamicColumnTemplate>)
-			{
-				*static_cast<DynamicColumnTemplate*>(Destination) = MoveTemp(*static_cast<DynamicColumnTemplate*>(Source));
-			}
-			else
-			{
-				*static_cast<DynamicColumnTemplate*>(Destination) = *static_cast<DynamicColumnTemplate*>(Source);
-			}
-		});
-
-}
-
 template<TEnumType EnumT>
 void ICoreProvider::RemoveColumn(RowHandle Row)
 {
@@ -1172,39 +1080,6 @@ void ICoreProvider::RemoveColumn(RowHandle Row)
 	RemoveColumn(Row, FValueTag(Enum->GetFName()));
 }
 
-template<TColumnType... Columns>
-void ICoreProvider::RemoveColumns(RowHandle Row)
-{
-	RemoveColumns(Row, { Columns::StaticStruct()... });
-}
-
-template<TDataColumnType ColumnType>
-void ICoreProvider::AddColumn(RowHandle Row, ColumnType&& Column)
-{
-	AddColumnData(Row, ColumnType::StaticStruct(),
-		[&Column](void* ColumnData, const UScriptStruct&)
-		{
-			if constexpr (std::is_move_constructible_v<ColumnType>)
-			{
-				new(ColumnData) ColumnType(MoveTemp(Column));
-			}
-			else
-			{
-				new(ColumnData) ColumnType(Column);
-			}
-		},
-		[](const UScriptStruct&, void* Destination, void* Source)
-		{
-			if constexpr (std::is_move_assignable_v<ColumnType>)
-			{
-				*reinterpret_cast<ColumnType*>(Destination) = MoveTemp(*reinterpret_cast<ColumnType*>(Source));
-			}
-			else
-			{
-				*reinterpret_cast<ColumnType*>(Destination) = *reinterpret_cast<ColumnType*>(Source);
-			}
-		});
-}
 
 template<TDataColumnType ColumnType>
 ColumnType* ICoreProvider::GetColumn(RowHandle Row)
@@ -1395,13 +1270,13 @@ Scope::FScopeDataVersion ICoreProvider::SetScopeData(RowHandle Row, T&& Data)
 		},
 		[](const UScriptStruct&, void* Destination, void* Source)
 		{
-			if constexpr (std::is_move_assignable_v<T>)
+			if constexpr (std::is_move_constructible_v<T>)
 			{
-				*static_cast<T*>(Destination) = MoveTemp(*static_cast<T*>(Source));
+				new(Destination) T(MoveTemp(*static_cast<T*>(Source)));
 			}
 			else
 			{
-				*static_cast<T*>(Destination) = *static_cast<T*>(Source);
+				new(Destination) T(*static_cast<T*>(Source));
 			}
 		});
 }
