@@ -4169,9 +4169,9 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	}
 
 #if RHI_RAYTRACING
-	for (auto& BoundsPair : PrimitiveRayTracingGroups)
+	if (FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>())
 	{
-		BoundsPair.Value.Bounds.Origin += InOffset;
+		RayTracingSceneExtension->ApplyWorldOffset(InOffset);
 	}
 #endif
 
@@ -4343,100 +4343,6 @@ void FScene::UpdatePrimitiveVelocityState_RenderThread(FPrimitiveSceneInfo* Prim
 {
 	GetExtension<FVelocitySceneExtension>().UpdatePrimitiveVelocityState(PrimitiveSceneInfo, bIsBeingMoved);
 }
-
-#if RHI_RAYTRACING
-
-void FScene::UpdateRayTracingGroupBounds_AddPrimitives(const TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& PrimitiveSceneInfos)
-{
-	for (FPrimitiveSceneInfo* const PrimitiveSceneInfo : PrimitiveSceneInfos)
-	{
-		const int32 GroupId = PrimitiveSceneInfo->Proxy->GetRayTracingGroupId();
-		if (GroupId != -1)
-		{
-			bool bInMap = false;
-			static const FRayTracingCullingGroup DefaultGroup = {};
-			FRayTracingCullingGroup* const Group = PrimitiveRayTracingGroups.FindOrAdd(GroupId, DefaultGroup, bInMap);
-			if (bInMap)
-			{
-				Group->Bounds = Group->Bounds + PrimitiveSceneInfo->Proxy->GetBounds();
-				Group->MinDrawDistance = FMath::Max(Group->MinDrawDistance, PrimitiveSceneInfo->Proxy->GetMinDrawDistance());
-			}
-			else
-			{
-				Group->Bounds = PrimitiveSceneInfo->Proxy->GetBounds();
-				Group->MinDrawDistance = PrimitiveSceneInfo->Proxy->GetMinDrawDistance();
-			}
-			Group->Primitives.Add(PrimitiveSceneInfo);
-		}
-	}
-}
-
-static void UpdateRayTracingGroupBounds(Experimental::TRobinHoodHashSet<FScene::FRayTracingCullingGroup*>& GroupsToUpdate)
-{
-	for (FScene::FRayTracingCullingGroup* const Group : GroupsToUpdate)
-	{
-		bool bGroupInitialized = false;
-		for (FPrimitiveSceneInfo* const Primitive : Group->Primitives)
-		{
-			if (!bGroupInitialized)
-			{
-				Group->Bounds = Primitive->Proxy->GetBounds();
-				Group->MinDrawDistance = Primitive->Proxy->GetMinDrawDistance();
-				bGroupInitialized = true;
-			}
-			else
-			{
-				Group->Bounds = Group->Bounds + Primitive->Proxy->GetBounds();
-				Group->MinDrawDistance = FMath::Max(Group->MinDrawDistance, Primitive->Proxy->GetMinDrawDistance());
-			}
-		}
-	}
-}
-
-void FScene::UpdateRayTracingGroupBounds_RemovePrimitives(const TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& PrimitiveSceneInfos)
-{
-	Experimental::TRobinHoodHashSet<FRayTracingCullingGroup*> GroupsToUpdate;
-	for (FPrimitiveSceneInfo* const PrimitiveSceneInfo : PrimitiveSceneInfos)
-	{
-		const int32 RayTracingGroupId = PrimitiveSceneInfo->Proxy->GetRayTracingGroupId();
-		const Experimental::FHashElementId GroupId = (RayTracingGroupId != -1) ? PrimitiveRayTracingGroups.FindId(RayTracingGroupId) : Experimental::FHashElementId();
-		if (GroupId.IsValid())
-		{
-			FRayTracingCullingGroup& Group = PrimitiveRayTracingGroups.GetByElementId(GroupId).Value;
-			Group.Primitives.RemoveSingleSwap(PrimitiveSceneInfo);
-			if (Group.Primitives.Num() == 0)
-			{
-				PrimitiveRayTracingGroups.RemoveByElementId(GroupId);
-			}
-			else
-			{
-				GroupsToUpdate.FindOrAdd(&Group);
-			}
-		}
-	}
-
-	UpdateRayTracingGroupBounds(GroupsToUpdate);
-}
-
-template<typename RangeType>
-inline void FScene::UpdateRayTracingGroupBounds_UpdatePrimitives(const RangeType& InUpdatedTransforms)
-{
-	Experimental::TRobinHoodHashSet<FRayTracingCullingGroup*> GroupsToUpdate;
-	for (const auto& Transform : InUpdatedTransforms)
-	{
-		FPrimitiveSceneProxy* const PrimitiveSceneProxy = Transform.SceneInfo->Proxy;
-		const int32 RayTracingGroupId = PrimitiveSceneProxy->GetRayTracingGroupId();
-		const Experimental::FHashElementId GroupId = (RayTracingGroupId != -1) ? PrimitiveRayTracingGroups.FindId(RayTracingGroupId) : Experimental::FHashElementId();
-		if (GroupId.IsValid())
-		{
-			FRayTracingCullingGroup& Group = PrimitiveRayTracingGroups.GetByElementId(GroupId).Value;
-			GroupsToUpdate.FindOrAdd(&Group);
-		}
-	}
-
-	UpdateRayTracingGroupBounds(GroupsToUpdate);
-}
-#endif
 
 void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters, const FUpdateParameters& Parameters)
 {
@@ -4825,11 +4731,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	PrimitiveData.EndPreUpdate();
 
-#if RHI_RAYTRACING
-	UpdateRayTracingGroupBounds_RemovePrimitives(RemovedPrimitiveSceneInfos);
-	UpdateRayTracingGroupBounds_AddPrimitives(AddedPrimitiveSceneInfos);
-#endif
-
 	auto UpdatedInstances = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceCommand>();
 	auto UpdatedTransforms = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateTransformCommand>();
 
@@ -5043,11 +4944,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			// A queued rebuild still holds its old meshes here; RemoveStaleDrawState releases them before the build task.
 			check(!(bUpdateStaticDrawLists && GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes()[PersistentIndex].Meshes.Num() > 0) || PrimitiveData.PendingAddStaticMeshes.IsDirty(PersistentIndex));
 		}
-#if RHI_RAYTRACING
-		{
-			UpdateRayTracingGroupBounds_UpdatePrimitives(UpdatedTransforms);
-		}
-#endif
 	}
 
 
@@ -5107,12 +5003,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				GPUSceneDirtyRW.MarkDirty(PersistentIndex);
 			}
 		}
-
-#if RHI_RAYTRACING
-		{
-			UpdateRayTracingGroupBounds_UpdatePrimitives(UpdatedInstances);
-		}
-#endif
 	}
 
 	// Rebuild static draws that baked a fallback material proxy for an instance that has since materialized, so DrawStaticElements re-resolves GetRenderProxy.
@@ -5224,10 +5114,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
 			}
 		}
-
-#if RHI_RAYTRACING
-		UpdateRayTracingGroupBounds_UpdatePrimitives(SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDrawDistanceData>());
-#endif
 	}
 
 	{

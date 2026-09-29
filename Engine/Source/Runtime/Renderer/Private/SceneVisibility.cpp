@@ -672,7 +672,7 @@ inline bool IsPrimitiveHidden(const FViewInfo& View, FPersistentPrimitiveIndex S
 
 #if RHI_RAYTRACING
 
-inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags, Experimental::FHashElementId GroupId)
+inline bool ShouldCullForRayTracing(const FScene& Scene, const FRayTracingSceneExtension& RayTracingSceneExtension, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags, Experimental::FHashElementId GroupId)
 {
 	const FRayTracingCullingParameters& RayTracingCullingParameters = View.RayTracingCullingParameters;
 
@@ -685,9 +685,8 @@ inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, FPersi
 
 	if (RayTracingCullingParameters.bCullUsingGroupIds && GroupId.IsValid())
 	{
-		const FBoxSphereBounds& GroupBounds = Scene.PrimitiveRayTracingGroups.GetByElementId(GroupId).Value.Bounds;
-		const float GroupMinDrawDistance = Scene.PrimitiveRayTracingGroups.GetByElementId(GroupId).Value.MinDrawDistance;
-		return RayTracing::ShouldCullBounds(RayTracingCullingParameters, GroupBounds, GroupMinDrawDistance, bIsFarFieldPrimitive);
+		const FRayTracingSceneExtension::FRayTracingCullingGroup& CullingGroup = RayTracingSceneExtension.GetCullingGroup(GroupId);
+		return RayTracing::ShouldCullBounds(RayTracingCullingParameters, CullingGroup.Bounds, CullingGroup.MinDrawDistance, bIsFarFieldPrimitive);
 	}
 	else
 	{
@@ -802,20 +801,20 @@ FORCEINLINE static void PrefetchIdChunk(const DataArrayType& DataArray, int32 Ne
 struct FRayTracingCullingHelper
 {
 	FRayTracingCullingHelper(const FScene& Scene, bool bRayTracingEnabled)
-		: Flags(bRayTracingEnabled ? &Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingFlags : nullptr)
+		: Extension(bRayTracingEnabled ? &Scene.GetExtension<FRayTracingSceneExtension>() : nullptr)
 		, GroupIds(bRayTracingEnabled 
-			? Scene.GetExtension<FRayTracingSceneExtension>().PrimitiveRayTracingGroupIds.GetReadView(Scene.PrimitiveData.ResolveAccessContext())
+			? Extension->PrimitiveRayTracingGroupIds.GetReadView(Scene.PrimitiveData.ResolveAccessContext())
 			: FScenePrimitiveData::TReadViewDirect<Experimental::FHashElementId>())
 	{
 
 	}
 
-	const TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags>* const Flags = nullptr;
+	const FRayTracingSceneExtension* const Extension = nullptr;
 	const FScenePrimitiveData::TReadViewDirect<Experimental::FHashElementId> GroupIds;
 
 	bool ShouldCull(const FScene& Scene, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId) const
 	{
-		return ShouldCullForRayTracing(Scene, View, ScenePrimitiveId, (*Flags)[ScenePrimitiveId], GroupIds[ScenePrimitiveId]);
+		return ShouldCullForRayTracing(Scene, *Extension, View, ScenePrimitiveId, Extension->PrimitiveRayTracingFlags[ScenePrimitiveId], GroupIds[ScenePrimitiveId]);
 	}
 };
 #endif // RHI_RAYTRACING

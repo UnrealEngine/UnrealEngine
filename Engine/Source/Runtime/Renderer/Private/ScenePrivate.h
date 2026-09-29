@@ -468,16 +468,6 @@ public:
 	{
 		return bSkipAlwaysVisible;
 	}
-#if RHI_RAYTRACING
-	/** Aggregate bounds for all primitives which share a ray tracing group id. */
-	struct FRayTracingCullingGroup
-	{
-		FBoxSphereBounds Bounds;
-		float MinDrawDistance = 0.0f;
-		TArray<FPrimitiveSceneInfo*> Primitives;
-	};
-	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> PrimitiveRayTracingGroups;
-#endif
 
 	/** Primitives whose cached static meshes baked a fallback material render proxy for a still proxy-less material instance (see AddMaterialFallbackProxyDependency). */
 	struct FMaterialFallbackDependents
@@ -1437,12 +1427,6 @@ private:
 	void UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload);
 
 	FString FullWorldName;
-#if RHI_RAYTRACING
-	void UpdateRayTracingGroupBounds_AddPrimitives(const TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& PrimitiveSceneInfos);
-	void UpdateRayTracingGroupBounds_RemovePrimitives(const TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& PrimitiveSceneInfos);
-	template<typename RangeType>
-	inline void UpdateRayTracingGroupBounds_UpdatePrimitives(const RangeType& UpdatedTransforms);
-#endif
 
 	void UpdatePrimitiveInstances(FUpdateInstanceCommand& UpdateParams);
 

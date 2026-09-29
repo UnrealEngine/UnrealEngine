@@ -36,6 +36,14 @@ public:
 	};
 	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");
 
+	/** Aggregate bounds for all primitives which share a ray tracing group id. */
+	struct FRayTracingCullingGroup
+	{
+		FBoxSphereBounds Bounds;
+		float MinDrawDistance = 0.0f;
+		TArray<FPersistentPrimitiveIndex> Primitives;
+	};
+
 	explicit FRayTracingSceneExtension(FScene& InScene);
 
 	static bool ShouldCreateExtension(FScene& Scene);
@@ -52,6 +60,14 @@ public:
 		return DynamicGeometryUpdateManager.Get();
 	}
 
+	/** GroupId must be a valid id read from PrimitiveRayTracingGroupIds. */
+	const FRayTracingCullingGroup& GetCullingGroup(Experimental::FHashElementId GroupId) const
+	{
+		return CullingGroups.GetByElementId(GroupId).Value;
+	}
+
+	void ApplyWorldOffset(const FVector& InOffset);
+
 	FScenePrimitiveData::FDataArrayDirty CachedRayTracingData;
 
 	FScenePrimitiveData::TDataArrayDirect<FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
@@ -61,7 +77,7 @@ public:
 	// TODO: consider switching to SceneData array, once write views are safe to write from parallel loops.
 	TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
 
-	// Cached FHashElementId into FScene::PrimitiveRayTracingGroups, refreshed only when a primitive is added.
+	// Cached FHashElementId into CullingGroups, refreshed only when a primitive is added.
 	// That is sufficient because a group entry is destroyed (and its element id recycled) only when its last member primitive is removed,
 	// so no live primitive can hold a recycled id.
 	FScenePrimitiveData::TDataArrayDirect<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
@@ -74,6 +90,9 @@ private:
 	friend class FRayTracingSceneExtensionUpdater;
 
 	FRayTracingScene HeterogeneousVolumesRayTracingScene;
+
+	// Keyed by FPrimitiveSceneProxy::GetRayTracingGroupId().
+	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> CullingGroups;
 
 	TPimplPtr<FRayTracingDynamicGeometryUpdateManager> DynamicGeometryUpdateManager;
 };
