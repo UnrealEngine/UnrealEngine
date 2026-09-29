@@ -4,6 +4,7 @@
 
 #include "ISettingsModule.h"
 #include "Misc/Paths.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SAgentPluginDirectorySettings.h"
@@ -17,6 +18,13 @@ namespace UE::AgentPluginToolsetEditor::Private
 		{
 			UAgentPluginToolsetSettings* Settings = GetMutableDefault<UAgentPluginToolsetSettings>();
 			Settings->ApplySettings();
+
+			// building a Slate widget in an app with no Slate (headless editor) would crash, so skip the rest in that case
+			if (!FSlateApplication::IsInitialized())
+			{
+				return;
+			}
+
 			SettingsContainerName = Settings->GetContainerName();
 			SettingsCategoryName = Settings->GetCategoryName();
 			SettingsSectionName = Settings->GetSectionName();
