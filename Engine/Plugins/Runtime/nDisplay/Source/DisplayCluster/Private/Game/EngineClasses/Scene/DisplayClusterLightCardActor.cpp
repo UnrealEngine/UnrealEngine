@@ -148,6 +148,13 @@ void ADisplayClusterLightCardActor::OnConstruction(const FTransform& Transform)
 
 	UpdatePolygonTexture();
 
+	// LightCardComponent can be null when Multi-User brings back a deleted light card.
+	// OnConstruction runs again after the actor's properties are restored, so it is safe to skip here.
+	if (!LightCardComponent)
+	{
+		return;
+	}
+
 	if (UMaterialInterface* Material = LightCardComponent->GetMaterial(0))
 	{
 		if (UMaterialInstanceDynamic* MaterialInstanceDynamic = Cast<UMaterialInstanceDynamic>(Material))
