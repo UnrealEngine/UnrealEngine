@@ -38,6 +38,7 @@ extern bool GShowSplashScreen;
 #if !BUILD_EMBEDDED_APP
 	FAppEntry::PreInit(AppDelegate, [UIApplication sharedApplication]);
 
+#if !PLATFORM_VISIONOS
 	UIStoryboard *storyboard = [UIStoryboard storyboardWithName:@"LaunchScreen" bundle:nil];
 	if (storyboard != nil)
 	{
@@ -45,6 +46,11 @@ extern bool GShowSplashScreen;
 		AppDelegate.viewController.view.tag = 200;
 		[self.window addSubview:AppDelegate.viewController.view];
 		GShowSplashScreen = true;
+	}
+	else
+#endif
+	{
+		GShowSplashScreen = false;
 	}
 
 	AppDelegate.timer = [NSTimer scheduledTimerWithTimeInterval:0.05f target:AppDelegate selector:@selector(timerForSplashScreen) userInfo:nil repeats:YES];
