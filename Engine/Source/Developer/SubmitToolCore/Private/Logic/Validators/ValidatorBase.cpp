@@ -372,18 +372,16 @@ const FString FValidatorBase::GetStatusText() const
 
 	if (State == EValidationStates::Queued)
 	{
-		const FString QueuedDetail = GetQueuedStatusDetail();
-		if (!QueuedDetail.IsEmpty())
-		{
-			AdditionalInformation = QueuedDetail;
-		}
+		// A validator that names its own reason reports that one: CanStartTask checks those before it
+		// defers to this class, so they are what is actually holding the task.
+		AdditionalInformation = GetQueuedStatusDetail();
 
-		if (Definition->bRequireShelveOperation && !ServiceProvider.Pin()->GetService<IChangelistService>()->IsShelfReady())
+		if (AdditionalInformation.IsEmpty() && Definition->bRequireShelveOperation && !ServiceProvider.Pin()->GetService<IChangelistService>()->IsShelfReady())
 		{
 			AdditionalInformation = TEXT("Waiting Shelf");
 		}
 
-		if (!Definition->PreflightTemplate.IsEmpty() && !ServiceProvider.Pin()->GetService<IPreflightService>()->GetIsHordeInformationReady())
+		if (AdditionalInformation.IsEmpty() && !Definition->PreflightTemplate.IsEmpty() && !ServiceProvider.Pin()->GetService<IPreflightService>()->GetIsHordeInformationReady())
 		{
 			AdditionalInformation = TEXT("Waiting Horde");
 		}

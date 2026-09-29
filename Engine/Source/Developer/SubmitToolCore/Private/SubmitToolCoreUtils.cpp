@@ -106,9 +106,35 @@ bool FSubmitToolCoreUtils::AnyFileMatchesRegexPath(const FString& InRegexPath, c
 	return false;
 }
 
-bool FSubmitToolCoreUtils::TryHashShelfDigests(TConstArrayView<FSCFileRef> InShelvedFiles, uint64& OutFingerprint)
+const FString FSubmitToolCoreUtils::ShelfFingerprintVersion = TEXT("v1");
+
+FString FSubmitToolCoreUtils::FormatShelfFingerprint(uint64 InFingerprint, int32 InFileCount)
+{
+	return FString::Printf(TEXT("%s:%016llX:%d"), *ShelfFingerprintVersion, InFingerprint, InFileCount);
+}
+
+bool FSubmitToolCoreUtils::TryParseShelfFingerprint(const FString& InPayload, uint64& OutFingerprint, int32& OutFileCount)
+{
+	// Anything FormatShelfFingerprint would not have written reads as unverifiable rather than as a
+	// mismatch, so the whole shape is matched instead of each field being checked on its own. Strtoui64
+	// and Atoi both stop at the first character they cannot read without reporting that they did.
+	static const FRegexPattern Pattern(ShelfFingerprintVersion + TEXT(":([0-9a-f]{16}):([0-9]{1,9})"), ERegexPatternFlags::CaseInsensitive);
+
+	FRegexMatcher Matcher(Pattern, InPayload);
+	if (!Matcher.FindNext() || Matcher.GetMatchBeginning() != 0 || Matcher.GetMatchEnding() != InPayload.Len())
+	{
+		return false;
+	}
+
+	OutFingerprint = FCString::Strtoui64(*Matcher.GetCaptureGroup(1), nullptr, 16);
+	OutFileCount = FCString::Atoi(*Matcher.GetCaptureGroup(2));
+	return true;
+}
+
+bool FSubmitToolCoreUtils::TryHashShelfDigests(TConstArrayView<FSCFileRef> InShelvedFiles, uint64& OutFingerprint, int32& OutFileCount)
 {
 	uint64 Fingerprint = 0;
+	int32 FileCount = 0;
 
 	for (const FSCFileRef& File : InShelvedFiles)
 	{
@@ -146,9 +172,11 @@ bool FSubmitToolCoreUtils::TryHashShelfDigests(TConstArrayView<FSCFileRef> InShe
 
 		// Wrapping uint64 addition commutes, which is what makes the order irrelevant.
 		Fingerprint += Contribution;
+		++FileCount;
 	}
 
 	OutFingerprint = Fingerprint;
+	OutFileCount = FileCount;
 	return true;
 }
 

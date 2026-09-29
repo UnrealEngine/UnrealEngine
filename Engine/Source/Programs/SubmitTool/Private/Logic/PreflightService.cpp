@@ -162,6 +162,14 @@ void FPreflightService::Requeue()
 	QueueFetch(true, WaitTime);
 }
 
+bool FPreflightService::IsFetchingPreflightInfo() const
+{
+	// Either one outstanding means the data is still incomplete: the linked fetch starts a second
+	// request per tag value it could not find.
+	return ActiveUnlinkedRequests > 0
+		|| (LinkedPFRequest.IsValid() && LinkedPFRequest->GetStatus() == EHttpRequestStatus::Processing);
+}
+
 void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuthToken)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPreflightService::FetchPreflightInfo);

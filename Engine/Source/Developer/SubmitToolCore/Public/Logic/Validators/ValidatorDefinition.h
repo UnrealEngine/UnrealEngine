@@ -562,11 +562,18 @@ struct FPreflightValidatorDefinition : public FValidatorDefinition
 	int32 MaxPreflightAgeInHours = 12;
 
 	///
-	/// Name of the Horde job report carrying the shelf fingerprint the preflight ran against.
+	/// Key of the Horde job metadata entry carrying the shelf fingerprint the preflight ran against.
 	/// Set empty to skip the comparison.
 	///
 	UPROPERTY()
-	FString ShelfFingerprintReportName = TEXT("preflight-shelf-fingerprint");
+	FString ShelfFingerprintMetadataKey = TEXT("ShelfFingerprint");
+
+	///
+	/// Reports a shelf fingerprint mismatch to telemetry only, leaving the preflight valid. Scoped to
+	/// this check, unlike bIsStealthMode which silences the whole validator.
+	///
+	UPROPERTY()
+	bool bShelfFingerprintStealthMode = false;
 };
 
 

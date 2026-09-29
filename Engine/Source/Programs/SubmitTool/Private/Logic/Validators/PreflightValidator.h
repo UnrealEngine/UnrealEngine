@@ -47,6 +47,9 @@ protected:
 
 	bool bRequestedDigestRefresh = false;
 
+	// Stealth mode leaves validation running, so polls re-report the same preflight.
+	TSet<FString> ReportedFingerprintMismatches;
+
 	virtual void ValidationFinished(bool bSuccess) override;
 	FDelegateHandle PreflightUpdateHandler;
 	FDelegateHandle HordeConnectionFailedHandler;

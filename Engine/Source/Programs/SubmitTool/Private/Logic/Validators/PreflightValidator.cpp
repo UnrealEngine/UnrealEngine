@@ -4,6 +4,7 @@
 
 #include "Logic/Services/Interfaces/IPreflightService.h"
 #include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
@@ -46,12 +47,38 @@ bool FPreflightValidator::IsWaitingForTagValidation() const
 
 bool FPreflightValidator::CanStartTask() const
 {
-	return FValidatorBase::CanStartTask() && !IsWaitingForTagValidation();
+	// Checked before deferring to the base class so the reason the row reports is the first unmet one:
+	// the tag, then the preflight data, then whatever the base waits on.
+	if(IsWaitingForTagValidation())
+	{
+		return false;
+	}
+
+	// A refresh leaves requests outstanding, and an unlinked preflight needs a second round trip, so
+	// starting now would read the tag as naming a preflight that does not exist.
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	if(PreflightService.IsValid() && PreflightService->IsFetchingPreflightInfo())
+	{
+		return false;
+	}
+
+	return FValidatorBase::CanStartTask();
 }
 
 FString FPreflightValidator::GetQueuedStatusDetail() const
 {
-	return IsWaitingForTagValidation() ? FString(TEXT("Waiting Preflight Tag")) : FString();
+	if(IsWaitingForTagValidation())
+	{
+		return FString(TEXT("Waiting Preflight Tag"));
+	}
+
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	if(PreflightService.IsValid() && PreflightService->IsFetchingPreflightInfo())
+	{
+		return FString(TEXT("Fetching preflight data"));
+	}
+
+	return FString();
 }
 
 
@@ -74,6 +101,7 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPreflightValidator::Validate);
 
 	bRequestedDigestRefresh = false;
+	ReportedFingerprintMismatches.Reset();
 
 	if(!PreflightTag->IsEnabled() || PreflightTag->GetValues().Num() == 0)
 	{
@@ -156,8 +184,12 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 		.AutoWidth()
 		.Padding(2.0f, 0.0f, 2.0f, 0.0f)
 		[
+			// The row slots this in with AutoWidth and VAlign_Center, so without a floor the button is
+			// only as tall as its icon less the content padding and draws as a line.
 			SNew(SBox)
+			.MinDesiredWidth(22)
 			.MaxDesiredWidth(35)
+			.MinDesiredHeight(20)
 			[
 				SNew(SButton)
 				.ContentPadding(-5)
@@ -242,12 +274,24 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 
 				if(FoundData != nullptr && Definition != nullptr)
 				{
-					const FString& FingerprintReportName = GetTypedDefinition<FPreflightValidatorDefinition>()->ShelfFingerprintReportName;
-					const FString* ReportedFingerprint = FingerprintReportName.IsEmpty() ? nullptr : FoundData->FindReportContent(FingerprintReportName);
-					if(ReportedFingerprint != nullptr)
+					const FString& FingerprintMetadataKey = GetTypedDefinition<FPreflightValidatorDefinition>()->ShelfFingerprintMetadataKey;
+					FString FingerprintPayload;
+					uint64 PreflightedFingerprint = 0;
+					int32 PreflightedFileCount = 0;
+
+					const bool bHasFingerprint = !FingerprintMetadataKey.IsEmpty() && FoundData->TryGetMetadataValue(FingerprintMetadataKey, FingerprintPayload);
+
+					// Horde published something this build cannot read, which is a version skew rather than a
+					// shelf that does not match. Stealth mode does not cover it, it needs fixing either way.
+					if(bHasFingerprint && !FSubmitToolCoreUtils::TryParseShelfFingerprint(FingerprintPayload, PreflightedFingerprint, PreflightedFileCount))
+					{
+						LogFailure(FString::Printf(TEXT("[%s] %s published a shelf fingerprint this version of SubmitTool cannot read (\"%s\"), the shelf was not verified against it. Update SubmitTool."), *GetValidatorName(), *PreflightId, *FingerprintPayload), true);
+					}
+					else if(bHasFingerprint)
 					{
 						uint64 LocalFingerprint = 0;
-						if(!FSubmitToolCoreUtils::TryHashShelfDigests(ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL(), LocalFingerprint))
+						int32 LocalFileCount = 0;
+						if(!FSubmitToolCoreUtils::TryHashShelfDigests(ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL(), LocalFingerprint, LocalFileCount))
 						{
 							// A reshelve drops the digests, so fetch them once before calling the shelf unverifiable.
 							if(!bRequestedDigestRefresh)
@@ -269,11 +313,33 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 
 							UE_LOGF(LogValidators, Verbose, "[%ls] %ls shelf fingerprint was not compared, the local shelf has no digests", *GetValidatorName(), *PreflightId);
 						}
-						else if(!ReportedFingerprint->Equals(FString::Printf(TEXT("%016llX"), LocalFingerprint), ESearchCase::IgnoreCase))
+						else if(PreflightedFingerprint != LocalFingerprint)
 						{
-							LogFailure(FString::Printf(TEXT("[%s] %s ran against a different shelf than the one being submitted, reshelve and run a new preflight."), *GetValidatorName(), *PreflightId));
-							FailedPreflights.Add(FoundData);
-							continue;
+							bool bAlreadyReported = false;
+							ReportedFingerprintMismatches.Add(PreflightId, &bAlreadyReported);
+
+							if(!bAlreadyReported)
+							{
+								if(TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+								{
+									TelemetryService->CustomEvent(TEXT("SubmitTool.PreflightShelfFingerprintMismatch"), MakeAnalyticsEventAttributeArray(
+										TEXT("PreflightId"), PreflightId,
+										TEXT("PreflightedFileCount"), PreflightedFileCount,
+										TEXT("LocalFileCount"), LocalFileCount
+									));
+								}
+							}
+
+							if(GetTypedDefinition<FPreflightValidatorDefinition>()->bShelfFingerprintStealthMode)
+							{
+								UE_LOGF(LogValidators, Verbose, "[%ls] %ls ran against a different shelf than the one being submitted (preflighted %d files, the shelf now has %d), reporting only", *GetValidatorName(), *PreflightId, PreflightedFileCount, LocalFileCount);
+							}
+							else
+							{
+								LogFailure(FString::Printf(TEXT("[%s] %s ran against a different shelf than the one being submitted (preflighted %d files, the shelf now has %d), reshelve and run a new preflight."), *GetValidatorName(), *PreflightId, PreflightedFileCount, LocalFileCount));
+								FailedPreflights.Add(FoundData);
+								continue;
+							}
 						}
 					}
 

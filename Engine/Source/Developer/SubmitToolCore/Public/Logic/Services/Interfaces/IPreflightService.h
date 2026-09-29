@@ -20,6 +20,9 @@ public:
 	// State
 	virtual EPreflightServiceState GetState() const = 0;
 	virtual bool IsRequestInProgress() const = 0;
+	// True while a fetch is still outstanding, including the second round trip an unlinked preflight
+	// needs. Distinct from IsRequestInProgress, which tracks starting a preflight rather than reading one.
+	virtual bool IsFetchingPreflightInfo() const = 0;
 	virtual bool GetIsHordeInformationReady() const = 0;
 
 	// Data accessors

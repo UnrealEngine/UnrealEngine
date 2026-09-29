@@ -103,23 +103,6 @@ struct FPFBatch
 };
 
 USTRUCT()
-struct FPFReport
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FString Name;
-	UPROPERTY()
-	FString Placement;
-	UPROPERTY()
-	FString Content;
-
-
-	bool operator==(const FPFReport& other) const = default;
-	bool operator!=(const FPFReport& other) const = default;
-};
-
-USTRUCT()
 struct FPreflightData
 {
 	GENERATED_BODY()
@@ -139,7 +122,7 @@ struct FPreflightData
 	UPROPERTY()
 	FString State;
 	UPROPERTY()
-	TArray<FPFReport> Reports;
+	TArray<FString> Metadata;
 
 	FPreflightResultData CachedResults;
 
@@ -242,11 +225,21 @@ struct FPreflightData
 		return false;
 	}
 
-	// Horde publishes reports as a flat list keyed only by name, and other producers share it.
-	const FString* FindReportContent(const FString& InReportName) const
+	// Horde publishes job metadata as a flat "Key=Value" list that other producers also write to.
+	bool TryGetMetadataValue(const FString& InKey, FString& OutValue) const
 	{
-		const FPFReport* Found = Reports.FindByPredicate([&InReportName](const FPFReport& InReport) { return InReport.Name.Equals(InReportName, ESearchCase::IgnoreCase); });
-		return Found != nullptr ? &Found->Content : nullptr;
+		for (const FString& Entry : Metadata)
+		{
+			FString Key;
+			FString Value;
+			if (Entry.Split(TEXT("="), &Key, &Value) && Key.Equals(InKey, ESearchCase::IgnoreCase))
+			{
+				OutValue = MoveTemp(Value);
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 

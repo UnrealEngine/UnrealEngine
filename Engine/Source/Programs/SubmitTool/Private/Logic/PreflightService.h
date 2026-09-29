@@ -28,6 +28,7 @@ public:
 
 	virtual EPreflightServiceState GetState() const override { return State; }
 	virtual bool IsRequestInProgress() const override { return State != EPreflightServiceState::Idle; }
+	virtual bool IsFetchingPreflightInfo() const override;
 	virtual const TUniquePtr<FPreflightList>& GetPreflightData() const override { return HordePreflights; }
 	virtual const TMap<FString, FPreflightData>& GetUnlinkedPreflights() const override { return UnlinkedHordePreflights; }
 	virtual const FString& GetHordeServerAddress() const override { return Definition.HordeServerAddress; }

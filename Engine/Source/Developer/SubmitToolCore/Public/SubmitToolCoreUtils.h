@@ -24,7 +24,13 @@ public:
 	 */
 	static bool AnyFileMatchesRegexPath(const FString& InRegexPath, const FString& InStreamRoot, const TArray<FSCFileRef>& InFiles);
 
-	static bool TryHashShelfDigests(TConstArrayView<FSCFileRef> InShelvedFiles, uint64& OutFingerprint);
+	static bool TryHashShelfDigests(TConstArrayView<FSCFileRef> InShelvedFiles, uint64& OutFingerprint, int32& OutFileCount);
+
+	/** Version prefix of the shelf fingerprint payload. Bumped when the hash construction changes, so an older value is rejected rather than compared. */
+	static const FString ShelfFingerprintVersion;
+
+	static FString FormatShelfFingerprint(uint64 InFingerprint, int32 InFileCount);
+	static bool TryParseShelfFingerprint(const FString& InPayload, uint64& OutFingerprint, int32& OutFileCount);
 
 	/** Converts a FConfigSection into the parenthesized property string that UScriptStruct::ImportText expects. */
 	static FString SectionToText(const FConfigSection& InSection);
