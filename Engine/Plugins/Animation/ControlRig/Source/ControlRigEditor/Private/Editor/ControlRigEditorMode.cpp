@@ -43,6 +43,7 @@ FControlRigLegacyEditorMode::FControlRigLegacyEditorMode(const TSharedRef<FContr
 
  	FPersonaViewportArgs ViewportArgs(InControlRigEditor->GetPersonaToolkit()->GetPreviewScene());
  	ViewportArgs.BlueprintEditor = InControlRigEditor;
+	ViewportArgs.ContextName = "ControlRigEditor.Viewport";
  	ViewportArgs.bShowStats = false;
 	ViewportArgs.bShowPlaySpeedMenu = false;
 	ViewportArgs.bShowTimeline = true;
@@ -275,6 +276,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 
  	FPersonaViewportArgs ViewportArgs(InControlRigEditor->GetPersonaToolkit()->GetPreviewScene());
  	//ViewportArgs.BlueprintEditor = InControlRigEditor;
+	ViewportArgs.ContextName = "ControlRigEditor.Viewport";
  	ViewportArgs.bShowStats = false;
 	ViewportArgs.bShowPlaySpeedMenu = false;
 	ViewportArgs.bShowTimeline = true;
