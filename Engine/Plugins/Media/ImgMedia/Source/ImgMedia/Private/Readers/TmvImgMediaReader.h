@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
 #include "Containers/ContainersFwd.h"
+#include "Containers/Map.h"
 #include "Decoder/ITmvMediaDemuxer.h"
 #include "IImgMediaReader.h"
 #include "Readers/TmvOverflowHysteresis.h"
+#include "Templates/SharedPointer.h"
 
 class FImgMediaLoader;
 class FTmvMediaFrameMipBufferPool;
@@ -66,8 +69,8 @@ public:
 	//~ Begin IImgMediaReader
 	virtual bool GetFrameInfo(const FString& InImagePath, FImgMediaFrameInfo& OutInfo) override;
 	virtual bool ReadFrame(int32 InFrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
-	virtual void CancelFrame(int32 InFrameNumber) override {}
-	virtual void UncancelFrame(int32 InFrameNumber) override {}
+	virtual void CancelFrame(int32 InFrameNumber) override;
+	virtual void UncancelFrame(int32 InFrameNumber) override;
 	virtual TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> CreateSample() override;
 	//~ End IImgMediaReader
 
@@ -96,6 +99,54 @@ protected:
 
 	/** Residency-overflow upscale-fallback hysteresis (see FTmvOverflowHysteresis). */
 	FTmvOverflowHysteresis OverflowHysteresis;
+
+	/**
+	 * Number of times the loader has canceled this frame.
+	 *
+	 * ReadFrame snapshots it on entry and treats itself as canceled once it has moved on, so a
+	 * cancel only reaches reads that were already running when it was issued. A plain per-frame
+	 * flag would also cancel the read the loader issues to replace the abandoned one, and would be
+	 * cleared by that read's UncancelFrame while the abandoned read is still in flight.
+	 */
+	uint32 GetCancelGeneration(int32 InFrameId) const;
+
+private:
+	/** Serializes the reads of one FImgMediaFrame. */
+	struct FFrameReadLock
+	{
+		UE::FMutex Mutex;
+
+		/** Reads holding or waiting on Mutex. Guarded by FrameReadLocksMutex. */
+		int32 NumUsers = 0;
+	};
+
+	/**
+	 * Blocks until no other read of InFrame is in progress, then returns the lock this read holds
+	 * until it calls ReleaseFrameReadLock.
+	 *
+	 * The loader can issue a second read of a frame while an earlier one is still running - it
+	 * drops frames it stops wanting and re-requests them later, and a read already past its
+	 * cancellation checks keeps going. When the frame is cached, both reads receive the same
+	 * FImgMediaFrame, and with it the same sample converter, converter parameters and per-mip tile
+	 * residency, none of which are safe to mutate from two reads at once.
+	 */
+	TSharedRef<FFrameReadLock> AcquireFrameReadLock(const FImgMediaFrame* InFrame, int32 InFrameId);
+
+	void ReleaseFrameReadLock(const FImgMediaFrame* InFrame, const TSharedRef<FFrameReadLock>& InLock);
+
+	/**
+	 * Frame number -> times canceled. Written from the loader's thread, read by decode workers.
+	 * Entries are never removed, deliberately: a read in flight compares against its frame's count,
+	 * so resetting one would revive it. It holds at most one entry per frame of the sequence.
+	 */
+	TMap<int32, uint32> CancelGenerations;
+
+	mutable UE::FMutex CancelGenerationsMutex;
+
+	/** Read lock per frame, present only while some read of that frame holds or waits on it. */
+	TMap<const FImgMediaFrame*, TSharedRef<FFrameReadLock>> FrameReadLocks;
+
+	UE::FMutex FrameReadLocksMutex;
 };
 
 /**
