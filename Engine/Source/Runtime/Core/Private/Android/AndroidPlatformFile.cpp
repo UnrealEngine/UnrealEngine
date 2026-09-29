@@ -2442,7 +2442,7 @@ public:
 		FString AssetPath;
 		PathToAndroidPaths(LocalPath, AssetPath, Directory, bForceAllowLocal);
 
-		return rmdir(TCHAR_TO_UTF8(*LocalPath));
+		return rmdir(TCHAR_TO_UTF8(*LocalPath)) == 0;
 	}
 
 	virtual bool IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor) override

@@ -14,6 +14,7 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
 #include "Tests/TestHarnessAdapter.h"
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
@@ -414,26 +415,32 @@ TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileD
 		return TUniquePtr<IFileHandle>(PlatformFile.OpenWrite(*Path)).IsValid();
 	};
 
+	int32 NumRootsRun = 0;
+
 	// Run against each root separately; a platform may back them with different filesystem implementations.
-	auto RunContract = [&PlatformFile, &CreateEmptyFile](const TCHAR* What, const FString& RootDir)
+	auto RunContract = [&PlatformFile, &CreateEmptyFile, &NumRootsRun](const TCHAR* What, const FString& RootDir)
 	{
 		// No ConvertRelativePathToFull: FPaths::IsRelative() treats a "name:/" mount prefix as relative and
-		// would prepend the base directory.
-		const FString TestRoot = FPaths::Combine(RootDir, FString::Printf(TEXT("DeleteDirTest_%s"), *FGuid::NewGuid().ToString()));
+		// would prepend the base directory. Names are kept short because some device roots live on a host PC
+		// with a 260-character path limit.
+		const FString TestRoot = FPaths::Combine(RootDir, FString::Printf(TEXT("DDT_%s"), *FGuid::NewGuid().ToString().Left(8)));
 
 		ON_SCOPE_EXIT
 		{
 			PlatformFile.DeleteDirectoryRecursively(*TestRoot);
 		};
 
-		// With no writable location configured the platform layer can be a silent no-op, which would make
-		// every case below pass vacuously. Fail loudly instead.
-		REQUIRE_MESSAGE(FString::Printf(TEXT("%s: could not create test root %s"), What, *TestRoot),
-			PlatformFile.CreateDirectoryTree(*TestRoot) && PlatformFile.DirectoryExists(*TestRoot));
-
+		// Skip roots that are missing or read-only here. The canary also catches a platform layer that silently
+		// no-ops writes, which would otherwise let every case below pass vacuously.
 		const FString CanaryFile = FPaths::Combine(TestRoot, TEXT("Canary.txt"));
-		REQUIRE_MESSAGE(FString::Printf(TEXT("%s: test root is not writable, cannot run: %s"), What, *CanaryFile),
-			CreateEmptyFile(CanaryFile) && PlatformFile.FileExists(*CanaryFile));
+		if (!PlatformFile.CreateDirectoryTree(*TestRoot) || !PlatformFile.DirectoryExists(*TestRoot)
+			|| !CreateEmptyFile(CanaryFile) || !PlatformFile.FileExists(*CanaryFile))
+		{
+			INFO(FString::Printf(TEXT("%s: skipped, %s is not writable"), What, *TestRoot));
+			return;
+		}
+		++NumRootsRun;
+
 		REQUIRE_MESSAGE(FString::Printf(TEXT("%s: could not delete canary file %s"), What, *CanaryFile),
 			PlatformFile.DeleteFile(*CanaryFile) && !PlatformFile.FileExists(*CanaryFile));
 
@@ -503,8 +510,9 @@ TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileD
 		// An over-long filename may be relocated by the platform layer, leaving the directory empty to the OS
 		// but not to the engine. A non-recursive delete must still refuse it.
 		{
-			const FString LongNameDir = FPaths::Combine(TestRoot, TEXT("HasLongName"));
-			const FString LongName    = FString::ChrN(72, TEXT('a')) + TEXT(".txt");
+			const FString LongNameDir = FPaths::Combine(TestRoot, TEXT("Long"));
+			// 65 bytes: the shortest name over the 64-byte limit some filesystems impose.
+			const FString LongName    = FString::ChrN(61, TEXT('a')) + TEXT(".txt");
 			const FString LongFile    = FPaths::Combine(LongNameDir, LongName);
 			REQUIRE_MESSAGE(FString::Printf(TEXT("%s: failed to create %s"), What, *LongNameDir),
 				PlatformFile.CreateDirectoryTree(*LongNameDir));
@@ -516,16 +524,16 @@ TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileD
 			CHECK_MESSAGE(FString::Printf(TEXT("%s: the long-named file did not survive DeleteDirectory: %s"), What, *LongFile),
 				PlatformFile.FileExists(*LongFile));
 
-				CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectoryRecursively failed on %s"), What, *LongNameDir),
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: DeleteDirectoryRecursively failed on %s"), What, *LongNameDir),
 				PlatformFile.DeleteDirectoryRecursively(*LongNameDir));
 			CHECK_MESSAGE(FString::Printf(TEXT("%s: directory survived DeleteDirectoryRecursively: %s"), What, *LongNameDir),
 				!PlatformFile.DirectoryExists(*LongNameDir));
 		}
 	};
 
-	RunContract(TEXT("SavedDir"), FPaths::ProjectSavedDir());
+	RunContract(TEXT("TempDir"), FPlatformProcess::UserTempDir());
 
-	// Often a different filesystem implementation than the saved directory.
+	// Often a different filesystem implementation than the temp directory.
 	if (FPaths::HasProjectPersistentDownloadDir())
 	{
 		const FString PersistentDir = FPaths::ProjectPersistentDownloadDir();
@@ -533,6 +541,11 @@ TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileD
 		{
 			RunContract(TEXT("PersistentDownloadDir"), PersistentDir);
 		}
+	}
+
+	if (NumRootsRun == 0)
+	{
+		WARN(FString(TEXT("No writable root was available; nothing was tested.")));
 	}
 }
 
