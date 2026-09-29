@@ -53,6 +53,23 @@ namespace UE::TmvMedia::SerializationUtils
 	}
 	
 	/**
+	 * Returns the base struct an instanced struct property is restricted to, from its "BaseStruct" metadata
+	 * (UHT adds it for TInstancedStruct<T>). Returns null if the property doesn't declare one, or if metadata
+	 * is not available in this build.
+	 */
+	static const UScriptStruct* GetInstancedStructBaseStruct(const FStructProperty* InStructProperty)
+	{
+#if WITH_METADATA
+		const FString& BaseStructName = InStructProperty->GetMetaData(TEXT("BaseStruct"));
+		if (!BaseStructName.IsEmpty())
+		{
+			return UClass::TryFindTypeSlow<UScriptStruct>(BaseStructName);
+		}
+#endif
+		return nullptr;
+	}
+
+	/**
 	 * Deserialization callback to handle the instanced struct. We want to support it and instance it properly.
 	 * @remark The deserialization error will get lost, so we log instead.
 	 * 
@@ -78,6 +95,14 @@ namespace UE::TmvMedia::SerializationUtils
 					return bHandledButError;
 				}
 				
+				// The script type comes from the json, so it must be restricted to what the property allows.
+				const UScriptStruct* BaseStruct = GetInstancedStructBaseStruct(StructProperty);
+				if (!BaseStruct)
+				{
+					UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Property \"%ls\" has no base struct to validate the script type against", *StructProperty->GetName());
+					return bHandledButError;
+				}
+
 				// json value should be an object with 1 field
 				const TSharedPtr<FJsonObject>* InstancedStructObject;
 				if (InJsonValue->TryGetObject(InstancedStructObject))
@@ -104,6 +129,12 @@ namespace UE::TmvMedia::SerializationUtils
 						FSoftObjectPath ScriptPath(FString(Value.Key));
 						if (const UScriptStruct* Struct = Cast<UScriptStruct>(ScriptPath.ResolveObject()))	// so we got a valid struct
 						{
+							if (!Struct->IsChildOf(BaseStruct))
+							{
+								UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Script Type \"%ls\" is not derived from \"%ls\"", *Struct->GetPathName(), *BaseStruct->GetPathName());
+								continue;
+							}
+
 							if (Value.Value->Type !=  EJson::Object)
 							{
 								UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %ls", GetJsonTypeName(Value.Value->Type));

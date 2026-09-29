@@ -130,13 +130,8 @@ namespace UE::TmvMedia::TranscodeSerialization
 
 		FSoftObjectPath EncoderOptionsStructPath(SafeGetStringField(*JsonRoot, TEXT("EncoderOptionsStruct")));
 		
-		UObject* EncoderOptionsStructObj = EncoderOptionsStructPath.ResolveObject();
-		if (!EncoderOptionsStructObj)
-		{
-			EncoderOptionsStructObj = EncoderOptionsStructPath.TryLoad();
-		}
-		
-		const UScriptStruct* EncoderOptionsStruct = Cast<UScriptStruct>(EncoderOptionsStructObj);
+		// Encoder options are native structs, so they are resolvable without loading. Don't load a package from a path read from the json.
+		const UScriptStruct* EncoderOptionsStruct = Cast<UScriptStruct>(EncoderOptionsStructPath.ResolveObject());
 		if (!EncoderOptionsStruct)
 		{
 			UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Unknown Script Type: \"%ls\"", *EncoderOptionsStructPath.ToString());
