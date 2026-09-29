@@ -19,6 +19,10 @@
 #define ENABLE_DYNAMIC_SKY_LIGHT ENABLE_SKY_LIGHT
 #endif
 
+#ifndef ENABLE_AMBIENT_LIGHTING_VOLUME
+#define ENABLE_AMBIENT_LIGHTING_VOLUME 0
+#endif
+
 #include "Common.ush"
 #include "SHCommon.ush"
 
@@ -149,9 +153,25 @@ half3 SkyLightDiffuseMobile(FGBufferData GBuffer, half3 DiffuseColor, half3 V, i
 	return Lighting;
 }
 
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && (MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS || ENABLE_AMBIENT_LIGHTING_VOLUME)
+Texture2D<uint2> AmbientLightingVolumeBakedTintsTexture;
+uint AmbientLightingVolumeBakedTintsEnabled;
+
+FALVSample SampleBakedAmbientLightingVolumes(float2 SvPosition)
+{
+	FALVSample ALVSample = GetDefaultALVSample();
+	BRANCH
+	if (AmbientLightingVolumeBakedTintsEnabled != 0)
+	{
+		ALVSample = UnpackALVSample(AmbientLightingVolumeBakedTintsTexture.Load(int3(int2(SvPosition.xy), 0)));
+	}
+	return ALVSample;
+}
+#endif
+
 void ReflectionEnvironmentSkyLighting(
 	FGBufferData GBuffer,
-	half4 SvPosition,
+	float4 SvPosition, // Not half for pixel loading to work correctly.
 	half3 CameraVector,
 	float3 TranslatedWorldPosition,
 	half3 ReflectionVector,
@@ -161,8 +181,9 @@ void ReflectionEnvironmentSkyLighting(
 {
 	half3 SpecularTint = half3(1.0, 1.0, 1.0);
 	half3 DiffuseTint = half3(1.0, 1.0, 1.0);
-#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
-	const FALVSample ALVSample = SampleAmbientLightingVolumesFromTile(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition);
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && (MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS || ENABLE_AMBIENT_LIGHTING_VOLUME)
+	// Using SampleAmbientLightingVolumesFromTile on mobile was too slow so instead we bake the tints into a texture and do a simple texture fetch here.
+	const FALVSample ALVSample = SampleBakedAmbientLightingVolumes(SvPosition.xy);
 	SpecularTint = ALVSample.SpecularTint;
 	DiffuseTint = ALVSample.DiffuseTint;
 #endif
@@ -209,9 +230,7 @@ void ReflectionEnvironmentSkyLighting(
 		half3 SkyLighting = SkyLightDiffuseMobile(GBuffer, DiffuseColor, V, IndirectIrradiance);
 #endif
 
-#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS
-		SkyLighting *= ALVSample.DiffuseTint;
-#endif
+		SkyLighting *= DiffuseTint;
 		SkyLighting *= DiffuseAlpha;
 
 		const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);

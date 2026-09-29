@@ -9,6 +9,7 @@
 #include "SceneView.h"
 #include "Containers/Array.h"
 #include "Components/AmbientLightingVolumeComponent.h"
+#include "AmbientLightingVolumeDefinitions.h"
 
 class FScene;
 class FViewInfo;
@@ -20,9 +21,8 @@ struct FMinimalSceneTextures;
 	Ambient lighting volume rendering GPU data
 =============================================================================*/
 
-BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, )
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, AmbientLightingVolumeInstances)
-
+// Per view ambient lighting volume data, bound to shaders as the "ALV" uniform buffer.
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
 	// Screen tile culling list, first slice is the per tile instance count and later slices are instance indices.
 	// Only culled against the 4 side planes and the near plane, so a tile's list is valid at any depth along that tile's frustum.
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeTileCullingDataTexture)
@@ -38,49 +38,24 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, )
 	// World voxel culling list, first slice is the per voxel instance count and later slices are instance indices.
 	// NOTE: this could be extended to 3D later.
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeWorldCullingDataTexture)
-END_SHADER_PARAMETER_STRUCT()
 
-BEGIN_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
-	SHADER_PARAMETER_STRUCT_INCLUDE(FAmbientLightingVolumeCommonParameters, AmbientLightingVolumeCommon)
-END_SHADER_PARAMETER_STRUCT()
+	// Packed instances stored directly in the shared constant buffer.
+	SHADER_PARAMETER_ARRAY(FUintVector4, AmbientLightingVolumeInstances, [ALV_INSTANCE_DATA_UINT4_COUNT])
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /*=============================================================================
 	Ambient lighting volume rendering common data
 =============================================================================*/
 
 // Per-instance GPU data uploaded for each ambient lighting volume.
-// Layout matches the shader-side struct defined in AmbientLightingVolumeCommon.ush.
 class FAmbientLightingVolumeGPUInstanceData
 {
 public:
-	uint32 Data0[4]; // XYZ = X axis, W = TranslatedWorldPosition X
-	uint32 Data1[4]; // XYZ = Y axis, W = TranslatedWorldPosition Y
-	uint32 Data2[4]; // XYZ = Z axis, W = TranslatedWorldPosition Z
-	uint32 Data3[4]; // XYZ = Scales, W = SoftTransitionDistance
-	uint32 Data4[4]; // XYZ=Tint	, W = bit field for volume shape and blend mode.
-	uint32 Data5[4]; // XYZ=SpecularTint, W = unused.
+	uint32 Data0[4];
+	uint32 Data1[4];
+	uint32 Data2[4];
 
-	float GetMaximumScale()
-	{
-		auto AsFloat = [](uint32 X)
-		{
-			union { uint32 U; float F; } FU = { X };
-			return FU.F;
-		};
-
-		if ((Data4[3] & 0x1) == uint32(UAmbientLightingVolumeComponentShape::Sphere))
-		{
-			// Bounding sphere over the ellipsoid.
-			return FMath::Max3(AsFloat(Data3[0]), AsFloat(Data3[1]), AsFloat(Data3[2]));
-		}
-
-		// Box as AABB so bounding sphere of radius matching the diagonal.
-		float BoxX = AsFloat(Data3[0]);
-		float BoxY = AsFloat(Data3[1]);
-		float BoxZ = AsFloat(Data3[2]);
-		return FMath::Sqrt(BoxX * BoxX + BoxY * BoxY + BoxZ * BoxZ);
-		
-	}
+	float GetMaximumScale() const;
 };
 
 class FAmbientLightingVolumeSortKey
@@ -114,14 +89,15 @@ struct FAmbientLightingVolumeViewData
 	uint32 GPUInstanceCount = 0;
 	FBox3d TranslatedWorldAABB = FBox3d();
 
-	FRDGBufferRef GPUInstanceDataBuffer = nullptr;
-	FRDGBufferSRVRef GPUInstanceDataBufferSRV = nullptr;
-
 	FRDGBufferRef GPUInstanceCullingDataBuffer = nullptr;
 	FRDGBufferSRVRef GPUInstanceCullingDataBufferSRV = nullptr;
 
+	// Uniform buffer bound by every pass sampling the volumes.
+	FAmbientLightingVolumeUniformParameters* UniformParameters = nullptr;
 	TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> UniformBuffer = nullptr;
-	FAmbientLightingVolumeUniformParameters UniformParametersStruct;
+
+	// Same content as UniformBuffer above but referencing dummy culling data textures, for the culling passes writing those textures. Null when there is no instance.
+	TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> CullingUniformBuffer = nullptr;
 
 	FRDGTextureRef		TileCullingDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
 	FRDGTextureSRVRef	TileCullingDataTextureArraySRV = nullptr;
@@ -153,6 +129,28 @@ void InitAmbientLightingVolumesForViews(
 	TArray<FViewInfo>& Views,
 	const FSceneViewFamily& SceneViewFamily,
 	FRDGBuilder& GraphBuilder);
+
+/**
+ * Mobile deferred only. Bakes the per pixel ambient lighting volume diffuse and specular tints of every view into a single
+ * R32G32_UINT texture of the scene textures extent so the directional light pass inlining the sky lighting only fetches it 
+ * instead of evaluating the volumes per pixel.
+ */
+FRDGTextureRef RenderMobileAmbientLightingVolumeBakedTints(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<FViewInfo> Views,
+	FRDGTextureRef SceneDepthTexture,
+	FIntPoint Extent,
+	bool bIsMobileMultiView);
+
+// Mobile deferred only. Baked ambient lighting volume tints per pixel bound to the directional light shader.
+BEGIN_SHADER_PARAMETER_STRUCT(FMobileAmbientLightingVolumeBakedTintsParameters, )
+	// Diffuse (.x) and specular (.y) tints baked per pixel as FP11-11-10 by RenderMobileAmbientLightingVolumeBakedTints(). A dummy texture when Enabled is 0.
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, AmbientLightingVolumeBakedTintsTexture)
+	SHADER_PARAMETER(uint32, AmbientLightingVolumeBakedTintsEnabled)
+END_SHADER_PARAMETER_STRUCT()
+
+// Sets up the parameters from the texture returned by RenderMobileAmbientLightingVolumeBakedTints(), binding a dummy texture with Enabled = 0 when not produced.
+FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeBakedTintsParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef BakedTintsTexture);
 
 struct FScreenPassTexture;
 struct FScreenPassRenderTarget;

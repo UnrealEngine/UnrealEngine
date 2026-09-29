@@ -320,7 +320,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileRenderPassParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, HalfResLocalFogVolumeViewSRV)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, HalfResLocalFogVolumeDepthSRV)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BentNormalAOTexture)
-	SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints) // Ambient lighting volume tints baked for the directional light pass when inlined sky lighting, a dummy texture otherwise.
 	RDG_TEXTURE_ACCESS(ColorGradingLUT, ERHIAccess::SRVGraphics)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -2217,7 +2218,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 		PassParameters->LocalFogVolumeTileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
 		PassParameters->HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
 		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
-		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
+		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 
 		FViewOcclusionQueries* ViewQueries = bDoOcclusionQueries ? &QueriesPerView[ViewContext.ViewIndex] : nullptr;
 		
@@ -2647,6 +2648,36 @@ FRenderTargetBindingSlots FMobileSceneRenderer::InitRenderTargetBindings_Deferre
 	return BasePassRenderTargets;
 }
 
+// Mobile deferred optimisation for low end platforms: ALVs tints are baked for the directional light pass when it inlines the sky lighting only.
+// Returns null when the pass was not added if not needed.
+static FRDGTextureRef RenderMobileDeferredAmbientLightingVolumeBakedTints(
+	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	TArrayView<FViewInfo> Views,
+	const FRenderViewContextArray& RenderViews,
+	const FSceneTextures& SceneTextures)
+{
+	const bool bIsMobileSceneWithDynamicSkyLight = IsMobileSceneWithDynamicSkyLight(Scene);
+	if (bIsMobileSceneWithDynamicSkyLight)
+	{
+		bool bAnyViewWithDynamicSkyLight = false;
+		for (int32 RenderViewIndex = 0; RenderViewIndex < RenderViews.Num(); ++RenderViewIndex)
+		{
+			const FViewInfo& View = *RenderViews[RenderViewIndex].ViewInfo;
+
+			bAnyViewWithDynamicSkyLight |= View.Family->EngineShowFlags.SkyLighting;
+		}
+		if (!bAnyViewWithDynamicSkyLight)
+		{
+			return nullptr;
+		}
+	}
+
+	const FViewInfo* MainView = Views.Num() > 0 ? &Views[0] : nullptr;
+	const bool bIsMobileMultiView = SceneTextures.Config.bRequireMultiView || (MainView && MainView->Aspects.IsMobileMultiViewEnabled());
+	return RenderMobileAmbientLightingVolumeBakedTints(GraphBuilder, Views, SceneTextures.Depth.Resolve, SceneTextures.Config.Extent, bIsMobileMultiView);
+}
+
 void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager)
 {
 	bool bUsingPixelLocalStorage = UsingPixelLocalStorage(ShaderPlatform);
@@ -2666,6 +2697,12 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	}
 
 	bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DeferredLighting;
+
+	FRDGTextureRef AmbientLightingVolumeBakedTintsTexture = nullptr;
+	if (bRenderDeferredLighting && bIsFullDepthPrepassEnabled)
+	{
+		AmbientLightingVolumeBakedTintsTexture = RenderMobileDeferredAmbientLightingVolumeBakedTints(GraphBuilder, *Scene, Views, RenderViews, SceneTextures);
+	}
 
 	for (FRenderViewContext& ViewContext : RenderViews)
 	{
@@ -2712,7 +2749,8 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		PassParameters->LocalFogVolumeTileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
 		PassParameters->HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
 		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
-		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
+		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
+		PassParameters->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTexture);
 		PassParameters->RenderTargets = BasePassRenderTargets;
 		PassParameters->RenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
@@ -2765,7 +2803,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				RHICmdList.NextSubpass();
 				if (bRenderDeferredLighting)
 				{
-					MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality);
+					MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->AmbientLightingVolumeBakedTints);
 				}
 
 				if (bUsingPixelLocalStorage)
@@ -3033,6 +3071,13 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		}
 	}
 
+	const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DeferredLighting;
+	FRDGTextureRef AmbientLightingVolumeBakedTintsTexture = nullptr;
+	if (bRenderDeferredLighting)
+	{
+		AmbientLightingVolumeBakedTintsTexture = RenderMobileDeferredAmbientLightingVolumeBakedTints(GraphBuilder, *Scene, Views, RenderViews, SceneTextures);
+	}
+
 	// Lighting and translucency
 	uint32 ViewIndex = 0;
 	for (FRenderViewContext& ViewContext : RenderViews)
@@ -3066,7 +3111,8 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		PassParameters->LocalFogVolumeTileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
 		PassParameters->HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
 		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
-		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
+		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
+		PassParameters->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTexture);
 		PassParameters->BentNormalAOTexture = DynamicBentNormalAOTexture;
 		// Only SceneColor and Depth
 		PassParameters->RenderTargets[0] = BasePassRenderTargets[0];
@@ -3075,7 +3121,6 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
-		const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DeferredLighting;
 
 		// Determine if a shadow point light is present.
 		TArray<int32, TInlineAllocator<8>> ShadowPointLightIndexes;
@@ -3094,7 +3139,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 					[this, PassParameters, ViewContext, MobileSSRQuality, &SortedLightSet](FRHICommandList& RHICmdList)
 					{
 						FViewInfo& View = *ViewContext.ViewInfo;
-						MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->BentNormalAOTexture);
+						MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->AmbientLightingVolumeBakedTints, PassParameters->BentNormalAOTexture);
 					});
 
 

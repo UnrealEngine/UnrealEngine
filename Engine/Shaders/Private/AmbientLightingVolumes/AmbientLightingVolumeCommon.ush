@@ -7,6 +7,7 @@
 #pragma once
 
 #include "../Common.ush"
+#include "/Engine/Shared/AmbientLightingVolumeDefinitions.h"
 
 
 
@@ -28,79 +29,50 @@ struct FAmbientLightingVolumeGPUInstanceData
 };
 
 
-// Provide access to the common parameters either through the bound uniform buffer (ALVStruct path)
-// or through individually-bound parameters (fallback path).
-#if defined(ALVStruct)
+// Access to the per view ALV uniform buffer data.
+#define ALVInsts							ALV.AmbientLightingVolumeInstances
+#define ALVTileDataTex						ALV.AmbientLightingVolumeTileCullingDataTexture
+#define ALVWorldCullingDataTex				ALV.AmbientLightingVolumeWorldCullingDataTexture
 
-#define ALVInsts							ALVStruct.ALV.AmbientLightingVolumeInstances
-#define ALVTileDataTex						ALVStruct.ALV.AmbientLightingVolumeTileCullingDataTexture
-#define ALVWorldCullingDataTex				ALVStruct.ALV.AmbientLightingVolumeWorldCullingDataTexture
-
-#define ALVInstcount						ALVStruct.ALV.AmbientLightingVolumeInstanceCount
-#define ALVTileDataResolution				ALVStruct.ALV.AmbientLightingVolumeTileCullingDataTextureResolution
-#define ALVTilePixelSize					ALVStruct.ALV.AmbientLightingVolumeTilePixelSize
-#define ALVWorldCullingDataResolution		ALVStruct.ALV.AmbientLightingVolumeWorldCullingDataTextureResolution
-#define ALVWorldCullingDataResolutionInv	ALVStruct.ALV.AmbientLightingVolumeWorldCullingDataTextureResolutionInv
-#define ALVTranslatedWorldCullingAABBMin	ALVStruct.ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMin
-#define ALVTranslatedWorldCullingAABBMax	ALVStruct.ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMax
-#define ALVWorldCullingMaxInstanceCount		ALVStruct.ALV.AmbientLightingVolumeWorldCullingMaxInstanceCount
-
-#else
-
-uint					ALV_AmbientLightingVolumeInstanceCount;
-uint2					ALV_AmbientLightingVolumeTileCullingDataTextureResolution;
-uint					ALV_AmbientLightingVolumeTilePixelSize;
-uint2					ALV_AmbientLightingVolumeWorldCullingDataTextureResolution;
-float2					ALV_AmbientLightingVolumeWorldCullingDataTextureResolutionInv;
-float3					ALV_AmbientLightingVolumeTranslatedWorldCullingAABBMin;
-float3					ALV_AmbientLightingVolumeTranslatedWorldCullingAABBMax;
-uint					ALV_AmbientLightingVolumeWorldCullingMaxInstanceCount;
-
-Buffer<float4>			ALV_AmbientLightingVolumeInstances;
-Texture2DArray<uint>	ALV_AmbientLightingVolumeTileCullingDataTexture;
-Texture2DArray<uint>	ALV_AmbientLightingVolumeWorldCullingDataTexture;
-
-#define ALVInsts							ALV_AmbientLightingVolumeInstances
-#define ALVTileDataTex						ALV_AmbientLightingVolumeTileCullingDataTexture
-#define ALVWorldCullingDataTex				ALV_AmbientLightingVolumeWorldCullingDataTexture
-
-#define ALVInstcount						ALV_AmbientLightingVolumeInstanceCount
-#define ALVTileDataResolution				ALV_AmbientLightingVolumeTileCullingDataTextureResolution
-#define ALVTilePixelSize					ALV_AmbientLightingVolumeTilePixelSize
-#define ALVWorldCullingDataResolution		ALV_AmbientLightingVolumeWorldCullingDataTextureResolution
-#define ALVWorldCullingDataResolutionInv	ALV_AmbientLightingVolumeWorldCullingDataTextureResolutionInv
-#define ALVTranslatedWorldCullingAABBMin	ALV_AmbientLightingVolumeTranslatedWorldCullingAABBMin
-#define ALVTranslatedWorldCullingAABBMax	ALV_AmbientLightingVolumeTranslatedWorldCullingAABBMax
-#define ALVWorldCullingMaxInstanceCount		ALV_AmbientLightingVolumeWorldCullingMaxInstanceCount
-
-#endif
+#define ALVInstcount						ALV.AmbientLightingVolumeInstanceCount
+#define ALVTileDataResolution				ALV.AmbientLightingVolumeTileCullingDataTextureResolution
+#define ALVTilePixelSize					ALV.AmbientLightingVolumeTilePixelSize
+#define ALVWorldCullingDataResolution		ALV.AmbientLightingVolumeWorldCullingDataTextureResolution
+#define ALVWorldCullingDataResolutionInv	ALV.AmbientLightingVolumeWorldCullingDataTextureResolutionInv
+#define ALVTranslatedWorldCullingAABBMin	ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMin
+#define ALVTranslatedWorldCullingAABBMax	ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMax
+#define ALVWorldCullingMaxInstanceCount		ALV.AmbientLightingVolumeWorldCullingMaxInstanceCount
 
 
 FAmbientLightingVolumeGPUInstanceData GetAmbientLightingVolumeGPUInstanceData(uint Index)
 {
 	FAmbientLightingVolumeGPUInstanceData Data;
-	uint Offset = Index * 6;
+	const uint Offset = Index * ALV_UINT4_PER_INSTANCE;
 
-	// Layout written by FAmbientLightingVolumeGPUInstanceData on the CPU side:
-	float4 Data0 = ALVInsts[Offset + 0];
-	float4 Data1 = ALVInsts[Offset + 1];
-	float4 Data2 = ALVInsts[Offset + 2];
-	float4 Data3 = ALVInsts[Offset + 3];
-	float4 Data4 = ALVInsts[Offset + 4];
-	float4 Data5 = ALVInsts[Offset + 5];
+	// Layout written by FAmbientLightingVolumeGPUInstanceData on the CPU side (see CreateViewAmbientLightingVolumeBufferSRV):
+	const uint4 Data0 = ALVInsts[Offset + 0];
+	const uint4 Data1 = ALVInsts[Offset + 1];
+	const uint4 Data2 = ALVInsts[Offset + 2];
 
-	Data.TranslatedWorldPosition		= float3(Data0.w, Data1.w, Data2.w);
-	Data.X								= Data0.xyz;
-	Data.Y								= Data1.xyz;
-	Data.Z								= Data2.xyz;
-	Data.Scales							= Data3.xyz;
-	Data.SoftTransitionDistance			= Data3.a;
-	Data.DiffuseTint					= Data4.rgb;
-	Data.SpecularTint					= Data5.rgb;
+	// Data0.xyz = translated world position as FP32, Data0.w = scale as 3xFP10 + shape bit 30 + blend mode bit 31
+	Data.TranslatedWorldPosition		= asfloat(Data0.xyz);
+	Data.Scales							= UnpackR10G10B10F(Data0.w) * METER_TO_CENTIMETER; // Scale is stored as meter, see AmbientLightingVolumeRendering.cpp for the packing.
+	Data.VolumeShape					= ((Data0.w >> 30) & 1u);
+	Data.bTintUsesAlphaBlendMode		= ((Data0.w >> 31) & 1u) ? true : false;
 
-	const uint UintData					= asuint(Data4.a);
-	Data.VolumeShape					= (UintData & 1u);
-	Data.bTintUsesAlphaBlendMode		= (UintData & 2u) ? true : false;
+	// Data1.xyz = X and Y axes as FP16 pairs, Data1.w = soft transition distance as FP16 (16 bits unused)
+	const float2 Data1x					= UnpackFloat2FromUInt(Data1.x);
+	const float2 Data1y					= UnpackFloat2FromUInt(Data1.y);
+	const float2 Data1z					= UnpackFloat2FromUInt(Data1.z);
+	const float2 Data1w					= UnpackFloat2FromUInt(Data1.w);
+	Data.X								= float3(Data1x.x, Data1x.y, Data1y.x);
+	Data.Y								= float3(Data1y.y, Data1z.x, Data1z.y);
+	Data.Z								= cross(Data.X, Data.Y);
+	Data.SoftTransitionDistance			= Data1w.x;
+
+	// Data2.xy = diffuse and specular tint as FP11-11-10 (Data2.zw unused)
+	Data.DiffuseTint					= UnpackR11G11B10F(Data2.x);
+	Data.SpecularTint					= UnpackR11G11B10F(Data2.y);
 
 	return Data;
 }
@@ -150,21 +122,6 @@ float GetAmbientLightingVolumeSphereFalloff(float3 SphereLocalPosNorm, float3 Sp
 ///////////////////////////////////////////////////////////////////////////////
 // Ambient Lighting Volume Tile Data
 
-uint2 ALVUnpackTile(uint In)
-{
-	return uint2(In & 0xFFFF, In >> 16);
-}
-
-uint ALVPackTile(uint2 TileCoord)
-{
-#if COMPILER_SUPPORTS_PACK_INTRINSICS
-	return PackUInt2ToUInt(TileCoord.x, TileCoord.y);
-#else
-	return TileCoord.x | (TileCoord.y << 16); // assumes 16bit is enough to represent a tiled resolution up to 65,535
-#endif
-}
-
-
 struct FALVSample
 {
 	float3 DiffuseTint;
@@ -176,6 +133,20 @@ FALVSample GetDefaultALVSample()
 	FALVSample Sample;
 	Sample.DiffuseTint = 1.0f.xxx;
 	Sample.SpecularTint = 1.0f.xxx;
+	return Sample;
+}
+
+// Packing of FALVSample data per pixel into a R32G32_UINT texture. Used by the mobile deferred renderer.
+uint2 PackALVSample(FALVSample In)
+{
+	return uint2(PackR11G11B10F(max(In.DiffuseTint, 0.0f)), PackR11G11B10F(max(In.SpecularTint, 0.0f)));
+}
+
+FALVSample UnpackALVSample(uint2 In)
+{
+	FALVSample Sample;
+	Sample.DiffuseTint = UnpackR11G11B10F(In.x);
+	Sample.SpecularTint = UnpackR11G11B10F(In.y);
 	return Sample;
 }
 

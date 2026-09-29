@@ -121,6 +121,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 	class FEnableScreenSpaceShadowMask  : SHADER_PERMUTATION_BOOL("ENABLE_SHADOWMASKTEXTURE");
 	class FEnableCSM					: SHADER_PERMUTATION_BOOL("ENABLE_MOBILE_CSM");
 	class FShadowQuality				: SHADER_PERMUTATION_RANGE_INT("MOBILE_SHADOW_QUALITY", 1, 3); // not using Quality=0
+	class FEnableAmbientLightingVolume : SHADER_PERMUTATION_BOOL("ENABLE_AMBIENT_LIGHTING_VOLUME");   // Needed to fully remove the extra cost of ALV when non are present in the scene. This adds a few permutation for every light function materials.
 	
 	using FPermutationDomain = TShaderPermutationDomain<
 		FEnableShadingModelSupport,
@@ -128,11 +129,13 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		FEnableSkyLight,
 		FEnableScreenSpaceShadowMask,
 		FEnableCSM, 
-		FShadowQuality>;
+		FShadowQuality,
+		FEnableAmbientLightingVolume>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FMobileDirectionalLightShaderParameters, MobileDirectionalLight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -171,6 +174,12 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		{
 			PermutationVector.Set<FEnableClustredLights>(false);
 		}
+
+		// If Skylight is disabled, then Ambient Lighting Volume is disabled as well, since it is only used for Skylight.
+		if(!PermutationVector.Get<FEnableSkyLight>() || !ProjectSupportsAmbientLightingVolumes(Platform))
+		{
+			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
+		}
 		
 		return PermutationVector;
 	}
@@ -200,7 +209,8 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		bool bShadingModelSupport, 
 		bool bDynamicShadows, 
 		bool bSkyLight, 
-		bool bScreenSpaceShadowMask)
+		bool bScreenSpaceShadowMask,
+		bool bEnableALVs)
 	{
 		EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 		bool bUseClusteredLights = UseClusteredDeferredShading(ShaderPlatform);
@@ -214,6 +224,14 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		PermutationVector.Set<FEnableScreenSpaceShadowMask>(bScreenSpaceShadowMask);
 		PermutationVector.Set<FEnableCSM>(ShadowQuality > 0);
 		PermutationVector.Set<FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
+		PermutationVector.Set<FEnableAmbientLightingVolume>(bEnableALVs && ProjectSupportsAmbientLightingVolumes(ShaderPlatform));
+
+		// If Skylight is disabled, then Ambient Lighting Volume is disabled as well, since it is only used for Skylight.
+		if (!PermutationVector.Get<FEnableSkyLight>())
+		{
+			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
+		}
+
 		return PermutationVector;
 	}
 
@@ -386,7 +404,7 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDFAOUpsampleParameters, DFAOUpsampleParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
-		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -584,15 +602,22 @@ static void RenderSkyLightToSky(
 		VertexShader);
 }
 
+// Skylights with static lighting already had their diffuse contribution baked into lightmaps
+bool IsMobileSceneWithDynamicSkyLight(const FScene& Scene)
+{
+	return Scene.SkyLight && (!Scene.SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
+}
+
 void RenderReflectionEnvironmentSkyLighting(
 	FRHICommandList& RHICmdList, 
 	const FScene& Scene, 
 	const FViewInfo& View, 
 	const EMobileSSRQuality MobileSSRQuality,
-	FRDGTextureRef DynamicBentNormalAOTexture)
+	FRDGTextureRef DynamicBentNormalAOTexture,
+	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints)
 {
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
-	const bool bDynamicSkyLight = Scene.SkyLight && (!Scene.SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
+	const bool bDynamicSkyLight = IsMobileSceneWithDynamicSkyLight(Scene);
 	// A static skylight still takes part in the reflection composite
 	const bool bSkyLight = Scene.SkyLight && (Scene.SkyLight->ProcessedTexture != nullptr || Scene.SkyLight->bRealTimeCaptureEnabled) && View.Family->EngineShowFlags.SkyLighting;
 	const bool bEnableDynamicSkyLight = bSkyLight && bDynamicSkyLight;
@@ -623,7 +648,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	FMobileReflectionEnvironmentSkyLightingPS::FParameters PassParameters;
 	PassParameters.View = View.GetShaderParameters();
 	PassParameters.ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
-	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
+	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
 
 	// DFAO
 	if (DynamicBentNormalAOTexture != nullptr)
@@ -662,7 +687,6 @@ void RenderReflectionEnvironmentSkyLighting(
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnableSkyLight>(bSkyLight);
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FEnableDynamicSkyLight>(bEnableDynamicSkyLight);
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FMobileSSRQuality>(MobileSSRQuality);
-	extern bool UseDistanceFieldAO();
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FSkyShadowing>(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(PlatformSupportsDiffuseFromCapture(View.GetShaderPlatform()));
 
@@ -722,7 +746,8 @@ static void RenderDirectionalLight(
 	const FCachedLightMaterial& DefaultLightMaterial,
 	const FLightSceneInfo& DirectionalLight, 
 	uint32 LightingChannel, 
-	bool bInlineReflectionAndSky)
+	bool bInlineReflectionAndSky,
+	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints)
 {
 	FString LightNameWithLevel;
 	FSceneRenderer::GetLightNameForDrawEvent(DirectionalLight.Proxy, LightNameWithLevel);
@@ -742,6 +767,7 @@ static void RenderDirectionalLight(
 
 	FMobileDirectionalLightFunctionPS::FParameters PassParameters;
 	PassParameters.MobileDirectionalLight = Scene.UniformBuffers.MobileDirectionalLightUniformBuffers[LightingChannel + 1];
+	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
 	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = 1.0f;
@@ -756,9 +782,10 @@ static void RenderDirectionalLight(
 	}
 
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
-	const bool bDynamicSkyLight = Scene.SkyLight && (!Scene.SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
+	const bool bDynamicSkyLight = IsMobileSceneWithDynamicSkyLight(Scene);
 	const bool bEnableSkyLight = bDynamicSkyLight && View.Family->EngineShowFlags.SkyLighting;
 	const bool bDynamicShadows = DirectionalLight.Proxy->CastsDynamicShadow() && View.Family->EngineShowFlags.DynamicShadows;
+	const bool bEnableALVs = AmbientLightingVolumeBakedTints.AmbientLightingVolumeBakedTintsEnabled > 0;
 
 	// Add to emissive in SceneColor
 	if (bInlineReflectionAndSky && !bDynamicSkyLight)
@@ -800,7 +827,8 @@ static void RenderDirectionalLight(
 			PassEnableShadingModelSupport & (1 << PassIndex),
 			bDynamicShadows,
 			bEnableSkyLight,
-			bMobileUsesShadowMaskTexture
+			bMobileUsesShadowMaskTexture,
+			bEnableALVs
 		);
 		FCachedLightMaterial LightMaterial;
 		TShaderRef<FMobileDirectionalLightFunctionPS> PixelShader;
@@ -845,6 +873,7 @@ static int RenderDirectionalLights(
 	const FViewInfo& View, 
 	const FCachedLightMaterial& DefaultLightMaterial, 
 	EMobileSSRQuality MobileSSRQuality,
+	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints,
 	FRDGTextureRef DynamicBentNormalAOTexture)
 {
 	uint32 NumLights = 0;
@@ -862,13 +891,12 @@ static int RenderDirectionalLights(
 		(NumLights == 1) 
 		&& !bPrimitivesUseLightingChannels 
 		&& (Scene.GetMobileDirectionalLightForView(0, View) != nullptr) 
-		&& (Scene.HasAnyAmbientLightingVolume() == false) // TODO: would be good to consider only visible ALV
 		&& !(bPlanarReflection || bClusteredReflection || bSSR)
 		&& !(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
 
 	if (!bInlineReflectionAndSky)
 	{
-		RenderReflectionEnvironmentSkyLighting(RHICmdList, Scene, View, MobileSSRQuality, DynamicBentNormalAOTexture);
+		RenderReflectionEnvironmentSkyLighting(RHICmdList, Scene, View, MobileSSRQuality, DynamicBentNormalAOTexture, AmbientLightingVolumeBakedTints);
 	}
 
 	for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene.MobileDirectionalLights); ChannelIdx++)
@@ -876,7 +904,7 @@ static int RenderDirectionalLights(
 		FLightSceneInfo* DirectionalLight = Scene.GetMobileDirectionalLightForView(ChannelIdx, View);
 		if (DirectionalLight)
 		{
-			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky);
+			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky, AmbientLightingVolumeBakedTints);
 		}
 	}
 
@@ -1180,6 +1208,7 @@ void MobileDeferredShadingPass(
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	const FVisibleLightInfoArray& VisibleLightInfos,
 	EMobileSSRQuality MobileSSRQuality,
+	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints,
 	FRDGTextureRef DynamicBentNormalAOTexture)
 {
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, DeferredShading, "DeferredShading");
@@ -1192,7 +1221,7 @@ void MobileDeferredShadingPass(
 	DefaultMaterial.Material = DefaultMaterial.MaterialProxy->GetMaterialNoFallback(ERHIFeatureLevel::ES3_1);
 	check(DefaultMaterial.Material);
 
-	int NumDirLights = RenderDirectionalLights(RHICmdList, Scene, View, DefaultMaterial, MobileSSRQuality, DynamicBentNormalAOTexture);
+	int NumDirLights = RenderDirectionalLights(RHICmdList, Scene, View, DefaultMaterial, MobileSSRQuality, AmbientLightingVolumeBakedTints, DynamicBentNormalAOTexture);
 	
 	EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 	const bool bMobileUseClusteredDeferredShading = UseClusteredDeferredShading(ShaderPlatform) && NumDirLights > 0;
@@ -1335,7 +1364,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 	const bool bMobileUsesShadowMaskTexture = (MobileUsesShadowMaskTexture(GMaxRHIShaderPlatform) || bInsetShadows);
 
 	auto AddPSOInitializer =
-		[&](int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere)
+		[&](int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere, bool bEnableALVs)
 		{
 			const uint32 CustomPassIndex = 1;
 			const int PassEnableShadingModelSupport = (!bOnlyDefaultLitInView && MobileUsesGBufferCustomData(GMaxRHIShaderPlatform)) ? (1 << CustomPassIndex) : 0;
@@ -1346,6 +1375,10 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			const bool bPlanarReflection = false;
 			const bool bEnableSkyLight = bInlineReflectionAndSky && bDynamicSkyLight;
 			const int32 LightingChannel = 0;
+			if (!bEnableSkyLight || !ProjectSupportsAmbientLightingVolumes(GMaxRHIShaderPlatform))
+			{
+				bEnableALVs = false;
+			}
 						
 			FMobileDirectionalLightFunctionPS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableShadingModelSupport>(bShadingModelSupport);
@@ -1354,6 +1387,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableScreenSpaceShadowMask>(bMobileUsesShadowMaskTexture);
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableCSM>(ShadowQuality > 0);
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
+			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableAmbientLightingVolume>(bEnableALVs);
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileDirectionalLightFunctionPS>(PermutationVector.ToDimensionValueId());
 
@@ -1461,15 +1495,26 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 		};
 
-	// int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere
-	AddPSOInitializer(0, true, false, 3, true);
-	AddPSOInitializer(1, true, false, 3, true);
-	AddPSOInitializer(0, false, true, 0, false);
-	AddPSOInitializer(0, true, false, 0, false);
-	AddPSOInitializer(1, true, false, 0, false);
-	AddPSOInitializer(0, false, false, 0, false);
-	AddPSOInitializer(1, false, false, 0, false);
-	AddPSOInitializer(0, true, true, 0, false);
+	// int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere, bool bEnableALVs
+	AddPSOInitializer(0, true,	false,	3, true,	false);
+	AddPSOInitializer(1, true,	false,	3, true,	false);
+	AddPSOInitializer(0, false,	true,	0, false,	false);
+	AddPSOInitializer(0, true,	false,	0, false,	false);
+	AddPSOInitializer(1, true,	false,	0, false,	false);
+	AddPSOInitializer(0, false,	false,	0, false,	false);
+	AddPSOInitializer(1, false, false,	0, false,	false);
+	AddPSOInitializer(0, true,	true,	0, false,	false);
+
+	if (ProjectSupportsAmbientLightingVolumes(GMaxRHIShaderPlatform))
+	{
+		// Same as above but only when bInlineReflectionAndSky is true.
+		AddPSOInitializer(0, true,	false,	3, true,	true);
+		AddPSOInitializer(1, true,	false,	3, true,	true);
+		AddPSOInitializer(0, true,	false,	0, false,	true);
+		AddPSOInitializer(1, true,	false,	0, false,	true);
+		AddPSOInitializer(0, true,	true,	0, false,	true);
+	}
+
 }
 
 void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(

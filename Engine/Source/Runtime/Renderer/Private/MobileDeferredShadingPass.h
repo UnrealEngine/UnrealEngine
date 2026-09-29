@@ -14,8 +14,11 @@ class FScene;
 class FViewInfo;
 struct FRenderTargetBindingSlots;
 struct FSortedLightSetSceneInfo;
+class FMobileAmbientLightingVolumeBakedTintsParameters;
 
 extern int32 GMobileUseClusteredDeferredShading;
+
+bool IsMobileSceneWithDynamicSkyLight(const FScene& Scene);
 
 void MobileDeferredRenderLocalLight(
 	FRHICommandList& RHICmdList,
@@ -33,4 +36,5 @@ void MobileDeferredShadingPass(
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	const FVisibleLightInfoArray& VisibleLightInfos,
 	EMobileSSRQuality MobileSSRQuality,
+	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints,
 	FRDGTextureRef DynamicBentNormalAOTexture = nullptr);
