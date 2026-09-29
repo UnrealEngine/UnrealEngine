@@ -12631,32 +12631,11 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 	}
 
 	// If we're only cooking the DLC plugin we don't need Development Asset Registry.
-	// All references outside the plugin are never explored or cooked, just mark any
-	// existing PackageData's as already cooked.
+	// All references outside the plugin are never explored or cooked due to FRequestCluster::IsRequestCookable.
 	if (IsCookingDLCPluginOnly())
 	{
 		FString DLCPath = GetMountedAssetPathForDLC();
 		UE_LOGF(LogCook, Log, "Performing plugin only cook for: %ls", *DLCPath);
-
-		PackageDatas->LockAndEnumeratePackageDatas([&BeginContext,&DLCPath, this](FPackageData* PackageData)
-		{
-			FString PackageName = PackageData->GetPackageName().ToString();
-
-			if (!FStringView(PackageName).StartsWith(DLCPath))
-			{
-				for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
-				{
-					PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded, /*bWasCookedThisSession=*/false);
-					FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
-					PlatformData.SetWhereCooked(EWhereCooked::BaseGame);
-				}
-
-				// Incremented only for the first platform, similar to 
-				// NumPackagesIncrementallySkipped and other relevant stats. 
-				++PackageDataFromBaseGameNum;
-			}
-		});
-
 		return;
 	}
 

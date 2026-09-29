@@ -88,7 +88,6 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 	UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
 	bAllowHardDependencies = !Options.bSkipHardReferences;
 	bAllowSoftDependencies = !Options.bSkipSoftReferences;
-	bErrorOnEngineContentUse = Options.bErrorOnEngineContentUse;
 	if (COTFS.IsCookOnTheFlyMode())
 	{
 		// Do not queue soft-dependencies during CookOnTheFly; wait for them to be requested
@@ -124,7 +123,7 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 		TraversalTier = ETraversalTier::StagingFollowDependencies;
 	}
 
-	if (bErrorOnEngineContentUse)
+	if (COTFS.IsCookingDLC())
 	{
 		DLCPath = FPaths::Combine(*COTFS.GetBaseDirectoryForDLC(), TEXT("Content"));
 		FPaths::MakeStandardFilename(DLCPath);
@@ -3340,7 +3339,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 	UCookOnTheFlyServer& COTFS, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable)
 {
 	FString LocalDLCPath;
-	if (COTFS.CookByTheBookOptions->bErrorOnEngineContentUse)
+	if (COTFS.IsCookingDLC())
 	{
 		LocalDLCPath = FPaths::Combine(*COTFS.GetBaseDirectoryForDLC(), TEXT("Content"));
 		FPaths::MakeStandardFilename(LocalDLCPath);
