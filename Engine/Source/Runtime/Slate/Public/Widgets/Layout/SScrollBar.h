@@ -158,6 +158,9 @@ public:
 	/** Set the visibility of the ScrollBar when it is not needed. The default value is EVisibility::Collapsed. */
 	SLATE_API void SetScrollbarDisabledVisibility(EVisibility InVisibility);
 
+	/** Get the visibility of the ScrollBar when it is not needed. */
+	SLATE_API EVisibility GetScrollbarDisabledVisibility() const;
+
 	/** Returns True when the scrollbar should always be shown, else False */
 	SLATE_API bool AlwaysShowScrollbar() const;
 

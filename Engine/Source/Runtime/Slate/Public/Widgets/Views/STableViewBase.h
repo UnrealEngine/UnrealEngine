@@ -143,7 +143,7 @@ public:
 	SLATE_API int32 GetFixedNumItemsPerLine() const;
 
 	/** Sets the item alignment */
-	SLATE_API void SetItemAlignment(TAttribute<EListItemAlignment> ItemAlignment);
+	SLATE_API void SetItemAlignment(TAttribute<EListItemAlignment> InItemAlignment);
 
 	/**
 	 * Invoked by the scrollbar when the user scrolls.
@@ -271,6 +271,7 @@ public:
 	SLATE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	SLATE_API virtual bool SupportsKeyboardFocus() const override;
 	SLATE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	SLATE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	SLATE_API virtual FReply OnPreviewMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
@@ -662,6 +663,9 @@ protected:
 
 	/** The layout and scroll orientation of the list */
 	EOrientation Orientation = Orient_Vertical;
+
+	/** How items are aligned along the line axis. Mirrors the attribute handed to the items panel. */
+	TAttribute<EListItemAlignment> ItemAlignment;
 
 	/** The position of the Scrollbar */
 	EScrollBarPosition ScrollBarPosition = ScrollBar_After;

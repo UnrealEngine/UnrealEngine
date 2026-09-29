@@ -214,6 +214,8 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 	Orientation = InHeaderRow ? Orient_Vertical : InScrollOrientation;
 	UE_CLOGF(InScrollOrientation != Orientation, LogSlate, Error, "STableViewBase does not support horizontal scrolling when displaying a header row");
 
+	ItemAlignment = InItemAlignment;
+
 	ItemsPanel = SNew(SListPanel)
 		.Clipping(GetClipping())
 		.ItemWidth(InItemWidth)
@@ -491,6 +493,13 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			}
 
 			UpdateSelectionSet();
+
+			// Under a fixed items-per-line count, EvenlySize ties tile height to panel width, so a collapsing scrollbar
+			// can oscillate layout between scrollable and non-scrollable sizes. Reserve the scrollbar's space instead.
+			if (GetFixedNumItemsPerLine() > 0 && ScrollBar->GetScrollbarDisabledVisibility() == EVisibility::Collapsed && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
+			{
+				ScrollBar->SetScrollbarDisabledVisibility(EVisibility::Hidden);
+			}
 
 			// Update scrollbar
 			if (NumItemsBeingObserved > 0)
@@ -1354,6 +1363,30 @@ void STableViewBase::ClearPinnedWidgets()
 	PinnedItemsPanel->ClearItems();
 }
 
+FVector2D STableViewBase::ComputeDesiredSize(float LayoutScaleMultiplier) const
+{
+	FVector2D TableDesiredSize = SCompoundWidget::ComputeDesiredSize(LayoutScaleMultiplier);
+
+	// EvenlySize with a fixed count scales tile height with panel width, which measure alone cannot see.
+	// Correct the panel's contribution from last tick's geometry, the way wrapped text sizes to its width.
+	if (ItemsPanel.IsValid() && GetFixedNumItemsPerLine() > 0 && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
+	{
+		const FTableViewDimensions PanelDimensions(Orientation, PanelGeometryLastTick.GetLocalSize());
+		if (PanelDimensions.LineAxis > 0.f)
+		{
+			const int32 NumItems = GetNumItemsBeingObserved();
+			const int32 NumLines = NumItems > 0 ? FMath::CeilToInt(NumItems / (float)GetFixedNumItemsPerLine()) : 1;
+			const FTableViewDimensions PanelDesiredDimensions(Orientation, ItemsPanel->GetDesiredSize());
+			const float EffectiveLineScrollAxis = ItemsPanel->GetItemSize(PanelGeometryLastTick).ScrollAxis;
+
+			FTableViewDimensions DesiredDimensions(Orientation, TableDesiredSize);
+			DesiredDimensions.ScrollAxis += NumLines * EffectiveLineScrollAxis - PanelDesiredDimensions.ScrollAxis;
+			TableDesiredSize = DesiredDimensions.ToVector2D();
+		}
+	}
+	return TableDesiredSize;
+}
+
 float STableViewBase::GetItemWidth() const
 {
 	return GetItemSize().X;
@@ -1393,9 +1426,10 @@ int32 STableViewBase::GetFixedNumItemsPerLine() const
 	return ItemsPanel->GetFixedNumItemsPerLine();
 }
 
-void STableViewBase::SetItemAlignment(TAttribute<EListItemAlignment> ItemAlignment)
+void STableViewBase::SetItemAlignment(TAttribute<EListItemAlignment> InItemAlignment)
 {
-	ItemsPanel->SetItemAlignment(ItemAlignment);
+	ItemAlignment = InItemAlignment;
+	ItemsPanel->SetItemAlignment(InItemAlignment);
 }
 
 float STableViewBase::GetNumLiveWidgets() const

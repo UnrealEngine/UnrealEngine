@@ -450,6 +450,11 @@ void SScrollBar::SetScrollbarDisabledVisibility(EVisibility InVisibility)
 	ScrollbarDisabledVisibility = InVisibility;
 }
 
+EVisibility SScrollBar::GetScrollbarDisabledVisibility() const
+{
+	return ScrollbarDisabledVisibility;
+}
+
 bool SScrollBar::AlwaysShowScrollbar() const
 {
 	return bAlwaysShowScrollbar;
