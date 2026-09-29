@@ -18,6 +18,37 @@
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "UObject/NameTypes.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Misc/PackageName.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
+#include "UObject/ReferenceChainSearch.h"
+
+// Orphaned shadermap resources cause the later "LibraryInstance is null" fatal; who holds the owner is only recoverable here, at closure time on the game thread.
+static int32 GShaderCodeLibraryOrphanRefChainDumps = 3;
+static FAutoConsoleVariableRef CVarShaderCodeLibraryOrphanRefChainDumps(
+	TEXT("r.ShaderCodeLibrary.OrphanRefChainDumps"),
+	GShaderCodeLibraryOrphanRefChainDumps,
+	TEXT("Max number of orphaned shadermap owners per shader library closure to include in a reference chain search (0 disables). Non-shipping only."),
+	ECVF_Default
+);
+
+// The owner name is the owning material's package name (FMaterial::GetOwnerFName returns GetOutermost()->GetFName()).
+static UObject* FindOrphanedShaderMapOwner(FName OwnerPackageName)
+{
+	if (OwnerPackageName.IsNone())
+	{
+		return nullptr;
+	}
+	UPackage* Package = FindPackage(nullptr, *OwnerPackageName.ToString());
+	if (!Package)
+	{
+		return nullptr;
+	}
+	return FindObject<UObject>(Package, *FPackageName::GetShortName(OwnerPackageName));
+}
+#endif // !UE_BUILD_SHIPPING
+
 
 FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId, bool bInRequireResolvedShaderMaps)
 {
@@ -96,6 +127,11 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 	checkf(IsInGameThread(), TEXT("Shader library closure is expected to happen only on the game thread, at the \'top\' of the pipeline"));
 	FlushRenderingCommands();
 
+#if !UE_BUILD_SHIPPING
+	TArray<UObject*> OrphanOwners;
+	TArray<FName> UnresolvedOrphanOwners;
+#endif
+
 	// release RHI resources on all of the resources (note: this has nothing to do with their own lifetime and refcount)
 	for (FShaderMapResource_SharedCode* Resource : Resources)
 	{
@@ -110,6 +146,20 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 					UE_LOGF(LogShaderLibrary, Warning, "Failed to move shadermap resource '%ls' (ShaderMapIndex=%d, Owner='%ls') to a new library instance, but its resource is still referenced (Refcount=%d).",
 						*LexToString(Resource->GetShaderMapHash()), Resource->ShaderMapIndex, *Resource->GetOwnerName().ToString(), NumRefs);
 
+#if !UE_BUILD_SHIPPING
+					if (OrphanOwners.Num() + UnresolvedOrphanOwners.Num() < GShaderCodeLibraryOrphanRefChainDumps && !IsGarbageCollecting() && !UE::IsSavingPackage(nullptr) && !IsEngineExitRequested())
+					{
+						if (UObject* Owner = FindOrphanedShaderMapOwner(Resource->GetOwnerName()))
+						{
+							OrphanOwners.AddUnique(Owner);
+						}
+						else
+						{
+							UnresolvedOrphanOwners.AddUnique(Resource->GetOwnerName());
+						}
+					}
+#endif
+
 					// If no new shader library was found, something is still holding on to this resource which it shouldn't.
 					// If the reference was leaked, we'll only see the warning above. Otherwise, we'll see another warning or failure later on.
 					// Either way, this resource must be released or it could attempt to create shaders from a library that's being destroyed.
@@ -122,6 +172,26 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 			}
 		}
 	}
+
+#if !UE_BUILD_SHIPPING
+	for (FName Unresolved : UnresolvedOrphanOwners)
+	{
+		if (Unresolved.IsNone())
+		{
+			UE_LOGF(LogShaderLibrary, Warning, "Orphaned shadermap resource has no recorded owner; cannot search for its holder.");
+		}
+		else
+		{
+			UE_LOGF(LogShaderLibrary, Warning, "No loaded UObject found for orphaned shadermap owner package '%ls'; cannot search for its holder.", *Unresolved.ToString());
+		}
+	}
+	if (OrphanOwners.Num() > 0)
+	{
+		// Up to GShaderCodeLibraryOrphanRefChainDumps potentially long search if there are orphaned shaders, which is already an error condition and ensure in development
+		UE_LOGF(LogShaderLibrary, Warning, "Searching reference chains for %d orphaned shadermap owner(s) from library '%ls'.", OrphanOwners.Num(), *Library->GetName());
+		FReferenceChainSearch OrphanOwnerSearch(OrphanOwners, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults, ELogVerbosity::Warning);
+	}
+#endif
 
 	// if rendering thread is active, the actual teardown may happen later, so flush the rendering commands here.
 	// this will also flush pending deletes
