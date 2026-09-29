@@ -2097,7 +2097,7 @@ struct FNetworkPhysicsDataHelper
 	virtual void CopyIncrementalData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
 
 	/** Copy data from the rewind history to the networked data collection and only copy data that has been altered since it was created (i.e. the client created an input that the server later altered) */
-	virtual bool CopyAlteredData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
+	virtual bool CopyAlteredData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To, bool bIncludeUnimportant = true, bool bIncludeImportant = false) = 0;
 
 	/** Copy data from the networked data collection to the rewind history and store the data ordered instead of circular and grow the history to fit all unique data */
 	virtual void CopyDataGrowingOrdered(const FNetworkPhysicsDataCollection& From, Chaos::FBaseRewindHistory* To) = 0;
@@ -2112,6 +2112,16 @@ struct FNetworkPhysicsDataHelper
 	virtual void ApplyDataRange(const Chaos::FBaseRewindHistory* History, const int32 FromFrame, const int32 ToFrame, INetworkPhysicsInputState_Internal& Interface) = 0;
 */
 };
+
+namespace UE::NetworkPhysicsUtils
+{
+	// Applies a received collection into an async input's rewind history, creating it if needed.
+	// UpdateLocalFrameFromServerFrame(0) is called on the collection before the copy.
+	ENGINE_API void ApplyCollectionToAsyncHistory(
+		const FNetworkPhysicsDataCollection& Collection,
+		FNetworkPhysicsDataHelper& Helper,
+		TUniquePtr<Chaos::FBaseRewindHistory>& TargetHistory);
+}
 
 /** Helper for the creation of state / input data and history with correct derived type */
 template<typename DataType, bool bLegacyData = false>
@@ -2188,31 +2198,27 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 	}
 
 	/** Copy data from the rewind history to the networked data collection and only copy data that has been altered since it was created (i.e. the client created an input that the server later altered) */
-	bool CopyAlteredData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) override
+	bool CopyAlteredData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To, bool bIncludeUnimportant = true, bool bIncludeImportant = false) override
 	{
-		bool bHasCopiedData = false;
-		if (ensure(To.DataArray.Num() > 0) == false)
-		{
-			return bHasCopiedData;
-		}
-		
 		const Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<const Chaos::TDataRewindHistory<DataType>*>(From);
-
 		const TArray<DataType>& HistoryArray = NetHistory->GetDataHistoryConst();
-		for (int32 FromIdx = 0; FromIdx < NetHistory->GetHistorySize(); FromIdx++)
+		const int32 HistorySize = NetHistory->GetHistorySize();
+
+		int32 ToIdx = 0;
+		for (int32 FromIdx = 0; FromIdx < HistorySize; ++FromIdx)
 		{
 			const DataType& FromData = HistoryArray[FromIdx];
-
-			// Only copy the data that has been altered
-			if (FromData.bDataAltered)
+			if (FromData.bDataAltered && ((!FromData.bImportant && bIncludeUnimportant) || (FromData.bImportant && bIncludeImportant)))
 			{
-				const int32 ToIdx = FromIdx % To.DataArray.Num();
-				To.DataArray[ToIdx] = TInstancedStruct<DataType>::Make(FromData);
-				bHasCopiedData = true;
+				if (ToIdx >= To.DataArray.Num())
+				{
+					To.DataArray.SetNum(ToIdx + 1, EAllowShrinking::No);
+				}
+				To.DataArray[ToIdx++] = TInstancedStruct<DataType>::Make(FromData);
 			}
 		}
-
-		return bHasCopiedData;
+		To.DataArray.SetNum(ToIdx, EAllowShrinking::No);
+		return ToIdx > 0;
 	}
 
 	/** Copy data from the networked data collection to the rewind history and store the data ordered instead of circular and grow the history to fit all unique data */

@@ -1216,11 +1216,7 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 				else
 				{
 					// Server sends inputs through property replication to owning client
-					ReplicatedInputCollection.DataArray.SetNum(AsyncOutput->InputData->CountAlteredData(/*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false), EAllowShrinking::Yes);
-					if (ReplicatedInputCollection.DataArray.Num() > 0)
-					{
-						InputHelper->CopyAlteredData(AsyncOutput->InputData.Get(), ReplicatedInputCollection);
-					}
+					InputHelper->CopyAlteredData(AsyncOutput->InputData.Get(), ReplicatedInputCollection, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false);
 					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedInputCollection, this);
 				}
 			}
@@ -1843,6 +1839,19 @@ void UNetworkPhysicsComponent::MulticastReceiveImportantStateData_Implementation
 	}
 }
 
+void UE::NetworkPhysicsUtils::ApplyCollectionToAsyncHistory(
+	const FNetworkPhysicsDataCollection& Collection,
+	FNetworkPhysicsDataHelper& Helper,
+	TUniquePtr<Chaos::FBaseRewindHistory>& TargetHistory)
+{
+	Collection.UpdateLocalFrameFromServerFrame(0);
+	if (!TargetHistory)
+	{
+		TargetHistory = Helper.CreateUniqueRewindHistory(Collection.DataArray.Num());
+	}
+	Helper.CopyDataGrowingOrdered(Collection, TargetHistory.Get());
+}
+
 // Server RPC to receive inputs from client
 void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const FNetworkPhysicsDataCollection& ClientInputCollection)
 {
@@ -1855,15 +1864,7 @@ void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
-		// Temporarily populate the LocalFrame value with ServerFrame in the inputs to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
-		ClientInputCollection.UpdateLocalFrameFromServerFrame(0);
-
-		if (!AsyncInput->InputData)
-		{
-			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ClientInputCollection.DataArray.Num());
-		}
-
-		InputHelper->CopyDataGrowingOrdered(ClientInputCollection, AsyncInput->InputData.Get());
+		UE::NetworkPhysicsUtils::ApplyCollectionToAsyncHistory(ClientInputCollection, *InputHelper, AsyncInput->InputData);
 
 		// Validate Inputs
 		if (ImplementationInterface_External)
@@ -1928,15 +1929,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedInputCollection()
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
-		// Temporarily populate the LocalFrame value with ServerFrame in the inputs to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
-		ReplicatedInputCollection.UpdateLocalFrameFromServerFrame(0);
-
-		if (!AsyncInput->InputData)
-		{
-			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedInputCollection.DataArray.Num());
-		}
-
-		InputHelper->CopyDataGrowingOrdered(ReplicatedInputCollection, AsyncInput->InputData.Get());
+		UE::NetworkPhysicsUtils::ApplyCollectionToAsyncHistory(ReplicatedInputCollection, *InputHelper, AsyncInput->InputData);
 	}
 }
 
@@ -1951,15 +1944,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputCollection()
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
-		// Temporarily populate the LocalFrame value with ServerFrame in the inputs to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
-		ReplicatedRemoteInputCollection.UpdateLocalFrameFromServerFrame(0);
-
-		if (!AsyncInput->InputData)
-		{
-			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedRemoteInputCollection.DataArray.Num());
-		}
-
-		InputHelper->CopyDataGrowingOrdered(ReplicatedRemoteInputCollection, AsyncInput->InputData.Get());
+		UE::NetworkPhysicsUtils::ApplyCollectionToAsyncHistory(ReplicatedRemoteInputCollection, *InputHelper, AsyncInput->InputData);
 	}
 }
 
@@ -1974,15 +1959,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedStateCollection()
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
-		// Temporarily populate the LocalFrame value with ServerFrame in the states to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
-		ReplicatedStateCollection.UpdateLocalFrameFromServerFrame(0);
-
-		if (!AsyncInput->StateData)
-		{
-			AsyncInput->StateData = StateHelper->CreateUniqueRewindHistory(ReplicatedStateCollection.DataArray.Num());
-		}
-
-		StateHelper->CopyDataGrowingOrdered(ReplicatedStateCollection, AsyncInput->StateData.Get());
+		UE::NetworkPhysicsUtils::ApplyCollectionToAsyncHistory(ReplicatedStateCollection, *StateHelper, AsyncInput->StateData);
 	}
 }
 
