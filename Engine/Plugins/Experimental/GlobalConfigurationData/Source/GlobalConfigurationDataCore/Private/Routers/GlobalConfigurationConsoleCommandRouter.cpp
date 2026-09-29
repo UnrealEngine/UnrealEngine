@@ -2,6 +2,7 @@
 
 #include "Routers/GlobalConfigurationConsoleCommandRouter.h"
 
+#include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "GlobalConfigurationDataInternal.h"
 #include "HAL/IConsoleManager.h"
@@ -36,13 +37,40 @@ namespace GlobalConfigurationConfigRouter_Private
 
 	FAutoConsoleCommand RegisterValueCommand(
 		TEXT("GCD.RegisterValue"),
-		TEXT("Register a new value into the Global Configuration Data system that will override all others"),
+		TEXT("Register a new value into the Global Configuration Data system that will override all others. Value may be either a field or an object"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&RegisterValueCommandHandler));
 
 	FAutoConsoleCommand UnregisterValueCommand(
 		TEXT("GCD.UnregisterValue"),
-		TEXT("Remove a value from the Global Configuration Data system that was overriding all others"),
+		TEXT("Remove a value from the Global Configuration Data system that was overriding all others. Value may be either a field or an object"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&UnregisterValueCommandHandler));
+
+	TSharedPtr<FJsonObject> ResolveEntryObject(const FString& EntryName, bool bCreateIfMissing)
+	{
+		TSharedPtr<FJsonObject> StoredObject;
+		if (TSharedRef<FJsonValue>* StoredValue = StoredData.Find(EntryName))
+		{
+			if ((*StoredValue)->Type == EJson::Object)
+			{
+				StoredObject = (*StoredValue)->AsObject();
+			}
+		}
+
+		if (StoredObject.IsValid())
+		{
+			return StoredObject;
+		}
+
+		if (bCreateIfMissing)
+		{
+			UE_LOGFMT(LogGlobalConfigurationData, Verbose, "Registering new Console Command object {EntryName}", EntryName);
+
+			StoredObject = MakeShared<FJsonObject>();
+			StoredData.Emplace(EntryName, MakeShared<FJsonValueObject>(StoredObject));
+		}
+
+		return StoredObject;
+	}
 }
 
 FGlobalConfigurationConsoleCommandRouter::FGlobalConfigurationConsoleCommandRouter()
@@ -63,14 +91,42 @@ bool FGlobalConfigurationConsoleCommandRouter::RegisterValue(const FString& Entr
 		return false;
 	}
 
-	GlobalConfigurationConfigRouter_Private::StoredData.Emplace(EntryName, ParsedValue.ToSharedRef());
-	UE_LOGFMT(LogGlobalConfigurationData, Verbose, "Registering Console Command value for {EntryName}: {EntryValue}", EntryName, Value);
+	FString ObjectName;
+	FString FieldName;
+	if (EntryName.Split(TEXT("."), &ObjectName, &FieldName) && !ObjectName.IsEmpty() && !FieldName.IsEmpty())
+	{
+		TSharedPtr<FJsonObject> StoredObject = GlobalConfigurationConfigRouter_Private::ResolveEntryObject(ObjectName, /*bCreateIfMissing*/ true);
+		StoredObject->SetField(FieldName, ParsedValue);
+		UE_LOGFMT(LogGlobalConfigurationData, Verbose, "Registering Console Command value for object {ObjectName} field {FieldName}: {EntryValue}", ObjectName, FieldName, Value);
+	}
+	else
+	{
+		GlobalConfigurationConfigRouter_Private::StoredData.Emplace(EntryName, ParsedValue.ToSharedRef());
+		UE_LOGFMT(LogGlobalConfigurationData, Verbose, "Registering Console Command value for {EntryName}: {EntryValue}", EntryName, Value);
+	}
+
 	return true;
 }
 
 void FGlobalConfigurationConsoleCommandRouter::UnregisterValue(const FString& EntryName)
 {
-	GlobalConfigurationConfigRouter_Private::StoredData.Remove(EntryName);
+	FString ObjectName;
+	FString FieldName;
+	if (EntryName.Split(TEXT("."), &ObjectName, &FieldName) && !ObjectName.IsEmpty() && !FieldName.IsEmpty())
+	{
+		if (TSharedPtr<FJsonObject> StoredObject = GlobalConfigurationConfigRouter_Private::ResolveEntryObject(ObjectName, /*bCreateIfMissing*/ false))
+		{
+			StoredObject->RemoveField(FieldName);
+			if (StoredObject->Values.IsEmpty())
+			{
+				GlobalConfigurationConfigRouter_Private::StoredData.Remove(ObjectName);
+			}
+		}
+	}
+	else
+	{
+		GlobalConfigurationConfigRouter_Private::StoredData.Remove(EntryName);
+	}
 }
 
 TSharedPtr<FJsonValue> FGlobalConfigurationConsoleCommandRouter::TryGetDataFromRouter(const FString& EntryName) const

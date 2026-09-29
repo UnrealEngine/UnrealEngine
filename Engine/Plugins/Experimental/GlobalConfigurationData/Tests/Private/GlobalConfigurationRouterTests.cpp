@@ -54,6 +54,16 @@ TEST_CASE("GlobalConfigurationRouterTest", "Routers")
 		CHECK(GetDataWithDefault<int32>(TEXT("IntValue"), 0) == 5);
 		CHECK(GetDataWithDefault<FGlobalConfigurationTestStruct>(TEXT("StructValue"), {}).IntValue == 5);
 
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("GCD.RegisterValue StructValue.IntValue 7"), *GLog, nullptr);
+
+		CHECK(GetDataWithDefault<FGlobalConfigurationTestStruct>(TEXT("StructValue"), {}).bBoolValue == true);
+		CHECK(GetDataWithDefault<FGlobalConfigurationTestStruct>(TEXT("StructValue"), {}).IntValue == 7);
+
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("GCD.UnregisterValue StructValue.IntValue"), *GLog, nullptr);
+
+		CHECK(GetDataWithDefault<FGlobalConfigurationTestStruct>(TEXT("StructValue"), {}).bBoolValue == true);
+		CHECK(GetDataWithDefault<FGlobalConfigurationTestStruct>(TEXT("StructValue"), {}).IntValue == 0);
+
 		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("GCD.UnregisterValue BoolValue"), *GLog, nullptr);
 		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("GCD.UnregisterValue IntValue"), *GLog, nullptr);
 		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("GCD.UnregisterValue StructValue"), *GLog, nullptr);
@@ -61,5 +71,12 @@ TEST_CASE("GlobalConfigurationRouterTest", "Routers")
 		CHECK(GetDataWithDefault(TEXT("BoolValue"), false) == false);
 		CHECK(GetDataWithDefault<int32>(TEXT("IntValue"), 0) == 0);
 		CHECK(GetDataWithDefault<FGlobalConfigurationTestStruct>(TEXT("StructValue"), {}).IntValue == 0);
+
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("GCD.RegisterValue StructValue.IntValue 7"), *GLog, nullptr);
+
+		CHECK(GetDataWithDefault(TEXT("StructValue.IntValue"), 0) == 7);
+		CHECK(GetDataWithDefault(TEXT("StructValue.bBoolValue"), false) == false);
+
+		IConsoleManager::Get().ProcessUserConsoleInput(TEXT("GCD.UnregisterValue StructValue.IntValue"), *GLog, nullptr);
 	}
 }

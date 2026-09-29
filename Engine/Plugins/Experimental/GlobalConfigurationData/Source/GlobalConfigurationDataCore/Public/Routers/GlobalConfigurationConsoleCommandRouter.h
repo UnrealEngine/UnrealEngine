@@ -6,8 +6,8 @@
 #if !UE_BUILD_SHIPPING
 /**
  * Data router that uses console commands to register data with the system:
- * GCD.RegisterValue Name "Value"
- * GCD.UnregisterValue Name
+ * GCD.RegisterValue Name "Value" OR GCD.RegisterValue Name.Field "Value"
+ * GCD.UnregisterValue Name OR GCD.UnregisterValue Name.Field
  */
 class FGlobalConfigurationConsoleCommandRouter : public IGlobalConfigurationRouter
 {
