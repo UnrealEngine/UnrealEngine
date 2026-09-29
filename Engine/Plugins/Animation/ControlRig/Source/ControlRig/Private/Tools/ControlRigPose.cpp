@@ -374,8 +374,9 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 	FControlRigPoseMirrorTable LocalMirrorTable;
 	FControlRigPoseMirrorTable& MirrorTable = PasteContext.SharedMirrorTable ? *PasteContext.SharedMirrorTable : LocalMirrorTable;
 
-	TArray<FRigControlElement*> SortedControls;
-	ControlRig->GetControlsInOrder(SortedControls);
+	//follow the currently active parents - a space-switched control is written relative to its current parent,
+	//so that parent has to be pasted first or the control drifts when the parent moves afterwards
+	TArray<FRigControlElement*> SortedControls = ControlRig->GetHierarchy()->GetElementsOfType<FRigControlElement>(true, true);
 
 	const bool bDoLocal = true;
 	const bool bSetupUndo = false;
@@ -595,9 +596,9 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 	Context.SetKey = bDoKey ? EControlRigSetKey::Always : EControlRigSetKey::DoNotCare;
 	FControlRigPoseMirrorTable MirrorTable;
 
-	TArray<FRigControlElement*> SortedControls;
-	ControlRig->GetControlsInOrder(SortedControls);
-	
+	//follow the currently active parents, see PastePoseInternal
+	TArray<FRigControlElement*> SortedControls = Hierarchy->GetElementsOfType<FRigControlElement>(true, true);
+
 	FRigPose ControlsAfterBackwardsSolve;
 	if (ControlRig->IsAdditive())
 	{
