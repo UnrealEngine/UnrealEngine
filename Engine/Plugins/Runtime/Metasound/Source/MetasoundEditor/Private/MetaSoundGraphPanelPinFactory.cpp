@@ -2,12 +2,16 @@
 
 #include "MetaSoundGraphPanelPinFactory.h"
 
+#include "CoreGlobals.h"
 #include "EdGraph/EdGraphPin.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundPolymorphic.h"
+#include "Misc/CoreDelegates.h"
 #include "MetasoundTime.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundWaveTable.h"
@@ -22,6 +26,7 @@ namespace Metasound::Editor
 	// Pin category constants
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryAudio = GetMetasoundDataTypeName<FAudioBuffer>();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryBoolean = GetMetasoundDataTypeName<bool>();
+	const FName FMetaSoundGraphPanelPinFactory::PinCategoryCat = FChannelAgnosticType::GetRegisteredTypeName();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryFloat = GetMetasoundDataTypeName<float>();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryInt32 = GetMetasoundDataTypeName<int32>();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryObject = "object";
@@ -30,6 +35,14 @@ namespace Metasound::Editor
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryTimeArray = GetMetasoundDataTypeName<TArray<FTime>>();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryTrigger = GetMetasoundDataTypeName<FTrigger>();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryWaveTable = GetMetasoundDataTypeName<WaveTable::FWaveTable>();
+
+	// Is this datatype name a Channel Agnostic Type (CAT)?
+	static bool IsCatDataTypeName(const FName InDataTypeName)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		return IsCastable(InDataTypeName, FChannelAgnosticType::GetRegisteredTypeName());
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
 
 	bool FMetaSoundGraphPanelPinFactory::IsInternalMetaSoundPinCategory(FName InPinCategoryName)
 	{
@@ -43,6 +56,24 @@ namespace Metasound::Editor
 	FMetaSoundGraphPanelPinFactory::FMetaSoundGraphPanelPinFactory()
 	{
 		RegisterCorePinTypes();
+
+		// Data-driven types (CAT formats) register with their schemas in a later loading phase than
+		// this editor module, so sweep again once every phase is done. The flag is set immediately
+		// before that broadcast, so it also catches a factory built afterwards (a module reload),
+		// where binding would wait on a delegate that never fires again.
+		if (IsEngineStartupModuleLoadingComplete())
+		{
+			RegisterDataDrivenPinTypes();
+		}
+		else
+		{
+			FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FMetaSoundGraphPanelPinFactory::RegisterDataDrivenPinTypes);
+		}
+	}
+
+	FMetaSoundGraphPanelPinFactory::~FMetaSoundGraphPanelPinFactory()
+	{
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
 	}
 
 	TSharedPtr<SGraphPin> FMetaSoundGraphPanelPinFactory::CreatePin(UEdGraphPin* InPin) const
@@ -98,6 +129,25 @@ namespace Metasound::Editor
 		return nullptr;
 	}
 
+	void FMetaSoundGraphPanelPinFactory::RegisterDataDrivenPinTypes()
+	{
+		using namespace Frontend;
+
+		TArray<FName> DataTypeNames;
+		IDataTypeRegistry::Get().GetRegisteredDataTypeNames(DataTypeNames);
+		for (const FName DataTypeName : DataTypeNames)
+		{
+			// Picks up only types the table has never seen. This runs once, before any module has
+			// reached ShutdownModule, so a name missing from PinTypes has not been unregistered --
+			// it was registered too late for RegisterCorePinTypes. Re-running it later would need
+			// to tell those two cases apart.
+			if (!PinTypes.Contains(DataTypeName) && IsCatDataTypeName(DataTypeName))
+			{
+				RegisterPin(DataTypeName, FGraphPinParams { .PinCategory = PinCategoryCat });
+			}
+		}
+	}
+
 	TSharedRef<FMetaSoundGraphPanelPinFactory> FMetaSoundGraphPanelPinFactory::GetChecked()
 	{
 		IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
@@ -143,6 +193,11 @@ namespace Metasound::Editor
 		if (InPinType.PinCategory == PinCategoryBoolean)
 		{
 			return Settings->BooleanPinTypeColor;
+		}
+
+		if (InPinType.PinCategory == PinCategoryCat)
+		{
+			return Settings->CatPinTypeColor;
 		}
 
 		if (InPinType.PinCategory == PinCategoryFloat)
@@ -232,6 +287,12 @@ namespace Metasound::Editor
 			return SNew(SMetasoundGraphPin, Pin);
 		}));
 
+		// CAT pins carry a signal rather than an editable literal, so no inline value editor.
+		RegisterCategoryPin(PinCategoryCat, FOnCreateMetaSoundPinWidget::CreateLambda([](UEdGraphPin* Pin)
+		{
+			return SNew(SMetasoundGraphPin, Pin);
+		}));
+
 		RegisterCategoryPin(PinCategoryTrigger, FOnCreateMetaSoundPinWidget::CreateLambda([](UEdGraphPin* Pin)
 		{
 			TSharedPtr<SGraphPin> PinWidget = SNew(SMetasoundGraphPin, Pin);
@@ -255,7 +316,13 @@ namespace Metasound::Editor
 				FName PinCategory = DataTypeName;
 				FName PinSubCategory;
 
-				if (!IsInternalMetaSoundPinCategory(PinCategory))
+				// Every CAT format shares one category, as audio does. Otherwise their string
+				// literal type would fold them in with string pins, which read as audio pins.
+				if (IsCatDataTypeName(DataTypeName))
+				{
+					PinCategory = PinCategoryCat;
+				}
+				else if (!IsInternalMetaSoundPinCategory(PinCategory))
 				{
 					switch (RegistryInfo.PreferredLiteralType)
 					{

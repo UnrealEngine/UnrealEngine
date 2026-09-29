@@ -213,6 +213,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor BooleanPinTypeColor;
 
+	/** Channel Agnostic Type (CAT) pin type color */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	FLinearColor CatPinTypeColor;
+
 	/** Floating-point pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor FloatPinTypeColor;

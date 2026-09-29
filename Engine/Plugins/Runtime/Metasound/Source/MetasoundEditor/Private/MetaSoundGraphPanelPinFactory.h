@@ -10,7 +10,13 @@ namespace Metasound::Editor
 	{
 	public:
 		FMetaSoundGraphPanelPinFactory();
-		virtual ~FMetaSoundGraphPanelPinFactory() = default;
+		virtual ~FMetaSoundGraphPanelPinFactory();
+
+		// Registers pin types for data-driven data types that were not yet registered when this
+		// factory built its table (CAT formats load with their schemas in a later loading phase).
+		// Runs once at startup, so a format registered after that (a Game Feature plugin mounted at
+		// runtime) draws with the default pin color until the editor restarts.
+		void RegisterDataDrivenPinTypes();
 
 		virtual TSharedPtr<SGraphPin> CreatePin(UEdGraphPin* InPin) const override;
 
@@ -37,6 +43,7 @@ namespace Metasound::Editor
 		// Pin category constants
 		static const FName PinCategoryAudio;
 		static const FName PinCategoryBoolean;
+		static const FName PinCategoryCat;
 		static const FName PinCategoryFloat;
 		static const FName PinCategoryInt32;
 		static const FName PinCategoryObject;
