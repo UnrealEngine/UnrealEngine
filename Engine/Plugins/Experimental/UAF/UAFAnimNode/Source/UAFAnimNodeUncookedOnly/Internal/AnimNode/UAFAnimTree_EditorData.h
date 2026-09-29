@@ -21,6 +21,8 @@ class UUAFAnimTree_EditorData : public UUAFSharedVariables_EditorData
 {
 	GENERATED_BODY()
 
+	friend class UUAFAnimTreeAssetFactory;
+
 public:
 	UE_API UUAFAnimTree_EditorData();
 	
