@@ -11,6 +11,8 @@
 #include "GenericPlatform/GenericPlatformMisc.h"
 
 #if PLATFORM_MAC && WITH_EDITOR
+#include "Async/Async.h"
+#include "Editor.h"
 #include "Editor/EditorPerformanceSettings.h"
 #endif
 
@@ -680,12 +682,33 @@ void FAvfMediaCapturePlayer::CaptureSystemNotification(NSNotification* Notificat
 #if PLATFORM_MAC && WITH_EDITOR
 	else if (NotificationName == NSApplicationDidBecomeActiveNotification)
 	{
+		FScopeLock Lock(&CriticalSection);
 		ThrottleDuration = 0.0;
 	}
 	else if (NotificationName == NSApplicationWillResignActiveNotification)
 	{
 		const UEditorPerformanceSettings* PerformanceSettings = GetDefault<UEditorPerformanceSettings>();
-		ThrottleDuration = PerformanceSettings->bThrottleCPUWhenNotForeground ? 1.0 : 0.0;
+		const double NewThrottleDuration = PerformanceSettings->bThrottleCPUWhenNotForeground ? 1.0 : 0.0;
+		{
+			FScopeLock Lock(&CriticalSection);
+			ThrottleDuration = NewThrottleDuration;
+		}
+
+		// Delegate opt-outs disable background throttling too, but that list belongs to the game thread and this
+		// notification arrives on the main thread.
+		if (NewThrottleDuration > 0.0)
+		{
+			TWeakPtr<FAvfMediaCapturePlayer, ESPMode::ThreadSafe> WeakPtr = this->AsWeak();
+			AsyncTask(ENamedThreads::GameThread, [WeakPtr]()
+			{
+				TSharedPtr<FAvfMediaCapturePlayer, ESPMode::ThreadSafe> StrongPtr = WeakPtr.Pin();
+				if (StrongPtr.IsValid() && GEditor && GEditor->IsCPUThrottlingDisabledByDelegates())
+				{
+					FScopeLock Lock(&StrongPtr->CriticalSection);
+					StrongPtr->ThrottleDuration = 0.0;
+				}
+			});
+		}
 	}
 #endif
 }
