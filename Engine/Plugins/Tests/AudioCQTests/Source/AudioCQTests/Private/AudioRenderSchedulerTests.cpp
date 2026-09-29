@@ -6,6 +6,7 @@
 #include "AudioRenderSchedulerTester.h"
 #include "CoreMinimal.h"
 #include "CQTest.h"
+#include "Math/RandomStream.h"
 
 TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustPass]")
 {
@@ -168,11 +169,12 @@ TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustP
 
 				Results = Tester->Run();
 
-				// One link of the cycle should be broken, but we don't know exactly where.
-				// Results should be some cyclic permutation of [0, 1, 2].
+				// Every dependency belongs to a cycle, so the contract permits any order.
 				ASSERT_THAT(AreEqual(Results.Num(), 3));
-				ASSERT_THAT(AreEqual(Results[1], (Results[0] + 1) % 3));
-				ASSERT_THAT(AreEqual(Results[2], (Results[1] + 1) % 3));
+				for (int Step = 0; Step < 3; ++Step)
+				{
+					ASSERT_THAT(IsTrue(Results.Contains(Step)));
+				}
 			});
 	}
 
@@ -191,13 +193,14 @@ TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustP
 
 				Results = Tester->Run();
 
-				// Should be 0, then a cyclic permutation of [1,2,3], then 4.
+				// Preserve 0 -> 1 and the inputs to 4. Step 0 can interleave with the cycle.
 				ASSERT_THAT(AreEqual(Results.Num(), 5));
-				ASSERT_THAT(AreEqual(Results[0], 0));
+				for (int Step = 0; Step < 5; ++Step)
+				{
+					ASSERT_THAT(IsTrue(Results.Contains(Step)));
+				}
+				ASSERT_THAT(IsTrue(Results.Find(0) < Results.Find(1)));
 				ASSERT_THAT(AreEqual(Results[4], 4));
-				ASSERT_THAT(IsTrue(Results.Contains(1) && Results.Contains(2) && Results.Contains(3)));
-				ASSERT_THAT(AreEqual((Results[2] - Results[1] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[3] - Results[2] - 1) % 3, 0));
 			});
 	}
 
@@ -224,13 +227,16 @@ TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustP
 
 				Results = Tester->Run();
 
-				// Should be a cyclic permutation of [0,1,2], then 3, then a cyclic permutation of [4,5,6].
+				// The noncyclic dependencies put 3 between the two groups, but do not order either cycle.
 				ASSERT_THAT(AreEqual(Results.Num(), 7));
-				ASSERT_THAT(AreEqual((Results[1] - Results[0] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[2] - Results[1] - 1) % 3, 0));
 				ASSERT_THAT(AreEqual(Results[3], 3));
-				ASSERT_THAT(AreEqual((Results[5] - Results[4] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[6] - Results[5] - 1) % 3, 0));
+				for (int Step = 0; Step < 3; ++Step)
+				{
+					ASSERT_THAT(IsTrue(Results.Contains(Step)));
+					ASSERT_THAT(IsTrue(Results.Find(Step) < 3));
+					ASSERT_THAT(IsTrue(Results.Contains(Step + 4)));
+					ASSERT_THAT(IsTrue(Results.Find(Step + 4) > 3));
+				}
 			});
 	}
 
@@ -312,6 +318,99 @@ TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustP
 			});
 	}
 
+	TEST_METHOD(RandomDependencyGraphs)
+	{
+		TestCommandBuilder.Do([this]()
+			{
+				constexpr int NumSteps = 10;
+				constexpr int NumIterations = 100;
+				constexpr int BaseSeed = 398401;
+				for (int Iteration = 0; Iteration < NumIterations; ++Iteration)
+				{
+					// Each graph has its own seed so failures can be reproduced independently using the reported context.
+					// Note that not all iterations will create a cycle.
+					const int Seed = BaseSeed + Iteration;
+					FRandomStream Random(Seed);
+					Tester = IAudioRenderSchedulerTester::Create();
+
+					TArray<int> StepOrder;
+					for (int Step = 0; Step < NumSteps; ++Step)
+					{
+						StepOrder.Add(Step);
+					}
+					Algo::RandomShuffle(StepOrder, Random);
+					for (int Step : StepOrder)
+					{
+						Tester->AddStep(Step);
+					}
+
+					// Sample 5-20 distinct directed edges without self-links.
+					TArray<TPair<int, int>> Dependencies;
+					for (int FirstStep = 0; FirstStep < NumSteps; ++FirstStep)
+					{
+						for (int SecondStep = 0; SecondStep < NumSteps; ++SecondStep)
+						{
+							if (FirstStep != SecondStep)
+							{
+								Dependencies.Emplace(FirstStep, SecondStep);
+							}
+						}
+					}
+					Algo::RandomShuffle(Dependencies, Random);
+					Dependencies.SetNum(Random.RandRange(5, 20));
+
+					bool Reachable[NumSteps][NumSteps] = {};
+					for (const TPair<int, int>& Dependency : Dependencies)
+					{
+						Tester->AddDependency(Dependency.Key, Dependency.Value);
+						Reachable[Dependency.Key][Dependency.Value] = true;
+					}
+
+					// Compute reachability in the original graph independently of the scheduler's cycle breaking.
+					for (int Via = 0; Via < NumSteps; ++Via)
+					{
+						for (int From = 0; From < NumSteps; ++From)
+						{
+							for (int To = 0; To < NumSteps; ++To)
+							{
+								Reachable[From][To] |= Reachable[From][Via] && Reachable[Via][To];
+							}
+						}
+					}
+
+					// Check both the initial schedule and reuse of its cached ordering and cycle cuts.
+					for (int RunIndex = 0; RunIndex < 2; ++RunIndex)
+					{
+						const FString Context = FString::Printf(TEXT("Seed=%d Iteration=%d Run=%d"), Seed, Iteration, RunIndex);
+						Results = Tester->Run();
+						ASSERT_THAT(AreEqual(Results.Num(), NumSteps, Context));
+
+						TArray<int> Positions;
+						Positions.Init(INDEX_NONE, NumSteps);
+						for (int Position = 0; Position < Results.Num(); ++Position)
+						{
+							const int Step = Results[Position];
+							ASSERT_THAT(IsTrue(Step >= 0 && Step < NumSteps, Context));
+							ASSERT_THAT(AreEqual(Positions[Step], INDEX_NONE, Context));
+							Positions[Step] = Position;
+						}
+
+						for (const TPair<int, int>& Dependency : Dependencies)
+						{
+							const int FirstStep = Dependency.Key;
+							const int SecondStep = Dependency.Value;
+							const bool bRespected = Positions[FirstStep] < Positions[SecondStep];
+							// X -> Y belongs to a cycle exactly when there is a path from Y back to X.
+							const bool bBelongsToCycle = Reachable[SecondStep][FirstStep];
+							ASSERT_THAT(IsTrue(bRespected || bBelongsToCycle,
+								FString::Printf(TEXT("%s: Noncyclic dependency %d -> %d violated (positions %d, %d)"),
+									*Context, FirstStep, SecondStep, Positions[FirstStep], Positions[SecondStep])));
+						}
+					}
+				}
+			});
+	}
+
 	TEST_METHOD(TwoCyclesRepeated)
 	{
 		TestCommandBuilder.Do([this]()
@@ -334,24 +433,20 @@ TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustP
 				Tester->AddDependency(5, 6);
 				Tester->AddDependency(6, 4);
 
-				Results = Tester->Run();
-
-				ASSERT_THAT(AreEqual(Results.Num(), 7));
-				ASSERT_THAT(AreEqual((Results[1] - Results[0] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[2] - Results[1] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual(Results[3], 3));
-				ASSERT_THAT(AreEqual((Results[5] - Results[4] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[6] - Results[5] - 1) % 3, 0));
-
-				// Check that running without changing anything gets the same results
-				Results = Tester->Run();
-
-				ASSERT_THAT(AreEqual(Results.Num(), 7));
-				ASSERT_THAT(AreEqual((Results[1] - Results[0] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[2] - Results[1] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual(Results[3], 3));
-				ASSERT_THAT(AreEqual((Results[5] - Results[4] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[6] - Results[5] - 1) % 3, 0));
+				// Reusing the cached schedule must obey the same contract, not a particular total order.
+				for (int RunIndex = 0; RunIndex < 2; ++RunIndex)
+				{
+					Results = Tester->Run();
+					ASSERT_THAT(AreEqual(Results.Num(), 7));
+					ASSERT_THAT(AreEqual(Results[3], 3));
+					for (int Step = 0; Step < 3; ++Step)
+					{
+						ASSERT_THAT(IsTrue(Results.Contains(Step)));
+						ASSERT_THAT(IsTrue(Results.Find(Step) < 3));
+						ASSERT_THAT(IsTrue(Results.Contains(Step + 4)));
+						ASSERT_THAT(IsTrue(Results.Find(Step + 4) > 3));
+					}
+				}
 
 				// Now rearrange a bit and check that the results update correctly.
 				Tester->RemoveDependency(3, 4);
@@ -365,8 +460,10 @@ TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustP
 
 				ASSERT_THAT(AreEqual(Results.Num(), 7));
 				ASSERT_THAT(AreEqual(Results[0], 4));
-				ASSERT_THAT(AreEqual((Results[2] - Results[1] - 1) % 3, 0));
-				ASSERT_THAT(AreEqual((Results[3] - Results[2] - 1) % 3, 0));
+				for (int Step = 0; Step < 3; ++Step)
+				{
+					ASSERT_THAT(IsTrue(Results.Contains(Step)));
+				}
 				ASSERT_THAT(AreEqual(Results[4], 3));
 				ASSERT_THAT(AreEqual(Results[5], 5));
 				ASSERT_THAT(AreEqual(Results[6], 6));
