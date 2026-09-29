@@ -996,8 +996,9 @@ static bool BuildShaderOutputFromSpirv(
 	}
 
 	// For Android run an additional pass to patch spirv to be compatible across drivers
+	// Applied to every mobile ES3.1 target so the same material produces the same shader everywhere
 	// NOTE: Don't apply these to SM6 passes, those drivers should be recent enough to handle these issues
-	if (InternalState.IsAndroid() && !InternalState.IsSM6())
+	if (InternalState.IsMobileES31() || (InternalState.IsAndroid() && !InternalState.IsSM6()))
 	{
 		const char* OptArgs[] = {
 			"--android-driver-patch",
@@ -1006,7 +1007,9 @@ static bool BuildShaderOutputFromSpirv(
 			"--adv-interface-variable-scalar-replacement=skip-matrices",
 			// UE-390097 - fix for SPIRV crash on Mali-G68 (Samsung A54)
 			"--simplify-instructions",
-			"--eliminate-dead-code-aggressive"
+			"--eliminate-dead-code-aggressive",
+			// Make sure all declared PS outputs are written, otherwise Adreno hangs the GPU on that shader
+			"--patch-missing-fragment-outputs"
 		};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
