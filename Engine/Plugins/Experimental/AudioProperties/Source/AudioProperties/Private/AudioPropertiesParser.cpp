@@ -11,6 +11,8 @@
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/UnrealTypePrivate.h"
 
+#include <type_traits>
+
 namespace AudioPropertiesParserPrivate
 {
 	static const FName ClampMinTagName = "ClampMin";
@@ -36,7 +38,7 @@ namespace AudioPropertiesParserPrivate
 	template< typename NumericType>
 	NumericType ClampByPropertyMetadata(const FProperty& TargetProperty, NumericType InValueToClamp)
 	{
-		static_assert(TIsArithmetic<NumericType>::Value, "Property to clamp must have numeric type");
+		static_assert(std::is_arithmetic_v<NumericType>, "Property to clamp must have numeric type");
 
 		const FString& MetaClampMinString = TargetProperty.GetMetaData(ClampMinTagName);
 		const FString& MetaClampMaxString = TargetProperty.GetMetaData(ClampMaxTagName);

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/Arithmetic.h"
 #include "UObject/Class.h"
 #include "Templates/Models.h"
 #include "RigVMDefines.h"
@@ -123,29 +124,20 @@ template<> struct TRigVMIsBaseStructure<FPolyglotTextData> { enum { Value = true
 
 ///////////////////////////////////////////////////////////////////////////////////////
 
-template<
-	typename T, 
-	typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type* = nullptr
->
+template<UE::CArithmetic T>
 void RigVMInitialize(void* InPtr, int32 InCount = 1)
 {
 	ensure(InCount >= 0);
 	FMemory::Memzero(InPtr, InCount * sizeof(T));
 }
 
-template<
-	typename T,
-	typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type* = nullptr
->
+template<UE::CArithmetic T>
 void RigVMDestroy(void* InPtr, int32 InCount = 1)
 {
 	// nothing to do
 }
 
-template<
-	typename T,
-	typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type* = nullptr
->
+template<UE::CArithmetic T>
 void RigVMCopy(void* InTargetPtr, const void* InSourcePtr, int32 InCount = 1)
 {
 	ensure(InCount >= 0);

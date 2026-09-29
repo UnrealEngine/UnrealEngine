@@ -23,7 +23,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/UEOps.h"
 #include "HAL/UnrealMemory.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/UnrealTemplate.h"
 #include "Math/NumericLimits.h"
@@ -48,3 +47,7 @@
 
 
 #include <type_traits>
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

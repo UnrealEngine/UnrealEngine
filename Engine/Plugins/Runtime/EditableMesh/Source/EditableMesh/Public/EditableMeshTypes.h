@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/Arithmetic.h"
 #include "UObject/Object.h"
 #include "UObject/ScriptMacros.h"
 #include "MeshTypes.h"
@@ -14,13 +15,13 @@
 // @todo mesheditor: Move elsewhere
 namespace LogHelpers
 {
-	template <typename ElementType, typename TEnableIf<!TIsArithmetic<ElementType>::Value, int>::Type = 0>
+	template <typename ElementType>
 	inline FString ElementToString( const ElementType& Element )
 	{
 		return Element.ToString();
 	}
 
-	template <typename ElementType, typename TEnableIf<TIsArithmetic<ElementType>::Value, int>::Type = 0>
+	template <UE::CArithmetic ElementType>
 	inline FString ElementToString( const ElementType& Element )
 	{
 		return LexToString( Element );

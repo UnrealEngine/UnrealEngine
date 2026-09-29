@@ -6,7 +6,6 @@
 
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
@@ -773,3 +772,7 @@ template <> struct TRCTypeNameToType<NAME_Transform> { using Type = FTransform; 
 template <> struct TRCTypeNameToType<NAME_Vector4> { using Type = FVector4; };
 
 #pragma endregion Name to Type
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

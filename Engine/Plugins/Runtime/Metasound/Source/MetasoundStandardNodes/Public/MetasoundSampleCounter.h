@@ -6,6 +6,8 @@
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundTime.h"
 
+#include <type_traits>
+
 
 namespace Metasound
 {
@@ -178,35 +180,35 @@ namespace Metasound
 			template<typename ArithmeticType>
 			friend FSampleCounter operator*(const FSampleCounter& InLHS, const ArithmeticType& InRHS)
 			{
-				static_assert(TIsArithmetic<ArithmeticType>::Value, "Multiplicand type must be arithmetic.");
+				static_assert(std::is_arithmetic_v<ArithmeticType>, "Multiplicand type must be arithmetic.");
 				return FSampleCounter(InLHS.NumSamples * InRHS, InLHS.SampleRate);
 			}
 
 			template<typename ArithmeticType>
 			friend FSampleCounter operator*(const ArithmeticType& InLHS, const FSampleCounter& InRHS)
 			{
-				static_assert(TIsArithmetic<ArithmeticType>::Value, "Multiplicand type must be arithmetic.");
+				static_assert(std::is_arithmetic_v<ArithmeticType>, "Multiplicand type must be arithmetic.");
 				return FSampleCounter(InLHS * InLHS.NumSamples, InLHS.SampleRate);
 			}
 
 			template<typename ArithmeticType>
 			friend FSampleCounter operator/(const FSampleCounter& InLHS, ArithmeticType InRHS)
 			{
-				static_assert(TIsArithmetic<ArithmeticType>::Value, "Divisor type must be arithmetic.");
+				static_assert(std::is_arithmetic_v<ArithmeticType>, "Divisor type must be arithmetic.");
 				return FSampleCounter(InLHS.NumSamples / InRHS, InLHS.SampleRate);
 			}
 
 			template<typename ArithmeticType>
 			friend ArithmeticType& operator/(ArithmeticType InLHS, const FSampleCounter& InRHS)
 			{
-				static_assert(TIsArithmetic<ArithmeticType>::Value, "Divisor type must be arithmetic.");
+				static_assert(std::is_arithmetic_v<ArithmeticType>, "Divisor type must be arithmetic.");
 				return InLHS / InRHS.NumSamples;
 			}
 
 			template<typename ArithmeticType>
 			friend FSampleCounter& operator*=(FSampleCounter& InLHS, ArithmeticType InRHS)
 			{
-				static_assert(TIsArithmetic<ArithmeticType>::Value, "Multiplicand type must be arithmetic.");
+				static_assert(std::is_arithmetic_v<ArithmeticType>, "Multiplicand type must be arithmetic.");
 				InLHS.NumSamples *= InRHS;
 				return InLHS;
 			}
@@ -214,7 +216,7 @@ namespace Metasound
 			template<typename ArithmeticType>
 			friend FSampleCounter& operator/=(FSampleCounter& InLHS, ArithmeticType InRHS)
 			{
-				static_assert(TIsArithmetic<ArithmeticType>::Value, "Divisor type must be arithmetic.");
+				static_assert(std::is_arithmetic_v<ArithmeticType>, "Divisor type must be arithmetic.");
 				InLHS.NumSamples /= InRHS;
 				return InLHS;
 			}
@@ -222,7 +224,7 @@ namespace Metasound
 			template<typename ArithmeticType>
 			friend ArithmeticType& operator/=(ArithmeticType& InLHS, const FSampleCounter& InRHS)
 			{
-				static_assert(TIsArithmetic<ArithmeticType>::Value, "Divisor type must be arithmetic.");
+				static_assert(std::is_arithmetic_v<ArithmeticType>, "Divisor type must be arithmetic.");
 				InLHS.NumSamples /= InRHS;
 				return InLHS;
 			}

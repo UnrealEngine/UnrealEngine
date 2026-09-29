@@ -20,7 +20,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Misc/Char.h"
 #include "Templates/EnableIf.h"
 #include "Templates/AndOrNot.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/IsFloatingPoint.h"
 #include "Templates/IsIntegral.h"
 #include "Templates/IsPointer.h"
@@ -312,3 +311,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Misc/EnumClassFlags.h"
 #include "Misc/EnumRange.h"
 // IWYU pragma: end_exports
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

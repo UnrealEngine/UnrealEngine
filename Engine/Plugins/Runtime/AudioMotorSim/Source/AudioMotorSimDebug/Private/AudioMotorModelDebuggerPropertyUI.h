@@ -6,6 +6,8 @@
 #include "Templates/Tuple.h"
 #include "UObject/UnrealType.h"
 
+#include <type_traits>
+
 namespace AudioMotorModelDebuggerPropertyUI
 {
 	void DrawPropertyUI(const FProperty& InProperty, void* ContainerPtr, bool bDisplayPropertyName = true);
@@ -16,7 +18,7 @@ namespace AudioMotorModelDebuggerPropertyUI
 	template<typename NumericType>
 	TPair<NumericType, NumericType> GetMinMaxClampFromPropertyMetadata(const FProperty& TargetProperty, TPair<NumericType, NumericType> MinMaxLimits = TPair<NumericType, NumericType>(TNumericLimits<NumericType>::Lowest(), TNumericLimits<NumericType>::Max()))
 	{
-		static_assert(TIsArithmetic<NumericType>::Value, "Property to clamp must have numeric type");
+		static_assert(std::is_arithmetic_v<NumericType>, "Property to clamp must have numeric type");
 
 		const FString& MetaClampMinString = TargetProperty.GetMetaData("ClampMin");
 		const FString& MetaClampMaxString = TargetProperty.GetMetaData("ClampMax");

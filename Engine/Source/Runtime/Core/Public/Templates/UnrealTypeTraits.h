@@ -13,13 +13,14 @@
 #include "Misc/AssertionMacros.h"
 #include "Templates/AndOrNot.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/IsEnum.h"
 #include "Templates/Models.h"
 
 #include "Templates/IsPODType.h"
 #include "Templates/IsUECoreType.h"
 #include "Templates/IsTriviallyCopyConstructible.h"
+
+#include <type_traits>
 
 /*-----------------------------------------------------------------------------
  * Macros to abstract the presence of certain compiler intrinsic type traits 
@@ -144,7 +145,7 @@ template<typename T> struct TIsRValueReferenceType<T&&> { enum { Value = true  }
 template<typename T> 
 struct TIsFundamentalType 
 { 
-	enum { Value = TIsArithmetic<T>::Value || std::is_void_v<T> };
+	enum { Value = std::is_arithmetic_v<T> || std::is_void_v<T> };
 };
 
 /**
@@ -170,7 +171,7 @@ struct TIsFunction<RetType(Params...)>
 template<typename T> 
 struct TIsZeroConstructType 
 { 
-	enum { Value = TOr<TIsEnum<T>, TIsArithmetic<T>, TIsPointer<T>>::Value };
+	enum { Value = TIsEnum<T>::Value || std::is_arithmetic_v<T> || TIsPointer<T>::Value };
 };
 
 /**
@@ -266,7 +267,7 @@ template <typename T>
 struct TCallTraitsBase
 {
 private:
-	enum { PassByValue = TOr<TAndValue<(sizeof(T) <= sizeof(void*)), TIsPODType<T>>, TIsArithmetic<T>>::Value };
+	enum { PassByValue = TAndValue<(sizeof(T) <= sizeof(void*)), TIsPODType<T>>::Value || std::is_arithmetic_v<T> };
 
 public:
 	typedef T ValueType;
@@ -338,7 +339,7 @@ struct TTypeTraitsBase
 
 	// There's no good way of detecting this so we'll just assume it to be true for certain known types and expect
 	// users to customize it for their custom types.
-	enum { IsBytewiseComparable = TOr<TIsEnum<T>, TIsArithmetic<T>, TIsPointer<T>>::Value };
+	enum { IsBytewiseComparable = TIsEnum<T>::Value || std::is_arithmetic_v<T> || TIsPointer<T>::Value };
 };
 
 /**
@@ -484,3 +485,7 @@ public:																											\
 #undef IS_EMPTY
 #undef IS_POD
 #undef HAS_TRIVIAL_CONSTRUCTOR
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

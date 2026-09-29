@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/Arithmetic.h"
 #include "GameplayTagContainer.h"
 #include "IHasContext.h"
 #include "StructUtils/InstancedStruct.h"
@@ -121,11 +122,11 @@ struct FChooserPropertyBinding
 	template <typename T>
 	bool GetValue(FChooserEvaluationContext& Context, T& Value) const;
 
-	template <typename T>
-	typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type SetValue(FChooserEvaluationContext& Context, const T& Value) const;
+	template <UE::CArithmetic T>
+	bool SetValue(FChooserEvaluationContext& Context, const T& Value) const;
 
 	template <typename T>
-	typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type SetValue(FChooserEvaluationContext& Context, const T& Value) const;
+	bool SetValue(FChooserEvaluationContext& Context, const T& Value) const;
 };
 
 USTRUCT()
@@ -396,8 +397,8 @@ bool FChooserPropertyBinding::GetValue(FChooserEvaluationContext& Context, T& Ou
 	return false;
 }
 
-template <typename T>
-typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const T& Value) const
+template <UE::CArithmetic T>
+bool FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const T& Value) const
 {
 	using namespace  UE::Chooser;
 
@@ -452,7 +453,7 @@ typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding:
 }
 
 template <typename T>
-typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const T& Value) const
+bool FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const T& Value) const
 {
 	using namespace  UE::Chooser;
 

@@ -3,17 +3,18 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
+
+#include <type_traits>
 
 /**
  * Type traits for Arithmetic interval.
  */
 template <typename ElementType> struct TIntervalTraits
 {
-	static_assert(::TIsArithmetic<ElementType>::Value, "Incompatible TInterval element type.");
+	static_assert(std::is_arithmetic_v<ElementType>, "Incompatible TInterval element type.");
 
 	static ElementType Max()
 	{
@@ -320,3 +321,7 @@ public:
 DEFINE_INTERVAL_WRAPPER_STRUCT(FFloatInterval, float)
 DEFINE_INTERVAL_WRAPPER_STRUCT(FDoubleInterval, double)
 DEFINE_INTERVAL_WRAPPER_STRUCT(FInt32Interval, int32)
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

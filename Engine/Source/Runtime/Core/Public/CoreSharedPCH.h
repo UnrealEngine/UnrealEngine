@@ -215,7 +215,6 @@
 #include "Templates/Greater.h"
 #include "Templates/IntegralConstant.h"
 #include "Templates/Invoke.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/IsClass.h"
 #include "Templates/IsEnumClass.h"
 #include "Templates/IsFloatingPoint.h"
@@ -251,3 +250,7 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UObjectHierarchyFwd.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

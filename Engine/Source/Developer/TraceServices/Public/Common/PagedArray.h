@@ -3,11 +3,11 @@
 #pragma once
 
 #include "TraceServices/Containers/Allocators.h"
+#include "Concepts/Arithmetic.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Math/Interval.h"
 #include "Templates/Function.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/Less.h"
 #include "Templates/Requires.h"
 
@@ -951,8 +951,7 @@ FORCEINLINE SizeType UpperBoundInternal(const TPagedArray<ItemType, PageType>& P
  *
  * @returns The position of the first element with projected value closest to Value; == 0 if Num == 0, otherwise is a value in range [0 .. Num-1].
  */
-template<typename SizeType, typename ItemType, typename PageType, typename ValueType, typename ProjectionType, typename SortPredicateType = TLess<>()
-	UE_REQUIRES(TIsArithmetic<ValueType>::Value)>
+template<typename SizeType, typename ItemType, typename PageType, UE::CArithmetic ValueType, typename ProjectionType, typename SortPredicateType = TLess<>()>
 FORCEINLINE SizeType BinarySearchClosestInternal(const TPagedArray<ItemType, PageType>& PagedArray, ValueType Value, ProjectionType Projection, SortPredicateType SortPredicate)
 {
 	if (PagedArray.Num() <= 1)
@@ -1135,3 +1134,7 @@ FORCEINLINE auto BinarySearchClosestBy(const TPagedArray<ItemType, PageType>& Pa
 
 } // namespace PagedArrayAlgo
 } // namespace TraceServices
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Arithmetic.h"
 #include "Concepts/BaseStructureProvider.h"
 #include "Containers/StringFwd.h"
 #include "Math/MathFwd.h"
@@ -45,8 +46,7 @@ public:
 	DYNAMICMATERIAL_API static TSharedPtr<FJsonValue> Serialize(const FObjectPtr& InObject);
 	DYNAMICMATERIAL_API static TSharedPtr<FJsonValue> Serialize(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& InMap);
 
-	template<typename InArithmeticType
-		UE_REQUIRES(TIsArithmetic<InArithmeticType>::Value)>
+	template<UE::CArithmetic InArithmeticType>
 	static TSharedPtr<FJsonValue> Serialize(InArithmeticType InValue)
 	{
 		return SerializeNumber(static_cast<double>(InValue));
@@ -84,8 +84,7 @@ public:
 	DYNAMICMATERIAL_API static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, FObjectPtr& OutObject, UObject* InOuter = nullptr);
 	DYNAMICMATERIAL_API static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& OutMap);
 
-	template<typename InArithmeticType
-		UE_REQUIRES(TIsArithmetic<InArithmeticType>::Value)>
+	template<UE::CArithmetic InArithmeticType>
 	static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, InArithmeticType& OutValue)
 	{
 		double Value;

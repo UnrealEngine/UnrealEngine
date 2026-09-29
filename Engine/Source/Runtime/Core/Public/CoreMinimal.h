@@ -32,7 +32,6 @@
 #include "Misc/Exec.h"
 #include "HAL/MemoryBase.h"
 #include "HAL/UnrealMemory.h"
-#include "Templates/IsArithmetic.h"
 #include "Templates/AndOrNot.h"
 #include "Templates/IsPODType.h"
 #include "Templates/IsUECoreType.h"
@@ -152,3 +151,7 @@
 #include "Math/Transform.h"
 #include "Math/ConvexHull2d.h"
 #include "Math/UnrealMath.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#endif

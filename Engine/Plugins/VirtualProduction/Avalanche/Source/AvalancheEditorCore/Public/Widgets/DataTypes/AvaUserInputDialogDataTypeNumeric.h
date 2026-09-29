@@ -2,13 +2,14 @@
 
 #pragma once
 
+#include "Concepts/Arithmetic.h"
 #include "Widgets/DataTypes/AvaUserInputDialogDataTypeBase.h"
 #include "Misc/Optional.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
 
-template<typename InNumericType
-	UE_REQUIRES(TAnd<TIsArithmetic<InNumericType>, TNot<std::is_same<bool, InNumericType>>>::Value)>
+template<UE::CArithmetic InNumericType>
+	requires (!std::is_same_v<bool, InNumericType>)
 struct FAvaUserInputDialogNumericData : public FAvaUserInputDialogDataTypeBase
 {
 	using FNumericType = InNumericType;

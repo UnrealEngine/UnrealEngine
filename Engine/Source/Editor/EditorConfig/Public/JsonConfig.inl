@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <type_traits>
+
 namespace UE
 {
 	template <typename T>
@@ -60,7 +62,7 @@ namespace UE
 	template <typename T>
 	bool FJsonConfig::SetNumber(const FJsonPath& Path, T Value)
 	{
-		static_assert(TIsArithmetic<T>::Value, "Value type must be a number.");
+		static_assert(std::is_arithmetic_v<T>, "Value type must be a number.");
 
 		TSharedPtr<FJsonValue> JsonValue = MakeShared<FJsonValueNumber>((double) Value);
 		return SetJsonValue(Path, JsonValue);

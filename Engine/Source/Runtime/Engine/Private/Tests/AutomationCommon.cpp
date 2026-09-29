@@ -28,6 +28,8 @@
 #include "RenderUtils.h"
 #include "Slate/SceneViewport.h"
 
+#include <type_traits>
+
 #if WITH_AUTOMATION_TESTS
 
 DEFINE_LOG_CATEGORY_STATIC(LogEngineAutomationLatentCommand, Log, All);
@@ -905,7 +907,7 @@ bool FWaitForSpecifiedMapToLoadCommand::Update()
 template <typename T>
 struct TWaitForFrameRateRollingAverage
 {
-	static_assert(TIsArithmetic<T>::Value, "Unsupported type for computing a rolling average...");
+	static_assert(std::is_arithmetic_v<T>, "Unsupported type for computing a rolling average...");
 
 	TArray<T> Buffer;
 	int32 BufferOffset = 0;

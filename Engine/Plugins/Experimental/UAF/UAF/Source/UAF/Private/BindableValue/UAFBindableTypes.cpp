@@ -9,6 +9,8 @@
 #include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h"
 
+#include <type_traits>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFBindableTypes)
 
 //------------------------------------------------------------------------------
@@ -253,7 +255,7 @@ namespace UE::UAF::Private
 		case EUAFBindingSourceType::SubProperty:
 			{
 				const FProperty* TargetProp = nullptr;
-				if constexpr (TIsArithmetic<T>::Value)
+				if constexpr (std::is_arithmetic_v<T>)
 				{
 					static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
 					TargetProp = CachedProp;
@@ -273,7 +275,7 @@ namespace UE::UAF::Private
 					return ConstantValue;
 				}
 				const FProperty* TargetProp = nullptr;
-				if constexpr (TIsArithmetic<T>::Value)
+				if constexpr (std::is_arithmetic_v<T>)
 				{
 					static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
 					TargetProp = CachedProp;
