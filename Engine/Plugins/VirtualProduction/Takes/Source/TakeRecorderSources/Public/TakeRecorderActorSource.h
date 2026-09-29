@@ -499,6 +499,13 @@ private:
 	bool bTargetIsSequencerActor = false;
 
 	/**
+	 * Whether TargetLevelSequence allows spawnable objects, resolved whenever TargetLevelSequence is set.
+	 * A UPROPERTY so it is duplicated and undone together with TargetLevelSequence.
+	 */
+	UPROPERTY()
+	bool bTargetLevelSequenceAllowsSpawnableObjects = false;
+
+	/**
 	 * True when we removed the spawn track from a Take Recorder-created spawnable to prevent a
 	 * duplicate actor during recording. The track is re-added in FinalizeRecording.
 	 */

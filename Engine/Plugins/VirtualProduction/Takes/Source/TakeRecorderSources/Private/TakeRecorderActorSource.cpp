@@ -847,6 +847,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	// Resolve which actor we wish to record 
 	AActor* ActorToRecord = Target.Get();
 	TargetLevelSequence = InSequence;
+	// Resolved once so the record type stays fixed for the whole take. The query iterates all loaded classes, which is too costly per tick.
+	bTargetLevelSequenceAllowsSpawnableObjects = TargetLevelSequence && TargetLevelSequence->AllowsSpawnableObjects();
 	RootLevelSequence = InRootSequence;
 	TargetSequenceID = InSequenceID;
 
@@ -1870,6 +1872,7 @@ void UTakeRecorderActorSource::FinalizeRecording()
 	
 	// Null these out there and NOT in PostRecording because they are used for cross sequence object binding via GetLevelSequenceID in PostRecording
 	TargetLevelSequence = nullptr;
+	bTargetLevelSequenceAllowsSpawnableObjects = false;
 	RootLevelSequence = nullptr;
 	RecordingAttachParentLastTick.Reset();
 	AddedActorSources.Reset();
@@ -3067,7 +3070,7 @@ bool UTakeRecorderActorSource::CheckIfBindingCanBeReused(const UE::TakesCore::FA
 
 bool UTakeRecorderActorSource::GetRecordToPossessable() const
 {	
-	if (TargetLevelSequence && !TargetLevelSequence->AllowsSpawnableObjects())
+	if (TargetLevelSequence && !bTargetLevelSequenceAllowsSpawnableObjects)
 	{
 		return true;
 	}
