@@ -182,7 +182,7 @@ public:
 		}
 	}
 
-	/** Hovered, or selected while a drag is running, itself or through its group. */
+	/** Hovered, or transformed while a drag is running, itself or through its group. */
 	bool IsHandleEngaged(const IdType& Handle) const
 	{
 		return IsHandleEngaged(DescribeHandles(), Handle);
@@ -230,9 +230,9 @@ public:
 		FindHandleUnderRay(Entries, ClickPos, QueriesAPI, ClickedHandle);
 
 		const FEntry* Entry = FindEntry(Entries, ClickedHandle);
-		if (Entry != nullptr && Entry->Preset.bActsOnClick)
+		if (Entry != nullptr && Entry->Preset.Interaction != EVisualizerHandleInteraction::Drag)
 		{
-			if (Entry->Preset.OnClicked)
+			if (Entry->Preset.Interaction == EVisualizerHandleInteraction::Click && Entry->Preset.OnClicked)
 			{
 				Entry->Preset.OnClicked();
 			}
@@ -252,7 +252,7 @@ public:
 	virtual bool HasSelection() const override
 	{
 		const FEntries Entries = DescribeHandles();
-		return MakeSelectedHandleTarget(Entries).IsSet() || MakeRaisedRingsTarget(Entries).IsSet();
+		return MakeSelectedHandleTarget(Entries).IsSet() || MakeRaisedGizmoTarget(Entries).IsSet();
 	}
 
 	virtual UE::Geometry::FFrame3d GetSelectionFrame() const override
@@ -264,10 +264,10 @@ public:
 			return UE::Geometry::FFrame3d(Selected->Preset.Placement.LocalPosition);
 		}
 
-		// Only while the rings are up, so the frame never reports a pivot for a selection that is not there.
-		if (const TOptional<FVisualizerDirectionHandleTarget> Rings = GetDirectionTarget(Entries, RaisedRingsHandle); Rings.IsSet())
+		// Only while the gizmo is up, so the frame never reports a pivot for a selection that is not there.
+		if (const TOptional<FVisualizerGizmoTarget> Gizmo = GetGizmoTarget(Entries, RaisedGizmoHandle); Gizmo.IsSet())
 		{
-			return UE::Geometry::FFrame3d(Rings->GizmoPivotLocal);
+			return UE::Geometry::FFrame3d(Gizmo->PivotLocal);
 		}
 
 		return UE::Geometry::FFrame3d();
@@ -292,20 +292,20 @@ public:
 		TOptional<IdType> HitHandle;
 		const FInputRayHit HandleHit = FindHandleUnderRay(Entries, Ray, QueriesAPI, HitHandle);
 
-		// The rings take hover as soon as the cursor reaches them, so the latch is held by proximity to the pivot.
+		// The gizmo takes hover as soon as the cursor reaches it, so the latch is held by proximity to the pivot.
 		FInputRayHit BoundsHit;
-		if (const TOptional<FVisualizerDirectionHandleTarget> Rings = GetDirectionTarget(Entries, RaisedRingsHandle); Rings.IsSet())
+		if (const TOptional<FVisualizerGizmoTarget> Gizmo = GetGizmoTarget(Entries, RaisedGizmoHandle); Gizmo.IsSet())
 		{
 			BoundsHit = HitTestVisualizerHandleSphere(
 				Ray,
 				QueriesAPI,
-				GetHandleToWorld().TransformPosition(Rings->GizmoPivotLocal),
-				Rings->RingBoundsLogicalRadius);
+				GetHandleToWorld().TransformPosition(Gizmo->PivotLocal),
+				Gizmo->Appearance.HoverBoundsLogicalRadius);
 		}
 
 		if (!BoundsHit.bHit)
 		{
-			RaisedRingsHandle.Reset();
+			RaisedGizmoHandle.Reset();
 		}
 
 		if (HandleHit.bHit)
@@ -320,42 +320,41 @@ public:
 	{
 		const FEntries Entries = DescribeHandles();
 
-		// A stale selection would hijack the ring gesture, so it only stands while no handle offers one.
-		if (HasDirectionHandle(Entries))
+		// A stale selection would hijack the gizmo gesture, so it only stands while no handle offers one.
+		if (HasGizmoTargetHandle(Entries))
 		{
 			Clear();
 		}
 
 		FindHandleUnderRay(Entries, Ray, QueriesAPI, HoveredHandle);
 
-		// The handle under the cursor raises its own rings, so each one pivots where it asks rather than where
-		// the first described one does.
-		if (GetDirectionTarget(Entries, HoveredHandle).IsSet())
+		// The hovered handle raises its own gizmo, so each one pivots where it asks rather than where the first described one does.
+		if (GetGizmoTarget(Entries, HoveredHandle).IsSet())
 		{
-			RaisedRingsHandle = HoveredHandle;
+			RaisedGizmoHandle = HoveredHandle;
 		}
 		else
 		{
-			// Reached through a group instead, which is the only way a handle raises rings it does not own.
+			// Reached through a group: the only way a handle raises a gizmo it does not own.
 			for (const FEntry& Entry : Entries)
 			{
-				if (Entry.Preset.DirectionTarget.IsSet() && IsHandleEngaged(Entries, Entry.Id))
+				if (CanRaiseGizmo(Entry) && IsHandleEngaged(Entries, Entry.Id))
 				{
-					RaisedRingsHandle = Entry.Id;
+					RaisedGizmoHandle = Entry.Id;
 					break;
 				}
 			}
 		}
 	}
 
-	/** Leaves the ring latch alone: this also fires as a ring drag captures the mouse, which still needs its target. */
+	/** Leaves the gizmo latch alone: this also fires as a gizmo drag captures the mouse, which still needs its target. */
 	virtual void OnHoverExit() override
 	{
 		HoveredHandle.Reset();
 	}
 
 	/**
-	 * Must not fall back to the base, which polls HoverHitTest: that is where the ring latch is dropped, and a
+	 * Must not fall back to the base, which polls HoverHitTest: that is where the gizmo latch is dropped, and a
 	 * press outside the pivot bounds would drop it before the drag it is about to begin could read it.
 	 */
 	virtual FInputRayHit DragHitTest(const FInputDeviceRay& Ray, const IToolsContextQueriesAPI* QueriesAPI) const override
@@ -367,7 +366,7 @@ public:
 
 		// Refusing the drag is what makes a click handle fire on click rather than on press.
 		const FEntry* Entry = FindEntry(Entries, HitHandle);
-		if (Entry != nullptr && Entry->Preset.bActsOnClick)
+		if (Entry != nullptr && Entry->Preset.Interaction != EVisualizerHandleInteraction::Drag)
 		{
 			return FInputRayHit();
 		}
@@ -387,8 +386,8 @@ public:
 
 	virtual TOptional<FText> GetHoverToolTipText() const override
 	{
-		// Hover is dropped for the duration of a drag, so the selection stands in for it.
-		const TOptional<IdType> Handle = bTransformActive ? SelectedHandle : HoveredHandle;
+		// Hover is dropped for the duration of a drag, so the transformed handle stands in for it.
+		const TOptional<IdType> Handle = bTransformActive ? GetTransformedHandle() : HoveredHandle;
 
 		const FEntries Entries = DescribeHandles();
 
@@ -400,11 +399,11 @@ public:
 	{
 		const FEntries Entries = DescribeHandles();
 
-		// A selected handle wins over the raised rings; a selector reporting two targets gets the full gizmo.
+		// A selected handle wins over the raised gizmo; a selector reporting two targets gets the full gizmo.
 		TOptional<FTransformTarget> Target = MakeSelectedHandleTarget(Entries);
 		if (!Target.IsSet())
 		{
-			Target = MakeRaisedRingsTarget(Entries);
+			Target = MakeRaisedGizmoTarget(Entries);
 		}
 
 		if (Target.IsSet())
@@ -458,7 +457,13 @@ private:
 			return Candidate.IsSet() && GetGroupKey(Entries, Candidate.GetValue()) == Group;
 		};
 
-		return IsGroupEngaged(HoveredHandle) || (bTransformActive && IsGroupEngaged(SelectedHandle));
+		return IsGroupEngaged(HoveredHandle) || (bTransformActive && IsGroupEngaged(GetTransformedHandle()));
+	}
+
+	/** A raised gizmo's handle is never selected, so its latch is all that names it during the drag. */
+	const TOptional<IdType>& GetTransformedHandle() const
+	{
+		return SelectedHandle.IsSet() ? SelectedHandle : RaisedGizmoHandle;
 	}
 
 	/** The gizmo a grabbed handle drives: pinned to the handle, constrained to the axis it slides along. */
@@ -484,37 +489,61 @@ private:
 		};
 	}
 
-	/** The rotation rings a direction handle raises on hover, pivoted where the handle asks rather than on itself. */
-	TOptional<FTransformTarget> MakeRaisedRingsTarget(const FEntries& Entries) const
+	/** The gizmo a handle raises on hover, pivoted where the handle asks rather than on itself. */
+	TOptional<FTransformTarget> MakeRaisedGizmoTarget(const FEntries& Entries) const
 	{
-		const FEntry* Direction = FindEntry(Entries, RaisedRingsHandle);
-		if (Direction == nullptr || !Direction->Preset.DirectionTarget.IsSet())
+		const FEntry* Raised = FindEntry(Entries, RaisedGizmoHandle);
+		if (Raised == nullptr)
 		{
 			return {};
 		}
 
-		const FVisualizerDirectionHandleTarget& Rings = Direction->Preset.DirectionTarget.GetValue();
+		const ETransformGizmoSubElements SubElements = GetRaisedGizmoSubElements(*Raised);
+		if (SubElements == ETransformGizmoSubElements::None)
+		{
+			return {};
+		}
+
+		const FVisualizerGizmoTarget& Gizmo = Raised->Preset.GizmoTarget.GetValue();
+		const FQuat Frame = Gizmo.Appearance.FrameLocal.Get(FRotationMatrix::MakeFromX(Raised->Preset.Placement.OutwardAxisLocal).ToQuat());
 
 		return FTransformTarget
 		{
-			.MakeTransformer = [Binding = Direction->Preset.Binding]() { return MakeTransformerFromBinding(Binding); },
-			.TargetFrame = UE::Geometry::FFrame3d(Rings.GizmoPivotLocal, FRotationMatrix::MakeFromX(Rings.FrameAxisLocal).ToQuat()),
-			.TargetBounds = UE::Geometry::FAxisAlignedBox3d(Rings.GizmoPivotLocal, Rings.GizmoPivotLocal),
-			.GizmoSubElements = Rings.GizmoSubElements,
+			.MakeTransformer = [Binding = Raised->Preset.Binding]() { return MakeTransformerFromBinding(Binding); },
+			.TargetFrame = UE::Geometry::FFrame3d(Gizmo.PivotLocal, Frame),
+			.TargetBounds = UE::Geometry::FAxisAlignedBox3d(Gizmo.PivotLocal, Gizmo.PivotLocal),
+			.GizmoSubElements = SubElements,
 			.DragConstraintAxis = TOptional<FVector>()
 		};
 	}
 
-	/** What a handle raises rings for, which is also what marks it as a direction handle at all. */
-	static TOptional<FVisualizerDirectionHandleTarget> GetDirectionTarget(const FEntries& Entries, const TOptional<IdType>& Handle)
+	/** None when the handle raises no gizmo, or only parts its binding cannot drive. */
+	static ETransformGizmoSubElements GetRaisedGizmoSubElements(const FEntry& Entry)
 	{
-		const FEntry* Entry = FindEntry(Entries, Handle);
-		return Entry != nullptr ? Entry->Preset.DirectionTarget : TOptional<FVisualizerDirectionHandleTarget>();
+		if (!Entry.Preset.GizmoTarget.IsSet())
+		{
+			return ETransformGizmoSubElements::None;
+		}
+
+		const ETransformGizmoSubElements SupportedSubElements = GetSupportedGizmoSubElements(Entry.Preset.Binding);
+		return Entry.Preset.GizmoTarget->Appearance.SubElements.Get(SupportedSubElements) & SupportedSubElements;
 	}
 
-	static bool HasDirectionHandle(const FEntries& Entries)
+	/** An empty gizmo shows nothing to grab, so it must not latch hover or stand in for a selection either. */
+	static bool CanRaiseGizmo(const FEntry& Entry)
 	{
-		return Entries.ContainsByPredicate([](const FEntry& Entry) { return Entry.Preset.DirectionTarget.IsSet(); });
+		return GetRaisedGizmoSubElements(Entry) != ETransformGizmoSubElements::None;
+	}
+
+	static TOptional<FVisualizerGizmoTarget> GetGizmoTarget(const FEntries& Entries, const TOptional<IdType>& Handle)
+	{
+		const FEntry* Entry = FindEntry(Entries, Handle);
+		return (Entry != nullptr && CanRaiseGizmo(*Entry)) ? Entry->Preset.GizmoTarget : TOptional<FVisualizerGizmoTarget>();
+	}
+
+	static bool HasGizmoTargetHandle(const FEntries& Entries)
+	{
+		return Entries.ContainsByPredicate([](const FEntry& Entry) { return CanRaiseGizmo(Entry); });
 	}
 
 	FInputRayHit FindHandleUnderRay(
@@ -564,10 +593,8 @@ private:
 
 	bool bTransformActive = false;
 
-	/**
-	 * The direction handle whose rings are up, which is at most one because the gizmo drives a single target.
-	 */
-	mutable TOptional<IdType> RaisedRingsHandle;
+	/** The handle whose gizmo is up: at most one, as the gizmo drives a single target. */
+	mutable TOptional<IdType> RaisedGizmoHandle;
 };
 
 } // namespace UE::InteractiveVisualizers

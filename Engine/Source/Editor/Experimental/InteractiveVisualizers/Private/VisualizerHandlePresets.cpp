@@ -196,14 +196,13 @@ namespace VisualizerHandlePresetsLocals
 		const FVisualizerDragMapping Mapping;
 	};
 
-	/** Aims a direction either via axis handles or via sphere manipulation. */
+	/** Aims a direction by the rotation rings. */
 	class FDirectionTransformer final : public TPropertyTransformer<UObject, FVector>
 	{
 	public:
-		FDirectionTransformer(UE::Editor::DataStorage::RowHandle InRow, const FVisualizerDirectionPropertyRef& InProperty, double InSphereRadius)
+		FDirectionTransformer(UE::Editor::DataStorage::RowHandle InRow, const FVisualizerDirectionPropertyRef& InProperty)
 			: TPropertyTransformer<UObject, FVector>(InRow)
 			, Property(InProperty)
-			, SphereRadius(InSphereRadius)
 		{
 		}
 
@@ -230,17 +229,10 @@ namespace VisualizerHandlePresetsLocals
 			return Direction.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, Property->DefaultDirection);
 		}
 
+		/** A direction has no translation to follow; only the rings aim it. */
 		virtual FVector MapOffsetToValue(UObject& Object, const FVector& InInitialValue, const FVector& LocalOffset) const override
 		{
-			if (SphereRadius <= 0.0)
-			{
-				return InInitialValue;
-			}
-
-			// Dragged off the sphere then projected straight back onto it, which keeps the mapping monotonic.
-			const FVector DraggedTip = SphereRadius * InInitialValue + LocalOffset;
-
-			return DraggedTip.IsNearlyZero() ? InInitialValue : DraggedTip.GetSafeNormal();
+			return InInitialValue;
 		}
 
 		virtual FVector MapRotationToValue(UObject& Object, const FVector& InInitialValue, const FQuat& LocalRotation) const override
@@ -250,7 +242,12 @@ namespace VisualizerHandlePresetsLocals
 
 		virtual void WriteValue(UObject& Object, const FVector& Value, EPropertyWritePhase Phase) const override
 		{
-			const FVector Direction = Value.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, Property->DefaultDirection);
+			FVector Direction = Value.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, Property->DefaultDirection);
+			if (Property->Constrain)
+			{
+				Direction = Property->Constrain(Object, Direction).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, Direction);
+			}
+
 			Property->Write(Object, Direction, Phase);
 
 			if (Property->OnWritten)
@@ -260,7 +257,56 @@ namespace VisualizerHandlePresetsLocals
 		}
 
 		const FVisualizerDirectionPropertyRef Property;
-		const double SphereRadius;
+	};
+
+	/** Moves a point by the translate gizmo's offset, scaled to authored units. */
+	class FPositionTransformer final : public TPropertyTransformer<UObject, FVector>
+	{
+	public:
+		FPositionTransformer(UE::Editor::DataStorage::RowHandle InRow, const FVisualizerPositionPropertyRef& InProperty)
+			: TPropertyTransformer<UObject, FVector>(InRow)
+			, Property(InProperty)
+		{
+		}
+
+	protected:
+		virtual FText GetTransactionLabel() const override
+		{
+			return Property->TransactionLabel;
+		}
+
+	private:
+		virtual bool CanBeginEdit(UObject& Object) const override
+		{
+			if (!Property->Read || !Property->Write)
+			{
+				return false;
+			}
+
+			return !Property->IsResolved || Property->IsResolved(Object);
+		}
+
+		virtual FVector ReadValue(UObject& Object) const override
+		{
+			return Property->Read(Object).Get(Property->DefaultPosition);
+		}
+
+		virtual FVector MapOffsetToValue(UObject& Object, const FVector& InInitialValue, const FVector& LocalOffset) const override
+		{
+			return InInitialValue + Property->ValuePerUnitOffset * LocalOffset;
+		}
+
+		virtual void WriteValue(UObject& Object, const FVector& Value, EPropertyWritePhase Phase) const override
+		{
+			Property->Write(Object, Value, Phase);
+
+			if (Property->OnWritten)
+			{
+				Property->OnWritten(Object, Value, Phase);
+			}
+		}
+
+		const FVisualizerPositionPropertyRef Property;
 	};
 
 	/** A click is always a finished edit. Only the properties a drag can also reach carry the phase. */
@@ -452,7 +498,37 @@ namespace VisualizerHandlePresetsLocals
 
 	TSharedPtr<ITransformer> MakeTransformerFor(const FVisualizerDirectionBinding& Binding)
 	{
-		return MakeShared<FDirectionTransformer>(Binding.Row, Binding.Property, Binding.SphereRadius);
+		return MakeShared<FDirectionTransformer>(Binding.Row, Binding.Property);
+	}
+
+	TSharedPtr<ITransformer> MakeTransformerFor(const FVisualizerPositionBinding& Binding)
+	{
+		return MakeShared<FPositionTransformer>(Binding.Row, Binding.Property);
+	}
+
+	ETransformGizmoSubElements GetSupportedGizmoSubElementsFor(const FVisualizerNoBinding&)
+	{
+		return ETransformGizmoSubElements::None;
+	}
+
+	ETransformGizmoSubElements GetSupportedGizmoSubElementsFor(const FVisualizerScalarBinding&)
+	{
+		return ETransformGizmoSubElements::None;
+	}
+
+	ETransformGizmoSubElements GetSupportedGizmoSubElementsFor(const FVisualizerIntBinding&)
+	{
+		return ETransformGizmoSubElements::None;
+	}
+
+	ETransformGizmoSubElements GetSupportedGizmoSubElementsFor(const FVisualizerDirectionBinding&)
+	{
+		return ETransformGizmoSubElements::RotateAllAxes;
+	}
+
+	ETransformGizmoSubElements GetSupportedGizmoSubElementsFor(const FVisualizerPositionBinding&)
+	{
+		return ETransformGizmoSubElements::TranslateAllAxes | ETransformGizmoSubElements::TranslateAllPlanes;
 	}
 }
 
@@ -599,7 +675,7 @@ FVisualizerHandlePreset MakeActionHandle(const FVisualizerActionHandleParams& Pa
 		.LocalEndPosition = Params.LocalEndPosition
 	};
 	Preset.Glyph.Emplace<FVisualizerHandleGlyphSphere>();
-	Preset.bActsOnClick = true;
+	Preset.Interaction = EVisualizerHandleInteraction::Click;
 	Preset.OnClicked = Params.OnClicked;
 	Preset.ToolTip = Params.Display.ToolTip;
 	Preset.Style = Params.Display.Style;
@@ -612,16 +688,7 @@ FVisualizerHandlePreset MakeDirectionHandle(
 	const FVisualizerDirectionHandleParams& Params,
 	const FVisualizerDirectionPropertyRef& Property)
 {
-	using namespace VisualizerHandlePresetsLocals;
-
 	const FVector Direction = Params.DirectionLocal.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, Property->DefaultDirection);
-
-	const FVisualizerDirectionBinding Binding
-	{
-		.Row = Row,
-		.Property = Property,
-		.SphereRadius = Params.FreeDragSphereRadius.Get(0.0)
-	};
 
 	FVisualizerHandlePreset Preset;
 	Preset.Placement = FVisualizerHandle
@@ -631,18 +698,53 @@ FVisualizerHandlePreset MakeDirectionHandle(
 		.LocalEndPosition = Params.AnchorLocal + Params.SpanAhead * Direction,
 		.bConstrainDragToOutwardAxis = false
 	};
-	Preset.DirectionTarget = FVisualizerDirectionHandleTarget
-	{
-		.GizmoPivotLocal = Params.GizmoPivotLocal,
-		.FrameAxisLocal = Direction,
-		.RingBoundsLogicalRadius = Params.RingBoundsLogicalRadius,
-		.GizmoSubElements = Params.GizmoSubElements.Get(ETransformGizmoSubElements::RotateAllAxes)
-	};
+	Preset.GizmoTarget = Params.Gizmo;
 	Preset.Glyph.Emplace<FVisualizerHandleGlyphNone>();
-	Preset.bActsOnClick = !Params.FreeDragSphereRadius.IsSet();
-	Preset.Binding.Emplace<FVisualizerDirectionBinding>(Binding);
+	Preset.Interaction = EVisualizerHandleInteraction::RaiseGizmo;
+	Preset.Binding.Emplace<FVisualizerDirectionBinding>(FVisualizerDirectionBinding
+	{
+		.Row = Row,
+		.Property = Property
+	});
 	Preset.ToolTip = Params.Display.ToolTip;
 	Preset.Style = Params.Display.Style;
+
+	const ETransformGizmoSubElements SupportedSubElements = GetSupportedGizmoSubElements(Preset.Binding);
+	ensureMsgf(EnumHasAnyFlags(Params.Gizmo.Appearance.SubElements.Get(SupportedSubElements), SupportedSubElements),
+		TEXT("MakeDirectionHandle gizmo SubElements share no part with rotation; the handle would take presses without editing."));
+
+	return Preset;
+}
+
+FVisualizerHandlePreset MakePositionHandle(
+	UE::Editor::DataStorage::RowHandle Row,
+	const FVisualizerPositionHandleParams& Params,
+	const FVisualizerPositionPropertyRef& Property)
+{
+	FVisualizerHandlePreset Preset;
+	Preset.Placement = FVisualizerHandle
+	{
+		.LocalPosition = Params.PositionLocal,
+		.bConstrainDragToOutwardAxis = false
+	};
+	Preset.GizmoTarget = FVisualizerGizmoTarget
+	{
+		.PivotLocal = Params.PositionLocal,
+		.Appearance = Params.Gizmo
+	};
+	Preset.Glyph.Emplace<FVisualizerHandleGlyphSphere>();
+	Preset.Interaction = EVisualizerHandleInteraction::RaiseGizmo;
+	Preset.Binding.Emplace<FVisualizerPositionBinding>(FVisualizerPositionBinding
+	{
+		.Row = Row,
+		.Property = Property
+	});
+	Preset.ToolTip = Params.Display.ToolTip;
+	Preset.Style = Params.Display.Style;
+
+	const ETransformGizmoSubElements SupportedSubElements = GetSupportedGizmoSubElements(Preset.Binding);
+	ensureMsgf(EnumHasAnyFlags(Params.Gizmo.SubElements.Get(SupportedSubElements), SupportedSubElements),
+		TEXT("MakePositionHandle gizmo SubElements share no part with translation; the handle would take presses without editing."));
 
 	return Preset;
 }
@@ -685,6 +787,12 @@ TSharedPtr<ITransformer> MakeTransformerFromBinding(const FVisualizerHandleBindi
 {
 	// An overload per alternative, so a binding added without one fails to compile rather than dragging nothing.
 	return Visit([](const auto& Alternative) { return VisualizerHandlePresetsLocals::MakeTransformerFor(Alternative); }, Binding);
+}
+
+ETransformGizmoSubElements GetSupportedGizmoSubElements(const FVisualizerHandleBinding& Binding)
+{
+	// An overload per alternative, so a binding added without one fails to compile rather than raising a gizmo it cannot drive.
+	return Visit([](const auto& Alternative) { return VisualizerHandlePresetsLocals::GetSupportedGizmoSubElementsFor(Alternative); }, Binding);
 }
 
 } // namespace UE::InteractiveVisualizers

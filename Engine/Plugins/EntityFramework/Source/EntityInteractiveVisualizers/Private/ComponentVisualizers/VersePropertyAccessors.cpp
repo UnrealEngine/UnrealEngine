@@ -226,6 +226,12 @@ bool FVerseScalarAccessor::Clear(UObject& Object, EPropertyChangeType::Type Chan
 	return ClearOptionalValue<double>(Object, *Resolved.OptionalProperty, ChangeType);
 }
 
+FVerseVectorAccessor::FVerseVectorAccessor(FStringView VersePropertyName, EVerseVectorConvention InConvention)
+	: FVersePropertyAccessor(VersePropertyName)
+	, Convention(InConvention)
+{
+}
+
 TOptional<FVector> FVerseVectorAccessor::Read(const UObject& Object) const
 {
 	using namespace VersePropertyAccessorsLocals;
@@ -239,7 +245,8 @@ TOptional<FVector> FVerseVectorAccessor::Read(const UObject& Object) const
 		return {};
 	}
 
-	return VerseSpatialMath::ToFVector(*static_cast<const FVVector3*>(ValueData));
+	const FVVector3& Value = *static_cast<const FVVector3*>(ValueData);
+	return (Convention == EVerseVectorConvention::Axis) ? VerseSpatialMath::ToAxisFVector(Value) : VerseSpatialMath::ToFVector(Value);
 }
 
 bool FVerseVectorAccessor::IsResolved(const UObject& Object) const
@@ -259,7 +266,7 @@ bool FVerseVectorAccessor::Write(UObject& Object, const FVector& NewValue, EProp
 		return false;
 	}
 
-	const FVVector3 SourceValue = VerseSpatialMath::FromFVector(NewValue);
+	const FVVector3 SourceValue = (Convention == EVerseVectorConvention::Axis) ? VerseSpatialMath::FromAxisFVector(NewValue) : VerseSpatialMath::FromFVector(NewValue);
 
 	if (Resolved.OptionalProperty != nullptr)
 	{

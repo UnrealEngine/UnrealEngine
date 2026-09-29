@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ComponentVisualizers/VersePropertyAccessors.h"
 #include "CoreMinimal.h"
 #include "VisualizerHandlePresets.h"
 
@@ -33,9 +34,24 @@ ENTITYINTERACTIVEVISUALIZERS_API FVisualizerScalarPropertyRef MakeVerseScalarPro
 	const FVerseDragRange& Range,
 	const FText& TransactionLabel);
 
+/**
+ * A `vector3` or `?vector3` direction. DefaultDirection is what an optional holding none reads as.
+ * Pass Axis for rotation axes, so the sign matches UE's left-handed rotations.
+ */
 ENTITYINTERACTIVEVISUALIZERS_API FVisualizerDirectionPropertyRef MakeVerseDirectionProperty(
 	FStringView VersePropertyName,
 	const FVector& DefaultDirection,
+	const FText& TransactionLabel,
+	EVerseVectorConvention Convention = EVerseVectorConvention::Vector);
+
+/**
+ * A `vector3` or `?vector3` point. DefaultPosition is what an optional holding none reads as.
+ * ValuePerUnitOffset converts local units to authored ones, e.g. 0.01 for meters.
+ */
+ENTITYINTERACTIVEVISUALIZERS_API FVisualizerPositionPropertyRef MakeVersePositionProperty(
+	FStringView VersePropertyName,
+	double ValuePerUnitOffset,
+	const FVector& DefaultPosition,
 	const FText& TransactionLabel);
 
 /** A `logic` or `?logic` flipped by a click. bValueWhenUnset is what an optional holding none reads as. */

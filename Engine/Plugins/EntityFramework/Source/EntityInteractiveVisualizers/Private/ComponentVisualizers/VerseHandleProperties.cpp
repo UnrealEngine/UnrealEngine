@@ -43,13 +43,36 @@ FVisualizerScalarPropertyRef MakeVerseScalarProperty(FStringView VersePropertyNa
 	return Property;
 }
 
-FVisualizerDirectionPropertyRef MakeVerseDirectionProperty(FStringView VersePropertyName, const FVector& DefaultDirection, const FText& TransactionLabel)
+FVisualizerDirectionPropertyRef MakeVerseDirectionProperty(
+	FStringView VersePropertyName,
+	const FVector& DefaultDirection,
+	const FText& TransactionLabel,
+	EVerseVectorConvention Convention)
 {
-	const FVerseVectorAccessor Accessor(VersePropertyName);
+	const FVerseVectorAccessor Accessor(VersePropertyName, Convention);
 
 	TSharedRef<FVisualizerDirectionProperty> Property = MakeShared<FVisualizerDirectionProperty>();
 	Property->TransactionLabel = TransactionLabel;
 	Property->DefaultDirection = DefaultDirection;
+	Property->IsResolved = [Accessor](UObject& Object) { return Accessor.IsResolved(Object); };
+	Property->Read = [Accessor](UObject& Object) { return Accessor.Read(Object); };
+	Property->Write = [Accessor](UObject& Object, const FVector& Value, EPropertyWritePhase Phase) { Accessor.Write(Object, Value, ToPropertyChangeType(Phase)); };
+
+	return Property;
+}
+
+FVisualizerPositionPropertyRef MakeVersePositionProperty(
+	FStringView VersePropertyName,
+	double ValuePerUnitOffset,
+	const FVector& DefaultPosition,
+	const FText& TransactionLabel)
+{
+	const FVerseVectorAccessor Accessor(VersePropertyName);
+
+	TSharedRef<FVisualizerPositionProperty> Property = MakeShared<FVisualizerPositionProperty>();
+	Property->TransactionLabel = TransactionLabel;
+	Property->ValuePerUnitOffset = ValuePerUnitOffset;
+	Property->DefaultPosition = DefaultPosition;
 	Property->IsResolved = [Accessor](UObject& Object) { return Accessor.IsResolved(Object); };
 	Property->Read = [Accessor](UObject& Object) { return Accessor.Read(Object); };
 	Property->Write = [Accessor](UObject& Object, const FVector& Value, EPropertyWritePhase Phase) { Accessor.Write(Object, Value, ToPropertyChangeType(Phase)); };

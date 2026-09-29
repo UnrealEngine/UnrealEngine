@@ -60,7 +60,28 @@ struct FVisualizerDirectionProperty
 	TFunction<void(UObject&, const FVector&, EPropertyWritePhase)> Write;
 	TFunction<void(UObject&, const FVector&, EPropertyWritePhase)> OnWritten;
 
+	/** Runs on the normalized value before Write, e.g. to project onto a plane. Unset allows any unit vector. */
+	TFunction<FVector(UObject&, const FVector&)> Constrain;
+
 	FVector DefaultDirection = FVector::DownVector;
+};
+
+/** A point moved by the translate gizmo. */
+struct FVisualizerPositionProperty
+{
+	FText TransactionLabel;
+
+	TFunction<bool(UObject&)> IsResolved;
+
+	/** The pair a drag cannot do without: leaving either unset refuses the drag rather than half running it. */
+	TFunction<TOptional<FVector>(UObject&)> Read;
+	TFunction<void(UObject&, const FVector&, EPropertyWritePhase)> Write;
+	TFunction<void(UObject&, const FVector&, EPropertyWritePhase)> OnWritten;
+
+	/** Authored units per local unit, e.g. 0.01 for a value in meters. */
+	double ValuePerUnitOffset = 1.0;
+
+	FVector DefaultPosition = FVector::ZeroVector;
 };
 
 /** A click is always a finished edit, so there is no phase. */
@@ -99,6 +120,7 @@ struct FVisualizerIntProperty
 
 using FVisualizerScalarPropertyRef = TSharedRef<const FVisualizerScalarProperty>;
 using FVisualizerDirectionPropertyRef = TSharedRef<const FVisualizerDirectionProperty>;
+using FVisualizerPositionPropertyRef = TSharedRef<const FVisualizerPositionProperty>;
 using FVisualizerFlagPropertyRef = TSharedRef<const FVisualizerFlagProperty>;
 using FVisualizerIntPropertyRef = TSharedRef<const FVisualizerIntProperty>;
 
@@ -111,6 +133,12 @@ inline double ReadScalarOrDefault(const FVisualizerScalarProperty& Property, UOb
 inline FVector ReadDirectionOrDefault(const FVisualizerDirectionProperty& Property, UObject& Object)
 {
 	return Property.Read ? Property.Read(Object).Get(Property.DefaultDirection) : Property.DefaultDirection;
+}
+
+/** Authored units, not local ones. */
+inline FVector ReadPositionOrDefault(const FVisualizerPositionProperty& Property, UObject& Object)
+{
+	return Property.Read ? Property.Read(Object).Get(Property.DefaultPosition) : Property.DefaultPosition;
 }
 
 inline bool ReadFlagOrDefault(const FVisualizerFlagProperty& Property, UObject& Object)
@@ -205,6 +233,43 @@ struct FVisualizerClickHandleParams
 	FVisualizerHandleDisplay Display;
 };
 
+/** How a handle responds to a press. */
+enum class EVisualizerHandleInteraction : uint8
+{
+	/** Selected, then dragged through its binding. */
+	Drag,
+
+	/** Runs OnClicked on release. Never selected, never dragged. */
+	Click,
+
+	/** Only raises its gizmo target on hover; the gizmo takes the press. */
+	RaiseGizmo
+};
+
+/** How a raised gizmo is framed and which parts it shows, apart from where it sits. */
+struct FVisualizerGizmoAppearance
+{
+	/** Unset aligns X with the handle's OutwardAxisLocal. */
+	TOptional<FQuat> FrameLocal;
+
+	/**
+	 * Narrows the parts the handle's binding can drive. Unset shows all of them. Dropping any rotation axis
+	 * also drops the screen space and arcball handles, which the gizmo only builds when every axis is enabled.
+	 */
+	TOptional<ETransformGizmoSubElements> SubElements;
+
+	/** How far from the pivot the cursor may stray before the gizmo drops. */
+	double HoverBoundsLogicalRadius = 32.0;
+};
+
+/** Gizmo a handle raises on hover. Which parts it shows follows from the handle's binding. */
+struct FVisualizerGizmoTarget
+{
+	FVector PivotLocal = FVector::ZeroVector;
+
+	FVisualizerGizmoAppearance Appearance;
+};
+
 struct FVisualizerDirectionHandleParams
 {
 	FVector DirectionLocal = FVector::DownVector;
@@ -214,19 +279,18 @@ struct FVisualizerDirectionHandleParams
 	double SpanBehind = 0.0;
 	double SpanAhead = 0.0;
 
-	FVector GizmoPivotLocal = FVector::ZeroVector;
+	FVisualizerGizmoTarget Gizmo;
 
-	/** How far from the pivot the cursor may stray before the rings drop. */
-	double RingBoundsLogicalRadius = 32.0;
+	FVisualizerHandleDisplay Display;
+};
 
-	/**
-	 * Defaults to all three rings. Dropping any axis also drops the screen space and arcball handles, which
-	 * the gizmo only builds when every axis is enabled.
-	 */
-	TOptional<ETransformGizmoSubElements> GizmoSubElements;
+struct FVisualizerPositionHandleParams
+{
+	/** Where the handle and gizmo sit, local units. The gizmo pivots on the handle, so it takes no pivot of its own. */
+	FVector PositionLocal = FVector::ZeroVector;
 
-	/** Set to also aim the direction by dragging the segment across a sphere of this radius. */
-	TOptional<double> FreeDragSphereRadius;
+	/** The handle's OutwardAxisLocal is left on X, so an unset FrameLocal aligns the gizmo with the local axes. */
+	FVisualizerGizmoAppearance Gizmo;
 
 	FVisualizerHandleDisplay Display;
 };
@@ -317,31 +381,22 @@ struct FVisualizerDirectionBinding
 {
 	UE::Editor::DataStorage::RowHandle Row = {};
 	FVisualizerDirectionPropertyRef Property;
-
-	/** Radius of the sphere a segment drag is projected onto to aim the direction. Zero disables the drag, leaving only the rings. */
-	double SphereRadius = 0.0;
 };
 
-using FVisualizerHandleBinding = TVariant<FVisualizerNoBinding, FVisualizerScalarBinding, FVisualizerIntBinding, FVisualizerDirectionBinding>;
-
-/** What a direction handle raises in place of dragging itself. */
-struct FVisualizerDirectionHandleTarget
+struct FVisualizerPositionBinding
 {
-	FVector GizmoPivotLocal = FVector::ZeroVector;
-	FVector FrameAxisLocal = FVector::XAxisVector;
-	double RingBoundsLogicalRadius = 0.0;
-	ETransformGizmoSubElements GizmoSubElements = ETransformGizmoSubElements::RotateAllAxes;
+	UE::Editor::DataStorage::RowHandle Row = {};
+	FVisualizerPositionPropertyRef Property;
 };
+
+using FVisualizerHandleBinding = TVariant<FVisualizerNoBinding, FVisualizerScalarBinding, FVisualizerIntBinding, FVisualizerDirectionBinding, FVisualizerPositionBinding>;
 
 /** One decimal: whole units look stuck on a slow drag. Full precision is unreadable.
-* e.g. 5 -> "5.0", 12.34 -> "12.3", 1234.56 -> "1,234.6" (separators follow the current culture).
-*/
+* e.g. 5 -> "5.0", 12.34 -> "12.3", 1234.56 -> "1,234.6" (separators follow the current culture). */
 INTERACTIVEVISUALIZERS_API FText FormatVisualizerHandleValue(double Value);
 
-/** 
-* Represents what a handle looks like, behaves and targets.
-* Rebuilt for every placement query, so the transformer is only built from Binding once a drag begins.
-*/
+/** Represents what a handle looks like, behaves and targets.
+* Rebuilt for every placement query, so the transformer is only built from Binding once a drag begins. */
 struct FVisualizerHandlePreset
 {
 	FVisualizerHandle Placement;
@@ -349,13 +404,14 @@ struct FVisualizerHandlePreset
 	FVisualizerHandleStyleOverride Style;
 	FVisualizerHandleGlyph Glyph;
 	FVisualizerHandleBinding Binding;
-	TOptional<FVisualizerDirectionHandleTarget> DirectionTarget;
+	TOptional<FVisualizerGizmoTarget> GizmoTarget;
 
 	/** Caption shown while the handle is hovered or dragged. Rebuilt with the preset, so it can track a drag. */
 	TOptional<FText> ToolTip;
 
-	/** If enabled, a click runs OnClicked (if set) and is consumed: the handle is never selected and never begins a drag. */
-	bool bActsOnClick = false;
+	EVisualizerHandleInteraction Interaction = EVisualizerHandleInteraction::Drag;
+
+	/** Click interaction only. */
 	TFunction<void()> OnClicked;
 };
 
@@ -398,13 +454,22 @@ INTERACTIVEVISUALIZERS_API FVisualizerHandlePreset MakeCycleHandle(
 	const FVisualizerClickHandleParams& Params,
 	const FVisualizerIntPropertyRef& Property);
 
-/** Hover: raises rotation rings to aim a direction. The segment is also draggable when FreeDragSphereRadius is set. */
+/** Hover: raises rotation rings to aim a direction. */
 INTERACTIVEVISUALIZERS_API FVisualizerHandlePreset MakeDirectionHandle(
 	UE::Editor::DataStorage::RowHandle Row,
 	const FVisualizerDirectionHandleParams& Params,
 	const FVisualizerDirectionPropertyRef& Property);
 
+/** Hover: raises the translate gizmo. */
+INTERACTIVEVISUALIZERS_API FVisualizerHandlePreset MakePositionHandle(
+	UE::Editor::DataStorage::RowHandle Row,
+	const FVisualizerPositionHandleParams& Params,
+	const FVisualizerPositionPropertyRef& Property);
+
 /** The transformer a drag on Binding runs through; null for FVisualizerNoBinding. */
 INTERACTIVEVISUALIZERS_API TSharedPtr<ITransformer> MakeTransformerFromBinding(const FVisualizerHandleBinding& Binding);
+
+/** Gizmo parts whose drag the transformer for Binding can map to a value; None when a gizmo would edit nothing. */
+INTERACTIVEVISUALIZERS_API ETransformGizmoSubElements GetSupportedGizmoSubElements(const FVisualizerHandleBinding& Binding);
 
 } // namespace UE::InteractiveVisualizers

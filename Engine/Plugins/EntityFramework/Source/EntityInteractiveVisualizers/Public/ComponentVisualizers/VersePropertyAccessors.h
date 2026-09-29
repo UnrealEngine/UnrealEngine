@@ -49,11 +49,21 @@ public:
 	ENTITYINTERACTIVEVISUALIZERS_API bool Clear(UObject& Object, EPropertyChangeType::Type ChangeType) const;
 };
 
+/** How a verse vector3 maps to UE. */
+enum class EVerseVectorConvention : uint8
+{
+	/** Positions and directions: VerseSpatialMath::ToFVector. */
+	Vector,
+
+	/** Rotation axes, sign flipped for UE's left-handed rule: VerseSpatialMath::ToAxisFVector. */
+	Axis
+};
+
 /** A `vector3` or `?vector3` verse property, converted from verse's left-up-forward axes to UE's. */
 class FVerseVectorAccessor : public FVersePropertyAccessor
 {
 public:
-	using FVersePropertyAccessor::FVersePropertyAccessor;
+	ENTITYINTERACTIVEVISUALIZERS_API explicit FVerseVectorAccessor(FStringView VersePropertyName, EVerseVectorConvention InConvention = EVerseVectorConvention::Vector);
 
 	/** Unset when the class carries no such vector, or it is an optional holding nothing. */
 	ENTITYINTERACTIVEVISUALIZERS_API TOptional<FVector> Read(const UObject& Object) const;
@@ -67,6 +77,9 @@ public:
 
 	/** Takes an override off, back to holding nothing. False when the declaration is not an optional. */
 	ENTITYINTERACTIVEVISUALIZERS_API bool Clear(UObject& Object, EPropertyChangeType::Type ChangeType) const;
+
+private:
+	EVerseVectorConvention Convention = EVerseVectorConvention::Vector;
 };
 
 /** An `int` or `?int` verse property. */
