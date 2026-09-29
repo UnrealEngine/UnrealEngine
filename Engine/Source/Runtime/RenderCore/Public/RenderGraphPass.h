@@ -417,6 +417,9 @@ protected:
 
 			/** If set, this is a dispatch pass. */
 			uint16 bDispatchPass : 1;
+
+			/** If set, the pass was added in an RDG_LOW_LATENCY_HINT_SCOPE. */
+			uint16 bLowLatencyHint : 1;
 		};
 		uint16 PackedBits = 0;
 	};

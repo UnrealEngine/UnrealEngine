@@ -470,6 +470,7 @@ private:
 
 	uint32 AsyncComputePassCount = 0;
 	uint32 RasterPassCount = 0;
+	int32 LowLatencyHintScopeDepth = 0;
 
 	/** Tracks dispatch passes that need to launch tasks. */
 	TArray<FRDGDispatchPass*, FRDGArrayAllocator> DispatchPasses;
@@ -1163,7 +1164,24 @@ private:
 	friend FRDGScopedCsvStatExclusive;
 	friend FRDGScopedCsvStatExclusiveConditional;
 	friend FRDGDispatchPassBuilder;
+	friend class FRDGLowLatencyHintScope;
 };
+
+/** Performance hint: passes in this scope prefer lower latency over throughput on other queues, including their barriers. Not supported for AddDispatchPass. */
+class FRDGLowLatencyHintScope final
+{
+public:
+	UE_NONCOPYABLE(FRDGLowLatencyHintScope);
+
+	RENDERCORE_API FRDGLowLatencyHintScope(FRDGBuilder& InGraphBuilder);
+	RENDERCORE_API ~FRDGLowLatencyHintScope();
+
+private:
+	FRDGBuilder& GraphBuilder;
+};
+
+#define RDG_LOW_LATENCY_HINT_SCOPE(GraphBuilder) \
+	FRDGLowLatencyHintScope UE_JOIN(FRDGLowLatencyHintScope, __LINE__)(GraphBuilder)
 
 class FRDGAsyncComputeBudgetScopeGuard final
 {
