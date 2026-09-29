@@ -1847,6 +1847,47 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			});
 		}
 
+		// Normalization can map several source libraries in one container onto the same name, e.g. the base game library and
+		// each embedded plugin's library in pakchunk0 all become "<Project>_Chunk0". The shader library ChunkId is derived from
+		// that name alone, so keep one target file per name. The dropped files' shaders were already pooled during preload and
+		// the survivor is rebuilt from that pool in AssignShaderArchives.
+		{
+			IOSTORE_CPU_SCOPE(DropDuplicateNormalizedShaderLibraries);
+			bool bDroppedAny = false;
+			for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
+			{
+				TSet<FString> SeenLibraryNames;
+				for (auto Iter = ContainerTarget->TargetFiles.CreateIterator(); Iter; ++Iter)
+				{
+					if (Iter->ChunkType != EContainerChunkType::ShaderCodeLibrary)
+					{
+						continue;
+					}
+					if (IsTargetFileExcludedFromChunkReassignment(*Iter))
+					{
+						continue;
+					}
+					bool bAlreadySeen = false;
+					SeenLibraryNames.Add(FPaths::GetCleanFilename(Iter->NormalizedSourcePath), &bAlreadySeen);
+					if (bAlreadySeen)
+					{
+						UE_LOGF(LogIoStore, Display,
+							"Dropping duplicate shader library target '%ls' (destination '%ls') from container '%ls'; another target file already produces this library",
+							*Iter->NormalizedSourcePath, *Iter->DestinationPath, *ContainerTarget->Name.ToString());
+						Iter.RemoveCurrent();
+						bDroppedAny = true;
+					}
+				}
+			}
+
+			// TArray::RemoveCurrent invalidates the iterator's cached FContainerTargetFile pointers.
+			if (bDroppedAny)
+			{
+				TargetFileIterator.ResetCache(ContainerTargets, EContainerChunkType::ShaderCodeLibrary);
+				TargetFileIterator.SortByChunkDependency(ContainerTargetToChunkDependencies);
+			}
+		}
+
 		// Drop shader library source target files for overridden formats from any container that is NOT the override target.
 		// Their shaders were already pooled into AllMonolithicShaderArchives during preload, and the override container
 		// will receive every shader for that format in AssignShaderArchives. Leaving these files in place would produce

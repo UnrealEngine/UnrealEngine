@@ -318,7 +318,7 @@ namespace AutomationScripts.Oplog
 					}
 					else
 					{
-						Log.Logger.LogWarning($"Failed to parse op {entryKey} of type {entryTypeName}");
+						Log.Logger.LogInformation($"Unable to parse op {entryKey} of type {entryTypeName}");
 					}
 				}
 				else
