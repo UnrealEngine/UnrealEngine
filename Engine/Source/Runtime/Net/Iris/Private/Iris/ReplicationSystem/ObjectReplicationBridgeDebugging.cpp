@@ -2,6 +2,7 @@
 
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 
+#include "Algo/Sort.h"
 #include "HAL/IConsoleManager.h"
 
 #include "Iris/Core/IrisLog.h"
@@ -21,7 +22,11 @@
 
 #include "Iris/ReplicationSystem/Prioritization/ReplicationPrioritization.h"
 
+#include "Iris/ReplicationState/ReplicationStateDescriptor.h"
+#include "Iris/ReplicationSystem/LegacyPushModel.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridgeConfig.h"
+#include "Iris/ReplicationSystem/ReplicationProtocol.h"
 
 #include "Net/Core/NetBitArrayPrinter.h"
 #include "Net/Core/NetHandle/NetHandleManager.h"
@@ -30,6 +35,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ClassTree.h"
 #include "UObject/CoreNet.h"
+#include "UObject/UnrealType.h"
 
 /**
  * This class contains misc console commands that log the state of different Iris systems.
@@ -1108,12 +1114,165 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 }
 
 //-----------------------------------------------
-FAutoConsoleCommand ObjectBridgePrintPushBasedStatuses(
-	TEXT("Net.Iris.PrintPushBasedStatuses"), 
-	TEXT("Prints the push-based statuses of all classes."), 
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
+namespace UE::Net::Private::ObjectBridgeDebugging
 {
-	using namespace UE::Net::Private;
+
+// Count instances without state or polling separately from push based instances.
+enum class EPushBasedStatus : uint8
+{
+	NoState,
+	NoPolling,
+	None,
+	Partial,
+	Full,
+	Count,
+};
+
+// Push based status is determined by instance traits. NoPolling and NoState are counted separately from Full.
+static EPushBasedStatus GetPushBasedStatus(const FReplicationInstanceProtocol& InstanceProtocol)
+{
+	if (InstanceProtocol.FragmentCount == 0)
+	{
+		return EPushBasedStatus::NoState;
+	}
+
+	const EReplicationInstanceProtocolTraits InstanceTraits = InstanceProtocol.InstanceTraits;
+	if (!EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPoll))
+	{
+		return EPushBasedStatus::NoPolling;
+	}
+
+	if (EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness))
+	{
+		return EPushBasedStatus::Full;
+	}
+	return EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness) ? EPushBasedStatus::Partial : EPushBasedStatus::None;
+}
+
+static const TCHAR* LexToString(EPushBasedStatus Status)
+{
+	switch (Status)
+	{
+		case EPushBasedStatus::NoState:
+		{
+			return TEXT("NoState");
+		}
+		case EPushBasedStatus::NoPolling:
+		{
+			return TEXT("NoPolling");
+		}
+		case EPushBasedStatus::None:
+		{
+			return TEXT("None");
+		}
+		case EPushBasedStatus::Partial:
+		{
+			return TEXT("Partial");
+		}
+		case EPushBasedStatus::Full:
+		{
+			return TEXT("Full");
+		}
+		default:
+		{
+			return TEXT("Invalid");
+		}
+	}
+}
+
+static bool HaveSameReplicationTraits(const FReplicationInstanceProtocol& A, const FReplicationInstanceProtocol& B)
+{
+	if (A.InstanceTraits != B.InstanceTraits || A.FragmentCount != B.FragmentCount)
+	{
+		return false;
+	}
+	for (uint32 FragmentIndex = 0; FragmentIndex < A.FragmentCount; ++FragmentIndex)
+	{
+		if (A.FragmentData[FragmentIndex].Traits != B.FragmentData[FragmentIndex].Traits)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+struct FPushBasedStatusCounts
+{
+	void Add(EPushBasedStatus Status, bool bIsSubObject)
+	{
+		++Counts[static_cast<uint32>(Status)];
+		++InstanceCount;
+		SubObjectCount += bIsSubObject ? 1U : 0U;
+	}
+
+	uint32 Get(EPushBasedStatus Status) const { return Counts[static_cast<uint32>(Status)]; }
+	uint32 GetRootObjectCount() const { return InstanceCount - SubObjectCount; }
+
+	uint32 InstanceCount = 0;
+	uint32 SubObjectCount = 0;
+
+private:
+	uint32 Counts[static_cast<uint32>(EPushBasedStatus::Count)] = {};
+};
+
+static void PrintNonFullyPushBasedFragments(const FReplicationProtocol& Protocol, const FReplicationInstanceProtocol& InstanceProtocol)
+{
+	for (uint32 FragmentIndex = 0; FragmentIndex < InstanceProtocol.FragmentCount; ++FragmentIndex)
+	{
+		const EReplicationFragmentTraits FragmentTraits = InstanceProtocol.FragmentData[FragmentIndex].Traits;
+		if (EnumHasAnyFlags(FragmentTraits, EReplicationFragmentTraits::HasFullPushBasedDirtiness))
+		{
+			continue;
+		}
+		const FReplicationStateDescriptor* Descriptor = FragmentIndex < Protocol.ReplicationStateCount ? Protocol.ReplicationStateDescriptors[FragmentIndex] : nullptr;
+		UE_LOGF(LogIris, Display, "\t\tFragment[%u] %ls is not fully push based. NeedsPoll: %u | HasPushBasedDirtiness: %u", FragmentIndex, ToCStr(Descriptor ? Descriptor->DebugName : nullptr),
+			static_cast<uint32>(EnumHasAnyFlags(FragmentTraits, EReplicationFragmentTraits::NeedsPoll)),
+			static_cast<uint32>(EnumHasAnyFlags(FragmentTraits, EReplicationFragmentTraits::HasPushBasedDirtiness)));
+		if (!Descriptor)
+		{
+			UE_LOGF(LogIris, Display, "\t\t\tCould not find replication state descriptor.");
+			continue;
+		}
+		UE_LOGF(LogIris, Display, "\t\t\tMembers: %u | Functions: %u | IsInitState: %u | HasPropertyReplicationState: %u", Descriptor->MemberCount, Descriptor->FunctionCount,
+			static_cast<uint32>(Descriptor->IsInitState()), static_cast<uint32>(EnumHasAnyFlags(FragmentTraits, EReplicationFragmentTraits::HasPropertyReplicationState)));
+		if (EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness))
+		{
+			UE_LOGF(LogIris, Display, "\t\t\tThe state descriptor has HasFullPushBasedDirtiness, but the fragment does not.");
+			continue;
+		}
+		if (Descriptor->MemberCount == 0 || !Descriptor->MemberTraitsDescriptors)
+		{
+			UE_LOGF(LogIris, Display, "\t\t\tNo member traits available. Check the fragment implementation and registration.");
+			continue;
+		}
+		// Use descriptor member traits since custom fragments can differ from GetLifetimeReplicatedProps.
+		uint32 NumNonPushBasedMembers = 0;
+		for (uint32 MemberIndex = 0; MemberIndex < Descriptor->MemberCount; ++MemberIndex)
+		{
+			if (EnumHasAnyFlags(Descriptor->MemberTraitsDescriptors[MemberIndex].Traits, EReplicationStateMemberTraits::HasPushBasedDirtiness))
+			{
+				continue;
+			}
+			const FProperty* Property = Descriptor->MemberProperties ? Descriptor->MemberProperties[MemberIndex] : nullptr;
+			++NumNonPushBasedMembers;
+			const FNetDebugName* DebugName = Descriptor->MemberDebugDescriptors ? Descriptor->MemberDebugDescriptors[MemberIndex].DebugName : nullptr;
+			const FString MemberName = Property ? Property->GetPathName() : FString(ToCStr(DebugName));
+			UE_LOGF(LogIris, Display, "\t\t\tMember[%u] %ls is not push based.", MemberIndex, *MemberName);
+		}
+		if (NumNonPushBasedMembers == 0)
+		{
+			UE_LOGF(LogIris, Display, "\t\t\tAll members have HasPushBasedDirtiness. Check the fragment implementation and registration.");
+		}
+	}
+}
+
+} // end namespace UE::Net::Private::ObjectBridgeDebugging
+
+FAutoConsoleCommand ObjectBridgePrintPushBasedStatuses(
+	TEXT("Net.Iris.PrintPushBasedStatuses"),
+	TEXT("Prints the push based status of local replicated objects, grouped by class, protocol and replication traits. Includes root object and subobject counts. OptionalParams: RepSystemId=X"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+{
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
 
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
@@ -1137,82 +1296,175 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
+	using namespace UE::Net::Private::ObjectBridgeDebugging;
 
-	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
-	if (!ProtocolManager)
+	if (!NetRefHandleManager)
 	{
-		UE_LOGF(LogIris, Error, "Could not find ReplicationProtocolManager.");
+		UE_LOGF(LogIris, Error, "Could not find NetRefHandleManager.");
 		return;
 	}
 
-	struct FPushBasedInfo
+	struct FProtocolInfo
 	{
-		const UClass* Class = nullptr;
-		int32 RefCount = 0;
-		bool bIsFullyPushBased = false;
+		const FReplicationProtocol* Protocol = nullptr;
+		const FReplicationInstanceProtocol* InstanceProtocol = nullptr;
+		FString ExampleObjectName;
+		EPushBasedStatus Status = EPushBasedStatus::NoState;
+		uint32 InstanceCount = 0;
+		uint32 SubObjectCount = 0;
+	};
+	struct FClassInfo
+	{
+		FString ClassPath;
+		FPushBasedStatusCounts Counts;
+		TArray<FProtocolInfo> Protocols;
 	};
 
-	TArray<FPushBasedInfo> PushBasedInfos;
-	ProtocolManager->ForEachProtocol([&](const FReplicationProtocol* Protocol, const FObjectKey TemplateKey)
+	TMap<const UClass*, FClassInfo> ClassPushBasedInfoMap;
+	FPushBasedStatusCounts TotalCounts;
+	uint32 NumSkippedRemoteObjects = 0;
+	uint32 NumSkippedDestructionInfos = 0;
+	uint32 NumSkippedStoppingObjects = 0;
+	uint32 NumSkippedInvalidInstances = 0;
+	uint32 NumObjectsMissingProtocols = 0;
+
+	// Include dormant objects and skip remote objects, destruction infos and objects being stopped.
+	NetRefHandleManager->GetAssignedInternalIndicesView().ForAllSetBits([&](FInternalNetRefIndex ObjectIndex)
 	{
-		UObject* Template = TemplateKey.ResolveObjectPtr();
-		if (!Template)
+		// The invalid index is reserved in the assigned indices bit array.
+		if (ObjectIndex == InvalidInternalNetRefIndex)
 		{
 			return;
 		}
 
-		for (const FReplicationStateDescriptor* StateDescriptor : MakeArrayView(Protocol->ReplicationStateDescriptors, Protocol->ReplicationStateCount))
+		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
+		if (ObjectData.bIsDestructionInfo)
 		{
-			if (!EnumHasAnyFlags(StateDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness))
-			{
-				PushBasedInfos.Add({ Template->GetClass(), Protocol->GetRefCount(), false});
-				return;
-			}
+			++NumSkippedDestructionInfos;
+			return;
+		}
+		if (!ObjectData.bIsLocal)
+		{
+			++NumSkippedRemoteObjects;
+			return;
+		}
+		if (ObjectData.bPendingEndReplication || ObjectData.bIsAsyncStopping || ObjectData.bNetObjectIsPendingDestroy)
+		{
+			++NumSkippedStoppingObjects;
+			return;
+		}
+		const UObject* Instance = NetRefHandleManager->GetReplicatedObjectInstance(ObjectIndex);
+		// Skip stale objects that have not yet been removed by PruneStaleObjects.
+		if (!IsValid(Instance))
+		{
+			++NumSkippedInvalidInstances;
+			return;
+		}
+		if (!ObjectData.Protocol || !ObjectData.InstanceProtocol)
+		{
+			++NumObjectsMissingProtocols;
+			UE_LOGF(LogIris, Warning, "Skipping object %ls (InternalIndex: %u): MissingProtocol: %u | MissingInstanceProtocol: %u", *Instance->GetPathName(), ObjectIndex,
+				static_cast<uint32>(ObjectData.Protocol == nullptr), static_cast<uint32>(ObjectData.InstanceProtocol == nullptr));
+			return;
 		}
 
-		PushBasedInfos.Add({ Template->GetClass(), Protocol->GetRefCount(), true});
+		FClassInfo& ClassInfo = ClassPushBasedInfoMap.FindOrAdd(Instance->GetClass());
+		if (ClassInfo.ClassPath.IsEmpty())
+		{
+			ClassInfo.ClassPath = Instance->GetClass()->GetPathName();
+		}
+
+		FProtocolInfo* ProtocolInfo = ClassInfo.Protocols.FindByPredicate([&](const FProtocolInfo& Info)
+		{
+			return Info.Protocol == ObjectData.Protocol && HaveSameReplicationTraits(*Info.InstanceProtocol, *ObjectData.InstanceProtocol);
+		});
+		if (!ProtocolInfo)
+		{
+			ProtocolInfo = &ClassInfo.Protocols.AddDefaulted_GetRef();
+			ProtocolInfo->Protocol = ObjectData.Protocol;
+			ProtocolInfo->InstanceProtocol = ObjectData.InstanceProtocol;
+			ProtocolInfo->ExampleObjectName = Instance->GetPathName();
+			ProtocolInfo->Status = GetPushBasedStatus(*ObjectData.InstanceProtocol);
+		}
+
+		const bool bIsSubObject = ObjectData.IsSubObject();
+		++ProtocolInfo->InstanceCount;
+		ProtocolInfo->SubObjectCount += bIsSubObject ? 1U : 0U;
+		ClassInfo.Counts.Add(ProtocolInfo->Status, bIsSubObject);
+		TotalCounts.Add(ProtocolInfo->Status, bIsSubObject);
 	});
 
-	// Print by push-based status (not push-based first), then by ref count, then by name.
-	Algo::Sort(PushBasedInfos, [](const FPushBasedInfo& A, const FPushBasedInfo& B) 
+	// Sort by None and Partial instance count, then by total instance count and class name.
+	ClassPushBasedInfoMap.ValueSort([](const FClassInfo& A, const FClassInfo& B)
 	{
-		if (A.bIsFullyPushBased != B.bIsFullyPushBased)
+		const uint32 ANonFullyPushBasedCount = A.Counts.Get(EPushBasedStatus::None) + A.Counts.Get(EPushBasedStatus::Partial);
+		const uint32 BNonFullyPushBasedCount = B.Counts.Get(EPushBasedStatus::None) + B.Counts.Get(EPushBasedStatus::Partial);
+		if (ANonFullyPushBasedCount != BNonFullyPushBasedCount)
 		{
-			return B.bIsFullyPushBased;
+			return ANonFullyPushBasedCount > BNonFullyPushBasedCount;
 		}
-		else if (A.RefCount != B.RefCount)
+		if (A.Counts.InstanceCount != B.Counts.InstanceCount)
 		{
-			return A.RefCount > B.RefCount;
+			return A.Counts.InstanceCount > B.Counts.InstanceCount;
 		}
-		return A.Class->GetName() < B.Class->GetName();
+		return A.ClassPath < B.ClassPath;
 	});
 
+	auto PrintCounts = [](const TCHAR* Label, const FPushBasedStatusCounts& Counts)
+	{
+		UE_LOGF(LogIris, Display, "%ls | Instances: %u | RootObjects: %u | SubObjects: %u | Full: %u | Partial: %u | None: %u | NoPolling: %u | NoState: %u", Label, Counts.InstanceCount,
+			Counts.GetRootObjectCount(), Counts.SubObjectCount, Counts.Get(EPushBasedStatus::Full), Counts.Get(EPushBasedStatus::Partial), Counts.Get(EPushBasedStatus::None),
+			Counts.Get(EPushBasedStatus::NoPolling), Counts.Get(EPushBasedStatus::NoState));
+	};
+
+	const bool bPushModelEnabled = IsIrisPushModelEnabled();
 	UE_LOGF(LogIris, Display, "################ Start Printing Push-Based Statuses ################");
-	UE_LOGF(LogIris, Display, "");
-
-	for (const FPushBasedInfo& Info : PushBasedInfos)
+	UE_LOGF(LogIris, Display, "RepSystemId: %u | IrisPushModelEnabled: %u | Local replicated objects, including dormant objects and subobjects.", GetReplicationSystem()->GetId(),
+		static_cast<uint32>(bPushModelEnabled));
+	if (!bPushModelEnabled)
 	{
-		UE_LOGF(LogIris, Display, "%ls (RefCount: %d) (PushBased: %d)", ToCStr(Info.Class->GetName()), Info.RefCount, (int32)Info.bIsFullyPushBased);
-		if (!Info.bIsFullyPushBased)
-		{
-			UE_LOGF(LogIris, Display, "\tPrinting properties that aren't push-based:");
+		UE_LOGF(LogIris, Display, "Iris push model is disabled. Objects with NeedsPoll are force polled.");
+	}
 
-			TArray<FLifetimeProperty> LifetimeProps;
-			LifetimeProps.Reserve(Info.Class->ClassReps.Num());
-			Info.Class->GetDefaultObject()->GetLifetimeReplicatedProps(LifetimeProps);
-			for (const FLifetimeProperty& LifetimeProp : LifetimeProps)
+	for (auto& ClassEntry : ClassPushBasedInfoMap)
+	{
+		FClassInfo& ClassInfo = ClassEntry.Value;
+		PrintCounts(*ClassInfo.ClassPath, ClassInfo.Counts);
+		Algo::Sort(ClassInfo.Protocols, [](const FProtocolInfo& A, const FProtocolInfo& B)
+		{
+			const uint32 AId = A.Protocol->ProtocolIdentifier;
+			const uint32 BId = B.Protocol->ProtocolIdentifier;
+			if (AId != BId)
 			{
-				if (!LifetimeProp.bIsPushBased && LifetimeProp.Condition != COND_Never)
-				{
-					const FRepRecord& RepRecord = Info.Class->ClassReps[LifetimeProp.RepIndex];
-					const FProperty* Prop = RepRecord.Property;
-					UE_LOGF(LogIris, Display, "\t\t%ls", ToCStr(Prop->GetPathName()));
-				}
+				return AId < BId;
 			}
+			return A.ExampleObjectName < B.ExampleObjectName;
+		});
+
+		for (const FProtocolInfo& Info : ClassInfo.Protocols)
+		{
+			const FReplicationProtocol& Protocol = *Info.Protocol;
+			const FReplicationInstanceProtocol& InstanceProtocol = *Info.InstanceProtocol;
+			const EPushBasedStatus Status = Info.Status;
+			UE_LOGF(LogIris, Display, "\tProtocol: %ls | Id: 0x%08x | Instances: %u | RootObjects: %u | SubObjects: %u | PushBasedStatus: %ls | ExampleObject: %ls", ToCStr(Protocol.DebugName),
+				Protocol.ProtocolIdentifier, Info.InstanceCount, Info.InstanceCount - Info.SubObjectCount, Info.SubObjectCount, LexToString(Status), *Info.ExampleObjectName);
+
+			if (EnumHasAnyFlags(InstanceProtocol.InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance))
+			{
+				UE_LOGF(LogIris, Display, "\t\tPush based dirtiness is not supported for instances with multiple fragment owners.");
+			}
+			if (Status == EPushBasedStatus::Full || Status == EPushBasedStatus::NoState || Status == EPushBasedStatus::NoPolling)
+			{
+				continue;
+			}
+
+			PrintNonFullyPushBasedFragments(Protocol, InstanceProtocol);
 		}
 	}
 
-	UE_LOGF(LogIris, Display, "");
+	PrintCounts(TEXT("Total"), TotalCounts);
+	UE_LOGF(LogIris, Display, "Skipped objects | Remote: %u | DestructionInfo: %u | Stopping: %u | InvalidInstance: %u | MissingProtocol: %u", NumSkippedRemoteObjects, NumSkippedDestructionInfos,
+		NumSkippedStoppingObjects, NumSkippedInvalidInstances, NumObjectsMissingProtocols);
 	UE_LOGF(LogIris, Display, "################ Stop Printing Push-Based Statuses ################");
 }
 
