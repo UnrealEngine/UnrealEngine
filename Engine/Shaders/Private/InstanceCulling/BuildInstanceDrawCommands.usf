@@ -61,6 +61,7 @@ uint NumCullingViews;
 uint CurrentBatchProcessingMode;
 uint bDrawOnlySelected;
 
+#if ALLOW_DITHERED_LOD_TRANSITION
 struct FViewTemporalLODData
 {
 	float3 TranslatedWorldViewOriginZero;
@@ -70,6 +71,7 @@ struct FViewTemporalLODData
 	float bTemporalLODValid;
 };
 StructuredBuffer<FViewTemporalLODData> ViewTemporalLODData;
+#endif
 
 RWStructuredBuffer<uint> InstanceIdsBufferOut;
 RWStructuredBuffer<float4> BatchedInstanceDataOut;
@@ -201,6 +203,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 		float MaxSS = DrawCommandDesc.MaxScreenSize;
 		bool bScreenCull = true;
 
+#if ALLOW_DITHERED_LOD_TRANSITION
 		// Per-instance dithered-LOD transition band check.
 		//
 		// Keep this instance in THIS LOD draw iff one of the two temporal-LOD samples (SSZero/SSOne)
@@ -244,6 +247,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 				bScreenCull = false;
 			}
 		}
+#endif // ALLOW_DITHERED_LOD_TRANSITION
 
 		if (bScreenCull)
 		{

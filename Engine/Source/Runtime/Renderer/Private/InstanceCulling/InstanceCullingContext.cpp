@@ -22,6 +22,7 @@
 #include "UnrealEngine.h"
 #include "RHIBreadcrumbs.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "MaterialShared.h"
 #include "ViewData.h"
 #include "GPUSkinCache.h"
 #include "SceneCulling/SceneCullingRenderer.h"
@@ -622,6 +623,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("BATCH_PROCESSING_MODE_UNCULLED"), uint32(EBatchProcessingMode::UnCulled));
 		OutEnvironment.SetDefine(TEXT("BATCH_PROCESSING_MODE_NUM"), uint32(EBatchProcessingMode::Num));
 		OutEnvironment.SetDefine(TEXT("PRIMITIVE_HAS_TILEOFFSET_DATA"), GPrimitiveHasTileOffsetData);
+		OutEnvironment.SetDefine(TEXT("ALLOW_DITHERED_LOD_TRANSITION"), AllowDitheredLODTransition(Parameters.Platform) ? 1 : 0);
 
 		DynamicMeshBoundsModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
