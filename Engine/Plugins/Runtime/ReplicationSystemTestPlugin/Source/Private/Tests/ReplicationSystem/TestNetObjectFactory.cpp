@@ -116,7 +116,7 @@ UE_NET_TEST_FIXTURE(FNetObjectFactoryTestFixture, NetFactoryRegistration)
 //------------------------------------------------------------------------
 
 // Number of subobjects created by the tests that exercise multiple subobjects at once.
-static constexpr int32 SubObjectCount = 3;
+static constexpr int32 PostInitSubObjectCount = 3;
 
 // Base for the value written to UTestReplicatedIrisObject::IntA. Each subobject gets Base + its index so that
 // tests can tell the subobjects apart, and tell replicated state from default state.
@@ -168,7 +168,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, PostInitSubObject
 	UTestReplicatedIrisObject* ServerRoot = Server->CreateObject(0, 0);
 
 	TArray<UTestReplicatedIrisSelfDestructingObject*> ServerSubObjects;
-	for (int32 It = 0; It < SubObjectCount; ++It)
+	for (int32 It = 0; It < PostInitSubObjectCount; ++It)
 	{
 		UTestReplicatedIrisSelfDestructingObject* ServerSubObject = Server->CreateSubObject<UTestReplicatedIrisSelfDestructingObject>(ServerRoot->NetRefHandle);
 		ServerSubObject->IntA = SubObjectIntABase + It;
@@ -187,12 +187,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, PostInitSubObject
 
 	const UReplicatedTestObjectFactory::FPostInitSubObjectsCall& Call = ClientFactory->PostInitSubObjectsCalls[0];
 	UE_NET_ASSERT_EQ(Call.RootObjectHandle, ServerRoot->NetRefHandle);
-	UE_NET_ASSERT_EQ(Call.SubObjectHandles.Num(), SubObjectCount);
+	UE_NET_ASSERT_EQ(Call.SubObjectHandles.Num(), PostInitSubObjectCount);
 
 	// The root object itself is net-initialized in the same batch but is never reported as one of its own subobjects.
 	UE_NET_ASSERT_FALSE(Call.SubObjectHandles.Contains(ServerRoot->NetRefHandle));
 
-	for (int32 It = 0; It < SubObjectCount; ++It)
+	for (int32 It = 0; It < PostInitSubObjectCount; ++It)
 	{
 		const int32 ReportedIndex = Call.SubObjectHandles.IndexOfByKey(ServerSubObjects[It]->NetRefHandle);
 		UE_NET_ASSERT_NE(ReportedIndex, int32(INDEX_NONE));
@@ -225,7 +225,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, PostInitSubObject
 	UE_NET_ASSERT_NE(ClientRoot, nullptr);
 
 	TArray<UTestReplicatedIrisSelfDestructingObject*> ServerSubObjects;
-	for (int32 It = 0; It < SubObjectCount; ++It)
+	for (int32 It = 0; It < PostInitSubObjectCount; ++It)
 	{
 		UTestReplicatedIrisSelfDestructingObject* ServerSubObject = Server->CreateSubObject<UTestReplicatedIrisSelfDestructingObject>(ServerRoot->NetRefHandle);
 		ServerSubObject->IntA = SubObjectIntABase + It;
@@ -240,9 +240,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, PostInitSubObject
 	const UReplicatedTestObjectFactory::FPostInitSubObjectsCall& Call = ClientFactory->PostInitSubObjectsCalls[0];
 	UE_NET_ASSERT_EQ(Call.RootObjectHandle, ServerRoot->NetRefHandle);
 	UE_NET_ASSERT_EQ(Call.RootObjectInstance.Get(), ClientRoot);
-	UE_NET_ASSERT_EQ(Call.SubObjectHandles.Num(), SubObjectCount);
+	UE_NET_ASSERT_EQ(Call.SubObjectHandles.Num(), PostInitSubObjectCount);
 
-	for (int32 It = 0; It < SubObjectCount; ++It)
+	for (int32 It = 0; It < PostInitSubObjectCount; ++It)
 	{
 		const int32 ReportedIndex = Call.SubObjectHandles.IndexOfByKey(ServerSubObjects[It]->NetRefHandle);
 		UE_NET_ASSERT_NE(ReportedIndex, int32(INDEX_NONE));
@@ -280,7 +280,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, PostInitSubObject
 	FAsyncLoadingSimulator::AddStalledObject(Client->GetReplicationBridge(), ServerRoot->NetRefHandle);
 
 	TArray<UTestReplicatedIrisSelfDestructingObject*> ServerSubObjects;
-	for (int32 It = 0; It < SubObjectCount; ++It)
+	for (int32 It = 0; It < PostInitSubObjectCount; ++It)
 	{
 		UTestReplicatedIrisSelfDestructingObject* ServerSubObject = Server->CreateSubObject<UTestReplicatedIrisSelfDestructingObject>(ServerRoot->NetRefHandle);
 		ServerSubObject->IntA = SubObjectIntABase + It;
@@ -308,9 +308,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, PostInitSubObject
 	const UReplicatedTestObjectFactory::FPostInitSubObjectsCall& Call = ClientFactory->PostInitSubObjectsCalls[0];
 	UE_NET_ASSERT_EQ(Call.RootObjectHandle, ServerRoot->NetRefHandle);
 	UE_NET_ASSERT_EQ(Call.RootObjectInstance.Get(), ClientRoot);
-	UE_NET_ASSERT_EQ(Call.SubObjectHandles.Num(), SubObjectCount);
+	UE_NET_ASSERT_EQ(Call.SubObjectHandles.Num(), PostInitSubObjectCount);
 
-	for (int32 It = 0; It < SubObjectCount; ++It)
+	for (int32 It = 0; It < PostInitSubObjectCount; ++It)
 	{
 		const int32 ReportedIndex = Call.SubObjectHandles.IndexOfByKey(ServerSubObjects[It]->NetRefHandle);
 		UE_NET_ASSERT_NE(ReportedIndex, int32(INDEX_NONE));

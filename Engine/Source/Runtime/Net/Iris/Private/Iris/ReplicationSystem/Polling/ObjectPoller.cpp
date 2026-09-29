@@ -444,7 +444,13 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 		}
 		else
 		{
-			++PollStats.SkippedObjectCount;
+			++InPollStats.SkippedObjectCount;
+		}
+
+		if (bPollFoundDirty)
+		{
+			DirtyObjectsToQuantize.SetBit(ObjectIndex);
+			DirtyObjectsThisFrame.SetBit(ObjectIndex);
 		}
 	}
 	else

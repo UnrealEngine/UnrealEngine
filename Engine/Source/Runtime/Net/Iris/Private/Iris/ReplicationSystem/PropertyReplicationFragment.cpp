@@ -176,7 +176,7 @@ bool FPropertyReplicationFragment::PollReplicatedState(EReplicationFragmentPollF
 			IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollDirtyState, bEnableVerboseProfiling);
 
 			const void* ExternalSourceState = static_cast<void*>(Owner);
-			const FPropertyReplicationState::FPollParameters Params = {.bEnableVerboseProfiling = bEnableVerboseProfiling, .bForceRefreshObjectReferences = bEnableVerboseProfiling };
+			const FPropertyReplicationState::FPollParameters Params = {.bEnableVerboseProfiling = bEnableVerboseProfiling, .bForceRefreshObjectReferences = bForceRefreshObjectReferences };
 			bIsDirty = SrcReplicationState->PollPushBasedPropertyReplicationState(ExternalSourceState, Params);
 		}
 	}

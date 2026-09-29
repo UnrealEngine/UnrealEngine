@@ -45,6 +45,7 @@ public:
 		{
 			PreUpdatedObjectCount += StatsToAdd.PreUpdatedObjectCount;
 			PolledObjectCount += StatsToAdd.PolledObjectCount;
+			SkippedObjectCount += StatsToAdd.SkippedObjectCount;
 			PolledReferencesObjectCount += StatsToAdd.PolledReferencesObjectCount;
 		}
 	};

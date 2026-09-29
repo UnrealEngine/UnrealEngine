@@ -612,6 +612,77 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsForObjectsFixture, StaleObjectPoin
 	UE_NET_ASSERT_TRUE(PolledPointerValue1 == nullptr);
 }
 
+UE_NET_TEST_FIXTURE(FTestReplicationOperationsForObjectsFixture, StaleObjectPointerPolledAfterGCWhenObjectIsDirty)
+{
+	TGuardConsoleVariable<bool> PerPropertyDirtyTrackingGuard(TEXT("net.Iris.UsePerPropertyDirtyTracking"), true);
+
+	const bool bIsGarbageEliminationEnabled = UObjectBaseUtility::IsGarbageEliminationEnabled();
+	UObjectBaseUtility::ForceSetGarbageEliminationEnabledForTest(true);
+	ON_SCOPE_EXIT
+	{
+		UObjectBaseUtility::ForceSetGarbageEliminationEnabledForTest(bIsGarbageEliminationEnabled);
+	};
+
+	UTestReplicatedIrisObject* Object0 = CreateObject();
+
+	UTestReplicatedIrisObject* Object1 = CreateObject();
+	Object1->AddComponents({.ObjectReferenceComponentCount = 1});
+	UTestReplicatedIrisPushModelComponentWithObjectReference* Component = Object1->ObjectReferenceComponents[0].Get();
+	Component->RawObjectPtrRef = Object0;
+	FNetRefHandle HandleToObject1 = ReplicationBridge->BeginReplication(Object1);
+
+	const FReplicationInstanceProtocol* InstanceProtocol1 = ReplicationBridge->GetReplicationInstanceProtocol(HandleToObject1);
+	const FReplicationProtocol* Protocol1 = ReplicationSystem->GetReplicationProtocol(HandleToObject1);
+
+	// Push based component on a root that is not push based
+	UE_NET_ASSERT_TRUE(EnumHasAnyFlags(InstanceProtocol1->InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness));
+	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceProtocol1->InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness));
+	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceProtocol1->InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance));
+
+	const FPropertyReplicationState* PolledState = nullptr;
+	uint32 RawObjectPtrRefMemberIndex = 0U;
+	for (uint32 StateIndex = 0U; StateIndex < Protocol1->ReplicationStateCount && PolledState == nullptr; ++StateIndex)
+	{
+		if (!EnumHasAnyFlags(InstanceProtocol1->FragmentData[StateIndex].Traits, EReplicationFragmentTraits::HasPropertyReplicationState))
+		{
+			continue;
+		}
+
+		const FReplicationStateDescriptor* StateDescriptor = Protocol1->ReplicationStateDescriptors[StateIndex];
+		for (uint32 MemberIndex = 0U; MemberIndex < StateDescriptor->MemberCount; ++MemberIndex)
+		{
+			if (FCString::Strcmp(StateDescriptor->MemberDebugDescriptors[MemberIndex].DebugName->Name, TEXT("RawObjectPtrRef")) == 0)
+			{
+				PolledState = static_cast<const FPropertyReplicationFragment*>(InstanceProtocol1->Fragments[StateIndex])->GetPropertyReplicationState();
+				RawObjectPtrRefMemberIndex = MemberIndex;
+				break;
+			}
+		}
+	}
+	UE_NET_ASSERT_TRUE(PolledState != nullptr);
+
+	ReplicationSystem->NetUpdate(0.033f);
+	ReplicationSystem->PostSendUpdate();
+
+	UObject* PolledPointerValue0 = nullptr;
+	PolledState->GetPropertyValue(RawObjectPtrRefMemberIndex, &PolledPointerValue0);
+	UE_NET_ASSERT_TRUE(PolledPointerValue0 == Object0);
+
+	ReplicationBridge->EndReplication(Object0);
+	DestroyObject(Object0);
+	Component->ModifyIntA();
+	constexpr bool bPerformFullPurge = false;
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bPerformFullPurge);
+	UE_NET_ASSERT_TRUE(Component->RawObjectPtrRef.Get() == nullptr);
+
+	ReplicationSystem->NetUpdate(0.033f);
+	ReplicationSystem->PostSendUpdate();
+
+	UObject* PolledPointerValue1 = nullptr;
+	PolledState->GetPropertyValue(RawObjectPtrRefMemberIndex, &PolledPointerValue1);
+	UE_NET_ASSERT_TRUE(PolledPointerValue1 == nullptr);
+}
+
 class FTestReplicationOperationsOnInitStateFixture : public FTestReplicationOperationsFixture
 {
 protected:
