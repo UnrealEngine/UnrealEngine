@@ -4375,17 +4375,19 @@ static void UpdateRayTracingGroupBounds(Experimental::TRobinHoodHashSet<FScene::
 {
 	for (FScene::FRayTracingCullingGroup* const Group : GroupsToUpdate)
 	{
-		bool bFirstBounds = false;
+		bool bGroupInitialized = false;
 		for (FPrimitiveSceneInfo* const Primitive : Group->Primitives)
 		{
-			if (!bFirstBounds)
+			if (!bGroupInitialized)
 			{
 				Group->Bounds = Primitive->Proxy->GetBounds();
-				bFirstBounds = true;
+				Group->MinDrawDistance = Primitive->Proxy->GetMinDrawDistance();
+				bGroupInitialized = true;
 			}
 			else
 			{
 				Group->Bounds = Group->Bounds + Primitive->Proxy->GetBounds();
+				Group->MinDrawDistance = FMath::Max(Group->MinDrawDistance, Primitive->Proxy->GetMinDrawDistance());
 			}
 		}
 	}
@@ -5222,6 +5224,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
 			}
 		}
+
+#if RHI_RAYTRACING
+		UpdateRayTracingGroupBounds_UpdatePrimitives(SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDrawDistanceData>());
+#endif
 	}
 
 	{
