@@ -69,6 +69,7 @@ void FMetal4CommandEncoder::Release(void)
 	{
 		RenderCommandEncoder->endEncoding();
 		RenderCommandEncoder = nullptr;
+		bRenderEncoderParked = false;
 	}
 
 	if (ComputeCommandEncoder)
@@ -103,6 +104,7 @@ void FMetal4CommandEncoder::Release(void)
 
 void FMetal4CommandEncoder::Reset(void)
 {
+	check(!bRenderEncoderParked);
 	check(!IsRenderCommandEncoderActive());
 	check(!IsComputeCommandEncoderActive());
 	check(!IsBlitCommandEncoderActive());
@@ -165,6 +167,7 @@ void FMetal4CommandEncoder::EndCommandBuffer(IRHICommandContext* Context)
 	{
 		RenderCommandEncoder->endEncoding();
 		RenderCommandEncoder = nullptr;
+		bRenderEncoderParked = false;
 	}
 
 	if (ComputeCommandEncoder)
@@ -204,6 +207,7 @@ void FMetal4CommandEncoder::WriteTimestamp(EMetal4TimestampStage Stage, uint64* 
 		? MTL4::TimestampGranularityPrecise
 		: MTL4::TimestampGranularityRelaxed;
 
+	// A parked render encoder is still open, so it takes the write (CB-level writes are illegal while it is).
 	if (RenderCommandEncoder)
 	{
 		const MTL::RenderStages RenderStage = (Stage == EMetal4TimestampStage::Top) ? MTL::RenderStageVertex : MTL::RenderStageFragment;
@@ -223,7 +227,7 @@ void FMetal4CommandEncoder::WriteTimestamp(EMetal4TimestampStage Stage, uint64* 
 
 MTL::RenderCommandEncoder* FMetal4CommandEncoder::GetRenderCommandEncoder(void)
 {
-	return reinterpret_cast<MTL::RenderCommandEncoder*>(RenderCommandEncoder.get());
+	return IsRenderCommandEncoderActive() ? reinterpret_cast<MTL::RenderCommandEncoder*>(RenderCommandEncoder.get()) : nullptr;
 }
 
 MTL::ComputeCommandEncoder* FMetal4CommandEncoder::GetComputeCommandEncoder(void)
@@ -248,13 +252,14 @@ MTL::AccelerationStructureCommandEncoder* FMetal4CommandEncoder::GetAcceleration
 
 void FMetal4CommandEncoder::BeginRenderCommandEncoding()
 {
+	CloseParkedRenderEncoder();
 	check(RenderPassDesc4);
 	check(Metal4CommandBuffer);
-	check(!RenderCommandEncoder);
+	check(!IsRenderCommandEncoderActive());
 	check(!ComputeCommandEncoder);
 
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -279,13 +284,14 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding()
 
 MTLParallelRenderCommandEncoderPtr FMetal4CommandEncoder::BeginParallelRenderCommandEncoding()
 {
+	CloseParkedRenderEncoder();
 	check(RenderPassDesc4);
 	check(Metal4CommandBuffer);
-	check(!RenderCommandEncoder);
+	check(!IsRenderCommandEncoderActive());
 	check(!ComputeCommandEncoder);
 
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -314,13 +320,14 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL::RenderPassDescriptor
 
 void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescriptor* InRenderPassDesc, MTLParallelRenderCommandEncoderPtr ParallelEncoder)
 {
+	CloseParkedRenderEncoder();
 	RenderPassDesc4 = InRenderPassDesc;
 	check(Metal4CommandBuffer);
-	check(!RenderCommandEncoder);
+	check(!IsRenderCommandEncoderActive());
 	check(!ComputeCommandEncoder);
 
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -363,9 +370,10 @@ namespace
 
 void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescriptor* InRenderPassDesc, EMetal4RenderEncoderChainPosition ChainPos)
 {
+	CloseParkedRenderEncoder();
 	check(InRenderPassDesc);
 	check(Metal4CommandBuffer);
-	check(!RenderCommandEncoder);
+	check(!IsRenderCommandEncoderActive());
 	check(!ComputeCommandEncoder);
 
 	// Clone the descriptor so the encoder owns its own copy.
@@ -424,7 +432,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 
 	const MTL4::RenderEncoderOptions Options = ToMTL4Options(ChainPos);
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4, Options));
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -448,7 +456,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 
 void FMetal4CommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Type)
 {	
-	check(!RenderCommandEncoder);
+	check(!IsRenderCommandEncoderActive());
 
 	// If compute encoder already active for blit/AS, just switch mode
 	if (ComputeCommandEncoder)
@@ -456,6 +464,7 @@ void FMetal4CommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Type)
 		return;
 	}
 
+	CloseParkedRenderEncoder();
 	ComputeCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->computeCommandEncoder());
 
 	check(ComputeCommandEncoder);
@@ -508,7 +517,7 @@ void FMetal4CommandEncoder::EnsureComputeEncoderForBlit()
 	InvalidateBatchedBarriers();
 }
 
-// Stages valid as a PRODUCER (afterStages / afterEncoderStages) when a render encoder is active.
+// Stages valid as afterEncoderStages when a render encoder is active (validator-enforced).
 static constexpr MTL::Stages RenderEncoderProducerStages = MTL::StageVertex | MTL::StageObject | MTL::StageMesh;
 
 // Stages valid as a CONSUMER (beforeStages / beforeEncoderStages) when a render encoder is active.
@@ -574,7 +583,7 @@ void FMetal4CommandEncoder::BarrierAfterEncoderStages(MTL::Stages AfterEncoderSt
 		}
 	};
 
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		EmitOrStash(AfterEncoderStages & RenderEncoderProducerStages,
 		            BeforeEncoderStages & RenderEncoderConsumerStages,
@@ -628,7 +637,7 @@ void FMetal4CommandEncoder::BarrierAfterQueueStages(MTL::Stages AfterQueueStages
 		}
 	};
 
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		EmitOrStash(BeforeStages & RenderEncoderValidStages, /*bIsRender=*/true);
 	}
@@ -652,20 +661,18 @@ void FMetal4CommandEncoder::BarrierAfterStages(MTL::Stages AfterStages, MTL::Sta
 	if (IsCrossEncoderProducerAxisSaturated())
 	{
 		// Producer is intra-encoder, consumer is queue-wide. Saturate consumer to the union
-		// of every stage we ever encode.
-		AfterStages       = GetActiveEncoderProducerStages();
+		// of every stage we ever encode. barrierAfterStages accepts the full render set;
+		// GetActiveEncoderProducerStages is the intra-encoder set.
+		AfterStages       = ComputeCommandEncoder ? ComputeEncoderValidStages : RenderEncoderConsumerStages | (IsRenderCommandEncoderActive() ? 0 : ComputeEncoderValidStages);
 		BeforeQueueStages = RenderEncoderConsumerStages | ComputeEncoderValidStages;
 	}
 #endif
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
-		MTL::Stages FilteredAfter = AfterStages & RenderEncoderProducerStages;
-
-		// Apple's MTL4 validator rejects Fragment/Tile in barrierAfterStages.afterStages on a
-		// render encoder, so the filter strips them. 
+		MTL::Stages FilteredAfter = AfterStages & RenderEncoderConsumerStages;
 		if (FilteredAfter == 0 && AfterStages != 0)
 		{
-			FilteredAfter = RenderEncoderProducerStages;
+			FilteredAfter = RenderEncoderConsumerStages;
 		}
 		if (FilteredAfter != 0 && ShouldEmitBatchedBarrier(EMetal4BatchedBarrierType::AfterStages, FilteredAfter, BeforeQueueStages, Visibility))
 		{
@@ -772,6 +779,52 @@ void FMetal4CommandEncoder::FlushBarriers(bool bResetAfterFlush)
 	}
 }
 
+void FMetal4CommandEncoder::CloseParkedRenderEncoder()
+{
+	if (bRenderEncoderParked)
+	{
+		RenderCommandEncoder->endEncoding();
+		RenderCommandEncoder = nullptr;
+		bRenderEncoderParked = false;
+	}
+}
+
+void FMetal4CommandEncoder::EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages)
+{
+	// Only the producer's own encoder can host this; otherwise the End's consumer barrier is the only ordering.
+	if (ComputeCommandEncoder)
+	{
+		const MTL::Stages ComputeAfter = FilterStagesForComputeEncoder(AfterStages);
+		if (ComputeAfter != 0)
+		{
+			BarrierAfterStages(ComputeAfter, BeforeQueueStages, MTL4::VisibilityOptionDevice);
+		}
+	}
+	else if (IsRenderCommandEncoderActive())
+	{
+		if ((AfterStages & RenderEncoderConsumerStages) != 0)
+		{
+			BarrierAfterStages(AfterStages & RenderEncoderConsumerStages, BeforeQueueStages, MTL4::VisibilityOptionDevice);
+		}
+	}
+	else if (bRenderEncoderParked)
+	{
+		MTL::Stages RenderAfter = AfterStages & RenderEncoderConsumerStages;
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		if (IsCrossEncoderProducerAxisSaturated())
+		{
+			RenderAfter       = RenderEncoderConsumerStages;
+			BeforeQueueStages = RenderEncoderConsumerStages | ComputeEncoderValidStages;
+		}
+#endif
+		if (RenderAfter != 0)
+		{
+			METAL_TRACE_BARRIER_STAGES(CommandBuffer, RenderAfter, BeforeQueueStages, MTL4::VisibilityOptionDevice);
+			RenderCommandEncoder->barrierAfterStages(RenderAfter, BeforeQueueStages, MTL4::VisibilityOptionDevice);
+		}
+	}
+}
+
 void FMetal4CommandEncoder::FlushPendingConsumerBarrier()
 {
 	if (!PendingConsumerBarrier.bPending)
@@ -787,7 +840,7 @@ void FMetal4CommandEncoder::FlushPendingConsumerBarrier()
 
 void FMetal4CommandEncoder::EmitImplicitSharedAttachmentBarrier()
 {
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 	check(RenderPassDesc4);
 
 	bool bNeedsBarrier = false;
@@ -871,7 +924,7 @@ bool FMetal4CommandEncoder::IsCrossEncoderProducerAxisSaturated() const
 
 MTL::Stages FMetal4CommandEncoder::GetActiveEncoderProducerStages() const
 {
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		return RenderEncoderProducerStages;
 	}
@@ -884,7 +937,7 @@ MTL::Stages FMetal4CommandEncoder::GetActiveEncoderProducerStages() const
 
 MTL::Stages FMetal4CommandEncoder::GetActiveEncoderConsumerStages() const
 {
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		return RenderEncoderConsumerStages;
 	}
@@ -901,7 +954,7 @@ void FMetal4CommandEncoder::DebugSaturateBarriersBeforeDraw()
 	const EForceFullBarriersMode Mode = GetForceFullBarriersMode();
 	const bool bPreDrawActive = (Mode == EForceFullBarriersMode::SaturateAllPlusPreDraw)
 	                         || (Mode == EForceFullBarriersMode::SaturateAllPlusEncoderBegin);
-	if (bPreDrawActive && RenderCommandEncoder)
+	if (bPreDrawActive && IsRenderCommandEncoderActive())
 	{
 		RenderCommandEncoder->barrierAfterEncoderStages(
 			RenderEncoderProducerStages,
@@ -916,7 +969,7 @@ void FMetal4CommandEncoder::DebugSaturateBarriersAtEncoderBegin()
 	if (GetForceFullBarriersMode() == EForceFullBarriersMode::SaturateAllPlusEncoderBegin)
 	{
 		const MTL::Stages AllProducerStages = RenderEncoderConsumerStages | ComputeEncoderValidStages;
-		if (RenderCommandEncoder)
+		if (IsRenderCommandEncoderActive())
 		{
 			RenderCommandEncoder->barrierAfterQueueStages(
 				AllProducerStages,
@@ -934,7 +987,7 @@ void FMetal4CommandEncoder::DebugSaturateBarriersAtEncoderBegin()
 }
 #endif
 
-void FMetal4CommandEncoder::EndEncoding()
+void FMetal4CommandEncoder::EndEncoding(bool bParkRenderEncoder)
 {
 	// Cache is scoped to the encoder being ended.
 	InvalidateBatchedBarriers();
@@ -943,7 +996,7 @@ void FMetal4CommandEncoder::EndEncoding()
 	// encoder (cross-encoder ordering comes from the producer/consumer axes).
 	IntraPassBarrier.bIsSet = false;
 
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		for (int32 i = 0; i < DebugGroups.Num(); i++)
 		{
@@ -981,8 +1034,15 @@ void FMetal4CommandEncoder::EndEncoding()
 			}
 		}
 
-		RenderCommandEncoder->endEncoding();
-		RenderCommandEncoder = nullptr;
+		if (bParkRenderEncoder && CurrentChainPosition == EMetal4RenderEncoderChainPosition::Standalone)
+		{
+			bRenderEncoderParked = true;
+		}
+		else
+		{
+			RenderCommandEncoder->endEncoding();
+			RenderCommandEncoder = nullptr;
+		}
 
 		// CB now sits in a suspended render-pass state until the chain's Resuming closer.
 		bEndedSuspendedChainEncoder = (CurrentChainPosition == EMetal4RenderEncoderChainPosition::Suspending
@@ -1012,7 +1072,7 @@ void FMetal4CommandEncoder::EndEncoding()
 void FMetal4CommandEncoder::InsertDebugSignpost(NS::String* String)
 {
 	METAL_TRACE_DEBUG_GROUP(CommandBuffer, InsertDebugSignpost, String ? String->utf8String() : "");
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		RenderCommandEncoder->insertDebugSignpost(String);
 	}
@@ -1027,7 +1087,7 @@ void FMetal4CommandEncoder::PushDebugGroup(NS::String* String)
 	METAL_TRACE_DEBUG_GROUP(CommandBuffer, PushDebugGroup, String ? String->utf8String() : "");
 	FMetalEncoderCommon::PushDebugGroup(String);
 
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		RenderCommandEncoder->pushDebugGroup(String);
 	}
@@ -1040,7 +1100,7 @@ void FMetal4CommandEncoder::PushDebugGroup(NS::String* String)
 void FMetal4CommandEncoder::PopDebugGroup(void)
 {
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, PopDebugGroup);
-	if (RenderCommandEncoder)
+	if (IsRenderCommandEncoderActive())
 	{
 		RenderCommandEncoder->popDebugGroup();
 	}
@@ -1073,7 +1133,7 @@ void FMetal4CommandEncoder::SetRenderPassDescriptor(MTL4::RenderPassDescriptor* 
 
 void FMetal4CommandEncoder::SetViewport(MTL::Viewport const Viewport[], uint32 NumActive)
 {
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 	METAL_TRACE_VIEWPORT(CommandBuffer, Viewport[0].originX, Viewport[0].originY, Viewport[0].width, Viewport[0].height, NumActive);
 
 	if (NumActive == 1)
@@ -1088,7 +1148,7 @@ void FMetal4CommandEncoder::SetViewport(MTL::Viewport const Viewport[], uint32 N
 
 void FMetal4CommandEncoder::SetScissorRect(MTL::ScissorRect const Rect[], uint32 NumActive)
 {
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetScissorRect);
 
 	if (NumActive == 1)
@@ -1103,7 +1163,7 @@ void FMetal4CommandEncoder::SetScissorRect(MTL::ScissorRect const Rect[], uint32
 
 void FMetal4CommandEncoder::SetDepthStencilState(MTL::DepthStencilState* DepthStencilState)
 {
-	check(RenderCommandEncoder);
+	check(IsRenderCommandEncoderActive());
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetDepthStencilState);
 
 	RenderCommandEncoder->setDepthStencilState(DepthStencilState ? DepthStencilState : Device.GetDefaultDepthStencilState());
@@ -1245,7 +1305,7 @@ void FMetal4CommandEncoder::CommitArgumentTables()
 			ComputeCommandEncoder->setArgumentTable(KernelTable.get());
 		}
 	}
-	else if (RenderCommandEncoder)
+	else if (IsRenderCommandEncoderActive())
 	{
 		if (MTL4ArgumentTablePtr& VertexTable = ArgumentTables[uint32(MTL::FunctionTypeVertex)])
 		{

@@ -549,13 +549,31 @@ void TMetalRHICommandContext<TEnc>::RHIEndRenderPass()
 	check(bWithinRenderPass);
 	check(Encoder.IsRenderCommandEncoderActive());
 
-	Encoder.EndEncoding();
+	if constexpr (TEnc::bIsMetal4)
+	{
+		// Parked so the pass epilogue's RHIBeginTransitions can put its producer barrier on this encoder.
+		Encoder.EndEncoding(/*bParkRenderEncoder*/ true);
+	}
+	else
+	{
+		Encoder.EndEncoding();
+	}
 
 	bWithinRenderPass = false;
 
 	// Resolve uses a blit encoder, so it must run after EndEncoding.
-	UE::RHICore::ResolveRenderPassTargets(RenderPassInfo, [this](UE::RHICore::FResolveTextureInfo Info)
+	bool bFencedForResolve = false;
+	UE::RHICore::ResolveRenderPassTargets(RenderPassInfo, [this, &bFencedForResolve](UE::RHICore::FResolveTextureInfo Info)
 	{
+		if constexpr (TEnc::bIsMetal4)
+		{
+			// The resolve's blit ends the parked encoder before the epilogue's RHIBeginTransitions can barrier on it.
+			if (!bFencedForResolve)
+			{
+				Encoder.EmitBeginTransitionProducerBarrier(MTL::StageAll, MTL::StageAll);
+				bFencedForResolve = true;
+			}
+		}
 		ResolveTexture(Info);
 	});
 	
@@ -611,13 +629,9 @@ void TMetalRHICommandContext<TEnc>::ResolveTexture(UE::RHICore::FResolveTextureI
 
 	Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/true);
 
-	MTL::BlitCommandEncoder* BlitEncoder = Encoder.GetBlitCommandEncoder();
-
-	check(BlitEncoder);
-
 	for (int32 ArraySlice = ArraySliceBegin; ArraySlice < ArraySliceEnd; ArraySlice++)
 	{
-		BlitEncoder->copyFromTexture(Source->MSAAResolveTexture.get(), ArraySlice, Info.MipLevel, Origin, Size, Destination->Texture.get(), ArraySlice, Info.MipLevel, Origin);
+		Encoder.CopyFromTextureToTexture(Source->MSAAResolveTexture.get(), ArraySlice, Info.MipLevel, Origin, Size, Destination->Texture.get(), ArraySlice, Info.MipLevel, Origin);
 	}
 
 	EndBlitEncoder();

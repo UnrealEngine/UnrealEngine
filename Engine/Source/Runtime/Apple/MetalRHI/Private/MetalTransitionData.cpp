@@ -196,6 +196,36 @@ bool FMetalTransitionData::ComputeStages(IRHIComputeContext& Context, bool bIsMe
 	return bHasStageWork;
 }
 
+void FMetalTransitionData::GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages) const
+{
+	for (const FRHITransitionInfo& Info : Infos)
+	{
+		if (!Info.Resource)
+		{
+			continue;
+		}
+
+		const bool bIsUAVToUAV = EnumHasAnyFlags(Info.AccessBefore, ERHIAccess::UAVMask) && EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::UAVMask);
+		if (Info.AccessBefore == Info.AccessAfter && !bIsUAVToUAV)
+		{
+			continue;
+		}
+
+		InOutAfterStages  |= GetMetalStagesForAccess(Info.AccessBefore);
+		// The next occupant of discarded (aliased) memory is unknown.
+		InOutBeforeStages |= (Info.AccessAfter == ERHIAccess::Discard) ? MTL::StageAll : GetMetalStagesForAccess(Info.AccessAfter);
+	}
+
+	for (const FRHITransientAliasingInfo& AliasingInfo : AliasingInfos)
+	{
+		if (AliasingInfo.Action == FRHITransientAliasingInfo::EAction::Discard)
+		{
+			InOutAfterStages  |= MTL::StageAll;
+			InOutBeforeStages |= MTL::StageAll;
+		}
+	}
+}
+
 template<typename TEnc>
 void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, TEnc& Encoder, MTL::Stages& UAVConsumerStages) const
 {
@@ -272,9 +302,25 @@ template void FMetalTransitionData::EndResourceTransitions<FMetal3CommandEncoder
 template void FMetalTransitionData::EndResourceTransitions<FMetal4CommandEncoder>(IRHIComputeContext&, FMetal4CommandEncoder&, MTL::Stages&) const;
 
 template<typename TEnc>
-void TMetalRHICommandContext<TEnc>::RHIBeginTransitions(TArrayView<const FRHITransition*> /*Transitions*/)
+void TMetalRHICommandContext<TEnc>::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
 {
-	// No-op: the consumer barrier in RHIEndTransitions already orders RDG begin/end pairs.
+	if constexpr (TEnc::bIsMetal4)
+	{
+		// The End's consumer barrier only gates the encoder it lands on, and under parallel translate
+		// that may be a context with no encoder at all. A producer barrier here, on the producer's
+		// encoder, gates every later encoder on the queue in submission order.
+		MTL::Stages AfterStages = 0;
+		MTL::Stages BeforeStages = 0;
+		for (const FRHITransition* Transition : Transitions)
+		{
+			Transition->GetPrivateData<FMetalTransitionData>()->GetBeginProducerStages(AfterStages, BeforeStages);
+		}
+
+		if (AfterStages != 0 && BeforeStages != 0)
+		{
+			Encoder.EmitBeginTransitionProducerBarrier(AfterStages, BeforeStages);
+		}
+	}
 }
 
 template<typename TEnc>

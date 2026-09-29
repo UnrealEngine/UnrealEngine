@@ -59,7 +59,7 @@ public:
 
 	bool IsRenderCommandEncoderActive(void) const
 	{
-		return RenderCommandEncoder.get() != nullptr;
+		return RenderCommandEncoder.get() != nullptr && !bRenderEncoderParked;
 	}
 
 	bool IsComputeCommandEncoderActive(void) const	
@@ -80,6 +80,8 @@ public:
 	}
 #endif // METAL_RHI_RAYTRACING
 
+	// Excludes a parked render encoder (still open in Metal). Encoder begins and EndCommandBuffer close it;
+	// CB-level commands must test RenderCommandEncoder instead.
 	bool IsAnyCommandEncoderActive(void) const
 	{
 		return IsRenderCommandEncoderActive() ||
@@ -119,7 +121,14 @@ public:
 #endif // METAL_RHI_RAYTRACING
 
 	void BeginBlitCommandEncoding();
-	void EndEncoding();
+
+	// bParkRenderEncoder: finish a standalone render encoder's bookkeeping but defer endEncoding() until the
+	// next encoder is created or the command buffer ends, so RHIBeginTransitions can still barrier on it.
+	// A parked encoder is still open in Metal: CB-level commands must test RenderCommandEncoder, not IsRenderCommandEncoderActive().
+	void EndEncoding(bool bParkRenderEncoder = false);
+
+	// Producer barrier for RHIBeginTransitions, on the open compute encoder or the (parked) render encoder.
+	void EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages);
 
 	void InsertDebugSignpost(NS::String* String);
 	void PushDebugGroup(NS::String* String);
@@ -129,45 +138,45 @@ public:
 	void SetRenderPassDescriptor(MTL4::RenderPassDescriptor* RenderPass);
 	void SetRenderPipelineState(FMetalShaderPipeline* const PipelineState)
 	{
-		check (RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_PIPELINE(CommandBuffer, SetRenderPipelineState, (uint64)(uintptr_t)PipelineState);
 		RenderCommandEncoder->setRenderPipelineState(PipelineState->RenderPipelineState.get());
 	}
 	void SetViewport(MTL::Viewport const Viewport[], uint32 NumActive);
 	void SetFrontFacingWinding(MTL::Winding const FrontFacingWinding)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetFrontFacingWinding);
 		RenderCommandEncoder->setFrontFacingWinding(FrontFacingWinding);
 	}
 	void SetCullMode(MTL::CullMode const CullMode)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetCullMode);
 		RenderCommandEncoder->setCullMode(CullMode);
 	}
 	void SetDepthBias(float const DepthBias, float const SlopeScale, float const Clamp)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetDepthBias);
 		RenderCommandEncoder->setDepthBias(DepthBias, SlopeScale, Clamp);
 	}
 	void SetScissorRect(MTL::ScissorRect const Rect[], uint32 NumActive);
 	void SetTriangleFillMode(MTL::TriangleFillMode const FillMode)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetTriangleFillMode);
 		RenderCommandEncoder->setTriangleFillMode(FillMode);
 	}
 	void SetDepthClipMode(MTL::DepthClipMode DepthClipMode)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetDepthClipMode);
 		RenderCommandEncoder->setDepthClipMode(DepthClipMode);
 	}
 	void SetBlendColor(float const Red, float const Green, float const Blue, float const Alpha)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetBlendColor);
 		RenderCommandEncoder->setBlendColor(Red, Green, Blue, Alpha);
 	}
@@ -175,13 +184,13 @@ public:
 	void SetDepthStencilState(MTL::DepthStencilState* DepthStencilState);
 	void SetStencilReferenceValue(uint32 const ReferenceValue)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetStencilReferenceValue);
 		RenderCommandEncoder->setStencilReferenceValue(ReferenceValue);
 	}
 	void SetVisibilityResultMode(MTL::VisibilityResultMode const Mode, NS::UInteger const Offset)
 	{
-		check(RenderCommandEncoder);
+		check(IsRenderCommandEncoderActive());
 		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetVisibilityResultMode);
 		RenderCommandEncoder->setVisibilityResultMode(Mode, Offset);
 	}
@@ -337,6 +346,11 @@ private:
 	bool bEndedSuspendedChainEncoder = false;
 
 	MTL4RenderCommandEncoderPtr RenderCommandEncoder = nullptr;
+
+	// Render encoder ended from the RHI's point of view (hidden from IsRenderCommandEncoderActive);
+	// only endEncoding() is outstanding. See EndEncoding(bParkRenderEncoder).
+	bool bRenderEncoderParked = false;
+	void CloseParkedRenderEncoder();
 	MTL4ComputeCommandEncoderPtr ComputeCommandEncoder = nullptr;
 
 	// Per-stage argument tables. Indexed by uint32(FunctionType). 

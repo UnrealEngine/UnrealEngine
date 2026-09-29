@@ -44,6 +44,9 @@ public:
 	template<typename TEnc>
 	void EndResourceTransitions(IRHIComputeContext& Context, TEnc& Encoder, MTL::Stages& UAVConsumerStages) const;
 
+	// Accumulates the producer (after) and consumer (before) stages for a Begin-time producer barrier.
+	void GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages) const;
+
 private:
 	// Resolves access via UE::RHICore::FResourceState and accumulates the Metal stage masks. Returns
 	// false when no info needs a resource-state barrier (all discard or no-op), so callers skip emission.
