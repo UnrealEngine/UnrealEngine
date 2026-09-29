@@ -411,13 +411,17 @@ verse::entity* UActorEntityComponent::GetRootEntity() const
 void UActorEntityComponent::SetRootEntity(TNotNull<verse::entity*> Entity)
 {
 	RootEntity = Entity;
-	bHasExternalRootEntity = true;
-	MARK_PROPERTY_DIRTY_FROM_NAME(UActorEntityComponent, bHasExternalRootEntity, this);
 }
 
-bool UActorEntityComponent::HasExternalRootEntity() const
+void UActorEntityComponent::SetActorStateAuthoritative(bool bInIsActorStateAuthoritative)
 {
-	return bHasExternalRootEntity;
+	bIsActorStateAuthoritative = bInIsActorStateAuthoritative;
+	MARK_PROPERTY_DIRTY_FROM_NAME(UActorEntityComponent, bIsActorStateAuthoritative, this);
+}
+
+bool UActorEntityComponent::IsActorStateAuthoritative() const
+{
+	return bIsActorStateAuthoritative;
 }
 
 verse::entity* UActorEntityComponent::GetEntityForComponent(const USceneComponent* Component) const
@@ -538,7 +542,7 @@ void UActorEntityComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	FDoRepLifetimeParams SharedParams;
 	SharedParams.bIsPushBased = true;
 
-	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bHasExternalRootEntity, SharedParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bIsActorStateAuthoritative, SharedParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, EntityMappingArray, SharedParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bRemoveEntityOnDestruction, SharedParams);
 }

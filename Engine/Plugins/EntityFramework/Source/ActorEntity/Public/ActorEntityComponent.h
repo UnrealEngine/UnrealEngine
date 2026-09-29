@@ -87,12 +87,15 @@ public:
 
 	ACTORENTITY_API verse::entity* GetRootEntity() const;
 	ACTORENTITY_API void SetRootEntity(TNotNull<verse::entity*> Entity);
+	
+	ACTORENTITY_API void SetActorStateAuthoritative(bool bInIsActorStateAuthoritative);
 
 	/**
-	 * Returns true if the root entity was provided through SetRootEntity (e.g. an entity that spawned this actor)
-	 * rather than created by the interop.
+	 * Returns true if the actor owns its state (default).
+	 * Returns false if the entity owns it, e.g. an interop entity that spawned the actor (see SetActorStateAuthoritative).
+	 * This is unrelated to network authority.
 	 */
-	ACTORENTITY_API bool HasExternalRootEntity() const;
+	ACTORENTITY_API bool IsActorStateAuthoritative() const;
 
 	verse::entity* GetEntityForComponent(const USceneComponent* Component) const;
 
@@ -122,14 +125,14 @@ private:
 
 	// Declared before EntityMappingArray so clients receive it before the root mapping creates and binds the bridges.
 	UPROPERTY(Replicated)
-	bool bHasExternalRootEntity = false;
-
-	UPROPERTY(Replicated)
-	FActorEntityMappingArray EntityMappingArray;
+	bool bIsActorStateAuthoritative = true;
 
 	UPROPERTY(Replicated)
 	bool bRemoveEntityOnDestruction = true;
-
+	
+	UPROPERTY(Replicated)
+	FActorEntityMappingArray EntityMappingArray;
+	
 	TArray<TSharedRef<FActorEntityBridge>> ActorEntityBridges;
 
 	TWeakObjectPtr<verse::entity> RootEntity;
