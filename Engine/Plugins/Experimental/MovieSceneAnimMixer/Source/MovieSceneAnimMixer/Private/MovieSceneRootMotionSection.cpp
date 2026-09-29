@@ -3,6 +3,7 @@
 #include "MovieSceneRootMotionSection.h"
 
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerBakeSession.h"
 #include "AnimMixerComponentTypes.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
@@ -283,8 +284,7 @@ FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameT
 }
 
 void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
-	UMovieSceneEntitySystemLinker* Linker,
-	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeSequenceRef& SequenceRef,
+	UE::MovieScene::AnimMixerBakeEvaluation::FBakeSession& Session,
 	UMovieSceneAnimationMixerTrack* MixerTrack)
 {
 	using namespace UE::MovieScene;
@@ -292,7 +292,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 	AccumulatedOffsetCache.Reset();
 
 	UMovieSceneTrack* OwningTrack = GetTypedOuter<UMovieSceneTrack>();
-	if (!OwningTrack || !Linker || !MixerTrack)
+	if (!OwningTrack || !MixerTrack)
 	{
 		return;
 	}
@@ -568,8 +568,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			Filter.IncludeOnlySections.Add(FObjectKey(Pending.Section));
 			Filter.bSkipRootMotionConversion = true;
 
-			AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
-				Linker, SequenceRef, MixerTrack, Pending.EvalTime, Filter);
+			AnimMixerBakeEvaluation::FBakeResult Result = Session.EvaluateAtTime(Pending.EvalTime, Filter);
 
 			// A time the root never reaches has no pose to sample, so leave the entry out entirely
 			// rather than record one built from an empty bake.
@@ -672,8 +671,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			AnimMixerBakeEvaluation::FBakeFilter Filter;
 			Filter.IncludeOnlySections.Add(FObjectKey(Pending.Section));
 
-			AnimMixerBakeEvaluation::FBakeResult Result = AnimMixerBakeEvaluation::EvaluateAtTime(
-				Linker, SequenceRef, MixerTrack, Pending.EvalTime, Filter);
+			AnimMixerBakeEvaluation::FBakeResult Result = Session.EvaluateAtTime(Pending.EvalTime, Filter);
 
 			if (!Result.IsValid())
 			{
