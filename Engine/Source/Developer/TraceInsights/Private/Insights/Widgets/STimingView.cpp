@@ -61,6 +61,7 @@
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/Config.h"
 #include "Insights/InsightsManager.h"
+#include "Insights/InsightsSettings.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/ITimingViewExtender.h"
 #include "Insights/IUnrealInsightsModule.h"
@@ -86,6 +87,7 @@
 #include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 #include "Insights/TimingProfiler/ViewModels/TimerFilters.h"
 #include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
+#include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
 #include "Insights/TimingProfiler/Widgets/SGoToFrameDialog.h"
 #include "Insights/TimingProfiler/Widgets/SGoToTimeDialog.h"
 #include "Insights/TimingProfiler/Widgets/SStatsView.h"
@@ -5720,6 +5722,78 @@ void STimingView::SetCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColor
 bool STimingView::CheckCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode)
 {
 	return Mode == FTimingProfilerManager::Get()->GetColoringMode();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::CreateVerseTimerNameModeMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("VerseTimerNameMode_Full", "Full Qualified Name"),
+		LOCTEXT("VerseTimerNameMode_Full_Desc", "Show the whole decorated name of a Verse timer, module path included.\nThis option is persistent to the UnrealInsightsSettings.ini file."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &STimingView::SetVerseTimerNameDisplayMode, EVerseTimerNameDisplayMode::Full),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &STimingView::CheckVerseTimerNameDisplayMode, EVerseTimerNameDisplayMode::Full)),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("VerseTimerNameMode_FunctionAndSignature", "Function And Signature"),
+		LOCTEXT("VerseTimerNameMode_FunctionAndSignature_Desc", "Show a Verse timer as the executed function and its parameters, and its module path in the tooltip.\nThis option is persistent to the UnrealInsightsSettings.ini file."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &STimingView::SetVerseTimerNameDisplayMode, EVerseTimerNameDisplayMode::FunctionAndSignature),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &STimingView::CheckVerseTimerNameDisplayMode, EVerseTimerNameDisplayMode::FunctionAndSignature)),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("VerseTimerNameMode_FunctionOnly", "Function Name Only"),
+		LOCTEXT("VerseTimerNameMode_FunctionOnly_Desc", "Show a Verse timer as the executed function alone, and its module path in the tooltip.\nThis option is persistent to the UnrealInsightsSettings.ini file."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &STimingView::SetVerseTimerNameDisplayMode, EVerseTimerNameDisplayMode::FunctionOnly),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &STimingView::CheckVerseTimerNameDisplayMode, EVerseTimerNameDisplayMode::FunctionOnly)),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::SetVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode)
+{
+	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	if (Settings.GetVerseTimerNameDisplayMode() == Mode)
+	{
+		return;
+	}
+	Settings.SetAndSaveVerseTimerNameDisplayMode(Mode);
+
+	Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
+
+	// The Timers view caches a display name per node, so those nodes have to be built again.
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	if (ProfilerWindow.IsValid())
+	{
+		TSharedPtr<STimersView> TimersView = ProfilerWindow->GetTimersView();
+		if (TimersView.IsValid())
+		{
+			TimersView->RebuildTree(true);
+		}
+	}
+	FTimingProfilerManager::Get()->UpdateCallersAndCallees();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::CheckVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode)
+{
+	return Mode == FInsightsManager::Get()->GetSettings().GetVerseTimerNameDisplayMode();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

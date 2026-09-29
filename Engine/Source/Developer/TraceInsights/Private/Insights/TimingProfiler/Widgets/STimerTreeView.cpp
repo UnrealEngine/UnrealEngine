@@ -31,6 +31,7 @@
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/ViewModels/TimerButterflyAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/TimersViewColumnFactory.h"
+#include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
 #include "Insights/TimingProfiler/Widgets/STimersViewTooltip.h"
 #include "Insights/TimingProfiler/Widgets/STimerTableRow.h"
@@ -1834,8 +1835,10 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
 	const bool bIsTimerAddedToGraphs = ProfilerWindow.IsValid() ? ProfilerWindow->IsTimerAddedToGraphs(Node.Timer->Id) : false;
 
+	const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+
 	TStringBuilder<1024> StringBuilder;
-	if (FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames())
+	if (Settings.GetShowFormatInTimerNames())
 	{
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 		if (Session)
@@ -1844,12 +1847,20 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 			TimingProfilerProvider.MakeTimerDisplayName(*Node.Timer, StringBuilder);
 		}
 	}
-	else
+	if (StringBuilder.Len() == 0 && Node.Timer->Name != nullptr)
 	{
 		StringBuilder.Append(Node.Timer->Name);
 	}
 
-	FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Node.Timer->Id, *StringBuilder, Type, true);
+	const TCHAR* FullName = *StringBuilder;
+	FStringView DisplayName = StringBuilder.ToView();
+	if (Type == ETimerNodeType::VerseSampling)
+	{
+		// Verse timers carry no metadata spec, so the qualifier is still at the head of the composed name.
+		DisplayName = GetVerseTimerDisplayName(DisplayName, Settings.GetVerseTimerNameDisplayMode());
+	}
+
+	FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Node.Timer->Id, DisplayName, FullName, Type, true);
 	FLinearColor ColorOverride;
 
 	if (ProfilerWindow.IsValid() && ProfilerWindow->GetTimerColor(Node.Timer->Id, ColorOverride))

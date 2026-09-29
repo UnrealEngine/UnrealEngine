@@ -8,6 +8,9 @@
 #include "ProfilingDebugging/MiscTrace.h"
 #include "UObject/NameTypes.h"
 
+// TraceInsights
+#include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
+
 namespace UE::Insights
 {
 
@@ -381,6 +384,10 @@ public:
 	void SetShowFormatInTimerNames(bool Value) { bShowFormatInTimerNames = Value; }
 	void SetAndSaveShowFormatInTimerNames(bool Value) { SET_AND_SAVE(bShowFormatInTimerNames, Value); }
 
+	UE::Insights::TimingProfiler::EVerseTimerNameDisplayMode GetVerseTimerNameDisplayMode() const { return VerseTimerNameDisplayMode; }
+	void SetVerseTimerNameDisplayMode(UE::Insights::TimingProfiler::EVerseTimerNameDisplayMode Value) { VerseTimerNameDisplayMode = Value; }
+	void SetAndSaveVerseTimerNameDisplayMode(UE::Insights::TimingProfiler::EVerseTimerNameDisplayMode Value) { SET_AND_SAVE(VerseTimerNameDisplayMode, Value); }
+
 	bool IsPanelHelpHintDismissed() const { return bPanelHelpHintDismissed; }
 	void SetPanelHelpHintDismissed(bool bOnOff) { bPanelHelpHintDismissed = bOnOff; }
 	void SetAndSavePanelHelpHintDismissed(bool bOnOff) { SET_AND_SAVE(bPanelHelpHintDismissed, bOnOff); }
@@ -655,6 +662,9 @@ private:
 
 	/** When enabled, the format will be appended to the timers static name for events with metadata specs. */
 	bool bShowFormatInTimerNames = true;
+
+	/** How much of a Verse timer's decorated name to show. */
+	UE::Insights::TimingProfiler::EVerseTimerNameDisplayMode VerseTimerNameDisplayMode = UE::Insights::TimingProfiler::EVerseTimerNameDisplayMode::FunctionOnly;
 
 	/** If true, the first-run hint bar (pointing at the per-panel help buttons) was dismissed by the user. */
 	bool bPanelHelpHintDismissed = false;

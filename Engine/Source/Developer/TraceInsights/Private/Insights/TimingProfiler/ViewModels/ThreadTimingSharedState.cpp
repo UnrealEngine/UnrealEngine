@@ -806,6 +806,15 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().Command_ShowVerseSamplePointsTrack);
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().Command_ShowVerseSamplePointsExtendedLines);
+
+		InOutMenuBuilder.AddSubMenu
+		(
+			LOCTEXT("ContextMenu_VerseTimerNamesSubMenu", "Timer Names"),
+			LOCTEXT("ContextMenu_VerseTimerNamesSubMenu_Desc", "Choose how much of a Verse timer's decorated name to show."),
+			FNewMenuDelegate::CreateSP(TimingView, &STimingView::CreateVerseTimerNameModeMenu),
+			false,
+			FSlateIcon()
+		);
 	}
 	InOutMenuBuilder.EndSection();
 

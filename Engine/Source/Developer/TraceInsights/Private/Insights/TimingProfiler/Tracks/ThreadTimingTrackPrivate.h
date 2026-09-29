@@ -91,6 +91,12 @@ protected:
 
 	//////////////////////////////////////////////////
 
+	/** The name to display for Timer on this track. Empty if the timer has no name. */
+	virtual FStringView GetTimerDisplayName(const TraceServices::FTimingProfilerTimer& Timer) const;
+
+	/** Called right after the tooltip title is added, for lines that belong next to the timer name. */
+	virtual void PreInitTooltip(FTooltipDrawState& InOutTooltip, const TraceServices::FTimingProfilerTimer& Timer) const {}
+
 	virtual void PostInitTooltip(FTooltipDrawState& InOutTooltip, const FThreadTrackEvent& TooltipEvent, const TraceServices::IAnalysisSession& Session, const TCHAR* TimerName) const {}
 
 	virtual bool ReadTimers(TFunctionRef<void(const TraceServices::ITimingProfilerProvider&, const TraceServices::ITimingProfilerTimerReader&)> Callback) const;
@@ -103,6 +109,16 @@ private:
 	void GetParentAndRoot(const FThreadTrackEvent& TimingEvent,
 						  TSharedPtr<FThreadTrackEvent>& OutParentTimingEvent,
 						  TSharedPtr<FThreadTrackEvent>& OutRootTimingEvent) const;
+
+	void AddTimingEventToBuilder(
+		ITimingEventsTrackDrawStateBuilder& Builder,
+		double EventStartTime,
+		double EventEndTime,
+		uint32 EventDepth,
+		uint32 TimerIndex,
+		const TraceServices::FTimingProfilerTimer* Timer,
+		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider,
+		const TraceServices::ITimingProfilerTimerReader& TimerReader) const;
 
 	TSharedRef<FThreadTrackEvent> CreateEvent(const TimelineEventInfo& InEventInfo, const TSharedRef<const FBaseTimingTrack> InTrack, int32 InDepth) const;
 	bool TimerIndexToTimerId(uint32 InTimerIndex, uint32& OutTimerId) const;

@@ -831,11 +831,25 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 				Ar.Logf(TEXT("  Token: %s"), *Token);
 
 				static constexpr TCHAR ShowFormatInTimerNamesToken[] = TEXT("-ShowFormatInTimerNames=");
+				static constexpr TCHAR VerseTimerNameDisplayModeToken[] = TEXT("-VerseTimerNameDisplayMode=");
 				if (Token.StartsWith(ShowFormatInTimerNamesToken))
 				{
+					// Whether timer names include their format string (metadata).
+					// Default: -ShowFormatInTimerNames="True"
+					// Example: -ShowFormatInTimerNames="False"
 					Token.RightChopInline(UE_ARRAY_COUNT(ShowFormatInTimerNamesToken) - 1);
 					Token.TrimQuotesInline();
 					Params.bShowFormatInTimerNames = Token.ToBool();
+				}
+				else if (Token.StartsWith(VerseTimerNameDisplayModeToken))
+				{
+					// How Verse timer names are written. Case-insensitive; unrecognized values read as "Full".
+					// Values: "Full" ("(/Path/To/Scope:)Func(:int)"), "FunctionAndSignature" ("Func(:int)"), "FunctionOnly" ("Func")
+					// Default: -VerseTimerNameDisplayMode="Full"
+					// Example: -VerseTimerNameDisplayMode="FunctionOnly"
+					Token.RightChopInline(UE_ARRAY_COUNT(VerseTimerNameDisplayModeToken) - 1);
+					Token.TrimQuotesInline();
+					Params.VerseTimerNameDisplayMode = VerseTimerNameDisplayModeFromString(Token);
 				}
 			}
 		}
@@ -1137,6 +1151,7 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 				static constexpr TCHAR EndTimeToken[] = TEXT("-endTime=");
 				static constexpr TCHAR RegionToken[] = TEXT("-region=");
 				static constexpr TCHAR ShowFormatInTimerNamesToken[] = TEXT("-ShowFormatInTimerNames=");
+				static constexpr TCHAR VerseTimerNameDisplayModeToken[] = TEXT("-VerseTimerNameDisplayMode=");
 
 				if (Token.StartsWith(ThreadsToken))
 				{
@@ -1183,11 +1198,22 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 				}
 				else if (Token.StartsWith(ShowFormatInTimerNamesToken))
 				{
-					// Default: -ShowFormatInTimerNames=
+					// Whether timer names include their format string (metadata).
+					// Default: -ShowFormatInTimerNames="True"
 					// Example: -ShowFormatInTimerNames="False"
 					Token.RightChopInline(UE_ARRAY_COUNT(ShowFormatInTimerNamesToken) - 1);
 					Token.TrimQuotesInline();
 					Params.bShowFormatInTimerNames = Token.ToBool();
+				}
+				else if (Token.StartsWith(VerseTimerNameDisplayModeToken))
+				{
+					// How Verse timer names are written. Case-insensitive; unrecognized values read as "Full".
+					// Values: "Full" ("(/Path/To/Scope:)Func(:int)"), "FunctionAndSignature" ("Func(:int)"), "FunctionOnly" ("Func")
+					// Default: -VerseTimerNameDisplayMode="Full"
+					// Example: -VerseTimerNameDisplayMode="FunctionOnly"
+					Token.RightChopInline(UE_ARRAY_COUNT(VerseTimerNameDisplayModeToken) - 1);
+					Token.TrimQuotesInline();
+					Params.VerseTimerNameDisplayMode = VerseTimerNameDisplayModeFromString(Token);
 				}
 				else
 				{

@@ -84,6 +84,7 @@ void FInsightsSettings::ResetToDefaults()
 	AutoScrollMinDelay = Defaults.AutoScrollMinDelay;
 	ThreadsToUseRatio = Defaults.ThreadsToUseRatio;
 	bShowFormatInTimerNames = Defaults.bShowFormatInTimerNames;
+	VerseTimerNameDisplayMode = Defaults.VerseTimerNameDisplayMode;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -145,6 +146,12 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetDouble(TEXT("Insights.TimingProfiler"), TEXT("ThreadsToUseRatio"), ThreadsToUseRatio, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bShowFormatInTimerNames"), bShowFormatInTimerNames, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bPanelHelpHintDismissed"), bPanelHelpHintDismissed, SettingsIni);
+	FString VerseTimerNameMode;
+	if (GConfig->GetString(TEXT("Insights.TimingProfiler"), TEXT("VerseTimerNameDisplayMode"), VerseTimerNameMode, SettingsIni))
+	{
+		VerseTimerNameMode.TrimStartAndEndInline();
+		VerseTimerNameDisplayMode = UE::Insights::TimingProfiler::VerseTimerNameDisplayModeFromString(VerseTimerNameMode);
+	}
 	GConfig->GetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Min"), TimingTrackDepthLimitMin, SettingsIni);
 	GConfig->GetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Max"), TimingTrackDepthLimitMax, SettingsIni);
 
@@ -353,6 +360,7 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetDouble(TEXT("Insights.TimingProfiler"), TEXT("ThreadsToUseRatio"), ThreadsToUseRatio, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bShowFormatInTimerNames"), bShowFormatInTimerNames, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bPanelHelpHintDismissed"), bPanelHelpHintDismissed, SettingsIni);
+	GConfig->SetString(TEXT("Insights.TimingProfiler"), TEXT("VerseTimerNameDisplayMode"), UE::Insights::TimingProfiler::VerseTimerNameDisplayModeToString(VerseTimerNameDisplayMode), SettingsIni);
 	GConfig->SetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Min"), TimingTrackDepthLimitMin, SettingsIni);
 	GConfig->SetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Max"), TimingTrackDepthLimitMax, SettingsIni);
 

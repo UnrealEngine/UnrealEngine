@@ -178,6 +178,9 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetRowTooltip(const TSharedPtr<FTimerNo
 	FText SourceSuffix;
 	GetSource(TimerNodePtr, SourcePrefix, SourceSuffix);
 
+	// The tree may be showing a shortened name, so the tooltip is where the whole one is available.
+	const FText NameText = TimerNodePtr->GetFullName();
+
 	TSharedPtr<SVerticalBox> SourceWidget = SNew(SVerticalBox);
 	if (!SourcePrefix.IsEmptyOrWhitespace())
 	{
@@ -256,7 +259,7 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetRowTooltip(const TSharedPtr<FTimerNo
 						SNew(STextBlock)
 						.WrapTextAt(1024.0f)
 						.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
-						.Text(TimerNodePtr->GetDisplayName())
+						.Text(NameText)
 						.TextStyle(FInsightsStyle::Get(), TEXT("TreeTable.Tooltip"))
 					]
 

@@ -25,6 +25,7 @@
 #include "Insights/TimingProfiler/Tracks/VerseTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTrackHelper.h"
+#include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FTimingExporter"
 
@@ -289,15 +290,23 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 				break;
 			}
 			Writer.AppendSeparator();
-			if (Params.bShowFormatInTimerNames)
 			{
 				TStringBuilder<1024> NameStringBuilder;
-				TimingProfilerProvider->MakeTimerDisplayName(Timer, NameStringBuilder);
-				Writer.AppendValue(NameStringBuilder.ToView());
-			}
-			else
-			{
-				Writer.AppendValue(Timer.Name);
+				if (Params.bShowFormatInTimerNames)
+				{
+					TimingProfilerProvider->MakeTimerDisplayName(Timer, NameStringBuilder);
+				}
+				else
+				{
+					NameStringBuilder.Append(Timer.Name);
+				}
+
+				FStringView TimerName = NameStringBuilder.ToView();
+				if (Timer.Type == TraceServices::ETimingProfilerTimerType::VerseSampling)
+				{
+					TimerName = GetVerseTimerDisplayName(TimerName, Params.VerseTimerNameDisplayMode);
+				}
+				Writer.AppendValue(TimerName);
 			}
 			Writer.AppendSeparator();
 			if (Timer.File)
@@ -1173,15 +1182,23 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 					Writer.Append(UTF8TEXTVIEW("-1"));
 				}
 				Writer.AppendSeparator();
-				if (Params.bShowFormatInTimerNames)
 				{
 					TStringBuilder<1024> NameStringBuilder;
-					TimingProfilerProvider->MakeTimerDisplayName(*CurrentNode->Timer, NameStringBuilder);
-					Writer.AppendValue(NameStringBuilder.ToView());
-				}
-				else
-				{
-					Writer.AppendValue(CurrentNode->Timer->Name);
+					if (Params.bShowFormatInTimerNames)
+					{
+						TimingProfilerProvider->MakeTimerDisplayName(*CurrentNode->Timer, NameStringBuilder);
+					}
+					else
+					{
+						NameStringBuilder.Append(CurrentNode->Timer->Name);
+					}
+
+					FStringView TimerName = NameStringBuilder.ToView();
+					if (CurrentNode->Timer->Type == TraceServices::ETimingProfilerTimerType::VerseSampling)
+					{
+						TimerName = GetVerseTimerDisplayName(TimerName, Params.VerseTimerNameDisplayMode);
+					}
+					Writer.AppendValue(TimerName);
 				}
 				Writer.AppendSeparator();
 				Writer.AppendValue(CurrentNode->Count);

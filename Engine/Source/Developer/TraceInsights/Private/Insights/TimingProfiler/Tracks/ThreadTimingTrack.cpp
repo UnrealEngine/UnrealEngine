@@ -622,7 +622,14 @@ void AppendInfoToTimingEventDisplayName(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void AddTimingEventToBuilder(
+FStringView FThreadTimingTrackImpl::GetTimerDisplayName(const TraceServices::FTimingProfilerTimer& Timer) const
+{
+	return Timer.Name != nullptr ? FStringView(Timer.Name) : FStringView();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingTrackImpl::AddTimingEventToBuilder(
 	ITimingEventsTrackDrawStateBuilder& Builder,
 	double EventStartTime,
 	double EventEndTime,
@@ -630,7 +637,7 @@ void AddTimingEventToBuilder(
 	uint32 TimerIndex,
 	const TraceServices::FTimingProfilerTimer* Timer,
 	const TraceServices::ITimingProfilerProvider& TimingProfilerProvider,
-	const TraceServices::ITimingProfilerTimerReader& TimerReader)
+	const TraceServices::ITimingProfilerTimerReader& TimerReader) const
 {
 	if (EventDepth >= FTimingProfilerManager::Get()->GetEventDepthLimit())
 	{
@@ -670,10 +677,10 @@ void AddTimingEventToBuilder(
 	}
 
 	Builder.AddEvent(EventStartTime, EventEndTime, EventDepth, EventColor,
-		[TimerIndex, Timer, EventStartTime, EventEndTime, &TimingProfilerProvider, &TimerReader]
+		[this, TimerIndex, Timer, EventStartTime, EventEndTime, &TimingProfilerProvider, &TimerReader]
 		(float Width)
 		{
-			FString EventName = Timer->Name;
+			FString EventName(GetTimerDisplayName(*Timer));
 
 			const float MinWidth = static_cast<float>(EventName.Len()) * 4.0f + 32.0f;
 			if (Width > MinWidth)
@@ -991,7 +998,7 @@ void FThreadTimingTrackImpl::PostDraw(const ITimingTrackDrawContext& Context) co
 				const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(SelectedEvent.GetTimerIndex());
 				if (Timer != nullptr)
 				{
-					FString TimerName(Timer->Name);
+					FString TimerName(GetTimerDisplayName(*Timer));
 
 					const double SelectedEventDuration = SelectedEvent.GetDuration();
 					TStringBuilder<1024> StringBuilder;
@@ -1042,8 +1049,14 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 				// Add the timer name.
 				const uint32 TimerIndex = TooltipEvent.GetTimerIndex();
 				const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
-				const TCHAR* TimerName = (Timer != nullptr) ? Timer->Name : TEXT("N/A");
-				InOutTooltip.AddTitle(TimerName);
+				const bool bHasTimerName = (Timer != nullptr && Timer->Name != nullptr);
+				const TCHAR* TimerName = bHasTimerName ? Timer->Name : TEXT("N/A");
+				InOutTooltip.AddTitle(bHasTimerName ? GetTimerDisplayName(*Timer) : FStringView(TimerName));
+
+				if (bHasTimerName)
+				{
+					PreInitTooltip(InOutTooltip, *Timer);
+				}
 
 				TArrayView<const uint8> Metadata;
 				const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
@@ -1097,10 +1110,10 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 					if (ParentTimingEventDuration > 0.0)
 					{
 						const TraceServices::FTimingProfilerTimer* ParentTimer = TimerReader.GetTimer(ParentTimingEvent->GetTimerIndex());
-						const TCHAR* ParentTimerName = (ParentTimer != nullptr) ? ParentTimer->Name : TEXT("N/A");
+						const FString ParentTimerName((ParentTimer != nullptr && ParentTimer->Name != nullptr) ? GetTimerDisplayName(*ParentTimer) : TEXT("N/A"));
 						FNumberFormattingOptions FormattingOptions;
 						FormattingOptions.MaximumFractionalDigits = 2;
-						const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / ParentTimingEventDuration, &FormattingOptions).ToString(), ParentTimerName);
+						const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / ParentTimingEventDuration, &FormattingOptions).ToString(), *ParentTimerName);
 						InOutTooltip.AddNameValueTextLine(TEXTVIEW("% of Parent:"), ValueStr);
 					}
 				}
@@ -1117,10 +1130,10 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 					if (RootTimingEventDuration > 0.0)
 					{
 						const TraceServices::FTimingProfilerTimer* RootTimer = TimerReader.GetTimer(RootTimingEvent->GetTimerIndex());
-						const TCHAR* RootTimerName = (RootTimer != nullptr) ? RootTimer->Name : TEXT("N/A");
+						const FString RootTimerName((RootTimer != nullptr && RootTimer->Name != nullptr) ? GetTimerDisplayName(*RootTimer) : TEXT("N/A"));
 						FNumberFormattingOptions FormattingOptions;
 						FormattingOptions.MaximumFractionalDigits = 2;
-						const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / RootTimingEventDuration, &FormattingOptions).ToString(), RootTimerName);
+						const FString ValueStr = FString::Printf(TEXT("%s %s"), *FText::AsPercent(TooltipEventDuration / RootTimingEventDuration, &FormattingOptions).ToString(), *RootTimerName);
 						InOutTooltip.AddNameValueTextLine(TEXTVIEW("% of Root:"), ValueStr);
 					}
 				}
@@ -1344,7 +1357,7 @@ void FThreadTimingTrackImpl::OnClipboardCopyEvent(const ITimingEvent& InSelected
 
 				if (TimerPtr)
 				{
-					FString EventName(TimerPtr->Name);
+					FString EventName(GetTimerDisplayName(*TimerPtr));
 
 					AppendInfoToTimingEventDisplayName(EventName, TrackEvent.GetStartTime(), TrackEvent.GetEndTime(), TrackEvent.GetTimerIndex(), TimerPtr, TimingProfilerProvider, TimerReader);
 

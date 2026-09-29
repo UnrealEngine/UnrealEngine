@@ -9,6 +9,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
+#include "Insights/ViewModels/TooltipDrawState.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::VerseTimingTrack"
 
@@ -20,6 +21,42 @@ namespace UE::Insights::TimingProfiler
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 INSIGHTS_IMPLEMENT_RTTI(FVerseTimingTrack)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FVerseTimingTrack::PreUpdate(const ITimingTrackUpdateContext& Context)
+{
+	// Read before the base class rebuilds the draw state, so a mode change applies on the same update.
+	VerseTimerNameMode = FInsightsManager::Get()->GetSettings().GetVerseTimerNameDisplayMode();
+
+	FThreadTimingTrackImpl::PreUpdate(Context);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FStringView FVerseTimingTrack::GetTimerDisplayName(const TraceServices::FTimingProfilerTimer& Timer) const
+{
+	if (Timer.Name == nullptr)
+	{
+		return FStringView();
+	}
+
+	return GetVerseTimerDisplayName(Timer.Name, VerseTimerNameMode);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FVerseTimingTrack::PreInitTooltip(FTooltipDrawState& InOutTooltip, const TraceServices::FTimingProfilerTimer& Timer) const
+{
+	// The scope path is dropped from the title in the shortened modes, so surface it here.
+	FVerseNameParts NameParts;
+	if (VerseTimerNameMode != EVerseTimerNameDisplayMode::Full &&
+		Timer.Name != nullptr &&
+		SplitQualifiedVerseName(Timer.Name, NameParts))
+	{
+		InOutTooltip.AddNameValueTextLine(TEXTVIEW("Verse Path:"), NameParts.ScopePath);
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FVerseSamplePointsTrackBuilder

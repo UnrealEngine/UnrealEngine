@@ -7,6 +7,7 @@
 // TraceInsights
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrackPrivate.h"
 #include "Insights/TimingProfiler/Tracks/TimePointsTrack.h"
+#include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
 
 namespace UE::Insights::TimingProfiler
 {
@@ -24,6 +25,16 @@ public:
 		: FThreadTimingTrackImpl(InSharedState, InName, nullptr, InTimelineIndex, VerseThreadId)
 	{
 	}
+
+	virtual void PreUpdate(const ITimingTrackUpdateContext& Context) override;
+
+protected:
+	virtual FStringView GetTimerDisplayName(const TraceServices::FTimingProfilerTimer& Timer) const override;
+	virtual void PreInitTooltip(FTooltipDrawState& InOutTooltip, const TraceServices::FTimingProfilerTimer& Timer) const override;
+
+private:
+	/** How timer names are rendered on this track; refreshed from the settings on every update. */
+	EVerseTimerNameDisplayMode VerseTimerNameMode = EVerseTimerNameDisplayMode::FunctionOnly;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

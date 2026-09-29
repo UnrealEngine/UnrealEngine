@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringView.h"
 #include "CoreTypes.h"
 
 // TraceServices
@@ -65,8 +66,13 @@ public:
 	static constexpr uint32 InvalidTimerId = uint32(-1);
 
 public:
-	/** Initialization constructor for the timer node. */
-	FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InType, bool bInIsGroup);
+	/**
+	 * Initialization constructor for the timer node.
+	 *
+	 * @param InDisplayName The name as it should be rendered, which may be a shortened form of InFullName.
+	 * @param InFullName The name in full. The node color derives from it, so a timer keeps its color in every display mode.
+	 */
+	FTimerNode(uint32 InTimerId, FStringView InDisplayName, const TCHAR* InFullName, ETimerNodeType InType, bool bInIsGroup);
 
 	/** Initialization constructor for the group node. */
 	explicit FTimerNode(const FText& InDisplayName);
@@ -76,6 +82,17 @@ public:
 	virtual const FText GetDisplayName() const override
 	{
 		return DisplayName;
+	}
+
+	/** @return the timer's full name, which is the display name unless that one is a shortened form of it. */
+	const FText& GetFullName() const
+	{
+		return FullName.IsEmpty() ? DisplayName : FullName;
+	}
+
+	bool IsDisplayNameShortened() const
+	{
+		return !FullName.IsEmpty();
 	}
 
 	/**
@@ -138,6 +155,9 @@ public:
 private:
 	/** The display name of the node. */
 	FText DisplayName;
+
+	/** The timer's full name. Empty unless DisplayName is a shortened form of it. */
+	FText FullName;
 
 	/** The timer id provided by analyzer. It can also be used as an index. */
 	const uint32 TimerId;

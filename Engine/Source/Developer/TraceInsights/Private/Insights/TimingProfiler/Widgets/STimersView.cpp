@@ -56,6 +56,7 @@
 #include "Insights/TimingProfiler/ViewModels/TimerNodeHelper.h"
 #include "Insights/TimingProfiler/ViewModels/TimersViewColumnFactory.h"
 #include "Insights/TimingProfiler/ViewModels/TimingExporter.h"
+#include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
 #include "Insights/TimingProfiler/Widgets/STimersViewTooltip.h"
 #include "Insights/TimingProfiler/Widgets/STimerTableRow.h"
@@ -1739,6 +1740,12 @@ void STimersView::ApplyFiltering()
 void STimersView::HandleItemToStringArray(const FTimerNodePtr& FTimerNodePtr, TArray<FString>& OutSearchStrings) const
 {
 	OutSearchStrings.Add(FTimerNodePtr->GetDisplayName().ToString());
+
+	// A shortened name hides text worth searching for, such as a Verse timer's scope path.
+	if (FTimerNodePtr->IsDisplayNameShortened())
+	{
+		OutSearchStrings.Add(FTimerNodePtr->GetFullName().ToString());
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2921,6 +2928,8 @@ void STimersView::RebuildTree(bool bResync)
 				TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
 				TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
 
+				const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+
 				// Add nodes only for new timers.
 				for (uint32 TimerIndex = PreviousNodeCount; TimerIndex < TimerCount; ++TimerIndex)
 				{
@@ -2939,7 +2948,7 @@ void STimersView::RebuildTree(bool bResync)
 
 					FTimerNodePtr TimerNodePtr;
 					TStringBuilder<1024> StringBuilder;
-					if (FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames())
+					if (Settings.GetShowFormatInTimerNames())
 					{
 						TimingProfilerProvider->MakeTimerDisplayName(Timer, StringBuilder);
 					}
@@ -2948,7 +2957,14 @@ void STimersView::RebuildTree(bool bResync)
 						StringBuilder.Append(Timer.Name);
 					}
 
-					TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, *StringBuilder, Type, false);
+					const TCHAR* FullName = *StringBuilder;
+					FStringView DisplayName = StringBuilder.ToView();
+					if (Timer.Type == TraceServices::ETimingProfilerTimerType::VerseSampling)
+					{
+						DisplayName = GetVerseTimerDisplayName(DisplayName, Settings.GetVerseTimerNameDisplayMode());
+					}
+
+					TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, DisplayName, FullName, Type, false);
 
 					const bool bIsTimerAddedToGraphs =
 						(FrameTrack.IsValid() && FrameTrack->HasAnySeriesForTimer(Timer.Id)) ||
@@ -3746,8 +3762,10 @@ void STimersView::ContextMenu_ExportTimers_Execute() const
 	}
 
 	FTimingExporter Exporter(*Session.Get());
+	const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 	FTimingExporter::FExportTimersParams Params; // default
-	Params.bShowFormatInTimerNames = FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames();
+	Params.bShowFormatInTimerNames = Settings.GetShowFormatInTimerNames();
+	Params.VerseTimerNameDisplayMode = Settings.GetVerseTimerNameDisplayMode();
 
 	Exporter.ExportTimersAsText(*Filename, Params);
 }

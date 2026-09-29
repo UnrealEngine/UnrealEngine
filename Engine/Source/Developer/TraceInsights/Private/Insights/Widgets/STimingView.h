@@ -74,6 +74,7 @@ class FThreadTimingSharedState;
 class FTimingRegionsSharedState;
 class FFileActivitySharedState;
 class FUserAnnotationsTimingViewExtender;
+enum class EVerseTimerNameDisplayMode : uint8;
 
 class FTimeRulerTrack;
 class FTimeMarker;
@@ -388,6 +389,8 @@ public:
 
 	void HandleTrackVisibilityChanged();
 
+	void CreateVerseTimerNameModeMenu(FMenuBuilder& MenuBuilder);
+
 	bool IsOldGpu1TrackVisible() const;
 	bool IsOldGpu2TrackVisible() const;
 	bool IsAnyGpuTrackVisible() const;
@@ -546,6 +549,9 @@ protected:
 	void ChooseNextCpuThreadTrackColoringMode();
 	void SetCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
 	bool CheckCpuThreadTrackColoringMode(UE::Insights::ETimingEventsColoringMode Mode);
+
+	void SetVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
+	bool CheckVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
 
 	void ShowContextMenu(const FPointerEvent& MouseEvent);
 	void CreateTrackLocationMenu(FMenuBuilder& MenuBuilder, TSharedRef<FBaseTimingTrack> Track);

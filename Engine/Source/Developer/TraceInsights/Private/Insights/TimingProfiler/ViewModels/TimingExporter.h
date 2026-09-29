@@ -12,6 +12,9 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
+// TraceInsights
+#include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
+
 #include <limits>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -69,6 +72,11 @@ public:
 		 *  When enabled, the format will be appended to the timers static name for events with metadata specs.
 		 */
 		bool bShowFormatInTimerNames = true;
+
+		/**
+		 *  How much of a Verse timer's decorated name to export.
+		 */
+		EVerseTimerNameDisplayMode VerseTimerNameDisplayMode = EVerseTimerNameDisplayMode::Full;
 	};
 
 	struct FExportTimingEventsParams
@@ -155,6 +163,11 @@ public:
 		 *  When enabled, the format will be appended to the timers static name for events with metadata specs.
 		 */
 		bool bShowFormatInTimerNames = true;
+
+		/**
+		 *  How much of a Verse timer's decorated name to export.
+		 */
+		EVerseTimerNameDisplayMode VerseTimerNameDisplayMode = EVerseTimerNameDisplayMode::Full;
 	};
 
 	struct FExportCountersParams

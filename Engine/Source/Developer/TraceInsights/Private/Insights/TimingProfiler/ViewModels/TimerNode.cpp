@@ -62,9 +62,23 @@ FName MakeSafeFName(const TCHAR* InName)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FTimerNode::FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InType, bool bInIsGroup)
+static FText MakeFullNameText(FStringView InDisplayName, const TCHAR* InFullName)
+{
+	// Left empty when the display name already shows the whole name, so that a node only ever
+	// stores the name once.
+	if (InFullName == nullptr || InDisplayName.Equals(InFullName))
+	{
+		return FText();
+	}
+	return FText::FromString(InFullName);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FTimerNode::FTimerNode(uint32 InTimerId, FStringView InDisplayName, const TCHAR* InFullName, ETimerNodeType InType, bool bInIsGroup)
 	: FBaseTreeNode(bInIsGroup)
-	, DisplayName(FText::FromString(InName))
+	, DisplayName(FText::FromStringView(InDisplayName))
+	, FullName(MakeFullNameText(InDisplayName, InFullName))
 	, TimerId(InTimerId)
 	, MetaGroupName(InType == ETimerNodeType::GpuScope ? GetGpuScopeGroup() :
 					InType == ETimerNodeType::VerseSampling ? GetVerseSamplingGroup() :
@@ -73,7 +87,7 @@ FTimerNode::FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InT
 					NAME_None)
 	, Type(InType)
 {
-	uint32 Color32 = FTimingEvent::ComputeEventColor(InName);
+	uint32 Color32 = FTimingEvent::ComputeEventColor(InFullName);
 	Color.R = ((Color32 >> 16) & 0xFF) / 255.0f;
 	Color.G = ((Color32 >>  8) & 0xFF) / 255.0f;
 	Color.B = ((Color32      ) & 0xFF) / 255.0f;
