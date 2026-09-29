@@ -3,6 +3,7 @@
 #pragma  once
 
 #include "SubobjectDataAdapterBase.h"
+#include "Containers/Set.h"
 #include "DataStorage/Handles.h" // UE::Editor::DataStorage::RowHandle
 #include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"

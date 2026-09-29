@@ -19,6 +19,7 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "Editor.h"
+#include "EditorModeManager.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -1146,7 +1147,11 @@ void FEntityEditorModule::RegisterGizmoCustomization()
 		ViewportClientsWithGizmoCustomization.Add(ViewportClient, &bAlreadyInSet);
 		if (!bAlreadyInSet)
 		{
-			ViewportClient->RegisterInterfaceCustomizationByTypeName(UE::EntityTypedElementSupport::NAME_Entity, MakeUnique<FEntityElementEditorViewportInteractionCustomization>());
+			TUniquePtr<FEntityElementEditorViewportInteractionCustomization> Customization = MakeUnique<FEntityElementEditorViewportInteractionCustomization>();
+			// Note that our callback happens before the viewport client is fully initialized. But ModeTools should be set (from constructor).
+			const FEditorModeTools* ModeTools = ViewportClient->GetModeTools();
+			Customization->SetToolkitHost(ensure(ModeTools) ? ModeTools->GetToolkitHost().Get() : GLevelEditorModeTools().GetToolkitHost().Get());
+			ViewportClient->RegisterInterfaceCustomizationByTypeName(UE::EntityTypedElementSupport::NAME_Entity, MoveTemp(Customization));
 		}
 	}
 }

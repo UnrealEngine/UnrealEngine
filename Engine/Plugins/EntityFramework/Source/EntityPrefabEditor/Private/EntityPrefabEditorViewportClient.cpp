@@ -18,7 +18,6 @@
 #include "EngineUtils.h"
 #include "HitProxies.h"
 #include "LevelEntity.h"
-#include "MouseDeltaTracker.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Actor/ActorElementEditorViewportInteractionCustomization.h"
 #include "Elements/Component/ComponentElementEditorViewportInteractionCustomization.h"
@@ -375,6 +374,7 @@ void FEntityPrefabEditorViewportClient::TrackingStarted(const struct FInputEvent
 {
 	auto BeginGizmoManipulation = [this]()
 	{
+		bHasAppliedGizmoDelta = false;
 		ViewportInteraction->BeginGizmoManipulation(
 			ModeTools->GetEditorSelectionSet()->GetNormalizedSelection(
 				EntityPrefabEditorViewportClientLocals::MakeNormalizationOptionsForTransform(AssetEditorToolkit)),
@@ -409,14 +409,16 @@ void FEntityPrefabEditorViewportClient::TrackingStarted(const struct FInputEvent
 
 void FEntityPrefabEditorViewportClient::TrackingStopped()
 {
-	const bool bDidMoved = MouseDeltaTracker->HasReceivedDelta();
+	const bool bDidMove = bHasAppliedGizmoDelta;
+	bHasAppliedGizmoDelta = false;
 
-	auto EndGizmoManipulation = [this]()
+	auto EndGizmoManipulation = [this, bDidMove]()
 	{
 		ViewportInteraction->EndGizmoManipulation(
 			ModeTools->GetEditorSelectionSet()->GetNormalizedSelection(
 				EntityPrefabEditorViewportClientLocals::MakeNormalizationOptionsForTransform(AssetEditorToolkit)),
-			GetWidgetMode(), ETypedElementViewportInteractionGizmoManipulationType::Drag);
+			GetWidgetMode(),
+			bDidMove ? ETypedElementViewportInteractionGizmoManipulationType::Drag : ETypedElementViewportInteractionGizmoManipulationType::Click);
 	};
 
 	if (EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit))
@@ -432,7 +434,7 @@ void FEntityPrefabEditorViewportClient::TrackingStopped()
 		EndTransaction();
 	}
 
-	if (bDidMoved)
+	if (bDidMove)
 	{
 		RedrawAllViewportsIntoThisScene();
 	}
@@ -482,6 +484,11 @@ bool FEntityPrefabEditorViewportClient::InputWidgetDelta(FViewport* InViewport, 
 		FSnappingUtils::SnapPointToGrid(AdjustedTransform, FVector::ZeroVector);
 
 		ModifiedDeltaTransform.SetTranslationAndScale3D(AdjustedTransform, AdjustedScale);
+	}
+
+	if (!ModifiedDeltaTransform.GetTranslation().IsZero() || !ModifiedDeltaTransform.Rotator().IsZero() || !ModifiedDeltaTransform.GetScale3D().IsZero())
+	{
+		bHasAppliedGizmoDelta = true;
 	}
 
 	ModeTools->PivotLocation += ModifiedDeltaTransform.GetLocation();

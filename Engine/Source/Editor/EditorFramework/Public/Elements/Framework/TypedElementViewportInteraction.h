@@ -130,8 +130,8 @@ public:
 	UE_API void EndGizmoManipulation(FTypedElementListConstRef InElementsToMove, const UE::Widget::EWidgetMode InWidgetMode, const ETypedElementViewportInteractionGizmoManipulationType InManipulationType);
 
 	/**
-	 * Apply the given delta to the specified element.
-	 * This performs a similar operation to an in-flight gizmo manipulation, but without any pre/post-change notification.
+	 * Apply the given delta to the specified element. Currently this behaves the same as a single-element version of
+	 * UpdateGizmoManipulation, so it should be placed between Begin/EndGizmoManipulation to ensure complete updates.
 	 */
 	UE_API void ApplyDeltaToElement(const FTypedElementHandle& InElementHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform);
 

@@ -6074,8 +6074,7 @@ bool FLevelEditorViewportClient::EndTransform(const FGizmoState& InState)
 		TrackingTransaction.TransCount--;
 	}
 
-	// TODO ensure that the gizmo actually moved
-	const bool bDidMove = bDidAnythingActuallyChange;
+	const bool bDidMove = bDidAnythingActuallyChange && TrackingTransaction.IsActive();
 	const FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
 
 	if (bHasBegunGizmoManipulation)

@@ -78,4 +78,7 @@ private:
 
 	/** True if currently using the transform widget */
 	bool bIsManipulating = false;
+
+	/** True if the gizmo applied a non-zero delta since gizmo manipulation began. */
+	bool bHasAppliedGizmoDelta = false;
 };

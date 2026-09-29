@@ -1282,10 +1282,11 @@ void FEntityElementEditorViewportInteractionCustomization::GizmoManipulationDelt
 		TransformComponent->Modify();
 	}
 
-	FTransform ElementWorldTransform = ApplyGizmoDeltaTransform(TransformComponent->GetGlobalFTransform(), InDeltaTransform, InPivotLocation);
+	const FTransform StartTransform = TransformComponent->GetGlobalFTransform();
+	const FTransform ElementWorldTransform = ApplyGizmoDeltaTransform(StartTransform, InDeltaTransform, InPivotLocation);
 
 	// Only override the elements of the transform that actually changed
-	const ETransformElements ChangedElements = GetChangedTransformElements(TransformComponent->GetGlobalFTransform(), ElementWorldTransform);
+	const ETransformElements ChangedElements = GetChangedTransformElements(StartTransform, ElementWorldTransform);
 	if (ChangedElements != ETransformElements::None)
 	{
 		// Avoid reinitialization, which will happen in GizmoManipulationStopped via NotifyTransformEditComplete
