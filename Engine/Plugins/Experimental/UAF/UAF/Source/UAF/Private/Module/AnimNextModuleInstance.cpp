@@ -315,8 +315,23 @@ void FAnimNextModuleInstance::RemoveAllTickDependencies()
 
 	check(IsInGameThread());
 
+	const UUAFSystem* System = GetSystem();
 	for (FModuleEventTickFunction& TickFunction : TickFunctions)
 	{
+		// Dependencies must unregister while the tick function is still alive, otherwise they keep a dangling prerequisite
+		if (System != nullptr)
+		{
+			for (const TInstancedStruct<FRigVMTrait_ModuleEventDependency>& DependencyInstance : System->Dependencies)
+			{
+				const FRigVMTrait_ModuleEventDependency* Dependency = DependencyInstance.GetPtr<FRigVMTrait_ModuleEventDependency>();
+				if (Dependency != nullptr && Dependency->EventName == TickFunction.Event.GetEventName())
+				{
+					FModuleDependencyContext ModuleDependencyContext(Object, TickFunction);
+					Dependency->OnRemoveDependency(ModuleDependencyContext);
+				}
+			}
+		}
+
 		TickFunction.RemoveAllExternalSubsequents();
 	}
 }
