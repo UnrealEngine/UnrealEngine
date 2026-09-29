@@ -189,6 +189,59 @@ namespace Chaos::Tests
 			}
 		};
 
+		// Two box particles with a box/box collision constraint. Box 1 is the lower box, box 0 the one that moves.
+		class FBoxBoxManifoldCacheTestScene
+		{
+		public:
+			explicit FBoxBoxManifoldCacheTestScene(const FVec3& BoxHalfExtents)
+				: Particles(UniqueIndices)
+			{
+				BoxImplicit0 = MakeImplicitObjectPtr<TBox<FReal, 3>>(-BoxHalfExtents, BoxHalfExtents);
+				BoxImplicit1 = MakeImplicitObjectPtr<TBox<FReal, 3>>(-BoxHalfExtents, BoxHalfExtents);
+				ParticleHandles = Particles.CreateDynamicParticles(2);
+				ParticleHandles[0]->SetGeometry(BoxImplicit0);
+				ParticleHandles[1]->SetGeometry(BoxImplicit1);
+			}
+
+			// Create the constraint with both shapes on the same retention override and enable manifold caching.
+			// Whether a box/box constraint takes the cache depends on "p.Chaos.Collision.ManifoldCache.BoxBox".
+			void MakeConstraint(const FReal CullDistance, const FRealSingle RetentionOverride)
+			{
+				ParticleHandles[0]->ShapeInstances()[0]->SetManifoldCacheRetentionOverride(RetentionOverride);
+				ParticleHandles[1]->ShapeInstances()[0]->SetManifoldCacheRetentionOverride(RetentionOverride);
+
+				const bool bUseManifold = true;
+				Constraint = FPBDCollisionConstraint();
+				FPBDCollisionConstraint::Make(
+					ParticleHandles[0], BoxImplicit0, ParticleHandles[0]->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+					ParticleHandles[1], BoxImplicit1, ParticleHandles[1]->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+					CullDistance, bUseManifold, EContactShapesType::BoxBox, Constraint);
+				Constraint.InitManifoldCache(RetentionScale);
+			}
+
+			// One tick where hand-built candidates stand in for the narrow phase output
+			void StepWithCandidates(const FRigidTransform3& Box0Transform, const FRigidTransform3& Box1Transform, const TArrayView<const FContactPoint>& Candidates)
+			{
+				Constraint.SetShapeWorldTransforms(Box0Transform, Box1Transform);
+				Constraint.SetOneShotManifoldContacts(Candidates);
+				Constraint.UpdateManifoldCache();
+			}
+
+			// One tick where the narrow phase is skipped for the pair: cache maintenance still runs on the current transforms
+			void StepWithoutNarrowPhase(const FRigidTransform3& Box0Transform, const FRigidTransform3& Box1Transform)
+			{
+				Constraint.SetShapeWorldTransforms(Box0Transform, Box1Transform);
+				Constraint.UpdateManifoldCache();
+			}
+
+			FParticleUniqueIndicesMultithreaded UniqueIndices;
+			FPBDRigidsSOAs Particles;
+			TArray<FPBDRigidParticleHandle*> ParticleHandles;
+			FImplicitObjectPtr BoxImplicit0;
+			FImplicitObjectPtr BoxImplicit1;
+			FPBDCollisionConstraint Constraint;
+		};
+
 		// The scene's single constraint, whether or not it was active on the last tick
 		const FPBDCollisionConstraint* FindConstraintIncludingExpired(FPBDCollisionConstraints& Collisions)
 		{
@@ -1042,7 +1095,8 @@ namespace Chaos::Tests
 			CHECK_THAT(Scene.Constraint.GetManifoldCacheRetentionThreshold(), Catch::Matchers::WithinAbs(OverriddenRetentionScale * HalfAabbDiagonal(FVec3(2.0 * SphereRadius)), Tolerance));
 		}
 
-		// Unsupported pair types do not enable manifold caching (for now we support sphere pairs only)
+		// Unsupported pair types do not enable manifold caching. Box/box pairs are opt-in through
+		// "p.Chaos.Collision.ManifoldCache.BoxBox" (see the box/box tests below) and stay out by default
 		SECTION("Unsupported pair type")
 		{
 			FParticleUniqueIndicesMultithreaded UniqueIndices;
@@ -1131,5 +1185,128 @@ namespace Chaos::Tests
 			const FRealSingle Threshold = ComputeRetentionThreshold(InstancedSphere, Box, 0, LargePartnerOverride);
 			CHECK_THAT(Threshold, Catch::Matchers::WithinAbs(RetentionScale * HalfAabbDiagonal(FVec3(2.0 * EffectiveRadius)), Tolerance));
 		}
+	}
+
+	// Box/box pairs join the cache only when "p.Chaos.Collision.ManifoldCache.BoxBox" is set. The pair threshold
+	// follows the same override rule as any other pair.
+	TEST_CASE("ManifoldCache - Box/box pairs are cached only with the BoxBox cvar", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+
+		const bool bBoxBoxEnabled = GENERATE(false, true);
+		CAPTURE(bBoxBoxEnabled);
+		FScopedCVar<bool> BoxBoxScope(TEXT("p.Chaos.Collision.ManifoldCache.BoxBox"), bBoxBoxEnabled);
+
+		const FRealSingle RetentionOverride = 6.5f;
+		FBoxBoxManifoldCacheTestScene Scene(FVec3(100, 100, 100));
+		Scene.MakeConstraint(7.0, RetentionOverride);
+
+		CHECK(Scene.Constraint.GetUseManifoldCache() == bBoxBoxEnabled);
+		if (bBoxBoxEnabled)
+		{
+			CHECK_THAT(Scene.Constraint.GetManifoldCacheRetentionThreshold(), Catch::Matchers::WithinAbs(RetentionOverride, Tolerance));
+		}
+	}
+
+	// A box/box candidate is admitted only while it penetrates. A separated candidate inside the threshold neither
+	// creates a point nor overwrites a cached one. The candidates are hand-built, so their Phi is what is tested; the
+	// transforms keep the two boxes overlapping throughout.
+	TEST_CASE("ManifoldCache - Box/box admits penetrating candidates only", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+		FScopedCVar<bool> BoxBoxScope(TEXT("p.Chaos.Collision.ManifoldCache.BoxBox"), true);
+
+		FBoxBoxManifoldCacheTestScene Scene(FVec3(100, 100, 100));
+		Scene.MakeConstraint(7.0, 5.0f);
+
+		// Box 1 with its top face on z = 0, box 0 sunk 1 cm into it
+		const FRigidTransform3 Box1Transform(FVec3(0, 0, -100), FRotation3::FromIdentity());
+		const FRigidTransform3 Box0Transform(FVec3(0, 0, 99), FRotation3::FromIdentity());
+		const FVec3 Normal = FVec3(0, 0, 1);
+
+		// Separated by 1 cm: inside the threshold, not admitted
+		const FContactPoint Separated[] = { MakeCandidate(FVec3(0, 0, -100), FVec3(0, 0, 100), Normal, 1.0) };
+		Scene.StepWithCandidates(Box0Transform, Box1Transform, Separated);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+
+		// Penetrating by 1 cm: created
+		const FContactPoint Penetrating[] = { MakeCandidate(FVec3(0, 0, -100), FVec3(0, 0, 100), Normal, -1.0) };
+		Scene.StepWithCandidates(Box0Transform, Box1Transform, Penetrating);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// A separated candidate 2 cm away, inside the match radius, leaves the cached point where it is
+		const FContactPoint SeparatedNearby[] = { MakeCandidate(FVec3(2, 0, -100), FVec3(2, 0, 100), Normal, 1.0) };
+		Scene.StepWithCandidates(Box0Transform, Box1Transform, SeparatedNearby);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(0.0f, Tolerance));
+
+		// A penetrating candidate at the same place overwrites it
+		const FContactPoint PenetratingNearby[] = { MakeCandidate(FVec3(2, 0, -100), FVec3(2, 0, 100), Normal, -1.0) };
+		Scene.StepWithCandidates(Box0Transform, Box1Transform, PenetratingNearby);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(2.0f, Tolerance));
+	}
+
+	// A box/box pair gives up its whole cache as soon as the two shapes' bounds stop overlapping, even though the
+	// point is still inside the retention threshold. Touching bounds count as overlapping.
+	TEST_CASE("ManifoldCache - Box/box releases the cache when the bounds stop overlapping", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+		FScopedCVar<bool> BoxBoxScope(TEXT("p.Chaos.Collision.ManifoldCache.BoxBox"), true);
+
+		FBoxBoxManifoldCacheTestScene Scene(FVec3(100, 100, 100));
+		Scene.MakeConstraint(7.0, 5.0f);
+
+		const FRigidTransform3 Box1Transform(FVec3(0, 0, -100), FRotation3::FromIdentity());
+		const FContactPoint Penetrating[] = { MakeCandidate(FVec3(0, 0, -100), FVec3(0, 0, 100), FVec3(0, 0, 1), -1.0) };
+		Scene.StepWithCandidates(FRigidTransform3(FVec3(0, 0, 99), FRotation3::FromIdentity()), Box1Transform, Penetrating);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// Faces touching: the bounds still overlap and the point is retained at zero separation
+		Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(0, 0, 100), FRotation3::FromIdentity()), Box1Transform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 1);
+
+		// A 2 cm gap: separation 2 is inside the threshold of 5, but the bounds no longer overlap
+		Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(0, 0, 102), FRotation3::FromIdentity()), Box1Transform);
+		CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+	}
+
+	// When a box/box point drops, the last point moves into its slot and the points in between keep their index,
+	// which is the order the solver visits them in. Three points A, B, C; box 0 tilts about C so only A separates.
+	TEST_CASE("ManifoldCache - Box/box drop moves the last point into the freed slot", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		using namespace Chaos::LowLevelTest;
+		FScopedCVar<bool> BoxBoxScope(TEXT("p.Chaos.Collision.ManifoldCache.BoxBox"), true);
+
+		FBoxBoxManifoldCacheTestScene Scene(FVec3(100, 100, 100));
+		Scene.MakeConstraint(7.0, 5.0f);
+
+		const FRigidTransform3 Box1Transform(FVec3(0, 0, -100), FRotation3::FromIdentity());
+		const FRigidTransform3 FlatTransform(FVec3(0, 0, 99), FRotation3::FromIdentity());
+		const FVec3 Normal = FVec3(0, 0, 1);
+
+		// Anchors further apart than the match radius, so each candidate takes its own slot in candidate order
+		const FContactPoint Candidates[] =
+		{
+			MakeCandidate(FVec3(80, 0, -100), FVec3(80, 0, 100), Normal, -1.0),	// A
+			MakeCandidate(FVec3(10, 0, -100), FVec3(10, 0, 100), Normal, -1.0),	// B
+			MakeCandidate(FVec3(0, 0, -100), FVec3(0, 0, 100), Normal, -1.0),	// C
+		};
+		Scene.StepWithCandidates(FlatTransform, Box1Transform, Candidates);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 3);
+
+		// Tilt box 0 about the y axis through C's anchor: a point x cm out rises by x * sin(angle). A rises 8 cm to a
+		// separation of 7, past the threshold; B rises 1 cm; C stays. Only A drops.
+		const FReal SinAngle = 0.1;
+		const FRotation3 Tilt = FRotation3::FromAxisAngle(FVec3(0, 1, 0), -FMath::Asin(SinAngle));
+		const FVec3 AnchorCWorld(0, 0, -1);
+		const FVec3 AnchorCLocal(0, 0, -100);
+		const FRigidTransform3 TiltedTransform(AnchorCWorld - Tilt.RotateVector(AnchorCLocal), Tilt);
+		Scene.StepWithoutNarrowPhase(TiltedTransform, Box1Transform);
+
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+		// C took A's slot, B kept its own
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(0.0f, Tolerance));
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[1].ContactPoint.ShapeContactPoints[0].X, Catch::Matchers::WithinAbs(10.0f, Tolerance));
 	}
 } // namespace Chaos::Tests

@@ -22,6 +22,7 @@ namespace Chaos
 	{
 		extern FRealSingle CCDEnableThresholdBoundsScale;
 		extern FRealSingle CCDAllowedDepthBoundsScale;
+		extern bool bChaosCollisionManifoldCacheBoxBox;
 	}
 
 	extern bool bChaos_Collision_EnableManifoldGJKInject;
@@ -831,13 +832,19 @@ namespace Chaos
 			return;
 		}
 
-		// for now only support sphere interactions
+		// Sphere interactions, and box/box when enabled
 		switch (ShapesType)
 		{
 		case EContactShapesType::SphereSphere:
 		case EContactShapesType::SphereBox:
 		case EContactShapesType::SphereConvex:
 		case EContactShapesType::SpherePlane:
+			break;
+		case EContactShapesType::BoxBox:
+			if (!CVars::bChaosCollisionManifoldCacheBoxBox)
+			{
+				return;
+			}
 			break;
 		default:
 			return;
@@ -900,6 +907,13 @@ namespace Chaos
 		// Admitting it would either exceed the point cap or evict a retained point for a contact that
 		// the next call to UpdateManifoldCache would drop again.
 		if (ContactPoint.Phi > Threshold)
+		{
+			return false;
+		}
+
+		// A box/box point is created only while it penetrates. A separated candidate neither creates a point nor
+		// overwrites a cached one; a cached point lives out to the threshold on its own.
+		if ((ShapesType == EContactShapesType::BoxBox) && (ContactPoint.Phi > 0))
 		{
 			return false;
 		}
@@ -1022,8 +1036,48 @@ namespace Chaos
 			return;
 		}
 
+		// A box/box pair gives up its whole cache the moment the two shapes' bounds stop overlapping, threshold or not.
+		if ((ShapesType == EContactShapesType::BoxBox) && (Implicit[0] != nullptr) && (Implicit[1] != nullptr) && Implicit[0]->HasBoundingBox() && Implicit[1]->HasBoundingBox())
+		{
+			const FAABB3 Bounds0 = Implicit[0]->CalculateTransformedBounds(ShapeWorldTransforms[0]);
+			const FAABB3 Bounds1 = Implicit[1]->CalculateTransformedBounds(ShapeWorldTransforms[1]);
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				if ((Bounds0.Min()[Axis] > Bounds1.Max()[Axis]) || (Bounds1.Min()[Axis] > Bounds0.Max()[Axis]))
+				{
+					ForceResetActiveManifoldContacts();
+					return;
+				}
+			}
+		}
+
 		const FRealSingle Threshold = ManifoldCacheRetentionThreshold;
 		const FRealSingle ThresholdSq = Threshold * Threshold;
+
+		// A box/box drop walks from the end and lets the last point take the freed slot, so the slot order left behind
+		// is the one a separating-axis box test keeps. The refresh below then finds nothing left to drop.
+		if (ShapesType == EContactShapesType::BoxBox)
+		{
+			for (int32 PointIndex = ManifoldPoints.Num() - 1; PointIndex >= 0; --PointIndex)
+			{
+				const FVec3f WorldNormal = GetManifoldPointCacheNormal(PointIndex);
+				if (WorldNormal.IsZero())
+				{
+					continue;
+				}
+				const FManifoldPoint& ManifoldPoint = ManifoldPoints[PointIndex];
+				const FVec3 WorldContact0 = FVec3(ShapeWorldTransforms[0].TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[0])));
+				const FVec3 WorldContact1 = FVec3(ShapeWorldTransforms[1].TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[1])));
+				const FVec3 WorldContactDelta = WorldContact0 - WorldContact1;
+				const FReal Separation = FVec3::DotProduct(WorldContactDelta, WorldNormal);
+				const FVec3 LateralDelta = WorldContactDelta - Separation * WorldNormal;
+				if ((Separation > Threshold) || (LateralDelta.SizeSquared() > ThresholdSq))
+				{
+					ManifoldPoints.RemoveAtSwap(PointIndex);
+					ManifoldPointCacheNormals.RemoveAtSwap(PointIndex, EAllowShrinking::No);
+				}
+			}
+		}
 
 		// Reset closest manifold point index here and recompute it below during cache update.
 		ClosestManifoldPointIndex = INDEX_NONE;

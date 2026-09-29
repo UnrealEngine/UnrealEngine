@@ -433,6 +433,11 @@ namespace Chaos
 		FRealSingle ChaosCollisionManifoldCacheRetentionScale = 0.02f;
 		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheRetentionScale(TEXT("p.Chaos.Collision.ManifoldCache.RetentionScale"), ChaosCollisionManifoldCacheRetentionScale, TEXT("Cached contact manifolds: unitless scale applied to a shape's size metric to derive the retention threshold when no per-shape override is set. Default 0.02."), OnCollisionConfigCVarChanged);
 
+		// Box/box pairs join cached manifold mode. A box/box candidate is admitted only while it penetrates, and the pair's
+		// cache is released as soon as the two shapes' bounds stop overlapping (see FPBDCollisionConstraint::UpdateManifoldCache).
+		bool bChaosCollisionManifoldCacheBoxBox = false;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheBoxBox(TEXT("p.Chaos.Collision.ManifoldCache.BoxBox"), bChaosCollisionManifoldCacheBoxBox, TEXT("Cached contact manifolds: also cache box/box pairs. A box/box candidate is admitted only while penetrating, and the pair's cache is released when the two shapes' bounds stop overlapping. Requires p.Chaos.Collision.ManifoldCache.Enabled."), OnCollisionConfigCVarChanged);
+
 		// Joint cvars
 		float ChaosSolverJointMinSolverStiffness = 1.0f;
 		float ChaosSolverJointMaxSolverStiffness = 1.0f;
