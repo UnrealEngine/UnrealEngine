@@ -42,7 +42,7 @@ void USubtitlesAudioSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-bool USubtitlesAudioSubsystem::IsNewSubtitleSystemEnabled()
+bool USubtitlesAudioSubsystem::IsHandlingDialogueWaveSubtitleProperty()
 {
 	static const IConsoleVariable* CVarUseNewSubtitles = IConsoleManager::Get().FindConsoleVariable(TEXT("au.UseNewSubtitles"));
 	return CVarUseNewSubtitles && CVarUseNewSubtitles->GetBool();
@@ -54,23 +54,26 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundStartedPlaying(FActiveSound& Act
 
 	if (IsValid(Sound))
 	{
-		if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
+		if (ActiveSound.bHandleSubtitles)
 		{
-			for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
+			if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
 			{
-				const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
-				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ Subtitle }, bUseDurationProperty ? ESubtitleTiming::InternallyTimed : ESubtitleTiming::ExternallyTimed);
+				for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
+				{
+					const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
+					FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ Subtitle }, bUseDurationProperty ? ESubtitleTiming::InternallyTimed : ESubtitleTiming::ExternallyTimed);
+				}
 			}
-		}
 
-		// Handle DialogueWaves played directly here.
-		// DialogueWaves inside SoundCues are handled via the OnDialogueSoundWaveProxyParsed delegate (see SoundNodeDialoguePlayer::ParseNodes).
-		if (IsNewSubtitleSystemEnabled() && ActiveSound.bHandleSubtitles)
-		{
-			const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(Sound);
-			if (IsValid(DialogueWave))
+			// Handle DialogueWaves played directly here.
+			// DialogueWaves inside SoundCues are handled via the OnDialogueSoundWaveProxyParsed delegate (see SoundNodeDialoguePlayer::ParseNodes).
+			if (IsHandlingDialogueWaveSubtitleProperty())
 			{
-				QueueSubtitleFromDialogueWaveProxy(DialogueWave, ActiveSound);
+				const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(Sound);
+				if (IsValid(DialogueWave))
+				{
+					QueueSubtitleFromDialogueWaveProxy(DialogueWave, ActiveSound);
+				}
 			}
 		}
 
@@ -80,11 +83,6 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundStartedPlaying(FActiveSound& Act
 
 void USubtitlesAudioSubsystem::TryWatchMetaSound(const FActiveSound& ActiveSound)
 {
-	if (!IsNewSubtitleSystemEnabled())
-	{
-		return;
-	}
-
 	// MetaSounds played from inside a SoundCue are not supported: GetSound() would be the cue, and their wave
 	// instance hash is neither zero nor derivable here.
 	UMetaSoundSource* Source = Cast<UMetaSoundSource>(ActiveSound.GetSound());
@@ -339,36 +337,38 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundDeleting(const FActiveSound& Act
 
 	if (IsValid(Sound))
 	{
-		if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
+		// While bHandleSubtitles can be changed, it's only set when the sound starts playing (only set in UAudioComponent::PlayInternal() ), so it needs to be checked for both starts and stops.
+		if (ActiveSound.bHandleSubtitles)
 		{
-			for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
+			if (const USubtitleReferenceAssetUserData* SubtitleUserData = Cast<USubtitleReferenceAssetUserData>(Sound->GetAssetUserDataOfClass(USubtitleReferenceAssetUserData::StaticClass())))
 			{
-				const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
-				// If not using sound duration, subtitles continue to play instead of stopping:
-				// Their duration is completely decoupled from the sound's.
-
-				// ...but if Using the sound's duration: Stop All subtitles.
-				if (!bUseDurationProperty)
+				for (const FSubtitleAssetData& Subtitle : SubtitleUserData->GetSubtitles())
 				{
-					FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
+					const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
+					
+					// If using the sound's duration, the subtitles will stop on their own. If not, stop them here.
+					if (!bUseDurationProperty)
+					{
+						FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
+					}
 				}
 			}
-		}
 
-		if (IsNewSubtitleSystemEnabled() && ActiveSound.bHandleSubtitles)
-		{
-			const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(Sound);
-			if (IsValid(DialogueWave))
+			if (IsHandlingDialogueWaveSubtitleProperty())
 			{
-				StopSubtitleFromDialogueWaveProxy(DialogueWave, ActiveSound);
-			}
-			else if (TArray<FSubtitleAssetData>* Subtitles = QueuedSubtitlesByPlayOrder.Find(PlayOrder))
-			{
-				for (const FSubtitleAssetData& Subtitle : *Subtitles)
+				const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(Sound);
+				if (IsValid(DialogueWave))
 				{
-					FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
+					StopSubtitleFromDialogueWaveProxy(DialogueWave, ActiveSound);
 				}
-				QueuedSubtitlesByPlayOrder.Remove(PlayOrder);
+				else if (TArray<FSubtitleAssetData>* Subtitles = QueuedSubtitlesByPlayOrder.Find(PlayOrder))
+				{
+					for (const FSubtitleAssetData& Subtitle : *Subtitles)
+					{
+						FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
+					}
+					QueuedSubtitlesByPlayOrder.Remove(PlayOrder);
+				}
 			}
 		}
 	}
@@ -397,11 +397,6 @@ void USubtitlesAudioSubsystem::OnDialogueSoundWaveProxyParsed(const FActiveSound
 void USubtitlesAudioSubsystem::QueueSubtitleFromParsedSoundWaveProxy(const FText Text, const float Priority, const float Duration, const float StartOffset, const uint32 PlayOrder)
 {
 	// Called from the audio thread, executed on game thread: fired synchronously from Broadcast inside SoundNodeDialoguePlayer::ParseNodes.
-	if (!IsNewSubtitleSystemEnabled())
-	{
-		return;
-	}
-
 	FSubtitleAssetData SubtitleCue;
 	SubtitleCue.Text = Text;
 	SubtitleCue.Priority = Priority;

@@ -99,8 +99,8 @@ private:
 	// Game thread: an already-loaded SoundWave's subtitles. Empty if it isn't loaded or has no subtitle data.
 	static TArray<FSubtitleAssetData> FindSubtitlesForWave(const Metasound::FWaveAsset& Wave);
 
-	// Whether the new subtitle system is enabled at all.
-	static bool IsNewSubtitleSystemEnabled();
+	// Whether the dialogue waves should use this system instead of the legacy one.
+	static bool IsHandlingDialogueWaveSubtitleProperty();
 
 	// Tracks which subtitle data is queued for each active sound. PlayOrder, the key, is monotonically incremented by FActiveSound and is thus unique.
 	// Used later by NotifyActiveSoundDeleting for stopping the associated subtitles.
