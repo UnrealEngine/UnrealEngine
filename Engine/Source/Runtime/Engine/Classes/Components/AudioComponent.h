@@ -980,6 +980,10 @@ private:
 	{
 		EBusSendType BusSendType = EBusSendType::PreEffect;
 		FSoundSourceBusSendInfo BusSendInfo;
+
+		/** Weak copies of the buses in BusSendInfo, so a bus destroyed before the next Play can be detected instead of used. */
+		TWeakObjectPtr<USoundSourceBus> WeakSoundSourceBus;
+		TWeakObjectPtr<UAudioBus> WeakAudioBus;
 	};
 
 	TArray<FPendingSourceBusSendInfo> PendingBusSends;
