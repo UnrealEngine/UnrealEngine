@@ -156,6 +156,16 @@ static TAutoConsoleVariable<bool> CVarOcclusionHistoryIdCache(
 	ECVF_RenderThreadSafe
 );
 
+static int32 GOcclusionFeedbackUntestedAsIndefinite = 0;
+static FAutoConsoleVariableRef CVarOcclusionFeedbackUntestedAsIndefinite(
+	TEXT("r.OcclusionFeedback.UntestedAsIndefinite"),
+	GOcclusionFeedbackUntestedAsIndefinite,
+	TEXT("A primitive without a real verdict in the latest readback (new, returning, or readback not caught up yet)\n")
+	TEXT("reuses its previous visible verdict or stays indefinite, instead of being treated as definitely unoccluded.\n")
+	TEXT("Avoids refreshing components' LastRenderTime (and the game thread ticking keyed on it) before the first real occlusion result.\n"),
+	ECVF_RenderThreadSafe
+);
+
 static int32 GVisualizeOccludedPrimitives = 0;
 static FAutoConsoleVariableRef CVarVisualizeOccludedPrimitives(
 	TEXT("r.VisualizeOccludedPrimitives"),
@@ -3011,7 +3021,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			{
 				if (bUseOcclusionFeedback)
 				{
-					if (FeedbackVisibleTestPeriod > 1)
+					if (FeedbackVisibleTestPeriod > 1 || GOcclusionFeedbackUntestedAsIndefinite)
 					{
 						// Validate if the snapshot holds a real result for this primitive.
 						const uint32 SnapshotFrame = OcclusionFeedback.GetResultsFrameCounter();
