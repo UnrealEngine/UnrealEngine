@@ -1,0 +1,111 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MeshPartitionChannel.h" // MeshPartition::FChannelName
+#include "MeshPartitionModifierComponent.h"
+#include "Modifiers/MeshPartitionPCGVertexModifierBPInterface.h"
+#include "BoxTypes.h"
+
+#include "MeshPartitionPCGVertexModifier.generated.h"
+
+class UPCGComponent;
+class UPCGGraphInstance;
+
+namespace UE::MeshPartition
+{
+
+UENUM(BlueprintType, Meta = (DisplayName = "Mesh Partition PCG Vertex Modifier Bounds Type"))
+enum class EPCGVertexModifierBoundsType : uint8
+{
+	Box,
+	Cylinder,
+
+	// Could have this, but seems not worth it particularly due to ambiguity in clamping
+	//Sphere,
+};
+
+
+/**
+* A modifier that uses a PCG graph to transform the points. Does not support topology changes, only position, weight, or
+*  source UV changes.
+*/
+UCLASS(MinimalAPI, meta=(BlueprintSpawnableComponent, DisplayName = "Mesh Partition PCG Vertex Modifier", MegaMeshClassVersion = "1"))
+class UPCGVertexModifier : public MeshPartition::UModifierComponent,
+	public MeshPartition::IPCGVertexModifierBPInterface
+{
+	GENERATED_BODY()
+	
+public:
+	UPCGVertexModifier();
+
+	// UObject
+	void Serialize(FArchive& Ar);
+
+	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
+	UPCGGraphInstance* GetPCGGraphInstance();
+
+	/** Changes the bounds type to a box and sets the dimensions. */
+	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
+	void SetBoundsBox(const FVector& BoxDimensions);
+
+	/** Changes the bounds type to a cylinder and sets the dimensions. */
+	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
+	void SetBoundsCylinder(double Radius, double Height);
+
+	// MeshPartition::UModifierComponent
+	virtual TArray<FBox> ComputeBounds() const override;
+	virtual bool IsContiguous() const override { return bIsContiguous; }
+	virtual TSharedPtr<const UE::MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const override;
+	virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
+	virtual FGuid GetCodeVersionKey() const override;
+
+	// AActorComponent
+	virtual void DestroyComponent(bool bPromoteChildren = false) override;
+
+protected:
+	virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencyContext) const override;
+
+private:
+	Geometry::FAxisAlignedBox3d GetWorldBounds() const;
+
+	TArray<MeshPartition::FChannelName> GetUsedWeightChannelNames() const;
+	TArray<int32> GetUsedUVChannelIndices() const;
+
+	//~ If this is cleared by the user, there doesn't seem to be a good way to get it back...
+	//~ TODO: Would be nice to just expose the graph and nothing else.
+	UPROPERTY(EditAnywhere, Category = PCG, NoClear, meta = (NoResetToDefault))
+	TObjectPtr<UPCGComponent> PCGComponent;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (GetOptions = "GetMegaMeshDefinitionChannels"))
+	TArray<MeshPartition::FChannelName> WeightChannelNames;
+
+	/* Source UV channel indices. Each channel is provided on the input points as an FVector2D attribute named UV<Index> (e.g. UV0). */
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (UIMin = "0", UIMax = "6", ClampMin = "0", ClampMax = "6"))
+	TArray<int32> UVChannelIndices;
+
+	UPROPERTY(EditAnywhere, Category = Settings)
+	MeshPartition::EPCGVertexModifierBoundsType BoundsType = MeshPartition::EPCGVertexModifierBoundsType::Cylinder;
+
+	UPROPERTY(EditAnywhere, Category= Settings, meta = (UIMin = "0", ClampMin = "0",
+		EditCondition = "BoundsType == EPCGVertexModifierBoundsType::Cylinder", EditConditionHides))
+	double Radius = 1000.f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (UIMin = "0", ClampMin = "0",
+		EditCondition = "BoundsType == EPCGVertexModifierBoundsType::Cylinder", EditConditionHides))
+	double CylinderHeight = 20000;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (UIMin = "0", ClampMin = "0",
+		EditCondition = "BoundsType == EPCGVertexModifierBoundsType::Box", EditConditionHides))
+	FVector3d BoxDimensions = FVector3d(2000, 2000, 20000);
+
+	/**
+	* When true, shows the affected region in editor.
+	*/
+	UPROPERTY(EditAnywhere, Category = Settings, AdvancedDisplay)
+	bool bDrawAffectedRegion = true;
+
+	UPROPERTY(EditAnywhere, Category = "MegaMesh")
+	bool bIsContiguous = false;
+};
+}
