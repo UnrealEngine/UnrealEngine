@@ -2,8 +2,6 @@
 
 #include "DSP/AudioBufferLifetime.h"
 
-#include "AudioBufferTableRegistry.h"
-
 #include "Containers/AllowShrinking.h"
 #include "Containers/Array.h"
 #include "DSP/AlignedBuffer.h"
@@ -13,6 +11,8 @@
 #include "Misc/AssertionMacros.h"
 #include "SignalProcessingModule.h"
 #include "Templates/UnrealTemplate.h"
+
+#include <atomic>
 
 #define UE_AUDIO_BUFFER_ALLOCATOR_FMEMORY 0
 
@@ -42,16 +42,44 @@ namespace Audio::AudioBufferMemory
 
 namespace Audio
 {
+	/**
+	 * Never reused, so a handle from a previous lease cannot match a later one by accident. Starts at 1
+	 * because zero is what an unbound handle and an unleased table both hold.
+	 */
+	static std::atomic<uint64> GNextTableId { 1 };
+
 	FAudioBufferTable::FAudioBufferTable(const int32 InNumRows, const int32 InNumFrames, const FName InOwner)
-		: NumFrames(InNumFrames)
-		, Owner(InOwner)
+	{
+		Reinitialize(InNumRows, InNumFrames, InOwner);
+	}
+
+	FAudioBufferTable::~FAudioBufferTable()
+	{
+		LogResidency();
+	}
+
+	void FAudioBufferTable::Reinitialize(const int32 InNumRows, const int32 InNumFrames, const FName InOwner)
 	{
 		check(InNumRows >= 0);
 		check(InNumFrames > 0);
+		check(ResidentRows.IsEmpty());
 
+		NumFrames = InNumFrames;
+		Owner = InOwner;
 		InitialNumRows = InNumRows;
+
+		PeakResidentRows = 0;
+		NumClones = 0;
+		NumRowsMaterialized = 0;
+		NumBlocks = 0;
+
+		// Rows are rebuilt rather than carried over, so generations restart at 1 - which means a handle from
+		// the last lease can name a live row at the same index and generation. Nothing is done about that
+		// here: FindLiveRow rejects it on the table id before it ever indexes Rows.
+		Rows.Reset();
 		Rows.AddDefaulted(InNumRows);
 
+		FreeRows.Reset();
 		FreeRows.Reserve(InNumRows);
 		ResidentRows.Reserve(InNumRows);
 		for (int32 Index = InNumRows - 1; Index >= 0; --Index)
@@ -59,15 +87,14 @@ namespace Audio
 			FreeRows.Add(Index);
 		}
 
-		TableId = AudioBufferTableRegistry::Register(this);
+		// Released so a reader that sees this id also sees the rows and frame count rebuilt above.
+		TableId.store(GNextTableId.fetch_add(1, std::memory_order_relaxed), std::memory_order_release);
 	}
 
-	FAudioBufferTable::~FAudioBufferTable()
+	void FAudioBufferTable::LogResidency() const
 	{
-		AudioBufferTableRegistry::Unregister(TableId);
-
 		// Declared against peak resident is the measurement that says whether sparsity is buying anything on
-		// a real graph. It lives here rather than in the host because a table dies exactly once, whereas a
+		// a real graph. It lives here rather than in the host because a lease ends exactly once, whereas a
 		// host may never reach the teardown path it would otherwise report from - MetaSound's operator
 		// caching does not run under automation, which is where this needs to be readable. Rows free their
 		// own samples, so the resident count is a report rather than a leak.
@@ -75,23 +102,18 @@ namespace Audio
 		// materialized * NumFrames * sizeof(float) is the bytes that went through AudioBufferMemory.
 		UE_LOGF(LogSignalProcessing, Verbose,
 			"Audio buffer table %llu '%ls': %d frames/row, %d row(s) declared (+%d grown), %d peak resident, "
-			"%d materialized over %d block(s), %d clone(s), %d resident at destruction.",
-			static_cast<unsigned long long>(TableId), *Owner.ToString(), NumFrames, InitialNumRows,
+			"%d materialized over %d block(s), %d clone(s), %d resident at end of life.",
+			static_cast<unsigned long long>(GetTableId()), *Owner.ToString(), NumFrames, InitialNumRows,
 			GetNumRowsGrown(), PeakResidentRows, NumRowsMaterialized, NumBlocks, NumClones,
 			ResidentRows.Num());
 	}
 
-	FAudioBufferTable* FAudioBufferTable::Find(const uint64 InTableId)
-	{
-		return AudioBufferTableRegistry::Find(InTableId);
-	}
-
-	FAudioBufferHandle FAudioBufferTable::CreateHandle(const int32 InPredictedConsumers, const FName InOwnerId)
+	FAudioBufferHandle FAudioBufferTable::CreateHandle(const int32 InPredictedConsumers, const FName InOwnerId) const
 	{
 		check(InPredictedConsumers >= 0);
 
 		FAudioBufferHandle Handle;
-		Handle.TableId = TableId;
+		Handle.TableId = GetTableId();
 		Handle.PredictedConsumers = InPredictedConsumers;
 		Handle.OwnerId = InOwnerId;
 		return Handle;
@@ -99,16 +121,27 @@ namespace Audio
 
 	TArrayView<float> FAudioBufferTable::GetOrCreateView(FAudioBufferHandle& InOutHandle, const EAudioBufferInit InInit)
 	{
-		// An unregistered table issues only unbound handles, so it has no row to write through. Nothing
-		// routed through FAudioBuffer reaches this - an unbound handle sends it to its own storage instead -
-		// so this is the direct caller degrading rather than the assert below firing on a handle that is
-		// not wrong so much as never issued.
-		if (!ensureMsgf(IsRegistered(), TEXT("Writing through an audio buffer table that could not be registered.")))
+		// A returned table issues only unbound handles, so it has no row to write through. Nothing routed
+		// through FAudioBuffer reaches this - an unbound handle sends it to its own storage instead - so
+		// this is the direct caller degrading rather than the assert below firing on a handle that is not
+		// wrong so much as never issued.
+		if (!ensureMsgf(IsActive(), TEXT("Writing through an audio buffer table that has been given back.")))
 		{
 			return TArrayView<float>();
 		}
 
-		checkf(OwnsHandle(InOutHandle), TEXT("Writing through a handle this table did not issue."));
+		// Branch rather than assert, because with checks compiled out this fell through to AllocateRow and
+		// stamped the new RowIndex onto a handle still naming another table: the row became unreadable and
+		// unreleasable, and the handle lost the row it did own. Unlike the read path this does report -
+		// reaching the table's write path with a foreign handle is a mistake, not a supported state.
+		if (!OwnsHandle(InOutHandle))
+		{
+			ensureMsgf(false,
+				TEXT("Writing through a handle this table did not issue: handle names id %llu, this table is id %llu."),
+				static_cast<unsigned long long>(InOutHandle.GetTableId()), static_cast<unsigned long long>(GetTableId()));
+
+			return TArrayView<float>();
+		}
 
 		if (FAudioBufferRow* Existing = FindLiveRow(InOutHandle))
 		{
@@ -166,7 +199,7 @@ namespace Audio
 		return Clone;
 	}
 
-	void FAudioBufferTable::RecycleAllRows()
+	void FAudioBufferTable::ReleaseAllRowSamples()
 	{
 		// Taking the last one each time makes every removal from the resident list a bare pop, with no
 		// back-index to repair. A silent graph costs one branch.
@@ -176,6 +209,11 @@ namespace Audio
 		}
 
 		check(FreeRows.Num() == Rows.Num());
+	}
+
+	void FAudioBufferTable::RecycleAllRows()
+	{
+		ReleaseAllRowSamples();
 
 		// Counted here rather than in the host, because this is what a block boundary *is* to the table.
 		// It stays zero while nothing sweeps, which is itself the finding worth reading.
@@ -184,8 +222,19 @@ namespace Audio
 
 	void FAudioBufferTable::Forward(const FAudioBufferHandle& InSource, FAudioBufferHandle& InOutDestination)
 	{
-		checkf(OwnsHandle(InSource) && OwnsHandle(InOutDestination),
-			TEXT("Forwarding between handles this table did not issue."));
+		// Branch rather than assert, for the same reason GetOrCreateView does: pooling means a handle from an
+		// earlier lease names a live row at a live generation, so the table id is the only thing that catches
+		// it, and with checks compiled out this would forward between two graphs' rows.
+		if (!OwnsHandle(InSource) || !OwnsHandle(InOutDestination))
+		{
+			ensureMsgf(false,
+				TEXT("Forwarding between handles this table did not issue: source id %llu, destination id %llu, this table is id %llu."),
+				static_cast<unsigned long long>(InSource.GetTableId()), static_cast<unsigned long long>(InOutDestination.GetTableId()),
+				static_cast<unsigned long long>(GetTableId()));
+
+			return;
+		}
+
 		checkf(&InSource != &InOutDestination, TEXT("Forwarding a handle onto itself."));
 
 		Release(InOutDestination);
@@ -218,14 +267,35 @@ namespace Audio
 	void FAudioBufferTable::Claim(FAudioBufferHandle& InOutSource, FAudioBufferHandle& InOutDestination)
 	{
 		checkf(&InOutSource != &InOutDestination, TEXT("Claiming a handle onto itself."));
-		checkf(OwnsHandle(InOutDestination), TEXT("Claiming into a handle this table did not issue."));
-		checkf(CanClaim(InOutSource),
-			TEXT("Claiming a row that is shared or still has consumers to run. Forward it instead."));
+
+		if (!OwnsHandle(InOutSource) || !OwnsHandle(InOutDestination))
+		{
+			ensureMsgf(false,
+				TEXT("Claiming between handles this table did not issue: source id %llu, destination id %llu, this table is id %llu."),
+				static_cast<unsigned long long>(InOutSource.GetTableId()), static_cast<unsigned long long>(InOutDestination.GetTableId()),
+				static_cast<unsigned long long>(GetTableId()));
+
+			return;
+		}
+		// Branch, and before the destination is released: with checks compiled out the old checkf let a
+		// stale source through to a null row and a dereference, having already released the destination.
+		if (!CanClaim(InOutSource))
+		{
+			ensureMsgf(false,
+				TEXT("Claiming a row that is absent, shared, or still has consumers to run. Forward it instead."));
+
+			return;
+		}
 
 		Release(InOutDestination);
 
+		// CanClaim already required a live row, so this is belt and braces - but it is the dereference that
+		// crashes if that ever stops being true.
 		FAudioBufferRow* Row = FindLiveRow(InOutSource);
-		check(Row != nullptr);
+		if (Row == nullptr)
+		{
+			return;
+		}
 
 		// A move, not a share: the share count stays at one, which is the whole point - it leaves the
 		// destination free to write through the memory rather than clone it. The row changes hands with
@@ -242,18 +312,20 @@ namespace Audio
 		InOutSource.Generation = 0;
 	}
 
-	TArrayView<const float> FAudioBufferTable::GetView(const FAudioBufferHandle& InHandle) const
-	{
-		if (const FAudioBufferRow* Row = FindLiveRow(InHandle))
-		{
-			return Row->GetSamples();
-		}
-
-		return TArrayView<const float>();
-	}
-
 	void FAudioBufferTable::Release(FAudioBufferHandle& InOutHandle)
 	{
+		// Reported before the handle is cleared. FindLiveRow answers absent for a foreign handle now, so
+		// without this a release against the wrong table would quietly drop the handle's reference to a live
+		// row in the table that did issue it, and leave that row held until its own sweep.
+		if (InOutHandle.IsBound() && !OwnsHandle(InOutHandle))
+		{
+			ensureMsgf(false,
+				TEXT("Releasing a handle this table did not issue: handle names id %llu, this table is id %llu."),
+				static_cast<unsigned long long>(InOutHandle.GetTableId()), static_cast<unsigned long long>(GetTableId()));
+
+			return;
+		}
+
 		FAudioBufferRow* Row = FindLiveRow(InOutHandle);
 		const int32 RowIndex = InOutHandle.RowIndex;
 
@@ -307,7 +379,11 @@ namespace Audio
 
 	bool FAudioBufferTable::IsStale(const FAudioBufferHandle& InHandle) const
 	{
-		checkf(!InHandle.IsBound() || OwnsHandle(InHandle), TEXT("Handle belongs to another audio buffer table."));
+		// A foreign handle is not stale, it is not ours - same answer as FindLiveRow gives it.
+		if (!OwnsHandle(InHandle))
+		{
+			return false;
+		}
 
 		// Never materialized is absent, not stale. The two are only worth separating in diagnostics -
 		// every read path treats them alike.
@@ -317,11 +393,6 @@ namespace Audio
 		}
 
 		return Rows[InHandle.RowIndex].Generation != InHandle.Generation;
-	}
-
-	bool FAudioBufferTable::OwnsHandle(const FAudioBufferHandle& InHandle) const
-	{
-		return InHandle.IsBound() && InHandle.TableId == TableId;
 	}
 
 	int32 FAudioBufferTable::GetLiveConsumers(const FAudioBufferHandle& InHandle) const
@@ -334,24 +405,6 @@ namespace Audio
 	{
 		const FAudioBufferRow* Row = FindLiveRow(InHandle);
 		return Row != nullptr ? Row->ShareCount : 0;
-	}
-
-	const FAudioBufferRow* FAudioBufferTable::FindLiveRow(const FAudioBufferHandle& InHandle) const
-	{
-		checkf(!InHandle.IsBound() || OwnsHandle(InHandle), TEXT("Handle belongs to another audio buffer table."));
-
-		if (!InHandle.IsBound() || !InHandle.HasRow())
-		{
-			return nullptr;
-		}
-
-		const FAudioBufferRow& Row = Rows[InHandle.RowIndex];
-		return Row.Generation == InHandle.Generation ? &Row : nullptr;
-	}
-
-	FAudioBufferRow* FAudioBufferTable::FindLiveRow(const FAudioBufferHandle& InHandle)
-	{
-		return const_cast<FAudioBufferRow*>(AsConst(*this).FindLiveRow(InHandle));
 	}
 
 	int32 FAudioBufferTable::AllocateRow(const EAudioBufferInit InInit)

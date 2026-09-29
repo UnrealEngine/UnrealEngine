@@ -2,10 +2,14 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Templates/UnrealTemplate.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
@@ -14,7 +18,7 @@ namespace Audio
 	// Allocation hooks, defined elsewhere.
 	namespace AudioBufferMemory
 	{
-		[[nodiscard]] SIGNALPROCESSING_API void* Malloc(SIZE_T InNumBytes);
+		[[nodiscard]] SIGNALPROCESSING_API void* Malloc(const SIZE_T InNumBytes);
 		SIGNALPROCESSING_API void Free(void* InPtr);
 	}
 	
@@ -23,7 +27,12 @@ namespace Audio
 	{
 		void operator()(float* InSamples) const
 		{
-			AudioBufferMemory::Free(InSamples);
+			// TUniquePtr runs its deleter unconditionally and a non-resident row holds null, so the hook
+			// would see it. GMalloc tolerates that; a block pool should not have to.
+			if (InSamples != nullptr)
+			{
+				AudioBufferMemory::Free(InSamples);
+			}
 		}
 	};
 
@@ -206,7 +215,23 @@ namespace Audio
 		FNameEntryId OwnerId;
 	};
 
+	// Number of on stack channels we can return without hitting the heap.
+	inline constexpr int32 MaxStackAudioBufferChannels = 8;
+
+	// Stack container for returning const (read) handles.
+	template<int32 MaxInlineChannels = MaxStackAudioBufferChannels>
+	using TStackAudioBufferHandles = TArray<const FAudioBufferHandle*, TInlineAllocator<MaxInlineChannels>>;
+
+	// Stack container for returning write handles.
+	template<int32 MaxInlineChannels = MaxStackAudioBufferChannels>
+	using TStackAudioBufferWriteHandles = TArray<FAudioBufferHandle*, TInlineAllocator<MaxInlineChannels>>;
+
 	// Table containing the rows (above). Each handle refers by ID to one of these tables.
+	//
+	// A table obtained through FAudioBufferTableRef is never destroyed, so a holder outliving it reads a
+	// different id rather than freed memory, and returning one invalidates every handle it issued. Both must
+	// hold however such tables are kept alive. Neither applies to a table built directly - the constructor
+	// is public for tests, and destroying one while a handle still names it is an ordinary dangling read.
 	class FAudioBufferTable
 	{
 	public:
@@ -219,21 +244,27 @@ namespace Audio
 		 * @param InNumFrames Frames in every row.
 		 * @param InOwner    What the host calls this graph. Only for the residency log line.
 		 */
-		SIGNALPROCESSING_API FAudioBufferTable(int32 InNumRows, int32 InNumFrames, FName InOwner = NAME_None);
+		SIGNALPROCESSING_API FAudioBufferTable(const int32 InNumRows, const int32 InNumFrames, const FName InOwner = NAME_None);
 
 		SIGNALPROCESSING_API ~FAudioBufferTable();
 
-		// Static. Find a table from a list of global ids.
-		[[nodiscard]] static SIGNALPROCESSING_API FAudioBufferTable* Find(uint64 InTableId);
 
 		// Factory create a handle. 
-		[[nodiscard]] SIGNALPROCESSING_API FAudioBufferHandle CreateHandle(int32 InPredictedConsumers, FName InOwnerId = NAME_None);
+		[[nodiscard]] SIGNALPROCESSING_API FAudioBufferHandle CreateHandle(const int32 InPredictedConsumers, const FName InOwnerId = NAME_None) const;
 
-		// Get or Create a buffer for WRITING. This should always succede.
+		// Get or Create a buffer for WRITING. Empty only when there is nothing to write through: the table
+		// has been given back, or the handle belongs to another one.
 		[[nodiscard]] SIGNALPROCESSING_API TArrayView<float> GetOrCreateView(FAudioBufferHandle& InOutHandle, EAudioBufferInit InInit = EAudioBufferInit::Zeroed);
 
 		// Get a buffer for READING. An empty buffer is considered silent.
-		[[nodiscard]] SIGNALPROCESSING_API TArrayView<const float> GetView(const FAudioBufferHandle& InHandle) const;
+		//
+		// Inline because this is the per-block read path and its callers live in other modules, so out of
+		// line it is a cross-DLL call wrapping two loads and a compare.
+		[[nodiscard]] TArrayView<const float> GetView(const FAudioBufferHandle& InHandle) const
+		{
+			const FAudioBufferRow* Row = FindLiveRow(InHandle);
+			return Row != nullptr ? Row->GetSamples() : TArrayView<const float>();
+		}
 
 		// Forwards the buffer to another handle, so they both share the row.
 		SIGNALPROCESSING_API void Forward(const FAudioBufferHandle& InSource, FAudioBufferHandle& InOutDestination);
@@ -260,7 +291,10 @@ namespace Audio
 		[[nodiscard]] SIGNALPROCESSING_API bool IsStale(const FAudioBufferHandle& InHandle) const;
 
 		// Checks if this handle is from this table.
-		[[nodiscard]] SIGNALPROCESSING_API bool OwnsHandle(const FAudioBufferHandle& InHandle) const;
+		[[nodiscard]] bool OwnsHandle(const FAudioBufferHandle& InHandle) const
+		{
+			return InHandle.IsBound() && InHandle.TableId == GetTableId();
+		}
 
 		// Returns the live consumer count for this handle in the row. If its valid.
 		[[nodiscard]] SIGNALPROCESSING_API int32 GetLiveConsumers(const FAudioBufferHandle& InHandle) const;
@@ -268,10 +302,10 @@ namespace Audio
 		// Returns the share count for this handle in the row. If its valid.
 		[[nodiscard]] SIGNALPROCESSING_API int32 GetShareCount(const FAudioBufferHandle& InHandle) const;
 
-		// Returns the ID of this table. Same ID that's used in the static "Find" call above. 0 is not registered
+		// Zero once the table has been given back.
 		[[nodiscard]] uint64 GetTableId() const
 		{
-			return TableId;
+			return TableId.load(std::memory_order_acquire);
 		}
 
 		// Name of the graph this table serves. None if nobody said.
@@ -280,10 +314,10 @@ namespace Audio
 			return Owner;
 		}
 
-		// If the table is registered. (i.e. has an ID).
-		[[nodiscard]] bool IsRegistered() const
+		// Has an id, so it can issue handles. A table that has been given back has neither.
+		[[nodiscard]] bool IsActive() const
 		{
-			return TableId != 0;
+			return GetTableId() != 0;
 		}
 
 		// Returns the number of (sample) frames each buffer holds, when there's an allocation.
@@ -356,33 +390,80 @@ namespace Audio
 
 	private:
 		/** Null when the handle refers to no live row, so every query collapses to one lookup. */
-		[[nodiscard]] const FAudioBufferRow* FindLiveRow(const FAudioBufferHandle& InHandle) const;
-		[[nodiscard]] FAudioBufferRow* FindLiveRow(const FAudioBufferHandle& InHandle);
+		[[nodiscard]] const FAudioBufferRow* FindLiveRow(const FAudioBufferHandle& InHandle) const
+		{
+			if (!InHandle.IsBound() || !InHandle.HasRow())
+			{
+				return nullptr;
+			}
+
+			// A foreign handle reads absent rather than indexing Rows, and does so quietly. It has to be a
+			// branch and not an assert: generations restart at 1 on every lease, so with checks compiled out
+			// such a handle could match a fresh row and return the next graph's audio, or index past a
+			// shorter Rows. And quiet because this is the supported case - a holder outliving its table
+			// reads absent, on the render thread - which a holder cannot reliably avoid either, since its
+			// own id compare and the one in here are separate loads with a Return possible between them.
+			// The write path is where a foreign handle is a mistake worth reporting.
+			if (!OwnsHandle(InHandle))
+			{
+				return nullptr;
+			}
+
+			const FAudioBufferRow& Row = Rows[InHandle.RowIndex];
+			return Row.Generation == InHandle.Generation ? &Row : nullptr;
+		}
+
+		[[nodiscard]] FAudioBufferRow* FindLiveRow(const FAudioBufferHandle& InHandle)
+		{
+			return const_cast<FAudioBufferRow*>(AsConst(*this).FindLiveRow(InHandle));
+		}
+
+		// The pool, reachable only through FAudioBufferTableRef. A raw owning pointer is not something to
+		// hand out: it compiles with delete, and deleting a pooled table leaves the free list dangling.
+		friend class FAudioBufferTableRef;
+
+		[[nodiscard]] static SIGNALPROCESSING_API FAudioBufferTable* Acquire(const int32 InNumRows, const int32 InNumFrames, const FName InOwner);
+
+		// Takes the id the caller was handed, because a table alone does not identify a lease.
+		static SIGNALPROCESSING_API void Return(FAudioBufferTable* InTable, uint64 InLeaseId);
 
 		/** Copies a shared row so this handle can write without the other holders seeing it. */
 		[[nodiscard]] TArrayView<float> CloneForWrite(FAudioBufferHandle& InOutHandle);
 
-		/** Allocates samples and claims a row to hold them. Leaves the counts to the caller. */
+		// Leaves the counts to the caller.
 		[[nodiscard]] int32 AllocateRow(EAudioBufferInit InInit);
 
 		[[nodiscard]] int32 TakeFreeRow();
 
-		/** Frees the samples, bumps the generation so outstanding handles read absent, and parks the row. */
+		// Bumps the generation, so outstanding handles read absent.
 		void RecycleRow(int32 InRowIndex);
 
 		[[nodiscard]] SIZE_T GetRowBytes() const;
 
-		/**
-		 * Not const, because it is assigned at the end of the constructor rather than in the init list:
-		 * registering publishes this table to every other thread, and a half-built one must not be
-		 * reachable.
-		 */
-		uint64 TableId = 0;
+		// Every resident row, without counting a block boundary.
+		void ReleaseAllRowSamples();
 
-		const int32 NumFrames;
+		// The id is fresh, so handles from the previous graph go stale.
+		void Reinitialize(int32 InNumRows, int32 InNumFrames, FName InOwner);
+
+		// Called from Return as well as the destructor, which a pooled table never reaches.
+		void LogResidency() const;
+
+		// Monotonic and never reused, so an id compare is the whole staleness test - no slot to be retaken,
+		// no ABA. Zero means the table has been given back. Atomic because that compare is cross-thread by
+		// design, read while rendering and written when a voice stops.
+		//
+		// Release/acquire rather than relaxed so that a reader seeing a new id also sees the rows and frame
+		// count Reinitialize rebuilt under it. Note what this does NOT buy: a reader that has already passed
+		// the compare can still be inside the table when Return frees its samples. No memory order closes
+		// that window - refcounting the table does, and that is the deferred leasing work.
+		std::atomic<uint64> TableId { 0 };
+
+		// Not const: a pooled table is re-armed for the next graph, which may run a different block size.
+		int32 NumFrames = 0;
 
 		// For the residency log line only.
-		const FName Owner;
+		FName Owner;
 
 		TArray<FAudioBufferRow> Rows;
 
@@ -399,5 +480,75 @@ namespace Audio
 
 		int32 NumRowsMaterialized = 0;
 		int32 NumBlocks = 0;
+
+		// Tests build tables directly, and returning one of those would hand the pool an object it does not
+		// own and cannot keep alive. Only a table the pool made may go back into it.
+		bool bFromPool = false;
+	};
+
+	// What a host holds for as long as it is rendering, and the only way to get a table from the pool.
+	//
+	// Remembers the id it was handed as well as the table, because a table alone does not identify a lease:
+	// a returned table gets a fresh id on its next Acquire, so a second Return through a pointer somebody
+	// kept would otherwise pass every check and pull the table out from under whoever holds it now.
+	class FAudioBufferTableRef
+	{
+	public:
+		FAudioBufferTableRef() = default;
+
+		[[nodiscard]] static SIGNALPROCESSING_API FAudioBufferTableRef Acquire(const int32 InNumRows, const int32 InNumFrames, const FName InOwner = NAME_None);
+
+		~FAudioBufferTableRef()
+		{
+			Reset();
+		}
+
+		FAudioBufferTableRef(const FAudioBufferTableRef&) = delete;
+		FAudioBufferTableRef& operator=(const FAudioBufferTableRef&) = delete;
+
+		FAudioBufferTableRef(FAudioBufferTableRef&& InOther)
+			: Table(InOther.Table)
+			, LeaseId(InOther.LeaseId)
+		{
+			InOther.Table = nullptr;
+			InOther.LeaseId = 0;
+		}
+
+		FAudioBufferTableRef& operator=(FAudioBufferTableRef&& InOther)
+		{
+			if (this != &InOther)
+			{
+				Reset();
+
+				Table = InOther.Table;
+				LeaseId = InOther.LeaseId;
+				InOther.Table = nullptr;
+				InOther.LeaseId = 0;
+			}
+
+			return *this;
+		}
+
+		// Gives the table back early. Idempotent.
+		SIGNALPROCESSING_API void Reset();
+
+		[[nodiscard]] FAudioBufferTable* Get() const
+		{
+			return Table;
+		}
+
+		[[nodiscard]] FAudioBufferTable* operator->() const
+		{
+			return Table;
+		}
+
+		[[nodiscard]] bool IsValid() const
+		{
+			return Table != nullptr;
+		}
+
+	private:
+		FAudioBufferTable* Table = nullptr;
+		uint64 LeaseId = 0;
 	};
 }
