@@ -11,6 +11,7 @@
 #include "EvaluationNotifies/AnimNotifyState_Alignment.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
+#include "UAFAssetInstance.h"
 #include "VisualLogger/VisualLogger.h"
 
 void FEvaluationNotify_AlignmentInstance::Start()
@@ -39,6 +40,12 @@ namespace UE::UAF::Alignment
 		const int StartFrame = FMath::Clamp(round(StartTime / FrameTime), 0, CurveData.Num()-1);
 		const int EndFrame = FMath::Clamp(round(EndTime / FrameTime), 0, CurveData.Num()-1);
 		const int SampleFrame = FMath::Clamp(round(SampleTime / FrameTime), 0, CurveData.Num()-1);
+
+		// Avoid dividing by zero when the curve is flat between the start and end samples (e.g. [0 0 0 0.25 0.5 0.75 1 1 1 1])
+		if (FMath::IsNearlyEqual(CurveData[EndFrame], CurveData[StartFrame]))
+		{
+			return CurveData[StartFrame];
+		}
 
 		return (CurveData[SampleFrame] - CurveData[StartFrame])/(CurveData[EndFrame] - CurveData[StartFrame]);
 	}
@@ -221,7 +228,15 @@ bool FEvaluationNotify_AlignmentInstance::GetTargetTransform(UE::UAF::FEvaluatio
 	const UNotifyState_Alignment* AlignmentNotify = CastChecked<UNotifyState_Alignment>(AnimNotify);
 	// TODO: this should be a proper variable reference held on the notify, but currently this uses a 'named transform' system too. Needs resolving
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return TraitInstanceData.Instance->GetVariable(FAnimNextVariableReference(AlignmentNotify->TransformName), Transform) == EPropertyBagResult::Success;
+	// The variable may live on a host of this instance (e.g. when running in a sub-graph)
+	for (FUAFAssetInstance* Instance = TraitInstanceData.Instance; Instance != nullptr; Instance = Instance->GetHost())
+	{
+		if (Instance->GetVariable(FAnimNextVariableReference(AlignmentNotify->TransformName), Transform) == EPropertyBagResult::Success)
+		{
+			return true;
+		}
+	}
+	return false;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -243,7 +258,13 @@ void FEvaluationNotify_AlignmentInstance::Update(UE::UAF::FEvaluationNotifiesTra
 			if (AlignmentNotify->Disable != NAME_None)
 			{
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				TraitInstanceData.Instance->GetVariable(FAnimNextVariableReference(AlignmentNotify->Disable), bDisabled);
+				for (FUAFAssetInstance* Instance = TraitInstanceData.Instance; Instance != nullptr; Instance = Instance->GetHost())
+				{
+					if (Instance->GetVariable(FAnimNextVariableReference(AlignmentNotify->Disable), bDisabled) == EPropertyBagResult::Success)
+					{
+						break;
+					}
+				}
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				
 				if (bDisabled)
@@ -323,34 +344,28 @@ void FEvaluationNotify_AlignmentInstance::Update(UE::UAF::FEvaluationNotifiesTra
 					AnimTrajectoryData.RotationCurve[i] = fabs(RootMotionThisFrame.GetRotation().GetAngle()) + AnimTrajectoryData.RotationCurve[i-1]; 
 				}
 
-				// normalize curves;
-				if (AnimTrajectoryData.TranslationCurve.Last() > UE_SMALL_NUMBER)
+				// normalize curves, clearing ones without any root motion so GetWeight falls back to the time based weight
+				if (AnimTrajectoryData.TranslationCurve.Last() < UE_SMALL_NUMBER)
 				{
-					if (AnimTrajectoryData.TranslationCurve.Last() < UE_SMALL_NUMBER)
+					AnimTrajectoryData.TranslationCurve.Reset();
+				}
+				else
+				{
+					for(float& Value : AnimTrajectoryData.TranslationCurve)
 					{
-						AnimTrajectoryData.TranslationCurve.Reset();
-					}
-					else
-					{
-						for(float& Value : AnimTrajectoryData.TranslationCurve)
-						{
-							Value /= AnimTrajectoryData.TranslationCurve.Last();
-						}
+						Value /= AnimTrajectoryData.TranslationCurve.Last();
 					}
 				}
-			
-				if (AnimTrajectoryData.RotationCurve.Last() > UE_SMALL_NUMBER)
+
+				if (AnimTrajectoryData.RotationCurve.Last() < UE_SMALL_NUMBER)
 				{
-					if (AnimTrajectoryData.RotationCurve.Last() < UE_SMALL_NUMBER)
+					AnimTrajectoryData.RotationCurve.Reset();
+				}
+				else
+				{
+					for(float& Value : AnimTrajectoryData.RotationCurve)
 					{
-						AnimTrajectoryData.RotationCurve.Reset();
-					}
-					else
-					{
-						for(float& Value : AnimTrajectoryData.RotationCurve)
-						{
-							Value /= AnimTrajectoryData.RotationCurve.Last();
-						}
+						Value /= AnimTrajectoryData.RotationCurve.Last();
 					}
 				}
 

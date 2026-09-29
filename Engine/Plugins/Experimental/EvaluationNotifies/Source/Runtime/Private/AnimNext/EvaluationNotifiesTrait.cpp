@@ -3,9 +3,11 @@
 #include "AnimNext/EvaluationNotifiesTrait.h"
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "Animation/AnimSequenceBase.h"
 #include "TraitInterfaces/INotifySource.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "TraitCore/NodeInstance.h"
+#include "UAFAssetInstance.h"
 
 static const FName RootBoneTransformName = "RootBoneTransform";
 
@@ -88,6 +90,7 @@ namespace UE::UAF
 							FEvaluationNotify_BaseInstance& Instance = Struct.GetMutable<FEvaluationNotify_BaseInstance>();
 							Instance.NotifyEvent = NotifyEvent;
 							Instance.AnimNotify = Notify;
+							Instance.AnimationAsset = Cast<UAnimSequenceBase>(NotifyData.GetSourceObject());
 							Instance.StartTime = NotifyEvent->GetTriggerTime();
 							Instance.EndTime = NotifyEvent->GetEndTriggerTime();
 							Instance.CurrentTime = NotifyData.GetCurrentAnimationTime();
@@ -124,7 +127,14 @@ namespace UE::UAF
 		
 		InstanceData->Instance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		InstanceData->Instance->GetVariable(FAnimNextVariableReference(RootBoneTransformName), InstanceData->RootBoneTransform);
+		// The variable may live on a host of this instance (e.g. when running in a sub-graph)
+		for (FUAFAssetInstance* Instance = InstanceData->Instance; Instance != nullptr; Instance = Instance->GetHost())
+		{
+			if (Instance->GetVariable(FAnimNextVariableReference(RootBoneTransformName), InstanceData->RootBoneTransform) == EPropertyBagResult::Success)
+			{
+				break;
+			}
+		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		Context.AppendTask(FAnimNextEvaluationNotifiesTask::Make(InstanceData, SharedData));

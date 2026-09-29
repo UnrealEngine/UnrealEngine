@@ -16,6 +16,7 @@
 
 struct FEvaluationNotify_BaseInstance;
 struct FUAFAssetInstance;
+class UAnimSequenceBase;
 
 /**
  * Data needed to execute steering
@@ -111,6 +112,10 @@ struct FEvaluationNotify_BaseInstance
 
 	const FAnimNotifyEvent* NotifyEvent;
 	TObjectPtr<UAnimNotifyState> AnimNotify = nullptr;
+
+	// Animation the notify belongs to
+	TObjectPtr<const UAnimSequenceBase> AnimationAsset = nullptr;
+
 	float StartTime = 0.f;
 	float EndTime = 0.f;
 	
