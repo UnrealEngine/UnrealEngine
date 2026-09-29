@@ -748,10 +748,16 @@ namespace Jupiter.Implementation
 		private readonly Tracer _tracer;
 		private readonly ILogger<AmazonStorageBackend> _logger;
 		private readonly BufferedPayloadFactory _payloadFactory;
+		private readonly ArrayPool<byte> _partPool;
 		private bool _bucketExistenceChecked;
 		private bool _bucketAccessPolicyApplied;
 
 		public AmazonStorageBackend(IAmazonS3 amazonS3, string bucketName, IOptionsMonitor<S3Settings> settings, Tracer tracer, ILogger<AmazonStorageBackend> logger, BufferedPayloadFactory payloadFactory)
+			: this(amazonS3, bucketName, settings, tracer, logger, payloadFactory, ArrayPool<byte>.Shared)
+		{
+		}
+
+		internal AmazonStorageBackend(IAmazonS3 amazonS3, string bucketName, IOptionsMonitor<S3Settings> settings, Tracer tracer, ILogger<AmazonStorageBackend> logger, BufferedPayloadFactory payloadFactory, ArrayPool<byte> partPool)
 		{
 			_amazonS3 = amazonS3;
 			_bucketName = bucketName;
@@ -759,6 +765,7 @@ namespace Jupiter.Implementation
 			_tracer = tracer;
 			_logger = logger;
 			_payloadFactory = payloadFactory;
+			_partPool = partPool;
 		}
 
 		public async Task EnsureBucketExistsAsync(CancellationToken cancellationToken = default)
@@ -992,7 +999,7 @@ namespace Jupiter.Implementation
 			try
 			{
 				GetObjectRequest request = new GetObjectRequest { BucketName = _bucketName, Key = path, PartNumber = 1};
-				GetObjectResponse response = await _amazonS3.GetObjectAsync(request, cancellationToken);
+				using GetObjectResponse response = await _amazonS3.GetObjectAsync(request, cancellationToken);
 				// parts are only set of blobs that was uploaded using multipart, otherwise part 1 is the whole file
 				if (response.PartsCount > 1)
 				{
@@ -1001,42 +1008,39 @@ namespace Jupiter.Implementation
 					int partsCount = response.PartsCount.Value;
 
 					byte[][] parts = new byte[partsCount][];
-					long[] lengths = new long[partsCount];
+					int[] lengths = new int[partsCount];
+					bool ownsParts = true;
 
 					try
 					{
 						{
-							parts[0] = ArrayPool<byte>.Shared.Rent((int)response.ContentLength);
-							lengths[0] = response.ContentLength;
-							await using MemoryStream ms = new MemoryStream(parts[0]);
-							await response.ResponseStream.CopyToAsync(ms, cancellationToken);
+							// SDK checksum validation can throw on close, so close before handing off rentals.
+							using Stream responseStream = response.ResponseStream;
+							response.ResponseStream = null;
+							lengths[0] = checked((int)response.ContentLength);
+							parts[0] = _partPool.Rent(lengths[0]);
+							await responseStream.ReadExactlyAsync(parts[0].AsMemory(0, lengths[0]), cancellationToken);
 						}
 
 						// multipart object, download it in parts, we already have the first part
 						await Parallel.ForEachAsync(Enumerable.Range(2, partsCount-1), cancellationToken, async (part, token) =>
 						{
 							GetObjectRequest partRequest = new GetObjectRequest { BucketName = _bucketName, Key = path, PartNumber = part };
-							GetObjectResponse partResponse = await _amazonS3.GetObjectAsync(partRequest, cancellationToken);
-
-							// the first part was retrieved in the initial request
-							parts[part-1] = ArrayPool<byte>.Shared.Rent((int)partResponse.ContentLength);
-							lengths[part-1] = partResponse.ContentLength;
-							await using MemoryStream ms = new MemoryStream(parts[part-1]);
-							await partResponse.ResponseStream.CopyToAsync(ms, cancellationToken);
+							using GetObjectResponse partResponse = await _amazonS3.GetObjectAsync(partRequest, token);
+							lengths[part-1] = checked((int)partResponse.ContentLength);
+							parts[part-1] = _partPool.Rent(lengths[part-1]);
+							await partResponse.ResponseStream.ReadExactlyAsync(parts[part-1].AsMemory(0, lengths[part-1]), token);
 						});
 
-						long totalSize = lengths.Sum();
+						long totalSize = lengths.Sum(length => (long)length);
+						cancellationToken.ThrowIfCancellationRequested();
 						if (totalSize < _settings.CurrentValue.MultiPartMaxMemoryBufferSize)
 						{
-							Stream s = new MemoryStream(new byte[(int)totalSize]);
-							for (int i = 0; i < parts.Length; i++)
-							{
-								byte[] part = parts[i];
-								await s.WriteAsync(part, 0, (int)lengths[i], cancellationToken);
-							}
-
-							s.Position = 0;
-							return new BlobContents(s, totalSize);
+							PooledDownloadStream stream = new PooledDownloadStream(parts, lengths, _partPool);
+							BlobContents contents = new BlobContents(stream, totalSize);
+							// The consumer now owns the rentals, including when it only reads a range.
+							ownsParts = false;
+							return contents;
 						}
 						else
 						{
@@ -1057,20 +1061,23 @@ namespace Jupiter.Implementation
 					}
 					finally
 					{
-						for (int i = 0; i < partsCount; i++)
+						for (int i = 0; ownsParts && i < partsCount; i++)
 						{
 							// ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
 							// This should never be null but during exceptions we have seen it be null so to avoid throwing more exceptions that hide the original exceptions we just null check here
 							if (parts[i] != null)
 							{
-								ArrayPool<byte>.Shared.Return(parts[i]);
+								_partPool.Return(parts[i]);
 							}
 						}
 					}
 				}
 				else
 				{
-					return new BlobContents(response.ResponseStream, response.ContentLength);
+					// Detach the response stream before disposing the metadata response.
+					BlobContents contents = new BlobContents(response.ResponseStream, response.ContentLength);
+					response.ResponseStream = null;
+					return contents;
 				}
 			}
 			catch (AmazonS3Exception e)

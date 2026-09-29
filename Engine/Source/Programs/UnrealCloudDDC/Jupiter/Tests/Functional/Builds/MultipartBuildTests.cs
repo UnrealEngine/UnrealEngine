@@ -576,10 +576,16 @@ namespace Jupiter.FunctionalTests.Builds
 	[TestClass]
 	public class S3MultipartBuildTests : MultipartBuildTests
 	{
-		public S3MultipartBuildTests() : base("scylla")
+		public S3MultipartBuildTests() : this("scylla")
+		{
+		}
+
+		protected S3MultipartBuildTests(string namespaceSuffix) : base(namespaceSuffix)
 		{
 			
 		}
+		protected virtual int MemoryBufferThreshold => 10;
+
 		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
 		{
 			return new[]
@@ -594,7 +600,7 @@ namespace Jupiter.FunctionalTests.Builds
 				new KeyValuePair<string, string?>("Filesystem:RootDir", LocalTestDir),
 				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString()),
 				// reduce the size at which we only buffer into memory to trigger filesystem buffering and thus test the file buffered payload move
-				new KeyValuePair<string, string?>("S3:MultiPartMaxMemoryBufferSize", "10")
+				new KeyValuePair<string, string?>("S3:MultiPartMaxMemoryBufferSize", MemoryBufferThreshold.ToString())
 			};
 		}
 
@@ -608,4 +614,14 @@ namespace Jupiter.FunctionalTests.Builds
 			return Task.CompletedTask;
 		}
 	}
+	[TestClass]
+	public class S3MemoryMultipartBuildTests : S3MultipartBuildTests
+	{
+		public S3MemoryMultipartBuildTests() : base("memory")
+		{
+		}
+
+		protected override int MemoryBufferThreshold => int.MaxValue;
+	}
+
 }

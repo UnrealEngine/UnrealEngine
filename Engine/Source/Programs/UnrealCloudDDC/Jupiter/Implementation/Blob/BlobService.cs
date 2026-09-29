@@ -255,7 +255,10 @@ public class BlobService : IBlobService
 
 		try
 		{
-			return await GetObjectFromStoresAsync(ns, blob, storageLayers, supportsRedirectUri, cancellationToken);
+			BlobContents contents = await GetObjectFromStoresAsync(ns, blob, storageLayers, supportsRedirectUri, cancellationToken);
+			// Also release downloads when a controller returns early without consuming its stream.
+			_httpContextAccessor.HttpContext?.Response.RegisterForDisposeAsync(contents);
+			return contents;
 		}
 		catch (BlobNotFoundException)
 		{
@@ -290,7 +293,7 @@ public class BlobService : IBlobService
 				{
 
 					// read the content from the fallback namespace
-					BlobContents fallbackContent = await GetObjectFromStoresAsync(policy.FallbackNamespace.Value, blob, storageLayers, cancellationToken: cancellationToken);
+					await using BlobContents fallbackContent = await GetObjectFromStoresAsync(policy.FallbackNamespace.Value, blob, storageLayers, cancellationToken: cancellationToken);
 
 					// populate the primary namespace with the content
 					using TelemetrySpan _ = _tracer.StartActiveSpan("HierarchicalStore.Populate").SetAttribute("operation.name", "HierarchicalStore.Populate").SetAttribute("resource.name", blob.ToString());
@@ -422,92 +425,102 @@ public class BlobService : IBlobService
 		// if we had a miss populate the earlier stores unless we are using a redirect uri, at which point we do not have the contents available to us
 		if (numStoreMisses >= 1 && blobContents.RedirectUri == null)
 		{
-			using TelemetrySpan _ = _tracer.StartActiveSpan("HierarchicalStore.Populate").SetAttribute("operation.name", "HierarchicalStore.Populate");
-			using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.populate", "Populating caches with blob contents");
-
+			IBufferedPayload? bufferedPayload = null;
+			try
 			{
-				if (numStoreMisses == 1 && blobContents.BufferedPayload is FilesystemBufferedPayload payload && _blobStores[0] is FileSystemStore fileSystemStore)
+				using TelemetrySpan _ = _tracer.StartActiveSpan("HierarchicalStore.Populate").SetAttribute("operation.name", "HierarchicalStore.Populate");
+				using IDisposable? serverTimingScope = _requestTiming.CreateScope($"blob.populate", "Populating caches with blob contents");
+
 				{
-					IBlobStore blobStore = _blobStores[0];
+					if (numStoreMisses == 1 && blobContents.BufferedPayload is FilesystemBufferedPayload payload && _blobStores[0] is FileSystemStore fileSystemStore)
+					{
+						IBlobStore blobStore = _blobStores[0];
+						using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
+							.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
+							.SetAttribute("Mode", "MoveBufferedPayload")
+							.SetAttribute("BlobStore", blobStore.GetType().Name);
+
+						// blob is buffered on filesystem and needs to be written into the filesystem cache only this allows us to move the file instead of copying
+						await fileSystemStore.MoveBufferedPayloadAsync(ns, blob, payload, cancellationToken: cancellationToken);
+
+						await blobContents.DisposeAsync();
+						return await blobStore.GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
+					}
+				}
+
+				// {
+				// 	if (numStoreMisses == 1 && _blobStores[0] is FileSystemStore fileSystemStore)
+				// 	{
+				// 		// if we are only missing data from the filesystem store, buffer to it and then send using the data in the filesystem so that we can use sendfile for this data
+				// 		using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
+				// 			.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
+				// 			.SetAttribute("Mode", "UseFilesystemPayload")
+				// 			.SetAttribute("BlobStore", nameof(FileSystemStore));
+				//
+				// 		await using Stream s = blobContents.Stream;
+				// 		await fileSystemStore.PutObjectAsync(ns, s, blob, cancellationToken);
+				//
+				// 		return await fileSystemStore.GetObjectAsync(ns, blob, flags: LastAccessTrackingFlags.DoTracking, cancellationToken: cancellationToken);
+				// 	}
+				// }
+				
+				bool streamCanSeek = blobContents.Stream.CanSeek;
+				
+				// no using statement as the blob contents will take ownership of this buffered payload and dispose it when the contents it is disposed
+				if (!streamCanSeek)
+				{
+					bufferedPayload = await _bufferedPayloadFactory.CreateFromStreamAsync(blobContents.Stream, blobContents.Length, "populate-store", cancellationToken);
+				}
+
+				// Don't populate the last store, as that is where we got the hit
+				for (int i = 0; i < numStoreMisses; i++)
+				{
+					IBlobStore blobStore = _blobStores[i];
 					using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
 						.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
-						.SetAttribute("Mode", "MoveBufferedPayload")
 						.SetAttribute("BlobStore", blobStore.GetType().Name);
 
-					// blob is buffered on filesystem and needs to be written into the filesystem cache only this allows us to move the file instead of copying
-					await fileSystemStore.MoveBufferedPayloadAsync(ns, blob, payload, cancellationToken: cancellationToken);
-
-					return await blobStore.GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
-				}
-			}
-
-			// {
-			// 	if (numStoreMisses == 1 && _blobStores[0] is FileSystemStore fileSystemStore)
-			// 	{
-			// 		// if we are only missing data from the filesystem store, buffer to it and then send using the data in the filesystem so that we can use sendfile for this data
-			// 		using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
-			// 			.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
-			// 			.SetAttribute("Mode", "UseFilesystemPayload")
-			// 			.SetAttribute("BlobStore", nameof(FileSystemStore));
-			//
-			// 		await using Stream s = blobContents.Stream;
-			// 		await fileSystemStore.PutObjectAsync(ns, s, blob, cancellationToken);
-			//
-			// 		return await fileSystemStore.GetObjectAsync(ns, blob, flags: LastAccessTrackingFlags.DoTracking, cancellationToken: cancellationToken);
-			// 	}
-			// }
-			
-			bool streamCanSeek = blobContents.Stream.CanSeek;
-			
-			// no using statement as the blob contents will take ownership of this buffered payload and dispose it when the contents it is disposed
-			IBufferedPayload? bufferedPayload = null;
-			if (!streamCanSeek)
-			{
-				bufferedPayload = await _bufferedPayloadFactory.CreateFromStreamAsync(blobContents.Stream, blobContents.Length, "populate-store", cancellationToken);
-			}
-
-			// Don't populate the last store, as that is where we got the hit
-			for (int i = 0; i < numStoreMisses; i++)
-			{
-				IBlobStore blobStore = _blobStores[i];
-				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
-					.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
-					.SetAttribute("BlobStore", blobStore.GetType().Name);
-
-				Stream? s = null;
-				try
-				{
-					s = streamCanSeek ? blobContents.Stream : bufferedPayload!.GetStream();
-
-					// Populate each store traversed that did not have the content found lower in the hierarchy
-					await blobStore.PutObjectAsync(ns, s, blob, cancellationToken);
-				}
-				finally
-				{
-					if (s != null)
+					Stream? s = null;
+					try
 					{
-						if (streamCanSeek)
+						s = streamCanSeek ? blobContents.Stream : bufferedPayload!.GetStream();
+
+						// Populate each store traversed that did not have the content found lower in the hierarchy
+						await blobStore.PutObjectAsync(ns, s, blob, cancellationToken);
+					}
+					finally
+					{
+						if (s != null)
 						{
-							// it is a seekable stream so we just reset this
-							s.Seek(0, SeekOrigin.Begin);
-						}
-						else
-						{
-							await s.DisposeAsync();
+							if (streamCanSeek)
+							{
+								// it is a seekable stream so we just reset this
+								s.Seek(0, SeekOrigin.Begin);
+							}
+							else
+							{
+								await s.DisposeAsync();
+							}
 						}
 					}
 				}
-			}
 
-			if (streamCanSeek)
-			{
-				return blobContents;
+				if (streamCanSeek)
+				{
+					return blobContents;
+				}
+				else
+				{
+					// dispose the old blob contents before returning a new one
+					await blobContents.DisposeAsync();
+					return new BlobContents(bufferedPayload!);
+				}
 			}
-			else
+			catch
 			{
-				// dispose the old blob contents before returning a new one
+				bufferedPayload?.Dispose();
 				await blobContents.DisposeAsync();
-				return new BlobContents(bufferedPayload!);
+				throw;
 			}
 		}
 
@@ -854,7 +867,7 @@ public class BlobService : IBlobService
 			.SetAttribute("resource.name", id.ToString())
 			.SetAttribute("BlobStore", blobStoreName);
 
-		BlobContents? blobContents = await blobStore.GetMultipartObjectByNameAsync(ns, blobName, cancellationToken);
+		await using BlobContents? blobContents = await blobStore.GetMultipartObjectByNameAsync(ns, blobName, cancellationToken);
 
 		if (blobContents == null)
 		{
@@ -871,7 +884,8 @@ public class BlobService : IBlobService
 		}
 		else
 		{
-			ContentHash hash = await VerifyContentMatchesHashAsync(blobContents.Stream, id, cancellationToken: cancellationToken);
+			await using Stream hashStream = bufferedPayload.GetStream();
+			ContentHash hash = await VerifyContentMatchesHashAsync(hashStream, id, cancellationToken: cancellationToken);
 			blobId = BlobId.FromContentHash(hash);
 			cid = ContentId.FromContentHash(hash);
 

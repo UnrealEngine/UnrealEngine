@@ -10,7 +10,8 @@ namespace Jupiter.Implementation
 	public sealed class BlobContents : IDisposable, IAsyncDisposable
 	{
 		private Stream? _stream;
-		private readonly IBufferedPayload? _bufferedPayload;
+		private IBufferedPayload? _bufferedPayload;
+		private bool _disposed;
 
 		public BlobContents(Stream stream, long length, string? localPath = null, string? absolutePath = null)
 		{
@@ -46,6 +47,7 @@ namespace Jupiter.Implementation
 		{
 			get
 			{
+				ObjectDisposedException.ThrowIf(_disposed, this);
 				if (_bufferedPayload != null && _stream == null)
 				{
 					_stream = _bufferedPayload.GetStream();
@@ -67,14 +69,45 @@ namespace Jupiter.Implementation
 
 		public void Dispose()
 		{
-			_stream?.Dispose();
-			_bufferedPayload?.Dispose();
+			if (_disposed)
+			{
+				return;
+			}
+			_disposed = true;
+			try
+			{
+				_stream?.Dispose();
+			}
+			finally
+			{
+				_stream = null;
+				IBufferedPayload? payload = _bufferedPayload;
+				_bufferedPayload = null;
+				payload?.Dispose();
+			}
 		}
 
-		public ValueTask DisposeAsync()
+		public async ValueTask DisposeAsync()
 		{
-			_stream?.Dispose();
-			return ValueTask.CompletedTask;
+			if (_disposed)
+			{
+				return;
+			}
+			_disposed = true;
+			try
+			{
+				if (_stream != null)
+				{
+					await _stream.DisposeAsync();
+				}
+			}
+			finally
+			{
+				_stream = null;
+				IBufferedPayload? payload = _bufferedPayload;
+				_bufferedPayload = null;
+				payload?.Dispose();
+			}
 		}
 	}
 }
