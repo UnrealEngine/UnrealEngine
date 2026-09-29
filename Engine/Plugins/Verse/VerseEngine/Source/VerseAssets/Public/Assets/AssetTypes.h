@@ -67,14 +67,30 @@ public:
 	virtual bool CanBeInCluster() const override { return false; }
 	virtual bool ShouldLoadOnServer() const { return true; }
 
-	FName GetAssetPath() const { return AssetPathName; }
+	/**
+	 * The path AssetForEditor names, as one combined name: with the casing of the string it was last assigned from when that
+	 * names the same path, since FSoftObjectPath splits package and asset names and either can lose its casing on builds that
+	 * do not preserve name case.
+	 */
+	FName GetAssetPath() const { return ResolvedAssetPath; }
+
+	/**
+	 * Assigns AssetForEditor. Like any property set from code, the change is only kept by saves and copies under overridable
+	 * serialization when the caller records it as an override (FOverridableManager), as the details customization does.
+	 */
 	UE_API void SetAssetPath(const FString& InAssetPath);
 	virtual void PostSetAssetPath() {}
 
+	/** Brings the resolved path and soft pointer in line with AssetForEditor. */
 	UE_API void UpdateAssetForEditor();
 
 	UE_API const TSoftObjectPtr<UObject>& GetSoftObjectPtr();
 
+	/**
+	 * The asset, and the only path that is saved: every other path member is derived from it. Saves, copies and prefab
+	 * instancing under overridable serialization carry only overridden properties, so a second saved copy of the path could
+	 * not stay in step with it.
+	 */
 	UPROPERTY(EditAnywhere, SaveGame, Category = Asset)
 	TSoftObjectPtr<UObject> AssetForEditor;
 
@@ -84,8 +100,12 @@ public:
 #endif
 
 	UE_API virtual UClass* GetAssetStaticClass() const;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	UE_API virtual void PostEditImport() override;
+#endif
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	UE_API virtual UObject* Load();
@@ -112,20 +132,44 @@ protected:
 
 	UE_API void UpdateSoftObjectPtr();
 
+	/**
+	 * Rebuilds ResolvedAssetPath and SoftObjectPtr from AssetForEditor, dropping the resolved object when the path changed.
+	 * Returns whether the path changed. Snapshot consumers are not told when the values arrived wholesale (construction, load,
+	 * duplication, copy, undo): the cache only catches up with them, as the saved path used to arrive with them.
+	 * AuthoredPath, when it names the same path, is kept as the resolved path with its casing (see GetAssetPath).
+	 */
+	UE_API bool SyncAssetPath(bool bReportToSnapshotConsumers = true, const FString* AuthoredPath = nullptr);
+
+	/** Moves AssetPathName_DEPRECATED into an unset AssetForEditor and clears it. Returns the legacy path, empty when none. */
+	UE_API FString FoldLegacyAssetPath();
+
+	/** For constructors: the class default path, which instances replace with their archetype's AssetForEditor. */
+	UE_API void InitializeDefaultAssetPath(const FString& InAssetPath);
+
 	UFUNCTION()
 	UE_API void OnRep_AssetPathName();
 
 #if WITH_VERSE_ASSET_PATH_CHECKS
 	// Called from both the local and the replicated assignment; the caller supplies both paths, since the replicated one
-	// arrives with AssetPathName already overwritten.
+	// arrives with ResolvedAssetPath already overwritten.
 	UE_API void ReportPathChangeUnderSnapshotConsumers(const FString& InPreviousAssetPath, const FString& InNewAssetPath) const;
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 	// INetRootObjectFactoryExtension
 	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const;
 
-	UPROPERTY(ReplicatedUsing = OnRep_AssetPathName)
-	FName AssetPathName;
+	/**
+	 * AssetForEditor's path, never saved: rebuilt whenever AssetForEditor may have changed (SyncAssetPath). Replicated, since a
+	 * client has no other source for a path the server assigns at runtime.
+	 */
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_AssetPathName)
+	FName ResolvedAssetPath;
+
+#if WITH_EDITORONLY_DATA
+	/** Saved next to AssetForEditor by older packages; Serialize and PostLoad fold it into AssetForEditor. */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "AssetForEditor is the only saved path"))
+	FName AssetPathName_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;

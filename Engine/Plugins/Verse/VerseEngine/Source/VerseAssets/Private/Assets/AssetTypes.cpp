@@ -112,9 +112,6 @@ static FAutoConsoleVariableRef CVarVerseMaterial_SkipAsyncLoadCallbackIfLoaded(T
 bool CVar_VerseMaterial_EnableNestedReplicationLinks = true;
 static FAutoConsoleVariableRef CVarVerseMaterial_EnableNestedReplicationLinks(TEXT("Verse.Material.EnableNestedReplicationLinks"), CVar_VerseMaterial_EnableNestedReplicationLinks, TEXT(""), ECVF_Default);
 
-bool CVar_VerseAssets_UpdateAssetNameFromEditorAsset = true;
-static FAutoConsoleVariableRef CVarVerseAssets_UpdateAssetNameFromEditorAsset(TEXT("Verse.Assets.UpdateAssetNameFromEditorAsset"), CVar_VerseAssets_UpdateAssetNameFromEditorAsset, TEXT(""), ECVF_Default);
-
 bool CVar_VerseAssets_ClearAssetOnObjectForceDelete = true;
 static FAutoConsoleVariableRef CVarVerseAssets_ClearAssetOnObjectForceDelete(TEXT("Verse.Assets.ClearAssetOnObjectForceDelete"), CVar_VerseAssets_ClearAssetOnObjectForceDelete, TEXT(""), ECVF_Default);
 
@@ -125,9 +122,6 @@ static FAutoConsoleVariableRef CVarVerseAssets_RootObjectReplication(
 	TEXT("Enables the verse assets to be root objects instead of replicating as always relevant subobjects of the VerseAssetReplicator"),
 	ECVF_Default
 );
-bool CVar_VerseAssets_ResetSoftObjectPointerOnLoad = true;
-static FAutoConsoleVariableRef CVarVerseAssets_ResetSoftObjectPointerOnLoad(TEXT("Verse.Assets.ResetSoftObjectPointerOnLoad"), CVar_VerseAssets_ResetSoftObjectPointerOnLoad, TEXT(""), ECVF_Default);
-
 namespace verse {
 	ASSET_IMPL()
 	CLIENT_ASSET_IMPL()
@@ -165,22 +159,47 @@ UObject* UVerseAssetPtr::Get(bool bLoadIfNotFound)
 
 void UVerseAssetPtr::UpdateSoftObjectPtr()
 {
-	if (SoftObjectPtr.IsNull() && !AssetForEditor.IsNull())
+	SyncAssetPath();
+}
+
+bool UVerseAssetPtr::SyncAssetPath(bool bReportToSnapshotConsumers, const FString* AuthoredPath)
+{
+	const FSoftObjectPath& Path = AssetForEditor.ToSoftObjectPath();
+	const FString PathString = Path.ToString();
+
+	// The assigned string keeps its casing when it names the same path. Without one, a path that only differs in case is left
+	// alone, so a later sync does not replace the authored casing with the split one.
+	const bool bUseAuthoredPath = AuthoredPath && !Path.IsNull() && AuthoredPath->Equals(PathString, ESearchCase::IgnoreCase);
+	const FName NewResolvedPath = Path.IsNull() ? NAME_None : FName(bUseAuthoredPath ? **AuthoredPath : *PathString);
+	const bool bChanged = bUseAuthoredPath ? !NewResolvedPath.IsEqual(ResolvedAssetPath, ENameCase::CaseSensitive) : NewResolvedPath != ResolvedAssetPath;
+	if (bChanged)
 	{
-		if (AssetPathName.IsNone())
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		if (bReportToSnapshotConsumers)
 		{
-			SetAssetPath(AssetForEditor.ToSoftObjectPath().ToString());
+			ReportPathChangeUnderSnapshotConsumers(ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString(), bUseAuthoredPath ? *AuthoredPath : PathString);
 		}
-		else if (CVar_VerseAssets_UpdateAssetNameFromEditorAsset && !AssetPathName.ToString().Equals(AssetForEditor.ToString()))
-		{
-			SetAssetPath(AssetForEditor.ToSoftObjectPath().ToString());
-		}
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
+		ResolvedAssetPath = NewResolvedPath;
+		MARK_PROPERTY_DIRTY_FROM_NAME(UVerseAssetPtr, ResolvedAssetPath, this);
+
+		// Clear the old object
+		Object = nullptr;
 	}
 
-	if (!AssetPathName.ToString().Equals(SoftObjectPtr.ToString()))
+	if (SoftObjectPtr.ToSoftObjectPath() != Path)
 	{
-		SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(AssetPathName.ToString()));
+		SoftObjectPtr = AssetForEditor;
 	}
+	return bChanged;
+}
+
+void UVerseAssetPtr::InitializeDefaultAssetPath(const FString& InAssetPath)
+{
+	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
+	SoftObjectPtr = AssetForEditor;
+	ResolvedAssetPath = InAssetPath.IsEmpty() ? NAME_None : FName(*InAssetPath);
 }
 
 UObject* UVerseAssetPtr::Load()
@@ -245,22 +264,8 @@ TSharedPtr<FStreamableHandle> UVerseAssetPtr::AsyncLoad(FStreamableDelegate Dele
 
 void UVerseAssetPtr::SetAssetPath(const FString& InAssetPath)
 {
-	if (!InAssetPath.Equals(AssetPathName.ToString()))
-	{
-#if WITH_VERSE_ASSET_PATH_CHECKS
-		ReportPathChangeUnderSnapshotConsumers(AssetPathName.ToString(), InAssetPath);
-#endif // WITH_VERSE_ASSET_PATH_CHECKS
-
-		SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
-
-		AssetPathName = FName(*InAssetPath);
-		MARK_PROPERTY_DIRTY_FROM_NAME(UVerseAssetPtr, AssetPathName, this);
-
-		// Clear the old object
-		Object = nullptr;
-	}
-
-	UpdateAssetForEditor();
+	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ true, &InAssetPath);
 	PostSetAssetPath();
 }
 
@@ -283,7 +288,7 @@ void UVerseAssetPtr::ReportPathChangeUnderSnapshotConsumers(const FString& InPre
 
 void UVerseAssetPtr::UpdateAssetForEditor()
 {
-	AssetForEditor = GetSoftObjectPtr();
+	SyncAssetPath();
 }
 
 const TSoftObjectPtr<UObject>& UVerseAssetPtr::GetSoftObjectPtr()
@@ -294,15 +299,19 @@ const TSoftObjectPtr<UObject>& UVerseAssetPtr::GetSoftObjectPtr()
 
 void UVerseAssetPtr::OnRep_AssetPathName()
 {
-	if (!AssetPathName.ToString().Equals(SoftObjectPtr.ToString()))
+	const FString ReplicatedPath = ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString();
+	if (!ReplicatedPath.Equals(SoftObjectPtr.ToString()))
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
-		// The replicated value is already in AssetPathName; the soft pointer still names the previous path.
-		ReportPathChangeUnderSnapshotConsumers(SoftObjectPtr.ToString(), AssetPathName.ToString());
+		// The replicated value is already in ResolvedAssetPath; the soft pointer still names the previous path.
+		ReportPathChangeUnderSnapshotConsumers(SoftObjectPtr.ToString(), ReplicatedPath);
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 		Object = nullptr;
 	}
-	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(AssetPathName.ToString()));
+
+	// The server's path is authoritative: AssetForEditor follows it, so the next sync keeps it
+	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(ReplicatedPath));
+	SoftObjectPtr = AssetForEditor;
 
 	PostSetAssetPath();
 	OnAssetPathNameReplicated.Broadcast();
@@ -314,7 +323,7 @@ void UVerseAssetPtr::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
-	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseAssetPtr, AssetPathName, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseAssetPtr, ResolvedAssetPath, Params);
 }
 
 void UVerseAssetPtr::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const
@@ -329,15 +338,19 @@ void UVerseAssetPtr::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 	{
 		// When the underlying UE asset a verse asset is wrapping gets force deleted the 'Object' property will be nulled out, although the soft object paths remain.
 		// To avoid immediately attempting to load this asset again null out the soft objects paths when this happens.
-		// May be able to make some improvements here once 'AssetPathName' gets removed and object paths are consolidated FORT-858849
 		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, Object))
 		{
 			if (!Object)
 			{
-				AssetForEditor = nullptr;
 				SetAssetPath(FString());
 			}
 		}
+	}
+
+	// An edit of the asset in the details panel: the resolved path follows
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, AssetForEditor) && SyncAssetPath())
+	{
+		PostSetAssetPath();
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -361,22 +374,60 @@ void UVerseAssetPtr::PostInitProperties()
 
 	AssetClass = GetAssetStaticClass();
 
-	// Keep the AssetForEditor synchronized in the case where it is unset and the asset path is set (by verse at compile time)
-	if (AssetForEditor.IsNull())
+	// The resolved path is transient: an instance starts with its class default's and takes its archetype's AssetForEditor
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ false);
+}
+
+void UVerseAssetPtr::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	// Load, duplication, copies between objects and undo write AssetForEditor after PostInitProperties, and the transient
+	// resolved path does not travel with it. The legacy path is folded here rather than waiting for PostLoad, so the path is
+	// valid for other objects of the package that resolve it from their own PostLoad first.
+	if (Ar.IsLoading())
 	{
-		UpdateAssetForEditor();
+		const FString LegacyPath = FoldLegacyAssetPath();
+		SyncAssetPath(/*bReportToSnapshotConsumers*/ false, LegacyPath.IsEmpty() ? nullptr : &LegacyPath);
 	}
 }
+
+FString UVerseAssetPtr::FoldLegacyAssetPath()
+{
+#if WITH_EDITORONLY_DATA
+	if (!AssetPathName_DEPRECATED.IsNone())
+	{
+		// Packages saved before AssetForEditor became the only saved path: their path fills in an unset AssetForEditor. A set
+		// AssetForEditor wins over a differing path, as it did on load before.
+		FString LegacyPath = AssetPathName_DEPRECATED.ToString();
+		if (AssetForEditor.IsNull())
+		{
+			AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(LegacyPath));
+		}
+		AssetPathName_DEPRECATED = NAME_None;
+		return LegacyPath;
+	}
+#endif // WITH_EDITORONLY_DATA
+	return FString();
+}
+
+#if WITH_EDITOR
+void UVerseAssetPtr::PostEditImport()
+{
+	Super::PostEditImport();
+
+	// Pasted text sets AssetForEditor without going through Serialize
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ false);
+}
+#endif // WITH_EDITOR
 
 void UVerseAssetPtr::PostLoad()
 {
 	Super::PostLoad();
 
-	if (CVar_VerseAssets_ResetSoftObjectPointerOnLoad)
-	{
-		SoftObjectPtr = nullptr;
-		UpdateSoftObjectPtr();
-	}
+	// Serialize folds the legacy path already; this covers loads that set the property without it
+	const FString LegacyPath = FoldLegacyAssetPath();
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ false, LegacyPath.IsEmpty() ? nullptr : &LegacyPath);
 }
 
 void UVerseAssetPtr::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
@@ -1232,8 +1283,7 @@ void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>
 verse::particle_system::particle_system()
 {
 	static const FString DefaultAssetPath = TEXT("/Niagara/DefaultAssets/DefaultSystem.DefaultSystem");
-	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
-	AssetPathName = FName(*DefaultAssetPath);
+	InitializeDefaultAssetPath(DefaultAssetPath);
 }
 
 UClass* verse::particle_system::GetAssetStaticClass() const
@@ -1253,8 +1303,7 @@ UClass* verse::particle_data_channel::GetAssetStaticClass() const
 verse::skeletal_mesh::skeletal_mesh()
 {
 	static const FString DefaultAssetPath = TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube");
-	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
-	AssetPathName = FName(*DefaultAssetPath);
+	InitializeDefaultAssetPath(DefaultAssetPath);
 }
 
 UClass* verse::skeletal_mesh::GetAssetStaticClass() const
@@ -1265,8 +1314,7 @@ UClass* verse::skeletal_mesh::GetAssetStaticClass() const
 verse::mesh::mesh()
 {
 	static const FString DefaultAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
-	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
-	AssetPathName = FName(*DefaultAssetPath);
+	InitializeDefaultAssetPath(DefaultAssetPath);
 }
 
 UClass* verse::mesh::GetAssetStaticClass() const
@@ -1277,8 +1325,7 @@ UClass* verse::mesh::GetAssetStaticClass() const
 verse::landscape_mesh::landscape_mesh()
 {
 	UObject* CDO = ULandscapeHeightfieldCollisionComponent::StaticClass()->GetDefaultObject();
-	SoftObjectPtr = CDO;
-	AssetPathName = FName(*CDO->GetPathName());
+	InitializeDefaultAssetPath(CDO->GetPathName());
 }
 
 UClass* verse::landscape_mesh::GetAssetStaticClass() const
@@ -1289,8 +1336,7 @@ UClass* verse::landscape_mesh::GetAssetStaticClass() const
 verse::sound::sound()
 {
 	static const FString DefaultAssetPath = TEXT("");
-	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
-	AssetPathName = FName(*DefaultAssetPath);
+	InitializeDefaultAssetPath(DefaultAssetPath);
 }
 
 UClass* verse::sound::GetAssetStaticClass() const
@@ -1301,8 +1347,7 @@ UClass* verse::sound::GetAssetStaticClass() const
 verse::sound_wave::sound_wave()
 {
 	static const FString DefaultAssetPath = TEXT("");
-	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
-	AssetPathName = FName(*DefaultAssetPath);
+	InitializeDefaultAssetPath(DefaultAssetPath);
 }
 
 UClass* verse::sound_wave::GetAssetStaticClass() const
@@ -1313,8 +1358,7 @@ UClass* verse::sound_wave::GetAssetStaticClass() const
 verse::metasound::metasound()
 {
 	static const FString DefaultAssetPath = TEXT("");
-	SoftObjectPtr = TSoftObjectPtr<UObject>(FSoftObjectPath(DefaultAssetPath));
-	AssetPathName = FName(*DefaultAssetPath);
+	InitializeDefaultAssetPath(DefaultAssetPath);
 }
 
 UClass* verse::metasound::GetAssetStaticClass() const

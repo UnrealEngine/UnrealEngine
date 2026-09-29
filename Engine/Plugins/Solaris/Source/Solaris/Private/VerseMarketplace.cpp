@@ -314,7 +314,7 @@ struct AUTORTFM_DISABLE FImpl
 		, EntitlementDefinition{EntitlementDefinition}
 		, KeyName{GetFName(MessageDefinition, "Key", Diagnostics)}
 		, IconName{GetFName(HasIconDefinition, "Icon", Diagnostics)}
-		, AssetPathNameName{"AssetPathName"}
+		, ResolvedAssetPathName{"ResolvedAssetPath"}
 		, NameName{GetFName(HasDescriptionDefinition, "Name", Diagnostics)}
 		, DescriptionName{GetFName(HasDescriptionDefinition, "Description", Diagnostics)}
 		, ShortDescriptionName{GetFName(HasDescriptionDefinition, "ShortDescription", Diagnostics)}
@@ -436,10 +436,11 @@ private:
 		{
 			if (UObject* IconObject = ::Private::GetRefUObject(Context, Property, Object))
 			{
-				if (FProperty* AssetPathNameProperty = IconObject->GetClass()->FindPropertyByName(AssetPathNameName))
+				// The verse asset's path (UVerseAssetPtr::GetAssetPath); AssetPathName is deprecated and empty once loaded
+				if (FProperty* ResolvedAssetPathProperty = IconObject->GetClass()->FindPropertyByName(ResolvedAssetPathName))
 				{
-					FName AssetPathName = CastFieldChecked<FNameProperty>(AssetPathNameProperty)->GetPropertyValue_InContainer(IconObject);
-					Result.Icon = AssetPathName.ToUtf8String();
+					FName AssetPath = CastFieldChecked<FNameProperty>(ResolvedAssetPathProperty)->GetPropertyValue_InContainer(IconObject);
+					Result.Icon = AssetPath.ToUtf8String();
 				}
 			}
 		}
@@ -566,7 +567,7 @@ private:
 
 	FName IconName;
 
-	FName AssetPathNameName;
+	FName ResolvedAssetPathName;
 
 	FName NameName;
 

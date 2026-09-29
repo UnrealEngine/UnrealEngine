@@ -307,7 +307,7 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 		NativeAssetClasses.Add(NativeAssetClass);
 
 		FString AssetPath;
-		// Workaround for current material behavior not syncing MaterialPath with the lower level verse::asset::AssetPathName at time of init
+		// Workaround for current material behavior not syncing MaterialPath with the lower level verse::asset::AssetForEditor at time of init
 		if (verse::material* MaterialClassCDO = Cast<verse::material>(AssetClassCDO))
 		{
 			AssetPath = VerseStringToFString(MaterialClassCDO->MaterialPath.Get());
