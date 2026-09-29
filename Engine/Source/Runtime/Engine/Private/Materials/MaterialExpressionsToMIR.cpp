@@ -5900,12 +5900,10 @@ void UMaterialExpressionRgbToHsv::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloatKind(Em.Input(&Input));
 
-	// Allow scalar inputs in compatibility mode (treated as greyscale intensity)
-	if (Em.IsCompatibilityProfile() && InputValue.IsNotPoison() && InputValue->Type.IsScalar())
+	// Legacy passes scalar and 2D inputs through unconverted
+	if (Em.IsCompatibilityProfile() && InputValue.IsNotPoison() && InputValue->Type.IsPrimitive() && InputValue->Type.GetPrimitive().NumComponents() < 3)
 	{
-		// Hue is arbitrary, and saturation zero for a greyscale value
-		FValueRef Zero = Em.ConstantZero(MIR::EScalarKind::Float);
-		Em.Output(0, Em.Vector3(Zero, Zero, InputValue));
+		Em.Output(0, InputValue);
 		return;
 	}
 
@@ -6943,6 +6941,14 @@ void UMaterialExpressionGIReplace::Build(MIR::FEmitter& Em)
 void UMaterialExpressionHsvToRgb::Build(MIR::FEmitter& Em)
 {
     FValueRef InputValue = Em.CastToFloatKind(Em.Input(&Input));
+
+	// Legacy passes scalar and 2D inputs through unconverted
+	if (Em.IsCompatibilityProfile() && InputValue.IsNotPoison() && InputValue->Type.IsPrimitive() && InputValue->Type.GetPrimitive().NumComponents() < 3)
+	{
+		Em.Output(0, InputValue);
+		return;
+	}
+
 	const bool bInputIsColumnVector = InputValue.IsNotPoison() && InputValue->Type.GetPrimitive().IsColumnVector();
 	if (bInputIsColumnVector)
 	{
