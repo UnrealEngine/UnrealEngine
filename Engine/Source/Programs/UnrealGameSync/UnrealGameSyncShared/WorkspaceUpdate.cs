@@ -997,15 +997,32 @@ namespace UnrealGameSync
 						// Cross-branch file reuse: opt-in, off by default (UserSettings.CrossBranchCacheEnabled).
 						// Reuses files already synced by another local branch enlistment on this machine,
 						// matched by Perforce digest, instead of re-fetching byte-identical revisions from
-						// the server. Only takes effect when the sync tree can track exclusions (i.e. not
-						// when Fast Sync is active, which uses pure directory wildcards over a changelist
-						// range and can't selectively hold individual files back from them).
-						CrossBranchSyncSession? crossBranchSession = canContainExcludedFiles
-							? CrossBranchSyncSession.TryCreate(Context.Usersettings, project)
-							: null;
-						if (Context.Usersettings?.CrossBranchCacheEnabled == true && crossBranchSession == null)
+						// the server. Reused files are held out of the transfer by never being included in the sync tree.
+						CrossBranchSyncSession? crossBranchSession = CrossBranchSyncSession.TryCreate(Context.Usersettings, project);
+
+						// Save the current changelist before clearing, so we can restore it if the sync
+						// transfers files successfully but fails in a post-sync step (e.g. files to resolve).
+						// This preserves the ability to use fast sync on retry instead of forcing a full sync.
+						int previousChangeNumber = state.CurrentChangeNumber;
+
+						// Called by the cache's worker tasks just before it first changes each target file
+						object crossBranchInstallLock = new object();
+						void OnCrossBranchInstalling(FileReference file)
 						{
-							logger.LogInformation("Cross-branch file cache is enabled but is not supported together with Fast Sync; skipping for this sync.");
+							lock (crossBranchInstallLock)
+							{
+								// Clear the current sync changelist before the cache moves a file ahead of it, in case we cancel or fail
+								if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange) && state.CurrentChangeNumber != -1)
+								{
+									state = stateMgr.Modify(x =>
+									{
+										x.CurrentChangeNumber = -1;
+										x.AdditionalChangeNumbers.Clear();
+									});
+								}
+							}
+							// SyncedFiles is a ConcurrentBag, so this is safe outside the lock
+							Context.SyncedFiles.Add(file.FullName);
 						}
 
 						// Find all the server changes, and anything that's opened for edit locally. We need to sync files we have open to schedule a resolve.
@@ -1211,7 +1228,7 @@ namespace UnrealGameSync
 												{
 													try
 													{
-														await crossBranchSession.ResolveCandidatesAsync(perforce, project, crossBranchCandidates, locallyResolvedRelativePaths, logger, ReportCrossBranchProgress, crossBranchNumThreads, cancellationToken);
+														await crossBranchSession.ResolveCandidatesAsync(perforce, project, crossBranchCandidates, locallyResolvedRelativePaths, OnCrossBranchInstalling, logger, ReportCrossBranchProgress, crossBranchNumThreads, cancellationToken);
 														crossBranchStopwatch.Stop("Success");
 													}
 													catch (PerforceException ex)
@@ -1225,12 +1242,6 @@ namespace UnrealGameSync
 														crossBranchStopwatch.Stop("Failed");
 														logger.LogWarning(ex, "Cross-branch cache resolution failed with a Perforce error; falling back to a normal sync for any files not already reused.");
 													}
-												}
-												foreach (string relativePath in locallyResolvedRelativePaths)
-												{
-													// Report to post-sync tooling (e.g. Context.SyncedFiles consumers) the same way a
-													// normal p4-transferred file would be, since this file is genuinely new on disk.
-													Context.SyncedFiles.Add(FileReference.Combine(project.LocalRootPath, relativePath).FullName);
 												}
 											}
 										}
@@ -1306,11 +1317,6 @@ namespace UnrealGameSync
 						}
 
 						syncTree.GetOptimizedSyncCommands(project.ClientRootPath, Context.ChangeNumber, batchBuilder);
-
-						// Save the current changelist before clearing, so we can restore it if the sync
-						// transfers files successfully but fails in a post-sync step (e.g. files to resolve).
-						// This preserves the ability to use fast sync on retry instead of forcing a full sync.
-						int previousChangeNumber = state.CurrentChangeNumber;
 
 						// Clear the current sync changelist, in case we cancel
 						if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))

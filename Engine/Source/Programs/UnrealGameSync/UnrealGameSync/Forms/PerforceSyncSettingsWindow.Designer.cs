@@ -197,7 +197,6 @@ namespace UnrealGameSync
 			FastSyncCheckBox.Size = new System.Drawing.Size(22, 21);
 			FastSyncCheckBox.TabIndex = 18;
 			FastSyncCheckBox.UseVisualStyleBackColor = true;
-			FastSyncCheckBox.CheckedChanged += FastSyncCheckBox_CheckedChanged;
 			// 
 			// label1
 			// 
@@ -228,8 +227,8 @@ namespace UnrealGameSync
 			labelCrossBranchCacheEnabled.Size = new System.Drawing.Size(204, 25);
 			labelCrossBranchCacheEnabled.TabIndex = 21;
 			labelCrossBranchCacheEnabled.Text = "Reuse files from other branches";
-			CrossBranchCacheToolTip.SetToolTip(labelCrossBranchCacheEnabled, "When syncing, checks whether a needed file is already present, byte-for-byte identical, in another UGS enlistment on this machine (e.g. a different branch), and copies it locally instead of downloading it from Perforce again. Uses extra local disk I/O and space in exchange for less network traffic. Has no effect while Fast Sync is enabled.");
-			CrossBranchCacheToolTip.SetToolTip(CrossBranchCacheEnabledCheckBox, "When syncing, checks whether a needed file is already present, byte-for-byte identical, in another UGS enlistment on this machine (e.g. a different branch), and copies it locally instead of downloading it from Perforce again. Uses extra local disk I/O and space in exchange for less network traffic. Has no effect while Fast Sync is enabled.");
+			CrossBranchCacheToolTip.SetToolTip(labelCrossBranchCacheEnabled, "When syncing, checks whether a needed file is already present, byte-for-byte identical, in another UGS enlistment on this machine (e.g. a different branch), and copies it locally instead of downloading it from Perforce again. Uses extra local disk I/O and space in exchange for less network traffic.");
+			CrossBranchCacheToolTip.SetToolTip(CrossBranchCacheEnabledCheckBox, "When syncing, checks whether a needed file is already present, byte-for-byte identical, in another UGS enlistment on this machine (e.g. a different branch), and copies it locally instead of downloading it from Perforce again. Uses extra local disk I/O and space in exchange for less network traffic.");
 			//
 			// numericUpDownCrossBranchCacheMinFileSizeKB
 			//

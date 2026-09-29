@@ -438,10 +438,12 @@ namespace UnrealGameSync
 		}
 
 		/// <summary>
-		/// Attempts to resolve each candidate from a sibling branch instead of the server. For
-		/// each file successfully copied and digest-verified, adds its relative path to
-		/// <paramref name="resolvedRelativePaths"/> so the caller can exclude it from the normal
-		/// sync tree, and flags it synced (have-table only) immediately, per batch.
+		/// Attempts to resolve each candidate from a sibling branch instead of the server. Files
+		/// copied and digest-verified are flagged synced (have-table only) per batch, and added to
+		/// <paramref name="resolvedRelativePaths"/> only once that batch's flag succeeds, so the caller
+		/// can exclude them from the normal sync tree. <paramref name="onInstalling"/> is called with
+		/// each target before it is modified, whether or not it ends up resolved, from the worker tasks
+		/// concurrently, so it must be thread-safe.
 		///
 		/// This does one fstat round-trip per <see cref="BatchSize"/> candidates, so for a large
 		/// candidate set (e.g. the first sync of a fresh/far-behind branch can easily produce
@@ -453,7 +455,7 @@ namespace UnrealGameSync
 		/// <paramref name="onProgress"/> lets the caller show that it's still working rather than
 		/// appearing to hang.
 		/// </summary>
-		public async Task ResolveCandidatesAsync(IPerforceConnection perforce, ProjectInfo project, IReadOnlyList<CrossBranchCandidate> candidates, HashSet<string> resolvedRelativePaths, ILogger logger, Action<int, int>? onProgress, int numThreads, CancellationToken cancellationToken)
+		public async Task ResolveCandidatesAsync(IPerforceConnection perforce, ProjectInfo project, IReadOnlyList<CrossBranchCandidate> candidates, HashSet<string> resolvedRelativePaths, Action<FileReference>? onInstalling, ILogger logger, Action<int, int>? onProgress, int numThreads, CancellationToken cancellationToken)
 		{
 			if (candidates.Count == 0)
 			{
@@ -491,7 +493,7 @@ namespace UnrealGameSync
 
 				while (batchQueue.TryDequeue(out List<CrossBranchCandidate>? batch))
 				{
-					bool timedOut = await ResolveBatchAsync(workerConnection, project, batch, resolvedRelativePaths, updateLock, logger, cancellationToken);
+					bool timedOut = await ResolveBatchAsync(workerConnection, project, batch, resolvedRelativePaths, onInstalling, updateLock, logger, cancellationToken);
 
 					int done = Interlocked.Increment(ref completedBatches);
 					onProgress?.Invoke(Math.Min(done * BatchSize, candidates.Count), candidates.Count);
@@ -574,7 +576,7 @@ namespace UnrealGameSync
 		/// feeding it more batches, rather than let every remaining batch on that connection stall for
 		/// the full timeout one after another.
 		/// </returns>
-		async Task<bool> ResolveBatchAsync(IPerforceConnection perforce, ProjectInfo project, List<CrossBranchCandidate> batch, HashSet<string> resolvedRelativePaths, object updateLock, ILogger logger, CancellationToken cancellationToken)
+		async Task<bool> ResolveBatchAsync(IPerforceConnection perforce, ProjectInfo project, List<CrossBranchCandidate> batch, HashSet<string> resolvedRelativePaths, Action<FileReference>? onInstalling, object updateLock, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Batches run concurrently across worker connections, so there's no meaningful single
 			// "batch N of M" sequence to report here (see ResolveCandidatesAsync's onProgress for
@@ -668,7 +670,7 @@ namespace UnrealGameSync
 			// Flagged synced (have-table only, via FlagBatchSyncedAsync below) as soon as this batch
 			// finishes, rather than accumulated across the whole session and flagged once at the very
 			// end. Not touched concurrently -- this batch runs single-threaded on one connection.
-			List<(string DepotFile, int Revision)> resolvedInBatch = new List<(string DepotFile, int Revision)>();
+			List<CrossBranchCandidate> resolvedInBatch = new List<CrossBranchCandidate>();
 
 			foreach (CrossBranchCandidate candidate in batch)
 			{
@@ -725,7 +727,7 @@ namespace UnrealGameSync
 				}
 
 				FileReference target = FileReference.Combine(project.LocalRootPath, candidate.RelativePath);
-				if (!await TryCopyAndVerifyAsync(source, target, digest, cancellationToken))
+				if (!await TryCopyAndVerifyAsync(source, target, digest, onInstalling, cancellationToken))
 				{
 					continue;
 				}
@@ -774,14 +776,11 @@ namespace UnrealGameSync
 					continue;
 				}
 
-				resolvedInBatch.Add((candidate.DepotFile, candidate.Revision));
+				resolvedInBatch.Add(candidate);
 
 				lock (updateLock)
 				{
 					_localCache.Update(candidate.RelativePath, digest, candidate.Revision, candidate.Size, target.ToFileInfo().LastWriteTimeUtc);
-					_resolvedCount++;
-					ResolvedBytes += candidate.Size;
-					resolvedRelativePaths.Add(candidate.RelativePath);
 				}
 
 				logger.LogInformation("Reusing {RelativePath} from {Source} ({Size:N0} bytes, matched by digest) instead of syncing from Perforce.", candidate.RelativePath, source, candidate.Size);
@@ -789,7 +788,19 @@ namespace UnrealGameSync
 
 			if (resolvedInBatch.Count > 0)
 			{
-				await FlagBatchSyncedAsync(perforce, resolvedInBatch, logger, cancellationToken);
+				// Only publish as resolved once the whole batch is flagged; otherwise it falls through to the normal sync
+				if (await FlagBatchSyncedAsync(perforce, resolvedInBatch, logger, cancellationToken))
+				{
+					lock (updateLock)
+					{
+						foreach (CrossBranchCandidate resolved in resolvedInBatch)
+						{
+							_resolvedCount++;
+							ResolvedBytes += resolved.Size;
+							resolvedRelativePaths.Add(resolved.RelativePath);
+						}
+					}
+				}
 			}
 
 			return timedOut;
@@ -824,7 +835,10 @@ namespace UnrealGameSync
 			return true;
 		}
 
-		internal static async Task<bool> TryCopyAndVerifyAsync(FileReference source, FileReference target, Md5Hash expectedDigest, CancellationToken cancellationToken)
+		internal static Task<bool> TryCopyAndVerifyAsync(FileReference source, FileReference target, Md5Hash expectedDigest, CancellationToken cancellationToken)
+			=> TryCopyAndVerifyAsync(source, target, expectedDigest, null, cancellationToken);
+
+		internal static async Task<bool> TryCopyAndVerifyAsync(FileReference source, FileReference target, Md5Hash expectedDigest, Action<FileReference>? onInstalling, CancellationToken cancellationToken)
 		{
 			bool wroteTempFile = false;
 			bool strippedTargetReadOnly = false;
@@ -867,6 +881,9 @@ namespace UnrealGameSync
 					FileReference.Delete(tempFile);
 					return false;
 				}
+
+				// Report before the first change to the target, so post-sync tooling hears about it even if the batch isn't resolved
+				onInstalling?.Invoke(target);
 
 				// Copy into a fresh temp file and move it into place, rather than truncating/rewriting
 				// an existing target in place: the target path may be an NTFS hardlink to the same
@@ -946,16 +963,16 @@ namespace UnrealGameSync
 		/// immediately after each batch (from <see cref="ResolveBatchAsync"/>) rather than once for
 		/// the whole session at the end of the sync -- deferring it would leave disk content and the
 		/// have-table able to diverge for the entire (potentially hours-long) transfer that follows;
-		/// per-batch keeps that window to a handful of seconds. A failure here is logged, not
-		/// retried: the file's have-table entry simply stays stale until this workspace's next sync,
-		/// at which point it will look like an ordinary pending change again (resolved again from a
-		/// sibling, or fetched normally) -- never silent data loss, just a wasted round-trip.
+		/// per-batch keeps that window to a handful of seconds. Returns true only if the command
+		/// completed with no error responses, the same success rule the main transfer uses (see
+		/// StaticSyncFileRevisions); on false the caller lets the normal transfer sync the batch.
 		/// </summary>
-		static async Task FlagBatchSyncedAsync(IPerforceConnection perforce, List<(string DepotFile, int Revision)> resolvedInBatch, ILogger logger, CancellationToken cancellationToken)
+		static async Task<bool> FlagBatchSyncedAsync(IPerforceConnection perforce, List<CrossBranchCandidate> resolvedInBatch, ILogger logger, CancellationToken cancellationToken)
 		{
 			// DepotFile is already in escaped form from the server -- see the same note in
 			// ResolveBatchAsync's fstatSpecs.
 			List<string> specs = resolvedInBatch.Select(f => $"{f.DepotFile}#{f.Revision}").ToList();
+			bool succeeded = true;
 			try
 			{
 				// Same reasoning as every other Perforce call in this class (see ResolveBatchAsync and
@@ -971,23 +988,24 @@ namespace UnrealGameSync
 					if (!response.Succeeded && response.Error != null)
 					{
 						logger.LogWarning("Failed to flag locally-reused file as synced in Perforce: {Error}", response.Error.Data);
+						succeeded = false;
 					}
 				}
 			}
 			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 			{
-				// Same self-healing fallback documented on this method: a failure here just leaves the
-				// have-table stale until this workspace's next sync notices and resolves it again.
-				logger.LogWarning("Flagging locally-reused files as synced timed out after {Minutes} minutes for a batch of {Count} files; their have-table entries will stay stale until the next sync.", BatchTimeout.TotalMinutes, resolvedInBatch.Count);
+				logger.LogWarning("Flagging locally-reused files as synced timed out after {Minutes} minutes for a batch of {Count} files; syncing them from Perforce normally instead.", BatchTimeout.TotalMinutes, resolvedInBatch.Count);
+				return false;
 			}
 			catch (PerforceException ex)
 			{
 				// Same reasoning as every other PerforceException catch in this class: a hard
 				// connection failure throws immediately rather than hanging, so it isn't caught by the
-				// timeout above, and must not be allowed to propagate and fail the whole sync over a
-				// have-table update that's allowed to simply be retried on the next sync.
-				logger.LogWarning(ex, "Failed to flag locally-reused files as synced in Perforce for a batch of {Count} files; their have-table entries will stay stale until the next sync.", resolvedInBatch.Count);
+				// timeout above, and must not be allowed to propagate and fail the whole sync.
+				logger.LogWarning(ex, "Failed to flag locally-reused files as synced in Perforce for a batch of {Count} files; syncing them from Perforce normally instead.", resolvedInBatch.Count);
+				return false;
 			}
+			return succeeded;
 		}
 
 		/// <summary>

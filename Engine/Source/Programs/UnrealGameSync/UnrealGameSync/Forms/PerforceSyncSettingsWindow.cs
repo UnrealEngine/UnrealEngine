@@ -42,29 +42,6 @@ namespace UnrealGameSync
 			decimal minFileSizeKB = Math.Round(_settings.CrossBranchCacheMinFileSize / 1024m, MidpointRounding.AwayFromZero);
 			numericUpDownCrossBranchCacheMinFileSizeKB.Value = Math.Clamp(minFileSizeKB, numericUpDownCrossBranchCacheMinFileSizeKB.Minimum, numericUpDownCrossBranchCacheMinFileSizeKB.Maximum);
 			textBoxCrossBranchCacheExtraRoots.Lines = _settings.CrossBranchCacheExtraRoots.ToArray();
-
-			UpdateCrossBranchCacheAvailability();
-		}
-
-		private void FastSyncCheckBox_CheckedChanged(object sender, EventArgs e)
-		{
-			UpdateCrossBranchCacheAvailability();
-		}
-
-		// Cross-branch reuse relies on excluding specific files from the sync tree, which Fast
-		// Sync's changelist-range wildcard sync can't do (see WorkspaceUpdate.cs's
-		// canContainExcludedFiles) -- it's a no-op whenever Fast Sync is active. Grey out the
-		// controls (without touching the underlying saved setting) so that's visible instead of
-		// only showing up as a log line the user has to go looking for.
-		private void UpdateCrossBranchCacheAvailability()
-		{
-			bool available = !FastSyncCheckBox.Checked;
-			CrossBranchCacheEnabledCheckBox.Enabled = available;
-			labelCrossBranchCacheEnabled.Enabled = available;
-			numericUpDownCrossBranchCacheMinFileSizeKB.Enabled = available;
-			labelCrossBranchCacheMinFileSize.Enabled = available;
-			textBoxCrossBranchCacheExtraRoots.Enabled = available;
-			labelCrossBranchCacheExtraRoots.Enabled = available;
 		}
 
 		private void OkButton_Click(object sender, EventArgs e)
@@ -110,8 +87,6 @@ namespace UnrealGameSync
 			CrossBranchCacheEnabledCheckBox.Checked = false;
 			numericUpDownCrossBranchCacheMinFileSizeKB.Value = UserSettings.DefaultCrossBranchCacheMinFileSize / 1024;
 			textBoxCrossBranchCacheExtraRoots.Clear();
-
-			UpdateCrossBranchCacheAvailability();
 		}
 	}
 }
