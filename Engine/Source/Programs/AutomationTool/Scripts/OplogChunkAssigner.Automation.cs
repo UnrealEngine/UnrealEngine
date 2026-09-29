@@ -214,6 +214,7 @@ namespace AutomationScripts.Oplog
 			// So it can append its own post-assignment ops. Reused below for the ChunkAssignment op.
 			var oplogWriter = new OplogWriter(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId);
 			assigner.OplogWriter = oplogWriter;
+			assigner.MetadataOutputDir = outputDir;
 
 			// ---- Assign packages to chunks ----
 			ChunkAssignments assignments = assigner.AssignChunks(entries, TargetPlatform, Receipt);

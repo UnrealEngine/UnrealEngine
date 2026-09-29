@@ -42,6 +42,13 @@ namespace AutomationScripts.Oplog
 		public virtual bool SkipChunkAssignerCommandlet { get; set; } = false;
 
 		/// <summary>
+		/// Directory chunk_assignments.json is written to (the platform's Metadata/ChunkManifest dir when run from
+		/// staging). Set before <see cref="AssignChunks"/> so an assigner can place its own report artifacts next
+		/// to it; null when the caller supplies none.
+		/// </summary>
+		public string? MetadataOutputDir { get; set; }
+
+		/// <summary>
 		/// Assigns packages in the graph to chunks and returns the structured
 		/// <see cref="ChunkAssignments"/> result. OplogEntries can be transformed into a package
 		/// graph via <see cref="PackageGraphBuilder.Build"/>. All package metadata is accessible
