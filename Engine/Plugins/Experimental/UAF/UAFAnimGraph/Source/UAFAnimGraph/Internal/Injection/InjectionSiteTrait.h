@@ -145,6 +145,9 @@ namespace UE::UAF
 			// Cached graph to use to compare pin equality
 			FAnimNextAnimGraph CachedGraph;
 
+			// Instance of the source child, reused whenever we fall back to it so injections set further down the source are preserved
+			FTraitPtr Source;
+
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
