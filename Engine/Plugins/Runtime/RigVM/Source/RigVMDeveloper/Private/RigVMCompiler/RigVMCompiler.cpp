@@ -1399,9 +1399,18 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 													}
 												);
 
-												if(OuterExternalVariable)
+												// A retype reaches the asset's graphs one at a time, and a compile in between
+												// can see the outer variable and the function disagree.
+												if(OuterExternalVariable && !FRigVMRegistry::Get().CanMatchTypes(OuterExternalVariable->GetTypeIndex(), FunctionExternalVariable.GetTypeIndex(), true))
 												{
-													check(FRigVMRegistry::Get().CanMatchTypes(OuterExternalVariable->GetTypeIndex(), FunctionExternalVariable.GetTypeIndex(), true));
+													const FString VariableTypeErrorMessage =
+														FString::Printf(TEXT("The function's variable '%s' is remapped on function reference @@ to '%s', which has a different type."),
+														*FunctionExternalVariable.GetName().ToString(), *OuterVariableName.ToString());
+													Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, VariableTypeErrorMessage);
+													bEncounteredGraphError = true;
+												}
+												else if(OuterExternalVariable)
+												{
 													FunctionExternalVariable.SetProperty(OuterExternalVariable->GetProperty());
 													FunctionExternalVariable.SetMemory(const_cast<uint8*>(OuterExternalVariable->GetMemory()));
 												}
