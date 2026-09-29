@@ -3,6 +3,7 @@
 #include "Component/SkinnedMeshComponentExtensions.h"
 #include "GenerationTools.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimTrace.h"
 #include "Module/AnimNextModuleInstance.h"
 
@@ -166,6 +167,16 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 				if (GameThreadCallback)
 				{
 					GameThreadCallback(Component);
+				}
+
+				// USkeletalMeshComponent::PostAnimEvaluation doesn't run for UAF-driven meshes, so kinematic bodies need to be moved to the animated pose here
+				if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component))
+				{
+					if (SkeletalMeshComponent->Bodies.Num() > 0 || SkeletalMeshComponent->bEnablePerPolyCollision)
+					{
+						const bool bNeedsSkinning = true;
+						SkeletalMeshComponent->UpdateKinematicBonesToAnim(SkeletalMeshComponent->GetComponentSpaceTransforms(), ETeleportType::None, bNeedsSkinning);
+					}
 				}
 
 				if (UE::Anim::Private::GUseDeferredRenderDataUpdate)
