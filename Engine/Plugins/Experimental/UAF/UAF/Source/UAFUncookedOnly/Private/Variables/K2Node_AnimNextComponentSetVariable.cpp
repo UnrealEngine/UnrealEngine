@@ -119,6 +119,12 @@ void UK2Node_AnimNextComponentSetVariable::ValidateNodeDuringCompilation(FCompil
 	UEdGraphPin* VariablePin = SourceNode->FindPinChecked(TEXT("Variable"));
 	UEdGraphPin* ValuePin = SourceNode->FindPinChecked(TEXT("Value"));
 
+	// Don't validate pin constants if we are using input nodes for variables.
+	if (VariablePin->LinkedTo.Num() > 0)
+	{
+		return;
+	}
+
 	const FAnimNextVariableReference VariableReference = UE::UAF::UncookedOnly::FUtils::ParseVariableReferenceFromPin(VariablePin);
 	if (VariableReference.IsValid())
 	{
