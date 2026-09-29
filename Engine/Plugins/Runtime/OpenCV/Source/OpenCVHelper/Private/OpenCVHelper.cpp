@@ -132,24 +132,37 @@ void FOpenCVHelper::ConvertCoordinateSystem(FTransform& Transform, const EAxis S
 	//   Front : Z
 	//   Right : X
 	//   Up    : Yn
+	//
+	// UE matrices use the row-vector convention. Row i of M12 is source axis i in destination
+	// coordinates, so p * M12 converts a point p from source to destination coordinates. For example,
+	// Unreal to OpenCV passes (Z, X, Yn): Unreal's X (front) is OpenCV's Z, and so on.
+	//
+	// The transform Ms becomes Md = M21 * Ms * M12, where M21 = M12^T because M12 is orthonormal.
+	// pd * Md converts a destination point to source coordinates, applies Ms, and converts it back.
+	// M12 has no translation, so the translation row t of Ms comes out as t * M12, which is t in
+	// destination coordinates.
+
+	const FVector SrcXInDst = UnitVectorFromAxisEnum(SrcXInDstAxis);
+	const FVector SrcYInDst = UnitVectorFromAxisEnum(SrcYInDstAxis);
+	const FVector SrcZInDst = UnitVectorFromAxisEnum(SrcZInDstAxis);
 
 	FMatrix M12 = FMatrix::Identity;
 
-	M12.SetColumn(0, UnitVectorFromAxisEnum(SrcXInDstAxis));
-	M12.SetColumn(1, UnitVectorFromAxisEnum(SrcYInDstAxis));
-	M12.SetColumn(2, UnitVectorFromAxisEnum(SrcZInDstAxis));
+	M12.M[0][0] = SrcXInDst.X; M12.M[0][1] = SrcXInDst.Y; M12.M[0][2] = SrcXInDst.Z;
+	M12.M[1][0] = SrcYInDst.X; M12.M[1][1] = SrcYInDst.Y; M12.M[1][2] = SrcYInDst.Z;
+	M12.M[2][0] = SrcZInDst.X; M12.M[2][1] = SrcZInDst.Y; M12.M[2][2] = SrcZInDst.Z;
 
 	Transform.SetFromMatrix(M12.GetTransposed() * Transform.ToMatrixWithScale() * M12);
 }
 
 void FOpenCVHelper::ConvertUnrealToOpenCV(FTransform& Transform)
 {
-	ConvertCoordinateSystem(Transform, EAxis::Y, EAxis::Zn, EAxis::X);
+	ConvertCoordinateSystem(Transform, EAxis::Z, EAxis::X, EAxis::Yn);
 }
 
 void FOpenCVHelper::ConvertOpenCVToUnreal(FTransform& Transform)
 {
-	ConvertCoordinateSystem(Transform, EAxis::Z, EAxis::X, EAxis::Yn);
+	ConvertCoordinateSystem(Transform, EAxis::Y, EAxis::Zn, EAxis::X);
 }
 
 FVector FOpenCVHelper::ConvertUnrealToOpenCV(const FVector& Vector)

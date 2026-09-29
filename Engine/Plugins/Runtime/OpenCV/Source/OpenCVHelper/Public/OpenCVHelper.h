@@ -137,7 +137,7 @@ public:
 	};
 
 	/** Converts in-place the coordinate system of the given FTransform by specifying the source axes in terms of the destination axes */
-	static OPENCVHELPER_API void ConvertCoordinateSystem(FTransform& Transform, const EAxis DstXInSrcAxis, const EAxis DstYInSrcAxis, const EAxis DstZInSrcAxis);
+	static OPENCVHELPER_API void ConvertCoordinateSystem(FTransform& Transform, const EAxis SrcXInDstAxis, const EAxis SrcYInDstAxis, const EAxis SrcZInDstAxis);
 
 	/** Converts in-place an FTransform in Unreal coordinates to OpenCV coordinates */
 	static OPENCVHELPER_API void ConvertUnrealToOpenCV(FTransform& Transform);
