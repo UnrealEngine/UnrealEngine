@@ -157,7 +157,14 @@ namespace UnrealBuildTool
 			Text.AppendLine("\t\t\t<string>com.Epic.Unreal</string>");
 			Text.AppendLine("\t\t\t<key>CFBundleURLSchemes</key>");
 			Text.AppendLine("\t\t\t<array>");
-			Text.AppendLine(String.Format("\t\t\t\t<string>{0}</string>", bIsUnrealGame ? "UnrealGame" : GameName));
+			string URLScheme = bIsUnrealGame ? "UnrealGame" : GameName;
+			if (URLScheme.Contains('_', StringComparison.Ordinal))
+			{
+				string OriginalURLScheme = URLScheme;
+				URLScheme = URLScheme.Replace("_", "", StringComparison.Ordinal);
+				Logger.LogWarning("Generated CFBundleURLSchemes value '{OriginalURLScheme}' contains underscores, which are not valid in URL schemes. Using '{URLScheme}' instead.", OriginalURLScheme, URLScheme);
+			}
+			Text.AppendLine(String.Format("\t\t\t\t<string>{0}</string>", URLScheme));
 			if (bEnableGoogleSupport)
 			{
 				Text.AppendLine(String.Format("\t\t\t\t<string>{0}</string>", GoogleReversedClientId));
