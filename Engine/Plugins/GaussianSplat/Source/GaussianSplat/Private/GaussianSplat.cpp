@@ -307,6 +307,13 @@ UScriptStruct* UGaussianSplat::GetRuntimeFormatStruct() const
 		: FGaussianSplatFormatFloat::StaticStruct();
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+FString UGaussianSplat::BuildDerivedDataKeyForAutomationTest() const
+{
+	return BuildDerivedDataKey();
+}
+#endif
+
 FString UGaussianSplat::BuildDerivedDataKey() const
 {
 	FString KeySuffix;

@@ -50,6 +50,11 @@
 			"Name": "GaussianSplatNiagaraEditor",
 			"Type": "Editor",
 			"LoadingPhase": "None"
+		},
+		{
+			"Name": "GaussianSplatTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

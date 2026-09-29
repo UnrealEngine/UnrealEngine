@@ -81,6 +81,11 @@ public:
 	UE_API static FOnDataChanged& GetOnDataChanged();
 
 	UAssetImportData* GetAssetImportData() { return AssetImportData; }
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Exposes the source-data cache key without exporting the private key builder. */
+	UE_API FString BuildDerivedDataKeyForAutomationTest() const;
+#endif
 #endif //WITH_EDITORONLY_DATA
 
 private:
