@@ -787,7 +787,9 @@ namespace Audio
 
 		TMpscQueue<FPendingAudioBusConnection> PendingAudioBusConnections;
 
-		TMultiMap<uint64, TPair<FAudioRenderStepId, FAudioRenderStepId>> BusPatchDependencies;
+		// Bus patch render dependencies, keyed by wave instance play order to match the key that
+		// AddBusPatchDependency() and RemoveBusPatchDependencies() take.
+		TMultiMap<uint32, TPair<FAudioRenderStepId, FAudioRenderStepId>> BusPatchDependencies;
 
 		friend class FMixerSourceVoice;
 	};

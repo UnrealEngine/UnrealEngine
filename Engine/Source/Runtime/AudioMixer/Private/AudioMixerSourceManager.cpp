@@ -991,6 +991,11 @@ namespace Audio
 		if (UseRenderScheduler())
 		{
 			check(SourceId >= NumLegacySources || SourceInfo.MixerSourceBuffer.IsValid());
+
+			// Unwind the bus patch edges before dropping the step itself. Keyed by play order to match
+			// AddBusPatchDependency(), and done here rather than alongside the MixerSourceBuffer cleanup
+			// below so that generator sources, which have no MixerSourceBuffer, are covered too.
+			RemoveBusPatchDependencies(SourceInfo.PlayOrder);
 			GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder));
 		}
 
@@ -1068,10 +1073,6 @@ namespace Audio
 			ActiveBusPatchReaders.Remove(SourceInfo.PlayOrder);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-			if (UseRenderScheduler())
-			{
-				RemoveBusPatchDependencies(SourceInfo.MixerSourceBuffer->GetInstanceID());
-			}
 			PendingSourceBuffers.Add(SourceInfo.MixerSourceBuffer);
 			SourceInfo.MixerSourceBuffer = nullptr;
 		}

@@ -90,6 +90,11 @@ namespace Audio
 		// Returns if this is a manual audio bus vs automatic
 		bool IsAutomatic() const { return bIsAutomatic; }
 
+		// Returns true if any mixer source still references this bus, either by sending audio to it or by
+		// playing it back as a source bus. Patch inputs and outputs are deliberately not counted here:
+		// attaching a patch marks the bus manual, and that is what keeps a patched bus alive.
+		bool HasSourceReferences() const;
+
 		// Returns the number of channels of the audio bus
 		int32 GetNumChannels() const { return NumChannels; }
 
@@ -134,11 +139,13 @@ namespace Audio
 		void ProcessEnvelopeFollower(const float* InBuffer);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-		// Array of instance ids. These are sources which are instances of this.
+		// Map of instance ids. These are sources which are instances of this.
 		// It's possible for this data to have bus sends but no instance ids.
 		// This means a source would send its audio to the bus if the bus had an instance.
 		// Once and instance plays, it will then start sending its audio to the bus instances.
-		TArray<int32> InstanceIds;
+		// Maps source id to wave instance play order. The play order is retained so the destructor
+		// can unwind the render scheduler dependencies if the bus is torn down while instances remain.
+		TMap<int32, uint32> InstanceIds;
 
 		// Bus sends to this instance
 		TArray<FAudioBusSend> AudioBusSends[(int32)EBusSendType::Count];

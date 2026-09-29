@@ -42,8 +42,39 @@ namespace Audio
 	{
 		if (SourceManager->UseRenderScheduler())
 		{
-			SourceManager->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromAudioBusKey(BusKey));
+			FAudioRenderScheduler& Scheduler = SourceManager->GetRenderScheduler();
+			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
+
+			// StopAudioBus() can destroy a bus while sources still reference it, stranding their scheduler
+			// dependencies. Unwind whatever remains; on the normal teardown path these loops do nothing.
+			for (const TArray<FAudioBusSend>& Sends : AudioBusSends)
+			{
+				for (const FAudioBusSend& Send : Sends)
+				{
+					Scheduler.RemoveDependency(FAudioRenderStepId::FromWaveInstancePlayOrder(Send.WaveInstancePlayOrder), BusStepId);
+				}
+			}
+
+			for (const TPair<int32, uint32>& InstanceId : InstanceIds)
+			{
+				Scheduler.RemoveDependency(BusStepId, FAudioRenderStepId::FromWaveInstancePlayOrder(InstanceId.Value));
+			}
+
+			Scheduler.RemoveStep(BusStepId);
 		}
+	}
+
+	bool FMixerAudioBus::HasSourceReferences() const
+	{
+		for (const TArray<FAudioBusSend>& Sends : AudioBusSends)
+		{
+			if (!Sends.IsEmpty())
+			{
+				return true;
+			}
+		}
+
+		return !InstanceIds.IsEmpty();
 	}
 
 	void FMixerAudioBus::SetNumOutputChannels(int32 InNumOutputChannels)
@@ -66,7 +97,7 @@ namespace Audio
 
 	void FMixerAudioBus::AddInstanceId(const int32 InSourceId, const uint32 WaveInstancePlayOrder, int32 InNumOutputChannels)
 	{
-		InstanceIds.Add(InSourceId);
+		InstanceIds.Add(InSourceId, WaveInstancePlayOrder);
 		if (SourceManager->UseRenderScheduler())
 		{
 			// Make sure this bus gets mixed before the source from it gets rendered
@@ -86,7 +117,7 @@ namespace Audio
 		}
 
 		// Return true if there is no more instances or sends
-		return bIsAutomatic && !InstanceIds.Num() && !AudioBusSends[(int32)EBusSendType::PreEffect].Num() && !AudioBusSends[(int32)EBusSendType::PostEffect].Num() && !AudioBusSends[(int32)EBusSendType::PostAttenuation].Num();
+		return bIsAutomatic && !HasSourceReferences();
 	}
 
 	void FMixerAudioBus::AddSend(EBusSendType BusSendType, const FAudioBusSend& InAudioBusSend)
@@ -158,7 +189,7 @@ namespace Audio
 		}
 
 		// Return true if there is no more instances or sends and this is an automatic audio bus
-		return bIsAutomatic && !InstanceIds.Num() && !AudioBusSends[(int32)EBusSendType::PreEffect].Num() && !AudioBusSends[(int32)EBusSendType::PostEffect].Num();
+		return bIsAutomatic && !HasSourceReferences();
 	}
 
 	void FMixerAudioBus::MixBuffer()
