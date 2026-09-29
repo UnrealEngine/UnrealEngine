@@ -10,12 +10,10 @@
 #include "Geometry/DoodleGeoScene.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
-#include "HDRHelper.h"
 #include "Math/Vector2D.h"
 #include "MeshPassProcessor.h"
 #include "Misc/Zip.h"
 #include "PipelineStateCache.h"
-#include "RHIGlobals.h"
 #include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
@@ -212,21 +210,9 @@ bool IsDebugWireframeEnabled()
 	return Private::bSlateElementsDebugWireframe;
 }
 
-FRHIBlendState* GetSceneBlendState(bool bInWriteAlpha)
+FRHIBlendState* GetSceneBlendState()
 {
-	// See: FBatchedElements.cpp SetBlendState
-	static const TConsoleVariableData<int32>* const CVarHDRCompositeMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.CompositeMode"));
-	const bool bCompositeUI = GRHISupportsHDROutput
-		&& CVarHDRCompositeMode
-		&& CVarHDRCompositeMode->GetValueOnRenderThread() != 0
-		&& IsHDREnabled();
-
-	if (bInWriteAlpha || bCompositeUI)
-	{
-		return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
-	}
-
-	return TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
+	return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 }
 
 FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)

@@ -77,7 +77,7 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 	}
 	else
 	{
-		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, /*bWriteAlpha*/bUseMSAA, InInputs.DisplayGamma);
+		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
 	}
 
 	if (bUseMSAA)
@@ -108,7 +108,7 @@ void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGra
 		, InDisplayGamma);
 }
 
-void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, bool bInWriteAlpha, float InDisplayGamma)
+void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, float InDisplayGamma)
 {
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
@@ -139,7 +139,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 	constexpr uint8 ClaimOnceValue = 1;
 
 	FGeometryRenderState ClaimOnceRenderState;
-	ClaimOnceRenderState.BlendState = GetSceneBlendState(bInWriteAlpha);
+	ClaimOnceRenderState.BlendState = GetSceneBlendState();
 	ClaimOnceRenderState.DepthStencilState = ClaimOnceState;
 	ClaimOnceRenderState.StencilRef = ClaimOnceValue;
 

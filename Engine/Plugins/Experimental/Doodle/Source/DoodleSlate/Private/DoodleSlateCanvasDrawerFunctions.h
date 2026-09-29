@@ -71,9 +71,9 @@ bool IsDebugWireframeEnabled();
 
 /**
  * Gets the blend state the scene draws with.
- * Alpha has to be written when the result is composited into the output rather than drawn straight into it.
+ * Alpha is always written, as the output can be read back or composited.
  */
-FRHIBlendState* GetSceneBlendState(bool bInWriteAlpha);
+FRHIBlendState* GetSceneBlendState();
 
 /** Creates the multisampled scene color a drawer renders into, cleared to transparent. */
 FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount);

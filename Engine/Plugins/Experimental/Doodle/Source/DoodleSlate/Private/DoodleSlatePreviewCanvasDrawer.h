@@ -23,7 +23,7 @@ private:
 	 * Adds a pass per primitive, each drawing that primitive as the union of its own geometry (via stencil pass).
 	 * The typical use case for this preview canvas drawer is to have 1 primitive being drawn (i.e. 1 pass).
 	 */
-	void AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, bool bInWriteAlpha, float InDisplayGamma);
+	void AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, float InDisplayGamma);
 
 	/** Draws the preview scene in wireframe */
 	void AddWireframePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, float InDisplayGamma);

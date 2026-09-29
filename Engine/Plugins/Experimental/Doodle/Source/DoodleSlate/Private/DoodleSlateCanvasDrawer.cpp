@@ -105,7 +105,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		else
 		{
 			FGeometryRenderState RenderState;
-			RenderState.BlendState = GetSceneBlendState(/*bWriteAlpha*/bUseMSAA);
+			RenderState.BlendState = GetSceneBlendState();
 			RenderState.DepthStencilState = DepthStencilState;
 
 			FGeometryDraw Draw(GeometryScene);
