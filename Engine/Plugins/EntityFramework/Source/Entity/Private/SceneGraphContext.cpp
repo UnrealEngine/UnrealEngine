@@ -10,6 +10,8 @@
 
 #include "Utils/ContentScopeRepository.h"
 
+// Under USING_CODE_ANALYSIS the ensure variants expand identically, so PVS-Studio sees equivalent branches.
+//-V:ENSURE_COND_MSG_F:523
 #define ENSURE_COND_MSG_F(InExpression, InFormat, ...) do {											\
 if (GSceneGraphVerifyContextAlwaysEnsure)															\
 {																									\
