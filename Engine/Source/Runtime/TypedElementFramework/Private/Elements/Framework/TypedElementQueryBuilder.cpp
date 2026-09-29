@@ -588,6 +588,12 @@ namespace UE::Editor::DataStorage::Queries
 		return *this;
 	}
 
+	FProcessor& FProcessor::BatchModifications(bool bBatch)
+	{
+		bBatchModifications = bBatch;
+		return *this;
+	}
+
 	/**
 	 * FObserver
 	 */
@@ -1346,6 +1352,7 @@ namespace UE::Editor::DataStorage::Queries
 		if (Source.Callback.Function.IsSet())
 		{
 			Destination.Callback.Function = Source.Callback.Function;
+			Destination.bShouldBatchModifications = Source.bShouldBatchModifications;
 		}
 
 		// Copy over the trivially copyable data

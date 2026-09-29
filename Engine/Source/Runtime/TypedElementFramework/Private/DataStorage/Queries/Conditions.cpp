@@ -14,10 +14,12 @@ namespace UE::Editor::DataStorage::Queries
 	{
 	}
 
-	const UScriptStruct* FEditorStorageQueryConditionCompileContext::GenerateDynamicColumnType(
-		const UScriptStruct& TemplateType, const FName& Identifier) const
+	const UScriptStruct* FEditorStorageQueryConditionCompileContext::GenerateDynamicColumn(
+		const FDynamicColumnDescription& Description) const
 	{
-		return DataStorage->GenerateDynamicColumnType(TemplateType, Identifier);
+		return Description.TemplateType
+			? DataStorage->GenerateDynamicColumnType(*Description.TemplateType, Description.Identifier)
+			: nullptr;
 	}
 
 	FConditions::FConditions()
@@ -379,10 +381,14 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			if(Identifiers[ColumnIndex] != NAME_None)
 			{
-				const UScriptStruct* TemplateType = Columns[ColumnIndex].Get();
-				Columns[ColumnIndex] = TemplateType
-					? CompileContext.GenerateDynamicColumnType(*TemplateType, Identifiers[ColumnIndex])
-					: nullptr;
+				const UScriptStruct* ResolvedDynamicColumn = CompileContext.GenerateDynamicColumn(
+					FDynamicColumnDescription
+						{
+							.TemplateType = Columns[ColumnIndex].Get(),
+							.Identifier = Identifiers[ColumnIndex]
+						});
+				
+				Columns[ColumnIndex] = ResolvedDynamicColumn;
 			}
 			else
 			{

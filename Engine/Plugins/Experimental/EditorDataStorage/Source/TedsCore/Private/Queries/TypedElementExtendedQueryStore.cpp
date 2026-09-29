@@ -142,10 +142,11 @@ namespace UE::Editor::DataStorage
 		FEnvironmentQueryConditionCompileContext& operator=(const FEnvironmentQueryConditionCompileContext&) = delete;
 		FEnvironmentQueryConditionCompileContext& operator=(FEnvironmentQueryConditionCompileContext&&) = delete;
 		
-		virtual const UScriptStruct* GenerateDynamicColumnType(
-			const UScriptStruct& TemplateType, const FName& Identifier) const override
+		virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) const override
 		{
-			return Environment.GetDynamicColumnGenerator().GenerateColumn(TemplateType, Identifier).Type;
+			return Description.TemplateType
+				? Environment.GenerateDynamicColumn(*Description.TemplateType, Description.Identifier)
+				: nullptr;
 		}
 	private:
 		FEnvironment& Environment;
@@ -904,8 +905,7 @@ namespace UE::Editor::DataStorage
 			{
 				continue;
 			}
-			const UScriptStruct* DynamicColumnType =
-				Environment.GetDynamicColumnGenerator().GenerateColumn(*Description.TemplateType, Description.Identifier).Type;
+			const UScriptStruct* DynamicColumnType = Environment.GenerateDynamicColumn(*Description.TemplateType, Description.Identifier);
 
 			const EQueryAccessType AccessType = Query.DynamicSelectionAccessTypes[Index];
 			const FColumnMetaData::EFlags MetadataFlags = Query.DynamicSelectionMetaData[Index];

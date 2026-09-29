@@ -67,16 +67,12 @@ TSharedPtr<SWidget> FItemAttributeWidgetConstructorBase::CreateWidget(
 	FName AttributeName;
 	bool bValueAlreadyFormatted = false;
 
-	if (const FName* TextIdentifier = MatchedDynamicTemplates.Find(FItemTextAttributeColumn_Experimental::StaticStruct()))
+	if (const FItemTextAttributeColumn_Experimental* TextColumn = DataStorage->GetColumn<FItemTextAttributeColumn_Experimental>(TargetRow))
 	{
-		if (const FItemTextAttributeColumn_Experimental* TextColumn =
-			DataStorage->GetColumn<FItemTextAttributeColumn_Experimental>(TargetRow, *TextIdentifier))
-		{
-			AttributeBase = TextColumn;
-			ValueText = TextColumn->Value;
-			ValueString = TextColumn->Value.ToString();
-			bValueAlreadyFormatted = true;
-		}
+		AttributeBase = TextColumn;
+		ValueText = TextColumn->Value;
+		ValueString = TextColumn->Value.ToString();
+		bValueAlreadyFormatted = true;
 	}
 	else if (const FName* DynamicIdentifier = MatchedDynamicTemplates.Find(FItemStringAttributeColumn_Experimental::StaticStruct()))
 	{

@@ -370,6 +370,7 @@ namespace UE::Editor::DataStorage::Queries
 		 */
 		TYPEDELEMENTFRAMEWORK_API FProcessor& SetExecutionMode(ExecutionModeCallback Resolver);
 		TYPEDELEMENTFRAMEWORK_API FProcessor& MakeActivatable(FName Name);
+		TYPEDELEMENTFRAMEWORK_API FProcessor& BatchModifications(bool bBatch);
 
 		EQueryTickPhase Phase;
 		FName Group;
@@ -378,6 +379,7 @@ namespace UE::Editor::DataStorage::Queries
 		FName ActivationName;
 		ExecutionModeCallback ExecutionModeResolver = nullptr;
 		EExecutionMode ExecutionMode = EExecutionMode::Default;
+		bool bBatchModifications = false;
 	};
 
 	struct FObserver final : public FQueryCallbackType
@@ -457,25 +459,9 @@ namespace UE::Editor::DataStorage::Queries
 		inline void RemoveRows(TConstArrayView<RowHandle> Rows) override;
 
 		inline void AddColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
-		inline void AddColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumns) override;
-		inline void AddColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumns, TConstArrayView<const UScriptStruct*> ZeroInitializedColumns) override;
-		inline void AddColumns(FRowHandleArrayView Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
-		inline void AddColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumns) override;
-		inline void AddColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumns, TConstArrayView<const UScriptStruct*> ZeroInitializedColumns) override;
-		inline void AddColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<FDynamicColumnDescription> DynamicColumnDescriptions) override;
+		inline void AddColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
 		inline void RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
-		inline void RemoveColumns(FRowHandleArrayView Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
-		inline void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes);
-		inline void AddRemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-		inline void AddRemoveColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-		inline void AddRemoveColumns(RowHandle Row, TArrayView<FColumnCreationInfo> DataColumnsToAdd, TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-		inline void AddRemoveColumns(FRowHandleArrayView Rows, TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-		inline void AddRemoveColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-		inline void AddRemoveColumns(FRowHandleArrayView Rows, TArrayView<FColumnCreationInfo> DataColumnsToAdd, TConstArrayView<const UScriptStruct*> ZeroInitializedColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-		inline FBuilderScope CreateBuilderScope(RowHandle Row) override;
-		inline FBatchBuilderScope CreateBuilderScope(FRowHandleArrayView Rows) override;
-		inline FBuilderScope CreateStagedBuilderScope(RowHandle Row) override;
-		inline FBatchBuilderScope CreateStagedBuilderScope(FRowHandleArrayView Rows) override;
+		inline void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
 
 		inline void PushCommand(void(* CommandFunction)(void*), void* CommandData) override;
 

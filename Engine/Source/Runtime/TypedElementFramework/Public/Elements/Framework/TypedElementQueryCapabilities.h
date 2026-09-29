@@ -8,7 +8,6 @@
 #include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/Queries/Conditions.h"
-#include "Elements/Framework/ColumnOperationBuilder.h"
 #include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Misc/EnumClassFlags.h"

@@ -248,5 +248,6 @@ namespace UE::Editor::DataStorage
 		TArray<FHierarchyCondition, TInlineAllocator<1>> AncestorOfConditions;
 
 		EActionType Action;
+		bool bShouldBatchModifications = false;
 	};
 } // namespace UE::Editor::DataStorage

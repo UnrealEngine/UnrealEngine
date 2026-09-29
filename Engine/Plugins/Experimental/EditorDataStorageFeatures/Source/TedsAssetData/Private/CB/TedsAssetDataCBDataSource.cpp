@@ -69,8 +69,9 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(UE::Editor::DataStorage::
 	ProcessPathQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource: Process Path updates"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
-				[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetPathColumn_Experimental* PathColumn)
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
+			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetPathColumn_Experimental* PathColumn)
 			{
 				DataSource->ProcessPathQueryCallback(Context, Rows, PathColumn);
 			})
@@ -81,8 +82,9 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(UE::Editor::DataStorage::
 	ProcessAssetDataPathUpdateQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource:: Process Asset Data Path Update"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
-				[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Row, const FAssetDataColumn_Experimental* AssetDataColumn)
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
+			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Row, const FAssetDataColumn_Experimental* AssetDataColumn)
 			{
 				DataSource->ProcessAssetDataPathUpdateQueryCallback(Context, Row, AssetDataColumn);
 			})
@@ -94,8 +96,9 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(UE::Editor::DataStorage::
 	ProcessAssetDataAndPathUpdateQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource: Process Asset Data and Path Updates"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
-				[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn)
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
+			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn)
 			{
 				DataSource->ProcessAssetDataAndPathUpdateQueryCallback(Context, Rows, AssetDataColumn);
 			})
@@ -106,8 +109,9 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(UE::Editor::DataStorage::
 	ProcessAssetDataUpdateQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource: Process Asset Data updates"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
-				[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn)
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
+			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn)
 			{
 				DataSource->ProcessAssetDataUpdateQueryCallback(Context, Rows, AssetDataColumn);
 			}
@@ -126,13 +130,12 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(UE::Editor::DataStorage::
 				.MakeActivatable(RepopulateAssetDataColumns),
 			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows)
 			{
-				FBatchBuilderScope Scope = Context.CreateBuilderScope(
-					FRowHandleArrayView(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique));
+				TConstArrayView<RowHandle> RowsArrayView(Rows, Context.GetRowCount());
 				if (!DataSource->bPopulateMetadataColumns)
 				{
-					Context.ChangeColumns(Scope).Remove<FItemTextAttributeColumn_Experimental, FItemStringAttributeColumn_Experimental>().Commit();
+					Context.RemoveColumns<FItemTextAttributeColumn_Experimental, FItemStringAttributeColumn_Experimental>(RowsArrayView);
 				}
-				Context.ChangeColumns(Scope).AddZeroed<FUpdatedAssetDataTag>().Commit();
+				Context.AddColumns<FUpdatedAssetDataTag>(RowsArrayView);
 			})
 		.Where()
 			.All<FAssetTag>()
@@ -252,38 +255,40 @@ bool FTedsAssetDataCBDataSource::GenerateVirtualPath(const FStringView InAssetPa
 
 void FTedsAssetDataCBDataSource::AddAssetDataColumns(UE::Editor::DataStorage::IQueryContext& Context, DataStorage::RowHandle Row, const FAssetData& AssetData, const FAssetPackageData* OptionalPackageData) const
 {
-	using namespace UE::Editor::DataStorage::Queries;
-	FBuilderScope StagedScope = Context.CreateStagedBuilderScope(Row);
-
+	// For now just add the columns one by one but this should be rework to work in batch
+	// Not optimized at all but we would like to have the data in sooner for testing purposes.
 	const EAssetAccessSpecifier AssetAccessSpecifier = AssetData.GetAssetAccessSpecifier();
 	if (AssetAccessSpecifier == EAssetAccessSpecifier::Public)
 	{
-		Context.ChangeColumns(StagedScope).AddZeroed<FAssetTag, FPublicAssetTag>().Commit();
+		Context.AddColumns<FAssetTag, FPublicAssetTag>(Row);
 	}
 	else if (AssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
 	{
-		Context.ChangeColumns(StagedScope).AddZeroed<FAssetTag, FEpicInternalAssetTag>().Commit();
+		Context.AddColumns<FAssetTag, FEpicInternalAssetTag>(Row);
 	}
 	else
 	{
-		Context.ChangeColumns(StagedScope).AddZeroed<FAssetTag, FPrivateAssetTag>().Commit();
+		Context.AddColumns<FAssetTag, FPrivateAssetTag>(Row);
 	}
 
 	if (OptionalPackageData)
 	{
-		Context.ChangeColumns(StagedScope)
-			.AddData(FDiskSizeColumn{ .DiskSize = OptionalPackageData->DiskSize })
-			.Commit();
+		FDiskSizeColumn DiskSizeColumn;
+		DiskSizeColumn.DiskSize = OptionalPackageData->DiskSize;
+		Context.AddColumn(Row, MoveTemp(DiskSizeColumn));
 	}
 	else
 	{
-		Context.ChangeColumns(StagedScope).Remove<FDiskSizeColumn>().Commit();
+		Context.RemoveColumns<FDiskSizeColumn>(Row);
 	}
 
-	Context.ChangeColumns(StagedScope)
-		.AddData(FAssetClassColumn{ .ClassPath = AssetData.AssetClassPath })
-		.AddData(FAssetNameColumn{ .Name = AssetData.AssetName })
-		.Commit();
+	FAssetClassColumn AssetClassColumn;
+	AssetClassColumn.ClassPath = AssetData.AssetClassPath;
+	Context.AddColumn(Row, MoveTemp(AssetClassColumn));
+
+	FAssetNameColumn ItemNameColumn;
+	ItemNameColumn.Name = AssetData.AssetName;
+	Context.AddColumn(Row, MoveTemp(ItemNameColumn));
 
 	if (bPopulateMetadataColumns)
 	{
@@ -347,7 +352,7 @@ void FTedsAssetDataCBDataSource::AddAssetDataColumns(UE::Editor::DataStorage::IQ
 					FItemTextAttributeColumn_Experimental AttributeColumn;
 					AttributeColumn.Value = MoveTemp(TmpText);
 					AttributeColumn.AttributeMetadata = MoveTemp(AttributeMetadata);
-					Context.ChangeColumns(StagedScope).AddData(TagAndValue.Key, MoveTemp(AttributeColumn)).Commit();
+					Context.AddColumn(Row, TagAndValue.Key, MoveTemp(AttributeColumn));
 					bAddedColumn = true;
 				}
 			}
@@ -357,7 +362,7 @@ void FTedsAssetDataCBDataSource::AddAssetDataColumns(UE::Editor::DataStorage::IQ
 				FItemStringAttributeColumn_Experimental AttributeColumn;
 				AttributeColumn.Value = MoveTemp(TagValue);
 				AttributeColumn.AttributeMetadata = MoveTemp(AttributeMetadata);
-				Context.ChangeColumns(StagedScope).AddData(TagAndValue.Key, MoveTemp(AttributeColumn)).Commit();
+				Context.AddColumn(Row, TagAndValue.Key, MoveTemp(AttributeColumn));
 			}
 		}
 
@@ -367,12 +372,10 @@ void FTedsAssetDataCBDataSource::AddAssetDataColumns(UE::Editor::DataStorage::IQ
 
 void FTedsAssetDataCBDataSource::ProcessPathQueryCallback(DataStorage::IQueryContext& Context, const DataStorage::RowHandle* Rows, const FAssetPathColumn_Experimental* PathColumn) const
 {
-	using namespace UE::Editor::DataStorage::Queries;
-
 	uint64 StartTime = FTedsAssetData::ProcessPathAddStartTime.load();
 	uint64 CurrentTime = FPlatformTime::Cycles64();
 
-	// Processors run in chunks on a worker thread.
+	// Processors run in chunks on a worker thread. 
 	// Using compare_exchange_weak allows us to take the min start time and the max end time of all chunks in a thread safe way
 	while (CurrentTime < StartTime)
 	{
@@ -396,22 +399,29 @@ void FTedsAssetDataCBDataSource::ProcessPathQueryCallback(DataStorage::IQueryCon
 
 		if (GenerateVirtualPath(InternalPath, VirtualPath))
 		{
-			// TODO: Missing CPP Folders, need further change and conversion from the old CBClassDataSource (see FNativeClassHierarchy)
-			// TODO: Missing Virtual Folders, need further change and conversion from the old CBAssetDataCore (see GetItemAttribute)
-			EFolderType FolderType = EFolderType::Normal;
+			FVirtualPathColumn_Experimental VirtualPathColumn;
+			VirtualPathColumn.VirtualPath = *VirtualPath;
+			// Todo investigate for a batch add Maybe?
+			Context.AddColumn(Rows[Index], MoveTemp(VirtualPathColumn));
+
+			FFolderTypeColumn_Experimental FolderType;
+
 			if (AssetViewUtils::IsPluginFolder(Path))
 			{
-				FolderType = EFolderType::PluginRoot;
+				FolderType.FolderType = EFolderType::PluginRoot;
 			}
 			else if (AssetViewUtils::IsDevelopersFolder(Path))
 			{
-				FolderType = EFolderType::Developer;
+				FolderType.FolderType = EFolderType::Developer;
 			}
-			FBuilderScope StagedScope = Context.CreateStagedBuilderScope(Rows[Index]);
-			Context.ChangeColumns(StagedScope)
-				.AddData(FVirtualPathColumn_Experimental{ .VirtualPath = *VirtualPath })
-				.AddData(FFolderTypeColumn_Experimental{ .FolderType = FolderType })
-				.Commit();
+			// TODO: Missing CPP Folders, need further change and conversion from the old CBClassDataSource (see FNativeClassHierarchy)
+			// TODO: Missing Virtual Folders, need further change and conversion from the old CBAssetDataCore (see GetItemAttribute)
+			else
+			{
+				FolderType.FolderType = EFolderType::Normal;
+			}
+
+			Context.AddColumn(Rows[Index], MoveTemp(FolderType));
 		}
 	}
 
@@ -431,31 +441,27 @@ void FTedsAssetDataCBDataSource::ProcessPathQueryCallback(DataStorage::IQueryCon
 
 void FTedsAssetDataCBDataSource::ProcessAssetDataPathUpdateQueryCallback(DataStorage::IQueryContext& Context, const DataStorage::RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn) const
 {
-	using namespace UE::Editor::DataStorage::Queries;
-
 	int32 NumOfRowToProcess = Context.GetRowCount();
 
 	FNameBuilder InternalPath;
 	FNameBuilder VirtualPath;
 
 	for (int32 Index = 0; Index < NumOfRowToProcess; ++Index)
-	{
+	{ 
 		InternalPath.Reset();
 		AssetDataColumn[Index].AssetData.AppendObjectPath(InternalPath);
 		if (GenerateVirtualPath(InternalPath, VirtualPath))
 		{
-			FBuilderScope StagedScope = Context.CreateStagedBuilderScope(Rows[Index]);
-			Context.ChangeColumns(StagedScope)
-				.AddData(FVirtualPathColumn_Experimental{ .VirtualPath = *VirtualPath })
-				.Commit();
+			FVirtualPathColumn_Experimental VirtualPathColumn;
+			VirtualPathColumn.VirtualPath = *VirtualPath;
+			// Todo investigate for a batch add Maybe?
+			Context.AddColumn(Rows[Index], MoveTemp(VirtualPathColumn));
 		}
 	}
 }
 
 void FTedsAssetDataCBDataSource::ProcessAssetDataAndPathUpdateQueryCallback(DataStorage::IQueryContext& Context, const DataStorage::RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn) const
 {
-	using namespace UE::Editor::DataStorage::Queries;
-
 	uint64 StartTime = FTedsAssetData::ProcessAssetAddStartTime.load();
 	uint64 CurrentTime = FPlatformTime::Cycles64();
 
@@ -488,10 +494,12 @@ void FTedsAssetDataCBDataSource::ProcessAssetDataAndPathUpdateQueryCallback(Data
 		if (GenerateVirtualPath(InternalPath, VirtualPath))
 		{
 			const DataStorage::RowHandle Row = Rows[Index];
-			FBuilderScope StagedScope = Context.CreateStagedBuilderScope(Row);
-			Context.ChangeColumns(StagedScope)
-				.AddData(FVirtualPathColumn_Experimental{ .VirtualPath = *VirtualPath })
-				.Commit();
+
+			FVirtualPathColumn_Experimental VirtualPathColumn;
+			VirtualPathColumn.VirtualPath = *VirtualPath;
+			// Todo investigate for a batch add Maybe?
+			Context.AddColumn(Row, MoveTemp(VirtualPathColumn));
+
 			PackageNames.Add(AssetData.PackageName);
 			RowsAndAssetData.Emplace(Row, &AssetData);
 		}

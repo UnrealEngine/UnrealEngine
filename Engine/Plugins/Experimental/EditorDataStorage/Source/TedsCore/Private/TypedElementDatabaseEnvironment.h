@@ -14,7 +14,6 @@
 #include "Hierarchy/EditorDataStorageHierarchyImplementation.h"
 #include "Relations/EditorDataStorageRelationsImplementation.h"
 #include "Memento/TypedElementMementoSystem.h"
-#include "Queries/StagedColumnRegistry.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "Scope/TypedElementScopeSystem.h"
 
@@ -43,9 +42,6 @@ namespace UE::Editor::DataStorage
 		FExtendedQueryStore& GetQueryStore();
 		const FExtendedQueryStore& GetQueryStore() const;
 
-		Queries::FStagedColumnRegistry& GetStagedColumnRegistry();
-		const Queries::FStagedColumnRegistry& GetStagedColumnRegistry() const;
-
 		FMementoSystem& GetMementoSystem();
 		const FMementoSystem& GetMementoSystem() const;
 
@@ -73,12 +69,21 @@ namespace UE::Editor::DataStorage
 		FTableManager& GetTableManager();
 		const FTableManager& GetTableManager() const;
 
+		// Finds the type information for the dynamic column
+		// Dynamic columns are specified by a template layout and a FName Identifier
+		const UScriptStruct* FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const;
+		// Generates or returns an existing type for the dynamic column
+		// Dynamic columns are specified by a template layout and a FName Identifier
+		const UScriptStruct* GenerateDynamicColumn(const UScriptStruct& Template, const FName& Identifier);
 
 		FDynamicColumnGenerator& GetDynamicColumnGenerator();
 		const FDynamicColumnGenerator& GetDynamicColumnGenerator() const;
 
 		// Creates or Finds the column type associated with the value tag
 		const UScriptStruct* GenerateColumnType(const FValueTag& Tag);
+
+		// Executes the given callback for each known dynamic column that derives from the base template provided
+		void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const;
 
 		// Creates an instance of a value tag
 		FConstSharedStruct GenerateValueTag(const FValueTag& Tag, const FName& Value);
@@ -93,9 +98,9 @@ namespace UE::Editor::DataStorage
 			void* CommandData = nullptr;
 		};
 
-		// Deferred work is automatically flushed on NextUpdateCycle or when explicitly flushed with `FlushDeferred`.
+		// Commands are automatically flushed on NextUpdateCycle or when explicitly flushed with `FlushCommands`.
 		void PushCommands(TConstArrayView<const FEnvironmentCommand> Commands);
-		void FlushDeferred();
+		void FlushCommands();
 
 	private:
 		Legacy::FCommandBuffer DirectDeferredCommands;
@@ -104,7 +109,6 @@ namespace UE::Editor::DataStorage
 		FMappingTable MappingTable;
 		FScratchBuffer ScratchBuffer;
 		FExtendedQueryStore Queries;
-		Queries::FStagedColumnRegistry StagedColumnRegistry;
 		FMementoSystem MementoSystem;
 		FScopeSystem ScopeSystem;
 		FValueTagManager ValueTagManager;

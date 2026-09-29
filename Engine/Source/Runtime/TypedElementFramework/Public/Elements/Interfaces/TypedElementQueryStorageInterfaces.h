@@ -179,16 +179,13 @@ namespace UE::Editor::DataStorage
 		virtual void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) = 0;
 	};
 
-	struct ICommonQueryWithEnvironmentContext : public Queries::IColumnManagement<ICommonQueryContext>
+	struct ICommonQueryWithEnvironmentContext : public ICommonQueryContext
 	{
 		using ObjectCopyOrMove = void (*)(const UScriptStruct& TypeInfo, void* Destination, void* Source);
 
 		using ICommonQueryContext::GetColumn;
 		using ICommonQueryContext::HasColumn;
 		using ICommonQueryContext::GetMutableColumn;
-		using Queries::IColumnManagement<ICommonQueryContext>::AddColumns;
-		using Queries::IColumnManagement<ICommonQueryContext>::RemoveColumns;
-		using Queries::IColumnManagement<ICommonQueryContext>::AddRemoveColumns;
 		
 		/**
 		 * Helper template that returns a const reference to the column array data for the range of rows being processed
@@ -283,13 +280,30 @@ namespace UE::Editor::DataStorage
 		 */
 		template<typename ColumnTypeTemplate>
 		ColumnTypeTemplate& AddColumn(RowHandle Row, const FName& Identifier, ColumnTypeTemplate&& Column);
-
-		/** Compatibility bridge: accepts a plain row-handle array without uniqueness metadata. */
-		void AddColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes);
-		/** Zero-initializes all listed column types and adds them to multiple rows. */
+		/**
+		 * Adds new empty columns to a row of the provided type. The addition will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
+		template<typename... Columns>
+		void AddColumns(RowHandle Row);
+		/**
+		 * Adds new empty columns to the listed rows of the provided type. The addition will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
 		template<typename... Columns>
 		void AddColumns(TConstArrayView<RowHandle> Rows);
-
+		/**
+		 * Adds new empty columns to a row of the provided type. The addition will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
+		virtual void AddColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) = 0;
+		/**
+		 * Adds new empty columns to the listed rows of the provided type. The addition will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
+		virtual void AddColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) = 0;
+		
+		virtual void AddColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<FDynamicColumnDescription> DynamicColumnDescriptions) = 0;
 		/**
 		 * Add a new uninitialized column of the provided type if one does not exist.
 		 * Returns a staged column which is used to copy into the database at a later time via the UStructScript Copy operator at the end
@@ -313,11 +327,28 @@ namespace UE::Editor::DataStorage
 		virtual void* AddColumnUninitialized(RowHandle Row, const FDynamicColumnDescription& DynamicColumnDescription) = 0;
 		
 
-		/** Compatibility bridge: accepts a plain row-handle array without uniqueness metadata. */
-		void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes);
-		/** Removes all listed column types from the listed rows. The removal will not be immediately done but delayed until the end of the tick group. */
+		/**
+		 * Removes columns of the provided types from a row. The removal will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
+		template<typename... Columns>
+		void RemoveColumns(RowHandle Row);
+		/**
+		 * Removes columns of the provided types from the listed rows. The removal will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
 		template<typename... Columns>
 		void RemoveColumns(TConstArrayView<RowHandle> Rows);
+		/**
+		 * Removes columns of the provided types from a row. The removal will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
+		virtual void RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) = 0;
+		/**
+		 * Removes columns of the provided types from the listed rows. The removal will not be immediately done but delayed until the end of the
+		 * tick group.
+		 */
+		virtual void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) = 0;
 	};
 
 	enum class EDirectQueryExecutionFlags : uint32
@@ -613,26 +644,28 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	inline void ICommonQueryWithEnvironmentContext::AddColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	template<typename... Columns>
+	void ICommonQueryWithEnvironmentContext::AddColumns(RowHandle Row)
 	{
-		AddColumns(FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::None), ColumnTypes);
-	}
-
-	inline void ICommonQueryWithEnvironmentContext::RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes)
-	{
-		RemoveColumns(FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::None), ColumnTypes);
+		AddColumns(Row, { Columns::StaticStruct()... });
 	}
 
 	template<typename... Columns>
 	void ICommonQueryWithEnvironmentContext::AddColumns(TConstArrayView<RowHandle> Rows)
 	{
-		AddColumns(Rows, TConstArrayView<const UScriptStruct*>({ Columns::StaticStruct()... }));
+		AddColumns(Rows, { Columns::StaticStruct()... });
+	}
+
+	template<typename... Columns>
+	void ICommonQueryWithEnvironmentContext::RemoveColumns(RowHandle Row)
+	{
+		RemoveColumns(Row, { Columns::StaticStruct()... });
 	}
 
 	template<typename... Columns>
 	void ICommonQueryWithEnvironmentContext::RemoveColumns(TConstArrayView<RowHandle> Rows)
 	{
-		RemoveColumns(Rows, TConstArrayView<const UScriptStruct*>({ Columns::StaticStruct()... }));
+		RemoveColumns(Rows, { Columns::StaticStruct()... });
 	}
 
 	template <typename T>

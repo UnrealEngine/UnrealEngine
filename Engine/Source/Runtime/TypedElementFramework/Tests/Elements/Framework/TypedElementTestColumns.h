@@ -55,22 +55,13 @@ struct FTestColumnDynamic final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (DisplayName = "ColumnDynamicData", EditorDataStorage_DynamicColumnTemplate))
-struct FTestColumnDynamicData final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	int32 TestInt = 0;
-};
-
 USTRUCT(meta = (DisplayName = "ColumnInt"))
 struct FTestColumnInt final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	
 	UPROPERTY()
-	int32 TestInt = 0;
+	int TestInt = 0;
 };
 
 // Deliberately identical in layout to FTestColumnInt so tests can detect a column binding
@@ -91,28 +82,6 @@ struct FTestColumnString final : public FEditorDataStorageColumn
 	
 	UPROPERTY()
     FString TestString;
-};
-
-/**
- * Reports its own destruction through a counter the test owns, so a test can prove a value already resident in a
- * fragment was destroyed rather than overwritten. DestructionCount is deliberately not a UPROPERTY, so an instance
- * that was zeroed but never constructed leaves it null and reports nothing. The user declared destructor is what
- * keeps the column out of the plain-old-data and no-destructor categories.
- */
-USTRUCT(meta = (DisplayName = "ColumnDestructionCounter"))
-struct FTestColumnDestructionCounter final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	~FTestColumnDestructionCounter()
-	{
-		if (DestructionCount != nullptr)
-		{
-			++(*DestructionCount);
-		}
-	}
-
-	int32* DestructionCount = nullptr;
 };
 
 
