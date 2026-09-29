@@ -556,14 +556,19 @@ void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
 	// Instanced data anywhere under the asset (state tree nodes, layer providers, anim node descs, ...).
 	// Graph models keep their values as pin default text instead and are handled below.
 	BindingPropertyUtils::ReStampStaleFunctionReferences(*Asset);
-	ForEachObjectWithOuter(Asset, [](UObject* InObject)
+
+	// Gather the sub-objects before the re-stamp: resolving a reference can query the asset registry, which runs
+	// GetAssetRegistryTags on in-memory assets and can create UObjects. That is not allowed inside ForEachObjectWithOuter.
+	TArray<UObject*> SubObjects;
+	GetObjectsWithOuter(Asset, SubObjects, EGetObjectsFlags::IncludeNestedObjects);
+	for (UObject* SubObject : SubObjects)
 	{
-		if (!InObject->IsA<URigVMGraph>() && !InObject->IsInA(URigVMGraph::StaticClass())
-			&& !InObject->IsA<UEdGraph>() && !InObject->IsInA(UEdGraph::StaticClass()))
+		if (!SubObject->IsA<URigVMGraph>() && !SubObject->IsInA(URigVMGraph::StaticClass())
+			&& !SubObject->IsA<UEdGraph>() && !SubObject->IsInA(UEdGraph::StaticClass()))
 		{
-			BindingPropertyUtils::ReStampStaleFunctionReferences(*InObject);
+			BindingPropertyUtils::ReStampStaleFunctionReferences(*SubObject);
 		}
-	}, EGetObjectsFlags::IncludeNestedObjects);
+	}
 
 	for (URigVMGraph* Graph : GetAllModels())
 	{

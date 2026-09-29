@@ -5,6 +5,7 @@
 
 #include "UAFTestsUtilities.h"
 #include "UAFTestBlueprintLibrary.h"
+#include "FunctionReferenceTestTypes.h"
 #include "CQTest.h"
 
 #include "AnimNextFunctionReference.h"
@@ -165,6 +166,19 @@ bool IsReturnTypeCompatible(const FAnimNextParamType& InTargetType, FName InRetu
 
 TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 {
+	// An asset in a non-transient package, which later asset registry queries must not see
+	UUAFTestCreateObjectOnTagQueryAsset* TagQueryAsset = nullptr;
+
+	AFTER_EACH()
+	{
+		if (TagQueryAsset != nullptr)
+		{
+			TagQueryAsset->ClearFlags(RF_Public | RF_Standalone);
+			TagQueryAsset->MarkAsGarbage();
+			TagQueryAsset = nullptr;
+		}
+	}
+
 	TEST_METHOD(FBindableFloat_FunctionBinding_ResolvesReturnValue)
 	{
 		TestCommandBuilder
@@ -506,6 +520,36 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				BakedDesc = DescEx.Get().GetPtr<UE::UAF::FUAFTwoWayBlendDesc>();
 				ASSERT_THAT(IsNotNull(BakedDesc));
 				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BakedDesc->Alpha.GetBinding()->SourceFunction.GetFunctionGuid()));
+			});
+	}
+
+	// Regression coverage for UE-399569: a reference with no owning asset resolves through the asset registry, which
+	// calls GetAssetRegistryTags on in-memory assets. A Control Rig node desc creates a UObject there, so the on-load
+	// re-stamp must not walk the sub-objects of the asset while it holds the UObject hash lock.
+	TEST_METHOD(ReStampStaleFunctionReferencesOnLoad_AssetRegistryQueryCreatesObject_DoesNotCrash)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The on-load re-stamp of a sub-object tolerates an asset registry query that creates a UObject"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+
+				UUAFTestFunctionReferenceHolder* Holder = NewObject<UUAFTestFunctionReferenceHolder>(Asset);
+				Holder->Reference = MakeStaleVariantGuidReference(Header, nullptr);
+				ASSERT_THAT(IsFalse(Holder->Reference.IsNone()));
+
+				// The asset registry only queries the tags of public objects that live in a non-transient package
+				UPackage* TagQueryPackage = CreatePackage(TEXT("/Temp/UAFTests/ReStampTagQueryAsset"));
+				TagQueryAsset = NewObject<UUAFTestCreateObjectOnTagQueryAsset>(TagQueryPackage, NAME_None, RF_Public | RF_Standalone);
+				ASSERT_THAT(IsTrue(TagQueryAsset->IsAsset()));
+
+				UUAFTestBlueprintLibrary::ReStampStaleFunctionReferencesOnLoad(Asset);
+
+				ASSERT_THAT(IsTrue(TagQueryAsset->NumObjectsCreated > 0));
 			});
 	}
 
