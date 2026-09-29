@@ -1119,7 +1119,7 @@ namespace UE::UAF::Private
  */
 static FString RemoveBindingFromText(const TCHAR* Buffer)
 {
-	FString Text(UE::UAF::Private::GetStructTextLength(Buffer), Buffer);
+	FString Text = FString::ConstructFromPtrSize(Buffer, UE::UAF::Private::GetStructTextLength(Buffer));
 	FString Unused;
 	UE::UAF::Private::ExtractTopLevelField(Text, BindingPropertyName, Unused);
 	return Text;
@@ -1135,7 +1135,7 @@ bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAF
 {
 	// Only THIS struct's own top-level __Binding counts: the Buffer may continue with sibling properties of a parent
 	// struct, and nested bindables (e.g. inside container elements) carry their own __Binding.
-	FString StructText(UE::UAF::Private::GetStructTextLength(Buffer), Buffer);
+	FString StructText = FString::ConstructFromPtrSize(Buffer, UE::UAF::Private::GetStructTextLength(Buffer));
 	FString BindingText;
 
 	// __Binding=() is the empty marker emitted by ExportBindingText when no binding is set.
