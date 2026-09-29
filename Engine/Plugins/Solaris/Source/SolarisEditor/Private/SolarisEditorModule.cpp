@@ -2243,7 +2243,10 @@ ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 	AssetToolsModule.Get().RegisterSanitizeNameDelegate("SolarisEditorModule", FSanitizeName::CreateRaw(this, &FSolarisEditorModule::SanitizeName));
 
 	// Initialize the alias manager that is responsible to display in the content browser the verse assets by their category
-	VerseAliasManager = MakeUnique<FVerseClassAliasManager>();
+	if (FSlateApplication::IsInitialized() && !IsRunningCommandlet())
+	{
+		VerseAliasManager = MakeUnique<FVerseClassAliasManager>();
+	}
 
 	// Bind calls to the VerseWorkflowServerModule
 	IVerseWorkflowServerModule& VerseWorkflowServerModule = IVerseWorkflowServerModule::Get();
