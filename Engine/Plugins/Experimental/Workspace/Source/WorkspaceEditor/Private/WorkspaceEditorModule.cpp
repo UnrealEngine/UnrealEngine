@@ -36,7 +36,15 @@ FWorkspaceDocument::FWorkspaceDocument(const FWorkspaceOutlinerItemExport& InExp
 	const FObjectDocumentArgs* FoundArgs = WorkspaceEditorModule.ObjectDocumentArgs.Find(InObject->GetClass()->GetClassPathName());
 	while(FoundArgs && FoundArgs->OnRedirectWorkspaceContext.IsBound())
 	{
-		InObject = FoundArgs->OnRedirectWorkspaceContext.Execute(*this);
+		UObject* RedirectedObject = FoundArgs->OnRedirectWorkspaceContext.Execute(*this);
+		if (!RedirectedObject)
+		{
+			// Redirect target no longer exists (e.g. its entry was removed). Keep the last valid object;
+			// FindObjectDocumentType() also fails for this case, so no document is opened for it.
+			break;
+		}
+
+		InObject = RedirectedObject;
 		FoundArgs = WorkspaceEditorModule.ObjectDocumentArgs.Find(InObject->GetClass()->GetClassPathName());
 	}
 
