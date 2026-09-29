@@ -28,6 +28,7 @@ namespace PerfSummaries
 			public double frameExponent; // Exponent for relative frame time (0-1) in streamingstressmetric formula
 			public double statExponent; // Exponent for stat value in streamingstressmetric formula
 			public int windowSizeFrames; // Window size in frames for rollingwindowmaxratio formula
+			public double percentile; // 0-100, for percentile formula
 			public ColourThresholdList colourThresholdList;
 
 			public Column() { }
@@ -48,6 +49,7 @@ namespace PerfSummaries
 				frameExponent = inCol.frameExponent;
 				statExponent = inCol.statExponent;
 				windowSizeFrames = inCol.windowSizeFrames;
+				percentile = inCol.percentile;
 				colourThresholdList = inCol.colourThresholdList;
 			}
 		};
@@ -98,6 +100,11 @@ namespace PerfSummaries
 				column.frameExponent = columnEl.GetSafeAttribute<double>(vars, "frameExponent", 4.0);
 				column.statExponent = columnEl.GetSafeAttribute<double>(vars, "statExponent", 0.25);
 				column.windowSizeFrames = columnEl.GetSafeAttribute<int>(vars, "windowSizeFrames", 30);
+				column.percentile = columnEl.GetSafeAttribute<double>(vars, "percentile", 50.0);
+				if (column.formula == "percentile" && (column.percentile <= 0.0 || column.percentile > 100.0))
+				{
+					throw new Exception($"BoundedStatValuesSummary: percentile must be in (0, 100] for column '{column.name}' (got {column.percentile})");
+				}
 				if (column.formula == "rollingwindowmaxratio")
 				{
 					if (column.windowSizeFrames < 1)
@@ -355,6 +362,36 @@ namespace PerfSummaries
 						totalFrameWeight += frameTimes[i];
 					}
 					value *= 100.0;
+				}
+				else if (col.formula == "countoverthreshold")
+				{
+					for (int i = startFrame; i < colEndFrame; i++)
+					{
+						if (statValues[i] > col.threshold)
+						{
+							value += 1.0;
+						}
+					}
+					totalFrameWeight = 1.0;
+				}
+				else if (col.formula == "percentile")
+				{
+					// Nearest-rank over frame count, not frame time
+					List<float> sortedValues = new List<float>();
+					for (int i = startFrame; i < colEndFrame; i++)
+					{
+						if (col.filterOutZeros == false || statValues[i] > 0)
+						{
+							sortedValues.Add(statValues[i]);
+						}
+					}
+					if (sortedValues.Count > 0)
+					{
+						sortedValues.Sort();
+						int rank = (int)Math.Ceiling(col.percentile / 100.0 * sortedValues.Count);
+						value = sortedValues[Math.Clamp(rank - 1, 0, sortedValues.Count - 1)];
+					}
+					totalFrameWeight = 1.0;
 				}
 				else if (col.formula == "sum")
 				{

@@ -53,6 +53,10 @@ namespace PerfReportTool
 					{
 						summaryElement = child;
 					}
+					if (!DoesMetadataMatchElementQuery(child, csvMetadata) || !DoesMetadataMatchElementQuery(summaryElement, csvMetadata))
+					{
+						continue;
+					}
 					string summaryType = summaryElement.GetRequiredAttribute<string>(vars, "type");
 					summaries.Add(SummaryFactory.Create(summaryType, summaryElement, vars, baseXmlDirectory));
 				}
@@ -63,6 +67,16 @@ namespace PerfReportTool
 
 			}
 			ComputeSummaryTableCacheID();
+		}
+
+		private bool DoesMetadataMatchElementQuery(XElement element, CsvMetadata csvMetadata)
+		{
+			string metadataQuery = element.GetSafeAttribute<string>(vars, "metadataQuery");
+			if (metadataQuery == null)
+			{
+				return true;
+			}
+			return csvMetadata != null && CsvStats.DoesMetadataMatchFilter(csvMetadata, metadataQuery);
 		}
 
 		public string GetSummaryTableCacheID()
