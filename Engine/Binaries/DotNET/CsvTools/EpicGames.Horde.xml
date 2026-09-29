@@ -27241,7 +27241,7 @@
             <param name="logId">The log id to write to</param>
             <param name="minimumLevel">Minimum level for output</param>
             <param name="internalLogger">Logger for systemic messages</param>
-            <param name="flushInterval">Interval for time-based persistent flush (default 30s)</param>
+            <param name="flushInterval">Interval for time-based persistent flush (default 10 minutes)</param>
         </member>
         <member name="M:EpicGames.Horde.Logs.ServerLogger.Log``1(Microsoft.Extensions.Logging.LogLevel,Microsoft.Extensions.Logging.EventId,``0,System.Exception,System.Func{``0,System.Exception,System.String})">
             <inheritdoc/>
