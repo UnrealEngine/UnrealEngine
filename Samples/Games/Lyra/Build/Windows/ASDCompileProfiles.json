@@ -15,7 +15,8 @@
 			"SupportedDriverVersions": [ "Latest" ]
 		},
 		"All": {
-			"Description": "Full Cartesian product. Every discovered adapter family at every discovered driver version. Use for rare comprehensive regeneration runs."
+			"Description": "Full Cartesian product. Every discovered adapter family at every discovered driver version. Use for rare comprehensive regeneration runs.",
+			"SupportedDriverVersions": [ "Latest:2" ]
 		}
 	}
 }
