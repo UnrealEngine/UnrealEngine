@@ -64,8 +64,7 @@ struct FTextIdBinding : ICustomBinding
 	UE_CUSTOM_BIND_MEMBERS(FTextId, Namespace, Key);
 	const TMemberSerializer<FTextKey> TextKeySerializer;
 
-	template<class Ids>
-	FTextIdBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+	FTextIdBinding(TPropertySpecifier<NumMembers>& Spec)
 	: TextKeySerializer(Spec, MemberIds)
 	{
 		Spec.Members[M::Namespace]	= TextKeySerializer.SpecMember();
@@ -100,8 +99,7 @@ struct FTextFormatBinding : ICustomBinding
 	UE_CUSTOM_BIND_MEMBERS(FTextFormat, SourceText);
 	const TMemberSerializer<FText> SourceText;
 
-	template<class Ids>
-	FTextFormatBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+	FTextFormatBinding(TPropertySpecifier<NumMembers>& Spec)
 	: SourceText(Spec, MakeArrayView(&MemberIds[M::SourceText], 1))
 	{
 		Spec.Members[M::SourceText] = SourceText.SpecMember();
@@ -132,8 +130,7 @@ struct FFormatArgumentValueBinding : ICustomBinding
 	UE_CUSTOM_BIND_MEMBERS(FFormatArgumentValue, Int, UInt, Float, Double, Gender, Text);
 	const FDualStructId TextBindId;
 
-	template<class Ids>
-	FFormatArgumentValueBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+	FFormatArgumentValueBinding(TPropertySpecifier<NumMembers>& Spec)
 	: TextBindId(GetStructDualId<Ids, FText>())
 	{
 		Spec.Members[M::Int]	= Specify<int64>();
