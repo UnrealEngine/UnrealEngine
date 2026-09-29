@@ -57,6 +57,7 @@ class UMassRenderStateTeardownSubsystem : public UWorldSubsystem
 protected:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void PreDeinitialize() override;
 	virtual void Deinitialize() override;
 
 	void OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);

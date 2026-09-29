@@ -176,6 +176,16 @@ void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Col
 		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
 }
 
+void UMassRenderStateTeardownSubsystem::PreDeinitialize()
+{
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().Remove(GlobalReregisterDestroyedHandle);
+	FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().Remove(GlobalRecreateRenderStateDestroyedHandle);
+	GlobalReregisterDestroyedHandle.Reset();
+	GlobalRecreateRenderStateDestroyedHandle.Reset();
+
+	Super::PreDeinitialize();
+}
+
 void UMassRenderStateTeardownSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
