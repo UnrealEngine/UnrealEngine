@@ -44,7 +44,6 @@ public:
 	virtual float GetTemporalLODTransition() const override;
 	virtual uint32 GetViewKey() const override;
 	virtual void SetExposureCompensationCurve(UCurveFloat* NewCurve) override;
-	virtual float GetPreExposure() const override;
 	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution = 1.0f) override;
 	virtual void RemoveLumenSceneData(FSceneInterface* InScene) override;
 	virtual void SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override;
@@ -212,11 +211,6 @@ uint32 FSceneViewGameState::GetViewKey() const
 void FSceneViewGameState::SetExposureCompensationCurve(UCurveFloat* NewCurve)
 {
 	ExposureCompensationCurve.Update(NewCurve, *RenderState);
-}
-
-float FSceneViewGameState::GetPreExposure() const
-{
-	return RenderState->GetPreExposure();
 }
 
 void FSceneViewGameState::AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution)

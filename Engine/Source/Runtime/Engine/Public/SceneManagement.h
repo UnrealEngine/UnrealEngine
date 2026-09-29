@@ -144,9 +144,6 @@ public:
 
 	virtual void SetExposureCompensationCurve(class UCurveFloat* NewCurve) = 0;
 
-	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
-	virtual float GetPreExposure() const = 0;
-
 	/** Adds Lumen Scene Data */
 	virtual void AddLumenSceneData(FSceneInterface* InScene, float SurfaceCacheResolution = 1.0f) = 0;
 	virtual void RemoveLumenSceneData(FSceneInterface* InScene) = 0;
@@ -222,6 +219,12 @@ public:
 	bool HasLumenSceneData() const
 	{
 		return false;
+	}
+
+	UE_DEPRECATED(6.0, "GetPreExposure is no longer available")
+	float GetPreExposure() const
+	{
+		return 1.0f;
 	}
 
 	UE_DEPRECATED(6.0, "Use UE::SceneViewRenderStateAccess::GetVolumetricCloudTexture")

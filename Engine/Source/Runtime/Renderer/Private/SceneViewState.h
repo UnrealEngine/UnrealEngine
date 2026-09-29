@@ -673,12 +673,6 @@ public:
 	// FSceneViewStateInterface
 	void Destroy();
 
-	/** Returns the current PreExposure value. PreExposure is a custom scale applied to the scene color to prevent buffer overflow. */
-	float GetPreExposure() const
-	{
-		return PreExposure;
-	}
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	const FViewMatrices* GetFrozenViewMatrices() const
 	{
