@@ -327,10 +327,10 @@ namespace AutomationTool
 				IsBuildMachine ? "-buildmachine" : "",
 				(GlobalCommandLine.Verbose || GlobalCommandLine.AllowStdOutLogVerbosity) ? "-AllowStdOutLogVerbosity " : ""
 			);
-			if (GlobalCommandLine.UTF8Output)
-			{
-				RunOptions |= ERunOptions.UTF8Output;
-			}
+
+			//Force a UTF8 environment as the editor only outputs UTF8. 
+			RunOptions |= ERunOptions.UTF8Output;
+
 			RunResult = Run(EditorExe, Args, Options: RunOptions, Identifier: Commandlet, SpewFilterCallback: SpewFilterCallback);
 			PopDir();
 		}
