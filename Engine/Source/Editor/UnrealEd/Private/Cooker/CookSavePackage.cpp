@@ -23,6 +23,7 @@
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookRequestCluster.h"
 #include "Cooker/CookRequests.h"
+#include "Cooker/CookSavePackageContext.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/IWorkerRequests.h"
 #include "Cooker/PackageTracker.h"

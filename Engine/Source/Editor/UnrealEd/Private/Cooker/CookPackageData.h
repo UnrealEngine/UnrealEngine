@@ -40,12 +40,8 @@ namespace UE::Cook { class FCookWorkerClient; }
 namespace UE::Cook { class FPackagePreloader; }
 namespace UE::Cook { class FRequestCluster; }
 namespace UE::Cook { struct FBuildResultDependenciesMap; }
-namespace UE::Cook { struct FConstructPackageData; }
 namespace UE::Cook { struct FDiscoveredPlatformSet; }
 namespace UE::Cook { struct FReplicatedLogData; }
-
-FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FConstructPackageData& PackageData);
-bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FConstructPackageData& PackageData);
 
 namespace UE::Cook
 {
@@ -208,16 +204,6 @@ enum class EReachability : uint8
 	NumBits = FPlatformMath::ConstExprCeilLogTwo(EReachability::MaxBit) + 1,
 };
 ENUM_CLASS_FLAGS(EReachability);
-
-/** Data necessary to create an FPackageData without checking the disk, for e.g. AddExistingPackageDatasForPlatform */
-struct FConstructPackageData
-{
-	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FConstructPackageData& PackageData);
-	friend bool ::LoadFromCompactBinary(FCbFieldView Field, FConstructPackageData& PackageData);
-
-	FName PackageName;
-	FName NormalizedFileName;
-};
 
 // This should be a constexpr, but some compilers give an error that 0x1 is an unevaluable pointer value
 #define CookerLoadingPlatformKey ((ITargetPlatform*)0x1)

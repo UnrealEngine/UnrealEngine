@@ -198,6 +198,7 @@ enum class ERequiredReachability : uint8
 namespace UE::Cook
 {
 	class FAssetRegistryMPCollector;
+	class FBaseGameAssetRegistry;
 	class FBuildDefinitions;
 	class FCookDirector;
 	class FCookGCDiagnosticContext;
@@ -1831,6 +1832,7 @@ private:
 	friend FEDLCookChecker;
 	friend FIncrementalValidatePackageWriter;
 	friend UE::Cook::FAssetRegistryMPCollector;
+	friend UE::Cook::FBaseGameAssetRegistry;
 	friend UE::Cook::FBeginCookConfigSettings;
 	friend UE::Cook::FCookDirector;
 	friend UE::Cook::FCookGCDiagnosticContext;

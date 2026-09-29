@@ -15,10 +15,11 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/Platform.h"
-#include "Interfaces/IPluginManager.h"
 #include "Logging/LogMacros.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Serialization/PackageWriter.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -35,6 +36,7 @@ namespace UE::DerivedData { class FBuildDefinition; }
 namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FBeginCookConfigSettings; }
+namespace UE::Cook { struct FConstructPackageData; }
 namespace UE::Cook { struct FCookByTheBookOptions; }
 namespace UE::Cook { struct FCookOnTheFlyOptions; }
 namespace UE::Cook { struct FInitializeConfigSettings; }
@@ -43,6 +45,8 @@ struct FGuid;
 
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSettings& Value);
 bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSettings& OutValue);
+FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FConstructPackageData& PackageData);
+bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FConstructPackageData& PackageData);
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FCookByTheBookOptions& Value);
 bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FCookByTheBookOptions& OutValue);
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FCookOnTheFlyOptions& Value);
@@ -374,31 +378,6 @@ namespace UE::Cook
 		}
 	};
 
-	/** 
-	* Context data passed into SavePackage for a given TargetPlatform. Constant across packages, and internal
-	* to the cooker.
-	*/
-	struct FCookSavePackageContext
-	{
-		FCookSavePackageContext(const ITargetPlatform* InTargetPlatform, TSharedPtr<ICookArtifactView> InCookArtifactReader,
-			ICookedPackageWriter* InPackageWriter, FStringView InWriterDebugName, FSavePackageSettings InSettings,
-			TUniquePtr<FDeterminismManager>&& InDeterminismManager);
-		~FCookSavePackageContext();
-
-		FSavePackageContext SaveContext;
-		FString WriterDebugName;
-		TSharedPtr<ICookArtifactView> ArtifactReader;
-		ICookedPackageWriter* PackageWriter;
-		ICookedPackageWriter::FCookCapabilities PackageWriterCapabilities;
-		TUniquePtr<FDeterminismManager> DeterminismManager;
-		TSet<IPlugin*> EnabledPlugins;
-		/**
-		 * RefCount Pointers to the EnabledPlugins. We pass them to external API as a TSet of raw pointers,
-		 * but need to keep them referenced.
-		 */
-		TArray<TSharedRef<IPlugin>> EnabledPluginRefPtrs;
-	};
-
 	/**
 	 * Category for in which session a package was cooked. When cooking a project normally, every cooked package will be
 	 * cooked (or incrementally skipped) in the current session. But for DLC packages some packages may have been
@@ -692,6 +671,26 @@ struct FCookArtifactsCurrentSettings
 };
 
 FString InstigatorChainToString(TConstArrayView<FInstigator> Chain, FStringView FinalTargetToAppend = FStringView());
+
+template<typename T>
+struct FOneTimeCommandlineReader
+{
+	T Value;
+	FOneTimeCommandlineReader(const TCHAR* Match)
+	{
+		FParse::Value(FCommandLine::Get(), Match, Value);
+	}
+};
+
+/** Data necessary to create an FPackageData without checking the disk, for e.g. AddExistingPackageDatasForPlatform */
+struct FConstructPackageData
+{
+	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FConstructPackageData& PackageData);
+	friend bool ::LoadFromCompactBinary(FCbFieldView Field, FConstructPackageData& PackageData);
+
+	FName PackageName;
+	FName NormalizedFileName;
+};
 
 } // namespace UE::Cook
 

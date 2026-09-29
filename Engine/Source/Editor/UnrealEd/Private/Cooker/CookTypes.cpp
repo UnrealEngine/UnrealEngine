@@ -8,6 +8,7 @@
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookRuntimeDependencyCache.h"
+#include "Cooker/CookSavePackageContext.h"
 #include "Cooker/PackageTracker.h"
 #include "DerivedDataRequest.h"
 #include "Editor.h"
@@ -1142,6 +1143,22 @@ bool LoadFromCompactBinary(FCbFieldView Field, FBeginCookContextForWorkerPlatfor
 	}
 	bOk = LoadFromCompactBinary(Field["FullBuild"], OutValue.bFullBuild) & bOk;
 	return bOk;
+}
+
+FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FConstructPackageData& PackageData)
+{
+	Writer.BeginObject();
+	Writer << "P" << PackageData.PackageName;
+	Writer << "F" << PackageData.NormalizedFileName;
+	Writer.EndObject();
+	return Writer;
+}
+
+bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FConstructPackageData& PackageData)
+{
+	LoadFromCompactBinary(Field["P"], PackageData.PackageName);
+	LoadFromCompactBinary(Field["F"], PackageData.NormalizedFileName);
+	return !PackageData.PackageName.IsNone() && !PackageData.NormalizedFileName.IsNone();
 }
 
 void FBeginCookContextForWorker::Set(const FBeginCookContext& InContext)
