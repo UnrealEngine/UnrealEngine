@@ -252,7 +252,7 @@ FILE* Shared_freopen(const char* funcName, const char* file, const char* mode, F
 			UBA_ASSERT(wrres == (int)toWrite);
 		}
 
-		TrackInput(prep.fileName);
+		Shared_trackInput(prep);
 		CreateFileTableEntry(fd, prep, false, funcName, prep.tempFileName);
 		if (prep.isWrite)
 			Rpc_RegisterFileForWrite(prep.fileName, prep.fileNameKey);
@@ -4155,6 +4155,9 @@ extern "C" UBA_EXPORT bool UbaRequestNextProcess2(u32 prevExitCode, char* outArg
 	#if UBA_DEBUG_LOG_ENABLED
 	FlushDebugLog();
 	#endif
+
+	if (IsTrackingInput())
+		SendInput();
 
 	*outArguments = 0;
 	bool newProcess;

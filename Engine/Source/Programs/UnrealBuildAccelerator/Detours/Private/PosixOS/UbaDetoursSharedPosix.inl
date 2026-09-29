@@ -318,7 +318,7 @@ namespace uba
 #if !UBA_STUB_BUILD
 		// Read the original CAS input before requesting a writable backing, which would shadow it.
 		const bool preserveExisting = g_runningRemote && prep.isWrite && prep.fileExists &&
-			!(flags & O_TRUNC) && !IsOverlayOffset(prep.entryInfo.dirTableOffset);
+			!(flags & O_TRUNC) && !IsWrittenFile(prep.entryInfo.dirTableOffset);
 		if (preserveExisting)
 		{
 			int readFd = Shared_open(funcName, prep.fileName.data, O_RDONLY | O_NONBLOCK, mode, trueOpen);
@@ -550,6 +550,13 @@ namespace uba
 	//
 	// See ClaudeNotes/03-detour-invariants.md rule 1 for why every fd from a
 	// path-based open MUST be tracked, even read fds.
+	inline void Shared_trackInput(const SharedOpenPrep& prep)
+	{
+		// Preserve dependencies on existing content, including read/modify/write opens.
+		if (prep.fileExists && !(prep.trueFlags & O_TRUNC) && !IsWrittenFile(prep.entryInfo.dirTableOffset))
+			TrackInput(prep.fileName);
+	}
+
 	template<typename RegisterFd>
 	inline void Shared_postOpenSuccess(int fd, const SharedOpenPrep& prep, const RegisterFd& registerFd)
 	{
@@ -574,7 +581,7 @@ namespace uba
 		}
 #endif
 
-		TrackInput(prep.fileName);
+		Shared_trackInput(prep);
 		registerFd(fd, prep);
 		// Register the file with the host overlay so its size=InvalidValue
 		// entry becomes immediately visible in the local DIRTABLE. Without

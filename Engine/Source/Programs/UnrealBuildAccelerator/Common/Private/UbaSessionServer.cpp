@@ -2760,6 +2760,7 @@ namespace uba
 			remoteProcess.m_done.Set();
 			bool success = GetNextProcess(remoteProcess, newProcess, shouldExit, nextProcess, prevExitCode, prevStats, timeoutMs);
 			remoteProcess.m_exitCode = ~0u;
+			remoteProcess.m_trackedInputs.clear();
 			remoteProcess.m_done.Reset();
 			exitedLock.Leave();
 

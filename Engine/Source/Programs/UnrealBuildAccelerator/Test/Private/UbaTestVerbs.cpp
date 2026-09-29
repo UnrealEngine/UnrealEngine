@@ -115,6 +115,7 @@ namespace uba
 	VN(ParentDeathOwner, TC("parentdeathowner=1"))
 	static bool TestParentExitInputFlush(LoggerWithWriter& logger, const tchar* workingDir, const RunProcessFunction& runProcess, bool exec)
 	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("early-parent-input"), TCV("x")));
 		StringBuffer<> app;
 		GetTestAppPath(logger, app);
 		ProcessStartInfo info;
@@ -146,6 +147,7 @@ namespace uba
 	}
 	UBA_TEST_LOCAL_AND_REMOTE(Verb, ExitInputStream)(LoggerWithWriter& logger, SessionServer&, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
 	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("exit-input.txt"), TCV("x")));
 		StringBuffer<> app;
 		GetTestAppPath(logger, app);
 		for (u32 i = 0; i < 16; ++i)

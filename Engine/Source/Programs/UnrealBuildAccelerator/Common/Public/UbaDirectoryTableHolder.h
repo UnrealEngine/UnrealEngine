@@ -23,6 +23,8 @@ namespace uba
 		struct Dir { u32 offset = 0; u32 flags = 0; UnorderedMap<StringKey, u32> files; };
 		UnorderedMap<StringKey, Dir> lookup;
 		Vector<StringKey> roots;
+
+		bool IsWrittenFile(StringView path) const; // Caller holds lock.
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -61,7 +63,7 @@ namespace uba
 		void PrintOverlay(DirectoryTableOverlay& overlay);
 		void PrintOverlay(DirectoryTableOverlay& overlay, DirectoryTableOverlay::Dir& dir, StringBufferBase& path);
 
-		bool RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);
+		bool RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr, bool written = true);
 		bool RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, DirTableOffset* outOffset = nullptr);
 		bool RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath, bool isolateParent = false); // Will not register parent dirs recursively
 
@@ -69,9 +71,9 @@ namespace uba
 		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const GetOverlayFileInformation& getFileInformation = {});
 
 		bool AddOverlayFile(DirTableOffset& outOffset, OverlayEditScope& scope, StringView filePath);
-		bool WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);
-		bool WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr);
-		bool WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent = {});
+		bool WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr, bool written = false);
+		bool WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent = {}, DirTableOffset* outOffset = nullptr, bool written = false);
+		bool WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent = {}, bool isWritten = false);
 		bool WriteOverlayDirInLookup(OverlayEditScope& scope, StringView dirPath, u32 flags = 0);
 		bool WriteOverlayDirectoryEntriesRecursive(OverlayEditScope& scope, StringKey filePathKey, StringView filePath);
 

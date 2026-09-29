@@ -972,11 +972,7 @@ static int VRunVerb(const char* arg)
 	{
 		bool exec = strcmp(v, "exec") == 0;
 		if (!exec && strcmp(v, "fork") != 0) return VErr("parentexitflush mode");
-		int fd = open("early-parent-input", O_WRONLY|O_CREAT|O_TRUNC, 0600);
-		if (fd < 0) return VErr("parentexitflush create");
-		ssize_t n = write(fd, "x", 1);
-		close(fd);
-		if (n != 1) return VErr("parentexitflush write");
+		ssize_t n;
 		int ready[2];
 		if (pipe(ready)) return VErr("parentexitflush pipe");
 		alarm(15);
@@ -1026,11 +1022,6 @@ static int VRunVerb(const char* arg)
 	if (VEq(arg,nL,"exitinputstress"))
 	{
 		char path[512], delay[32]; VSplit(v, path, sizeof(path), delay, sizeof(delay));
-		int fd = open(path, O_WRONLY|O_CREAT|O_TRUNC, 0600);
-		if (fd < 0) return VErr("exitinputstress create");
-		ssize_t written = write(fd, "x", 1);
-		close(fd);
-		if (written != 1) return VErr("exitinputstress write");
 		struct State { char path[512]; std::atomic<unsigned> count{0}; };
 		auto* state = new State;
 		snprintf(state->path, sizeof(state->path), "%s", path);

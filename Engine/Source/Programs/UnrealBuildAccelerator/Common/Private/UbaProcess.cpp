@@ -1967,6 +1967,8 @@ namespace uba
 			process.m_storageStats = {};
 			process.m_processStats = {};
 			process.m_kernelStats = {};
+
+			m_trackedInputs.insert(m_trackedInputs.end(), process.m_trackedInputs.begin(), process.m_trackedInputs.end());
 		}
 		m_childProcesses.clear();
 
@@ -1992,6 +1994,8 @@ namespace uba
 
 		m_startInfo.arguments = nullptr;
 
+		// Inputs have been reported even when no next action is available.
+		m_trackedInputs.clear();
 		if (!newProcess)
 			return true;
 
@@ -2010,7 +2014,6 @@ namespace uba
 
 		m_childProcesses.clear();
 		m_logLines.clear();
-		m_trackedInputs.clear();
 		m_trackedOutputs.clear();
 		m_shared.writtenFiles.clear();
 

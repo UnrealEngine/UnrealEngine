@@ -1190,7 +1190,8 @@ namespace uba
 		// Carry symlink target through rename: dest stays S_IFLNK with same content.
 		{
 			OverlayEditScope scope(overlay);
-			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent);
+			bool written = overlay.IsWrittenFile(fromName);
+			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent, nullptr, written);
 			RegisterOverlayDelete(scope, msg.fromKey, fromName);
 		}
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
@@ -3076,6 +3077,9 @@ namespace uba
 			return true;
 
 		if (!FlushWrittenFiles(pi))
+			return false;
+
+		if (pi.m_startInfo.trackInputs && !SendProcessInputs(pi))
 			return false;
 
 		if (m_shouldSendLogToServer)

@@ -26,7 +26,7 @@ namespace uba
 		const tchar* description = TC("");		// Description. Used for on-screen logging and log file names if session.logToFile is set but logFile is ""
 		const tchar* logFile = TC("");			// Log file. If set, will always log. If not full path the session log dir will be prepended.
 		u32 priorityClass = ProcessPriority_Normal; // Priority of process.
-		bool trackInputs = false;				// Track all files read. Can read result in ProcessHandle.GetTrackedInputs()
+		bool trackInputs = false;				// Track input reads, excluding files already written by this process tree. See ProcessHandle.GetTrackedInputs().
 		bool useCustomAllocator = true;			// Disable detouring of allocator inside processes. If Session.disableCustomAllocator is false this will be overridden
 		bool writeOutputFilesOnFail = false;	// If set to true, output files will be written to disk regardless if process succeeds or not
 		const tchar* breadcrumbs = TC("");		// If not empty, write additional information to the UBA trace file

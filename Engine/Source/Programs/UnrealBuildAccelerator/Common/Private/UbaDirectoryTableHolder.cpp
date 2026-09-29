@@ -450,6 +450,17 @@ namespace uba
 		overlay.lookup.clear();
 	}
 
+	bool DirectoryTableOverlay::IsWrittenFile(StringView path) const
+	{
+		StringView parent = path.GetPath();
+		auto dir = lookup.find(CaseInsensitiveFs ? ToStringKeyLower(parent) : ToStringKey(parent));
+		if (dir == lookup.end())
+			return false;
+		StringView name = path.GetFileName();
+		auto file = dir->second.files.find(CaseInsensitiveFs ? ToStringKeyLower(name) : ToStringKey(name));
+		return file != dir->second.files.end() && uba::IsWrittenFile({file->second});
+	}
+
 	void DirectoryTableHolder::PrintOverlay(DirectoryTableOverlay& overlay)
 	{
 		StringBuffer<> path;
@@ -467,7 +478,7 @@ namespace uba
 		for (auto& file : dir.files)
 		{
 			u32 pathLen = path.count;
-			BinaryReader reader(overlay.memory, file.second);
+			BinaryReader reader(overlay.memory, file.second & ~WrittenFileFlag);
 			reader.ReadString(path);
 
 			auto findIt = overlay.lookup.find(file.first);
@@ -485,7 +496,7 @@ namespace uba
 		}
 	}
 
-	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent, DirTableOffset* outOffset)
+	bool DirectoryTableHolder::RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent, DirTableOffset* outOffset, bool written)
 	{
 		UBA_ASSERTF(attributes != 0, TC("Registering file %.*s with 0 attributes"), filePath.count, filePath.data);
 		FileInformation info;
@@ -494,7 +505,7 @@ namespace uba
 		info.volumeSerialNumber = 1;
 		info.size = fileSize;
 		info.lastWriteTime = lastWriteTime;
-		return WriteOverlayEntry(scope, filePath, info, symlinkContent, outOffset);
+		return WriteOverlayEntry(scope, filePath, info, symlinkContent, outOffset, written);
 	}
 
 	bool DirectoryTableHolder::RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, DirTableOffset* outOffset)
@@ -563,24 +574,24 @@ namespace uba
 		fi.attributes = DefaultAttributes();
 		fi.index = ++m_fileIndexCounter;
 		fi.volumeSerialNumber = 1;
-		return WriteOverlayEntry(scope, filePath, fi, {}, &outOffset);
+		return WriteOverlayEntry(scope, filePath, fi, {}, &outOffset, true);
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent, DirTableOffset* outOffset)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringView filePath, const FileInformation& fileInfo, StringView symlinkContent, DirTableOffset* outOffset, bool written)
 	{
 		StringKey dirKey;
 		StringView fileName;
 		StringBuffer<> fixedFilePath;
 		StringKeyHasher hasher;
 		StringKey filePathKey = GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
-		if (!WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent, outOffset))
+		if (!WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent, outOffset, written))
 			return false;
 		if (IsDirectory(fileInfo.attributes))
 			return WriteOverlayDirInLookup(scope, filePath);
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent, DirTableOffset* outOffset)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir, StringView symlinkContent, DirTableOffset* outOffset, bool written)
 	{
 		auto dirOffsetIns = scope.overlay.lookup.try_emplace(dirKey);
 		auto& dir = dirOffsetIns.first->second;
@@ -604,13 +615,13 @@ namespace uba
 		}
 
 		auto& fileOffset = dir.files[CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName)];
-		bool res = WriteOverlayEntry(scope, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent);
+		bool res = WriteOverlayEntry(scope, dirKey, dir, fileName, fileInfo, fileOffset, symlinkContent, written);
 		if (outOffset && res)
 			outOffset->internal = fileOffset;
 		return res;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent)
+	bool DirectoryTableHolder::WriteOverlayEntry(OverlayEditScope& scope, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset, StringView symlinkContent, bool isWritten)
 	{
 		u8 temp[MaxPath * 2 + 256]; // filename + symlink content + entry headers
 		BinaryWriter writer(temp, 0, sizeof(temp));
@@ -622,7 +633,8 @@ namespace uba
 			writer.WriteVolumeSerial(0);
 			writer.WriteFileIndex(++m_fileIndexCounter);
 		}
-		writer.Write7BitEncoded(1); // Count
+		u32 writtenFlag = isWritten ? WrittenFileFlag : (!fileInfo.attributes ? outFileOffset & WrittenFileFlag : 0);
+		writer.Write7BitEncoded(1 | writtenFlag); // Count and input-tracking provenance
 		u32 relativePosition = u32(writer.GetPosition());
 		writer.WriteString(fileName);
 		writer.WriteFileAttributes(fileInfo.attributes);
@@ -648,7 +660,7 @@ namespace uba
 		BinaryWriter memWriter(overlay.memory, overlay.size, overlay.committed);
 		memWriter.Write7BitEncoded(written | dir.flags); // Storage size and parent visibility
 		dir.offset = u32(memWriter.GetPosition()) + sizeof(StringKey);
-		outFileOffset = u32(memWriter.GetPosition()) + relativePosition;
+		outFileOffset = (u32(memWriter.GetPosition()) + relativePosition) | writtenFlag;
 
 		memWriter.WriteBytes(writer.GetData(), written);
 		overlay.size = u32(memWriter.GetPosition());
@@ -1777,11 +1789,11 @@ namespace uba
 						{
 							r.ReadVolumeSerial();
 							r.ReadFileIndex();
-							sum += r.Read7BitEncoded();
+							sum += r.Read7BitEncoded() & ~u64(WrittenFileFlag);
 						}
 						break;
 					}
-					sum += r.Read7BitEncoded();
+					sum += r.Read7BitEncoded() & ~u64(WrittenFileFlag);
 					cur = prev;
 				}
 				return sum;
@@ -1822,6 +1834,8 @@ namespace uba
 						r.ReadFileIndex();
 					}
 					u64 itemCount = r.Read7BitEncoded();
+					u32 writtenFlag = u32(itemCount & WrittenFileFlag);
+					itemCount &= ~u64(WrittenFileFlag);
 					while (itemCount--)
 					{
 						u32 itemOffset = u32(r.GetPosition());
@@ -1859,7 +1873,7 @@ namespace uba
 							continue;
 						}
 
-						u32 v = itemOffset | isOverlayFlag;
+						u32 v = itemOffset | isOverlayFlag | writtenFlag;
 						if (IsDirectory(attr))
 							v |= IsDirBit;
 						files.try_emplace(key, DirTableOffset{v});

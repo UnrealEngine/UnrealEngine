@@ -3617,8 +3617,9 @@ namespace uba
 		auto updateDirTable = [&]()
 			{
 				OverlayEditScope scope(shared.overlay);
+				bool written = shared.overlay.IsWrittenFile(msg.fromName);
 				RegisterOverlayDelete(scope, msg.fromKey, msg.fromName);
-				RegisterOverlayCreateOrWrite(scope, msg.toKey, msg.toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent);
+				RegisterOverlayCreateOrWrite(scope, msg.toKey, msg.toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent, nullptr, written);
 
 				// Track end-state only (ops were applied to disk above).
 				shared.movedFiles.erase(msg.fromName.data);

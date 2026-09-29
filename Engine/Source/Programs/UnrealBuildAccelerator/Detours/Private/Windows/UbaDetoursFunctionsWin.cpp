@@ -1597,6 +1597,9 @@ extern "C"
 		FlushDebugLog();
 		#endif
 
+		if (IsTrackingInput())
+			SendInput();
+
 		*outArguments = 0;
 		bool newProcess;
 		DirTableSize directoryTableSize;

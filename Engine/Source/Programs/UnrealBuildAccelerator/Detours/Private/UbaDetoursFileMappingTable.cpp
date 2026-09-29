@@ -454,7 +454,7 @@ namespace uba
 			return;
 
 		DirTableOffset& lastSeen = findIt->second.lastSeenTableOffset;
-		if (!IsOverlayOffset(lastSeen) || lastSeen.internal < dirTableOffset.internal)
+		if (!IsOverlayOffset(lastSeen) || (lastSeen.internal & ~WrittenFileFlag) < (dirTableOffset.internal & ~WrittenFileFlag))
 			lastSeen = dirTableOffset;
 	}
 

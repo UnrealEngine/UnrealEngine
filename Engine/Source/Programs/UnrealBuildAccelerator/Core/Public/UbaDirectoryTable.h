@@ -49,6 +49,7 @@ namespace uba
 
 	enum : u64 { InvalidTableOffset = 0 }; // Important that it is zero to compress enc7 as good as possible
 	enum : u32 { OverlayTableFlag = 0x10000000 };
+	enum : u32 { WrittenFileFlag = 0x20000000 }; // Overlay item-count flag, copied to file offsets for input tracking.
 	enum : u32 { DirectoryEntryFlag = 0x80000000 };
 	enum : u32 { OverlayParentUnknown = 0x40000000 }; // Unqueried parent; a miss needs a main-table listing.
 	enum : u32 { OverlayParentInvisible = 0x80000000 }; // Other children remain invisible; no disk listing.
@@ -62,6 +63,7 @@ namespace uba
 	inline bool IsDirectoryEntry(DirTableOffset d) { return (d.internal & DirectoryEntryFlag) != 0; }
 	inline bool IsValidEntry(DirTableOffset d) { return d.internal != InvalidTableOffset; }
 	inline bool IsOverlayOffset(DirTableOffset d) { return (d.internal & OverlayTableFlag) != 0; }
+	inline bool IsWrittenFile(DirTableOffset d) { return (d.internal & WrittenFileFlag) != 0; }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -307,7 +309,7 @@ namespace uba
 	BinaryReader DirectoryTable::GetReader(u32 tableOffset)
 	{
 		if (IsOverlayOffset(tableOffset))
-			return BinaryReader(m_overlayMemory, tableOffset - OverlayTableFlag);
+			return BinaryReader(m_overlayMemory, tableOffset & ~(u32(OverlayTableFlag) | u32(WrittenFileFlag)));
 		else
 			return BinaryReader(m_memory, tableOffset);
 	}
@@ -371,6 +373,8 @@ namespace uba
 	void DirectoryTable::PopulateDirectoryWithFiles(BinaryReader& reader, const StringKeyHasher& hasher, EntryLookup& files, u32 isOverlayFlag)
 	{
 		u64 itemCount = reader.Read7BitEncoded();
+		u32 writtenFlag = u32(itemCount & WrittenFileFlag);
+		itemCount &= ~u64(WrittenFileFlag);
 
 		files.reserve(u32(files.size() + itemCount));
 
@@ -407,7 +411,7 @@ namespace uba
 			// If we already have an overlay-flagged entry and the new one is from the main table, the main-table size is stale — keep the overlay. Overlay entries always overwrite
 			if (!isOverlayFlag && fileOffset.internal != InvalidTableOffset && IsOverlayOffset(fileOffset.internal))
 				continue;
-			fileOffset.internal = offset | isOverlayFlag; // Always write, since same file might have been added with new info
+			fileOffset.internal = offset | isOverlayFlag | writtenFlag; // Always write, since same file might have been added with new info
 		}
 	}
 
