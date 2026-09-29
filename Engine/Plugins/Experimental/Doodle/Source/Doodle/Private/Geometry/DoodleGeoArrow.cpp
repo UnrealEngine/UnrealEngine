@@ -50,14 +50,14 @@ FGeometrySize GetGeometrySize(const FDoodleArrows& InArrows, const FGeometryOpti
 		Size.VertexCount += 4;
 		Size.TriangleCount += 2;
 
-		// A triangle for each arrowhead
+		// Three triangles for each arrowhead, split at the body corners on its base
 		Size.VertexCount += ArrowHeadCount * 3;
-		Size.TriangleCount += ArrowHeadCount;
+		Size.TriangleCount += ArrowHeadCount * 3;
 
 		// A round cap is added to the tail (tail only exists for unidirectional arrows)
 		if (!bBidirectional)
 		{
-			const FGeometrySize CapGeometrySize = GetRoundCapGeometrySize(*BrushSize * 0.5f);
+			const FGeometrySize CapGeometrySize = GetAttachedRoundCapGeometrySize(*BrushSize * 0.5f);
 			Size.VertexCount   += CapGeometrySize.VertexCount;
 			Size.TriangleCount += CapGeometrySize.TriangleCount;
 		}
@@ -113,8 +113,10 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArr
 	InBuilder.AddTriangle(TL, TR, BR);
 	InBuilder.AddTriangle(TL, BR, BL);
 
+	// The body corners sit in the middle of the arrowhead's base, so the head is split at them rather than drawn as one triangle.
+	// A vertex in the middle of an edge leaves cracks along it when rasterized.
 	auto BuildArrowHead =
-		[&InBuilder, HeadLength, HeadHalfWidth](FVector2f InTip, FVector2f InDirection)
+		[&InBuilder, HeadLength, HeadHalfWidth](FVector2f InTip, FVector2f InDirection, int32 InLeftBodyVertex, int32 InRightBodyVertex)
 		{
 			const FVector2f HeadNormal = FVector2f(-InDirection.Y, InDirection.X);
 			const FVector2f Base = InTip - InDirection * HeadLength;
@@ -123,18 +125,20 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArr
 			const int32 Left  = InBuilder.AddVertex(Base + HeadNormal * HeadHalfWidth);
 			const int32 Right = InBuilder.AddVertex(Base - HeadNormal * HeadHalfWidth);
 
-			InBuilder.AddTriangle(Tip, Left, Right);
+			InBuilder.AddTriangle(Tip, Left, InLeftBodyVertex);
+			InBuilder.AddTriangle(Tip, InLeftBodyVertex, InRightBodyVertex);
+			InBuilder.AddTriangle(Tip, InRightBodyVertex, Right);
 		};
 
-	BuildArrowHead(End, Direction);
+	BuildArrowHead(End, Direction, /*LeftBodyVertex*/TR, /*RightBodyVertex*/BR);
 
 	if (bBidirectional)
 	{
-		BuildArrowHead(Start, -Direction);
+		BuildArrowHead(Start, -Direction, /*LeftBodyVertex*/BL, /*RightBodyVertex*/TL);
 	}
 	else
 	{
-		BuildRoundCapGeometry(InBuilder, BodyStart, -Direction, BrushHalfSize);
+		BuildRoundCapGeometry(InBuilder, BodyStart, -Direction, BrushHalfSize, /*ArcStartVertex*/BL, /*ArcEndVertex*/TL);
 	}
 }
 

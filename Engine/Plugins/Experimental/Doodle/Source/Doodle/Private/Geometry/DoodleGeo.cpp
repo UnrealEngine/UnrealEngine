@@ -10,6 +10,38 @@
 
 namespace UE::Doodle
 {
+namespace Private
+{
+namespace
+{
+
+/** Appends the arc of a round cap between the two vertices ending its flat edge. */
+void BuildRoundCapArc(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, FVector2f InNormal, float InRadius, int32 InArcStartVertex, int32 InArcEndVertex)
+{
+	const int32 SegmentCount = GetSemiCircleSegmentCount(InRadius);
+	const float AngleStep = UE_PI / SegmentCount;
+
+	int32 PreviousVertexIndex = INDEX_NONE;
+
+	for (int32 SegmentIndex = 1; SegmentIndex < SegmentCount; ++SegmentIndex)
+	{
+		const float Angle = SegmentIndex * AngleStep;
+		const FVector2f ArcVertex = InCenter + (FMath::Cos(Angle) * InNormal + FMath::Sin(Angle) * InDirection) * InRadius;
+		const int32 VertexIndex = InBuilder.AddVertex(ArcVertex);
+
+		if (PreviousVertexIndex != INDEX_NONE)
+		{
+			InBuilder.AddTriangle(InArcStartVertex, PreviousVertexIndex, VertexIndex);
+		}
+
+		PreviousVertexIndex = VertexIndex;
+	}
+
+	InBuilder.AddTriangle(InArcStartVertex, PreviousVertexIndex, InArcEndVertex);
+}
+
+} // Anonymous namespace
+} // Private
 
 bool FGeometryOptions::Equals(const FGeometryOptions& InOther) const
 {
@@ -57,6 +89,16 @@ int32 GetSemiCircleSegmentCount(float InRadius)
 
 FGeometrySize GetRoundCapGeometrySize(float InRadius)
 {
+	FGeometrySize Size = GetAttachedRoundCapGeometrySize(InRadius);
+	if (Size.VertexCount > 0)
+	{
+		Size.VertexCount += 2; // the two vertices ending the flat edge, which an attached cap reuses
+	}
+	return Size;
+}
+
+FGeometrySize GetAttachedRoundCapGeometrySize(float InRadius)
+{
 	if (InRadius <= 0.f)
 	{
 		return FGeometrySize();
@@ -65,8 +107,8 @@ FGeometrySize GetRoundCapGeometrySize(float InRadius)
 	const int32 SegmentCount = GetSemiCircleSegmentCount(InRadius);
 
 	FGeometrySize Size;
-	Size.VertexCount   = SegmentCount + 2; // semicircle center vertex + (SegmentCount + 1) arc vertices
-	Size.TriangleCount = SegmentCount; // one triangle per arc segment
+	Size.VertexCount = SegmentCount - 1; // the arc vertices between the two ending the flat edge
+	Size.TriangleCount = SegmentCount - 1; // fanned from the start of the arc, whose first segment is a side of the first triangle
 	return Size;
 }
 
@@ -78,25 +120,21 @@ void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter
 		return;
 	}
 
-	const FVector2f Normal   = FVector2f(-InDirection.Y, InDirection.X);
-	const int32 SegmentCount = GetSemiCircleSegmentCount(InRadius);
-	const float AngleStep    = UE_PI / SegmentCount;
+	const FVector2f Normal = FVector2f(-InDirection.Y, InDirection.X);
+	const FVector2f Offset = Normal * InRadius;
 
-	// An arc triangle is composed of the center vertex and two neighboring vertices in the arc.
-	const int32 CenterVertex  = InBuilder.AddVertex(InCenter);
+	const int32 ArcStartVertex = InBuilder.AddVertex(InCenter + Offset);
+	const int32 ArcEndVertex = InBuilder.AddVertex(InCenter - Offset);
 
-	// First arc vertex on angle 0 (i.e. perpendicular of the direction * radius)
-	int32 PreviousVertexIndex = InBuilder.AddVertex(InCenter + Normal * InRadius);
+	Private::BuildRoundCapArc(InBuilder, InCenter, InDirection, Normal, InRadius, ArcStartVertex, ArcEndVertex);
+}
 
-	for (int32 SegmentIndex = 1; SegmentIndex <= SegmentCount; ++SegmentIndex)
+void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius, int32 InArcStartVertex, int32 InArcEndVertex)
+{
+	InDirection = InDirection.GetSafeNormal();
+	if (InRadius > 0.f && !InDirection.IsNearlyZero())
 	{
-		const float Angle = SegmentIndex * AngleStep;
-		const FVector2f ArcVertex = InCenter + (FMath::Cos(Angle) * Normal + FMath::Sin(Angle) * InDirection) * InRadius;
-		const int32 VertexIndex = InBuilder.AddVertex(ArcVertex);
-
-		InBuilder.AddTriangle(CenterVertex, PreviousVertexIndex, VertexIndex);
-
-		PreviousVertexIndex = VertexIndex;
+		Private::BuildRoundCapArc(InBuilder, InCenter, InDirection, FVector2f(-InDirection.Y, InDirection.X), InRadius, InArcStartVertex, InArcEndVertex);
 	}
 }
 

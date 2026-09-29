@@ -42,7 +42,7 @@ FGeometrySize GetGeometrySize(const FDoodleLines& InLines, const FGeometryOption
 		Size.VertexCount   += 4; // 4 vertices for the body quad
 		Size.TriangleCount += 2; // 2 triangles for the body quad
 
-		const FGeometrySize CapGeometrySize = GetRoundCapGeometrySize(*BrushSize * 0.5f);
+		const FGeometrySize CapGeometrySize = GetAttachedRoundCapGeometrySize(*BrushSize * 0.5f);
 		Size.VertexCount   += CapGeometrySize.VertexCount * 2;
 		Size.TriangleCount += CapGeometrySize.TriangleCount * 2;
 	}
@@ -81,8 +81,8 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLines& InLine
 	InBuilder.AddTriangle(TL, TR, BR);
 	InBuilder.AddTriangle(TL, BR, BL);
 
-	BuildRoundCapGeometry(InBuilder, Start, -LineDirection, BrushHalfSize);
-	BuildRoundCapGeometry(InBuilder, End  ,  LineDirection, BrushHalfSize);
+	BuildRoundCapGeometry(InBuilder, Start, -LineDirection, BrushHalfSize, /*ArcStartVertex*/BL, /*ArcEndVertex*/TL);
+	BuildRoundCapGeometry(InBuilder, End,  LineDirection, BrushHalfSize, /*ArcStartVertex*/TR, /*ArcEndVertex*/BR);
 }
 
 FVertexColors GetVertexColors(const FDoodleLines& InLines, int32 InLineIndex)

@@ -122,6 +122,9 @@ UE_API int32 GetSemiCircleSegmentCount(float InRadius);
 /** Gets the number of vertices and triangles a single round cap of the given radius will need */
 UE_API FGeometrySize GetRoundCapGeometrySize(float InRadius);
 
+/** Gets the number of vertices and triangles a round cap of the given radius adds when attached onto the existing vertices of the edge it caps */
+UE_API FGeometrySize GetAttachedRoundCapGeometrySize(float InRadius);
+
 /**
  * Appends a semicircular round cap to a line geometry
  * @param InBuilder the builder to use for the geometry
@@ -130,6 +133,18 @@ UE_API FGeometrySize GetRoundCapGeometrySize(float InRadius);
  * @param InRadius the radius of the round cap (in line geometry, this should be half the brush size)
  */
 UE_API void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius);
+
+/**
+ * Appends a semicircular round cap onto the existing vertices ending the edge it caps.
+ * Prefer this over creating a separate cap when capping geometry, as a shared edge leaves no cracks between the two when rasterized.
+*  @param InBuilder the builder to use for the geometry
+ * @param InCenter the circle center (though only drawing half the circle)
+ * @param InDirection the direction of the semicircle is facing (the direction from the flat edge to arc). Not required to be normalized.
+ * @param InRadius the radius of the round cap (in line geometry, this should be half the brush size)
+ * @param InArcStartVertex the vertex where the arc starts
+ * @param InArcEndVertex the vertex where the arc ends
+ */
+UE_API void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius, int32 InArcStartVertex, int32 InArcEndVertex);
 
 /** Gets the fill color given a border color with a given alpha */
 UE_API FLinearColor GetFillColor(const FLinearColor& InBorderColor, float InAlpha);

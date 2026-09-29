@@ -168,29 +168,36 @@ FGeometrySize GetPolylineGeometrySize(int32 InPointCount, const FPolylineStyle& 
 
 	FGeometrySize Size;
 
-	const FGeometrySize CapSize = GetRoundCapGeometrySize(InStyle.BrushSize * 0.5f);
+	// A single point has no segment to attach its two caps onto
+	if (InPointCount == 1)
+	{
+		const FGeometrySize CapSize = GetRoundCapGeometrySize(InStyle.BrushSize * 0.5f);
+		Size.VertexCount += CapSize.VertexCount * 2;
+		Size.TriangleCount += CapSize.TriangleCount * 2;
+		return Size;
+	}
+
+	const FGeometrySize CapSize = GetAttachedRoundCapGeometrySize(InStyle.BrushSize * 0.5f);
 	Size.VertexCount += CapSize.VertexCount * 2;
 	Size.TriangleCount += CapSize.TriangleCount * 2;
 
-	if (InPointCount > 1)
+	const int32 SegmentCount    = InPointCount - 1;
+	const int32 JoinCount       = InPointCount - 2; // every interior point joins two segments
+	const int32 ArcSegmentCount = GetSemiCircleSegmentCount(InStyle.BrushSize * 0.5f);
+
+	// Each segment carries its own normal, so it shares no vertices with its neighbours
+	Size.VertexCount += SegmentCount * 4;
+	Size.TriangleCount += SegmentCount * 2;
+
+	// A join adds the arc's interior vertices, as the arc ends on the segments' own vertices and fans out of one of them.
+	// It adds a triangle per arc segment, and one closing the wedge onto the outgoing segment.
+	Size.VertexCount += JoinCount * (ArcSegmentCount - 1);
+	Size.TriangleCount += JoinCount * (ArcSegmentCount + 1);
+
+	// A join only spends the share of a half circle it sweeps, which the points alone do not say
+	if (JoinCount > 0)
 	{
-		const int32 SegmentCount    = InPointCount - 1;
-		const int32 JoinCount       = InPointCount - 2; // every interior point joins two segments
-		const int32 ArcSegmentCount = GetSemiCircleSegmentCount(InStyle.BrushSize * 0.5f);
-
-		// Each segment carries its own normal, so it shares no vertices with its neighbours
-		Size.VertexCount += SegmentCount * 4;
-		Size.TriangleCount += SegmentCount * 2;
-
-		// A join adds its pivot and the arc's interior vertices; the arc ends on the segments' own vertices
-		Size.VertexCount += JoinCount * ArcSegmentCount;
-		Size.TriangleCount += JoinCount * ArcSegmentCount;
-
-		// A join only spends the share of a half circle it sweeps, which the points alone do not say
-		if (JoinCount > 0)
-		{
-			Size.Bound = EGeometrySizeBound::UpperBound;
-		}
+		Size.Bound = EGeometrySizeBound::UpperBound;
 	}
 
 	return Size;
@@ -273,10 +280,12 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 		const float SweepAngle = Angle * TurnSign;
 
 		const int32 OuterVertexOffset = TurnSign < 0.f ? 0 : 1;
-		const int32 IncomingOuterVertex = VertexOffset + 4 * (JoinIndex - 1) + 2 + OuterVertexOffset;
-		const int32 OutgoingOuterVertex = VertexOffset + 4 * JoinIndex + OuterVertexOffset;
+		const int32 IncomingEndVertex = VertexOffset + 4 * (JoinIndex - 1) + 2;
+		const int32 OutgoingStartVertex = VertexOffset + 4 * JoinIndex;
 
-		const int32 PivotVertex = InBuilder.AddVertex(Point);
+		const int32 IncomingOuterVertex = IncomingEndVertex + OuterVertexOffset;
+		const int32 OutgoingOuterVertex = OutgoingStartVertex + OuterVertexOffset;
+		const int32 PivotVertex = IncomingEndVertex + (1 - OuterVertexOffset);
 
 		int32 PreviousArcVertex = IncomingOuterVertex;
 		for (int32 ArcSegmentIndex = 1; ArcSegmentIndex <= ArcSegmentCount; ++ArcSegmentIndex)
@@ -311,15 +320,26 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 
 			PreviousArcVertex = CurrentArcVertex;
 		}
+
+		// Close the wedge onto the whole start edge of the outgoing segment, which the pivot lies ahead of
+		InBuilder.AddTriangle(OutgoingStartVertex + 1, OutgoingStartVertex, PivotVertex);
 	}
 
-	// Add round cap on each end
+	// Add round cap on each end, attached onto the end edges of the first and last segments
 	const int32 LastIndex = InPoints.Num() - 1;
 	const FVector2f FirstNormal = SegmentNormals[0];
 	const FVector2f LastNormal = SegmentNormals.Last();
 
-	BuildRoundCapGeometry(InBuilder, InPoints[0], FVector2f(-FirstNormal.Y, FirstNormal.X), BrushHalfSize);
-	BuildRoundCapGeometry(InBuilder, InPoints[LastIndex], FVector2f(LastNormal.Y, -LastNormal.X), BrushHalfSize);
+	const int32 FirstStartTopVertex = VertexOffset;
+	const int32 LastEndTopVertex    = VertexOffset + 4 * (SegmentCount - 1) + 2;
+
+	BuildRoundCapGeometry(InBuilder, InPoints[0], FVector2f(-FirstNormal.Y, FirstNormal.X), BrushHalfSize
+		, /*ArcStartVertex*/FirstStartTopVertex + 1
+		, /*ArcEndVertex*/FirstStartTopVertex);
+
+	BuildRoundCapGeometry(InBuilder, InPoints[LastIndex], FVector2f(LastNormal.Y, -LastNormal.X), BrushHalfSize
+		, /*ArcStartVertex*/LastEndTopVertex
+		, /*ArcEndVertex*/LastEndTopVertex + 1);
 }
 
 } // UE::Doodle
