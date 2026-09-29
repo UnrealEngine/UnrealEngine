@@ -199,7 +199,9 @@ enum class EWarpTargetLocationOffsetDirection : uint8
 	/* LocationOffset.X translates the target transform along the vector from the target to the owning actor. */
 	VectorFromTargetToOwner,
 	/* LocationOffset moves the target transform in world space */
-	WorldSpace
+	WorldSpace,
+	/* LocationOffset.X translates the target transform along the vector from the target to the owning actor, projected onto global xy plane. */
+	VectorFromTargetToOwner2D
 };
 
 // URootMotionModifier_Warp
@@ -276,6 +278,7 @@ struct FMotionWarpingTarget
 	// @TODO: Deprecate this.
 	UE_API FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator);
 
+	UE_API FVector GetOffsetContextVector(const FTransform& InTransform) const;
 	UE_API FTransform GetTargetTrasform() const;
 	UE_API void CacheOffset(const FTransform& InTransform);
 	UE_API void RecalculateOffset(FTransform& InTransform) const;

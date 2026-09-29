@@ -64,6 +64,20 @@ FMotionWarpingTarget::FMotionWarpingTarget(const FName& InName, const USceneComp
 {
 }
 
+FVector FMotionWarpingTarget::GetOffsetContextVector(const FTransform& InTransform) const
+{
+	FVector ContextVector = AvatarActor->GetActorLocation() - InTransform.GetLocation();
+	if (LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner2D)
+	{
+		ContextVector = FVector::VectorPlaneProject(
+					ContextVector,
+					FVector::UpVector);
+	}
+	ContextVector.Normalize();
+	
+	return ContextVector;
+}
+
 FTransform FMotionWarpingTarget::GetTargetTransformFromComponent(const USceneComponent* Comp, const FName& BoneName)
 {
 	if (Comp == nullptr)
@@ -149,15 +163,17 @@ void FMotionWarpingTarget::CacheOffset(const FTransform& InTransform)
 {
 	// Forward offset doesn't need to be cached if it's the only one used. Otherwise, cache it too.
 	bCacheForwardOffset =
-		LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner &&
+		(LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner || 
+		LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner2D) &&
 			FMath::Abs(LocationOffset.X) > SMALL_NUMBER &&
 				(FMath::Abs(LocationOffset.Y) > SMALL_NUMBER || FMath::Abs(LocationOffset.Z) > SMALL_NUMBER);
 	
-	if (LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner)
+	if (LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner || 
+		LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner2D)
 	{
 		if (AvatarActor.IsValid())
 		{
-			const FVector ContextVector = (AvatarActor->GetActorLocation() - InTransform.GetLocation()).GetSafeNormal();
+			const FVector ContextVector = GetOffsetContextVector(InTransform);
 			const FVector RightVector = -FVector::CrossProduct(ContextVector, FVector::UpVector);
 
 			if (bCacheForwardOffset)
@@ -170,7 +186,7 @@ void FMotionWarpingTarget::CacheOffset(const FTransform& InTransform)
 		}
 		else
 		{
-			UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to VectorFromTargetToOwner but avator actor is invalid")
+			UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to %ls but avatar actor is invalid", *UEnum::GetValueAsString(LocationOffsetDirection));
 		}
 	}
 }
@@ -186,6 +202,7 @@ void FMotionWarpingTarget::RecalculateOffset(FTransform& InTransform) const
 			break;
 			
 		case EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner:
+		case EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner2D:
 			if (AvatarActor.IsValid())
 			{
 				if (bCacheForwardOffset)
@@ -194,7 +211,7 @@ void FMotionWarpingTarget::RecalculateOffset(FTransform& InTransform) const
 				}
 				else
 				{
-					const FVector ContextVector = (AvatarActor->GetActorLocation() - InTransform.GetLocation()).GetSafeNormal();
+					const FVector ContextVector = GetOffsetContextVector(InTransform);
 					const FVector ForwardOffset = (ContextVector * LocationOffset.X);
 					
 					Offset = Component->GetComponentTransform().Inverse().TransformVector(ForwardOffset + CachedUpOffset + CachedRightOffset);
@@ -202,7 +219,7 @@ void FMotionWarpingTarget::RecalculateOffset(FTransform& InTransform) const
 			}
 			else
 			{
-				UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to VectorFromOwnerToTarget but avator actor is invalid")
+				UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to %ls but avatar actor is invalid", *UEnum::GetValueAsString(LocationOffsetDirection));
 			}
 			break;
 			
