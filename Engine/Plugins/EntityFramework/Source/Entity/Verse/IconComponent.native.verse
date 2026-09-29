@@ -17,9 +17,8 @@ icon_component<public><native> := class<final_super>(component, has_icon):
 
     @editable
     @display_name("Icon")
-    @replicated("RepNotify")
+    @replicated("")
     var IconPrivate<private><native>:texture = texture {}
-    OnRep_IconPrivate<private><native>():void
     var<private> HasChangedFields<epic_internal><native>:logic = false
 
     # Internal access by native code.
