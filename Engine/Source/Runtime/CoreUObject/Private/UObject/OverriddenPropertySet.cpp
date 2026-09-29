@@ -636,8 +636,46 @@ void FOverriddenPropertyNodeID::FVariantImpl::FObjectID::HandleDeadObjectReferen
 	}
 }
 
+void FOverriddenPropertyNodeID::FVariantImpl::Compile()
+{
+	if (const FPropertyIDUncompiled* UncompiledPropertyID = Value.TryGet<FPropertyIDUncompiled>())
+	{
+		// Copy the pointer, as Emplace will overwrite it during construction.
+		TNotNull<const FProperty*> PropertyCopy = UncompiledPropertyID->Property;
+		Value.Emplace<FPropertyID>(PropertyCopy);
+	}
+	else if (const FObjectIDUncompiled* UncompiledObjectID = Value.TryGet<FObjectIDUncompiled>())
+	{
+		// Copy the pointer, as Emplace will overwrite it during construction.
+		TNotNull<const UObject*> ObjectCopy = UncompiledObjectID->Object;
+		Value.Emplace<FObjectID>(ObjectCopy);
+	}
+}
+
+bool FOverriddenPropertyNodeID::FVariantImpl::UEOpEquals(const FVariantImpl& Other) const
+{
+	if (const FPropertyIDUncompiled* Uncompiled = Value.TryGet<FPropertyIDUncompiled>())
+	{
+		return Other == Uncompiled->Property;
+	}
+	if (const FObjectIDUncompiled* Uncompiled = Value.TryGet<FObjectIDUncompiled>())
+	{
+		return Other == Uncompiled->Object;
+	}
+	if (const FPropertyIDUncompiled* Uncompiled = Other.Value.TryGet<FPropertyIDUncompiled>())
+	{
+		return *this == Uncompiled->Property;
+	}
+	if (const FObjectIDUncompiled* Uncompiled = Other.Value.TryGet<FObjectIDUncompiled>())
+	{
+		return *this == Uncompiled->Object;
+	}
+	return Value == Other.Value;
+}
+
 void FOverriddenPropertyNodeID::FVariantImpl::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
 {
+	checkf(IsCompiled(), TEXT("Override ID must be compiled to support reinstantiation!"));
 	if (FObjectID* ObjectID = Value.TryGet<FObjectID>())
 	{
 		ObjectID->HandleObjectsReInstantiated(Map);
@@ -647,6 +685,7 @@ void FOverriddenPropertyNodeID::FVariantImpl::HandleObjectsReInstantiated(const 
 void FOverriddenPropertyNodeID::FVariantImpl::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances,
 	const TSet<UObject*>& TemplateInstances)
 {
+	checkf(IsCompiled(), TEXT("Override ID must be compiled to support dead object clean-ups!"));
 	if (FObjectID* ObjectID = Value.TryGet<FObjectID>())
 	{
 		ObjectID->HandleDeadObjectReferences(ActiveInstances, TemplateInstances);

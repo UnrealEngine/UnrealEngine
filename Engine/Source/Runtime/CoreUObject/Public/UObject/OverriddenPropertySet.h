@@ -408,6 +408,10 @@ struct FOverriddenPropertyNodeID
 {
 	GENERATED_BODY()
 private:
+	/** Type to identify the override of a specific property instance or container element. Prone to change, the internals are inaccessible on purpose.
+	 *  Note that the ID is constructed in an _uncompiled_ state, meaning it is mainly valid while on stack, but does not support long-term storage, hashing, serialization or reinstantiation.
+	 *  It can be compiled into a valid long-term state with the "Compile" function. The overridable systems will do this automatically when an uncompiled id is passed to it.
+	 */
 	class FVariantImpl
 	{
 		/** Subtype to identify a specific property. Expensive to construct, so using FProperty directly (e.g. for equality) is preferable. */
@@ -493,24 +497,86 @@ private:
 			int32 ObjectIndex = 0;
 			int32 SerialNumber = 0;
 		};
+
+		/** Uncompiled counterpart to FPropertyID. Stores a raw FProperty pointer. */
+		struct FPropertyIDUncompiled
+		{
+			const FProperty* Property;
+
+			bool UEOpEquals(const FPropertyIDUncompiled& Other) const
+			{
+				return Property == Other.Property;
+			}
+
+			bool UEOpEquals(TNotNull<const FProperty*> Other) const
+			{
+				return Property == Other;
+			}
+
+			friend FArchive& operator<<(FArchive& Ar, FPropertyIDUncompiled&)
+			{
+				checkf(false, TEXT("Override ID must be compiled to support serialization!"));
+				return Ar;
+			}
+
+			friend uint32 GetTypeHash(const FPropertyIDUncompiled&)
+			{
+				checkf(false, TEXT("Override ID must be compiled to support hashing!"));
+				return 0;
+			}
+		};
+
+		/** Uncompiled counterpart to FObjectID. Stores a raw UObject pointer. */
+		struct FObjectIDUncompiled
+		{
+			const UObject* Object;
+
+			bool UEOpEquals(const FObjectIDUncompiled& Other) const
+			{
+				return Object == Other.Object;
+			}
+
+			bool UEOpEquals(TNotNull<const UObject*> Other) const
+			{
+				return Object == Other;
+			}
+
+			friend FArchive& operator<<(FArchive& Ar, FObjectIDUncompiled&)
+			{
+				checkf(false, TEXT("Override ID must be compiled to support serialization!"));
+				return Ar;
+			}
+
+			friend uint32 GetTypeHash(const FObjectIDUncompiled&)
+			{
+				checkf(false, TEXT("Override ID must be compiled to support hashing!"));
+				return 0;
+			}
+		};
 		
 	public:
 		FVariantImpl() = default;
 		FVariantImpl(TNotNull<const FProperty*> FromProperty)
-			: Value(TInPlaceType<FPropertyID>(), FromProperty)
+			: Value(TInPlaceType<FPropertyIDUncompiled>(), FromProperty)
 		{
 		}
 		FVariantImpl(TNotNull<const UObject*> FromObject)
-			: Value(TInPlaceType<FObjectID>(), FromObject)
+			: Value(TInPlaceType<FObjectIDUncompiled>(), FromObject)
 		{
 		}
-		
-		bool UEOpEquals(const FVariantImpl& Other) const
+
+		/** Turns the ID into a valid state for long-term storage, hashing, serialization, reinstantiation etc. */
+		UE_API void Compile();
+
+		/** Whether the ID is in a valid state for is long-term storage, hashing, serialization, reinstantiation etc.  */
+		bool IsCompiled() const
 		{
-			return Value == Other.Value;
+			return !Value.IsType<FPropertyIDUncompiled>() && !Value.IsType<FObjectIDUncompiled>();
 		}
-		bool UEOpEquals(TNotNull<const FProperty*> Other) const { return IsEqual<FPropertyID>(Other); }
-		bool UEOpEquals(TNotNull<const UObject*> Other) const { return IsEqual<FObjectID>(Other); }
+
+		UE_API bool UEOpEquals(const FVariantImpl& Other) const;
+		bool UEOpEquals(TNotNull<const FProperty*> Other) const { return IsEqual<FPropertyID>(Other) || IsEqual<FPropertyIDUncompiled>(Other); }
+		bool UEOpEquals(TNotNull<const UObject*> Other) const { return IsEqual<FObjectID>(Other) || IsEqual<FObjectIDUncompiled>(Other); }
 
 		friend uint32 GetTypeHash(const FVariantImpl& P)
 		{
@@ -549,7 +615,7 @@ private:
 			return StoredValue && *StoredValue == Other;
 		}
 		
-		TVariant<FEmptyVariantState, FName, FString, FPropertyID, FObjectID> Value;
+		TVariant<FEmptyVariantState, FName, FString, FPropertyID, FObjectID, FPropertyIDUncompiled, FObjectIDUncompiled> Value;
 		
 		friend struct FOverriddenPropertyNodeID;
 	};
@@ -622,6 +688,8 @@ private:
 	TWeakObjectPtr<const UObject> Object;
 	
 	FVariantImpl NewImpl;
+
+	friend struct FOverriddenPropertyNode;
 };
 
 template<>
@@ -654,10 +722,14 @@ struct FOverriddenPropertyNode
 
 	explicit FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
 		: NodeID(InNodeID)
-	{}
+	{
+		NodeID.NewImpl.Compile();
+	}
 	explicit FOverriddenPropertyNode(FOverriddenPropertyNodeID&& InNodeID)
 		: NodeID(MoveTemp(InNodeID))
-	{}
+	{
+		NodeID.NewImpl.Compile();
+	}
 
 private:
 	UPROPERTY()
