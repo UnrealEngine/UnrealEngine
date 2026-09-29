@@ -1007,7 +1007,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitExpression_Internal(
 	case uLang::EAstNodeType::Invoke_Type:                   return EmitInvokeType(static_cast<const uLang::CExprInvokeType*>(Expr), ResultDestination);
 	case uLang::EAstNodeType::Invoke_PointerToReference:     return EmitPointerToReference(static_cast<const uLang::CExprPointerToReference*>(Expr), ResultDestination);
 	case uLang::EAstNodeType::Invoke_Set:                    return EmitSet(static_cast<const uLang::CExprSet*>(Expr), ResultDestination);
-	case uLang::EAstNodeType::Invoke_NewPointer:             return EmitExpressionToLocal(&FCodeGenerator::EmitNewPointer, Expr, ResultDestination);
+	case uLang::EAstNodeType::Invoke_NewPointer:             return EmitNewPointer(static_cast<const uLang::CExprNewPointer*>(Expr), ResultDestination);
 	case uLang::EAstNodeType::Invoke_ReferenceToValue:       return EmitReferenceToValue(static_cast<const uLang::CExprReferenceToValue*>(Expr), ResultDestination);
 	case uLang::EAstNodeType::Invoke_ArchetypeInstantiation: return EmitExpressionToLocal(&FCodeGenerator::EmitArchetypeInstantiation, Expr, ResultDestination);
 	case uLang::EAstNodeType::Invoke_MakeNamed:              return EmitExpressionToLocal(&FCodeGenerator::EmitMakeNamed, Expr, ResultDestination);
