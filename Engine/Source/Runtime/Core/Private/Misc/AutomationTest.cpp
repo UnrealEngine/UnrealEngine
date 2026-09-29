@@ -899,6 +899,55 @@ void FAutomationTestFramework::LoadTestModules( )
 	}
 }
 
+// Detect and warn about tests that has conflicting names which are not run due to how the automation controller merges names.
+static void ReportTestPathOverlaps(const TArray<FAutomationTestInfo>& TestInfo)
+{
+	// Tests are requested repeatedly with different filters, so report each path once
+	static TSet<FString> ReportedHiddenPaths;
+	static TSet<FString> ReportedDuplicatePaths;
+
+	// FString keys ignore case, matching how the controller merges test paths
+	TMap<FString, int32> PathCounts;
+	PathCounts.Reserve(TestInfo.Num());
+	for (const FAutomationTestInfo& Test : TestInfo)
+	{
+		++PathCounts.FindOrAdd(Test.GetFullTestPath());
+	}
+
+	for (const TPair<FString, int32>& PathCount : PathCounts)
+	{
+		const FString& Path = PathCount.Key;
+
+		bool bAlreadyReported = false;
+		if (PathCount.Value > 1)
+		{
+			ReportedDuplicatePaths.Add(Path, &bAlreadyReported);
+			if (!bAlreadyReported)
+			{
+				UE_LOGF(LogAutomationTest, Warning, "Multiple tests share the full test path '%ls' and only one of them will run. Rename the tests so their paths are unique.", *Path);
+			}
+		}
+
+		for (int32 CharIndex = 0; CharIndex < Path.Len(); ++CharIndex)
+		{
+			if (Path[CharIndex] != TEXT('.'))
+			{
+				continue;
+			}
+
+			const FString Prefix = Path.Left(CharIndex);
+			if (PathCounts.Contains(Prefix))
+			{
+				ReportedHiddenPaths.Add(Prefix, &bAlreadyReported);
+				if (!bAlreadyReported)
+				{
+					UE_LOGF(LogAutomationTest, Warning, "Test '%ls' will not run since its full test path is a prefix of '%ls'. Rename one of the tests so neither path is a prefix of the other.", *Prefix, *Path);
+				}
+			}
+		}
+	}
+}
+
 void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& TestInfo ) const
 {
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
@@ -1001,28 +1050,7 @@ void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& T
 		}
 	}
 
-	static bool bNameGroupOverlapChecked = [&TestInfo]() -> bool
-		{
-			TArray<FString> TestNames;
-			TestNames.Reserve(TestInfo.Num());
-			for (const FAutomationTestInfo& Test : TestInfo)
-			{
-				TestNames.Add(Test.GetFullTestPath());
-			}
-			TestNames.Sort([](const FString& A, const FString& B) { return A.Compare(B) < 0; });
-			for (int Idx = 0; Idx < TestNames.Num() - 1; Idx++)
-			{
-				if (TestNames[Idx + 1].StartsWith(TestNames[Idx]) && TestNames[Idx + 1].Len() > TestNames[Idx].Len() && TestNames[Idx + 1][TestNames[Idx].Len()] == '.')
-				{
-					UE_LOGF(LogAutomationTest, Warning,
-						"Test '%ls' full test path is a prefix of '%ls'. This can cause problems with test discovery and execution. Consider renaming one of these tests to avoid this overlap.",
-						*TestNames[Idx],
-						*TestNames[Idx + 1]);
-				}
-			}
-
-			return true;
-		}();
+	ReportTestPathOverlaps(TestInfo);
 }
 
 bool FAutomationTestFramework::TagsMatchPattern(const FString& Tags, const FString& TagPattern) const
