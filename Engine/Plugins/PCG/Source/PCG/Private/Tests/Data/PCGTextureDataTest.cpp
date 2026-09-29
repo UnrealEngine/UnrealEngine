@@ -2,10 +2,18 @@
 
 #include "Tests/PCGTestsCommon.h"
 
+#include "Data/PCGRenderTargetData.h"
 #include "Data/PCGTextureData.h"
 
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2DArray.h"
+#include "Misc/AutomationTest.h"
+#include "PooledRenderTarget.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
 #include "TextureResource.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_EDITOR
 
@@ -114,5 +122,94 @@ bool FPCGTextureDataOffsetTilingRotation::RunTest(const FString& Parameters)
 	}
 
 	return bTestPassed;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRenderTargetArraySliceReadback, FPCGTestBaseClass, "Plugins.PCG.Texture.RenderTargetArraySliceReadback", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGRenderTargetArraySliceReadback::RunTest(const FString& Parameters)
+{
+	const int32 TextureSize = 4;
+
+	// Distinct, exactly-representable colors so each slice is unambiguously identifiable after readback.
+	const TArray<FLinearColor> SliceColors =
+	{
+		FLinearColor(1.0f, 0.0f, 0.0f, 1.0f),
+		FLinearColor(0.0f, 1.0f, 0.0f, 1.0f),
+		FLinearColor(0.0f, 0.0f, 1.0f, 1.0f)
+	};
+	const int32 NumSlices = SliceColors.Num();
+
+	UTextureRenderTarget2DArray* RenderTargetArray = NewObject<UTextureRenderTarget2DArray>();
+	// Per-slice render target views are required to clear individual non-zero slices to distinct colors.
+	RenderTargetArray->bTargetArraySlicesIndependently = true;
+	// Float format avoids 8-bit/gamma quantization.
+	RenderTargetArray->Init(TextureSize, TextureSize, NumSlices, EPixelFormat::PF_FloatRGBA);
+	RenderTargetArray->UpdateResourceImmediate(/*bClearRenderTarget=*/true);
+
+	// Fill each slice with its own color on the render thread.
+	ENQUEUE_RENDER_COMMAND(FPCGFillRenderTargetArraySlices)(
+		[RenderTargetArray, SliceColors](FRHICommandListImmediate& RHICmdList)
+		{
+			FTextureRenderTargetResource* Resource = RenderTargetArray->GetRenderTargetResource();
+			FRHITexture* TextureRHI = Resource ? Resource->GetTextureRHI() : nullptr;
+			if (!TextureRHI)
+			{
+				return;
+			}
+
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FRDGTextureRef TextureRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureRHI, TEXT("PCGTest_RenderTargetArray")));
+
+			for (int32 Slice = 0; Slice < SliceColors.Num(); ++Slice)
+			{
+				FRDGTextureClearInfo ClearInfo;
+				ClearInfo.ClearColor = SliceColors[Slice];
+				ClearInfo.FirstSliceIndex = static_cast<uint32>(Slice);
+				ClearInfo.NumSlices = 1;
+				AddClearRenderTargetPass(GraphBuilder, TextureRDG, ClearInfo);
+			}
+
+			GraphBuilder.Execute();
+		});
+
+	FlushRenderingCommands();
+
+	// Reading back each slice must return that slice's color, proving the slice index is honored end to end.
+	for (int32 Slice = 0; Slice < NumSlices; ++Slice)
+	{
+		TStrongObjectPtr<UPCGRenderTargetData> RenderTargetData(NewObject<UPCGRenderTargetData>());
+
+		const FTransform Transform;
+		RenderTargetData->Initialize(RenderTargetArray, Slice, Transform);
+
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand(
+			[this, RenderTargetData, Slice, Expected = SliceColors[Slice], TextureSize]()
+			{
+				if (!RenderTargetData->RequestCPUReadback())
+				{
+					return false;
+				}
+
+				const TArray<FLinearColor>& ColorData = RenderTargetData->GetColorData();
+				if (TestEqual(FString::Printf(TEXT("Slice %d read back one slice of texels"), Slice), ColorData.Num(), TextureSize * TextureSize))
+				{
+					for (int32 Texel = 0; Texel < ColorData.Num(); ++Texel)
+					{
+						const FLinearColor& Actual = ColorData[Texel];
+						TestTrue(FString::Printf(TEXT("Slice %d texel %d color matches (expected %s, got %s)"), Slice, Texel, *Expected.ToString(), *Actual.ToString()), Actual.Equals(Expected, /*Tolerance=*/0.01f));
+					}
+				}
+
+				return true;
+			},
+			[this, Slice]()
+			{
+				AddError(FString::Printf(TEXT("Slice %d readback timed out"), Slice));
+				return true;
+			},
+			/*InTimeout=*/10.0f));
+	}
+
+	return true;
 }
 #endif

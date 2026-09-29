@@ -17,7 +17,9 @@
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
+#include "Engine/TextureRenderTarget.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureSampler)
@@ -131,7 +133,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UPCGTextureSamplerSettings::UpdateDisplayTextureArrayIndex()
 {
 	UTexture* NewTexture = Texture.LoadSynchronous();
-	bDisplayTextureArrayIndex = NewTexture && NewTexture->IsA<UTexture2DArray>();
+	bDisplayTextureArrayIndex = NewTexture && (NewTexture->IsA<UTexture2DArray>() || NewTexture->IsA<UTextureRenderTarget2DArray>());
 }
 #endif
 
@@ -200,16 +202,25 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	UTexture2DArray* TextureArray = Cast<UTexture2DArray>(Texture);
+	UTextureRenderTarget2DArray* RenderTargetArray = Cast<UTextureRenderTarget2DArray>(Texture);
 	uint32 TextureArrayIndex = 0;
-	const bool bIsTextureArray = TextureArray != nullptr;
+	const bool bIsTextureArray = (TextureArray != nullptr) || (RenderTargetArray != nullptr);
 
 	if (bIsTextureArray)
 	{
+		int32 ArraySize = 0;
+		if (TextureArray)
+		{
 #if WITH_EDITOR
-		const int32 ArraySize = TextureArray->SourceTextures.Num();
+			ArraySize = TextureArray->SourceTextures.Num();
 #else
-		const int32 ArraySize = TextureArray->GetArraySize();
+			ArraySize = TextureArray->GetArraySize();
 #endif
+		}
+		else
+		{
+			ArraySize = RenderTargetArray->Slices;
+		}
 
 		if (Settings->TextureArrayIndex >= 0 && Settings->TextureArrayIndex < ArraySize)
 		{
@@ -217,13 +228,13 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidTextureIndex", "Array index {0} was out of bounds for TextureArray at path '{1}'."), Settings->TextureArrayIndex, FText::FromString(Settings->Texture.ToString())));
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidTextureIndex", "Array index {0} was out of bounds for texture array at path '{1}'."), Settings->TextureArrayIndex, FText::FromString(Settings->Texture.ToString())));
 			return true;
 		}
 	}
 	else if (!Texture->IsA<UTexture2D>() && !Texture->IsA<UTextureRenderTarget2D>())
 	{
-		PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidTextureType", "Texture at path '{0}' is not a valid type. Must be one of the following types: UTexture2D, UTexture2DArray, UTextureRenderTarget2D."), FText::FromString(Settings->Texture.ToString())));
+		PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidTextureType", "Texture at path '{0}' is not a valid type. Must be one of the following types: UTexture2D, UTexture2DArray, UTextureRenderTarget2D, UTextureRenderTarget2DArray."), FText::FromString(Settings->Texture.ToString())));
 		return true;
 	}
 
@@ -248,10 +259,10 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	// The new texture data to add. Will be assigned the correct texture data based on the referenced texture.
 	UPCGTexture2DSingleBaseData* BaseTextureData = nullptr;
 
-	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Texture))
+	if (UTextureRenderTarget* RenderTarget = Cast<UTextureRenderTarget>(Texture))
 	{
 		UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
-		RenderTargetData->Initialize(RenderTarget, Context->Transform);
+		RenderTargetData->Initialize(RenderTarget, TextureArrayIndex, Context->Transform);
 		BaseTextureData = RenderTargetData;
 	}
 	else

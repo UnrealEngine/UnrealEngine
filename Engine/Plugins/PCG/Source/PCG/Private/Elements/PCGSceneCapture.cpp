@@ -301,7 +301,7 @@ bool FPCGSceneCaptureElement::ExecuteInternal(FPCGContext* InContext) const
 	// Initialize render target data.
 	UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(InContext);
 	RenderTargetData->Filter = Settings->Filter;
-	RenderTargetData->Initialize(Context->RenderTarget, Context->RenderTargetTransform, /*bInTakeOwnershipOfRenderTarget=*/true);
+	RenderTargetData->Initialize(Context->RenderTarget, /*InTextureIndex=*/0, Context->RenderTargetTransform, /*bInTakeOwnershipOfRenderTarget=*/true);
 
 	FPCGTaggedData& OutputData = InContext->OutputData.TaggedData.Emplace_GetRef();
 	OutputData.Data = RenderTargetData;

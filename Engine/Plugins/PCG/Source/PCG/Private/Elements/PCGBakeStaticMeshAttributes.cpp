@@ -214,7 +214,7 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 
 		Context->OutputRenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
 		const FTransform OutputTransform = FTransform::Identity;
-		Context->OutputRenderTargetData->Initialize(RenderTarget, OutputTransform, /*bInTakeOwnershipOfRenderTarget=*/true);
+		Context->OutputRenderTargetData->Initialize(RenderTarget, /*InTextureIndex=*/0, OutputTransform, /*bInTakeOwnershipOfRenderTarget=*/true);
 
 		// Size one texel to the data's world footprint (local surface [-1,1] -> 2 * Scale) so ToPointData yields one point per texel.
 		// TexelSize is a single scalar applied to both axes; derive it from the higher resolution so a non-square output oversamples the short axis rather than dropping real texels.

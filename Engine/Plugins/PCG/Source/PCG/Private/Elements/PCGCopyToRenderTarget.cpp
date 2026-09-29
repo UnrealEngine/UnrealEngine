@@ -210,7 +210,14 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 				SourceTransitionInfos.Reserve(NumTexturesToCopy);
 				TargetTransitionInfos.Reserve(NumTexturesToCopy);
 
-				TArray<TPair<FRHITexture*, FRHITexture*>> TexturesToCopy;
+				struct FTextureCopy
+				{
+					FRHITexture* SourceTexture;
+					FRHITexture* TargetTexture;
+					uint32 SourceSliceIndex;
+				};
+
+				TArray<FTextureCopy> TexturesToCopy;
 				TexturesToCopy.Reserve(NumTexturesToCopy);
 
 				// Collect TransitionInfos and TextureRHIs
@@ -256,7 +263,7 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 					SourceTransitionInfos.Emplace(SourceTexture, ERHIAccess::Unknown, ERHIAccess::CopySrc);
 					TargetTransitionInfos.Emplace(TargetTexture, ERHIAccess::Unknown, ERHIAccess::CopyDest);
-					TexturesToCopy.Emplace(SourceTexture, TargetTexture);
+					TexturesToCopy.Add({SourceTexture, TargetTexture, static_cast<uint32>(TextureData->GetTextureSlice())});
 				}
 
 				if (SourceTransitionInfos.IsEmpty() || SourceTransitionInfos.Num() != TargetTransitionInfos.Num())
@@ -295,10 +302,11 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 							InnerRHICmdList.Transition(MakeArrayView(TargetTransitionInfos));
 
 							// Copy source textures into target textures.
-							for (const auto& [SourceTexture, TargetTexture] : TexturesToCopy)
+							for (const FTextureCopy& TextureCopy : TexturesToCopy)
 							{
 								FRHICopyTextureInfo CopyInfo;
-								InnerRHICmdList.CopyTexture(SourceTexture, TargetTexture, CopyInfo);
+								CopyInfo.SourceSliceIndex = TextureCopy.SourceSliceIndex;
+								InnerRHICmdList.CopyTexture(TextureCopy.SourceTexture, TextureCopy.TargetTexture, CopyInfo);
 							}
 						});
 				}

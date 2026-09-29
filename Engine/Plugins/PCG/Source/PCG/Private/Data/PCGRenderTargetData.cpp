@@ -3,7 +3,10 @@
 #include "Data/PCGRenderTargetData.h"
 
 #include "PCGContext.h"
+#include "PCGModule.h"
+#include "Engine/TextureRenderTarget.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "TextureResource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGRenderTargetData)
@@ -25,28 +28,47 @@ namespace PCGRenderTargetDataHelpers
 	}
 }
 
-void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget)
+void UPCGRenderTargetData::Initialize(UTextureRenderTarget* InRenderTarget, uint32 InTextureIndex, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget)
 {
-	InitializeInternal(InRenderTarget, InTransform, /*bInReadbackToCPU=*/false, bInTakeOwnershipOfRenderTarget);
+	InitializeInternal(InRenderTarget, InTextureIndex, InTransform, /*bInReadbackToCPU=*/false, bInTakeOwnershipOfRenderTarget);
 }
 
-void UPCGRenderTargetData::K2_Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
+void UPCGRenderTargetData::K2_InitializeWithIndex(UTextureRenderTarget* InRenderTarget, int32 InTextureIndex, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
 {
-	InitializeInternal(InRenderTarget, InTransform, bInReadbackToCPU, bInTakeOwnershipOfRenderTarget);
+	InitializeInternal(InRenderTarget, static_cast<uint32>(InTextureIndex), InTransform, bInReadbackToCPU, bInTakeOwnershipOfRenderTarget);
 }
 
-void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
+void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget* InRenderTarget, uint32 InTextureIndex, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
 {
+	if (InRenderTarget)
+	{
+		const bool bIsRenderTarget2D = InRenderTarget->IsA<UTextureRenderTarget2D>();
+		if (!bIsRenderTarget2D && !InRenderTarget->IsA<UTextureRenderTarget2DArray>())
+		{
+			UE_LOGF(LogPCG, Error, "Render target data only supports 2D render targets and 2D render target arrays.");
+			InRenderTarget = nullptr;
+		}
+		else if (InTextureIndex >= (bIsRenderTarget2D ? 1u : InRenderTarget->GetSurfaceArraySize()))
+		{
+			UE_LOGF(LogPCG, Error, "Texture index %u is out of bounds for render target '%ls'.", InTextureIndex, *InRenderTarget->GetName());
+			InRenderTarget = nullptr;
+		}
+	}
+
 	RenderTarget = InRenderTarget;
+	TextureIndex = RenderTarget ? static_cast<int32>(InTextureIndex) : 0;
+	bOwnsRenderTarget = RenderTarget && bInTakeOwnershipOfRenderTarget;
 	Transform = InTransform;
-	bOwnsRenderTarget = bInTakeOwnershipOfRenderTarget;
 
 	ColorData.Reset();
+	Width = Height = 0;
+	Format = PF_Unknown;
+	NumMips = 0;
 
 	if (RenderTarget)
 	{
-		Width = RenderTarget->SizeX;
-		Height = RenderTarget->SizeY;
+		Width = static_cast<int32>(RenderTarget->GetSurfaceWidth());
+		Height = static_cast<int32>(RenderTarget->GetSurfaceHeight());
 		Format = RenderTarget->GetFormat();
 
 		const FTextureRHIRef InitRHI = GetRHI();
@@ -71,9 +93,24 @@ void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget2D* InRenderTa
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget)
+{
+	Initialize(InRenderTarget, /*InTextureIndex=*/0, InTransform, bInTakeOwnershipOfRenderTarget);
+}
+
+void UPCGRenderTargetData::K2_Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
+{
+	InitializeInternal(InRenderTarget, /*InTextureIndex=*/0, InTransform, bInReadbackToCPU, bInTakeOwnershipOfRenderTarget);
+}
+
+void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
+{
+	InitializeInternal(InRenderTarget, /*InTextureIndex=*/0, InTransform, bInReadbackToCPU, bInTakeOwnershipOfRenderTarget);
+}
+
 void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
 {
-	InitializeInternal(InRenderTarget, InTransform, /*bInReadbackToCPU=*/!bInSkipReadbackToCPU, bInTakeOwnershipOfRenderTarget);
+	InitializeInternal(InRenderTarget, /*InTextureIndex=*/0, InTransform, /*bInReadbackToCPU=*/!bInSkipReadbackToCPU, bInTakeOwnershipOfRenderTarget);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -92,7 +129,14 @@ bool UPCGRenderTargetData::RequestCPUReadback()
 		return true;
 	}
 
-	const ETextureRenderTargetFormat RTFormat = RenderTarget->RenderTargetFormat;
+	if (RenderTarget->IsA<UTextureRenderTarget2DArray>())
+	{
+		// Direct surface readback does not honor array slices on every RHI. Select the slice in the shader before reading a 2D staging texture.
+		return DispatchReadbackFromGPU();
+	}
+
+	UTextureRenderTarget2D* RenderTarget2D = CastChecked<UTextureRenderTarget2D>(RenderTarget);
+	const ETextureRenderTargetFormat RTFormat = RenderTarget2D->RenderTargetFormat;
 	const bool bFloatReadback = PCGRenderTargetDataHelpers::SupportsDirectFloatReadback(RTFormat);
 
 	if (!bFloatReadback && !PCGRenderTargetDataHelpers::SupportsDirectByteReadback(RTFormat))
@@ -105,7 +149,7 @@ bool UPCGRenderTargetData::RequestCPUReadback()
 	if (FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGRenderTargetData::RequestCPUReadback);
-		const FIntRect Rect = FIntRect(0, 0, RenderTarget->SizeX, RenderTarget->SizeY);
+		const FIntRect Rect = FIntRect(0, 0, RenderTarget2D->SizeX, RenderTarget2D->SizeY);
 		const FReadSurfaceDataFlags ReadPixelFlags(RCM_MinMax);
 
 		if (bFloatReadback)
@@ -174,6 +218,7 @@ UPCGSpatialData* UPCGRenderTargetData::CopyInternal(FPCGContext* Context) const
 	}
 
 	NewRenderTargetData->RenderTarget = RenderTarget;
+	NewRenderTargetData->TextureIndex = TextureIndex;
 	NewRenderTargetData->bOwnsRenderTarget = false;
 
 	return NewRenderTargetData;
