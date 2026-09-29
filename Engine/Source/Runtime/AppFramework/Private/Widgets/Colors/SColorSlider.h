@@ -110,6 +110,8 @@ protected:
 	// Begin SWidget overrides
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual FVector2D ComputeDesiredSize(float) const override;
+	virtual bool SupportsKeyboardFocus() const override { return SpinBox.IsValid(); }
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	// End SWidget overrides
 
 private:
@@ -134,6 +136,9 @@ private:
 
 	/** Slider widget */
 	TSharedPtr<SSlider> Slider;
+
+	/** SpinBox widget (horizontal sliders only) */
+	TSharedPtr<SSpinBox<float>> SpinBox;
 
 	/** Widget layout sizes */
 	float ColorSliderSize = 0.0f;

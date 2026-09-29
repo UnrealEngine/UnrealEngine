@@ -283,9 +283,10 @@ protected:
 	 * Creates a color spin box widget for the specified channel.
 	 *
 	 * @param Channel The color channel to create the widget for.
+	 * @param OutWidget Optional pointer that receives the created widget.
 	 * @return The new spin box.
 	 */
-	APPFRAMEWORK_API TSharedRef<SWidget> MakeColorSpinBox(EColorPickerChannels Channel) const;
+	APPFRAMEWORK_API TSharedRef<SWidget> MakeColorSpinBox(EColorPickerChannels Channel, TSharedPtr<SWidget>* OutWidget = nullptr) const;
 
 	/**
 	 * Creates the color preview box widget.
@@ -298,6 +299,9 @@ private:
 
 	// Callback for the active timer to animate the color post-construct
 	APPFRAMEWORK_API EActiveTimerReturnType AnimatePostConstruct(double InCurrentTime, float InDeltaTime);
+
+	/** Clears the one-shot focus target after the picker window first activates. */
+	void HandleInitialFocusWindowActivated();
 
 	// Callback for getting the end color of a color spin box gradient.
 	APPFRAMEWORK_API FLinearColor GetGradientEndColor(EColorPickerChannels Channel) const;
@@ -483,6 +487,9 @@ private:
 
 	/** Pointer to the parent window, so we know to destroy it when done */
 	TWeakPtr<SWindow> ParentWindowPtr;
+
+	/** Delegate handle for clearing the one-shot initial focus target. */
+	FDelegateHandle InitialFocusWindowActivationHandle;
 
 	/** The widget which holds the currently selected theme */
 	TSharedPtr<SThemeColorBlocksBar> CurrentThemeBar;

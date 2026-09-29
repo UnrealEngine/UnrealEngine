@@ -33,6 +33,7 @@ void SColorSlider::Construct(const FArguments& InArgs)
 
 	SAssignNew(Slider, SSlider)
 		.IndentHandle(false)
+		.IsFocusable(false)
 		.Orientation(Orientation.Get())
 		.SliderBarColor(FLinearColor::Transparent)
 		.SliderHandleColor(FLinearColor::Transparent)
@@ -79,7 +80,7 @@ void SColorSlider::Construct(const FArguments& InArgs)
 			.MaxWidth(SpinBoxSize)
 			.Padding(Padding, 0.0f, 0.0f, 0.0f)
 			[
-				SNew(SSpinBox<float>)
+				SAssignNew(SpinBox, SSpinBox<float>)
 					.Style(FAppStyle::Get(), "ColorSlider.SpinBox")
 					.MinValue(InArgs._MinSpinBoxValue.Get())
 					.MaxValue(InArgs._MaxSpinBoxValue.Get())
@@ -108,6 +109,18 @@ void SColorSlider::Construct(const FArguments& InArgs)
 	[
 		ColorWidget.ToSharedRef()
 	];
+}
+
+FReply SColorSlider::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	// Forward the focus to the spin box, with a cause that makes it enter text mode (see SSpinBox::OnFocusReceived), so that a value can be typed right away
+	//  Mouse focus is left alone : the user is then interacting with the slider itself and putting the spin box in text mode would freeze the value it displays
+	if (SpinBox.IsValid() && (InFocusEvent.GetCause() != EFocusCause::Mouse))
+	{
+		return FReply::Handled().SetUserFocus(SpinBox.ToSharedRef(), EFocusCause::SetDirectly);
+	}
+
+	return FReply::Unhandled();
 }
 
 FVector2D SColorSlider::ComputeDesiredSize(float) const

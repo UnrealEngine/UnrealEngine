@@ -45,6 +45,10 @@ const double SColorPicker::MAX_ALLOWED_UPDATE_TIME = 0.1;
 
 SColorPicker::~SColorPicker()
 {
+	if (ParentWindowPtr.IsValid() && InitialFocusWindowActivationHandle.IsValid())
+	{
+		ParentWindowPtr.Pin()->GetOnWindowActivatedEvent().Remove(InitialFocusWindowActivationHandle);
+	}
 }
 
 
@@ -130,6 +134,9 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 {	
 	// The height of the gradient bars beneath the sliders
 	const FSlateFontInfo SmallFont = FAppStyle::Get().GetFontStyle("ColorPicker.SmallFont");
+
+	// Widget to receive focus when the parent window first activates
+	TSharedPtr<SWidget> WidgetToFocusOnActivate;
 
 	this->ChildSlot
 	[
@@ -330,7 +337,7 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 						+ SVerticalBox::Slot()
 							.AutoHeight()
 							[
-								MakeColorSpinBox(EColorPickerChannels::Red)
+								MakeColorSpinBox(EColorPickerChannels::Red, &WidgetToFocusOnActivate)
 							]
 
 						+ SVerticalBox::Slot()
@@ -475,6 +482,15 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 					]
 			]
 	];
+
+	if (ParentWindowPtr.IsValid() && WidgetToFocusOnActivate.IsValid())
+	{
+		TSharedRef<SWindow> ParentWindow = ParentWindowPtr.Pin().ToSharedRef();
+		ParentWindow->SetWidgetToFocusOnActivate(WidgetToFocusOnActivate);
+
+		// Attach a one-shot callback on the window activation so that we only focus on first activation :
+		InitialFocusWindowActivationHandle = ParentWindow->GetOnWindowActivatedEvent().AddSP(this, &SColorPicker::HandleInitialFocusWindowActivated);
+	}
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -642,7 +658,7 @@ void SColorPicker::UpdateColorPick()
 	FLinearColor OutColor = CurrentColorRGB;
 
 	OnColorCommitted.ExecuteIfBound(OutColor);
-	
+
 	// This callback is only necessary for wx backwards compatibility
 	FCoreDelegates::ColorPickerChanged.Broadcast();
 }
@@ -732,7 +748,7 @@ TSharedRef<SWidget> SColorPicker::MakeColorSlider( EColorPickerChannels Channel 
 }
 
 
-TSharedRef<SWidget> SColorPicker::MakeColorSpinBox( EColorPickerChannels Channel ) const
+TSharedRef<SWidget> SColorPicker::MakeColorSpinBox(EColorPickerChannels Channel, TSharedPtr<SWidget>* OutWidget) const
 {
 	if ((Channel == EColorPickerChannels::Alpha) && !bUseAlpha.Get())
 	{
@@ -766,7 +782,7 @@ TSharedRef<SWidget> SColorPicker::MakeColorSpinBox( EColorPickerChannels Channel
 		break;
 		
 	case EColorPickerChannels::Alpha:
-		MaxValue = HDRMaxValue;
+		MaxValue = 1.0f;
 		SliderLabel = LOCTEXT("AlphaSliderLabel", "A");
 		SliderTooltip = LOCTEXT("AlphaSliderToolTip", "Alpha");
 		break;
@@ -793,7 +809,7 @@ TSharedRef<SWidget> SColorPicker::MakeColorSpinBox( EColorPickerChannels Channel
 		return SNullWidget::NullWidget;
 	}
 
-	return SNew(SColorSlider)
+	TSharedRef<SColorSlider> ColorSlider = SNew(SColorSlider)
 		.Label(SliderLabel)
 		.ToolTipText(SliderTooltip)
 		.MinSpinBoxValue(0.0f)
@@ -811,6 +827,25 @@ TSharedRef<SWidget> SColorPicker::MakeColorSpinBox( EColorPickerChannels Channel
 		.OnBeginSpinBoxMovement(const_cast<SColorPicker*>(this), &SColorPicker::HandleInteractiveChangeBegin)
 		.OnEndSpinBoxMovement(const_cast<SColorPicker*>(this), &SColorPicker::HandleInteractiveChangeEnd)
 		.OnValueChanged(const_cast<SColorPicker*>(this), &SColorPicker::HandleColorSpinBoxValueChanged, Channel);
+
+	if (OutWidget)
+	{
+		*OutWidget = ColorSlider;
+	}
+
+	return ColorSlider;
+}
+
+void SColorPicker::HandleInitialFocusWindowActivated()
+{
+	if (ParentWindowPtr.IsValid())
+	{
+		TSharedRef<SWindow> ParentWindow = ParentWindowPtr.Pin().ToSharedRef();
+		ParentWindow->SetWidgetToFocusOnActivate(nullptr);
+		ParentWindow->GetOnWindowActivatedEvent().Remove(InitialFocusWindowActivationHandle);
+	}
+
+	InitialFocusWindowActivationHandle.Reset();
 }
 
 
