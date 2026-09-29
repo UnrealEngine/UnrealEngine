@@ -676,6 +676,11 @@ namespace verse {
 		OutBoundedBox = (Impl && Impl->IsAddedToWorld()) ? FBoundedBox::FromFBox(Impl->GetLocalBounds().GetBox()) : CachedLocalBounds.Get();
 	}
 
+	void mesh_component::GetBoundedLocalBoxPredicts(FBoundedBox& OutBoundedBox) const
+	{
+		GetBoundedLocalBox(OutBoundedBox);
+	}
+
 	void mesh_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 	{
 		Super::AddReferencedObjects(InThis, Collector);
@@ -1437,6 +1442,11 @@ namespace verse {
 		});
 
 		return Result;
+	}
+
+	TArray<TNonNullPtr<verse::mesh_part>> mesh_component::GetMeshPartsPredicts() const
+	{
+		return GetMeshParts();
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////

@@ -116,6 +116,10 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     @available{MinUploadedAtFNVersion := 4110}
     GetMeshParts<native><epic_internal>()<transacts>:[]mesh_part
 
+    @experimental
+    @available{MinUploadedAtFNVersion := 4110}
+    GetMeshPartsPredicts<native><epic_internal>()<predicts><transacts>:[]mesh_part
+
     # Begin Collidable implementation
     @editable:
         ToolTip := CollidableMeshToolTip
@@ -307,6 +311,8 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @doc("Returns the bounded box of this component, in local space.")
     GetBoundedLocalBox<override><native>()<reads>:bounded_box
+
+    GetBoundedLocalBoxPredicts<native><epic_internal>()<predicts><reads>:bounded_box
 
     @doc("Cached bounds used when the owning entity is not initialized.")
     @experimental
