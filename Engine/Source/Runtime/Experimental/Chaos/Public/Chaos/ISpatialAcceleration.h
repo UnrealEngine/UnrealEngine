@@ -8,6 +8,8 @@
 #include "Containers/HashTable.h"
 #include "Concepts/DecaysTo.h"
 
+#include <type_traits>
+
 namespace Chaos
 {
 
@@ -199,17 +201,17 @@ inline bool operator!=(ESpatialAcceleration A, SpatialAccelerationType B) { retu
 inline bool operator!=(SpatialAccelerationType A, ESpatialAcceleration B) { return !SpatialAccelerationEqual(B,A); }
 
 template <typename TPayload>
-typename TEnableIf<!TIsPointer<TPayload>::Value, FUniqueIdx>::Type GetUniqueIdx(const TPayload& Payload)
+FUniqueIdx GetUniqueIdx(const TPayload& Payload)
 {
-	const FUniqueIdx Idx = Payload.UniqueIdx();
-	ensure(Idx.IsValid());
-	return Idx;
-}
-
-template <typename TPayload>
-typename TEnableIf<TIsPointer<TPayload>::Value,FUniqueIdx>::Type GetUniqueIdx(const TPayload& Payload)
-{
-	const FUniqueIdx Idx = Payload->UniqueIdx();
+	FUniqueIdx Idx;
+	if constexpr (std::is_pointer_v<TPayload>)
+	{
+		Idx = Payload->UniqueIdx();
+	}
+	else
+	{
+		Idx = Payload.UniqueIdx();
+	}
 	ensure(Idx.IsValid());
 	return Idx;
 }
@@ -1053,17 +1055,18 @@ UE_INTERNAL bool PrePreFilterHelperInternal(const PayloadType& Payload, const Vi
 }
 
 template <typename TPayload, typename TVisitor>
-typename TEnableIf<!TIsPointer<TPayload>::Value, bool>::Type PrePreFilterHelper(const TPayload& Payload, const TVisitor& Visitor)
+bool PrePreFilterHelper(const TPayload& Payload, const TVisitor& Visitor)
 {
-	PRAGMA_DISABLE_INTERNAL_WARNINGS
-	return PrePreFilterHelperInternal(Payload, Visitor);
-	PRAGMA_ENABLE_INTERNAL_WARNINGS
-}
-
-template <typename TPayload, typename TVisitor>
-typename TEnableIf<TIsPointer<TPayload>::Value, bool>::Type PrePreFilterHelper(const TPayload& Payload, const TVisitor& Visitor)
-{
-	return false;
+	if constexpr (std::is_pointer_v<TPayload>)
+	{
+		return false;
+	}
+	else
+	{
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		return PrePreFilterHelperInternal(Payload, Visitor);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+	}
 }
 
 template <typename TVisitor>

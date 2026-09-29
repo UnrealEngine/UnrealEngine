@@ -10,11 +10,12 @@
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsPointer.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+
+#include <type_traits>
 
 #include "WebJSFunction.generated.h"
 
@@ -72,8 +73,8 @@ struct FWebJSParam
 	FWebJSParam(const FName& Value) : Tag(PTYPE_STRING), StringValue(new FString(Value.ToString())) {}
 	FWebJSParam(const TCHAR* Value) : Tag(PTYPE_STRING), StringValue(new FString(Value)) {}
 	FWebJSParam(UObject* Value) : Tag(PTYPE_OBJECT), ObjectValue(Value) {}
-	template <typename T> FWebJSParam(const T& Value,
-		typename TEnableIf<!TIsPointer<T>::Value, UStruct>::Type* InTypeInfo=T::StaticStruct())
+	template <typename T> requires (!std::is_pointer_v<T>)
+	FWebJSParam(const T& Value, UStruct* InTypeInfo=T::StaticStruct())
 		: Tag(PTYPE_STRUCT)
 		, StructValue(new FStructWrapper<T>(Value))
 	{}
@@ -239,3 +240,7 @@ struct FWebJSResponse
 
 
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#endif

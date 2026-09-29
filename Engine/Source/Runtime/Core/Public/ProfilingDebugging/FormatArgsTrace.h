@@ -11,6 +11,8 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/IsCharType.h"
 
+#include <type_traits>
+
 struct FFormatArgsTrace
 {
 	enum EFormatArgTypeCode
@@ -73,7 +75,7 @@ private:
 	template <typename T>
 	struct TIsStringArgument
 	{
-		enum { Value = TAnd<TIsPointer<T>, TIsCharType<std::remove_cv_t<typename TRemovePointer<T>::Type>>>::Value };
+		enum { Value = std::is_pointer_v<T> && TIsCharType<std::remove_cv_t<typename TRemovePointer<T>::Type>>::Value };
 	};
 
 	template <typename T, typename CharType = std::remove_cv_t<typename TRemovePointer<T>::Type>>

@@ -26,7 +26,6 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/IsPointer.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformAtomics.h"
 #include "Misc/Exec.h"
@@ -154,4 +153,5 @@
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #endif

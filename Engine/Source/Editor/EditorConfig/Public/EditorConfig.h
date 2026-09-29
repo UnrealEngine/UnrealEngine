@@ -10,11 +10,12 @@
 #include "HAL/Platform.h"
 #include "JsonConfig.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/IsPointer.h"
 #include "Templates/Models.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
+
+#include <type_traits>
 
 #define UE_API EDITORCONFIG_API
 
@@ -227,7 +228,7 @@ void FEditorConfig::SetRootStruct(const T& InValue, EPropertyFilter Filter)
 template <typename T>
 void FEditorConfig::SetRootUObject(const T& InValue, EPropertyFilter Filter)
 {
-	if constexpr (TIsPointer<T>::Value)
+	if constexpr (std::is_pointer_v<T>)
 	{
 		static_assert(TIsDerivedFrom<typename TRemovePointer<T>::Type, UObject>::Value, "Type is not derived from UObject.");
 		checkf(InValue != nullptr, TEXT("Object value was null."));
@@ -243,3 +244,7 @@ void FEditorConfig::SetRootUObject(const T& InValue, EPropertyFilter Filter)
 }
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#endif

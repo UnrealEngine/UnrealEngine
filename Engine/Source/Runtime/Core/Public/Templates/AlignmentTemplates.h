@@ -115,5 +115,5 @@ consteval std::size_t DataSizeOf()
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Templates/IsIntegral.h"
-#include "Templates/IsPointer.h"
+#include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #endif

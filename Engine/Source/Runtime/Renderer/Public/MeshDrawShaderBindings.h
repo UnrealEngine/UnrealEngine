@@ -9,6 +9,8 @@
 #include "Shader.h"
 #include "UniformBuffer.h"
 
+#include <type_traits>
+
 // Whether to assert when mesh command shader bindings were not set by the pass processor.
 // Enabled by default in debug
 #define VALIDATE_MESH_COMMAND_BINDINGS DO_GUARD_SLOW
@@ -194,7 +196,7 @@ public:
 	{
 		static_assert(!TIsUECoreVariant<ParameterType, double>::Value, "FMeshDrawSingleShaderBindings cannot Add double core variants! Switch to float variant.");
 		static_assert(!TIsUECoreVariant<typename std::remove_pointer<typename TDecay<ParameterType>::Type>::type, double>::Value, "FMeshDrawSingleShaderBindings cannot Add double core variants! Switch to float variant.");
-		static_assert(!TIsPointer<ParameterType>::Value, "Passing by pointer is not valid.");
+		static_assert(!std::is_pointer_v<ParameterType>, "Passing by pointer is not valid.");
 		checkfSlow(Parameter.IsInitialized(), TEXT("Parameter was not serialized"));
 
 		if (Parameter.IsBound())

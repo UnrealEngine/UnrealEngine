@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Templates/IsPointer.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/CopyQualifiersAndRefsFromTo.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -804,3 +803,7 @@ UE_INTRINSIC_CAST UE_REWRITE decltype(auto) ForwardLike(U&& Obj)
 {
 	return (TCopyQualifiersAndRefsFromTo_T<T&&, std::remove_reference_t<U>>)Obj;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#endif

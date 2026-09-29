@@ -4,6 +4,9 @@
 
 #include "GameFramework/OnlineReplStructs.h"
 #include "Templates/SharedPointer.h"
+
+#include <type_traits>
+
 #include "PartyTypes.generated.h"
 
 #define UE_API PARTY_API
@@ -435,7 +438,7 @@ protected:
 public:	\
 	/** If the property is a POD or ptr type, we'll work with it by copy. Otherwise, by const ref */	\
 	using Mutable##PropertyName##Type = std::remove_const_t<PropertyType>;	\
-	using PropertyName##ArgType = std::conditional_t<TOr<TIsPODType<PropertyType>, TIsPointer<PropertyType>>::Value, PropertyType, const Mutable##PropertyName##Type&>;	\
+	using PropertyName##ArgType = std::conditional_t<TIsPODType<PropertyType>::Value || std::is_pointer_v<PropertyType>, PropertyType, const Mutable##PropertyName##Type&>;	\
 	\
 private:	\
 	/** Bummer to have two signatures, but cases that want both the old and new values are much rarer, so most don't want to bother with a handler that takes an extra unused param */	\

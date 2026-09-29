@@ -9,6 +9,8 @@
 #include "UObject/Object.h"
 #include "UObject/WeakFieldPtr.h"
 
+#include <type_traits>
+
 #include "RCPropertyContainer.generated.h"
 
 UCLASS(Transient, Abstract)
@@ -22,37 +24,36 @@ public:
 
 	/** Sets the value as ValueType, Not necessarily valid if using incorrect ValueType. */
 	template <typename ValueType>
-	typename TEnableIf<TIsPointer<ValueType>::Value, void>::Type
-	SetValue(const ValueType& InValue)
+	void SetValue(const ValueType& InValue)
 	{
-		using DecayedValueType = typename TDecay<TRemovePointer<ValueType>>::Type;
+		if constexpr (std::is_pointer_v<ValueType>)
+		{
+			using DecayedValueType = typename TDecay<TRemovePointer<ValueType>>::Type;
 
 #if WITH_EDITOR
-		Modify();
-		FProperty* Property = GetValueProperty();
-		FEditPropertyChain EditChain;
-		EditChain.AddHead(Property);
-		PreEditChange(EditChain);
+			Modify();
+			FProperty* Property = GetValueProperty();
+			FEditPropertyChain EditChain;
+			EditChain.AddHead(Property);
+			PreEditChange(EditChain);
 #endif
 
-		DecayedValueType* ValuePtr = GetValueProperty()->ContainerPtrToValuePtr<DecayedValueType>(this);
-		GetValueProperty()->CopyCompleteValue(
-			(void*)ValuePtr,
-			(const DecayedValueType*)InValue);
+			DecayedValueType* ValuePtr = GetValueProperty()->ContainerPtrToValuePtr<DecayedValueType>(this);
+			GetValueProperty()->CopyCompleteValue(
+				(void*)ValuePtr,
+				(const DecayedValueType*)InValue);
 
 #if WITH_EDITOR
-		FPropertyChangedEvent EditPropertyChangeEvent(Property, EPropertyChangeType::ValueSet);
-		PostEditChangeProperty(EditPropertyChangeEvent);
-		FPropertyChangedChainEvent EditChangeChainEvent(EditChain, EditPropertyChangeEvent);
-		PostEditChangeChainProperty(EditChangeChainEvent);
+			FPropertyChangedEvent EditPropertyChangeEvent(Property, EPropertyChangeType::ValueSet);
+			PostEditChangeProperty(EditPropertyChangeEvent);
+			FPropertyChangedChainEvent EditChangeChainEvent(EditChain, EditPropertyChangeEvent);
+			PostEditChangeChainProperty(EditChangeChainEvent);
 #endif
-	}
-
-	template <typename ValueType>
-	typename TEnableIf<!TIsPointer<ValueType>::Value, void>::Type
-	SetValue(const ValueType& InValue)
-	{
-		SetValue(&InValue);		
+		}
+		else
+		{
+			SetValue(&InValue);
+		}
 	}
 	
 	/** Writes to the provided raw data pointer. Returns size for array, string, etc. */

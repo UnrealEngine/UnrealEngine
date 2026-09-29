@@ -8,8 +8,9 @@
 
 #include "CoreTypes.h"
 #include "Templates/IsIntegral.h"
-#include "Templates/IsPointer.h"
 #include "Instrumentation/Defines.h"
+
+#include <type_traits>
 
 // Windows implementation of the sanitizer-agnostic platform layer shared by all sanitizer
 // backends: hotpatch trampoline machinery, shadow memory reservation and lazy commit, and
@@ -90,7 +91,7 @@ namespace UE::Sanitizer::WindowsCommon
 	template <typename T>
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr T AlignDown(T Val, uint64 Alignment)
 	{
-		static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "AlignDown expects an integer or pointer type");
+		static_assert(TIsIntegral<T>::Value || std::is_pointer_v<T>, "AlignDown expects an integer or pointer type");
 
 		return (T)(((uint64)Val) & ~(Alignment - 1));
 	}
@@ -98,10 +99,14 @@ namespace UE::Sanitizer::WindowsCommon
 	template <typename T>
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr T Align(T Val, uint64 Alignment)
 	{
-		static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "Align expects an integer or pointer type");
+		static_assert(TIsIntegral<T>::Value || std::is_pointer_v<T>, "Align expects an integer or pointer type");
 
 		return (T)(((uint64)Val + Alignment - 1) & ~(Alignment - 1));
 	}
 }
 
 #endif // USING_INSTRUMENTATION
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#endif

@@ -9,6 +9,8 @@
 #include "RHIDefinitions.h"
 #include "Logging/LogMacros.h"
 
+#include <type_traits>
+
 #ifndef VULKAN_SUPPORTS_GEOMETRY_SHADERS
 	#define VULKAN_SUPPORTS_GEOMETRY_SHADERS					PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 #endif
@@ -164,7 +166,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogVulkan, Display, All);
 template< class T >
 static inline void ZeroVulkanStruct(T& Struct, int32 VkStructureType)
 {
-	static_assert(!TIsPointer<T>::Value, "Don't use a pointer!");
+	static_assert(!std::is_pointer_v<T>, "Don't use a pointer!");
 	static_assert(STRUCT_OFFSET(T, sType) == 0, "Assumes sType is the first member in the Vulkan type!");
 	static_assert(sizeof(T::sType) == sizeof(int32), "Assumed sType is compatible with int32!");
 	// Horrible way to coerce the compiler to not have to know what T::sType is so we can have this header not have to include vulkan.h

@@ -14,7 +14,6 @@
 #include "HAL/PlatformCrt.h"
 #include "Containers/Array.h"
 #include "HAL/UnrealMemory.h"
-#include "Templates/IsPointer.h"
 #include "HAL/PlatformMemory.h"
 #include "GenericPlatform/GenericPlatformMemory.h"
 #include "HAL/MemoryBase.h"

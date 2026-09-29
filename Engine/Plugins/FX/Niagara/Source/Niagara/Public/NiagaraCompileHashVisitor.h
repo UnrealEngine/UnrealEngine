@@ -3,6 +3,9 @@
 #pragma once
 
 #include "ShaderParameterMacros.h"
+
+#include <type_traits>
+
 #include "NiagaraCompileHashVisitor.generated.h"
 
 USTRUCT()
@@ -123,7 +126,7 @@ public:
 	bool UpdatePOD(const TCHAR* InDebugName, const T& InData)
 	{
 		static_assert(TIsPODType<T>::Value, "Update does not support a constructor / destructor on the element class.");
-		static_assert(!TIsPointer<T>::Value, "Update does not support pointer types.");
+		static_assert(!std::is_pointer_v<T>, "Update does not support pointer types.");
 		HashState.Update((const uint8 *)&InData, sizeof(T));
 #if WITH_EDITORONLY_DATA
 		if (LogCompileIdGeneration != 0)

@@ -4,6 +4,8 @@
 
 #include "AI/NavigationSystemBase.h" // Needed for LogAStar
 
+#include <type_traits>
+
 struct FGraphAStarDefaultPolicy
 {
 	static const int32 NodePoolSize = 64;
@@ -52,7 +54,7 @@ struct FGraphAStarDefaultNode
 
 	inline FGraphAStarDefaultNode(const FGraphNodeRef& InNodeRef)
 		: NodeRef(InNodeRef)
-		, ParentRef(TIsPointer<FGraphNodeRef>::Value ? (FGraphNodeRef)0 : (FGraphNodeRef)INDEX_NONE)
+		, ParentRef(std::is_pointer_v<FGraphNodeRef> ? (FGraphNodeRef)0 : (FGraphNodeRef)INDEX_NONE)
 		, TraversalCost(TNumericLimits<FVector::FReal>::Max())
 		, TotalCost(TNumericLimits<FVector::FReal>::Max())
 		, SearchNodeIndex(INDEX_NONE)

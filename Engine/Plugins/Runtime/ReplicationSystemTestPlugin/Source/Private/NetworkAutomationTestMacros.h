@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Concepts/Pointer.h"
+#include "Concepts/SameAs.h"
 #include "HAL/Platform.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "TestMessage.h"
@@ -107,7 +109,7 @@ Name(const T& Value, const T& ExpectedValue, const char* ValueText, const char* 
 		return UE::Net::CreateTestFailure() << TEXT("Expected ") << ValueText << TEXT(' ') << TEXT(#Operator) <<  TEXT(' ') << ExpectedValueText << TEXT(". ") << Value << TEXT(" was compared to ") << ExpectedValue << TEXT(". "); \
 	} \
 } \
-template<typename T, typename U, typename TEnableIf<TIsPointer<T>::Value && std::is_same_v<U, TYPE_OF_NULLPTR>, U>::Type X = nullptr> \
+template<UE::CPointer T, UE::CSameAs<TYPE_OF_NULLPTR> U> \
 UE::Net::FTestResult \
 Name(const T& Value, U ExpectedValue, const char* ValueText, const char* ExpectedValueText) \
 { \

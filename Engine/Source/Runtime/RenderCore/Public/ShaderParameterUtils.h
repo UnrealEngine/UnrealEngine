@@ -13,6 +13,8 @@
 #include "ShaderCore.h"
 #include "Misc/App.h"
 
+#include <type_traits>
+
 class FShaderMapPointerTable;
 
 template<typename TBufferStruct> class TUniformBuffer;
@@ -31,7 +33,7 @@ void SetShaderValue(
 	// This will trigger if the parameter was not serialized
 	checkSlow(Parameter.IsInitialized());
 
-	static_assert(!TIsPointer<ParameterType>::Value, "Passing by value is not valid.");
+	static_assert(!std::is_pointer_v<ParameterType>, "Passing by value is not valid.");
 
 	const uint32 AlignedTypeSize = Align<uint32>(sizeof(ParameterType), SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT);
 	const uint32 ElementByteOffset = ElementIndex * AlignedTypeSize;
