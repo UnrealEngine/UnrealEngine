@@ -2258,7 +2258,7 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
 	const bool bShiftDown = ViewportClient->Viewport->KeyState(EKeys::LeftShift) || ViewportClient->Viewport->KeyState(EKeys::RightShift);
-	if (!bShiftDown)
+	if (InSelect && !bShiftDown)
 	{
 		// in the asset editor the marquee picks up hierarchy elements as well, so those have to be cleared too -
 		// otherwise successive marquees keep accumulating sockets. Bones and nulls are cleared here as well
@@ -2301,8 +2301,7 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 	bool bSomethingSelected = !ControlsToSelect.IsEmpty();
 	if (bSomethingSelected)
 	{
-		static constexpr bool bSelected = true;
-		SetRigElementsSelectionInternal(ControlsToSelect, bSelected);
+		SetRigElementsSelectionInternal(ControlsToSelect, InSelect);
 	}
 
 	if (bIsAssetEditor)
@@ -2335,7 +2334,7 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 							for (const FRigElementKey& SocketKey : SocketsToSelect)
 							{
 								bSomethingSelected = true;
-								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, true);
+								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, InSelect);
 							}
 						}
 					}
@@ -2410,7 +2409,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
 	const bool bShiftDown = InViewportClient->Viewport->KeyState(EKeys::LeftShift) || InViewportClient->Viewport->KeyState(EKeys::RightShift);
-	if (!bShiftDown)
+	if (InSelect && !bShiftDown)
 	{
 		// in the asset editor the marquee picks up hierarchy elements as well, so those have to be cleared too -
 		// otherwise successive marquees keep accumulating bones, nulls and sockets
@@ -2430,8 +2429,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 	bool bSomethingSelected = !ControlsToSelect.IsEmpty();
 	if (bSomethingSelected)
 	{
-		static constexpr bool bSelected = true;
-		SetRigElementsSelectionInternal(ControlsToSelect, bSelected);
+		SetRigElementsSelectionInternal(ControlsToSelect, InSelect);
 	}
 
 	if (bIsAssetEditor)
@@ -2465,7 +2463,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							if(InFrustum.IntersectSphere(Start, 0.1f * BoneRadius))
 							{
 								bSomethingSelected = true;
-								SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), true);
+								SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), InSelect);
 								continue;
 							}
 
@@ -2492,7 +2490,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 									{
 										bSomethingSelected = true;
 										bSelectedBone = true;
-										SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), true);
+										SetRigElementSelection(ControlRig, ERigElementType::Bone, Bone->GetFName(), InSelect);
 										break;
 									}
 									Position += Step;
@@ -2530,7 +2528,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							if(InFrustum.IntersectSphere(Origin, MaxScale * AxisScale))
 							{
 								bSomethingSelected = true;
-								SetRigElementSelection(ControlRig, ERigElementType::Null, Nulls[Index]->GetFName(), true);
+								SetRigElementSelection(ControlRig, ERigElementType::Null, Nulls[Index]->GetFName(), InSelect);
 							}
 						}
 					}
@@ -2566,7 +2564,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							for(const FRigElementKey& SocketKey : SocketsToSelect)
 							{
 								bSomethingSelected = true;
-								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, true);
+								SetRigElementSelection(ControlRig, ERigElementType::Socket, SocketKey.Name, InSelect);
 							}
 						}
 					}
