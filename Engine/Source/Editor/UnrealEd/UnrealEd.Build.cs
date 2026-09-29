@@ -85,6 +85,7 @@ public class UnrealEd : ModuleRules
 				"ISMPool",
 				"MeshDescription",
 				"StaticMeshDescription",
+				"SkeletalMeshDescription",
 				"MaterialShaderQualitySettings",
 				"EditorSubsystem",
 				"InteractiveToolsFramework",

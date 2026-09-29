@@ -498,6 +498,7 @@ public:
 	static UNREALED_API FColor ConvertColor(FbxDouble3 Color);
 
 	static UNREALED_API FbxVector4 ConvertToFbxPos(FVector Vector);
+	static UNREALED_API FbxVector4 ConvertToFbxPos(FVector3f Vector);
 	static UNREALED_API FbxVector4 ConvertToFbxRot(FVector Vector);
 	static UNREALED_API FbxVector4 ConvertToFbxScale(FVector Vector);
 	

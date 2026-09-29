@@ -44,6 +44,7 @@
 #include "TextureCompiler.h"
 
 #include "InterchangeAssetImportData.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 THIRD_PARTY_INCLUDES_START
 #include <fbxsdk.h>
@@ -704,45 +705,13 @@ namespace UnFbx
 			if (SkeletalMeshComponent->GetMeshObject() != nullptr)
 			{
 				MeshMergeUtilities.RetrieveMeshDescription(SkeletalMeshComponent, LODIndex, Description, true);
-				bRetrievedMeshDescription = true;
+				bRetrievedMeshDescription = Description.Triangles().Num() != 0;
 			}
 		}
-		else
+		else if (SkeletalMesh && SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 		{
-			// NOTE: this is a workaround for the fact that there's no overload for FMeshMergeHelpers::RetrieveMesh
-			// that accepts a USkeletalMesh, only a USkeletalMeshComponent.
-			// Writing a custom utility function that would work on a "standalone" skeletal mesh is problematic
-			// since we would need to implement an equivalent of USkinnedMeshComponent::GetCPUSkinnedVertices too.
-
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
-			{
-				FActorSpawnParameters SpawnParams;
-				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				SpawnParams.ObjectFlags |= RF_Transient;
-				SpawnParams.bAllowDuringConstructionScript = true;
-
-				if (AActor* TempActor = World->SpawnActor<AActor>(SpawnParams))
-				{
-					USkeletalMeshComponent* TempComponent = NewObject<USkeletalMeshComponent>(TempActor, TEXT(""), RF_Transient);
-
-					// Assign the asset before registering. Registering with no skinned asset gives the
-					// component no render state, and recovering from that relies on SetSkeletalMesh happening
-					// to rebuild it afterwards.
-					TempComponent->SetSkeletalMesh(const_cast<USkeletalMesh*>(SkeletalMesh));
-					TempComponent->RegisterComponent();
-
-					// The component only receives an FSkeletalMeshObject if the editor world can render and the
-					// component is scene-visible. Neither is guaranteed - a hidden level or a non-rendering
-					// editor is enough to prevent it - and the CPU skinning path asserts without one (UE-387023).
-					if (TempComponent->GetMeshObject() != nullptr)
-					{
-						MeshMergeUtilities.RetrieveMeshDescription(TempComponent, LODIndex, Description, true);
-						bRetrievedMeshDescription = true;
-					}
-
-					World->DestroyActor(TempActor, false, false);
-				}
-			}
+			SkeletalMesh->GetImportedModel()->LODModels[LODIndex].GetMeshDescription(SkeletalMesh, LODIndex, Description);
+			bRetrievedMeshDescription = Description.Triangles().Num() != 0;
 		}
 
 		if (!bRetrievedMeshDescription)
@@ -750,8 +719,8 @@ namespace UnFbx
 			// Leave bHasMeshData false so the material baker falls back to its non-mesh-data path instead of
 			// baking against an empty Description.
 			UE_LOGF(LogFbxMaterialExport, Warning,
-				"Unable to create a render resource for %ls. Material inputs that require vertex data will not be baked.",
-				SkeletalMesh != nullptr ? *SkeletalMesh->GetPathName() : TEXT("<null skeletal mesh>"));
+				"Unable to retrieve a non-empty mesh for %ls at LOD %d. Material inputs that require vertex data will not be baked.",
+				SkeletalMesh != nullptr ? *SkeletalMesh->GetPathName() : TEXT("<null skeletal mesh>"), InLODIndex);
 			return;
 		}
 

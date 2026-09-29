@@ -1260,6 +1260,28 @@ public:
 	{
 		return GetPolygonPerimeterVertices(PolygonID);
 	}
+
+	/** Returns the number of internal vertices (aka Steiner points). Can be used to test if a polygon has any 
+	 *  internal vertices or is defined purely by perimeter points. */
+	int32 GetNumPolygonInternalVertices(const FPolygonID PolygonID) const
+	{
+		// For a polygons, as is allowed by this class (fully connected, no holes), the number of interior points is T - V + 2
+		// 
+		// Hence, at least three triangles are needed to have an interior point.
+		TArrayView<const FTriangleID> TriangleIDs = GetPolygonTriangles(PolygonID);
+		if (TriangleIDs.Num() < 3)
+		{
+			return 0;
+		}
+		
+		TSet<FVertexID, DefaultKeyFuncs<FVertexID>, TInlineSetAllocator<8>> UniqueVertexIDs;
+		for (const FTriangleID TriangleID: TriangleIDs)
+		{
+			UniqueVertexIDs.Append(GetTriangleVertices(TriangleID));
+		}
+		
+		return TriangleIDs.Num() - UniqueVertexIDs.Num() + 2;
+	}
 	
 	/** Populates the passed array with the edges which form the polygon perimeter */
 	template <typename Alloc>
@@ -1340,7 +1362,7 @@ public:
 		GetPolygonInternalEdges(PolygonID, InternalEdges);
 		return InternalEdges.Num();
 	}
-
+	
 	/** Populates the passed array with adjacent polygons */
 	template <typename Alloc>
 	void GetPolygonAdjacentPolygons(const FPolygonID PolygonID, TArray<FPolygonID, Alloc>& OutPolygonIDs) const

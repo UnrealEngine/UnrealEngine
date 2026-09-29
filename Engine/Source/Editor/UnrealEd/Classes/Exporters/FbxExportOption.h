@@ -102,6 +102,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, category = SkeletalMesh)
 	uint32 bExportMorphTargets : 1;
 
+	/** If enabled, include geometry for cloth in the export */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, category = SkeletalMesh)
+	uint32 bExportClothGeometry : 1;
+	
 	/** If enable, the preview mesh link to the exported animations will be also exported. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, category = Animation)
 	uint32 bExportPreviewMesh : 1;
