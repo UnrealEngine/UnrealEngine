@@ -10,7 +10,7 @@ namespace LocalizationOverrides
 
 	static FOverrideMap& GetActiveOverrides()
 	{
-		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FOverrideMap, ActiveOverrides);
+		static thread_local FOverrideMap ActiveOverrides;
 		return ActiveOverrides;
 	}
 

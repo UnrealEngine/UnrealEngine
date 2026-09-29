@@ -76,7 +76,7 @@ namespace UE::StructUtils
 		 */
 		int32& ListenerDepth()
 		{
-			UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(int32, Depth);
+			static thread_local int32 Depth;
 			return Depth;
 		}
 

@@ -235,7 +235,7 @@ template<class TDataStruct> struct TThreadedNetAnalyticsData : public FThreadedN
 	{
 		/** Maps this threads net analytics variables, to the net analytics data handler which owns them - for fast lookup */
 		typedef TMap<FThreadedNetAnalyticsData*, FLocalNetAnalyticsStruct*> FLocalNetAnalyticsStructMap;
-		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FLocalNetAnalyticsStructMap, LocalNetAnalyticsMap);
+		static thread_local FLocalNetAnalyticsStructMap LocalNetAnalyticsMap;
 
 		FLocalNetAnalyticsStruct** FoundVal = LocalNetAnalyticsMap.Find(this);
 
@@ -256,7 +256,7 @@ protected:
 
 		/** Maps a weak net analytics data pointer, to its own raw pointer - to cleanup stale entries in LocalNetAnalyticsMap */
 		typedef TMap<TNetAnalyticsDataWeakPtr<FThreadedNetAnalyticsData>, FThreadedNetAnalyticsData*> FThreadedNetAnalyticsDataMap;
-		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FThreadedNetAnalyticsDataMap, StaleNetAnalyticsTracking);
+		static thread_local FThreadedNetAnalyticsDataMap StaleNetAnalyticsTracking;
 
 		LocalNetAnalyticsMap.Add(this, ReturnVal);
 		StaleNetAnalyticsTracking.Add(StaticCastSharedRef<FThreadedNetAnalyticsData, FNetAnalyticsData, NetAnalyticsThreadSafety>(AsShared()), this);
@@ -264,8 +264,7 @@ protected:
 
 
 		/** Each thread tracks a counter signaling a new FNetAnalyticsAggregator/NetDriver instance, using this to trigger cleanup */
-		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(uint8, LastNetAnalyticsCounter);
-		LastNetAnalyticsCounter = 0;
+		static thread_local uint8 LastNetAnalyticsCounter = 0;
 
 		uint8 CurNetAnalyticsCounter = GNetAnalyticsCounter;
 

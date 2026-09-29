@@ -496,12 +496,12 @@ TEST_CASE("Tests.thread_local")
 {
 	auto TLSInt = [] AUTORTFM_ENABLE () -> int&
 	{
-		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(int, MyInt);
+		static thread_local int MyInt;
 		return MyInt;
 	};
 	auto TLSString = [] AUTORTFM_ENABLE () -> FString&
 	{
-		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, MyString);
+		static thread_local FString MyString;
 		return MyString;
 	};
 

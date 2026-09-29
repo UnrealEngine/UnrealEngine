@@ -1187,17 +1187,17 @@ static UMaterialInterface* GetSafeRenderProxyParent(UMaterialInstance* Instance)
 // (non-UPrimitiveComponent proxies, owner-constructed proxies, light functions) force-materialize instead.
 // Not tracked (re-resolve every frame, or assumed to never use runtime-elided MIDs): Slate/UMG, RVT pages, Lumen captures,
 // and the proxy-owned ray-tracing material caches of niche dynamic primitives (Cable, TextRender, LidarPointCloud); field remedy is the mode CVar.
-// Scene-proxy construction runs inside closed AutoRTFM transactions, where a raw thread_local is unsupported (SOL-7684); one open accessor per variable, writes through it stay undo-logged.
+// Accessors expose per-thread state to scene-proxy construction, including inside closed AutoRTFM transactions.
 static UE::MaterialInstance::FRenderProxyDependencyContext& GetMutableRenderProxyDependencyContext()
 {
-	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(UE::MaterialInstance::FRenderProxyDependencyContext, Context);
+	static thread_local UE::MaterialInstance::FRenderProxyDependencyContext Context;
 	return Context;
 }
 
 #if UE_TEST_MATERIAL_PROXY_ELISION
 static uint32& GetMutableUntrackedFallbackRenderProxyFetchCount()
 {
-	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(uint32, Count);
+	static thread_local uint32 Count;
 	return Count;
 }
 #endif

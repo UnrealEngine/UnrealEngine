@@ -34,7 +34,7 @@ FName UFKControlRig::GetControlName(const FName& InName, const ERigElementType& 
 		if((InType == ERigElementType::Bone || InType == ERigElementType::Curve))
 		{
 			using NameToControlMappingCache = TStaticArray<TMap<FName, FName>, 2>;
-			UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(NameToControlMappingCache, NameToControlMappings);
+			static thread_local NameToControlMappingCache NameToControlMappings;
 			TMap<FName, FName>& NameToControlMapping = NameToControlMappings[InType == ERigElementType::Bone ? 0 : 1];
 			if (const FName* CachedName = NameToControlMapping.Find(InName))
 			{
@@ -42,7 +42,7 @@ FName UFKControlRig::GetControlName(const FName& InName, const ERigElementType& 
 			}
 			else
 			{
-				UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, ScratchString);
+				static thread_local FString ScratchString;
 
 				// ToString performs ScratchString.Reset() internally
 				InName.ToString(ScratchString);
@@ -78,7 +78,7 @@ FName UFKControlRig::GetControlTargetName(const FName& InName, const ERigElement
 		check(InType == ERigElementType::Bone || InType == ERigElementType::Curve);
 
 		using NameToTargetMappingCache = TStaticArray<TMap<FName, FName>, 2>;
-		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(NameToTargetMappingCache, NameToTargetMappings);
+		static thread_local NameToTargetMappingCache NameToTargetMappings;
 		TMap<FName, FName>& NameToTargetMapping = NameToTargetMappings[InType == ERigElementType::Bone ? 0 : 1];
 		if (const FName* CachedName = NameToTargetMapping.Find(InName))
 		{
@@ -86,7 +86,7 @@ FName UFKControlRig::GetControlTargetName(const FName& InName, const ERigElement
 		}
 		else
 		{
-			UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, ScratchString);
+			static thread_local FString ScratchString;
 			
 			// ToString performs ScratchString.Reset() internally
 			InName.ToString(ScratchString);

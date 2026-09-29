@@ -42,7 +42,7 @@ FAutoConsoleVariableRef CVarNetPacketHandlerCRCDump(
 static FTransactionallySafeRWLock PacketHandlerTimeguardLock;
 static int32 GPacketHandlerTimeguardLimit = 20;
 static float GPacketHandlerTimeguardThresholdMS = 0.0f;
-static UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(bool, GPacketHandlerDiscardTimeguardMeasurement);
+static thread_local bool GPacketHandlerDiscardTimeguardMeasurement;
 
 static FAutoConsoleVariableRef CVarNetPacketHandlerTimeguardThresholdMS(
 	TEXT("net.PacketHandlerTimeguardThresholdMS"),

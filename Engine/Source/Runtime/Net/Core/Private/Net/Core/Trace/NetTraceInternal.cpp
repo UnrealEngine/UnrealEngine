@@ -141,7 +141,7 @@ FNetTrace::FOnNetTraceStarted FNetTrace::OnNetTraceStarted;
 
 TUniquePtr<FNetTraceInternal::FThreadBuffer>& FNetTraceInternal::GetThreadBufferUniquePtr()
 {
-	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(TUniquePtr<FNetTraceInternal::FThreadBuffer>, ThreadBuffer);
+	static thread_local TUniquePtr<FNetTraceInternal::FThreadBuffer> ThreadBuffer;
 	return ThreadBuffer;
 }
 

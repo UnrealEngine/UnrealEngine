@@ -164,7 +164,7 @@ void FRigVMDispatch_SwitchInt32::Execute(FRigVMExtendedExecuteContext& InContext
 FName FRigVMDispatch_SwitchBase::GetCaseName(int32 InIndex)
 {
 	using MapType = TMap<int32, FName>;
-	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(MapType, NamesFromInt);
+	static thread_local MapType NamesFromInt;
 
 	if (FName* Found = NamesFromInt.Find(InIndex))
 	{
@@ -179,7 +179,7 @@ FName FRigVMDispatch_SwitchBase::GetCaseName(int32 InIndex)
 FName FRigVMDispatch_SwitchInt32::GetCaseDisplayName(int32 InIndex)
 {
 	using MapType = TMap<int32, FName>;
-	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(MapType, NamesFromInt);
+	static thread_local MapType NamesFromInt;
 
     if (FName* Found = NamesFromInt.Find(InIndex))
     {
@@ -339,7 +339,7 @@ void FRigVMDispatch_SwitchEnum::Execute(FRigVMExtendedExecuteContext& InContext,
 FName FRigVMDispatch_SwitchEnum::GetCaseDisplayName(int32 InIndex, const UEnum* InEnum)
 {
 	using MapType = TMap<int32, FName>;
-	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(MapType, NamesFromInt);
+	static thread_local MapType NamesFromInt;
 
 	FName Result = NAME_None;
 	if (InEnum)

@@ -1574,7 +1574,7 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayIterator::GetArgum
 const TArray<FRigVMExecuteArgument>& FRigVMDispatch_ArrayIterator::GetExecuteArguments_Impl(
 	const FRigVMDispatchContext& InContext) const
 {
-	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(TArray<FRigVMExecuteArgument>, ExecuteArguments);
+	static thread_local TArray<FRigVMExecuteArgument> ExecuteArguments;
 
 	if(ExecuteArguments.IsEmpty())
 	{

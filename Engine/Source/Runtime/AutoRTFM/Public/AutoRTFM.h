@@ -1355,22 +1355,7 @@ struct FTransactHelper
 		AutoRTFM::Transact(std::forward<FunctorType>(F));
 	}
 };
-namespace /* must have internal linkage */
-{
-struct FThreadLocalHelper
-{
-	template <typename Type, int Unique>
-	AUTORTFM_OPEN static Type& Get()
-	{
-		thread_local Type Data;
-		return Data;
-	}
-};
-}
 }  // namespace AutoRTFM::Private
-
-#define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name) \
-	Type& Name = ::AutoRTFM::Private::FThreadLocalHelper::Get<Type, __COUNTER__>()
 
 #define UE_AUTORTFM_OPEN_IMPL ::AutoRTFM::Private::FOpenHelper{} + [&] AUTORTFM_DISABLE()
 #define UE_AUTORTFM_OPEN_NO_SANITIZE_IMPL ::AutoRTFM::Private::FOpenNoSanitizeHelper{} + [&] AUTORTFM_DISABLE_NO_SANITIZE()
@@ -1382,7 +1367,6 @@ struct FThreadLocalHelper
 #else
 
 // Do nothing, these should be followed by blocks that should be either executed or not executed
-#define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name) thread_local Type Name
 #define UE_AUTORTFM_OPEN_IMPL
 #define UE_AUTORTFM_OPEN_NO_SANITIZE_IMPL
 #define UE_AUTORTFM_CLOSE_IMPL
@@ -1391,12 +1375,6 @@ struct FThreadLocalHelper
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...)
 #define UE_AUTORTFM_TRANSACT_IMPL
 #endif
-
-// Declares an AutoRTFM-aware thread local variable. `thread_local` variables are not yet natively supported (#jira SOL-7684)
-// This macro must be used inside a function, and will not work properly at global scope. Calls should be written like this:
-//     UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, MyThreadLocalString);
-//     MyThreadLocalString = TEXT("Hello");
-#define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(Type, Name) UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name)
 
 // Runs a block of code in the open, non-transactionally. Anything performed in the open will not be undone if a transaction fails.
 // Calls should be written like this: UE_AUTORTFM_OPEN { ... code ... };
