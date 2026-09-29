@@ -357,6 +357,24 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 		}
 	}
 
+	// If nothing survived filtering, show a disabled entry explaining that instead of leaving the menu empty.
+	const bool bHasAnyClassEntries = FilteredVerseClassList.ContainsByPredicate([](const FAddEntityEntry& FilteredEntry)
+	{
+		return FilteredEntry.ComboEntry->IsClass();
+	});
+
+	if (!bHasAnyClassEntries)
+	{
+		FToolMenuSection& EmptySection = InMenu->AddSection(NAME_None);
+		EmptySection.AddMenuEntry(
+			NAME_None,
+			LOCTEXT("Add_EntityMenuEmpty", "No entity types available"),
+			LOCTEXT("Add_EntityMenuEmptyTooltip", "No entity types are available to add. Build Verse to populate this list."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]() { return false; })));
+		return;
+	}
+
 	// Gather all the heading we need after we've removed entries from the list. Priority entries get their own section instead.
 	TSet<FString> HeadingsNeeded;
 	bool bHasPriorityEntries = false;
