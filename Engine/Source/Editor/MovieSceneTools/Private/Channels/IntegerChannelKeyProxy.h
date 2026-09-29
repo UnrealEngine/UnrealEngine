@@ -37,6 +37,9 @@ private:
 	/** Update this class's properties from the underlying key */
 	virtual void UpdateValuesFromRawData() override;
 
+	/** Returns a scalar read/write accessor to this key's value, rounding to the nearest integer on write. */
+	virtual FKeyValueScalarAccessor GetKeyValueAccessor() override;
+
 private:
 
 	/** User-facing time of the key, applied to the actual key on PostEditChange, and updated every tick */

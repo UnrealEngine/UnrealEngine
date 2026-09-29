@@ -257,6 +257,14 @@ private:
 	UE_API void UpdateTime();
 	UE_API void UpdateEditBox();
 
+	/** Increments KeyDataSerialNumber when InCurveModelID holds a selected key. */
+	void MarkKeyDataChanged(const FCurveModelID& InCurveModelID);
+
+	uint32 GetKeyDataSerialNumber() const
+	{
+		return KeyDataSerialNumber;
+	}
+
 	/** Creates the drop-down list you see when changing Curve View options. */
 	UE_API TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InBaseExtender);
 	/** Creates the drop-down for changing curves on a whole. */
@@ -390,6 +398,9 @@ private:
 
 	/** Cached serial number from the curve editor selection. Used to update edit UIs when the selection changes. */
 	uint32 CachedSelectionSerialNumber;
+
+	/** Increments whenever a curve that holds a selected key changes. */
+	uint32 KeyDataSerialNumber = 0;
 
 private:
 

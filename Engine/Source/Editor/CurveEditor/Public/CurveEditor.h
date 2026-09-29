@@ -58,6 +58,7 @@ struct FCurveDrawParams;
 struct FCurveEditorInitParams;
 struct FCurveEditorSnapMetrics;
 struct FGeometry;
+template<typename NumericType> struct INumericTypeInterface;
 namespace UE::CurveEditor { class FSelectionCleanser; }
 namespace UE::CurveEditor { struct FCurveModelIdCache; }
 namespace UE::CurveEditor { class FResolveCurveModelPasskey; }
@@ -697,6 +698,12 @@ public:
 	virtual void GetGridLinesX(TArray<float>& MajorGridLines, TArray<float>& MinorGridLines, TArray<FText>* MajorGridLabels) const
 	{
 		ConstructXGridLines(MajorGridLines, MinorGridLines, MajorGridLabels);
+	}
+
+	/** Can be implemented to provide a numeric interface for key times on the input (time) axis. The interface converts FFrameNumber tick values to and from text. */
+	virtual TSharedPtr<INumericTypeInterface<double>> GetInputAxisNumericTypeInterface() const
+	{
+		return nullptr;
 	}
 
 	/**

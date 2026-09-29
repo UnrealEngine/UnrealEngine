@@ -66,6 +66,12 @@ public:
 		}
 	}
 
+	virtual TSharedPtr<INumericTypeInterface<double>> GetInputAxisNumericTypeInterface() const override
+	{
+		const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+		return Sequencer ? Sequencer->GetNumericTypeInterface() : nullptr;
+	}
+
 	virtual int32 GetSupportedTangentTypes() override
 	{
 		return ((int32)ECurveEditorTangentTypes::InterpolationConstant	|

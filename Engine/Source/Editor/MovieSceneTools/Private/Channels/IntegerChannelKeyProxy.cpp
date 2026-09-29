@@ -5,6 +5,9 @@
 #include "Channels/MovieSceneIntegerChannel.h"
 #include "Channels/MovieSceneChannelHandle.h"
 
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
+
 #include "HAL/PlatformCrt.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IntegerChannelKeyProxy)
@@ -40,4 +43,18 @@ void UIntegerChannelKeyProxy::UpdateValuesFromRawData()
 	{
 		Value = -Value;
 	}
+}
+
+FKeyValueScalarAccessor UIntegerChannelKeyProxy::GetKeyValueAccessor()
+{
+	FKeyValueScalarAccessor Accessor;
+	Accessor.Get = [this]() { return static_cast<double>(Value); };
+	Accessor.Set = [this](double InValue)
+	{
+		// Clamp the lower bound to -Max, so PostEditChangeProperty can negate Value for an inverted channel without overflow
+		constexpr double MaxValue = static_cast<double>(TNumericLimits<int32>::Max());
+		constexpr double MinValue = -MaxValue;
+		Value = static_cast<int32>(FMath::RoundToInt(FMath::Clamp(InValue, MinValue, MaxValue)));
+	};
+	return Accessor;
 }
