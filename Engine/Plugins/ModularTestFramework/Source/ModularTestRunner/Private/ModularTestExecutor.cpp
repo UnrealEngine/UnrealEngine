@@ -1543,9 +1543,48 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 			const float SuiteTimeout = SuiteNow != nullptr ? SuiteNow->GetPhaseTimeout() : 0.0f;
 			SetLivePhaseBudget(SuiteTimeout * static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()));
 
+			const double ScaledSuiteTimeout = SuiteTimeout * UE::MTF::GetEffectiveTimeoutScale();
+			const double CompanionWaitSeconds = UMTFTimeoutSettings::Get()->CompanionRetrySeconds * UE::MTF::GetEffectiveTimeoutScale();
+			TSharedRef<double> PollStartSeconds = MakeShared<double>(FPlatformTime::Seconds());
+			TSharedRef<double> CompanionWaitStartSeconds = MakeShared<double>(0.0);
+
 			PollUntilComplete(
 				FlowHandle,
-				[WeakSuite]() { UModularTestSuite* Suite = WeakSuite.Get(); return !Suite || Suite->IsSetupTestSuiteComplete(); },
+				// Companions are waited on AFTER setup, never inside it: a worker can only resolve them once
+				// preconditions that suite setup itself drives have been met.
+				[WeakSuite, PollStartSeconds, CompanionWaitStartSeconds, CompanionWaitSeconds, ScaledSuiteTimeout]()
+				{
+					UModularTestSuite* Suite = WeakSuite.Get();
+					if (Suite == nullptr)
+					{
+						return true;
+					}
+
+					if (*CompanionWaitStartSeconds == 0.0)
+					{
+						if (!Suite->IsSetupTestSuiteComplete())
+						{
+							return false;
+						}
+
+						// Only wait when the phase budget can absorb the whole wait, so this gate can never be what times a suite out.
+						// Suppressed timeouts have no budget to protect, so the wait is neither cut short nor bounded there.
+						if (!UE::MTF::AreTimeoutsSuppressed() && ScaledSuiteTimeout - (FPlatformTime::Seconds() - *PollStartSeconds) <= CompanionWaitSeconds)
+						{
+							return true;
+						}
+
+						*CompanionWaitStartSeconds = FPlatformTime::Seconds();
+					}
+
+					if (!Suite->AreWorkerCompanionsPending())
+					{
+						return true;
+					}
+
+					// Dispatching costs only the tests from a companion still mounting; holding the suite costs all of them.
+					return !UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - *CompanionWaitStartSeconds >= CompanionWaitSeconds;
+				},
 				SuiteTimeout,
 				[WeakSuite, WeakSelf = AsWeak()]()
 				{

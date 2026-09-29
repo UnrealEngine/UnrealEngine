@@ -159,6 +159,10 @@ struct FMTFWorkerAdvertisement
 	UPROPERTY()
 	bool bSettled = false;
 
+	// Worker still has test companions queued for retry.
+	UPROPERTY()
+	bool bCompanionsPending = false;
+
 	// Server worker only: session hosted a client then hit zero connections since the last travel. Pool reads this to decide whether a re-Configure must travel (emptied sessions carry the host's armed empty-server restart timers).
 	UPROPERTY()
 	bool bSessionEmptiedSinceTravel = false;

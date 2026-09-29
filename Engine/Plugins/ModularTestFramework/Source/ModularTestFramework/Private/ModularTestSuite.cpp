@@ -93,6 +93,11 @@ FString UModularTestSuite::GetLiveStatusText_Implementation() const
 	return FString();
 }
 
+bool UModularTestSuite::AreWorkerCompanionsPending() const
+{
+	return false;
+}
+
 void UModularTestSuite::OnBeforeTest(UModularTest* Test)
 {
 }

@@ -31,6 +31,7 @@ public:
 	virtual bool IsInitSkipped() const override;
 	virtual FString GetInitSkipReason() const override;
 	virtual FString GetLiveStatusText() const override;
+	virtual bool AreWorkerCompanionsPending() const override;
 
 	using IMTFBackendState::RequestAdditionalClient;
 	virtual bool RequestAdditionalClient(int32 ReservedIdx) override;
@@ -96,6 +97,11 @@ private:
 	bool IsAnyClaimedBaselineSlotRecycling() const;
 
 	bool EvaluateRoleInitReadiness(FName RoleTag) const;
+
+	TArray<FName> GetGatedRoles() const;
+
+	// Names the roles whose test companions have not finished mounting, so a wait that only they can explain says so in the heartbeat.
+	FString DescribeRolesAwaitingCompanions() const;
 
 	bool IsServerSessionExternal() const;
 	bool IsClientSessionExternal(int32 ClientIndex) const;

@@ -105,6 +105,17 @@ FString UE2EModularTestSuite::BuildRoleStatusText() const
 	return RoleStatus;
 }
 
+bool UE2EModularTestSuite::AreWorkerCompanionsPending() const
+{
+	// A suite that has already failed or been told to skip runs no tests, so there is nothing left to hold back.
+	if (HasErrors() || ShouldSkipTests())
+	{
+		return false;
+	}
+
+	return Env != nullptr && Env->AreWorkerCompanionsPending();
+}
+
 FString UE2EModularTestSuite::GetLiveStatusText_Implementation() const
 {
 	if (Env == nullptr)

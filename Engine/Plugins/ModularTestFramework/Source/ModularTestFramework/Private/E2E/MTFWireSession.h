@@ -69,6 +69,9 @@ public:
 	bool IsRoleConfigured(FName RoleTag) const;
 	bool IsRoleSettled(FName RoleTag) const;
 
+	// True only while a live role's own advertisement says so: dispatch already requires every role to have advertised, and a cleared or dead role must not hold it.
+	bool AreRoleCompanionsPending(FName RoleTag) const;
+
 	// True iff the role's most recent advertisement reported its session emptied since the last travel.
 	bool IsServerSessionEmptied(FName RoleTag) const;
 
@@ -187,6 +190,8 @@ private:
 	TArray<FMTFDiscoveredWorker> DiscoveredWorkers;
 	// Most-recently-advertised bSettled per role.
 	TMap<FName, bool> WorkerSettled;
+	// Most-recently-advertised bCompanionsPending per role; cleared with the rest of a role's wire state when its worker goes away.
+	TMap<FName, bool> WorkerCompanionsPending;
 	// Server worker only: most-recently-advertised session-emptied flag + live world identity.
 	TMap<FName, bool> WorkerSessionEmptied;
 	TMap<FName, FString> WorkerCurrentMapNames;

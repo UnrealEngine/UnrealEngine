@@ -936,6 +936,11 @@ FString UMTFEnv::GetLiveStatusText() const
 	return BackendState.IsValid() ? BackendState->GetLiveStatusText() : FString();
 }
 
+bool UMTFEnv::AreWorkerCompanionsPending() const
+{
+	return BackendState.IsValid() && BackendState->AreWorkerCompanionsPending();
+}
+
 namespace
 {
 	FCriticalSection& ContentDefaultsLock()

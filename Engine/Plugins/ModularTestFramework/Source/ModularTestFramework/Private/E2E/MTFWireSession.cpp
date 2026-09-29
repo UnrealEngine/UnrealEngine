@@ -96,6 +96,7 @@ void FMTFWireSession::Stop()
 		WorkerConfigured.Reset();
 		DiscoveredWorkers.Reset();
 		WorkerSettled.Reset();
+		WorkerCompanionsPending.Reset();
 		WorkerSessionEmptied.Reset();
 		WorkerContentUnavailable.Reset();
 		WorkerMissingContent.Reset();
@@ -722,6 +723,13 @@ bool FMTFWireSession::IsRoleSettled(FName RoleTag) const
 	return Found != nullptr && *Found;
 }
 
+bool FMTFWireSession::AreRoleCompanionsPending(FName RoleTag) const
+{
+	FScopeLock Lock(&AdvertisedLock);
+	const bool* Found = WorkerCompanionsPending.Find(RoleTag);
+	return Found != nullptr && *Found;
+}
+
 void FMTFWireSession::ClearAdvertisedWorker(FName RoleTag, const FMessageAddress& KilledAddr)
 {
 	FScopeLock Lock(&AdvertisedLock);
@@ -734,6 +742,7 @@ void FMTFWireSession::ClearAdvertisedWorker(FName RoleTag, const FMessageAddress
 	WorkerConnectErrors.Remove(RoleTag);
 	WorkerConfigured.Remove(RoleTag);
 	WorkerSettled.Remove(RoleTag);
+	WorkerCompanionsPending.Remove(RoleTag);
 	WorkerSessionEmptied.Remove(RoleTag);
 	WorkerContentUnavailable.Remove(RoleTag);
 	WorkerMissingContent.Remove(RoleTag);
@@ -773,6 +782,7 @@ void FMTFWireSession::ClearWorkerConfigured(FName RoleTag)
 {
 	FScopeLock Lock(&AdvertisedLock);
 	WorkerConfigured.Remove(RoleTag);
+	WorkerCompanionsPending.Remove(RoleTag);
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1020,7 +1030,7 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 			bSettledKnown = true;
 		}
 		WorkerSettled.Add(Msg.RoleTag, Msg.bSettled);
-
+		WorkerCompanionsPending.Add(Msg.RoleTag, Msg.bCompanionsPending);
 		WorkerSessionEmptied.Add(Msg.RoleTag, Msg.bSessionEmptiedSinceTravel);
 		WorkerContentUnavailable.Add(Msg.RoleTag, Msg.bContentUnavailable);
 		if (!Msg.MissingContent.IsEmpty())

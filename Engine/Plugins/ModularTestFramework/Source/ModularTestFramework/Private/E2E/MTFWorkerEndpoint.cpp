@@ -484,12 +484,14 @@ void FMTFWorkerEndpoint::Start(const FGuid& InSessionGuid, FName InRoleTag, cons
 			TArray<FModularTestUnresolvedPluginRef> StillUnresolved = Instance->MergeResolvedCompanions(RequestedCompanions, LoadedCompanions, /*bLogUnresolved=*/true);
 
 			Instance->BootMapURL = CapturedBootMapURL;
-			Instance->Activate();
 
+			// Seed the retry set before Activate: its first advertisement must not report companions mounted while they resolve.
 			if (!StillUnresolved.IsEmpty())
 			{
 				Instance->StartCompanionRetryTicker(MoveTemp(StillUnresolved));
 			}
+
+			Instance->Activate();
 
 			bIsStartingInstance = false;
 		});
@@ -1300,6 +1302,7 @@ void FMTFWorkerEndpoint::PublishAdvertisement()
 	Msg->RoleTag = RoleTag;
 	Msg->bConfigured = bConfigured.load(std::memory_order_acquire);
 	Msg->bSettled = IsSettled();
+	Msg->bCompanionsPending = !CompanionsPendingRetry.IsEmpty();
 
 	// Re-read live NetDriver each publish (BindNextPort fallback).
 	if (RoleTag == UE::MTF::E2E::NAME_Server)
@@ -1536,6 +1539,27 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 		// Reused warm slot: clear the prior suite's verdicts before this Configure's probe runs; Foreign lifetimes never receive Reset, so this is their only clear point.
 		Self->bContentUnavailable = false;
 		Self->MissingContent.Reset();
+
+		// This Configure's companion list is authoritative, so an earlier set must not outlive it and keep this worker
+		// advertising as unmounted. Named here because anything dropped is only retried again if this Configure asks for it.
+		if (!Self->CompanionsPendingRetry.IsEmpty())
+		{
+			TArray<FString> DroppedNames;
+			for (const FModularTestUnresolvedPluginRef& Dropped : Self->CompanionsPendingRetry)
+			{
+				DroppedNames.Add(Dropped.ToString());
+			}
+
+			UE_LOGF(LogMTFE2EProc, Display, "Worker: Configure supersedes %d companion(s) still being retried: %ls", Self->CompanionsPendingRetry.Num(), *FString::Join(DroppedNames, TEXT(", ")));
+		}
+
+		if (Self->CompanionRetryHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(Self->CompanionRetryHandle);
+			Self->CompanionRetryHandle.Reset();
+		}
+
+		Self->CompanionsPendingRetry.Reset();
 		{
 			FScopeLock Lock(&Self->ConnectErrorLock);
 			Self->LastConnectError.Reset();
@@ -1558,7 +1582,6 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 			}
 		}
 
-		// Pre-spawn path: companions arrive over the wire here, not via cmdline, so the Activate() discovery pass found nothing.
 		// LocalModularTestResolver fires OnComplete synchronously so all post-mount work happens before MountTestCompanions returns.
 		UE::MTF::MountTestCompanions(CompanionRefs, [WeakSelf, MapURL, CVarOverrides, InitOp, CleanupOp, bRecycleSessionInPlace, CompanionRefs]
 			(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedCompanions) mutable

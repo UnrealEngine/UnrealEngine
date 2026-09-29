@@ -1207,16 +1207,96 @@ FString FMTFMultiProcessBackend::GetInitSkipReason() const
 	return Phase == EPhase::Skipped ? InitSkipReason : FString();
 }
 
-FString FMTFMultiProcessBackend::GetLiveStatusText() const
+TArray<FName> FMTFMultiProcessBackend::GetGatedRoles() const
 {
-	// Roles cannot explain a stall that lives in the pool - a claimed slot stuck mid-reset holds server-ready at 0.
-	if (!bUsingPool)
+	TArray<FName> GatedRoles;
+	GatedRoles.Add(UE::MTF::E2E::NAME_Server);
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		GatedRoles.Add(UE::MTF::E2E::ClientRoleName(ClientIndex));
+	}
+
+	return GatedRoles;
+}
+
+FString FMTFMultiProcessBackend::DescribeRolesAwaitingCompanions() const
+{
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
 	{
 		return FString();
 	}
 
+	TArray<FString> WaitingRoles;
+	for (const FName RoleTag : GetGatedRoles())
+	{
+		if (ActiveSession->AreRoleCompanionsPending(RoleTag))
+		{
+			WaitingRoles.Add(RoleTag.ToString());
+		}
+	}
+
+	return WaitingRoles.IsEmpty() ? FString() : FString::Printf(TEXT("companions-pending=%ls"), *FString::Join(WaitingRoles, TEXT("+")));
+}
+
+bool FMTFMultiProcessBackend::AreWorkerCompanionsPending() const
+{
+	// A suite that will run no tests has nothing left to hold back.
+	if (Phase == EPhase::Failed || Phase == EPhase::Skipped)
+	{
+		return false;
+	}
+
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
+	{
+		return false;
+	}
+
+	for (const FName RoleTag : GetGatedRoles())
+	{
+		if (!ActiveSession->AreRoleCompanionsPending(RoleTag))
+		{
+			continue;
+		}
+
+		// A role that died cannot mount anything, so waiting on it only delays the dispatch that reports the death.
+		if (CheckRoleDied(RoleTag).IsSet())
+		{
+			continue;
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+FString FMTFMultiProcessBackend::GetLiveStatusText() const
+{
+	// Pool-less runs still stall on companion mounting, and roles alone report that as a plain not-ready.
+	const FString CompanionText = DescribeRolesAwaitingCompanions();
+
+	// Roles cannot explain a stall that lives in the pool - a claimed slot stuck mid-reset holds server-ready at 0.
+	if (!bUsingPool)
+	{
+		return CompanionText;
+	}
+
 	const UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
-	return Pool != nullptr ? Pool->GetLiveStatusText() : FString();
+	const FString PoolText = Pool != nullptr ? Pool->GetLiveStatusText() : FString();
+
+	if (CompanionText.IsEmpty())
+	{
+		return PoolText;
+	}
+
+	if (PoolText.IsEmpty())
+	{
+		return CompanionText;
+	}
+
+	return FString::Printf(TEXT("%ls, %ls"), *CompanionText, *PoolText);
 }
 
 bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx)
