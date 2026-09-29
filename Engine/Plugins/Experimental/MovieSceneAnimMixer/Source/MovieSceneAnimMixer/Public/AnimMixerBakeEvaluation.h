@@ -63,6 +63,19 @@ struct FBakeFilter
 	// When set, the conversion task writes the accumulated/initial-root transform the
 	// offset is applied relative to here. Populated automatically by FBakeEvaluationScope.
 	TSharedPtr<FTransform> CaptureAnimSpaceAccumulated;
+
+	bool operator==(const FBakeFilter& Other) const
+	{
+		return IncludeOnlySections.Num() == Other.IncludeOnlySections.Num()
+			&& IncludeOnlySections.Includes(Other.IncludeOnlySections)
+			&& ExcludeSections.Num() == Other.ExcludeSections.Num()
+			&& ExcludeSections.Includes(Other.ExcludeSections)
+			&& MinPriority == Other.MinPriority
+			&& MaxPriority == Other.MaxPriority
+			&& bSkipRootMotionConversion == Other.bSkipRootMotionConversion
+			&& CaptureAnimSpaceRoot == Other.CaptureAnimSpaceRoot
+			&& CaptureAnimSpaceAccumulated == Other.CaptureAnimSpaceAccumulated;
+	}
 };
 
 struct FBakeResult
@@ -82,6 +95,11 @@ struct FBakeResult
 
 	bool IsValid() const { return Pose.IsValid(); }
 };
+
+#if WITH_DEV_AUTOMATION_TESTS
+// Counts bake targets put on a track, one per scope and per filter change within a session.
+MOVIESCENEANIMMIXER_API int32 GetBakeScopeCounterForTesting();
+#endif
 
 // Evaluate the mixer at a single time, capturing results through the bake target system.
 // Temporarily swaps the track's target, sets a bake filter on the mixer system, then re-evaluates the

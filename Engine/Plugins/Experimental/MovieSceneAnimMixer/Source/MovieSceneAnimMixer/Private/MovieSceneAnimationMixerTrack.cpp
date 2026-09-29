@@ -20,6 +20,7 @@
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "AnimMixerBakeEvaluation.h"
+#include "AnimMixerBakeSession.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 #include "MovieSceneRootMotionSection.h"
 #include "Compilation/MovieSceneEvaluationTreePopulationRules.h"
@@ -1746,6 +1747,8 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 
 			using namespace UE::MovieScene::AnimMixerBakeEvaluation;
 
+			FBakeSession Session(Linker, SequenceRef, this);
+
 			// Bake each qualifying section's raw anim-space root at its start;
 			// the runtime conversion rebases per-frame motion relative to it.
 			for (UMovieSceneSection* Section : GetAllSections())
@@ -1788,7 +1791,7 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 
 				// Without a usable pose there is nothing to anchor to, and an identity seed would send
 				// every later delta down the non-accumulating path.
-				FBakeResult Result = EvaluateAtFirstPlayedTime(Linker, SequenceRef, this, SectionStart, Filter);
+				FBakeResult Result = Session.EvaluateAtFirstPlayedTime(SectionStart, Filter);
 				if (!Result.IsValid())
 				{
 					continue;
@@ -1804,7 +1807,7 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 					const FFrameRate TickResolution = GetTypedOuter<UMovieScene>()->GetTickResolution();
 					TOptional<FFrameTime> FirstLoopBoundary = Settings->GetFirstLoopBoundary(TickResolution);
 					FBakeResult LoopResult = FirstLoopBoundary.IsSet()
-						? EvaluateAtTime(Linker, SequenceRef, this, FirstLoopBoundary.GetValue(), Filter)
+						? Session.EvaluateAtTime(FirstLoopBoundary.GetValue(), Filter)
 						: FBakeResult();
 
 					Settings->LoopStartRootTransform = LoopResult.IsValid()
@@ -1815,7 +1818,7 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 				Settings->bInitialRootTransformValid = true;
 			}
 
-			RootMotionSection->RebuildAccumulatedOffsetCache(Linker, SequenceRef, this);
+			RootMotionSection->RebuildAccumulatedOffsetCache(Session, this);
 
 			// Remember the state this rebuild ran against, for the signature check.
 			RootMotionSection->CacheBuiltEvalDisabledSig = ComputeEvalDisabledSig(this);

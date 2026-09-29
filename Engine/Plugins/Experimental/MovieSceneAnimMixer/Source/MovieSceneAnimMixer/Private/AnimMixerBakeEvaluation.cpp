@@ -2,86 +2,26 @@
 
 #include "AnimMixerBakeEvaluation.h"
 
-#include "AnimMixerComponentTypes.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "EntitySystem/BuiltInComponentTypes.h"
-#include "EntitySystem/MovieSceneEntitySystemLinker.h"
-#include "EntitySystem/MovieSceneEntitySystemRunner.h"
-#include "EntitySystem/MovieSceneEntitySystemTask.h"
-#include "EntitySystem/MovieSceneInstanceRegistry.h"
-#include "EntitySystem/MovieSceneSequenceInstance.h"
-#include "Evaluation/MovieScenePlayback.h"
+#include "AnimMixerBakeSession.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "HAL/ThreadSafeCounter.h"
-#include "MovieSceneAnimationMixerTrack.h"
-#include "MovieSceneTransformTypes.h"
-#include "Systems/MovieSceneMixerBakeTargetSystem.h"
-#include "StructUtils/InstancedStruct.h"
 
 namespace UE::MovieScene::AnimMixerBakeEvaluation
 {
 
-// Scope that saves the mixer track's target and bake system state on construction,
-// and restores them + re-evaluates at the original time on destruction.
-//
-// The bake filter flows through the entity system via FMovieSceneMixerBakeTarget,
-// so the mixer system applies it during evaluation without a separate lookup.
-
 static FThreadSafeCounter GBakeScopeIDCounter;
 
-/**
- * Maps times in a sequence's own space to the root-space times a bake must run in, since the runner
- * only accepts update requests for root instances. The breadcrumb trail is taken at the current
- * playhead, so a local time with several root solutions resolves to the nearest one.
- */
-struct FBakeTimeSpace
+int32 NextBakeScopeID()
 {
-	/** Reads its transform from the compiled hierarchy, so a sequence the playhead is not currently
-	 *  inside still maps. */
-	static FBakeTimeSpace Make(UMovieSceneEntitySystemLinker* Linker, const FBakeSequenceRef& SequenceRef);
+	return GBakeScopeIDCounter.Increment();
+}
 
-	/** Always a root instance. */
-	FInstanceHandle GetBakeInstanceHandle() const
-	{
-		return RootInstanceHandle;
-	}
-
-	/** False for a sequence that has not been evaluated yet. */
-	bool IsValid() const
-	{
-		return bIsValid && RootInstanceHandle.IsValid();
-	}
-
-	/** Unset when the time is not reachable from the root, which happens when it falls outside a
-	 *  loop or a clamp somewhere in the sub-sequence chain. */
-	TOptional<FFrameTime> ToRootTime(FFrameTime LocalTime) const;
-
-	/** The first instant of the sequence its parent section plays. Unset when the whole sequence
-	 *  plays. */
-	TOptional<FFrameTime> GetFirstPlayedTime() const
-	{
-		if (PlayedLocalRange.IsEmpty() || !PlayedLocalRange.HasLowerBound())
-		{
-			return TOptional<FFrameTime>();
-		}
-		return FFrameTime(PlayedLocalRange.GetLowerBoundValue());
-	}
-
-private:
-	void HarvestBreadcrumbs(FInstanceRegistry* Registry);
-
-	FInstanceHandle RootInstanceHandle;
-	FMovieSceneSequenceTransform RootToLocal;
-	FMovieSceneInverseSequenceTransform LocalToRoot;
-
-	/** Trail taken at the current playhead, so a time with several solutions picks the nearest one. */
-	FMovieSceneTransformBreadcrumbs Breadcrumbs;
-
-	/** How much of the sequence its parent section plays, in the sequence's own space. */
-	TRange<FFrameNumber> PlayedLocalRange = TRange<FFrameNumber>::Empty();
-	bool bIsValid = false;
-	bool bIsRootSequence = false;
-};
+#if WITH_DEV_AUTOMATION_TESTS
+int32 GetBakeScopeCounterForTesting()
+{
+	return GBakeScopeIDCounter.GetValue();
+}
+#endif
 
 FBakeTimeSpace FBakeTimeSpace::Make(
 	UMovieSceneEntitySystemLinker* Linker,
@@ -169,173 +109,224 @@ TOptional<FFrameTime> FBakeTimeSpace::ToRootTime(FFrameTime LocalTime) const
 	return LocalToRoot.TryTransformTime(EffectiveTime, Breadcrumbs);
 }
 
-struct FBakeEvaluationScope
+FBakeEvaluationScope::FBakeEvaluationScope(
+	UMovieSceneEntitySystemLinker* InLinker,
+	FInstanceHandle InInstanceHandle,
+	UMovieSceneAnimationMixerTrack* InMixerTrack,
+	const FBakeFilter& Filter)
+	: Linker(InLinker)
+	, InstanceHandle(InInstanceHandle)
+	, MixerTrack(InMixerTrack)
 {
-	UMovieSceneEntitySystemLinker* Linker;
-	FInstanceHandle InstanceHandle;
-	UMovieSceneAnimationMixerTrack* MixerTrack;
-	UMovieSceneMixerBakeTargetSystem* BakeSystem;
-	FMovieSceneEntitySystemRunner* Runner;
-	FMovieSceneContext OriginalContext;
-	TInstancedStruct<FMovieSceneMixedAnimationTarget> OriginalTarget;
-	TSharedPtr<FTransform> CaptureTarget;
-	TSharedPtr<FTransform> CaptureAccumTarget;
+	Runner = &Linker->GetRunner().Get();
+	check(Runner);
 
-	FBakeEvaluationScope(
-		UMovieSceneEntitySystemLinker* InLinker,
-		FInstanceHandle InInstanceHandle,
-		UMovieSceneAnimationMixerTrack* InMixerTrack,
-		const FBakeFilter& Filter)
-		: Linker(InLinker)
-		, InstanceHandle(InInstanceHandle)
-		, MixerTrack(InMixerTrack)
+	// Save original context
+	FInstanceRegistry* Registry = Linker->GetInstanceRegistry();
+	OriginalContext = Registry->GetContext(InstanceHandle);
+
+	// Save original target, then swap to a bake target carrying the filter.
+	OriginalTarget = MixerTrack->MixedAnimationTarget;
+
+	SetFilter(Filter);
+
+	// Activate the bake target system
+	BakeSystem = Linker->FindSystem<UMovieSceneMixerBakeTargetSystem>();
+	if (!BakeSystem)
 	{
-		Runner = &Linker->GetRunner().Get();
-		check(Runner);
+		BakeSystem = Linker->LinkSystem<UMovieSceneMixerBakeTargetSystem>();
+	}
+	check(BakeSystem);
+	BakeSystem->bBakeActive = true;
+	BakeSystem->BakedResults.Reset();
 
-		// Save original context
-		FInstanceRegistry* Registry = Linker->GetInstanceRegistry();
-		OriginalContext = Registry->GetContext(InstanceHandle);
+	// Reset so the bake does not inherit node state from playback or from the previous bake.
+	ResetForIndependentSample();
+}
 
-		// Save original target, then swap to a bake target carrying the filter.
-		// The filter fields on FMovieSceneMixerBakeTarget flow through entity
-		// import into the mixer system's evaluation.
-		OriginalTarget = MixerTrack->MixedAnimationTarget;
+FBakeEvaluationScope::~FBakeEvaluationScope()
+{
+	// Deactivate bake
+	BakeSystem->bBakeActive = false;
+	BakeSystem->BakeDeltaTime = 0.0f;
+	BakeSystem->ResetNodeEvaluators();
 
-		FMovieSceneMixerBakeTarget BakeTarget;
-		BakeTarget.ScopeID = GBakeScopeIDCounter.Increment();
-		BakeTarget.Filter = Filter;
+	// Restore original target
+	MixerTrack->MixedAnimationTarget = OriginalTarget;
 
-		// When the bake includes root motion conversion, capture the
-		// animation-space root alongside the world-space result.
-		if (!Filter.bSkipRootMotionConversion)
-		{
-			CaptureTarget = MakeShared<FTransform>(FTransform::Identity);
-			BakeTarget.Filter.CaptureAnimSpaceRoot = CaptureTarget;
+	// Force full entity re-import so entities pick up the restored original target
+	InvalidateEntities();
 
-			CaptureAccumTarget = MakeShared<FTransform>(FTransform::Identity);
-			BakeTarget.Filter.CaptureAnimSpaceAccumulated = CaptureAccumTarget;
-		}
+	// Re-evaluate at the original time to restore current-frame state.
+	// This uses the full flush (including Finalization) since we need the
+	// original target systems to re-apply to the mesh.
+	Runner->QueueUpdate(OriginalContext, InstanceHandle);
+	Runner->Flush();
+}
 
-		MixerTrack->MixedAnimationTarget =
-			TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make<FMovieSceneMixerBakeTarget>(MoveTemp(BakeTarget));
+void FBakeEvaluationScope::SetFilter(const FBakeFilter& Filter)
+{
+	if (CurrentFilter.IsSet() && CurrentFilter.GetValue() == Filter)
+	{
+		return;
+	}
+	CurrentFilter = Filter;
 
-		// Force full entity re-import so existing entities pick up the bake target
-		InvalidateEntities();
+	FMovieSceneMixerBakeTarget BakeTarget;
+	BakeTarget.ScopeID = NextBakeScopeID();
+	BakeTarget.Filter = Filter;
 
-		// Activate the bake target system
-		BakeSystem = Linker->FindSystem<UMovieSceneMixerBakeTargetSystem>();
-		if (!BakeSystem)
-		{
-			BakeSystem = Linker->LinkSystem<UMovieSceneMixerBakeTargetSystem>();
-		}
-		check(BakeSystem);
-		BakeSystem->bBakeActive = true;
-		BakeSystem->BakedResults.Reset();
-		BakeSystem->BakeDeltaTime = 0.0f;
+	// When the bake includes root motion conversion, capture the
+	// animation-space root alongside the world-space result.
+	CaptureTarget.Reset();
+	CaptureAccumTarget.Reset();
+	if (!Filter.bSkipRootMotionConversion)
+	{
+		CaptureTarget = MakeShared<FTransform>(FTransform::Identity);
+		BakeTarget.Filter.CaptureAnimSpaceRoot = CaptureTarget;
 
-		// Reset so the bake does not inherit node state from playback or from the previous bake.
-		BakeSystem->ResetNodeEvaluators();
+		CaptureAccumTarget = MakeShared<FTransform>(FTransform::Identity);
+		BakeTarget.Filter.CaptureAnimSpaceAccumulated = CaptureAccumTarget;
 	}
 
-	~FBakeEvaluationScope()
+	MixerTrack->MixedAnimationTarget =
+		TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make<FMovieSceneMixerBakeTarget>(MoveTemp(BakeTarget));
+
+	InvalidateEntities();
+}
+
+void FBakeEvaluationScope::ResetForIndependentSample()
+{
+	BakeSystem->BakeDeltaTime = 0.0f;
+	BakeSystem->ResetNodeEvaluators();
+	BakeSystem->BakedResults.Reset();
+	InvalidateEntities();
+}
+
+void FBakeEvaluationScope::InvalidateEntities()
+{
+	FInstanceRegistry* Registry = Linker->GetInstanceRegistry();
+	if (Registry->IsHandleValid(InstanceHandle))
 	{
-		// Deactivate bake
-		BakeSystem->bBakeActive = false;
-		BakeSystem->BakeDeltaTime = 0.0f;
-		BakeSystem->ResetNodeEvaluators();
+		FSequenceInstance& Instance = Registry->MutateInstance(InstanceHandle);
+		Instance.InvalidateCachedData();
+	}
+}
 
-		// Restore original target
-		MixerTrack->MixedAnimationTarget = OriginalTarget;
+void FBakeEvaluationScope::SetSampleInterval(FFrameTime RootFrameStep)
+{
+	BakeSystem->BakeDeltaTime = OriginalContext.GetFrameRate().AsSeconds(RootFrameStep);
+}
 
-		// Force full entity re-import so entities pick up the restored original target
-		InvalidateEntities();
+FBakeResult FBakeEvaluationScope::FlushAtTime(FFrameTime Time)
+{
+	FFrameRate FrameRate = OriginalContext.GetFrameRate();
+	FMovieSceneEvaluationRange Range(Time, FrameRate);
+	FMovieSceneContext BakeContext(Range, EMovieScenePlayerStatus::Jumping);
+	BakeContext.SetHasJumped(true);
+	BakeContext.SetIsSilent(true);
 
-		// Re-evaluate at the original time to restore current-frame state.
-		// This uses the full flush (including Finalization) since we need the
-		// original target systems to re-apply to the mesh.
-		Runner->QueueUpdate(OriginalContext, InstanceHandle);
-		Runner->Flush();
+	int32 ResultIndexBefore = BakeSystem->BakedResults.Num();
+
+	// The capture buffers live for the whole scope, so a sample whose conversion task never runs
+	// would otherwise read back whatever the previous sample wrote.
+	const FTransform NotWrittenSentinel(FQuat::Identity, FVector(TNumericLimits<double>::Max()));
+	if (CaptureTarget)
+	{
+		*CaptureTarget = NotWrittenSentinel;
+	}
+	if (CaptureAccumTarget)
+	{
+		*CaptureAccumTarget = NotWrittenSentinel;
 	}
 
-	// Invalidate the sequence instance's entity cache so the next Import
-	// phase forces a full re-import of all entities with current component values.
-	void InvalidateEntities()
+	Runner->QueueUpdate(BakeContext, InstanceHandle);
+	Runner->Flush();
+
+	FBakeResult Result;
+	Result.Time = Time;
+	if (BakeSystem->BakedResults.Num() > ResultIndexBefore)
 	{
-		FInstanceRegistry* Registry = Linker->GetInstanceRegistry();
-		if (Registry->IsHandleValid(InstanceHandle))
-		{
-			FSequenceInstance& Instance = Registry->MutateInstance(InstanceHandle);
-			Instance.InvalidateCachedData();
-		}
+		UMovieSceneMixerBakeTargetSystem::FBakedResult& Baked = BakeSystem->BakedResults.Last();
+		Result.RootMotionTransform = Baked.RootMotionTransform;
+		Result.RefPoseHandle = MoveTemp(Baked.RefPoseHandle);
+		Result.Pose = MoveTemp(Baked.Pose);
+		Result.Curves = MoveTemp(Baked.Curves);
+		Result.Attributes = MoveTemp(Baked.Attributes);
 	}
 
-	// Sets the gap to the next bake sample in the root sequence's time, so stateful nodes advance as
-	// they would during playback instead of seeing no time pass.
-	void SetSampleInterval(FFrameTime RootFrameStep)
+	// When capture is active, the conversion task wrote the pre-conversion
+	// value. Otherwise (bSkipRootMotionConversion), the result is already
+	// in animation space.
+	if (CaptureTarget && !CaptureTarget->Equals(NotWrittenSentinel))
 	{
-		BakeSystem->BakeDeltaTime = OriginalContext.GetFrameRate().AsSeconds(RootFrameStep);
+		Result.AnimationSpaceRootMotion = *CaptureTarget;
+	}
+	else
+	{
+		Result.AnimationSpaceRootMotion = Result.RootMotionTransform;
 	}
 
-	// Evaluate at a single time, capturing the bake result.
-	// Sets bSilent + bHasJumped to suppress event triggers and side effects.
-	FBakeResult FlushAtTime(FFrameTime Time)
+	if (CaptureAccumTarget && !CaptureAccumTarget->Equals(NotWrittenSentinel))
 	{
-		FFrameRate FrameRate = OriginalContext.GetFrameRate();
-		FMovieSceneEvaluationRange Range(Time, FrameRate);
-		FMovieSceneContext BakeContext(Range, EMovieScenePlayerStatus::Jumping);
-		BakeContext.SetHasJumped(true);
-		BakeContext.SetIsSilent(true);
-
-		int32 ResultIndexBefore = BakeSystem->BakedResults.Num();
-
-		// The capture buffers live for the whole scope, so a sample whose conversion task never runs
-		// would otherwise read back whatever the previous sample wrote.
-		const FTransform NotWrittenSentinel(FQuat::Identity, FVector(TNumericLimits<double>::Max()));
-		if (CaptureTarget)
-		{
-			*CaptureTarget = NotWrittenSentinel;
-		}
-		if (CaptureAccumTarget)
-		{
-			*CaptureAccumTarget = NotWrittenSentinel;
-		}
-
-		Runner->QueueUpdate(BakeContext, InstanceHandle);
-		Runner->Flush();
-
-		FBakeResult Result;
-		Result.Time = Time;
-		if (BakeSystem->BakedResults.Num() > ResultIndexBefore)
-		{
-			UMovieSceneMixerBakeTargetSystem::FBakedResult& Baked = BakeSystem->BakedResults.Last();
-			Result.RootMotionTransform = Baked.RootMotionTransform;
-			Result.RefPoseHandle = MoveTemp(Baked.RefPoseHandle);
-			Result.Pose = MoveTemp(Baked.Pose);
-			Result.Curves = MoveTemp(Baked.Curves);
-			Result.Attributes = MoveTemp(Baked.Attributes);
-		}
-
-		// When capture is active, the conversion task wrote the pre-conversion
-		// value. Otherwise (bSkipRootMotionConversion), the result is already
-		// in animation space.
-		if (CaptureTarget && !CaptureTarget->Equals(NotWrittenSentinel))
-		{
-			Result.AnimationSpaceRootMotion = *CaptureTarget;
-		}
-		else
-		{
-			Result.AnimationSpaceRootMotion = Result.RootMotionTransform;
-		}
-
-		if (CaptureAccumTarget && !CaptureAccumTarget->Equals(NotWrittenSentinel))
-		{
-			Result.AnimSpaceAccumulatedTransform = *CaptureAccumTarget;
-		}
-
-		return Result;
+		Result.AnimSpaceAccumulatedTransform = *CaptureAccumTarget;
 	}
-};
+
+	return Result;
+}
+
+FBakeSession::FBakeSession(
+	UMovieSceneEntitySystemLinker* InLinker,
+	const FBakeSequenceRef& SequenceRef,
+	UMovieSceneAnimationMixerTrack* InMixerTrack)
+	: Linker(InLinker)
+	, MixerTrack(InMixerTrack)
+	, TimeSpace(FBakeTimeSpace::Make(InLinker, SequenceRef))
+{
+}
+
+bool FBakeSession::IsValid() const
+{
+	return Linker && MixerTrack && TimeSpace.IsValid();
+}
+
+FBakeResult FBakeSession::EvaluateAtTime(FFrameTime Time, const FBakeFilter& Filter)
+{
+	return SampleAtRootTime(TimeSpace.ToRootTime(Time), Time, Filter);
+}
+
+FBakeResult FBakeSession::EvaluateAtFirstPlayedTime(FFrameTime Time, const FBakeFilter& Filter)
+{
+	const TOptional<FFrameTime> FirstPlayed = TimeSpace.GetFirstPlayedTime();
+	const FFrameTime EffectiveTime = (FirstPlayed.IsSet() && Time < FirstPlayed.GetValue())
+		? FirstPlayed.GetValue()
+		: Time;
+
+	return SampleAtRootTime(TimeSpace.ToRootTime(EffectiveTime), EffectiveTime, Filter);
+}
+
+FBakeResult FBakeSession::SampleAtRootTime(TOptional<FFrameTime> RootTime, FFrameTime ResultTime, const FBakeFilter& Filter)
+{
+	if (!IsValid() || !RootTime.IsSet())
+	{
+		return FBakeResult{ ResultTime };
+	}
+
+	if (!Scope.IsSet())
+	{
+		Scope.Emplace(Linker, TimeSpace.GetBakeInstanceHandle(), MixerTrack, Filter);
+	}
+	else
+	{
+		Scope->SetFilter(Filter);
+	}
+
+	Scope->ResetForIndependentSample();
+
+	FBakeResult Result = Scope->FlushAtTime(RootTime.GetValue());
+	Result.Time = ResultTime;
+	return Result;
+}
 
 static FBakeResult EvaluateAtTimeIn(
 	UMovieSceneEntitySystemLinker* Linker,

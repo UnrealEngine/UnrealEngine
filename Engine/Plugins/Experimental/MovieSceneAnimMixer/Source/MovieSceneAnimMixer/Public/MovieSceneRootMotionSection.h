@@ -10,7 +10,7 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.generated.h"
 
-namespace UE::MovieScene::AnimMixerBakeEvaluation { struct FBakeSequenceRef; }
+namespace UE::MovieScene::AnimMixerBakeEvaluation { class FBakeSession; }
 
 struct FMovieSceneSequenceTransform;
 
@@ -119,10 +119,9 @@ private:
 	FTransform FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace, bool bAllowCrossSection) const;
 
 public:
-	/** Rebuild the accumulated offset cache using isolated bake evaluations.*/
-	MOVIESCENEANIMMIXER_API void RebuildAccumulatedOffsetCache(
-		class UMovieSceneEntitySystemLinker* Linker,
-		const UE::MovieScene::AnimMixerBakeEvaluation::FBakeSequenceRef& SequenceRef,
+	// Takes its samples through Session, so the track can share one with its own rebuild.
+	void RebuildAccumulatedOffsetCache(
+		UE::MovieScene::AnimMixerBakeEvaluation::FBakeSession& Session,
 		class UMovieSceneAnimationMixerTrack* MixerTrack);
 
 	void InvalidateAccumulatedOffsetCache() { bAccumulatedOffsetCacheDirty = true; }

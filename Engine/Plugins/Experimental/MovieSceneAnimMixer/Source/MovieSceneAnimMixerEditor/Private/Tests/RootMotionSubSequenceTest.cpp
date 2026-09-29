@@ -2213,4 +2213,53 @@ bool FRootMotionSubSequenceBoneMatchRotationReferenceTest::RunTest(const FString
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRootMotionSubSequenceSingleBakeSessionTest,
+	"MovieScene.AnimMixer.RootMotionSubSequence.SingleBakeSession",
+	UE::MovieScene::Tests::GRootMotionSubSequenceTestFlags)
+
+bool FRootMotionSubSequenceSingleBakeSessionTest::RunTest(const FString&)
+{
+	using namespace UE::MovieScene::Tests;
+	using namespace UE::MovieScene::AnimMixerBakeEvaluation;
+
+	// The fixture's section loops three times in accumulated mode, so a rebuild takes several samples.
+	FRootMotionSubSequenceFixture Fixture;
+	if (!Fixture.SetupInner() || !Fixture.StartPlayer())
+	{
+		AddError(FString::Printf(TEXT("Setup failed: %s"), *Fixture.FailureReason));
+		return true;
+	}
+	Fixture.RebuildCache();
+
+	Fixture.MixerTrack->InvalidateAccumulatedOffsetCache();
+	const int32 CounterBeforeRebuild = GetBakeScopeCounterForTesting();
+	Fixture.EvaluateAt(Fixture.RootTickInsideInner);
+	const int32 CounterAfterRebuild = GetBakeScopeCounterForTesting();
+
+	TestEqual(
+		TEXT("Rebuilding the accumulated offset cache opens exactly one bake session"),
+		CounterAfterRebuild - CounterBeforeRebuild, 1);
+
+	const TArray<FRootMotionAccumulatedOffset>& Cache = Fixture.RootMotionSection->AccumulatedOffsetCache;
+	// A seed entry at the section start, then one per loop boundary.
+	TestTrue(TEXT("The rebuilt cache has the section start and every loop boundary"), Cache.Num() >= FRootMotionSubSequenceFixture::NumLoops);
+
+	UMovieSceneRootMotionSettingsDecoration* Settings =
+		Fixture.AnimSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+	if (TestNotNull(TEXT("The animation section has root motion settings"), Settings))
+	{
+		TestTrue(TEXT("The initial root transform was baked"), Settings->bInitialRootTransformValid);
+		TestFalse(
+			TEXT("The initial root transform is not left at identity"),
+			Settings->InitialRootTransform.Equals(FTransform::Identity));
+		TestFalse(
+			TEXT("The loop-start root transform is not left at identity"),
+			Settings->LoopStartRootTransform.Equals(FTransform::Identity));
+	}
+
+	Fixture.Teardown();
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
