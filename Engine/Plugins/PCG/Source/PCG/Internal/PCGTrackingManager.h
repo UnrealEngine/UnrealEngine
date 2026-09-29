@@ -26,6 +26,7 @@ class FLandscapeProxyComponentDataChangedParams;
 class ILevelInstanceInterface;
 class UObject;
 class UPCGComponent;
+class UPCGComponentBase;
 class UPCGGraph;
 class UPCGSubsystem;
 class UWorld;
@@ -233,8 +234,8 @@ private:
 
 	/** Components to be registered/unregistered on the next frame. see RegisterOrUpdatePCGComponent/UnregisterPCGComponent for a better understanding on why it is needed. */
 	mutable PCG::FLock DelayedComponentsRegistrationLock;
-	TSet<TWeakObjectPtr<UPCGComponent>> DelayedComponentsToUnregister;
-	TSet<TWeakObjectPtr<UPCGComponent>> DelayedComponentsToRegister;
+	TSet<TWeakObjectPtr<UPCGComponentBase>> DelayedComponentsToUnregister;
+	TSet<TWeakObjectPtr<UPCGComponentBase>> DelayedComponentsToRegister;
 	
 	// Tracking actors
 	/** Keep a mapping between tracked keys and the execution sources that track them, and the tracking needs to be culled.*/

@@ -10,7 +10,6 @@
 #include "PCGManagedResourceContainer.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
-#include "ChangeTracking/PCGChangeTracker.h"
 #include "Data/PCGToolData.h"
 #include "Graph/PCGSourceDataContainer.h"
 #include "Graph/PCGStackContext.h"
@@ -20,8 +19,6 @@
 #include "ComponentInstanceDataCache.h"
 #include "Components/ActorComponent.h"
 #include "Containers/Map.h"
-#include "Misc/ScopeExit.h"
-#include "UObject/ObjectKey.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
@@ -82,28 +79,6 @@ enum class EPCGComponentGenerationTrigger : uint8
 	GenerateAtRuntime UMETA(ToolTip = "Generates only when scheduled by the Runtime Generation Scheduler.")
 };
 
-UENUM(meta = (Bitflags))
-enum class EPCGComponentDirtyFlag : uint8
-{
-	None = 0,
-	Actor = 1 << 0,
-	Landscape = 1 << 1,
-	Input = 1 << 2,
-	Data = 1 << 3,
-	All = Actor | Landscape | Input | Data
-};
-ENUM_CLASS_FLAGS(EPCGComponentDirtyFlag);
-
-UENUM()
-enum class EPCGIgnoreChangeOriginReason : uint8
-{
-	None = 0,
-	ComponentDisabledLandscapeTracking,
-	GraphDisabledLandscapeTracking,
-	GenerationIgnoredObject,
-	GraphIgnoredClass
-};
-
 namespace PCGTestsCommon
 {
 	struct FTestData;
@@ -139,7 +114,6 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
-	UE_API virtual void PostEditImport() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif
 	/** ~End UObject interface */
@@ -330,20 +304,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayName = "Regenerate PCG Volume In Editor", DisplayPriority = 400))
 	bool bRegenerateInEditor = true;
 
-	/** Even if the graph has external dependencies, the component won't react to them. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayPriority = 450))
-	bool bOnlyTrackItself = false;
-
 	/** Marks the component to be not refreshed automatically when the landscape changes, even if it is used. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayPriority = 451))
 	bool bIgnoreLandscapeTracking = false;
-
-	/** Tracking priority used to solve tracking dependencies between PCG Components. By default object path is used to create a default priority (order) but overriding this value gives control to the user. (smaller value is higher priority) */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Editing Settings", meta = (DisplayPriority = 452, ClampMin="-10000.0", ClampMax="10000.0", UIMin="-10000.0", UIMax="10000.0", Delta="1"))
-	double TrackingPriority = 0; 
-
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Transient, Category = Debug, meta = (NoResetToDefault, DisplayPriority="100"))
-	bool bDirtyGenerated = false;
 
 	// Property that will automatically be set on BP templates, to allow for "Generate on add to world" in editor.
 	// Set it as a property to automatically transfer it to its child.
@@ -385,75 +348,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TArray<FName> PostGenerateFunctionNames;
 
 #if WITH_EDITOR
-	/** Schedules refresh of the component. If bCancelExistingRefresh is true, any existing refresh is cancelled and a new one is scheduled. */
-	UE_API void Refresh(EPCGChangeType ChangeType = EPCGChangeType::None, bool bCancelExistingRefresh = false);
+	UE_API virtual void OnRefresh(bool bForceRefresh) override;
 
-	UE_API void OnRefresh(bool bForceRefresh);
-
-	UE_API void StartGenerationInProgress();
-	UE_API void StopGenerationInProgress();
-	UE_API bool IsGenerationInProgress();
-
-	/** Returns current refresh task ID. */
-	bool IsRefreshInProgress() const { return CurrentRefreshTask != InvalidPCGTaskId; }
+	UE_API virtual void StartGenerationInProgress() override;
 
 	bool WasGeneratedThisSession() const { return bWasGeneratedThisSession; }
 
 	/** Dirty generated data depending on the flag. By default the call is forwarded to the local components.
 	    We don't forward if the local component has callbacks that would dirty them too.
 		For example: When a tracked actor move, we only want to dirty the impacted local components.*/
-	UE_API void DirtyGenerated(EPCGComponentDirtyFlag DataToDirtyFlag = EPCGComponentDirtyFlag::None, const bool bDispatchToLocalComponents = true);
+	UE_API virtual void DirtyGenerated(EPCGComponentDirtyFlag DataToDirtyFlag = EPCGComponentDirtyFlag::None, bool bDispatchToLocalComponents = true) override;
 
 	/** Know if we need to force a generation, in case of BP added to the world in editor */
 	UE_API bool ShouldGenerateBPPCGAddedToWorld() const;
 
 	/** Changes the transient state (preview, normal, load on preview) - public only because it needs to be accessed by APCGPartitionActor */
 	UE_API void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode);
-
-	/** To be called by an element to notify the component that this settings have a dynamic dependency. */
-	UE_API void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling);
-
-	/** To be called to notify the component that this list of keys have a dynamic dependency. */
-	UE_API void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings);
-
-	/** For duration of the current/next generation, any change triggers from this change origin will be discarded. */
-	UE_API void StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore);
-	UE_API void StartIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore);
-
-	UE_API void StopIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore);
-	UE_API void StopIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore);
-
-	UE_API bool IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const;
-	UE_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const;
-	UE_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const;
-	UE_API void ResetIgnoredChangeOrigins(bool bLogIfAnyPresent);
 #endif
-
-	// Allow for the function to be defined outside of editor, so it's lighter at the calling site and will just call the InFunc.
-	// Note that this will mark the original component.
-	template <typename Func>
-	void IgnoreChangeOriginsDuringGenerationWithScope(const TArrayView<const UObject*> InChangeOriginsToIgnore, Func InFunc)
-	{
-#if WITH_EDITOR
-		UPCGComponent* OriginalComponent = GetOriginalComponent();
-		check(OriginalComponent);
-		
-		OriginalComponent->StartIgnoringChangeOriginsDuringGeneration(InChangeOriginsToIgnore);
-
-		ON_SCOPE_EXIT
-		{
-			OriginalComponent->StopIgnoringChangeOriginsDuringGeneration(InChangeOriginsToIgnore);
-		};
-#endif // WITH_EDITOR
-		
-		InFunc();
-	}
-
-	template <typename Func>
-	void IgnoreChangeOriginDuringGenerationWithScope(const UObject* InChangeOriginToIgnore, Func InFunc)
-	{
-		IgnoreChangeOriginsDuringGenerationWithScope(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1), std::move(InFunc));
-	}
 
 	/** Utility function (mostly for tests) to properly set the value of bIsComponentPartitioned.
 	*   Will do an immediate cleanup first and then register/unregister the component to the subsystem.
@@ -579,18 +490,15 @@ private:
 	virtual bool HasLocalSourcesToCleanup() override;
 	virtual FPCGElementPtr CreateInputElement() const override;
 	virtual void ExecutePreGraph(FPCGContext* InContext) override;
-	virtual void PreScheduleGraphTask() override;
 	virtual void OnGenerationStarted() override;
 	virtual void PostProcessGraph(const FBox& InNewBounds, FPCGContext* InContext) override;
 	virtual void PostCleanupGraph(bool bRemoveComponents) override;
 	virtual void OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources) override;
+	virtual void OnGraphChangedAtRuntime(bool bHasGraph, EPCGChangeType ChangeType) override;
 	/** ~End UPCGComponentBase interface */
 
 	UE_API void CallPostGenerateFunctions(FPCGContext* Context) const;
 	UE_API bool MoveResourcesToNewActor(const FPCGMoveResourceParams& Params, bool bCreateChild);
-
-	UE_API void RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
-	UE_API virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType) override;
 
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
@@ -598,24 +506,15 @@ private:
 	UE_API virtual void PreEditUndo() override;
 
 protected:
-	UE_API virtual void RefreshAfterUndo() override;
+	/** ~Begin UPCGComponentBase interface */
+	UE_API virtual void RestoreStateAfterUndo() override;
+	UE_API virtual EPCGRefreshRequestResult ProcessRefreshRequest(EPCGChangeType ChangeType) override;
+	UE_API virtual void OnEditorPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void AppendTrackedKeys(FPCGSelectionKeyToSettingsMap& InOutKeysToSettings) const override;
+	UE_API virtual bool IsChangeOriginIgnoredByPolicy(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const override;
+	/** ~End UPCGComponentBase interface */
 
 private:
-	/** Returns true if something changed in the tracking. */
-	UE_API bool UpdateTrackingCache(TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
-
-	/** Apply a function to all settings that track a given key. */
-	UE_API void ApplyToEachSettings(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const;
-
-	/** Return all the keys tracked by the component (statically and dynamically). */
-	UE_API TArray<FPCGSelectionKey> GatherTrackingKeys() const;
-
-	/** Return true if the key is tracked, and if so, bOutIsCulled will contains if the key is culled or not. */
-	UE_API bool IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const;
-
-	/** Compare the temp map to the stored map for dynamic tracking and register/unregister accordingly. If it is a local component, it will push the info to the original. */
-	UE_API void UpdateDynamicTracking();
-
 	static UE_API TArray<TSoftObjectPtr<AActor>> GetManagedActorPaths(AActor* InActor);
 
 	UE_API void UpdateRuntimeGridDescriptorHash();
@@ -650,9 +549,6 @@ private:
 	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources_DEPRECATED;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient, VisibleInstanceOnly, Category = Debug, meta = (DisplayPriority=400))
-	bool bGenerationInProgress = false;
-
 	// In order to be more efficient for tracking when a partitioned PCG Component depends on another partitioned PCG component, keep the accumulated
 	// bounds of all the local changes.
 	UPROPERTY(Transient)
@@ -667,28 +563,12 @@ private:
 
 	mutable FTransactionallySafeRWLock PerPinGeneratedOutputLock;
 
-#if WITH_EDITOR
-	FPCGTaskId CurrentRefreshTask = InvalidPCGTaskId;
-#endif // WITH_EDITOR
-
 	UPROPERTY(VisibleAnywhere, Transient, Category = Debug, meta = (EditCondition = false, EditConditionHides))
 	bool bIsComponentLocal = false;
 
 	/** Whether procedural ISM components were used/generated in the last execution. */
 	UPROPERTY()
 	bool bProceduralInstancesInUse = false;
-
-#if WITH_EDITORONLY_DATA
-	FPCGChangeTracker ChangeTracker;
-#endif
-
-#if WITH_EDITOR
-	/** The tracking system will not trigger a generation on this component for these change origins. Populated within the scope
-	* of an element. Entries removed when counter is decremented to 0, so empty map means no active ignores.
-	*/
-	TMap<TObjectKey<UObject>, int32> IgnoredChangeOriginsToCounters;
-	mutable FTransactionallySafeRWLock IgnoredChangeOriginsLock;
-#endif // WITH_EDITOR
 
 	/** Manual override for the enabling actor componentless generation. */
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
