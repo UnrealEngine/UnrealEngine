@@ -232,10 +232,24 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 
 		QueueLayeredMoves(SimContext.Simulation->ConsumeQueuedLayeredMoves());
 
-		for (TSharedPtr<FLayeredMoveInstance>& MoveInstance : SimContext.Simulation->ConsumeQueuedLayeredMoveInstances())
-		{
-			QueueActiveLayeredMove(MoveInstance);
-		}
+		TArray<TSharedPtr<FLayeredMoveInstance>> QueuedMoveInstances = SimContext.Simulation->ConsumeQueuedLayeredMoveInstances();
+
+		// The game thread stages a registration before queuing a move that uses it, and this may run concurrently with the
+		// game thread. Applying staged registrations after draining the queue guarantees every drained move's logic is in.
+		SimContext.Simulation->ProcessPendingRegistrations();
+
+		SimContext.Simulation->ReadRegisteredMoveLogicObjects([this, &QueuedMoveInstances](const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
+			{
+				for (TSharedPtr<FLayeredMoveInstance>& MoveInstance : QueuedMoveInstances)
+				{
+					// Moves are queued by logic class, so bind them to this simulation's registered logic. Moves whose logic
+					// isn't registered are dropped; ResolveMissingLogicObjects logs a warning.
+					if (MoveInstance.IsValid() && MoveInstance->ResolveMissingLogicObjects(RegisteredMoves))
+					{
+						QueueActiveLayeredMove(MoveInstance);
+					}
+				}
+			});
 	}
 
 	if (!QueuedModeTransition->IsSet())
@@ -276,9 +290,12 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 		OutputState.SyncState.LayeredMoves = WorkingSubstepStartData.SyncState.LayeredMoves;
 		
 		ActivateQueuedMoves(WorkingSubstepStartData.SyncState.LayeredMoveInstances);
-		if (MoverComp)
+		if (SimContext.Simulation)
 		{
-			WorkingSubstepStartData.SyncState.LayeredMoveInstances.PopulateMissingActiveMoveLogic(*MoverComp->GetRegisteredMoves());
+			SimContext.Simulation->ReadRegisteredMoveLogicObjects([this](const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
+				{
+					WorkingSubstepStartData.SyncState.LayeredMoveInstances.ResolveMissingLogicObjects(RegisteredMoves);
+				});
 		}
 		OutputState.SyncState.LayeredMoveInstances = WorkingSubstepStartData.SyncState.LayeredMoveInstances;
 

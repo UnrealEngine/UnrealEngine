@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LayeredMove.h"
+#include "LayeredMoveBase.h"
 #include "MoverTestLayeredMoves.generated.h"
 
 struct FTestLayeredMoveCallLog
@@ -48,4 +49,45 @@ struct FTestLegacyLayeredMove : public FLayeredMoveBase
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
 
 	TSharedPtr<FTestLayeredMoveCallLog> CallLog;
+};
+
+/** Layered move logic that counts its calls and proposes a fixed velocity, for testing logic registration. */
+UCLASS()
+class UTestLayeredMoveLogic : public ULayeredMoveLogic
+{
+	GENERATED_BODY()
+
+public:
+	/** Overrides this object's instanced data type, so it can differ from the class default object's. */
+	void SetInstancedDataType(UScriptStruct* InInstancedDataType) { InstancedDataStructType = InInstancedDataType; }
+
+	int32 StartCallCount = 0;
+	int32 GenerateMoveCallCount = 0;
+
+protected:
+	virtual void OnStart_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard) override;
+	virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
+};
+
+/** Instanced data derived from the base type, for testing that logic is only bound to data of the type it expects. */
+USTRUCT()
+struct FTestTypedLayeredMoveData : public FLayeredMoveInstancedData
+{
+	GENERATED_BODY()
+
+	virtual FLayeredMoveInstancedData* Clone() const override { return new FTestTypedLayeredMoveData(*this); }
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+
+	UPROPERTY()
+	FVector Velocity = FVector::ZeroVector;
+};
+
+/** Test logic whose instanced data type is FTestTypedLayeredMoveData. */
+UCLASS()
+class UTestTypedLayeredMoveLogic : public UTestLayeredMoveLogic
+{
+	GENERATED_BODY()
+
+public:
+	UTestTypedLayeredMoveLogic();
 };

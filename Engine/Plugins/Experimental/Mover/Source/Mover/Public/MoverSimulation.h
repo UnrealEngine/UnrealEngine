@@ -4,6 +4,7 @@
 
 #include "UObject/Object.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Templates/FunctionFwd.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "MovementModifier.h"
 #include "MoverSimulationTypes.h"
@@ -12,6 +13,7 @@
 #define UE_API MOVER_API
 
 class UMoverBlackboard;
+class ULayeredMoveLogic;
 struct FLayeredMoveInstance;
 struct FMoverSyncState;
 struct FMoverSimulationEventData;
@@ -28,6 +30,8 @@ class UMoverSimulation : public UObject
 
 public:
 	UE_API UMoverSimulation();
+
+	UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// Warning: the regular blackboard will be fully replaced by the rollback blackboard in the future
 	UFUNCTION(BlueprintPure, Category = Mover)
@@ -78,6 +82,12 @@ public:
 	/** Returns true if this simulation should be considered for reconciliation (corrections) */
 	UE_API virtual bool CanReconcile() const;
 
+	/**
+	* Advances the simulation by one frame. Backends call this rather than DoSimulationTick so that work common to all
+	* simulations can run first. May be called from any thread, depending on the backend.
+	*/
+	UE_API void SimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
+
 	// Registers a new movement mode for use in the simulation.
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (BlueprintThreadSafe))
 	virtual void RegisterMovementMode(FModeRegistrationParams ModeRegisterParams) {}
@@ -114,6 +124,56 @@ public:
 
 	/** Consume all queued instanced layered moves. Empties the queue under a write lock. */
 	UE_API TArray<TSharedPtr<FLayeredMoveInstance>> ConsumeQueuedLayeredMoveInstances();
+
+	// -------------------------------------------------------------------------
+	// Layered move logic registry. The registered set belongs to the simulation thread. Changes are staged from the
+	// game thread and applied at the start of the next simulation tick, by ProcessPendingRegistrations.
+	// -------------------------------------------------------------------------
+
+	/**
+	* Stage a logic object for registration. If logic of the same class is already registered, a warning is logged and this
+	* registration is ignored. The object must be created by the caller, since the simulation may tick on a thread where
+	* creating UObjects is not allowed.
+	*/
+	UE_API void RegisterMoveLogicObject(ULayeredMoveLogic* MoveLogicObject);
+
+	/** Stage removal of the registered logic of exactly this class. */
+	UE_API void UnregisterMoveLogicClass(TSubclassOf<ULayeredMoveLogic> MoveLogicClass);
+
+	/**
+	* Calls Func with the registered logic objects while holding the registration read lock. Simulation thread only.
+	* GC reports these objects under the write lock, so it can't clear entries while Func runs. Func must not stage or
+	* process registrations. Entries can still be null if an earlier GC pass cleared them.
+	*/
+	UE_API void ReadRegisteredMoveLogicObjects(TFunctionRef<void(const TArray<TObjectPtr<ULayeredMoveLogic>>&)> Func) const;
+
+	/**
+	* Applies registration changes staged since it last ran. Simulation thread only. SimulationTick calls this at the start
+	* of every tick; simulations with their own tick entry point (e.g. ChaosMover) must call it themselves. Code that drains
+	* queued layered move instances on the simulation thread should call it again after draining and before binding them:
+	* the game thread stages a registration before queuing a move that uses it, so this guarantees the drained moves' logic
+	* is registered even if the simulation ticks concurrently with the game thread.
+	*/
+	UE_API void ProcessPendingRegistrations();
+
+	// Registry queries. Safe to call from any thread. They answer as if all staged changes had already been applied: a
+	// registration is reported as soon as it is staged, and is applied before any move queued after it is bound.
+
+	/** Returns true if logic of exactly this class is registered or staged for registration. */
+	UE_API bool IsMoveLogicClassRegistered(TSubclassOf<ULayeredMoveLogic> MoveLogicClass) const;
+
+	/**
+	* Returns the first registered logic object whose class is RequestedClass or a subclass of it, or null if there is none.
+	* A move queued with that object's class is bound to that object, so per-object settings such as the instanced data
+	* type should be read from it rather than from its class default object.
+	*/
+	UE_API const ULayeredMoveLogic* FindRegisteredMoveLogicObject(TSubclassOf<ULayeredMoveLogic> RequestedClass) const;
+
+	/** Returns the classes of all registered logic. */
+	UE_API TArray<TSubclassOf<ULayeredMoveLogic>> GetRegisteredMoveLogicClasses() const;
+
+	/** Returns a copy of the registered logic objects. Safe to call from any thread. */
+	UE_API TArray<TObjectPtr<ULayeredMoveLogic>> CopyRegisteredMoveLogicObjects() const;
 
 	/**
 	* Attempt to teleport to TargetTransform. The teleport is not guaranteed to happen. This function is meant to be called by an instant movement effect as part of its effect application.
@@ -156,6 +216,10 @@ protected:
 	/** Override to react to simulation events immediately when they are added (e.g. handling mode changes on the sim thread). */
 	virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) {}
 
+
+	/** Override to perform this simulation's work for a frame. Only called via SimulationTick. */
+	virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) {}
+
 // TODO: These friend clases are temporary until the control flow changes to include a Simulation object consistently
 friend class UMoverComponent;
 
@@ -174,6 +238,41 @@ private:
 
 	/** Events accumulated during the current simulation tick. Drained via ConsumeEvents() at end of tick. */
 	TArray<TSharedPtr<FMoverSimulationEventData>> SimEvents;
+
+	/** A staged registry change: registers MoveLogicObject, or removes the registered logic of MoveLogicClass. */
+	struct FPendingMoveRegistration
+	{
+		TObjectPtr<ULayeredMoveLogic> MoveLogicObject;
+
+		/** Reported to GC too: an unregistration holds only the class, and a Blueprint class can unload with its objects. */
+		TObjectPtr<UClass> MoveLogicClass;
+
+		/** Stored explicitly: GC nulls MoveLogicObject if the object is destroyed while the registration is staged. */
+		bool bIsRegistration = false;
+	};
+
+	/** Collects the registered logic objects with staged changes applied. The caller must hold RegistrationLock. */
+	void CollectRegisteredMoveLogicObjects(TArray<TObjectPtr<ULayeredMoveLogic>>& OutMoveLogicObjects) const;
+
+	/** Collects the classes of the registered logic objects with staged changes applied. The caller must hold RegistrationLock. */
+	void CollectRegisteredMoveLogicClasses(TArray<TSubclassOf<ULayeredMoveLogic>>& OutMoveLogicClasses) const;
+
+	/** Returns the logic of exactly this class that is registered once staged changes are applied, or null. The caller must hold RegistrationLock. */
+	ULayeredMoveLogic* FindRegisteredObjectOfExactClass(const UClass* MoveLogicClass) const;
+
+	/** Protects PendingMoveRegistrations, and writes to RegisteredMoves. */
+	mutable FTransactionallySafeRWLock RegistrationLock;
+
+	/** Registry changes staged by the game thread, in the order they were made. */
+	TArray<FPendingMoveRegistration> PendingMoveRegistrations;
+
+	/**
+	* Registered logic. Only ProcessPendingRegistrations adds or removes entries, and readers go through
+	* ReadRegisteredMoveLogicObjects, which holds the read lock. Reported to GC in AddReferencedObjects rather than as a
+	* UPROPERTY, so that GC takes the write lock while it clears entries and can't do so during a read. Entries cleared by
+	* an earlier GC pass are null until the next ProcessPendingRegistrations prunes them, so readers must tolerate null.
+	*/
+	TArray<TObjectPtr<ULayeredMoveLogic>> RegisteredMoves;
 };
 
 #undef UE_API

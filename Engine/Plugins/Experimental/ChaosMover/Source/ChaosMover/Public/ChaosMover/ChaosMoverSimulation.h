@@ -81,12 +81,9 @@ public:
 	// Queue a scheduled layered move
 	CHAOSMOVER_API void QueueLayeredMove_Internal(const FScheduledLayeredMove& ScheduledLayeredMove, bool bShouldRollBack = true);
 
-	// Queue a FLayeredMoveInstance activation. Looks up the registered logic by class and constructs the instance.
+	// Queue a FLayeredMoveInstance activation. The instance is bound to the registered logic of MoveLogicClass when it is flushed into the sync state.
 	CHAOSMOVER_API void QueueLayeredMoveInstance_Internal(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack = true);
 
-	// Updates the cached snapshot of registered ULayeredMoveLogic objects. Call from the game thread
-	// before each simulation tick to keep the cache current with any dynamic re-registration.
-	CHAOSMOVER_API void SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves);
 
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Movement Modifier"))
 	CHAOSMOVER_API FMovementModifierHandle K2_QueueMovementModifier(UPARAM(DisplayName = "Movement Modifier") const int32& MoveAsRawData);
@@ -163,6 +160,12 @@ public:
 	//~ End of Debugging Util functions
 
 protected:
+	// Chaos uses SimulationTick(FMoverSimContext, Chaos input/output), not the kinematic DoSimulationTick path.
+	virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) override
+	{
+		checkNoEntry();
+	}
+
 	CHAOSMOVER_API virtual void OnInit();
 	CHAOSMOVER_API virtual void OnDeinit();
 	CHAOSMOVER_API virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);

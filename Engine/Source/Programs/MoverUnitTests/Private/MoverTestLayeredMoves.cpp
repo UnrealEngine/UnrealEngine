@@ -70,3 +70,20 @@ FLayeredMoveBase* FTestLegacyLayeredMove::Clone() const
 {
 	return new FTestLegacyLayeredMove(*this);
 }
+
+UTestTypedLayeredMoveLogic::UTestTypedLayeredMoveLogic()
+{
+	InstancedDataStructType = FTestTypedLayeredMoveData::StaticStruct();
+}
+
+void UTestLayeredMoveLogic::OnStart_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
+{
+	++StartCallCount;
+}
+
+bool UTestLayeredMoveLogic::GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove)
+{
+	++GenerateMoveCallCount;
+	OutProposedMove.LinearVelocity = FVector(20.0f, 0.0f, 0.0f);
+	return true;
+}

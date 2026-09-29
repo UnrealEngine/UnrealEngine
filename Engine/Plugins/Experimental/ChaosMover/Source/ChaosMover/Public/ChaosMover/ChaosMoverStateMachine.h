@@ -68,13 +68,6 @@ namespace UE::ChaosMover
 
 		CHAOSMOVER_API void QueueInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
 
-		// Updates the cached snapshot of registered ULayeredMoveLogic objects. Call from the game thread
-		// before each simulation tick to keep the cache current with any dynamic re-registration.
-		CHAOSMOVER_API void SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves);
-
-		// Returns the cached registered move logic objects. Used by the simulation to re-link
-		// FLayeredMoveInstance logic pointers when constructing instances from sim action payloads.
-		const TArray<TObjectPtr<ULayeredMoveLogic>>& GetRegisteredMoves() const { return CachedRegisteredMoves; }
 
 		CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 		CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
@@ -143,10 +136,6 @@ namespace UE::ChaosMover
 		FGameplayTagContainer LastKnownGameplayTags;
 
 	private:
-		// Snapshot of UMoverComponent::RegisteredMoves, used on the simulation thread to re-link
-		// logic pointers on FLayeredMoveInstance moves that arrive via the replicated sync state.
-		TArray<TObjectPtr<ULayeredMoveLogic>> CachedRegisteredMoves;
-
 		void ConstructDefaultModes();
 
 		/** Collect all gameplay tags contributed by the active mode, modifiers, and layered moves in SyncState. */

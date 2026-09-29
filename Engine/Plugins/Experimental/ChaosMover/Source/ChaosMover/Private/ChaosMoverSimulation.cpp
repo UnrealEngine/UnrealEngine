@@ -527,6 +527,9 @@ void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, c
 
 	Chaos::EnsureIsInPhysicsThreadContext();
 
+	// This entry point bypasses UMoverSimulation::SimulationTick, so apply staged registrations here.
+	ProcessPendingRegistrations();
+
 	// Can be missing input when shutting down. The async simulation can be still active while
 	// the game thread is no longer producing inputs.
 	// TODO: Detect this in a different way other than relying on a specific input struct as the signal
@@ -1428,22 +1431,9 @@ void UChaosMoverSimulation::QueueLayeredMove_Internal(const FScheduledLayeredMov
 
 void UChaosMoverSimulation::QueueLayeredMoveInstance_Internal(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack)
 {
-	ULayeredMoveLogic* FoundLogic = nullptr;
-	for (const TObjectPtr<ULayeredMoveLogic>& RegisteredMove : StateMachine.GetRegisteredMoves())
-	{
-		if (RegisteredMove && RegisteredMove->GetClass() == MoveLogicClass)
-		{
-			FoundLogic = RegisteredMove;
-			break;
-		}
-	}
-
-	if (!ensure(FoundLogic))
-	{
-		return;
-	}
-
-	TSharedPtr<FLayeredMoveInstance> MoveInst = MakeShared<FLayeredMoveInstance>(Data, FoundLogic);
+	// Actions can be applied before this frame's SimulationTick has processed pending registrations, so the logic
+	// object is bound later, when the state machine flushes the move into the sync state.
+	TSharedPtr<FLayeredMoveInstance> MoveInst = MakeShared<FLayeredMoveInstance>(Data, MoveLogicClass);
 	FChaosScheduledLayeredMoveInstance Scheduled;
 	Scheduled.bShouldRollBack  = bShouldRollBack;
 	Scheduled.SchedulingInfo   = FMoverSchedulingInfo(
@@ -1452,11 +1442,6 @@ void UChaosMoverSimulation::QueueLayeredMoveInstance_Internal(TSubclassOf<ULayer
 		/* bIsFixedDt          = */ true);
 	Scheduled.Move = MoveInst;
 	StateMachine.QueueLayeredMoveInstance(Scheduled);
-}
-
-void UChaosMoverSimulation::SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves)
-{
-	StateMachine.SetRegisteredMoves(Moves);
 }
 
 DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueMovementModifier)

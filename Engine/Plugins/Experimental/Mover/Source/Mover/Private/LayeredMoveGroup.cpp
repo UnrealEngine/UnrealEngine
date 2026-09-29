@@ -53,7 +53,7 @@ bool FLayeredMoveInstanceGroup::operator==(const FLayeredMoveInstanceGroup& Othe
 
 void FLayeredMoveInstanceGroup::QueueLayeredMove(const TSharedPtr<FLayeredMoveInstance>& Move)
 {
-	if (ensure(Move.IsValid() && Move->HasLogic()))
+	if (ensure(Move.IsValid() && Move->HasLogicObject()))
 	{
 		QueuedMoves.Add(Move);
 		// TODO NS: Add simple string support and re add this log
@@ -135,12 +135,22 @@ void FLayeredMoveInstanceGroup::NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSe
 			// They are not safe to use until after the NetSerialize() that immediately follows below (so don't add anything in between!) 
 			MovesArray.SetNumZeroed(NumMovesToSerialize);
 			
+			int32 NumLoadedMoves = 0;
 			for (int32 MoveIdx = 0; MoveIdx < NumMovesToSerialize && !Ar.IsError(); ++MoveIdx)
 			{
 				MovesArray[MoveIdx] = MakeShared<FLayeredMoveInstance>(MakeShared<FLayeredMoveInstancedData>(), nullptr);
 				FLayeredMoveInstance* Move = MovesArray[MoveIdx].Get();
 				Move->NetSerialize(Ar);
+
+				if (!Ar.IsError())
+				{
+					++NumLoadedMoves;
+				}
 			}
+
+			// On an archive error, drop the move that failed to load and the slots after it, which were never filled.
+			// A partially loaded move may have the wrong data type for its logic, and consumers expect no null entries.
+			MovesArray.SetNum(NumLoadedMoves);
 		}
 		else
 		{
@@ -161,13 +171,20 @@ void FLayeredMoveInstanceGroup::NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSe
 
 void FLayeredMoveInstanceGroup::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
+	// NetSerialize never leaves null entries, but a GC pass must not crash on a malformed group.
 	for (const TSharedPtr<FLayeredMoveInstance>& Move : ActiveMoves)
 	{
-		Move->AddReferencedObjects(Collector);
+		if (Move.IsValid())
+		{
+			Move->AddReferencedObjects(Collector);
+		}
 	}
 	for (const TSharedPtr<FLayeredMoveInstance>& Move : QueuedMoves)
 	{
-		Move->AddReferencedObjects(Collector);
+		if (Move.IsValid())
+		{
+			Move->AddReferencedObjects(Collector);
+		}
 	}
 }
 
@@ -186,23 +203,17 @@ void FLayeredMoveInstanceGroup::Reset()
 	TagCancellationRequests.Empty();
 }
 
-void FLayeredMoveInstanceGroup::PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
+void FLayeredMoveInstanceGroup::ResolveMissingLogicObjects(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
 {
-	for (TSharedPtr<FLayeredMoveInstance> ActiveMove : ActiveMoves)
-	{
-		if (ActiveMove && !ActiveMove->HasLogic())
+	// A move whose logic class isn't registered here can't run: every tick would hit the ensure in GenerateMove. Remove it.
+	// FLayeredMoveInstance::ResolveMissingLogicObjects binds the logic if it can, and logs a warning if it can't.
+	auto IsMissingLogic = [&RegisteredMoves](const TSharedPtr<FLayeredMoveInstance>& Move)
 		{
-			bool bPopulatedActiveMoveLogic = ActiveMove->PopulateMissingActiveMoveLogic(RegisteredMoves);
-		}
-	}
+			return !Move.IsValid() || !Move->ResolveMissingLogicObjects(RegisteredMoves);
+		};
 
-	for (TSharedPtr<FLayeredMoveInstance> QueuedMove : QueuedMoves)
-	{
-		if (QueuedMove && !QueuedMove->HasLogic())
-		{
-			bool bPopulatedActiveMoveLogic = QueuedMove->PopulateMissingActiveMoveLogic(RegisteredMoves);
-		}
-	}
+	ActiveMoves.RemoveAll(IsMissingLogic);
+	QueuedMoves.RemoveAll(IsMissingLogic);
 }
 
 FString FLayeredMoveInstanceGroup::ToSimpleString() const
@@ -342,7 +353,7 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 	{
 		if (QueuedMove.IsValid())
 		{
-			if (QueuedMove->HasLogic())
+			if (QueuedMove->HasLogicObject())
 			{
 				ActiveMoves.Add(QueuedMove);
 				if (bIsAsync)
@@ -371,7 +382,7 @@ TArray<TSharedPtr<FLayeredMoveInstance>> FLayeredMoveInstanceGroup::GenerateActi
 	FlushMoveArrays(TimeStep, SimBlackboard, /* bIsAsync = */ true);
 	return ActiveMoves.FilterByPredicate([](const TSharedPtr<FLayeredMoveInstance>& Move)
 	{
-		return Move.IsValid() && Move->HasLogic() && Move->GetLogic()->SupportsAsync();
+		return Move.IsValid() && Move->HasLogicObject() && Move->GetLogicObject()->SupportsAsync();
 	});
 }
 

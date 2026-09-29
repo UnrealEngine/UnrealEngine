@@ -168,6 +168,9 @@ void UMoverComponent::InitializeComponent()
 
 void UMoverComponent::UninitializeComponent()
 {
+	// Before the backend is destroyed, while its simulation is certainly intact.
+	SaveRegisteredMovesForNextSimulation();
+
 	if (ShouldCreateBackend())
 	{
 		if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.GetObject()))
@@ -323,6 +326,7 @@ void UMoverComponent::BeginPlay()
 
 void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	SaveRegisteredMovesForNextSimulation();
 	Simulation = nullptr;
 	BackendLiaisonComp = nullptr;
 	SimBlackboard = nullptr;
@@ -888,35 +892,6 @@ void UMoverComponent::OnPreSimulate(const FMoverTimeStep& TimeStep, const FMover
 	{
 		OnPreSimulationTick.Broadcast(TimeStep, StartingData.InputCmd);
 	}
-
-	FlushPendingMoveRegistrations();
-}
-
-void UMoverComponent::FlushPendingMoveRegistrations()
-{
-	for (const TSubclassOf<ULayeredMoveLogic>& PendingRegistrantClass : MovesPendingRegistration)
-	{
-		TObjectPtr<ULayeredMoveLogic> RegisteredMove = NewObject<ULayeredMoveLogic>(this, PendingRegistrantClass);
-		RegisteredMoves.Add(RegisteredMove);
-	}
-
-	for (const TSubclassOf<ULayeredMoveLogic>& PendingUnregistrantClass : MovesPendingUnregistration)
-	{
-		RegisteredMoves.RemoveAll([&PendingUnregistrantClass, this]
-			(const TObjectPtr<ULayeredMoveLogic>& MoveLogic)
-			{
-				if (MoveLogic->GetClass() == PendingUnregistrantClass)
-				{
-					return true;
-				}
-
-				return false;
-			});
-	}
-
-	MovesPendingRegistration.Empty();
-	MovesPendingUnregistration.Empty();
-
 }
 
 void UMoverComponent::OnPostSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
@@ -1076,12 +1051,61 @@ void UMoverComponent::GetDefaultInputAndState(FMoverInputCmdContext& OutInputCmd
 
 void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
 {
+	UMoverSimulation* PreviousSimulation = Simulation;
 	Simulation = &InSimulation;
 	check(Simulation->RollbackBlackboard != nullptr);
 	
 	SimBlackboard = InSimulation.GetBlackboard_Mutable();
 
 	RollbackBlackboardExternalWrapper = FRollbackBlackboardExternalWrapper(*Simulation->RollbackBlackboard);
+
+	// Carry over a replaced simulation's logic objects rather than making new ones. Sync state kept by the backend (and
+	// any history of it) still points at those objects, and nothing but the owning simulation keeps them alive.
+	if (PreviousSimulation && PreviousSimulation != Simulation)
+	{
+		for (const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject : PreviousSimulation->CopyRegisteredMoveLogicObjects())
+		{
+			if (!Simulation->IsMoveLogicClassRegistered(MoveLogicObject->GetClass()))
+			{
+				Simulation->RegisterMoveLogicObject(MoveLogicObject);
+			}
+		}
+	}
+
+	// Register moves that were registered, or saved from a previous simulation, while this component had no simulation.
+	for (const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject : MovesAwaitingSimulation)
+	{
+		if (MoveLogicObject && !Simulation->IsMoveLogicClassRegistered(MoveLogicObject->GetClass()))
+		{
+			Simulation->RegisterMoveLogicObject(MoveLogicObject);
+		}
+	}
+
+	MovesAwaitingSimulation.Reset();
+}
+
+void UMoverComponent::SaveRegisteredMovesForNextSimulation()
+{
+	if (!Simulation)
+	{
+		return;
+	}
+
+	for (const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject : Simulation->CopyRegisteredMoveLogicObjects())
+	{
+		if (!IsMoveAwaitingSimulation(MoveLogicObject->GetClass()))
+		{
+			MovesAwaitingSimulation.Add(MoveLogicObject);
+		}
+	}
+}
+
+bool UMoverComponent::IsMoveAwaitingSimulation(const UClass* MoveClass) const
+{
+	return MovesAwaitingSimulation.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject)
+		{
+			return MoveLogicObject && (MoveLogicObject->GetClass() == MoveClass);
+		});
 }
 
 void UMoverComponent::HandleImpact(FMoverOnImpactParams& ImpactParams)
@@ -1614,21 +1638,33 @@ void UMoverComponent::RefreshSharedSettings()
 }
 
 
-const TArray<TObjectPtr<ULayeredMoveLogic>>* UMoverComponent::GetRegisteredMoves() const
-{
-	return &RegisteredMoves;
-}
-
 void UMoverComponent::K2_RegisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass)
 {
-	MovesPendingUnregistration.Remove(MoveClass);
-	if (!MovesPendingRegistration.Contains(MoveClass))
+	if (!MoveClass)
 	{
-		const bool bAlreadyRegistered = RegisteredMoves.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& Move) { return Move->GetClass() == MoveClass; });
-		if (!bAlreadyRegistered)
-		{
-			MovesPendingRegistration.AddUnique(MoveClass);
-		}
+		return;
+	}
+
+	const bool bIsAlreadyRegistered = Simulation ? Simulation->IsMoveLogicClassRegistered(MoveClass) : IsMoveAwaitingSimulation(MoveClass);
+	if (bIsAlreadyRegistered)
+	{
+		UE_LOGF(LogMover, Verbose, "%ls: layered move logic %ls is already registered. The duplicate registration is ignored.",
+			*GetNameSafe(GetOwner()),
+			*MoveClass->GetName());
+
+		return;
+	}
+
+	// The logic object is created here because the simulation may tick on a thread that can't create UObjects.
+	ULayeredMoveLogic* MoveLogicObject = NewObject<ULayeredMoveLogic>(this, MoveClass);
+
+	if (Simulation)
+	{
+		Simulation->RegisterMoveLogicObject(MoveLogicObject);
+	}
+	else
+	{
+		MovesAwaitingSimulation.Add(MoveLogicObject);
 	}
 }
 
@@ -1642,14 +1678,16 @@ void UMoverComponent::K2_RegisterMoves(TArray<TSubclassOf<ULayeredMoveLogic>> Mo
 
 void UMoverComponent::K2_UnregisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass)
 {
-	MovesPendingRegistration.Remove(MoveClass);
-	if (!MovesPendingUnregistration.Contains(MoveClass))
+	if (Simulation)
 	{
-		const bool bAlreadyUnregistered = RegisteredMoves.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& Move) { return Move->GetClass() == MoveClass; });
-		if (!bAlreadyUnregistered)
-		{
-			MovesPendingUnregistration.AddUnique(MoveClass);
-		}
+		Simulation->UnregisterMoveLogicClass(MoveClass);
+	}
+	else
+	{
+		MovesAwaitingSimulation.RemoveAll([&MoveClass](const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject)
+			{
+				return !MoveLogicObject || (MoveLogicObject->GetClass() == MoveClass);
+			});
 	}
 }
 
@@ -2823,28 +2861,35 @@ UBaseMovementMode* UMoverComponent::GetActiveModeInternal(TSubclassOf<UBaseMovem
 
 bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogic>& MoveLogicClass, const FLayeredMoveActivationParams* ActivationParams)
 {
-	// Find registered type for class passed in
-	TObjectPtr<ULayeredMoveLogic> FoundRegisteredMoveLogic = nullptr;
-	for (TObjectPtr<ULayeredMoveLogic> RegisteredMoveLogic : RegisteredMoves)
+	if (!MoveLogicClass)
 	{
-		if (RegisteredMoveLogic.GetClass()->IsChildOf(MoveLogicClass))
-		{
-			FoundRegisteredMoveLogic = RegisteredMoveLogic;
-			break;
-		}
+		UE_LOGF(LogMover, Warning, "A layered move activation with no logic class was queued on %ls. The layered move will not be queued for activation.",
+			*GetNameSafe(GetOwner()));
+
+		return false;
 	}
-			
-	ULayeredMoveLogic* ActiveMoveLogic;
+
+	if (!Simulation)
+	{
+		UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls before it had a simulation. The layered move will not be queued for activation.",
+			*MoveLogicClass->GetName(),
+			*GetNameSafe(GetOwner()));
+
+		return false;
+	}
+
+	// Find the registered logic that satisfies the class passed in. The simulation binds the move to this same object, so
+	// its data type (which may differ from its class default object's) decides the data to create.
+	const ULayeredMoveLogic* FoundMoveLogic = Simulation->FindRegisteredMoveLogicObject(MoveLogicClass);
+
 	TSharedPtr<FLayeredMoveInstancedData> QueuedInstancedData;
 
-	if (FoundRegisteredMoveLogic)
+	if (FoundMoveLogic)
 	{
-		ActiveMoveLogic = FoundRegisteredMoveLogic;
-
-		const UScriptStruct* InstancedDataType = FoundRegisteredMoveLogic->GetInstancedDataType();
+		const UScriptStruct* InstancedDataType = FoundMoveLogic->GetInstancedDataType();
 		if (InstancedDataType && InstancedDataType->IsChildOf(FLayeredMoveInstancedData::StaticStruct()))
 		{
-			TCheckedObjPtr<UScriptStruct> DataStructType = FoundRegisteredMoveLogic->GetInstancedDataType();
+			TCheckedObjPtr<UScriptStruct> DataStructType = FoundMoveLogic->GetInstancedDataType();
 			FLayeredMoveInstancedData* NewMove = (FLayeredMoveInstancedData*)FMemory::Malloc(DataStructType->GetCppStructOps()->GetSize());
 			DataStructType->InitializeStruct(NewMove);
 
@@ -2867,7 +2912,7 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 		{
 			UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of.",
 				*MoveLogicClass->GetName(),
-				*GetOwner()->GetName());
+				*GetNameSafe(GetOwner()));
 			
 			return false;
 		}
@@ -2876,18 +2921,15 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 	{
 		UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls and the move was not registered. Any move activated on a MoverComponent Needs to be Registered with the MoverCompoent. The layered move will not be queued for activation.",
 			*MoveLogicClass->GetName(),
-			*GetOwner()->GetName());
+			*GetNameSafe(GetOwner()));
 			
 		return false;
 	}
 	
-	const TSharedPtr<FLayeredMoveInstance> ActiveMoveToQueue = MakeShared<FLayeredMoveInstance>(QueuedInstancedData.ToSharedRef(), ActiveMoveLogic);
+	// Queued by class: the simulation binds the move to its registered logic when it consumes the queue.
+	const TSharedPtr<FLayeredMoveInstance> ActiveMoveToQueue = MakeShared<FLayeredMoveInstance>(QueuedInstancedData.ToSharedRef(), FoundMoveLogic->GetClass());
+	Simulation->QueueLayeredMoveInstance(ActiveMoveToQueue);
 
-	if (Simulation)
-	{
-		Simulation->QueueLayeredMoveInstance(ActiveMoveToQueue);
-	}
-	
 	return true;
 }
 

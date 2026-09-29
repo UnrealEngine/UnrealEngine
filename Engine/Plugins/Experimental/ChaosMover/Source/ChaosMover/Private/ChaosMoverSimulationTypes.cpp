@@ -608,7 +608,8 @@ void FChaosNetLayeredMovesQueue::Decay(float DecayAmount)
 
 void FChaosNetLayeredMoveInstancesQueue::Add(const FChaosScheduledLayeredMoveInstance& Scheduled, bool bShouldRollBack, uint8 UniqueID)
 {
-	if (!ensure(Scheduled.Move.IsValid() && Scheduled.Move->HasLogic()))
+	// GT-queued moves carry only their logic class; the simulation binds the logic object.
+	if (!ensure(Scheduled.Move.IsValid() && Scheduled.Move->GetLogicClass()))
 	{
 		return;
 	}

@@ -112,6 +112,7 @@ public:
 	void SetRotation(const FRotator& InRotation) { Rotation = InRotation; }
 	void SetVelocity(const FVector& InVelocity) { Velocity = InVelocity; }
 	void SetAngularVelocity(const FVector& InAngularVelocityDegrees) { AngularVelocity = InAngularVelocityDegrees; }
+	UMoverSimulation* GetSimulation() const { return MoverSimulationPtr.Get(); }
 
 	/** Registered movement modes for this test object */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = "Mover|Test", meta = (FullyExpand = true))

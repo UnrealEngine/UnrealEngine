@@ -56,11 +56,6 @@ namespace UE::ChaosMover
 		ClearAllGlobalTransitions();
 	}
 
-	void FMoverStateMachine::SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves)
-	{
-		Chaos::EnsureIsInGameThreadContext();
-		CachedRegisteredMoves = Moves;
-	}
 
 	void FMoverStateMachine::RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
 	{
@@ -607,10 +602,17 @@ namespace UE::ChaosMover
 			// Flush any GT-queued FLayeredMoveInstance moves whose execution frame has arrived.
 			FlushQueuedMoveInstancesToGroup(TimeStep, WorkingSubstepStartData.SyncState.LayeredMoveInstances);
 
-			// Mirror instance moves into the output state, then re-link any logic pointers that
-			// were lost during network deserialization.
+			// Bind logic to instance moves that lack it (queued by logic class, or network deserialized) and drop those whose logic
+			// isn't registered. Do this on the working start state before mirroring it, so the start state given to the movement
+			// mode and its transitions agrees with the output state.
+			if (const UChaosMoverSimulation* OwningSimulation = Simulation.Get())
+			{
+				OwningSimulation->ReadRegisteredMoveLogicObjects([this](const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
+					{
+						WorkingSubstepStartData.SyncState.LayeredMoveInstances.ResolveMissingLogicObjects(RegisteredMoves);
+					});
+			}
 			OutputState.SyncState.LayeredMoveInstances = WorkingSubstepStartData.SyncState.LayeredMoveInstances;
-			OutputState.SyncState.LayeredMoveInstances.PopulateMissingActiveMoveLogic(CachedRegisteredMoves);
 
 			FlushQueuedModifiersToGroup(WorkingSubstepStartData.SyncState.MovementModifiers);
 			OutputState.SyncState.MovementModifiers = WorkingSubstepStartData.SyncState.MovementModifiers;
@@ -1303,18 +1305,28 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::FlushQueuedMoveInstancesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveInstanceGroup& Group)
 	{
+		const UChaosMoverSimulation* OwningSimulation = Simulation.Get();
 		for (int32 MoveIndex = 0; MoveIndex < QueuedLayeredMoveInstances.Num(); )
 		{
 			const FChaosScheduledLayeredMoveInstance& QueuedMove = QueuedLayeredMoveInstances[MoveIndex];
 			if (QueuedMove.SchedulingInfo.ShouldExecuteAtFrame(TimeStep.ServerFrame))
 			{
-				// Re-link logic pointer if it was lost during network deserialization.
-				if (QueuedMove.Move.IsValid() && !QueuedMove.Move->HasLogic())
+				// Bind the logic object: moves are queued by logic class, and lose their logic pointer in network
+				// deserialization. Moves whose logic isn't registered are dropped; ResolveMissingLogicObjects logs a warning.
+				bool bIsBound = false;
+				if (QueuedMove.Move.IsValid() && OwningSimulation)
 				{
-					QueuedMove.Move->PopulateMissingActiveMoveLogic(CachedRegisteredMoves);
+					OwningSimulation->ReadRegisteredMoveLogicObjects([&QueuedMove, &bIsBound](const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
+						{
+							bIsBound = QueuedMove.Move->ResolveMissingLogicObjects(RegisteredMoves);
+						});
 				}
-				// Enqueue before removing to keep the shared pointer ref count above zero.
-				Group.QueueLayeredMove(QueuedMove.Move);
+
+				if (bIsBound)
+				{
+					// Enqueue before removing to keep the shared pointer ref count above zero.
+					Group.QueueLayeredMove(QueuedMove.Move);
+				}
 				QueuedLayeredMoveInstances.RemoveAt(MoveIndex);
 			}
 			else

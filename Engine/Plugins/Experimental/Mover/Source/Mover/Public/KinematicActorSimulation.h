@@ -41,7 +41,6 @@ public:
 	// Simulation driver interface: backend will call these on this simulation
 	UE_API void InitializeSimulationState(FMoverSyncState& OutSync, FMoverAuxStateContext& OutAux);
 	//UE_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
-	UE_API void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData);
 	UE_API void RollbackToPriorState(const FMoverTimeStep& NewBaseTimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	// End simulation driver interface
 
@@ -64,6 +63,8 @@ public:
 	// End UMoverSimulation overrides
 
 protected:
+	UE_API virtual void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData) override;
+
 	// Setup functions
 	UE_API void RegisterMovementModes(const TMap<FName, TWeakObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName);
 	UE_API void RegisterGlobalTransitions(const TArray<TWeakObjectPtr<UBaseMovementModeTransition>>& Transitions);

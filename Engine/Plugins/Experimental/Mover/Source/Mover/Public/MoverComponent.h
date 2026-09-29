@@ -238,13 +238,6 @@ public:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> InputProducers;
 
-	MOVER_API const TArray<TObjectPtr<ULayeredMoveLogic>>* GetRegisteredMoves() const;
-
-	// Flushes MovesPendingRegistration and MovesPendingUnregistration into RegisteredMoves.
-	// Extracted so async backends (e.g. ChaosMover) can drive registration without calling
-	// the full PreSimulationTick, which is intended for the synchronous path only.
-	MOVER_API void FlushPendingMoveRegistrations();
-	
 	/** Registers layered move logic */
 	template <typename MoveT UE_REQUIRES(std::is_base_of_v<ULayeredMoveLogic, MoveT>)>
 	void RegisterMove(TSubclassOf<MoveT> MoveClass = MoveT::StaticClass())
@@ -904,17 +897,19 @@ protected:
 
 
 	/**
-	 * Layered moves registered on this component that can be activated regardless of the current mode
-	 * Changes to this array or its contents occur ONLY during PreSimulationTick to ensure threadsafe access during async simulations.
+	 * Layered move logic registered while this component has no simulation: before its first one, or after losing one in
+	 * UninitializeComponent or EndPlay. SetSimulation registers these with the new simulation and empties the list, so while
+	 * a simulation exists it is the only record of registered moves. Holding the objects rather than their classes keeps
+	 * them alive, and lets the next simulation use the same objects that any surviving sync state still points at.
 	 */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<ULayeredMoveLogic>> RegisteredMoves;
+	TArray<TObjectPtr<ULayeredMoveLogic>> MovesAwaitingSimulation;
 
-	UPROPERTY(Transient)
-	TArray<TSubclassOf<ULayeredMoveLogic>> MovesPendingRegistration;
+	/** Copies the simulation's registered move logic into MovesAwaitingSimulation, before the component lets go of the simulation. */
+	void SaveRegisteredMovesForNextSimulation();
 
-	UPROPERTY(Transient)
-	TArray<TSubclassOf<ULayeredMoveLogic>> MovesPendingUnregistration;
+	/** Returns true if MovesAwaitingSimulation has logic of exactly this class. */
+	bool IsMoveAwaitingSimulation(const UClass* MoveClass) const;
 	
 	/** Helper function for making Queueing and making Layered Moves */
 	bool MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogic>& MoveLogicClass, const FLayeredMoveActivationParams* ActivationParams);

@@ -43,10 +43,11 @@ struct FLayeredMoveInstanceGroup
 	UE_API void Reset();
 
 	/**
-	 * Loops through all Queued and Active moves and populates any missing MoveLogic using FLayeredMoveInstance::PopulateMissingActiveMoveLogic.
-	 * See FLayeredMoveInstance::PopulateMissingActiveMoveLogic function for more details.
+	 * Loops through all Queued and Active moves and populates any missing MoveLogic using FLayeredMoveInstance::ResolveMissingLogicObjects.
+	 * Moves whose logic can't be found among RegisteredMoves are removed, since they can't run.
+	 * See FLayeredMoveInstance::ResolveMissingLogicObjects function for more details.
 	 */
-	UE_API void PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
+	UE_API void ResolveMissingLogicObjects(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves);
 	
 	/** Adds the active move to the queued array of the move group */
 	UE_API void QueueLayeredMove(const TSharedPtr<FLayeredMoveInstance>& Move);

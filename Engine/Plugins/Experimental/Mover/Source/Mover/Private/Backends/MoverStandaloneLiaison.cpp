@@ -436,7 +436,7 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationOnly, FColor::Blue);
 		MoverComp->OnPreSimulate(TimeStep, WorkingStartData);
 
-		Simulation->DoSimulationTick(TimeStep, WorkingStartData, OUT WorkingEndData);
+		Simulation->SimulationTick(TimeStep, WorkingStartData, OUT WorkingEndData);
 		
 		MoverComp->OnPostSimulate(TimeStep, WorkingStartData, WorkingEndData);
 	}

@@ -92,7 +92,7 @@ void UMoverTestBackendLiaison::Tick(float InDeltaTime)
 	EndData.InitForNewFrame();
 
 	// Run the simulation tick.
-	Simulation->DoSimulationTick(CurrentTimeStep, StartData, EndData);
+	Simulation->SimulationTick(CurrentTimeStep, StartData, EndData);
 
 	for (const TSharedPtr<FMoverSimulationEventData>& Event : Simulation->ConsumeEvents())
 	{

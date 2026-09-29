@@ -27,9 +27,6 @@ public:
 	/** Set up the initial sync/aux state from the init params. Mirrors UKinematicActorSimulation::InitializeSimulationState. */
 	void InitializeSimulationState(FMoverSyncState& OutSync, FMoverAuxStateContext& OutAux);
 
-	/** Run one simulation tick. Mirrors UKinematicActorSimulation::DoSimulationTick. */
-	void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
-
 	/** Queue a movement mode change through the ModeFSM. */
 	virtual void QueueNextMode(FModeChangeParams ModeChangeParams) override;
 
@@ -51,6 +48,9 @@ public:
 	};
 
 protected:
+	/** Run one simulation tick. Mirrors UKinematicActorSimulation::DoSimulationTick. */
+	virtual void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
+
 	void RegisterMovementModes(const TMap<FName, TObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName);
 
 	FInitParams InitParams;

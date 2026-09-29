@@ -648,17 +648,6 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		}	
 	}
 	
-	// Flush any pending move registrations/unregistrations before syncing the PT snapshot,
-	// so SetRegisteredMoves always sees the up-to-date RegisteredMoves array.
-	MoverComp.FlushPendingMoveRegistrations();
-
-	// Keep the cached RegisteredMoves snapshot current so the simulation thread can re-link
-	// FLayeredMoveInstance logic pointers after network deserialization.
-	if (const TArray<TObjectPtr<ULayeredMoveLogic>>* RegisteredMoves = MoverComp.GetRegisteredMoves())
-	{
-		Simulation->SetRegisteredMoves(*RegisteredMoves);
-	}
-
 	// Evict past-due entries from the local sim input so stale moves are not re-marshalled to the Sim on every tick
 	CullPastDueLocalSimInputMoves();
 
@@ -906,7 +895,8 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesAsActions(const TArr
 
 	for (const FChaosScheduledLayeredMoveInstance& Scheduled : ScheduledInstances)
 	{
-		if (!Scheduled.Move.IsValid() || !Scheduled.Move->HasLogic())
+		// GT-queued moves carry only their logic class; the simulation binds the logic object.
+		if (!Scheduled.Move.IsValid() || !Scheduled.Move->GetLogicClass())
 		{
 			continue;
 		}
