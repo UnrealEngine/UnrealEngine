@@ -7301,10 +7301,17 @@ namespace AutomationScripts
 								{
 									DeployedUFSFiles = ReadDeployedManifest(Params, SC, UFSManifests);
 									DeployedNonUFSFiles = ReadDeployedManifest(Params, SC, NonUFSManifests);
-								}
 
-								WriteObsoleteManifest(Params, SC, DeployedUFSFiles, StagedUFSFiles, SC.GetUFSDeploymentObsoletePath(DeviceName));
-								WriteObsoleteManifest(Params, SC, DeployedNonUFSFiles, StagedNonUFSFiles, SC.GetNonUFSDeploymentObsoletePath(DeviceName));
+									WriteObsoleteManifest(Params, SC, DeployedUFSFiles, StagedUFSFiles, SC.GetUFSDeploymentObsoletePath(DeviceName));
+									WriteObsoleteManifest(Params, SC, DeployedNonUFSFiles, StagedNonUFSFiles, SC.GetNonUFSDeploymentObsoletePath(DeviceName));
+								}
+								else
+								{
+									// The device contents are unknown, so obsolete files cannot be determined. A missing obsolete
+									// manifest tells the deploy step to clean the device instead of deleting files selectively.
+									File.Delete(SC.GetUFSDeploymentObsoletePath(DeviceName));
+									File.Delete(SC.GetNonUFSDeploymentObsoletePath(DeviceName));
+								}
 
 								if (Params.IterativeDeploy)
 								{

@@ -635,7 +635,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	if (bRun)
 	{
 		// to reduce UECommandLine.txt churn (timestamp causing extra work), for LaunchOn (ie iterative deploy) we use a single session guid
-		if (InBuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice && InBuildCookRun->IsDeployingIncrementally())
+		if (InBuildCookRun->IsDeployingIncrementally())
 		{
 			static FGuid StaticGuid(FGuid::NewGuid());
 			SessionId = StaticGuid;
@@ -1126,10 +1126,6 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 
 		case ELauncherProfileDeploymentModes::CopyToDevice:
 			{
-				if (InBuildCookRun->IsDeployingIncrementally())
-				{
-					UATCommand += " -iterativedeploy";
-				}
 				if (InBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::Locally)
 				{
 					UATCommand += TEXT(" -package");
@@ -1137,6 +1133,13 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 			}
 		case ELauncherProfileDeploymentModes::FileServer:
 			{
+				// Incremental deploy applies to FileServer deployments too (the editor quick launch uses FileServer
+				// when Zen store is enabled); without the flag, platforms fall back to wiping the device tree and
+				// re-pushing every staged file. CopyToDevice is covered by falling through into this case.
+				if (InBuildCookRun->IsDeployingIncrementally())
+				{
+					UATCommand += TEXT(" -iterativedeploy");
+				}
 				UATCommand += TEXT(" -stage -deploy");
 				UATCommand += CommandLine;
 				UATCommand += StageDirectory;

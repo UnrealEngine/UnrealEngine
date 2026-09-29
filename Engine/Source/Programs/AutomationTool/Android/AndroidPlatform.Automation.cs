@@ -2718,20 +2718,66 @@ public class AndroidPlatform : Platform
 		}
 	}
 
-	// Returns a filename from "adb shell ls -RF" output
-	// or null if the input line is a directory.
-	private string GetFileNameFromListing(string SingleLine)
+	// Adds a delta-manifest entry to the deploy set if it exists in the staging directory. With Zen store enabled
+	// the manifests also list virtualized files that are streamed from the host at runtime instead of being
+	// physically staged, and those must not be pushed to the device.
+	private static void AddEntryToDeployIfStaged(HashSet<string> EntriesToDeploy, DeploymentContext SC, string Filename)
 	{
-		if (SingleLine.StartsWith("- ")) // file on Samsung
-			return SingleLine.Substring(2);
-		else if (SingleLine.StartsWith("d ")) // directory on Samsung
-			return null;
-		else if (SingleLine.EndsWith("/")) // directory on Google
-			return null;
-		else // undecorated = file on Google
+		string StagedFilePath = CombinePaths(SC.StageDirectory.FullName, Filename.Trim());
+		if (File.Exists(StagedFilePath))
 		{
-			return SingleLine;
+			EntriesToDeploy.Add(StagedFilePath);
 		}
+		else
+		{
+			Logger.LogDebug("Skipping delta entry {StagedFilePath}; not physically staged (streamed from host)", StagedFilePath);
+		}
+	}
+
+	// Collects the entries from the obsolete manifests written during staging: files a previous deploy pushed
+	// that are no longer in the staged manifests, and so must be deleted from the device. Consuming these
+	// manifests avoids listing the whole deployed tree from the device just to find deletions. The Saved and
+	// Config trees must be kept between deployments: the runtime adds entries for files it writes (e.g. logs)
+	// to the on-device manifest to track their timestamps, so they show up as obsolete despite not being ours.
+	private static List<string> GetObsoleteEntriesToDelete(ProjectParams Params, DeploymentContext SC, string DeviceName)
+	{
+		string[] ExcludedPrefixes = [
+			Params.ShortProjectName + "/Saved/", Params.ShortProjectName + "/Config/",
+			"Engine/Saved/", "Engine/Config/"
+		];
+		string[] ObsoleteManifests = [SC.GetNonUFSDeploymentObsoletePath(DeviceName), SC.GetUFSDeploymentObsoletePath(DeviceName)];
+
+		List<string> EntriesToDelete = [];
+		foreach (string ObsoleteManifest in ObsoleteManifests)
+		{
+			if (File.Exists(ObsoleteManifest))
+			{
+				foreach (string Filename in File.ReadAllLines(ObsoleteManifest))
+				{
+					if (!string.IsNullOrWhiteSpace(Filename))
+					{
+						string EntryToDelete = Filename.Trim().Replace("\\", "/");
+						if (ExcludedPrefixes.Any(Prefix => EntryToDelete.StartsWith(Prefix, StringComparison.InvariantCultureIgnoreCase)))
+						{
+							continue;
+						}
+						// guard against a stale manifest: never delete something that is currently staged
+						if (!File.Exists(CombinePaths(SC.StageDirectory.FullName, EntryToDelete)))
+						{
+							EntriesToDelete.Add(EntryToDelete);
+						}
+					}
+				}
+			}
+		}
+		return EntriesToDelete;
+	}
+
+	// Staging writes the obsolete manifests only when it could read the deployed manifests from the device. Without
+	// them the device contents are unknown, so leftovers from earlier deployments cannot be found and removed.
+	private static bool HasObsoleteManifests(DeploymentContext SC, string DeviceName)
+	{
+		return File.Exists(SC.GetUFSDeploymentObsoletePath(DeviceName)) && File.Exists(SC.GetNonUFSDeploymentObsoletePath(DeviceName));
 	}
 
 	private bool WasBuiltWithDontBundleLibrariesInAPK(string FinalSOName)
@@ -3019,8 +3065,13 @@ public class AndroidPlatform : Platform
 				}
 			}
 
-			// get RemoteDir again (should be valid now after install / restart)
+			// get RemoteDir again (should be valid now after install / restart); if the server still cannot report it,
+			// use the default location as above so the file operations below do not target "null/..."
 			RemoteDir = client.Query("^project", true);
+			if (RemoteDir == null)
+			{
+				RemoteDir = StorageLocation + "/data/" + PackageName + "/files/UnrealGame/" + Params.ShortProjectName;
+			}
 
 			// write new timestamp for APK (do it here since RemoteDir now available)
 			if (bNeedAPKInstall && !Deploy.bFromMSBuild)
@@ -3089,7 +3140,7 @@ public class AndroidPlatform : Platform
 						{
 							if (!string.IsNullOrEmpty(Filename) && !string.IsNullOrWhiteSpace(Filename))
 							{
-								EntriesToDeploy.Add(CombinePaths(SC.StageDirectory.FullName, Filename.Trim()));
+								AddEntryToDeployIfStaged(EntriesToDeploy, SC, Filename);
 							}
 						}
 					}
@@ -3103,13 +3154,14 @@ public class AndroidPlatform : Platform
 						{
 							if (!string.IsNullOrEmpty(Filename) && !string.IsNullOrWhiteSpace(Filename))
 							{
-								EntriesToDeploy.Add(CombinePaths(SC.StageDirectory.FullName, Filename.Trim()));
+								AddEntryToDeployIfStaged(EntriesToDeploy, SC, Filename);
 							}
 						}
 					}
 
-					// For now, if too many files may be better to just push them all
-					if (EntriesToDeploy.Count > 500)
+					// For now, if too many files may be better to just push them all. A clean push is also needed when
+					// the device contents are unknown, since leftovers from earlier deployments cannot be found.
+					if (EntriesToDeploy.Count > 500 || !HasObsoleteManifests(SC, DeviceName))
 					{
 						// make sure device is at a clean state
 						client.DirDeleteRecurse(RemoteDir);
@@ -3120,131 +3172,12 @@ public class AndroidPlatform : Platform
 					}
 					else
 					{
-						// Discover & remove any files on device that are not in staging
-
-						// get listing of remote directory from device
-						string CommandResult = client.DirListFlat(RemoteDir);
-
-						if (CommandResult == null)
+						// Remove files that a previous deploy pushed but that are no longer staged, as recorded in
+						// the obsolete manifests written during staging.
+						foreach (string EntryToDelete in GetObsoleteEntriesToDelete(Params, SC, DeviceName))
 						{
-							Logger.LogWarning("Failed to read remote dir: {RemoteDir}", RemoteDir);
-							RemoteDir = client.Query("^project", true);
-							CommandResult = client.DirListFlat(RemoteDir);
-							if (CommandResult == null)
-							{
-								Logger.LogWarning("Failed to read remote dir again: {RemoteDir}", RemoteDir);
-							}
-						}
-
-						{
-							// listing output is of the form
-							// [Samsung]                 [Google]
-							//
-							// RemoteDir/RestOfPath:     RemoteDir/RestOfPath:
-							// - File1.png               File1.png
-							// - File2.txt               File2.txt
-							// d SubDir1                 SubDir1/
-							// d SubDir2                 Subdir2/
-							//
-							// RemoteDir/RestOfPath/SubDir1:
-
-							HashSet<string> DirsToDeleteFromDevice = new HashSet<string>();
-							List<string> FilesToDeleteFromDevice = new List<string>();
-
-							using (var reader = new StringReader(CommandResult))
-							{
-								string ProjectSaved = Params.ShortProjectName + "/Saved";
-								string ProjectConfig = Params.ShortProjectName + "/Config";
-								const string EngineSaved = "Engine/Saved"; // is this safe to use, or should we use SC.EngineRoot.GetDirectoryName()?
-								const string EngineConfig = "Engine/Config";
-								Logger.LogWarning("Excluding {ProjectSaved} {ProjectConfig} {EngineSaved} {EngineConfig} from clean during deployment.", ProjectSaved, ProjectConfig, EngineSaved, EngineConfig);
-
-								string CurrentDir = "";
-								bool SkipFiles = false;
-								for (string Line = reader.ReadLine(); Line != null; Line = reader.ReadLine())
-								{
-									if (String.IsNullOrWhiteSpace(Line))
-									{
-										continue; // ignore blank lines
-									}
-
-									if (Line.EndsWith(":"))
-									{
-										// RemoteDir/RestOfPath:
-										//      keep ^--------^
-										CurrentDir = Line.Substring(RemoteDir.Length + 1, Math.Max(0, Line.Length - RemoteDir.Length - 2));
-										// Max is there for the case of base "RemoteDir:" --> ""
-
-										// We want to keep config & logs between deployments.
-										if (CurrentDir.StartsWith(ProjectSaved) || CurrentDir.StartsWith(ProjectConfig) || CurrentDir.StartsWith(EngineSaved) || CurrentDir.StartsWith(EngineConfig))
-										{
-											SkipFiles = true;
-											continue;
-										}
-
-										bool DirExistsInStagingArea = Directory.Exists(Path.Combine(SC.StageDirectory.FullName, CurrentDir));
-										if (DirExistsInStagingArea)
-										{
-											SkipFiles = false;
-										}
-										else
-										{
-											// delete directory from device
-											SkipFiles = true;
-											DirsToDeleteFromDevice.Add(CurrentDir);
-										}
-									}
-									else
-									{
-										if (SkipFiles)
-										{
-											continue;
-										}
-
-										string FileName = GetFileNameFromListing(Line);
-										if (FileName != null)
-										{
-											bool FileExistsInStagingArea = File.Exists(Path.Combine(SC.StageDirectory.FullName, CurrentDir, FileName));
-											if (FileExistsInStagingArea)
-											{
-												// keep or overwrite
-											}
-											else if (FileName == "APKFileStamp.txt")
-											{
-												// keep it
-											}
-											else
-											{
-												// delete file from device
-												string FilePath = CurrentDir.Length == 0 ? FileName : (CurrentDir + "/" + FileName); // use / for Android target, no matter the development system
-												Logger.LogWarning("Deleting {FilePath} from device; not found in staging area", FilePath);
-												FilesToDeleteFromDevice.Add(FilePath);
-											}
-										}
-										// We ignore subdirs here as each will have its own "RemoteDir/CurrentDir/SubDir:" entry.
-									}
-								}
-							}
-
-							// delete directories
-							foreach (var DirToDelete in DirsToDeleteFromDevice)
-							{
-								// if a whole tree is to be deleted, don't spend extra commands deleting its branches
-								int FinalSlash = DirToDelete.LastIndexOf('/');
-								string ParentDir = FinalSlash >= 0 ? DirToDelete.Substring(0, FinalSlash) : "";
-								bool ParentMarkedForDeletion = DirsToDeleteFromDevice.Contains(ParentDir);
-								if (!ParentMarkedForDeletion)
-								{
-									Logger.LogWarning("Deleting {DirToDelete} and its contents from device; not found in staging area", DirToDelete);
-									client.DirDeleteRecurse(RemoteDir + "/" + DirToDelete);
-								}
-							}
-
-							// delete loose files
-							foreach (var FileToDelete in FilesToDeleteFromDevice)
-							{
-								client.FileDelete(RemoteDir + "/" + FileToDelete);
-							}
+							Logger.LogInformation("Deleting {EntryToDelete} from device; no longer in staging area", EntryToDelete);
+							client.FileDelete(RemoteDir + "/" + EntryToDelete);
 						}
 					}
 				}
@@ -3588,7 +3521,7 @@ public class AndroidPlatform : Platform
 						{
 							if (!string.IsNullOrEmpty(Filename) && !string.IsNullOrWhiteSpace(Filename))
 							{
-								EntriesToDeploy.Add(CombinePaths(SC.StageDirectory.FullName, Filename.Trim()));
+								AddEntryToDeployIfStaged(EntriesToDeploy, SC, Filename);
 							}
 						}
 					}
@@ -3602,13 +3535,14 @@ public class AndroidPlatform : Platform
 						{
 							if (!string.IsNullOrEmpty(Filename) && !string.IsNullOrWhiteSpace(Filename))
 							{
-								EntriesToDeploy.Add(CombinePaths(SC.StageDirectory.FullName, Filename.Trim()));
+								AddEntryToDeployIfStaged(EntriesToDeploy, SC, Filename);
 							}
 						}
 					}
 
-					// For now, if too many files may be better to just push them all
-					if (EntriesToDeploy.Count > 500)
+					// For now, if too many files may be better to just push them all. A clean push is also needed when
+					// the device contents are unknown, since leftovers from earlier deployments cannot be found.
+					if (EntriesToDeploy.Count > 500 || !HasObsoleteManifests(SC, DeviceName))
 					{
 						// make sure device is at a clean state
 						RunAdbCommand(Params, DeviceName, "shell rm -r " + RemoteDir);
@@ -3619,137 +3553,17 @@ public class AndroidPlatform : Platform
 					}
 					else
 					{
-						// Discover & remove any files on device that are not in staging
-
-						// get listing of remote directory from device
-						string Commandline = "shell ls -RF1 " + RemoteDir;
-						var CommandResult = RunAdbCommand(Params, DeviceName, Commandline, null, ERunOptions.AppMustExist);
-						// CommandResult.ExitCode is adb shell's exit code, not ls exit code, which is what we need.
-						// Check output for error message instead.
-						if (CommandResult.Output.StartsWith("ls: "))
+						// Remove files that a previous deploy pushed but that are no longer staged, as recorded in
+						// the obsolete manifests written during staging.
+						List<string> EntriesToDelete = GetObsoleteEntriesToDelete(Params, SC, DeviceName);
+						if (EntriesToDelete.Count > 0)
 						{
-							// list command failed, try simpler options
-							Commandline = "shell ls -RF " + RemoteDir;
-							CommandResult = RunAdbCommand(Params, DeviceName, Commandline, null, ERunOptions.AppMustExist);
-						}
-
-						if (CommandResult.Output.StartsWith("ls: "))
-						{
-							// list command failed, so clean the remote dir instead of selectively deleting files
-							RunAdbCommand(Params, DeviceName, "shell rm -r " + RemoteDir);
-						}
-						else
-						{
-							// listing output is of the form
-							// [Samsung]                 [Google]
-							//
-							// RemoteDir/RestOfPath:     RemoteDir/RestOfPath:
-							// - File1.png               File1.png
-							// - File2.txt               File2.txt
-							// d SubDir1                 SubDir1/
-							// d SubDir2                 Subdir2/
-							//
-							// RemoteDir/RestOfPath/SubDir1:
-
-							HashSet<string> DirsToDeleteFromDevice = new HashSet<string>();
-							List<string> FilesToDeleteFromDevice = new List<string>();
-
-							using (var reader = new StringReader(CommandResult.Output))
+							foreach (string EntryToDelete in EntriesToDelete)
 							{
-								string ProjectSaved = Params.ShortProjectName + "/Saved";
-								string ProjectConfig = Params.ShortProjectName + "/Config";
-								const string EngineSaved = "Engine/Saved"; // is this safe to use, or should we use SC.EngineRoot.GetDirectoryName()?
-								const string EngineConfig = "Engine/Config";
-								Logger.LogWarning("Excluding {ProjectSaved} {ProjectConfig} {EngineSaved} {EngineConfig} from clean during deployment.", ProjectSaved, ProjectConfig, EngineSaved, EngineConfig);
-
-								string CurrentDir = "";
-								bool SkipFiles = false;
-								for (string Line = reader.ReadLine(); Line != null; Line = reader.ReadLine())
-								{
-									if (String.IsNullOrWhiteSpace(Line))
-									{
-										continue; // ignore blank lines
-									}
-
-									if (Line.EndsWith(":"))
-									{
-										// RemoteDir/RestOfPath:
-										//      keep ^--------^
-										CurrentDir = Line.Substring(RemoteDir.Length + 1, Math.Max(0, Line.Length - RemoteDir.Length - 2));
-										// Max is there for the case of base "RemoteDir:" --> ""
-
-										// We want to keep config & logs between deployments.
-										if (CurrentDir.StartsWith(ProjectSaved) || CurrentDir.StartsWith(ProjectConfig) || CurrentDir.StartsWith(EngineSaved) || CurrentDir.StartsWith(EngineConfig))
-										{
-											SkipFiles = true;
-											continue;
-										}
-
-										bool DirExistsInStagingArea = Directory.Exists(Path.Combine(SC.StageDirectory.FullName, CurrentDir));
-										if (DirExistsInStagingArea)
-										{
-											SkipFiles = false;
-										}
-										else
-										{
-											// delete directory from device
-											SkipFiles = true;
-											DirsToDeleteFromDevice.Add(CurrentDir);
-										}
-									}
-									else
-									{
-										if (SkipFiles)
-										{
-											continue;
-										}
-
-										string FileName = GetFileNameFromListing(Line);
-										if (FileName != null)
-										{
-											bool FileExistsInStagingArea = File.Exists(Path.Combine(SC.StageDirectory.FullName, CurrentDir, FileName));
-											if (FileExistsInStagingArea)
-											{
-												// keep or overwrite
-											}
-											else if (FileName == "APKFileStamp.txt")
-											{
-												// keep it
-											}
-											else
-											{
-												// delete file from device
-												string FilePath = CurrentDir.Length == 0 ? FileName : (CurrentDir + "/" + FileName); // use / for Android target, no matter the development system
-												Logger.LogWarning("Deleting {FilePath} from device; not found in staging area", FilePath);
-												FilesToDeleteFromDevice.Add(FilePath);
-											}
-										}
-										// We ignore subdirs here as each will have its own "RemoteDir/CurrentDir/SubDir:" entry.
-									}
-								}
+								Logger.LogInformation("Deleting {EntryToDelete} from device; no longer in staging area", EntryToDelete);
 							}
-
-							// delete directories
-							foreach (var DirToDelete in DirsToDeleteFromDevice)
-							{
-								// if a whole tree is to be deleted, don't spend extra commands deleting its branches
-								int FinalSlash = DirToDelete.LastIndexOf('/');
-								string ParentDir = FinalSlash >= 0 ? DirToDelete.Substring(0, FinalSlash) : "";
-								bool ParentMarkedForDeletion = DirsToDeleteFromDevice.Contains(ParentDir);
-								if (!ParentMarkedForDeletion)
-								{
-									Logger.LogWarning("Deleting {DirToDelete} and its contents from device; not found in staging area", DirToDelete);
-									RunAdbCommand(Params, DeviceName, "shell rm -r " + RemoteDir + "/" + DirToDelete);
-								}
-							}
-
-							// delete loose files
-							if (FilesToDeleteFromDevice.Count > 0)
-							{
-								// delete all stray files with one command
-								Commandline = String.Format("shell cd {0}; rm ", RemoteDir);
-								RunAdbCommand(Params, DeviceName, Commandline + String.Join(" ", FilesToDeleteFromDevice));
-							}
+							// delete all obsolete files with one command; -f because the manifest may list files that are already gone
+							RunAdbCommand(Params, DeviceName, String.Format("shell cd {0}; rm -f ", RemoteDir) + String.Join(" ", EntriesToDelete.Select(Entry => "'" + Entry + "'")));
 						}
 					}
 				}
