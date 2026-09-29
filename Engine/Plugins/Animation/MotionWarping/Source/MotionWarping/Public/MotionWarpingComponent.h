@@ -223,6 +223,22 @@ public:
 	{
 		AddOrUpdateWarpTargetFromTransform(WarpTargetName, FTransform(TargetRotation, TargetLocation));
 	}
+	
+	/**
+	 * Create and adds or update a target associated with a specified name. 
+	 * Target transform is cached at the beginning of motion warping anim window, instead of when adding this target.
+	 * When operating in this mode, it is not valid to update the warp target after the warp window has started.
+	 * 
+	 * @param WarpTargetName Warp target identifier
+	 * @param Component Scene Component used to get the target transform
+	 * @param BoneName Optional bone or socket in the component used to get the target transform.
+	 * @param LocationOffsetDirection Direction of LocationOffset
+	 * @param LocationOffset Optional translation offset to apply to the transform we get from the component
+	 * @param RotationOffset Optional rotation offset to apply to the transform we get from the component
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
+	UE_EXPERIMENTAL(5.9, "AddOrUpdateWarpTargetFromComponentAtWarpWindowStart is experimental and may change in a future release.")
+	UE_API void AddOrUpdateWarpTargetFromComponentAtWarpWindowStart(FName WarpTargetName, const USceneComponent* Component, FName BoneName, EWarpTargetLocationOffsetDirection LocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, FVector LocationOffset = FVector::ZeroVector, FRotator RotationOffset = FRotator::ZeroRotator);
 
 	/** Removes the warp target associated with the specified key  */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")

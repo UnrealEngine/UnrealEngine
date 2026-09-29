@@ -253,6 +253,10 @@ struct FMotionWarpingTarget
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	TWeakObjectPtr<const AActor> AvatarActor;
 
+	/** If true, the target transform is resolved from Component/BoneName when the motion warping window becomes active, rather than when this target is registered. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Experimental)
+	bool bResolveAtWarpWindowStart = false;
+	
 	bool bCacheForwardOffset = false;
 	FVector CachedForwardOffset = FVector::ZeroVector;
 	FVector CachedRightOffset = FVector::ZeroVector;
@@ -267,7 +271,7 @@ struct FMotionWarpingTarget
 	FMotionWarpingTarget(const FName& InName, const FTransform& InTransform)
 		: Name(InName), Location(InTransform.GetLocation()), Rotation(InTransform.Rotator()), Component(nullptr), BoneName(NAME_None), bFollowComponent(false) {}
 
-	UE_API FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, EWarpTargetLocationOffsetDirection InLocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, const AActor* InAvatarActor = nullptr, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator);
+	UE_API FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, EWarpTargetLocationOffsetDirection InLocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, const AActor* InAvatarActor = nullptr, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator, bool bInbResolveAtWarpWindowStart = false);
 	
 	// @TODO: Deprecate this.
 	UE_API FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator);
@@ -283,13 +287,13 @@ struct FMotionWarpingTarget
 	inline bool operator==(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name == Name && Other.Location.Equals(Location) && Other.Rotation.Equals(Rotation) && Other.Component == Component && Other.BoneName == BoneName && Other.bFollowComponent == bFollowComponent && 
-			Other.LocationOffsetDirection == LocationOffsetDirection && Other.LocationOffset.Equals(LocationOffset) && Other.RotationOffset.Equals(RotationOffset) && Other.AvatarActor.Get() == AvatarActor.Get();
+			Other.LocationOffsetDirection == LocationOffsetDirection && Other.LocationOffset.Equals(LocationOffset) && Other.RotationOffset.Equals(RotationOffset) && Other.AvatarActor.Get() == AvatarActor.Get() && Other.bResolveAtWarpWindowStart == bResolveAtWarpWindowStart;
 	}
 
 	inline bool operator!=(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name != Name || !Other.Location.Equals(Location) || !Other.Rotation.Equals(Rotation) || Other.Component != Component || Other.BoneName != BoneName || Other.bFollowComponent != bFollowComponent || 
-			Other.LocationOffsetDirection != LocationOffsetDirection || !Other.LocationOffset.Equals(LocationOffset) || !Other.RotationOffset.Equals(RotationOffset) || Other.AvatarActor.Get() != AvatarActor.Get();
+			Other.LocationOffsetDirection != LocationOffsetDirection || !Other.LocationOffset.Equals(LocationOffset) || !Other.RotationOffset.Equals(RotationOffset) || Other.AvatarActor.Get() != AvatarActor.Get() || Other.bResolveAtWarpWindowStart != bResolveAtWarpWindowStart;
 	}
 
 	static UE_API FTransform GetTargetTransformFromComponent(const USceneComponent* Comp, const FName& BoneName);
@@ -477,6 +481,14 @@ protected:
 	UPROPERTY()
 	FTransform RootMotionRemainingAfterNotify = FTransform::Identity;
 
+	// If motion warping target is set to bResolveAtWarpWindowStart, this is a flag for the first frame of this warp window to cache the target transform
+	UPROPERTY(Transient)
+	bool bHasWindowStartWarpTargetTransform = false;
+	
+	// Cached transform of the target at the first frame of this warp window. Only cached if motion warping target is set to bResolveAtWarpWindowStart
+	UPROPERTY(Transient)
+	FTransform WindowStartWarpTargetTransform = FTransform::Identity;
+	
 	/** Cached of the offset from the warp target. Used to calculate the final target transform when a warp target is defined in the animation */
 	TOptional<FTransform> CachedOffsetFromWarpPoint;
 
@@ -496,6 +508,8 @@ struct FRootMotionModifier_WarpSwapState : public FRootMotionModifierSwapState
 	FQuat RotationOffset = FQuat::Identity;
 	bool bWarpingPaused = false;
 	bool bRootMotionPaused = false;
+	bool bHasWindowStartWarpTargetTransform = false;
+	FTransform WindowStartWarpTargetTransform = FTransform::Identity;
 };
 
 // URootMotionModifier_SimpleWarp. 

@@ -748,6 +748,27 @@ void UMotionWarpingComponent::AddOrUpdateWarpTarget(const FMotionWarpingTarget& 
 	}
 }
 
+void UMotionWarpingComponent::AddOrUpdateWarpTargetFromComponentAtWarpWindowStart(FName WarpTargetName, const USceneComponent* Component, FName BoneName, EWarpTargetLocationOffsetDirection LocationOffsetDirection, FVector LocationOffset, FRotator RotationOffset)
+{
+	if (!Component || WarpTargetName == NAME_None)
+	{
+		return;
+	}
+	
+	FMotionWarpingTarget WarpTarget(
+		WarpTargetName,
+		Component,
+		BoneName,
+		false,
+		LocationOffsetDirection,
+		GetOwner(),
+		LocationOffset,
+		RotationOffset,
+		true);
+	
+	AddOrUpdateWarpTarget(WarpTarget);
+}
+
 int32 UMotionWarpingComponent::RemoveWarpTarget(FName WarpTargetName)
 {
 	const int32 NumRemoved = WarpTargets.RemoveAll([&WarpTargetName](const FMotionWarpingTarget& WarpTarget) { return WarpTarget.Name == WarpTargetName; });
