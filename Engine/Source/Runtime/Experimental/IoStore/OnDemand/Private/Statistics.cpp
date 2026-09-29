@@ -2063,19 +2063,26 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 #define UE_TRACK_DELTA(Name, Value) TEXT(Name), GDeltaTracking.Get(UE_DELTA_KEY(0), Value)
 		const float CacheUsagePercent = GCacheMaxBytes > 0 ? 100.f * (float(GCacheCachedBytes.Get()) / float(GCacheMaxBytes)) : 0.f;
 
+		// Percentage of IAS reads (http gets + cache gets) that were served by the cache
+		const int64 CacheGetCount = GDeltaTracking.Get(UE_DELTA_KEY(0), GCacheGetCount.Get());
+		const int64 HttpGetCount = GDeltaTracking.Get(UE_DELTA_KEY(0), GHttpGetCount[(uint8)EHttpRequestType::Streaming].Get());
+		const int64 TotalGetCount = CacheGetCount + HttpGetCount;
+		const float CacheHitPercent = TotalGetCount > 0 ? 100.0f * (float(CacheGetCount) / float(TotalGetCount)) : 0.0f;
+
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 
 			, TEXT("IasCacheEnabled"), BackendStatus.IsCacheEnabled()
 
 			, UE_TRACK_DELTA("IasCacheErrorCount", GCacheErrorCount.Get())
 			, UE_TRACK_DELTA("IasCacheDecodeErrors", GCacheDecodeErrorCount.Get())
-			, UE_TRACK_DELTA("IasCacheGetCount", GCacheGetCount.Get())
+			, TEXT("IasCacheGetCount"), CacheGetCount
 			, UE_TRACK_DELTA("IasCachePutCount", GCachePutCount.Get())
 
 			, TEXT("IasCacheCachedBytes"), GCacheCachedBytes.Get()
 			, TEXT("IasCacheCachedEntries"), GCacheCachedEntries.Get()
 			, TEXT("IasCacheMaxBytes"), GCacheMaxBytes
 			, TEXT("IasCacheUsagePercent"), CacheUsagePercent
+			, TEXT("IasCacheHitPercent"), CacheHitPercent
 
 			, UE_TRACK_DELTA("IasCacheJournalWriteCount", GCacheJournalWriteCount.Get())
 			, UE_TRACK_DELTA("IasCacheJournalWriteBytes", GCacheJournalWriteBytes.Get())
@@ -2163,12 +2170,17 @@ private:
 		{
 			const float CacheUsagePercent = GCacheMaxBytes > 0 ? 100.f * (float(GCacheCachedBytes.Get()) / float(GCacheMaxBytes)) : 0.f;
 
+			/** Percentage of IAS reads (http gets + cache gets) that were served by the cache */
+			const int64 TotalGetCount = Cache.GetCount.GetValue() + Http.GetCount.GetValue();
+			const float CacheHitPercent = TotalGetCount > 0 ? 100.0f * (float(Cache.GetCount.GetValue()) / float(TotalGetCount)) : 0.0f;
+
 			AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 
 				, TEXT("IasCacheEnabled"), this->BackendStatus.IsCacheEnabled()
 				, TEXT("IasCacheMaxBytes"), GCacheMaxBytes
 				, TEXT("IasCacheCachedBytes"), GCacheCachedBytes.Get()
 				, TEXT("IasCacheUsagePercent"), CacheUsagePercent
+				, TEXT("IasCacheHitPercent"), CacheHitPercent
 
 				, TEXT("IasCacheErrorCount"), Cache.ErrorCount.GetValue()
 				, TEXT("IasCacheDecodeErrorCount"), Cache.DecodeErrorCount.GetValue()
