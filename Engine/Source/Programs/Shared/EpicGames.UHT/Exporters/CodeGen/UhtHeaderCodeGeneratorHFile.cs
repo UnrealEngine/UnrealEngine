@@ -49,51 +49,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
-				StringComparerUE compareUE = StringComparerUE.OrdinalIgnoreCase;
-				if (HeaderFile.References.ForwardDeclarations.Count > 0)
-				{
-					UhtField[] sorted = [.. HeaderFile.References.ForwardDeclarations];
-					Array.Sort(sorted, (x, y) =>
-					{
-
-						int compare;
-						compare = compareUE.Compare(x.Namespace.FullSourceName, y.Namespace.FullSourceName);
-						if (compare != 0)
-						{
-							return compare;
-						}
-
-						compare = compareUE.Compare(x.EngineClassName, y.EngineClassName);
-						if (compare != 0)
-						{
-							return compare;
-						}
-
-						return compareUE.Compare(x.SourceName, y.SourceName);
-					});
-
-					for (int index = 0; index < sorted.Length;)
-					{
-						UhtNamespace namespaceObj = sorted[index].Namespace;
-						namespaceObj.AppendMultipleLines(builder, (builder) =>
-						{
-							for (; index < sorted.Length && sorted[index].Namespace == namespaceObj; index++)
-							{
-								builder.AppendForwardDeclaration(sorted[index]).Append("\r\n");
-							}
-						});
-					}
-				}
-				if (HeaderFile.References.ForwardDeclarationStrings.Count > 0)
-				{
-					string[] sorted = [.. HeaderFile.References.ForwardDeclarationStrings];
-					Array.Sort(sorted, StringComparerUE.OrdinalIgnoreCase);
-					builder.Append("\r\n");
-					foreach (string forwardDeclaration in sorted)
-					{
-						builder.Append(forwardDeclaration).Append("\r\n");
-					}
-				}
+				builder.AppendHFileReferences(HeaderFile.References);
 
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{

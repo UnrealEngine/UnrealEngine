@@ -45,100 +45,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(RequiredCPPIncludes);
 				AppendIncludes(builder);
 				builder.Append("\r\n");
-				builder.Append(DisableDeprecationWarnings).Append("\r\n");
+				builder.Append($"{DisableDeprecationWarnings}\r\n");
 				builder.AppendCompiledInObjectFormatGuard(Session);
 
 				builder.Append("\r\n");
-				string cleanFileName = HeaderFile.FileNameWithoutExtension.Replace('.', '_');
-				builder.Append("void EmptyLinkFunctionForGeneratedCode").Append(cleanFileName).Append("() {}\r\n");
+				builder.Append($"void EmptyLinkFunctionForGeneratedCode{HeaderFile.FileNameWithoutExtension.Replace('.', '_')}() {{}}\r\n");
 
-				if (!HeaderFile.References.Declaration.IsEmpty)
-				{
-					using UhtCodeBlockComment blockComment = new(builder, "Forward Declarations");
-					builder.AppendConstInitBlock(Session, () =>
-					{
-						foreach (UhtPackage package in HeaderFile.Module.Packages.OrderBy(x => x.SourceName))
-						{
-							builder.Append($"{package.ConstInitExternalDecl}\r\n");
-						}
-
-						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.Declaration.SortedReferences)
-						{
-							builder.Append($"{pair.Object.ConstInitExternalDecl}\r\n");
-						}
-					});
-				}
-
-				if (!HeaderFile.References.ExternalObjects.IsEmpty)
-				{
-					using UhtCodeBlockComment blockComment = new(builder, "Cross Module References");
-					builder.AppendConstInitBlock(Session, () =>
-					{
-						builder.AppendLine("// Cross-module objects can only be linked directly in monolithic builds");
-						builder.AppendLine("#if IS_MONOLITHIC");
-						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.SortedReferences)
-						{
-							builder.Append($"{pair.Object.ConstInitExternalDecl}\r\n");
-						}
-						builder.AppendLine("#endif // IS_MONOLITHIC");
-					});
-
-					builder.AppendParamsBlock(Session, () =>
-					{
-						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Registered))
-						{
-							builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
-						}
-
-						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Unregistered))
-						{
-							builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
-						}
-					});
-				}
-
-				if (!HeaderFile.References.InternalObjects.IsEmpty)
-				{
-					using UhtCodeBlockComment blockComment = new(builder, "Same Module References");
-					builder.AppendConstInitBlock(Session, () =>
-					{
-						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.SortedReferences)
-						{
-							if (pair.Object is UhtPartial)
-							{
-								continue;
-							}
-							builder.Append($"{pair.Object.ConstInitExternalDecl}\r\n");
-						}
-					});
-
-					builder.AppendParamsBlock(Session, () =>
-					{
-						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Registered))
-						{
-							builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
-						}
-
-						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Unregistered))
-						{
-							builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
-						}
-					});
-				}
-
-				if (headerInfo.Headers.VerseCodeGen)
-				{
-					// Verse registration
-					if (Module.Module.HasVerse)
-					{
-						builder.AppendLine($$"""
-							namespace {{Module.VniModuleStatics}}
-							{
-								extern const FVniPackageDesc {{Module.VniPackageDesc}};
-							}
-							""");
-					}
-				}
+				builder.AppendCppFileReferences(Session, Module, headerInfo.Headers, HeaderFile.References);
 
 				int generatedBodyStart = builder.Length;
 
