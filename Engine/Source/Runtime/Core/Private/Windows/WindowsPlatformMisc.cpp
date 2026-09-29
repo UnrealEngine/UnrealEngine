@@ -80,6 +80,7 @@ THIRD_PARTY_INCLUDES_END
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "wbemuuid.lib")
 
+#include <atomic>
 #include <fcntl.h>
 #include <io.h>
 
@@ -1152,10 +1153,53 @@ void FWindowsPlatformMisc::PlatformInit()
 	StartNetworkConnectionMonitoring();
 }
 
+static constinit class FConsoleOutputCodePageRestorer
+{
+public:
+	/** Restores the console output code page on exit paths that do not reach PlatformTearDown. */
+	~FConsoleOutputCodePageRestorer()
+	{
+		RestoreConsoleOutputCodePage();
+	}
+
+	/** Sets the console output code page to UTF-8 if it was not previously set. */
+	void SetConsoleOutputCodePage()
+	{
+		// Unicode support requires the UTF-8 code page and the use of printf.
+		// Note that this impacts stdout whether or not a console is attached.
+		if (const UINT CodePage = GetConsoleOutputCP(); CodePage != 0 && CodePage != CP_UTF8)
+		{
+			if (SetConsoleOutputCP(CP_UTF8))
+			{
+				CodePageToRestore.store(CodePage, std::memory_order_relaxed);
+			}
+		}
+	}
+
+	/** Restores the console output code page that was replaced by SetConsoleOutputCodePage(). */
+	void RestoreConsoleOutputCodePage()
+	{
+		if (const UINT CodePage = CodePageToRestore.exchange(0, std::memory_order_relaxed))
+		{
+			// Leave the code page alone if it changed since SetConsoleOutputCodePage().
+			// It is a property of the console and may be changed by other attached processes.
+			if (GetConsoleOutputCP() == CP_UTF8)
+			{
+				SetConsoleOutputCP(CodePage);
+			}
+		}
+	}
+
+private:
+	/** Console output code page to restore at exit, or 0 if SetConsoleOutputCodePage() did not change it. */
+	std::atomic<UINT> CodePageToRestore = 0;
+} GConsoleOutputCodePageRestorer;
+
 void FWindowsPlatformMisc::PlatformTearDown()
 {
 	// StopNetworkConnectionMonitoring is now called via FCoreDelegates::OnEnginePreExit as this function is called too late in the exit sequence
 	FPlatformProcess::CeaseBeingFirstInstance();
+	GConsoleOutputCodePageRestorer.RestoreConsoleOutputCodePage();
 }
 
 /**
@@ -1218,6 +1262,7 @@ static BOOL WINAPI ConsoleCtrlHandler(DWORD CtrlType)
 	// result in deadlocks and/or asserts as each DLL's atexit() is processed. So
 	// let's hard terminate the process. 0xc000013a is what Windows' default handler
 	// would normally pass to ExitProcess() and how ExitProc() terminates threads.
+	GConsoleOutputCodePageRestorer.RestoreConsoleOutputCodePage();
 	TerminateProcess(GetCurrentProcess(), 0xc000013au);
 	return false;
 }
@@ -1472,9 +1517,7 @@ bool FWindowsPlatformMisc::IsRemoteSession()
 
 void FWindowsPlatformMisc::SetUTF8Output()
 {
-	// Unicode support requires the UTF-8 code page and the use of printf.
-	// Note that this impacts stdout whether or not a console is attached.
-	SetConsoleOutputCP(CP_UTF8);
+	GConsoleOutputCodePageRestorer.SetConsoleOutputCodePage();
 }
 
 void FWindowsPlatformMisc::LocalPrint(const TCHAR* Message)
@@ -1532,6 +1575,7 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 #if ENABLE_PGO_PROFILE && !defined(__clang__) && !defined(__INTEL_LLVM_COMPILER)
 	// save current PGO profiling data and terminate immediately
 	PGO_WriteFile();
+	GConsoleOutputCodePageRestorer.RestoreConsoleOutputCodePage();
 	TerminateProcess(GetCurrentProcess(), 0);
 	return;
 #else
@@ -1556,7 +1600,9 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 		{
 			GLog->Flush();
 		}
-	
+
+		GConsoleOutputCodePageRestorer.RestoreConsoleOutputCodePage();
+
 		if (UE::Core::Private::CVarWindowsRaiseExceptionsOnFaultTermination->GetBool())
 		{
 			if (ReturnCode != 0)
