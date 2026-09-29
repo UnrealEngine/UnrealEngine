@@ -30,9 +30,10 @@ namespace UE::ParkingLot::Private
 enum class EExecutingFunction : uint8
 {
 	None = 0,
-	BeforeWait = 1,
-	CanWait = 2,
-	OnWakeState = 3,
+	WaitOnEvent = 1,
+	BeforeWait = 2,
+	CanWait = 3,
+	OnWakeState = 4,
 };
 
 const TCHAR* LexToString(EExecutingFunction Function)
@@ -41,6 +42,7 @@ const TCHAR* LexToString(EExecutingFunction Function)
 	{
 	default:
 	case EExecutingFunction::None: return TEXT("None");
+	case EExecutingFunction::WaitOnEvent: return TEXT("WaitOnEvent");
 	case EExecutingFunction::BeforeWait: return TEXT("BeforeWait");
 	case EExecutingFunction::CanWait: return TEXT("CanWait");
 	case EExecutingFunction::OnWakeState: return TEXT("OnWakeState");
@@ -781,7 +783,10 @@ FWaitState Wait(const void* Address, bool (*CanWait)(void*), void* CanWaitContex
 	}
 
 	// Wait until the thread has been dequeued.
-	Self->Event.Wait();
+	{
+		TGuardValue GuardActive(ParkingLotExecutingFunction, EExecutingFunction::WaitOnEvent);
+		Self->Event.Wait();
+	}
 
 	// WaitAddress is reset when the thread is dequeued.
 	checkSlow(!Self->WaitAddress.load(std::memory_order_relaxed));
@@ -840,7 +845,10 @@ static FWaitState TimedWait(
 	}
 
 	// Wait until the timeout or until the thread has been dequeued.
-	WaitOnEvent(WaitOnEventContext, Self->Event);
+	{
+		TGuardValue GuardActive(ParkingLotExecutingFunction, EExecutingFunction::WaitOnEvent);
+		WaitOnEvent(WaitOnEventContext, Self->Event);
+	}
 
 	// WaitAddress is reset when the thread is dequeued.
 	if (!Self->WaitAddress.load(std::memory_order_relaxed))
@@ -872,7 +880,10 @@ static FWaitState TimedWait(
 	// has finished waking this thread by setting its wait address to null.
 	if (!bDequeued)
 	{
-		Self->Event.Wait();
+		{
+			TGuardValue GuardActive(ParkingLotExecutingFunction, EExecutingFunction::WaitOnEvent);
+			Self->Event.Wait();
+		}
 		State.bDidWake = true;
 		State.WakeToken = Self->WakeToken;
 		Self->WakeToken = 0;
