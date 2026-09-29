@@ -76,12 +76,15 @@ public:
 	UE_API virtual FText GetMenuCategory() const override;
 	UE_API virtual void GetRedirectPinNames(const UEdGraphPin& Pin, TArray<FString>& RedirectPinNames) const override;
 	UE_API virtual ERedirectType DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex) const override;
+	UE_API virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
 	// End of UK2Node interface
 
 	/** Returns the primary function that this node will call */
 	UE_API UFunction* GetFactoryFunction() const;
 
 protected:
+	UE_API virtual UEdGraphPin* GetExecPinForAutowiring(const UEdGraphPin* FromPin) const override;
+
 	/**
 	 * If a the DefaultToSelf pin exists then it needs an actual connection to get properly casted
 	 * during compilation.

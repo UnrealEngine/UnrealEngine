@@ -28,6 +28,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "Kismet2/WildcardNodeUtils.h"
 #include "KismetCompiler.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -234,6 +235,44 @@ void UK2Node_BaseAsyncTask::AllocateDefaultPins()
 
 
 	Super::AllocateDefaultPins();
+}
+
+UEdGraphPin* UK2Node_BaseAsyncTask::GetExecPinForAutowiring(const UEdGraphPin* FromPin) const
+{
+	// Then fires when the factory call returns, so only the proxy and the factory's out params hold values there.
+	// Every other output is assigned by a delegate handler, and output pins only exist for the first delegate's signature.
+	while (FromPin->ParentPin)
+	{
+		FromPin = FromPin->ParentPin;
+	}
+
+	if (FromPin->PinName == FBaseAsyncTaskHelper::GetAsyncTaskProxyName())
+	{
+		return GetThenPin();
+	}
+
+	if (const UFunction* FactoryFunction = GetFactoryFunction())
+	{
+		const FProperty* Param = FactoryFunction->FindPropertyByName(FromPin->PinName);
+		if (Param && Param->HasAnyPropertyFlags(CPF_OutParm) && !Param->HasAnyPropertyFlags(CPF_ReferenceParm | CPF_ReturnParm))
+		{
+			return GetThenPin();
+		}
+	}
+
+	TFieldIterator<FMulticastDelegateProperty> FirstDelegate(ProxyClass);
+	return FirstDelegate ? FindPin(FirstDelegate->GetFName(), EGPD_Output) : Super::GetExecPinForAutowiring(FromPin);
+}
+
+bool UK2Node_BaseAsyncTask::IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const
+{
+	// A wildcard output here is a payload that resolves to a data type, so it must never be wired into an exec pin
+	if (FWildcardNodeUtils::IsWildcardPin(MyPin) && OtherPin && UEdGraphSchema_K2::IsExecPin(*OtherPin))
+	{
+		OutReason = LOCTEXT("WildcardExecConnectionDisallowed", "Cannot connect with Exec pin.").ToString();
+		return true;
+	}
+	return Super::IsConnectionDisallowed(MyPin, OtherPin, OutReason);
 }
 
 const FName UK2Node_BaseAsyncTask::FBaseAsyncTaskHelper::GetAsyncTaskProxyName()
