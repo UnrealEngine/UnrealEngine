@@ -12,6 +12,7 @@
 #include "Injection/GraphInstanceInjectionComponent.h"
 #include "TraitCore/TraitEventList.h"
 #include "Injection/AnimNextModuleInjectionComponent.h"
+#include "Injection/InjectionEvents.h"
 #include "Graph/UAFAnimGraphTrace.h"
 #include "Factory/AnimGraphFactory.h"
 #include "UAFLogging.h"
@@ -123,6 +124,21 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	{
 		UE::TReadScopeLock ReadLock(ModuleInstance.EventListLock);
 		InputEventList = ModuleInstance.InputEventList;
+	}
+
+	// FInjectionRequest::Inject() on the game thread can push inject events after RaiseTraitEvents already ran on the worker thread,
+	// leaving them without a serial number. Assign one now, before traversal reaches FInjectionSiteTrait::OnInjectEvent.
+	if (FAnimNextModuleInjectionComponent* InjectionComponent = ModuleInstance.TryGetComponent<FAnimNextModuleInjectionComponent>())
+	{
+		FUAFModuleInstanceComponent* InjectionComponentBase = InjectionComponent;
+		for (const FAnimNextTraitEventPtr& InputEvent : InputEventList)
+		{
+			if (FInjection_InjectEvent* InjectEvent = InputEvent->AsType<FInjection_InjectEvent>();
+				InjectEvent != nullptr && InjectEvent->IsValid() && !InjectEvent->IsHandled() && InjectEvent->SerialNumber == 0)
+			{
+				InjectionComponentBase->OnTraitEvent(*InputEvent);
+			}
+		}
 	}
 
 	// Track how many input events we started with, we'll append the new ones
