@@ -204,6 +204,15 @@ struct FMoverInputCmdContext
 		InputCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
 	}
 
+	// UScriptStruct-level NetSerialize (TStructOpsTypeTraits::WithNetSerializer), so property replication systems
+	// serialize the non-reflected InputCollection contents instead of walking UPROPERTYs.
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+	{
+		NetSerialize(FNetSerializeParams(Ar, Map));
+		bOutSuccess = !Ar.IsError();
+		return true;
+	}
+
 	void ToString(FAnsiStringBuilderBase& Out) const
 	{
 		InputCollection.ToString(Out);
@@ -220,6 +229,14 @@ struct FMoverInputCmdContext
 	}
 };
 
+template<>
+struct TStructOpsTypeTraits<FMoverInputCmdContext> : public TStructOpsTypeTraitsBase2<FMoverInputCmdContext>
+{
+	enum
+	{
+		WithNetSerializer = true,
+	};
+};
 
 /** State we are evolving frame to frame and keeping in sync (frequently changing). It is composed of a collection of typed structs 
  *  that can be customized per project. Mover actors are required to have FMoverDefaultSyncState as one of these structs.
@@ -278,6 +295,15 @@ public:
 		SyncStateCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
 	}
 
+	// UScriptStruct-level NetSerialize (TStructOpsTypeTraits::WithNetSerializer), so property replication systems
+	// serialize the non-reflected group and collection contents instead of walking UPROPERTYs.
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+	{
+		NetSerialize(FNetSerializeParams(Ar, Map));
+		bOutSuccess = !Ar.IsError();
+		return true;
+	}
+
 	void ToString(FAnsiStringBuilderBase& Out) const
 	{
 		Out.Appendf("MovementMode: %s\n", TCHAR_TO_ANSI(*MovementMode.ToString()));
@@ -316,8 +342,17 @@ public:
 	}
 };
 
-/** 
- *  Double Buffer struct for various Mover data. 
+template<>
+struct TStructOpsTypeTraits<FMoverSyncState> : public TStructOpsTypeTraitsBase2<FMoverSyncState>
+{
+	enum
+	{
+		WithNetSerializer = true,
+	};
+};
+
+/**
+ *  Double Buffer struct for various Mover data.
  */
 template<typename T>
 struct FMoverDoubleBuffer
@@ -372,6 +407,15 @@ public:
 		AuxStateCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
 	}
 
+	// UScriptStruct-level NetSerialize (TStructOpsTypeTraits::WithNetSerializer), so property replication systems
+	// serialize the collection contents instead of walking UPROPERTYs.
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+	{
+		NetSerialize(FNetSerializeParams(Ar, Map));
+		bOutSuccess = !Ar.IsError();
+		return true;
+	}
+
 	void ToString(FAnsiStringBuilderBase& Out) const
 	{
 		AuxStateCollection.ToString(Out);
@@ -386,6 +430,14 @@ public:
 	FMoverDataCollection AuxStateCollection;
 };
 
+template<>
+struct TStructOpsTypeTraits<FMoverAuxStateContext> : public TStructOpsTypeTraitsBase2<FMoverAuxStateContext>
+{
+	enum
+	{
+		WithNetSerializer = true,
+	};
+};
 
 /**
  * Contains all state data for the start of a simulation tick
