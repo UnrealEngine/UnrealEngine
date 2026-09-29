@@ -538,20 +538,19 @@ void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 					.IsChecked_Lambda([this]()
 					{
 						TSharedPtr<FUserAnnotationStore> Store = WeakAnnotationStore.Pin();
-						if (!Store.IsValid() || Store->GetAllAnnotations().Num() == 0)
+						if (!Store.IsValid()) { return ECheckBoxState::Unchecked; }
+						// Reflects the filtered rows: every annotation when no search text is active.
+						int32 NumRows = 0;
+						int32 NumVisible = 0;
+						for (const TSharedPtr<FUserAnnotation>& Item : FilteredAnnotations)
 						{
-							return ECheckBoxState::Unchecked;
+							if (!Item.IsValid()) { continue; }
+							++NumRows;
+							if (Item->bVisible) { ++NumVisible; }
 						}
-						bool bAllVisible = true;
-						bool bAnyVisible = false;
-						for (const FUserAnnotation& Annotation : Store->GetAllAnnotations())
-						{
-							if (Annotation.bVisible) { bAnyVisible = true; }
-							else { bAllVisible = false; }
-						}
-						if (bAllVisible) { return ECheckBoxState::Checked; }
-						if (bAnyVisible) { return ECheckBoxState::Undetermined; }
-						return ECheckBoxState::Unchecked;
+						if (NumVisible == 0) { return ECheckBoxState::Unchecked; }
+						if (NumVisible == NumRows) { return ECheckBoxState::Checked; }
+						return ECheckBoxState::Undetermined;
 					})
 					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
 					{
@@ -561,10 +560,17 @@ void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 							return;
 						}
 						const bool bNewVisible = (NewState == ECheckBoxState::Checked);
+						// Acts on the filtered rows, matching the header state above.
+						TSet<FGuid> FilteredIds;
+						FilteredIds.Reserve(FilteredAnnotations.Num());
+						for (const TSharedPtr<FUserAnnotation>& Item : FilteredAnnotations)
+						{
+							if (Item.IsValid()) { FilteredIds.Add(Item->Id); }
+						}
 						bool bAnyFailed = false;
 						for (const FUserAnnotation& Annotation : Store->GetAllAnnotations())
 						{
-							if (Annotation.bVisible != bNewVisible)
+							if (Annotation.bVisible != bNewVisible && FilteredIds.Contains(Annotation.Id))
 							{
 								FUserAnnotation Updated = Annotation;
 								Updated.bVisible = bNewVisible;
