@@ -12,7 +12,7 @@
 /**
  * Emits each particle as a 3D Gaussian, rendered by the Gaussian Splat plugin. Each particle contributes a flat color.
  */
-UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Splat Renderer", Experimental))
+UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Splat Renderer", Experimental, Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"))
 class UNiagaraSplatRendererProperties : public UNiagaraRendererProperties
 {
 public:
