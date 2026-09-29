@@ -18,6 +18,7 @@
 #include "ZenServiceInstanceManager.h"
 #include "SMessageDialog.h"
 #include "StandaloneRenderer.h"
+#include "SZenBenchmarks.h"
 #include "SZenCacheStatistics.h"
 #include "SZenCidStoreStatistics.h"
 #include "SZenProjectStatistics.h"
@@ -91,6 +92,7 @@ class FZenDashboardApp
 	TSharedPtr<UE::Zen::FServiceInstanceManager> ServiceInstanceManager;
 	TArray<FSimpleDelegate> MainThreadTasks;
 	TSharedPtr<SZenWorkspaces> ZenWorkspacesWidget;
+	TWeakPtr<SWindow> BenchmarksWindow;
 
 	std::atomic<bool> bLatentExclusiveOperationActive = false;
 
@@ -260,6 +262,31 @@ class FZenDashboardApp
 #else
 		// TODO: Need to get the equivalent for linux/mac
 #endif
+	}
+
+	void OpenBenchmarks()
+	{
+		if (TSharedPtr<SWindow> ExistingWindow = BenchmarksWindow.Pin())
+		{
+			ExistingWindow->BringToFront();
+			return;
+		}
+
+		TSharedRef<SWindow> NewWindow = SNew(SWindow)
+			.Title(LOCTEXT("OpenBenchmarksTitle", "Benchmarks"))
+			.ClientSize(FVector2D(900.0f, 640.0f))
+			.SizingRule(ESizingRule::UserSized)
+			.SupportsMaximize(true)
+			.SupportsMinimize(false)
+			.HasCloseButton(true)
+			[
+				SNew(SZenBenchmarks)
+				.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+				.DefaultDiskPath(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Benchmark")))
+			];
+
+		BenchmarksWindow = NewWindow;
+		Slate.AddWindowAsNativeChild(NewWindow, Window.ToSharedRef());
 	}
 
 	void RunGC()
@@ -464,6 +491,17 @@ class FZenDashboardApp
 				NAME_None,
 				EUserInterfaceActionType::Button
 			);
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("OpenBenchmarks", "Open benchmarks"),
+				LOCTEXT("OpenBenchmarks_ToolTip", "Runs the zen utility's network and disk benchmarks and shows their output"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &FZenDashboardApp::OpenBenchmarks),
+					FCanExecuteAction()
+				),
+				NAME_None,
+				EUserInterfaceActionType::Button
+			);
 		}
 		MenuBuilder.EndSection();
 
@@ -626,6 +664,9 @@ public:
 
 		// Make sure the window is hidden, because it might take a while for the background thread to finish.
 		Window->HideWindow();
+
+		// A shared Zen host lookup started by the benchmarks window may still be probing; it must finish before the modules it uses are torn down.
+		SZenBenchmarks::WaitForPendingWork();
 	}
 
 private:

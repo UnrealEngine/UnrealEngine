@@ -21,6 +21,7 @@
 #include "SBuildSelection.h"
 #include "SBuildLogin.h"
 #include "SLoginDiagnostics.h"
+#include "SZenBenchmarks.h"
 #include "SMessageDialog.h"
 #include "StandaloneRenderer.h"
 #include "BuildStorageToolStyle.h"
@@ -362,6 +363,36 @@ class FBuildStorageToolApp
 		FSlateApplication::Get().AddWindowAsNativeChild(DiagnosticsWindow, Window.ToSharedRef());
 	}
 
+	void OpenBenchmarks()
+	{
+		if (TSharedPtr<SWindow> ExistingWindow = BenchmarksWindow.Pin())
+		{
+			ExistingWindow->BringToFront();
+			return;
+		}
+
+		TSharedRef<SWindow> NewWindow = SNew(SWindow)
+			.Title(LOCTEXT("OpenBenchmarksTitle", "Benchmarks"))
+			.ClientSize(FVector2D(900.0f, 640.0f))
+			.SizingRule(ESizingRule::UserSized)
+			.SupportsMaximize(true)
+			.SupportsMinimize(false)
+			.HasCloseButton(true)
+			[
+				SNew(SZenBenchmarks)
+				.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+				.CloudServiceHost_Lambda([this]()
+				{
+					TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstanceManager->GetBuildServiceInstance();
+					return ServiceInstance.IsValid() ? FString(ServiceInstance->GetEffectiveDomain()) : FString();
+				})
+				.DefaultDiskPath(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Benchmark")))
+			];
+
+		BenchmarksWindow = NewWindow;
+		FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, Window.ToSharedRef());
+	}
+
 	TSharedRef< SWidget > MakeMainMenu()
 	{
 		FMenuBarBuilder MenuBuilder( CommandList );
@@ -486,6 +517,17 @@ class FBuildStorageToolApp
 					FSlateIcon(),
 					FUIAction(
 						FExecuteAction::CreateRaw( this, &FBuildStorageToolApp::OpenLoginDiagnostics )
+					),
+					NAME_None,
+					EUserInterfaceActionType::Button
+				);
+
+		MenuBuilder.AddMenuEntry(
+					LOCTEXT("OpenBenchmarks", "Open Benchmarks"),
+					LOCTEXT("OpenBenchmarks_ToolTip", "Opens the Benchmarks window, which measures network latency and throughput or local disk performance using the zen utility"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateRaw( this, &FBuildStorageToolApp::OpenBenchmarks )
 					),
 					NAME_None,
 					EUserInterfaceActionType::Button
@@ -1052,6 +1094,8 @@ public:
 		// A sign-in started from the Login Diagnostics window may still be waiting on the user's browser (bounded, since that
 		// window signs in with a time limit), and it is using DesktopPlatform and GWarn, both torn down once we return.
 		SLoginDiagnostics::WaitForPendingSignIn();
+		// Likewise for the Benchmarks window's host-resolution task; its benchmark processes are cancelled when Slate destroys the window.
+		SZenBenchmarks::WaitForPendingWork();
 	}
 
 private:
@@ -1173,6 +1217,7 @@ private:
 	FSlateApplication& Slate;
 	TSharedPtr<SWindow> Window;
 	TWeakPtr<SWindow> LoginDiagnosticsWindow;
+	TWeakPtr<SWindow> BenchmarksWindow;
 	TSharedPtr<SNotificationItem> CompileNotification;
 	TSharedPtr<UE::Zen::FServiceInstanceManager> ZenServiceInstanceManager;
 	TSharedPtr<UE::Zen::Build::FServiceInstanceManager> BuildServiceInstanceManager;

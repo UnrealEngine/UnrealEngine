@@ -14,6 +14,7 @@ public class StorageServerWidgets : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DesktopPlatform",
+				"DevHttp",
 				"InputCore",
 				"Json",
 				"Projects",	
