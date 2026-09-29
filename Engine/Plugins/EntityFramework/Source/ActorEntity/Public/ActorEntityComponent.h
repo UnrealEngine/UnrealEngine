@@ -87,6 +87,13 @@ public:
 
 	ACTORENTITY_API verse::entity* GetRootEntity() const;
 	ACTORENTITY_API void SetRootEntity(TNotNull<verse::entity*> Entity);
+
+	/**
+	 * Returns true if the root entity was provided through SetRootEntity (e.g. an entity that spawned this actor)
+	 * rather than created by the interop.
+	 */
+	ACTORENTITY_API bool HasExternalRootEntity() const;
+
 	verse::entity* GetEntityForComponent(const USceneComponent* Component) const;
 
 	USceneComponent* GetComponentForEntity(const verse::entity* Entity) const;
@@ -113,9 +120,13 @@ private:
 	bool HasAuthority() const;
 	void OnEntityReplicatedAdd(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object);
 
+	// Declared before EntityMappingArray so clients receive it before the root mapping creates and binds the bridges.
+	UPROPERTY(Replicated)
+	bool bHasExternalRootEntity = false;
+
 	UPROPERTY(Replicated)
 	FActorEntityMappingArray EntityMappingArray;
-	
+
 	UPROPERTY(Replicated)
 	bool bRemoveEntityOnDestruction = true;
 

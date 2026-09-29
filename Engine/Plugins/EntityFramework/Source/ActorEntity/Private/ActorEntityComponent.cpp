@@ -411,6 +411,13 @@ verse::entity* UActorEntityComponent::GetRootEntity() const
 void UActorEntityComponent::SetRootEntity(TNotNull<verse::entity*> Entity)
 {
 	RootEntity = Entity;
+	bHasExternalRootEntity = true;
+	MARK_PROPERTY_DIRTY_FROM_NAME(UActorEntityComponent, bHasExternalRootEntity, this);
+}
+
+bool UActorEntityComponent::HasExternalRootEntity() const
+{
+	return bHasExternalRootEntity;
 }
 
 verse::entity* UActorEntityComponent::GetEntityForComponent(const USceneComponent* Component) const
@@ -531,6 +538,7 @@ void UActorEntityComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	FDoRepLifetimeParams SharedParams;
 	SharedParams.bIsPushBased = true;
 
+	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bHasExternalRootEntity, SharedParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, EntityMappingArray, SharedParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bRemoveEntityOnDestruction, SharedParams);
 }
