@@ -399,7 +399,6 @@ SAnimationEditorViewportTabBody::SAnimationEditorViewportTabBody()
 	, SelectedTurnTableMode(EPersonaTurnTableMode::Stopped)
 	, SectionsDisplayMode(ESectionDisplayMode::None)
 {
-	CreatePinnedCommands();
 }
 
 bool SAnimationEditorViewportTabBody::CanUseGizmos() const
@@ -720,6 +719,8 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 	OnGetViewportText = InArgs._OnGetViewportText;
 	ContextName = InArgs._ContextName;
 	TimelineDelegates = InArgs._TimelineDelegates;
+
+	CreatePinnedCommands();
 
 	// register delegates for change notifications
 	InPreviewScene->RegisterOnAnimChanged(FOnAnimChanged::CreateSP(this, &SAnimationEditorViewportTabBody::AnimChanged));
@@ -1377,9 +1378,20 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		TSharedPtr<FUICommandList> ToolkitCommandList =
 			ConstCastSharedRef<FUICommandList>(AssetEditorToolkit->GetToolkitCommands());
 		ToolkitCommandList->Append(UICommandList->AsShared());
+
+		// Pinning finds the editor's own commands through the toolkit list, so it is needed to restore them
+		PinnedCommands->BindCommandList(ToolkitCommandList.ToSharedRef());
 	}
 
 	PinnedCommands->BindCommandList(UICommandList.ToSharedRef());
+
+	if (ViewportWidget.IsValid())
+	{
+		if (const TSharedPtr<FUICommandList>& ViewportCommandList = ViewportWidget->GetCommandList())
+		{
+			PinnedCommands->BindCommandList(ViewportCommandList.ToSharedRef());
+		}
+	}
 
 	if (TSharedPtr<FAnimationEditorPreviewScene> AnimationEditorPreviewScene = PreviewScenePtr.Pin())
 	{
@@ -2455,6 +2467,9 @@ void SAnimationEditorViewportTabBody::CreatePinnedCommands()
 	PinnedCommands =
 		PinnedCommandListModule.CreatePinnedCommandList((ContextName != NAME_None) ? ContextName : TEXT("PersonaViewport"));
 	PinnedCommands->SetStyle(&FAppStyle::Get(), TEXT("ViewportPinnedCommandList"));
+
+	// Every viewport used to share this context, so start from what was pinned there
+	PinnedCommands->SetLegacyContextName(TEXT("PersonaViewport"));
 
 	UICommandList = MakeShareable(new FUICommandList_Pinnable);
 }

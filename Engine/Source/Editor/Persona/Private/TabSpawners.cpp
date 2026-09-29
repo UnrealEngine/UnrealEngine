@@ -276,7 +276,8 @@ static FName ViewportInstanceToTabName(int32 InViewportIndex)
 
 static FName MakeViewportContextName(FName InContext, int32 InViewportIndex)
 {
-	return *FString::Printf(TEXT("%s%d"), *InContext.ToString(), InViewportIndex);
+	const FString ContextString = (InContext == NAME_None) ? TEXT("PersonaViewport") : InContext.ToString();
+	return *FString::Printf(TEXT("%s%d"), *ContextString, InViewportIndex);
 }
 
 FPreviewViewportSummoner::FPreviewViewportSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const FPersonaViewportArgs& InArgs, int32 InViewportIndex)
