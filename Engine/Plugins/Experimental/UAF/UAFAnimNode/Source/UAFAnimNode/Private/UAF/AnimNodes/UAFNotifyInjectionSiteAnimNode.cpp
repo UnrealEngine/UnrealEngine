@@ -69,8 +69,9 @@ namespace UE::UAF
 				FUAFAnimNode* ModifierParent = InjectedSlots[SlotIndex].Modifier->GetParent();
 
 				// We need to detach the child first to re-parent it.
+				// The modifier is destroyed below, so it needs no null pose to stand in for the child.
 				const FUAFAnimNodePtr Child = Modifier->GetChild();
-				Modifier->SetChild(Context, nullptr);
+				Modifier->ClearChild();
 
 				// Reparent the old child to new parent.
 				if (ModifierParent == this)
