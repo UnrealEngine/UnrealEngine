@@ -5,11 +5,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Skinning/SkinningRayTracingCache.h"
+#include "Skinning/SkinningCache.h"
 
 namespace UE::SkinningRayTracingSelectionTests
 {
-	using namespace UE::SkinningRayTracingCache;
+	using namespace UE::SkinningCache;
 
 	static TBitArray<> MakeBits(std::initializer_list<int32> Slots, int32 NumSlots)
 	{
@@ -21,9 +21,9 @@ namespace UE::SkinningRayTracingSelectionTests
 		return Bits;
 	}
 
-	static FEntrySlots MakeEntry(const TBitArray<>& ActiveBits, const TBitArray<>& BuiltBits, uint32 NumTrianglesPerSlot, bool bGatheredThisFrame = false)
+	static FSkinningCacheRayTracingEntrySlots MakeEntry(const TBitArray<>& ActiveBits, const TBitArray<>& BuiltBits, uint32 NumTrianglesPerSlot, bool bGatheredThisFrame = false)
 	{
-		FEntrySlots Entry;
+		FSkinningCacheRayTracingEntrySlots Entry;
 		Entry.ActiveBits = &ActiveBits;
 		Entry.BuiltBits = &BuiltBits;
 		Entry.NumTrianglesPerSlot = NumTrianglesPerSlot;
@@ -32,10 +32,10 @@ namespace UE::SkinningRayTracingSelectionTests
 	}
 
 	/** "E:S" per slot, e.g. "0:3 2:1". */
-	static FString Describe(TConstArrayView<FSlotRef> Slots)
+	static FString Describe(TConstArrayView<FSkinningCacheSlotRef> Slots)
 	{
 		TArray<FString> Items;
-		for (const FSlotRef& Ref : Slots)
+		for (const FSkinningCacheSlotRef& Ref : Slots)
 		{
 			Items.Add(FString::Printf(TEXT("%d:%u"), Ref.EntryIndex, Ref.Slot));
 		}
@@ -44,7 +44,7 @@ namespace UE::SkinningRayTracingSelectionTests
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingInitialBuildsTest,
-	"System.Renderer.SkinningRayTracingCache.InitialBuilds",
+	"System.Renderer.SkinningCache.InitialBuilds",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
@@ -57,66 +57,66 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 	const TBitArray<> Built2 = MakeBits({ 2 }, 8);
 
 	// Entry 1 is removed (null bits); entry 2 has one built slot, which is never selected again.
-	TArray<FEntrySlots> Entries = { MakeEntry(Active0, None8, 100), FEntrySlots(), MakeEntry(Active2, Built2, 100) };
-	FInitialBuilds Builds;
+	TArray<FSkinningCacheRayTracingEntrySlots> Entries = { MakeEntry(Active0, None8, 100), FSkinningCacheRayTracingEntrySlots(), MakeEntry(Active2, Built2, 100) };
+	FSkinningCacheRayTracingInitialBuilds Builds;
 
-	SelectInitialBuilds(Entries, 0, 0, Builds);
+	SelectRayTracingInitialBuilds(Entries, 0, 0, Builds);
 	TestEqual(TEXT("Unlimited: every unbuilt active slot"), Describe(Builds.Slots), FString(TEXT("0:0 0:1 0:3 2:5")));
 	TestEqual(TEXT("Unlimited: cursor stays"), Builds.NextCursor, 0);
 
-	SelectInitialBuilds(Entries, 0, 250, Builds);
+	SelectRayTracingInitialBuilds(Entries, 0, 250, Builds);
 	TestEqual(TEXT("Cap: whole slots within the cap"), Describe(Builds.Slots), FString(TEXT("0:0 0:1")));
 	TestEqual(TEXT("Cap: next selection starts after the last entry served"), Builds.NextCursor, 1);
 
 	// Round robin: resumes at the cursor.
-	SelectInitialBuilds(Entries, Builds.NextCursor, 150, Builds);
+	SelectRayTracingInitialBuilds(Entries, Builds.NextCursor, 150, Builds);
 	TestEqual(TEXT("Round robin: resumes at the cursor, skipping removed entries"), Describe(Builds.Slots), FString(TEXT("2:5")));
 	TestEqual(TEXT("Round robin: the cap stopped at entry 0, after serving entry 2"), Builds.NextCursor, 0);
 
-	SelectInitialBuilds(Entries, 2, 1000, Builds);
+	SelectRayTracingInitialBuilds(Entries, 2, 1000, Builds);
 	TestEqual(TEXT("Cursor stays when the cap was not reached"), Builds.NextCursor, 2);
 
-	SelectInitialBuilds(Entries, 2, 150, Builds);
+	SelectRayTracingInitialBuilds(Entries, 2, 150, Builds);
 	TestEqual(TEXT("Round robin: wraps around"), Describe(Builds.Slots), FString(TEXT("2:5")));
 
-	SelectInitialBuilds(Entries, 2, 100, Builds);
+	SelectRayTracingInitialBuilds(Entries, 2, 100, Builds);
 	TestEqual(TEXT("Cap hit at the end wraps the cursor"), Builds.NextCursor, 0);
 
-	SelectInitialBuilds(Entries, 0, 10, Builds);
+	SelectRayTracingInitialBuilds(Entries, 0, 10, Builds);
 	TestEqual(TEXT("Cap smaller than one slot still builds one slot"), Describe(Builds.Slots), FString(TEXT("0:0")));
 	TestEqual(TEXT("Cap smaller than one slot: cursor moves on"), Builds.NextCursor, 1);
 
-	SelectInitialBuilds(Entries, 7, 0, Builds);
+	SelectRayTracingInitialBuilds(Entries, 7, 0, Builds);
 	TestEqual(TEXT("Out of range cursor restarts at 0"), Describe(Builds.Slots), FString(TEXT("0:0 0:1 0:3 2:5")));
 
 	// Recomputing without building (a scene update without a render) gives the same selection.
-	FInitialBuilds First;
-	FInitialBuilds Second;
-	SelectInitialBuilds(Entries, 1, 150, First);
-	SelectInitialBuilds(Entries, 1, 150, Second);
+	FSkinningCacheRayTracingInitialBuilds First;
+	FSkinningCacheRayTracingInitialBuilds Second;
+	SelectRayTracingInitialBuilds(Entries, 1, 150, First);
+	SelectRayTracingInitialBuilds(Entries, 1, 150, Second);
 	TestEqual(TEXT("Idempotent: slots"), Describe(Second.Slots), Describe(First.Slots));
 	TestEqual(TEXT("Idempotent: cursor"), Second.NextCursor, First.NextCursor);
 
 	const TBitArray<> AllBuilt = MakeBits({ 2, 5 }, 8);
-	const TArray<FEntrySlots> Done = { MakeEntry(Active2, AllBuilt, 100) };
-	SelectInitialBuilds(Done, 0, 0, Builds);
+	const TArray<FSkinningCacheRayTracingEntrySlots> Done = { MakeEntry(Active2, AllBuilt, 100) };
+	SelectRayTracingInitialBuilds(Done, 0, 0, Builds);
 	TestTrue(TEXT("Nothing unbuilt: nothing selected"), Builds.Slots.IsEmpty());
 
-	SelectInitialBuilds({}, 3, 0, Builds);
+	SelectRayTracingInitialBuilds({}, 3, 0, Builds);
 	TestTrue(TEXT("No entries"), Builds.Slots.IsEmpty() && Builds.NextCursor == 0);
 
 	// Slots past the first word.
 	const TBitArray<> Wide = MakeBits({ 31, 32, 70 }, 80);
 	const TBitArray<> WideBuilt = MakeBits({ 32 }, 80);
-	const TArray<FEntrySlots> WideEntries = { MakeEntry(Wide, WideBuilt, 1) };
-	SelectInitialBuilds(WideEntries, 0, 0, Builds);
+	const TArray<FSkinningCacheRayTracingEntrySlots> WideEntries = { MakeEntry(Wide, WideBuilt, 1) };
+	SelectRayTracingInitialBuilds(WideEntries, 0, 0, Builds);
 	TestEqual(TEXT("Multi-word bit arrays"), Describe(Builds.Slots), FString(TEXT("0:31 0:70")));
 
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingRefitCandidatesTest,
-	"System.Renderer.SkinningRayTracingCache.RefitCandidates",
+	"System.Renderer.SkinningCache.RefitCandidates",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FSkinningRayTracingRefitCandidatesTest::RunTest(const FString& Parameters)
@@ -131,33 +131,33 @@ bool FSkinningRayTracingRefitCandidatesTest::RunTest(const FString& Parameters)
 	const TBitArray<> Active3 = MakeBits({ 0, 4 }, 8);
 	const TBitArray<> Built3 = MakeBits({ 0, 4 }, 8);
 
-	const TArray<FEntrySlots> Entries =
+	const TArray<FSkinningCacheRayTracingEntrySlots> Entries =
 	{
 		MakeEntry(Active0, Built0, 100, true),
-		FEntrySlots(),
+		FSkinningCacheRayTracingEntrySlots(),
 		MakeEntry(Active2, Built2, 100, false),
 		MakeEntry(Active3, Built3, 100, true),
 	};
 
-	FSlotRefArray Refits;
-	SelectRefitCandidates(Entries, [](const FSlotRef&) { return false; }, Refits);
+	FSkinningCacheSlotRefArray Refits;
+	SelectRayTracingRefitCandidates(Entries, [](const FSkinningCacheSlotRef&) { return false; }, Refits);
 	TestEqual(TEXT("Built slots of gathered entries only"), Describe(Refits), FString(TEXT("0:0 0:2 3:0 3:4")));
 
 	// Slots already updated this frame are left out.
-	SelectRefitCandidates(Entries, [](const FSlotRef& Ref) { return Ref.EntryIndex == 0 && Ref.Slot == 2; }, Refits);
+	SelectRayTracingRefitCandidates(Entries, [](const FSkinningCacheSlotRef& Ref) { return Ref.EntryIndex == 0 && Ref.Slot == 2; }, Refits);
 	TestEqual(TEXT("Already updated this frame"), Describe(Refits), FString(TEXT("0:0 3:0 3:4")));
 
-	SelectRefitCandidates(Entries, [](const FSlotRef&) { return true; }, Refits);
+	SelectRayTracingRefitCandidates(Entries, [](const FSkinningCacheSlotRef&) { return true; }, Refits);
 	TestTrue(TEXT("Second render of a frame: nothing"), Refits.IsEmpty());
 
-	SelectRefitCandidates({}, [](const FSlotRef&) { return false; }, Refits);
+	SelectRayTracingRefitCandidates({}, [](const FSkinningCacheSlotRef&) { return false; }, Refits);
 	TestTrue(TEXT("No entries"), Refits.IsEmpty());
 
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingUpdaterTest,
-	"System.Renderer.SkinningRayTracingCache.Updater",
+	"System.Renderer.SkinningCache.Updater",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 namespace UE::SkinningRayTracingSelectionTests
@@ -170,7 +170,7 @@ namespace UE::SkinningRayTracingSelectionTests
 		TArray<uint64> LastUpdatedFrame;
 		uint64 Frame = 100;
 		bool bGatheredThisFrame = true;
-		FPendingBuilds PendingBuilds;
+		FSkinningCacheRayTracingPendingBuilds PendingBuilds;
 
 		explicit FFakeFrame(std::initializer_list<int32> ActiveSlots)
 			: Active(MakeBits(ActiveSlots, 8))
@@ -179,7 +179,7 @@ namespace UE::SkinningRayTracingSelectionTests
 			LastUpdatedFrame.SetNumZeroed(8);
 		}
 
-		TArray<FEntrySlots> Entries() const
+		TArray<FSkinningCacheRayTracingEntrySlots> Entries() const
 		{
 			return { MakeEntry(Active, Built, 100, bGatheredThisFrame) };
 		}
@@ -193,16 +193,16 @@ namespace UE::SkinningRayTracingSelectionTests
 		/** One render: requests, first NumGranted refits granted, skin list returned. */
 		FString Render(int32 NumGranted, int32* OutNumDuplicates = nullptr, FString* OutSkipped = nullptr)
 		{
-			const TArray<FSlotRef> Builds(PendingBuilds.GetSlots());
-			FSlotRefArray Refits;
-			const int32 NumDuplicates = SelectRefitCandidates(Entries(), [this](const FSlotRef& Ref) { return LastUpdatedFrame[Ref.Slot] == Frame; }, Refits);
+			const TArray<FSkinningCacheSlotRef> Builds(PendingBuilds.GetSlots());
+			FSkinningCacheSlotRefArray Refits;
+			const int32 NumDuplicates = SelectRayTracingRefitCandidates(Entries(), [this](const FSkinningCacheSlotRef& Ref) { return LastUpdatedFrame[Ref.Slot] == Frame; }, Refits);
 
 			if (OutNumDuplicates)
 			{
 				*OutNumDuplicates = NumDuplicates;
 			}
 
-			const TArray<FSlotRef> Granted(MakeArrayView(Refits).Left(FMath::Min(NumGranted, Refits.Num())));
+			const TArray<FSkinningCacheSlotRef> Granted(MakeArrayView(Refits).Left(FMath::Min(NumGranted, Refits.Num())));
 			if (OutSkipped)
 			{
 				*OutSkipped = Describe(MakeArrayView(Refits).RightChop(Granted.Num()));
@@ -213,15 +213,15 @@ namespace UE::SkinningRayTracingSelectionTests
 				return FString();
 			}
 
-			FSlotRefArray Slots;
-			TArray<FSkinBatch, SceneRenderingAllocator> Batches;
-			MakeSkinBatches(Builds, Granted, [](const FSlotRef& Ref) { return int32(Ref.Slot / 4); }, Slots, Batches);
+			FSkinningCacheSlotRefArray Slots;
+			TArray<FSkinningCacheSkinDispatch, SceneRenderingAllocator> SkinDispatches;
+			MakeSkinDispatches(Builds, Granted, [](const FSkinningCacheSlotRef& Ref) { return int32(Ref.Slot / 4); }, Slots, SkinDispatches);
 
-			for (const FSlotRef& Ref : Slots)
+			for (const FSkinningCacheSlotRef& Ref : Slots)
 			{
 				LastUpdatedFrame[Ref.Slot] = Frame;
 			}
-			for (const FSlotRef& Ref : Builds)
+			for (const FSkinningCacheSlotRef& Ref : Builds)
 			{
 				Built[Ref.Slot] = true;
 			}
@@ -298,14 +298,14 @@ bool FSkinningRayTracingUpdaterTest::RunTest(const FString& Parameters)
 		const TBitArray<> Active0 = MakeBits({ 0, 1, 2 }, 8);
 		const TBitArray<> Active1 = MakeBits({ 0 }, 8);
 		const TBitArray<> None8 = MakeBits({}, 8);
-		FPendingBuilds PendingBuilds;
+		FSkinningCacheRayTracingPendingBuilds PendingBuilds;
 		PendingBuilds.Select({ MakeEntry(Active0, None8, 100), MakeEntry(Active1, None8, 100) }, 200, 7);
 		TestEqual(TEXT("Cap inside an entry: first two slots"), Describe(PendingBuilds.GetSlots()), FString(TEXT("0:0 0:1")));
 		PendingBuilds.Commit(7);
 		TestEqual(TEXT("Cap inside an entry: next entry next"), PendingBuilds.GetCursor(), 1);
 
 		// The selected entry went away before the render: nothing built, cursor kept.
-		FPendingBuilds Removed;
+		FSkinningCacheRayTracingPendingBuilds Removed;
 		Removed.Select({ MakeEntry(Active0, None8, 100), MakeEntry(Active1, None8, 100) }, 200, 8);
 		Removed.RemoveSlots(0, 0);
 		Removed.Commit(8);
@@ -316,24 +316,24 @@ bool FSkinningRayTracingUpdaterTest::RunTest(const FString& Parameters)
 
 	{
 		// Slots round trip through FRayTracingExternalUpdateRequest::UserData.
-		const FSlotRef Ref{ 70000, 0x89ABCDEFu };
+		const FSkinningCacheSlotRef Ref{ 70000, 0x89ABCDEFu };
 		TestTrue(TEXT("UserData round trip"), UnpackSlotRef(PackSlotRef(Ref)) == Ref);
-		TestTrue(TEXT("UserData round trip, entry 0"), UnpackSlotRef(PackSlotRef({ 0, 5 })) == FSlotRef{ 0, 5 });
+		TestTrue(TEXT("UserData round trip, entry 0"), UnpackSlotRef(PackSlotRef({ 0, 5 })) == FSkinningCacheSlotRef{ 0, 5 });
 	}
 
 	{
-		// One batch per entry and page (four slots per page here).
-		const TArray<FSlotRef> Builds = { { 1, 6 }, { 0, 1 } };
-		const TArray<FSlotRef> Refits = { { 0, 5 }, { 1, 2 }, { 0, 0 } };
-		FSlotRefArray Slots;
-		TArray<FSkinBatch, SceneRenderingAllocator> Batches;
-		MakeSkinBatches(Builds, Refits, [](const FSlotRef& Ref) { return int32(Ref.Slot / 4); }, Slots, Batches);
-		TestEqual(TEXT("Batches: slots grouped by entry and page"), Describe(Slots), FString(TEXT("0:0 0:1 0:5 1:2 1:6")));
-		TestEqual(TEXT("Batches: one per entry and page"), Batches.Num(), 4);
-		TestTrue(TEXT("Batches: ranges"), Batches.Num() == 4 && Batches[0].FirstSlot == 0 && Batches[0].NumSlots == 2 && Batches[1].NumSlots == 1 && Batches[3].FirstSlot == 4);
+		// One skin dispatch per entry and page (four slots per page here).
+		const TArray<FSkinningCacheSlotRef> Builds = { { 1, 6 }, { 0, 1 } };
+		const TArray<FSkinningCacheSlotRef> Refits = { { 0, 5 }, { 1, 2 }, { 0, 0 } };
+		FSkinningCacheSlotRefArray Slots;
+		TArray<FSkinningCacheSkinDispatch, SceneRenderingAllocator> SkinDispatches;
+		MakeSkinDispatches(Builds, Refits, [](const FSkinningCacheSlotRef& Ref) { return int32(Ref.Slot / 4); }, Slots, SkinDispatches);
+		TestEqual(TEXT("SkinDispatches: slots grouped by entry and page"), Describe(Slots), FString(TEXT("0:0 0:1 0:5 1:2 1:6")));
+		TestEqual(TEXT("SkinDispatches: one per entry and page"), SkinDispatches.Num(), 4);
+		TestTrue(TEXT("SkinDispatches: ranges"), SkinDispatches.Num() == 4 && SkinDispatches[0].FirstSlot == 0 && SkinDispatches[0].NumSlots == 2 && SkinDispatches[1].NumSlots == 1 && SkinDispatches[3].FirstSlot == 4);
 
-		MakeSkinBatches({}, {}, [](const FSlotRef&) { return 0; }, Slots, Batches);
-		TestTrue(TEXT("Batches: empty"), Slots.IsEmpty() && Batches.IsEmpty());
+		MakeSkinDispatches({}, {}, [](const FSkinningCacheSlotRef&) { return 0; }, Slots, SkinDispatches);
+		TestTrue(TEXT("SkinDispatches: empty"), Slots.IsEmpty() && SkinDispatches.IsEmpty());
 	}
 
 	return true;

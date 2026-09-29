@@ -23,15 +23,19 @@ struct FSkinningCacheBlock
 	}
 };
 
-/** Output format of the cache skinning shader. */
-struct FSkinningCacheVertexLayout
+/**
+ * Vertex written by the cache skinning shader: the layout local vertex factory hit groups read from the hit group vertex buffer
+ * (ELocalVertexFactoryFlags::TangentsInHitGroupVertexBuffer); tangents are packed by PackTangent in SkinningCache.usf.
+ */
+struct FSkinningCacheVertex
 {
-	/** Bytes per vertex; the position (float3) comes first. */
-	uint32 Stride = 0;
-	bool bTangents = false;
+	FVector3f Position;
+	uint32 PackedTangentX = 0;
+	uint32 PackedTangentZ = 0;
 };
+static_assert(sizeof(FSkinningCacheVertex) == 20, "SkinningCache.usf and ray tracing segments assume 20 byte vertices.");
 
-/** Hands out blocks; implemented by FSkinningCacheStorage (GPU pages) and by fakes in tests. */
+/** Hands out blocks; implemented by FSkinningCachePagedStorage (GPU pages) and by fakes in tests. */
 class ISkinningCacheBlockSource
 {
 public:
@@ -122,11 +126,11 @@ private:
 };
 
 /** GPU pages behind an FSkinningCacheBlockAllocator: one persistent pooled buffer per page, never resized. */
-class FSkinningCacheStorage final : public ISkinningCacheBlockSource
+class FSkinningCachePagedStorage final : public ISkinningCacheBlockSource
 {
 public:
-	FSkinningCacheStorage(const TCHAR* InName, uint32 PageSize, uint32 PageIdleFrames);
-	virtual ~FSkinningCacheStorage();
+	FSkinningCachePagedStorage(const TCHAR* InName, uint32 PageSize, uint32 PageIdleFrames);
+	virtual ~FSkinningCachePagedStorage();
 
 	//~ Begin ISkinningCacheBlockSource Interface
 	virtual FSkinningCacheBlock AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size) override;

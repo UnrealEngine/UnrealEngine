@@ -6,10 +6,10 @@
 #include "RenderUtils.h"
 
 #if RHI_RAYTRACING
-static TAutoConsoleVariable<int32> CVarSkinningRayTracingCache(
-	TEXT("r.Skinning.RayTracingCache"),
+static TAutoConsoleVariable<int32> CVarSkinningCacheRayTracing(
+	TEXT("r.Skinning.Cache.RayTracing"),
 	1,
-	TEXT("Ray trace instanced skinned meshes with animated geometry from the skinning extension's ray tracing cache\n")
+	TEXT("Ray trace instanced skinned meshes with animated geometry from the skinning cache\n")
 	TEXT("(coarsest LOD, sharing the dynamic geometry budget) instead of the static reference pose."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
 	{
@@ -24,7 +24,7 @@ bool IsSkinningRayTracingCacheEnabled()
 	// Instanced skinned meshes are excluded from ray tracing entirely when this is off, so the cache would never be used.
 	static const TConsoleVariableData<int32>* CVarInstancedSkeletalMeshes = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
 
-	return CVarSkinningRayTracingCache.GetValueOnAnyThread() != 0
+	return CVarSkinningCacheRayTracing.GetValueOnAnyThread() != 0
 		&& (!CVarInstancedSkeletalMeshes || CVarInstancedSkeletalMeshes->GetValueOnAnyThread() > 0)
 		&& IsRayTracingAllowed();
 #else

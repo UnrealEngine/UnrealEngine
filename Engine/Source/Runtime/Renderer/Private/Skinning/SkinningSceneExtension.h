@@ -9,7 +9,7 @@
 #include "Containers/Ticker.h"
 #include "SceneExtensions.h"
 #include "Skinning/SkinningTransformProvider.h"
-#include "Skinning/SkinningRayTracingCache.h"
+#include "Skinning/SkinningCache.h"
 #include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -251,7 +251,7 @@ private:
 	
 	bool IsEnabled() const { return Buffers.IsValid(); }
 #if RHI_RAYTRACING
-	void InitRayTracingCache();
+	void InitSkinningCache();
 #endif
 
 	void FinishSkinningBufferUpload(
@@ -310,10 +310,10 @@ private:
 	TUniquePtr<FUploader> Uploader;
 #if RHI_RAYTRACING
 	// Shared so the dynamic geometry manager can hold a weak reference.
-	TSharedPtr<FSkinningRayTracingCache> RayTracingCache;
+	TSharedPtr<FSkinningCache> SkinningCache;
 
 	// Provider registration serial the cache's primitives were last evaluated against.
-	uint32 RayTracingCacheProviderSerial = 0;
+	uint32 SkinningCacheProviderSerial = 0;
 #endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	uint32 UpdateCounter = 0;

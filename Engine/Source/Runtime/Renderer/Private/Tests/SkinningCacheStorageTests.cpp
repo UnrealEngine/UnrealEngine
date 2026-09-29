@@ -10,7 +10,7 @@
 #include "Skinning/SkinningTransformProvider.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheBlockAllocatorTest,
-	"System.Renderer.SkinningRayTracingCache.BlockAllocator",
+	"System.Renderer.SkinningCache.BlockAllocator",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FSkinningCacheBlockAllocatorTest::RunTest(const FString& Parameters)
@@ -127,7 +127,7 @@ namespace UE::SkinningCacheStorageTests
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningActiveSlotsTest,
-	"System.Renderer.SkinningRayTracingCache.ActiveSlots",
+	"System.Renderer.SkinningCache.ActiveSlots",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FSkinningActiveSlotsTest::RunTest(const FString& Parameters)
@@ -308,7 +308,7 @@ namespace UE::SkinningCacheStorageTests
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheSlotTableTest,
-	"System.Renderer.SkinningRayTracingCache.SlotTable",
+	"System.Renderer.SkinningCache.SlotTable",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FSkinningCacheSlotTableTest::RunTest(const FString& Parameters)

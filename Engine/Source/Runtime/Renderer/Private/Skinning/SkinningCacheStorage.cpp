@@ -206,15 +206,15 @@ bool FSkinningCacheBlockAllocator::Validate(TArray<FString>& OutErrors) const
 	return OutErrors.Num() == NumErrors;
 }
 
-FSkinningCacheStorage::FSkinningCacheStorage(const TCHAR* InName, uint32 PageSize, uint32 PageIdleFrames)
+FSkinningCachePagedStorage::FSkinningCachePagedStorage(const TCHAR* InName, uint32 PageSize, uint32 PageIdleFrames)
 	: Allocator(PageSize, PageIdleFrames)
 	, Name(InName)
 {
 }
 
-FSkinningCacheStorage::~FSkinningCacheStorage() = default;
+FSkinningCachePagedStorage::~FSkinningCachePagedStorage() = default;
 
-FSkinningCacheBlock FSkinningCacheStorage::AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size)
+FSkinningCacheBlock FSkinningCachePagedStorage::AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size)
 {
 	FSkinningCacheBlock Block = Allocator.Allocate(Size);
 	CreatePageResources(RHICmdList);
@@ -230,7 +230,7 @@ FSkinningCacheBlock FSkinningCacheStorage::AllocateBlock(FRHICommandListBase& RH
 	return Block;
 }
 
-void FSkinningCacheStorage::CreatePageResources(FRHICommandListBase& RHICmdList)
+void FSkinningCachePagedStorage::CreatePageResources(FRHICommandListBase& RHICmdList)
 {
 	ScratchPages.Reset();
 	Allocator.GetNewPages(ScratchPages);
@@ -254,12 +254,12 @@ void FSkinningCacheStorage::CreatePageResources(FRHICommandListBase& RHICmdList)
 	}
 }
 
-void FSkinningCacheStorage::FreeBlock(const FSkinningCacheBlock& Block)
+void FSkinningCachePagedStorage::FreeBlock(const FSkinningCacheBlock& Block)
 {
 	Allocator.Free(Block);
 }
 
-void FSkinningCacheStorage::Tick()
+void FSkinningCachePagedStorage::Tick()
 {
 	ScratchPages.Reset();
 	Allocator.Tick(ScratchPages);
@@ -270,17 +270,17 @@ void FSkinningCacheStorage::Tick()
 	}
 }
 
-FRHIBuffer* FSkinningCacheStorage::GetBuffer(int32 PageIndex) const
+FRHIBuffer* FSkinningCachePagedStorage::GetBuffer(int32 PageIndex) const
 {
 	return PageResources[PageIndex].Buffer->GetRHI();
 }
 
-FRHIUnorderedAccessView* FSkinningCacheStorage::GetUAV(int32 PageIndex) const
+FRHIUnorderedAccessView* FSkinningCachePagedStorage::GetUAV(int32 PageIndex) const
 {
 	return PageResources[PageIndex].UAV;
 }
 
-FRDGPooledBuffer* FSkinningCacheStorage::GetPooledBuffer(int32 PageIndex) const
+FRDGPooledBuffer* FSkinningCachePagedStorage::GetPooledBuffer(int32 PageIndex) const
 {
 	return PageResources[PageIndex].Buffer;
 }

@@ -13,13 +13,12 @@ Buffer<float4> SourceTangents;
 Buffer<uint> Weights;
 Buffer<uint> WeightLookup;
 
-// Per vertex: [float3 Position][SNORM8x4 TangentX][SNORM8x4 TangentZ]; tangents only when bWriteTangents.
+// FSkinningCacheVertex: [float3 Position][SNORM8x4 TangentX][SNORM8x4 TangentZ], 5 uints.
+#define SKINNING_CACHE_VERTEX_STRIDE 5
 RWBuffer<uint> OutVertices;
 
 uint PrimitiveIndex;
 uint NumVertices;
-uint VertexStride;
-uint bWriteTangents;
 uint SlotListOffset;
 uint WeightStride;
 uint MaxInfluences;
@@ -104,12 +103,8 @@ FSkinnedVertex SkinVertex(uint Slot, uint VertexIndex)
 		const float3x4 BlendMatrix = LoadBlendMatrix(TransformOffset, VertexIndex);
 
 		Position = mul(BlendMatrix, float4(Position, 1.0f));
-
-		if (bWriteTangents)
-		{
-			TangentX.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentX.xyz, 0.0f)));
-			TangentZ.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentZ.xyz, 0.0f)));
-		}
+		TangentX.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentX.xyz, 0.0f)));
+		TangentZ.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentZ.xyz, 0.0f)));
 	}
 
 	FSkinnedVertex Vertex;
@@ -120,7 +115,7 @@ FSkinnedVertex SkinVertex(uint Slot, uint VertexIndex)
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void SkinningRayTracingCacheCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
+void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	const uint VertexIndex = DispatchThreadId.x;
 
@@ -131,16 +126,13 @@ void SkinningRayTracingCacheCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadI
 
 	const uint SlotRecord = (SlotListOffset + GroupId.y) * 2;
 	const uint Slot = SlotList[SlotRecord + 0];
-	const uint VertexOffset = SlotList[SlotRecord + 1] + VertexIndex * VertexStride;
+	const uint VertexOffset = SlotList[SlotRecord + 1] + VertexIndex * SKINNING_CACHE_VERTEX_STRIDE;
 	const FSkinnedVertex Vertex = SkinVertex(Slot, VertexIndex);
 
 	OutVertices[VertexOffset + 0] = asuint(Vertex.Position.x);
 	OutVertices[VertexOffset + 1] = asuint(Vertex.Position.y);
 	OutVertices[VertexOffset + 2] = asuint(Vertex.Position.z);
-
-	if (bWriteTangents)
-	{
-		OutVertices[VertexOffset + 3] = Vertex.TangentX;
-		OutVertices[VertexOffset + 4] = Vertex.TangentZ;
-	}
+	OutVertices[VertexOffset + 3] = Vertex.TangentX;
+	OutVertices[VertexOffset + 4] = Vertex.TangentZ;
 }
+

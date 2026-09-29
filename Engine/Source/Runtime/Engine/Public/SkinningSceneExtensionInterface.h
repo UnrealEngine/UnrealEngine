@@ -16,7 +16,7 @@ class FRHIUniformBuffer;
 class FRDGPooledBuffer;
 
 /**
- * Returns whether the skinning ray tracing cache is enabled (r.Skinning.RayTracingCache), instanced skeletal meshes are
+ * Returns whether the skinning ray tracing cache is enabled (r.Skinning.Cache.RayTracing), instanced skeletal meshes are
  * ray traced (r.RayTracing.Geometry.InstancedSkeletalMeshes) and ray tracing is allowed.
  * Individual meshes may still be ineligible, e.g. without a unified bone map or when rendering static.
  */

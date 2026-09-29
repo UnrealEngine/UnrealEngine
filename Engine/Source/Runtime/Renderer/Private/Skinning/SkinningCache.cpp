@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Skinning/SkinningRayTracingCache.h"
+#include "Skinning/SkinningCache.h"
 
 #include "Algo/Sort.h"
 
@@ -25,9 +25,9 @@
 #include "SkinningDefinitions.h"
 #endif
 
-namespace UE::SkinningRayTracingCache
+namespace UE::SkinningCache
 {
-	void SelectInitialBuilds(TConstArrayView<FEntrySlots> EntrySlots, int32 Cursor, uint64 TriangleCap, FInitialBuilds& Out)
+	void SelectRayTracingInitialBuilds(TConstArrayView<FSkinningCacheRayTracingEntrySlots> EntrySlots, int32 Cursor, uint64 TriangleCap, FSkinningCacheRayTracingInitialBuilds& Out)
 	{
 		Out.Slots.Reset();
 		uint64 NumTriangles = 0;
@@ -41,7 +41,7 @@ namespace UE::SkinningRayTracingCache
 		for (int32 Visited = 0; Visited < EntrySlots.Num() && !bCapReached; ++Visited)
 		{
 			const int32 EntryIndex = (FirstEntry + Visited) % EntrySlots.Num();
-			const FEntrySlots& Entry = EntrySlots[EntryIndex];
+			const FSkinningCacheRayTracingEntrySlots& Entry = EntrySlots[EntryIndex];
 
 			if (!Entry.ActiveBits)
 			{
@@ -79,14 +79,14 @@ namespace UE::SkinningRayTracingCache
 		}
 	}
 
-	int32 SelectRefitCandidates(TConstArrayView<FEntrySlots> EntrySlots, TFunctionRef<bool(const FSlotRef&)> IsUpdatedThisFrame, FSlotRefArray& Out)
+	int32 SelectRayTracingRefitCandidates(TConstArrayView<FSkinningCacheRayTracingEntrySlots> EntrySlots, TFunctionRef<bool(const FSkinningCacheSlotRef&)> IsUpdatedThisFrame, FSkinningCacheSlotRefArray& Out)
 	{
 		Out.Reset();
 		int32 NumUpdated = 0;
 
 		for (int32 EntryIndex = 0; EntryIndex < EntrySlots.Num(); ++EntryIndex)
 		{
-			const FEntrySlots& Entry = EntrySlots[EntryIndex];
+			const FSkinningCacheRayTracingEntrySlots& Entry = EntrySlots[EntryIndex];
 
 			if (!Entry.BuiltBits || !Entry.bGatheredThisFrame)
 			{
@@ -95,7 +95,7 @@ namespace UE::SkinningRayTracingCache
 
 			for (TConstSetBitIterator<> It(*Entry.BuiltBits); It; ++It)
 			{
-				const FSlotRef Ref{ EntryIndex, uint32(It.GetIndex()) };
+				const FSkinningCacheSlotRef Ref{ EntryIndex, uint32(It.GetIndex()) };
 
 				if (IsUpdatedThisFrame(Ref))
 				{
@@ -111,20 +111,20 @@ namespace UE::SkinningRayTracingCache
 		return NumUpdated;
 	}
 
-	void MakeSkinBatches(TConstArrayView<FSlotRef> Builds, TConstArrayView<FSlotRef> GrantedRefits, TFunctionRef<int32(const FSlotRef&)> GetPageIndex, FSlotRefArray& OutSlots, TArray<FSkinBatch, SceneRenderingAllocator>& OutBatches)
+	void MakeSkinDispatches(TConstArrayView<FSkinningCacheSlotRef> Builds, TConstArrayView<FSkinningCacheSlotRef> GrantedRefits, TFunctionRef<int32(const FSkinningCacheSlotRef&)> GetPageIndex, FSkinningCacheSlotRefArray& OutSlots, TArray<FSkinningCacheSkinDispatch, SceneRenderingAllocator>& OutDispatches)
 	{
 		struct FKeyedSlot
 		{
-			FSlotRef Ref;
+			FSkinningCacheSlotRef Ref;
 			int32 PageIndex;
 		};
 
 		TArray<FKeyedSlot, SceneRenderingAllocator> Keyed;
 		Keyed.Reserve(Builds.Num() + GrantedRefits.Num());
 
-		for (TConstArrayView<FSlotRef> Slots : { Builds, GrantedRefits })
+		for (TConstArrayView<FSkinningCacheSlotRef> Slots : { Builds, GrantedRefits })
 		{
-			for (const FSlotRef& Ref : Slots)
+			for (const FSkinningCacheSlotRef& Ref : Slots)
 			{
 				Keyed.Add({ Ref, GetPageIndex(Ref) });
 			}
@@ -140,77 +140,77 @@ namespace UE::SkinningRayTracingCache
 		});
 
 		OutSlots.Reset(Keyed.Num());
-		OutBatches.Reset();
+		OutDispatches.Reset();
 
 		for (const FKeyedSlot& Slot : Keyed)
 		{
-			if (OutBatches.IsEmpty() || OutBatches.Last().EntryIndex != Slot.Ref.EntryIndex || OutBatches.Last().PageIndex != Slot.PageIndex)
+			if (OutDispatches.IsEmpty() || OutDispatches.Last().EntryIndex != Slot.Ref.EntryIndex || OutDispatches.Last().PageIndex != Slot.PageIndex)
 			{
-				OutBatches.Add({ Slot.Ref.EntryIndex, Slot.PageIndex, OutSlots.Num(), 0 });
+				OutDispatches.Add({ Slot.Ref.EntryIndex, Slot.PageIndex, OutSlots.Num(), 0 });
 			}
 
 			OutSlots.Add(Slot.Ref);
-			++OutBatches.Last().NumSlots;
+			++OutDispatches.Last().NumSlots;
 		}
 	}
 }
 
 #if RHI_RAYTRACING
 
-DECLARE_GPU_STAT(SkinningRayTracingCache);
+DECLARE_GPU_STAT(SkinningCache);
 
-DECLARE_STATS_GROUP(TEXT("SkinningRayTracingCache"), STATGROUP_SkinningRayTracingCache, STATCAT_Advanced);
-DECLARE_MEMORY_STAT(TEXT("Page Memory"), STAT_SkinningRayTracingCache_PageMemory, STATGROUP_SkinningRayTracingCache);
-DECLARE_MEMORY_STAT(TEXT("BLAS Memory"), STAT_SkinningRayTracingCache_BLASMemory, STATGROUP_SkinningRayTracingCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Active Slots"), STAT_SkinningRayTracingCache_ActiveSlots, STATGROUP_SkinningRayTracingCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Built Slots"), STAT_SkinningRayTracingCache_BuiltSlots, STATGROUP_SkinningRayTracingCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Initial Build Triangles"), STAT_SkinningRayTracingCache_InitialBuildTriangles, STATGROUP_SkinningRayTracingCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Refit Candidates"), STAT_SkinningRayTracingCache_RefitCandidates, STATGROUP_SkinningRayTracingCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Refits Granted"), STAT_SkinningRayTracingCache_RefitsGranted, STATGROUP_SkinningRayTracingCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Refits Skipped"), STAT_SkinningRayTracingCache_RefitsSkipped, STATGROUP_SkinningRayTracingCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Duplicate Updates Skipped"), STAT_SkinningRayTracingCache_DuplicateUpdatesSkipped, STATGROUP_SkinningRayTracingCache);
+DECLARE_STATS_GROUP(TEXT("SkinningCache"), STATGROUP_SkinningCache, STATCAT_Advanced);
+DECLARE_MEMORY_STAT(TEXT("Ray Tracing Page Memory"), STAT_SkinningCache_PageMemory, STATGROUP_SkinningCache);
+DECLARE_MEMORY_STAT(TEXT("BLAS Memory"), STAT_SkinningCache_BLASMemory, STATGROUP_SkinningCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Active Slots"), STAT_SkinningCache_ActiveSlots, STATGROUP_SkinningCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Built Slots"), STAT_SkinningCache_BuiltSlots, STATGROUP_SkinningCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Initial Build Triangles"), STAT_SkinningCache_InitialBuildTriangles, STATGROUP_SkinningCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Refit Candidates"), STAT_SkinningCache_RefitCandidates, STATGROUP_SkinningCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Refits Granted"), STAT_SkinningCache_RefitsGranted, STATGROUP_SkinningCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Refits Skipped"), STAT_SkinningCache_RefitsSkipped, STATGROUP_SkinningCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Duplicate Updates Skipped"), STAT_SkinningCache_DuplicateUpdatesSkipped, STATGROUP_SkinningCache);
 
-CSV_DEFINE_CATEGORY(SkinningRayTracingCache, true);
+CSV_DEFINE_CATEGORY(SkinningCache, true);
 
-static int32 GSkinningRayTracingCacheMaxInitialBuildTrianglesPerFrame = 250000;
-static FAutoConsoleVariableRef CVarSkinningRayTracingCacheMaxInitialBuildTrianglesPerFrame(
-	TEXT("r.Skinning.RayTracingCache.MaxInitialBuildTrianglesPerFrame"),
-	GSkinningRayTracingCacheMaxInitialBuildTrianglesPerFrame,
+static int32 GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame = 250000;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame(
+	TEXT("r.Skinning.Cache.RayTracing.MaxInitialBuildTrianglesPerFrame"),
+	GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame,
 	TEXT("Maximum number of triangles of newly active instanced skinned mesh ray tracing cache slots skinned and built per frame, so mass\n")
 	TEXT("activations spread over frames (slots waiting for their first build use static ray tracing geometry). Entries are served round-robin;\n")
 	TEXT("at least one slot is built per frame while any is waiting. Refits share the dynamic geometry budget instead. 0 = unlimited."),
 	ECVF_RenderThreadSafe);
 
-static int32 GSkinningRayTracingCachePageSizeMB = 16;
-static FAutoConsoleVariableRef CVarSkinningRayTracingCachePageSizeMB(
-	TEXT("r.Skinning.RayTracingCache.PageSizeMB"),
-	GSkinningRayTracingCachePageSizeMB,
+static int32 GSkinningCacheRayTracingPageSizeMB = 16;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingPageSizeMB(
+	TEXT("r.Skinning.Cache.RayTracing.PageSizeMB"),
+	GSkinningCacheRayTracingPageSizeMB,
 	TEXT("Size of the vertex buffer pages the ray tracing cache sub-allocates slot vertices from (1-512; typed views limit larger buffers).\n")
 	TEXT("Slots larger than a page get their own page. Applied when the cache is created."),
 	ECVF_RenderThreadSafe);
 
-static int32 GSkinningRayTracingCachePageIdleFrames = 60;
-static FAutoConsoleVariableRef CVarSkinningRayTracingCachePageIdleFrames(
-	TEXT("r.Skinning.RayTracingCache.PageIdleFrames"),
-	GSkinningRayTracingCachePageIdleFrames,
+static int32 GSkinningCacheRayTracingPageIdleFrames = 60;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingPageIdleFrames(
+	TEXT("r.Skinning.Cache.RayTracing.PageIdleFrames"),
+	GSkinningCacheRayTracingPageIdleFrames,
 	TEXT("Frames a deactivated slot's vertex block and BLAS are kept for reuse, and an empty page is kept, before they are released.\n")
 	TEXT("Pages: applied when the cache is created."),
 	ECVF_RenderThreadSafe);
 
 #if !UE_BUILD_SHIPPING
-static int32 GSkinningRayTracingCacheAudit = 0;
-static FAutoConsoleVariableRef CVarSkinningRayTracingCacheAudit(
-	TEXT("r.Skinning.RayTracingCache.Audit"),
-	GSkinningRayTracingCacheAudit,
+static int32 GSkinningCacheAudit = 0;
+static FAutoConsoleVariableRef CVarSkinningCacheAudit(
+	TEXT("r.Skinning.Cache.Audit"),
+	GSkinningCacheAudit,
 	TEXT("Validates the ray tracing cache's slot, block, BLAS and view bookkeeping after every scene update and logs inconsistencies as errors."),
 	ECVF_RenderThreadSafe);
 #endif
 
-class FSkinningRayTracingCacheCS : public FGlobalShader
+class FSkinningCacheSkinCS : public FGlobalShader
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSkinningRayTracingCacheCS);
-	SHADER_USE_PARAMETER_STRUCT(FSkinningRayTracingCacheCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FSkinningCacheSkinCS);
+	SHADER_USE_PARAMETER_STRUCT(FSkinningCacheSkinCS, FGlobalShader);
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -224,14 +224,12 @@ public:
 		SHADER_PARAMETER_UAV(RWBuffer<uint>, OutVertices)
 		SHADER_PARAMETER(uint32, PrimitiveIndex)
 		SHADER_PARAMETER(uint32, NumVertices)
-		SHADER_PARAMETER(uint32, VertexStride)
 		SHADER_PARAMETER(uint32, SlotListOffset)
 		SHADER_PARAMETER(uint32, WeightStride)
 		SHADER_PARAMETER(uint32, MaxInfluences)
 		SHADER_PARAMETER(uint32, WeightIndexSize)
 		SHADER_PARAMETER(uint32, WeightSize)
 		SHADER_PARAMETER(uint32, bVariableInfluences)
-		SHADER_PARAMETER(uint32, bWriteTangents)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -247,19 +245,16 @@ public:
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 	}
 };
-IMPLEMENT_GLOBAL_SHADER(FSkinningRayTracingCacheCS, "/Engine/Private/Skinning/SkinningRayTracingCache.usf", "SkinningRayTracingCacheCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FSkinningCacheSkinCS, "/Engine/Private/Skinning/SkinningCache.usf", "SkinningCacheSkinCS", SF_Compute);
 
-BEGIN_SHADER_PARAMETER_STRUCT(FSkinningRayTracingCacheSkinPassParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheSkinPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SlotList)
 	RDG_BUFFER_ACCESS_ARRAY(Outputs)
 END_SHADER_PARAMETER_STRUCT()
 
-namespace UE::SkinningRayTracingCache::Private
+namespace UE::SkinningCache::Private
 {
-	// Position followed by two SNORM8x4 tangents, matching LocalVF's ELocalVertexFactoryFlags::TangentsInHitGroupVertexBuffer layout.
-	constexpr uint32 BytesPerVertex = sizeof(FVector3f) + 2 * sizeof(uint32);
-
 	/** Built by the dynamic geometry manager; bypasses its build requests and residency eviction. */
 	class FSkinnedRayTracingGeometry final : public FRayTracingGeometry
 	{
@@ -311,7 +306,7 @@ namespace UE::SkinningRayTracingCache::Private
 				Segment.VertexBufferOffset = VertexBufferOffset;
 			}
 
-			static const FName DebugName(TEXT("SkinningRayTracingCache"));
+			static const FName DebugName(TEXT("SkinningCache"));
 			Initializer.DebugName = FDebugName(DebugName, int32(Slot));
 
 			TUniquePtr<FSkinnedRayTracingGeometry> Geometry = MakeUnique<FSkinnedRayTracingGeometry>();
@@ -365,11 +360,11 @@ namespace UE::SkinningRayTracingCache::Private
 	};
 }
 
-struct FSkinningRayTracingCache::FEntry
+struct FSkinningCacheRayTracingEntryTable
 {
-	using FSkinnedRayTracingGeometry = UE::SkinningRayTracingCache::Private::FSkinnedRayTracingGeometry;
+	using FSkinnedRayTracingGeometry = UE::SkinningCache::Private::FSkinnedRayTracingGeometry;
 
-	explicit FEntry(uint32 BlockSize)
+	explicit FSkinningCacheRayTracingEntryTable(uint32 BlockSize)
 		: SlotTable(BlockSize)
 	{
 	}
@@ -381,7 +376,6 @@ struct FSkinningRayTracingCache::FEntry
 	int32 LODIndex = INDEX_NONE;
 	uint32 NumVertices = 0;
 	uint32 NumTrianglesPerSlot = 0;
-	FSkinningCacheVertexLayout Layout;
 	bool bReportsActiveSlots = false;
 
 	FShaderResourceViewRHIRef SourcePositions;
@@ -401,7 +395,7 @@ struct FSkinningRayTracingCache::FEntry
 
 	// Blocks and their BLAS payloads (indices into Geometries), active and retired.
 	FSkinningCacheSlotTable SlotTable;
-	UE::SkinningRayTracingCache::Private::FRayTracingGeometryPool Geometries;
+	UE::SkinningCache::Private::FRayTracingGeometryPool Geometries;
 
 	// Exposed (ExposedSlots) = built or pending.
 	TBitArray<> BuiltBits;
@@ -411,21 +405,21 @@ struct FSkinningRayTracingCache::FEntry
 	TArray<FRDGPooledBuffer*> PageBuffers;
 };
 
-FSkinningRayTracingCache::FSkinningRayTracingCache()
-	: Storage(
-		TEXT("SkinningRayTracingCache.Page"),
-		uint32(FMath::Clamp(GSkinningRayTracingCachePageSizeMB, 1, 512)) * 1024u * 1024u,
-		uint32(FMath::Max(GSkinningRayTracingCachePageIdleFrames, 0)))
+FSkinningCache::FSkinningCache()
+	: RayTracingStorage(
+		TEXT("SkinningCache.RayTracingPage"),
+		uint32(FMath::Clamp(GSkinningCacheRayTracingPageSizeMB, 1, 512)) * 1024u * 1024u,
+		uint32(FMath::Max(GSkinningCacheRayTracingPageIdleFrames, 0)))
 {
 }
 
-FSkinningRayTracingCache::~FSkinningRayTracingCache() = default;
+FSkinningCache::~FSkinningCache() = default;
 
-void FSkinningRayTracingCache::UpdatePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots)
+void FSkinningCache::UpdatePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots)
 {
 	if (const FPrimitive* Primitive = Primitives.Find(PrimitiveIndex))
 	{
-		const FEntry& Entry = *Entries[Primitive->EntryIndex];
+		const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive->EntryIndex];
 		const bool bSameBatch = BatchKey ? (Entry.BatchKey.IsSet() && Entry.BatchKey.GetValue() == *BatchKey) : !Entry.BatchKey.IsSet();
 
 		if (NumSlots > 0 && Primitive->MeshObject == MeshObject && bSameBatch && Entry.bReportsActiveSlots == bReportsActiveSlots)
@@ -458,7 +452,7 @@ void FSkinningRayTracingCache::UpdatePrimitive(FRDGBuilder& GraphBuilder, int32 
 	}
 }
 
-void FSkinningRayTracingCache::RemovePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveIndex)
+void FSkinningCache::RemovePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveIndex)
 {
 	PendingPrimitives.Remove(PrimitiveIndex);
 	DirtyInstancePrimitives.Remove(PrimitiveIndex);
@@ -468,7 +462,7 @@ void FSkinningRayTracingCache::RemovePrimitive(FRDGBuilder& GraphBuilder, int32 
 
 	if (Primitives.RemoveAndCopyValue(PrimitiveIndex, Primitive))
 	{
-		FEntry& Entry = *Entries[Primitive.EntryIndex];
+		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive.EntryIndex];
 		Entry.Primitives.RemoveSingleSwap(PrimitiveIndex);
 
 		if (Entry.Primitives.IsEmpty())
@@ -478,7 +472,7 @@ void FSkinningRayTracingCache::RemovePrimitive(FRDGBuilder& GraphBuilder, int32 
 	}
 }
 
-void FSkinningRayTracingCache::AddPrimitiveRecord(int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, int32 EntryIndex)
+void FSkinningCache::AddPrimitiveRecord(int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, int32 EntryIndex)
 {
 	Primitives.Add(PrimitiveIndex, { &MeshObject, EntryIndex });
 	DirtyInstancePrimitives.Add(PrimitiveIndex);
@@ -492,7 +486,7 @@ void FSkinningRayTracingCache::AddPrimitiveRecord(int32 PrimitiveIndex, const FS
 	LastGatheredFrames[PrimitiveIndex] = 0;
 }
 
-void FSkinningRayTracingCache::UpdatePendingPrimitives(FRHICommandListBase& RHICmdList)
+void FSkinningCache::UpdatePendingPrimitives(FRHICommandListBase& RHICmdList)
 {
 	for (auto It = PendingPrimitives.CreateIterator(); It; ++It)
 	{
@@ -505,11 +499,11 @@ void FSkinningRayTracingCache::UpdatePendingPrimitives(FRHICommandListBase& RHIC
 	}
 }
 
-FSkinningRayTracingCache::ECreateResult FSkinningRayTracingCache::AddPrimitive(FRHICommandListBase& RHICmdList, int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots)
+FSkinningCache::ECreateResult FSkinningCache::AddPrimitive(FRHICommandListBase& RHICmdList, int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots)
 {
 	if (const int32* BatchEntryIndex = BatchKey ? BatchEntries.Find(*BatchKey) : nullptr)
 	{
-		FEntry& Entry = *Entries[*BatchEntryIndex];
+		FSkinningCacheRayTracingEntryTable& Entry = *Entries[*BatchEntryIndex];
 
 		if (Entry.bReportsActiveSlots == bReportsActiveSlots)
 		{
@@ -525,7 +519,7 @@ FSkinningRayTracingCache::ECreateResult FSkinningRayTracingCache::AddPrimitive(F
 	}
 
 	ECreateResult Result = ECreateResult::Unsupported;
-	TUniquePtr<FEntry> NewEntry = CreateEntry(RHICmdList, MeshObject, Result);
+	TUniquePtr<FSkinningCacheRayTracingEntryTable> NewEntry = CreateEntry(RHICmdList, MeshObject, Result);
 
 	if (!NewEntry)
 	{
@@ -553,11 +547,11 @@ FSkinningRayTracingCache::ECreateResult FSkinningRayTracingCache::AddPrimitive(F
 	return ECreateResult::Created;
 }
 
-void FSkinningRayTracingCache::RemoveEntry(int32 EntryIndex)
+void FSkinningCache::RemoveEntry(int32 EntryIndex)
 {
-	using namespace UE::SkinningRayTracingCache::Private;
+	using namespace UE::SkinningCache::Private;
 
-	FEntry& Entry = *Entries[EntryIndex];
+	FSkinningCacheRayTracingEntryTable& Entry = *Entries[EntryIndex];
 	const uint32 FrameNumber = GFrameNumberRenderThread;
 
 	// Retire every slot; the entry has no primitives left, so nothing is regrouped.
@@ -585,7 +579,7 @@ void FSkinningRayTracingCache::RemoveEntry(int32 EntryIndex)
 	Entries.RemoveAt(EntryIndex);
 }
 
-void FSkinningRayTracingCache::ReleaseRemovedEntries(uint32 FrameNumber)
+void FSkinningCache::ReleaseRemovedEntries(uint32 FrameNumber)
 {
 	for (int32 Index = RemovedEntries.Num() - 1; Index >= 0; --Index)
 	{
@@ -596,8 +590,8 @@ void FSkinningRayTracingCache::ReleaseRemovedEntries(uint32 FrameNumber)
 			continue;
 		}
 
-		FEntry& Entry = *Removed.Entry;
-		Entry.SlotTable.ReleaseRetired(Storage, FrameNumber, 0, true, [this, &Entry](int32 Payload)
+		FSkinningCacheRayTracingEntryTable& Entry = *Removed.Entry;
+		Entry.SlotTable.ReleaseRetired(RayTracingStorage, FrameNumber, 0, true, [this, &Entry](int32 Payload)
 		{
 			TotalGeometryBytes -= Entry.Geometries.Release(Payload);
 		});
@@ -606,11 +600,11 @@ void FSkinningRayTracingCache::ReleaseRemovedEntries(uint32 FrameNumber)
 	}
 }
 
-void FSkinningRayTracingCache::ResizeEntry(int32 EntryIndex, uint32 NumSlots)
+void FSkinningCache::ResizeEntry(int32 EntryIndex, uint32 NumSlots)
 {
-	using namespace UE::SkinningRayTracingCache::Private;
+	using namespace UE::SkinningCache::Private;
 
-	FEntry& Entry = *Entries[EntryIndex];
+	FSkinningCacheRayTracingEntryTable& Entry = *Entries[EntryIndex];
 	const uint32 OldNumSlots = Entry.SlotTable.GetNumSlots();
 	bool bBuiltSlotsChanged = false;
 
@@ -628,7 +622,7 @@ void FSkinningRayTracingCache::ResizeEntry(int32 EntryIndex, uint32 NumSlots)
 	Entry.PageBuffers.Reset();
 	for (const FSkinningCacheSlotTable::FPageUse& PageUse : Entry.SlotTable.GetPageUses())
 	{
-		Entry.PageBuffers.Add(Storage.GetPooledBuffer(PageUse.PageIndex));
+		Entry.PageBuffers.Add(RayTracingStorage.GetPooledBuffer(PageUse.PageIndex));
 	}
 
 	if (!Entry.bReportsActiveSlots)
@@ -653,7 +647,7 @@ void FSkinningRayTracingCache::ResizeEntry(int32 EntryIndex, uint32 NumSlots)
 	}
 }
 
-void FSkinningRayTracingCache::SetRequestedActiveSlots(int32 PrimitiveIndex, const FSkinningActiveSlotBits& Requested)
+void FSkinningCache::SetRequestedActiveSlots(int32 PrimitiveIndex, const FSkinningActiveSlotBits& Requested)
 {
 	const FPrimitive* Primitive = Primitives.Find(PrimitiveIndex);
 
@@ -662,7 +656,7 @@ void FSkinningRayTracingCache::SetRequestedActiveSlots(int32 PrimitiveIndex, con
 		return;
 	}
 
-	FEntry& Entry = *Entries[Primitive->EntryIndex];
+	FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive->EntryIndex];
 
 	if (Entry.bReportsActiveSlots)
 	{
@@ -675,11 +669,11 @@ void FSkinningRayTracingCache::SetRequestedActiveSlots(int32 PrimitiveIndex, con
 	}
 }
 
-void FSkinningRayTracingCache::ApplyRequestedSlots(FRHICommandListBase& RHICmdList, int32 EntryIndex)
+void FSkinningCache::ApplyRequestedSlots(FRHICommandListBase& RHICmdList, int32 EntryIndex)
 {
-	using namespace UE::SkinningRayTracingCache::Private;
+	using namespace UE::SkinningCache::Private;
 
-	FEntry& Entry = *Entries[EntryIndex];
+	FSkinningCacheRayTracingEntryTable& Entry = *Entries[EntryIndex];
 	bool bBuiltSlotsChanged = false;
 	int32 NumActivated = 0;
 	int32 NumDeactivated = 0;
@@ -687,12 +681,12 @@ void FSkinningRayTracingCache::ApplyRequestedSlots(FRHICommandListBase& RHICmdLi
 	const auto CreateGeometry = [this, &RHICmdList, &Entry](uint32 Slot, const FSkinningCacheBlock& Block) -> int32
 	{
 		const uint64 BytesBefore = Entry.Geometries.GetBytes();
-		const int32 Payload = Entry.Geometries.Create(RHICmdList, Entry.GeometryTemplate, Storage.GetBuffer(Block.PageIndex), Block.Offset, Entry.LODIndex, Slot);
+		const int32 Payload = Entry.Geometries.Create(RHICmdList, Entry.GeometryTemplate, RayTracingStorage.GetBuffer(Block.PageIndex), Block.Offset, Entry.LODIndex, Slot);
 		TotalGeometryBytes += Entry.Geometries.GetBytes() - BytesBefore;
 		return Payload;
 	};
 
-	Entry.SlotTable.ApplyRequested(RHICmdList, Storage, GFrameNumberRenderThread, CreateGeometry,
+	Entry.SlotTable.ApplyRequested(RHICmdList, RayTracingStorage, GFrameNumberRenderThread, CreateGeometry,
 		[&NumActivated](uint32 Slot, bool bReusedPayload)
 		{
 			// Activated slots start unbuilt: a reused BLAS still holds its previous slot's vertices.
@@ -710,14 +704,14 @@ void FSkinningRayTracingCache::ApplyRequestedSlots(FRHICommandListBase& RHICmdLi
 		Entry.PageBuffers.Reset();
 		for (const FSkinningCacheSlotTable::FPageUse& PageUse : Entry.SlotTable.GetPageUses())
 		{
-			Entry.PageBuffers.Add(Storage.GetPooledBuffer(PageUse.PageIndex));
+			Entry.PageBuffers.Add(RayTracingStorage.GetPooledBuffer(PageUse.PageIndex));
 		}
 	}
 
 	if (Entry.SlotTable.HasPendingSlotChanges() && !bReportedAllocationFailure)
 	{
 		bReportedAllocationFailure = true;
-		UE_LOGF(LogRenderer, Warning, "Skinning ray tracing cache: failed to allocate %u bytes of vertex storage or a BLAS; affected slots use static ray tracing geometry and are retried with a backoff of up to %u frames.", Entry.SlotTable.GetBlockSize(), FSkinningCacheSlotTable::MaxActivationBackoff);
+		UE_LOGF(LogRenderer, Warning, "Skinning cache: failed to allocate %u bytes of vertex storage or a BLAS; affected slots use static ray tracing geometry and are retried with a backoff of up to %u frames.", Entry.SlotTable.GetBlockSize(), FSkinningCacheSlotTable::MaxActivationBackoff);
 	}
 
 	if (bBuiltSlotsChanged)
@@ -726,7 +720,7 @@ void FSkinningRayTracingCache::ApplyRequestedSlots(FRHICommandListBase& RHICmdLi
 	}
 }
 
-void FSkinningRayTracingCache::ResetSlot(FEntry& Entry, uint32 Slot)
+void FSkinningCache::ResetSlot(FSkinningCacheRayTracingEntryTable& Entry, uint32 Slot)
 {
 	// Pending slots are exposed before they are built.
 	Entry.ExposedSlots[Slot].Geometry = nullptr;
@@ -738,7 +732,7 @@ void FSkinningRayTracingCache::ResetSlot(FEntry& Entry, uint32 Slot)
 	}
 }
 
-void FSkinningRayTracingCache::MarkExposureChanged(FEntry& Entry)
+void FSkinningCache::MarkExposureChanged(FSkinningCacheRayTracingEntryTable& Entry)
 {
 	for (int32 PrimitiveIndex : Entry.Primitives)
 	{
@@ -746,7 +740,7 @@ void FSkinningRayTracingCache::MarkExposureChanged(FEntry& Entry)
 	}
 }
 
-void FSkinningRayTracingCache::MarkInstancesDirty(int32 PrimitiveIndex)
+void FSkinningCache::MarkInstancesDirty(int32 PrimitiveIndex)
 {
 	if (Primitives.Contains(PrimitiveIndex))
 	{
@@ -754,7 +748,7 @@ void FSkinningRayTracingCache::MarkInstancesDirty(int32 PrimitiveIndex)
 	}
 }
 
-void FSkinningRayTracingCache::UpdateInstanceGroups(TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData)
+void FSkinningCache::UpdateInstanceGroups(TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData)
 {
 	for (int32 PrimitiveIndex : DirtyInstancePrimitives)
 	{
@@ -798,9 +792,9 @@ void FSkinningRayTracingCache::UpdateInstanceGroups(TFunctionRef<const FInstance
 	DirtyInstancePrimitives.Reset();
 }
 
-void FSkinningRayTracingCache::UpdateFallbackInstances(FPrimitive& Primitive) const
+void FSkinningCache::UpdateFallbackInstances(FPrimitive& Primitive) const
 {
-	const FEntry& Entry = *Entries[Primitive.EntryIndex];
+	const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive.EntryIndex];
 	const int32 NumSlots = Entry.ExposedSlots.Num();
 	Primitive.FallbackInstanceIndices.Reset();
 
@@ -822,10 +816,10 @@ void FSkinningRayTracingCache::UpdateFallbackInstances(FPrimitive& Primitive) co
 	}
 }
 
-void FSkinningRayTracingCache::UpdateForScene(FRHICommandListBase& RHICmdList)
+void FSkinningCache::UpdateForScene(FRHICommandListBase& RHICmdList)
 {
-	using namespace UE::SkinningRayTracingCache;
-	using namespace UE::SkinningRayTracingCache::Private;
+	using namespace UE::SkinningCache;
+	using namespace UE::SkinningCache::Private;
 
 	const uint32 FrameNumber = GFrameNumberRenderThread;
 
@@ -844,19 +838,19 @@ void FSkinningRayTracingCache::UpdateForScene(FRHICommandListBase& RHICmdList)
 	{
 		LastReleaseFrame = FrameNumber;
 		ReleaseRemovedEntries(FrameNumber);
-		const uint32 IdleFrames = uint32(FMath::Max(GSkinningRayTracingCachePageIdleFrames, 0));
+		const uint32 IdleFrames = uint32(FMath::Max(GSkinningCacheRayTracingPageIdleFrames, 0));
 
-		for (TUniquePtr<FEntry>& EntryPtr : Entries)
+		for (TUniquePtr<FSkinningCacheRayTracingEntryTable>& EntryPtr : Entries)
 		{
-			FEntry& Entry = *EntryPtr;
-			Entry.SlotTable.ReleaseRetired(Storage, FrameNumber, IdleFrames, false, [this, &Entry](int32 Payload)
+			FSkinningCacheRayTracingEntryTable& Entry = *EntryPtr;
+			Entry.SlotTable.ReleaseRetired(RayTracingStorage, FrameNumber, IdleFrames, false, [this, &Entry](int32 Payload)
 			{
 				TotalGeometryBytes -= Entry.Geometries.Release(Payload);
 			});
 		}
 
 		// After the pairs, whose blocks keep their pages in use.
-		Storage.Tick();
+		RayTracingStorage.Tick();
 	}
 
 	UpdatePendingBuilds();
@@ -868,35 +862,35 @@ void FSkinningRayTracingCache::UpdateForScene(FRHICommandListBase& RHICmdList)
 	DirtyFallbackPrimitives.Reset();
 
 	uint64 TotalActiveSlots = 0;
-	for (const TUniquePtr<FEntry>& Entry : Entries)
+	for (const TUniquePtr<FSkinningCacheRayTracingEntryTable>& Entry : Entries)
 	{
 		TotalActiveSlots += Entry->SlotTable.GetNumActiveSlots();
 	}
 
-	const uint64 PageBytes = Storage.GetAllocator().GetPageBytes();
-	SET_MEMORY_STAT(STAT_SkinningRayTracingCache_PageMemory, PageBytes);
-	SET_MEMORY_STAT(STAT_SkinningRayTracingCache_BLASMemory, TotalGeometryBytes);
-	SET_DWORD_STAT(STAT_SkinningRayTracingCache_ActiveSlots, uint32(TotalActiveSlots));
-	SET_DWORD_STAT(STAT_SkinningRayTracingCache_BuiltSlots, uint32(TotalBuiltSlots));
+	const uint64 PageBytes = RayTracingStorage.GetAllocator().GetPageBytes();
+	SET_MEMORY_STAT(STAT_SkinningCache_PageMemory, PageBytes);
+	SET_MEMORY_STAT(STAT_SkinningCache_BLASMemory, TotalGeometryBytes);
+	SET_DWORD_STAT(STAT_SkinningCache_ActiveSlots, uint32(TotalActiveSlots));
+	SET_DWORD_STAT(STAT_SkinningCache_BuiltSlots, uint32(TotalBuiltSlots));
 
 #if !UE_BUILD_SHIPPING
-	if (GSkinningRayTracingCacheAudit)
+	if (GSkinningCacheAudit)
 	{
 		Audit();
 	}
 #endif
 }
 
-void FSkinningRayTracingCache::GetEntrySlots(bool bWithGatherState, TArray<UE::SkinningRayTracingCache::FEntrySlots, SceneRenderingAllocator>& OutEntrySlots) const
+void FSkinningCache::GetEntrySlots(bool bWithGatherState, TArray<FSkinningCacheRayTracingEntrySlots, SceneRenderingAllocator>& OutEntrySlots) const
 {
 	// LastUpdatedFrame's clock.
 	const uint32 FrameNumber = uint32(GFrameCounterRenderThread);
 	OutEntrySlots.SetNum(Entries.GetMaxIndex());
 
-	for (TSparseArray<TUniquePtr<FEntry>>::TConstIterator It(Entries); It; ++It)
+	for (TSparseArray<TUniquePtr<FSkinningCacheRayTracingEntryTable>>::TConstIterator It(Entries); It; ++It)
 	{
-		const FEntry& Entry = **It;
-		UE::SkinningRayTracingCache::FEntrySlots& Slots = OutEntrySlots[It.GetIndex()];
+		const FSkinningCacheRayTracingEntryTable& Entry = **It;
+		FSkinningCacheRayTracingEntrySlots& Slots = OutEntrySlots[It.GetIndex()];
 		Slots.ActiveBits = &Entry.SlotTable.GetActiveBits();
 		Slots.BuiltBits = &Entry.BuiltBits;
 		Slots.NumTrianglesPerSlot = Entry.NumTrianglesPerSlot;
@@ -908,35 +902,35 @@ void FSkinningRayTracingCache::GetEntrySlots(bool bWithGatherState, TArray<UE::S
 	}
 }
 
-void FSkinningRayTracingCache::UpdatePendingBuilds()
+void FSkinningCache::UpdatePendingBuilds()
 {
-	using namespace UE::SkinningRayTracingCache;
+	using namespace UE::SkinningCache;
 
 	// Unbuilt: RemoveSlots dropped slots that went away.
-	for (const FSlotRef& Ref : PendingBuilds.GetSlots())
+	for (const FSkinningCacheSlotRef& Ref : PendingBuilds.GetSlots())
 	{
-		FEntry& Entry = *Entries[Ref.EntryIndex];
+		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
 		checkSlow(!Entry.BuiltBits[Ref.Slot]);
 		Entry.ExposedSlots[Ref.Slot].Geometry = nullptr;
 		MarkExposureChanged(Entry);
 	}
 
-	TArray<FEntrySlots, SceneRenderingAllocator> EntrySlots;
+	TArray<FSkinningCacheRayTracingEntrySlots, SceneRenderingAllocator> EntrySlots;
 	GetEntrySlots(false, EntrySlots);
-	PendingBuilds.Select(EntrySlots, uint64(FMath::Max(GSkinningRayTracingCacheMaxInitialBuildTrianglesPerFrame, 0)), GFrameCounterRenderThread);
+	PendingBuilds.Select(EntrySlots, uint64(FMath::Max(GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame, 0)), GFrameCounterRenderThread);
 
 	// The render's update pass builds them before its TLAS.
-	for (const FSlotRef& Ref : PendingBuilds.GetSlots())
+	for (const FSkinningCacheSlotRef& Ref : PendingBuilds.GetSlots())
 	{
-		FEntry& Entry = *Entries[Ref.EntryIndex];
+		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
 		Entry.ExposedSlots[Ref.Slot].Geometry = &Entry.Geometries.Get(Entry.SlotTable.GetSlot(Ref.Slot).Payload);
 		MarkExposureChanged(Entry);
 	}
 }
 
-void FSkinningRayTracingCache::GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits)
+void FSkinningCache::GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits)
 {
-	using namespace UE::SkinningRayTracingCache;
+	using namespace UE::SkinningCache;
 
 	NumRefitRequests = 0;
 
@@ -945,24 +939,24 @@ void FSkinningRayTracingCache::GetRequests(TArray<FRayTracingExternalUpdateReque
 		return;
 	}
 
-	TArray<FEntrySlots, SceneRenderingAllocator> EntrySlots;
+	TArray<FSkinningCacheRayTracingEntrySlots, SceneRenderingAllocator> EntrySlots;
 	GetEntrySlots(true, EntrySlots);
 
 	// Earlier renders of the frame already updated these.
-	FSlotRefArray Refits;
-	const int32 NumDuplicates = SelectRefitCandidates(EntrySlots, [this](const FSlotRef& Ref)
+	FSkinningCacheSlotRefArray Refits;
+	const int32 NumDuplicates = SelectRayTracingRefitCandidates(EntrySlots, [this](const FSkinningCacheSlotRef& Ref)
 	{
-		const FEntry& Entry = *Entries[Ref.EntryIndex];
+		const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
 		return Entry.Geometries.Get(Entry.SlotTable.GetSlot(Ref.Slot).Payload).LastUpdatedFrame == GFrameCounterRenderThread;
 	}, Refits);
 
-	const auto AddRequests = [this](TConstArrayView<FSlotRef> Slots, TArray<FRayTracingExternalUpdateRequest>& OutRequests)
+	const auto AddRequests = [this](TConstArrayView<FSkinningCacheSlotRef> Slots, TArray<FRayTracingExternalUpdateRequest>& OutRequests)
 	{
 		OutRequests.Reserve(OutRequests.Num() + Slots.Num());
 
-		for (const FSlotRef& Ref : Slots)
+		for (const FSkinningCacheSlotRef& Ref : Slots)
 		{
-			FEntry& Entry = *Entries[Ref.EntryIndex];
+			FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
 
 			// A slot shared across the scene has no view distance.
 			FRayTracingExternalUpdateRequest& Request = OutRequests.AddDefaulted_GetRef();
@@ -976,23 +970,23 @@ void FSkinningRayTracingCache::GetRequests(TArray<FRayTracingExternalUpdateReque
 	AddRequests(Refits, OutRefits);
 	NumRefitRequests = uint32(Refits.Num());
 
-	INC_DWORD_STAT_BY(STAT_SkinningRayTracingCache_RefitCandidates, Refits.Num());
-	INC_DWORD_STAT_BY(STAT_SkinningRayTracingCache_DuplicateUpdatesSkipped, NumDuplicates);
-	CSV_CUSTOM_STAT(SkinningRayTracingCache, RefitCandidates, Refits.Num(), ECsvCustomStatOp::Accumulate);
-	CSV_CUSTOM_STAT(SkinningRayTracingCache, DuplicateUpdatesSkipped, NumDuplicates, ECsvCustomStatOp::Accumulate);
+	INC_DWORD_STAT_BY(STAT_SkinningCache_RefitCandidates, Refits.Num());
+	INC_DWORD_STAT_BY(STAT_SkinningCache_DuplicateUpdatesSkipped, NumDuplicates);
+	CSV_CUSTOM_STAT(SkinningCache, RefitCandidates, Refits.Num(), ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT(SkinningCache, DuplicateUpdatesSkipped, NumDuplicates, ECsvCustomStatOp::Accumulate);
 }
 
-void FSkinningRayTracingCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
+void FSkinningCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
 	TConstArrayView<FRayTracingExternalUpdateRequest> BuildRequests,
 	TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefitRequests, TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs)
 {
-	using namespace UE::SkinningRayTracingCache;
-	using namespace UE::SkinningRayTracingCache::Private;
+	using namespace UE::SkinningCache;
+	using namespace UE::SkinningCache::Private;
 
-	const TConstArrayView<FSlotRef> Builds = PendingBuilds.GetSlots();
+	const TConstArrayView<FSkinningCacheSlotRef> Builds = PendingBuilds.GetSlots();
 	checkf(BuildRequests.Num() == Builds.Num(), TEXT("The dynamic geometry manager builds every requested initial build."));
 
-	FSlotRefArray Refits;
+	FSkinningCacheSlotRefArray Refits;
 	Refits.Reserve(GrantedRefitRequests.Num());
 
 	for (const FRayTracingExternalUpdateRequest& Request : GrantedRefitRequests)
@@ -1003,40 +997,40 @@ void FSkinningRayTracingCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDG
 	// Skipped refits write nothing, so their BLAS stays consistent.
 	if (!Builds.IsEmpty() || !Refits.IsEmpty())
 	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, SkinningRayTracingCache, "SkinningRayTracingCache");
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, SkinningCache, "SkinningCache");
 
-		FSlotRefArray Slots;
-		TArray<FSkinBatch, SceneRenderingAllocator> Batches;
-		MakeSkinBatches(Builds, Refits, [this](const FSlotRef& Ref)
+		FSkinningCacheSlotRefArray Slots;
+		TArray<FSkinningCacheSkinDispatch, SceneRenderingAllocator> SkinDispatches;
+		MakeSkinDispatches(Builds, Refits, [this](const FSkinningCacheSlotRef& Ref)
 		{
-			const FEntry& Entry = *Entries[Ref.EntryIndex];
+			const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
 			return Entry.SlotTable.GetSlot(Ref.Slot).Block.PageIndex;
-		}, Slots, Batches);
+		}, Slots, SkinDispatches);
 
-		TArray<FSkinDispatch, FRDGArrayAllocator>& Dispatches = *GraphBuilder.AllocObject<TArray<FSkinDispatch, FRDGArrayAllocator>>();
+		TArray<FBoundSkinDispatch, FRDGArrayAllocator>& Dispatches = *GraphBuilder.AllocObject<TArray<FBoundSkinDispatch, FRDGArrayAllocator>>();
 		TArray<uint32, FRDGArrayAllocator>& SlotList = *GraphBuilder.AllocObject<TArray<uint32, FRDGArrayAllocator>>();
 		TMap<int32, FRDGBufferRef, TInlineSetAllocator<8>> RegisteredPages;
-		FSkinningRayTracingCacheSkinPassParameters* SkinPassParameters = GraphBuilder.AllocParameters<FSkinningRayTracingCacheSkinPassParameters>();
+		FSkinningCacheSkinPassParameters* SkinPassParameters = GraphBuilder.AllocParameters<FSkinningCacheSkinPassParameters>();
 
-		Dispatches.Reserve(Batches.Num());
+		Dispatches.Reserve(SkinDispatches.Num());
 		SlotList.Reserve(Slots.Num() * 2);
 
-		for (const FSkinBatch& Batch : Batches)
+		for (const FSkinningCacheSkinDispatch& SkinDispatch : SkinDispatches)
 		{
-			const FEntry& Entry = *Entries[Batch.EntryIndex];
-			FRDGBufferRef& PageBuffer = RegisteredPages.FindOrAdd(Batch.PageIndex);
+			const FSkinningCacheRayTracingEntryTable& Entry = *Entries[SkinDispatch.EntryIndex];
+			FRDGBufferRef& PageBuffer = RegisteredPages.FindOrAdd(SkinDispatch.PageIndex);
 
 			if (!PageBuffer)
 			{
-				PageBuffer = GraphBuilder.RegisterExternalBuffer(Storage.GetPooledBuffer(Batch.PageIndex));
+				PageBuffer = GraphBuilder.RegisterExternalBuffer(RayTracingStorage.GetPooledBuffer(SkinDispatch.PageIndex));
 				SkinPassParameters->Outputs.Emplace(PageBuffer, ERHIAccess::UAVCompute);
 				OutBuildInputs.Add(PageBuffer);
 			}
 
 			// The entry's primitive list can change before the pass executes, so capture the header owner now.
-			Dispatches.Add({ &Entry, Storage.GetUAV(Batch.PageIndex), Batch.PageIndex, uint32(Entry.Primitives[0]), uint32(SlotList.Num() / 2), uint32(Batch.NumSlots) });
+			Dispatches.Add({ &Entry, RayTracingStorage.GetUAV(SkinDispatch.PageIndex), uint32(Entry.Primitives[0]), uint32(SkinDispatch.FirstSlot), uint32(SkinDispatch.NumSlots) });
 
-			for (const FSlotRef& Ref : MakeArrayView(Slots).Slice(Batch.FirstSlot, Batch.NumSlots))
+			for (const FSkinningCacheSlotRef& Ref : MakeArrayView(Slots).Slice(SkinDispatch.FirstSlot, SkinDispatch.NumSlots))
 			{
 				SlotList.Add(Ref.Slot);
 				SlotList.Add(Entry.SlotTable.GetSlot(Ref.Slot).Block.Offset / sizeof(uint32));
@@ -1045,10 +1039,10 @@ void FSkinningRayTracingCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDG
 
 		SkinPassParameters->Scene = SceneUniformBuffer;
 		SkinPassParameters->SlotList = GraphBuilder.CreateSRV(
-			CreateUploadBuffer(GraphBuilder, TEXT("SkinningRayTracingCache.SlotList"), MakeConstArrayView(SlotList), ERDGInitialDataFlags::NoCopy),
+			CreateUploadBuffer(GraphBuilder, TEXT("SkinningCache.SlotList"), MakeConstArrayView(SlotList), ERDGInitialDataFlags::NoCopy),
 			PF_R32_UINT);
 
-		TShaderMapRef<FSkinningRayTracingCacheCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		TShaderMapRef<FSkinningCacheSkinCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("Skin (%d slots)", Slots.Num()),
@@ -1056,13 +1050,13 @@ void FSkinningRayTracingCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDG
 			ComputePassFlags | ERDGPassFlags::NeverCull,
 			[SkinPassParameters, ComputeShader, &Dispatches](FRHIComputeCommandList& RHICmdList)
 		{
-			FSkinningRayTracingCacheCS::FParameters Parameters;
+			FSkinningCacheSkinCS::FParameters Parameters;
 			Parameters.Scene = SkinPassParameters->Scene;
 			Parameters.SlotList = SkinPassParameters->SlotList->GetRHI();
 
-			for (const FSkinDispatch& Dispatch : Dispatches)
+			for (const FBoundSkinDispatch& Dispatch : Dispatches)
 			{
-				const FEntry& Entry = *Dispatch.Entry;
+				const FSkinningCacheRayTracingEntryTable& Entry = *Dispatch.Entry;
 				Parameters.SourcePositions = Entry.SourcePositions;
 				Parameters.SourceTangents = Entry.SourceTangents;
 				Parameters.Weights = Entry.Weights;
@@ -1070,15 +1064,13 @@ void FSkinningRayTracingCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDG
 				Parameters.OutVertices = Dispatch.OutputUAV;
 				Parameters.PrimitiveIndex = Dispatch.PrimitiveIndex;
 				Parameters.NumVertices = Entry.NumVertices;
-				Parameters.VertexStride = Entry.Layout.Stride / sizeof(uint32);
 				Parameters.WeightStride = Entry.WeightStride;
 				Parameters.MaxInfluences = Entry.MaxInfluences;
 				Parameters.WeightIndexSize = Entry.WeightIndexSize;
 				Parameters.WeightSize = Entry.WeightSize;
 				Parameters.bVariableInfluences = Entry.bVariableInfluences ? 1u : 0u;
-				Parameters.bWriteTangents = Entry.Layout.bTangents ? 1u : 0u;
 
-				const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Entry.NumVertices, FSkinningRayTracingCacheCS::ThreadGroupSize);
+				const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Entry.NumVertices, FSkinningCacheSkinCS::ThreadGroupSize);
 				const uint32 MaxSlotsPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
 
 				for (uint32 FirstSlot = 0; FirstSlot < Dispatch.NumSlots; FirstSlot += MaxSlotsPerDispatch)
@@ -1090,12 +1082,13 @@ void FSkinningRayTracingCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDG
 				}
 			}
 		});
+
 	}
 
 	uint64 NumInitialBuildTriangles = 0;
-	for (const FSlotRef& Ref : Builds)
+	for (const FSkinningCacheSlotRef& Ref : Builds)
 	{
-		FEntry& Entry = *Entries[Ref.EntryIndex];
+		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
 		NumInitialBuildTriangles += Entry.NumTrianglesPerSlot;
 		check(Entry.ExposedSlots[Ref.Slot].Geometry == &Entry.Geometries.Get(Entry.SlotTable.GetSlot(Ref.Slot).Payload));
 		Entry.BuiltBits[Ref.Slot] = true;
@@ -1105,15 +1098,16 @@ void FSkinningRayTracingCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDG
 	PendingBuilds.Commit(GFrameCounterRenderThread);
 
 	const int32 NumSkipped = int32(NumRefitRequests) - Refits.Num();
-	INC_DWORD_STAT_BY(STAT_SkinningRayTracingCache_InitialBuildTriangles, NumInitialBuildTriangles);
-	INC_DWORD_STAT_BY(STAT_SkinningRayTracingCache_RefitsGranted, Refits.Num());
-	INC_DWORD_STAT_BY(STAT_SkinningRayTracingCache_RefitsSkipped, NumSkipped);
-	CSV_CUSTOM_STAT(SkinningRayTracingCache, InitialBuildTriangles, int32(NumInitialBuildTriangles), ECsvCustomStatOp::Accumulate);
-	CSV_CUSTOM_STAT(SkinningRayTracingCache, RefitsGranted, Refits.Num(), ECsvCustomStatOp::Accumulate);
-	CSV_CUSTOM_STAT(SkinningRayTracingCache, RefitsSkipped, NumSkipped, ECsvCustomStatOp::Accumulate);
+	INC_DWORD_STAT_BY(STAT_SkinningCache_InitialBuildTriangles, NumInitialBuildTriangles);
+	INC_DWORD_STAT_BY(STAT_SkinningCache_RefitsGranted, Refits.Num());
+	INC_DWORD_STAT_BY(STAT_SkinningCache_RefitsSkipped, NumSkipped);
+	CSV_CUSTOM_STAT(SkinningCache, InitialBuildTriangles, int32(NumInitialBuildTriangles), ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT(SkinningCache, RefitsGranted, Refits.Num(), ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT(SkinningCache, RefitsSkipped, NumSkipped, ECsvCustomStatOp::Accumulate);
+
 }
 
-FSkinningRayTracingView FSkinningRayTracingCache::GetView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const
+FSkinningRayTracingView FSkinningCache::GetView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const
 {
 	const FPrimitive* Primitive = Primitives.Find(PrimitiveIndex);
 
@@ -1122,7 +1116,7 @@ FSkinningRayTracingView FSkinningRayTracingCache::GetView(int32 PrimitiveIndex, 
 		return {};
 	}
 
-	const FEntry& Entry = *Entries[Primitive->EntryIndex];
+	const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive->EntryIndex];
 
 	// Not grouped for the current slot count yet.
 	if (Primitive->SlotOffsets.Num() != Entry.ExposedSlots.Num() + 2)
@@ -1143,9 +1137,9 @@ FSkinningRayTracingView FSkinningRayTracingCache::GetView(int32 PrimitiveIndex, 
 	return View;
 }
 
-TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEntry(FRHICommandListBase& RHICmdList, const FSkeletalMeshObject& MeshObject, ECreateResult& OutResult) const
+TUniquePtr<FSkinningCacheRayTracingEntryTable> FSkinningCache::CreateEntry(FRHICommandListBase& RHICmdList, const FSkeletalMeshObject& MeshObject, ECreateResult& OutResult) const
 {
-	using namespace UE::SkinningRayTracingCache::Private;
+	using namespace UE::SkinningCache::Private;
 
 	OutResult = ECreateResult::Unsupported;
 
@@ -1181,15 +1175,10 @@ TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEnt
 		return nullptr;
 	}
 
-	FSkinningCacheVertexLayout Layout;
-	Layout.Stride = BytesPerVertex;
-	Layout.bTangents = true;
-
 	const uint32 NumVertices = LODData.GetNumVertices();
-	TUniquePtr<FEntry> Entry = MakeUnique<FEntry>(Align(NumVertices * Layout.Stride, FSkinningCacheBlockAllocator::Alignment));
+	TUniquePtr<FSkinningCacheRayTracingEntryTable> Entry = MakeUnique<FSkinningCacheRayTracingEntryTable>(Align(NumVertices * uint32(sizeof(FSkinningCacheVertex)), FSkinningCacheBlockAllocator::Alignment));
 	Entry->LODIndex = LODIndex;
 	Entry->NumVertices = NumVertices;
-	Entry->Layout = Layout;
 	Entry->SourcePositions = SourcePositions;
 	Entry->SourceTangents = SourceTangents;
 	Entry->bVariableInfluences = bVariableInfluences;
@@ -1220,7 +1209,7 @@ TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEnt
 	{
 		FRayTracingGeometrySegment& Segment = Initializer.Segments.AddDefaulted_GetRef();
 		Segment.VertexBufferElementType = VET_Float3;
-		Segment.VertexBufferStride = Layout.Stride;
+		Segment.VertexBufferStride = sizeof(FSkinningCacheVertex);
 		Segment.MaxVertices = NumVertices;
 		Segment.FirstPrimitive = Section.BaseIndex / 3;
 		Segment.NumPrimitives = Section.NumTriangles;
@@ -1246,18 +1235,18 @@ TUniquePtr<FSkinningRayTracingCache::FEntry> FSkinningRayTracingCache::CreateEnt
 
 #if !UE_BUILD_SHIPPING
 
-void FSkinningRayTracingCache::Audit() const
+void FSkinningCache::Audit() const
 {
-	using namespace UE::SkinningRayTracingCache::Private;
+	using namespace UE::SkinningCache::Private;
 
 	TArray<FString> Errors;
-	Storage.GetAllocator().Validate(Errors);
+	RayTracingStorage.GetAllocator().Validate(Errors);
 
 	// Exposed = built + pending initial builds, which must be active and unbuilt.
 	TSet<uint64> PendingSlots;
-	for (const UE::SkinningRayTracingCache::FSlotRef& Ref : PendingBuilds.GetSlots())
+	for (const FSkinningCacheSlotRef& Ref : PendingBuilds.GetSlots())
 	{
-		const FEntry* Entry = Entries.IsValidIndex(Ref.EntryIndex) ? Entries[Ref.EntryIndex].Get() : nullptr;
+		const FSkinningCacheRayTracingEntryTable* Entry = Entries.IsValidIndex(Ref.EntryIndex) ? Entries[Ref.EntryIndex].Get() : nullptr;
 
 		if (!Entry || Ref.Slot >= Entry->SlotTable.GetNumSlots() || !Entry->SlotTable.IsActive(Ref.Slot) || Entry->BuiltBits[Ref.Slot])
 		{
@@ -1278,9 +1267,9 @@ void FSkinningRayTracingCache::Audit() const
 	uint64 NumSlots = 0;
 	uint64 GeometryBytes = 0;
 
-	for (TSparseArray<TUniquePtr<FEntry>>::TConstIterator It(Entries); It; ++It)
+	for (TSparseArray<TUniquePtr<FSkinningCacheRayTracingEntryTable>>::TConstIterator It(Entries); It; ++It)
 	{
-		const FEntry& Entry = **It;
+		const FSkinningCacheRayTracingEntryTable& Entry = **It;
 		const int32 EntryIndex = It.GetIndex();
 		const FSkinningCacheSlotTable& SlotTable = Entry.SlotTable;
 		const auto AddError = [&Errors, EntryIndex](const FString& Message)
@@ -1313,7 +1302,7 @@ void FSkinningRayTracingCache::Audit() const
 
 			for (const FRayTracingGeometrySegment& Segment : Entry.Geometries.Get(Payload).GetInitializer().Segments)
 			{
-				if (Segment.VertexBuffer != Storage.GetBuffer(Block.PageIndex) || Segment.VertexBufferOffset != Block.Offset)
+				if (Segment.VertexBuffer != RayTracingStorage.GetBuffer(Block.PageIndex) || Segment.VertexBufferOffset != Block.Offset)
 				{
 					AddError(FString::Printf(TEXT("%s BLAS does not point at its block (page %d, offset %u vs %u)"), What, Block.PageIndex, Segment.VertexBufferOffset, Block.Offset));
 					break;
@@ -1397,7 +1386,7 @@ void FSkinningRayTracingCache::Audit() const
 
 	for (const FRemovedEntry& Removed : RemovedEntries)
 	{
-		const FEntry& Entry = *Removed.Entry;
+		const FSkinningCacheRayTracingEntryTable& Entry = *Removed.Entry;
 
 		if (Entry.SlotTable.GetNumSlots() != 0 || Entry.Geometries.Num() != Entry.SlotTable.GetRetiredPairs().Num())
 		{
@@ -1412,9 +1401,9 @@ void FSkinningRayTracingCache::Audit() const
 		GeometryBytes += Entry.Geometries.GetBytes();
 	}
 
-	if (UsedBytes != Storage.GetAllocator().GetUsedBytes())
+	if (UsedBytes != RayTracingStorage.GetAllocator().GetUsedBytes())
 	{
-		Errors.Add(FString::Printf(TEXT("slot and retired blocks use %llu bytes, allocator reports %llu"), UsedBytes, Storage.GetAllocator().GetUsedBytes()));
+		Errors.Add(FString::Printf(TEXT("slot and retired blocks use %llu bytes, allocator reports %llu"), UsedBytes, RayTracingStorage.GetAllocator().GetUsedBytes()));
 	}
 
 	if (NumBuiltSlots != TotalBuiltSlots || NumSlots != TotalSlots || GeometryBytes != TotalGeometryBytes)
@@ -1427,12 +1416,12 @@ void FSkinningRayTracingCache::Audit() const
 
 	for (int32 Index = 0; Index < FMath::Min(Errors.Num(), MaxLoggedErrors); ++Index)
 	{
-		UE_LOGF(LogRenderer, Error, "SkinningRayTracingCache audit: %ls", *Errors[Index]);
+		UE_LOGF(LogRenderer, Error, "SkinningCache audit: %ls", *Errors[Index]);
 	}
 
 	if (Errors.Num() > MaxLoggedErrors)
 	{
-		UE_LOGF(LogRenderer, Error, "SkinningRayTracingCache audit: %d more errors (%d total).", Errors.Num() - MaxLoggedErrors, Errors.Num());
+		UE_LOGF(LogRenderer, Error, "SkinningCache audit: %d more errors (%d total).", Errors.Num() - MaxLoggedErrors, Errors.Num());
 	}
 }
 
