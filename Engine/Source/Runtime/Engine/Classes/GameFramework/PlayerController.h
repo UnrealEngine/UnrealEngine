@@ -2419,7 +2419,7 @@ public:
 	float GetTickOffsetBufferTime() const { return TickOffsetBufferTime; }
 
 	/** Set a new buffer time to add to the physics tick-offset */
-	void SetTickOffsetBufferTime(float NewBufferTime);
+	ENGINE_API void SetTickOffsetBufferTime(float NewBufferTime);
 
 	/** Return the handshake cookie of the connection this player controller is associated. */
 	ENGINE_API uint32 GetClientHandshakeId() const;
