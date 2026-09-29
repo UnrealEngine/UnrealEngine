@@ -98,6 +98,11 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 	TObjectPtr<UChooserTable>* Chooser = reinterpret_cast<TObjectPtr<UChooserTable>*>(Handles[0].GetOutputData());
 	TObjectPtr<UObject>* ContextObject = reinterpret_cast<TObjectPtr<UObject>*>(Handles[1].GetOutputData());
 
+	// A chooser table that was garbage collected while the VM still references it corrupts the stack inside EvaluateChooser
+	if (ResultProperty == nullptr || Chooser == nullptr || ContextObject == nullptr || !IsValid(*Chooser))
+	{
+		return;
+	}
 
 	FChooserEvaluationContext ChooserContext;
 	if (InContext.GetContextPublicDataStruct()->IsChildOf(FAnimNextExecuteContext::StaticStruct()))
