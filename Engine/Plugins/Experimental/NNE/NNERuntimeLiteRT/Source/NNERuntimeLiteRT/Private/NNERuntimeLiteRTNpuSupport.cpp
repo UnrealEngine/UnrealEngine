@@ -8,15 +8,25 @@
 
 #include "Android/AndroidApplication.h"
 #include "Android/AndroidJavaEnv.h"
+#include "Android/AndroidPlatformFile.h"
 #include "Android/AndroidPlatformMisc.h"
 #include "Containers/Array.h"
 #include "Containers/StringConv.h"
 #include "NNERuntimeLiteRTLog.h"
+#if WITH_NNE_LITERT_NPU_QUALCOMM
+#include "NNERuntimeLiteRTNpuQualcomm.h"
+#endif
 #include "NNERuntimeLiteRTNpuResolve.h"
+#include "NNERuntimeLiteRTNpuVendor.h"
 
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
 #include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <dirent.h>
+#include <dlfcn.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
@@ -24,178 +34,20 @@
 
 namespace UE::NNERuntimeLiteRT::Private
 {
-	namespace FileSystemHelpers
-	{
-		// Raw POSIX throughout: these are absolute /data paths outside UE's deployment directory, which UE's Android
-		// file layer filters (and refuses under ANDROID_DISALLOW_LOCAL_FILESYSTEM); UE also has no symlink API.
-
-		// A symlink to a regular file counts (stat follows it).
-		bool IsRegularFile(const FString& Path)
-		{
-			const auto PathUtf8 = StringCast<UTF8CHAR>(*Path);
-			struct stat Stat = {};
-			return stat((const char*)PathUtf8.Get(), &Stat) == 0 && S_ISREG(Stat.st_mode);
-		}
-
-		bool EnsureDirectory(const FString& Directory)
-		{
-			const auto DirectoryConversion = StringCast<UTF8CHAR>(*Directory);
-			const char* DirectoryUtf8 = (const char*)DirectoryConversion.Get();
-			if (mkdir(DirectoryUtf8, 0700) == 0)
-			{
-				return true;
-			}
-			if (errno != EEXIST)
-			{
-				return false;
-			}
-			// lstat: a symlink to a directory must not pass as the curation directory.
-			struct stat Stat = {};
-			return lstat(DirectoryUtf8, &Stat) == 0 && S_ISDIR(Stat.st_mode);
-		}
-
-		// Symlinks are unlinked as links, never followed: following one would delete the installed .so it targets.
-		bool RemovePathRecursively(const FString& Path)
-		{
-			const auto PathConversion = StringCast<UTF8CHAR>(*Path);
-			const char* PathUtf8 = (const char*)PathConversion.Get();
-
-			struct stat RootStat = {};
-			if (lstat(PathUtf8, &RootStat) != 0)
-			{
-				return errno == ENOENT;
-			}
-			if (!S_ISDIR(RootStat.st_mode))
-			{
-				return unlink(PathUtf8) == 0 || errno == ENOENT;
-			}
-
-			bool bRemoved = true;
-			if (DIR* Handle = opendir(PathUtf8))
-			{
-				for (;;)
-				{
-					errno = 0;
-					const dirent* Entry = readdir(Handle);
-					if (!Entry)
-					{
-						bRemoved = bRemoved && errno == 0;
-						break;
-					}
-
-					const FString Name((const UTF8CHAR*)Entry->d_name);
-					if (Name == TEXT(".") || Name == TEXT(".."))
-					{
-						continue;
-					}
-
-					bRemoved = RemovePathRecursively(Path / Name) && bRemoved;
-				}
-
-				closedir(Handle);
-			}
-			else
-			{
-				bRemoved = false;
-			}
-
-			return (rmdir(PathUtf8) == 0 || errno == ENOENT) && bRemoved;
-		}
-
-		// Non-recursive: every directory scanned here is flat.
-		TArray<FString> ListSharedLibraries(const FString& Directory, const TCHAR* Prefix)
-		{
-			TArray<FString> Result;
-			const auto DirectoryUtf8 = StringCast<UTF8CHAR>(*Directory);
-			DIR* Handle = opendir((const char*)DirectoryUtf8.Get());
-			if (!Handle)
-			{
-				return Result;
-			}
-			while (const dirent* Entry = readdir(Handle))
-			{
-				const FString Name((const UTF8CHAR*)Entry->d_name);
-				if (Name.StartsWith(Prefix) && Name.EndsWith(TEXT(".so")) && IsRegularFile(Directory / Name))
-				{
-					Result.Add(Name);
-				}
-			}
-			closedir(Handle);
-			return Result;
-		}
-
-		bool IsLibraryPresent(const FString& Directory, const TCHAR* LibraryName)
-		{
-			return IsRegularFile(Directory / LibraryName);
-		}
-
-		// Symlink only, no copy fallback: the loaded ELF stays the installed read-only library.
-		bool ExposeShim(const FString& NativeLibraryDir, const FString& Leaf, const TCHAR* LibraryName)
-		{
-			const FString Source = NativeLibraryDir / LibraryName;
-			const FString Destination = Leaf / LibraryName;
-			const auto SourceConversion = StringCast<UTF8CHAR>(*Source);
-			const auto DestinationConversion = StringCast<UTF8CHAR>(*Destination);
-			if (symlink((const char*)SourceConversion.Get(), (const char*)DestinationConversion.Get()) == 0)
-			{
-				return true;
-			}
-			UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU shim: symlink '%ls' -> '%ls' failed (errno=%d)", *Destination, *Source, errno);
-			return false;
-		}
-
-	} // namespace FileSystemHelpers
-
 	namespace NpuSupportHelpers
 	{
-		// Empty if the property does not exist.
-		FString ReadSystemProperty(const char* Name)
-		{
-			const prop_info* Property = __system_property_find(Name);
-			if (!Property)
-			{
-				return FString();
-			}
-
-			auto ReadValue = [](void* Cookie, const char*, const char* Value, uint32_t)
-			{
-				*static_cast<FString*>(Cookie) = FString((const UTF8CHAR*)Value);
-			};
-
-			FString Result;
-			__system_property_read_callback(Property, ReadValue, &Result);
-
-			return Result;
-		}
-
-		// ro.soc.manufacturer ("QTI") is the API 31 signal; ro.hardware ("qcom") covers OEMs that populate it loosely.
-		// Any positive signal qualifies.
-		bool IsQualcommSoc()
-		{
-			const FString SocManufacturer = ReadSystemProperty("ro.soc.manufacturer").TrimStartAndEnd();
-			if (SocManufacturer.Equals(TEXT("QTI"), ESearchCase::IgnoreCase) ||
-				SocManufacturer.Contains(TEXT("Qualcomm"), ESearchCase::IgnoreCase))
-			{
-				return true;
-			}
-			return ReadSystemProperty("ro.hardware").Contains(TEXT("qcom"), ESearchCase::IgnoreCase);
-		}
-
-		// The getters are injected into GameActivity by NNERuntimeLiteRT_UPL.xml (UE exposes no native accessor for
-		// these paths). Must run on a JVM-attached thread. Empty on any JNI failure.
-		FString CallActivityStringMethod(const char* MethodName)
+		// UE has no native accessor for codeCacheDir, hence the UPL getter; a Java exception is logged to logcat and cleared.
+		FString GetCodeCacheDir()
 		{
 			JNIEnv* JavaEnv = FAndroidApplication::GetJavaEnv();
 			jobject Activity = FAndroidApplication::GetGameActivityThis();
-			if (!JavaEnv || !Activity)
+			if (!Activity)
 			{
 				return FString();
 			}
 
 			jclass ActivityClass = JavaEnv->GetObjectClass(Activity);
-			jmethodID Method = ActivityClass
-				? JavaEnv->GetMethodID(ActivityClass, MethodName, "()Ljava/lang/String;")
-				: nullptr;
+			jmethodID Method = JavaEnv->GetMethodID(ActivityClass, "AndroidThunkJava_GetCodeCacheDir", "()Ljava/lang/String;");
 
 			FString Result;
 			if (Method)
@@ -203,6 +55,7 @@ namespace UE::NNERuntimeLiteRT::Private
 				jstring Value = static_cast<jstring>(JavaEnv->CallObjectMethod(Activity, Method));
 				if (JavaEnv->ExceptionCheck())
 				{
+					JavaEnv->ExceptionDescribe();
 					JavaEnv->ExceptionClear();
 				}
 				else
@@ -212,24 +65,32 @@ namespace UE::NNERuntimeLiteRT::Private
 			}
 			else if (JavaEnv->ExceptionCheck())
 			{
+				JavaEnv->ExceptionDescribe();
 				JavaEnv->ExceptionClear();
 			}
 
-			if (ActivityClass)
-			{
-				JavaEnv->DeleteLocalRef(ActivityClass);
-			}
+			JavaEnv->DeleteLocalRef(ActivityClass);
 			return Result;
 		}
 
-		FString GetNativeLibraryDir()
+		// The engine hands out the Java AssetManager; the NDK turns it into the native handle (AndroidJNI.cpp does the same).
+		AAssetManager* GetAssetManager()
 		{
-			return CallActivityStringMethod("AndroidThunkJava_GetNativeLibraryDir");
+			JNIEnv* JavaEnv = FAndroidApplication::GetJavaEnv();
+			jobject JavaAssetManager = IAndroidPlatformFile::GetPlatformPhysical().GetAssetManager();
+			return JavaAssetManager ? AAssetManager_fromJava(JavaEnv, JavaAssetManager) : nullptr;
 		}
 
-		FString GetCodeCacheDir()
+		bool AssetExists(AAssetManager& Manager, const FString& AssetPath)
 		{
-			return CallActivityStringMethod("AndroidThunkJava_GetCodeCacheDir");
+			const auto AssetUtf8 = StringCast<UTF8CHAR>(*AssetPath);
+			AAsset* Asset = AAssetManager_open(&Manager, (const char*)AssetUtf8.Get(), AASSET_MODE_UNKNOWN);
+			if (!Asset)
+			{
+				return false;
+			}
+			AAsset_close(Asset);
+			return true;
 		}
 
 #if !UE_BUILD_SHIPPING
@@ -248,83 +109,173 @@ namespace UE::NNERuntimeLiteRT::Private
 		}
 #endif // !UE_BUILD_SHIPPING
 
-		// Shim filenames curated into the dispatch directory. The vendor runtime libraries (QNN runtime, DSP skel) are
-		// not curated; they stay in nativeLibraryDir and the shim dlopens them through the app linker namespace.
-		struct FNpuVendor
+		FString GetDeviceSocModel()
 		{
-			const TCHAR* Name; // also the leaf subdirectory name
-			const TCHAR* DispatchLibrary; // required for any NPU use
-			const TCHAR* CompilerPluginLibrary; // JIT compiler set, optional
-			const TCHAR* JitPrepareLibrary; // JIT compiler set, optional
-			const char* DspLibraryPathEnvironmentVariable; // searched by the vendor's DSP-side loader; null if none
-		};
+			const FString SocModel = ReadSystemProperty("ro.soc.model");
+			const FString VendorSocModel = ReadSystemProperty("ro.vendor.soc.model");
 
-		static const FNpuVendor GQualcommVendor =
-		{
-			TEXT("Qualcomm"),
-			TEXT("libLiteRtDispatch_Qualcomm.so"),
-			TEXT("libLiteRtCompilerPlugin_Qualcomm.so"),
-			TEXT("libQnnHtpPrepare.so"),
-			"ADSP_LIBRARY_PATH" // the cDSP loads the Hexagon skel through this, not the host linker
-		};
+			UE_LOGF(LogNNERuntimeLiteRT, Display,
+				"NPU SoC probe: ro.soc.model='%ls' ro.vendor.soc.model='%ls' ro.board.platform='%ls' ro.product.board='%ls'",
+				*SocModel, *VendorSocModel, *ReadSystemProperty("ro.board.platform"), *ReadSystemProperty("ro.product.board"));
 
+			const FString Candidates[] = { SocModel, VendorSocModel };
+			const FString Resolved = ReconcileDeviceSoc(TConstArrayView<FString>(Candidates, UE_ARRAY_COUNT(Candidates)));
+
+			UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU SoC probe: canonical soc='%ls'%ls",
+				*Resolved, Resolved.IsEmpty() ? TEXT(" (unresolved; AOT variants will not match)") : TEXT(""));
+
+			return Resolved;
+		}
+
+		// One branch per compiled-in vendor.
 		const FNpuVendor* ResolveActiveVendor()
 		{
+#if WITH_NNE_LITERT_NPU_QUALCOMM
 			if (IsQualcommSoc())
 			{
 				return &GQualcommVendor;
 			}
+#endif
 			return nullptr;
-		}
-
-		// Fall back to the flat nativeLibraryDir only where LiteRT's pick there is unambiguous; otherwise disable NPU
-		// rather than let it load an arbitrary vendor's shim.
-		TOptional<FNpuDispatchSetup> FallBackOrDisableNpu(const FNpuVendor& Vendor, const FString& NativeLibraryDir, const TCHAR* Reason)
-		{
-			using namespace FileSystemHelpers;
-
-			const TArray<FString> Dispatch = ListSharedLibraries(NativeLibraryDir, TEXT("libLiteRtDispatch"));
-			const bool bDispatchUnambiguous = Dispatch.Num() == 1 && Dispatch[0] == Vendor.DispatchLibrary;
-			const TArray<FString> Plugins = ListSharedLibraries(NativeLibraryDir, TEXT("libLiteRtCompilerPlugin"));
-			const bool bPluginMatches = Plugins.Num() == 1 && Plugins[0] == Vendor.CompilerPluginLibrary;
-			const bool bPluginUnambiguous = Plugins.Num() == 0 || bPluginMatches;
-
-			if (bDispatchUnambiguous && bPluginUnambiguous)
-			{
-				UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU dispatch curation failed (%ls); using single-vendor nativeLibraryDir '%ls'", Reason, *NativeLibraryDir);
-				const bool bJitCompilerPresent = bPluginMatches && IsLibraryPresent(NativeLibraryDir, Vendor.JitPrepareLibrary);
-				return FNpuDispatchSetup{ NativeLibraryDir, bJitCompilerPresent };
-			}
-
-			UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU disabled: dispatch curation failed (%ls) and nativeLibraryDir holds multiple vendor libraries", Reason);
-			return {};
 		}
 
 	} // namespace NpuSupportHelpers
 
-	FString GetDeviceSocModel()
+	// Raw POSIX: FAndroidPlatformFile refuses these app-private paths under ANDROID_DISALLOW_LOCAL_FILESYSTEM, and its
+	// asset lookup prefers deployment-directory files, so staged code is read from the APK directly.
+	bool RemovePathRecursively(const FString& Path)
 	{
-		using namespace NpuSupportHelpers;
+		const auto PathConversion = StringCast<UTF8CHAR>(*Path);
+		const char* PathUtf8 = (const char*)PathConversion.Get();
 
-		const FString SocModel = ReadSystemProperty("ro.soc.model");
-		const FString VendorSocModel = ReadSystemProperty("ro.vendor.soc.model");
+		struct stat RootStat = {};
+		if (lstat(PathUtf8, &RootStat) != 0)
+		{
+			return errno == ENOENT;
+		}
+		if (!S_ISDIR(RootStat.st_mode))
+		{
+			return unlink(PathUtf8) == 0 || errno == ENOENT;
+		}
 
-		UE_LOGF(LogNNERuntimeLiteRT, Display,
-			"NPU SoC probe: ro.soc.model='%ls' ro.vendor.soc.model='%ls' ro.board.platform='%ls' ro.product.board='%ls'",
-			*SocModel, *VendorSocModel, *ReadSystemProperty("ro.board.platform"), *ReadSystemProperty("ro.product.board"));
+		bool bRemoved = true;
+		if (DIR* Handle = opendir(PathUtf8))
+		{
+			for (;;)
+			{
+				errno = 0;
+				const dirent* Entry = readdir(Handle);
+				if (!Entry)
+				{
+					bRemoved = bRemoved && errno == 0;
+					break;
+				}
 
-		const FString Candidates[] = { SocModel, VendorSocModel };
-		const FString Resolved = ReconcileDeviceSoc(TConstArrayView<FString>(Candidates, UE_ARRAY_COUNT(Candidates)));
+				const FString Name((const UTF8CHAR*)Entry->d_name);
+				if (Name == TEXT(".") || Name == TEXT(".."))
+				{
+					continue;
+				}
 
-		UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU SoC probe: canonical soc='%ls'%ls",
-			*Resolved, Resolved.IsEmpty() ? TEXT(" (unresolved; AOT variants will not match)") : TEXT(""));
+				bRemoved = RemovePathRecursively(Path / Name) && bRemoved;
+			}
 
-		return Resolved;
+			closedir(Handle);
+		}
+		else
+		{
+			bRemoved = false;
+		}
+
+		return (rmdir(PathUtf8) == 0 || errno == ENOENT) && bRemoved;
+	}
+
+	bool EnsureDirectory(const FString& Directory, FString& OutError)
+	{
+		const auto DirectoryUtf8 = StringCast<UTF8CHAR>(*Directory);
+		if (mkdir((const char*)DirectoryUtf8.Get(), 0700) == 0 || errno == EEXIST)
+		{
+			return true;
+		}
+		OutError = FString::Printf(TEXT("mkdir '%s': %hs"), *Directory, strerror(errno));
+		return false;
+	}
+
+	bool CopyAssetToFile(AAssetManager& Manager, const FString& AssetPath, const FString& DestinationPath, FString& OutError)
+	{
+		const auto AssetUtf8 = StringCast<UTF8CHAR>(*AssetPath);
+		const auto DestinationUtf8 = StringCast<UTF8CHAR>(*DestinationPath);
+
+		AAsset* Asset = AAssetManager_open(&Manager, (const char*)AssetUtf8.Get(), AASSET_MODE_STREAMING);
+		if (!Asset)
+		{
+			OutError = TEXT("open asset: not found");
+			return false;
+		}
+
+		// Unlink first: an existing read-only file cannot be reopened for writing.
+		unlink((const char*)DestinationUtf8.Get());
+		const int Handle = open((const char*)DestinationUtf8.Get(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		if (Handle < 0)
+		{
+			OutError = FString::Printf(TEXT("open: %hs"), strerror(errno));
+			AAsset_close(Asset);
+			return false;
+		}
+
+		bool bOk = true;
+		uint8 Buffer[16 * 1024];
+		for (;;)
+		{
+			const int32 BytesRead = AAsset_read(Asset, Buffer, sizeof(Buffer));
+			if (BytesRead < 0)
+			{
+				OutError = TEXT("AAsset_read failed");
+				bOk = false;
+				break;
+			}
+			if (BytesRead == 0)
+			{
+				break;
+			}
+			if (write(Handle, Buffer, BytesRead) != BytesRead)
+			{
+				OutError = FString::Printf(TEXT("write: %hs"), strerror(errno));
+				bOk = false;
+				break;
+			}
+		}
+		AAsset_close(Asset);
+
+		if (close(Handle) != 0 && bOk)
+		{
+			OutError = FString::Printf(TEXT("close: %hs"), strerror(errno));
+			bOk = false;
+		}
+		return bOk;
+	}
+
+	FString ReadSystemProperty(const char* Name)
+	{
+		const prop_info* Property = __system_property_find(Name);
+		if (!Property)
+		{
+			return FString();
+		}
+
+		auto ReadValue = [](void* Cookie, const char*, const char* Value, uint32_t)
+		{
+			*static_cast<FString*>(Cookie) = FString((const UTF8CHAR*)Value);
+		};
+
+		FString Result;
+		__system_property_read_callback(Property, ReadValue, &Result);
+
+		return Result;
 	}
 
 	TOptional<FNpuDispatchSetup> PrepareNpuDispatchDirectory()
 	{
-		using namespace FileSystemHelpers;
 		using namespace NpuSupportHelpers;
 
 #if !UE_BUILD_SHIPPING
@@ -338,65 +289,95 @@ namespace UE::NNERuntimeLiteRT::Private
 				*ReadSystemProperty("ro.soc.manufacturer"), *ReadSystemProperty("ro.soc.model"), *ReadSystemProperty("ro.hardware"));
 			return {};
 		}
+		const TCHAR* VendorTag = Vendor->Identity->VendorTag;
 
-		const FString NativeLibraryDir = GetNativeLibraryDir();
-		if (NativeLibraryDir.IsEmpty())
+		// Presence under /vendor is not loadability: the vendor's libraries resolve this through the app's linker namespace.
+		if (Vendor->RequiredSystemLibrary)
 		{
-			UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU not enabled (%ls): could not resolve nativeLibraryDir", Vendor->Name);
-			return {};
+			if (void* Handle = dlopen(Vendor->RequiredSystemLibrary, RTLD_NOW | RTLD_LOCAL))
+			{
+				dlclose(Handle);
+			}
+			else
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU not enabled (%ls): required system library '%hs' is not loadable: %hs",
+					VendorTag, Vendor->RequiredSystemLibrary, dlerror());
+				return {};
+			}
 		}
 
-		// Only the dispatch shim is required; without the JIT compiler set the deployment is AOT-only.
-		if (!IsLibraryPresent(NativeLibraryDir, Vendor->DispatchLibrary))
-		{
-			UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU not enabled (%ls): vendor libraries not found in nativeLibraryDir '%ls'", Vendor->Name, *NativeLibraryDir);
-			return {};
-		}
-		const bool bJitCompilerPresent = IsLibraryPresent(NativeLibraryDir, Vendor->CompilerPluginLibrary)
-			&& IsLibraryPresent(NativeLibraryDir, Vendor->JitPrepareLibrary);
-
-		// The DSP-side loader finds the accelerator libraries via this variable; set before any NPU-enabled return.
-		if (Vendor->DspLibraryPathEnvironmentVariable)
-		{
-			const auto NativeLibraryDirUtf8 = StringCast<UTF8CHAR>(*NativeLibraryDir);
-			setenv(Vendor->DspLibraryPathEnvironmentVariable, (const char*)NativeLibraryDirUtf8.Get(), /*overwrite=*/1);
-		}
-
-		// LiteRT loads the first dispatch library its glob finds, so a multi-vendor directory is non-deterministic.
-		// Curate a single-vendor directory in codeCacheDir, which is exec-capable (external storage is noexec).
 		const FString CodeCacheDir = GetCodeCacheDir();
 		if (CodeCacheDir.IsEmpty())
 		{
-			return FallBackOrDisableNpu(*Vendor, NativeLibraryDir, TEXT("could not resolve codeCacheDir"));
+			UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU not enabled (%ls): could not resolve codeCacheDir", VendorTag);
+			return {};
 		}
 
-		// Recreate the leaf every launch so only this launch's shims exist. Fail closed on a partial wipe: LiteRT's
-		// dispatch scan is recursive and would find a stranded nested library.
-		const FString Leaf = CodeCacheDir / TEXT("NNERuntimeLiteRT") / TEXT("Npu") / Vendor->Name;
+		AAssetManager* AssetManager = GetAssetManager();
+		if (!AssetManager)
+		{
+			UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU not enabled (%ls): APK asset manager unavailable", VendorTag);
+			return {};
+		}
+
+		const FString DeviceSocModel = GetDeviceSocModel();
+
+		FString VendorSummary;
+		if (Vendor->PrepareDevice)
+		{
+			FString Reason;
+			switch (Vendor->PrepareDevice(*AssetManager, DeviceSocModel, CodeCacheDir, VendorSummary, Reason))
+			{
+			case ENpuDeviceDecision::Unsupported:
+				UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU not enabled (%ls): %ls", VendorTag, *Reason);
+				return {};
+			case ENpuDeviceDecision::Failed:
+				UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU not enabled (%ls): %ls", VendorTag, *Reason);
+				return {};
+			case ENpuDeviceDecision::Ready:
+				break;
+			}
+		}
+
+		// The shims are dlopen'd by the host linker, so they live in exec-capable codeCacheDir. Recreate the leaf every
+		// launch so only this launch's files exist; fail closed on a partial wipe, since LiteRT's scan is recursive.
+		FString Error;
+		const FString Leaf = CodeCacheDir / TEXT("NNERuntimeLiteRT") / TEXT("Npu") / VendorTag;
 		if (!RemovePathRecursively(Leaf))
 		{
-			return FallBackOrDisableNpu(*Vendor, NativeLibraryDir, TEXT("could not reset the leaf directory"));
+			UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU not enabled (%ls): could not reset the leaf directory '%ls'", VendorTag, *Leaf);
+			return {};
 		}
-		if (!EnsureDirectory(CodeCacheDir / TEXT("NNERuntimeLiteRT")) ||
-			!EnsureDirectory(CodeCacheDir / TEXT("NNERuntimeLiteRT") / TEXT("Npu")) ||
-			!EnsureDirectory(Leaf))
+		if (!EnsureDirectory(CodeCacheDir / TEXT("NNERuntimeLiteRT"), Error) ||
+			!EnsureDirectory(CodeCacheDir / TEXT("NNERuntimeLiteRT") / TEXT("Npu"), Error) ||
+			!EnsureDirectory(Leaf, Error))
 		{
-			return FallBackOrDisableNpu(*Vendor, NativeLibraryDir, TEXT("could not create the leaf directory"));
+			UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU not enabled (%ls): could not create the leaf directory (%ls)", VendorTag, *Error);
+			return {};
 		}
 
-		bool bExposed = ExposeShim(NativeLibraryDir, Leaf, Vendor->DispatchLibrary);
-		if (bExposed && bJitCompilerPresent)
+		if (!CopyAssetToFile(*AssetManager, FString(Vendor->AssetDirectory) / Vendor->DispatchLibrary, Leaf / Vendor->DispatchLibrary, Error))
 		{
-			bExposed = ExposeShim(NativeLibraryDir, Leaf, Vendor->CompilerPluginLibrary);
-		}
-		if (!bExposed)
-		{
-			return FallBackOrDisableNpu(*Vendor, NativeLibraryDir, TEXT("could not expose the vendor shims"));
+			UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU not enabled (%ls): could not stage '%ls' into '%ls' (%ls)", VendorTag, Vendor->DispatchLibrary, *Leaf, *Error);
+			return {};
 		}
 
-		UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU enabled (%ls): curated dispatch directory '%ls' (JIT compiler %ls); vendor runtime in '%ls'",
-			Vendor->Name, *Leaf, bJitCompilerPresent ? TEXT("present") : TEXT("absent - AOT only"), *NativeLibraryDir);
-		return FNpuDispatchSetup{ Leaf, bJitCompilerPresent };
+		// Only the dispatch shim is required; without the compiler plugin the deployment is AOT-only.
+		bool bJitCompilerPresent = false;
+		if (AssetExists(*AssetManager, FString(Vendor->AssetDirectory) / Vendor->CompilerPluginLibrary))
+		{
+			if (!CopyAssetToFile(*AssetManager, FString(Vendor->AssetDirectory) / Vendor->CompilerPluginLibrary, Leaf / Vendor->CompilerPluginLibrary, Error))
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU not enabled (%ls): could not stage '%ls' into '%ls' (%ls)", VendorTag, Vendor->CompilerPluginLibrary, *Leaf, *Error);
+				return {};
+			}
+			bJitCompilerPresent = true;
+		}
+
+		UE_LOGF(LogNNERuntimeLiteRT, Display, "NPU enabled (%ls): dispatch directory '%ls' (JIT compiler %ls)%ls%ls",
+			VendorTag, *Leaf, bJitCompilerPresent ? TEXT("present") : TEXT("absent - AOT only"),
+			VendorSummary.IsEmpty() ? TEXT("") : TEXT("; "), *VendorSummary);
+		return FNpuDispatchSetup{ Vendor->Identity, DeviceSocModel, Leaf, bJitCompilerPresent };
 	}
 }
 
@@ -407,12 +388,6 @@ namespace UE::NNERuntimeLiteRT::Private
 	TOptional<FNpuDispatchSetup> PrepareNpuDispatchDirectory()
 	{
 		return {};
-	}
-
-	// Empty: the resolver treats an unknown SoC as no match.
-	FString GetDeviceSocModel()
-	{
-		return FString();
 	}
 }
 

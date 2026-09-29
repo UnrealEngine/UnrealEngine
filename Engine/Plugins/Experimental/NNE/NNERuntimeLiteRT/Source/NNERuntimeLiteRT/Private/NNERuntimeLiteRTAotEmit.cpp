@@ -15,7 +15,7 @@ namespace UE::NNERuntimeLiteRT::Private
 		/** What the cook does when a single AOT variant cannot be produced for a configured SoC. */
 		enum class EAotVariantFailureAction : uint8
 		{
-			WarnAndOmit,   // ship the model without this variant; the device runs plain/JIT
+			WarnAndOmit,   // ship the model without this variant; the device tries JIT on the plain model
 			HardError,     // omit the model's LiteRT data entirely (a cook error only under a strict cook)
 		};
 

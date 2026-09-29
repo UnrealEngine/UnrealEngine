@@ -2,22 +2,28 @@
 
 #include "NNERuntimeLiteRTNpuVendor.h"
 
+#include "Templates/UnrealTemplate.h"
+
+#if WITH_NNE_LITERT_NPU_QUALCOMM
+#include "NNERuntimeLiteRTNpuQualcomm.h"
+#endif
+
 namespace UE::NNERuntimeLiteRT::Private
 {
-	namespace Detail
+	namespace NpuVendorDetail
 	{
-		static const FNpuVendorIdentity GVendors[] =
+		static const FNpuVendorIdentity* const GVendors[] =
 		{
 #if WITH_NNE_LITERT_NPU_QUALCOMM
-			{ TEXT("Qualcomm"), TEXT("Qualcomm"), /*bSupportsJit=*/ true },
+			&GQualcommVendorIdentity,
 #endif
-			{} // The trailing sentinel keeps this a valid C++ array with zero vendors defined and the view excludes it.
+			nullptr // The trailing sentinel keeps this a valid C++ array with zero vendors defined and the view excludes it.
 		};
 	}
 
-	TConstArrayView<FNpuVendorIdentity> GetNpuVendorRegistry()
+	TConstArrayView<const FNpuVendorIdentity*> GetNpuVendorRegistry()
 	{
-		return MakeArrayView(Detail::GVendors, UE_ARRAY_COUNT(Detail::GVendors) - 1);
+		return MakeArrayView(NpuVendorDetail::GVendors, UE_ARRAY_COUNT(NpuVendorDetail::GVendors) - 1);
 	}
 
 	FString CanonicalizeSocModel(FStringView RawSocModel)
@@ -38,6 +44,23 @@ namespace UE::NNERuntimeLiteRT::Private
 			if (!Canonical.IsEmpty())
 			{
 				Result.AddUnique(MoveTemp(Canonical));
+			}
+		}
+		return Result;
+	}
+
+	FSocDeployability PartitionDeployableSocs(TArray<FString> CanonicalSocs, const FNpuVendorIdentity& Vendor)
+	{
+		FSocDeployability Result;
+		for (FString& Soc : CanonicalSocs)
+		{
+			if (!Vendor.IsSocDeployable || Vendor.IsSocDeployable(Soc))
+			{
+				Result.Deployable.Add(MoveTemp(Soc));
+			}
+			else
+			{
+				Result.Undeployable.Add(MoveTemp(Soc));
 			}
 		}
 		return Result;

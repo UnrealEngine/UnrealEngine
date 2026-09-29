@@ -7,7 +7,7 @@ REM site before this script runs -- for the pipeline, _ParseArgs rejects '!'
 REM in -aot-stage-dir for exactly that reason.
 SETLOCAL EnableExtensions DisableDelayedExpansion
 REM ============================================================================
-REM  VerifyArtifacts.bat [Win64|Android|AotHost|AotHostQualcomm] [-stage-dir <dir>]
+REM  VerifyArtifacts.bat [Win64|Android|AndroidQualcomm|AotHost|AotHostQualcomm] [-stage-dir <dir>]
 REM  [-v] -- assert the build produced its deliverables for one platform (default
 REM  Win64). Arguments may appear in any order; unknown arguments are rejected
 REM  (so "-v Android" can't silently verify Win64).
@@ -15,6 +15,10 @@ REM
 REM  Win64/Android: derives the volatile absl_* set from NNELiteRTAbseil.Build.cs
 REM  Libs[] and checks the fixed LiteRT/Cxx deliverables (runtime SHA + inline-
 REM  namespace pins from the manifest) at their FINAL homes via verify_artifacts.py.
+REM  AndroidQualcomm: the Qualcomm Android payload -- every library the UPL copies
+REM  exists and every .so in the folder is copied, plus the generated staged
+REM  SoC table header vs the staged Skel+Stub pairs -- via GenerateQualcommSocTable.bat
+REM  -verify. Generic Android passes with the Qualcomm payload absent.
 REM  AotHost / AotHostQualcomm: bespoke shape (no consumer Libs[] to derive from)
 REM  -- each half of the cook-box set via verify_aot_host.py: presence + x64 +
 REM  import closure for every DLL; golden-build SHA pins (in-tree home only --
@@ -40,6 +44,7 @@ SET "STAGE_DIR="
 IF "%~1"=="" GOTO ArgsDone
 IF /I "%~1"=="Win64"     ( SET "PLAT=Win64"        & SET /A PLAT_COUNT+=1 & SHIFT & GOTO ParseArgs )
 IF /I "%~1"=="Android"   ( SET "PLAT=Android"      & SET /A PLAT_COUNT+=1 & SHIFT & GOTO ParseArgs )
+IF /I "%~1"=="AndroidQualcomm" ( SET "PLAT=AndroidQualcomm" & SET /A PLAT_COUNT+=1 & SHIFT & GOTO ParseArgs )
 IF /I "%~1"=="AotHost"   ( SET "PLAT=AotHost"      & SET /A PLAT_COUNT+=1 & SHIFT & GOTO ParseArgs )
 IF /I "%~1"=="AotHostQualcomm" ( SET "PLAT=AotHostQualcomm" & SET /A PLAT_COUNT+=1 & SHIFT & GOTO ParseArgs )
 IF /I "%~1"=="-v"        ( SET "VERBOSE=--verbose" & SHIFT & GOTO ParseArgs )
@@ -85,8 +90,9 @@ IF NOT EXIST "%PYTHON%" SET "PYTHON=python"
 SET "LITERT_VERSION=%M_LiteRT_GitTag%"
 IF /I "%LITERT_VERSION:~0,1%"=="v" SET "LITERT_VERSION=%LITERT_VERSION:~1%"
 
-REM The AotHost halves have their own deliverable shape; bespoke verifiers below.
+REM The AotHost halves and the Qualcomm Android payload have their own verifiers below.
 IF /I "%PLAT%"=="AotHost" GOTO :VerifyAotHost
+IF /I "%PLAT%"=="AndroidQualcomm" GOTO :VerifyAndroidQualcomm
 IF /I "%PLAT%"=="AotHostQualcomm" GOTO :VerifyAotHostQualcomm
 
 REM Per-platform runtime SHA pin (DLL on Win64, .so on Android).
@@ -142,4 +148,13 @@ ECHO #### Verify build artifacts ^(AotHostQualcomm^)
 SET "RC=%ERRORLEVEL%"
 IF NOT "%RC%"=="0" ( ECHO #### FAILED ^(exit %RC%^) 1>&2 & ENDLOCAL & EXIT /B %RC% )
 ECHO #### DONE
+ENDLOCAL & EXIT /B 0
+
+:VerifyAndroidQualcomm
+REM Qualcomm Android payload: the UPL copy set vs the binaries folder (both
+REM directions) and the generated staged SoC table header vs the staged pairs.
+REM GenerateQualcommSocTable.bat prints its own banner and DONE.
+CALL "%SCRIPT_DIR%GenerateQualcommSocTable.bat" -verify
+SET "RC=%ERRORLEVEL%"
+IF NOT "%RC%"=="0" ( ECHO #### FAILED ^(Qualcomm Android payload, exit %RC%^) 1>&2 & ENDLOCAL & EXIT /B %RC% )
 ENDLOCAL & EXIT /B 0

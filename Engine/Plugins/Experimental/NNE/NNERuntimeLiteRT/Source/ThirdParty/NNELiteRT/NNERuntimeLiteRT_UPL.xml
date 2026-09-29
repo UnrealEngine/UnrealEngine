@@ -23,16 +23,10 @@
     </if>
   </resourceCopies>
 
-  <!-- UE exposes no native accessor for these app paths, but the NPU path needs both:
-         nativeLibraryDir - read-only dir the staged vendor .so files extract to (the curation source).
-         codeCacheDir     - internal exec-capable dir (external storage is noexec, so the dispatch shim could not be dlopen'd from it). -->
+  <!-- UE exposes no native accessor for codeCacheDir, the internal exec-capable dir the NPU libraries are copied
+       into at startup (external storage is noexec). -->
   <gameActivityClassAdditions>
     <insert>
-	public String AndroidThunkJava_GetNativeLibraryDir()
-	{
-		return getApplicationInfo().nativeLibraryDir;
-	}
-
 	public String AndroidThunkJava_GetCodeCacheDir()
 	{
 		return getCodeCacheDir().getAbsolutePath();

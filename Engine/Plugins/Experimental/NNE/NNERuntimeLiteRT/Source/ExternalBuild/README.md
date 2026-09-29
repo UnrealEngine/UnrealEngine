@@ -43,7 +43,7 @@ Scripts\Windows\BuildAndInstallLiteRT.bat -platform AotHostQualcomm -build
 ## Upgrade LiteRT (e.g. v2.1.5 → v2.2.0)
 
 1. **Edit `VersionManifest.txt`** — set the new `LiteRT.GitTag` and new `*.Url`s, and set
-   every changed `*.Sha256` to `TODO_FILL`.
+   `LiteRT.GitCommitSha` and every changed `*.Sha256` to `TODO_FILL`.
 2. **Re-vendor the C++ SDK:**
    ```bat
    Scripts\Windows\VendorCcSdk.bat
@@ -51,11 +51,25 @@ Scripts\Windows\BuildAndInstallLiteRT.bat -platform AotHostQualcomm -build
    First run downloads the zip, prints its real sha256, and fails (TODO_FILL = fail-closed).
    Paste the hash into the manifest, re-run, then `p4 reconcile` the two `litert\` trees
    + `litert_cc_sdk.zip`.
-3. **Bump the version dir** in `Source\ThirdParty\NNELiteRTCxx\NNELiteRTCxx.Build.cs`
+3. **Regenerate the Qualcomm SoC table header.** Needs the pinned clone at
+   `Intermediate\LiteRTExternalBuild\litert-org`; the prebuilt Win64/Android path never creates it, so run a
+   from-source target once first (for example `Scripts\Windows\BuildAndInstallLiteRT.bat -platform AotHost -build`)
+   and paste the commit it prints into `LiteRT.GitCommitSha`:
+   ```bat
+   Scripts\Windows\GenerateQualcommSocTable.bat
+   Scripts\Windows\VerifyArtifacts.bat AndroidQualcomm
+   ```
+   The header is generated from the clone's compiler SoC table
+   (`litert\vendors\qualcomm\core\schema\soc_table.cc`, the only source) filtered to the staged Android
+   skel/stub pairs. Then `p4 reconcile`
+   `Source\NNERuntimeLiteRT\Private\NNERuntimeLiteRTNpuQualcommSocTable.h`. Same two commands after adding or
+   removing a `libQnnHtpV<N>{Skel,Stub}.so` pair; `VerifyArtifacts.bat AndroidQualcomm` fails until you do. The
+   wrapper refuses a clone that is not at `LiteRT.GitCommitSha`, and a `TODO_FILL` pin.
+4. **Bump the version dir** in `Source\ThirdParty\NNELiteRTCxx\NNELiteRTCxx.Build.cs`
    (lib paths track the tag minus the leading `v`). If abseil changed too, update
    `NNELiteRTAbseil.Build.cs` `Version` + `Libs[]`. The build hard-checks both and tells
    you if they drift.
-4. **Build + install:**
+5. **Build + install:**
    ```bat
    Scripts\Windows\BuildAndInstallLiteRT.bat
    ```
@@ -96,7 +110,8 @@ needed for the Win64/Android prebuilt path.)_
 |---|---|
 | `BuildAndInstallLiteRT.bat` | front door — parse → preflight → build → install |
 | `VendorCcSdk.bat [-verify]` | (re)vendor the C++ SDK source; `-verify` = drift check only |
-| `VerifyArtifacts.bat [Win64\|Android\|AotHost\|AotHostQualcomm] [-stage-dir <dir>] [-v]` | assert deliverables exist + SHA pins match; `-stage-dir` = verify a flat AotHost* dev stage instead of the in-tree homes |
+| `GenerateQualcommSocTable.bat [-verify]` | (re)generate the staged SoC table header from the pinned clone's compiler SoC table (`litert\vendors\qualcomm\core\schema\soc_table.cc`) filtered to the staged Android skel/stub pairs; `-verify` = drift check only (also run by `VerifyArtifacts.bat AndroidQualcomm`; the verify also checks that the UPL copies exactly the .so files in the Qualcomm Android binaries folder) |
+| `VerifyArtifacts.bat [Win64\|Android\|AndroidQualcomm\|AotHost\|AotHostQualcomm] [-stage-dir <dir>] [-v]` | assert deliverables exist + SHA pins match; `-stage-dir` = verify a flat AotHost* dev stage instead of the in-tree homes; `AndroidQualcomm` = the Qualcomm Android payload (UPL copy set = binaries folder, staged SoC table header) |
 | `BuildLiteRT.bat` / `InstallLiteRT.bat` | the two phases standalone (the front door is preferred) |
 
 **Don't call directly** (helpers): `_ParseArgs` · `_Preflight` · `_ReadManifest` · `_Download` ·

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <init>
+    <log text="NNELiteRTNpuQualcomm UPL init"/>
+    <setBool result="bSupported" value="false"/>
+    <isArch arch="arm64-v8a">
+      <setBool result="bSupported" value="true"/>
+    </isArch>
+    <if condition="bSupported">
+      <false>
+        <log text="NNELiteRTNpuQualcomm: unsupported architecture $S(Architecture); Qualcomm NPU libraries will not be packaged."/>
+      </false>
+    </if>
+    <!-- Single staging authority for the JIT compiler set. UPL reads the Engine ini files only: custom-config and
+         command-line overrides of this key are unsupported. -->
+    <setBoolFromProperty result="bStageJitCompiler" ini="Engine" section="NNERuntimeLiteRT.Qualcomm" property="bStageJitCompiler" default="true"/>
+  </init>
+
+  <!-- The copied library set depends on this key; register it so an ini-only flip repackages. -->
+  <registerBuildSettings>
+    <insertValue value="NNERuntimeLiteRT.Qualcomm[bStageJitCompiler]"/>
+    <insertNewline/>
+  </registerBuildSettings>
+
+  <!-- Split by loader. Host-linker libraries (QNN runtime, HTP stubs, the JIT prepare library) go to libs/<ABI>/,
+       where bionic loads them by bare name from the APK or from the extracted folder. The two LiteRT shims and the
+       DSP images (one per staged Hexagon architecture) go to assets/: LiteRT enumerates a directory for the shims and
+       the cDSP opens the image by path, neither of which works inside an APK, so the runtime copies them into app
+       storage at startup.
+       deleteFiles resolves against Intermediate/Android, hence the $S(UnrealArch) prefix. The prepare eviction covers
+       fast-deploy packaging, which skips the packager's libs/ wipe; the assets/ folder is never wiped by the packager
+       in any mode, so this file clears its own before copying. GenerateQualcommSocTable.bat -verify checks the Qualcomm
+       library copy set against the Binaries folder and the shim and skel destinations. -->
+  <resourceCopies>
+    <if condition="bSupported">
+      <true>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtp.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtp.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnSystem.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnSystem.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV68Stub.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtpV68Stub.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV69Stub.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtpV69Stub.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV73Stub.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtpV73Stub.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV75Stub.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtpV75Stub.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV79Stub.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtpV79Stub.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV81Stub.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtpV81Stub.so"/>
+
+        <deleteFiles filespec="$S(UnrealArch)/assets/NNERuntimeLiteRT/Npu/Qualcomm/*"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libLiteRtDispatch_Qualcomm.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libLiteRtDispatch_Qualcomm.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV68Skel.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libQnnHtpV68Skel.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV69Skel.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libQnnHtpV69Skel.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV73Skel.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libQnnHtpV73Skel.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV75Skel.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libQnnHtpV75Skel.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV79Skel.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libQnnHtpV79Skel.so"/>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpV81Skel.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libQnnHtpV81Skel.so"/>
+        <if condition="bStageJitCompiler">
+          <true>
+            <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libQnnHtpPrepare.so" dst="$S(BuildDir)/libs/$S(Architecture)/libQnnHtpPrepare.so"/>
+            <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRTNpuQualcomm/Android/$S(Architecture)/libLiteRtCompilerPlugin_Qualcomm.so" dst="$S(BuildDir)/assets/NNERuntimeLiteRT/Npu/Qualcomm/libLiteRtCompilerPlugin_Qualcomm.so"/>
+            <log text="NNELiteRTNpuQualcomm: staged Qualcomm NPU libraries for $S(Architecture) (JIT compiler set included)"/>
+          </true>
+          <false>
+            <deleteFiles filespec="$S(UnrealArch)/libs/$S(Architecture)/libQnnHtpPrepare.so"/>
+            <log text="NNELiteRTNpuQualcomm: staged Qualcomm NPU libraries for $S(Architecture) (AOT-only: JIT compiler set omitted via bStageJitCompiler=false)"/>
+          </false>
+        </if>
+      </true>
+    </if>
+  </resourceCopies>
+
+  <!-- libcdsprpc.so (FastRPC client to the cDSP) is a vendor public lib (/vendor/lib64, listed in
+       public.libraries.txt) and a DT_NEEDED of every prebuilt libQnnHtpV*Stub.so we stage. Apps targeting
+       API 31+ can only load it when the manifest declares it here. Without it the stub fails to dlopen, QNN
+       has no dispatch runtime, and LiteRT aborts (LITERT_FATAL) on any model carrying an NPU dispatch op. -->
+  <androidManifestUpdates>
+    <addElements tag="application">
+      <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
+    </addElements>
+  </androidManifestUpdates>
+</root>

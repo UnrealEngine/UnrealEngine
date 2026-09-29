@@ -17,6 +17,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "NNERuntimeLiteRTAotCompiler.h"
 #include "NNERuntimeLiteRTAotEmit.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::NNERuntimeLiteRT::Private::CookDetail
 {
@@ -25,19 +26,37 @@ namespace UE::NNERuntimeLiteRT::Private::CookDetail
 		return TargetPlatform && TargetPlatform->IniPlatformName().StartsWith(TEXT("Android"));
 	}
 
-	bool GetBoolConfig(const ITargetPlatform* TargetPlatform, const TCHAR* Key, bool bDefault)
+	FString VendorSection(const TCHAR* VendorTag)
+	{
+		return FString(TEXT("NNERuntimeLiteRT.")) + VendorTag;
+	}
+
+	bool GetBoolConfig(const ITargetPlatform* TargetPlatform, const TCHAR* Section, const TCHAR* Key, bool bDefault)
 	{
 		bool bValue = bDefault;
-		TargetPlatform->GetConfigSystem()->GetBool(TEXT("NNERuntimeLiteRT"), Key, bValue, GEngineIni);
+		TargetPlatform->GetConfigSystem()->GetBool(Section, Key, bValue, GEngineIni);
 		return bValue;
 	}
 
 	// Per-vendor NPU config lives under [NNERuntimeLiteRT.<VendorTag>], can be empty
-	TArray<FString> GetConfiguredSocs(const ITargetPlatform* TargetPlatform, const FString& VendorTag)
+	TArray<FString> GetConfiguredSocs(const ITargetPlatform* TargetPlatform, const TCHAR* VendorTag)
 	{
 		TArray<FString> Raw;
-		TargetPlatform->GetConfigSystem()->GetArray(*(FString(TEXT("NNERuntimeLiteRT.")) + VendorTag), TEXT("SocModels"), Raw, GEngineIni);
+		TargetPlatform->GetConfigSystem()->GetArray(*VendorSection(VendorTag), TEXT("SocModels"), Raw, GEngineIni);
 		return CanonicalizeSocModels(Raw);
+	}
+
+	// A strict cook surfaces an abort as a cook error so CI fails; a local cook degrades with a warning.
+	void LogModelDataAbort(bool bStrict, const FString& Message)
+	{
+		if (bStrict)
+		{
+			UE_LOGF(LogNNERuntimeLiteRT, Error, "%ls", *Message);
+		}
+		else
+		{
+			UE_LOGF(LogNNERuntimeLiteRT, Warning, "%ls", *Message);
+		}
 	}
 }
 #endif // WITH_EDITOR
@@ -83,27 +102,45 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeLiteRT::CreateModelData(const F
 	const bool bEnableAot = Settings->NpuCompilationPolicy != ENNERuntimeLiteRTNpuCompilationPolicy::JitOnly;
 	ModelData.bRequireAot = bRequireAot;
 
+	// JitOnly never enters the AOT branch below, so the JIT-staging check lives here.
+	if (!bEnableAot && CookDetail::IsAndroidTarget(TargetPlatform))
+	{
+		for (const FNpuVendorIdentity* Vendor : GetNpuVendorRegistry())
+		{
+			// Advisory: the packager's UPL reads the ini files only, without custom-config or command-line overrides.
+			const bool bStageJitCompiler = CookDetail::GetBoolConfig(TargetPlatform, *CookDetail::VendorSection(Vendor->VendorTag), TEXT("bStageJitCompiler"), true);
+			if (Vendor->bSupportsJit && !bStageJitCompiler)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Warning, "JitOnly policy with [NNERuntimeLiteRT.%ls] bStageJitCompiler=false in the Engine ini hierarchy for id %ls: every NPU model instance will resolve Unavailable on device; set bStageJitCompiler=true or switch the asset to PreferAot/AotOnly",
+					Vendor->VendorTag, *FileId.ToString(EGuidFormats::Digits).ToLower());
+			}
+		}
+	}
+
 	// OwnedBuffers backs the AOT variant byte views; it must outlive Store below.
 	TArray<TArray64<uint8>> OwnedBuffers;
 	if (bEnableAot && CookDetail::IsAndroidTarget(TargetPlatform))
 	{
 		TArray<FAotCompileTarget> Targets;
-		for (const FNpuVendorIdentity& Vendor : GetNpuVendorRegistry())
+		bool bAnySocResolved = false;
+		const bool bStrict = CookDetail::GetBoolConfig(TargetPlatform, TEXT("NNERuntimeLiteRT"), TEXT("bStrictAotCook"), false);
+		for (const FNpuVendorIdentity* Vendor : GetNpuVendorRegistry())
 		{
-			TArray<FString> TargetSocs = CookDetail::GetConfiguredSocs(TargetPlatform, Vendor.VendorTag);
-			
+			TArray<FString> TargetSocs = CookDetail::GetConfiguredSocs(TargetPlatform, Vendor->VendorTag);
+			const bool bExplicitSocList = !TargetSocs.IsEmpty();
+
 #if WITH_NNE_LITERT_AOT_HOST
 			FAotToolchainManifest Toolchain;
 			FString ToolchainError;
-			if (GetAotToolchainManifest(Vendor, Toolchain, ToolchainError))
+			if (GetAotToolchainManifest(*Vendor, Toolchain, ToolchainError))
 			{
 				if (!TargetSocs.IsEmpty())
 				{
 					const TArray<FString> Unsupported = TargetSocs.FilterByPredicate([&Toolchain](const FString& Soc) { return !Toolchain.SocModels.Contains(Soc); });
 					if (Unsupported.Num() > 0)
 					{
-						UE_LOGF(LogNNERuntimeLiteRT, Warning, "SoC(s) '%ls' are not supported by the %ls AOT toolchain; fix [NNERuntimeLiteRT.%ls] SocModels. Aborting model data for id %ls",
-							*FString::Join(Unsupported, TEXT("', '")), Vendor.ManufacturerTag, Vendor.VendorTag, *FileId.ToString(EGuidFormats::Digits).ToLower());
+						CookDetail::LogModelDataAbort(bStrict, FString::Printf(TEXT("SoC(s) '%s' are not supported by the %s AOT toolchain; fix [NNERuntimeLiteRT.%s] SocModels. Aborting model data for id %s"),
+							*FString::Join(Unsupported, TEXT("', '")), Vendor->ManufacturerTag, Vendor->VendorTag, *FileId.ToString(EGuidFormats::Digits).ToLower()));
 						return {};
 					}
 				}
@@ -114,13 +151,36 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeLiteRT::CreateModelData(const F
 			}
 			else
 			{
-				UE_LOGF(LogNNERuntimeLiteRT, Display, "Cannot pre-validate [NNERuntimeLiteRT.%ls] SocModels against the %ls AOT toolchain: %ls", Vendor.VendorTag, Vendor.ManufacturerTag, *ToolchainError);
+				UE_LOGF(LogNNERuntimeLiteRT, Display, "Cannot pre-validate [NNERuntimeLiteRT.%ls] SocModels against the %ls AOT toolchain: %ls", Vendor->VendorTag, Vendor->ManufacturerTag, *ToolchainError);
 			}
 #endif
 
-			for (const FString& Soc : TargetSocs)
+			bAnySocResolved = bAnySocResolved || !TargetSocs.IsEmpty();
+
+			FSocDeployability Deployability = PartitionDeployableSocs(MoveTemp(TargetSocs), *Vendor);
+			if (!Deployability.Undeployable.IsEmpty())
 			{
-				Targets.Add(FAotCompileTarget{ &Vendor, Soc });
+				const FString UndeployableNames = FString::Join(Deployability.Undeployable, TEXT("', '"));
+				if (bExplicitSocList && bRequireAot)
+				{
+					CookDetail::LogModelDataAbort(bStrict, FString::Printf(TEXT("SoC(s) '%s' are not deployable with this build's %s runtime and the asset is AOT Only; remove them from [NNERuntimeLiteRT.%s] SocModels. Aborting model data for id %s"),
+						*UndeployableNames, Vendor->VendorTag, Vendor->VendorTag, *FileId.ToString(EGuidFormats::Digits).ToLower()));
+					return {};
+				}
+				if (bExplicitSocList)
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Warning, "SoC(s) '%ls' are not deployable with this build's %ls runtime; skipping their AOT variants. Remove them from [NNERuntimeLiteRT.%ls] SocModels",
+						*UndeployableNames, Vendor->VendorTag, Vendor->VendorTag);
+				}
+				else
+				{
+					UE_LOGF(LogNNERuntimeLiteRT, Display, "SoC(s) '%ls' from the %ls AOT toolchain manifest are not deployable with this build's %ls runtime; skipping their AOT variants",
+						*UndeployableNames, Vendor->ManufacturerTag, Vendor->VendorTag);
+				}
+			}
+			for (FString& Soc : Deployability.Deployable)
+			{
+				Targets.Add(FAotCompileTarget{ Vendor, MoveTemp(Soc) });
 			}
 		}
 		if (Targets.IsEmpty())
@@ -129,13 +189,16 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeLiteRT::CreateModelData(const F
 			{
 				UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU AOT enabled but no NPU vendor is compiled into this build; SocModels configuration is ignored");
 			}
+			else if (bAnySocResolved)
+			{
+				UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU AOT enabled but no resolved SoC is deployable with this build's NPU runtime");
+			}
 			else
 			{
 				UE_LOGF(LogNNERuntimeLiteRT, Warning, "NPU AOT enabled but no SoCs configured");
 			}
 		}
 
-		const bool bStrict = CookDetail::GetBoolConfig(TargetPlatform, TEXT("bStrictAotCook"), false);
 #if WITH_NNE_LITERT_AOT_HOST
 		TUniquePtr<ILiteRTAotCompiler> Compiler = MakeLiteRTAotCompiler();
 #else
@@ -158,15 +221,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeLiteRT::CreateModelData(const F
 		}
 		if (!bProceed)
 		{
-			// A strict cook surfaces the abort as a cook error so CI fails; a local cook degrades with a warning.
-			if (bStrict)
-			{
-				UE_LOGF(LogNNERuntimeLiteRT, Error, "AOT cook failed for id %ls; aborting model data", *FileId.ToString(EGuidFormats::Digits).ToLower());
-			}
-			else
-			{
-				UE_LOGF(LogNNERuntimeLiteRT, Warning, "AOT cook failed for id %ls; aborting model data", *FileId.ToString(EGuidFormats::Digits).ToLower());
-			}
+			CookDetail::LogModelDataAbort(bStrict, FString::Printf(TEXT("AOT cook failed for id %s; aborting model data"), *FileId.ToString(EGuidFormats::Digits).ToLower()));
 			return {};
 		}
 	}

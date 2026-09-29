@@ -313,13 +313,6 @@ namespace UE::NNERuntimeLiteRT::Private
 		}
 	}
 
-	static const FNpuVendorIdentity* GetActiveNpuVendorForResolve()
-	{
-		const TConstArrayView<FNpuVendorIdentity> Registry = GetNpuVendorRegistry();
-		ensureMsgf(Registry.Num() <= 1, TEXT("NPU vendor registry has %d entries; multi-vendor selection is not implemented, resolving vendor-less (NPU unavailable)"), Registry.Num());
-		return Registry.Num() == 1 ? &Registry[0] : nullptr;
-	}
-
 	// Compile-time backend selection for TModelInstanceLiteRT.
 	template <typename InstanceInterface> struct TLiteRTBackendTraits;
 
@@ -380,17 +373,22 @@ namespace UE::NNERuntimeLiteRT::Private
 				return false;
 			}
 
-			const FNpuVendorIdentity* Vendor = GetActiveNpuVendorForResolve();
+			if (!ensureMsgf(Environment->NpuDispatchSetup.IsSet() && Environment->NpuDispatchSetup->Vendor, TEXT("NPU model instance created without an NPU dispatch setup and vendor")))
+			{
+				return false;
+			}
+			const FNpuDispatchSetup& NpuSetup = *Environment->NpuDispatchSetup;
+			const FNpuVendorIdentity& Vendor = *NpuSetup.Vendor;
 
 			FNpuResolveInputs ResolveInputs;
-			ResolveInputs.DeviceSocModel = GetDeviceSocModel();
-			ResolveInputs.VendorTag = Vendor ? FString(Vendor->VendorTag) : FString();
-			ResolveInputs.VendorManufacturer = Vendor ? FString(Vendor->ManufacturerTag) : FString();
+			ResolveInputs.DeviceSocModel = NpuSetup.DeviceSocModel;
+			ResolveInputs.VendorTag = Vendor.VendorTag;
+			ResolveInputs.VendorManufacturer = Vendor.ManufacturerTag;
 			ResolveInputs.TargetPlatform = TEXT("Android");
 			ResolveInputs.TargetAbi = TEXT("arm64-v8a");
 			ResolveInputs.RuntimeVersion = LiteRTRuntimeCompatibilityVersion;
-			ResolveInputs.bVendorSupportsJit = Vendor && Vendor->bSupportsJit;
-			ResolveInputs.bJitLibsPresent = Environment->NpuDispatchSetup.IsSet() && Environment->NpuDispatchSetup->bJitCompilerPresent;
+			ResolveInputs.bVendorSupportsJit = Vendor.bSupportsJit;
+			ResolveInputs.bJitLibsPresent = NpuSetup.bJitCompilerPresent;
 
 			const FNpuResolveResult Resolved = ResolveNpuPayload(ModelData, ResolveInputs);
 			bJitPermitted = !ModelData.bRequireAot && ResolveInputs.bVendorSupportsJit && ResolveInputs.bJitLibsPresent;

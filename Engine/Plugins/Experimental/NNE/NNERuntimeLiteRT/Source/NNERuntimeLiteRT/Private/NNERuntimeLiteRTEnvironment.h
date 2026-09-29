@@ -62,7 +62,7 @@ namespace UE::NNERuntimeLiteRT::Private
 
 		FLiteRTRuntime Runtime;
 
-		TOptional<FNpuDispatchSetup> NpuDispatchSetup; // Curated NPU dispatch directory and JIT compiler presence; unset when NPU is unavailable.
+		TOptional<FNpuDispatchSetup> NpuDispatchSetup; // dispatch leaf in codeCacheDir + JIT compiler presence; unset when NPU is unavailable
 		TOptional<litert::Environment> LiteRTEnvironment; // Must be last: destroyed first, before Runtime's DLLs unload.
 	};
 }

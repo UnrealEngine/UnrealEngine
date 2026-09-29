@@ -66,6 +66,12 @@ namespace UE::NNERuntimeLiteRT::Private
 		TArray<litert::EnvironmentOptions::Option> EnvironmentOptionList;
 		EnvironmentOptionList.Emplace(litert::EnvironmentOptions::Tag::kSystemRuntimeHandle, static_cast<const void*>(&NewEnvironment->Runtime.CApiTable));
 
+		// LiteRT's own logging goes to stderr: info at Verbose, silent otherwise.
+		EnvironmentOptionList.Emplace(litert::EnvironmentOptions::Tag::kMinLoggerSeverity, static_cast<int64_t>(UE_LOG_ACTIVE(LogNNERuntimeLiteRT, Verbose) ? kLiteRtLogSeverityInfo : kLiteRtLogSeveritySilent));
+
+		// LiteRT's default also probes GPU and NPU and warns when they fail to load.
+		LiteRtHwAcceleratorSet AutoRegisterAccelerators = kLiteRtHwAcceleratorCpu;
+
 		if (NewEnvironment->NpuDispatchSetup.IsSet())
 		{
 #if WITH_NNE_RUNTIME_LITERT_NPU && PLATFORM_ANDROID
@@ -73,15 +79,15 @@ namespace UE::NNERuntimeLiteRT::Private
 			const absl::string_view NpuLibraryDirView((const char*)NpuLibraryDirUtf8.Get(), NpuLibraryDirUtf8.Length());
 
 			EnvironmentOptionList.Emplace(litert::EnvironmentOptions::Tag::kDispatchLibraryDir, NpuLibraryDirView);
+			AutoRegisterAccelerators |= kLiteRtHwAcceleratorNpu;
 			if (NewEnvironment->NpuDispatchSetup->bJitCompilerPresent)
 			{
 				EnvironmentOptionList.Emplace(litert::EnvironmentOptions::Tag::kCompilerPluginLibraryDir, NpuLibraryDirView);
 			}
-
-			UE_LOGF(LogNNERuntimeLiteRT, Display, "LiteRT NPU enabled: Vendor libraries at %ls (JIT compiler %ls)",
-				*NewEnvironment->NpuDispatchSetup->Directory, NewEnvironment->NpuDispatchSetup->bJitCompilerPresent ? TEXT("present") : TEXT("absent"));
 #endif
 		}
+
+		EnvironmentOptionList.Emplace(litert::EnvironmentOptions::Tag::kAutoRegisterAccelerators, static_cast<int64_t>(AutoRegisterAccelerators));
 
 		const litert::EnvironmentOptions EnvironmentOptions(absl::MakeConstSpan(EnvironmentOptionList.GetData(), EnvironmentOptionList.Num()));
 
