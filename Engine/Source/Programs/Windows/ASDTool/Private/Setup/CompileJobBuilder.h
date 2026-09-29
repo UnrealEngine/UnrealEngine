@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ASDPSDBManifest.h"
 #include "ASDUtils.h"   // ASDCore::FApplicationDesc
 #include "ASDCompileJobList.h"
 #include "CompileDiscovery.h"
@@ -22,7 +23,7 @@ struct FBuildCompileJobListParams
 	FString OutputDir;            // Root for per-job OutputPath (required)
 	FString PluginDir;            // IHV compiler plugin DLL root (required)
 
-	// Application identity stamped into every job (parsed once via ParseAppIdentity in ASDTool.cpp).
+	// Application identity for a full compile; incremental jobs reuse the baseline identity.
 	ASDCore::FApplicationDesc AppDesc;
 
 	FString AdapterFamily;        // Single-family override (bypasses the profile); empty = all
@@ -30,6 +31,7 @@ struct FBuildCompileJobListParams
 
 	FString CompileProfileFile;   // Optional compile-profile JSON path
 	FString ProfileName;          // Profile to select within the file
+	FString ExistingManifestPath; // Optional published manifest used for incremental filtering
 	bool    bLocalAdapter = false;// Restrict to installed-GPU families
 };
 
@@ -50,6 +52,11 @@ bool ApplyCompileProfile(
 	const TArray<FCompilerPlugin>& Plugins,
 	TArray<ASDCore::FASDCompileJobItem>& Jobs,
 	FString& OutError);
+
+/** Remove baseline-covered (raw family, ABI) pairs and return the count. Caller validates SODB identity. */
+int32 FilterJobsAgainstManifest(
+	const ASDCore::FASDPSDBManifest& Manifest,
+	TArray<ASDCore::FASDCompileJobItem>& Jobs);
 
 bool DeduplicateCompileJobs(
 	TArray<ASDCore::FASDCompileJobItem>& Jobs,

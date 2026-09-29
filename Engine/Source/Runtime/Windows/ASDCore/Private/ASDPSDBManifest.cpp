@@ -2,6 +2,7 @@
 
 #include "ASDPSDBManifest.h"
 #include "ASDJsonUtils.h"
+#include "Misc/Paths.h"
 
 #include "Serialization/JsonReader.h"
 #include "Serialization/MemoryReader.h"
@@ -101,11 +102,6 @@ bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& Out
 	}
 
 	OutManifest.SODBId = ReadHashField(RootObject, TEXT("sodbId"));
-	if (OutManifest.SODBId.IsZero())
-	{
-		OutError = TEXT("Manifest is missing a valid sodbId");
-		return false;
-	}
 
 	const TSharedPtr<FJsonObject>* IdentityObject = nullptr;
 	if (RootObject->TryGetObjectField(TEXT("identity"), IdentityObject) && IdentityObject != nullptr && IdentityObject->IsValid())
@@ -164,6 +160,74 @@ bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& Out
 		}
 	}
 
+	if (OutManifest.SODBId.IsZero() && !OutManifest.Files.IsEmpty())
+	{
+		OutError = TEXT("Manifest is missing a valid sodbId");
+		return false;
+	}
+
+	return true;
+}
+
+bool MergeASDPSDBManifests(const FASDPSDBManifest& Baseline, const FASDPSDBManifest& Delta, FASDPSDBManifest& OutMerged, FString& OutError)
+{
+	OutMerged = FASDPSDBManifest();
+	OutError.Reset();
+
+	if (Baseline.SODBId.IsZero() || Baseline.SODBId != Delta.SODBId)
+	{
+		OutError = TEXT("Baseline and delta manifests must have the same valid SODB ID");
+		return false;
+	}
+
+	// Distinguish seed and payload by filename; FString keys also reject case-only collisions.
+	TSet<TTuple<FString, uint64, FString>> CoveredArtifacts;
+	TSet<FString> Paths;
+	for (const TArray<FASDPSDBManifestEntry>* Entries : { &Baseline.Files, &Delta.Files })
+	{
+		for (const FASDPSDBManifestEntry& Entry : *Entries)
+		{
+			if (!IsSafePSDBManifestPath(Entry.Path))
+			{
+				OutError = FString::Printf(TEXT("Manifest has an unsafe PSDB path '%s'"), *Entry.Path);
+				return false;
+			}
+
+			bool bAlreadyCovered = false;
+			CoveredArtifacts.Add(MakeTuple(Entry.AdapterFamily, Entry.ABI, FPaths::GetCleanFilename(Entry.Path)), &bAlreadyCovered);
+			if (bAlreadyCovered)
+			{
+				OutError = FString::Printf(TEXT("Duplicate adapter-family/ABI/filename in baseline or delta: '%s' / %llu / '%s'"),
+					*Entry.AdapterFamily, Entry.ABI, *FPaths::GetCleanFilename(Entry.Path));
+				return false;
+			}
+
+			bool bPathAlreadyUsed = false;
+			Paths.Add(Entry.Path, &bPathAlreadyUsed);
+			if (bPathAlreadyUsed)
+			{
+				OutError = FString::Printf(TEXT("Duplicate PSDB path in baseline or delta: '%s'"), *Entry.Path);
+				return false;
+			}
+		}
+	}
+
+	// Preserve the source application's identity and provenance, not the current tool's defaults.
+	OutMerged = Baseline;
+	OutMerged.Files.Append(Delta.Files);
+	OutMerged.Files.Sort([](const FASDPSDBManifestEntry& Left, const FASDPSDBManifestEntry& Right)
+	{
+		const int32 FamilyOrder = Left.AdapterFamily.Compare(Right.AdapterFamily);
+		if (FamilyOrder != 0)
+		{
+			return FamilyOrder < 0;
+		}
+		if (Left.ABI != Right.ABI)
+		{
+			return Left.ABI < Right.ABI;
+		}
+		return Left.Path.Compare(Right.Path) < 0;
+	});
 	return true;
 }
 

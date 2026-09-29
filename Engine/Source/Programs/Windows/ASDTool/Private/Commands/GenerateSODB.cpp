@@ -191,9 +191,7 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 
 //--------------------------------------------------------------------------------------------------
 // PrepareOutputDirectory
-// Deletes stale .sodb, .sodb.keys, and .sodb.compress.tmp files from the output directory if
-// -Clean was requested, then creates the directory. (.sodb.compress.tmp can be left behind by a
-// hard-killed prior run during the in-place compression step.)
+// With -Clean, remove .sodb/.sodb.keys outputs and .sodb.atomic.tmp files left by interrupted writes.
 //--------------------------------------------------------------------------------------------------
 
 static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
@@ -220,7 +218,7 @@ static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 		int32 NumTmps  = 0;
 		DeleteByExtension(TEXT(".sodb"),              TEXT(".sodb"),              NumSODBs);
 		DeleteByExtension(TEXT(".sodb.keys"),         TEXT(".sodb.keys"),         NumKeys);
-		DeleteByExtension(TEXT(".sodb.compress.tmp"), TEXT(".sodb.compress.tmp"), NumTmps);
+		DeleteByExtension(TEXT(".sodb.atomic.tmp"),   TEXT(".sodb.atomic.tmp"),   NumTmps);
 
 		if (NumSODBs > 0 || NumKeys > 0 || NumTmps > 0)
 		{

@@ -10,13 +10,10 @@ namespace ASDCore
 {
 
 //--------------------------------------------------------------------------------------------------
-// ASD PSDB manifest -- the contract between the build (compilepsdbs, producer) and the client
-// downloader (consumer). Published alongside the PSDBs it describes. The client fetches it first,
-// selects the entry matching the local adapter family and driver ABI range, then downloads that
-// one PSDB.
+// Shared by compilepsdbs and the downloader. The downloader selects the highest compatible
+// ABI per filename for the local adapter family.
 //
-// Reader treats missing fields as their C++ defaults, so additive changes stay backward
-// compatible. Bump ASDPSDBManifestVersion only on real incompatibilities.
+// Optional fields may use defaults; incompatible changes require a manifest-version bump.
 //--------------------------------------------------------------------------------------------------
 
 inline constexpr int32 ASDPSDBManifestVersion = 2;
@@ -53,5 +50,9 @@ ASDCORE_API bool IsSafePSDBManifestPath(const FString& Path);
 /** All of the below return true on success and populate OutError on failure. */
 ASDCORE_API bool WriteASDPSDBManifest(const FString& FilePath, const FASDPSDBManifest& Manifest, FString& OutError);
 ASDCORE_API bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& OutManifest, FString& OutError);
+
+/** Merge a delta for the same SODB, retaining the baseline's identity and source build. Rejects
+ *  adapter-family/ABI/filename or full-path overlaps (case-insensitive) and sorts deterministically. */
+ASDCORE_API bool MergeASDPSDBManifests(const FASDPSDBManifest& Baseline, const FASDPSDBManifest& Delta, FASDPSDBManifest& OutMerged, FString& OutError);
 
 } // namespace ASDCore

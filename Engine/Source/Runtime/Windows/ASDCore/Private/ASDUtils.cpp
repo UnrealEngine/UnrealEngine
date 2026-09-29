@@ -45,7 +45,7 @@ static bool ReplaceFileAtomically(const FString& FilePath, TArrayView64<const ui
 			? TEXT("\\\\?\\UNC\\") + TargetPath.Mid(2)
 			: TEXT("\\\\?\\") + TargetPath;
 	}
-	const FString TempPath = TargetPath + TEXT(".compress.tmp");
+	const FString TempPath = TargetPath + TEXT(".atomic.tmp");
 
 	// Native IO keeps the temp and destination in the same physical namespace.
 	// CREATE_ALWAYS and MoveFileEx reject read-only files; never clear attributes.

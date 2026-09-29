@@ -5,6 +5,9 @@
 #include "Compile/CompilePipeline.h"  
 #include "Setup/CompileJobBuilder.h"  
 
+#include "ASDPSDBDownload.h"
+#include "ASDPSDBManifest.h"
+
 #include "Setup/ASDCompileJobList.h"
 #include "Utils/ASDToolUtil.h"        
 #include "ASDFiles/SODBFile.h"  
@@ -38,6 +41,7 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	FParse::Value(CmdLine, TEXT("-ABI="),                OutParams.ABI);
 	FParse::Value(CmdLine, TEXT("-CompileProfileFile="), OutParams.CompileProfileFile);
 	FParse::Value(CmdLine, TEXT("-Profile="),            OutParams.ProfileName);
+	FParse::Value(CmdLine, TEXT("-ExistingManifest="),   OutParams.ExistingManifestPath);
 	OutParams.bLocalAdapter = FParse::Param(CmdLine, TEXT("LocalAdapter"));
 
 	if (OutParams.SODBPath.IsEmpty() || OutParams.OutputDir.IsEmpty() || OutParams.PluginDir.IsEmpty())
@@ -49,6 +53,87 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 }
 
 // ================================================================================================
+// downloadmanifest -- download and validate a public PSDB manifest to a local file.
+// ================================================================================================
+static void PrintDownloadManifestUsage()
+{
+	UE_LOGF(LogASDTool, Display, "downloadmanifest: download and validate a public PSDB manifest");
+	UE_LOGF(LogASDTool, Display, "Required:");
+	UE_LOGF(LogASDTool, Display, "    -ManifestUrl=<url>        Public PSDB manifest URL");
+	UE_LOGF(LogASDTool, Display, "    -OutputFile=<path>        Local output manifest path");
+	UE_LOGF(LogASDTool, Display, "Optional:");
+	UE_LOGF(LogASDTool, Display, "    -AllowMissing             On HTTP 404, remove OutputFile and succeed");
+}
+
+int32 DownloadManifest()
+{
+	const TCHAR* CmdLine = FCommandLine::Get();
+	if (FParse::Param(CmdLine, TEXT("h")) || FParse::Param(CmdLine, TEXT("help")))
+	{
+		PrintDownloadManifestUsage();
+		return 0;
+	}
+
+	FString ManifestUrl;
+	FString OutputFile;
+	FParse::Value(CmdLine, TEXT("-ManifestUrl="), ManifestUrl);
+	FParse::Value(CmdLine, TEXT("-OutputFile="), OutputFile);
+	if (ManifestUrl.IsEmpty() || OutputFile.IsEmpty())
+	{
+		PrintDownloadManifestUsage();
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: -ManifestUrl and -OutputFile are required");
+		return 1;
+	}
+
+	const bool bAllowMissing = FParse::Param(CmdLine, TEXT("AllowMissing"));
+	const FString FullOutputFile = FPaths::ConvertRelativePathToFull(OutputFile);
+
+	TArray<uint8> ManifestData;
+	FString Error;
+	int32 ResponseCode = 0;
+	if (!ASDCore::DownloadUrlBlocking(ManifestUrl, ManifestData, Error, 0.0, &ResponseCode))
+	{
+		// Treat only HTTP 404 as absent; authentication and CDN failures must remain errors.
+		if (bAllowMissing && ResponseCode == 404)
+		{
+			if (!IFileManager::Get().Delete(*FullOutputFile, false, true))
+			{
+				UE_LOGF(LogASDTool, Error, "downloadmanifest: could not remove stale baseline '%ls'", *FullOutputFile);
+				return 1;
+			}
+			UE_LOGF(LogASDTool, Display, "downloadmanifest: no manifest published at '%ls' (HTTP %d)", *ManifestUrl, ResponseCode);
+			return 0;
+		}
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: manifest download failed: %ls", *Error);
+		return 1;
+	}
+	if (ManifestData.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: manifest download returned an empty response");
+		return 1;
+	}
+
+	ASDCore::FASDPSDBManifest Manifest;
+	if (!ASDCore::ParseASDPSDBManifest(ManifestData, Manifest, Error))
+	{
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: manifest validation failed: %ls", *Error);
+		return 1;
+	}
+
+	UE_LOGF(LogASDTool, Display,
+		"downloadmanifest: fetched manifest for app '%ls' / engine '%ls' / build '%ls' with %d artifact(s)",
+		*Manifest.Identity.AppName, *Manifest.Identity.EngineName, *Manifest.SourceBuild, Manifest.Files.Num());
+
+	if (!ASDCore::WriteBufferToFileAtomically(ManifestData, FullOutputFile))
+	{
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: could not write '%ls'", *FullOutputFile);
+		return 1;
+	}
+	UE_LOGF(LogASDTool, Display, "downloadmanifest: manifest written to '%ls'", *FullOutputFile);
+	return 0;
+}
+
+// ================================================================================================
 // setupcompilejobs -- discover plugins + adapters, build a job list, write it as JSON to disk.
 //
 // Useful as a pipeline debugging step: inspect what jobs the pipeline would create before
@@ -57,6 +142,7 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 // Usage: ASDTool setupcompilejobs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
+//          [-ExistingManifest=<path>]
 // ================================================================================================
 int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 {
@@ -100,6 +186,7 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 // Usage (build mode): ASDTool compilepsdbs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
+//          [-ExistingManifest=<path>]
 //          [-DDCCache] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress] [-WriteEmptyPSDB]
 // Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
 // Shared: [-WriteEmptyPSDB]
@@ -193,6 +280,11 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 	if (Config.OutputDir.IsEmpty() && !Config.ManifestPath.IsEmpty())
 	{
 		Config.OutputDir = FPaths::GetPath(Config.ManifestPath);
+	}
+	// A job list with 0 jobs cannot derive the manifest path from a job output; fall back to OutputDir.
+	if (Config.ManifestPath.IsEmpty() && !Config.OutputDir.IsEmpty())
+	{
+		Config.ManifestPath = Config.OutputDir / TEXT("manifest.json");
 	}
 	if (Config.SourceBuild.IsEmpty())
 	{

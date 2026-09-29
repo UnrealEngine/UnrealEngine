@@ -62,7 +62,7 @@ ASDCORE_API FString GetDefaultPSDBDirectory();
  *  the mapping invalidates the paths inside already-published builds. */
 ASDCORE_API FString SanitizeAdapterFamilyName(const FString& RawName);
 
-/** Resolve the platform write path and atomically replace it through a sibling .compress.tmp.
+/** Resolve the platform write path and atomically replace it through a sibling .atomic.tmp.
  *  Does not override read-only destinations or guarantee power-loss durability. Input remains
  *  caller-owned; callers must serialize all temp-file operations on the same physical path. */
 ASDCORE_API bool WriteBufferToFileAtomically(TArrayView64<const uint8> Bytes, const FString& FilePath);

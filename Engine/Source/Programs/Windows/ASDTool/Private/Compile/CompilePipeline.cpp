@@ -1734,7 +1734,7 @@ static UE::Tasks::FTaskEvent ScheduleCompileJobs(
 }
 
 /** Requires caller-prepared clean output directories; the manifest describes only this run.
- *  Incremental output reuse belongs in future job planning, not implicit directory reuse here. */
+ *  Baseline filtering and manifest merging are handled outside this pipeline. */
 int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipelineConfig Config)
 {
 	GProfileVersionMismatch.store(false, std::memory_order_relaxed);
@@ -1742,6 +1742,28 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	using namespace UE::Tasks;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(RunCompilePSDBPipeline);
+
+	// An explicit empty result distinguishes a no-op update from a compile that never ran.
+	if (JobList.Jobs.IsEmpty())
+	{
+		if (Config.ManifestPath.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "CompilePSDBs: 0 jobs requires -ManifestPath or -OutputDir to record an empty result");
+			return 1;
+		}
+
+		ASDCore::FASDPSDBManifest EmptyManifest;
+		EmptyManifest.SourceBuild = Config.SourceBuild;
+		EmptyManifest.Identity = JobList.AppDesc;
+		FString Error;
+		if (!ASDCore::WriteASDPSDBManifest(Config.ManifestPath, EmptyManifest, Error))
+		{
+			UE_LOGF(LogASDTool, Error, "CompilePSDBs: failed to write empty PSDB manifest: %ls", *Error);
+			return 1;
+		}
+		UE_LOGF(LogASDTool, Display, "CompilePSDBs: 0 jobs; wrote empty PSDB manifest: %ls", *Config.ManifestPath);
+		return 0;
+	}
 
 	if (Config.TempRoot.IsEmpty())
 	{

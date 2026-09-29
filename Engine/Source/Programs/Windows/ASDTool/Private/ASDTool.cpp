@@ -6,6 +6,7 @@
 #include "Misc/Parse.h"
 #include "Misc/CString.h"
 #include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Commands/ASDToolCommands.h"
 
@@ -47,6 +48,7 @@ static ASDCore::FApplicationDesc ParseAppIdentity(const TCHAR* CmdLine)
 
 int32 ASDMain()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ASDMain);
 	const TCHAR* CmdLine = FCommandLine::Get();
 
 	// Parse command - first argument after the exe
@@ -63,10 +65,11 @@ int32 ASDMain()
 		UE_LOGF(LogASDTool, Display, "Commands:");
 		UE_LOGF(LogASDTool, Display, "  generatesodb      Generate State Object Database (.sodb) for compute and graphics shaders");
 		UE_LOGF(LogASDTool, Display, "  setupcompilejobs  Discover plugins + adapters, apply compile profile, write a compile job list");
-		UE_LOGF(LogASDTool, Display, "  compilepsdbs      Dispatch one job from a compile job list -- spawns workers, merges, compresses");
+		UE_LOGF(LogASDTool, Display, "  compilepsdbs      Compile PSDBs from discovery arguments or a job list");
 		UE_LOGF(LogASDTool, Display, "  compilepso        Compile a single PSO from a job's SODB in-process (debug repro tool)");
 		UE_LOGF(LogASDTool, Display, "  registerpsdbs     Register PSDBs with the D3D12 shader cache runtime");
 		UE_LOGF(LogASDTool, Display, "  downloadpsdb      Detect local GPU adapter, download matching PSDB from a staged build");
+		UE_LOGF(LogASDTool, Display, "  downloadmanifest  Download and validate a public PSDB manifest");
 		UE_LOGF(LogASDTool, Display, "  uploadpsdbs       Upload manifest and PSDB files to S3");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Use 'ASDTool <command> -help' for more information on a specific command.");
@@ -83,34 +86,47 @@ int32 ASDMain()
 
 	if (!FCString::Stricmp(Command, TEXT("generatesodb")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GenerateSODBs);
 		RetCode = ASDTool::GenerateSODBs(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("setupcompilejobs")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SetupCompileJobs);
 		RetCode = ASDTool::SetupCompileJobs(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("compilepsdbs")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CompilePSDBs);
 		RetCode = ASDTool::CompilePSDBs(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("compileworker")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CompileWorker);
 		RetCode = ASDTool::CompileWorker();
 	}
 	else if (!FCString::Stricmp(Command, TEXT("compilepso")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CompilePSO);
 		RetCode = ASDTool::CompilePSO(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("registerpsdbs")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RegisterPSDBs);
 		RetCode = ASDTool::RegisterPSDBs(AppDesc);
 	}
 	else if (!FCString::Stricmp(Command, TEXT("downloadpsdb")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DownloadPSDBs);
 		RetCode = ASDTool::DownloadPSDBs();
+	}
+	else if (!FCString::Stricmp(Command, TEXT("downloadmanifest")))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DownloadManifest);
+		RetCode = ASDTool::DownloadManifest();
 	}
 	else if (!FCString::Stricmp(Command, TEXT("uploadpsdbs")))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UploadPSDBs);
 		RetCode = ASDTool::UploadPSDBs();
 	}
 	else
@@ -139,9 +155,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	int32 RetCode = ASDMain();
 
-	// Spawned worker children stay silent on success so the dispatcher's log doesn't get
-	// drowned in 128+ near-identical "Total time" lines. Workers with errors write a
-	// <output>.err sentinel that the dispatcher reads after harvest.
+	// Suppress per-worker timing lines; dispatchers read structured compile reports.
 	TArray<FString> Tokens;
 	TArray<FString> Switches;
 	FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);

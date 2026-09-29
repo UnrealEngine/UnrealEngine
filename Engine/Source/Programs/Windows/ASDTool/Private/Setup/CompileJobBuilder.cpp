@@ -7,9 +7,12 @@
 #include "CompileDiscovery.h"
 #include "CompileProfile.h"
 
+#include "ASDCompression.h"
+#include "ASDPSDBManifest.h"
 #include "ASDUtils.h"
 
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
 namespace ASDTool
@@ -514,6 +517,107 @@ static bool ResolveSetupAndDiscover(
 	return true;
 }
 
+// Coverage uses raw (family, ABI), independent of IHV/compiler/plugin versions.
+// The caller validates the SODB hash and reuses the baseline application identity.
+static FString MakeCoverageKey(const FString& Family, uint64 ABI)
+{
+	return Family + TEXT("|") + LexToString(ABI);
+}
+
+int32 FilterJobsAgainstManifest(
+	const ASDCore::FASDPSDBManifest& Manifest,
+	TArray<FASDCompileJobItem>& Jobs)
+{
+	TSet<FString> CoveredPairs;
+	for (const ASDCore::FASDPSDBManifestEntry& Entry : Manifest.Files)
+	{
+		CoveredPairs.Add(MakeCoverageKey(Entry.AdapterFamily, Entry.ABI));
+	}
+
+	const int32 JobsBeforeFilter = Jobs.Num();
+	Jobs.RemoveAll([&CoveredPairs](const FASDCompileJobItem& Job)
+	{
+		return CoveredPairs.Contains(MakeCoverageKey(Job.AdapterFamily, Job.ABI));
+	});
+
+	return JobsBeforeFilter - Jobs.Num();
+}
+
+static bool ValidateAndFilterAgainstManifest(
+	const FBuildCompileJobListParams& Params,
+	const TArray<FString>& SODBFiles,
+	TArray<FASDCompileJobItem>& Jobs,
+	int32& OutSkipped,
+	FApplicationDesc& OutAppDesc,
+	FString& OutError)
+{
+	OutSkipped = 0;
+	OutAppDesc = Params.AppDesc;
+	if (Params.ExistingManifestPath.IsEmpty())
+	{
+		return true;
+	}
+
+	TArray<uint8> ManifestData;
+	if (!FFileHelper::LoadFileToArray(ManifestData, *Params.ExistingManifestPath))
+	{
+		OutError = FString::Printf(TEXT("Could not read existing manifest '%s'."), *Params.ExistingManifestPath);
+		return false;
+	}
+
+	ASDCore::FASDPSDBManifest Manifest;
+	if (!ASDCore::ParseASDPSDBManifest(ManifestData, Manifest, OutError))
+	{
+		OutError = FString::Printf(TEXT("Existing manifest is invalid: %s"), *OutError);
+		return false;
+	}
+
+	if (Manifest.Identity.AppName.TrimStartAndEnd().IsEmpty()
+		|| Manifest.Identity.ExeFilename.TrimStartAndEnd().IsEmpty()
+		|| Manifest.Identity.EngineName.TrimStartAndEnd().IsEmpty())
+	{
+		OutError = TEXT("Baseline manifest has incomplete application identity: appName, exeFilename and engineName must not be blank.");
+		return false;
+	}
+
+	if (Manifest.SODBId.IsZero())
+	{
+		OutError = TEXT("An incremental baseline must identify its source SODB; an empty delta is not a baseline.");
+		return false;
+	}
+
+	for (const FString& SODBFile : SODBFiles)
+	{
+		// Match the uncompressed SODB hash recorded by the compile pipeline.
+		if (!ASDCore::DecompressFileInPlace(SODBFile, ASDCore::SODBCompressedMagic))
+		{
+			OutError = FString::Printf(TEXT("Could not decompress SODB '%s' for incremental validation."), *SODBFile);
+			return false;
+		}
+
+		FIoHash SODBHash;
+		int64 SODBSize = 0;
+		if (!ASDCore::HashFileContents(SODBFile, SODBHash, SODBSize))
+		{
+			OutError = FString::Printf(TEXT("Could not hash SODB '%s' for incremental validation."), *SODBFile);
+			return false;
+		}
+		if (SODBHash != Manifest.SODBId)
+		{
+			OutError = FString::Printf(
+				TEXT("SODB '%s' hash '%s' does not match existing manifest SODB ID '%s'."),
+				*SODBFile, *LexToString(SODBHash), *LexToString(Manifest.SODBId));
+			return false;
+		}
+	}
+
+	// ExePath is not serialized in the manifest; retain the caller's local path.
+	OutAppDesc = Manifest.Identity;
+	OutAppDesc.ExePath = Params.AppDesc.ExePath;
+	OutSkipped = FilterJobsAgainstManifest(Manifest, Jobs);
+	return true;
+}
+
 bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJobList& OutJobList, FString& OutError)
 {
 	// Phase 1 -- resolve profile, discover plugins, collect SODB files.
@@ -562,19 +666,22 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 		return false;
 	}
 	const int32 NumDeduplicatedJobs = JobsBeforeDeduplication - Jobs.Num();
-
 	if (Jobs.IsEmpty())
 	{
 		OutError = TEXT("No compile jobs produced. Check filters against discovered plugins.");
 		return false;
 	}
 
-	UE_LOGF(LogASDTool, Display,
-		"Compile jobs to run: %d  (filtered %d, deduplicated %d, of %d candidates)",
-		Jobs.Num(), NumFilteredJobs, NumDeduplicatedJobs, TotalCandidates);
+	int32 NumSkippedByBaseline = 0;
+	if (!ValidateAndFilterAgainstManifest(EffectiveSetup, SODBFiles, Jobs, NumSkippedByBaseline, OutJobList.AppDesc, OutError))
+	{
+		return false;
+	}
 
-	// Application identity flows straight through from the caller (parsed once in ASDMain).
-	OutJobList.AppDesc = EffectiveSetup.AppDesc;
+	UE_LOGF(LogASDTool, Display,
+		"Compile jobs to run: %d  (filtered %d, deduplicated %d, skipped by baseline %d, of %d candidates)",
+		Jobs.Num(), NumFilteredJobs, NumDeduplicatedJobs, NumSkippedByBaseline, TotalCandidates);
+
 	OutJobList.Jobs    = MoveTemp(Jobs);
 	return true;
 }

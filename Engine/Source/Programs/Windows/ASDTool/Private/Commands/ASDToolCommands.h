@@ -20,6 +20,7 @@ int32 CompileWorker();       // Spawned-child compile loop (file or shared input
 int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc);    // Single-PSO debug repro tool (in-process).
 int32 RegisterPSDBs(const ASDCore::FApplicationDesc& AppDesc);
 int32 DownloadPSDBs();   // Detect local adapter, download matching PSDB from a staged build
+int32 DownloadManifest(); // Download and validate a public PSDB manifest
 int32 UploadPSDBs();     // Upload manifest and PSDB files to S3
 
 } // namespace ASDTool
