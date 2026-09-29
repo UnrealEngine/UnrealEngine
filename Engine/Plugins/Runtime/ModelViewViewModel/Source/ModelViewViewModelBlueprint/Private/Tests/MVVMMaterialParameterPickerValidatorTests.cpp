@@ -1,42 +1,40 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/**
- * Editor-automation tests for the Material Parameter Validator.
- *
- * Two test strategies are used here:
- *
- * 1. Fixture-based (existing tests): Drives FMVVMViewBlueprintCompiler::ValidateMaterialParameterBindings
- *    indirectly by calling FKismetEditorUtilities::CompileBlueprint on a fixture WBP, then
- *    captures the compile log and asserts on error and warning counts.
- *    Fixture WBPs live under /Engine/Test/MVVMValidatorFixture/ (on disk:
- *    Engine/Content/Test/MVVMValidatorFixture/). When a fixture is missing the test logs a
- *    warning and returns true.
- *
- * 2. Programmatic (NestedUserWidgetPath test): Constructs the fixture entirely in C++ to
- *    regression-test cross-widget-boundary material path resolution. No binary
- *    assets required.
- *
- * GlobalMode is configured per-test by mutating
- * UMVVMDeveloperProjectSettings::MaterialParameterValidationMode on the CDO
- * via TGuardValue. The guard restores the prior value when the test exits.
- */
+// Editor-automation tests for the Material Parameter Validator using transient fixtures.
 
 #include "MaterialDomain.h"
 #include "Misc/AutomationTest.h"
 
 #include "Animation/WidgetMaterialTrackUtilities.h"
+#include "Bindings/ConversionLibraries/MVVMSlateBrushConversionLibrary.h"
+#include "Bindings/MVVMConversionFunctionHelper.h"
+#include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Logging/TokenizedMessage.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "MVVMBlueprintView.h"
+#include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "MVVMWidgetBlueprintExtension_View.h"
 #include "Styling/SlateBrush.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "Validation/MVVMMaterialParameterValidator.h"
+#include "View/MVVMViewClass.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintExtension.h"
 #include "WidgetBlueprintFactory.h"
 
 #if WITH_AUTOMATION_WORKER
@@ -44,39 +42,165 @@
 namespace UE::MVVM
 {
 
-namespace Private
+namespace MaterialParameterValidatorTests
 {
-	// Mutate the project setting's MaterialParameterValidationMode on the CDO
-	// for the duration of a test. The guard restores the prior value on
-	// destruction so subsequent tests run with the ambient mode.
-	using FScopedValidationMode = TGuardValue<EMVVMMaterialParameterValidationMode>;
-
-	UWidgetBlueprint* TryLoadFixture(const TCHAR* PackagePath)
+	static bool CompileAndCheck(FAutomationTestBase& Test, UWidgetBlueprint* Blueprint, int32 ExpectedErrors, int32 ExpectedWarnings, const FString& ExpectedDiagnostic)
 	{
-		return Cast<UWidgetBlueprint>(StaticLoadObject(UWidgetBlueprint::StaticClass(), nullptr, PackagePath));
+		FCompilerResultsLog Log;
+		// Expected diagnostics stay local; every warning and error is checked below.
+		Log.bSilentMode = true;
+		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &Log);
+
+		bool bResult = Test.TestEqual(TEXT("Compile error count"), Log.NumErrors, ExpectedErrors);
+		bResult &= Test.TestEqual(TEXT("Compile warning count"), Log.NumWarnings, ExpectedWarnings);
+		const EMessageSeverity::Type ExpectedSeverity = ExpectedErrors > 0 ? EMessageSeverity::Error : EMessageSeverity::Warning;
+		int32 DiagnosticCount = 0;
+		for (const TSharedRef<FTokenizedMessage>& Message : Log.Messages)
+		{
+			if (Message->GetSeverity() <= EMessageSeverity::Warning)
+			{
+				++DiagnosticCount;
+				const FString Text = Message->ToText().ToString();
+				bResult &= Test.TestEqual(Text + TEXT(" severity"), Message->GetSeverity(), ExpectedSeverity);
+				bResult &= Test.TestTrue(Text, !ExpectedDiagnostic.IsEmpty() && Text.Contains(ExpectedDiagnostic));
+			}
+		}
+		bResult &= Test.TestEqual(TEXT("Captured diagnostic count"), DiagnosticCount, ExpectedErrors + ExpectedWarnings);
+		return bResult;
 	}
 
-	// Compile a WBP and return its error/warning counts. Failing to load the
-	// fixture returns a default-constructed FCompileResults (zero counts) so
-	// tests can short-circuit gracefully.
-	struct FCompileResults
+	static bool TestCompiledBinding(FAutomationTestBase& Test, UWidgetBlueprint* Blueprint)
 	{
-		int32 NumErrors   = 0;
-		int32 NumWarnings = 0;
-	};
-
-	FCompileResults CompileAndCapture(UWidgetBlueprint* WBP)
-	{
-		FCompileResults Results;
-		if (!WBP)
+		UWidgetBlueprintGeneratedClass* GeneratedClass = Cast<UWidgetBlueprintGeneratedClass>(Blueprint->GeneratedClass);
+		if (!Test.TestNotNull(TEXT("Widget Blueprint generated class"), GeneratedClass))
 		{
-			return Results;
+			return false;
 		}
-		FCompilerResultsLog Log;
-		FKismetEditorUtilities::CompileBlueprint(WBP, EBlueprintCompileOptions::None, &Log);
-		Results.NumErrors   = Log.NumErrors;
-		Results.NumWarnings = Log.NumWarnings;
-		return Results;
+		const UMVVMViewClass* ViewClass = GeneratedClass->GetExtension<UMVVMViewClass>();
+		if (!Test.TestNotNull(TEXT("Compiled MVVM view"), ViewClass))
+		{
+			return false;
+		}
+		return Test.TestEqual(TEXT("Compiled MVVM binding count"), ViewClass->GetBindings().Num(), 1);
+	}
+
+	static bool TestBinding(FAutomationTestBase& Test, FName ParameterName, EMVVMMaterialParameterValidationMode ValidationMode, const FString& ExpectedDiagnostic)
+	{
+		const FName ScalarParameterName(TEXT("FixtureScalar"));
+		const TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+		UMaterialExpressionScalarParameter* Scalar = NewObject<UMaterialExpressionScalarParameter>(Material.Get(), NAME_None, RF_Transient);
+		Scalar->Material = Material.Get();
+		Scalar->ParameterName = ScalarParameterName;
+		Scalar->ExpressionGUID = FGuid::NewGuid();
+		Material->GetExpressionCollection().AddExpression(Scalar);
+		Material->UpdateCachedExpressionData();
+
+		const UFunction* Function = UMVVMSlateBrushConversionLibrary::StaticClass()->FindFunctionByName(
+			GET_FUNCTION_NAME_CHECKED(UMVVMSlateBrushConversionLibrary, Conv_SetScalarParameter));
+		if (!Test.TestNotNull(TEXT("Scalar brush conversion function"), Function))
+		{
+			return false;
+		}
+		TArray<FName> Names;
+		MaterialParameterValidator::EnumerateParameters(Material.Get(), Function, Names);
+		if (!Test.TestEqual(TEXT("Fixture scalar count"), Names.Num(), 1)
+			|| !Test.TestTrue(TEXT("Fixture contains the expected scalar"), Names.Contains(ScalarParameterName)))
+		{
+			return false;
+		}
+
+		const FString PackageName = TEXT("/Temp/MVVMValidatorFixture_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UPackage* Package = CreatePackage(*PackageName);
+		Package->SetFlags(RF_Transient);
+		UWidgetBlueprintFactory* Factory = NewObject<UWidgetBlueprintFactory>();
+		Factory->ParentClass = UUserWidget::StaticClass();
+		const TStrongObjectPtr<UWidgetBlueprint> Blueprint(Cast<UWidgetBlueprint>(Factory->FactoryCreateNew(
+			UWidgetBlueprint::StaticClass(), Package, *FPaths::GetBaseFilename(PackageName), RF_Transient | RF_Public, nullptr, GWarn)));
+		if (!Test.TestNotNull(TEXT("Fixture Widget Blueprint"), Blueprint.Get()))
+		{
+			return false;
+		}
+		Blueprint->SetFlags(RF_Transient);
+		UImage* Image = Blueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		Blueprint->WidgetTree->RootWidget = Image;
+		Image->bIsVariable = true;
+		FSlateBrush Brush;
+		Brush.SetResourceObject(Material.Get());
+		Image->SetBrush(Brush);
+
+		if (!CompileAndCheck(Test, Blueprint.Get(), 0, 0, FString()))
+		{
+			return false;
+		}
+
+		UMVVMWidgetBlueprintExtension_View* Extension = UWidgetBlueprintExtension::RequestExtension<UMVVMWidgetBlueprintExtension_View>(Blueprint.Get());
+		Extension->CreateBlueprintViewInstance();
+		UMVVMBlueprintView* View = Extension->GetBlueprintView();
+		FMVVMBlueprintViewBinding& Binding = View->AddDefaultBinding();
+		const FGuid BindingId = Binding.BindingId;
+		Binding.BindingType = EMVVMBindingMode::OneTimeToDestination;
+		Binding.DestinationPath.SetWidgetName(TEXT("Img"));
+		const FProperty* BrushProperty = FindFProperty<FProperty>(UImage::StaticClass(), TEXT("Brush"));
+		if (!Test.TestNotNull(TEXT("Image brush property"), BrushProperty))
+		{
+			return false;
+		}
+		Binding.DestinationPath.AppendPropertyPath(Blueprint.Get(), FMVVMConstFieldVariant(BrushProperty));
+
+		UMVVMBlueprintViewConversionFunction* Conversion = NewObject<UMVVMBlueprintViewConversionFunction>(Blueprint.Get(), NAME_None, RF_Transient);
+		Binding.Conversion.SourceToDestinationConversion = Conversion;
+		Conversion->InitializeFromFunction(Blueprint.Get(), ConversionFunctionHelper::CreateWrapperName(Binding, true), Function);
+		const FMVVMBlueprintPinId BrushPinId(TArray<FName>{ TEXT("Brush") });
+		if (!Test.TestNotNull(TEXT("Conversion brush input"), Conversion->GetOrCreateGraphPin(Blueprint.Get(), BrushPinId)))
+		{
+			return false;
+		}
+		Conversion->SetGraphPin(Blueprint.Get(), BrushPinId, Binding.DestinationPath);
+		const UEdGraphPin* BrushPin = Conversion->GetOrCreateGraphPin(Blueprint.Get(), BrushPinId);
+		if (!Test.TestEqual(TEXT("Brush input is bound to the destination"), BrushPin->LinkedTo.Num(), 1))
+		{
+			return false;
+		}
+
+		UEdGraphPin* NamePin = Conversion->GetOrCreateGraphPin(Blueprint.Get(), FMVVMBlueprintPinId(TArray<FName>{ TEXT("ParameterName") }));
+		UEdGraphPin* ValuePin = Conversion->GetOrCreateGraphPin(Blueprint.Get(), FMVVMBlueprintPinId(TArray<FName>{ TEXT("Value") }));
+		if (!Test.TestNotNull(TEXT("Conversion parameter-name input"), NamePin)
+			|| !Test.TestNotNull(TEXT("Conversion value input"), ValuePin))
+		{
+			return false;
+		}
+		NamePin->GetSchema()->TrySetDefaultValue(*NamePin, ParameterName.ToString());
+		ValuePin->GetSchema()->TrySetDefaultValue(*ValuePin, TEXT("1.0"));
+		Conversion->SavePinValues(Blueprint.Get());
+		if (!Test.TestEqual(TEXT("Literal parameter name"), FName(*NamePin->DefaultValue), ParameterName)
+			|| !Test.TestEqual(TEXT("Parameter name is not bound"), NamePin->LinkedTo.Num(), 0)
+			|| !Test.TestEqual(TEXT("Literal scalar value"), ValuePin->DefaultValue, FString(TEXT("1.0")))
+			|| !Test.TestEqual(TEXT("Scalar value is not bound"), ValuePin->LinkedTo.Num(), 0))
+		{
+			return false;
+		}
+
+		const UMaterialInterface* ResolvedMaterial = nullptr;
+		MaterialParameterValidator::EEdgeCaseScenario Scenario;
+		MaterialParameterValidator::ResolveMaterialForBinding(Function, Binding.DestinationPath, nullptr,
+			Blueprint->WidgetTree, Blueprint->SkeletonGeneratedClass, Blueprint.Get(), ResolvedMaterial, Scenario);
+		if (!Test.TestTrue(TEXT("Binding resolves the fixture material"), ResolvedMaterial == Material.Get()))
+		{
+			return false;
+		}
+
+		const TGuardValue<EMVVMMaterialParameterValidationMode> Mode(
+			GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode, ValidationMode);
+		const int32 ExpectedErrors = !ExpectedDiagnostic.IsEmpty() && ValidationMode == EMVVMMaterialParameterValidationMode::Error ? 1 : 0;
+		const int32 ExpectedWarnings = !ExpectedDiagnostic.IsEmpty() && ValidationMode == EMVVMMaterialParameterValidationMode::Warn ? 1 : 0;
+		bool bResult = CompileAndCheck(Test, Blueprint.Get(), ExpectedErrors, ExpectedWarnings, ExpectedDiagnostic);
+		bResult &= Test.TestEqual(TEXT("Binding error count"), View->GetBindingMessages(BindingId, EBindingMessageType::Error).Num(), ExpectedErrors);
+		bResult &= Test.TestEqual(TEXT("Binding warning count"), View->GetBindingMessages(BindingId, EBindingMessageType::Warning).Num(), ExpectedWarnings);
+		if (ExpectedErrors == 0)
+		{
+			bResult &= TestCompiledBinding(Test, Blueprint.Get());
+		}
+		return bResult;
 	}
 }
 
@@ -88,21 +212,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterValidatorValidBindingTest::RunTest(const FString& /*Parameters*/)
 {
-	Private::FScopedValidationMode Mode(
-		GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode,
-		EMVVMMaterialParameterValidationMode::Error);
-
-	UWidgetBlueprint* WBP = Private::TryLoadFixture(TEXT("/Engine/Test/MVVMValidatorFixture/V1_Valid.V1_Valid"));
-	if (!WBP)
-	{
-		AddWarning(TEXT("Fixture WBP /Engine/Test/MVVMValidatorFixture/V1_Valid not found; skipping V1."));
-		return true;
-	}
-
-	const Private::FCompileResults R = Private::CompileAndCapture(WBP);
-	TestEqual(TEXT("V1 valid binding produces zero compile errors"), R.NumErrors, 0);
-	TestEqual(TEXT("V1 valid binding produces zero compile warnings"), R.NumWarnings, 0);
-	return true;
+	return MaterialParameterValidatorTests::TestBinding(*this, TEXT("FixtureScalar"), EMVVMMaterialParameterValidationMode::Error, FString());
 }
 
 
@@ -114,26 +224,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterValidatorTypoTest::RunTest(const FString& /*Parameters*/)
 {
-	Private::FScopedValidationMode Mode(
-		GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode,
-		EMVVMMaterialParameterValidationMode::Error);
-
-	UWidgetBlueprint* WBP = Private::TryLoadFixture(TEXT("/Engine/Test/MVVMValidatorFixture/V2_TypoFName.V2_TypoFName"));
-	if (!WBP)
-	{
-		AddWarning(TEXT("Fixture WBP /Engine/Test/MVVMValidatorFixture/V2_TypoFName not found; skipping V2."));
-		return true;
-	}
-
-	const Private::FCompileResults R = Private::CompileAndCapture(WBP);
-	TestTrue(TEXT("V2 typo produces at least one compile error"), R.NumErrors >= 1);
-	return true;
+	return MaterialParameterValidatorTests::TestBinding(*this, TEXT("FixtureScalra"), EMVVMMaterialParameterValidationMode::Error,
+		TEXT("Material parameter 'FixtureScalra' not found"));
 }
 
 
-// GlobalMode=Off short-circuit (typo fixture) -- when GlobalMode=Off the
-// validator must emit zero diagnostics regardless of binding state. Reuses
-// the V2 typo fixture.
+// Off mode emits no diagnostics for a typo.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMMaterialParameterValidatorOffModeTest,
 	"System.Plugins.MVVM.MaterialParameterPicker.Validator.OffMode",
@@ -141,26 +237,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterValidatorOffModeTest::RunTest(const FString& /*Parameters*/)
 {
-	Private::FScopedValidationMode Mode(
-		GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode,
-		EMVVMMaterialParameterValidationMode::Off);
-
-	UWidgetBlueprint* WBP = Private::TryLoadFixture(TEXT("/Engine/Test/MVVMValidatorFixture/V2_TypoFName.V2_TypoFName"));
-	if (!WBP)
-	{
-		AddWarning(TEXT("Fixture WBP /Engine/Test/MVVMValidatorFixture/V2_TypoFName not found; skipping Off-mode test."));
-		return true;
-	}
-
-	const Private::FCompileResults R = Private::CompileAndCapture(WBP);
-	TestEqual(TEXT("GlobalMode=Off emits zero errors even on typo"), R.NumErrors, 0);
-	TestEqual(TEXT("GlobalMode=Off emits zero warnings even on typo"), R.NumWarnings, 0);
-	return true;
+	return MaterialParameterValidatorTests::TestBinding(*this, TEXT("FixtureScalra"), EMVVMMaterialParameterValidationMode::Off, FString());
 }
 
 
-// In Warn mode an Error-class scenario must demote to a Warning, not a compile
-// failure.
+// Warn mode demotes a typo error to a warning.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMMaterialParameterValidatorWarnModeDemoteTest,
 	"System.Plugins.MVVM.MaterialParameterPicker.Validator.WarnModeDemote",
@@ -168,28 +249,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterValidatorWarnModeDemoteTest::RunTest(const FString& /*Parameters*/)
 {
-	Private::FScopedValidationMode Mode(
-		GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode,
-		EMVVMMaterialParameterValidationMode::Warn);
-
-	UWidgetBlueprint* WBP = Private::TryLoadFixture(TEXT("/Engine/Test/MVVMValidatorFixture/V2_TypoFName.V2_TypoFName"));
-	if (!WBP)
-	{
-		AddWarning(TEXT("Fixture WBP /Engine/Test/MVVMValidatorFixture/V2_TypoFName not found; skipping Warn-mode demote test."));
-		return true;
-	}
-
-	const Private::FCompileResults R = Private::CompileAndCapture(WBP);
-	TestEqual(TEXT("Warn mode demotes Error to Warning -- zero errors"), R.NumErrors, 0);
-	TestTrue(TEXT("Warn mode produces at least one warning on typo"), R.NumWarnings >= 1);
-	return true;
+	return MaterialParameterValidatorTests::TestBinding(*this, TEXT("FixtureScalra"), EMVVMMaterialParameterValidationMode::Warn,
+		TEXT("Material parameter 'FixtureScalra' not found"));
 }
 
 
-// Unset ParameterName (pin literal default empty, shows <select parameter> in the picker)
-// against a cleanly-resolving material must fail compile in Error mode. The conversion
-// would silently no-op at runtime because UMaterialInstanceDynamic::SetScalarParameterValue
-// against NAME_None is a no-op.
+// An unset ParameterName on a resolved material fails compilation in Error mode.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMMaterialParameterValidatorUnsetNameErrorTest,
 	"System.Plugins.MVVM.MaterialParameterPicker.Validator.UnsetNameError",
@@ -197,24 +262,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterValidatorUnsetNameErrorTest::RunTest(const FString& /*Parameters*/)
 {
-	Private::FScopedValidationMode Mode(
-		GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode,
-		EMVVMMaterialParameterValidationMode::Error);
-
-	UWidgetBlueprint* WBP = Private::TryLoadFixture(TEXT("/Engine/Test/MVVMValidatorFixture/V_UnsetName.V_UnsetName"));
-	if (!WBP)
-	{
-		AddWarning(TEXT("Fixture WBP /Engine/Test/MVVMValidatorFixture/V_UnsetName not found; skipping unset-name Error test."));
-		return true;
-	}
-
-	const Private::FCompileResults R = Private::CompileAndCapture(WBP);
-	TestTrue(TEXT("Unset ParameterName produces at least one compile error in Error mode"), R.NumErrors >= 1);
-	return true;
+	return MaterialParameterValidatorTests::TestBinding(*this, NAME_None, EMVVMMaterialParameterValidationMode::Error,
+		TEXT("Material parameter name is not set"));
 }
 
 
-// In Warn mode the unset-name Error must demote to a Warning, not a compile failure.
+// Warn mode demotes an unset-name error to a warning.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMMaterialParameterValidatorUnsetNameWarnTest,
 	"System.Plugins.MVVM.MaterialParameterPicker.Validator.UnsetNameWarn",
@@ -222,25 +275,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterValidatorUnsetNameWarnTest::RunTest(const FString& /*Parameters*/)
 {
-	Private::FScopedValidationMode Mode(
-		GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode,
-		EMVVMMaterialParameterValidationMode::Warn);
-
-	UWidgetBlueprint* WBP = Private::TryLoadFixture(TEXT("/Engine/Test/MVVMValidatorFixture/V_UnsetName.V_UnsetName"));
-	if (!WBP)
-	{
-		AddWarning(TEXT("Fixture WBP /Engine/Test/MVVMValidatorFixture/V_UnsetName not found; skipping unset-name Warn test."));
-		return true;
-	}
-
-	const Private::FCompileResults R = Private::CompileAndCapture(WBP);
-	TestEqual(TEXT("Warn mode demotes unset-name Error to Warning -- zero errors"), R.NumErrors, 0);
-	TestTrue(TEXT("Warn mode produces at least one warning on unset name"), R.NumWarnings >= 1);
-	return true;
+	return MaterialParameterValidatorTests::TestBinding(*this, NAME_None, EMVVMMaterialParameterValidationMode::Warn,
+		TEXT("Material parameter name is not set"));
 }
 
 
-// GlobalMode=Off short-circuits the validator entirely, including for unset names.
+// Off mode emits no diagnostics for an unset name.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMMaterialParameterValidatorUnsetNameOffTest,
 	"System.Plugins.MVVM.MaterialParameterPicker.Validator.UnsetNameOff",
@@ -248,21 +288,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterValidatorUnsetNameOffTest::RunTest(const FString& /*Parameters*/)
 {
-	Private::FScopedValidationMode Mode(
-		GetMutableDefault<UMVVMDeveloperProjectSettings>()->MaterialParameterValidationMode,
-		EMVVMMaterialParameterValidationMode::Off);
-
-	UWidgetBlueprint* WBP = Private::TryLoadFixture(TEXT("/Engine/Test/MVVMValidatorFixture/V_UnsetName.V_UnsetName"));
-	if (!WBP)
-	{
-		AddWarning(TEXT("Fixture WBP /Engine/Test/MVVMValidatorFixture/V_UnsetName not found; skipping unset-name Off test."));
-		return true;
-	}
-
-	const Private::FCompileResults R = Private::CompileAndCapture(WBP);
-	TestEqual(TEXT("GlobalMode=Off emits zero errors on unset name"), R.NumErrors, 0);
-	TestEqual(TEXT("GlobalMode=Off emits zero warnings on unset name"), R.NumWarnings, 0);
-	return true;
+	return MaterialParameterValidatorTests::TestBinding(*this, NAME_None, EMVVMMaterialParameterValidationMode::Off, FString());
 }
 
 // Regression: GetMaterialHandle must resolve a 3-segment path that crosses a
@@ -305,13 +331,16 @@ bool FMVVMMaterialParameterValidator_NestedUserWidgetPath::RunTest(const FString
 
 	// --- Inner widget: UImage "Img" (bIsVariable, material on brush) ----------
 	UWidgetBlueprint* InnerWBP = MakeTransientWBP(TEXT("Inner"));
-	if (!TestNotNull(TEXT("Inner WBP created"), InnerWBP)) { return false; }
+	if (!TestNotNull(TEXT("Inner WBP created"), InnerWBP))
+	{
+		return false;
+	}
 
 	UImage* Img = InnerWBP->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
 	InnerWBP->WidgetTree->RootWidget = Img;
 	Img->bIsVariable = true;
 
-	// Material on the archetype brush — what the 3-segment fallback path must find.
+	// Material on the archetype brush for the 3-segment fallback path.
 	FSlateBrush Brush;
 	Brush.SetResourceObject(UMaterial::GetDefaultMaterial(MD_Surface));
 	Img->SetBrush(Brush);
@@ -321,15 +350,21 @@ bool FMVVMMaterialParameterValidator_NestedUserWidgetPath::RunTest(const FString
 
 	UWidgetBlueprintGeneratedClass* InnerGenClass =
 		Cast<UWidgetBlueprintGeneratedClass>(InnerWBP->GeneratedClass);
-	if (!TestNotNull(TEXT("Inner Blueprint compiled"), InnerGenClass)) { return false; }
+	if (!TestNotNull(TEXT("Inner Blueprint compiled"), InnerGenClass))
+	{
+		return false;
+	}
 
 	// --- Outer widget: hosts Inner as a named child widget "Inner" (bIsVariable) --
 	UWidgetBlueprint* OuterWBP = MakeTransientWBP(TEXT("Outer"));
-	if (!TestNotNull(TEXT("Outer WBP created"), OuterWBP)) { return false; }
+	if (!TestNotNull(TEXT("Outer WBP created"), OuterWBP))
+	{
+		return false;
+	}
 
 	// bIsVariable=true: the compiler emits an FObjectProperty "Inner" on the
 	// outer generated class; Initialize() wires it at runtime, but the
-	// uninitialized template leaves it null — the exact regression condition.
+	// uninitialized template leaves it null.
 	UUserWidget* InnerSlot = OuterWBP->WidgetTree->ConstructWidget<UUserWidget>(
 		InnerGenClass, TEXT("Inner"));
 	OuterWBP->WidgetTree->RootWidget = InnerSlot;
@@ -340,7 +375,10 @@ bool FMVVMMaterialParameterValidator_NestedUserWidgetPath::RunTest(const FString
 
 	UWidgetBlueprintGeneratedClass* OuterGenClass =
 		Cast<UWidgetBlueprintGeneratedClass>(OuterWBP->GeneratedClass);
-	if (!TestNotNull(TEXT("Outer Blueprint compiled"), OuterGenClass)) { return false; }
+	if (!TestNotNull(TEXT("Outer Blueprint compiled"), OuterGenClass))
+	{
+		return false;
+	}
 
 	// Uninitialized outer template: simulates the design-time PreCompile state.
 	UUserWidget* Template = NewObject<UUserWidget>(
@@ -362,7 +400,7 @@ bool FMVVMMaterialParameterValidator_NestedUserWidgetPath::RunTest(const FString
 		return false;
 	}
 
-	// 3-segment path crosses the widget boundary — exercises the archetype-tree fallback.
+	// 3-segment path crosses the widget boundary via the archetype-tree fallback.
 	const TArray<FName> Path = { TEXT("Inner"), TEXT("Img"), TEXT("Brush") };
 	const FWidgetMaterialHandle Handle =
 		WidgetMaterialTrackUtilities::GetMaterialHandleWithWidgetTraversal(Template, Path);

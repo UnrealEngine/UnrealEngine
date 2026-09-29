@@ -1,18 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/**
- * Editor-automation tests for the Material Parameter Picker.
- * Fixtures in Engine/Content/Test/MVVMPickerFixture/. Missing fixtures log a warning and
- * skip; synthetic input paths still run.
- */
+// Editor-automation tests for the Material Parameter Picker.
 
 #include "Misc/AutomationTest.h"
 
-#include "Materials/MaterialInstance.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/Guid.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "Validation/MVVMMaterialParameterValidator.h"
@@ -24,21 +26,77 @@
 namespace UE::MVVM
 {
 
-namespace Private
+namespace MaterialParameterPickerTests
 {
-	template <typename AssetType>
-	AssetType* TryLoadFixture(const TCHAR* PackagePath)
+	const FName ScalarParameterName(TEXT("FixtureScalar"));
+	const FName VectorParameterName(TEXT("FixtureVector"));
+	const FName TextureParameterName(TEXT("FixtureTexture"));
+
+	template <typename ExpressionType>
+	static void AddParameter(UMaterial& Material, FName ParameterName)
 	{
-		return Cast<AssetType>(StaticLoadObject(AssetType::StaticClass(), nullptr, PackagePath));
+		ExpressionType* Expression = NewObject<ExpressionType>(&Material, NAME_None, RF_Transient);
+		Expression->Material = &Material;
+		Expression->ParameterName = ParameterName;
+		Expression->ExpressionGUID = FGuid::NewGuid();
+		Material.GetExpressionCollection().AddExpression(Expression);
 	}
 
-	UFunction* FindInScopeFunction(const TCHAR* LibraryPath, const TCHAR* FunctionName)
+	struct FMaterialFixture
+	{
+		TStrongObjectPtr<UMaterial> Material;
+		TStrongObjectPtr<UMaterialInstanceConstant> Instance;
+
+		FMaterialFixture()
+			: Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient))
+			, Instance(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient))
+		{
+			AddParameter<UMaterialExpressionScalarParameter>(*Material.Get(), ScalarParameterName);
+			AddParameter<UMaterialExpressionVectorParameter>(*Material.Get(), VectorParameterName);
+			AddParameter<UMaterialExpressionTextureSampleParameter2D>(*Material.Get(), TextureParameterName);
+			Material->UpdateCachedExpressionData();
+			Instance->SetParentEditorOnly(Material.Get(), /*RecacheShader*/ false);
+		}
+	};
+
+	static UFunction* FindInScopeFunction(const TCHAR* LibraryPath, const TCHAR* FunctionName)
 	{
 		if (const UClass* Library = LoadClass<UObject>(nullptr, LibraryPath))
 		{
 			return Library->FindFunctionByName(FName(FunctionName));
 		}
 		return nullptr;
+	}
+
+	static void TestParameterNames(FAutomationTestBase& Test, const UMaterialInterface* Material)
+	{
+		struct FParameterCase
+		{
+			const TCHAR* FunctionName;
+			FName ExpectedName;
+		};
+		const FParameterCase Cases[] =
+		{
+			{ TEXT("Conv_SetScalarParameter"), ScalarParameterName },
+			{ TEXT("Conv_SetVectorParameter"), VectorParameterName },
+			{ TEXT("Conv_SetTextureParameter"), TextureParameterName },
+		};
+
+		for (const FParameterCase& Case : Cases)
+		{
+			const UFunction* Function = FindInScopeFunction(
+				TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"), Case.FunctionName);
+			if (!Test.TestNotNull(Case.FunctionName, Function))
+			{
+				continue;
+			}
+
+			TArray<FName> Names;
+			MaterialParameterValidator::EnumerateParameters(Material, Function, Names);
+			const FString Context = FString::Printf(TEXT("%s %s"), *Material->GetClass()->GetName(), Case.FunctionName);
+			Test.TestEqual(Context + TEXT(" parameter count"), Names.Num(), 1);
+			Test.TestTrue(Context + TEXT(" contains the expected parameter"), Names.Contains(Case.ExpectedName));
+		}
 	}
 }
 
@@ -50,49 +108,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterPickerEnumeratorTest::RunTest(const FString& /*Parameters*/)
 {
-	using namespace UE::MVVM::MaterialParameterValidator;
-
-	const UMaterialInterface* Fixture =
-		Private::TryLoadFixture<UMaterialInterface>(TEXT("/Engine/Test/MVVMPickerFixture/MI_PickerFixture.MI_PickerFixture"));
-	if (!Fixture)
-	{
-		AddWarning(TEXT("Fixture material /Engine/Test/MVVMPickerFixture/MI_PickerFixture not found; skipping enumerator parity test."));
-		return true;
-	}
-
-	const UFunction* ScalarBrush = Private::FindInScopeFunction(
-		TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"),
-		TEXT("Conv_SetScalarParameter"));
-	const UFunction* VectorBrush = Private::FindInScopeFunction(
-		TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"),
-		TEXT("Conv_SetVectorParameter"));
-	const UFunction* TextureBrush = Private::FindInScopeFunction(
-		TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"),
-		TEXT("Conv_SetTextureParameter"));
-
-	if (!ScalarBrush || !VectorBrush || !TextureBrush)
-	{
-		AddError(TEXT("Could not find UMVVMSlateBrushConversionLibrary Conv_Set*Parameter UFUNCTIONs; engine API has drifted."));
-		return false;
-	}
-
-	TArray<FName> Names;
-	EnumerateParameters(Fixture, ScalarBrush, Names);
-	TestTrue(TEXT("Scalar enumerator returns non-empty for fixture with scalars"), Names.Num() > 0);
-
-	EnumerateParameters(Fixture, VectorBrush, Names);
-	// Vector / Texture params on the fixture are optional.
-	TestTrue(TEXT("Vector enumerator returns array (possibly empty)"), Names.Num() >= 0);
-
-	EnumerateParameters(Fixture, TextureBrush, Names);
-	TestTrue(TEXT("Texture enumerator returns array (possibly empty)"), Names.Num() >= 0);
-
+	const MaterialParameterPickerTests::FMaterialFixture Fixture;
+	MaterialParameterPickerTests::TestParameterNames(*this, Fixture.Material.Get());
+	MaterialParameterPickerTests::TestParameterNames(*this, Fixture.Instance.Get());
 	return true;
 }
 
 
 // Library-membership classification on MVVM conversion functions.
-// Full picker-factory gate 3 exercising requires the picker fixture (see UI smoke S1-S4).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMMaterialParameterPickerInScopeIdentificationTest,
 	"System.Plugins.MVVM.MaterialParameterPicker.Picker.InScopeIdentification",
@@ -102,16 +125,16 @@ bool FMVVMMaterialParameterPickerInScopeIdentificationTest::RunTest(const FStrin
 {
 	using namespace UE::MVVM::MaterialParameterValidator;
 
-	const UFunction* InScopeBrush = Private::FindInScopeFunction(
+	const UFunction* InScopeBrush = MaterialParameterPickerTests::FindInScopeFunction(
 		TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"),
 		TEXT("Conv_SetScalarParameter"));
-	const UFunction* InScopeBrushMid = Private::FindInScopeFunction(
+	const UFunction* InScopeBrushMid = MaterialParameterPickerTests::FindInScopeFunction(
 		TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"),
 		TEXT("Conv_SetScalarParameterMID"));
-	const UFunction* InScopeFont = Private::FindInScopeFunction(
+	const UFunction* InScopeFont = MaterialParameterPickerTests::FindInScopeFunction(
 		TEXT("/Script/ModelViewViewModel.MVVMFontConversionLibrary"),
 		TEXT("Conv_SetScalarParameter"));
-	const UFunction* OutOfScope = Private::FindInScopeFunction(
+	const UFunction* OutOfScope = MaterialParameterPickerTests::FindInScopeFunction(
 		TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"),
 		TEXT("TryGetDynamicMaterial"));
 
@@ -141,7 +164,7 @@ bool FMVVMMaterialParameterPickerInScopeIdentificationTest::RunTest(const FStrin
 }
 
 
-// MID parameter set equals parent material's. Pure runtime check.
+// MID parameter sets match the material-instance parent's known names.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMMaterialParameterPickerMidParentParityTest,
 	"System.Plugins.MVVM.MaterialParameterPicker.Picker.MidParentParity",
@@ -149,44 +172,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMVVMMaterialParameterPickerMidParentParityTest::RunTest(const FString& /*Parameters*/)
 {
-	using namespace UE::MVVM::MaterialParameterValidator;
-
-	UMaterialInterface* Parent =
-		Private::TryLoadFixture<UMaterialInterface>(TEXT("/Engine/Test/MVVMPickerFixture/MI_PickerFixture.MI_PickerFixture"));
-	if (!Parent)
+	const MaterialParameterPickerTests::FMaterialFixture Fixture;
+	const TStrongObjectPtr<UMaterialInstanceDynamic> MID(
+		UMaterialInstanceDynamic::Create(Fixture.Instance.Get(), GetTransientPackage()));
+	if (!TestNotNull(TEXT("MID created from the material instance"), MID.Get()))
 	{
-		AddWarning(TEXT("Fixture parent material missing; skipping MID parent parity test."));
-		return true;
-	}
-
-	const UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Parent, GetTransientPackage());
-	if (!MID)
-	{
-		AddError(TEXT("UMaterialInstanceDynamic::Create returned nullptr for a valid parent material."));
 		return false;
 	}
 
-	const UFunction* ScalarBrush = Private::FindInScopeFunction(
-		TEXT("/Script/ModelViewViewModel.MVVMSlateBrushConversionLibrary"),
-		TEXT("Conv_SetScalarParameter"));
-	if (!ScalarBrush)
-	{
-		AddError(TEXT("Could not find Conv_SetScalarParameter; engine API has drifted."));
-		return false;
-	}
-
-	TArray<FName> ParentNames;
-	TArray<FName> MidNames;
-	EnumerateParameters(Parent, ScalarBrush, ParentNames);
-	EnumerateParameters(MID,    ScalarBrush, MidNames);
-
-	TestEqual(TEXT("MID scalar parameter count matches parent"), MidNames.Num(), ParentNames.Num());
-	for (const FName& Name : ParentNames)
-	{
-		TestTrue(FString::Printf(TEXT("MID has parent's scalar parameter '%s'"), *Name.ToString()),
-			MidNames.Contains(Name));
-	}
-
+	MaterialParameterPickerTests::TestParameterNames(*this, Fixture.Instance.Get());
+	MaterialParameterPickerTests::TestParameterNames(*this, MID.Get());
 	return true;
 }
 
