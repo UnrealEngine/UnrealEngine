@@ -2,6 +2,7 @@
 
 #include "Module/UAFWeakSystemReference.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/ModuleTaskContext.h"
 #include "Module/SystemReference.h"
 
 FUAFWeakSystemReference::FUAFWeakSystemReference(const UE::UAF::FSystemReference& InHandle)
@@ -20,11 +21,14 @@ void FUAFWeakSystemReference::QueueTask(FName InSystemEventName, TUniqueFunction
 
 void FUAFWeakSystemReference::QueueInputTraitEvent(TSharedPtr<FAnimNextTraitEvent> InEvent) const
 {
-	TSharedPtr<FAnimNextModuleInstance> Instance = WeakPtr.Pin();
-	if (ensure(Instance.IsValid()))
+	using namespace UE::UAF;
+
+	// This can be called from any thread, so defer to the module's task queue rather than touching the input event list directly
+	QueueTask(NAME_None, [Event = MoveTemp(InEvent)](const FModuleTaskContext& InContext)
 	{
-		Instance->QueueInputTraitEvent(InEvent);
-	}
+		InContext.QueueInputTraitEvent(Event);
+	},
+	ETaskRunLocation::Before);
 }
 
 EPropertyBagResult FUAFWeakSystemReference::SetVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
