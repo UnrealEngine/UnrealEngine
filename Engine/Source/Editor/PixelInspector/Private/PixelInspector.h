@@ -113,7 +113,7 @@ namespace PixelInspector
 		 * bInGameViewMode: Whether the next render frame is a game view.
 		 * InPreExposure: The preexposure for the next render frame.
 		*/
-		 void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 viewportUniqueId, FSceneInterface *SceneInterface, bool bInGameViewMode, float InPreExposure);
+		 void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 viewportUniqueId, FSceneInterface *SceneInterface, bool bInGameViewMode);
 
 		 /**
 		 * Look if there is some request ready to be read and retrieve the value.

@@ -278,6 +278,8 @@ void ProcessPixelInspectorRequests(
 				}
 			}
 
+			PixelInspectorRequest->PreExposure = View.PreExposure;
+
 			PixelInspectorRequest->RenderingCommandSend = true;
 			ProcessRequests.Add(FVector2D(KeyValue.Key));
 		}

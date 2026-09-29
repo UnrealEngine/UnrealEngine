@@ -23,7 +23,12 @@ public:
 	virtual void GetCoordinatePosition(FIntPoint& InspectViewportCoordinate, uint32& InspectViewportId) = 0;
 	virtual void SetCoordinatePosition(FIntPoint& InspectViewportCoordinate, bool ReleaseAllRequest) = 0;
 	virtual void SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize) = 0;
-	virtual void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface* SceneInterface, bool bInGameViewMode, float InPreExposure) = 0;
+	virtual void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface* SceneInterface, bool bInGameViewMode) = 0;
+	UE_DEPRECATED(6.0, "CreatePixelInspectorRequest no longer takes PreExposure")
+	virtual void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface* SceneInterface, bool bInGameViewMode, float InPreExposure) final
+	{
+		CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId, SceneInterface, bInGameViewMode);
+	}
 	virtual void RegisterTabSpawner(const TSharedPtr<FWorkspaceItem>& WorkspaceGroup) = 0;
 };
 

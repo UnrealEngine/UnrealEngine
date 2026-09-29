@@ -28,7 +28,7 @@ namespace
 		virtual void GetCoordinatePosition(FIntPoint& InspectViewportCoordinate, uint32& InspectViewportId) override { Module.GetCoordinatePosition(InspectViewportCoordinate, InspectViewportId); }
 		virtual void SetCoordinatePosition(FIntPoint& InspectViewportCoordinate, bool ReleaseAllRequest) override { Module.SetCoordinatePosition(InspectViewportCoordinate, ReleaseAllRequest); }
 		virtual void SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize) override { Module.SetViewportInformation(ViewportUniqueId, ViewportSize); }
-		virtual void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface* SceneInterface, bool bInGameViewMode, float InPreExposure) override { Module.CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId, SceneInterface, bInGameViewMode, InPreExposure); }
+		virtual void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface* SceneInterface, bool bInGameViewMode) override { Module.CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId, SceneInterface, bInGameViewMode); }
 		virtual void RegisterTabSpawner(const TSharedPtr<FWorkspaceItem>& WorkspaceGroup) override { Module.RegisterTabSpawner(WorkspaceGroup); }
 
 	private:
@@ -116,13 +116,13 @@ bool FPixelInspectorModule::GetViewportRealtime(int32 ViewportUid, bool IsCurren
 	return IsCurrentlyRealtime;
 }
 
-void FPixelInspectorModule::CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface *SceneInterface, bool bInGameViewMode, float InPreExposure)
+void FPixelInspectorModule::CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface *SceneInterface, bool bInGameViewMode)
 {
 	if (HPixelInspectorWindow.IsValid() == false)
 	{
 		return;
 	}
-	HPixelInspectorWindow->CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId, SceneInterface, bInGameViewMode, InPreExposure);
+	HPixelInspectorWindow->CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId, SceneInterface, bInGameViewMode);
 }
 
 void FPixelInspectorModule::SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize)

@@ -139,7 +139,7 @@ public:
 		PreExposure = 1;
 	}
 
-	void SetRequestData(FVector2f SrcViewportUV, int32 TargetBufferIndex, int32 ViewUniqueId, int32 GBufferFormat, bool StaticLightingEnable, float InPreExposure)
+	void SetRequestData(FVector2f SrcViewportUV, int32 TargetBufferIndex, int32 ViewUniqueId, int32 GBufferFormat, bool StaticLightingEnable)
 	{
 		SourceViewportUV = SrcViewportUV;
 		BufferIndex = TargetBufferIndex;
@@ -148,9 +148,14 @@ public:
 		ViewId = ViewUniqueId;
 		GBufferPrecision = GBufferFormat;
 		AllowStaticLighting = StaticLightingEnable;
-		PreExposure = InPreExposure;
 		FrameCountAfterRenderingCommandSend = 0;
 		RequestTickSinceCreation = 0;
+	}
+
+	UE_DEPRECATED(6.0, "SetRequestData no longer takes a PreExposure argument")
+	void SetRequestData(FVector2f SrcViewportUV, int32 TargetBufferIndex, int32 ViewUniqueId, int32 GBufferFormat, bool StaticLightingEnable, float InPreExposure)
+	{
+		SetRequestData(SrcViewportUV, TargetBufferIndex, ViewUniqueId, GBufferFormat, StaticLightingEnable);
 	}
 
 	void MarkSendToRendering() { RenderingCommandSend = true; }
