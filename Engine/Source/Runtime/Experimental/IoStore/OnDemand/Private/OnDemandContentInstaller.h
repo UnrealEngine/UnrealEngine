@@ -103,7 +103,6 @@ class FOnDemandContentInstaller
 
 			FOnDemandInstallArgs						Args;
 			FOnDemandInstallCompleted					OnCompleted;
-			FOnDemandInstallProgressed					OnProgress;
 			FSharedInternalInstallRequest				Request;
 			TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
 			FOnDemandResolvedChunkEntries				ResolvedChunks;
@@ -112,7 +111,6 @@ class FOnDemandContentInstaller
 			uint64										LastProgressCycles = 0;
 			TUniquePtr<FInstallCacheHandle>				CacheHandle;
 			bool										bHttpRequestsIssued = false;
-			std::atomic_bool							bNotifyingProgressOnGameThread{false};
 		};
 
 		struct FPurge
@@ -248,6 +246,8 @@ public:
 	FOnDemandInstallPressureChanged& GetOnInstallPressureChangedDelegate();
 
 private:
+									template<typename ResultType, typename CompletedType, typename... ArgTypes>
+	void							EnqueueRequest(const TCHAR* RequestType, CompletedType&& OnCompleted, ArgTypes&&... Args);
 	bool							CanExecuteRequest(FRequest& Request) const;
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);
@@ -268,6 +268,8 @@ private:
 	void							OnProcessDownloadedChunkNotifyRequest(const FChunkHttpRequestHandle& HttpRequest, const FResult& ChunkDownloadResult, bool bChunkCancelled);
 	void							TryCancelHttpRequestsForInstallRequest(FRequest::FInstall& InstallRequest, int32& OutNumCancelled);
 	void							NotifyInstallProgress(FRequest& Request);
+	FRequest*						AllocRequest();
+	void							FreeRequest(FRequest* Request);
 	void							DestroyRequest(FRequest& Request);
 	void							CompleteInstallRequest(FRequest& Request);
 	void							CompleteInstallRequestWithoutCache(FRequest& Request);
@@ -284,6 +286,7 @@ private:
 
 	FMutex							Mutex;
 	FRequestAllocator				RequestAllocator;
+	int32							AllocatedRequestCount = 0;
 	TArray<FRequest*>				RequestQueue;
 	TArray<FRequest*>				RunningRequests;
 	// This needs to be a multimap to support cancelation. At any time, there may be multiple

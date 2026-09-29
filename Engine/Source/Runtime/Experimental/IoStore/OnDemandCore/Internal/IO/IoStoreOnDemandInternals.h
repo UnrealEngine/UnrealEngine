@@ -82,9 +82,11 @@ public:
 	explicit FOnDemandInternalInstallRequest(UPTRINT InInstallerRequest)
 		: InstallerRequest(InInstallerRequest) { }
 
-	FWeakOnDemandIoStore	IoStore;
-	UPTRINT					InstallerRequest = 0;
-	std::atomic<EStatus>	Status{EStatus::Pending};
+	FWeakOnDemandIoStore		IoStore;
+	UPTRINT						InstallerRequest = 0;
+	FOnDemandInstallProgressed	OnProgress;
+	std::atomic_bool			bNotifyingProgressOnGameThread{false};
+	std::atomic<EStatus>		Status{EStatus::Pending};
 };
 
 ////////////////////////////////////////////////////////////////////////////////

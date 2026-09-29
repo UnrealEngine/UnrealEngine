@@ -13,6 +13,7 @@
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
@@ -162,6 +163,13 @@ namespace UE::IoStore
 			TEXT("iostore.InstallerPressure.CriticalMinPriority"),
 			InstallerPressureCriticalMinPriority,
 			TEXT("Install requests with Priority < this value are rejected when pressure is Critical.")
+			);
+
+		static float InstallerShutdownTimeoutSeconds = 8.0f;
+		static FAutoConsoleVariableRef CVar_InstallerShutdownTimeoutSeconds(
+			TEXT("iostore.InstallerShutdownTimeoutSeconds"),
+			InstallerShutdownTimeoutSeconds,
+			TEXT("Maximum time in seconds to wait for outstanding request(s) to complete when the content installer is shutting down.")
 			);
 	}
 
@@ -612,7 +620,7 @@ public:
 		TSharedPtr<FEventRef> Done = MakeShared<FEventRef>(); // this is shared in case the Wait times out - the event needs to outlive this function
 
 		SubmitWork(
-			TEXT("WaitBarrier"), 
+			TEXT("WaitBarrier"),
 			[Done] { (*Done)->Trigger(); });
 
 		(*Done)->Wait(uint32(WaitTimeout.GetTotalMilliseconds()));
@@ -725,9 +733,9 @@ FOnDemandContentInstaller::FRequest::FInstall::FInstall(
 	FOnDemandInstallProgressed&& InOnProgress)
 	: Args(MoveTemp(InArgs))
 	, OnCompleted(MoveTemp(InOnCompleted))
-	, OnProgress(MoveTemp(InOnProgress)) 
 	, Request(MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(InstallerRequest))
 {
+	Request->OnProgress = MoveTemp(InOnProgress);
 }
 
 FOnDemandContentInstaller::FRequest::FInstall::~FInstall() = default;
@@ -767,7 +775,21 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 	FRequest* Request = nullptr;
 	{
 		TUniqueLock Lock(Mutex);
-		Request = RequestAllocator.Alloc();
+		Request = AllocRequest();
+	}
+
+	if (bShuttingDown.load(std::memory_order_seq_cst))
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Install request enqueued while the content installer is shutting down");
+		{
+			TUniqueLock Lock(Mutex);
+			FreeRequest(Request);
+		}
+
+		// NOTE: Completion callback is not called during shutdown
+		FSharedInternalInstallRequest InternalRequest = MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(UPTRINT(0));
+		InternalRequest->Status.store(FOnDemandInstallRequest::EStatus::Cancelled);
+		return InternalRequest;
 	}
 
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
@@ -796,34 +818,42 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 	return InstallData.Request;
 }
 
-void FOnDemandContentInstaller::EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
+template<typename ResultType, typename CompletedType, typename... ArgTypes>
+void FOnDemandContentInstaller::EnqueueRequest(const TCHAR* RequestType, CompletedType&& OnCompleted, ArgTypes&&... Args)
 {
+	// NOTE: The request and the completion callback is ignored during shutdown
+	bool bEnqueued = false;
 	{
 		TUniqueLock Lock(Mutex);
-		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(Args), MoveTemp(OnCompleted)), RequestSortPredicate);
+		if (bEnqueued = !bShuttingDown.load(std::memory_order_relaxed); bEnqueued)
+		{
+			RequestQueue.HeapPush(new(AllocRequest()) FRequest(Forward<ArgTypes>(Args)..., MoveTemp(OnCompleted)), RequestSortPredicate);
+		}
 	}
 
-	TryExecuteNextRequest();
+	if (bEnqueued)
+	{
+		TryExecuteNextRequest();
+	}
+	else
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring %ls request while the content installer is shutting down", RequestType);
+	}
+}
+
+void FOnDemandContentInstaller::EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
+{
+	EnqueueRequest<FOnDemandPurgeResult>(TEXT("Purge"), MoveTemp(OnCompleted), MoveTemp(Args));
 }
 
 void FOnDemandContentInstaller::EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
 {
-	{
-		TUniqueLock Lock(Mutex);
-		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(Args), MoveTemp(OnCompleted)), RequestSortPredicate);
-	}
-
-	TryExecuteNextRequest();
+	EnqueueRequest<FOnDemandDefragResult>(TEXT("Defrag"), MoveTemp(OnCompleted), MoveTemp(Args));
 }
 
 void FOnDemandContentInstaller::EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted)
 {
-	{
-		TUniqueLock Lock(Mutex);
-		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(OnCompleted)), RequestSortPredicate);
-	}
-
-	TryExecuteNextRequest();
+	EnqueueRequest<FOnDemandVerifyCacheResult>(TEXT("Verify"), MoveTemp(OnCompleted));
 }
 
 void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
@@ -1217,6 +1247,12 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing install request, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
+	if (bShuttingDown.load(std::memory_order_relaxed))
+	{
+		Request.TryCancel();
+		return CompleteInstallRequest(Request);
+	}
+
 	if (ShouldReject(Request))
 	{
 		Request.Result = MakeError(UE::IoStore::OnDemand::InstallPressureRejectedError());
@@ -1412,14 +1448,25 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
+	bool bShouldComplete = false;
 	bool bExecuteRequest = false;
 	{
 		TUniqueLock Lock(Mutex);
 		if (CanExecuteRequest(Request))
 		{
-			RunningRequests.Add(&Request);
-			bExecuteRequest = true;
+			if (bShouldComplete = bShuttingDown.load(std::memory_order_relaxed); !bShouldComplete)
+			{
+				RunningRequests.Add(&Request);
+				bExecuteRequest = true;
+			}
 		}
+	}
+
+	if (bShouldComplete)
+	{
+		Request.TryCancel();
+		CompleteInstallRequest(Request);
+		return;
 	}
 
 	if (bExecuteRequest)
@@ -1475,9 +1522,19 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
+	bShouldComplete = false;
 	{
 		TUniqueLock Lock(Mutex);
-		RequestQueue.HeapPush(&Request, RequestSortPredicate);
+		if (bShouldComplete = bShuttingDown.load(std::memory_order_relaxed); !bShouldComplete)
+		{
+			RequestQueue.HeapPush(&Request, RequestSortPredicate);
+		}
+	}
+
+	if (bShouldComplete)
+	{
+		Request.TryCancel();
+		CompleteInstallRequest(Request);
 	}
 }
 
@@ -1637,7 +1694,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 {
 	check(Request.IsPurge());
-	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
 
 	FRequest::FPurge& PurgeRequest			= Request.AsPurge();
 	const bool bDefrag						= EnumHasAnyFlags(PurgeRequest.Args.Options, EOnDemandPurgeOptions::Defrag);
@@ -1658,7 +1715,7 @@ void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 {
 	check(Request.IsDefrag());
-	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
 
 	FRequest::FDefrag& DefragRequest		= Request.AsDefrag();
 	const uint64* BytesToFree				= DefragRequest.Args.BytesToFree.GetPtrOrNull();
@@ -1678,7 +1735,7 @@ void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 {
 	check(Request.IsVerify());
-	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
 
 	UE_LOGF(LogIoStoreOnDemand, Log, "Executing verify cache request");
 
@@ -2005,15 +2062,17 @@ void FOnDemandContentInstaller::NotifyInstallProgress(FRequest& Request)
 	ensure(Request.IsInstall());
 
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
+	FOnDemandInternalInstallRequest& SharedRequestState = *InstallRequest.Request;
 
-	if (!InstallRequest.OnProgress)
+	// Do not notify progress when shutting down
+	if (!SharedRequestState.OnProgress || bShuttingDown.load(std::memory_order_relaxed))
 	{
 		return;
 	}
 
 	const uint64 Cycles = FPlatformTime::Cycles64();
 	const double SecondsSinceLastProgress = FPlatformTime::ToSeconds64(Cycles - InstallRequest.LastProgressCycles);
-	if (InstallRequest.bNotifyingProgressOnGameThread.load(std::memory_order_seq_cst) || SecondsSinceLastProgress < .25)
+	if (SharedRequestState.bNotifyingProgressOnGameThread.load(std::memory_order_seq_cst) || SecondsSinceLastProgress < .25)
 	{
 		return;
 	}
@@ -2023,19 +2082,34 @@ void FOnDemandContentInstaller::NotifyInstallProgress(FRequest& Request)
 	FOnDemandInstallProgress Progress = InstallRequest.Progress;
 	if (EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread))
 	{
-		InstallRequest.bNotifyingProgressOnGameThread = true;
+		SharedRequestState.bNotifyingProgressOnGameThread = true;
 		ExecuteOnGameThread(
 			UE_SOURCE_LOCATION,
-			[&InstallRequest, Progress]()
+			[SharedState = InstallRequest.Request, Progress]()
 			{
-				InstallRequest.OnProgress(InstallRequest.Progress);
-				InstallRequest.bNotifyingProgressOnGameThread = false;
+				if (SharedState->Status.load(std::memory_order_seq_cst) == FOnDemandInstallRequest::EStatus::Pending)
+				{
+					SharedState->OnProgress(Progress);
+				}
+				SharedState->bNotifyingProgressOnGameThread = false;
 			});
 	}
 	else
 	{
-		InstallRequest.OnProgress(Progress);
+		SharedRequestState.OnProgress(Progress);
 	}
+}
+
+FOnDemandContentInstaller::FRequest* FOnDemandContentInstaller::AllocRequest()
+{
+	++AllocatedRequestCount;
+	return RequestAllocator.Alloc();
+}
+
+void FOnDemandContentInstaller::FreeRequest(FRequest* Request)
+{
+	RequestAllocator.Free(Request);
+	--AllocatedRequestCount;
 }
 
 void FOnDemandContentInstaller::DestroyRequest(FRequest& Request)
@@ -2044,7 +2118,7 @@ void FOnDemandContentInstaller::DestroyRequest(FRequest& Request)
 	Request.~FRequest();
 
 	TUniqueLock Lock(Mutex);
-	RequestAllocator.Free(&Request);
+	FreeRequest(&Request);
 }
 
 void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
@@ -2160,44 +2234,57 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 			? FOnDemandInstallRequest::EStatus::Error
 			: FOnDemandInstallRequest::EStatus::Ok;
 
-	if (!InstallRequest.OnCompleted)
+	// Move state out of the request so it can be destroyed before the callback runs, even if it's deferred to the game thread
+	const bool bCallbackOnGameThread					= EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread);
+	FOnDemandInstallCompleted OnCompleted				= MoveTemp(InstallRequest.OnCompleted);
+	FSharedInternalInstallRequest SharedRequestState	= MoveTemp(InstallRequest.Request);
+
+	if (!OnCompleted)
 	{
-		InstallRequest.Request->Status.store(FinalRequestStatus);
+		SharedRequestState->Status.store(FinalRequestStatus);
+		if (SharedRequestState->OnProgress != nullptr)
+		{
+			if (bCallbackOnGameThread)
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [SharedRequestState]() { SharedRequestState->OnProgress = nullptr; });
+			}
+			else
+			{
+				SharedRequestState->OnProgress = nullptr;
+			}
+		}
 		DestroyRequest(Request);
 		return;
 	}
 
 	// Do this before the callback in case the callback triggers any further API calls
-	InstallRequest.Request->Status.store(FOnDemandInstallRequest::EStatus::PendingCallbacks);
+	SharedRequestState->Status.store(FOnDemandInstallRequest::EStatus::PendingCallbacks);
 
-	const bool bCallbackOnGameThread = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread);
 	if (bCallbackOnGameThread)
 	{
 		ExecuteOnGameThread(
 			UE_SOURCE_LOCATION,
-			[this, &Request, InstallResult = MoveTemp(InstallResult), FinalRequestStatus]() mutable
+			[SharedRequestState, OnCompleted = MoveTemp(OnCompleted), InstallResult = MoveTemp(InstallResult), FinalRequestStatus]() mutable
 			{
-				FRequest::FInstall& InstallRequest		= Request.AsInstall();
-				FOnDemandInstallCompleted OnCompleted	= MoveTemp(InstallRequest.OnCompleted);
-
-				ensure(InstallRequest.bNotifyingProgressOnGameThread == false);
+				ensure(SharedRequestState->bNotifyingProgressOnGameThread == false);
 				OnCompleted(MoveTemp(InstallResult));
-				InstallRequest.Request->Status.store(FinalRequestStatus);
-				DestroyRequest(Request);
+				SharedRequestState->Status.store(FinalRequestStatus);
+				SharedRequestState->OnProgress = nullptr;
 			});
 	}
 	else
 	{
-		FOnDemandInstallCompleted OnCompleted = MoveTemp(InstallRequest.OnCompleted);
 		OnCompleted(MoveTemp(InstallResult));
-		InstallRequest.Request->Status.store(FinalRequestStatus);
-		DestroyRequest(Request);
+		SharedRequestState->Status.store(FinalRequestStatus);
+		SharedRequestState->OnProgress = nullptr;
 	}
+
+	DestroyRequest(Request);
 }
 
 void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 {
-	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
 
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 	
@@ -2240,7 +2327,7 @@ void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 
 void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 {
-	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
 
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
@@ -2406,7 +2493,7 @@ bool FOnDemandContentInstaller::ShouldReject(FRequest& Request)
 void FOnDemandContentInstaller::Shutdown()
 {
 	bShuttingDown					= true;
-	const double WaitTimeoutSeconds	= 5.0;
+	const double WaitTimeoutSeconds	= FMath::Clamp(double(CVars::InstallerShutdownTimeoutSeconds), 1.0, 30.0);
 	const uint64 StartTimeCycles	= FPlatformTime::Cycles64();
 
 	// Cancel current requests
@@ -2455,7 +2542,7 @@ void FOnDemandContentInstaller::Shutdown()
 		InstallerThread->WaitUntilIdle(FTimespan::FromSeconds(1.0));
 		{
 			TUniqueLock Lock(Mutex);
-			if (RunningRequests.IsEmpty())
+			if (AllocatedRequestCount - RequestQueue.Num() == 0)
 			{
 				UE_LOGF(LogIoStoreOnDemand, Display, "Content installer shutdown flushed requests after %.2lf", WaitTimeSeconds);
 				break;
@@ -2465,7 +2552,7 @@ void FOnDemandContentInstaller::Shutdown()
 
 	{
 		TUniqueLock Lock(Mutex);
-		UE_CLOGF(RunningRequests.IsEmpty() == false, LogIoStoreOnDemand, Error, "Content installer has still inflight request(s) while shutting down");
+		UE_CLOGF(AllocatedRequestCount - RequestQueue.Num() > 0, LogIoStoreOnDemand, Error, "Content installer has still inflight request(s) while shutting down");
 		RunningRequests.Reset();
 	}
 
@@ -2489,7 +2576,6 @@ void FOnDemandContentInstaller::Shutdown()
 
 		NextRequest->TryCancel();
 		ExecuteRequest(*NextRequest);
-		check(RunningRequests.IsEmpty());
 	}
 
 	if (FApp::IsUnattended())
