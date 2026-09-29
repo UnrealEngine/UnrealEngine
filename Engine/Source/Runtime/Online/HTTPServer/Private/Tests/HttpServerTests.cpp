@@ -451,30 +451,42 @@ namespace HttpServerTestHelpers
 		}
 	};
 
-	// Read all available data from socket with a small wait
-	static FString ReadAllFromSocket(FSocket* Socket, float WaitSeconds = 0.5f)
+	// Read all available data from socket with a small wait. With ExpectedText, keep reading until it arrives, no data is readable after WaitSeconds, or the peer closes the socket or fails, because loopback can make the segments of one response readable microseconds apart.
+	static FString ReadAllFromSocket(FSocket* Socket, float WaitSeconds = 0.5f, const TCHAR* ExpectedText = nullptr)
 	{
-		// Wait for data to arrive
-		Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(WaitSeconds));
+		const double DeadlineSeconds = FPlatformTime::Seconds() + WaitSeconds;
 
 		TArray<uint8> Buffer;
+		FString Output;
 		uint8 ReadBuf[4096];
 		int32 BytesRead = 0;
+		bool bRecvSuccess = true;
 
-		while (Socket->Recv(ReadBuf, sizeof(ReadBuf), BytesRead))
+		do
 		{
-			if (BytesRead > 0)
-			{
-				Buffer.Append(ReadBuf, BytesRead);
-			}
-			else
+			// Wait for data to arrive
+			if (!Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(FMath::Max(DeadlineSeconds - FPlatformTime::Seconds(), 0.0))))
 			{
 				break;
 			}
-		}
 
-		FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
-		return FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
+			while (true)
+			{
+				// `Recv` returns true with no bytes when the socket would block, and false when the peer closes or on an error.
+				bRecvSuccess = Socket->Recv(ReadBuf, sizeof(ReadBuf), BytesRead);
+				if (!bRecvSuccess || BytesRead <= 0)
+				{
+					break;
+				}
+				Buffer.Append(ReadBuf, BytesRead);
+			}
+
+			FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
+			Output = FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
+		}
+		while (bRecvSuccess && ExpectedText && !Output.Contains(ExpectedText));
+
+		return Output;
 	}
 
 	// Drive WriteStream in a loop until Done or max iterations
@@ -519,7 +531,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("A: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("hello"));
 		TestTrue(TEXT("A: Response contains content-length"), Output.Contains(TEXT("content-length: 5")));
 		TestTrue(TEXT("A: Response contains body"), Output.Contains(TEXT("hello")));
 	}
@@ -546,7 +558,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("B: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestFalse(TEXT("B: No content-length header for stream"), Output.Contains(TEXT("content-length")));
 		TestTrue(TEXT("B: Body present"), Output.Contains(TEXT("event: ping")));
 	}
@@ -581,7 +593,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("C: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestFalse(TEXT("C: No content-length for queue-based streaming"), Output.Contains(TEXT("content-length")));
 		TestTrue(TEXT("C: Body present"), Output.Contains(TEXT("data: only")));
 	}
@@ -620,7 +632,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("D: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestFalse(TEXT("D: No HTTP status line"), Output.StartsWith(TEXT("HTTP/")));
 		TestTrue(TEXT("D: Body content present"), Output.Contains(TEXT("data: chunk2")));
 	}
@@ -687,7 +699,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("E: Done after completion signaled"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestTrue(TEXT("E: Contains event1"), Output.Contains(TEXT("data: event1")));
 		TestTrue(TEXT("E: Contains event2"), Output.Contains(TEXT("data: event2")));
 	}
@@ -797,7 +809,7 @@ bool FHttpServerConnectionSSEStateTransitionTest::RunTest(const FString& Paramet
 			// Pre-write AwaitingProcessing happens before we enter Writing.
 			// Post-write AwaitingProcessing is the SSE re-invocation state.
 			// We detect this by checking if the client received response data.
-			FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
+			const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
 			if (Output.Contains(TEXT("data: sse-event")))
 			{
 				bReachedExpectedState = true;
@@ -811,7 +823,7 @@ bool FHttpServerConnectionSSEStateTransitionTest::RunTest(const FString& Paramet
 			// But only check after we've had time to process
 			if (i > 100)
 			{
-				FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
+				const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
 				if (Output.Contains(TEXT("data: sse-event")))
 				{
 					AddError(TEXT("Connection returned to AwaitingRead instead of AwaitingProcessing after SSE write"));
@@ -880,7 +892,7 @@ bool FHttpServerSSEOpenStreamHeadersOnlyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("HasAdditionalWrites() returns true with MWS|HAW"), WriteContext.HasAdditionalWrites());
 	TestTrue(TEXT("IsMultipleWriteStream() returns true"), WriteContext.IsMultipleWriteStream());
 
-	const FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+	const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n\r\n"));
 	TestTrue(TEXT("Starts with HTTP/1.1 200"), Output.StartsWith(TEXT("HTTP/1.1 200")));
 	TestTrue(TEXT("Content-Type: text/event-stream on wire"), Output.Contains(TEXT("content-type: text/event-stream")));
 	TestTrue(TEXT("Connection: keep-alive on wire"), Output.Contains(TEXT("connection: keep-alive")));
@@ -930,7 +942,7 @@ bool FHttpServerSSEMidStreamEventTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("WriteStream returns Done for mid-stream event"), State, EHttpConnectionContextState::Done);
 	TestTrue(TEXT("HasAdditionalWrites() returns true"), WriteContext.HasAdditionalWrites());
 
-	const FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+	const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("data: mid-chunk"));
 	TestFalse(TEXT("No HTTP status line for SkipHeaderWrite"), Output.StartsWith(TEXT("HTTP/")));
 	TestFalse(TEXT("No content-type header for SkipHeaderWrite"), Output.Contains(TEXT("content-type")));
 	TestFalse(TEXT("No content-length for SkipHeaderWrite"), Output.Contains(TEXT("content-length")));
@@ -982,7 +994,7 @@ bool FHttpServerSSEFinalFrameTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("HasAdditionalWrites() returns false without HAW flag"), WriteContext.HasAdditionalWrites());
 	TestTrue(TEXT("IsMultipleWriteStream() still true"), WriteContext.IsMultipleWriteStream());
 
-	const FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+	const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 	TestFalse(TEXT("No HTTP status line for SkipHeaderWrite"), Output.StartsWith(TEXT("HTTP/")));
 	TestTrue(TEXT("Body emitted verbatim"), Output.Contains(TEXT("data: final-chunk")));
 
@@ -1063,7 +1075,7 @@ bool FHttpServerSSECallbackReinvocationTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	FString OpenOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f);
+	const FString OpenOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f, TEXT("\r\n\r\n"));
 	TestTrue(TEXT("Open: has HTTP status"), OpenOutput.StartsWith(TEXT("HTTP/1.1 200")));
 	TestTrue(TEXT("Open: has text/event-stream content-type"), OpenOutput.Contains(TEXT("content-type: text/event-stream")));
 	TestTrue(TEXT("Open: has keep-alive"), OpenOutput.Contains(TEXT("connection: keep-alive")));
@@ -1090,7 +1102,7 @@ bool FHttpServerSSECallbackReinvocationTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	FString MidOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f);
+	const FString MidOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f, TEXT("data: mid-chunk"));
 	TestFalse(TEXT("Mid: no HTTP status line"), MidOutput.StartsWith(TEXT("HTTP/")));
 	TestTrue(TEXT("Mid: body present on wire"), MidOutput.Contains(TEXT("data: mid-chunk")));
 
@@ -1109,7 +1121,7 @@ bool FHttpServerSSECallbackReinvocationTest::RunTest(const FString& Parameters)
 	const bool bReachedAwaitingRead = TickUntil(EHttpConnectionState::AwaitingRead, TEXT("Final"));
 	TestTrue(TEXT("Final: connection returned to AwaitingRead after non-HAW write"), bReachedAwaitingRead);
 
-	FString FinalOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f);
+	const FString FinalOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f, TEXT("\r\n0\r\n\r\n"));
 	TestFalse(TEXT("Final: no HTTP status line"), FinalOutput.StartsWith(TEXT("HTTP/")));
 	TestTrue(TEXT("Final: body present on wire"), FinalOutput.Contains(TEXT("data: final-chunk")));
 
