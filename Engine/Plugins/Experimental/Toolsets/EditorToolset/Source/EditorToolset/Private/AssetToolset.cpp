@@ -33,6 +33,14 @@ bool UAssetToolset::CreateFolder(const FString& Path)
 
 TArray<FString> UAssetToolset::ListFolders(const FString& RootPath, bool bRecursive)
 {
+	if (RootPath.IsEmpty() || RootPath == TEXT("/"))
+	{
+		return GetAssetContentRoots();
+	}
+	if (!RequireValidPath(RootPath, EAssetPathExistence::Folder))
+	{
+		return {};
+	}
 	UEditorAssetSubsystem* Assets = UE::ToolsetRegistry::GetEditorAssetSubsystem();
 	const TArray<FString> FoundItems = Assets->ListAssets(RootPath, bRecursive, /*bIncludeFolder=*/true);
 	TArray<FString> Folders;

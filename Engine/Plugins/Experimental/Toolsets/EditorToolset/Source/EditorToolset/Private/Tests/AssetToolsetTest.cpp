@@ -274,6 +274,36 @@ void FAssetToolsetSpec::Define()
 			const TArray<FString> Folders = UAssetToolset::ListFolders(Folder, true);
 			TestFalse(TEXT("hidden subfolder omitted"), Folders.Contains(SubFolder));
 		});
+
+		It(TEXT("lists the content roots for / and for an empty path"), [this]()
+		{
+			const TArray<FString> Roots = UAssetToolset::GetAssetContentRoots();
+			TestFalse(TEXT("roots found"), Roots.IsEmpty());
+			TestTrue(TEXT("/"), UAssetToolset::ListFolders(TEXT("/"), true) == Roots);
+			TestTrue(TEXT("empty"), UAssetToolset::ListFolders(TEXT(""), true) == Roots);
+			TestTrue(TEXT("/ non-recursive"), UAssetToolset::ListFolders(TEXT("/"), false) == Roots);
+		});
+
+		It(TEXT("raises for a path that does not map to a content root"), [this]()
+		{
+			// DoesDirectoryExist logs a real engine error for a path that fails to map to any root.
+			AddExpectedErrorPlain(TEXT("does not map to a root"));
+			const FString Error = CaptureError([]()
+			{
+				UAssetToolset::ListFolders(TEXT("/NotAMount"), true);
+			});
+			TestTrue(TEXT("raised"), Error.Contains(TEXT("does not exist")));
+		});
+
+		It(TEXT("raises for a missing folder under a valid root"), [this]()
+		{
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("ListMissing"));
+			const FString Error = CaptureError([&Folder]()
+			{
+				UAssetToolset::ListFolders(Folder / TEXT("NotThere") + TEXT("/"), true);
+			});
+			TestTrue(TEXT("raised"), Error.Contains(TEXT("does not exist")));
+		});
 	});
 
 	Describe(TEXT("Duplicate"), [this]()
