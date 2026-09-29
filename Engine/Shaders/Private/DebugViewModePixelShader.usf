@@ -544,6 +544,7 @@ float4 VisualizeStreamingDeficit(in FDebugPSIn DebugInputs, in bool bIsFrontFace
 	return ApplyDebugColor(DebugInputs, bIsFrontFace, Color);
 }
 
+#if TEX_COORD_SCALE_ANALYSIS
 float4 VisualizeSampledTextures(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 {
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(DebugInputs, DebugInputs.SvPosition);
@@ -591,6 +592,7 @@ float4 VisualizeSampledTextures(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 
 	return float4(BaseColor * NdotV, PrimitiveAlpha);
 }
+#endif // TEX_COORD_SCALE_ANALYSIS
 
 #if !OUTPUT_PIXEL_DEPTH_OFFSET
 #define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
@@ -672,10 +674,12 @@ void Main(
 	{
 		VisualizeColor = VisualizeStreamingDeficit(DebugInputs, bIsFrontFace);
 	}
+#if TEX_COORD_SCALE_ANALYSIS
 	else if (VisualizeMode == DVSM_SampledTextures)
 	{
 		VisualizeColor = VisualizeSampledTextures(DebugInputs, bIsFrontFace);
 	}
+#endif
 
 	if (bApplyDebugShading)
 	{

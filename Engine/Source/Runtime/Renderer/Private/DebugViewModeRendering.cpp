@@ -670,7 +670,8 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	const bool bTexCoordScaleAnalysis =
 		SupportDebugViewShaderMode(DVSM_MaterialTextureScaleAccuracy, Parameters.Platform) ||
 		SupportDebugViewShaderMode(DVSM_RequiredTextureResolution, Parameters.Platform) ||
-		SupportDebugViewShaderMode(DVSM_OutputMaterialTextureScales, Parameters.Platform);
+		SupportDebugViewShaderMode(DVSM_OutputMaterialTextureScales, Parameters.Platform) ||
+		SupportDebugViewShaderMode(DVSM_SampledTextures, Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("TEX_COORD_SCALE_ANALYSIS"), bTexCoordScaleAnalysis);
 
 	OutEnvironment.SetDefine(TEXT("BLEND_Opaque"), (int)BLEND_Opaque);
