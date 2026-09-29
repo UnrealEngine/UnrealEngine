@@ -15,7 +15,7 @@ FTcpClient::~FTcpClient()
 	Stop();
 }
 
-TProtocolResult<void> FTcpClient::Init()
+TProtocolResult<void> FTcpClient::Init(TOptional<FIPv4Address> InLocalAddress)
 {
 	if (bRunning)
 	{
@@ -23,16 +23,24 @@ TProtocolResult<void> FTcpClient::Init()
 	}
 
 	// Prepare socket
-	FSocket* RawSocket = FTcpSocketBuilder(TEXT("CPS TCP Socket"))
+	FTcpSocketBuilder SocketBuilder = FTcpSocketBuilder(TEXT("CPS TCP Socket"))
 		.AsNonBlocking()
 		.AsReusable()
 		.WithReceiveBufferSize(BufferSize)
-		.WithSendBufferSize(BufferSize)
-		.Build();
+		.WithSendBufferSize(BufferSize);
+
+	if (InLocalAddress.IsSet())
+	{
+		SocketBuilder.BoundToAddress(InLocalAddress.GetValue());
+	}
+
+	FSocket* RawSocket = SocketBuilder.Build();
 
 	if (!RawSocket)
 	{
-		return FCaptureProtocolError(TEXT("Failed to create a client socket"));
+		const ESocketErrors SocketError = ISocketSubsystem::Get()->GetLastErrorCode();
+		const FString SocketErrorMessage = ISocketSubsystem::Get()->GetSocketError(SocketError);
+		return FCaptureProtocolError(FString::Printf(TEXT("Failed to initialize client socket: %s (socket error %d)"), *SocketErrorMessage, static_cast<int32>(SocketError)));
 	}
 
 	// Wrapping the socket in UniquePtr

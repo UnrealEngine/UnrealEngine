@@ -19,6 +19,7 @@
 #include "Templates/UniquePtr.h"
 
 #include "Misc/DateTime.h"
+#include "Misc/Optional.h"
 
 #define UE_API CAPTUREUTILS_API
 
@@ -40,7 +41,7 @@ public:
 	UE_API FTcpClient();
 	UE_API ~FTcpClient();
 
-	UE_API TProtocolResult<void> Init();
+	UE_API TProtocolResult<void> Init(TOptional<FIPv4Address> InLocalAddress = NullOpt);
 	// Blocking function until connection is established
 	UE_API TProtocolResult<void> Start(const FString& InServerAddress);
 	UE_API TProtocolResult<void> Stop();
