@@ -1236,10 +1236,8 @@ public:
 			FTextNumericParsingTestUtil::DoAllTests<uint8>(TEXT("-1"), AgnosticFormattingRules, static_cast<uint8>(-Number1), TNumericLimits<uint8>::Lowest(), true, false, TEXT("Parsing uint8 +/-1 lowest"));
 			FTextNumericParsingTestUtil::DoAllTests<uint8>(TEXT("256"), AgnosticFormattingRules, static_cast<uint8>(Number256), TNumericLimits<uint8>::Max(), true, false, TEXT("Parsing uint8 +/-1 max"));
 
-			int64 Number9223372036854775809 = TNumericLimits<int64>::Lowest();
-			--Number9223372036854775809;
-			int64 Number9223372036854775808 = TNumericLimits<int64>::Max();
-			++Number9223372036854775808;
+			int64 Number9223372036854775809 = static_cast<int64>(static_cast<uint64>(TNumericLimits<int64>::Lowest()) - 1);
+			int64 Number9223372036854775808 = static_cast<int64>(static_cast<uint64>(TNumericLimits<int64>::Max()) + 1);
 			uint64 Number18446744073709551616 = TNumericLimits<uint64>::Max();
 			++Number18446744073709551616;
 			FTextNumericParsingTestUtil::DoAllTests<int64>(TEXT("-9223372036854775809"), AgnosticFormattingRules, Number9223372036854775809, TNumericLimits<int64>::Lowest(), true, false, TEXT("Parsing int64 +/-1 lowest"));
