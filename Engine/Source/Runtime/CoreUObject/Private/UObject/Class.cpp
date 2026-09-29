@@ -5848,6 +5848,14 @@ void UClass::InternalCreateImmutableDefaultObject() const
 	{
 		ImmutableDefault->AddToRoot();
 	}
+	else
+	{
+		// UClass::AddReferencedObjects reports ImmutableDefaultObject, so an already clustered class must
+		// bring it into the cluster: reachability analysis does not follow references out of one. Mutable,
+		// so the reference is traversed rather than pulling a freshly duplicated subtree into the cluster
+		// while the owning package is still completing. No-op for an unclustered class.
+		ImmutableDefault->AddToCluster(const_cast<UClass*>(this), /*bAddAsMutableObject*/ true);
+	}
 	const_cast<UClass*>(this)->ImmutableDefaultObject = ImmutableDefault;
 }
 #endif
