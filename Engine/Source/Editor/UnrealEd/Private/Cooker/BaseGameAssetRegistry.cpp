@@ -42,6 +42,186 @@ const FString& GetAssetRegistryFilename()
 	return AssetRegistryFilename;
 }
 
+}
+
+bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const FString& AssetRegistryPath,
+	bool bVerifyPackagesExist, bool bSkipUncookedPackages,
+	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas) const
+{
+	using namespace UE::Cook;
+
+	UE_SCOPED_COOKTIMER(GetAllPackageFilenamesFromAssetRegistry);
+	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*AssetRegistryPath));
+	if (!Reader)
+	{
+		return false;
+	}
+
+	// is there a matching preloaded AR?
+	GPreloadARInfoEvent->Wait();
+
+	bool bHadPreloadedAR = false;
+	FAssetRegistryState* LocalState = nullptr;
+	TOptional<FAssetRegistryState> NonPreloadedState;
+	if (AssetRegistryPath == GPreloadedARPath)
+	{
+		// make sure the Serialize call is done
+		double Start = FPlatformTime::Seconds();
+		GPreloadAREvent->Wait();
+		double TimeWaiting = FPlatformTime::Seconds() - Start;
+		UE_LOGF(LogCook, Display, "Blocked %.4f ms waiting for AR to finish loading", TimeWaiting * 1000.0);
+
+		// if something went wrong, the num assets may be zero, in which case we do the normal load 
+		bHadPreloadedAR = GPreloadedARState.GetNumAssets() > 0;
+		LocalState = &GPreloadedARState;
+	}
+	else
+	{
+		NonPreloadedState.Emplace();
+		LocalState = &NonPreloadedState.GetValue();
+	}
+
+	// if we didn't preload an AR, then we need to do a blocking load now
+	if (!bHadPreloadedAR)
+	{
+		LocalState->Serialize(*Reader.Get(), FAssetRegistrySerializationOptions());
+	}
+
+	OutPackageDatas.Reset();
+	const int32 NumAssets = LocalState->GetNumAssets();
+
+	auto TryAddPackageFromAssetData = [this, &AssetRegistryPath, bVerifyPackagesExist, bSkipUncookedPackages]
+	(const FAssetData& RegistryData, FConstructPackageData& OutData)
+		{
+			// bSkipUncookedPackages: callers may want to reevaluate (try cooking again) uncooked packages
+			// (packages found empty when we cooked them before) and we should therefore not return them, or caller
+			// may want to skip them for some other reason. Uncooked packages are identified by PackageFlags == 0.
+			if (bSkipUncookedPackages && (RegistryData.PackageFlags == 0))
+			{
+				return false;
+			}
+
+			FName PackageName = RegistryData.PackageName;
+			if (FPackageName::GetPackageMountPoint(PackageName.ToString()).IsNone())
+			{
+				// Skip any packages that are not currently mounted; if we tried to find their FileNames below
+				// we would get log spam
+				return false;
+			}
+
+			// For any PackageNames that already have PackageDatas, use their already-recorded FileName to finish
+			// populating the ConstructData.
+			FPackageData* ExistingPackageData = PackageDatas->FindPackageDataByPackageName(PackageName);
+			if (ExistingPackageData)
+			{
+				OutData.PackageName = ExistingPackageData->GetPackageName(); // Might differ in capitalization
+				OutData.NormalizedFileName = ExistingPackageData->GetFileName();
+				return true;
+			}
+
+			FName CorrectCasePackageName;
+			FName PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, true /* bRequireExists */,
+				false /* bCreateAsMap */, &CorrectCasePackageName);
+			if (!PackageFileName.IsNone())
+			{
+				OutData.PackageName = CorrectCasePackageName;
+				OutData.NormalizedFileName = PackageFileName;
+				return true;
+			}
+
+			bool bGeneratedPackage = !!(RegistryData.PackageFlags & PKG_CookGenerated);
+			if (bVerifyPackagesExist && !bGeneratedPackage)
+			{
+				UE_LOGF(LogCook, Warning, "Could not resolve package %ls from %ls", *PackageName.ToString(), *AssetRegistryPath);
+				return false;
+			}
+			// Do not report generated packages (eg WorldPartition cells) when creating a patch release.
+			// Doing so results in including those packages in the cook, which is a problem for patches.
+			// But reporting generated packages is required when cooking a DLC; we need to know not to cook them.
+			else if (!bGeneratedPackage || IsCookingDLC())
+			{
+				const bool bContainsMap = !!(RegistryData.PackageFlags & PKG_ContainsMap);
+				PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, false /* bRequireExists */,
+					bContainsMap, &CorrectCasePackageName);
+				if (!PackageFileName.IsNone())
+				{
+					OutData.PackageName = CorrectCasePackageName;
+					OutData.NormalizedFileName = PackageFileName;
+					return true;
+				}
+				else
+				{
+					return false;
+				}
+			}
+			else
+			{
+				return false;
+			}
+		};
+
+	{
+		// Enumerate in parallel all assets from the LocalState and consider whether to keep each one.
+
+		// Apply lock striping to reduce contention.
+		constexpr int32 UNIQUEPACKAGENAMES_BUCKETS = 31; /* prime number for best distribution using modulo */
+
+		struct FUniquePackageNames
+		{
+			FRWLock Lock;
+			TSet<FName> Names;
+		} UniquePackageNames[UNIQUEPACKAGENAMES_BUCKETS];
+
+		TArray<const FAssetData*> StateAssets;
+		StateAssets.Reserve(NumAssets);
+		LocalState->EnumerateAllAssets([&StateAssets](const FAssetData& AssetData)
+			{
+				StateAssets.Add(&AssetData);
+			});
+
+		// We set the output packages size to the number of assets, even though the number of packages will be less than
+		// the number of assets. We check for duplicates in a critical section inside the parallel for and skip the duplicate
+		// work. We remove the entries for the skipped duplicates after the parallel for.
+		// We are iterating over assets instead of packages because it is faster in the parallelfor to do the flat iteration over assets.
+		OutPackageDatas.SetNum(NumAssets);
+		// populate PackageNames in the output array
+		ParallelFor(NumAssets,
+			[&](int32 Index)
+			{
+				const FAssetData& RegistryData = *StateAssets[Index];
+
+				const FName PackageName = RegistryData.PackageName;
+				const uint32 NameHash = GetTypeHash(PackageName);
+				FUniquePackageNames& Bucket = UniquePackageNames[NameHash % UNIQUEPACKAGENAMES_BUCKETS];
+				bool bPackageAlreadyTested;
+				{
+					FWriteScopeLock ScopeLock(Bucket.Lock);
+					Bucket.Names.FindOrAddByHash(NameHash, RegistryData.PackageName, &bPackageAlreadyTested);
+				}
+				if (bPackageAlreadyTested)
+				{
+					// There may be multiple assets per package, so an earlier (or concurrent) loop body may have already
+					// tested the package. Skip acting on any further assets once we've already tested the package.  We
+					// only consider the package data and do not make any per-asset decisions.
+					return;
+				}
+
+				OutPackageDatas[Index].PackageName = PackageName;
+				TryAddPackageFromAssetData(RegistryData, OutPackageDatas[Index]);
+			}
+		);
+
+		OutPackageDatas.RemoveAllSwap([](FConstructPackageData& PackageData)
+			{
+				return PackageData.NormalizedFileName.IsNone();
+			}, EAllowShrinking::No);
+	}
+	return true;
+}
+
+namespace UE::Cook
+{
+
 FString FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(const FString& ReleaseVersion,
 	const FString& PlatformName)
 {
@@ -75,6 +255,59 @@ FString FBaseGameAssetRegistry::GetReleaseVersionAssetRegistryPath(const FString
 
 } // namespace UE::Cook
 
+bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromBaseGameAssetRegistry(const FString& InPlatformName,
+	const FString& BasedOnReleaseVersion, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
+	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas, TArray<FString>& OutAttemptedNames,
+	FString& OutOriginalSandboxRegistryFilename) const
+{
+	using namespace UE::Cook;
+
+	OutAttemptedNames.Reset();
+
+	FString& FileName = OutOriginalSandboxRegistryFilename;
+	FileName =
+		FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
+		/ TEXT("Metadata")
+		/ GetDevelopmentAssetRegistryFilename();
+	OutAttemptedNames.Add(FileName);
+	bool bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(FileName,
+		bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
+	if (bSucceeded)
+	{
+		return true;
+	}
+
+	FileName =
+		FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
+		/ GetAssetRegistryFilename();
+	OutAttemptedNames.Add(FileName);
+	bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(FileName,
+		bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
+	if (bSucceeded)
+	{
+		return true;
+	}
+
+	const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*InPlatformName);
+	if (PlatformInfo)
+	{
+		for (const PlatformInfo::FTargetPlatformInfo* PlatformFlavor : PlatformInfo->Flavors)
+		{
+			FileName =
+				FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformFlavor->Name.ToString())
+				/ GetAssetRegistryFilename();
+			OutAttemptedNames.Add(FileName);
+			bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(FileName,
+				bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
+			if (bSucceeded)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
 
 void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& BeginContext)
 {
@@ -236,211 +469,6 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 			}
 		}
 	}
-}
-
-
-bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const FString& AssetRegistryPath,
-	bool bVerifyPackagesExist, bool bSkipUncookedPackages,
-	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas) const
-{
-	using namespace UE::Cook;
-
-	UE_SCOPED_COOKTIMER(GetAllPackageFilenamesFromAssetRegistry);
-	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*AssetRegistryPath));
-	if (Reader)
-	{
-		// is there a matching preloaded AR?
-		GPreloadARInfoEvent->Wait();
-
-		bool bHadPreloadedAR = false;
-		FAssetRegistryState* SerializedState = nullptr;
-		TOptional<FAssetRegistryState> NonPreloadedState;
-		if (AssetRegistryPath == GPreloadedARPath)
-		{
-			// make sure the Serialize call is done
-			double Start = FPlatformTime::Seconds();
-			GPreloadAREvent->Wait();
-			double TimeWaiting = FPlatformTime::Seconds() - Start;
-			UE_LOGF(LogCook, Display, "Blocked %.4f ms waiting for AR to finish loading", TimeWaiting * 1000.0);
-
-			// if something went wrong, the num assets may be zero, in which case we do the normal load 
-			bHadPreloadedAR = GPreloadedARState.GetNumAssets() > 0;
-			SerializedState = &GPreloadedARState;
-		}
-		else
-		{
-			NonPreloadedState.Emplace();
-			SerializedState = &NonPreloadedState.GetValue();
-		}
-
-		// if we didn't preload an AR, then we need to do a blocking load now
-		if (!bHadPreloadedAR)
-		{
-			SerializedState->Serialize(*Reader.Get(), FAssetRegistrySerializationOptions());
-		}
-
-		check(OutPackageDatas.Num() == 0);
-
-		// Apply lock striping to reduce contention.
-		constexpr int32 UNIQUEPACKAGENAMES_BUCKETS = 31; /* prime number for best distribution using modulo */
-
-		struct FUniquePackageNames
-		{
-			FRWLock Lock;
-			TSet<FName> Names;
-		} UniquePackageNames[UNIQUEPACKAGENAMES_BUCKETS];
-
-		const int32 NumAssets = SerializedState->GetNumAssets();
-		TArray<const FAssetData*> StateAssets;
-		StateAssets.Reserve(NumAssets);
-		SerializedState->EnumerateAllAssets([&StateAssets](const FAssetData& AssetData)
-			{
-				StateAssets.Add(&AssetData);
-			});
-
-		// We set the output packages size to the number of assets, even though the number of packages will be less than
-		// the number of assets. We check for duplicates in a critical section inside the parallel for and skip the duplicate
-		// work. We remove the entries for the skipped duplicates after the parallel for.
-		// We are iterating over assets instead of packages because it is faster in the parallelfor to do the flat iteration over assets.
-		OutPackageDatas.SetNum(NumAssets);
-		// populate PackageNames in the output array
-		ParallelFor(NumAssets,
-			[&](int32 Index)
-			{
-				const FAssetData& RegistryData = *StateAssets[Index];
-
-				// bSkipUncookedPackages: callers may want to reevaluate (try cooking again) uncooked packages
-				// (packages found empty when we cooked them before) and we should therefore not return them, or caller
-				// may want to skip them for some other reason. Uncooked packages are identified by PackageFlags == 0.
-				if (bSkipUncookedPackages && (RegistryData.PackageFlags == 0))
-				{
-					return;
-				}
-
-				const FName PackageName = RegistryData.PackageName;
-				const uint32 NameHash = GetTypeHash(PackageName);
-				FUniquePackageNames& Bucket = UniquePackageNames[NameHash % UNIQUEPACKAGENAMES_BUCKETS];
-				bool bPackageAlreadyAdded;
-				{
-					FWriteScopeLock ScopeLock(Bucket.Lock);
-					Bucket.Names.FindOrAddByHash(NameHash, RegistryData.PackageName, &bPackageAlreadyAdded);
-				}
-
-				if (bPackageAlreadyAdded)
-				{
-					return;
-				}
-
-				if (FPackageName::GetPackageMountPoint(PackageName.ToString()).IsNone())
-				{
-					// Skip any packages that are not currently mounted; if we tried to find their FileNames below
-					// we would get log spam
-					return;
-				}
-
-				FConstructPackageData& PackageData = OutPackageDatas[Index];
-				PackageData.PackageName = PackageName;
-
-				// For any PackageNames that already have PackageDatas, mark them ahead of the loop to
-				// skip the effort of checking whether they exist on disk inside the loop
-				FPackageData* ExistingPackageData = PackageDatas->FindPackageDataByPackageName(PackageName);
-				if (ExistingPackageData)
-				{
-					PackageData.PackageName = ExistingPackageData->GetPackageName(); // Might differ in capitalization
-					PackageData.NormalizedFileName = ExistingPackageData->GetFileName();
-					return;
-				}
-
-				FName CorrectCasePackageName;
-				FName PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, true /* bRequireExists */,
-					false /* bCreateAsMap */, &CorrectCasePackageName);
-				if (!PackageFileName.IsNone())
-				{
-					PackageData.PackageName = CorrectCasePackageName;
-					PackageData.NormalizedFileName = PackageFileName;
-					return;
-				}
-
-				bool bGeneratedPackage = !!(RegistryData.PackageFlags & PKG_CookGenerated);
-				if (bVerifyPackagesExist && !bGeneratedPackage)
-				{
-					UE_LOGF(LogCook, Warning, "Could not resolve package %ls from %ls",
-						*PackageName.ToString(), *AssetRegistryPath);
-				}
-				//Do not resolve the NormalizedFileName for generated packages (ie WP cells in most cases) when creating a subsequent release . This results in including the packages in the cook and is only required when cooking DLC. 
-				else if (!bGeneratedPackage || IsCookingDLC())
-				{
-					const bool bContainsMap = !!(RegistryData.PackageFlags & PKG_ContainsMap);
-					PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, false /* bRequireExists */,
-						bContainsMap, &CorrectCasePackageName);
-					if (!PackageFileName.IsNone())
-					{
-						PackageData.PackageName = CorrectCasePackageName;
-						PackageData.NormalizedFileName = PackageFileName;
-					}
-				}
-			}
-		);
-
-		OutPackageDatas.RemoveAllSwap([](FConstructPackageData& PackageData)
-			{
-				return PackageData.NormalizedFileName.IsNone();
-			}, EAllowShrinking::No);
-		return true;
-	}
-
-	return false;
-}
-
-bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromBaseGameAssetRegistry(const FString& InPlatformName,
-	const FString& BasedOnReleaseVersion, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
-	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas, TArray<FString>& OutAttemptedNames,
-	FString& OutOriginalSandboxRegistryFilename) const
-{
-	using namespace UE::Cook;
-
-	OutAttemptedNames.Reset();
-
-	OutOriginalSandboxRegistryFilename =
-		FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
-		/ TEXT("Metadata")
-		/ GetDevelopmentAssetRegistryFilename();
-	OutAttemptedNames.Add(OutOriginalSandboxRegistryFilename);
-	bool bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(OutOriginalSandboxRegistryFilename,
-		bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
-
-	if (!bSucceeded)
-	{
-		OutOriginalSandboxRegistryFilename =
-			FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
-			/ GetAssetRegistryFilename();
-		OutAttemptedNames.Add(OutOriginalSandboxRegistryFilename);
-		bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(OutOriginalSandboxRegistryFilename,
-			bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
-	}
-
-	if (!bSucceeded)
-	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*InPlatformName);
-		if (PlatformInfo)
-		{
-			for (const PlatformInfo::FTargetPlatformInfo* PlatformFlavor : PlatformInfo->Flavors)
-			{
-				OutOriginalSandboxRegistryFilename =
-					FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformFlavor->Name.ToString())
-					/ GetAssetRegistryFilename();
-				OutAttemptedNames.Add(OutOriginalSandboxRegistryFilename);
-				bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(OutOriginalSandboxRegistryFilename,
-					bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
-				if (bSucceeded)
-				{
-					break;
-				}
-			}
-		}
-	}
-
-	return bSucceeded;
 }
 
 // allow for a command line to start async preloading a Development AssetRegistry if requested
