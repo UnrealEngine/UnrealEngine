@@ -444,18 +444,6 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 			}
 		});
 
-		if (FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
-		{
-			// Update the particles object states
-			Evolution->SetParticlesObjectState(DynamicHandlesUpdateHolder, EObjectStateType::Dynamic, false);
-			Evolution->SetParticlesObjectState(SleepingHandlesUpdateHolder, EObjectStateType::Sleeping, false);
-			Evolution->SetParticlesObjectState(StaticHandlesUpdateHolder, EObjectStateType::Static, false);
-			Evolution->SetParticlesObjectState(KinematicHandlesUpdateHolder, EObjectStateType::Kinematic, false);
-
-			// Update the dirty views
-			Evolution->GetParticles().UpdateDirtyViews();
-		}
-
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		if (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled())
 		{
@@ -469,6 +457,19 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 			UE_LOGF(LogChaos, Log, "Reset particle %d position to the target %ls at frame %d", PTParticle->UniqueIdx().Idx, *PTParticle->GetX().ToString(), Frame);
 		}
 #endif
+	}
+
+	// Apply the accumulated object state changes once; nothing in the loop above reads the particle views.
+	if (FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
+	{
+		// Update the particles object states
+		Evolution->SetParticlesObjectState(DynamicHandlesUpdateHolder, EObjectStateType::Dynamic, false);
+		Evolution->SetParticlesObjectState(SleepingHandlesUpdateHolder, EObjectStateType::Sleeping, false);
+		Evolution->SetParticlesObjectState(StaticHandlesUpdateHolder, EObjectStateType::Static, false);
+		Evolution->SetParticlesObjectState(KinematicHandlesUpdateHolder, EObjectStateType::Kinematic, false);
+
+		// Update the dirty views
+		Evolution->GetParticles().UpdateDirtyViews();
 	}
 }
 
