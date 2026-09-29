@@ -36,6 +36,9 @@
 
 namespace Chaos
 {
+	/** See p.Chaos.UserDataPT.SkipNullPayloadOnAdd. */
+	extern CHAOSUSERDATAPT_API bool bSkipNullPayloadOnAdd;
+
 	template <typename TUserData>
 	struct TUserDataManagerPTInput;
 
@@ -420,6 +423,12 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS
 						// Move all the user data to the internal map
 						for (auto& Iter : Input->UserDataToAddPrivate)
 						{
+							// Storing null user data leaves an allocated slot that reads back as missing.
+							if (bSkipNullPayloadOnAdd && !Iter.Value.IsValid())
+							{
+								continue;
+							}
+
 							UserDataMap_PT.EmplaceAt(Iter.Key.Idx, MoveTemp(Iter.Value));
 						}
 					}

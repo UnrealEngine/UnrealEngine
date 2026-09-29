@@ -1,7 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosUserDataPTModule.h"
+#include "ChaosUserDataPT.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
+
+namespace Chaos
+{
+	CHAOSUSERDATAPT_API bool bSkipNullPayloadOnAdd = true;
+	static FAutoConsoleVariableRef CVarSkipNullPayloadOnAdd(
+		TEXT("p.Chaos.UserDataPT.SkipNullPayloadOnAdd"),
+		bSkipNullPayloadOnAdd,
+		TEXT("Skip null or invalid user data instead of storing it over the existing entry."));
+}
 
 void FChaosUserDataPTModule::StartupModule()
 {
