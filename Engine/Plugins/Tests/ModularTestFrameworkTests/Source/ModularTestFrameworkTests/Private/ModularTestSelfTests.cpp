@@ -7,6 +7,7 @@
 #include "E2E/MTFAcc_SuiteHooks.h"
 #include "E2E/MTFE2EWarmPool.h"
 #include "E2E/MTFInitReadiness.h"
+#include "E2E/MTFServerReadiness.h"
 #include "HAL/PlatformProcess.h"
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestDiscovery.h"
@@ -5126,6 +5127,30 @@ void UMTFInitReadiness_DisconnectResetRecycle::RunTest_Implementation(UModularTe
 	TEST_ASSERT_FALSE(TEXT("a completed reset returns the slot to idle"), Pool.IsSlotResetting(ClientRole));
 	TEST_ASSERT_TRUE(TEXT("a completed reset dispatches the deferred Configure"), WireSendLogContains(Pool, TEXT("Configure"), ClientAddr));
 #endif
+}
+
+void UMTFServerReadiness_GateDecision::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	using namespace UE::MTF::E2E;
+
+	// A project plugin may already hold the gate in this editor.
+	TFunction<bool(const UWorld&)> ProjectGate = SetServerAcceptingClientsGate(nullptr);
+	ON_SCOPE_EXIT{ SetServerAcceptingClientsGate(MoveTemp(ProjectGate)); };
+
+	// The test gates ignore their world, so the CDO stands in for one.
+	const UWorld& AnyWorld = *GetDefault<UWorld>();
+
+	TEST_ASSERT_TRUE(TEXT("no gate accepts clients"), IsServerAcceptingClients(AnyWorld));
+
+	SetServerAcceptingClientsGate([](const UWorld&) { return false; });
+	TEST_ASSERT_FALSE(TEXT("a closed gate holds clients out"), IsServerAcceptingClients(AnyWorld));
+
+	TFunction<bool(const UWorld&)> ClosedGate = SetServerAcceptingClientsGate([](const UWorld&) { return true; });
+	TEST_ASSERT_TRUE(TEXT("an open gate accepts clients"), IsServerAcceptingClients(AnyWorld));
+	TEST_ASSERT_TRUE(TEXT("setting a gate returns the one it replaced"), ClosedGate && !ClosedGate(AnyWorld));
+
+	SetServerAcceptingClientsGate(nullptr);
+	TEST_ASSERT_TRUE(TEXT("clearing the gate accepts clients again"), IsServerAcceptingClients(AnyWorld));
 }
 
 void USelfTest_DiscoveryBatch_Spec::Define()

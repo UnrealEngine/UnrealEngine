@@ -145,6 +145,10 @@ struct FMTFWorkerAdvertisement
 	UPROPERTY()
 	FString ListenAddress;
 
+	// Server worker only: false while the project's server gate holds clients out; the controller then drops any listen address it cached for this role.
+	UPROPERTY()
+	bool bAcceptingClients = true;
+
 	UPROPERTY()
 	bool bGameNetConnected = false;
 

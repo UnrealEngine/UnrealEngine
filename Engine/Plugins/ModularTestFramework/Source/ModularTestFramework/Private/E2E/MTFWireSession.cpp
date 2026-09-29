@@ -999,6 +999,7 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 
 	bool bFirstTime = false;
 	bool bFirstListenAddress = false;
+	bool bWithdrewListenAddress = false;
 	bool bPriorConnected = false;
 	bool bConnectedKnown = false;
 	bool bPriorSettled = false;
@@ -1008,8 +1009,13 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 		bFirstTime = !AdvertisedWorkers.Contains(Msg.RoleTag);
 		AdvertisedWorkers.Add(Msg.RoleTag, Context->GetSender());
 		LastAdvertisementTime.Add(Msg.RoleTag, FPlatformTime::Seconds());
+		// A server whose gate closed again (a travel back through its startup flow) must not keep handing out the address it advertised before.
+		if (!Msg.bAcceptingClients)
+		{
+			bWithdrewListenAddress = WorkerListenAddresses.Remove(Msg.RoleTag) > 0;
+		}
 		// Don't overwrite with empty: server's first publishes can race InitListen.
-		if (!Msg.ListenAddress.IsEmpty())
+		else if (!Msg.ListenAddress.IsEmpty())
 		{
 			bFirstListenAddress = !WorkerListenAddresses.Contains(Msg.RoleTag);
 			WorkerListenAddresses.Add(Msg.RoleTag, Msg.ListenAddress);
@@ -1051,6 +1057,10 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 	if (bFirstListenAddress)
 	{
 		UE_LOGF(LogMTFE2EProc, Log, "HandleWorkerAdvertisement: role=%ls listen-address=%ls", *Msg.RoleTag.ToString(), *Msg.ListenAddress);
+	}
+	if (bWithdrewListenAddress)
+	{
+		UE_LOGF(LogMTFE2EProc, Log, "HandleWorkerAdvertisement: role=%ls not accepting clients, withdrew its listen address", *Msg.RoleTag.ToString());
 	}
 
 	// Treat unknown-prior as false: an opening ad with bGameNetConnected=true logs as 0->1.

@@ -12,6 +12,7 @@
 #include "E2E/MTFOpDispatcher.h"
 #include "E2E/MTFOpMacros.h"
 #include "E2E/MTFOpRegistry.h"
+#include "E2E/MTFServerReadiness.h"
 #include "E2E/MTFWireMessages.h"
 #include "IModularTestResolver.h"
 #include "MTFOpCaptureScope.h"
@@ -1307,6 +1308,21 @@ void FMTFWorkerEndpoint::PublishAdvertisement()
 	// Re-read live NetDriver each publish (BindNextPort fallback).
 	if (RoleTag == UE::MTF::E2E::NAME_Server)
 	{
+		const bool bAcceptingClients = World == nullptr || UE::MTF::E2E::IsServerAcceptingClients(*World);
+		if (bAcceptingClients != bAdvertisedAcceptingClients)
+		{
+			bAdvertisedAcceptingClients = bAcceptingClients;
+			if (bAcceptingClients)
+			{
+				UE_LOGF(LogMTFE2EProc, Log, "Worker: server gate open, advertising the listen address");
+			}
+			else
+			{
+				UE_LOGF(LogMTFE2EProc, Log, "Worker: server withholding the listen address until the project's server gate opens");
+			}
+		}
+		Msg->bAcceptingClients = bAcceptingClients;
+
 		if (World != nullptr)
 		{
 			Msg->CurrentMapName = FPackageName::GetShortName(World->GetMapName());
@@ -1327,7 +1343,8 @@ void FMTFWorkerEndpoint::PublishAdvertisement()
 					bSessionEmptiedSinceTravel = true;
 				}
 
-				if (TSharedPtr<const FInternetAddr> Addr = NetDriver->GetLocalAddr())
+				TSharedPtr<const FInternetAddr> Addr = bAcceptingClients ? NetDriver->GetLocalAddr() : nullptr;
+				if (Addr.IsValid())
 				{
 					const int32 BoundPort = Addr->GetPort();
 					if (BoundPort != 0)

@@ -988,6 +988,15 @@ public:
 };
 
 UCLASS()
+class UMTFServerReadiness_GateDecision : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
 class USelfTest_ExternalSessionRoleSpec : public UModularTest
 {
 	GENERATED_BODY()

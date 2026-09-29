@@ -106,6 +106,9 @@ private:
 	// Short-name of the map ServerTravel is waiting on. PostLoadMapWithWorld for any other map (e.g. an intermediate transition) is ignored.
 	FString PendingTravelTargetMapName;
 
+	// Server worker: last server gate state published, so only transitions are logged.
+	bool bAdvertisedAcceptingClients = true;
+
 	// Server worker: hosted a client then hit zero connections. Only an emptied session arms the host's empty-server restart timers, so only it forces the recycle travel.
 	bool bSessionHadClientSinceTravel = false;
 	bool bSessionEmptiedSinceTravel = false;
