@@ -27,7 +27,7 @@ namespace FMotionWarpingRuntimeCVars
 // FMotionWarpingTarget
 ///////////////////////////////////////////////////////////////
 
-FMotionWarpingTarget::FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInFollowComponent, EWarpTargetLocationOffsetDirection InLocationOffsetDirection, const AActor* InAvatarActor, const FVector& InLocOffset, const FRotator& InRotOffset)
+FMotionWarpingTarget::FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInFollowComponent, EWarpTargetLocationOffsetDirection InLocationOffsetDirection, const AActor* InAvatarActor, const FVector& InLocOffset, const FRotator& InRotOffset, bool bInbResolveAtWarpWindowStart)
 {
 	if (ensure(InComp))
 	{
@@ -39,6 +39,7 @@ FMotionWarpingTarget::FMotionWarpingTarget(const FName& InName, const USceneComp
 		RotationOffset = InRotOffset;
 		AvatarActor = InAvatarActor;
 		LocationOffsetDirection = InLocationOffsetDirection;
+		bResolveAtWarpWindowStart = bInbResolveAtWarpWindowStart;
 
 		FTransform Transform = FTransform::Identity;
 		if (BoneName != NAME_None)
@@ -149,8 +150,8 @@ void FMotionWarpingTarget::CacheOffset(const FTransform& InTransform)
 	// Forward offset doesn't need to be cached if it's the only one used. Otherwise, cache it too.
 	bCacheForwardOffset =
 		LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner &&
-			LocationOffset.X > SMALL_NUMBER &&
-				(LocationOffset.Y > SMALL_NUMBER || LocationOffset.Z > SMALL_NUMBER);
+			FMath::Abs(LocationOffset.X) > SMALL_NUMBER &&
+				(FMath::Abs(LocationOffset.Y) > SMALL_NUMBER || FMath::Abs(LocationOffset.Z) > SMALL_NUMBER);
 	
 	if (LocationOffsetDirection == EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner)
 	{
@@ -418,7 +419,7 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 	Super::Update(Context);
 
 	// Cache sync point transform and trigger OnTargetTransformChanged if needed
-	const UMotionWarpingComponent* OwnerComp = GetOwnerComponent();
+	UMotionWarpingComponent* OwnerComp = GetOwnerComponent();
 	if (OwnerComp && GetState() == ERootMotionModifierState::Active)
 	{
 		const FMotionWarpingTarget* WarpTargetPtr = OwnerComp->FindWarpTarget(WarpTargetName);
@@ -437,7 +438,41 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 		bWarpingPaused = WarpTargetPtr->bWarpingPaused;
 		
 		// Get the warp point sent by the game
-		FTransform WarpPointTransformGame = WarpTargetPtr->GetTargetTrasform();
+		FTransform WarpPointTransformGame;
+		
+		if (WarpTargetPtr->bResolveAtWarpWindowStart)
+		{
+			if (!bHasWindowStartWarpTargetTransform)
+			{
+				// bFollowComponent has the behavior of reevaluating the target transform
+				// use it for a single frame here to cache the target transform at the beginning of MW window
+				FMotionWarpingTarget TargetAtWindowStart = *WarpTargetPtr;
+				TargetAtWindowStart.bFollowComponent = true;
+
+				// Re-cache the offset directions so they reflect the owner's position at window start
+				if (const USceneComponent* TargetComp = TargetAtWindowStart.Component.Get())
+				{
+					const FTransform CompTransform = TargetAtWindowStart.BoneName != NAME_None
+						? FMotionWarpingTarget::GetTargetTransformFromComponent(TargetComp, TargetAtWindowStart.BoneName)
+						: TargetComp->GetComponentTransform();
+					TargetAtWindowStart.CacheOffset(CompTransform);
+				}
+
+				WindowStartWarpTargetTransform = TargetAtWindowStart.GetTargetTrasform();
+				bHasWindowStartWarpTargetTransform = true;
+
+				// Store the resolved transform on the warp target so other readers (e.g. switch off conditions) see the same transform as this warp
+				TargetAtWindowStart.Location = WindowStartWarpTargetTransform.GetLocation();
+				TargetAtWindowStart.Rotation = WindowStartWarpTargetTransform.Rotator();
+				TargetAtWindowStart.bFollowComponent = false;
+				OwnerComp->AddOrUpdateWarpTarget(TargetAtWindowStart);
+			}
+			WarpPointTransformGame = WindowStartWarpTargetTransform;
+		}
+		else
+		{
+			WarpPointTransformGame = WarpTargetPtr->GetTargetTrasform();
+		}
 
 		// Cache the rotation offset to later apply when rotation warping 
 		RotationOffset = WarpTargetPtr->RotationOffset.Quaternion();
@@ -508,6 +543,13 @@ void URootMotionModifier_Warp::OnStateChanged(ERootMotionModifierState LastState
 	{
 		RootMotionRemainingAfterNotify = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(Animation.Get(), EndTime, Animation.Get()->GetPlayLength());
 	}
+	
+	if (GetState() == ERootMotionModifierState::Active &&
+		LastState != ERootMotionModifierState::Active)
+	{
+		bHasWindowStartWarpTargetTransform = false;
+		WindowStartWarpTargetTransform = FTransform::Identity;
+	}
 }
 
 
@@ -531,6 +573,8 @@ void URootMotionModifier_Warp::PopulateSwapState(TSharedPtr<FRootMotionModifierS
 	WarpSwapState->RotationOffset = RotationOffset;
 	WarpSwapState->bWarpingPaused = bWarpingPaused;
 	WarpSwapState->bRootMotionPaused = bRootMotionPaused;
+	WarpSwapState->bHasWindowStartWarpTargetTransform = bHasWindowStartWarpTargetTransform;
+	WarpSwapState->WindowStartWarpTargetTransform = WindowStartWarpTargetTransform;
 }
 
 void URootMotionModifier_Warp::RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState)
@@ -546,6 +590,8 @@ void URootMotionModifier_Warp::RestoreFromSwapState(TSharedPtr<FRootMotionModifi
 	RotationOffset = WarpSwapState->RotationOffset;
 	bWarpingPaused = WarpSwapState->bWarpingPaused;
 	bRootMotionPaused = WarpSwapState->bRootMotionPaused;
+	bHasWindowStartWarpTargetTransform = WarpSwapState->bHasWindowStartWarpTargetTransform;
+	WindowStartWarpTargetTransform = WarpSwapState->WindowStartWarpTargetTransform;
 }
 
 FQuat URootMotionModifier_Warp::GetTargetRotation() const
