@@ -2653,9 +2653,6 @@ void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Privat
 		nullptr;
 	SkeletalMesh.SetPostProcessAnimBlueprint(PostProcessAnimBP);
 	
-	SkeletalMesh.SetOverlayMaterial(MutableSkeletalMesh.OverlayMaterial.Get());
-	SkeletalMesh.SetOverlayMaterialMaxDrawDistance(MutableSkeletalMesh.OverlayMaterialMaxDrawDistance);
-	
 	SkeletalMesh.SetShadowPhysicsAsset(MutableSkeletalMesh.ShadowPhysicsAsset.Get());
 
 	const bool bEnableRayTracingFix = EnableRayTracingFix == 2 || (EnableRayTracingFix == 1 && !SkeletalMesh.NeverStream);
@@ -4164,6 +4161,19 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 		// level materials further down are rebuilt for it.
 		if (!Component->SkeletalMeshObject && Component->SkeletalMesh)
 		{
+			// Skeletal Mesh Overlay material
+			if (!bUseOverrideMaterialsOnly)
+			{
+				FBuildMaterialOut Out = BuildMaterial(Context, Component->SkeletalMeshOverlayMaterialIndex, !bUVChanged);
+				bFunctionalHolds &= Out.bFunctionalHolds;
+				SkeletalMesh->SetOverlayMaterial(Out.Material);
+			
+				SkeletalMesh->SetOverlayMaterialMaxDrawDistance(Component->SkeletalMesh->OverlayMaterialMaxDrawDistance);
+			
+				NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
+			}
+			
+			
 			TArray<FSkeletalMaterial> SkeletalMaterials;
 			
 			// SurfaceId per MaterialSlotIndex
@@ -4257,7 +4267,8 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 					NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
 				}
 			}
-
+			
+			
 			if (!bUseOverrideMaterialsOnly)
 			{
 				// Force recreate render state after replacing the materials to avoid a crash in the render pipeline if the old materials are GCed while in use.
@@ -4274,6 +4285,8 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 #endif
 			}
 		}
+		
+
 		
 		// Component overlay material
 		if (Component->OverlayMaterialIndex != INDEX_NONE)
@@ -4461,6 +4474,8 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 				continue;
 			}
 
+			AddGeneratedMaterial(SkeletalMesh->GetOverlayMaterial());
+			
 			for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMesh->GetMaterials())
 			{
 				AddGeneratedMaterial(SkeletalMaterial.MaterialInterface);
@@ -4483,7 +4498,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 				AddGeneratedMaterial(OverlayMaterial);
 			}
 		}
-
+		
 		// Declare what this instance is using now, which also releases whatever it stopped using. Done here, at the end
 		// of the update, rather than at the start: until the swap the instance is still rendering its previous
 		// resources, and nothing else may take them over.

@@ -179,6 +179,25 @@ namespace UE::Mutable::Private
 
 		Ptr<ASTOpSkeletalMeshNew> SkeletalMeshNewOp = new ASTOpSkeletalMeshNew();
     	
+	    // Overlay material
+    	{
+    		FMaterialGenerationOptions MaterialGenerationOptions;
+    		MaterialGenerationOptions.GenericOptions = Options.GenericOptions;
+    		
+    		FMaterialGenerationResult MaterialGenerationResult;
+    		GenerateMaterial(MaterialGenerationOptions, MaterialGenerationResult, Node->OverlayMaterial);
+    		
+    		SkeletalMeshNewOp->OverlayMaterial = ASTChild(SkeletalMeshNewOp, MaterialGenerationResult.op);
+    	}
+    	
+    	// Overlay Material Max Draw Distance
+    	{
+    		FScalarGenerationResult ScalarGenerationResult;
+    		GenerateScalar(ScalarGenerationResult, Options.GenericOptions, Node->OverlayMaterialMaxDrawDistance);
+    		
+    		SkeletalMeshNewOp->OverlayMaterialMaxDrawDistance = ASTChild(SkeletalMeshNewOp, ScalarGenerationResult.op);
+    	}
+    	
     	for (int32 LODIndex = 0; LODIndex < Options.FirstLODAvailable; ++LODIndex)
     	{
     		SkeletalMeshNewOp->LODs.Emplace(SkeletalMeshNewOp, nullptr);

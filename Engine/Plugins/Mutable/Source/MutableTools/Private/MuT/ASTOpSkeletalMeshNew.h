@@ -31,6 +31,12 @@ namespace UE::Mutable::Private
 		/** Key is the LOD Index. */
 		TArray<ASTChild> LODs;
 		
+		/** Material to be used as overlay on top of the resulting skeletal mesh */
+		ASTChild OverlayMaterial;
+		
+		/** Max distnace where the overlay material will stop being rendered.*/
+		ASTChild OverlayMaterialMaxDrawDistance;
+		
 		ASTOpSkeletalMeshNew();
 		ASTOpSkeletalMeshNew(const ASTOpSkeletalMeshNew&) = delete;
 		virtual ~ASTOpSkeletalMeshNew() override;

@@ -1620,6 +1620,9 @@ namespace UE::Mutable::Private
     		{
     			const ASTOpSkeletalMeshNew* TypedOp = static_cast<const ASTOpSkeletalMeshNew*>(Op.get());
     		
+    			RecurseWithCurrentState(TypedOp->OverlayMaterial.child());
+    			RecurseWithCurrentState(TypedOp->OverlayMaterialMaxDrawDistance.child());
+
     			for (const ASTChild& LOD : TypedOp->LODs)
     			{
     				RecurseWithCurrentState(LOD.child());

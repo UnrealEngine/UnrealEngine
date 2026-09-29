@@ -1605,6 +1605,9 @@ namespace UE::Mutable::Private
     		CONSTANT_LIST_UINT32 MaterialSlotIds;
     		CONSTANT_LIST_UVCHANNELDENSITIES MaterialSlotUVChannelDensities;
     		CONSTANT_LIST_ADDRESS LODs;
+    		
+    		ADDRESS OverlayMaterial;
+    		ADDRESS OverlayMaterialMaxDrawDistance;
     	};
 
 		struct FSkeletalMeshMergeArgs

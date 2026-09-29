@@ -1776,6 +1776,9 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 
 				UE::Mutable::Private::FOperation::FSkeletalMeshNewArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshNewArgs>(Address);
 
+				AddOpFunc(Address, Args.OverlayMaterial, TEXT("Overlay Material"), ChildIndex);
+				AddOpFunc(Address, Args.OverlayMaterialMaxDrawDistance, TEXT("Overlay Material Max Distance"), ChildIndex);
+
 				const TArray<UE::Mutable::Private::FOperation::CONSTANT_NAME>& MaterialNames = InProgram.ConstantUInt32Lists[Args.MaterialSlotNames];
 				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& Materials = InProgram.ConstantUInt32Lists[Args.MaterialSlotMaterials];
 				for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)

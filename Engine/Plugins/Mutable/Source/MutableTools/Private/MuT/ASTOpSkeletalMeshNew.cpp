@@ -8,7 +8,9 @@
 
 namespace UE::Mutable::Private
 {
-	ASTOpSkeletalMeshNew::ASTOpSkeletalMeshNew()
+	ASTOpSkeletalMeshNew::ASTOpSkeletalMeshNew() : 
+		OverlayMaterial(this) ,
+		OverlayMaterialMaxDrawDistance(this)
 	{
 	}
 	
@@ -35,7 +37,9 @@ namespace UE::Mutable::Private
 				MaterialSlotNames == Other->MaterialSlotNames &&
 				MaterialSlotIds == Other->MaterialSlotIds &&
 				MaterialSlotUVChannelDensities == Other->MaterialSlotUVChannelDensities &&
-				LODs == Other->LODs;
+				LODs == Other->LODs && 
+				OverlayMaterial == Other->OverlayMaterial && 
+				OverlayMaterialMaxDrawDistance == Other->OverlayMaterialMaxDrawDistance;
 		}
 		return false;
 	}
@@ -50,6 +54,8 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotIds));
 		Result = HashCombineFast(Result, GetTypeHash(MaterialSlotUVChannelDensities));
 		Result = HashCombineFast(Result, GetTypeHash(LODs));
+		Result = HashCombineFast(Result, GetTypeHash(OverlayMaterial));
+		Result = HashCombineFast(Result, GetTypeHash(OverlayMaterialMaxDrawDistance));
 		
 		return Result;
 	}
@@ -73,6 +79,9 @@ namespace UE::Mutable::Private
 			New->LODs.Emplace(New, MapChild(LOD.child()));
 		}
 		
+		New->OverlayMaterial = MapChild(OverlayMaterial.child());
+		New->OverlayMaterialMaxDrawDistance = MapChild(OverlayMaterialMaxDrawDistance.child());
+		
 		return New;
 	}
 
@@ -88,6 +97,9 @@ namespace UE::Mutable::Private
 		{
 			Func(LOD);
 		}
+		
+		Func(OverlayMaterial);
+		Func(OverlayMaterialMaxDrawDistance);
 	}
 
 
@@ -114,6 +126,40 @@ namespace UE::Mutable::Private
 		TArray<FMutableMeshUVChannelInfo> LinkedMaterialSlotUVChannelDensities;
 		LinkedMaterialSlotUVChannelDensities.Reserve(MaterialSlotMaterials.Num());
 
+		auto CacheChildRelevantParameters = [&Program](const ASTChild& TargetOp) -> void
+		{
+			SubtreeRelevantParametersVisitorAST Visitor;
+			Visitor.Run(TargetOp.child());
+			
+			TArray<uint16> Params;
+			for (const FString& ParameterName : Visitor.Parameters)
+			{
+				for (int32 ParameterIndex = 0; ParameterIndex < Program.Parameters.Num(); ++ParameterIndex)
+				{
+					const FParameterDesc& ParameterDescription = Program.Parameters[ParameterIndex];
+					if (ParameterDescription.Name == ParameterName)
+					{
+						Params.Add(uint16(ParameterIndex));
+						break;
+					}
+				}
+			}
+
+			Params.Sort();
+
+			int32 It = Program.ParameterLists.Find(Params);
+
+			if (It != INDEX_NONE)
+			{
+				Program.RelevantParameterList.Add(TargetOp->LinkedAddress, It);
+			}
+			else
+			{
+				Program.RelevantParameterList.Add(TargetOp->LinkedAddress, Program.ParameterLists.Num());
+				Program.ParameterLists.Add(Params);
+			}
+		};
+		
 		for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < MaterialSlotMaterials.Num(); ++MaterialSlotIndex)
 		{
 			const ASTChild& Material = MaterialSlotMaterials[MaterialSlotIndex];
@@ -129,36 +175,7 @@ namespace UE::Mutable::Private
 
 			// Find out relevant parameters. \todo: this may be optimised by reusing partial
 			// values in a LINK_CONTEXT or similar
-			SubtreeRelevantParametersVisitorAST Visitor;
-			Visitor.Run(Material.child());
-			
-			TArray<uint16> Params;
-			for (const FString& ParameterName : Visitor.Parameters)
-			{
-				for (int32 Index = 0; Index < Program.Parameters.Num(); ++Index)
-				{
-					const FParameterDesc& Param = Program.Parameters[Index];
-					if (Param.Name == ParameterName)
-					{
-						Params.Add(uint16(Index));
-						break;
-					}
-				}
-			}
-
-			Params.Sort();
-
-			int32 It = Program.ParameterLists.Find(Params);
-
-			if (It != INDEX_NONE)
-			{
-				Program.RelevantParameterList.Add(Material->LinkedAddress, It);
-			}
-			else
-			{
-				Program.RelevantParameterList.Add(Material->LinkedAddress, Program.ParameterLists.Num());
-				Program.ParameterLists.Add(Params);
-			}
+			CacheChildRelevantParameters(Material);
 		} 
 		
 		Args.MaterialSlotMaterials = Program.AddConstant(LinkedMaterialAddresses);
@@ -178,6 +195,21 @@ namespace UE::Mutable::Private
 		}
 		
 		Args.LODs = Program.AddConstant(LODAddresses);
+		
+		if (OverlayMaterial)
+		{
+			check(OverlayMaterial->LinkedAddress);
+			Args.OverlayMaterial = OverlayMaterial->LinkedAddress;
+			
+			// todo Lambda/func
+			CacheChildRelevantParameters(OverlayMaterial);
+		}
+		
+		if (OverlayMaterialMaxDrawDistance)
+		{
+			check(OverlayMaterialMaxDrawDistance->LinkedAddress);
+			Args.OverlayMaterialMaxDrawDistance = OverlayMaterialMaxDrawDistance->LinkedAddress;
+		}
 		
 		++Program.NumOps;
 		LinkedAddress = MakeProgramAddress(GetOpType(), (FOperation::ADDRESS)Program.ByteCode.Num());

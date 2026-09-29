@@ -875,6 +875,9 @@ namespace UE::Mutable::Private
         		
 					FOperation::FSkeletalMeshNewArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(Item.At);
 				
+					PushOp(FScheduledOpInline(Args.OverlayMaterial, Item));
+					PushOp(FScheduledOpInline(Args.OverlayMaterialMaxDrawDistance, Item));
+
 					const TArray<FOperation::ADDRESS>& MaterialAddresses = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
 					const TArray<FOperation::ADDRESS>& LODsAddresses = Program.ConstantUInt32Lists[Args.LODs];
 					

@@ -686,6 +686,8 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshNew::GetStaticType())
 	{
 		UE::Mutable::Private::NodeSkeletalMeshNew* SkeletalMeshNew = StaticCast<UE::Mutable::Private::NodeSkeletalMeshNew*>(ParentNode);
+		AddChildFunc(SkeletalMeshNew->OverlayMaterial.get(), TEXT("Overlay Material"));
+		AddChildFunc(SkeletalMeshNew->OverlayMaterialMaxDrawDistance.get(), TEXT("Overlay Material Max Draw Distance"));
 		for (int32 LODIndex = 0; LODIndex < SkeletalMeshNew->LODs.Num(); LODIndex++)
 		{
 			AddChildFunc(SkeletalMeshNew->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));

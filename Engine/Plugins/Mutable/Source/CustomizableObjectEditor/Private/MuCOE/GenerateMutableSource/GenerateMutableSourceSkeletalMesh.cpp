@@ -55,6 +55,25 @@ namespace UE::Mutable::Private
 	{
 		Ptr<NodeSkeletalMeshNew> SkeletalMeshNode = new NodeSkeletalMeshNew();
 
+		// Overlay Material
+		const UEdGraphPin* OverlayMaterialPin = Node.OverlayMaterialPin.Get();
+		check(OverlayMaterialPin);
+		if (const UEdGraphPin* MaterialNodePin = FollowInputPin(*OverlayMaterialPin))
+		{
+			FGenerationMaterialOptions MaterialGenerationOptions;
+			SkeletalMeshNode->OverlayMaterial = GenerateMutableSourceMaterial(MaterialNodePin, GenerationContext, MaterialGenerationOptions);
+		}
+		
+		// Overlay Material Max Draw distance
+		const UEdGraphPin* OverlayMaterialMaxDrawDistancePin = Node.OverlayMaterialMaxDrawDistancePin.Get();
+		check(OverlayMaterialMaxDrawDistancePin);
+		if (const UEdGraphPin* FloatNodePin = FollowInputPin(*OverlayMaterialMaxDrawDistancePin))
+		{
+			SkeletalMeshNode->OverlayMaterialMaxDrawDistance = GenerateMutableSourceFloat(FloatNodePin, GenerationContext);
+		}
+		
+		// LOD Pins
+		
 		const TArray<FEdGraphPinReference>& LODPins = Node.LODPins;
 		
 		const uint8 NumLODs = FMath::Min(Options.NumLODs, LODPins.Num());

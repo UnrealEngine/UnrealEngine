@@ -1759,6 +1759,42 @@ namespace impl
 	}
 	
 
+	uint32 AddMaterialToInstanceData(const TSharedRef<FUpdateContextPrivate>& OperationData, const TVariant<UE::Mutable::Private::FCacheAddress, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress)
+	{
+		uint32 NewEntryIndex = INDEX_NONE;
+		
+		UE::Mutable::Private::FMaterialId MaterialId;
+		if (MaterialOrAddress.IsType<UE::Mutable::Private::FCacheAddress>())
+		{
+			const UE::Mutable::Private::FOperation::ADDRESS Address = MaterialOrAddress.Get<UE::Mutable::Private::FCacheAddress>().At;
+			MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
+		}
+		
+		const bool bMaterialCouldBeGenerated = MaterialId && MaterialId.GetKey()->Address != 0;
+		
+		if (bMaterialCouldBeGenerated || MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
+		{
+			NewEntryIndex = OperationData->InstanceUpdateData.Materials.Add(MakeShared<FInstanceUpdateData::FMaterial>());
+					
+			// Material already generated
+			if (MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
+			{
+				OperationData->InstanceUpdateData.Materials[NewEntryIndex]->Material = 
+					MaterialOrAddress.Get<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>();
+
+				OperationData->InstanceUpdateData.Materials[NewEntryIndex]->MaterialId = {};
+			}
+			// Material not yet generated
+			else
+			{
+				OperationData->InstanceUpdateData.Materials[NewEntryIndex]->MaterialId = MaterialId;
+			}
+		}
+		
+		return NewEntryIndex;
+	}
+	
+
 	void Task_Mutable_GetSurfaces(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetSurfaces)
@@ -1768,8 +1804,6 @@ namespace impl
 			return;
 		}
 		
-		const UE::Mutable::Private::FInstance* MutableInstance = OperationData->MutableInstance.Get();
-
 		TArray<uint32> GeneratedSurfaceIds;
 		
 		UE::Tasks::FTask LastTask = UE::Tasks::MakeCompletedTask<void>();
@@ -1783,6 +1817,13 @@ namespace impl
 				continue;
 			}
 
+			{
+				const TVariant<UE::Mutable::Private::FCacheAddress, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress = 
+					Component->SkeletalMesh->OverlayMaterial;
+				
+				Component->SkeletalMeshOverlayMaterialIndex = AddMaterialToInstanceData(OperationData, MaterialOrAddress);
+			}
+			
 			const int32 ComponentFirstSurfaceIndex = OperationData->InstanceUpdateData.Surfaces.Num();
 
 			for (int32 MutableLODIndex = Component->SkeletalMesh->FirstLODAvailable; MutableLODIndex < Component->LODCount; ++MutableLODIndex)
@@ -1824,40 +1865,14 @@ namespace impl
 						continue;
 					}
 
-					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Add_GetRef(MakeShared<FInstanceUpdateData::FSurface>());
-
-					Surface->SurfaceId = SurfaceId;
-					Surface->MaterialSlotName = Component->SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
-					Surface->MaterialIndex = INDEX_NONE;
-					Surface->UVChannelDensities = Component->SkeletalMesh->MaterialSlotUVChannelDensities[MaterialSlotIndex];
-
 					const TVariant<UE::Mutable::Private::FCacheAddress, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress =
 							Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex];
-
-					UE::Mutable::Private::FMaterialId MaterialId;
-
-					if (MaterialOrAddress.IsType<UE::Mutable::Private::FCacheAddress>())
-					{
-						const UE::Mutable::Private::FOperation::ADDRESS Address = MaterialOrAddress.Get<UE::Mutable::Private::FCacheAddress>().At;
-						MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
-					}
-
-					if (MaterialId || MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
-					{
-						Surface->MaterialIndex = OperationData->InstanceUpdateData.Materials.Add(MakeShared<FInstanceUpdateData::FMaterial>());
-
-						if (MaterialOrAddress.IsType<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>())
-						{
-							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->Material =
-									MaterialOrAddress.Get<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>();
-
-							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->MaterialId = {};
-						}
-						else
-						{
-							OperationData->InstanceUpdateData.Materials[Surface->MaterialIndex]->MaterialId = MaterialId;
-						}
-					}
+					
+					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Add_GetRef(MakeShared<FInstanceUpdateData::FSurface>());
+					Surface->SurfaceId = SurfaceId;
+					Surface->MaterialSlotName = Component->SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
+					Surface->MaterialIndex = AddMaterialToInstanceData(OperationData, MaterialOrAddress);
+					Surface->UVChannelDensities = Component->SkeletalMesh->MaterialSlotUVChannelDensities[MaterialSlotIndex];
 				}
 			}
 

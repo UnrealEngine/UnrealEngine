@@ -1245,7 +1245,10 @@ namespace UnrealConversionUtils
 			Result
 		]()
 		{
-			Result->OverlayMaterial = SkeletalMesh->GetOverlayMaterial();
+			TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>(); 
+			PassthroughOverlayMaterial->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(SkeletalMesh->GetOverlayMaterial());
+			
+			Result->OverlayMaterial.Set<TManagedPtr<const UE::Mutable::Private::FMaterial>>(PassthroughOverlayMaterial);
 			Result->OverlayMaterialMaxDrawDistance = SkeletalMesh->GetOverlayMaterialMaxDrawDistance();
 
 			Result->LODs.SetNum(LODEnd);

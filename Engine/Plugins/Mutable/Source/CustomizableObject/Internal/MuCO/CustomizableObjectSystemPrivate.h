@@ -165,6 +165,7 @@ struct FInstanceUpdateData
 
 		uint32 OverlayMaterialIndex = INDEX_NONE;
 		
+		uint32 SkeletalMeshOverlayMaterialIndex = INDEX_NONE;
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 		UE::Mutable::Private::FSkeletalMeshGeometryId SkeletalMeshGeometryId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;

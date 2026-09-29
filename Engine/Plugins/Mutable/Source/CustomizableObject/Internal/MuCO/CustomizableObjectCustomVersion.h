@@ -303,8 +303,10 @@ struct FCustomizableObjectCustomVersion
 		FloatArithmeticOpMultipleInputs, // The Float Arithmetic Operation node accepts any number of input pins.
 
 		MergedBoolAndOrNodes, // The Bool AND and Bool OR nodes became the Bool Logic Operation node.
-
+		
 		MaterialObjectPin, // Added the Material Object output pin to the Material Constant and Material Parameter nodes.
+
+		SkeletalMeshMakeOverlayPin,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

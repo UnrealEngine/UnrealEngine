@@ -139,7 +139,7 @@ namespace UE::Mutable::Private
 		
 		TPassthroughObjectPtr<USkeleton> Skeleton;
 		
-		TPassthroughObjectPtr<UMaterialInterface> OverlayMaterial;
+		TVariant<FCacheAddress, TManagedPtr<const FMaterial>> OverlayMaterial;
 		float OverlayMaterialMaxDrawDistance = 0.0f;
 
 		bool bEnablePerPolyCollision = false;

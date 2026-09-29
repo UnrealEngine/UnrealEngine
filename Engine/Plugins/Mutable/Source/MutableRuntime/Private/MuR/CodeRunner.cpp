@@ -7626,6 +7626,12 @@ namespace UE::Mutable::Private
 							Deps.Add(LODOp);
 						}
 						
+						if (Args.OverlayMaterialMaxDrawDistance)
+						{
+							FScheduledOp OverlayMaterialMaxDrawDistanceOp(Args.OverlayMaterialMaxDrawDistance, Item);
+							Deps.Add(OverlayMaterialMaxDrawDistanceOp);
+						}
+						
 						AddOp(FScheduledOp(Item.At, Item, 1), Deps);
 						break;
 					}
@@ -7633,6 +7639,16 @@ namespace UE::Mutable::Private
 				case 1:
 					{
 						TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+							
+						Result->OverlayMaterial = TVariant<FCacheAddress, TManagedPtr<const FMaterial>>();
+						FCacheAddress CachedOverlayMaterialOp(Args.OverlayMaterial, Item);
+						Result->OverlayMaterial.Set<FCacheAddress>(CachedOverlayMaterialOp);
+
+						if (Args.OverlayMaterialMaxDrawDistance)
+						{
+							Result->OverlayMaterialMaxDrawDistance = LoadScalar(FCacheAddress(Args.OverlayMaterialMaxDrawDistance, Item));
+						}
+						
 						Result->LODs.SetNum(NumLODs);
 							
 						if (bInitialGeneration)

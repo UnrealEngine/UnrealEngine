@@ -843,6 +843,9 @@ namespace UE::Mutable::Private
         {
         	FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
 			
+        	f(Args.OverlayMaterial);
+        	f(Args.OverlayMaterialMaxDrawDistance);
+
         	const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
         	const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
 				
