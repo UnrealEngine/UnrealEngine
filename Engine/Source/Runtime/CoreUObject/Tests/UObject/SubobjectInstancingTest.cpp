@@ -3,7 +3,6 @@
 #if WITH_TESTS
 
 #include "SubobjectInstancingTest.h"
-#include "HAL/IConsoleManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/UnversionedPropertySerializationInternal.h"
@@ -344,15 +343,6 @@ namespace SubobjectInstancingTest::Private
 		NonNullableTransientInnerObjectProperty->SetObjectPropertyValue_InContainer(TestCDO, NonNullableTransientInnerDefaultSubobject);
 
 		return TestClass;
-	}
-
-	static UPackage* NewTestPackage()
-	{
-		static int32 TestPackageIndex = 0;
-		FString NewPackageName = FString::Printf(TEXT("/Temp/SubobjectInstancingTest_Package%d"), ++TestPackageIndex);
-
-		UPackage* TestPackage = NewObject<UPackage>(nullptr, *NewPackageName, RF_Transient);
-		return TestPackage;
 	}
 
 	void RunSubobjectInstancingTests_Base(UClass* InstancingTestClass)
@@ -2908,14 +2898,166 @@ namespace SubobjectInstancingTest::Private
 		}
 	}
 
-	static UObject* NewTestSubobjectArchetype(const TCHAR* Name)
-	{
-		UClass* TestClass = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass());
-		return NewObject<USubobjectInstancingTestObject>(TestClass->GetDefaultObject(), Name, RF_Public | RF_ArchetypeObject);
-	}
-
 	void RunSubobjectInstancingTests_Other(UClass* InstancingTestClass)
 	{
+		SECTION("StaticDuplicateObject() instancing")
+		{
+			USubobjectInstancingTestOuterObject* SrcObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+
+			SrcObject->InnerObject->TestValue = 200;
+			SrcObject->SharedObject->TestValue = 200;
+			SrcObject->TransientInnerObject->TestValue = 200;
+			SrcObject->LocalOnlyInnerObject->TestValue = 200;
+			SrcObject->InnerObjectFromType->TestValue = 200;
+			SrcObject->InnerObjectUsingNew->TestValue = 200;
+			SrcObject->TransientInnerObjectUsingNew->TestValue = 200;
+			SrcObject->DuplicateTransientInnerObjectUsingNew->TestValue = 200;
+			SrcObject->InnerObjectPostInit->TestValue = 200;
+			SrcObject->TransientInnerObjectPostInit->TestValue = 200;
+			SrcObject->StructWithInnerObjects.InnerObject->TestValue = 200;
+			SrcObject->OptionalInnerObject.GetValue()->TestValue = 200;
+			for (USubobjectInstancingTestObject* InnerObject : SrcObject->InnerObjectArray)
+			{
+				InnerObject->TestValue = 200;
+			}
+
+			SrcObject->InnerObjectWithDirectlyNestedObject->TestValue = 200;
+			SrcObject->InnerObjectWithDirectlyNestedObject->InnerObject->TestValue = 200;
+
+			SrcObject->InnerObjectWithIndirectlyNestedObject->TestValue = 200;
+			SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->TestValue = 200;
+			SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue = 200;
+
+			// Simulate a deferred edit-time instancing event along with a value override for editinline tests
+			SrcObject->DuplicateTransientEditTimeInnerObject = NewObject<USubobjectInstancingTestObject>(SrcObject, GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, DuplicateTransientEditTimeInnerObject), SrcObject->GetMaskedFlags(RF_PropagateToSubObjects));
+			SrcObject->DuplicateTransientEditTimeInnerObject->TestValue = 200;
+
+			// Note: Using PIE mode for duplication as low level test runners do not configure UPS at boot time and normal mode requires it.
+			FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(SrcObject, GetTransientPackage());
+			Params.PortFlags = PPF_DuplicateForPIE;
+
+			USubobjectInstancingTestOuterObject* DstObject = CastChecked<USubobjectInstancingTestOuterObject>(StaticDuplicateObjectEx(Params));
+
+			CHECK(DstObject->SelfRef == DstObject);
+			CHECK(DstObject->NullObject == nullptr);
+
+			CHECK(DstObject->InnerObject != nullptr);
+			CHECK(DstObject->InnerObject->IsInOuter(DstObject));
+			CHECK(SrcObject->InnerObject != DstObject->InnerObject);
+			CHECK(SrcObject->InnerObject->TestValue == DstObject->InnerObject->TestValue);
+
+			CHECK(DstObject->SharedObject != nullptr);
+			CHECK(DstObject->SharedObject->IsInOuter(DstObject));
+			CHECK(SrcObject->SharedObject != DstObject->SharedObject);
+			CHECK(SrcObject->SharedObject->TestValue == DstObject->SharedObject->TestValue);
+
+			CHECK(DstObject->ExternalObject != nullptr);
+			CHECK_FALSE(DstObject->ExternalObject->IsInOuter(DstObject));
+			CHECK(SrcObject->ExternalObject == DstObject->ExternalObject);
+
+			CHECK(DstObject->TransientInnerObject != nullptr);
+			CHECK(DstObject->TransientInnerObject->IsInOuter(DstObject));
+			CHECK(DstObject->TransientInnerObject != SrcObject->TransientInnerObject);
+			CHECK(DstObject->TransientInnerObject->TestValue == SrcObject->TransientInnerObject->TestValue);
+
+			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew != nullptr);
+			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew->IsInOuter(DstObject));
+			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew != SrcObject->DuplicateTransientInnerObjectUsingNew);
+			// Note: DuplicateTransient will not prevent a default subobject from being serialized after UE-22874
+			// The expected result here would be that TestValue does not receive the override value from the source
+			// A workaround that's widely in use is to construct non-default only and not rely on subobject instancing
+			// @todo - This is likely a bug that needs fixing, but it will break backcompat - this ensures that for now
+			CHECK(SrcObject->DuplicateTransientInnerObjectUsingNew->IsDefaultSubobject());
+			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew->TestValue == SrcObject->DuplicateTransientInnerObjectUsingNew->TestValue);
+
+			// By contrast, DuplicateTransient correctly affects a property that has no default-constructed archetype
+			// The expected result is the duplicatetransient reference will not be duplicated and thus is not serialized
+			CHECK(SrcObject->DuplicateTransientEditTimeInnerObject != nullptr);
+			CHECK_FALSE(SrcObject->DuplicateTransientEditTimeInnerObject->IsDefaultSubobject());
+			CHECK_FALSE(DstObject->DuplicateTransientEditTimeInnerObject != nullptr);
+
+			CHECK(DstObject->LocalOnlyInnerObject != nullptr);
+			CHECK(DstObject->LocalOnlyInnerObject->IsInOuter(DstObject));
+			CHECK(DstObject->LocalOnlyInnerObject != SrcObject->LocalOnlyInnerObject);
+			CHECK(DstObject->LocalOnlyInnerObject->TestValue == SrcObject->LocalOnlyInnerObject->TestValue);
+
+			CHECK(DstObject->InnerObjectFromType != nullptr);
+			CHECK(DstObject->InnerObjectFromType->IsInOuter(DstObject));
+			CHECK(DstObject->InnerObjectFromType != SrcObject->LocalOnlyInnerObject);
+			CHECK(DstObject->InnerObjectFromType->TestValue == SrcObject->InnerObjectFromType->TestValue);
+
+			CHECK(DstObject->InnerObjectUsingNew != nullptr);
+			CHECK(DstObject->InnerObjectUsingNew->IsInOuter(DstObject));
+			CHECK(DstObject->InnerObjectUsingNew != SrcObject->InnerObjectUsingNew);
+			CHECK(DstObject->InnerObjectUsingNew->TestValue == SrcObject->InnerObjectUsingNew->TestValue);
+
+			CHECK(DstObject->TransientInnerObjectFromType != nullptr);
+			CHECK(DstObject->TransientInnerObjectFromType->IsInOuter(DstObject));
+			CHECK(DstObject->TransientInnerObjectFromType != SrcObject->TransientInnerObjectFromType);
+			CHECK(DstObject->TransientInnerObjectFromType->TestValue == SrcObject->TransientInnerObjectFromType->TestValue);
+
+			CHECK(DstObject->TransientInnerObjectUsingNew != nullptr);
+			CHECK(DstObject->TransientInnerObjectUsingNew->IsInOuter(DstObject));
+			CHECK(DstObject->TransientInnerObjectUsingNew != SrcObject->TransientInnerObjectUsingNew);
+			CHECK(DstObject->TransientInnerObjectUsingNew->TestValue == SrcObject->TransientInnerObjectUsingNew->TestValue);
+
+			CHECK(DstObject->InnerObjectPostInit != nullptr);
+			CHECK(DstObject->InnerObjectPostInit->IsInOuter(DstObject));
+			CHECK(DstObject->InnerObjectPostInit != SrcObject->InnerObjectPostInit);
+			CHECK(DstObject->InnerObjectPostInit->TestValue == SrcObject->InnerObjectPostInit->TestValue);
+
+			CHECK(DstObject->TransientInnerObjectPostInit != nullptr);
+			CHECK(DstObject->TransientInnerObjectPostInit->IsInOuter(DstObject));
+			CHECK(DstObject->TransientInnerObjectPostInit != SrcObject->TransientInnerObjectPostInit);
+			CHECK(DstObject->TransientInnerObjectPostInit->TestValue == SrcObject->TransientInnerObjectPostInit->TestValue);
+
+			CHECK(DstObject->StructWithInnerObjects.InnerObject != nullptr);
+			CHECK(DstObject->StructWithInnerObjects.InnerObject->IsInOuter(DstObject));
+			CHECK(DstObject->StructWithInnerObjects.InnerObject != SrcObject->StructWithInnerObjects.InnerObject);
+			CHECK(DstObject->StructWithInnerObjects.InnerObject->TestValue == SrcObject->StructWithInnerObjects.InnerObject->TestValue);
+
+			CHECK(DstObject->OptionalInnerObject.IsSet());
+			CHECK(DstObject->OptionalInnerObject.GetValue() != nullptr);
+			CHECK(DstObject->OptionalInnerObject.GetValue()->IsInOuter(DstObject));
+			CHECK(DstObject->OptionalInnerObject.GetValue() != SrcObject->OptionalInnerObject.GetValue());
+			CHECK(DstObject->OptionalInnerObject.GetValue()->TestValue == SrcObject->OptionalInnerObject.GetValue()->TestValue);
+
+			CHECK_FALSE(DstObject->InnerObjectArray.IsEmpty());
+			CHECK(DstObject->InnerObjectArray.Num() == SrcObject->InnerObjectArray.Num());
+			for (int32 ArrayIdx = 0; ArrayIdx < DstObject->InnerObjectArray.Num(); ++ArrayIdx)
+			{
+				CHECK(DstObject->InnerObjectArray[ArrayIdx] != nullptr);
+				CHECK(DstObject->InnerObjectArray[ArrayIdx]->IsInOuter(DstObject));
+				CHECK(DstObject->InnerObjectArray[ArrayIdx] != SrcObject->InnerObjectArray[ArrayIdx]);
+				CHECK(DstObject->InnerObjectArray[ArrayIdx]->TestValue == SrcObject->InnerObjectArray[ArrayIdx]->TestValue);
+			}
+
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject != nullptr);
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->IsInOuter(DstObject));
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject != SrcObject->InnerObjectWithDirectlyNestedObject);
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->TestValue == SrcObject->InnerObjectWithDirectlyNestedObject->TestValue);
+
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject != nullptr);
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject->IsInOuter(DstObject->InnerObjectWithDirectlyNestedObject));
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject != SrcObject->InnerObjectWithDirectlyNestedObject->InnerObject);
+			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject->TestValue == SrcObject->InnerObjectWithDirectlyNestedObject->InnerObject->TestValue);
+
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject != nullptr);
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->IsInOuter(DstObject));
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject != SrcObject->InnerObjectWithIndirectlyNestedObject);
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->TestValue == SrcObject->InnerObjectWithIndirectlyNestedObject->TestValue);
+
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject != nullptr);
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->IsInOuter(DstObject->InnerObjectWithIndirectlyNestedObject));
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject != SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject);
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->TestValue == SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->TestValue);
+
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject != nullptr);
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->IsInOuter(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject));
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject != SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject);
+			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue == SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue);
+		}
+
 		SECTION("Template-based construction with an uninstanced reference to class default subobject")
 		{
 			// An outer object export with an instanced object property that still references the *class default*
@@ -3146,638 +3288,6 @@ namespace SubobjectInstancingTest::Private
 		}
 	}
 
-	void RunSubobjectInstancingTests_Duplication(UClass* InstancingTestClass)
-	{
-		SECTION("StaticDuplicateObject() instancing")
-		{
-			USubobjectInstancingTestOuterObject* SrcObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
-
-			SrcObject->InnerObject->TestValue = 200;
-			SrcObject->SharedObject->TestValue = 200;
-			SrcObject->TransientInnerObject->TestValue = 200;
-			SrcObject->LocalOnlyInnerObject->TestValue = 200;
-			SrcObject->InnerObjectFromType->TestValue = 200;
-			SrcObject->InnerObjectUsingNew->TestValue = 200;
-			SrcObject->TransientInnerObjectUsingNew->TestValue = 200;
-			SrcObject->DuplicateTransientInnerObjectUsingNew->TestValue = 200;
-			SrcObject->InnerObjectPostInit->TestValue = 200;
-			SrcObject->TransientInnerObjectPostInit->TestValue = 200;
-			SrcObject->StructWithInnerObjects.InnerObject->TestValue = 200;
-			SrcObject->OptionalInnerObject.GetValue()->TestValue = 200;
-			for (USubobjectInstancingTestObject* InnerObject : SrcObject->InnerObjectArray)
-			{
-				InnerObject->TestValue = 200;
-			}
-
-			SrcObject->InnerObjectWithDirectlyNestedObject->TestValue = 200;
-			SrcObject->InnerObjectWithDirectlyNestedObject->InnerObject->TestValue = 200;
-
-			SrcObject->InnerObjectWithIndirectlyNestedObject->TestValue = 200;
-			SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->TestValue = 200;
-			SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue = 200;
-
-			// Simulate a deferred edit-time instancing event along with a value override for editinline tests
-			SrcObject->DuplicateTransientEditTimeInnerObject = NewObject<USubobjectInstancingTestObject>(SrcObject, GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, DuplicateTransientEditTimeInnerObject), SrcObject->GetMaskedFlags(RF_PropagateToSubObjects));
-			SrcObject->DuplicateTransientEditTimeInnerObject->TestValue = 200;
-
-			// Note: Using PIE mode for duplication as low level test runners do not configure UPS at boot time and normal mode requires it.
-			FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(SrcObject, GetTransientPackage());
-			Params.PortFlags = PPF_DuplicateForPIE;
-
-			USubobjectInstancingTestOuterObject* DstObject = CastChecked<USubobjectInstancingTestOuterObject>(StaticDuplicateObjectEx(Params));
-
-			CHECK(DstObject->SelfRef == DstObject);
-			CHECK(DstObject->NullObject == nullptr);
-
-			CHECK(DstObject->InnerObject != nullptr);
-			CHECK(DstObject->InnerObject->IsInOuter(DstObject));
-			CHECK(SrcObject->InnerObject != DstObject->InnerObject);
-			CHECK(SrcObject->InnerObject->TestValue == DstObject->InnerObject->TestValue);
-
-			CHECK(DstObject->SharedObject != nullptr);
-			CHECK(DstObject->SharedObject->IsInOuter(DstObject));
-			CHECK(SrcObject->SharedObject != DstObject->SharedObject);
-			CHECK(SrcObject->SharedObject->TestValue == DstObject->SharedObject->TestValue);
-
-			CHECK(DstObject->ExternalObject != nullptr);
-			CHECK_FALSE(DstObject->ExternalObject->IsInOuter(DstObject));
-			CHECK(SrcObject->ExternalObject == DstObject->ExternalObject);
-
-			CHECK(DstObject->TransientInnerObject != nullptr);
-			CHECK(DstObject->TransientInnerObject->IsInOuter(DstObject));
-			CHECK(DstObject->TransientInnerObject != SrcObject->TransientInnerObject);
-			CHECK(DstObject->TransientInnerObject->TestValue == SrcObject->TransientInnerObject->TestValue);
-
-			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew != nullptr);
-			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew->IsInOuter(DstObject));
-			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew != SrcObject->DuplicateTransientInnerObjectUsingNew);
-			// Note: DuplicateTransient will not prevent a default subobject from being serialized after UE-22874
-			// The expected result here would be that TestValue does not receive the override value from the source
-			// A workaround that's widely in use is to construct non-default only and not rely on subobject instancing
-			// @todo - This is likely a bug that needs fixing, but it will break backcompat - this ensures that for now
-			CHECK(SrcObject->DuplicateTransientInnerObjectUsingNew->IsDefaultSubobject());
-			CHECK(DstObject->DuplicateTransientInnerObjectUsingNew->TestValue == SrcObject->DuplicateTransientInnerObjectUsingNew->TestValue);
-
-			// By contrast, DuplicateTransient correctly affects a property that has no default-constructed archetype
-			// The expected result is the duplicatetransient reference will not be duplicated and thus is not serialized
-			CHECK(SrcObject->DuplicateTransientEditTimeInnerObject != nullptr);
-			CHECK_FALSE(SrcObject->DuplicateTransientEditTimeInnerObject->IsDefaultSubobject());
-			CHECK_FALSE(DstObject->DuplicateTransientEditTimeInnerObject != nullptr);
-
-			CHECK(DstObject->LocalOnlyInnerObject != nullptr);
-			CHECK(DstObject->LocalOnlyInnerObject->IsInOuter(DstObject));
-			CHECK(DstObject->LocalOnlyInnerObject != SrcObject->LocalOnlyInnerObject);
-			CHECK(DstObject->LocalOnlyInnerObject->TestValue == SrcObject->LocalOnlyInnerObject->TestValue);
-
-			CHECK(DstObject->InnerObjectFromType != nullptr);
-			CHECK(DstObject->InnerObjectFromType->IsInOuter(DstObject));
-			CHECK(DstObject->InnerObjectFromType != SrcObject->LocalOnlyInnerObject);
-			CHECK(DstObject->InnerObjectFromType->TestValue == SrcObject->InnerObjectFromType->TestValue);
-
-			CHECK(DstObject->InnerObjectUsingNew != nullptr);
-			CHECK(DstObject->InnerObjectUsingNew->IsInOuter(DstObject));
-			CHECK(DstObject->InnerObjectUsingNew != SrcObject->InnerObjectUsingNew);
-			CHECK(DstObject->InnerObjectUsingNew->TestValue == SrcObject->InnerObjectUsingNew->TestValue);
-
-			CHECK(DstObject->TransientInnerObjectFromType != nullptr);
-			CHECK(DstObject->TransientInnerObjectFromType->IsInOuter(DstObject));
-			CHECK(DstObject->TransientInnerObjectFromType != SrcObject->TransientInnerObjectFromType);
-			CHECK(DstObject->TransientInnerObjectFromType->TestValue == SrcObject->TransientInnerObjectFromType->TestValue);
-
-			CHECK(DstObject->TransientInnerObjectUsingNew != nullptr);
-			CHECK(DstObject->TransientInnerObjectUsingNew->IsInOuter(DstObject));
-			CHECK(DstObject->TransientInnerObjectUsingNew != SrcObject->TransientInnerObjectUsingNew);
-			CHECK(DstObject->TransientInnerObjectUsingNew->TestValue == SrcObject->TransientInnerObjectUsingNew->TestValue);
-
-			CHECK(DstObject->InnerObjectPostInit != nullptr);
-			CHECK(DstObject->InnerObjectPostInit->IsInOuter(DstObject));
-			CHECK(DstObject->InnerObjectPostInit != SrcObject->InnerObjectPostInit);
-			CHECK(DstObject->InnerObjectPostInit->TestValue == SrcObject->InnerObjectPostInit->TestValue);
-
-			CHECK(DstObject->TransientInnerObjectPostInit != nullptr);
-			CHECK(DstObject->TransientInnerObjectPostInit->IsInOuter(DstObject));
-			CHECK(DstObject->TransientInnerObjectPostInit != SrcObject->TransientInnerObjectPostInit);
-			CHECK(DstObject->TransientInnerObjectPostInit->TestValue == SrcObject->TransientInnerObjectPostInit->TestValue);
-
-			CHECK(DstObject->StructWithInnerObjects.InnerObject != nullptr);
-			CHECK(DstObject->StructWithInnerObjects.InnerObject->IsInOuter(DstObject));
-			CHECK(DstObject->StructWithInnerObjects.InnerObject != SrcObject->StructWithInnerObjects.InnerObject);
-			CHECK(DstObject->StructWithInnerObjects.InnerObject->TestValue == SrcObject->StructWithInnerObjects.InnerObject->TestValue);
-
-			CHECK(DstObject->OptionalInnerObject.IsSet());
-			CHECK(DstObject->OptionalInnerObject.GetValue() != nullptr);
-			CHECK(DstObject->OptionalInnerObject.GetValue()->IsInOuter(DstObject));
-			CHECK(DstObject->OptionalInnerObject.GetValue() != SrcObject->OptionalInnerObject.GetValue());
-			CHECK(DstObject->OptionalInnerObject.GetValue()->TestValue == SrcObject->OptionalInnerObject.GetValue()->TestValue);
-
-			CHECK_FALSE(DstObject->InnerObjectArray.IsEmpty());
-			CHECK(DstObject->InnerObjectArray.Num() == SrcObject->InnerObjectArray.Num());
-			for (int32 ArrayIdx = 0; ArrayIdx < DstObject->InnerObjectArray.Num(); ++ArrayIdx)
-			{
-				CHECK(DstObject->InnerObjectArray[ArrayIdx] != nullptr);
-				CHECK(DstObject->InnerObjectArray[ArrayIdx]->IsInOuter(DstObject));
-				CHECK(DstObject->InnerObjectArray[ArrayIdx] != SrcObject->InnerObjectArray[ArrayIdx]);
-				CHECK(DstObject->InnerObjectArray[ArrayIdx]->TestValue == SrcObject->InnerObjectArray[ArrayIdx]->TestValue);
-			}
-
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject != nullptr);
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->IsInOuter(DstObject));
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject != SrcObject->InnerObjectWithDirectlyNestedObject);
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->TestValue == SrcObject->InnerObjectWithDirectlyNestedObject->TestValue);
-
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject != nullptr);
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject->IsInOuter(DstObject->InnerObjectWithDirectlyNestedObject));
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject != SrcObject->InnerObjectWithDirectlyNestedObject->InnerObject);
-			CHECK(DstObject->InnerObjectWithDirectlyNestedObject->InnerObject->TestValue == SrcObject->InnerObjectWithDirectlyNestedObject->InnerObject->TestValue);
-
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject != nullptr);
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->IsInOuter(DstObject));
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject != SrcObject->InnerObjectWithIndirectlyNestedObject);
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->TestValue == SrcObject->InnerObjectWithIndirectlyNestedObject->TestValue);
-
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject != nullptr);
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->IsInOuter(DstObject->InnerObjectWithIndirectlyNestedObject));
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject != SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject);
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->TestValue == SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->TestValue);
-
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject != nullptr);
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->IsInOuter(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject));
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject != SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject);
-			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue == SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue);
-		}
-
-		// A reference to a subobject archetype rooted in an unrelated object graph cannot serve as the owner's default basis for
-		// the property. Templates are treated as immutable, so leaving the reference in place would have every owner sharing one
-		// object at runtime. This test is ensuring that instancing will duplicate the referenced template into the owner's graph.
-		SECTION("Uninstanced reference to a subobject archetype owned by another package")
-		{
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("ForeignTemplate"));
-
-			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
-			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
-
-			// Duplicating the reference warns that the fixup ran. That is the behavior under test here, so keep the warning
-			// out of the log, where anything scraping test output would otherwise read it as a failure.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-
-			// The owner ends up with its own copy of the same type, rather than continuing to alias the foreign template.
-			REQUIRE(NewValue != nullptr);
-			CHECK(NewValue != ForeignTemplate);
-			CHECK(NewValue->GetOuter() == OwnerObject);
-			CHECK(NewValue->GetClass() == ForeignTemplate->GetClass());
-		}
-
-		// A template living in the owner's own package is assumed to be part of the same authored graph - a prefab referencing its
-		// own sub-templates, for example - rather than a foreign alias. Those should be left alone.
-		SECTION("Uninstanced reference to a subobject archetype owned by the same package")
-		{
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SamePackageTemplate"));
-
-			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
-			REQUIRE(ForeignTemplate->GetPackage() == OwnerObject->GetPackage());
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None) == ForeignTemplate);
-		}
-
-		// A template that already lives under the owner is by definition not foreign to it, so there is nothing to duplicate.
-		// Note that several of the predicate's gates independently reject this shape - the containment exemption, the
-		// free-standing template check, and the same-package check all catch it - so this covers the outcome rather than
-		// pinning down which gate produced it.
-		SECTION("Uninstanced reference to a subobject already owned by the instancing owner")
-		{
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-
-			// RF_ArchetypeObject alone does not make a template: IsTemplateForSubobjects() walks the outer chain for
-			// RF_ClassDefaultObject/RF_DefaultSubObject/RF_InheritableComponentTemplate, and a plain instance outer carries
-			// none of them. RF_DefaultSubObject keeps the value from being rejected on the template check before any of the
-			// gates that actually concern an owned value are reached.
-			UObject* OwnedValue = NewObject<USubobjectInstancingTestObject>(OwnerObject, TEXT("OwnedValue"), RF_Public | RF_ArchetypeObject | RF_DefaultSubObject);
-			REQUIRE(OwnedValue->IsTemplateForSubobjects());
-			REQUIRE(OwnedValue->IsIn(OwnerObject));
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			CHECK(InstanceGraph.InstancePropertyValue(nullptr, OwnedValue, OwnerObject, EInstancePropertyValueFlags::None) == OwnedValue);
-		}
-
-		// Only archetypes are in scope. A reference to a live instance is an ordinary cross-object reference, not a shared template,
-		// so duplicating it would change meaning rather than preserve it.
-		SECTION("Uninstanced reference to a non-template value")
-		{
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* InstanceValue = NewObject<USubobjectInstancingTestObject>(GetTransientPackage(), TEXT("NonTemplateValue"), RF_Public);
-
-			REQUIRE(!InstanceValue->IsTemplateForSubobjects());
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			CHECK(InstanceGraph.InstancePropertyValue(nullptr, InstanceValue, OwnerObject, EInstancePropertyValueFlags::None) == InstanceValue);
-		}
-
-		// The fixup repairs what is already on disk, so it is confined to the load path. Construction and duplication build their
-		// references deliberately and must not be rewritten underneath the caller.
-		SECTION("Uninstanced reference to a subobject archetype outside of a loading scope")
-		{
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("NotLoadingTemplate"));
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-
-			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None) == ForeignTemplate);
-		}
-
-		// DoNotCreateNewInstance is the caller stating that no new objects may be constructed on this path, which the fixup has to
-		// honor even though the reference does qualify as foreign.
-		SECTION("Uninstanced reference to a subobject archetype with instancing suppressed")
-		{
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SuppressedTemplate"));
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::DoNotCreateNewInstance) == ForeignTemplate);
-		}
-
-		// Several properties on the same owner can reference one foreign template. A reference to a foreign template is not a
-		// shared reference, since it is not allowed to be one, so each reference is repaired with its own copy.
-		SECTION("Repeated uninstanced references to the same subobject archetype")
-		{
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SharedTemplate"));
-
-			// Both calls warn that the fixup ran, so keep those out of the log for the same reason as above.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			UObject* FirstValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-			UObject* SecondValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-
-			REQUIRE(FirstValue != nullptr);
-			REQUIRE(SecondValue != nullptr);
-			CHECK(FirstValue != ForeignTemplate);
-			CHECK(SecondValue != ForeignTemplate);
-			CHECK(FirstValue != SecondValue);
-			CHECK(FirstValue->IsIn(OwnerObject));
-			CHECK(SecondValue->IsIn(OwnerObject));
-		}
-
-		// Example use case - a transient property is not serialized, so at load time it still holds the initialized value,
-		// which is a reference to a (foreign) archetype owned by a CDO. This reference is valid, however, and should be
-		// instanced normally, because it is reachable from the owner's archetype chain, which is a condition for bypass.
-		SECTION("Uninstanced reference to a class default subobject reachable from the owner's archetype chain")
-		{
-			// The class default data case in InstancePropertyValue() only runs for owners that opt into dynamic subobject
-			// instancing, so the owner has to be one regardless of which class this pass is exercising - otherwise the
-			// branch under test is never reached and the assertions below pass without meaning anything.
-			UClass* LocalClass = FSubobjectInstancingTestUtils::CreateDynamicallyInstancedTestClass(USubobjectInstancingTestOuterObject::StaticClass());
-			REQUIRE(LocalClass != nullptr);
-			REQUIRE(LocalClass->ShouldUseDynamicSubobjectInstancing());
-
-			UObject* LocalClassDefaults = LocalClass->GetDefaultObject();
-			REQUIRE(LocalClassDefaults != nullptr);
-
-			UObject* DefaultBasis = NewObject<USubobjectInstancingTestObject>(LocalClassDefaults, TEXT("DefaultBasis"), RF_Public | RF_ArchetypeObject);
-			UObject* TransientDefault = NewObject<USubobjectInstancingTestObject>(LocalClassDefaults, TEXT("TransientDefault"), RF_Public | RF_ArchetypeObject);
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), LocalClass, NAME_None, RF_Public);
-
-			// Both values hang off the class defaults, which is also what the owner's archetype resolves to - that is the
-			// shape the class default data case in InstancePropertyValue() keys on.
-			REQUIRE(TransientDefault->IsTemplateForSubobjects());
-			REQUIRE(TransientDefault->GetOuter() == LocalClassDefaults);
-			REQUIRE(DefaultBasis->GetOuter() == LocalClassDefaults);
-			REQUIRE(OwnerObject->GetArchetype() == LocalClassDefaults);
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			UObject* NewValue = InstanceGraph.InstancePropertyValue(DefaultBasis, TransientDefault, OwnerObject, EInstancePropertyValueFlags::None);
-
-			REQUIRE(NewValue != nullptr);
-
-			// Normal instancing constructs this value from the default basis, so it resolves to that basis as its archetype. Had the
-			// fixup run instead, its copy of the current value would have taken a unique name and resolved to the class CDO.
-			CHECK(NewValue->GetArchetype() == DefaultBasis);
-
-			// Leaving the fixup out of the way is only half of it - the value still has to end up instanced rather than
-			// aliasing the archetype the class default data pointed at.
-			CHECK(NewValue != TransientDefault);
-			CHECK(NewValue->IsIn(OwnerObject));
-		}
-
-		// The duplicate has to end up with the same flags an instanced subobject would have been constructed with: the owner's
-		// propagated flags are set on it, and a transient template stays transient so that duplicating it cannot produce
-		// something that gets saved. Flags the owner does not propagate are not carried over from the template.
-		SECTION("Uninstanced reference duplicated into an owner is flagged like an instanced subobject")
-		{
-			// Both cases below duplicate, and duplicating warns. Keep those out of the log for the same reason as above.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass());
-			REQUIRE(TemplateClass != nullptr);
-
-			// An RF_Transient owner has to impose transience on the duplicate even though the template is not transient.
-			{
-				USubobjectInstancingTestOuterObject* TransientOwner = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public | RF_Transient);
-				UObject* PersistentTemplate = NewObject<USubobjectInstancingTestObject>(TemplateClass->GetDefaultObject(), TEXT("PersistentTemplate"), RF_Public | RF_ArchetypeObject);
-				REQUIRE(!PersistentTemplate->HasAnyFlags(RF_Transient));
-
-				FObjectInstancingGraph InstanceGraph;
-				InstanceGraph.SetDestinationRoot(TransientOwner);
-				InstanceGraph.SetLoadingObject(true);
-
-				UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, PersistentTemplate, TransientOwner, EInstancePropertyValueFlags::None);
-				REQUIRE(NewValue != nullptr);
-				REQUIRE(NewValue != PersistentTemplate);
-
-				CHECK(NewValue->HasAnyFlags(RF_Transient));
-				CHECK(NewValue->HasAnyFlags(RF_Public));
-			}
-
-			// A transient template must not lose its transience by being duplicated under an owner that is saved.
-			{
-				USubobjectInstancingTestOuterObject* PersistentOwner = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-				UObject* TransientTemplate = NewObject<USubobjectInstancingTestObject>(TemplateClass->GetDefaultObject(), TEXT("TransientTemplate"), RF_Public | RF_ArchetypeObject | RF_Transient);
-				REQUIRE(!PersistentOwner->HasAnyFlags(RF_Transient));
-
-				FObjectInstancingGraph InstanceGraph;
-				InstanceGraph.SetDestinationRoot(PersistentOwner);
-				InstanceGraph.SetLoadingObject(true);
-
-				UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, TransientTemplate, PersistentOwner, EInstancePropertyValueFlags::None);
-				REQUIRE(NewValue != nullptr);
-				REQUIRE(NewValue != TransientTemplate);
-
-				CHECK(NewValue->HasAnyFlags(RF_Transient));
-
-				// The owner is not an archetype, so it does not propagate RF_ArchetypeObject and the template's copy of it
-				// must not leak through: the duplicate is an instance under the owner, not a template in its own right.
-				CHECK(!NewValue->HasAnyFlags(RF_ArchetypeObject));
-			}
-		}
-
-		// Duplicating a template copies everything under it. A second property referencing one of those nested templates is
-		// repaired with its own copy rather than resolving into the parent's duplicate. Neither reference was allowed to be shared
-		// in the first place, so no identity is lost, and both copies carry the nested template's data.
-		SECTION("Uninstanced reference to a nested subobject of an already-duplicated template")
-		{
-			// Both calls duplicate, and duplicating warns. Keep those out of the log for the same reason as above.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-
-			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestDirectlyNestedObject::StaticClass());
-			REQUIRE(TemplateClass != nullptr);
-			USubobjectInstancingTestDirectlyNestedObject* ForeignTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(TemplateClass->GetDefaultObject(), TEXT("NestingTemplate"), RF_Public | RF_ArchetypeObject);
-			USubobjectInstancingTestObject* NestedTemplate = NewObject<USubobjectInstancingTestObject>(ForeignTemplate, TEXT("NestedTemplate"), RF_Public | RF_ArchetypeObject);
-
-			// Duplication is serialization based, so the nested object is only carried across if something actually
-			// references it. Hanging it off the outer alone is not enough.
-			ForeignTemplate->InnerObject = NestedTemplate;
-
-			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
-			REQUIRE(NestedTemplate->IsTemplateForSubobjects());
-			REQUIRE(NestedTemplate->IsIn(ForeignTemplate));
-			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			// The root template duplicates, and StaticDuplicateObject copies everything under it, so the duplicate
-			// carries its own nested copy.
-			UObject* DuplicatedRoot = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-			REQUIRE(DuplicatedRoot != nullptr);
-			REQUIRE(DuplicatedRoot != ForeignTemplate);
-
-			UObject* NestedCopy = StaticFindObjectFast(UObject::StaticClass(), DuplicatedRoot, TEXT("NestedTemplate"));
-			REQUIRE(NestedCopy != nullptr);
-			REQUIRE(NestedCopy != NestedTemplate);
-
-			// A second property referencing the nested template gets its own copy, directly under the owner.
-			UObject* NestedValue = InstanceGraph.InstancePropertyValue(nullptr, NestedTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-			REQUIRE(NestedValue != nullptr);
-			CHECK(NestedValue != NestedTemplate);
-			CHECK(NestedValue != NestedCopy);
-			CHECK(NestedValue->GetOuter() == OwnerObject);
-		}
-
-		// Companion to the case above, for a foreign template whose name collides with a basis on the owner's archetype. The
-		// duplicate takes a unique name, which leaves the basis and its slot alone. That matters because a property that was never
-		// overridden still refers to the basis directly and has to instance from it, rather than adopt our copy of an unrelated
-		// template that merely shares its name.
-		SECTION("Duplicate leaves the basis slot alone")
-		{
-			// Duplicating warns. Keep that out of the log as above.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* OwnerArchetype = OwnerObject->GetArchetype();
-			REQUIRE(OwnerArchetype != nullptr);
-
-			// The basis lives under the owner's archetype and shares a name with the foreign value, so the duplicate has a slot
-			// it could collide with. It carries a same-named child too, so the keying of nested copies is observable. The shared
-			// name is generated rather than fixed: for the native pass the archetype is the class CDO, which outlives this section.
-			const FName SlotName = MakeUniqueObjectName(OwnerArchetype, USubobjectInstancingTestDirectlyNestedObject::StaticClass(), TEXT("SlotName"));
-			USubobjectInstancingTestDirectlyNestedObject* SubObjectTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(OwnerArchetype, SlotName, RF_Public | RF_ArchetypeObject);
-			USubobjectInstancingTestObject* BasisNested = NewObject<USubobjectInstancingTestObject>(SubObjectTemplate, TEXT("NestedTemplate"), RF_Public | RF_ArchetypeObject);
-			SubObjectTemplate->InnerObject = BasisNested;
-
-			// Clean the basis off the archetype so it does not persist through remaining tests - for the native pass that
-			// archetype is a CDO shared by every section in this file.
-			ON_SCOPE_EXIT
-			{
-				SubObjectTemplate->InnerObject = nullptr;
-				SubObjectTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-			};
-
-			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestDirectlyNestedObject::StaticClass());
-			REQUIRE(TemplateClass != nullptr);
-			USubobjectInstancingTestDirectlyNestedObject* ForeignTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(TemplateClass->GetDefaultObject(), SlotName, RF_Public | RF_ArchetypeObject);
-			USubobjectInstancingTestObject* ForeignNested = NewObject<USubobjectInstancingTestObject>(ForeignTemplate, TEXT("NestedTemplate"), RF_Public | RF_ArchetypeObject);
-			ForeignTemplate->InnerObject = ForeignNested;
-
-			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
-			REQUIRE(ForeignTemplate->GetFName() == SubObjectTemplate->GetFName());
-			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			UObject* DuplicatedRoot = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-			REQUIRE(DuplicatedRoot != nullptr);
-			REQUIRE(DuplicatedRoot != ForeignTemplate);
-
-			// The duplicate does not take the basis name, so it does not resolve to the basis as its archetype.
-			CHECK(DuplicatedRoot->GetFName() != SlotName);
-			CHECK(DuplicatedRoot->GetArchetype() != SubObjectTemplate);
-
-			// It carries its own copy of the foreign template's child, not the basis's.
-			UObject* NestedCopy = StaticFindObjectFast(UObject::StaticClass(), DuplicatedRoot, TEXT("NestedTemplate"));
-			REQUIRE(NestedCopy != nullptr);
-			CHECK(NestedCopy != ForeignNested);
-			CHECK(NestedCopy != BasisNested);
-
-			// A property that was never overridden still holds the basis, so it has to instance from that basis rather than resolve
-			// to the duplicate. Paired with the section below, this also shows the outcome does not depend on instancing order.
-			UObject* BasisValue = InstanceGraph.InstancePropertyValue(SubObjectTemplate, SubObjectTemplate, OwnerObject, EInstancePropertyValueFlags::CausesInstancing);
-			REQUIRE(BasisValue != nullptr);
-			CHECK(BasisValue != DuplicatedRoot);
-			CHECK(BasisValue->GetFName() == SlotName);
-			CHECK(BasisValue->GetArchetype() == SubObjectTemplate);
-
-			// A second reference to the same foreign template gets its own copy, which also stays clear of the basis name.
-			UObject* SecondRoot = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-			REQUIRE(SecondRoot != nullptr);
-			CHECK(SecondRoot != DuplicatedRoot);
-			CHECK(SecondRoot->GetFName() != SlotName);
-			CHECK(StaticFindObjectFast(UObject::StaticClass(), OwnerObject, SlotName) == BasisValue);
-		}
-
-		// The reverse order of the case above: the basis is instanced for the owner before the foreign reference is duplicated.
-		// The outcome has to be the same either way - the duplicate takes a unique name and the basis instance is left alone.
-		SECTION("Duplicate does not take the basis name from an instance already made from it")
-		{
-			// Duplicating warns. Keep that out of the log as above.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			UObject* OwnerArchetype = OwnerObject->GetArchetype();
-			REQUIRE(OwnerArchetype != nullptr);
-
-			// As above, the shared name is generated because the archetype may be a class CDO that outlives this section.
-			const FName SlotName = MakeUniqueObjectName(OwnerArchetype, USubobjectInstancingTestDirectlyNestedObject::StaticClass(), TEXT("BasisFirstSlot"));
-			USubobjectInstancingTestDirectlyNestedObject* SubObjectTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(OwnerArchetype, SlotName, RF_Public | RF_ArchetypeObject);
-			ON_SCOPE_EXIT
-			{
-				SubObjectTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-			};
-
-			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestDirectlyNestedObject::StaticClass());
-			REQUIRE(TemplateClass != nullptr);
-			USubobjectInstancingTestDirectlyNestedObject* ForeignTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(TemplateClass->GetDefaultObject(), SlotName, RF_Public | RF_ArchetypeObject);
-			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
-			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerObject);
-			InstanceGraph.SetLoadingObject(true);
-
-			// The property that was never overridden is instanced first, so the basis name is taken by a real instance of it.
-			UObject* BasisValue = InstanceGraph.InstancePropertyValue(SubObjectTemplate, SubObjectTemplate, OwnerObject, EInstancePropertyValueFlags::CausesInstancing);
-			REQUIRE(BasisValue != nullptr);
-			REQUIRE(BasisValue->GetFName() == SlotName);
-			REQUIRE(BasisValue->GetArchetype() == SubObjectTemplate);
-
-			// The foreign reference is then duplicated under a unique name, leaving the basis instance in place.
-			UObject* DuplicatedRoot = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
-			REQUIRE(DuplicatedRoot != nullptr);
-			REQUIRE(DuplicatedRoot != ForeignTemplate);
-			CHECK(DuplicatedRoot != BasisValue);
-			CHECK(DuplicatedRoot->GetFName() != SlotName);
-			CHECK(DuplicatedRoot->IsIn(OwnerObject));
-
-			// The instance made from the basis still holds its name and archetype.
-			CHECK(BasisValue->GetFName() == SlotName);
-			CHECK(BasisValue->GetArchetype() == SubObjectTemplate);
-			CHECK(StaticFindObjectFast(UObject::StaticClass(), OwnerObject, SlotName) == BasisValue);
-		}
-
-		// One graph can instance more than one owner. Each has to end up with its own copy under its own scope; handing the second
-		// owner the first owner's subobject would be exactly the cross-owner alias this fixup exists to remove.
-		SECTION("Foreign template referenced by two owners sharing one graph")
-		{
-			// Duplicating warns. Keep that out of the log as above.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			UPackage* OwnerPackage = NewTestPackage();
-			USubobjectInstancingTestOuterObject* OwnerA = NewObject<USubobjectInstancingTestOuterObject>(OwnerPackage, InstancingTestClass, NAME_None, RF_Public);
-			USubobjectInstancingTestOuterObject* OwnerB = NewObject<USubobjectInstancingTestOuterObject>(OwnerPackage, InstancingTestClass, NAME_None, RF_Public);
-
-			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SharedForeignTemplate"));
-			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
-			REQUIRE(ForeignTemplate->GetPackage() != OwnerA->GetPackage());
-
-			FObjectInstancingGraph InstanceGraph;
-			InstanceGraph.SetDestinationRoot(OwnerA);
-			InstanceGraph.SetLoadingObject(true);
-
-			UObject* CopyA = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerA, EInstancePropertyValueFlags::None);
-			REQUIRE(CopyA != nullptr);
-			REQUIRE(CopyA != ForeignTemplate);
-			CHECK(CopyA->IsIn(OwnerA));
-
-			UObject* CopyB = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerB, EInstancePropertyValueFlags::None);
-			REQUIRE(CopyB != nullptr);
-			CHECK(CopyB != CopyA);
-			CHECK(CopyB->IsIn(OwnerB));
-		}
-
-		// AllowSelfReference marks properties that may legitimately point back at their own owner, and the predicate does not
-		// inspect the flag at all. A value that is the owner is still left alone - several of the gates independently reject
-		// that shape, so this covers the outcome rather than pinning which one. Worth knowing that the containment exemption
-		// is not among them: IsIn() walks the outer chain, and an object is not in itself. A foreign template on such a
-		// property is still duplicated - the flag says the value may be self, not that the value must stay shared.
-		SECTION("Uninstanced reference on a property that allows self references")
-		{
-			// Duplicating warns. Keep that out of the log as above.
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
-
-			// The owner has to be a template to test the self-referencing case, where it equates to the value being instanced.
-			USubobjectInstancingTestOuterObject* OwnerOuter = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
-			USubobjectInstancingTestOuterObject* OwnerTemplate = NewObject<USubobjectInstancingTestOuterObject>(OwnerOuter, TEXT("OwnerTemplate"), RF_Public | RF_ArchetypeObject | RF_DefaultSubObject);
-			REQUIRE(OwnerTemplate->IsTemplateForSubobjects());
-
-			// A value that is the owner itself must come back untouched.
-			{
-				FObjectInstancingGraph InstanceGraph;
-				InstanceGraph.SetDestinationRoot(OwnerTemplate);
-				InstanceGraph.SetLoadingObject(true);
-
-				UObject* SelfValue = InstanceGraph.InstancePropertyValue(nullptr, OwnerTemplate, OwnerTemplate, EInstancePropertyValueFlags::AllowSelfReference);
-				CHECK(SelfValue == OwnerTemplate);
-			}
-
-			// A foreign template on the same kind of property is still repaired: the flag does not exempt it.
-			{
-				UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SelfRefForeignTemplate"));
-				REQUIRE(ForeignTemplate->GetPackage() != OwnerTemplate->GetPackage());
-
-				FObjectInstancingGraph InstanceGraph;
-				InstanceGraph.SetDestinationRoot(OwnerTemplate);
-				InstanceGraph.SetLoadingObject(true);
-
-				UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerTemplate, EInstancePropertyValueFlags::AllowSelfReference);
-				REQUIRE(NewValue != nullptr);
-				CHECK(NewValue != ForeignTemplate);
-				CHECK(NewValue->IsIn(OwnerTemplate));
-			}
-		}
-	}
-
 	void RunSubobjectInstancingTests_ImportExport(UClass* InstancingTestClass)
 	{
 		if (!CanUseUnversionedPropertySerialization(nullptr))
@@ -3962,15 +3472,6 @@ namespace SubobjectInstancingTest::Private
 
 	void RunSubobjectInstancingTests(UClass* InstancingTestClass)
 	{
-		// Set console variables required for testing (in case they are switched off by default via config).
-		static IConsoleVariable* CVar_EnableDiscardOfRebasedInstancedSubobjects = IConsoleManager::Get().FindConsoleVariable(TEXT("s.EnableDiscardOfRebasedInstancedSubobjects"));
-		REQUIRE(CVar_EnableDiscardOfRebasedInstancedSubobjects != nullptr);
-		TGuardConsoleVariable<bool> CVar_EnableDiscardOfRebasedInstancedSubobjects_Scoped(CVar_EnableDiscardOfRebasedInstancedSubobjects, true);
-
-		static IConsoleVariable* CVar_EnableDuplicateOfForeignDefaultSubobjects = IConsoleManager::Get().FindConsoleVariable(TEXT("s.EnableDuplicateOfForeignDefaultSubobjects"));
-		REQUIRE(CVar_EnableDuplicateOfForeignDefaultSubobjects != nullptr);
-		TGuardConsoleVariable<bool> CVar_EnableDuplicateOfForeignDefaultSubobjects_Scoped(CVar_EnableDuplicateOfForeignDefaultSubobjects, true);
-
 		RunSubobjectInstancingTests_Base(InstancingTestClass);
 		RunSubobjectInstancingTests_Array(InstancingTestClass);
 		RunSubobjectInstancingTests_Set(InstancingTestClass);
@@ -3981,9 +3482,8 @@ namespace SubobjectInstancingTest::Private
 		RunSubobjectInstancingTests_Deferred(InstancingTestClass);
 		RunSubobjectInstancingTests_SelfReferencing(InstancingTestClass);
 		RunSubobjectInstancingTests_NonNullable(InstancingTestClass);
-		RunSubobjectInstancingTests_Duplication(InstancingTestClass);
-		RunSubobjectInstancingTests_ImportExport(InstancingTestClass);
 		RunSubobjectInstancingTests_Other(InstancingTestClass);
+		RunSubobjectInstancingTests_ImportExport(InstancingTestClass);
 	}
 }
 
