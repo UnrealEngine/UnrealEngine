@@ -2,6 +2,7 @@
 
 #include "ControlRigGizmoActor.h"
 #include "ControlRig.h"
+#include "ControlRigGizmoLibrary.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -31,6 +32,7 @@ AControlRigShapeActor::AControlRigShapeActor(const FObjectInitializer& ObjectIni
 	, ShapeName(NAME_None)
 	, OverrideColor(0, 0, 0, 0)
 	, OffsetTransform(FTransform::Identity)
+	, ShapeRelativeTransform(FTransform::Identity)
 	, bSelected(false)
 	, bHovered(false)
 	, bSelectable(true)
@@ -38,6 +40,8 @@ AControlRigShapeActor::AControlRigShapeActor(const FObjectInitializer& ObjectIni
 {
 	ActorRootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComponent0"));
 	RootComponent = ActorRootComponent;
+
+	ActorRootComponent->TransformUpdated.AddUObject(this, &AControlRigShapeActor::HandleRootComponentTransformUpdated);
 }
 
 EProxyUpdateType AControlRigShapeActor::EnsureProxyComponent(UObject* InProxy)
@@ -102,6 +106,11 @@ EProxyUpdateType AControlRigShapeActor::AllocateProxyComponent(UObject* InShapeP
 		ProxyComponent->bCastDynamicShadow = false;
 		ProxyComponent->bSelectable = true;
 		ProxyComponent->RegisterComponent();
+
+		if (bHasShapeRelativeTransform)
+		{
+			ApplyShapeRelativeTransform();
+		}
 		return EProxyUpdateType::Created;
 	}
 	return EProxyUpdateType::None;
@@ -315,7 +324,7 @@ bool AControlRigShapeActor::UpdateControlSettings(
 	{
 		const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
 		const FTransform ShapeTransform = InControlElement->GetShapeTransform().Get(HierarchyStorage, ERigTransformType::CurrentLocal);
-		ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
+		SetShapeRelativeTransform(MeshTransform, ShapeTransform);
 	}
 	
 	// update the shape color
@@ -403,7 +412,7 @@ namespace FControlRigShapeHelper
 				if (ensure(Component))
 				{
 					Component->DestroyPhysicsState();
-					Component->SetRelativeTransform(CreationParam.MeshTransform * CreationParam.ShapeTransform);
+					ShapeActor->SetShapeRelativeTransform(CreationParam.MeshTransform, CreationParam.ShapeTransform);
 					
 					// update materials
 					UMaterial* Material = [&CreationParam]()
@@ -454,6 +463,72 @@ void AControlRigShapeActor::SetGlobalTransform(const FTransform& InTransform)
 	{
 		RootComponent->SetRelativeTransform(InTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	}
+}
+
+void AControlRigShapeActor::HandleRootComponentTransformUpdated(
+	USceneComponent* InRootComponent,
+	EUpdateTransformFlags InUpdateTransformFlags,
+	ETeleportType InTeleport)
+{
+	if (!bHasShapeRelativeTransform)
+	{
+		return;
+	}
+
+	const UPrimitiveComponent* Component = ProxyComponent.Get();
+	if (Component &&
+		!NeedsWorldSpaceShapePlacement() &&
+		!Component->IsUsingAbsoluteScale() &&
+		Component->GetRelativeTransform().Equals(ShapeRelativeTransform))
+	{
+		return;
+	}
+
+	ApplyShapeRelativeTransform();
+}
+
+void AControlRigShapeActor::SetShapeRelativeTransform(const FTransform& InMeshTransform, const FTransform& InShapeTransform)
+{
+	ShapeRelativeTransform = UControlRigShapeLibrary::ComposeShapeTransform(InMeshTransform, InShapeTransform);
+	bHasShapeRelativeTransform = true;
+	ApplyShapeRelativeTransform();
+}
+
+void AControlRigShapeActor::ApplyShapeRelativeTransform()
+{
+	UPrimitiveComponent* Component = ProxyComponent.Get();
+	if (Component == nullptr)
+	{
+		return;
+	}
+
+	// the control's transform lives on the root component, so letting the shape component inherit it
+	// would apply a non-uniform control scale along the shape's own axes. Place the shape in world
+	// space instead, which keeps the stretch on the axes the control scaled. That has to bypass the
+	// attachment entirely: an attached component stores its world transform relative to the root and
+	// composes it back with the same lossy multiply, which also loses every axis the root scales to zero.
+	const bool bPlaceInWorldSpace = NeedsWorldSpaceShapePlacement();
+	if (Component->IsUsingAbsoluteLocation() != bPlaceInWorldSpace ||
+		Component->IsUsingAbsoluteRotation() != bPlaceInWorldSpace ||
+		Component->IsUsingAbsoluteScale() != bPlaceInWorldSpace)
+	{
+		Component->SetAbsolute(bPlaceInWorldSpace, bPlaceInWorldSpace, bPlaceInWorldSpace);
+	}
+
+	if (bPlaceInWorldSpace)
+	{
+		const FTransform ShapeWorldTransform = UControlRigShapeLibrary::ComposeShapeTransform(
+			ShapeRelativeTransform, RootComponent->GetComponentTransform());
+		Component->SetWorldTransform(ShapeWorldTransform);
+		return;
+	}
+
+	Component->SetRelativeTransform(ShapeRelativeTransform);
+}
+
+bool AControlRigShapeActor::NeedsWorldSpaceShapePlacement() const
+{
+	return RootComponent && !RootComponent->GetComponentScale().AllComponentsEqual() && !ShapeRelativeTransform.GetRotation().IsIdentity();
 }
 
 FTransform AControlRigShapeActor::GetGlobalTransform() const

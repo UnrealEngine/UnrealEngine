@@ -12,6 +12,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ControlRig.h"
+#include "ControlRigGizmoLibrary.h"
 #include "CanvasTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigThumbnailRenderer)
@@ -242,8 +243,15 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 									}
 								}
 
-								const FTransform ShapeGlobalTransform = Hierarchy->GetGlobalControlShapeTransform(ControlElement->GetKey());
-								ShapeActor->SetActorTransform(ShapeDef->Transform * ShapeGlobalTransform);
+								// the hierarchy's global shape transform is itself composed with a plain
+								// multiply, so build it from the local one here to keep a non-uniform
+								// control scale on the control's axes
+								const FTransform ShapeLocalTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
+								const FTransform ControlGlobalTransform = Hierarchy->GetGlobalTransform(ControlElement->GetKey());
+								ShapeActor->SetActorTransform(
+									UControlRigShapeLibrary::ComposeShapeTransform(
+										UControlRigShapeLibrary::ComposeShapeTransform(ShapeDef->Transform, ShapeLocalTransform),
+										ControlGlobalTransform));
 								
 								ShapeActors.Add(ControlElement->GetFName(), ShapeActor);
 							}

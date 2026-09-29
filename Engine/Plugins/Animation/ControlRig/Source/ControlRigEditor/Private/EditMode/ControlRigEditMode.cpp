@@ -5288,17 +5288,11 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 					}
 				}
 
-				if (UPrimitiveComponent* ProxyComponent = ShapeActor->ProxyComponent.Get())
-				{
-					ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
-				}
+				ShapeActor->SetShapeRelativeTransform(MeshTransform, ShapeTransform);
 			}
 			else
 			{
-				if (UPrimitiveComponent* ProxyComponent = ShapeActor->ProxyComponent.Get())
-				{
-					ProxyComponent->SetRelativeTransform(ShapeTransform);
-				}
+				ShapeActor->SetShapeRelativeTransform(FTransform::Identity, ShapeTransform);
 			}
 		}
 	}
@@ -6793,8 +6787,28 @@ void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InS
 
 	if (InContext.bScale)
 	{
+		// the scale above multiplies the control's scale onto the shape's axes, while the drawn shape
+		// composes it through ComposeShapeTransform - under a non-uniform control scale the two stretch
+		// each axis by a different amount. Rescale the drag so the drawn shape grows by what was dragged
+		// along the handle, which follows the shape transform - a shape library mesh rotated inside it
+		// has no single rate per handle, but none of the stock shapes are.
+		const FTransform ParentTransform = Hierarchy->GetTransform(ControlElement, ERigTransformType::CurrentGlobal) * ToWorldTransform;
+		const FTransform LocalShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
+		const FVector MultipliedScale = ParentTransform.GetScale3D();
+		const FVector ComposedScale = UControlRigShapeLibrary::ComposeShapeTransform(
+			FTransform(LocalShapeTransform.GetRotation()), ParentTransform).GetScale3D();
+
+		FVector ScaleDelta = InContext.Scale;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (!FMath::IsNearlyZero(ComposedScale[Axis]))
+			{
+				ScaleDelta[Axis] *= FMath::Abs(MultipliedScale[Axis]) / FMath::Abs(ComposedScale[Axis]);
+			}
+		}
+
 		FVector CurrentScale = CurrentTransform.GetScale3D();
-		CurrentScale = CurrentScale + InContext.Scale;
+		CurrentScale = CurrentScale + ScaleDelta;
 		CurrentTransform.SetScale3D(CurrentScale);
 	}
 
@@ -6814,10 +6828,7 @@ void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InS
 		MeshTransform = Gizmo->Transform;
 	}
 	
-	if (UPrimitiveComponent* ProxyComponent = InShapeActor->ProxyComponent.Get())
-	{
-		ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
-	}
+	InShapeActor->SetShapeRelativeTransform(MeshTransform, ShapeTransform);
 }
 
 
