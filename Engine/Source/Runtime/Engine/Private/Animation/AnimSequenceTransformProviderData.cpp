@@ -134,7 +134,7 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 			bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
 			bBlendSpace = (PackedBits >> BlendSpaceShift) & BlendSpaceMask;
 			bMirrorPose = (PackedBits >> MirrorPoseShift) & MirrorPoseMask;
-			PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
+			PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 		}
 
 		if (Ar.IsLoading() && bBlendSpace)
@@ -172,7 +172,7 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 		bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
 		bBlendSpace = 0;
 		bMirrorPose = 0;
-		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
+		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTrackTimestamps)
 		{
@@ -220,84 +220,61 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Data, double WorldTime, bool bWasActive)
+TOptional<FAnimSequenceTrackBlendState> UE::AnimSequenceTrack::MakeTransitionBlendState(
+	const FAnimSequenceTrackPackedData& Request,
+	const FAnimSequenceTrackPackedData* PreviousTarget,
+	const FAnimSequenceTrackBlendState* PreviousBlendState,
+	double AnchorTime,
+	bool bBlendingEnabled)
 {
-	if (!bWasActive)
+	// A newly activated track has nothing displayed to blend from.
+	if (!PreviousTarget)
 	{
-		bHasPreviousPosition = false;
-		bPreviousPoseMirrored = false;
+		return {};
 	}
 
-	// Only patching specific flags.
-	if (Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::None && Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::All)
+	const EAnimSequenceTrackPatchFlags Flags = Request.GetPatchFlags();
+	const bool bReplace = EnumHasAnyFlags(Flags, EAnimSequenceTrackPatchFlags::Replace);
+	const bool bInstant = !bReplace
+		&& (Flags == EAnimSequenceTrackPatchFlags::None
+			|| EnumHasAnyFlags(Flags, EAnimSequenceTrackPatchFlags::Position | EAnimSequenceTrackPatchFlags::LayerWeight | EAnimSequenceTrackPatchFlags::MirrorPose)
+			|| (Request.IsBlendSpace() && EnumHasAnyFlags(Flags, EAnimSequenceTrackPatchFlags::LoopMode)));
+	const bool bBlendRunning = PreviousBlendState
+		&& GetBlendWeight(true, PreviousBlendState->StartTime, PreviousBlendState->Duration.GetFloat(), AnchorTime, false) < 1.0f;
+
+	if (bReplace || (bInstant && !bBlendRunning))
 	{
-		if (EnumHasAnyFlags(Data.GetPatchFlags(), EAnimSequenceTrackPatchFlags::PlayRate))
-		{
-			Source.SetPlayRate(Data.GetPlayRate(), WorldTime);
-			Target.SetPlayRate(Data.GetPlayRate(), WorldTime);
-		}
-
-		if (EnumHasAnyFlags(Data.GetPatchFlags(), EAnimSequenceTrackPatchFlags::LoopMode))
-		{
-			Source.SetLoopMode(Data.GetLoopMode());
-			Target.SetLoopMode(Data.GetLoopMode());
-		}
-
-		if (EnumHasAnyFlags(Data.GetPatchFlags(), EAnimSequenceTrackPatchFlags::MirrorPose))
-		{
-			Source.SetPoseMirrored(Data.IsPoseMirrored());
-			Target.SetPoseMirrored(Data.IsPoseMirrored());
-		}
-	}
-	else
-	{
-		if (Data.GetBlendTime() <= 0.0f || !bWasActive || !CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
-		{
-			Source = Data;
-		}
-		else if (BlendWeight.GetFloat() > 0.0f)
-		{
-			Source = Target;
-		}
-
-		BlendWeight = FFloat16(0.0f);
-		Target = Data;
+		FAnimSequenceTrackBlendState BlendState;
+		BlendState.Source = *PreviousTarget;
+		BlendState.StartTime = AnchorTime;
+		BlendState.Duration = FFloat16((bReplace && bBlendingEnabled) ? FMath::Max(Request.GetBlendTime(), 0.0f) : 0.0f);
+		return BlendState;
 	}
 
-	Source.ResetPatchFlags();
-	Target.ResetPatchFlags();
+	// A finished blend no longer shows its Source, so nothing needs it.
+	if (!bBlendRunning)
+	{
+		return {};
+	}
+
+	FAnimSequenceTrackBlendState BlendState = *PreviousBlendState;
+	BlendState.bHasPrevTarget = bInstant;
+	if (bInstant)
+	{
+		BlendState.PrevTarget = *PreviousTarget;
+	}
+
+	if (EnumHasAnyFlags(Flags, EAnimSequenceTrackPatchFlags::PlayRate) && (BlendState.Source.IsAutoPlay() || BlendState.Source.IsBlendSpace()))
+	{
+		BlendState.Source.SetPlayRate(Request.GetPlayRate(), AnchorTime);
+		BlendState.Source.ResetPatchFlags();
+	}
+	return BlendState;
 }
 
-void FAnimSequenceTrackRenderData::Tick(float DeltaTime, double WorldTime)
-{
-	if (Target.IsBlendSpace())
-	{
-		const FVector2f BlendPos = Target.GetBlendSpacePosition();
-		PreviousBlendSpacePosition[0] = FFloat16(BlendPos.X);
-		PreviousBlendSpacePosition[1] = FFloat16(BlendPos.Y);
-	}
-	PreviousTimePosition = Target.GetTimePosition(WorldTime);
-	PreviousBlendWeight = BlendWeight;
-	bPreviousPoseMirrored = Target.IsPoseMirrored();
-	bHasPreviousPosition = true;
-
-	const float BlendTimeValue = Target.GetBlendTime();
-
-	if (BlendTimeValue > 0.0f && BlendWeight.GetFloat() < 1.0f && CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
-	{
-		const float NewBlendWeight = BlendWeight.GetFloat() + DeltaTime / BlendTimeValue;
-
-		if (NewBlendWeight >= 1.0f)
-		{
-			BlendWeight = FFloat16(0.0f);
-			Source = Target;
-		}
-		else
-		{
-			BlendWeight = FFloat16(NewBlendWeight);
-		}
-	}
-}
+static_assert(sizeof(FAnimSequenceTrackPackedData) == 40, "FAnimSequenceTrackPackedData size changed");
+static_assert(sizeof(FAnimSequenceTrackRenderData) == 48, "FAnimSequenceTrackRenderData size changed");
+static_assert(sizeof(FAnimSequenceTrackBlendState) == 96, "FAnimSequenceTrackBlendState size changed");
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -339,7 +316,7 @@ void FAnimSequenceTransformProviderRenderData::PatchSequenceSlots(
 	}
 }
 
-void FAnimSequenceTransformProviderRenderData::Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double WorldTime)
+void FAnimSequenceTransformProviderRenderData::Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double AnchorTime)
 {
 	check(!InLayers.IsEmpty());
 	check(InPatches.Num() == InLayers.Num());
@@ -370,17 +347,100 @@ void FAnimSequenceTransformProviderRenderData::Patch(TArray<FAnimSequenceTrackPo
 		}
 	}
 
+	const bool bBlendingEnabled = CVarAnimSequenceTransformProviderBlending.GetValueOnAnyThread();
+
 	for (int32 LayerIndex = 0; LayerIndex < InPatches.Num(); LayerIndex++)
 	{
 		if (InPatches[LayerIndex].GetNumTracks() > 0)
 		{
-			Layers[LayerIndex].Tracks.Patch<FAnimSequenceTrackPackedData>(MoveTemp(InPatches[LayerIndex]), [WorldTime](FAnimSequenceTrackRenderData& Dst, const FAnimSequenceTrackPackedData& Src, bool bWasActive, int32 Index)
-			{
-				Dst.Patch(Src, WorldTime, bWasActive);
-			});
+			Layers[LayerIndex].Tracks.Patch<FAnimSequenceTrackPackedData>(MoveTemp(InPatches[LayerIndex]),
+				[this, LayerIndex, AnchorTime, bBlendingEnabled](FAnimSequenceTrackRenderData& Track, const FAnimSequenceTrackPackedData& Request, bool bWasActive, int32 TrackIndex)
+				{
+					PatchTrack(LayerIndex, TrackIndex, Track, Request, AnchorTime, bWasActive, bBlendingEnabled);
+				},
+				[this](FAnimSequenceTrackRenderData& Track, int32 TrackIndex)
+				{
+					FreeBlendState(Track);
+				});
 		}
 	}
 }
+
+void FAnimSequenceTransformProviderRenderData::PatchTrack(int32 LayerIndex, int32 TrackIndex, FAnimSequenceTrackRenderData& Track, const FAnimSequenceTrackPackedData& Request, double AnchorTime, bool bWasActive, bool bBlendingEnabled)
+{
+	// An inactive slot may still hold data from its previous occupant; deactivation already freed its blend.
+	if (!bWasActive)
+	{
+		Track.BlendStateIndex = FAnimSequenceTrackRenderData::NoBlendState;
+	}
+
+	const TOptional<FAnimSequenceTrackBlendState> TransitionBlendState = UE::AnimSequenceTrack::MakeTransitionBlendState(
+		Request,
+		bWasActive ? &Track.Target : nullptr,
+		FindBlendState(Track),
+		AnchorTime,
+		bBlendingEnabled);
+
+	if (TransitionBlendState)
+	{
+		if (Track.BlendStateIndex == FAnimSequenceTrackRenderData::NoBlendState)
+		{
+			Track.BlendStateIndex = static_cast<uint32>(BlendStates.Add(FAnimSequenceTrackBlendState()));
+		}
+
+		FAnimSequenceTrackBlendState& BlendState = BlendStates[Track.BlendStateIndex];
+		BlendState = *TransitionBlendState;
+		BlendState.TrackIndex = static_cast<uint32>(TrackIndex);
+		BlendState.LayerIndex = static_cast<uint8>(LayerIndex);
+	}
+	else
+	{
+		FreeBlendState(Track);
+	}
+
+	// Only the first patch in a window sees the displayed pose; after a second one it is unknown.
+	const uint32 Window = EvaluationWindow + 1;
+	Track.bNoPreviousPose = Track.PatchWindow == Window || !bWasActive;
+	Track.Target = Request;
+	Track.Target.ResetPatchFlags();
+	Track.PatchWindow = Window;
+	bPatchedSinceEvaluation = true;
+}
+
+void FAnimSequenceTransformProviderRenderData::FreeBlendState(FAnimSequenceTrackRenderData& Track)
+{
+	if (Track.BlendStateIndex != FAnimSequenceTrackRenderData::NoBlendState)
+	{
+		BlendStates.RemoveAt(Track.BlendStateIndex);
+		Track.BlendStateIndex = FAnimSequenceTrackRenderData::NoBlendState;
+	}
+}
+
+void FAnimSequenceTransformProviderRenderData::RetireBlendStates(double PreviousTime)
+{
+	for (auto It = BlendStates.CreateIterator(); It; ++It)
+	{
+		const FAnimSequenceTrackBlendState& BlendState = *It;
+
+		// Blend states of removed layers or of tracks dropped by a shrinking pool have no owner left to clear.
+		FAnimSequenceTrackRenderData* Owner = nullptr;
+		if (Layers.IsValidIndex(BlendState.LayerIndex) && Layers[BlendState.LayerIndex].Tracks.IsActiveIndex(BlendState.TrackIndex))
+		{
+			FAnimSequenceTrackRenderData& Track = Layers[BlendState.LayerIndex].Tracks.GetData(BlendState.TrackIndex);
+			Owner = Track.BlendStateIndex == static_cast<uint32>(It.GetIndex()) ? &Track : nullptr;
+		}
+
+		if (!Owner || UE::AnimSequenceTrack::IsBlendExpired(BlendState.StartTime, BlendState.Duration.GetFloat(), PreviousTime))
+		{
+			if (Owner)
+			{
+				Owner->BlendStateIndex = FAnimSequenceTrackRenderData::NoBlendState;
+			}
+			It.RemoveCurrent();
+		}
+	}
+}
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -519,7 +579,7 @@ FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstA
 		Data.Position = Sequence.Position;
 		Data.PlayRate = Sequence.PlayRate;
 
-		BaseLayer.Tracks.AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, 0.0));
+		BaseLayer.Tracks.AllocateTrack(FAnimSequenceTrackRenderData(FAnimSequenceTrackPackedData::Pack(Data, 0.0)));
 	}
 }
 
@@ -937,25 +997,25 @@ namespace AnimSequenceTrackTime
 		return CVar ? CVar->GetValueOnAnyThread() : 1.0f;
 	}
 
-	thread_local struct FTime
-	{
-		UWorld* World = nullptr;
-		uint64 Frame = INDEX_NONE;
-		double WorldTime = 0.0;
-
-	} GTimeCache;
-
 	double GetTime(UWorld* World)
 	{
-		if (World)
+		return World ? World->GetTimeSeconds() * GetTimeScale() : FGameTime::GetTimeSinceAppStart().GetWorldTimeSeconds();
+	}
+
+	// Matches the renderer's previous frame time, which reads the same world clock (paused frames repeat it). Time and
+	// delta are read together so both describe the same world tick. This assumes the world has already ticked this frame:
+	// changes made before the tick (e.g. from Slate input) take effect one frame early. Likewise IsPaused() is read now,
+	// not when the tick ran, so pausing or unpausing after the tick offsets later changes that frame by one delta.
+	double GetPreviousTime(UWorld* World)
+	{
+		if (!World)
 		{
-			if (GTimeCache.Frame != GFrameCounter || GTimeCache.World != World)
-			{
-				GTimeCache = { World, GFrameCounter, World->GetTimeSeconds() * GetTimeScale() };
-			}
-			return GTimeCache.WorldTime;
+			const FGameTime AppTime = FGameTime::GetTimeSinceAppStart();
+			return AppTime.GetWorldTimeSeconds() - AppTime.GetDeltaWorldTimeSeconds();
 		}
-		return FGameTime::GetTimeSinceAppStart().GetWorldTimeSeconds();
+
+		const double DeltaSeconds = World->IsPaused() ? 0.0 : static_cast<double>(World->GetDeltaSeconds());
+		return (World->GetTimeSeconds() - DeltaSeconds) * GetTimeScale();
 	}
 }
 
@@ -963,6 +1023,15 @@ double UAnimSequenceTransformProviderData::GetWorldTime() const
 {
 #if WITH_ENGINE
 	return AnimSequenceTrackTime::GetTime(GetWorld());
+#else
+	return 0.0;
+#endif
+}
+
+double UAnimSequenceTransformProviderData::GetPreviousWorldTime() const
+{
+#if WITH_ENGINE
+	return AnimSequenceTrackTime::GetPreviousTime(GetWorld());
 #else
 	return 0.0;
 #endif
@@ -1701,180 +1770,6 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-class UAnimSequenceTransformProviderDataInstance::FPlaybackTracker
-{
-public:
-	explicit FPlaybackTracker(int32 InNumLayers)
-		: NumLayers(InNumLayers)
-	{}
-
-	void SetSourceData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackPackedData& Current, float InBlendTime, double WorldTime)
-	{
-		const int32 RequiredSize = (TrackIndex + 1) * NumLayers;
-		if (States.Num() < RequiredSize)
-		{
-			NumTracks = TrackIndex + 1;
-			States.SetNum(RequiredSize);
-		}
-
-		FBlendState& State = GetState(TrackIndex, LayerIndex);
-
-		if (State.BlendStartTime < 0.0)
-		{
-			State.BlendStartTime = 0.0;
-			return;
-		}
-
-		if (InBlendTime > 0.0f)
-		{
-			if (Current.IsManual())
-			{
-				State.ManualPosition = Current.GetManualPosition();
-			}
-			else
-			{
-				State.ReferenceTimestamp = Current.GetReferenceTimestamp();
-			}
-
-			State.PlayRate = FFloat16(Current.GetPlayRate());
-			State.SequenceIndex = Current.IsBlendSpace() ? 0 : Current.GetSequenceIndex();
-			State.LoopMode = static_cast<uint32>(Current.GetLoopMode());
-			State.bAutoPlay = Current.IsAutoPlay();
-			State.bBlendSpace = Current.IsBlendSpace();
-			State.BlendStartTime = WorldTime;
-			State.BlendTime = FFloat16(InBlendTime);
-		}
-	}
-
-	FAnimSequenceTrackPosition GetPosition(
-		int32 TrackIndex,
-		int32 LayerIndex,
-		const FAnimSequenceTrackPackedData& CurrentTarget,
-		double WorldTime,
-		TConstArrayView<FAnimSequenceTransformProviderSequence> InSequences) const
-	{
-		FAnimSequenceTrackPosition Result;
-		Result.TargetPosition = DerivePosition(CurrentTarget, WorldTime, InSequences);
-
-		if (!IsValidIndex(TrackIndex, LayerIndex))
-		{
-			Result.SourcePosition = Result.TargetPosition;
-			return Result;
-		}
-
-		const FBlendState& State = GetState(TrackIndex, LayerIndex);
-
-		if (State.BlendStartTime >= 0.0)
-		{
-			const float BlendTimeValue = State.BlendTime.GetFloat();
-			const float Elapsed = static_cast<float>(WorldTime - State.BlendStartTime);
-			Result.BlendWeight = (BlendTimeValue > 0.0f) ? FMath::Clamp(Elapsed / BlendTimeValue, 0.0f, 1.0f) : 0.0f;
-			Result.BlendTime = BlendTimeValue;
-
-			if (Result.IsBlending())
-			{
-				Result.SourcePosition = DerivePosition(State, WorldTime, InSequences);
-			}
-			else
-			{
-				Result.SourcePosition = Result.TargetPosition;
-				Result.BlendWeight = 0.0f;
-			}
-		}
-		else
-		{
-			Result.SourcePosition = Result.TargetPosition;
-		}
-
-		return Result;
-	}
-
-private:
-	struct FBlendState
-	{
-		uint32 SequenceIndex : 20 = 0;
-		uint32 LoopMode      : 1  = 0;
-		uint32 bAutoPlay     : 1  = 0;
-		uint32 bBlendSpace   : 1  = 0;
-		union
-		{
-			double ReferenceTimestamp;
-			float ManualPosition;
-		};
-		double BlendStartTime     = -1.0;
-		FFloat16 PlayRate         = FFloat16(1.0f);
-		FFloat16 BlendTime        = FFloat16(0.0f);
-	};
-
-	FBlendState& GetState(int32 TrackIndex, int32 LayerIndex)
-	{
-		return States[TrackIndex * NumLayers + LayerIndex];
-	}
-
-	const FBlendState& GetState(int32 TrackIndex, int32 LayerIndex) const
-	{
-		return States[TrackIndex * NumLayers + LayerIndex];
-	}
-
-	bool IsValidIndex(int32 TrackIndex, int32 LayerIndex) const
-	{
-		const int32 Index = TrackIndex * NumLayers + LayerIndex;
-		return Index >= 0 && Index < States.Num();
-	}
-
-	static float DerivePosition(const FAnimSequenceTrackPackedData& Data, double WorldTime, TConstArrayView<FAnimSequenceTransformProviderSequence> InSequences)
-	{
-		if (Data.IsBlendSpace())
-		{
-			return static_cast<float>(Data.GetTimePosition(WorldTime));
-		}
-
-		const int32 SequenceIndex = Data.GetSequenceIndex();
-
-		if (!InSequences.IsValidIndex(SequenceIndex) || !InSequences[SequenceIndex].Sequence)
-		{
-			return 0.0f;
-		}
-
-		return FAnimSequenceTrackPackedData::WrapPosition(
-			Data.GetLoopMode(),
-			Data.GetTimePosition(WorldTime),
-			InSequences[SequenceIndex].Sequence->GetPlayLength());
-	}
-
-	float DerivePosition(const FBlendState& State, double WorldTime, TConstArrayView<FAnimSequenceTransformProviderSequence> InSequences) const
-	{
-		if (State.bAutoPlay || State.bBlendSpace)
-		{
-			const double RawPosition = (WorldTime - State.ReferenceTimestamp) * State.PlayRate.GetFloat();
-
-			if (State.bBlendSpace)
-			{
-				// Blend space has no single sequence length, return raw time.
-				return static_cast<float>(RawPosition);
-			}
-
-			if (InSequences.IsValidIndex(State.SequenceIndex) && InSequences[State.SequenceIndex].Sequence)
-			{
-				return FAnimSequenceTrackPackedData::WrapPosition(
-					static_cast<EAnimSequenceTrackLoopMode>(State.LoopMode),
-					RawPosition,
-					InSequences[State.SequenceIndex].Sequence->GetPlayLength());
-			}
-
-			return static_cast<float>(RawPosition);
-		}
-
-		return State.ManualPosition;
-	}
-
-	TArray<FBlendState> States;
-	int32 NumTracks = 0;
-	int32 NumLayers = 0;
-};
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-
 UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderDataInstance::CreateAnimSequenceTransformProviderDataInstance(UAnimSequenceTransformProviderData* ProviderData, UInstancedSkinnedMeshComponent* Owner)
 {
 	if (IsValid(ProviderData) && IsValid(Owner))
@@ -2145,7 +2040,7 @@ void UAnimSequenceTransformProviderDataInstance::BeginDestroy()
 		// Move destruction onto the render thread.
 	});
 
-	PlaybackTracker.Reset();
+	TrackerData.Reset();
 	Super::BeginDestroy();
 }
 
@@ -2541,15 +2436,8 @@ void UAnimSequenceTransformProviderDataInstance::InitLayerPools(bool bMarkDirty)
 	bTrackPoolsDirty = true;
 	BuildBlendSpaceCaches();
 
-	// Create, recreate, or destroy the playback tracker based on the snapshot setting.
-	if (bEnableBlendTracking)
-	{
-		PlaybackTracker = MakePimpl<FPlaybackTracker>(Layers.Num());
-	}
-	else
-	{
-		PlaybackTracker.Reset();
-	}
+	// The tracker copy starts empty; the pools are fully dirty, so the next submit activates every track in it.
+	TrackerData = bEnableBlendTracking ? MakeUnique<FAnimSequenceTransformProviderRenderData>() : nullptr;
 
 	if (bMarkDirty)
 	{
@@ -2739,12 +2627,12 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 	if (bNeedsPostLoadInit)
 	{
-		const double WorldTime = GetWorldTime();
+		const double AnchorTime = GetPreviousWorldTime();
 		for (FAnimSequenceTrackPool& Pool : TrackPools)
 		{
-			Pool.EnumerateActiveTracks([&Pool, WorldTime](int32 TrackIndex)
+			Pool.EnumerateActiveTracks([&Pool, AnchorTime](int32 TrackIndex)
 			{
-				Pool.GetData(TrackIndex).PostLoad(WorldTime);
+				Pool.GetData(TrackIndex).PostLoad(AnchorTime);
 				Pool.SetDirty(TrackIndex);
 			});
 		}
@@ -2823,6 +2711,18 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 		bTrackPoolsDirty = false;
 
+		const double AnchorTime = GetPreviousWorldTime();
+
+		if (TrackerData)
+		{
+			TArray<FAnimSequenceTrackPool::FPatch> TrackerPatches = Patches;
+			TArray<FAnimSequenceTransformProviderRenderLayer> TrackerLayers = PatchLayers;
+			TrackerData->Patch(MoveTemp(TrackerPatches), MoveTemp(TrackerLayers), AnchorTime);
+
+			// Mirrors the renderer: the patch is followed by an evaluation of this frame.
+			TrackerData->BeginEvaluation(GetWorldTime(), GFrameCounter);
+		}
+
 		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)(
 			[
 				  &RenderData  = *RenderData
@@ -2830,11 +2730,11 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 				, SlotEntries  = MoveTemp(SlotEntries)
 				, Patches      = MoveTemp(Patches)
 				, InLayers     = MoveTemp(PatchLayers)
-				, WorldTime    = GetWorldTime()
+				, AnchorTime
 			](FRHICommandList&) mutable
 		{
 			RenderData.PatchSequenceSlots(SlotPatch, SlotEntries);
-			RenderData.Patch(MoveTemp(Patches), MoveTemp(InLayers), WorldTime);
+			RenderData.Patch(MoveTemp(Patches), MoveTemp(InLayers), AnchorTime);
 		});
 
 		SignalSequenceReleaseFence();
@@ -3235,12 +3135,7 @@ bool UAnimSequenceTransformProviderDataInstance::SetAutoPlayData(int32 TrackInde
 
 	if (Pool.IsActiveIndex(TrackIndex))
 	{
-		if (PlaybackTracker)
-		{
-			PlaybackTracker->SetSourceData(TrackIndex, LayerIndex, Pool.GetData(TrackIndex), Data.BlendTime, GetWorldTime());
-		}
-
-		if (Pool.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetWorldTime())))
+		if (Pool.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetPreviousWorldTime())))
 		{
 			MarkOwnerRenderStateDirty();
 			return true;
@@ -3263,11 +3158,6 @@ bool UAnimSequenceTransformProviderDataInstance::SetManualData(int32 TrackIndex,
 
 	if (Pool.IsActiveIndex(TrackIndex))
 	{
-		if (PlaybackTracker)
-		{
-			PlaybackTracker->SetSourceData(TrackIndex, LayerIndex, Pool.GetData(TrackIndex), Data.BlendTime, GetWorldTime());
-		}
-
 		if (Pool.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetSequencePlayLength(Data.SequenceIndex))))
 		{
 			MarkOwnerRenderStateDirty();
@@ -3288,7 +3178,7 @@ bool UAnimSequenceTransformProviderDataInstance::SetPlayRate(int32 TrackIndex, i
 	FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
 	if (Data.IsAutoPlay() || Data.IsBlendSpace())
 	{
-		Data.SetPlayRate(PlayRate, GetWorldTime());
+		Data.SetPlayRate(PlayRate, GetPreviousWorldTime());
 		TrackPools[LayerIndex].SetDirty(TrackIndex);
 		MarkOwnerRenderStateDirty();
 		return true;
@@ -3325,7 +3215,8 @@ bool UAnimSequenceTransformProviderDataInstance::SetLoopMode(int32 TrackIndex, i
 		return false;
 	}
 
-	TrackPools[LayerIndex].GetData(TrackIndex).SetLoopMode(LoopMode);
+	FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
+	Data.SetLoopMode(LoopMode, GetPreviousWorldTime(), GetSequencePlayLength(Data.GetSequenceIndex()));
 	TrackPools[LayerIndex].SetDirty(TrackIndex);
 	MarkOwnerRenderStateDirty();
 	return true;
@@ -3378,34 +3269,75 @@ FAnimSequenceTrackPosition UAnimSequenceTransformProviderDataInstance::GetPositi
 		return {};
 	}
 
-	if (PlaybackTracker)
+	const FAnimSequenceTrackPackedData& Request = TrackPools[LayerIndex].GetData(TrackIndex);
+	const FAnimSequenceTrackRenderPool* TrackerPool = (TrackerData && TrackerData->GetLayers().IsValidIndex(LayerIndex))
+		? &TrackerData->GetLayers()[LayerIndex].Tracks
+		: nullptr;
+
+	if (!TrackerPool)
 	{
-		return PlaybackTracker->GetPosition(TrackIndex, LayerIndex, TrackPools[LayerIndex].GetData(TrackIndex), GetWorldTime(), Sequences);
+		// No tracker. Return position with Source = Target and no blend info.
+		FAnimSequenceTrackPosition Result;
+		Result.TargetPosition = DeriveRequestPosition(Request, GetWorldTime());
+		Result.SourcePosition = Result.TargetPosition;
+		return Result;
 	}
 
-	// No tracker. Return position with Source = Target and no blend info.
+	// Include changes made since the last submit.
+	const bool bTrackerActive = TrackerPool->IsActiveIndex(TrackIndex);
+	const FAnimSequenceTrackPackedData* SubmittedTarget = bTrackerActive ? &TrackerPool->GetData(TrackIndex).GetTarget() : nullptr;
+	const FAnimSequenceTrackBlendState* SubmittedBlendState = bTrackerActive ? TrackerData->FindBlendState(TrackIndex, LayerIndex) : nullptr;
+
+	if (!bTrackerActive || TrackPools[LayerIndex].IsDirtyIndex(TrackIndex))
+	{
+		const TOptional<FAnimSequenceTrackBlendState> BlendState = UE::AnimSequenceTrack::MakeTransitionBlendState(
+			Request,
+			SubmittedTarget,
+			SubmittedBlendState,
+			GetPreviousWorldTime(),
+			CVarAnimSequenceTransformProviderBlending.GetValueOnAnyThread());
+		return DerivePosition(Request, BlendState.GetPtrOrNull(), GetWorldTime());
+	}
+
+	return DerivePosition(*SubmittedTarget, SubmittedBlendState, GetWorldTime());
+}
+
+FAnimSequenceTrackPosition UAnimSequenceTransformProviderDataInstance::DerivePosition(const FAnimSequenceTrackPackedData& Target, const FAnimSequenceTrackBlendState* BlendState, double WorldTime) const
+{
 	FAnimSequenceTrackPosition Result;
-	const FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
-
-	if (Data.IsBlendSpace())
-	{
-		// Blend space has no single sequence — return raw time.
-		Result.TargetPosition = static_cast<float>(Data.GetTimePosition(GetWorldTime()));
-	}
-	else
-	{
-		const int32 SeqIndex = Data.GetSequenceIndex();
-		if (SeqIndex != INDEX_NONE && Sequences.IsValidIndex(SeqIndex))
-		{
-			Result.TargetPosition = FAnimSequenceTrackPackedData::WrapPosition(
-				Data.GetLoopMode(),
-				Data.GetTimePosition(GetWorldTime()),
-				GetSequencePlayLength(SeqIndex));
-		}
-	}
-
+	Result.TargetPosition = DeriveRequestPosition(Target, WorldTime);
 	Result.SourcePosition = Result.TargetPosition;
+	if (!BlendState)
+	{
+		return Result;
+	}
+
+	Result.BlendTime = BlendState->Duration.GetFloat();
+	const float BlendWeight = UE::AnimSequenceTrack::GetBlendWeight(true, BlendState->StartTime, Result.BlendTime, WorldTime, false);
+	if (BlendWeight > 0.0f && BlendWeight < 1.0f)
+	{
+		Result.SourcePosition = DeriveRequestPosition(BlendState->Source, WorldTime);
+		Result.BlendWeight = BlendWeight;
+	}
+
 	return Result;
+}
+
+float UAnimSequenceTransformProviderDataInstance::DeriveRequestPosition(const FAnimSequenceTrackPackedData& Request, double WorldTime) const
+{
+	if (Request.IsBlendSpace())
+	{
+		// Blend space has no single sequence, return raw time.
+		return static_cast<float>(Request.GetTimePosition(WorldTime));
+	}
+
+	const int32 SequenceIndex = Request.GetSequenceIndex();
+	if (!Sequences.IsValidIndex(SequenceIndex))
+	{
+		return 0.0f;
+	}
+
+	return FAnimSequenceTrackPackedData::WrapPosition(Request.GetLoopMode(), Request.GetTimePosition(WorldTime), GetSequencePlayLength(SequenceIndex));
 }
 
 bool UAnimSequenceTransformProviderDataInstance::SetBlendSpaceData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackBlendSpaceData& InData)
@@ -3430,15 +3362,10 @@ bool UAnimSequenceTransformProviderDataInstance::SetBlendSpaceData(int32 TrackIn
 		return false;
 	}
 
-	FAnimSequenceTrackPackedData PackedData = FAnimSequenceTrackPackedData::Pack(InData, GetWorldTime());
+	FAnimSequenceTrackPackedData PackedData = FAnimSequenceTrackPackedData::Pack(InData, GetPreviousWorldTime());
 	if (!ResolveBlendSpaceSamples(PackedData))
 	{
 		return false;
-	}
-
-	if (PlaybackTracker)
-	{
-		PlaybackTracker->SetSourceData(TrackIndex, LayerIndex, TrackPools[LayerIndex].GetData(TrackIndex), InData.BlendTime, GetWorldTime());
 	}
 
 	TrackPools[LayerIndex].UpdateTrack(TrackIndex, PackedData);

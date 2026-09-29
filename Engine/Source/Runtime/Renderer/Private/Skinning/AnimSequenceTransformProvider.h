@@ -322,6 +322,11 @@ private:
 		TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutFailedRequests);
 	void PollBoundsReadbacks();
 	void EnqueueBoundsReadbacks(FRDGBuilder& GraphBuilder);
+
+#if !UE_BUILD_SHIPPING
+	// Development audit: the previous-frame pose each track would re-evaluate must be the pose displayed last frame.
+	void ValidatePreviousPoses(const FSkinningTransformProvider::FProviderContext& Context);
+#endif
 	void TryEnqueueBoundsRequest(
 		FProxyUserData& ProxyUserData,
 		int32 SequenceIndex,
@@ -337,8 +342,6 @@ private:
 
 	static void UploadBlockHeaders(
 		FRHICommandList& RHICmdList,
-		double WorldTime,
-		float DeltaTime,
 		TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
 		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
 		uint32& NumTotalFramesRequested,
@@ -822,7 +825,7 @@ private:
 		FTrackData GetTrackDataForSequence(uint16 InSequenceIndex, double Position, uint32 LODIndex, EAnimSequenceTrackLoopMode LoopMode) const
 		{
 			FSequence& Sequence = GetSequence(InSequenceIndex);
-			const float WrappedPosition = FAnimSequenceTrackPackedData::WrapPosition(LoopMode, static_cast<float>(Position), Sequence.PlayLength);
+			const float WrappedPosition = FAnimSequenceTrackPackedData::WrapPosition(LoopMode, Position, Sequence.PlayLength);
 
 			return FTrackData
 			{
@@ -964,6 +967,38 @@ private:
 	TMap<FSequenceBoundsKey, TUniquePtr<FSequenceBounds>> SequenceBoundsRegistry;
 	TMap<FSequenceRegistryKey, TUniquePtr<FSequence>> SequenceRegistry;
 	TMap<const USkeleton*, TUniquePtr<FAnimCompactBoneTable>> AnimCompactBoneTableRegistry;
+
+#if !UE_BUILD_SHIPPING
+	struct FPoseAuditSample
+	{
+		int32 SequenceIndex = INDEX_NONE;
+		float Weight = 0.0f;
+		float TimePosition = 0.0f;
+		float Length = 0.0f;
+		bool bLoop = false;
+	};
+
+	struct FPoseAuditPose
+	{
+		TArray<FPoseAuditSample, TInlineAllocator<6>> Samples;
+		float LayerWeight = 0.0f;
+		bool bPoseMirrored = false;
+		bool bBlending = false;
+	};
+
+	struct FPoseAudit
+	{
+		TMap<uint64, FPoseAuditPose> DisplayedPoses;
+		double EvaluationTime = 0.0;
+		uint64 FrameNumber = MAX_uint64;
+	};
+
+	TMap<const FAnimSequenceTransformProviderRenderData*, FPoseAudit> PoseAudits;
+	uint64 NumPoseAuditComparisons = 0;
+	uint64 NumPoseAuditMismatches = 0;
+	uint64 NumPoseAuditInterrupts = 0;
+	uint64 LastPoseAuditLogFrame = MAX_uint64;
+#endif
 
 	TSet<FSequence*> SequencesToUpload;
 	TSet<FMapping*> MappingsToUpload;

@@ -325,7 +325,9 @@ enum class EAnimSequenceTrackPatchFlags : uint8
 	PlayRate     = 1 << 0,
 	LoopMode     = 1 << 1,
 	MirrorPose   = 1 << 2,
-	All          = 0x7
+	Position     = 1 << 3,
+	Replace      = 1 << 4,
+	LayerWeight  = 1 << 5,
 };
 ENUM_CLASS_FLAGS(EAnimSequenceTrackPatchFlags);
 
@@ -344,16 +346,16 @@ public:
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// AutoPlay
 
-	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData, double WorldTime)
+	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData, double AnchorTime)
 	{
 		FAnimSequenceTrackPackedData Data{};
 		Data.SequenceIndex = AutoPlayData.SequenceIndex;
 		Data.bAutoPlay = 1;
 		Data.LoopMode = static_cast<uint32>(AutoPlayData.LoopMode);
-		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
-		Data.Auto.ReferenceTimestamp = GetTimestamp(WorldTime, AutoPlayData.Position, AutoPlayData.PlayRate);
+		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 		Data.Auto.Position = AutoPlayData.Position;
 		Data.Auto.PlayRate = FFloat16(AutoPlayData.PlayRate);
+		Data.Rebase(AnchorTime, AutoPlayData.Position);
 		Data.BlendTime = FFloat16(AutoPlayData.BlendTime);
 		return Data;
 	}
@@ -372,7 +374,7 @@ public:
 		Data.SequenceIndex = ManualData.SequenceIndex;
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(ManualData.LoopMode);
-		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
+		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 		Data.Manual.Position = WrapPosition(ManualData.LoopMode, ManualData.Position, SequenceLength);
 		Data.BlendTime = FFloat16(ManualData.BlendTime);
 		return Data;
@@ -381,16 +383,16 @@ public:
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// BlendSpace
 
-	static FAnimSequenceTrackPackedData Pack(const FAnimSequenceTrackBlendSpaceData& BlendSpaceData, double WorldTime)
+	static FAnimSequenceTrackPackedData Pack(const FAnimSequenceTrackBlendSpaceData& BlendSpaceData, double AnchorTime)
 	{
 		FAnimSequenceTrackPackedData Data{};
 		Data.bBlendSpace = 1;
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(BlendSpaceData.LoopMode);
-		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
-		Data.BlendSpace.ReferenceTimestamp = GetTimestamp(WorldTime, BlendSpaceData.Position, BlendSpaceData.PlayRate);
+		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 		Data.BlendSpace.Position = BlendSpaceData.Position;
 		Data.BlendSpace.PlayRate = FFloat16(BlendSpaceData.PlayRate);
+		Data.Rebase(AnchorTime, BlendSpaceData.Position);
 		Data.BlendSpace.BlendPosition[0] = FFloat16(BlendSpaceData.BlendPosition.X);
 		Data.BlendSpace.BlendPosition[1] = FFloat16(BlendSpaceData.BlendPosition.Y);
 		Data.BlendSpace.Samples[0] = 0;
@@ -415,11 +417,13 @@ public:
 	{
 		BlendSpace.BlendPosition[0] = FFloat16(InPosition.X);
 		BlendSpace.BlendPosition[1] = FFloat16(InPosition.Y);
+		PatchFlags |= static_cast<uint32>(EAnimSequenceTrackPatchFlags::Position);
 	}
 
 	void SetManualPosition(float InPosition)
 	{
 		Manual.Position = InPosition;
+		PatchFlags |= static_cast<uint32>(EAnimSequenceTrackPatchFlags::Position);
 	}
 
 	uint32 GetNumSamples() const
@@ -470,7 +474,7 @@ public:
 	{
 		check(InSequenceIndex >= 0 && InSequenceIndex <= MaxSequenceIndex);
 		SequenceIndex = static_cast<uint32>(InSequenceIndex);
-		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
+		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 	}
 
 	// Returns the raw unwrapped time position. Caller must fmod against sequence play length.
@@ -481,18 +485,10 @@ public:
 			return static_cast<double>(Manual.Position);
 		}
 
-		if (IsBlendSpace())
-		{
-			return (WorldTime - BlendSpace.ReferenceTimestamp) * BlendSpace.PlayRate.GetFloat();
-		}
-
-		return (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate.GetFloat();
-	}
-
-	double GetReferenceTimestamp() const
-	{
-		check(!IsManual());
-		return bBlendSpace ? BlendSpace.ReferenceTimestamp : Auto.ReferenceTimestamp;
+		const float Position = bBlendSpace ? BlendSpace.Position : Auto.Position;
+		const double AnchorTimestamp = bBlendSpace ? BlendSpace.AnchorTimestamp : Auto.AnchorTimestamp;
+		const float PlayRate = GetPlayRate();
+		return PlayRate != 0.0f ? Position + (WorldTime - AnchorTimestamp) * PlayRate : Position + AnchorTimestamp;
 	}
 
 	float GetManualPosition() const
@@ -504,6 +500,31 @@ public:
 	{
 		LoopMode = static_cast<uint32>(NewLoopMode);
 		PatchFlags |= (uint32)EAnimSequenceTrackPatchFlags::LoopMode;
+	}
+
+	void SetLoopMode(EAnimSequenceTrackLoopMode NewLoopMode, double AnchorTime, float SequenceLength)
+	{
+		if (!IsBlendSpace())
+		{
+			double DisplayedPosition = WrapPosition(GetLoopMode(), GetTimePosition(AnchorTime), SequenceLength);
+
+			// Looping wraps the clip end to its start; stay on the last frame instead.
+			if (NewLoopMode == EAnimSequenceTrackLoopMode::Loop && DisplayedPosition >= SequenceLength)
+			{
+				DisplayedPosition = FMath::Max(0.0, SequenceLength - UE_KINDA_SMALL_NUMBER);
+			}
+
+			if (IsAutoPlay())
+			{
+				Rebase(AnchorTime, DisplayedPosition);
+			}
+			else
+			{
+				Manual.Position = static_cast<float>(DisplayedPosition);
+			}
+		}
+
+		SetLoopMode(NewLoopMode);
 	}
 
 	EAnimSequenceTrackLoopMode GetLoopMode() const
@@ -537,22 +558,13 @@ public:
 		return static_cast<EAnimSequenceTrackPatchFlags>(PatchFlags);
 	}
 
-	void SetPlayRate(float NewPlayRate, double WorldTime)
+	void SetPlayRate(float NewPlayRate, double AnchorTime)
 	{
 		check(IsAutoPlay() || IsBlendSpace());
 
-		if (IsBlendSpace())
-		{
-			const double Position = (WorldTime - BlendSpace.ReferenceTimestamp) * BlendSpace.PlayRate.GetFloat();
-			BlendSpace.ReferenceTimestamp = GetTimestamp(WorldTime, static_cast<float>(Position), NewPlayRate);
-			BlendSpace.PlayRate = FFloat16(NewPlayRate);
-		}
-		else
-		{
-			const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate.GetFloat();
-			Auto.ReferenceTimestamp = GetTimestamp(WorldTime, static_cast<float>(Position), NewPlayRate);
-			Auto.PlayRate = FFloat16(NewPlayRate);
-		}
+		const double PositionAtAnchor = GetTimePosition(AnchorTime);
+		(IsBlendSpace() ? BlendSpace.PlayRate : Auto.PlayRate) = FFloat16(NewPlayRate);
+		Rebase(AnchorTime, PositionAtAnchor);
 
 		PatchFlags |= (uint32)EAnimSequenceTrackPatchFlags::PlayRate;
 	}
@@ -570,19 +582,16 @@ public:
 
 	void PostLoad(double WorldTime)
 	{
-		if (IsBlendSpace())
+		if (IsBlendSpace() || IsAutoPlay())
 		{
-			BlendSpace.ReferenceTimestamp = GetTimestamp(WorldTime, BlendSpace.Position, BlendSpace.PlayRate.GetFloat());
-		}
-		else if (IsAutoPlay())
-		{
-			Auto.ReferenceTimestamp = GetTimestamp(WorldTime, Auto.Position, Auto.PlayRate.GetFloat());
+			Rebase(WorldTime, bBlendSpace ? BlendSpace.Position : Auto.Position);
 		}
 	}
 
 	void SetLayerWeight(float Weight)
 	{
 		LayerWeight = FFloat16(Weight);
+		PatchFlags |= static_cast<uint32>(EAnimSequenceTrackPatchFlags::LayerWeight);
 	}
 
 	float GetLayerWeight() const
@@ -626,13 +635,14 @@ public:
 	}
 
 private:
-	static double GetTimestamp(double WorldTime, float Position, float PlayRate)
+	// Makes the time position at AnchorTime equal PositionAtAnchor while Position keeps the requested start, so elapsed
+	// time stays in double precision. At play rate zero the anchor holds the constant offset from Position instead.
+	void Rebase(double AnchorTime, double PositionAtAnchor)
 	{
-		if (FMath::Abs(PlayRate) > UE_SMALL_NUMBER)
-		{
-			return WorldTime - static_cast<double>(Position / PlayRate);
-		}
-		return WorldTime;
+		const float Position = bBlendSpace ? BlendSpace.Position : Auto.Position;
+		double& AnchorTimestamp = bBlendSpace ? BlendSpace.AnchorTimestamp : Auto.AnchorTimestamp;
+		const float PlayRate = GetPlayRate();
+		AnchorTimestamp = PlayRate != 0.0f ? AnchorTime - (PositionAtAnchor - Position) / PlayRate : PositionAtAnchor - Position;
 	}
 
 	uint32 SequenceIndex        : 20 = 0;
@@ -642,11 +652,14 @@ private:
 	uint32 bMirrorPose          : 1 = 0;
 	uint32 PatchFlags           : 8 = 0;
 
+	FFloat16 BlendTime = FFloat16(0.0f);
+	FFloat16 LayerWeight = FFloat16(1.0f);
+
 	union
 	{
 		struct
 		{
-			double ReferenceTimestamp;
+			double AnchorTimestamp;
 			float Position;
 			FFloat16 PlayRate;
 		} Auto;
@@ -658,7 +671,7 @@ private:
 
 		struct
 		{
-			double ReferenceTimestamp;
+			double AnchorTimestamp;
 			float Position;
 			uint32 Samples[3];
 			FFloat16 PlayRate;
@@ -667,9 +680,6 @@ private:
 			uint8 BlendSpaceIndex;
 		} BlendSpace = {};
 	};
-
-	FFloat16 BlendTime = FFloat16(0.0f);
-	FFloat16 LayerWeight = FFloat16(1.0f);
 
 	friend class FAnimSequenceTransformProvider;
 };
@@ -682,50 +692,130 @@ inline FArchive& operator <<(FArchive& Ar, FAnimSequenceTrackPackedData& Data)
 
 using FAnimSequenceTrackPool = TAnimTrackPool<FAnimSequenceTrackPackedData>;
 
+struct FAnimSequenceTrackEvaluation
+{
+	const FAnimSequenceTrackPackedData* Requests[2] = { nullptr, nullptr };
+	double TimePositions[2] = { 0.0, 0.0 };
+	int32 NumRequests = 0;
+	float BlendWeight = 0.0f;
+	float LayerWeight = 1.0f;
+	bool bPoseMirrored = false;
+};
+
+struct FAnimSequenceTrackBlendState
+{
+	FAnimSequenceTrackPackedData Source;
+	FAnimSequenceTrackPackedData PrevTarget;
+	double StartTime = 0.0;
+
+	// Owner, set when stored.
+	uint32 TrackIndex = 0;
+
+	FFloat16 Duration = FFloat16(0.0f);
+	uint8 LayerIndex = 0;
+	bool bHasPrevTarget = false;
+};
+
+/**
+ * Track playback rules, shared by the renderer, the game-thread tracker and tests. A track layer plays its Target, the
+ * latest request, optionally blending from a blend state.
+ * - MakeTransitionBlendState: the blend state after a game-side request becomes the Target.
+ * - Evaluate: what a track layer plays at a given time.
+ *
+ * Every change made during a frame takes effect at the previous world time, and keeps the pose displayed then:
+ * - Replace blends from the old Target to the new one over the blend time.
+ * - Position, LayerWeight, MirrorPose, or a request without flags changes the Target instantly. A running blend keeps
+ *   playing toward the new Target; otherwise the change is a zero-length blend.
+ * - PlayRate continues both the Target and the blending Source from their displayed positions.
+ * - LoopMode applies to the Target only; the Source keeps playing as displayed. Blend space samples wrap by their own
+ *   lengths and cannot be re-anchored, so a blend space loop mode change is instant.
+ *
+ * As a result, the previous-frame pose is simply the current state evaluated at the previous frame time, with no
+ * history kept. A track patched by two batches before an evaluation has no previous pose. A blend state is freed once
+ * the previous frame time is past the end of its blend.
+ */
+namespace UE::AnimSequenceTrack
+{
+	// Game and render frame times come from different threads and agree to within this tolerance.
+	inline constexpr double AnchorTimeTolerance = 1.0e-6;
+
+	// PreviousTarget is null on activation, PreviousBlendState null without a blend.
+	[[nodiscard]] ENGINE_API TOptional<FAnimSequenceTrackBlendState> MakeTransitionBlendState(
+		const FAnimSequenceTrackPackedData& Request,
+		const FAnimSequenceTrackPackedData* PreviousTarget,
+		const FAnimSequenceTrackBlendState* PreviousBlendState,
+		double AnchorTime,
+		bool bBlendingEnabled);
+
+	// bBeforePatch evaluates the pose displayed before the latest patch (a previous-frame evaluation in its window).
+	inline float GetBlendWeight(bool bHasSource, double StartTime, float Duration, double Time, bool bBeforePatch)
+	{
+		if (!bHasSource)
+		{
+			return 1.0f;
+		}
+
+		if (bBeforePatch && Time <= StartTime + AnchorTimeTolerance)
+		{
+			return 0.0f;
+		}
+
+		return Duration > 0.0f ? FMath::Clamp(static_cast<float>((Time - StartTime) / Duration), 0.0f, 1.0f) : 1.0f;
+	}
+
+	inline FAnimSequenceTrackEvaluation Evaluate(
+		const FAnimSequenceTrackPackedData& Target,
+		const FAnimSequenceTrackPackedData* Source,
+		double StartTime,
+		float Duration,
+		double Time,
+		bool bBeforePatch)
+	{
+		FAnimSequenceTrackEvaluation Result;
+		const float BlendWeight = GetBlendWeight(Source != nullptr, StartTime, Duration, Time, bBeforePatch);
+
+		if (BlendWeight >= 1.0f)
+		{
+			Result.Requests[0] = &Target;
+			Result.NumRequests = 1;
+		}
+		else if (BlendWeight <= 0.0f)
+		{
+			Result.Requests[0] = Source;
+			Result.NumRequests = 1;
+		}
+		else
+		{
+			Result.Requests[0] = Source;
+			Result.Requests[1] = &Target;
+			Result.NumRequests = 2;
+			Result.BlendWeight = BlendWeight;
+		}
+
+		for (int32 RequestIndex = 0; RequestIndex < Result.NumRequests; ++RequestIndex)
+		{
+			Result.TimePositions[RequestIndex] = Result.Requests[RequestIndex]->GetTimePosition(Time);
+		}
+
+		Result.LayerWeight = Result.Requests[Result.NumRequests - 1]->GetLayerWeight();
+		Result.bPoseMirrored = Result.Requests[Result.NumRequests - 1]->IsPoseMirrored();
+		return Result;
+	}
+
+	inline bool IsBlendExpired(double StartTime, float Duration, double PreviousTime)
+	{
+		return PreviousTime > StartTime + Duration + AnchorTimeTolerance;
+	}
+}
+
 class FAnimSequenceTrackRenderData
 {
 public:
 	FAnimSequenceTrackRenderData() = default;
-	FAnimSequenceTrackRenderData(const FAnimSequenceTrackRenderData&) = default;
-	FAnimSequenceTrackRenderData& operator=(const FAnimSequenceTrackRenderData&) = default;
 
-	FAnimSequenceTrackRenderData(const FAnimSequenceTrackPackedData& Data)
+	explicit FAnimSequenceTrackRenderData(const FAnimSequenceTrackPackedData& InTarget)
+		: Target(InTarget)
 	{
-		*this = Data;
-	}
-
-	FAnimSequenceTrackRenderData& operator=(const FAnimSequenceTrackPackedData& PackedData)
-	{
-		Source = PackedData;
-		Target = PackedData;
-		BlendWeight = FFloat16(0.0f);
-		return *this;
-	}
-
-	bool IsBlending() const
-	{
-		return BlendWeight.Encoded != 0;
-	}
-
-	float GetBlendWeight(bool bPrevious = false) const
-	{
-		return bPrevious ? PreviousBlendWeight.GetFloat() : BlendWeight.GetFloat();
-	}
-
-	uint32 GetTotalSampleCount(EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None) const
-	{
-		const bool bUpdatePrevious = (UpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious);
-		const uint32 SourceSamples = Source.GetNumSamples();
-		const uint32 TargetSamples = Target.GetNumSamples();
-		const uint32 CurrentSamples = SourceSamples + ((BlendWeight.Encoded != 0) ? TargetSamples : 0);
-		const uint32 PreviousSamples = SourceSamples + ((PreviousBlendWeight.Encoded != 0) ? TargetSamples : 0);
-
-		return CurrentSamples + (bUpdatePrevious ? PreviousSamples : 0);
-	}
-
-	const FAnimSequenceTrackPackedData& GetSource() const
-	{
-		return Source;
 	}
 
 	const FAnimSequenceTrackPackedData& GetTarget() const
@@ -733,40 +823,18 @@ public:
 		return Target;
 	}
 
-	ENGINE_API void Patch(const FAnimSequenceTrackPackedData& Request, double WorldTime, bool bWasActive);
-
-	ENGINE_API void Tick(float DeltaTime, double WorldTime);
-
-	bool IsPoseMirrored(bool bPrevious = false) const
-	{
-		return bPrevious ? bPreviousPoseMirrored : Target.IsPoseMirrored();
-	}
-
-	bool HasPreviousPosition() const
-	{
-		return bHasPreviousPosition;
-	}
-
-	double GetPreviousTimePosition() const
-	{
-		return PreviousTimePosition;
-	}
-
-	FVector2f GetPreviousBlendSpacePosition() const
-	{
-		return FVector2f(PreviousBlendSpacePosition[0].GetFloat(), PreviousBlendSpacePosition[1].GetFloat());
-	}
-
 private:
-	FAnimSequenceTrackPackedData Source;
+	static constexpr uint32 NoBlendState = (1u << 31) - 1;
+
 	FAnimSequenceTrackPackedData Target;
 
-	double PreviousTimePosition = 0.0;
-	FFloat16 PreviousBlendSpacePosition[2] = { FFloat16(0.0f), FFloat16(0.0f) };
-	FFloat16 PreviousBlendWeight = FFloat16(0.0f);
-	FFloat16 BlendWeight = FFloat16(0.0f);
-	bool bHasPreviousPosition = false;
-	bool bPreviousPoseMirrored = false;
+	// Evaluation window of the latest patch, and whether the pose displayed before that window is unknown because the
+	// track was activated or patched more than once in it.
+	uint32 PatchWindow = 0;
+	uint32 BlendStateIndex : 31 = NoBlendState;
+	uint32 bNoPreviousPose : 1 = 0;
+
+	friend class FAnimSequenceTransformProviderRenderData;
 };
 
 using FAnimSequenceTrackRenderPool = TAnimTrackPool<FAnimSequenceTrackRenderData>;
@@ -1095,17 +1163,132 @@ public:
 		return Count;
 	}
 
+	void Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double AnchorTime);
+
+	// Repeated renders of the same frame keep its times, but a patch between them still starts a new patch window.
+	void BeginEvaluation(double Time, uint64 FrameNumber)
+	{
+		if (FrameNumber != EvaluationFrameNumber)
+		{
+			PreviousEvaluationTime = EvaluationTime;
+			EvaluationTime = Time;
+			EvaluationFrameNumber = FrameNumber;
+			++EvaluationWindow;
+			RetireBlendStates(PreviousEvaluationTime);
+		}
+		else if (bPatchedSinceEvaluation)
+		{
+			++EvaluationWindow;
+		}
+		bPatchedSinceEvaluation = false;
+	}
+
+	int32 GetNumBlendStates() const
+	{
+		return BlendStates.Num();
+	}
+
+	// Null when the active track layer has no blend.
+	const FAnimSequenceTrackBlendState* FindBlendState(int32 TrackIndex, int32 LayerIndex) const
+	{
+		return FindBlendState(Layers[LayerIndex].Tracks.GetData(TrackIndex));
+	}
+
+	double GetEvaluationTime() const
+	{
+		return EvaluationTime;
+	}
+
+	double GetPreviousEvaluationTime() const
+	{
+		return PreviousEvaluationTime;
+	}
+
+	FAnimSequenceTrackEvaluation EvaluateTrack(int32 TrackIndex, int32 LayerIndex, bool bPrevious) const
+	{
+		const FAnimSequenceTrackRenderData& Track = Layers[LayerIndex].Tracks.GetData(TrackIndex);
+		const FAnimSequenceTrackBlendState* BlendState = FindBlendState(Track);
+
+		return UE::AnimSequenceTrack::Evaluate(
+			GetTarget(Track, BlendState, bPrevious),
+			BlendState ? &BlendState->Source : nullptr,
+			BlendState ? BlendState->StartTime : 0.0,
+			BlendState ? BlendState->Duration.GetFloat() : 0.0f,
+			bPrevious ? PreviousEvaluationTime : EvaluationTime,
+			bPrevious && IsPatchedThisWindow(Track));
+	}
+
+	uint32 GetNumSamples(int32 TrackIndex, int32 LayerIndex, bool bPrevious) const
+	{
+		const FAnimSequenceTrackRenderData& Track = Layers[LayerIndex].Tracks.GetData(TrackIndex);
+		const FAnimSequenceTrackBlendState* BlendState = FindBlendState(Track);
+		const uint32 NumTargetSamples = GetTarget(Track, BlendState, bPrevious).GetNumSamples();
+		if (!BlendState)
+		{
+			return NumTargetSamples;
+		}
+
+		const double Time = bPrevious ? PreviousEvaluationTime : EvaluationTime;
+		const float BlendWeight = UE::AnimSequenceTrack::GetBlendWeight(true, BlendState->StartTime, BlendState->Duration.GetFloat(), Time, bPrevious && IsPatchedThisWindow(Track));
+		return (BlendWeight < 1.0f ? BlendState->Source.GetNumSamples() : 0u) + (BlendWeight > 0.0f ? NumTargetSamples : 0u);
+	}
+
+	bool HasPreviousPose(int32 TrackIndex, int32 LayerIndex) const
+	{
+		const FAnimSequenceTrackRenderData& Track = Layers[LayerIndex].Tracks.GetData(TrackIndex);
+		return PreviousEvaluationTime != UnsetTime && !(IsPatchedThisWindow(Track) && Track.bNoPreviousPose);
+	}
+
+	// Patched since the previous evaluation.
+	bool IsPatchedThisWindow(int32 TrackIndex, int32 LayerIndex) const
+	{
+		return IsPatchedThisWindow(Layers[LayerIndex].Tracks.GetData(TrackIndex));
+	}
+
+	// The latest patch started a new blend from the displayed Target instead of keeping a running one.
+	bool HasBlendStartedThisWindow(int32 TrackIndex, int32 LayerIndex) const
+	{
+		const FAnimSequenceTrackRenderData& Track = Layers[LayerIndex].Tracks.GetData(TrackIndex);
+		const FAnimSequenceTrackBlendState* BlendState = FindBlendState(Track);
+		return IsPatchedThisWindow(Track) && BlendState && !BlendState->bHasPrevTarget && BlendState->StartTime + UE::AnimSequenceTrack::AnchorTimeTolerance >= PreviousEvaluationTime;
+	}
+
 private:
-	void Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double WorldTime);
+	bool IsPatchedThisWindow(const FAnimSequenceTrackRenderData& Track) const
+	{
+		return Track.PatchWindow == EvaluationWindow;
+	}
+
+	const FAnimSequenceTrackPackedData& GetTarget(const FAnimSequenceTrackRenderData& Track, const FAnimSequenceTrackBlendState* BlendState, bool bPrevious) const
+	{
+		return (bPrevious && BlendState && BlendState->bHasPrevTarget && IsPatchedThisWindow(Track)) ? BlendState->PrevTarget : Track.GetTarget();
+	}
+
+	const FAnimSequenceTrackBlendState* FindBlendState(const FAnimSequenceTrackRenderData& Track) const
+	{
+		return Track.BlendStateIndex != FAnimSequenceTrackRenderData::NoBlendState ? &BlendStates[Track.BlendStateIndex] : nullptr;
+	}
+
+	ENGINE_API void RetireBlendStates(double PreviousTime);
+	void PatchTrack(int32 LayerIndex, int32 TrackIndex, FAnimSequenceTrackRenderData& Track, const FAnimSequenceTrackPackedData& Request, double AnchorTime, bool bWasActive, bool bBlendingEnabled);
+	void FreeBlendState(FAnimSequenceTrackRenderData& Track);
 	void PatchSequenceSlots(const FAnimSequenceSlotPool::FPatch& Patch, TConstArrayView<FAnimSequenceTransformProviderRenderSequence> Entries);
 	void InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
 	void RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
 	void InsertProviderProxy(FAnimSequenceTransformProviderProxy* Proxy);
 	void RemoveProviderProxy(FAnimSequenceTransformProviderProxy* Proxy);
 
+	static constexpr double UnsetTime = -DBL_MAX;
+
 	TArray<FAnimSequenceTransformProviderRenderLayer> Layers;
 	Experimental::TRobinHoodHashSet<FInstancedSkinningSceneExtensionProxy*> ExtensionProxies;
 	Experimental::TRobinHoodHashSet<FAnimSequenceTransformProviderProxy*> ProviderProxies;
+	double EvaluationTime = UnsetTime;
+	double PreviousEvaluationTime = UnsetTime;
+	uint64 EvaluationFrameNumber = MAX_uint64;
+	uint32 EvaluationWindow = 0;
+	bool bPatchedSinceEvaluation = false;
+	TSparseArray<FAnimSequenceTrackBlendState> BlendStates;
 	uint32 MeshSpaceMask = 0;
 	uint32 LayerModeMask = 0;
 
@@ -1412,6 +1595,7 @@ private:
 	uint32 BoundsRevision = 0;
 
 	double GetWorldTime() const;
+	double GetPreviousWorldTime() const;
 
 	FRenderCommandFence DestroyFence;
 
@@ -1473,6 +1657,8 @@ public:
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+	// Runs in the owner's deferred render update or proxy creation, never concurrently with game-thread API calls, so
+	// state it shares with setters and getters needs no lock. The mutex only serializes components sharing this instance.
 	virtual void SubmitChanges() override;
 
 	// Creates an instance from a provider data asset.
@@ -1647,8 +1833,11 @@ private:
 
 	UE::FMutex SubmitChangesMutex;
 
-	class FPlaybackTracker;
-	TPimplPtr<FPlaybackTracker> PlaybackTracker;
+	// Game-thread copy of the render-side track state. Only with bEnableBlendTracking.
+	TUniquePtr<FAnimSequenceTransformProviderRenderData> TrackerData;
+
+	FAnimSequenceTrackPosition DerivePosition(const FAnimSequenceTrackPackedData& Target, const FAnimSequenceTrackBlendState* BlendState, double WorldTime) const;
+	float DeriveRequestPosition(const FAnimSequenceTrackPackedData& Request, double WorldTime) const;
 
 	void BuildBlendSpaceCaches();
 	bool ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;

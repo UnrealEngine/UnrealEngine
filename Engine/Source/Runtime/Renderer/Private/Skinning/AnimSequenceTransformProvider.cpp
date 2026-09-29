@@ -154,6 +154,16 @@ static TAutoConsoleVariable<int32> CVarAnimSequenceTransformProviderForceSampleR
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderValidatePreviousPoses(
+	TEXT("r.AnimSequenceTransformProvider.ValidatePreviousPoses"),
+	false,
+	TEXT("Development only. Each frame, checks that the previous-frame pose of every track (used when previous transforms are ")
+	TEXT("re-evaluated) equals the pose displayed on the previous frame, and logs mismatches. Interrupted blends are expected mismatches."),
+	ECVF_RenderThreadSafe
+);
+#endif
+
 static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderHalfPrecision(
 	TEXT("r.AnimSequenceTransformProvider.HalfPrecision"),
 	false,
@@ -1650,8 +1660,6 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 
 void FAnimSequenceTransformProvider::UploadBlockHeaders(
 	FRHICommandList& RHICmdList,
-	double WorldTime,
-	float DeltaTime,
 	TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
 	TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
 	uint32& NumTotalFramesRequested,
@@ -1689,13 +1697,12 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 		}
 	}
 
-	const auto BuildSequenceReference = [](auto DualMirrorBoundsTag, const FProxyUserData& ProxyUserData, const FAnimSequenceTransformProviderRenderData& RenderData, int32 TrackIndex, UE::HLSL::FBoundsSequenceReference& OutReference)
+	const auto BuildSequenceReference = [](auto DualMirrorBoundsTag, const FProxyUserData& ProxyUserData, const FAnimSequenceTransformProviderRenderData& RenderData, int32 TrackIndex, TConstArrayView<FAnimSequenceTrackEvaluation> Evaluations, UE::HLSL::FBoundsSequenceReference& OutReference)
 	{
 		constexpr bool bDualMirrorBounds = decltype(DualMirrorBoundsTag)::Value;
 		OutReference = {};
 
-		const FAnimSequenceTrackRenderData& BaseTrack = RenderData.GetLayers()[0].Tracks.GetData(TrackIndex);
-		const bool bPoseMirrored = BaseTrack.IsPoseMirrored();
+		const bool bPoseMirrored = Evaluations[0].bPoseMirrored;
 		if constexpr (!bDualMirrorBounds)
 		{
 			if (bPoseMirrored)
@@ -1785,15 +1792,13 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 				return;
 			}
 
-			const FAnimSequenceTrackRenderData& Data = Layer.Tracks.GetData(TrackIndex);
-			if (!AddPackedData(Data.GetSource()))
+			const FAnimSequenceTrackEvaluation& Evaluation = Evaluations[LayerIndex];
+			for (int32 RequestIndex = 0; RequestIndex < Evaluation.NumRequests; ++RequestIndex)
 			{
-				return;
-			}
-
-			if (Data.GetBlendWeight(false) > 0.0f && !AddPackedData(Data.GetTarget()))
-			{
-				return;
+				if (!AddPackedData(*Evaluation.Requests[RequestIndex]))
+				{
+					return;
+				}
 			}
 		}
 	};
@@ -1811,14 +1816,11 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 	const auto WriteSamples = [&](
 		const FProxyUserData& ProxyUserData,
 		const FAnimSequenceTrackPackedData& PackedData,
-		const FAnimSequenceTrackRenderData& RenderData,
+		double TimePosition,
 		uint32 LODIndex,
-		FDispatchGroup& Group,
-		bool bPrevious) -> FWriteSamplesResult
+		FDispatchGroup& Group) -> FWriteSamplesResult
 	{
 		FWriteSamplesResult Result;
-
-		const double TimePosition = bPrevious ? RenderData.GetPreviousTimePosition() : PackedData.GetTimePosition(WorldTime);
 
 		if (PackedData.IsBlendSpace())
 		{
@@ -1913,15 +1915,24 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 		int32 TrackIndex,
 		uint32 DstOffset1,
 		uint32 DstOffset2,
-		bool bPrevious,
-		bool bTick)
+		bool bPrevious)
 	{
 		const uint32 BoneMapOffset = LOD.BoneMapBufferOffset * sizeof(uint32);
+
+		TArray<FAnimSequenceTrackEvaluation, TInlineAllocator<4>> Evaluations;
+		Evaluations.SetNum(RenderData.GetNumLayers());
+		for (int32 LayerIndex = 0; LayerIndex < RenderData.GetNumLayers(); LayerIndex++)
+		{
+			if (RenderData.IsTrackActive(TrackIndex, LayerIndex))
+			{
+				Evaluations[LayerIndex] = RenderData.EvaluateTrack(TrackIndex, LayerIndex, bPrevious);
+			}
+		}
 
 		if (!bPrevious && BoundsSequenceReferenceUpload && static_cast<uint32>(TrackIndex) < ProxyUserData.PerSequenceBounds.Count)
 		{
 			const uint32 BoundsReferenceIndex = ProxyUserData.PerSequenceBounds.BaseOffset + static_cast<uint32>(TrackIndex);
-			BuildSequenceReference(DualMirrorBoundsTag, ProxyUserData, RenderData, TrackIndex, BoundsSequenceReferenceUpload[BoundsReferenceIndex]);
+			BuildSequenceReference(DualMirrorBoundsTag, ProxyUserData, RenderData, TrackIndex, Evaluations, BoundsSequenceReferenceUpload[BoundsReferenceIndex]);
 		}
 
 		for (int32 LayerIndex = 0; LayerIndex < RenderData.GetNumLayers(); LayerIndex++)
@@ -1949,33 +1960,27 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 
 			if (RenderData.IsTrackActive(TrackIndex, LayerIndex))
 			{
-				FAnimSequenceTransformProviderRenderLayer& Layer = RenderData.GetLayers()[LayerIndex];
-				FAnimSequenceTrackRenderData& Data = Layer.Tracks.GetData(TrackIndex);
+				const FAnimSequenceTransformProviderRenderLayer& Layer = RenderData.GetLayers()[LayerIndex];
+				const FAnimSequenceTrackEvaluation& Evaluation = Evaluations[LayerIndex];
 
 				const uint32 SampleOffset = Group.SampleBaseOffset + Group.NextSampleWriteIndex;
-				const float BlendWeight = Data.GetBlendWeight(bPrevious);
 
-				const FWriteSamplesResult SourceResult = WriteSamples(ProxyUserData, Data.GetSource(), Data, LODIndex, Group, bPrevious);
+				const FWriteSamplesResult SourceResult = WriteSamples(ProxyUserData, *Evaluation.Requests[0], Evaluation.TimePositions[0], LODIndex, Group);
 				FWriteSamplesResult TargetResult;
 
-				if (BlendWeight > 0.0f)
+				if (Evaluation.NumRequests > 1)
 				{
-					TargetResult = WriteSamples(ProxyUserData, Data.GetTarget(), Data, LODIndex, Group, bPrevious);
+					TargetResult = WriteSamples(ProxyUserData, *Evaluation.Requests[1], Evaluation.TimePositions[1], LODIndex, Group);
 				}
 
 				Header.SampleDataOffset = SampleOffset;
-				Header.BlendWeight      = BlendWeight;
-				Header.LayerWeight      = Layer.Weight * Data.GetTarget().GetLayerWeight();
+				Header.BlendWeight      = Evaluation.BlendWeight;
+				Header.LayerWeight      = Layer.Weight * Evaluation.LayerWeight;
 				SetInvGlobalRefPoseTransformBufferOffsetAndPoseMirrored(
 					Header,
 					SourceResult.NumSamples > 0 ? SourceResult.InvGlobalRefPoseTransformBufferOffset : TargetResult.InvGlobalRefPoseTransformBufferOffset,
-					LayerIndex == 0 && Data.IsPoseMirrored(bPrevious));
+					LayerIndex == 0 && Evaluation.bPoseMirrored);
 				SetBoneMaskAndSampleCounts(Header, BoneMaskOffsets[LayerIndex], SourceResult.NumSamples, TargetResult.NumSamples);
-
-				if (bTick)
-				{
-					Data.Tick(DeltaTime, WorldTime);
-				}
 			}
 			else
 			{
@@ -2030,18 +2035,16 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 				if (UpdateRequest.bNeedsCurrent)
 				{
 					const bool bPrevious = false;
-					const bool bTick = !bNeedsPrevious;
 					uint32 OutputTransformOffset1 = TrackCurrentTransformOffset;
 					uint32 OutputTransformOffset2 = UpdateRequest.GetUpdateMode() == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious ? TrackPreviousTransformOffset : TrackCurrentTransformOffset;
-					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, OutputTransformOffset1, OutputTransformOffset2, bPrevious, bTick);
+					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, OutputTransformOffset1, OutputTransformOffset2, bPrevious);
 					NumCurrentTransformUpdates++;
 				}
 
 				if (bNeedsPrevious)
 				{
 					const bool bPrevious = true;
-					const bool bTick = true;
-					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, TrackPreviousTransformOffset, TrackPreviousTransformOffset, bPrevious, bTick);
+					WriteTrackLayers(DualMirrorBoundsTag, ProxyUserData, LOD, RenderData, BoneMaskOffsets, DispatchGroup, LODIndex, TrackIndex, TrackPreviousTransformOffset, TrackPreviousTransformOffset, bPrevious);
 					NumPreviousTransformUpdates++;
 				}
 				NumActiveTracks++;
@@ -2073,6 +2076,155 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 	INC_DWORD_STAT_BY(STAT_AnimSequenceTransformProvider_CurrentTransformUpdates, NumCurrentTransformUpdates);
 	INC_DWORD_STAT_BY(STAT_AnimSequenceTransformProvider_PreviousTransformUpdates, NumPreviousTransformUpdates);
 }
+
+#if !UE_BUILD_SHIPPING
+void FAnimSequenceTransformProvider::ValidatePreviousPoses(const FSkinningTransformProvider::FProviderContext& Context)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProvider::ValidatePreviousPoses);
+
+	constexpr double TimeTolerance = 1.0e-3;
+	constexpr float WeightTolerance = 1.0e-3f;
+	constexpr int32 MaxLoggedMismatchesPerFrame = 8;
+
+	const auto FlattenPose = [](const FProxyUserData& ProxyUserData, const FAnimSequenceTrackEvaluation& Evaluation, bool bBaseLayer)
+	{
+		FPoseAuditPose Pose;
+		Pose.LayerWeight = Evaluation.LayerWeight;
+		Pose.bPoseMirrored = bBaseLayer && Evaluation.bPoseMirrored;
+		Pose.bBlending = Evaluation.NumRequests > 1;
+
+		for (int32 RequestIndex = 0; RequestIndex < Evaluation.NumRequests; ++RequestIndex)
+		{
+			const FAnimSequenceTrackPackedData& Request = *Evaluation.Requests[RequestIndex];
+			const float RoleWeight = Evaluation.NumRequests == 1 ? 1.0f : (RequestIndex == 0 ? 1.0f - Evaluation.BlendWeight : Evaluation.BlendWeight);
+
+			for (uint32 SampleIndex = 0; SampleIndex < Request.GetNumSamples(); ++SampleIndex)
+			{
+				FPoseAuditSample& Sample = Pose.Samples.AddDefaulted_GetRef();
+				Sample.SequenceIndex = Request.IsBlendSpace() ? Request.GetSampleSequenceIndex(SampleIndex) : Request.GetSequenceIndex();
+				Sample.Weight = RoleWeight * (Request.IsBlendSpace() ? Request.GetSampleWeight(SampleIndex).GetFloat() : 1.0f);
+				Sample.bLoop = Request.GetLoopMode() == EAnimSequenceTrackLoopMode::Loop;
+				if (ProxyUserData.Sequences.IsValidIndex(Sample.SequenceIndex) && ProxyUserData.Sequences[Sample.SequenceIndex])
+				{
+					Sample.Length = ProxyUserData.Sequences[Sample.SequenceIndex]->PlayLength;
+				}
+				Sample.TimePosition = FAnimSequenceTrackPackedData::WrapPosition(Request.GetLoopMode(), Evaluation.TimePositions[RequestIndex], Sample.Length);
+			}
+		}
+
+		Pose.Samples.Sort([](const FPoseAuditSample& A, const FPoseAuditSample& B)
+		{
+			return A.SequenceIndex != B.SequenceIndex ? A.SequenceIndex < B.SequenceIndex : A.TimePosition < B.TimePosition;
+		});
+		return Pose;
+	};
+
+	const auto PosesMatch = [&](const FPoseAuditPose& A, const FPoseAuditPose& B)
+	{
+		if (A.Samples.Num() != B.Samples.Num() || A.bPoseMirrored != B.bPoseMirrored || !FMath::IsNearlyEqual(A.LayerWeight, B.LayerWeight, WeightTolerance))
+		{
+			return false;
+		}
+
+		for (int32 SampleIndex = 0; SampleIndex < A.Samples.Num(); ++SampleIndex)
+		{
+			const FPoseAuditSample& SampleA = A.Samples[SampleIndex];
+			const FPoseAuditSample& SampleB = B.Samples[SampleIndex];
+			const float Distance = FMath::Abs(SampleA.TimePosition - SampleB.TimePosition);
+			const bool bWraps = SampleA.bLoop && SampleB.bLoop && SampleA.Length > 0.0f && SampleA.Length == SampleB.Length;
+			if (SampleA.SequenceIndex != SampleB.SequenceIndex
+				|| !FMath::IsNearlyEqual(SampleA.Weight, SampleB.Weight, WeightTolerance)
+				|| (bWraps ? FMath::Min(Distance, SampleA.Length - Distance) : Distance) > TimeTolerance)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	int32 NumLoggedMismatches = 0;
+
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
+	{
+		const FInstancedSkinningSceneExtensionProxy* ExtensionProxy = static_cast<const FInstancedSkinningSceneExtensionProxy*>(Context.Proxies[Indirection.Index]);
+		const FProxyUserData& ProxyUserData = static_cast<const FProxyUserData&>(ExtensionProxy->GetUserDataChecked());
+		const FAnimSequenceTransformProviderRenderData& RenderData = *ProxyUserData.GetRenderData();
+
+		FPoseAudit& Audit = PoseAudits.FindOrAdd(&RenderData);
+		if (Audit.FrameNumber == GFrameCounterRenderThread)
+		{
+			continue;
+		}
+
+		// Only compare against poses displayed on the frame immediately before this one.
+		const bool bConsecutive = Audit.FrameNumber != MAX_uint64 && Audit.EvaluationTime == RenderData.GetPreviousEvaluationTime();
+		TMap<uint64, FPoseAuditPose> DisplayedPoses;
+
+		RenderData.GetLayers()[0].Tracks.EnumerateActiveTracks([&](int32 TrackIndex)
+		{
+			for (int32 LayerIndex = 0; LayerIndex < RenderData.GetNumLayers(); ++LayerIndex)
+			{
+				if (!RenderData.IsTrackActive(TrackIndex, LayerIndex))
+				{
+					continue;
+				}
+
+				const uint64 Key = (static_cast<uint64>(TrackIndex) << 8) | static_cast<uint64>(LayerIndex);
+				const bool bBaseLayer = LayerIndex == 0;
+				const FPoseAuditPose* Displayed = bConsecutive ? Audit.DisplayedPoses.Find(Key) : nullptr;
+
+				if (Displayed && RenderData.HasPreviousPose(TrackIndex, LayerIndex))
+				{
+					++NumPoseAuditComparisons;
+					const FPoseAuditPose Previous = FlattenPose(ProxyUserData, RenderData.EvaluateTrack(TrackIndex, LayerIndex, true), bBaseLayer);
+
+					// A replacement during a blend drops the blend's Source, so the displayed mix is not reproducible (documented).
+					const bool bInterrupted = Displayed->bBlending && RenderData.HasBlendStartedThisWindow(TrackIndex, LayerIndex);
+					const bool bMatch = PosesMatch(Previous, *Displayed);
+					if (!bMatch && bInterrupted)
+					{
+						++NumPoseAuditInterrupts;
+					}
+					else if (!bMatch)
+					{
+						++NumPoseAuditMismatches;
+						if (NumLoggedMismatches++ < MaxLoggedMismatchesPerFrame)
+						{
+							const FPoseAuditSample FirstPrevious = Previous.Samples.IsEmpty() ? FPoseAuditSample() : Previous.Samples[0];
+							const FPoseAuditSample FirstDisplayed = Displayed->Samples.IsEmpty() ? FPoseAuditSample() : Displayed->Samples[0];
+							UE_LOGF(LogRenderer, Warning, "AnimSequenceTransformProvider previous pose mismatch: track %d layer %d, %d vs %d samples, first sample seq %d/%d time %.5f/%.5f weight %.4f/%.4f, patched %d.",
+								TrackIndex, LayerIndex, Previous.Samples.Num(), Displayed->Samples.Num(),
+								FirstPrevious.SequenceIndex, FirstDisplayed.SequenceIndex, FirstPrevious.TimePosition, FirstDisplayed.TimePosition, FirstPrevious.Weight, FirstDisplayed.Weight,
+								RenderData.IsPatchedThisWindow(TrackIndex, LayerIndex) ? 1 : 0);
+						}
+					}
+				}
+
+				DisplayedPoses.Add(Key, FlattenPose(ProxyUserData, RenderData.EvaluateTrack(TrackIndex, LayerIndex, false), bBaseLayer));
+			}
+		});
+
+		Audit.DisplayedPoses = MoveTemp(DisplayedPoses);
+		Audit.EvaluationTime = RenderData.GetEvaluationTime();
+		Audit.FrameNumber = GFrameCounterRenderThread;
+	}
+
+	// Several calls can each see some proxies in one frame; only audits missing for a whole frame are stale.
+	for (auto It = PoseAudits.CreateIterator(); It; ++It)
+	{
+		if (It.Value().FrameNumber + 1 < GFrameCounterRenderThread)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if (GFrameCounterRenderThread % 300 == 0 && LastPoseAuditLogFrame != GFrameCounterRenderThread)
+	{
+		LastPoseAuditLogFrame = GFrameCounterRenderThread;
+		UE_LOGF(LogRenderer, Display, "AnimSequenceTransformProvider previous pose audit: %llu comparisons, %llu mismatches, %llu interrupted blends.", NumPoseAuditComparisons, NumPoseAuditMismatches, NumPoseAuditInterrupts);
+	}
+}
+#endif
 
 void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
@@ -2154,7 +2306,24 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 	const float GlobalTimeScale = CVarAnimSequenceTransformProviderTimeScale.GetValueOnRenderThread();
 	const double WorldTime = Context.CurrentTime.GetWorldTimeSeconds() * GlobalTimeScale;
-	const float DeltaTime = Context.CurrentTime.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
+
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
+	{
+		FInstancedSkinningSceneExtensionProxy* ExtensionProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Context.Proxies[Indirection.Index]);
+		FProxyUserData& ProxyUserData = static_cast<FProxyUserData&>(ExtensionProxy->GetUserDataChecked());
+		ProxyUserData.GetRenderData()->BeginEvaluation(WorldTime, GFrameCounterRenderThread);
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (CVarAnimSequenceTransformProviderValidatePreviousPoses.GetValueOnRenderThread())
+	{
+		ValidatePreviousPoses(Context);
+	}
+	else
+	{
+		PoseAudits.Reset();
+	}
+#endif
 
 	uint32 NumTotalSubTracks = 0;
 	uint32& NumTotalFramesRequested = *GraphBuilder.AllocPOD<uint32>();
@@ -2241,17 +2410,22 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 			for (int32 LayerIndex = 0; LayerIndex < (int32)NumLayers; LayerIndex++)
 			{
+				if (RenderData.IsTrackActive(TrackIndex, LayerIndex) && !RenderData.HasPreviousPose(TrackIndex, LayerIndex))
+				{
+					UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious);
+				}
+			}
+
+			for (int32 LayerIndex = 0; LayerIndex < (int32)NumLayers; LayerIndex++)
+			{
 				if (RenderData.IsTrackActive(TrackIndex, LayerIndex))
 				{
-					FAnimSequenceTransformProviderRenderLayer& Layer = RenderData.GetLayers()[LayerIndex];
-					FAnimSequenceTrackRenderData& LayerData = Layer.Tracks.GetData(TrackIndex);
+					DispatchGroup.NumSamples += RenderData.GetNumSamples(TrackIndex, LayerIndex, false);
 
-					if (!LayerData.HasPreviousPosition())
+					if (UpdateRequest.GetUpdateMode() == EPreviousBoneTransformUpdateMode::UpdatePrevious)
 					{
-						UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious);
+						DispatchGroup.NumSamples += RenderData.GetNumSamples(TrackIndex, LayerIndex, true);
 					}
-
-					DispatchGroup.NumSamples += LayerData.GetTotalSampleCount(UpdateRequest.GetUpdateMode());
 				}
 			}
 
@@ -2452,9 +2626,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 	UE::Tasks::FTask ProcessTask = GraphBuilder.AddCommandListSetupTask(
 		[
-			  WorldTime
-			, DeltaTime
-			, Indirections = Context.Indirections
+			  Indirections = Context.Indirections
 			, Proxies = Context.Proxies
 			, &NumTotalFramesRequested
 			, &NumTotalSequenceTransforms
@@ -2470,7 +2642,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			, &DispatchGroups
 		] (FRHICommandList& RHICmdList) mutable
 	{
-		UploadBlockHeaders(RHICmdList, WorldTime, DeltaTime, Indirections, Proxies, NumTotalFramesRequested, NumTotalSequenceTransforms, TrackUpdateRequests, LayerHeaderBuffer, SamplePoseBuffer, BoundsHeaderUploadBuffer, BoundsSequenceReferenceBuffer, NumTotalEntries, NumTotalSamples, BoundsSequenceReferenceCount, NumPerPoseBounds, DispatchGroups);
+		UploadBlockHeaders(RHICmdList, Indirections, Proxies, NumTotalFramesRequested, NumTotalSequenceTransforms, TrackUpdateRequests, LayerHeaderBuffer, SamplePoseBuffer, BoundsHeaderUploadBuffer, BoundsSequenceReferenceBuffer, NumTotalEntries, NumTotalSamples, BoundsSequenceReferenceCount, NumPerPoseBounds, DispatchGroups);
 	});
 
 	FRDGBuffer* SequenceTransformBuffer = SequenceTransformPersistentBuffer.ResizeBufferIfNeeded(GraphBuilder, FMath::Max(1, static_cast<int32>(SequenceTransformAllocator.GetMaxSize())));
