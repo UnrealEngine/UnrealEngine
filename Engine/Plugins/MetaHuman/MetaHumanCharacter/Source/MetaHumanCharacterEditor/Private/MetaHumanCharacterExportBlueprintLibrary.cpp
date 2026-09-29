@@ -50,6 +50,12 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDCC(UMetaHumanCharacter* I
 
 	bool bHasErrors = false;
 
+	if (!Subsystem->IsObjectAddedForEditing(InCharacter))
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExport_NotOpenForEditing", "Character is not open for editing. Use TryAddObjectToEdit before exporting."));
+		bHasErrors = true;
+	}
+
 	if (InParams.ExternalPath.IsEmpty() || !FPaths::ValidatePath(InParams.ExternalPath))
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExport_InvalidPath", "Please specify a valid external path for the DCC export."));
@@ -255,6 +261,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 	{
 		TArray<uint8> BodyBuffer;
 		TSharedPtr<IDNAReader> BodyDnaReader;
+		bool bSkippedParametricBodyExport = false;
 		if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
 		{
 			// Fixed body type: body DNA buffer is the authoritative source. Don't use StateToDNA
@@ -263,13 +270,20 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 		}
 		else
 		{
-			// Parametric body: use StateToDNA
-			// Cast away const-ness. The mesh will not be modified.
-			const USkeletalMesh* ConstBodySkeletalMesh = Subsystem->GetBodyEditMesh(InCharacter);
-			USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
-			if (TSharedPtr<IDNAReader> MeshDNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
+			// Parametric body: StateToDNA needs the live edit mesh / body state on CharacterDataMap.
+			const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = Subsystem->GetMetaHumanCharacterEditorData(InCharacter);
+			if (!CharacterDataPtr)
 			{
-				BodyDnaReader = Subsystem->GetBodyState(InCharacter)->StateToDna(MeshDNAReader->Unwrap());
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DNAExport_NotOpenForEditing", "Character is not open for editing. Use TryAddObjectToEdit before exporting parametric body DNA."));
+				bHasErrors = true;
+				bSkippedParametricBodyExport = true;
+			}
+			else if (USkeletalMesh* BodySkeletalMesh = (*CharacterDataPtr)->BodyMesh)
+			{
+				if (TSharedPtr<IDNAReader> MeshDNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
+				{
+					BodyDnaReader = Subsystem->GetBodyState(InCharacter)->StateToDna(MeshDNAReader->Unwrap());
+				}
 			}
 		}
 
@@ -301,7 +315,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 
 			UE::MetaHuman::Analytics::RecordSaveBodyDNAEvent(InCharacter);
 		}
-		else
+		else if (!bSkippedParametricBodyExport)
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DNAExportFailure_Body", "Failed to read body DNA from skeletal mesh."));
 			bHasErrors = true;
@@ -925,6 +939,13 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportPosedDNA(UMetaHumanCharact
 
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	check(Subsystem);
+
+	if (!Subsystem->IsObjectAddedForEditing(InCharacter))
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("PosedDNAExport_NotOpenForEditing", "Character is not open for editing. Use TryAddObjectToEdit before exporting posed DNA."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+		return;
+	}
 
 	// Reconstruct the body state from the serialized posed buffer.
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> PosedBodyState = Subsystem->CopyBodyState(InCharacter);
