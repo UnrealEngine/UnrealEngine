@@ -72,6 +72,12 @@ struct TWidgetTypeTraits
 	static constexpr bool SupportsInvalidation() { return false; }
 };
 
+template <>
+struct TWidgetTypeTraits<SWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 
 enum class EAccessibleType : uint8
 {

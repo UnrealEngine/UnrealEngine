@@ -14,6 +14,13 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SCompoundWidget;
+template <>
+struct TWidgetTypeTraits<SCompoundWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A CompoundWidget is the base from which most non-primitive widgets should be built.
  * CompoundWidgets have a protected member named ChildSlot.
