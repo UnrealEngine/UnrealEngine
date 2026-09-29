@@ -21,6 +21,7 @@ UObject* UUAFAnimTreeAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 	// Create internal editor data
 	UUAFAnimTree_EditorData* EditorData = NewObject<UUAFAnimTree_EditorData>(NewUAFAnimTree, TEXT("EditorData"), RF_Transactional);
 	NewUAFAnimTree->SetEditorData(EditorData);
-	
+	EditorData->Initialize(/*bRecompileVM*/false);
+
 	return NewUAFAnimTree;
 }
